@@ -189,60 +189,125 @@ int im_main(void) {
         }
     }
 
-    /* 3. Quarter ring (90 degrees, 0 -> 90 deg, +X to +Y) at every size from 8 to 128 pixels. */
+    /* 3. Quarter ring (90 degrees, 0 -> 90 deg, +X to +Y) at EVERY integer size from 8 to 128 pixels (121 diameters). */
     {
-        static const int sizes[8] = { 8, 16, 24, 32, 48, 64, 96, 128 };
-        static uint32_t ring_pix[144 * 144];
-        for (int si = 0; si < 8; si++) {
-            int sz = sizes[si];
-            int dim = sz + 16;
-            for (int i = 0; i < dim * dim; i++) ring_pix[i] = 0x00000000u;
-            im_surface s = { ring_pix, dim, dim, dim, pal, IM_ONE, NULL, NULL };
-            im_fixed cx = FX(dim / 2);
-            im_fixed cy = FX(dim / 2);
-            im_fixed r = FX(sz / 2);
-            im_fixed thick = (sz >= 16) ? FX(sz / 8) : FX(2);
+        static uint32_t ring_pix[160 * 160];
+        int checked_diameters = 0;
 
-            im_path p;
-            im_path_init(&p, alloc, IM_FILL_NON_ZERO);
-            CHECK(im_path_arc_angles(&p, cx, cy, r, r, 0, FX(90), true), "quarter arc angles");
-            im_stroke_style st = { thick, IM_CAP_FLAT, IM_CAP_FLAT, IM_CAP_FLAT, IM_JOIN_ROUND, FX(10), NULL, 0u, 0 };
-            im_path_data pd = im_path_view(&p);
-            CHECK(im_path_stroke_argb(&s, alloc, &pd, &st, 0xFFFFFFFFu), "stroke quarter ring");
-            im_path_destroy(&p);
-
-            /* Verify: zero pixels in the 3 excluded quadrants (x < dim/2 - 1 or y < dim/2 - 1),
-               nonzero pixels on +X end (dim/2 + sz/2, dim/2 + 1), +Y end (dim/2 + 1, dim/2 + sz/2),
-               and 45-degree diagonal, and empty center (dim/2, dim/2) for sz >= 16. */
-            int outside_hits = 0;
-            int q1_hits = 0;
+        for (int sz = 8; sz <= 128; sz++) {
+            int dim = sz + 24;
             int half = dim / 2;
-            for (int y = 0; y < dim; y++) {
-                for (int x = 0; x < dim; x++) {
-                    uint32_t c = ring_pix[y * dim + x] & 0xFFu;
-                    if (x < half - 1 || y < half - 1) {
-                        if (c > 0u) outside_hits++;
-                    } else if (x >= half && y >= half) {
-                        if (c > 128u) q1_hits++;
+            im_fixed cx = FX(half);
+            im_fixed cy = FX(half);
+            /* Exact half-pixel radius for odd diameters (e.g. sz=9 -> r=4.5 px). */
+            im_fixed r = ((im_fixed)sz * IM_ONE) / 2;
+            im_fixed thick = (sz >= 16) ? FX(sz / 8) : FX(2);
+            im_fixed half_t = thick / 2;
+            im_fixed inner = (r > half_t) ? (r - half_t) : 0;
+            im_fixed outer = r + half_t;
+            /* Tolerance bands in Q16 (1.25 px margin for AA + flat-cap curve discretization). */
+            int64_t margin = (5LL * IM_ONE) / 4;
+            int64_t hole_lim = (inner > margin) ? (inner - margin) : 0;
+            int64_t solid_in = inner + margin;
+            int64_t solid_out = (outer > margin) ? (outer - margin) : 0;
+            int64_t out_lim = outer + margin;
+            int64_t hole_lim2 = hole_lim * hole_lim;
+            int64_t solid_in2 = solid_in * solid_in;
+            int64_t solid_out2 = solid_out * solid_out;
+            int64_t out_lim2 = out_lim * out_lim;
+
+            /* Helper pass 0: real 90-degree quarter ring (must pass all checks).
+               At sz=33 (odd diameter) and sz=64 (even diameter), also run negative probes proving
+               truncated sweeps (15..75 deg, 0..60 deg), wrong radii (r-3, r+3), and overshoot (-10..110 deg) are caught! */
+            int probes = (sz == 33 || sz == 64) ? 6 : 1;
+            for (int pr = 0; pr < probes; pr++) {
+                im_fixed pr_r = r;
+                im_fixed pr_a0 = 0, pr_sweep = FX(90);
+                if (pr == 1) { pr_a0 = FX(15); pr_sweep = FX(60); }       /* symmetric short sweep around 45 deg */
+                else if (pr == 2) { pr_a0 = 0; pr_sweep = FX(60); }       /* missing 90 deg end */
+                else if (pr == 3) { pr_r = r - FX(3); }                   /* wrong radius (too small) */
+                else if (pr == 4) { pr_r = r + FX(3); }                   /* wrong radius (too large) */
+                else if (pr == 5) { pr_a0 = FX(-10); pr_sweep = FX(110); } /* overshooting beyond 0..90 deg */
+
+                for (int i = 0; i < dim * dim; i++) ring_pix[i] = 0x00000000u;
+                im_surface s = { ring_pix, dim, dim, dim, pal, IM_ONE, NULL, NULL };
+
+                im_path p;
+                im_path_init(&p, alloc, IM_FILL_NON_ZERO);
+                CHECK(im_path_arc_angles(&p, cx, cy, pr_r, pr_r, pr_a0, pr_sweep, true), "quarter arc angles");
+                im_stroke_style st = { thick, IM_CAP_FLAT, IM_CAP_FLAT, IM_CAP_FLAT, IM_JOIN_ROUND, FX(10), NULL, 0u, 0 };
+                im_path_data pd = im_path_view(&p);
+                CHECK(im_path_stroke_argb(&s, alloc, &pd, &st, 0xFFFFFFFFu), "stroke quarter ring");
+                im_path_destroy(&p);
+
+                int outside_quad = 0, hole_leak = 0, outer_leak = 0, solid_miss = 0, asym = 0;
+                for (int y = 0; y < dim; y++) {
+                    int64_t dy = (int64_t)FX(y) + (IM_ONE / 2) - (int64_t)cy;
+                    for (int x = 0; x < dim; x++) {
+                        int64_t dx = (int64_t)FX(x) + (IM_ONE / 2) - (int64_t)cx;
+                        uint32_t c = ring_pix[y * dim + x] & 0xFFu;
+                        if (x < half - 1 || y < half - 1) {
+                            if (c > 0u) outside_quad++;
+                            continue;
+                        }
+                        if (x >= half && y >= half) {
+                            int64_t d2 = dx * dx + dy * dy;
+                            if (hole_lim > 0 && d2 < hole_lim2 && c > 0u) hole_leak++;
+                            if (d2 > out_lim2 && c > 0u) outer_leak++;
+                            if (solid_out > solid_in && d2 > solid_in2 && d2 < solid_out2 &&
+                                dx >= margin && dy >= margin && c < 250u) {
+                                solid_miss++;
+                            }
+                        }
                     }
                 }
-            }
-            CHECK(outside_hits == 0, "quarter ring has zero pixels outside 90-degree quadrant");
-            CHECK(q1_hits > 0, "quarter ring paints inside 90-degree quadrant");
-            if (sz >= 16) {
-                CHECK((ring_pix[half * dim + half] & 0xFFu) == 0u, "quarter ring center is hollow");
-            }
-            /* Symmetry along y = x around center: continuous-X vs 16-row-Y differs by <= 8/255 (half subscanline). */
-            int asym = 0;
-            for (int dy = 0; dy < half; dy++) {
-                for (int dx = dy + 1; dx < half; dx++) {
-                    int a = (int)(ring_pix[(half + dy) * dim + (half + dx)] & 0xFFu);
-                    int b = (int)(ring_pix[(half + dx) * dim + (half + dy)] & 0xFFu);
-                    if (abs_i(a - b) > 8) asym++;
+                /* Endpoint checks right next to 0 deg (y = half, x near cx + r) and 90 deg (x = half, y near cy + r),
+                   plus clean stop across the flat cap (<= 2/255 at -1 px for chord tangent rounding, 0 at -2 px) and 45 deg midpoint. */
+                int rx_idx = half + (int)(r >> 16);
+                uint32_t end0 = ring_pix[half * dim + rx_idx] & 0xFFu;
+                uint32_t end90 = ring_pix[rx_idx * dim + half] & 0xFFu;
+                uint32_t pre0 = ring_pix[(half - 1) * dim + rx_idx] & 0xFFu;
+                uint32_t pre90 = ring_pix[rx_idx * dim + (half - 1)] & 0xFFu;
+                uint32_t pre0_far = ring_pix[(half - 2) * dim + rx_idx] & 0xFFu;
+                uint32_t pre90_far = ring_pix[rx_idx * dim + (half - 2)] & 0xFFu;
+                /* 45-degree point: r * 46341 / 65536 (~r / sqrt(2)). */
+                int r45 = (int)((((int64_t)r * 46341LL) >> 32));
+                uint32_t mid45 = ring_pix[(half + r45) * dim + (half + r45)] & 0xFFu;
+
+                for (int dy = 0; dy < half; dy++) {
+                    for (int dx = dy + 1; dx < half; dx++) {
+                        int a = (int)(ring_pix[(half + dy) * dim + (half + dx)] & 0xFFu);
+                        int b = (int)(ring_pix[(half + dx) * dim + (half + dy)] & 0xFFu);
+                        if (abs_i(a - b) > 8) asym++;
+                    }
+                }
+                bool ring_ok = (outside_quad == 0) && (hole_leak == 0) && (outer_leak == 0) &&
+                               (solid_miss == 0) && (asym == 0) &&
+                               (end0 >= 128u) && (end90 >= 128u) && (mid45 >= 128u) &&
+                               (pre0 <= 2u) && (pre90 <= 2u) && (pre0_far == 0u) && (pre90_far == 0u);
+                if (pr == 0) {
+                    if (!ring_ok) {
+                        write_str(STD_ERROR_HANDLE, "RING_FAIL sz="); write_i64(STD_ERROR_HANDLE, sz);
+                        write_str(STD_ERROR_HANDLE, " oq="); write_i64(STD_ERROR_HANDLE, outside_quad);
+                        write_str(STD_ERROR_HANDLE, " hl="); write_i64(STD_ERROR_HANDLE, hole_leak);
+                        write_str(STD_ERROR_HANDLE, " ol="); write_i64(STD_ERROR_HANDLE, outer_leak);
+                        write_str(STD_ERROR_HANDLE, " sm="); write_i64(STD_ERROR_HANDLE, solid_miss);
+                        write_str(STD_ERROR_HANDLE, " as="); write_i64(STD_ERROR_HANDLE, asym);
+                        write_str(STD_ERROR_HANDLE, " e0="); write_i64(STD_ERROR_HANDLE, end0);
+                        write_str(STD_ERROR_HANDLE, " e9="); write_i64(STD_ERROR_HANDLE, end90);
+                        write_str(STD_ERROR_HANDLE, " m4="); write_i64(STD_ERROR_HANDLE, mid45);
+                        write_str(STD_ERROR_HANDLE, " p0="); write_i64(STD_ERROR_HANDLE, pre0);
+                        write_str(STD_ERROR_HANDLE, " p9="); write_i64(STD_ERROR_HANDLE, pre90);
+                        write_str(STD_ERROR_HANDLE, "\n");
+                    }
+                    CHECK(ring_ok, "quarter ring matches endpoints, radial band, and symmetry at every diameter 8..128");
+                } else {
+                    CHECK(!ring_ok, "quarter ring verifier rejects truncated sweep, overshoot, or wrong radius");
                 }
             }
-            CHECK(asym == 0, "quarter ring is symmetric across 45-degree diagonal");
+            checked_diameters++;
         }
+        CHECK(checked_diameters == 121, "verified all 121 quarter-ring diameters 8..128 inclusive");
     }
 
     /* 4. Endpoint elliptical arcs (all 4 large_arc/sweep combos, rotated unequal radii, undersized, zero, coincident). */
