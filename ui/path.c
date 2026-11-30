@@ -209,6 +209,7 @@ bool im_path_arc_angles(im_path *path, im_fixed cx, im_fixed cy, im_fixed rx, im
     if (ry < 0) ry = -ry;
     if (rx == 0 || ry == 0) return false;
 
+    uint32_t saved_count = path->count;
     int64_t cx_q = im_fixed_to_q30(cx);
     int64_t cy_q = im_fixed_to_q30(cy);
     int64_t rx_q = im_fixed_to_q30(rx);
@@ -217,9 +218,15 @@ bool im_path_arc_angles(im_path *path, im_fixed cx, im_fixed cy, im_fixed rx, im
     int64_t sx0 = cx_q + q30_mul(rx_q, im_cos_deg(start_deg));
     int64_t sy0 = cy_q + q30_mul(ry_q, im_sin_deg(start_deg));
     if (move_to_start) {
-        if (!im_path_move_to(path, q30_to_fixed_round(sx0), q30_to_fixed_round(sy0))) return false;
+        if (!im_path_move_to(path, q30_to_fixed_round(sx0), q30_to_fixed_round(sy0))) {
+            path->count = saved_count;
+            return false;
+        }
     } else {
-        if (!im_path_line_to(path, q30_to_fixed_round(sx0), q30_to_fixed_round(sy0))) return false;
+        if (!im_path_line_to(path, q30_to_fixed_round(sx0), q30_to_fixed_round(sy0))) {
+            path->count = saved_count;
+            return false;
+        }
     }
     if (sweep_deg == 0) return true;
 
@@ -233,7 +240,10 @@ bool im_path_arc_angles(im_path *path, im_fixed cx, im_fixed cy, im_fixed rx, im
         im_fixed a1 = (im_fixed)((int64_t)start_deg + ((int64_t)sweep_deg * (i + 1)) / segs);
         im_fixed delta = (im_fixed)((int64_t)a1 - (int64_t)a0);
         int64_t tan_q = 0;
-        if (!im_tan_deg(delta / 4, &tan_q)) return false;
+        if (!im_tan_deg(delta / 4, &tan_q)) {
+            path->count = saved_count;
+            return false;
+        }
         int64_t k_q = (tan_q * 4) / 3;
 
         int64_t ca0 = im_cos_deg(a0), sa0 = im_sin_deg(a0);
@@ -249,6 +259,7 @@ bool im_path_arc_angles(im_path *path, im_fixed cx, im_fixed cy, im_fixed rx, im
                               q30_to_fixed_round(c1x), q30_to_fixed_round(c1y),
                               q30_to_fixed_round(c2x), q30_to_fixed_round(c2y),
                               q30_to_fixed_round(ex), q30_to_fixed_round(ey))) {
+            path->count = saved_count;
             return false;
         }
     }
@@ -926,11 +937,17 @@ void im_node_set_path_intrinsic_bounds(im_node *node, const im_template_path_seg
         im_path_data pd = { segs + start, count, (im_fill_rule)node->path_fill_rule };
         im_rect pb;
         if (im_path_bounds(&pd, &pb)) {
-            int64_t dw = (int64_t)pb.right - pb.left;
-            int64_t dh = (int64_t)pb.bottom - pb.top;
-            if (node->path_has_stroke && node->path_stroke_thickness > 0) {
-                dw += (int64_t)node->path_stroke_thickness;
-                dh += (int64_t)node->path_stroke_thickness;
+            int64_t half_st = (node->path_has_stroke && node->path_stroke_thickness > 0)
+                ? ((int64_t)node->path_stroke_thickness / 2) : 0;
+            int64_t dw = 0, dh = 0;
+            if (node->path_stretch == 0) {
+                /* Pinned WinUI CShape::ApplyContentStretch (shape.cpp:1295):
+                   Stretch=None measures natural right + stroke/2 by bottom + stroke/2. */
+                dw = (int64_t)pb.right + half_st;
+                dh = (int64_t)pb.bottom + half_st;
+            } else {
+                dw = ((int64_t)pb.right - (int64_t)pb.left) + half_st * 2;
+                dh = ((int64_t)pb.bottom - (int64_t)pb.top) + half_st * 2;
             }
             if (dw > 0) nw = (dw > INT32_MAX) ? INT32_MAX : (im_fixed)dw;
             if (dh > 0) nh = (dh > INT32_MAX) ? INT32_MAX : (im_fixed)dh;

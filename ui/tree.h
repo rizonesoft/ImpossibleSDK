@@ -14,6 +14,9 @@
 /* Sentinel for an unbounded dimension (max width/height or infinite available measure size). */
 #define IM_FIXED_INF ((im_fixed)INT32_MAX)
 
+/* Maximum dash-array entries carried by a compiled Path element. */
+#define IM_MAX_PATH_DASHES 16u
+
 /* Caller-supplied allocator callbacks used by im_tree for all dynamic storage. */
 typedef void *(*im_alloc_fn)(void *ctx, size_t size);
 typedef void *(*im_realloc_fn)(void *ctx, void *ptr, size_t old_size, size_t new_size);
@@ -296,8 +299,12 @@ typedef struct im_node {
     im_fixed path_stroke_thickness;
     uint8_t path_start_cap;
     uint8_t path_end_cap;
+    uint8_t path_dash_cap;
     uint8_t path_line_join;
     im_fixed path_miter_limit;
+    im_fixed path_dash_offset;
+    uint8_t path_dash_count;
+    im_fixed path_dash_array[IM_MAX_PATH_DASHES];
     bool path_has_fill;
     enum im_brush_id path_fill_brush;
     uint32_t path_fill_argb;

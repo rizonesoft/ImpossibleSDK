@@ -28,6 +28,7 @@ typedef struct im_template_tables {
     const im_template_anim *anims;
     const im_template_keyframe *keyframes;
     const im_template_path_seg *path_segs;
+    uint32_t path_seg_count;
 } im_template_tables;
 
 /* One caller-supplied binding value attached to a state machine. */

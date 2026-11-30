@@ -303,8 +303,18 @@ void im_states_init(im_state_machine *sm, im_template_id id, const im_palette *p
     im_states_init_custom(sm, &im_templates[id], NULL, palette);
 }
 
+static bool valid_path_range(const im_state_machine *sm, int32_t start, int32_t count) {
+    if (start < 0 || count < 0) return false;
+    if (count == 0) return true;
+    if (!sm || !sm->tables.path_segs) return false;
+    return (uint64_t)(uint32_t)start + (uint64_t)(uint32_t)count <= (uint64_t)sm->tables.path_seg_count;
+}
+
 bool im_states_set_binding(im_state_machine *sm, const char *name, im_template_value value) {
     if (!sm || !name) return false;
+    if (value.kind == IM_TVAL_PATH && !valid_path_range(sm, value.a, value.b)) {
+        return false;
+    }
     for (uint32_t i = 0; i < sm->binding_count; i++) {
         if (str_eq(sm->bindings[i].name, name)) {
             sm->bindings[i].value = value;
@@ -1091,7 +1101,7 @@ void im_states_apply_to_tree(const im_state_machine *sm, im_node *root, uint32_t
         uint32_t cur_a = 0u, cur_b = 0u;
         uint8_t cur_c = 0u;
         if (has_dyn) {
-            if (dval.kind == IM_TVAL_PATH && dval.b > 0) {
+            if (dval.kind == IM_TVAL_PATH && dval.b > 0 && valid_path_range(sm, dval.a, dval.b)) {
                 im_node_set_path_intrinsic_bounds(root, sm->tables.path_segs, (uint32_t)dval.a, (uint32_t)dval.b);
                 cur_kind = (uint8_t)IM_TVAL_PATH;
                 cur_a = (uint32_t)dval.a;
@@ -1100,7 +1110,8 @@ void im_states_apply_to_tree(const im_state_machine *sm, im_node *root, uint32_t
             } else if (dval.kind == IM_TVAL_ICON && dval.a > IM_ICON_NONE && dval.a < IM_ICON_COUNT) {
                 im_fixed sz = (dval.a == IM_ICON_CHECKMARK) ? (16 * IM_ONE) : (10 * IM_ONE);
                 if (root->path_has_stroke && root->path_stroke_thickness > 0) {
-                    int64_t s2 = (int64_t)sz + root->path_stroke_thickness;
+                    int64_t half_st = (int64_t)root->path_stroke_thickness / 2;
+                    int64_t s2 = (int64_t)sz + ((root->path_stretch == 0) ? half_st : (half_st * 2));
                     sz = (s2 > INT32_MAX) ? INT32_MAX : (im_fixed)s2;
                 }
                 if (root->intrinsic_width != sz || root->intrinsic_height != sz) {
@@ -1110,11 +1121,12 @@ void im_states_apply_to_tree(const im_state_machine *sm, im_node *root, uint32_t
                 }
                 cur_kind = (uint8_t)IM_TVAL_ICON;
                 cur_a = (uint32_t)dval.a;
-            } else if (dval.kind == IM_TVAL_NULL || dval.kind == IM_TVAL_NONE || dval.kind == IM_TVAL_TEMPLATE_BINDING) {
+            } else if ((dval.kind == IM_TVAL_PATH && dval.b == 0) ||
+                       dval.kind == IM_TVAL_NULL || dval.kind == IM_TVAL_NONE || dval.kind == IM_TVAL_TEMPLATE_BINDING) {
                 im_node_set_path_intrinsic_bounds(root, NULL, 0u, 0u);
                 cur_kind = (uint8_t)IM_TVAL_NULL;
             }
-        } else if (root->path_seg_count > 0u) {
+        } else if (root->path_seg_count > 0u && valid_path_range(sm, (int32_t)root->path_seg_start, (int32_t)root->path_seg_count)) {
             im_node_set_path_intrinsic_bounds(root, sm->tables.path_segs, root->path_seg_start, root->path_seg_count);
             cur_kind = (uint8_t)IM_TVAL_PATH;
             cur_a = root->path_seg_start;
@@ -1321,11 +1333,15 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
         if (dval.kind == IM_TVAL_ICON) {
             icon_id = (im_icon_id)dval.a;
             seg_count = 0u;
-        } else if (dval.kind == IM_TVAL_PATH && dval.b > 0) {
+        } else if (dval.kind == IM_TVAL_PATH && dval.a >= 0 && dval.b > 0) {
             icon_id = IM_ICON_NONE;
             seg_start = (uint32_t)dval.a;
             seg_count = (uint32_t)dval.b;
             fill_rule = (uint8_t)dval.c;
+        } else if (dval.kind == IM_TVAL_PATH && dval.b == 0) {
+            return true;
+        } else if (dval.kind == IM_TVAL_PATH) {
+            return false;
         } else if (dval.kind == IM_TVAL_NULL || dval.kind == IM_TVAL_NONE || dval.kind == IM_TVAL_TEMPLATE_BINDING) {
             /* Unbound or explicitly cleared Data paints nothing. */
             return true;
@@ -1340,6 +1356,10 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
     if (resolve_sdk_icon_path(icon_id, &pd)) {
         /* SDK-owned icon path ready. */
     } else if (segs && seg_count > 0u) {
+        if ((!path_segs || path_segs == sm->tables.path_segs) &&
+            !valid_path_range(sm, (int32_t)seg_start, (int32_t)seg_count)) {
+            return false;
+        }
         /* Zero-copy bind: im_template_path_seg is typedef'd directly to im_path_seg. */
         pd = (im_path_data){ segs + seg_start, seg_count, (im_fill_rule)fill_rule };
     } else {
@@ -1350,10 +1370,12 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
         node->path_stroke_thickness,
         (im_line_cap)node->path_start_cap,
         (im_line_cap)node->path_end_cap,
-        IM_CAP_FLAT,
+        (im_line_cap)node->path_dash_cap,
         (im_line_join)node->path_line_join,
         (node->path_miter_limit > 0) ? node->path_miter_limit : (10 * IM_ONE),
-        NULL, 0u, 0
+        (node->path_dash_count > 0u) ? node->path_dash_array : NULL,
+        node->path_dash_count,
+        node->path_dash_offset
     };
 
     bool ok = true;

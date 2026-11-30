@@ -1,6 +1,7 @@
 /* Tier-0 freestanding verification fixture for ui/path.{h,c}, ui/gradient.{h,c}, and compiled Path templates. */
 #include <impossible/base.h>
 #include <windows.h>
+#include "dirty.h"
 #include "gradient.h"
 #include "input.h"
 #include "layer.h"
@@ -338,6 +339,7 @@ int im_main(void) {
         uint32_t pix[48 * 48];
         im_surface s = { pix, 48, 48, 48, pal, IM_ONE, NULL, NULL };
         int counts[4] = { 0, 0, 0, 0 };
+        uint32_t p_lo[4], p_hi[4], p_far_lo[4], p_far_hi[4];
         for (int combo = 0; combo < 4; combo++) {
             bool la = (combo & 2) != 0;
             bool sw = (combo & 1) != 0;
@@ -350,10 +352,25 @@ int im_main(void) {
             im_path_data pd = im_path_view(&p);
             CHECK(im_path_fill_argb(&s, alloc, &pd, 0xFFFFFFFFu), "fill endpoint arc combo");
             for (int i = 0; i < 48 * 48; i++) if ((pix[i] & 0xFFu) > 128u) counts[combo]++;
+            p_lo[combo] = pix[27 * 48 + 24] & 0xFFu;
+            p_hi[combo] = pix[20 * 48 + 24] & 0xFFu;
+            p_far_lo[combo] = pix[33 * 48 + 25] & 0xFFu;
+            p_far_hi[combo] = pix[14 * 48 + 23] & 0xFFu;
             im_path_destroy(&p);
         }
         CHECK(counts[0] > 0 && counts[1] > 0 && counts[2] > counts[0] && counts[3] > counts[1],
               "large_arc=1 combos cover more area than large_arc=0 combos");
+        /* Side-specific pixel proof for every (large_arc, sweep) pair:
+           combo 0 (la=0, sw=0): small arc below chord; combo 1 (la=0, sw=1): small arc above chord;
+           combo 2 (la=1, sw=0): large arc below chord; combo 3 (la=1, sw=1): large arc above chord. */
+        CHECK(p_lo[0] > 200u && p_hi[0] == 0u && p_far_lo[0] == 0u && p_far_hi[0] == 0u,
+              "endpoint arc (la=0, sw=0) bends small below chord");
+        CHECK(p_hi[1] > 200u && p_lo[1] == 0u && p_far_lo[1] == 0u && p_far_hi[1] == 0u,
+              "endpoint arc (la=0, sw=1) bends small above chord");
+        CHECK(p_far_lo[2] > 200u && p_lo[2] > 200u && p_hi[2] == 0u && p_far_hi[2] == 0u,
+              "endpoint arc (la=1, sw=0) bends large below chord");
+        CHECK(p_far_hi[3] > 200u && p_hi[3] > 200u && p_lo[3] == 0u && p_far_lo[3] == 0u,
+              "endpoint arc (la=1, sw=1) bends large above chord");
 
         /* Undersized radii (2, 2 for distance 20 -> auto-scaled to radius 10), zero radius (line), coincident (no-op). */
         for (int i = 0; i < 48 * 48; i++) pix[i] = 0u;
@@ -368,6 +385,19 @@ int im_main(void) {
         CHECK(im_path_fill_argb(&s, alloc, &pd, 0xFFFFFFFFu), "fill undersized + zero + coincident arc");
         CHECK((pix[20 * 48 + 24] & 0xFFu) > 200u, "undersized arc auto-scaled to semicircle covers (24, 20)");
         im_path_destroy(&p);
+
+        /* Open stroked zero-radius arc (no Close) MUST draw a straight line segment from (4,10) to (20,10). */
+        for (int i = 0; i < 48 * 48; i++) pix[i] = 0u;
+        im_path pz;
+        im_path_init(&pz, alloc, IM_FILL_NON_ZERO);
+        im_path_move_to(&pz, FX(4), FX(10));
+        im_path_arc_to(&pz, 0, FX(5), 0, false, true, FX(20), FX(10));
+        im_path_data pdz = im_path_view(&pz);
+        im_stroke_style stz = { FX(2), IM_CAP_FLAT, IM_CAP_FLAT, IM_CAP_FLAT, IM_JOIN_MITER, FX(10), NULL, 0u, 0 };
+        CHECK(im_path_stroke_argb(&s, alloc, &pdz, &stz, 0xFFFFFFFFu), "stroke open zero-radius arc");
+        CHECK((pix[10 * 48 + 12] & 0xFFu) > 200u && (pix[6 * 48 + 12] & 0xFFu) == 0u && (pix[14 * 48 + 12] & 0xFFu) == 0u,
+              "open stroked zero-radius arc draws straight chord line at (12, 10)");
+        im_path_destroy(&pz);
     }
 
     /* 5. Nested same- vs opposite-winding contours (NonZero vs EvenOdd) + implicit fill closure vs open stroke caps. */
@@ -642,7 +672,7 @@ int im_main(void) {
             { "SelectionStates", 0, 2, 0, 0 }
         };
         static const im_template tpl = { "PathTest", "Control", 0, 0, 0, 3, 0, 1 };
-        im_template_tables tbl = { state_setters, elems, props, groups, states, NULL, NULL, NULL, NULL };
+        im_template_tables tbl = { state_setters, elems, props, groups, states, NULL, NULL, NULL, NULL, 0u };
 
         im_tree tree;
         im_tree_init(&tree, alloc);
@@ -730,7 +760,7 @@ int im_main(void) {
             { "MinMaxStates", 2, 2, 0, 0 }
         };
         static const im_template tpl = { "CaptionBtnTest", "Control", 0, 0, 0, 2, 0, 2 };
-        im_template_tables tbl = { state_setters, elems, props, groups, states, NULL, NULL, NULL, NULL };
+        im_template_tables tbl = { state_setters, elems, props, groups, states, NULL, NULL, NULL, NULL, 0u };
 
         im_tree tree;
         im_tree_init(&tree, alloc);
@@ -824,12 +854,13 @@ int im_main(void) {
             { 1, 0, FX(6), 0, 0, 0, 0, 0, false, false },
             { 5, 0, 0, 0, 0, 0, 0, 0, false, false }
         };
-        static const im_template_element elems[3] = {
+        static const im_template_element elems[4] = {
             { IM_ELEM_STACK_PANEL, "Root", -1, 0, 0 },
             { IM_ELEM_PATH, NULL, 0, 0, 4 },          /* unnamed literal auto-sized 14x10 path */
-            { IM_ELEM_PATH, "AutoBound", 0, 4, 4 }    /* auto-sized bound path */
+            { IM_ELEM_PATH, "AutoBound", 0, 4, 4 },   /* auto-sized bound path */
+            { IM_ELEM_BORDER, "NextSibling", 0, 8, 2 } /* sibling below AutoBound */
         };
-        static const im_template_prop props[8] = {
+        static const im_template_prop props[10] = {
             { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
             { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
             { "Fill", { IM_TVAL_BRUSH, IM_BRUSH_TextFillColorPrimaryBrush, 0, 0, 0, NULL, NULL } },
@@ -837,10 +868,12 @@ int im_main(void) {
             { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
             { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
             { "Fill", { IM_TVAL_BRUSH, IM_BRUSH_TextFillColorPrimaryBrush, 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
+            { "Data", { IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } },
+            { "Width", { IM_TVAL_FIXED, FX(10), 0, 0, 0, NULL, NULL } },
+            { "Height", { IM_TVAL_FIXED, FX(4), 0, 0, 0, NULL, NULL } }
         };
-        static const im_template tpl = { "AutoPathTest", "Control", 0, 0, 0, 3, 0, 0 };
-        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs };
+        static const im_template tpl = { "AutoPathTest", "Control", 0, 0, 0, 4, 0, 0 };
+        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 10u };
 
         im_tree tree;
         im_tree_init(&tree, alloc);
@@ -848,42 +881,71 @@ int im_main(void) {
         im_node *sp = im_tree_find_by_name(root, "Root");
         im_node *unnamed = (sp && sp->child_count >= 1u) ? sp->children[0] : NULL;
         im_node *ab = (sp && sp->child_count >= 2u) ? sp->children[1] : NULL;
+        im_node *sib = (sp && sp->child_count >= 3u) ? sp->children[2] : NULL;
         im_state_machine sm;
         im_states_init_custom(&sm, &tpl, &tbl, &pal);
 
         /* Step A: unnamed literal 14x10 path measures to 14x10 and paints at arranged location without x:Name. */
-        im_states_set_binding(&sm, "Content", (im_template_value){ IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL });
+        CHECK(im_states_set_binding(&sm, "Content", (im_template_value){ IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL }),
+              "accept valid in-range bound IM_TVAL_PATH");
         im_states_apply_to_tree(&sm, root, 0);
         im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
         CHECK(unnamed->name == NULL && unnamed->desired_size.width == FX(14) && unnamed->desired_size.height == FX(10),
               "unnamed auto-sized literal Path measures to exact 14x10");
         CHECK(ab->desired_size.width == FX(14) && ab->desired_size.height == FX(10),
               "auto-sized bound Path measures to 14x10 when bound to 14x10 geometry");
-        uint32_t pix[32 * 32];
+        CHECK(sib != NULL && sib->absolute_rect.top == FX(20),
+              "sibling after AutoBound is arranged at y=20 (10 + 10)");
+        uint32_t pix[32 * 32], pix_before[32 * 32], pix_after[32 * 32];
         im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL };
         for (int i = 0; i < 1024; i++) pix[i] = 0u;
         CHECK(im_states_draw_path_node(&sm, unnamed, &s, alloc, segs, 0), "draw unnamed literal Path");
         CHECK((pix[5 * 32 + 7] & 0x00FFFFFFu) != 0u && (pix[11 * 32 + 7] & 0x00FFFFFFu) == 0u,
               "unnamed static Path paints inside its arranged 14x10 rect");
 
-        /* Step B: replace bound geometry with 20x6 -> desired_size, arranged bounds, and pixels update! */
-        im_states_set_binding(&sm, "Content", (im_template_value){ IM_TVAL_PATH, 5, 5, 1, 0, NULL, NULL });
+        /* Step A2: Out-of-range IM_TVAL_PATH replacements MUST be rejected and preserve previous binding, size, and pixels. */
+        im_surface sb = { pix_before, 32, 32, 32, pal, IM_ONE, NULL, NULL };
+        for (int i = 0; i < 1024; i++) pix_before[i] = 0u;
+        CHECK(im_states_draw_path_node(&sm, ab, &sb, alloc, NULL, 0), "draw valid bound Path before OOB attempts");
+        CHECK(!im_states_set_binding(&sm, "Content", (im_template_value){ IM_TVAL_PATH, -1, 5, 1, 0, NULL, NULL }),
+              "reject negative start in IM_TVAL_PATH");
+        CHECK(!im_states_set_binding(&sm, "Content", (im_template_value){ IM_TVAL_PATH, 0, 11, 1, 0, NULL, NULL }),
+              "reject count exceeding path_seg_count in IM_TVAL_PATH");
+        CHECK(!im_states_set_binding(&sm, "Content", (im_template_value){ IM_TVAL_PATH, 8, 5, 1, 0, NULL, NULL }),
+              "reject start+count exceeding path_seg_count in IM_TVAL_PATH");
+        CHECK(!im_states_set_binding(&sm, "Content", (im_template_value){ IM_TVAL_PATH, 0x7FFFFFF0, 32, 1, 0, NULL, NULL }),
+              "reject overflowing start+count in IM_TVAL_PATH");
+        im_states_apply_to_tree(&sm, root, 5);
+        im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
+        im_surface sa = { pix_after, 32, 32, 32, pal, IM_ONE, NULL, NULL };
+        for (int i = 0; i < 1024; i++) pix_after[i] = 0u;
+        CHECK(im_states_draw_path_node(&sm, ab, &sa, alloc, NULL, 5), "draw bound Path after rejected OOB attempts");
+        int oob_diff = 0;
+        for (int i = 0; i < 1024; i++) if (pix_before[i] != pix_after[i]) oob_diff++;
+        CHECK(ab->desired_size.width == FX(14) && ab->desired_size.height == FX(10) && oob_diff == 0,
+              "rejected out-of-range IM_TVAL_PATH preserves previous binding, size, and pixels");
+
+        /* Step B: replace bound geometry with 20x6 -> desired_size, arranged bounds, sibling Y, and pixels update! */
+        CHECK(im_states_set_binding(&sm, "Content", (im_template_value){ IM_TVAL_PATH, 5, 5, 1, 0, NULL, NULL }),
+              "accept valid 20x6 bound IM_TVAL_PATH");
         im_states_apply_to_tree(&sm, root, 10);
         im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
         CHECK(ab->desired_size.width == FX(20) && ab->desired_size.height == FX(6) &&
               (ab->absolute_rect.right - ab->absolute_rect.left) == FX(20) &&
               (ab->absolute_rect.bottom - ab->absolute_rect.top) == FX(6),
               "replacing bound Path geometry updates desired_size and arranged bounds to 20x6");
+        CHECK(sib != NULL && sib->absolute_rect.top == FX(16),
+              "sibling after AutoBound shifts to y=16 (10 + 6) when geometry shrinks to 20x6");
         for (int i = 0; i < 1024; i++) pix[i] = 0u;
         CHECK(im_states_draw_path_node(&sm, ab, &s, alloc, segs, 10), "draw resized bound Path");
         CHECK((pix[12 * 32 + 18] & 0x00FFFFFFu) != 0u, "resized 20x6 bound Path paints at x=18");
 
-        /* Step C: clear bound geometry -> desired_size shrinks to 0x0 and 0 pixels painted! */
+        /* Step C: clear bound geometry -> desired_size shrinks to 0x0, sibling shifts to y=10, and 0 pixels painted! */
         im_states_clear_binding(&sm, "Content");
         im_states_apply_to_tree(&sm, root, 20);
         im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
-        CHECK(ab->desired_size.width == 0 && ab->desired_size.height == 0,
-              "clearing bound Path geometry shrinks desired_size to 0x0");
+        CHECK(ab->desired_size.width == 0 && ab->desired_size.height == 0 && sib->absolute_rect.top == FX(10),
+              "clearing bound Path geometry shrinks desired_size to 0x0 and shifts sibling to y=10");
         for (int i = 0; i < 1024; i++) pix[i] = 0u;
         CHECK(im_states_draw_path_node(&sm, ab, &s, alloc, segs, 20), "draw cleared bound Path");
         int lit_c = 0;
@@ -940,7 +1002,7 @@ int im_main(void) {
             { "Data", { IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } }
         };
         static const im_template tpl = { "DefaultStrokeAndHex", "Control", 0, 0, 0, 3, 0, 0 };
-        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs };
+        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 5u };
         im_tree tree;
         im_tree_init(&tree, alloc);
         im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
@@ -1021,7 +1083,7 @@ int im_main(void) {
             { "Data", { IM_TVAL_PATH, 3, 2, 1, 0, NULL, NULL } }
         };
         static const im_template tpl = { "ArcAndLineAuto", "Control", 0, 0, 0, 3, 0, 0 };
-        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs };
+        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 5u };
         im_tree tree;
         im_tree_init(&tree, alloc);
         im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
@@ -1032,8 +1094,8 @@ int im_main(void) {
         im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
         CHECK(sp->children[0]->desired_size.width == FX(20) && sp->children[0]->desired_size.height >= FX(9),
               "auto-sized semicircle measures to ~20x10 (non-zero height)");
-        CHECK(sp->children[1]->desired_size.width == FX(22) && sp->children[1]->desired_size.height == FX(2),
-              "auto-sized stroked horizontal line includes StrokeThickness=2 in height");
+        CHECK(sp->children[1]->desired_size.width == FX(21) && sp->children[1]->desired_size.height == FX(6),
+              "Stretch=None auto-sized stroked line M0,5 L20,5 with StrokeThickness=2 measures 21x6 per WinUI shape.cpp:1295");
         im_tree_destroy_subtree(&tree, root);
     }
 
@@ -1186,7 +1248,7 @@ int im_main(void) {
             { "Data", { IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } }
         };
         static const im_template tpl = { "GroupOpPath", "Control", 0, 0, 0, 2, 0, 0 };
-        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs };
+        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 5u };
         im_tree tree;
         im_tree_init(&tree, alloc);
         im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
@@ -1229,7 +1291,7 @@ int im_main(void) {
             { "Data", { IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
         };
         static const im_template tpl = { "UnnamedBound", "Control", 0, 0, 0, 2, 0, 0 };
-        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs };
+        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 8u };
         im_tree tree;
         im_tree_init(&tree, alloc);
         im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
@@ -1259,6 +1321,213 @@ int im_main(void) {
         uint32_t cr = im_radial_gradient_eval(&rg, (im_rect){ 0, 0, FX(20), FX(20) }, IM_ONE, 0, 0);
         CHECK(cl == 0xFF0000FFu && cr == 0xFF0000FFu,
               "degenerate Repeat linear and radial gradients return last stop (blue), not wrapped first stop (red)");
+    }
+
+    /* 23. Uncovered public gradient path entry points: fill_path_linear, fill_path_radial, stroke_path_radial. */
+    {
+        uint32_t pix[32 * 32];
+        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL };
+        im_path sq;
+        im_path_init(&sq, alloc, IM_FILL_NON_ZERO);
+        im_path_move_to(&sq, FX(6), FX(6));
+        im_path_line_to(&sq, FX(26), FX(6));
+        im_path_line_to(&sq, FX(26), FX(26));
+        im_path_line_to(&sq, FX(6), FX(26));
+        im_path_close(&sq);
+        im_path_data pd = im_path_view(&sq);
+
+        /* 23a: im_gradient_fill_path_linear (red on left -> blue on right, exterior background preserved). */
+        for (int i = 0; i < 1024; i++) pix[i] = 0x00102030u;
+        im_gradient_stop st_rb[2] = { { 0, 0xFFFF0000u }, { IM_ONE, 0xFF0000FFu } };
+        im_linear_gradient lg = { 0, 0, IM_ONE, 0, IM_MAPPING_RELATIVE, IM_SPREAD_PAD, IM_GRAD_SPACE_SRGB, st_rb, 2u };
+        CHECK(im_gradient_fill_path_linear(&s, alloc, &pd, &lg), "im_gradient_fill_path_linear succeeds");
+        uint32_t fl_l = pix[16 * 32 + 8], fl_r = pix[16 * 32 + 24];
+        CHECK(((fl_l >> 16) & 0xFFu) > 200u && (fl_l & 0xFFu) < 60u &&
+              (fl_r & 0xFFu) > 200u && ((fl_r >> 16) & 0xFFu) < 60u &&
+              pix[2 * 32 + 2] == 0x00102030u && pix[30 * 32 + 30] == 0x00102030u,
+              "im_gradient_fill_path_linear paints linear gradient inside path and preserves exterior");
+
+        /* 23b: im_gradient_fill_path_radial (green center -> magenta rim, exterior background preserved). */
+        for (int i = 0; i < 1024; i++) pix[i] = 0x00102030u;
+        im_gradient_stop st_gm[2] = { { 0, 0xFF00FF00u }, { IM_ONE, 0xFFFF00FFu } };
+        im_radial_gradient rg = im_radial_gradient_default(st_gm, 2u);
+        CHECK(im_gradient_fill_path_radial(&s, alloc, &pd, &rg), "im_gradient_fill_path_radial succeeds");
+        uint32_t fr_c = pix[16 * 32 + 16], fr_e = pix[16 * 32 + 7];
+        CHECK(((fr_c >> 8) & 0xFFu) > 200u && ((fr_c >> 16) & 0xFFu) < 60u &&
+              ((fr_e >> 16) & 0xFFu) > 180u && (fr_e & 0xFFu) > 180u && ((fr_e >> 8) & 0xFFu) < 90u &&
+              pix[2 * 32 + 2] == 0x00102030u && pix[30 * 32 + 30] == 0x00102030u,
+              "im_gradient_fill_path_radial paints radial gradient inside path and preserves exterior");
+
+        /* 23c: im_gradient_stroke_path_radial (left-shifted green center -> blue far stroke, hollow interior & exterior preserved). */
+        for (int i = 0; i < 1024; i++) pix[i] = 0x00102030u;
+        im_gradient_stop st_gb[2] = { { 0, 0xFF00FF00u }, { IM_ONE, 0xFF0000FFu } };
+        im_radial_gradient rgs = im_radial_gradient_default(st_gb, 2u);
+        rgs.center_x = (IM_ONE / 5);
+        rgs.origin_x = (IM_ONE / 5);
+        rgs.radius_x = (IM_ONE / 2);
+        rgs.radius_y = (IM_ONE / 2);
+        im_stroke_style st = { FX(4), IM_CAP_FLAT, IM_CAP_FLAT, IM_CAP_FLAT, IM_JOIN_MITER, FX(10), NULL, 0u, 0 };
+        CHECK(im_gradient_stroke_path_radial(&s, alloc, &pd, &st, &rgs), "im_gradient_stroke_path_radial succeeds");
+        uint32_t sr_l = pix[16 * 32 + 6], sr_r = pix[16 * 32 + 26];
+        CHECK(((sr_l >> 8) & 0xFFu) > 160u && (sr_r & 0xFFu) > 200u && ((sr_r >> 8) & 0xFFu) < 60u &&
+              pix[16 * 32 + 16] == 0x00102030u && pix[1 * 32 + 1] == 0x00102030u,
+              "im_gradient_stroke_path_radial paints radial gradient on stroke and preserves hollow center and exterior");
+        im_path_destroy(&sq);
+    }
+
+    /* 24. Transactional im_path_arc_angles OOM rollback and retry equivalence. */
+    {
+        /* Build a reference path: 2 seed commands + 270-deg arc (1 move + 3 cubics = 6 commands total). */
+        im_path ref;
+        im_path_init(&ref, alloc, IM_FILL_NON_ZERO);
+        CHECK(im_path_move_to(&ref, FX(1), FX(2)) && im_path_line_to(&ref, FX(5), FX(6)), "seed ref path");
+        CHECK(im_path_arc_angles(&ref, FX(20), FX(20), FX(10), FX(8), FX(15), FX(270), true), "ref 270-deg arc");
+
+        /* Start with a path that has capacity for initial commands, then cap allocator so arc fails mid-append. */
+        heap_ctx oc = { GetProcessHeap(), false, 0u, 0u };
+        im_allocator oom_alloc = { h_alloc, h_realloc, h_free, &oc };
+        im_path p;
+        im_path_init(&p, oom_alloc, IM_FILL_NON_ZERO);
+        CHECK(im_path_move_to(&p, FX(1), FX(2)) && im_path_line_to(&p, FX(5), FX(6)), "seed oom path");
+        im_path_seg saved0 = p.segs[0], saved1 = p.segs[1];
+        /* Grow up to current capacity so only the 2nd+ arc command hits realloc: push dummy cmds up to cap-2 then rewind. */
+        while (p.cap > 0u && p.count + 2u < p.cap) {
+            CHECK(im_path_line_to(&p, FX(9), FX(9)), "pad to cap-2");
+        }
+        uint32_t pre_count = p.count;
+        /* Limit heap to current used bytes so the first arc command fits in-place and the next triggers OOM realloc! */
+        oc.limit = oc.used;
+        bool arc_ok = im_path_arc_angles(&p, FX(20), FX(20), FX(10), FX(8), FX(15), FX(270), true);
+        CHECK(!arc_ok && p.count == pre_count, "failed im_path_arc_angles restores exact pre-call command count");
+        const uint8_t *b0 = (const uint8_t *)&p.segs[0], *s0 = (const uint8_t *)&saved0;
+        const uint8_t *b1 = (const uint8_t *)&p.segs[1], *s1 = (const uint8_t *)&saved1;
+        bool intact = true;
+        for (size_t k = 0; k < sizeof(im_path_seg); k++) {
+            if (b0[k] != s0[k] || b1[k] != s1[k]) intact = false;
+        }
+        CHECK(intact, "failed im_path_arc_angles preserves existing command bytes untouched");
+
+        /* Reset to the 2 seed commands, lift OOM limit, retry, and verify byte-exact equality with one-shot ref! */
+        p.count = 2u;
+        oc.limit = 0u;
+        CHECK(im_path_arc_angles(&p, FX(20), FX(20), FX(10), FX(8), FX(15), FX(270), true), "retry arc after OOM succeeds");
+        bool eq = (p.count == ref.count);
+        for (uint32_t i = 0; eq && i < ref.count; i++) {
+            const uint8_t *pa = (const uint8_t *)&p.segs[i];
+            const uint8_t *ra = (const uint8_t *)&ref.segs[i];
+            for (size_t k = 0; k < sizeof(im_path_seg); k++) {
+                if (pa[k] != ra[k]) { eq = false; break; }
+            }
+        }
+        CHECK(eq, "retried im_path_arc_angles produces exact same commands as one-shot call");
+        im_path_destroy(&p);
+        im_path_destroy(&ref);
+    }
+
+    /* 25. Consecutive-frame dirty-rect invalidation and repaint (shrink + clear without full framebuffer wipe). */
+    {
+        static const im_template_path_seg segs[10] = {
+            /* 0..4: 14x10 rectangle */
+            { IM_PATH_MOVE, FX(0), FX(0), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(14), FX(0), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(14), FX(10), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(0), FX(10), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_CLOSE, 0, 0, 0, 0, 0, 0, 0, false, false },
+            /* 5..9: smaller 6x4 rectangle */
+            { IM_PATH_MOVE, FX(0), FX(0), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(6), FX(0), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(6), FX(4), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(0), FX(4), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_CLOSE, 0, 0, 0, 0, 0, 0, 0, false, false }
+        };
+        static const im_template_element elems[2] = {
+            { IM_ELEM_STACK_PANEL, "Root", -1, 0, 0 },
+            { IM_ELEM_PATH, "LivePath", 0, 0, 4 }
+        };
+        static const im_template_prop props[4] = {
+            { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
+            { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
+            { "Fill", { IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
+            { "Data", { IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
+        };
+        static const im_template tpl = { "DirtyPath", "Control", 0, 0, 0, 2, 0, 0 };
+        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 10u };
+
+        im_tree tree;
+        im_tree_init(&tree, alloc);
+        im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
+        im_node *lp = im_tree_find_by_name(root, "LivePath");
+        im_state_machine sm;
+        im_states_init_custom(&sm, &tpl, &tbl, &pal);
+
+        uint32_t pix[32 * 32];
+        const uint32_t bg = 0x00102030u;
+        for (int i = 0; i < 1024; i++) pix[i] = bg;
+        im_layer_ctx lctx;
+        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, &lctx, NULL };
+        im_layer_init(&lctx, &s, alloc, 1024u * 1024u);
+        im_dirty_list dl;
+        im_dirty_init(&dl, 32, 32);
+
+        /* Frame 1: bind 14x10 rectangle and paint into dirty rects. */
+        CHECK(im_states_set_binding(&sm, "Content", (im_template_value){ IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL }), "dirty frame 1 bind");
+        im_states_apply_to_tree(&sm, root, 0);
+        im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
+        im_dirty_clear(&dl);
+        im_dirty_collect_tree(&dl, &tree, root, IM_ONE);
+        CHECK(dl.count > 0u, "frame 1 produces dirty rects");
+        for (uint32_t r = 0; r < dl.count; r++) {
+            im_irect dr = dl.rects[r];
+            for (int32_t y = dr.top; y < dr.bottom; y++) {
+                for (int32_t x = dr.left; x < dr.right; x++) pix[y * 32 + x] = bg;
+            }
+            CHECK(im_dirty_push_clip(&lctx, dr), "push frame 1 dirty clip");
+            CHECK(im_states_draw_path_node(&sm, lp, &s, alloc, NULL, 0), "draw frame 1 path");
+            im_layer_pop_clip(&lctx);
+        }
+        CHECK(pix[8 * 32 + 12] == 0x00FFFFFFu && pix[2 * 32 + 3] == 0x00FFFFFFu, "frame 1 paints 14x10 footprint");
+
+        /* Frame 2: shrink to 6x4 rectangle WITHOUT clearing framebuffer outside dirty rects. */
+        CHECK(im_states_set_binding(&sm, "Content", (im_template_value){ IM_TVAL_PATH, 5, 5, 1, 0, NULL, NULL }), "dirty frame 2 bind");
+        im_states_apply_to_tree(&sm, root, 10);
+        im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
+        im_dirty_clear(&dl);
+        im_dirty_collect_tree(&dl, &tree, root, IM_ONE);
+        CHECK(dl.count > 0u, "shrinking bound Path produces dirty rects covering old footprint");
+        for (uint32_t r = 0; r < dl.count; r++) {
+            im_irect dr = dl.rects[r];
+            for (int32_t y = dr.top; y < dr.bottom; y++) {
+                for (int32_t x = dr.left; x < dr.right; x++) pix[y * 32 + x] = bg;
+            }
+            CHECK(im_dirty_push_clip(&lctx, dr), "push frame 2 dirty clip");
+            CHECK(im_states_draw_path_node(&sm, lp, &s, alloc, NULL, 10), "draw frame 2 path");
+            im_layer_pop_clip(&lctx);
+        }
+        CHECK(pix[2 * 32 + 3] == 0x00FFFFFFu && pix[8 * 32 + 12] == bg,
+              "shrinking bound Path clears old footprint at (12, 8) back to background via dirty rects");
+
+        /* Frame 3: clear binding WITHOUT clearing framebuffer outside dirty rects. */
+        im_states_clear_binding(&sm, "Content");
+        im_states_apply_to_tree(&sm, root, 20);
+        im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
+        im_dirty_clear(&dl);
+        im_dirty_collect_tree(&dl, &tree, root, IM_ONE);
+        CHECK(dl.count > 0u, "clearing bound Path produces dirty rects covering previous 6x4 footprint");
+        for (uint32_t r = 0; r < dl.count; r++) {
+            im_irect dr = dl.rects[r];
+            for (int32_t y = dr.top; y < dr.bottom; y++) {
+                for (int32_t x = dr.left; x < dr.right; x++) pix[y * 32 + x] = bg;
+            }
+            CHECK(im_dirty_push_clip(&lctx, dr), "push frame 3 dirty clip");
+            CHECK(im_states_draw_path_node(&sm, lp, &s, alloc, NULL, 20), "draw frame 3 path");
+            im_layer_pop_clip(&lctx);
+        }
+        int stale = 0;
+        for (int i = 0; i < 1024; i++) if (pix[i] != bg) stale++;
+        CHECK(stale == 0, "clearing bound Path leaves zero stale pixels across persistent framebuffer");
+
+        im_layer_destroy(&lctx);
+        im_tree_destroy_subtree(&tree, root);
     }
 
     if (g_failures > 0) {

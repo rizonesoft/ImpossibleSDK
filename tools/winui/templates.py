@@ -1397,6 +1397,24 @@ class Compiler:
                 raise TemplateError(f"{file}:{line}: invalid RenderTransformOrigin {text!r}")
             return {"kind": "IM_TVAL_POINT", "a": parse_fixed(parts[0], file, line), "b": parse_fixed(parts[1], file, line), "c": 0, "d": 0, "text": None, "fallback": None}
 
+        # StrokeDashArray: comma/space-separated non-negative finite numbers (multiples of StrokeThickness, max 16)
+        if prop_name == "StrokeDashArray":
+            parts = [p for p in re.split(r"[,\s]+", text) if p]
+            if not parts or len(parts) > 16:
+                raise TemplateError(f"{file}:{line}: invalid StrokeDashArray {text!r} (expected 1..16 non-negative numbers)")
+            norm = []
+            for p in parts:
+                if not re.fullmatch(r"\d+(?:\.\d+)?", p):
+                    raise TemplateError(f"{file}:{line}: invalid StrokeDashArray entry {p!r}")
+                parse_fixed(p, file, line)
+                norm.append(p)
+            return {"kind": "IM_TVAL_ENUM_STR", "a": len(norm), "b": 0, "c": 0, "d": 0, "text": ",".join(norm), "fallback": None}
+
+        if prop_name in ("StrokeStartLineCap", "StrokeEndLineCap", "StrokeDashCap"):
+            if text not in ("Flat", "Square", "Round", "Triangle"):
+                raise TemplateError(f"{file}:{line}: invalid {prop_name} {text!r}")
+            return {"kind": "IM_TVAL_ENUM_STR", "a": 0, "b": 0, "c": 0, "d": 0, "text": text, "fallback": None}
+
         # Numeric quads (Thickness, CornerRadius, Rect)
         if prop_name in ("Margin", "Padding", "GroupPadding", "BorderThickness", "CornerRadius", "Rect", "FocusVisualMargin", "FocusVisualPrimaryThickness", "FocusVisualSecondaryThickness"):
             parts = [p for p in re.split(r"[,\s]+", text) if p]
@@ -2081,7 +2099,7 @@ def emit(compiler):
     h.append("/* Compiled storyboard animations table. */\nextern const im_template_anim im_template_anims[];\n")
     h.append("/* Compiled animation keyframes table. */\nextern const im_template_keyframe im_template_keyframes[];\n")
     if compiler.path_segs:
-        h.append("/* Compiled vector path segments table. */\nextern const im_template_path_seg im_template_path_segs[];\n")
+        h.append("/* Compiled vector path segments table and count. */\nextern const im_template_path_seg im_template_path_segs[];\nextern const uint32_t im_template_path_seg_count;\n")
 
     c = [head, '#include "template.h"\n\n']
     c.append("const im_template im_templates[IM_TEMPLATE_COUNT] = {\n")
@@ -2123,7 +2141,9 @@ def emit(compiler):
             c.append(
                 f"    {{{ps['cmd']}, {ps['x1']}, {ps['y1']}, {ps['x2']}, {ps['y2']}, {ps['x3']}, {ps['y3']}, {ps['angle_deg']}, {la}, {sw}}},\n"
             )
-    c.append("};\n")
+        c.append(f"}};\n\nconst uint32_t im_template_path_seg_count = {len(compiler.path_segs)}u;\n")
+    else:
+        c.append("};\n")
     return {"template_data.h": "".join(h), "template_data.c": "".join(c)}
 
 

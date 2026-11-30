@@ -206,15 +206,17 @@ static int emit_path_shots(HANDLE out) {
         if (!write_all(out, buf, 64 * 64 * 4)) return 1;
     }
 
-    /* 3. RadialGradientBrush on 48x32 centered Border: Center=(0.35,0.4), default Origin=(0.5,0.5), Rx=0.55, Ry=0.6. */
+    /* 3. RadialGradientBrush on 48x32 centered Border: Center=(0.35,0.4), default Origin=(0.5,0.5), Rx=0.55, Ry=0.6,
+          including translucent midpoint stop to discriminate straight vs premultiplied interpolation against live WinUI. */
     {
         for (int i = 0; i < 64 * 64; i++) buf[i] = 0x00202020u;
         im_surface s = {buf, 64, 64, 64, {IM_DARK, {0}}, IM_ONE, NULL, NULL};
-        im_gradient_stop stops[2] = {
+        im_gradient_stop stops[3] = {
             {0, 0xFFFFFF40u},
+            {IM_ONE / 2, 0x8020FF20u},
             {IM_ONE, 0xFF2040C0u},
         };
-        im_radial_gradient rg = im_radial_gradient_default(stops, 2u);
+        im_radial_gradient rg = im_radial_gradient_default(stops, 3u);
         rg.center_x = (35 * IM_ONE + 50) / 100;
         rg.center_y = (40 * IM_ONE + 50) / 100;
         rg.radius_x = (55 * IM_ONE + 50) / 100;

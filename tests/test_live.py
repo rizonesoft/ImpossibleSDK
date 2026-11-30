@@ -1458,6 +1458,7 @@ class LiveReference(unittest.TestCase):
                         "spread": "Pad",
                         "stops": [
                             {"offset": 0.0, "color": "#FFFFFF40"},
+                            {"offset": 0.5, "color": "#8020FF20"},
                             {"offset": 1.0, "color": "#FF2040C0"},
                         ],
                     },

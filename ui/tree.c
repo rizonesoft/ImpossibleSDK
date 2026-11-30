@@ -1219,10 +1219,45 @@ static void apply_template_prop(im_node *node, const im_palette *palette, const 
         node->path_start_cap = parse_line_cap_str(v->text);
     } else if (str_eq(prop, "StrokeEndLineCap") && v->kind == IM_TVAL_ENUM_STR) {
         node->path_end_cap = parse_line_cap_str(v->text);
+    } else if (str_eq(prop, "StrokeDashCap") && v->kind == IM_TVAL_ENUM_STR) {
+        node->path_dash_cap = parse_line_cap_str(v->text);
     } else if (str_eq(prop, "StrokeLineJoin") && v->kind == IM_TVAL_ENUM_STR) {
         node->path_line_join = parse_line_join_str(v->text);
     } else if (str_eq(prop, "StrokeMiterLimit") && resolve_fixed_val(palette, v, &fx)) {
         node->path_miter_limit = fx;
+    } else if (str_eq(prop, "StrokeDashOffset") && resolve_fixed_val(palette, v, &fx)) {
+        node->path_dash_offset = fx;
+    } else if (str_eq(prop, "StrokeDashArray")) {
+        node->path_dash_count = 0u;
+        if (v->kind == IM_TVAL_FIXED && v->a >= 0) {
+            node->path_dash_array[0] = v->a;
+            node->path_dash_count = 1u;
+        } else if (v->kind == IM_TVAL_ENUM_STR && v->text) {
+            const char *p = v->text;
+            while (*p && node->path_dash_count < IM_MAX_PATH_DASHES) {
+                while (*p == ' ' || *p == '\t' || *p == ',' || *p == '\r' || *p == '\n') p++;
+                if (!*p) break;
+                int64_t ip = 0, fp = 0, fdiv = 1;
+                bool has_digit = false;
+                while (*p >= '0' && *p <= '9') {
+                    if (ip < 32768) ip = ip * 10 + (*p - '0');
+                    has_digit = true;
+                    p++;
+                }
+                if (*p == '.') {
+                    p++;
+                    while (*p >= '0' && *p <= '9') {
+                        if (fdiv < 1000000) { fp = fp * 10 + (*p - '0'); fdiv *= 10; }
+                        has_digit = true;
+                        p++;
+                    }
+                }
+                if (!has_digit) { node->path_dash_count = 0u; break; }
+                int64_t val = (ip << 16) + ((fp * (int64_t)IM_ONE + (fdiv / 2)) / fdiv);
+                if (val > INT32_MAX) val = INT32_MAX;
+                node->path_dash_array[node->path_dash_count++] = (im_fixed)val;
+            }
+        }
     } else if (str_eq(prop, "Fill") && v->kind == IM_TVAL_BRUSH && v->a >= 0 && v->a < IM_BRUSH_COUNT) {
         node->path_has_fill = true;
         node->path_fill_brush = (enum im_brush_id)v->a;

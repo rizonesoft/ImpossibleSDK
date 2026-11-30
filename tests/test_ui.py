@@ -3675,7 +3675,8 @@ class Drawing(unittest.TestCase):
         # compile, and verify Microsoft checkmark and caption glyph coordinates are NOT emitted into ui/template_data.c.
         pin = json.loads((ROOT / "tools" / "winui" / "pin.json").read_text(encoding="utf-8"))
         winui = Path(os.environ.get("IMPOSSIBLE_WINUI", Path.home() / ".cache" / "impossible-sdk" / "winui"))
-        if winui.is_dir():
+        self.assertTrue(winui.is_dir(), f"missing pinned WinUI checkout at {winui}; cannot verify 9 corpus path occurrences")
+        if True:
             files = [winui / pin["base"]] + [
                 p for p in sorted(winui.glob(pin["controls"]))
                 if not any(sk in p.name for sk in pin.get("skip", []))
@@ -3811,9 +3812,18 @@ class Drawing(unittest.TestCase):
             self.assertNotEqual(p_bs.returncode, 0)
             self.assertIn("bad_setter.xaml:11:", p_bs.stderr + p_bs.stdout)
 
+            # Also refuse malformed StrokeDashArray and StrokeDashCap with exact file:line.
+            comp_bad = tpl_mod.Compiler()
+            with self.assertRaises(tpl_mod.TemplateError) as ctx_da:
+                comp_bad.parse_value("-1,2", "StrokeDashArray", "dash.xaml", 19)
+            self.assertIn("dash.xaml:19:", str(ctx_da.exception))
+            with self.assertRaises(tpl_mod.TemplateError) as ctx_dc:
+                comp_bad.parse_value("BogusCap", "StrokeDashCap", "dash.xaml", 20)
+            self.assertIn("dash.xaml:20:", str(ctx_dc.exception))
+
             # 5. End-to-end compiler-to-pixels proof: compile real XAML <Path> templates through
             # templates.py emit(), compile the generated C tables with llvm-mingw against libImpossibleUI.a,
-            # execute the resulting Windows binary, and verify rendered pixels directly.
+            # execute the resulting Windows binary, and verify rendered pixels directly (including compiled dashes).
             e2e_xaml = (
                 '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"'
                 ' xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">\n'
@@ -3826,6 +3836,9 @@ class Drawing(unittest.TestCase):
                 ' Data="M0,123 L39,93 L124,164 L256,18 L295,49 L124,240 z" />\n'
                 '            <Path Width="16" Height="16" Fill="#FF112233" Data="M2,2 L14,2 L14,14 L2,14 Z" />\n'
                 '            <Path Width="16" Height="16" Stroke="#FFFF0000" Data="M2,2 L14,2 L14,14 L2,14 Z" />\n'
+                '            <Path Width="24" Height="24" Stroke="#FF00FF00" StrokeThickness="2"'
+                ' StrokeDashArray="2,2" StrokeDashOffset="0" StrokeDashCap="Flat"'
+                ' Data="M4,4 L20,4 L20,20 L4,20 Z" />\n'
                 '          </Grid>\n'
                 '        </ControlTemplate>\n'
                 '      </Setter.Value>\n'
@@ -3838,6 +3851,7 @@ class Drawing(unittest.TestCase):
             comp.compile_style(doc.children[0], enum_id="IM_TPL_E2E_PATH")
             emitted = tpl_mod.emit(comp)
             self.assertIn("im_template_path_segs", emitted["template_data.c"])
+            self.assertIn("im_template_path_seg_count", emitted["template_data.c"])
 
             cc = None
             cache = BUILD / "CMakeCache.txt"
@@ -3854,6 +3868,7 @@ class Drawing(unittest.TestCase):
                     "im_template_setters", "im_template_elements", "im_template_props",
                     "im_template_groups", "im_template_states", "im_template_transitions",
                     "im_template_anims", "im_template_keyframes", "im_template_path_segs",
+                    "im_template_path_seg_count",
                 ):
                     gen_c = gen_c.replace(sym, "gen_" + sym[len("im_"):])
                 driver_c = (
@@ -3867,25 +3882,34 @@ class Drawing(unittest.TestCase):
                     '  im_allocator al={a_alloc,a_realloc,a_free,GetProcessHeap()};\n'
                     '  im_palette pal; for(size_t i=0;i<sizeof(pal);i++)((uint8_t*)&pal)[i]=0;\n'
                     '  im_tree tr; im_tree_init(&tr, al);\n'
-                    '  im_template_tables tbl={gen_template_setters,gen_template_elements,gen_template_props,gen_template_groups,gen_template_states,gen_template_transitions,gen_template_anims,gen_template_keyframes,gen_template_path_segs};\n'
+                    '  im_template_tables tbl={gen_template_setters,gen_template_elements,gen_template_props,gen_template_groups,gen_template_states,gen_template_transitions,gen_template_anims,gen_template_keyframes,gen_template_path_segs,gen_template_path_seg_count};\n'
                     '  im_node *root=im_tree_instantiate_custom_template(&tr,&pal,&gen_templates[0],gen_template_setters,gen_template_elements,gen_template_props,"root");\n'
                     '  if(!root) ExitProcess(1);\n'
                     '  im_state_machine sm; im_states_init_custom(&sm,&gen_templates[0],&tbl,&pal);\n'
                     '  im_states_apply_to_tree(&sm,root,0);\n'
-                    '  im_layout_run(&tr,root,16*IM_ONE,16*IM_ONE,IM_ONE);\n'
+                    '  im_layout_run(&tr,root,24*IM_ONE,24*IM_ONE,IM_ONE);\n'
                     '  im_node *g=root->children[0];\n'
-                    '  uint32_t pix[256]; im_surface s={pix,16,16,16,pal,IM_ONE,NULL,NULL};\n'
-                    '  for(int i=0;i<256;i++) pix[i]=0;\n'
+                    '  uint32_t pix[24*24]; im_surface s={pix,24,24,24,pal,IM_ONE,NULL,NULL};\n'
+                    '  for(int i=0;i<576;i++) pix[i]=0;\n'
                     '  if(!im_states_draw_path_node(&sm,g->children[0],&s,al,NULL,0)) ExitProcess(2);\n'
-                    '  int chk=0; for(int i=0;i<256;i++) if(pix[i]) chk++;\n'
+                    '  int chk=0; for(int i=0;i<576;i++) if(pix[i]) chk++;\n'
                     '  if(chk<=20) ExitProcess(3);\n'
-                    '  for(int i=0;i<256;i++) pix[i]=0;\n'
+                    '  for(int i=0;i<576;i++) pix[i]=0;\n'
                     '  if(!im_states_draw_path_node(&sm,g->children[1],&s,al,NULL,0)) ExitProcess(4);\n'
-                    '  if(pix[8*16+8]!=0x00112233u) ExitProcess(5);\n'
-                    '  for(int i=0;i<256;i++) pix[i]=0;\n'
+                    '  if(pix[8*24+8]!=0x00112233u) ExitProcess(5);\n'
+                    '  for(int i=0;i<576;i++) pix[i]=0;\n'
                     '  if(!im_states_draw_path_node(&sm,g->children[2],&s,al,NULL,0)) ExitProcess(6);\n'
-                    '  int red=0; for(int i=0;i<256;i++) if((pix[i]>>16)>100u && (pix[i]&0xFFu)==0u) red++;\n'
+                    '  int red=0; for(int i=0;i<576;i++) if((pix[i]>>16)>100u && (pix[i]&0xFFu)==0u) red++;\n'
                     '  if(red<=20) ExitProcess(7);\n'
+                    '  /* Compiled dashed closed square (StrokeThickness=2, StrokeDashArray=2,2 -> 4px on, 4px off): */\n'
+                    '  for(int i=0;i<576;i++) pix[i]=0;\n'
+                    '  if(!im_states_draw_path_node(&sm,g->children[3],&s,al,NULL,0)) ExitProcess(8);\n'
+                    '  /* Top edge y=4: x=5..7 (dash 0..4) lit green, x=9..11 (gap 4..8) dark, x=13..15 (dash 8..12) lit green! */\n'
+                    '  if(((pix[4*24+6]>>8)&0xFFu)<200u) ExitProcess(9);\n'
+                    '  if(((pix[4*24+10]>>8)&0xFFu)!=0u) ExitProcess(10);\n'
+                    '  if(((pix[4*24+14]>>8)&0xFFu)<200u) ExitProcess(11);\n'
+                    '  /* Seam at (4,4) connects bottom-left upward dash/gap cleanly without losing top start dash: */\n'
+                    '  if(((pix[4*24+4]>>8)&0xFFu)<128u) ExitProcess(12);\n'
                     '  im_tree_destroy_subtree(&tr,root);\n'
                     '  ExitProcess(0);\n'
                     '}\n'
