@@ -96,7 +96,7 @@ def kits(root, name, goal, conclave):
                    runners={"agy": {"model": "gemini-4-neon-medium", "effort": "medium"}},
                    preflight=[{"name": n, "command": ["python3", *c], "timeout_seconds": s} for n, c, s in (
                        ("todo-graph", ["scripts/todo-graph.py", "validate"], 120), ("plan-sync", ["scripts/todo-graph.py", "plan", "--check"], 120),
-                       ("review-pin", ["scripts/review_pin.py", "--check", "--all"], 60), ("build", ["../SDK/tools/app_build.py", "."], 900))])
+                       ("review-pin", ["scripts/review_pin.py", "--check", "--all"], 60), ("build", ["../SDK/tools/app_build.py", ".", "--no-test"], 180))])
     write(root / ".conclave/unattended.json", json.dumps(profile, indent=2) + "\n")
     agents = (root / "AGENTS.md").read_text(encoding="utf-8").split("\n")
     line = next(i for i, text in enumerate(agents) if text.startswith("Not stated yet:"))

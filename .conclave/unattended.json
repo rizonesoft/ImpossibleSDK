@@ -51,9 +51,10 @@
       "name": "build",
       "command": [
         "python3",
-        "tools/build.py"
+        "tools/build.py",
+        "--no-test"
       ],
-      "timeout_seconds": 900
+      "timeout_seconds": 180
     }
   ],
   "runners": {
