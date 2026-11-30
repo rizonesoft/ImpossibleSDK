@@ -382,7 +382,9 @@ Elevation shadows, and the solid or see-through grounds of windows, flyouts and 
 
 ## 13. Paths, arcs and gradients
 
-> **Started:** 2026-11-25T07:22Z
+> **Started:** 2026-11-30T11:14Z
+
+**Corrected 2026-11-30:** re-planned with `todo-graph.py replan`; the build first began at 2026-11-25T07:22Z; its review chain is kept as `docs/reviews/01-interface/D01-T01-s13-chain1.md`.
 
 Filled and stroked curves for check marks, rings, icons and charts of any kind, and the radial gradient.
 

@@ -210,3 +210,28 @@ LENS plan-delivery: findings
 LENS record: findings  
 HIGHEST: P2  
 RECONCILIATION: gaps
+
+- Implemented: repaired continuous quarter-ring radial-band verification across all 121 diameters including 8..23 (2 px stroke) by checking every quadrant-1 centerline pixel within inner + 0.5 to outer - 0.5 (c >= 128, band_checked > 0) plus symmetric mid-arc gap negative probes (0..25, 43..47, 65..90 deg) at diameters 16, 33, and 64 in 4f5cd4e2d3d884a39a6ce87c65555abe9b35d85a
+- Implemented: repaired overshoot probe comment to state start -10 deg, sweep 110 deg, endpoint 100 deg in 4f5cd4e2d3d884a39a6ce87c65555abe9b35d85a
+
+## Reconciliation review: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-11-30T11:10:07Z
+- Candidate: 4f5cd4e2d3d884a39a6ce87c65555abe9b35d85a
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Lines: 11
+- Digest: 8504d62eab6d4bec
+
+1. **closed.** The fixture checks all 121 diameters with exact half-pixel radii for odd sizes. Both endpoints must be covered. The two-pixel strokes that failed the earlier review now have a nonempty centerline band, and every sampled pixel in that band must reach 128/255 coverage. A deliberately broken arc retains the endpoints and midpoint while leaving two gaps, and the verifier must reject it. `tests/fixtures/test_path.c:197`, `tests/fixtures/test_path.c:219`, `tests/fixtures/test_path.c:246`, `tests/fixtures/test_path.c:273`, `tests/fixtures/test_path.c:305`, `tests/fixtures/test_path.c:328`, `docs/reviews/01-interface/D01-T01-s13.md:187`, `docs/reviews/01-interface/D01-T01-s13.md:214`
+2. **closed.** The dated correction specifies the live-verified straight-alpha sRGB interpolation used by the gradient sampler. I ran the stamp’s `section_contract` comparison between `509100e` and `4f5cd4e`. It returned `True`. `todo/01-interface/TODO-01-first-controls.md:389`, `ui/gradient.c:140`, `scripts/lib/todo_graph.py:928`, `docs/reviews/01-interface/D01-T01-s13.md:188`
+3. **closed.** At diameters 16, 33 and 64, the same verifier that accepts the correct ring must reject both truncated sweeps and radius errors of three pixels in either direction. The supplied candidate gate passed the path test. `tests/fixtures/test_path.c:231`, `tests/fixtures/test_path.c:235`, `tests/fixtures/test_path.c:326`, `tests/fixtures/test_path.c:328`, `docs/reviews/01-interface/D01-T01-s13.md:189`
+4. **closed.** The overshoot probe and the writer’s correction agree on a start of −10°, a sweep of 110° and an endpoint of 100°. `tests/fixtures/test_path.c:229`, `tests/fixtures/test_path.c:239`, `docs/reviews/01-interface/D01-T01-s13.md:215`
+
+LENS adversarial: clean  
+LENS integration: clean  
+LENS plan-delivery: clean  
+LENS record: clean  
+HIGHEST: none  
+RECONCILIATION: complete
