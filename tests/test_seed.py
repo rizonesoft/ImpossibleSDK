@@ -140,7 +140,8 @@ class FileWait(unittest.TestCase):
         left = b"left by a write a scanner held"
         result, opens, sleeps, _, files = self.case("replace-leftover")
         self.assertEqual((result, sleeps), (self.OK, 0))
-        self.assertEqual(files, {"f.txt": b"new bytes", "f.txt.w.part": left}, "the other file kept, a fresh staging name used")
+        names = ["f.txt.w.part"] + [f"f.txt.w.{n}.part" for n in range(1, 21)]
+        self.assertEqual(files, {"f.txt": b"new bytes", **{n: left for n in names}}, "every other file kept, none published")
         # The guide's copy example with a source whose name is the destination's staging name keeps its source.
         result, opens, sleeps, _, files = self.case("replace-plain", extra=[("f.txt.w.part", b"the source")])
         self.assertEqual((result, files), (self.OK, {"f.txt": b"new bytes", "f.txt.w.part": b"the source"}))
@@ -177,14 +178,12 @@ class HeldFiles(unittest.TestCase):
         self.assertEqual([p.name for p in self.folder.iterdir() if p.name.endswith(".part")], [])
 
     def test_a_short_hold_is_waited_out(self):
-        # The hold is released 1 s after the call began, so IM_OK in at least that long means each try was refused
-        # until the release; 1 s is also past what the old 50 tries waited on a busy host (about 750 ms).
+        # The hold is released 1 s after the call began, past what the old 50 tries waited on a busy host (about 750 ms).
+        # FileWait proves the refusals and the tries; here a real hold of another open is waited out end to end.
         result, ms, _, digest = self.held("read", 1000)
         self.assertEqual((result, digest), (self.OK, self.fnv(b"old bytes")))
-        self.assertGreaterEqual(ms, 1000, "the read met the hold")
         result, ms, _, _ = self.held("replace", 1000, "new bytes")
         self.assertEqual(result, self.OK)
-        self.assertGreaterEqual(ms, 1000, "the write met the hold")
         self.assertEqual(self.file.read_bytes(), b"new bytes")
         self.no_part()
 
@@ -194,7 +193,7 @@ class HeldFiles(unittest.TestCase):
                 result, ms, released, _ = self.held(op, 3000, "new bytes" if op == "replace" else None)
                 self.assertEqual((result, released), (self.FAILED, 0), "failed while still held")
                 self.assertGreaterEqual(ms, 2000)
-                self.assertLessEqual(ms, 2500)
+                self.assertLessEqual(ms, 4000, "no gross overrun; FileWait proves no try after 2 s")
                 self.assertEqual(self.file.read_bytes(), b"old bytes")
                 self.no_part()
         self.assertEqual(self.held("replace", 0, "new bytes")[0], self.OK, "a retry after the release succeeds")
@@ -208,33 +207,35 @@ class HeldFiles(unittest.TestCase):
         for hold, want in ((1.5, self.OK), (None, self.FAILED)):
             with self.subTest(hold=hold):
                 fd = os.open(self.file, os.O_RDWR | os.O_BINARY)
+                unlocked = threading.Event()
+
+                def unlock():
+                    if not unlocked.is_set():
+                        os.lseek(fd, 600_000, 0)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 4096)
+                        unlocked.set()
                 try:
                     os.lseek(fd, 600_000, 0)
                     msvcrt.locking(fd, msvcrt.LK_NBLCK, 4096)
-                    timer = None
-                    if hold:
-                        def unlock():
-                            os.lseek(fd, 600_000, 0)
-                            msvcrt.locking(fd, msvcrt.LK_UNLCK, 4096)
-                        timer = threading.Timer(hold, unlock)
-                        timer.start()
-                    # The lock is released 1.5 s after the reader is started; a read of a free 1 MiB file takes
-                    # milliseconds, so at least 1 s taken means it met the lock (a slow start fails, never passes).
-                    result, ms, _, digest = self.held("read", 0)
+                    timer = threading.Timer(hold, unlock) if hold else None
                     if timer:
-                        timer.join()
-                    else:
-                        os.lseek(fd, 600_000, 0)
-                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 4096)
+                        timer.start()
+                    # FileWait proves the refused reads; here a real lock of another process is waited out end to end.
+                    try:
+                        result, ms, _, digest = self.held("read", 0)
+                    finally:
+                        if timer:
+                            timer.cancel()
+                            timer.join()  # before the descriptor it unlocks is closed
+                        unlock()
                 finally:
                     os.close(fd)
                 self.assertEqual(result, want)
                 if want == self.OK:
                     self.assertEqual(digest, self.fnv(data), "every byte once, in order")
-                    self.assertGreaterEqual(ms, 1000, "the read met the lock")
                 else:
                     self.assertGreaterEqual(ms, 2000)
-                    self.assertLessEqual(ms, 2500)
+                    self.assertLessEqual(ms, 4000, "no gross overrun; FileWait proves no try after 2 s")
 
     def test_what_is_no_hold_is_answered_at_once(self):
         free = self.folder / "free.txt"
@@ -251,7 +252,7 @@ class HeldFiles(unittest.TestCase):
         result, ms, _, _ = self.held("replace", 0, "new bytes")
         self.assertEqual(result, self.FAILED)
         self.assertGreaterEqual(ms, 2000)
-        self.assertLessEqual(ms, 2500)
+        self.assertLessEqual(ms, 4000, "no gross overrun; FileWait proves no try after 2 s")
         self.assertEqual(self.file.read_bytes(), b"old bytes")
         self.no_part()
 

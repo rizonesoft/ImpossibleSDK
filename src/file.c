@@ -99,13 +99,16 @@ im_result im_read_input(size_t most, char **data, size_t *length) {
     return take_all(in, most, data, length, &wait);
 }
 
-/* The temporary name: <path>.<unique>.part, then <path>.<unique>.<n>.part when that is taken, so a file left by an
-   earlier write whose cleanup another program's hold refused, or any file of that name, is never removed or reused. */
-static wchar_t *temporary_name(const char *path, const char *unique, unsigned n) {
+/* The temporary name of one write: <path>.<unique>.<number>.part, the number new for each write of the process (the
+   counter clock and a count of writes), so a file left by an earlier write whose cleanup another program's hold
+   refused, or any other file, is never removed, reused or published, and no other writer can know the name. */
+static wchar_t *temporary_name(const char *path, const char *unique) {
+    static uint64_t writes; /* this process's writes, so two in one clock tick still differ */
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
     im_text temp = {0};
-    im_add(&temp, path), im_add(&temp, "."), im_add(&temp, unique);
-    if (n) im_add(&temp, "."), im_add_number(&temp, n, 0);
-    im_add(&temp, ".part");
+    im_add(&temp, path), im_add(&temp, "."), im_add(&temp, unique), im_add(&temp, ".");
+    im_add_number(&temp, (uint64_t)now.QuadPart + ++writes, 0), im_add(&temp, ".part");
     wchar_t *wide = temp.failed ? NULL : im_wide(temp.data);
     im_text_free(&temp);
     return wide;
@@ -116,9 +119,9 @@ im_result im_write(const char *path, const void *data, size_t length, bool repla
     im_result result = IM_FAILED;
     HANDLE file = INVALID_HANDLE_VALUE;
     if (!to) goto done;
-    for (unsigned n = 0; n < 16; n++) {
+    for (unsigned tries = 0; tries < 64; tries++) { /* a name already there is another file's: take a new one */
         im_free(from);
-        if (!(from = temporary_name(path, unique, n))) goto done;
+        if (!(from = temporary_name(path, unique))) goto done;
         file = CreateFileW(from, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
         if (file != INVALID_HANDLE_VALUE || GetLastError() != ERROR_FILE_EXISTS) break;
     }

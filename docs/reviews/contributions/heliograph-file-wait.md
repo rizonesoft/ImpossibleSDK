@@ -130,3 +130,43 @@ OVERALL: needs-attention
 - P3 (the taken-name test timed unrelated work): fixed, the elapsed-time bound is gone; `FileWait` counts its sleeps (0).
 - P3 (the controlled clock ignored the requested sleep): fixed, the fixture counts every sleep not of 4 ms and `FileWait` requires none.
 - Windows' Python: `HeldFiles` and `FileWait`, Ran 11 tests in 17.757s, OK. Import checks Tier 0 pass for both fixtures; `tools/site/build.py --check`: nothing has drifted.
+
+## Round 4: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: claude
+- Run: 2026-11-30T05:17:51Z
+- Candidate: db7d8f18dca09bbd1dc602600cc5515864fcbcad
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 22
+- Digest: 423d802c3fbe86b0
+
+The retry loop matches the requested deadline and preserves the read position. The remaining production issues are in `im_write`’s staging-file recovery. One can publish the wrong bytes while returning `IM_OK`. The other can permanently block a publisher after repeated interrupted writes.
+
+1. **P2 `src/file.c:140` | A retry can publish a different writer’s file.** **Path:** Two copy jobs use distinct `unique` values and valid destination names in the same directory. The first stages `report` at `report.copy.1.part` because `report.copy.part` already exists. While a scanner holds `report` and the first job waits, the second job publishes its own output to `report.copy.1.part`. **Evidence:** Traced `src/file.c:119`, `:137`, `:140` and `:150`. `CREATE_NEW` establishes ownership at creation, but the writer closes that handle before publication. The next rename resolves the staging pathname again. It can move the second job’s bytes into `report`, remove the second job’s output, and return `IM_OK`. If the destination stays held, cleanup can instead delete the second job’s output. The previous P1 involving a file already present when staging begins is fixed. The ownership gap is between close and rename. A regression should replace the staging entry during that interval and check both destinations.
+
+2. **P2 `src/file.c:119` | Sixteen leftovers permanently exhaust staging for a destination.** **Path:** A publisher reuses its `unique` value across runs. A process stop after staging, or a scanner that prevents both rename and cleanup, leaves a `.part` file. These accumulate across runs without requiring sixteen simultaneous holds. **Evidence:** Traced `src/file.c:119`, `:123`, `:126` and `:150`. Once the base name and suffixes `1` through `15` exist, every later call returns `IM_FAILED` before reaching the destination, even after all holds clear. The regression at `tests/test_seed.py:139` establishes recovery from one leftover. The earlier staging-recovery finding is only partly closed. A fresh per-operation name would avoid a fixed pool while preserving existing files.
+
+3. **P3 `tests/test_seed.py:221` | The native short-hold tests still draw conclusions that elapsed time cannot establish.** **Path:** A loaded Windows runner delays process startup, stalls the reader before offset 600,000, or spends the short sharing hold flushing the staging file. **Evidence:** Traced `tests/test_seed.py:179`, `:219`, `:223` and `:234`, and `tests/fixtures/held_file.c:63`. The range timer starts before the reader launches. A 700 ms launch delay can leave only 800 ms of genuine contention and fail the one-second minimum. A pause inside the measured call can let the lock expire before the first overlapping read and still pass. The controlled cases now prove actual refusals, retry counts and byte equality, so the earlier coverage gap is closed. The native assertions and comments still make the suite timing-sensitive. The 2.5-second whole-call ceilings have a similar scheduling dependency. [Microsoft `Sleep` scheduling contract](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-sleep)
+
+4. **P3 `tests/test_seed.py:225` | A fixture failure can leave its unlock timer using a closed descriptor.** **Path:** The reader subprocess fails to start, times out, or returns a fixture error before the 1.5-second timer fires. **Evidence:** Traced `tests/test_seed.py:216` through `:230`. An exception from `self.held()` skips `timer.join()`, and `finally` closes `fd`. The callback can then call `os.lseek` on a closed or reassigned descriptor. Cancel and join the timer in `finally` before closing `fd`.
+
+**Retry and earlier-round checks.** `im_read` passes one wait from open into `take_all`. A range refusal continues on the same synchronous handle before any append, retaining the prefix. `im_read_input` starts its own wait and keeps broken-pipe EOF handling. `im_write` timestamps the rename refusal before probing the destination and returns a detected `IM_EXISTS` without a retry sleep, as the revised guide describes. The post-sleep clock check rejects a late retry. The controlled tests distinguish neighboring chunks, count refused reads, detect an attempt after expiry, and check the requested sleep duration. The C release flag is atomic, and its store before `CloseHandle` makes a sampled zero valid evidence that the call returned while held. [Microsoft `ReadFile` contract](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-readfile)
+
+**Verification.** HEAD matched `db7d8f18dca09bbd1dc602600cc5515864fcbcad`. Both available fixture executables passed `tools/check_imports.py --tier 0`, and all nine `tests.test_seed.ImportCheck` tests passed. Windows Python startup failed with `UtilBindVsockAnyPort: socket failed 1`, so the writer’s native runs and mutation timings remain independently unverified. The full site check required writable temporary storage.
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS source-defect: clean  
+LENS consistency: clean  
+LENS quality: findings  
+LENS optimization: clean  
+HIGHEST: P2  
+OVERALL: needs-attention
+
+## Writer note: Round 4, the staging name redesigned
+
+- The staging-file gap came back three times (Round 2 finding 3, Round 3 P1, Round 4 findings 1 and 2), each time from a fixed name: first one name reused, then a pool of sixteen. Redesigned instead of patched: every write stages under a name of its own, `<path>.<unique>.<number>.part`, the number new for each write of the process (the counter clock plus a count of writes), taking a new number if one is taken. Nothing at an existing name is ever removed, reused or published; no fixed pool can run out; and no other writer can know the name between the close and the rename (finding 1), since callers give different unique parts and the number is this write's. `FileWait.test_a_file_of_the_staging_name_is_never_removed` keeps 21 files at the old names and the guide's copy case, and publishes only the new bytes. Heliograph's own check of a staging file (`<id>.post.<unique>.….part`) still holds.
+- P3 3: the native `HeldFiles` keep their end-to-end real holds and locks with result and bytes; the lower bounds that elapsed time could not establish are gone (`FileWait` proves the refusals and tries), and the ceilings are 4 s, a gross overrun only.
+- P3 4: fixed, the unlock timer is cancelled and joined before the descriptor is closed, and the lock is released once, whoever reaches it first.
+- Windows' Python, `HeldFiles` and `FileWait`: Ran 11 tests in 17.873s, OK. Tier 0 import checks pass for both fixtures; `tools/site/build.py --check`: nothing has drifted.
