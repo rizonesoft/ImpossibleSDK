@@ -398,11 +398,11 @@ Filled and stroked curves for check marks, rings, icons and charts of any kind, 
 2. Add WinUI Path Mini-Language parsing (`parse_path_markup`), `validate_corpus_paths` in `compile_checkout`, SDK-owned checkmark/caption icon mapping, and `IM_ELEM_PATH`/`IM_TVAL_PATH` runtime/layout/state support (including unnamed static `Fill`/`Stroke` and dynamic intrinsic sizing on literal/replaced/cleared `Data`) in `tools/winui/templates.py`, `ui/template.h`, `ui/tree.{h,c}`, `ui/layout.c`, and `ui/states.{h,c}`. Done when: normal `compile_checkout` validates all 9 pin-filtered path occurrences (7 `<Path Data>` + 2 `<Setter Target="Path.Data">`), malformed out-of-target attributes and setters are refused with `file:line`, and compiled filled, unnamed, auto-sized, visual-state `Data`, and stroke-only bound `<Path>` nodes render, resize, restore on release, and clear cleanly.
 3. Add `reference/App.xaml.cs` `Shapes.Path` + gradient brush support, `tests/fixtures/test_path.c` (`test-path`), `tests/fixtures/control_shots.c`, `tests/test_ui.py`, and `tests/test_live.py` checks. Done when: `python3 tools/check_parts.py`, `python3 tools/site/build.py --check`, `bosun run -- python3 tools/build.py`, `python3 tools/winvm/live.py`, and `python3 tools/winvm/live.py --check` all exit 0 and reversal proofs pass.
 
-- [ ] Fill cubic and quadratic paths with both fill rules in `ui/path.c`. Done when: 1,000 random paths agree with a 16 times oversampled reference within 4 of 255. Cheaper substitute: straight lines.
-- [ ] Stroke with caps, joins and dashes in `ui/path.c`. Done when: WinUI Path frames match within the corner limit. Cheaper substitute: a polygon.
-- [ ] Draw arcs given in angles in `ui/path.c`. Done when: a quarter ring covers exactly 90 degrees at every size from 8 to 128 pixels. Cheaper substitute: line pieces.
-- [ ] Draw the linear and radial gradients of `controls/dev/RadialGradientBrush` in `ui/gradient.c`. Done when: reference frames match within 2 of 255. Cheaper substitute: one colour.
-- [ ] Read the path markup of WinUI templates in `tools/winui/templates.py`. Done when: every path in the pinned templates compiles and a malformed one is refused with file and line. Cheaper substitute: typed-in points.
+- [x] Fill cubic and quadratic paths with both fill rules in `ui/path.c`. Done when: 1,000 random paths agree with a 16 times oversampled reference within 4 of 255. Cheaper substitute: straight lines.
+- [x] Stroke with caps, joins and dashes in `ui/path.c`. Done when: WinUI Path frames match within the corner limit. Cheaper substitute: a polygon.
+- [x] Draw arcs given in angles in `ui/path.c`. Done when: a quarter ring covers exactly 90 degrees at every size from 8 to 128 pixels. Cheaper substitute: line pieces.
+- [x] Draw the linear and radial gradients of `controls/dev/RadialGradientBrush` in `ui/gradient.c`. Done when: reference frames match within 2 of 255. Cheaper substitute: one colour.
+- [x] Read the path markup of WinUI templates in `tools/winui/templates.py`. Done when: every path in the pinned templates compiles and a malformed one is refused with file and line. Cheaper substitute: typed-in points.
 - [ ] Commit: `ui: paths, arcs and gradients`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
