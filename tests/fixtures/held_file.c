@@ -7,7 +7,7 @@
 #include <impossible/text.h>
 #include <windows.h>
 
-static volatile LONG released;
+static LONG released; /* atomic: the release thread stores it, the caller loads it */
 static HANDLE held, begun;
 static DWORD hold_ms;
 
@@ -15,7 +15,7 @@ static DWORD WINAPI release(void *unused) {
     (void)unused;
     WaitForSingleObject(begun, INFINITE); /* the hold is timed from the start of the call */
     Sleep(hold_ms);
-    released = 1; /* set before the close: a 0 read after the call proves the call returned while held */
+    __atomic_store_n(&released, 1, __ATOMIC_SEQ_CST); /* before the close: a 0 read after the call proves it returned while held */
     CloseHandle(held);
     return 0;
 }
@@ -64,7 +64,7 @@ int im_main(void) {
     im_result result = reading ? im_read(args[2], 64u << 20, &data, &length)
                                : im_write(args[2], args[4], im_length(args[4]), replacing, "held-file");
     uint64_t took = ms_now() - start;
-    LONG done = released;
+    LONG done = __atomic_load_n(&released, __ATOMIC_SEQ_CST);
     uint64_t digest = 0;
     if (result == IM_OK && reading) {
         digest = 14695981039346656037ull;

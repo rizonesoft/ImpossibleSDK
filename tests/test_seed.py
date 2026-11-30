@@ -88,6 +88,48 @@ class ImportCheck(unittest.TestCase):
             self.assertEqual(check_imports.problems(bytes(data), 0), [words])
 
 
+@unittest.skipUnless(os.name == "nt", "the refusals are Windows'")
+class FileWait(unittest.TestCase):
+    """src/file.c with a controlled clock and Sleep: each try of a wait is counted, with no real time passing."""
+
+    OK, EXISTS, MISSING, FAILED = 0, 1, 2, 4
+
+    def case(self, name):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "f.txt"
+            r = subprocess.run([str(BUILD / "file-wait.exe"), name, str(path)], capture_output=True, timeout=60)
+            self.assertEqual(r.returncode, 0, r)
+            parts = sorted(p.name for p in Path(folder).iterdir())
+            return (*map(int, r.stdout.split()), path.read_bytes(), parts)
+
+    def test_a_hold_through_the_wait_is_tried_for_2_s_and_no_longer(self):
+        result, opens, sleeps, _, _ = self.case("read-held")
+        self.assertEqual((result, sleeps, opens), (self.FAILED, 500, 500), "a try every 4 ms for 2 s, none after")
+
+    def test_a_hold_released_during_the_wait_is_read_after_refusals(self):
+        result, opens, sleeps, _, _ = self.case("read-released")
+        self.assertEqual(result, self.OK, "and the bytes are the file's")
+        self.assertEqual((opens, sleeps), (251, 250), "refused until the release at 1 s, read on the next try")
+
+    def test_no_try_after_the_wait_ran_out_while_asleep(self):
+        result, opens, sleeps, _, _ = self.case("read-released-past-the-wait")
+        self.assertEqual(result, self.FAILED, "the hold ended during the last sleep: a try after waking would succeed")
+        self.assertEqual((opens, sleeps), (286, 286))
+
+    def test_what_is_no_hold_is_not_waited_for(self):
+        self.assertEqual(self.case("read-missing")[:3], (self.MISSING, 0, 0))
+        result, opens, sleeps, data, parts = self.case("create-taken")
+        self.assertEqual((result, sleeps, data, parts), (self.EXISTS, 0, b"old bytes", ["f.txt"]))
+
+    def test_a_replace_released_during_the_wait_publishes(self):
+        result, opens, sleeps, data, parts = self.case("replace-released")
+        self.assertEqual((result, sleeps, data, parts), (self.OK, 250, b"new bytes", ["f.txt"]))
+
+    def test_a_staging_file_left_by_an_earlier_write_is_replaced(self):
+        result, opens, sleeps, data, parts = self.case("replace-leftover")
+        self.assertEqual((result, sleeps, data, parts), (self.OK, 0, b"new bytes", ["f.txt"]))
+
+
 @unittest.skipUnless(os.name == "nt", "a file held against another open needs a Windows disk")
 class HeldFiles(unittest.TestCase):
     """A file another program holds or locks for a moment is waited out for up to 2 s from the first refusal."""
@@ -183,15 +225,12 @@ class HeldFiles(unittest.TestCase):
         self.assertEqual(self.held("create", 0, "first", path=free)[0], self.OK)
         result, ms, _, _ = self.held("create", 0, "second", path=free)
         self.assertEqual(result, self.EXISTS)
-        self.assertLess(ms, 100)
         self.assertEqual(free.read_bytes(), b"first", "the winner is kept")
         result, ms, _, _ = self.held("create", 3000, "third")  # a taken name, even held, is no hold
         self.assertEqual(result, self.EXISTS)
-        self.assertLess(ms, 100)
+        self.assertLess(ms, 2000, "not waited for (FileWait counts its sleeps: none)")
         self.no_part()
-        missing = self.held("read", 0, path=self.folder / "missing.txt")
-        self.assertEqual(missing[0], self.MISSING)
-        self.assertLess(missing[1], 50)
+        self.assertEqual(self.held("read", 0, path=self.folder / "missing.txt")[0], self.MISSING)
         os.chmod(self.file, 0o444)  # read-only: replacing it is access denied, which a permission also gives
         self.addCleanup(os.chmod, self.file, 0o666)
         result, ms, _, _ = self.held("replace", 0, "new bytes")

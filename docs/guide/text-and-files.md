@@ -48,7 +48,7 @@ So that a huge or endless file cannot take all the memory. It returns `IM_TOO_LA
 
 ## What if another program has the file open?
 
-An indexer, an antivirus or a rename in progress can hold a file for a moment, or lock part of it. `im_read` and `im_write` wait that out, trying again every few milliseconds for up to 2 seconds from the first refusal, then give `IM_FAILED`. A write with `replace` false to a name that is taken is not a hold: it gives `IM_EXISTS` without waiting.
+An indexer, an antivirus or a rename in progress can hold a file for a moment, or lock part of it. `im_read` and `im_write` wait that out, trying again every few milliseconds for up to 2 seconds from the first refusal, then give `IM_FAILED`. A write with `replace` false that finds its name taken is not held: it gives `IM_EXISTS` and does not wait.
 
 ## What does each result mean?
 

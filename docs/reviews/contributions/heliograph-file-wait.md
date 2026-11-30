@@ -44,3 +44,48 @@ HIGHEST: P2
 - P3 the `released` ordering: fixed, the flag is set before the handle is closed, so a 0 read after the call proves it returned while held.
 - P3 "at once": fixed, "without waiting" in the comment and the guide.
 - Windows' Python, HeldFiles: Ran 4 tests in 17.262s, OK. Control (50 tries, rebuilt): all five cases failed, the short hold `(4, 0)` and the timing ones at 775 to 827 ms.
+
+## Round 2: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: claude
+- Run: 2026-11-30T05:10:11Z
+- Candidate: 033954aada9fbd6f5fdf7410ea6980c11abeb824
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 26
+- Digest: 86f151e122c8afc8
+
+The production retry loop implements the requested deadline. The main outstanding issue is that the short-hold tests can pass without the SDK ever encountering a refusal. The first-round write-deadline and neighboring-chunk findings are fixed.
+
+1. **P2 `tests/fixtures/held_file.c:63` and `tests/test_seed.py:162`. The short-hold tests still infer a refusal from elapsed time.** Path: On a busy Windows runner, the calling thread can be descheduled immediately after `SetEvent`, a write can spend the hold in `FlushFileBuffers`, or a reader can stall before reaching offset 600,000. Evidence: **traced**. The fixture starts its clock at line 62 and signals the release thread before entering the SDK at lines 64 and 65. A one-second pause there allows a successful first attempt to satisfy both short-hold assertions. The range timer starts before the reader process launches. A pause inside the measured read, before the locked chunk, can likewise produce the expected digest and elapsed time without a refused `ReadFile`. Conversely, a slow process launch can make a genuine retry fail the one-second minimum. The longer hold improves the old-loop control on the writer’s host. To establish the claimed behavior, the test needs evidence of an actual refusal followed by success.
+
+2. **P2 `tests/test_seed.py:136`. The deadline test still accepts one forbidden retry.** Path: A reader or publisher wakes after the deadline and finds that the other process has just released the file. Evidence: **traced**. Changing `src/file.c:42` to `return true` allows an extra attempt. The three-second hold makes that attempt fail, the pre-sleep check at `src/file.c:40` then stops the loop, and every assertion at `tests/test_seed.py:137` through `141` still passes. The writer correctly identifies the limit of the wall-clock test. A test build with a controlled `Sleep` and clock could assert the attempt count without changing the public SDK. The production post-sleep check itself is correct.
+
+3. **P2 `src/file.c:135`. A persistent hold on the staging file can prevent a later publish after release.** Path: A scanner opens the completed `.part` file without delete sharing after the publisher closes it and keeps it open through timeout. The same publisher later retries with its existing `unique` value. Evidence: **traced**. The hold that refuses `MoveFileExW` at line 125 also refuses `DeleteFileW` at line 135. Cleanup ignores that result. Even after release, the next call fails at `CREATE_NEW` on lines 109 to 112 because the staging name remains occupied. This behavior predates the change. The recovery test at `tests/test_seed.py:142` exercises a held destination only.
+
+4. **P3 `tests/fixtures/held_file.c:18`. The release flag still has a C data race.** Path: The release thread writes `released` while the caller samples it after the SDK call. Evidence: **traced**. Moving the store before `CloseHandle` fixes the ordering needed for the one-sided “still held” assertion, but the `volatile LONG` at line 10 provides no C atomic synchronization with the load at line 67. The thread join happens at line 79, after the sample. An atomic flag would preserve the writer’s ordering argument.
+
+5. **P3 `tests/test_seed.py:186`. The immediate-result checks impose limits on unrelated work.** Path: A Windows runner takes more than 100 ms to flush a temporary file or is descheduled for 50 ms during a missing-file lookup. Evidence: **traced**. Lines 186, 190 and 194 time the whole call. `src/file.c:121` flushes before checking the destination, and `src/file.c:84` performs the lookup before classifying a missing file. Correct calls can exceed these limits with zero retry sleeps. Counting retry sleeps would test the contract directly.
+
+6. **P3 `include/impossible/file.h:13` and `docs/guide/text-and-files.md:51`. “Without waiting” still overstates when `IM_EXISTS` is guaranteed.** Path: A publisher writes to a taken name while the staging volume is full. Evidence: **traced**. A staging write or flush failure at `src/file.c:118` or `121` skips the rename and destination check entirely, returning `IM_FAILED`. The precise guarantee is that once `im_write` detects a destination collision, it returns `IM_EXISTS` without a retry sleep. The first-round wording issue remains.
+
+**Caller and ABI checks.** `im_read` passes the same wait from `CreateFileW` into `take_all`. On a range refusal, `take_all` retries on the same synchronous handle before appending anything, preserving the accumulated prefix. `im_read_input` creates its own wait and retains broken-pipe EOF handling. `im_write` now records the first refusal before `GetFileAttributesW` and checks `IM_EXISTS` before sleeping. I found no changed caller that resets the deadline or duplicates or drops a read chunk. Windows documents that a synchronous read uses the file position and fails if it overlaps another process’s locked range. [Microsoft ReadFile documentation](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-readfile)
+
+**Verification.** HEAD matched `033954aada9fbd6f5fdf7410ea6980c11abeb824`. The added Windows calls are in Tier 0, and `python3 -B tools/check_imports.py --tier 0 build/linux/held-file.exe` exited 0 for the available binary. I also ran the neighboring-chunk substitution against the revised fixture data. Its digest changed from `7845951491141640997` to `11943952168220050725`, confirming that the test now detects that corruption. Windows Python startup failed with `UtilBindVsockAnyPort: socket failed 1`, and the full site check required writable scratch space. The writer’s native test timings, mutation run and site result therefore remain independently unverified.
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS source-defect: findings  
+LENS consistency: clean  
+LENS quality: findings  
+LENS optimization: clean  
+HIGHEST: P2  
+OVERALL: needs-attention
+
+## Writer note: Round 2
+
+- Findings 1, 2 and 5 share one cause, a black-box test that cannot see a try. Fixed by `tests/fixtures/file_wait.c`: `src/file.c` built with a controlled clock and `Sleep` (each sleep moves the clock 4 ms, no real time passes) and a counted `CreateFileW`, holding its own file with no sharing. `FileWait` in `tests/test_seed.py` asserts the tries: held through the wait, 500 opens and 500 sleeps, none after 2 s; released at 1 s, 251 opens and 250 sleeps, then the bytes; released during the sleep that crosses the wait (7 ms steps, release at 2001), no try after waking; a missing file and a taken name, 0 sleeps; a replace released at 1 s, 250 sleeps and the new bytes. The reviewer's mutation (`return true` after the sleep) fails two of them (`(4, 500, 501)` and `0 != 4`). The black-box `HeldFiles` stay as the real-hold proof; their sub-100 ms and sub-50 ms limits are dropped for the sleep counts.
+- Finding 3 (a held staging file blocks a later write with the same unique part): fixed, `im_write` removes its own leftover temporary file once and makes it again; `replace-leftover` proves it.
+- Finding 4: fixed, the flag is an atomic store before the close and an atomic load after the call.
+- Finding 6: fixed, "a taken name found is not waited for", in the comment and the guide.
+- Windows' Python: `HeldFiles` and `FileWait`, Ran 10 tests in 17.707s, OK. `tools/check_imports.py --tier 0` passes for `file-wait.exe` and `held-file.exe`; `tools/site/build.py --check`: nothing has drifted.

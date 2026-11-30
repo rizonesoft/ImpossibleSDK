@@ -107,6 +107,10 @@ im_result im_write(const char *path, const void *data, size_t length, bool repla
     im_text_free(&temp);
     if (!from || !to) goto done;
     HANDLE file = CreateFileW(from, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
+    if (file == INVALID_HANDLE_VALUE && GetLastError() == ERROR_FILE_EXISTS && DeleteFileW(from)) {
+        /* this caller's own temporary name, left by an earlier write whose cleanup another program's hold refused */
+        file = CreateFileW(from, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
+    }
     if (file == INVALID_HANDLE_VALUE) {
         result = GetLastError() == ERROR_PATH_NOT_FOUND ? IM_MISSING : IM_FAILED;
         goto done;
