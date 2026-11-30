@@ -89,3 +89,44 @@ OVERALL: needs-attention
 - Finding 4: fixed, the flag is an atomic store before the close and an atomic load after the call.
 - Finding 6: fixed, "a taken name found is not waited for", in the comment and the guide.
 - Windows' Python: `HeldFiles` and `FileWait`, Ran 10 tests in 17.707s, OK. `tools/check_imports.py --tier 0` passes for `file-wait.exe` and `held-file.exe`; `tools/site/build.py --check`: nothing has drifted.
+
+## Round 3: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: claude
+- Run: 2026-11-30T05:13:54Z
+- Candidate: 65d53985feda77d4eb3f3ab9d5835d01bd1da2d5
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 22
+- Digest: c815fd68bf595b5e
+
+**P1 at `src/file.c:110`. Staging-file recovery can delete a caller’s existing file.** Path: A user runs the guide’s copy example with source `report.copy.part` and destination `report`. Both are valid filenames, and there is only one writer. Evidence: **traced**. The example reads and closes the source, then calls `im_write(..., "copy")` at `docs/guide/text-and-files.md:31`. The SDK constructs `report.copy.part` at `src/file.c:104`. When `CREATE_NEW` reports a collision, line 110 deletes that file on the assumption that this caller owns it. A successful copy therefore removes its source. If staging subsequently fails, the source is still gone. The previous implementation preserved the colliding file. The earlier stale-stage finding was real, but the fix needs to choose a fresh staging name on collision and preserve the existing entry.
+
+**P2 at `tests/test_seed.py:204`. The short range-lock case can pass without a refused `ReadFile`.** Path: On a busy Windows runner, the reader starts its clock and is then descheduled before reaching offset 600,000. The timer releases the lock during that pause. Evidence: **traced**. The timer starts at line 204, before the subprocess is launched at line 207. A pause of 1.5 seconds inside the measured call allows every read to succeed on its first attempt, with both the correct digest and the required elapsed time at lines 217 and 218. Conversely, a slow process launch can make a genuine retry miss the one-second minimum. The controlled fixture at `tests/fixtures/file_wait.c:29` observes opens and sleeps, but never a refused `ReadFile`. Its sharing tests close the earlier finding for open and publish retries. The range case still needs to observe `ERROR_LOCK_VIOLATION` after a successful prefix read, then release the lock and verify the full digest.
+
+**P3 at `tests/test_seed.py:231`. The taken-name test still times unrelated work.** Path: A publisher’s temporary-file flush takes two seconds on a loaded disk. Evidence: **traced**. `src/file.c:125` flushes before checking the destination at line 135. The SDK can return `IM_EXISTS` with zero retry sleeps and still fail the elapsed-time assertion. The controlled assertion at `tests/test_seed.py:122` already checks the promised behavior directly. The earlier timing finding is only partially fixed.
+
+**P3 at `tests/fixtures/file_wait.c:17`. The controlled clock ignores the requested sleep duration.** Path: A maintenance change accidentally changes `Sleep(4)` to `Sleep(0)`, increasing retry traffic under contention. Evidence: **traced**. `fake_sleep` discards `ms` and advances by four milliseconds regardless. The assertion at `tests/test_seed.py:107` would still report exactly 500 sleeps and 500 opens. Checking the requested delay would preserve the separate seven-millisecond simulation of a late wake.
+
+**Retry and caller contracts.** `im_read` carries one deadline from the open loop into `take_all` at `src/file.c:89`. A range refusal retries on the same synchronous handle before the append at line 64, preserving the accumulated prefix. `im_read_input` gets its own deadline and retains broken-pipe EOF handling. On publication, `src/file.c:134` records the refusal before the destination lookup, a detected collision bypasses sleep, and `src/file.c:42` checks the deadline after waking. The header and guide now describe a *detected* collision accurately. [Microsoft’s `ReadFile` contract](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-readfile)
+
+**Earlier rounds.** The distinct-chunk payload fixes the digest blind spot. The controlled late-release case catches the forbidden final retry. The atomic store before `CloseHandle` makes a sampled zero valid evidence that the call returned while the handle was held. The native short sharing tests can still miss the hold through scheduling, but the controlled sharing tests independently establish refusal followed by success. The remaining issues with the writer’s answers are identified above.
+
+**Verification.** HEAD matched `65d53985feda77d4eb3f3ab9d5835d01bd1da2d5`. I ran `python3 -B tools/check_imports.py --tier 0` against both available fixture executables. Both exited 0. Windows Python startup failed with `UtilBindVsockAnyPort: socket failed 1`, so I could not independently reproduce the native tests or the old-loop mutation results. The site check required writable scratch space and could not complete in this read-only review.
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS source-defect: clean  
+LENS consistency: clean  
+LENS quality: findings  
+LENS optimization: clean  
+HIGHEST: P1  
+OVERALL: needs-attention
+
+## Writer note: Round 3
+
+- P1 (the staging fix could remove a caller's file of that name): fixed. `im_write` no longer removes anything at its temporary name: a taken `<path>.<unique>.part` makes it try `<path>.<unique>.<n>.part` (up to 16), and a file of the staging name is kept. `FileWait.test_a_file_of_the_staging_name_is_never_removed` proves the leftover and the guide's copy case (a source named `f.txt.w.part`) are both kept.
+- P2 (the range lock never observed refused): fixed. The controlled fixture now also stands in for `ReadFile` and `GetLastError` and refuses a read reaching offset 600,000 with `ERROR_LOCK_VIOLATION` until a set clock time: 1 open, 250 refused reads and 250 sleeps, then every byte of the 1 MiB file once and in order; past the wait 500 and 500 and `IM_FAILED`. Removing the locked-read retry fails it (`4 != 0`) and the real-lock `HeldFiles` case.
+- P3 (the taken-name test timed unrelated work): fixed, the elapsed-time bound is gone; `FileWait` counts its sleeps (0).
+- P3 (the controlled clock ignored the requested sleep): fixed, the fixture counts every sleep not of 4 ms and `FileWait` requires none.
+- Windows' Python: `HeldFiles` and `FileWait`, Ran 11 tests in 17.757s, OK. Import checks Tier 0 pass for both fixtures; `tools/site/build.py --check`: nothing has drifted.

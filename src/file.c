@@ -99,17 +99,28 @@ im_result im_read_input(size_t most, char **data, size_t *length) {
     return take_all(in, most, data, length, &wait);
 }
 
-im_result im_write(const char *path, const void *data, size_t length, bool replace, const char *unique) {
+/* The temporary name: <path>.<unique>.part, then <path>.<unique>.<n>.part when that is taken, so a file left by an
+   earlier write whose cleanup another program's hold refused, or any file of that name, is never removed or reused. */
+static wchar_t *temporary_name(const char *path, const char *unique, unsigned n) {
     im_text temp = {0};
-    im_add(&temp, path), im_add(&temp, "."), im_add(&temp, unique), im_add(&temp, ".part");
-    wchar_t *from = temp.failed ? NULL : im_wide(temp.data), *to = im_wide(path);
-    im_result result = IM_FAILED;
+    im_add(&temp, path), im_add(&temp, "."), im_add(&temp, unique);
+    if (n) im_add(&temp, "."), im_add_number(&temp, n, 0);
+    im_add(&temp, ".part");
+    wchar_t *wide = temp.failed ? NULL : im_wide(temp.data);
     im_text_free(&temp);
-    if (!from || !to) goto done;
-    HANDLE file = CreateFileW(from, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
-    if (file == INVALID_HANDLE_VALUE && GetLastError() == ERROR_FILE_EXISTS && DeleteFileW(from)) {
-        /* this caller's own temporary name, left by an earlier write whose cleanup another program's hold refused */
+    return wide;
+}
+
+im_result im_write(const char *path, const void *data, size_t length, bool replace, const char *unique) {
+    wchar_t *from = NULL, *to = im_wide(path);
+    im_result result = IM_FAILED;
+    HANDLE file = INVALID_HANDLE_VALUE;
+    if (!to) goto done;
+    for (unsigned n = 0; n < 16; n++) {
+        im_free(from);
+        if (!(from = temporary_name(path, unique, n))) goto done;
         file = CreateFileW(from, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
+        if (file != INVALID_HANDLE_VALUE || GetLastError() != ERROR_FILE_EXISTS) break;
     }
     if (file == INVALID_HANDLE_VALUE) {
         result = GetLastError() == ERROR_PATH_NOT_FOUND ? IM_MISSING : IM_FAILED;
