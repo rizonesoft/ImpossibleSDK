@@ -5,6 +5,10 @@
 #include "template.h"
 #include "theme.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Standard WinUI animation durations in milliseconds (pinned ThemeAnimations.cpp / PVL). */
 #define IM_BRUSH_TRANSITION_DURATION_MS 83u
 #define IM_REPOSITION_DURATION_MS 367u
@@ -91,3 +95,7 @@ uint32_t im_brush_transition_sample(const im_brush_transition *bt, uint32_t now_
 
 /* Return true while a brush transition is still interpolating at now_ms. */
 bool im_brush_transition_is_active(const im_brush_transition *bt, uint32_t now_ms, bool reduced_motion);
+
+#ifdef __cplusplus
+}
+#endif

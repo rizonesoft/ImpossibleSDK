@@ -122,6 +122,17 @@ class Site(unittest.TestCase):
         self.change("include/impossible/file.h", "/* Deletes a file, not a folder. */", "#define IM_MOST 4\n\n/* Deletes a file, not a folder. */")
         self.refused("IM_MOST has no comment above it")
 
+    def test_cplusplus_guards_preserve_base_header_docs(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            done = self.build("--out", str(out))
+            self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+            html = (out / "docs/api-base.html").read_text(encoding="utf-8")
+            self.assertEqual(html.count('id="memcpy"'), 1, "memcpy should appear exactly once in api-base.html")
+            self.assertIn("restrict", html)
+            self.assertIn("Copies between places that may overlap.", html)
+            self.assertNotIn('extern "C"', html)
+
     def test_indented_code_is_refused(self):
         self.change("docs/guide/adding.md", "## What does a change need?", "Text.\n\n    int wrong code\n\n## What does a change need?")
         self.refused("indented code is not checked")

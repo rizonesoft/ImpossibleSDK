@@ -3,6 +3,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Return the initial CRC-32 state (0). */
 uint32_t im_crc32_init(void);
 
@@ -20,3 +24,7 @@ uint32_t im_adler32_update(uint32_t adler, const uint8_t *data, size_t len);
 
 /* Compute the RFC 1950 Adler-32 checksum of data[0..len-1]. */
 uint32_t im_adler32(const uint8_t *data, size_t len);
+
+#ifdef __cplusplus
+}
+#endif

@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include "draw.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Fractional bit shift and unit (1.0) for im_transform matrix entries (Q30 signed 64-bit). */
 #define IM_TR_SHIFT 30
 #define IM_TR_ONE ((int64_t)1 << IM_TR_SHIFT)
@@ -95,3 +99,7 @@ bool im_transform_viewport_bounds_q30(const im_transform *t,
                                       int64_t l_q30, int64_t t_q30, int64_t r_q30, int64_t b_q30,
                                       int bound_l, int bound_t, int bound_r, int bound_b,
                                       int *out_from, int *out_top, int *out_to, int *out_bottom);
+
+#ifdef __cplusplus
+}
+#endif

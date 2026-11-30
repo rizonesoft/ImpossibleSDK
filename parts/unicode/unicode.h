@@ -5,6 +5,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Named status codes returned by Unicode APIs that write caller buffers or validate codepoints. */
 typedef enum im_unicode_error {
     /* Operation completed without error. */
@@ -256,3 +260,7 @@ im_unicode_error im_unicode_normalize(im_norm_form form, const uint32_t *src, si
    Always writes the exact required output codepoint count to *out_len; returns IM_UNICODE_BUFFER_TOO_SMALL without writing past dst_cap. */
 im_unicode_error im_unicode_casefold(im_casefold_mode mode, const uint32_t *src, size_t src_len,
                                      uint32_t *dst, size_t dst_cap, size_t *out_len);
+
+#ifdef __cplusplus
+}
+#endif

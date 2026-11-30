@@ -6,6 +6,10 @@
 #include "draw.h"
 #include "tree.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* One clip entry on an im_clip_stack (rectangular when all radii are 0). */
 typedef struct im_clip_entry {
     im_rect rect;
@@ -62,3 +66,7 @@ uint32_t im_clip_pixel_coverage_range(const im_clip_stack *stack, uint32_t from_
 
 /* Return the combined clip coverage (0 to IM_ONE) for pixel (x, y) across all active clips. */
 uint32_t im_clip_pixel_coverage(const im_clip_stack *stack, int x, int y);
+
+#ifdef __cplusplus
+}
+#endif

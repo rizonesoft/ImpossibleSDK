@@ -5,6 +5,10 @@
 #include <stdint.h>
 #include "theme.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Stretch mode matching WinUI Stretch (shared by Picture, Viewbox, and Path). */
 typedef enum im_stretch {
     IM_STRETCH_NONE = 0,
@@ -253,5 +257,9 @@ typedef struct im_template {
     uint16_t group_start;
     uint16_t group_count;
 } im_template;
+
+#ifdef __cplusplus
+}
+#endif
 
 #include "template_data.h"

@@ -2245,7 +2245,7 @@ def emit(compiler):
         "   Copyright (c) Microsoft Corporation. Licensed under the MIT License (see licenses/WinUI.txt).\n"
         "   Do not edit. */\n"
     )
-    h = [head, '#pragma once\n#include "template.h"\n\n/* Compiled control template identifiers. */\ntypedef enum im_template_id {\n']
+    h = [head, '#pragma once\n#include "template.h"\n\n#ifdef __cplusplus\nextern "C" {\n#endif\n\n/* Compiled control template identifiers. */\ntypedef enum im_template_id {\n']
     for idx, t in enumerate(compiler.templates):
         if t["enum_id"]:
             h.append(f"    {t['enum_id']} = {idx},\n")
@@ -2267,6 +2267,7 @@ def emit(compiler):
         h.append("#define IM_TEMPLATE_DATA_HAS_DASH_VALUES 1\n")
         h.append("/* Compiled stroke dash-array fixed-point values table. */\nextern const im_fixed im_template_dash_values[];\n")
         h.append("/* Number of compiled stroke dash-array values. */\nextern const uint32_t im_template_dash_value_count;\n")
+    h.append("\n#ifdef __cplusplus\n}\n#endif\n")
 
     c = [head, '#include "template.h"\n\n']
     c.append("const im_template im_templates[IM_TEMPLATE_COUNT] = {\n")

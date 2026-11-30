@@ -5,6 +5,10 @@
 #include <stdint.h>
 #include "clip.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Result of pushing a layer onto an im_layer_ctx. */
 typedef enum im_layer_result {
     IM_LAYER_OK = 0,       /* Offscreen premultiplied buffer allocated and active; caller must call im_layer_pop. */
@@ -80,3 +84,7 @@ void im_layer_blend_premul_pixel(im_layer_ctx *ctx, int x, int y, uint32_t premu
 
 /* Return the effective integer pixel bounds [left, right) x [top, bottom) for drawing into ctx. */
 void im_layer_draw_bounds(const im_layer_ctx *ctx, int *left, int *top, int *right, int *bottom);
+
+#ifdef __cplusplus
+}
+#endif

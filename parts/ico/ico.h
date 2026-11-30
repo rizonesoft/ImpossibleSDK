@@ -5,6 +5,10 @@
 #include <stdint.h>
 #include "image.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Maximum number of directory entries supported in a single ICO or CUR file. */
 #define IM_ICO_MAX_ENTRIES 256u
 
@@ -157,3 +161,7 @@ im_image_error im_ico_encode(im_ico_type type,
                              const im_ico_alloc *alloc,
                              uint8_t **out_data,
                              size_t *out_len);
+
+#ifdef __cplusplus
+}
+#endif

@@ -2,6 +2,11 @@
    Copyright (c) Microsoft Corporation. Licensed under the MIT License (see licenses/WinUI.txt).
    Do not edit. */
 #pragma once
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 enum im_color_slot {
     IM_SLOT_ACCENT,
     IM_SLOT_ACCENT_COLOR_LIGHT_1,
@@ -2411,3 +2416,7 @@ enum im_value_id {
 
 extern const char *const im_brush_names[IM_BRUSH_COUNT];
 extern const char *const im_value_names[IM_VALUE_COUNT];
+
+#ifdef __cplusplus
+}
+#endif

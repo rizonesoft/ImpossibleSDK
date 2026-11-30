@@ -6,6 +6,10 @@
 #include "draw.h"
 #include "tree.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Exact WinUI ThemeShadow recipe derived from pinned DropShadowRecipe.h (integers only, 16.16 fixed point). */
 typedef struct im_shadow_recipe {
     im_fixed elevation;
@@ -66,3 +70,7 @@ void im_shadow_cache_destroy(im_shadow_cache *cache);
    Honours surface->layers clips/opacity and surface->transform (singular = no-op). Returns false on OOM. */
 bool im_shadow_draw(im_surface *surface, im_shadow_cache *cache, im_rect caster_bounds,
                     im_radii caster_radii, im_fixed translation_z);
+
+#ifdef __cplusplus
+}
+#endif

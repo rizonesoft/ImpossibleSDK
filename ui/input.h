@@ -4,6 +4,10 @@
 #include "transform.h"
 #include "tree.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Compute the shared node-local-to-device affine transform for node at DPI scale (16.16).
    Composes node local origin, node render_transform, RTL-aware absolute_rect offset,
    ancestor render_transform chain, and scale. Returns false if any ancestor is collapsed
@@ -30,3 +34,7 @@ bool im_input_to_local(const im_node *node, im_fixed scale,
 im_node *im_input_hit_test(im_node *root, im_fixed scale,
                            im_fixed dev_x, im_fixed dev_y,
                            im_fixed *out_local_x, im_fixed *out_local_y);
+
+#ifdef __cplusplus
+}
+#endif

@@ -8,6 +8,10 @@
 #include "transform.h"
 #include "tree.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Named WinUI theme transition operations. */
 typedef enum im_transition_kind {
     IM_TRANS_ENTRANCE = 0,
@@ -157,3 +161,7 @@ bool im_transition_ghosts_step(im_transition_ghosts *ghosts, im_dirty_list *dl, 
 
 /* Cancel an exit ghost by tag_id (e.g. on item reinsertion or explicit cancellation), emitting its cleanup dirty rect. */
 bool im_transition_ghosts_cancel(im_transition_ghosts *ghosts, uint32_t tag_id, im_dirty_list *dl);
+
+#ifdef __cplusplus
+}
+#endif

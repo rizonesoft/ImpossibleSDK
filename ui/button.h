@@ -2,6 +2,10 @@
 #pragma once
 #include "draw.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Forward declaration of the portable UI node defined in ui/tree.h. */
 struct im_node;
 
@@ -23,3 +27,7 @@ void im_draw_button(im_surface *surface, im_rect bounds, im_button_style style, 
 /* Draws the button honouring node's effective subtree theme, palette slots, and named resource overrides. */
 void im_draw_button_for_node(im_surface *surface, const struct im_node *node, const im_palette *window_palette,
     im_rect bounds, im_button_style style, im_button_state state);
+
+#ifdef __cplusplus
+}
+#endif

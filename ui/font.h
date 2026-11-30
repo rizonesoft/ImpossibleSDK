@@ -7,6 +7,10 @@
 #include "path.h"
 #include "tree.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Per-glyph safety limits preventing malicious fonts from causing unbounded work or allocation. */
 #define IM_FONT_MAX_DEPTH 16u
 #define IM_FONT_MAX_COMPONENTS 64u
@@ -108,3 +112,7 @@ bool im_font_glyph_outline(const im_font *font, uint16_t glyph_id, im_fixed size
    and surface->layers. Returns true for valid empty glyphs (drawing nothing) and false on error/OOM. */
 bool im_font_draw_glyph(im_surface *surface, im_allocator alloc, const im_font *font,
                         uint16_t glyph_id, im_fixed x, im_fixed y, im_fixed size_px, uint32_t argb);
+
+#ifdef __cplusplus
+}
+#endif

@@ -8,6 +8,10 @@
 #include "theme.h"
 #include "tree.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Maximum number of independent visual state groups in a single control template. */
 #define IM_MAX_STATE_GROUPS 8
 
@@ -150,3 +154,7 @@ void im_states_draw_button(const im_state_machine *sm, im_surface *surface, im_r
    path_segs, if non-NULL, must match sm->tables.path_segs so bounds validation against path_seg_count holds. */
 bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, im_surface *surface,
                               im_allocator alloc, const im_template_path_seg *path_segs, uint32_t now_ms);
+
+#ifdef __cplusplus
+}
+#endif

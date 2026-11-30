@@ -5,6 +5,10 @@
 #include "theme.h"
 #include "tree.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* The four built-in Windows 11 contrast themes (matching hcblack, hcwhite, hc1, hc2). */
 typedef enum im_contrast_theme {
     IM_CONTRAST_AQUATIC = 0,
@@ -93,3 +97,7 @@ bool im_resources_clear_value_override_by_name(im_node *node, im_requested_theme
    Updates resource-backed properties and attached state machines, marking paint_dirty (and measure_dirty when
    layout-affecting values change) only on nodes whose resolved outputs changed. Returns count of updated nodes. */
 uint32_t im_resources_restyle_tree(im_tree *tree, im_node *root, const im_palette *window_palette, uint32_t now_ms);
+
+#ifdef __cplusplus
+}
+#endif

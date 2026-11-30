@@ -5,6 +5,10 @@
 #include <stdint.h>
 #include "image.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Default maximum number of animation frames decoded by im_gif_decode_anim when max_frames == 0. */
 #define IM_GIF_DEFAULT_MAX_FRAMES 1024u
 
@@ -115,3 +119,7 @@ im_image_error im_gif_decode_anim(const uint8_t *data, size_t len,
 
 /* Free all frame pixel buffers and the frames array of *anim using the original alloc and zero *anim. */
 void im_gif_anim_free(const im_gif_alloc *alloc, im_gif_anim *anim);
+
+#ifdef __cplusplus
+}
+#endif

@@ -2,6 +2,10 @@
 #pragma once
 #include <impossible/base.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* An integer device-pixel update rectangle [left, right) x [top, bottom). */
 typedef struct im_dirty_rect {
     int left, top, right, bottom;
@@ -94,3 +98,7 @@ bool im_window_cancel_frame(im_window *window);
    Valid before open (deferred until creation) and while open; returns false on invalid kind or host failure
    without corrupting the previously active backdrop state. */
 bool im_window_set_backdrop(im_window *window, im_backdrop_kind backdrop);
+
+#ifdef __cplusplus
+}
+#endif

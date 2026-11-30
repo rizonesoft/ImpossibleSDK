@@ -5,6 +5,10 @@
 #include <stdint.h>
 #include "font.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Horizontal alignment of laid-out text lines within max_width (or natural width when unbounded). */
 typedef enum im_text_align {
     IM_TEXT_ALIGN_LEFT = 0,
@@ -91,3 +95,7 @@ bool im_text_layout_measure(im_allocator alloc, const char *utf8, size_t utf8_le
 bool im_text_layout_draw(im_surface *surface, im_allocator alloc,
                          const im_text_layout *layout, const im_text_style *style,
                          im_fixed x, im_fixed y);
+
+#ifdef __cplusplus
+}
+#endif

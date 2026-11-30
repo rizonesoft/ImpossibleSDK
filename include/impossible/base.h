@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Every program defines this. Its result is the exit code. */
 int im_main(void);
 
@@ -20,7 +24,15 @@ bool im_has_argument(const wchar_t *argument);
 bool im_print(const char *text);
 
 /* The four memory routines are as C defines them, and the compiler calls them too. This one copies between places that do not overlap. */
+#ifdef __cplusplus
+void *memcpy(void *to, const void *from, size_t bytes);
+#else
 void *memcpy(void *restrict to, const void *restrict from, size_t bytes);
+#endif
 void *memmove(void *to, const void *from, size_t bytes); /* Copies between places that may overlap. */
 void *memset(void *to, int value, size_t bytes); /* Fills with one byte. */
 int memcmp(const void *a, const void *b, size_t bytes); /* Compares byte by byte: below, at or above 0. */
+
+#ifdef __cplusplus
+}
+#endif

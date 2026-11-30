@@ -8,6 +8,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define IM_UCD_VERSION "16.0.0"
 
 /* Internal Grapheme_Cluster_Break values. */
@@ -184,3 +188,7 @@ extern const uint32_t im_ucd_name_word_offs[13532];
 extern const uint8_t im_ucd_name_tokens[195373];
 extern const im_ucd_name_entry im_ucd_names[34137];
 extern const size_t im_ucd_name_count;
+
+#ifdef __cplusplus
+}
+#endif

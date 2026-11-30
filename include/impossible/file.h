@@ -2,6 +2,10 @@
 #pragma once
 #include <impossible/base.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* What became of a file operation. */
 typedef enum im_result { IM_OK, IM_EXISTS, IM_MISSING, IM_TOO_LARGE, IM_FAILED } im_result;
 
@@ -37,3 +41,7 @@ im_result im_read_input(size_t most, char **data, size_t *length);
 
 /* Microseconds since 1970, UTC. */
 uint64_t im_now(void);
+
+#ifdef __cplusplus
+}
+#endif

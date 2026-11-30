@@ -514,6 +514,10 @@ def render_files(pin, data):
         "#include <stddef.h>",
         "#include <stdint.h>",
         "",
+        "#ifdef __cplusplus",
+        'extern "C" {',
+        "#endif",
+        "",
         f'#define IM_UCD_VERSION "{version}"',
         "",
         "/* Internal Grapheme_Cluster_Break values. */",
@@ -612,6 +616,10 @@ def render_files(pin, data):
         f"extern const uint8_t im_ucd_name_tokens[{len(token_pool)}];",
         f"extern const im_ucd_name_entry im_ucd_names[{len(name_entries)}];",
         f"extern const size_t im_ucd_name_count;",
+        "",
+        "#ifdef __cplusplus",
+        "}",
+        "#endif",
         "",
     ]
     h_text = "\n".join(h_lines)

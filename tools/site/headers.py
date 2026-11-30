@@ -72,12 +72,13 @@ def read(clang, root, path, includes):
     header = Header(path, sentence(first[0]))
     at = text[: first.end()].count("\n") + 1
     comment, start, group = "", None, []
+    skip_endif = 0
 
     def close():
         nonlocal comment, start, group
         if start is not None:
             own, texts, used = [], [(None, sentence(comment))] if comment else [], False
-            for number, line in enumerate(group, start + 1):
+            for number, line in group:
                 behind = re.search(r"/\*(.*?)\*/\s*$", line)
                 macro = re.match(r"#define (\w+)", line)
                 for name, function in [*names.get(number, []), *([(macro[1], False)] if macro else [])]:
@@ -91,12 +92,34 @@ def read(clang, root, path, includes):
                         texts.append((name, behind[1].strip()))
                     used, own = used or function, [*own, name]
             if own:
-                header.entries.append(Entry(own, "\n".join(group).rstrip(), texts, start + 1))
+                header.entries.append(Entry(own, "\n".join(line for _, line in group).rstrip(), texts, start + 1))
         comment, start, group = "", None, []
 
     while at < len(lines):
         line = lines[at]
-        if not line.strip() and depth == 0:
+        stripped = line.strip()
+        if stripped == "#ifdef __cplusplus":
+            nested = 0
+            at += 1
+            while at < len(lines):
+                s = lines[at].strip()
+                if s.startswith("#if"):
+                    nested += 1
+                elif s == "#else" and nested == 0:
+                    skip_endif += 1
+                    break
+                elif s == "#endif":
+                    if nested == 0:
+                        break
+                    nested -= 1
+                at += 1
+            at += 1
+            continue
+        if stripped == "#endif" and skip_endif > 0:
+            skip_endif -= 1
+            at += 1
+            continue
+        if not stripped and depth == 0:
             close()
         elif start is None and line.lstrip().startswith("/*") and depth == 0:
             block = [line]
@@ -109,7 +132,7 @@ def read(clang, root, path, includes):
         else:
             if start is None:
                 start = at
-            group.append(line)
+            group.append((at + 1, line))
             bare = re.sub(r"/\*.*?\*/", "", line)
             depth += bare.count("{") - bare.count("}")
         at += 1

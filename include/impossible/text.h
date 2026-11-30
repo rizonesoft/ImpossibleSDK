@@ -2,6 +2,10 @@
 #pragma once
 #include <impossible/base.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* From UTF-8 to Windows' UTF-16: new memory, zero ended, for im_free; NULL
    without memory. A malformed unit becomes U+FFFD. */
 wchar_t *im_wide(const char *text);
@@ -30,3 +34,7 @@ void im_add(im_text *text, const char *more);
 void im_add_bytes(im_text *text, const void *more, size_t bytes); /* Adds bytes, zeros too. */
 void im_add_number(im_text *text, uint64_t value, int least_digits); /* Adds a number, with zeros in front up to 24 digits. */
 void im_text_free(im_text *text); /* Gives the memory back and starts again as empty. */
+
+#ifdef __cplusplus
+}
+#endif

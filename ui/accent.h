@@ -3,6 +3,10 @@
 #include <stdint.h>
 #include "theme.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* The seven accent colours: the base accent and its three lighter and three darker shades (0xAARRGGBB). */
 typedef struct im_accent_shades {
     uint32_t accent;
@@ -23,3 +27,7 @@ void im_accent_fill_palette(im_palette *palette, uint32_t accent_argb);
 
 /* Install seven OS-provided accent shades (e.g. from Windows UISettings.GetColorValue) verbatim into palette. */
 void im_accent_set_os_shades(im_palette *palette, const im_accent_shades *shades);
+
+#ifdef __cplusplus
+}
+#endif

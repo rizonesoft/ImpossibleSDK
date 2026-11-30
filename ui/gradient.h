@@ -5,6 +5,10 @@
 #include "draw.h"
 #include "path.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Gradient spread behavior outside [0, 1] matching WinUI GradientSpreadMethod. */
 typedef enum im_spread_method {
     IM_SPREAD_PAD = 0,
@@ -97,3 +101,7 @@ bool im_gradient_stroke_path_linear(im_surface *surface, im_allocator alloc, con
 /* Stroke a vector path with a radial gradient, honouring surface->transform and surface->layers. */
 bool im_gradient_stroke_path_radial(im_surface *surface, im_allocator alloc, const im_path_data *path,
                                     const im_stroke_style *style, const im_radial_gradient *grad);
+
+#ifdef __cplusplus
+}
+#endif

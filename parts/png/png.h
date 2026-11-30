@@ -5,6 +5,10 @@
 #include "deflate.h"
 #include "image.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Caller-supplied memory allocator for PNG decoding and encoding (both callbacks required). */
 typedef struct im_png_alloc {
     /* Allocate size bytes, returning NULL on failure. */
@@ -88,3 +92,7 @@ im_image_error im_png_encode(const im_image *img,
                              const im_png_alloc *alloc,
                              uint8_t **out_data,
                              size_t *out_len);
+
+#ifdef __cplusplus
+}
+#endif

@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Stream container format for im_inflate_init. */
 typedef enum im_inflate_format {
     IM_INFLATE_RAW = 0,
@@ -104,3 +108,7 @@ im_inflate_status im_inflate_all(im_inflate_format fmt,
                                  uint8_t *out, size_t out_cap,
                                  bool has_limit, size_t output_limit,
                                  size_t *out_len);
+
+#ifdef __cplusplus
+}
+#endif

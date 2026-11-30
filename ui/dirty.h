@@ -6,6 +6,10 @@
 #include "layer.h"
 #include "tree.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Maximum number of dirty rectangles held after merging. */
 #define IM_DIRTY_MAX_RECTS 16
 
@@ -51,3 +55,7 @@ bool im_dirty_covers(const im_dirty_list *list, im_irect rect);
 
 /* Push a device-pixel dirty rectangle as a clip on ctx; returns false without altering outer clips on failure. */
 bool im_dirty_push_clip(im_layer_ctx *ctx, im_irect rect);
+
+#ifdef __cplusplus
+}
+#endif

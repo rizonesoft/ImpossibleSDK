@@ -4,6 +4,10 @@
 #pragma once
 #include "template.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Compiled control template identifiers. */
 typedef enum im_template_id {
     IM_TEMPLATE_BUTTON = 0,
@@ -35,3 +39,7 @@ extern const im_template_transition im_template_transitions[];
 extern const im_template_anim im_template_anims[];
 /* Compiled animation keyframes table. */
 extern const im_template_keyframe im_template_keyframes[];
+
+#ifdef __cplusplus
+}
+#endif

@@ -60,11 +60,11 @@ Every header a program includes must be usable from C++: `extern "C"` around dec
 1. Write `tests/fixtures/header_cxx.cpp` with one include per exported header. Done when: it compiles with `-std=c++23 -Wall -Wextra -Werror` in a test target.
 2. Fix each header the compile names, in `include/impossible/*.h`. Done when: the same headers still compile as C23 in the existing targets.
 
-- [ ] Add `tests/fixtures/header_cxx.cpp` that includes every header under `include/impossible/`. Done when: the file is compiled by `tests/test_parts.py` as C++23 with warnings as errors and the test lists each header it covered. Cheaper substitute: including only `base.h`.
-- [ ] Wrap every declaration in `include/impossible/*.h` in `extern "C"` under `#ifdef __cplusplus`. Done when: `llvm-nm` on a C++ object that calls `im_alloc` shows the unmangled name. Cheaper substitute: wrapping in each program.
-- [ ] Remove C-only constructs from the headers (compound literals, designated initialisers out of order, implicit `void *` conversions, `bool` and `static_assert` spellings). Done when: the C++ compile passes and every C target still passes. Cheaper substitute: `-fpermissive` flags.
-- [ ] Add each directory a part exports (`ui/`, `parts/*/`) to the same compile, in `tests/test_parts.py`. Done when: each exported header compiles as C++23 and a header added without the guard fails the test. Cheaper substitute: only `include/impossible/`.
-- [ ] Commit: `include: public headers compile as C++23`
+- [x] Add `tests/fixtures/header_cxx.cpp` that includes every header under `include/impossible/`. Done when: the file is compiled by `tests/test_parts.py` as C++23 with warnings as errors and the test lists each header it covered. Cheaper substitute: including only `base.h`.
+- [x] Wrap every declaration in `include/impossible/*.h` in `extern "C"` under `#ifdef __cplusplus`. Done when: `llvm-nm` on a C++ object that calls `im_alloc` shows the unmangled name. Cheaper substitute: wrapping in each program.
+- [x] Remove C-only constructs from the headers (compound literals, designated initialisers out of order, implicit `void *` conversions, `bool` and `static_assert` spellings). Done when: the C++ compile passes and every C target still passes. Cheaper substitute: `-fpermissive` flags.
+- [x] Add each directory a part exports (`ui/`, `parts/*/`) to the same compile, in `tests/test_parts.py`. Done when: each exported header compiles as C++23 and a header added without the guard fails the test. Cheaper substitute: only `include/impossible/`.
+- [x] Commit: `include: public headers compile as C++23`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and `tests/test_parts.py` fails when the `extern "C"` guard is removed from `include/impossible/base.h`.
 

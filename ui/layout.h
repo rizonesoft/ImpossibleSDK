@@ -2,6 +2,10 @@
 #pragma once
 #include "tree.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Round a 16.16 logical coordinate to the nearest physical pixel at scale, matching
    WinUI's CUIElement::LayoutRound (uielement.cpp:4881-4915, XcpRound = XcpFloor(x + 0.5)).
    IM_FIXED_AUTO and IM_FIXED_INF pass through unchanged. */
@@ -28,3 +32,7 @@ im_layout_error im_layout_last_error(const im_tree *tree, const char **out_name)
 
 /* Clear any recorded layout error on tree. */
 void im_layout_clear_error(im_tree *tree);
+
+#ifdef __cplusplus
+}
+#endif

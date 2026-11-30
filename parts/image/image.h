@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Default maximum width or height accepted by image decoders when no custom limit is supplied. */
 #define IM_IMAGE_DEFAULT_MAX_DIM 16384u
 
@@ -69,3 +73,7 @@ im_image_error im_image_check_limits(uint32_t width, uint32_t height, const im_i
 
 /* Return a stable ASCII name for an im_image_error value, or "IM_IMAGE_UNKNOWN" if out of range. */
 const char *im_image_error_name(im_image_error err);
+
+#ifdef __cplusplus
+}
+#endif

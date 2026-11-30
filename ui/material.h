@@ -5,6 +5,10 @@
 #include "draw.h"
 #include "tree.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* WinUI backdrop and surface material kinds. */
 typedef enum im_material_kind {
     IM_MATERIAL_NONE = 0,
@@ -50,3 +54,7 @@ void im_material_resolve(im_material_kind kind, const im_node *node, const im_pa
 bool im_material_draw(im_surface *surface, im_material_list *list, im_rect bounds, im_radii radii,
                       im_material_kind kind, const im_node *node, const im_palette *window_palette,
                       bool transparency_enabled, bool host_supports_backdrop);
+
+#ifdef __cplusplus
+}
+#endif

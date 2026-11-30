@@ -8,6 +8,10 @@
 #include "theme.h"
 #include "transform.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Sentinel for an unset/Auto dimension (width or height). */
 #define IM_FIXED_AUTO ((im_fixed)INT32_MIN)
 
@@ -647,3 +651,7 @@ im_node *im_tree_instantiate_custom_template(
     const im_template_element *elems,
     const im_template_prop *props,
     const char *name);
+
+#ifdef __cplusplus
+}
+#endif

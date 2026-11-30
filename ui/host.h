@@ -6,6 +6,10 @@
 #include "draw.h"
 #include "tree.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Current host callback table ABI version (v1: memory + time; v2: full 10-domain table). */
 #define IM_HOST_VERSION 2u
 
@@ -128,3 +132,7 @@ im_host_result im_host_file_pick(const im_host *host, im_file_pick_kind kind, ch
 
 /* Send a UTF-8 accessibility announcement to host screen reader; returns IM_HOST_UNSUPPORTED if absent. */
 im_host_result im_host_announce(const im_host *host, const char *utf8_text);
+
+#ifdef __cplusplus
+}
+#endif

@@ -5,6 +5,10 @@
 #include <stdint.h>
 #include "theme.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* A rectangle in pixels, 16.16 fixed point. */
 typedef struct im_rect {
     im_fixed left, top, right, bottom; /* pixels */
@@ -66,3 +70,7 @@ im_rect im_inset(im_rect shape, im_fixed by);
 
 /* A corner radius moved out (or in, when negative) by a distance; square corners stay square. */
 im_radii im_grow(im_radii radii, im_fixed by);
+
+#ifdef __cplusplus
+}
+#endif

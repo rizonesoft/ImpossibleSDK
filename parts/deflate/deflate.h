@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Stream container format for im_deflate_init and im_deflate_all. */
 typedef enum im_deflate_format {
     IM_DEFLATE_RAW = 0,
@@ -125,3 +129,7 @@ im_deflate_status im_deflate_all(im_deflate *st,
                                  im_deflate_format fmt, im_deflate_effort effort,
                                  const uint8_t *in, size_t in_len,
                                  uint8_t *out, size_t out_cap, size_t *out_len);
+
+#ifdef __cplusplus
+}
+#endif

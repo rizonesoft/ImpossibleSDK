@@ -7,6 +7,10 @@
 #include "transform.h"
 #include "tree.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Path interior fill rule matching WinUI FillRule. */
 typedef enum im_fill_rule {
     IM_FILL_EVEN_ODD = 0,
@@ -153,3 +157,7 @@ bool im_path_draw_stretched_shaded(im_surface *surface, im_allocator alloc, cons
                                    uint32_t fill_argb, im_path_shader_fn fill_shader, void *fill_ctx,
                                    const im_stroke_style *stroke_style, uint32_t stroke_argb,
                                    im_path_shader_fn stroke_shader, void *stroke_ctx);
+
+#ifdef __cplusplus
+}
+#endif

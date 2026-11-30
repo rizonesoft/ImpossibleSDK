@@ -5,6 +5,10 @@
 #include <stdint.h>
 #include "image.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Caller-supplied memory allocator for BMP decoding and encoding (both callbacks required). */
 typedef struct im_bmp_alloc {
     /* Allocate size bytes, returning NULL on failure. */
@@ -75,3 +79,7 @@ im_image_error im_bmp_encode(const im_image *img,
                              const im_bmp_alloc *alloc,
                              uint8_t **out_data,
                              size_t *out_len);
+
+#ifdef __cplusplus
+}
+#endif

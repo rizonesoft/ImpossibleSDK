@@ -7,6 +7,10 @@
 #include "template.h"
 #include "transform.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* Premultiplied 0xAARRGGBB image held in memory, top row first. */
 typedef struct im_picture {
     const uint32_t *pixels; /* Premultiplied 0xAARRGGBB; top row first. */
@@ -38,3 +42,7 @@ bool im_picture_draw(im_surface *surface, const im_picture *pic, im_rect dst_rec
    (round(inset * surface->scale), proportionally shrunk if dst_rect is smaller than corner sum),
    edges stretch along one axis, center stretches along both, and bilinear taps clamp within each slice. */
 bool im_picture_draw_nine_slice(im_surface *surface, const im_picture *pic, im_rect dst_rect, im_nine_slice slice);
+
+#ifdef __cplusplus
+}
+#endif

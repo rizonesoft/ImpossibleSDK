@@ -4,6 +4,10 @@
 #include <stdint.h>
 #include "theme_data.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* A number in 16.16 fixed point; IM_ONE is 1. */
 typedef int32_t im_fixed;
 #define IM_ONE 65536
@@ -54,3 +58,7 @@ uint32_t im_brush_over(const im_palette *palette, enum im_brush_id id, int64_t y
 static inline const im_fixed *im_value(const im_palette *palette, enum im_value_id id) {
     return im_theme_values[palette->theme][id];
 }
+
+#ifdef __cplusplus
+}
+#endif
