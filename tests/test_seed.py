@@ -119,12 +119,14 @@ class HeldFiles(unittest.TestCase):
         self.assertEqual([p.name for p in self.folder.iterdir() if p.name.endswith(".part")], [])
 
     def test_a_short_hold_is_waited_out(self):
-        result, ms, _, digest = self.held("read", 500)
+        # The hold is released 1 s after the call began, so IM_OK in at least that long means each try was refused
+        # until the release; 1 s is also past what the old 50 tries waited on a busy host (about 750 ms).
+        result, ms, _, digest = self.held("read", 1000)
         self.assertEqual((result, digest), (self.OK, self.fnv(b"old bytes")))
-        self.assertGreaterEqual(ms, 450, "the read met the hold")
-        result, ms, _, _ = self.held("replace", 500, "new bytes")
+        self.assertGreaterEqual(ms, 1000, "the read met the hold")
+        result, ms, _, _ = self.held("replace", 1000, "new bytes")
         self.assertEqual(result, self.OK)
-        self.assertGreaterEqual(ms, 450, "the write met the hold")
+        self.assertGreaterEqual(ms, 1000, "the write met the hold")
         self.assertEqual(self.file.read_bytes(), b"new bytes")
         self.no_part()
 
@@ -143,9 +145,9 @@ class HeldFiles(unittest.TestCase):
     def test_a_locked_range_is_waited_out_and_read_whole(self):
         import msvcrt
         import threading
-        data = bytes(range(256)) * 4096  # 1 MiB, so the lock is past the first part a read takes
+        data = b"".join(i.to_bytes(4, "little") for i in range(262144))  # 1 MiB, every 4 bytes distinct, past a read's first part
         self.file.write_bytes(data)
-        for hold, want in ((1.0, self.OK), (None, self.FAILED)):
+        for hold, want in ((1.5, self.OK), (None, self.FAILED)):
             with self.subTest(hold=hold):
                 fd = os.open(self.file, os.O_RDWR | os.O_BINARY)
                 try:
@@ -158,6 +160,8 @@ class HeldFiles(unittest.TestCase):
                             msvcrt.locking(fd, msvcrt.LK_UNLCK, 4096)
                         timer = threading.Timer(hold, unlock)
                         timer.start()
+                    # The lock is released 1.5 s after the reader is started; a read of a free 1 MiB file takes
+                    # milliseconds, so at least 1 s taken means it met the lock (a slow start fails, never passes).
                     result, ms, _, digest = self.held("read", 0)
                     if timer:
                         timer.join()
@@ -169,7 +173,7 @@ class HeldFiles(unittest.TestCase):
                 self.assertEqual(result, want)
                 if want == self.OK:
                     self.assertEqual(digest, self.fnv(data), "every byte once, in order")
-                    self.assertGreaterEqual(ms, 500, "the read met the lock")
+                    self.assertGreaterEqual(ms, 1000, "the read met the lock")
                 else:
                     self.assertGreaterEqual(ms, 2000)
                     self.assertLessEqual(ms, 2500)

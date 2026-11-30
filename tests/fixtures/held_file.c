@@ -1,20 +1,22 @@
-/* held_file <read|replace|create> <path> <hold ms> [payload]: holds <path> with no sharing from this process (released
-   by a thread after <hold ms>; 0 holds nothing), then reads it with im_read, or writes <payload> with im_write
-   (replacing, or not), and prints "<result> <ms> <released> <digest>": the im_result, the milliseconds the call took,
-   1 when the hold had ended before it returned, and the FNV-1a digest of the bytes read (0 for a write). */
+/* held_file <read|replace|create> <path> <hold ms> [payload]: holds <path> with no sharing from this process, then
+   reads it with im_read, or writes <payload> with im_write (replacing, or not). A thread releases the hold <hold ms>
+   after the call has begun (0 holds nothing), so a call that returns IM_OK in at least <hold ms> met the hold: it was
+   refused until the release. Prints "<result> <ms> <released> <digest>": the im_result, the milliseconds the call
+   took, 0 when the hold was still in place when it returned, and the FNV-1a digest of the bytes read (0 for a write). */
 #include <impossible/file.h>
 #include <impossible/text.h>
 #include <windows.h>
 
 static volatile LONG released;
-static HANDLE held;
+static HANDLE held, begun;
 static DWORD hold_ms;
 
 static DWORD WINAPI release(void *unused) {
     (void)unused;
+    WaitForSingleObject(begun, INFINITE); /* the hold is timed from the start of the call */
     Sleep(hold_ms);
+    released = 1; /* set before the close: a 0 read after the call proves the call returned while held */
     CloseHandle(held);
-    released = 1;
     return 0;
 }
 
@@ -51,12 +53,14 @@ int im_main(void) {
         im_free(wide);
         if (held == INVALID_HANDLE_VALUE) return 105;
         hold_ms = (DWORD)ms;
-        thread = CreateThread(NULL, 0, release, NULL, 0, NULL);
+        begun = CreateEventW(NULL, TRUE, FALSE, NULL);
+        thread = begun ? CreateThread(NULL, 0, release, NULL, 0, NULL) : NULL;
         if (!thread) return 106;
     }
     char *data = NULL;
     size_t length = 0;
     uint64_t start = ms_now();
+    if (begun) SetEvent(begun);
     im_result result = reading ? im_read(args[2], 64u << 20, &data, &length)
                                : im_write(args[2], args[4], im_length(args[4]), replacing, "held-file");
     uint64_t took = ms_now() - start;
@@ -72,7 +76,7 @@ int im_main(void) {
     im_add_number(&out, digest, 0), im_add(&out, "\n");
     bool good = !out.failed && im_print(out.data);
     im_text_free(&out);
-    if (thread) WaitForSingleObject(thread, INFINITE), CloseHandle(thread);
+    if (thread) WaitForSingleObject(thread, INFINITE), CloseHandle(thread), CloseHandle(begun);
     im_args_free(args);
     return good ? 0 : 3;
 }

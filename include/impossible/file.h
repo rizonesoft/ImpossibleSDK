@@ -10,7 +10,7 @@ typedef enum im_result { IM_OK, IM_EXISTS, IM_MISSING, IM_TOO_LARGE, IM_FAILED }
 im_result im_read(const char *path, size_t most, char **data, size_t *length);
 
 /* Writes a file so that it is there complete or not at all. With replace false
-   it makes the file once: whoever is second gets IM_EXISTS, at once. The unique part
+   it makes the file once: whoever is second gets IM_EXISTS, without waiting. The unique part
    names the temporary file and must differ between callers. A name another program
    holds for a moment is waited out, for up to 2 s from the first refusal. */
 im_result im_write(const char *path, const void *data, size_t length, bool replace, const char *unique);

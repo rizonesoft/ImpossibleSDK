@@ -29,9 +29,14 @@ typedef struct {
     uint64_t first; /* ms_now() of the first refusal */
 } wait_for;
 
+/* Starts the wait at a refusal, before anything else the caller asks about it, so a slow lookup counts against it. */
+static void refused(wait_for *wait) {
+    if (!wait->started) wait->started = true, wait->first = ms_now();
+}
+
 static bool passing(wait_for *wait, DWORD error) {
     if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED && error != ERROR_LOCK_VIOLATION) return false;
-    if (!wait->started) wait->started = true, wait->first = ms_now();
+    refused(wait);
     if (ms_now() - wait->first >= WAIT_MS) return false;
     Sleep(4);
     return ms_now() - wait->first < WAIT_MS;
@@ -122,8 +127,9 @@ im_result im_write(const char *path, const void *data, size_t length, bool repla
                 break;
             }
             DWORD error = GetLastError();
+            refused(&wait);
             result = !replace && GetFileAttributesW(to) != INVALID_FILE_ATTRIBUTES ? IM_EXISTS : why(error);
-            if (result == IM_EXISTS || !passing(&wait, error)) break; /* a taken name is no hold: answered at once */
+            if (result == IM_EXISTS || !passing(&wait, error)) break; /* a taken name is no hold: no wait */
         }
     }
     if (result != IM_OK) DeleteFileW(from);
