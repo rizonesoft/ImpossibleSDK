@@ -126,6 +126,14 @@ static void emit_live_shots(im_allocator alloc) {
         im_states_set_resource_context(&sm, btns[fi], &win_dark);
         im_states_go_to(&sm, "Normal", 0u);
         im_states_draw_button(&sm, &s, (im_rect){ FX(20), FX(16), FX(140), FX(48) }, 0u);
+        if (fi == 0) {
+            /* Light button over #202020 must render bright (~189) immediately at t=0, not Dark (~45). */
+            uint32_t c0 = pix[32 * 160 + 80] & 0xFFu;
+            if (c0 < 160u) {
+                im_tree_destroy(&t);
+                ExitProcess(3);
+            }
+        }
         for (int i = 0; i < 160 * 64; i++) pix[i] |= 0xFF000000u;
         DWORD written = 0;
         WriteFile(h, pix, sizeof(pix), &written, NULL);

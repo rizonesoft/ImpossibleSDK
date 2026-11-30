@@ -194,8 +194,10 @@ static void run_live_dump(im_allocator alloc) {
             im_transform dev_tr;
             im_node_device_transform(ch, sc, &dev_tr);
             int64_t x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+            im_fixed cw = ch->layout_rect.right - ch->layout_rect.left;
+            im_fixed ch_h = ch->layout_rect.bottom - ch->layout_rect.top;
             im_transform_point_q30(&dev_tr, 0, 0, &x0, &y0);
-            im_transform_point_q30(&dev_tr, im_fixed_to_q30(FX(20)), im_fixed_to_q30(FX(10)), &x1, &y1);
+            im_transform_point_q30(&dev_tr, im_fixed_to_q30(cw), im_fixed_to_q30(ch_h), &x1, &y1);
             /* Convert device-pixel Q30 back to DIPs (16.16) relative to VbRoot to match WinUI TransformToVisual. */
             im_fixed lx0 = (im_fixed)((x0 * IM_ONE) / ((int64_t)sc << 14)) - vb->absolute_rect.left;
             im_fixed ly0 = (im_fixed)((y0 * IM_ONE) / ((int64_t)sc << 14)) - vb->absolute_rect.top;

@@ -3545,9 +3545,9 @@ class Drawing(unittest.TestCase):
                     a = a0 * (1.0 - w) + a1 * w
                     if a < 0.5:
                         return (0, 0, 0, 0)
-                    r = (r0 * a0 * (1.0 - w) + r1 * a1 * w) / a
-                    g = (g0 * a0 * (1.0 - w) + g1 * a1 * w) / a
-                    b = (b0 * a0 * (1.0 - w) + b1 * a1 * w) / a
+                    r = r0 * (1.0 - w) + r1 * w
+                    g = g0 * (1.0 - w) + g1 * w
+                    b = b0 * (1.0 - w) + b1 * w
                     return (int(round(a)), int(round(r)), int(round(g)), int(round(b)))
             return (0, 0, 0, 0)
 

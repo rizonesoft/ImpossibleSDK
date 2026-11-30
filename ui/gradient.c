@@ -61,7 +61,7 @@ static uint32_t blend_direct_g(uint32_t bg, uint32_t argb, uint32_t coverage) {
     return (r << 16) | (g << 8) | b;
 }
 
-/* ---------- Stop sampling (sRGB premultiplied interpolation matching WinUI Composition) ---------- */
+/* ---------- Stop sampling (sRGB straight-alpha interpolation matching WinUI GradientBrush) ---------- */
 
 static int64_t apply_spread(int64_t t_q30, im_spread_method spread) {
     if (spread == IM_SPREAD_PAD) {
@@ -82,30 +82,23 @@ static int64_t apply_spread(int64_t t_q30, im_spread_method spread) {
     return r;
 }
 
-static uint32_t lerp_premul_srgb(uint32_t c0, uint32_t c1, uint32_t w_q16) {
+static uint32_t lerp_straight_srgb(uint32_t c0, uint32_t c1, uint32_t w_q16) {
     uint32_t inv = (uint32_t)IM_ONE - w_q16;
     uint32_t a0 = (c0 >> 24) & 0xFFu, a1 = (c1 >> 24) & 0xFFu;
-    uint32_t r0 = ((c0 >> 16) & 0xFFu) * a0, r1 = ((c1 >> 16) & 0xFFu) * a1;
-    uint32_t g0 = ((c0 >> 8) & 0xFFu) * a0, g1 = ((c1 >> 8) & 0xFFu) * a1;
-    uint32_t b0 = (c0 & 0xFFu) * a0, b1 = (c1 & 0xFFu) * a1;
+    uint32_t r0 = (c0 >> 16) & 0xFFu, r1 = (c1 >> 16) & 0xFFu;
+    uint32_t g0 = (c0 >> 8) & 0xFFu,  g1 = (c1 >> 8) & 0xFFu;
+    uint32_t b0 = c0 & 0xFFu,         b1 = c1 & 0xFFu;
 
-    uint32_t a_255 = (uint32_t)(((uint64_t)a0 * inv + (uint64_t)a1 * w_q16 + (IM_ONE / 2)) >> 16);
-    if (a_255 == 0u) return 0x00000000u;
-
-    /* Unpremultiply cleanly: pr = (r0*inv + r1*w) / 2^16, then straight = round(pr / a_255). */
-    uint64_t a_q16 = (uint64_t)a0 * inv + (uint64_t)a1 * w_q16;
-    uint64_t pr = (uint64_t)r0 * inv + (uint64_t)r1 * w_q16;
-    uint64_t pg = (uint64_t)g0 * inv + (uint64_t)g1 * w_q16;
-    uint64_t pb = (uint64_t)b0 * inv + (uint64_t)b1 * w_q16;
-
-    uint32_t sr = (uint32_t)((pr + (a_q16 >> 1)) / a_q16);
-    uint32_t sg = (uint32_t)((pg + (a_q16 >> 1)) / a_q16);
-    uint32_t sb = (uint32_t)((pb + (a_q16 >> 1)) / a_q16);
-    if (sr > 255u) sr = 255u;
-    if (sg > 255u) sg = 255u;
-    if (sb > 255u) sb = 255u;
-    if (a_255 > 255u) a_255 = 255u;
-    return (a_255 << 24) | (sr << 16) | (sg << 8) | sb;
+    uint32_t a = (uint32_t)(((uint64_t)a0 * inv + (uint64_t)a1 * w_q16 + (IM_ONE / 2)) >> 16);
+    if (a == 0u) return 0x00000000u;
+    uint32_t r = (uint32_t)(((uint64_t)r0 * inv + (uint64_t)r1 * w_q16 + (IM_ONE / 2)) >> 16);
+    uint32_t g = (uint32_t)(((uint64_t)g0 * inv + (uint64_t)g1 * w_q16 + (IM_ONE / 2)) >> 16);
+    uint32_t b = (uint32_t)(((uint64_t)b0 * inv + (uint64_t)b1 * w_q16 + (IM_ONE / 2)) >> 16);
+    if (a > 255u) a = 255u;
+    if (r > 255u) r = 255u;
+    if (g > 255u) g = 255u;
+    if (b > 255u) b = 255u;
+    return (a << 24) | (r << 16) | (g << 8) | b;
 }
 
 static uint32_t sample_stops_clamped(const im_gradient_stop *stops, uint32_t stop_count, int64_t t) {
@@ -144,7 +137,7 @@ static uint32_t sample_stops_clamped(const im_gradient_stop *stops, uint32_t sto
     int64_t w = im_sdiv128_i64((__int128)(t - lo_off) * IM_ONE, span);
     if (w <= 0) return stops[lo_idx].argb;
     if (w >= IM_ONE) return stops[hi_idx].argb;
-    return lerp_premul_srgb(stops[lo_idx].argb, stops[hi_idx].argb, (uint32_t)w);
+    return lerp_straight_srgb(stops[lo_idx].argb, stops[hi_idx].argb, (uint32_t)w);
 }
 
 uint32_t im_gradient_sample_stops(const im_gradient_stop *stops, uint32_t stop_count,

@@ -439,10 +439,15 @@ int im_main(void) {
             write_i64(STD_OUTPUT_HANDLE, (int64_t)col); write_str(STD_OUTPUT_HANDLE, "\n");
         }
 
-        /* Edge cases: empty, single-stop, repeated stop offset, coincident linear, zero radial radius, outside focus. */
+        /* Edge cases: empty, single-stop, repeated stop offset, straight-alpha midpoint, coincident linear, zero radial radius, outside focus. */
         CHECK(im_gradient_sample_stops(NULL, 0u, IM_SPREAD_PAD, IM_TR_ONE / 2) == 0u, "empty stops -> transparent");
         im_gradient_stop one_s[1] = { { IM_ONE / 2, 0xFF123456u } };
         CHECK(im_gradient_sample_stops(one_s, 1u, IM_SPREAD_PAD, 0) == 0xFF123456u, "single stop -> constant");
+        im_gradient_stop straight_s[2] = { { 0, 0xFFFF2020u }, { IM_ONE, 0x8020FF20u } };
+        uint32_t mid = im_gradient_sample_stops(straight_s, 2u, IM_SPREAD_PAD, IM_TR_ONE / 2);
+        CHECK(((mid >> 24) & 0xFFu) == 192u && ((mid >> 16) & 0xFFu) == 144u &&
+              ((mid >> 8) & 0xFFu) == 144u && (mid & 0xFFu) == 32u,
+              "translucent stop midpoint uses WinUI straight-alpha sRGB interpolation");
         im_gradient_stop hard_s[2] = { { IM_ONE / 2, 0xFFFF0000u }, { IM_ONE / 2, 0xFF0000FFu } };
         CHECK(im_gradient_sample_stops(hard_s, 2u, IM_SPREAD_PAD, IM_TR_ONE / 4) == 0xFFFF0000u &&
               im_gradient_sample_stops(hard_s, 2u, IM_SPREAD_PAD, (3 * IM_TR_ONE) / 4) == 0xFF0000FFu,

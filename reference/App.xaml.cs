@@ -549,6 +549,14 @@ public partial class App : Application
                 if (string.IsNullOrEmpty(childSpec.Id)) childSpec.Id = $"{caseId}.content";
                 cp.Content = CreateElement(childSpec, scaleFactor, pendingStates, isChild: true);
             }
+            else if (el is ItemsControl itemsCtrl)
+            {
+                foreach (var childSpec in spec.Children)
+                {
+                    if (string.IsNullOrEmpty(childSpec.Id)) childSpec.Id = $"{caseId}.item";
+                    itemsCtrl.Items.Add(CreateElement(childSpec, scaleFactor, pendingStates, isChild: true));
+                }
+            }
             else
             {
                 throw new InvalidOperationException($"{caseId}.children: control '{spec.Control}' cannot accept {spec.Children.Count} children");
@@ -613,6 +621,7 @@ public partial class App : Application
                 else if (el is ContentPresenter cpPad) cpPad.Padding = pad;
                 else if (el is Grid gPad) gPad.Padding = pad;
                 else if (el is StackPanel spPad) spPad.Padding = pad;
+                else if (el is RelativePanel rpPad) rpPad.Padding = pad;
                 else throw new InvalidOperationException($"{caseId}.{prop}: not supported on {el.GetType().Name}");
                 break;
             }
@@ -624,6 +633,7 @@ public partial class App : Application
                 else if (el is ContentPresenter cpBt) cpBt.BorderThickness = bt;
                 else if (el is Grid gBt) gBt.BorderThickness = bt;
                 else if (el is StackPanel spBt) spBt.BorderThickness = bt;
+                else if (el is RelativePanel rpBt) rpBt.BorderThickness = bt;
                 else throw new InvalidOperationException($"{caseId}.{prop}: not supported on {el.GetType().Name}");
                 break;
             }
@@ -638,6 +648,7 @@ public partial class App : Application
                 if (el is Border bCr) bCr.CornerRadius = scaled;
                 else if (el is Control cCr) cCr.CornerRadius = scaled;
                 else if (el is ContentPresenter cpCr) cpCr.CornerRadius = scaled;
+                else if (el is RelativePanel rpCr) rpCr.CornerRadius = scaled;
                 else throw new InvalidOperationException($"{caseId}.{prop}: not supported on {el.GetType().Name}");
                 break;
             }

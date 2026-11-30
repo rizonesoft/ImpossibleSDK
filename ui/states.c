@@ -882,6 +882,12 @@ void im_states_set_resource_context(im_state_machine *sm, const im_node *node, c
     if (node || window_palette) {
         sm->palette = im_resources_effective_palette(node, window_palette ? window_palette : &sm->palette);
     }
+    if (sm->has_bg_transition && !sm->bg_transition.active && !sm->bg_transition.is_solid_color &&
+        sm->bg_transition.target_brush < IM_BRUSH_COUNT) {
+        uint32_t settled = resolve_sm_brush_argb(sm, sm->bg_transition.target_brush);
+        sm->bg_transition.from_argb = settled;
+        sm->bg_transition.to_argb = settled;
+    }
 }
 
 bool im_states_refresh_theme(im_state_machine *sm, const im_palette *window_palette, uint32_t now_ms) {
@@ -895,14 +901,19 @@ bool im_states_refresh_theme(im_state_machine *sm, const im_palette *window_pale
     }
     sm->palette = next;
 
-    /* Update any in-flight BrushTransition target without jumping at now_ms. */
+    /* Update any in-flight BrushTransition target without jumping at now_ms, or snap when settled. */
     if (sm->has_bg_transition && !sm->bg_transition.is_solid_color && sm->bg_transition.target_brush < IM_BRUSH_COUNT) {
         uint32_t new_to = resolve_sm_brush_argb(sm, sm->bg_transition.target_brush);
         if (new_to != sm->bg_transition.to_argb) {
-            uint32_t cur = im_brush_transition_sample(&sm->bg_transition, now_ms, sm->reduced_motion);
-            sm->bg_transition.from_argb = cur;
-            sm->bg_transition.to_argb = new_to;
-            sm->bg_transition.start_ms = now_ms;
+            if (sm->bg_transition.active) {
+                uint32_t cur = im_brush_transition_sample(&sm->bg_transition, now_ms, sm->reduced_motion);
+                sm->bg_transition.from_argb = cur;
+                sm->bg_transition.to_argb = new_to;
+                sm->bg_transition.start_ms = now_ms;
+            } else {
+                sm->bg_transition.from_argb = new_to;
+                sm->bg_transition.to_argb = new_to;
+            }
             changed = true;
         }
     }

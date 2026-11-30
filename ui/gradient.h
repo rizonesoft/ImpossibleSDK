@@ -18,7 +18,7 @@ typedef enum im_mapping_mode {
     IM_MAPPING_ABSOLUTE = 1  /* Absolute: local DIPs from (0,0) scaled by surface->scale */
 } im_mapping_mode;
 
-/* Color interpolation space for gradients (sRGB premultiplied matching WinUI Auto/RgbLinear default). */
+/* Color interpolation space for gradients (straight-alpha sRGB matching WinUI SRgbLinearInterpolation default). */
 typedef enum im_gradient_space {
     IM_GRAD_SPACE_SRGB = 0
 } im_gradient_space;
@@ -60,7 +60,7 @@ typedef struct im_radial_gradient {
 im_radial_gradient im_radial_gradient_default(const im_gradient_stop *stops, uint32_t stop_count);
 
 /* Sample a gradient stop array at Q30 parameter t_q30 with the given spread method,
-   returning straight 0xAARRGGBB (premultiplied-alpha sRGB interpolation between adjacent stops). */
+   returning straight 0xAARRGGBB (straight-alpha sRGB interpolation between adjacent stops). */
 uint32_t im_gradient_sample_stops(const im_gradient_stop *stops, uint32_t stop_count,
                                   im_spread_method spread, int64_t t_q30);
 

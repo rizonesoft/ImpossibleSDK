@@ -1560,9 +1560,8 @@ class LiveReference(unittest.TestCase):
                     "theme": "Dark",
                     "scale": sc,
                     "layout_at_scale": True,
-                    "flow_direction": "RightToLeft",
                     "frame": {"width": 120, "height": 80},
-                    "properties": {"Name": "CvRtl", "Width": 100, "Height": 60, "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
+                    "properties": {"Name": "CvRtl", "FlowDirection": "RightToLeft", "Width": 100, "Height": 60, "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
                     "children": [
                         {"id": "cvr-a", "control": "Border", "properties": {"Name": "A", "Canvas.Left": 10, "Canvas.Top": 8, "Width": 20, "Height": 12}},
                     ],
