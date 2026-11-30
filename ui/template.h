@@ -86,7 +86,8 @@ typedef enum im_value_kind {
     IM_TVAL_ENUM_STR,
     IM_TVAL_NULL,
     IM_TVAL_NESTED_TEMPLATE,
-    IM_TVAL_PATH
+    IM_TVAL_PATH,
+    IM_TVAL_DASH_ARRAY
 } im_value_kind;
 
 /* Binding source for IM_TVAL_BINDING values (stored in value.a). */

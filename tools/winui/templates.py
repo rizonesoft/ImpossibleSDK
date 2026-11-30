@@ -1219,6 +1219,7 @@ class Compiler:
         self.anims = []
         self.keyframes = []
         self.path_segs = []
+        self.dash_values = []
         self.local_resources = {}  # nested style keys inside Grid.Resources
 
     def resolve_string_resource(self, key, file, line):
@@ -1387,6 +1388,31 @@ class Compiler:
         if prop_name == "KeySpline":
             sp = parse_spline(text, file, line)
             return {"kind": "IM_TVAL_SPLINE", "a": sp[0], "b": sp[1], "c": sp[2], "d": sp[3], "text": None, "fallback": None}
+
+        # StrokeDashArray: comma/space-separated non-negative finite numbers compiled once into dash_values (no 16-entry cap)
+        if prop_name == "StrokeDashArray":
+            parts = [p for p in re.split(r"[,\s]+", text) if p]
+            if not parts:
+                raise TemplateError(f"{file}:{line}: invalid StrokeDashArray {text!r} (expected >= 1 non-negative numbers)")
+            vals = []
+            for p in parts:
+                if not re.fullmatch(r"\d+(?:\.\d+)?", p):
+                    raise TemplateError(f"{file}:{line}: invalid StrokeDashArray entry {p!r}")
+                vals.append(parse_fixed(p, file, line))
+            start = len(self.dash_values)
+            self.dash_values.extend(vals)
+            return {"kind": "IM_TVAL_DASH_ARRAY", "a": start, "b": len(vals), "c": 0, "d": 0, "text": None, "fallback": None}
+
+        if prop_name == "StrokeDashOffset":
+            if not re.fullmatch(r"-?\d+(?:\.\d+)?", text):
+                raise TemplateError(f"{file}:{line}: invalid StrokeDashOffset {text!r}")
+            return {"kind": "IM_TVAL_FIXED", "a": parse_fixed(text, file, line), "b": 0, "c": 0, "d": 0, "text": None, "fallback": None}
+
+        if prop_name in ("StrokeStartLineCap", "StrokeEndLineCap", "StrokeDashCap"):
+            if text not in ("Flat", "Square", "Round", "Triangle"):
+                raise TemplateError(f"{file}:{line}: invalid {prop_name} {text!r}")
+            return {"kind": "IM_TVAL_ENUM_STR", "a": 0, "b": 0, "c": 0, "d": 0, "text": text, "fallback": None}
+
         if text in ("True", "False"):
             return {"kind": "IM_TVAL_BOOL", "a": 1 if text == "True" else 0, "b": 0, "c": 0, "d": 0, "text": None, "fallback": None}
 
@@ -1396,24 +1422,6 @@ class Compiler:
             if len(parts) != 2 or not all(re.fullmatch(r"-?\d+(?:\.\d+)?", p) for p in parts):
                 raise TemplateError(f"{file}:{line}: invalid RenderTransformOrigin {text!r}")
             return {"kind": "IM_TVAL_POINT", "a": parse_fixed(parts[0], file, line), "b": parse_fixed(parts[1], file, line), "c": 0, "d": 0, "text": None, "fallback": None}
-
-        # StrokeDashArray: comma/space-separated non-negative finite numbers (multiples of StrokeThickness, max 16)
-        if prop_name == "StrokeDashArray":
-            parts = [p for p in re.split(r"[,\s]+", text) if p]
-            if not parts or len(parts) > 16:
-                raise TemplateError(f"{file}:{line}: invalid StrokeDashArray {text!r} (expected 1..16 non-negative numbers)")
-            norm = []
-            for p in parts:
-                if not re.fullmatch(r"\d+(?:\.\d+)?", p):
-                    raise TemplateError(f"{file}:{line}: invalid StrokeDashArray entry {p!r}")
-                parse_fixed(p, file, line)
-                norm.append(p)
-            return {"kind": "IM_TVAL_ENUM_STR", "a": len(norm), "b": 0, "c": 0, "d": 0, "text": ",".join(norm), "fallback": None}
-
-        if prop_name in ("StrokeStartLineCap", "StrokeEndLineCap", "StrokeDashCap"):
-            if text not in ("Flat", "Square", "Round", "Triangle"):
-                raise TemplateError(f"{file}:{line}: invalid {prop_name} {text!r}")
-            return {"kind": "IM_TVAL_ENUM_STR", "a": 0, "b": 0, "c": 0, "d": 0, "text": text, "fallback": None}
 
         # Numeric quads (Thickness, CornerRadius, Rect)
         if prop_name in ("Margin", "Padding", "GroupPadding", "BorderThickness", "CornerRadius", "Rect", "FocusVisualMargin", "FocusVisualPrimaryThickness", "FocusVisualSecondaryThickness"):
@@ -2099,7 +2107,13 @@ def emit(compiler):
     h.append("/* Compiled storyboard animations table. */\nextern const im_template_anim im_template_anims[];\n")
     h.append("/* Compiled animation keyframes table. */\nextern const im_template_keyframe im_template_keyframes[];\n")
     if compiler.path_segs:
-        h.append("/* Compiled vector path segments table and count. */\nextern const im_template_path_seg im_template_path_segs[];\nextern const uint32_t im_template_path_seg_count;\n")
+        h.append("#define IM_TEMPLATE_DATA_HAS_PATH_SEGS 1\n")
+        h.append("/* Compiled vector path segments table. */\nextern const im_template_path_seg im_template_path_segs[];\n")
+        h.append("/* Number of compiled vector path segments. */\nextern const uint32_t im_template_path_seg_count;\n")
+    if compiler.dash_values:
+        h.append("#define IM_TEMPLATE_DATA_HAS_DASH_VALUES 1\n")
+        h.append("/* Compiled stroke dash-array fixed-point values table. */\nextern const im_fixed im_template_dash_values[];\n")
+        h.append("/* Number of compiled stroke dash-array values. */\nextern const uint32_t im_template_dash_value_count;\n")
 
     c = [head, '#include "template.h"\n\n']
     c.append("const im_template im_templates[IM_TEMPLATE_COUNT] = {\n")
@@ -2133,8 +2147,9 @@ def emit(compiler):
     for kf in compiler.keyframes:
         sp = ", ".join(str(x) for x in kf["spline"])
         c.append(f"    {{{kf['kind']}, {kf['key_time_ms']}, {format_val_c(kf['value'])}, {{{sp}}}}},\n")
+    c.append("};\n")
     if compiler.path_segs:
-        c.append("};\n\nconst im_template_path_seg im_template_path_segs[] = {\n")
+        c.append("\nconst im_template_path_seg im_template_path_segs[] = {\n")
         for ps in compiler.path_segs:
             la = "true" if ps["large_arc"] else "false"
             sw = "true" if ps["sweep"] else "false"
@@ -2142,8 +2157,11 @@ def emit(compiler):
                 f"    {{{ps['cmd']}, {ps['x1']}, {ps['y1']}, {ps['x2']}, {ps['y2']}, {ps['x3']}, {ps['y3']}, {ps['angle_deg']}, {la}, {sw}}},\n"
             )
         c.append(f"}};\n\nconst uint32_t im_template_path_seg_count = {len(compiler.path_segs)}u;\n")
-    else:
-        c.append("};\n")
+    if compiler.dash_values:
+        c.append("\nconst im_fixed im_template_dash_values[] = {\n")
+        for dv in compiler.dash_values:
+            c.append(f"    {dv},\n")
+        c.append(f"}};\n\nconst uint32_t im_template_dash_value_count = {len(compiler.dash_values)}u;\n")
     return {"template_data.h": "".join(h), "template_data.c": "".join(c)}
 
 

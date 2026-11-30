@@ -672,7 +672,7 @@ int im_main(void) {
             { "SelectionStates", 0, 2, 0, 0 }
         };
         static const im_template tpl = { "PathTest", "Control", 0, 0, 0, 3, 0, 1 };
-        im_template_tables tbl = { state_setters, elems, props, groups, states, NULL, NULL, NULL, NULL, 0u };
+        im_template_tables tbl = { state_setters, elems, props, groups, states, NULL, NULL, NULL, NULL, 0u, NULL, 0u };
 
         im_tree tree;
         im_tree_init(&tree, alloc);
@@ -760,7 +760,7 @@ int im_main(void) {
             { "MinMaxStates", 2, 2, 0, 0 }
         };
         static const im_template tpl = { "CaptionBtnTest", "Control", 0, 0, 0, 2, 0, 2 };
-        im_template_tables tbl = { state_setters, elems, props, groups, states, NULL, NULL, NULL, NULL, 0u };
+        im_template_tables tbl = { state_setters, elems, props, groups, states, NULL, NULL, NULL, NULL, 0u, NULL, 0u };
 
         im_tree tree;
         im_tree_init(&tree, alloc);
@@ -873,7 +873,7 @@ int im_main(void) {
             { "Height", { IM_TVAL_FIXED, FX(4), 0, 0, 0, NULL, NULL } }
         };
         static const im_template tpl = { "AutoPathTest", "Control", 0, 0, 0, 4, 0, 0 };
-        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 10u };
+        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 10u, NULL, 0u };
 
         im_tree tree;
         im_tree_init(&tree, alloc);
@@ -936,6 +936,20 @@ int im_main(void) {
               "replacing bound Path geometry updates desired_size and arranged bounds to 20x6");
         CHECK(sib != NULL && sib->absolute_rect.top == FX(16),
               "sibling after AutoBound shifts to y=16 (10 + 6) when geometry shrinks to 20x6");
+        /* Passing a different segment pointer than sm->tables.path_segs MUST be refused (no unchecked table bypass). */
+        static const im_template_path_seg foreign_segs[5] = {
+            { 0, 0, 0, 0, 0, 0, 0, 0, false, false },
+            { 1, FX(4), 0, 0, 0, 0, 0, 0, false, false },
+            { 1, FX(4), FX(4), 0, 0, 0, 0, 0, false, false },
+            { 1, 0, FX(4), 0, 0, 0, 0, 0, false, false },
+            { 5, 0, 0, 0, 0, 0, 0, 0, false, false }
+        };
+        for (int i = 0; i < 1024; i++) pix[i] = 0u;
+        CHECK(!im_states_draw_path_node(&sm, ab, &s, alloc, foreign_segs, 10),
+              "im_states_draw_path_node refuses foreign path_segs pointer that differs from sm->tables.path_segs");
+        int foreign_lit = 0;
+        for (int i = 0; i < 1024; i++) if (pix[i] != 0u) foreign_lit++;
+        CHECK(foreign_lit == 0, "refused foreign path_segs paints 0 pixels");
         for (int i = 0; i < 1024; i++) pix[i] = 0u;
         CHECK(im_states_draw_path_node(&sm, ab, &s, alloc, segs, 10), "draw resized bound Path");
         CHECK((pix[12 * 32 + 18] & 0x00FFFFFFu) != 0u, "resized 20x6 bound Path paints at x=18");
@@ -1002,7 +1016,7 @@ int im_main(void) {
             { "Data", { IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } }
         };
         static const im_template tpl = { "DefaultStrokeAndHex", "Control", 0, 0, 0, 3, 0, 0 };
-        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 5u };
+        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 5u, NULL, 0u };
         im_tree tree;
         im_tree_init(&tree, alloc);
         im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
@@ -1083,7 +1097,7 @@ int im_main(void) {
             { "Data", { IM_TVAL_PATH, 3, 2, 1, 0, NULL, NULL } }
         };
         static const im_template tpl = { "ArcAndLineAuto", "Control", 0, 0, 0, 3, 0, 0 };
-        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 5u };
+        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 5u, NULL, 0u };
         im_tree tree;
         im_tree_init(&tree, alloc);
         im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
@@ -1248,7 +1262,7 @@ int im_main(void) {
             { "Data", { IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } }
         };
         static const im_template tpl = { "GroupOpPath", "Control", 0, 0, 0, 2, 0, 0 };
-        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 5u };
+        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 5u, NULL, 0u };
         im_tree tree;
         im_tree_init(&tree, alloc);
         im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
@@ -1291,7 +1305,7 @@ int im_main(void) {
             { "Data", { IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
         };
         static const im_template tpl = { "UnnamedBound", "Control", 0, 0, 0, 2, 0, 0 };
-        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 8u };
+        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 8u, NULL, 0u };
         im_tree tree;
         im_tree_init(&tree, alloc);
         im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
@@ -1375,40 +1389,43 @@ int im_main(void) {
         im_path_destroy(&sq);
     }
 
-    /* 24. Transactional im_path_arc_angles OOM rollback and retry equivalence. */
+    /* 24. Transactional im_path_arc_angles OOM rollback and retry equivalence (without discarding prefix). */
     {
-        /* Build a reference path: 2 seed commands + 270-deg arc (1 move + 3 cubics = 6 commands total). */
-        im_path ref;
-        im_path_init(&ref, alloc, IM_FILL_NON_ZERO);
-        CHECK(im_path_move_to(&ref, FX(1), FX(2)) && im_path_line_to(&ref, FX(5), FX(6)), "seed ref path");
-        CHECK(im_path_arc_angles(&ref, FX(20), FX(20), FX(10), FX(8), FX(15), FX(270), true), "ref 270-deg arc");
-
-        /* Start with a path that has capacity for initial commands, then cap allocator so arc fails mid-append. */
+        /* Start with a path that has a multi-command prefix up to cap-2 so arc hits OOM partway through appending. */
         heap_ctx oc = { GetProcessHeap(), false, 0u, 0u };
         im_allocator oom_alloc = { h_alloc, h_realloc, h_free, &oc };
         im_path p;
         im_path_init(&p, oom_alloc, IM_FILL_NON_ZERO);
         CHECK(im_path_move_to(&p, FX(1), FX(2)) && im_path_line_to(&p, FX(5), FX(6)), "seed oom path");
-        im_path_seg saved0 = p.segs[0], saved1 = p.segs[1];
-        /* Grow up to current capacity so only the 2nd+ arc command hits realloc: push dummy cmds up to cap-2 then rewind. */
         while (p.cap > 0u && p.count + 2u < p.cap) {
-            CHECK(im_path_line_to(&p, FX(9), FX(9)), "pad to cap-2");
+            CHECK(im_path_line_to(&p, FX(9 + (int)p.count), FX(3 + (int)p.count)), "pad oom prefix to cap-2");
         }
         uint32_t pre_count = p.count;
+
+        /* Build one-shot reference with the EXACT same prefix followed by the 270-deg arc! */
+        im_path ref;
+        im_path_init(&ref, alloc, IM_FILL_NON_ZERO);
+        CHECK(im_path_move_to(&ref, FX(1), FX(2)) && im_path_line_to(&ref, FX(5), FX(6)), "seed ref path");
+        while (ref.count < pre_count) {
+            CHECK(im_path_line_to(&ref, FX(9 + (int)ref.count), FX(3 + (int)ref.count)), "pad ref prefix identically");
+        }
+        CHECK(im_path_arc_angles(&ref, FX(20), FX(20), FX(10), FX(8), FX(15), FX(270), true), "ref 270-deg arc");
+
         /* Limit heap to current used bytes so the first arc command fits in-place and the next triggers OOM realloc! */
         oc.limit = oc.used;
         bool arc_ok = im_path_arc_angles(&p, FX(20), FX(20), FX(10), FX(8), FX(15), FX(270), true);
         CHECK(!arc_ok && p.count == pre_count, "failed im_path_arc_angles restores exact pre-call command count");
-        const uint8_t *b0 = (const uint8_t *)&p.segs[0], *s0 = (const uint8_t *)&saved0;
-        const uint8_t *b1 = (const uint8_t *)&p.segs[1], *s1 = (const uint8_t *)&saved1;
-        bool intact = true;
-        for (size_t k = 0; k < sizeof(im_path_seg); k++) {
-            if (b0[k] != s0[k] || b1[k] != s1[k]) intact = false;
+        bool intact = (p.count == pre_count);
+        for (uint32_t i = 0; intact && i < pre_count; i++) {
+            const uint8_t *pa = (const uint8_t *)&p.segs[i];
+            const uint8_t *ra = (const uint8_t *)&ref.segs[i];
+            for (size_t k = 0; k < sizeof(im_path_seg); k++) {
+                if (pa[k] != ra[k]) { intact = false; break; }
+            }
         }
-        CHECK(intact, "failed im_path_arc_angles preserves existing command bytes untouched");
+        CHECK(intact, "failed im_path_arc_angles preserves every pre-existing command byte untouched");
 
-        /* Reset to the 2 seed commands, lift OOM limit, retry, and verify byte-exact equality with one-shot ref! */
-        p.count = 2u;
+        /* Lift OOM limit and retry DIRECTLY on the post-failure path without altering p.count! */
         oc.limit = 0u;
         CHECK(im_path_arc_angles(&p, FX(20), FX(20), FX(10), FX(8), FX(15), FX(270), true), "retry arc after OOM succeeds");
         bool eq = (p.count == ref.count);
@@ -1419,7 +1436,7 @@ int im_main(void) {
                 if (pa[k] != ra[k]) { eq = false; break; }
             }
         }
-        CHECK(eq, "retried im_path_arc_angles produces exact same commands as one-shot call");
+        CHECK(eq, "retried im_path_arc_angles on post-failure path produces exact same commands as one-shot call");
         im_path_destroy(&p);
         im_path_destroy(&ref);
     }
@@ -1451,7 +1468,7 @@ int im_main(void) {
             { "Data", { IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
         };
         static const im_template tpl = { "DirtyPath", "Control", 0, 0, 0, 2, 0, 0 };
-        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 10u };
+        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 10u, NULL, 0u };
 
         im_tree tree;
         im_tree_init(&tree, alloc);
@@ -1527,6 +1544,79 @@ int im_main(void) {
         CHECK(stale == 0, "clearing bound Path leaves zero stale pixels across persistent framebuffer");
 
         im_layer_destroy(&lctx);
+        im_tree_destroy_subtree(&tree, root);
+    }
+
+    /* 26. Visual-state Stroke on auto-sized horizontal Path (M0,0 L20,0, StrokeThickness=2). */
+    {
+        /* Unstretched M0,0 L20,0 path with StrokeThickness=2 and NO base Stroke; Pressed state adds Stroke=#FFFF0000. */
+        static const im_template_path_seg segs[2] = {
+            { IM_PATH_MOVE, FX(0), FX(0), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(20), FX(0), 0, 0, 0, 0, 0, false, false }
+        };
+        static const im_template_element elems[2] = {
+            { IM_ELEM_STACK_PANEL, "Root", -1, 0, 0 },
+            { IM_ELEM_PATH, "StateLine", 0, 0, 4 }
+        };
+        static const im_template_prop props[4] = {
+            { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
+            { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
+            { "StrokeThickness", { IM_TVAL_FIXED, FX(2), 0, 0, 0, NULL, NULL } },
+            { "Data", { IM_TVAL_PATH, 0, 2, 1, 0, NULL, NULL } }
+        };
+        static const im_template_setter state_setters[1] = {
+            { "StateLine", "Stroke", { IM_TVAL_COLOR, (int32_t)0xFFFF0000u, (int32_t)0xFFFF0000u, (int32_t)0xFFFF0000u, -1, NULL, NULL } }
+        };
+        static const im_template_state states[2] = {
+            { "Normal", 0, 0, 0, 0 },
+            { "Pressed", 0, 1, 0, 0 }
+        };
+        static const im_template_group groups[1] = {
+            { "CommonStates", 0, 2, 0, 0 }
+        };
+        static const im_template tpl = { "StateStrokeLine", "Control", 0, 0, 0, 2, 0, 1 };
+        im_template_tables tbl = { state_setters, elems, props, groups, states, NULL, NULL, NULL, segs, 2u, NULL, 0u };
+
+        im_tree tree;
+        im_tree_init(&tree, alloc);
+        im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
+        im_node *sl = im_tree_find_by_name(root, "StateLine");
+        im_state_machine sm;
+        im_states_init_custom(&sm, &tpl, &tbl, &pal);
+
+        uint32_t pix[32 * 8];
+        im_surface s = { pix, 32, 8, 32, pal, IM_ONE, NULL, NULL };
+
+        /* Normal: no stroke -> 20x0, 0 pixels. */
+        im_states_go_to(&sm, "Normal", 0);
+        im_states_apply_to_tree(&sm, root, 0);
+        im_layout_run(&tree, root, FX(32), FX(8), IM_ONE);
+        CHECK(sl->desired_size.width == FX(20) && sl->desired_size.height == 0,
+              "auto-sized M0,0 L20,0 without base Stroke measures 20x0 in Normal");
+        for (int i = 0; i < 256; i++) pix[i] = 0u;
+        CHECK(im_states_draw_path_node(&sm, sl, &s, alloc, NULL, 0), "draw StateLine in Normal");
+        int lit0 = 0;
+        for (int i = 0; i < 256; i++) if (pix[i] != 0u) lit0++;
+        CHECK(lit0 == 0, "StateLine paints 0 pixels in Normal");
+
+        /* Pressed: visual-state Stroke adds stroke/2 -> measures 21x1 and paints visible red pixels! */
+        im_states_go_to(&sm, "Pressed", 10);
+        im_states_apply_to_tree(&sm, root, 10);
+        im_layout_run(&tree, root, FX(32), FX(8), IM_ONE);
+        CHECK(sl->desired_size.width == FX(21) && sl->desired_size.height == FX(1),
+              "visual-state Stroke on auto-sized M0,0 L20,0 with StrokeThickness=2 updates desired_size to 21x1");
+        for (int i = 0; i < 256; i++) pix[i] = 0u;
+        CHECK(im_states_draw_path_node(&sm, sl, &s, alloc, NULL, 10), "draw StateLine in Pressed");
+        int red1 = 0;
+        for (int i = 0; i < 256; i++) if (((pix[i] >> 16) & 0xFFu) > 128u) red1++;
+        CHECK(red1 >= 15, "visual-state Stroke on auto-sized horizontal Path paints visible red pixels in Pressed");
+
+        /* Return to Normal: reverts to 20x0 and 0 pixels. */
+        im_states_go_to(&sm, "Normal", 20);
+        im_states_apply_to_tree(&sm, root, 20);
+        im_layout_run(&tree, root, FX(32), FX(8), IM_ONE);
+        CHECK(sl->desired_size.width == FX(20) && sl->desired_size.height == 0,
+              "returning to Normal restores 20x0 desired_size");
         im_tree_destroy_subtree(&tree, root);
     }
 

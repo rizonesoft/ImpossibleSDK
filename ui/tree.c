@@ -130,6 +130,7 @@ im_node *im_tree_create_node(im_tree *tree, im_element_kind kind, const char *na
     node->vswg_col_span = 1;
     /* Pinned WinUI DependencyProperty.cpp:151 sets Shape.StrokeThickness default to 1.0. */
     node->path_stroke_thickness = IM_ONE;
+    node->path_eff_stroke_thickness = IM_ONE;
     node->measure_dirty = true;
     node->arrange_dirty = true;
     tree->node_count++;
@@ -1215,6 +1216,7 @@ static void apply_template_prop(im_node *node, const im_palette *palette, const 
         if (node->kind == IM_ELEM_VIEWBOX) node->viewbox_stretch = (im_stretch)st_val;
     } else if (str_eq(prop, "StrokeThickness") && resolve_fixed_val(palette, v, &fx)) {
         node->path_stroke_thickness = fx;
+        node->path_eff_stroke_thickness = fx;
     } else if (str_eq(prop, "StrokeStartLineCap") && v->kind == IM_TVAL_ENUM_STR) {
         node->path_start_cap = parse_line_cap_str(v->text);
     } else if (str_eq(prop, "StrokeEndLineCap") && v->kind == IM_TVAL_ENUM_STR) {
@@ -1227,36 +1229,13 @@ static void apply_template_prop(im_node *node, const im_palette *palette, const 
         node->path_miter_limit = fx;
     } else if (str_eq(prop, "StrokeDashOffset") && resolve_fixed_val(palette, v, &fx)) {
         node->path_dash_offset = fx;
-    } else if (str_eq(prop, "StrokeDashArray")) {
-        node->path_dash_count = 0u;
-        if (v->kind == IM_TVAL_FIXED && v->a >= 0) {
-            node->path_dash_array[0] = v->a;
-            node->path_dash_count = 1u;
-        } else if (v->kind == IM_TVAL_ENUM_STR && v->text) {
-            const char *p = v->text;
-            while (*p && node->path_dash_count < IM_MAX_PATH_DASHES) {
-                while (*p == ' ' || *p == '\t' || *p == ',' || *p == '\r' || *p == '\n') p++;
-                if (!*p) break;
-                int64_t ip = 0, fp = 0, fdiv = 1;
-                bool has_digit = false;
-                while (*p >= '0' && *p <= '9') {
-                    if (ip < 32768) ip = ip * 10 + (*p - '0');
-                    has_digit = true;
-                    p++;
-                }
-                if (*p == '.') {
-                    p++;
-                    while (*p >= '0' && *p <= '9') {
-                        if (fdiv < 1000000) { fp = fp * 10 + (*p - '0'); fdiv *= 10; }
-                        has_digit = true;
-                        p++;
-                    }
-                }
-                if (!has_digit) { node->path_dash_count = 0u; break; }
-                int64_t val = (ip << 16) + ((fp * (int64_t)IM_ONE + (fdiv / 2)) / fdiv);
-                if (val > INT32_MAX) val = INT32_MAX;
-                node->path_dash_array[node->path_dash_count++] = (im_fixed)val;
-            }
+    } else if (str_eq(prop, "StrokeDashArray") && v->kind == IM_TVAL_DASH_ARRAY) {
+        if (v->a >= 0 && v->b > 0) {
+            node->path_dash_start = (uint32_t)v->a;
+            node->path_dash_count = (uint32_t)v->b;
+        } else {
+            node->path_dash_start = 0u;
+            node->path_dash_count = 0u;
         }
     } else if (str_eq(prop, "Fill") && v->kind == IM_TVAL_BRUSH && v->a >= 0 && v->a < IM_BRUSH_COUNT) {
         node->path_has_fill = true;
@@ -1268,10 +1247,12 @@ static void apply_template_prop(im_node *node, const im_palette *palette, const 
         node->path_fill_argb = (uint32_t)((palette && palette->theme == IM_LIGHT) ? v->b : v->a);
     } else if (str_eq(prop, "Stroke") && v->kind == IM_TVAL_BRUSH && v->a >= 0 && v->a < IM_BRUSH_COUNT) {
         node->path_has_stroke = true;
+        node->path_eff_has_stroke = true;
         node->path_stroke_brush = (enum im_brush_id)v->a;
         node->path_stroke_argb = 0u;
     } else if (str_eq(prop, "Stroke") && v->kind == IM_TVAL_COLOR) {
         node->path_has_stroke = true;
+        node->path_eff_has_stroke = true;
         node->path_stroke_brush = IM_BRUSH_COUNT;
         node->path_stroke_argb = (uint32_t)((palette && palette->theme == IM_LIGHT) ? v->b : v->a);
     } else if (str_eq(prop, "Data") && v->kind == IM_TVAL_PATH && v->b > 0) {

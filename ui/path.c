@@ -937,8 +937,8 @@ void im_node_set_path_intrinsic_bounds(im_node *node, const im_template_path_seg
         im_path_data pd = { segs + start, count, (im_fill_rule)node->path_fill_rule };
         im_rect pb;
         if (im_path_bounds(&pd, &pb)) {
-            int64_t half_st = (node->path_has_stroke && node->path_stroke_thickness > 0)
-                ? ((int64_t)node->path_stroke_thickness / 2) : 0;
+            int64_t half_st = (node->path_eff_has_stroke && node->path_eff_stroke_thickness > 0)
+                ? ((int64_t)node->path_eff_stroke_thickness / 2) : 0;
             int64_t dw = 0, dh = 0;
             if (node->path_stretch == 0) {
                 /* Pinned WinUI CShape::ApplyContentStretch (shape.cpp:1295):

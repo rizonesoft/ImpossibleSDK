@@ -286,6 +286,14 @@ void im_states_init_custom(im_state_machine *sm, const im_template *tmpl, const 
         sm->tables.transitions = im_template_transitions;
         sm->tables.anims = im_template_anims;
         sm->tables.keyframes = im_template_keyframes;
+#ifdef IM_TEMPLATE_DATA_HAS_PATH_SEGS
+        sm->tables.path_segs = im_template_path_segs;
+        sm->tables.path_seg_count = im_template_path_seg_count;
+#endif
+#ifdef IM_TEMPLATE_DATA_HAS_DASH_VALUES
+        sm->tables.dash_values = im_template_dash_values;
+        sm->tables.dash_value_count = im_template_dash_value_count;
+#endif
     }
     if (palette) sm->palette = *palette;
     for (uint32_t g = 0; g < IM_MAX_STATE_GROUPS; g++) {
@@ -1078,6 +1086,32 @@ void im_states_apply_to_tree(const im_state_machine *sm, im_node *root, uint32_t
         }
     }
     if (root->kind == IM_ELEM_PATH) {
+        /* Resolve effective Stroke presence and StrokeThickness from visual states first so
+           intrinsic measurement matches im_states_draw_path_node even when a state adds/removes Stroke. */
+        enum im_brush_id st_brush = IM_BRUSH_COUNT;
+        uint32_t st_argb = 0u;
+        bool st_trans = false;
+        bool eff_has_stroke = false;
+        if (root->name && im_states_sample_brush(sm, root->name, "Stroke", now_ms, &st_brush, &st_argb, &st_trans)) {
+            if (!st_trans && st_brush < IM_BRUSH_COUNT) {
+                st_argb = im_brush_over(&sm->palette, st_brush, 0, IM_ONE, IM_ONE);
+            }
+            eff_has_stroke = ((st_argb >> 24) != 0u);
+        } else if (root->path_has_stroke) {
+            st_argb = (root->path_stroke_brush < IM_BRUSH_COUNT)
+                ? im_brush_over(&sm->palette, root->path_stroke_brush, 0, IM_ONE, IM_ONE)
+                : root->path_stroke_argb;
+            eff_has_stroke = ((st_argb >> 24) != 0u);
+        }
+        im_fixed eff_st = root->name
+            ? im_states_sample_fixed(sm, root->name, "StrokeThickness", now_ms, root->path_stroke_thickness)
+            : root->path_stroke_thickness;
+        if (root->path_eff_has_stroke != eff_has_stroke || root->path_eff_stroke_thickness != eff_st) {
+            root->path_eff_has_stroke = eff_has_stroke;
+            root->path_eff_stroke_thickness = eff_st;
+            im_tree_invalidate_paint(root);
+        }
+
         im_template_value dval;
         bool has_dyn = false;
         if (root->name && im_states_sample_value(sm, root->name, "Data", now_ms, &dval)) {
@@ -1109,8 +1143,8 @@ void im_states_apply_to_tree(const im_state_machine *sm, im_node *root, uint32_t
                 cur_c = (uint8_t)dval.c;
             } else if (dval.kind == IM_TVAL_ICON && dval.a > IM_ICON_NONE && dval.a < IM_ICON_COUNT) {
                 im_fixed sz = (dval.a == IM_ICON_CHECKMARK) ? (16 * IM_ONE) : (10 * IM_ONE);
-                if (root->path_has_stroke && root->path_stroke_thickness > 0) {
-                    int64_t half_st = (int64_t)root->path_stroke_thickness / 2;
+                if (root->path_eff_has_stroke && root->path_eff_stroke_thickness > 0) {
+                    int64_t half_st = (int64_t)root->path_eff_stroke_thickness / 2;
                     int64_t s2 = (int64_t)sz + ((root->path_stretch == 0) ? half_st : (half_st * 2));
                     sz = (s2 > INT32_MAX) ? INT32_MAX : (im_fixed)s2;
                 }
@@ -1262,6 +1296,7 @@ static bool resolve_sdk_icon_path(im_icon_id id, im_path_data *out) {
 bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, im_surface *surface,
                               im_allocator alloc, const im_template_path_seg *path_segs, uint32_t now_ms) {
     if (!sm || !node || !surface || node->kind != IM_ELEM_PATH) return true;
+    if (path_segs != NULL && path_segs != sm->tables.path_segs) return false;
     im_fixed eff_op = im_node_effective_opacity(node);
     if (node->visibility == IM_VIS_COLLAPSED || eff_op <= 0) return true;
     int64_t w = (int64_t)node->absolute_rect.right - node->absolute_rect.left;
@@ -1290,8 +1325,11 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
             ? im_brush_over(&sm->palette, node->path_stroke_brush, 0, h, sc)
             : node->path_stroke_argb;
     }
+    im_fixed eff_st = node->name
+        ? im_states_sample_fixed(sm, node->name, "StrokeThickness", now_ms, node->path_stroke_thickness)
+        : node->path_stroke_thickness;
     bool has_fill = ((fill_argb >> 24) != 0u);
-    bool has_stroke = ((stroke_argb >> 24) != 0u && node->path_stroke_thickness > 0);
+    bool has_stroke = ((stroke_argb >> 24) != 0u && eff_st > 0);
     if (!has_fill && !has_stroke) return true;
 
     /* When both fill and stroke are present and effective opacity < 1, composite through one opacity group
@@ -1301,7 +1339,7 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
         if (has_fill) fill_argb = apply_node_opacity(fill_argb, eff_op);
         if (has_stroke) stroke_argb = apply_node_opacity(stroke_argb, eff_op);
         has_fill = ((fill_argb >> 24) != 0u);
-        has_stroke = ((stroke_argb >> 24) != 0u && node->path_stroke_thickness > 0);
+        has_stroke = ((stroke_argb >> 24) != 0u && eff_st > 0);
         if (!has_fill && !has_stroke) return true;
     }
 
@@ -1351,13 +1389,12 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
     im_transform dev_tr;
     if (!im_node_device_transform(node, sc, &dev_tr)) return true;
 
-    const im_template_path_seg *segs = path_segs ? path_segs : sm->tables.path_segs;
+    const im_template_path_seg *segs = sm->tables.path_segs;
     im_path_data pd = { NULL, 0u, IM_FILL_EVEN_ODD };
     if (resolve_sdk_icon_path(icon_id, &pd)) {
         /* SDK-owned icon path ready. */
     } else if (segs && seg_count > 0u) {
-        if ((!path_segs || path_segs == sm->tables.path_segs) &&
-            !valid_path_range(sm, (int32_t)seg_start, (int32_t)seg_count)) {
+        if (!valid_path_range(sm, (int32_t)seg_start, (int32_t)seg_count)) {
             return false;
         }
         /* Zero-copy bind: im_template_path_seg is typedef'd directly to im_path_seg. */
@@ -1366,15 +1403,26 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
         return true;
     }
 
+    const im_fixed *dash_ptr = NULL;
+    uint32_t dash_cnt = 0u;
+    if (node->path_dash_count > 0u) {
+        if (!sm->tables.dash_values ||
+            (uint64_t)node->path_dash_start + (uint64_t)node->path_dash_count > (uint64_t)sm->tables.dash_value_count) {
+            return false;
+        }
+        dash_ptr = sm->tables.dash_values + node->path_dash_start;
+        dash_cnt = node->path_dash_count;
+    }
+
     im_stroke_style st = {
-        node->path_stroke_thickness,
+        eff_st,
         (im_line_cap)node->path_start_cap,
         (im_line_cap)node->path_end_cap,
         (im_line_cap)node->path_dash_cap,
         (im_line_join)node->path_line_join,
         (node->path_miter_limit > 0) ? node->path_miter_limit : (10 * IM_ONE),
-        (node->path_dash_count > 0u) ? node->path_dash_array : NULL,
-        node->path_dash_count,
+        dash_ptr,
+        dash_cnt,
         node->path_dash_offset
     };
 

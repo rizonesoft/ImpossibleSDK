@@ -3812,18 +3812,37 @@ class Drawing(unittest.TestCase):
             self.assertNotEqual(p_bs.returncode, 0)
             self.assertIn("bad_setter.xaml:11:", p_bs.stderr + p_bs.stdout)
 
-            # Also refuse malformed StrokeDashArray and StrokeDashCap with exact file:line.
+            # Refuse malformed StrokeDashArray, StrokeDashOffset, and StrokeDashCap (including bool literals) with file:line.
             comp_bad = tpl_mod.Compiler()
-            with self.assertRaises(tpl_mod.TemplateError) as ctx_da:
-                comp_bad.parse_value("-1,2", "StrokeDashArray", "dash.xaml", 19)
-            self.assertIn("dash.xaml:19:", str(ctx_da.exception))
-            with self.assertRaises(tpl_mod.TemplateError) as ctx_dc:
-                comp_bad.parse_value("BogusCap", "StrokeDashCap", "dash.xaml", 20)
-            self.assertIn("dash.xaml:20:", str(ctx_dc.exception))
+            for prop, bad_val, ln_no in (
+                ("StrokeDashArray", "-1,2", 19),
+                ("StrokeDashArray", "True", 20),
+                ("StrokeDashOffset", "bogus", 21),
+                ("StrokeDashOffset", "True", 22),
+                ("StrokeDashCap", "BogusCap", 23),
+                ("StrokeDashCap", "True", 24),
+            ):
+                with self.assertRaises(tpl_mod.TemplateError) as ctx_d:
+                    comp_bad.parse_value(bad_val, prop, "dash.xaml", ln_no)
+                self.assertIn(f"dash.xaml:{ln_no}:", str(ctx_d.exception))
+
+            # Compiler and runtime share one fixed-point representation (0.0000077 -> 1) and allow >16 dash entries.
+            comp_ok = tpl_mod.Compiler()
+            v_tiny = comp_ok.parse_value("0.0000077,1", "StrokeDashArray", "dash.xaml", 25)
+            self.assertEqual(v_tiny["kind"], "IM_TVAL_DASH_ARRAY")
+            self.assertEqual(v_tiny["b"], 2)
+            self.assertEqual(comp_ok.dash_values[v_tiny["a"]], tpl_mod.parse_fixed("0.0000077", "dash.xaml", 25))
+            self.assertEqual(comp_ok.dash_values[v_tiny["a"]], 1)
+            v_long = comp_ok.parse_value(",".join(["1"] * 17), "StrokeDashArray", "dash.xaml", 26)
+            self.assertEqual(v_long["kind"], "IM_TVAL_DASH_ARRAY")
+            self.assertEqual(v_long["b"], 17)
 
             # 5. End-to-end compiler-to-pixels proof: compile real XAML <Path> templates through
-            # templates.py emit(), compile the generated C tables with llvm-mingw against libImpossibleUI.a,
-            # execute the resulting Windows binary, and verify rendered pixels directly (including compiled dashes).
+            # templates.py emit(), link generated tables directly as default im_template_* tables with
+            # libImpossibleUI.a (exercising production im_states_init with tables=NULL), execute the
+            # Windows binary, and verify rendered pixels directly (including offset/round-cap/closed-seam
+            # dashes and >16-entry dash arrays).
+            dash17 = ",".join(["1"] * 17)
             e2e_xaml = (
                 '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"'
                 ' xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">\n'
@@ -3836,9 +3855,12 @@ class Drawing(unittest.TestCase):
                 ' Data="M0,123 L39,93 L124,164 L256,18 L295,49 L124,240 z" />\n'
                 '            <Path Width="16" Height="16" Fill="#FF112233" Data="M2,2 L14,2 L14,14 L2,14 Z" />\n'
                 '            <Path Width="16" Height="16" Stroke="#FFFF0000" Data="M2,2 L14,2 L14,14 L2,14 Z" />\n'
-                '            <Path Width="24" Height="24" Stroke="#FF00FF00" StrokeThickness="2"'
-                ' StrokeDashArray="2,2" StrokeDashOffset="0" StrokeDashCap="Flat"'
-                ' Data="M4,4 L20,4 L20,20 L4,20 Z" />\n'
+                '            <Path Width="40" Height="40" Stroke="#FF00FF00" StrokeThickness="4"'
+                ' StrokeDashArray="3,2" StrokeDashOffset="1" StrokeDashCap="Round" StrokeLineJoin="Miter"'
+                ' Data="M6,6 L32,6 L32,32 L6,32 Z" />\n'
+                f'            <Path Width="40" Height="40" Stroke="#FF0080FF" StrokeThickness="2"'
+                f' StrokeDashArray="{dash17}" StrokeDashOffset="0" StrokeDashCap="Flat"'
+                ' Data="M2,10 L38,10" />\n'
                 '          </Grid>\n'
                 '        </ControlTemplate>\n'
                 '      </Setter.Value>\n'
@@ -3852,82 +3874,107 @@ class Drawing(unittest.TestCase):
             emitted = tpl_mod.emit(comp)
             self.assertIn("im_template_path_segs", emitted["template_data.c"])
             self.assertIn("im_template_path_seg_count", emitted["template_data.c"])
+            self.assertIn("im_template_dash_values", emitted["template_data.c"])
+            self.assertIn("im_template_dash_value_count", emitted["template_data.c"])
 
             cc = None
-            cache = BUILD / "CMakeCache.txt"
-            if cache.exists():
-                for ln in cache.read_text(encoding="utf-8", errors="replace").splitlines():
+            for comp_cmake in sorted((BUILD / "CMakeFiles").glob("*/CMakeCCompiler.cmake")):
+                for ln in comp_cmake.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if ln.startswith('set(CMAKE_C_COMPILER "') and ln.endswith('")'):
+                        cand = ln[len('set(CMAKE_C_COMPILER "'):-2]
+                        if Path(cand).is_file():
+                            cc = cand
+                            break
+                if cc:
+                    break
+            if cc is None and (BUILD / "CMakeCache.txt").is_file():
+                for ln in (BUILD / "CMakeCache.txt").read_text(encoding="utf-8", errors="ignore").splitlines():
                     if ln.startswith("CMAKE_C_COMPILER:FILEPATH="):
-                        cc = ln.split("=", 1)[1].strip()
-                        break
-            if cc and Path(cc).exists() and (BUILD / "libImpossibleUI.a").exists():
-                gen_c = emitted["template_data.c"].replace('#include "template.h"', "").replace(
-                    "im_templates[IM_TEMPLATE_COUNT]", "gen_templates[1]"
-                )
-                for sym in (
-                    "im_template_setters", "im_template_elements", "im_template_props",
-                    "im_template_groups", "im_template_states", "im_template_transitions",
-                    "im_template_anims", "im_template_keyframes", "im_template_path_segs",
-                    "im_template_path_seg_count",
-                ):
-                    gen_c = gen_c.replace(sym, "gen_" + sym[len("im_"):])
-                driver_c = (
-                    '#include <windows.h>\n'
-                    '#include "layout.h"\n#include "path.h"\n#include "states.h"\n#include "tree.h"\n'
-                    + gen_c +
-                    '\nstatic void *a_alloc(void *c, size_t n){return HeapAlloc((HANDLE)c,0,n?n:1);}\n'
-                    'static void *a_realloc(void *c, void *p, size_t o, size_t n){(void)o;return p?HeapReAlloc((HANDLE)c,0,p,n?n:1):HeapAlloc((HANDLE)c,0,n?n:1);}\n'
-                    'static void a_free(void *c, void *p, size_t o){(void)o;if(p)HeapFree((HANDLE)c,0,p);}\n'
-                    'int mainCRTStartup(void){\n'
-                    '  im_allocator al={a_alloc,a_realloc,a_free,GetProcessHeap()};\n'
-                    '  im_palette pal; for(size_t i=0;i<sizeof(pal);i++)((uint8_t*)&pal)[i]=0;\n'
-                    '  im_tree tr; im_tree_init(&tr, al);\n'
-                    '  im_template_tables tbl={gen_template_setters,gen_template_elements,gen_template_props,gen_template_groups,gen_template_states,gen_template_transitions,gen_template_anims,gen_template_keyframes,gen_template_path_segs,gen_template_path_seg_count};\n'
-                    '  im_node *root=im_tree_instantiate_custom_template(&tr,&pal,&gen_templates[0],gen_template_setters,gen_template_elements,gen_template_props,"root");\n'
-                    '  if(!root) ExitProcess(1);\n'
-                    '  im_state_machine sm; im_states_init_custom(&sm,&gen_templates[0],&tbl,&pal);\n'
-                    '  im_states_apply_to_tree(&sm,root,0);\n'
-                    '  im_layout_run(&tr,root,24*IM_ONE,24*IM_ONE,IM_ONE);\n'
-                    '  im_node *g=root->children[0];\n'
-                    '  uint32_t pix[24*24]; im_surface s={pix,24,24,24,pal,IM_ONE,NULL,NULL};\n'
-                    '  for(int i=0;i<576;i++) pix[i]=0;\n'
-                    '  if(!im_states_draw_path_node(&sm,g->children[0],&s,al,NULL,0)) ExitProcess(2);\n'
-                    '  int chk=0; for(int i=0;i<576;i++) if(pix[i]) chk++;\n'
-                    '  if(chk<=20) ExitProcess(3);\n'
-                    '  for(int i=0;i<576;i++) pix[i]=0;\n'
-                    '  if(!im_states_draw_path_node(&sm,g->children[1],&s,al,NULL,0)) ExitProcess(4);\n'
-                    '  if(pix[8*24+8]!=0x00112233u) ExitProcess(5);\n'
-                    '  for(int i=0;i<576;i++) pix[i]=0;\n'
-                    '  if(!im_states_draw_path_node(&sm,g->children[2],&s,al,NULL,0)) ExitProcess(6);\n'
-                    '  int red=0; for(int i=0;i<576;i++) if((pix[i]>>16)>100u && (pix[i]&0xFFu)==0u) red++;\n'
-                    '  if(red<=20) ExitProcess(7);\n'
-                    '  /* Compiled dashed closed square (StrokeThickness=2, StrokeDashArray=2,2 -> 4px on, 4px off): */\n'
-                    '  for(int i=0;i<576;i++) pix[i]=0;\n'
-                    '  if(!im_states_draw_path_node(&sm,g->children[3],&s,al,NULL,0)) ExitProcess(8);\n'
-                    '  /* Top edge y=4: x=5..7 (dash 0..4) lit green, x=9..11 (gap 4..8) dark, x=13..15 (dash 8..12) lit green! */\n'
-                    '  if(((pix[4*24+6]>>8)&0xFFu)<200u) ExitProcess(9);\n'
-                    '  if(((pix[4*24+10]>>8)&0xFFu)!=0u) ExitProcess(10);\n'
-                    '  if(((pix[4*24+14]>>8)&0xFFu)<200u) ExitProcess(11);\n'
-                    '  /* Seam at (4,4) connects bottom-left upward dash/gap cleanly without losing top start dash: */\n'
-                    '  if(((pix[4*24+4]>>8)&0xFFu)<128u) ExitProcess(12);\n'
-                    '  im_tree_destroy_subtree(&tr,root);\n'
-                    '  ExitProcess(0);\n'
-                    '}\n'
-                )
-                src_p = Path(td) / "e2e_path.c"
-                exe_p = Path(td) / "e2e_path.exe"
-                src_p.write_text(driver_c, encoding="utf-8")
-                c_res = subprocess.run(
-                    [cc, "-std=gnu23", "-O2", "-ffreestanding", "-fno-stack-protector",
-                     "-I", str(ROOT / "ui"), "-I", str(ROOT / "include"),
-                     "-I", str(ROOT / "parts" / "image"), "-I", str(ROOT / "parts" / "unicode"),
-                     str(src_p), str(BUILD / "libImpossibleUI.a"),
-                     "-nostdlib", "-Wl,-emainCRTStartup", "-lkernel32", "-o", str(exe_p)],
-                    capture_output=True, text=True,
-                )
-                self.assertEqual(c_res.returncode, 0, c_res.stdout + c_res.stderr)
-                r_res = subprocess.run([str(exe_p)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
-                self.assertEqual(r_res.returncode, 0, f"e2e compiled Path driver exited {r_res.returncode}")
+                        cand = ln.split("=", 1)[1].strip()
+                        if Path(cand).is_file():
+                            cc = cand
+                            break
+            self.assertIsNotNone(cc, f"C compiler not found in {BUILD}")
+            self.assertTrue((BUILD / "libImpossibleUI.a").is_file(), f"missing {BUILD / 'libImpossibleUI.a'}")
+
+            # Write generated template_data.{h,c} alongside a temp copy of ui/states.{h,c} so #include "template_data.h"
+            # resolves to the generated header (activating IM_TEMPLATE_DATA_HAS_PATH_SEGS / IM_TEMPLATE_DATA_HAS_DASH_VALUES)
+            # and production im_states_init(&sm, IM_TPL_E2E_PATH, &pal) (tables=NULL) installs both generated tables!
+            (Path(td) / "template_data.h").write_text(emitted["template_data.h"], encoding="utf-8")
+            (Path(td) / "template_data.c").write_text(emitted["template_data.c"], encoding="utf-8")
+            for hdr in (ROOT / "ui").glob("*.h"):
+                if hdr.name != "template_data.h":
+                    shutil.copy2(hdr, Path(td) / hdr.name)
+            shutil.copy2(ROOT / "ui" / "states.c", Path(td) / "states.c")
+            driver_c = (
+                '#include <windows.h>\n'
+                '#include "layout.h"\n#include "path.h"\n#include "states.h"\n#include "tree.h"\n'
+                'static void *a_alloc(void *c, size_t n){return HeapAlloc((HANDLE)c,0,n?n:1);}\n'
+                'static void *a_realloc(void *c, void *p, size_t o, size_t n){(void)o;return p?HeapReAlloc((HANDLE)c,0,p,n?n:1):HeapAlloc((HANDLE)c,0,n?n:1);}\n'
+                'static void a_free(void *c, void *p, size_t o){(void)o;if(p)HeapFree((HANDLE)c,0,p);}\n'
+                'int mainCRTStartup(void){\n'
+                '  im_allocator al={a_alloc,a_realloc,a_free,GetProcessHeap()};\n'
+                '  im_palette pal; for(size_t i=0;i<sizeof(pal);i++)((uint8_t*)&pal)[i]=0;\n'
+                '  im_tree tr; im_tree_init(&tr, al);\n'
+                '  im_node *root=im_tree_instantiate_custom_template(&tr,&pal,&im_templates[0],im_template_setters,im_template_elements,im_template_props,"root");\n'
+                '  if(!root) ExitProcess(1);\n'
+                '  /* Exercise production im_states_init (tables=NULL) installing generated path_segs and dash_values! */\n'
+                '  im_state_machine sm; im_states_init(&sm, IM_TPL_E2E_PATH, &pal);\n'
+                '  if(sm.tables.path_segs != im_template_path_segs || sm.tables.path_seg_count != im_template_path_seg_count) ExitProcess(15);\n'
+                '  if(sm.tables.dash_values != im_template_dash_values || sm.tables.dash_value_count != im_template_dash_value_count) ExitProcess(16);\n'
+                '  im_states_apply_to_tree(&sm,root,0);\n'
+                '  im_layout_run(&tr,root,40*IM_ONE,40*IM_ONE,IM_ONE);\n'
+                '  im_node *g=root->children[0];\n'
+                '  uint32_t pix[40*40]; im_surface s={pix,40,40,40,pal,IM_ONE,NULL,NULL};\n'
+                '  for(int i=0;i<1600;i++) pix[i]=0;\n'
+                '  if(!im_states_draw_path_node(&sm,g->children[0],&s,al,NULL,0)) ExitProcess(2);\n'
+                '  int chk=0; for(int i=0;i<1600;i++) if(pix[i]) chk++;\n'
+                '  if(chk<=20) ExitProcess(3);\n'
+                '  for(int i=0;i<1600;i++) pix[i]=0;\n'
+                '  if(!im_states_draw_path_node(&sm,g->children[1],&s,al,NULL,0)) ExitProcess(4);\n'
+                '  if(pix[20*40+20]!=0x00112233u) ExitProcess(5);\n'
+                '  for(int i=0;i<1600;i++) pix[i]=0;\n'
+                '  if(!im_states_draw_path_node(&sm,g->children[2],&s,al,NULL,0)) ExitProcess(6);\n'
+                '  int red=0; for(int i=0;i<1600;i++) if((pix[i]>>16)>100u && (pix[i]&0xFFu)==0u) red++;\n'
+                '  if(red<=20) ExitProcess(7);\n'
+                '  /* Child 3: 40x40 closed square (perimeter 104px, T=4, dash={3,2}->12px on/8px gap, offset=1->4px shift,\n'
+                '     StrokeDashCap=Round, StrokeLineJoin=Miter). Closing corner (6,6) is ON on BOTH incoming (s=100..104)\n'
+                '     and outgoing (s=0..8) legs, forming a sharp miter outer corner at (4,4)! */\n'
+                '  for(int i=0;i<1600;i++) pix[i]=0;\n'
+                '  if(!im_states_draw_path_node(&sm,g->children[3],&s,al,NULL,0)) ExitProcess(8);\n'
+                '  /* (4,4) outer miter corner across closed seam (fails if closed seam renders separate caps): */\n'
+                '  if(((pix[4*40+4]>>8)&0xFFu)<200u) ExitProcess(9);\n'
+                '  /* (15,6) round dash cap past s=8 (x=14) (fails if StrokeDashCap=Round regresses to Flat): */\n'
+                '  if(((pix[6*40+15]>>8)&0xFFu)<180u) ExitProcess(10);\n'
+                '  /* (18,6) center of offset-shifted gap [14..22] (fails if StrokeDashOffset=1 regresses to 0 or solid): */\n'
+                '  if(((pix[6*40+18]>>8)&0xFFu)!=0u) ExitProcess(11);\n'
+                '  /* (25,6) second dash ON after gap: */\n'
+                '  if(((pix[6*40+25]>>8)&0xFFu)<200u) ExitProcess(12);\n'
+                '  /* Child 4: 17-entry StrokeDashArray renders both drawn dashes and empty gaps: */\n'
+                '  for(int i=0;i<1600;i++) pix[i]=0;\n'
+                '  if(!im_states_draw_path_node(&sm,g->children[4],&s,al,NULL,0)) ExitProcess(13);\n'
+                '  int d17_on=0, d17_off=0;\n'
+                '  for(int x=3;x<=36;x++){ uint32_t b=pix[10*40+x]&0xFFu; if(b>200u) d17_on++; else if(b==0u) d17_off++; }\n'
+                '  if(d17_on<8 || d17_off<8) ExitProcess(14);\n'
+                '  im_tree_destroy_subtree(&tr,root);\n'
+                '  ExitProcess(0);\n'
+                '}\n'
+            )
+            src_p = Path(td) / "e2e_path.c"
+            exe_p = Path(td) / "e2e_path.exe"
+            src_p.write_text(driver_c, encoding="utf-8")
+            c_res = subprocess.run(
+                [cc, "-std=gnu23", "-O2", "-ffreestanding", "-fno-stack-protector", "-mno-stack-arg-probe",
+                 "-I", str(td), "-I", str(ROOT / "ui"), "-I", str(ROOT / "include"),
+                 "-I", str(ROOT / "parts" / "image"), "-I", str(ROOT / "parts" / "unicode"),
+                 str(src_p), str(Path(td) / "template_data.c"), str(Path(td) / "states.c"),
+                 str(BUILD / "libImpossibleUI.a"),
+                 "-nostdlib", "-Wl,-emainCRTStartup", "-lkernel32", "-o", str(exe_p)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(c_res.returncode, 0, c_res.stdout + c_res.stderr)
+            r_res = subprocess.run([str(exe_p)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            self.assertEqual(r_res.returncode, 0, f"e2e compiled Path driver exited {r_res.returncode}")
 
     def test_remaining_panels_oracles_and_rtl(self):
         exe = BUILD / "test-panels.exe"
