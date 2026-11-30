@@ -3888,6 +3888,86 @@ class Drawing(unittest.TestCase):
                     3,
                 ),
                 (
+                    "binding_unclosed_indexer",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding Path=Content[}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "binding_empty_segment",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding Path=Content..Name}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "binding_leading_dot",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding Path=.Name}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "binding_trailing_dot",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding Path=Name.}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "binding_empty_indexer",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding Path=Content[]}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "binding_unclosed_attached_prop",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding Path=(Grid.Row}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "binding_empty_path_value",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding Path=}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "binding_trailing_comma",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding Path=Content,}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "quoted_gt_before_bad_attr_line",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Path Tag="Data=fake>"\n'
+                    '        Data="{TemplateBinding !!!}" />\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
                     "malformed_setter_binding",
                     '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
                     '  <Style TargetType="CheckBox">\n'
@@ -3915,7 +3995,8 @@ class Drawing(unittest.TestCase):
                     tpl_mod.validate_corpus_paths(fake_root)
                 self.assertIn(f":{expect_line}:", str(ctx_c.exception), tag_case)
 
-            # Nested RelativeSource TemplatedParent binding MUST be accepted by validate_corpus_paths.
+            # Nested RelativeSource TemplatedParent and valid structured property paths (dot, indexer, attached)
+            # MUST be accepted by validate_corpus_paths.
             nested_root = Path(td) / "corpus_valid_nested_binding"
             nested_base = nested_root / tpl_mod.PIN["base"]
             nested_base.parent.mkdir(parents=True, exist_ok=True)
@@ -3923,11 +4004,13 @@ class Drawing(unittest.TestCase):
                 '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
                 '  <Style TargetType="CheckBox">\n'
                 '    <Path Data="{Binding Path=Content, RelativeSource={RelativeSource TemplatedParent}}" />\n'
+                '    <Path Data="{Binding Path=Items[0].Name}" />\n'
+                '    <Path Data="{Binding Path=(Canvas.Left)}" />\n'
                 '  </Style>\n'
                 '</ResourceDictionary>\n',
                 encoding="utf-8",
             )
-            self.assertEqual(tpl_mod.validate_corpus_paths(nested_root), 1)
+            self.assertEqual(tpl_mod.validate_corpus_paths(nested_root), 3)
 
             # Verify live-golden theme-brush <Path> header tests/fixtures/path_theme_shots.h matches
             # tools/winui/templates.py compilation of tests/fixtures/path_theme_shots.xaml byte-for-byte.
@@ -3938,13 +4021,13 @@ class Drawing(unittest.TestCase):
                 "path_theme_shots",
                 brushes=theme_brushes,
             )
-            committed_shots_h = (ROOT / "tests" / "fixtures" / "path_theme_shots.h").read_text(encoding="utf-8")
+            committed_shots_bytes = (ROOT / "tests" / "fixtures" / "path_theme_shots.h").read_bytes()
             self.assertEqual(
-                committed_shots_h,
-                compiled_shots_h,
+                committed_shots_bytes,
+                compiled_shots_h.encode("utf-8"),
                 "tests/fixtures/path_theme_shots.h drifted from tools/winui/templates.py compilation of path_theme_shots.xaml",
             )
-            self.assertIn("IM_BRUSH_AccentButtonBorderBrush", committed_shots_h)
+            self.assertIn(b"IM_BRUSH_AccentButtonBorderBrush", committed_shots_bytes)
 
             # Compiler and runtime share one fixed-point representation (0.0000077 -> 1) and allow >16 dash entries.
             comp_ok = tpl_mod.Compiler()

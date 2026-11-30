@@ -76,9 +76,81 @@ ELEMENT_KINDS = {
     "ItemsWrapGrid": "IM_ELEM_ITEMS_WRAP_GRID",
 }
 
+_XAML_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _XAML_PROP_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
-_XAML_BIND_PATH_RE = re.compile(r"^[A-Za-z0-9_.()\[\]]+$")
+_XAML_INDEX_ARG_RE = re.compile(r"[A-Za-z0-9_]+")
 _XAML_RESKEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*$")
+
+
+def parse_binding_path(path, file, line):
+    """Validate a XAML Binding PropertyPath using a recursive-descent grammar:
+        path      := step ('.' step)*
+        step      := (ident | '(' ident '.' ident ')') indexer* | indexer+
+        indexer   := '[' index_arg (',' index_arg)* ']'
+    """
+    if not path:
+        raise TemplateError(f"{file}:{line}: empty Binding path")
+    n = len(path)
+    pos = 0
+
+    def parse_ident():
+        nonlocal pos
+        m = _XAML_IDENT_RE.match(path, pos)
+        if not m:
+            raise TemplateError(f"{file}:{line}: malformed Binding path {path!r}")
+        pos = m.end()
+
+    def parse_indexer():
+        nonlocal pos
+        if pos >= n or path[pos] != "[":
+            raise TemplateError(f"{file}:{line}: malformed Binding path {path!r}")
+        pos += 1
+        m = _XAML_INDEX_ARG_RE.match(path, pos)
+        if not m:
+            raise TemplateError(f"{file}:{line}: malformed Binding indexer in {path!r}")
+        pos = m.end()
+        while pos < n and path[pos] == ",":
+            pos += 1
+            m = _XAML_INDEX_ARG_RE.match(path, pos)
+            if not m:
+                raise TemplateError(f"{file}:{line}: malformed Binding indexer in {path!r}")
+            pos = m.end()
+        if pos >= n or path[pos] != "]":
+            raise TemplateError(f"{file}:{line}: unclosed Binding indexer in {path!r}")
+        pos += 1
+
+    def parse_step():
+        nonlocal pos
+        if pos >= n:
+            raise TemplateError(f"{file}:{line}: empty Binding path segment in {path!r}")
+        if path[pos] == "(":
+            pos += 1
+            parse_ident()
+            if pos >= n or path[pos] != ".":
+                raise TemplateError(f"{file}:{line}: malformed attached property in Binding path {path!r}")
+            pos += 1
+            parse_ident()
+            if pos >= n or path[pos] != ")":
+                raise TemplateError(f"{file}:{line}: unclosed attached property in Binding path {path!r}")
+            pos += 1
+            while pos < n and path[pos] == "[":
+                parse_indexer()
+        elif path[pos] == "[":
+            parse_indexer()
+            while pos < n and path[pos] == "[":
+                parse_indexer()
+        else:
+            parse_ident()
+            while pos < n and path[pos] == "[":
+                parse_indexer()
+
+    parse_step()
+    while pos < n:
+        if path[pos] != ".":
+            raise TemplateError(f"{file}:{line}: malformed Binding path {path!r}")
+        pos += 1
+        parse_step()
+    return path
 
 # Property-element wrapper tags accepted inside element subtrees.
 PROP_ELEMENT_TAGS = {
@@ -525,6 +597,61 @@ def local_name(name):
     return name.rsplit(" ", 1)[-1].rsplit("}", 1)[-1]
 
 
+def find_tag_attr_lines(raw, byte_index, base_line, cur_ns=None):
+    """Quote-aware scan of the XML opening tag at byte_index returning exact attribute line numbers."""
+    i = byte_index
+    n = len(raw)
+    in_quote = 0
+    end = -1
+    while i < n:
+        b = raw[i]
+        if in_quote:
+            if b == in_quote:
+                in_quote = 0
+        else:
+            if b in (34, 39):  # " or '
+                in_quote = b
+            elif b == 62:  # >
+                end = i
+                break
+        i += 1
+    if end < 0:
+        return {}
+    tag_bytes = raw[byte_index:end + 1]
+    # Replace quoted attribute values with spaces (preserving newlines) so regex only matches attribute names.
+    masked = bytearray(tag_bytes)
+    q = 0
+    for idx, b in enumerate(tag_bytes):
+        if q:
+            if b == q:
+                q = 0
+            elif b != 10:
+                masked[idx] = 32
+        elif b in (34, 39):
+            q = b
+    result = {}
+    masked_str = bytes(masked).decode("utf-8", "replace")
+    for match in re.finditer(r"""\s([^\s=/>"']+)\s*=""", masked_str):
+        full = match.group(1)
+        line_no = base_line + masked_str[:match.start(1)].count("\n")
+        if ":" in full:
+            prefix, short = full.split(":", 1)
+            if prefix == "xmlns":
+                continue
+            if cur_ns is not None:
+                ns_uri = cur_ns.get(prefix)
+                if ns_uri is not None:
+                    result[(ns_uri, short)] = line_no
+            result[full] = line_no
+            result.setdefault(short, line_no)
+        else:
+            if full == "xmlns":
+                continue
+            result[("", full)] = line_no
+            result[full] = line_no
+    return result
+
+
 def parse_xaml(text, filename):
     """Parse XAML into Node tree preserving exact line numbers for elements and attributes."""
     raw = text.encode("utf-8")
@@ -538,61 +665,6 @@ def parse_xaml(text, filename):
     def line_at(byte_index):
         return bisect.bisect_left(nl_offsets, byte_index) + 1
 
-    def find_attr_lines(byte_index):
-        # Quote-aware scan of the opening tag starting at byte_index to record exact attribute line numbers.
-        i = byte_index
-        n = len(raw)
-        in_quote = 0
-        end = -1
-        while i < n:
-            b = raw[i]
-            if in_quote:
-                if b == in_quote:
-                    in_quote = 0
-            else:
-                if b in (34, 39):  # " or '
-                    in_quote = b
-                elif b == 62:  # >
-                    end = i
-                    break
-            i += 1
-        if end < 0:
-            return {}
-        tag_bytes = raw[byte_index:end + 1]
-        # Replace quoted attribute values with spaces (preserving newlines) so regex only matches attribute names.
-        masked = bytearray(tag_bytes)
-        q = 0
-        for idx, b in enumerate(tag_bytes):
-            if q:
-                if b == q:
-                    q = 0
-                elif b != 10:
-                    masked[idx] = 32
-            elif b in (34, 39):
-                q = b
-        base_line = line_at(byte_index)
-        cur_ns = ns_scopes[-1]
-        result = {}
-        masked_str = bytes(masked).decode("utf-8", "replace")
-        for match in re.finditer(r"""\s([^\s=/>"']+)\s*=""", masked_str):
-            full = match.group(1)
-            line_no = base_line + masked_str[:match.start(1)].count("\n")
-            if ":" in full:
-                prefix, short = full.split(":", 1)
-                if prefix == "xmlns":
-                    continue
-                ns_uri = cur_ns.get(prefix)
-                if ns_uri is not None:
-                    result[(ns_uri, short)] = line_no
-                result[full] = line_no
-                result.setdefault(short, line_no)
-            else:
-                if full == "xmlns":
-                    continue
-                result[("", full)] = line_no
-                result[full] = line_no
-        return result
-
     def start_ns(prefix, uri):
         pending_ns[prefix or ""] = uri
 
@@ -602,7 +674,7 @@ def parse_xaml(text, filename):
         cur_ns = {**ns_scopes[-1], **pending_ns}
         pending_ns.clear()
         ns_scopes.append(cur_ns)
-        attr_lines = find_attr_lines(byte_idx)
+        attr_lines = find_tag_attr_lines(raw, byte_idx, base_line, cur_ns)
         ns_xaml = "http://schemas.microsoft.com/winfx/2006/xaml"
         ns_pres = "http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         ns_mc = "http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -1296,28 +1368,30 @@ class Compiler:
             if head == "Binding":
                 # Split Binding arguments by top-level commas (respecting nested {...} braces).
                 tokens = []
-                cur = []
-                depth = 0
-                for ch in rest:
-                    if ch == "{":
-                        depth += 1
-                    elif ch == "}":
-                        depth -= 1
-                        if depth < 0:
-                            raise TemplateError(f"{file}:{line}: unbalanced braces in Binding {text!r}")
-                    if ch == "," and depth == 0:
-                        tok = "".join(cur).strip()
-                        if tok:
+                if rest:
+                    cur = []
+                    depth = 0
+                    for ch in rest:
+                        if ch == "{":
+                            depth += 1
+                        elif ch == "}":
+                            depth -= 1
+                            if depth < 0:
+                                raise TemplateError(f"{file}:{line}: unbalanced braces in Binding {text!r}")
+                        if ch == "," and depth == 0:
+                            tok = "".join(cur).strip()
+                            if not tok:
+                                raise TemplateError(f"{file}:{line}: empty argument in Binding {text!r}")
                             tokens.append(tok)
-                        cur = []
-                    else:
-                        cur.append(ch)
-                if depth != 0:
-                    raise TemplateError(f"{file}:{line}: unbalanced braces in Binding {text!r}")
-                if cur:
+                            cur = []
+                        else:
+                            cur.append(ch)
+                    if depth != 0:
+                        raise TemplateError(f"{file}:{line}: unbalanced braces in Binding {text!r}")
                     tok = "".join(cur).strip()
-                    if tok:
-                        tokens.append(tok)
+                    if not tok:
+                        raise TemplateError(f"{file}:{line}: empty trailing argument in Binding {text!r}")
+                    tokens.append(tok)
                 path = None
                 source = "IM_BIND_DATA"
                 mode_map = {"OneWay": "IM_BIND_ONE_WAY", "TwoWay": "IM_BIND_TWO_WAY", "OneTime": "IM_BIND_ONE_TIME"}
@@ -1349,8 +1423,8 @@ class Compiler:
                             path = tok
                         else:
                             raise TemplateError(f"{file}:{line}: unexpected Binding token {tok!r}")
-                if path is not None and not _XAML_BIND_PATH_RE.match(path):
-                    raise TemplateError(f"{file}:{line}: malformed Binding path {path!r}")
+                if path is not None:
+                    parse_binding_path(path, file, line)
                 return {"kind": "IM_TVAL_BINDING", "a": 0, "b": 0, "c": 0, "d": 0, "source": source, "mode": mode, "text": path or "", "fallback": fallback}
 
             if head in ("ThemeResource", "StaticResource"):
@@ -2012,12 +2086,9 @@ def validate_corpus_paths(root):
             return lo + 1
 
         def attr_line(byte_idx, attr_name):
-            end = raw.find(b">", byte_idx)
-            chunk = raw[byte_idx:(end + 1 if end != -1 else len(raw))].decode("utf-8", errors="replace")
-            m = re.search(rf'\b{re.escape(attr_name)}\s*=', chunk)
-            if m:
-                return line_at(byte_idx + len(chunk[:m.start()].encode("utf-8")))
-            return line_at(byte_idx)
+            base_line = line_at(byte_idx)
+            attr_lines = find_tag_attr_lines(raw, byte_idx, base_line)
+            return attr_lines.get(attr_name, base_line)
 
         parser = expat.ParserCreate(namespace_separator=" ")
 
