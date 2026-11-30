@@ -215,14 +215,18 @@ class HeldFiles(unittest.TestCase):
                     # The reader is started first and the unlock timed from then, so it starts while the lock is there.
                     reader = subprocess.Popen([str(BUILD / "held-file.exe"), "read", str(self.file), "0"], stdout=subprocess.PIPE,
                                               stderr=subprocess.PIPE)
-                    timer = threading.Timer(hold, unlock) if hold else None
-                    if timer:
-                        timer.start()
+                    timer = None
                     try:
+                        timer = threading.Timer(hold, unlock) if hold else None
+                        if timer:
+                            timer.start()
                         out, err = reader.communicate(timeout=60)
                         self.assertEqual(reader.returncode, 0, err)
                         result, ms, _, digest = map(int, out.split())
                     finally:
+                        if reader.poll() is None:  # never outlives the test: killed and reaped before the lock goes
+                            reader.kill()
+                        reader.wait(timeout=30)
                         if timer:
                             timer.cancel()
                             timer.join()  # before the descriptor it unlocks is closed
