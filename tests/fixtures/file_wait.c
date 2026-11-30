@@ -100,13 +100,21 @@ int im_main(void) {
     } else if (im_equal(which, "read-missing")) {
         im_text other = {0};
         im_add(&other, path), im_add(&other, ".missing");
+        wchar_t *missing = im_wide(other.data);
+        watched = missing; /* its opens are the ones counted */
         result = im_read(other.data, 100, &data, &length);
-        im_text_free(&other);
+        watched = wide, im_free(missing), im_text_free(&other);
     } else if (im_equal(which, "read-locked") || im_equal(which, "read-locked-past-the-wait")) {
         /* a lock past the first part a read takes: the prefix is read, then the locked part is refused */
         put_big(path), lock_at = 600000, unlock_at = im_equal(which, "read-locked") ? 1000 : 1000000;
         result = big ? im_read(path, BIG, &data, &length) : IM_FAILED;
         if (result == IM_OK && !(length == BIG && !memcmp(data, big, BIG))) result = (im_result)99;
+        im_free(data), data = NULL;
+    } else if (im_equal(which, "read-held-then-locked")) {
+        /* one wait from the first refusal of the open to the end of the read: held until 1 s, then a range locked until
+           2.5 s, so the read fails at 2 s from the first refusal, not 2 s after the open */
+        put_big(path), hold(path), release_at = 1000, lock_at = 600000, unlock_at = 2500;
+        result = big ? im_read(path, BIG, &data, &length) : IM_FAILED;
         im_free(data), data = NULL;
     } else if (im_equal(which, "replace-released")) hold(path), release_at = 1000, result = im_write(path, "new bytes", 9, true, "w");
     else if (im_equal(which, "create-taken")) hold(path), result = im_write(path, "new bytes", 9, false, "w");

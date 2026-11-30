@@ -125,8 +125,12 @@ class FileWait(unittest.TestCase):
         result, opens, sleeps, refused_reads, _ = self.case("read-locked-past-the-wait")
         self.assertEqual((result, refused_reads, sleeps), (self.FAILED, 500, 500))
 
+    def test_one_wait_covers_the_open_and_the_read(self):
+        result, opens, sleeps, refused_reads, _ = self.case("read-held-then-locked")
+        self.assertEqual((result, opens, refused_reads, sleeps), (self.FAILED, 251, 250, 500), "2 s from the first refusal of the open")
+
     def test_what_is_no_hold_is_not_waited_for(self):
-        self.assertEqual(self.case("read-missing")[:3], (self.MISSING, 0, 0))
+        self.assertEqual(self.case("read-missing")[:3], (self.MISSING, 1, 0), "one open, no retry")
         result, opens, sleeps, _, files = self.case("create-taken")
         self.assertEqual((result, sleeps, files), (self.EXISTS, 0, {"f.txt": b"old bytes"}))
 
