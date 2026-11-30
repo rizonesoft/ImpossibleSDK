@@ -170,3 +170,42 @@ OVERALL: needs-attention
 - P3 3: the native `HeldFiles` keep their end-to-end real holds and locks with result and bytes; the lower bounds that elapsed time could not establish are gone (`FileWait` proves the refusals and tries), and the ceilings are 4 s, a gross overrun only.
 - P3 4: fixed, the unlock timer is cancelled and joined before the descriptor is closed, and the lock is released once, whoever reaches it first.
 - Windows' Python, `HeldFiles` and `FileWait`: Ran 11 tests in 17.873s, OK. Tier 0 import checks pass for both fixtures; `tools/site/build.py --check`: nothing has drifted.
+
+## Round 5: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: claude
+- Run: 2026-11-30T05:21:17Z
+- Candidate: f6b0836d98aef76aadec9d7452780179e98aed64
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 22
+- Digest: 00a1801107dda073
+
+The read retry preserves the accumulated bytes and uses one deadline from the first refusal. The blocking issue is in `im_write`: the new staging name avoids old-name collisions, but another process can still replace the staged file before publication.
+
+1. **P2 `src/file.c:140` | A publisher can return `IM_OK` with another file’s bytes.** **Path:** A publisher waits on a held destination in a shared directory. A directory watcher sees the `.part` entry and replaces it during the wait. **Evidence:** Traced `src/file.c:140`, `:143`, and `:153`. The publisher closes its exclusive handle, then resolves the staging pathname again on every rename attempt and on cleanup. After replacement, it can publish or delete the replacement entry. A watcher can enumerate the name without guessing the counter, as the SDK’s own `im_list` demonstrates at `src/file.c:202`. The regression at `tests/fixtures/file_wait.c:115` covers entries present *before* creation only. Round 4’s fixed-pool exhaustion finding is resolved, but its ownership finding remains open. The claim at `docs/reviews/contributions/heliograph-file-wait.md:169` should be corrected.
+
+2. **P2 `src/file.c:111` | Previously writable destination names now fail during staging.** **Path:** A caller saves a file with a 248-character ASCII basename in a drive root and supplies `unique="w"`. **Evidence:** Traced the old `.w.part` suffix and the new `.w.<number>.part` suffix, and checked their lengths with Python. The old staging component is exactly 255 characters. The new one is at least 257. On a volume with a 255-character component limit, `CreateFileW` at `src/file.c:125` fails before publication, although the destination and old staging name both fit. A short sibling staging basename independent of the destination’s length would preserve this caller. [Microsoft’s Windows path limits](https://learn.microsoft.com/en-us/windows/win32/fileio/maximum-file-path-limitation)
+
+3. **P2 `src/file.c:111` | Concurrent writes introduce a C data race.** **Path:** Two worker threads call `im_write` in the same process, even for unrelated destinations and with distinct `unique` arguments as the header requires. **Evidence:** Traced `src/file.c:106`, `:111`, and `:124`. Every call increments the same non-atomic static `uint64_t` without synchronization. Concurrent increments have undefined behavior in C. `CREATE_NEW` checks filesystem collisions after the increment and cannot protect this shared state. The fixture already uses atomic operations for its cross-thread counterparty at `tests/fixtures/held_file.c:18`.
+
+4. **P3 `tests/fixtures/held_file.c:3` | The native fixture still overstates what its timing proves.** **Path:** Windows deschedules the caller after `SetEvent`, or the staging flush consumes the short hold before the first rename. Conversely, the caller can return during a long hold and then be descheduled before sampling the release flag. **Evidence:** Traced `tests/fixtures/held_file.c:63` through `:67` and `tests/test_seed.py:194`. A short case can succeed on its first attempt. For the long case, an atomic zero proves the handle was still held at return, but a later sample of one can fail a correct call. The controlled tests establish actual refusals, so the earlier coverage finding is closed. Holding the long-case handle until the caller returns would remove the remaining false failure.
+
+**Earlier rounds and caller contracts.** The candidate timestamps a refused rename before the destination lookup, bypasses sleep for a detected collision, and rechecks the deadline after sleep. `im_read` passes the same wait from open into `take_all`. A locked `ReadFile` retries on the same synchronous handle before appending anything, preserving the prefix and read position. `im_read_input` starts its own wait and retains broken-pipe EOF handling. The header and guide accurately describe the retry and detected-collision behavior. The controlled fixture checks the requested sleep duration, counts refusals, distinguishes neighboring chunks, and catches a forbidden late retry. The old deletion of a pre-existing staging file is fixed. The Python unlock timer is now cancelled and joined before descriptor close. [Microsoft’s `ReadFile` contract](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-readfile)
+
+**Verification.** HEAD matched `f6b0836d98aef76aadec9d7452780179e98aed64`. Both available fixture executables passed `tools/check_imports.py --tier 0`, and all nine import-check tests passed. Linux Python skipped the eleven Windows cases. Windows Python startup failed with `UtilBindVsockAnyPort: socket failed 1`, so the native timings and mutation results remain writer-reported. I did not rerun the site check because it requires writable scratch space.
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS source-defect: clean  
+LENS consistency: clean  
+LENS quality: findings  
+LENS optimization: clean  
+HIGHEST: P2  
+OVERALL: needs-attention
+
+## Writer note: Round 5, the staging change withdrawn
+
+- Findings 1 to 3 are all about the temporary file of `im_write`, which this contribution does not need to change. The ownership gap between the close and the rename, and a leftover that blocks the next write with the same unique part, are older than it (Round 2 said so of the second). Two attempts here to fix them (removing a leftover, a name of its own per write) each brought a new defect: a removed caller's file, a pool that runs out, longer names, a data race. So `im_write`'s staging is back exactly as it was at `cb046c4` (`git diff cb046c4 -- src/file.c` changes only the wait and the locked read), and both problems are filed in `todo/findings.md` with what a fix needs (renaming through the open handle, `SetFileInformationByHandle`, outside Tier 0 today). The Round 4 note's claim about finding 1 is withdrawn with the code it described.
+- P3 4: fixed, a hold longer than the 2 s wait is kept until the call has returned, so the sampled flag can only be 0 for it.
+- Windows' Python, `HeldFiles` and `FileWait`: Ran 10 tests in 17.743s, OK; Tier 0 import checks pass; `tools/site/build.py --check`: nothing has drifted.

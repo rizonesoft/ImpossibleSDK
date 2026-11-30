@@ -1,20 +1,21 @@
 /* held_file <read|replace|create> <path> <hold ms> [payload]: holds <path> with no sharing from this process, then
    reads it with im_read, or writes <payload> with im_write (replacing, or not). A thread releases the hold <hold ms>
-   after the call has begun (0 holds nothing), so a call that returns IM_OK in at least <hold ms> met the hold: it was
-   refused until the release. Prints "<result> <ms> <released> <digest>": the im_result, the milliseconds the call
-   took, 0 when the hold was still in place when it returned, and the FNV-1a digest of the bytes read (0 for a write). */
+   after the call has begun (0 holds nothing); a hold longer than the 2 s wait is kept until the call has returned.
+   Prints "<result> <ms> <released> <digest>": the im_result, the milliseconds the call took, 0 when the hold was still
+   in place when it returned, and the FNV-1a digest of the bytes read (0 for a write). */
 #include <impossible/file.h>
 #include <impossible/text.h>
 #include <windows.h>
 
 static LONG released; /* atomic: the release thread stores it, the caller loads it */
-static HANDLE held, begun;
+static HANDLE held, begun, returned;
 static DWORD hold_ms;
 
 static DWORD WINAPI release(void *unused) {
     (void)unused;
     WaitForSingleObject(begun, INFINITE); /* the hold is timed from the start of the call */
     Sleep(hold_ms);
+    if (hold_ms > 2000) WaitForSingleObject(returned, INFINITE); /* longer than the wait: held until the call returned */
     __atomic_store_n(&released, 1, __ATOMIC_SEQ_CST); /* before the close: a 0 read after the call proves it returned while held */
     CloseHandle(held);
     return 0;
@@ -53,8 +54,8 @@ int im_main(void) {
         im_free(wide);
         if (held == INVALID_HANDLE_VALUE) return 105;
         hold_ms = (DWORD)ms;
-        begun = CreateEventW(NULL, TRUE, FALSE, NULL);
-        thread = begun ? CreateThread(NULL, 0, release, NULL, 0, NULL) : NULL;
+        begun = CreateEventW(NULL, TRUE, FALSE, NULL), returned = CreateEventW(NULL, TRUE, FALSE, NULL);
+        thread = begun && returned ? CreateThread(NULL, 0, release, NULL, 0, NULL) : NULL;
         if (!thread) return 106;
     }
     char *data = NULL;
@@ -65,6 +66,7 @@ int im_main(void) {
                                : im_write(args[2], args[4], im_length(args[4]), replacing, "held-file");
     uint64_t took = ms_now() - start;
     LONG done = __atomic_load_n(&released, __ATOMIC_SEQ_CST);
+    if (returned) SetEvent(returned);
     uint64_t digest = 0;
     if (result == IM_OK && reading) {
         digest = 14695981039346656037ull;
@@ -76,7 +78,7 @@ int im_main(void) {
     im_add_number(&out, digest, 0), im_add(&out, "\n");
     bool good = !out.failed && im_print(out.data);
     im_text_free(&out);
-    if (thread) WaitForSingleObject(thread, INFINITE), CloseHandle(thread), CloseHandle(begun);
+    if (thread) WaitForSingleObject(thread, INFINITE), CloseHandle(thread), CloseHandle(begun), CloseHandle(returned);
     im_args_free(args);
     return good ? 0 : 3;
 }

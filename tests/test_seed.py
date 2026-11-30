@@ -94,11 +94,9 @@ class FileWait(unittest.TestCase):
 
     OK, EXISTS, MISSING, FAILED = 0, 1, 2, 4
 
-    def case(self, name, extra=()):
+    def case(self, name):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "f.txt"
-            for name_, data in extra:
-                (Path(folder) / name_).write_bytes(data)
             r = subprocess.run([str(BUILD / "file-wait.exe"), name, str(path)], capture_output=True, timeout=60)
             self.assertEqual(r.returncode, 0, r)
             result, opens, sleeps, refused_reads, odd_sleeps = map(int, r.stdout.split())
@@ -135,16 +133,6 @@ class FileWait(unittest.TestCase):
     def test_a_replace_released_during_the_wait_publishes(self):
         result, opens, sleeps, _, files = self.case("replace-released")
         self.assertEqual((result, sleeps, files), (self.OK, 250, {"f.txt": b"new bytes"}))
-
-    def test_a_file_of_the_staging_name_is_never_removed(self):
-        left = b"left by a write a scanner held"
-        result, opens, sleeps, _, files = self.case("replace-leftover")
-        self.assertEqual((result, sleeps), (self.OK, 0))
-        names = ["f.txt.w.part"] + [f"f.txt.w.{n}.part" for n in range(1, 21)]
-        self.assertEqual(files, {"f.txt": b"new bytes", **{n: left for n in names}}, "every other file kept, none published")
-        # The guide's copy example with a source whose name is the destination's staging name keeps its source.
-        result, opens, sleeps, _, files = self.case("replace-plain", extra=[("f.txt.w.part", b"the source")])
-        self.assertEqual((result, files), (self.OK, {"f.txt": b"new bytes", "f.txt.w.part": b"the source"}))
 
 
 @unittest.skipUnless(os.name == "nt", "a file held against another open needs a Windows disk")

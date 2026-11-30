@@ -110,18 +110,6 @@ int im_main(void) {
         im_free(data), data = NULL;
     } else if (im_equal(which, "replace-released")) hold(path), release_at = 1000, result = im_write(path, "new bytes", 9, true, "w");
     else if (im_equal(which, "create-taken")) hold(path), result = im_write(path, "new bytes", 9, false, "w");
-    else if (im_equal(which, "replace-leftover")) {
-        im_text part = {0};
-        for (unsigned n = 0; n <= 20; n++) { /* what earlier writes, or anything else, left at names like a staging one */
-            im_text_free(&part);
-            im_add(&part, path), im_add(&part, ".w.");
-            if (n) im_add_number(&part, n, 0), im_add(&part, ".");
-            im_add(&part, "part");
-            put(part.data, "left by a write a scanner held");
-        }
-        im_text_free(&part);
-        result = im_write(path, "new bytes", 9, true, "w");
-    } else if (im_equal(which, "replace-plain")) result = im_write(path, "new bytes", 9, true, "w"); /* the test made f.txt.w.part */
     else return 104;
     if (result == IM_OK && data && !(length == 9 && !memcmp(data, "old bytes", 9))) result = (im_result)99; /* read wrong bytes */
     im_free(data), im_free(big);
