@@ -1021,6 +1021,58 @@ static bool value_to_thickness(const im_state_machine *sm, const im_template_val
     return false;
 }
 
+static bool brush_has_visible_stop(const im_palette *pal, enum im_brush_id id) {
+    if (!pal || id >= IM_BRUSH_COUNT) return false;
+    const im_brush *b = &im_theme_brushes[pal->theme][id];
+    for (int i = 0; i < b->count; i++) {
+        const im_stop *st = &im_theme_stops[b->first + i];
+        uint32_t argb = (st->slot < 0) ? st->argb : pal->slot[st->slot];
+        uint32_t alpha = (uint32_t)(((uint64_t)(argb >> 24) * (uint32_t)st->opacity + IM_ONE / 2) >> 16);
+        if (alpha != 0u) return true;
+    }
+    return false;
+}
+
+static bool brush_is_gradient(const im_palette *pal, enum im_brush_id id) {
+    if (!pal || id >= IM_BRUSH_COUNT) return false;
+    const im_brush *b = &im_theme_brushes[pal->theme][id];
+    return (b->kind != IM_SOLID && b->count > 1);
+}
+
+typedef struct path_brush_shader_ctx {
+    const im_palette *palette;
+    enum im_brush_id brush;
+    int64_t height_dev;
+    int64_t geom_top_dev;
+    int64_t geom_height_dev;
+    im_fixed scale;
+    im_fixed opacity;
+} path_brush_shader_ctx;
+
+static uint32_t path_theme_brush_shader(void *vctx, int64_t lx_q30, int64_t ly_q30) {
+    (void)lx_q30;
+    const path_brush_shader_ctx *c = (const path_brush_shader_ctx *)vctx;
+    int64_t ly_dip = ly_q30 >> (IM_TR_SHIFT - 16);
+    int64_t y_dev = (ly_dip * (int64_t)c->scale) >> 16;
+    /* Match WinUI CLinearGradientBrush::ApplyWUCBrushProperties + CompositionSpriteShape:
+       WinUI normalizes Absolute StartPoint/EndPoint against ActualHeight (height_dev) and builds
+       RelativeTransform against ActualHeight, while WUC anchors relative [0, 1] at geom_top_dev. */
+    const im_brush *b = &im_theme_brushes[c->palette->theme][c->brush];
+    if (c->geom_top_dev != 0) {
+        if (b->kind == IM_GRADIENT_FLIPPED || b->kind == IM_GRADIENT_RELATIVE_FLIPPED) {
+            y_dev += c->geom_top_dev;
+        } else if (b->kind == IM_GRADIENT || b->kind == IM_GRADIENT_RELATIVE) {
+            y_dev -= c->geom_top_dev;
+        }
+    }
+    uint32_t col = im_brush_over(c->palette, c->brush, y_dev, c->height_dev, c->scale);
+    if (c->opacity < IM_ONE) {
+        uint8_t a = (uint8_t)(((uint64_t)(col >> 24) * (uint32_t)c->opacity + (IM_ONE / 2)) >> 16);
+        col = ((uint32_t)a << 24) | (col & 0x00FFFFFFu);
+    }
+    return col;
+}
+
 void im_states_apply_to_tree(const im_state_machine *sm, im_node *root, uint32_t now_ms) {
     if (!sm || !root) return;
     if (root->name) {
@@ -1094,14 +1146,16 @@ void im_states_apply_to_tree(const im_state_machine *sm, im_node *root, uint32_t
         bool eff_has_stroke = false;
         if (root->name && im_states_sample_brush(sm, root->name, "Stroke", now_ms, &st_brush, &st_argb, &st_trans)) {
             if (!st_trans && st_brush < IM_BRUSH_COUNT) {
-                st_argb = im_brush_over(&sm->palette, st_brush, 0, IM_ONE, IM_ONE);
+                eff_has_stroke = brush_has_visible_stop(&sm->palette, st_brush);
+            } else {
+                eff_has_stroke = ((st_argb >> 24) != 0u);
             }
-            eff_has_stroke = ((st_argb >> 24) != 0u);
         } else if (root->path_has_stroke) {
-            st_argb = (root->path_stroke_brush < IM_BRUSH_COUNT)
-                ? im_brush_over(&sm->palette, root->path_stroke_brush, 0, IM_ONE, IM_ONE)
-                : root->path_stroke_argb;
-            eff_has_stroke = ((st_argb >> 24) != 0u);
+            if (root->path_stroke_brush < IM_BRUSH_COUNT) {
+                eff_has_stroke = brush_has_visible_stop(&sm->palette, root->path_stroke_brush);
+            } else {
+                eff_has_stroke = ((root->path_stroke_argb >> 24) != 0u);
+            }
         }
         im_fixed eff_st = root->name
             ? im_states_sample_fixed(sm, root->name, "StrokeThickness", now_ms, root->path_stroke_thickness)
@@ -1304,42 +1358,68 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
     if (w <= 0 || h <= 0) return true;
 
     im_fixed sc = (surface->scale > 0) ? surface->scale : IM_ONE;
+    int64_t h_dev = (h * (int64_t)sc) >> 16;
     enum im_brush_id fill_brush = IM_BRUSH_COUNT, stroke_brush = IM_BRUSH_COUNT;
     uint32_t fill_argb = 0u, stroke_argb = 0u;
     bool fill_trans = false, stroke_trans = false;
+    bool fill_is_grad = false, stroke_is_grad = false;
+    bool has_fill = false, has_stroke = false;
     if (node->name && im_states_sample_brush(sm, node->name, "Fill", now_ms, &fill_brush, &fill_argb, &fill_trans)) {
         if (!fill_trans && fill_brush < IM_BRUSH_COUNT) {
-            fill_argb = im_brush_over(&sm->palette, fill_brush, 0, h, sc);
+            fill_is_grad = brush_is_gradient(&sm->palette, fill_brush);
+            if (fill_is_grad) has_fill = brush_has_visible_stop(&sm->palette, fill_brush);
+            else { fill_argb = im_brush_over(&sm->palette, fill_brush, 0, h_dev, sc); has_fill = ((fill_argb >> 24) != 0u); }
+        } else {
+            has_fill = ((fill_argb >> 24) != 0u);
         }
     } else if (node->path_has_fill) {
-        fill_argb = (node->path_fill_brush < IM_BRUSH_COUNT)
-            ? im_brush_over(&sm->palette, node->path_fill_brush, 0, h, sc)
-            : node->path_fill_argb;
+        if (node->path_fill_brush < IM_BRUSH_COUNT) {
+            fill_brush = node->path_fill_brush;
+            fill_is_grad = brush_is_gradient(&sm->palette, fill_brush);
+            if (fill_is_grad) has_fill = brush_has_visible_stop(&sm->palette, fill_brush);
+            else { fill_argb = im_brush_over(&sm->palette, fill_brush, 0, h_dev, sc); has_fill = ((fill_argb >> 24) != 0u); }
+        } else {
+            fill_argb = node->path_fill_argb;
+            has_fill = ((fill_argb >> 24) != 0u);
+        }
     }
     if (node->name && im_states_sample_brush(sm, node->name, "Stroke", now_ms, &stroke_brush, &stroke_argb, &stroke_trans)) {
         if (!stroke_trans && stroke_brush < IM_BRUSH_COUNT) {
-            stroke_argb = im_brush_over(&sm->palette, stroke_brush, 0, h, sc);
+            stroke_is_grad = brush_is_gradient(&sm->palette, stroke_brush);
+            if (stroke_is_grad) has_stroke = brush_has_visible_stop(&sm->palette, stroke_brush);
+            else { stroke_argb = im_brush_over(&sm->palette, stroke_brush, 0, h_dev, sc); has_stroke = ((stroke_argb >> 24) != 0u); }
+        } else {
+            has_stroke = ((stroke_argb >> 24) != 0u);
         }
     } else if (node->path_has_stroke) {
-        stroke_argb = (node->path_stroke_brush < IM_BRUSH_COUNT)
-            ? im_brush_over(&sm->palette, node->path_stroke_brush, 0, h, sc)
-            : node->path_stroke_argb;
+        if (node->path_stroke_brush < IM_BRUSH_COUNT) {
+            stroke_brush = node->path_stroke_brush;
+            stroke_is_grad = brush_is_gradient(&sm->palette, stroke_brush);
+            if (stroke_is_grad) has_stroke = brush_has_visible_stop(&sm->palette, stroke_brush);
+            else { stroke_argb = im_brush_over(&sm->palette, stroke_brush, 0, h_dev, sc); has_stroke = ((stroke_argb >> 24) != 0u); }
+        } else {
+            stroke_argb = node->path_stroke_argb;
+            has_stroke = ((stroke_argb >> 24) != 0u);
+        }
     }
     im_fixed eff_st = node->name
         ? im_states_sample_fixed(sm, node->name, "StrokeThickness", now_ms, node->path_stroke_thickness)
         : node->path_stroke_thickness;
-    bool has_fill = ((fill_argb >> 24) != 0u);
-    bool has_stroke = ((stroke_argb >> 24) != 0u && eff_st > 0);
+    has_stroke = (has_stroke && eff_st > 0);
     if (!has_fill && !has_stroke) return true;
 
     /* When both fill and stroke are present and effective opacity < 1, composite through one opacity group
        so overlap pixels receive effective opacity once instead of twice. */
     bool use_group_opacity = (has_fill && has_stroke && eff_op < IM_ONE);
     if (!use_group_opacity) {
-        if (has_fill) fill_argb = apply_node_opacity(fill_argb, eff_op);
-        if (has_stroke) stroke_argb = apply_node_opacity(stroke_argb, eff_op);
-        has_fill = ((fill_argb >> 24) != 0u);
-        has_stroke = ((stroke_argb >> 24) != 0u && eff_st > 0);
+        if (has_fill && !fill_is_grad) {
+            fill_argb = apply_node_opacity(fill_argb, eff_op);
+            has_fill = ((fill_argb >> 24) != 0u);
+        }
+        if (has_stroke && !stroke_is_grad) {
+            stroke_argb = apply_node_opacity(stroke_argb, eff_op);
+            has_stroke = ((stroke_argb >> 24) != 0u && eff_st > 0);
+        }
         if (!has_fill && !has_stroke) return true;
     }
 
@@ -1446,11 +1526,48 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
         pushed_layer = true;
     }
 
+    int64_t g_top_dip = 0, g_h_dip = h;
+    im_rect g_pb;
+    if ((fill_is_grad || stroke_is_grad) && im_path_bounds(&pd, &g_pb)) {
+        int64_t pw = (int64_t)g_pb.right - g_pb.left;
+        int64_t ph = (int64_t)g_pb.bottom - g_pb.top;
+        if (node->path_stretch == 0 || (pw <= 0 && ph <= 0)) {
+            g_top_dip = g_pb.top;
+            g_h_dip = ph;
+        } else {
+            int64_t st_pad = has_stroke ? (int64_t)eff_st : 0;
+            int64_t fit_w = (w > st_pad) ? (w - st_pad) : (st_pad > 0 ? st_pad : w);
+            int64_t fit_h = (h > st_pad) ? (h - st_pad) : (st_pad > 0 ? st_pad : h);
+            int64_t fit_t = st_pad >> 1;
+            int64_t sx_q = (pw > 0) ? im_sdiv128_i64((__int128)fit_w * IM_TR_ONE, pw) : IM_TR_ONE;
+            int64_t sy_q = (ph > 0) ? im_sdiv128_i64((__int128)fit_h * IM_TR_ONE, ph) : IM_TR_ONE;
+            if (node->path_stretch == 2) {
+                int64_t s_min = (pw > 0 && ph > 0) ? ((sx_q < sy_q) ? sx_q : sy_q) : ((pw > 0) ? sx_q : sy_q);
+                sy_q = s_min;
+            } else if (node->path_stretch == 3) {
+                int64_t s_max = (pw > 0 && ph > 0) ? ((sx_q > sy_q) ? sx_q : sy_q) : ((pw > 0) ? sx_q : sy_q);
+                sy_q = s_max;
+            }
+            int64_t scaled_h = (int64_t)(((__int128)ph * sy_q) >> IM_TR_SHIFT);
+            g_top_dip = fit_t + ((fit_h - scaled_h) >> 1);
+            g_h_dip = scaled_h;
+        }
+    }
+    int64_t g_top_dev = (g_top_dip * (int64_t)sc) >> 16;
+    int64_t g_h_dev = (g_h_dip * (int64_t)sc) >> 16;
+
+    path_brush_shader_ctx fill_sh_ctx = { &sm->palette, fill_brush, h_dev, g_top_dev, g_h_dev, sc, use_group_opacity ? IM_ONE : eff_op };
+    path_brush_shader_ctx stroke_sh_ctx = { &sm->palette, stroke_brush, h_dev, g_top_dev, g_h_dev, sc, use_group_opacity ? IM_ONE : eff_op };
+    im_path_shader_fn fill_sh = (has_fill && fill_is_grad) ? path_theme_brush_shader : NULL;
+    im_path_shader_fn stroke_sh = (has_stroke && stroke_is_grad) ? path_theme_brush_shader : NULL;
+
     const im_transform *saved = surface->transform;
     surface->transform = &dev_tr;
-    ok = im_path_draw_stretched(surface, alloc, &pd, (im_rect){0, 0, (im_fixed)w, (im_fixed)h},
-                                node->path_stretch, has_fill ? fill_argb : 0u,
-                                has_stroke ? &st : NULL, has_stroke ? stroke_argb : 0u);
+    ok = im_path_draw_stretched_shaded(surface, alloc, &pd, (im_rect){0, 0, (im_fixed)w, (im_fixed)h},
+                                       node->path_stretch,
+                                       has_fill ? fill_argb : 0u, fill_sh, fill_sh ? &fill_sh_ctx : NULL,
+                                       has_stroke ? &st : NULL, has_stroke ? stroke_argb : 0u,
+                                       stroke_sh, stroke_sh ? &stroke_sh_ctx : NULL);
     surface->transform = saved;
 
     if (pushed_layer) {

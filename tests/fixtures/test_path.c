@@ -1620,6 +1620,70 @@ int im_main(void) {
         im_tree_destroy_subtree(&tree, root);
     }
 
+    /* 27. Compiled Path filled and stroked with multi-stop theme brush AccentButtonBorderBrush preserves spatial gradient. */
+    {
+        static const im_template_path_seg segs[10] = {
+            { IM_PATH_MOVE, FX(0), FX(0), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(48), FX(0), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(48), FX(32), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(0), FX(32), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_CLOSE, 0, 0, 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_MOVE, FX(3), FX(3), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(45), FX(3), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(45), FX(29), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(3), FX(29), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_CLOSE, 0, 0, 0, 0, 0, 0, 0, false, false }
+        };
+        static const im_template_element elems[3] = {
+            { IM_ELEM_GRID, "Root", -1, 0, 0 },
+            { IM_ELEM_PATH, "GradFill", 0, 0, 4 },
+            { IM_ELEM_PATH, "GradStroke", 0, 4, 5 }
+        };
+        static const im_template_prop props[9] = {
+            { "Width", { IM_TVAL_FIXED, FX(48), 0, 0, 0, NULL, NULL } },
+            { "Height", { IM_TVAL_FIXED, FX(32), 0, 0, 0, NULL, NULL } },
+            { "Fill", { IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBorderBrush, 0, 0, 0, NULL, NULL } },
+            { "Data", { IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL } },
+            { "Width", { IM_TVAL_FIXED, FX(48), 0, 0, 0, NULL, NULL } },
+            { "Height", { IM_TVAL_FIXED, FX(32), 0, 0, 0, NULL, NULL } },
+            { "Stroke", { IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBorderBrush, 0, 0, 0, NULL, NULL } },
+            { "StrokeThickness", { IM_TVAL_FIXED, FX(6), 0, 0, 0, NULL, NULL } },
+            { "Data", { IM_TVAL_PATH, 5, 5, 1, 0, NULL, NULL } }
+        };
+        static const im_template tpl = { "ThemeGradTest", "Control", 0, 0, 0, 3, 0, 0 };
+        im_template_tables tbl = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 10u, NULL, 0u };
+        im_palette light_pal = pal;
+        light_pal.theme = IM_LIGHT;
+
+        im_tree tree;
+        im_tree_init(&tree, alloc);
+        im_node *root = im_tree_instantiate_custom_template(&tree, &light_pal, &tpl, NULL, elems, props, "root");
+        im_node *pf = im_tree_find_by_name(root, "GradFill");
+        im_node *ps = im_tree_find_by_name(root, "GradStroke");
+        im_state_machine sm;
+        im_states_init_custom(&sm, &tpl, &tbl, &light_pal);
+        im_states_apply_to_tree(&sm, root, 0);
+        im_layout_run(&tree, root, FX(48), FX(32), IM_ONE);
+
+        uint32_t pix[48 * 32];
+        im_surface s = { pix, 48, 32, 48, light_pal, IM_ONE, NULL, NULL };
+
+        for (int i = 0; i < 48 * 32; i++) pix[i] = 0x00F3F3F3u;
+        CHECK(im_states_draw_path_node(&sm, pf, &s, alloc, NULL, 0), "draw AccentButtonBorderBrush filled Path");
+        int ft = (int)(pix[4 * 48 + 24] & 0xFFu);
+        int fb = (int)(pix[31 * 48 + 24] & 0xFFu);
+        CHECK(ft >= 240 && fb <= 155 && (ft - fb) >= 80,
+              "compiled Path Fill with AccentButtonBorderBrush varies spatially from light top to dark bottom");
+
+        for (int i = 0; i < 48 * 32; i++) pix[i] = 0x00F3F3F3u;
+        CHECK(im_states_draw_path_node(&sm, ps, &s, alloc, NULL, 0), "draw AccentButtonBorderBrush stroked Path");
+        int st_top = (int)(pix[3 * 48 + 24] & 0xFFu);
+        int st_bot = (int)(pix[31 * 48 + 24] & 0xFFu);
+        CHECK(st_top >= 240 && st_bot <= 155 && (st_top - st_bot) >= 80 && pix[16 * 48 + 24] == 0x00F3F3F3u,
+              "compiled Path Stroke with AccentButtonBorderBrush varies spatially from light top to dark bottom");
+        im_tree_destroy_subtree(&tree, root);
+    }
+
     if (g_failures > 0) {
         write_str(STD_ERROR_HANDLE, "test_path: FAILED\n");
         return 1;

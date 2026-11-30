@@ -145,3 +145,11 @@ bool im_path_stroke_shaded(im_surface *surface, im_allocator alloc, const im_pat
 bool im_path_draw_stretched(im_surface *surface, im_allocator alloc, const im_path_data *path,
                             im_rect dst_rect, int stretch_mode, uint32_t fill_argb,
                             const im_stroke_style *stroke_style, uint32_t stroke_argb);
+
+/* Draw a compiled path stretched into dst_rect with optional solid ARGB or local-space shader
+   callback for fill and stroke (used for multi-stop theme brushes on compiled Path nodes). */
+bool im_path_draw_stretched_shaded(im_surface *surface, im_allocator alloc, const im_path_data *path,
+                                   im_rect dst_rect, int stretch_mode,
+                                   uint32_t fill_argb, im_path_shader_fn fill_shader, void *fill_ctx,
+                                   const im_stroke_style *stroke_style, uint32_t stroke_argb,
+                                   im_path_shader_fn stroke_shader, void *stroke_ctx);

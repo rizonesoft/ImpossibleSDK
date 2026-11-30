@@ -7,7 +7,10 @@
 #include "button.h"
 #include "gradient.h"
 #include "layer.h"
+#include "layout.h"
 #include "path.h"
+#include "states.h"
+#include "tree.h"
 #include "accents.h"
 
 enum { MAX_W = 160, MAX_H = 128 };
@@ -223,6 +226,70 @@ static int emit_path_shots(HANDLE out) {
         rg.radius_y = (60 * IM_ONE + 50) / 100;
         im_gradient_fill_rect_radial(&s, (im_rect){8 * IM_ONE, 16 * IM_ONE, 56 * IM_ONE, 48 * IM_ONE}, sq, &rg);
         if (!write_all(out, buf, 64 * 64 * 4)) return 1;
+    }
+
+    /* 4 & 5. Compiled <Path> filled and stroked with multi-stop theme brush AccentButtonBorderBrush in Light theme
+       (zero application-side gradient drawing code: purely declarative compiled template -> im_states_draw_path_node). */
+    {
+        static const im_template_path_seg segs[10] = {
+            /* 0..4: filled 48x32 rect M0,0 L48,0 L48,32 L0,32 Z */
+            {IM_PATH_MOVE, 0, 0, 0, 0, 0, 0, 0, false, false},
+            {IM_PATH_LINE, 48 * IM_ONE, 0, 0, 0, 0, 0, 0, false, false},
+            {IM_PATH_LINE, 48 * IM_ONE, 32 * IM_ONE, 0, 0, 0, 0, 0, false, false},
+            {IM_PATH_LINE, 0, 32 * IM_ONE, 0, 0, 0, 0, 0, false, false},
+            {IM_PATH_CLOSE, 0, 0, 0, 0, 0, 0, 0, false, false},
+            /* 5..9: stroked 42x26 rect M3,3 L45,3 L45,29 L3,29 Z with StrokeThickness=6 (spans full [0,48]x[0,32]) */
+            {IM_PATH_MOVE, 3 * IM_ONE, 3 * IM_ONE, 0, 0, 0, 0, 0, false, false},
+            {IM_PATH_LINE, 45 * IM_ONE, 3 * IM_ONE, 0, 0, 0, 0, 0, false, false},
+            {IM_PATH_LINE, 45 * IM_ONE, 29 * IM_ONE, 0, 0, 0, 0, 0, false, false},
+            {IM_PATH_LINE, 3 * IM_ONE, 29 * IM_ONE, 0, 0, 0, 0, 0, false, false},
+            {IM_PATH_CLOSE, 0, 0, 0, 0, 0, 0, 0, false, false},
+        };
+        static const im_template_element elems[3] = {
+            {IM_ELEM_GRID, "Root", -1, 0, 0},
+            {IM_ELEM_PATH, "GradFillPath", 0, 0, 6},
+            {IM_ELEM_PATH, "GradStrokePath", 0, 6, 7},
+        };
+        static const im_template_prop props[13] = {
+            {"Width", {IM_TVAL_FIXED, 48 * IM_ONE, 0, 0, 0, NULL, NULL}},
+            {"Height", {IM_TVAL_FIXED, 32 * IM_ONE, 0, 0, 0, NULL, NULL}},
+            {"HorizontalAlignment", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
+            {"VerticalAlignment", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
+            {"Fill", {IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBorderBrush, 0, 0, 0, NULL, NULL}},
+            {"Data", {IM_TVAL_PATH, 0, 5, 1, 0, NULL, NULL}},
+            {"Width", {IM_TVAL_FIXED, 48 * IM_ONE, 0, 0, 0, NULL, NULL}},
+            {"Height", {IM_TVAL_FIXED, 32 * IM_ONE, 0, 0, 0, NULL, NULL}},
+            {"HorizontalAlignment", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
+            {"VerticalAlignment", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
+            {"Stroke", {IM_TVAL_BRUSH, IM_BRUSH_AccentButtonBorderBrush, 0, 0, 0, NULL, NULL}},
+            {"StrokeThickness", {IM_TVAL_FIXED, 6 * IM_ONE, 0, 0, 0, NULL, NULL}},
+            {"Data", {IM_TVAL_PATH, 5, 5, 1, 0, NULL, NULL}},
+        };
+        static const im_template tpl = {"ThemeGradPaths", "Control", 0, 0, 0, 3, 0, 0};
+        im_template_tables tbl = {NULL, elems, props, NULL, NULL, NULL, NULL, NULL, segs, 10u, NULL, 0u};
+        im_palette pal = {IM_LIGHT, {0}};
+        shot_arena_used = 0;
+        im_tree tree;
+        if (!im_tree_init(&tree, alloc)) return 1;
+        im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
+        if (!root) return 1;
+        im_state_machine sm;
+        im_states_init_custom(&sm, &tpl, &tbl, &pal);
+        im_states_apply_to_tree(&sm, root, 0);
+        im_layout_run(&tree, root, 64 * IM_ONE, 64 * IM_ONE, IM_ONE);
+        im_node *pf = im_tree_find_by_name(root, "GradFillPath");
+        im_node *ps = im_tree_find_by_name(root, "GradStrokePath");
+        if (!pf || !ps) return 1;
+
+        for (int i = 0; i < 64 * 64; i++) buf[i] = 0x00F3F3F3u;
+        im_surface s = {buf, 64, 64, 64, pal, IM_ONE, NULL, NULL};
+        if (!im_states_draw_path_node(&sm, pf, &s, alloc, NULL, 0)) return 1;
+        if (!write_all(out, buf, 64 * 64 * 4)) return 1;
+
+        for (int i = 0; i < 64 * 64; i++) buf[i] = 0x00F3F3F3u;
+        if (!im_states_draw_path_node(&sm, ps, &s, alloc, NULL, 0)) return 1;
+        if (!write_all(out, buf, 64 * 64 * 4)) return 1;
+        im_tree_destroy_subtree(&tree, root);
     }
     return 0;
 }

@@ -654,7 +654,7 @@ public partial class App : Application
             }
             case "Background":
             {
-                var brush = ParseBrush(caseId, prop, val);
+                var brush = ParseBrush(caseId, prop, val, el.RequestedTheme);
                 if (el is Border bBg) bBg.Background = brush;
                 else if (el is Control cBg) cBg.Background = brush;
                 else if (el is Panel pBg) pBg.Background = brush;
@@ -664,7 +664,7 @@ public partial class App : Application
             }
             case "Foreground":
             {
-                var brush = ParseBrush(caseId, prop, val);
+                var brush = ParseBrush(caseId, prop, val, el.RequestedTheme);
                 if (el is Control cFg) cFg.Foreground = brush;
                 else if (el is TextBlock tFg) tFg.Foreground = brush;
                 else if (el is IconElement iFg) iFg.Foreground = brush;
@@ -899,7 +899,7 @@ public partial class App : Application
                     converted = (scaleFactor == 1.0) ? th : new Thickness(th.Left * scaleFactor, th.Top * scaleFactor, th.Right * scaleFactor, th.Bottom * scaleFactor);
                 }
                 else if (pt == typeof(CornerRadius)) converted = ParseCornerRadius(caseId, prop, val);
-                else if (pt == typeof(Brush)) converted = ParseBrush(caseId, prop, val);
+                else if (pt == typeof(Brush)) converted = ParseBrush(caseId, prop, val, el.RequestedTheme);
                 else if (pt == typeof(FontFamily)) converted = new FontFamily(val.GetString() ?? "");
                 else throw new InvalidOperationException($"{caseId}.{prop}: unsupported property type '{propInfo.PropertyType.Name}' on {el.GetType().Name}");
                 propInfo.SetValue(el, converted);
@@ -917,7 +917,34 @@ public partial class App : Application
         throw new InvalidOperationException($"{caseId}.{prop}: expected [x, y] point array");
     }
 
-    private static Brush ParseBrush(string caseId, string prop, JsonElement val)
+    private static Brush? ResolveThemeBrushInDict(ResourceDictionary dict, string themeKey, string key)
+    {
+        if (dict.ThemeDictionaries != null)
+        {
+            if (dict.ThemeDictionaries.TryGetValue(themeKey, out object? tdObj) && tdObj is ResourceDictionary td &&
+                td.TryGetValue(key, out object? v) && v is Brush b)
+            {
+                return b;
+            }
+            if (themeKey == "Dark" && dict.ThemeDictionaries.TryGetValue("Default", out object? defObj) &&
+                defObj is ResourceDictionary defTd && defTd.TryGetValue(key, out object? dv) && dv is Brush db)
+            {
+                return db;
+            }
+        }
+        if (dict.MergedDictionaries != null)
+        {
+            for (int i = dict.MergedDictionaries.Count - 1; i >= 0; i--)
+            {
+                var found = ResolveThemeBrushInDict(dict.MergedDictionaries[i], themeKey, key);
+                if (found != null) return found;
+            }
+        }
+        if (dict.TryGetValue(key, out object? top) && top is Brush tb) return tb;
+        return null;
+    }
+
+    private static Brush ParseBrush(string caseId, string prop, JsonElement val, ElementTheme theme)
     {
         if (val.ValueKind == JsonValueKind.String)
         {
@@ -926,6 +953,17 @@ public partial class App : Application
         if (val.ValueKind == JsonValueKind.Object)
         {
             string kind = val.TryGetProperty("kind", out var kEl) ? (kEl.GetString() ?? "") : "";
+            if (kind == "ThemeResource")
+            {
+                string key = val.GetProperty("key").GetString() ?? "";
+                string themeKey = theme == ElementTheme.Light ? "Light" : "Dark";
+                var resolved = ResolveThemeBrushInDict(Current.Resources, themeKey, key);
+                if (resolved == null)
+                {
+                    throw new InvalidOperationException($"{caseId}.{prop}: ThemeResource brush '{key}' not found for theme '{themeKey}'");
+                }
+                return resolved;
+            }
             if (kind == "LinearGradient")
             {
                 var lg = new LinearGradientBrush();

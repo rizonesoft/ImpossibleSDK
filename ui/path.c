@@ -1759,12 +1759,15 @@ bool im_path_stroke_shaded(im_surface *surface, im_allocator alloc, const im_pat
     return stroke_path_impl(surface, alloc, path, style, 0xFFFFFFFFu, shader, shader_ctx);
 }
 
-bool im_path_draw_stretched(im_surface *surface, im_allocator alloc, const im_path_data *path,
-                            im_rect dst_rect, int stretch_mode, uint32_t fill_argb,
-                            const im_stroke_style *stroke_style, uint32_t stroke_argb) {
+bool im_path_draw_stretched_shaded(im_surface *surface, im_allocator alloc, const im_path_data *path,
+                                   im_rect dst_rect, int stretch_mode,
+                                   uint32_t fill_argb, im_path_shader_fn fill_shader, void *fill_ctx,
+                                   const im_stroke_style *stroke_style, uint32_t stroke_argb,
+                                   im_path_shader_fn stroke_shader, void *stroke_ctx) {
     if (!surface || !path || path->count == 0u) return true;
-    bool has_fill = ((fill_argb >> 24) != 0u);
-    bool has_stroke = (stroke_style && stroke_style->thickness > 0 && (stroke_argb >> 24) != 0u);
+    bool has_fill = (fill_shader != NULL) || ((fill_argb >> 24) != 0u);
+    bool has_stroke = (stroke_style && stroke_style->thickness > 0 &&
+                       ((stroke_shader != NULL) || ((stroke_argb >> 24) != 0u)));
     if (!has_fill && !has_stroke) return true;
     if (!alloc.alloc || !alloc.realloc || !alloc.free) return false;
     im_transform inv;
@@ -1842,8 +1845,8 @@ bool im_path_draw_stretched(im_surface *surface, im_allocator alloc, const im_pa
     }
 
     if (ok) {
-        if (has_fill) raster_plan_commit(surface, &fill_plan, fill_argb, NULL, NULL);
-        if (has_stroke) raster_plan_commit(surface, &stroke_plan, stroke_argb, NULL, NULL);
+        if (has_fill) raster_plan_commit(surface, &fill_plan, fill_argb, fill_shader, fill_ctx);
+        if (has_stroke) raster_plan_commit(surface, &stroke_plan, stroke_argb, stroke_shader, stroke_ctx);
     }
 
     raster_plan_destroy(&stroke_plan);
@@ -1851,4 +1854,12 @@ bool im_path_draw_stretched(im_surface *surface, im_allocator alloc, const im_pa
     subpaths_destroy(&stroke_sl);
     subpaths_destroy(&fill_sl);
     return ok;
+}
+
+bool im_path_draw_stretched(im_surface *surface, im_allocator alloc, const im_path_data *path,
+                            im_rect dst_rect, int stretch_mode, uint32_t fill_argb,
+                            const im_stroke_style *stroke_style, uint32_t stroke_argb) {
+    return im_path_draw_stretched_shaded(surface, alloc, path, dst_rect, stretch_mode,
+                                         fill_argb, NULL, NULL,
+                                         stroke_style, stroke_argb, NULL, NULL);
 }

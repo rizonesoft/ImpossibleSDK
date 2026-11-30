@@ -682,9 +682,12 @@ def parse_fixed(text, file, line):
     try:
         value = Fraction(text.strip()) * 65536
         whole = int(abs(value) + Fraction(1, 2))
-        return -whole if value < 0 else whole
+        res = -whole if value < 0 else whole
     except Exception as err:
         raise TemplateError(f"{file}:{line}: invalid fixed number {text!r}") from err
+    if res < -0x80000000 or res > 0x7FFFFFFF:
+        raise TemplateError(f"{file}:{line}: fixed-point value {text!r} out of signed 16.16 range")
+    return res
 
 
 def parse_duration_ms(text, file, line):
@@ -1999,6 +2002,41 @@ def validate_corpus_paths(root):
 
         parser = expat.ParserCreate(namespace_separator=" ")
 
+        def validate_path_data(val, ln, label):
+            if val.startswith("{"):
+                if not val.endswith("}"):
+                    raise TemplateError(f"{rel}:{ln}: malformed {label} markup extension {val!r}")
+                inner = val[1:-1].strip()
+                if not inner or "{" in inner or "}" in inner:
+                    raise TemplateError(f"{rel}:{ln}: malformed {label} markup extension {val!r}")
+                head = inner.split(None, 1)[0]
+                if head == "TemplateBinding":
+                    if len(inner.split()) != 2:
+                        raise TemplateError(f"{rel}:{ln}: malformed {label} TemplateBinding {val!r}")
+                elif head == "Binding":
+                    Compiler().parse_value(val, "Data", rel, ln)
+                else:
+                    raise TemplateError(f"{rel}:{ln}: unsupported {label} markup extension {val!r}")
+            else:
+                parse_path_markup(val, rel, ln)
+
+        def validate_path_stroke_attr(prop_name, val, ln):
+            if val.startswith("{"):
+                if not val.endswith("}"):
+                    raise TemplateError(f"{rel}:{ln}: malformed {prop_name} markup extension {val!r}")
+                inner = val[1:-1].strip()
+                if not inner or "{" in inner or "}" in inner:
+                    raise TemplateError(f"{rel}:{ln}: malformed {prop_name} markup extension {val!r}")
+                head = inner.split(None, 1)[0]
+                if head not in ("TemplateBinding", "Binding", "ThemeResource", "StaticResource"):
+                    raise TemplateError(f"{rel}:{ln}: unsupported {prop_name} markup extension {val!r}")
+                if head == "Binding":
+                    Compiler().parse_value(val, prop_name, rel, ln)
+            else:
+                Compiler().parse_value(val, prop_name, rel, ln)
+
+        stroke_attr_names = ("StrokeDashArray", "StrokeDashOffset", "StrokeStartLineCap", "StrokeEndLineCap", "StrokeDashCap")
+
         def start(tag, attrs):
             nonlocal checked
             if " " in tag:
@@ -2008,24 +2046,28 @@ def validate_corpus_paths(root):
             else:
                 el_local = tag
             byte_idx = parser.CurrentByteIndex
-            if el_local == "Path" and "Data" in attrs:
-                val = attrs["Data"].strip()
-                ln = attr_line(byte_idx, "Data")
-                if val.startswith("{"):
-                    if not (val.startswith("{TemplateBinding ") or val.startswith("{Binding ")):
-                        raise TemplateError(f"{rel}:{ln}: unsupported Path.Data markup extension {val!r}")
+            if el_local == "Path":
+                if "Data" in attrs:
+                    val = attrs["Data"].strip()
+                    ln = attr_line(byte_idx, "Data")
+                    validate_path_data(val, ln, "Path.Data")
+                    checked += 1
+                for sprop in stroke_attr_names:
+                    if sprop in attrs:
+                        validate_path_stroke_attr(sprop, attrs[sprop].strip(), attr_line(byte_idx, sprop))
+            elif el_local == "Setter" and "Value" in attrs:
+                target = attrs.get("Target", "").strip()
+                prop_attr = attrs.get("Property", "").strip()
+                if target.endswith(".Data"):
+                    val = attrs["Value"].strip()
+                    ln = attr_line(byte_idx, "Value")
+                    validate_path_data(val, ln, "Setter.Value Path.Data")
+                    checked += 1
                 else:
-                    parse_path_markup(val, rel, ln)
-                checked += 1
-            elif el_local == "Setter" and attrs.get("Target", "").strip().endswith(".Data") and "Value" in attrs:
-                val = attrs["Value"].strip()
-                ln = attr_line(byte_idx, "Value")
-                if val.startswith("{"):
-                    if not (val.startswith("{TemplateBinding ") or val.startswith("{Binding ")):
-                        raise TemplateError(f"{rel}:{ln}: unsupported Setter.Value Path.Data markup extension {val!r}")
-                else:
-                    parse_path_markup(val, rel, ln)
-                checked += 1
+                    for sprop in stroke_attr_names:
+                        if target.endswith("." + sprop) or prop_attr == sprop:
+                            validate_path_stroke_attr(sprop, attrs["Value"].strip(), attr_line(byte_idx, "Value"))
+                            break
 
         parser.StartElementHandler = start
         parser.Parse(raw, True)

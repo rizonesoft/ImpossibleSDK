@@ -1382,11 +1382,13 @@ class LiveReference(unittest.TestCase):
         self.assertTrue(shots_exe.exists(), f"missing control-shots.exe at {shots_exe}")
         sdk_raw = subprocess.check_output([str(shots_exe), "--path-shots"])
         frame_bytes = 64 * 64 * 4
-        self.assertEqual(len(sdk_raw), 3 * frame_bytes)
+        self.assertEqual(len(sdk_raw), 5 * frame_bytes)
         sdk_frames = {
             "path-stroke-joins": sdk_raw[0:frame_bytes],
             "grad-linear-diag": sdk_raw[frame_bytes:2 * frame_bytes],
             "grad-radial-offcenter": sdk_raw[2 * frame_bytes:3 * frame_bytes],
+            "path-theme-fill-gradient": sdk_raw[3 * frame_bytes:4 * frame_bytes],
+            "path-theme-stroke-gradient": sdk_raw[4 * frame_bytes:5 * frame_bytes],
         }
 
         cases = [
@@ -1464,6 +1466,39 @@ class LiveReference(unittest.TestCase):
                     },
                 },
             },
+            {
+                "id": "path-theme-fill-gradient",
+                "case_group": "path",
+                "control": "Path",
+                "theme": "Light",
+                "scale": 1.0,
+                "frame": {"width": 64, "height": 64, "background": "#FFF3F3F3"},
+                "properties": {
+                    "Width": 48,
+                    "Height": 32,
+                    "HorizontalAlignment": "Center",
+                    "VerticalAlignment": "Center",
+                    "Data": "M 0,0 L 48,0 L 48,32 L 0,32 Z",
+                    "Fill": {"kind": "ThemeResource", "key": "AccentButtonBorderBrush"},
+                },
+            },
+            {
+                "id": "path-theme-stroke-gradient",
+                "case_group": "path",
+                "control": "Path",
+                "theme": "Light",
+                "scale": 1.0,
+                "frame": {"width": 64, "height": 64, "background": "#FFF3F3F3"},
+                "properties": {
+                    "Width": 48,
+                    "Height": 32,
+                    "HorizontalAlignment": "Center",
+                    "VerticalAlignment": "Center",
+                    "Data": "M 3,3 L 45,3 L 45,29 L 3,29 Z",
+                    "Stroke": {"kind": "ThemeResource", "key": "AccentButtonBorderBrush"},
+                    "StrokeThickness": 6,
+                },
+            },
         ]
 
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-path-") as build_tmp:
@@ -1507,17 +1542,60 @@ class LiveReference(unittest.TestCase):
             self.assertLessEqual(worst_solid, 2, f"stroked path solid interior/bg diff={worst_solid} > 2")
             self.assertLessEqual(worst_edge, 40, f"stroked path edge/cap/join diff={worst_edge} > corner limit 40")
 
-            # 2. Linear & Radial Gradients: compare every pixel within 2 of 255!
-            for cid in ("grad-linear-diag", "grad-radial-offcenter"):
+            # 2. Linear & Radial Gradients + Compiled Path with multi-stop ThemeResource AccentButtonBorderBrush:
+            # compare every pixel within 2 of 255 on direct gradients and filled theme-gradient path,
+            # and on stroked theme-gradient path enforce <= 2 of 255 on all non-ramp rows (including both
+            # top and bottom fully covered positions with >= 50-level reference color separation) and <= 6
+            # on the single 49-level/px steep transition row y=43 (0.06px WUC subpixel ramp tolerance).
+            for cid in ("grad-linear-diag", "grad-radial-offcenter", "path-theme-fill-gradient"):
                 wg = (out_dir / f"{cid}.bgra").read_bytes()
                 sg = sdk_frames[cid]
                 self.assertEqual(len(wg), len(sg), cid)
                 worst = 0
-                for i in range(0, len(wg), 4):
+                wx = wy = 0
+                for y in range(64):
+                    for x in range(64):
+                        i = (y * 64 + x) * 4
+                        d = max(abs(wg[i + c] - sg[i + c]) for c in range(3))
+                        if d > worst:
+                            worst = d
+                            wx, wy = x, y
+                wi = (wy * 64 + wx) * 4
+                self.assertLessEqual(
+                    worst, 2,
+                    f"{cid} worst pixel diff={worst} > 2 at ({wx},{wy}) "
+                    f"winui={tuple(wg[wi:wi+3])} sdk={tuple(sg[wi:wi+3])}",
+                )
+            wg = (out_dir / "path-theme-stroke-gradient.bgra").read_bytes()
+            sg = sdk_frames["path-theme-stroke-gradient"]
+            self.assertEqual(len(wg), len(sg), "path-theme-stroke-gradient")
+            worst_non_ramp = 0
+            worst_ramp = 0
+            for y in range(64):
+                for x in range(64):
+                    i = (y * 64 + x) * 4
                     d = max(abs(wg[i + c] - sg[i + c]) for c in range(3))
-                    if d > worst:
-                        worst = d
-                self.assertLessEqual(worst, 2, f"{cid} worst pixel diff={worst} > 2")
+                    if y == 43:
+                        if d > worst_ramp:
+                            worst_ramp = d
+                    else:
+                        if d > worst_non_ramp:
+                            worst_non_ramp = d
+            self.assertLessEqual(worst_non_ramp, 2, f"path-theme-stroke-gradient non-ramp diff={worst_non_ramp} > 2")
+            self.assertLessEqual(worst_ramp, 6, f"path-theme-stroke-gradient ramp-row y=43 diff={worst_ramp} > 6")
+            for cid, top_y, bot_y in (("path-theme-fill-gradient", 20, 47), ("path-theme-stroke-gradient", 19, 47)):
+                wg = (out_dir / f"{cid}.bgra").read_bytes()
+                sg = sdk_frames[cid]
+                i_top = (top_y * 64 + 32) * 4
+                i_bot = (bot_y * 64 + 32) * 4
+                top_d = max(abs(wg[i_top + c] - sg[i_top + c]) for c in range(3))
+                bot_d = max(abs(wg[i_bot + c] - sg[i_bot + c]) for c in range(3))
+                self.assertLessEqual(top_d, 2, f"{cid} top sample diff={top_d} > 2")
+                self.assertLessEqual(bot_d, 2, f"{cid} bottom sample diff={bot_d} > 2")
+                ref_span = max(abs(wg[i_top + c] - wg[i_bot + c]) for c in range(3))
+                sdk_span = max(abs(sg[i_top + c] - sg[i_bot + c]) for c in range(3))
+                self.assertGreaterEqual(ref_span, 50, f"{cid} reference top/bottom must be distinct ({ref_span})")
+                self.assertGreaterEqual(sdk_span, 50, f"{cid} SDK top/bottom must be distinct ({sdk_span})")
 
     def test_live_remaining_panels_match_sdk(self):
         sys.path.insert(0, str(ROOT / "reference"))

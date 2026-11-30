@@ -3812,19 +3812,63 @@ class Drawing(unittest.TestCase):
             self.assertNotEqual(p_bs.returncode, 0)
             self.assertIn("bad_setter.xaml:11:", p_bs.stderr + p_bs.stdout)
 
-            # Refuse malformed StrokeDashArray, StrokeDashOffset, and StrokeDashCap (including bool literals) with file:line.
+            # Refuse malformed StrokeDashArray, StrokeDashOffset, and StrokeDashCap (including bool literals and
+            # signed 16.16 range overflows) with exact file:line.
             comp_bad = tpl_mod.Compiler()
             for prop, bad_val, ln_no in (
                 ("StrokeDashArray", "-1,2", 19),
                 ("StrokeDashArray", "True", 20),
-                ("StrokeDashOffset", "bogus", 21),
-                ("StrokeDashOffset", "True", 22),
-                ("StrokeDashCap", "BogusCap", 23),
-                ("StrokeDashCap", "True", 24),
+                ("StrokeDashArray", "65536,1", 21),
+                ("StrokeDashOffset", "bogus", 22),
+                ("StrokeDashOffset", "True", 23),
+                ("StrokeDashOffset", "65536", 24),
+                ("StrokeDashOffset", "-65536", 25),
+                ("StrokeDashCap", "BogusCap", 26),
+                ("StrokeDashCap", "True", 27),
             ):
                 with self.assertRaises(tpl_mod.TemplateError) as ctx_d:
                     comp_bad.parse_value(bad_val, prop, "dash.xaml", ln_no)
                 self.assertIn(f"dash.xaml:{ln_no}:", str(ctx_d.exception))
+
+            # Production validate_corpus_paths MUST refuse malformed out-of-target bindings and dash attributes
+            # (not only literal geometry) with exact file:line!
+            for tag_case, bad_xml, expect_line in (
+                (
+                    "malformed_binding",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{TemplateBinding Content" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "malformed_setter_binding",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Setter Target="Path.Data" Value="{TemplateBinding Content" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "malformed_out_of_target_dash",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="M0,0 L8,8"\n'
+                    '          StrokeDashArray="bogus" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    4,
+                ),
+            ):
+                fake_root = Path(td) / f"corpus_{tag_case}"
+                base_file = fake_root / tpl_mod.PIN["base"]
+                base_file.parent.mkdir(parents=True, exist_ok=True)
+                base_file.write_text(bad_xml, encoding="utf-8")
+                with self.assertRaises(tpl_mod.TemplateError, msg=tag_case) as ctx_c:
+                    tpl_mod.validate_corpus_paths(fake_root)
+                self.assertIn(f":{expect_line}:", str(ctx_c.exception), tag_case)
 
             # Compiler and runtime share one fixed-point representation (0.0000077 -> 1) and allow >16 dash entries.
             comp_ok = tpl_mod.Compiler()
