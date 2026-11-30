@@ -1366,19 +1366,43 @@ class Compiler:
                 return {"kind": "IM_TVAL_TEMPLATE_BINDING", "a": 0, "b": 0, "c": 0, "d": 0, "text": rest, "fallback": None}
 
             if head == "Binding":
-                # Split Binding arguments by top-level commas (respecting nested {...} braces).
+                # Split Binding arguments by top-level commas (respecting nested {}, [], () and quotes).
                 tokens = []
                 if rest:
                     cur = []
-                    depth = 0
+                    brace_depth = 0
+                    bracket_depth = 0
+                    paren_depth = 0
+                    quote = ""
                     for ch in rest:
+                        if quote:
+                            cur.append(ch)
+                            if ch == quote:
+                                quote = ""
+                            continue
+                        if ch in ("'", '"'):
+                            quote = ch
+                            cur.append(ch)
+                            continue
                         if ch == "{":
-                            depth += 1
+                            brace_depth += 1
                         elif ch == "}":
-                            depth -= 1
-                            if depth < 0:
+                            brace_depth -= 1
+                            if brace_depth < 0:
                                 raise TemplateError(f"{file}:{line}: unbalanced braces in Binding {text!r}")
-                        if ch == "," and depth == 0:
+                        elif ch == "[":
+                            bracket_depth += 1
+                        elif ch == "]":
+                            bracket_depth -= 1
+                            if bracket_depth < 0:
+                                raise TemplateError(f"{file}:{line}: unbalanced brackets in Binding {text!r}")
+                        elif ch == "(":
+                            paren_depth += 1
+                        elif ch == ")":
+                            paren_depth -= 1
+                            if paren_depth < 0:
+                                raise TemplateError(f"{file}:{line}: unbalanced parentheses in Binding {text!r}")
+                        if ch == "," and brace_depth == 0 and bracket_depth == 0 and paren_depth == 0:
                             tok = "".join(cur).strip()
                             if not tok:
                                 raise TemplateError(f"{file}:{line}: empty argument in Binding {text!r}")
@@ -1386,8 +1410,14 @@ class Compiler:
                             cur = []
                         else:
                             cur.append(ch)
-                    if depth != 0:
+                    if quote:
+                        raise TemplateError(f"{file}:{line}: unclosed quote in Binding {text!r}")
+                    if brace_depth != 0:
                         raise TemplateError(f"{file}:{line}: unbalanced braces in Binding {text!r}")
+                    if bracket_depth != 0:
+                        raise TemplateError(f"{file}:{line}: unbalanced brackets in Binding {text!r}")
+                    if paren_depth != 0:
+                        raise TemplateError(f"{file}:{line}: unbalanced parentheses in Binding {text!r}")
                     tok = "".join(cur).strip()
                     if not tok:
                         raise TemplateError(f"{file}:{line}: empty trailing argument in Binding {text!r}")
@@ -1397,11 +1427,15 @@ class Compiler:
                 mode_map = {"OneWay": "IM_BIND_ONE_WAY", "TwoWay": "IM_BIND_TWO_WAY", "OneTime": "IM_BIND_ONE_TIME"}
                 mode = "IM_BIND_ONE_WAY"
                 fallback = None
+                seen_params = set()
                 for tok in tokens:
                     if "=" in tok:
                         k, v = [x.strip() for x in tok.split("=", 1)]
                         if k == "Converter":
                             raise TemplateError(f"{file}:{line}: unsupported converter {v!r} in Binding")
+                        if k in seen_params or (k == "Path" and path is not None):
+                            raise TemplateError(f"{file}:{line}: duplicate Binding parameter {k!r}")
+                        seen_params.add(k)
                         if k == "Mode":
                             if v not in mode_map:
                                 raise TemplateError(f"{file}:{line}: unknown binding mode {v!r}")

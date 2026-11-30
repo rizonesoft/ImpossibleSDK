@@ -3960,6 +3960,42 @@ class Drawing(unittest.TestCase):
                     3,
                 ),
                 (
+                    "binding_duplicate_path_malformed_first",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding Path=Bad[, Path=Content}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "binding_duplicate_path_valid_both",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding Path=First, Path=Second}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "binding_positional_plus_path",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding First, Path=Second}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "binding_duplicate_mode",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding Path=Content, Mode=OneWay, Mode=TwoWay}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
                     "quoted_gt_before_bad_attr_line",
                     '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
                     '  <Path Tag="Data=fake>"\n'
@@ -4005,12 +4041,13 @@ class Drawing(unittest.TestCase):
                 '  <Style TargetType="CheckBox">\n'
                 '    <Path Data="{Binding Path=Content, RelativeSource={RelativeSource TemplatedParent}}" />\n'
                 '    <Path Data="{Binding Path=Items[0].Name}" />\n'
+                '    <Path Data="{Binding Path=Items[0,1]}" />\n'
                 '    <Path Data="{Binding Path=(Canvas.Left)}" />\n'
                 '  </Style>\n'
                 '</ResourceDictionary>\n',
                 encoding="utf-8",
             )
-            self.assertEqual(tpl_mod.validate_corpus_paths(nested_root), 3)
+            self.assertEqual(tpl_mod.validate_corpus_paths(nested_root), 4)
 
             # Verify live-golden theme-brush <Path> header tests/fixtures/path_theme_shots.h matches
             # tools/winui/templates.py compilation of tests/fixtures/path_theme_shots.xaml byte-for-byte.
