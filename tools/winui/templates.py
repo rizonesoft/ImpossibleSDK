@@ -76,6 +76,10 @@ ELEMENT_KINDS = {
     "ItemsWrapGrid": "IM_ELEM_ITEMS_WRAP_GRID",
 }
 
+_XAML_PROP_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$")
+_XAML_BIND_PATH_RE = re.compile(r"^[A-Za-z0-9_.()\[\]]+$")
+_XAML_RESKEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*$")
+
 # Property-element wrapper tags accepted inside element subtrees.
 PROP_ELEMENT_TAGS = {
     "Border.Clip",
@@ -1272,12 +1276,19 @@ class Compiler:
             return {"kind": "IM_TVAL_NULL", "a": 0, "b": 0, "c": 0, "d": 0, "text": None, "fallback": None}
 
         # Check markup extensions
-        if text.startswith("{") and text.endswith("}"):
+        if text.startswith("{") and not text.startswith("{}"):
+            if not text.endswith("}"):
+                raise TemplateError(f"{file}:{line}: unclosed markup extension {text!r}")
             inner = text[1:-1].strip()
-            head = inner.split(None, 1)[0]
-            rest = inner[len(head):].strip()
+            if not inner:
+                raise TemplateError(f"{file}:{line}: empty markup extension {text!r}")
+            parts = inner.split(None, 1)
+            head = parts[0]
+            rest = parts[1].strip() if len(parts) > 1 else ""
 
             if head == "TemplateBinding":
+                if not rest or not _XAML_PROP_RE.match(rest):
+                    raise TemplateError(f"{file}:{line}: malformed TemplateBinding {text!r}")
                 if rest not in KNOWN_PROPS:
                     raise TemplateError(f"{file}:{line}: unknown property {rest!r} in TemplateBinding")
                 return {"kind": "IM_TVAL_TEMPLATE_BINDING", "a": 0, "b": 0, "c": 0, "d": 0, "text": rest, "fallback": None}
@@ -1292,6 +1303,8 @@ class Compiler:
                         depth += 1
                     elif ch == "}":
                         depth -= 1
+                        if depth < 0:
+                            raise TemplateError(f"{file}:{line}: unbalanced braces in Binding {text!r}")
                     if ch == "," and depth == 0:
                         tok = "".join(cur).strip()
                         if tok:
@@ -1299,6 +1312,8 @@ class Compiler:
                         cur = []
                     else:
                         cur.append(ch)
+                if depth != 0:
+                    raise TemplateError(f"{file}:{line}: unbalanced braces in Binding {text!r}")
                 if cur:
                     tok = "".join(cur).strip()
                     if tok:
@@ -1334,10 +1349,14 @@ class Compiler:
                             path = tok
                         else:
                             raise TemplateError(f"{file}:{line}: unexpected Binding token {tok!r}")
+                if path is not None and not _XAML_BIND_PATH_RE.match(path):
+                    raise TemplateError(f"{file}:{line}: malformed Binding path {path!r}")
                 return {"kind": "IM_TVAL_BINDING", "a": 0, "b": 0, "c": 0, "d": 0, "source": source, "mode": mode, "text": path or "", "fallback": fallback}
 
             if head in ("ThemeResource", "StaticResource"):
                 key = rest.removeprefix("ResourceKey=").strip()
+                if not key or not _XAML_RESKEY_RE.match(key):
+                    raise TemplateError(f"{file}:{line}: malformed {head} {text!r}")
                 if key in self.local_resources:
                     return {"kind": "IM_TVAL_NESTED_TEMPLATE", "a": self.local_resources[key], "b": 0, "c": 0, "d": 0, "text": key, "fallback": None}
                 if key in self.brushes:
@@ -2002,36 +2021,39 @@ def validate_corpus_paths(root):
 
         parser = expat.ParserCreate(namespace_separator=" ")
 
+        def validate_markup_ext(val, prop_name, ln, label, allow_resources):
+            if val == "{x:Null}":
+                Compiler().parse_value(val, prop_name, rel, ln)
+                return
+            if not val.endswith("}"):
+                raise TemplateError(f"{rel}:{ln}: malformed {label} markup extension {val!r}")
+            inner = val[1:-1].strip()
+            if not inner:
+                raise TemplateError(f"{rel}:{ln}: malformed {label} markup extension {val!r}")
+            parts = inner.split(None, 1)
+            head = parts[0]
+            rest = parts[1].strip() if len(parts) > 1 else ""
+            if head == "TemplateBinding":
+                if not rest or not _XAML_PROP_RE.match(rest):
+                    raise TemplateError(f"{rel}:{ln}: malformed {label} TemplateBinding {val!r}")
+            elif head == "Binding":
+                Compiler().parse_value(val, prop_name, rel, ln)
+            elif allow_resources and head in ("ThemeResource", "StaticResource"):
+                key = rest.removeprefix("ResourceKey=").strip()
+                if not key or not _XAML_RESKEY_RE.match(key):
+                    raise TemplateError(f"{rel}:{ln}: malformed {label} {head} {val!r}")
+            else:
+                raise TemplateError(f"{rel}:{ln}: unsupported {label} markup extension {val!r}")
+
         def validate_path_data(val, ln, label):
             if val.startswith("{"):
-                if not val.endswith("}"):
-                    raise TemplateError(f"{rel}:{ln}: malformed {label} markup extension {val!r}")
-                inner = val[1:-1].strip()
-                if not inner or "{" in inner or "}" in inner:
-                    raise TemplateError(f"{rel}:{ln}: malformed {label} markup extension {val!r}")
-                head = inner.split(None, 1)[0]
-                if head == "TemplateBinding":
-                    if len(inner.split()) != 2:
-                        raise TemplateError(f"{rel}:{ln}: malformed {label} TemplateBinding {val!r}")
-                elif head == "Binding":
-                    Compiler().parse_value(val, "Data", rel, ln)
-                else:
-                    raise TemplateError(f"{rel}:{ln}: unsupported {label} markup extension {val!r}")
+                validate_markup_ext(val, "Data", ln, label, allow_resources=False)
             else:
                 parse_path_markup(val, rel, ln)
 
         def validate_path_stroke_attr(prop_name, val, ln):
             if val.startswith("{"):
-                if not val.endswith("}"):
-                    raise TemplateError(f"{rel}:{ln}: malformed {prop_name} markup extension {val!r}")
-                inner = val[1:-1].strip()
-                if not inner or "{" in inner or "}" in inner:
-                    raise TemplateError(f"{rel}:{ln}: malformed {prop_name} markup extension {val!r}")
-                head = inner.split(None, 1)[0]
-                if head not in ("TemplateBinding", "Binding", "ThemeResource", "StaticResource"):
-                    raise TemplateError(f"{rel}:{ln}: unsupported {prop_name} markup extension {val!r}")
-                if head == "Binding":
-                    Compiler().parse_value(val, prop_name, rel, ln)
+                validate_markup_ext(val, prop_name, ln, prop_name, allow_resources=True)
             else:
                 Compiler().parse_value(val, prop_name, rel, ln)
 
@@ -2205,6 +2227,125 @@ def emit(compiler):
             c.append(f"    {dv},\n")
         c.append(f"}};\n\nconst uint32_t im_template_dash_value_count = {len(compiler.dash_values)}u;\n")
     return {"template_data.h": "".join(h), "template_data.c": "".join(c)}
+
+
+def emit_static_tables(compiler, prefix, source_label):
+    """Emit self-contained static C template tables for a compiled XAML fixture."""
+    out = [
+        f"/* Generated by tools/winui/templates.py from {source_label}.\n"
+        "   Do not edit. */\n"
+        "#pragma once\n"
+        '#include "template.h"\n\n'
+    ]
+    out.append(f"static const im_template {prefix}_templates[{len(compiler.templates)}] = {{\n")
+    for t in compiler.templates:
+        out.append(f"    {{{c_str(t['key'])}, {c_str(t['target_type'])}, {t['style_setter_start']}, {t['style_setter_count']}, {t['elem_start']}, {t['elem_count']}, {t['group_start']}, {t['group_count']}}},\n")
+    out.append("};\n")
+    setters_sym = "NULL"
+    if compiler.style_setters:
+        setters_sym = f"{prefix}_setters"
+        out.append(f"\nstatic const im_template_setter {setters_sym}[] = {{\n")
+        for s in compiler.style_setters:
+            out.append(f"    {{{c_str(s['target'])}, {c_str(s['property'])}, {format_val_c(s['value'])}}},\n")
+        out.append("};\n")
+    elems_sym = "NULL"
+    if compiler.elements:
+        elems_sym = f"{prefix}_elements"
+        out.append(f"\nstatic const im_template_element {elems_sym}[] = {{\n")
+        for e in compiler.elements:
+            out.append(f"    {{{e['kind']}, {c_str(e['name'])}, {e['parent']}, {e['prop_start']}, {e['prop_count']}}},\n")
+        out.append("};\n")
+    props_sym = "NULL"
+    if compiler.props:
+        props_sym = f"{prefix}_props"
+        out.append(f"\nstatic const im_template_prop {props_sym}[] = {{\n")
+        for p in compiler.props:
+            out.append(f"    {{{c_str(p['name'])}, {format_val_c(p['value'])}}},\n")
+        out.append("};\n")
+    groups_sym = "NULL"
+    if compiler.groups:
+        groups_sym = f"{prefix}_groups"
+        out.append(f"\nstatic const im_template_group {groups_sym}[] = {{\n")
+        for g in compiler.groups:
+            out.append(f"    {{{c_str(g['name'])}, {g['state_start']}, {g['state_count']}, {g['trans_start']}, {g['trans_count']}}},\n")
+        out.append("};\n")
+    states_sym = "NULL"
+    if compiler.states:
+        states_sym = f"{prefix}_states"
+        out.append(f"\nstatic const im_template_state {states_sym}[] = {{\n")
+        for st in compiler.states:
+            out.append(f"    {{{c_str(st['name'])}, {st['setter_start']}, {st['setter_count']}, {st['anim_start']}, {st['anim_count']}}},\n")
+        out.append("};\n")
+    trans_sym = "NULL"
+    if compiler.transitions:
+        trans_sym = f"{prefix}_transitions"
+        out.append(f"\nstatic const im_template_transition {trans_sym}[] = {{\n")
+        for tr in compiler.transitions:
+            out.append(f"    {{{c_str(tr['from_state'])}, {c_str(tr['to_state'])}, {tr['duration_ms']}, {tr['anim_start']}, {tr['anim_count']}}},\n")
+        out.append("};\n")
+    anims_sym = "NULL"
+    if compiler.anims:
+        anims_sym = f"{prefix}_anims"
+        out.append(f"\nstatic const im_template_anim {anims_sym}[] = {{\n")
+        for a in compiler.anims:
+            hf = "true" if a["has_from"] else "false"
+            hfy = "true" if a["has_from_y"] else "false"
+            ht = "true" if a["has_to"] else "false"
+            out.append(f"    {{{a['kind']}, {c_str(a['target_name'])}, {c_str(a['target_property'])}, {a['duration_ms']}, {a['direction']}, {hf}, {hfy}, {ht}, {format_val_c(a['from'])}, {format_val_c(a['from_y'])}, {format_val_c(a['to'])}, {a['kf_start']}, {a['kf_count']}}},\n")
+        out.append("};\n")
+    kf_sym = "NULL"
+    if compiler.keyframes:
+        kf_sym = f"{prefix}_keyframes"
+        out.append(f"\nstatic const im_template_keyframe {kf_sym}[] = {{\n")
+        for kf in compiler.keyframes:
+            sp = ", ".join(str(x) for x in kf["spline"])
+            out.append(f"    {{{kf['kind']}, {kf['key_time_ms']}, {format_val_c(kf['value'])}, {{{sp}}}}},\n")
+        out.append("};\n")
+    segs_sym = "NULL"
+    if compiler.path_segs:
+        segs_sym = f"{prefix}_path_segs"
+        out.append(f"\nstatic const im_template_path_seg {segs_sym}[] = {{\n")
+        for ps in compiler.path_segs:
+            la = "true" if ps["large_arc"] else "false"
+            sw = "true" if ps["sweep"] else "false"
+            out.append(f"    {{{ps['cmd']}, {ps['x1']}, {ps['y1']}, {ps['x2']}, {ps['y2']}, {ps['x3']}, {ps['y3']}, {ps['angle_deg']}, {la}, {sw}}},\n")
+        out.append("};\n")
+    dash_sym = "NULL"
+    if compiler.dash_values:
+        dash_sym = f"{prefix}_dash_values"
+        out.append(f"\nstatic const im_fixed {dash_sym}[] = {{\n")
+        for dv in compiler.dash_values:
+            out.append(f"    {dv},\n")
+        out.append("};\n")
+    out.append(
+        f"\nstatic const im_template_tables {prefix}_tables = {{\n"
+        f"    {setters_sym}, {elems_sym}, {props_sym}, {groups_sym}, {states_sym}, {trans_sym}, {anims_sym}, {kf_sym},\n"
+        f"    {segs_sym}, {len(compiler.path_segs)}u, {dash_sym}, {len(compiler.dash_values)}u,\n"
+        "};\n"
+    )
+    return "".join(out)
+
+
+def compile_fixture_header(xaml_path, prefix, brushes, values=None, res_dict=None, source_label=None):
+    """Compile a standalone XAML fixture file and return its static C template tables header."""
+    path = Path(xaml_path).resolve()
+    label = source_label or str(path.relative_to(ROOT)).replace("\\", "/")
+    doc = parse_xaml(path.read_text(encoding="utf-8"), label)
+    comp = Compiler(res_dict=res_dict, brushes=brushes, values=values or {})
+    if doc.tag == "Style":
+        comp.compile_style(doc)
+    elif doc.tag == "ResourceDictionary":
+        doc.visit()
+        doc.take("Ignorable")
+        for child in doc.children:
+            if child.tag == "Style":
+                comp.compile_style(child)
+            else:
+                raise TemplateError(f"{child.file}:{child.line}: unknown element {child.tag!r} in ResourceDictionary")
+    else:
+        raise TemplateError(f"{doc.file}:{doc.line}: unknown root element {doc.tag!r}")
+    verify_fully_consumed(doc)
+    return emit_static_tables(comp, prefix, label)
 
 
 def format_listing(compiler):

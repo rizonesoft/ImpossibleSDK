@@ -3831,13 +3831,58 @@ class Drawing(unittest.TestCase):
                 self.assertIn(f"dash.xaml:{ln_no}:", str(ctx_d.exception))
 
             # Production validate_corpus_paths MUST refuse malformed out-of-target bindings and dash attributes
-            # (not only literal geometry) with exact file:line!
+            # (not only literal geometry) with exact file:line, AND accept valid nested RelativeSource bindings.
             for tag_case, bad_xml, expect_line in (
                 (
                     "malformed_binding",
                     '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
                     '  <Style TargetType="CheckBox">\n'
                     '    <Path Data="{TemplateBinding Content" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "missing_template_binding_arg",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="M0,0 L8,8" StrokeDashArray="{TemplateBinding}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "invalid_template_binding_ident",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{TemplateBinding !!!}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "missing_theme_resource_key",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="M0,0 L8,8" StrokeDashArray="{ThemeResource}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "invalid_theme_resource_key",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="M0,0 L8,8" StrokeDashArray="{ThemeResource !!!}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
+                    "unbalanced_nested_binding",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding Path=Content, RelativeSource={RelativeSource TemplatedParent}" />\n'
                     '  </Style>\n'
                     '</ResourceDictionary>\n',
                     3,
@@ -3869,6 +3914,37 @@ class Drawing(unittest.TestCase):
                 with self.assertRaises(tpl_mod.TemplateError, msg=tag_case) as ctx_c:
                     tpl_mod.validate_corpus_paths(fake_root)
                 self.assertIn(f":{expect_line}:", str(ctx_c.exception), tag_case)
+
+            # Nested RelativeSource TemplatedParent binding MUST be accepted by validate_corpus_paths.
+            nested_root = Path(td) / "corpus_valid_nested_binding"
+            nested_base = nested_root / tpl_mod.PIN["base"]
+            nested_base.parent.mkdir(parents=True, exist_ok=True)
+            nested_base.write_text(
+                '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                '  <Style TargetType="CheckBox">\n'
+                '    <Path Data="{Binding Path=Content, RelativeSource={RelativeSource TemplatedParent}}" />\n'
+                '  </Style>\n'
+                '</ResourceDictionary>\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(tpl_mod.validate_corpus_paths(nested_root), 1)
+
+            # Verify live-golden theme-brush <Path> header tests/fixtures/path_theme_shots.h matches
+            # tools/winui/templates.py compilation of tests/fixtures/path_theme_shots.xaml byte-for-byte.
+            theme_hdr_text = (ROOT / "ui" / "theme_data.h").read_text(encoding="utf-8")
+            theme_brushes = set(re.findall(r"\bIM_BRUSH_([A-Za-z0-9_]+)\b", theme_hdr_text))
+            compiled_shots_h = tpl_mod.compile_fixture_header(
+                ROOT / "tests" / "fixtures" / "path_theme_shots.xaml",
+                "path_theme_shots",
+                brushes=theme_brushes,
+            )
+            committed_shots_h = (ROOT / "tests" / "fixtures" / "path_theme_shots.h").read_text(encoding="utf-8")
+            self.assertEqual(
+                committed_shots_h,
+                compiled_shots_h,
+                "tests/fixtures/path_theme_shots.h drifted from tools/winui/templates.py compilation of path_theme_shots.xaml",
+            )
+            self.assertIn("IM_BRUSH_AccentButtonBorderBrush", committed_shots_h)
 
             # Compiler and runtime share one fixed-point representation (0.0000077 -> 1) and allow >16 dash entries.
             comp_ok = tpl_mod.Compiler()
