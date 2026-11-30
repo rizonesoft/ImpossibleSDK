@@ -88,6 +88,116 @@ class ImportCheck(unittest.TestCase):
             self.assertEqual(check_imports.problems(bytes(data), 0), [words])
 
 
+@unittest.skipUnless(os.name == "nt", "a file held against another open needs a Windows disk")
+class HeldFiles(unittest.TestCase):
+    """A file another program holds or locks for a moment is waited out for up to 2 s from the first refusal."""
+
+    OK, EXISTS, MISSING, FAILED = 0, 1, 2, 4
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.file = self.folder / "f.txt"
+        self.file.write_bytes(b"old bytes")
+
+    def held(self, op, hold_ms, payload=None, path=None):
+        r = subprocess.run([str(BUILD / "held-file.exe"), op, str(path or self.file), str(hold_ms), *([payload] if payload is not None else [])],
+                           capture_output=True, timeout=60)
+        self.assertEqual(r.returncode, 0, r)
+        result, ms, released, digest = map(int, r.stdout.split())
+        return result, ms, released, digest
+
+    @staticmethod
+    def fnv(data):
+        h = 14695981039346656037
+        for b in data:
+            h = ((h ^ b) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
+        return h
+
+    def no_part(self):
+        self.assertEqual([p.name for p in self.folder.iterdir() if p.name.endswith(".part")], [])
+
+    def test_a_short_hold_is_waited_out(self):
+        result, ms, _, digest = self.held("read", 500)
+        self.assertEqual((result, digest), (self.OK, self.fnv(b"old bytes")))
+        self.assertGreaterEqual(ms, 450, "the read met the hold")
+        result, ms, _, _ = self.held("replace", 500, "new bytes")
+        self.assertEqual(result, self.OK)
+        self.assertGreaterEqual(ms, 450, "the write met the hold")
+        self.assertEqual(self.file.read_bytes(), b"new bytes")
+        self.no_part()
+
+    def test_a_long_hold_fails_after_the_wait_and_keeps_the_file(self):
+        for op in ("read", "replace"):
+            with self.subTest(op=op):
+                result, ms, released, _ = self.held(op, 3000, "new bytes" if op == "replace" else None)
+                self.assertEqual((result, released), (self.FAILED, 0), "failed while still held")
+                self.assertGreaterEqual(ms, 2000)
+                self.assertLessEqual(ms, 2500)
+                self.assertEqual(self.file.read_bytes(), b"old bytes")
+                self.no_part()
+        self.assertEqual(self.held("replace", 0, "new bytes")[0], self.OK, "a retry after the release succeeds")
+        self.assertEqual(self.file.read_bytes(), b"new bytes")
+
+    def test_a_locked_range_is_waited_out_and_read_whole(self):
+        import msvcrt
+        import threading
+        data = bytes(range(256)) * 4096  # 1 MiB, so the lock is past the first part a read takes
+        self.file.write_bytes(data)
+        for hold, want in ((1.0, self.OK), (None, self.FAILED)):
+            with self.subTest(hold=hold):
+                fd = os.open(self.file, os.O_RDWR | os.O_BINARY)
+                try:
+                    os.lseek(fd, 600_000, 0)
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 4096)
+                    timer = None
+                    if hold:
+                        def unlock():
+                            os.lseek(fd, 600_000, 0)
+                            msvcrt.locking(fd, msvcrt.LK_UNLCK, 4096)
+                        timer = threading.Timer(hold, unlock)
+                        timer.start()
+                    result, ms, _, digest = self.held("read", 0)
+                    if timer:
+                        timer.join()
+                    else:
+                        os.lseek(fd, 600_000, 0)
+                        msvcrt.locking(fd, msvcrt.LK_UNLCK, 4096)
+                finally:
+                    os.close(fd)
+                self.assertEqual(result, want)
+                if want == self.OK:
+                    self.assertEqual(digest, self.fnv(data), "every byte once, in order")
+                    self.assertGreaterEqual(ms, 500, "the read met the lock")
+                else:
+                    self.assertGreaterEqual(ms, 2000)
+                    self.assertLessEqual(ms, 2500)
+
+    def test_what_is_no_hold_is_answered_at_once(self):
+        free = self.folder / "free.txt"
+        self.assertEqual(self.held("create", 0, "first", path=free)[0], self.OK)
+        result, ms, _, _ = self.held("create", 0, "second", path=free)
+        self.assertEqual(result, self.EXISTS)
+        self.assertLess(ms, 100)
+        self.assertEqual(free.read_bytes(), b"first", "the winner is kept")
+        result, ms, _, _ = self.held("create", 3000, "third")  # a taken name, even held, is no hold
+        self.assertEqual(result, self.EXISTS)
+        self.assertLess(ms, 100)
+        self.no_part()
+        missing = self.held("read", 0, path=self.folder / "missing.txt")
+        self.assertEqual(missing[0], self.MISSING)
+        self.assertLess(missing[1], 50)
+        os.chmod(self.file, 0o444)  # read-only: replacing it is access denied, which a permission also gives
+        self.addCleanup(os.chmod, self.file, 0o666)
+        result, ms, _, _ = self.held("replace", 0, "new bytes")
+        self.assertEqual(result, self.FAILED)
+        self.assertGreaterEqual(ms, 2000)
+        self.assertLessEqual(ms, 2500)
+        self.assertEqual(self.file.read_bytes(), b"old bytes")
+        self.no_part()
+
+
 @unittest.skipUnless(ON_WINDOWS, "needs Windows, directly or through WSL")
 class Samples(unittest.TestCase):
     def run_sample(self, name, *arguments):

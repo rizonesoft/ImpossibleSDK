@@ -12,20 +12,42 @@ static im_result why(DWORD error) {
     }
 }
 
-/* A file another program is just renaming or scanning is briefly refused. */
-static bool passing(int attempt, DWORD error) {
-    if (attempt >= 50 || (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED && error != ERROR_LOCK_VIOLATION)) return false;
-    Sleep(4);
-    return true;
+/* Milliseconds of a monotonic clock, split so the product cannot overflow. */
+static uint64_t ms_now(void) {
+    LARGE_INTEGER count, frequency;
+    QueryPerformanceCounter(&count), QueryPerformanceFrequency(&frequency);
+    uint64_t c = (uint64_t)count.QuadPart, f = (uint64_t)frequency.QuadPart;
+    return c / f * 1000u + c % f * 1000u / f;
 }
 
-static im_result take_all(HANDLE file, size_t most, char **data, size_t *length) {
+/* A file another program is just renaming, scanning or locking is refused for a moment: each operation waits that out,
+   4 ms apart, for up to 2 s from its first refusal, so how long it waits does not depend on how long a Sleep takes on
+   a busy host. A wait that ran out while asleep gets no further try. Each operation zeroes its own wait. */
+enum { WAIT_MS = 2000 };
+typedef struct {
+    bool started;
+    uint64_t first; /* ms_now() of the first refusal */
+} wait_for;
+
+static bool passing(wait_for *wait, DWORD error) {
+    if (error != ERROR_SHARING_VIOLATION && error != ERROR_ACCESS_DENIED && error != ERROR_LOCK_VIOLATION) return false;
+    if (!wait->started) wait->started = true, wait->first = ms_now();
+    if (ms_now() - wait->first >= WAIT_MS) return false;
+    Sleep(4);
+    return ms_now() - wait->first < WAIT_MS;
+}
+
+/* Reads to the end. A read refused by another program's lock on a range is tried again at the same place (a refused
+   ReadFile moves nothing), within the operation's wait. */
+static im_result take_all(HANDLE file, size_t most, char **data, size_t *length, wait_for *wait) {
     im_text text = {0};
     char part[4096];
     DWORD got = 0;
     for (;;) {
         if (!ReadFile(file, part, sizeof part, &got, NULL)) {
-            if (GetLastError() == ERROR_BROKEN_PIPE) break;
+            DWORD error = GetLastError();
+            if (error == ERROR_BROKEN_PIPE) break;
+            if (error == ERROR_LOCK_VIOLATION && passing(wait, error)) continue;
             im_text_free(&text);
             return IM_FAILED;
         }
@@ -52,13 +74,14 @@ im_result im_read(const char *path, size_t most, char **data, size_t *length) {
     if (!wide) return IM_FAILED;
     HANDLE file;
     DWORD error = 0;
-    for (int attempt = 0;; attempt++) {
+    wait_for wait = {0};
+    for (;;) {
         file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
         if (file != INVALID_HANDLE_VALUE) break;
         error = GetLastError();
-        if (!passing(attempt, error)) break;
+        if (!passing(&wait, error)) break;
     }
-    im_result result = file == INVALID_HANDLE_VALUE ? why(error) : take_all(file, most, data, length);
+    im_result result = file == INVALID_HANDLE_VALUE ? why(error) : take_all(file, most, data, length, &wait);
     im_free(wide);
     if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
     return result;
@@ -67,7 +90,8 @@ im_result im_read(const char *path, size_t most, char **data, size_t *length) {
 im_result im_read_input(size_t most, char **data, size_t *length) {
     HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
     if (!in || in == INVALID_HANDLE_VALUE) return IM_FAILED;
-    return take_all(in, most, data, length);
+    wait_for wait = {0};
+    return take_all(in, most, data, length, &wait);
 }
 
 im_result im_write(const char *path, const void *data, size_t length, bool replace, const char *unique) {
@@ -92,14 +116,14 @@ im_result im_write(const char *path, const void *data, size_t length, bool repla
     good = good && FlushFileBuffers(file);
     CloseHandle(file);
     if (good) {
-        for (int attempt = 0;; attempt++) {
+        for (wait_for wait = {0};;) {
             if (MoveFileExW(from, to, MOVEFILE_WRITE_THROUGH | (replace ? MOVEFILE_REPLACE_EXISTING : 0))) {
                 result = IM_OK;
                 break;
             }
             DWORD error = GetLastError();
             result = !replace && GetFileAttributesW(to) != INVALID_FILE_ATTRIBUTES ? IM_EXISTS : why(error);
-            if (result == IM_EXISTS || !passing(attempt, error)) break;
+            if (result == IM_EXISTS || !passing(&wait, error)) break; /* a taken name is no hold: answered at once */
         }
     }
     if (result != IM_OK) DeleteFileW(from);
