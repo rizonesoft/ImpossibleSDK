@@ -123,15 +123,58 @@ class Site(unittest.TestCase):
         self.refused("IM_MOST has no comment above it")
 
     def test_cplusplus_guards_preserve_base_header_docs(self):
+        import html as html_mod
+        import re
+
         with tempfile.TemporaryDirectory() as folder:
             out = Path(folder)
             done = self.build("--out", str(out))
             self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
-            html = (out / "docs/api-base.html").read_text(encoding="utf-8")
-            self.assertEqual(html.count('id="memcpy"'), 1, "memcpy should appear exactly once in api-base.html")
-            self.assertIn("restrict", html)
-            self.assertIn("Copies between places that may overlap.", html)
-            self.assertNotIn('extern "C"', html)
+            page = (out / "docs/api-base.html").read_text(encoding="utf-8")
+            self.assertEqual(page.count('id="memcpy"'), 1, "memcpy should appear exactly once in api-base.html")
+            sec_m = re.search(r'<section class="fn"><h2 id="memcpy">.*?</section>', page, re.S)
+            self.assertIsNotNone(sec_m, "missing memcpy section in api-base.html")
+            sec_html = sec_m.group(0)
+            pre_m = re.search(r"<pre[^>]*>(.*?)</pre>", sec_html, re.S)
+            self.assertIsNotNone(pre_m, "missing code block in memcpy section")
+            code_text = html_mod.unescape(re.sub(r"<[^>]+>", "", pre_m.group(1)))
+            self.assertIn("void *memcpy(void *restrict to, const void *restrict from, size_t bytes);", code_text)
+            self.assertNotIn('extern "C"', code_text)
+            self.assertNotIn("#endif", code_text)
+            self.assertRegex(
+                sec_html,
+                r"<p><code>memmove</code>\s*:\s*Copies between places that may overlap\.</p>",
+            )
+
+        # Labeled closing directive (#endif /* __cplusplus */) and nested #if inside the C #else branch
+        # must preserve every declaration and never leak stray #endif lines into the rendered code.
+        self.change(
+            "include/impossible/base.h",
+            '#ifdef __cplusplus\nextern "C" {\n#endif',
+            '#ifdef __cplusplus\nextern "C" {\n#endif /* __cplusplus */',
+        )
+        self.change(
+            "include/impossible/base.h",
+            "#else\nvoid *memcpy(void *restrict to, const void *restrict from, size_t bytes);\n#endif",
+            "#else\n#if defined(__clang__)\nvoid *memcpy(void *restrict to, const void *restrict from, size_t bytes);\n#endif\n#endif /* __cplusplus */",
+        )
+        with tempfile.TemporaryDirectory() as folder2:
+            out2 = Path(folder2)
+            done2 = self.build("--out", str(out2))
+            self.assertEqual(done2.returncode, 0, done2.stderr + done2.stdout)
+            page2 = (out2 / "docs/api-base.html").read_text(encoding="utf-8")
+            sec_m2 = re.search(r'<section class="fn"><h2 id="memcpy">.*?</section>', page2, re.S)
+            self.assertIsNotNone(sec_m2)
+            pre_m2 = re.search(r"<pre[^>]*>(.*?)</pre>", sec_m2.group(0), re.S)
+            self.assertIsNotNone(pre_m2)
+            code_text2 = html_mod.unescape(re.sub(r"<[^>]+>", "", pre_m2.group(1)))
+            self.assertIn("void *memcpy(void *restrict to, const void *restrict from, size_t bytes);", code_text2)
+            self.assertNotIn("#endif", code_text2)
+            self.assertNotIn("#if", code_text2)
+            self.assertRegex(
+                sec_m2.group(0),
+                r"<p><code>memmove</code>\s*:\s*Copies between places that may overlap\.</p>",
+            )
 
     def test_indented_code_is_refused(self):
         self.change("docs/guide/adding.md", "## What does a change need?", "Text.\n\n    int wrong code\n\n## What does a change need?")

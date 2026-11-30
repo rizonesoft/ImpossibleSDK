@@ -386,74 +386,134 @@ class PortableParts(unittest.TestCase):
 
     @staticmethod
     def _discover_exported_headers(repo_root):
-        """Return sorted repository-relative POSIX paths for all public and part headers."""
+        """Return sorted repository-relative POSIX paths for all public and part headers (recursively)."""
         manifest = json.loads((repo_root / "parts.json").read_text(encoding="utf-8"))
         dirs = [repo_root / "include/impossible"] + [repo_root / p["folder"] for p in manifest["parts"]]
         headers = []
         for d in dirs:
             if d.is_dir():
-                for h in sorted(d.glob("*.h")):
-                    headers.append(h.relative_to(repo_root).as_posix())
+                for dirpath, dirnames, filenames in os.walk(d, followlinks=False):
+                    dirnames[:] = [dn for dn in sorted(dirnames) if not dn.startswith(".")]
+                    dp = Path(dirpath)
+                    for fn in sorted(filenames):
+                        if fn.endswith(".h"):
+                            headers.append((dp / fn).relative_to(repo_root).as_posix())
         return sorted(set(headers))
 
     @staticmethod
-    def _check_header_extern_c_guard(path):
-        """Verify every declaration in path is inside a balanced #ifdef __cplusplus extern "C" block,
-        with no #include inside the block."""
+    def _consumer_include_for(rel_header, manifest):
+        """Return the consumer-facing #include spelling for a discovered header path."""
+        if rel_header.startswith("include/"):
+            return f"<{rel_header[len('include/'):]}>"
+        for p in manifest["parts"]:
+            prefix = p["folder"].rstrip("/") + "/"
+            if rel_header.startswith(prefix):
+                return f'"{rel_header[len(prefix):]}"'
+        raise ValueError(f"header {rel_header!r} is not under include/ or any manifest part folder")
+
+    @staticmethod
+    def _check_header_extern_c_guard(clang, inc_flags, header_path, inc_spelling):
+        """Verify using the real target C++23 preprocessor that every declaration in header_path
+        falls inside an active extern \"C\" { ... } block for this target, with no #include inside it."""
         import re
-        raw = path.read_text(encoding="utf-8")
-        # Strip C/C++ comments while keeping newlines so line structure stays intact.
+
+        # 1. Raw-source check: no #include inside an extern "C" block.
+        raw = header_path.read_text(encoding="utf-8")
         no_comments = re.sub(
             r"/\*.*?\*/|//[^\n]*",
             lambda m: "\n" * m.group(0).count("\n"),
             raw,
             flags=re.S,
         )
-        lines = no_comments.splitlines()
-        in_extern_c = False
+        raw_in_extern = False
+        raw_lines = no_comments.splitlines()
+        i = 0
+        while i < len(raw_lines):
+            s = raw_lines[i].strip()
+            if (
+                not raw_in_extern
+                and s == "#ifdef __cplusplus"
+                and i + 2 < len(raw_lines)
+                and raw_lines[i + 1].strip() == 'extern "C" {'
+                and raw_lines[i + 2].strip().startswith("#endif")
+            ):
+                raw_in_extern = True
+                i += 3
+                continue
+            if (
+                raw_in_extern
+                and s == "#ifdef __cplusplus"
+                and i + 2 < len(raw_lines)
+                and raw_lines[i + 1].strip() == "}"
+                and raw_lines[i + 2].strip().startswith("#endif")
+            ):
+                raw_in_extern = False
+                i += 3
+                continue
+            if raw_in_extern and s.startswith("#include"):
+                return False, f"{header_path.name}:{i + 1}: #include must not sit inside extern \"C\""
+            i += 1
+
+        # 2. Target C++23 preprocessor check: verify an active extern "C" { ... } block wraps every
+        #    declaration emitted by header_path itself (catches inactive #ifdef _MSC_VER guards and
+        #    types-only/data-only headers alike).
+        probe = f"#include {inc_spelling}\n"
+        pp = subprocess.run(
+            [
+                clang,
+                "--target=x86_64-w64-windows-gnu",
+                "-x", "c++",
+                "-std=c++23",
+                "-ffreestanding",
+                "-E",
+                *inc_flags,
+                "-",
+            ],
+            input=probe,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+        if pp.returncode != 0:
+            return False, f"{header_path.name}: preprocess failed: {pp.stderr.strip()}"
+
+        target_resolved = os.path.normcase(os.path.realpath(str(header_path)))
+        cur_is_target = False
+        brace_depth = 0
+        extern_c_depths = []
         saw_open = False
         saw_close = False
-        i = 0
-        while i < len(lines):
-            s = lines[i].strip()
-            if (
-                not in_extern_c
-                and s == "#ifdef __cplusplus"
-                and i + 2 < len(lines)
-                and lines[i + 1].strip() == 'extern "C" {'
-                and lines[i + 2].strip() == "#endif"
-            ):
-                in_extern_c = True
+
+        for line in pp.stdout.splitlines():
+            m = re.match(r'^#\s+\d+\s+"([^"]+)"', line)
+            if m:
+                inc_file = m.group(1)
+                if inc_file.startswith("<"):
+                    cur_is_target = False
+                else:
+                    cur_is_target = os.path.normcase(os.path.realpath(inc_file)) == target_resolved
+                continue
+            s = line.strip()
+            if not s or s.startswith("#"):
+                continue
+            if not cur_is_target:
+                continue
+            if re.fullmatch(r'extern\s+"C"\s*\{', s):
+                brace_depth += 1
+                extern_c_depths.append(brace_depth)
                 saw_open = True
-                i += 3
                 continue
-            if (
-                in_extern_c
-                and s == "#ifdef __cplusplus"
-                and i + 2 < len(lines)
-                and lines[i + 1].strip() == "}"
-                and lines[i + 2].strip() == "#endif"
-            ):
-                in_extern_c = False
+            if s == "}" and extern_c_depths and brace_depth == extern_c_depths[-1]:
+                extern_c_depths.pop()
+                brace_depth -= 1
                 saw_close = True
-                i += 3
                 continue
-            if not s:
-                i += 1
-                continue
-            if s.startswith("#include"):
-                if in_extern_c:
-                    return False, f"{path.name}:{i + 1}: #include must not sit inside extern \"C\""
-                i += 1
-                continue
-            if s.startswith("#"):
-                i += 1
-                continue
-            if not in_extern_c:
-                return False, f"{path.name}:{i + 1}: declaration outside extern \"C\" guard: {s}"
-            i += 1
-        if not (saw_open and saw_close) or in_extern_c:
-            return False, f"{path.name}: missing or unbalanced extern \"C\" guard"
+            if not extern_c_depths:
+                return False, f"{header_path.name}: active declaration outside extern \"C\" for target: {s}"
+            brace_depth += s.count("{") - s.count("}")
+
+        if not (saw_open and saw_close) or extern_c_depths:
+            return False, f"{header_path.name}: missing or unbalanced active extern \"C\" guard for target"
         return True, ""
 
     def test_public_and_part_headers_compile_as_cxx23_with_extern_c_guards(self):
@@ -461,26 +521,35 @@ class PortableParts(unittest.TestCase):
 
         clang = str(LLVM / f"clang{EXE}")
         llvm_nm = str(LLVM / f"llvm-nm{EXE}")
+        manifest = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
         headers = self._discover_exported_headers(ROOT)
         self.assertGreaterEqual(len(headers), 43, f"expected all exported headers, got {headers}")
 
-        # 1. Fixture tests/fixtures/header_cxx.cpp must explicitly include every exported header.
+        # 1. Fixture tests/fixtures/header_cxx.cpp must actively include every exported header
+        #    using consumer-facing include paths (no -I{ROOT}; commenting out any include fails).
         fixture = ROOT / "tests/fixtures/header_cxx.cpp"
         self.assertTrue(fixture.is_file(), f"missing {fixture}")
-        fixture_text = fixture.read_text(encoding="utf-8")
-        included = []
-        for h in headers:
-            expected_inc = (
-                f'#include <{h[len("include/"):]}>' if h.startswith("include/") else f'#include "{h}"'
-            )
-            self.assertIn(expected_inc, fixture_text, f"{fixture} is missing {expected_inc}")
-            included.append(h)
-        self.assertEqual(included, headers)
+        fixture_raw = fixture.read_text(encoding="utf-8")
+        fixture_no_comments = re.sub(
+            r"/\*.*?\*/|//[^\n]*",
+            lambda m: "\n" * m.group(0).count("\n"),
+            fixture_raw,
+            flags=re.S,
+        )
+        active_includes = sorted(
+            m.group(1)
+            for m in re.finditer(r'^\s*#\s*include\s+(<[^>]+>|"[^"]+")', fixture_no_comments, re.M)
+        )
+        expected_includes = sorted(self._consumer_include_for(h, manifest) for h in headers)
+        self.assertEqual(
+            active_includes,
+            expected_includes,
+            f"{fixture} active includes drifted from exported header inventory ({len(headers)} headers)",
+        )
 
-        manifest = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
+        # Published consumer include paths only (matches cmake/ImpossibleSDK.cmake, never -I{ROOT}).
         inc_flags = [
             f"-I{ROOT / 'include'}",
-            f"-I{ROOT}",
             *(f"-I{ROOT / p['folder']}" for p in manifest["parts"]),
         ]
 
@@ -508,14 +577,11 @@ class PortableParts(unittest.TestCase):
             self.assertIn("im_free", undef_syms, f"im_free must have unmangled C linkage; got {undef_syms}")
             self.assertFalse(any("im_alloc" in s and s != "im_alloc" for s in undef_syms), f"mangled im_alloc found: {undef_syms}")
 
-            # 3. Standalone freestanding C++23 compile of every exported header + independent guard check.
-            for idx, h in enumerate(headers):
-                ok, reason = self._check_header_extern_c_guard(ROOT / h)
+            # 3. Standalone freestanding C++23 syntax-only compile from stdin + target preprocessor guard check.
+            for h in headers:
+                inc_spelling = self._consumer_include_for(h, manifest)
+                ok, reason = self._check_header_extern_c_guard(clang, inc_flags, ROOT / h, inc_spelling)
                 self.assertTrue(ok, f"{h}: {reason}")
-                tu = tmp_path / f"single_{idx}.cpp"
-                sobj = tmp_path / f"single_{idx}.o"
-                inc_line = f'#include <{h[len("include/"):]}>' if h.startswith("include/") else f'#include "{h}"'
-                tu.write_text(f"{inc_line}\nint im_single_header_ok(void) {{ return 0; }}\n", encoding="utf-8")
                 sres = subprocess.run(
                     [
                         clang,
@@ -524,33 +590,40 @@ class PortableParts(unittest.TestCase):
                         "-std=c++23",
                         "-ffreestanding",
                         "-Wall", "-Wextra", "-Werror",
+                        "-fsyntax-only",
                         *inc_flags,
-                        "-c", str(tu),
-                        "-o", str(sobj),
+                        "-",
                     ],
+                    input=f"#include {inc_spelling}\nint im_single_header_ok(void) {{ return 0; }}\n",
                     capture_output=True,
                     text=True,
                     timeout=120,
                 )
                 self.assertEqual(sres.returncode, 0, f"standalone C++23 compile failed for {h}:\n{sres.stderr}")
 
-            # 4. Negative mutation tests in a scratch copy:
+            # 4. Negative mutation tests in a minimal scratch tree (never copytree over the repo,
+            #    so external directory symlinks cannot be followed).
             scratch = tmp_path / "scratch"
-            shutil.copytree(ROOT / "include", scratch / "include")
-            shutil.copytree(ROOT / "ui", scratch / "ui")
-            shutil.copytree(ROOT / "parts", scratch / "parts")
-            shutil.copy2(ROOT / "parts.json", scratch / "parts.json")
+            for rel_f in (
+                "parts.json",
+                "include/impossible/base.h",
+                "include/impossible/file.h",
+                "ui/theme_data.h",
+                "ui/template.h",
+                "ui/template_data.h",
+            ):
+                dst = scratch / rel_f
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / rel_f, dst)
+            scratch_inc = [f"-I{scratch / 'include'}", f"-I{scratch / 'ui'}"]
 
             # (a) Removing extern "C" from include/impossible/base.h breaks unmangled im_alloc in llvm-nm.
             base_h = scratch / "include/impossible/base.h"
             orig_base = base_h.read_text(encoding="utf-8")
-            mut_base = re.sub(r'#ifdef __cplusplus\n(?:extern "C" \{|\})\n#endif\n?', "", orig_base)
-            base_h.write_text(mut_base, encoding="utf-8")
-            ok_b, _ = self._check_header_extern_c_guard(base_h)
+            base_h.write_text(re.sub(r'#ifdef __cplusplus\n(?:extern "C" \{|\})\n#endif\n?', "", orig_base), encoding="utf-8")
+            ok_b, _ = self._check_header_extern_c_guard(clang, scratch_inc, base_h, "<impossible/base.h>")
             self.assertFalse(ok_b, "removing extern \"C\" from base.h must fail guard check")
-            probe_tu = tmp_path / "mut_base.cpp"
             probe_obj = tmp_path / "mut_base.o"
-            probe_tu.write_text("#include <impossible/base.h>\nvoid *f(size_t n) { return im_alloc(n); }\n", encoding="utf-8")
             mres = subprocess.run(
                 [
                     clang,
@@ -559,9 +632,10 @@ class PortableParts(unittest.TestCase):
                     "-std=c++23",
                     "-Wall", "-Wextra", "-Werror",
                     f"-I{scratch / 'include'}",
-                    "-c", str(probe_tu),
+                    "-c", "-",
                     "-o", str(probe_obj),
                 ],
+                input="#include <impossible/base.h>\nvoid *f(size_t n) { return im_alloc(n); }\n",
                 capture_output=True,
                 text=True,
                 timeout=120,
@@ -572,22 +646,40 @@ class PortableParts(unittest.TestCase):
             self.assertNotIn("im_alloc", mut_syms, f"unguarded base.h should mangle im_alloc, got {mut_syms}")
             base_h.write_text(orig_base, encoding="utf-8")
 
-            # (b) Removing extern "C" from a data-only (ui/theme_data.h) or types-only (ui/template.h)
-            # header while leaving base.h intact must fail the independent per-header guard check.
-            for rel_mut in ("ui/theme_data.h", "ui/template.h"):
+            # (b) Inactive guard (#ifdef _MSC_VER around extern "C") on file.h must fail target guard check.
+            file_h = scratch / "include/impossible/file.h"
+            orig_file = file_h.read_text(encoding="utf-8")
+            file_h.write_text(
+                orig_file.replace(
+                    '#ifdef __cplusplus\nextern "C" {\n#endif',
+                    '#ifdef _MSC_VER\n#ifdef __cplusplus\nextern "C" {\n#endif\n#endif',
+                ).replace(
+                    "#ifdef __cplusplus\n}\n#endif",
+                    "#ifdef _MSC_VER\n#ifdef __cplusplus\n}\n#endif\n#endif",
+                ),
+                encoding="utf-8",
+            )
+            ok_msc, _ = self._check_header_extern_c_guard(clang, scratch_inc, file_h, "<impossible/file.h>")
+            self.assertFalse(ok_msc, "inactive #ifdef _MSC_VER extern \"C\" guard must fail target guard check")
+            file_h.write_text(orig_file, encoding="utf-8")
+
+            # (c) Removing extern "C" from a data-only (ui/theme_data.h) or types-only (ui/template.h)
+            #     header while leaving base.h intact must fail the target guard check.
+            for rel_mut, sp_mut in (("ui/theme_data.h", '"theme_data.h"'), ("ui/template.h", '"template.h"')):
                 p_mut = scratch / rel_mut
                 orig_txt = p_mut.read_text(encoding="utf-8")
                 p_mut.write_text(re.sub(r'#ifdef __cplusplus\n(?:extern "C" \{|\})\n#endif\n?', "", orig_txt), encoding="utf-8")
-                ok_m, _ = self._check_header_extern_c_guard(p_mut)
+                ok_m, _ = self._check_header_extern_c_guard(clang, scratch_inc, p_mut, sp_mut)
                 self.assertFalse(ok_m, f"removing extern \"C\" from {rel_mut} must fail guard check")
                 p_mut.write_text(orig_txt, encoding="utf-8")
 
-            # (c) Adding an unguarded header to an exported part directory must be discovered and fail.
-            extra_h = scratch / "ui/unguarded_probe.h"
+            # (d) Adding an unguarded header in a nested subdirectory beneath ui/ must be discovered and fail.
+            extra_h = scratch / "ui/widgets/unguarded_probe.h"
+            extra_h.parent.mkdir(parents=True, exist_ok=True)
             extra_h.write_text("#pragma once\nvoid im_unguarded_probe(void);\n", encoding="utf-8")
-            self.assertIn("ui/unguarded_probe.h", self._discover_exported_headers(scratch))
-            ok_e, _ = self._check_header_extern_c_guard(extra_h)
-            self.assertFalse(ok_e, "new unguarded header in ui/ must fail guard check")
+            self.assertIn("ui/widgets/unguarded_probe.h", self._discover_exported_headers(scratch))
+            ok_e, _ = self._check_header_extern_c_guard(clang, scratch_inc, extra_h, '"widgets/unguarded_probe.h"')
+            self.assertFalse(ok_e, "new unguarded nested header in ui/widgets/ must fail guard check")
 
 
 @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")

@@ -72,7 +72,16 @@ def read(clang, root, path, includes):
     header = Header(path, sentence(first[0]))
     at = text[: first.end()].count("\n") + 1
     comment, start, group = "", None, []
-    skip_endif = 0
+    cond_stack = []
+
+    def directive_kind(raw_line):
+        clean = re.sub(r"/\*.*?\*/|//[^\n]*", "", raw_line).strip()
+        if not clean.startswith("#"):
+            return None, ""
+        parts = clean[1:].strip().split(None, 1)
+        if not parts:
+            return None, ""
+        return parts[0], (parts[1].strip() if len(parts) > 1 else "")
 
     def close():
         nonlocal comment, start, group
@@ -98,25 +107,36 @@ def read(clang, root, path, includes):
     while at < len(lines):
         line = lines[at]
         stripped = line.strip()
-        if stripped == "#ifdef __cplusplus":
-            nested = 0
-            at += 1
-            while at < len(lines):
-                s = lines[at].strip()
-                if s.startswith("#if"):
-                    nested += 1
-                elif s == "#else" and nested == 0:
-                    skip_endif += 1
-                    break
-                elif s == "#endif":
-                    if nested == 0:
-                        break
-                    nested -= 1
+        dkind, darg = directive_kind(line)
+        skipping = "cplusplus_skip" in cond_stack
+        if dkind in ("ifdef", "ifndef", "if"):
+            is_cxx = (dkind == "ifdef" and darg == "__cplusplus") or (
+                dkind == "if" and re.fullmatch(r"defined\s*\(\s*__cplusplus\s*\)|defined\s+__cplusplus", darg) is not None
+            )
+            if is_cxx and not skipping:
+                cond_stack.append("cplusplus_skip")
                 at += 1
-            at += 1
-            continue
-        if stripped == "#endif" and skip_endif > 0:
-            skip_endif -= 1
+                continue
+            if skipping:
+                cond_stack.append("other_skip")
+                at += 1
+                continue
+            cond_stack.append("other_emit" if start is not None else "other_skip")
+        elif dkind == "else":
+            if cond_stack and cond_stack[-1] == "cplusplus_skip":
+                cond_stack[-1] = "cplusplus_else"
+                at += 1
+                continue
+            if skipping or (cond_stack and cond_stack[-1] == "other_skip"):
+                at += 1
+                continue
+        elif dkind == "endif":
+            if cond_stack:
+                top = cond_stack.pop()
+                if top in ("cplusplus_skip", "cplusplus_else", "other_skip") or skipping:
+                    at += 1
+                    continue
+        elif skipping:
             at += 1
             continue
         if not stripped and depth == 0:
