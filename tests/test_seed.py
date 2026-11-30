@@ -188,7 +188,9 @@ class HeldFiles(unittest.TestCase):
                 self.assertLessEqual(ms, 4000, "no gross overrun; FileWait proves no try after 2 s")
                 self.assertEqual(self.file.read_bytes(), b"old bytes")
                 self.no_part()
-        self.assertEqual(self.held("replace", 0, "new bytes")[0], self.OK, "a retry after the release succeeds")
+        result, _, _, digest = self.held("read", 0)
+        self.assertEqual((result, digest), (self.OK, self.fnv(b"old bytes")), "a read retried after the release succeeds")
+        self.assertEqual(self.held("replace", 0, "new bytes")[0], self.OK, "a write retried after the release succeeds")
         self.assertEqual(self.file.read_bytes(), b"new bytes")
 
     def test_a_locked_range_is_waited_out_and_read_whole(self):
@@ -209,12 +211,17 @@ class HeldFiles(unittest.TestCase):
                 try:
                     os.lseek(fd, 600_000, 0)
                     msvcrt.locking(fd, msvcrt.LK_NBLCK, 4096)
+                    # FileWait proves the refused reads; here a real lock of another process is waited out end to end.
+                    # The reader is started first and the unlock timed from then, so it starts while the lock is there.
+                    reader = subprocess.Popen([str(BUILD / "held-file.exe"), "read", str(self.file), "0"], stdout=subprocess.PIPE,
+                                              stderr=subprocess.PIPE)
                     timer = threading.Timer(hold, unlock) if hold else None
                     if timer:
                         timer.start()
-                    # FileWait proves the refused reads; here a real lock of another process is waited out end to end.
                     try:
-                        result, ms, _, digest = self.held("read", 0)
+                        out, err = reader.communicate(timeout=60)
+                        self.assertEqual(reader.returncode, 0, err)
+                        result, ms, _, digest = map(int, out.split())
                     finally:
                         if timer:
                             timer.cancel()
