@@ -216,10 +216,19 @@ int im_main(void) {
             int64_t solid_out2 = solid_out * solid_out;
             int64_t out_lim2 = out_lim * out_lim;
 
+            /* Continuous centerline band: every quadrant-1 pixel within [inner + 0.5, outer - 0.5]
+               (which is non-empty even at thick=2, spanning [r-0.5, r+0.5]) must be heavily covered (>= 128). */
+            int64_t half_px = IM_ONE / 2;
+            int64_t band_in = inner + half_px;
+            int64_t band_out = (outer > half_px) ? (outer - half_px) : 0;
+            int64_t band_in2 = band_in * band_in;
+            int64_t band_out2 = band_out * band_out;
+
             /* Helper pass 0: real 90-degree quarter ring (must pass all checks).
-               At sz=33 (odd diameter) and sz=64 (even diameter), also run negative probes proving
-               truncated sweeps (15..75 deg, 0..60 deg), wrong radii (r-3, r+3), and overshoot (-10..110 deg) are caught! */
-            int probes = (sz == 33 || sz == 64) ? 6 : 1;
+               At sz=16 (2 px stroke), sz=33 (odd diameter), and sz=64 (even diameter), also run negative probes proving
+               truncated sweeps (15..75 deg, 0..60 deg), wrong radii (r-3, r+3), overshoot (-10..100 deg, sweep 110),
+               and a symmetric mid-arc gap (0..25 + 43..47 + 65..90 deg) are caught! */
+            int probes = (sz == 16 || sz == 33 || sz == 64) ? 7 : 1;
             for (int pr = 0; pr < probes; pr++) {
                 im_fixed pr_r = r;
                 im_fixed pr_a0 = 0, pr_sweep = FX(90);
@@ -227,20 +236,27 @@ int im_main(void) {
                 else if (pr == 2) { pr_a0 = 0; pr_sweep = FX(60); }       /* missing 90 deg end */
                 else if (pr == 3) { pr_r = r - FX(3); }                   /* wrong radius (too small) */
                 else if (pr == 4) { pr_r = r + FX(3); }                   /* wrong radius (too large) */
-                else if (pr == 5) { pr_a0 = FX(-10); pr_sweep = FX(110); } /* overshooting beyond 0..90 deg */
+                else if (pr == 5) { pr_a0 = FX(-10); pr_sweep = FX(110); } /* overshooting (-10..100 deg) beyond 0..90 */
 
                 for (int i = 0; i < dim * dim; i++) ring_pix[i] = 0x00000000u;
                 im_surface s = { ring_pix, dim, dim, dim, pal, IM_ONE, NULL, NULL };
 
                 im_path p;
                 im_path_init(&p, alloc, IM_FILL_NON_ZERO);
-                CHECK(im_path_arc_angles(&p, cx, cy, pr_r, pr_r, pr_a0, pr_sweep, true), "quarter arc angles");
+                if (pr == 6) {
+                    /* Symmetric broken arc hitting 0, 45, and 90 deg while leaving gaps at 25..43 and 47..65 deg. */
+                    CHECK(im_path_arc_angles(&p, cx, cy, r, r, 0, FX(25), true), "broken arc part 1");
+                    CHECK(im_path_arc_angles(&p, cx, cy, r, r, FX(43), FX(4), true), "broken arc part 2");
+                    CHECK(im_path_arc_angles(&p, cx, cy, r, r, FX(65), FX(25), true), "broken arc part 3");
+                } else {
+                    CHECK(im_path_arc_angles(&p, cx, cy, pr_r, pr_r, pr_a0, pr_sweep, true), "quarter arc angles");
+                }
                 im_stroke_style st = { thick, IM_CAP_FLAT, IM_CAP_FLAT, IM_CAP_FLAT, IM_JOIN_ROUND, FX(10), NULL, 0u, 0 };
                 im_path_data pd = im_path_view(&p);
                 CHECK(im_path_stroke_argb(&s, alloc, &pd, &st, 0xFFFFFFFFu), "stroke quarter ring");
                 im_path_destroy(&p);
 
-                int outside_quad = 0, hole_leak = 0, outer_leak = 0, solid_miss = 0, asym = 0;
+                int outside_quad = 0, hole_leak = 0, outer_leak = 0, solid_miss = 0, band_checked = 0, band_miss = 0, asym = 0;
                 for (int y = 0; y < dim; y++) {
                     int64_t dy = (int64_t)FX(y) + (IM_ONE / 2) - (int64_t)cy;
                     for (int x = 0; x < dim; x++) {
@@ -254,6 +270,11 @@ int im_main(void) {
                             int64_t d2 = dx * dx + dy * dy;
                             if (hole_lim > 0 && d2 < hole_lim2 && c > 0u) hole_leak++;
                             if (d2 > out_lim2 && c > 0u) outer_leak++;
+                            if (band_out > band_in && d2 >= band_in2 && d2 <= band_out2 &&
+                                dx >= half_px && dy >= half_px) {
+                                band_checked++;
+                                if (c < 128u) band_miss++;
+                            }
                             if (solid_out > solid_in && d2 > solid_in2 && d2 < solid_out2 &&
                                 dx >= margin && dy >= margin && c < 250u) {
                                 solid_miss++;
@@ -282,7 +303,7 @@ int im_main(void) {
                     }
                 }
                 bool ring_ok = (outside_quad == 0) && (hole_leak == 0) && (outer_leak == 0) &&
-                               (solid_miss == 0) && (asym == 0) &&
+                               (band_checked > 0) && (band_miss == 0) && (solid_miss == 0) && (asym == 0) &&
                                (end0 >= 128u) && (end90 >= 128u) && (mid45 >= 128u) &&
                                (pre0 <= 2u) && (pre90 <= 2u) && (pre0_far == 0u) && (pre90_far == 0u);
                 if (pr == 0) {
@@ -291,6 +312,8 @@ int im_main(void) {
                         write_str(STD_ERROR_HANDLE, " oq="); write_i64(STD_ERROR_HANDLE, outside_quad);
                         write_str(STD_ERROR_HANDLE, " hl="); write_i64(STD_ERROR_HANDLE, hole_leak);
                         write_str(STD_ERROR_HANDLE, " ol="); write_i64(STD_ERROR_HANDLE, outer_leak);
+                        write_str(STD_ERROR_HANDLE, " bc="); write_i64(STD_ERROR_HANDLE, band_checked);
+                        write_str(STD_ERROR_HANDLE, " bm="); write_i64(STD_ERROR_HANDLE, band_miss);
                         write_str(STD_ERROR_HANDLE, " sm="); write_i64(STD_ERROR_HANDLE, solid_miss);
                         write_str(STD_ERROR_HANDLE, " as="); write_i64(STD_ERROR_HANDLE, asym);
                         write_str(STD_ERROR_HANDLE, " e0="); write_i64(STD_ERROR_HANDLE, end0);
@@ -302,7 +325,7 @@ int im_main(void) {
                     }
                     CHECK(ring_ok, "quarter ring matches endpoints, radial band, and symmetry at every diameter 8..128");
                 } else {
-                    CHECK(!ring_ok, "quarter ring verifier rejects truncated sweep, overshoot, or wrong radius");
+                    CHECK(!ring_ok, "quarter ring verifier rejects truncated sweep, mid-arc gap, overshoot, or wrong radius");
                 }
             }
             checked_diameters++;
