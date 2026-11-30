@@ -45,7 +45,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 10 | §10 | Clips, opacity and layers | §1, §17 | [x] |
 | 11 | §11 | Transforms and pictures | §10 | [x] |
 | 12 | §12 | Shadows and materials | §8, §10 | [ ] |
-| 13 | §13 | Paths, arcs and gradients | §1, §17 | [ ] |
+| 13 | §13 | Paths, arcs and gradients | §1, §17 | [x] |
 | 14 | §14 | Theme, accent and contrast changes while running | §4, §8 | [ ] |
 | 15 | §15 | Theme transitions | §4, §11 | [ ] |
 | 16 | §16 | Remaining panels | §3 | [ ] |
@@ -408,6 +408,9 @@ Filled and stroked curves for check marks, rings, icons and charts of any kind, 
 - [x] Commit: `ui: paths, arcs and gradients`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-01 | §13 | dd8d5f932c6af4a1ac637b3b50651df130182e01
+> **Review:** `docs/reviews/d01-t01-s13.json`
 
 ## 14. Theme, accent and contrast changes while running
 

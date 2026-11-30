@@ -24,7 +24,7 @@ Sections: 26 | Checklist items: 142
 | [x]    | D01 T01 §10 | Clips, opacity and layers                        | windows-host                  | 5     |
 | [x]    | D01 T01 §11 | Transforms and pictures                          | windows-host                  | 6     |
 | [ ]    | D01 T01 §12 | Shadows and materials                            | windows-host, display-session | 6     |
-| [ ]    | D01 T01 §13 | Paths, arcs and gradients                        | windows-host                  | 6     |
+| [x]    | D01 T01 §13 | Paths, arcs and gradients                        | windows-host                  | 6     |
 | [ ]    | D01 T01 §14 | Theme, accent and contrast changes while running | windows-host, display-session | 6     |
 | [ ]    | D01 T01 §15 | Theme transitions                                | windows-host, display-session | 5     |
 | [ ]    | D01 T01 §16 | Remaining panels                                 | windows-host                  | 6     |
@@ -299,6 +299,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 19/237 verified sections, 29 ready to run now.
+Progress: 20/237 verified sections, 29 ready to run now.
 
 Checklist: 105/1799 items completed (includes Commit items).
