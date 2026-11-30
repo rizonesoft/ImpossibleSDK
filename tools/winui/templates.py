@@ -1366,13 +1366,13 @@ class Compiler:
                 return {"kind": "IM_TVAL_TEMPLATE_BINDING", "a": 0, "b": 0, "c": 0, "d": 0, "text": rest, "fallback": None}
 
             if head == "Binding":
-                # Split Binding arguments by top-level commas (respecting nested {}, [], () and quotes).
+                # Split Binding arguments by top-level commas (respecting nested {}, [], () in stack order and quotes).
                 tokens = []
                 if rest:
                     cur = []
-                    brace_depth = 0
-                    bracket_depth = 0
-                    paren_depth = 0
+                    delim_stack = []
+                    close_for = {"{": "}", "[": "]", "(": ")"}
+                    closers = set(close_for.values())
                     quote = ""
                     for ch in rest:
                         if quote:
@@ -1384,25 +1384,13 @@ class Compiler:
                             quote = ch
                             cur.append(ch)
                             continue
-                        if ch == "{":
-                            brace_depth += 1
-                        elif ch == "}":
-                            brace_depth -= 1
-                            if brace_depth < 0:
-                                raise TemplateError(f"{file}:{line}: unbalanced braces in Binding {text!r}")
-                        elif ch == "[":
-                            bracket_depth += 1
-                        elif ch == "]":
-                            bracket_depth -= 1
-                            if bracket_depth < 0:
-                                raise TemplateError(f"{file}:{line}: unbalanced brackets in Binding {text!r}")
-                        elif ch == "(":
-                            paren_depth += 1
-                        elif ch == ")":
-                            paren_depth -= 1
-                            if paren_depth < 0:
-                                raise TemplateError(f"{file}:{line}: unbalanced parentheses in Binding {text!r}")
-                        if ch == "," and brace_depth == 0 and bracket_depth == 0 and paren_depth == 0:
+                        if ch in close_for:
+                            delim_stack.append(close_for[ch])
+                        elif ch in closers:
+                            if not delim_stack or delim_stack[-1] != ch:
+                                raise TemplateError(f"{file}:{line}: mismatched delimiter {ch!r} in Binding {text!r}")
+                            delim_stack.pop()
+                        if ch == "," and not delim_stack:
                             tok = "".join(cur).strip()
                             if not tok:
                                 raise TemplateError(f"{file}:{line}: empty argument in Binding {text!r}")
@@ -1412,12 +1400,8 @@ class Compiler:
                             cur.append(ch)
                     if quote:
                         raise TemplateError(f"{file}:{line}: unclosed quote in Binding {text!r}")
-                    if brace_depth != 0:
-                        raise TemplateError(f"{file}:{line}: unbalanced braces in Binding {text!r}")
-                    if bracket_depth != 0:
-                        raise TemplateError(f"{file}:{line}: unbalanced brackets in Binding {text!r}")
-                    if paren_depth != 0:
-                        raise TemplateError(f"{file}:{line}: unbalanced parentheses in Binding {text!r}")
+                    if delim_stack:
+                        raise TemplateError(f"{file}:{line}: unclosed delimiter expecting {delim_stack[-1]!r} in Binding {text!r}")
                     tok = "".join(cur).strip()
                     if not tok:
                         raise TemplateError(f"{file}:{line}: empty trailing argument in Binding {text!r}")

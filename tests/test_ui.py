@@ -3996,6 +3996,15 @@ class Drawing(unittest.TestCase):
                     3,
                 ),
                 (
+                    "binding_crossed_delimiters",
+                    '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
+                    '  <Style TargetType="CheckBox">\n'
+                    '    <Path Data="{Binding Path=Content, TargetNullValue={[(}])}" />\n'
+                    '  </Style>\n'
+                    '</ResourceDictionary>\n',
+                    3,
+                ),
+                (
                     "quoted_gt_before_bad_attr_line",
                     '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation">\n'
                     '  <Path Tag="Data=fake>"\n'
