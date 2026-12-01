@@ -49,6 +49,7 @@ typedef struct im_thread_hooks {
     bool fail_create;
     bool fail_wait;
     bool fail_close;
+    bool fail_fls_set;
     bool override_unix_ns;
     int64_t fake_unix_ns;
     bool override_mono_ns;
@@ -90,6 +91,7 @@ typedef struct im_thread_box {
     uint32_t refs;
     void *(*fn)(void *);
     void *arg;
+    struct im_thread_box *fallback_next;
 } im_thread_box;
 
 static uint64_t g_im_next_unique_tid = 1ULL;
@@ -144,6 +146,8 @@ __declspec(dllimport) im_win_bool FlsSetValue(im_win_dword idx, void *val);
 
 static uintptr_t g_im_tid_fls_once = 0;
 static im_win_dword g_im_tid_fls_key = IM_WIN_FLS_INVALID;
+static void *g_im_fallback_srw = NULL;
+static im_thread_box *g_im_fallback_head = NULL;
 
 static im_win_bool im_win_init_tid_fls(uintptr_t *once, void *param, void **ctx) {
     (void)once; (void)param; (void)ctx;
@@ -156,6 +160,9 @@ static int im_os_ensure_tid_fls(void) {
 }
 
 static bool im_os_set_self_unique_id(uint64_t id) {
+#ifdef IM_THREADING_TEST_HOOKS
+    if (g_im_thread_hooks.fail_fls_set) return false;
+#endif
     if (im_os_ensure_tid_fls() != 0) return false;
     return FlsSetValue(g_im_tid_fls_key, (void *)(uintptr_t)id) != 0;
 }
@@ -164,14 +171,53 @@ static uint32_t im_os_current_native_tid(void) {
     return (uint32_t)GetCurrentThreadId();
 }
 
+static void im_win_fallback_register(im_thread_box *box) {
+    AcquireSRWLockExclusive(&g_im_fallback_srw);
+    box->fallback_next = g_im_fallback_head;
+    g_im_fallback_head = box;
+    ReleaseSRWLockExclusive(&g_im_fallback_srw);
+}
+
+static void im_win_fallback_unregister(im_thread_box *box) {
+    AcquireSRWLockExclusive(&g_im_fallback_srw);
+    im_thread_box **pp = &g_im_fallback_head;
+    while (*pp) {
+        if (*pp == box) {
+            *pp = box->fallback_next;
+            box->fallback_next = NULL;
+            break;
+        }
+        pp = &(*pp)->fallback_next;
+    }
+    ReleaseSRWLockExclusive(&g_im_fallback_srw);
+}
+
+static uint64_t im_win_fallback_lookup(uint32_t native_tid) {
+    uint64_t found = 0ULL;
+    AcquireSRWLockExclusive(&g_im_fallback_srw);
+    for (im_thread_box *p = g_im_fallback_head; p; p = p->fallback_next) {
+        if (p->os_tid == native_tid) {
+            found = p->unique_id;
+            break;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_im_fallback_srw);
+    return found;
+}
+
 static uint64_t im_os_current_unique_id(void) {
     if (InitOnceExecuteOnce(&g_im_tid_fls_once, im_win_init_tid_fls, NULL, NULL) == 0) {
-        return (uint64_t)GetCurrentThreadId();
+        uint64_t fb = im_win_fallback_lookup((uint32_t)GetCurrentThreadId());
+        return fb != 0ULL ? fb : (uint64_t)GetCurrentThreadId();
     }
     uint64_t id = (uint64_t)(uintptr_t)FlsGetValue(g_im_tid_fls_key);
     if (id == 0ULL) {
-        id = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
-        (void)FlsSetValue(g_im_tid_fls_key, (void *)(uintptr_t)id);
+        /* If worker FlsSetValue failed under OOM, recover the pre-assigned box ID instead of minting a second ID. */
+        id = im_win_fallback_lookup((uint32_t)GetCurrentThreadId());
+        if (id == 0ULL) {
+            id = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
+        }
+        (void)im_os_set_self_unique_id(id);
     }
     return id;
 }
@@ -256,10 +302,17 @@ static int im_os_tls_set(uint32_t key, void *val) { return FlsSetValue((im_win_d
 static im_win_dword im_win_thread_trampoline(void *raw) {
     im_thread_box *box = (im_thread_box *)raw;
     __atomic_store_n(&box->os_tid, (uint32_t)GetCurrentThreadId(), __ATOMIC_RELEASE);
-    (void)im_os_set_self_unique_id(box->unique_id);
+    bool registered_fallback = false;
+    if (!im_os_set_self_unique_id(box->unique_id)) {
+        im_win_fallback_register(box);
+        registered_fallback = true;
+    }
     void *(*fn)(void *) = box->fn;
     void *arg = box->arg;
     (void)fn(arg);
+    if (registered_fallback) {
+        im_win_fallback_unregister(box);
+    }
     im_thread_box_release(box);
     return 0u;
 }
@@ -809,6 +862,7 @@ int __libcpp_thread_create(__libcpp_thread_t *t, void *(*func)(void *), void *ar
     box->refs = 2u; /* 1 for caller's handle, 1 for worker thread */
     box->fn = func;
     box->arg = arg;
+    box->fallback_next = NULL;
 
     uintptr_t h = 0u;
     int err = im_os_thread_spawn(&h, box);

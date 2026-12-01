@@ -51,6 +51,7 @@ typedef struct im_thread_hooks {
     bool fail_create;
     bool fail_wait;
     bool fail_close;
+    bool fail_fls_set;
     bool override_unix_ns;
     int64_t fake_unix_ns;
     bool override_mono_ns;
@@ -523,6 +524,14 @@ static void test_1000_create_join_cycles(void) {
 }
 
 #ifdef IM_THREADING_TEST_HOOKS
+static __libcpp_thread_id g_fls_fb_worker_seen_id = 0;
+
+static void *fls_fallback_worker(void *arg) {
+    (void)arg;
+    g_fls_fb_worker_seen_id = __libcpp_thread_get_current_id();
+    return NULL;
+}
+
 static void test_injected_contracts(void) {
     /* 1. fail_alloc -> ENOMEM, handle preserved. */
     __libcpp_thread_t h = (uintptr_t)0x1234u;
@@ -596,6 +605,19 @@ static void test_injected_contracts(void) {
     __im_thread_sleep_ns(500LL);
     if (g_im_thread_hooks.sleep_calls != 1 || g_im_thread_hooks.last_sleep_ms != 1u) {
         fail_at(126, "subms sleep ceiling");
+    }
+
+    /* 5. Worker FlsSetValue failure fallback: worker still reports the exact box ID. */
+    g_im_thread_hooks = (im_thread_hooks){0};
+    g_im_thread_hooks.fail_fls_set = true;
+    g_fls_fb_worker_seen_id = 0;
+    __libcpp_thread_t fh = 0;
+    if (__libcpp_thread_create(&fh, fls_fallback_worker, NULL) != 0) fail_at(127, "fls fallback create");
+    __libcpp_thread_id expected_id = __libcpp_thread_get_id(&fh);
+    if (__libcpp_thread_join(&fh) != 0) fail_at(128, "fls fallback join");
+    g_im_thread_hooks.fail_fls_set = false;
+    if (!__libcpp_thread_id_equal(g_fls_fb_worker_seen_id, expected_id)) {
+        fail_at(129, "worker ID diverged when FlsSetValue failed");
     }
     g_im_thread_hooks = (im_thread_hooks){0};
 }
