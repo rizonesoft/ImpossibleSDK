@@ -1975,7 +1975,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                 else:
                     (mini_sdk / sub).symlink_to(ROOT / sub)
             (mini_sdk / "tools").mkdir()
-            for tool_name in ("bootstrap.py", "tiers.py", "gen_imports.py", "check_imports.py"):
+            for tool_name in ("bootstrap.py", "tiers.py", "gen_imports.py", "check_imports.py", "link_check.py"):
                 shutil.copy2(ROOT / "tools" / tool_name, mini_sdk / "tools" / tool_name)
             (mini_sdk / "CMakeLists.txt").write_text(
                 "cmake_minimum_required(VERSION 4.0)\n"

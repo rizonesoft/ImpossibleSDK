@@ -93,7 +93,7 @@ class Pin(unittest.TestCase):
             "project(pin_smoke LANGUAGES C CXX)\n"
             'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
             "add_executable(pin_smoke main.cpp)\n"
-            "target_link_libraries(pin_smoke PRIVATE ImpossibleCxx kernel32)\n"
+            "target_link_libraries(pin_smoke PRIVATE ImpossibleCxx)\n"
             "target_link_options(pin_smoke PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console -Wl,--gc-sections)\n",
             encoding="utf-8",
             newline="\n",

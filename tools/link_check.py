@@ -50,7 +50,7 @@ _DRIVER_PREFIX_FLAGS = (
 )
 _LINKER_VALUE_FLAGS = frozenset({
     "--out-implib", "--output-def", "-Map", "--Map", "--entry", "-e",
-    "--undefined", "-u", "--subsystem",
+    "--undefined", "-u", "--wrap", "--subsystem",
     "--major-image-version", "--minor-image-version",
     "--major-os-version", "--minor-os-version",
     "--major-subsystem-version", "--minor-subsystem-version",

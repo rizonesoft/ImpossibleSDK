@@ -3218,7 +3218,7 @@ class CxxPart(unittest.TestCase):
                 "project(CxxPartProbe C CXX)\n"
                 f'include("{sdk_posix}/cmake/ImpossibleSDK.cmake")\n'
                 "add_executable(cxx_probe main.cpp)\n"
-                "target_link_libraries(cxx_probe PRIVATE ImpossibleCxx kernel32)\n"
+                "target_link_libraries(cxx_probe PRIVATE ImpossibleCxx)\n"
                 "target_link_options(cxx_probe PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console "
                 "-Wl,--gc-sections -Wl,--no-insert-timestamp -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)\n",
                 encoding="utf-8",
@@ -3401,7 +3401,7 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
             f'add_library(cxx_rtti_part_a STATIC "{fix_posix}/cxx_rtti_part_a.cpp")\n'
             "target_link_libraries(cxx_rtti_part_a PUBLIC cxx_rtti_part_b ImpossibleCxx)\n"
             f'add_executable(cxx_rtti "{fix_posix}/cxx_rtti.cpp")\n'
-            "target_link_libraries(cxx_rtti PRIVATE cxx_rtti_part_a cxx_rtti_part_b ImpossibleCxx kernel32)\n"
+            "target_link_libraries(cxx_rtti PRIVATE cxx_rtti_part_a cxx_rtti_part_b ImpossibleCxx)\n"
             "target_link_options(cxx_rtti PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console "
             "-Wl,--wrap=im_alloc -Wl,--wrap=im_free -Wl,--gc-sections -Wl,--no-insert-timestamp "
             "-Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)\n",
@@ -3569,7 +3569,7 @@ class CxxLifecycle(unittest.TestCase):
             f'add_executable(cxx_lifecycle "{fix_posix}/cxx_lifecycle.cpp" '
             f'"{fix_posix}/cxx_lifecycle_tu1.cpp" "{fix_posix}/cxx_lifecycle_tu2.cpp"{extra_start})\n'
             "target_compile_definitions(cxx_lifecycle PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00)\n"
-            "target_link_libraries(cxx_lifecycle PRIVATE ImpossibleCxx kernel32)\n"
+            "target_link_libraries(cxx_lifecycle PRIVATE ImpossibleCxx)\n"
             "target_link_options(cxx_lifecycle PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console "
             "-Wl,--wrap=im_alloc -Wl,--wrap=im_free -Wl,--gc-sections -Wl,--no-insert-timestamp "
             "-Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)\n",
@@ -3772,7 +3772,7 @@ class CxxLifecycle(unittest.TestCase):
                 "project(CxxTlsOnly C CXX)\n"
                 f'include("{sdk_posix}/cmake/ImpossibleSDK.cmake")\n'
                 f'add_executable(cxx_tls_only "{sdk_posix}/tests/fixtures/cxx_tls_only.cpp")\n'
-                "target_link_libraries(cxx_tls_only PRIVATE ImpossibleCxx kernel32)\n"
+                "target_link_libraries(cxx_tls_only PRIVATE ImpossibleCxx)\n"
                 "target_link_options(cxx_tls_only PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console "
                 "-Wl,--gc-sections -Wl,--no-insert-timestamp -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)\n",
                 encoding="utf-8",
