@@ -435,7 +435,7 @@ class TiersReader(unittest.TestCase):
         scopes = [{}]
         loaded_dlls = []
         pairs = []
-        paren_depth = 0
+        paren_owners = []
 
         def lookup_handle(name):
             for frame in reversed(scopes):
@@ -460,7 +460,7 @@ class TiersReader(unittest.TestCase):
 
         def find_fresh_hmodule_decl(call_idx):
             """If tokens[:call_idx] ends with [boundary] [static|const]* HMODULE <var> = [casts]*, return <var>, else None."""
-            if paren_depth != 0:
+            if paren_owners:
                 return None
             # Walk backward over any leading casts right before the LoadLibrary* call.
             k = call_idx - 1
@@ -502,10 +502,12 @@ class TiersReader(unittest.TestCase):
                     scopes.pop()
                 i += 1
             elif (kind, val) == ("PUNCT", "("):
-                paren_depth += 1
+                owner = tokens[i - 1][1] if i > 0 and tokens[i - 1][0] == "ID" else None
+                paren_owners.append(owner)
                 i += 1
             elif (kind, val) == ("PUNCT", ")"):
-                paren_depth = max(0, paren_depth - 1)
+                if paren_owners:
+                    paren_owners.pop()
                 i += 1
             elif kind == "ID" and val in LOAD_FNS:
                 if i + 1 >= n or tokens[i + 1] != ("PUNCT", "("):
@@ -603,6 +605,11 @@ class TiersReader(unittest.TestCase):
                         invalidate_handle(lhs_var)
                 i += 1
             else:
+                # Passing a tracked handle to any call or function-like macro other than if/while/GetProcAddress
+                # cannot be proven non-mutating (e.g. SET_MODULE(h, other)), so invalidate it.
+                if kind == "ID" and lookup_handle(val) is not None:
+                    if any(owner is not None and owner not in {"if", "while", "GetProcAddress"} for owner in paren_owners):
+                        invalidate_handle(val)
                 i += 1
         return loaded_dlls, pairs
 
@@ -831,6 +838,12 @@ class TiersReader(unittest.TestCase):
             self._scan_runtime_lookups(
                 'void f(HMODULE other) { (GetProcAddress)(other, "Missing"); }',
                 "paren_gpa.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                '#define SET_MODULE(dst, src) ((dst) = (src))\n'
+                'void f(HMODULE other) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); SET_MODULE(h, other); (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "macro_assign.c",
             )
 
         # Positive checkpoint: logical && with a valid handle does not false-positive as address-of.
