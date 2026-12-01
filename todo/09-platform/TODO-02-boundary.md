@@ -44,7 +44,7 @@ title: "TODO-02 -- The Windows Boundary"
 | 5 | §5 | Functions, resolved and methods records | -- | [x] |
 | 6 | §6 | Private-name import library | §1, §5 | [x] |
 | 7 | §7 | Link only objects built here | §6 | [x] |
-| 8 | §8 | Private names only in the Windows layer | §6 | [ ] |
+| 8 | §8 | Private names only in the Windows layer | §6 | [x] |
 | 9 | §9 | Source check for Windows headers | -- | [ ] |
 | 10 | §10 | Markers on untyped pointers in headers | §2 | [ ] |
 | 11 | §11 | Exported-header check | §10 | [ ] |
@@ -248,6 +248,9 @@ The link step lists the undefined symbols of every input object with `llvm-nm -u
 - [x] Commit: `tools: only the Windows layer may hold a private name`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the planted private-name object fails with its own diagnostic.
+
+> **Verified:** 2026-12-01 | §8 | 02e4f06d8815434766cc4e2fd623809c4f8671df
+> **Review:** `docs/reviews/d09-t02-s8.json`
 
 ## 9. Source check for Windows headers
 
