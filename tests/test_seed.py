@@ -697,7 +697,7 @@ class TiersReader(unittest.TestCase):
                         invalidate_handle(lhs_var)
                 i += 1
             elif (kind, val) == ("ID", "typedef"):
-                # Record typedef name into file-scoped declared_types.
+                # Record typedef name into current scope type_scopes[-1].
                 j = i + 1
                 fn_ptr_name = None
                 last_id = None

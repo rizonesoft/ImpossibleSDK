@@ -41,7 +41,7 @@ title: "TODO-02 -- The Windows Boundary"
 | 2 | §2 | Opaque `im_window` type | -- | [ ] |
 | 3 | §3 | Callers on the opaque window | §2 | [ ] |
 | 4 | §4 | Test accessors for the window and timer | §1, §2 | [ ] |
-| 5 | §5 | Functions, resolved and methods records | -- | [ ] |
+| 5 | §5 | Functions, resolved and methods records | -- | [x] |
 | 6 | §6 | Private-name import library | §1, §5 | [ ] |
 | 7 | §7 | Link only objects built here | §6 | [ ] |
 | 8 | §8 | Private names only in the Windows layer | §6 | [ ] |
@@ -163,6 +163,9 @@ Every caller that built the window by value or read `native` is updated in one s
 - [x] Commit: `abi: functions, resolved and methods records`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the lookup test fails when an unlisted `GetProcAddress` name is added to `src/window.c`.
+
+> **Verified:** 2026-12-01 | §5 | e2c1d68bca24bba8b14a1f9704ae6338fa2ee6a6
+> **Review:** `docs/reviews/d09-t02-s5.json`
 
 ## 6. Private-name import library
 
