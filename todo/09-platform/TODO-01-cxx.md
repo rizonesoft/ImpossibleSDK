@@ -40,7 +40,7 @@ title: "TODO-01 -- C++ Programs"
 | 1 | §1 | Public headers compile as C++23 | -- | [x] |
 | 2 | §2 | Pinned LLVM runtime sources | -- | [x] |
 | 3 | §3 | C library pieces the runtime needs | §2 | [x] |
-| 4 | §4 | Thread primitives for libc++ | §2, §3 | [ ] |
+| 4 | §4 | Thread primitives for libc++ | §2, §3 | [x] |
 | 5 | §5 | The `cxx` part and the LLVM runtimes | §3, §4 | [ ] |
 | 6 | §6 | Exceptions, RTTI and emulated TLS | §5 | [ ] |
 | 7 | §7 | Constructors, destructors and `atexit` | §5 | [ ] |
@@ -145,6 +145,9 @@ libc++'s external threading API (`_LIBCPP_HAS_THREAD_API_EXTERNAL`) asks for mut
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the thread test fails when `parts/cxx/threading.c` releases a mutex it does not hold.
 
 > **Started:** 2026-12-01T03:27Z
+
+> **Verified:** 2026-12-01 | §4 | 61a545afb7e3e5705ac86b4226184c8c452070b7
+> **Review:** `docs/reviews/d09-t01-s4.json`
 
 ## 5. The `cxx` part and the LLVM runtimes
 
