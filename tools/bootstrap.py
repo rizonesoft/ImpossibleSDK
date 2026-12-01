@@ -266,8 +266,8 @@ def _sweep_stale_artifacts(parent, target_name):
     if not parent.is_dir():
         return
     esc = re.escape(target_name)
-    dir_pat = re.compile(rf"^\.{esc}-(?:old|stage)-\d+-[0-9a-f]{{8}}$")
-    file_pat = re.compile(rf"^\.{esc}-receipt-\d+-[0-9a-f]{{8}}\.tmp$")
+    dir_pat = re.compile(rf"^\.{esc}-(?:old|stage)-[1-9][0-9]*-[0-9a-f]{{8}}$", re.ASCII)
+    file_pat = re.compile(rf"^\.{esc}-receipt-[1-9][0-9]*-[0-9a-f]{{8}}\.tmp$", re.ASCII)
     for entry in parent.iterdir():
         if entry.is_symlink():
             continue

@@ -587,17 +587,25 @@ class BootstrapTest(unittest.TestCase):
             # while leaving unrelated sibling diagnostic files/dirs untouched.
             diag_file = checkout.parent / f".{checkout.name}-stage-notes"
             diag_dir = checkout.parent / f".{checkout.name}-receipt-backup"
+            zero_pid_dir = checkout.parent / f".{checkout.name}-stage-0123-deadbeef"
+            uni_pid_dir = checkout.parent / f".{checkout.name}-stage-\u0661-deadbeef"
             diag_file.write_text("user notes\n", encoding="utf-8")
             diag_dir.mkdir()
             (diag_dir / "keep.txt").write_text("backup\n", encoding="utf-8")
+            zero_pid_dir.mkdir()
+            uni_pid_dir.mkdir()
             res_retry = self._run(repo, tools_dir)
             self.assertEqual(res_retry.returncode, 0, res_retry.stderr)
             self.assertEqual(self._run(repo, tools_dir, "--check").returncode, 0)
             self.assertFalse(colliding.exists())
             self.assertTrue(diag_file.is_file(), "unrelated sibling file must not be deleted")
             self.assertTrue((diag_dir / "keep.txt").is_file(), "unrelated sibling dir must not be deleted")
+            self.assertTrue(zero_pid_dir.is_dir(), "leading-zero PID near-match must not be deleted")
+            self.assertTrue(uni_pid_dir.is_dir(), "Unicode digit PID near-match must not be deleted")
             diag_file.unlink()
             shutil.rmtree(diag_dir)
+            shutil.rmtree(zero_pid_dir)
+            shutil.rmtree(uni_pid_dir)
 
             # Locked stale receipt temp defers cleanup instead of failing an already-succeeded adoption.
             locked_tmp = checkout.parent / f".{checkout.name}-receipt-99999-aabbccdd.tmp"
