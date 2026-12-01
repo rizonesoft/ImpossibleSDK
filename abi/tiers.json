@@ -245,7 +245,15 @@
     {
       "tier": 6,
       "name": "GPU",
-      "about": "Programs never import d3d11.dll or dxgi.dll directly: the gpu part loads them at run time with LoadLibraryW and GetProcAddress, requires feature level D3D_FEATURE_LEVEL_11_0, and every GPU feature has a CPU path.",
+      "about": "Programs never import d3d11.dll or dxgi.dll directly: the gpu part loads them at run time with LoadLibraryW and GetProcAddress, requires feature level D3D_FEATURE_LEVEL_11_0, compiles shaders at build time to DXBC Shader Model 5.0 (vs_5_0, ps_5_0), and every GPU feature has a CPU path.",
+      "shaders": {
+        "format": "DXBC",
+        "model": "5.0",
+        "profiles": [
+          "vs_5_0",
+          "ps_5_0"
+        ]
+      },
       "functions": {
         "kernel32.dll": [
           "GetProcAddress",

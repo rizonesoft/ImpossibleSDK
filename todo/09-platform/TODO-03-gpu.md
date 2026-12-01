@@ -119,11 +119,11 @@ Shaders are compiled when the program is built, and the tier fixes the bytecode 
 1. Choose and record the format in `docs/gpu-workloads.md` and `abi/tiers.json`. Done when: the tier names it.
 2. Add `tools/shaders.py` that builds shaders in the program's build. Done when: a `.hlsl` file becomes a checked byte array.
 
-- [ ] Fix the bytecode format and shader model in `abi/tiers.json` `about` and `docs/gpu-workloads.md`. Done when: both state the same format and `tools/tiers.py` exposes it. Cheaper substitute: leaving it to the compiler.
-- [ ] Write `tools/shaders.py` that compiles `.hlsl` with the pinned compiler in `toolchain.json` and writes a generated `.c` array. Done when: the output is identical across two builds and `build/objects.json` records it. Cheaper substitute: a prebuilt blob.
-- [ ] Add `impossible_add_shader` to `cmake/ImpossibleSDK.cmake`. Done when: the sample builds its shaders through it. Cheaper substitute: running the tool by hand. **Corrected 2026-12-01:** `samples/gpu/` is created in §9; §3 proves `impossible_add_shader` end to end through a real CMake shipping-target test (reproducibility across two independent build dirs, `build/objects.json` recording, depfile incremental rebuild, and Windows WARP `D3D_FEATURE_LEVEL_11_0` shader creation), and §9 wires `samples/gpu/`'s shaders through `impossible_add_shader`.
-- [ ] Refuse a shader whose bytecode is not in the tier's format in `tools/shaders.py`. Done when: a bytecode of another version fails with the version named. Cheaper substitute: loading and seeing.
-- [ ] Commit: `tools: build-time shaders in the tier's format`
+- [x] Fix the bytecode format and shader model in `abi/tiers.json` `about` and `docs/gpu-workloads.md`. Done when: both state the same format and `tools/tiers.py` exposes it. Cheaper substitute: leaving it to the compiler.
+- [x] Write `tools/shaders.py` that compiles `.hlsl` with the pinned compiler in `toolchain.json` and writes a generated `.c` array. Done when: the output is identical across two builds and `build/objects.json` records it. Cheaper substitute: a prebuilt blob.
+- [x] Add `impossible_add_shader` to `cmake/ImpossibleSDK.cmake`. Done when: the sample builds its shaders through it. Cheaper substitute: running the tool by hand. **Corrected 2026-12-01:** `samples/gpu/` is created in §9; §3 proves `impossible_add_shader` end to end through a real CMake shipping-target test (reproducibility across two independent build dirs, `build/objects.json` recording, depfile incremental rebuild, and Windows WARP `D3D_FEATURE_LEVEL_11_0` shader creation), and §9 wires `samples/gpu/`'s shaders through `impossible_add_shader`.
+- [x] Refuse a shader whose bytecode is not in the tier's format in `tools/shaders.py`. Done when: a bytecode of another version fails with the version named. Cheaper substitute: loading and seeing.
+- [x] Commit: `tools: build-time shaders in the tier's format`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the shader test fails when the format in `abi/tiers.json` changes.
 

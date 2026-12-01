@@ -97,6 +97,8 @@ def _validate_host_part(part):
     for rel, digest in runs.items():
         _validate_relpath(rel, f"{part['name']} runs key")
         _validate_sha256(digest, f"{part['name']} runs[{rel}]")
+    if "tree_sha256" in part:
+        _validate_sha256(part.get("tree_sha256"), f"{part['name']} tree_sha256")
     return part
 
 

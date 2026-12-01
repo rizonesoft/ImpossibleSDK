@@ -457,7 +457,7 @@ class Site(unittest.TestCase):
             + app_js +
             "\n(async () => {\n"
             "  const out = {};\n"
-            "  for (const q of ['D3D11CreateDevice', 'CreateDXGIFactory1']) {\n"
+            "  for (const q of ['D3D11CreateDevice', 'CreateDXGIFactory1', 'DXBC', 'vs_5_0', 'ps_5_0']) {\n"
             "    byId.q.value = q;\n"
             "    await byId.q.oninput();\n"
             "    out[q] = byId.results.children.map(c => c.dataset.url);\n"
@@ -468,8 +468,8 @@ class Site(unittest.TestCase):
         res_s = subprocess.run([node_bin, "-e", search_harness, str(search_path)], capture_output=True, text=True, timeout=30)
         self.assertEqual(res_s.returncode, 0, res_s.stderr + res_s.stdout)
         hits = json.loads(res_s.stdout)
-        self.assertIn("docs/tiers.html#tier-6", hits["D3D11CreateDevice"])
-        self.assertIn("docs/tiers.html#tier-6", hits["CreateDXGIFactory1"])
+        for query in ("D3D11CreateDevice", "CreateDXGIFactory1", "DXBC", "vs_5_0", "ps_5_0"):
+            self.assertIn("docs/tiers.html#tier-6", hits[query])
 
 
 if __name__ == "__main__":

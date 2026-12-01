@@ -362,6 +362,11 @@ class Site:
                     'tiers before it.</p>')
             if tier.get("about"):
                 out += f'<p>{clean(tier["about"])}</p>'
+            if tier.get("shaders"):
+                sh = tier["shaders"]
+                profs = " ".join(f"<code>{clean(p)}</code>" for p in sh["profiles"])
+                out += (f'<p>Shaders: <code>{clean(sh["format"])}</code> '
+                        f'(Shader Model <code>{clean(sh["model"])}</code>; profiles {profs}).</p>')
             out += '<div class="tw"><table><thead><tr><th>DLL</th><th>Functions</th></tr></thead><tbody>'
             for dll, names in tier["functions"].items():
                 out += f'<tr><td><code>{dll}</code></td><td class="fnl">{" ".join(f"<code>{n}</code>" for n in names)}</td></tr>'

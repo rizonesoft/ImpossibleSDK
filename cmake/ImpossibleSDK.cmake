@@ -491,3 +491,56 @@ endfunction()
 function(impossible_add_test_program name)
     _impossible_configure_program(${name} TRUE ${ARGN})
 endfunction()
+
+# Compile an HLSL shader at build time into a validated DXBC C byte array and
+# attach the generated source to <target> so shipping builds record its object
+# in build/objects.json.
+function(impossible_add_shader target)
+    if(NOT TARGET "${target}")
+        message(FATAL_ERROR "impossible_add_shader: target '${target}' does not exist")
+    endif()
+    cmake_parse_arguments(arg "" "SOURCE;PROFILE;SYMBOL;ENTRY" "" ${ARGN})
+    if(arg_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "impossible_add_shader(${target}): unexpected arguments: ${arg_UNPARSED_ARGUMENTS}")
+    endif()
+    if(NOT arg_SOURCE OR NOT arg_PROFILE OR NOT arg_SYMBOL)
+        message(FATAL_ERROR "impossible_add_shader(${target}): SOURCE, PROFILE, and SYMBOL are required")
+    endif()
+    if(NOT arg_ENTRY)
+        set(arg_ENTRY "main")
+    endif()
+    if(NOT arg_SYMBOL MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+        message(FATAL_ERROR "impossible_add_shader(${target}): invalid C identifier SYMBOL '${arg_SYMBOL}'")
+    endif()
+    if(IS_ABSOLUTE "${arg_SOURCE}")
+        set(_src "${arg_SOURCE}")
+    else()
+        set(_src "${CMAKE_CURRENT_SOURCE_DIR}/${arg_SOURCE}")
+    endif()
+    set(_out_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders/${target}")
+    set(_out_c "${_out_dir}/${arg_SYMBOL}.c")
+    set(_depfile "${_out_c}.d")
+    add_custom_command(
+        OUTPUT "${_out_c}"
+        COMMAND Python3::Interpreter -B "${IMPOSSIBLE_SDK_DIR}/tools/shaders.py" compile
+            --input "${_src}"
+            --output "${_out_c}"
+            --profile "${arg_PROFILE}"
+            --symbol "${arg_SYMBOL}"
+            --entry "${arg_ENTRY}"
+            --depfile "${_depfile}"
+            --tiers "${IMPOSSIBLE_SDK_DIR}/abi/tiers.json"
+        DEPFILE "${_depfile}"
+        DEPENDS
+            "${_src}"
+            "${IMPOSSIBLE_SDK_DIR}/tools/shaders.py"
+            "${IMPOSSIBLE_SDK_DIR}/tools/vkd3d_driver.c"
+            "${IMPOSSIBLE_SDK_DIR}/tools/tiers.py"
+            "${IMPOSSIBLE_SDK_DIR}/tools/bootstrap.py"
+            "${IMPOSSIBLE_SDK_DIR}/abi/tiers.json"
+            "${IMPOSSIBLE_SDK_DIR}/toolchain.json"
+        COMMENT "Compiling HLSL shader ${arg_SYMBOL} (${arg_PROFILE}:${arg_ENTRY})"
+        VERBATIM
+    )
+    target_sources(${target} PRIVATE "${_out_c}")
+endfunction()

@@ -37,7 +37,7 @@ Today the 16 100-percent button cases and 10 corner-radius probes have a matchin
 
 ## What is a proof?
 
-In WSL, `prove.py` builds the committed work, runs the WSL-only portable, toolchain, and Linux ThreadSanitizer suites (`Portable`, `PortableParts`, `CxxThreading.test_cxx_threading_tsan`, and `TestBuildPathToolchain`, which also verifies the generated private-name import library `generated/libim_win.a`, per-source `-include` scope, and `tools/link_check.py` / `objects.json` gating) with full descendant-tree teardown on every exit path (cooperative `SIGTERM`, pre-exec inherited PGID pipe registration, original process-group `SIGKILL`, and `/proc` cleanup), and then Windows' own Python runs the full test suite against those programs on WSL's disk. It refuses uncommitted changes, because a proof is of a commit.
+In WSL, `prove.py` builds the committed work, runs the WSL-only portable, toolchain, shader, and Linux ThreadSanitizer suites (`Portable`, `PortableParts`, `CxxThreading.test_cxx_threading_tsan`, `TestBuildPathToolchain`, and `tests.test_shaders`, which verify the generated private-name import library `generated/libim_win.a`, per-source `-include` scope, `tools/link_check.py` / `objects.json` gating, and deterministic DXBC Shader Model 5.0 shader builds) with full descendant-tree teardown on every exit path (cooperative `SIGTERM`, pre-exec inherited PGID pipe registration, original process-group `SIGKILL`, and `/proc` cleanup), and then Windows' own Python runs the full test suite against those programs on WSL's disk. It refuses uncommitted changes, because a proof is of a commit.
 
 ```sh
 python3 tools/prove.py .

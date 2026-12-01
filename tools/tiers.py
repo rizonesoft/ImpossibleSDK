@@ -7,9 +7,13 @@ from pathlib import Path
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / "abi" / "tiers.json"
 
 _TOP_KEYS = {"about", "tiers"}
-_TIER_KEYS = {"tier", "name", "about", "functions", "resolved", "methods"}
+_TIER_KEYS = {"tier", "name", "about", "shaders", "functions", "resolved", "methods"}
+_SHADER_KEYS = {"format", "model", "profiles"}
 _DLL_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]*\.dll$")
 _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+_SHADER_FMT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_SHADER_MODEL_RE = re.compile(r"^([0-9]+)\.([0-9]+)$")
+_SHADER_PROFILE_RE = re.compile(r"^(vs|ps|gs|hs|ds|cs)_([0-9]+)_([0-9]+)$")
 
 
 class TiersError(ValueError):
@@ -64,6 +68,45 @@ def _validate_methods_map(mapping, tier_num, source):
     return out
 
 
+def _validate_shaders(spec, tier_num, about_text, source):
+    if not isinstance(spec, dict):
+        raise TiersError(f"{source}: tier {tier_num} 'shaders' must be an object")
+    unknown = sorted(set(spec) - _SHADER_KEYS)
+    if unknown:
+        raise TiersError(f"{source}: tier {tier_num} 'shaders' has unknown keys: {', '.join(unknown)}")
+    fmt = spec.get("format")
+    if not isinstance(fmt, str) or not _SHADER_FMT_RE.fullmatch(fmt):
+        raise TiersError(f"{source}: tier {tier_num} 'shaders.format' must be a valid format identifier, got {fmt!r}")
+    model = spec.get("model")
+    m = _SHADER_MODEL_RE.fullmatch(model) if isinstance(model, str) else None
+    if not m:
+        raise TiersError(f"{source}: tier {tier_num} 'shaders.model' must be '<major>.<minor>', got {model!r}")
+    maj, min_ = m.group(1), m.group(2)
+    raw_profiles = spec.get("profiles")
+    if not isinstance(raw_profiles, list) or not raw_profiles:
+        raise TiersError(f"{source}: tier {tier_num} 'shaders.profiles' must be a non-empty list")
+    seen = set()
+    profiles = []
+    for prof in raw_profiles:
+        pm = _SHADER_PROFILE_RE.fullmatch(prof) if isinstance(prof, str) else None
+        if not pm:
+            raise TiersError(f"{source}: tier {tier_num} 'shaders.profiles' has invalid profile {prof!r}")
+        if (pm.group(2), pm.group(3)) != (maj, min_):
+            raise TiersError(
+                f"{source}: tier {tier_num} 'shaders.profiles' entry {prof!r} does not match shaders.model {model!r}"
+            )
+        if prof in seen:
+            raise TiersError(f"{source}: tier {tier_num} 'shaders.profiles' lists duplicate profile {prof!r}")
+        seen.add(prof)
+        profiles.append(prof)
+    if about_text is not None:
+        if fmt not in about_text or model not in about_text:
+            raise TiersError(
+                f"{source}: tier {tier_num} 'about' must state the declared shader format {fmt!r} and model {model!r}"
+            )
+    return {"format": fmt, "model": model, "profiles": profiles}
+
+
 def load_data(data, source="<memory>"):
     """Validate and normalize an already-parsed tiers JSON object."""
     if not isinstance(data, dict):
@@ -113,6 +156,8 @@ def load_data(data, source="<memory>"):
         }
         if "about" in entry:
             norm["about"] = entry["about"]
+        if "shaders" in entry:
+            norm["shaders"] = _validate_shaders(entry["shaders"], tier_num, entry.get("about"), source)
         tiers.append(norm)
 
     return {"about": about, "tiers": tiers}
@@ -186,3 +231,24 @@ def allowed_methods(tier=None, path=DEFAULT_PATH):
             for iface, names in entry["methods"].items():
                 table.setdefault(iface, set()).update(names)
     return table
+
+
+def shader_format(tier=None, path=DEFAULT_PATH):
+    """Return the validated shader bytecode contract ({tier, format, model, profiles}) from abi/tiers.json."""
+    entries = load(path)["tiers"]
+    if tier is not None:
+        _check_tier_member(tier, entries, path)
+        entry = next(e for e in entries if e["tier"] == tier)
+        if "shaders" not in entry:
+            raise TiersError(f"tier {tier} does not declare a shader format in {Path(path).name}")
+        spec = entry["shaders"]
+        return {"tier": entry["tier"], "format": spec["format"], "model": spec["model"], "profiles": list(spec["profiles"])}
+    matching = [e for e in entries if "shaders" in e]
+    if not matching:
+        raise TiersError(f"no tier declares a shader format in {Path(path).name}")
+    if len(matching) > 1:
+        nums = ", ".join(str(e["tier"]) for e in matching)
+        raise TiersError(f"multiple tiers declare a shader format ({nums}); specify a tier")
+    entry = matching[0]
+    spec = entry["shaders"]
+    return {"tier": entry["tier"], "format": spec["format"], "model": spec["model"], "profiles": list(spec["profiles"])}
