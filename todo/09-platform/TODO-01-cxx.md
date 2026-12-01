@@ -117,6 +117,8 @@ libc++ and libc++abi call memory, string, math and allocation routines that no C
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and `tests/test_parts.py` fails when `parts/cxx/libc/alloc.c` returns a misaligned block.
 
+> **Started:** 2026-12-01T01:57Z
+
 ## 4. Thread primitives for libc++
 
 libc++'s external threading API (`_LIBCPP_HAS_THREAD_API_EXTERNAL`) asks for mutexes, condition variables, threads, once and thread-local keys; this section supplies them over listed Windows functions and no Windows header.
