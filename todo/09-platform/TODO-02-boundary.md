@@ -214,11 +214,11 @@ A shipping program links no prebuilt object or archive. The SDK's link step take
 1. Record every object the build makes in `build/objects.json`. Done when: the file lists path and hash for each.
 2. Add `tools/link_check.py` as the link step's gate. Done when: an unrecorded input fails the link.
 
-- [ ] Record each object and archive the program's build and the SDK parts make, with its source and hash, in `build/objects.json` from `cmake/ImpossibleSDK.cmake`. Done when: the file is reproducible across two builds. Cheaper substitute: scanning the directory. **Corrected 2026-12-01:** emitted to `${CMAKE_BINARY_DIR}/objects.json` (e.g. `build/linux/objects.json` or `build/windows/objects.json`) with deterministic COFF objects (`-mno-incremental-linker-compatible`) and host-path-normalized logical paths so two clean builds in different directories and seconds produce identical bytes.
-- [ ] Write `tools/link_check.py` that lists the link inputs and fails on any not in `build/objects.json`. Done when: a prebuilt archive passed to a target fails with its path named. Cheaper substitute: trusting the file names.
-- [ ] Run it before the linker in `impossible_add_program` in `cmake/ImpossibleSDK.cmake`. Done when: a shipping target cannot skip it. Cheaper substitute: running it in CI only.
-- [ ] Build third-party libraries from source like the app in the guide text of `docs/guide/own-program.md`. Done when: the page says a vendor archive is refused and why. Cheaper substitute: silence.
-- [ ] Commit: `cmake: link only objects built here`
+- [x] Record each object and archive the program's build and the SDK parts make, with its source and hash, in `build/objects.json` from `cmake/ImpossibleSDK.cmake`. Done when: the file is reproducible across two builds. Cheaper substitute: scanning the directory. **Corrected 2026-12-01:** emitted to `${CMAKE_BINARY_DIR}/objects.json` (e.g. `build/linux/objects.json` or `build/windows/objects.json`) with deterministic COFF objects (`-mno-incremental-linker-compatible`) and host-path-normalized logical paths so two clean builds in different directories and seconds produce identical bytes.
+- [x] Write `tools/link_check.py` that lists the link inputs and fails on any not in `build/objects.json`. Done when: a prebuilt archive passed to a target fails with its path named. Cheaper substitute: trusting the file names.
+- [x] Run it before the linker in `impossible_add_program` in `cmake/ImpossibleSDK.cmake`. Done when: a shipping target cannot skip it. Cheaper substitute: running it in CI only.
+- [x] Build third-party libraries from source like the app in the guide text of `docs/guide/own-program.md`. Done when: the page says a vendor archive is refused and why. Cheaper substitute: silence.
+- [x] Commit: `cmake: link only objects built here`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and a target given a prebuilt `.lib` fails with its own diagnostic.
 
