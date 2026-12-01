@@ -661,27 +661,28 @@ def _validate_policy_rel_path(base_dir, entry, label):
     return resolved
 
 
-def validate_sdk_windows_layer(sdk_dir):
-    """Validate parts.json windows_layer against real files under sdk_dir."""
+def validate_sdk_windows_layer(sdk_dir, *, parts_path=None, parts_doc=None):
+    """Validate parts.json (or a caller-supplied manifest path/doc) windows_layer against real files under sdk_dir."""
     sdir = Path(sdk_dir)
-    parts_path = sdir / "parts.json"
-    try:
-        parts_doc = json.loads(parts_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as err:
-        raise LinkCheckError(f"could not read {parts_path}: {err}") from err
+    mpath = Path(parts_path) if parts_path is not None else (sdir / "parts.json")
+    if parts_doc is None:
+        try:
+            parts_doc = json.loads(mpath.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as err:
+            raise LinkCheckError(f"could not read {mpath}: {err}") from err
     if not isinstance(parts_doc, dict):
-        raise LinkCheckError(f"{parts_path}: manifest root must be a JSON object")
+        raise LinkCheckError(f"{mpath}: manifest root must be a JSON object")
     wl = parts_doc.get("windows_layer")
     if not isinstance(wl, list) or not wl or not all(isinstance(x, str) and x for x in wl):
-        raise LinkCheckError(f"{parts_path}: 'windows_layer' must be a non-empty list of relative file paths")
+        raise LinkCheckError(f"{mpath}: 'windows_layer' must be a non-empty list of relative file paths")
     seen_wl = set()
     allowed_sdk = set()
     for rel in wl:
-        resolved = _validate_policy_rel_path(sdir, rel, f"{parts_path} windows_layer")
+        resolved = _validate_policy_rel_path(sdir, rel, f"{mpath} windows_layer")
         if not resolved.is_file():
-            raise LinkCheckError(f"{parts_path}: windows_layer entry {rel!r} does not exist")
+            raise LinkCheckError(f"{mpath}: windows_layer entry {rel!r} does not exist")
         if rel in seen_wl:
-            raise LinkCheckError(f"{parts_path}: duplicate windows_layer entry {rel!r}")
+            raise LinkCheckError(f"{mpath}: duplicate windows_layer entry {rel!r}")
         seen_wl.add(rel)
         allowed_sdk.add(rel)
     return allowed_sdk
@@ -884,16 +885,22 @@ def _handle_ar(cmd, args, cwd):
         staged_archive = Path(stage_dir) / "work.a"
         staged_items = []
         member_provenance = []
-        # 1) Under lock: stage verified prior archive (if any) and verified member bytes.
+        # 1) Under lock: stage verified prior archive (for incremental q/r, never for fresh qc) and verified members.
+        fresh_create = ("q" in op and "c" in op and "r" not in op)
         with _FileLock(lock_path):
             by_real = _load_receipts(args.objects_dir, args.build_dir)
-            if abs_archive.is_file():
+            if not fresh_create and abs_archive.is_file():
                 staged_prev, prev_rec = _stage_verified_input(archive_arg, by_real, args.build_dir, cwd, stage_dir, 999999)
                 os.replace(staged_prev, staged_archive)
                 prev_prov = prev_rec.get("member_provenance")
                 if not isinstance(prev_prov, list):
                     raise LinkCheckError(f"{archive_arg}: existing archive receipt is missing ordered member provenance")
-                member_provenance = [dict(e) for e in prev_prov if isinstance(e, dict)]
+                for e in prev_prov:
+                    if not isinstance(e, dict) or not isinstance(e.get("logical"), str) or not e.get("logical"):
+                        raise LinkCheckError(
+                            f"{archive_arg}: existing archive receipt is missing member logical paths; rebuild cleanly"
+                        )
+                member_provenance = [dict(e) for e in prev_prov]
             for idx, member in enumerate(member_args):
                 staged, rec = _stage_verified_input(member, by_real, args.build_dir, cwd, stage_dir, idx)
                 staged_items.append((member, staged, rec))

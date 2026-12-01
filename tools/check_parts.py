@@ -265,7 +265,7 @@ def _validate_windows_layer_entries(manifest_path, root, data):
         sys.path.insert(0, str(tools_dir))
     import link_check as link_check_mod
     try:
-        link_check_mod.validate_sdk_windows_layer(root)
+        link_check_mod.validate_sdk_windows_layer(root, parts_path=manifest_path, parts_doc=data)
     except link_check_mod.LinkCheckError as err:
         raise PartsError(str(err)) from None
 
