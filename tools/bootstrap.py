@@ -19,6 +19,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import urllib.parse
 import urllib.request
 import uuid
 import zipfile
@@ -28,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PIN_RECEIPT = ".bootstrap-pin.json"
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_RESERVED_SOURCE_NAMES = frozenset({"linux", "windows", "x64", "arm64", "site"})
 _LOCK_TIMEOUT_S = 60.0
 
 
@@ -64,13 +66,24 @@ def _validate_sha256(value, label):
     return value
 
 
+def _validate_url(value, label):
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"invalid {label}: missing url")
+    parsed = urllib.parse.urlparse(value)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"invalid {label}: expected http(s) URL, got {value!r}")
+    basename = parsed.path.rsplit("/", 1)[-1] if "/" in parsed.path else ""
+    if not basename or not _SAFE_NAME.fullmatch(basename) or basename in (".", ".."):
+        raise ValueError(f"invalid {label}: missing archive filename in {value!r}")
+    return value
+
+
 def _validate_host_part(part):
     if not isinstance(part, dict):
         raise ValueError("host toolchain entry must be an object")
     _validate_name(part.get("name"), "component name")
     _validate_name(part.get("version"), "component version")
-    if not isinstance(part.get("url"), str) or not part["url"]:
-        raise ValueError(f"{part['name']}: missing url")
+    _validate_url(part.get("url"), f"{part['name']} url")
     _validate_sha256(part.get("sha256"), f"{part['name']} sha256")
     _validate_relpath(part.get("probe"), f"{part['name']} probe")
     runs = part.get("runs")
@@ -85,10 +98,11 @@ def _validate_host_part(part):
 def _validate_source_part(part):
     if not isinstance(part, dict):
         raise ValueError("source pin entry must be an object")
-    _validate_name(part.get("name"), "source name")
+    name = _validate_name(part.get("name"), "source name")
+    if name.lower() in _RESERVED_SOURCE_NAMES:
+        raise ValueError(f"invalid source name: {name!r} collides with a reserved build directory")
     _validate_name(part.get("version"), "source version")
-    if not isinstance(part.get("url"), str) or not part["url"]:
-        raise ValueError(f"{part['name']}: missing url")
+    _validate_url(part.get("url"), f"{part['name']} url")
     _validate_sha256(part.get("sha256"), f"{part['name']} sha256")
     _validate_sha256(part.get("tree_sha256"), f"{part['name']} tree_sha256")
     _validate_relpath(part.get("probe"), f"{part['name']} probe")
@@ -435,8 +449,7 @@ def install(part, archives):
 def sync_checkout(part, target, *, cache_verified=False):
     """Materialize a verified source cache into target (e.g. build/llvm-runtimes) atomically."""
     src = home(part)
-    if not cache_verified and not installed(part):
-        raise ValueError(f"{src} is not verified for {part['name']} {part['version']}")
+    home_lock = src.parent / f".{part['name']}.lock"
     target.parent.mkdir(parents=True, exist_ok=True)
     lock_path = target.parent / f".{target.name}.lock"
     with _DirLock(lock_path):
@@ -444,12 +457,21 @@ def sync_checkout(part, target, *, cache_verified=False):
             _sweep_stale(target.parent, f".{target.name}-old-")
             _sweep_stale(target.parent, f".{target.name}-stage-")
             return
+        if target.exists():
+            owned = (target / PIN_RECEIPT).is_file() or (target / part["probe"]).is_file()
+            is_empty = target.is_dir() and not any(target.iterdir())
+            if not owned and not is_empty:
+                raise ValueError(f"refusing to replace {target}: directory is not owned by bootstrap")
         stage = target.parent / f".{target.name}-stage-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         try:
-            shutil.copytree(src, stage, symlinks=True, ignore=shutil.ignore_patterns(PIN_RECEIPT))
+            with _DirLock(home_lock, allow_readonly=True):
+                if not cache_verified and not installed(part):
+                    raise ValueError(f"{src} is not verified for {part['name']} {part['version']}")
+                shutil.copytree(src, stage, symlinks=True, ignore=shutil.ignore_patterns(PIN_RECEIPT))
             found_tree = tree_sha256(stage)
             if found_tree != part["tree_sha256"]:
                 raise ValueError(f"{stage} tree sha256 is {found_tree}, the pin is {part['tree_sha256']}")
+            _write_receipt(stage, part)
             _publish_staged_locked(stage, target)
         except Exception:
             shutil.rmtree(stage, ignore_errors=True)

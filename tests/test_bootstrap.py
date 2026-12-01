@@ -108,7 +108,7 @@ class BootstrapTest(unittest.TestCase):
             res = self._run(repo, tools_dir, "--archives", str(arc_dir))
             self.assertEqual(res.returncode, 0, res.stderr)
             checkout = repo / "build/llvm-runtimes"
-            self.assertEqual({p.name for p in checkout.iterdir()}, EXPECTED_RUNTIME_ROOTS)
+            self.assertEqual({p.name for p in checkout.iterdir() if p.name != bootstrap.PIN_RECEIPT}, EXPECTED_RUNTIME_ROOTS)
             self.assertFalse((checkout / "libcxx-extra").exists())
             self.assertFalse((checkout / "clang").exists())
             chk = self._run(repo, tools_dir, "--check")
@@ -430,7 +430,56 @@ class BootstrapTest(unittest.TestCase):
             (repo / "toolchain.json").write_text(json.dumps({"windows": [], "linux": []}), encoding="utf-8")
             self.assertNotEqual(self._run(repo, tools_dir, "--check").returncode, 0)
 
-            # 4. Unsafe ZIP member path is refused before writing outside extraction root.
+            # 4. Reserved build output name (e.g. "linux") is refused without touching build/linux.
+            build_linux = repo / "build/linux"
+            build_linux.mkdir(parents=True, exist_ok=True)
+            (build_linux / "output.exe").write_bytes(b"exe")
+            bad_reserved = json.loads(json.dumps(bad_name))
+            bad_reserved["sources"][0]["name"] = "linux"
+            (repo / "toolchain.json").write_text(json.dumps(bad_reserved), encoding="utf-8")
+            res_res = self._run(repo, tools_dir)
+            self.assertNotEqual(res_res.returncode, 0)
+            self.assertIn("reserved build directory", res_res.stderr)
+            self.assertTrue((build_linux / "output.exe").is_file())
+
+            # 5. Malformed URL without slash or scheme fails cleanly (no IndexError).
+            bad_url = json.loads(json.dumps(bad_name))
+            bad_url["sources"][0]["name"] = "llvm-runtimes"
+            bad_url["sources"][0]["url"] = "not-a-url"
+            (repo / "toolchain.json").write_text(json.dumps(bad_url), encoding="utf-8")
+            res_url = self._run(repo, tools_dir)
+            self.assertNotEqual(res_url.returncode, 0)
+            self.assertIn("invalid llvm-runtimes url", res_url.stderr)
+            self.assertNotIn("IndexError", res_url.stderr)
+
+            # 6. Unowned non-empty checkout directory is refused without deleting its contents.
+            arc_dir = tmp / "unowned_arc"
+            arc_dir.mkdir()
+            arc = arc_dir / "llvm-test.tar.xz"
+            arc_sha, tree_sha = _make_runtime_tarball(tmp, arc, "v1")
+            good_manifest = {
+                "windows": [],
+                "linux": [],
+                "sources": [{
+                    "name": "llvm-runtimes",
+                    "version": "23.1.2",
+                    "probe": "libcxx/CMakeLists.txt",
+                    "extract": ["libcxx", "libcxxabi", "libunwind", "runtimes", "cmake"],
+                    "tree_sha256": tree_sha,
+                    "url": "http://127.0.0.1:1/llvm-test.tar.xz",
+                    "sha256": arc_sha,
+                }],
+            }
+            (repo / "toolchain.json").write_text(json.dumps(good_manifest), encoding="utf-8")
+            unowned = repo / "build/llvm-runtimes"
+            unowned.mkdir(parents=True, exist_ok=True)
+            (unowned / "user_file.txt").write_text("do-not-delete\n", encoding="utf-8")
+            res_own = self._run(repo, tools_dir, "--archives", str(arc_dir))
+            self.assertNotEqual(res_own.returncode, 0)
+            self.assertIn("not owned by bootstrap", res_own.stderr)
+            self.assertTrue((unowned / "user_file.txt").is_file())
+
+            # 7. Unsafe ZIP member path is refused before writing outside extraction root.
             bad_zip = tmp / "bad.zip"
             with zipfile.ZipFile(bad_zip, "w") as zf:
                 zf.writestr("../escape.txt", b"boom")
