@@ -132,6 +132,8 @@ Shaders are compiled when the program is built, and the tier fixes the bytecode 
 
 ## 4. Generated header of the listed methods
 
+> **Started:** 2026-12-01T23:16Z
+
 The `gpu` part reaches Direct3D only through a generated header that declares the listed methods and no others.
 
 **Phase:** 7
