@@ -153,5 +153,387 @@ class Pin(unittest.TestCase):
                 self.assertEqual(cur_snap, expected_snap, "pinned snapshot files changed between consecutive builds")
 
 
+class CxxProgramBuild(unittest.TestCase):
+    """D09 T01 §8: impossible_add_program(... CXX ...), pinned compiler enforcement, tier checks, and app_build isolation."""
+
+    @staticmethod
+    def _run_kill_tree(cmd, timeout=180, env=None, cwd=None):
+        import errno as _errno
+        import signal
+        kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True, "env": env, "cwd": cwd}
+        if os.name == "nt":
+            kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        else:
+            kw["start_new_session"] = True
+        proc = subprocess.Popen(cmd, **kw)
+        try:
+            out_s, err_s = proc.communicate(timeout=timeout)
+            return proc.returncode, out_s, err_s
+        except BaseException:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError as exc:
+                    if exc.errno != _errno.ESRCH:
+                        raise
+            proc.wait(timeout=10)
+            raise
+
+    @classmethod
+    def _tools(cls):
+        import bootstrap as boot
+        exe = ".exe" if os.name == "nt" else ""
+        parts = {p["name"]: boot.home(p) for p in boot.components()}
+        srcs = {p["name"]: boot.home(p) for p in boot.sources()}
+        return {
+            "cmake": parts["cmake"] / "bin" / f"cmake{exe}",
+            "ninja": parts["ninja"] / f"ninja{exe}",
+            "llvm": parts["llvm-mingw"],
+            "runtimes": srcs["llvm-runtimes"],
+            "exe": exe,
+        }
+
+    def _require_tools(self):
+        t = self._tools()
+        for k in ("cmake", "ninja"):
+            if not t[k].is_file():
+                self.skipTest(f"needs bootstrapped {k}")
+        if not t["llvm"].is_dir() or not t["runtimes"].is_dir():
+            self.skipTest("needs bootstrapped llvm-mingw and llvm-runtimes")
+        return t
+
+    @staticmethod
+    def _can_run_windows_pe():
+        if os.name == "nt":
+            return True
+        return Path("/proc/sys/fs/binfmt_misc/WSLInterop").exists() or Path("/mnt/c/Windows/System32/cmd.exe").exists()
+
+    def test_cxx_program_flags_prefix_maps_link_order_env_isolation_and_windows_run(self):
+        t = self._require_tools()
+        with tempfile.TemporaryDirectory() as td:
+            # Directory with a space in its path to verify quoted -ffile-prefix-map arguments.
+            app_dir = Path(td) / "my cxx app"
+            app_dir.mkdir(parents=True)
+            (app_dir / "main.cpp").write_text(
+                "#if __cplusplus < 202302L\n"
+                "#error expected C++23\n"
+                "#endif\n"
+                "#include <impossible/base.h>\n"
+                "#include <charconv>\n"
+                "#include <stdexcept>\n"
+                "#include <string>\n"
+                "static int check_runtime(void) {\n"
+                "    char buf[32];\n"
+                "    auto res = std::to_chars(buf, buf + sizeof(buf), 12345);\n"
+                "    if (res.ec != std::errc{}) return 1;\n"
+                "    std::string s(buf, res.ptr);\n"
+                "    try { throw std::runtime_error(s); } catch (const std::runtime_error &e) {\n"
+                "        return std::string(e.what()) == \"12345\" ? 0 : 2;\n"
+                "    }\n"
+                "}\n"
+                "extern \"C\" int im_main(void) {\n"
+                "    int rc = check_runtime();\n"
+                "    if (rc == 0) (void)im_print(\"CXX_CMAKE_OK\\n\");\n"
+                "    return rc;\n"
+                "}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            (app_dir / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(CxxApp LANGUAGES C CXX)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(CxxApp CONSOLE CXX TIER 0 SOURCES main.cpp)\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            # Distinguish shipping SDK artifact from a sibling MSVC developer-tools build.
+            msvc_dir = app_dir / "build" / "msvc"
+            msvc_dir.mkdir(parents=True)
+            msvc_dummy = b"MSVC_DEV_TOOLS_NOT_SHIPPING"
+            (msvc_dir / "CxxApp.exe").write_bytes(msvc_dummy)
+
+            # Pre-seed --out with stale shell flags in CMakeCache.txt and pass hostile CC/CXX/CXXFLAGS/LDFLAGS.
+            out_dir = Path(td) / "reused_out"
+            out_dir.mkdir()
+            (out_dir / "CMakeCache.txt").write_text(
+                "CMAKE_CXX_FLAGS:STRING=-DOLD_SEEDED_CXX_FLAG=1\n"
+                "CMAKE_EXE_LINKER_FLAGS:STRING=-Wl,--old-seeded-ld-flag\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            hostile_env = {
+                **os.environ,
+                "CC": "/nonexistent/hostile-cc",
+                "CXX": "/nonexistent/hostile-cxx",
+                "CFLAGS": "-DHOSTILE_ENV_C=1",
+                "CXXFLAGS": "-DHOSTILE_ENV_CXX=1",
+                "LDFLAGS": "-Wl,--hostile-env-ld",
+            }
+            rc, out_s, err_s = self._run_kill_tree(
+                [sys.executable, str(ROOT / "tools/app_build.py"), str(app_dir), "--any-sdk", "--no-test", "--out", str(out_dir)],
+                timeout=300,
+                env=hostile_env,
+            )
+            self.assertEqual(rc, 0, err_s + out_s)
+
+            # Inspect build.ninja for all 10 public_cxx_flags, both -ffile-prefix-map args,
+            # absence of seeded/hostile flags, and ImpossibleCxx first on the link line.
+            ninja_text = (out_dir / "build.ninja").read_text(encoding="utf-8")
+            self.assertNotIn("OLD_SEEDED_CXX_FLAG", ninja_text)
+            self.assertNotIn("old-seeded-ld-flag", ninja_text)
+            self.assertNotIn("HOSTILE_ENV_CXX", ninja_text)
+            self.assertNotIn("hostile-env-ld", ninja_text)
+
+            rt_spec = json.loads((ROOT / "parts/cxx/runtime_sources.json").read_text(encoding="utf-8"))
+            cxx_obj_idx = ninja_text.find("CMakeFiles/CxxApp.dir/main.cpp.obj")
+            self.assertNotEqual(cxx_obj_idx, -1, "missing main.cpp.obj rule in build.ninja")
+            cxx_block = ninja_text[cxx_obj_idx:cxx_obj_idx + 4000]
+            for flag in rt_spec["public_cxx_flags"]:
+                self.assertIn(flag, cxx_block, f"missing public_cxx_flag {flag} in CxxApp compile rule")
+            src_posix = app_dir.resolve().as_posix()
+            sdk_posix = ROOT.resolve().as_posix()
+            self.assertIn(f"-ffile-prefix-map={src_posix}=.", cxx_block)
+            self.assertIn(f"-ffile-prefix-map={sdk_posix}=sdk", cxx_block)
+
+            link_idx = ninja_text.find("build CxxApp.exe:")
+            self.assertNotEqual(link_idx, -1, "missing CxxApp.exe link rule in build.ninja")
+            link_block = ninja_text[link_idx:link_idx + 4000]
+            pos_cxx = link_block.find("libImpossibleCxx.a")
+            pos_parts = link_block.find("libImpossibleParts.a")
+            pos_ui = link_block.find("libImpossibleUI.a")
+            pos_sdk = link_block.find("libImpossibleSDK.a")
+            self.assertTrue(0 <= pos_cxx < pos_parts < pos_ui < pos_sdk,
+                            f"expected ImpossibleCxx before Parts/UI/SDK on link line: {link_block[:600]}")
+
+            exe_path = out_dir / "CxxApp.exe"
+            self.assertTrue(exe_path.is_file())
+            self.assertNotEqual(exe_path.read_bytes(), msvc_dummy)
+            self.assertEqual((msvc_dir / "CxxApp.exe").read_bytes(), msvc_dummy)
+
+            # Verify import check explicitly and execute on Windows when on a Windows host.
+            rc_imp, out_imp, err_imp = self._run_kill_tree(
+                [sys.executable, str(ROOT / "tools/check_imports.py"), str(exe_path), "--tier", "0"],
+                timeout=30,
+            )
+            self.assertEqual(rc_imp, 0, err_imp + out_imp)
+            if self._can_run_windows_pe():
+                os.chmod(exe_path, 0o755)
+                rc_run, out_run, err_run = self._run_kill_tree([str(exe_path)], timeout=30)
+                self.assertEqual(rc_run, 0, err_run + out_run)
+                self.assertIn("CXX_CMAKE_OK", out_run)
+
+    def test_cxx_tier_checkpoint_get_system_metrics_passes_tier1_and_fails_tier0(self):
+        self._require_tools()
+        with tempfile.TemporaryDirectory() as td:
+            app_dir = Path(td) / "tier_app"
+            app_dir.mkdir()
+            (app_dir / "main.cpp").write_text(
+                "#include <impossible/base.h>\n"
+                "#include <windows.h>\n"
+                "extern \"C\" int im_main(void) {\n"
+                "    return GetSystemMetrics(0) > 0 ? 0 : 1;\n"
+                "}\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            cmake_tpl = (
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(TierApp LANGUAGES C CXX)\n"
+                'include("${{IMPOSSIBLE_SDK_DIR}}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(TierApp CONSOLE CXX TIER {tier} SOURCES main.cpp)\n"
+            )
+            # Same source succeeds at Tier 1.
+            (app_dir / "CMakeLists.txt").write_text(cmake_tpl.format(tier=1), encoding="utf-8", newline="\n")
+            out1 = Path(td) / "out_t1"
+            rc1, o1, e1 = self._run_kill_tree(
+                [sys.executable, str(ROOT / "tools/app_build.py"), str(app_dir), "--any-sdk", "--no-test", "--out", str(out1)],
+                timeout=300,
+            )
+            self.assertEqual(rc1, 0, e1 + o1)
+            self.assertTrue((out1 / "TierApp.exe").is_file())
+
+            # Same source fails at Tier 0 with the exact tier-0 diagnostic.
+            (app_dir / "CMakeLists.txt").write_text(cmake_tpl.format(tier=0), encoding="utf-8", newline="\n")
+            out0 = Path(td) / "out_t0"
+            rc0, o0, e0 = self._run_kill_tree(
+                [sys.executable, str(ROOT / "tools/app_build.py"), str(app_dir), "--any-sdk", "--no-test", "--out", str(out0)],
+                timeout=300,
+            )
+            self.assertNotEqual(rc0, 0, "expected Tier 0 build with GetSystemMetrics to fail")
+            self.assertIn("user32.dll: GetSystemMetrics is not in tier 0", o0 + e0)
+
+    def test_compiler_pin_payload_and_public_helper_refusals(self):
+        import shutil
+        t = self._require_tools()
+        sdk_posix = ROOT.resolve().as_posix()
+
+        def configure(proj_dir, build_dir, extra_args, use_toolchain=True, llvm_dir=None, runtimes_dir=None):
+            cmd = [str(t["cmake"]), "-S", str(proj_dir), "-B", str(build_dir), "-G", "Ninja",
+                   f"-DCMAKE_MAKE_PROGRAM={t['ninja']}",
+                   f"-DPython3_EXECUTABLE={sys.executable}",
+                   f"-DIMPOSSIBLE_SDK_DIR={sdk_posix}",
+                   "-DCMAKE_BUILD_TYPE=Release"]
+            if use_toolchain:
+                cmd.append(f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}")
+                cmd.append(f"-DIMPOSSIBLE_LLVM={llvm_dir if llvm_dir is not None else t['llvm']}")
+            if runtimes_dir is not None:
+                cmd.append(f"-DIMPOSSIBLE_LLVM_RUNTIMES={runtimes_dir}")
+            cmd.extend(extra_args)
+            return self._run_kill_tree(cmd, timeout=60)
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+
+            # 1) Fake IMPOSSIBLE_LLVM root with marker-writing driver: refused BEFORE driver is invoked.
+            fake_llvm = td_path / "fake_llvm"
+            (fake_llvm / "bin").mkdir(parents=True)
+            marker = td_path / "driver_invoked.txt"
+            for name in ("clang", "x86_64-w64-mingw32-clang", "x86_64-w64-mingw32-clang++"):
+                drv = fake_llvm / "bin" / f"{name}{t['exe']}"
+                drv.write_text(f"#!/bin/sh\necho RAN > '{marker}'\nexit 0\n", encoding="utf-8", newline="\n")
+                os.chmod(drv, 0o755)
+            p1 = td_path / "p_fake_llvm"
+            p1.mkdir()
+            (p1 / "main.c").write_text("int im_main(void) { return 0; }\n", encoding="utf-8")
+            (p1 / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\nproject(P1 LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(P1 CONSOLE TIER 0 SOURCES main.c)\n",
+                encoding="utf-8",
+            )
+            rc, o, e = configure(p1, td_path / "b_fake_llvm", [], llvm_dir=fake_llvm)
+            self.assertNotEqual(rc, 0)
+            self.assertIn("IMPOSSIBLE_LLVM is not the pinned llvm-mingw toolchain", o + e)
+            self.assertFalse(marker.exists(), "unpinned driver must never be invoked before pin verification")
+
+            # 2) Tampered compiler payload while receipt + wrappers match -> --verify-llvm refuses.
+            import bootstrap as boot
+            tamper_llvm = td_path / "tamper_llvm"
+            (tamper_llvm / "bin").mkdir(parents=True)
+            (tamper_llvm / "lib").mkdir(parents=True)
+            shutil.copy2(t["llvm"] / boot.PIN_RECEIPT, tamper_llvm / boot.PIN_RECEIPT)
+            tc_data = json.loads((ROOT / "toolchain.json").read_text(encoding="utf-8"))
+            host_key = "windows" if os.name == "nt" else "linux"
+            llvm_runs = next(p for p in tc_data[host_key] if p["name"] == "llvm-mingw")["runs"]
+            payload_rel = "bin/libLLVM-23.dll" if os.name == "nt" else "lib/libLLVM.so.23.1"
+            for rel in llvm_runs:
+                dst = tamper_llvm / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                if rel == payload_rel:
+                    dst.write_bytes(b"TAMPERED_LLVM_PAYLOAD")
+                else:
+                    os.symlink(t["llvm"] / rel, dst) if os.name != "nt" else shutil.copy2(t["llvm"] / rel, dst)
+            rc_v, o_v, e_v = self._run_kill_tree(
+                [sys.executable, str(ROOT / "tools/bootstrap.py"), "--verify-llvm", str(tamper_llvm)],
+                timeout=30,
+            )
+            self.assertNotEqual(rc_v, 0)
+            self.assertIn(payload_rel.split("/")[-1], o_v + e_v)
+
+            # 3) Installed i686-w64-mingw32-clang++ override -> refused (driver filename preserved).
+            i686_cxx = t["llvm"] / "bin" / f"i686-w64-mingw32-clang++{t['exe']}"
+            self.assertTrue(i686_cxx.is_file(), f"expected {i686_cxx} in pinned llvm-mingw")
+            rc, o, e = configure(p1, td_path / "b_i686_cxx", [f"-DCMAKE_CXX_COMPILER={i686_cxx}"])
+            self.assertNotEqual(rc, 0)
+            self.assertIn("shipping targets require the pinned llvm-mingw compiler", o + e)
+
+            # 4) C compiler override -> refused.
+            i686_c = t["llvm"] / "bin" / f"i686-w64-mingw32-clang{t['exe']}"
+            rc, o, e = configure(p1, td_path / "b_i686_c", [f"-DCMAKE_C_COMPILER={i686_c}"])
+            self.assertNotEqual(rc, 0)
+            self.assertIn("shipping targets require the pinned llvm-mingw compiler", o + e)
+
+            # 5) Missing toolchain file -> refused with SDK diagnostic (before enable_language(RC)).
+            rc, o, e = configure(p1, td_path / "b_no_tc", [], use_toolchain=False)
+            self.assertNotEqual(rc, 0)
+            self.assertIn("configure with -DCMAKE_TOOLCHAIN_FILE=", " ".join((o + e).split()))
+
+            # 6) External UNCHECKED (without CXX and with CXX) -> refused.
+            for idx, kw in enumerate(("", "CXX ")):
+                pu = td_path / f"p_unchecked_{idx}"
+                pu.mkdir()
+                src_name = "main.cpp" if kw else "main.c"
+                (pu / src_name).write_text('extern "C" int im_main(void) { return 0; }\n' if kw else "int im_main(void) { return 0; }\n", encoding="utf-8")
+                (pu / "CMakeLists.txt").write_text(
+                    "cmake_minimum_required(VERSION 4.0)\nproject(PU LANGUAGES C CXX)\n"
+                    'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                    f"impossible_add_program(PU CONSOLE {kw}UNCHECKED SOURCES {src_name})\n",
+                    encoding="utf-8",
+                )
+                rc, o, e = configure(pu, td_path / f"b_unchecked_{idx}", [], runtimes_dir=t["runtimes"])
+                self.assertNotEqual(rc, 0)
+                self.assertIn("UNCHECKED is reserved for internal SDK test fixtures", o + e)
+
+            # 7) C++ sources without CXX keyword: uncommon suffix (main.c++) AND explicit LANGUAGE CXX property.
+            p_ext = td_path / "p_no_cxx_ext"
+            p_ext.mkdir()
+            (p_ext / "main.c++").write_text('extern "C" int im_main(void) { return 0; }\n', encoding="utf-8")
+            (p_ext / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\nproject(PExt LANGUAGES C CXX)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(PExt CONSOLE TIER 0 SOURCES main.c++)\n",
+                encoding="utf-8",
+            )
+            rc, o, e = configure(p_ext, td_path / "b_no_cxx_ext", [], runtimes_dir=t["runtimes"])
+            self.assertNotEqual(rc, 0)
+            self.assertIn("C++ sources require the CXX keyword", o + e)
+
+            p_prop = td_path / "p_no_cxx_prop"
+            p_prop.mkdir()
+            (p_prop / "main.c").write_text('extern "C" int im_main(void) { return 0; }\n', encoding="utf-8")
+            (p_prop / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\nproject(PProp LANGUAGES C CXX)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "set_source_files_properties(main.c PROPERTIES LANGUAGE CXX)\n"
+                "impossible_add_program(PProp CONSOLE TIER 0 SOURCES main.c)\n",
+                encoding="utf-8",
+            )
+            rc, o, e = configure(p_prop, td_path / "b_no_cxx_prop", [], runtimes_dir=t["runtimes"])
+            self.assertNotEqual(rc, 0)
+            self.assertIn("C++ sources require the CXX keyword", o + e)
+
+            # 8) CXX without materialized runtime -> refused; supplying IMPOSSIBLE_LLVM_RUNTIMES -> configures cleanly.
+            iso_sdk = td_path / "iso_sdk"
+            for folder in ("cmake", "abi", "include", "src", "ui", "parts", "tools"):
+                shutil.copytree(ROOT / folder, iso_sdk / folder)
+            shutil.copy2(ROOT / "toolchain.json", iso_sdk / "toolchain.json")
+            p_rt = td_path / "p_no_rt"
+            p_rt.mkdir()
+            (p_rt / "main.cpp").write_text('extern "C" int im_main(void) { return 0; }\n', encoding="utf-8")
+            (p_rt / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\nproject(PRt LANGUAGES C CXX)\n"
+                f'include("{iso_sdk.as_posix()}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(PRt CONSOLE CXX TIER 0 SOURCES main.cpp)\n",
+                encoding="utf-8",
+            )
+            rc_no_rt, o_nr, e_nr = self._run_kill_tree(
+                [str(t["cmake"]), "-S", str(p_rt), "-B", str(td_path / "b_no_rt"), "-G", "Ninja",
+                 f"-DCMAKE_MAKE_PROGRAM={t['ninja']}",
+                 f"-DCMAKE_TOOLCHAIN_FILE={iso_sdk / 'cmake/toolchain.cmake'}",
+                 f"-DIMPOSSIBLE_LLVM={t['llvm']}",
+                 f"-DPython3_EXECUTABLE={sys.executable}",
+                 "-DCMAKE_BUILD_TYPE=Release"],
+                timeout=60,
+            )
+            self.assertNotEqual(rc_no_rt, 0)
+            self.assertIn("CXX requires ImpossibleCxx", o_nr + e_nr)
+
+            rc_ok_rt, o_or, e_or = self._run_kill_tree(
+                [str(t["cmake"]), "-S", str(p_rt), "-B", str(td_path / "b_ok_rt"), "-G", "Ninja",
+                 f"-DCMAKE_MAKE_PROGRAM={t['ninja']}",
+                 f"-DCMAKE_TOOLCHAIN_FILE={iso_sdk / 'cmake/toolchain.cmake'}",
+                 f"-DIMPOSSIBLE_LLVM={t['llvm']}",
+                 f"-DIMPOSSIBLE_LLVM_RUNTIMES={t['runtimes']}",
+                 f"-DPython3_EXECUTABLE={sys.executable}",
+                 "-DCMAKE_BUILD_TYPE=Release"],
+                timeout=60,
+            )
+            self.assertEqual(rc_ok_rt, 0, e_or + o_or)
+
+
 if __name__ == "__main__":
     unittest.main()

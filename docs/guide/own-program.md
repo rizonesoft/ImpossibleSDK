@@ -22,7 +22,13 @@ include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")
 impossible_add_program(Hello CONSOLE TIER 0 SOURCES src/main.c)
 ```
 
-`impossible_add_program` takes `CONSOLE` or `WINDOW`, the highest [tier](site:tiers.html) the program needs, and its source files.
+`impossible_add_program` takes `CONSOLE` or `WINDOW`, optional `CXX` for C++23 programs, the highest [tier](site:tiers.html) the program needs, and its source files.
+
+## C++ programs and MSVC developer tools
+
+Add `CXX` to `impossible_add_program` to build a C++23 program against `ImpossibleCxx` (`-std=c++23 -fexceptions -frtti -femulated-tls -nostdinc++`) with the same `check_imports.py` tier gate and pinned `llvm-mingw` compiler enforcement as C programs.
+
+An app may keep a separate MSVC build (for example in its own `build/msvc/` folder or IDE preset) for its own developer tools, tests, or debugging, but the MSVC build never ships. Shipping targets require `cmake/toolchain.cmake` and the pinned `llvm-mingw` toolchain, and `tools/app_build.py` builds and outputs only the SDK toolchain target (default `<program>/build/<host>/<target>.exe`), ignoring any sibling MSVC build.
 
 ## How do you start one?
 

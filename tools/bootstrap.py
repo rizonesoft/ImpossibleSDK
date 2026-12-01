@@ -385,6 +385,20 @@ def _verify_receipt(folder, part):
         raise ValueError(f"{folder} is not the pinned {part['name']} {part['version']} ({part['sha256'][:12]})")
 
 
+def verify_llvm(folder):
+    """Verify an llvm-mingw root directly against the pinned receipt and executable/library hashes."""
+    part = next(p for p in components() if p["name"] == "llvm-mingw")
+    target = Path(folder)
+    if not target.is_dir() or not (target / part["probe"]).is_file():
+        raise ValueError(f"{target} is not a pinned llvm-mingw {part['version']} installation")
+    _verify_receipt(target, part)
+    for name, pinned in part.get("runs", {}).items():
+        path = target / name
+        if not path.is_file() or sha256(path) != pinned:
+            raise ValueError(f"{path} is not the pinned {part['name']} {part['version']}")
+    return target.resolve()
+
+
 def installed(part):
     """Whether the pinned component is present and verified against toolchain.json."""
     target = home(part)
@@ -574,9 +588,13 @@ def main():
     parser.add_argument("--archives", type=Path, help="folder of already downloaded archives (still hash-checked)")
     parser.add_argument("--check", action="store_true", help="verify installed tools and sources without downloading or writing")
     parser.add_argument("--no-checkout", action="store_true", help="skip materializing source trees into build/")
+    parser.add_argument("--verify-llvm", type=Path, help="verify an llvm-mingw root against toolchain.json without downloading")
     args = parser.parse_args()
     if platform.machine().lower() not in ("x86_64", "amd64"):
         raise ValueError(f"the pinned tools need a 64-bit x86 host, this is {platform.machine()}")
+    if args.verify_llvm is not None:
+        verify_llvm(args.verify_llvm)
+        return 0
     materialize = _should_materialize_checkout(args)
     host_parts = components()
     source_parts = sources()

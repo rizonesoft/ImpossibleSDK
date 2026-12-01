@@ -24,6 +24,9 @@ def build(source, out, test=True, definitions=None):
     part = {p["name"]: p for p in bootstrap.components()}
     src_part = {p["name"]: p for p in bootstrap.sources()}
     exe = {name: str(bootstrap.home(p) / p["probe"]) for name, p in part.items()}
+    clean_env = {k: v for k, v in os.environ.items()
+                 if k.upper() not in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS",
+                                      "CMAKE_TOOLCHAIN_FILE", "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")}
     subprocess.run([exe["cmake"], "-S", str(source), "-B", str(out), "-G", "Ninja",
                     f"-DCMAKE_MAKE_PROGRAM={exe['ninja']}",
                     f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
@@ -31,7 +34,13 @@ def build(source, out, test=True, definitions=None):
                     f"-DIMPOSSIBLE_LLVM_RUNTIMES={bootstrap.home(src_part['llvm-runtimes'])}",
                     f"-DPython3_EXECUTABLE={sys.executable}",
                     "-DCMAKE_BUILD_TYPE=Release",
-                    *(f"-D{name}={value}" for name, value in (definitions or {}).items())], check=True)
+                    "-DCMAKE_C_FLAGS=",
+                    "-DCMAKE_CXX_FLAGS=",
+                    "-DCMAKE_EXE_LINKER_FLAGS=",
+                    "-DCMAKE_MODULE_LINKER_FLAGS=",
+                    "-DCMAKE_SHARED_LINKER_FLAGS=",
+                    *(f"-D{name}={value}" for name, value in (definitions or {}).items())],
+                   check=True, env=clean_env)
     subprocess.run([exe["cmake"], "--build", str(out)], check=True)
     if test:
         subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(source / "tests"), "-v"],
