@@ -583,11 +583,36 @@ class BootstrapTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "could not write"):
                     bootstrap._write_receipt(checkout, manifest["sources"][0])
             self.assertTrue(colliding.is_file(), "FileExistsError must never delete a pre-existing file")
-            # Retry adoption succeeds even with the abandoned sibling receipt temp present, and sweeps it.
+            # Retry adoption succeeds even with the abandoned sibling receipt temp present, and sweeps it,
+            # while leaving unrelated sibling diagnostic files/dirs untouched.
+            diag_file = checkout.parent / f".{checkout.name}-stage-notes"
+            diag_dir = checkout.parent / f".{checkout.name}-receipt-backup"
+            diag_file.write_text("user notes\n", encoding="utf-8")
+            diag_dir.mkdir()
+            (diag_dir / "keep.txt").write_text("backup\n", encoding="utf-8")
             res_retry = self._run(repo, tools_dir)
             self.assertEqual(res_retry.returncode, 0, res_retry.stderr)
             self.assertEqual(self._run(repo, tools_dir, "--check").returncode, 0)
             self.assertFalse(colliding.exists())
+            self.assertTrue(diag_file.is_file(), "unrelated sibling file must not be deleted")
+            self.assertTrue((diag_dir / "keep.txt").is_file(), "unrelated sibling dir must not be deleted")
+            diag_file.unlink()
+            shutil.rmtree(diag_dir)
+
+            # Locked stale receipt temp defers cleanup instead of failing an already-succeeded adoption.
+            locked_tmp = checkout.parent / f".{checkout.name}-receipt-99999-aabbccdd.tmp"
+            locked_tmp.write_text("locked\n", encoding="utf-8")
+            real_unlink = Path.unlink
+
+            def deny_locked_unlink(self_path, *args, **kwargs):
+                if self_path == locked_tmp:
+                    raise PermissionError("sharing violation")
+                return real_unlink(self_path, *args, **kwargs)
+
+            with mock.patch.object(Path, "unlink", deny_locked_unlink):
+                bootstrap._sweep_stale_artifacts(checkout.parent, checkout.name)
+            self.assertTrue(locked_tmp.is_file())
+            locked_tmp.unlink()
 
             # 1e. Unowned directory containing only a .bootstrap-pin.json.*.tmp file is refused
             # without deleting that file or replacing the directory.

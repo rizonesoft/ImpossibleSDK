@@ -261,15 +261,23 @@ class _DirLock:
                 self.handle = None
 
 
-def _sweep_stale(parent, prefix):
+def _sweep_stale_artifacts(parent, target_name):
+    """Best-effort cleanup of bootstrap's own abandoned stage/old directories and receipt temp files."""
     if not parent.is_dir():
         return
+    esc = re.escape(target_name)
+    dir_pat = re.compile(rf"^\.{esc}-(?:old|stage)-\d+-[0-9a-f]{{8}}$")
+    file_pat = re.compile(rf"^\.{esc}-receipt-\d+-[0-9a-f]{{8}}\.tmp$")
     for entry in parent.iterdir():
-        if entry.name.startswith(prefix):
-            if entry.is_dir() and not entry.is_symlink():
-                shutil.rmtree(entry, ignore_errors=True)
-            elif entry.is_file() and not entry.is_symlink():
+        if entry.is_symlink():
+            continue
+        if dir_pat.fullmatch(entry.name) and entry.is_dir():
+            shutil.rmtree(entry, ignore_errors=True)
+        elif file_pat.fullmatch(entry.name) and entry.is_file():
+            try:
                 entry.unlink(missing_ok=True)
+            except OSError as err:
+                print(f"bootstrap: note: deferring removal of stale {entry.name}: {err}", file=sys.stderr)
 
 
 def _rename_with_retry(src, dst):
@@ -306,9 +314,7 @@ def _publish_staged_locked(stage, target):
         raise ValueError(f"could not publish {target}: {err}{rollback_note}") from err
     if old is not None:
         shutil.rmtree(old, ignore_errors=True)
-    _sweep_stale(target.parent, f".{target.name}-old-")
-    _sweep_stale(target.parent, f".{target.name}-stage-")
-    _sweep_stale(target.parent, f".{target.name}-receipt-")
+    _sweep_stale_artifacts(target.parent, target.name)
 
 
 def _read_receipt(folder):
@@ -338,7 +344,7 @@ def _receipt_matches(data, part):
     )
 
 
-def _write_receipt(folder, part):
+def _write_receipt(folder, part, *, staging_name=None):
     """Atomically publish a complete .bootstrap-pin.json; never follows symlinks or leaves partial data."""
     receipt = folder / PIN_RECEIPT
     if receipt.is_symlink():
@@ -347,7 +353,8 @@ def _write_receipt(folder, part):
         raise ValueError(f"invalid receipt (not a regular file): {receipt}")
     payload = {"name": part["name"], "version": part["version"], "sha256": part["sha256"]}
     data = (json.dumps(payload, indent=2) + "\n").encode("utf-8")
-    tmp = folder.parent / f".{folder.name}-receipt-{os.getpid()}-{uuid.uuid4().hex[:8]}.tmp"
+    prefix = staging_name if staging_name is not None else folder.name
+    tmp = folder.parent / f".{prefix}-receipt-{os.getpid()}-{uuid.uuid4().hex[:8]}.tmp"
     created = False
     try:
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
@@ -529,9 +536,7 @@ def sync_checkout(part, target, *, cache_verified=False):
                 current = None
             if not _receipt_matches(current, part):
                 _write_receipt(target, part)
-            _sweep_stale(target.parent, f".{target.name}-old-")
-            _sweep_stale(target.parent, f".{target.name}-stage-")
-            _sweep_stale(target.parent, f".{target.name}-receipt-")
+            _sweep_stale_artifacts(target.parent, target.name)
             return
         if target.exists():
             try:
@@ -551,7 +556,7 @@ def sync_checkout(part, target, *, cache_verified=False):
             found_tree = tree_sha256(stage)
             if found_tree != part["tree_sha256"]:
                 raise ValueError(f"{stage} tree sha256 is {found_tree}, the pin is {part['tree_sha256']}")
-            _write_receipt(stage, part)
+            _write_receipt(stage, part, staging_name=target.name)
             _publish_staged_locked(stage, target)
         except Exception:
             shutil.rmtree(stage, ignore_errors=True)
