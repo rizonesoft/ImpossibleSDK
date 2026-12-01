@@ -184,10 +184,10 @@ def load_manifest(manifest_path):
             seen_src.add(sp)
             src_paths.append(sp)
 
-        actual_c = {p.resolve() for p in folder.rglob("*.c")}
-        unlisted = sorted(p.relative_to(root).as_posix() for p in (actual_c - seen_src))
+        actual_src = {p.resolve() for p in folder.rglob("*") if p.is_file() and p.suffix in (".c", ".cpp")}
+        unlisted = sorted(p.relative_to(root).as_posix() for p in (actual_src - seen_src))
         if unlisted:
-            raise PartsError(f"{manifest_path}: part {name!r} has unlisted .c source(s): {', '.join(unlisted)}")
+            raise PartsError(f"{manifest_path}: part {name!r} has unlisted .c/.cpp source(s): {', '.join(unlisted)}")
 
         portable = entry.get("portable", True)
         if not isinstance(portable, bool):

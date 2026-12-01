@@ -376,15 +376,15 @@ _Fp __im_convert_decimal(const char* digits, size_t kept, bool sticky, int64_t e
   if (acc.e <= T::kMinExp) {
     eff_prec = T::kPrec - (T::kMinExp + 1 - acc.e);
   }
-  if (eff_prec < 0) {
+  if (eff_prec < -1 || (eff_prec == -1 && acc.hi < 0xFFFFFFFFFFFFFF00ULL)) {
     out_of_range = true;
     return T::zero(neg);
   }
-  if (eff_prec == 0) {
+  if (eff_prec <= 0) {
     int bin_exp = T::kMinExp - T::kPrec + 1;
     uint64_t low_bits = acc.hi & ((1ULL << 63) - 1ULL);
     bool round_up = false;
-    if (low_bits <= 8ULL) {
+    if (eff_prec == -1 || low_bits <= 0x100ULL) {
       int c = __im_cmp_decimal_midpoint(digits, kept, sticky, static_cast<int>(exp10), 0ULL, bin_exp);
       round_up = (c > 0);
     } else {

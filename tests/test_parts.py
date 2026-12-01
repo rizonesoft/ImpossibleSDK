@@ -3126,6 +3126,9 @@ class CxxPart(unittest.TestCase):
             tmp = Path(td)
             proj = tmp / "proj"
             proj.mkdir()
+            sub_below = f"{5**1075 - 1}e-1075"
+            sub_exact = f"{5**1075}e-1075"
+            sub_above = f"{5**1075 + 1}e-1075"
             (proj / "main.cpp").write_text(
                 "#include <impossible/base.h>\n"
                 "#include <cerrno>\n"
@@ -3174,6 +3177,17 @@ class CxxPart(unittest.TestCase):
                 "    auto r_hi = std::from_chars(mp_hi, mp_hi + std::strlen(mp_hi), v_hi);\n"
                 "    if (r_lo.ec != std::errc{} || v_lo != 0x1p+0) return 17;\n"
                 "    if (r_hi.ec != std::errc{} || v_hi != 0x1.0000000000001p+0) return 18;\n"
+                "    // Exact zero-to-subnormal midpoint regression: (5^1075 - 1, 5^1075, 5^1075 + 1) * 10^-1075.\n"
+                f"    const char *sub_b = \"{sub_below}\";\n"
+                f"    const char *sub_e = \"{sub_exact}\";\n"
+                f"    const char *sub_a = \"{sub_above}\";\n"
+                "    double sb = 1.0, se = 1.0, sa = 0.0;\n"
+                "    auto rb = std::from_chars(sub_b, sub_b + std::strlen(sub_b), sb);\n"
+                "    auto re = std::from_chars(sub_e, sub_e + std::strlen(sub_e), se);\n"
+                "    auto ra = std::from_chars(sub_a, sub_a + std::strlen(sub_a), sa);\n"
+                "    if (rb.ec != std::errc::result_out_of_range || sb != 0.0) return 21;\n"
+                "    if (re.ec != std::errc::result_out_of_range || se != 0.0) return 22;\n"
+                "    if (ra.ec != std::errc{} || sa != 0x0.0000000000001p-1022) return 23;\n"
                 "    // Overflow contract matching pinned libc++ 23.1.2: sets -inf, result_out_of_range, full endptr, preserves errno.\n"
                 "    const char *ov_s = \"-1e9999\";\n"
                 "    double ov_val = 123.0;\n"
@@ -3258,7 +3272,7 @@ class CxxPart(unittest.TestCase):
             # Negative §5 checkpoint: removing parts/cxx/threading.c (omitting ImpossibleCxxThreading) must fail link.
             cc = LLVM / f"x86_64-w64-mingw32-clang++{EXE}"
             bad_exe = tmp / "cxx_probe_no_thr.exe"
-            bad_link = subprocess.run(
+            bad_rc, _, bad_err = run_kill_tree(
                 [str(cc), "-std=c++23", "-O2", "-nostdinc++", "-fno-stack-protector", "-femulated-tls",
                  "-D_CRTIMP=", "-D_SECIMP=",
                  f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx/include'}", f"-I{ROOT / 'parts/cxx'}",
@@ -3268,10 +3282,10 @@ class CxxPart(unittest.TestCase):
                  str(out_dir / "libImpossibleSDK.a"), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-Wl,--gc-sections", "-o", str(bad_exe)],
-                capture_output=True, text=True, timeout=60,
+                timeout=60,
             )
-            self.assertNotEqual(bad_link.returncode, 0, "linking cxx_probe without threading.c unexpectedly succeeded")
-            self.assertIn("__libcpp_mutex", bad_link.stderr)
+            self.assertNotEqual(bad_rc, 0, "linking cxx_probe without threading.c unexpectedly succeeded")
+            self.assertIn("__libcpp_mutex", bad_err)
 
     def test_cxx_part_rejects_undeclared_cpp_include_and_indirect_windows_header(self):
         import check_parts

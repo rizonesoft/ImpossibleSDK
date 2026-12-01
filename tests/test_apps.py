@@ -126,6 +126,15 @@ class Pin(unittest.TestCase):
                 proc.wait(timeout=10)
                 raise
 
+        import hashlib
+
+        def snap_digest(root_dir):
+            return {
+                p.relative_to(root_dir).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+                for p in sorted(root_dir.rglob("*")) if p.is_file()
+            }
+
+        expected_snap = None
         for _ in range(2):
             rc, out_s, err_s = run_kill_tree(
                 [sys.executable, str(self.sdk / "tools/app_build.py"), str(self.program), "--no-test", "--out", str(out)],
@@ -135,6 +144,13 @@ class Pin(unittest.TestCase):
             self.assertTrue(snap.is_dir(), f"expected snapshot {snap}")
             self.assertTrue((out / "pin_smoke.exe").is_file(), "expected pin_smoke.exe built against ImpossibleCxx")
             self.assertFalse((snap / "build").exists(), "app_build must never write into immutable sdk-<commit> snapshot")
+            # Verify the entire snapshot tree matches the pinned commit byte-for-byte after every build.
+            app_build.sdk_at(commit, self.sdk, boot.tools_root())
+            cur_snap = snap_digest(snap)
+            if expected_snap is None:
+                expected_snap = cur_snap
+            else:
+                self.assertEqual(cur_snap, expected_snap, "pinned snapshot files changed between consecutive builds")
 
 
 if __name__ == "__main__":

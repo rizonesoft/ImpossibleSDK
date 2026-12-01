@@ -129,6 +129,16 @@ if(NOT TARGET ImpossibleCxx)
             endforeach()
         endif()
 
+        set(_im_pub_cxx_flags "")
+        string(JSON _pub_cxx_len LENGTH "${_im_rt_json}" public_cxx_flags)
+        if(_pub_cxx_len GREATER 0)
+            math(EXPR _pub_cxx_last "${_pub_cxx_len} - 1")
+            foreach(_idx RANGE 0 ${_pub_cxx_last})
+                string(JSON _fl GET "${_im_rt_json}" public_cxx_flags ${_idx})
+                list(APPEND _im_pub_cxx_flags "${_fl}")
+            endforeach()
+        endif()
+
         add_library(ImpossibleCxx STATIC EXCLUDE_FROM_ALL ${_im_cxx_sources})
         target_include_directories(ImpossibleCxx PUBLIC
             "${IMPOSSIBLE_SDK_DIR}/parts/cxx/include"
@@ -141,7 +151,7 @@ if(NOT TARGET ImpossibleCxx)
             "${_im_rt}/libcxxabi/src"
             "${_im_rt}/libunwind/src")
         target_compile_options(ImpossibleCxx PUBLIC
-            "$<$<COMPILE_LANGUAGE:CXX>:-std=c++23;-fexceptions;-frtti;-femulated-tls;-nostdinc++;-fno-stack-protector;-ffunction-sections;-fdata-sections;-D_CRTIMP=;-D_SECIMP=>")
+            "$<$<COMPILE_LANGUAGE:CXX>:${_im_pub_cxx_flags}>")
         target_compile_options(ImpossibleCxx PRIVATE
             "$<$<COMPILE_LANGUAGE:CXX>:${_im_cxx_flags}>"
             "$<$<OR:$<COMPILE_LANGUAGE:C>,$<COMPILE_LANGUAGE:ASM>>:${_im_c_flags}>")
