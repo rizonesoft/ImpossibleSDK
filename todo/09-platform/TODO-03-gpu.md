@@ -51,7 +51,9 @@ title: "TODO-03 -- The GPU Tier"
 
 ## 1. The GPU tier entry in the tier list
 
-> **Started:** 2026-12-01T11:46Z
+> **Started:** 2026-12-01T12:22Z
+
+**Corrected 2026-12-01:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-01T11:46Z; its review chain is kept as `docs/reviews/09-platform/D09-T03-s1-chain1.md`.
 
 A new tier after Desktop that lists the Direct3D 11 and DXGI calls allowed. The tier's number is the next free one in `abi/tiers.json`.
 
