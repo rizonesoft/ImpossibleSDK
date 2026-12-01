@@ -414,9 +414,10 @@ class TiersReader(unittest.TestCase):
             r'(?P<str>L?"(?:\\.|[^"\\])*")'
             r"|(?P<chr>L?'(?:\\.|[^'\\])*')"
             r'|\{|\}'
-            r'|(?P<assign_load>\b(?P<lvar>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:\([^)]*\)\s*)*LoadLibrary(?:W|A|ExW|ExA)\s*\()'
+            r'|(?P<decl_load>\b(?:(?:static|const)\s+)*HMODULE\s+(?P<dvar>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:\([^)]*\)\s*)*LoadLibrary(?:W|A|ExW|ExA)\s*\()'
+            r'|(?P<reassign_load>\b(?P<rvar>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:\([^)]*\)\s*)*LoadLibrary(?:W|A|ExW|ExA)\s*\()'
             r'|(?P<assign_other>\b(?P<ovar>[A-Za-z_][A-Za-z0-9_]*)\s*=(?!=))'
-            r'|(?P<addr_of>&\s*(?P<avar>[A-Za-z_][A-Za-z0-9_]*)\b)'
+            r'|(?P<addr_of>(?:^|[=(,;?:!~+\-*/%<>^|{]|\breturn\b)\s*&\s*(?P<avar>[A-Za-z_][A-Za-z0-9_]*)\b)'
             r'|(?P<load>\bLoadLibrary(?:W|A|ExW|ExA)\s*\()'
             r'|(?P<gpa>\bGetProcAddress\s*\()'
         )
@@ -435,8 +436,8 @@ class TiersReader(unittest.TestCase):
                 if len(scopes) > 1:
                     scopes.pop()
                 pos = m.end()
-            elif m.group("assign_load"):
-                var = m.group("lvar")
+            elif m.group("decl_load"):
+                var = m.group("dvar")
                 args, end_pos = cls._extract_call_args(clean, m.end() - 1)
                 dll_m = re.fullmatch(r'L?"([^"]+)"', args[0]) if args else None
                 if not dll_m:
@@ -444,6 +445,15 @@ class TiersReader(unittest.TestCase):
                 dll = dll_m.group(1).lower()
                 loaded_dlls.append(dll)
                 bind_handle(var, dll)
+                pos = end_pos
+            elif m.group("reassign_load"):
+                var = m.group("rvar")
+                args, end_pos = cls._extract_call_args(clean, m.end() - 1)
+                dll_m = re.fullmatch(r'L?"([^"]+)"', args[0]) if args else None
+                if not dll_m:
+                    raise ValueError(f"{filename}: non-literal LoadLibrary argument {args[0] if args else ''!r}")
+                loaded_dlls.append(dll_m.group(1).lower())
+                invalidate_handle(var)
                 pos = end_pos
             elif m.group("assign_other"):
                 invalidate_handle(m.group("ovar"))
@@ -652,7 +662,7 @@ class TiersReader(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
             self._scan_runtime_lookups('void *p = (void *)GetProcAddress(mystery, "DwmSetWindowAttribute");', "unbound.c")
 
-        # Negative checkpoint 7: reassigning a handle (or taking its address) invalidates its prior DLL binding.
+        # Negative checkpoint 7: reassigning a handle (including conditional LoadLibraryW) or taking its address invalidates it.
         with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
             self._scan_runtime_lookups(
                 'void f(HMODULE other) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); h = other; (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
@@ -660,9 +670,22 @@ class TiersReader(unittest.TestCase):
             )
         with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
             self._scan_runtime_lookups(
+                'void f(HMODULE other, int enabled) { HMODULE h = other; if (enabled) h = LoadLibraryW(L"dwmapi.dll"); (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "cond_assign.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
                 'void f(void) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); take(&h); (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
                 "addrof.c",
             )
+
+        # Positive checkpoint: logical && with a valid handle does not false-positive as address-of.
+        and_loaded, and_pairs = self._scan_runtime_lookups(
+            'void f(int enabled) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); int ok = enabled && h; if (ok) (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+            "logical_and.c",
+        )
+        self.assertEqual(and_loaded, ["dwmapi.dll"])
+        self.assertEqual(and_pairs, [("dwmapi.dll", "DwmSetWindowAttribute")])
 
         # Negative checkpoint 8: '//' or '/*' inside a C string literal never hides a subsequent GetProcAddress call.
         url_loaded, url_pairs = self._scan_runtime_lookups(
