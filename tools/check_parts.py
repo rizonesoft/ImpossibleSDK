@@ -400,7 +400,143 @@ def check_parts(manifest_path):
                         f"{rel}:{lineno}: computed #include {operand!r} is forbidden in part {name!r}"
                     )
 
+    check_d3d_header_scope(root, manifest_path)
     return parts
+
+
+D3D_FORBIDDEN_SDK_HEADER_RE = (
+    r"^(?:d3d[0-9a-z_]*|dxgi[0-9a-z_]*|d2d[0-9a-z_]*|dwrite[0-9a-z_]*|dcomp|guiddef|initguid|"
+    r"wrl(?:/.*)?|windows|winbase|windef|winnt|winuser|wingdi|winerror|winsock|winsock2|ws2tcpip|"
+    r"wtypes|unknwn|objbase|ole2|combaseapi|rpc|shellapi|shlobj|bcrypt|wincrypt|dwmapi|"
+    r"mmsystem|minwindef|minwinbase|processthreadsapi|synchapi|handleapi|errhandlingapi|"
+    r"fibersapi|profileapi|sysinfoapi|fileapi|heapapi|memoryapi|libloaderapi)\.h$"
+)
+
+
+def _resolve_repo_include(inc_text, file_path, root):
+    for cand in (file_path.parent / inc_text, root / "include" / inc_text, root / "src" / inc_text, root / inc_text):
+        resolved = cand.resolve()
+        if resolved.is_file() and is_within(resolved, root.resolve()):
+            return resolved
+    return None
+
+
+def _scan_file_includes(fp, root, inc_re):
+    rel = fp.relative_to(root).as_posix()
+    logical_lines, line_numbers = splice_c_lines(fp.read_text(encoding="utf-8"))
+    cleaned = strip_comments_preserve_lines("\n".join(logical_lines))
+    entries = []
+    for lineno, line in zip(line_numbers, cleaned.split("\n")):
+        m = inc_re.match(line)
+        if not m:
+            continue
+        operand = m.group(1).strip()
+        if operand.startswith('"'):
+            end = operand.find('"', 1)
+            if end == -1:
+                raise PartsError(f"{rel}:{lineno}: malformed #include directive")
+            inc = operand[1:end]
+            entries.append((lineno, '"', inc, _resolve_repo_include(inc, fp, root)))
+        elif operand.startswith("<"):
+            end = operand.find(">", 1)
+            if end == -1:
+                raise PartsError(f"{rel}:{lineno}: malformed #include directive")
+            inc = operand[1:end]
+            entries.append((lineno, "<", inc, _resolve_repo_include(inc, fp, root)))
+        else:
+            raise PartsError(f"{rel}:{lineno}: computed #include {operand!r} is forbidden")
+    return entries
+
+
+def check_d3d_header_scope(root, manifest_path):
+    """Enforce that only parts.json windows_layer src/gpu/ sources include src/gpu/im_d3d.h and never Windows/D3D SDK headers."""
+    root = Path(root).resolve()
+    d3d_header = (root / "src" / "gpu" / "im_d3d.h").resolve()
+    gpu_dir = (root / "src" / "gpu").resolve()
+    inc_re = re.compile(r"^\s*#\s*include(?:_next)?\s*(.*)$")
+
+    raw_manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    raw_wl = raw_manifest.get("windows_layer", [])
+    declared_gpu_win = {
+        (root / rel).resolve()
+        for rel in raw_wl
+        if isinstance(rel, str) and rel.startswith("src/gpu/")
+    }
+
+    if d3d_header.is_file():
+        for lineno, kind, inc, _ in _scan_file_includes(d3d_header, root, inc_re):
+            if kind != "<" or inc not in ("stddef.h", "stdint.h"):
+                raise PartsError(
+                    f"src/gpu/im_d3d.h:{lineno}: generated D3D header may only include <stddef.h>/<stdint.h>, found {inc!r}"
+                )
+
+    scan_roots = [root / d for d in ("include", "src", "ui", "parts", "samples") if (root / d).is_dir()]
+    file_includes = {}
+    for folder in scan_roots:
+        for p in sorted(folder.rglob("*")):
+            if not p.is_file() or p.suffix not in (".c", ".h", ".cpp", ".hpp"):
+                continue
+            rp = p.resolve()
+            if rp == d3d_header:
+                continue
+            file_includes[rp] = _scan_file_includes(rp, root, inc_re)
+
+    def _is_im_d3d_inc(inc, target):
+        norm = inc.replace("\\", "/")
+        return target == d3d_header or norm == "im_d3d.h" or norm.endswith("/im_d3d.h")
+
+    # 1. Outside src/gpu/: forbid direct or transitive inclusion of im_d3d.h.
+    for rp, entries in file_includes.items():
+        if is_within(rp, gpu_dir):
+            continue
+        rel = rp.relative_to(root).as_posix()
+        for lineno, _, inc, target in entries:
+            if _is_im_d3d_inc(inc, target):
+                raise PartsError(
+                    f"{rel}:{lineno}: only the Windows half of gpu (src/gpu/ declared in parts.json windows_layer) "
+                    f"may include src/gpu/im_d3d.h"
+                )
+
+    # 2. Inside src/gpu/: forbid any Direct3D/DXGI/Windows SDK headers (direct or transitive),
+    # and require any .c/.cpp reaching im_d3d.h (direct or via helper header) to be declared in parts.json windows_layer.
+    for rp, entries in file_includes.items():
+        if not is_within(rp, gpu_dir):
+            continue
+        rel = rp.relative_to(root).as_posix()
+        for lineno, _, inc, _ in entries:
+            norm = inc.replace("\\", "/").lower()
+            base = norm.rsplit("/", 1)[-1]
+            if re.match(D3D_FORBIDDEN_SDK_HEADER_RE, norm) or re.match(D3D_FORBIDDEN_SDK_HEADER_RE, base):
+                raise PartsError(
+                    f"{rel}:{lineno}: Direct3D/Windows SDK header {inc!r} is forbidden in src/gpu/ (use src/gpu/im_d3d.h)"
+                )
+        if rp.suffix not in (".c", ".cpp"):
+            continue
+        # Walk transitive local includes for this GPU translation unit.
+        seen = {rp}
+        stack = [(rp, entries)]
+        while stack:
+            cur_p, cur_entries = stack.pop()
+            cur_rel = cur_p.relative_to(root).as_posix()
+            for lineno, _, inc, target in cur_entries:
+                norm = inc.replace("\\", "/").lower()
+                base = norm.rsplit("/", 1)[-1]
+                if re.match(D3D_FORBIDDEN_SDK_HEADER_RE, norm) or re.match(D3D_FORBIDDEN_SDK_HEADER_RE, base):
+                    raise PartsError(
+                        f"{cur_rel}:{lineno}: Direct3D/Windows SDK header {inc!r} is forbidden in gpu translation unit {rel}"
+                    )
+                if _is_im_d3d_inc(inc, target) and rp not in declared_gpu_win:
+                    raise PartsError(
+                        f"{rel}:{lineno}: undeclared gpu source {rel} may not include src/gpu/im_d3d.h "
+                        f"(declare it in parts.json windows_layer)"
+                    )
+                if target is not None and target != d3d_header and target not in seen:
+                    seen.add(target)
+                    t_entries = file_includes.get(target)
+                    if t_entries is None and target.is_file():
+                        t_entries = _scan_file_includes(target, root, inc_re)
+                    if t_entries:
+                        stack.append((target, t_entries))
 
 
 CXX_NEEDS_PROVIDERS = {"libc", "base", "section-4", "section-5", "section-6"}

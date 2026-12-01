@@ -145,10 +145,10 @@ The `gpu` part reaches Direct3D only through a generated header that declares th
 1. Extend `tools/gen_imports.py` to emit `src/gpu/im_d3d.h`. Done when: it declares each listed method.
 2. Make the header the only declaration the part sees. Done when: the part builds without the Windows SDK headers.
 
-- [ ] Emit the interfaces, vtable layouts and GUIDs of the listed methods into `src/gpu/im_d3d.h` from `abi/tiers.json`. Done when: calling a method not in `methods` does not compile. Cheaper substitute: including `<d3d11.h>`.
-- [ ] Check each vtable slot against the real layout in `tests/test_boundary.py` on a Windows host. Done when: every slot index equals the one in the pinned headers. Cheaper substitute: trusting the generator.
-- [ ] Keep the header out of every part but the Windows half of `gpu`, in `tools/check_parts.py`. Done when: including it elsewhere fails. Cheaper substitute: a comment.
-- [ ] Commit: `gpu: the generated method header`
+- [x] Emit the interfaces, vtable layouts and GUIDs of the listed methods into `src/gpu/im_d3d.h` from `abi/tiers.json`. Done when: calling a method not in `methods` does not compile. Cheaper substitute: including `<d3d11.h>`.
+- [x] Check each vtable slot against the real layout in `tests/test_boundary.py` on a Windows host. Done when: every slot index equals the one in the pinned headers. Cheaper substitute: trusting the generator.
+- [x] Keep the header out of every part but the Windows half of `gpu`, in `tools/check_parts.py`. Done when: including it elsewhere fails. Cheaper substitute: a comment.
+- [x] Commit: `gpu: the generated method header`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and a call to an unlisted method fails to compile.
 

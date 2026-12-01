@@ -1,0 +1,561 @@
+"""Boundary tests for generated src/gpu/im_d3d.h, vtable/signature/IID parity, and check_parts scope."""
+import ctypes
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+
+import bootstrap
+import check_parts
+import gen_imports
+import tiers as tiers_mod
+
+
+def _run_kill_tree(cmd, *, cwd=None, env=None, timeout=180):
+    """Run cmd and kill its entire process tree on timeout or error."""
+    popen_kw = {
+        "cwd": cwd,
+        "env": env,
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+    }
+    if os.name == "nt":
+        popen_kw["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        parent_pid = os.getpid()
+        pgid_fd = None
+        pgid_fd_str = os.environ.get("IMPOSSIBLE_TREE_PGID_FD")
+        if pgid_fd_str:
+            try:
+                cand = int(pgid_fd_str)
+                if cand > 2:
+                    pgid_fd = cand
+            except ValueError:
+                pgid_fd = None
+        if pgid_fd is not None:
+            popen_kw["pass_fds"] = (pgid_fd,)
+
+        def _preexec():
+            os.setsid()
+            if pgid_fd is not None:
+                try:
+                    os.write(pgid_fd, f"{os.getpid()}\n".encode("ascii"))
+                except OSError:
+                    pass
+                try:
+                    os.close(pgid_fd)
+                except OSError:
+                    pass
+            try:
+                libc = ctypes.CDLL("libc.so.6")
+                libc.prctl(1, signal.SIGKILL, 0, 0, 0)
+                if os.getppid() != parent_pid:
+                    os._exit(128 + signal.SIGKILL)
+            except OSError:
+                pass
+
+        popen_kw["preexec_fn"] = _preexec
+
+    proc = subprocess.Popen(cmd, **popen_kw)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+    except BaseException:
+        try:
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                    timeout=15,
+                )
+            else:
+                os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=10)
+        except Exception:
+            pass
+        raise
+
+
+def _pinned_llvm():
+    part = next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")
+    return bootstrap.home(part)
+
+
+def _pinned_cc():
+    llvm = _pinned_llvm()
+    return llvm / ("bin/x86_64-w64-mingw32-clang.exe" if os.name == "nt" else "bin/x86_64-w64-mingw32-clang")
+
+
+def _clang_builtin_include_dir():
+    res = _run_kill_tree([str(_pinned_cc()), "-print-resource-dir"], timeout=30)
+    if res.returncode != 0:
+        raise AssertionError(f"clang -print-resource-dir failed: {res.stderr}{res.stdout}")
+    return Path(res.stdout.strip()) / "include"
+
+
+def _windows_host_available():
+    if os.name == "nt":
+        return True
+    try:
+        res = _run_kill_tree(["cmd.exe", "/c", "exit", "0"], timeout=10)
+        return res.returncode == 0
+    except OSError:
+        return False
+
+
+# Explicit canonical type map aligning IM_ types in src/gpu/im_d3d.h with Win32/D3D11/DXGI types in pinned headers.
+_TYPE_EQUIV = {
+    "IM_D3D_HRESULT": "HRESULT",
+    "IM_D3D_BOOL": "BOOL",
+    "WINBOOL": "BOOL",
+    "IM_D3D_GUID": "GUID",
+    "REFIID": "const GUID *",
+    "IM_D3D_RECT": "RECT",
+    "D3D11_RECT": "RECT",
+    "IM_D3D_HWND": "HWND",
+    "IM_D3D_HMODULE": "HMODULE",
+    "uint32_t": "UINT",
+    "ULONG": "UINT",
+    "int32_t": "INT",
+    "float": "FLOAT",
+    "size_t": "SIZE_T",
+    "D3D_DRIVER_TYPE": "UINT",
+    "D3D_FEATURE_LEVEL": "UINT",
+    "D3D11_MAP": "UINT",
+    "DXGI_FORMAT": "UINT",
+    "D3D11_PRIMITIVE_TOPOLOGY": "UINT",
+    "LPCSTR": "const char *",
+}
+
+
+def _canonicalize_param_type(raw_param):
+    """Strip parameter name and normalize whitespace/equivalents into a canonical C type signature."""
+    s = re.sub(r"/\*.*?\*/", " ", raw_param)
+    s = re.sub(r"\s+", " ", s).strip()
+    if s in ("void", ""):
+        return "void"
+    # Handle array parameters like `const FLOAT BlendFactor[4]` -> `const FLOAT [4]`
+    arr_suffix = ""
+    m_arr = re.search(r"(\[\s*\d+\s*\])$", s)
+    if m_arr:
+        arr_suffix = re.sub(r"\s+", "", m_arr.group(1))
+        s = s[:m_arr.start()].strip()
+    # Strip trailing identifier name (after last space or *)
+    s = re.sub(r"([*\s])[A-Za-z_][A-Za-z0-9_]*$", r"\1", s).strip()
+    # Normalize IM_ interface/struct prefixes
+    s = re.sub(r"\bIM_(ID3D11[A-Za-z0-9_]*|IDXGI[A-Za-z0-9_]*|IUnknown|D3D11_[A-Za-z0-9_]*|DXGI_[A-Za-z0-9_]*)\b", r"\1", s)
+    # Apply explicit scalar/typedef equivalences
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_]*|\*|\S", s)
+    mapped = [_TYPE_EQUIV.get(tok, tok) for tok in tokens]
+    out = " ".join(mapped)
+    # Collapse `const T *` spacing cleanly
+    out = re.sub(r"\s*\*\s*", " *", out)
+    out = re.sub(r"\s+", " ", out).strip()
+    return f"{out}{arr_suffix}"
+
+
+def _parse_signature_pair(ret_str, params_str):
+    ret = _canonicalize_param_type(ret_str + " _r") if ret_str.strip() != "void" else "void"
+    params = [_canonicalize_param_type(p) for p in params_str.split(",") if p.strip()]
+    return (ret, tuple(params))
+
+
+def _extract_im_d3d_signatures(im_d3d_text):
+    """Extract {(iface, method): (ret, params)} and {resolved_name: (ret, params)} from im_d3d.h."""
+    methods = {}
+    for m_vt in re.finditer(r"struct\s+IM_([A-Za-z0-9_]+)Vtbl\s*\{(.*?)\};", im_d3d_text, re.S):
+        iface = m_vt.group(1)
+        for line in m_vt.group(2).splitlines():
+            mm = re.search(r"^\s*(.+?)\s*\(\s*IM_D3D_CALL\s*\*\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*\(([^)]*)\)\s*;", line)
+            if mm:
+                methods[(iface, mm.group(2))] = _parse_signature_pair(mm.group(1), mm.group(3))
+    resolved = {}
+    for mr in re.finditer(
+        r"typedef\s+([^\n;]+?)\s*\(\s*IM_D3D_CALL\s*\*\s*PFN_im_([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*\(([^)]*)\)\s*;",
+        im_d3d_text, re.S,
+    ):
+        resolved[mr.group(2)] = _parse_signature_pair(mr.group(1), mr.group(3))
+    return methods, resolved
+
+
+def _extract_pinned_header_signatures(inc_dir):
+    """Extract real COM vtable method signatures and D3D11CreateDevice/CreateDXGIFactory1 from pinned llvm-mingw headers."""
+    all_hdr = "\n".join(
+        (inc_dir / h).read_text(encoding="utf-8", errors="ignore")
+        for h in ("d3d11.h", "dxgi.h", "dxgi1_2.h")
+    )
+    methods = {}
+    for m_vt in re.finditer(r"typedef\s+struct\s+([A-Za-z0-9_]+)Vtbl\s*\{(.*?)\}\s*\1Vtbl;", all_hdr, re.S):
+        iface = m_vt.group(1)
+        for decl in m_vt.group(2).split(";"):
+            if "STDMETHODCALLTYPE" not in decl:
+                continue
+            flat = re.sub(r"/\*.*?\*/", " ", decl)
+            flat = re.sub(r"\bBEGIN_INTERFACE\b|\bEND_INTERFACE\b", " ", flat)
+            flat = re.sub(r"\s+", " ", flat).strip()
+            mm = re.search(r"^(.+?)\s*\(\s*STDMETHODCALLTYPE\s*\*\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*\(([^)]*)\)$", flat)
+            if mm:
+                methods[(iface, mm.group(2))] = _parse_signature_pair(mm.group(1), mm.group(3))
+    resolved = {}
+    for fn in ("D3D11CreateDevice", "CreateDXGIFactory1"):
+        m_fn = re.search(
+            rf"\b(HRESULT)\s+(?:WINAPI|STDMETHODCALLTYPE|__stdcall)\s+{fn}\s*\(([^)]*)\)\s*;",
+            all_hdr, re.S,
+        )
+        if m_fn:
+            resolved[fn] = _parse_signature_pair(m_fn.group(1), m_fn.group(2))
+    return methods, resolved
+
+
+class GpuMethodHeaderBoundary(unittest.TestCase):
+    def test_d3d_header_generation_check_and_refusals(self):
+        d3d_h = ROOT / "src" / "gpu" / "im_d3d.h"
+        self.assertTrue(d3d_h.is_file(), "src/gpu/im_d3d.h must be generated and committed")
+
+        # --check passes on committed header.
+        res_ok = _run_kill_tree([
+            sys.executable, "-B", str(ROOT / "tools/gen_imports.py"),
+            "--d3d-header", str(d3d_h), "--check",
+        ])
+        self.assertEqual(res_ok.returncode, 0, res_ok.stderr + res_ok.stdout)
+
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            # Drifted header fails --check and leaves file untouched.
+            drifted = tmp / "im_d3d.h"
+            drifted_text = d3d_h.read_text(encoding="utf-8") + "\n/* drift */\n"
+            drifted.write_text(drifted_text, encoding="utf-8")
+            res_drift = _run_kill_tree([
+                sys.executable, "-B", str(ROOT / "tools/gen_imports.py"),
+                "--d3d-header", str(drifted), "--check",
+            ])
+            self.assertNotEqual(res_drift.returncode, 0)
+            self.assertEqual(drifted.read_text(encoding="utf-8"), drifted_text)
+
+            raw_tiers = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))
+
+            def write_mut(name, mutator):
+                data = json.loads(json.dumps(raw_tiers))
+                mutator(data)
+                p = tmp / f"{name}.json"
+                p.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+                return p
+
+            # Unknown COM interface refused.
+            t_iface = write_mut("bad_iface", lambda d: d["tiers"][6]["methods"].__setitem__("ID3D11Bogus", ["Release"]))
+            with self.assertRaises(gen_imports.GenImportsError):
+                gen_imports.collect_gpu_contract(t_iface)
+
+            # Unknown COM method refused.
+            t_meth = write_mut("bad_meth", lambda d: d["tiers"][6]["methods"]["ID3D11Device"].append("CreateGeometryShader"))
+            with self.assertRaises(gen_imports.GenImportsError):
+                gen_imports.collect_gpu_contract(t_meth)
+
+            # Added unknown GPU resolved export refused.
+            t_add_res = write_mut("add_res", lambda d: d["tiers"][6]["resolved"]["d3d11.dll"].append("D3D11CreateDeviceAndSwapChain"))
+            with self.assertRaises(gen_imports.GenImportsError):
+                gen_imports.collect_gpu_contract(t_add_res)
+
+            # Wrong DLL owner for D3D11CreateDevice refused.
+            def move_export(d):
+                del d["tiers"][6]["resolved"]["d3d11.dll"]
+                d["tiers"][6]["resolved"]["dxgi.dll"].append("D3D11CreateDevice")
+            t_wrong_dll = write_mut("wrong_dll", move_export)
+            with self.assertRaises(gen_imports.GenImportsError):
+                gen_imports.collect_gpu_contract(t_wrong_dll)
+
+            # Removal of resolved exports refused.
+            t_no_res = write_mut("no_res", lambda d: d["tiers"][6].__setitem__("resolved", {}))
+            with self.assertRaises(gen_imports.GenImportsError):
+                gen_imports.collect_gpu_contract(t_no_res)
+
+    def test_vtable_slots_struct_layouts_signatures_and_iids_match_pinned_headers(self):
+        by_iface, resolved_pairs = gen_imports.collect_gpu_contract()
+        total_methods = sum(len(v) for v in by_iface.values())
+        self.assertEqual(total_methods, 57)
+
+        # 1. Verify ALL 57 COM method signatures and BOTH resolved prototypes against pinned llvm-mingw headers.
+        llvm_root = _pinned_llvm()
+        inc_dir = next(
+            d for d in (llvm_root / "x86_64-w64-mingw32/include", llvm_root / "include")
+            if (d / "d3d11.h").is_file()
+        )
+        im_text = (ROOT / "src/gpu/im_d3d.h").read_text(encoding="utf-8")
+        im_methods, im_resolved = _extract_im_d3d_signatures(im_text)
+        pin_methods, pin_resolved = _extract_pinned_header_signatures(inc_dir)
+
+        self.assertEqual(len(im_methods), total_methods)
+        for iface, mlist in by_iface.items():
+            for mname in mlist:
+                self.assertIn((iface, mname), im_methods, f"missing {iface}::{mname} in im_d3d.h")
+                self.assertIn((iface, mname), pin_methods, f"missing {iface}::{mname} in pinned headers")
+                self.assertEqual(
+                    im_methods[(iface, mname)],
+                    pin_methods[(iface, mname)],
+                    f"signature mismatch for {iface}::{mname}",
+                )
+        for _, sym in resolved_pairs:
+            self.assertIn(sym, im_resolved)
+            self.assertIn(sym, pin_resolved)
+            self.assertEqual(im_resolved[sym], pin_resolved[sym], f"resolved prototype mismatch for {sym}")
+
+        # Negative mutation test: alter one parameter of ID3D11DeviceContext::Map (same slot & pointer size).
+        mutated_text = im_text.replace(
+            "IM_D3D11_MAPPED_SUBRESOURCE *pMappedResource",
+            "void *pMappedResource",
+            1,
+        )
+        self.assertNotEqual(mutated_text, im_text)
+        mut_methods, _ = _extract_im_d3d_signatures(mutated_text)
+        self.assertNotEqual(
+            mut_methods[("ID3D11DeviceContext", "Map")],
+            pin_methods[("ID3D11DeviceContext", "Map")],
+            "signature verifier failed to catch mutated Map parameter",
+        )
+
+        # 2. Compile-time _Static_assert over ALL 57 vtable slot offsets, ALL struct sizes/offsets, and runtime IID check.
+        checks = [
+            "#include <stddef.h>",
+            "#include <string.h>",
+            "#include <initguid.h>",
+            "#include <d3d11.h>",
+            "#include <dxgi1_2.h>",
+            f'#include "{(ROOT / "src/gpu/im_d3d.h").as_posix()}"',
+            "",
+            "_Static_assert(sizeof(IM_D3D_GUID) == sizeof(GUID), \"GUID size\");",
+            "_Static_assert(sizeof(IM_D3D_RECT) == sizeof(RECT), \"RECT size\");",
+            "_Static_assert(sizeof(IM_DXGI_SAMPLE_DESC) == sizeof(DXGI_SAMPLE_DESC), \"DXGI_SAMPLE_DESC size\");",
+            "_Static_assert(sizeof(IM_DXGI_RATIONAL) == sizeof(DXGI_RATIONAL), \"DXGI_RATIONAL size\");",
+            "_Static_assert(sizeof(IM_DXGI_SWAP_CHAIN_DESC1) == sizeof(DXGI_SWAP_CHAIN_DESC1), \"DXGI_SWAP_CHAIN_DESC1 size\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, SwapEffect) == offsetof(DXGI_SWAP_CHAIN_DESC1, SwapEffect), \"SwapEffect offset\");",
+            "_Static_assert(sizeof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC) == sizeof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC), \"FULLSCREEN_DESC size\");",
+            "_Static_assert(sizeof(IM_D3D11_BUFFER_DESC) == sizeof(D3D11_BUFFER_DESC), \"BUFFER_DESC size\");",
+            "_Static_assert(sizeof(IM_D3D11_SUBRESOURCE_DATA) == sizeof(D3D11_SUBRESOURCE_DATA), \"SUBRESOURCE_DATA size\");",
+            "_Static_assert(sizeof(IM_D3D11_MAPPED_SUBRESOURCE) == sizeof(D3D11_MAPPED_SUBRESOURCE), \"MAPPED_SUBRESOURCE size\");",
+            "_Static_assert(sizeof(IM_D3D11_TEXTURE2D_DESC) == sizeof(D3D11_TEXTURE2D_DESC), \"TEXTURE2D_DESC size\");",
+            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Usage) == offsetof(D3D11_TEXTURE2D_DESC, Usage), \"TEXTURE2D_DESC.Usage offset\");",
+            "_Static_assert(sizeof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC) == sizeof(D3D11_SHADER_RESOURCE_VIEW_DESC), \"SRV_DESC size\");",
+            "_Static_assert(sizeof(IM_D3D11_RENDER_TARGET_VIEW_DESC) == sizeof(D3D11_RENDER_TARGET_VIEW_DESC), \"RTV_DESC size\");",
+            "_Static_assert(sizeof(IM_D3D11_INPUT_ELEMENT_DESC) == sizeof(D3D11_INPUT_ELEMENT_DESC), \"INPUT_ELEMENT_DESC size\");",
+            "_Static_assert(sizeof(IM_D3D11_RENDER_TARGET_BLEND_DESC) == sizeof(D3D11_RENDER_TARGET_BLEND_DESC), \"RT_BLEND_DESC size\");",
+            "_Static_assert(sizeof(IM_D3D11_BLEND_DESC) == sizeof(D3D11_BLEND_DESC), \"BLEND_DESC size\");",
+            "_Static_assert(sizeof(IM_D3D11_RASTERIZER_DESC) == sizeof(D3D11_RASTERIZER_DESC), \"RASTERIZER_DESC size\");",
+            "_Static_assert(sizeof(IM_D3D11_SAMPLER_DESC) == sizeof(D3D11_SAMPLER_DESC), \"SAMPLER_DESC size\");",
+            "_Static_assert(sizeof(IM_D3D11_VIEWPORT) == sizeof(D3D11_VIEWPORT), \"VIEWPORT size\");",
+            "_Static_assert(sizeof(IM_D3D11_BOX) == sizeof(D3D11_BOX), \"BOX size\");",
+            "_Static_assert(IM_D3D11_SDK_VERSION == D3D11_SDK_VERSION, \"SDK_VERSION\");",
+            "_Static_assert(IM_D3D_FEATURE_LEVEL_11_0 == D3D_FEATURE_LEVEL_11_0, \"FL 11_0\");",
+            "_Static_assert(IM_DXGI_ERROR_DEVICE_REMOVED == DXGI_ERROR_DEVICE_REMOVED, \"DEVICE_REMOVED\");",
+            "_Static_assert(IM_DXGI_ERROR_DEVICE_RESET == DXGI_ERROR_DEVICE_RESET, \"DEVICE_RESET\");",
+        ]
+        for iface, mlist in sorted(by_iface.items()):
+            for mname in mlist:
+                checks.append(
+                    f'_Static_assert(offsetof(IM_{iface}Vtbl, {mname}) == offsetof({iface}Vtbl, {mname}), '
+                    f'"{iface}::{mname} vtable slot mismatch");'
+                )
+        checks.append("int main(void) {")
+        for idx, iface in enumerate(sorted(by_iface), 1):
+            checks.append(f"    if (memcmp(&IM_IID_{iface}, &IID_{iface}, 16) != 0) return {idx};")
+        checks.append("    return 0;")
+        checks.append("}")
+
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            src = tmp / "abi_check.c"
+            exe = tmp / "abi_check.exe"
+            src.write_text("\n".join(checks) + "\n", encoding="utf-8")
+            res_cc = _run_kill_tree([str(_pinned_cc()), "-std=c11", "-Wall", "-Wextra", "-Werror", str(src), "-o", str(exe)])
+            self.assertEqual(res_cc.returncode, 0, res_cc.stderr + res_cc.stdout)
+            if _windows_host_available():
+                res_run = _run_kill_tree([str(exe)], timeout=30)
+                self.assertEqual(res_run.returncode, 0, f"IID verification failed rc={res_run.returncode}: {res_run.stderr}{res_run.stdout}")
+
+    def test_standalone_header_unlisted_method_refusal_and_separate_tu_warp(self):
+        cc = str(_pinned_cc())
+        freestanding_inc = str(_clang_builtin_include_dir())
+        d3d_h = (ROOT / "src/gpu/im_d3d.h").as_posix()
+
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+
+            # 1. Standalone compile with -nostdinc + Clang freestanding headers ONLY (zero Windows SDK headers).
+            standalone = tmp / "standalone.c"
+            standalone.write_text(
+                f'#include "{d3d_h}"\n'
+                'IM_D3D_HRESULT probe_listed(IM_ID3D11Device *dev, IM_ID3D11DeviceContext *ctx) {\n'
+                '    IM_ID3D11DeviceContext_ClearState(ctx);\n'
+                '    return IM_ID3D11Device_GetDeviceRemovedReason(dev);\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            res_sa = _run_kill_tree([cc, "-std=c11", "-nostdinc", "-isystem", freestanding_inc, "-c", str(standalone), "-o", str(tmp / "standalone.o")])
+            self.assertEqual(res_sa.returncode, 0, res_sa.stderr + res_sa.stdout)
+
+            # 2. Unlisted methods fail to compile.
+            for label, code in (
+                ("CreateGeometryShader", f'#include "{d3d_h}"\nvoid bad(IM_ID3D11Device *d) {{ d->lpVtbl->CreateGeometryShader(d, 0, 0, 0, 0); }}\n'),
+                ("Dispatch", f'#include "{d3d_h}"\nvoid bad(IM_ID3D11DeviceContext *c) {{ c->lpVtbl->Dispatch(c, 1, 1, 1); }}\n'),
+            ):
+                bad_c = tmp / f"bad_{label}.c"
+                bad_c.write_text(code, encoding="utf-8")
+                res_bad = _run_kill_tree([cc, "-std=c11", "-nostdinc", "-isystem", freestanding_inc, "-c", str(bad_c), "-o", str(tmp / f"bad_{label}.o")])
+                self.assertNotEqual(res_bad.returncode, 0, f"unlisted method {label} unexpectedly compiled")
+
+            # 3. Dropping CreateBuffer from tiers.json and regenerating im_d3d.h makes CreateBuffer fail to compile.
+            raw_tiers = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))
+            raw_tiers["tiers"][6]["methods"]["ID3D11Device"].remove("CreateBuffer")
+            mut_tiers = tmp / "tiers_no_cb.json"
+            mut_tiers.write_text(json.dumps(raw_tiers, indent=2) + "\n", encoding="utf-8")
+            mut_h = tmp / "im_d3d_no_cb.h"
+            by_iface, res_pairs = gen_imports.collect_gpu_contract(mut_tiers)
+            gen_imports.write_d3d_header(by_iface, res_pairs, mut_h)
+            use_cb = tmp / "use_cb.c"
+            use_cb.write_text(
+                f'#include "{mut_h.as_posix()}"\n'
+                'IM_D3D_HRESULT f(IM_ID3D11Device *d) { return IM_ID3D11Device_CreateBuffer(d, 0, 0, 0); }\n',
+                encoding="utf-8",
+            )
+            res_cb = _run_kill_tree([cc, "-std=c11", "-nostdinc", "-isystem", freestanding_inc, "-c", str(use_cb), "-o", str(tmp / "use_cb.o")])
+            self.assertNotEqual(res_cb.returncode, 0, "dropped CreateBuffer unexpectedly compiled")
+
+            # 4. Separate-TU WARP proof: warp_use.c includes ONLY src/gpu/im_d3d.h (under -nostdinc)
+            # and drives real Windows D3D11CreateDevice(WARP) + GetDeviceRemovedReason + Release.
+            warp_use = tmp / "warp_use.c"
+            warp_use.write_text(
+                f'#include "{d3d_h}"\n'
+                'int run_warp_via_generated_header(PFN_im_D3D11CreateDevice create_fn) {\n'
+                '    uint32_t want = IM_D3D_FEATURE_LEVEL_11_0;\n'
+                '    uint32_t got = 0;\n'
+                '    IM_ID3D11Device *dev = 0;\n'
+                '    IM_ID3D11DeviceContext *ctx = 0;\n'
+                '    IM_D3D_HRESULT hr = create_fn(0, IM_D3D_DRIVER_TYPE_WARP, 0, 0, &want, 1, IM_D3D11_SDK_VERSION, &dev, &got, &ctx);\n'
+                '    if (IM_D3D_FAILED(hr) || !dev || !ctx) return 10;\n'
+                '    if (got != IM_D3D_FEATURE_LEVEL_11_0) { IM_ID3D11DeviceContext_Release(ctx); IM_ID3D11Device_Release(dev); return 11; }\n'
+                '    IM_D3D_HRESULT rem = IM_ID3D11Device_GetDeviceRemovedReason(dev);\n'
+                '    IM_ID3D11DeviceContext_Release(ctx);\n'
+                '    IM_ID3D11Device_Release(dev);\n'
+                '    return (rem == IM_D3D_S_OK) ? 0 : 12;\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            warp_use_o = tmp / "warp_use.o"
+            r_wu = _run_kill_tree([cc, "-std=c11", "-nostdinc", "-isystem", freestanding_inc, "-c", str(warp_use), "-o", str(warp_use_o)])
+            self.assertEqual(r_wu.returncode, 0, r_wu.stderr + r_wu.stdout)
+
+            warp_main = tmp / "warp_main.c"
+            warp_main.write_text(
+                '#include <windows.h>\n'
+                'extern int run_warp_via_generated_header(void *create_fn);\n'
+                'int main(void) {\n'
+                '    HMODULE mod = LoadLibraryW(L"d3d11.dll");\n'
+                '    if (!mod) return 2;\n'
+                '    void *fn = (void *)GetProcAddress(mod, "D3D11CreateDevice");\n'
+                '    if (!fn) return 3;\n'
+                '    int rc = run_warp_via_generated_header(fn);\n'
+                '    FreeLibrary(mod);\n'
+                '    return rc;\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            warp_exe = tmp / "warp_sep_tu.exe"
+            r_link = _run_kill_tree([cc, "-O2", str(warp_main), str(warp_use_o), "-o", str(warp_exe)])
+            self.assertEqual(r_link.returncode, 0, r_link.stderr + r_link.stdout)
+            if _windows_host_available():
+                r_run = _run_kill_tree([str(warp_exe)], timeout=30)
+                self.assertEqual(r_run.returncode, 0, f"separate-TU WARP failed rc={r_run.returncode}: {r_run.stderr}{r_run.stdout}")
+
+    def test_check_parts_enforces_im_d3d_h_and_d3d_sdk_header_boundaries(self):
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+
+            def make_mini_repo(name):
+                repo = tmp / name
+                for sub in ("include", "src/gpu", "ui", "parts/demo", "samples/demo"):
+                    (repo / sub).mkdir(parents=True)
+                shutil.copy2(ROOT / "src/gpu/im_d3d.h", repo / "src/gpu/im_d3d.h")
+                (repo / "parts/demo/demo.h").write_text("#pragma once\n", encoding="utf-8")
+                (repo / "parts/demo/demo.c").write_text('#include "demo.h"\n', encoding="utf-8")
+                (repo / "src/win_base.c").write_text("int win_base_dummy(void) { return 0; }\n", encoding="utf-8")
+                manifest = {
+                    "windows_layer": ["src/win_base.c"],
+                    "parts": [{"name": "demo", "folder": "parts/demo", "sources": ["parts/demo/demo.c"], "depends": [], "portable": True}],
+                }
+                (repo / "parts.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+                return repo
+
+            # 1. Including im_d3d.h outside src/gpu/ fails in parts/, ui/, src/, include/, and samples/.
+            for label, rel, inc in (
+                ("parts", "parts/demo/demo.c", '#include "../../src/gpu/im_d3d.h"\n'),
+                ("ui", "ui/bad.c", '#include "../src/gpu/im_d3d.h"\n'),
+                ("src_other", "src/other.c", '#include "gpu/im_d3d.h"\n'),
+                ("include", "include/bad.h", '#include "../src/gpu/im_d3d.h"\n'),
+                ("samples", "samples/demo/main.c", '#include "../../src/gpu/im_d3d.h"\n'),
+            ):
+                repo = make_mini_repo(f"out_{label}")
+                (repo / rel).write_text(inc, encoding="utf-8")
+                with self.assertRaises(check_parts.PartsError, msg=f"{label} should fail") as ctx:
+                    check_parts.check_parts(repo / "parts.json")
+                self.assertIn(rel, str(ctx.exception))
+
+            # 2. Computed #include GPU_HEADER in samples/ and src/ fails with file and physical line (P2 #4).
+            for label, rel in (("samples", "samples/demo/main.c"), ("src", "src/other.c")):
+                repo = make_mini_repo(f"comp_{label}")
+                (repo / rel).write_text("/* line 1 */\n#define GPU_HEADER \"gpu/im_d3d.h\"\n#include GPU_HEADER\n", encoding="utf-8")
+                with self.assertRaises(check_parts.PartsError) as ctx:
+                    check_parts.check_parts(repo / "parts.json")
+                self.assertIn(f"{rel}:3:", str(ctx.exception))
+
+            # 3. Declared vs undeclared src/gpu/probe.c reaching im_d3d.h via private helper header (P1 #2).
+            repo_undecl = make_mini_repo("gpu_undecl")
+            (repo_undecl / "src/gpu/helper.h").write_text('#include "im_d3d.h"\n', encoding="utf-8")
+            (repo_undecl / "src/gpu/probe.c").write_text('#include "helper.h"\n', encoding="utf-8")
+            with self.assertRaises(check_parts.PartsError) as ctx:
+                check_parts.check_parts(repo_undecl / "parts.json")
+            self.assertIn("src/gpu/probe.c", str(ctx.exception))
+
+            repo_decl = make_mini_repo("gpu_decl")
+            (repo_decl / "src/gpu/helper.h").write_text('#include "im_d3d.h"\n', encoding="utf-8")
+            (repo_decl / "src/gpu/probe.c").write_text('#include "helper.h"\n', encoding="utf-8")
+            m_decl = json.loads((repo_decl / "parts.json").read_text(encoding="utf-8"))
+            m_decl["windows_layer"] = ["src/gpu/probe.c"]
+            (repo_decl / "parts.json").write_text(json.dumps(m_decl, indent=2) + "\n", encoding="utf-8")
+            check_parts.check_parts(repo_decl / "parts.json")
+
+            # 4. Declared src/gpu/ source including <d3d11.h> directly or via helper header fails (P1 #1).
+            for label, helper_inc, src_inc in (
+                ("direct", "", "#include <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n"),
+                ("helper", "#include <d3d11.h>\n", '#include "helper.h"\n'),
+            ):
+                repo_sdk = make_mini_repo(f"gpu_sdk_{label}")
+                if helper_inc:
+                    (repo_sdk / "src/gpu/helper.h").write_text(helper_inc, encoding="utf-8")
+                (repo_sdk / "src/gpu/gpu_win.c").write_text(src_inc, encoding="utf-8")
+                m_sdk = json.loads((repo_sdk / "parts.json").read_text(encoding="utf-8"))
+                m_sdk["windows_layer"] = ["src/gpu/gpu_win.c"]
+                (repo_sdk / "parts.json").write_text(json.dumps(m_sdk, indent=2) + "\n", encoding="utf-8")
+                with self.assertRaises(check_parts.PartsError) as ctx:
+                    check_parts.check_parts(repo_sdk / "parts.json")
+                self.assertIn("d3d11.h", str(ctx.exception))
+
+
+if __name__ == "__main__":
+    unittest.main()
