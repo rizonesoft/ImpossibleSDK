@@ -257,6 +257,8 @@ Exceptions unwind with libunwind on the PE `.pdata` and `.xdata` tables (registe
 
 ## 9. C++ proof sample
 
+> **Started:** 2026-12-01T09:30Z
+
 One sample shows that everything an app needs from C++ works, built like an app.
 
 **Phase:** 7
