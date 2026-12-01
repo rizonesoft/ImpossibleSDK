@@ -505,6 +505,19 @@ def _file_sha256(path):
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def _generate_private_header(root, out_path):
+    """Generate im_private.h from abi/tiers.json, translating tier/generator errors to PartsError."""
+    sys.path.insert(0, str(root / "tools"))
+    import gen_imports as gen_imports_mod
+    import tiers as tiers_mod
+
+    tiers_path = root / "abi/tiers.json"
+    try:
+        gen_imports_mod.write_header(gen_imports_mod.collect_functions(tiers_path), out_path)
+    except (gen_imports_mod.GenImportsError, tiers_mod.TiersError, OSError) as error:
+        raise PartsError(str(error)) from None
+
+
 def check_cxx_needs(root, cxx_objects_dir=None):
     """Verify parts/cxx/needs.txt matches llvm-nm on the pinned runtime objects and parts/cxx/libc/."""
     cxx_dir = root / "parts/cxx"
@@ -628,10 +641,8 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         ]
         sys.path.insert(0, str(root / "tools"))
         import bootstrap
-        import gen_imports as gen_imports_mod
-        tiers_path_rt = root / "abi/tiers.json"
         im_private_h_rt = cache_dir / "im_private.h"
-        gen_imports_mod.write_header(gen_imports_mod.collect_functions(tiers_path_rt), im_private_h_rt)
+        _generate_private_header(root, im_private_h_rt)
         win_sources = set(spec.get("windows_sources", []))
         rt_jobs = []
         for comp, files in comps.items():
@@ -744,11 +755,9 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         for hdr in sorted(inc_dir.rglob("*.h")):
             if hdr.is_file():
                 thr_stamp[hdr.relative_to(root).as_posix()] = hashlib.sha256(hdr.read_bytes()).hexdigest()
-    sys.path.insert(0, str(root / "tools"))
-    import gen_imports as gen_imports_mod
     tiers_path = root / "abi/tiers.json"
     im_private_h_thr = thr_cache / "im_private.h"
-    gen_imports_mod.write_header(gen_imports_mod.collect_functions(tiers_path), im_private_h_thr)
+    _generate_private_header(root, im_private_h_thr)
     thr_stamp["im_private_h"] = hashlib.sha256(im_private_h_thr.read_bytes()).hexdigest()
     thr_objs = _compile_cached(
         [(cc, thr_src, thr_cache / "threading.o", [*thr_flags, "-include", str(im_private_h_thr)]),

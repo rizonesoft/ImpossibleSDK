@@ -2884,6 +2884,8 @@ class CxxThreading(unittest.TestCase):
 
     def test_cxx_threading_windows_stress_handles_and_foreign_unlock_mutation(self):
         thr_a, libc_a, sdk_a = self._ensure_archives()
+        win_a = BUILD / "generated" / "libim_win.a"
+        self.assertTrue(win_a.is_file(), f"missing {win_a}")
         cc = LLVM / f"x86_64-w64-mingw32-clang{EXE}"
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -2893,7 +2895,7 @@ class CxxThreading(unittest.TestCase):
                  "-Wall", "-Wextra", "-Werror",
                  f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}",
                  str(ROOT / "tests/fixtures/cxx_threading_test.c"),
-                 str(thr_a), str(libc_a), str(sdk_a), "-lkernel32",
+                 str(thr_a), str(libc_a), str(sdk_a), str(win_a), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-Wl,--gc-sections", "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va",
                  "-o", str(exe)],
@@ -2988,7 +2990,7 @@ class CxxThreading(unittest.TestCase):
                  f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}",
                  str(ROOT / "tests/fixtures/cxx_threading_test.c"),
                  str(ROOT / "parts/cxx/threading.c"),
-                 str(libc_a), str(sdk_a), "-lkernel32",
+                 str(libc_a), str(sdk_a), str(win_a), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-o", str(inj_exe)],
                 capture_output=True, text=True, timeout=60,
@@ -3013,7 +3015,7 @@ class CxxThreading(unittest.TestCase):
                  f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}",
                  str(ROOT / "tests/fixtures/cxx_threading_test.c"),
                  str(mut_thr),
-                 str(libc_a), str(sdk_a), "-lkernel32",
+                 str(libc_a), str(sdk_a), str(win_a), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-o", str(mut_exe)],
                 capture_output=True, text=True, timeout=60,
@@ -3283,7 +3285,7 @@ class CxxPart(unittest.TestCase):
                  f"-I{rt_home / 'libcxx/include'}",
                  str(proj / "main.cpp"),
                  str(out_dir / "libImpossibleCxx.a"), str(out_dir / "libImpossibleCxxLibc.a"),
-                 str(out_dir / "libImpossibleSDK.a"), "-lkernel32",
+                 str(out_dir / "libImpossibleSDK.a"), str(out_dir / "generated" / "libim_win.a"), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-Wl,--gc-sections", "-o", str(bad_exe)],
                 timeout=60,

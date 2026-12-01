@@ -1877,6 +1877,11 @@ class TestBuildPathToolchain(unittest.TestCase):
             self.assertEqual(h1.read_bytes(), h2.read_bytes())
             self.assertEqual(l1.read_bytes(), l2.read_bytes())
 
+            # Build path containing a semicolon must not be truncated by llvm-ar MRI syntax.
+            semi_lib = work / "semi;dir" / "libim_win.a"
+            gen_imports.build_import_lib(by_dll, semi_lib, dlltool=dlltool, ar=ar)
+            self.assertEqual(semi_lib.read_bytes(), l1.read_bytes())
+
             # Conflicting DLL owners for one function name must fail naming the function and both DLLs.
             bad_tiers = json.loads((ROOT / "abi" / "tiers.json").read_text(encoding="utf-8"))
             bad_tiers["tiers"][0]["functions"]["user32.dll"] = ["ExitProcess"]
@@ -1884,6 +1889,14 @@ class TestBuildPathToolchain(unittest.TestCase):
             bad_tiers_path.write_text(json.dumps(bad_tiers), encoding="utf-8")
             with self.assertRaisesRegex(gen_imports.GenImportsError, r"ExitProcess.*kernel32\.dll.*user32\.dll"):
                 gen_imports.collect_functions(bad_tiers_path)
+
+            # Standalone check_parts._generate_private_header translates GenImportsError/TiersError to PartsError.
+            import check_parts as check_parts_mod
+            bad_root = work / "bad_cp_root"
+            (bad_root / "abi").mkdir(parents=True)
+            (bad_root / "abi" / "tiers.json").write_text(bad_tiers_path.read_text(encoding="utf-8"), encoding="utf-8")
+            with self.assertRaisesRegex(check_parts_mod.PartsError, r"ExitProcess.*kernel32\.dll.*user32\.dll"):
+                check_parts_mod._generate_private_header(bad_root, work / "unused_im_private.h")
 
             # 3) Object compiled with -include im_private.h links against libim_win.a and imports kernel32.dll ExitProcess.
             src_c = work / "exit_only.c"
@@ -1931,15 +1944,18 @@ class TestBuildPathToolchain(unittest.TestCase):
                 }
                 seen_with_inc = set()
                 for blk in blocks[1:]:
-                    first = blk.splitlines()[0]
+                    lines = blk.splitlines()
+                    first = lines[0]
                     if ": C_COMPILER__" in first or ": CXX_COMPILER__" in first:
-                        has_inc = "im_private.h" in blk
+                        flags_lines = [ln for ln in lines[1:] if ln.strip().startswith("FLAGS =")]
+                        flags_str = " ".join(flags_lines)
+                        has_inc = bool(re.search(r"-include\s+\S*im_private\.h", flags_str))
                         matched = next((w for w in win_expected if first.endswith(w) or f"/{w}" in first), None)
                         if has_inc:
-                            self.assertIsNotNone(matched, f"non-Windows-layer source received im_private.h: {first}")
+                            self.assertIsNotNone(matched, f"non-Windows-layer source received -include im_private.h: {first}")
                             seen_with_inc.add(matched)
                         elif matched is not None:
-                            self.fail(f"Windows-layer source missing im_private.h: {first}")
+                            self.fail(f"Windows-layer source missing -include im_private.h in FLAGS: {first}")
                 self.assertEqual(seen_with_inc, win_expected)
                 sys_libs = ("-lkernel32", "-luser32", "-lgdi32", "-lshell32", "-lwinmm", "-lws2_32", "-lbcrypt", "-lcrypt32", "-ldwmapi")
                 for shipping in ("hello-console.exe", "hello-window.exe", "hello-cxx.exe", "selftest.exe"):

@@ -350,7 +350,7 @@ class CxxProgramBuild(unittest.TestCase):
                 self.assertEqual(rc_run, 0, err_run + out_run)
                 self.assertIn("CXX_CMAKE_OK", out_run)
 
-    def test_cxx_tier_checkpoint_get_system_metrics_passes_tier1_and_fails_tier0(self):
+    def test_cxx_tier_checkpoint_window_run_passes_tier1_fails_tier0_and_plain_win32_fails_link(self):
         self._require_tools()
         with tempfile.TemporaryDirectory() as td:
             app_dir = Path(td) / "tier_app"

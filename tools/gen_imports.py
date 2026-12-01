@@ -109,13 +109,14 @@ def build_import_lib(by_dll, lib_path, *, dlltool, ar, machine="i386:x86-64"):
             per_dll_libs.append(out_a)
 
         merged = work / "libim_win.a"
-        mri_lines = [f"CREATE {merged.as_posix()}"]
+        mri_lines = [f"CREATE {merged.name}"]
         for item in per_dll_libs:
-            mri_lines.append(f"ADDLIB {item.as_posix()}")
+            mri_lines.append(f"ADDLIB {item.name}")
         mri_lines.extend(["SAVE", "END", ""])
         res_ar = subprocess.run(
             [str(ar), "-M"],
             input="\n".join(mri_lines),
+            cwd=work,
             capture_output=True, text=True, check=False, timeout=120,
         )
         if res_ar.returncode != 0:
