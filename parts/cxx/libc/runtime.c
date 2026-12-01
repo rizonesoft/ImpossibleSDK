@@ -9,7 +9,7 @@
    worker, the new Thread ID reclaims the same slot in-place with errno reset to 0. */
 #if defined(_WIN32) && defined(__x86_64__)
 
-#define IM_ERRNO_STATIC_SLOTS 1024u
+#define IM_ERRNO_STATIC_SLOTS 4096u
 
 typedef struct {
     _Atomic uintptr_t teb;
@@ -27,7 +27,6 @@ typedef struct im_errno_node {
 static im_errno_slot im_errno_slots[IM_ERRNO_STATIC_SLOTS];
 static _Atomic int im_errno_lock = 0;
 static im_errno_node *im_errno_overflow = NULL;
-static int im_errno_oom_sink = 0;
 
 static uintptr_t im_current_teb(void) {
     uintptr_t teb = 0;
@@ -104,7 +103,8 @@ int *IM_LIBC_SYM(_errno)(void) {
     im_errno_node *node = (im_errno_node *)im_alloc(sizeof(im_errno_node));
     if (!node) {
         im_spin_unlock();
-        return &im_errno_oom_sink;
+        /* Never alias another thread's errno on OOM: fail fast instead. */
+        __builtin_trap();
     }
     node->teb = teb;
     node->tid = tid;
@@ -178,9 +178,15 @@ size_t fwrite(const void *ptr, size_t size, size_t nmemb, void *stream) {
     char chunk[256];
     size_t sent = 0;
     while (sent < total) {
-        size_t take = total - sent;
-        if (take > sizeof(chunk) - 1u) take = sizeof(chunk) - 1u;
-        memcpy(chunk, p + sent, take);
+        if (p[sent] == '\0') {
+            /* im_print writes NUL-terminated UTF-8 text and cannot emit raw NUL bytes. */
+            break;
+        }
+        size_t take = 0;
+        while (sent + take < total && take < sizeof(chunk) - 1u && p[sent + take] != '\0') {
+            chunk[take] = p[sent + take];
+            take++;
+        }
         chunk[take] = '\0';
         if (!im_print(chunk)) break;
         sent += take;
@@ -190,12 +196,29 @@ size_t fwrite(const void *ptr, size_t size, size_t nmemb, void *stream) {
 
 int vfprintf(void *stream, const char *fmt, va_list ap) {
     (void)stream;
-    char buf[512];
-    int n = IM_LIBC_SYM(vsnprintf)(buf, sizeof(buf), fmt, ap);
-    if (n > 0) {
-        if (!im_print(buf)) return -1;
+    va_list ap_copy;
+    va_copy(ap_copy, ap);
+    char stack_buf[512];
+    int n = IM_LIBC_SYM(vsnprintf)(stack_buf, sizeof(stack_buf), fmt, ap);
+    if (n < 0) {
+        va_end(ap_copy);
+        return -1;
     }
-    return n;
+    if ((size_t)n < sizeof(stack_buf)) {
+        va_end(ap_copy);
+        return im_print(stack_buf) ? n : -1;
+    }
+    char *heap_buf = (char *)im_alloc((size_t)n + 1u);
+    if (!heap_buf) {
+        va_end(ap_copy);
+        if (!im_print(stack_buf)) return -1;
+        return (int)(sizeof(stack_buf) - 1u);
+    }
+    int n2 = IM_LIBC_SYM(vsnprintf)(heap_buf, (size_t)n + 1u, fmt, ap_copy);
+    va_end(ap_copy);
+    bool ok = (n2 >= 0) && im_print(heap_buf);
+    im_free(heap_buf);
+    return ok ? n2 : -1;
 }
 
 int fprintf(void *stream, const char *fmt, ...) {

@@ -315,6 +315,27 @@ static void check_int_case(const char *s, int base) {
     }
 }
 
+static void check_same_ld(const char *name, const char *s, long double got, long double ref) {
+    if (isnan(ref)) {
+        if (!isnan(got)) { fprintf(stderr, "FAIL %s nan(%s)\n", name, s); exit(1); }
+        return;
+    }
+    if (isinf(ref)) {
+        if (!isinf(got) || (signbit(got) != signbit(ref))) {
+            fprintf(stderr, "FAIL %s inf(%s)\n", name, s);
+            exit(1);
+        }
+        return;
+    }
+    if (got == ref) return;
+    long double up = nextafterl(ref, __builtin_infl());
+    long double dn = nextafterl(ref, -__builtin_infl());
+    if (got != up && got != dn) {
+        fprintf(stderr, "FAIL %s(%s): >1 ULP got=%.21Lg ref=%.21Lg\n", name, s, got, ref);
+        exit(1);
+    }
+}
+
 static void check_float_case(const char *s) {
     char *e1 = NULL, *e2 = NULL;
     *im_test__errno() = 0; errno = 0;
@@ -350,17 +371,10 @@ static void check_float_case(const char *s) {
         fprintf(stderr, "FAIL strtold endptr(%s): got=%td ref=%td\n", s, e1 - s, e2 - s);
         exit(1);
     }
-    if (isnan(ld2)) {
-        if (!isnan(ld1)) { fprintf(stderr, "FAIL strtold nan(%s)\n", s); exit(1); }
-    } else if (isinf(ld2)) {
-        if (!isinf(ld1) || (signbit(ld1) != signbit(ld2))) { fprintf(stderr, "FAIL strtold inf(%s)\n", s); exit(1); }
-    } else {
-        long double diff = ld1 > ld2 ? (ld1 - ld2) : (ld2 - ld1);
-        long double tol = fabsl(ld2) * 2e-18L + 1e-4930L;
-        if (diff > tol) {
-            fprintf(stderr, "FAIL strtold(%s): got=%.21Lg ref=%.21Lg\n", s, ld1, ld2);
-            exit(1);
-        }
+    check_same_ld("strtold", s, ld1, ld2);
+    if ((fpclassify(ld2) != FP_SUBNORMAL) && (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+        fprintf(stderr, "FAIL strtold ERANGE(%s): got=%d ref=%d\n", s, *im_test__errno(), errno);
+        exit(1);
     }
 
     wchar_t ws[128];
@@ -372,19 +386,29 @@ static void check_float_case(const char *s) {
     double wd2 = wcstod(ws, &we2);
     if ((we1 - ws) != (we2 - ws)) { fprintf(stderr, "FAIL wcstod endptr(%s)\n", s); exit(1); }
     check_same_d("wcstod", wd1, wd2, 1);
+    if ((fpclassify(wd2) != FP_SUBNORMAL) && (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+        fprintf(stderr, "FAIL wcstod ERANGE(%s)\n", s);
+        exit(1);
+    }
 
+    *im_test__errno() = 0; errno = 0;
     float wf1 = im_test_wcstof(ws, &we1);
     float wf2 = wcstof(ws, &we2);
     if ((we1 - ws) != (we2 - ws)) { fprintf(stderr, "FAIL wcstof endptr(%s)\n", s); exit(1); }
     check_same_f("wcstof", wf1, wf2, 1);
+    if ((fpclassify(wf2) != FP_SUBNORMAL) && (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+        fprintf(stderr, "FAIL wcstof ERANGE(%s)\n", s);
+        exit(1);
+    }
 
+    *im_test__errno() = 0; errno = 0;
     long double wld1 = im_test_wcstold(ws, &we1);
     long double wld2 = wcstold(ws, &we2);
     if ((we1 - ws) != (we2 - ws)) { fprintf(stderr, "FAIL wcstold endptr(%s)\n", s); exit(1); }
-    if (!isnan(wld2) && !isinf(wld2)) {
-        long double wdiff = wld1 > wld2 ? (wld1 - wld2) : (wld2 - wld1);
-        long double wtol = fabsl(wld2) * 2e-18L + 1e-4930L;
-        if (wdiff > wtol) { fprintf(stderr, "FAIL wcstold(%s)\n", s); exit(1); }
+    check_same_ld("wcstold", s, wld1, wld2);
+    if ((fpclassify(wld2) != FP_SUBNORMAL) && (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+        fprintf(stderr, "FAIL wcstold ERANGE(%s)\n", s);
+        exit(1);
     }
 }
 
@@ -425,7 +449,8 @@ static void test_conversions_and_format(void) {
 
     static const char *flt_cases[] = {
         "", "  ", "abc", "0", "-0.0", "0.00125", "-0.0000125", "1.5", "-123.456",
-        "1.0000000000000000099", "12px", "1.5e+", "1.5e-2z",
+        "1.0000000000000000099", "1.23456789123456789123456e-4782",
+        "12px", "1.5e+", "1.5e-2z",
         "1e308", "1e500", "1e5000", "-1e5000", "1e-500", "-1e-500", "1e-320",
         "inf", "-INF", "+Infinity", "nan", "-NaN(abc)", "0x1.8p+4", "-0x1.fp-3"
     };
@@ -451,6 +476,16 @@ static void test_conversions_and_format(void) {
     n1 = im_test_snprintf(f1, sizeof(f1), "%f", 1e18);
     if (strcmp(f1, "1000000000000000000.000000") != 0) {
         fprintf(stderr, "FAIL snprintf(%%f, 1e18): %s\n", f1); exit(1);
+    }
+    n1 = im_test_snprintf(f1, sizeof(f1), "%.0f", 0x1p100);
+    if (strcmp(f1, "1267650600228229401496703205376") != 0) {
+        fprintf(stderr, "FAIL snprintf(%%.0f, 0x1p100): %s\n", f1); exit(1);
+    }
+    n1 = im_test_snprintf(f1, sizeof(f1), "%lc", (int)0x0100);
+    if (n1 != 2 || (unsigned char)f1[0] != 0xC4u || (unsigned char)f1[1] != 0x80u || f1[2] != '\0') {
+        fprintf(stderr, "FAIL snprintf(%%lc, U+0100): n=%d [0]=%02x [1]=%02x\n",
+                n1, (unsigned char)f1[0], (unsigned char)f1[1]);
+        exit(1);
     }
     n1 = im_test_snprintf(f1, sizeof(f1), "%.0f %.0f", 2.5, 3.5);
     if (strcmp(f1, "2 4") != 0) {

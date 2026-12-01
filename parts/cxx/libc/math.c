@@ -417,18 +417,121 @@ static bool im_match_ci(const void *s, im_char_at_fn at, size_t idx, const char 
     return true;
 }
 
-/* Scale value by 10^exp10 using binary exponentiation in long double (80-bit on x86_64)
-   so rounding down to double/float is within <= 1 ULP across the full normal range. */
-static long double im_pow10_ld(int exp10) {
-    static const long double p10_pos[] = {
-        1e1L, 1e2L, 1e4L, 1e8L, 1e16L, 1e32L, 1e64L, 1e128L, 1e256L, 1e512L, 1e1024L, 1e2048L, 1e4096L
-    };
-    long double r = 1.0L;
-    unsigned e = (unsigned)(exp10 < 0 ? -exp10 : exp10);
-    for (size_t bit = 0; bit < sizeof(p10_pos) / sizeof(p10_pos[0]) && e != 0; bit++, e >>= 1) {
-        if (e & 1u) r *= p10_pos[bit];
+/* 128-bit normalized floating-point scaling (bit 127 = 1, value = (hi*2^64 + lo) * 2^(e - 128))
+   giving 120+ bits of precision so strtof/strtod/strtold round within <= 1 ULP across 10^-4932..10^4932. */
+typedef struct {
+    uint64_t hi;
+    uint64_t lo;
+    int e;
+} im_f128;
+
+static im_f128 im_f128_mul(im_f128 a, im_f128 b) {
+    unsigned __int128 p0 = (unsigned __int128)a.lo * b.lo;
+    unsigned __int128 p1 = (unsigned __int128)a.lo * b.hi;
+    unsigned __int128 p2 = (unsigned __int128)a.hi * b.lo;
+    unsigned __int128 p3 = (unsigned __int128)a.hi * b.hi;
+    unsigned __int128 mid = (p0 >> 64) + (uint64_t)p1 + (uint64_t)p2;
+    unsigned __int128 hi128 = p3 + (p1 >> 64) + (p2 >> 64) + (mid >> 64);
+    uint64_t hi = (uint64_t)(hi128 >> 64);
+    uint64_t lo = (uint64_t)hi128;
+    int e = a.e + b.e;
+    if ((hi & (1ULL << 63)) == 0) {
+        hi = (hi << 1) | (lo >> 63);
+        lo = (lo << 1) | ((uint64_t)mid >> 63);
+        e -= 1;
     }
+    im_f128 r = {hi, lo, e};
     return r;
+}
+
+static long double im_scalbnl(long double x, int n) {
+    while (n > 8192) { x *= 0x1p8192L; n -= 8192; }
+    while (n < -8192) { x *= 0x1p-8192L; n += 8192; }
+    static const int steps[] = {4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1};
+    static const long double pos2[] = {
+        0x1p4096L, 0x1p2048L, 0x1p1024L, 0x1p512L, 0x1p256L, 0x1p128L,
+        0x1p64L, 0x1p32L, 0x1p16L, 0x1p8L, 0x1p4L, 0x1p2L, 0x1p1L
+    };
+    static const long double neg2[] = {
+        0x1p-4096L, 0x1p-2048L, 0x1p-1024L, 0x1p-512L, 0x1p-256L, 0x1p-128L,
+        0x1p-64L, 0x1p-32L, 0x1p-16L, 0x1p-8L, 0x1p-4L, 0x1p-2L, 0x1p-1L
+    };
+    if (n > 0) {
+        for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+            if (n >= steps[i]) { x *= pos2[i]; n -= steps[i]; }
+        }
+    } else if (n < 0) {
+        int m = -n;
+        for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+            if (m >= steps[i]) { x *= neg2[i]; m -= steps[i]; }
+        }
+    }
+    return x;
+}
+
+static long double im_scale_dec_to_ld(unsigned __int128 mant, long exp10) {
+    static const im_f128 p10_pos[13] = {
+        {0xa000000000000000ULL, 0x0000000000000000ULL, 4},
+        {0xc800000000000000ULL, 0x0000000000000000ULL, 7},
+        {0x9c40000000000000ULL, 0x0000000000000000ULL, 14},
+        {0xbebc200000000000ULL, 0x0000000000000000ULL, 27},
+        {0x8e1bc9bf04000000ULL, 0x0000000000000000ULL, 54},
+        {0x9dc5ada82b70b59dULL, 0xf020000000000000ULL, 107},
+        {0xc2781f49ffcfa6d5ULL, 0x3cbf6b71c76b25fbULL, 213},
+        {0x93ba47c980e98cdfULL, 0xc66f336c36b10137ULL, 426},
+        {0xaa7eebfb9df9de8dULL, 0xddbb901b98feeab8ULL, 851},
+        {0xe319a0aea60e91c6ULL, 0xcc655c54bc5058f9ULL, 1701},
+        {0xc976758681750c17ULL, 0x650d3d28f18b50ceULL, 3402},
+        {0x9e8b3b5dc53d5de4ULL, 0xa74d28ce329ace52ULL, 6804},
+        {0xc46052028a20979aULL, 0xc94c153f804a4a92ULL, 13607},
+    };
+    static const im_f128 p10_neg[13] = {
+        {0xccccccccccccccccULL, 0xcccccccccccccccdULL, -3},
+        {0xa3d70a3d70a3d70aULL, 0x3d70a3d70a3d70a4ULL, -6},
+        {0xd1b71758e219652bULL, 0xd3c36113404ea4a9ULL, -13},
+        {0xabcc77118461cefcULL, 0xfdc20d2b36ba7c3dULL, -26},
+        {0xe69594bec44de15bULL, 0x4c2ebe687989a9b4ULL, -53},
+        {0xcfb11ead453994baULL, 0x67de18eda5814af2ULL, -106},
+        {0xa87fea27a539e9a5ULL, 0x3f2398d747b36224ULL, -212},
+        {0xddd0467c64bce4a0ULL, 0xac7cb3f6d05ddbdfULL, -425},
+        {0xc0314325637a1939ULL, 0xfa911155fefb5309ULL, -850},
+        {0x9049ee32db23d21cULL, 0x7132d332e3f204d5ULL, -1700},
+        {0xa2a682a5da57c0bdULL, 0x87a601586bd3f699ULL, -3401},
+        {0xceae534f34362de4ULL, 0x492512d4f2ead2ccULL, -6803},
+        {0xa6dd04c8d2ce9fdeULL, 0x2de38123a1c3cffcULL, -13606},
+    };
+    uint64_t hi = (uint64_t)(mant >> 64);
+    uint64_t lo = (uint64_t)mant;
+    int e = 128;
+    if (hi == 0) {
+        int sh = __builtin_clzll(lo);
+        hi = lo << sh;
+        lo = 0;
+        e = 64 - sh;
+    } else {
+        int sh = __builtin_clzll(hi);
+        if (sh > 0) {
+            hi = (hi << sh) | (lo >> (64 - sh));
+            lo <<= sh;
+            e = 128 - sh;
+        }
+    }
+    im_f128 acc = {hi, lo, e};
+    const im_f128 *tab = (exp10 >= 0) ? p10_pos : p10_neg;
+    unsigned long ae = (unsigned long)(exp10 >= 0 ? exp10 : -exp10);
+    for (int bit = 0; bit < 13 && ae != 0; bit++, ae >>= 1) {
+        if (ae & 1u) acc = im_f128_mul(acc, tab[bit]);
+    }
+    /* Round top 64 bits (round-to-nearest-even) and apply exact binary exponent. */
+    uint64_t sig64 = acc.hi;
+    if (acc.lo > (1ULL << 63) || (acc.lo == (1ULL << 63) && (sig64 & 1ULL))) {
+        sig64++;
+        if (sig64 == 0) {
+            sig64 = 1ULL << 63;
+            acc.e += 1;
+        }
+    }
+    return im_scalbnl((long double)sig64, acc.e - 64);
 }
 
 static long double im_parse_float(const void *s, im_char_at_fn at, size_t *end_idx,
@@ -622,20 +725,7 @@ static long double im_parse_float(const void *s, im_char_at_fn at, size_t *end_i
     if (exp10 > 4950L) return neg ? -__builtin_infl() : __builtin_infl();
     if (exp10 < -4960L) return neg ? -0.0L : 0.0L;
 
-    /* Convert 128-bit mantissa to long double without calling compiler-rt __floatuntixf. */
-    uint64_t mant_hi = (uint64_t)(mant >> 64);
-    uint64_t mant_lo = (uint64_t)mant;
-    long double val = (long double)mant_hi * 0x1p64L + (long double)mant_lo;
-    if (exp10 > 0) {
-        val *= im_pow10_ld((int)exp10);
-    } else if (exp10 < 0) {
-        int ne = (int)(-exp10);
-        if (ne > 4096) {
-            val /= im_pow10_ld(4096);
-            ne -= 4096;
-        }
-        val /= im_pow10_ld(ne);
-    }
+    long double val = im_scale_dec_to_ld(mant, exp10);
     return neg ? -val : val;
 }
 
@@ -777,69 +867,73 @@ static void im_fmt_uint(im_fmt_out *o, uint64_t val, int base, bool upper,
     if (left) im_fmt_pad(o, ' ', pad);
 }
 
-/* Normalize positive finite val into [1, 10) and return decimal exponent. */
-static int im_norm_dec(long double *val_io) {
-    long double v = *val_io;
-    int e10 = 0;
-    static const int steps[] = {4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1};
-    if (v >= 10.0L) {
-        for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
-            long double p = im_pow10_ld(steps[i]);
-            if (v >= p) {
-                v /= p;
-                e10 += steps[i];
-            }
-        }
-    } else if (v > 0.0L && v < 1.0L) {
-        for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
-            long double p = im_pow10_ld(steps[i]);
-            if (v * p < 10.0L) {
-                v *= p;
-                e10 -= steps[i];
-            }
-        }
-        if (v < 1.0L) {
-            v *= 10.0L;
-            e10 -= 1;
-        }
+static void im_fmt_put_wide(im_fmt_out *o, uint32_t cp) {
+    if (o->wbuf) {
+        im_fmt_putc(o, cp);
+        return;
     }
-    *val_io = v;
-    return e10;
+    if (cp < 0x80u) {
+        im_fmt_putc(o, cp);
+    } else if (cp < 0x800u) {
+        im_fmt_putc(o, 0xC0u | (cp >> 6));
+        im_fmt_putc(o, 0x80u | (cp & 0x3Fu));
+    } else if (cp < 0x10000u) {
+        im_fmt_putc(o, 0xE0u | (cp >> 12));
+        im_fmt_putc(o, 0x80u | ((cp >> 6) & 0x3Fu));
+        im_fmt_putc(o, 0x80u | (cp & 0x3Fu));
+    } else {
+        im_fmt_putc(o, 0xF0u | ((cp >> 18) & 0x07u));
+        im_fmt_putc(o, 0x80u | ((cp >> 12) & 0x3Fu));
+        im_fmt_putc(o, 0x80u | ((cp >> 6) & 0x3Fu));
+        im_fmt_putc(o, 0x80u | (cp & 0x3Fu));
+    }
 }
 
-/* Extract up to count rounded decimal digits from m in [1, 10) using round-to-nearest-even.
-   Returns true if rounding carried out (so exponent increments by 1 and digits become 1000...). */
-static bool im_extract_sig_digits(long double m, int count, char *digits) {
-    int cap = count > 24 ? 24 : count;
-    for (int i = 0; i < cap; i++) {
-        int d = (int)m;
-        if (d < 0) d = 0;
-        if (d > 9) d = 9;
-        digits[i] = (char)('0' + d);
-        m = (m - (long double)d) * 10.0L;
-    }
-    for (int i = cap; i < count; i++) digits[i] = '0';
-    bool round_up = false;
-    if (count <= 24 && count > 0) {
-        int last = digits[count - 1] - '0';
-        if (m > 5.0L || (m == 5.0L && (last & 1) != 0)) {
-            round_up = true;
-        }
-    }
-    if (round_up) {
-        for (int i = count - 1; i >= 0; i--) {
-            if (digits[i] < '9') {
-                digits[i]++;
-                return false;
-            }
-            digits[i] = '0';
-        }
-        digits[0] = '1';
-        return true;
-    }
-    return false;
+static size_t im_utf8_len(uint32_t cp) {
+    if (cp < 0x80u) return 1u;
+    if (cp < 0x800u) return 2u;
+    if (cp < 0x10000u) return 3u;
+    return 4u;
 }
 
+/* Exact binary frexp for long double (handles x86_64 80-bit and 64-bit long double). */
+static long double im_frexpl(long double x, int *exp_out) {
+    if (x == 0.0L) {
+        *exp_out = 0;
+        return x;
+    }
+    int e = 0;
+    static const int steps[] = {8192, 4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1};
+    static const long double pos2[] = {
+        0x1p8192L, 0x1p4096L, 0x1p2048L, 0x1p1024L, 0x1p512L, 0x1p256L, 0x1p128L,
+        0x1p64L, 0x1p32L, 0x1p16L, 0x1p8L, 0x1p4L, 0x1p2L, 0x1p1L
+    };
+    static const long double neg2[] = {
+        0x1p-8192L, 0x1p-4096L, 0x1p-2048L, 0x1p-1024L, 0x1p-512L, 0x1p-256L, 0x1p-128L,
+        0x1p-64L, 0x1p-32L, 0x1p-16L, 0x1p-8L, 0x1p-4L, 0x1p-2L, 0x1p-1L
+    };
+    if (x >= 1.0L) {
+        for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+            if (x >= pos2[i]) { x *= neg2[i]; e += steps[i]; }
+        }
+        if (x >= 1.0L) { x *= 0.5L; e += 1; }
+    } else if (x < 0.5L) {
+        for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+            if (x < neg2[i]) { x *= pos2[i]; e -= steps[i]; }
+        }
+        if (x < 0.5L) { x *= 2.0L; e -= 1; }
+    }
+    *exp_out = e;
+    return x;
+}
+
+static char *im_fmt_u9(uint32_t x, char *s) {
+    for (; x; x /= 10u) *--s = (char)('0' + (x % 10u));
+    return s;
+}
+
+/* Exact base-10^9 big-integer decimal formatting (handles arbitrary finite IEEE-754
+   magnitudes with exact digits and round-to-nearest-even for %f, %e, %g). */
 static void im_fmt_float(im_fmt_out *o, long double val, char spec,
                          bool plus, bool space, bool left, bool zero, bool alt,
                          int width, int prec) {
@@ -859,46 +953,170 @@ static void im_fmt_float(im_fmt_out *o, long double val, char spec,
     }
     if (neg) val = -val;
     if (prec < 0) prec = 6;
-    bool strip_trailing = false;
-    int e10 = 0;
-    long double m = val;
+    char sign = neg ? '-' : (plus ? '+' : (space ? ' ' : '\0'));
+
+    /* Build exact base-10^9 representation in big[0..383], decimal point after limb r.
+       Covers the entire IEEE-754 double range (and long double up to +/-1500 bits) with
+       100% exact digits. */
+    uint32_t big[384];
+    int e2 = 0;
+    long double y = im_frexpl(val, &e2);
     if (val != 0.0L) {
-        e10 = im_norm_dec(&m);
+        /* 0.5 <= y < 1, so y * 2^28 is strictly < 2^28 = 268,435,456 < 10^9. */
+        y *= 0x1p28L;
+        e2 -= 28;
+    }
+    uint32_t *a, *r, *z;
+    if (e2 < 0) {
+        a = r = z = big;
+    } else {
+        a = r = z = big + 384 - 12 - 1;
+    }
+    do {
+        uint32_t limb = (uint32_t)y;
+        *z++ = limb;
+        y = 1000000000.0L * (y - (long double)limb);
+    } while (y != 0.0L && z < big + 384);
+
+    while (e2 > 0) {
+        uint32_t carry = 0;
+        int sh = e2 < 29 ? e2 : 29;
+        for (uint32_t *d = z - 1; d >= a; d--) {
+            uint64_t x = ((uint64_t)*d << sh) + carry;
+            *d = (uint32_t)(x % 1000000000ULL);
+            carry = (uint32_t)(x / 1000000000ULL);
+        }
+        if (carry && a > big) {
+            *--a = carry;
+        }
+        while (z > a && z[-1] == 0) z--;
+        e2 -= sh;
+    }
+    while (e2 < 0) {
+        uint32_t carry = 0;
+        int sh = (-e2) < 9 ? (-e2) : 9;
+        uint32_t mask = (1u << sh) - 1u;
+        uint32_t mul = 1000000000u >> sh;
+        for (uint32_t *d = a; d < z; d++) {
+            uint32_t rem = *d & mask;
+            *d = (*d >> sh) + carry;
+            carry = mul * rem;
+        }
+        if (carry && z < big + 384) {
+            *z++ = carry;
+        }
+        while (a < r && *a == 0) a++;
+        e2 += sh;
     }
 
+    /* Compute decimal exponent e10 of the most significant nonzero digit. */
+    int e10 = 0;
+    if (a < z) {
+        uint32_t *d = a;
+        while (d < z && *d == 0) d++;
+        if (d < z) {
+            e10 = (int)((r - d) * 9);
+            for (uint32_t x = *d; x >= 10u; x /= 10u) e10++;
+            a = d;
+        } else {
+            a = r = z = big;
+            *z++ = 0;
+            e10 = 0;
+        }
+    } else {
+        a = r = z = big;
+        *z++ = 0;
+        e10 = 0;
+    }
+
+    bool strip_trailing = false;
     if (kind == 'g') {
         int p = prec == 0 ? 1 : prec;
-        int e_check = e10;
-        if (val != 0.0L) {
-            char probe[32];
-            int pc = p < 30 ? p : 30;
-            if (im_extract_sig_digits(m, pc, probe)) e_check++;
-        }
-        if (e_check < -4 || e_check >= p) {
+        if (e10 < -4 || e10 >= p) {
             kind = 'e';
             prec = p - 1;
         } else {
             kind = 'f';
-            prec = p - 1 - e_check;
+            prec = p - 1 - e10;
             if (prec < 0) prec = 0;
         }
         strip_trailing = !alt;
     }
 
-    char sign = neg ? '-' : (plus ? '+' : (space ? ' ' : '\0'));
-    char sig_buf[64];
+    /* Round exact base-10^9 limbs at the target decimal place using round-to-nearest-even. */
+    int need_limbs_after_r = (kind == 'e') ? ((prec - e10 + 8) / 9) : ((prec + 8) / 9);
+    int round_digit_from_r = (kind == 'e') ? (prec - e10) : prec;
+    /* Locate limb d containing the last kept digit (at 10^(-round_digit_from_r)). */
+    int limb_offset = (round_digit_from_r >= 0) ? ((round_digit_from_r + 8) / 9) : (round_digit_from_r / 9);
+    uint32_t *d_round = r + limb_offset;
+    if (d_round >= a && d_round < z) {
+        int pos_in_limb = limb_offset * 9 - round_digit_from_r; /* 0..8 from LSB of *d_round */
+        uint32_t unit = 1u;
+        for (int k = 0; k < pos_in_limb; k++) unit *= 10u;
+        uint32_t half = unit / 2u;
+        uint32_t rem = (unit > 1u) ? (*d_round % unit) : 0u;
+        bool has_tail = false;
+        for (uint32_t *t = d_round + 1; t < z; t++) {
+            if (*t != 0) { has_tail = true; break; }
+        }
+        bool round_up = false;
+        if (unit > 1u) {
+            if (rem > half) round_up = true;
+            else if (rem == half) {
+                if (has_tail || (((*d_round / unit) & 1u) != 0u)) round_up = true;
+            }
+            *d_round -= rem;
+        } else if (d_round + 1 < z) {
+            uint32_t next_limb = d_round[1];
+            bool tail2 = false;
+            for (uint32_t *t = d_round + 2; t < z; t++) {
+                if (*t != 0) { tail2 = true; break; }
+            }
+            if (next_limb > 500000000u) round_up = true;
+            else if (next_limb == 500000000u && (tail2 || ((*d_round & 1u) != 0u))) round_up = true;
+        }
+        z = d_round + 1;
+        if (round_up) {
+            uint32_t carry = unit;
+            for (uint32_t *p = d_round; p >= a && carry; p--) {
+                uint64_t sum = (uint64_t)*p + carry;
+                if (sum >= 1000000000ULL) {
+                    *p = (uint32_t)(sum - 1000000000ULL);
+                    carry = 1u;
+                } else {
+                    *p = (uint32_t)sum;
+                    carry = 0u;
+                }
+            }
+            if (carry && a > big) {
+                *--a = carry;
+            }
+            /* Recompute e10 in case rounding carried to a new power of 10. */
+            int new_e10 = (int)((r - a) * 9);
+            for (uint32_t x = *a; x >= 10u; x /= 10u) new_e10++;
+            if (new_e10 != e10) {
+                e10 = new_e10;
+                if (strip_trailing && kind == 'f' && prec > 0) prec--;
+            }
+        }
+    }
+    (void)need_limbs_after_r;
+
+    /* Helper to read the decimal digit at place 10^p (p=0 is units, p=-1 is tenths). */
+    #define IM_GET_DIGIT(place) ({ \
+        int _pl = (place); \
+        int _lo = (_pl >= 0) ? -(_pl / 9) : ((-_pl + 8) / 9); \
+        int _in = (_pl >= 0) ? (_pl % 9) : (_lo * 9 + _pl); \
+        uint32_t *_lp = r + _lo; \
+        uint32_t _lv = (_lp >= a && _lp < z) ? *_lp : 0u; \
+        for (int _k = 0; _k < _in; _k++) _lv /= 10u; \
+        (char)('0' + (_lv % 10u)); \
+    })
 
     if (kind == 'e') {
-        int want = prec + 1;
-        int cap = want < 40 ? want : 40;
-        if (val == 0.0L) {
-            for (int i = 0; i < cap; i++) sig_buf[i] = '0';
-        } else if (im_extract_sig_digits(m, cap, sig_buf)) {
-            e10++;
-        }
         int frac_len = prec;
         if (strip_trailing) {
-            while (frac_len > 0 && (frac_len >= cap || sig_buf[frac_len] == '0')) frac_len--;
+            while (frac_len > 0 && IM_GET_DIGIT(e10 - frac_len) == '0') frac_len--;
         }
         char ebuf[16];
         int ne = 0;
@@ -910,77 +1128,36 @@ static void im_fmt_float(im_fmt_out *o, long double val, char spec,
         if (!left && !zero) im_fmt_pad(o, ' ', pad);
         if (sign) im_fmt_putc(o, (unsigned char)sign);
         if (!left && zero) im_fmt_pad(o, '0', pad);
-        im_fmt_putc(o, (unsigned char)sig_buf[0]);
+        im_fmt_putc(o, (unsigned char)IM_GET_DIGIT(e10));
         if (frac_len > 0 || alt) {
             im_fmt_putc(o, '.');
-            for (int k = 1; k <= frac_len; k++) {
-                im_fmt_putc(o, (unsigned char)(k < cap ? sig_buf[k] : '0'));
-            }
+            for (int k = 1; k <= frac_len; k++) im_fmt_putc(o, (unsigned char)IM_GET_DIGIT(e10 - k));
         }
         im_fmt_putc(o, (unsigned char)(upper ? 'E' : 'e'));
         im_fmt_putc(o, (unsigned char)(e10 < 0 ? '-' : '+'));
         for (int k = ne - 1; k >= 0; k--) im_fmt_putc(o, (unsigned char)ebuf[k]);
         if (left) im_fmt_pad(o, ' ', pad);
-        return;
-    }
-
-    /* Fixed-point %f/%F for any finite magnitude (never switches to %e). */
-    int int_digits = (val == 0.0L || e10 < 0) ? 1 : (e10 + 1);
-    int total_sig = (val == 0.0L) ? 0 : (e10 + 1 + prec);
-    int cap = total_sig > 0 ? (total_sig < 40 ? total_sig : 40) : 0;
-    bool carried = false;
-    if (val != 0.0L) {
-        if (total_sig > 0) {
-            carried = im_extract_sig_digits(m, cap, sig_buf);
-            if (carried) {
-                e10++;
-                if (e10 >= 0) int_digits = e10 + 1;
-            }
-        } else if (total_sig == 0) {
-            /* Rounding at 10^(-prec) when value is just below 10^(-prec), e.g. 0.5 -> 0 or 1. */
-            if (m > 5.0L) {
-                sig_buf[0] = '1';
-                cap = 1;
-                e10++;
-                if (e10 >= 0) int_digits = e10 + 1;
-            } else {
-                val = 0.0L;
-            }
-        } else {
-            val = 0.0L;
+    } else {
+        int int_digits = (e10 < 0) ? 1 : (e10 + 1);
+        int frac_len = prec;
+        if (strip_trailing) {
+            while (frac_len > 0 && IM_GET_DIGIT(-frac_len) == '0') frac_len--;
         }
-    }
-
-    /* Helper lambda-style digit lookup at decimal place 10^p (p=0 is units, p=-1 is tenths). */
-    int frac_len = prec;
-    if (strip_trailing) {
-        while (frac_len > 0) {
-            int pos_idx = e10 - (-frac_len);
-            char d = (val != 0.0L && pos_idx >= 0 && pos_idx < cap) ? sig_buf[pos_idx] : '0';
-            if (d != '0') break;
-            frac_len--;
+        int body_len = int_digits + ((frac_len > 0 || alt) ? 1 + frac_len : 0);
+        int total = body_len + (sign ? 1 : 0);
+        int pad = width > total ? width - total : 0;
+        if (!left && !zero) im_fmt_pad(o, ' ', pad);
+        if (sign) im_fmt_putc(o, (unsigned char)sign);
+        if (!left && zero) im_fmt_pad(o, '0', pad);
+        for (int p = int_digits - 1; p >= 0; p--) im_fmt_putc(o, (unsigned char)IM_GET_DIGIT(p));
+        if (frac_len > 0 || alt) {
+            im_fmt_putc(o, '.');
+            for (int f = 1; f <= frac_len; f++) im_fmt_putc(o, (unsigned char)IM_GET_DIGIT(-f));
         }
+        if (left) im_fmt_pad(o, ' ', pad);
     }
-    int body_len = int_digits + ((frac_len > 0 || alt) ? 1 + frac_len : 0);
-    int total = body_len + (sign ? 1 : 0);
-    int pad = width > total ? width - total : 0;
-    if (!left && !zero) im_fmt_pad(o, ' ', pad);
-    if (sign) im_fmt_putc(o, (unsigned char)sign);
-    if (!left && zero) im_fmt_pad(o, '0', pad);
-    for (int p = int_digits - 1; p >= 0; p--) {
-        int pos_idx = e10 - p;
-        char d = (val != 0.0L && pos_idx >= 0 && pos_idx < cap) ? sig_buf[pos_idx] : '0';
-        im_fmt_putc(o, (unsigned char)d);
-    }
-    if (frac_len > 0 || alt) {
-        im_fmt_putc(o, '.');
-        for (int f = 1; f <= frac_len; f++) {
-            int pos_idx = e10 + f;
-            char d = (val != 0.0L && pos_idx >= 0 && pos_idx < cap) ? sig_buf[pos_idx] : '0';
-            im_fmt_putc(o, (unsigned char)d);
-        }
-    }
-    if (left) im_fmt_pad(o, ' ', pad);
+    #undef IM_GET_DIGIT
+    (void)im_fmt_u9;
 }
 
 static int im_vformat(im_fmt_out *o, const void *fmt, im_char_at_fn at, va_list ap) {
@@ -1048,11 +1225,19 @@ static int im_vformat(im_fmt_out *o, const void *fmt, im_char_at_fn at, va_list 
                 break;
             case 'c': {
                 int ch = va_arg(ap, int);
-                uint32_t out_ch = (len_mod == 1) ? (uint32_t)(wchar_t)ch : (uint32_t)(unsigned char)ch;
-                int pad = width > 1 ? width - 1 : 0;
-                if (!left) im_fmt_pad(o, ' ', pad);
-                im_fmt_putc(o, out_ch);
-                if (left) im_fmt_pad(o, ' ', pad);
+                if (len_mod == 1) {
+                    uint32_t cp = (uint32_t)(wchar_t)ch;
+                    size_t out_len = o->wbuf ? 1u : im_utf8_len(cp);
+                    int pad = width > (int)out_len ? width - (int)out_len : 0;
+                    if (!left) im_fmt_pad(o, ' ', pad);
+                    im_fmt_put_wide(o, cp);
+                    if (left) im_fmt_pad(o, ' ', pad);
+                } else {
+                    int pad = width > 1 ? width - 1 : 0;
+                    if (!left) im_fmt_pad(o, ' ', pad);
+                    im_fmt_putc(o, (unsigned char)ch);
+                    if (left) im_fmt_pad(o, ' ', pad);
+                }
                 break;
             }
             case 's': {
@@ -1060,9 +1245,12 @@ static int im_vformat(im_fmt_out *o, const void *fmt, im_char_at_fn at, va_list 
                     const wchar_t *ws = va_arg(ap, const wchar_t *);
                     if (!ws) ws = L"(null)";
                     size_t slen = (prec >= 0) ? IM_LIBC_SYM(wcsnlen)(ws, (size_t)prec) : IM_LIBC_SYM(wcslen)(ws);
-                    int pad = width > (int)slen ? width - (int)slen : 0;
+                    size_t out_len = 0;
+                    if (o->wbuf) out_len = slen;
+                    else for (size_t k = 0; k < slen; k++) out_len += im_utf8_len((uint32_t)ws[k]);
+                    int pad = width > (int)out_len ? width - (int)out_len : 0;
                     if (!left) im_fmt_pad(o, ' ', pad);
-                    for (size_t k = 0; k < slen; k++) im_fmt_putc(o, (uint32_t)ws[k]);
+                    for (size_t k = 0; k < slen; k++) im_fmt_put_wide(o, (uint32_t)ws[k]);
                     if (left) im_fmt_pad(o, ' ', pad);
                 } else {
                     const char *s = va_arg(ap, const char *);

@@ -420,6 +420,11 @@ def _compile_cached(jobs, cache_dir, stamp_data):
     return objs
 
 
+def _file_sha256(path):
+    with open(path, "rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
 def check_cxx_needs(root, cxx_objects_dir=None):
     """Verify parts/cxx/needs.txt matches llvm-nm on the pinned runtime objects and parts/cxx/libc/."""
     cxx_dir = root / "parts/cxx"
@@ -492,13 +497,18 @@ def check_cxx_needs(root, cxx_objects_dir=None):
                     rt_jobs.append((cxx, src, obj, flags))
                 else:
                     rt_jobs.append((cc, src, obj, common_c))
+        sys.path.insert(0, str(root / "tools"))
+        import bootstrap
         tc_data = json.loads((root / "toolchain.json").read_text(encoding="utf-8")) if (root / "toolchain.json").is_file() else {}
         stamp = {
             "spec": hashlib.sha256(spec_path.read_bytes()).hexdigest(),
             "cfg_site": hashlib.sha256((root / "parts/cxx/config/__config_site").read_bytes()).hexdigest(),
             "ext_thr": hashlib.sha256((root / "parts/cxx/config/__external_threading").read_bytes()).hexdigest(),
             "rt_dir": str(rt),
+            "rt_tree_sha256": bootstrap.tree_sha256(rt),
             "compiler": str(cxx),
+            "cxx_sha256": _file_sha256(cxx),
+            "cc_sha256": _file_sha256(cc),
             "toolchain_sha256": hashlib.sha256(json.dumps(tc_data, sort_keys=True).encode("utf-8")).hexdigest(),
         }
         rt_objs = _compile_cached(rt_jobs, cache_dir, stamp)
@@ -525,6 +535,7 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     libc_stamp = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                   for p in sorted(libc_dir.rglob("*")) if p.is_file() and p.suffix in (".c", ".h")}
     libc_stamp["compiler"] = str(cc)
+    libc_stamp["cc_sha256"] = _file_sha256(cc)
     libc_objs = _compile_cached(libc_jobs, libc_cache, libc_stamp)
     libc_def = _nm_symbols(nm, libc_objs, ["-g", "--defined-only"])
     libc_undef = _nm_symbols(nm, libc_objs, "-u") - libc_def
