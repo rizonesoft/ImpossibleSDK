@@ -3369,7 +3369,7 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
             raise
 
     @classmethod
-    def _build_cxx_rtti_fixture(cls, tmp):
+    def _build_cxx_rtti_fixture(cls, tmp, require_tools=False):
         import struct
         import bootstrap as boot
         cmake = boot.home(next(p for p in boot.components() if p["name"] == "cmake")) / "bin" / f"cmake{EXE}"
@@ -3378,6 +3378,8 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
         rt_home = boot.home(next(p for p in boot.sources() if p["name"] == "llvm-runtimes"))
         for req in (cmake, ninja, llvm_home, rt_home):
             if not req.exists():
+                if require_tools:
+                    raise AssertionError(f"missing bootstrapped tool {req} on Windows-capable host")
                 raise unittest.SkipTest(f"missing bootstrapped tool {req}")
 
         proj = tmp / "proj"
@@ -3441,7 +3443,7 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
         if not CxxLibc._can_run_win_exe():
             self.skipTest("requires Windows execution host to run cxx_rtti.exe and its .pdata mutant")
         with tempfile.TemporaryDirectory(prefix="cxx_rtti_run_") as td:
-            exe, bad_exe, _, _ = self._build_cxx_rtti_fixture(Path(td))
+            exe, bad_exe, _, _ = self._build_cxx_rtti_fixture(Path(td), require_tools=True)
             # 1) Full intact fixture: 3-frame throw, cross-part RTTI, TLS isolation, LIFO 2-object dtors,
             #    notify_all_at_thread_exit ordering before join(), and 1,000-thread per-ID zero-leak.
             rc, out, err = self._run_kill_tree([str(exe)], timeout=120)

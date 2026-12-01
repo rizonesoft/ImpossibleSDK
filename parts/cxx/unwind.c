@@ -61,8 +61,19 @@ static bool im_validate_unwind_info(const uint8_t *base, uint32_t image_size, ui
         u_rva = iu;
     }
     if (u_rva == 0u || (u_rva & 3u) != 0u || u_rva > image_size || image_size - u_rva < 4u) return false;
-    uint8_t ver = base[u_rva] & 0x07u;
-    return (ver == 1u || ver == 2u);
+    uint8_t ver_flags = base[u_rva];
+    uint8_t ver = ver_flags & 0x07u;
+    if (ver != 1u && ver != 2u) return false;
+    uint8_t flags = ver_flags >> 3;
+    uint32_t code_count = (uint32_t)base[u_rva + 2u];
+    uint32_t aligned_codes = (code_count + 1u) & ~1u;
+    uint32_t need = 4u + aligned_codes * 2u;
+    if ((flags & 0x04u) != 0u) {
+        need += 12u; /* UNW_FLAG_CHAININFO appends a chained RUNTIME_FUNCTION. */
+    } else if ((flags & 0x03u) != 0u) {
+        need += 4u;  /* UNW_FLAG_EHANDLER / UNW_FLAG_UHANDLER appends ExceptionHandler RVA. */
+    }
+    return (image_size - u_rva) >= need;
 }
 
 bool im_cxx_unwind_table_info(size_t *entry_count, uint32_t *pdata_rva, uint32_t *pdata_size) {

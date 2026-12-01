@@ -103,19 +103,35 @@ extern "C" int im_main(void) {
         return rc;
     }
 
-    /* 1. Validate PE64 .pdata/.xdata unwind tables and verify distinct intervals covering all 3 frames. */
+    /* 1. Validate PE64 .pdata/.xdata unwind tables and verify distinct intervals + exact .pdata RVAs for all 3 frames. */
     size_t pdata_count = 0;
     uint32_t pdata_rva = 0, pdata_size = 0;
     if (!im_cxx_unwind_table_info(&pdata_count, &pdata_rva, &pdata_size) || pdata_count < 10u) {
         return 20;
     }
     uintptr_t base_addr = reinterpret_cast<uintptr_t>(__ImageBase);
+    auto rd32 = [](const uint8_t *p) -> uint32_t {
+        return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8)
+             | (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
+    };
     uintptr_t addrs[3] = {cxx_part_a_frame1_addr(), cxx_part_a_frame2_addr(), cxx_part_b_frame3_addr()};
     uint32_t b[3] = {0, 0, 0}, e[3] = {0, 0, 0}, u[3] = {0, 0, 0};
+    const uint8_t *pdata_tbl = __ImageBase + pdata_rva;
     for (int i = 0; i < 3; ++i) {
         if (!im_cxx_unwind_lookup(addrs[i], &b[i], &e[i], &u[i])) return 21 + i;
         uint32_t pc_rva = static_cast<uint32_t>(addrs[i] - base_addr);
         if (pc_rva < b[i] || pc_rva >= e[i] || u[i] == 0u) return 24 + i;
+        /* Cross-check returned (b[i], e[i], u[i]) directly against the raw .pdata entry. */
+        bool matched_pdata = false;
+        for (size_t k = 0; k < pdata_count; ++k) {
+            const uint8_t *row = pdata_tbl + k * 12u;
+            uint32_t rb = rd32(row), re = rd32(row + 4u), ru = rd32(row + 8u);
+            if (pc_rva >= rb && pc_rva < re) {
+                matched_pdata = (rb == b[i] && re == e[i] && ru == u[i]);
+                break;
+            }
+        }
+        if (!matched_pdata) return 28 + i;
     }
     if (b[0] == b[1] || b[0] == b[2] || b[1] == b[2]) return 27;
 
