@@ -66,13 +66,18 @@ def _validate_sha256(value, label):
     return value
 
 
+def _url_basename(url):
+    parsed = urllib.parse.urlparse(url)
+    return parsed.path.rsplit("/", 1)[-1] if "/" in parsed.path else ""
+
+
 def _validate_url(value, label):
     if not isinstance(value, str) or not value:
         raise ValueError(f"invalid {label}: missing url")
     parsed = urllib.parse.urlparse(value)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValueError(f"invalid {label}: expected http(s) URL, got {value!r}")
-    basename = parsed.path.rsplit("/", 1)[-1] if "/" in parsed.path else ""
+    basename = _url_basename(value)
     if not basename or not _SAFE_NAME.fullmatch(basename) or basename in (".", ".."):
         raise ValueError(f"invalid {label}: missing archive filename in {value!r}")
     return value
@@ -340,7 +345,7 @@ def checkout_ready(part, target):
 
 
 def fetch(part, work, archives):
-    name = part["url"].rsplit("/", 1)[1]
+    name = _url_basename(part["url"])
     path = archives / name if archives and (archives / name).is_file() else work / name
     if not path.is_file():
         print(f"bootstrap: downloading {name}", flush=True)
@@ -454,17 +459,19 @@ def sync_checkout(part, target, *, cache_verified=False):
     lock_path = target.parent / f".{target.name}.lock"
     with _DirLock(lock_path):
         if checkout_ready(part, target):
+            if not (target / PIN_RECEIPT).is_file():
+                _write_receipt(target, part)
             _sweep_stale(target.parent, f".{target.name}-old-")
             _sweep_stale(target.parent, f".{target.name}-stage-")
             return
         if target.exists():
-            owned = (target / PIN_RECEIPT).is_file() or (target / part["probe"]).is_file()
+            owned = (target / PIN_RECEIPT).is_file()
             is_empty = target.is_dir() and not any(target.iterdir())
             if not owned and not is_empty:
-                raise ValueError(f"refusing to replace {target}: directory is not owned by bootstrap")
+                raise ValueError(f"refusing to replace {target}: directory has no {PIN_RECEIPT} receipt")
         stage = target.parent / f".{target.name}-stage-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         try:
-            with _DirLock(home_lock, allow_readonly=True):
+            with _DirLock(home_lock):
                 if not cache_verified and not installed(part):
                     raise ValueError(f"{src} is not verified for {part['name']} {part['version']}")
                 shutil.copytree(src, stage, symlinks=True, ignore=shutil.ignore_patterns(PIN_RECEIPT))

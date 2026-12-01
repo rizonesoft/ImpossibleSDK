@@ -452,7 +452,7 @@ class BootstrapTest(unittest.TestCase):
             self.assertIn("invalid llvm-runtimes url", res_url.stderr)
             self.assertNotIn("IndexError", res_url.stderr)
 
-            # 6. Unowned non-empty checkout directory is refused without deleting its contents.
+            # 6. Unowned non-empty checkout directory (even if it contains the probe file) is refused without deleting it.
             arc_dir = tmp / "unowned_arc"
             arc_dir.mkdir()
             arc = arc_dir / "llvm-test.tar.xz"
@@ -466,18 +466,29 @@ class BootstrapTest(unittest.TestCase):
                     "probe": "libcxx/CMakeLists.txt",
                     "extract": ["libcxx", "libcxxabi", "libunwind", "runtimes", "cmake"],
                     "tree_sha256": tree_sha,
-                    "url": "http://127.0.0.1:1/llvm-test.tar.xz",
+                    "url": "http://127.0.0.1:1/llvm-test.tar.xz?download=1",
                     "sha256": arc_sha,
                 }],
             }
             (repo / "toolchain.json").write_text(json.dumps(good_manifest), encoding="utf-8")
             unowned = repo / "build/llvm-runtimes"
-            unowned.mkdir(parents=True, exist_ok=True)
+            (unowned / "libcxx").mkdir(parents=True, exist_ok=True)
+            (unowned / "libcxx/CMakeLists.txt").write_text("# local developer edits\n", encoding="utf-8")
             (unowned / "user_file.txt").write_text("do-not-delete\n", encoding="utf-8")
             res_own = self._run(repo, tools_dir, "--archives", str(arc_dir))
             self.assertNotEqual(res_own.returncode, 0)
-            self.assertIn("not owned by bootstrap", res_own.stderr)
+            self.assertIn("receipt", res_own.stderr)
             self.assertTrue((unowned / "user_file.txt").is_file())
+
+            # 6b. Removing the unowned dir lets bootstrap succeed (also proving ?download=1 query URL resolves to llvm-test.tar.xz),
+            # and removing only .bootstrap-pin.json from a verified checkout adopts it and rewrites the receipt.
+            shutil.rmtree(unowned)
+            res_ok = self._run(repo, tools_dir, "--archives", str(arc_dir))
+            self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+            (unowned / bootstrap.PIN_RECEIPT).unlink()
+            res_adopt = self._run(repo, tools_dir)
+            self.assertEqual(res_adopt.returncode, 0, res_adopt.stderr)
+            self.assertTrue((unowned / bootstrap.PIN_RECEIPT).is_file())
 
             # 7. Unsafe ZIP member path is refused before writing outside extraction root.
             bad_zip = tmp / "bad.zip"
