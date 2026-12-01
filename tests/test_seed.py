@@ -1543,6 +1543,35 @@ class TestBuildPath(unittest.TestCase):
                 finally:
                     os.chmod(sub, 0o700)
 
+    @unittest.skipIf(os.name == "nt", "tools/prove.py runs on Linux/WSL")
+    def test_prove_run_tree_kills_nested_new_session_grandchild(self):
+        import prove
+        import time
+
+        with tempfile.TemporaryDirectory() as td:
+            pid_file = Path(td) / "grandchild.pid"
+            child_code = (
+                "import subprocess, sys, time\n"
+                "from pathlib import Path\n"
+                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)\n"
+                f"Path({str(pid_file)!r}).write_text(str(p.pid), encoding='ascii')\n"
+                "time.sleep(60)\n"
+            )
+            with self.assertRaises(subprocess.TimeoutExpired):
+                prove._run_tree([sys.executable, "-c", child_code], timeout=1.0)
+            self.assertTrue(pid_file.is_file(), "nested grandchild did not start before timeout")
+            gc_pid = int(pid_file.read_text(encoding="ascii").strip())
+            deadline = time.monotonic() + 2.0
+            alive = True
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(gc_pid, 0)
+                except ProcessLookupError:
+                    alive = False
+                    break
+                time.sleep(0.05)
+            self.assertFalse(alive, f"nested start_new_session grandchild {gc_pid} survived prove._run_tree timeout")
+
 
 @unittest.skipUnless(
     all(bootstrap.installed(p) for p in bootstrap.components()),

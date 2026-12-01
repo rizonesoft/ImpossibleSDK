@@ -37,17 +37,81 @@ def there(path):
     return subprocess.run(["wslpath", "-w", str(path)], capture_output=True, text=True, check=True, timeout=30).stdout.strip()
 
 
+def _descendants_linux(root_pid):
+    """Return all descendant PIDs of root_pid (across setsid/process-group boundaries) via /proc."""
+    children = {}
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return []
+    for name in entries:
+        if not name.isdigit():
+            continue
+        pid = int(name)
+        try:
+            stat_text = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="ignore")
+            rparen = stat_text.rfind(")")
+            if rparen == -1:
+                continue
+            ppid = int(stat_text[rparen + 2:].split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        children.setdefault(ppid, []).append(pid)
+    found = []
+    stack = list(children.get(root_pid, ()))
+    seen = set()
+    while stack:
+        pid = stack.pop()
+        if pid in seen:
+            continue
+        seen.add(pid)
+        found.append(pid)
+        stack.extend(children.get(pid, ()))
+    return found
+
+
+def _kill_tree_linux(root_pid):
+    """Stop and kill root_pid and every descendant, including grandchildren in separate sessions."""
+    pids = set()
+    pgids = set()
+    # Freeze the tree before killing so children are not reparented to init mid-walk.
+    for _ in range(3):
+        current = {root_pid, *_descendants_linux(root_pid)}
+        for pid in current:
+            try:
+                pgids.add(os.getpgid(pid))
+            except OSError as exc:
+                if exc.errno != errno.ESRCH:
+                    raise
+            try:
+                os.kill(pid, signal.SIGSTOP)
+            except OSError as exc:
+                if exc.errno != errno.ESRCH:
+                    raise
+        if current <= pids:
+            break
+        pids |= current
+    for pgid in pgids:
+        try:
+            os.killpg(pgid, signal.SIGKILL)
+        except OSError as exc:
+            if exc.errno != errno.ESRCH:
+                raise
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError as exc:
+            if exc.errno != errno.ESRCH:
+                raise
+
+
 def _run_tree(cmd, *, timeout, cwd=None, env=None, stdin=None, check=False):
-    """Run cmd in its own process group and kill the whole tree on timeout or interruption."""
+    """Run cmd in its own process group and kill the whole descendant tree on timeout or interruption."""
     proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=stdin, start_new_session=True)
     try:
         rc = proc.wait(timeout=timeout)
     except BaseException:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError as exc:
-            if exc.errno != errno.ESRCH:
-                raise
+        _kill_tree_linux(proc.pid)
         proc.wait(timeout=10)
         raise
     if check and rc != 0:

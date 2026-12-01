@@ -118,3 +118,22 @@ LENS quality: findings
 LENS optimization: findings
 HIGHEST: P1
 OVERALL: needs-attention
+
+## Completion review: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-12-01T15:20:43Z
+- Candidate: e3e5a8eb24f5e1763c045d1b13d27dba39388de7
+- Effort: low
+- Lenses: plan-delivery, record
+- Lines: 8
+- Digest: add34dfbc987a9df
+
+**P2 | Round 2’s process-tree cleanup remains incomplete.** Path: A developer interrupts the WSL proof, or its 600-second timeout expires, while `TestBuildPathToolchain` is running CMake. Evidence: traced `tools/prove.py:69` to the configure call at `tests/test_seed.py:1610`. The test helper starts CMake in a separate session at `tests/test_seed.py:1127`. The outer cleanup at `tools/prove.py:47` kills the unittest process group, leaving CMake and its descendants running. Killing unittest also removes the process responsible for enforcing CMake’s inner timeout. The claimed teardown verification misses this nested path.
+
+The three fixture targets and their marker checks match the corrected §1 checklist. `D08 T01 §3` owns the package-builder refusal. The recorded 204-test run was on `e7d57c7`; `git diff --stat e7d57c7..e3e5a8e` confirms that only the phase log changed afterward. I did not rerun the full build.
+
+LENS plan-delivery: clean  
+LENS record: findings  
+HIGHEST: P2  
+COMPLETION: gaps
