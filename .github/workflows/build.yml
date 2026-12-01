@@ -38,7 +38,9 @@ jobs:
           path: ${{ matrix.tools }}
           key: tools-${{ matrix.os }}-${{ hashFiles('toolchain.json') }}
       - name: Install the pinned toolchain
-        run: python tools/bootstrap.py
+        run: |
+          python tools/bootstrap.py
+          python tools/bootstrap.py --check
       - name: Cache pinned WinUI sources
         uses: actions/cache@v6
         with:

@@ -18,7 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def build(source, out, test=True, definitions=None):
     """Configure, build and test one source folder with the pinned toolchain."""
-    subprocess.run([sys.executable, str(ROOT / "tools/bootstrap.py")], check=True)
+    boot_flags = ["--no-checkout"] if Path(source).resolve() != ROOT.resolve() else []
+    subprocess.run([sys.executable, str(ROOT / "tools/bootstrap.py"), *boot_flags], check=True)
+    subprocess.run([sys.executable, str(ROOT / "tools/bootstrap.py"), "--check", *boot_flags], check=True)
     part = {p["name"]: p for p in bootstrap.components()}
     exe = {name: str(bootstrap.home(p) / p["probe"]) for name, p in part.items()}
     subprocess.run([exe["cmake"], "-S", str(source), "-B", str(out), "-G", "Ninja",

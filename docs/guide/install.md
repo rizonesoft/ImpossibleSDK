@@ -1,4 +1,4 @@
-<!-- page: group="Start here" order=1 sources=tools/bootstrap.py,tools/build.py,toolchain.json reviewed=2026-11-24 -->
+<!-- page: group="Start here" order=1 sources=tools/bootstrap.py,tools/build.py,toolchain.json reviewed=2026-12-01 -->
 # Install
 
 What do you need? Windows or WSL on 64-bit x86, Python 3.12 or newer, and Git. Nothing else is installed system-wide.
@@ -10,11 +10,12 @@ In WSL the command is `python3`.
 ```sh
 git clone https://github.com/rizonesoft/ImpossibleSDK.git SDK
 cd SDK
-python tools/bootstrap.py    # installs the pinned toolchain, once per machine
-python tools/build.py        # builds into build/<host> and runs the tests
+python tools/bootstrap.py          # installs the pinned toolchain and LLVM runtime sources
+python tools/bootstrap.py --check  # verifies installed tools and sources offline
+python tools/build.py              # builds into build/<host> and runs the tests
 ```
 
-`bootstrap.py` downloads the compiler, CMake and Ninja named in the [toolchain](site:toolchain.html), checks each archive's SHA-256, and keeps one copy for every program on the machine: in `%LOCALAPPDATA%\ImpossibleSDK` on Windows, in `~/.cache/impossible-sdk` in WSL and on Linux. Set `IMPOSSIBLE_TOOLS` to keep it somewhere else.
+`bootstrap.py` downloads the compiler, CMake, Ninja and LLVM runtime sources (`libcxx`, `libcxxabi`, `libunwind`, `runtimes`, `cmake`) named in the [toolchain](site:toolchain.html), checks each archive's SHA-256 and extracted tree digest, and keeps one verified copy for every program on the machine: in `%LOCALAPPDATA%\ImpossibleSDK` on Windows, in `~/.cache/impossible-sdk` in WSL and on Linux. In an SDK checkout, it also mirrors the verified runtime source folders into `build/llvm-runtimes/`. Set `IMPOSSIBLE_TOOLS` to keep the machine cache somewhere else, and run `python tools/bootstrap.py --check` to verify every pinned tool and source tree offline without downloading.
 
 ## How do you know it worked?
 

@@ -84,10 +84,10 @@ The runtime is built here from pinned source, never a prebuilt archive, so that 
 1. Add the `llvm-runtimes` pin to `toolchain.json`. Done when: `tools/bootstrap.py` downloads the source archive and verifies its hash.
 2. Record the licence notices in `licenses/`. Done when: each notice names its component and version.
 
-- [ ] Pin the LLVM release that matches llvm-mingw 20260922 in `toolchain.json` (`libcxx`, `libcxxabi`, `libunwind`, `runtimes/cmake`). Done when: `tools/bootstrap.py` verifies the URL and sha256 and refuses a changed archive. Cheaper substitute: a floating branch.
-- [ ] Extract only the three runtime folders to `build/` in `tools/bootstrap.py`. Done when: a second run finds the verified folders and downloads nothing. Cheaper substitute: committing the sources.
-- [ ] Add the LLVM Apache-2.0 with LLVM exceptions notice for each component to `licenses/`. Done when: `tests/test_brand.py` or its licence check lists them. Cheaper substitute: one shared notice.
-- [ ] Commit: `toolchain: pin the LLVM runtime sources`
+- [x] Pin the LLVM release that matches llvm-mingw 20260922 in `toolchain.json` (`libcxx`, `libcxxabi`, `libunwind`, `runtimes`, `cmake`; LLVM 23.1.2's runtime CMake files require both `runtimes/cmake` and `LLVM_COMMON_CMAKE_UTILS` in `cmake/`). Done when: `tools/bootstrap.py` verifies the URL and sha256 and refuses a changed archive. Cheaper substitute: a floating branch.
+- [x] Extract only the pinned runtime and CMake support folders (`libcxx`, `libcxxabi`, `libunwind`, `runtimes`, `cmake`) to `build/llvm-runtimes/` in `tools/bootstrap.py` (cached in `tools_root()`, skipped in immutable pinned SDK snapshots). Done when: a second run finds the verified folders and downloads nothing. Cheaper substitute: committing the sources.
+- [x] Add the LLVM Apache-2.0 with LLVM exceptions notice for each component to `licenses/` (`LLVM-libcxx.txt`, `LLVM-libcxxabi.txt`, `LLVM-libunwind.txt`). Done when: `tests/test_brand.py` or its licence check lists them. Cheaper substitute: one shared notice.
+- [x] Commit: `toolchain: pin the LLVM runtime sources`
 
 **Test checkpoint:** `python3 tools/bootstrap.py --check` exits 0 and fails when the pinned hash in `toolchain.json` is changed.
 

@@ -289,6 +289,10 @@ class Tools(unittest.TestCase):
             home.mkdir()
             for name in part["runs"]:
                 (home / name).write_bytes(b"pinned")
+            (home / bootstrap.PIN_RECEIPT).write_text(
+                json.dumps({"name": part["name"], "version": part["version"], "sha256": part["sha256"]}),
+                encoding="utf-8",
+            )
             self.assertTrue(bootstrap.installed(part))
             for name in part["runs"]:
                 (home / name).write_bytes(b"other")

@@ -348,9 +348,10 @@ class Site:
         return out
 
     def toolchain_page(self):
-        out, names = "", {"windows": "On Windows", "linux": "In WSL and on Linux"}
+        out, names = "", {"windows": "On Windows", "linux": "In WSL and on Linux", "sources": "Pinned sources"}
         for host, parts in ((k, v) for k, v in json.loads(self.read("toolchain.json")).items() if k in names):
-            out += f'<h2 id="{host}">{names[host]}</h2><div class="tw"><table><thead><tr><th>Program</th><th>Version</th><th>SHA-256 of the archive</th></tr></thead><tbody>'
+            col = "Source" if host == "sources" else "Program"
+            out += f'<h2 id="{host}">{names[host]}</h2><div class="tw"><table><thead><tr><th>{col}</th><th>Version</th><th>SHA-256 of the archive</th></tr></thead><tbody>'
             for part in parts:
                 out += f'<tr><td><a href="{part["url"]}">{part["name"]}</a></td><td>{part["version"]}</td><td><code class="hash">{part["sha256"]}</code></td></tr>'
             out += "</tbody></table></div>"

@@ -176,6 +176,26 @@ class Site(unittest.TestCase):
                 r"<p><code>memmove</code>\s*:\s*Copies between places that may overlap\.</p>",
             )
 
+    def test_toolchain_page_and_search_index_list_llvm_runtimes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder)
+            done = self.build("--out", str(out))
+            self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+            page = (out / "docs/toolchain.html").read_text(encoding="utf-8")
+            self.assertIn("llvm-runtimes", page)
+            self.assertIn('id="sources"', page)
+            index = json.loads((out / "docs/search.json").read_text(encoding="utf-8"))
+            matches = [
+                rec for rec in index
+                if "toolchain.html" in rec.get("u", "")
+                and any("llvm-runtimes" in str(rec.get(k, "")) for k in ("h", "t", "x"))
+            ]
+            self.assertTrue(matches, f"no search record for toolchain.html mentions llvm-runtimes: {index[:5]}")
+            for rec in matches:
+                if "#" in rec["u"]:
+                    anchor = rec["u"].split("#", 1)[1]
+                    self.assertIn(f'id="{anchor}"', page, f"search anchor #{anchor} missing from docs/toolchain.html")
+
     def test_indented_code_is_refused(self):
         self.change("docs/guide/adding.md", "## What does a change need?", "Text.\n\n    int wrong code\n\n## What does a change need?")
         self.refused("indented code is not checked")
@@ -249,10 +269,12 @@ class Site(unittest.TestCase):
         self.refused("no such command: tools/setup.py")
 
     def test_the_readme_says_something_else(self):
+        readme = self.copy / "README.md"
+        original_readme = readme.read_bytes()
+        self.addCleanup(readme.write_bytes, original_readme)
         self.change("project.json", "Sound out and in", "Sound in and out")
         self.refused("README.md: the tiers part is not what the code says")
         self.assertEqual(self.build("--sync").returncode, 0)
-        self.addCleanup(self.build, "--sync")
         self.assertEqual(self.build().returncode, 0)
 
     def test_a_row_that_works_names_a_test_that_is_there(self):
