@@ -470,13 +470,16 @@ class TiersReader(unittest.TestCase):
         tokens = cls._tokenize_c(source)
         scopes = [{}]
         decl_scopes = [set()]
-        declared_types = set(cls._BASE_TYPES)
+        type_scopes = [set(cls._BASE_TYPES)]
         loaded_dlls = []
         pairs = []
         paren_owners = []
 
+        def is_known_type(name):
+            return any(name in frame for frame in type_scopes)
+
         def is_declared(name):
-            return name in declared_types or any(name in frame for frame in decl_scopes)
+            return is_known_type(name) or any(name in frame for frame in decl_scopes)
 
         def collect_param_names(open_brace_idx):
             """If tokens[:open_brace_idx] ends with a parameter list `(...)`, return declared parameter names."""
@@ -509,7 +512,7 @@ class TiersReader(unittest.TestCase):
                 prev = idx - 1
                 while prev > k and tokens[prev] in {("OP", "*"), ("ID", "const"), ("ID", "volatile")}:
                     prev -= 1
-                if prev > k and tokens[prev][0] == "ID" and tokens[prev][1] in declared_types:
+                if prev > k and tokens[prev][0] == "ID" and is_known_type(tokens[prev][1]):
                     params.add(name)
             return params
 
@@ -578,11 +581,13 @@ class TiersReader(unittest.TestCase):
             if (kind, val) == ("PUNCT", "{"):
                 scopes.append({})
                 decl_scopes.append(collect_param_names(i))
+                type_scopes.append(set())
                 i += 1
             elif (kind, val) == ("PUNCT", "}"):
                 if len(scopes) > 1:
                     scopes.pop()
                     decl_scopes.pop()
+                    type_scopes.pop()
                 i += 1
             elif (kind, val) == ("PUNCT", "("):
                 owner = tokens[i - 1][1] if i > 0 and tokens[i - 1][0] == "ID" else None
@@ -709,7 +714,7 @@ class TiersReader(unittest.TestCase):
                     j += 1
                 chosen = fn_ptr_name or last_id
                 if chosen and chosen not in cls._ALL_KEYWORDS and chosen not in unsafe_macros:
-                    declared_types.add(chosen)
+                    type_scopes[-1].add(chosen)
                 i = j + 1
             else:
                 # Record in-scope local/static variable declarations (`<type> [*]* <name> [=|,|;]`) in current block scope.
@@ -724,7 +729,7 @@ class TiersReader(unittest.TestCase):
                     prev = i - 1
                     while prev >= 0 and tokens[prev] in {("OP", "*"), ("ID", "const"), ("ID", "volatile")}:
                         prev -= 1
-                    if prev >= 0 and tokens[prev][0] == "ID" and tokens[prev][1] in declared_types:
+                    if prev >= 0 and tokens[prev][0] == "ID" and is_known_type(tokens[prev][1]):
                         decl_scopes[-1].add(val)
                 # Invoking any non-constant #define macro while handles are live cannot be proven non-mutating.
                 if kind == "ID" and val in unsafe_macros:
@@ -1020,6 +1025,13 @@ class TiersReader(unittest.TestCase):
                 '#include "module_helpers.h"\n'
                 'void f2(void) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); if (READY) (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
                 "out_of_scope_param_macro.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                'void f1(void) { typedef int READY; }\n'
+                '#include "module_helpers.h"\n'
+                'void f2(void) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); if (READY) (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "out_of_scope_typedef_macro.c",
             )
 
         # Positive checkpoint: ordinary C declarations (unsigned, DWORD) and logical && with a valid handle pass.
