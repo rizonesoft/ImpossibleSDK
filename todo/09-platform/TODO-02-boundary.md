@@ -142,6 +142,8 @@ Every caller that built the window by value or read `native` is updated in one s
 
 ## 5. Functions, resolved and methods records
 
+> **Started:** 2026-12-01T10:16Z
+
 `abi/tiers.json` gains the two kinds of record the boundary needs beside `functions`: `resolved` (names looked up at run time) and `methods` (COM interface methods, by interface).
 
 **Phase:** 7
