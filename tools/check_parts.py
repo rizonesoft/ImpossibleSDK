@@ -256,33 +256,18 @@ def load_manifest(manifest_path):
     return root, parts
 
 
-def _check_no_symlink_components(base_dir, rel_posix, err_prefix):
-    cur = base_dir
-    for comp in rel_posix.split("/"):
-        cur = cur / comp
-        if cur.is_symlink():
-            raise PartsError(f"{err_prefix} {rel_posix!r} traverses a symlink at {comp!r}")
-
-
 def _validate_windows_layer_entries(manifest_path, root, data):
     has_wl = "windows_layer" in data
     if not (has_wl or (root / "src").is_dir()):
         return
-    wl = data.get("windows_layer")
-    if not isinstance(wl, list) or not wl or not all(isinstance(x, str) for x in wl):
-        raise PartsError(f"{manifest_path}: 'windows_layer' must be a non-empty list of relative file paths")
-    seen_wl = set()
-    for entry in wl:
-        validate_rel_posix(entry, "windows_layer", manifest_path, "windows_layer")
-        _check_no_symlink_components(root, entry, f"{manifest_path}: windows_layer entry")
-        resolved_p = (root / entry).resolve()
-        if not is_within(resolved_p, root):
-            raise PartsError(f"{manifest_path}: windows_layer entry {entry!r} escapes repo root")
-        if not resolved_p.is_file():
-            raise PartsError(f"{manifest_path}: windows_layer entry {entry!r} does not exist")
-        if entry in seen_wl:
-            raise PartsError(f"{manifest_path}: duplicate windows_layer entry {entry!r}")
-        seen_wl.add(entry)
+    tools_dir = Path(__file__).resolve().parent
+    if str(tools_dir) not in sys.path:
+        sys.path.insert(0, str(tools_dir))
+    import link_check as link_check_mod
+    try:
+        link_check_mod.validate_windows_layer_policy(root, runtimes_dir=None, require_runtime_spec=False)
+    except link_check_mod.LinkCheckError as err:
+        raise PartsError(str(err)) from None
 
 
 def owner_of(path, parts):
@@ -563,7 +548,12 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     spec_path = root / "parts/cxx/runtime_sources.json"
     if not spec_path.is_file():
         raise PartsError(f"missing {spec_path}")
-    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    try:
+        spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise PartsError(f"{spec_path}: invalid JSON ({err})") from None
+    if not isinstance(spec, dict):
+        raise PartsError(f"{spec_path}: runtime spec root must be a JSON object")
     comps = spec.get("components", {})
     for req in ("libcxx", "libcxxabi", "libunwind"):
         if not isinstance(comps.get(req), list) or not comps[req]:
@@ -589,34 +579,14 @@ def check_cxx_needs(root, cxx_objects_dir=None):
 
     cc, cxx, nm, rt = _llvm_tools_for_cxx(root)
 
-    win_srcs = spec.get("windows_sources")
-    if not isinstance(win_srcs, list) or not win_srcs or not all(isinstance(x, str) for x in win_srcs):
-        raise PartsError(f"{spec_path}: 'windows_sources' must be a non-empty list of relative file paths")
-    win_shas = spec.get("windows_sources_sha256")
-    if not isinstance(win_shas, dict):
-        raise PartsError(f"{spec_path}: 'windows_sources_sha256' must be an object mapping windows_sources to sha256")
-    seen_ws = set()
-    rt_res = rt.resolve()
-    for rel in win_srcs:
-        validate_rel_posix(rel, "windows_sources", spec_path, "cxx")
-        _check_no_symlink_components(rt, rel, f"{spec_path}: windows_sources entry")
-        res_ws = (rt / rel).resolve()
-        if not is_within(res_ws, rt_res):
-            raise PartsError(f"{spec_path}: windows_sources entry {rel!r} escapes runtime root")
-        if not res_ws.is_file():
-            raise PartsError(f"{spec_path}: windows_sources entry {rel!r} does not exist in {rt}")
-        if rel in seen_ws:
-            raise PartsError(f"{spec_path}: duplicate windows_sources entry {rel!r}")
-        seen_ws.add(rel)
-        want_sha = win_shas.get(rel)
-        if not isinstance(want_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", want_sha):
-            raise PartsError(f"{spec_path}: windows_sources_sha256[{rel!r}] must be a 64-hex sha256")
-        got_sha = _file_sha256(res_ws)
-        if got_sha != want_sha:
-            raise PartsError(f"{spec_path}: windows_sources {rel!r} sha256 mismatch (expected {want_sha[:12]}, got {got_sha[:12]})")
-    extra_shas = set(win_shas) - seen_ws
-    if extra_shas:
-        raise PartsError(f"{spec_path}: extra windows_sources_sha256 keys: {', '.join(sorted(extra_shas))}")
+    tools_dir = Path(__file__).resolve().parent
+    if str(tools_dir) not in sys.path:
+        sys.path.insert(0, str(tools_dir))
+    import link_check as link_check_mod
+    try:
+        link_check_mod.validate_windows_layer_policy(root, runtimes_dir=rt, require_runtime_spec=True)
+    except link_check_mod.LinkCheckError as err:
+        raise PartsError(str(err)) from None
 
     ext_thr_path = root / "parts/cxx/__external_threading"
     thr_abi_path = root / "parts/cxx/threading_abi.h"

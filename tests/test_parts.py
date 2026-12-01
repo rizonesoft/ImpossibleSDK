@@ -3858,7 +3858,7 @@ class PrivateNameBoundary(unittest.TestCase):
             _expect_err({**orig, "windows_layer": [*orig["windows_layer"], orig["windows_layer"][0]]}, "duplicate windows_layer")
 
             # Path traversal.
-            _expect_err({**orig, "windows_layer": ["../outside.c"]}, "normalized relative path|escapes|traversal")
+            _expect_err({**orig, "windows_layer": ["../outside.c"]}, "invalid relative path|normalized relative path|escapes|traversal")
 
             # Symlink leaf and symlinked parent directory (on POSIX).
             if os.name != "nt":
@@ -3879,6 +3879,7 @@ class PrivateNameBoundary(unittest.TestCase):
             rt_spec = fake / "parts/cxx/runtime_sources.json"
             rt_doc = json.loads(rt_spec.read_text(encoding="utf-8"))
             rt_doc["windows_sources"].append("libcxx/src/no_such_win_file.cpp")
+            rt_doc["windows_sources_sha256"]["libcxx/src/no_such_win_file.cpp"] = "0" * 64
             rt_spec.write_text(json.dumps(rt_doc), encoding="utf-8")
             with self.assertRaisesRegex(check_parts.PartsError, "windows_sources.*does not exist"):
                 check_parts.check_cxx_needs(fake)
@@ -4083,7 +4084,7 @@ class PrivateNameBoundary(unittest.TestCase):
             self.assertNotEqual(rc_cf, 0)
             _assert_priv_diag(o_cf + e_cf, "custom_evil.foo", "im$GetLastError", "custom_suffix_obj")
 
-            # Missing llvm-nm fails closed.
+            # Missing llvm-nm fails closed naming the input.
             rc_mn, o_mn, e_mn = CxxExceptionsTlsRtti._run_kill_tree(
                 [sys.executable, "-B", link_check_py, "link",
                  "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
@@ -4093,6 +4094,7 @@ class PrivateNameBoundary(unittest.TestCase):
                 timeout=60,
             )
             self.assertNotEqual(rc_mn, 0)
+            self.assertIn("custom_evil.foo", o_mn + e_mn)
             self.assertIn("llvm-nm not found", o_mn + e_mn)
 
             # Failing llvm-nm (exits nonzero) fails closed naming the input.
@@ -4159,11 +4161,12 @@ class PrivateNameBoundary(unittest.TestCase):
                     encoding="utf-8",
                 )
             dup_a = dup_bdir / "libdup.a"
+            # Creating an archive with `ar r` and two duplicate-basename inputs from different directories succeeds.
             rc_da, o_da, e_da = CxxExceptionsTlsRtti._run_kill_tree(
                 [sys.executable, "-B", link_check_py, "link",
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
-                 str(ar_exe), "qc", str(dup_a), str(win_dup_obj), str(port_dup_obj)],
+                 str(ar_exe), "r", str(dup_a), str(win_dup_obj), str(port_dup_obj)],
                 timeout=60,
             )
             self.assertEqual(rc_da, 0, o_da + e_da)
@@ -4176,6 +4179,17 @@ class PrivateNameBoundary(unittest.TestCase):
                 timeout=60,
             )
             self.assertEqual(rc_dr, 0, o_dr + e_dr)
+            # Final-link check inspects the archive with duplicate basenames and accepts the clean 2nd occurrence.
+            rc_dl, o_dl, e_dl = CxxExceptionsTlsRtti._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "link",
+                 "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
+                 "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
+                 str(cc), "-nostdlib", "-Wl,--entry=clean_dup_fn", "-Wl,--subsystem,console",
+                 str(dup_a), "-o", str(dup_bdir / "dup_ok.exe")],
+                timeout=60,
+            )
+            # Linker may fail on missing im$GetLastError (no libim_win.a), but link_check itself must NOT reject dup_a.
+            self.assertNotIn("link_check:", o_dl + e_dl)
             # Tampering with existing archive bytes before ar r fails closed with sha256 mismatch.
             dup_a.write_bytes(dup_a.read_bytes() + b"\0")
             rc_dt, o_dt, e_dt = CxxExceptionsTlsRtti._run_kill_tree(
@@ -4232,6 +4246,80 @@ class PrivateNameBoundary(unittest.TestCase):
             )
             self.assertNotEqual(rc_ft, 0)
             self.assertIn("sha256 mismatch against pinned runtime", o_ft + e_ft)
+
+            # A runtime object compiled while tampered still fails final link even after the runtime tree is restored.
+            rt_tamper_bdir = work / "rt_tamper_bdir"
+            (rt_tamper_bdir / ".objects").mkdir(parents=True)
+            tampered_atomic_src = fake_rt / "libcxx" / "src" / "atomic.cpp"
+            tampered_atomic_src.write_text(
+                '#include <windows.h>\nextern "C" unsigned long rt_tamper(void){return (unsigned long)GetLastError();}\n',
+                encoding="utf-8",
+            )
+            tampered_obj = rt_tamper_bdir / "atomic.cpp.obj"
+            rc_tc, o_tc, e_tc = CxxExceptionsTlsRtti._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "compile", "--receipt-version", "3",
+                 "--objects-dir", str(rt_tamper_bdir / ".objects"), "--db", str(rt_tamper_bdir / "objects.json"),
+                 "--build-dir", str(rt_tamper_bdir), "--sdk-dir", str(mini_sdk),
+                 "--runtimes-dir", str(fake_rt), "--",
+                 str(cc), "-x", "c++", "-c", "-ffreestanding", "-include", str(out_inc / "generated/im_private.h"),
+                 str(tampered_atomic_src), "-o", str(tampered_obj)],
+                timeout=60,
+            )
+            self.assertEqual(rc_tc, 0, o_tc + e_tc)
+            # Restore genuine atomic.cpp in fake_rt, then try to link the previously compiled tampered object.
+            shutil.copy2(real_rt / "libcxx" / "src" / "atomic.cpp", tampered_atomic_src)
+            rc_tl, o_tl, e_tl = CxxExceptionsTlsRtti._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "link",
+                 "--objects-dir", str(rt_tamper_bdir / ".objects"), "--db", str(rt_tamper_bdir / "objects.json"),
+                 "--build-dir", str(rt_tamper_bdir), "--sdk-dir", str(mini_sdk),
+                 "--runtimes-dir", str(fake_rt), "--nm", str(nm), "--",
+                 str(cc), "-nostdlib", str(tampered_obj), "-o", str(rt_tamper_bdir / "t.exe")],
+                timeout=60,
+            )
+            self.assertNotEqual(rc_tl, 0)
+            _assert_priv_diag(o_tl + e_tl, "atomic.cpp.obj", "im$GetLastError", "tampered_rt_receipt")
+
+            # 8) Incremental §7-to-§8 receipt upgrade: simulate an existing §7 build (old compile launcher without
+            #    --receipt-version and receipts lacking source_origin/source_rel), then reconfigure and rebuild in place.
+            upg_sdk = work / "upg_sdk"
+            shutil.copytree(mini_sdk, upg_sdk)
+            upg_cmake = upg_sdk / "cmake" / "ImpossibleSDK.cmake"
+            orig_upg_cmake = upg_cmake.read_text(encoding="utf-8")
+            # Simulate §7 compile launcher (no --receipt-version 3).
+            upg_cmake.write_text(orig_upg_cmake.replace(" --receipt-version 3", ""), encoding="utf-8")
+            upg_app = work / "upg_app"
+            upg_app.mkdir()
+            (upg_app / "main.c").write_text("int im_main(void) { return 0; }\n", encoding="utf-8")
+            (upg_app / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(UpgApp LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(upg-app CONSOLE TIER 0 SOURCES main.c)\n",
+                encoding="utf-8",
+            )
+            out_upg = work / "out_upg"
+            rc_u1, log_u1 = _cfg_and_build(upg_app, out_upg, sdk_dir=upg_sdk)
+            self.assertEqual(rc_u1, 0, log_u1)
+            # Strip §8 fields from all receipts to emulate a §7 build tree.
+            for rfile in (out_upg / ".objects").glob("*.json"):
+                rdoc = json.loads(rfile.read_text(encoding="utf-8"))
+                rdoc.pop("source_origin", None)
+                rdoc.pop("source_rel", None)
+                rdoc.pop("member_provenance", None)
+                rfile.write_text(json.dumps(rdoc, sort_keys=True) + "\n", encoding="utf-8")
+            # Upgrade SDK to §8 (--receipt-version 3) and rebuild in place without deleting out_upg.
+            upg_cmake.write_text(orig_upg_cmake, encoding="utf-8")
+            rc_u2, log_u2 = _cfg_and_build(upg_app, out_upg, sdk_dir=upg_sdk)
+            self.assertEqual(rc_u2, 0, f"incremental §7-to-§8 upgrade failed:\n{log_u2}")
+            # Verify Windows-layer receipt for start.c.obj was regenerated with source_origin == "sdk".
+            found_start = False
+            for rfile in (out_upg / ".objects").glob("*.json"):
+                rdoc = json.loads(rfile.read_text(encoding="utf-8"))
+                if rdoc.get("real_rel", "").endswith("start.c.obj"):
+                    self.assertEqual(rdoc.get("source_origin"), "sdk")
+                    self.assertEqual(rdoc.get("source_rel"), "src/start.c")
+                    found_start = True
+            self.assertTrue(found_start, "regenerated start.c.obj receipt not found after §7-to-§8 upgrade")
 
 
 if __name__ == "__main__":

@@ -240,10 +240,10 @@ The link step lists the undefined symbols of every input object with `llvm-nm -u
 1. Extend `tools/link_check.py` with the symbol rule. Done when: it reads `llvm-nm -u` for every input.
 2. Define the Windows layer in `parts.json`. Done when: the check knows which objects may hold a private name.
 
-- [ ] Add a `windows_layer` list (`src/*.c` and the Windows half of `gpu` when it exists) to `parts.json`. Done when: `tools/check_parts.py` validates the list against real files. Cheaper substitute: a list in the script.
-- [ ] Fail in `tools/link_check.py` when an object outside the list has an undefined `im$` symbol. Done when: the diagnostic names the object and the symbol. Cheaper substitute: grepping sources.
-- [ ] Add the check to `tests/test_parts.py` with a planted object. Done when: a library compiled against `${CMAKE_BINARY_DIR}/generated/im_private.h` fails with the private-name diagnostic and not the undefined-symbol one. Cheaper substitute: one shared message.
-- [ ] Commit: `tools: only the Windows layer may hold a private name`
+- [x] Add a `windows_layer` list (`src/*.c` and the Windows half of `gpu` when it exists) to `parts.json`. Done when: `tools/check_parts.py` validates the list against real files. Cheaper substitute: a list in the script.
+- [x] Fail in `tools/link_check.py` when an object outside the list has an undefined `im$` symbol. Done when: the diagnostic names the object and the symbol. Cheaper substitute: grepping sources.
+- [x] Add the check to `tests/test_parts.py` with a planted object. Done when: a library compiled against `${CMAKE_BINARY_DIR}/generated/im_private.h` fails with the private-name diagnostic and not the undefined-symbol one. Cheaper substitute: one shared message.
+- [x] Commit: `tools: only the Windows layer may hold a private name`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the planted private-name object fails with its own diagnostic.
 
