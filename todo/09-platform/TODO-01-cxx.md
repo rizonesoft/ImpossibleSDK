@@ -107,7 +107,7 @@ libc++ and libc++abi call memory, string, math and allocation routines that no C
 **Build order:**
 
 1. List the unresolved symbols of the runtime build with `llvm-nm -u`. Done when: the list is checked in as `parts/cxx/needs.txt`.
-2. Implement each C-library symbol in `parts/cxx/libc/`. Done when: all 44 measured `libc` and `base` symbols in `parts/cxx/needs.txt` link with nothing undefined under `-nostdlib` against `ImpossibleCxxLibc` and `ImpossibleSDK` (the remaining 39 runtime symbols are owned by §§4-6 and link as those sections land).
+2. Implement each in `parts/cxx/libc/`. Done when: the runtime links with nothing undefined. **Corrected 2026-12-01:** all 44 measured `libc` and `base` symbols in `parts/cxx/needs.txt` link with nothing undefined under `-nostdlib` against `ImpossibleCxxLibc` and `ImpossibleSDK` (the remaining 39 runtime symbols are owned by §§4-6 and link as those sections land).
 
 - [x] Record the undefined symbols of the libc++, libc++abi and libunwind objects in `parts/cxx/needs.txt` by `tools/check_parts.py`. Done when: the file matches the build and a new undefined symbol fails the check. Cheaper substitute: a hand list.
 - [x] Map `malloc`, `free`, `realloc`, `calloc` and aligned allocation onto `im_alloc` and `im_free` in `parts/cxx/libc/alloc.c`. Done when: 1,000,000 random allocations with alignments 8 to 4096 never overlap or leak. Cheaper substitute: `HeapAlloc` calls in the part.
