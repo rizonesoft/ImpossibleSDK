@@ -147,7 +147,8 @@
         "parts/cxx/libc/runtime.c",
         "parts/cxx/libc/string.c",
         "parts/cxx/threading.c",
-        "parts/cxx/tls.c"
+        "parts/cxx/tls.c",
+        "parts/cxx/unwind.c"
       ]
     }
   ]

@@ -704,20 +704,27 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     if bad_undefs:
         raise PartsError(f"parts/cxx/libc/ has forbidden undefined symbols: {', '.join(bad_undefs)}")
 
-    # Verify parts/cxx/threading.c and parts/cxx/tls.c define every section-4 symbol + __emutls_get_address with only Tier 0 imports.
+    # Verify parts/cxx/{threading,tls,unwind}.c define required symbols with only Tier 0 imports
+    # (allowing linker-provided __ImageBase only for unwind.o).
     thr_src = root / "parts/cxx/threading.c"
     tls_src = root / "parts/cxx/tls.c"
-    if not thr_src.is_file():
-        raise PartsError(f"missing {thr_src}")
-    if not tls_src.is_file():
-        raise PartsError(f"missing {tls_src}")
-    thr_want = {sym for prov, sym in entries if prov == "section-4"} | {"__emutls_get_address"}
+    unw_src = root / "parts/cxx/unwind.c"
+    unw_hdr = root / "parts/cxx/unwind_abi.h"
+    for req_p in (thr_src, tls_src, unw_src, unw_hdr):
+        if not req_p.is_file():
+            raise PartsError(f"missing {req_p}")
+    thr_want = {sym for prov, sym in entries if prov == "section-4"} | {
+        "__emutls_get_address", "__cxa_thread_atexit", "__dso_handle"
+    }
+    unw_want = {"im_cxx_unwind_table_info", "im_cxx_unwind_lookup"}
     thr_cache = root / "build/cxx-threading-cache"
     thr_flags = ["-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
                  "-Wall", "-Wextra", "-Werror", f"-I{root / 'include'}", f"-I{cxx_dir}"]
     thr_stamp = {
         "threading.c": hashlib.sha256(thr_src.read_bytes()).hexdigest(),
         "tls.c": hashlib.sha256(tls_src.read_bytes()).hexdigest(),
+        "unwind.c": hashlib.sha256(unw_src.read_bytes()).hexdigest(),
+        "unwind_abi.h": hashlib.sha256(unw_hdr.read_bytes()).hexdigest(),
         "threading_abi.h": hashlib.sha256(thr_abi_path.read_bytes()).hexdigest(),
         "compiler": str(cc),
         "cc_sha256": _file_sha256(cc),
@@ -728,11 +735,14 @@ def check_cxx_needs(root, cxx_objects_dir=None):
                 thr_stamp[hdr.relative_to(root).as_posix()] = hashlib.sha256(hdr.read_bytes()).hexdigest()
     thr_objs = _compile_cached(
         [(cc, thr_src, thr_cache / "threading.o", thr_flags),
-         (cc, tls_src, thr_cache / "tls.o", thr_flags)],
+         (cc, tls_src, thr_cache / "tls.o", thr_flags),
+         (cc, unw_src, thr_cache / "unwind.o", thr_flags)],
         thr_cache, thr_stamp,
     )
-    thr_def = _nm_symbols(nm, thr_objs, ["-g", "--defined-only"])
-    thr_undef = _nm_symbols(nm, thr_objs, "-u") - thr_def
+    thr_tls_objs = thr_objs[:2]
+    unw_objs = thr_objs[2:]
+    thr_def = _nm_symbols(nm, thr_tls_objs, ["-g", "--defined-only"])
+    thr_undef = _nm_symbols(nm, thr_tls_objs, "-u") - thr_def
     missing_thr = sorted(thr_want - thr_def)
     if missing_thr:
         raise PartsError(f"parts/cxx/{{threading,tls}}.c does not define required symbols: {', '.join(missing_thr)}")
@@ -743,6 +753,14 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     bad_thr_undefs = sorted(thr_undef - thr_allowed)
     if bad_thr_undefs:
         raise PartsError(f"parts/cxx/{{threading,tls}}.c has forbidden undefined symbols: {', '.join(bad_thr_undefs)}")
+    unw_def = _nm_symbols(nm, unw_objs, ["-g", "--defined-only"])
+    unw_undef = _nm_symbols(nm, unw_objs, "-u") - unw_def
+    missing_unw = sorted(unw_want - unw_def)
+    if missing_unw:
+        raise PartsError(f"parts/cxx/unwind.c does not define required symbols: {', '.join(missing_unw)}")
+    bad_unw_undefs = sorted(unw_undef - (thr_allowed | {"__ImageBase"}))
+    if bad_unw_undefs:
+        raise PartsError(f"parts/cxx/unwind.c has forbidden undefined symbols: {', '.join(bad_unw_undefs)}")
 
 
 def check_cxx_archive(root, archive_path):

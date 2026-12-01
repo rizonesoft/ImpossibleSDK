@@ -17,10 +17,19 @@ typedef struct im_emutls_control {
     void *templ;
 } im_emutls_control;
 
+typedef struct im_thread_dtor_node {
+    void (*dtor)(void *);
+    void *obj;
+    struct im_thread_dtor_node *next;
+} im_thread_dtor_node;
+
 typedef struct im_emutls_array {
     size_t cap;
     void **slots;
+    im_thread_dtor_node *atexit_head;
 } im_emutls_array;
+
+void *__dso_handle = (void *)&__dso_handle;
 
 static __libcpp_mutex_t g_emutls_mu;
 static __libcpp_exec_once_flag g_emutls_once = 0;
@@ -50,6 +59,15 @@ static void *im_emutls_alloc_aligned(size_t size, size_t align) {
 static void im_emutls_thread_dtor(void *raw) {
     im_emutls_array *arr = (im_emutls_array *)raw;
     if (!arr) return;
+    /* Run non-trivial thread_local destructors in LIFO order before freeing TLS backing storage. */
+    while (arr->atexit_head) {
+        im_thread_dtor_node *node = arr->atexit_head;
+        arr->atexit_head = node->next;
+        void (*fn)(void *) = node->dtor;
+        void *arg = node->obj;
+        im_free(node);
+        if (fn) fn(arg);
+    }
     for (size_t i = 0; i < arr->cap; i++) {
         if (arr->slots[i]) {
             im_emutls_free_aligned(arr->slots[i]);
@@ -69,10 +87,39 @@ static void im_emutls_init_key(void) {
     }
 }
 
+static im_emutls_array *im_emutls_thread_array(void) {
+    (void)__libcpp_execute_once(&g_emutls_once, im_emutls_init_key);
+    if (!g_emutls_key_ready) return NULL;
+    im_emutls_array *arr = (im_emutls_array *)__libcpp_tls_get(g_emutls_key);
+    if (!arr) {
+        arr = (im_emutls_array *)im_alloc(sizeof(*arr));
+        if (!arr) return NULL;
+        if (__libcpp_tls_set(g_emutls_key, arr) != 0) {
+            im_free(arr);
+            return NULL;
+        }
+    }
+    return arr;
+}
+
+int __cxa_thread_atexit(void (*dtor)(void *), void *obj, void *dso_symbol) {
+    (void)dso_symbol;
+    if (!dtor) return 0;
+    im_emutls_array *arr = im_emutls_thread_array();
+    if (!arr) return -1;
+    im_thread_dtor_node *node = (im_thread_dtor_node *)im_alloc(sizeof(*node));
+    if (!node) return -1;
+    node->dtor = dtor;
+    node->obj = obj;
+    node->next = arr->atexit_head;
+    arr->atexit_head = node;
+    return 0;
+}
+
 void *__emutls_get_address(im_emutls_control *ctrl) {
     if (!ctrl) im_emutls_fatal();
-    (void)__libcpp_execute_once(&g_emutls_once, im_emutls_init_key);
-    if (!g_emutls_key_ready) im_emutls_fatal();
+    im_emutls_array *arr = im_emutls_thread_array();
+    if (!arr) im_emutls_fatal();
 
     uintptr_t idx = __atomic_load_n(&ctrl->object.offset, __ATOMIC_ACQUIRE);
     if (idx == 0u) {
@@ -86,15 +133,6 @@ void *__emutls_get_address(im_emutls_control *ctrl) {
     }
 
     size_t slot = (size_t)(idx - 1u);
-    im_emutls_array *arr = (im_emutls_array *)__libcpp_tls_get(g_emutls_key);
-    if (!arr) {
-        arr = (im_emutls_array *)im_alloc(sizeof(*arr));
-        if (!arr) im_emutls_fatal();
-        if (__libcpp_tls_set(g_emutls_key, arr) != 0) {
-            im_free(arr);
-            im_emutls_fatal();
-        }
-    }
     if (slot >= arr->cap) {
         size_t new_cap = arr->cap ? arr->cap * 2u : 16u;
         while (new_cap <= slot) {

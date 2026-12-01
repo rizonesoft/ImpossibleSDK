@@ -77,7 +77,8 @@ endif()
 if(NOT TARGET ImpossibleCxxThreading)
     add_library(ImpossibleCxxThreading STATIC
         "${IMPOSSIBLE_SDK_DIR}/parts/cxx/threading.c"
-        "${IMPOSSIBLE_SDK_DIR}/parts/cxx/tls.c")
+        "${IMPOSSIBLE_SDK_DIR}/parts/cxx/tls.c"
+        "${IMPOSSIBLE_SDK_DIR}/parts/cxx/unwind.c")
     target_include_directories(ImpossibleCxxThreading PUBLIC "${IMPOSSIBLE_SDK_DIR}/include" "${IMPOSSIBLE_SDK_DIR}/parts/cxx")
     _impossible_compile(ImpossibleCxxThreading)
     target_compile_options(ImpossibleCxxThreading PRIVATE -fno-builtin)

@@ -3339,5 +3339,177 @@ class CxxPart(unittest.TestCase):
                 check_parts.check_cxx_needs(fake)
 
 
+class CxxExceptionsTlsRtti(unittest.TestCase):
+    """D09 T01 §6: SEH .pdata/.xdata exceptions, cross-part RTTI, emulated TLS + __cxa_thread_atexit, and native-TLS refusal."""
+
+    @staticmethod
+    def _run_kill_tree(cmd, timeout):
+        import errno as _errno
+        import signal
+        kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
+        if os.name == "nt":
+            kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        else:
+            kw["start_new_session"] = True
+        proc = subprocess.Popen(cmd, **kw)
+        try:
+            out, err = proc.communicate(timeout=timeout)
+            return proc.returncode, out, err
+        except BaseException:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError as exc:
+                    if exc.errno != _errno.ESRCH:
+                        raise
+            proc.wait(timeout=10)
+            raise
+
+    def test_cxx_exceptions_rtti_emutls_1000_threads_and_pdata_causal_failure(self):
+        import struct
+        import bootstrap as boot
+        cmake = boot.home(next(p for p in boot.components() if p["name"] == "cmake")) / "bin" / f"cmake{EXE}"
+        ninja = boot.home(next(p for p in boot.components() if p["name"] == "ninja")) / f"ninja{EXE}"
+        llvm_home = boot.home(next(p for p in boot.components() if p["name"] == "llvm-mingw"))
+        rt_home = boot.home(next(p for p in boot.sources() if p["name"] == "llvm-runtimes"))
+        for req in (cmake, ninja, llvm_home, rt_home):
+            if not req.exists():
+                self.skipTest(f"missing bootstrapped tool {req}")
+
+        with tempfile.TemporaryDirectory(prefix="cxx_rtti_") as td:
+            tmp = Path(td)
+            proj = tmp / "proj"
+            proj.mkdir()
+            sdk_posix = ROOT.as_posix()
+            fix_posix = (ROOT / "tests/fixtures").as_posix()
+            (proj / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.28)\n"
+                "project(CxxRttiProbe C CXX)\n"
+                f'include("{sdk_posix}/cmake/ImpossibleSDK.cmake")\n'
+                f'add_library(cxx_rtti_part_b STATIC "{fix_posix}/cxx_rtti_part.cpp")\n'
+                "target_link_libraries(cxx_rtti_part_b PUBLIC ImpossibleCxx)\n"
+                f'add_executable(cxx_rtti "{fix_posix}/cxx_rtti.cpp")\n'
+                "target_link_libraries(cxx_rtti PRIVATE cxx_rtti_part_b ImpossibleCxx kernel32)\n"
+                "target_link_options(cxx_rtti PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console "
+                "-Wl,--wrap=im_alloc -Wl,--wrap=im_free -Wl,--gc-sections -Wl,--no-insert-timestamp "
+                "-Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)\n",
+                encoding="utf-8",
+            )
+            out_dir = tmp / "build"
+            rc, out, err = self._run_kill_tree(
+                [str(cmake), "-S", str(proj), "-B", str(out_dir), "-G", "Ninja",
+                 f"-DCMAKE_MAKE_PROGRAM={ninja}",
+                 f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
+                 f"-DIMPOSSIBLE_LLVM={llvm_home}",
+                 f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
+                 f"-DPython3_EXECUTABLE={sys.executable}",
+                 "-DCMAKE_BUILD_TYPE=Release"],
+                timeout=120,
+            )
+            self.assertEqual(rc, 0, err + out)
+            rc, out, err = self._run_kill_tree([str(cmake), "--build", str(out_dir), "--target", "cxx_rtti"], timeout=300)
+            self.assertEqual(rc, 0, err + out)
+            exe = out_dir / "cxx_rtti.exe"
+            self.assertTrue(exe.is_file(), f"missing {exe}")
+
+            # Positive Tier 0 check: zero TLS directory and zero Microsoft CRT DLLs.
+            imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
+
+            # Build a causal negative copy with PE Exception Directory (.pdata, Data Directory index 3) zeroed.
+            raw = bytearray(exe.read_bytes())
+            pe_off = struct.unpack_from("<I", raw, 0x3C)[0]
+            exc_dir_off = pe_off + 24 + 112 + 3 * 8
+            pdata_rva, pdata_sz = struct.unpack_from("<II", raw, exc_dir_off)
+            self.assertGreater(pdata_rva, 0, "expected non-zero PE .pdata Exception Directory")
+            self.assertGreaterEqual(pdata_sz, 12, "expected non-empty PE .pdata Exception Directory")
+            struct.pack_into("<II", raw, exc_dir_off, 0, 0)
+            bad_exe = out_dir / "cxx_rtti_no_pdata.exe"
+            bad_exe.write_bytes(raw)
+            bad_exe.chmod(0o755)
+
+            if CxxLibc._can_run_win_exe():
+                # 1) Full intact fixture: 3-frame throw, cross-part RTTI, TLS isolation, 1,000-thread zero-leak + 1,000 dtors.
+                rc, out, err = self._run_kill_tree([str(exe)], timeout=120)
+                self.assertEqual(rc, 0, f"cxx_rtti.exe failed rc={rc}: {err}{out}")
+                self.assertIn("cxx_rtti: OK", out)
+
+                # 2) Intact throw-only probe succeeds.
+                rc, out, err = self._run_kill_tree([str(exe), "--throw-only"], timeout=60)
+                self.assertEqual(rc, 0, f"cxx_rtti.exe --throw-only failed rc={rc}: {err}{out}")
+                self.assertIn("cxx_rtti_throw: OK", out)
+
+                # 3) Causal negative probe: zeroing PE .pdata/.xdata Exception Directory breaks SEH unwinding.
+                rc_bad, out_bad, err_bad = self._run_kill_tree([str(bad_exe), "--throw-only"], timeout=60)
+                self.assertNotEqual(rc_bad, 0, f"cxx_rtti_no_pdata.exe unexpectedly caught exception: {out_bad}{err_bad}")
+                self.assertNotIn("cxx_rtti_throw: OK", out_bad)
+
+    def test_native_tls_directory_refused_by_check_imports(self):
+        import check_imports
+        cc = LLVM / f"x86_64-w64-mingw32-clang{EXE}"
+        cxx = LLVM / f"x86_64-w64-mingw32-clang++{EXE}"
+        if not (cc.is_file() and cxx.is_file()):
+            self.skipTest(f"missing pinned LLVM compiler in {LLVM}")
+
+        with tempfile.TemporaryDirectory(prefix="cxx_native_tls_") as td:
+            tmp = Path(td)
+            # Minimal PE64 _tls_used (IMAGE_TLS_DIRECTORY64) + _tls_index so native TLS links cleanly with -nostdlib.
+            tls_dir_c = tmp / "tls_dir.c"
+            tls_dir_c.write_text(
+                "#include <stdint.h>\n"
+                "uint32_t _tls_index = 0;\n"
+                "__attribute__((section(\".tls$AAA\"))) static char tls_start = 0;\n"
+                "__attribute__((section(\".tls$ZZZ\"))) static char tls_end = 0;\n"
+                "typedef struct {\n"
+                "    uintptr_t start; uintptr_t end; uintptr_t index;\n"
+                "    uintptr_t callbacks; uint32_t zero_fill; uint32_t chars;\n"
+                "} im_tls_dir64;\n"
+                "__attribute__((used, section(\".rdata$T\"))) const im_tls_dir64 _tls_used = {\n"
+                "    (uintptr_t)&tls_start, (uintptr_t)&tls_end, (uintptr_t)&_tls_index, 0, 0, 0\n"
+                "};\n",
+                encoding="utf-8",
+            )
+            main_cpp = tmp / "main.cpp"
+            main_cpp.write_text(
+                "thread_local int g_native_tls = 7;\n"
+                "extern \"C\" int im_main(void) {\n"
+                "    g_native_tls += 5;\n"
+                "    return g_native_tls == 12 ? 0 : 1;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            tls_obj = tmp / "tls_dir.o"
+            start_obj = tmp / "start.o"
+            for src_c, out_o in ((tls_dir_c, tls_obj), (ROOT / "src/start.c", start_obj)):
+                rc, out, err = self._run_kill_tree(
+                    [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-stack-protector",
+                     f"-I{ROOT / 'include'}", "-c", str(src_c), "-o", str(out_o)],
+                    timeout=60,
+                )
+                self.assertEqual(rc, 0, f"failed compiling {src_c}: {err}{out}")
+            exe = tmp / "native_tls.exe"
+            rc, out, err = self._run_kill_tree(
+                [str(cxx), "-std=c++23", "-O2", "-fno-emulated-tls", "-fno-exceptions", "-fno-rtti",
+                 "-fno-stack-protector", "-ffreestanding",
+                 f"-I{ROOT / 'include'}",
+                 str(main_cpp), str(tls_obj), str(start_obj),
+                 "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
+                 "-lkernel32", "-o", str(exe)],
+                timeout=60,
+            )
+            self.assertEqual(rc, 0, f"native TLS fixture failed to link: {err}{out}")
+            self.assertTrue(exe.is_file())
+            probs = check_imports.problems(exe.read_bytes(), tier=0)
+            self.assertEqual(probs, ["uses thread-local storage"], f"unexpected import problems: {probs}")
+            chk = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(chk.returncode, 0)
+            self.assertIn("uses thread-local storage", chk.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
