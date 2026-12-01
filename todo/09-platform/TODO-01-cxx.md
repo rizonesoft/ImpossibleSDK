@@ -41,7 +41,7 @@ title: "TODO-01 -- C++ Programs"
 | 2 | §2 | Pinned LLVM runtime sources | -- | [x] |
 | 3 | §3 | C library pieces the runtime needs | §2 | [x] |
 | 4 | §4 | Thread primitives for libc++ | §2, §3 | [x] |
-| 5 | §5 | The `cxx` part and the LLVM runtimes | §3, §4 | [ ] |
+| 5 | §5 | The `cxx` part and the LLVM runtimes | §3, §4 | [x] |
 | 6 | §6 | Exceptions, RTTI and emulated TLS | §5 | [ ] |
 | 7 | §7 | Constructors, destructors and `atexit` | §5 | [ ] |
 | 8 | §8 | The C++ program build in CMake | §1, §5, §7 | [ ] |
@@ -171,6 +171,9 @@ One part, built from the pinned source with the SDK toolchain, static, with exce
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the `cxx` target fails to link when `parts/cxx/threading.c` is removed.
 
 > **Started:** 2026-12-01T04:45Z
+
+> **Verified:** 2026-12-01 | §5 | 0a13bf5cfab488b8e110965eb996e377057b07b3
+> **Review:** `docs/reviews/d09-t01-s5.json`
 
 ## 6. Exceptions, RTTI and emulated TLS
 
