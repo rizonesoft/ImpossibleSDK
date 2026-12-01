@@ -141,6 +141,7 @@
         "licenses/LLVM-libunwind.txt"
       ],
       "sources": [
+        "parts/cxx/atexit.c",
         "parts/cxx/charconv.cpp",
         "parts/cxx/libc/alloc.c",
         "parts/cxx/libc/math.c",

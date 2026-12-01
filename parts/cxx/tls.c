@@ -107,10 +107,13 @@ static _Noreturn void im_emutls_fatal(void) {
     __builtin_trap();
 }
 
+extern void __im_set_tls_exit_runner(void (*fn)(void));
+
 static void im_emutls_init_key(void) {
     if (__libcpp_tls_create(&g_emutls_key, im_emutls_thread_dtor) == 0) {
         g_emutls_key_ready = true;
         __im_set_emutls_exit_hook(im_emutls_drain_current_thread);
+        __im_set_tls_exit_runner(im_emutls_drain_current_thread);
     }
 }
 

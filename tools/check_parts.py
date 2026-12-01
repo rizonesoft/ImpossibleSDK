@@ -704,17 +704,19 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     if bad_undefs:
         raise PartsError(f"parts/cxx/libc/ has forbidden undefined symbols: {', '.join(bad_undefs)}")
 
-    # Verify parts/cxx/{threading,tls,unwind}.c define required symbols with only Tier 0 imports
-    # (allowing linker-provided __ImageBase only for unwind.o).
+    # Verify parts/cxx/{threading,tls,unwind,atexit}.c define required symbols with only Tier 0 imports
+    # (allowing linker-provided __ImageBase only for unwind.o and start.c exit hooks for tls.o/atexit.o).
     thr_src = root / "parts/cxx/threading.c"
     tls_src = root / "parts/cxx/tls.c"
     unw_src = root / "parts/cxx/unwind.c"
     unw_hdr = root / "parts/cxx/unwind_abi.h"
-    for req_p in (thr_src, tls_src, unw_src, unw_hdr):
+    atexit_src = root / "parts/cxx/atexit.c"
+    for req_p in (thr_src, tls_src, unw_src, unw_hdr, atexit_src):
         if not req_p.is_file():
             raise PartsError(f"missing {req_p}")
     thr_want = {sym for prov, sym in entries if prov == "section-4"} | {
-        "__emutls_get_address", "__cxa_thread_atexit", "__dso_handle"
+        "__emutls_get_address", "__cxa_thread_atexit", "__dso_handle",
+        "atexit", "__cxa_atexit", "__cxa_finalize", "exit", "_Exit",
     }
     unw_want = {"im_cxx_unwind_table_info", "im_cxx_unwind_lookup"}
     thr_cache = root / "build/cxx-threading-cache"
@@ -725,6 +727,7 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         "tls.c": hashlib.sha256(tls_src.read_bytes()).hexdigest(),
         "unwind.c": hashlib.sha256(unw_src.read_bytes()).hexdigest(),
         "unwind_abi.h": hashlib.sha256(unw_hdr.read_bytes()).hexdigest(),
+        "atexit.c": hashlib.sha256(atexit_src.read_bytes()).hexdigest(),
         "threading_abi.h": hashlib.sha256(thr_abi_path.read_bytes()).hexdigest(),
         "compiler": str(cc),
         "cc_sha256": _file_sha256(cc),
@@ -736,29 +739,31 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     thr_objs = _compile_cached(
         [(cc, thr_src, thr_cache / "threading.o", thr_flags),
          (cc, tls_src, thr_cache / "tls.o", thr_flags),
+         (cc, atexit_src, thr_cache / "atexit.o", thr_flags),
          (cc, unw_src, thr_cache / "unwind.o", thr_flags)],
         thr_cache, thr_stamp,
     )
-    thr_tls_objs = thr_objs[:2]
-    unw_objs = thr_objs[2:]
+    thr_tls_objs = thr_objs[:3]
+    unw_objs = thr_objs[3:]
     thr_def = _nm_symbols(nm, thr_tls_objs, ["-g", "--defined-only"])
     thr_undef = _nm_symbols(nm, thr_tls_objs, "-u") - thr_def
     missing_thr = sorted(thr_want - thr_def)
     if missing_thr:
-        raise PartsError(f"parts/cxx/{{threading,tls}}.c does not define required symbols: {', '.join(missing_thr)}")
+        raise PartsError(f"parts/cxx/{{threading,tls,atexit}}.c does not define required symbols: {', '.join(missing_thr)}")
     tiers_data = json.loads((root / "abi/tiers.json").read_text(encoding="utf-8")) if (root / "abi/tiers.json").is_file() else {"tiers": []}
     tier0_entry = next((t for t in tiers_data.get("tiers", []) if t.get("tier") == 0), None)
     tier0_k32 = set(tier0_entry["functions"].get("kernel32.dll", [])) if tier0_entry else set()
-    thr_allowed = CXX_LIBC_ALLOWED_UNDEFS | {f"__imp_{fn}" for fn in tier0_k32}
+    start_hooks = {"__im_set_tls_exit_runner", "__im_set_atexit_runner", "__im_run_normal_exit", "__im_exit_process"}
+    thr_allowed = CXX_LIBC_ALLOWED_UNDEFS | {f"__imp_{fn}" for fn in tier0_k32} | start_hooks
     bad_thr_undefs = sorted(thr_undef - thr_allowed)
     if bad_thr_undefs:
-        raise PartsError(f"parts/cxx/{{threading,tls}}.c has forbidden undefined symbols: {', '.join(bad_thr_undefs)}")
+        raise PartsError(f"parts/cxx/{{threading,tls,atexit}}.c has forbidden undefined symbols: {', '.join(bad_thr_undefs)}")
     unw_def = _nm_symbols(nm, unw_objs, ["-g", "--defined-only"])
     unw_undef = _nm_symbols(nm, unw_objs, "-u") - unw_def
     missing_unw = sorted(unw_want - unw_def)
     if missing_unw:
         raise PartsError(f"parts/cxx/unwind.c does not define required symbols: {', '.join(missing_unw)}")
-    bad_unw_undefs = sorted(unw_undef - (thr_allowed | {"__ImageBase"}))
+    bad_unw_undefs = sorted(unw_undef - (CXX_LIBC_ALLOWED_UNDEFS | {f"__imp_{fn}" for fn in tier0_k32} | {"__ImageBase"}))
     if bad_unw_undefs:
         raise PartsError(f"parts/cxx/unwind.c has forbidden undefined symbols: {', '.join(bad_unw_undefs)}")
 

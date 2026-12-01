@@ -3523,5 +3523,184 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
             self.assertIn("uses thread-local storage", chk.stderr)
 
 
+class CxxLifecycle(unittest.TestCase):
+    """D09 T01 §7: .ctors/.CRT$XCU constructors, TLS-before-static teardown, atexit/__cxa_atexit/__cxa_finalize, exit/_Exit/terminate."""
+
+    @classmethod
+    def _build_lifecycle_fixture(cls, tmp, early_dtor_mutant=False, require_tools=False):
+        import bootstrap as boot
+        cmake = boot.home(next(p for p in boot.components() if p["name"] == "cmake")) / "bin" / f"cmake{EXE}"
+        ninja = boot.home(next(p for p in boot.components() if p["name"] == "ninja")) / f"ninja{EXE}"
+        llvm_home = boot.home(next(p for p in boot.components() if p["name"] == "llvm-mingw"))
+        rt_home = boot.home(next(p for p in boot.sources() if p["name"] == "llvm-runtimes"))
+        for req in (cmake, ninja, llvm_home, rt_home):
+            if not req.exists():
+                if require_tools:
+                    raise AssertionError(f"missing bootstrapped tool {req} on Windows-capable host")
+                raise unittest.SkipTest(f"missing bootstrapped tool {req}")
+
+        proj = tmp / "proj"
+        proj.mkdir(parents=True)
+        sdk_posix = ROOT.as_posix()
+        fix_posix = (ROOT / "tests/fixtures").as_posix()
+        extra_start = ""
+        if early_dtor_mutant:
+            # Causal §7 mutant: run destructors BEFORE im_main in a disposable copy of start.c.
+            mut_start = proj / "start_early_dtor.c"
+            orig_start = (ROOT / "src/start.c").read_text(encoding="utf-8")
+            mut_text = orig_start.replace(
+                "    im_run_constructors();\n    int code = im_main();\n    __im_run_normal_exit();\n",
+                "    im_run_constructors();\n    __im_run_normal_exit();\n    int code = im_main();\n",
+            )
+            assert mut_text != orig_start, "failed to mutate start.c for early-destructor checkpoint"
+            mut_start.write_text(mut_text, encoding="utf-8")
+            extra_start = f' "{mut_start.as_posix()}"'
+
+        (proj / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.28)\n"
+            "project(CxxLifecycleProbe C CXX)\n"
+            f'include("{sdk_posix}/cmake/ImpossibleSDK.cmake")\n'
+            f'add_executable(cxx_lifecycle "{fix_posix}/cxx_lifecycle.cpp" '
+            f'"{fix_posix}/cxx_lifecycle_tu1.cpp" "{fix_posix}/cxx_lifecycle_tu2.cpp"{extra_start})\n'
+            "target_compile_definitions(cxx_lifecycle PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00)\n"
+            "target_link_libraries(cxx_lifecycle PRIVATE ImpossibleCxx kernel32)\n"
+            "target_link_options(cxx_lifecycle PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console "
+            "-Wl,--wrap=im_alloc -Wl,--wrap=im_free -Wl,--gc-sections -Wl,--no-insert-timestamp "
+            "-Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)\n",
+            encoding="utf-8",
+        )
+        out_dir = tmp / "build"
+        rc, out, err = CxxExceptionsTlsRtti._run_kill_tree(
+            [str(cmake), "-S", str(proj), "-B", str(out_dir), "-G", "Ninja",
+             f"-DCMAKE_MAKE_PROGRAM={ninja}",
+             f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
+             f"-DIMPOSSIBLE_LLVM={llvm_home}",
+             f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
+             f"-DPython3_EXECUTABLE={sys.executable}",
+             "-DCMAKE_BUILD_TYPE=Release"],
+            timeout=120,
+        )
+        if rc != 0:
+            raise AssertionError(err + out)
+        rc, out, err = CxxExceptionsTlsRtti._run_kill_tree(
+            [str(cmake), "--build", str(out_dir), "--target", "cxx_lifecycle"], timeout=300
+        )
+        if rc != 0:
+            raise AssertionError(err + out)
+        return out_dir / "cxx_lifecycle.exe"
+
+    @staticmethod
+    def _expected_normal_trace():
+        lines = ["STATIC_CTOR", "IM_MAIN_START", "IM_MAIN_END", "TLS_DTOR_BEFORE_STATIC"]
+        for i in range(63, 30, -1):
+            lines.append(f"ATEXIT:{i}")
+        lines.append("ATEXIT:999")  # Nested registration inside handler 31 runs immediately next (LIFO).
+        for i in range(30, -1, -1):
+            lines.append(f"ATEXIT:{i}")
+        lines.append("STATIC_DTOR")
+        return lines
+
+    def test_c_samples_import_tables_unchanged(self):
+        import check_imports
+        built = ROOT / "build" / ("windows" if os.name == "nt" else "linux")
+        hc = built / "hello-console.exe"
+        hw = built / "hello-window.exe"
+        if not (hc.is_file() and hw.is_file()):
+            self.skipTest("requires built hello-console.exe and hello-window.exe")
+        self.assertEqual(check_imports.problems(hc.read_bytes(), tier=0), [])
+        self.assertEqual(check_imports.problems(hw.read_bytes(), tier=1), [])
+        hc_imps = sorted(set(check_imports.Image(hc.read_bytes()).imports()))
+        hw_imps = sorted(set(check_imports.Image(hw.read_bytes()).imports()))
+        # Zero CRT DLLs, zero threading/atexit/TLS imports in plain C samples.
+        for dll, fn in hc_imps + hw_imps:
+            self.assertNotIn("msvcrt", dll)
+            self.assertNotIn("ucrt", dll)
+            self.assertNotIn("Fls", fn)
+            self.assertNotIn("CreateThread", fn)
+
+    def test_cxx_lifecycle_build_and_tier0_imports(self):
+        with tempfile.TemporaryDirectory(prefix="cxx_lc_bld_") as td:
+            exe = self._build_lifecycle_fixture(Path(td))
+            self.assertTrue(exe.is_file())
+            imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
+
+    def test_cxx_lifecycle_constructors_atexit_exit_terminate_and_early_dtor_mutant_on_windows(self):
+        if not CxxLibc._can_run_win_exe():
+            self.skipTest("requires Windows execution host to run cxx_lifecycle.exe")
+        want_trace = self._expected_normal_trace()
+
+        def run_in_dir(exe_path, args, work_dir):
+            import errno as _errno
+            import signal
+            kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True, "cwd": str(work_dir)}
+            if os.name == "nt":
+                kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            else:
+                kw["start_new_session"] = True
+            proc = subprocess.Popen([str(exe_path), *args], **kw)
+            try:
+                out, err = proc.communicate(timeout=60)
+                return proc.returncode, out, err
+            except BaseException:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except OSError as exc:
+                        if exc.errno != _errno.ESRCH:
+                            raise
+                proc.wait(timeout=10)
+                raise
+
+        with tempfile.TemporaryDirectory(prefix="cxx_lc_run_") as td:
+            root_td = Path(td)
+            exe = self._build_lifecycle_fixture(root_td / "ok", require_tools=True)
+
+            # 1) Normal return from im_main with distinct status 7 + full ordered trace.
+            d_ret = root_td / "run_ret"
+            d_ret.mkdir()
+            rc, out, err = run_in_dir(exe, [], d_ret)
+            self.assertEqual(rc, 7, f"expected return code 7, got {rc}: {err}{out}")
+            got_ret = (d_ret / "lifecycle.log").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(got_ret, want_trace)
+
+            # 2) std::exit(9) runs the exact same normal cleanup path and exits 9.
+            d_exit = root_td / "run_exit"
+            d_exit.mkdir()
+            rc, out, err = run_in_dir(exe, ["--std-exit"], d_exit)
+            self.assertEqual(rc, 9, f"expected std::exit(9), got {rc}: {err}{out}")
+            got_exit = (d_exit / "lifecycle.log").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(got_exit, want_trace)
+
+            # 3) _Exit(11) skips TLS destructors, atexit handlers, and static destructors.
+            d_quick = root_td / "run_quick"
+            d_quick.mkdir()
+            rc, out, err = run_in_dir(exe, ["--quick-exit"], d_quick)
+            self.assertEqual(rc, 11, f"expected _Exit(11), got {rc}: {err}{out}")
+            got_quick = (d_quick / "lifecycle.log").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(got_quick, ["STATIC_CTOR", "IM_MAIN_START", "PRE_QUICK_EXIT"])
+
+            # 4) std::terminate() after positive pre-call marker exits non-zero without live-frame or atexit cleanup.
+            d_term = root_td / "run_term"
+            d_term.mkdir()
+            rc, out, err = run_in_dir(exe, ["--terminate"], d_term)
+            self.assertNotEqual(rc, 0, "std::terminate() unexpectedly exited 0")
+            got_term = (d_term / "lifecycle.log").read_text(encoding="utf-8").splitlines()
+            self.assertEqual(got_term, ["STATIC_CTOR", "IM_MAIN_START", "PRE_TERMINATE"])
+
+            # 5) Causal negative checkpoint: mutating start.c to run destructors BEFORE im_main breaks the trace order.
+            mut_exe = self._build_lifecycle_fixture(root_td / "mut", early_dtor_mutant=True, require_tools=True)
+            d_mut = root_td / "run_mut"
+            d_mut.mkdir()
+            rc_mut, _, _ = run_in_dir(mut_exe, [], d_mut)
+            mut_log = (d_mut / "lifecycle.log").read_text(encoding="utf-8").splitlines()
+            self.assertNotEqual(mut_log, want_trace, "early-destructor mutant unexpectedly produced valid trace")
+            self.assertLess(mut_log.index("STATIC_DTOR"), mut_log.index("IM_MAIN_START") if "IM_MAIN_START" in mut_log else len(mut_log))
+
+
 if __name__ == "__main__":
     unittest.main()
