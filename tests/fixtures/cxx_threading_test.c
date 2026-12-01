@@ -527,11 +527,13 @@ static void test_1000_create_join_cycles(void) {
 #ifdef IM_THREADING_TEST_HOOKS
 static __libcpp_thread_id g_fls_fb_worker_seen_id = 0;
 static __libcpp_thread_id g_fls_fb_dtor_seen_id = 0;
+static int g_fls_fb_dtor_calls = 0;
 static int g_fls_fb_tls_set_err = 0;
 static __libcpp_tls_key g_fls_fb_key = 0;
 
 static void fls_fb_dtor(void *val) {
     (void)val;
+    g_fls_fb_dtor_calls++;
     g_fls_fb_dtor_seen_id = __libcpp_thread_get_current_id();
 }
 
@@ -633,6 +635,8 @@ static void test_injected_contracts(void) {
     g_im_thread_hooks = (im_thread_hooks){0};
     g_im_thread_hooks.fail_fls_set = true;
     g_fls_fb_worker_seen_id = 0;
+    g_fls_fb_dtor_seen_id = 0;
+    g_fls_fb_dtor_calls = 0;
     g_fls_fb_tls_set_err = 0;
     __libcpp_thread_t fh = 0;
     if (__libcpp_thread_create(&fh, fls_fallback_worker, (void *)(intptr_t)0) != 0) fail_at(127, "fls fallback create 0");
@@ -643,20 +647,21 @@ static void test_injected_contracts(void) {
         fail_at(129, "worker ID diverged when FlsSetValue failed");
     }
 #ifdef _WIN32
-    if (g_fls_fb_tls_set_err != TEST_ENOMEM) {
+    if (g_fls_fb_tls_set_err != TEST_ENOMEM || g_fls_fb_dtor_calls != 0) {
         fail_at(138, "tls_set armed destructor despite persistent FlsSetValue failure");
     }
 #endif
     g_im_thread_hooks = (im_thread_hooks){0};
     g_im_thread_hooks.fail_fls_set_once = true;
     g_fls_fb_dtor_seen_id = 0;
+    g_fls_fb_dtor_calls = 0;
     g_fls_fb_tls_set_err = -1;
     fh = 0;
     if (__libcpp_thread_create(&fh, fls_fallback_worker, (void *)(intptr_t)1) != 0) fail_at(139, "fls fallback create 1");
     expected_id = __libcpp_thread_get_id(&fh);
     if (__libcpp_thread_join(&fh) != 0) fail_at(140, "fls fallback join 1");
-    if (g_fls_fb_tls_set_err != 0 || !__libcpp_thread_id_equal(g_fls_fb_dtor_seen_id, expected_id)) {
-        fail_at(141, "TLS destructor saw wrong worker ID after transient startup FlsSetValue failure");
+    if (g_fls_fb_tls_set_err != 0 || g_fls_fb_dtor_calls != 1 || !__libcpp_thread_id_equal(g_fls_fb_dtor_seen_id, expected_id)) {
+        fail_at(141, "TLS destructor saw wrong worker ID or call count after transient startup FlsSetValue failure");
     }
     g_im_thread_hooks = (im_thread_hooks){0};
 }
