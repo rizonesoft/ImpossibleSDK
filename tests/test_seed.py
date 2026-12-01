@@ -507,18 +507,24 @@ class TiersReader(unittest.TestCase):
             elif (kind, val) == ("PUNCT", ")"):
                 paren_depth = max(0, paren_depth - 1)
                 i += 1
-            elif kind == "ID" and val in LOAD_FNS and i + 1 < n and tokens[i + 1] == ("PUNCT", "("):
+            elif kind == "ID" and val in LOAD_FNS:
+                if i + 1 >= n or tokens[i + 1] != ("PUNCT", "("):
+                    raise ValueError(f"{filename}: indirect or non-call reference to {val}")
                 args, end_i = cls._parse_call_arg_tokens(tokens, i + 1)
                 dll_lit = cls._extract_string_literal(args[0], allow_wide=True) if args else None
                 if not dll_lit:
                     raise ValueError(f"{filename}: non-literal LoadLibrary argument {args[0] if args else []!r}")
                 dll = dll_lit.lower()
                 loaded_dlls.append(dll)
+                # Bind only when this call is the entire initializer of a fresh block-level HMODULE declaration (`;`-terminated).
                 decl_var = find_fresh_hmodule_decl(i)
-                if decl_var is not None:
+                if decl_var is not None and end_i < n and tokens[end_i] == ("PUNCT", ";"):
                     bind_handle(decl_var, dll)
-                i = end_i
-            elif kind == "ID" and val == "GetProcAddress" and i + 1 < n and tokens[i + 1] == ("PUNCT", "("):
+                # Advance by 1 (not end_i) so inner arguments (e.g. LoadLibraryExW(..., helper(&h))) are still scanned.
+                i += 1
+            elif kind == "ID" and val == "GetProcAddress":
+                if i + 1 >= n or tokens[i + 1] != ("PUNCT", "("):
+                    raise ValueError(f"{filename}: indirect or non-call reference to GetProcAddress")
                 args, end_i = cls._parse_call_arg_tokens(tokens, i + 1)
                 if len(args) != 2:
                     raise ValueError(f"{filename}: malformed GetProcAddress call")
@@ -533,12 +539,13 @@ class TiersReader(unittest.TestCase):
                     and h_inner[0][1] in LOAD_FNS
                     and h_inner[1] == ("PUNCT", "(")
                 ):
-                    l_args, _ = cls._parse_call_arg_tokens(h_inner, 1)
+                    l_args, l_end = cls._parse_call_arg_tokens(h_inner, 1)
+                    if l_end != len(h_inner):
+                        raise ValueError(f"{filename}: compound expression in inline LoadLibrary handle {h_tokens!r}")
                     dll_lit = cls._extract_string_literal(l_args[0], allow_wide=True) if l_args else None
                     if not dll_lit:
                         raise ValueError(f"{filename}: non-literal inline LoadLibrary argument {l_args[0] if l_args else []!r}")
                     dll = dll_lit.lower()
-                    loaded_dlls.append(dll)
                 elif len(h_inner) == 1 and h_inner[0][0] == "ID":
                     dll = lookup_handle(h_inner[0][1])
                     if not dll:
@@ -550,7 +557,8 @@ class TiersReader(unittest.TestCase):
                         f"{filename}: GetProcAddress uses unbound or ambiguous handle {h_tokens!r} for {sym_lit!r}"
                     )
                 pairs.append((dll, sym_lit))
-                i = end_i
+                # Advance past GetProcAddress and its inline LoadLibrary name (if any) while still scanning extra args.
+                i = end_i if len(h_inner) == 1 else i + 1
             elif kind == "OP" and val == "&":
                 # Unary address-of (&var or &(var)) invalidates var; '&&' is tokenized as ("OP", "&&") and never matches here.
                 k = i + 1
@@ -559,34 +567,40 @@ class TiersReader(unittest.TestCase):
                 if k < n and tokens[k][0] == "ID":
                     invalidate_handle(tokens[k][1])
                 i += 1
-            elif kind == "ID" and i + 1 < n and tokens[i + 1] == ("OP", "="):
-                # Any assignment (other than a fresh block-level HMODULE decl_load handled when visiting LoadLibrary*) invalidates var.
-                # Note: '==' is tokenized as ("OP", "==") and never matches here.
-                rhs_start = i + 2
-                # Skip casts on RHS to check if this is the fresh HMODULE declaration initializer.
-                k = rhs_start
-                while k < n and tokens[k] == ("PUNCT", "("):
-                    depth = 0
-                    while k < n:
-                        if tokens[k] == ("PUNCT", "("):
-                            depth += 1
-                        elif tokens[k] == ("PUNCT", ")"):
-                            depth -= 1
-                            if depth == 0:
-                                k += 1
-                                break
-                        k += 1
-                    else:
-                        break
-                is_decl_load = (
-                    k + 1 < n
-                    and tokens[k][0] == "ID"
-                    and tokens[k][1] in LOAD_FNS
-                    and tokens[k + 1] == ("PUNCT", "(")
-                    and find_fresh_hmodule_decl(k) == val
-                )
-                if not is_decl_load:
-                    invalidate_handle(val)
+            elif kind == "OP" and val == "=":
+                # Any assignment to var or (var) invalidates var unless it is the semicolon-terminated fresh HMODULE LoadLibrary* init.
+                lhs = i - 1
+                while lhs >= 0 and tokens[lhs] == ("PUNCT", ")"):
+                    lhs -= 1
+                if lhs >= 0 and tokens[lhs][0] == "ID":
+                    lhs_var = tokens[lhs][1]
+                    k = i + 1
+                    while k < n and tokens[k] == ("PUNCT", "("):
+                        depth = 0
+                        while k < n:
+                            if tokens[k] == ("PUNCT", "("):
+                                depth += 1
+                            elif tokens[k] == ("PUNCT", ")"):
+                                depth -= 1
+                                if depth == 0:
+                                    k += 1
+                                    break
+                            k += 1
+                        else:
+                            break
+                    is_decl_load = False
+                    if (
+                        lhs == i - 1
+                        and k + 1 < n
+                        and tokens[k][0] == "ID"
+                        and tokens[k][1] in LOAD_FNS
+                        and tokens[k + 1] == ("PUNCT", "(")
+                        and find_fresh_hmodule_decl(k) == lhs_var
+                    ):
+                        _, load_end = cls._parse_call_arg_tokens(tokens, k + 1)
+                        is_decl_load = load_end < n and tokens[load_end] == ("PUNCT", ";")
+                    if not is_decl_load:
+                        invalidate_handle(lhs_var)
                 i += 1
             else:
                 i += 1
@@ -792,6 +806,31 @@ class TiersReader(unittest.TestCase):
             self._scan_runtime_lookups(
                 'void f(HMODULE other) { HMODULE h = other; for (HMODULE h = LoadLibraryW(L"dwmapi.dll"); h; ) break; (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
                 "for_init_scope.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                'void f(HMODULE other) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); if (!h) (h) = other; (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "paren_assign.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                'void f(HMODULE other) { HMODULE h = LoadLibraryW(L"dwmapi.dll") ? other : other; (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "ternary_init.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                'void f(void) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); LoadLibraryExW(L"dwmapi.dll", 0, replace_module(&h)); (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "arg_side_effect.c",
+            )
+        with self.assertRaisesRegex(ValueError, "indirect or non-call reference to GetProcAddress"):
+            self._scan_runtime_lookups(
+                'void f(HMODULE h) { void *(*resolve)(HMODULE, const char *) = GetProcAddress; resolve(h, "Missing"); }',
+                "fn_ptr_alias.c",
+            )
+        with self.assertRaisesRegex(ValueError, "indirect or non-call reference to GetProcAddress"):
+            self._scan_runtime_lookups(
+                'void f(HMODULE other) { (GetProcAddress)(other, "Missing"); }',
+                "paren_gpa.c",
             )
 
         # Positive checkpoint: logical && with a valid handle does not false-positive as address-of.
