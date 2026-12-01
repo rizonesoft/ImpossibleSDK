@@ -422,9 +422,19 @@ function(_impossible_configure_program name is_test)
             endif()
         endforeach()
         add_custom_command(TARGET ${name} POST_BUILD VERBATIM
-            COMMAND "${CMAKE_COMMAND}" -E rm -f "${CMAKE_BINARY_DIR}/${name}$<TARGET_FILE_SUFFIX:${name}>")
+            COMMAND "${CMAKE_COMMAND}" -E rm -f "${CMAKE_BINARY_DIR}/${name}$<TARGET_FILE_SUFFIX:${name}>"
+            COMMAND Python3::Interpreter -B "${IMPOSSIBLE_SDK_DIR}/tools/link_check.py" publish
+                --objects-dir "${_im_objects_dir}"
+                --db "${_im_objects_db}"
+                --build-dir "${CMAKE_BINARY_DIR}")
     else()
         set_property(GLOBAL APPEND PROPERTY IMPOSSIBLE_SHIPPING_TARGETS "${name}")
+        add_custom_command(TARGET ${name} POST_BUILD VERBATIM
+            COMMAND Python3::Interpreter -B "${IMPOSSIBLE_SDK_DIR}/tools/link_check.py" verify-link
+                --objects-dir "${_im_objects_dir}"
+                --build-dir "${CMAKE_BINARY_DIR}"
+                --output "$<TARGET_FILE:${name}>")
+        set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS "${IMPOSSIBLE_SDK_DIR}/tools/link_check.py")
     endif()
     set(_im_sys_libs "")
     if(is_test)

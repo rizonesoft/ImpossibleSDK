@@ -5,6 +5,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -16,21 +17,64 @@ sys.dont_write_bytecode = True
 
 _LOCK_TIMEOUT_S = 60.0
 _THIN_ARCHIVE_MAGIC = b"!<thin>\n"
-_ARCHIVE_MAGIC = b"!<arch>\n"
-_OBJECT_EXTS = frozenset({".o", ".obj", ".res", ".a", ".lib"})
 _VALUE_FLAGS_COMPILE = frozenset({
     "-o", "-I", "-isystem", "-iquote", "-include", "-imacros", "-D", "-U",
     "-MF", "-MT", "-MQ", "-x", "-target", "-arch", "-Xclang", "-mllvm",
     "-fmodule-file", "-fprebuilt-module-path", "--output", "--input",
     "-O", "-F", "-J",
 })
-_VALUE_FLAGS_LINK_SKIP = frozenset({
-    "-o", "-MF", "-MT", "-MQ", "-target", "-arch", "-m", "-e", "-u",
-    "--entry", "--undefined", "--out-implib", "--output-def", "--Map", "-Map",
-    "--major-image-version", "--minor-image-version", "--subsystem",
-    "--stack", "--heap", "--image-base", "--section-alignment", "--file-alignment",
-    "-fuse-ld", "-B",
+_DRIVER_VALUE_FLAGS = frozenset({
+    "-target", "--target", "-arch", "-m", "-e", "-u", "--entry", "--undefined",
 })
+_DRIVER_EXACT_FLAGS = frozenset({
+    "-nostdlib", "-nodefaultlibs", "-nostartfiles", "-s", "-v", "-static",
+    "-mconsole", "-mwindows", "-municode", "-m64",
+    "-O", "-O0", "-O1", "-O2", "-O3", "-Os", "-Oz", "-Og",
+    "-g", "-g0", "-g1", "-g2", "-g3", "-ggdb", "-gdwarf-2", "-gdwarf-3", "-gdwarf-4", "-gdwarf-5",
+    "-flto", "-fno-lto", "-flto=thin", "-flto=full",
+    "-pipe", "-Qunused-arguments", "-pthread", "-rdynamic", "-pie", "-no-pie", "-shared",
+    "-Wall", "-Wextra", "-Werror", "-Wpedantic",
+})
+_DRIVER_PREFIX_FLAGS = (
+    "-D", "-U", "-std=", "-target=", "--target=", "-Wno-", "-Werror=",
+    "-fuse-ld=lld",
+    "-ffile-prefix-map=", "-fdebug-prefix-map=", "-fmacro-prefix-map=",
+    "-fvisibility=", "-fdiagnostics-", "-fcolor-diagnostics",
+    "-ffreestanding", "-fno-", "-ffunction-sections", "-fdata-sections",
+    "-fexceptions", "-frtti", "-femulated-tls", "-fomit-frame-pointer",
+    "-fstrict-aliasing", "-fwrapv", "-fPIC", "-fPIE", "-fstack-protector",
+    "-fmerge-all-constants", "-fident", "-funsigned-char", "-fsigned-char",
+    "-fshort-wchar",
+    "-mno-", "-march=", "-mtune=", "-mcpu=", "-msse", "-mavx",
+    "-mstack-alignment=", "-mpreferred-stack-boundary=",
+)
+_LINKER_VALUE_FLAGS = frozenset({
+    "--out-implib", "--output-def", "-Map", "--Map", "--entry", "-e",
+    "--undefined", "-u", "--subsystem",
+    "--major-image-version", "--minor-image-version",
+    "--major-os-version", "--minor-os-version",
+    "--major-subsystem-version", "--minor-subsystem-version",
+    "--stack", "--heap", "--image-base",
+    "--section-alignment", "--file-alignment", "--pdb",
+})
+_LINKER_JOINED_VALUE_PREFIXES = tuple(f"{flag}=" for flag in sorted(_LINKER_VALUE_FLAGS))
+_LINKER_EXACT_FLAGS = frozenset({
+    "--gc-sections", "--no-gc-sections", "--no-insert-timestamp",
+    "--dynamicbase", "--nxcompat", "--high-entropy-va",
+    "--large-address-aware", "--tsaware",
+    "--strip-all", "-s", "--strip-debug", "-S",
+    "--start-group", "--end-group", "-(", "-)",
+    "--as-needed", "--no-as-needed", "--whole-archive", "--no-whole-archive",
+    "--allow-multiple-definition", "--no-undefined", "--fatal-warnings",
+    "--build-id", "--build-id=none", "--icf=all", "--icf=safe", "--icf=none",
+    "--cref", "--print-gc-sections",
+    "--enable-auto-import", "--disable-auto-import",
+    "--enable-runtime-pseudo-reloc", "--disable-runtime-pseudo-reloc",
+    "--export-all-symbols", "--exclude-all-symbols",
+    "--kill-at", "--add-stdcall-alias",
+    "-Bstatic", "-Bdynamic", "--static", "--Bstatic",
+})
+_AR_ALLOWED_OPS = frozenset("qrcsdSDUvP")
 
 
 class LinkCheckError(ValueError):
@@ -197,7 +241,6 @@ def _normalize_logical_rel(real_rel, *, source_dir=None, sdk_dir=None, runtimes_
         replacements.append((_strip_root_prefix(sdk_dir), "<sdk>"))
     if source_dir:
         replacements.append((_strip_root_prefix(source_dir), "<src>"))
-    # Longest prefix first so nested directories (e.g. build/llvm-runtimes inside sdk) map cleanly.
     replacements.sort(key=lambda item: len(item[0]), reverse=True)
     for host_seg, token in replacements:
         if host_seg and host_seg in text:
@@ -205,13 +248,15 @@ def _normalize_logical_rel(real_rel, *, source_dir=None, sdk_dir=None, runtimes_
     return text
 
 
-def _normalize_source(src_path, *, cwd, source_dir=None, sdk_dir=None, runtimes_dir=None):
+def _normalize_source(src_path, *, cwd, build_dir=None, source_dir=None, sdk_dir=None, runtimes_dir=None):
     p = (Path(cwd) / src_path).resolve()
     roots = []
     if runtimes_dir:
         roots.append((Path(runtimes_dir).resolve(), "llvm-runtimes"))
     if sdk_dir:
         roots.append((Path(sdk_dir).resolve(), "sdk"))
+    if build_dir:
+        roots.append((Path(build_dir).resolve(), "build"))
     if source_dir:
         roots.append((Path(source_dir).resolve(), ""))
     roots.sort(key=lambda item: len(str(item[0])), reverse=True)
@@ -229,6 +274,11 @@ def _receipt_path(objects_dir, real_rel):
     return Path(objects_dir) / f"{key}.json"
 
 
+def _link_verified_path(objects_dir, real_rel):
+    key = hashlib.sha256(real_rel.encode("utf-8")).hexdigest()[:24]
+    return Path(objects_dir) / ".link-verified" / f"{key}.json"
+
+
 def _real_rel_in_build(file_path, build_dir, cwd):
     bdir = Path(build_dir).resolve()
     fp = (Path(cwd) / file_path).resolve()
@@ -238,13 +288,114 @@ def _real_rel_in_build(file_path, build_dir, cwd):
         return None, fp
 
 
+def _unescape_ninja(token):
+    out = []
+    i = 0
+    n = len(token)
+    while i < n:
+        if token[i] == "$" and i + 1 < n:
+            out.append(token[i + 1])
+            i += 2
+        else:
+            out.append(token[i])
+            i += 1
+    return "".join(out)
+
+
+def _split_ninja_paths(segment):
+    tokens = []
+    buf = []
+    i = 0
+    n = len(segment)
+    while i < n:
+        ch = segment[i]
+        if ch == "$" and i + 1 < n:
+            buf.append(segment[i + 1])
+            i += 2
+        elif ch in (" ", "\t"):
+            if buf:
+                tokens.append("".join(buf))
+                buf = []
+            i += 1
+        else:
+            buf.append(ch)
+            i += 1
+    if buf:
+        tokens.append("".join(buf))
+    return tokens
+
+
+def _active_ninja_outputs(build_dir):
+    """Return the set of build-relative output paths declared in build.ninja, or None if absent."""
+    ninja_file = Path(build_dir) / "build.ninja"
+    if not ninja_file.is_file():
+        return None
+    try:
+        raw_lines = ninja_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+
+    bdir = Path(build_dir).resolve()
+    outputs = set()
+    logical_lines = []
+    buf = ""
+    for line in raw_lines:
+        if buf:
+            buf += line.lstrip(" \t")
+        else:
+            buf = line
+        if buf.endswith("$") and not buf.endswith("$$"):
+            buf = buf[:-1]
+            continue
+        logical_lines.append(buf)
+        buf = ""
+    if buf:
+        logical_lines.append(buf)
+
+    def _add_path(raw_p):
+        if not raw_p or raw_p == "|":
+            return
+        cleaned = raw_p.replace("\\", "/")
+        if cleaned.startswith("./"):
+            cleaned = cleaned[2:]
+        try:
+            rel = (bdir / cleaned).resolve().relative_to(bdir).as_posix()
+            outputs.add(rel)
+        except ValueError:
+            outputs.add(cleaned)
+
+    for line in logical_lines:
+        if line.startswith("build "):
+            # Split on first unescaped ':'
+            colon_idx = -1
+            i = 6
+            while i < len(line):
+                if line[i] == "$" and i + 1 < len(line):
+                    i += 2
+                    continue
+                if line[i] == ":":
+                    colon_idx = i
+                    break
+                i += 1
+            if colon_idx > 6:
+                for tok in _split_ninja_paths(line[6:colon_idx]):
+                    _add_path(tok)
+        else:
+            stripped = line.lstrip(" \t")
+            if stripped.startswith("TARGET_IMPLIB ="):
+                val = _unescape_ninja(stripped.split("=", 1)[1].strip())
+                _add_path(val)
+    return outputs
+
+
 def _load_receipts(objects_dir, build_dir):
-    """Load valid receipts from objects_dir, pruning entries whose files no longer exist on disk."""
+    """Load valid receipts from objects_dir, retiring missing or removed-target entries."""
     odir = Path(objects_dir)
     bdir = Path(build_dir).resolve()
     by_real = {}
     if not odir.is_dir():
         return by_real
+    active_outputs = _active_ninja_outputs(bdir)
     for item in sorted(odir.glob("*.json")):
         try:
             rec = json.loads(item.read_text(encoding="utf-8"))
@@ -254,7 +405,8 @@ def _load_receipts(objects_dir, build_dir):
         if not isinstance(real_rel, str) or not real_rel:
             continue
         disk_path = bdir / real_rel
-        if not disk_path.is_file():
+        retired = (not disk_path.is_file()) or (active_outputs is not None and real_rel not in active_outputs)
+        if retired:
             try:
                 item.unlink()
             except OSError:
@@ -278,16 +430,20 @@ def _publish_manifest_locked(objects_dir, db_path, build_dir):
     return by_real
 
 
-def _record_entry(objects_dir, db_path, build_dir, real_rel, logical_path, source, sha256_hex):
+def _write_receipt_only(objects_dir, real_rel, logical_path, source, sha256_hex):
+    rec = {
+        "real_rel": real_rel,
+        "path": logical_path,
+        "source": source,
+        "sha256": sha256_hex,
+    }
+    _atomic_write_text(_receipt_path(objects_dir, real_rel), json.dumps(rec, sort_keys=True) + "\n")
+
+
+def _record_entry_and_publish(objects_dir, db_path, build_dir, real_rel, logical_path, source, sha256_hex):
     lock_path = Path(build_dir) / ".objects.lock"
     with _FileLock(lock_path):
-        rec = {
-            "real_rel": real_rel,
-            "path": logical_path,
-            "source": source,
-            "sha256": sha256_hex,
-        }
-        _atomic_write_text(_receipt_path(objects_dir, real_rel), json.dumps(rec, sort_keys=True) + "\n")
+        _write_receipt_only(objects_dir, real_rel, logical_path, source, sha256_hex)
         _publish_manifest_locked(objects_dir, db_path, build_dir)
 
 
@@ -329,7 +485,6 @@ def _extract_compile_io(cmd, cwd):
             out_path = positionals[1]
         return out_path, in_path
 
-    # C / C++ / ASM compiler: only record when compiling to an object (-c).
     if "-c" not in expanded:
         return None, None
     out_path = None
@@ -363,7 +518,40 @@ def _check_not_thin_archive(path, label):
         raise LinkCheckError(f"{label}: thin archives are refused; build a regular static archive")
 
 
-def _verify_recorded_input(file_arg, by_real, build_dir, cwd):
+def _stage_verified_input(file_arg, by_real, build_dir, cwd, stage_dir, index):
+    """Verify file_arg against objects.json and copy its exact verified bytes into stage_dir."""
+    real_rel, abs_path = _real_rel_in_build(file_arg, build_dir, cwd)
+    if real_rel is None or real_rel not in by_real:
+        raise LinkCheckError(f"{file_arg}: link input is not recorded in objects.json")
+    rec = by_real[real_rel]
+    slot_dir = Path(stage_dir) / f"i{index}"
+    slot_dir.mkdir(parents=True, exist_ok=True)
+    staged_path = slot_dir / abs_path.name
+    hasher = hashlib.sha256()
+    head = bytearray()
+    try:
+        with open(abs_path, "rb") as src, open(staged_path, "wb") as dst:
+            while True:
+                chunk = src.read(65536)
+                if not chunk:
+                    break
+                if len(head) < 8:
+                    head.extend(chunk[: 8 - len(head)])
+                hasher.update(chunk)
+                dst.write(chunk)
+    except OSError as err:
+        raise LinkCheckError(f"{file_arg}: could not read file ({err})") from err
+    if abs_path.suffix.lower() in (".a", ".lib") and bytes(head) == _THIN_ARCHIVE_MAGIC:
+        raise LinkCheckError(f"{file_arg}: thin archives are refused; build a regular static archive")
+    actual_sha = hasher.hexdigest()
+    if actual_sha != rec["sha256"]:
+        raise LinkCheckError(
+            f"{file_arg}: sha256 mismatch against objects.json (expected {rec['sha256'][:12]}, got {actual_sha[:12]})"
+        )
+    return staged_path, rec
+
+
+def _verify_recorded_in_place(file_arg, by_real, build_dir, cwd):
     real_rel, abs_path = _real_rel_in_build(file_arg, build_dir, cwd)
     if real_rel is None or real_rel not in by_real:
         raise LinkCheckError(f"{file_arg}: link input is not recorded in objects.json")
@@ -378,33 +566,62 @@ def _verify_recorded_input(file_arg, by_real, build_dir, cwd):
     return rec
 
 
+def _run_with_optional_rsp(exe, argv, stage_dir):
+    total_len = len(exe) + sum(len(a) + 3 for a in argv)
+    if total_len < 8000:
+        return subprocess.run([exe, *argv], check=False)
+    rsp = Path(stage_dir) / "cmd.rsp"
+    if os.name == "nt":
+        lines = []
+        for a in argv:
+            escaped = a.replace('"', '""')
+            lines.append(f'"{escaped}"')
+        rsp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    else:
+        rsp.write_text("\n".join(shlex.quote(a) for a in argv) + "\n", encoding="utf-8")
+    return subprocess.run([exe, f"@{rsp}"], check=False)
+
+
 def _handle_ar(cmd, args, cwd):
     expanded = expand_args(cmd[1:], cwd)
     if not expanded:
         raise LinkCheckError("empty archiver command")
-    op_idx = 0
-    # Scan flags before the archive output path.
     for tok in expanded:
         if tok in ("-T", "--thin"):
             raise LinkCheckError(f"thin archive option {tok!r} is refused")
-    op = expanded[op_idx]
-    if not op.startswith("-") and "T" in op:
+        if tok in ("-M", "--mri"):
+            raise LinkCheckError(f"unsupported archiver option {tok!r} is refused")
+    op = expanded[0]
+    if op.startswith("-"):
+        raise LinkCheckError(f"unsupported archiver option {op!r} is refused")
+    if "T" in op:
         raise LinkCheckError(f"thin archive option {op!r} is refused")
+    if not set(op).issubset(_AR_ALLOWED_OPS):
+        raise LinkCheckError(f"unsupported archiver operation {op!r} is refused")
     if len(expanded) < 2:
         raise LinkCheckError(f"malformed archiver command: {expanded!r}")
     archive_arg = expanded[1]
-    member_args = [tok for tok in expanded[2:] if not tok.startswith("-")]
-    lock_path = Path(args.build_dir) / ".objects.lock"
-    with _FileLock(lock_path):
-        by_real = _load_receipts(args.objects_dir, args.build_dir)
-    member_logical = []
-    for member in member_args:
-        rec = _verify_recorded_input(member, by_real, args.build_dir, cwd)
-        member_logical.append(rec["path"])
+    extra_flags = []
+    member_args = []
+    for tok in expanded[2:]:
+        if tok.startswith("-"):
+            raise LinkCheckError(f"unsupported archiver option {tok!r} is refused")
+        member_args.append(tok)
 
-    res = subprocess.run(cmd, check=False)
-    if res.returncode != 0:
-        return res.returncode
+    lock_path = Path(args.build_dir) / ".objects.lock"
+    with tempfile.TemporaryDirectory(prefix=".ar-stage-", dir=args.build_dir) as stage_dir:
+        staged_members = []
+        member_logical = []
+        with _FileLock(lock_path):
+            by_real = _load_receipts(args.objects_dir, args.build_dir)
+            for idx, member in enumerate(member_args):
+                staged, rec = _stage_verified_input(member, by_real, args.build_dir, cwd, stage_dir, idx)
+                staged_members.append(str(staged))
+                member_logical.append(rec["path"])
+
+        res = _run_with_optional_rsp(cmd[0], [op, archive_arg, *extra_flags, *staged_members], stage_dir)
+        if res.returncode != 0:
+            return res.returncode
 
     real_rel, abs_archive = _real_rel_in_build(archive_arg, args.build_dir, cwd)
     if real_rel is None:
@@ -413,7 +630,7 @@ def _handle_ar(cmd, args, cwd):
     logical_path = _normalize_logical_rel(
         real_rel, source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir
     )
-    _record_entry(
+    _record_entry_and_publish(
         args.objects_dir, args.db, args.build_dir, real_rel, logical_path,
         sorted(member_logical), _sha256_file(abs_archive),
     )
@@ -422,87 +639,149 @@ def _handle_ar(cmd, args, cwd):
 
 def _handle_ranlib(cmd, args, cwd):
     expanded = expand_args(cmd[1:], cwd)
-    targets = [tok for tok in expanded if not tok.startswith("-")]
+    flags = []
+    targets = []
+    for tok in expanded:
+        if tok.startswith("-"):
+            if tok not in ("-D", "-U"):
+                raise LinkCheckError(f"unsupported ranlib option {tok!r} is refused")
+            flags.append(tok)
+        else:
+            targets.append(tok)
     if len(targets) != 1:
         raise LinkCheckError(f"unexpected ranlib arguments: {expanded!r}")
     archive_arg = targets[0]
     lock_path = Path(args.build_dir) / ".objects.lock"
     with _FileLock(lock_path):
         by_real = _load_receipts(args.objects_dir, args.build_dir)
-    prev_rec = _verify_recorded_input(archive_arg, by_real, args.build_dir, cwd)
-
-    res = subprocess.run(cmd, check=False)
-    if res.returncode != 0:
-        return res.returncode
-
-    real_rel, abs_archive = _real_rel_in_build(archive_arg, args.build_dir, cwd)
-    _check_not_thin_archive(abs_archive, archive_arg)
-    _record_entry(
-        args.objects_dir, args.db, args.build_dir, real_rel, prev_rec["path"],
-        prev_rec["source"], _sha256_file(abs_archive),
-    )
+        prev_rec = _verify_recorded_in_place(archive_arg, by_real, args.build_dir, cwd)
+        res = subprocess.run([cmd[0], *flags, archive_arg], check=False)
+        if res.returncode != 0:
+            return res.returncode
+        real_rel, abs_archive = _real_rel_in_build(archive_arg, args.build_dir, cwd)
+        _check_not_thin_archive(abs_archive, archive_arg)
+        _write_receipt_only(
+            args.objects_dir, real_rel, prev_rec["path"], prev_rec["source"], _sha256_file(abs_archive)
+        )
+        _publish_manifest_locked(args.objects_dir, args.db, args.build_dir)
     return 0
 
 
-def _collect_link_inputs(cmd, cwd):
-    """Parse linker command line, expanding @rsp and -Wl,... and refusing library search flags."""
-    expanded = expand_args(cmd[1:], cwd)
-    inputs = []
+def _is_allowed_driver_flag(tok):
+    if tok in _DRIVER_EXACT_FLAGS:
+        return True
+    return tok.startswith(_DRIVER_PREFIX_FLAGS)
 
-    def _inspect_wl_tokens(tokens):
-        j = 0
-        while j < len(tokens):
-            wt = tokens[j]
-            if wt.startswith("@") and len(wt) > 1:
-                _inspect_wl_tokens(expand_args([wt], cwd))
-                j += 1
-                continue
-            if wt in ("-l", "--library", "-L", "--library-path"):
-                nxt = tokens[j + 1] if j + 1 < len(tokens) else ""
-                raise LinkCheckError(f"external library flag {wt} {nxt} is refused on shipping targets".strip())
-            if wt.startswith(("-l", "-L", "--library=", "--library-path=")):
-                raise LinkCheckError(f"external library flag {wt} is refused on shipping targets")
-            if wt in ("--out-implib", "--output-def", "-Map", "--Map", "--entry", "-e", "--undefined", "-u",
-                      "--subsystem", "--major-image-version", "--minor-image-version", "--stack", "--heap",
-                      "--image-base", "--section-alignment", "--file-alignment"):
-                j += 2
-                continue
-            if wt.startswith(("--out-implib=", "--output-def=", "-Map=", "--Map=", "--entry=", "--undefined=",
-                              "--subsystem=", "--major-image-version=", "--minor-image-version=")):
-                j += 1
-                continue
-            if not wt.startswith("-"):
-                inputs.append(wt)
-            j += 1
+
+def _parse_link_command(cmd, cwd):
+    """Parse and allowlist-validate a shipping link command in exact argument order.
+
+    Unifies -Wl, and -Xlinker tokens as one continuous linker stream while preserving
+    their relative order with driver arguments. Returns (items, out_exe, implib_path)
+    where each item is ("driver_raw"|"driver_input"|"wl_raw"|"wl_input", val).
+    """
+    expanded = expand_args(cmd[1:], cwd)
+    events = []
+    out_exe = None
 
     i = 0
     while i < len(expanded):
         tok = expanded[i]
-        if tok in ("-l", "-L"):
+        if tok in ("-l", "-L", "--library", "--library-path"):
             nxt = expanded[i + 1] if i + 1 < len(expanded) else ""
             raise LinkCheckError(f"external library flag {tok} {nxt} is refused on shipping targets".strip())
         if tok.startswith(("-l", "-L")) and len(tok) > 2:
             raise LinkCheckError(f"external library flag {tok} is refused on shipping targets")
-        if tok.startswith("-Wl,"):
-            _inspect_wl_tokens(tok[4:].split(","))
-            i += 1
-            continue
-        if tok == "-Xlinker" and i + 1 < len(expanded):
-            _inspect_wl_tokens([expanded[i + 1]])
-            i += 2
-            continue
-        if tok in _VALUE_FLAGS_LINK_SKIP and i + 1 < len(expanded):
+        if tok.startswith(("--library=", "--library-path=")):
+            raise LinkCheckError(f"external library flag {tok} is refused on shipping targets")
+        if tok == "-o":
+            if i + 1 >= len(expanded):
+                raise LinkCheckError("missing argument after -o")
+            out_exe = expanded[i + 1]
+            events.append(("driver_raw", "-o"))
+            events.append(("driver_raw", out_exe))
             i += 2
             continue
         if tok.startswith("-o") and len(tok) > 2:
+            out_exe = tok[2:]
+            events.append(("driver_raw", tok))
             i += 1
+            continue
+        if tok.startswith("-Wl,"):
+            for wt in expand_args(tok[4:].split(","), cwd):
+                events.append(("wl_pending", wt))
+            i += 1
+            continue
+        if tok == "-Xlinker":
+            if i + 1 >= len(expanded):
+                raise LinkCheckError("missing argument after -Xlinker")
+            for wt in expand_args([expanded[i + 1]], cwd):
+                events.append(("wl_pending", wt))
+            i += 2
+            continue
+        if tok in _DRIVER_VALUE_FLAGS:
+            if i + 1 >= len(expanded):
+                raise LinkCheckError(f"missing argument after {tok}")
+            events.append(("driver_raw", tok))
+            events.append(("driver_raw", expanded[i + 1]))
+            i += 2
             continue
         if tok.startswith("-"):
+            if not _is_allowed_driver_flag(tok):
+                raise LinkCheckError(f"unsupported link option {tok!r} is refused on shipping targets")
+            events.append(("driver_raw", tok))
             i += 1
             continue
-        inputs.append(tok)
+        events.append(("driver_input", tok))
         i += 1
-    return inputs
+
+    # Validate all wl_pending tokens as one continuous linker argument stream while preserving positions.
+    wl_indices = [idx for idx, (kind, _) in enumerate(events) if kind == "wl_pending"]
+    implib_path = None
+    wpos = 0
+    while wpos < len(wl_indices):
+        ev_idx = wl_indices[wpos]
+        wt = events[ev_idx][1]
+        if wt in ("-l", "--library", "-L", "--library-path"):
+            nxt = events[wl_indices[wpos + 1]][1] if wpos + 1 < len(wl_indices) else ""
+            raise LinkCheckError(f"external library flag {wt} {nxt} is refused on shipping targets".strip())
+        if wt.startswith(("-l", "-L")) and len(wt) > 2:
+            raise LinkCheckError(f"external library flag {wt} is refused on shipping targets")
+        if wt.startswith(("--library=", "--library-path=")):
+            raise LinkCheckError(f"external library flag {wt} is refused on shipping targets")
+        if wt in _LINKER_VALUE_FLAGS:
+            if wpos + 1 >= len(wl_indices):
+                raise LinkCheckError(f"missing argument after linker option {wt}")
+            val_ev_idx = wl_indices[wpos + 1]
+            val = events[val_ev_idx][1]
+            if wt == "--out-implib":
+                implib_path = val
+            events[ev_idx] = ("wl_raw", wt)
+            events[val_ev_idx] = ("wl_raw", val)
+            wpos += 2
+            continue
+        if wt.startswith(_LINKER_JOINED_VALUE_PREFIXES):
+            if wt.startswith("--out-implib="):
+                implib_path = wt.split("=", 1)[1]
+            events[ev_idx] = ("wl_raw", wt)
+            wpos += 1
+            continue
+        if wt.startswith("-"):
+            if wt not in _LINKER_EXACT_FLAGS:
+                raise LinkCheckError(f"unsupported linker option {wt!r} is refused on shipping targets")
+            events[ev_idx] = ("wl_raw", wt)
+            wpos += 1
+            continue
+        events[ev_idx] = ("wl_input", wt)
+        wpos += 1
+
+    return events, out_exe, implib_path
+
+
+def _collect_link_inputs(cmd, cwd):
+    """Return the list of link input paths after validating options and unifying -Wl,/-Xlinker."""
+    items, _, _ = _parse_link_command(cmd, cwd)
+    return [val for kind, val in items if kind in ("driver_input", "wl_input")]
 
 
 def _cmd_compile(args, cmd):
@@ -520,9 +799,11 @@ def _cmd_compile(args, cmd):
         real_rel, source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir
     )
     norm_src = _normalize_source(
-        src_path, cwd=cwd, source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir
+        src_path, cwd=cwd, build_dir=args.build_dir,
+        source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir,
     )
-    _record_entry(args.objects_dir, args.db, args.build_dir, real_rel, logical_path, norm_src, _sha256_file(abs_out))
+    # Lock-free O(1) receipt write; objects.json is published at archive/link/publish boundaries.
+    _write_receipt_only(args.objects_dir, real_rel, logical_path, norm_src, _sha256_file(abs_out))
     return 0
 
 
@@ -536,7 +817,34 @@ def _cmd_record_generated(args):
     logical_path = _normalize_logical_rel(
         real_rel, source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir
     )
-    _record_entry(args.objects_dir, args.db, args.build_dir, real_rel, logical_path, args.source, _sha256_file(abs_out))
+    _record_entry_and_publish(
+        args.objects_dir, args.db, args.build_dir, real_rel, logical_path, args.source, _sha256_file(abs_out)
+    )
+    return 0
+
+
+def _cmd_publish(args):
+    lock_path = Path(args.build_dir) / ".objects.lock"
+    with _FileLock(lock_path):
+        _publish_manifest_locked(args.objects_dir, args.db, args.build_dir)
+    return 0
+
+
+def _cmd_verify_link(args):
+    cwd = os.getcwd()
+    real_rel, abs_exe = _real_rel_in_build(args.output, args.build_dir, cwd)
+    if real_rel is None or not abs_exe.is_file():
+        raise LinkCheckError(f"{args.output}: shipping executable not found in build directory")
+    vpath = _link_verified_path(args.objects_dir, real_rel)
+    if not vpath.is_file():
+        raise LinkCheckError(f"{args.output}: shipping executable was not linked through link_check")
+    try:
+        rec = json.loads(vpath.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise LinkCheckError(f"{args.output}: invalid link verification receipt ({err})") from err
+    actual_sha = _sha256_file(abs_exe)
+    if rec.get("real_rel") != real_rel or rec.get("sha256") != actual_sha:
+        raise LinkCheckError(f"{args.output}: shipping executable does not match link_check verification receipt")
     return 0
 
 
@@ -552,15 +860,57 @@ def _cmd_link(args, cmd):
     if "ranlib" in exe_name:
         return _handle_ranlib(cmd, args, cwd)
 
-    inputs = _collect_link_inputs(cmd, cwd)
-    if not inputs:
+    items, out_exe, implib_path = _parse_link_command(cmd, cwd)
+    input_count = sum(1 for k, _ in items if k in ("driver_input", "wl_input"))
+    if input_count == 0:
         raise LinkCheckError("shipping link command has no object inputs")
+
     lock_path = Path(args.build_dir) / ".objects.lock"
-    with _FileLock(lock_path):
-        by_real = _publish_manifest_locked(args.objects_dir, args.db, args.build_dir)
-    for item in inputs:
-        _verify_recorded_input(item, by_real, args.build_dir, cwd)
-    return subprocess.run(cmd, check=False).returncode
+    with tempfile.TemporaryDirectory(prefix=".link-stage-", dir=args.build_dir) as stage_dir:
+        staged_argv = []
+        idx = 0
+        with _FileLock(lock_path):
+            by_real = _publish_manifest_locked(args.objects_dir, args.db, args.build_dir)
+            for kind, val in items:
+                if kind == "driver_input":
+                    staged, _ = _stage_verified_input(val, by_real, args.build_dir, cwd, stage_dir, idx)
+                    staged_argv.append(str(staged))
+                    idx += 1
+                elif kind == "driver_raw":
+                    staged_argv.append(val)
+                elif kind == "wl_input":
+                    staged, _ = _stage_verified_input(val, by_real, args.build_dir, cwd, stage_dir, idx)
+                    staged_argv.extend(["-Xlinker", str(staged)])
+                    idx += 1
+                elif kind == "wl_raw":
+                    staged_argv.extend(["-Xlinker", val])
+
+        res = _run_with_optional_rsp(cmd[0], staged_argv, stage_dir)
+        if res.returncode != 0:
+            return res.returncode
+
+    exe_logical = None
+    if out_exe:
+        exe_rel, abs_exe = _real_rel_in_build(out_exe, args.build_dir, cwd)
+        if exe_rel is not None and abs_exe.is_file():
+            exe_logical = _normalize_logical_rel(
+                exe_rel, source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir
+            )
+            vrec = {"real_rel": exe_rel, "sha256": _sha256_file(abs_exe)}
+            _atomic_write_text(_link_verified_path(args.objects_dir, exe_rel), json.dumps(vrec, sort_keys=True) + "\n")
+
+    if implib_path:
+        imp_rel, abs_imp = _real_rel_in_build(implib_path, args.build_dir, cwd)
+        if imp_rel is not None and abs_imp.is_file():
+            _check_not_thin_archive(abs_imp, implib_path)
+            imp_logical = _normalize_logical_rel(
+                imp_rel, source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir
+            )
+            _record_entry_and_publish(
+                args.objects_dir, args.db, args.build_dir, imp_rel, imp_logical,
+                exe_logical or imp_logical, _sha256_file(abs_imp),
+            )
+    return 0
 
 
 def main(argv=None):
@@ -593,12 +943,26 @@ def main(argv=None):
     pg.add_argument("--source", required=True)
     pg.add_argument("--output", type=Path, required=True)
 
+    pp = sub.add_parser("publish")
+    pp.add_argument("--objects-dir", type=Path, required=True)
+    pp.add_argument("--db", type=Path, required=True)
+    pp.add_argument("--build-dir", type=Path, required=True)
+
+    pv = sub.add_parser("verify-link")
+    pv.add_argument("--objects-dir", type=Path, required=True)
+    pv.add_argument("--build-dir", type=Path, required=True)
+    pv.add_argument("--output", type=Path, required=True)
+
     args = parser.parse_args(own_args)
     try:
         if args.mode == "compile":
             return _cmd_compile(args, wrapped_cmd)
         if args.mode == "record-generated":
             return _cmd_record_generated(args)
+        if args.mode == "publish":
+            return _cmd_publish(args)
+        if args.mode == "verify-link":
+            return _cmd_verify_link(args)
         if args.mode == "link":
             return _cmd_link(args, wrapped_cmd)
     except LinkCheckError as err:
