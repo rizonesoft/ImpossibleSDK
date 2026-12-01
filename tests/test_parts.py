@@ -3128,6 +3128,7 @@ class CxxPart(unittest.TestCase):
             proj.mkdir()
             (proj / "main.cpp").write_text(
                 "#include <impossible/base.h>\n"
+                "#include <cerrno>\n"
                 "#include <charconv>\n"
                 "#include <cmath>\n"
                 "#include <cstring>\n"
@@ -3148,30 +3149,44 @@ class CxxPart(unittest.TestCase):
                 "    if (m[\"alpha\"] != 1 || m[\"beta\"] != 64 || v.size() != 8) return 10;\n"
                 "    char buf[64] = {};\n"
                 "    auto tc_f = std::to_chars(buf, buf + sizeof(buf) - 1, 3.5f);\n"
-                "    if (tc_f.ec != std::errc{}) return 11;\n"
+                "    if (tc_f.ec != std::errc{} || std::string(buf, tc_f.ptr) != \"3.5\") return 11;\n"
+                "    // Verify long double to_chars output and documented LLVM 23.1.2 narrowing to double at 0x1p1024L.\n"
                 "    auto tc_ld = std::to_chars(buf, buf + sizeof(buf) - 1, 6.25L);\n"
-                "    if (tc_ld.ec != std::errc{}) return 12;\n"
+                "    if (tc_ld.ec != std::errc{} || std::string(buf, tc_ld.ptr) != \"6.25\") return 12;\n"
+                "    auto tc_ld_hi = std::to_chars(buf, buf + sizeof(buf) - 1, 0x1p1024L);\n"
+                "    if (tc_ld_hi.ec != std::errc{} || std::string(buf, tc_ld_hi.ptr) != \"inf\") return 13;\n"
                 "    auto tc = std::to_chars(buf, buf + sizeof(buf) - 1, 12.75);\n"
-                "    if (tc.ec != std::errc{}) return 13;\n"
+                "    if (tc.ec != std::errc{} || std::string(buf, tc.ptr) != \"12.75\") return 14;\n"
                 "    double parsed = 0.0;\n"
+                "    errno = 22;\n"
                 "    auto fc = std::from_chars(buf, tc.ptr, parsed);\n"
-                "    if (fc.ec != std::errc{} || parsed != 12.75) return 14;\n"
+                "    if (fc.ec != std::errc{} || parsed != 12.75 || errno != 22) return 15;\n"
                 "    // Double-rounding regression: must round directly from 128-bit accumulator to 53-bit double.\n"
                 "    const char *dr_s = \"2.315447528158723e+266\";\n"
                 "    double dr_val = 0.0;\n"
                 "    auto dr_r = std::from_chars(dr_s, dr_s + std::strlen(dr_s), dr_val);\n"
-                "    if (dr_r.ec != std::errc{} || dr_val != 0x1.cb93d5e785c79p+884) return 15;\n"
-                "    // Overflow contract matching pinned libc++ 23.1.2: sets -inf, result_out_of_range, and full endptr.\n"
+                "    if (dr_r.ec != std::errc{} || dr_val != 0x1.cb93d5e785c79p+884) return 16;\n"
+                "    // Exact 55-digit decimal midpoint regression (midpoint ends in ...3125 -> 0x1p+0 vs 0x1.0000000000001p+0).\n"
+                "    const char *mp_lo = \"1.00000000000000011102230246251565404236316680908203124\";\n"
+                "    const char *mp_hi = \"1.00000000000000011102230246251565404236316680908203126\";\n"
+                "    double v_lo = 0.0, v_hi = 0.0;\n"
+                "    auto r_lo = std::from_chars(mp_lo, mp_lo + std::strlen(mp_lo), v_lo);\n"
+                "    auto r_hi = std::from_chars(mp_hi, mp_hi + std::strlen(mp_hi), v_hi);\n"
+                "    if (r_lo.ec != std::errc{} || v_lo != 0x1p+0) return 17;\n"
+                "    if (r_hi.ec != std::errc{} || v_hi != 0x1.0000000000001p+0) return 18;\n"
+                "    // Overflow contract matching pinned libc++ 23.1.2: sets -inf, result_out_of_range, full endptr, preserves errno.\n"
                 "    const char *ov_s = \"-1e9999\";\n"
                 "    double ov_val = 123.0;\n"
+                "    errno = 22;\n"
                 "    auto ov_r = std::from_chars(ov_s, ov_s + std::strlen(ov_s), ov_val);\n"
-                "    if (ov_r.ec != std::errc::result_out_of_range || ov_r.ptr != ov_s + std::strlen(ov_s) || !std::isinf(ov_val) || ov_val > 0.0) return 16;\n"
-                "    // O(1) stack parsing for arbitrarily long tokens (500 leading zeros, zero heap allocation).\n"
-                "    std::string long_tok(500, '0');\n"
-                "    long_tok += \"12.75\";\n"
-                "    double lt_val = 0.0;\n"
-                "    auto lt_r = std::from_chars(long_tok.data(), long_tok.data() + long_tok.size(), lt_val);\n"
-                "    if (lt_r.ec != std::errc{} || lt_r.ptr != long_tok.data() + long_tok.size() || lt_val != 12.75) return 17;\n"
+                "    if (ov_r.ec != std::errc::result_out_of_range || ov_r.ptr != ov_s + std::strlen(ov_s) || !std::isinf(ov_val) || ov_val > 0.0 || errno != 22) return 19;\n"
+                "    // O(1) stack parsing with 64-bit exponent cancellation: 0.<1,000,000 zeros>1e1000001 == 1.0.\n"
+                "    std::string cancel_tok = \"0.\";\n"
+                "    cancel_tok.append(1000000, '0');\n"
+                "    cancel_tok += \"1e1000001\";\n"
+                "    double ct_val = 0.0;\n"
+                "    auto ct_r = std::from_chars(cancel_tok.data(), cancel_tok.data() + cancel_tok.size(), ct_val);\n"
+                "    if (ct_r.ec != std::errc{} || ct_r.ptr != cancel_tok.data() + cancel_tok.size() || ct_val != 1.0) return 20;\n"
                 "    im_print(\"cxx_part_containers: OK\\n\");\n"
                 "    return 0;\n"
                 "}\n",
@@ -3191,6 +3206,8 @@ class CxxPart(unittest.TestCase):
             out_dir = tmp / "build"
 
             def run_kill_tree(cmd, timeout):
+                import errno as _errno
+                import signal
                 kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
                 if os.name == "nt":
                     kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -3200,14 +3217,16 @@ class CxxPart(unittest.TestCase):
                 try:
                     out, err = proc.communicate(timeout=timeout)
                     return proc.returncode, out, err
-                except subprocess.TimeoutExpired:
+                except BaseException:
                     if os.name == "nt":
                         subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     else:
-                        import signal
-                        if proc.poll() is None:
+                        try:
                             os.killpg(proc.pid, signal.SIGKILL)
+                        except OSError as exc:
+                            if exc.errno != _errno.ESRCH:
+                                raise
                     proc.wait(timeout=10)
                     raise
 
@@ -3286,15 +3305,13 @@ class CxxPart(unittest.TestCase):
             check_parts.check_parts(fake / "parts.json")
             tls_c.write_text(orig_tls, encoding="utf-8")
 
-            # 3) Indirect #include <guiddef.h> via a helper header under parts/cxx/include/ must be
-            # caught by check_cxx_needs's Clang -H resolved-path allowlist (not just regex text scan).
+            # 3) A standalone overlay header under parts/cxx/include/ (not reached from __config_site)
+            # that includes <guiddef.h> must be caught by check_cxx_needs's Clang -H allowlist.
             shutil.copytree(ROOT / "tools", fake / "tools")
             if (ROOT / "toolchain.json").is_file():
                 shutil.copy2(ROOT / "toolchain.json", fake / "toolchain.json")
-            helper = fake / "parts/cxx/include/__bad_guid_helper"
-            helper.write_text("#include <guiddef.h>\n", encoding="utf-8")
-            cfg_site = fake / "parts/cxx/include/__config_site"
-            cfg_site.write_text(cfg_site.read_text(encoding="utf-8") + "\n#include <__bad_guid_helper>\n", encoding="utf-8")
+            overlay = fake / "parts/cxx/include/bitset"
+            overlay.write_text("#include <guiddef.h>\n", encoding="utf-8")
             # Remove the stub build/llvm-runtimes so _llvm_tools_for_cxx falls back to the real bootstrapped tree.
             shutil.rmtree(fake / "build/llvm-runtimes")
             with self.assertRaisesRegex(check_parts.PartsError, "transitively includes forbidden header.*guiddef"):

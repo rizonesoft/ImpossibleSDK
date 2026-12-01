@@ -59,6 +59,10 @@ static void im_emutls_thread_dtor(void *raw) {
     im_free(arr);
 }
 
+static _Noreturn void im_emutls_fatal(void) {
+    __builtin_trap();
+}
+
 static void im_emutls_init_key(void) {
     if (__libcpp_tls_create(&g_emutls_key, im_emutls_thread_dtor) == 0) {
         g_emutls_key_ready = true;
@@ -66,9 +70,9 @@ static void im_emutls_init_key(void) {
 }
 
 void *__emutls_get_address(im_emutls_control *ctrl) {
-    if (!ctrl) return NULL;
+    if (!ctrl) im_emutls_fatal();
     (void)__libcpp_execute_once(&g_emutls_once, im_emutls_init_key);
-    if (!g_emutls_key_ready) return NULL;
+    if (!g_emutls_key_ready) im_emutls_fatal();
 
     uintptr_t idx = __atomic_load_n(&ctrl->object.offset, __ATOMIC_ACQUIRE);
     if (idx == 0u) {
@@ -85,20 +89,20 @@ void *__emutls_get_address(im_emutls_control *ctrl) {
     im_emutls_array *arr = (im_emutls_array *)__libcpp_tls_get(g_emutls_key);
     if (!arr) {
         arr = (im_emutls_array *)im_alloc(sizeof(*arr));
-        if (!arr) return NULL;
+        if (!arr) im_emutls_fatal();
         if (__libcpp_tls_set(g_emutls_key, arr) != 0) {
             im_free(arr);
-            return NULL;
+            im_emutls_fatal();
         }
     }
     if (slot >= arr->cap) {
         size_t new_cap = arr->cap ? arr->cap * 2u : 16u;
         while (new_cap <= slot) {
-            if (new_cap > (SIZE_MAX / 2u) / sizeof(void *)) return NULL;
+            if (new_cap > (SIZE_MAX / 2u) / sizeof(void *)) im_emutls_fatal();
             new_cap *= 2u;
         }
         void **new_slots = (void **)im_alloc(new_cap * sizeof(void *));
-        if (!new_slots) return NULL;
+        if (!new_slots) im_emutls_fatal();
         if (arr->slots) {
             memcpy(new_slots, arr->slots, arr->cap * sizeof(void *));
             im_free(arr->slots);
@@ -108,7 +112,7 @@ void *__emutls_get_address(im_emutls_control *ctrl) {
     }
     if (!arr->slots[slot]) {
         void *mem = im_emutls_alloc_aligned(ctrl->size, ctrl->align);
-        if (!mem) return NULL;
+        if (!mem) im_emutls_fatal();
         if (ctrl->templ && ctrl->size > 0u) {
             memcpy(mem, ctrl->templ, ctrl->size);
         }

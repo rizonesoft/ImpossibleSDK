@@ -560,11 +560,23 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     # Transitive header allowlist over the effective C++23 public interface using Clang -H.
     # Only parts/cxx/, pinned libcxx/include/, Clang builtin resource headers, and standard C/CRT
     # headers under x86_64-w64-mingw32/include/ are permitted (banning every Windows SDK header).
-    probe_src = (
-        "#include <string>\n#include <vector>\n#include <map>\n"
-        "#include <mutex>\n#include <thread>\n#include <condition_variable>\n"
-        "#include <charconv>\n#include <__external_threading>\n"
-    )
+    # Include every header exported under parts/cxx/include/ so unprobed overlays cannot slip through.
+    probe_lines = [
+        "#include <string>",
+        "#include <vector>",
+        "#include <map>",
+        "#include <mutex>",
+        "#include <thread>",
+        "#include <condition_variable>",
+        "#include <charconv>",
+        "#include <__external_threading>",
+    ]
+    for hdr in sorted(cxx_inc_dir.rglob("*")):
+        if hdr.is_file():
+            rel_inc = hdr.relative_to(cxx_inc_dir).as_posix()
+            if rel_inc not in ("__config_site", "__assertion_handler", "__external_threading"):
+                probe_lines.append(f"#include <{rel_inc}>")
+    probe_src = "\n".join(probe_lines) + "\n"
     probe_cmd = [
         str(cxx), "-std=c++23", "-nostdinc++", "-fsyntax-only", "-H",
         "-D_CRTIMP=", "-D_SECIMP=",

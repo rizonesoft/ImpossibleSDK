@@ -101,12 +101,37 @@ class Pin(unittest.TestCase):
         snap = boot.tools_root() / f"sdk-{commit}"
         self.addCleanup(shutil.rmtree, snap, True)
         out = Path(self.temp.name, "app_out")
+        def run_kill_tree(cmd, timeout):
+            import errno as _errno
+            import signal
+            kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
+            if os.name == "nt":
+                kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            else:
+                kw["start_new_session"] = True
+            proc = subprocess.Popen(cmd, **kw)
+            try:
+                out_s, err_s = proc.communicate(timeout=timeout)
+                return proc.returncode, out_s, err_s
+            except BaseException:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except OSError as exc:
+                        if exc.errno != _errno.ESRCH:
+                            raise
+                proc.wait(timeout=10)
+                raise
+
         for _ in range(2):
-            res = subprocess.run(
+            rc, out_s, err_s = run_kill_tree(
                 [sys.executable, str(self.sdk / "tools/app_build.py"), str(self.program), "--no-test", "--out", str(out)],
-                capture_output=True, text=True, timeout=300,
+                timeout=300,
             )
-            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            self.assertEqual(rc, 0, err_s + out_s)
             self.assertTrue(snap.is_dir(), f"expected snapshot {snap}")
             self.assertTrue((out / "pin_smoke.exe").is_file(), "expected pin_smoke.exe built against ImpossibleCxx")
             self.assertFalse((snap / "build").exists(), "app_build must never write into immutable sdk-<commit> snapshot")
