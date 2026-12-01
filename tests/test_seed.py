@@ -428,9 +428,34 @@ class TiersReader(unittest.TestCase):
         return expr_tokens[j:]
 
     @classmethod
+    def _extract_unsafe_macros(cls, source):
+        """Find #define macros that could mutate handles (unsafe_macros) and identifiers assigned/address-taken in them."""
+        # Join backslash-newline continuations and scan preprocessor #define lines.
+        joined = re.sub(r"\\\r?\n", " ", source)
+        unsafe_macros = set()
+        tainted_vars = set()
+        for line in joined.splitlines():
+            m = re.match(r"^\s*#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)(.*)$", line)
+            if not m:
+                continue
+            name, rest = m.group(1), m.group(2)
+            body_tokens = cls._tokenize_c(rest)
+            # Any macro whose body contains '=', '&', or a call/identifier can mutate or alias state.
+            has_mutation = any(t in {("OP", "="), ("OP", "&")} for t in body_tokens)
+            is_simple_const = len(body_tokens) <= 1 and (not body_tokens or body_tokens[0][0] in {"NUM", "STR", "CHAR"})
+            if not is_simple_const:
+                unsafe_macros.add(name)
+            if has_mutation:
+                for k, v in body_tokens:
+                    if k == "ID":
+                        tainted_vars.add(v)
+        return unsafe_macros, tainted_vars
+
+    @classmethod
     def _scan_runtime_lookups(cls, source, filename="<src>"):
         """Scan C token stream in scope order. Returns (loaded_dlls, lookup_pairs); raises ValueError on unbound/dynamic calls."""
         LOAD_FNS = {"LoadLibraryW", "LoadLibraryA", "LoadLibraryExW", "LoadLibraryExA"}
+        unsafe_macros, macro_tainted_vars = cls._extract_unsafe_macros(source)
         tokens = cls._tokenize_c(source)
         scopes = [{}]
         loaded_dlls = []
@@ -444,8 +469,8 @@ class TiersReader(unittest.TestCase):
             return None
 
         def bind_handle(name, dll):
-            # A variable may be bound only once in its scope; shadowing an outer binding to a different DLL invalidates outer.
-            if name in scopes[-1]:
+            # A variable may be bound only once in its scope and never if mutated in a #define macro body.
+            if name in macro_tainted_vars or name in scopes[-1]:
                 scopes[-1][name] = None
                 return
             for frame in scopes[:-1]:
@@ -457,6 +482,11 @@ class TiersReader(unittest.TestCase):
             for frame in scopes:
                 if name in frame:
                     frame[name] = None
+
+        def invalidate_all_handles():
+            for frame in scopes:
+                for k in list(frame.keys()):
+                    frame[k] = None
 
         def find_fresh_hmodule_decl(call_idx):
             """If tokens[:call_idx] ends with [boundary] [static|const]* HMODULE <var> = [casts]*, return <var>, else None."""
@@ -605,6 +635,11 @@ class TiersReader(unittest.TestCase):
                         invalidate_handle(lhs_var)
                 i += 1
             else:
+                # Invoking any non-constant #define macro while handles are live cannot be proven non-mutating.
+                if kind == "ID" and val in unsafe_macros:
+                    # Skip the macro's own name token in `#define NAME ...`.
+                    if not (i >= 2 and tokens[i - 2] == ("OP", "#") and tokens[i - 1] == ("ID", "define")):
+                        invalidate_all_handles()
                 # Passing a tracked handle to any call or function-like macro other than if/while/GetProcAddress
                 # cannot be proven non-mutating (e.g. SET_MODULE(h, other)), so invalidate it.
                 if kind == "ID" and lookup_handle(val) is not None:
@@ -844,6 +879,12 @@ class TiersReader(unittest.TestCase):
                 '#define SET_MODULE(dst, src) ((dst) = (src))\n'
                 'void f(HMODULE other) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); SET_MODULE(h, other); (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
                 "macro_assign.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                '#define SET_MODULE(src) (h = (src))\n'
+                'void f(HMODULE other) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); SET_MODULE(other); (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "macro_capture_assign.c",
             )
 
         # Positive checkpoint: logical && with a valid handle does not false-positive as address-of.
