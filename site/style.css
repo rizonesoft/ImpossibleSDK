@@ -1,4 +1,4 @@
-/* Layout: the kit. A left-set hero with a real program beside it; the tier list is a case of six drawers that open. */
+/* Layout: the kit. A left-set hero with a real program beside it; the tier list is a case of seven drawers that open. */
 :root{--bg:#f5f8fd;--bg2:#e9f0fa;--card:#fff;--ink:#0b1830;--ink2:#3b4d69;--mut:#5a6b85;--line:#d3dfee;--acc:#0a5fc4;--acc-ink:#fff;--cy:#0b7fb5;--lit:#d6ebff;--code:#0d1626;--code2:#131f35;--cink:#dce7f7;--cmut:#90a3bf;--ok:#0b6b4a;--okb:#d9f2e6;--wn:#8a4b00;--wnb:#fdebd0;--pl:#465a78;--plb:#e2e9f3;
 --disp:"Plus Jakarta Sans",Inter,system-ui,sans-serif;--body:Inter,"Segoe UI",system-ui,sans-serif;--mono:"Cascadia Code",ui-monospace,Consolas,monospace}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0a0f1c;--bg2:#0e1628;--card:#141e33;--ink:#eef4ff;--ink2:#b4c3da;--mut:#93a4bf;--line:#243249;--acc:#5fcdff;--acc-ink:#00131f;--cy:#40daf2;--lit:#12365a;--code:#070c17;--code2:#0d1526;--ok:#6fe3b4;--okb:#0f3a2c;--wn:#ffc46b;--wnb:#42300f;--pl:#aebdd6;--plb:#22304a;color-scheme:dark}}

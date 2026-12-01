@@ -367,18 +367,36 @@ class Site(unittest.TestCase):
         self.assertIn("<tr><td><code>d3d11.dll</code></td><td class=\"fnl\"><code>D3D11CreateDevice</code></td></tr>", gpu_section)
         self.assertIn("<tr><td><code>dxgi.dll</code></td><td class=\"fnl\"><code>CreateDXGIFactory1</code></td></tr>", gpu_section)
 
-        # Homepage drawer payload matches Desktop's distinct cumulative total (no double-counting of LoadLibraryW/GetProcAddress).
+        # Derive expected distinct static import total directly from abi/tiers.json (independent of site/build.py).
+        raw_abi = json.loads((self.copy / "abi/tiers.json").read_text(encoding="utf-8"))
+        expected_total = len({
+            (dll.lower(), fn)
+            for tier in raw_abi["tiers"]
+            for dll, fns in tier["functions"].items()
+            for fn in fns
+        })
+
+        # Homepage drawer buttons and JSON payload match the ABI's distinct cumulative total.
         home = (out / "index.html").read_text(encoding="utf-8")
+        drawer_buttons = re.findall(r'<button type="button" class="drawer"[^>]*>.*?</button>', home, re.S)
+        self.assertEqual(len(drawer_buttons), len(raw_abi["tiers"]))
+        gpu_indices = [i for i, b in enumerate(drawer_buttons) if '<span class="num">6</span>' in b]
+        self.assertEqual(gpu_indices, [6], "homepage must render a Tier 6 GPU drawer button at index 6")
+        gpu_btn = drawer_buttons[gpu_indices[0]]
+        self.assertIn("GPU", gpu_btn)
+        self.assertIn('<span class="cnt">0</span>', gpu_btn)
+
         match = re.search(r'<script type="application/json" id="tiers">(.*?)</script>', home, re.S)
         self.assertIsNotNone(match, "home page missing #tiers JSON payload")
         drawer_data = json.loads(match.group(1))
-        self.assertEqual(len(drawer_data), 7)
+        self.assertEqual(len(drawer_data), len(raw_abi["tiers"]))
         desktop, gpu = drawer_data[5], drawer_data[6]
         self.assertEqual(gpu["n"], "GPU")
-        self.assertEqual(gpu["total"], desktop["total"])
+        self.assertEqual(desktop["total"], expected_total)
+        self.assertEqual(gpu["total"], expected_total)
         self.assertEqual(gpu["added"], 0)
         self.assertEqual(gpu["r"], {"d3d11.dll": ["D3D11CreateDevice"], "dxgi.dll": ["CreateDXGIFactory1"]})
-        self.assertIn(f"{gpu['total']} functions with the tiers before it.", gpu_section)
+        self.assertIn(f"{expected_total} functions with the tiers before it.", gpu_section)
 
         # Execute the real site/app.js drawer click handler against the built JSON payload when node is available.
         node_bin = shutil.which("node")
@@ -392,7 +410,7 @@ class Site(unittest.TestCase):
                 "tn: makeEl('h3'), td: makeEl('p'), tf: makeEl('div'), tc: makeEl('code'), "
                 "theme: makeEl('button'), menu: makeEl('button'), tools: makeEl('div'), "
                 "q: makeEl('input'), results: makeEl('div') };\n"
-                "const drawers = Array.from({ length: 7 }, () => makeEl('button'));\n"
+                f"const drawers = Array.from({{ length: {len(drawer_buttons)} }}, () => makeEl('button'));\n"
                 "const cmp = makeEl('input'); const cmpBox = { style: { setProperty() {} } };\n"
                 "global.document = { documentElement: { dataset: { base: '' } }, "
                 "querySelector: (s) => s === '.cmp' ? cmpBox : (s.startsWith('#') ? byId[s.slice(1)] || null : null), "
@@ -401,7 +419,7 @@ class Site(unittest.TestCase):
                 "global.addEventListener = () => {}; global.location = { pathname: '/' };\n"
                 "byId.cmp = cmp;\n"
                 + app_js +
-                "\ndrawers[6].onclick();\n"
+                f"\ndrawers[{gpu_indices[0]}].onclick();\n"
                 "const texts = byId.tf.children.map(c => c.textContent);\n"
                 "console.log(JSON.stringify({ tn: byId.tn.textContent, td: byId.td.textContent, texts }));\n"
             )
@@ -409,7 +427,7 @@ class Site(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
             rendered = json.loads(res.stdout)
             self.assertEqual(rendered["tn"], "Tier 6: GPU")
-            self.assertEqual(rendered["td"], f"{gpu['total']} functions in all. This drawer lists:")
+            self.assertEqual(rendered["td"], f"{expected_total} functions in all. This drawer lists:")
             self.assertIn("D3D11CreateDevice", rendered["texts"])
             self.assertIn("CreateDXGIFactory1", rendered["texts"])
 

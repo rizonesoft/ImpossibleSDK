@@ -1237,6 +1237,9 @@ class TiersReader(unittest.TestCase):
         self.assertIn("CPU path", gpu.get("about", ""))
 
         # Explicit ownership on the GPU tier record itself (not merely inherited from Tier 0 or placed in Desktop).
+        raw_gpu = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))["tiers"][6]
+        self.assertIn("methods", raw_gpu)
+        self.assertEqual(raw_gpu["methods"], {})
         self.assertEqual(gpu["functions"], {"kernel32.dll": ["GetProcAddress", "LoadLibraryW"]})
         self.assertEqual(gpu["resolved"], {"d3d11.dll": ["D3D11CreateDevice"], "dxgi.dll": ["CreateDXGIFactory1"]})
         self.assertEqual(gpu["methods"], {})
