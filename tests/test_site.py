@@ -367,14 +367,18 @@ class Site(unittest.TestCase):
         self.assertIn("<tr><td><code>d3d11.dll</code></td><td class=\"fnl\"><code>D3D11CreateDevice</code></td></tr>", gpu_section)
         self.assertIn("<tr><td><code>dxgi.dll</code></td><td class=\"fnl\"><code>CreateDXGIFactory1</code></td></tr>", gpu_section)
 
-        # Derive expected distinct static import total directly from abi/tiers.json (independent of site/build.py).
+        # Derive expected distinct static import totals directly from abi/tiers.json, bounded by each asserted tier.
         raw_abi = json.loads((self.copy / "abi/tiers.json").read_text(encoding="utf-8"))
-        expected_total = len({
+        distinct_upto = lambda n: len({
             (dll.lower(), fn)
             for tier in raw_abi["tiers"]
+            if tier["tier"] <= n
             for dll, fns in tier["functions"].items()
             for fn in fns
         })
+        desktop_total = distinct_upto(5)
+        gpu_total = distinct_upto(6)
+        self.assertEqual(gpu_total, desktop_total)
 
         # Homepage drawer buttons and JSON payload match the ABI's distinct cumulative total.
         home = (out / "index.html").read_text(encoding="utf-8")
@@ -392,77 +396,80 @@ class Site(unittest.TestCase):
         self.assertEqual(len(drawer_data), len(raw_abi["tiers"]))
         desktop, gpu = drawer_data[5], drawer_data[6]
         self.assertEqual(gpu["n"], "GPU")
-        self.assertEqual(desktop["total"], expected_total)
-        self.assertEqual(gpu["total"], expected_total)
+        self.assertEqual(desktop["total"], desktop_total)
+        self.assertEqual(gpu["total"], gpu_total)
         self.assertEqual(gpu["added"], 0)
         self.assertEqual(gpu["r"], {"d3d11.dll": ["D3D11CreateDevice"], "dxgi.dll": ["CreateDXGIFactory1"]})
-        self.assertIn(f"{expected_total} functions with the tiers before it.", gpu_section)
+        self.assertIn(f"{gpu_total} functions with the tiers before it.", gpu_section)
 
-        # Execute the real site/app.js drawer click handler against the built JSON payload when node is available.
+        # Execute the real site/app.js drawer click and symbol search handlers against the built site.
         node_bin = shutil.which("node")
-        if node_bin:
-            app_js = (out / "app.js").read_text(encoding="utf-8")
-            harness = (
-                "const makeEl = (tag) => ({ tagName: tag, textContent: '', children: [], attrs: {}, "
-                "classList: { toggle() {} }, setAttribute(k, v) { this.attrs[k] = v; }, "
-                "replaceChildren(...c) { this.children = c; }, append(...c) { this.children.push(...c); } });\n"
-                "const byId = { tiers: Object.assign(makeEl('script'), { textContent: process.argv[1] }), "
-                "tn: makeEl('h3'), td: makeEl('p'), tf: makeEl('div'), tc: makeEl('code'), "
-                "theme: makeEl('button'), menu: makeEl('button'), tools: makeEl('div'), "
-                "q: makeEl('input'), results: makeEl('div') };\n"
-                f"const drawers = Array.from({{ length: {len(drawer_buttons)} }}, () => makeEl('button'));\n"
-                "const cmp = makeEl('input'); const cmpBox = { style: { setProperty() {} } };\n"
-                "global.document = { documentElement: { dataset: { base: '' } }, "
-                "querySelector: (s) => s === '.cmp' ? cmpBox : (s.startsWith('#') ? byId[s.slice(1)] || null : null), "
-                "querySelectorAll: (s) => s === '.drawer' ? drawers : [], createElement: (t) => makeEl(t), "
-                "getElementById: (id) => byId[id] || null, activeElement: { tagName: 'BODY' }, addEventListener() {} };\n"
-                "global.addEventListener = () => {}; global.location = { pathname: '/' };\n"
-                "byId.cmp = cmp;\n"
-                + app_js +
-                f"\ndrawers[{gpu_indices[0]}].onclick();\n"
-                "const texts = byId.tf.children.map(c => c.textContent);\n"
-                "console.log(JSON.stringify({ tn: byId.tn.textContent, td: byId.td.textContent, texts }));\n"
-            )
-            res = subprocess.run([node_bin, "-e", harness, match.group(1)], capture_output=True, text=True, timeout=30)
-            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
-            rendered = json.loads(res.stdout)
-            self.assertEqual(rendered["tn"], "Tier 6: GPU")
-            self.assertEqual(rendered["td"], f"{expected_total} functions in all. This drawer lists:")
-            self.assertIn("D3D11CreateDevice", rendered["texts"])
-            self.assertIn("CreateDXGIFactory1", rendered["texts"])
+        self.assertIsNotNone(node_bin, "node is required to execute site/app.js drawer and search checks")
+        app_js = (out / "app.js").read_text(encoding="utf-8")
+        harness = (
+            "const makeEl = (tag) => ({ tagName: tag, textContent: '', children: [], attrs: {}, "
+            "classList: { toggle() {} }, setAttribute(k, v) { this.attrs[k] = v; }, "
+            "replaceChildren(...c) { this.children = c; }, append(...c) { this.children.push(...c); } });\n"
+            "const byId = { tiers: Object.assign(makeEl('script'), { textContent: process.argv[1] }), "
+            "tn: makeEl('h3'), td: makeEl('p'), tf: makeEl('div'), tc: makeEl('code'), "
+            "theme: makeEl('button'), menu: makeEl('button'), tools: makeEl('div'), "
+            "q: makeEl('input'), results: makeEl('div') };\n"
+            f"const drawers = Array.from({{ length: {len(drawer_buttons)} }}, () => makeEl('button'));\n"
+            "const cmp = makeEl('input'); const cmpBox = { style: { setProperty() {} } };\n"
+            "global.document = { documentElement: { dataset: { base: '' } }, "
+            "querySelector: (s) => s === '.cmp' ? cmpBox : (s.startsWith('#') ? byId[s.slice(1)] || null : null), "
+            "querySelectorAll: (s) => s === '.drawer' ? drawers : [], createElement: (t) => makeEl(t), "
+            "getElementById: (id) => byId[id] || null, activeElement: { tagName: 'BODY' }, addEventListener() {} };\n"
+            "global.addEventListener = () => {}; global.location = { pathname: '/' };\n"
+            "byId.cmp = cmp;\n"
+            + app_js +
+            f"\ndrawers[{gpu_indices[0]}].onclick();\n"
+            "const texts = byId.tf.children.map(c => c.textContent);\n"
+            "console.log(JSON.stringify({ tn: byId.tn.textContent, td: byId.td.textContent, texts }));\n"
+        )
+        res = subprocess.run([node_bin, "-e", harness, match.group(1)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+        rendered = json.loads(res.stdout)
+        self.assertEqual(rendered["tn"], "Tier 6: GPU")
+        self.assertEqual(rendered["td"], f"{gpu_total} functions in all. This drawer lists:")
+        self.assertIn("D3D11CreateDevice", rendered["texts"])
+        self.assertIn("CreateDXGIFactory1", rendered["texts"])
 
-            # Verify Ctrl+K search finds tiers.html#tier-6 for both GPU resolved exports independently of the 240-char excerpt.
-            search_path = out / "docs/search.json"
-            search_harness = (
-                "const fs = require('fs');\n"
-                "const makeEl = (tag) => ({ tagName: tag, textContent: '', value: '', hidden: true, children: [], "
-                "attrs: {}, dataset: {}, classList: { toggle() {}, contains() { return false; } }, "
-                "setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; }, "
-                "replaceChildren(...c) { this.children = c; }, append(...c) { this.children.push(...c); } });\n"
-                "const byId = { theme: makeEl('button'), menu: makeEl('button'), tools: makeEl('div'), "
-                "q: makeEl('input'), results: makeEl('ul') };\n"
-                "global.document = { documentElement: { dataset: { base: '' } }, "
-                "querySelector: (s) => s.startsWith('#') ? byId[s.slice(1)] || null : null, "
-                "querySelectorAll: () => [], createElement: (t) => makeEl(t), "
-                "getElementById: (id) => byId[id] || null, activeElement: { tagName: 'BODY' }, addEventListener() {} };\n"
-                "global.addEventListener = () => {}; global.location = { pathname: '/' };\n"
-                "global.fetch = async () => ({ json: async () => JSON.parse(fs.readFileSync(process.argv[1], 'utf8')) });\n"
-                + app_js +
-                "\n(async () => {\n"
-                "  const out = {};\n"
-                "  for (const q of ['D3D11CreateDevice', 'CreateDXGIFactory1']) {\n"
-                "    byId.q.value = q;\n"
-                "    await byId.q.oninput();\n"
-                "    out[q] = byId.results.children.map(c => c.dataset.url);\n"
-                "  }\n"
-                "  console.log(JSON.stringify(out));\n"
-                "})();\n"
-            )
-            res_s = subprocess.run([node_bin, "-e", search_harness, str(search_path)], capture_output=True, text=True, timeout=30)
-            self.assertEqual(res_s.returncode, 0, res_s.stderr + res_s.stdout)
-            hits = json.loads(res_s.stdout)
-            self.assertIn("docs/tiers.html#tier-6", hits["D3D11CreateDevice"])
-            self.assertIn("docs/tiers.html#tier-6", hits["CreateDXGIFactory1"])
+        # Verify site search (/) finds docs/tiers.html#tier-6 for both GPU resolved exports independently of the 240-char excerpt.
+        search_path = out / "docs/search.json"
+        search_harness = (
+            "const fs = require('fs');\n"
+            "const makeEl = (tag) => ({ tagName: tag, textContent: '', value: '', hidden: true, children: [], "
+            "attrs: {}, dataset: {}, classList: { toggle() {}, contains() { return false; } }, "
+            "setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; }, "
+            "replaceChildren(...c) { this.children = c; }, append(...c) { this.children.push(...c); } });\n"
+            "const byId = { theme: makeEl('button'), menu: makeEl('button'), tools: makeEl('div'), "
+            "q: makeEl('input'), results: makeEl('ul') };\n"
+            "global.document = { documentElement: { dataset: { base: '' } }, "
+            "querySelector: (s) => s.startsWith('#') ? byId[s.slice(1)] || null : null, "
+            "querySelectorAll: () => [], createElement: (t) => makeEl(t), "
+            "getElementById: (id) => byId[id] || null, activeElement: { tagName: 'BODY' }, addEventListener() {} };\n"
+            "global.addEventListener = () => {}; global.location = { pathname: '/' };\n"
+            "global.fetch = async (url) => {\n"
+            "  if (url !== 'docs/search.json') throw new Error('unexpected search URL: ' + url);\n"
+            "  return { json: async () => JSON.parse(fs.readFileSync(process.argv[1], 'utf8')) };\n"
+            "};\n"
+            + app_js +
+            "\n(async () => {\n"
+            "  const out = {};\n"
+            "  for (const q of ['D3D11CreateDevice', 'CreateDXGIFactory1']) {\n"
+            "    byId.q.value = q;\n"
+            "    await byId.q.oninput();\n"
+            "    out[q] = byId.results.children.map(c => c.dataset.url);\n"
+            "  }\n"
+            "  console.log(JSON.stringify(out));\n"
+            "})();\n"
+        )
+        res_s = subprocess.run([node_bin, "-e", search_harness, str(search_path)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(res_s.returncode, 0, res_s.stderr + res_s.stdout)
+        hits = json.loads(res_s.stdout)
+        self.assertIn("docs/tiers.html#tier-6", hits["D3D11CreateDevice"])
+        self.assertIn("docs/tiers.html#tier-6", hits["CreateDXGIFactory1"])
 
 
 if __name__ == "__main__":

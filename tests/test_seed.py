@@ -1265,13 +1265,13 @@ class TiersReader(unittest.TestCase):
         # CLI accepts --tier 6 on both built samples (console and window) while refusing d3d11.dll on --tier 6.
         for sample_name in ("hello-console.exe", "hello-window.exe"):
             sample_exe = BUILD / sample_name
-            if sample_exe.is_file():
-                res = subprocess.run(
-                    [sys.executable, "-B", str(ROOT / "tools/check_imports.py"), str(sample_exe), "--tier", "6"],
-                    capture_output=True, text=True, timeout=30,
-                )
-                self.assertEqual(res.returncode, 0, f"{sample_name} failed --tier 6: {res.stderr}{res.stdout}")
-                self.assertEqual(res.stderr, "")
+            self.assertTrue(sample_exe.is_file(), f"missing built sample {sample_exe}")
+            res = subprocess.run(
+                [sys.executable, "-B", str(ROOT / "tools/check_imports.py"), str(sample_exe), "--tier", "6"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(res.returncode, 0, f"{sample_name} failed --tier 6: {res.stderr}{res.stdout}")
+            self.assertEqual(res.stderr, "")
         with tempfile.TemporaryDirectory() as td:
             bad_pe = Path(td) / "uses_d3d11.exe"
             bad_pe.write_bytes(d3d_pe)
