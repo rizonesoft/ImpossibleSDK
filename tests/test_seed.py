@@ -313,29 +313,64 @@ class TiersReader(unittest.TestCase):
 
     @staticmethod
     def _strip_c_comments(source):
-        return re.sub(r"//[^\n]*|/\*.*?\*/", " ", source, flags=re.S)
+        """Strip C // and /* */ comments while preserving string and character literals verbatim."""
+        out = []
+        i = 0
+        n = len(source)
+        while i < n:
+            ch = source[i]
+            if ch in ('"', "'"):
+                quote = ch
+                out.append(ch)
+                i += 1
+                while i < n:
+                    c = source[i]
+                    out.append(c)
+                    i += 1
+                    if c == "\\" and i < n:
+                        out.append(source[i])
+                        i += 1
+                    elif c == quote:
+                        break
+            elif ch == "/" and i + 1 < n and source[i + 1] == "/":
+                out.append(" ")
+                i += 2
+                while i < n and source[i] != "\n":
+                    i += 1
+            elif ch == "/" and i + 1 < n and source[i + 1] == "*":
+                out.append(" ")
+                i += 2
+                while i + 1 < n and not (source[i] == "*" and source[i + 1] == "/"):
+                    if source[i] == "\n":
+                        out.append("\n")
+                    i += 1
+                i += 2 if i + 1 < n else 1
+            else:
+                out.append(ch)
+                i += 1
+        return "".join(out)
 
     @staticmethod
     def _extract_call_args(text, open_paren_idx):
         """Extract top-level comma-separated argument strings starting at '(' and return (args, end_idx)."""
         depth = 0
-        in_str = False
+        quote = None
         esc = False
         args = []
         start = open_paren_idx + 1
         i = open_paren_idx
         while i < len(text):
             ch = text[i]
-            if in_str:
+            if quote is not None:
                 if esc:
                     esc = False
                 elif ch == "\\":
                     esc = True
-                elif ch == '"':
-                    in_str = False
+                elif ch == quote:
+                    quote = None
             else:
-                if ch == '"':
-                    in_str = True
+                if ch in ('"', "'"):
+                    quote = ch
                 elif ch == "(":
                     depth += 1
                 elif ch == ")":
@@ -370,9 +405,18 @@ class TiersReader(unittest.TestCase):
                     frame[name] = None
             scopes[-1][name] = dll
 
+        def invalidate_handle(name):
+            for frame in scopes:
+                if name in frame:
+                    frame[name] = None
+
         token_re = re.compile(
-            r'\{|\}'
-            r'|(?P<assign>\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:\([^)]*\)\s*)*LoadLibrary(?:W|A|ExW|ExA)\s*\()'
+            r'(?P<str>L?"(?:\\.|[^"\\])*")'
+            r"|(?P<chr>L?'(?:\\.|[^'\\])*')"
+            r'|\{|\}'
+            r'|(?P<assign_load>\b(?P<lvar>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:\([^)]*\)\s*)*LoadLibrary(?:W|A|ExW|ExA)\s*\()'
+            r'|(?P<assign_other>\b(?P<ovar>[A-Za-z_][A-Za-z0-9_]*)\s*=(?!=))'
+            r'|(?P<addr_of>&\s*(?P<avar>[A-Za-z_][A-Za-z0-9_]*)\b)'
             r'|(?P<load>\bLoadLibrary(?:W|A|ExW|ExA)\s*\()'
             r'|(?P<gpa>\bGetProcAddress\s*\()'
         )
@@ -382,15 +426,17 @@ class TiersReader(unittest.TestCase):
             if not m:
                 break
             tok = m.group(0)
-            if tok == "{":
+            if m.group("str") or m.group("chr"):
+                pos = m.end()
+            elif tok == "{":
                 scopes.append({})
                 pos = m.end()
             elif tok == "}":
                 if len(scopes) > 1:
                     scopes.pop()
                 pos = m.end()
-            elif m.group("assign"):
-                var = m.group(2)
+            elif m.group("assign_load"):
+                var = m.group("lvar")
                 args, end_pos = cls._extract_call_args(clean, m.end() - 1)
                 dll_m = re.fullmatch(r'L?"([^"]+)"', args[0]) if args else None
                 if not dll_m:
@@ -399,6 +445,12 @@ class TiersReader(unittest.TestCase):
                 loaded_dlls.append(dll)
                 bind_handle(var, dll)
                 pos = end_pos
+            elif m.group("assign_other"):
+                invalidate_handle(m.group("ovar"))
+                pos = m.end()
+            elif m.group("addr_of"):
+                invalidate_handle(m.group("avar"))
+                pos = m.end()
             elif m.group("load"):
                 args, end_pos = cls._extract_call_args(clean, m.end() - 1)
                 dll_m = re.fullmatch(r'L?"([^"]+)"', args[0]) if args else None
@@ -599,6 +651,27 @@ class TiersReader(unittest.TestCase):
         # Negative checkpoint 6: unbound handle fails scanner.
         with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
             self._scan_runtime_lookups('void *p = (void *)GetProcAddress(mystery, "DwmSetWindowAttribute");', "unbound.c")
+
+        # Negative checkpoint 7: reassigning a handle (or taking its address) invalidates its prior DLL binding.
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                'void f(HMODULE other) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); h = other; (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "reassign.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                'void f(void) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); take(&h); (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "addrof.c",
+            )
+
+        # Negative checkpoint 8: '//' or '/*' inside a C string literal never hides a subsequent GetProcAddress call.
+        url_loaded, url_pairs = self._scan_runtime_lookups(
+            'void f(void) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); log_message("https://example.org /* not a comment */", GetProcAddress(h, "DwmFlush")); }',
+            "url.c",
+        )
+        self.assertEqual(url_loaded, ["dwmapi.dll"])
+        self.assertIn(("dwmapi.dll", "DwmFlush"), url_pairs)
+        self.assertNotIn("DwmFlush", allowed_res.get("dwmapi.dll", set()))
 
     def test_malformed_tiers_json_fails_cleanly_in_cli_consumers(self):
         import shutil

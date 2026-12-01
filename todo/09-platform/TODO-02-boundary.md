@@ -160,7 +160,7 @@ Every caller that built the window by value or read `native` is updated in one s
 - [x] List `DwmSetWindowAttribute` in `resolved` of the Desktop tier in `abi/tiers.json`. Done when: the entry names its DLL, and a tier does not allow it as an import. Cheaper substitute: a comment in `src/window.c`.
 - [x] Add a test in `tests/test_seed.py` that finds every `GetProcAddress` and `LoadLibraryW` name in `src/*.c` and fails when it is not in `resolved`. Done when: adding an unlisted lookup to `src/window.c` fails the test. Cheaper substitute: reading by eye.
 - [x] Describe the three kinds in `abi/tiers.json`'s `about` field. Done when: `tools/site/build.py` shows the text. Cheaper substitute: a separate document.
-- [ ] Commit: `abi: functions, resolved and methods records`
+- [x] Commit: `abi: functions, resolved and methods records`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the lookup test fails when an unlisted `GetProcAddress` name is added to `src/window.c`.
 
