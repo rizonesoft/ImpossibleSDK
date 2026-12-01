@@ -174,6 +174,8 @@ Every caller that built the window by value or read `native` is updated in one s
 
 ## 6. Private-name import library
 
+> **Started:** 2026-12-01T15:48Z
+
 No system import library is linked. The SDK generates its own from `functions`, in which each function carries a private name such as `im$CreateFileW`, and only the Windows layer is compiled against that header.
 
 **Phase:** 7
@@ -186,8 +188,8 @@ No system import library is linked. The SDK generates its own from `functions`, 
 2. Link programs against it and drop the system libraries in `cmake/ImpossibleSDK.cmake`. Done when: every program builds.
 
 - [ ] Write `tools/gen_imports.py` that emits `im$Name==Name` entries for every `functions` record. Done when: the generated `.def` builds with the pinned `llvm-dlltool` and the import table of an object using it names `kernel32.dll` `ExitProcess`, as measured 2026-11-27. Cheaper substitute: a hand-written list.
-- [ ] Generate `src/im_private.h` that maps each Windows name to its private one for the Windows layer only. Done when: only the files of the Windows layer include it. Cheaper substitute: a global define.
-- [ ] Compile `src/*.c` against `src/im_private.h` and remove `kernel32 user32 gdi32 shell32 winmm ws2_32 bcrypt crypt32 dwmapi` from `target_link_libraries` in `cmake/ImpossibleSDK.cmake`. Done when: every sample and test program links. Cheaper substitute: keeping the libraries for the Windows layer. **Corrected 2026-12-01:** before dropping system libraries from `impossible_add_program`, migrate the remaining direct-Win32 test fixtures in `CMakeLists.txt` (`held-file`, `file-wait`, `test-transform`, `test-path`, `test-panels`, `test-resources`, `test-transition`, `test-shadow-material`, `test-text`, `control-shots`, `image-tests`, `bmp-tests`, `deflate-tests`, `gif-tests`, `ico-tests`, `inflate-tests`, `png-tests`, `write-tests`, `unicode-tests`, `anim-dump`, `layout-dump`, `ui-tests`) onto `impossible_add_test_program` or public SDK calls and update their test runner paths.
+- [ ] Generate `src/im_private.h` that maps each Windows name to its private one for the Windows layer only. Done when: only the files of the Windows layer include it. Cheaper substitute: a global define. **Corrected 2026-12-01:** generated into `${CMAKE_BINARY_DIR}/generated/im_private.h` (never committed in `src/`, preserving immutable SDK snapshots) and passed via per-source `-include` only to the Windows-facing translation units (`src/{start,console,text,file,window,host}.c`, `parts/cxx/threading.c`, and `libunwind/src/Unwind-seh.cpp`).
+- [ ] Compile `src/*.c` against `src/im_private.h` and remove `kernel32 user32 gdi32 shell32 winmm ws2_32 bcrypt crypt32 dwmapi` from `target_link_libraries` in `cmake/ImpossibleSDK.cmake`. Done when: every sample and test program links. Cheaper substitute: keeping the libraries for the Windows layer. **Corrected 2026-12-01:** before dropping system libraries from `impossible_add_program`, migrate the 17 remaining direct-Win32 test fixtures in `CMakeLists.txt` (`held-file`, `file-wait`, `test-transform`, `test-path`, `test-panels`, `test-resources`, `test-transition`, `test-shadow-material`, `test-text`, `control-shots`, `bmp-tests`, `deflate-tests`, `gif-tests`, `ico-tests`, `inflate-tests`, `png-tests`, `write-tests`) onto `impossible_add_test_program` and update their test runner paths (`anim-dump`, `layout-dump`, `image-tests`, `unicode-tests`, `ui-tests`, `selftest`, `reopen` stay on `impossible_add_program`).
 - [ ] Prove an object that calls plain `ExitProcess` fails to link against the private library in `tests/test_seed.py`. Done when: the diagnostic is an undefined symbol. Cheaper substitute: reading `llvm-nm`.
 - [ ] Regenerate the library and header when `abi/tiers.json` changes, with the dependency in `cmake/ImpossibleSDK.cmake`. Done when: adding a function rebuilds both. Cheaper substitute: committed generated files.
 - [ ] Commit: `cmake: private-name import library`
