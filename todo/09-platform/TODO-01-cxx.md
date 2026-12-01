@@ -91,6 +91,8 @@ The runtime is built here from pinned source, never a prebuilt archive, so that 
 
 **Test checkpoint:** `python3 tools/bootstrap.py --check` exits 0 and fails when the pinned hash in `toolchain.json` is changed.
 
+> **Started:** 2026-12-01T00:45Z
+
 ## 3. C library pieces the runtime needs
 
 libc++ and libc++abi call memory, string, math and allocation routines that no C runtime supplies here; the SDK's base supplies each one, once.
