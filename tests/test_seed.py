@@ -2014,6 +2014,181 @@ class TestBuildPathToolchain(unittest.TestCase):
             self.assertEqual(rc, 0, o + e)
             self.assertIn("im$ImProbeAddedFn", o)
 
+    def test_objects_json_reproducible_and_link_check_refuses_unrecorded_inputs(self):
+        import time
+
+        part = {p["name"]: p for p in bootstrap.components()}
+        exe_suf = ".exe" if os.name == "nt" else ""
+        llvm_bin = bootstrap.home(part["llvm-mingw"]) / "bin"
+        cc = llvm_bin / f"x86_64-w64-mingw32-clang{exe_suf}"
+        ar = llvm_bin / f"llvm-ar{exe_suf}"
+        cmake_exe = str(bootstrap.home(part["cmake"]) / part["cmake"]["probe"])
+        ninja_exe = str(bootstrap.home(part["ninja"]) / part["ninja"]["probe"])
+        clean_env = self._clean_cmake_env()
+
+        # Verify SDK's own build/objects.json exists and records app.rc.res + libim_win.a + SDK archives.
+        sdk_db_path = BUILD / "objects.json"
+        self.assertTrue(sdk_db_path.is_file(), f"missing {sdk_db_path}")
+        sdk_db = json.loads(sdk_db_path.read_text(encoding="utf-8"))
+        sdk_paths = {e["path"]: e for e in sdk_db["objects"]}
+        self.assertIn("generated/libim_win.a", sdk_paths)
+        self.assertEqual(sdk_paths["generated/libim_win.a"]["source"], "sdk/abi/tiers.json")
+        self.assertTrue(any(p.endswith("app.rc.res") for p in sdk_paths), "hello-window app.rc.res missing from objects.json")
+
+        def _cfg_and_build(src_dir, out_dir):
+            rc, o, e = TiersReader._run_kill_tree(
+                [cmake_exe, "-S", str(src_dir), "-B", str(out_dir), "-G", "Ninja",
+                 f"-DCMAKE_MAKE_PROGRAM={ninja_exe}",
+                 f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
+                 f"-DIMPOSSIBLE_LLVM={bootstrap.home(part['llvm-mingw'])}",
+                 f"-DIMPOSSIBLE_SDK_DIR={ROOT}",
+                 f"-DPython3_EXECUTABLE={sys.executable}",
+                 "-DCMAKE_BUILD_TYPE=Release",
+                 "-DCMAKE_C_FLAGS=", "-DCMAKE_CXX_FLAGS=", "-DCMAKE_EXE_LINKER_FLAGS=",
+                 "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG", "-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG"],
+                timeout=180, env=clean_env,
+            )
+            if rc != 0:
+                return rc, o + e
+            rc2, o2, e2 = TiersReader._run_kill_tree(
+                [cmake_exe, "--build", str(out_dir)], timeout=180, env=clean_env,
+            )
+            return rc2, o + e + o2 + e2
+
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            # 1) Two clean builds across different directories and different seconds produce byte-identical objects.json.
+            app1 = work / "app_one"
+            app2 = work / "app_two"
+            for adir in (app1, app2):
+                adir.mkdir()
+                (adir / "vendor.c").write_text("int vendor_add(int a, int b) { return a + b; }\n", encoding="utf-8")
+                (adir / "main.c").write_text(
+                    "#include <impossible/base.h>\n"
+                    "extern int vendor_add(int a, int b);\n"
+                    "int im_main(void) { return vendor_add(20, 22) == 42 ? 0 : 1; }\n",
+                    encoding="utf-8",
+                )
+                (adir / "CMakeLists.txt").write_text(
+                    "cmake_minimum_required(VERSION 4.0)\n"
+                    "project(ReproApp LANGUAGES C)\n"
+                    'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                    "add_library(vendor STATIC vendor.c)\n"
+                    "impossible_add_program(repro-win WINDOW TIER 1 SOURCES main.c)\n"
+                    "target_link_libraries(repro-win PRIVATE vendor)\n",
+                    encoding="utf-8",
+                )
+            out1 = work / "out_1"
+            out2 = work / "out_2"
+            rc1, log1 = _cfg_and_build(app1, out1)
+            self.assertEqual(rc1, 0, log1)
+            time.sleep(1.1)
+            rc2, log2 = _cfg_and_build(app2, out2)
+            self.assertEqual(rc2, 0, log2)
+            db1 = (out1 / "objects.json").read_bytes()
+            db2 = (out2 / "objects.json").read_bytes()
+            self.assertEqual(db1, db2, "objects.json differed across two clean builds in different seconds/directories")
+            db1_obj = json.loads(db1.decode("utf-8"))
+            db1_paths = {e["path"]: e for e in db1_obj["objects"]}
+            self.assertIn("libvendor.a", db1_paths)
+            self.assertTrue(any(p.endswith("app.rc.res") and e["source"] == "sdk/src/app.rc" for p, e in db1_paths.items()))
+            self.assertNotIn(str(work), db1.decode("utf-8"), "host directory leaked into objects.json")
+
+            # 2) Build a prebuilt .obj, regular .lib, and thin .a outside CMake.
+            pre_c = work / "prebuilt.c"
+            pre_c.write_text("int prebuilt_fn(void) { return 7; }\n", encoding="utf-8")
+            pre_obj = work / "prebuilt.obj"
+            pre_lib = work / "prebuilt.lib"
+            thin_a = work / "thin.a"
+            rc, o, e = TiersReader._run_kill_tree([str(cc), "-c", "-ffreestanding", str(pre_c), "-o", str(pre_obj)], timeout=60)
+            self.assertEqual(rc, 0, o + e)
+            rc, o, e = TiersReader._run_kill_tree([str(ar), "qc", str(pre_lib), str(pre_obj)], timeout=60)
+            self.assertEqual(rc, 0, o + e)
+            rc, o, e = TiersReader._run_kill_tree([str(ar), "qcT", str(thin_a), str(pre_obj)], timeout=60)
+            self.assertEqual(rc, 0, o + e)
+
+            # 3) Prebuilt .lib, direct .obj, -Wl,<file>, @rsp, and -l<name> each fail BEFORE the linker runs.
+            rsp_file = work / "extra.rsp"
+            rsp_file.write_text(f'"{pre_lib.as_posix()}"\n', encoding="utf-8")
+            refusal_cases = [
+                ("prebuilt_lib", f'target_link_libraries(bad-app PRIVATE "{pre_lib.as_posix()}")', "prebuilt.lib"),
+                ("prebuilt_obj", f'target_link_options(bad-app PRIVATE "{pre_obj.as_posix()}")', "prebuilt.obj"),
+                ("wl_prebuilt", f'target_link_options(bad-app PRIVATE "-Wl,{pre_lib.as_posix()}")', "prebuilt.lib"),
+                ("rsp_prebuilt", f'target_link_options(bad-app PRIVATE "@{rsp_file.as_posix()}")', "prebuilt.lib"),
+                ("dash_l", 'target_link_options(bad-app PRIVATE "-lkernel32")', "-lkernel32"),
+                ("split_dash_l", 'target_link_options(bad-app PRIVATE "-l" "kernel32")', "-l kernel32"),
+                ("dash_L", f'target_link_options(bad-app PRIVATE "-L{work.as_posix()}")', "-L"),
+                ("thin_archive", f'target_link_libraries(bad-app PRIVATE "{thin_a.as_posix()}")', "thin.a"),
+            ]
+            for label, extra_cmake, expect_sub in refusal_cases:
+                bad_app = work / f"bad_{label}"
+                bad_app.mkdir()
+                (bad_app / "main.c").write_text("int im_main(void) { return 0; }\n", encoding="utf-8")
+                (bad_app / "CMakeLists.txt").write_text(
+                    "cmake_minimum_required(VERSION 4.0)\n"
+                    f"project(Bad_{label} LANGUAGES C)\n"
+                    'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                    "impossible_add_program(bad-app CONSOLE TIER 0 SOURCES main.c)\n"
+                    f"{extra_cmake}\n",
+                    encoding="utf-8",
+                )
+                rc_b, log_b = _cfg_and_build(bad_app, work / f"out_bad_{label}")
+                self.assertNotEqual(rc_b, 0, f"{label}: expected link_check failure")
+                self.assertIn("link_check:", log_b, f"{label}: expected link_check diagnostic, got:\n{log_b}")
+                self.assertIn(expect_sub, log_b, f"{label}: missing {expect_sub!r} in:\n{log_b}")
+
+            # 4) A shipping target that clears RULE_LAUNCH_LINK fails at configure time.
+            bypass_app = work / "bad_bypass"
+            bypass_app.mkdir()
+            (bypass_app / "main.c").write_text("int im_main(void) { return 0; }\n", encoding="utf-8")
+            (bypass_app / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(BadBypass LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(bad-app CONSOLE TIER 0 SOURCES main.c)\n"
+                'set_target_properties(bad-app PROPERTIES RULE_LAUNCH_LINK "")\n'
+                f'target_link_libraries(bad-app PRIVATE "{pre_lib.as_posix()}")\n',
+                encoding="utf-8",
+            )
+            rc_by, log_by = _cfg_and_build(bypass_app, work / "out_bad_bypass")
+            self.assertNotEqual(rc_by, 0, "clearing RULE_LAUNCH_LINK on a shipping target must fail configure")
+            self.assertIn("RULE_LAUNCH_LINK", log_by)
+
+            # 5) Tampering with a recorded archive on disk fails link_check with sha256 mismatch,
+            #    while a recorded source-built archive + objects passed through @ok.rsp links cleanly.
+            ok_rsp = work / "ok.rsp"
+            vendor_a = out1 / "libvendor.a"
+            main_obj = out1 / "CMakeFiles" / "repro-win.dir" / "main.c.obj"
+            sdk_a = out1 / "libImpossibleSDK.a"
+            win_a = out1 / "generated" / "libim_win.a"
+            ok_rsp.write_text(
+                "\n".join(f'"{p.as_posix()}"' for p in (main_obj, vendor_a, sdk_a, win_a)) + "\n",
+                encoding="utf-8",
+            )
+            link_check_py = str(ROOT / "tools" / "link_check.py")
+            rsp_exe = work / "ok_from_rsp.exe"
+            rc_ok, o_ok, e_ok = TiersReader._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "link",
+                 "--objects-dir", str(out1 / ".objects"), "--db", str(out1 / "objects.json"),
+                 "--build-dir", str(out1), "--",
+                 str(cc), "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
+                 f"@{ok_rsp}", "-o", str(rsp_exe)],
+                timeout=60,
+            )
+            self.assertEqual(rc_ok, 0, o_ok + e_ok)
+            self.assertTrue(rsp_exe.is_file())
+            vendor_a.write_bytes(vendor_a.read_bytes() + b"\0")
+            rc_tamper, o_t, e_t = TiersReader._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "link",
+                 "--objects-dir", str(out1 / ".objects"), "--db", str(out1 / "objects.json"),
+                 "--build-dir", str(out1), "--",
+                 str(cc), "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
+                 f"@{ok_rsp}", "-o", str(work / "tampered.exe")],
+                timeout=60,
+            )
+            self.assertNotEqual(rc_tamper, 0, "tampered archive must fail sha256 check")
+            self.assertIn("sha256 mismatch", o_t + e_t)
+
 
 
 if __name__ == "__main__":

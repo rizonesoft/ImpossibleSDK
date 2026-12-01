@@ -20,6 +20,68 @@ set(CMAKE_C_STANDARD_LIBRARIES "")
 set(CMAKE_CXX_STANDARD_LIBRARIES "")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
+# Zero COFF TimeDateStamp in every compiled object (SDK, app, and source-built third-party libraries)
+# so objects.json is reproducible across builds in different seconds.
+add_compile_options($<$<OR:$<COMPILE_LANGUAGE:C>,$<COMPILE_LANGUAGE:CXX>,$<COMPILE_LANGUAGE:ASM>>:-mno-incremental-linker-compatible>)
+
+set(_im_objects_dir "${CMAKE_BINARY_DIR}/.objects")
+set(_im_objects_db "${CMAKE_BINARY_DIR}/objects.json")
+set(_im_rt_launch_arg "")
+if(IMPOSSIBLE_LLVM_RUNTIMES)
+    set(_im_rt_launch_arg " --runtimes-dir \"${IMPOSSIBLE_LLVM_RUNTIMES}\"")
+elseif(EXISTS "${IMPOSSIBLE_SDK_DIR}/build/llvm-runtimes/libcxx/include")
+    set(_im_rt_launch_arg " --runtimes-dir \"${IMPOSSIBLE_SDK_DIR}/build/llvm-runtimes\"")
+endif()
+set(_im_launch_compile "\"${Python3_EXECUTABLE}\" -B \"${IMPOSSIBLE_SDK_DIR}/tools/link_check.py\" compile --objects-dir \"${_im_objects_dir}\" --db \"${_im_objects_db}\" --build-dir \"${CMAKE_BINARY_DIR}\" --source-dir \"${CMAKE_SOURCE_DIR}\" --sdk-dir \"${IMPOSSIBLE_SDK_DIR}\"${_im_rt_launch_arg} --")
+set(_im_launch_link "\"${Python3_EXECUTABLE}\" -B \"${IMPOSSIBLE_SDK_DIR}/tools/link_check.py\" link --objects-dir \"${_im_objects_dir}\" --db \"${_im_objects_db}\" --build-dir \"${CMAKE_BINARY_DIR}\" --source-dir \"${CMAKE_SOURCE_DIR}\" --sdk-dir \"${IMPOSSIBLE_SDK_DIR}\"${_im_rt_launch_arg} --")
+
+function(_impossible_enforce_shipping_gates)
+    get_property(_want_compile GLOBAL PROPERTY IMPOSSIBLE_EXPECTED_LAUNCH_COMPILE)
+    get_property(_want_link GLOBAL PROPERTY IMPOSSIBLE_EXPECTED_LAUNCH_LINK)
+    get_property(_glob_compile GLOBAL PROPERTY RULE_LAUNCH_COMPILE)
+    get_property(_glob_link GLOBAL PROPERTY RULE_LAUNCH_LINK)
+    if(NOT _glob_compile STREQUAL _want_compile)
+        message(FATAL_ERROR "Impossible SDK: global RULE_LAUNCH_COMPILE may not be overridden")
+    endif()
+    if(NOT _glob_link STREQUAL _want_link)
+        message(FATAL_ERROR "Impossible SDK: global RULE_LAUNCH_LINK may not be overridden")
+    endif()
+    get_property(_shipping GLOBAL PROPERTY IMPOSSIBLE_SHIPPING_TARGETS)
+    foreach(_tgt IN LISTS _shipping)
+        get_target_property(_tgt_ll "${_tgt}" RULE_LAUNCH_LINK)
+        if(_tgt_ll AND NOT _tgt_ll STREQUAL _want_link)
+            message(FATAL_ERROR "${_tgt}: shipping targets may not override RULE_LAUNCH_LINK")
+        endif()
+        if(DEFINED _tgt_ll AND "${_tgt_ll}" STREQUAL "")
+            message(FATAL_ERROR "${_tgt}: shipping targets may not clear RULE_LAUNCH_LINK")
+        endif()
+        get_target_property(_tgt_lc "${_tgt}" RULE_LAUNCH_COMPILE)
+        if(_tgt_lc AND NOT _tgt_lc STREQUAL _want_compile)
+            message(FATAL_ERROR "${_tgt}: shipping targets may not override RULE_LAUNCH_COMPILE")
+        endif()
+        if(DEFINED _tgt_lc AND "${_tgt_lc}" STREQUAL "")
+            message(FATAL_ERROR "${_tgt}: shipping targets may not clear RULE_LAUNCH_COMPILE")
+        endif()
+        get_target_property(_tgt_dir "${_tgt}" SOURCE_DIR)
+        get_property(_dir_ll DIRECTORY "${_tgt_dir}" PROPERTY RULE_LAUNCH_LINK SET)
+        if(_dir_ll)
+            get_property(_dir_ll_val DIRECTORY "${_tgt_dir}" PROPERTY RULE_LAUNCH_LINK)
+            if(NOT _dir_ll_val STREQUAL _want_link)
+                message(FATAL_ERROR "${_tgt}: directory ${_tgt_dir} may not override RULE_LAUNCH_LINK for shipping targets")
+            endif()
+        endif()
+    endforeach()
+endfunction()
+
+get_property(_im_in_try GLOBAL PROPERTY IN_TRY_COMPILE)
+if(NOT _im_in_try)
+    set_property(GLOBAL PROPERTY IMPOSSIBLE_EXPECTED_LAUNCH_COMPILE "${_im_launch_compile}")
+    set_property(GLOBAL PROPERTY IMPOSSIBLE_EXPECTED_LAUNCH_LINK "${_im_launch_link}")
+    set_property(GLOBAL PROPERTY RULE_LAUNCH_COMPILE "${_im_launch_compile}")
+    set_property(GLOBAL PROPERTY RULE_LAUNCH_LINK "${_im_launch_link}")
+    cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _impossible_enforce_shipping_gates)
+endif()
+
 function(_impossible_compile target)
     set_target_properties(${target} PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS ON)
     target_compile_definitions(${target} PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00)
@@ -40,10 +102,19 @@ if(NOT TARGET ImpossibleWinImports)
             --lib "${_im_win_lib}"
             --dlltool "${IMPOSSIBLE_PINNED_DLLTOOL}"
             --ar "${IMPOSSIBLE_PINNED_AR}"
+        COMMAND Python3::Interpreter -B "${IMPOSSIBLE_SDK_DIR}/tools/link_check.py" record-generated
+            --objects-dir "${_im_objects_dir}"
+            --db "${_im_objects_db}"
+            --build-dir "${CMAKE_BINARY_DIR}"
+            --source-dir "${CMAKE_SOURCE_DIR}"
+            --sdk-dir "${IMPOSSIBLE_SDK_DIR}"
+            --source "sdk/abi/tiers.json"
+            --output "${_im_win_lib}"
         DEPENDS
             "${IMPOSSIBLE_SDK_DIR}/abi/tiers.json"
             "${IMPOSSIBLE_SDK_DIR}/tools/gen_imports.py"
             "${IMPOSSIBLE_SDK_DIR}/tools/tiers.py"
+            "${IMPOSSIBLE_SDK_DIR}/tools/link_check.py"
         COMMENT "Generating private Windows import library and header"
         VERBATIM
     )
@@ -328,7 +399,9 @@ function(_impossible_configure_program name is_test)
     target_link_options(${name} PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,${subsystem}
         -Wl,--gc-sections -Wl,--no-insert-timestamp -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va -s)
     if(is_test)
-        set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test")
+        set_target_properties(${name} PROPERTIES
+            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test"
+            RULE_LAUNCH_LINK "")
         target_link_options(${name} PRIVATE -Wl,--undefined=im_test_build_marker)
         # Retire any unmarked legacy executable left at the build root by an earlier revision.
         # Use lstat/unlink via Python so unreadable files and broken links are removed or fail closed.
@@ -350,6 +423,8 @@ function(_impossible_configure_program name is_test)
         endforeach()
         add_custom_command(TARGET ${name} POST_BUILD VERBATIM
             COMMAND "${CMAKE_COMMAND}" -E rm -f "${CMAKE_BINARY_DIR}/${name}$<TARGET_FILE_SUFFIX:${name}>")
+    else()
+        set_property(GLOBAL APPEND PROPERTY IMPOSSIBLE_SHIPPING_TARGETS "${name}")
     endif()
     set(_im_sys_libs "")
     if(is_test)

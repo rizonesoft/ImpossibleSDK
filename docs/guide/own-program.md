@@ -30,6 +30,10 @@ Add `CXX` to `impossible_add_program` to build a C++23 program (including `.cppm
 
 An app may keep a separate MSVC build (for example in its own `build/msvc/` folder or IDE preset) for its own developer tools, tests, or debugging, but the MSVC build never ships. Shipping targets require `cmake/toolchain.cmake` and the pinned `llvm-mingw` toolchain (including `x86_64-w64-mingw32-clang++`, `llvm-dlltool`, and its verified compiler libraries), link only the SDK's generated private-name import library (`generated/libim_win.a`, never system import libraries), and `tools/app_build.py` builds and outputs only the SDK toolchain target (default `<program>/build/<host>/<target>.exe`), ignoring any sibling MSVC build and refusing any `.imtest`-marked test-only PE executable in its output tree regardless of filename.
 
+## Third-party libraries
+
+Build every third-party library from source inside the same CMake build (for example with `add_library(mylib STATIC ...)` linked by your shipping target), using the pinned toolchain just like the app itself. Prebuilt vendor archives (`.lib` or `.a`), prebuilt objects (`.obj` or `.o`), thin archives, and external `-l`/`-L` library searches are refused before the linker runs by `tools/link_check.py`, because every object linked into a shipping program must be compiled in the current build and recorded with its source and SHA-256 in `build/<host>/objects.json` so opaque binaries cannot smuggle unlisted Windows imports or bypass the SDK boundary.
+
 ## How do you start one?
 
 `new_app.py` makes the repository: the two files, an engine with its own tests, `sdk.json` with the commit of the SDK, and `app.json`.
