@@ -244,7 +244,7 @@ One executable draws a canvas on the GPU and, through its ordinary start-up path
 - [ ] Make the case where it loads but a required export is missing, in the same hook. Done when: the sample starts and draws on the CPU. Cheaper substitute: a fake DLL.
 - [ ] Make the case where device creation fails because no adapter offers the required feature level, in the same hook. Done when: the sample starts and draws on the CPU. Cheaper substitute: forcing an error code later in the call.
 - [ ] Assert all three in `tests/test_gpu.py` by the sample's printed path and by the canvas bytes. Done when: the canvas equals the CPU canvas in each case and the test fails when the CPU path is removed. Cheaper substitute: checking the exit code.
-- [ ] Reconcile `docs/gpu-workloads.md` Workload 2 against the compiled `samples/gpu/main.c` and `src/gpu/*.c` call sites, dropping any method neither workload calls. Done when: every Workload 2 row cites a real compiled call site in `samples/gpu/` or `src/gpu/`. Cheaper substitute: leaving §2's planned call sites unverified.
+- [ ] Reconcile `docs/gpu-workloads.md` (both the Shared textured-quad pipeline table and the Workload 2 table) against the compiled `samples/gpu/main.c` and `src/gpu/*.c` call sites, dropping any method neither workload calls while preserving Recto ownership in the union. Done when: every Shared pipeline and Workload 2 row cites a real compiled call site in `samples/gpu/` or `src/gpu/`. Cheaper substitute: leaving §2's planned call sites unverified.
 - [ ] Commit: `samples: the GPU proof sample`
 
 **Test checkpoint:** `python3 tests/test_gpu.py` exits 0 and fails when `samples/gpu/main.c` has no CPU path.

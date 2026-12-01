@@ -39,67 +39,67 @@ Both workloads draw uploaded `ID3D11Texture2D` surfaces onto the `im_window` swa
 
 | Interface | Method | Source | Why |
 | --- | --- | --- | --- |
-| ID3D11Device | CreateBlendState | src/gpu/resources.c (TODO-03-gpu.md:180) | Alpha-blend tiles/layers |
-| ID3D11Device | CreateBuffer | src/gpu/resources.c (TODO-03-gpu.md:178) | Vertex/index/const buffers |
-| ID3D11Device | CreateInputLayout | src/gpu/resources.c (TODO-03-gpu.md:179) | Quad vertex input layout |
-| ID3D11Device | CreatePixelShader | src/gpu/resources.c (TODO-03-gpu.md:179) | Load compiled PS bytecode |
-| ID3D11Device | CreateRasterizerState | src/gpu/resources.c (TODO-03-gpu.md:180) | Scissor-clipped quad state |
-| ID3D11Device | CreateSamplerState | src/gpu/resources.c (TODO-03-gpu.md:180) | Bilinear tile/layer filter |
-| ID3D11Device | CreateShaderResourceView | src/gpu/resources.c (TODO-03-gpu.md:178) | Sample 2D tile/layer tex |
-| ID3D11Device | CreateVertexShader | src/gpu/resources.c (TODO-03-gpu.md:179) | Load compiled VS bytecode |
-| ID3D11DeviceContext | ClearRenderTargetView | src/gpu/draw.c (TODO-03-gpu.md:177) | Clear window/layer canvas |
-| ID3D11DeviceContext | DrawIndexed | src/gpu/draw.c (TODO-03-gpu.md:180) | Draw indexed tile/layer |
-| ID3D11DeviceContext | IASetIndexBuffer | src/gpu/draw.c (TODO-03-gpu.md:178) | Bind quad index buffer |
-| ID3D11DeviceContext | IASetInputLayout | src/gpu/draw.c (TODO-03-gpu.md:180) | Bind quad input layout |
-| ID3D11DeviceContext | IASetPrimitiveTopology | src/gpu/draw.c (TODO-03-gpu.md:180) | Select triangle list |
-| ID3D11DeviceContext | IASetVertexBuffers | src/gpu/draw.c (TODO-03-gpu.md:178) | Bind quad vertex buffer |
-| ID3D11DeviceContext | OMSetBlendState | src/gpu/draw.c (TODO-03-gpu.md:180) | Set alpha blend state |
-| ID3D11DeviceContext | OMSetRenderTargets | src/gpu/draw.c (TODO-03-gpu.md:177) | Bind canvas render target |
-| ID3D11DeviceContext | PSSetConstantBuffers | src/gpu/draw.c (TODO-03-gpu.md:178) | Pass opacity/tint params |
-| ID3D11DeviceContext | PSSetSamplers | src/gpu/draw.c (TODO-03-gpu.md:180) | Bind texture sampler |
-| ID3D11DeviceContext | PSSetShader | src/gpu/draw.c (TODO-03-gpu.md:179) | Bind pixel shader |
-| ID3D11DeviceContext | PSSetShaderResources | src/gpu/draw.c (TODO-03-gpu.md:180) | Bind tile/layer SRV |
-| ID3D11DeviceContext | RSSetScissorRects | src/gpu/draw.c (TODO-03-gpu.md:180) | Clip to viewport/dirty rect |
-| ID3D11DeviceContext | RSSetState | src/gpu/draw.c (TODO-03-gpu.md:180) | Bind rasterizer state |
-| ID3D11DeviceContext | RSSetViewports | src/gpu/draw.c (TODO-03-gpu.md:181) | Set physical pixel viewport |
-| ID3D11DeviceContext | UpdateSubresource | src/gpu/resources.c (TODO-03-gpu.md:178) | Upload buffer/texture data |
-| ID3D11DeviceContext | VSSetConstantBuffers | src/gpu/draw.c (TODO-03-gpu.md:178) | Pass quad transform matrix |
-| ID3D11DeviceContext | VSSetShader | src/gpu/draw.c (TODO-03-gpu.md:179) | Bind vertex shader |
-| ID3D11BlendState | Release | src/gpu/resources.c (TODO-03-gpu.md:201) | Release blend state |
-| ID3D11Buffer | Release | src/gpu/resources.c (TODO-03-gpu.md:201) | Release GPU buffer |
-| ID3D11InputLayout | Release | src/gpu/resources.c (TODO-03-gpu.md:201) | Release input layout |
-| ID3D11PixelShader | Release | src/gpu/resources.c (TODO-03-gpu.md:201) | Release pixel shader |
-| ID3D11RasterizerState | Release | src/gpu/resources.c (TODO-03-gpu.md:201) | Release rasterizer state |
-| ID3D11SamplerState | Release | src/gpu/resources.c (TODO-03-gpu.md:201) | Release sampler state |
-| ID3D11ShaderResourceView | Release | src/gpu/resources.c (TODO-03-gpu.md:201) | Release texture SRV |
-| ID3D11VertexShader | Release | src/gpu/resources.c (TODO-03-gpu.md:201) | Release vertex shader |
+| ID3D11Device | CreateBlendState | src/gpu/resources.c (TODO-03-gpu.md:182) | Alpha-blend tiles/layers |
+| ID3D11Device | CreateBuffer | src/gpu/resources.c (TODO-03-gpu.md:180) | Vertex/index/const buffers |
+| ID3D11Device | CreateInputLayout | src/gpu/resources.c (TODO-03-gpu.md:181) | Quad vertex input layout |
+| ID3D11Device | CreatePixelShader | src/gpu/resources.c (TODO-03-gpu.md:181) | Load compiled PS bytecode |
+| ID3D11Device | CreateRasterizerState | src/gpu/resources.c (TODO-03-gpu.md:182) | Scissor-clipped quad state |
+| ID3D11Device | CreateSamplerState | src/gpu/resources.c (TODO-03-gpu.md:182) | Bilinear tile/layer filter |
+| ID3D11Device | CreateShaderResourceView | src/gpu/resources.c (TODO-03-gpu.md:180) | Sample 2D tile/layer tex |
+| ID3D11Device | CreateVertexShader | src/gpu/resources.c (TODO-03-gpu.md:181) | Load compiled VS bytecode |
+| ID3D11DeviceContext | ClearRenderTargetView | src/gpu/draw.c (TODO-03-gpu.md:179) | Clear window/layer canvas |
+| ID3D11DeviceContext | DrawIndexed | src/gpu/draw.c (TODO-03-gpu.md:182) | Draw indexed tile/layer |
+| ID3D11DeviceContext | IASetIndexBuffer | src/gpu/draw.c (TODO-03-gpu.md:180) | Bind quad index buffer |
+| ID3D11DeviceContext | IASetInputLayout | src/gpu/draw.c (TODO-03-gpu.md:182) | Bind quad input layout |
+| ID3D11DeviceContext | IASetPrimitiveTopology | src/gpu/draw.c (TODO-03-gpu.md:182) | Select triangle list |
+| ID3D11DeviceContext | IASetVertexBuffers | src/gpu/draw.c (TODO-03-gpu.md:180) | Bind quad vertex buffer |
+| ID3D11DeviceContext | OMSetBlendState | src/gpu/draw.c (TODO-03-gpu.md:182) | Set alpha blend state |
+| ID3D11DeviceContext | OMSetRenderTargets | src/gpu/draw.c (TODO-03-gpu.md:179) | Bind canvas render target |
+| ID3D11DeviceContext | PSSetConstantBuffers | src/gpu/draw.c (TODO-03-gpu.md:180) | Pass opacity/tint params |
+| ID3D11DeviceContext | PSSetSamplers | src/gpu/draw.c (TODO-03-gpu.md:182) | Bind texture sampler |
+| ID3D11DeviceContext | PSSetShader | src/gpu/draw.c (TODO-03-gpu.md:181) | Bind pixel shader |
+| ID3D11DeviceContext | PSSetShaderResources | src/gpu/draw.c (TODO-03-gpu.md:182) | Bind tile/layer SRV |
+| ID3D11DeviceContext | RSSetScissorRects | src/gpu/draw.c (TODO-03-gpu.md:182) | Clip to viewport/dirty rect |
+| ID3D11DeviceContext | RSSetState | src/gpu/draw.c (TODO-03-gpu.md:182) | Bind rasterizer state |
+| ID3D11DeviceContext | RSSetViewports | src/gpu/draw.c (TODO-03-gpu.md:183) | Set physical pixel viewport |
+| ID3D11DeviceContext | UpdateSubresource | src/gpu/resources.c (TODO-03-gpu.md:180) | Upload buffer/texture data |
+| ID3D11DeviceContext | VSSetConstantBuffers | src/gpu/draw.c (TODO-03-gpu.md:180) | Pass quad transform matrix |
+| ID3D11DeviceContext | VSSetShader | src/gpu/draw.c (TODO-03-gpu.md:181) | Bind vertex shader |
+| ID3D11BlendState | Release | src/gpu/resources.c (TODO-03-gpu.md:203) | Release blend state |
+| ID3D11Buffer | Release | src/gpu/resources.c (TODO-03-gpu.md:203) | Release GPU buffer |
+| ID3D11InputLayout | Release | src/gpu/resources.c (TODO-03-gpu.md:203) | Release input layout |
+| ID3D11PixelShader | Release | src/gpu/resources.c (TODO-03-gpu.md:203) | Release pixel shader |
+| ID3D11RasterizerState | Release | src/gpu/resources.c (TODO-03-gpu.md:203) | Release rasterizer state |
+| ID3D11SamplerState | Release | src/gpu/resources.c (TODO-03-gpu.md:203) | Release sampler state |
+| ID3D11ShaderResourceView | Release | src/gpu/resources.c (TODO-03-gpu.md:203) | Release texture SRV |
+| ID3D11VertexShader | Release | src/gpu/resources.c (TODO-03-gpu.md:203) | Release vertex shader |
 
 ## Workload 2: Layered canvas sample
 
-Target sample: `samples/gpu/main.c` and the Windows half of `gpu` (`src/gpu/device.c`, `src/gpu/resources.c`, `src/gpu/draw.c`), shaped like Isotone's layered canvas (`docs/specs/2026-11-27-sdk-as-platform-design.md:89` and `todo/09-platform/TODO-03-gpu.md` §6 to §10). §9 reconciles this table against the compiled sample and backend.
+Target sample: `samples/gpu/main.c` and the Windows half of `gpu` (`src/gpu/device.c`, `src/gpu/resources.c`, `src/gpu/draw.c`), shaped like Isotone's layered canvas (`docs/specs/2026-11-27-sdk-as-platform-design.md:89` and `todo/09-platform/TODO-03-gpu.md` §6 to §10). §9 reconciles both this table and the shared textured-quad pipeline table against the compiled sample and backend.
 
 | Interface | Method | Source | Why |
 | --- | --- | --- | --- |
-| ID3D11Device | CreateRenderTargetView | src/gpu/device.c (TODO-03-gpu.md:177) | Backbuffer and layer RTV |
-| ID3D11Device | CreateTexture2D | src/gpu/resources.c (TODO-03-gpu.md:178) | Layer and staging textures |
-| ID3D11Device | GetDeviceRemovedReason | src/gpu/device.c (TODO-03-gpu.md:199) | Map loss to IM_GPU_LOST |
-| ID3D11Device | QueryInterface | src/gpu/device.c (TODO-03-gpu.md:177) | Obtain IDXGIDevice |
-| ID3D11Device | Release | src/gpu/device.c (TODO-03-gpu.md:201) | Cleanup on recreate/close |
-| ID3D11DeviceContext | ClearState | src/gpu/device.c (TODO-03-gpu.md:181) | Unbind before ResizeBuffers |
-| ID3D11DeviceContext | CopyResource | src/gpu/draw.c (TODO-03-gpu.md:177) | Copy frame to staging tex |
-| ID3D11DeviceContext | Map | src/gpu/resources.c (TODO-03-gpu.md:178) | Read back staging pixels |
-| ID3D11DeviceContext | Unmap | src/gpu/resources.c (TODO-03-gpu.md:178) | End staging texture map |
-| ID3D11DeviceContext | Release | src/gpu/device.c (TODO-03-gpu.md:201) | Cleanup on recreate/close |
-| ID3D11RenderTargetView | Release | src/gpu/device.c (TODO-03-gpu.md:181) | Release RTV on resize |
-| ID3D11Texture2D | Release | src/gpu/resources.c (TODO-03-gpu.md:201) | Release 2D texture |
-| IDXGIDevice | GetAdapter | src/gpu/device.c (TODO-03-gpu.md:177) | Derive IDXGIAdapter |
-| IDXGIDevice | Release | src/gpu/device.c (TODO-03-gpu.md:177) | Release DXGI device |
-| IDXGIAdapter | GetParent | src/gpu/device.c (TODO-03-gpu.md:177) | Derive IDXGIFactory2 |
-| IDXGIAdapter | Release | src/gpu/device.c (TODO-03-gpu.md:177) | Release DXGI adapter |
-| IDXGIFactory2 | CreateSwapChainForHwnd | src/gpu/device.c (TODO-03-gpu.md:177) | Create window swap chain |
-| IDXGIFactory2 | MakeWindowAssociation | src/gpu/device.c (TODO-03-gpu.md:177) | Disable Alt+Enter hijack |
-| IDXGIFactory2 | Release | src/gpu/device.c (TODO-03-gpu.md:177) | Release DXGI factory |
-| IDXGISwapChain1 | GetBuffer | src/gpu/device.c (TODO-03-gpu.md:177) | Acquire backbuffer texture |
-| IDXGISwapChain1 | Present | src/gpu/draw.c (TODO-03-gpu.md:180) | Present canvas frame |
-| IDXGISwapChain1 | ResizeBuffers | src/gpu/device.c (TODO-03-gpu.md:181) | Resize swap chain |
-| IDXGISwapChain1 | Release | src/gpu/device.c (TODO-03-gpu.md:201) | Release swap chain |
+| ID3D11Device | CreateRenderTargetView | src/gpu/device.c (TODO-03-gpu.md:179) | Backbuffer and layer RTV |
+| ID3D11Device | CreateTexture2D | src/gpu/resources.c (TODO-03-gpu.md:180) | Layer and staging textures |
+| ID3D11Device | GetDeviceRemovedReason | src/gpu/device.c (TODO-03-gpu.md:201) | Map loss to IM_GPU_LOST |
+| ID3D11Device | QueryInterface | src/gpu/device.c (TODO-03-gpu.md:179) | Obtain IDXGIDevice |
+| ID3D11Device | Release | src/gpu/device.c (TODO-03-gpu.md:203) | Cleanup on recreate/close |
+| ID3D11DeviceContext | ClearState | src/gpu/device.c (TODO-03-gpu.md:183) | Unbind before ResizeBuffers |
+| ID3D11DeviceContext | CopyResource | src/gpu/draw.c (TODO-03-gpu.md:179) | Copy frame to staging tex |
+| ID3D11DeviceContext | Map | src/gpu/resources.c (TODO-03-gpu.md:180) | Read back staging pixels |
+| ID3D11DeviceContext | Unmap | src/gpu/resources.c (TODO-03-gpu.md:180) | End staging texture map |
+| ID3D11DeviceContext | Release | src/gpu/device.c (TODO-03-gpu.md:203) | Cleanup on recreate/close |
+| ID3D11RenderTargetView | Release | src/gpu/device.c (TODO-03-gpu.md:183) | Release RTV on resize |
+| ID3D11Texture2D | Release | src/gpu/resources.c (TODO-03-gpu.md:203) | Release 2D texture |
+| IDXGIDevice | GetAdapter | src/gpu/device.c (TODO-03-gpu.md:179) | Derive IDXGIAdapter |
+| IDXGIDevice | Release | src/gpu/device.c (TODO-03-gpu.md:179) | Release DXGI device |
+| IDXGIAdapter | GetParent | src/gpu/device.c (TODO-03-gpu.md:179) | Derive IDXGIFactory2 |
+| IDXGIAdapter | Release | src/gpu/device.c (TODO-03-gpu.md:179) | Release DXGI adapter |
+| IDXGIFactory2 | CreateSwapChainForHwnd | src/gpu/device.c (TODO-03-gpu.md:179) | Create window swap chain |
+| IDXGIFactory2 | MakeWindowAssociation | src/gpu/device.c (TODO-03-gpu.md:179) | Disable Alt+Enter hijack |
+| IDXGIFactory2 | Release | src/gpu/device.c (TODO-03-gpu.md:179) | Release DXGI factory |
+| IDXGISwapChain1 | GetBuffer | src/gpu/device.c (TODO-03-gpu.md:179) | Acquire backbuffer texture |
+| IDXGISwapChain1 | Present | src/gpu/draw.c (TODO-03-gpu.md:182) | Present canvas frame |
+| IDXGISwapChain1 | ResizeBuffers | src/gpu/device.c (TODO-03-gpu.md:183) | Resize swap chain |
+| IDXGISwapChain1 | Release | src/gpu/device.c (TODO-03-gpu.md:203) | Release swap chain |
