@@ -266,7 +266,7 @@ Sections: 48 | Checklist items: 253
 | [ ]    | D09 T02 §14 | Planted cases and accepted controls        | windows-host                  | 9     |
 | [ ]    | D09 T02 §15 | Boundary checks on the site                | none                          | 4     |
 | [x]    | D09 T03 §1  | The GPU tier entry in the tier list        | windows-host                  | 6     |
-| [ ]    | D09 T03 §2  | Method list set by the two workloads       | none                          | 5     |
+| [x]    | D09 T03 §2  | Method list set by the two workloads       | none                          | 5     |
 | [ ]    | D09 T03 §3  | Shader bytecode format and its compiler    | windows-host                  | 5     |
 | [ ]    | D09 T03 §4  | Generated header of the listed methods     | windows-host                  | 4     |
 | [ ]    | D09 T03 §5  | The `gpu` part and its run-time loading    | windows-host                  | 5     |
@@ -299,6 +299,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 31/237 verified sections, 29 ready to run now.
+Progress: 32/237 verified sections, 28 ready to run now.
 
 Checklist: 170/1801 items completed (includes Commit items).

@@ -37,7 +37,7 @@ title: "TODO-03 -- The GPU Tier"
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | The GPU tier entry in the tier list | D09 T02 §5 | [x] |
-| 2 | §2 | Method list set by the two workloads | §1 | [ ] |
+| 2 | §2 | Method list set by the two workloads | §1 | [x] |
 | 3 | §3 | Shader bytecode format and its compiler | §1 | [ ] |
 | 4 | §4 | Generated header of the listed methods | §2, D09 T02 §6 | [ ] |
 | 5 | §5 | The `gpu` part and its run-time loading | §4, D09 T02 §8 | [ ] |
@@ -100,6 +100,9 @@ The exact method list is the union of what two workloads need and nothing more: 
 - [x] Commit: `abi: the GPU tier's method list`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the workload test fails when `methods` lists a method no workload calls.
+
+> **Verified:** 2026-12-01 | §2 | 769062035e80f805aa0cb4c81e83eedf2655bb0d
+> **Review:** `docs/reviews/d09-t03-s2.json`
 
 ## 3. Shader bytecode format and its compiler
 
