@@ -189,8 +189,12 @@ def main():
                    "tests.test_shaders"],
                   cwd=SDK, check=True, timeout=600)
     sdk = SDK if folder == SDK else app_build.sdk_at(app_build.pinned(folder))  # what the program was built with
+    wslenv = "IMPOSSIBLE_BUILD:IMPOSSIBLE_SDK_DIR:PYTHONDONTWRITEBYTECODE"
     env = {**os.environ, "IMPOSSIBLE_BUILD": there(folder / "build/linux"), "IMPOSSIBLE_SDK_DIR": there(sdk),
-           "PYTHONDONTWRITEBYTECODE": "1", "WSLENV": "IMPOSSIBLE_BUILD:IMPOSSIBLE_SDK_DIR:PYTHONDONTWRITEBYTECODE"}
+           "PYTHONDONTWRITEBYTECODE": "1", "WSLENV": wslenv}
+    if os.environ.get("IMPOSSIBLE_WINDOWS_TOOLS"):
+        env["IMPOSSIBLE_TOOLS"] = os.environ["IMPOSSIBLE_WINDOWS_TOOLS"]
+        env["WSLENV"] = wslenv + ":IMPOSSIBLE_TOOLS"
     if folder == SDK:
         # Ensure Windows-side pinned tools (including winflexbison and vkd3d) are installed and verified
         # before Windows Python discovers tests that invoke native Windows compilers.
