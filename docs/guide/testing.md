@@ -49,4 +49,4 @@ python3 tools/prove.py .
 python tools/check_imports.py --tier 1 build/windows/hello-window.exe
 ```
 
-It reads the finished file as Windows' loader does. Besides functions outside the tier, it refuses imports by ordinal, delay-loaded DLLs, bound imports, thread-local storage, a DLL that is loaded for nothing, and internal test-only PE builds marked with the `.imtest` section (unless `--allow-test-build` is passed for internal SDK fixtures built under `build/<host>/test/`).
+It reads the finished file as Windows' loader does. Besides functions outside the tier, it refuses imports by ordinal, delay-loaded DLLs, bound imports, thread-local storage, a DLL that is loaded for nothing, and internal test-only PE builds marked with the `.imtest` section (unless `--allow-test-build` is passed for internal SDK fixtures built under `build/<host>/test/`). Shipping targets also run `tools/link_check.py verify-link` post-build to prove the executable was linked through the `objects.json` gate.

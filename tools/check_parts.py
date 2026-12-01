@@ -602,7 +602,10 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     cxx_dir_res = cxx_dir.resolve()
     libcxx_inc_res = (rt / "libcxx/include").resolve()
     llvm_root_res = cxx.resolve().parents[1]
-    mingw_inc_res = (llvm_root_res / "x86_64-w64-mingw32/include").resolve()
+    mingw_inc_dirs = [
+        (llvm_root_res / "x86_64-w64-mingw32/include").resolve(),
+        (llvm_root_res / "include").resolve(),
+    ]
     clang_lib_res = (llvm_root_res / "lib/clang").resolve()
     for line in probe_res.stderr.splitlines():
         if not line.startswith("."):
@@ -611,10 +614,15 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         inc_path = Path(inc_raw).resolve()
         if is_within(inc_path, cxx_dir_res) or is_within(inc_path, libcxx_inc_res) or is_within(inc_path, clang_lib_res):
             continue
-        if is_within(inc_path, mingw_inc_res):
-            rel_mingw = inc_path.relative_to(mingw_inc_res).as_posix().lower()
-            if rel_mingw in ALLOWED_MINGW_CRT_HEADERS:
-                continue
+        allowed_mingw = False
+        for mingw_inc_res in mingw_inc_dirs:
+            if is_within(inc_path, mingw_inc_res):
+                rel_mingw = inc_path.relative_to(mingw_inc_res).as_posix().lower()
+                if rel_mingw in ALLOWED_MINGW_CRT_HEADERS:
+                    allowed_mingw = True
+                    break
+        if allowed_mingw:
+            continue
         raise PartsError(f"C++ public interface transitively includes forbidden header: {inc_raw}")
 
     if cxx_objects_dir is not None:

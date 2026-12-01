@@ -1,5 +1,6 @@
 """A refused start leaves nothing behind, so it can be repeated."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -33,9 +34,14 @@ class Refused(unittest.TestCase):
             licence = Path(folder, "LICENSE")
             licence.write_text("MIT\n", encoding="utf-8")
             dest = Path(folder, "GpuDemo")
+            env = dict(os.environ)
+            env.setdefault("GIT_AUTHOR_NAME", "ImpossibleSDK Test")
+            env.setdefault("GIT_AUTHOR_EMAIL", "test@impossibleos.co")
+            env.setdefault("GIT_COMMITTER_NAME", "ImpossibleSDK Test")
+            env.setdefault("GIT_COMMITTER_EMAIL", "test@impossibleos.co")
             done = subprocess.run(
                 [sys.executable, str(TOOL), str(dest), "--label", "GpuDemo", "--tier", "6", "--license", str(licence)],
-                capture_output=True, text=True, timeout=60,
+                capture_output=True, text=True, timeout=60, env=env,
             )
             self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
             cmake_text = (dest / "CMakeLists.txt").read_text(encoding="utf-8")
