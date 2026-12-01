@@ -2,7 +2,7 @@
 schema_version: 1
 id: cxx-programs
 domain: 09-platform
-status: active
+status: done
 title: "TODO-01 -- C++ Programs"
 ---
 
@@ -45,7 +45,7 @@ title: "TODO-01 -- C++ Programs"
 | 6 | §6 | Exceptions, RTTI and emulated TLS | §5 | [x] |
 | 7 | §7 | Constructors, destructors and `atexit` | §5 | [x] |
 | 8 | §8 | The C++ program build in CMake | §1, §5, §7 | [x] |
-| 9 | §9 | C++ proof sample | §6, §7, §8 | [ ] |
+| 9 | §9 | C++ proof sample | §6, §7, §8 | [x] |
 
 ## 1. Public headers compile as C++23
 
@@ -275,9 +275,12 @@ One sample shows that everything an app needs from C++ works, built like an app.
 - [x] Use `thread_local` from two threads in `samples/cxx/main.cpp`. Done when: each thread sees its own value. Cheaper substitute: one thread.
 - [x] Run a static constructor and a static destructor in `samples/cxx/main.cpp`. Done when: the constructor ran before `im_main` and the destructor wrote its mark after it. Cheaper substitute: a function-local static.
 - [x] Run it under the link rule and the import check in `tests/test_apps.py`. Done when: the executable passes `tools/check_imports.py` at the sample's tier and imports no Microsoft runtime DLL. Cheaper substitute: checking the build only.
-- [ ] Commit: `samples: the C++ proof sample`
+- [x] Commit: `samples: the C++ proof sample`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the sample's test fails when the catch is removed or `-femulated-tls` is dropped.
+
+> **Verified:** 2026-12-01 | §9 | 62b78906094b3cd020c2ffa72a49615a278e8d57
+> **Review:** `docs/reviews/d09-t01-s9.json`
 
 ## Verification
 
