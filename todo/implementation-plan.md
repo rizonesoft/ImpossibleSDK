@@ -218,13 +218,13 @@ Sections: 7 | Checklist items: 43
 
 ### Phase 6: Parts and release
 
-Sections: 12 | Checklist items: 69
+Sections: 12 | Checklist items: 70
 
 | Status | Reference   | Deliverable                          | Needs                         | Items |
 | ------ | ----------- | ------------------------------------ | ----------------------------- | ----- |
 | [ ]    | D08 T01 §1  | Parts for drawing, text and controls | none                          | 5     |
 | [ ]    | D08 T01 §2  | The `app.json` format                | none                          | 7     |
-| [ ]    | D08 T01 §3  | Package builder                      | windows-host                  | 5     |
+| [ ]    | D08 T01 §3  | Package builder                      | windows-host                  | 6     |
 | [ ]    | D08 T01 §4  | Installer                            | windows-host, display-session | 9     |
 | [ ]    | D08 T01 §5  | File types                           | windows-host, display-session | 5     |
 | [ ]    | D08 T01 §6  | Update and removal                   | windows-host, display-session | 6     |
@@ -301,4 +301,4 @@ Sections: 2 | Checklist items: 6
 
 Progress: 32/237 verified sections, 28 ready to run now.
 
-Checklist: 170/1801 items completed (includes Commit items).
+Checklist: 170/1802 items completed (includes Commit items).

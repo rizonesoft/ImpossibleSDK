@@ -107,6 +107,7 @@ One installable file from a built program.
 - [ ] Collect the program, its icon, licences and `app.json` in `tools/package.py`. Done when: the same inputs give the same bytes. Cheaper substitute: a folder.
 - [ ] Compress through the SDK's own deflate in `tools/package.py`. Done when: the package opens in Windows as a ZIP after its header. Cheaper substitute: uncompressed.
 - [ ] Refuse a program that fails its import check, tests or version in `tools/package.py`. Done when: each planted fault stops it. Cheaper substitute: a warning.
+- [ ] Refuse a tier-valid executable marked as a test-only build (`.imtest` section, such as `test-host.exe` from `D09 T02 §1`) in `tools/package.py` using the shared `tools/check_imports.py` check. Done when: `tools/package.py` rejects it by filename and marker reason and produces no package. Cheaper substitute: relying on output directory names.
 - [ ] Sign when a certificate is configured, and say so when none is, in `tools/package.py`. Done when: both paths are tested with a test certificate. Cheaper substitute: always unsigned and silent.
 - [ ] Commit: `tools: the package builder`
 

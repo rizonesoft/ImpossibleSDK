@@ -55,6 +55,8 @@ title: "TODO-02 -- The Windows Boundary"
 
 ## 1. Test-only build path for test programs
 
+> **Started:** 2026-12-01T13:57Z
+
 Two test programs must keep the system import libraries: `tests/fixtures/test_host.c` calls `GetWindowLongPtrW`, and `tests/fixtures/forbidden.c` must link so the import check can reject it. They get a separate path that cannot make a shipping program.
 
 **Phase:** 7
@@ -66,10 +68,10 @@ Two test programs must keep the system import libraries: `tests/fixtures/test_ho
 1. Add `impossible_add_test_program` to `cmake/ImpossibleSDK.cmake`. Done when: it links the system import libraries and writes to `build/test/`.
 2. Move the two programs onto it in `CMakeLists.txt`. Done when: both still build and `tests/test_seed.py` still sees `forbidden` rejected.
 
-- [ ] Add `impossible_add_test_program` in `cmake/ImpossibleSDK.cmake` with the system import libraries and the output under `build/test/`. Done when: a target built through it is found only there. Cheaper substitute: an option on `impossible_add_program`.
-- [ ] Mark the executable as a test build in its PE version resource or a section name set by the function. Done when: `tools/app_build.py` and the package builder refuse a marked executable with a named reason. Cheaper substitute: a naming convention.
-- [ ] Build `test-host`, `test-dirty` and `forbidden` through it in `CMakeLists.txt`. Done when: all three build, run and are rejected or accepted as before. Cheaper substitute: a flag that disables the later rules for every target.
-- [ ] Add a test in `tests/test_seed.py` that a marked executable never reaches packaging. Done when: the packaging refusal is asserted and fails if the marker is removed. Cheaper substitute: reading the CMake file.
+- [ ] Add `impossible_add_test_program` in `cmake/ImpossibleSDK.cmake` with the system import libraries and the output under `build/test/`. Done when: a target built through it is found only there. Cheaper substitute: an option on `impossible_add_program`. **Corrected 2026-12-01:** outputs land under `${CMAKE_BINARY_DIR}/test` (e.g. `build/linux/test/` or `build/windows/test/`), `impossible_add_test_program` retires any legacy root copy at configure and post-build time, and `impossible_add_program` refuses `UNCHECKED` unconditionally.
+- [ ] Mark the executable as a test build in its PE version resource or a section name set by the function. Done when: `tools/app_build.py` and the package builder refuse a marked executable with a named reason. Cheaper substitute: a naming convention. **Corrected 2026-12-01:** `tools/package.py` is built in `D08 T01 §3`; `§1` emits a `.imtest` PE section and enforces refusal in `tools/check_imports.py` (default shipping mode) and `tools/app_build.py` (after both local and pinned-SDK branches), while `D08 T01 §3` owns the `tools/package.py` refusal of a tier-valid marked `test-host.exe`.
+- [ ] Build `test-host`, `test-dirty` and `forbidden` through it in `CMakeLists.txt`. Done when: all three build, run and are rejected or accepted as before. Cheaper substitute: a flag that disables the later rules for every target. **Corrected 2026-12-01:** all three build under `build/<host>/test/`; `test-host` and `test-dirty` run in `tests/test_ui.py` from `BUILD / "test"`, while `forbidden` (whose `main` opens a modal `MessageBoxW`) is inspected by `tools/check_imports.py` without launching it.
+- [ ] Add a test in `tests/test_seed.py` that a marked executable never reaches packaging. Done when: the packaging refusal is asserted and fails if the marker is removed. Cheaper substitute: reading the CMake file. **Corrected 2026-12-01:** `§1` verifies `tools/app_build.py` CLI refusal (on both `--any-sdk` and pinned-SDK builds) and `tools/check_imports.py` CLI/helper refusal (failing when `.imtest` is removed); `D08 T01 §3` verifies `tools/package.py` refuses a tier-valid marked `test-host.exe` and writes no package.
 - [ ] Commit: `cmake: a test-only build path that cannot ship`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and `tests/test_seed.py` fails when the marker is not written.
@@ -182,7 +184,7 @@ No system import library is linked. The SDK generates its own from `functions`, 
 
 - [ ] Write `tools/gen_imports.py` that emits `im$Name==Name` entries for every `functions` record. Done when: the generated `.def` builds with the pinned `llvm-dlltool` and the import table of an object using it names `kernel32.dll` `ExitProcess`, as measured 2026-11-27. Cheaper substitute: a hand-written list.
 - [ ] Generate `src/im_private.h` that maps each Windows name to its private one for the Windows layer only. Done when: only the files of the Windows layer include it. Cheaper substitute: a global define.
-- [ ] Compile `src/*.c` against `src/im_private.h` and remove `kernel32 user32 gdi32 shell32 winmm ws2_32 bcrypt crypt32 dwmapi` from `target_link_libraries` in `cmake/ImpossibleSDK.cmake`. Done when: every sample and test program links. Cheaper substitute: keeping the libraries for the Windows layer.
+- [ ] Compile `src/*.c` against `src/im_private.h` and remove `kernel32 user32 gdi32 shell32 winmm ws2_32 bcrypt crypt32 dwmapi` from `target_link_libraries` in `cmake/ImpossibleSDK.cmake`. Done when: every sample and test program links. Cheaper substitute: keeping the libraries for the Windows layer. **Corrected 2026-12-01:** before dropping system libraries from `impossible_add_program`, migrate the remaining direct-Win32 test fixtures in `CMakeLists.txt` (`held-file`, `file-wait`, `test-transform`, `test-path`, `test-panels`, `test-resources`, `test-transition`, `test-shadow-material`, `test-text`, `control-shots`, `image-tests`, `bmp-tests`, `deflate-tests`, `gif-tests`, `ico-tests`, `inflate-tests`, `png-tests`, `write-tests`, `unicode-tests`, `anim-dump`, `layout-dump`, `ui-tests`) onto `impossible_add_test_program` or public SDK calls and update their test runner paths.
 - [ ] Prove an object that calls plain `ExitProcess` fails to link against the private library in `tests/test_seed.py`. Done when: the diagnostic is an undefined symbol. Cheaper substitute: reading `llvm-nm`.
 - [ ] Regenerate the library and header when `abi/tiers.json` changes, with the dependency in `cmake/ImpossibleSDK.cmake`. Done when: adding a function rebuilds both. Cheaper substitute: committed generated files.
 - [ ] Commit: `cmake: private-name import library`

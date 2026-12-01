@@ -1,0 +1,52 @@
+## Plan review: none
+
+- Writer: agy
+- Run: 2026-12-01T13:54:48Z
+- Candidate: 5083ff819390f6dd3551514c71262f6ae7ca47fa
+- Effort: medium
+- Lenses: plan
+- Skipped: astra (incomplete: no final plan verdict line)
+- Lines: 16
+- Digest: 8288a03e6d15e568
+
+The plan needs changes before §1 can be stamped. Two normal build paths can leave a Windows fixture eligible for shipping despite the proposed checks.
+
+1. **P1 | Pinned app builds can skip the refusal.** Path: An app pins an SDK commit that predates `.imtest` and copies a marked fixture into its output. Evidence: traced [`tools/app_build.py:76`](./tools/app_build.py#L76). The launcher delegates to the pinned script and returns at line 81. A scan appended after the local `build()` call never sees that output. Run the current launcher’s refusal after either build branch succeeds. Test the public command with an older pin, `--no-test`, and a marked executable in a nested output directory. Assert a nonzero exit, the filename, and the marker reason. A direct call to `refuse_test_builds()` cannot catch this wiring error.
+
+2. **P1 | An incremental SDK build can retain unmarked copies in the old shipping location.** Path: A developer runs the normal SDK build in an existing `build/linux` or `build/windows` after updating. Evidence: ran `python3 -B tools/check_imports.py build/linux/test-host.exe --tier 1` and the corresponding `test-dirty.exe` command. Both existing root copies exited 0. [`tools/build.py:30`](./tools/build.py#L30) reuses the build directory. Changing the CMake target destination creates the new marked files but gives the build no instruction to retire the old ones. Cover the upgrade from the previous layout, remove the three obsolete SDK-owned outputs, and assert that only the marked copies remain. A fresh configure cannot prove “found only there” on this path.
+
+3. **P2 | The shipping constructor retains an unchecked route.** Path: An SDK fixture author uses the existing `impossible_add_program(... UNCHECKED ...)` spelling, as `forbidden` does today. Evidence: traced [`CMakeLists.txt:36`](./CMakeLists.txt#L36) and [`cmake/ImpossibleSDK.cmake:290`](./cmake/ImpossibleSDK.cmake#L290). Inside the SDK that spelling produces an unmarked root executable and omits the shipping check entirely. Reserve `UNCHECKED` for the marked test constructor. Resolve the proposed “OR” explicitly: the test constructor must require an internal SDK build **and** place its output under `test/`. Test that an external project is refused even without `UNCHECKED`, and that an internal shipping target cannot request `UNCHECKED`.
+
+4. **P2 | The existing forbidden-import regression needs an explicit test-mode assertion.** Path: The normal seed suite checks the migrated `forbidden.exe`. Evidence: traced [`tests/test_seed.py:33`](./tests/test_seed.py#L33). Its exact expected list contains only the `MessageBoxW` violation. Changing the path alone makes the new marker reason break that test. Replacing the assertion with a marker-only check loses the original regression. Assert the exact existing `MessageBoxW` result with `allow_test_build=True`, then separately assert the default shipping refusal. That also proves `--allow-test-build` waives only the marker.
+
+5. **P2 | The packaging acceptance test has no owner in the future package section.** Path: D08 T01 §3 implements packaging from its own checklist. Evidence: traced [D09 T02 §1, line 72](./todo/09-platform/TODO-02-boundary.md#L72) and [D08 T01 §3, line 109](./todo/08-release/TODO-01-parts-and-release.md#L109). The former requires an actual packaging refusal. The latter names import, test, and version failures without specifying a tier-valid marked input. Keep the dated correction and add a reciprocal acceptance case in D08 T01 §3: the package command must reject a marked, tier-valid `test-host.exe` by name and reason and produce no package. Record only the app-build refusal as verified in §1.
+
+6. **P2 | The three named targets do not cover the Windows instrumentation that §6 will affect.** Path: The default SDK build still links other test fixtures through the shipping constructor. Evidence: traced [`CMakeLists.txt:8`](./CMakeLists.txt#L8), [`tests/fixtures/held_file.c:53`](./tests/fixtures/held_file.c#L53), and [`tests/fixtures/test_transform.c:25`](./tests/fixtures/test_transform.c#L25). `held-file` calls `CreateFileW` directly, and `test-transform` calls `WriteFile` and `GetStdHandle`. Removing system libraries from their shipping link line will break the default build. Inventory the direct callers and assign their migration and test-path updates to §1 or explicitly to §6 before its link change. Fixtures that exercise only public SDK calls can continue testing the shipping constructor.
+
+LENS plan: findings  
+HIGHEST: P1
+
+## Plan review: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-12-01T13:56:44Z
+- Candidate: 5083ff819390f6dd3551514c71262f6ae7ca47fa
+- Effort: medium
+- Lenses: plan
+- Lines: 14
+- Digest: 2bf9b341352fa4ef
+
+1. **P1. An incremental build can leave an unmarked fixture in the shipping output.** Path: A developer builds the revised SDK, switches to an older revision in the same build directory, then returns to the revised SDK. Both the old root executable and the marked `test/` executable can exist. If Ninja considers the marked target current, its `POST_BUILD` cleanup never runs. The old tier-valid `test-host.exe` then passes a marker check. Evidence: ran `cmake --help-command add_custom_command`, which states that a target build event does not execute when the target is already built. The normal SDK build reconfigures the same output directory before invoking Ninja at `tools/build.py:30` and `tools/build.py:51`. Retire the known legacy paths during internal SDK configuration. Test by building once, planting an unmarked root copy, and repeating the normal build without touching a source or deleting the marked target.
+
+2. **P2. Two runtime tests still launch the old paths.** Path: The Windows proof runs the UI suite after the fixtures move. Evidence: traced `tools/prove.py:51` to `tests/test_ui.py:2949` and `tests/test_ui.py:3297`, which launch `BUILD / "test-host.exe"` and `BUILD / "test-dirty.exe"`. Successful cleanup makes both launches fail. Include both call sites in the migration and run their existing assertions against the executables under `BUILD / "test"`.
+
+3. **P2. The plan drops the existing tier regression for `test-dirty` and leaves the new CLI waiver untested.** Path: `test-dirty` gains an out-of-tier import, or `--allow-test-build` is wired incorrectly while the Python helper still works. Evidence: traced `CMakeLists.txt:13` to the tier check at `cmake/ImpossibleSDK.cmake:294`. The revised assertions cover `test-host` and `forbidden` through `problems()`, while the public command has a separate argument and exit-status path at `tools/check_imports.py:95`. Exercise the CLI on `test-dirty` at tier 1: default invocation must fail for the marker alone, and the waiver must succeed. Run the waived CLI on `forbidden` too and require the `MessageBoxW` diagnostic and a nonzero exit.
+
+4. **P2. The packaging handoff leaves a second acceptance item open in §1.** Path: An executor implements the proposed correction on bullet 2 and reaches the §1 completion review. Evidence: traced `todo/09-platform/TODO-02-boundary.md:70` and `todo/09-platform/TODO-02-boundary.md:72`. The latter independently requires `tests/test_seed.py` to assert actual packaging refusal, but the package builder is first created at `todo/08-release/TODO-01-parts-and-release.md:104`. Correct bullet 4 as well. Give §1 the executable app-build refusal test and D08 T01 §3 the no-package assertion.
+
+5. **P3. Clarify which fixtures must run.** The build order at `todo/09-platform/TODO-02-boundary.md:67` names two programs, while the acceptance item at line 71 says all three run. `tests/fixtures/forbidden.c:5` opens a modal `MessageBoxW`. Specify that all three build, `test-host` and `test-dirty` run, and the import checker inspects `forbidden` without launching it.
+
+LENS plan: findings
+HIGHEST: P1
+PLAN: gaps
+OVERALL: needs-attention
