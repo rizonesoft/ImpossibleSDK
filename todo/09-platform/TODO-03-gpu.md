@@ -80,6 +80,8 @@ A new tier after Desktop that lists the Direct3D 11 and DXGI calls allowed. The 
 
 ## 2. Method list set by the two workloads
 
+> **Started:** 2026-12-01T12:56Z
+
 The exact method list is the union of what two workloads need and nothing more: Recto's page tiles (its Direct3D and DirectComposition use) and a layered canvas sample shaped like Isotone's planned one.
 
 **Phase:** 7
@@ -91,8 +93,8 @@ The exact method list is the union of what two workloads need and nothing more: 
 1. Measure each workload's calls. Done when: `docs/gpu-workloads.md` lists them with a source for each.
 2. Write the union into `methods` in `abi/tiers.json`. Done when: every method has a workload that needs it.
 
-- [ ] Record Recto's page tile calls from its pinned source in `docs/gpu-workloads.md` (interface, method, why). Done when: the list cites the file and line of each use at the pinned commit. Cheaper substitute: a guess from the API.
-- [ ] Record the layered canvas sample's calls from `samples/gpu/` in `docs/gpu-workloads.md`. Done when: each method is one the sample's source calls. Cheaper substitute: the full API.
+- [ ] Record Recto's page tile calls from its pinned source in `docs/gpu-workloads.md` (interface, method, why). Done when: the list cites the file and line of each use at the pinned commit. Cheaper substitute: a guess from the API. **Corrected 2026-12-01:** at pinned Recto commit `e4cb80a4251714159058d1603ebef0c18ef3c274`, `src/services/presentation.*` and `src/services/tile_cache.*` are not yet compiled C++; citations reference Recto's committed presenter/cache contracts in `docs/plans/2026-10-13-recto-foundation.md`, `todo/02-viewer/TODO-02-document-view.md`, `docs/specs/2026-10-22-recto-ui-toolkit-design.md`, and `docs/reference-machines.md`, and `docs/gpu-workloads.md` documents the boundary where SDK `draw`/`window`/`gpu` replace Direct2D and DirectComposition.
+- [ ] Record the layered canvas sample's calls from `samples/gpu/` in `docs/gpu-workloads.md`. Done when: each method is one the sample's source calls. Cheaper substitute: the full API. **Corrected 2026-12-01:** `samples/gpu/main.c` is built in §9 after `include/impossible/gpu.h` and `src/gpu/` exist in §5 and §6; §2 records the planned call site in `src/gpu/` and `samples/gpu/main.c` for every method (citing `docs/specs/2026-11-27-sdk-as-platform-design.md:89` and §6 to §10), and §9 reconciles `docs/gpu-workloads.md` against the compiled sample and backend.
 - [ ] Write the union into `methods` in `abi/tiers.json`, by interface, with the feature level the tier requires. Done when: `tools/tiers.py` lists each method under its interface and a method with no workload fails the check. Cheaper substitute: all of `ID3D11DeviceContext`.
 - [ ] Add a test that a method is dropped from `methods` only when no workload needs it, in `tests/test_seed.py`. Done when: removing a needed method fails the test. Cheaper substitute: review.
 - [ ] Commit: `abi: the GPU tier's method list`
@@ -219,7 +221,7 @@ The Windows half of the `gpu` part carries a test hook that removes the device o
 
 - [ ] Add `im_test_gpu_remove_device(im_gpu *, when)` in `src/gpu/test_hook.c`, built only through `impossible_add_test_program` of `D09 T02 §1`. Done when: a shipping target using it fails to link. Cheaper substitute: an environment variable.
 - [ ] Choose `when` among next present, next resize and now, in `src/gpu/test_hook.c`. Done when: each fires its loss at that call and no other. Cheaper substitute: now only.
-- [ ] Use the supported removal call of the device, listed in `methods`, in `src/gpu/test_hook.c`. Done when: the hook adds no unlisted method. Cheaper substitute: killing the driver.
+- [ ] Use the supported removal call of the device, listed in `methods`, in `src/gpu/test_hook.c`. Done when: the hook adds no unlisted method. Cheaper substitute: killing the driver. **Corrected 2026-12-01:** Direct3D 11 has no `RemoveDevice` COM method on `ID3D11Device` (only `GetDeviceRemovedReason` to query removal after the fact); `src/gpu/test_hook.c` injects `DXGI_ERROR_DEVICE_REMOVED` at the `src/gpu/` D3D11 call boundary on next present, next resize, or now without adding any unlisted COM method.
 - [ ] Commit: `gpu: a test hook to remove the device`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and a shipping target that references the hook fails to link.
@@ -242,6 +244,7 @@ One executable draws a canvas on the GPU and, through its ordinary start-up path
 - [ ] Make the case where it loads but a required export is missing, in the same hook. Done when: the sample starts and draws on the CPU. Cheaper substitute: a fake DLL.
 - [ ] Make the case where device creation fails because no adapter offers the required feature level, in the same hook. Done when: the sample starts and draws on the CPU. Cheaper substitute: forcing an error code later in the call.
 - [ ] Assert all three in `tests/test_gpu.py` by the sample's printed path and by the canvas bytes. Done when: the canvas equals the CPU canvas in each case and the test fails when the CPU path is removed. Cheaper substitute: checking the exit code.
+- [ ] Reconcile `docs/gpu-workloads.md` Workload 2 against the compiled `samples/gpu/main.c` and `src/gpu/*.c` call sites, dropping any method neither workload calls. Done when: every Workload 2 row cites a real compiled call site in `samples/gpu/` or `src/gpu/`. Cheaper substitute: leaving §2's planned call sites unverified.
 - [ ] Commit: `samples: the GPU proof sample`
 
 **Test checkpoint:** `python3 tests/test_gpu.py` exits 0 and fails when `samples/gpu/main.c` has no CPU path.

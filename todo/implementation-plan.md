@@ -237,7 +237,7 @@ Sections: 12 | Checklist items: 69
 
 ### Phase 7: Platform for outside toolkits
 
-Sections: 48 | Checklist items: 252
+Sections: 48 | Checklist items: 253
 
 | Status | Reference   | Deliverable                                | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------ | ----------------------------- | ----- |
@@ -273,7 +273,7 @@ Sections: 48 | Checklist items: 252
 | [ ]    | D09 T03 §6  | GPU devices, resources and draw calls      | windows-host, display-session | 6     |
 | [ ]    | D09 T03 §7  | Lost status on every call that can see it  | windows-host                  | 5     |
 | [ ]    | D09 T03 §8  | Test hook for removing the device          | windows-host                  | 4     |
-| [ ]    | D09 T03 §9  | GPU proof sample and start-up failures     | windows-host, display-session | 6     |
+| [ ]    | D09 T03 §9  | GPU proof sample and start-up failures     | windows-host, display-session | 7     |
 | [ ]    | D09 T03 §10 | Device loss at present and on resize       | windows-host, display-session | 5     |
 | [ ]    | D09 T03 §11 | Effective tier and the GPU planted cases   | windows-host                  | 4     |
 | [ ]    | D09 T03 §12 | GPU tier docs and the OS need              | none                          | 4     |
@@ -301,4 +301,4 @@ Sections: 2 | Checklist items: 6
 
 Progress: 31/237 verified sections, 29 ready to run now.
 
-Checklist: 165/1800 items completed (includes Commit items).
+Checklist: 165/1801 items completed (includes Commit items).
