@@ -21,6 +21,8 @@
           "FlsGetValue",
           "FlsSetValue",
           "FlushFileBuffers",
+          "FormatMessageA",
+          "GetActiveProcessorCount",
           "GetCommandLineW",
           "GetConsoleMode",
           "GetCurrentDirectoryW",
@@ -41,6 +43,7 @@
           "HeapReAlloc",
           "InitOnceExecuteOnce",
           "LoadLibraryW",
+          "LocalFree",
           "MoveFileExW",
           "QueryPerformanceCounter",
           "QueryPerformanceFrequency",
@@ -186,9 +189,6 @@
         "crypt32.dll": [
           "CryptProtectData",
           "CryptUnprotectData"
-        ],
-        "kernel32.dll": [
-          "LocalFree"
         ]
       }
     },

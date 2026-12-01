@@ -22,11 +22,13 @@ def build(source, out, test=True, definitions=None):
     subprocess.run([sys.executable, str(ROOT / "tools/bootstrap.py"), *boot_flags], check=True)
     subprocess.run([sys.executable, str(ROOT / "tools/bootstrap.py"), "--check", *boot_flags], check=True)
     part = {p["name"]: p for p in bootstrap.components()}
+    src_part = {p["name"]: p for p in bootstrap.sources()}
     exe = {name: str(bootstrap.home(p) / p["probe"]) for name, p in part.items()}
     subprocess.run([exe["cmake"], "-S", str(source), "-B", str(out), "-G", "Ninja",
                     f"-DCMAKE_MAKE_PROGRAM={exe['ninja']}",
                     f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
                     f"-DIMPOSSIBLE_LLVM={bootstrap.home(part['llvm-mingw'])}",
+                    f"-DIMPOSSIBLE_LLVM_RUNTIMES={bootstrap.home(src_part['llvm-runtimes'])}",
                     f"-DPython3_EXECUTABLE={sys.executable}",
                     "-DCMAKE_BUILD_TYPE=Release",
                     *(f"-D{name}={value}" for name, value in (definitions or {}).items())], check=True)

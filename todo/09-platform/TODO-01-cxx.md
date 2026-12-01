@@ -162,11 +162,11 @@ One part, built from the pinned source with the SDK toolchain, static, with exce
 1. Add the `cxx` entry to `parts.json` and the `ImpossibleCxx` target to `cmake/ImpossibleSDK.cmake`. Done when: `tools/check_parts.py` accepts it.
 2. Build it from the pinned source. Done when: the archive has no undefined symbol outside `parts/cxx/needs.txt`.
 
-- [ ] List `cxx` in `parts.json` with `depends` on the base and its licence notices. Done when: `tools/check_parts.py` refuses an undeclared include in it and `tools/copy_part.py` (when it exists, `D08 T01 §1`) copies it with its needs. Cheaper substitute: a build-only target.
-- [ ] Build libc++, libc++abi and libunwind in `cmake/ImpossibleSDK.cmake` as the static `ImpossibleCxx` target with exceptions and RTTI on, no filesystem backend and no locale data beyond the C locale (compiling the pinned `build/llvm-runtimes/` sources directly with SDK flags rather than invoking upstream `runtimes/CMakeLists.txt`, which expects `../llvm/cmake/modules` and a host C runtime). Done when: the archive builds from a clean tree and its size is recorded. Cheaper substitute: a prebuilt archive from llvm-mingw.
-- [ ] Compile it with `-nostdlib` and no `kernel32` UCRT shim in `cmake/ImpossibleSDK.cmake`. Done when: a program using `std::string`, `std::vector` and `std::map` imports no `ucrtbase.dll`, `msvcrt.dll` or `vcruntime*.dll`. Cheaper substitute: allowing the C runtime DLL.
-- [ ] Make the part's headers the C++ standard library's own interface, in `parts/cxx/include/`. Done when: they include no Windows header, checked by rule 4 in `D09 T02 §9`. Cheaper substitute: letting a header include `<windows.h>`.
-- [ ] Commit: `cxx: libc++, libc++abi and libunwind as a part`
+- [x] List `cxx` in `parts.json` with `depends` on the base and its licence notices. Done when: `tools/check_parts.py` refuses an undeclared include in it and `tools/copy_part.py` (when it exists, `D08 T01 §1`) copies it with its needs. Cheaper substitute: a build-only target.
+- [x] Build libc++, libc++abi and libunwind in `cmake/ImpossibleSDK.cmake` as the static `ImpossibleCxx` target with exceptions and RTTI on, no filesystem backend and no locale data beyond the C locale (compiling the pinned `build/llvm-runtimes/` sources directly with SDK flags rather than invoking upstream `runtimes/CMakeLists.txt`, which expects `../llvm/cmake/modules` and a host C runtime). Done when: the archive builds from a clean tree and its size is recorded. Cheaper substitute: a prebuilt archive from llvm-mingw.
+- [x] Compile it with `-nostdlib` and no `kernel32` UCRT shim in `cmake/ImpossibleSDK.cmake`. Done when: a program using `std::string`, `std::vector` and `std::map` imports no `ucrtbase.dll`, `msvcrt.dll` or `vcruntime*.dll`. Cheaper substitute: allowing the C runtime DLL.
+- [x] Make the part's headers the C++ standard library's own interface, in `parts/cxx/include/`. Done when: they include no Windows header, checked by rule 4 in `D09 T02 §9`. Cheaper substitute: letting a header include `<windows.h>`.
+- [x] Commit: `cxx: libc++, libc++abi and libunwind as a part`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the `cxx` target fails to link when `parts/cxx/threading.c` is removed.
 

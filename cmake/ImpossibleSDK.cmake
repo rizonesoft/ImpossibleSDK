@@ -8,8 +8,10 @@ include_guard(GLOBAL)
 get_filename_component(IMPOSSIBLE_SDK_DIR "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 enable_language(ASM)
 enable_language(RC)
+enable_language(CXX)
 # CMake's default Windows libraries pull in DLLs no tier allows.
 set(CMAKE_C_STANDARD_LIBRARIES "")
+set(CMAKE_CXX_STANDARD_LIBRARIES "")
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 
 function(_impossible_compile target)
@@ -78,6 +80,53 @@ if(NOT TARGET ImpossibleCxxThreading)
     target_include_directories(ImpossibleCxxThreading PUBLIC "${IMPOSSIBLE_SDK_DIR}/include" "${IMPOSSIBLE_SDK_DIR}/parts/cxx")
     _impossible_compile(ImpossibleCxxThreading)
     target_compile_options(ImpossibleCxxThreading PRIVATE -fno-builtin)
+endif()
+
+if(NOT TARGET ImpossibleCxx)
+    set(_im_rt "${IMPOSSIBLE_LLVM_RUNTIMES}")
+    if(NOT _im_rt AND EXISTS "${IMPOSSIBLE_SDK_DIR}/build/llvm-runtimes/libcxx/include")
+        set(_im_rt "${IMPOSSIBLE_SDK_DIR}/build/llvm-runtimes")
+    endif()
+    if(_im_rt AND EXISTS "${_im_rt}/libcxx/include")
+        set(_im_rt_spec "${IMPOSSIBLE_SDK_DIR}/parts/cxx/runtime_sources.json")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_im_rt_spec}")
+        file(READ "${_im_rt_spec}" _im_rt_json)
+        set(_im_cxx_sources "")
+        foreach(_comp IN ITEMS libcxx libcxxabi libunwind)
+            string(JSON _comp_len LENGTH "${_im_rt_json}" components "${_comp}")
+            math(EXPR _last "${_comp_len} - 1")
+            foreach(_idx RANGE 0 ${_last})
+                string(JSON _rel GET "${_im_rt_json}" components "${_comp}" ${_idx})
+                list(APPEND _im_cxx_sources "${_im_rt}/${_rel}")
+            endforeach()
+        endforeach()
+        string(JSON _sdk_len LENGTH "${_im_rt_json}" sdk_sources)
+        if(_sdk_len GREATER 0)
+            math(EXPR _sdk_last "${_sdk_len} - 1")
+            foreach(_idx RANGE 0 ${_sdk_last})
+                string(JSON _rel GET "${_im_rt_json}" sdk_sources ${_idx})
+                list(APPEND _im_cxx_sources "${IMPOSSIBLE_SDK_DIR}/${_rel}")
+            endforeach()
+        endif()
+
+        add_library(ImpossibleCxx STATIC ${_im_cxx_sources})
+        target_include_directories(ImpossibleCxx PUBLIC
+            "${IMPOSSIBLE_SDK_DIR}/parts/cxx/include"
+            "${IMPOSSIBLE_SDK_DIR}/parts/cxx"
+            "${_im_rt}/libcxx/include")
+        target_include_directories(ImpossibleCxx PRIVATE
+            "${_im_rt}/libcxxabi/include"
+            "${_im_rt}/libunwind/include"
+            "${_im_rt}/libcxx/src"
+            "${_im_rt}/libcxxabi/src"
+            "${_im_rt}/libunwind/src")
+        target_compile_options(ImpossibleCxx PUBLIC
+            "$<$<COMPILE_LANGUAGE:CXX>:-std=c++23;-fexceptions;-frtti;-femulated-tls;-nostdinc++;-fno-stack-protector;-ffunction-sections;-fdata-sections;-D_CRTIMP=;-D_SECIMP=>")
+        target_compile_options(ImpossibleCxx PRIVATE
+            "$<$<COMPILE_LANGUAGE:CXX>:-O2;-D_LIBCPP_BUILDING_LIBRARY;-DLIBCXX_BUILDING_LIBCXXABI;-D_LIBCPP_DISABLE_NEW_DELETE_DEFINITIONS;-D_LIBCXXABI_BUILDING_LIBRARY;-D_LIBCXXABI_DISABLE_VISIBILITY_ANNOTATIONS;-D_LIBUNWIND_IS_NATIVE_ONLY;-D_LIBUNWIND_DISABLE_VISIBILITY_ANNOTATIONS;-D_LIBCXXABI_HAS_EXTERNAL_THREAD_API;-D__STDC_FORMAT_MACROS>"
+            "$<$<OR:$<COMPILE_LANGUAGE:C>,$<COMPILE_LANGUAGE:ASM>>:-O2;-fno-stack-protector;-ffunction-sections;-fdata-sections;-D_CRTIMP=;-D_SECIMP=;-D_LIBUNWIND_IS_NATIVE_ONLY;-D_LIBUNWIND_DISABLE_VISIBILITY_ANNOTATIONS>")
+        target_link_libraries(ImpossibleCxx PUBLIC ImpossibleCxxThreading ImpossibleCxxLibc ImpossibleSDK)
+    endif()
 endif()
 
 if(NOT TARGET ImpossibleUI)

@@ -1,11 +1,15 @@
 {
   "about": "Pinned LLVM 23.1.2 runtime source selection and compile flags shared by §3 symbol inventory and §5 ImpossibleCxx.",
   "excluded_sources": {
-    "libcxx/src/charconv.cpp": "Requires llvm-project/libc/shared headers not in the 5-root §2 pin; evaluated in §5 if float std::to_chars/from_chars overloads are enabled."
+    "libcxx/src/charconv.cpp": "Upstream charconv.cpp includes llvm-project/libc/shared headers outside the 5-root pin; replaced by parts/cxx/charconv.cpp using LLVM's pinned Ryu header for to_chars and SDK strtof/strtod for from_chars."
   },
+  "sdk_sources": [
+    "parts/cxx/charconv.cpp"
+  ],
   "common_cxx_flags": [
     "-std=c++23",
     "-O2",
+    "-DNDEBUG",
     "-fno-stack-protector",
     "-ffunction-sections",
     "-fdata-sections",
@@ -25,6 +29,7 @@
   ],
   "common_c_flags": [
     "-O2",
+    "-DNDEBUG",
     "-fno-stack-protector",
     "-ffunction-sections",
     "-fdata-sections",

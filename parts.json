@@ -127,6 +127,26 @@
         "parts/unicode/unicode.c",
         "parts/unicode/unicode_data.c"
       ]
+    },
+    {
+      "name": "cxx",
+      "folder": "parts/cxx",
+      "depends": [
+        "base"
+      ],
+      "portable": false,
+      "licences": [
+        "licenses/LLVM-libcxx.txt",
+        "licenses/LLVM-libcxxabi.txt",
+        "licenses/LLVM-libunwind.txt"
+      ],
+      "sources": [
+        "parts/cxx/libc/alloc.c",
+        "parts/cxx/libc/math.c",
+        "parts/cxx/libc/runtime.c",
+        "parts/cxx/libc/string.c",
+        "parts/cxx/threading.c"
+      ]
     }
   ]
 }

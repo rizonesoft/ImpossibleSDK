@@ -189,21 +189,34 @@ def load_manifest(manifest_path):
         if unlisted:
             raise PartsError(f"{manifest_path}: part {name!r} has unlisted .c source(s): {', '.join(unlisted)}")
 
+        portable = entry.get("portable", True)
+        if not isinstance(portable, bool):
+            raise PartsError(f"{manifest_path}: part {name!r} 'portable' must be a boolean")
+        licences = entry.get("licences", [])
+        if not isinstance(licences, list) or not all(isinstance(x, str) for x in licences):
+            raise PartsError(f"{manifest_path}: part {name!r} 'licences' must be a list of relative file paths")
+        for lic in licences:
+            validate_rel_posix(lic, "licence", manifest_path, name)
+            if not (root / lic).is_file():
+                raise PartsError(f"{manifest_path}: part {name!r} licence file does not exist: {lic!r}")
+
         parts[name] = {
             "name": name,
             "folder_rel": folder_rel,
             "folder": folder,
             "depends": list(depends),
+            "portable": portable,
+            "licences": list(licences),
             "sources_rel": list(sources),
             "sources": src_paths,
         }
 
-    # Check declared dependencies exist and are acyclic.
+    # Check declared dependencies exist (allowing virtual 'base') and are acyclic.
     for name, info in parts.items():
         for dep in info["depends"]:
             if dep == name:
                 raise PartsError(f"{manifest_path}: part {name!r} cannot depend on itself")
-            if dep not in parts:
+            if dep != "base" and dep not in parts:
                 raise PartsError(f"{manifest_path}: part {name!r} depends on unknown part {dep!r}")
 
     visiting = set()
@@ -217,12 +230,27 @@ def load_manifest(manifest_path):
             return
         visiting.add(node)
         for dep in parts[node]["depends"]:
+            if dep == "base":
+                continue
             dfs(dep, trail + [dep])
         visiting.remove(node)
         visited.add(node)
 
     for name in parts:
         dfs(name, [name])
+
+    if "cxx" in parts:
+        cxx_info = parts["cxx"]
+        if "base" not in cxx_info["depends"]:
+            raise PartsError(f"{manifest_path}: part 'cxx' must declare 'base' in depends")
+        req_lics = {
+            "licenses/LLVM-libcxx.txt",
+            "licenses/LLVM-libcxxabi.txt",
+            "licenses/LLVM-libunwind.txt",
+        }
+        missing_lics = sorted(req_lics - set(cxx_info["licences"]))
+        if missing_lics:
+            raise PartsError(f"{manifest_path}: part 'cxx' missing required licence notices: {', '.join(missing_lics)}")
 
     return root, parts
 
@@ -239,9 +267,11 @@ def resolve_include(inc_text, file_path, part_info, root, parts):
     candidates = [
         file_path.parent / inc_text,
         part_info["folder"] / inc_text,
-        *(parts[d]["folder"] / inc_text for d in part_info["depends"]),
+        *(parts[d]["folder"] / inc_text for d in part_info["depends"] if d in parts),
         root / inc_text,
     ]
+    if "base" in part_info["depends"]:
+        candidates.append(root / "include" / inc_text)
     for cand in candidates:
         resolved = cand.resolve()
         if resolved.is_file():
@@ -306,6 +336,8 @@ def check_parts(manifest_path):
                         continue
                     target = resolve_include(inc, fp, info, root, parts)
                     if target is not None and is_within(target, root):
+                        if "base" in allowed_deps and is_within(target, root / "include"):
+                            continue
                         target_owner = owner_of(target, parts)
                         if target_owner == name:
                             if target not in scanned:
@@ -317,6 +349,10 @@ def check_parts(manifest_path):
                             raise PartsError(
                                 f"{rel}:{lineno}: part {name!r} includes <{inc}> from undeclared part {target_owner!r}"
                             )
+                    if not info.get("portable", True):
+                        if re.match(WINDOWS_SDK_HEADER_RE, inc, re.I):
+                            raise PartsError(f"{rel}:{lineno}: Windows header <{inc}> is forbidden in part {name!r}")
+                        continue
                     raise PartsError(
                         f"{rel}:{lineno}: part {name!r} includes non-freestanding header <{inc}>"
                     )
@@ -330,6 +366,12 @@ def check_parts(manifest_path):
 
 CXX_NEEDS_PROVIDERS = {"libc", "base", "section-4", "section-5", "section-6"}
 CXX_LIBC_ALLOWED_UNDEFS = {"im_alloc", "im_free", "im_print", "memcpy", "memmove", "memset", "memcmp", "___chkstk_ms"}
+WINDOWS_SDK_HEADER_RE = (
+    r"^(?:windows|winbase|windef|winnt|winuser|wingdi|winerror|winsock|winsock2|ws2tcpip|"
+    r"wtypes|unknwn|objbase|ole2|combaseapi|rpc|shellapi|shlobj|bcrypt|wincrypt|dwmapi|"
+    r"mmsystem|minwindef|minwinbase|processthreadsapi|synchapi|handleapi|errhandlingapi|"
+    r"fibersapi|profileapi|sysinfoapi|fileapi|heapapi|memoryapi|libloaderapi)\.h$"
+)
 
 
 def parse_cxx_needs(needs_path):
@@ -446,24 +488,58 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         if not isinstance(comps.get(req), list) or not comps[req]:
             raise PartsError(f"{spec_path}: missing non-empty component {req!r}")
 
-    # Enforce zero <windows.h> anywhere under parts/cxx/ (including extensionless __external_threading and __config_site).
+    # Enforce zero Windows SDK headers anywhere under parts/cxx/ (including parts/cxx/include/ and extensionless headers).
     cxx_dir = root / "parts/cxx"
+    cxx_inc_dir = cxx_dir / "include"
     libc_dir = root / "parts/cxx/libc"
     libc_files = sorted(libc_dir.glob("*.c"))
     if not libc_files:
         raise PartsError(f"no C sources in {libc_dir}")
     for fp in sorted(cxx_dir.rglob("*")):
-        if fp.is_file() and (fp.suffix in (".c", ".h", ".cpp", ".hpp") or fp.name in ("__external_threading", "__config_site")):
+        if not fp.is_file():
+            continue
+        in_inc = is_within(fp.resolve(), cxx_inc_dir.resolve()) if cxx_inc_dir.is_dir() else False
+        if in_inc or fp.suffix in (".c", ".h", ".cpp", ".hpp") or fp.name in ("__external_threading", "__config_site", "__assertion_handler"):
             text = strip_comments_preserve_lines(fp.read_text(encoding="utf-8"))
-            if re.search(r"^\s*#\s*include\s*[<\"](?:windows|winbase|windef)\.h[>\"]", text, re.M | re.I):
-                raise PartsError(f"{fp.relative_to(root).as_posix()}: Windows header is forbidden in parts/cxx/")
+            for m in re.finditer(r"^\s*#\s*include(?:_next)?\s*[<\"]([^>\"]+)[>\"]", text, re.M):
+                inc_base = Path(m.group(1)).name
+                if re.match(WINDOWS_SDK_HEADER_RE, inc_base, re.I):
+                    raise PartsError(f"{fp.relative_to(root).as_posix()}: Windows header <{m.group(1)}> is forbidden in parts/cxx/")
 
     cc, cxx, nm, rt = _llvm_tools_for_cxx(root)
 
     ext_thr_path = root / "parts/cxx/__external_threading"
     thr_abi_path = root / "parts/cxx/threading_abi.h"
-    if not ext_thr_path.is_file() or not thr_abi_path.is_file():
-        raise PartsError("missing parts/cxx/__external_threading or parts/cxx/threading_abi.h")
+    cfg_site_path = cxx_inc_dir / "__config_site"
+    assert_hdr_path = cxx_inc_dir / "__assertion_handler"
+    if not (ext_thr_path.is_file() and thr_abi_path.is_file() and cfg_site_path.is_file() and assert_hdr_path.is_file()):
+        raise PartsError("missing required parts/cxx/include/ or parts/cxx/ threading headers")
+
+    upstream_assert = rt / "libcxx/vendor/llvm/default_assertion_handler.in"
+    if upstream_assert.is_file() and assert_hdr_path.read_bytes() != upstream_assert.read_bytes():
+        raise PartsError("parts/cxx/include/__assertion_handler drifted from pinned default_assertion_handler.in")
+
+    # Transitive Windows SDK header check over the effective C++23 public interface using Clang -H.
+    probe_src = (
+        "#include <string>\n#include <vector>\n#include <map>\n"
+        "#include <mutex>\n#include <thread>\n#include <condition_variable>\n"
+        "#include <charconv>\n#include <__external_threading>\n"
+    )
+    probe_cmd = [
+        str(cxx), "-std=c++23", "-nostdinc++", "-fsyntax-only", "-H",
+        "-D_CRTIMP=", "-D_SECIMP=",
+        f"-I{cxx_inc_dir}", f"-I{cxx_dir}", f"-I{rt / 'libcxx/include'}",
+        "-x", "c++", "-",
+    ]
+    probe_res = subprocess.run(probe_cmd, input=probe_src, capture_output=True, text=True, timeout=60)
+    if probe_res.returncode != 0:
+        raise PartsError(f"C++ public header check failed:\n{probe_res.stderr}")
+    for line in probe_res.stderr.splitlines():
+        if line.startswith("."):
+            inc_path = line.lstrip(". ").strip()
+            inc_base = Path(inc_path).name
+            if re.match(WINDOWS_SDK_HEADER_RE, inc_base, re.I):
+                raise PartsError(f"C++ public interface transitively includes forbidden Windows header: {inc_path}")
 
     if cxx_objects_dir is not None:
         obj_dir = Path(cxx_objects_dir)
@@ -472,16 +548,9 @@ def check_cxx_needs(root, cxx_objects_dir=None):
             raise PartsError(f"{obj_dir}: no runtime object files found")
     else:
         cache_dir = root / "build/cxx-needs-cache"
-        cfg_dir = cache_dir / "cfg"
-        cfg_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(root / "parts/cxx/config/__config_site", cfg_dir / "__config_site")
-        shutil.copy2(ext_thr_path, cfg_dir / "__external_threading")
-        shutil.copy2(thr_abi_path, cfg_dir / "threading_abi.h")
-        shutil.copy2(rt / "libcxx/vendor/llvm/default_assertion_handler.in", cfg_dir / "__assertion_handler")
-
         common_cxx = [
             *spec["common_cxx_flags"],
-            f"-I{cfg_dir}",
+            f"-I{cxx_inc_dir}",
             f"-I{cxx_dir}",
             f"-I{rt / 'libcxx/include'}",
             f"-I{rt / 'libcxxabi/include'}",
@@ -505,12 +574,17 @@ def check_cxx_needs(root, cxx_objects_dir=None):
                     rt_jobs.append((cxx, src, obj, flags))
                 else:
                     rt_jobs.append((cc, src, obj, common_c))
+        for rel in spec.get("sdk_sources", []):
+            src = root / rel
+            if not src.is_file():
+                raise PartsError(f"missing SDK runtime source {src}")
+            obj = cache_dir / f"sdk_{rel.replace('/', '_')}.o"
+            rt_jobs.append((cxx, src, obj, common_cxx))
         sys.path.insert(0, str(root / "tools"))
         import bootstrap
         tc_data = json.loads((root / "toolchain.json").read_text(encoding="utf-8")) if (root / "toolchain.json").is_file() else {}
         stamp = {
             "spec": hashlib.sha256(spec_path.read_bytes()).hexdigest(),
-            "cfg_site": hashlib.sha256((root / "parts/cxx/config/__config_site").read_bytes()).hexdigest(),
             "ext_thr": hashlib.sha256(ext_thr_path.read_bytes()).hexdigest(),
             "thr_abi": hashlib.sha256(thr_abi_path.read_bytes()).hexdigest(),
             "rt_dir": str(rt),
@@ -520,6 +594,11 @@ def check_cxx_needs(root, cxx_objects_dir=None):
             "cc_sha256": _file_sha256(cc),
             "toolchain_sha256": hashlib.sha256(json.dumps(tc_data, sort_keys=True).encode("utf-8")).hexdigest(),
         }
+        for hdr in sorted(cxx_inc_dir.rglob("*")):
+            if hdr.is_file():
+                stamp[hdr.relative_to(root).as_posix()] = hashlib.sha256(hdr.read_bytes()).hexdigest()
+        for rel in spec.get("sdk_sources", []):
+            stamp[rel] = hashlib.sha256((root / rel).read_bytes()).hexdigest()
         rt_objs = _compile_cached(rt_jobs, cache_dir, stamp)
 
     # Subtract only externally visible (-g) definitions; file-local statics cannot satisfy other objects.
@@ -592,6 +671,44 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     bad_thr_undefs = sorted(thr_undef - thr_allowed)
     if bad_thr_undefs:
         raise PartsError(f"parts/cxx/threading.c has forbidden undefined symbols: {', '.join(bad_thr_undefs)}")
+
+
+def check_cxx_archive(root, archive_path):
+    """Verify libImpossibleCxx.a contains all expected runtime objects and matches parts/cxx/needs.txt in both directions."""
+    archive_path = Path(archive_path)
+    if not archive_path.is_file():
+        raise PartsError(f"missing C++ runtime archive {archive_path}")
+    spec = json.loads((root / "parts/cxx/runtime_sources.json").read_text(encoding="utf-8"))
+    expected_count = sum(len(v) for v in spec["components"].values()) + len(spec.get("sdk_sources", []))
+    expected_basenames = sorted(
+        [Path(rel).name + ".obj" for files in spec["components"].values() for rel in files]
+        + [Path(rel).name + ".obj" for rel in spec.get("sdk_sources", [])]
+    )
+    cc, cxx, nm, _ = _llvm_tools_for_cxx(root)
+    ar = nm.parent / ("llvm-ar.exe" if os.name == "nt" else "llvm-ar")
+    res = subprocess.run([str(ar), "t", str(archive_path)], capture_output=True, text=True, timeout=60)
+    if res.returncode != 0:
+        raise PartsError(f"llvm-ar t failed on {archive_path}: {res.stderr}")
+    members = sorted(Path(line.strip()).name for line in res.stdout.splitlines() if line.strip())
+    if len(members) != expected_count or members != expected_basenames:
+        raise PartsError(
+            f"{archive_path}: archive members ({len(members)}) do not match runtime_sources.json ({expected_count})"
+        )
+    entries = parse_cxx_needs(root / "parts/cxx/needs.txt")
+    want_syms = {sym for _, sym in entries}
+    arch_def = _nm_symbols(nm, [archive_path], ["-g", "--defined-only"])
+    arch_undef = _nm_symbols(nm, [archive_path], "-u")
+    actual_ext = arch_undef - arch_def
+    missing = sorted(actual_ext - want_syms)
+    extra = sorted(want_syms - actual_ext)
+    if missing or extra:
+        detail = []
+        if missing:
+            detail.append(f"unrecorded undefined symbols: {', '.join(missing)}")
+        if extra:
+            detail.append(f"stale entries in needs.txt: {', '.join(extra)}")
+        raise PartsError(f"{archive_path}: external symbols do not match parts/cxx/needs.txt ({'; '.join(detail)})")
+    return archive_path.stat().st_size, len(members)
 
 
 def main(argv=None):

@@ -17,17 +17,14 @@ libc __acrt_iob_func
 libc __sys_nerr
 libc _aligned_free
 libc _aligned_malloc
-libc _assert
 libc _errno
 libc abort
 libc calloc
 libc fflush
 libc fprintf
 libc fputc
-libc fputs
 libc free
 libc fwrite
-libc getenv
 libc malloc
 libc memchr
 libc realloc

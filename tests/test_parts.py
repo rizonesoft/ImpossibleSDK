@@ -232,7 +232,9 @@ class PortableParts(unittest.TestCase):
     def test_every_part_compiles_alone_with_os_flags(self):
         data = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
         parts = {p["name"]: p for p in data["parts"]}
-        for name in parts:
+        for name, info in parts.items():
+            if not info.get("portable", True):
+                continue
             ok, msg = compile_part_isolated(ROOT, parts, name)
             self.assertTrue(ok, f"part {name!r} failed standalone OS build: {msg}")
 
@@ -388,7 +390,9 @@ class PortableParts(unittest.TestCase):
     def _discover_exported_headers(repo_root):
         """Return sorted repository-relative POSIX paths for all public and part headers (recursively)."""
         manifest = json.loads((repo_root / "parts.json").read_text(encoding="utf-8"))
-        dirs = [repo_root / "include/impossible"] + [repo_root / p["folder"] for p in manifest["parts"]]
+        dirs = [repo_root / "include/impossible"] + [
+            repo_root / p["folder"] for p in manifest["parts"] if p.get("portable", True)
+        ]
         headers = []
         for d in dirs:
             if d.is_dir():
@@ -2527,7 +2531,7 @@ class CxxLibc(unittest.TestCase):
             prov, sym = line.split()
             if prov in ("libc", "base"):
                 libc_syms.append(sym)
-        self.assertEqual(len(libc_syms), 44, f"expected all 44 libc+base symbols, got {len(libc_syms)}")
+        self.assertEqual(len(libc_syms), 41, f"expected all 41 Release libc+base symbols, got {len(libc_syms)}")
 
         # Ensure production CMake build archives exist (build them via CMake if not yet built).
         libc_a = BUILD / "libImpossibleCxxLibc.a"
@@ -2746,10 +2750,10 @@ class CxxThreading(unittest.TestCase):
             tmp = Path(td)
             cfg = tmp / "cfg"
             cfg.mkdir()
-            shutil.copy2(ROOT / "parts/cxx/config/__config_site", cfg / "__config_site")
+            shutil.copy2(ROOT / "parts/cxx/include/__config_site", cfg / "__config_site")
             shutil.copy2(ROOT / "parts/cxx/__external_threading", cfg / "__external_threading")
             shutil.copy2(ROOT / "parts/cxx/threading_abi.h", cfg / "threading_abi.h")
-            shutil.copy2(rt / "libcxx/vendor/llvm/default_assertion_handler.in", cfg / "__assertion_handler")
+            shutil.copy2(ROOT / "parts/cxx/include/__assertion_handler", cfg / "__assertion_handler")
 
             # 1. Compile-only C++23 consumer using <mutex>, <thread>, <condition_variable> with macro pollution guard.
             consumer = tmp / "public_headers.cpp"
@@ -2872,7 +2876,7 @@ class CxxThreading(unittest.TestCase):
                 bad_file.write_text("#include <windows.h>\n" + bad_file.read_text(encoding="utf-8"), encoding="utf-8")
                 with self.assertRaises(check_parts_mod.PartsError) as ctx:
                     check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
-                self.assertIn("Windows header is forbidden", str(ctx.exception))
+                self.assertIn("is forbidden in parts/cxx/", str(ctx.exception))
 
     def test_cxx_threading_windows_stress_handles_and_foreign_unlock_mutation(self):
         thr_a, libc_a, sdk_a = self._ensure_archives()
@@ -3035,6 +3039,200 @@ class CxxThreading(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
             self.assertIn("threading_test: OK", run.stdout)
             self.assertNotIn("ThreadSanitizer", run.stderr)
+
+
+class CxxPart(unittest.TestCase):
+    """The cxx part and static ImpossibleCxx LLVM runtimes (D09 T01 §5)."""
+
+    def test_cxx_part_manifest_archive_and_transitive_windows_header_ban(self):
+        import check_parts as check_parts_mod
+
+        # 1. Verify parts.json lists cxx with base dependency and all 3 LLVM licence notices.
+        manifest = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
+        cxx_entry = next((p for p in manifest["parts"] if p["name"] == "cxx"), None)
+        self.assertIsNotNone(cxx_entry, "cxx part missing from parts.json")
+        self.assertIn("base", cxx_entry["depends"])
+        self.assertFalse(cxx_entry.get("portable", True))
+        self.assertEqual(
+            set(cxx_entry.get("licences", [])),
+            {"licenses/LLVM-libcxx.txt", "licenses/LLVM-libcxxabi.txt", "licenses/LLVM-libunwind.txt"},
+        )
+
+        # 2. Verify production libImpossibleCxx.a members and two-way symbol match against parts/cxx/needs.txt.
+        cxx_a = BUILD / "libImpossibleCxx.a"
+        self.assertTrue(cxx_a.is_file(), f"missing production archive {cxx_a}")
+        size_bytes, member_count = check_parts_mod.check_cxx_archive(ROOT, cxx_a)
+        self.assertEqual(member_count, 62)
+        self.assertGreater(size_bytes, 100000)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+
+            # 3. Undeclared part include in parts/cxx/ must be refused by check_parts.py.
+            scratch_inc = tmp / "undeclared"
+            shutil.copytree(ROOT / "parts/cxx", scratch_inc / "parts/cxx")
+            shutil.copytree(ROOT / "parts/image", scratch_inc / "parts/image")
+            shutil.copytree(ROOT / "include/impossible", scratch_inc / "include/impossible")
+            shutil.copytree(ROOT / "licenses", scratch_inc / "licenses")
+            (scratch_inc / "parts.json").write_text(
+                json.dumps({
+                    "parts": [
+                        cxx_entry,
+                        {"name": "image", "folder": "parts/image", "depends": [], "sources": ["parts/image/image.c"]},
+                    ]
+                }),
+                encoding="utf-8",
+            )
+            bad_thr = scratch_inc / "parts/cxx/threading.c"
+            bad_thr.write_text('#include "../image/image.h"\n' + bad_thr.read_text(encoding="utf-8"), encoding="utf-8")
+            with self.assertRaises(check_parts_mod.PartsError) as ctx:
+                check_parts_mod.check_parts(scratch_inc / "parts.json")
+            self.assertIn("undeclared part 'image'", str(ctx.exception))
+
+            # 4. Transitive indirect Windows SDK header (<winsock2.h> via helper) in parts/cxx/include/ must be refused.
+            scratch_win = tmp / "transitive_win"
+            shutil.copytree(ROOT / "parts/cxx", scratch_win / "parts/cxx")
+            shutil.copytree(ROOT / "include/impossible", scratch_win / "include/impossible")
+            shutil.copytree(ROOT / "abi", scratch_win / "abi")
+            shutil.copy2(ROOT / "toolchain.json", scratch_win / "toolchain.json")
+            (scratch_win / "parts/cxx/include/__indirect_helper").write_text("#include <winsock2.h>\n", encoding="utf-8")
+            cfg_site = scratch_win / "parts/cxx/include/__config_site"
+            cfg_site.write_text(cfg_site.read_text(encoding="utf-8") + "\n#include <__indirect_helper>\n", encoding="utf-8")
+            with self.assertRaises(check_parts_mod.PartsError) as ctx:
+                check_parts_mod.check_cxx_needs(scratch_win, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+            self.assertIn("winsock2.h", str(ctx.exception).lower())
+
+            # 5. Drifted parts/cxx/include/__assertion_handler must be refused.
+            scratch_assert = tmp / "drifted_assert"
+            shutil.copytree(ROOT / "parts/cxx", scratch_assert / "parts/cxx")
+            shutil.copytree(ROOT / "include/impossible", scratch_assert / "include/impossible")
+            shutil.copytree(ROOT / "abi", scratch_assert / "abi")
+            shutil.copy2(ROOT / "toolchain.json", scratch_assert / "toolchain.json")
+            ah = scratch_assert / "parts/cxx/include/__assertion_handler"
+            ah.write_text(ah.read_text(encoding="utf-8") + "\n/* drifted */\n", encoding="utf-8")
+            with self.assertRaises(check_parts_mod.PartsError) as ctx:
+                check_parts_mod.check_cxx_needs(scratch_assert, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+            self.assertIn("__assertion_handler drifted", str(ctx.exception))
+
+    def test_cxx_part_cmake_containers_charconv_tier0_and_threading_removal(self):
+        cmake = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "cmake")) / (
+            next(p["probe"] for p in bootstrap.components() if p["name"] == "cmake"))
+        ninja = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "ninja")) / (
+            next(p["probe"] for p in bootstrap.components() if p["name"] == "ninja"))
+        llvm_home = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw"))
+        rt_home = bootstrap.home(next(p for p in bootstrap.sources() if p["name"] == "llvm-runtimes"))
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            proj = tmp / "proj"
+            proj.mkdir()
+            (proj / "main.cpp").write_text(
+                "#include <impossible/base.h>\n"
+                "#include <charconv>\n"
+                "#include <map>\n"
+                "#include <mutex>\n"
+                "#include <string>\n"
+                "#include <vector>\n"
+                "extern \"C\" int im_main(void) {\n"
+                "    std::mutex mu;\n"
+                "    std::vector<int> v;\n"
+                "    std::map<std::string, int> m;\n"
+                "    {\n"
+                "        std::lock_guard<std::mutex> lk(mu);\n"
+                "        for (int i = 1; i <= 8; ++i) v.push_back(i * i);\n"
+                "        m[\"alpha\"] = v[0];\n"
+                "        m[\"beta\"] = v[7];\n"
+                "    }\n"
+                "    if (m[\"alpha\"] != 1 || m[\"beta\"] != 64 || v.size() != 8) return 10;\n"
+                "    char buf[64] = {};\n"
+                "    auto tc = std::to_chars(buf, buf + sizeof(buf) - 1, 12.75);\n"
+                "    if (tc.ec != std::errc{}) return 11;\n"
+                "    double parsed = 0.0;\n"
+                "    auto fc = std::from_chars(buf, tc.ptr, parsed);\n"
+                "    if (fc.ec != std::errc{} || parsed != 12.75) return 12;\n"
+                "    im_print(\"cxx_part_containers: OK\\n\");\n"
+                "    return 0;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            # Test-only §6 stub (replaced by parts/cxx/tls.c and parts/cxx/unwind.c in D09 T01 §6).
+            (proj / "section6_stub.c").write_text(
+                "#include <stddef.h>\n"
+                "#include <stdint.h>\n"
+                "#include <impossible/base.h>\n"
+                "struct __emutls_control { size_t size; size_t align; union { uintptr_t idx; void *ptr; } obj; void *templ; };\n"
+                "void *__emutls_get_address(struct __emutls_control *c) {\n"
+                "    if (!c->obj.ptr) {\n"
+                "        c->obj.ptr = im_alloc(c->size ? c->size : 16u);\n"
+                "        if (c->obj.ptr && c->templ) memcpy(c->obj.ptr, c->templ, c->size);\n"
+                "    }\n"
+                "    return c->obj.ptr;\n"
+                "}\n"
+                "static void stub_trap(void) { __builtin_trap(); }\n"
+                "static void *stub_null(void) { return NULL; }\n"
+                "void (*__imp_RaiseException)(void) = stub_trap;\n"
+                "void (*__imp_RtlCaptureContext)(void) = stub_trap;\n"
+                "void *(*__imp_RtlLookupFunctionEntry)(void) = stub_null;\n"
+                "void (*__imp_RtlRestoreContext)(void) = stub_trap;\n"
+                "void (*__imp_RtlUnwindEx)(void) = stub_trap;\n"
+                "void *(*__imp_RtlVirtualUnwind)(void) = stub_null;\n",
+                encoding="utf-8",
+            )
+            sdk_posix = ROOT.as_posix()
+            (proj / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.28)\n"
+                "project(CxxPartProbe C CXX)\n"
+                f'include("{sdk_posix}/cmake/ImpossibleSDK.cmake")\n'
+                "add_executable(cxx_probe main.cpp section6_stub.c)\n"
+                "target_link_libraries(cxx_probe PRIVATE ImpossibleCxx kernel32)\n"
+                "target_link_options(cxx_probe PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console "
+                "-Wl,--gc-sections -Wl,--no-insert-timestamp -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)\n",
+                encoding="utf-8",
+            )
+            out_dir = tmp / "build"
+            cfg = subprocess.run(
+                [str(cmake), "-S", str(proj), "-B", str(out_dir), "-G", "Ninja",
+                 f"-DCMAKE_MAKE_PROGRAM={ninja}",
+                 f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
+                 f"-DIMPOSSIBLE_LLVM={llvm_home}",
+                 f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
+                 f"-DPython3_EXECUTABLE={sys.executable}",
+                 "-DCMAKE_BUILD_TYPE=Release"],
+                capture_output=True, text=True, timeout=120,
+            )
+            self.assertEqual(cfg.returncode, 0, cfg.stderr + cfg.stdout)
+            bld = subprocess.run([str(cmake), "--build", str(out_dir), "--target", "cxx_probe"],
+                                 capture_output=True, text=True, timeout=300)
+            self.assertEqual(bld.returncode, 0, bld.stderr + bld.stdout)
+            exe = out_dir / "cxx_probe.exe"
+            self.assertTrue(exe.is_file(), f"missing built executable {exe}")
+
+            # Verify Tier 0 imports and zero Microsoft CRT DLLs.
+            imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
+            if CxxLibc._can_run_win_exe():
+                run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+                self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+                self.assertIn("cxx_part_containers: OK", run.stdout)
+
+            # Negative §5 checkpoint: removing parts/cxx/threading.c (omitting ImpossibleCxxThreading) must fail link.
+            cc = LLVM / f"x86_64-w64-mingw32-clang++{EXE}"
+            bad_exe = tmp / "cxx_probe_no_thr.exe"
+            bad_link = subprocess.run(
+                [str(cc), "-std=c++23", "-O2", "-nostdinc++", "-fno-stack-protector", "-femulated-tls",
+                 "-D_CRTIMP=", "-D_SECIMP=",
+                 f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx/include'}", f"-I{ROOT / 'parts/cxx'}",
+                 f"-I{rt_home / 'libcxx/include'}",
+                 str(proj / "main.cpp"), str(proj / "section6_stub.c"),
+                 str(out_dir / "libImpossibleCxx.a"), str(out_dir / "libImpossibleCxxLibc.a"),
+                 str(out_dir / "libImpossibleSDK.a"), "-lkernel32",
+                 "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
+                 "-Wl,--gc-sections", "-o", str(bad_exe)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertNotEqual(bad_link.returncode, 0, "linking cxx_probe without threading.c unexpectedly succeeded")
+            self.assertIn("__libcpp_mutex", bad_link.stderr)
 
 
 if __name__ == "__main__":
