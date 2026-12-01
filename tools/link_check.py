@@ -449,17 +449,21 @@ def _upsert_manifest_entry(objects_dir, db_path, build_dir, real_rel, logical_pa
         db_file = Path(db_path)
         if db_file.is_file():
             try:
-                existing = json.loads(db_file.read_text(encoding="utf-8")).get("objects", [])
-                if not isinstance(existing, list):
-                    raise ValueError("objects is not a list")
+                doc = json.loads(db_file.read_text(encoding="utf-8"))
+                if not isinstance(doc, dict) or "objects" not in doc or not isinstance(doc["objects"], list):
+                    raise ValueError("invalid objects.json root structure")
+                entries_by_path = {}
+                for item in doc["objects"]:
+                    if (not isinstance(item, dict)
+                            or not isinstance(item.get("path"), str)
+                            or not isinstance(item.get("sha256"), str)
+                            or not isinstance(item.get("source"), (str, list))):
+                        raise ValueError("invalid objects.json entry")
+                    entries_by_path[item["path"]] = item
             except (OSError, ValueError):
                 # Never replace objects.json with a partial single-entry map; rebuild from authoritative receipts.
                 _publish_manifest_locked(objects_dir, db_path, build_dir)
                 return
-            entries_by_path = {}
-            for item in existing:
-                if isinstance(item, dict) and isinstance(item.get("path"), str):
-                    entries_by_path[item["path"]] = item
             entries_by_path[logical_path] = {"path": logical_path, "source": source, "sha256": sha256_hex}
             entries = [entries_by_path[k] for k in sorted(entries_by_path)]
             _atomic_write_text(db_file, json.dumps({"objects": entries}, indent=2) + "\n")

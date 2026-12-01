@@ -2333,7 +2333,7 @@ class TestBuildPathToolchain(unittest.TestCase):
             self.assertEqual(after_sha, disk_sha, "objects.json sha256 did not match rebuilt single object")
             # Even if objects.json is transiently unreadable/corrupted during a single-object build,
             # _upsert_manifest_entry rebuilds the full manifest from authoritative .objects/ receipts.
-            expected_count = len(after_db["objects"])
+            before_other = {e["path"]: e for e in after_db["objects"] if e["path"] != obj_rel}
             (out1 / "objects.json").write_text("{truncated", encoding="utf-8")
             (app1 / "main.c").write_text("#include <impossible/base.h>\nint im_main(void) { return 11; }\n", encoding="utf-8")
             rc_rec, o_rec, e_rec = TiersReader._run_kill_tree(
@@ -2341,8 +2341,10 @@ class TestBuildPathToolchain(unittest.TestCase):
             )
             self.assertEqual(rc_rec, 0, o_rec + e_rec)
             recovered_db = json.loads((out1 / "objects.json").read_text(encoding="utf-8"))
-            self.assertEqual(len(recovered_db["objects"]), expected_count,
-                             "single-object build discarded existing entries on manifest read failure")
+            rec_map = {e["path"]: e for e in recovered_db["objects"]}
+            self.assertEqual({k: v for k, v in rec_map.items() if k != obj_rel}, before_other,
+                             "single-object build altered or discarded unaffected entries on manifest read failure")
+            self.assertEqual(rec_map[obj_rel]["sha256"], hashlib.sha256((out1 / obj_rel).read_bytes()).hexdigest())
 
 
 
