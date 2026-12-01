@@ -187,3 +187,26 @@ LENS plan-delivery: clean
 LENS record: findings  
 HIGHEST: P2  
 RECONCILIATION: gaps
+
+## Reconciliation review: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-12-01T15:30:10Z
+- Candidate: 883ad610b810afc3be80c8f4b9400606f451f7f1
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Lines: 12
+- Digest: 6aa5d47a644c82c3
+
+Candidate `883ad61` closes two of the three findings. Timeout cleanup now sends `SIGKILL` to the original process group after its leader exits, and a failed nested `Popen` now restores the previous `SIGTERM` handler. **Abrupt runner death remains open at P2.**
+
+**Path:** The WSL unittest runner receives `SIGKILL` while CMake has Ninja or Clang running. Even if the nested PGID was successfully registered, `proc.wait()` returns `-9`. `_run_tree` closes the registration pipe without draining it. The parent-death signal kills CMake, but its compiler descendants can survive. This path requires neither a timeout nor `/proc` exhaustion. [Wait and cleanup](/home/derickpayne/impossible/SDK/tools/prove.py:149) · [Parent-death signal](/home/derickpayne/impossible/SDK/tests/test_seed.py:1135)
+
+**Evidence:** Ran a bounded `PYTHONPATH=tools python3 -B` probe whose child wrote its PGID to the inherited pipe and sent itself `SIGKILL`. Observed `returncode -9 drain_calls 0`. The candidate regression instead waits for the supervisor’s timeout and exits the runner on the resulting `SIGTERM`. That puts the supervisor inside cleanup *before* the runner dies. The focused unittest could not independently reproduce the reported 2.661-second pass because this sandbox has no writable temporary directory. [Regression](/home/derickpayne/impossible/SDK/tests/test_seed.py:1640)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: clean  
+LENS record: findings  
+HIGHEST: P2  
+RECONCILIATION: gaps

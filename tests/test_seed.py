@@ -1650,7 +1650,37 @@ class TestBuildPathToolchain(unittest.TestCase):
             _assert_dead("nested grandchild under ENFILE + abrupt runner exit", gc_pid_file)
             _assert_dead("nested great-grandchild under ENFILE + abrupt runner exit", ggc_pid_file)
 
-            # 3) Failed Popen restores the previous SIGTERM handler.
+            # 3) Abrupt external SIGKILL of the runner (proc.wait returns -9, no timeout) still drains the
+            #    PGID pipe and kills both the nested grandchild and its great-grandchild even without /proc.
+            sigkill_gc = Path(td) / "sigkill_gc.pid"
+            sigkill_ggc = Path(td) / "sigkill_ggc.pid"
+            sigkill_inner = (
+                "import os, subprocess, sys, time\n"
+                "from pathlib import Path\n"
+                f"Path({str(sigkill_gc)!r}).write_text(str(os.getpid()), encoding='ascii')\n"
+                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                f"Path({str(sigkill_ggc)!r}).write_text(str(p.pid), encoding='ascii')\n"
+                "time.sleep(60)\n"
+            )
+            sigkill_outer = (
+                "import os, signal, sys, threading, time\n"
+                "from pathlib import Path\n"
+                f"sys.path.insert(0, {str(ROOT / 'tests')!r})\n"
+                "import test_seed\n"
+                "def _self_kill():\n"
+                f"    while not Path({str(sigkill_ggc)!r}).is_file():\n"
+                "        time.sleep(0.02)\n"
+                "    os.kill(os.getpid(), signal.SIGKILL)\n"
+                "threading.Thread(target=_self_kill, daemon=True).start()\n"
+                f"test_seed.TiersReader._run_kill_tree([sys.executable, '-c', {sigkill_inner!r}], timeout=60)\n"
+            )
+            with mock.patch("prove.os.listdir", side_effect=OSError(_errno.ENFILE, "Too many open files in system")):
+                rc = prove._run_tree([sys.executable, "-c", sigkill_outer], timeout=10.0)
+            self.assertEqual(rc, -signal.SIGKILL)
+            _assert_dead("nested grandchild after runner SIGKILL (-9)", sigkill_gc)
+            _assert_dead("nested great-grandchild after runner SIGKILL (-9)", sigkill_ggc)
+
+            # 4) Failed Popen restores the previous SIGTERM handler.
             prev_handler = signal.getsignal(signal.SIGTERM)
             with mock.patch("subprocess.Popen", side_effect=OSError(_errno.ENFILE, "Too many open files")):
                 with self.assertRaises(OSError):

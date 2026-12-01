@@ -158,13 +158,17 @@ def _run_tree(cmd, *, timeout, cwd=None, env=None, stdin=None, check=False):
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 pass
-            # Always SIGKILL the original group (proc.pid) plus any nested session PGIDs registered on the pipe.
-            nested_pgids = _drain_pgid_pipe(r_fd)
-            _kill_tree_linux(proc.pid, extra_pgids=nested_pgids)
-            proc.wait(timeout=10)
             raise
     finally:
-        os.close(r_fd)
+        # Always drain registered nested PGIDs and clean up both the root PGID and any
+        # nested session PGIDs on every exit path (including abrupt SIGKILL rc=-9).
+        try:
+            nested_pgids = _drain_pgid_pipe(r_fd)
+            _kill_tree_linux(proc.pid, extra_pgids=nested_pgids)
+            if proc.poll() is None:
+                proc.wait(timeout=10)
+        finally:
+            os.close(r_fd)
     if check and rc != 0:
         raise subprocess.CalledProcessError(rc, cmd)
     return rc
