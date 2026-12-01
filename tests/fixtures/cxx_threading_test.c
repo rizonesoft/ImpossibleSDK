@@ -547,6 +547,8 @@ static unsigned long __stdcall raw_fls_main_like_worker(void *p) {
     raw_fls_ctx *c = (raw_fls_ctx *)p;
     __libcpp_thread_id id1 = __libcpp_thread_get_current_id();
     c->lock_rc = __libcpp_mutex_lock(&c->mu);
+    /* Clear fail_fls_set mid-lock to prove transient FLS failure cannot change owner ID on unlock. */
+    g_im_thread_hooks.fail_fls_set = false;
     c->unlock_rc = __libcpp_mutex_unlock(&c->mu);
     __libcpp_thread_id id2 = __libcpp_thread_get_current_id();
     c->id_same = __libcpp_thread_id_equal(id1, id2) ? 1 : 0;

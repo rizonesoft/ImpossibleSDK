@@ -3760,34 +3760,12 @@ class CxxLifecycle(unittest.TestCase):
             rt_home = boot.home(next(p for p in boot.sources() if p["name"] == "llvm-runtimes"))
             tls_proj = root_td / "tls_only" / "proj"
             tls_proj.mkdir(parents=True)
-            (tls_proj / "main.cpp").write_text(
-                "#include <impossible/base.h>\n"
-                "#include <impossible/file.h>\n"
-                "#include <cstdlib>\n"
-                "struct TlsOnly {\n"
-                "    int armed;\n"
-                "    TlsOnly() : armed(0) {}\n"
-                "    ~TlsOnly() {\n"
-                "        if (armed) {\n"
-                "            const char m[] = \"TLS_ONLY_OK\\n\";\n"
-                "            (void)im_write(\"tls_only.log\", m, sizeof(m) - 1u, true, \"to\");\n"
-                "        }\n"
-                "    }\n"
-                "};\n"
-                "static thread_local TlsOnly g_only;\n"
-                "extern \"C\" int im_main(void) {\n"
-                "    g_only.armed = 1;\n"
-                "    if (im_has_argument(L\"--std-exit\")) std::exit(5);\n"
-                "    return 3;\n"
-                "}\n",
-                encoding="utf-8",
-            )
             sdk_posix = ROOT.as_posix()
             (tls_proj / "CMakeLists.txt").write_text(
                 "cmake_minimum_required(VERSION 3.28)\n"
                 "project(CxxTlsOnly C CXX)\n"
                 f'include("{sdk_posix}/cmake/ImpossibleSDK.cmake")\n'
-                "add_executable(cxx_tls_only main.cpp)\n"
+                f'add_executable(cxx_tls_only "{sdk_posix}/tests/fixtures/cxx_tls_only.cpp")\n'
                 "target_link_libraries(cxx_tls_only PRIVATE ImpossibleCxx kernel32)\n"
                 "target_link_options(cxx_tls_only PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console "
                 "-Wl,--gc-sections -Wl,--no-insert-timestamp -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)\n",

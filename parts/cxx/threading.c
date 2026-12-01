@@ -228,14 +228,11 @@ static uint64_t im_os_current_unique_id(void) {
             (void)im_os_set_self_unique_id(id);
             return id;
         }
-        /* For non-worker threads (e.g. main thread), if FlsSetValue fails under OOM, return a
-           stable deterministic ID keyed by native TID (high bit set, disjoint from counter IDs)
-           so subsequent mutex unlock calls always see the exact same owner ID. */
-        uint64_t fresh = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
-        if (!im_os_set_self_unique_id(fresh)) {
-            return (uint64_t)GetCurrentThreadId() | (1ULL << 63);
-        }
-        id = fresh;
+        /* Non-worker threads (main thread or raw Windows threads) never depend on FlsSetValue:
+           their native TID with bit 63 set is unique among all live threads, disjoint from
+           worker counter IDs (which keep bit 63 clear), and invariant across transient or
+           persistent FLS failures. */
+        return (uint64_t)GetCurrentThreadId() | (1ULL << 63);
     }
     return id;
 }

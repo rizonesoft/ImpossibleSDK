@@ -6,6 +6,7 @@
 #include "cxx_lifecycle.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -28,8 +29,8 @@ extern "C" void __wrap_im_free(void *ptr) {
 }
 
 static int g_prios[8];
+static int g_prio_ctor_counts[8];
 static int g_prio_count = 0;
-static bool g_prio_ran_before_ctors = true;
 static int g_ctors[128];
 static int g_ctor_count = 0;
 static int g_xcu_count = 0;
@@ -68,8 +69,11 @@ static void append_int(int v) {
 }
 
 void lc_record_prio(int prio) {
-    if (g_ctor_count != 0) g_prio_ran_before_ctors = false;
-    if (g_prio_count < 8) g_prios[g_prio_count++] = prio;
+    if (g_prio_count < 8) {
+        g_prios[g_prio_count] = prio;
+        g_prio_ctor_counts[g_prio_count] = g_ctor_count;
+        g_prio_count++;
+    }
 }
 
 void lc_record_ctor(int id) {
@@ -144,9 +148,25 @@ static void dso_cb(void *arg) {
     if (g_dso_count < 8) g_dso_order[g_dso_count++] = id;
 }
 
+/* Nested cross-DSO selective finalization test state. */
+static int g_cross_dso_a = 10;
+static int g_cross_dso_b = 20;
+static int g_cross_seq[8];
+static int g_cross_n = 0;
+static void cross_record(void *arg) {
+    int id = static_cast<int>(reinterpret_cast<intptr_t>(arg));
+    if (g_cross_n < 8) g_cross_seq[g_cross_n++] = id;
+}
+static void cross_finalize_b_cb(void *arg) {
+    cross_record(arg);
+    /* Synchronously finalize DSO B whose node the outer DSO A scan passed over. */
+    __cxa_finalize(&g_cross_dso_b);
+}
+
 /* Competing drainers test state. */
 static std::atomic<int> g_race_in_cb{0};
 static std::atomic<int> g_race_t2_entered{0};
+static std::atomic<int> g_race_t2_done{0};
 static std::atomic<int> g_race_t2_finished_early{0};
 static int g_race_seq[8];
 static std::atomic<int> g_race_seq_n{0};
@@ -163,9 +183,14 @@ static void race_first_cb(void *arg) {
     int pos = g_race_seq_n.fetch_add(1, std::memory_order_acq_rel);
     if (pos < 8) g_race_seq[pos] = id;
     g_race_in_cb.store(1, std::memory_order_release);
-    /* Wait briefly for Thread 2 to enter __cxa_finalize(&g_dso_race) while we own the drain. */
-    for (int i = 0; i < 200 && g_race_t2_entered.load(std::memory_order_acquire) == 0; ++i) {
+    /* Block until Thread 2 has entered __cxa_finalize(&g_dso_race), then hold the drain
+       briefly and verify Thread 2 did not slip past drain ownership. */
+    while (g_race_t2_entered.load(std::memory_order_acquire) == 0) {
         std::this_thread::yield();
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(15));
+    if (g_race_t2_done.load(std::memory_order_acquire) != 0) {
+        g_race_t2_finished_early.store(1, std::memory_order_release);
     }
     /* Register a nested handler while Thread 2 is blocked waiting for drain ownership. */
     (void)__cxa_atexit(race_nested_cb, reinterpret_cast<void *>(302), &g_dso_race);
@@ -197,14 +222,22 @@ extern "C" int im_main(void) {
         (void)im_write("im_main_ran.log", m, sizeof(m) - 1u, true, "im");
     }
 
-    /* 1. Verify explicit constructor priorities (101 before 200 before defaults),
-       all 100 static constructors in exact link order (TU1 0..49, TU2 50..99), and .CRT$XCU. */
-    if (!g_prio_ran_before_ctors || g_prio_count != 2 || g_prios[0] != 101 || g_prios[1] != 200) {
+    /* 1. Verify MinGW PE64 .ctors ABI order:
+       - Explicit priorities 101, 200_a, 200_b run before all default static constructors.
+       - Priority 65535 in TU1 runs after TU2's defaults (50..99) and before TU1's defaults (0..49).
+       - All 100 static constructors run in exact MinGW .ctors ABI order (TU2 50..99, then TU1 0..49).
+       - .CRT$XCU initializer ran before im_main. */
+    if (g_prio_count != 4 ||
+        g_prios[0] != 101 || g_prio_ctor_counts[0] != 0 ||
+        g_prios[1] != 2001 || g_prio_ctor_counts[1] != 0 ||
+        g_prios[2] != 2002 || g_prio_ctor_counts[2] != 0 ||
+        g_prios[3] != 65535 || g_prio_ctor_counts[3] != 50) {
         return 12;
     }
     if (g_ctor_count != 100 || g_xcu_count != 1) return 10;
-    for (int i = 0; i < 100; ++i) {
-        if (g_ctors[i] != i) return 11;
+    for (int i = 0; i < 50; ++i) {
+        if (g_ctors[i] != 50 + i) return 11;
+        if (g_ctors[50 + i] != i) return 11;
     }
 
     if (im_has_argument(L"--terminate")) {
@@ -236,6 +269,16 @@ extern "C" int im_main(void) {
     __cxa_finalize(&dso2);
     if (g_dso_count != 4 || g_dso_order[2] != 202 || g_dso_order[3] != 201) return 25;
 
+    /* 2a. Nested cross-DSO selective finalization: outer scan skips newer DSO B node,
+       DSO A's callback synchronously finalizes and frees DSO B, outer scan must not UAF. */
+    if (__cxa_atexit(cross_record, reinterpret_cast<void *>(401), &g_cross_dso_a) != 0) return 50;
+    if (__cxa_atexit(cross_finalize_b_cb, reinterpret_cast<void *>(402), &g_cross_dso_a) != 0) return 51;
+    if (__cxa_atexit(cross_record, reinterpret_cast<void *>(403), &g_cross_dso_b) != 0) return 52;
+    __cxa_finalize(&g_cross_dso_a);
+    if (g_cross_n != 3 || g_cross_seq[0] != 402 || g_cross_seq[1] != 403 || g_cross_seq[2] != 401) {
+        return 53;
+    }
+
     /* 2b. Competing __cxa_finalize drainers: Thread 2 must wait until Thread 1's drain finishes. */
     if (__cxa_atexit(race_nested_cb, reinterpret_cast<void *>(300), &g_dso_race) != 0) return 26;
     if (__cxa_atexit(race_first_cb, reinterpret_cast<void *>(301), &g_dso_race) != 0) return 27;
@@ -246,6 +289,7 @@ extern "C" int im_main(void) {
             }
             g_race_t2_entered.store(1, std::memory_order_release);
             __cxa_finalize(&g_dso_race);
+            g_race_t2_done.store(1, std::memory_order_release);
             /* Must not finish before all 3 handlers (301, nested 302, 300) ran. */
             if (g_race_seq_n.load(std::memory_order_acquire) != 3) {
                 g_race_t2_finished_early.store(1, std::memory_order_release);

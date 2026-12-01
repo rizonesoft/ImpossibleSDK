@@ -7,8 +7,16 @@ __attribute__((constructor(101))) static void tu1_prio_101(void) {
     lc_record_prio(101);
 }
 
-__attribute__((constructor(200))) static void tu1_prio_200(void) {
-    lc_record_prio(200);
+__attribute__((constructor(200))) static void tu1_prio_200_a(void) {
+    lc_record_prio(2001);
+}
+
+__attribute__((constructor(200))) static void tu1_prio_200_b(void) {
+    lc_record_prio(2002);
+}
+
+__attribute__((constructor(65535))) static void tu1_prio_65535(void) {
+    lc_record_prio(65535);
 }
 
 template <int N>

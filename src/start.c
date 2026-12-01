@@ -3,10 +3,6 @@
 
 typedef void (*im_init_fn)(void);
 extern im_init_fn __CTOR_LIST__[];
-/* Sorts strictly after .ctors (default priority, forward link order) and strictly before
-   .ctors.00000..65434 (explicit priorities 65535..101, reverse priority order). Non-NULL so
-   the NULL-terminated __CTOR_LIST__ scan crosses it cleanly. */
-__attribute__((used, section(".ctors.0"))) static im_init_fn __im_ctors_prio_sep = (im_init_fn)(uintptr_t)1;
 __attribute__((used, section(".CRT$XCA"))) static im_init_fn __im_crt_xca[1] = {0};
 __attribute__((used, section(".CRT$XCZ"))) static im_init_fn __im_crt_xcz[1] = {0};
 
@@ -31,9 +27,10 @@ bool __im_is_immediate_exit(void) {
 }
 
 static void im_run_constructors(void) {
-    /* MinGW PE64 ld.lld lays out __CTOR_LIST__ as:
-       [-1, default_ctors (forward link order)..., __im_ctors_prio_sep,
-        explicit_priority_ctors (lowest-priority first, highest-priority last)..., 0]. */
+    /* MinGW PE64 .ctors ABI: x86_64-w64-mingw32-clang emits explicit priorities in
+       .ctors.<65535-P> (and priority 65535 after default in .ctors) with intra-TU
+       entries reversed so walking __CTOR_LIST__ backwards (count down to 1) runs
+       ascending priorities (101..65535 before default) and intra-TU declaration order. */
     uintptr_t first = (uintptr_t)__CTOR_LIST__[0];
     size_t count = 0u;
     if (first == (uintptr_t)-1) {
@@ -41,25 +38,10 @@ static void im_run_constructors(void) {
     } else {
         count = (size_t)first;
     }
-    size_t sep = count + 1u;
-    for (size_t i = 1u; i <= count; i++) {
-        if (&__CTOR_LIST__[i] == &__im_ctors_prio_sep) {
-            sep = i;
-            break;
-        }
-    }
-    /* 1) Run explicit-priority constructors (priority 101 before 200 before 65535). */
-    if (sep <= count) {
-        for (size_t i = count; i > sep; i--) {
-            if (__CTOR_LIST__[i] != NULL) __CTOR_LIST__[i]();
-        }
-    }
-    /* 2) Run default-priority constructors in forward link order. */
-    size_t def_end = (sep <= count) ? (sep - 1u) : count;
-    for (size_t i = 1u; i <= def_end; i++) {
+    for (size_t i = count; i >= 1u; i--) {
         if (__CTOR_LIST__[i] != NULL) __CTOR_LIST__[i]();
     }
-    /* 3) Run MSVC-style .CRT$XCU initializers in forward order. */
+    /* Run MSVC-style .CRT$XCU initializers in forward order. */
     uintptr_t cur = (uintptr_t)&__im_crt_xca[1];
     uintptr_t end = (uintptr_t)&__im_crt_xcz[0];
     while (cur + sizeof(im_init_fn) <= end) {
@@ -74,6 +56,8 @@ void __im_run_normal_exit(void) {
     if (tls_fn) tls_fn();
     im_init_fn atexit_fn = __atomic_load_n(&g_im_atexit_runner, __ATOMIC_ACQUIRE);
     if (atexit_fn) atexit_fn();
+    /* Normal cleanup has finished; suppress post-ExitProcess FLS user TLS callbacks. */
+    __im_mark_immediate_exit();
 }
 
 __attribute__((noreturn)) void __im_exit_process(int code) {

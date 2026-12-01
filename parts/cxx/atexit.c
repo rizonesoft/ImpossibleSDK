@@ -46,6 +46,7 @@ void __cxa_finalize(void *dso) {
             if (dso == NULL || (*pp)->dso == dso) {
                 target = *pp;
                 *pp = target->next;
+                g_atexit_gen++;
                 break;
             }
             pp = &(*pp)->next;
@@ -68,7 +69,7 @@ void __cxa_finalize(void *dso) {
             if (plain_fn) plain_fn();
         }
         (void)__libcpp_mutex_lock(&g_atexit_mu);
-        /* Only restart from the head if a nested registration arrived during the callback. */
+        /* Restart from the head if any registration or removal happened during the callback. */
         if (g_atexit_gen != gen_before) {
             pp = &g_atexit_head;
         }
