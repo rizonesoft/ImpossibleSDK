@@ -531,6 +531,29 @@ static int g_fls_fb_dtor_calls = 0;
 static int g_fls_fb_tls_set_err = 0;
 static __libcpp_tls_key g_fls_fb_key = 0;
 
+#ifdef _WIN32
+__declspec(dllimport) void *__stdcall CreateThread(void *, size_t, unsigned long (__stdcall *)(void *), void *, unsigned long, unsigned long *);
+__declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void *, unsigned long);
+__declspec(dllimport) int __stdcall CloseHandle(void *);
+
+typedef struct {
+    __libcpp_mutex_t mu;
+    int lock_rc;
+    int unlock_rc;
+    int id_same;
+} raw_fls_ctx;
+
+static unsigned long __stdcall raw_fls_main_like_worker(void *p) {
+    raw_fls_ctx *c = (raw_fls_ctx *)p;
+    __libcpp_thread_id id1 = __libcpp_thread_get_current_id();
+    c->lock_rc = __libcpp_mutex_lock(&c->mu);
+    c->unlock_rc = __libcpp_mutex_unlock(&c->mu);
+    __libcpp_thread_id id2 = __libcpp_thread_get_current_id();
+    c->id_same = __libcpp_thread_id_equal(id1, id2) ? 1 : 0;
+    return 0u;
+}
+#endif
+
 static void fls_fb_dtor(void *val) {
     (void)val;
     g_fls_fb_dtor_calls++;
@@ -663,6 +686,23 @@ static void test_injected_contracts(void) {
     if (g_fls_fb_tls_set_err != 0 || g_fls_fb_dtor_calls != 1 || !__libcpp_thread_id_equal(g_fls_fb_dtor_seen_id, expected_id)) {
         fail_at(141, "TLS destructor saw wrong worker ID or call count after transient startup FlsSetValue failure");
     }
+#ifdef _WIN32
+    /* 6. Non-worker (main-like) thread FlsSetValue failure: thread ID must stay stable across
+          mutex lock/unlock instead of minting a new ID and returning EPERM on unlock. */
+    {
+        raw_fls_ctx rctx = {0};
+        g_im_thread_hooks = (im_thread_hooks){0};
+        g_im_thread_hooks.fail_fls_set = true;
+        void *rh = CreateThread(NULL, 0, raw_fls_main_like_worker, &rctx, 0, NULL);
+        if (!rh) fail_at(142, "raw fls CreateThread failed");
+        if (WaitForSingleObject(rh, 0xFFFFFFFFu) != 0u) fail_at(143, "raw fls wait failed");
+        CloseHandle(rh);
+        g_im_thread_hooks.fail_fls_set = false;
+        if (rctx.lock_rc != 0 || rctx.unlock_rc != 0 || rctx.id_same != 1) {
+            fail_at(144, "non-worker thread ID unstable or mutex unlock failed under FlsSetValue failure");
+        }
+    }
+#endif
     g_im_thread_hooks = (im_thread_hooks){0};
 }
 #endif

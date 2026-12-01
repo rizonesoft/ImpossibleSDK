@@ -99,7 +99,11 @@ static void im_emutls_drain_current_thread(void) {
     im_free(arr);
 }
 
+extern bool __im_is_immediate_exit(void);
+
 static void im_emutls_thread_dtor(void *raw) {
+    /* Suppress user thread_local destructors when Windows runs FLS callbacks during _Exit. */
+    if (__im_is_immediate_exit()) return;
     im_emutls_free_array((im_emutls_array *)raw);
 }
 

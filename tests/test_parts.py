@@ -3611,12 +3611,56 @@ class CxxLifecycle(unittest.TestCase):
         self.assertEqual(check_imports.problems(hw.read_bytes(), tier=1), [])
         hc_imps = sorted(set(check_imports.Image(hc.read_bytes()).imports()))
         hw_imps = sorted(set(check_imports.Image(hw.read_bytes()).imports()))
-        # Zero CRT DLLs, zero threading/atexit/TLS imports in plain C samples.
-        for dll, fn in hc_imps + hw_imps:
-            self.assertNotIn("msvcrt", dll)
-            self.assertNotIn("ucrt", dll)
-            self.assertNotIn("Fls", fn)
-            self.assertNotIn("CreateThread", fn)
+        want_hc = [
+            ("kernel32.dll", "ExitProcess"),
+            ("kernel32.dll", "GetConsoleMode"),
+            ("kernel32.dll", "GetStdHandle"),
+            ("kernel32.dll", "WriteConsoleW"),
+            ("kernel32.dll", "WriteFile"),
+        ]
+        want_hw = [
+            ("gdi32.dll", "SetDIBitsToDevice"),
+            ("kernel32.dll", "ExitProcess"),
+            ("kernel32.dll", "GetCommandLineW"),
+            ("kernel32.dll", "GetLastError"),
+            ("kernel32.dll", "GetModuleHandleW"),
+            ("kernel32.dll", "GetProcAddress"),
+            ("kernel32.dll", "GetProcessHeap"),
+            ("kernel32.dll", "HeapAlloc"),
+            ("kernel32.dll", "HeapFree"),
+            ("kernel32.dll", "HeapReAlloc"),
+            ("kernel32.dll", "LoadLibraryW"),
+            ("kernel32.dll", "QueryPerformanceCounter"),
+            ("kernel32.dll", "QueryPerformanceFrequency"),
+            ("kernel32.dll", "VirtualAlloc"),
+            ("kernel32.dll", "VirtualFree"),
+            ("user32.dll", "BeginPaint"),
+            ("user32.dll", "CreateWindowExW"),
+            ("user32.dll", "DefWindowProcW"),
+            ("user32.dll", "DestroyWindow"),
+            ("user32.dll", "DispatchMessageW"),
+            ("user32.dll", "EndPaint"),
+            ("user32.dll", "GetClientRect"),
+            ("user32.dll", "GetDpiForWindow"),
+            ("user32.dll", "GetMessageW"),
+            ("user32.dll", "GetWindowLongPtrW"),
+            ("user32.dll", "GetWindowRect"),
+            ("user32.dll", "InvalidateRect"),
+            ("user32.dll", "KillTimer"),
+            ("user32.dll", "LoadCursorW"),
+            ("user32.dll", "PeekMessageW"),
+            ("user32.dll", "PostQuitMessage"),
+            ("user32.dll", "RegisterClassExW"),
+            ("user32.dll", "ReleaseCapture"),
+            ("user32.dll", "SetCapture"),
+            ("user32.dll", "SetCursor"),
+            ("user32.dll", "SetWindowLongPtrW"),
+            ("user32.dll", "SetWindowPos"),
+            ("user32.dll", "ShowWindow"),
+            ("user32.dll", "TranslateMessage"),
+        ]
+        self.assertEqual(hc_imps, want_hc)
+        self.assertEqual(hw_imps, want_hw)
 
     def test_cxx_lifecycle_build_and_tier0_imports(self):
         with tempfile.TemporaryDirectory(prefix="cxx_lc_bld_") as td:
@@ -3676,13 +3720,15 @@ class CxxLifecycle(unittest.TestCase):
             got_exit = (d_exit / "lifecycle.log").read_text(encoding="utf-8").splitlines()
             self.assertEqual(got_exit, want_trace)
 
-            # 3) _Exit(11) skips TLS destructors, atexit handlers, and static destructors.
+            # 3) std::_Exit(11) skips TLS destructors (including Windows FLS shutdown callbacks), atexit, and static destructors.
             d_quick = root_td / "run_quick"
             d_quick.mkdir()
             rc, out, err = run_in_dir(exe, ["--quick-exit"], d_quick)
-            self.assertEqual(rc, 11, f"expected _Exit(11), got {rc}: {err}{out}")
+            self.assertEqual(rc, 11, f"expected std::_Exit(11), got {rc}: {err}{out}")
             got_quick = (d_quick / "lifecycle.log").read_text(encoding="utf-8").splitlines()
             self.assertEqual(got_quick, ["STATIC_CTOR", "IM_MAIN_START", "PRE_QUICK_EXIT"])
+            self.assertFalse((d_quick / "quick_tls_bug.log").exists(),
+                             "std::_Exit(11) allowed Windows FLS callback to run user thread_local destructor")
 
             # 4) std::terminate() after positive pre-call marker exits non-zero without live-frame or atexit cleanup.
             d_term = root_td / "run_term"
@@ -3692,14 +3738,84 @@ class CxxLifecycle(unittest.TestCase):
             got_term = (d_term / "lifecycle.log").read_text(encoding="utf-8").splitlines()
             self.assertEqual(got_term, ["STATIC_CTOR", "IM_MAIN_START", "PRE_TERMINATE"])
 
-            # 5) Causal negative checkpoint: mutating start.c to run destructors BEFORE im_main breaks the trace order.
+            # 5) Causal negative checkpoint: mutating start.c to run destructors BEFORE im_main
+            #    still reaches im_main (rc == 7 and im_main_ran.log exists) but breaks the trace order.
             mut_exe = self._build_lifecycle_fixture(root_td / "mut", early_dtor_mutant=True, require_tools=True)
             d_mut = root_td / "run_mut"
             d_mut.mkdir()
-            rc_mut, _, _ = run_in_dir(mut_exe, [], d_mut)
+            rc_mut, out_mut, err_mut = run_in_dir(mut_exe, [], d_mut)
+            self.assertEqual(rc_mut, 7, f"early-destructor mutant should still reach im_main: rc={rc_mut} {err_mut}{out_mut}")
+            self.assertTrue((d_mut / "im_main_ran.log").is_file(), "early-destructor mutant did not reach im_main")
             mut_log = (d_mut / "lifecycle.log").read_text(encoding="utf-8").splitlines()
             self.assertNotEqual(mut_log, want_trace, "early-destructor mutant unexpectedly produced valid trace")
-            self.assertLess(mut_log.index("STATIC_DTOR"), mut_log.index("IM_MAIN_START") if "IM_MAIN_START" in mut_log else len(mut_log))
+            self.assertIn("STATIC_DTOR", mut_log)
+            self.assertNotIn("IM_MAIN_START", mut_log[:mut_log.index("STATIC_DTOR")])
+
+            # 6) TLS-only normal exit (zero static destructors, zero atexit registrations):
+            #    both im_main return and std::exit must run the exiting thread's thread_local destructor.
+            import bootstrap as boot
+            cmake = boot.home(next(p for p in boot.components() if p["name"] == "cmake")) / "bin" / f"cmake{EXE}"
+            ninja = boot.home(next(p for p in boot.components() if p["name"] == "ninja")) / f"ninja{EXE}"
+            llvm_home = boot.home(next(p for p in boot.components() if p["name"] == "llvm-mingw"))
+            rt_home = boot.home(next(p for p in boot.sources() if p["name"] == "llvm-runtimes"))
+            tls_proj = root_td / "tls_only" / "proj"
+            tls_proj.mkdir(parents=True)
+            (tls_proj / "main.cpp").write_text(
+                "#include <impossible/base.h>\n"
+                "#include <impossible/file.h>\n"
+                "#include <cstdlib>\n"
+                "struct TlsOnly {\n"
+                "    int armed;\n"
+                "    TlsOnly() : armed(0) {}\n"
+                "    ~TlsOnly() {\n"
+                "        if (armed) {\n"
+                "            const char m[] = \"TLS_ONLY_OK\\n\";\n"
+                "            (void)im_write(\"tls_only.log\", m, sizeof(m) - 1u, true, \"to\");\n"
+                "        }\n"
+                "    }\n"
+                "};\n"
+                "static thread_local TlsOnly g_only;\n"
+                "extern \"C\" int im_main(void) {\n"
+                "    g_only.armed = 1;\n"
+                "    if (im_has_argument(L\"--std-exit\")) std::exit(5);\n"
+                "    return 3;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            sdk_posix = ROOT.as_posix()
+            (tls_proj / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.28)\n"
+                "project(CxxTlsOnly C CXX)\n"
+                f'include("{sdk_posix}/cmake/ImpossibleSDK.cmake")\n'
+                "add_executable(cxx_tls_only main.cpp)\n"
+                "target_link_libraries(cxx_tls_only PRIVATE ImpossibleCxx kernel32)\n"
+                "target_link_options(cxx_tls_only PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console "
+                "-Wl,--gc-sections -Wl,--no-insert-timestamp -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)\n",
+                encoding="utf-8",
+            )
+            tls_out = root_td / "tls_only" / "build"
+            rc, out, err = CxxExceptionsTlsRtti._run_kill_tree(
+                [str(cmake), "-S", str(tls_proj), "-B", str(tls_out), "-G", "Ninja",
+                 f"-DCMAKE_MAKE_PROGRAM={ninja}",
+                 f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
+                 f"-DIMPOSSIBLE_LLVM={llvm_home}",
+                 f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
+                 f"-DPython3_EXECUTABLE={sys.executable}",
+                 "-DCMAKE_BUILD_TYPE=Release"],
+                timeout=120,
+            )
+            self.assertEqual(rc, 0, err + out)
+            rc, out, err = CxxExceptionsTlsRtti._run_kill_tree(
+                [str(cmake), "--build", str(tls_out), "--target", "cxx_tls_only"], timeout=300
+            )
+            self.assertEqual(rc, 0, err + out)
+            tls_exe = tls_out / "cxx_tls_only.exe"
+            for mode_name, args, want_rc in (("ret", [], 3), ("exit", ["--std-exit"], 5)):
+                d_to = root_td / f"run_tls_only_{mode_name}"
+                d_to.mkdir()
+                rc_to, out_to, err_to = run_in_dir(tls_exe, args, d_to)
+                self.assertEqual(rc_to, want_rc, f"tls_only {mode_name} rc={rc_to}: {err_to}{out_to}")
+                self.assertEqual((d_to / "tls_only.log").read_text(encoding="utf-8").strip(), "TLS_ONLY_OK")
 
 
 if __name__ == "__main__":

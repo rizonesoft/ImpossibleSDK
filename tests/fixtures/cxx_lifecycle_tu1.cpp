@@ -1,7 +1,15 @@
-/* First translation unit (linked before tu2): 50 static constructors (0..49), .CRT$XCU, and 32 atexit handlers (D09 T01 §7). */
+/* First translation unit (linked before tu2): explicit priorities (101, 200), 50 static constructors (0..49), .CRT$XCU, and 32 atexit handlers (D09 T01 §7). */
 #include "cxx_lifecycle.h"
 
 namespace {
+
+__attribute__((constructor(101))) static void tu1_prio_101(void) {
+    lc_record_prio(101);
+}
+
+__attribute__((constructor(200))) static void tu1_prio_200(void) {
+    lc_record_prio(200);
+}
 
 template <int N>
 struct Tu1StaticObj {
@@ -34,7 +42,7 @@ static void tu1_cxa_handler(void *arg) {
     int id = static_cast<int>(reinterpret_cast<intptr_t>(arg));
     lc_record_atexit_id(id);
     if (id == 31) {
-        (void)atexit(tu1_nested_handler);
+        (void)std::atexit(tu1_nested_handler);
     }
 }
 
@@ -44,8 +52,8 @@ static void tu1_plain_1(void) { lc_record_atexit_id(1); }
 } // namespace
 
 void lc_tu1_register_atexit_batch(void) {
-    (void)atexit(tu1_plain_0);
-    (void)atexit(tu1_plain_1);
+    (void)std::atexit(tu1_plain_0);
+    (void)std::atexit(tu1_plain_1);
     for (int i = 2; i < 32; ++i) {
         (void)__cxa_atexit(tu1_cxa_handler, reinterpret_cast<void *>(static_cast<intptr_t>(i)), nullptr);
     }

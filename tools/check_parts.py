@@ -753,7 +753,11 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     tiers_data = json.loads((root / "abi/tiers.json").read_text(encoding="utf-8")) if (root / "abi/tiers.json").is_file() else {"tiers": []}
     tier0_entry = next((t for t in tiers_data.get("tiers", []) if t.get("tier") == 0), None)
     tier0_k32 = set(tier0_entry["functions"].get("kernel32.dll", [])) if tier0_entry else set()
-    start_hooks = {"__im_set_tls_exit_runner", "__im_set_atexit_runner", "__im_run_normal_exit", "__im_exit_process"}
+    start_hooks = {
+        "__im_set_tls_exit_runner", "__im_set_atexit_runner",
+        "__im_run_normal_exit", "__im_exit_process",
+        "__im_mark_immediate_exit", "__im_is_immediate_exit",
+    }
     thr_allowed = CXX_LIBC_ALLOWED_UNDEFS | {f"__imp_{fn}" for fn in tier0_k32} | start_hooks
     bad_thr_undefs = sorted(thr_undef - thr_allowed)
     if bad_thr_undefs:

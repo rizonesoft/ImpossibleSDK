@@ -218,16 +218,24 @@ static uint64_t im_win_fallback_lookup(uint32_t native_tid) {
 static uint64_t im_os_current_unique_id(void) {
     if (InitOnceExecuteOnce(&g_im_tid_fls_once, im_win_init_tid_fls, NULL, NULL) == 0) {
         uint64_t fb = im_win_fallback_lookup((uint32_t)GetCurrentThreadId());
-        return fb != 0ULL ? fb : (uint64_t)GetCurrentThreadId();
+        return fb != 0ULL ? fb : ((uint64_t)GetCurrentThreadId() | (1ULL << 63));
     }
     uint64_t id = (uint64_t)(uintptr_t)FlsGetValue(g_im_tid_fls_key);
     if (id == 0ULL) {
         /* If worker FlsSetValue failed under OOM, recover the pre-assigned box ID instead of minting a second ID. */
         id = im_win_fallback_lookup((uint32_t)GetCurrentThreadId());
-        if (id == 0ULL) {
-            id = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
+        if (id != 0ULL) {
+            (void)im_os_set_self_unique_id(id);
+            return id;
         }
-        (void)im_os_set_self_unique_id(id);
+        /* For non-worker threads (e.g. main thread), if FlsSetValue fails under OOM, return a
+           stable deterministic ID keyed by native TID (high bit set, disjoint from counter IDs)
+           so subsequent mutex unlock calls always see the exact same owner ID. */
+        uint64_t fresh = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
+        if (!im_os_set_self_unique_id(fresh)) {
+            return (uint64_t)GetCurrentThreadId() | (1ULL << 63);
+        }
+        id = fresh;
     }
     return id;
 }

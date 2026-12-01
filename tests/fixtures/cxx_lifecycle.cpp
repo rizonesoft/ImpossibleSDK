@@ -1,12 +1,15 @@
-/* Main lifecycle fixture for D09 T01 §7: constructors, destructors, atexit, __cxa_atexit,
-   __cxa_finalize, OOM registration resilience, TLS-before-static teardown, exit, _Exit, terminate. */
+/* Main lifecycle fixture for D09 T01 §7: explicit constructor priorities, 100 static constructors,
+   .CRT$XCU, atexit/__cxa_atexit/__cxa_finalize (including competing drainers), OOM registration
+   resilience, TLS-before-static teardown, std::exit, std::_Exit (FLS suppression), std::terminate. */
 #include <impossible/base.h>
 #include <impossible/file.h>
 #include "cxx_lifecycle.h"
 
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <thread>
 
 extern "C" void *__real_im_alloc(size_t bytes);
 extern "C" void __real_im_free(void *ptr);
@@ -24,6 +27,9 @@ extern "C" void __wrap_im_free(void *ptr) {
     __real_im_free(ptr);
 }
 
+static int g_prios[8];
+static int g_prio_count = 0;
+static bool g_prio_ran_before_ctors = true;
 static int g_ctors[128];
 static int g_ctor_count = 0;
 static int g_xcu_count = 0;
@@ -59,6 +65,11 @@ static void append_int(int v) {
         char ch[2] = {tmp[--n], '\0'};
         append_str(ch);
     }
+}
+
+void lc_record_prio(int prio) {
+    if (g_ctor_count != 0) g_prio_ran_before_ctors = false;
+    if (g_prio_count < 8) g_prios[g_prio_count++] = prio;
 }
 
 void lc_record_ctor(int id) {
@@ -103,11 +114,17 @@ struct StaticLogFlusher {
 };
 static StaticLogFlusher g_flusher;
 
-/* Main-thread thread_local object: must be destroyed BEFORE StaticLogFlusher::~StaticLogFlusher(). */
+/* Main-thread thread_local object: must be destroyed BEFORE StaticLogFlusher::~StaticLogFlusher(),
+   and must NEVER run on std::_Exit (persists quick_tls_bug.log independently if it ever does). */
 struct MainTlsGuard {
     bool armed;
-    MainTlsGuard() : armed(false) {}
+    bool armed_quick_exit;
+    MainTlsGuard() : armed(false), armed_quick_exit(false) {}
     ~MainTlsGuard() {
+        if (armed_quick_exit) {
+            const char msg[] = "QUICK_EXIT_TLS_BUG\n";
+            (void)im_write("quick_tls_bug.log", msg, sizeof(msg) - 1u, true, "qt");
+        }
         if (armed) {
             if (g_flusher.alive) {
                 lc_record_event("TLS_DTOR_BEFORE_STATIC");
@@ -125,6 +142,33 @@ static int g_dso_count = 0;
 static void dso_cb(void *arg) {
     int id = static_cast<int>(reinterpret_cast<intptr_t>(arg));
     if (g_dso_count < 8) g_dso_order[g_dso_count++] = id;
+}
+
+/* Competing drainers test state. */
+static std::atomic<int> g_race_in_cb{0};
+static std::atomic<int> g_race_t2_entered{0};
+static std::atomic<int> g_race_t2_finished_early{0};
+static int g_race_seq[8];
+static std::atomic<int> g_race_seq_n{0};
+static int g_dso_race = 4;
+
+static void race_nested_cb(void *arg) {
+    int id = static_cast<int>(reinterpret_cast<intptr_t>(arg));
+    int pos = g_race_seq_n.fetch_add(1, std::memory_order_acq_rel);
+    if (pos < 8) g_race_seq[pos] = id;
+}
+
+static void race_first_cb(void *arg) {
+    int id = static_cast<int>(reinterpret_cast<intptr_t>(arg));
+    int pos = g_race_seq_n.fetch_add(1, std::memory_order_acq_rel);
+    if (pos < 8) g_race_seq[pos] = id;
+    g_race_in_cb.store(1, std::memory_order_release);
+    /* Wait briefly for Thread 2 to enter __cxa_finalize(&g_dso_race) while we own the drain. */
+    for (int i = 0; i < 200 && g_race_t2_entered.load(std::memory_order_acquire) == 0; ++i) {
+        std::this_thread::yield();
+    }
+    /* Register a nested handler while Thread 2 is blocked waiting for drain ownership. */
+    (void)__cxa_atexit(race_nested_cb, reinterpret_cast<void *>(302), &g_dso_race);
 }
 
 /* OOM registration resilience test state. */
@@ -148,8 +192,16 @@ static void forbidden_atexit_cb(void) {
 
 extern "C" int im_main(void) {
     lc_record_event("IM_MAIN_START");
+    {
+        const char m[] = "IM_MAIN_RAN\n";
+        (void)im_write("im_main_ran.log", m, sizeof(m) - 1u, true, "im");
+    }
 
-    /* 1. Verify all 100 static constructors ran in exact link order (TU1 0..49, TU2 50..99) + .CRT$XCU. */
+    /* 1. Verify explicit constructor priorities (101 before 200 before defaults),
+       all 100 static constructors in exact link order (TU1 0..49, TU2 50..99), and .CRT$XCU. */
+    if (!g_prio_ran_before_ctors || g_prio_count != 2 || g_prios[0] != 101 || g_prios[1] != 200) {
+        return 12;
+    }
     if (g_ctor_count != 100 || g_xcu_count != 1) return 10;
     for (int i = 0; i < 100; ++i) {
         if (g_ctors[i] != i) return 11;
@@ -158,18 +210,18 @@ extern "C" int im_main(void) {
     if (im_has_argument(L"--terminate")) {
         ForbiddenFrameGuard live_guard;
         (void)live_guard;
-        (void)atexit(forbidden_atexit_cb);
+        if (std::atexit(forbidden_atexit_cb) != 0) return 40;
         lc_record_event("PRE_TERMINATE");
         lc_flush_log(g_log_path);
         std::terminate();
     }
 
     if (im_has_argument(L"--quick-exit")) {
-        g_main_tls.armed = true;
-        (void)atexit(forbidden_atexit_cb);
+        g_main_tls.armed_quick_exit = true;
+        if (std::atexit(forbidden_atexit_cb) != 0) return 41;
         lc_record_event("PRE_QUICK_EXIT");
         lc_flush_log(g_log_path);
-        _Exit(11);
+        std::_Exit(11);
     }
 
     /* 2. Selective __cxa_finalize(dso) across two DSO tokens + repeated call idempotence. */
@@ -184,11 +236,34 @@ extern "C" int im_main(void) {
     __cxa_finalize(&dso2);
     if (g_dso_count != 4 || g_dso_order[2] != 202 || g_dso_order[3] != 201) return 25;
 
+    /* 2b. Competing __cxa_finalize drainers: Thread 2 must wait until Thread 1's drain finishes. */
+    if (__cxa_atexit(race_nested_cb, reinterpret_cast<void *>(300), &g_dso_race) != 0) return 26;
+    if (__cxa_atexit(race_first_cb, reinterpret_cast<void *>(301), &g_dso_race) != 0) return 27;
+    {
+        std::thread t2([]() {
+            while (g_race_in_cb.load(std::memory_order_acquire) == 0) {
+                std::this_thread::yield();
+            }
+            g_race_t2_entered.store(1, std::memory_order_release);
+            __cxa_finalize(&g_dso_race);
+            /* Must not finish before all 3 handlers (301, nested 302, 300) ran. */
+            if (g_race_seq_n.load(std::memory_order_acquire) != 3) {
+                g_race_t2_finished_early.store(1, std::memory_order_release);
+            }
+        });
+        __cxa_finalize(&g_dso_race);
+        t2.join();
+    }
+    if (g_race_t2_finished_early.load() != 0 || g_race_seq_n.load() != 3 ||
+        g_race_seq[0] != 301 || g_race_seq[1] != 302 || g_race_seq[2] != 300) {
+        return 28;
+    }
+
     /* 3. OOM failure on registration returns non-zero and leaves prior/subsequent registrations intact. */
     static int dso_oom = 3;
     if (__cxa_atexit([](void *) { oom_cb_1(); }, nullptr, &dso_oom) != 0) return 30;
     g_fail_next_alloc.store(1, std::memory_order_release);
-    if (atexit(oom_cb_fail) == 0) return 31;
+    if (std::atexit(oom_cb_fail) == 0) return 31;
     if (__cxa_atexit([](void *) { oom_cb_2(); }, nullptr, &dso_oom) != 0) return 32;
     __cxa_finalize(&dso_oom);
     if (g_oom_count != 2 || g_oom_order[0] != 2 || g_oom_order[1] != 1) return 33;
@@ -200,7 +275,7 @@ extern "C" int im_main(void) {
     lc_record_event("IM_MAIN_END");
 
     if (im_has_argument(L"--std-exit")) {
-        exit(9);
+        std::exit(9);
     }
     return 7;
 }
