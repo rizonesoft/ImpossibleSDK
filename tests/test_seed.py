@@ -1127,9 +1127,31 @@ class TiersReader(unittest.TestCase):
             kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
         else:
             parent_pid = os.getpid()
+            pgid_fd = None
+            pgid_fd_str = os.environ.get("IMPOSSIBLE_TREE_PGID_FD")
+            if pgid_fd_str:
+                try:
+                    cand = int(pgid_fd_str)
+                    if cand > 2:
+                        pgid_fd = cand
+                except ValueError:
+                    pgid_fd = None
+            if pgid_fd is not None:
+                kw["pass_fds"] = (pgid_fd,)
 
             def _preexec():
                 os.setsid()
+                # Register the new session PGID before execve() so the nested workload cannot
+                # spawn any descendant before prove.py knows its PGID, then close the write end.
+                if pgid_fd is not None:
+                    try:
+                        os.write(pgid_fd, f"{os.getpid()}\n".encode("ascii"))
+                    except OSError:
+                        pass
+                    try:
+                        os.close(pgid_fd)
+                    except OSError:
+                        pass
                 # Kernel-enforced backstop: if the test runner dies abruptly, kill this child even without /proc.
                 try:
                     libc = ctypes.CDLL("libc.so.6")
@@ -1150,12 +1172,6 @@ class TiersReader(unittest.TestCase):
         proc = None
         try:
             proc = subprocess.Popen(cmd, **kw)
-            pgid_fd_str = os.environ.get("IMPOSSIBLE_TREE_PGID_FD")
-            if os.name != "nt" and pgid_fd_str:
-                try:
-                    os.write(int(pgid_fd_str), f"{proc.pid}\n".encode("ascii"))
-                except (ValueError, OSError):
-                    pass
             out_s, err_s = proc.communicate(timeout=timeout)
             return proc.returncode, out_s, err_s
         except BaseException:
@@ -1650,8 +1666,9 @@ class TestBuildPathToolchain(unittest.TestCase):
             _assert_dead("nested grandchild under ENFILE + abrupt runner exit", gc_pid_file)
             _assert_dead("nested great-grandchild under ENFILE + abrupt runner exit", ggc_pid_file)
 
-            # 3) Abrupt external SIGKILL of the runner (proc.wait returns -9, no timeout) still drains the
-            #    PGID pipe and kills both the nested grandchild and its great-grandchild even without /proc.
+            # 3) Abrupt external SIGKILL of the runner immediately after Popen (before parent resumes,
+            #    while the nested workload has already spawned a great-grandchild) still kills both
+            #    because _preexec registered the new PGID before execve().
             sigkill_gc = Path(td) / "sigkill_gc.pid"
             sigkill_ggc = Path(td) / "sigkill_ggc.pid"
             sigkill_inner = (
@@ -1663,22 +1680,25 @@ class TestBuildPathToolchain(unittest.TestCase):
                 "time.sleep(60)\n"
             )
             sigkill_outer = (
-                "import os, signal, sys, threading, time\n"
+                "import os, signal, subprocess, sys, time\n"
                 "from pathlib import Path\n"
                 f"sys.path.insert(0, {str(ROOT / 'tests')!r})\n"
                 "import test_seed\n"
-                "def _self_kill():\n"
+                "real_popen = subprocess.Popen\n"
+                "def _delayed_popen(*a, **kw):\n"
+                "    p = real_popen(*a, **kw)\n"
                 f"    while not Path({str(sigkill_ggc)!r}).is_file():\n"
                 "        time.sleep(0.02)\n"
                 "    os.kill(os.getpid(), signal.SIGKILL)\n"
-                "threading.Thread(target=_self_kill, daemon=True).start()\n"
+                "    return p\n"
+                "subprocess.Popen = _delayed_popen\n"
                 f"test_seed.TiersReader._run_kill_tree([sys.executable, '-c', {sigkill_inner!r}], timeout=60)\n"
             )
             with mock.patch("prove.os.listdir", side_effect=OSError(_errno.ENFILE, "Too many open files in system")):
                 rc = prove._run_tree([sys.executable, "-c", sigkill_outer], timeout=10.0)
             self.assertEqual(rc, -signal.SIGKILL)
-            _assert_dead("nested grandchild after runner SIGKILL (-9)", sigkill_gc)
-            _assert_dead("nested great-grandchild after runner SIGKILL (-9)", sigkill_ggc)
+            _assert_dead("nested grandchild after pre-resume runner SIGKILL (-9)", sigkill_gc)
+            _assert_dead("nested great-grandchild after pre-resume runner SIGKILL (-9)", sigkill_ggc)
 
             # 4) Failed Popen restores the previous SIGTERM handler.
             prev_handler = signal.getsignal(signal.SIGTERM)

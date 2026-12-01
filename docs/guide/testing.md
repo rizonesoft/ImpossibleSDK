@@ -37,7 +37,7 @@ Today the 16 100-percent button cases and 10 corner-radius probes have a matchin
 
 ## What is a proof?
 
-In WSL, `prove.py` builds the committed work, runs the WSL-only portable, toolchain, and Linux ThreadSanitizer suites (`Portable`, `PortableParts`, `CxxThreading.test_cxx_threading_tsan`, and `TestBuildPathToolchain`) with full descendant-tree teardown on every exit path (cooperative `SIGTERM`, inherited PGID pipe registration, original process-group `SIGKILL`, and `/proc` cleanup), and then Windows' own Python runs the full test suite against those programs on WSL's disk. It refuses uncommitted changes, because a proof is of a commit.
+In WSL, `prove.py` builds the committed work, runs the WSL-only portable, toolchain, and Linux ThreadSanitizer suites (`Portable`, `PortableParts`, `CxxThreading.test_cxx_threading_tsan`, and `TestBuildPathToolchain`) with full descendant-tree teardown on every exit path (cooperative `SIGTERM`, pre-exec inherited PGID pipe registration, original process-group `SIGKILL`, and `/proc` cleanup), and then Windows' own Python runs the full test suite against those programs on WSL's disk. It refuses uncommitted changes, because a proof is of a commit.
 
 ```sh
 python3 tools/prove.py .

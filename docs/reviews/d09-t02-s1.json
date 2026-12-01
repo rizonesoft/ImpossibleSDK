@@ -210,3 +210,28 @@ LENS plan-delivery: clean
 LENS record: findings  
 HIGHEST: P2  
 RECONCILIATION: gaps
+
+## Reconciliation review: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-12-01T15:32:52Z
+- Candidate: 6ed20a91d6abd3c13670ed0e46cc405a4f3d19de
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Lines: 14
+- Digest: 45f60e4528b3d2ca
+
+Candidate `6ed20a9` closes the reported failure for **already registered** process groups. One P2 remains. The nested workload can start a descendant before the runner registers its PGID.
+
+**Path:** On WSL, the unittest runner launches CMake in a new session. If the runner is descheduled after launch, CMake can start Ninja before the runner writes CMake’s PGID to the pipe. A `SIGKILL` during that interval kills the runner. The parent-death signal kills CMake, but Ninja survives in the unregistered group. [Launch and registration](/home/derickpayne/impossible/SDK/tests/test_seed.py:1152)
+
+**Evidence:** Ran a bounded `PYTHONPATH=tools:tests python3 -B` probe against `6ed20a9` that delayed the runner for 0.3 seconds immediately after the real nested `Popen`. The nested workload started a three-second child and signalled the runner. `_run_tree` returned `-9`, and `/proc` showed the surviving child in state `S`. I killed the fixture afterward. The added regression waits for the great-grandchild’s PID file but does not force the pre-registration ordering. Its reported pass is consistent with this result. [Regression](/home/derickpayne/impossible/SDK/tests/test_seed.py:1653)
+
+Register the new session’s PGID before the nested workload can execute, and make the regression exercise runner death at that boundary.
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: clean  
+HIGHEST: P2  
+RECONCILIATION: gaps
