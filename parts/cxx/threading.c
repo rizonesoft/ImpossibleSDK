@@ -50,6 +50,7 @@ typedef struct im_thread_hooks {
     bool fail_wait;
     bool fail_close;
     bool fail_fls_set;
+    bool fail_fls_set_once;
     bool override_unix_ns;
     int64_t fake_unix_ns;
     bool override_mono_ns;
@@ -162,6 +163,10 @@ static int im_os_ensure_tid_fls(void) {
 static bool im_os_set_self_unique_id(uint64_t id) {
 #ifdef IM_THREADING_TEST_HOOKS
     if (g_im_thread_hooks.fail_fls_set) return false;
+    if (g_im_thread_hooks.fail_fls_set_once) {
+        g_im_thread_hooks.fail_fls_set_once = false;
+        return false;
+    }
 #endif
     if (im_os_ensure_tid_fls() != 0) return false;
     return FlsSetValue(g_im_tid_fls_key, (void *)(uintptr_t)id) != 0;
@@ -297,7 +302,17 @@ static int im_os_tls_create(uint32_t *key, void (*at_exit)(void *)) {
 }
 
 static void *im_os_tls_get(uint32_t key) { return FlsGetValue((im_win_dword)key); }
-static int im_os_tls_set(uint32_t key, void *val) { return FlsSetValue((im_win_dword)key, val) != 0 ? 0 : IM_EINVAL; }
+static int im_os_tls_set(uint32_t key, void *val) {
+    /* Guarantee worker identity is installed in FLS before arming any user TLS value/destructor,
+       so no Windows FLS destructor can ever run after fallback unlink without the worker's box ID. */
+    if (val != NULL && im_os_ensure_tid_fls() == 0 && FlsGetValue(g_im_tid_fls_key) == NULL) {
+        uint64_t fb = im_win_fallback_lookup((uint32_t)GetCurrentThreadId());
+        if (fb != 0ULL && !im_os_set_self_unique_id(fb)) {
+            return IM_ENOMEM;
+        }
+    }
+    return FlsSetValue((im_win_dword)key, val) != 0 ? 0 : IM_EINVAL;
+}
 
 static im_win_dword im_win_thread_trampoline(void *raw) {
     im_thread_box *box = (im_thread_box *)raw;

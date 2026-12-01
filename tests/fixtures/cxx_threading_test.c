@@ -52,6 +52,7 @@ typedef struct im_thread_hooks {
     bool fail_wait;
     bool fail_close;
     bool fail_fls_set;
+    bool fail_fls_set_once;
     bool override_unix_ns;
     int64_t fake_unix_ns;
     bool override_mono_ns;
@@ -525,10 +526,26 @@ static void test_1000_create_join_cycles(void) {
 
 #ifdef IM_THREADING_TEST_HOOKS
 static __libcpp_thread_id g_fls_fb_worker_seen_id = 0;
+static __libcpp_thread_id g_fls_fb_dtor_seen_id = 0;
+static int g_fls_fb_tls_set_err = 0;
+static __libcpp_tls_key g_fls_fb_key = 0;
+
+static void fls_fb_dtor(void *val) {
+    (void)val;
+    g_fls_fb_dtor_seen_id = __libcpp_thread_get_current_id();
+}
 
 static void *fls_fallback_worker(void *arg) {
-    (void)arg;
-    g_fls_fb_worker_seen_id = __libcpp_thread_get_current_id();
+    int mode = (int)(intptr_t)arg;
+    if (mode == 0) {
+        /* Persistent FLS failure: identity lookup works, and arming a user TLS destructor refuses with ENOMEM. */
+        g_fls_fb_worker_seen_id = __libcpp_thread_get_current_id();
+        g_fls_fb_tls_set_err = __libcpp_tls_set(g_fls_fb_key, &g_tls_slots[0]);
+    } else {
+        /* Transient startup FLS failure: worker never queries current_id before returning;
+           __libcpp_tls_set promotes box ID into FLS so the destructor sees the exact creator handle ID. */
+        g_fls_fb_tls_set_err = __libcpp_tls_set(g_fls_fb_key, &g_tls_slots[1]);
+    }
     return NULL;
 }
 
@@ -607,17 +624,39 @@ static void test_injected_contracts(void) {
         fail_at(126, "subms sleep ceiling");
     }
 
-    /* 5. Worker FlsSetValue failure fallback: worker still reports the exact box ID. */
+    /* 5. Worker FlsSetValue failure class:
+          (a) Persistent failure: worker still reports exact box ID, and __libcpp_tls_set refuses with ENOMEM
+              rather than arming a destructor without FLS identity installed.
+          (b) Transient startup failure: __libcpp_tls_set promotes box ID into FLS so the TLS destructor
+              (making the worker's first current-ID query after trampoline return) sees the exact handle ID. */
+    if (__libcpp_tls_create(&g_fls_fb_key, fls_fb_dtor) != 0) fail_at(127, "fls fb tls create");
     g_im_thread_hooks = (im_thread_hooks){0};
     g_im_thread_hooks.fail_fls_set = true;
     g_fls_fb_worker_seen_id = 0;
+    g_fls_fb_tls_set_err = 0;
     __libcpp_thread_t fh = 0;
-    if (__libcpp_thread_create(&fh, fls_fallback_worker, NULL) != 0) fail_at(127, "fls fallback create");
+    if (__libcpp_thread_create(&fh, fls_fallback_worker, (void *)(intptr_t)0) != 0) fail_at(127, "fls fallback create 0");
     __libcpp_thread_id expected_id = __libcpp_thread_get_id(&fh);
-    if (__libcpp_thread_join(&fh) != 0) fail_at(128, "fls fallback join");
+    if (__libcpp_thread_join(&fh) != 0) fail_at(128, "fls fallback join 0");
     g_im_thread_hooks.fail_fls_set = false;
     if (!__libcpp_thread_id_equal(g_fls_fb_worker_seen_id, expected_id)) {
         fail_at(129, "worker ID diverged when FlsSetValue failed");
+    }
+#ifdef _WIN32
+    if (g_fls_fb_tls_set_err != TEST_ENOMEM) {
+        fail_at(138, "tls_set armed destructor despite persistent FlsSetValue failure");
+    }
+#endif
+    g_im_thread_hooks = (im_thread_hooks){0};
+    g_im_thread_hooks.fail_fls_set_once = true;
+    g_fls_fb_dtor_seen_id = 0;
+    g_fls_fb_tls_set_err = -1;
+    fh = 0;
+    if (__libcpp_thread_create(&fh, fls_fallback_worker, (void *)(intptr_t)1) != 0) fail_at(139, "fls fallback create 1");
+    expected_id = __libcpp_thread_get_id(&fh);
+    if (__libcpp_thread_join(&fh) != 0) fail_at(140, "fls fallback join 1");
+    if (g_fls_fb_tls_set_err != 0 || !__libcpp_thread_id_equal(g_fls_fb_dtor_seen_id, expected_id)) {
+        fail_at(141, "TLS destructor saw wrong worker ID after transient startup FlsSetValue failure");
     }
     g_im_thread_hooks = (im_thread_hooks){0};
 }
