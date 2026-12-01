@@ -908,7 +908,12 @@ def _handle_ar(cmd, args, cwd):
             _check_private_symbols_for_staged(nm_path, staged, member, rec, allowed_wl)
             staged_members.append(str(staged))
             member_logical.append(rec["path"])
-            prov_entry = {"name": staged.name, "origin": rec.get("source_origin"), "rel": rec.get("source_rel")}
+            prov_entry = {
+                "name": staged.name,
+                "logical": rec["path"],
+                "origin": rec.get("source_origin"),
+                "rel": rec.get("source_rel"),
+            }
             if rec.get("source_sha256"):
                 prov_entry["source_sha256"] = rec["source_sha256"]
             if replace_mode:
@@ -943,11 +948,14 @@ def _handle_ar(cmd, args, cwd):
             real_rel, source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir
         )
 
+        all_member_logical = sorted(e["logical"] for e in member_provenance if isinstance(e.get("logical"), str))
+        if not all_member_logical:
+            all_member_logical = sorted(member_logical)
         # 3) Under lock: atomically publish verified archive copy and write matching receipt.
         with _FileLock(lock_path):
             _atomic_copy_file(staged_archive, abs_archive)
             _write_receipt_only(
-                args.objects_dir, real_rel, logical_path, sorted(member_logical), final_sha,
+                args.objects_dir, real_rel, logical_path, all_member_logical, final_sha,
                 extra={"member_provenance": member_provenance},
             )
             _publish_manifest_locked(args.objects_dir, args.db, args.build_dir)

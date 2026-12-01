@@ -4179,6 +4179,10 @@ class PrivateNameBoundary(unittest.TestCase):
                 timeout=60,
             )
             self.assertEqual(rc_dr, 0, o_dr + e_dr)
+            # Retained member (b/dup.c.obj) must remain in public objects.json after incremental ar r.
+            dup_db = json.loads((dup_bdir / "objects.json").read_text(encoding="utf-8"))
+            dup_src = {e["path"]: e["source"] for e in dup_db["objects"]}["libdup.a"]
+            self.assertEqual(dup_src, ["a/dup.c.obj", "b/dup.c.obj"])
             # Final-link check inspects the archive with duplicate basenames and links cleanly with the 2nd occurrence.
             rc_dl, o_dl, e_dl = CxxExceptionsTlsRtti._run_kill_tree(
                 [sys.executable, "-B", link_check_py, "link",
