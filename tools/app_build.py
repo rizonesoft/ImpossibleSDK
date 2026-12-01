@@ -13,6 +13,7 @@ import io
 import json
 import os
 import re
+import struct
 import subprocess
 import sys
 import tarfile
@@ -21,6 +22,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import bootstrap
+import check_imports
 from build import build
 
 SDK = Path(__file__).resolve().parents[1]
@@ -64,6 +66,21 @@ def sdk_at(commit, sdk=SDK, cache=None):
     return target
 
 
+def refuse_test_builds(out):
+    """Refuse any executable marked as a test-only build under out."""
+    root = Path(out)
+    if not root.is_dir():
+        return
+    for exe in sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() == ".exe"):
+        try:
+            reason = check_imports.test_build_reason(exe.read_bytes())
+        except (OSError, ValueError, struct.error):
+            continue
+        if reason:
+            rel = exe.relative_to(root).as_posix()
+            raise SystemExit(f"error: {rel}: {reason}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("program", type=Path)
@@ -78,8 +95,9 @@ def main():
         print(f"Impossible SDK {sdk.name}", flush=True)
         subprocess.run([sys.executable, str(sdk / "tools/app_build.py"), str(program), "--any-sdk", "--out", str(out),
                         *(["--no-test"] if args.no_test else [])], check=True)
-        return
-    build(program, out, test=not args.no_test, definitions={"IMPOSSIBLE_SDK_DIR": SDK})
+    else:
+        build(program, out, test=not args.no_test, definitions={"IMPOSSIBLE_SDK_DIR": SDK})
+    refuse_test_builds(out)
 
 
 if __name__ == "__main__":

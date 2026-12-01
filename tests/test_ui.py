@@ -2946,7 +2946,7 @@ class Drawing(unittest.TestCase):
         self.assertEqual(subprocess.run([str(BUILD / "ui-tests.exe")], stdin=subprocess.DEVNULL, capture_output=True, timeout=60).returncode, 0)
 
     def test_host_callback_table(self):
-        self.assertEqual(subprocess.run([str(BUILD / "test-host.exe")], stdin=subprocess.DEVNULL, capture_output=True, timeout=60).returncode, 0)
+        self.assertEqual(subprocess.run([str(BUILD / "test" / "test-host.exe")], stdin=subprocess.DEVNULL, capture_output=True, timeout=60).returncode, 0)
 
     def test_five_scale_panel_layout_matches_winui_oracle(self):
         sys.path.insert(0, str(ROOT / "tests"))
@@ -3294,7 +3294,7 @@ class Drawing(unittest.TestCase):
 
     def test_dirty_rectangles_and_frame_timing(self):
         res = subprocess.run(
-            [str(BUILD / "test-dirty.exe")],
+            [str(BUILD / "test" / "test-dirty.exe")],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)

@@ -11,6 +11,8 @@ import tiers as tiers_mod
 TIERS = Path(__file__).resolve().parents[1] / "abi" / "tiers.json"
 IMPORT, TLS, BOUND_IMPORT, DELAY_IMPORT = 1, 9, 11, 13
 ORDINAL, BOUND, NOTHING = "imported by ordinal", "has bound imports", "is loaded for nothing"
+TEST_BUILD_SECTION = ".imtest"
+TEST_BUILD_REASON = "marked as a test-only build (.imtest section)"
 
 
 def allowed(tier):
@@ -35,9 +37,13 @@ class Image:
         entries = struct.unpack_from("<I", data, optional + 108)[0]
         self.directory = [struct.unpack_from("<II", data, optional + 112 + 8 * i) for i in range(entries)]
         self.memory = bytearray(image_size)
+        self.sections = []
         self.place(0, data[:headers])
         for i in range(count):
-            virtual_size, address, raw_size, raw = struct.unpack_from("<IIII", data, optional + size + 40 * i + 8)
+            sec_off = optional + size + 40 * i
+            raw_name = data[sec_off:sec_off + 8]
+            self.sections.append(raw_name.split(b"\0", 1)[0].decode("ascii", errors="replace"))
+            virtual_size, address, raw_size, raw = struct.unpack_from("<IIII", data, sec_off + 8)
             if raw_size and raw + raw_size > len(data):
                 raise ValueError("the file is shorter than its sections")
             pages = (virtual_size or raw_size) + 0xFFF & ~0xFFF
@@ -76,7 +82,15 @@ class Image:
             table += 20
 
 
-def problems(data, tier):
+def is_test_build(data):
+    return TEST_BUILD_SECTION in Image(data).sections
+
+
+def test_build_reason(data):
+    return TEST_BUILD_REASON if is_test_build(data) else None
+
+
+def problems(data, tier, *, allow_test_build=False):
     image, table, found = Image(data), allowed(tier), []
     for dll, name in image.imports():
         if name in (ORDINAL, BOUND, NOTHING):
@@ -89,6 +103,8 @@ def problems(data, tier):
         found.append("uses delay-loaded DLLs")
     if image.rva(TLS):
         found.append("uses thread-local storage")
+    if not allow_test_build and TEST_BUILD_SECTION in image.sections:
+        found.append(TEST_BUILD_REASON)
     return found
 
 
@@ -96,9 +112,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("program", type=Path)
     parser.add_argument("--tier", type=int, required=True)
+    parser.add_argument("--allow-test-build", action="store_true")
     args = parser.parse_args()
     try:
-        found = problems(args.program.read_bytes(), args.tier)
+        found = problems(args.program.read_bytes(), args.tier, allow_test_build=args.allow_test_build)
     except (OSError, ValueError, struct.error) as error:
         found = [str(error)]
     for line in found:

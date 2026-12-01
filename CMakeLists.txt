@@ -9,8 +9,8 @@ impossible_add_program(held-file CONSOLE TIER 0 SOURCES tests/fixtures/held_file
 impossible_add_program(file-wait CONSOLE TIER 0 SOURCES tests/fixtures/file_wait.c)
 impossible_add_program(reopen WINDOW TIER 1 SOURCES tests/fixtures/reopen.c)
 impossible_add_program(ui-tests CONSOLE TIER 0 SOURCES tests/fixtures/ui_tests.c)
-impossible_add_program(test-host CONSOLE TIER 1 SOURCES tests/fixtures/test_host.c)
-impossible_add_program(test-dirty CONSOLE TIER 1 SOURCES tests/fixtures/test_dirty.c)
+impossible_add_test_program(test-host CONSOLE TIER 1 SOURCES tests/fixtures/test_host.c)
+impossible_add_test_program(test-dirty CONSOLE TIER 1 SOURCES tests/fixtures/test_dirty.c)
 impossible_add_program(test-transform CONSOLE TIER 0 SOURCES tests/fixtures/test_transform.c)
 impossible_add_program(test-path CONSOLE TIER 0 SOURCES tests/fixtures/test_path.c)
 impossible_add_program(test-panels CONSOLE TIER 0 SOURCES tests/fixtures/test_panels.c)
@@ -33,7 +33,7 @@ impossible_add_program(unicode-tests CONSOLE TIER 0 SOURCES tests/fixtures/unico
 impossible_add_program(control-shots CONSOLE TIER 0 SOURCES tests/fixtures/control_shots.c)
 
 # Breaks the rules on purpose, so the tests can see the check refuse it.
-impossible_add_program(forbidden CONSOLE UNCHECKED SOURCES tests/fixtures/forbidden.c)
+impossible_add_test_program(forbidden CONSOLE UNCHECKED SOURCES tests/fixtures/forbidden.c)
 
 if(TARGET ImpossibleCxx)
     add_custom_target(sdk_cxx_runtime ALL DEPENDS ImpossibleCxx)

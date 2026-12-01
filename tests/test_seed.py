@@ -25,13 +25,24 @@ def program(name):
     return (BUILD / f"{name}.exe").read_bytes()
 
 
+def test_program(name):
+    return (BUILD / "test" / f"{name}.exe").read_bytes()
+
+
 class ImportCheck(unittest.TestCase):
     def test_samples_fit_their_tier(self):
         self.assertEqual(check_imports.problems(program("hello-console"), 0), [])
         self.assertEqual(check_imports.problems(program("hello-window"), 1), [])
 
     def test_a_function_outside_the_list_is_refused(self):
-        self.assertEqual(check_imports.problems(program("forbidden"), 4), ["user32.dll: MessageBoxW is not in tier 4"])
+        self.assertEqual(
+            check_imports.problems(test_program("forbidden"), 4, allow_test_build=True),
+            ["user32.dll: MessageBoxW is not in tier 4"],
+        )
+        self.assertEqual(
+            check_imports.problems(test_program("forbidden"), 4),
+            ["user32.dll: MessageBoxW is not in tier 4", check_imports.TEST_BUILD_REASON],
+        )
 
     def test_a_higher_tier_is_refused(self):
         self.assertIn("user32.dll: CreateWindowExW is not in tier 0", check_imports.problems(program("hello-window"), 0))
@@ -1391,6 +1402,160 @@ class TiersReader(unittest.TestCase):
             for w, m in workloads.items()
         }
         self.assertEqual(self._validate_gpu_methods_against_workloads(dropped, trimmed_wl), [])
+
+
+class TestBuildPath(unittest.TestCase):
+    """D09 T02 §1: test-only build path, .imtest PE marker, and refusal in check_imports/app_build."""
+
+    @staticmethod
+    def _strip_imtest_marker(data):
+        buf = bytearray(data)
+        pe = struct.unpack_from("<I", buf, 0x3C)[0]
+        count, opt_size = struct.unpack_from("<H", buf, pe + 6)[0], struct.unpack_from("<H", buf, pe + 20)[0]
+        sec_base = pe + 24 + opt_size
+        replaced = 0
+        for i in range(count):
+            off = sec_base + 40 * i
+            raw = bytes(buf[off:off + 8]).split(b"\0", 1)[0]
+            if raw == check_imports.TEST_BUILD_SECTION.encode("ascii"):
+                buf[off:off + 8] = b".notest\0"
+                replaced += 1
+        assert replaced == 1, f"expected 1 .imtest section, found {replaced}"
+        return bytes(buf)
+
+    def test_only_targets_land_only_in_test_subdir_with_marker(self):
+        for name in ("test-host", "test-dirty", "forbidden"):
+            in_test = BUILD / "test" / f"{name}.exe"
+            in_root = BUILD / f"{name}.exe"
+            self.assertTrue(in_test.is_file(), f"expected {in_test}")
+            self.assertFalse(in_root.exists(), f"{name}.exe must not exist in build root {BUILD}")
+            data = in_test.read_bytes()
+            self.assertTrue(check_imports.is_test_build(data), f"{name}.exe must carry {check_imports.TEST_BUILD_SECTION}")
+            self.assertEqual(check_imports.test_build_reason(data), check_imports.TEST_BUILD_REASON)
+
+        for shipping in ("hello-console", "hello-window"):
+            data = program(shipping)
+            self.assertFalse(check_imports.is_test_build(data), f"shipping {shipping}.exe must not carry .imtest")
+            self.assertIsNone(check_imports.test_build_reason(data))
+
+        host_bytes = test_program("test-host")
+        self.assertEqual(check_imports.problems(host_bytes, 1, allow_test_build=True), [])
+        self.assertEqual(check_imports.problems(host_bytes, 1), [check_imports.TEST_BUILD_REASON])
+
+        # Removing the .imtest marker flips the check (proving the test fails if the marker is not written).
+        stripped = self._strip_imtest_marker(host_bytes)
+        self.assertFalse(check_imports.is_test_build(stripped))
+        self.assertIsNone(check_imports.test_build_reason(stripped))
+        self.assertEqual(check_imports.problems(stripped, 1), [])
+
+    def test_check_imports_cli_allow_test_build_flag(self):
+        script = str(ROOT / "tools" / "check_imports.py")
+        dirty_exe = str(BUILD / "test" / "test-dirty.exe")
+        forb_exe = str(BUILD / "test" / "forbidden.exe")
+
+        r_default = subprocess.run([sys.executable, script, dirty_exe, "--tier", "1"],
+                                   capture_output=True, text=True, check=False)
+        self.assertNotEqual(r_default.returncode, 0)
+        self.assertEqual(r_default.stderr.strip(), f"test-dirty.exe: {check_imports.TEST_BUILD_REASON}")
+
+        r_waived = subprocess.run([sys.executable, script, dirty_exe, "--tier", "1", "--allow-test-build"],
+                                  capture_output=True, text=True, check=False)
+        self.assertEqual(r_waived.returncode, 0, r_waived.stderr)
+
+        r_forb = subprocess.run([sys.executable, script, forb_exe, "--tier", "4", "--allow-test-build"],
+                                capture_output=True, text=True, check=False)
+        self.assertNotEqual(r_forb.returncode, 0)
+        self.assertEqual(r_forb.stderr.strip(), "forbidden.exe: user32.dll: MessageBoxW is not in tier 4")
+
+    def test_incremental_configure_retires_legacy_root_copy(self):
+        part = {p["name"]: p for p in bootstrap.components()}
+        src_part = {p["name"]: p for p in bootstrap.sources()}
+        cmake_exe = str(bootstrap.home(part["cmake"]) / part["cmake"]["probe"])
+        ninja_exe = str(bootstrap.home(part["ninja"]) / part["ninja"]["probe"])
+        clean_env = {k: v for k, v in os.environ.items()
+                     if k.upper() not in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS",
+                                          "CMAKE_TOOLCHAIN_FILE", "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")}
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "b"
+            cfg_cmd = [
+                cmake_exe, "-S", str(ROOT), "-B", str(out), "-G", "Ninja",
+                f"-DCMAKE_MAKE_PROGRAM={ninja_exe}",
+                f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
+                f"-DIMPOSSIBLE_LLVM={bootstrap.home(part['llvm-mingw'])}",
+                f"-DIMPOSSIBLE_LLVM_RUNTIMES={bootstrap.home(src_part['llvm-runtimes'])}",
+                f"-DPython3_EXECUTABLE={sys.executable}",
+                "-DCMAKE_BUILD_TYPE=Release",
+                "-DCMAKE_C_FLAGS=", "-DCMAKE_CXX_FLAGS=", "-DCMAKE_EXE_LINKER_FLAGS=",
+                "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG", "-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG",
+            ]
+            r1 = subprocess.run(cfg_cmd, capture_output=True, text=True, env=clean_env, check=False)
+            self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+            b1 = subprocess.run([cmake_exe, "--build", str(out), "--target", "test-host"],
+                                capture_output=True, text=True, env=clean_env, check=False)
+            self.assertEqual(b1.returncode, 0, b1.stdout + b1.stderr)
+            self.assertTrue((out / "test" / "test-host.exe").is_file())
+            self.assertFalse((out / "test-host.exe").exists())
+
+            # Plant an unmarked legacy root copy without touching any source or deleting the marked target.
+            (out / "test-host.exe").write_bytes(program("hello-console"))
+            self.assertTrue((out / "test-host.exe").is_file())
+
+            # Re-run normal configure + build: legacy root copy must be retired even when test-host is up to date.
+            r2 = subprocess.run(cfg_cmd, capture_output=True, text=True, env=clean_env, check=False)
+            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
+            b2 = subprocess.run([cmake_exe, "--build", str(out), "--target", "test-host"],
+                                capture_output=True, text=True, env=clean_env, check=False)
+            self.assertEqual(b2.returncode, 0, b2.stdout + b2.stderr)
+            self.assertFalse((out / "test-host.exe").exists(), "legacy unmarked root copy was not retired")
+            self.assertTrue(check_imports.is_test_build((out / "test" / "test-host.exe").read_bytes()))
+
+    def test_app_build_cli_refuses_marked_executable_local_and_pinned(self):
+        app_build_py = str(ROOT / "tools" / "app_build.py")
+        marked_src = (BUILD / "test" / "test-host.exe").as_posix()
+        with tempfile.TemporaryDirectory() as td:
+            app = Path(td) / "app"
+            app.mkdir()
+            (app / "main.c").write_text("int im_main(void) { return 0; }\n", encoding="utf-8")
+            (app / "sdk.json").write_text(
+                json.dumps({"commit": "5083ff819390f6dd3551514c71262f6ae7ca47fa"}) + "\n",
+                encoding="utf-8",
+            )
+            # Clean shipping app passes.
+            (app / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(CleanApp LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(clean-app CONSOLE TIER 0 SOURCES main.c)\n",
+                encoding="utf-8",
+            )
+            out_ok = Path(td) / "out_ok"
+            r_ok = subprocess.run(
+                [sys.executable, app_build_py, str(app), "--any-sdk", "--no-test", "--out", str(out_ok)],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+
+            # App that copies a marked test executable into a nested output directory is refused on both paths.
+            (app / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(SmuggleApp LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(clean-app CONSOLE TIER 0 SOURCES main.c)\n"
+                "add_custom_command(TARGET clean-app POST_BUILD\n"
+                '    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/nested"\n'
+                f'    COMMAND "${{CMAKE_COMMAND}}" -E copy_if_different "{marked_src}" "${{CMAKE_BINARY_DIR}}/nested/smuggled.exe")\n',
+                encoding="utf-8",
+            )
+            for label, extra_flags in (("local", ["--any-sdk"]), ("pinned", [])):
+                out_bad = Path(td) / f"out_{label}"
+                r_bad = subprocess.run(
+                    [sys.executable, app_build_py, str(app), *extra_flags, "--no-test", "--out", str(out_bad)],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertNotEqual(r_bad.returncode, 0, f"{label} app_build must refuse marked executable")
+                combined = r_bad.stdout + r_bad.stderr
+                self.assertIn("nested/smuggled.exe", combined, f"{label}: missing filename in {combined!r}")
+                self.assertIn(check_imports.TEST_BUILD_REASON, combined, f"{label}: missing reason in {combined!r}")
 
 
 

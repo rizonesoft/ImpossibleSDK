@@ -509,7 +509,7 @@ class CxxProgramBuild(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertIn("configure with -DCMAKE_TOOLCHAIN_FILE=", " ".join((o + e).split()))
 
-            # 6) External UNCHECKED (without CXX and with CXX) -> refused.
+            # 6) Shipping UNCHECKED (without CXX and with CXX) and external impossible_add_test_program -> refused.
             for idx, kw in enumerate(("", "CXX ")):
                 pu = td_path / f"p_unchecked_{idx}"
                 pu.mkdir()
@@ -523,7 +523,20 @@ class CxxProgramBuild(unittest.TestCase):
                 )
                 rc, o, e = configure(pu, td_path / f"b_unchecked_{idx}", [], runtimes_dir=t["runtimes"])
                 self.assertNotEqual(rc, 0)
-                self.assertIn("UNCHECKED is reserved for internal SDK test fixtures", o + e)
+                self.assertIn("UNCHECKED is not allowed on impossible_add_program", o + e)
+
+            pt = td_path / "p_ext_test"
+            pt.mkdir()
+            (pt / "main.c").write_text("int im_main(void) { return 0; }\n", encoding="utf-8")
+            (pt / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\nproject(PT LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_test_program(PT CONSOLE TIER 0 SOURCES main.c)\n",
+                encoding="utf-8",
+            )
+            rc, o, e = configure(pt, td_path / "b_ext_test", [], runtimes_dir=t["runtimes"])
+            self.assertNotEqual(rc, 0)
+            self.assertIn("impossible_add_test_program is reserved for internal SDK test fixtures", o + e)
 
             # 7) C++ sources without CXX keyword: uncommon suffix (main.c++) AND explicit LANGUAGE CXX property.
             p_ext = td_path / "p_no_cxx_ext"
