@@ -4233,6 +4233,20 @@ class PrivateNameBoundary(unittest.TestCase):
             self.assertNotEqual(rc_old, 0)
             self.assertIn("missing member logical paths", o_old + e_old)
             (dup_bdir / ".objects" / f"{dup_rec_key}.json").write_text(json.dumps(dup_rec), encoding="utf-8")
+            # Two consecutive `ar qc` calls against the same archive without intervening rm must NOT duplicate members.
+            qc_a = dup_bdir / "libqc_fresh.a"
+            for _ in range(2):
+                rc_qc, o_qc, e_qc = CxxExceptionsTlsRtti._run_kill_tree(
+                    [sys.executable, "-B", link_check_py, "link",
+                     "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
+                     "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
+                     str(ar_exe), "qc", str(qc_a), str(win_dup_obj), str(port_dup_obj)],
+                    timeout=60,
+                )
+                self.assertEqual(rc_qc, 0, o_qc + e_qc)
+            rc_qt, o_qt, e_qt = CxxExceptionsTlsRtti._run_kill_tree([str(ar_exe), "t", str(qc_a)], timeout=60)
+            self.assertEqual(rc_qt, 0, o_qt + e_qt)
+            self.assertEqual([ln.strip() for ln in o_qt.splitlines() if ln.strip()], ["dup.c.obj", "dup.c.obj"])
             # Tampering with existing archive bytes before ar r fails closed with sha256 mismatch.
             dup_a.write_bytes(dup_a.read_bytes() + b"\0")
             rc_dt, o_dt, e_dt = CxxExceptionsTlsRtti._run_kill_tree(
