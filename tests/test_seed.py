@@ -1239,6 +1239,7 @@ class TiersReader(unittest.TestCase):
         # Explicit ownership on the GPU tier record itself (not merely inherited from Tier 0 or placed in Desktop).
         self.assertEqual(gpu["functions"], {"kernel32.dll": ["GetProcAddress", "LoadLibraryW"]})
         self.assertEqual(gpu["resolved"], {"d3d11.dll": ["D3D11CreateDevice"], "dxgi.dll": ["CreateDXGIFactory1"]})
+        self.assertEqual(gpu["methods"], {})
         desktop_resolved = tiers_mod.allowed_resolved(5)
         self.assertNotIn("d3d11.dll", desktop_resolved)
         self.assertNotIn("dxgi.dll", desktop_resolved)

@@ -358,11 +358,14 @@ class Site(unittest.TestCase):
         done = self.build("--out", str(out))
         self.assertEqual(done.returncode, 0, done.stderr)
         tiers_page = (out / "docs/tiers.html").read_text(encoding="utf-8")
-        self.assertIn('<h2 id="tier-6">Tier 6: GPU</h2>', tiers_page)
-        self.assertIn("Programs never import d3d11.dll or dxgi.dll directly", tiers_page)
-        self.assertIn("every GPU feature has a CPU path", tiers_page)
-        self.assertIn("<tr><td><code>d3d11.dll</code></td><td class=\"fnl\"><code>D3D11CreateDevice</code></td></tr>", tiers_page)
-        self.assertIn("<tr><td><code>dxgi.dll</code></td><td class=\"fnl\"><code>CreateDXGIFactory1</code></td></tr>", tiers_page)
+        gpu_start = tiers_page.find('<h2 id="tier-6">Tier 6: GPU</h2>')
+        self.assertNotEqual(gpu_start, -1, "tiers.html missing Tier 6: GPU heading")
+        next_h2 = tiers_page.find("<h2 ", gpu_start + 1)
+        gpu_section = tiers_page[gpu_start:] if next_h2 == -1 else tiers_page[gpu_start:next_h2]
+        self.assertIn("Programs never import d3d11.dll or dxgi.dll directly", gpu_section)
+        self.assertIn("every GPU feature has a CPU path", gpu_section)
+        self.assertIn("<tr><td><code>d3d11.dll</code></td><td class=\"fnl\"><code>D3D11CreateDevice</code></td></tr>", gpu_section)
+        self.assertIn("<tr><td><code>dxgi.dll</code></td><td class=\"fnl\"><code>CreateDXGIFactory1</code></td></tr>", gpu_section)
 
         # Homepage drawer payload matches Desktop's distinct cumulative total (no double-counting of LoadLibraryW/GetProcAddress).
         home = (out / "index.html").read_text(encoding="utf-8")
@@ -375,7 +378,40 @@ class Site(unittest.TestCase):
         self.assertEqual(gpu["total"], desktop["total"])
         self.assertEqual(gpu["added"], 0)
         self.assertEqual(gpu["r"], {"d3d11.dll": ["D3D11CreateDevice"], "dxgi.dll": ["CreateDXGIFactory1"]})
-        self.assertIn(f"{gpu['total']} functions with the tiers before it.", tiers_page)
+        self.assertIn(f"{gpu['total']} functions with the tiers before it.", gpu_section)
+
+        # Execute the real site/app.js drawer click handler against the built JSON payload when node is available.
+        node_bin = shutil.which("node")
+        if node_bin:
+            app_js = (out / "app.js").read_text(encoding="utf-8")
+            harness = (
+                "const makeEl = (tag) => ({ tagName: tag, textContent: '', children: [], attrs: {}, "
+                "classList: { toggle() {} }, setAttribute(k, v) { this.attrs[k] = v; }, "
+                "replaceChildren(...c) { this.children = c; }, append(...c) { this.children.push(...c); } });\n"
+                "const byId = { tiers: Object.assign(makeEl('script'), { textContent: process.argv[1] }), "
+                "tn: makeEl('h3'), td: makeEl('p'), tf: makeEl('div'), tc: makeEl('code'), "
+                "theme: makeEl('button'), menu: makeEl('button'), tools: makeEl('div'), "
+                "q: makeEl('input'), results: makeEl('div') };\n"
+                "const drawers = Array.from({ length: 7 }, () => makeEl('button'));\n"
+                "const cmp = makeEl('input'); const cmpBox = { style: { setProperty() {} } };\n"
+                "global.document = { documentElement: { dataset: { base: '' } }, "
+                "querySelector: (s) => s === '.cmp' ? cmpBox : (s.startsWith('#') ? byId[s.slice(1)] || null : null), "
+                "querySelectorAll: (s) => s === '.drawer' ? drawers : [], createElement: (t) => makeEl(t), "
+                "getElementById: (id) => byId[id] || null, activeElement: { tagName: 'BODY' }, addEventListener() {} };\n"
+                "global.addEventListener = () => {}; global.location = { pathname: '/' };\n"
+                "byId.cmp = cmp;\n"
+                + app_js +
+                "\ndrawers[6].onclick();\n"
+                "const texts = byId.tf.children.map(c => c.textContent);\n"
+                "console.log(JSON.stringify({ tn: byId.tn.textContent, td: byId.td.textContent, texts }));\n"
+            )
+            res = subprocess.run([node_bin, "-e", harness, match.group(1)], capture_output=True, text=True, timeout=30)
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            rendered = json.loads(res.stdout)
+            self.assertEqual(rendered["tn"], "Tier 6: GPU")
+            self.assertEqual(rendered["td"], f"{gpu['total']} functions in all. This drawer lists:")
+            self.assertIn("D3D11CreateDevice", rendered["texts"])
+            self.assertIn("CreateDXGIFactory1", rendered["texts"])
 
 
 if __name__ == "__main__":
