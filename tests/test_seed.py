@@ -639,26 +639,30 @@ class TiersReader(unittest.TestCase):
                         invalidate_handle(lhs_var)
                 i += 1
             else:
-                # Invoking any non-constant #define macro or bare statement identifier (possible header object-like macro)
-                # while handles are live cannot be proven non-mutating.
+                # Invoking any non-constant #define macro while handles are live cannot be proven non-mutating.
                 if kind == "ID" and val in unsafe_macros:
                     # Skip the macro's own name token in `#define NAME ...`.
                     if not (i >= 2 and tokens[i - 2] == ("OP", "#") and tokens[i - 1] == ("ID", "define")):
                         invalidate_all_handles()
-                if (
-                    kind == "ID"
-                    and not paren_owners
-                    and i > 0
-                    and tokens[i - 1] in {("PUNCT", "{"), ("PUNCT", "}"), ("PUNCT", ";")}
-                    and i + 1 < n
-                    and tokens[i + 1] == ("PUNCT", ";")
-                ):
-                    invalidate_all_handles()
                 # Passing a tracked handle to any call or function-like macro other than if/while/GetProcAddress
                 # cannot be proven non-mutating (e.g. SET_MODULE(h, other)), so invalidate it.
                 if kind == "ID" and lookup_handle(val) is not None:
                     if any(owner is not None and owner not in {"if", "while", "GetProcAddress"} for owner in paren_owners):
                         invalidate_handle(val)
+                # Whitelist unknown identifiers while any handle is live: any bare identifier outside a parenthesized
+                # condition/cast, assignment LHS, boolean expression, or call head (e.g. `if (change) CLOBBER_H;` or
+                # `CLOBBER_H GetProcAddress(...)`) could be a header-defined macro that mutates live handles.
+                elif kind == "ID" and any(v is not None for frame in scopes for v in frame.values()):
+                    safe_keywords = {"if", "else", "void", "const", "static", "int", "bool", "HMODULE", "NULL", "true", "false"}
+                    in_if_or_cast = bool(paren_owners) and paren_owners[-1] in {None, "if", "while"}
+                    is_assign_lhs = i + 1 < n and tokens[i + 1] == ("OP", "=")
+                    is_call_head = i + 1 < n and tokens[i + 1] == ("PUNCT", "(")
+                    is_bool_operand = (
+                        (i + 1 < n and tokens[i + 1] in {("OP", "&&"), ("OP", "||"), ("OP", "=="), ("OP", "!=")})
+                        or (i > 0 and tokens[i - 1] in {("OP", "&&"), ("OP", "||"), ("OP", "!"), ("OP", "=="), ("OP", "!=")})
+                    )
+                    if val not in safe_keywords and not (in_if_or_cast or is_assign_lhs or is_call_head or is_bool_operand):
+                        invalidate_all_handles()
                 i += 1
         return loaded_dlls, pairs
 
@@ -911,6 +915,18 @@ class TiersReader(unittest.TestCase):
                 '#include "module_helpers.h"\n'
                 'void f(void) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); CLOBBER_H; (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
                 "header_object_macro.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                '#include "module_helpers.h"\n'
+                'void f(int change) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); if (change) CLOBBER_H; (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "header_cond_macro.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                '#include "module_helpers.h"\n'
+                'void f(int change) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); if (change) CLOBBER_H GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "header_nosemi_macro.c",
             )
 
         # Positive checkpoint: logical && with a valid handle does not false-positive as address-of.
