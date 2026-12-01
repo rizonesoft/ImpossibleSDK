@@ -37,7 +37,7 @@ Today the 16 100-percent button cases and 10 corner-radius probes have a matchin
 
 ## What is a proof?
 
-In WSL, `prove.py` builds the committed work, runs the WSL-only portable and Linux ThreadSanitizer suites (`Portable`, `PortableParts`, and `CxxThreading.test_cxx_threading_tsan`), and then Windows' own Python runs the full test suite against those programs on WSL's disk. It refuses uncommitted changes, because a proof is of a commit.
+In WSL, `prove.py` builds the committed work, runs the WSL-only portable, toolchain, and Linux ThreadSanitizer suites (`Portable`, `PortableParts`, `CxxThreading.test_cxx_threading_tsan`, and `TestBuildPathToolchain`), and then Windows' own Python runs the full test suite against those programs on WSL's disk. It refuses uncommitted changes, because a proof is of a commit.
 
 ```sh
 python3 tools/prove.py .
@@ -49,4 +49,4 @@ python3 tools/prove.py .
 python tools/check_imports.py --tier 1 build/windows/hello-window.exe
 ```
 
-It reads the finished file as Windows' loader does. Besides functions outside the tier, it refuses imports by ordinal, delay-loaded DLLs, bound imports, thread-local storage, and a DLL that is loaded for nothing.
+It reads the finished file as Windows' loader does. Besides functions outside the tier, it refuses imports by ordinal, delay-loaded DLLs, bound imports, thread-local storage, a DLL that is loaded for nothing, and internal test-only builds marked with the `.imtest` section (unless `--allow-test-build` is passed for internal SDK fixtures built under `build/<host>/test/`).
