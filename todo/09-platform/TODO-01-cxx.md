@@ -170,6 +170,8 @@ One part, built from the pinned source with the SDK toolchain, static, with exce
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the `cxx` target fails to link when `parts/cxx/threading.c` is removed.
 
+> **Started:** 2026-12-01T04:45Z
+
 ## 6. Exceptions, RTTI and emulated TLS
 
 Exceptions unwind with libunwind on the SDK's own tables, `dynamic_cast` and `typeid` work, and `thread_local` needs no TLS directory in the executable.
