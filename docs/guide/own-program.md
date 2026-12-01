@@ -26,7 +26,7 @@ impossible_add_program(Hello CONSOLE TIER 0 SOURCES src/main.c)
 
 ## C++ programs and MSVC developer tools
 
-Add `CXX` to `impossible_add_program` to build a C++23 program (including `.cppm` C++23 modules via the pinned `clang-scan-deps`) against `ImpossibleCxx` (`-std=c++23 -fexceptions -frtti -femulated-tls -nostdinc++`) with the same `check_imports.py` tier gate and pinned `llvm-mingw` compiler enforcement as C programs. See `samples/cxx/` for a complete Tier 0 C++23 proof sample.
+Add `CXX` to `impossible_add_program` to build a C++23 program (including `.cppm` C++23 modules, in-tree or out-of-tree, via the pinned `clang-scan-deps`) against `ImpossibleCxx` (`-std=c++23 -fexceptions -frtti -femulated-tls -nostdinc++`) with the same `check_imports.py` tier gate and pinned `llvm-mingw` compiler enforcement as C programs. See `samples/cxx/` for a complete Tier 0 C++23 proof sample.
 
 An app may keep a separate MSVC build (for example in its own `build/msvc/` folder or IDE preset) for its own developer tools, tests, or debugging, but the MSVC build never ships. Shipping targets require `cmake/toolchain.cmake` and the pinned `llvm-mingw` toolchain (including `x86_64-w64-mingw32-clang++` and its verified compiler libraries), and `tools/app_build.py` builds and outputs only the SDK toolchain target (default `<program>/build/<host>/<target>.exe`), ignoring any sibling MSVC build.
 

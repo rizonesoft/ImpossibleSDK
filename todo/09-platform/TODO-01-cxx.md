@@ -270,11 +270,11 @@ One sample shows that everything an app needs from C++ works, built like an app.
 1. Write `samples/cxx/main.cpp` and `samples/cxx/module.cppm`. Done when: it builds through `impossible_add_program(... CXX ...)`.
 2. Run it on Windows. Done when: it prints its checks and exits 0.
 
-- [ ] Import a C++ module in `samples/cxx/main.cpp` and use a function it exports. Done when: the sample builds with the pinned clang module flags and the check prints the module's value. Cheaper substitute: a header include.
-- [ ] Throw two frames up through a live object whose destructor runs, and catch it, in `samples/cxx/main.cpp`. Done when: the destructor's mark is seen before the catch handler runs. Cheaper substitute: a throw in one frame.
-- [ ] Use `thread_local` from two threads in `samples/cxx/main.cpp`. Done when: each thread sees its own value. Cheaper substitute: one thread.
-- [ ] Run a static constructor and a static destructor in `samples/cxx/main.cpp`. Done when: the constructor ran before `im_main` and the destructor wrote its mark after it. Cheaper substitute: a function-local static.
-- [ ] Run it under the link rule and the import check in `tests/test_apps.py`. Done when: the executable passes `tools/check_imports.py` at the sample's tier and imports no Microsoft runtime DLL. Cheaper substitute: checking the build only.
+- [x] Import a C++ module in `samples/cxx/main.cpp` and use a function it exports. Done when: the sample builds with the pinned clang module flags and the check prints the module's value. Cheaper substitute: a header include.
+- [x] Throw two frames up through a live object whose destructor runs, and catch it, in `samples/cxx/main.cpp`. Done when: the destructor's mark is seen before the catch handler runs. Cheaper substitute: a throw in one frame.
+- [x] Use `thread_local` from two threads in `samples/cxx/main.cpp`. Done when: each thread sees its own value. Cheaper substitute: one thread.
+- [x] Run a static constructor and a static destructor in `samples/cxx/main.cpp`. Done when: the constructor ran before `im_main` and the destructor wrote its mark after it. Cheaper substitute: a function-local static.
+- [x] Run it under the link rule and the import check in `tests/test_apps.py`. Done when: the executable passes `tools/check_imports.py` at the sample's tier and imports no Microsoft runtime DLL. Cheaper substitute: checking the build only.
 - [ ] Commit: `samples: the C++ proof sample`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the sample's test fails when the catch is removed or `-femulated-tls` is dropped.

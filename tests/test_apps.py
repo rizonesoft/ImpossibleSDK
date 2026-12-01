@@ -647,17 +647,10 @@ class CxxProofSample(unittest.TestCase):
         if bad:
             raise AssertionError(f"{exe_path} imports Microsoft runtime DLLs: {bad}")
 
-    def test_sdk_and_app_built_cxx_proof_sample_and_negative_checkpoints(self):
-        import shutil
+    def test_sdk_built_hello_cxx_artifact_imports_modules_and_windows_run(self):
+        # Must NOT require bootstrapped build tools in IMPOSSIBLE_TOOLS so tools/prove.py .
+        # on a fresh Windows account always verifies and executes the WSL-built artifact.
         import bootstrap as boot
-        t = CxxProgramBuild._tools()
-        for k in ("cmake", "ninja"):
-            if not t[k].is_file():
-                self.skipTest(f"needs bootstrapped {k}")
-        if not t["llvm"].is_dir() or not t["runtimes"].is_dir():
-            self.skipTest("needs bootstrapped llvm-mingw and llvm-runtimes")
-
-        # 1) Verify the SDK's own build output at IMPOSSIBLE_BUILD (works under tools/prove.py . and --out).
         sdk_build = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / boot.host()))
         sdk_exe = sdk_build / "hello-cxx.exe"
         self.assertTrue(sdk_exe.is_file(), f"expected {sdk_exe} from SDK build")
@@ -669,19 +662,31 @@ class CxxProofSample(unittest.TestCase):
             self.assertEqual(rc, 0, f"SDK hello-cxx.exe failed (rc={rc}): {err_s}{out_s}")
             self.assertEqual(out_s.splitlines(), self.EXPECTED_LINES)
 
+    def test_external_app_out_of_tree_module_scanner_pin_and_negative_checkpoints(self):
+        import shutil
+        t = CxxProgramBuild._tools()
+        for k in ("cmake", "ninja"):
+            if not t[k].is_file():
+                self.skipTest(f"needs bootstrapped {k}")
+        if not t["llvm"].is_dir() or not t["runtimes"].is_dir():
+            self.skipTest("needs bootstrapped llvm-mingw and llvm-runtimes")
+
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
 
-            # 2) Build samples/cxx/ like an external app via tools/app_build.py --any-sdk --no-test.
+            # 1) Build samples/cxx/ like an external app with an out-of-tree module (../shared/module.cppm)
+            #    via tools/app_build.py --any-sdk --no-test.
+            shared_dir = td_path / "shared"
+            shared_dir.mkdir()
+            shutil.copy2(ROOT / "samples/cxx/module.cppm", shared_dir / "module.cppm")
             app_dir = td_path / "cxx_sample_app"
             app_dir.mkdir()
             shutil.copy2(ROOT / "samples/cxx/main.cpp", app_dir / "main.cpp")
-            shutil.copy2(ROOT / "samples/cxx/module.cppm", app_dir / "module.cppm")
             (app_dir / "CMakeLists.txt").write_text(
                 "cmake_minimum_required(VERSION 4.0)\n"
                 "project(HelloCxxApp LANGUAGES C CXX)\n"
                 'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
-                "impossible_add_program(hello-cxx CONSOLE CXX TIER 0 SOURCES main.cpp module.cppm)\n",
+                "impossible_add_program(hello-cxx CONSOLE CXX TIER 0 SOURCES main.cpp ../shared/module.cppm)\n",
                 encoding="utf-8",
                 newline="\n",
             )
@@ -695,33 +700,41 @@ class CxxProofSample(unittest.TestCase):
             self.assertTrue(app_exe.is_file())
             self._assert_ddi_module_contract(app_out / "CMakeFiles/hello-cxx.dir")
             self._assert_tier0_and_no_ms_crt(app_exe)
+            rules_text = (app_out / "CMakeFiles/rules.ninja").read_text(encoding="utf-8")
+            self.assertIn(f"clang-scan-deps{t['exe']}", rules_text)
+            self.assertNotIn("x86_64-w64-mingw32-clang-scan-deps", rules_text)
             if CxxProgramBuild._can_run_windows_pe():
                 os.chmod(app_exe, 0o755)
                 rc_r, out_r, err_r = CxxProgramBuild._run_kill_tree([str(app_exe)], timeout=30)
                 self.assertEqual(rc_r, 0, f"app hello-cxx.exe failed (rc={rc_r}): {err_r}{out_r}")
                 self.assertEqual(out_r.splitlines(), self.EXPECTED_LINES)
 
-            # 3) Negative checkpoint 1: replace try/catch with direct middle_frame(mod_val) -> builds,
-            #    prints pre-throw markers (STATIC_CTOR_BEFORE_MAIN, MODULE:49), then exits non-zero without catch.
+            # 2) Scanner override refusal: overriding CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS is refused.
+            rc_so, o_so, e_so = CxxProgramBuild._run_kill_tree(
+                [str(t["cmake"]), "-S", str(app_dir), "-B", str(td_path / "b_scan_override"), "-G", "Ninja",
+                 f"-DCMAKE_MAKE_PROGRAM={t['ninja']}",
+                 f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
+                 f"-DIMPOSSIBLE_SDK_DIR={ROOT.resolve().as_posix()}",
+                 f"-DIMPOSSIBLE_LLVM={t['llvm']}",
+                 f"-DIMPOSSIBLE_LLVM_RUNTIMES={t['runtimes']}",
+                 f"-DPython3_EXECUTABLE={sys.executable}",
+                 f"-DCMAKE_CXX_COMPILER_CLANG_SCAN_DEPS={t['llvm'] / 'bin' / ('x86_64-w64-mingw32-clang-scan-deps' + t['exe'])}",
+                 "-DCMAKE_BUILD_TYPE=Release"],
+                timeout=60,
+            )
+            self.assertNotEqual(rc_so, 0, "overriding CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS must be refused")
+            self.assertIn("shipping targets require the pinned llvm-mingw compiler", o_so + e_so)
+
+            # 3) Negative checkpoint 1: narrow single-token catch mutation (runtime_error -> logic_error)
+            #    so the thrown std::runtime_error escapes uncaught after printing pre-throw markers.
             mut_catch_dir = td_path / "mut_nocatch"
             mut_catch_dir.mkdir()
             shutil.copy2(ROOT / "samples/cxx/module.cppm", mut_catch_dir / "module.cppm")
             orig_src = (ROOT / "samples/cxx/main.cpp").read_text(encoding="utf-8")
-            old_block = (
-                "    bool caught = false;\n"
-                "    try {\n"
-                "        middle_frame(mod_val);\n"
-                "    } catch (const std::runtime_error &e) {\n"
-                "        if (!g_dtor_ran_before_catch) return 3;\n"
-                "        if (std::string(e.what()) != \"49\") return 4;\n"
-                "        caught = true;\n"
-                "        (void)im_print(\"CATCH_AFTER_DTOR\\n\");\n"
-                "    }\n"
-                "    if (!caught) return 5;\n"
-            )
-            self.assertIn(old_block, orig_src)
+            target_catch = "catch (const std::runtime_error &e)"
+            self.assertIn(target_catch, orig_src)
             (mut_catch_dir / "main.cpp").write_text(
-                orig_src.replace(old_block, "    middle_frame(mod_val);\n", 1),
+                orig_src.replace(target_catch, "catch (const std::logic_error &e)", 1),
                 encoding="utf-8",
                 newline="\n",
             )
