@@ -86,6 +86,7 @@ static void im_thr_free(void *p) { im_free(p); }
 typedef struct im_thread_box {
     uintptr_t os_handle;
     uint64_t unique_id;
+    uint32_t os_tid;
     uint32_t refs;
     void *(*fn)(void *);
     void *arg;
@@ -150,10 +151,17 @@ static im_win_bool im_win_init_tid_fls(uintptr_t *once, void *param, void **ctx)
     return g_im_tid_fls_key != IM_WIN_FLS_INVALID ? 1 : 0;
 }
 
-static void im_os_set_self_unique_id(uint64_t id) {
-    if (InitOnceExecuteOnce(&g_im_tid_fls_once, im_win_init_tid_fls, NULL, NULL) != 0) {
-        (void)FlsSetValue(g_im_tid_fls_key, (void *)(uintptr_t)id);
-    }
+static int im_os_ensure_tid_fls(void) {
+    return InitOnceExecuteOnce(&g_im_tid_fls_once, im_win_init_tid_fls, NULL, NULL) != 0 ? 0 : IM_EAGAIN;
+}
+
+static bool im_os_set_self_unique_id(uint64_t id) {
+    if (im_os_ensure_tid_fls() != 0) return false;
+    return FlsSetValue(g_im_tid_fls_key, (void *)(uintptr_t)id) != 0;
+}
+
+static uint32_t im_os_current_native_tid(void) {
+    return (uint32_t)GetCurrentThreadId();
 }
 
 static uint64_t im_os_current_unique_id(void) {
@@ -247,7 +255,8 @@ static int im_os_tls_set(uint32_t key, void *val) { return FlsSetValue((im_win_d
 
 static im_win_dword im_win_thread_trampoline(void *raw) {
     im_thread_box *box = (im_thread_box *)raw;
-    im_os_set_self_unique_id(box->unique_id);
+    __atomic_store_n(&box->os_tid, (uint32_t)GetCurrentThreadId(), __ATOMIC_RELEASE);
+    (void)im_os_set_self_unique_id(box->unique_id);
     void *(*fn)(void *) = box->fn;
     void *arg = box->arg;
     (void)fn(arg);
@@ -270,7 +279,9 @@ static int im_os_thread_spawn(uintptr_t *out_h, im_thread_box *box) {
 static pthread_mutex_t im_posix_init_mu = PTHREAD_MUTEX_INITIALIZER;
 static _Thread_local uint64_t im_posix_self_uid = 0ULL;
 
-static void im_os_set_self_unique_id(uint64_t id) { im_posix_self_uid = id; }
+static int im_os_ensure_tid_fls(void) { return 0; }
+static bool im_os_set_self_unique_id(uint64_t id) { im_posix_self_uid = id; return true; }
+static uint32_t im_os_current_native_tid(void) { return 0u; }
 
 static uint64_t im_os_current_unique_id(void) {
     if (im_posix_self_uid == 0ULL) {
@@ -788,10 +799,13 @@ bool __libcpp_thread_isnull(const __libcpp_thread_t *t) {
 
 int __libcpp_thread_create(__libcpp_thread_t *t, void *(*func)(void *), void *arg) {
     if (!t || !func) return IM_EINVAL;
+    int fls_err = im_os_ensure_tid_fls();
+    if (fls_err != 0) return fls_err;
     im_thread_box *box = (im_thread_box *)im_thr_alloc(sizeof(*box));
     if (!box) return IM_ENOMEM;
     box->os_handle = 0u;
     box->unique_id = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
+    box->os_tid = 0u;
     box->refs = 2u; /* 1 for caller's handle, 1 for worker thread */
     box->fn = func;
     box->arg = arg;
@@ -822,6 +836,14 @@ int __libcpp_thread_join(__libcpp_thread_t *t) {
     im_thread_box *box = (im_thread_box *)(*t);
     if (box->unique_id == im_os_current_unique_id()) {
         return IM_EDEADLK;
+    }
+    /* Secondary guard: if FLS identity installation ever failed on OOM, a live native TID match still catches self-join. */
+    uint32_t self_os_tid = im_os_current_native_tid();
+    uint32_t box_os_tid = __atomic_load_n(&box->os_tid, __ATOMIC_ACQUIRE);
+    if (self_os_tid != 0u && box_os_tid == self_os_tid) {
+        int probe = im_os_thread_wait(box->os_handle, 0u);
+        if (probe == IM_WAIT_TIMEOUT) return IM_EDEADLK;
+        if (probe != IM_WAIT_OK) return IM_EINVAL;
     }
     if (im_os_thread_wait(box->os_handle, IM_WIN_INFINITE) != IM_WAIT_OK) {
         return IM_EINVAL;

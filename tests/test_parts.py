@@ -2847,7 +2847,8 @@ class CxxThreading(unittest.TestCase):
             self.assertEqual(min(t["tier"] for t in tiers_data["tiers"]), 0)
             import check_imports as check_imports_mod
             stripped = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))
-            stripped["tiers"][0]["functions"]["kernel32.dll"].remove("WakeConditionVariable")
+            tier0 = next(t for t in stripped["tiers"] if t["tier"] == 0)
+            tier0["functions"]["kernel32.dll"].remove("WakeConditionVariable")
             orig_tiers = check_imports_mod.TIERS
             scratch_tiers = tmp / "tiers.json"
             scratch_tiers.write_text(json.dumps(stripped), encoding="utf-8")
@@ -2929,15 +2930,18 @@ class CxxThreading(unittest.TestCase):
                 "    si.dwFlags = STARTF_USESTDHANDLES;\n"
                 "    si.hStdInput = in_r; si.hStdOutput = out_w; si.hStdError = out_w;\n"
                 "    HANDLE job = CreateJobObjectA(NULL, NULL);\n"
-                "    if (job) {\n"
-                "        JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli = {0};\n"
-                "        jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;\n"
-                "        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli));\n"
-                "    }\n"
+                "    if (!job) return 12;\n"
+                "    JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli = {0};\n"
+                "    jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;\n"
+                "    if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli))) { CloseHandle(job); return 13; }\n"
                 "    PROCESS_INFORMATION pi = {0};\n"
                 "    char cmd[1024]; snprintf(cmd, sizeof(cmd), \"\\\"%s\\\" --pause-handles\", argv[1]);\n"
-                "    if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &si, &pi)) return 4;\n"
-                "    if (job) AssignProcessToJobObject(job, pi.hProcess);\n"
+                "    if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &si, &pi)) { CloseHandle(job); return 4; }\n"
+                "    if (!AssignProcessToJobObject(job, pi.hProcess)) {\n"
+                "        TerminateProcess(pi.hProcess, 14);\n"
+                "        CloseHandle(pi.hThread); CloseHandle(pi.hProcess); CloseHandle(job);\n"
+                "        return 14;\n"
+                "    }\n"
                 "    ResumeThread(pi.hThread);\n"
                 "    CloseHandle(in_r); CloseHandle(out_w);\n"
                 "    DWORD before = 0, after = 0, wr = 0;\n"

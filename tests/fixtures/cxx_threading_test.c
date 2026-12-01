@@ -503,17 +503,21 @@ static void test_1000_create_join_cycles(void) {
     __libcpp_condvar_destroy(&tcv);
     __libcpp_mutex_destroy(&tm);
 
-    /* Real notification before finite deadline (2000 ms) with mutex still owned on return. */
+    /* Real notification before finite deadline (2000 ms) with mutex locked before spawning signaler
+       so the timedwait loop is guaranteed to enter at least once. */
     g_tw_signaled = 0;
+    __libcpp_mutex_lock(&g_tw_mu);
     __libcpp_thread_t sig_th = 0;
     if (__libcpp_thread_create(&sig_th, timedwait_signaler, NULL) != 0) fail_at(133, "tw signaler create");
-    __libcpp_mutex_lock(&g_tw_mu);
     __libcpp_timespec_t dl;
     test_now_plus_ms(&dl, 2000);
+    int wait_calls = 0;
     while (!g_tw_signaled) {
         int r = __libcpp_condvar_timedwait(&g_tw_cv, &g_tw_mu, &dl);
         if (r != 0) fail_at(134, "real finite timedwait missed signal");
+        wait_calls++;
     }
+    if (wait_calls < 1) fail_at(137, "real finite timedwait never waited");
     if (__libcpp_mutex_unlock(&g_tw_mu) != 0) fail_at(135, "mutex not owned after timedwait signal");
     if (__libcpp_thread_join(&sig_th) != 0) fail_at(136, "tw signaler join");
 }
