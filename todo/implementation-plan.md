@@ -247,7 +247,7 @@ Sections: 48 | Checklist items: 251
 | [x]    | D09 T01 §4  | Thread primitives for libc++               | windows-host                  | 6     |
 | [x]    | D09 T01 §5  | The `cxx` part and the LLVM runtimes       | windows-host                  | 5     |
 | [x]    | D09 T01 §6  | Exceptions, RTTI and emulated TLS          | windows-host                  | 6     |
-| [ ]    | D09 T01 §7  | Constructors, destructors and `atexit`     | windows-host                  | 6     |
+| [x]    | D09 T01 §7  | Constructors, destructors and `atexit`     | windows-host                  | 6     |
 | [ ]    | D09 T01 §8  | The C++ program build in CMake             | windows-host                  | 5     |
 | [ ]    | D09 T01 §9  | C++ proof sample                           | windows-host                  | 6     |
 | [ ]    | D09 T02 §1  | Test-only build path for test programs     | windows-host                  | 5     |
@@ -299,6 +299,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 26/237 verified sections, 28 ready to run now.
+Progress: 27/237 verified sections, 28 ready to run now.
 
 Checklist: 142/1799 items completed (includes Commit items).

@@ -43,7 +43,7 @@ title: "TODO-01 -- C++ Programs"
 | 4 | §4 | Thread primitives for libc++ | §2, §3 | [x] |
 | 5 | §5 | The `cxx` part and the LLVM runtimes | §3, §4 | [x] |
 | 6 | §6 | Exceptions, RTTI and emulated TLS | §5 | [x] |
-| 7 | §7 | Constructors, destructors and `atexit` | §5 | [ ] |
+| 7 | §7 | Constructors, destructors and `atexit` | §5 | [x] |
 | 8 | §8 | The C++ program build in CMake | §1, §5, §7 | [ ] |
 | 9 | §9 | C++ proof sample | §6, §7, §8 | [ ] |
 
@@ -225,6 +225,9 @@ Exceptions unwind with libunwind on the PE `.pdata` and `.xdata` tables (registe
 - [x] Commit: `start: constructors, destructors and atexit`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the ordering test fails when a disposable copy of `src/start.c` runs the destructors before `im_main`.
+
+> **Verified:** 2026-12-01 | §7 | eecadc33e2a292856790216c4babe2fddbc7d485
+> **Review:** `docs/reviews/d09-t01-s7.json`
 
 ## 8. The C++ program build in CMake
 
