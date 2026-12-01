@@ -96,6 +96,11 @@ typedef struct im_thread_box {
 } im_thread_box;
 
 static uint64_t g_im_next_unique_tid = 1ULL;
+static void (*g_im_emutls_exit_hook)(void) = NULL;
+
+void __im_set_emutls_exit_hook(void (*fn)(void)) {
+    __atomic_store_n(&g_im_emutls_exit_hook, fn, __ATOMIC_RELEASE);
+}
 
 static void im_thread_box_release(im_thread_box *box) {
     if (__atomic_sub_fetch(&box->refs, 1u, __ATOMIC_ACQ_REL) == 0u) {
@@ -325,6 +330,8 @@ static im_win_dword im_win_thread_trampoline(void *raw) {
     void *(*fn)(void *) = box->fn;
     void *arg = box->arg;
     (void)fn(arg);
+    void (*emutls_exit)(void) = __atomic_load_n(&g_im_emutls_exit_hook, __ATOMIC_ACQUIRE);
+    if (emutls_exit) emutls_exit();
     if (registered_fallback) {
         im_win_fallback_unregister(box);
     }
@@ -517,6 +524,8 @@ static void *im_posix_thread_trampoline(void *raw) {
     void *(*fn)(void *) = box->fn;
     void *arg = box->arg;
     (void)fn(arg);
+    void (*emutls_exit)(void) = __atomic_load_n(&g_im_emutls_exit_hook, __ATOMIC_ACQUIRE);
+    if (emutls_exit) emutls_exit();
     im_thread_box_release(box);
 
     pthread_mutex_lock(&pt_obj->mu);

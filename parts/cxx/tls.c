@@ -56,8 +56,7 @@ static void *im_emutls_alloc_aligned(size_t size, size_t align) {
     return (void *)aligned;
 }
 
-static void im_emutls_thread_dtor(void *raw) {
-    im_emutls_array *arr = (im_emutls_array *)raw;
+static void im_emutls_free_array(im_emutls_array *arr) {
     if (!arr) return;
     /* Run non-trivial thread_local destructors in LIFO order before freeing TLS backing storage. */
     while (arr->atexit_head) {
@@ -77,6 +76,33 @@ static void im_emutls_thread_dtor(void *raw) {
     im_free(arr);
 }
 
+static void im_emutls_drain_current_thread(void) {
+    if (!g_emutls_key_ready) return;
+    im_emutls_array *arr = (im_emutls_array *)__libcpp_tls_get(g_emutls_key);
+    if (!arr) return;
+    /* Drain LIFO destructors while g_emutls_key still holds arr, then clear FLS before freeing. */
+    while (arr->atexit_head) {
+        im_thread_dtor_node *node = arr->atexit_head;
+        arr->atexit_head = node->next;
+        void (*fn)(void *) = node->dtor;
+        void *arg = node->obj;
+        im_free(node);
+        if (fn) fn(arg);
+    }
+    (void)__libcpp_tls_set(g_emutls_key, NULL);
+    for (size_t i = 0; i < arr->cap; i++) {
+        if (arr->slots[i]) {
+            im_emutls_free_aligned(arr->slots[i]);
+        }
+    }
+    im_free(arr->slots);
+    im_free(arr);
+}
+
+static void im_emutls_thread_dtor(void *raw) {
+    im_emutls_free_array((im_emutls_array *)raw);
+}
+
 static _Noreturn void im_emutls_fatal(void) {
     __builtin_trap();
 }
@@ -84,6 +110,7 @@ static _Noreturn void im_emutls_fatal(void) {
 static void im_emutls_init_key(void) {
     if (__libcpp_tls_create(&g_emutls_key, im_emutls_thread_dtor) == 0) {
         g_emutls_key_ready = true;
+        __im_set_emutls_exit_hook(im_emutls_drain_current_thread);
     }
 }
 
@@ -106,9 +133,9 @@ int __cxa_thread_atexit(void (*dtor)(void *), void *obj, void *dso_symbol) {
     (void)dso_symbol;
     if (!dtor) return 0;
     im_emutls_array *arr = im_emutls_thread_array();
-    if (!arr) return -1;
+    if (!arr) im_emutls_fatal();
     im_thread_dtor_node *node = (im_thread_dtor_node *)im_alloc(sizeof(*node));
-    if (!node) return -1;
+    if (!node) im_emutls_fatal();
     node->dtor = dtor;
     node->obj = obj;
     node->next = arr->atexit_head;

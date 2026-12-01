@@ -145,6 +145,10 @@ void *__libcpp_tls_get(__libcpp_tls_key __key);
 /* Stores __val for the calling thread under TLS __key. */
 int __libcpp_tls_set(__libcpp_tls_key __key, void *__val);
 
+/* Registers the emulated-TLS thread-exit drain hook so C++ thread_local destructors always
+   complete before libc++'s FLS thread-exit notifications (std::notify_all_at_thread_exit). */
+void __im_set_emutls_exit_hook(void (*__fn)(void));
+
 #ifdef __cplusplus
 }
 #endif

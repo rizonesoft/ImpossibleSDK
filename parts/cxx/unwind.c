@@ -9,12 +9,6 @@
 
 extern const uint8_t __ImageBase[];
 
-typedef struct im_runtime_function {
-    uint32_t begin_rva;
-    uint32_t end_rva;
-    uint32_t unwind_rva;
-} im_runtime_function;
-
 static uint16_t im_rd16(const uint8_t *p) {
     return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
 }
@@ -45,8 +39,9 @@ static bool im_read_exception_dir(const uint8_t *base, uint32_t *image_size_out,
     /* Data Directory index 3 = IMAGE_DIRECTORY_ENTRY_EXCEPTION (.pdata). */
     uint32_t pdata_rva = im_rd32(opt + 112u + 3u * 8u);
     uint32_t pdata_size = im_rd32(opt + 112u + 3u * 8u + 4u);
-    if (pdata_rva == 0u || pdata_size < sizeof(im_runtime_function)) return false;
-    if ((pdata_size % sizeof(im_runtime_function)) != 0u) return false;
+    if (pdata_rva == 0u || (pdata_rva & 3u) != 0u || pdata_size < 12u || (pdata_size % 12u) != 0u) {
+        return false;
+    }
     if (pdata_rva > image_size || pdata_size > image_size - pdata_rva) return false;
     *image_size_out = image_size;
     *pdata_rva_out = pdata_rva;
@@ -54,28 +49,39 @@ static bool im_read_exception_dir(const uint8_t *base, uint32_t *image_size_out,
     return true;
 }
 
+static bool im_validate_unwind_info(const uint8_t *base, uint32_t image_size, uint32_t u_rva) {
+    /* Follow at most one level of indirect RUNTIME_FUNCTION indirection (odd RVA bit 0). */
+    if ((u_rva & 1u) != 0u) {
+        uint32_t ind = u_rva & ~1u;
+        if (ind == 0u || (ind & 3u) != 0u || ind > image_size || image_size - ind < 12u) return false;
+        uint32_t ib = im_rd32(base + ind);
+        uint32_t ie = im_rd32(base + ind + 4u);
+        uint32_t iu = im_rd32(base + ind + 8u);
+        if (ib >= ie || ie > image_size || (iu & 1u) != 0u) return false;
+        u_rva = iu;
+    }
+    if (u_rva == 0u || (u_rva & 3u) != 0u || u_rva > image_size || image_size - u_rva < 4u) return false;
+    uint8_t ver = base[u_rva] & 0x07u;
+    return (ver == 1u || ver == 2u);
+}
+
 bool im_cxx_unwind_table_info(size_t *entry_count, uint32_t *pdata_rva, uint32_t *pdata_size) {
     const uint8_t *base = __ImageBase;
     uint32_t image_size = 0u, rva = 0u, size = 0u;
     if (!im_read_exception_dir(base, &image_size, &rva, &size)) return false;
 
-    size_t count = size / sizeof(im_runtime_function);
-    const im_runtime_function *table = (const im_runtime_function *)(base + rva);
+    size_t count = size / 12u;
+    const uint8_t *table = base + rva;
     uint32_t prev_end = 0u;
     for (size_t i = 0; i < count; i++) {
-        uint32_t b = table[i].begin_rva;
-        uint32_t e = table[i].end_rva;
-        uint32_t u = table[i].unwind_rva;
+        const uint8_t *entry = table + i * 12u;
+        uint32_t b = im_rd32(entry);
+        uint32_t e = im_rd32(entry + 4u);
+        uint32_t u = im_rd32(entry + 8u);
         if (b >= e || e > image_size) return false;
         if (i > 0u && b < prev_end) return false;
         prev_end = e;
-        /* Chained or primary UNWIND_INFO in .xdata (version 1 or 2). */
-        uint32_t u_addr = u & ~1u;
-        if (u_addr == 0u || u_addr + 4u > image_size) return false;
-        if ((u & 1u) == 0u) {
-            uint8_t ver = base[u_addr] & 0x07u;
-            if (ver != 1u && ver != 2u) return false;
-        }
+        if (!im_validate_unwind_info(base, image_size, u)) return false;
     }
     if (entry_count) *entry_count = count;
     if (pdata_rva) *pdata_rva = rva;
@@ -92,18 +98,23 @@ bool im_cxx_unwind_lookup(uintptr_t pc, uint32_t *begin_rva, uint32_t *end_rva, 
 
     uint32_t target = (uint32_t)(pc - base_addr);
     size_t lo = 0u;
-    size_t hi = size / sizeof(im_runtime_function);
-    const im_runtime_function *table = (const im_runtime_function *)(base + rva);
+    size_t hi = size / 12u;
+    const uint8_t *table = base + rva;
     while (lo < hi) {
         size_t mid = lo + (hi - lo) / 2u;
-        if (target < table[mid].begin_rva) {
+        const uint8_t *entry = table + mid * 12u;
+        uint32_t b = im_rd32(entry);
+        uint32_t e = im_rd32(entry + 4u);
+        if (target < b) {
             hi = mid;
-        } else if (target >= table[mid].end_rva) {
+        } else if (target >= e) {
             lo = mid + 1u;
         } else {
-            if (begin_rva) *begin_rva = table[mid].begin_rva;
-            if (end_rva) *end_rva = table[mid].end_rva;
-            if (unwind_rva) *unwind_rva = table[mid].unwind_rva;
+            uint32_t u = im_rd32(entry + 8u);
+            if (!im_validate_unwind_info(base, image_size, u)) return false;
+            if (begin_rva) *begin_rva = b;
+            if (end_rva) *end_rva = e;
+            if (unwind_rva) *unwind_rva = u;
             return true;
         }
     }

@@ -1,5 +1,5 @@
 #pragma once
-/* Shared cross-part RTTI, exception, and unwind fixture declarations (D09 T01 §6). */
+/* Shared two-static-part RTTI, exception, unwind, and TLS fixture declarations (D09 T01 §6). */
 #include <cstddef>
 #include <cstdint>
 #include <typeinfo>
@@ -46,9 +46,17 @@ struct CxxFrameGuard {
     ~CxxFrameGuard() { trace->record(id); }
 };
 
-/* Implemented in cxx_rtti_part.cpp (compiled into static library cxx_rtti_part_b). */
+/* Implemented in cxx_rtti_part.cpp (static library cxx_rtti_part_b). */
 CxxRttiBase *cxx_part_b_make_derived_b();
 void cxx_part_b_destroy(CxxRttiBase *obj);
 const std::type_info &cxx_part_b_typeid_of_b();
 __attribute__((noinline)) void cxx_part_b_frame3_throw(CxxDtorTrace *trace, int code);
 uintptr_t cxx_part_b_frame3_addr();
+__attribute__((noinline)) bool cxx_part_b_is_aligned(const void *p, size_t align);
+
+/* Implemented in cxx_rtti_part_a.cpp (static library cxx_rtti_part_a). */
+__attribute__((noinline)) void cxx_part_a_frame1(CxxDtorTrace *trace, int code);
+uintptr_t cxx_part_a_frame1_addr();
+uintptr_t cxx_part_a_frame2_addr();
+int cxx_part_a_run_throw_probe();
+int cxx_part_a_run_rtti_checks();

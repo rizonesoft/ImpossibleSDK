@@ -3368,7 +3368,8 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
             proc.wait(timeout=10)
             raise
 
-    def test_cxx_exceptions_rtti_emutls_1000_threads_and_pdata_causal_failure(self):
+    @classmethod
+    def _build_cxx_rtti_fixture(cls, tmp):
         import struct
         import bootstrap as boot
         cmake = boot.home(next(p for p in boot.components() if p["name"] == "cmake")) / "bin" / f"cmake{EXE}"
@@ -3377,76 +3378,85 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
         rt_home = boot.home(next(p for p in boot.sources() if p["name"] == "llvm-runtimes"))
         for req in (cmake, ninja, llvm_home, rt_home):
             if not req.exists():
-                self.skipTest(f"missing bootstrapped tool {req}")
+                raise unittest.SkipTest(f"missing bootstrapped tool {req}")
 
-        with tempfile.TemporaryDirectory(prefix="cxx_rtti_") as td:
-            tmp = Path(td)
-            proj = tmp / "proj"
-            proj.mkdir()
-            sdk_posix = ROOT.as_posix()
-            fix_posix = (ROOT / "tests/fixtures").as_posix()
-            (proj / "CMakeLists.txt").write_text(
-                "cmake_minimum_required(VERSION 3.28)\n"
-                "project(CxxRttiProbe C CXX)\n"
-                f'include("{sdk_posix}/cmake/ImpossibleSDK.cmake")\n'
-                f'add_library(cxx_rtti_part_b STATIC "{fix_posix}/cxx_rtti_part.cpp")\n'
-                "target_link_libraries(cxx_rtti_part_b PUBLIC ImpossibleCxx)\n"
-                f'add_executable(cxx_rtti "{fix_posix}/cxx_rtti.cpp")\n'
-                "target_link_libraries(cxx_rtti PRIVATE cxx_rtti_part_b ImpossibleCxx kernel32)\n"
-                "target_link_options(cxx_rtti PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console "
-                "-Wl,--wrap=im_alloc -Wl,--wrap=im_free -Wl,--gc-sections -Wl,--no-insert-timestamp "
-                "-Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)\n",
-                encoding="utf-8",
-            )
-            out_dir = tmp / "build"
-            rc, out, err = self._run_kill_tree(
-                [str(cmake), "-S", str(proj), "-B", str(out_dir), "-G", "Ninja",
-                 f"-DCMAKE_MAKE_PROGRAM={ninja}",
-                 f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
-                 f"-DIMPOSSIBLE_LLVM={llvm_home}",
-                 f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
-                 f"-DPython3_EXECUTABLE={sys.executable}",
-                 "-DCMAKE_BUILD_TYPE=Release"],
-                timeout=120,
-            )
-            self.assertEqual(rc, 0, err + out)
-            rc, out, err = self._run_kill_tree([str(cmake), "--build", str(out_dir), "--target", "cxx_rtti"], timeout=300)
-            self.assertEqual(rc, 0, err + out)
-            exe = out_dir / "cxx_rtti.exe"
+        proj = tmp / "proj"
+        proj.mkdir()
+        sdk_posix = ROOT.as_posix()
+        fix_posix = (ROOT / "tests/fixtures").as_posix()
+        (proj / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.28)\n"
+            "project(CxxRttiProbe C CXX)\n"
+            f'include("{sdk_posix}/cmake/ImpossibleSDK.cmake")\n'
+            f'add_library(cxx_rtti_part_b STATIC "{fix_posix}/cxx_rtti_part.cpp")\n'
+            "target_link_libraries(cxx_rtti_part_b PUBLIC ImpossibleCxx)\n"
+            f'add_library(cxx_rtti_part_a STATIC "{fix_posix}/cxx_rtti_part_a.cpp")\n'
+            "target_link_libraries(cxx_rtti_part_a PUBLIC cxx_rtti_part_b ImpossibleCxx)\n"
+            f'add_executable(cxx_rtti "{fix_posix}/cxx_rtti.cpp")\n'
+            "target_link_libraries(cxx_rtti PRIVATE cxx_rtti_part_a cxx_rtti_part_b ImpossibleCxx kernel32)\n"
+            "target_link_options(cxx_rtti PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console "
+            "-Wl,--wrap=im_alloc -Wl,--wrap=im_free -Wl,--gc-sections -Wl,--no-insert-timestamp "
+            "-Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)\n",
+            encoding="utf-8",
+        )
+        out_dir = tmp / "build"
+        rc, out, err = cls._run_kill_tree(
+            [str(cmake), "-S", str(proj), "-B", str(out_dir), "-G", "Ninja",
+             f"-DCMAKE_MAKE_PROGRAM={ninja}",
+             f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
+             f"-DIMPOSSIBLE_LLVM={llvm_home}",
+             f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
+             f"-DPython3_EXECUTABLE={sys.executable}",
+             "-DCMAKE_BUILD_TYPE=Release"],
+            timeout=120,
+        )
+        if rc != 0:
+            raise AssertionError(err + out)
+        rc, out, err = cls._run_kill_tree([str(cmake), "--build", str(out_dir), "--target", "cxx_rtti"], timeout=300)
+        if rc != 0:
+            raise AssertionError(err + out)
+        exe = out_dir / "cxx_rtti.exe"
+        raw = bytearray(exe.read_bytes())
+        pe_off = struct.unpack_from("<I", raw, 0x3C)[0]
+        exc_dir_off = pe_off + 24 + 112 + 3 * 8
+        pdata_rva, pdata_sz = struct.unpack_from("<II", raw, exc_dir_off)
+        struct.pack_into("<II", raw, exc_dir_off, 0, 0)
+        bad_exe = out_dir / "cxx_rtti_no_pdata.exe"
+        bad_exe.write_bytes(raw)
+        bad_exe.chmod(0o755)
+        return exe, bad_exe, pdata_rva, pdata_sz
+
+    def test_cxx_exceptions_rtti_two_static_parts_build_and_tier0_imports(self):
+        with tempfile.TemporaryDirectory(prefix="cxx_rtti_bld_") as td:
+            exe, bad_exe, pdata_rva, pdata_sz = self._build_cxx_rtti_fixture(Path(td))
             self.assertTrue(exe.is_file(), f"missing {exe}")
-
-            # Positive Tier 0 check: zero TLS directory and zero Microsoft CRT DLLs.
+            self.assertTrue(bad_exe.is_file(), f"missing {bad_exe}")
+            self.assertGreater(pdata_rva, 0, "expected non-zero PE .pdata Exception Directory")
+            self.assertGreaterEqual(pdata_sz, 12, "expected non-empty PE .pdata Exception Directory")
             imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
                                  capture_output=True, text=True, timeout=60)
             self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
 
-            # Build a causal negative copy with PE Exception Directory (.pdata, Data Directory index 3) zeroed.
-            raw = bytearray(exe.read_bytes())
-            pe_off = struct.unpack_from("<I", raw, 0x3C)[0]
-            exc_dir_off = pe_off + 24 + 112 + 3 * 8
-            pdata_rva, pdata_sz = struct.unpack_from("<II", raw, exc_dir_off)
-            self.assertGreater(pdata_rva, 0, "expected non-zero PE .pdata Exception Directory")
-            self.assertGreaterEqual(pdata_sz, 12, "expected non-empty PE .pdata Exception Directory")
-            struct.pack_into("<II", raw, exc_dir_off, 0, 0)
-            bad_exe = out_dir / "cxx_rtti_no_pdata.exe"
-            bad_exe.write_bytes(raw)
-            bad_exe.chmod(0o755)
+    def test_cxx_exceptions_rtti_emutls_1000_threads_and_pdata_causal_failure_on_windows(self):
+        if not CxxLibc._can_run_win_exe():
+            self.skipTest("requires Windows execution host to run cxx_rtti.exe and its .pdata mutant")
+        with tempfile.TemporaryDirectory(prefix="cxx_rtti_run_") as td:
+            exe, bad_exe, _, _ = self._build_cxx_rtti_fixture(Path(td))
+            # 1) Full intact fixture: 3-frame throw, cross-part RTTI, TLS isolation, LIFO 2-object dtors,
+            #    notify_all_at_thread_exit ordering before join(), and 1,000-thread per-ID zero-leak.
+            rc, out, err = self._run_kill_tree([str(exe)], timeout=120)
+            self.assertEqual(rc, 0, f"cxx_rtti.exe failed rc={rc}: {err}{out}")
+            self.assertIn("cxx_rtti: OK", out)
 
-            if CxxLibc._can_run_win_exe():
-                # 1) Full intact fixture: 3-frame throw, cross-part RTTI, TLS isolation, 1,000-thread zero-leak + 1,000 dtors.
-                rc, out, err = self._run_kill_tree([str(exe)], timeout=120)
-                self.assertEqual(rc, 0, f"cxx_rtti.exe failed rc={rc}: {err}{out}")
-                self.assertIn("cxx_rtti: OK", out)
+            # 2) Intact throw-only probe succeeds.
+            rc, out, err = self._run_kill_tree([str(exe), "--throw-only"], timeout=60)
+            self.assertEqual(rc, 0, f"cxx_rtti.exe --throw-only failed rc={rc}: {err}{out}")
+            self.assertIn("cxx_rtti_throw: OK", out)
 
-                # 2) Intact throw-only probe succeeds.
-                rc, out, err = self._run_kill_tree([str(exe), "--throw-only"], timeout=60)
-                self.assertEqual(rc, 0, f"cxx_rtti.exe --throw-only failed rc={rc}: {err}{out}")
-                self.assertIn("cxx_rtti_throw: OK", out)
-
-                # 3) Causal negative probe: zeroing PE .pdata/.xdata Exception Directory breaks SEH unwinding.
-                rc_bad, out_bad, err_bad = self._run_kill_tree([str(bad_exe), "--throw-only"], timeout=60)
-                self.assertNotEqual(rc_bad, 0, f"cxx_rtti_no_pdata.exe unexpectedly caught exception: {out_bad}{err_bad}")
-                self.assertNotIn("cxx_rtti_throw: OK", out_bad)
+            # 3) Causal negative probe: zeroing PE .pdata/.xdata Exception Directory breaks SEH unwinding.
+            rc_bad, out_bad, err_bad = self._run_kill_tree([str(bad_exe), "--throw-only"], timeout=60)
+            self.assertNotEqual(rc_bad, 0, f"cxx_rtti_no_pdata.exe unexpectedly caught exception: {out_bad}{err_bad}")
+            self.assertNotIn("cxx_rtti_throw: OK", out_bad)
 
     def test_native_tls_directory_refused_by_check_imports(self):
         import check_imports
