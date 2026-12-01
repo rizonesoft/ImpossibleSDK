@@ -550,16 +550,23 @@ def collect_gpu_contract(path=TIERS):
                     f"unsupported GPU resolved export ({dll_key}, {sym}) in tier {gpu['tier']} of {Path(path).name}"
                 )
             resolved_pairs.append(pair)
-    if not resolved_pairs:
-        raise GenImportsError(f"GPU tier {gpu['tier']} declares no resolved entry points")
+    missing_resolved = sorted(set(_GPU_RESOLVED_CATALOG) - set(resolved_pairs))
+    if missing_resolved:
+        desc = ", ".join(f"{dll}:{sym}" for dll, sym in missing_resolved)
+        raise GenImportsError(
+            f"GPU tier {gpu['tier']} in {Path(path).name} is missing required resolved export(s): {desc}"
+        )
     return by_iface, resolved_pairs
 
 
 def render_d3d_header(by_iface, resolved_pairs):
     """Render src/gpu/im_d3d.h declaring only the listed COM methods and resolved GPU entry points."""
     lines = [_D3D_HEADER_PREAMBLE.rstrip("\n"), ""]
-    for iface in sorted(by_iface):
+    # Always forward-declare every known catalog interface as an opaque struct so removing one
+    # interface's last callable method never breaks surviving signatures that take pointers to it.
+    for iface in sorted(_D3D_INTERFACE_CATALOG):
         lines.append(f"typedef struct IM_{iface} IM_{iface};")
+    for iface in sorted(by_iface):
         lines.append(f"typedef struct IM_{iface}Vtbl IM_{iface}Vtbl;")
     lines.append("")
 
@@ -587,11 +594,14 @@ def render_d3d_header(by_iface, resolved_pairs):
         lines.append("};")
         lines.append("")
         for slot in sorted(listed_slots):
-            mname, _, _, arg_names = listed_slots[slot]
-            if arg_names:
-                lines.append(f"#define IM_{iface}_{mname}(self, {arg_names}) ((self)->lpVtbl->{mname}((self), {arg_names}))")
+            mname, ret, params, arg_names = listed_slots[slot]
+            call_args = f"This, {arg_names}" if arg_names else "This"
+            lines.append(f"static inline {ret} IM_{iface}_{mname}({params}) {{")
+            if ret == "void":
+                lines.append(f"    This->lpVtbl->{mname}({call_args});")
             else:
-                lines.append(f"#define IM_{iface}_{mname}(self) ((self)->lpVtbl->{mname}((self)))")
+                lines.append(f"    return This->lpVtbl->{mname}({call_args});")
+            lines.append("}")
         lines.append("")
 
     for pair in resolved_pairs:
@@ -672,6 +682,8 @@ def main(argv=None):
 
     if not args.header and not args.lib and not args.d3d_header:
         parser.error("specify --header, --lib, and/or --d3d-header")
+    if args.check and (args.header or args.lib or not args.d3d_header):
+        parser.error("--check is read-only and may only be used with --d3d-header (without --header or --lib)")
     try:
         if args.header or args.lib:
             by_dll = collect_functions(args.tiers)

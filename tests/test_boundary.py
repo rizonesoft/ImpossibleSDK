@@ -282,10 +282,28 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             with self.assertRaises(gen_imports.GenImportsError):
                 gen_imports.collect_gpu_contract(t_wrong_dll)
 
-            # Removal of resolved exports refused.
-            t_no_res = write_mut("no_res", lambda d: d["tiers"][6].__setitem__("resolved", {}))
+            # Removal of each required resolved export individually must be refused (P1 #3).
+            t_no_dxgi = write_mut("no_dxgi", lambda d: d["tiers"][6]["resolved"].pop("dxgi.dll"))
             with self.assertRaises(gen_imports.GenImportsError):
-                gen_imports.collect_gpu_contract(t_no_res)
+                gen_imports.collect_gpu_contract(t_no_dxgi)
+            t_no_d3d = write_mut("no_d3d", lambda d: d["tiers"][6]["resolved"].pop("d3d11.dll"))
+            with self.assertRaises(gen_imports.GenImportsError):
+                gen_imports.collect_gpu_contract(t_no_d3d)
+
+            # --check combined with --header or --lib must fail without writing (P2 #5).
+            hdr_out = tmp / "should_not_exist.h"
+            res_chk_hdr = _run_kill_tree([
+                sys.executable, "-B", str(ROOT / "tools/gen_imports.py"),
+                "--header", str(hdr_out), "--check",
+            ])
+            self.assertNotEqual(res_chk_hdr.returncode, 0)
+            self.assertFalse(hdr_out.exists())
+            res_chk_both = _run_kill_tree([
+                sys.executable, "-B", str(ROOT / "tools/gen_imports.py"),
+                "--header", str(hdr_out), "--d3d-header", str(d3d_h), "--check",
+            ])
+            self.assertNotEqual(res_chk_both.returncode, 0)
+            self.assertFalse(hdr_out.exists())
 
     def test_vtable_slots_struct_layouts_signatures_and_iids_match_pinned_headers(self):
         by_iface, resolved_pairs = gen_imports.collect_gpu_contract()
@@ -341,26 +359,129 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             f'#include "{(ROOT / "src/gpu/im_d3d.h").as_posix()}"',
             "",
             "_Static_assert(sizeof(IM_D3D_GUID) == sizeof(GUID), \"GUID size\");",
+            "_Static_assert(offsetof(IM_D3D_GUID, Data1) == offsetof(GUID, Data1), \"GUID.Data1\");",
+            "_Static_assert(offsetof(IM_D3D_GUID, Data2) == offsetof(GUID, Data2), \"GUID.Data2\");",
+            "_Static_assert(offsetof(IM_D3D_GUID, Data3) == offsetof(GUID, Data3), \"GUID.Data3\");",
+            "_Static_assert(offsetof(IM_D3D_GUID, Data4) == offsetof(GUID, Data4), \"GUID.Data4\");",
             "_Static_assert(sizeof(IM_D3D_RECT) == sizeof(RECT), \"RECT size\");",
+            "_Static_assert(offsetof(IM_D3D_RECT, left) == offsetof(RECT, left), \"RECT.left\");",
+            "_Static_assert(offsetof(IM_D3D_RECT, top) == offsetof(RECT, top), \"RECT.top\");",
+            "_Static_assert(offsetof(IM_D3D_RECT, right) == offsetof(RECT, right), \"RECT.right\");",
+            "_Static_assert(offsetof(IM_D3D_RECT, bottom) == offsetof(RECT, bottom), \"RECT.bottom\");",
             "_Static_assert(sizeof(IM_DXGI_SAMPLE_DESC) == sizeof(DXGI_SAMPLE_DESC), \"DXGI_SAMPLE_DESC size\");",
+            "_Static_assert(offsetof(IM_DXGI_SAMPLE_DESC, Count) == offsetof(DXGI_SAMPLE_DESC, Count), \"SAMPLE.Count\");",
+            "_Static_assert(offsetof(IM_DXGI_SAMPLE_DESC, Quality) == offsetof(DXGI_SAMPLE_DESC, Quality), \"SAMPLE.Quality\");",
             "_Static_assert(sizeof(IM_DXGI_RATIONAL) == sizeof(DXGI_RATIONAL), \"DXGI_RATIONAL size\");",
+            "_Static_assert(offsetof(IM_DXGI_RATIONAL, Numerator) == offsetof(DXGI_RATIONAL, Numerator), \"RAT.Num\");",
+            "_Static_assert(offsetof(IM_DXGI_RATIONAL, Denominator) == offsetof(DXGI_RATIONAL, Denominator), \"RAT.Den\");",
             "_Static_assert(sizeof(IM_DXGI_SWAP_CHAIN_DESC1) == sizeof(DXGI_SWAP_CHAIN_DESC1), \"DXGI_SWAP_CHAIN_DESC1 size\");",
-            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, SwapEffect) == offsetof(DXGI_SWAP_CHAIN_DESC1, SwapEffect), \"SwapEffect offset\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Width) == offsetof(DXGI_SWAP_CHAIN_DESC1, Width), \"SC.Width\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Height) == offsetof(DXGI_SWAP_CHAIN_DESC1, Height), \"SC.Height\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Format) == offsetof(DXGI_SWAP_CHAIN_DESC1, Format), \"SC.Format\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Stereo) == offsetof(DXGI_SWAP_CHAIN_DESC1, Stereo), \"SC.Stereo\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, SampleDesc) == offsetof(DXGI_SWAP_CHAIN_DESC1, SampleDesc), \"SC.SampleDesc\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, BufferUsage) == offsetof(DXGI_SWAP_CHAIN_DESC1, BufferUsage), \"SC.BufferUsage\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, BufferCount) == offsetof(DXGI_SWAP_CHAIN_DESC1, BufferCount), \"SC.BufferCount\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Scaling) == offsetof(DXGI_SWAP_CHAIN_DESC1, Scaling), \"SC.Scaling\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, SwapEffect) == offsetof(DXGI_SWAP_CHAIN_DESC1, SwapEffect), \"SC.SwapEffect\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, AlphaMode) == offsetof(DXGI_SWAP_CHAIN_DESC1, AlphaMode), \"SC.AlphaMode\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_DESC1, Flags) == offsetof(DXGI_SWAP_CHAIN_DESC1, Flags), \"SC.Flags\");",
             "_Static_assert(sizeof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC) == sizeof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC), \"FULLSCREEN_DESC size\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC, RefreshRate) == offsetof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, RefreshRate), \"FS.RefreshRate\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC, ScanlineOrdering) == offsetof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, ScanlineOrdering), \"FS.Scanline\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Scaling) == offsetof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Scaling), \"FS.Scaling\");",
+            "_Static_assert(offsetof(IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Windowed) == offsetof(DXGI_SWAP_CHAIN_FULLSCREEN_DESC, Windowed), \"FS.Windowed\");",
             "_Static_assert(sizeof(IM_D3D11_BUFFER_DESC) == sizeof(D3D11_BUFFER_DESC), \"BUFFER_DESC size\");",
+            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, ByteWidth) == offsetof(D3D11_BUFFER_DESC, ByteWidth), \"BUF.ByteWidth\");",
+            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, Usage) == offsetof(D3D11_BUFFER_DESC, Usage), \"BUF.Usage\");",
+            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, BindFlags) == offsetof(D3D11_BUFFER_DESC, BindFlags), \"BUF.BindFlags\");",
+            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, CPUAccessFlags) == offsetof(D3D11_BUFFER_DESC, CPUAccessFlags), \"BUF.CPUAccessFlags\");",
+            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, MiscFlags) == offsetof(D3D11_BUFFER_DESC, MiscFlags), \"BUF.MiscFlags\");",
+            "_Static_assert(offsetof(IM_D3D11_BUFFER_DESC, StructureByteStride) == offsetof(D3D11_BUFFER_DESC, StructureByteStride), \"BUF.Stride\");",
             "_Static_assert(sizeof(IM_D3D11_SUBRESOURCE_DATA) == sizeof(D3D11_SUBRESOURCE_DATA), \"SUBRESOURCE_DATA size\");",
+            "_Static_assert(offsetof(IM_D3D11_SUBRESOURCE_DATA, pSysMem) == offsetof(D3D11_SUBRESOURCE_DATA, pSysMem), \"SRD.pSysMem\");",
+            "_Static_assert(offsetof(IM_D3D11_SUBRESOURCE_DATA, SysMemPitch) == offsetof(D3D11_SUBRESOURCE_DATA, SysMemPitch), \"SRD.Pitch\");",
+            "_Static_assert(offsetof(IM_D3D11_SUBRESOURCE_DATA, SysMemSlicePitch) == offsetof(D3D11_SUBRESOURCE_DATA, SysMemSlicePitch), \"SRD.SlicePitch\");",
             "_Static_assert(sizeof(IM_D3D11_MAPPED_SUBRESOURCE) == sizeof(D3D11_MAPPED_SUBRESOURCE), \"MAPPED_SUBRESOURCE size\");",
+            "_Static_assert(offsetof(IM_D3D11_MAPPED_SUBRESOURCE, pData) == offsetof(D3D11_MAPPED_SUBRESOURCE, pData), \"MAP.pData\");",
+            "_Static_assert(offsetof(IM_D3D11_MAPPED_SUBRESOURCE, RowPitch) == offsetof(D3D11_MAPPED_SUBRESOURCE, RowPitch), \"MAP.RowPitch\");",
+            "_Static_assert(offsetof(IM_D3D11_MAPPED_SUBRESOURCE, DepthPitch) == offsetof(D3D11_MAPPED_SUBRESOURCE, DepthPitch), \"MAP.DepthPitch\");",
             "_Static_assert(sizeof(IM_D3D11_TEXTURE2D_DESC) == sizeof(D3D11_TEXTURE2D_DESC), \"TEXTURE2D_DESC size\");",
-            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Usage) == offsetof(D3D11_TEXTURE2D_DESC, Usage), \"TEXTURE2D_DESC.Usage offset\");",
+            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Width) == offsetof(D3D11_TEXTURE2D_DESC, Width), \"TEX.Width\");",
+            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Height) == offsetof(D3D11_TEXTURE2D_DESC, Height), \"TEX.Height\");",
+            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, MipLevels) == offsetof(D3D11_TEXTURE2D_DESC, MipLevels), \"TEX.MipLevels\");",
+            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, ArraySize) == offsetof(D3D11_TEXTURE2D_DESC, ArraySize), \"TEX.ArraySize\");",
+            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Format) == offsetof(D3D11_TEXTURE2D_DESC, Format), \"TEX.Format\");",
+            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, SampleDesc) == offsetof(D3D11_TEXTURE2D_DESC, SampleDesc), \"TEX.SampleDesc\");",
+            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, Usage) == offsetof(D3D11_TEXTURE2D_DESC, Usage), \"TEX.Usage\");",
+            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, BindFlags) == offsetof(D3D11_TEXTURE2D_DESC, BindFlags), \"TEX.BindFlags\");",
+            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, CPUAccessFlags) == offsetof(D3D11_TEXTURE2D_DESC, CPUAccessFlags), \"TEX.CPUAccessFlags\");",
+            "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, MiscFlags) == offsetof(D3D11_TEXTURE2D_DESC, MiscFlags), \"TEX.MiscFlags\");",
             "_Static_assert(sizeof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC) == sizeof(D3D11_SHADER_RESOURCE_VIEW_DESC), \"SRV_DESC size\");",
+            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Format) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Format), \"SRV.Format\");",
+            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, ViewDimension) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, ViewDimension), \"SRV.Dim\");",
+            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D), \"SRV.Tex2D\");",
             "_Static_assert(sizeof(IM_D3D11_RENDER_TARGET_VIEW_DESC) == sizeof(D3D11_RENDER_TARGET_VIEW_DESC), \"RTV_DESC size\");",
+            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, Format) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, Format), \"RTV.Format\");",
+            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, ViewDimension) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, ViewDimension), \"RTV.Dim\");",
+            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, Texture2D) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, Texture2D), \"RTV.Tex2D\");",
             "_Static_assert(sizeof(IM_D3D11_INPUT_ELEMENT_DESC) == sizeof(D3D11_INPUT_ELEMENT_DESC), \"INPUT_ELEMENT_DESC size\");",
+            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, SemanticName) == offsetof(D3D11_INPUT_ELEMENT_DESC, SemanticName), \"IE.SemanticName\");",
+            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, SemanticIndex) == offsetof(D3D11_INPUT_ELEMENT_DESC, SemanticIndex), \"IE.SemanticIndex\");",
+            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, Format) == offsetof(D3D11_INPUT_ELEMENT_DESC, Format), \"IE.Format\");",
+            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, InputSlot) == offsetof(D3D11_INPUT_ELEMENT_DESC, InputSlot), \"IE.InputSlot\");",
+            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, AlignedByteOffset) == offsetof(D3D11_INPUT_ELEMENT_DESC, AlignedByteOffset), \"IE.Offset\");",
+            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, InputSlotClass) == offsetof(D3D11_INPUT_ELEMENT_DESC, InputSlotClass), \"IE.Class\");",
+            "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, InstanceDataStepRate) == offsetof(D3D11_INPUT_ELEMENT_DESC, InstanceDataStepRate), \"IE.StepRate\");",
             "_Static_assert(sizeof(IM_D3D11_RENDER_TARGET_BLEND_DESC) == sizeof(D3D11_RENDER_TARGET_BLEND_DESC), \"RT_BLEND_DESC size\");",
+            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, BlendEnable) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, BlendEnable), \"RTB.Enable\");",
+            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, SrcBlend) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, SrcBlend), \"RTB.Src\");",
+            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, DestBlend) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, DestBlend), \"RTB.Dest\");",
+            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, BlendOp) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, BlendOp), \"RTB.Op\");",
+            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, SrcBlendAlpha) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, SrcBlendAlpha), \"RTB.SrcA\");",
+            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, DestBlendAlpha) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, DestBlendAlpha), \"RTB.DestA\");",
+            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, BlendOpAlpha) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, BlendOpAlpha), \"RTB.OpA\");",
+            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_BLEND_DESC, RenderTargetWriteMask) == offsetof(D3D11_RENDER_TARGET_BLEND_DESC, RenderTargetWriteMask), \"RTB.Mask\");",
             "_Static_assert(sizeof(IM_D3D11_BLEND_DESC) == sizeof(D3D11_BLEND_DESC), \"BLEND_DESC size\");",
+            "_Static_assert(offsetof(IM_D3D11_BLEND_DESC, AlphaToCoverageEnable) == offsetof(D3D11_BLEND_DESC, AlphaToCoverageEnable), \"BL.A2C\");",
+            "_Static_assert(offsetof(IM_D3D11_BLEND_DESC, IndependentBlendEnable) == offsetof(D3D11_BLEND_DESC, IndependentBlendEnable), \"BL.Indep\");",
+            "_Static_assert(offsetof(IM_D3D11_BLEND_DESC, RenderTarget) == offsetof(D3D11_BLEND_DESC, RenderTarget), \"BL.RT\");",
             "_Static_assert(sizeof(IM_D3D11_RASTERIZER_DESC) == sizeof(D3D11_RASTERIZER_DESC), \"RASTERIZER_DESC size\");",
+            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, FillMode) == offsetof(D3D11_RASTERIZER_DESC, FillMode), \"RS.Fill\");",
+            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, CullMode) == offsetof(D3D11_RASTERIZER_DESC, CullMode), \"RS.Cull\");",
+            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, FrontCounterClockwise) == offsetof(D3D11_RASTERIZER_DESC, FrontCounterClockwise), \"RS.CCW\");",
+            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, DepthBias) == offsetof(D3D11_RASTERIZER_DESC, DepthBias), \"RS.Bias\");",
+            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, DepthBiasClamp) == offsetof(D3D11_RASTERIZER_DESC, DepthBiasClamp), \"RS.Clamp\");",
+            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, SlopeScaledDepthBias) == offsetof(D3D11_RASTERIZER_DESC, SlopeScaledDepthBias), \"RS.Slope\");",
+            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, DepthClipEnable) == offsetof(D3D11_RASTERIZER_DESC, DepthClipEnable), \"RS.DepthClip\");",
+            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, ScissorEnable) == offsetof(D3D11_RASTERIZER_DESC, ScissorEnable), \"RS.Scissor\");",
+            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, MultisampleEnable) == offsetof(D3D11_RASTERIZER_DESC, MultisampleEnable), \"RS.MSAA\");",
+            "_Static_assert(offsetof(IM_D3D11_RASTERIZER_DESC, AntialiasedLineEnable) == offsetof(D3D11_RASTERIZER_DESC, AntialiasedLineEnable), \"RS.AA\");",
             "_Static_assert(sizeof(IM_D3D11_SAMPLER_DESC) == sizeof(D3D11_SAMPLER_DESC), \"SAMPLER_DESC size\");",
+            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, Filter) == offsetof(D3D11_SAMPLER_DESC, Filter), \"SMP.Filter\");",
+            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, AddressU) == offsetof(D3D11_SAMPLER_DESC, AddressU), \"SMP.U\");",
+            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, AddressV) == offsetof(D3D11_SAMPLER_DESC, AddressV), \"SMP.V\");",
+            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, AddressW) == offsetof(D3D11_SAMPLER_DESC, AddressW), \"SMP.W\");",
+            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, MipLODBias) == offsetof(D3D11_SAMPLER_DESC, MipLODBias), \"SMP.Bias\");",
+            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, MaxAnisotropy) == offsetof(D3D11_SAMPLER_DESC, MaxAnisotropy), \"SMP.Aniso\");",
+            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, ComparisonFunc) == offsetof(D3D11_SAMPLER_DESC, ComparisonFunc), \"SMP.Cmp\");",
+            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, BorderColor) == offsetof(D3D11_SAMPLER_DESC, BorderColor), \"SMP.Border\");",
+            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, MinLOD) == offsetof(D3D11_SAMPLER_DESC, MinLOD), \"SMP.MinLOD\");",
+            "_Static_assert(offsetof(IM_D3D11_SAMPLER_DESC, MaxLOD) == offsetof(D3D11_SAMPLER_DESC, MaxLOD), \"SMP.MaxLOD\");",
             "_Static_assert(sizeof(IM_D3D11_VIEWPORT) == sizeof(D3D11_VIEWPORT), \"VIEWPORT size\");",
+            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, TopLeftX) == offsetof(D3D11_VIEWPORT, TopLeftX), \"VP.X\");",
+            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, TopLeftY) == offsetof(D3D11_VIEWPORT, TopLeftY), \"VP.Y\");",
+            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, Width) == offsetof(D3D11_VIEWPORT, Width), \"VP.W\");",
+            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, Height) == offsetof(D3D11_VIEWPORT, Height), \"VP.H\");",
+            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, MinDepth) == offsetof(D3D11_VIEWPORT, MinDepth), \"VP.MinD\");",
+            "_Static_assert(offsetof(IM_D3D11_VIEWPORT, MaxDepth) == offsetof(D3D11_VIEWPORT, MaxDepth), \"VP.MaxD\");",
             "_Static_assert(sizeof(IM_D3D11_BOX) == sizeof(D3D11_BOX), \"BOX size\");",
+            "_Static_assert(offsetof(IM_D3D11_BOX, left) == offsetof(D3D11_BOX, left), \"BOX.left\");",
+            "_Static_assert(offsetof(IM_D3D11_BOX, top) == offsetof(D3D11_BOX, top), \"BOX.top\");",
+            "_Static_assert(offsetof(IM_D3D11_BOX, front) == offsetof(D3D11_BOX, front), \"BOX.front\");",
+            "_Static_assert(offsetof(IM_D3D11_BOX, right) == offsetof(D3D11_BOX, right), \"BOX.right\");",
+            "_Static_assert(offsetof(IM_D3D11_BOX, bottom) == offsetof(D3D11_BOX, bottom), \"BOX.bottom\");",
+            "_Static_assert(offsetof(IM_D3D11_BOX, back) == offsetof(D3D11_BOX, back), \"BOX.back\");",
             "_Static_assert(IM_D3D11_SDK_VERSION == D3D11_SDK_VERSION, \"SDK_VERSION\");",
             "_Static_assert(IM_D3D_FEATURE_LEVEL_11_0 == D3D_FEATURE_LEVEL_11_0, \"FL 11_0\");",
             "_Static_assert(IM_DXGI_ERROR_DEVICE_REMOVED == DXGI_ERROR_DEVICE_REMOVED, \"DEVICE_REMOVED\");",
@@ -437,12 +558,29 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             res_cb = _run_kill_tree([cc, "-std=c11", "-nostdinc", "-isystem", freestanding_inc, "-c", str(use_cb), "-o", str(tmp / "use_cb.o")])
             self.assertNotEqual(res_cb.returncode, 0, "dropped CreateBuffer unexpectedly compiled")
 
-            # 4. Separate-TU WARP proof: warp_use.c includes ONLY src/gpu/im_d3d.h (under -nostdinc)
-            # and drives real Windows D3D11CreateDevice(WARP) + GetDeviceRemovedReason + Release.
+            # 3b. Removing an interface's sole listed method (ID3D11Buffer) while keeping ID3D11Device::CreateBuffer
+            # still produces a syntactically valid header with opaque forward-declared IM_ID3D11Buffer (P2 #4).
+            raw_no_buf = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))
+            del raw_no_buf["tiers"][6]["methods"]["ID3D11Buffer"]
+            t_no_buf = tmp / "tiers_no_buf.json"
+            t_no_buf.write_text(json.dumps(raw_no_buf, indent=2) + "\n", encoding="utf-8")
+            h_no_buf = tmp / "im_d3d_no_buf.h"
+            bi_nb, rp_nb = gen_imports.collect_gpu_contract(t_no_buf)
+            gen_imports.write_d3d_header(bi_nb, rp_nb, h_no_buf)
+            use_nb = tmp / "use_nb.c"
+            use_nb.write_text(f'#include "{h_no_buf.as_posix()}"\nint ok(void) {{ return 0; }}\n', encoding="utf-8")
+            res_nb = _run_kill_tree([cc, "-std=c11", "-nostdinc", "-isystem", freestanding_inc, "-c", str(use_nb), "-o", str(tmp / "use_nb.o")])
+            self.assertEqual(res_nb.returncode, 0, res_nb.stderr + res_nb.stdout)
+
+            # 4. Separate-TU WARP proof with compatible cross-TU signature (P3 #8) and single-evaluation
+            # receiver check on static inline wrappers (P2 #6).
             warp_use = tmp / "warp_use.c"
             warp_use.write_text(
                 f'#include "{d3d_h}"\n'
-                'int run_warp_via_generated_header(PFN_im_D3D11CreateDevice create_fn) {\n'
+                'static int g_eval_count = 0;\n'
+                'static IM_ID3D11Device *take_once(IM_ID3D11Device *d) { g_eval_count++; return d; }\n'
+                'int run_warp_via_generated_header(void (*raw_create_fn)(void)) {\n'
+                '    PFN_im_D3D11CreateDevice create_fn = (PFN_im_D3D11CreateDevice)raw_create_fn;\n'
                 '    uint32_t want = IM_D3D_FEATURE_LEVEL_11_0;\n'
                 '    uint32_t got = 0;\n'
                 '    IM_ID3D11Device *dev = 0;\n'
@@ -452,7 +590,8 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
                 '    if (got != IM_D3D_FEATURE_LEVEL_11_0) { IM_ID3D11DeviceContext_Release(ctx); IM_ID3D11Device_Release(dev); return 11; }\n'
                 '    IM_D3D_HRESULT rem = IM_ID3D11Device_GetDeviceRemovedReason(dev);\n'
                 '    IM_ID3D11DeviceContext_Release(ctx);\n'
-                '    IM_ID3D11Device_Release(dev);\n'
+                '    IM_ID3D11Device_Release(take_once(dev));\n'
+                '    if (g_eval_count != 1) return 13;\n'
                 '    return (rem == IM_D3D_S_OK) ? 0 : 12;\n'
                 '}\n',
                 encoding="utf-8",
@@ -464,11 +603,11 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             warp_main = tmp / "warp_main.c"
             warp_main.write_text(
                 '#include <windows.h>\n'
-                'extern int run_warp_via_generated_header(void *create_fn);\n'
+                'extern int run_warp_via_generated_header(void (*raw_create_fn)(void));\n'
                 'int main(void) {\n'
                 '    HMODULE mod = LoadLibraryW(L"d3d11.dll");\n'
                 '    if (!mod) return 2;\n'
-                '    void *fn = (void *)GetProcAddress(mod, "D3D11CreateDevice");\n'
+                '    void (*fn)(void) = (void (*)(void))GetProcAddress(mod, "D3D11CreateDevice");\n'
                 '    if (!fn) return 3;\n'
                 '    int rc = run_warp_via_generated_header(fn);\n'
                 '    FreeLibrary(mod);\n'
@@ -516,6 +655,14 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
                     check_parts.check_parts(repo / "parts.json")
                 self.assertIn(rel, str(ctx.exception))
 
+            # 1b. Outside source reaching im_d3d.h transitively through a src/gpu/ helper header fails (P1 #1).
+            repo_trans = make_mini_repo("out_trans_helper")
+            (repo_trans / "src/gpu/helper.h").write_text('#include "im_d3d.h"\n', encoding="utf-8")
+            (repo_trans / "samples/demo/main.c").write_text('#include "../../src/gpu/helper.h"\n', encoding="utf-8")
+            with self.assertRaises(check_parts.PartsError) as ctx:
+                check_parts.check_parts(repo_trans / "parts.json")
+            self.assertIn("samples/demo/main.c", str(ctx.exception))
+
             # 2. Computed #include GPU_HEADER in samples/ and src/ fails with file and physical line (P2 #4).
             for label, rel in (("samples", "samples/demo/main.c"), ("src", "src/other.c")):
                 repo = make_mini_repo(f"comp_{label}")
@@ -540,10 +687,11 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             (repo_decl / "parts.json").write_text(json.dumps(m_decl, indent=2) + "\n", encoding="utf-8")
             check_parts.check_parts(repo_decl / "parts.json")
 
-            # 4. Declared src/gpu/ source including <d3d11.h> directly or via helper header fails (P1 #1).
-            for label, helper_inc, src_inc in (
-                ("direct", "", "#include <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n"),
-                ("helper", "#include <d3d11.h>\n", '#include "helper.h"\n'),
+            # 4. Declared src/gpu/ source including <d3d11.h> or <unknwnbase.h> (direct or via helper) fails (P1 #1, P1 #2).
+            for label, helper_inc, src_inc, needle in (
+                ("direct", "", "#include <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
+                ("helper", "#include <d3d11.h>\n", '#include "helper.h"\n', "d3d11.h"),
+                ("unknwnbase", "", "#include <unknwnbase.h>\n", "unknwnbase.h"),
             ):
                 repo_sdk = make_mini_repo(f"gpu_sdk_{label}")
                 if helper_inc:
@@ -554,7 +702,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
                 (repo_sdk / "parts.json").write_text(json.dumps(m_sdk, indent=2) + "\n", encoding="utf-8")
                 with self.assertRaises(check_parts.PartsError) as ctx:
                     check_parts.check_parts(repo_sdk / "parts.json")
-                self.assertIn("d3d11.h", str(ctx.exception))
+                self.assertIn(needle, str(ctx.exception))
 
 
 if __name__ == "__main__":

@@ -485,45 +485,62 @@ def check_d3d_header_scope(root, manifest_path):
         norm = inc.replace("\\", "/")
         return target == d3d_header or norm == "im_d3d.h" or norm.endswith("/im_d3d.h")
 
-    # 1. Outside src/gpu/: forbid direct or transitive inclusion of im_d3d.h.
+    def _is_forbidden_gpu_external(kind, inc, target):
+        # Inside src/gpu/, only freestanding C headers (<stddef.h>, <stdint.h>, etc.) or
+        # repo-internal headers (resolved inside root, excluding Windows/D3D SDK headers) are allowed.
+        if target is not None:
+            return False
+        if kind == "<" and inc in FREESTANDING_HEADERS:
+            return False
+        return True
+
+    # 1. Outside src/gpu/: forbid direct OR transitive inclusion of im_d3d.h (e.g. via a src/gpu/ helper header).
     for rp, entries in file_includes.items():
         if is_within(rp, gpu_dir):
             continue
         rel = rp.relative_to(root).as_posix()
-        for lineno, _, inc, target in entries:
-            if _is_im_d3d_inc(inc, target):
-                raise PartsError(
-                    f"{rel}:{lineno}: only the Windows half of gpu (src/gpu/ declared in parts.json windows_layer) "
-                    f"may include src/gpu/im_d3d.h"
-                )
+        seen = {rp}
+        stack = [(rp, entries)]
+        while stack:
+            cur_p, cur_entries = stack.pop()
+            for lineno, _, inc, target in cur_entries:
+                if _is_im_d3d_inc(inc, target):
+                    raise PartsError(
+                        f"{rel}:{lineno}: only the Windows half of gpu (src/gpu/ declared in parts.json windows_layer) "
+                        f"may include src/gpu/im_d3d.h"
+                    )
+                if target is not None and target not in seen:
+                    seen.add(target)
+                    t_entries = file_includes.get(target)
+                    if t_entries is None and target.is_file():
+                        t_entries = _scan_file_includes(target, root, inc_re)
+                    if t_entries:
+                        stack.append((target, t_entries))
 
-    # 2. Inside src/gpu/: forbid any Direct3D/DXGI/Windows SDK headers (direct or transitive),
-    # and require any .c/.cpp reaching im_d3d.h (direct or via helper header) to be declared in parts.json windows_layer.
+    # 2. Inside src/gpu/: forbid ANY non-freestanding external header (catching <d3d11.h>, <unknwnbase.h>,
+    # <windows.h>, etc. directly or transitively), and require any .c/.cpp reaching im_d3d.h (direct or via
+    # helper header) to be declared in parts.json windows_layer.
     for rp, entries in file_includes.items():
         if not is_within(rp, gpu_dir):
             continue
         rel = rp.relative_to(root).as_posix()
-        for lineno, _, inc, _ in entries:
-            norm = inc.replace("\\", "/").lower()
-            base = norm.rsplit("/", 1)[-1]
-            if re.match(D3D_FORBIDDEN_SDK_HEADER_RE, norm) or re.match(D3D_FORBIDDEN_SDK_HEADER_RE, base):
+        for lineno, kind, inc, target in entries:
+            if _is_forbidden_gpu_external(kind, inc, target):
                 raise PartsError(
-                    f"{rel}:{lineno}: Direct3D/Windows SDK header {inc!r} is forbidden in src/gpu/ (use src/gpu/im_d3d.h)"
+                    f"{rel}:{lineno}: external header {inc!r} is forbidden in src/gpu/ "
+                    f"(only freestanding headers, repo headers, and src/gpu/im_d3d.h are allowed)"
                 )
         if rp.suffix not in (".c", ".cpp"):
             continue
-        # Walk transitive local includes for this GPU translation unit.
         seen = {rp}
         stack = [(rp, entries)]
         while stack:
             cur_p, cur_entries = stack.pop()
             cur_rel = cur_p.relative_to(root).as_posix()
-            for lineno, _, inc, target in cur_entries:
-                norm = inc.replace("\\", "/").lower()
-                base = norm.rsplit("/", 1)[-1]
-                if re.match(D3D_FORBIDDEN_SDK_HEADER_RE, norm) or re.match(D3D_FORBIDDEN_SDK_HEADER_RE, base):
+            for lineno, kind, inc, target in cur_entries:
+                if _is_forbidden_gpu_external(kind, inc, target):
                     raise PartsError(
-                        f"{cur_rel}:{lineno}: Direct3D/Windows SDK header {inc!r} is forbidden in gpu translation unit {rel}"
+                        f"{cur_rel}:{lineno}: external header {inc!r} is forbidden in gpu translation unit {rel}"
                     )
                 if _is_im_d3d_inc(inc, target) and rp not in declared_gpu_win:
                     raise PartsError(
