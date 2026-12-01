@@ -516,6 +516,41 @@ class PortableParts(unittest.TestCase):
             return False, f"{header_path.name}: missing or unbalanced active extern \"C\" guard for target"
         return True, ""
 
+    @staticmethod
+    def _active_direct_includes_from_clang_dI(clang, inc_flags, source_text=None, source_path=None):
+        """Return sorted active direct #include spellings executed in the main file by clang -E -dI."""
+        import re
+
+        cmd = [
+            clang,
+            "--target=x86_64-w64-windows-gnu",
+            "-x", "c++",
+            "-std=c++23",
+            "-E",
+            "-dI",
+            *inc_flags,
+            str(source_path) if source_path is not None else "-",
+        ]
+        res = subprocess.run(cmd, input=source_text, capture_output=True, text=True, check=True, timeout=120)
+        target_real = os.path.normcase(os.path.realpath(str(source_path))) if source_path is not None else None
+        in_main = False
+        direct = []
+        for line in res.stdout.splitlines():
+            m = re.match(r'^#\s+\d+\s+"([^"]+)"', line)
+            if m:
+                fname = m.group(1)
+                if source_path is None:
+                    in_main = fname == "<stdin>"
+                else:
+                    in_main = not fname.startswith("<") and os.path.normcase(os.path.realpath(fname)) == target_real
+                continue
+            if not in_main:
+                continue
+            im = re.match(r'^\s*#\s*include\s+(<[^>]+>|"[^"]+")', line)
+            if im:
+                direct.append(im.group(1))
+        return sorted(direct)
+
     def test_public_and_part_headers_compile_as_cxx23_with_extern_c_guards(self):
         import re
 
@@ -525,33 +560,30 @@ class PortableParts(unittest.TestCase):
         headers = self._discover_exported_headers(ROOT)
         self.assertGreaterEqual(len(headers), 43, f"expected all exported headers, got {headers}")
 
-        # 1. Fixture tests/fixtures/header_cxx.cpp must actively include every exported header
-        #    using consumer-facing include paths (no -I{ROOT}; commenting out any include fails).
         fixture = ROOT / "tests/fixtures/header_cxx.cpp"
         self.assertTrue(fixture.is_file(), f"missing {fixture}")
-        fixture_raw = fixture.read_text(encoding="utf-8")
-        fixture_no_comments = re.sub(
-            r"/\*.*?\*/|//[^\n]*",
-            lambda m: "\n" * m.group(0).count("\n"),
-            fixture_raw,
-            flags=re.S,
-        )
-        active_includes = sorted(
-            m.group(1)
-            for m in re.finditer(r'^\s*#\s*include\s+(<[^>]+>|"[^"]+")', fixture_no_comments, re.M)
-        )
-        expected_includes = sorted(self._consumer_include_for(h, manifest) for h in headers)
-        self.assertEqual(
-            active_includes,
-            expected_includes,
-            f"{fixture} active includes drifted from exported header inventory ({len(headers)} headers)",
-        )
 
         # Published consumer include paths only (matches cmake/ImpossibleSDK.cmake, never -I{ROOT}).
         inc_flags = [
             f"-I{ROOT / 'include'}",
             *(f"-I{ROOT / p['folder']}" for p in manifest["parts"]),
         ]
+
+        # 1. Target C++23 preprocessor (-E -dI) active direct #include inventory check.
+        expected_includes = sorted(self._consumer_include_for(h, manifest) for h in headers)
+        active_includes = self._active_direct_includes_from_clang_dI(clang, inc_flags, source_path=fixture)
+        self.assertEqual(
+            active_includes,
+            expected_includes,
+            f"{fixture} active direct includes from clang -E -dI drifted from exported header inventory ({len(headers)} headers)",
+        )
+
+        # Negative regression: disabling a fixture include with `#if 0` must be caught by -E -dI inventory check.
+        fixture_raw = fixture.read_text(encoding="utf-8")
+        disabled_fixture = fixture_raw.replace('#include "gif.h"', '#if 0\n#include "gif.h"\n#endif', 1)
+        self.assertNotEqual(disabled_fixture, fixture_raw)
+        disabled_includes = self._active_direct_includes_from_clang_dI(clang, inc_flags, source_text=disabled_fixture)
+        self.assertNotIn('"gif.h"', disabled_includes)
 
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
