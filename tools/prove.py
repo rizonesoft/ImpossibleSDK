@@ -191,6 +191,13 @@ def main():
     sdk = SDK if folder == SDK else app_build.sdk_at(app_build.pinned(folder))  # what the program was built with
     env = {**os.environ, "IMPOSSIBLE_BUILD": there(folder / "build/linux"), "IMPOSSIBLE_SDK_DIR": there(sdk),
            "PYTHONDONTWRITEBYTECODE": "1", "WSLENV": "IMPOSSIBLE_BUILD:IMPOSSIBLE_SDK_DIR:PYTHONDONTWRITEBYTECODE"}
+    if folder == SDK:
+        # Ensure Windows-side pinned tools (including winflexbison and vkd3d) are installed and verified
+        # before Windows Python discovers tests that invoke native Windows compilers.
+        _run_tree(["python.exe", "-B", there(sdk / "tools/bootstrap.py"), "--no-checkout"],
+                  cwd="/mnt/c/Windows/Temp", env=env, check=True, timeout=1800, stdin=subprocess.DEVNULL)
+        _run_tree(["python.exe", "-B", there(sdk / "tools/bootstrap.py"), "--check", "--no-checkout"],
+                  cwd="/mnt/c/Windows/Temp", env=env, check=True, timeout=600, stdin=subprocess.DEVNULL)
     rc = _run_tree(["python.exe", "-B", "-m", "unittest", "discover", "-s", there(folder / "tests"), "-v"],
                    cwd="/mnt/c/Windows/Temp", env=env, timeout=3600, stdin=subprocess.DEVNULL)
     if committed(folder) != commit:

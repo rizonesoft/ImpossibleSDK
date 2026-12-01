@@ -99,11 +99,25 @@ def _validate_shaders(spec, tier_num, about_text, source):
             raise TiersError(f"{source}: tier {tier_num} 'shaders.profiles' lists duplicate profile {prof!r}")
         seen.add(prof)
         profiles.append(prof)
-    if about_text is not None:
-        if fmt not in about_text or model not in about_text:
+    if about_text is None:
+        raise TiersError(
+            f"{source}: tier {tier_num} declares 'shaders' and must also provide 'about' stating {fmt!r}, {model!r}, and profiles"
+        )
+    if fmt not in about_text or model not in about_text:
+        raise TiersError(
+            f"{source}: tier {tier_num} 'about' must state the declared shader format {fmt!r} and model {model!r}"
+        )
+    for prof in profiles:
+        if not re.search(rf"(?<![A-Za-z0-9_]){re.escape(prof)}(?![A-Za-z0-9_])", about_text):
             raise TiersError(
-                f"{source}: tier {tier_num} 'about' must state the declared shader format {fmt!r} and model {model!r}"
+                f"{source}: tier {tier_num} 'about' must state declared shader profile {prof!r}"
             )
+    about_profiles = set(re.findall(r"(?<![A-Za-z0-9_])(?:vs|ps|gs|hs|ds|cs)_[0-9]+_[0-9]+(?![A-Za-z0-9_])", about_text))
+    extra_profiles = sorted(about_profiles - seen)
+    if extra_profiles:
+        raise TiersError(
+            f"{source}: tier {tier_num} 'about' names shader profile(s) not in shaders.profiles: {', '.join(extra_profiles)}"
+        )
     return {"format": fmt, "model": model, "profiles": profiles}
 
 

@@ -1,4 +1,5 @@
 """Tests for GPU tier shader bytecode format, tools/shaders.py, and impossible_add_shader."""
+import ctypes
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import signal
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -75,7 +77,39 @@ def _run_kill_tree(cmd, *, cwd=None, env=None, timeout=180):
     if os.name == "nt":
         popen_kw["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
     else:
-        popen_kw["start_new_session"] = True
+        parent_pid = os.getpid()
+        pgid_fd = None
+        pgid_fd_str = os.environ.get("IMPOSSIBLE_TREE_PGID_FD")
+        if pgid_fd_str:
+            try:
+                cand = int(pgid_fd_str)
+                if cand > 2:
+                    pgid_fd = cand
+            except ValueError:
+                pgid_fd = None
+        if pgid_fd is not None:
+            popen_kw["pass_fds"] = (pgid_fd,)
+
+        def _preexec():
+            os.setsid()
+            if pgid_fd is not None:
+                try:
+                    os.write(pgid_fd, f"{os.getpid()}\n".encode("ascii"))
+                except OSError:
+                    pass
+                try:
+                    os.close(pgid_fd)
+                except OSError:
+                    pass
+            try:
+                libc = ctypes.CDLL("libc.so.6")
+                libc.prctl(1, signal.SIGKILL, 0, 0, 0)
+                if os.getppid() != parent_pid:
+                    os._exit(128 + signal.SIGKILL)
+            except OSError:
+                pass
+
+        popen_kw["preexec_fn"] = _preexec
     proc = subprocess.Popen(cmd, **popen_kw)
     try:
         out, err = proc.communicate(timeout=timeout)
@@ -161,6 +195,22 @@ class Shaders(unittest.TestCase):
 
         with self.assertRaises(tiers_mod.TiersError):
             tiers_mod.shader_format(tier=5)
+
+        # Prose contradicting structured profiles (P3 #11) and missing about must fail.
+        raw_tiers = json.loads((ROOT / "abi" / "tiers.json").read_text(encoding="utf-8"))
+        bad_prose = json.loads(json.dumps(raw_tiers))
+        bad_prose["tiers"][6]["about"] = bad_prose["tiers"][6]["about"].replace("vs_5_0", "cs_5_0")
+        with self.assertRaises(tiers_mod.TiersError):
+            tiers_mod.load_data(bad_prose, source="<bad-prose>")
+        no_about = json.loads(json.dumps(raw_tiers))
+        del no_about["tiers"][6]["about"]
+        with self.assertRaises(tiers_mod.TiersError):
+            tiers_mod.load_data(no_about, source="<no-about>")
+
+        # C23 keywords refused as shader symbols (P3 #12).
+        for kw in ("typeof", "typeof_unqual", "_BitInt", "constexpr", "nullptr"):
+            with self.assertRaises(shaders.ShaderError):
+                shaders._validate_symbol(kw)
 
     def test_bytecode_refusal_and_internally_consistent_tier_mutation(self):
         with tempfile.TemporaryDirectory() as tmp_str:
@@ -259,18 +309,51 @@ class Shaders(unittest.TestCase):
                 shaders.validate_bytecode(bytes(corrupted))
             self.assertIn("checksum", str(ctx.exception))
 
+            # Output/depfile aliasing input, consumed include, or each other must be refused without overwriting (P1 #3).
+            orig_vs_text = vs_hlsl.read_text(encoding="utf-8")
+            with self.assertRaises(shaders.ShaderError):
+                shaders.compile_hlsl(vs_hlsl, vs_hlsl, "vs_5_0", "quad_vs")
+            self.assertEqual(vs_hlsl.read_text(encoding="utf-8"), orig_vs_text)
+            with self.assertRaises(shaders.ShaderError):
+                shaders.compile_hlsl(vs_hlsl, tmp / "ok.c", "vs_5_0", "quad_vs", depfile=vs_hlsl)
+            self.assertEqual(vs_hlsl.read_text(encoding="utf-8"), orig_vs_text)
+            same_out = tmp / "same_out.c"
+            with self.assertRaises(shaders.ShaderError):
+                shaders.compile_hlsl(vs_hlsl, same_out, "vs_5_0", "quad_vs", depfile=same_out)
+            self.assertFalse(same_out.exists())
+            inc_file = tmp / "inc.hlsli"
+            inc_file.write_text("float4 helper() { return float4(1,0,0,1); }\n", encoding="utf-8")
+            inc_src = tmp / "with_inc.hlsl"
+            inc_src.write_text('#include "inc.hlsli"\nfloat4 main() : SV_TARGET { return helper(); }\n', encoding="utf-8")
+            with self.assertRaises(shaders.ShaderError):
+                shaders.compile_hlsl(inc_src, inc_file, "ps_5_0", "inc_ps")
+            self.assertIn("helper", inc_file.read_text(encoding="utf-8"))
+            with self.assertRaises(shaders.ShaderError):
+                shaders.compile_hlsl(inc_src, tmp / "inc_ok.c", "ps_5_0", "inc_ps", depfile=inc_file)
+            self.assertIn("helper", inc_file.read_text(encoding="utf-8"))
+
     def test_compiler_cache_readonly_check_damage_repair_and_recipe_isolation(self):
-        # Recipe isolation on Linux: changing bison or flex version changes recipe_sha256 and cache_dir.
+        # Recipe isolation: flag-only change (P1 #2) and bison/flex version changes alter recipe_sha256 and cache_dir.
+        base_spec = shaders._build_commands_spec(bootstrap.host())
+        alt_spec = {**base_spec, "common_cc_flags": [*base_spec["common_cc_flags"], "-fno-strict-aliasing"]}
         if bootstrap.host() == "linux":
             base_tools = {"cc": "/usr/bin/cc", "bison": "/usr/bin/bison", "flex": "/usr/bin/flex",
                           "cc_ver": "cc 1.0", "bison_ver": "bison 3.8.2", "flex_ver": "flex 2.6.4"}
-            r0 = shaders.compiler_recipe(host_name="linux", linux_tools=base_tools)
+            r0 = shaders.compiler_recipe(host_name="linux", linux_tools=base_tools, build_spec=base_spec)
+            r_flag = shaders.compiler_recipe(host_name="linux", linux_tools=base_tools, build_spec=alt_spec)
             r_bison = shaders.compiler_recipe(host_name="linux", linux_tools={**base_tools, "bison_ver": "bison 3.9.0"})
             r_flex = shaders.compiler_recipe(host_name="linux", linux_tools={**base_tools, "flex_ver": "flex 2.7.0"})
+            self.assertNotEqual(r0["recipe_sha256"], r_flag["recipe_sha256"])
+            self.assertNotEqual(r0["cache_dir"], r_flag["cache_dir"])
             self.assertNotEqual(r0["recipe_sha256"], r_bison["recipe_sha256"])
             self.assertNotEqual(r0["cache_dir"], r_bison["cache_dir"])
             self.assertNotEqual(r0["recipe_sha256"], r_flex["recipe_sha256"])
             self.assertNotEqual(r0["cache_dir"], r_flex["cache_dir"])
+        else:
+            r0 = shaders.compiler_recipe(host_name="windows", build_spec=base_spec)
+            r_flag = shaders.compiler_recipe(host_name="windows", build_spec=alt_spec)
+            self.assertNotEqual(r0["recipe_sha256"], r_flag["recipe_sha256"])
+            self.assertNotEqual(r0["cache_dir"], r_flag["cache_dir"])
 
         # Isolated tools root (including a space in the path to exercise Windows/Linux space handling).
         with tempfile.TemporaryDirectory() as tmp_str:
@@ -321,6 +404,17 @@ class Shaders(unittest.TestCase):
             res_ok2 = _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/shaders.py"), "check-compiler"], env=env)
             self.assertEqual(res_ok2.returncode, 0, res_ok2.stderr + res_ok2.stdout)
 
+            # On Linux, dropping execute bit fails check-compiler and ensure-compiler repairs it (P2 #10).
+            if bootstrap.host() != "windows":
+                built_exe.chmod(0o644)
+                res_noexec = _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/shaders.py"), "check-compiler"], env=env)
+                self.assertNotEqual(res_noexec.returncode, 0)
+                self.assertIn("not executable", res_noexec.stderr)
+                res_fix_exec = _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/shaders.py"), "ensure-compiler"], env=env, timeout=240)
+                self.assertEqual(res_fix_exec.returncode, 0, res_fix_exec.stderr + res_fix_exec.stdout)
+                res_ok3 = _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/shaders.py"), "check-compiler"], env=env)
+                self.assertEqual(res_ok3.returncode, 0, res_ok3.stderr + res_ok3.stdout)
+
             # Tamper with a pinned vkd3d source file and remove cached compiler: ensure-compiler must REFUSE.
             shutil.rmtree(built_exe.parent)
             tampered_src = iso_tools / real_vkd3d.name / "libs/vkd3d-shader/dxbc.c"
@@ -332,21 +426,107 @@ class Shaders(unittest.TestCase):
 
     @unittest.skipUnless(bootstrap.host() == "linux", "clean Linux non-GPU bootstrap check")
     def test_clean_linux_non_gpu_bootstrap_without_cc_bison_flex(self):
-        # Verify bootstrap.py --check --no-checkout succeeds on Linux even when cc, gcc, clang, bison, flex are absent.
+        # Verify cold --archives bootstrap AND a real hello-console build succeed on Linux with
+        # cc, gcc, clang, bison, and flex completely absent from PATH (P2 #9).
         with tempfile.TemporaryDirectory() as tmp_str:
-            bin_dir = Path(tmp_str) / "clean_bin"
+            tmp = Path(tmp_str)
+            bin_dir = tmp / "clean_bin"
             bin_dir.mkdir()
-            for tool in ("git",):
+            for tool in ("git", "sh", "dirname", "basename", "readlink", "env"):
                 found = shutil.which(tool)
                 if found:
                     os.symlink(found, bin_dir / tool)
-            env = {**os.environ, "PATH": str(bin_dir)}
-            res = _run_kill_tree(
-                [sys.executable, "-B", str(ROOT / "tools/bootstrap.py"), "--check", "--no-checkout"],
-                env=env,
-                timeout=60,
+            clean_path_env = {
+                k: v for k, v in os.environ.items()
+                if k.upper() not in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS",
+                                     "CMAKE_TOOLCHAIN_FILE", "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")
+            }
+            clean_path_env["PATH"] = str(bin_dir)
+
+            # Part 1: Cold --archives bootstrap in an isolated repo + empty tools root.
+            mini_repo = tmp / "mini_sdk"
+            (mini_repo / "tools").mkdir(parents=True)
+            shutil.copy2(ROOT / "tools/bootstrap.py", mini_repo / "tools/bootstrap.py")
+            archives = tmp / "archives"
+            archives.mkdir()
+            src_stage = tmp / "vk_stage" / "vkd3d-2.2"
+            (src_stage / "programs/vkd3d-compiler").mkdir(parents=True)
+            (src_stage / "programs/vkd3d-compiler/main.c").write_text("int main(void){return 0;}\n", encoding="utf-8")
+            src_tar = archives / "vkd3d-2.2.tar.xz"
+            with tarfile.open(src_tar, "w:xz") as tf:
+                tf.add(src_stage, arcname="vkd3d-2.2")
+            src_tree_sha = bootstrap.tree_sha256(src_stage)
+            tool_stage = tmp / "tool_stage" / "dummy-1.0"
+            tool_stage.mkdir(parents=True)
+            (tool_stage / "probe.bin").write_bytes(b"ok")
+            tool_tar = archives / "dummy-1.0.tar.xz"
+            with tarfile.open(tool_tar, "w:xz") as tf:
+                tf.add(tool_stage, arcname="dummy-1.0")
+            manifest = {
+                "linux": [{
+                    "name": "dummy", "version": "1.0", "probe": "probe.bin",
+                    "runs": {"probe.bin": bootstrap.sha256(tool_stage / "probe.bin")},
+                    "url": "https://example.invalid/dummy-1.0.tar.xz",
+                    "sha256": bootstrap.sha256(tool_tar),
+                }],
+                "windows": [],
+                "sources": [{
+                    "name": "vkd3d", "version": "2.2", "probe": "programs/vkd3d-compiler/main.c",
+                    "extract": ["programs"],
+                    "tree_sha256": src_tree_sha,
+                    "url": "https://example.invalid/vkd3d-2.2.tar.xz",
+                    "sha256": bootstrap.sha256(src_tar),
+                }],
+            }
+            (mini_repo / "toolchain.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            cold_tools = tmp / "cold_tools"
+            cold_env = {**clean_path_env, "IMPOSSIBLE_TOOLS": str(cold_tools)}
+            res_cold = _run_kill_tree(
+                [sys.executable, "-B", str(mini_repo / "tools/bootstrap.py"),
+                 "--archives", str(archives), "--no-checkout"],
+                env=cold_env, timeout=60,
             )
-            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            self.assertEqual(res_cold.returncode, 0, res_cold.stderr + res_cold.stdout)
+            res_chk = _run_kill_tree(
+                [sys.executable, "-B", str(mini_repo / "tools/bootstrap.py"),
+                 "--check", "--no-checkout"],
+                env=cold_env, timeout=60,
+            )
+            self.assertEqual(res_chk.returncode, 0, res_chk.stderr + res_chk.stdout)
+
+            # Part 2: Build a real hello-console program with host cc/bison/flex absent from PATH.
+            part = {p["name"]: p for p in bootstrap.components()}
+            src_part = {p["name"]: p for p in bootstrap.sources()}
+            cmake_exe = str(bootstrap.home(part["cmake"]) / part["cmake"]["probe"])
+            ninja_exe = str(bootstrap.home(part["ninja"]) / part["ninja"]["probe"])
+            llvm_dir = str(bootstrap.home(part["llvm-mingw"]))
+            runtimes_dir = str(bootstrap.home(src_part["llvm-runtimes"]))
+            hello_src = tmp / "hello_app"
+            hello_src.mkdir()
+            (hello_src / "main.c").write_text(
+                '#include <impossible/base.h>\nint im_main(void) { return 0; }\n', encoding="utf-8"
+            )
+            (hello_src / "CMakeLists.txt").write_text(
+                f'cmake_minimum_required(VERSION 3.25)\n'
+                f'project(hello_clean LANGUAGES C)\n'
+                f'include("{ROOT.as_posix()}/cmake/ImpossibleSDK.cmake")\n'
+                f'impossible_add_program(hello_clean CONSOLE TIER 0 SOURCES main.c)\n',
+                encoding="utf-8",
+            )
+            hello_bld = tmp / "hello_build"
+            r_cfg = _run_kill_tree([
+                cmake_exe, "-S", str(hello_src), "-B", str(hello_bld), "-G", "Ninja",
+                f"-DCMAKE_MAKE_PROGRAM={ninja_exe}",
+                f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
+                f"-DIMPOSSIBLE_LLVM={llvm_dir}",
+                f"-DIMPOSSIBLE_LLVM_RUNTIMES={runtimes_dir}",
+                f"-DPython3_EXECUTABLE={sys.executable}",
+                "-DCMAKE_BUILD_TYPE=Release",
+            ], env=clean_path_env, timeout=180)
+            self.assertEqual(r_cfg.returncode, 0, r_cfg.stderr + r_cfg.stdout)
+            r_bld = _run_kill_tree([cmake_exe, "--build", str(hello_bld), "--target", "hello_clean"], env=clean_path_env, timeout=180)
+            self.assertEqual(r_bld.returncode, 0, r_bld.stderr + r_bld.stdout)
+            self.assertTrue((hello_bld / "hello_clean.exe").is_file())
 
     def test_cmake_impossible_add_shader_reproducibility_depfile_and_warp(self):
         part = {p["name"]: p for p in bootstrap.components()}
@@ -358,18 +538,15 @@ class Shaders(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp_str:
             tmp = Path(tmp_str)
-            proj = tmp / "shader_app"
+            # Include an accented directory name to exercise wide Windows UTF-16/UTF-8 path round-trip (P2 #6).
+            proj = tmp / "shader_app_caf\u00e9"
             (proj / "shaders" / "effects").mkdir(parents=True)
 
-            # Duplicate basename test: both shaders/color.hlsli and shaders/effects/color.hlsli exist.
-            # shaders/effects/pass.hlsli includes "color.hlsli" (must resolve to effects/color.hlsli).
+            # Initially ONLY shaders/color.hlsli exists; shaders/effects/pass.hlsli includes "color.hlsli"
+            # and falls back to shaders/color.hlsli. Later we add shaders/effects/color.hlsli to test shadowing (P1 #1).
             # Inactive #if 0 branch includes a nonexistent file (must be ignored).
             (proj / "shaders" / "color.hlsli").write_text(
                 "float4 pick_color() { return float4(0.0, 0.0, 1.0, 1.0); }\n",
-                encoding="utf-8", newline="\n",
-            )
-            (proj / "shaders" / "effects" / "color.hlsli").write_text(
-                "float4 pick_color() { return float4(1.0, 0.0, 0.0, 1.0); }\n",
                 encoding="utf-8", newline="\n",
             )
             (proj / "shaders" / "effects" / "pass.hlsli").write_text(
@@ -377,6 +554,12 @@ class Shaders(unittest.TestCase):
                 "#if 0\n"
                 '#include "does_not_exist.hlsli"\n'
                 "#endif\n",
+                encoding="utf-8", newline="\n",
+            )
+            # Exercise CMake truthy-name edge cases ENTRY OFF and SYMBOL OFF (P2 #8).
+            (proj / "shaders" / "off_vs.hlsl").write_text(
+                CANONICAL_VS.replace("VSOut main(", "VSOut OFF(")
+                + "\nVSOut main(VSIn i) { VSOut o; o.pos = float4(0,0,0,1); o.uv = i.uv; return o; }\n",
                 encoding="utf-8", newline="\n",
             )
             (proj / "shaders" / "quad_vs.hlsl").write_text(
@@ -395,8 +578,10 @@ class Shaders(unittest.TestCase):
                 'extern const unsigned int quad_vs_bytes_size;\n'
                 'extern const unsigned char quad_ps_bytes[];\n'
                 'extern const unsigned int quad_ps_bytes_size;\n'
+                'extern const unsigned char OFF[];\n'
+                'extern const unsigned int OFF_size;\n'
                 'int im_main(void) {\n'
-                '    return (quad_vs_bytes_size > 32u && quad_ps_bytes_size > 32u\n'
+                '    return (quad_vs_bytes_size > 32u && quad_ps_bytes_size > 32u && OFF_size == quad_vs_bytes_size\n'
                 '            && quad_vs_bytes[0] == \'D\' && quad_ps_bytes[0] == \'D\') ? 0 : 1;\n'
                 '}\n',
                 encoding="utf-8", newline="\n",
@@ -436,7 +621,8 @@ class Shaders(unittest.TestCase):
                 f'include("{ROOT.as_posix()}/cmake/ImpossibleSDK.cmake")\n'
                 f'impossible_add_program(shader_ship CONSOLE TIER 0 SOURCES main.c)\n'
                 f'impossible_add_shader(shader_ship SOURCE shaders/quad_vs.hlsl PROFILE vs_5_0 SYMBOL quad_vs_bytes ENTRY vs_entry)\n'
-                f'impossible_add_shader(shader_ship SOURCE shaders/quad_ps.hlsl PROFILE ps_5_0 SYMBOL quad_ps_bytes)\n',
+                f'impossible_add_shader(shader_ship SOURCE shaders/quad_ps.hlsl PROFILE ps_5_0 SYMBOL quad_ps_bytes)\n'
+                f'impossible_add_shader(shader_ship SOURCE shaders/off_vs.hlsl PROFILE vs_5_0 SYMBOL OFF ENTRY OFF)\n',
                 encoding="utf-8", newline="\n",
             )
 
@@ -481,9 +667,33 @@ class Shaders(unittest.TestCase):
                 self.assertIsNotNone(e2, f"{sym}.c not recorded in build_b/objects.json")
                 self.assertEqual(e1["sha256"], e2["sha256"], f"{sym}.o sha256 differed across builds")
 
-            # Incremental depfile test: edit ONLY shaders/effects/color.hlsli (the duplicate basename consumed).
-            ps_c_before = (b1 / "generated/shaders/shader_ship/quad_ps_bytes.c").read_bytes()
-            exe_before = (b1 / "shader_ship.exe").read_bytes()
+            # Verify ENTRY OFF compiled OFF() (identical bytecode to quad_vs_bytes), not main() (P2 #8).
+            vs_bytes_off = _parse_c_bytes((b1 / "generated/shaders/shader_ship/OFF.c").read_text(encoding="utf-8"), "OFF")
+            vs_bytes_ref = _parse_c_bytes((b1 / "generated/shaders/shader_ship/quad_vs_bytes.c").read_text(encoding="utf-8"), "quad_vs_bytes")
+            self.assertEqual(vs_bytes_off, vs_bytes_ref, "ENTRY OFF compiled wrong entry point")
+
+            # Shadowing include creation test (P1 #1): create shaders/effects/color.hlsli beside pass.hlsli.
+            # Incremental build must pick up the new shadowing file and match a clean build byte for byte.
+            ps_c_fallback = (b1 / "generated/shaders/shader_ship/quad_ps_bytes.c").read_bytes()
+            exe_fallback = (b1 / "shader_ship.exe").read_bytes()
+            (proj / "shaders" / "effects" / "color.hlsli").write_text(
+                "float4 pick_color() { return float4(1.0, 0.0, 0.0, 1.0); }\n",
+                encoding="utf-8", newline="\n",
+            )
+            r_shadow = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=180)
+            self.assertEqual(r_shadow.returncode, 0, r_shadow.stderr + r_shadow.stdout)
+            ps_c_shadow = (b1 / "generated/shaders/shader_ship/quad_ps_bytes.c").read_bytes()
+            exe_shadow = (b1 / "shader_ship.exe").read_bytes()
+            self.assertNotEqual(ps_c_fallback, ps_c_shadow, "creating shadowing include did not regenerate quad_ps_bytes.c")
+            self.assertNotEqual(exe_fallback, exe_shadow, "creating shadowing include did not relink shader_ship.exe")
+            b_clean_shadow = tmp / "build_clean_shadow"
+            r_cs = configure_and_build(b_clean_shadow, "shader_ship")
+            self.assertEqual(r_cs.returncode, 0, r_cs.stderr + r_cs.stdout)
+            self.assertEqual(ps_c_shadow, (b_clean_shadow / "generated/shaders/shader_ship/quad_ps_bytes.c").read_bytes())
+
+            # Incremental edit of the winning nested include (effects/color.hlsli).
+            ps_c_before = ps_c_shadow
+            exe_before = exe_shadow
             (proj / "shaders" / "effects" / "color.hlsli").write_text(
                 "float4 pick_color() { return float4(0.25, 0.75, 0.5, 1.0); }\n",
                 encoding="utf-8", newline="\n",
@@ -494,6 +704,31 @@ class Shaders(unittest.TestCase):
             exe_after = (b1 / "shader_ship.exe").read_bytes()
             self.assertNotEqual(ps_c_before, ps_c_after, "nested include edit did not regenerate quad_ps_bytes.c")
             self.assertNotEqual(exe_before, exe_after, "nested include edit did not update linked shader_ship.exe")
+
+            # Symlink retargeting test (P1 #1, on Linux): retarget symlink without touching old target.
+            if bootstrap.host() != "windows":
+                sym_a = proj / "shaders" / "effects" / "sym_a.hlsli"
+                sym_b = proj / "shaders" / "effects" / "sym_b.hlsli"
+                sym_a.write_text("float4 pick_color() { return float4(0.1, 0.2, 0.3, 1.0); }\n", encoding="utf-8")
+                sym_b.write_text("float4 pick_color() { return float4(0.9, 0.8, 0.7, 1.0); }\n", encoding="utf-8")
+                color_path = proj / "shaders" / "effects" / "color.hlsli"
+                color_path.unlink()
+                os.symlink(sym_a.name, color_path)
+                r_sym1 = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=180)
+                self.assertEqual(r_sym1.returncode, 0, r_sym1.stderr + r_sym1.stdout)
+                ps_sym1 = (b1 / "generated/shaders/shader_ship/quad_ps_bytes.c").read_bytes()
+                color_path.unlink()
+                os.symlink(sym_b.name, color_path)
+                r_sym2 = _run_kill_tree([cmake_exe, "--build", str(b1), "--target", "shader_ship"], env=clean_env, timeout=180)
+                self.assertEqual(r_sym2.returncode, 0, r_sym2.stderr + r_sym2.stdout)
+                ps_sym2 = (b1 / "generated/shaders/shader_ship/quad_ps_bytes.c").read_bytes()
+                self.assertNotEqual(ps_sym1, ps_sym2, "retargeting symlink include did not regenerate quad_ps_bytes.c")
+                b_clean_sym = tmp / "build_clean_sym"
+                r_csym = configure_and_build(b_clean_sym, "shader_ship")
+                self.assertEqual(r_csym.returncode, 0, r_csym.stderr + r_csym.stdout)
+                self.assertEqual(ps_sym2, (b_clean_sym / "generated/shaders/shader_ship/quad_ps_bytes.c").read_bytes())
+                color_path.unlink()
+                color_path.write_text("float4 pick_color() { return float4(0.25, 0.75, 0.5, 1.0); }\n", encoding="utf-8")
 
             # Failed recompile followed by successful retry.
             (proj / "shaders" / "effects" / "color.hlsli").write_text(

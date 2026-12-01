@@ -499,15 +499,22 @@ function(impossible_add_shader target)
     if(NOT TARGET "${target}")
         message(FATAL_ERROR "impossible_add_shader: target '${target}' does not exist")
     endif()
-    cmake_parse_arguments(arg "" "SOURCE;PROFILE;SYMBOL;ENTRY" "" ${ARGN})
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "SOURCE;PROFILE;SYMBOL;ENTRY" "")
     if(arg_UNPARSED_ARGUMENTS)
         message(FATAL_ERROR "impossible_add_shader(${target}): unexpected arguments: ${arg_UNPARSED_ARGUMENTS}")
     endif()
-    if(NOT arg_SOURCE OR NOT arg_PROFILE OR NOT arg_SYMBOL)
+    if(arg_KEYWORDS_MISSING_VALUES)
+        message(FATAL_ERROR "impossible_add_shader(${target}): missing value for keyword(s): ${arg_KEYWORDS_MISSING_VALUES}")
+    endif()
+    if(NOT DEFINED arg_SOURCE OR "${arg_SOURCE}" STREQUAL ""
+            OR NOT DEFINED arg_PROFILE OR "${arg_PROFILE}" STREQUAL ""
+            OR NOT DEFINED arg_SYMBOL OR "${arg_SYMBOL}" STREQUAL "")
         message(FATAL_ERROR "impossible_add_shader(${target}): SOURCE, PROFILE, and SYMBOL are required")
     endif()
-    if(NOT arg_ENTRY)
+    if(NOT DEFINED arg_ENTRY)
         set(arg_ENTRY "main")
+    elseif("${arg_ENTRY}" STREQUAL "")
+        message(FATAL_ERROR "impossible_add_shader(${target}): ENTRY must not be empty")
     endif()
     if(NOT arg_SYMBOL MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
         message(FATAL_ERROR "impossible_add_shader(${target}): invalid C identifier SYMBOL '${arg_SYMBOL}'")
@@ -520,6 +527,12 @@ function(impossible_add_shader target)
     set(_out_dir "${CMAKE_CURRENT_BINARY_DIR}/generated/shaders/${target}")
     set(_out_c "${_out_dir}/${arg_SYMBOL}.c")
     set(_depfile "${_out_c}.d")
+    set(_always "${_out_dir}/${arg_SYMBOL}.always")
+    set_source_files_properties("${_always}" PROPERTIES SYMBOLIC TRUE)
+    add_custom_command(
+        OUTPUT "${_always}"
+        COMMAND "${CMAKE_COMMAND}" -E true
+    )
     add_custom_command(
         OUTPUT "${_out_c}"
         COMMAND Python3::Interpreter -B "${IMPOSSIBLE_SDK_DIR}/tools/shaders.py" compile
@@ -532,6 +545,7 @@ function(impossible_add_shader target)
             --tiers "${IMPOSSIBLE_SDK_DIR}/abi/tiers.json"
         DEPFILE "${_depfile}"
         DEPENDS
+            "${_always}"
             "${_src}"
             "${IMPOSSIBLE_SDK_DIR}/tools/shaders.py"
             "${IMPOSSIBLE_SDK_DIR}/tools/vkd3d_driver.c"

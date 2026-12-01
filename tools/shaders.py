@@ -39,7 +39,8 @@ _C_KEYWORDS = frozenset({
     "throw", "true", "try", "typedef", "typeid", "typename", "union", "unsigned", "using",
     "virtual", "void", "volatile", "wchar_t", "while", "xor", "xor_eq", "_Bool", "_Complex",
     "_Imaginary", "_Static_assert", "_Alignas", "_Alignof", "_Atomic", "_Generic", "_Noreturn",
-    "_Thread_local",
+    "_Thread_local", "typeof", "typeof_unqual", "_BitInt", "_Decimal32", "_Decimal64", "_Decimal128",
+    "__typeof", "__typeof__",
 })
 
 _PROG_TYPES = {
@@ -421,7 +422,32 @@ def _host_part(name):
     raise ShaderError(f"toolchain.json is missing the pinned '{name}' host tool for {bootstrap.host()}")
 
 
-def compiler_recipe(host_name=None, linux_tools=None):
+def _build_commands_spec(host_name):
+    """Single source of truth for generator and compiler flags, hashed into recipe_sha256 and run by ensure_compiler."""
+    bison_flags = ["-d"]
+    flex_flags = []
+    common_cc_flags = [
+        "-O2",
+        "-w",
+        "-DLIBVKD3D_SHADER_SOURCE",
+        "-DVKD3D_DEBUG_ENV=VKD3D_SHADER_DEBUG",
+    ]
+    if host_name == "windows":
+        host_cc_flags = ["-D__USE_MINGW_ANSI_STDIO=1", "-municode"]
+        host_link_flags = ["-static", "-lm"]
+    else:
+        host_cc_flags = ["-D_GNU_SOURCE"]
+        host_link_flags = ["-lm", "-lpthread"]
+    return {
+        "bison_flags": bison_flags,
+        "flex_flags": flex_flags,
+        "common_cc_flags": common_cc_flags,
+        "host_cc_flags": host_cc_flags,
+        "host_link_flags": host_link_flags,
+    }
+
+
+def compiler_recipe(host_name=None, linux_tools=None, build_spec=None):
     """Return the deterministic cache key and metadata for the host shader compiler."""
     h = host_name or bootstrap.host()
     vkd3d = _vkd3d_part()
@@ -430,6 +456,7 @@ def compiler_recipe(host_name=None, linux_tools=None):
         raise ShaderError(f"missing shader compiler driver: {driver_path}")
     driver_sha256 = bootstrap.sha256(driver_path)
     cfg_text = _config_h_text(vkd3d["version"], h)
+    cmd_spec = build_spec if build_spec is not None else _build_commands_spec(h)
 
     payload = {
         "recipe_version": _RECIPE_VERSION,
@@ -442,6 +469,7 @@ def compiler_recipe(host_name=None, linux_tools=None):
         "sources": list(_VKD3D_SOURCES),
         "config_h": cfg_text,
         "spirv_stub": _SPIRV_STUB,
+        "build_commands": cmd_spec,
     }
     resolved_linux = None
     if h == "windows":
@@ -483,6 +511,7 @@ def compiler_recipe(host_name=None, linux_tools=None):
         "exe_rel": exe_rel,
         "exe_path": cache_dir / exe_rel,
         "config_h": cfg_text,
+        "build_commands": cmd_spec,
         "linux_tools": resolved_linux,
     }
 
@@ -520,6 +549,8 @@ def _cached_compiler_status(spec):
     exe_path = cache_dir / spec["exe_rel"]
     if exe_path.is_symlink() or not exe_path.is_file():
         return None, f"cached shader compiler executable is missing: {exe_path}"
+    if spec["host"] != "windows" and not os.access(exe_path, os.X_OK):
+        return None, f"cached shader compiler {exe_path} is not executable"
     actual_sha = bootstrap.sha256(exe_path)
     if actual_sha != exe_sha:
         return None, f"cached shader compiler {exe_path} is damaged (sha256 {actual_sha}, receipt {exe_sha})"
@@ -623,20 +654,21 @@ def ensure_compiler():
                 flex_exe = spec["linux_tools"]["flex"]
                 gen_env = None
 
+            cmd_spec = spec["build_commands"]
             _run_checked(
-                [bison_exe, "-d", "-o", str(gen / "preproc.tab.c"), str(vkd3d_dir / "libs/vkd3d-shader/preproc.y")],
+                [bison_exe, *cmd_spec["bison_flags"], "-o", str(gen / "preproc.tab.c"), str(vkd3d_dir / "libs/vkd3d-shader/preproc.y")],
                 env=gen_env, label="bison preproc.y",
             )
             _run_checked(
-                [flex_exe, "-o", str(gen / "preproc.yy.c"), str(vkd3d_dir / "libs/vkd3d-shader/preproc.l")],
+                [flex_exe, *cmd_spec["flex_flags"], "-o", str(gen / "preproc.yy.c"), str(vkd3d_dir / "libs/vkd3d-shader/preproc.l")],
                 env=gen_env, label="flex preproc.l",
             )
             _run_checked(
-                [bison_exe, "-d", "-o", str(gen / "hlsl.tab.c"), str(vkd3d_dir / "libs/vkd3d-shader/hlsl.y")],
+                [bison_exe, *cmd_spec["bison_flags"], "-o", str(gen / "hlsl.tab.c"), str(vkd3d_dir / "libs/vkd3d-shader/hlsl.y")],
                 env=gen_env, label="bison hlsl.y",
             )
             _run_checked(
-                [flex_exe, "-o", str(gen / "hlsl.yy.c"), str(vkd3d_dir / "libs/vkd3d-shader/hlsl.l")],
+                [flex_exe, *cmd_spec["flex_flags"], "-o", str(gen / "hlsl.yy.c"), str(vkd3d_dir / "libs/vkd3d-shader/hlsl.l")],
                 env=gen_env, label="flex hlsl.l",
             )
 
@@ -649,22 +681,22 @@ def ensure_compiler():
                 str(ROOT / "tools" / "vkd3d_driver.c"),
             ]
             out_exe = stage / spec["exe_rel"]
-            common_flags = [
-                "-O2",
-                "-w",
+            include_flags = [
                 f"-I{gen}",
                 f"-I{vkd3d_dir / 'include'}",
                 f"-I{vkd3d_dir / 'include/private'}",
                 f"-I{vkd3d_dir / 'libs/vkd3d-shader'}",
-                "-DLIBVKD3D_SHADER_SOURCE",
-                "-DVKD3D_DEBUG_ENV=VKD3D_SHADER_DEBUG",
             ]
-            if spec["host"] == "windows":
-                cc = str(llvm_dir / "bin/x86_64-w64-mingw32-clang.exe")
-                cmd = [cc, *common_flags, "-D__USE_MINGW_ANSI_STDIO=1", *c_sources, "-static", "-lm", "-o", str(out_exe)]
-            else:
-                cc = spec["linux_tools"]["cc"]
-                cmd = [cc, *common_flags, "-D_GNU_SOURCE", *c_sources, "-lm", "-lpthread", "-o", str(out_exe)]
+            cc = str(llvm_dir / "bin/x86_64-w64-mingw32-clang.exe") if spec["host"] == "windows" else spec["linux_tools"]["cc"]
+            cmd = [
+                cc,
+                *cmd_spec["common_cc_flags"],
+                *include_flags,
+                *cmd_spec["host_cc_flags"],
+                *c_sources,
+                *cmd_spec["host_link_flags"],
+                "-o", str(out_exe),
+            ]
 
             _run_checked(cmd, label="build vkd3d-compiler")
             _run_checked([str(out_exe), "--version"], label="probe vkd3d-compiler")
@@ -693,16 +725,33 @@ def _validate_symbol(symbol):
 
 
 def _escape_depfile_path(path_str):
-    norm = Path(path_str).resolve().as_posix()
+    norm = Path(os.path.abspath(str(path_str))).as_posix()
     return norm.replace("$", "$$").replace(" ", "\\ ")
+
+
+def _depfile_paths(raw_paths):
+    """Preserve symlink paths themselves AND include their resolved targets so retargeting triggers rebuilds."""
+    out = []
+    seen = set()
+    for p in raw_paths:
+        abs_p = os.path.abspath(str(p))
+        for cand in (abs_p, os.path.realpath(abs_p)):
+            norm = Path(cand).as_posix()
+            if norm not in seen:
+                seen.add(norm)
+                out.append(norm.replace("$", "$$").replace(" ", "\\ "))
+    return out
 
 
 def _write_text_atomic(path, text):
     p = Path(path)
+    encoded = text.encode("utf-8")
+    if p.is_file() and not p.is_symlink() and p.read_bytes() == encoded:
+        return
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.parent / f".{p.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
     try:
-        tmp.write_bytes(text.encode("utf-8"))
+        tmp.write_bytes(encoded)
         os.replace(tmp, p)
     except Exception:
         tmp.unlink(missing_ok=True)
@@ -732,9 +781,22 @@ def compile_hlsl(input_path, output_path, profile, symbol, *, entry="main", depf
     _validate_symbol(symbol)
     if not isinstance(entry, str) or not _IDENT_RE.fullmatch(entry):
         raise ShaderError(f"invalid HLSL entry point identifier: {entry!r}")
-    src = Path(input_path).resolve()
+    src = Path(os.path.abspath(str(input_path)))
     if not src.is_file():
         raise ShaderError(f"shader source does not exist: {src}")
+
+    out_c = Path(os.path.abspath(str(output_path)))
+    out_c_real = Path(os.path.realpath(out_c))
+    src_real = Path(os.path.realpath(src))
+    if out_c_real == src_real:
+        raise ShaderError(f"refusing to overwrite shader source {src} with --output {out_c}")
+    dep_real = None
+    if depfile is not None:
+        dep_real = Path(os.path.realpath(os.path.abspath(str(depfile))))
+        if dep_real == src_real:
+            raise ShaderError(f"refusing to overwrite shader source {src} with --depfile {depfile}")
+        if dep_real == out_c_real:
+            raise ShaderError(f"refusing --depfile {depfile} aliasing --output {out_c}")
 
     # Validate tier contract before running the compiler so invalid profiles fail immediately.
     try:
@@ -748,7 +810,6 @@ def compile_hlsl(input_path, output_path, profile, symbol, *, entry="main", depf
         )
 
     compiler = ensure_compiler()
-    out_c = Path(output_path).resolve()
     out_c.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(dir=out_c.parent, prefix=".shader-work-") as temp:
@@ -767,13 +828,20 @@ def compile_hlsl(input_path, output_path, profile, symbol, *, entry="main", depf
         bytecode = dxbc_file.read_bytes()
         dep_lines = [line.strip() for line in deps_raw.read_text(encoding="utf-8").splitlines() if line.strip()]
 
+    for dep in dep_lines:
+        d_real = Path(os.path.realpath(dep))
+        if out_c_real == d_real:
+            raise ShaderError(f"refusing to overwrite consumed shader input {dep} with --output {out_c}")
+        if dep_real is not None and dep_real == d_real:
+            raise ShaderError(f"refusing to overwrite consumed shader input {dep} with --depfile {depfile}")
+
     meta = validate_bytecode(bytecode, expected_profile=profile, tiers_path=tiers_path)
     c_text = format_c_array(bytecode, symbol, profile, meta)
     _write_text_atomic(out_c, c_text)
 
     if depfile is not None:
         dep_target = _escape_depfile_path(out_c)
-        deps_escaped = " ".join(_escape_depfile_path(d) for d in dep_lines)
+        deps_escaped = " ".join(_depfile_paths(dep_lines))
         _write_text_atomic(depfile, f"{dep_target}: {deps_escaped}\n")
 
     return meta

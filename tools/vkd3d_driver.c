@@ -2,12 +2,19 @@
  *
  * Uses one pfn_open_include resolver for preprocessing, compilation, and
  * dependency recording so Ninja depfiles match the exact files compiled.
+ * On Windows, compiles with -municode (wmain) and converts paths between
+ * UTF-16 (_wfopen) and UTF-8 so non-ASCII paths round-trip cleanly regardless
+ * of the active ANSI code page.
  */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
 #include "vkd3d_shader.h"
 
 struct open_entry {
@@ -31,6 +38,46 @@ static char *dup_str(const char *s) {
     if (p) memcpy(p, s, n);
     return p;
 }
+
+#ifdef _WIN32
+static wchar_t *utf8_to_wide(const char *s) {
+    if (!s) return NULL;
+    int need = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, NULL, 0);
+    if (need <= 0) return NULL;
+    wchar_t *w = (wchar_t *)malloc((size_t)need * sizeof(wchar_t));
+    if (!w) return NULL;
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, w, need) <= 0) {
+        free(w);
+        return NULL;
+    }
+    return w;
+}
+
+static char *wide_to_utf8(const wchar_t *w) {
+    if (!w) return NULL;
+    int need = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, w, -1, NULL, 0, NULL, NULL);
+    if (need <= 0) return NULL;
+    char *s = (char *)malloc((size_t)need);
+    if (!s) return NULL;
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, w, -1, s, need, NULL, NULL) <= 0) {
+        free(s);
+        return NULL;
+    }
+    return s;
+}
+
+static FILE *open_utf8(const char *path, const wchar_t *wmode) {
+    wchar_t *wpath = utf8_to_wide(path);
+    if (!wpath) return NULL;
+    FILE *f = _wfopen(wpath, wmode);
+    free(wpath);
+    return f;
+}
+#else
+static FILE *open_utf8(const char *path, const char *mode) {
+    return fopen(path, mode);
+}
+#endif
 
 static char *dirname_of(const char *path) {
     const char *slash = NULL;
@@ -109,7 +156,11 @@ static bool record_dep(struct include_ctx *ctx, const char *path) {
 }
 
 static char *read_file_all(const char *path, size_t *out_size) {
-    FILE *f = fopen(path, "rb");
+#ifdef _WIN32
+    FILE *f = open_utf8(path, L"rb");
+#else
+    FILE *f = open_utf8(path, "rb");
+#endif
     if (!f) return NULL;
     if (fseek(f, 0, SEEK_END) != 0) {
         fclose(f);
@@ -168,16 +219,35 @@ static int open_include_cb(const char *filename, bool local,
     char *chosen = NULL;
     char *buf = NULL;
     size_t sz = 0;
+    size_t chosen_idx = 0;
     for (size_t i = 0; i < cand_count; ++i) {
         if (!candidates[i]) continue;
         buf = read_file_all(candidates[i], &sz);
         if (buf) {
             chosen = candidates[i];
             candidates[i] = NULL;
+            chosen_idx = i;
             break;
         }
     }
+
+    /* If a higher-priority local candidate missed and we fell back to a later
+     * search path, record the missed candidate's parent directory so Ninja
+     * rebuilds if a shadowing file is created there later.
+     */
+    bool shadow_ok = true;
+    if (buf && chosen && chosen_idx > 0 && candidates[0]) {
+        char *miss_dir = dirname_of(candidates[0]);
+        if (!miss_dir || !record_dep(ctx, miss_dir)) shadow_ok = false;
+        free(miss_dir);
+    }
     for (size_t i = 0; i < cand_count; ++i) free(candidates[i]);
+
+    if (!shadow_ok) {
+        free(buf);
+        free(chosen);
+        return VKD3D_ERROR_OUT_OF_MEMORY;
+    }
 
     if (!buf || !chosen) {
         free(buf);
@@ -185,14 +255,20 @@ static int open_include_cb(const char *filename, bool local,
         return VKD3D_ERROR;
     }
 
+    /* Perform all fallible operations BEFORE transferring dir ownership into ctx->open. */
     char *dir = dirname_of(chosen);
-    if (!dir || !add_open(ctx, buf, dir) || !record_dep(ctx, chosen)) {
+    if (!dir || !record_dep(ctx, chosen)) {
         free(dir);
         free(buf);
         free(chosen);
         return VKD3D_ERROR_OUT_OF_MEMORY;
     }
     free(chosen);
+    if (!add_open(ctx, buf, dir)) {
+        free(dir);
+        free(buf);
+        return VKD3D_ERROR_OUT_OF_MEMORY;
+    }
     out->code = buf;
     out->size = sz;
     return VKD3D_OK;
@@ -220,7 +296,7 @@ static void free_ctx(struct include_ctx *ctx) {
     free(ctx->root_dir);
 }
 
-int main(int argc, char **argv) {
+static int run_driver(int argc, char **argv) {
     const char *profile = NULL;
     const char *entry = "main";
     const char *output = NULL;
@@ -262,8 +338,10 @@ int main(int argc, char **argv) {
     struct include_ctx ctx;
     memset(&ctx, 0, sizeof(ctx));
     ctx.root_dir = dirname_of(input);
-    if (!ctx.root_dir || !add_open(&ctx, src_buf, dup_str(ctx.root_dir)) || !record_dep(&ctx, input)) {
+    char *root_open_dir = ctx.root_dir ? dup_str(ctx.root_dir) : NULL;
+    if (!ctx.root_dir || !root_open_dir || !record_dep(&ctx, input) || !add_open(&ctx, src_buf, root_open_dir)) {
         fprintf(stderr, "vkd3d_driver: out of memory\n");
+        free(root_open_dir);
         free(src_buf);
         free_ctx(&ctx);
         return 1;
@@ -317,7 +395,11 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    FILE *of = fopen(output, "wb");
+#ifdef _WIN32
+    FILE *of = open_utf8(output, L"wb");
+#else
+    FILE *of = open_utf8(output, "wb");
+#endif
     if (!of || (out_code.size > 0 && fwrite(out_code.code, 1, out_code.size, of) != out_code.size)) {
         fprintf(stderr, "vkd3d_driver: cannot write %s\n", output);
         if (of) fclose(of);
@@ -336,7 +418,11 @@ int main(int argc, char **argv) {
     vkd3d_shader_free_shader_code(&out_code);
 
     if (deps_out) {
-        FILE *df = fopen(deps_out, "wb");
+#ifdef _WIN32
+        FILE *df = open_utf8(deps_out, L"wb");
+#else
+        FILE *df = open_utf8(deps_out, "wb");
+#endif
         if (!df) {
             fprintf(stderr, "vkd3d_driver: cannot write deps %s\n", deps_out);
             free(src_buf);
@@ -358,3 +444,27 @@ int main(int argc, char **argv) {
     free_ctx(&ctx);
     return 0;
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t **wargv) {
+    char **argv = (char **)calloc((size_t)argc + 1, sizeof(char *));
+    if (!argv) return 1;
+    for (int i = 0; i < argc; ++i) {
+        argv[i] = wide_to_utf8(wargv[i]);
+        if (!argv[i]) {
+            for (int j = 0; j < i; ++j) free(argv[j]);
+            free(argv);
+            fprintf(stderr, "vkd3d_driver: invalid UTF-16 command-line argument\n");
+            return 2;
+        }
+    }
+    int rc = run_driver(argc, argv);
+    for (int i = 0; i < argc; ++i) free(argv[i]);
+    free(argv);
+    return rc;
+}
+#else
+int main(int argc, char **argv) {
+    return run_driver(argc, argv);
+}
+#endif
