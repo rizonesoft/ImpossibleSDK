@@ -39,6 +39,11 @@ def build(source, out, test=True, definitions=None):
                     "-DCMAKE_EXE_LINKER_FLAGS=",
                     "-DCMAKE_MODULE_LINKER_FLAGS=",
                     "-DCMAKE_SHARED_LINKER_FLAGS=",
+                    "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG",
+                    "-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG",
+                    "-DCMAKE_EXE_LINKER_FLAGS_RELEASE=",
+                    "-DCMAKE_MODULE_LINKER_FLAGS_RELEASE=",
+                    "-DCMAKE_SHARED_LINKER_FLAGS_RELEASE=",
                     *(f"-D{name}={value}" for name, value in (definitions or {}).items())],
                    check=True, env=clean_env)
     subprocess.run([exe["cmake"], "--build", str(out)], check=True)

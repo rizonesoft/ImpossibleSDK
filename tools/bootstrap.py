@@ -385,17 +385,27 @@ def _verify_receipt(folder, part):
         raise ValueError(f"{folder} is not the pinned {part['name']} {part['version']} ({part['sha256'][:12]})")
 
 
+def _verify_part_tree(target, part, hint=""):
+    """Verify receipt, pinned runs hashes, and optional tree_sha256 under target."""
+    _verify_receipt(target, part)
+    for name, pinned in part.get("runs", {}).items():
+        path = target / name
+        if not path.is_file() or sha256(path) != pinned:
+            suffix = f": {hint}" if hint else ""
+            raise ValueError(f"{path} is not the pinned {part['name']} {part['version']}{suffix}")
+    if "tree_sha256" in part:
+        found_tree = tree_sha256(target)
+        if found_tree != part["tree_sha256"]:
+            raise ValueError(f"{target} tree sha256 is {found_tree}, the pin is {part['tree_sha256']}")
+
+
 def verify_llvm(folder):
     """Verify an llvm-mingw root directly against the pinned receipt and executable/library hashes."""
     part = next(p for p in components() if p["name"] == "llvm-mingw")
     target = Path(folder)
     if not target.is_dir() or not (target / part["probe"]).is_file():
         raise ValueError(f"{target} is not a pinned llvm-mingw {part['version']} installation")
-    _verify_receipt(target, part)
-    for name, pinned in part.get("runs", {}).items():
-        path = target / name
-        if not path.is_file() or sha256(path) != pinned:
-            raise ValueError(f"{path} is not the pinned {part['name']} {part['version']}")
+    _verify_part_tree(target, part)
     return target.resolve()
 
 
@@ -404,15 +414,7 @@ def installed(part):
     target = home(part)
     if not target.is_dir() or not (target / part["probe"]).is_file():
         return False
-    _verify_receipt(target, part)
-    for name, pinned in part.get("runs", {}).items():
-        path = target / name
-        if not path.is_file() or sha256(path) != pinned:
-            raise ValueError(f"{path} is not the pinned {part['name']} {part['version']}: delete {target} and run this again")
-    if "tree_sha256" in part:
-        found_tree = tree_sha256(target)
-        if found_tree != part["tree_sha256"]:
-            raise ValueError(f"{target} tree sha256 is {found_tree}, the pin is {part['tree_sha256']}")
+    _verify_part_tree(target, part, hint=f"delete {target} and run this again")
     return True
 
 

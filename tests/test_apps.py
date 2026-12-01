@@ -256,12 +256,14 @@ class CxxProgramBuild(unittest.TestCase):
             msvc_dummy = b"MSVC_DEV_TOOLS_NOT_SHIPPING"
             (msvc_dir / "CxxApp.exe").write_bytes(msvc_dummy)
 
-            # Pre-seed --out with stale shell flags in CMakeCache.txt and pass hostile CC/CXX/CXXFLAGS/LDFLAGS.
+            # Pre-seed --out with stale generic AND Release shell flags in CMakeCache.txt and pass hostile env.
             out_dir = Path(td) / "reused_out"
             out_dir.mkdir()
             (out_dir / "CMakeCache.txt").write_text(
                 "CMAKE_CXX_FLAGS:STRING=-DOLD_SEEDED_CXX_FLAG=1\n"
-                "CMAKE_EXE_LINKER_FLAGS:STRING=-Wl,--old-seeded-ld-flag\n",
+                "CMAKE_EXE_LINKER_FLAGS:STRING=-Wl,--old-seeded-ld-flag\n"
+                "CMAKE_CXX_FLAGS_RELEASE:STRING=-O3 -DNDEBUG -DOLD_RELEASE_CXX_FLAG=1\n"
+                "CMAKE_EXE_LINKER_FLAGS_RELEASE:STRING=-Wl,--old-release-ld-flag\n",
                 encoding="utf-8",
                 newline="\n",
             )
@@ -281,10 +283,12 @@ class CxxProgramBuild(unittest.TestCase):
             self.assertEqual(rc, 0, err_s + out_s)
 
             # Inspect build.ninja for all 10 public_cxx_flags, both -ffile-prefix-map args,
-            # absence of seeded/hostile flags, and ImpossibleCxx first on the link line.
+            # absence of seeded/hostile flags, and ImpossibleCxx first on the LINK_LIBRARIES line.
             ninja_text = (out_dir / "build.ninja").read_text(encoding="utf-8")
             self.assertNotIn("OLD_SEEDED_CXX_FLAG", ninja_text)
             self.assertNotIn("old-seeded-ld-flag", ninja_text)
+            self.assertNotIn("OLD_RELEASE_CXX_FLAG", ninja_text)
+            self.assertNotIn("old-release-ld-flag", ninja_text)
             self.assertNotIn("HOSTILE_ENV_CXX", ninja_text)
             self.assertNotIn("hostile-env-ld", ninja_text)
 
@@ -302,12 +306,15 @@ class CxxProgramBuild(unittest.TestCase):
             link_idx = ninja_text.find("build CxxApp.exe:")
             self.assertNotEqual(link_idx, -1, "missing CxxApp.exe link rule in build.ninja")
             link_block = ninja_text[link_idx:link_idx + 4000]
-            pos_cxx = link_block.find("libImpossibleCxx.a")
-            pos_parts = link_block.find("libImpossibleParts.a")
-            pos_ui = link_block.find("libImpossibleUI.a")
-            pos_sdk = link_block.find("libImpossibleSDK.a")
+            link_lib_lines = [ln for ln in link_block.splitlines() if ln.strip().startswith("LINK_LIBRARIES =")]
+            self.assertTrue(link_lib_lines, f"missing LINK_LIBRARIES line in CxxApp.exe link block: {link_block[:600]}")
+            link_libs = link_lib_lines[0]
+            pos_cxx = link_libs.find("libImpossibleCxx.a")
+            pos_parts = link_libs.find("libImpossibleParts.a")
+            pos_ui = link_libs.find("libImpossibleUI.a")
+            pos_sdk = link_libs.find("libImpossibleSDK.a")
             self.assertTrue(0 <= pos_cxx < pos_parts < pos_ui < pos_sdk,
-                            f"expected ImpossibleCxx before Parts/UI/SDK on link line: {link_block[:600]}")
+                            f"expected ImpossibleCxx before Parts/UI/SDK in LINK_LIBRARIES: {link_libs}")
 
             exe_path = out_dir / "CxxApp.exe"
             self.assertTrue(exe_path.is_file())
@@ -388,14 +395,42 @@ class CxxProgramBuild(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
 
-            # 1) Fake IMPOSSIBLE_LLVM root with marker-writing driver: refused BEFORE driver is invoked.
+            # 1) Fake IMPOSSIBLE_LLVM root with runnable marker driver: prove driver writes marker
+            #    when invoked directly, then assert configure refuses BEFORE invoking it.
             fake_llvm = td_path / "fake_llvm"
             (fake_llvm / "bin").mkdir(parents=True)
             marker = td_path / "driver_invoked.txt"
-            for name in ("clang", "x86_64-w64-mingw32-clang", "x86_64-w64-mingw32-clang++"):
-                drv = fake_llvm / "bin" / f"{name}{t['exe']}"
-                drv.write_text(f"#!/bin/sh\necho RAN > '{marker}'\nexit 0\n", encoding="utf-8", newline="\n")
-                os.chmod(drv, 0o755)
+            if os.name == "nt":
+                marker_src = td_path / "marker_drv.c"
+                marker_src.write_text(
+                    "#include <stdio.h>\n"
+                    "int main(void) {\n"
+                    f'    FILE *f = fopen("{marker.as_posix()}", "wb");\n'
+                    '    if (f) { fputs("RAN\\n", f); fclose(f); }\n'
+                    "    return 0;\n"
+                    "}\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
+                marker_bin = td_path / "marker_drv.exe"
+                rc_m, om, em = self._run_kill_tree(
+                    [str(t["llvm"] / "bin/x86_64-w64-mingw32-clang.exe"), str(marker_src), "-o", str(marker_bin)],
+                    timeout=60,
+                )
+                self.assertEqual(rc_m, 0, em + om)
+                for name in ("clang", "x86_64-w64-mingw32-clang", "x86_64-w64-mingw32-clang++"):
+                    shutil.copy2(marker_bin, fake_llvm / "bin" / f"{name}.exe")
+            else:
+                for name in ("clang", "x86_64-w64-mingw32-clang", "x86_64-w64-mingw32-clang++"):
+                    drv = fake_llvm / "bin" / name
+                    drv.write_text(f"#!/bin/sh\necho RAN > '{marker}'\nexit 0\n", encoding="utf-8", newline="\n")
+                    os.chmod(drv, 0o755)
+            probe_drv = fake_llvm / "bin" / f"x86_64-w64-mingw32-clang{t['exe']}"
+            rc_p, op, ep = self._run_kill_tree([str(probe_drv)], timeout=30)
+            self.assertEqual(rc_p, 0, ep + op)
+            self.assertTrue(marker.is_file(), "marker driver self-check failed to create marker")
+            marker.unlink()
+
             p1 = td_path / "p_fake_llvm"
             p1.mkdir()
             (p1 / "main.c").write_text("int im_main(void) { return 0; }\n", encoding="utf-8")
@@ -410,29 +445,34 @@ class CxxProgramBuild(unittest.TestCase):
             self.assertIn("IMPOSSIBLE_LLVM is not the pinned llvm-mingw toolchain", o + e)
             self.assertFalse(marker.exists(), "unpinned driver must never be invoked before pin verification")
 
-            # 2) Tampered compiler payload while receipt + wrappers match -> --verify-llvm refuses.
+            # 2) Tampered compiler/linker payloads while receipt + wrappers match -> --verify-llvm refuses.
             import bootstrap as boot
-            tamper_llvm = td_path / "tamper_llvm"
-            (tamper_llvm / "bin").mkdir(parents=True)
-            (tamper_llvm / "lib").mkdir(parents=True)
-            shutil.copy2(t["llvm"] / boot.PIN_RECEIPT, tamper_llvm / boot.PIN_RECEIPT)
             tc_data = json.loads((ROOT / "toolchain.json").read_text(encoding="utf-8"))
             host_key = "windows" if os.name == "nt" else "linux"
             llvm_runs = next(p for p in tc_data[host_key] if p["name"] == "llvm-mingw")["runs"]
-            payload_rel = "bin/libLLVM-23.dll" if os.name == "nt" else "lib/libLLVM.so.23.1"
-            for rel in llvm_runs:
-                dst = tamper_llvm / rel
-                dst.parent.mkdir(parents=True, exist_ok=True)
-                if rel == payload_rel:
-                    dst.write_bytes(b"TAMPERED_LLVM_PAYLOAD")
-                else:
-                    os.symlink(t["llvm"] / rel, dst) if os.name != "nt" else shutil.copy2(t["llvm"] / rel, dst)
-            rc_v, o_v, e_v = self._run_kill_tree(
-                [sys.executable, str(ROOT / "tools/bootstrap.py"), "--verify-llvm", str(tamper_llvm)],
-                timeout=30,
+            payload_rels = (
+                ("bin/clang-23.exe", "bin/libc++.dll", "bin/libLLVM-23.dll")
+                if os.name == "nt"
+                else ("bin/ld.lld", "lib/libLLVM.so.23.1")
             )
-            self.assertNotEqual(rc_v, 0)
-            self.assertIn(payload_rel.split("/")[-1], o_v + e_v)
+            for idx_p, payload_rel in enumerate(payload_rels):
+                tamper_llvm = td_path / f"tamper_llvm_{idx_p}"
+                (tamper_llvm / "bin").mkdir(parents=True)
+                (tamper_llvm / "lib").mkdir(parents=True)
+                shutil.copy2(t["llvm"] / boot.PIN_RECEIPT, tamper_llvm / boot.PIN_RECEIPT)
+                for rel in llvm_runs:
+                    dst = tamper_llvm / rel
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    if rel == payload_rel:
+                        dst.write_bytes(b"TAMPERED_LLVM_PAYLOAD")
+                    else:
+                        os.symlink(t["llvm"] / rel, dst) if os.name != "nt" else shutil.copy2(t["llvm"] / rel, dst)
+                rc_v, o_v, e_v = self._run_kill_tree(
+                    [sys.executable, str(ROOT / "tools/bootstrap.py"), "--verify-llvm", str(tamper_llvm)],
+                    timeout=30,
+                )
+                self.assertNotEqual(rc_v, 0, f"expected --verify-llvm to reject tampered {payload_rel}")
+                self.assertIn(payload_rel.split("/")[-1], o_v + e_v)
 
             # 3) Installed i686-w64-mingw32-clang++ override -> refused (driver filename preserved).
             i686_cxx = t["llvm"] / "bin" / f"i686-w64-mingw32-clang++{t['exe']}"
@@ -495,6 +535,25 @@ class CxxProgramBuild(unittest.TestCase):
             rc, o, e = configure(p_prop, td_path / "b_no_cxx_prop", [], runtimes_dir=t["runtimes"])
             self.assertNotEqual(rc, 0)
             self.assertIn("C++ sources require the CXX keyword", o + e)
+
+            # 7b) Late target_sources() .cpp added after impossible_add_program without CXX -> build fails.
+            p_late = td_path / "p_late_cxx"
+            p_late.mkdir()
+            (p_late / "main.c").write_text("extern int extra_fn(void); int im_main(void) { return extra_fn(); }\n", encoding="utf-8")
+            (p_late / "extra.cpp").write_text('extern "C" int extra_fn(void) { return 0; }\n', encoding="utf-8")
+            (p_late / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\nproject(PLate LANGUAGES C CXX)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(PLate CONSOLE TIER 0 SOURCES main.c)\n"
+                "target_sources(PLate PRIVATE extra.cpp)\n",
+                encoding="utf-8",
+            )
+            b_late = td_path / "b_late_cxx"
+            rc_lc, o_lc, e_lc = configure(p_late, b_late, [], runtimes_dir=t["runtimes"])
+            self.assertEqual(rc_lc, 0, e_lc + o_lc)
+            rc_lb, o_lb, e_lb = self._run_kill_tree([str(t["cmake"]), "--build", str(b_late)], timeout=60)
+            self.assertNotEqual(rc_lb, 0, "late target_sources() .cpp without CXX must fail build")
+            self.assertIn("C++ sources require the CXX keyword in impossible_add_program", o_lb + e_lb)
 
             # 8) CXX without materialized runtime -> refused; supplying IMPOSSIBLE_LLVM_RUNTIMES -> configures cleanly.
             iso_sdk = td_path / "iso_sdk"
