@@ -3550,6 +3550,7 @@ class CxxLifecycle(unittest.TestCase):
         sdk_posix = ROOT.as_posix()
         fix_posix = (ROOT / "tests/fixtures").as_posix()
         extra_start = ""
+        extra_cmake = ""
         if early_dtor_mutant:
             # Causal §7 mutant: run destructors BEFORE im_main in a disposable copy of start.c.
             mut_start = proj / "start_early_dtor.c"
@@ -3561,6 +3562,12 @@ class CxxLifecycle(unittest.TestCase):
             assert mut_text != orig_start, "failed to mutate start.c for early-destructor checkpoint"
             mut_start.write_text(mut_text, encoding="utf-8")
             extra_start = f' "{mut_start.as_posix()}"'
+            extra_cmake = (
+                f'set_source_files_properties("{mut_start.as_posix()}" PROPERTIES '
+                'COMPILE_OPTIONS "-include;${CMAKE_BINARY_DIR}/generated/im_private.h" '
+                'OBJECT_DEPENDS "${CMAKE_BINARY_DIR}/generated/im_private.h")\n'
+                "add_dependencies(cxx_lifecycle ImpossibleWinImportsGen)\n"
+            )
 
         (proj / "CMakeLists.txt").write_text(
             "cmake_minimum_required(VERSION 3.28)\n"
@@ -3568,6 +3575,7 @@ class CxxLifecycle(unittest.TestCase):
             f'include("{sdk_posix}/cmake/ImpossibleSDK.cmake")\n'
             f'add_executable(cxx_lifecycle "{fix_posix}/cxx_lifecycle.cpp" '
             f'"{fix_posix}/cxx_lifecycle_tu1.cpp" "{fix_posix}/cxx_lifecycle_tu2.cpp"{extra_start})\n'
+            f"{extra_cmake}"
             "target_compile_definitions(cxx_lifecycle PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00)\n"
             "target_link_libraries(cxx_lifecycle PRIVATE ImpossibleCxx)\n"
             "target_link_options(cxx_lifecycle PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console "
