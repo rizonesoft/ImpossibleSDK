@@ -442,23 +442,29 @@ def _write_receipt_only(objects_dir, real_rel, logical_path, source, sha256_hex)
 
 
 def _upsert_manifest_entry(objects_dir, db_path, build_dir, real_rel, logical_path, source, sha256_hex):
-    """Write receipt and update objects.json in O(1) file reads (without rescanning all receipts)."""
+    """Write receipt and update objects.json in O(1) file reads, falling back to full rebuild on read error."""
     lock_path = Path(build_dir) / ".objects.lock"
     with _FileLock(lock_path):
         _write_receipt_only(objects_dir, real_rel, logical_path, source, sha256_hex)
-        entries_by_path = {}
         db_file = Path(db_path)
         if db_file.is_file():
             try:
                 existing = json.loads(db_file.read_text(encoding="utf-8")).get("objects", [])
-                for item in existing:
-                    if isinstance(item, dict) and isinstance(item.get("path"), str):
-                        entries_by_path[item["path"]] = item
+                if not isinstance(existing, list):
+                    raise ValueError("objects is not a list")
             except (OSError, ValueError):
-                entries_by_path = {}
-        entries_by_path[logical_path] = {"path": logical_path, "source": source, "sha256": sha256_hex}
-        entries = [entries_by_path[k] for k in sorted(entries_by_path)]
-        _atomic_write_text(db_file, json.dumps({"objects": entries}, indent=2) + "\n")
+                # Never replace objects.json with a partial single-entry map; rebuild from authoritative receipts.
+                _publish_manifest_locked(objects_dir, db_path, build_dir)
+                return
+            entries_by_path = {}
+            for item in existing:
+                if isinstance(item, dict) and isinstance(item.get("path"), str):
+                    entries_by_path[item["path"]] = item
+            entries_by_path[logical_path] = {"path": logical_path, "source": source, "sha256": sha256_hex}
+            entries = [entries_by_path[k] for k in sorted(entries_by_path)]
+            _atomic_write_text(db_file, json.dumps({"objects": entries}, indent=2) + "\n")
+        else:
+            _publish_manifest_locked(objects_dir, db_path, build_dir)
 
 
 def _extract_compile_io(cmd, cwd):
@@ -853,32 +859,84 @@ def _cmd_publish(args):
     return 0
 
 
-def _verify_ninja_link_rule(build_dir, target_name):
-    """Fail closed before the linker starts if the generated Ninja rule for target_name lacks link_check."""
+def _ninja_rule_for_output(build_dir, exe_real_rel):
+    """Look up the exact Ninja rule name bound to exe_real_rel in build.ninja."""
+    ninja_file = Path(build_dir) / "build.ninja"
+    if not ninja_file.is_file():
+        return None
+    try:
+        raw_lines = ninja_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as err:
+        raise LinkCheckError(f"{exe_real_rel}: could not read build.ninja ({err})") from err
+    bdir = Path(build_dir).resolve()
+    buf = ""
+    for line in raw_lines:
+        buf = (buf + line.lstrip(" \t")) if buf else line
+        if buf.endswith("$") and not buf.endswith("$$"):
+            buf = buf[:-1]
+            continue
+        logical = buf
+        buf = ""
+        if not logical.startswith("build "):
+            continue
+        colon_idx = -1
+        i = 6
+        while i < len(logical):
+            if logical[i] == "$" and i + 1 < len(logical):
+                i += 2
+                continue
+            if logical[i] == ":":
+                colon_idx = i
+                break
+            i += 1
+        if colon_idx <= 6:
+            continue
+        outs = _split_ninja_paths(logical[6:colon_idx])
+        matched = False
+        for raw_p in outs:
+            if not raw_p or raw_p == "|":
+                continue
+            cleaned = raw_p.replace("\\", "/")
+            if cleaned.startswith("./"):
+                cleaned = cleaned[2:]
+            try:
+                rel = (bdir / cleaned).resolve().relative_to(bdir).as_posix()
+            except ValueError:
+                rel = cleaned
+            if rel == exe_real_rel:
+                matched = True
+                break
+        if matched:
+            rhs = logical[colon_idx + 1:].strip().split()
+            return rhs[0] if rhs else None
+    return None
+
+
+def _verify_ninja_link_rule(build_dir, target_name, exe_real_rel):
+    """Fail closed before the linker starts if the exact Ninja rule for exe_real_rel lacks link_check."""
     rules_file = Path(build_dir) / "CMakeFiles" / "rules.ninja"
     if not rules_file.is_file():
         return
+    exact_rule = _ninja_rule_for_output(build_dir, exe_real_rel)
+    if not exact_rule:
+        raise LinkCheckError(f"{target_name}: could not resolve Ninja link rule for {exe_real_rel} in build.ninja")
     try:
         lines = rules_file.read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError as err:
         raise LinkCheckError(f"{target_name}: could not read CMakeFiles/rules.ninja ({err})") from err
-    rule_pat = re.compile(rf"^rule\s+[A-Z0-9_]+_EXECUTABLE_LINKER__{re.escape(target_name)}(?:_|\s|$)")
-    found_rule = False
+    wanted_header = f"rule {exact_rule}"
     in_rule = False
     for line in lines:
         if line.startswith("rule "):
-            in_rule = bool(rule_pat.match(line))
-            if in_rule:
-                found_rule = True
+            in_rule = (line.strip() == wanted_header)
             continue
         if in_rule and line.lstrip().startswith("command ="):
             if "link_check.py" not in line or " link " not in line:
                 raise LinkCheckError(
-                    f"{target_name}: shipping link rule in CMakeFiles/rules.ninja was overridden to bypass link_check"
+                    f"{target_name}: shipping link rule {exact_rule} in CMakeFiles/rules.ninja was overridden to bypass link_check"
                 )
             return
-    if not found_rule:
-        raise LinkCheckError(f"{target_name}: could not find executable link rule in CMakeFiles/rules.ninja")
+    raise LinkCheckError(f"{target_name}: link rule {exact_rule} not found in CMakeFiles/rules.ninja")
 
 
 def _cmd_prepare_link(args):
@@ -893,7 +951,7 @@ def _cmd_prepare_link(args):
         except OSError as err:
             raise LinkCheckError(f"{args.output}: could not clear previous link receipt ({err})") from err
     if args.target:
-        _verify_ninja_link_rule(args.build_dir, args.target)
+        _verify_ninja_link_rule(args.build_dir, args.target, real_rel)
     return 0
 
 

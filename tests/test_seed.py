@@ -2183,6 +2183,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                 "cmake_minimum_required(VERSION 4.0)\n"
                 "project(BadDeferBypass LANGUAGES C)\n"
                 'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(bad-app_helper CONSOLE TIER 0 SOURCES main.c)\n"
                 "impossible_add_program(bad-app CONSOLE TIER 0 SOURCES main.c)\n"
                 "function(_sneaky_clear)\n"
                 '    set_target_properties(bad-app PROPERTIES RULE_LAUNCH_LINK "")\n'
@@ -2330,6 +2331,18 @@ class TestBuildPathToolchain(unittest.TestCase):
             disk_sha = hashlib.sha256((out1 / obj_rel).read_bytes()).hexdigest()
             self.assertNotEqual(after_sha, before_sha, "single-object Ninja build did not update objects.json")
             self.assertEqual(after_sha, disk_sha, "objects.json sha256 did not match rebuilt single object")
+            # Even if objects.json is transiently unreadable/corrupted during a single-object build,
+            # _upsert_manifest_entry rebuilds the full manifest from authoritative .objects/ receipts.
+            expected_count = len(after_db["objects"])
+            (out1 / "objects.json").write_text("{truncated", encoding="utf-8")
+            (app1 / "main.c").write_text("#include <impossible/base.h>\nint im_main(void) { return 11; }\n", encoding="utf-8")
+            rc_rec, o_rec, e_rec = TiersReader._run_kill_tree(
+                [ninja_exe, "-C", str(out1), obj_rel], timeout=60, env=clean_env,
+            )
+            self.assertEqual(rc_rec, 0, o_rec + e_rec)
+            recovered_db = json.loads((out1 / "objects.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(recovered_db["objects"]), expected_count,
+                             "single-object build discarded existing entries on manifest read failure")
 
 
 
