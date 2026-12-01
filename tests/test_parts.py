@@ -3860,12 +3860,16 @@ class PrivateNameBoundary(unittest.TestCase):
             # Path traversal.
             _expect_err({**orig, "windows_layer": ["../outside.c"]}, "normalized relative path|escapes|traversal")
 
-            # Symlink entry (on POSIX).
+            # Symlink leaf and symlinked parent directory (on POSIX).
             if os.name != "nt":
                 sym = fake / "src" / "sym_start.c"
                 sym.symlink_to(fake / "src" / "start.c")
                 _expect_err({**orig, "windows_layer": [*orig["windows_layer"], "src/sym_start.c"]}, "symlink")
                 sym.unlink()
+                sym_dir = fake / "src_link"
+                sym_dir.symlink_to(fake / "src")
+                _expect_err({**orig, "windows_layer": [*orig["windows_layer"], "src_link/start.c"]}, "symlink")
+                sym_dir.unlink()
 
             # Invalid windows_sources entry in runtime_sources.json caught by check_cxx_needs.
             (fake / "parts.json").write_text(json.dumps(orig), encoding="utf-8")
@@ -4108,6 +4112,81 @@ class PrivateNameBoundary(unittest.TestCase):
             self.assertNotEqual(rc_fn, 0)
             self.assertIn("custom_evil.foo", o_fn + e_fn)
             self.assertIn("llvm-nm failed", o_fn + e_fn)
+
+            # 5) Malformed parts.json ([] and empty windows_layer) fail closed in link_check without uncaught exceptions.
+            for bad_payload, expect_msg in (("[]", "JSON object"), ('{"windows_layer": []}', "non-empty list")):
+                bad_sdk = work / f"bad_sdk_{len(bad_payload)}"
+                bad_sdk.mkdir()
+                (bad_sdk / "parts.json").write_text(bad_payload, encoding="utf-8")
+                rc_mp, o_mp, e_mp = CxxExceptionsTlsRtti._run_kill_tree(
+                    [sys.executable, "-B", link_check_py, "link",
+                     "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
+                     "--build-dir", str(custom_bdir), "--sdk-dir", str(bad_sdk), "--nm", str(nm), "--",
+                     str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
+                    timeout=60,
+                )
+                self.assertNotEqual(rc_mp, 0)
+                self.assertIn("link_check:", o_mp + e_mp)
+                self.assertIn(expect_msg, o_mp + e_mp)
+                self.assertNotIn("Traceback", o_mp + e_mp)
+
+            # 6) Mixed-origin duplicate basenames in one archive (Windows-layer + clean portable) pass by occurrence
+            #    order, valid ar r update preserves provenance, and tampered existing archive fails ar r.
+            ar_exe = llvm_home / "bin" / f"llvm-ar{exe_suf}"
+            dup_bdir = work / "dup_bdir"
+            (dup_bdir / ".objects").mkdir(parents=True)
+            (dup_bdir / "a").mkdir()
+            (dup_bdir / "b").mkdir()
+            win_dup_src = mini_sdk / "src" / "extra_win_probe.c"
+            port_dup_src = work / "clean_dup.c"
+            port_dup_src.write_text("int clean_dup_fn(void) { return 3; }\n", encoding="utf-8")
+            win_dup_obj = dup_bdir / "a" / "dup.c.obj"
+            port_dup_obj = dup_bdir / "b" / "dup.c.obj"
+            for src_f, out_f, extra_f, orig_k, rel_k in (
+                (win_dup_src, win_dup_obj, ["-include", str(out_inc / "generated/im_private.h")], "sdk", "src/extra_win_probe.c"),
+                (port_dup_src, port_dup_obj, [], "app", "clean_dup.c"),
+            ):
+                rc_dc, o_dc, e_dc = CxxExceptionsTlsRtti._run_kill_tree(
+                    [str(cc), "-c", "-ffreestanding", *extra_f, str(src_f), "-o", str(out_f)], timeout=60,
+                )
+                self.assertEqual(rc_dc, 0, o_dc + e_dc)
+                rel_p = out_f.relative_to(dup_bdir).as_posix()
+                rk = hashlib.sha256(rel_p.encode("utf-8")).hexdigest()[:24]
+                (dup_bdir / ".objects" / f"{rk}.json").write_text(
+                    json.dumps({"real_rel": rel_p, "path": rel_p, "source": rel_k,
+                                "source_origin": orig_k, "source_rel": rel_k,
+                                "sha256": hashlib.sha256(out_f.read_bytes()).hexdigest()}),
+                    encoding="utf-8",
+                )
+            dup_a = dup_bdir / "libdup.a"
+            rc_da, o_da, e_da = CxxExceptionsTlsRtti._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "link",
+                 "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
+                 "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
+                 str(ar_exe), "qc", str(dup_a), str(win_dup_obj), str(port_dup_obj)],
+                timeout=60,
+            )
+            self.assertEqual(rc_da, 0, o_da + e_da)
+            # Valid incremental ar r update succeeds.
+            rc_dr, o_dr, e_dr = CxxExceptionsTlsRtti._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "link",
+                 "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
+                 "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
+                 str(ar_exe), "r", str(dup_a), str(win_dup_obj)],
+                timeout=60,
+            )
+            self.assertEqual(rc_dr, 0, o_dr + e_dr)
+            # Tampering with existing archive bytes before ar r fails closed with sha256 mismatch.
+            dup_a.write_bytes(dup_a.read_bytes() + b"\0")
+            rc_dt, o_dt, e_dt = CxxExceptionsTlsRtti._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "link",
+                 "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
+                 "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
+                 str(ar_exe), "r", str(dup_a), str(port_dup_obj)],
+                timeout=60,
+            )
+            self.assertNotEqual(rc_dt, 0)
+            self.assertIn("sha256 mismatch", o_dt + e_dt)
 
 
 if __name__ == "__main__":

@@ -252,27 +252,37 @@ def load_manifest(manifest_path):
         if missing_lics:
             raise PartsError(f"{manifest_path}: part 'cxx' missing required licence notices: {', '.join(missing_lics)}")
 
-    has_wl = "windows_layer" in data
-    if has_wl or (root / "src").is_dir():
-        wl = data.get("windows_layer")
-        if not isinstance(wl, list) or not wl or not all(isinstance(x, str) for x in wl):
-            raise PartsError(f"{manifest_path}: 'windows_layer' must be a non-empty list of relative file paths")
-        seen_wl = set()
-        for entry in wl:
-            validate_rel_posix(entry, "windows_layer", manifest_path, "windows_layer")
-            raw_p = root / entry
-            if raw_p.is_symlink():
-                raise PartsError(f"{manifest_path}: windows_layer entry {entry!r} cannot be a symlink")
-            resolved_p = raw_p.resolve()
-            if not is_within(resolved_p, root):
-                raise PartsError(f"{manifest_path}: windows_layer entry {entry!r} escapes repo root")
-            if not resolved_p.is_file():
-                raise PartsError(f"{manifest_path}: windows_layer entry {entry!r} does not exist")
-            if entry in seen_wl:
-                raise PartsError(f"{manifest_path}: duplicate windows_layer entry {entry!r}")
-            seen_wl.add(entry)
-
+    _validate_windows_layer_entries(manifest_path, root, data)
     return root, parts
+
+
+def _check_no_symlink_components(base_dir, rel_posix, err_prefix):
+    cur = base_dir
+    for comp in rel_posix.split("/"):
+        cur = cur / comp
+        if cur.is_symlink():
+            raise PartsError(f"{err_prefix} {rel_posix!r} traverses a symlink at {comp!r}")
+
+
+def _validate_windows_layer_entries(manifest_path, root, data):
+    has_wl = "windows_layer" in data
+    if not (has_wl or (root / "src").is_dir()):
+        return
+    wl = data.get("windows_layer")
+    if not isinstance(wl, list) or not wl or not all(isinstance(x, str) for x in wl):
+        raise PartsError(f"{manifest_path}: 'windows_layer' must be a non-empty list of relative file paths")
+    seen_wl = set()
+    for entry in wl:
+        validate_rel_posix(entry, "windows_layer", manifest_path, "windows_layer")
+        _check_no_symlink_components(root, entry, f"{manifest_path}: windows_layer entry")
+        resolved_p = (root / entry).resolve()
+        if not is_within(resolved_p, root):
+            raise PartsError(f"{manifest_path}: windows_layer entry {entry!r} escapes repo root")
+        if not resolved_p.is_file():
+            raise PartsError(f"{manifest_path}: windows_layer entry {entry!r} does not exist")
+        if entry in seen_wl:
+            raise PartsError(f"{manifest_path}: duplicate windows_layer entry {entry!r}")
+        seen_wl.add(entry)
 
 
 def owner_of(path, parts):
@@ -586,10 +596,8 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     rt_res = rt.resolve()
     for rel in win_srcs:
         validate_rel_posix(rel, "windows_sources", spec_path, "cxx")
-        raw_ws = rt / rel
-        if raw_ws.is_symlink():
-            raise PartsError(f"{spec_path}: windows_sources entry {rel!r} cannot be a symlink")
-        res_ws = raw_ws.resolve()
+        _check_no_symlink_components(rt, rel, f"{spec_path}: windows_sources entry")
+        res_ws = (rt / rel).resolve()
         if not is_within(res_ws, rt_res):
             raise PartsError(f"{spec_path}: windows_sources entry {rel!r} escapes runtime root")
         if not res_ws.is_file():

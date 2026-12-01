@@ -619,6 +619,25 @@ def _run_with_optional_rsp(exe, argv, stage_dir):
     return subprocess.run([exe, f"@{rsp}"], check=False)
 
 
+def _validate_policy_rel_path(base_dir, entry, label):
+    if not isinstance(entry, str) or not entry or "\\" in entry or entry.startswith("/"):
+        raise LinkCheckError(f"{label}: invalid relative path {entry!r}")
+    parts = entry.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        raise LinkCheckError(f"{label}: invalid relative path {entry!r}")
+    cur = base_dir
+    for comp in parts:
+        cur = cur / comp
+        if cur.is_symlink():
+            raise LinkCheckError(f"{label}: entry {entry!r} traverses a symlink at {comp!r}")
+    resolved = (base_dir / entry).resolve()
+    try:
+        resolved.relative_to(base_dir.resolve())
+    except ValueError as err:
+        raise LinkCheckError(f"{label}: entry {entry!r} escapes root") from err
+    return resolved
+
+
 def _load_windows_layer_allowlist(sdk_dir):
     """Return allowed (origin, rel) tuples from parts.json windows_layer and runtime_sources.json windows_sources."""
     if not sdk_dir:
@@ -629,10 +648,21 @@ def _load_windows_layer_allowlist(sdk_dir):
         parts_doc = json.loads(parts_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as err:
         raise LinkCheckError(f"could not read {parts_path}: {err}") from err
+    if not isinstance(parts_doc, dict):
+        raise LinkCheckError(f"{parts_path}: manifest root must be a JSON object")
     wl = parts_doc.get("windows_layer")
-    if not isinstance(wl, list) or not all(isinstance(x, str) and x for x in wl):
-        raise LinkCheckError(f"{parts_path}: missing or invalid 'windows_layer' list")
-    allowed = {("sdk", rel) for rel in wl}
+    if not isinstance(wl, list) or not wl or not all(isinstance(x, str) and x for x in wl):
+        raise LinkCheckError(f"{parts_path}: 'windows_layer' must be a non-empty list of relative file paths")
+    seen_wl = set()
+    allowed = set()
+    for rel in wl:
+        resolved = _validate_policy_rel_path(sdir, rel, f"{parts_path} windows_layer")
+        if not resolved.is_file():
+            raise LinkCheckError(f"{parts_path}: windows_layer entry {rel!r} does not exist")
+        if rel in seen_wl:
+            raise LinkCheckError(f"{parts_path}: duplicate windows_layer entry {rel!r}")
+        seen_wl.add(rel)
+        allowed.add(("sdk", rel))
 
     rt_spec_path = sdir / "parts" / "cxx" / "runtime_sources.json"
     if rt_spec_path.is_file():
@@ -640,10 +670,19 @@ def _load_windows_layer_allowlist(sdk_dir):
             rt_doc = json.loads(rt_spec_path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as err:
             raise LinkCheckError(f"could not read {rt_spec_path}: {err}") from err
-        ws = rt_doc.get("windows_sources", [])
-        if not isinstance(ws, list) or not all(isinstance(x, str) and x for x in ws):
-            raise LinkCheckError(f"{rt_spec_path}: invalid 'windows_sources' list")
-        allowed.update(("llvm-runtimes", rel) for rel in ws)
+        if not isinstance(rt_doc, dict):
+            raise LinkCheckError(f"{rt_spec_path}: runtime spec root must be a JSON object")
+        ws = rt_doc.get("windows_sources")
+        if not isinstance(ws, list) or not ws or not all(isinstance(x, str) and x for x in ws):
+            raise LinkCheckError(f"{rt_spec_path}: 'windows_sources' must be a non-empty list of relative file paths")
+        seen_ws = set()
+        for rel in ws:
+            if "\\" in rel or rel.startswith("/") or any(p in ("", ".", "..") for p in rel.split("/")):
+                raise LinkCheckError(f"{rt_spec_path}: invalid windows_sources path {rel!r}")
+            if rel in seen_ws:
+                raise LinkCheckError(f"{rt_spec_path}: duplicate windows_sources entry {rel!r}")
+            seen_ws.add(rel)
+            allowed.add(("llvm-runtimes", rel))
     return allowed
 
 
@@ -662,7 +701,7 @@ def _resolve_nm_tool(args, cmd):
 
 
 def _scan_undefined_private_symbols(nm_path, staged_path, label):
-    """Run llvm-nm -u on staged_path and return (is_archive_output, [(member_or_None, symbol), ...])."""
+    """Run llvm-nm -u on staged_path and return (is_archive_output, [(member_idx, member_name, symbol), ...])."""
     try:
         res = subprocess.run(
             [str(nm_path), "-u", str(staged_path)],
@@ -675,6 +714,7 @@ def _scan_undefined_private_symbols(nm_path, staged_path, label):
         raise LinkCheckError(f"{label}: llvm-nm failed (exit {res.returncode}): {detail}")
     is_archive = False
     current_member = None
+    member_idx = -1
     hits = []
     for raw_line in res.stdout.splitlines():
         line = raw_line.rstrip()
@@ -682,6 +722,7 @@ def _scan_undefined_private_symbols(nm_path, staged_path, label):
             continue
         if not raw_line[0].isspace() and line.endswith(":"):
             is_archive = True
+            member_idx += 1
             current_member = line[:-1].strip()
             continue
         parts = line.split()
@@ -689,7 +730,7 @@ def _scan_undefined_private_symbols(nm_path, staged_path, label):
             continue
         sym = parts[-1]
         if _PRIVATE_SYM_RE.match(sym):
-            hits.append((current_member, sym))
+            hits.append((member_idx, current_member, sym))
     return is_archive, hits
 
 
@@ -699,16 +740,21 @@ def _check_private_symbols_for_staged(nm_path, staged_path, label, rec, allowed_
     if not hits:
         return
     if is_archive:
-        prov_map = rec.get("member_provenance")
-        if not isinstance(prov_map, dict):
-            member, sym = hits[0]
+        prov_list = rec.get("member_provenance")
+        if not isinstance(prov_list, list):
+            _, member, sym = hits[0]
             raise LinkCheckError(
                 f"{label}({member}): private symbol {sym} is only allowed in the Windows layer"
             )
-        for member, sym in hits:
-            entries = prov_map.get(member)
-            if (not isinstance(entries, list) or not entries
-                    or any(not isinstance(e, dict) or (e.get("origin"), e.get("rel")) not in allowed_wl for e in entries)):
+        for m_idx, member, sym in hits:
+            if m_idx < 0 or m_idx >= len(prov_list):
+                raise LinkCheckError(
+                    f"{label}({member}): private symbol {sym} is only allowed in the Windows layer"
+                )
+            entry = prov_list[m_idx]
+            if (not isinstance(entry, dict)
+                    or entry.get("name") != member
+                    or (entry.get("origin"), entry.get("rel")) not in allowed_wl):
                 raise LinkCheckError(
                     f"{label}({member}): private symbol {sym} is only allowed in the Windows layer"
                 )
@@ -716,7 +762,7 @@ def _check_private_symbols_for_staged(nm_path, staged_path, label, rec, allowed_
     origin = rec.get("source_origin")
     rel = rec.get("source_rel")
     if (origin, rel) not in allowed_wl:
-        _, sym = hits[0]
+        _, _, sym = hits[0]
         raise LinkCheckError(
             f"{label}: private symbol {sym} is only allowed in the Windows layer"
         )
@@ -756,22 +802,33 @@ def _handle_ar(cmd, args, cwd):
         with _FileLock(lock_path):
             by_real = _load_receipts(args.objects_dir, args.build_dir)
             archive_rel_before, abs_archive_before = _real_rel_in_build(archive_arg, args.build_dir, cwd)
-            member_provenance = {}
-            if abs_archive_before.is_file() and archive_rel_before in by_real:
-                prev_prov = by_real[archive_rel_before].get("member_provenance")
-                if isinstance(prev_prov, dict):
-                    for k, v in prev_prov.items():
-                        if isinstance(v, list):
-                            member_provenance[k] = list(v)
+            member_provenance = []
+            if abs_archive_before.is_file():
+                prev_rec = _verify_recorded_in_place(archive_arg, by_real, args.build_dir, cwd)
+                prev_prov = prev_rec.get("member_provenance")
+                if not isinstance(prev_prov, list):
+                    raise LinkCheckError(f"{archive_arg}: existing archive receipt is missing ordered member provenance")
+                member_provenance = [dict(e) for e in prev_prov if isinstance(e, dict)]
             staged_members = []
             member_logical = []
+            replace_mode = "r" in op
             for idx, member in enumerate(member_args):
                 staged, rec = _stage_verified_input(member, by_real, args.build_dir, cwd, stage_dir, idx)
                 _check_private_symbols_for_staged(nm_path, staged, member, rec, allowed_wl)
                 staged_members.append(str(staged))
                 member_logical.append(rec["path"])
-                prov_entry = {"origin": rec.get("source_origin"), "rel": rec.get("source_rel")}
-                member_provenance.setdefault(staged.name, []).append(prov_entry)
+                prov_entry = {"name": staged.name, "origin": rec.get("source_origin"), "rel": rec.get("source_rel")}
+                if replace_mode:
+                    replaced = False
+                    for pos, cur_e in enumerate(member_provenance):
+                        if cur_e.get("name") == staged.name:
+                            member_provenance[pos] = prov_entry
+                            replaced = True
+                            break
+                    if not replaced:
+                        member_provenance.append(prov_entry)
+                else:
+                    member_provenance.append(prov_entry)
 
             res = _run_with_optional_rsp(cmd[0], [op, archive_arg, *extra_flags, *staged_members], stage_dir)
             if res.returncode != 0:
@@ -816,7 +873,7 @@ def _handle_ranlib(cmd, args, cwd):
         real_rel, abs_archive = _real_rel_in_build(archive_arg, args.build_dir, cwd)
         _check_not_thin_archive(abs_archive, archive_arg)
         extra = {}
-        if isinstance(prev_rec.get("member_provenance"), dict):
+        if isinstance(prev_rec.get("member_provenance"), list):
             extra["member_provenance"] = prev_rec["member_provenance"]
         _write_receipt_only(
             args.objects_dir, real_rel, prev_rec["path"], prev_rec["source"], _sha256_file(abs_archive),
@@ -1204,6 +1261,8 @@ def main(argv=None):
         p.add_argument("--source-dir", type=Path)
         p.add_argument("--sdk-dir", type=Path)
         p.add_argument("--runtimes-dir", type=Path)
+        if name == "compile":
+            p.add_argument("--receipt-version", default="1")
         if name == "link":
             p.add_argument("--nm", type=Path)
 
