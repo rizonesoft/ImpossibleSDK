@@ -37,7 +37,7 @@ title: "TODO-02 -- The Windows Boundary"
 
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
-| 1 | §1 | Test-only build path for test programs | -- | [ ] |
+| 1 | §1 | Test-only build path for test programs | -- | [x] |
 | 2 | §2 | Opaque `im_window` type | -- | [ ] |
 | 3 | §3 | Callers on the opaque window | §2 | [ ] |
 | 4 | §4 | Test accessors for the window and timer | §1, §2 | [ ] |
@@ -68,13 +68,16 @@ Three test programs must keep the system import libraries: `tests/fixtures/test_
 1. Add `impossible_add_test_program` to `cmake/ImpossibleSDK.cmake`. Done when: it links the system import libraries and writes to `build/test/`.
 2. Move the three programs (`test-host`, `test-dirty`, `forbidden`) onto it in `CMakeLists.txt`. Done when: all three build, `test-host` and `test-dirty` run, and `tests/test_seed.py` still sees `forbidden` rejected.
 
-- [ ] Add `impossible_add_test_program` in `cmake/ImpossibleSDK.cmake` with the system import libraries and the output under `build/test/`. Done when: a target built through it is found only there. Cheaper substitute: an option on `impossible_add_program`. **Corrected 2026-12-01:** outputs land under `${CMAKE_BINARY_DIR}/test` (e.g. `build/linux/test/` or `build/windows/test/`), `impossible_add_test_program` retires any legacy root copy at configure and post-build time, and `impossible_add_program` refuses `UNCHECKED` unconditionally.
-- [ ] Mark the executable as a test build in its PE version resource or a section name set by the function. Done when: `tools/app_build.py` and the package builder refuse a marked executable with a named reason. Cheaper substitute: a naming convention. **Corrected 2026-12-01:** `tools/package.py` is built in `D08 T01 §3`; `§1` emits a `.imtest` PE section and enforces refusal in `tools/check_imports.py` (default shipping mode) and `tools/app_build.py` (after both local and pinned-SDK branches), while `D08 T01 §3` owns the `tools/package.py` refusal of a tier-valid marked `test-host.exe`.
-- [ ] Build `test-host`, `test-dirty` and `forbidden` through it in `CMakeLists.txt`. Done when: all three build, run and are rejected or accepted as before. Cheaper substitute: a flag that disables the later rules for every target. **Corrected 2026-12-01:** all three build under `build/<host>/test/`; `test-host` and `test-dirty` run in `tests/test_ui.py` from `BUILD / "test"`, while `forbidden` (whose `main` opens a modal `MessageBoxW`) is inspected by `tools/check_imports.py` without launching it.
-- [ ] Add a test in `tests/test_seed.py` that a marked executable never reaches packaging. Done when: the packaging refusal is asserted and fails if the marker is removed. Cheaper substitute: reading the CMake file. **Corrected 2026-12-01:** `§1` verifies `tools/app_build.py` CLI refusal (on both `--any-sdk` and pinned-SDK builds) and `tools/check_imports.py` CLI/helper refusal (failing when `.imtest` is removed); `D08 T01 §3` verifies `tools/package.py` refuses a tier-valid marked `test-host.exe` and writes no package.
-- [ ] Commit: `cmake: a test-only build path that cannot ship`
+- [x] Add `impossible_add_test_program` in `cmake/ImpossibleSDK.cmake` with the system import libraries and the output under `build/test/`. Done when: a target built through it is found only there. Cheaper substitute: an option on `impossible_add_program`. **Corrected 2026-12-01:** outputs land under `${CMAKE_BINARY_DIR}/test` (e.g. `build/linux/test/` or `build/windows/test/`), `impossible_add_test_program` retires any legacy root copy at configure and post-build time, and `impossible_add_program` refuses `UNCHECKED` unconditionally.
+- [x] Mark the executable as a test build in its PE version resource or a section name set by the function. Done when: `tools/app_build.py` and the package builder refuse a marked executable with a named reason. Cheaper substitute: a naming convention. **Corrected 2026-12-01:** `tools/package.py` is built in `D08 T01 §3`; `§1` emits a `.imtest` PE section and enforces refusal in `tools/check_imports.py` (default shipping mode) and `tools/app_build.py` (after both local and pinned-SDK branches), while `D08 T01 §3` owns the `tools/package.py` refusal of a tier-valid marked `test-host.exe`.
+- [x] Build `test-host`, `test-dirty` and `forbidden` through it in `CMakeLists.txt`. Done when: all three build, run and are rejected or accepted as before. Cheaper substitute: a flag that disables the later rules for every target. **Corrected 2026-12-01:** all three build under `build/<host>/test/`; `test-host` and `test-dirty` run in `tests/test_ui.py` from `BUILD / "test"`, while `forbidden` (whose `main` opens a modal `MessageBoxW`) is inspected by `tools/check_imports.py` without launching it.
+- [x] Add a test in `tests/test_seed.py` that a marked executable never reaches packaging. Done when: the packaging refusal is asserted and fails if the marker is removed. Cheaper substitute: reading the CMake file. **Corrected 2026-12-01:** `§1` verifies `tools/app_build.py` CLI refusal (on both `--any-sdk` and pinned-SDK builds) and `tools/check_imports.py` CLI/helper refusal (failing when `.imtest` is removed); `D08 T01 §3` verifies `tools/package.py` refuses a tier-valid marked `test-host.exe` and writes no package.
+- [x] Commit: `cmake: a test-only build path that cannot ship`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and `tests/test_seed.py` fails when the marker is not written.
+
+> **Verified:** 2026-12-01 | §1 | 575124a09f90e127c1bf66fcc9fd27320fd5316a
+> **Review:** `docs/reviews/d09-t02-s1.json`
 
 ## 2. Opaque `im_window` type
 
