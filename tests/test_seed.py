@@ -451,60 +451,16 @@ class TiersReader(unittest.TestCase):
                         tainted_vars.add(v)
         return unsafe_macros, tainted_vars
 
-    @classmethod
-    def _extract_declared_ids(cls, tokens, unsafe_macros):
-        """Collect identifiers explicitly declared as typedefs, parameters, or local/static variables in this C unit."""
-        base_types = {
-            "void", "bool", "char", "short", "int", "long", "unsigned", "signed", "size_t",
-            "HMODULE", "HANDLE", "HWND", "DWORD", "HRESULT", "BOOL", "UINT", "WPARAM", "LPARAM",
-        }
-        keywords = base_types | {
-            "if", "else", "while", "for", "do", "switch", "case", "default", "break", "continue",
-            "return", "goto", "struct", "union", "enum", "typedef", "static", "const", "volatile",
-            "extern", "inline", "sizeof", "NULL", "true", "false",
-        }
-        declared = set()
-        n = len(tokens)
-        # Pass 1: typedef names (both `typedef ... Name;` and `typedef Ret (CC *Name)(...);`).
-        i = 0
-        while i < n:
-            if tokens[i] == ("ID", "typedef"):
-                j = i + 1
-                fn_ptr_name = None
-                last_id = None
-                while j < n and tokens[j] != ("PUNCT", ";"):
-                    if (
-                        tokens[j] == ("OP", "*")
-                        and j + 2 < n
-                        and tokens[j + 1][0] == "ID"
-                        and tokens[j + 2] == ("PUNCT", ")")
-                    ):
-                        fn_ptr_name = tokens[j + 1][1]
-                    elif tokens[j][0] == "ID":
-                        last_id = tokens[j][1]
-                    j += 1
-                chosen = fn_ptr_name or last_id
-                if chosen and chosen not in keywords and chosen not in unsafe_macros:
-                    declared.add(chosen)
-                i = j + 1
-            else:
-                i += 1
-        # Pass 2: variable and parameter declarations (`<type> [*]* <name> [=|,|;|)]`).
-        known_types = base_types | declared
-        for idx in range(1, n):
-            if tokens[idx][0] != "ID":
-                continue
-            name = tokens[idx][1]
-            if name in keywords or name in unsafe_macros:
-                continue
-            if idx + 1 >= n or tokens[idx + 1] not in {("OP", "="), ("PUNCT", ";"), ("PUNCT", ","), ("PUNCT", ")")}:
-                continue
-            prev = idx - 1
-            while prev >= 0 and tokens[prev] in {("OP", "*"), ("ID", "const"), ("ID", "volatile")}:
-                prev -= 1
-            if prev >= 0 and tokens[prev][0] == "ID" and tokens[prev][1] in known_types:
-                declared.add(name)
-        return declared
+    _BASE_TYPES = frozenset({
+        "void", "bool", "char", "short", "int", "long", "unsigned", "signed", "size_t",
+        "HMODULE", "HANDLE", "HWND", "DWORD", "HRESULT", "BOOL", "UINT", "WPARAM", "LPARAM",
+    })
+    _SAFE_KEYWORDS = _BASE_TYPES | frozenset({
+        "if", "else", "while", "const", "static", "volatile", "struct", "typedef", "NULL", "true", "false",
+    })
+    _ALL_KEYWORDS = _SAFE_KEYWORDS | frozenset({
+        "for", "do", "switch", "case", "default", "break", "continue", "return", "goto", "union", "enum", "extern", "inline", "sizeof",
+    })
 
     @classmethod
     def _scan_runtime_lookups(cls, source, filename="<src>"):
@@ -512,11 +468,50 @@ class TiersReader(unittest.TestCase):
         LOAD_FNS = {"LoadLibraryW", "LoadLibraryA", "LoadLibraryExW", "LoadLibraryExA"}
         unsafe_macros, macro_tainted_vars = cls._extract_unsafe_macros(source)
         tokens = cls._tokenize_c(source)
-        declared_ids = cls._extract_declared_ids(tokens, unsafe_macros)
         scopes = [{}]
+        decl_scopes = [set()]
+        declared_types = set(cls._BASE_TYPES)
         loaded_dlls = []
         pairs = []
         paren_owners = []
+
+        def is_declared(name):
+            return name in declared_types or any(name in frame for frame in decl_scopes)
+
+        def collect_param_names(open_brace_idx):
+            """If tokens[:open_brace_idx] ends with a parameter list `(...)`, return declared parameter names."""
+            if open_brace_idx < 2 or tokens[open_brace_idx - 1] != ("PUNCT", ")"):
+                return set()
+            depth = 0
+            k = open_brace_idx - 1
+            while k >= 0:
+                if tokens[k] == ("PUNCT", ")"):
+                    depth += 1
+                elif tokens[k] == ("PUNCT", "("):
+                    depth -= 1
+                    if depth == 0:
+                        break
+                k -= 1
+            else:
+                return set()
+            # Parameter list of a function definition is preceded by the function name (not a control keyword).
+            if k == 0 or tokens[k - 1][0] != "ID" or tokens[k - 1][1] in cls._ALL_KEYWORDS:
+                return set()
+            params = set()
+            for idx in range(k + 1, open_brace_idx - 1):
+                if tokens[idx][0] != "ID":
+                    continue
+                name = tokens[idx][1]
+                if name in cls._ALL_KEYWORDS or name in unsafe_macros:
+                    continue
+                if tokens[idx + 1] not in {("PUNCT", ","), ("PUNCT", ")")}:
+                    continue
+                prev = idx - 1
+                while prev > k and tokens[prev] in {("OP", "*"), ("ID", "const"), ("ID", "volatile")}:
+                    prev -= 1
+                if prev > k and tokens[prev][0] == "ID" and tokens[prev][1] in declared_types:
+                    params.add(name)
+            return params
 
         def lookup_handle(name):
             for frame in reversed(scopes):
@@ -582,10 +577,12 @@ class TiersReader(unittest.TestCase):
             kind, val = tokens[i]
             if (kind, val) == ("PUNCT", "{"):
                 scopes.append({})
+                decl_scopes.append(collect_param_names(i))
                 i += 1
             elif (kind, val) == ("PUNCT", "}"):
                 if len(scopes) > 1:
                     scopes.pop()
+                    decl_scopes.pop()
                 i += 1
             elif (kind, val) == ("PUNCT", "("):
                 owner = tokens[i - 1][1] if i > 0 and tokens[i - 1][0] == "ID" else None
@@ -694,7 +691,41 @@ class TiersReader(unittest.TestCase):
                     if not is_decl_load:
                         invalidate_handle(lhs_var)
                 i += 1
+            elif (kind, val) == ("ID", "typedef"):
+                # Record typedef name into file-scoped declared_types.
+                j = i + 1
+                fn_ptr_name = None
+                last_id = None
+                while j < n and tokens[j] != ("PUNCT", ";"):
+                    if (
+                        tokens[j] == ("OP", "*")
+                        and j + 2 < n
+                        and tokens[j + 1][0] == "ID"
+                        and tokens[j + 2] == ("PUNCT", ")")
+                    ):
+                        fn_ptr_name = tokens[j + 1][1]
+                    elif tokens[j][0] == "ID":
+                        last_id = tokens[j][1]
+                    j += 1
+                chosen = fn_ptr_name or last_id
+                if chosen and chosen not in cls._ALL_KEYWORDS and chosen not in unsafe_macros:
+                    declared_types.add(chosen)
+                i = j + 1
             else:
+                # Record in-scope local/static variable declarations (`<type> [*]* <name> [=|,|;]`) in current block scope.
+                if (
+                    kind == "ID"
+                    and val not in cls._ALL_KEYWORDS
+                    and val not in unsafe_macros
+                    and not paren_owners
+                    and i + 1 < n
+                    and tokens[i + 1] in {("OP", "="), ("PUNCT", ";"), ("PUNCT", ",")}
+                ):
+                    prev = i - 1
+                    while prev >= 0 and tokens[prev] in {("OP", "*"), ("ID", "const"), ("ID", "volatile")}:
+                        prev -= 1
+                    if prev >= 0 and tokens[prev][0] == "ID" and tokens[prev][1] in declared_types:
+                        decl_scopes[-1].add(val)
                 # Invoking any non-constant #define macro while handles are live cannot be proven non-mutating.
                 if kind == "ID" and val in unsafe_macros:
                     # Skip the macro's own name token in `#define NAME ...`.
@@ -707,11 +738,10 @@ class TiersReader(unittest.TestCase):
                         invalidate_handle(val)
                 # Treat any unresolved identifier while a handle is live (even inside `if (MODULE_READY)`) as a
                 # potential header-defined macro that could mutate live handles; allow only C keywords, identifiers
-                # explicitly declared in this translation unit, or call heads (which invalidate on closing `)`).
+                # explicitly declared in an enclosing scope, or call heads (which invalidate on closing `)`).
                 elif kind == "ID" and any(v is not None for frame in scopes for v in frame.values()):
-                    safe_keywords = {"if", "else", "void", "const", "static", "int", "bool", "HMODULE", "NULL", "true", "false"}
                     is_call_head = i + 1 < n and tokens[i + 1] == ("PUNCT", "(")
-                    if val not in safe_keywords and val not in declared_ids and not is_call_head:
+                    if val not in cls._SAFE_KEYWORDS and not is_declared(val) and not is_call_head:
                         invalidate_all_handles()
                 i += 1
         return loaded_dlls, pairs
@@ -984,10 +1014,17 @@ class TiersReader(unittest.TestCase):
                 'void f(void) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); if (MODULE_READY) (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
                 "header_cond_expr_macro.c",
             )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                'void f1(int READY) { (void)READY; }\n'
+                '#include "module_helpers.h"\n'
+                'void f2(void) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); if (READY) (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "out_of_scope_param_macro.c",
+            )
 
-        # Positive checkpoint: logical && with a valid handle does not false-positive as address-of.
+        # Positive checkpoint: ordinary C declarations (unsigned, DWORD) and logical && with a valid handle pass.
         and_loaded, and_pairs = self._scan_runtime_lookups(
-            'void f(int enabled) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); int ok = enabled && h; if (ok) (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+            'void f(int enabled) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); unsigned flags = 0; DWORD mask = 0; int ok = enabled && h; if (ok || flags || mask) (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
             "logical_and.c",
         )
         self.assertEqual(and_loaded, ["dwmapi.dll"])
