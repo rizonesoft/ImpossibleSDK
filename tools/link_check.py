@@ -34,18 +34,19 @@ _DRIVER_EXACT_FLAGS = frozenset({
     "-flto", "-fno-lto", "-flto=thin", "-flto=full",
     "-pipe", "-Qunused-arguments", "-pthread", "-rdynamic", "-pie", "-no-pie", "-shared",
     "-Wall", "-Wextra", "-Werror", "-Wpedantic",
+    "-ffreestanding", "-fno-builtin", "-fno-stack-protector", "-ffunction-sections",
+    "-fdata-sections", "-fexceptions", "-fno-exceptions", "-frtti", "-fno-rtti",
+    "-femulated-tls", "-fomit-frame-pointer", "-fstrict-aliasing", "-fwrapv",
+    "-fPIC", "-fPIE", "-fno-PIC", "-fno-PIE", "-fstack-protector",
+    "-fmerge-all-constants", "-fident", "-funsigned-char", "-fsigned-char",
+    "-fshort-wchar", "-fcolor-diagnostics",
+    "-mno-incremental-linker-compatible", "-mno-mmx", "-mno-sse", "-mno-sse2", "-mno-80387",
+    "-fuse-ld=lld",
 })
 _DRIVER_PREFIX_FLAGS = (
-    "-D", "-U", "-std=", "-target=", "--target=", "-Wno-", "-Werror=",
-    "-fuse-ld=lld",
+    "-D", "-U", "-std=", "-target=", "--target=",
     "-ffile-prefix-map=", "-fdebug-prefix-map=", "-fmacro-prefix-map=",
-    "-fvisibility=", "-fdiagnostics-", "-fcolor-diagnostics",
-    "-ffreestanding", "-fno-", "-ffunction-sections", "-fdata-sections",
-    "-fexceptions", "-frtti", "-femulated-tls", "-fomit-frame-pointer",
-    "-fstrict-aliasing", "-fwrapv", "-fPIC", "-fPIE", "-fstack-protector",
-    "-fmerge-all-constants", "-fident", "-funsigned-char", "-fsigned-char",
-    "-fshort-wchar",
-    "-mno-", "-march=", "-mtune=", "-mcpu=", "-msse", "-mavx",
+    "-fvisibility=", "-march=", "-mtune=", "-mcpu=",
     "-mstack-alignment=", "-mpreferred-stack-boundary=",
 )
 _LINKER_VALUE_FLAGS = frozenset({
@@ -440,11 +441,24 @@ def _write_receipt_only(objects_dir, real_rel, logical_path, source, sha256_hex)
     _atomic_write_text(_receipt_path(objects_dir, real_rel), json.dumps(rec, sort_keys=True) + "\n")
 
 
-def _record_entry_and_publish(objects_dir, db_path, build_dir, real_rel, logical_path, source, sha256_hex):
+def _upsert_manifest_entry(objects_dir, db_path, build_dir, real_rel, logical_path, source, sha256_hex):
+    """Write receipt and update objects.json in O(1) file reads (without rescanning all receipts)."""
     lock_path = Path(build_dir) / ".objects.lock"
     with _FileLock(lock_path):
         _write_receipt_only(objects_dir, real_rel, logical_path, source, sha256_hex)
-        _publish_manifest_locked(objects_dir, db_path, build_dir)
+        entries_by_path = {}
+        db_file = Path(db_path)
+        if db_file.is_file():
+            try:
+                existing = json.loads(db_file.read_text(encoding="utf-8")).get("objects", [])
+                for item in existing:
+                    if isinstance(item, dict) and isinstance(item.get("path"), str):
+                        entries_by_path[item["path"]] = item
+            except (OSError, ValueError):
+                entries_by_path = {}
+        entries_by_path[logical_path] = {"path": logical_path, "source": source, "sha256": sha256_hex}
+        entries = [entries_by_path[k] for k in sorted(entries_by_path)]
+        _atomic_write_text(db_file, json.dumps({"objects": entries}, indent=2) + "\n")
 
 
 def _extract_compile_io(cmd, cwd):
@@ -610,30 +624,30 @@ def _handle_ar(cmd, args, cwd):
 
     lock_path = Path(args.build_dir) / ".objects.lock"
     with tempfile.TemporaryDirectory(prefix=".ar-stage-", dir=args.build_dir) as stage_dir:
-        staged_members = []
-        member_logical = []
         with _FileLock(lock_path):
             by_real = _load_receipts(args.objects_dir, args.build_dir)
+            staged_members = []
+            member_logical = []
             for idx, member in enumerate(member_args):
                 staged, rec = _stage_verified_input(member, by_real, args.build_dir, cwd, stage_dir, idx)
                 staged_members.append(str(staged))
                 member_logical.append(rec["path"])
 
-        res = _run_with_optional_rsp(cmd[0], [op, archive_arg, *extra_flags, *staged_members], stage_dir)
-        if res.returncode != 0:
-            return res.returncode
+            res = _run_with_optional_rsp(cmd[0], [op, archive_arg, *extra_flags, *staged_members], stage_dir)
+            if res.returncode != 0:
+                return res.returncode
 
-    real_rel, abs_archive = _real_rel_in_build(archive_arg, args.build_dir, cwd)
-    if real_rel is None:
-        raise LinkCheckError(f"{archive_arg}: archive output lies outside build directory")
-    _check_not_thin_archive(abs_archive, archive_arg)
-    logical_path = _normalize_logical_rel(
-        real_rel, source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir
-    )
-    _record_entry_and_publish(
-        args.objects_dir, args.db, args.build_dir, real_rel, logical_path,
-        sorted(member_logical), _sha256_file(abs_archive),
-    )
+            real_rel, abs_archive = _real_rel_in_build(archive_arg, args.build_dir, cwd)
+            if real_rel is None:
+                raise LinkCheckError(f"{archive_arg}: archive output lies outside build directory")
+            _check_not_thin_archive(abs_archive, archive_arg)
+            logical_path = _normalize_logical_rel(
+                real_rel, source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir
+            )
+            _write_receipt_only(
+                args.objects_dir, real_rel, logical_path, sorted(member_logical), _sha256_file(abs_archive)
+            )
+            _publish_manifest_locked(args.objects_dir, args.db, args.build_dir)
     return 0
 
 
@@ -802,9 +816,18 @@ def _cmd_compile(args, cmd):
         src_path, cwd=cwd, build_dir=args.build_dir,
         source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir,
     )
-    # Lock-free O(1) receipt write; objects.json is published at archive/link/publish boundaries.
-    _write_receipt_only(args.objects_dir, real_rel, logical_path, norm_src, _sha256_file(abs_out))
+    # O(1) receipt + manifest upsert so single-object Ninja builds also keep objects.json current.
+    _upsert_manifest_entry(
+        args.objects_dir, args.db, args.build_dir, real_rel, logical_path, norm_src, _sha256_file(abs_out)
+    )
     return 0
+
+
+def _record_entry_and_publish(objects_dir, db_path, build_dir, real_rel, logical_path, source, sha256_hex):
+    lock_path = Path(build_dir) / ".objects.lock"
+    with _FileLock(lock_path):
+        _write_receipt_only(objects_dir, real_rel, logical_path, source, sha256_hex)
+        _publish_manifest_locked(objects_dir, db_path, build_dir)
 
 
 def _cmd_record_generated(args):
@@ -827,6 +850,50 @@ def _cmd_publish(args):
     lock_path = Path(args.build_dir) / ".objects.lock"
     with _FileLock(lock_path):
         _publish_manifest_locked(args.objects_dir, args.db, args.build_dir)
+    return 0
+
+
+def _verify_ninja_link_rule(build_dir, target_name):
+    """Fail closed before the linker starts if the generated Ninja rule for target_name lacks link_check."""
+    rules_file = Path(build_dir) / "CMakeFiles" / "rules.ninja"
+    if not rules_file.is_file():
+        return
+    try:
+        lines = rules_file.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError as err:
+        raise LinkCheckError(f"{target_name}: could not read CMakeFiles/rules.ninja ({err})") from err
+    rule_pat = re.compile(rf"^rule\s+[A-Z0-9_]+_EXECUTABLE_LINKER__{re.escape(target_name)}(?:_|\s|$)")
+    found_rule = False
+    in_rule = False
+    for line in lines:
+        if line.startswith("rule "):
+            in_rule = bool(rule_pat.match(line))
+            if in_rule:
+                found_rule = True
+            continue
+        if in_rule and line.lstrip().startswith("command ="):
+            if "link_check.py" not in line or " link " not in line:
+                raise LinkCheckError(
+                    f"{target_name}: shipping link rule in CMakeFiles/rules.ninja was overridden to bypass link_check"
+                )
+            return
+    if not found_rule:
+        raise LinkCheckError(f"{target_name}: could not find executable link rule in CMakeFiles/rules.ninja")
+
+
+def _cmd_prepare_link(args):
+    cwd = os.getcwd()
+    real_rel, _ = _real_rel_in_build(args.output, args.build_dir, cwd)
+    if real_rel is None:
+        raise LinkCheckError(f"{args.output}: shipping executable lies outside build directory")
+    vpath = _link_verified_path(args.objects_dir, real_rel)
+    if vpath.is_file():
+        try:
+            vpath.unlink()
+        except OSError as err:
+            raise LinkCheckError(f"{args.output}: could not clear previous link receipt ({err})") from err
+    if args.target:
+        _verify_ninja_link_rule(args.build_dir, args.target)
     return 0
 
 
@@ -854,7 +921,9 @@ def _cmd_link(args, cmd):
     cwd = os.getcwd()
     exe_name = Path(cmd[0]).name.lower()
     if exe_name in ("cmake", "cmake.exe") and len(cmd) >= 3 and cmd[1] == "-E" and cmd[2] in ("rm", "remove", "remove_directory"):
-        return subprocess.run(cmd, check=False).returncode
+        lock_path = Path(args.build_dir) / ".objects.lock"
+        with _FileLock(lock_path):
+            return subprocess.run(cmd, check=False).returncode
     if "llvm-ar" in exe_name or exe_name in ("ar", "ar.exe"):
         return _handle_ar(cmd, args, cwd)
     if "ranlib" in exe_name:
@@ -948,6 +1017,12 @@ def main(argv=None):
     pp.add_argument("--db", type=Path, required=True)
     pp.add_argument("--build-dir", type=Path, required=True)
 
+    pl = sub.add_parser("prepare-link")
+    pl.add_argument("--objects-dir", type=Path, required=True)
+    pl.add_argument("--build-dir", type=Path, required=True)
+    pl.add_argument("--output", type=Path, required=True)
+    pl.add_argument("--target", required=True)
+
     pv = sub.add_parser("verify-link")
     pv.add_argument("--objects-dir", type=Path, required=True)
     pv.add_argument("--build-dir", type=Path, required=True)
@@ -961,6 +1036,8 @@ def main(argv=None):
             return _cmd_record_generated(args)
         if args.mode == "publish":
             return _cmd_publish(args)
+        if args.mode == "prepare-link":
+            return _cmd_prepare_link(args)
         if args.mode == "verify-link":
             return _cmd_verify_link(args)
         if args.mode == "link":

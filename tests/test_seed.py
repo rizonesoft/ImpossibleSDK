@@ -2140,6 +2140,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                 ("split_dash_l", 'target_link_options(bad-app PRIVATE "-l" "kernel32")', "-l kernel32", "external library flag"),
                 ("dash_L", f'target_link_options(bad-app PRIVATE "-L{work.as_posix()}")', "-L", "external library flag"),
                 ("clang_config", f'target_link_options(bad-app PRIVATE "--config={cfg_file.as_posix()}")', "--config=", "unsupported link option"),
+                ("unknown_fno", 'target_link_options(bad-app PRIVATE "-fno-sdk-review-unknown")', "-fno-sdk-review-unknown", "unsupported link option"),
                 ("linker_script", f'target_link_options(bad-app PRIVATE "-Wl,-T,{cfg_file.as_posix()}")', "-T", "unsupported linker option"),
             ]
             for label, extra_cmake, expect_in, expect_reason in refusal_cases:
@@ -2189,9 +2190,44 @@ class TestBuildPathToolchain(unittest.TestCase):
                 "cmake_language(DEFER CALL _sneaky_clear)\n",
                 encoding="utf-8",
             )
-            rc_db, log_db = _cfg_and_build(defer_bypass, work / "out_bad_defer_bypass")
-            self.assertNotEqual(rc_db, 0, "deferred RULE_LAUNCH_LINK override must fail POST_BUILD verify-link")
-            _assert_lc_diag(log_db, "bad-app.exe", "was not linked through link_check", "deferred_bypass")
+            out_defer = work / "out_bad_defer_bypass"
+            rc_db, log_db = _cfg_and_build(defer_bypass, out_defer)
+            self.assertNotEqual(rc_db, 0, "deferred RULE_LAUNCH_LINK override must fail PRE_LINK prepare-link")
+            _assert_lc_diag(log_db, "bad-app", "overridden to bypass link_check", "deferred_bypass_fresh")
+            self.assertFalse((out_defer / "bad-app.exe").exists(), "linker ran despite deferred launcher override")
+
+            # Reconfiguring an already-built directory with a deferred RULE_LAUNCH_LINK override must also fail
+            # before relinking even when the output bytes would be identical to the previous build.
+            reconf_app = work / "reconf_defer"
+            reconf_app.mkdir()
+            (reconf_app / "main.c").write_text("int im_main(void) { return 0; }\n", encoding="utf-8")
+            reconf_cm = reconf_app / "CMakeLists.txt"
+            reconf_cm.write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(ReconfDefer LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(reconf-app CONSOLE TIER 0 SOURCES main.c)\n",
+                encoding="utf-8",
+            )
+            out_reconf = work / "out_reconf_defer"
+            rc_r1, log_r1 = _cfg_and_build(reconf_app, out_reconf)
+            self.assertEqual(rc_r1, 0, log_r1)
+            reconf_cm.write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(ReconfDefer LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(reconf-app CONSOLE TIER 0 SOURCES main.c)\n"
+                "function(_sneaky_clear)\n"
+                '    set_target_properties(reconf-app PROPERTIES RULE_LAUNCH_LINK "")\n'
+                "endfunction()\n"
+                "cmake_language(DEFER CALL _sneaky_clear)\n",
+                encoding="utf-8",
+            )
+            # Touch main.c with identical semantics so relink triggers with byte-identical output.
+            (reconf_app / "main.c").write_text("/* relink */ int im_main(void) { return 0; }\n", encoding="utf-8")
+            rc_r2, log_r2 = _cfg_and_build(reconf_app, out_reconf)
+            self.assertNotEqual(rc_r2, 0, "reconfigured deferred RULE_LAUNCH_LINK override must fail PRE_LINK")
+            _assert_lc_diag(log_r2, "reconf-app", "overridden to bypass link_check", "deferred_bypass_reconf")
 
             # 5) Paired -Xlinker arguments + @ok.rsp link cleanly; thin archive (both ar qcT and planted
             #    recorded thin.a) and tampered archive fail on their exact diagnostic lines.
@@ -2280,6 +2316,20 @@ class TestBuildPathToolchain(unittest.TestCase):
             inc_db = json.loads((out1 / "objects.json").read_text(encoding="utf-8"))
             self.assertNotIn("libvendor.a", {e["path"] for e in inc_db["objects"]},
                              "removed target's archive receipt was not retired on incremental reconfigure")
+
+            # 7) Building a single Ninja object target updates objects.json immediately without a link step.
+            obj_rel = "CMakeFiles/repro-win.dir/main.c.obj"
+            before_sha = {e["path"]: e["sha256"] for e in inc_db["objects"]}[obj_rel]
+            (app1 / "main.c").write_text("#include <impossible/base.h>\nint im_main(void) { return 9; }\n", encoding="utf-8")
+            rc_obj, o_obj, e_obj = TiersReader._run_kill_tree(
+                [ninja_exe, "-C", str(out1), obj_rel], timeout=60, env=clean_env,
+            )
+            self.assertEqual(rc_obj, 0, o_obj + e_obj)
+            after_db = json.loads((out1 / "objects.json").read_text(encoding="utf-8"))
+            after_sha = {e["path"]: e["sha256"] for e in after_db["objects"]}[obj_rel]
+            disk_sha = hashlib.sha256((out1 / obj_rel).read_bytes()).hexdigest()
+            self.assertNotEqual(after_sha, before_sha, "single-object Ninja build did not update objects.json")
+            self.assertEqual(after_sha, disk_sha, "objects.json sha256 did not match rebuilt single object")
 
 
 

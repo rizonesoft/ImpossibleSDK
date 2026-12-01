@@ -432,6 +432,12 @@ function(_impossible_configure_program name is_test)
                 --build-dir "${CMAKE_BINARY_DIR}")
     else()
         set_property(GLOBAL APPEND PROPERTY IMPOSSIBLE_SHIPPING_TARGETS "${name}")
+        add_custom_command(TARGET ${name} PRE_LINK VERBATIM
+            COMMAND Python3::Interpreter -B "${IMPOSSIBLE_SDK_DIR}/tools/link_check.py" prepare-link
+                --objects-dir "${_im_objects_dir}"
+                --build-dir "${CMAKE_BINARY_DIR}"
+                --output "$<TARGET_FILE:${name}>"
+                --target "${name}")
         add_custom_command(TARGET ${name} POST_BUILD VERBATIM
             COMMAND Python3::Interpreter -B "${IMPOSSIBLE_SDK_DIR}/tools/link_check.py" verify-link
                 --objects-dir "${_im_objects_dir}"
