@@ -3302,6 +3302,7 @@ class CxxPart(unittest.TestCase):
             shutil.copytree(ROOT / "parts", fake / "parts")
             shutil.copytree(ROOT / "ui", fake / "ui")
             shutil.copytree(ROOT / "include", fake / "include")
+            shutil.copytree(ROOT / "src", fake / "src")
             shutil.copytree(ROOT / "licenses", fake / "licenses")
             shutil.copytree(ROOT / "abi", fake / "abi")
             # Symlink or copy tools/ and toolchain.json only if needed; check_parts uses manifest only.
@@ -3349,10 +3350,12 @@ class CxxExceptionsTlsRtti(unittest.TestCase):
     """D09 T01 §6: SEH .pdata/.xdata exceptions, cross-part RTTI, emulated TLS + __cxa_thread_atexit, and native-TLS refusal."""
 
     @staticmethod
-    def _run_kill_tree(cmd, timeout):
+    def _run_kill_tree(cmd, timeout, env=None):
         import errno as _errno
         import signal
         kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
+        if env is not None:
+            kw["env"] = env
         if os.name == "nt":
             kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
         else:
@@ -3567,6 +3570,7 @@ class CxxLifecycle(unittest.TestCase):
                 'COMPILE_OPTIONS "-include;${CMAKE_BINARY_DIR}/generated/im_private.h" '
                 'OBJECT_DEPENDS "${CMAKE_BINARY_DIR}/generated/im_private.h")\n'
                 "add_dependencies(cxx_lifecycle ImpossibleWinImportsGen)\n"
+                'set_target_properties(cxx_lifecycle PROPERTIES RULE_LAUNCH_LINK "")\n'
             )
 
         (proj / "CMakeLists.txt").write_text(
@@ -3808,6 +3812,302 @@ class CxxLifecycle(unittest.TestCase):
                 rc_to, out_to, err_to = run_in_dir(tls_exe, args, d_to)
                 self.assertEqual(rc_to, want_rc, f"tls_only {mode_name} rc={rc_to}: {err_to}{out_to}")
                 self.assertEqual((d_to / "tls_only.log").read_text(encoding="utf-8").strip(), "TLS_ONLY_OK")
+
+
+class PrivateNameBoundary(unittest.TestCase):
+    """D09 T02 §8: private im$ symbols are permitted only in the declared Windows layer."""
+
+    def test_windows_layer_manifest_validation(self):
+        import check_parts
+        import shutil
+        with tempfile.TemporaryDirectory(prefix="wl_check_") as td:
+            fake = Path(td)
+            shutil.copy2(ROOT / "parts.json", fake / "parts.json")
+            shutil.copytree(ROOT / "parts", fake / "parts")
+            shutil.copytree(ROOT / "ui", fake / "ui")
+            shutil.copytree(ROOT / "include", fake / "include")
+            shutil.copytree(ROOT / "src", fake / "src")
+            shutil.copytree(ROOT / "licenses", fake / "licenses")
+            shutil.copytree(ROOT / "abi", fake / "abi")
+            tc_hdr = fake / "build/llvm-runtimes/libcxx/src/include/to_chars_floating_point.h"
+            tc_hdr.parent.mkdir(parents=True, exist_ok=True)
+            tc_hdr.write_text("// stub\n", encoding="utf-8")
+
+            # Production manifest passes.
+            check_parts.check_parts(fake / "parts.json")
+
+            orig = json.loads((fake / "parts.json").read_text(encoding="utf-8"))
+
+            def _expect_err(mut_doc, pattern):
+                (fake / "parts.json").write_text(json.dumps(mut_doc), encoding="utf-8")
+                with self.assertRaisesRegex(check_parts.PartsError, pattern):
+                    check_parts.check_parts(fake / "parts.json")
+
+            # Missing windows_layer when src/ exists.
+            d = dict(orig)
+            d.pop("windows_layer", None)
+            _expect_err(d, "windows_layer.*non-empty list")
+
+            # Empty windows_layer.
+            _expect_err({**orig, "windows_layer": []}, "windows_layer.*non-empty list")
+
+            # Nonexistent file.
+            _expect_err({**orig, "windows_layer": [*orig["windows_layer"], "src/does_not_exist.c"]}, "does not exist")
+
+            # Duplicate entry.
+            _expect_err({**orig, "windows_layer": [*orig["windows_layer"], orig["windows_layer"][0]]}, "duplicate windows_layer")
+
+            # Path traversal.
+            _expect_err({**orig, "windows_layer": ["../outside.c"]}, "normalized relative path|escapes|traversal")
+
+            # Symlink entry (on POSIX).
+            if os.name != "nt":
+                sym = fake / "src" / "sym_start.c"
+                sym.symlink_to(fake / "src" / "start.c")
+                _expect_err({**orig, "windows_layer": [*orig["windows_layer"], "src/sym_start.c"]}, "symlink")
+                sym.unlink()
+
+            # Invalid windows_sources entry in runtime_sources.json caught by check_cxx_needs.
+            (fake / "parts.json").write_text(json.dumps(orig), encoding="utf-8")
+            shutil.copytree(ROOT / "tools", fake / "tools")
+            shutil.copy2(ROOT / "toolchain.json", fake / "toolchain.json")
+            shutil.rmtree(fake / "build/llvm-runtimes")
+            rt_spec = fake / "parts/cxx/runtime_sources.json"
+            rt_doc = json.loads(rt_spec.read_text(encoding="utf-8"))
+            rt_doc["windows_sources"].append("libcxx/src/no_such_win_file.cpp")
+            rt_spec.write_text(json.dumps(rt_doc), encoding="utf-8")
+            with self.assertRaisesRegex(check_parts.PartsError, "windows_sources.*does not exist"):
+                check_parts.check_cxx_needs(fake)
+
+    def test_planted_private_symbol_refused_in_library_object_spoof_and_final_link(self):
+        import bootstrap
+        import shutil
+
+        part = {p["name"]: p for p in bootstrap.components()}
+        exe_suf = ".exe" if os.name == "nt" else ""
+        llvm_home = bootstrap.home(part["llvm-mingw"])
+        cc = llvm_home / "bin" / f"x86_64-w64-mingw32-clang{exe_suf}"
+        nm = llvm_home / "bin" / f"llvm-nm{exe_suf}"
+        cmake_exe = str(bootstrap.home(part["cmake"]) / part["cmake"]["probe"])
+        ninja_exe = str(bootstrap.home(part["ninja"]) / part["ninja"]["probe"])
+        clean_env = {k: v for k, v in os.environ.items()
+                     if k not in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS", "CMAKE_TOOLCHAIN_FILE")}
+
+        def _run_cmd(argv, timeout=180):
+            return CxxExceptionsTlsRtti._run_kill_tree(argv, timeout=timeout, env=clean_env)
+
+        def _cfg_and_build(src_dir, out_dir, sdk_dir=ROOT):
+            rc, o, e = _run_cmd(
+                [cmake_exe, "-S", str(src_dir), "-B", str(out_dir), "-G", "Ninja",
+                 f"-DCMAKE_MAKE_PROGRAM={ninja_exe}",
+                 f"-DCMAKE_TOOLCHAIN_FILE={sdk_dir / 'cmake/toolchain.cmake'}",
+                 f"-DIMPOSSIBLE_LLVM={llvm_home}",
+                 f"-DIMPOSSIBLE_SDK_DIR={sdk_dir}",
+                 f"-DPython3_EXECUTABLE={sys.executable}",
+                 "-DCMAKE_BUILD_TYPE=Release",
+                 "-DCMAKE_C_FLAGS=", "-DCMAKE_CXX_FLAGS=", "-DCMAKE_EXE_LINKER_FLAGS=",
+                 "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG", "-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG"],
+                timeout=180,
+            )
+            if rc != 0:
+                return rc, o + e
+            rc2, o2, e2 = _run_cmd([cmake_exe, "--build", str(out_dir)], timeout=180)
+            return rc2, o + e + o2 + e2
+
+        def _assert_priv_diag(log_text, obj_sub, sym_sub, label):
+            lc_lines = [line for line in log_text.splitlines() if "link_check:" in line]
+            self.assertTrue(
+                any(obj_sub in line and sym_sub in line and "Windows layer" in line for line in lc_lines),
+                f"{label}: expected link_check private-name diagnostic with {obj_sub!r} and {sym_sub!r}, got:\n"
+                + "\n".join(lc_lines) + f"\nfull:\n{log_text}",
+            )
+            self.assertNotIn("ld.lld: error: undefined symbol", log_text, f"{label}: must fail in link_check, not ld.lld")
+
+        with tempfile.TemporaryDirectory(prefix="priv_sym_") as td:
+            work = Path(td)
+
+            # 1) Planted static library compiled against generated/im_private.h fails with private-name diagnostic.
+            lib_app = work / "planted_lib"
+            lib_app.mkdir()
+            (lib_app / "evil.c").write_text(
+                "#include <windows.h>\n"
+                "unsigned long evil_pid(void) { return (unsigned long)GetLastError(); }\n",
+                encoding="utf-8",
+            )
+            (lib_app / "main.c").write_text(
+                "extern unsigned long evil_pid(void);\n"
+                "int im_main(void) { return evil_pid() == 0 ? 0 : 0; }\n",
+                encoding="utf-8",
+            )
+            (lib_app / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(PlantedLib LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "add_library(evil STATIC evil.c)\n"
+                'set_source_files_properties(evil.c PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_BINARY_DIR}/generated/im_private.h" OBJECT_DEPENDS "${CMAKE_BINARY_DIR}/generated/im_private.h")\n'
+                "add_dependencies(evil ImpossibleWinImportsGen)\n"
+                "impossible_add_program(planted-lib CONSOLE TIER 0 SOURCES main.c)\n"
+                "target_link_libraries(planted-lib PRIVATE evil)\n",
+                encoding="utf-8",
+            )
+            rc1, log1 = _cfg_and_build(lib_app, work / "out_lib")
+            self.assertNotEqual(rc1, 0, "planted library referencing im$ must fail")
+            _assert_priv_diag(log1, "evil.c.obj", "im$GetLastError", "planted_lib")
+
+            # 2) Direct planted object + source-root spoofing (app/sdk/src/start.c) fails; trim$helper passes.
+            spoof_app = work / "spoof_app"
+            (spoof_app / "sdk" / "src").mkdir(parents=True)
+            (spoof_app / "sdk" / "src" / "start.c").write_text(
+                "#include <windows.h>\n"
+                "unsigned long spoof_err(void) { return (unsigned long)GetLastError(); }\n",
+                encoding="utf-8",
+            )
+            (spoof_app / "main.c").write_text(
+                "extern unsigned long spoof_err(void);\n"
+                "int im_main(void) { return (int)spoof_err(); }\n",
+                encoding="utf-8",
+            )
+            (spoof_app / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(SpoofApp LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(spoof-app CONSOLE TIER 0 SOURCES main.c sdk/src/start.c)\n"
+                'set_source_files_properties(sdk/src/start.c PROPERTIES COMPILE_OPTIONS "-include;${CMAKE_BINARY_DIR}/generated/im_private.h" OBJECT_DEPENDS "${CMAKE_BINARY_DIR}/generated/im_private.h")\n'
+                "add_dependencies(spoof-app ImpossibleWinImportsGen)\n",
+                encoding="utf-8",
+            )
+            rc2, log2 = _cfg_and_build(spoof_app, work / "out_spoof")
+            self.assertNotEqual(rc2, 0, "app/sdk/src/start.c must NOT inherit SDK Windows-layer exemption")
+            _assert_priv_diag(log2, "start.c.obj", "im$GetLastError", "spoof_sdk_path")
+
+            # Unrelated substring symbol (trim$helper) is NOT rejected as a private name.
+            ok_sub = work / "ok_substr"
+            ok_sub.mkdir()
+            (ok_sub / "helper.c").write_text('int trim_impl(void) __asm__("trim$helper"); int trim_impl(void) { return 0; }\n', encoding="utf-8")
+            (ok_sub / "main.c").write_text('extern int trim_impl(void) __asm__("trim$helper"); int im_main(void) { return trim_impl(); }\n', encoding="utf-8")
+            (ok_sub / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(OkSubstr LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(ok-sub CONSOLE TIER 0 SOURCES main.c helper.c)\n",
+                encoding="utf-8",
+            )
+            rc_sub, log_sub = _cfg_and_build(ok_sub, work / "out_ok_sub")
+            self.assertEqual(rc_sub, 0, f"trim$helper should not be flagged as private im$:\n{log_sub}")
+
+            # 3) Final-link archive check (including unreferenced member) + incremental policy invalidation.
+            mini_sdk = work / "mini_sdk"
+            mini_sdk.mkdir()
+            for dname in ("abi", "cmake", "include", "src", "ui", "parts", "tools", "licenses"):
+                shutil.copytree(ROOT / dname, mini_sdk / dname)
+            shutil.copy2(ROOT / "parts.json", mini_sdk / "parts.json")
+            shutil.copy2(ROOT / "toolchain.json", mini_sdk / "toolchain.json")
+            extra_win = mini_sdk / "src" / "extra_win_probe.c"
+            extra_win.write_text(
+                "#include <windows.h>\n"
+                "unsigned long unreferenced_win_probe(void) { return (unsigned long)GetLastError(); }\n",
+                encoding="utf-8",
+            )
+            parts_doc = json.loads((mini_sdk / "parts.json").read_text(encoding="utf-8"))
+            parts_doc["windows_layer"].append("src/extra_win_probe.c")
+            (mini_sdk / "parts.json").write_text(json.dumps(parts_doc, indent=2) + "\n", encoding="utf-8")
+
+            inc_app = work / "inc_policy"
+            inc_app.mkdir()
+            (inc_app / "clean.c").write_text("int clean_val(void) { return 0; }\n", encoding="utf-8")
+            (inc_app / "main.c").write_text("extern int clean_val(void); int im_main(void) { return clean_val(); }\n", encoding="utf-8")
+            (inc_app / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(IncPolicy LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                f'add_library(mixed_wl STATIC clean.c "{extra_win.as_posix()}")\n'
+                f'set_source_files_properties("{extra_win.as_posix()}" PROPERTIES COMPILE_OPTIONS "-include;${{CMAKE_BINARY_DIR}}/generated/im_private.h" OBJECT_DEPENDS "${{CMAKE_BINARY_DIR}}/generated/im_private.h")\n'
+                "add_dependencies(mixed_wl ImpossibleWinImportsGen)\n"
+                "impossible_add_program(inc-policy CONSOLE TIER 0 SOURCES main.c)\n"
+                "target_link_libraries(inc-policy PRIVATE mixed_wl)\n",
+                encoding="utf-8",
+            )
+            out_inc = work / "out_inc"
+            rc_a, log_a = _cfg_and_build(inc_app, out_inc, sdk_dir=mini_sdk)
+            self.assertEqual(rc_a, 0, f"expected allowed Windows-layer archive build to succeed:\n{log_a}")
+
+            # Withdraw exemption from parts.json and incrementally rebuild WITHOUT touching C sources.
+            parts_doc["windows_layer"].remove("src/extra_win_probe.c")
+            (mini_sdk / "parts.json").write_text(json.dumps(parts_doc, indent=2) + "\n", encoding="utf-8")
+            rc_b, o_b, e_b = _run_cmd([cmake_exe, "--build", str(out_inc)], timeout=180)
+            self.assertNotEqual(rc_b, 0, "withdrawing windows_layer exemption must fail incremental final link")
+            _assert_priv_diag(o_b + e_b, "libmixed_wl.a(extra_win_probe.c.obj)", "im$GetLastError", "final_link_archive")
+
+            # Restore exemption and incrementally rebuild -> succeeds.
+            parts_doc["windows_layer"].append("src/extra_win_probe.c")
+            (mini_sdk / "parts.json").write_text(json.dumps(parts_doc, indent=2) + "\n", encoding="utf-8")
+            rc_c, o_c, e_c = _run_cmd([cmake_exe, "--build", str(out_inc)], timeout=180)
+            self.assertEqual(rc_c, 0, f"restoring windows_layer exemption must succeed:\n{o_c}{e_c}")
+
+            # 4) Custom-suffix COFF object (.foo), missing llvm-nm, and failing llvm-nm all fail closed.
+            import hashlib
+            link_check_py = str(ROOT / "tools" / "link_check.py")
+            custom_obj = out_inc / "custom_evil.foo"
+            evil_src = work / "custom_evil.c"
+            evil_src.write_text('#include <windows.h>\nunsigned long cfn(void){return (unsigned long)GetLastError();}\n', encoding="utf-8")
+            rc_co, o_co, e_co = CxxExceptionsTlsRtti._run_kill_tree(
+                [str(cc), "-c", "-ffreestanding", "-include", str(out_inc / "generated/im_private.h"),
+                 str(evil_src), "-o", str(custom_obj)],
+                timeout=60,
+            )
+            self.assertEqual(rc_co, 0, o_co + e_co)
+            c_sha = hashlib.sha256(custom_obj.read_bytes()).hexdigest()
+            c_key = hashlib.sha256(b"custom_evil.foo").hexdigest()[:24]
+            (out_inc / ".objects" / f"{c_key}.json").write_text(
+                json.dumps({"real_rel": "custom_evil.foo", "path": "custom_evil.foo",
+                            "source": "custom_evil.c", "source_origin": "app", "source_rel": "custom_evil.c",
+                            "sha256": c_sha}),
+                encoding="utf-8",
+            )
+            # Remove build.ninja in a copy or test directly without build.ninja pruning.
+            custom_bdir = work / "custom_bdir"
+            (custom_bdir / ".objects").mkdir(parents=True)
+            shutil.copy2(custom_obj, custom_bdir / "custom_evil.foo")
+            shutil.copy2(out_inc / ".objects" / f"{c_key}.json", custom_bdir / ".objects" / f"{c_key}.json")
+            rc_cf, o_cf, e_cf = CxxExceptionsTlsRtti._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "link",
+                 "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
+                 "--build-dir", str(custom_bdir), "--sdk-dir", str(ROOT), "--nm", str(nm), "--",
+                 str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
+                timeout=60,
+            )
+            self.assertNotEqual(rc_cf, 0)
+            _assert_priv_diag(o_cf + e_cf, "custom_evil.foo", "im$GetLastError", "custom_suffix_obj")
+
+            # Missing llvm-nm fails closed.
+            rc_mn, o_mn, e_mn = CxxExceptionsTlsRtti._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "link",
+                 "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
+                 "--build-dir", str(custom_bdir), "--sdk-dir", str(ROOT),
+                 "--nm", str(work / "no_such_llvm_nm"), "--",
+                 str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
+                timeout=60,
+            )
+            self.assertNotEqual(rc_mn, 0)
+            self.assertIn("llvm-nm not found", o_mn + e_mn)
+
+            # Failing llvm-nm (exits nonzero) fails closed naming the input.
+            bad_nm = work / ("bad_nm.cmd" if os.name == "nt" else "bad_nm.sh")
+            if os.name == "nt":
+                bad_nm.write_text("@exit /b 7\r\n", encoding="utf-8")
+            else:
+                bad_nm.write_text("#!/bin/sh\nexit 7\n", encoding="utf-8")
+                bad_nm.chmod(0o755)
+            rc_fn, o_fn, e_fn = CxxExceptionsTlsRtti._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "link",
+                 "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
+                 "--build-dir", str(custom_bdir), "--sdk-dir", str(ROOT), "--nm", str(bad_nm), "--",
+                 str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
+                timeout=60,
+            )
+            self.assertNotEqual(rc_fn, 0)
+            self.assertIn("custom_evil.foo", o_fn + e_fn)
+            self.assertIn("llvm-nm failed", o_fn + e_fn)
 
 
 if __name__ == "__main__":

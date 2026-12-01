@@ -17,6 +17,7 @@ sys.dont_write_bytecode = True
 
 _LOCK_TIMEOUT_S = 60.0
 _THIN_ARCHIVE_MAGIC = b"!<thin>\n"
+_PRIVATE_SYM_RE = re.compile(r"^(?:__imp_)?_?im\$")
 _VALUE_FLAGS_COMPILE = frozenset({
     "-o", "-I", "-isystem", "-iquote", "-include", "-imacros", "-D", "-U",
     "-MF", "-MT", "-MQ", "-x", "-target", "-arch", "-Xclang", "-mllvm",
@@ -249,25 +250,35 @@ def _normalize_logical_rel(real_rel, *, source_dir=None, sdk_dir=None, runtimes_
     return text
 
 
-def _normalize_source(src_path, *, cwd, build_dir=None, source_dir=None, sdk_dir=None, runtimes_dir=None):
+def _normalize_source_identity(src_path, *, cwd, build_dir=None, source_dir=None, sdk_dir=None, runtimes_dir=None):
+    """Return (display_source, source_origin, source_rel) distinguishing SDK, runtime, build, and app roots."""
     p = (Path(cwd) / src_path).resolve()
     roots = []
     if runtimes_dir:
-        roots.append((Path(runtimes_dir).resolve(), "llvm-runtimes"))
+        roots.append((Path(runtimes_dir).resolve(), "llvm-runtimes", "llvm-runtimes"))
     if sdk_dir:
-        roots.append((Path(sdk_dir).resolve(), "sdk"))
+        roots.append((Path(sdk_dir).resolve(), "sdk", "sdk"))
     if build_dir:
-        roots.append((Path(build_dir).resolve(), "build"))
+        roots.append((Path(build_dir).resolve(), "build", "build"))
     if source_dir:
-        roots.append((Path(source_dir).resolve(), ""))
+        roots.append((Path(source_dir).resolve(), "", "app"))
     roots.sort(key=lambda item: len(str(item[0])), reverse=True)
-    for base, prefix in roots:
+    for base, prefix, origin in roots:
         try:
             rel = p.relative_to(base).as_posix()
-            return f"{prefix}/{rel}" if prefix else rel
+            display = f"{prefix}/{rel}" if prefix else rel
+            return display, origin, rel
         except ValueError:
             continue
-    return p.as_posix()
+    pos = p.as_posix()
+    return pos, "external", pos
+
+
+def _normalize_source(src_path, *, cwd, build_dir=None, source_dir=None, sdk_dir=None, runtimes_dir=None):
+    display, _, _ = _normalize_source_identity(
+        src_path, cwd=cwd, build_dir=build_dir, source_dir=source_dir, sdk_dir=sdk_dir, runtimes_dir=runtimes_dir
+    )
+    return display
 
 
 def _receipt_path(objects_dir, real_rel):
@@ -431,21 +442,23 @@ def _publish_manifest_locked(objects_dir, db_path, build_dir):
     return by_real
 
 
-def _write_receipt_only(objects_dir, real_rel, logical_path, source, sha256_hex):
+def _write_receipt_only(objects_dir, real_rel, logical_path, source, sha256_hex, *, extra=None):
     rec = {
         "real_rel": real_rel,
         "path": logical_path,
         "source": source,
         "sha256": sha256_hex,
     }
+    if extra:
+        rec.update(extra)
     _atomic_write_text(_receipt_path(objects_dir, real_rel), json.dumps(rec, sort_keys=True) + "\n")
 
 
-def _upsert_manifest_entry(objects_dir, db_path, build_dir, real_rel, logical_path, source, sha256_hex):
+def _upsert_manifest_entry(objects_dir, db_path, build_dir, real_rel, logical_path, source, sha256_hex, *, extra=None):
     """Write receipt and update objects.json in O(1) file reads, falling back to full rebuild on read error."""
     lock_path = Path(build_dir) / ".objects.lock"
     with _FileLock(lock_path):
-        _write_receipt_only(objects_dir, real_rel, logical_path, source, sha256_hex)
+        _write_receipt_only(objects_dir, real_rel, logical_path, source, sha256_hex, extra=extra)
         db_file = Path(db_path)
         if db_file.is_file():
             try:
@@ -606,6 +619,109 @@ def _run_with_optional_rsp(exe, argv, stage_dir):
     return subprocess.run([exe, f"@{rsp}"], check=False)
 
 
+def _load_windows_layer_allowlist(sdk_dir):
+    """Return allowed (origin, rel) tuples from parts.json windows_layer and runtime_sources.json windows_sources."""
+    if not sdk_dir:
+        return set()
+    sdir = Path(sdk_dir)
+    parts_path = sdir / "parts.json"
+    try:
+        parts_doc = json.loads(parts_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise LinkCheckError(f"could not read {parts_path}: {err}") from err
+    wl = parts_doc.get("windows_layer")
+    if not isinstance(wl, list) or not all(isinstance(x, str) and x for x in wl):
+        raise LinkCheckError(f"{parts_path}: missing or invalid 'windows_layer' list")
+    allowed = {("sdk", rel) for rel in wl}
+
+    rt_spec_path = sdir / "parts" / "cxx" / "runtime_sources.json"
+    if rt_spec_path.is_file():
+        try:
+            rt_doc = json.loads(rt_spec_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as err:
+            raise LinkCheckError(f"could not read {rt_spec_path}: {err}") from err
+        ws = rt_doc.get("windows_sources", [])
+        if not isinstance(ws, list) or not all(isinstance(x, str) and x for x in ws):
+            raise LinkCheckError(f"{rt_spec_path}: invalid 'windows_sources' list")
+        allowed.update(("llvm-runtimes", rel) for rel in ws)
+    return allowed
+
+
+def _resolve_nm_tool(args, cmd):
+    nm_arg = getattr(args, "nm", None)
+    if nm_arg:
+        nm_path = Path(nm_arg)
+        if not nm_path.is_file():
+            raise LinkCheckError(f"llvm-nm not found at {nm_path}")
+        return nm_path
+    exe_suf = ".exe" if os.name == "nt" else ""
+    sibling = Path(cmd[0]).parent / f"llvm-nm{exe_suf}"
+    if sibling.is_file():
+        return sibling
+    raise LinkCheckError(f"could not locate llvm-nm beside {cmd[0]} for private-name check")
+
+
+def _scan_undefined_private_symbols(nm_path, staged_path, label):
+    """Run llvm-nm -u on staged_path and return (is_archive_output, [(member_or_None, symbol), ...])."""
+    try:
+        res = subprocess.run(
+            [str(nm_path), "-u", str(staged_path)],
+            capture_output=True, text=True, check=False,
+        )
+    except OSError as err:
+        raise LinkCheckError(f"{label}: could not run llvm-nm ({err})") from err
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout).strip()
+        raise LinkCheckError(f"{label}: llvm-nm failed (exit {res.returncode}): {detail}")
+    is_archive = False
+    current_member = None
+    hits = []
+    for raw_line in res.stdout.splitlines():
+        line = raw_line.rstrip()
+        if not line:
+            continue
+        if not raw_line[0].isspace() and line.endswith(":"):
+            is_archive = True
+            current_member = line[:-1].strip()
+            continue
+        parts = line.split()
+        if not parts:
+            continue
+        sym = parts[-1]
+        if _PRIVATE_SYM_RE.match(sym):
+            hits.append((current_member, sym))
+    return is_archive, hits
+
+
+def _check_private_symbols_for_staged(nm_path, staged_path, label, rec, allowed_wl):
+    """Refuse any undefined private (im$) symbol outside the declared Windows layer."""
+    is_archive, hits = _scan_undefined_private_symbols(nm_path, staged_path, label)
+    if not hits:
+        return
+    if is_archive:
+        prov_map = rec.get("member_provenance")
+        if not isinstance(prov_map, dict):
+            member, sym = hits[0]
+            raise LinkCheckError(
+                f"{label}({member}): private symbol {sym} is only allowed in the Windows layer"
+            )
+        for member, sym in hits:
+            entries = prov_map.get(member)
+            if (not isinstance(entries, list) or not entries
+                    or any(not isinstance(e, dict) or (e.get("origin"), e.get("rel")) not in allowed_wl for e in entries)):
+                raise LinkCheckError(
+                    f"{label}({member}): private symbol {sym} is only allowed in the Windows layer"
+                )
+        return
+    origin = rec.get("source_origin")
+    rel = rec.get("source_rel")
+    if (origin, rel) not in allowed_wl:
+        _, sym = hits[0]
+        raise LinkCheckError(
+            f"{label}: private symbol {sym} is only allowed in the Windows layer"
+        )
+
+
 def _handle_ar(cmd, args, cwd):
     expanded = expand_args(cmd[1:], cwd)
     if not expanded:
@@ -632,16 +748,30 @@ def _handle_ar(cmd, args, cwd):
             raise LinkCheckError(f"unsupported archiver option {tok!r} is refused")
         member_args.append(tok)
 
+    nm_path = _resolve_nm_tool(args, cmd)
+    allowed_wl = _load_windows_layer_allowlist(args.sdk_dir)
+
     lock_path = Path(args.build_dir) / ".objects.lock"
     with tempfile.TemporaryDirectory(prefix=".ar-stage-", dir=args.build_dir) as stage_dir:
         with _FileLock(lock_path):
             by_real = _load_receipts(args.objects_dir, args.build_dir)
+            archive_rel_before, abs_archive_before = _real_rel_in_build(archive_arg, args.build_dir, cwd)
+            member_provenance = {}
+            if abs_archive_before.is_file() and archive_rel_before in by_real:
+                prev_prov = by_real[archive_rel_before].get("member_provenance")
+                if isinstance(prev_prov, dict):
+                    for k, v in prev_prov.items():
+                        if isinstance(v, list):
+                            member_provenance[k] = list(v)
             staged_members = []
             member_logical = []
             for idx, member in enumerate(member_args):
                 staged, rec = _stage_verified_input(member, by_real, args.build_dir, cwd, stage_dir, idx)
+                _check_private_symbols_for_staged(nm_path, staged, member, rec, allowed_wl)
                 staged_members.append(str(staged))
                 member_logical.append(rec["path"])
+                prov_entry = {"origin": rec.get("source_origin"), "rel": rec.get("source_rel")}
+                member_provenance.setdefault(staged.name, []).append(prov_entry)
 
             res = _run_with_optional_rsp(cmd[0], [op, archive_arg, *extra_flags, *staged_members], stage_dir)
             if res.returncode != 0:
@@ -655,7 +785,8 @@ def _handle_ar(cmd, args, cwd):
                 real_rel, source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir
             )
             _write_receipt_only(
-                args.objects_dir, real_rel, logical_path, sorted(member_logical), _sha256_file(abs_archive)
+                args.objects_dir, real_rel, logical_path, sorted(member_logical), _sha256_file(abs_archive),
+                extra={"member_provenance": member_provenance},
             )
             _publish_manifest_locked(args.objects_dir, args.db, args.build_dir)
     return 0
@@ -684,8 +815,12 @@ def _handle_ranlib(cmd, args, cwd):
             return res.returncode
         real_rel, abs_archive = _real_rel_in_build(archive_arg, args.build_dir, cwd)
         _check_not_thin_archive(abs_archive, archive_arg)
+        extra = {}
+        if isinstance(prev_rec.get("member_provenance"), dict):
+            extra["member_provenance"] = prev_rec["member_provenance"]
         _write_receipt_only(
-            args.objects_dir, real_rel, prev_rec["path"], prev_rec["source"], _sha256_file(abs_archive)
+            args.objects_dir, real_rel, prev_rec["path"], prev_rec["source"], _sha256_file(abs_archive),
+            extra=extra or None,
         )
         _publish_manifest_locked(args.objects_dir, args.db, args.build_dir)
     return 0
@@ -822,13 +957,14 @@ def _cmd_compile(args, cmd):
     logical_path = _normalize_logical_rel(
         real_rel, source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir
     )
-    norm_src = _normalize_source(
+    norm_src, src_origin, src_rel = _normalize_source_identity(
         src_path, cwd=cwd, build_dir=args.build_dir,
         source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir,
     )
     # O(1) receipt + manifest upsert so single-object Ninja builds also keep objects.json current.
     _upsert_manifest_entry(
-        args.objects_dir, args.db, args.build_dir, real_rel, logical_path, norm_src, _sha256_file(abs_out)
+        args.objects_dir, args.db, args.build_dir, real_rel, logical_path, norm_src, _sha256_file(abs_out),
+        extra={"source_origin": src_origin, "source_rel": src_rel},
     )
     return 0
 
@@ -996,6 +1132,9 @@ def _cmd_link(args, cmd):
     if input_count == 0:
         raise LinkCheckError("shipping link command has no object inputs")
 
+    nm_path = _resolve_nm_tool(args, cmd)
+    allowed_wl = _load_windows_layer_allowlist(args.sdk_dir)
+
     lock_path = Path(args.build_dir) / ".objects.lock"
     with tempfile.TemporaryDirectory(prefix=".link-stage-", dir=args.build_dir) as stage_dir:
         staged_argv = []
@@ -1004,13 +1143,15 @@ def _cmd_link(args, cmd):
             by_real = _publish_manifest_locked(args.objects_dir, args.db, args.build_dir)
             for kind, val in items:
                 if kind == "driver_input":
-                    staged, _ = _stage_verified_input(val, by_real, args.build_dir, cwd, stage_dir, idx)
+                    staged, rec = _stage_verified_input(val, by_real, args.build_dir, cwd, stage_dir, idx)
+                    _check_private_symbols_for_staged(nm_path, staged, val, rec, allowed_wl)
                     staged_argv.append(str(staged))
                     idx += 1
                 elif kind == "driver_raw":
                     staged_argv.append(val)
                 elif kind == "wl_input":
-                    staged, _ = _stage_verified_input(val, by_real, args.build_dir, cwd, stage_dir, idx)
+                    staged, rec = _stage_verified_input(val, by_real, args.build_dir, cwd, stage_dir, idx)
+                    _check_private_symbols_for_staged(nm_path, staged, val, rec, allowed_wl)
                     staged_argv.extend(["-Xlinker", str(staged)])
                     idx += 1
                 elif kind == "wl_raw":
@@ -1063,6 +1204,8 @@ def main(argv=None):
         p.add_argument("--source-dir", type=Path)
         p.add_argument("--sdk-dir", type=Path)
         p.add_argument("--runtimes-dir", type=Path)
+        if name == "link":
+            p.add_argument("--nm", type=Path)
 
     pg = sub.add_parser("record-generated")
     pg.add_argument("--objects-dir", type=Path, required=True)

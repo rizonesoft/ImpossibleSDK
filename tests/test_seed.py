@@ -2246,7 +2246,7 @@ class TestBuildPathToolchain(unittest.TestCase):
             rc_ok, o_ok, e_ok = TiersReader._run_kill_tree(
                 [sys.executable, "-B", link_check_py, "link",
                  "--objects-dir", str(out1 / ".objects"), "--db", str(out1 / "objects.json"),
-                 "--build-dir", str(out1), "--",
+                 "--build-dir", str(out1), "--sdk-dir", str(ROOT), "--",
                  str(cc), "-nostdlib", "-Xlinker", "--entry", "-Xlinker", "impossible_start",
                  "-Wl,--subsystem,console", f"@{ok_rsp}", "-o", str(rsp_exe)],
                 timeout=60,

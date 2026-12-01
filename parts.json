@@ -1,4 +1,13 @@
 {
+  "windows_layer": [
+    "src/start.c",
+    "src/console.c",
+    "src/text.c",
+    "src/file.c",
+    "src/window.c",
+    "src/host.c",
+    "parts/cxx/threading.c"
+  ],
   "parts": [
     {
       "name": "ui",

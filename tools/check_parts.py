@@ -252,6 +252,26 @@ def load_manifest(manifest_path):
         if missing_lics:
             raise PartsError(f"{manifest_path}: part 'cxx' missing required licence notices: {', '.join(missing_lics)}")
 
+    has_wl = "windows_layer" in data
+    if has_wl or (root / "src").is_dir():
+        wl = data.get("windows_layer")
+        if not isinstance(wl, list) or not wl or not all(isinstance(x, str) for x in wl):
+            raise PartsError(f"{manifest_path}: 'windows_layer' must be a non-empty list of relative file paths")
+        seen_wl = set()
+        for entry in wl:
+            validate_rel_posix(entry, "windows_layer", manifest_path, "windows_layer")
+            raw_p = root / entry
+            if raw_p.is_symlink():
+                raise PartsError(f"{manifest_path}: windows_layer entry {entry!r} cannot be a symlink")
+            resolved_p = raw_p.resolve()
+            if not is_within(resolved_p, root):
+                raise PartsError(f"{manifest_path}: windows_layer entry {entry!r} escapes repo root")
+            if not resolved_p.is_file():
+                raise PartsError(f"{manifest_path}: windows_layer entry {entry!r} does not exist")
+            if entry in seen_wl:
+                raise PartsError(f"{manifest_path}: duplicate windows_layer entry {entry!r}")
+            seen_wl.add(entry)
+
     return root, parts
 
 
@@ -558,6 +578,25 @@ def check_cxx_needs(root, cxx_objects_dir=None):
                     raise PartsError(f"{fp.relative_to(root).as_posix()}: Windows header <{m.group(1)}> is forbidden in parts/cxx/")
 
     cc, cxx, nm, rt = _llvm_tools_for_cxx(root)
+
+    win_srcs = spec.get("windows_sources")
+    if not isinstance(win_srcs, list) or not win_srcs or not all(isinstance(x, str) for x in win_srcs):
+        raise PartsError(f"{spec_path}: 'windows_sources' must be a non-empty list of relative file paths")
+    seen_ws = set()
+    rt_res = rt.resolve()
+    for rel in win_srcs:
+        validate_rel_posix(rel, "windows_sources", spec_path, "cxx")
+        raw_ws = rt / rel
+        if raw_ws.is_symlink():
+            raise PartsError(f"{spec_path}: windows_sources entry {rel!r} cannot be a symlink")
+        res_ws = raw_ws.resolve()
+        if not is_within(res_ws, rt_res):
+            raise PartsError(f"{spec_path}: windows_sources entry {rel!r} escapes runtime root")
+        if not res_ws.is_file():
+            raise PartsError(f"{spec_path}: windows_sources entry {rel!r} does not exist in {rt}")
+        if rel in seen_ws:
+            raise PartsError(f"{spec_path}: duplicate windows_sources entry {rel!r}")
+        seen_ws.add(rel)
 
     ext_thr_path = root / "parts/cxx/__external_threading"
     thr_abi_path = root / "parts/cxx/threading_abi.h"
