@@ -106,6 +106,8 @@ The exact method list is the union of what two workloads need and nothing more: 
 
 ## 3. Shader bytecode format and its compiler
 
+> **Started:** 2026-12-01T21:24Z
+
 Shaders are compiled when the program is built, and the tier fixes the bytecode format, so no compiler runs on the user's machine and Impossible OS knows what to load.
 
 **Phase:** 7
@@ -119,7 +121,7 @@ Shaders are compiled when the program is built, and the tier fixes the bytecode 
 
 - [ ] Fix the bytecode format and shader model in `abi/tiers.json` `about` and `docs/gpu-workloads.md`. Done when: both state the same format and `tools/tiers.py` exposes it. Cheaper substitute: leaving it to the compiler.
 - [ ] Write `tools/shaders.py` that compiles `.hlsl` with the pinned compiler in `toolchain.json` and writes a generated `.c` array. Done when: the output is identical across two builds and `build/objects.json` records it. Cheaper substitute: a prebuilt blob.
-- [ ] Add `impossible_add_shader` to `cmake/ImpossibleSDK.cmake`. Done when: the sample builds its shaders through it. Cheaper substitute: running the tool by hand.
+- [ ] Add `impossible_add_shader` to `cmake/ImpossibleSDK.cmake`. Done when: the sample builds its shaders through it. Cheaper substitute: running the tool by hand. **Corrected 2026-12-01:** `samples/gpu/` is created in §9; §3 proves `impossible_add_shader` end to end through a real CMake shipping-target test (reproducibility across two independent build dirs, `build/objects.json` recording, depfile incremental rebuild, and Windows WARP `D3D_FEATURE_LEVEL_11_0` shader creation), and §9 wires `samples/gpu/`'s shaders through `impossible_add_shader`.
 - [ ] Refuse a shader whose bytecode is not in the tier's format in `tools/shaders.py`. Done when: a bytecode of another version fails with the version named. Cheaper substitute: loading and seeing.
 - [ ] Commit: `tools: build-time shaders in the tier's format`
 
@@ -242,7 +244,7 @@ One executable draws a canvas on the GPU and, through its ordinary start-up path
 1. Write `samples/gpu/main.c` (a layered canvas) with a CPU path. Done when: both paths draw the same canvas.
 2. Add the three failure cases through the same start-up code. Done when: each reaches the CPU canvas.
 
-- [ ] Draw the canvas on the GPU and on the CPU in `samples/gpu/main.c` from one scene description. Done when: the two frames are equal within the stated tolerance. Cheaper substitute: two different scenes.
+- [ ] Draw the canvas on the GPU and on the CPU in `samples/gpu/main.c` from one scene description, building and consuming both its vertex and pixel shaders through `impossible_add_shader` from §3. Done when: the two frames are equal within the stated tolerance and `samples/gpu/` carries no hand-embedded shader blobs. Cheaper substitute: two different scenes or embedded blobs.
 - [ ] Make the case where `d3d11.dll` cannot be loaded, by a loader hook of the test build in `src/gpu/test_hook.c`. Done when: the sample starts, draws on the CPU and prints which path it took. Cheaper substitute: renaming the DLL on disk.
 - [ ] Make the case where it loads but a required export is missing, in the same hook. Done when: the sample starts and draws on the CPU. Cheaper substitute: a fake DLL.
 - [ ] Make the case where device creation fails because no adapter offers the required feature level, in the same hook. Done when: the sample starts and draws on the CPU. Cheaper substitute: forcing an error code later in the call.
