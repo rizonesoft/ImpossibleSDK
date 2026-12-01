@@ -568,21 +568,26 @@ class BootstrapTest(unittest.TestCase):
             self.assertEqual(self._run(repo, tools_dir, "--check").returncode, 0)
 
             # 1d. Failed atomic receipt write leaves no partial receipt or temp file behind,
-            # and an exclusive-create collision preserves the pre-existing file untouched.
+            # an exclusive-create collision preserves the pre-existing file untouched, and
+            # an abandoned sibling receipt temp file from a SIGKILLed adoption never blocks retry.
             receipt.unlink()
             with mock.patch("os.replace", side_effect=OSError("disk full")):
                 with self.assertRaisesRegex(ValueError, "could not write"):
                     bootstrap._write_receipt(checkout, manifest["sources"][0])
             self.assertFalse(receipt.exists())
-            self.assertEqual(list(checkout.glob(f".{bootstrap.PIN_RECEIPT}.*.tmp")), [])
+            self.assertEqual(list(checkout.parent.glob(f".{checkout.name}-receipt-*.tmp")), [])
 
-            colliding = checkout / f".{bootstrap.PIN_RECEIPT}.{os.getpid()}.deadbeef.tmp"
+            colliding = checkout.parent / f".{checkout.name}-receipt-{os.getpid()}-deadbeef.tmp"
             colliding.write_text("preexisting\n", encoding="utf-8")
             with mock.patch.object(bootstrap.uuid, "uuid4", return_value=mock.Mock(hex="deadbeef00000000")):
                 with self.assertRaisesRegex(ValueError, "could not write"):
                     bootstrap._write_receipt(checkout, manifest["sources"][0])
             self.assertTrue(colliding.is_file(), "FileExistsError must never delete a pre-existing file")
-            colliding.unlink()
+            # Retry adoption succeeds even with the abandoned sibling receipt temp present, and sweeps it.
+            res_retry = self._run(repo, tools_dir)
+            self.assertEqual(res_retry.returncode, 0, res_retry.stderr)
+            self.assertEqual(self._run(repo, tools_dir, "--check").returncode, 0)
+            self.assertFalse(colliding.exists())
 
             # 1e. Unowned directory containing only a .bootstrap-pin.json.*.tmp file is refused
             # without deleting that file or replacing the directory.
