@@ -1,6 +1,7 @@
 """The site's own checks see what they are there to see."""
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -230,7 +231,10 @@ class Site(unittest.TestCase):
         self.refused("a row has an area, what you get, and either tests or work lists")
 
     def test_the_readme_has_another_size_or_start(self):
-        self.change("README.md", "The console sample is 3 KB", "The console sample is 300 KB")
+        readme = (self.copy / "README.md").read_text(encoding="utf-8")
+        match = re.search(r"The console sample is \d+ KB", readme)
+        self.assertIsNotNone(match, "README.md missing console sample size")
+        self.change("README.md", match.group(0), "The console sample is 300 KB")
         self.refused("README.md: the small part")
         self.change("README.md", "cd SDK", "cd impossible")
         self.refused("README.md: the start part")
