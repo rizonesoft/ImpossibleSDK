@@ -37,7 +37,7 @@ title: "TODO-01 -- C++ Programs"
 
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
-| 1 | §1 | Public headers compile as C++23 | -- | [ ] |
+| 1 | §1 | Public headers compile as C++23 | -- | [x] |
 | 2 | §2 | Pinned LLVM runtime sources | -- | [ ] |
 | 3 | §3 | C library pieces the runtime needs | §2 | [ ] |
 | 4 | §4 | Thread primitives for libc++ | §2, §3 | [ ] |
@@ -67,6 +67,9 @@ Every header a program includes must be usable from C++: `extern "C"` around dec
 - [x] Commit: `include: public headers compile as C++23`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and `tests/test_parts.py` fails when the `extern "C"` guard is removed from `include/impossible/base.h`.
+
+> **Verified:** 2026-12-01 | §1 | 328b71c79435b6e9c76d0f45de06f369ab7d1a64
+> **Review:** `docs/reviews/d09-t01-s1.json`
 
 ## 2. Pinned LLVM runtime sources
 

@@ -241,7 +241,7 @@ Sections: 48 | Checklist items: 251
 
 | Status | Reference   | Deliverable                                | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------ | ----------------------------- | ----- |
-| [ ]    | D09 T01 §1  | Public headers compile as C++23            | windows-host                  | 5     |
+| [x]    | D09 T01 §1  | Public headers compile as C++23            | windows-host                  | 5     |
 | [ ]    | D09 T01 §2  | Pinned LLVM runtime sources                | none                          | 4     |
 | [ ]    | D09 T01 §3  | C library pieces the runtime needs         | windows-host                  | 5     |
 | [ ]    | D09 T01 §4  | Thread primitives for libc++               | windows-host                  | 6     |
@@ -299,6 +299,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 20/237 verified sections, 29 ready to run now.
+Progress: 21/237 verified sections, 28 ready to run now.
 
 Checklist: 110/1799 items completed (includes Commit items).
