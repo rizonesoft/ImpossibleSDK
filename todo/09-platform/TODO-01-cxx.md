@@ -39,7 +39,7 @@ title: "TODO-01 -- C++ Programs"
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Public headers compile as C++23 | -- | [x] |
 | 2 | §2 | Pinned LLVM runtime sources | -- | [x] |
-| 3 | §3 | C library pieces the runtime needs | §2 | [ ] |
+| 3 | §3 | C library pieces the runtime needs | §2 | [x] |
 | 4 | §4 | Thread primitives for libc++ | §2, §3 | [ ] |
 | 5 | §5 | The `cxx` part and the LLVM runtimes | §3, §4 | [ ] |
 | 6 | §6 | Exceptions, RTTI and emulated TLS | §5 | [ ] |
@@ -118,6 +118,9 @@ libc++ and libc++abi call memory, string, math and allocation routines that no C
 **Test checkpoint:** `python3 tools/build.py` exits 0 and `tests/test_parts.py` fails when `parts/cxx/libc/alloc.c` returns a misaligned block.
 
 > **Started:** 2026-12-01T01:57Z
+
+> **Verified:** 2026-12-01 | §3 | e4f4f7de559674fa201e10d20e9997869e2942bb
+> **Review:** `docs/reviews/d09-t01-s3.json`
 
 ## 4. Thread primitives for libc++
 

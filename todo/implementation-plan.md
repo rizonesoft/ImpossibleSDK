@@ -243,7 +243,7 @@ Sections: 48 | Checklist items: 251
 | ------ | ----------- | ------------------------------------------ | ----------------------------- | ----- |
 | [x]    | D09 T01 §1  | Public headers compile as C++23            | windows-host                  | 5     |
 | [x]    | D09 T01 §2  | Pinned LLVM runtime sources                | none                          | 4     |
-| [ ]    | D09 T01 §3  | C library pieces the runtime needs         | windows-host                  | 5     |
+| [x]    | D09 T01 §3  | C library pieces the runtime needs         | windows-host                  | 5     |
 | [ ]    | D09 T01 §4  | Thread primitives for libc++               | windows-host                  | 6     |
 | [ ]    | D09 T01 §5  | The `cxx` part and the LLVM runtimes       | windows-host                  | 5     |
 | [ ]    | D09 T01 §6  | Exceptions, RTTI and emulated TLS          | windows-host                  | 6     |
@@ -299,6 +299,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 22/237 verified sections, 28 ready to run now.
+Progress: 23/237 verified sections, 28 ready to run now.
 
 Checklist: 119/1799 items completed (includes Commit items).
