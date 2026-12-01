@@ -74,16 +74,27 @@ class Pin(unittest.TestCase):
             if not boot.home(part).is_dir():
                 self.skipTest(f"needs bootstrapped {part['name']} in {boot.tools_root()}")
 
-        (self.sdk / "tools").mkdir(exist_ok=True)
-        (self.sdk / "cmake").mkdir(exist_ok=True)
-        for rel in ("tools/app_build.py", "tools/build.py", "tools/bootstrap.py", "cmake/toolchain.cmake", "toolchain.json"):
+        for folder in ("tools", "cmake", "abi", "include", "src", "ui", "parts"):
+            shutil.copytree(ROOT / folder, self.sdk / folder, dirs_exist_ok=True)
+        for rel in ("toolchain.json", "parts.json"):
             shutil.copy2(ROOT / rel, self.sdk / rel)
-        git(self.sdk, "add", "tools", "cmake", "toolchain.json")
-        git(self.sdk, "commit", "-qm", "add sdk build tools")
+        git(self.sdk, "add", "tools", "cmake", "abi", "include", "src", "ui", "parts", "toolchain.json", "parts.json")
+        git(self.sdk, "commit", "-qm", "add sdk build tools and cxx part")
         commit = git(self.sdk, "rev-parse", "HEAD")
         self.pin(commit)
+        (self.program / "main.cpp").write_text(
+            '#include <impossible/base.h>\n#include <vector>\n'
+            'extern "C" int im_main(void) { std::vector<int> v{1, 2, 3}; return v.size() == 3 ? 0 : 1; }\n',
+            encoding="utf-8",
+            newline="\n",
+        )
         (self.program / "CMakeLists.txt").write_text(
-            "cmake_minimum_required(VERSION 3.20)\nproject(pin_smoke LANGUAGES NONE)\n",
+            "cmake_minimum_required(VERSION 3.28)\n"
+            "project(pin_smoke LANGUAGES C CXX)\n"
+            'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+            "add_executable(pin_smoke main.cpp)\n"
+            "target_link_libraries(pin_smoke PRIVATE ImpossibleCxx kernel32)\n"
+            "target_link_options(pin_smoke PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console -Wl,--gc-sections)\n",
             encoding="utf-8",
             newline="\n",
         )
@@ -93,10 +104,11 @@ class Pin(unittest.TestCase):
         for _ in range(2):
             res = subprocess.run(
                 [sys.executable, str(self.sdk / "tools/app_build.py"), str(self.program), "--no-test", "--out", str(out)],
-                capture_output=True, text=True, timeout=180,
+                capture_output=True, text=True, timeout=300,
             )
             self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
             self.assertTrue(snap.is_dir(), f"expected snapshot {snap}")
+            self.assertTrue((out / "pin_smoke.exe").is_file(), "expected pin_smoke.exe built against ImpossibleCxx")
             self.assertFalse((snap / "build").exists(), "app_build must never write into immutable sdk-<commit> snapshot")
 
 

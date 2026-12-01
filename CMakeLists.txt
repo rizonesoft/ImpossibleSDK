@@ -34,3 +34,7 @@ impossible_add_program(control-shots CONSOLE TIER 0 SOURCES tests/fixtures/contr
 
 # Breaks the rules on purpose, so the tests can see the check refuse it.
 impossible_add_program(forbidden CONSOLE UNCHECKED SOURCES tests/fixtures/forbidden.c)
+
+if(TARGET ImpossibleCxx)
+    add_custom_target(sdk_cxx_runtime ALL DEPENDS ImpossibleCxx)
+endif()

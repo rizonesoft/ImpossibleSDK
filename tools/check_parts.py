@@ -285,9 +285,19 @@ def check_parts(manifest_path):
 
     for name, info in parts.items():
         allowed_deps = set(info["depends"])
+        cxx_inc_folder = info["folder"] / "include"
         queue = deque(sorted(
             p.resolve() for p in info["folder"].rglob("*")
-            if p.is_file() and p.suffix in (".c", ".h")
+            if p.is_file() and (
+                p.suffix in (".c", ".h", ".cpp", ".hpp")
+                or (
+                    not info.get("portable", True)
+                    and (
+                        (cxx_inc_folder.is_dir() and is_within(p.resolve(), cxx_inc_folder.resolve()))
+                        or p.name in ("__external_threading", "__config_site", "__assertion_handler")
+                    )
+                )
+            )
         ))
         scanned = set()
         while queue:
@@ -310,9 +320,23 @@ def check_parts(manifest_path):
                     inc = operand[1:end]
                     target = resolve_include(inc, fp, info, root, parts)
                     if target is None:
+                        if not info.get("portable", True) and name == "cxx":
+                            rt_roots = [root / "build/llvm-runtimes", ROOT / "build/llvm-runtimes"]
+                            sys.path.insert(0, str(ROOT / "tools"))
+                            import bootstrap
+                            src_pin = next((p for p in bootstrap.sources() if p["name"] == "llvm-runtimes"), None)
+                            if src_pin is not None:
+                                rt_roots.append(bootstrap.home(src_pin))
+                            if any(
+                                (r / "libcxx/src" / inc).is_file() and is_within((r / "libcxx/src" / inc).resolve(), r.resolve())
+                                for r in rt_roots if r.is_dir()
+                            ):
+                                continue
                         raise PartsError(f"{rel}:{lineno}: unresolved #include {inc!r} in part {name!r}")
                     if not is_within(target, root):
                         raise PartsError(f"{rel}:{lineno}: #include {inc!r} escapes repository root")
+                    if "base" in allowed_deps and is_within(target, root / "include"):
+                        continue
                     target_owner = owner_of(target, parts)
                     if target_owner == name:
                         if target not in scanned:
@@ -372,6 +396,20 @@ WINDOWS_SDK_HEADER_RE = (
     r"mmsystem|minwindef|minwinbase|processthreadsapi|synchapi|handleapi|errhandlingapi|"
     r"fibersapi|profileapi|sysinfoapi|fileapi|heapapi|memoryapi|libloaderapi)\.h$"
 )
+# Exact MinGW standard C / CRT headers allowed under x86_64-w64-mingw32/include/ when
+# compiling the public C++23 interface (excludes every Windows SDK header such as guiddef.h, windows.h, etc.).
+ALLOWED_MINGW_CRT_HEADERS = {
+    "_mingw.h", "_mingw_locale.h", "_mingw_mac.h", "_mingw_off_t.h", "_mingw_secapi.h",
+    "_mingw_stat64.h", "_timeval.h", "assert.h", "corecrt.h", "corecrt_memory.h",
+    "corecrt_stdio_config.h", "corecrt_wconio.h", "corecrt_wctype.h", "corecrt_wdirect.h",
+    "corecrt_wio.h", "corecrt_wprocess.h", "corecrt_wstdio.h", "corecrt_wstdlib.h",
+    "corecrt_wstring.h", "corecrt_wtime.h", "crtdefs.h", "ctype.h", "errno.h",
+    "fenv.h", "float.h", "inttypes.h", "io.h", "limits.h", "locale.h", "math.h",
+    "pthread_compat.h", "pthread_time.h", "setjmp.h", "signal.h", "stdarg.h",
+    "stdbool.h", "stddef.h", "stdint.h", "stdio.h", "stdlib.h", "string.h",
+    "sys/stat.h", "sys/timeb.h", "sys/types.h", "time.h", "uchar.h", "vadefs.h",
+    "wchar.h", "wctype.h",
+}
 
 
 def parse_cxx_needs(needs_path):
@@ -519,7 +557,9 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     if upstream_assert.is_file() and assert_hdr_path.read_bytes() != upstream_assert.read_bytes():
         raise PartsError("parts/cxx/include/__assertion_handler drifted from pinned default_assertion_handler.in")
 
-    # Transitive Windows SDK header check over the effective C++23 public interface using Clang -H.
+    # Transitive header allowlist over the effective C++23 public interface using Clang -H.
+    # Only parts/cxx/, pinned libcxx/include/, Clang builtin resource headers, and standard C/CRT
+    # headers under x86_64-w64-mingw32/include/ are permitted (banning every Windows SDK header).
     probe_src = (
         "#include <string>\n#include <vector>\n#include <map>\n"
         "#include <mutex>\n#include <thread>\n#include <condition_variable>\n"
@@ -534,12 +574,23 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     probe_res = subprocess.run(probe_cmd, input=probe_src, capture_output=True, text=True, timeout=60)
     if probe_res.returncode != 0:
         raise PartsError(f"C++ public header check failed:\n{probe_res.stderr}")
+    cxx_dir_res = cxx_dir.resolve()
+    libcxx_inc_res = (rt / "libcxx/include").resolve()
+    llvm_root_res = cxx.resolve().parents[1]
+    mingw_inc_res = (llvm_root_res / "x86_64-w64-mingw32/include").resolve()
+    clang_lib_res = (llvm_root_res / "lib/clang").resolve()
     for line in probe_res.stderr.splitlines():
-        if line.startswith("."):
-            inc_path = line.lstrip(". ").strip()
-            inc_base = Path(inc_path).name
-            if re.match(WINDOWS_SDK_HEADER_RE, inc_base, re.I):
-                raise PartsError(f"C++ public interface transitively includes forbidden Windows header: {inc_path}")
+        if not line.startswith("."):
+            continue
+        inc_raw = line.lstrip(". ").strip()
+        inc_path = Path(inc_raw).resolve()
+        if is_within(inc_path, cxx_dir_res) or is_within(inc_path, libcxx_inc_res) or is_within(inc_path, clang_lib_res):
+            continue
+        if is_within(inc_path, mingw_inc_res):
+            rel_mingw = inc_path.relative_to(mingw_inc_res).as_posix().lower()
+            if rel_mingw in ALLOWED_MINGW_CRT_HEADERS:
+                continue
+        raise PartsError(f"C++ public interface transitively includes forbidden header: {inc_raw}")
 
     if cxx_objects_dir is not None:
         obj_dir = Path(cxx_objects_dir)
@@ -640,16 +691,20 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     if bad_undefs:
         raise PartsError(f"parts/cxx/libc/ has forbidden undefined symbols: {', '.join(bad_undefs)}")
 
-    # Verify parts/cxx/threading.c defines every section-4 symbol in needs.txt with only Tier 0 imports.
+    # Verify parts/cxx/threading.c and parts/cxx/tls.c define every section-4 symbol + __emutls_get_address with only Tier 0 imports.
     thr_src = root / "parts/cxx/threading.c"
+    tls_src = root / "parts/cxx/tls.c"
     if not thr_src.is_file():
         raise PartsError(f"missing {thr_src}")
-    thr_want = {sym for prov, sym in entries if prov == "section-4"}
+    if not tls_src.is_file():
+        raise PartsError(f"missing {tls_src}")
+    thr_want = {sym for prov, sym in entries if prov == "section-4"} | {"__emutls_get_address"}
     thr_cache = root / "build/cxx-threading-cache"
     thr_flags = ["-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
                  "-Wall", "-Wextra", "-Werror", f"-I{root / 'include'}", f"-I{cxx_dir}"]
     thr_stamp = {
         "threading.c": hashlib.sha256(thr_src.read_bytes()).hexdigest(),
+        "tls.c": hashlib.sha256(tls_src.read_bytes()).hexdigest(),
         "threading_abi.h": hashlib.sha256(thr_abi_path.read_bytes()).hexdigest(),
         "compiler": str(cc),
         "cc_sha256": _file_sha256(cc),
@@ -658,19 +713,23 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         for hdr in sorted(inc_dir.rglob("*.h")):
             if hdr.is_file():
                 thr_stamp[hdr.relative_to(root).as_posix()] = hashlib.sha256(hdr.read_bytes()).hexdigest()
-    thr_objs = _compile_cached([(cc, thr_src, thr_cache / "threading.o", thr_flags)], thr_cache, thr_stamp)
+    thr_objs = _compile_cached(
+        [(cc, thr_src, thr_cache / "threading.o", thr_flags),
+         (cc, tls_src, thr_cache / "tls.o", thr_flags)],
+        thr_cache, thr_stamp,
+    )
     thr_def = _nm_symbols(nm, thr_objs, ["-g", "--defined-only"])
     thr_undef = _nm_symbols(nm, thr_objs, "-u") - thr_def
     missing_thr = sorted(thr_want - thr_def)
     if missing_thr:
-        raise PartsError(f"parts/cxx/threading.c does not define required symbols: {', '.join(missing_thr)}")
+        raise PartsError(f"parts/cxx/{{threading,tls}}.c does not define required symbols: {', '.join(missing_thr)}")
     tiers_data = json.loads((root / "abi/tiers.json").read_text(encoding="utf-8")) if (root / "abi/tiers.json").is_file() else {"tiers": []}
     tier0_entry = next((t for t in tiers_data.get("tiers", []) if t.get("tier") == 0), None)
     tier0_k32 = set(tier0_entry["functions"].get("kernel32.dll", [])) if tier0_entry else set()
     thr_allowed = CXX_LIBC_ALLOWED_UNDEFS | {f"__imp_{fn}" for fn in tier0_k32}
     bad_thr_undefs = sorted(thr_undef - thr_allowed)
     if bad_thr_undefs:
-        raise PartsError(f"parts/cxx/threading.c has forbidden undefined symbols: {', '.join(bad_thr_undefs)}")
+        raise PartsError(f"parts/cxx/{{threading,tls}}.c has forbidden undefined symbols: {', '.join(bad_thr_undefs)}")
 
 
 def check_cxx_archive(root, archive_path):

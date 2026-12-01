@@ -471,7 +471,7 @@ static long double im_scalbnl(long double x, int n) {
     return x;
 }
 
-static long double im_scale_dec_to_ld(unsigned __int128 mant, long exp10) {
+static long double im_scale_dec_to_ld(unsigned __int128 mant, long exp10, int target_prec, int min_exp) {
     static const im_f128 p10_pos[13] = {
         {0xa000000000000000ULL, 0x0000000000000000ULL, 4},
         {0xc800000000000000ULL, 0x0000000000000000ULL, 7},
@@ -524,20 +524,47 @@ static long double im_scale_dec_to_ld(unsigned __int128 mant, long exp10) {
     for (int bit = 0; bit < 13 && ae != 0; bit++, ae >>= 1) {
         if (ae & 1u) acc = im_f128_mul(acc, tab[bit]);
     }
-    /* Round top 64 bits (round-to-nearest-even) and apply exact binary exponent. */
-    uint64_t sig64 = acc.hi;
-    if (acc.lo > (1ULL << 63) || (acc.lo == (1ULL << 63) && (sig64 & 1ULL))) {
-        sig64++;
-        if (sig64 == 0) {
-            sig64 = 1ULL << 63;
+    /* Round directly from 128-bit acc to the target precision (24, 53, or 64 bits) with
+       round-to-nearest-even to eliminate double rounding when narrowing to float or double. */
+    int eff_prec = target_prec;
+    if (acc.e <= min_exp) {
+        eff_prec = target_prec - (min_exp + 1 - acc.e);
+    }
+    if (eff_prec < 0) {
+        return 0.0L;
+    }
+    if (eff_prec == 0) {
+        bool above_half = ((acc.hi & ((1ULL << 63) - 1ULL)) != 0ULL) || (acc.lo != 0ULL);
+        return above_half ? im_scalbnl(1.0L, min_exp - target_prec + 1) : 0.0L;
+    }
+    if (eff_prec >= 64) {
+        uint64_t sig64 = acc.hi;
+        if (acc.lo > (1ULL << 63) || (acc.lo == (1ULL << 63) && (sig64 & 1ULL))) {
+            sig64++;
+            if (sig64 == 0) {
+                sig64 = 1ULL << 63;
+                acc.e += 1;
+            }
+        }
+        return im_scalbnl((long double)sig64, acc.e - 64);
+    }
+    int shift = 64 - eff_prec;
+    uint64_t sig = acc.hi >> shift;
+    uint64_t rem_hi = acc.hi & ((1ULL << shift) - 1ULL);
+    uint64_t half = 1ULL << (shift - 1);
+    if (rem_hi > half || (rem_hi == half && (acc.lo != 0ULL || (sig & 1ULL)))) {
+        sig++;
+        if (sig == (1ULL << eff_prec)) {
+            sig >>= 1;
             acc.e += 1;
         }
     }
-    return im_scalbnl((long double)sig64, acc.e - 64);
+    return im_scalbnl((long double)sig, acc.e - eff_prec);
 }
 
 static long double im_parse_float(const void *s, im_char_at_fn at, size_t *end_idx,
-                                  bool *is_zero_out, bool *explicit_inf_out) {
+                                  bool *is_zero_out, bool *explicit_inf_out,
+                                  int target_prec, int min_exp) {
     size_t i = 0;
     if (is_zero_out) *is_zero_out = false;
     if (explicit_inf_out) *explicit_inf_out = false;
@@ -728,7 +755,7 @@ static long double im_parse_float(const void *s, im_char_at_fn at, size_t *end_i
     if (eff_exp10 > 4935L) return neg ? -__builtin_infl() : __builtin_infl();
     if (eff_exp10 < -4960L) return neg ? -0.0L : 0.0L;
 
-    long double val = im_scale_dec_to_ld(mant, exp10);
+    long double val = im_scale_dec_to_ld(mant, exp10, target_prec, min_exp);
     return neg ? -val : val;
 }
 
@@ -770,7 +797,7 @@ static long double im_finish_ldouble(long double ld, bool zero_in, bool explicit
 double IM_LIBC_SYM(strtod)(const char *nptr, char **endptr) {
     size_t idx = 0;
     bool zero_in = false, explicit_inf = false;
-    long double ld = im_parse_float(nptr, im_char_at_c, &idx, &zero_in, &explicit_inf);
+    long double ld = im_parse_float(nptr, im_char_at_c, &idx, &zero_in, &explicit_inf, 53, -1022);
     if (endptr) *endptr = (char *)(nptr + idx);
     if (idx == 0) return 0.0;
     return im_finish_double(ld, zero_in, explicit_inf);
@@ -779,7 +806,7 @@ double IM_LIBC_SYM(strtod)(const char *nptr, char **endptr) {
 float IM_LIBC_SYM(strtof)(const char *nptr, char **endptr) {
     size_t idx = 0;
     bool zero_in = false, explicit_inf = false;
-    long double ld = im_parse_float(nptr, im_char_at_c, &idx, &zero_in, &explicit_inf);
+    long double ld = im_parse_float(nptr, im_char_at_c, &idx, &zero_in, &explicit_inf, 24, -126);
     if (endptr) *endptr = (char *)(nptr + idx);
     if (idx == 0) return 0.0f;
     return im_finish_float(ld, zero_in, explicit_inf);
@@ -788,7 +815,7 @@ float IM_LIBC_SYM(strtof)(const char *nptr, char **endptr) {
 long double IM_LIBC_SYM(strtold)(const char *nptr, char **endptr) {
     size_t idx = 0;
     bool zero_in = false, explicit_inf = false;
-    long double ld = im_parse_float(nptr, im_char_at_c, &idx, &zero_in, &explicit_inf);
+    long double ld = im_parse_float(nptr, im_char_at_c, &idx, &zero_in, &explicit_inf, 64, -16382);
     if (endptr) *endptr = (char *)(nptr + idx);
     if (idx == 0) return 0.0L;
     return im_finish_ldouble(ld, zero_in, explicit_inf);
@@ -797,7 +824,7 @@ long double IM_LIBC_SYM(strtold)(const char *nptr, char **endptr) {
 double IM_LIBC_SYM(wcstod)(const wchar_t *nptr, wchar_t **endptr) {
     size_t idx = 0;
     bool zero_in = false, explicit_inf = false;
-    long double ld = im_parse_float(nptr, im_char_at_w, &idx, &zero_in, &explicit_inf);
+    long double ld = im_parse_float(nptr, im_char_at_w, &idx, &zero_in, &explicit_inf, 53, -1022);
     if (endptr) *endptr = (wchar_t *)(nptr + idx);
     if (idx == 0) return 0.0;
     return im_finish_double(ld, zero_in, explicit_inf);
@@ -806,7 +833,7 @@ double IM_LIBC_SYM(wcstod)(const wchar_t *nptr, wchar_t **endptr) {
 float IM_LIBC_SYM(wcstof)(const wchar_t *nptr, wchar_t **endptr) {
     size_t idx = 0;
     bool zero_in = false, explicit_inf = false;
-    long double ld = im_parse_float(nptr, im_char_at_w, &idx, &zero_in, &explicit_inf);
+    long double ld = im_parse_float(nptr, im_char_at_w, &idx, &zero_in, &explicit_inf, 24, -126);
     if (endptr) *endptr = (wchar_t *)(nptr + idx);
     if (idx == 0) return 0.0f;
     return im_finish_float(ld, zero_in, explicit_inf);
@@ -815,7 +842,7 @@ float IM_LIBC_SYM(wcstof)(const wchar_t *nptr, wchar_t **endptr) {
 long double IM_LIBC_SYM(wcstold)(const wchar_t *nptr, wchar_t **endptr) {
     size_t idx = 0;
     bool zero_in = false, explicit_inf = false;
-    long double ld = im_parse_float(nptr, im_char_at_w, &idx, &zero_in, &explicit_inf);
+    long double ld = im_parse_float(nptr, im_char_at_w, &idx, &zero_in, &explicit_inf, 64, -16382);
     if (endptr) *endptr = (wchar_t *)(nptr + idx);
     if (idx == 0) return 0.0L;
     return im_finish_ldouble(ld, zero_in, explicit_inf);

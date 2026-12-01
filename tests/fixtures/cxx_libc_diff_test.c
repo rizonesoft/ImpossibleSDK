@@ -476,11 +476,23 @@ static void test_conversions_and_format(void) {
         "1.0000000000000000099", "1.23456789123456789123456e-4782",
         "123456789012345678901234e-4961",
         "12px", "1.5e+", "1.5e-2z",
+        "2.315447528158723e+266",
         "1e308", "1e500", "1e5000", "-1e5000", "1e-500", "-1e-500", "1e-320",
         "inf", "-INF", "+Infinity", "nan", "-NaN(abc)", "0x1.8p+4", "-0x1.fp-3"
     };
     for (size_t i = 0; i < sizeof(flt_cases) / sizeof(flt_cases[0]); i++) {
         check_float_case(flt_cases[i]);
+    }
+    /* Regression: direct 53-bit rounding from 128-bit accumulator prevents double rounding. */
+    {
+        char *e1 = NULL;
+        double got_dr = im_test_strtod("2.315447528158723e+266", &e1);
+        double want_dr = 0x1.cb93d5e785c79p+884;
+        if (d2u(got_dr) != d2u(want_dr)) {
+            fprintf(stderr, "FAIL strtod double-rounding: got=0x%016llx want=0x%016llx\n",
+                    (unsigned long long)d2u(got_dr), (unsigned long long)d2u(want_dr));
+            exit(1);
+        }
     }
     for (int i = 0; i < 10000; i++) {
         uint64_t mant = (next_u64() % 900000000000000ULL) + 1ULL;

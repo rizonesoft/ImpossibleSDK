@@ -1,5 +1,7 @@
 // Floating-point std::to_chars (via pinned LLVM Ryu header) and std::__from_chars_floating_point
 // (via SDK strtof/strtod with C++23 from_chars grammar) for ImpossibleCxx (D09 T01 §5).
+// Note: long double to_chars follows upstream LLVM 23.1.2 libcxx/src/charconv.cpp, which narrows
+// long double to double before invoking _Floating_to_chars.
 #include <charconv>
 #include <cerrno>
 #include <cmath>
@@ -68,6 +70,33 @@ inline bool __im_ci_prefix(const char* p, const char* last, const char* lit, siz
   return true;
 }
 
+inline long __im_clamp_add(long a, long b) {
+  if (a > 999999L - b && b > 0) return 999999L;
+  if (a < -999999L - b && b < 0) return -999999L;
+  long s = a + b;
+  if (s > 999999L) return 999999L;
+  if (s < -999999L) return -999999L;
+  return s;
+}
+
+inline size_t __im_append_exp(char* out, size_t pos, char marker, long exp_val) {
+  out[pos++] = marker;
+  if (exp_val < 0) {
+    out[pos++] = '-';
+    exp_val = -exp_val;
+  } else {
+    out[pos++] = '+';
+  }
+  char tmp[16];
+  size_t n = 0;
+  do {
+    tmp[n++] = static_cast<char>('0' + (exp_val % 10L));
+    exp_val /= 10L;
+  } while (exp_val > 0);
+  while (n > 0) out[pos++] = tmp[--n];
+  return pos;
+}
+
 template <class _Fp>
 _Fp __im_call_strto(const char* s, char** end);
 
@@ -127,7 +156,13 @@ __from_chars_result<_Fp> __from_chars_floating_point(
     return __res;
   }
 
+  // Stream arbitrarily long tokens into a bounded O(1) stack buffer (zero heap allocation).
   bool __hex = (__fmt == chars_format::hex);
+  const size_t __max_kept = __hex ? 18u : 28u;
+  char __digits[32];
+  size_t __kept = 0;
+  bool __sticky = false;
+  long __exp_adj = 0;
   const char* __scan = __p;
   bool __any_digit = false;
   bool __seen_dot = false;
@@ -138,6 +173,20 @@ __from_chars_result<_Fp> __from_chars_floating_point(
       ++__scan;
     } else if (__hex ? __im_is_hex(c) : (c >= '0' && c <= '9')) {
       __any_digit = true;
+      bool __nonzero = (c != '0');
+      if (__kept > 0 || __nonzero) {
+        if (__kept < __max_kept) {
+          __digits[__kept++] = c;
+          if (__seen_dot) __exp_adj = __im_clamp_add(__exp_adj, __hex ? -4L : -1L);
+        } else {
+          if (__nonzero) __sticky = true;
+          if (!__seen_dot) __exp_adj = __im_clamp_add(__exp_adj, __hex ? 4L : 1L);
+        }
+      } else if (__seen_dot) {
+        // Leading zeros after '.' do not change the kept integer value because __kept == 0.
+        // Only adjust once the first nonzero digit is seen (which starts at position 1 after '.').
+        __exp_adj = __im_clamp_add(__exp_adj, __hex ? -4L : -1L);
+      }
       ++__scan;
     } else {
       break;
@@ -146,58 +195,68 @@ __from_chars_result<_Fp> __from_chars_floating_point(
   if (!__any_digit) return __res;
 
   bool __has_exp = false;
+  long __parsed_exp = 0;
   bool __allow_exp = __hex || (__fmt == chars_format::scientific) || (__fmt == chars_format::general);
   char __exp_lo = __hex ? 'p' : 'e';
   char __exp_hi = __hex ? 'P' : 'E';
   if (__allow_exp && __scan != __last && (*__scan == __exp_lo || *__scan == __exp_hi)) {
     const char* __ep = __scan + 1;
-    if (__ep != __last && (*__ep == '+' || *__ep == '-')) ++__ep;
+    bool __eneg = false;
+    if (__ep != __last && (*__ep == '+' || *__ep == '-')) {
+      __eneg = (*__ep == '-');
+      ++__ep;
+    }
     const char* __ed = __ep;
-    while (__ed != __last && *__ed >= '0' && *__ed <= '9') ++__ed;
+    long __eacc = 0;
+    while (__ed != __last && *__ed >= '0' && *__ed <= '9') {
+      if (__eacc < 999999L) __eacc = __eacc * 10L + static_cast<long>(*__ed - '0');
+      ++__ed;
+    }
     if (__ed != __ep) {
       __has_exp = true;
+      __parsed_exp = __eneg ? -__eacc : __eacc;
       __scan = __ed;
     }
   }
   if (__fmt == chars_format::scientific && !__has_exp) return __res;
 
-  // Copy bounded token into a NUL-terminated buffer (prefixing "0x" for hex format) and parse via SDK strto*.
-  size_t __tok_len = static_cast<size_t>(__scan - __first);
-  size_t __extra = __hex ? 2u : 0u;
-  char __stack_buf[128];
-  char* __buf = (__tok_len + __extra + 1u <= sizeof(__stack_buf))
-      ? __stack_buf
-      : static_cast<char*>(::malloc(__tok_len + __extra + 1u));
-  if (!__buf) {
-    __res.__ec = errc::not_enough_memory;
+  __res.__n = __scan - __first;
+  if (__kept == 0) {
+    __res.__value = __neg ? -_Fp(0) : _Fp(0);
+    __res.__ec = errc{};
     return __res;
   }
+
+  // Format normalized token into fixed stack buffer: [-][0x]<kept>[1][e|p][+-]<exp>.
+  char __buf[96];
   size_t __pos = 0;
+  if (__neg) __buf[__pos++] = '-';
   if (__hex) {
-    if (__neg) __buf[__pos++] = '-';
     __buf[__pos++] = '0';
     __buf[__pos++] = 'x';
-    size_t __body_off = __neg ? 1u : 0u;
-    ::memcpy(__buf + __pos, __first + __body_off, __tok_len - __body_off);
-    __pos += __tok_len - __body_off;
-  } else {
-    ::memcpy(__buf, __first, __tok_len);
-    __pos = __tok_len;
   }
+  ::memcpy(__buf + __pos, __digits, __kept);
+  __pos += __kept;
+  long __total_exp = __im_clamp_add(__parsed_exp, __exp_adj);
+  if (__sticky) {
+    __buf[__pos++] = '1';
+    __total_exp = __im_clamp_add(__total_exp, __hex ? -4L : -1L);
+  }
+  __pos = __im_append_exp(__buf, __pos, __hex ? 'p' : 'e', __total_exp);
   __buf[__pos] = '\0';
 
   errno = 0;
   char* __end = nullptr;
   _Fp __val = __im_call_strto<_Fp>(__buf, &__end);
   int __err = errno;
-  if (__buf != __stack_buf) ::free(__buf);
 
-  __res.__n = __scan - __first;
+  // Match pinned libc++ 23.1.2 (__charconv/from_chars_floating_point.h:54): __value is assigned
+  // for every non-invalid_argument result, including overflow (+/-inf) and underflow (+/-0).
+  __res.__value = __val;
   if (__err == ERANGE && (__val == _Fp(0) || __builtin_isinf(__val))) {
     __res.__ec = errc::result_out_of_range;
     return __res;
   }
-  __res.__value = __val;
   __res.__ec = errc{};
   return __res;
 }

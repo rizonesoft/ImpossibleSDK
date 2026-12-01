@@ -3129,6 +3129,8 @@ class CxxPart(unittest.TestCase):
             (proj / "main.cpp").write_text(
                 "#include <impossible/base.h>\n"
                 "#include <charconv>\n"
+                "#include <cmath>\n"
+                "#include <cstring>\n"
                 "#include <map>\n"
                 "#include <mutex>\n"
                 "#include <string>\n"
@@ -3145,37 +3147,34 @@ class CxxPart(unittest.TestCase):
                 "    }\n"
                 "    if (m[\"alpha\"] != 1 || m[\"beta\"] != 64 || v.size() != 8) return 10;\n"
                 "    char buf[64] = {};\n"
+                "    auto tc_f = std::to_chars(buf, buf + sizeof(buf) - 1, 3.5f);\n"
+                "    if (tc_f.ec != std::errc{}) return 11;\n"
+                "    auto tc_ld = std::to_chars(buf, buf + sizeof(buf) - 1, 6.25L);\n"
+                "    if (tc_ld.ec != std::errc{}) return 12;\n"
                 "    auto tc = std::to_chars(buf, buf + sizeof(buf) - 1, 12.75);\n"
-                "    if (tc.ec != std::errc{}) return 11;\n"
+                "    if (tc.ec != std::errc{}) return 13;\n"
                 "    double parsed = 0.0;\n"
                 "    auto fc = std::from_chars(buf, tc.ptr, parsed);\n"
-                "    if (fc.ec != std::errc{} || parsed != 12.75) return 12;\n"
+                "    if (fc.ec != std::errc{} || parsed != 12.75) return 14;\n"
+                "    // Double-rounding regression: must round directly from 128-bit accumulator to 53-bit double.\n"
+                "    const char *dr_s = \"2.315447528158723e+266\";\n"
+                "    double dr_val = 0.0;\n"
+                "    auto dr_r = std::from_chars(dr_s, dr_s + std::strlen(dr_s), dr_val);\n"
+                "    if (dr_r.ec != std::errc{} || dr_val != 0x1.cb93d5e785c79p+884) return 15;\n"
+                "    // Overflow contract matching pinned libc++ 23.1.2: sets -inf, result_out_of_range, and full endptr.\n"
+                "    const char *ov_s = \"-1e9999\";\n"
+                "    double ov_val = 123.0;\n"
+                "    auto ov_r = std::from_chars(ov_s, ov_s + std::strlen(ov_s), ov_val);\n"
+                "    if (ov_r.ec != std::errc::result_out_of_range || ov_r.ptr != ov_s + std::strlen(ov_s) || !std::isinf(ov_val) || ov_val > 0.0) return 16;\n"
+                "    // O(1) stack parsing for arbitrarily long tokens (500 leading zeros, zero heap allocation).\n"
+                "    std::string long_tok(500, '0');\n"
+                "    long_tok += \"12.75\";\n"
+                "    double lt_val = 0.0;\n"
+                "    auto lt_r = std::from_chars(long_tok.data(), long_tok.data() + long_tok.size(), lt_val);\n"
+                "    if (lt_r.ec != std::errc{} || lt_r.ptr != long_tok.data() + long_tok.size() || lt_val != 12.75) return 17;\n"
                 "    im_print(\"cxx_part_containers: OK\\n\");\n"
                 "    return 0;\n"
                 "}\n",
-                encoding="utf-8",
-            )
-            # Test-only §6 stub (replaced by parts/cxx/tls.c and parts/cxx/unwind.c in D09 T01 §6).
-            (proj / "section6_stub.c").write_text(
-                "#include <stddef.h>\n"
-                "#include <stdint.h>\n"
-                "#include <impossible/base.h>\n"
-                "struct __emutls_control { size_t size; size_t align; union { uintptr_t idx; void *ptr; } obj; void *templ; };\n"
-                "void *__emutls_get_address(struct __emutls_control *c) {\n"
-                "    if (!c->obj.ptr) {\n"
-                "        c->obj.ptr = im_alloc(c->size ? c->size : 16u);\n"
-                "        if (c->obj.ptr && c->templ) memcpy(c->obj.ptr, c->templ, c->size);\n"
-                "    }\n"
-                "    return c->obj.ptr;\n"
-                "}\n"
-                "static void stub_trap(void) { __builtin_trap(); }\n"
-                "static void *stub_null(void) { return NULL; }\n"
-                "void (*__imp_RaiseException)(void) = stub_trap;\n"
-                "void (*__imp_RtlCaptureContext)(void) = stub_trap;\n"
-                "void *(*__imp_RtlLookupFunctionEntry)(void) = stub_null;\n"
-                "void (*__imp_RtlRestoreContext)(void) = stub_trap;\n"
-                "void (*__imp_RtlUnwindEx)(void) = stub_trap;\n"
-                "void *(*__imp_RtlVirtualUnwind)(void) = stub_null;\n",
                 encoding="utf-8",
             )
             sdk_posix = ROOT.as_posix()
@@ -3183,14 +3182,36 @@ class CxxPart(unittest.TestCase):
                 "cmake_minimum_required(VERSION 3.28)\n"
                 "project(CxxPartProbe C CXX)\n"
                 f'include("{sdk_posix}/cmake/ImpossibleSDK.cmake")\n'
-                "add_executable(cxx_probe main.cpp section6_stub.c)\n"
+                "add_executable(cxx_probe main.cpp)\n"
                 "target_link_libraries(cxx_probe PRIVATE ImpossibleCxx kernel32)\n"
                 "target_link_options(cxx_probe PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console "
                 "-Wl,--gc-sections -Wl,--no-insert-timestamp -Wl,--dynamicbase -Wl,--nxcompat -Wl,--high-entropy-va)\n",
                 encoding="utf-8",
             )
             out_dir = tmp / "build"
-            cfg = subprocess.run(
+
+            def run_kill_tree(cmd, timeout):
+                kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
+                if os.name == "nt":
+                    kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                else:
+                    kw["start_new_session"] = True
+                proc = subprocess.Popen(cmd, **kw)
+                try:
+                    out, err = proc.communicate(timeout=timeout)
+                    return proc.returncode, out, err
+                except subprocess.TimeoutExpired:
+                    if os.name == "nt":
+                        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    else:
+                        import signal
+                        if proc.poll() is None:
+                            os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait(timeout=10)
+                    raise
+
+            rc, out, err = run_kill_tree(
                 [str(cmake), "-S", str(proj), "-B", str(out_dir), "-G", "Ninja",
                  f"-DCMAKE_MAKE_PROGRAM={ninja}",
                  f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
@@ -3198,12 +3219,11 @@ class CxxPart(unittest.TestCase):
                  f"-DIMPOSSIBLE_LLVM_RUNTIMES={rt_home}",
                  f"-DPython3_EXECUTABLE={sys.executable}",
                  "-DCMAKE_BUILD_TYPE=Release"],
-                capture_output=True, text=True, timeout=120,
+                timeout=120,
             )
-            self.assertEqual(cfg.returncode, 0, cfg.stderr + cfg.stdout)
-            bld = subprocess.run([str(cmake), "--build", str(out_dir), "--target", "cxx_probe"],
-                                 capture_output=True, text=True, timeout=300)
-            self.assertEqual(bld.returncode, 0, bld.stderr + bld.stdout)
+            self.assertEqual(rc, 0, err + out)
+            rc, out, err = run_kill_tree([str(cmake), "--build", str(out_dir), "--target", "cxx_probe"], timeout=300)
+            self.assertEqual(rc, 0, err + out)
             exe = out_dir / "cxx_probe.exe"
             self.assertTrue(exe.is_file(), f"missing built executable {exe}")
 
@@ -3224,7 +3244,7 @@ class CxxPart(unittest.TestCase):
                  "-D_CRTIMP=", "-D_SECIMP=",
                  f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx/include'}", f"-I{ROOT / 'parts/cxx'}",
                  f"-I{rt_home / 'libcxx/include'}",
-                 str(proj / "main.cpp"), str(proj / "section6_stub.c"),
+                 str(proj / "main.cpp"),
                  str(out_dir / "libImpossibleCxx.a"), str(out_dir / "libImpossibleCxxLibc.a"),
                  str(out_dir / "libImpossibleSDK.a"), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
@@ -3233,6 +3253,52 @@ class CxxPart(unittest.TestCase):
             )
             self.assertNotEqual(bad_link.returncode, 0, "linking cxx_probe without threading.c unexpectedly succeeded")
             self.assertIn("__libcpp_mutex", bad_link.stderr)
+
+    def test_cxx_part_rejects_undeclared_cpp_include_and_indirect_windows_header(self):
+        import check_parts
+        import shutil
+        with tempfile.TemporaryDirectory(prefix="cxx_neg_") as td:
+            fake = Path(td)
+            shutil.copy2(ROOT / "parts.json", fake / "parts.json")
+            shutil.copytree(ROOT / "parts", fake / "parts")
+            shutil.copytree(ROOT / "ui", fake / "ui")
+            shutil.copytree(ROOT / "include", fake / "include")
+            shutil.copytree(ROOT / "licenses", fake / "licenses")
+            shutil.copytree(ROOT / "abi", fake / "abi")
+            # Symlink or copy tools/ and toolchain.json only if needed; check_parts uses manifest only.
+            # 1) Planting #include "../image/image.h" in parts/cxx/charconv.cpp must be caught by check_parts.
+            charconv = fake / "parts/cxx/charconv.cpp"
+            orig_charconv = charconv.read_text(encoding="utf-8")
+            charconv.write_text('#include "../image/image.h"\n' + orig_charconv, encoding="utf-8")
+            with self.assertRaisesRegex(check_parts.PartsError, "undeclared part 'image'"):
+                check_parts.check_parts(fake / "parts.json")
+            charconv.write_text(orig_charconv, encoding="utf-8")
+
+            # 2) Quoted "impossible/base.h" must be accepted for a part depending on base.
+            tls_c = fake / "parts/cxx/tls.c"
+            orig_tls = tls_c.read_text(encoding="utf-8")
+            tls_c.write_text(orig_tls.replace("<impossible/base.h>", '"impossible/base.h"'), encoding="utf-8")
+            # Ensure check_parts resolves charconv's pinned runtime header when build/llvm-runtimes is absent:
+            # point build/llvm-runtimes to the real pinned tree via a temp copy of just to_chars_floating_point.h.
+            tc_hdr = fake / "build/llvm-runtimes/libcxx/src/include/to_chars_floating_point.h"
+            tc_hdr.parent.mkdir(parents=True, exist_ok=True)
+            tc_hdr.write_text("// stub\n", encoding="utf-8")
+            check_parts.check_parts(fake / "parts.json")
+            tls_c.write_text(orig_tls, encoding="utf-8")
+
+            # 3) Indirect #include <guiddef.h> via a helper header under parts/cxx/include/ must be
+            # caught by check_cxx_needs's Clang -H resolved-path allowlist (not just regex text scan).
+            shutil.copytree(ROOT / "tools", fake / "tools")
+            if (ROOT / "toolchain.json").is_file():
+                shutil.copy2(ROOT / "toolchain.json", fake / "toolchain.json")
+            helper = fake / "parts/cxx/include/__bad_guid_helper"
+            helper.write_text("#include <guiddef.h>\n", encoding="utf-8")
+            cfg_site = fake / "parts/cxx/include/__config_site"
+            cfg_site.write_text(cfg_site.read_text(encoding="utf-8") + "\n#include <__bad_guid_helper>\n", encoding="utf-8")
+            # Remove the stub build/llvm-runtimes so _llvm_tools_for_cxx falls back to the real bootstrapped tree.
+            shutil.rmtree(fake / "build/llvm-runtimes")
+            with self.assertRaisesRegex(check_parts.PartsError, "transitively includes forbidden header.*guiddef"):
+                check_parts.check_cxx_needs(fake)
 
 
 if __name__ == "__main__":
