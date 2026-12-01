@@ -303,33 +303,66 @@ def _publish_staged_locked(stage, target):
     _sweep_stale(target.parent, f".{target.name}-stage-")
 
 
-def _write_receipt(folder, part, *, exclusive=False):
+def _read_receipt(folder):
+    """Read and validate .bootstrap-pin.json; returns None if absent, raises on symlink or damage."""
     receipt = folder / PIN_RECEIPT
     if receipt.is_symlink():
         raise ValueError(f"refusing symlink receipt: {receipt}")
-    payload = {"name": part["name"], "version": part["version"], "sha256": part["sha256"]}
-    data = (json.dumps(payload, indent=2) + "\n").encode("utf-8")
-    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
-    flags |= os.O_EXCL if exclusive else os.O_TRUNC
-    try:
-        fd = os.open(receipt, flags, 0o644)
-    except OSError as err:
-        raise ValueError(f"could not write {receipt}: {err}") from err
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(data)
-
-
-def _verify_receipt(folder, part):
-    receipt = folder / PIN_RECEIPT
-    if receipt.is_symlink():
-        raise ValueError(f"refusing symlink receipt: {receipt}")
+    if not receipt.exists():
+        return None
     if not receipt.is_file():
-        raise ValueError(f"{folder} has no {PIN_RECEIPT} receipt for {part['name']} {part['version']}: run tools/bootstrap.py")
+        raise ValueError(f"invalid receipt (not a regular file): {receipt}")
     try:
         data = json.loads(receipt.read_text(encoding="utf-8"))
     except (OSError, ValueError) as err:
         raise ValueError(f"{receipt} is damaged: {err}") from err
-    if data.get("name") != part["name"] or data.get("version") != part["version"] or data.get("sha256") != part["sha256"]:
+    if not isinstance(data, dict) or not all(isinstance(data.get(k), str) for k in ("name", "version", "sha256")):
+        raise ValueError(f"{receipt} is damaged: missing name, version, or sha256")
+    return data
+
+
+def _receipt_matches(data, part):
+    return (
+        data is not None
+        and data.get("name") == part["name"]
+        and data.get("version") == part["version"]
+        and data.get("sha256") == part["sha256"]
+    )
+
+
+def _write_receipt(folder, part):
+    """Atomically publish a complete .bootstrap-pin.json; never follows symlinks or leaves partial data."""
+    receipt = folder / PIN_RECEIPT
+    if receipt.is_symlink():
+        raise ValueError(f"refusing symlink receipt: {receipt}")
+    if receipt.exists() and not receipt.is_file():
+        raise ValueError(f"invalid receipt (not a regular file): {receipt}")
+    payload = {"name": part["name"], "version": part["version"], "sha256": part["sha256"]}
+    data = (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+    tmp = folder / f".{PIN_RECEIPT}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(tmp, flags, 0o644)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if receipt.is_symlink():
+            raise ValueError(f"refusing symlink receipt: {receipt}")
+        os.replace(tmp, receipt)
+    except OSError as err:
+        tmp.unlink(missing_ok=True)
+        raise ValueError(f"could not write {receipt}: {err}") from err
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+
+def _verify_receipt(folder, part):
+    data = _read_receipt(folder)
+    if data is None:
+        raise ValueError(f"{folder} has no {PIN_RECEIPT} receipt for {part['name']} {part['version']}: run tools/bootstrap.py")
+    if not _receipt_matches(data, part):
         raise ValueError(f"{folder} is not the pinned {part['name']} {part['version']} ({part['sha256'][:12]})")
 
 
@@ -351,9 +384,10 @@ def installed(part):
 
 
 def checkout_ready(part, target):
-    """Whether a materialized checkout tree matches the pinned tree_sha256."""
+    """Whether a materialized checkout tree has a valid receipt and matches the pinned tree_sha256."""
     if not target.is_dir() or not (target / part["probe"]).is_file():
         return False
+    _verify_receipt(target, part)
     return tree_sha256(target) == part["tree_sha256"]
 
 
@@ -474,20 +508,28 @@ def sync_checkout(part, target, *, cache_verified=False):
         receipt = target / PIN_RECEIPT
         if receipt.is_symlink():
             raise ValueError(f"refusing symlink receipt: {receipt}")
-        if checkout_ready(part, target):
-            if not receipt.exists():
-                _write_receipt(target, part, exclusive=True)
+        if receipt.exists() and not receipt.is_file():
+            raise ValueError(f"invalid receipt (not a regular file): {receipt}")
+        if target.is_dir():
+            for stale in target.glob(f".{PIN_RECEIPT}.*.tmp"):
+                if stale.is_file() and not stale.is_symlink():
+                    stale.unlink(missing_ok=True)
+        if target.is_dir() and (target / part["probe"]).is_file() and tree_sha256(target) == part["tree_sha256"]:
+            try:
+                current = _read_receipt(target)
+            except ValueError:
+                current = None
+            if not _receipt_matches(current, part):
+                _write_receipt(target, part)
             _sweep_stale(target.parent, f".{target.name}-old-")
             _sweep_stale(target.parent, f".{target.name}-stage-")
             return
         if target.exists():
-            owned = False
-            if receipt.is_file() and not receipt.is_symlink():
-                try:
-                    rdata = json.loads(receipt.read_text(encoding="utf-8"))
-                    owned = isinstance(rdata, dict) and rdata.get("name") == part["name"]
-                except (OSError, ValueError):
-                    owned = False
+            try:
+                rdata = _read_receipt(target)
+            except ValueError:
+                rdata = None
+            owned = rdata is not None and rdata.get("name") == part["name"]
             is_empty = target.is_dir() and not any(target.iterdir())
             if not owned and not is_empty:
                 raise ValueError(f"refusing to replace {target}: directory has no valid {PIN_RECEIPT} receipt")

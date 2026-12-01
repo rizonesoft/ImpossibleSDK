@@ -535,23 +535,45 @@ class BootstrapTest(unittest.TestCase):
             except OSError:
                 symlinks_ok = False
             if symlinks_ok:
-                # 1a. Dangling symlink receipt in verified checkout is refused without creating target outside checkout.
+                # 1a. Dangling symlink receipt in verified checkout is refused by BOTH --check and normal sync.
+                chk_dang = self._run(repo, tools_dir, "--check")
+                self.assertNotEqual(chk_dang.returncode, 0)
+                self.assertIn("symlink receipt", chk_dang.stderr)
                 res_dang = self._run(repo, tools_dir)
                 self.assertNotEqual(res_dang.returncode, 0)
                 self.assertIn("symlink receipt", res_dang.stderr)
                 self.assertFalse(outside_new.exists())
 
-                # 1b. Symlink receipt to existing regular file in modified checkout is refused without deleting local edits.
+                # 1b. Symlink receipt to existing regular file in modified checkout is refused by BOTH --check and sync.
                 receipt.unlink()
                 os.symlink(outside_existing, receipt)
                 local_edit = checkout / "libcxx/local_edit.txt"
                 local_edit.write_text("keep-me\n", encoding="utf-8")
+                chk_link = self._run(repo, tools_dir, "--check")
+                self.assertNotEqual(chk_link.returncode, 0)
+                self.assertIn("symlink receipt", chk_link.stderr)
                 res_link = self._run(repo, tools_dir)
                 self.assertNotEqual(res_link.returncode, 0)
                 self.assertIn("symlink receipt", res_link.stderr)
                 self.assertTrue(local_edit.is_file())
                 local_edit.unlink()
                 receipt.unlink()
+
+            # 1c. Interrupted adoption (empty/truncated receipt on a verified tree): --check fails,
+            # atomic retry heals the receipt, and a subsequent check succeeds.
+            receipt.write_bytes(b"")
+            self.assertNotEqual(self._run(repo, tools_dir, "--check").returncode, 0)
+            res_heal = self._run(repo, tools_dir)
+            self.assertEqual(res_heal.returncode, 0, res_heal.stderr)
+            self.assertEqual(self._run(repo, tools_dir, "--check").returncode, 0)
+
+            # 1d. Failed atomic receipt write leaves no partial receipt or temp file behind.
+            receipt.unlink()
+            with mock.patch("os.replace", side_effect=OSError("disk full")):
+                with self.assertRaisesRegex(ValueError, "could not write"):
+                    bootstrap._write_receipt(checkout, manifest["sources"][0])
+            self.assertFalse(receipt.exists())
+            self.assertEqual(list(checkout.glob(f".{bootstrap.PIN_RECEIPT}.*.tmp")), [])
 
             # 2. Denying cache lock open during sync_checkout fails before copying anything.
             shutil.rmtree(checkout)
