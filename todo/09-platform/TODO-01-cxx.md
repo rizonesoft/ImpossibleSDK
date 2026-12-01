@@ -38,7 +38,7 @@ title: "TODO-01 -- C++ Programs"
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Public headers compile as C++23 | -- | [x] |
-| 2 | §2 | Pinned LLVM runtime sources | -- | [ ] |
+| 2 | §2 | Pinned LLVM runtime sources | -- | [x] |
 | 3 | §3 | C library pieces the runtime needs | §2 | [ ] |
 | 4 | §4 | Thread primitives for libc++ | §2, §3 | [ ] |
 | 5 | §5 | The `cxx` part and the LLVM runtimes | §3, §4 | [ ] |
@@ -92,6 +92,9 @@ The runtime is built here from pinned source, never a prebuilt archive, so that 
 **Test checkpoint:** `python3 tools/bootstrap.py --check` exits 0 and fails when the pinned hash in `toolchain.json` is changed.
 
 > **Started:** 2026-12-01T00:45Z
+
+> **Verified:** 2026-12-01 | §2 | b73dca51ffe215bbc2748249f434ba8ba9fa1e87
+> **Review:** `docs/reviews/d09-t01-s2.json`
 
 ## 3. C library pieces the runtime needs
 
