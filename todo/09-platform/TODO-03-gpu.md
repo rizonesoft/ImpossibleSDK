@@ -51,6 +51,8 @@ title: "TODO-03 -- The GPU Tier"
 
 ## 1. The GPU tier entry in the tier list
 
+> **Started:** 2026-12-01T11:46Z
+
 A new tier after Desktop that lists the Direct3D 11 and DXGI calls allowed. The tier's number is the next free one in `abi/tiers.json`.
 
 **Phase:** 7
@@ -59,8 +61,8 @@ A new tier after Desktop that lists the Direct3D 11 and DXGI calls allowed. The 
 
 **Build order:**
 
-1. Add the tier to `abi/tiers.json` with empty `functions`, `resolved` and `methods` kinds. Done when: `tools/tiers.py` reads it.
-2. Fill the kinds in §2. Done when: the first sample's calls are all listed.
+1. Add the tier to `abi/tiers.json` with empty `functions`, `resolved` and `methods` kinds. Done when: `tools/tiers.py` reads it. **Corrected 2026-12-01:** §1 populates Tier 6's `functions` (`kernel32.dll`: `GetProcAddress`, `LoadLibraryW`) and `resolved` (`d3d11.dll`: `D3D11CreateDevice`, `dxgi.dll`: `CreateDXGIFactory1`) while leaving `methods` empty for §2; any additional workload-derived resolved entry points and methods belong to §2.
+2. Fill the kinds in §2. Done when: the first sample's calls are all listed. **Corrected 2026-12-01:** §2 fills `methods` (and any extra workload-derived entry points) from Recto and the layered canvas sample.
 
 - [ ] Add a tier named GPU after Desktop in `abi/tiers.json`. Done when: `tools/check_imports.py --tier` accepts its number and the tiers before it still pass unchanged. Cheaper substitute: adding the calls to Desktop.
 - [ ] List `LoadLibraryW` and `GetProcAddress` as the tier's `functions`, and `D3D11CreateDevice`, `CreateDXGIFactory1` and the other entry points in `resolved`. Done when: `tools/tiers.py` reports each under its kind and DLL. Cheaper substitute: importing `d3d11.dll`.
