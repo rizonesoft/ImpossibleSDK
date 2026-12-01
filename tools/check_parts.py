@@ -612,6 +612,7 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     else:
         cache_dir = root / "build/cxx-needs-cache"
         common_cxx = [
+            *spec.get("public_cxx_flags", []),
             *spec["common_cxx_flags"],
             f"-I{cxx_inc_dir}",
             f"-I{cxx_dir}",

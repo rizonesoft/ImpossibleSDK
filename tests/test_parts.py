@@ -3307,6 +3307,13 @@ class CxxPart(unittest.TestCase):
                 check_parts.check_parts(fake / "parts.json")
             charconv.write_text(orig_charconv, encoding="utf-8")
 
+            # 1b) Adding an unlisted .cpp source under a part folder must be caught by check_parts.
+            extra_cpp = fake / "parts/cxx/unlisted_extra.cpp"
+            extra_cpp.write_text("int im_unlisted_extra(void) { return 0; }\n", encoding="utf-8")
+            with self.assertRaisesRegex(check_parts.PartsError, r"unlisted \.c/\.cpp source.*unlisted_extra\.cpp"):
+                check_parts.check_parts(fake / "parts.json")
+            extra_cpp.unlink()
+
             # 2) Quoted "impossible/base.h" must be accepted for a part depending on base.
             tls_c = fake / "parts/cxx/tls.c"
             orig_tls = tls_c.read_text(encoding="utf-8")
