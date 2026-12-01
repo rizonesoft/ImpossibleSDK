@@ -312,85 +312,130 @@ class TiersReader(unittest.TestCase):
     """D09 T02 §5: tools/tiers.py validation, runtime lookup pair enforcement, CLI error paths, and LINK_DEPENDS."""
 
     @staticmethod
-    def _strip_c_comments(source):
-        """Strip C // and /* */ comments while preserving string and character literals verbatim."""
-        out = []
+    def _tokenize_c(source):
+        """Lex C source into (kind, text) tokens, discarding // and /* */ comments while preserving string/char literals."""
+        tokens = []
         i = 0
         n = len(source)
+        two_char_ops = {"==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "->", "++", "--"}
         while i < n:
             ch = source[i]
-            if ch in ('"', "'"):
-                quote = ch
-                out.append(ch)
+            if ch.isspace():
                 i += 1
-                while i < n:
-                    c = source[i]
-                    out.append(c)
-                    i += 1
-                    if c == "\\" and i < n:
-                        out.append(source[i])
-                        i += 1
-                    elif c == quote:
-                        break
             elif ch == "/" and i + 1 < n and source[i + 1] == "/":
-                out.append(" ")
                 i += 2
                 while i < n and source[i] != "\n":
                     i += 1
             elif ch == "/" and i + 1 < n and source[i + 1] == "*":
-                out.append(" ")
                 i += 2
                 while i + 1 < n and not (source[i] == "*" and source[i + 1] == "/"):
-                    if source[i] == "\n":
-                        out.append("\n")
                     i += 1
                 i += 2 if i + 1 < n else 1
-            else:
-                out.append(ch)
+            elif ch in ('"', "'") or (ch == "L" and i + 1 < n and source[i + 1] in ('"', "'")):
+                start = i
+                if ch == "L":
+                    i += 1
+                quote = source[i]
                 i += 1
-        return "".join(out)
+                while i < n:
+                    c = source[i]
+                    i += 1
+                    if c == "\\" and i < n:
+                        i += 1
+                    elif c == quote:
+                        break
+                tokens.append(("STR" if quote == '"' else "CHAR", source[start:i]))
+            elif ch.isalpha() or ch == "_":
+                start = i
+                i += 1
+                while i < n and (source[i].isalnum() or source[i] == "_"):
+                    i += 1
+                tokens.append(("ID", source[start:i]))
+            elif ch.isdigit():
+                start = i
+                i += 1
+                while i < n and (source[i].isalnum() or source[i] in "._"):
+                    i += 1
+                tokens.append(("NUM", source[start:i]))
+            elif ch in "{}()[],;":
+                tokens.append(("PUNCT", ch))
+                i += 1
+            elif i + 1 < n and source[i:i + 2] in two_char_ops:
+                tokens.append(("OP", source[i:i + 2]))
+                i += 2
+            else:
+                tokens.append(("OP", ch))
+                i += 1
+        return tokens
 
     @staticmethod
-    def _extract_call_args(text, open_paren_idx):
-        """Extract top-level comma-separated argument strings starting at '(' and return (args, end_idx)."""
+    def _parse_call_arg_tokens(tokens, open_paren_idx):
+        """Parse balanced (...) call arguments from a token list; return (list_of_arg_token_lists, next_idx)."""
         depth = 0
-        quote = None
-        esc = False
         args = []
-        start = open_paren_idx + 1
+        cur = []
         i = open_paren_idx
-        while i < len(text):
-            ch = text[i]
-            if quote is not None:
-                if esc:
-                    esc = False
-                elif ch == "\\":
-                    esc = True
-                elif ch == quote:
-                    quote = None
+        while i < len(tokens):
+            tok = tokens[i]
+            if tok == ("PUNCT", "("):
+                if depth > 0:
+                    cur.append(tok)
+                depth += 1
+            elif tok == ("PUNCT", ")"):
+                depth -= 1
+                if depth == 0:
+                    args.append(cur)
+                    return args, i + 1
+                cur.append(tok)
+            elif tok == ("PUNCT", ",") and depth == 1:
+                args.append(cur)
+                cur = []
             else:
-                if ch in ('"', "'"):
-                    quote = ch
-                elif ch == "(":
-                    depth += 1
-                elif ch == ")":
-                    depth -= 1
-                    if depth == 0:
-                        args.append(text[start:i].strip())
-                        return args, i + 1
-                elif ch == "," and depth == 1:
-                    args.append(text[start:i].strip())
-                    start = i + 1
+                cur.append(tok)
             i += 1
         raise ValueError("unclosed parenthesis in C call")
 
+    @staticmethod
+    def _extract_string_literal(arg_tokens, allow_wide=True):
+        """Return unquoted string content if arg_tokens is a single string literal, else None."""
+        if len(arg_tokens) != 1 or arg_tokens[0][0] != "STR":
+            return None
+        raw = arg_tokens[0][1]
+        if raw.startswith('L"'):
+            return raw[2:-1] if allow_wide else None
+        if raw.startswith('"'):
+            return raw[1:-1]
+        return None
+
+    @staticmethod
+    def _strip_leading_casts(expr_tokens):
+        """Strip leading C cast groups like (HMODULE) or (void *) from a token slice."""
+        j = 0
+        while j < len(expr_tokens) and expr_tokens[j] == ("PUNCT", "("):
+            depth = 0
+            k = j
+            while k < len(expr_tokens):
+                if expr_tokens[k] == ("PUNCT", "("):
+                    depth += 1
+                elif expr_tokens[k] == ("PUNCT", ")"):
+                    depth -= 1
+                    if depth == 0:
+                        break
+                k += 1
+            else:
+                break
+            j = k + 1
+        return expr_tokens[j:]
+
     @classmethod
     def _scan_runtime_lookups(cls, source, filename="<src>"):
-        """Scan C source in statement/scope order. Returns (loaded_dlls, lookup_pairs); raises ValueError on unbound/dynamic calls."""
-        clean = cls._strip_c_comments(source)
+        """Scan C token stream in scope order. Returns (loaded_dlls, lookup_pairs); raises ValueError on unbound/dynamic calls."""
+        LOAD_FNS = {"LoadLibraryW", "LoadLibraryA", "LoadLibraryExW", "LoadLibraryExA"}
+        tokens = cls._tokenize_c(source)
         scopes = [{}]
         loaded_dlls = []
         pairs = []
+        paren_depth = 0
 
         def lookup_handle(name):
             for frame in reversed(scopes):
@@ -399,7 +444,10 @@ class TiersReader(unittest.TestCase):
             return None
 
         def bind_handle(name, dll):
-            # If bound in an outer scope to a different DLL, mark ambiguous; otherwise bind in current scope.
+            # A variable may be bound only once in its scope; shadowing an outer binding to a different DLL invalidates outer.
+            if name in scopes[-1]:
+                scopes[-1][name] = None
+                return
             for frame in scopes[:-1]:
                 if name in frame and frame[name] != dll:
                     frame[name] = None
@@ -410,86 +458,138 @@ class TiersReader(unittest.TestCase):
                 if name in frame:
                     frame[name] = None
 
-        token_re = re.compile(
-            r'(?P<str>L?"(?:\\.|[^"\\])*")'
-            r"|(?P<chr>L?'(?:\\.|[^'\\])*')"
-            r'|\{|\}'
-            r'|(?P<decl_load>\b(?:(?:static|const)\s+)*HMODULE\s+(?P<dvar>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:\([^)]*\)\s*)*LoadLibrary(?:W|A|ExW|ExA)\s*\()'
-            r'|(?P<reassign_load>\b(?P<rvar>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:\([^)]*\)\s*)*LoadLibrary(?:W|A|ExW|ExA)\s*\()'
-            r'|(?P<assign_other>\b(?P<ovar>[A-Za-z_][A-Za-z0-9_]*)\s*=(?!=))'
-            r'|(?P<addr_of>(?:^|[=(,;?:!~+\-*/%<>^|{]|\breturn\b)\s*&\s*(?P<avar>[A-Za-z_][A-Za-z0-9_]*)\b)'
-            r'|(?P<load>\bLoadLibrary(?:W|A|ExW|ExA)\s*\()'
-            r'|(?P<gpa>\bGetProcAddress\s*\()'
-        )
-        pos = 0
-        while True:
-            m = token_re.search(clean, pos)
-            if not m:
-                break
-            tok = m.group(0)
-            if m.group("str") or m.group("chr"):
-                pos = m.end()
-            elif tok == "{":
+        def find_fresh_hmodule_decl(call_idx):
+            """If tokens[:call_idx] ends with [boundary] [static|const]* HMODULE <var> = [casts]*, return <var>, else None."""
+            if paren_depth != 0:
+                return None
+            # Walk backward over any leading casts right before the LoadLibrary* call.
+            k = call_idx - 1
+            while k >= 0 and tokens[k] == ("PUNCT", ")"):
+                depth = 0
+                while k >= 0:
+                    if tokens[k] == ("PUNCT", ")"):
+                        depth += 1
+                    elif tokens[k] == ("PUNCT", "("):
+                        depth -= 1
+                        if depth == 0:
+                            k -= 1
+                            break
+                    k -= 1
+                else:
+                    return None
+            if k < 2 or tokens[k] != ("OP", "=") or tokens[k - 1][0] != "ID":
+                return None
+            var = tokens[k - 1][1]
+            j = k - 2
+            if j < 0 or tokens[j] != ("ID", "HMODULE"):
+                return None
+            j -= 1
+            while j >= 0 and tokens[j] in {("ID", "static"), ("ID", "const")}:
+                j -= 1
+            if j < 0 or tokens[j] in {("PUNCT", "{"), ("PUNCT", "}"), ("PUNCT", ";")}:
+                return var
+            return None
+
+        i = 0
+        n = len(tokens)
+        while i < n:
+            kind, val = tokens[i]
+            if (kind, val) == ("PUNCT", "{"):
                 scopes.append({})
-                pos = m.end()
-            elif tok == "}":
+                i += 1
+            elif (kind, val) == ("PUNCT", "}"):
                 if len(scopes) > 1:
                     scopes.pop()
-                pos = m.end()
-            elif m.group("decl_load"):
-                var = m.group("dvar")
-                args, end_pos = cls._extract_call_args(clean, m.end() - 1)
-                dll_m = re.fullmatch(r'L?"([^"]+)"', args[0]) if args else None
-                if not dll_m:
-                    raise ValueError(f"{filename}: non-literal LoadLibrary argument {args[0] if args else ''!r}")
-                dll = dll_m.group(1).lower()
+                i += 1
+            elif (kind, val) == ("PUNCT", "("):
+                paren_depth += 1
+                i += 1
+            elif (kind, val) == ("PUNCT", ")"):
+                paren_depth = max(0, paren_depth - 1)
+                i += 1
+            elif kind == "ID" and val in LOAD_FNS and i + 1 < n and tokens[i + 1] == ("PUNCT", "("):
+                args, end_i = cls._parse_call_arg_tokens(tokens, i + 1)
+                dll_lit = cls._extract_string_literal(args[0], allow_wide=True) if args else None
+                if not dll_lit:
+                    raise ValueError(f"{filename}: non-literal LoadLibrary argument {args[0] if args else []!r}")
+                dll = dll_lit.lower()
                 loaded_dlls.append(dll)
-                bind_handle(var, dll)
-                pos = end_pos
-            elif m.group("reassign_load"):
-                var = m.group("rvar")
-                args, end_pos = cls._extract_call_args(clean, m.end() - 1)
-                dll_m = re.fullmatch(r'L?"([^"]+)"', args[0]) if args else None
-                if not dll_m:
-                    raise ValueError(f"{filename}: non-literal LoadLibrary argument {args[0] if args else ''!r}")
-                loaded_dlls.append(dll_m.group(1).lower())
-                invalidate_handle(var)
-                pos = end_pos
-            elif m.group("assign_other"):
-                invalidate_handle(m.group("ovar"))
-                pos = m.end()
-            elif m.group("addr_of"):
-                invalidate_handle(m.group("avar"))
-                pos = m.end()
-            elif m.group("load"):
-                args, end_pos = cls._extract_call_args(clean, m.end() - 1)
-                dll_m = re.fullmatch(r'L?"([^"]+)"', args[0]) if args else None
-                if not dll_m:
-                    raise ValueError(f"{filename}: non-literal LoadLibrary argument {args[0] if args else ''!r}")
-                loaded_dlls.append(dll_m.group(1).lower())
-                pos = end_pos
-            elif m.group("gpa"):
-                args, end_pos = cls._extract_call_args(clean, m.end() - 1)
+                decl_var = find_fresh_hmodule_decl(i)
+                if decl_var is not None:
+                    bind_handle(decl_var, dll)
+                i = end_i
+            elif kind == "ID" and val == "GetProcAddress" and i + 1 < n and tokens[i + 1] == ("PUNCT", "("):
+                args, end_i = cls._parse_call_arg_tokens(tokens, i + 1)
                 if len(args) != 2:
                     raise ValueError(f"{filename}: malformed GetProcAddress call")
-                h_expr, sym_expr = args
-                sym_m = re.fullmatch(r'"([A-Za-z_][A-Za-z0-9_]*)"', sym_expr)
-                if not sym_m:
-                    raise ValueError(f"{filename}: non-literal GetProcAddress symbol {sym_expr!r}")
-                inline_m = re.match(r'^(?:\([^)]*\)\s*)*LoadLibrary(?:W|A|ExW|ExA)\s*\(', h_expr)
-                if inline_m:
-                    l_args, _ = cls._extract_call_args(h_expr, inline_m.end() - 1)
-                    dll_m = re.fullmatch(r'L?"([^"]+)"', l_args[0]) if l_args else None
-                    if not dll_m:
-                        raise ValueError(f"{filename}: non-literal inline LoadLibrary argument {l_args[0] if l_args else ''!r}")
-                    dll = dll_m.group(1).lower()
+                h_tokens, sym_tokens = args
+                sym_lit = cls._extract_string_literal(sym_tokens, allow_wide=False)
+                if not sym_lit or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", sym_lit):
+                    raise ValueError(f"{filename}: non-literal GetProcAddress symbol {sym_tokens!r}")
+                h_inner = cls._strip_leading_casts(h_tokens)
+                if (
+                    len(h_inner) >= 2
+                    and h_inner[0][0] == "ID"
+                    and h_inner[0][1] in LOAD_FNS
+                    and h_inner[1] == ("PUNCT", "(")
+                ):
+                    l_args, _ = cls._parse_call_arg_tokens(h_inner, 1)
+                    dll_lit = cls._extract_string_literal(l_args[0], allow_wide=True) if l_args else None
+                    if not dll_lit:
+                        raise ValueError(f"{filename}: non-literal inline LoadLibrary argument {l_args[0] if l_args else []!r}")
+                    dll = dll_lit.lower()
                     loaded_dlls.append(dll)
-                else:
-                    dll = lookup_handle(h_expr)
+                elif len(h_inner) == 1 and h_inner[0][0] == "ID":
+                    dll = lookup_handle(h_inner[0][1])
                     if not dll:
-                        raise ValueError(f"{filename}: GetProcAddress uses unbound or ambiguous handle {h_expr!r} for {sym_m.group(1)!r}")
-                pairs.append((dll, sym_m.group(1)))
-                pos = end_pos
+                        raise ValueError(
+                            f"{filename}: GetProcAddress uses unbound or ambiguous handle {h_inner[0][1]!r} for {sym_lit!r}"
+                        )
+                else:
+                    raise ValueError(
+                        f"{filename}: GetProcAddress uses unbound or ambiguous handle {h_tokens!r} for {sym_lit!r}"
+                    )
+                pairs.append((dll, sym_lit))
+                i = end_i
+            elif kind == "OP" and val == "&":
+                # Unary address-of (&var or &(var)) invalidates var; '&&' is tokenized as ("OP", "&&") and never matches here.
+                k = i + 1
+                while k < n and tokens[k] == ("PUNCT", "("):
+                    k += 1
+                if k < n and tokens[k][0] == "ID":
+                    invalidate_handle(tokens[k][1])
+                i += 1
+            elif kind == "ID" and i + 1 < n and tokens[i + 1] == ("OP", "="):
+                # Any assignment (other than a fresh block-level HMODULE decl_load handled when visiting LoadLibrary*) invalidates var.
+                # Note: '==' is tokenized as ("OP", "==") and never matches here.
+                rhs_start = i + 2
+                # Skip casts on RHS to check if this is the fresh HMODULE declaration initializer.
+                k = rhs_start
+                while k < n and tokens[k] == ("PUNCT", "("):
+                    depth = 0
+                    while k < n:
+                        if tokens[k] == ("PUNCT", "("):
+                            depth += 1
+                        elif tokens[k] == ("PUNCT", ")"):
+                            depth -= 1
+                            if depth == 0:
+                                k += 1
+                                break
+                        k += 1
+                    else:
+                        break
+                is_decl_load = (
+                    k + 1 < n
+                    and tokens[k][0] == "ID"
+                    and tokens[k][1] in LOAD_FNS
+                    and tokens[k + 1] == ("PUNCT", "(")
+                    and find_fresh_hmodule_decl(k) == val
+                )
+                if not is_decl_load:
+                    invalidate_handle(val)
+                i += 1
+            else:
+                i += 1
         return loaded_dlls, pairs
 
     def test_thirty_good_and_bad_tier_tables(self):
@@ -677,6 +777,21 @@ class TiersReader(unittest.TestCase):
             self._scan_runtime_lookups(
                 'void f(void) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); take(&h); (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
                 "addrof.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                'void f(HMODULE other) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); HMODULE *alias = &h; *alias = other; (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "alias_addrof.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                'void f(HMODULE other) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); HMODULE *alias = &(h); *alias = other; (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "paren_addrof.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                'void f(HMODULE other) { HMODULE h = other; for (HMODULE h = LoadLibraryW(L"dwmapi.dll"); h; ) break; (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "for_init_scope.c",
             )
 
         # Positive checkpoint: logical && with a valid handle does not false-positive as address-of.
