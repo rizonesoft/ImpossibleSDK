@@ -1239,10 +1239,14 @@ class TiersReader(unittest.TestCase):
         # Explicit ownership on the GPU tier record itself (not merely inherited from Tier 0 or placed in Desktop).
         raw_gpu = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))["tiers"][6]
         self.assertIn("methods", raw_gpu)
-        self.assertEqual(raw_gpu["methods"], {})
+        self.assertTrue(raw_gpu["methods"], "GPU tier methods must be populated from the two workloads")
+        self.assertEqual(raw_gpu["methods"], gpu["methods"])
+        self.assertEqual(
+            {iface: set(methods) for iface, methods in gpu["methods"].items()},
+            tiers_mod.allowed_methods(6),
+        )
         self.assertEqual(gpu["functions"], {"kernel32.dll": ["GetProcAddress", "LoadLibraryW"]})
         self.assertEqual(gpu["resolved"], {"d3d11.dll": ["D3D11CreateDevice"], "dxgi.dll": ["CreateDXGIFactory1"]})
-        self.assertEqual(gpu["methods"], {})
         desktop_resolved = tiers_mod.allowed_resolved(5)
         self.assertNotIn("d3d11.dll", desktop_resolved)
         self.assertNotIn("dxgi.dll", desktop_resolved)
@@ -1281,6 +1285,92 @@ class TiersReader(unittest.TestCase):
             )
             self.assertNotEqual(res_bad.returncode, 0)
             self.assertIn("d3d11.dll: D3D11CreateDevice is not in tier 6", res_bad.stderr)
+
+    @staticmethod
+    def _parse_gpu_workloads(text):
+        """Parse Workload 1 (Recto) and Workload 2 (Layered canvas) tables from docs/gpu-workloads.md."""
+        workloads = {}
+        current = None
+        for line in text.splitlines():
+            if line.startswith("## Workload 1:"):
+                current = "recto"
+                workloads[current] = {}
+                continue
+            if line.startswith("## Workload 2:"):
+                current = "canvas"
+                workloads[current] = {}
+                continue
+            if line.startswith("## "):
+                current = None
+                continue
+            if current is None or not line.startswith("|"):
+                continue
+            cells = [c.strip() for c in line.strip().strip("|").split("|")]
+            if len(cells) != 4 or cells[0] == "Interface" or set(cells[0]) == {"-"}:
+                continue
+            iface, method, source, why = cells
+            if not (iface and method and source and why):
+                raise ValueError(f"incomplete workload row in {current}: {line}")
+            workloads[current].setdefault(iface, set()).add(method)
+        return workloads
+
+    @staticmethod
+    def _validate_gpu_methods_against_workloads(methods_map, workloads):
+        """Return list of mismatches between a tier methods dict and the exact union of workload methods."""
+        union = {}
+        owners = {}
+        for wname, wmap in workloads.items():
+            for iface, mset in wmap.items():
+                union.setdefault(iface, set()).update(mset)
+                for m in mset:
+                    owners.setdefault((iface, m), []).append(wname)
+        tier_pairs = {(iface, m) for iface, mlist in methods_map.items() for m in mlist}
+        union_pairs = {(iface, m) for iface, mset in union.items() for m in mset}
+        problems = []
+        for iface, m in sorted(tier_pairs - union_pairs):
+            problems.append(f"unreferenced method {iface}::{m} has no workload")
+        for iface, m in sorted(union_pairs - tier_pairs):
+            problems.append(f"missing needed method {iface}::{m} required by {','.join(sorted(owners[(iface, m)]))}")
+        return problems
+
+    def test_gpu_methods_equal_exact_union_of_two_workloads(self):
+        import tiers as tiers_mod
+
+        wl_path = ROOT / "docs/gpu-workloads.md"
+        self.assertTrue(wl_path.is_file(), "docs/gpu-workloads.md must exist")
+        wl_text = wl_path.read_text(encoding="utf-8")
+        self.assertIn("e4cb80a4251714159058d1603ebef0c18ef3c274", wl_text)
+        self.assertIn("D3D_FEATURE_LEVEL_11_0", wl_text)
+
+        workloads = self._parse_gpu_workloads(wl_text)
+        self.assertEqual(set(workloads), {"recto", "canvas"})
+        self.assertTrue(workloads["recto"], "Recto workload table must be non-empty")
+        self.assertTrue(workloads["canvas"], "Layered canvas workload table must be non-empty")
+
+        doc = tiers_mod.load()
+        gpu = doc["tiers"][6]
+        self.assertIn("D3D_FEATURE_LEVEL_11_0", gpu.get("about", ""))
+        self.assertEqual(self._validate_gpu_methods_against_workloads(gpu["methods"], workloads), [])
+        self.assertEqual(self._validate_gpu_methods_against_workloads(tiers_mod.allowed_methods(6), workloads), [])
+
+        # Negative checkpoint 1: listing a method no workload calls fails with interface and method named.
+        extra = {iface: list(ms) for iface, ms in gpu["methods"].items()}
+        extra["ID3D11DeviceContext"].append("Dispatch")
+        extra_probs = self._validate_gpu_methods_against_workloads(extra, workloads)
+        self.assertEqual(extra_probs, ["unreferenced method ID3D11DeviceContext::Dispatch has no workload"])
+
+        # Negative checkpoint 2: dropping a method a workload needs fails with interface, method, and workload named.
+        dropped = {iface: list(ms) for iface, ms in gpu["methods"].items()}
+        dropped["IDXGISwapChain2"].remove("SetMatrixTransform")
+        drop_probs = self._validate_gpu_methods_against_workloads(dropped, workloads)
+        self.assertEqual(drop_probs, ["missing needed method IDXGISwapChain2::SetMatrixTransform required by recto"])
+
+        # Positive checkpoint: dropping a method only after no workload needs it passes.
+        trimmed_wl = {
+            w: {i: (ms - {"SetMatrixTransform"} if i == "IDXGISwapChain2" else set(ms)) for i, ms in m.items()}
+            for w, m in workloads.items()
+        }
+        self.assertEqual(self._validate_gpu_methods_against_workloads(dropped, trimmed_wl), [])
 
 
 

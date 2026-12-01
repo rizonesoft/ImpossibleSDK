@@ -245,7 +245,7 @@
     {
       "tier": 6,
       "name": "GPU",
-      "about": "Programs never import d3d11.dll or dxgi.dll directly: the gpu part loads them at run time with LoadLibraryW and GetProcAddress, and every GPU feature has a CPU path.",
+      "about": "Programs never import d3d11.dll or dxgi.dll directly: the gpu part loads them at run time with LoadLibraryW and GetProcAddress, requires feature level D3D_FEATURE_LEVEL_11_0, and every GPU feature has a CPU path.",
       "functions": {
         "kernel32.dll": [
           "GetProcAddress",
@@ -260,7 +260,102 @@
           "CreateDXGIFactory1"
         ]
       },
-      "methods": {}
+      "methods": {
+        "ID3D11BlendState": [
+          "Release"
+        ],
+        "ID3D11Buffer": [
+          "Release"
+        ],
+        "ID3D11Device": [
+          "CreateBlendState",
+          "CreateBuffer",
+          "CreateInputLayout",
+          "CreatePixelShader",
+          "CreateRasterizerState",
+          "CreateRenderTargetView",
+          "CreateSamplerState",
+          "CreateShaderResourceView",
+          "CreateTexture2D",
+          "CreateVertexShader",
+          "GetDeviceRemovedReason",
+          "QueryInterface",
+          "Release"
+        ],
+        "ID3D11DeviceContext": [
+          "ClearRenderTargetView",
+          "ClearState",
+          "CopyResource",
+          "DrawIndexed",
+          "IASetIndexBuffer",
+          "IASetInputLayout",
+          "IASetPrimitiveTopology",
+          "IASetVertexBuffers",
+          "Map",
+          "OMSetBlendState",
+          "OMSetRenderTargets",
+          "PSSetConstantBuffers",
+          "PSSetSamplers",
+          "PSSetShader",
+          "PSSetShaderResources",
+          "RSSetScissorRects",
+          "RSSetState",
+          "RSSetViewports",
+          "Release",
+          "Unmap",
+          "UpdateSubresource",
+          "VSSetConstantBuffers",
+          "VSSetShader"
+        ],
+        "ID3D11InputLayout": [
+          "Release"
+        ],
+        "ID3D11PixelShader": [
+          "Release"
+        ],
+        "ID3D11RasterizerState": [
+          "Release"
+        ],
+        "ID3D11RenderTargetView": [
+          "Release"
+        ],
+        "ID3D11SamplerState": [
+          "Release"
+        ],
+        "ID3D11ShaderResourceView": [
+          "Release"
+        ],
+        "ID3D11Texture2D": [
+          "Release"
+        ],
+        "ID3D11VertexShader": [
+          "Release"
+        ],
+        "IDXGIAdapter": [
+          "GetParent",
+          "Release"
+        ],
+        "IDXGIDevice": [
+          "GetAdapter",
+          "Release"
+        ],
+        "IDXGIFactory2": [
+          "CreateSwapChainForHwnd",
+          "MakeWindowAssociation",
+          "Release"
+        ],
+        "IDXGISwapChain1": [
+          "GetBuffer",
+          "Present",
+          "QueryInterface",
+          "Release",
+          "ResizeBuffers"
+        ],
+        "IDXGISwapChain2": [
+          "Release",
+          "SetMatrixTransform"
+        ]
+      }
     }
   ]
 }
