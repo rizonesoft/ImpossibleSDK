@@ -5,6 +5,7 @@ import struct
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tiers as tiers_mod
 
@@ -19,30 +20,48 @@ def allowed(tier):
     return tiers_mod.allowed_functions(tier, TIERS)
 
 
+def _pe_header_layout(data):
+    """Validate the PE64 header and return (pe, optional, count, opt_size)."""
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        raise ValueError("not a PE program")
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if pe + 24 > len(data) or data[pe:pe + 4] != b"PE\0\0":
+        raise ValueError("not a PE program")
+    machine, count = struct.unpack_from("<HH", data, pe + 4)
+    opt_size = struct.unpack_from("<H", data, pe + 20)[0]
+    optional = pe + 24
+    if optional + max(opt_size, 2) > len(data):
+        raise ValueError("not a PE program")
+    if machine != 0x8664 or struct.unpack_from("<H", data, optional)[0] != 0x20B:
+        raise ValueError("not a 64-bit x86 program")
+    if optional + opt_size + 40 * count > len(data):
+        raise ValueError("the file is shorter than its sections")
+    return pe, optional, count, opt_size
+
+
+def pe_section_names(data):
+    """Read PE64 section names directly from section headers without mapping the image."""
+    _, optional, count, opt_size = _pe_header_layout(data)
+    base = optional + opt_size
+    return [
+        data[base + 40 * i:base + 40 * i + 8].split(b"\0", 1)[0].decode("ascii", errors="replace")
+        for i in range(count)
+    ]
+
+
 class Image:
     """The program laid out in memory as the loader maps it, so every address is read the way Windows reads it."""
 
     def __init__(self, data):
-        if data[:2] != b"MZ":
-            raise ValueError("not a PE program")
-        pe = struct.unpack_from("<I", data, 0x3C)[0]
-        if data[pe:pe + 4] != b"PE\0\0":
-            raise ValueError("not a PE program")
-        machine, count = struct.unpack_from("<HH", data, pe + 4)
-        size = struct.unpack_from("<H", data, pe + 20)[0]
-        optional = pe + 24
-        if machine != 0x8664 or struct.unpack_from("<H", data, optional)[0] != 0x20B:
-            raise ValueError("not a 64-bit x86 program")
+        _, optional, count, size = _pe_header_layout(data)
         image_size, headers = struct.unpack_from("<II", data, optional + 56)
         entries = struct.unpack_from("<I", data, optional + 108)[0]
         self.directory = [struct.unpack_from("<II", data, optional + 112 + 8 * i) for i in range(entries)]
         self.memory = bytearray(image_size)
-        self.sections = []
+        self.sections = pe_section_names(data)
         self.place(0, data[:headers])
         for i in range(count):
             sec_off = optional + size + 40 * i
-            raw_name = data[sec_off:sec_off + 8]
-            self.sections.append(raw_name.split(b"\0", 1)[0].decode("ascii", errors="replace"))
             virtual_size, address, raw_size, raw = struct.unpack_from("<IIII", data, sec_off + 8)
             if raw_size and raw + raw_size > len(data):
                 raise ValueError("the file is shorter than its sections")
@@ -83,7 +102,7 @@ class Image:
 
 
 def is_test_build(data):
-    return TEST_BUILD_SECTION in Image(data).sections
+    return TEST_BUILD_SECTION in pe_section_names(data)
 
 
 def test_build_reason(data):

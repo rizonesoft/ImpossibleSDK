@@ -1467,14 +1467,99 @@ class TestBuildPath(unittest.TestCase):
         self.assertNotEqual(r_forb.returncode, 0)
         self.assertEqual(r_forb.stderr.strip(), "forbidden.exe: user32.dll: MessageBoxW is not in tier 4")
 
+    def test_refuse_test_builds_fails_closed_on_unreadable_and_symlinked_dirs(self):
+        import app_build
+
+        with tempfile.TemporaryDirectory() as td:
+            out = Path(td) / "out"
+            out.mkdir()
+            # Unreadable .exe raises SystemExit naming the file (fail closed).
+            locked = out / "locked.exe"
+            locked.write_bytes(program("hello-console"))
+            with mock.patch.object(Path, "read_bytes", side_effect=PermissionError("sharing violation")):
+                with self.assertRaises(SystemExit) as ctx:
+                    app_build.refuse_test_builds(out)
+                self.assertIn("locked.exe", str(ctx.exception))
+                self.assertIn("could not inspect executable", str(ctx.exception))
+            locked.unlink()
+
+            # Symlinked directory holding a marked executable is inspected and refused.
+            if os.name != "nt":
+                ext_dir = Path(td) / "ext"
+                ext_dir.mkdir()
+                (ext_dir / "linked.exe").write_bytes(test_program("test-host"))
+                (out / "via_link").symlink_to(ext_dir)
+                with self.assertRaises(SystemExit) as ctx:
+                    app_build.refuse_test_builds(out)
+                self.assertIn("via_link/linked.exe", str(ctx.exception))
+                self.assertIn(check_imports.TEST_BUILD_REASON, str(ctx.exception))
+                (out / "via_link").unlink()
+
+                # Unreadable subdirectory raises SystemExit rather than skipping silently.
+                sub = out / "blocked"
+                sub.mkdir()
+                (sub / "hidden.exe").write_bytes(test_program("test-host"))
+                os.chmod(sub, 0o000)
+                try:
+                    if os.geteuid() != 0:
+                        with self.assertRaises(SystemExit) as ctx:
+                            app_build.refuse_test_builds(out)
+                        self.assertIn("blocked", str(ctx.exception))
+                        self.assertIn("could not inspect directory", str(ctx.exception))
+                finally:
+                    os.chmod(sub, 0o700)
+
+
+@unittest.skipUnless(
+    all(bootstrap.installed(p) for p in bootstrap.components()),
+    "the pinned toolchain is not installed here: the build in WSL runs this",
+)
+class TestBuildPathToolchain(unittest.TestCase):
+    """D09 T02 §1 toolchain/CMake regressions (run in WSL by prove.py and natively on Windows CI)."""
+
+    @staticmethod
+    def _clean_cmake_env():
+        return {k: v for k, v in os.environ.items()
+                if k.upper() not in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS",
+                                     "CMAKE_TOOLCHAIN_FILE", "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")}
+
+    def test_internal_shipping_program_refuses_unchecked(self):
+        import shutil
+
+        part = {p["name"]: p for p in bootstrap.components()}
+        cmake_exe = str(bootstrap.home(part["cmake"]) / part["cmake"]["probe"])
+        ninja_exe = str(bootstrap.home(part["ninja"]) / part["ninja"]["probe"])
+        with tempfile.TemporaryDirectory() as td:
+            fake_sdk = Path(td) / "sdk"
+            shutil.copytree(ROOT / "cmake", fake_sdk / "cmake")
+            shutil.copy2(ROOT / "toolchain.json", fake_sdk / "toolchain.json")
+            (fake_sdk / "tools").mkdir()
+            shutil.copy2(ROOT / "tools" / "bootstrap.py", fake_sdk / "tools" / "bootstrap.py")
+            (fake_sdk / "main.c").write_text("int im_main(void) { return 0; }\n", encoding="utf-8")
+            (fake_sdk / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(InternalUnchecked LANGUAGES C)\n"
+                "include(cmake/ImpossibleSDK.cmake)\n"
+                "impossible_add_program(bad-internal CONSOLE UNCHECKED SOURCES main.c)\n",
+                encoding="utf-8",
+            )
+            res = subprocess.run(
+                [cmake_exe, "-S", str(fake_sdk), "-B", str(Path(td) / "b"), "-G", "Ninja",
+                 f"-DCMAKE_MAKE_PROGRAM={ninja_exe}",
+                 f"-DCMAKE_TOOLCHAIN_FILE={fake_sdk / 'cmake/toolchain.cmake'}",
+                 f"-DIMPOSSIBLE_LLVM={bootstrap.home(part['llvm-mingw'])}",
+                 f"-DPython3_EXECUTABLE={sys.executable}"],
+                capture_output=True, text=True, env=self._clean_cmake_env(), check=False,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("UNCHECKED is not allowed on impossible_add_program", res.stdout + res.stderr)
+
     def test_incremental_configure_retires_legacy_root_copy(self):
         part = {p["name"]: p for p in bootstrap.components()}
         src_part = {p["name"]: p for p in bootstrap.sources()}
         cmake_exe = str(bootstrap.home(part["cmake"]) / part["cmake"]["probe"])
         ninja_exe = str(bootstrap.home(part["ninja"]) / part["ninja"]["probe"])
-        clean_env = {k: v for k, v in os.environ.items()
-                     if k.upper() not in ("CC", "CXX", "CFLAGS", "CXXFLAGS", "LDFLAGS",
-                                          "CMAKE_TOOLCHAIN_FILE", "CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER")}
+        clean_env = self._clean_cmake_env()
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "b"
             cfg_cmd = [
@@ -1508,6 +1593,15 @@ class TestBuildPath(unittest.TestCase):
             self.assertEqual(b2.returncode, 0, b2.stdout + b2.stderr)
             self.assertFalse((out / "test-host.exe").exists(), "legacy unmarked root copy was not retired")
             self.assertTrue(check_imports.is_test_build((out / "test" / "test-host.exe").read_bytes()))
+
+            # Undeletable legacy path (a non-empty directory cannot be removed by file(REMOVE)) fails configure.
+            blocker = out / "test-host.exe"
+            blocker.mkdir()
+            (blocker / "held").write_text("locked", encoding="utf-8")
+            r3 = subprocess.run(cfg_cmd, capture_output=True, text=True, env=clean_env, check=False)
+            self.assertNotEqual(r3.returncode, 0)
+            self.assertIn("could not remove legacy unmarked executable", r3.stdout + r3.stderr)
+            self.assertIn("test-host.exe", r3.stdout + r3.stderr)
 
     def test_app_build_cli_refuses_marked_executable_local_and_pinned(self):
         app_build_py = str(ROOT / "tools" / "app_build.py")

@@ -67,18 +67,61 @@ def sdk_at(commit, sdk=SDK, cache=None):
 
 
 def refuse_test_builds(out):
-    """Refuse any executable marked as a test-only build under out."""
+    """Refuse any executable marked as a test-only build under out; fail closed on unreadable entries."""
     root = Path(out)
-    if not root.is_dir():
+    if not root.exists():
         return
-    for exe in sorted(p for p in root.rglob("*") if p.is_file() and p.suffix.lower() == ".exe"):
+    if not root.is_dir():
+        raise SystemExit(f"error: {root}: output path is not a directory")
+
+    def _on_walk_error(err):
+        bad = Path(err.filename) if err.filename else root
         try:
-            reason = check_imports.test_build_reason(exe.read_bytes())
-        except (OSError, ValueError, struct.error):
+            label = bad.relative_to(root).as_posix()
+        except ValueError:
+            label = str(bad)
+        raise SystemExit(f"error: {label}: could not inspect directory ({err})")
+
+    visited_dirs = set()
+    queue = [root]
+    while queue:
+        current = queue.pop(0)
+        try:
+            st = os.stat(current)
+        except OSError as err:
+            try:
+                label = current.relative_to(root).as_posix()
+            except ValueError:
+                label = str(current)
+            raise SystemExit(f"error: {label}: could not inspect directory ({err})")
+        dir_key = (st.st_dev, st.st_ino)
+        if dir_key in visited_dirs:
             continue
-        if reason:
-            rel = exe.relative_to(root).as_posix()
-            raise SystemExit(f"error: {rel}: {reason}")
+        visited_dirs.add(dir_key)
+        for dirpath, dirnames, filenames in os.walk(current, followlinks=False, onerror=_on_walk_error):
+            dirnames.sort()
+            filenames.sort()
+            dp = Path(dirpath)
+            for dname in list(dirnames):
+                child = dp / dname
+                if child.is_symlink():
+                    dirnames.remove(dname)
+                    queue.append(child)
+            for fname in filenames:
+                exe = dp / fname
+                if exe.suffix.lower() != ".exe":
+                    continue
+                rel = exe.relative_to(root).as_posix()
+                try:
+                    data = exe.read_bytes()
+                except OSError as err:
+                    raise SystemExit(f"error: {rel}: could not inspect executable ({err})")
+                try:
+                    reason = check_imports.test_build_reason(data)
+                except (ValueError, struct.error):
+                    continue
+                if reason:
+                    raise SystemExit(f"error: {rel}: {reason}")
 
 
 def main():
@@ -93,8 +136,9 @@ def main():
     sdk = SDK if args.any_sdk else sdk_at(pinned(program))
     if sdk != SDK:
         print(f"Impossible SDK {sdk.name}", flush=True)
-        subprocess.run([sys.executable, str(sdk / "tools/app_build.py"), str(program), "--any-sdk", "--out", str(out),
-                        *(["--no-test"] if args.no_test else [])], check=True)
+        subprocess.run([sys.executable, "-B", str(sdk / "tools/app_build.py"), str(program), "--any-sdk", "--out", str(out),
+                        *(["--no-test"] if args.no_test else [])],
+                       check=True, env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
     else:
         build(program, out, test=not args.no_test, definitions={"IMPOSSIBLE_SDK_DIR": SDK})
     refuse_test_builds(out)
