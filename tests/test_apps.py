@@ -64,62 +64,40 @@ class Pin(unittest.TestCase):
         self.assertRaisesRegex(SystemExit, "does not name a commit", self.sdk_used)
 
     def test_two_consecutive_pinned_snapshot_builds_keep_snapshot_immutable(self):
-        # Running sdk_at twice consecutively after a --no-checkout bootstrap against the snapshot
-        # must leave zero extra files inside the immutable sdk-<commit> directory.
+        # Running tools/app_build.py twice consecutively against a pinned SDK commit must
+        # pass both times and leave zero generated files inside the immutable sdk-<commit> directory.
         import shutil
-        import tarfile
-
-        # Put a minimal bootstrap + synthetic source pin into the test SDK repo and commit it.
-        (self.sdk / "tools").mkdir(exist_ok=True)
-        shutil.copy2(ROOT / "tools/bootstrap.py", self.sdk / "tools/bootstrap.py")
-        src_root = Path(self.temp.name, "synth_src")
-        (src_root / "llvm-test/libcxx").mkdir(parents=True)
-        (src_root / "llvm-test/libcxx/CMakeLists.txt").write_text("# test\n", encoding="utf-8")
-        arc_dir = Path(self.temp.name, "archives")
-        arc_dir.mkdir()
-        arc = arc_dir / "llvm-test.tar.xz"
-        with tarfile.open(arc, "w:xz") as tf:
-            tf.add(src_root / "llvm-test", arcname="llvm-test")
-        import hashlib
-        arc_sha = hashlib.sha256(arc.read_bytes()).hexdigest()
         sys.path.insert(0, str(ROOT / "tools"))
         import bootstrap as boot
-        tree_sha = boot.tree_sha256(src_root / "llvm-test")
-        manifest = {
-            "windows": [],
-            "linux": [],
-            "sources": [{
-                "name": "llvm-runtimes",
-                "version": "23.1.2",
-                "probe": "libcxx/CMakeLists.txt",
-                "extract": ["libcxx"],
-                "tree_sha256": tree_sha,
-                "url": "http://127.0.0.1:1/llvm-test.tar.xz",
-                "sha256": arc_sha,
-            }],
-        }
-        (self.sdk / "toolchain.json").write_text(json.dumps(manifest), encoding="utf-8")
-        git(self.sdk, "add", "tools/bootstrap.py", "toolchain.json")
-        git(self.sdk, "commit", "-qm", "add bootstrap")
-        self.pin(git(self.sdk, "rev-parse", "HEAD"))
 
-        tools_cache = Path(self.temp.name, "tools_cache")
-        env = {**os.environ, "IMPOSSIBLE_TOOLS": str(tools_cache)}
+        for part in boot.components() + boot.sources():
+            if not boot.home(part).is_dir():
+                self.skipTest(f"needs bootstrapped {part['name']} in {boot.tools_root()}")
+
+        (self.sdk / "tools").mkdir(exist_ok=True)
+        (self.sdk / "cmake").mkdir(exist_ok=True)
+        for rel in ("tools/app_build.py", "tools/build.py", "tools/bootstrap.py", "cmake/toolchain.cmake", "toolchain.json"):
+            shutil.copy2(ROOT / rel, self.sdk / rel)
+        git(self.sdk, "add", "tools", "cmake", "toolchain.json")
+        git(self.sdk, "commit", "-qm", "add sdk build tools")
+        commit = git(self.sdk, "rev-parse", "HEAD")
+        self.pin(commit)
+        (self.program / "CMakeLists.txt").write_text(
+            "cmake_minimum_required(VERSION 3.20)\nproject(pin_smoke LANGUAGES NONE)\n",
+            encoding="utf-8",
+            newline="\n",
+        )
+        snap = boot.tools_root() / f"sdk-{commit}"
+        self.addCleanup(shutil.rmtree, snap, True)
+        out = Path(self.temp.name, "app_out")
         for _ in range(2):
-            snap = self.sdk_used()
             res = subprocess.run(
-                [sys.executable, str(snap / "tools/bootstrap.py"), "--no-checkout", "--archives", str(arc_dir)],
-                env=env, capture_output=True, text=True, timeout=60,
+                [sys.executable, str(self.sdk / "tools/app_build.py"), str(self.program), "--no-test", "--out", str(out)],
+                capture_output=True, text=True, timeout=180,
             )
-            self.assertEqual(res.returncode, 0, res.stderr)
-            chk = subprocess.run(
-                [sys.executable, str(snap / "tools/bootstrap.py"), "--check", "--no-checkout"],
-                env=env, capture_output=True, text=True, timeout=60,
-            )
-            self.assertEqual(chk.returncode, 0, chk.stderr)
-            self.assertFalse((snap / "build").exists(), "bootstrap must never write into immutable sdk-<commit> snapshot")
-        # Snapshot still verifies cleanly on a subsequent sdk_at() call.
-        self.sdk_used()
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            self.assertTrue(snap.is_dir(), f"expected snapshot {snap}")
+            self.assertFalse((snap / "build").exists(), "app_build must never write into immutable sdk-<commit> snapshot")
 
 
 if __name__ == "__main__":

@@ -184,6 +184,7 @@ class Site(unittest.TestCase):
             page = (out / "docs/toolchain.html").read_text(encoding="utf-8")
             self.assertIn("llvm-runtimes", page)
             self.assertIn('id="sources"', page)
+            self.assertIn("python tools/bootstrap.py --check", page)
             index = json.loads((out / "docs/search.json").read_text(encoding="utf-8"))
             matches = [
                 rec for rec in index

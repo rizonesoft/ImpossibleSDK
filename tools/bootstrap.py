@@ -7,11 +7,14 @@ every program shares one copy. In an SDK git checkout, pinned source trees are a
 materialized into build/<name> unless --no-checkout is passed.
 """
 import argparse
+import errno
 import hashlib
 import json
 import os
 import platform
+import re
 import shutil
+import stat
 import sys
 import tarfile
 import tempfile
@@ -23,6 +26,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PIN_RECEIPT = ".bootstrap-pin.json"
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_LOCK_TIMEOUT_S = 60.0
 
 
 def host():
@@ -37,24 +43,105 @@ def tools_root():
     return Path.home() / ".cache" / "impossible-sdk"
 
 
+def _validate_name(value, label):
+    if not isinstance(value, str) or not _SAFE_NAME.fullmatch(value) or value in (".", ".."):
+        raise ValueError(f"invalid {label}: {value!r}")
+    return value
+
+
+def _validate_relpath(value, label):
+    if not isinstance(value, str) or not value or value.startswith(("/", "\\")) or "\\" in value or ":" in value:
+        raise ValueError(f"invalid {label}: {value!r}")
+    parts = value.split("/")
+    if any(p in ("", ".", "..") for p in parts):
+        raise ValueError(f"invalid {label}: {value!r}")
+    return value
+
+
+def _validate_sha256(value, label):
+    if not isinstance(value, str) or not _SHA256_RE.fullmatch(value):
+        raise ValueError(f"invalid {label}: expected 64 lowercase hex characters")
+    return value
+
+
+def _validate_host_part(part):
+    if not isinstance(part, dict):
+        raise ValueError("host toolchain entry must be an object")
+    _validate_name(part.get("name"), "component name")
+    _validate_name(part.get("version"), "component version")
+    if not isinstance(part.get("url"), str) or not part["url"]:
+        raise ValueError(f"{part['name']}: missing url")
+    _validate_sha256(part.get("sha256"), f"{part['name']} sha256")
+    _validate_relpath(part.get("probe"), f"{part['name']} probe")
+    runs = part.get("runs")
+    if not isinstance(runs, dict):
+        raise ValueError(f"{part['name']}: missing runs mapping")
+    for rel, digest in runs.items():
+        _validate_relpath(rel, f"{part['name']} runs key")
+        _validate_sha256(digest, f"{part['name']} runs[{rel}]")
+    return part
+
+
+def _validate_source_part(part):
+    if not isinstance(part, dict):
+        raise ValueError("source pin entry must be an object")
+    _validate_name(part.get("name"), "source name")
+    _validate_name(part.get("version"), "source version")
+    if not isinstance(part.get("url"), str) or not part["url"]:
+        raise ValueError(f"{part['name']}: missing url")
+    _validate_sha256(part.get("sha256"), f"{part['name']} sha256")
+    _validate_sha256(part.get("tree_sha256"), f"{part['name']} tree_sha256")
+    _validate_relpath(part.get("probe"), f"{part['name']} probe")
+    extract = part.get("extract")
+    if not isinstance(extract, list) or not extract:
+        raise ValueError(f"{part['name']}: missing non-empty extract list")
+    for item in extract:
+        _validate_name(item, f"{part['name']} extract entry")
+    return part
+
+
 def _manifest():
-    return json.loads((ROOT / "toolchain.json").read_text(encoding="utf-8"))
+    data = json.loads((ROOT / "toolchain.json").read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("toolchain.json must be a JSON object")
+    return data
 
 
 def components():
-    return _manifest()[host()]
+    data = _manifest()
+    items = data.get(host())
+    if not isinstance(items, list):
+        raise ValueError(f"toolchain.json: missing {host()} list")
+    return [_validate_host_part(p) for p in items]
 
 
 def sources():
-    return _manifest().get("sources", [])
+    data = _manifest()
+    items = data.get("sources")
+    if not isinstance(items, list) or not items:
+        raise ValueError("toolchain.json: missing non-empty sources list")
+    return [_validate_source_part(p) for p in items]
+
+
+def _contained_child(base, child_name):
+    _validate_name(child_name, "directory name")
+    base_resolved = base.resolve()
+    dest = (base / child_name).resolve()
+    if dest.parent != base_resolved:
+        raise ValueError(f"path {dest} escapes {base_resolved}")
+    return base / child_name
 
 
 def home(part):
-    return tools_root() / f"{part['name']}-{part['version']}-{part['sha256'][:8]}"
+    name = _validate_name(part.get("name"), "component name")
+    version = _validate_name(part.get("version"), "component version")
+    digest = _validate_sha256(part.get("sha256"), f"{name} sha256")
+    return _contained_child(tools_root(), f"{name}-{version}-{digest[:8]}")
 
 
 def checkout_dir(part):
-    return ROOT / "build" / part["name"]
+    name = _validate_name(part.get("name"), "source name")
+    return _contained_child(ROOT / "build", name)
 
 
 def sha256(path):
@@ -86,15 +173,24 @@ def tree_sha256(root_dir):
 
 
 class _DirLock:
-    """Interprocess file lock serializing directory publication and cleanup."""
+    """Interprocess file lock serializing directory publication, cleanup, and verification."""
 
-    def __init__(self, lock_path):
+    def __init__(self, lock_path, *, allow_readonly=False):
         self.lock_path = Path(lock_path)
+        self.allow_readonly = allow_readonly
         self.handle = None
 
     def __enter__(self):
-        self.lock_path.parent.mkdir(parents=True, exist_ok=True)
-        self.handle = open(self.lock_path, "a+b")
+        if not self.allow_readonly:
+            self.lock_path.parent.mkdir(parents=True, exist_ok=True)
+        elif not self.lock_path.parent.is_dir():
+            return self
+        try:
+            self.handle = open(self.lock_path, "a+b")
+        except OSError as err:
+            if self.allow_readonly and err.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+                return self
+            raise ValueError(f"could not open lock {self.lock_path}: {err}") from err
         if os.name == "nt":
             import msvcrt
             self.handle.seek(0)
@@ -102,15 +198,29 @@ class _DirLock:
                 self.handle.write(b"\0")
                 self.handle.flush()
                 self.handle.seek(0)
+            deadline = time.monotonic() + _LOCK_TIMEOUT_S
             while True:
                 try:
                     msvcrt.locking(self.handle.fileno(), msvcrt.LK_NBLCK, 1)
                     break
-                except OSError:
+                except OSError as err:
+                    if err.errno not in (errno.EACCES, errno.EDEADLK, errno.EAGAIN):
+                        self.handle.close()
+                        self.handle = None
+                        raise ValueError(f"could not lock {self.lock_path}: {err}") from err
+                    if time.monotonic() >= deadline:
+                        self.handle.close()
+                        self.handle = None
+                        raise ValueError(f"timed out waiting for lock {self.lock_path}") from err
                     time.sleep(0.05)
         else:
             import fcntl
-            fcntl.flock(self.handle.fileno(), fcntl.LOCK_EX)
+            try:
+                fcntl.flock(self.handle.fileno(), fcntl.LOCK_EX)
+            except OSError as err:
+                self.handle.close()
+                self.handle = None
+                raise ValueError(f"could not lock {self.lock_path}: {err}") from err
         return self
 
     def __exit__(self, exc_type, exc, tb):
@@ -248,6 +358,36 @@ def _extract_selected_tar(archive, out, prefixes):
         bundle.extractall(out, members=selected, filter="data")
 
 
+def _extract_zip_safe(archive, out):
+    """Extract a ZIP archive validating every destination path once before writing or chmodding."""
+    out.mkdir(parents=True, exist_ok=True)
+    out_resolved = out.resolve()
+    with zipfile.ZipFile(archive) as bundle:
+        for info in bundle.infolist():
+            mode = info.external_attr >> 16
+            if stat.S_ISLNK(mode):
+                raise ValueError(f"refusing symlink in ZIP archive: {info.filename}")
+            raw = info.filename.replace("\\", "/")
+            if not raw or raw.startswith("/") or ":" in raw:
+                raise ValueError(f"unsafe ZIP member path: {info.filename}")
+            parts = [p for p in raw.split("/") if p]
+            if any(p in (".", "..") for p in parts):
+                raise ValueError(f"unsafe ZIP member path: {info.filename}")
+            if not parts:
+                continue
+            dest = (out / Path(*parts)).resolve()
+            if not dest.is_relative_to(out_resolved):
+                raise ValueError(f"ZIP member escapes extraction root: {info.filename}")
+            if info.is_dir():
+                dest.mkdir(parents=True, exist_ok=True)
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with bundle.open(info, "r") as src, open(dest, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            if mode and host() == "linux":
+                dest.chmod(mode & 0o777)
+
+
 def install(part, archives):
     target = home(part)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -266,12 +406,7 @@ def install(part, archives):
                 _extract_selected_tar(archive, out, part["extract"])
                 top = out
             elif archive.suffix == ".zip":
-                with zipfile.ZipFile(archive) as bundle:
-                    bundle.extractall(out)
-                    for info in bundle.infolist():
-                        mode = info.external_attr >> 16
-                        if mode and host() == "linux" and not info.is_dir():
-                            (out / info.filename).chmod(mode & 0o777)
+                _extract_zip_safe(archive, out)
                 entries = list(out.iterdir())
                 top = entries[0] if len(entries) == 1 and entries[0].is_dir() else out
             else:
@@ -297,10 +432,10 @@ def install(part, archives):
             _publish_staged_locked(stage, target)
 
 
-def sync_checkout(part, target):
+def sync_checkout(part, target, *, cache_verified=False):
     """Materialize a verified source cache into target (e.g. build/llvm-runtimes) atomically."""
     src = home(part)
-    if not installed(part):
+    if not cache_verified and not installed(part):
         raise ValueError(f"{src} is not verified for {part['name']} {part['version']}")
     target.parent.mkdir(parents=True, exist_ok=True)
     lock_path = target.parent / f".{target.name}.lock"
@@ -336,39 +471,50 @@ def main():
     if platform.machine().lower() not in ("x86_64", "amd64"):
         raise ValueError(f"the pinned tools need a 64-bit x86 host, this is {platform.machine()}")
     materialize = _should_materialize_checkout(args)
+    host_parts = components()
+    source_parts = sources()
 
     if args.check:
-        for part in components():
-            if not installed(part):
-                raise ValueError(f"{part['name']} {part['version']} is not installed in {home(part)}")
-        for part in sources():
-            if not installed(part):
-                raise ValueError(f"{part['name']} {part['version']} is not installed in {home(part)}")
+        for part in host_parts:
+            target = home(part)
+            with _DirLock(target.parent / f".{part['name']}.lock", allow_readonly=True):
+                if not installed(part):
+                    raise ValueError(f"{part['name']} {part['version']} is not installed in {target}")
+        for part in source_parts:
+            target = home(part)
+            with _DirLock(target.parent / f".{part['name']}.lock", allow_readonly=True):
+                if not installed(part):
+                    raise ValueError(f"{part['name']} {part['version']} is not installed in {target}")
             if materialize:
                 dest = checkout_dir(part)
-                if not checkout_ready(part, dest):
-                    raise ValueError(f"{dest} does not match pinned {part['name']} {part['version']} ({part['tree_sha256'][:12]})")
-        print(f"bootstrap: {len(components())} tools and {len(sources())} source pins verified")
+                with _DirLock(dest.parent / f".{dest.name}.lock", allow_readonly=True):
+                    if not checkout_ready(part, dest):
+                        raise ValueError(f"{dest} does not match pinned {part['name']} {part['version']} ({part['tree_sha256'][:12]})")
+        print(f"bootstrap: {len(host_parts)} tools and {len(source_parts)} source pins verified")
         return 0
 
-    for part in components():
-        try:
-            ready = installed(part)
-        except ValueError:
-            ready = False
+    for part in host_parts:
+        target = home(part)
+        with _DirLock(target.parent / f".{part['name']}.lock", allow_readonly=True):
+            try:
+                ready = installed(part)
+            except ValueError:
+                ready = False
         if not ready:
             install(part, args.archives)
         print(f"bootstrap: {part['name']} {part['version']} ready")
 
-    for part in sources():
-        try:
-            ready = installed(part)
-        except ValueError:
-            ready = False
+    for part in source_parts:
+        target = home(part)
+        with _DirLock(target.parent / f".{part['name']}.lock", allow_readonly=True):
+            try:
+                ready = installed(part)
+            except ValueError:
+                ready = False
         if not ready:
             install(part, args.archives)
         if materialize:
-            sync_checkout(part, checkout_dir(part))
+            sync_checkout(part, checkout_dir(part), cache_verified=True)
         print(f"bootstrap: {part['name']} {part['version']} ready")
     return 0
 

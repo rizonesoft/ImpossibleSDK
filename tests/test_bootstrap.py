@@ -184,20 +184,20 @@ class BootstrapTest(unittest.TestCase):
             checkout = repo / "build/llvm-runtimes"
             cache = tools_dir / f"llvm-runtimes-23.1.2-{arc_sha[:8]}"
 
-            # 1. Modified .cpp in checkout fails --check.
+            # 1. Modified .cpp in checkout fails --check (preserve exact LF bytes on Windows).
             cpp = checkout / "libcxx/src/vector.cpp"
-            orig_cpp = cpp.read_text(encoding="utf-8")
-            cpp.write_text("int tampered(void) { return 0; }\n", encoding="utf-8")
+            orig_cpp = cpp.read_bytes()
+            cpp.write_bytes(b"int tampered(void) { return 0; }\n")
             self.assertNotEqual(self._run(repo, tools_dir, "--check").returncode, 0)
-            cpp.write_text(orig_cpp, encoding="utf-8")
+            cpp.write_bytes(orig_cpp)
             self.assertEqual(self._run(repo, tools_dir, "--check").returncode, 0)
 
             # 2. Missing header in checkout fails --check.
             hdr = checkout / "libcxx/include/__config"
-            orig_hdr = hdr.read_text(encoding="utf-8")
+            orig_hdr = hdr.read_bytes()
             hdr.unlink()
             self.assertNotEqual(self._run(repo, tools_dir, "--check").returncode, 0)
-            hdr.write_text(orig_hdr, encoding="utf-8")
+            hdr.write_bytes(orig_hdr)
 
             # 3. Added file in checkout fails --check.
             extra = checkout / "libcxx/extra.cpp"
@@ -352,6 +352,91 @@ class BootstrapTest(unittest.TestCase):
             bootstrap._publish_staged_locked(stage2, target)
             self.assertEqual((target / "marker.txt").read_text(encoding="utf-8"), "new-v2\n")
             self.assertFalse(stage2.exists())
+
+    def test_publish_rollback_restores_target_when_second_rename_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            target = tmp / "llvm-runtimes"
+            target.mkdir()
+            (target / "marker.txt").write_text("existing-v1\n", encoding="utf-8")
+            stage = tmp / ".llvm-runtimes-stage-fail"
+            stage.mkdir()
+            (stage / "marker.txt").write_text("new-v2\n", encoding="utf-8")
+
+            real_rename = bootstrap._rename_with_retry
+            calls = {"n": 0}
+
+            def fail_second(src, dst):
+                calls["n"] += 1
+                if calls["n"] == 2:
+                    raise PermissionError("second rename locked")
+                return real_rename(src, dst)
+
+            with mock.patch.object(bootstrap, "_rename_with_retry", side_effect=fail_second):
+                with self.assertRaisesRegex(ValueError, "could not publish"):
+                    bootstrap._publish_staged_locked(stage, target)
+
+            self.assertEqual(calls["n"], 3, "expected target->old, failed stage->target, and rollback old->target")
+            self.assertEqual((target / "marker.txt").read_text(encoding="utf-8"), "existing-v1\n")
+            self.assertFalse(stage.exists())
+            self.assertEqual(list(tmp.glob(".llvm-runtimes-old-*")), [])
+
+    def test_manifest_schema_path_traversal_and_unsafe_zip_refused(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            tools_dir = tmp / "tools"
+            victim = tmp / "victim"
+            victim.mkdir()
+            (victim / "keep.txt").write_text("important\n", encoding="utf-8")
+
+            # 1. Source name with parent traversal is refused before touching victim.
+            bad_name = {
+                "windows": [],
+                "linux": [],
+                "sources": [{
+                    "name": "../../victim",
+                    "version": "23.1.2",
+                    "probe": "libcxx/CMakeLists.txt",
+                    "extract": ["libcxx"],
+                    "tree_sha256": "0" * 64,
+                    "url": "http://127.0.0.1:1/x.tar.xz",
+                    "sha256": "0" * 64,
+                }],
+            }
+            repo = self._make_repo(tmp, bad_name)
+            res = self._run(repo, tools_dir)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("invalid source name", res.stderr)
+            self.assertTrue((victim / "keep.txt").is_file())
+
+            # 2. Missing tree_sha256 fails both normal and --check modes.
+            no_tree = {
+                "windows": [],
+                "linux": [],
+                "sources": [{
+                    "name": "llvm-runtimes",
+                    "version": "23.1.2",
+                    "probe": "libcxx/CMakeLists.txt",
+                    "extract": ["libcxx"],
+                    "url": "http://127.0.0.1:1/x.tar.xz",
+                    "sha256": "0" * 64,
+                }],
+            }
+            (repo / "toolchain.json").write_text(json.dumps(no_tree), encoding="utf-8")
+            self.assertNotEqual(self._run(repo, tools_dir, "--check", "--no-checkout").returncode, 0)
+            self.assertNotEqual(self._run(repo, tools_dir, "--no-checkout").returncode, 0)
+
+            # 3. Missing sources list fails --check.
+            (repo / "toolchain.json").write_text(json.dumps({"windows": [], "linux": []}), encoding="utf-8")
+            self.assertNotEqual(self._run(repo, tools_dir, "--check").returncode, 0)
+
+            # 4. Unsafe ZIP member path is refused before writing outside extraction root.
+            bad_zip = tmp / "bad.zip"
+            with zipfile.ZipFile(bad_zip, "w") as zf:
+                zf.writestr("../escape.txt", b"boom")
+            with self.assertRaisesRegex(ValueError, "unsafe ZIP member path"):
+                bootstrap._extract_zip_safe(bad_zip, tmp / "extract_out")
+            self.assertFalse((tmp / "escape.txt").exists())
 
 
 if __name__ == "__main__":

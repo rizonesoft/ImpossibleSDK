@@ -348,7 +348,10 @@ class Site:
         return out
 
     def toolchain_page(self):
-        out, names = "", {"windows": "On Windows", "linux": "In WSL and on Linux", "sources": "Pinned sources"}
+        out = ('<p>Run <code>python tools/bootstrap.py</code> to install and verify these pins, or '
+               '<code>python tools/bootstrap.py --check</code> to verify installed host tools (pin receipt and executable SHA-256) '
+               'and pinned runtime source trees (pin receipt and full tree SHA-256) offline.</p>')
+        names = {"windows": "On Windows", "linux": "In WSL and on Linux", "sources": "Pinned sources"}
         for host, parts in ((k, v) for k, v in json.loads(self.read("toolchain.json")).items() if k in names):
             col = "Source" if host == "sources" else "Program"
             out += f'<h2 id="{host}">{names[host]}</h2><div class="tw"><table><thead><tr><th>{col}</th><th>Version</th><th>SHA-256 of the archive</th></tr></thead><tbody>'
