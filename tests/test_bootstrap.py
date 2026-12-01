@@ -567,13 +567,51 @@ class BootstrapTest(unittest.TestCase):
             self.assertEqual(res_heal.returncode, 0, res_heal.stderr)
             self.assertEqual(self._run(repo, tools_dir, "--check").returncode, 0)
 
-            # 1d. Failed atomic receipt write leaves no partial receipt or temp file behind.
+            # 1d. Failed atomic receipt write leaves no partial receipt or temp file behind,
+            # and an exclusive-create collision preserves the pre-existing file untouched.
             receipt.unlink()
             with mock.patch("os.replace", side_effect=OSError("disk full")):
                 with self.assertRaisesRegex(ValueError, "could not write"):
                     bootstrap._write_receipt(checkout, manifest["sources"][0])
             self.assertFalse(receipt.exists())
             self.assertEqual(list(checkout.glob(f".{bootstrap.PIN_RECEIPT}.*.tmp")), [])
+
+            colliding = checkout / f".{bootstrap.PIN_RECEIPT}.{os.getpid()}.deadbeef.tmp"
+            colliding.write_text("preexisting\n", encoding="utf-8")
+            with mock.patch.object(bootstrap.uuid, "uuid4", return_value=mock.Mock(hex="deadbeef00000000")):
+                with self.assertRaisesRegex(ValueError, "could not write"):
+                    bootstrap._write_receipt(checkout, manifest["sources"][0])
+            self.assertTrue(colliding.is_file(), "FileExistsError must never delete a pre-existing file")
+            colliding.unlink()
+
+            # 1e. Unowned directory containing only a .bootstrap-pin.json.*.tmp file is refused
+            # without deleting that file or replacing the directory.
+            shutil.rmtree(checkout)
+            checkout.mkdir()
+            stray_tmp = checkout / f".{bootstrap.PIN_RECEIPT}.99999.abcd1234.tmp"
+            stray_tmp.write_text("keep\n", encoding="utf-8")
+            res_stray = self._run(repo, tools_dir)
+            self.assertNotEqual(res_stray.returncode, 0)
+            self.assertIn("receipt", res_stray.stderr)
+            self.assertTrue(stray_tmp.is_file(), "refused sync must preserve every original entry")
+            stray_tmp.unlink()
+
+            # 1f. Unreadable extra subdirectory under checkout fails BOTH --check and sync.
+            self.assertEqual(self._run(repo, tools_dir).returncode, 0)
+            if os.name != "nt" and os.geteuid() != 0:
+                unreadable = checkout / "extra_unreadable"
+                unreadable.mkdir()
+                unreadable.chmod(0o000)
+                try:
+                    chk_unr = self._run(repo, tools_dir, "--check")
+                    self.assertNotEqual(chk_unr.returncode, 0)
+                    self.assertIn("cannot inspect", chk_unr.stderr)
+                    res_unr = self._run(repo, tools_dir)
+                    self.assertNotEqual(res_unr.returncode, 0)
+                    self.assertIn("cannot inspect", res_unr.stderr)
+                finally:
+                    unreadable.chmod(0o755)
+                    shutil.rmtree(unreadable)
 
             # 2. Denying cache lock open during sync_checkout fails before copying anything.
             shutil.rmtree(checkout)

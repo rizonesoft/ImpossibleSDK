@@ -172,7 +172,11 @@ def tree_sha256(root_dir):
     """Deterministic SHA-256 over sorted POSIX relative paths, file contents, and symlink targets."""
     root = Path(root_dir)
     digest = hashlib.sha256()
-    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+
+    def _on_walk_error(err):
+        raise ValueError(f"cannot inspect {err.filename or root}: {err}") from err
+
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False, onerror=_on_walk_error):
         dirnames.sort()
         filenames.sort()
         dp = Path(dirpath)
@@ -340,9 +344,11 @@ def _write_receipt(folder, part):
     payload = {"name": part["name"], "version": part["version"], "sha256": part["sha256"]}
     data = (json.dumps(payload, indent=2) + "\n").encode("utf-8")
     tmp = folder / f".{PIN_RECEIPT}.{os.getpid()}.{uuid.uuid4().hex[:8]}.tmp"
+    created = False
     try:
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
         fd = os.open(tmp, flags, 0o644)
+        created = True
         with os.fdopen(fd, "wb") as handle:
             handle.write(data)
             handle.flush()
@@ -351,10 +357,12 @@ def _write_receipt(folder, part):
             raise ValueError(f"refusing symlink receipt: {receipt}")
         os.replace(tmp, receipt)
     except OSError as err:
-        tmp.unlink(missing_ok=True)
+        if created:
+            tmp.unlink(missing_ok=True)
         raise ValueError(f"could not write {receipt}: {err}") from err
     except Exception:
-        tmp.unlink(missing_ok=True)
+        if created:
+            tmp.unlink(missing_ok=True)
         raise
 
 
@@ -510,10 +518,6 @@ def sync_checkout(part, target, *, cache_verified=False):
             raise ValueError(f"refusing symlink receipt: {receipt}")
         if receipt.exists() and not receipt.is_file():
             raise ValueError(f"invalid receipt (not a regular file): {receipt}")
-        if target.is_dir():
-            for stale in target.glob(f".{PIN_RECEIPT}.*.tmp"):
-                if stale.is_file() and not stale.is_symlink():
-                    stale.unlink(missing_ok=True)
         if target.is_dir() and (target / part["probe"]).is_file() and tree_sha256(target) == part["tree_sha256"]:
             try:
                 current = _read_receipt(target)
