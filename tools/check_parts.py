@@ -4,9 +4,13 @@
     python3 tools/check_parts.py [parts.json]
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 from collections import deque
 from pathlib import Path
@@ -324,12 +328,213 @@ def check_parts(manifest_path):
     return parts
 
 
+CXX_NEEDS_PROVIDERS = {"libc", "base", "section-4", "section-5", "section-6"}
+CXX_LIBC_ALLOWED_UNDEFS = {"im_alloc", "im_free", "memcpy", "memmove", "memset", "memcmp", "___chkstk_ms"}
+
+
+def parse_cxx_needs(needs_path):
+    """Parse parts/cxx/needs.txt into an ordered list of (provider, symbol) pairs."""
+    lines = needs_path.read_text(encoding="utf-8").splitlines()
+    entries = []
+    seen = set()
+    for lineno, raw in enumerate(lines, 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        cols = line.split()
+        if len(cols) != 2:
+            raise PartsError(f"{needs_path}:{lineno}: expected '<provider> <symbol>', got {raw!r}")
+        provider, sym = cols
+        if provider not in CXX_NEEDS_PROVIDERS:
+            raise PartsError(f"{needs_path}:{lineno}: unknown provider {provider!r}")
+        if sym in seen:
+            raise PartsError(f"{needs_path}:{lineno}: duplicate symbol {sym!r}")
+        seen.add(sym)
+        entries.append((provider, sym))
+    if not entries:
+        raise PartsError(f"{needs_path}: symbol inventory is empty")
+    if entries != sorted(entries):
+        raise PartsError(f"{needs_path}: entries must be sorted by (provider, symbol)")
+    return entries
+
+
+def _llvm_tools_for_cxx(root):
+    sys.path.insert(0, str(root / "tools"))
+    import bootstrap
+    llvm = next((bootstrap.home(p) for p in bootstrap.components() if p["name"] == "llvm-mingw"), None)
+    if llvm is None or not llvm.is_dir():
+        raise PartsError("llvm-mingw is not installed: run tools/bootstrap.py")
+    ext = ".exe" if os.name == "nt" else ""
+    cxx = llvm / "bin" / f"x86_64-w64-mingw32-clang++{ext}"
+    cc = llvm / "bin" / f"x86_64-w64-mingw32-clang{ext}"
+    nm = llvm / "bin" / f"llvm-nm{ext}"
+    for tool in (cxx, cc, nm):
+        if not tool.is_file():
+            raise PartsError(f"missing pinned LLVM tool {tool}")
+    rt = root / "build/llvm-runtimes"
+    if not rt.is_dir():
+        src_pin = next((p for p in bootstrap.sources() if p["name"] == "llvm-runtimes"), None)
+        if src_pin is not None and bootstrap.home(src_pin).is_dir():
+            rt = bootstrap.home(src_pin)
+    if not rt.is_dir():
+        raise PartsError("pinned llvm-runtimes sources not found: run tools/bootstrap.py")
+    return cc, cxx, nm, rt
+
+
+def _nm_symbols(nm, obj_paths, flag):
+    syms = set()
+    for obj in obj_paths:
+        res = subprocess.run([str(nm), flag, "--format=just-symbols", str(obj)],
+                             capture_output=True, text=True, timeout=60)
+        if res.returncode != 0:
+            raise PartsError(f"llvm-nm failed on {obj}: {res.stderr.strip()}")
+        for line in res.stdout.splitlines():
+            s = line.strip()
+            if s:
+                syms.add(s)
+    return syms
+
+
+def _compile_cached(jobs, cache_dir, stamp_data):
+    """Compile object jobs into cache_dir, reusing existing .o files when inputs are unchanged."""
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    stamp_file = cache_dir / ".stamp.json"
+    want_stamp = json.dumps(stamp_data, sort_keys=True)
+    need_rebuild = not stamp_file.is_file() or stamp_file.read_text(encoding="utf-8") != want_stamp
+    if not need_rebuild and all(obj.is_file() for _, _, obj, _ in jobs):
+        return [obj for _, _, obj, _ in jobs]
+
+    def run_one(job):
+        tool, src, obj, flags = job
+        res = subprocess.run([str(tool), "-c", str(src), "-o", str(obj), *flags],
+                             capture_output=True, text=True, timeout=120)
+        if res.returncode != 0:
+            raise PartsError(f"compile failed for {src}: {res.stderr.strip()}")
+        return obj
+
+    with ThreadPoolExecutor(max_workers=min(6, os.cpu_count() or 2)) as pool:
+        objs = list(pool.map(run_one, jobs))
+    stamp_file.write_text(want_stamp, encoding="utf-8")
+    return objs
+
+
+def check_cxx_needs(root, cxx_objects_dir=None):
+    """Verify parts/cxx/needs.txt matches llvm-nm on the pinned runtime objects and parts/cxx/libc/."""
+    needs_path = root / "parts/cxx/needs.txt"
+    if not needs_path.is_file():
+        return
+    entries = parse_cxx_needs(needs_path)
+    want_syms = {sym for _, sym in entries}
+    libc_want = {sym for prov, sym in entries if prov == "libc"}
+
+    spec_path = root / "parts/cxx/runtime_sources.json"
+    if not spec_path.is_file():
+        raise PartsError(f"missing {spec_path}")
+    spec = json.loads(spec_path.read_text(encoding="utf-8"))
+    comps = spec.get("components", {})
+    for req in ("libcxx", "libcxxabi", "libunwind"):
+        if not isinstance(comps.get(req), list) or not comps[req]:
+            raise PartsError(f"{spec_path}: missing non-empty component {req!r}")
+
+    # Enforce zero <windows.h> in parts/cxx/libc/.
+    libc_dir = root / "parts/cxx/libc"
+    libc_files = sorted(libc_dir.glob("*.c"))
+    if not libc_files:
+        raise PartsError(f"no C sources in {libc_dir}")
+    for fp in sorted(libc_dir.rglob("*")):
+        if fp.is_file() and fp.suffix in (".c", ".h"):
+            text = strip_comments_preserve_lines(fp.read_text(encoding="utf-8"))
+            if re.search(r"^\s*#\s*include\s*[<\"](?:windows|winbase|windef)\.h[>\"]", text, re.M | re.I):
+                raise PartsError(f"{fp.relative_to(root).as_posix()}: Windows header is forbidden in parts/cxx/libc/")
+
+    cc, cxx, nm, rt = _llvm_tools_for_cxx(root)
+
+    if cxx_objects_dir is not None:
+        obj_dir = Path(cxx_objects_dir)
+        rt_objs = sorted(p for p in obj_dir.iterdir() if p.is_file() and p.suffix in (".o", ".obj"))
+        if not rt_objs:
+            raise PartsError(f"{obj_dir}: no runtime object files found")
+    else:
+        cache_dir = root / "build/cxx-needs-cache"
+        cfg_dir = cache_dir / "cfg"
+        cfg_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / "parts/cxx/config/__config_site", cfg_dir / "__config_site")
+        shutil.copy2(root / "parts/cxx/config/__external_threading", cfg_dir / "__external_threading")
+        shutil.copy2(rt / "libcxx/vendor/llvm/default_assertion_handler.in", cfg_dir / "__assertion_handler")
+
+        common_cxx = [
+            *spec["common_cxx_flags"],
+            f"-I{cfg_dir}",
+            f"-I{rt / 'libcxx/include'}",
+            f"-I{rt / 'libcxxabi/include'}",
+            f"-I{rt / 'libunwind/include'}",
+            f"-I{rt / 'libcxx/src'}",
+        ]
+        common_c = [
+            *spec["common_c_flags"],
+            f"-I{rt / 'libunwind/include'}",
+            f"-I{rt / 'libunwind/src'}",
+        ]
+        rt_jobs = []
+        for comp, files in comps.items():
+            for rel in files:
+                src = rt / rel
+                if not src.is_file():
+                    raise PartsError(f"missing pinned runtime source {src}")
+                obj = cache_dir / f"{comp}_{rel.replace('/', '_')}.o"
+                if rel.endswith(".cpp"):
+                    flags = [*common_cxx, f"-I{rt / comp / 'src'}"] if comp != "libcxx" else common_cxx
+                    rt_jobs.append((cxx, src, obj, flags))
+                else:
+                    rt_jobs.append((cc, src, obj, common_c))
+        stamp = {
+            "spec": hashlib.sha256(spec_path.read_bytes()).hexdigest(),
+            "cfg_site": hashlib.sha256((root / "parts/cxx/config/__config_site").read_bytes()).hexdigest(),
+            "ext_thr": hashlib.sha256((root / "parts/cxx/config/__external_threading").read_bytes()).hexdigest(),
+            "rt_dir": str(rt),
+        }
+        rt_objs = _compile_cached(rt_jobs, cache_dir, stamp)
+
+    rt_defined = _nm_symbols(nm, rt_objs, "--defined-only")
+    rt_undef = _nm_symbols(nm, rt_objs, "-u")
+    actual_ext = rt_undef - rt_defined
+    missing_from_needs = sorted(actual_ext - want_syms)
+    extra_in_needs = sorted(want_syms - actual_ext)
+    if missing_from_needs or extra_in_needs:
+        detail = []
+        if missing_from_needs:
+            detail.append(f"unrecorded undefined symbols: {', '.join(missing_from_needs)}")
+        if extra_in_needs:
+            detail.append(f"stale entries in needs.txt: {', '.join(extra_in_needs)}")
+        raise PartsError(f"{needs_path}: does not match runtime objects ({'; '.join(detail)})")
+
+    # Verify parts/cxx/libc/*.c defines every libc symbol in needs.txt with no CRT undefs.
+    libc_cache = root / "build/cxx-libc-cache"
+    libc_flags = ["-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
+                  "-Wall", "-Wextra", "-Werror", f"-I{root / 'include'}", f"-I{libc_dir}"]
+    libc_jobs = [(cc, src, libc_cache / f"{src.stem}.o", libc_flags) for src in libc_files]
+    libc_stamp = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                  for p in sorted(libc_dir.rglob("*")) if p.is_file() and p.suffix in (".c", ".h")}
+    libc_objs = _compile_cached(libc_jobs, libc_cache, libc_stamp)
+    libc_def = _nm_symbols(nm, libc_objs, "--defined-only")
+    libc_undef = _nm_symbols(nm, libc_objs, "-u") - libc_def
+
+    missing_providers = sorted(libc_want - libc_def)
+    if missing_providers:
+        raise PartsError(f"parts/cxx/libc/ does not define required symbols: {', '.join(missing_providers)}")
+    bad_undefs = sorted(libc_undef - CXX_LIBC_ALLOWED_UNDEFS)
+    if bad_undefs:
+        raise PartsError(f"parts/cxx/libc/ has forbidden undefined symbols: {', '.join(bad_undefs)}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("manifest", nargs="?", type=Path, default=ROOT / "parts.json", help="path to parts.json")
+    parser.add_argument("--cxx-objects", type=Path, help="override directory of compiled C++ runtime objects for needs.txt check")
     args = parser.parse_args(argv)
     try:
         parts = check_parts(args.manifest)
+        check_cxx_needs(args.manifest.resolve().parent, cxx_objects_dir=args.cxx_objects)
     except PartsError as err:
         print(f"error: {err}", file=sys.stderr)
         return 1

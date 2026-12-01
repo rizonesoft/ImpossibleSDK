@@ -2438,5 +2438,166 @@ class DeflatePart(unittest.TestCase):
                 self.assertEqual(proc.returncode, 0, err_text)
 
 
+class CxxLibc(unittest.TestCase):
+    """C library pieces for the C++ runtime (D09 T01 §3): needs.txt, alloc, string, math, errno."""
+
+    @staticmethod
+    def _can_run_win_exe():
+        return os.name == "nt" or "microsoft" in platform.release().lower()
+
+    @staticmethod
+    def _compile_and_run_c(sources, extra_flags=(), timeout=120):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            can_win = CxxLibc._can_run_win_exe()
+            if can_win:
+                cc = LLVM / f"x86_64-w64-mingw32-clang{EXE}"
+                exe = tmp / "runner.exe"
+                cmd = [str(cc), "-std=c23", "-O2", "-fno-builtin", "-Wall", "-Wextra", "-Werror",
+                       f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx/libc'}",
+                       *extra_flags, *(str(s) for s in sources), "-lm", "-o", str(exe)]
+            else:
+                cc = shutil.which("clang") or shutil.which("cc") or "cc"
+                exe = tmp / "runner"
+                cmd = [cc, "-std=gnu23", "-O2", "-fno-builtin", "-Wall", "-Wextra", "-Werror",
+                       f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx/libc'}",
+                       *extra_flags, *(str(s) for s in sources), "-lm", "-o", str(exe)]
+            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            if comp.returncode != 0:
+                return comp.returncode, comp.stdout, f"COMPILE FAILED:\n{comp.stderr}"
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=timeout)
+            return run.returncode, run.stdout, run.stderr
+
+    def test_cxx_needs_inventory_and_planted_undef_refusal(self):
+        ok = subprocess.run([sys.executable, str(ROOT / "tools/check_parts.py")],
+                            capture_output=True, text=True, timeout=180)
+        self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
+
+        # Plant a new unrecorded undefined symbol in a runtime object copy -> check_parts.py must fail.
+        cache = ROOT / "build/cxx-needs-cache"
+        self.assertTrue(cache.is_dir(), "expected build/cxx-needs-cache populated by check_parts.py")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            for obj in cache.glob("*.o"):
+                shutil.copy2(obj, tmp / obj.name)
+            planted_c = tmp / "planted.c"
+            planted_c.write_text("extern void im_planted_missing_symbol(void);\nvoid im_call_planted(void) { im_planted_missing_symbol(); }\n", encoding="utf-8")
+            cc = LLVM / f"x86_64-w64-mingw32-clang{EXE}"
+            comp = subprocess.run([str(cc), "-c", str(planted_c), "-o", str(tmp / "planted.o")],
+                                  capture_output=True, text=True, timeout=60)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            bad = subprocess.run([sys.executable, str(ROOT / "tools/check_parts.py"), "--cxx-objects", str(tmp)],
+                                 capture_output=True, text=True, timeout=120)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn("im_planted_missing_symbol", bad.stderr)
+
+    def test_cxx_libc_nostdlib_link_and_missing_provider_refusal(self):
+        # Reference EVERY measured libc and base symbol in parts/cxx/needs.txt and link with -nostdlib.
+        needs_lines = (ROOT / "parts/cxx/needs.txt").read_text(encoding="utf-8").splitlines()
+        libc_syms = []
+        for raw in needs_lines:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            prov, sym = line.split()
+            if prov in ("libc", "base") and sym != "___chkstk_ms":
+                libc_syms.append(sym)
+        self.assertGreaterEqual(len(libc_syms), 40)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            base_declared = {"memcmp", "memcpy", "memmove", "memset"}
+            decls = "\n".join(f"extern void {s}(void);" for s in libc_syms if s not in base_declared)
+            refs = ",\n".join(f"    (void *)&{s}" for s in libc_syms)
+            probe_c = tmp / "probe.c"
+            probe_c.write_text(
+                "#include <impossible/base.h>\n"
+                f"{decls}\n"
+                f"void * volatile im_refs[] = {{\n{refs}\n}};\n"
+                "int im_main(void) { return im_refs[0] == 0 ? 1 : 0; }\n",
+                encoding="utf-8",
+            )
+            cc = LLVM / f"x86_64-w64-mingw32-clang{EXE}"
+            ar = LLVM / f"llvm-ar{EXE}"
+            # Build fresh static archives for ImpossibleCxxLibc and ImpossibleSDK base in temp dir.
+            base_objs = []
+            for src in ("src/start.c", "src/mem.c", "src/chkstk.S"):
+                o = tmp / (Path(src).stem + ".o")
+                flags = ["-O2", "-fno-stack-protector", "-fno-builtin", f"-I{ROOT / 'include'}"]
+                if src.endswith(".c"):
+                    flags = ["-std=c23", "-ffreestanding", "-DUNICODE", "-D_UNICODE", "-DWIN32_LEAN_AND_MEAN", *flags]
+                r = subprocess.run([str(cc), *flags, "-c", str(ROOT / src), "-o", str(o)], capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                base_objs.append(str(o))
+            libc_objs = []
+            for src in sorted((ROOT / "parts/cxx/libc").glob("*.c")):
+                o = tmp / ("libc_" + src.stem + ".o")
+                r = subprocess.run([str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
+                                    "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx/libc'}",
+                                    "-c", str(src), "-o", str(o)], capture_output=True, text=True, timeout=60)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                libc_objs.append(str(o))
+            libc_a = tmp / "libImpossibleCxxLibc.a"
+            base_a = tmp / "libImpossibleBase.a"
+            subprocess.run([str(ar), "rcs", str(libc_a), *libc_objs], check=True, timeout=60)
+            subprocess.run([str(ar), "rcs", str(base_a), *base_objs], check=True, timeout=60)
+
+            exe = tmp / "probe.exe"
+            link = subprocess.run(
+                [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-stack-protector", f"-I{ROOT / 'include'}",
+                 str(probe_c), str(libc_a), str(base_a), "-lkernel32",
+                 "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
+                 "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va", "-o", str(exe)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(link.returncode, 0, link.stderr)
+            imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
+
+            # Removing libImpossibleCxxLibc.a must break the -nostdlib link.
+            bad_link = subprocess.run(
+                [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-stack-protector", f"-I{ROOT / 'include'}",
+                 str(probe_c), str(base_a), "-lkernel32",
+                 "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console", "-o", str(tmp / "bad.exe")],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertNotEqual(bad_link.returncode, 0, "link should fail when ImpossibleCxxLibc is omitted")
+
+    def test_cxx_libc_alloc_stress_and_misalignment_mutation(self):
+        sources = [
+            ROOT / "tests/fixtures/cxx_libc_alloc_test.c",
+            ROOT / "parts/cxx/libc/alloc.c",
+            ROOT / "parts/cxx/libc/runtime.c",
+        ]
+        rc, out, err = self._compile_and_run_c(sources, extra_flags=("-DIM_LIBC_PREFIX=im_test_",), timeout=180)
+        self.assertEqual(rc, 0, err + out)
+        self.assertIn("1000000 iterations", out)
+
+        # Negative checkpoint test: returning a misaligned block in alloc.c must fail the test.
+        with tempfile.TemporaryDirectory() as td:
+            mut_alloc = Path(td) / "alloc.c"
+            src_text = (ROOT / "parts/cxx/libc/alloc.c").read_text(encoding="utf-8")
+            self.assertIn("return (void *)aligned;", src_text)
+            mut_alloc.write_text(src_text.replace("return (void *)aligned;", "return (void *)(aligned + 1u);", 1), encoding="utf-8")
+            rc2, out2, err2 = self._compile_and_run_c(
+                [ROOT / "tests/fixtures/cxx_libc_alloc_test.c", mut_alloc, ROOT / "parts/cxx/libc/runtime.c"],
+                extra_flags=("-DIM_LIBC_PREFIX=im_test_",),
+                timeout=60,
+            )
+            self.assertNotEqual(rc2, 0, f"misaligned alloc.c mutation unexpectedly passed: {out2}")
+
+    def test_cxx_libc_string_math_and_errno_differential(self):
+        sources = [
+            ROOT / "tests/fixtures/cxx_libc_diff_test.c",
+            ROOT / "parts/cxx/libc/string.c",
+            ROOT / "parts/cxx/libc/math.c",
+            ROOT / "parts/cxx/libc/runtime.c",
+        ]
+        rc, out, err = self._compile_and_run_c(sources, extra_flags=("-DIM_LIBC_PREFIX=im_test_",), timeout=180)
+        self.assertEqual(rc, 0, err + out)
+        self.assertIn("diff_test:", out)
+
+
 if __name__ == "__main__":
     unittest.main()

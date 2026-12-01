@@ -61,6 +61,17 @@ if(NOT TARGET ImpossibleParts)
     target_compile_options(ImpossibleParts PRIVATE -mno-mmx -mno-sse -mno-sse2 -mno-80387)
 endif()
 
+if(NOT TARGET ImpossibleCxxLibc)
+    add_library(ImpossibleCxxLibc STATIC
+        "${IMPOSSIBLE_SDK_DIR}/parts/cxx/libc/alloc.c"
+        "${IMPOSSIBLE_SDK_DIR}/parts/cxx/libc/string.c"
+        "${IMPOSSIBLE_SDK_DIR}/parts/cxx/libc/math.c"
+        "${IMPOSSIBLE_SDK_DIR}/parts/cxx/libc/runtime.c")
+    target_include_directories(ImpossibleCxxLibc PUBLIC "${IMPOSSIBLE_SDK_DIR}/include" "${IMPOSSIBLE_SDK_DIR}/parts/cxx/libc")
+    _impossible_compile(ImpossibleCxxLibc)
+    target_compile_options(ImpossibleCxxLibc PRIVATE -fno-builtin)
+endif()
+
 if(NOT TARGET ImpossibleUI)
     file(GLOB _ui CONFIGURE_DEPENDS "${IMPOSSIBLE_SDK_DIR}/ui/*.c")
     add_library(ImpossibleUI STATIC ${_ui})

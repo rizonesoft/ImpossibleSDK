@@ -109,11 +109,11 @@ libc++ and libc++abi call memory, string, math and allocation routines that no C
 1. List the unresolved symbols of the runtime build with `llvm-nm -u`. Done when: the list is checked in as `parts/cxx/needs.txt`.
 2. Implement each in `parts/cxx/libc/`. Done when: the runtime links with nothing undefined.
 
-- [ ] Record the undefined symbols of the libc++, libc++abi and libunwind objects in `parts/cxx/needs.txt` by `tools/check_parts.py`. Done when: the file matches the build and a new undefined symbol fails the check. Cheaper substitute: a hand list.
-- [ ] Map `malloc`, `free`, `realloc`, `calloc` and aligned allocation onto `im_alloc` and `im_free` in `parts/cxx/libc/alloc.c`. Done when: 1,000,000 random allocations with alignments 8 to 4096 never overlap or leak. Cheaper substitute: `HeapAlloc` calls in the part.
-- [ ] Implement the string and memory routines the list names in `parts/cxx/libc/string.c`. Done when: a differential test against the host C library on 10,000 random inputs agrees. Cheaper substitute: pulling the C library in.
-- [ ] Implement the few math and conversion routines the list names in `parts/cxx/libc/math.c` without the C runtime. Done when: results agree with the host on 10,000 random inputs, within the stated ULP. Cheaper substitute: linking `libm`.
-- [ ] Commit: `cxx: the C library pieces the runtime needs`
+- [x] Record the undefined symbols of the libc++, libc++abi and libunwind objects in `parts/cxx/needs.txt` by `tools/check_parts.py`. Done when: the file matches the build and a new undefined symbol fails the check. Cheaper substitute: a hand list.
+- [x] Map `malloc`, `free`, `realloc`, `calloc` and aligned allocation onto `im_alloc` and `im_free` in `parts/cxx/libc/alloc.c`. Done when: 1,000,000 random allocations with alignments 8 to 4096 never overlap or leak. Cheaper substitute: `HeapAlloc` calls in the part.
+- [x] Implement the string and memory routines the list names in `parts/cxx/libc/string.c`. Done when: a differential test against the host C library on 10,000 random inputs agrees. Cheaper substitute: pulling the C library in.
+- [x] Implement the few math and conversion routines the list names in `parts/cxx/libc/math.c` without the C runtime. Done when: results agree with the host on 10,000 random inputs, within the stated ULP. Cheaper substitute: linking `libm`.
+- [x] Commit: `cxx: the C library pieces the runtime needs`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and `tests/test_parts.py` fails when `parts/cxx/libc/alloc.c` returns a misaligned block.
 
