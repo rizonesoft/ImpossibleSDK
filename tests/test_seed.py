@@ -1211,6 +1211,7 @@ class TiersReader(unittest.TestCase):
             for folder in ("cmake", "abi", "include", "src", "ui", "parts", "tools"):
                 shutil.copytree(ROOT / folder, sdk_copy / folder)
             shutil.copy2(ROOT / "toolchain.json", sdk_copy / "toolchain.json")
+            shutil.copy2(ROOT / "parts.json", sdk_copy / "parts.json")
             app_dir = td_path / "app"
             app_dir.mkdir()
             (app_dir / "main.c").write_text("#include <impossible/base.h>\nint im_main(void) { return 0; }\n", encoding="utf-8")

@@ -661,8 +661,8 @@ def _validate_policy_rel_path(base_dir, entry, label):
     return resolved
 
 
-def validate_windows_layer_policy(sdk_dir, runtimes_dir=None, *, require_runtime_spec=False):
-    """Single shared validator for parts.json windows_layer and runtime_sources.json windows_sources."""
+def validate_sdk_windows_layer(sdk_dir):
+    """Validate parts.json windows_layer against real files under sdk_dir."""
     sdir = Path(sdk_dir)
     parts_path = sdir / "parts.json"
     try:
@@ -684,7 +684,12 @@ def validate_windows_layer_policy(sdk_dir, runtimes_dir=None, *, require_runtime
             raise LinkCheckError(f"{parts_path}: duplicate windows_layer entry {rel!r}")
         seen_wl.add(rel)
         allowed_sdk.add(rel)
+    return allowed_sdk
 
+
+def validate_runtime_windows_sources(sdk_dir, runtimes_dir=None, *, require_runtime_spec=False):
+    """Validate parts/cxx/runtime_sources.json windows_sources and pinned sha256 digests."""
+    sdir = Path(sdk_dir)
     allowed_rt_sha = {}
     rt_spec_path = sdir / "parts" / "cxx" / "runtime_sources.json"
     must_have_rt = require_runtime_spec or (sdir / "parts" / "cxx").is_dir() or runtimes_dir is not None
@@ -723,6 +728,15 @@ def validate_windows_layer_policy(sdk_dir, runtimes_dir=None, *, require_runtime
         extra_keys = set(ws_shas) - seen_ws
         if extra_keys:
             raise LinkCheckError(f"{rt_spec_path}: extra windows_sources_sha256 keys: {', '.join(sorted(extra_keys))}")
+    return allowed_rt_sha
+
+
+def validate_windows_layer_policy(sdk_dir, runtimes_dir=None, *, require_runtime_spec=False):
+    """Single shared validator for parts.json windows_layer and runtime_sources.json windows_sources."""
+    allowed_sdk = validate_sdk_windows_layer(sdk_dir)
+    allowed_rt_sha = validate_runtime_windows_sources(
+        sdk_dir, runtimes_dir=runtimes_dir, require_runtime_spec=require_runtime_spec
+    )
     return allowed_sdk, allowed_rt_sha
 
 

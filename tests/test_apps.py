@@ -816,6 +816,7 @@ class CxxProofSample(unittest.TestCase):
             for folder in ("cmake", "abi", "include", "src", "ui", "parts", "tools"):
                 shutil.copytree(ROOT / folder, mut_sdk / folder)
             shutil.copy2(ROOT / "toolchain.json", mut_sdk / "toolchain.json")
+            shutil.copy2(ROOT / "parts.json", mut_sdk / "parts.json")
             rt_path = mut_sdk / "parts/cxx/runtime_sources.json"
             rt_data = json.loads(rt_path.read_text(encoding="utf-8"))
             self.assertIn("-femulated-tls", rt_data["public_cxx_flags"])

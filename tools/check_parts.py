@@ -265,7 +265,7 @@ def _validate_windows_layer_entries(manifest_path, root, data):
         sys.path.insert(0, str(tools_dir))
     import link_check as link_check_mod
     try:
-        link_check_mod.validate_windows_layer_policy(root, runtimes_dir=None, require_runtime_spec=False)
+        link_check_mod.validate_sdk_windows_layer(root)
     except link_check_mod.LinkCheckError as err:
         raise PartsError(str(err)) from None
 
@@ -584,7 +584,7 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         sys.path.insert(0, str(tools_dir))
     import link_check as link_check_mod
     try:
-        link_check_mod.validate_windows_layer_policy(root, runtimes_dir=rt, require_runtime_spec=True)
+        link_check_mod.validate_runtime_windows_sources(root, runtimes_dir=rt, require_runtime_spec=True)
     except link_check_mod.LinkCheckError as err:
         raise PartsError(str(err)) from None
 
