@@ -498,6 +498,79 @@ class BootstrapTest(unittest.TestCase):
                 bootstrap._extract_zip_safe(bad_zip, tmp / "extract_out")
             self.assertFalse((tmp / "escape.txt").exists())
 
+    def test_symlink_receipt_and_cache_lock_failure_refused(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            arc_dir = tmp / "archives"
+            arc_dir.mkdir()
+            arc = arc_dir / "llvm-test.tar.xz"
+            arc_sha, tree_sha = _make_runtime_tarball(tmp, arc, "v1")
+            manifest = {
+                "windows": [],
+                "linux": [],
+                "sources": [{
+                    "name": "llvm-runtimes",
+                    "version": "23.1.2",
+                    "probe": "libcxx/CMakeLists.txt",
+                    "extract": ["libcxx", "libcxxabi", "libunwind", "runtimes", "cmake"],
+                    "tree_sha256": tree_sha,
+                    "url": "http://127.0.0.1:1/llvm-test.tar.xz",
+                    "sha256": arc_sha,
+                }],
+            }
+            repo = self._make_repo(tmp, manifest)
+            tools_dir = tmp / "tools"
+            self.assertEqual(self._run(repo, tools_dir, "--archives", str(arc_dir)).returncode, 0)
+            checkout = repo / "build/llvm-runtimes"
+
+            # 1. Symlink receipt checks (when symlinks are supported by the OS).
+            outside_new = tmp / "outside_new.json"
+            outside_existing = tmp / "outside_existing.json"
+            outside_existing.write_text('{"name":"llvm-runtimes"}\n', encoding="utf-8")
+            receipt = checkout / bootstrap.PIN_RECEIPT
+            receipt.unlink()
+            try:
+                os.symlink(outside_new, receipt)
+                symlinks_ok = True
+            except OSError:
+                symlinks_ok = False
+            if symlinks_ok:
+                # 1a. Dangling symlink receipt in verified checkout is refused without creating target outside checkout.
+                res_dang = self._run(repo, tools_dir)
+                self.assertNotEqual(res_dang.returncode, 0)
+                self.assertIn("symlink receipt", res_dang.stderr)
+                self.assertFalse(outside_new.exists())
+
+                # 1b. Symlink receipt to existing regular file in modified checkout is refused without deleting local edits.
+                receipt.unlink()
+                os.symlink(outside_existing, receipt)
+                local_edit = checkout / "libcxx/local_edit.txt"
+                local_edit.write_text("keep-me\n", encoding="utf-8")
+                res_link = self._run(repo, tools_dir)
+                self.assertNotEqual(res_link.returncode, 0)
+                self.assertIn("symlink receipt", res_link.stderr)
+                self.assertTrue(local_edit.is_file())
+                local_edit.unlink()
+                receipt.unlink()
+
+            # 2. Denying cache lock open during sync_checkout fails before copying anything.
+            shutil.rmtree(checkout)
+            part = manifest["sources"][0]
+            lock_path = tools_dir / f".{part['name']}.lock"
+            real_open = open
+
+            def deny_cache_lock(file, *args, **kwargs):
+                if Path(file) == lock_path:
+                    raise PermissionError(13, "denied", str(file))
+                return real_open(file, *args, **kwargs)
+
+            with mock.patch.dict(os.environ, {"IMPOSSIBLE_TOOLS": str(tools_dir)}):
+                with mock.patch("builtins.open", side_effect=deny_cache_lock):
+                    with self.assertRaisesRegex(ValueError, "could not open lock"):
+                        bootstrap.sync_checkout(part, checkout, cache_verified=True)
+            self.assertFalse(checkout.exists())
+            self.assertEqual(list((repo / "build").glob(".llvm-runtimes-stage-*")), [])
+
 
 if __name__ == "__main__":
     unittest.main()

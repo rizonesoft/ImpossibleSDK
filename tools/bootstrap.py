@@ -303,13 +303,26 @@ def _publish_staged_locked(stage, target):
     _sweep_stale(target.parent, f".{target.name}-stage-")
 
 
-def _write_receipt(folder, part):
+def _write_receipt(folder, part, *, exclusive=False):
+    receipt = folder / PIN_RECEIPT
+    if receipt.is_symlink():
+        raise ValueError(f"refusing symlink receipt: {receipt}")
     payload = {"name": part["name"], "version": part["version"], "sha256": part["sha256"]}
-    (folder / PIN_RECEIPT).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8", newline="\n")
+    data = (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    flags |= os.O_EXCL if exclusive else os.O_TRUNC
+    try:
+        fd = os.open(receipt, flags, 0o644)
+    except OSError as err:
+        raise ValueError(f"could not write {receipt}: {err}") from err
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
 
 
 def _verify_receipt(folder, part):
     receipt = folder / PIN_RECEIPT
+    if receipt.is_symlink():
+        raise ValueError(f"refusing symlink receipt: {receipt}")
     if not receipt.is_file():
         raise ValueError(f"{folder} has no {PIN_RECEIPT} receipt for {part['name']} {part['version']}: run tools/bootstrap.py")
     try:
@@ -458,17 +471,26 @@ def sync_checkout(part, target, *, cache_verified=False):
     target.parent.mkdir(parents=True, exist_ok=True)
     lock_path = target.parent / f".{target.name}.lock"
     with _DirLock(lock_path):
+        receipt = target / PIN_RECEIPT
+        if receipt.is_symlink():
+            raise ValueError(f"refusing symlink receipt: {receipt}")
         if checkout_ready(part, target):
-            if not (target / PIN_RECEIPT).is_file():
-                _write_receipt(target, part)
+            if not receipt.exists():
+                _write_receipt(target, part, exclusive=True)
             _sweep_stale(target.parent, f".{target.name}-old-")
             _sweep_stale(target.parent, f".{target.name}-stage-")
             return
         if target.exists():
-            owned = (target / PIN_RECEIPT).is_file()
+            owned = False
+            if receipt.is_file() and not receipt.is_symlink():
+                try:
+                    rdata = json.loads(receipt.read_text(encoding="utf-8"))
+                    owned = isinstance(rdata, dict) and rdata.get("name") == part["name"]
+                except (OSError, ValueError):
+                    owned = False
             is_empty = target.is_dir() and not any(target.iterdir())
             if not owned and not is_empty:
-                raise ValueError(f"refusing to replace {target}: directory has no {PIN_RECEIPT} receipt")
+                raise ValueError(f"refusing to replace {target}: directory has no valid {PIN_RECEIPT} receipt")
         stage = target.parent / f".{target.name}-stage-{os.getpid()}-{uuid.uuid4().hex[:8]}"
         try:
             with _DirLock(home_lock):
