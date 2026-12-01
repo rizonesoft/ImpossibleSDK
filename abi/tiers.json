@@ -347,13 +347,8 @@
         "IDXGISwapChain1": [
           "GetBuffer",
           "Present",
-          "QueryInterface",
           "Release",
           "ResizeBuffers"
-        ],
-        "IDXGISwapChain2": [
-          "Release",
-          "SetMatrixTransform"
         ]
       }
     }

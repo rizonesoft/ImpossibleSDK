@@ -1288,30 +1288,41 @@ class TiersReader(unittest.TestCase):
 
     @staticmethod
     def _parse_gpu_workloads(text):
-        """Parse Workload 1 (Recto) and Workload 2 (Layered canvas) tables from docs/gpu-workloads.md."""
-        workloads = {}
-        current = None
-        for line in text.splitlines():
+        """Parse Workload 1 (Recto), Shared pipeline (both), and Workload 2 (Canvas) tables from docs/gpu-workloads.md."""
+        workloads = {"recto": {}, "canvas": {}}
+        targets = None
+        section_name = None
+        for lineno, line in enumerate(text.splitlines(), 1):
             if line.startswith("## Workload 1:"):
-                current = "recto"
-                workloads[current] = {}
+                targets = ("recto",)
+                section_name = "recto"
+                continue
+            if line.startswith("## Shared textured-quad pipeline"):
+                targets = ("recto", "canvas")
+                section_name = "shared"
                 continue
             if line.startswith("## Workload 2:"):
-                current = "canvas"
-                workloads[current] = {}
+                targets = ("canvas",)
+                section_name = "canvas"
                 continue
             if line.startswith("## "):
-                current = None
+                targets = None
+                section_name = None
                 continue
-            if current is None or not line.startswith("|"):
+            if targets is None or not line.startswith("|"):
                 continue
             cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if len(cells) != 4 or cells[0] == "Interface" or set(cells[0]) == {"-"}:
+            if len(cells) == 4 and (cells[0] == "Interface" or set(cells[0]) == {"-"}):
                 continue
+            if len(cells) != 4:
+                raise ValueError(
+                    f"malformed workload row at line {lineno} in {section_name}: expected 4 cells, got {len(cells)}"
+                )
             iface, method, source, why = cells
             if not (iface and method and source and why):
-                raise ValueError(f"incomplete workload row in {current}: {line}")
-            workloads[current].setdefault(iface, set()).add(method)
+                raise ValueError(f"incomplete workload row at line {lineno} in {section_name}: {line}")
+            for w in targets:
+                workloads[w].setdefault(iface, set()).add(method)
         return workloads
 
     @staticmethod
@@ -1346,10 +1357,14 @@ class TiersReader(unittest.TestCase):
         self.assertEqual(set(workloads), {"recto", "canvas"})
         self.assertTrue(workloads["recto"], "Recto workload table must be non-empty")
         self.assertTrue(workloads["canvas"], "Layered canvas workload table must be non-empty")
+        # Both workloads own the shared textured-quad draw calls (not only canvas).
+        self.assertIn("DrawIndexed", workloads["recto"]["ID3D11DeviceContext"])
+        self.assertIn("PSSetShaderResources", workloads["recto"]["ID3D11DeviceContext"])
 
         doc = tiers_mod.load()
         gpu = doc["tiers"][6]
         self.assertIn("D3D_FEATURE_LEVEL_11_0", gpu.get("about", ""))
+        self.assertNotIn("IDXGISwapChain2", gpu["methods"])
         self.assertEqual(self._validate_gpu_methods_against_workloads(gpu["methods"], workloads), [])
         self.assertEqual(self._validate_gpu_methods_against_workloads(tiers_mod.allowed_methods(6), workloads), [])
 
@@ -1361,13 +1376,18 @@ class TiersReader(unittest.TestCase):
 
         # Negative checkpoint 2: dropping a method a workload needs fails with interface, method, and workload named.
         dropped = {iface: list(ms) for iface, ms in gpu["methods"].items()}
-        dropped["IDXGISwapChain2"].remove("SetMatrixTransform")
+        dropped["ID3D11DeviceContext"].remove("CopyResource")
         drop_probs = self._validate_gpu_methods_against_workloads(dropped, workloads)
-        self.assertEqual(drop_probs, ["missing needed method IDXGISwapChain2::SetMatrixTransform required by recto"])
+        self.assertEqual(drop_probs, ["missing needed method ID3D11DeviceContext::CopyResource required by canvas"])
+
+        # Negative checkpoint 3: malformed table row with extra pipe fails parser with workload and line number.
+        bad_wl = wl_text.replace("Worker BGRA tile upload", "Worker BGRA | tile upload", 1)
+        with self.assertRaisesRegex(ValueError, r"malformed workload row at line \d+ in recto: expected 4 cells, got 5"):
+            self._parse_gpu_workloads(bad_wl)
 
         # Positive checkpoint: dropping a method only after no workload needs it passes.
         trimmed_wl = {
-            w: {i: (ms - {"SetMatrixTransform"} if i == "IDXGISwapChain2" else set(ms)) for i, ms in m.items()}
+            w: {i: (ms - {"CopyResource"} if i == "ID3D11DeviceContext" else set(ms)) for i, ms in m.items()}
             for w, m in workloads.items()
         }
         self.assertEqual(self._validate_gpu_methods_against_workloads(dropped, trimmed_wl), [])
