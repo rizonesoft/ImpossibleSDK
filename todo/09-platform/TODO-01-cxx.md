@@ -244,11 +244,11 @@ Exceptions unwind with libunwind on the PE `.pdata` and `.xdata` tables (registe
 1. Enable C++ in `cmake/ImpossibleSDK.cmake` and `cmake/toolchain.cmake`. Done when: a `.cpp` source compiles with `-std=c++23`.
 2. Add a `CXX` option and link the part. Done when: a C++ program links `ImpossibleCxx`.
 
-- [ ] Set the C++ compiler in `cmake/toolchain.cmake` to the pinned clang. Done when: `CMAKE_CXX_COMPILER` names it and no other compiler is accepted for a shipping target. Cheaper substitute: the system compiler.
-- [ ] Add the `CXX` keyword to `impossible_add_program` in `cmake/ImpossibleSDK.cmake` with `-std=c++23 -fexceptions -frtti -femulated-tls -nostdinc++`. Done when: a C++ program builds and links `ImpossibleCxx` first. Cheaper substitute: flags in each program.
-- [ ] Keep `check_imports.py` as the last step for C++ programs in `cmake/ImpossibleSDK.cmake`. Done when: a C++ program above its tier fails the build. Cheaper substitute: skipping it for C++.
-- [ ] Allow an app to keep an MSVC build for its own tools in the guide text of `docs/guide/own-program.md`, and refuse to ship it. Done when: the page says the MSVC build does not ship and `tools/app_build.py` packages only the SDK build. Cheaper substitute: silence.
-- [ ] Commit: `cmake: C++ programs`
+- [x] Set the C++ compiler in `cmake/toolchain.cmake` to the pinned clang. Done when: `CMAKE_CXX_COMPILER` names it and no other compiler is accepted for a shipping target. Cheaper substitute: the system compiler.
+- [x] Add the `CXX` keyword to `impossible_add_program` in `cmake/ImpossibleSDK.cmake` with `-std=c++23 -fexceptions -frtti -femulated-tls -nostdinc++`. Done when: a C++ program builds and links `ImpossibleCxx` first. Cheaper substitute: flags in each program.
+- [x] Keep `check_imports.py` as the last step for C++ programs in `cmake/ImpossibleSDK.cmake`. Done when: a C++ program above its tier fails the build. Cheaper substitute: skipping it for C++.
+- [x] Allow an app to keep an MSVC build for its own tools in the guide text of `docs/guide/own-program.md`, and refuse to ship it. Done when: the page says the MSVC build does not ship and `tools/app_build.py` packages only the SDK build. Cheaper substitute: silence.
+- [x] Commit: `cmake: C++ programs`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and a C++ target fails the build when it is given a tier lower than its imports.
 

@@ -262,8 +262,10 @@ class CxxProgramBuild(unittest.TestCase):
             (out_dir / "CMakeCache.txt").write_text(
                 "CMAKE_CXX_FLAGS:STRING=-DOLD_SEEDED_CXX_FLAG=1\n"
                 "CMAKE_EXE_LINKER_FLAGS:STRING=-Wl,--old-seeded-ld-flag\n"
+                "CMAKE_STATIC_LINKER_FLAGS:STRING=--old-seeded-ar-flag\n"
                 "CMAKE_CXX_FLAGS_RELEASE:STRING=-O3 -DNDEBUG -DOLD_RELEASE_CXX_FLAG=1\n"
-                "CMAKE_EXE_LINKER_FLAGS_RELEASE:STRING=-Wl,--old-release-ld-flag\n",
+                "CMAKE_EXE_LINKER_FLAGS_RELEASE:STRING=-Wl,--old-release-ld-flag\n"
+                "CMAKE_STATIC_LINKER_FLAGS_RELEASE:STRING=--old-release-ar-flag\n",
                 encoding="utf-8",
                 newline="\n",
             )
@@ -287,8 +289,10 @@ class CxxProgramBuild(unittest.TestCase):
             ninja_text = (out_dir / "build.ninja").read_text(encoding="utf-8")
             self.assertNotIn("OLD_SEEDED_CXX_FLAG", ninja_text)
             self.assertNotIn("old-seeded-ld-flag", ninja_text)
+            self.assertNotIn("old-seeded-ar-flag", ninja_text)
             self.assertNotIn("OLD_RELEASE_CXX_FLAG", ninja_text)
             self.assertNotIn("old-release-ld-flag", ninja_text)
+            self.assertNotIn("old-release-ar-flag", ninja_text)
             self.assertNotIn("HOSTILE_ENV_CXX", ninja_text)
             self.assertNotIn("hostile-env-ld", ninja_text)
 
@@ -305,9 +309,14 @@ class CxxProgramBuild(unittest.TestCase):
 
             link_idx = ninja_text.find("build CxxApp.exe:")
             self.assertNotEqual(link_idx, -1, "missing CxxApp.exe link rule in build.ninja")
-            link_block = ninja_text[link_idx:link_idx + 4000]
-            link_lib_lines = [ln for ln in link_block.splitlines() if ln.strip().startswith("LINK_LIBRARIES =")]
-            self.assertTrue(link_lib_lines, f"missing LINK_LIBRARIES line in CxxApp.exe link block: {link_block[:600]}")
+            link_lines = ninja_text[link_idx:].splitlines()[1:]
+            edge_bindings = []
+            for ln in link_lines:
+                if not ln.startswith("  "):
+                    break
+                edge_bindings.append(ln.strip())
+            link_lib_lines = [ln for ln in edge_bindings if ln.startswith("LINK_LIBRARIES =")]
+            self.assertTrue(link_lib_lines, f"missing LINK_LIBRARIES binding in CxxApp.exe edge: {edge_bindings}")
             link_libs = link_lib_lines[0]
             pos_cxx = link_libs.find("libImpossibleCxx.a")
             pos_parts = link_libs.find("libImpossibleParts.a")
