@@ -227,6 +227,8 @@ A shipping program links no prebuilt object or archive. The SDK's link step take
 
 ## 8. Private names only in the Windows layer
 
+> **Started:** 2026-12-01T18:55Z
+
 The link step lists the undefined symbols of every input object with `llvm-nm -u` and fails when any object outside the Windows layer refers to a private name.
 
 **Phase:** 7
