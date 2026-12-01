@@ -118,11 +118,22 @@ def load_data(data, source="<memory>"):
     return {"about": about, "tiers": tiers}
 
 
+def _no_duplicate_keys(pairs):
+    out = {}
+    for key, value in pairs:
+        if key in out:
+            raise TiersError(f"duplicate JSON key {key!r}")
+        out[key] = value
+    return out
+
+
 def load(path=DEFAULT_PATH):
     """Read, parse, and validate abi/tiers.json from disk."""
     p = Path(path)
     try:
-        raw = json.loads(p.read_text(encoding="utf-8"))
+        raw = json.loads(p.read_text(encoding="utf-8"), object_pairs_hook=_no_duplicate_keys)
+    except TiersError as error:
+        raise TiersError(f"{p}: {error}") from None
     except (OSError, ValueError) as error:
         raise TiersError(f"{p}: cannot read tiers JSON ({error})") from None
     return load_data(raw, source=str(p))

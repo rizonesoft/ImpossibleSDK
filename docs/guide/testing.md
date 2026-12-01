@@ -7,7 +7,8 @@ How do you prove a program works? Build it in WSL or on Windows, and let Windows
 
 | Check | When |
 | --- | --- |
-| The program's imports fit its tier (`tools/tiers.py` + `tools/check_imports.py`) and `src/*.c` runtime lookups stay in `resolved` | Every program, after linking, and with the SDK's tests |
+| The program's imports fit its tier (`tools/tiers.py`, `tools/check_imports.py`) | Every program, after linking |
+| Every `LoadLibrary*` and `GetProcAddress` call in `src/*.c` is in `resolved` | With the SDK's tests |
 | Warnings are errors | Every file |
 | `ui/` builds without floating point or system calls | With the SDK's tests |
 | `ImpossibleCxx` archive members, symbol inventory, pinned compiler and cache-flag isolation, and `IMPOSSIBLE_LLVM_RUNTIMES` snapshot immutability match | With the SDK's tests |

@@ -315,45 +315,120 @@ class TiersReader(unittest.TestCase):
     def _strip_c_comments(source):
         return re.sub(r"//[^\n]*|/\*.*?\*/", " ", source, flags=re.S)
 
+    @staticmethod
+    def _extract_call_args(text, open_paren_idx):
+        """Extract top-level comma-separated argument strings starting at '(' and return (args, end_idx)."""
+        depth = 0
+        in_str = False
+        esc = False
+        args = []
+        start = open_paren_idx + 1
+        i = open_paren_idx
+        while i < len(text):
+            ch = text[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif ch == "\\":
+                    esc = True
+                elif ch == '"':
+                    in_str = False
+            else:
+                if ch == '"':
+                    in_str = True
+                elif ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        args.append(text[start:i].strip())
+                        return args, i + 1
+                elif ch == "," and depth == 1:
+                    args.append(text[start:i].strip())
+                    start = i + 1
+            i += 1
+        raise ValueError("unclosed parenthesis in C call")
+
     @classmethod
     def _scan_runtime_lookups(cls, source, filename="<src>"):
-        """Return list of (dll, symbol) pairs looked up via LoadLibrary* + GetProcAddress; raise ValueError on unbound/dynamic handles."""
+        """Scan C source in statement/scope order. Returns (loaded_dlls, lookup_pairs); raises ValueError on unbound/dynamic calls."""
         clean = cls._strip_c_comments(source)
-        handles = {}
-        # Bind variable assignments: HMODULE var = LoadLibraryW(L"foo.dll");
-        for m in re.finditer(
-            r'\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:\([^)]*\)\s*)*LoadLibrary(?:W|A|ExW|ExA)\s*\(\s*L?"([^"]+)"',
-            clean,
-        ):
-            handles[m.group(1)] = m.group(2).lower()
-
-        # Detect any LoadLibrary* call with a non-literal DLL argument.
-        for m in re.finditer(r'\bLoadLibrary(?:W|A|ExW|ExA)\s*\(\s*([^,\)]+)', clean):
-            arg = m.group(1).strip()
-            if not re.fullmatch(r'L?"[^"]+"', arg):
-                raise ValueError(f"{filename}: non-literal LoadLibrary argument {arg!r}")
-
+        scopes = [{}]
+        loaded_dlls = []
         pairs = []
-        # Inline GetProcAddress(LoadLibraryW(L"foo.dll"), "Bar")
-        for m in re.finditer(
-            r'\bGetProcAddress\s*\(\s*LoadLibrary(?:W|A|ExW|ExA)\s*\(\s*L?"([^"]+)"\s*(?:,[^)]*)?\)\s*,\s*"([^"]+)"\s*\)',
-            clean,
-        ):
-            pairs.append((m.group(1).lower(), m.group(2)))
 
-        # Variable-handle GetProcAddress(var, "Bar") or non-literal args
-        for m in re.finditer(r'\bGetProcAddress\s*\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)', clean):
-            h_expr = m.group(1).strip()
-            sym_expr = m.group(2).strip()
-            if h_expr.startswith("LoadLibrary"):
-                continue
-            sym_m = re.fullmatch(r'"([A-Za-z_][A-Za-z0-9_]*)"', sym_expr)
-            if not sym_m:
-                raise ValueError(f"{filename}: non-literal GetProcAddress symbol {sym_expr!r}")
-            if h_expr not in handles:
-                raise ValueError(f"{filename}: GetProcAddress uses unbound handle {h_expr!r} for {sym_m.group(1)!r}")
-            pairs.append((handles[h_expr], sym_m.group(1)))
-        return pairs
+        def lookup_handle(name):
+            for frame in reversed(scopes):
+                if name in frame:
+                    return frame[name]
+            return None
+
+        def bind_handle(name, dll):
+            # If bound in an outer scope to a different DLL, mark ambiguous; otherwise bind in current scope.
+            for frame in scopes[:-1]:
+                if name in frame and frame[name] != dll:
+                    frame[name] = None
+            scopes[-1][name] = dll
+
+        token_re = re.compile(
+            r'\{|\}'
+            r'|(?P<assign>\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:\([^)]*\)\s*)*LoadLibrary(?:W|A|ExW|ExA)\s*\()'
+            r'|(?P<load>\bLoadLibrary(?:W|A|ExW|ExA)\s*\()'
+            r'|(?P<gpa>\bGetProcAddress\s*\()'
+        )
+        pos = 0
+        while True:
+            m = token_re.search(clean, pos)
+            if not m:
+                break
+            tok = m.group(0)
+            if tok == "{":
+                scopes.append({})
+                pos = m.end()
+            elif tok == "}":
+                if len(scopes) > 1:
+                    scopes.pop()
+                pos = m.end()
+            elif m.group("assign"):
+                var = m.group(2)
+                args, end_pos = cls._extract_call_args(clean, m.end() - 1)
+                dll_m = re.fullmatch(r'L?"([^"]+)"', args[0]) if args else None
+                if not dll_m:
+                    raise ValueError(f"{filename}: non-literal LoadLibrary argument {args[0] if args else ''!r}")
+                dll = dll_m.group(1).lower()
+                loaded_dlls.append(dll)
+                bind_handle(var, dll)
+                pos = end_pos
+            elif m.group("load"):
+                args, end_pos = cls._extract_call_args(clean, m.end() - 1)
+                dll_m = re.fullmatch(r'L?"([^"]+)"', args[0]) if args else None
+                if not dll_m:
+                    raise ValueError(f"{filename}: non-literal LoadLibrary argument {args[0] if args else ''!r}")
+                loaded_dlls.append(dll_m.group(1).lower())
+                pos = end_pos
+            elif m.group("gpa"):
+                args, end_pos = cls._extract_call_args(clean, m.end() - 1)
+                if len(args) != 2:
+                    raise ValueError(f"{filename}: malformed GetProcAddress call")
+                h_expr, sym_expr = args
+                sym_m = re.fullmatch(r'"([A-Za-z_][A-Za-z0-9_]*)"', sym_expr)
+                if not sym_m:
+                    raise ValueError(f"{filename}: non-literal GetProcAddress symbol {sym_expr!r}")
+                inline_m = re.match(r'^(?:\([^)]*\)\s*)*LoadLibrary(?:W|A|ExW|ExA)\s*\(', h_expr)
+                if inline_m:
+                    l_args, _ = cls._extract_call_args(h_expr, inline_m.end() - 1)
+                    dll_m = re.fullmatch(r'L?"([^"]+)"', l_args[0]) if l_args else None
+                    if not dll_m:
+                        raise ValueError(f"{filename}: non-literal inline LoadLibrary argument {l_args[0] if l_args else ''!r}")
+                    dll = dll_m.group(1).lower()
+                    loaded_dlls.append(dll)
+                else:
+                    dll = lookup_handle(h_expr)
+                    if not dll:
+                        raise ValueError(f"{filename}: GetProcAddress uses unbound or ambiguous handle {h_expr!r} for {sym_m.group(1)!r}")
+                pairs.append((dll, sym_m.group(1)))
+                pos = end_pos
+        return loaded_dlls, pairs
 
     def test_thirty_good_and_bad_tier_tables(self):
         import tiers as tiers_mod
@@ -438,13 +513,25 @@ class TiersReader(unittest.TestCase):
     def test_unknown_tier_refused_and_resolved_never_imported(self):
         import tiers as tiers_mod
 
-        for bad_tier in (-1, 6, True, "0"):
+        first_absent = max(tiers_mod.tier_numbers()) + 1
+        for bad_tier in (-1, first_absent, True, "0"):
             with self.assertRaisesRegex(tiers_mod.TiersError, f"tier {bad_tier} is not in tiers.json"):
                 tiers_mod.allowed_functions(bad_tier)
             with self.assertRaisesRegex(tiers_mod.TiersError, f"tier {bad_tier} is not in tiers.json"):
                 tiers_mod.allowed_resolved(bad_tier)
             with self.assertRaisesRegex(tiers_mod.TiersError, f"tier {bad_tier} is not in tiers.json"):
                 tiers_mod.allowed_methods(bad_tier)
+
+        # Duplicate JSON keys are refused during decode before schema validation.
+        with tempfile.TemporaryDirectory() as td:
+            dup = Path(td) / "dup_tiers.json"
+            dup.write_text(
+                '{"about": "ok", "tiers": [{"tier": 0, "name": "Console", '
+                '"functions": {"kernel32.dll": [], "kernel32.dll": ["ExitProcess"]}}]}\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(tiers_mod.TiersError, "duplicate JSON key"):
+                tiers_mod.load(dup)
 
         # DwmSetWindowAttribute is in Desktop resolved, NOT in Desktop (or any tier) static functions.
         desktop_resolved = tiers_mod.allowed_resolved(5)
@@ -459,7 +546,9 @@ class TiersReader(unittest.TestCase):
         allowed_res = tiers_mod.allowed_resolved()
         found_all = []
         for c_file in sorted((ROOT / "src").glob("*.c")):
-            pairs = self._scan_runtime_lookups(c_file.read_text(encoding="utf-8"), c_file.name)
+            loaded, pairs = self._scan_runtime_lookups(c_file.read_text(encoding="utf-8"), c_file.name)
+            for dll in loaded:
+                self.assertIn(dll, allowed_res, f"{c_file.name}: unlisted LoadLibrary DLL {dll}")
             for dll, sym in pairs:
                 self.assertIn(sym, allowed_res.get(dll, set()), f"{c_file.name}: unlisted runtime lookup {dll}:{sym}")
             found_all.extend(pairs)
@@ -473,7 +562,7 @@ class TiersReader(unittest.TestCase):
             1,
         )
         self.assertNotEqual(mut_unlisted, win_src)
-        mut_pairs = self._scan_runtime_lookups(mut_unlisted, "window.c")
+        _, mut_pairs = self._scan_runtime_lookups(mut_unlisted, "window.c")
         unlisted = [(d, s) for d, s in mut_pairs if s not in allowed_res.get(d, set())]
         self.assertEqual(unlisted, [("dwmapi.dll", "DwmFlush")])
 
@@ -484,12 +573,31 @@ class TiersReader(unittest.TestCase):
             'HMODULE d3d = LoadLibraryW(L"d3d11.dll");\n'
             'void *p = (void *)GetProcAddress(d3d, "DwmSetWindowAttribute");\n'
         )
-        wp_pairs = self._scan_runtime_lookups(wrong_pair_src, "wrong_pair.c")
+        _, wp_pairs = self._scan_runtime_lookups(wrong_pair_src, "wrong_pair.c")
         self.assertEqual(wp_pairs, [("d3d11.dll", "DwmSetWindowAttribute")])
         self.assertTrue(any(s not in two_dll_allowed.get(d, set()) for d, s in wp_pairs))
 
-        # Negative checkpoint 3: unbound handle fails scanner.
-        with self.assertRaisesRegex(ValueError, "unbound handle"):
+        # Negative checkpoint 3: standalone LoadLibraryW of an undeclared DLL is caught.
+        standalone_loaded, _ = self._scan_runtime_lookups('void f(void) { (void)LoadLibraryW(L"version.dll"); }', "probe.c")
+        self.assertEqual(standalone_loaded, ["version.dll"])
+        self.assertNotIn("version.dll", allowed_res)
+
+        # Negative checkpoint 4: inline LoadLibraryW with non-literal GetProcAddress export name is rejected.
+        with self.assertRaisesRegex(ValueError, "non-literal GetProcAddress symbol"):
+            self._scan_runtime_lookups('void f(const char *n) { (void)GetProcAddress(LoadLibraryW(L"dwmapi.dll"), n); }', "dyn.c")
+
+        # Negative checkpoint 5: two functions reusing local variable name `h` preserve per-scope bindings.
+        two_fn_src = (
+            'void f1(void) { HMODULE h = LoadLibraryW(L"version.dll"); (void)GetProcAddress(h, "DwmSetWindowAttribute"); }\n'
+            'void f2(void) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); (void)GetProcAddress(h, "DwmSetWindowAttribute"); }\n'
+        )
+        two_loaded, two_pairs = self._scan_runtime_lookups(two_fn_src, "scopes.c")
+        self.assertIn("version.dll", two_loaded)
+        self.assertIn(("version.dll", "DwmSetWindowAttribute"), two_pairs)
+        self.assertIn(("dwmapi.dll", "DwmSetWindowAttribute"), two_pairs)
+
+        # Negative checkpoint 6: unbound handle fails scanner.
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
             self._scan_runtime_lookups('void *p = (void *)GetProcAddress(mystery, "DwmSetWindowAttribute");', "unbound.c")
 
     def test_malformed_tiers_json_fails_cleanly_in_cli_consumers(self):
@@ -544,6 +652,32 @@ class TiersReader(unittest.TestCase):
             self.assertIn("about", res_new.stderr)
             self.assertNotIn("Traceback", res_new.stderr)
 
+    @staticmethod
+    def _run_kill_tree(cmd, timeout=120):
+        import errno as _errno
+        import signal
+        kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
+        if os.name == "nt":
+            kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        else:
+            kw["start_new_session"] = True
+        proc = subprocess.Popen(cmd, **kw)
+        try:
+            out_s, err_s = proc.communicate(timeout=timeout)
+            return proc.returncode, out_s, err_s
+        except BaseException:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except OSError as exc:
+                    if exc.errno != _errno.ESRCH:
+                        raise
+            proc.wait(timeout=10)
+            raise
+
     def test_touching_tools_tiers_py_reruns_import_check_in_incremental_build(self):
         import shutil
         import time
@@ -570,16 +704,18 @@ class TiersReader(unittest.TestCase):
                 encoding="utf-8",
             )
             out_dir = td_path / "out"
-            subprocess.run(
+            rc_c, oc, ec = self._run_kill_tree(
                 [str(cmake), "-S", str(app_dir), "-B", str(out_dir), "-G", "Ninja",
                  f"-DCMAKE_MAKE_PROGRAM={ninja}",
                  f"-DCMAKE_TOOLCHAIN_FILE={sdk_copy / 'cmake/toolchain.cmake'}",
                  f"-DIMPOSSIBLE_LLVM={llvm}",
                  f"-DPython3_EXECUTABLE={sys.executable}",
                  "-DCMAKE_BUILD_TYPE=Release"],
-                check=True, capture_output=True, text=True, timeout=120,
+                timeout=120,
             )
-            subprocess.run([str(cmake), "--build", str(out_dir)], check=True, capture_output=True, text=True, timeout=120)
+            self.assertEqual(rc_c, 0, ec + oc)
+            rc_b, ob, eb = self._run_kill_tree([str(cmake), "--build", str(out_dir)], timeout=120)
+            self.assertEqual(rc_b, 0, eb + ob)
             # Modify ONLY sdk_copy/tools/tiers.py so allowed_functions rejects everything, then rebuild.
             tiers_py = sdk_copy / "tools/tiers.py"
             future = time.time() + 5
@@ -593,9 +729,9 @@ class TiersReader(unittest.TestCase):
                 newline="\n",
             )
             os.utime(tiers_py, (future, future))
-            res = subprocess.run([str(cmake), "--build", str(out_dir)], capture_output=True, text=True, timeout=120)
-            self.assertNotEqual(res.returncode, 0, "modifying tools/tiers.py must rerun check_imports.py on incremental build")
-            self.assertIn("is not in tier 0", res.stdout + res.stderr)
+            rc_r, or_s, er_s = self._run_kill_tree([str(cmake), "--build", str(out_dir)], timeout=120)
+            self.assertNotEqual(rc_r, 0, "modifying tools/tiers.py must rerun check_imports.py on incremental build")
+            self.assertIn("is not in tier 0", or_s + er_s)
 
 
 
