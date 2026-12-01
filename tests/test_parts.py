@@ -1027,7 +1027,7 @@ class InflateAndChecksum(unittest.TestCase):
         import struct
         import zlib
 
-        exe = BUILD / "inflate-tests.exe"
+        exe = BUILD / "test" / "inflate-tests.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Self-contained unit vectors (CRC-32, Adler-32, zlib vector, exact limit, FDICT, truncation, trailing bytes).
@@ -1308,7 +1308,7 @@ class PngDecoder(unittest.TestCase):
         import threading
         import zlib
 
-        exe = BUILD / "png-tests.exe"
+        exe = BUILD / "test" / "png-tests.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Unit tests (max IHDR 0 allocs, independent limits, 33B probe, NULL limits, RGBA8/BGRA8, OOM, late CRC).
@@ -1611,7 +1611,7 @@ class BmpDecoder(unittest.TestCase):
         import struct
         import threading
 
-        exe = BUILD / "bmp-tests.exe"
+        exe = BUILD / "test" / "bmp-tests.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Self-contained unit tests (max header 0 allocs, independent limits, 54B probe, NULL limits, OOM, BAD_ARG).
@@ -1909,7 +1909,7 @@ class GifDecoder(unittest.TestCase):
         import struct
         import threading
 
-        exe = BUILD / "gif-tests.exe"
+        exe = BUILD / "test" / "gif-tests.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Unit tests (max 65535x65535 header 0 allocs, independent limits, 13B probe, NULL limits, OOM, BAD_ARG).
@@ -2182,7 +2182,7 @@ class DeflatePart(unittest.TestCase):
         import zipfile
         import zlib
 
-        exe = BUILD / "deflate-tests.exe"
+        exe = BUILD / "test" / "deflate-tests.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 0. Verify every function in parts/deflate/deflate.c keeps stack frame <= 1024 bytes
@@ -2568,9 +2568,11 @@ class CxxLibc(unittest.TestCase):
             )
             cc = LLVM / f"x86_64-w64-mingw32-clang{EXE}"
             exe = tmp / "probe.exe"
+            win_a = BUILD / "generated" / "libim_win.a"
+            self.assertTrue(win_a.is_file(), f"missing {win_a}")
             link = subprocess.run(
                 [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-stack-protector", f"-I{ROOT / 'include'}",
-                 str(probe_c), str(libc_a), str(sdk_a), "-lkernel32",
+                 str(probe_c), str(libc_a), str(sdk_a), str(win_a),
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-Wl,--gc-sections", "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va", "-o", str(exe)],
                 capture_output=True, text=True, timeout=60,
@@ -2583,7 +2585,7 @@ class CxxLibc(unittest.TestCase):
             # Removing libImpossibleCxxLibc.a must break the -nostdlib link.
             bad_link = subprocess.run(
                 [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-stack-protector", f"-I{ROOT / 'include'}",
-                 str(probe_c), str(sdk_a), "-lkernel32",
+                 str(probe_c), str(sdk_a), str(win_a),
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console", "-o", str(tmp / "bad.exe")],
                 capture_output=True, text=True, timeout=60,
             )
@@ -2831,11 +2833,13 @@ class CxxThreading(unittest.TestCase):
                 encoding="utf-8",
             )
             exe = tmp / "abi_probe.exe"
+            win_a = BUILD / "generated" / "libim_win.a"
+            self.assertTrue(win_a.is_file(), f"missing {win_a}")
             link = subprocess.run(
                 [str(cxx), "-std=c++23", "-O2", "-nostdinc++", "-fno-exceptions", "-fno-rtti",
                  "-fno-stack-protector", "-D_CRTIMP=", "-D_SECIMP=",
                  f"-I{ROOT / 'include'}", f"-I{cfg}", f"-I{ROOT / 'parts/cxx'}", f"-I{rt / 'libcxx/include'}",
-                 str(abi_probe), str(thr_a), str(libc_a), str(sdk_a), "-lkernel32",
+                 str(abi_probe), str(thr_a), str(libc_a), str(sdk_a), str(win_a),
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-Wl,--gc-sections", "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va",
                  "-o", str(exe)],

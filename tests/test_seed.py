@@ -108,7 +108,7 @@ class FileWait(unittest.TestCase):
     def case(self, name):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "f.txt"
-            r = subprocess.run([str(BUILD / "file-wait.exe"), name, str(path)], capture_output=True, timeout=60)
+            r = subprocess.run([str(BUILD / "test" / "file-wait.exe"), name, str(path)], capture_output=True, timeout=60)
             self.assertEqual(r.returncode, 0, r)
             result, opens, sleeps, refused_reads, odd_sleeps = map(int, r.stdout.split())
             self.assertEqual(odd_sleeps, 0, "every sleep of a wait is 4 ms")
@@ -164,7 +164,7 @@ class HeldFiles(unittest.TestCase):
         self.file.write_bytes(b"old bytes")
 
     def held(self, op, hold_ms, payload=None, path=None):
-        r = subprocess.run([str(BUILD / "held-file.exe"), op, str(path or self.file), str(hold_ms), *([payload] if payload is not None else [])],
+        r = subprocess.run([str(BUILD / "test" / "held-file.exe"), op, str(path or self.file), str(hold_ms), *([payload] if payload is not None else [])],
                            capture_output=True, timeout=60)
         self.assertEqual(r.returncode, 0, r)
         result, ms, released, digest = map(int, r.stdout.split())
@@ -224,7 +224,7 @@ class HeldFiles(unittest.TestCase):
                     msvcrt.locking(fd, msvcrt.LK_NBLCK, 4096)
                     # FileWait proves the refused reads; here a real lock of another process is waited out end to end.
                     # The reader is started first and the unlock timed from then, so it starts while the lock is there.
-                    reader = subprocess.Popen([str(BUILD / "held-file.exe"), "read", str(self.file), "0"], stdout=subprocess.PIPE,
+                    reader = subprocess.Popen([str(BUILD / "test" / "held-file.exe"), "read", str(self.file), "0"], stdout=subprocess.PIPE,
                                               stderr=subprocess.PIPE)
                     timer = None
                     try:
@@ -1845,6 +1845,158 @@ class TestBuildPathToolchain(unittest.TestCase):
                     combined = out_s + err_s
                     self.assertIn(staged_rel, combined, f"{label}: missing filename in {combined!r}")
                     self.assertIn(check_imports.TEST_BUILD_REASON, combined, f"{label}: missing reason in {combined!r}")
+
+    def test_private_import_library_generation_link_refusal_and_regeneration(self):
+        import gen_imports
+        import shutil
+
+        part = {p["name"]: p for p in bootstrap.components()}
+        exe_suf = ".exe" if os.name == "nt" else ""
+        llvm_bin = bootstrap.home(part["llvm-mingw"]) / "bin"
+        cc = llvm_bin / f"x86_64-w64-mingw32-clang{exe_suf}"
+        dlltool = llvm_bin / f"llvm-dlltool{exe_suf}"
+        ar = llvm_bin / f"llvm-ar{exe_suf}"
+        nm = llvm_bin / f"llvm-nm{exe_suf}"
+        cmake_exe = str(bootstrap.home(part["cmake"]) / part["cmake"]["probe"])
+        ninja_exe = str(bootstrap.home(part["ninja"]) / part["ninja"]["probe"])
+
+        # 1) Header is generated into build tree only, never committed in src/.
+        self.assertFalse((ROOT / "src" / "im_private.h").exists(), "im_private.h must not be committed in src/")
+
+        # 2) Reproducible generation and conflicting-DLL-owner rejection.
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            by_dll = gen_imports.collect_functions(ROOT / "abi" / "tiers.json")
+            self.assertIn("ExitProcess", by_dll["kernel32.dll"])
+            h1, h2 = work / "h1.h", work / "h2.h"
+            l1, l2 = work / "l1.a", work / "l2.a"
+            gen_imports.write_header(by_dll, h1)
+            gen_imports.write_header(by_dll, h2)
+            gen_imports.build_import_lib(by_dll, l1, dlltool=dlltool, ar=ar)
+            gen_imports.build_import_lib(by_dll, l2, dlltool=dlltool, ar=ar)
+            self.assertEqual(h1.read_bytes(), h2.read_bytes())
+            self.assertEqual(l1.read_bytes(), l2.read_bytes())
+
+            # Conflicting DLL owners for one function name must fail naming the function and both DLLs.
+            bad_tiers = json.loads((ROOT / "abi" / "tiers.json").read_text(encoding="utf-8"))
+            bad_tiers["tiers"][0]["functions"]["user32.dll"] = ["ExitProcess"]
+            bad_tiers_path = work / "bad_tiers.json"
+            bad_tiers_path.write_text(json.dumps(bad_tiers), encoding="utf-8")
+            with self.assertRaisesRegex(gen_imports.GenImportsError, r"ExitProcess.*kernel32\.dll.*user32\.dll"):
+                gen_imports.collect_functions(bad_tiers_path)
+
+            # 3) Object compiled with -include im_private.h links against libim_win.a and imports kernel32.dll ExitProcess.
+            src_c = work / "exit_only.c"
+            src_c.write_text(
+                "__declspec(dllimport) void ExitProcess(unsigned int);\n"
+                "void impossible_start(void) { ExitProcess(0); }\n",
+                encoding="utf-8",
+            )
+            ok_obj = work / "ok.obj"
+            rc, o, e = TiersReader._run_kill_tree(
+                [str(cc), "-c", "-ffreestanding", "-include", str(h1), str(src_c), "-o", str(ok_obj)], timeout=60,
+            )
+            self.assertEqual(rc, 0, o + e)
+            ok_exe = work / "ok.exe"
+            rc, o, e = TiersReader._run_kill_tree(
+                [str(cc), "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
+                 str(ok_obj), str(l1), "-o", str(ok_exe)], timeout=60,
+            )
+            self.assertEqual(rc, 0, o + e)
+            self.assertEqual(list(check_imports.Image(ok_exe.read_bytes()).imports()), [("kernel32.dll", "ExitProcess")])
+
+            # 4) Object calling plain ExitProcess (without im_private.h) fails to link against libim_win.a.
+            plain_obj = work / "plain.obj"
+            rc, o, e = TiersReader._run_kill_tree(
+                [str(cc), "-c", "-ffreestanding", str(src_c), "-o", str(plain_obj)], timeout=60,
+            )
+            self.assertEqual(rc, 0, o + e)
+            rc, o, e = TiersReader._run_kill_tree(
+                [str(cc), "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
+                 str(plain_obj), str(l1), "-o", str(work / "plain.exe")], timeout=60,
+            )
+            self.assertNotEqual(rc, 0, "plain ExitProcess must fail to link against libim_win.a")
+            self.assertIn("ExitProcess", o + e)
+            self.assertIn("undefined symbol", (o + e).lower())
+
+            # 5) Only Windows-layer translation units receive -include im_private.h, and no shipping link uses system libs.
+            ninja_path = BUILD / "build.ninja"
+            if ninja_path.is_file():
+                ninja_text = ninja_path.read_text(encoding="utf-8")
+                blocks = ninja_text.split("\nbuild ")
+                win_expected = {
+                    "src/start.c", "src/console.c", "src/text.c", "src/file.c", "src/window.c", "src/host.c",
+                    "parts/cxx/threading.c",
+                    *json.loads((ROOT / "parts/cxx/runtime_sources.json").read_text(encoding="utf-8"))["windows_sources"],
+                }
+                seen_with_inc = set()
+                for blk in blocks[1:]:
+                    first = blk.splitlines()[0]
+                    if ": C_COMPILER__" in first or ": CXX_COMPILER__" in first:
+                        has_inc = "im_private.h" in blk
+                        matched = next((w for w in win_expected if first.endswith(w) or f"/{w}" in first), None)
+                        if has_inc:
+                            self.assertIsNotNone(matched, f"non-Windows-layer source received im_private.h: {first}")
+                            seen_with_inc.add(matched)
+                        elif matched is not None:
+                            self.fail(f"Windows-layer source missing im_private.h: {first}")
+                self.assertEqual(seen_with_inc, win_expected)
+                sys_libs = ("-lkernel32", "-luser32", "-lgdi32", "-lshell32", "-lwinmm", "-lws2_32", "-lbcrypt", "-lcrypt32", "-ldwmapi")
+                for shipping in ("hello-console.exe", "hello-window.exe", "hello-cxx.exe", "selftest.exe"):
+                    ship_blocks = [b for b in blocks[1:] if b.startswith(f"{shipping}: ")]
+                    self.assertTrue(ship_blocks, f"missing ninja link rule for {shipping}")
+                    for lib in sys_libs:
+                        self.assertNotIn(lib, ship_blocks[0], f"shipping target {shipping} still links {lib}")
+
+            # 6) Adding a function to abi/tiers.json regenerates both im_private.h and libim_win.a in CMake.
+            mini_sdk = work / "mini_sdk"
+            shutil.copytree(ROOT / "cmake", mini_sdk / "cmake")
+            shutil.copytree(ROOT / "abi", mini_sdk / "abi")
+            shutil.copy2(ROOT / "toolchain.json", mini_sdk / "toolchain.json")
+            for sub in ("src", "ui", "parts", "include"):
+                if os.name == "nt":
+                    shutil.copytree(ROOT / sub, mini_sdk / sub)
+                else:
+                    (mini_sdk / sub).symlink_to(ROOT / sub)
+            (mini_sdk / "tools").mkdir()
+            for tool_name in ("bootstrap.py", "tiers.py", "gen_imports.py", "check_imports.py"):
+                shutil.copy2(ROOT / "tools" / tool_name, mini_sdk / "tools" / tool_name)
+            (mini_sdk / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(MiniSDK LANGUAGES C)\n"
+                "include(cmake/ImpossibleSDK.cmake)\n",
+                encoding="utf-8",
+            )
+            mini_out = work / "mini_out"
+            rc, o, e = TiersReader._run_kill_tree(
+                [cmake_exe, "-S", str(mini_sdk), "-B", str(mini_out), "-G", "Ninja",
+                 f"-DCMAKE_MAKE_PROGRAM={ninja_exe}",
+                 f"-DCMAKE_TOOLCHAIN_FILE={mini_sdk / 'cmake/toolchain.cmake'}",
+                 f"-DIMPOSSIBLE_LLVM={bootstrap.home(part['llvm-mingw'])}",
+                 f"-DPython3_EXECUTABLE={sys.executable}"],
+                timeout=120, env=self._clean_cmake_env(),
+            )
+            self.assertEqual(rc, 0, o + e)
+            rc, o, e = TiersReader._run_kill_tree(
+                [cmake_exe, "--build", str(mini_out), "--target", "ImpossibleWinImportsGen"],
+                timeout=120, env=self._clean_cmake_env(),
+            )
+            self.assertEqual(rc, 0, o + e)
+            gen_h = mini_out / "generated" / "im_private.h"
+            gen_a = mini_out / "generated" / "libim_win.a"
+            self.assertNotIn("ImProbeAddedFn", gen_h.read_text(encoding="utf-8"))
+            tiers_doc = json.loads((mini_sdk / "abi" / "tiers.json").read_text(encoding="utf-8"))
+            tiers_doc["tiers"][0]["functions"]["kernel32.dll"].append("ImProbeAddedFn")
+            (mini_sdk / "abi" / "tiers.json").write_text(json.dumps(tiers_doc), encoding="utf-8")
+            rc, o, e = TiersReader._run_kill_tree(
+                [cmake_exe, "--build", str(mini_out), "--target", "ImpossibleWinImportsGen"],
+                timeout=120, env=self._clean_cmake_env(),
+            )
+            self.assertEqual(rc, 0, o + e)
+            self.assertIn("#define ImProbeAddedFn im$ImProbeAddedFn", gen_h.read_text(encoding="utf-8"))
+            rc, o, e = TiersReader._run_kill_tree([str(nm), "-g", "--defined-only", str(gen_a)], timeout=60)
+            self.assertEqual(rc, 0, o + e)
+            self.assertIn("im$ImProbeAddedFn", o)
 
 
 

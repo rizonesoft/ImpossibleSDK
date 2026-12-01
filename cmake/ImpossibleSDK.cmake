@@ -27,14 +27,52 @@ function(_impossible_compile target)
         "$<$<COMPILE_LANGUAGE:C>:-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.>" "$<$<COMPILE_LANGUAGE:C>:-ffile-prefix-map=${IMPOSSIBLE_SDK_DIR}=sdk>")
 endfunction()
 
+set(_im_gen_dir "${CMAKE_BINARY_DIR}/generated")
+set(_im_private_h "${_im_gen_dir}/im_private.h")
+set(_im_win_lib "${_im_gen_dir}/libim_win.a")
+
+if(NOT TARGET ImpossibleWinImports)
+    add_custom_command(
+        OUTPUT "${_im_private_h}" "${_im_win_lib}"
+        COMMAND Python3::Interpreter -B "${IMPOSSIBLE_SDK_DIR}/tools/gen_imports.py"
+            --tiers "${IMPOSSIBLE_SDK_DIR}/abi/tiers.json"
+            --header "${_im_private_h}"
+            --lib "${_im_win_lib}"
+            --dlltool "${IMPOSSIBLE_PINNED_DLLTOOL}"
+            --ar "${IMPOSSIBLE_PINNED_AR}"
+        DEPENDS
+            "${IMPOSSIBLE_SDK_DIR}/abi/tiers.json"
+            "${IMPOSSIBLE_SDK_DIR}/tools/gen_imports.py"
+            "${IMPOSSIBLE_SDK_DIR}/tools/tiers.py"
+        COMMENT "Generating private Windows import library and header"
+        VERBATIM
+    )
+    add_custom_target(ImpossibleWinImportsGen DEPENDS "${_im_private_h}" "${_im_win_lib}")
+    add_library(ImpossibleWinImports STATIC IMPORTED GLOBAL)
+    set_target_properties(ImpossibleWinImports PROPERTIES IMPORTED_LOCATION "${_im_win_lib}")
+    add_dependencies(ImpossibleWinImports ImpossibleWinImportsGen)
+endif()
+
 if(NOT TARGET ImpossibleSDK)
+    set(_im_sdk_win_sources
+        "${IMPOSSIBLE_SDK_DIR}/src/start.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/console.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/text.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/file.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/window.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/host.c")
     add_library(ImpossibleSDK STATIC
-        "${IMPOSSIBLE_SDK_DIR}/src/start.c" "${IMPOSSIBLE_SDK_DIR}/src/mem.c" "${IMPOSSIBLE_SDK_DIR}/src/chkstk.S"
-        "${IMPOSSIBLE_SDK_DIR}/src/console.c" "${IMPOSSIBLE_SDK_DIR}/src/text.c" "${IMPOSSIBLE_SDK_DIR}/src/file.c"
-        "${IMPOSSIBLE_SDK_DIR}/src/window.c" "${IMPOSSIBLE_SDK_DIR}/src/host.c")
+        ${_im_sdk_win_sources}
+        "${IMPOSSIBLE_SDK_DIR}/src/mem.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/chkstk.S")
     target_include_directories(ImpossibleSDK PUBLIC "${IMPOSSIBLE_SDK_DIR}/include")
     target_include_directories(ImpossibleSDK PRIVATE "${IMPOSSIBLE_SDK_DIR}/ui")
     _impossible_compile(ImpossibleSDK)
+    set_source_files_properties(${_im_sdk_win_sources} PROPERTIES
+        COMPILE_OPTIONS "-include;${_im_private_h}"
+        OBJECT_DEPENDS "${_im_private_h}")
+    add_dependencies(ImpossibleSDK ImpossibleWinImportsGen)
+    target_link_libraries(ImpossibleSDK PUBLIC ImpossibleWinImports)
     # These functions are the library routines the compiler would otherwise call.
     set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/src/mem.c" PROPERTIES COMPILE_OPTIONS -fno-builtin)
 endif()
@@ -89,6 +127,11 @@ if(NOT TARGET ImpossibleCxxThreading)
     target_include_directories(ImpossibleCxxThreading PUBLIC "${IMPOSSIBLE_SDK_DIR}/include" "${IMPOSSIBLE_SDK_DIR}/parts/cxx")
     _impossible_compile(ImpossibleCxxThreading)
     target_compile_options(ImpossibleCxxThreading PRIVATE -fno-builtin)
+    set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/parts/cxx/threading.c" PROPERTIES
+        COMPILE_OPTIONS "-include;${_im_private_h}"
+        OBJECT_DEPENDS "${_im_private_h}")
+    add_dependencies(ImpossibleCxxThreading ImpossibleWinImportsGen)
+    target_link_libraries(ImpossibleCxxThreading PUBLIC ImpossibleWinImports)
 endif()
 
 if(NOT TARGET ImpossibleCxx)
@@ -163,6 +206,17 @@ if(NOT TARGET ImpossibleCxx)
         target_compile_options(ImpossibleCxx PRIVATE
             "$<$<COMPILE_LANGUAGE:CXX>:${_im_cxx_flags}>"
             "$<$<OR:$<COMPILE_LANGUAGE:C>,$<COMPILE_LANGUAGE:ASM>>:${_im_c_flags}>")
+        string(JSON _win_src_len LENGTH "${_im_rt_json}" windows_sources)
+        if(_win_src_len GREATER 0)
+            math(EXPR _win_src_last "${_win_src_len} - 1")
+            foreach(_idx RANGE 0 ${_win_src_last})
+                string(JSON _rel GET "${_im_rt_json}" windows_sources ${_idx})
+                set_source_files_properties("${_im_rt}/${_rel}" PROPERTIES
+                    COMPILE_OPTIONS "-include;${_im_private_h}"
+                    OBJECT_DEPENDS "${_im_private_h}")
+            endforeach()
+        endif()
+        add_dependencies(ImpossibleCxx ImpossibleWinImportsGen)
         target_link_libraries(ImpossibleCxx PUBLIC ImpossibleCxxThreading ImpossibleCxxLibc ImpossibleSDK)
     endif()
 endif()
@@ -297,6 +351,10 @@ function(_impossible_configure_program name is_test)
         add_custom_command(TARGET ${name} POST_BUILD VERBATIM
             COMMAND "${CMAKE_COMMAND}" -E rm -f "${CMAKE_BINARY_DIR}/${name}$<TARGET_FILE_SUFFIX:${name}>")
     endif()
+    set(_im_sys_libs "")
+    if(is_test)
+        set(_im_sys_libs kernel32 user32 gdi32 shell32 winmm ws2_32 bcrypt crypt32 dwmapi)
+    endif()
     if(arg_CXX)
         _impossible_check_pinned_compiler(${name} CXX "${CMAKE_CXX_COMPILER}" "${IMPOSSIBLE_PINNED_CXX_COMPILER}")
         if(NOT TARGET ImpossibleCxx)
@@ -306,13 +364,13 @@ function(_impossible_configure_program name is_test)
         target_compile_options(${name} PRIVATE
             "$<$<COMPILE_LANGUAGE:CXX>:-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.>"
             "$<$<COMPILE_LANGUAGE:CXX>:-ffile-prefix-map=${IMPOSSIBLE_SDK_DIR}=sdk>")
-        target_link_libraries(${name} PRIVATE ImpossibleCxx ImpossibleParts ImpossibleUI ImpossibleSDK kernel32 user32 gdi32 shell32 winmm ws2_32 bcrypt crypt32 dwmapi)
+        target_link_libraries(${name} PRIVATE ImpossibleCxx ImpossibleParts ImpossibleUI ImpossibleSDK ${_im_sys_libs})
     else()
         # Catch C++ sources added later via target_sources() or generator expressions.
         target_compile_options(${name} PRIVATE
             "$<$<COMPILE_LANGUAGE:CXX>:-include>"
             "$<$<COMPILE_LANGUAGE:CXX>:${IMPOSSIBLE_SDK_DIR}/cmake/require_cxx_keyword.h>")
-        target_link_libraries(${name} PRIVATE ImpossibleParts ImpossibleUI ImpossibleSDK kernel32 user32 gdi32 shell32 winmm ws2_32 bcrypt crypt32 dwmapi)
+        target_link_libraries(${name} PRIVATE ImpossibleParts ImpossibleUI ImpossibleSDK ${_im_sys_libs})
     endif()
     if(NOT arg_UNCHECKED)
         if(NOT DEFINED arg_TIER)

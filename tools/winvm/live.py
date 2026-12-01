@@ -239,10 +239,10 @@ def pack(root):
         raise RuntimeError("pack requires cmake and configured build/linux to rebuild control-shots.exe")
     _run_with_tree_kill(["cmake", "--build", str(root / "build/linux"), "--target", "control-shots", "test-panels", "test-resources"], cwd=root, timeout=300, check=True)
     for bin_name in ("control-shots.exe", "test-panels.exe", "test-resources.exe"):
-        src_bin = root / "build/linux" / bin_name
+        src_bin = root / "build/linux/test" / bin_name
         if not src_bin.is_file():
             raise RuntimeError(f"{bin_name} missing after rebuild: {src_bin}")
-        dst_bin = job / "repo/build" / bin_name
+        dst_bin = job / "repo/build/test" / bin_name
         dst_bin.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(src_bin, dst_bin)
     needs = read(HERE / "needs.json")

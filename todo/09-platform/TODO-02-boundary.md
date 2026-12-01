@@ -188,7 +188,7 @@ No system import library is linked. The SDK generates its own from `functions`, 
 2. Link programs against it and drop the system libraries in `cmake/ImpossibleSDK.cmake`. Done when: every program builds.
 
 - [ ] Write `tools/gen_imports.py` that emits `im$Name==Name` entries for every `functions` record. Done when: the generated `.def` builds with the pinned `llvm-dlltool` and the import table of an object using it names `kernel32.dll` `ExitProcess`, as measured 2026-11-27. Cheaper substitute: a hand-written list.
-- [ ] Generate `src/im_private.h` that maps each Windows name to its private one for the Windows layer only. Done when: only the files of the Windows layer include it. Cheaper substitute: a global define. **Corrected 2026-12-01:** generated into `${CMAKE_BINARY_DIR}/generated/im_private.h` (never committed in `src/`, preserving immutable SDK snapshots) and passed via per-source `-include` only to the Windows-facing translation units (`src/{start,console,text,file,window,host}.c`, `parts/cxx/threading.c`, and `libunwind/src/Unwind-seh.cpp`).
+- [ ] Generate `src/im_private.h` that maps each Windows name to its private one for the Windows layer only. Done when: only the files of the Windows layer include it. Cheaper substitute: a global define. **Corrected 2026-12-01:** generated into `${CMAKE_BINARY_DIR}/generated/im_private.h` (never committed in `src/`, preserving immutable SDK snapshots) and passed via per-source `-include` only to the Windows-facing translation units (`src/{start,console,text,file,window,host}.c`, `parts/cxx/threading.c`, and the 6 `windows_sources` in `parts/cxx/runtime_sources.json`).
 - [ ] Compile `src/*.c` against `src/im_private.h` and remove `kernel32 user32 gdi32 shell32 winmm ws2_32 bcrypt crypt32 dwmapi` from `target_link_libraries` in `cmake/ImpossibleSDK.cmake`. Done when: every sample and test program links. Cheaper substitute: keeping the libraries for the Windows layer. **Corrected 2026-12-01:** before dropping system libraries from `impossible_add_program`, migrate the 17 remaining direct-Win32 test fixtures in `CMakeLists.txt` (`held-file`, `file-wait`, `test-transform`, `test-path`, `test-panels`, `test-resources`, `test-transition`, `test-shadow-material`, `test-text`, `control-shots`, `bmp-tests`, `deflate-tests`, `gif-tests`, `ico-tests`, `inflate-tests`, `png-tests`, `write-tests`) onto `impossible_add_test_program` and update their test runner paths (`anim-dump`, `layout-dump`, `image-tests`, `unicode-tests`, `ui-tests`, `selftest`, `reopen` stay on `impossible_add_program`).
 - [ ] Prove an object that calls plain `ExitProcess` fails to link against the private library in `tests/test_seed.py`. Done when: the diagnostic is an undefined symbol. Cheaper substitute: reading `llvm-nm`.
 - [ ] Regenerate the library and header when `abi/tiers.json` changes, with the dependency in `cmake/ImpossibleSDK.cmake`. Done when: adding a function rebuilds both. Cheaper substitute: committed generated files.
@@ -232,7 +232,7 @@ The link step lists the undefined symbols of every input object with `llvm-nm -u
 
 - [ ] Add a `windows_layer` list (`src/*.c` and the Windows half of `gpu` when it exists) to `parts.json`. Done when: `tools/check_parts.py` validates the list against real files. Cheaper substitute: a list in the script.
 - [ ] Fail in `tools/link_check.py` when an object outside the list has an undefined `im$` symbol. Done when: the diagnostic names the object and the symbol. Cheaper substitute: grepping sources.
-- [ ] Add the check to `tests/test_parts.py` with a planted object. Done when: a library compiled against `src/im_private.h` fails with the private-name diagnostic and not the undefined-symbol one. Cheaper substitute: one shared message.
+- [ ] Add the check to `tests/test_parts.py` with a planted object. Done when: a library compiled against `${CMAKE_BINARY_DIR}/generated/im_private.h` fails with the private-name diagnostic and not the undefined-symbol one. Cheaper substitute: one shared message.
 - [ ] Commit: `tools: only the Windows layer may hold a private name`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the planted private-name object fails with its own diagnostic.
@@ -315,7 +315,7 @@ A header check fails when a header a shipping target exports declares a Windows 
 1. Find the existing check in `tests/test_parts.py` (the freestanding allow-list). Done when: the code that applies it to `ui` is named in the commit.
 2. Apply it to every part. Done when: each portable part passes alone.
 
-- [ ] Build each portable part in `tests/test_parts.py` without `src/im_private.h` on its include path. Done when: a part that includes it fails to compile. Cheaper substitute: a review rule.
+- [ ] Build each portable part in `tests/test_parts.py` without `${CMAKE_BINARY_DIR}/generated/im_private.h` on its include path. Done when: a part that includes it fails to compile. Cheaper substitute: a review rule.
 - [ ] Apply the no-import, no-undefined-symbol check to every part in `parts.json` that is not in `windows_layer`. Done when: `llvm-nm -u` of each part's objects lists only allow-listed symbols. Cheaper substitute: checking `ui` only.
 - [ ] Fail when a portable part has an undefined `im$` symbol in `tools/link_check.py`. Done when: a planted part that uses a private name fails with the portable-part diagnostic. Cheaper substitute: the generic one.
 - [ ] Commit: `tests: every portable part is checked`
@@ -358,7 +358,7 @@ One case per class, each asserting its own diagnostic so one rule cannot pass fo
 
 - [ ] Plant a vendor archive linked prebuilt in `tests/fixtures/boundary/vendor.lib`. Done when: it fails with the rule 2 diagnostic. Cheaper substitute: a name check.
 - [ ] Plant a library built from source that calls `CreateFileW`, and one that calls `GetProcAddress`. Done when: each fails with the rule 1 undefined-symbol diagnostic. Cheaper substitute: one case for both.
-- [ ] Plant one compiled against `src/im_private.h` that names a private name. Done when: it fails with the rule 3 diagnostic. Cheaper substitute: relying on rule 1.
+- [ ] Plant one compiled against `${CMAKE_BINARY_DIR}/generated/im_private.h` that names a private name. Done when: it fails with the rule 3 diagnostic. Cheaper substitute: relying on rule 1.
 - [ ] Plant a source file that includes `<windows.h>` only for a type. Done when: it fails with the rule 4 diagnostic and links fine without the check. Cheaper substitute: a file that also calls Windows.
 - [ ] Plant a public header with a Windows handle field and one with a callback that passes an interface pointer. Done when: each fails with the header named. Cheaper substitute: a field only.
 - [ ] Plant an unmarked `void *` copy of the old `im_window.native` in a fixture of `include/impossible/`, and another in a second exported directory (`parts/` or `ui/`). Done when: each diagnostic names its header. Cheaper substitute: the first only.

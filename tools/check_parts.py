@@ -626,6 +626,13 @@ def check_cxx_needs(root, cxx_objects_dir=None):
             f"-I{rt / 'libunwind/include'}",
             f"-I{rt / 'libunwind/src'}",
         ]
+        sys.path.insert(0, str(root / "tools"))
+        import bootstrap
+        import gen_imports as gen_imports_mod
+        tiers_path_rt = root / "abi/tiers.json"
+        im_private_h_rt = cache_dir / "im_private.h"
+        gen_imports_mod.write_header(gen_imports_mod.collect_functions(tiers_path_rt), im_private_h_rt)
+        win_sources = set(spec.get("windows_sources", []))
         rt_jobs = []
         for comp, files in comps.items():
             for rel in files:
@@ -634,7 +641,9 @@ def check_cxx_needs(root, cxx_objects_dir=None):
                     raise PartsError(f"missing pinned runtime source {src}")
                 obj = cache_dir / f"{comp}_{rel.replace('/', '_')}.o"
                 if rel.endswith(".cpp"):
-                    flags = [*common_cxx, f"-I{rt / comp / 'src'}"] if comp != "libcxx" else common_cxx
+                    flags = [*common_cxx, f"-I{rt / comp / 'src'}"] if comp != "libcxx" else list(common_cxx)
+                    if rel in win_sources:
+                        flags = [*flags, "-include", str(im_private_h_rt)]
                     rt_jobs.append((cxx, src, obj, flags))
                 else:
                     rt_jobs.append((cc, src, obj, common_c))
@@ -644,13 +653,12 @@ def check_cxx_needs(root, cxx_objects_dir=None):
                 raise PartsError(f"missing SDK runtime source {src}")
             obj = cache_dir / f"sdk_{rel.replace('/', '_')}.o"
             rt_jobs.append((cxx, src, obj, common_cxx))
-        sys.path.insert(0, str(root / "tools"))
-        import bootstrap
         tc_data = json.loads((root / "toolchain.json").read_text(encoding="utf-8")) if (root / "toolchain.json").is_file() else {}
         stamp = {
             "spec": hashlib.sha256(spec_path.read_bytes()).hexdigest(),
             "ext_thr": hashlib.sha256(ext_thr_path.read_bytes()).hexdigest(),
             "thr_abi": hashlib.sha256(thr_abi_path.read_bytes()).hexdigest(),
+            "im_private_h": hashlib.sha256(im_private_h_rt.read_bytes()).hexdigest(),
             "rt_dir": str(rt),
             "rt_tree_sha256": bootstrap.tree_sha256(rt),
             "compiler": str(cxx),
@@ -736,8 +744,14 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         for hdr in sorted(inc_dir.rglob("*.h")):
             if hdr.is_file():
                 thr_stamp[hdr.relative_to(root).as_posix()] = hashlib.sha256(hdr.read_bytes()).hexdigest()
+    sys.path.insert(0, str(root / "tools"))
+    import gen_imports as gen_imports_mod
+    tiers_path = root / "abi/tiers.json"
+    im_private_h_thr = thr_cache / "im_private.h"
+    gen_imports_mod.write_header(gen_imports_mod.collect_functions(tiers_path), im_private_h_thr)
+    thr_stamp["im_private_h"] = hashlib.sha256(im_private_h_thr.read_bytes()).hexdigest()
     thr_objs = _compile_cached(
-        [(cc, thr_src, thr_cache / "threading.o", thr_flags),
+        [(cc, thr_src, thr_cache / "threading.o", [*thr_flags, "-include", str(im_private_h_thr)]),
          (cc, tls_src, thr_cache / "tls.o", thr_flags),
          (cc, atexit_src, thr_cache / "atexit.o", thr_flags),
          (cc, unw_src, thr_cache / "unwind.o", thr_flags)],
@@ -751,7 +765,6 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     if missing_thr:
         raise PartsError(f"parts/cxx/{{threading,tls,atexit}}.c does not define required symbols: {', '.join(missing_thr)}")
     import tiers as tiers_mod
-    tiers_path = root / "abi/tiers.json"
     if tiers_path.is_file():
         try:
             tier0_k32 = tiers_mod.allowed_functions(0, tiers_path).get("kernel32.dll", set())
@@ -764,7 +777,7 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         "__im_run_normal_exit", "__im_exit_process",
         "__im_mark_immediate_exit", "__im_is_immediate_exit",
     }
-    thr_allowed = CXX_LIBC_ALLOWED_UNDEFS | {f"__imp_{fn}" for fn in tier0_k32} | start_hooks
+    thr_allowed = CXX_LIBC_ALLOWED_UNDEFS | {f"__imp_im${fn}" for fn in tier0_k32} | start_hooks
     bad_thr_undefs = sorted(thr_undef - thr_allowed)
     if bad_thr_undefs:
         raise PartsError(f"parts/cxx/{{threading,tls,atexit}}.c has forbidden undefined symbols: {', '.join(bad_thr_undefs)}")

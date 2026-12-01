@@ -526,7 +526,7 @@ class Site:
         if self.run:
             accent_keys = ("Accent", "AccentLight1", "AccentLight2", "AccentLight3", "AccentDark1", "AccentDark2", "AccentDark3")
             accent_args = [manifest["accents"][k] for k in accent_keys]
-            shots = subprocess.run([str(self.built / "control-shots.exe"), *accent_args], capture_output=True, timeout=60, check=True).stdout
+            shots = subprocess.run([str(self.built / "test" / "control-shots.exe"), *accent_args], capture_output=True, timeout=60, check=True).stdout
             ours = [shots[i * frame:(i + 1) * frame] for i in range(len(cases))]
         else:
             ours = real

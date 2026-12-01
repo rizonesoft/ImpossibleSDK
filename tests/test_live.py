@@ -1273,9 +1273,9 @@ class LiveReference(unittest.TestCase):
 
         # Render the exact same rounded-clip + 0.5 group-opacity overlapping red+blue scene in SDK and WinUI
         # at 100%, 150%, 200%, 300%, and compare EVERY pixel (straight/interior <= 2, rounded corners <= 40).
-        shots_exe = ROOT / "build" / "linux" / "control-shots.exe"
+        shots_exe = ROOT / "build" / "linux" / "test" / "control-shots.exe"
         if not shots_exe.exists():
-            shots_exe = ROOT / "build" / "control-shots.exe"
+            shots_exe = ROOT / "build" / "test" / "control-shots.exe"
         self.assertTrue(shots_exe.exists(), f"missing control-shots.exe at {shots_exe}")
         sdk_raw = subprocess.check_output([str(shots_exe), "--clip-shots"])
         scale_defs = ((1.0, "s100", 64), (1.5, "s150", 96), (2.0, "s200", 128), (3.0, "s300", 192))
@@ -1376,9 +1376,9 @@ class LiveReference(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
 
-        shots_exe = ROOT / "build" / "linux" / "control-shots.exe"
+        shots_exe = ROOT / "build" / "linux" / "test" / "control-shots.exe"
         if not shots_exe.exists():
-            shots_exe = ROOT / "build" / "control-shots.exe"
+            shots_exe = ROOT / "build" / "test" / "control-shots.exe"
         self.assertTrue(shots_exe.exists(), f"missing control-shots.exe at {shots_exe}")
         sdk_raw = subprocess.check_output([str(shots_exe), "--path-shots"])
         frame_bytes = 64 * 64 * 4
@@ -1601,9 +1601,9 @@ class LiveReference(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
 
-        panels_exe = ROOT / "build" / "linux" / "test-panels.exe"
+        panels_exe = ROOT / "build" / "linux" / "test" / "test-panels.exe"
         if not panels_exe.exists():
-            panels_exe = ROOT / "build" / "test-panels.exe"
+            panels_exe = ROOT / "build" / "test" / "test-panels.exe"
         self.assertTrue(panels_exe.exists(), f"missing test-panels.exe at {panels_exe}")
         sdk_out = subprocess.check_output([str(panels_exe), "--live-dump"], text=True, stdin=subprocess.DEVNULL)
         sdk_rects = {}
@@ -1763,9 +1763,9 @@ class LiveReference(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
 
-        res_exe = ROOT / "build" / "linux" / "test-resources.exe"
+        res_exe = ROOT / "build" / "linux" / "test" / "test-resources.exe"
         if not res_exe.exists():
-            res_exe = ROOT / "build" / "test-resources.exe"
+            res_exe = ROOT / "build" / "test" / "test-resources.exe"
         self.assertTrue(res_exe.exists(), f"missing test-resources.exe at {res_exe}")
         sdk_raw = subprocess.check_output([str(res_exe), "--live-shots"], stdin=subprocess.DEVNULL)
         frame_bytes = 160 * 64 * 4

@@ -3086,7 +3086,7 @@ class Drawing(unittest.TestCase):
     def test_rounded_clips_and_group_opacity_100_to_300(self):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
-        raw = subprocess.run([str(BUILD / "control-shots.exe"), "--clip-shots"], stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=60).stdout
+        raw = subprocess.run([str(BUILD / "test" / "control-shots.exe"), "--clip-shots"], stdin=subprocess.DEVNULL, capture_output=True, check=True, timeout=60).stdout
         scales = [(1.0, 64), (1.5, 96), (2.0, 128), (3.0, 192)]
         off = 0
         clipped_probes = {}
@@ -3186,7 +3186,7 @@ class Drawing(unittest.TestCase):
 
     def test_control_shots_honours_accent_palette_and_rejects_malformed(self):
         custom = ["FF11AA22", "FF22BB33", "FF33CC44", "FF44DD55", "FF556677", "FF667788", "FF778899"]
-        ours = subprocess.run([str(BUILD / "control-shots.exe"), *custom], capture_output=True, timeout=60, check=True).stdout
+        ours = subprocess.run([str(BUILD / "test" / "control-shots.exe"), *custom], capture_output=True, timeout=60, check=True).stdout
         # Case 4 is accent Normal Dark (uses AccentLight2 = 0xFF33CC44); center pixel (80, 32).
         dark_offset = 4 * 160 * 64 * 4 + (32 * 160 + 80) * 4
         self.assertEqual((ours[dark_offset + 2], ours[dark_offset + 1], ours[dark_offset]), (0x33, 0xCC, 0x44))
@@ -3194,7 +3194,7 @@ class Drawing(unittest.TestCase):
         light_offset = 12 * 160 * 64 * 4 + (32 * 160 + 80) * 4
         self.assertEqual((ours[light_offset + 2], ours[light_offset + 1], ours[light_offset]), (0x55, 0x66, 0x77))
         # Malformed accent argument must be refused with non-zero exit code.
-        bad = subprocess.run([str(BUILD / "control-shots.exe"), "NOTHEX"], capture_output=True, timeout=60)
+        bad = subprocess.run([str(BUILD / "test" / "control-shots.exe"), "NOTHEX"], capture_output=True, timeout=60)
         self.assertNotEqual(bad.returncode, 0)
 
     def test_buttons_match_real_winui(self):
@@ -3205,7 +3205,7 @@ class Drawing(unittest.TestCase):
         manifest, frames = ref_run.read_reference_snapshot(folder)
         accent_args = validate_manifest(manifest)
         cases = select_legacy_cases(manifest)
-        ours = subprocess.run([str(BUILD / "control-shots.exe"), *accent_args], capture_output=True, timeout=60, check=True).stdout
+        ours = subprocess.run([str(BUILD / "test" / "control-shots.exe"), *accent_args], capture_output=True, timeout=60, check=True).stdout
         expected_bytes = sum(c["width"] * c["height"] * 4 for c in cases)
         self.assertEqual(len(ours), expected_bytes)
         offset = 0
@@ -3303,7 +3303,7 @@ class Drawing(unittest.TestCase):
     def test_transforms_pictures_and_input_match_exact_oracle(self):
         import math
         res = subprocess.run(
-            [str(BUILD / "test-transform.exe")],
+            [str(BUILD / "test" / "test-transform.exe")],
             stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
@@ -3448,7 +3448,7 @@ class Drawing(unittest.TestCase):
 
     def test_paths_arcs_and_gradients_match_oracles(self):
         import math
-        exe = BUILD / "test-path.exe"
+        exe = BUILD / "test" / "test-path.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
         res = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
@@ -4226,7 +4226,7 @@ class Drawing(unittest.TestCase):
             self.assertEqual(r_res.returncode, 0, f"e2e compiled Path driver exited {r_res.returncode}")
 
     def test_remaining_panels_oracles_and_rtl(self):
-        exe = BUILD / "test-panels.exe"
+        exe = BUILD / "test" / "test-panels.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
         res = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
@@ -4467,7 +4467,7 @@ class Drawing(unittest.TestCase):
             self.assertEqual(r_res.returncode, 0, f"compiled panel template failed rc={r_res.returncode}")
 
     def test_theme_resources_accent_and_contrast(self):
-        exe = BUILD / "test-resources.exe"
+        exe = BUILD / "test" / "test-resources.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
         res = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
@@ -4565,7 +4565,7 @@ class Drawing(unittest.TestCase):
             self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
 
     def test_theme_transitions_pvl_interruptions_and_compiler(self):
-        exe = BUILD / "test-transition.exe"
+        exe = BUILD / "test" / "test-transition.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
         res = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
@@ -4655,14 +4655,14 @@ class Drawing(unittest.TestCase):
         self.assertIn("bad_trans.xaml:", str(ctx.exception))
 
     def test_shadows_and_materials_cache_and_fallbacks(self):
-        exe = BUILD / "test-shadow-material.exe"
+        exe = BUILD / "test" / "test-shadow-material.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
         res = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("test_shadow_material: ALL PASSED", res.stdout)
 
     def test_fixed_point_text_and_fonts(self):
-        exe = BUILD / "test-text.exe"
+        exe = BUILD / "test" / "test-text.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Synthetic CFF v1 (gsubr+lsubr+hintmask+cubic), CFF2 refusal, 2-face TTC,
@@ -5048,7 +5048,7 @@ class PngAndBmpWriters(unittest.TestCase):
         import zlib
         from PIL import Image
 
-        exe = BUILD / "write-tests.exe"
+        exe = BUILD / "test" / "write-tests.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
 
         # 1. Self-contained C unit tests (boundary refusals, 32-bit wrap, non-packed stride, exact-size OOM sweep).
@@ -5476,7 +5476,7 @@ class IcoAndCur(unittest.TestCase):
         import struct
         import threading
 
-        exe = BUILD / "ico-tests.exe"
+        exe = BUILD / "test" / "ico-tests.exe"
         self.assertTrue(exe.exists(), f"{exe} missing")
 
         # 1. C self-test (40 malformed files, im_ico_list short-buffer + guard, 256/257 cap, CUR hotspot bounds, OOM sweeps).

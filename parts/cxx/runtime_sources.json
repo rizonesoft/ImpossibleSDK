@@ -6,6 +6,14 @@
   "sdk_sources": [
     "parts/cxx/charconv.cpp"
   ],
+  "windows_sources": [
+    "libcxx/src/atomic.cpp",
+    "libcxx/src/chrono.cpp",
+    "libcxx/src/system_error.cpp",
+    "libcxx/src/thread.cpp",
+    "libunwind/src/libunwind.cpp",
+    "libunwind/src/Unwind-seh.cpp"
+  ],
   "public_cxx_flags": [
     "-std=c++23",
     "-fexceptions",

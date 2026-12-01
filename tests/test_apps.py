@@ -357,9 +357,10 @@ class CxxProgramBuild(unittest.TestCase):
             app_dir.mkdir()
             (app_dir / "main.cpp").write_text(
                 "#include <impossible/base.h>\n"
-                "#include <windows.h>\n"
+                "#include <impossible/window.h>\n"
                 "extern \"C\" int im_main(void) {\n"
-                "    return GetSystemMetrics(0) > 0 ? 0 : 1;\n"
+                "    im_window w = {.title = L\"Tier\", .width = 160, .height = 120};\n"
+                "    return im_window_run(&w, true) ? 0 : 1;\n"
                 "}\n",
                 encoding="utf-8",
                 newline="\n",
@@ -387,8 +388,28 @@ class CxxProgramBuild(unittest.TestCase):
                 [sys.executable, str(ROOT / "tools/app_build.py"), str(app_dir), "--any-sdk", "--no-test", "--out", str(out0)],
                 timeout=300,
             )
-            self.assertNotEqual(rc0, 0, "expected Tier 0 build with GetSystemMetrics to fail")
-            self.assertIn("user32.dll: GetSystemMetrics is not in tier 0", o0 + e0)
+            self.assertNotEqual(rc0, 0, "expected Tier 0 build with im_window_run to fail")
+            self.assertIn("user32.dll: CreateWindowExW is not in tier 0", o0 + e0)
+
+            # A shipping C++ target calling plain GetSystemMetrics directly fails to link (no system import libs).
+            raw_dir = Path(td) / "raw_win32_app"
+            raw_dir.mkdir()
+            (raw_dir / "main.cpp").write_text(
+                "#include <impossible/base.h>\n"
+                'extern "C" __declspec(dllimport) int GetSystemMetrics(int);\n'
+                'extern "C" int im_main(void) { return GetSystemMetrics(0) > 0 ? 0 : 1; }\n',
+                encoding="utf-8",
+                newline="\n",
+            )
+            (raw_dir / "CMakeLists.txt").write_text(cmake_tpl.format(tier=1), encoding="utf-8", newline="\n")
+            out_raw = Path(td) / "out_raw"
+            rc_raw, o_raw, e_raw = self._run_kill_tree(
+                [sys.executable, str(ROOT / "tools/app_build.py"), str(raw_dir), "--any-sdk", "--no-test", "--out", str(out_raw)],
+                timeout=300,
+            )
+            self.assertNotEqual(rc_raw, 0, "shipping target calling plain GetSystemMetrics must fail to link")
+            self.assertIn("GetSystemMetrics", o_raw + e_raw)
+            self.assertIn("undefined symbol", (o_raw + e_raw).lower())
 
     def test_compiler_pin_payload_and_public_helper_refusals(self):
         import shutil

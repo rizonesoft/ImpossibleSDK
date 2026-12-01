@@ -115,7 +115,7 @@ def comparison(out):
     cases = [by_id[cid] for cid in legacy_ids if cid in by_id]
     accent_keys = ("Accent", "AccentLight1", "AccentLight2", "AccentLight3", "AccentDark1", "AccentDark2", "AccentDark3")
     accent_args = [manifest["accents"][k] for k in accent_keys]
-    ours = subprocess.run([ROOT / "build/linux/control-shots.exe", *accent_args], capture_output=True, check=True, timeout=60).stdout
+    ours = subprocess.run([ROOT / "build/linux/test/control-shots.exe", *accent_args], capture_output=True, check=True, timeout=60).stdout
     size = 160 * 64 * 4
     width, height, zoom = 4 * 160, 4 * 64, 2
     sheets = []
