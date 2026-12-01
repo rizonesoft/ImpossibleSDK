@@ -674,11 +674,17 @@ class CxxProofSample(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
 
-            # 1) Build samples/cxx/ like an external app with an out-of-tree module (../shared/module.cppm)
-            #    via tools/app_build.py --any-sdk --no-test.
+            # 1) Build samples/cxx/ like an external app with nested out-of-tree modules
+            #    (../shared/module.cppm and ../shared/detail/helper.cppm) via tools/app_build.py.
             shared_dir = td_path / "shared"
-            shared_dir.mkdir()
+            detail_dir = shared_dir / "detail"
+            detail_dir.mkdir(parents=True)
             shutil.copy2(ROOT / "samples/cxx/module.cppm", shared_dir / "module.cppm")
+            (detail_dir / "helper.cppm").write_text(
+                "export module impossible.sample.detail;\nexport int sample_detail_zero() { return 0; }\n",
+                encoding="utf-8",
+                newline="\n",
+            )
             app_dir = td_path / "cxx_sample_app"
             app_dir.mkdir()
             shutil.copy2(ROOT / "samples/cxx/main.cpp", app_dir / "main.cpp")
@@ -686,7 +692,7 @@ class CxxProofSample(unittest.TestCase):
                 "cmake_minimum_required(VERSION 4.0)\n"
                 "project(HelloCxxApp LANGUAGES C CXX)\n"
                 'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
-                "impossible_add_program(hello-cxx CONSOLE CXX TIER 0 SOURCES main.cpp ../shared/module.cppm)\n",
+                "impossible_add_program(hello-cxx CONSOLE CXX TIER 0 SOURCES main.cpp ../shared/module.cppm ../shared/detail/helper.cppm)\n",
                 encoding="utf-8",
                 newline="\n",
             )
