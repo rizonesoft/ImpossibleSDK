@@ -204,7 +204,9 @@ Exceptions unwind with libunwind on the PE `.pdata` and `.xdata` tables (registe
 
 ## 7. Constructors, destructors and `atexit`
 
-`src/start.c` calls `im_main` and then `ExitProcess`; a C++ program also needs static constructors before `im_main` and destructors and `atexit` handlers after it.
+> **Started:** 2026-12-01T07:02Z
+
+`src/start.c` calls `im_main` and then `ExitProcess`; a C++ program also needs static constructors before `im_main` and exiting-thread TLS destructors, static destructors, and `atexit` handlers after it.
 
 **Phase:** 7
 **Needs:** windows-host
@@ -212,17 +214,17 @@ Exceptions unwind with libunwind on the PE `.pdata` and `.xdata` tables (registe
 
 **Build order:**
 
-1. Collect the constructor and destructor tables in `src/start.c` through linker-provided section bounds. Done when: a static object's constructor prints before `im_main`.
-2. Run `atexit` handlers and static destructors in reverse order before `ExitProcess`. Done when: the order is the standard's.
+1. Collect the PE64 constructor tables (`.ctors` via `__CTOR_LIST__` and `.CRT$XCU` via `.CRT$XCA`/`.CRT$XCZ`) in `src/start.c` through linker-provided section bounds. Done when: a static object's constructor runs in link order before `im_main`.
+2. Run exiting-thread TLS destructors, then `atexit`/`__cxa_atexit` handlers and static destructors in reverse order before `ExitProcess`. Done when: the order matches C++ `[basic.start.term]`.
 
-- [ ] Run the `.init_array` and `.CRT$XCU` tables before `im_main` in `src/start.c`. Done when: 100 static objects construct in link order and a C program with none behaves as before. Cheaper substitute: a call in each program.
-- [ ] Implement `atexit` and `__cxa_atexit` in `parts/cxx/atexit.c`. Done when: 64 handlers registered across two translation units run in reverse registration order, once. Cheaper substitute: a fixed array of four.
-- [ ] Run destructors and handlers after `im_main` returns, before `ExitProcess`, in `src/start.c`. Done when: a destructor that writes a file leaves the file after exit. Cheaper substitute: relying on process exit.
-- [ ] Run the same exit path when a program calls `std::exit` or `std::terminate` in `parts/cxx/atexit.c`. Done when: `terminate` ends with a non-zero code and does not run destructors of live frames. Cheaper substitute: `ExitProcess` directly.
+- [ ] Run the `.ctors` (`__CTOR_LIST__`) and `.CRT$XCU` tables before `im_main` in `src/start.c`. Done when: 100 static objects across two translation units construct in link order plus a `.CRT$XCU` initializer before `im_main`, and a C program with none behaves as before. Cheaper substitute: a call in each program.
+- [ ] Implement `atexit`, `__cxa_atexit`, and `__cxa_finalize` in `parts/cxx/atexit.c` using a tagged union for `void(*)(void)` vs `void(*)(void*)`, thread-safe synchronized drain ownership, and non-zero OOM return leaving prior registrations intact. Done when: 64 handlers registered across two translation units (including nested registration during teardown and selective DSO finalization) run in reverse registration order, once. Cheaper substitute: a fixed array of four.
+- [ ] Run exiting-thread TLS destructors then static destructors and `atexit` handlers after `im_main` returns, before `ExitProcess`, in `src/start.c`. Done when: an ordered trace file records constructors, `im_main`, main-thread `thread_local` destructor, and static/`atexit` destructors after exit with status propagation. Cheaper substitute: relying on process exit.
+- [ ] Implement `exit` (`std::exit`) running the same normal exit path (TLS drain then `atexit`/static destructors then `ExitProcess`), `_Exit` skipping cleanup with status propagation, and preserve libc++abi's `std::terminate` dispatch (defaulting to `abort()`). Done when: `std::exit(9)` runs full cleanup and exits 9, `_Exit(11)` skips cleanup and exits 11, and `std::terminate()` after a positive pre-call marker ends non-zero without running live-frame destructors or `atexit` handlers. Cheaper substitute: `ExitProcess` directly.
 - [ ] Keep C programs unchanged in `src/start.c`. Done when: `hello-console` and `hello-window` import the same functions as before this section. Cheaper substitute: a second entry point for C.
 - [ ] Commit: `start: constructors, destructors and atexit`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and the ordering test fails when `src/start.c` runs the destructors before `im_main`.
+**Test checkpoint:** `python3 tools/build.py` exits 0 and the ordering test fails when a disposable copy of `src/start.c` runs the destructors before `im_main`.
 
 ## 8. The C++ program build in CMake
 
