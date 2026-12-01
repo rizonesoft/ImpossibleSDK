@@ -43,7 +43,7 @@ title: "TODO-02 -- The Windows Boundary"
 | 4 | §4 | Test accessors for the window and timer | §1, §2 | [ ] |
 | 5 | §5 | Functions, resolved and methods records | -- | [x] |
 | 6 | §6 | Private-name import library | §1, §5 | [x] |
-| 7 | §7 | Link only objects built here | §6 | [ ] |
+| 7 | §7 | Link only objects built here | §6 | [x] |
 | 8 | §8 | Private names only in the Windows layer | §6 | [ ] |
 | 9 | §9 | Source check for Windows headers | -- | [ ] |
 | 10 | §10 | Markers on untyped pointers in headers | §2 | [ ] |
@@ -221,6 +221,9 @@ A shipping program links no prebuilt object or archive. The SDK's link step take
 - [x] Commit: `cmake: link only objects built here`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and a target given a prebuilt `.lib` fails with its own diagnostic.
+
+> **Verified:** 2026-12-01 | §7 | bd5911f04395d2432d386868d3c8853b8cd9a673
+> **Review:** `docs/reviews/d09-t02-s7.json`
 
 ## 8. Private names only in the Windows layer
 

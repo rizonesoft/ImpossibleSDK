@@ -256,7 +256,7 @@ Sections: 48 | Checklist items: 253
 | [ ]    | D09 T02 §4  | Test accessors for the window and timer    | windows-host                  | 6     |
 | [x]    | D09 T02 §5  | Functions, resolved and methods records    | windows-host                  | 6     |
 | [x]    | D09 T02 §6  | Private-name import library                | windows-host                  | 6     |
-| [ ]    | D09 T02 §7  | Link only objects built here               | windows-host                  | 5     |
+| [x]    | D09 T02 §7  | Link only objects built here               | windows-host                  | 5     |
 | [ ]    | D09 T02 §8  | Private names only in the Windows layer    | windows-host                  | 4     |
 | [ ]    | D09 T02 §9  | Source check for Windows headers           | none                          | 6     |
 | [ ]    | D09 T02 §10 | Markers on untyped pointers in headers     | none                          | 5     |
@@ -299,6 +299,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 34/237 verified sections, 30 ready to run now.
+Progress: 35/237 verified sections, 29 ready to run now.
 
 Checklist: 186/1802 items completed (includes Commit items).
