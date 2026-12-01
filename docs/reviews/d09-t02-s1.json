@@ -137,3 +137,26 @@ LENS plan-delivery: clean
 LENS record: findings  
 HIGHEST: P2  
 COMPLETION: gaps
+
+## Reconciliation review: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-12-01T15:23:49Z
+- Candidate: c26e782b63e0cc2721aa63baa78e78c7b4023b41
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Lines: 12
+- Digest: 77e03d2b99440533
+
+Candidate `c26e782` handles the reported case when `/proc` enumeration succeeds. Two gaps remain.
+
+**P2 | A `/proc` read failure can still leave CMake running.** Path: The WSL proof times out while a nested CMake session is active and the host has exhausted its open-file table. Evidence: traced `tools/prove.py:44` and `tools/prove.py:52`. Both `/proc` enumeration and individual `stat` reads suppress `OSError`, including `ENFILE`. Two root-only scans satisfy the stability check at `tools/prove.py:91`. Cleanup then kills unittest and leaves CMake’s separate process group alive. The reported regression exercises successful enumeration.
+
+**P3 | The normal Windows proof skips the new regression on both platforms.** Evidence: traced `tools/prove.py:130`. The WSL invocation selects `TestBuildPathToolchain`, while the regression belongs to `TestBuildPath`. Windows discovery reaches the test but skips it at `tests/test_seed.py:1546`. The reported focused pass provides evidence for this candidate. Adding the test by name to the WSL invocation would preserve that coverage in subsequent proofs.
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: clean  
+LENS record: findings  
+HIGHEST: P2  
+RECONCILIATION: gaps

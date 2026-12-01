@@ -111,6 +111,17 @@ def _run_tree(cmd, *, timeout, cwd=None, env=None, stdin=None, check=False):
     try:
         rc = proc.wait(timeout=timeout)
     except BaseException:
+        # First send SIGTERM so nested helpers (such as _run_kill_tree) can tear down
+        # their own child process groups without needing /proc or extra file descriptors.
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError as exc:
+            if exc.errno != errno.ESRCH:
+                raise
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
         _kill_tree_linux(proc.pid)
         proc.wait(timeout=10)
         raise

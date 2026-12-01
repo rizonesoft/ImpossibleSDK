@@ -1116,15 +1116,37 @@ class TiersReader(unittest.TestCase):
 
     @staticmethod
     def _run_kill_tree(cmd, timeout=120, env=None):
+        import ctypes
         import errno as _errno
         import signal
+        import threading
         kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
         if env is not None:
             kw["env"] = env
         if os.name == "nt":
             kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
         else:
-            kw["start_new_session"] = True
+            parent_pid = os.getpid()
+
+            def _preexec():
+                os.setsid()
+                # Kernel-enforced backstop: if the test runner dies abruptly, kill this child even without /proc.
+                try:
+                    libc = ctypes.CDLL("libc.so.6")
+                    libc.prctl(1, signal.SIGKILL, 0, 0, 0)  # PR_SET_PDEATHSIG
+                    if os.getppid() != parent_pid:
+                        os._exit(128 + signal.SIGKILL)
+                except OSError:
+                    pass
+
+            kw["preexec_fn"] = _preexec
+
+        old_sigterm = None
+        if os.name != "nt" and threading.current_thread() is threading.main_thread():
+            def _on_sigterm(signum, _frame):
+                raise SystemExit(128 + signum)
+            old_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
+
         proc = subprocess.Popen(cmd, **kw)
         try:
             out_s, err_s = proc.communicate(timeout=timeout)
@@ -1145,6 +1167,9 @@ class TiersReader(unittest.TestCase):
             if proc.stderr is not None:
                 proc.stderr.close()
             raise
+        finally:
+            if old_sigterm is not None:
+                signal.signal(signal.SIGTERM, old_sigterm)
 
     def test_touching_tools_tiers_py_reruns_import_check_in_incremental_build(self):
         import shutil
@@ -1543,35 +1568,6 @@ class TestBuildPath(unittest.TestCase):
                 finally:
                     os.chmod(sub, 0o700)
 
-    @unittest.skipIf(os.name == "nt", "tools/prove.py runs on Linux/WSL")
-    def test_prove_run_tree_kills_nested_new_session_grandchild(self):
-        import prove
-        import time
-
-        with tempfile.TemporaryDirectory() as td:
-            pid_file = Path(td) / "grandchild.pid"
-            child_code = (
-                "import subprocess, sys, time\n"
-                "from pathlib import Path\n"
-                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)\n"
-                f"Path({str(pid_file)!r}).write_text(str(p.pid), encoding='ascii')\n"
-                "time.sleep(60)\n"
-            )
-            with self.assertRaises(subprocess.TimeoutExpired):
-                prove._run_tree([sys.executable, "-c", child_code], timeout=1.0)
-            self.assertTrue(pid_file.is_file(), "nested grandchild did not start before timeout")
-            gc_pid = int(pid_file.read_text(encoding="ascii").strip())
-            deadline = time.monotonic() + 2.0
-            alive = True
-            while time.monotonic() < deadline:
-                try:
-                    os.kill(gc_pid, 0)
-                except ProcessLookupError:
-                    alive = False
-                    break
-                time.sleep(0.05)
-            self.assertFalse(alive, f"nested start_new_session grandchild {gc_pid} survived prove._run_tree timeout")
-
 
 @unittest.skipUnless(
     all(bootstrap.installed(p) for p in bootstrap.components()),
@@ -1579,6 +1575,50 @@ class TestBuildPath(unittest.TestCase):
 )
 class TestBuildPathToolchain(unittest.TestCase):
     """D09 T02 §1 toolchain/CMake regressions (run in WSL by prove.py and natively on Windows CI)."""
+
+    @unittest.skipIf(os.name == "nt", "tools/prove.py runs on Linux/WSL")
+    def test_prove_run_tree_kills_nested_new_session_grandchild_even_without_proc(self):
+        import errno as _errno
+        import prove
+        import time
+
+        with tempfile.TemporaryDirectory() as td:
+            gc_pid_file = Path(td) / "grandchild.pid"
+            ggc_pid_file = Path(td) / "greatgrandchild.pid"
+            # Outer child invokes TiersReader._run_kill_tree (nested setsid + SIGTERM handler + PR_SET_PDEATHSIG),
+            # which spawns a grandchild that itself spawns a great-grandchild in the same nested process group.
+            inner_script = (
+                "import subprocess, sys, time\n"
+                "from pathlib import Path\n"
+                f"Path({str(gc_pid_file)!r}).write_text(str(__import__('os').getpid()), encoding='ascii')\n"
+                "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                f"Path({str(ggc_pid_file)!r}).write_text(str(p.pid), encoding='ascii')\n"
+                "time.sleep(60)\n"
+            )
+            outer_script = (
+                "import sys\n"
+                f"sys.path.insert(0, {str(ROOT / 'tests')!r})\n"
+                "import test_seed\n"
+                f"test_seed.TiersReader._run_kill_tree([sys.executable, '-c', {inner_script!r}], timeout=60)\n"
+            )
+            # Even if /proc enumeration fails with ENFILE, SIGTERM + nested _run_kill_tree kills the whole tree.
+            with mock.patch("prove.os.listdir", side_effect=OSError(_errno.ENFILE, "Too many open files in system")):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    prove._run_tree([sys.executable, "-c", outer_script], timeout=1.5)
+            self.assertTrue(gc_pid_file.is_file(), "nested grandchild did not start before timeout")
+            self.assertTrue(ggc_pid_file.is_file(), "nested great-grandchild did not start before timeout")
+            for label, pfile in (("grandchild", gc_pid_file), ("great-grandchild", ggc_pid_file)):
+                pid = int(pfile.read_text(encoding="ascii").strip())
+                deadline = time.monotonic() + 2.0
+                alive = True
+                while time.monotonic() < deadline:
+                    try:
+                        os.kill(pid, 0)
+                    except ProcessLookupError:
+                        alive = False
+                        break
+                    time.sleep(0.05)
+                self.assertFalse(alive, f"nested {label} {pid} survived prove._run_tree timeout under /proc ENFILE")
 
     @staticmethod
     def _clean_cmake_env():
