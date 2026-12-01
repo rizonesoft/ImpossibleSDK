@@ -44,7 +44,7 @@ title: "TODO-01 -- C++ Programs"
 | 5 | §5 | The `cxx` part and the LLVM runtimes | §3, §4 | [x] |
 | 6 | §6 | Exceptions, RTTI and emulated TLS | §5 | [x] |
 | 7 | §7 | Constructors, destructors and `atexit` | §5 | [x] |
-| 8 | §8 | The C++ program build in CMake | §1, §5, §7 | [ ] |
+| 8 | §8 | The C++ program build in CMake | §1, §5, §7 | [x] |
 | 9 | §9 | C++ proof sample | §6, §7, §8 | [ ] |
 
 ## 1. Public headers compile as C++23
@@ -251,6 +251,9 @@ Exceptions unwind with libunwind on the PE `.pdata` and `.xdata` tables (registe
 - [x] Commit: `cmake: C++ programs`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and a C++ target fails the build when it is given a tier lower than its imports.
+
+> **Verified:** 2026-12-01 | §8 | a3fb3264056eb2d7a6c64248274cd04a43220011
+> **Review:** `docs/reviews/d09-t01-s8.json`
 
 ## 9. C++ proof sample
 
