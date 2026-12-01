@@ -1,6 +1,7 @@
 /* Shared C/C++ ABI declarations for libc++ external threading (D09 T01 §4).
    Included by parts/cxx/threading.c (C23) and inside _LIBCPP_BEGIN_NAMESPACE_STD
-   by parts/cxx/__external_threading (C++23). Zero Windows headers. */
+   by parts/cxx/__external_threading (C++23). Zero Windows headers.
+   All member and parameter names use implementation-reserved identifiers so consumer macros cannot break libc++ headers. */
 #pragma once
 
 #ifndef __cplusplus
@@ -13,31 +14,31 @@
 /* Absolute wall-clock timestamp used by timed condition-variable waits. */
 typedef struct timespec __libcpp_timespec_t;
 
-/* Non-recursive mutex storage: Tier 0 SRW lock word plus atomic owner thread ID. */
-typedef struct im_libcpp_mutex {
-    void *srw;
-    uint32_t owner;
+/* Non-recursive mutex storage: Tier 0 SRW lock word plus atomic 64-bit owner thread ID. */
+typedef struct __im_libcpp_mutex {
+    void *__srw;
+    uint64_t __owner;
 } __libcpp_mutex_t;
 
-/* Recursive mutex storage: Tier 0 SRW lock word, atomic owner thread ID, and nesting depth. */
-typedef struct im_libcpp_recursive_mutex {
-    void *srw;
-    uint32_t owner;
-    uint32_t depth;
+/* Recursive mutex storage: Tier 0 SRW lock word, atomic 64-bit owner thread ID, and nesting depth. */
+typedef struct __im_libcpp_recursive_mutex {
+    void *__srw;
+    uint64_t __owner;
+    uint32_t __depth;
 } __libcpp_recursive_mutex_t;
 
 /* Condition variable storage backed by a Tier 0 Windows CONDITION_VARIABLE word. */
-typedef struct im_libcpp_condvar {
-    void *cv;
+typedef struct __im_libcpp_condvar {
+    void *__cv;
 } __libcpp_condvar_t;
 
 /* One-time initialisation flag backed by INIT_ONCE. */
 typedef uintptr_t __libcpp_exec_once_flag;
 
-/* Scalar thread identifier (Windows DWORD thread ID). */
-typedef uint32_t __libcpp_thread_id;
+/* Scalar process-unique thread identifier (never recycled while any handle or copy exists). */
+typedef uint64_t __libcpp_thread_id;
 
-/* Opaque thread handle (Windows HANDLE cast to uintptr_t, 0 when empty). */
+/* Opaque thread handle (pointer to refcounted thread control block cast to uintptr_t, 0 when empty). */
 typedef uintptr_t __libcpp_thread_t;
 
 /* Thread-local storage key index (Windows FLS slot index). */
@@ -45,104 +46,104 @@ typedef uint32_t __libcpp_tls_key;
 
 #ifdef __cplusplus
 static_assert(sizeof(__libcpp_mutex_t) == 16, "mutex ABI size");
-static_assert(sizeof(__libcpp_recursive_mutex_t) == 16, "recursive mutex ABI size");
+static_assert(sizeof(__libcpp_recursive_mutex_t) == 24, "recursive mutex ABI size");
 static_assert(sizeof(__libcpp_condvar_t) == 8, "condvar ABI size");
-static_assert(sizeof(__libcpp_thread_id) == 4, "thread id ABI size");
+static_assert(sizeof(__libcpp_thread_id) == 8, "thread id ABI size");
 static_assert(sizeof(__libcpp_thread_t) == sizeof(uintptr_t), "thread handle ABI size");
 static_assert(sizeof(__libcpp_tls_key) == 4, "tls key ABI size");
 extern "C" {
 #else
 _Static_assert(sizeof(__libcpp_mutex_t) == 16, "mutex ABI size");
-_Static_assert(sizeof(__libcpp_recursive_mutex_t) == 16, "recursive mutex ABI size");
+_Static_assert(sizeof(__libcpp_recursive_mutex_t) == 24, "recursive mutex ABI size");
 _Static_assert(sizeof(__libcpp_condvar_t) == 8, "condvar ABI size");
-_Static_assert(sizeof(__libcpp_thread_id) == 4, "thread id ABI size");
+_Static_assert(sizeof(__libcpp_thread_id) == 8, "thread id ABI size");
 _Static_assert(sizeof(__libcpp_thread_t) == sizeof(uintptr_t), "thread handle ABI size");
 _Static_assert(sizeof(__libcpp_tls_key) == 4, "tls key ABI size");
 #endif
 
-/* Sleeps the calling thread for at least ns nanoseconds using monotonic elapsed time. */
-void __im_thread_sleep_ns(long long ns);
+/* Sleeps the calling thread for at least __ns nanoseconds using monotonic elapsed time. */
+void __im_thread_sleep_ns(long long __ns);
 
 /* Initialises a recursive mutex storage block. */
-int __libcpp_recursive_mutex_init(__libcpp_recursive_mutex_t *m);
+int __libcpp_recursive_mutex_init(__libcpp_recursive_mutex_t *__m);
 
 /* Acquires a recursive mutex, incrementing nesting depth if already held by the caller. */
-int __libcpp_recursive_mutex_lock(__libcpp_recursive_mutex_t *m);
+int __libcpp_recursive_mutex_lock(__libcpp_recursive_mutex_t *__m);
 
 /* Attempts to acquire a recursive mutex without blocking. */
-bool __libcpp_recursive_mutex_trylock(__libcpp_recursive_mutex_t *m);
+bool __libcpp_recursive_mutex_trylock(__libcpp_recursive_mutex_t *__m);
 
 /* Releases one recursion level of a recursive mutex held by the caller. */
-int __libcpp_recursive_mutex_unlock(__libcpp_recursive_mutex_t *m);
+int __libcpp_recursive_mutex_unlock(__libcpp_recursive_mutex_t *__m);
 
 /* Destroys a recursive mutex; returns EBUSY if still owned. */
-int __libcpp_recursive_mutex_destroy(__libcpp_recursive_mutex_t *m);
+int __libcpp_recursive_mutex_destroy(__libcpp_recursive_mutex_t *__m);
 
 /* Acquires a non-recursive mutex exclusively. */
-int __libcpp_mutex_lock(__libcpp_mutex_t *m);
+int __libcpp_mutex_lock(__libcpp_mutex_t *__m);
 
 /* Attempts to acquire a non-recursive mutex without blocking. */
-bool __libcpp_mutex_trylock(__libcpp_mutex_t *m);
+bool __libcpp_mutex_trylock(__libcpp_mutex_t *__m);
 
 /* Releases a non-recursive mutex held by the caller; returns EPERM if not owned. */
-int __libcpp_mutex_unlock(__libcpp_mutex_t *m);
+int __libcpp_mutex_unlock(__libcpp_mutex_t *__m);
 
 /* Destroys a non-recursive mutex; returns EBUSY if still owned. */
-int __libcpp_mutex_destroy(__libcpp_mutex_t *m);
+int __libcpp_mutex_destroy(__libcpp_mutex_t *__m);
 
-/* Wakes one thread waiting on condition variable cv. */
-int __libcpp_condvar_signal(__libcpp_condvar_t *cv);
+/* Wakes one thread waiting on condition variable __cv. */
+int __libcpp_condvar_signal(__libcpp_condvar_t *__cv);
 
-/* Wakes all threads waiting on condition variable cv. */
-int __libcpp_condvar_broadcast(__libcpp_condvar_t *cv);
+/* Wakes all threads waiting on condition variable __cv. */
+int __libcpp_condvar_broadcast(__libcpp_condvar_t *__cv);
 
-/* Atomically unlocks m, waits on cv, and re-acquires m before returning. */
-int __libcpp_condvar_wait(__libcpp_condvar_t *cv, __libcpp_mutex_t *m);
+/* Atomically unlocks __m, waits on __cv, and re-acquires __m before returning. */
+int __libcpp_condvar_wait(__libcpp_condvar_t *__cv, __libcpp_mutex_t *__m);
 
-/* Waits on cv until signalled or the absolute wall-clock deadline ts passes. */
-int __libcpp_condvar_timedwait(__libcpp_condvar_t *cv, __libcpp_mutex_t *m, __libcpp_timespec_t *ts);
+/* Waits on __cv until signalled or the absolute wall-clock deadline __ts passes. */
+int __libcpp_condvar_timedwait(__libcpp_condvar_t *__cv, __libcpp_mutex_t *__m, __libcpp_timespec_t *__ts);
 
-/* Destroys condition variable cv. */
-int __libcpp_condvar_destroy(__libcpp_condvar_t *cv);
+/* Destroys condition variable __cv. */
+int __libcpp_condvar_destroy(__libcpp_condvar_t *__cv);
 
-/* Invokes init_routine exactly once across all threads sharing flag. */
-int __libcpp_execute_once(__libcpp_exec_once_flag *flag, void (*init_routine)(void));
+/* Invokes __init_routine exactly once across all threads sharing __flag. */
+int __libcpp_execute_once(__libcpp_exec_once_flag *__flag, void (*__init_routine)(void));
 
 /* Returns true when two thread identifiers refer to the same thread. */
-bool __libcpp_thread_id_equal(__libcpp_thread_id t1, __libcpp_thread_id t2);
+bool __libcpp_thread_id_equal(__libcpp_thread_id __t1, __libcpp_thread_id __t2);
 
 /* Strict weak ordering on thread identifiers for associative containers. */
-bool __libcpp_thread_id_less(__libcpp_thread_id t1, __libcpp_thread_id t2);
+bool __libcpp_thread_id_less(__libcpp_thread_id __t1, __libcpp_thread_id __t2);
 
-/* Returns true when thread handle slot t is null or empty. */
-bool __libcpp_thread_isnull(const __libcpp_thread_t *t);
+/* Returns true when thread handle slot __t is null or empty. */
+bool __libcpp_thread_isnull(const __libcpp_thread_t *__t);
 
-/* Starts a new OS thread running func(arg) and stores its handle in *t on success. */
-int __libcpp_thread_create(__libcpp_thread_t *t, void *(*func)(void *), void *arg);
+/* Starts a new OS thread running __func(__arg) and stores its handle in *__t on success. */
+int __libcpp_thread_create(__libcpp_thread_t *__t, void *(*__func)(void *), void *__arg);
 
-/* Returns the identifier of the calling thread. */
+/* Returns the process-unique identifier of the calling thread. */
 __libcpp_thread_id __libcpp_thread_get_current_id(void);
 
-/* Returns the identifier of the thread referenced by handle *t. */
-__libcpp_thread_id __libcpp_thread_get_id(const __libcpp_thread_t *t);
+/* Returns the process-unique identifier of the thread referenced by handle *__t. */
+__libcpp_thread_id __libcpp_thread_get_id(const __libcpp_thread_t *__t);
 
-/* Waits for thread *t to exit, closes its handle, and clears *t; returns EDEADLK on live self-join. */
-int __libcpp_thread_join(__libcpp_thread_t *t);
+/* Waits for thread *__t to exit, closes its handle, and clears *__t; returns EDEADLK on live self-join. */
+int __libcpp_thread_join(__libcpp_thread_t *__t);
 
-/* Detaches thread *t, closing the caller's handle and clearing *t. */
-int __libcpp_thread_detach(__libcpp_thread_t *t);
+/* Detaches thread *__t, closing the caller's handle and clearing *__t. */
+int __libcpp_thread_detach(__libcpp_thread_t *__t);
 
 /* Yields the remainder of the calling thread's time slice. */
 void __libcpp_thread_yield(void);
 
-/* Allocates a thread-local storage key with optional thread-exit destructor at_exit. */
-int __libcpp_tls_create(__libcpp_tls_key *key, void (*at_exit)(void *));
+/* Allocates a thread-local storage key with optional thread-exit destructor __at_exit. */
+int __libcpp_tls_create(__libcpp_tls_key *__key, void (*__at_exit)(void *));
 
-/* Reads the calling thread's value stored under TLS key. */
-void *__libcpp_tls_get(__libcpp_tls_key key);
+/* Reads the calling thread's value stored under TLS __key. */
+void *__libcpp_tls_get(__libcpp_tls_key __key);
 
-/* Stores val for the calling thread under TLS key. */
-int __libcpp_tls_set(__libcpp_tls_key key, void *val);
+/* Stores __val for the calling thread under TLS __key. */
+int __libcpp_tls_set(__libcpp_tls_key __key, void *__val);
 
 #ifdef __cplusplus
 }

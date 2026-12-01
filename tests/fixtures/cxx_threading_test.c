@@ -55,13 +55,13 @@ typedef struct im_thread_hooks {
     int64_t fake_unix_ns;
     bool override_mono_ns;
     int64_t fake_mono_ns;
-    bool override_target_tid;
-    uint32_t fake_target_tid;
     int sleep_calls;
     uint32_t last_sleep_ms;
     int cond_wait_calls;
     uint32_t last_cond_wait_ms;
     bool force_cond_chunk_timeout_then_advance;
+    uint64_t alloc_count;
+    uint64_t free_count;
 } im_thread_hooks;
 
 im_thread_hooks g_im_thread_hooks;
@@ -245,11 +245,11 @@ static void test_recursive_mutex(void) {
     if (__libcpp_recursive_mutex_init(&g_rec_mu) != 0) fail_at(45, "rec init");
     /* Depth overflow check: lock -> EAGAIN, trylock -> false, depth preserved. */
     if (__libcpp_recursive_mutex_lock(&g_rec_mu) != 0) fail_at(46, "rec lock overflow setup");
-    g_rec_mu.depth = UINT32_MAX;
+    g_rec_mu.__depth = UINT32_MAX;
     if (__libcpp_recursive_mutex_lock(&g_rec_mu) != TEST_EAGAIN) fail_at(47, "rec lock overflow EAGAIN");
     if (__libcpp_recursive_mutex_trylock(&g_rec_mu)) fail_at(48, "rec trylock overflow must be false");
-    if (g_rec_mu.depth != UINT32_MAX) fail_at(49, "rec depth corrupted on overflow");
-    g_rec_mu.depth = 1u;
+    if (g_rec_mu.__depth != UINT32_MAX) fail_at(49, "rec depth corrupted on overflow");
+    g_rec_mu.__depth = 1u;
     if (__libcpp_recursive_mutex_unlock(&g_rec_mu) != 0) fail_at(50, "rec unlock after overflow");
 
     /* Two-worker contention (exercises atomic owner check under TSan). */
@@ -267,18 +267,25 @@ static void test_recursive_mutex(void) {
 /* 4. Direct __libcpp_execute_once across 8 threads                           */
 /* -------------------------------------------------------------------------- */
 static __libcpp_exec_once_flag g_once_flag = 0;
+static __libcpp_exec_once_flag g_once_inner_flag = 0;
 static int g_once_calls = 0;
+static int g_once_inner_calls = 0;
 static int g_once_value = 0;
+
+static void once_inner_fn(void) {
+    g_once_inner_calls++;
+}
 
 static void once_init_fn(void) {
     g_once_calls++;
+    if (__libcpp_execute_once(&g_once_inner_flag, once_inner_fn) != 0) fail_at(59, "nested once failed");
     g_once_value = 4242;
 }
 
 static void *once_worker(void *arg) {
     (void)arg;
     if (__libcpp_execute_once(&g_once_flag, once_init_fn) != 0) fail_at(60, "once call");
-    if (g_once_value != 4242) fail_at(61, "once value not visible");
+    if (g_once_value != 4242 || g_once_inner_calls != 1) fail_at(61, "once value not visible");
     return NULL;
 }
 
@@ -290,7 +297,7 @@ static void test_execute_once(void) {
     for (int i = 0; i < 8; i++) {
         if (__libcpp_thread_join(&th[i]) != 0) fail_at(63, "once join");
     }
-    if (g_once_calls != 1) fail_at(64, "once called more than once");
+    if (g_once_calls != 1 || g_once_inner_calls != 1) fail_at(64, "once called more than once");
 }
 
 /* -------------------------------------------------------------------------- */
@@ -374,6 +381,17 @@ static void *tls_detach_worker(void *arg) {
     return (void *)(uintptr_t)0xDEADBEEFu;
 }
 
+static void *tls_create_worker(void *arg) {
+    (void)arg;
+    for (int i = 0; i < 4; i++) {
+        __libcpp_tls_key k = 0;
+        if (__libcpp_tls_create(&k, NULL) != 0) fail_at(94, "concurrent tls create");
+        if (__libcpp_tls_set(k, &g_tls_slots[0]) != 0) fail_at(95, "concurrent tls set");
+        if (__libcpp_tls_get(k) != &g_tls_slots[0]) fail_at(96, "concurrent tls get");
+    }
+    return NULL;
+}
+
 static void test_tls_and_detach(void) {
     if (__libcpp_tls_create(&g_tls_key, tls_dtor) != 0) fail_at(84, "tls create");
     g_tls_written = 0;
@@ -381,11 +399,13 @@ static void test_tls_and_detach(void) {
     g_detached_token_seen = NULL;
     g_detached_done = 0;
 
-    __libcpp_thread_t t1 = 0, t2 = 0;
+    __libcpp_thread_t t1 = 0, t2 = 0, tc = 0;
     if (__libcpp_thread_create(&t1, tls_iso_worker, &g_tls_slots[0]) != 0) fail_at(85, "tls iso create 1");
     if (__libcpp_thread_create(&t2, tls_iso_worker, &g_tls_slots[1]) != 0) fail_at(86, "tls iso create 2");
+    if (__libcpp_thread_create(&tc, tls_create_worker, NULL) != 0) fail_at(97, "tls concurrent creator");
     if (__libcpp_thread_join(&t1) != 0) fail_at(87, "tls iso join 1");
     if (__libcpp_thread_join(&t2) != 0) fail_at(88, "tls iso join 2");
+    if (__libcpp_thread_join(&tc) != 0) fail_at(98, "tls concurrent creator join");
 
     __libcpp_thread_t dh = 0;
     if (__libcpp_thread_create(&dh, tls_detach_worker, &g_tls_slots[2]) != 0) fail_at(89, "detach create");
@@ -408,6 +428,39 @@ static void *noop_worker(void *arg) {
     return NULL;
 }
 
+static __libcpp_mutex_t g_tw_mu;
+static __libcpp_condvar_t g_tw_cv;
+static int g_tw_signaled = 0;
+
+static void *timedwait_signaler(void *arg) {
+    (void)arg;
+    __im_thread_sleep_ns(10000000LL); /* 10 ms */
+    __libcpp_mutex_lock(&g_tw_mu);
+    g_tw_signaled = 1;
+    __libcpp_condvar_signal(&g_tw_cv);
+    __libcpp_mutex_unlock(&g_tw_mu);
+    return NULL;
+}
+
+static void test_now_plus_ms(__libcpp_timespec_t *out, int64_t add_ms) {
+#ifdef _WIN32
+    typedef struct { unsigned long lo; unsigned long hi; } ft_t;
+    __declspec(dllimport) void GetSystemTimeAsFileTime(ft_t *);
+    ft_t ft;
+    GetSystemTimeAsFileTime(&ft);
+    uint64_t t100 = ((uint64_t)ft.hi << 32) | (uint64_t)ft.lo;
+    uint64_t ns = (t100 - 116444736000000000ULL) * 100ULL + (uint64_t)add_ms * 1000000ULL;
+    out->tv_sec = (time_t)(ns / 1000000000ULL);
+    out->tv_nsec = (long)(ns % 1000000000ULL);
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    uint64_t ns = (uint64_t)ts.tv_nsec + (uint64_t)add_ms * 1000000ULL;
+    out->tv_sec = ts.tv_sec + (time_t)(ns / 1000000000ULL);
+    out->tv_nsec = (long)(ns % 1000000000ULL);
+#endif
+}
+
 static void test_1000_create_join_cycles(void) {
     for (int i = 0; i < 1000; i++) {
         int done = 0;
@@ -422,17 +475,47 @@ static void test_1000_create_join_cycles(void) {
         if (__libcpp_thread_join(&th) != 0) fail_at(103, "1000 join");
         if (done != 1) fail_at(104, "1000 worker did not run");
     }
-    /* Real short sleep and expired timedwait check. */
+    /* Two finished-but-unjoined workers keep distinct public IDs from each other and a new worker. */
+    {
+        int d1 = 0, d2 = 0;
+        __libcpp_thread_t a = 0, b = 0;
+        if (__libcpp_thread_create(&a, noop_worker, &d1) != 0) fail_at(106, "uid create a");
+        __im_thread_sleep_ns(5000000LL);
+        if (__libcpp_thread_create(&b, noop_worker, &d2) != 0) fail_at(107, "uid create b");
+        if (__libcpp_thread_id_equal(__libcpp_thread_get_id(&a), __libcpp_thread_get_id(&b))) {
+            fail_at(108, "distinct workers shared public thread id");
+        }
+        if (__libcpp_thread_join(&a) != 0 || __libcpp_thread_join(&b) != 0) fail_at(109, "uid join");
+    }
+    /* Real short sleep, expired/INT64_MIN timedwait, real finite timeout, and real signal before deadline. */
     __im_thread_sleep_ns(1000000LL);
     __libcpp_mutex_t tm = {0};
     __libcpp_condvar_t tcv = {0};
     __libcpp_timespec_t past = {1, 0};
     __libcpp_mutex_lock(&tm);
-    int tr = __libcpp_condvar_timedwait(&tcv, &tm, &past);
-    if (tr != TEST_ETIMEDOUT) fail_at(105, "past timedwait did not return ETIMEDOUT");
-    __libcpp_mutex_unlock(&tm);
+    if (__libcpp_condvar_timedwait(&tcv, &tm, &past) != TEST_ETIMEDOUT) fail_at(105, "past timedwait ETIMEDOUT");
+    __libcpp_timespec_t min_ts = {(time_t)INT64_MIN, 0};
+    if (__libcpp_condvar_timedwait(&tcv, &tm, &min_ts) != TEST_ETIMEDOUT) fail_at(130, "INT64_MIN timedwait ETIMEDOUT");
+    __libcpp_timespec_t soon;
+    test_now_plus_ms(&soon, 15);
+    if (__libcpp_condvar_timedwait(&tcv, &tm, &soon) != TEST_ETIMEDOUT) fail_at(131, "real finite timedwait ETIMEDOUT");
+    if (__libcpp_mutex_unlock(&tm) != 0) fail_at(132, "mutex not owned after timedwait timeout");
     __libcpp_condvar_destroy(&tcv);
     __libcpp_mutex_destroy(&tm);
+
+    /* Real notification before finite deadline (2000 ms) with mutex still owned on return. */
+    g_tw_signaled = 0;
+    __libcpp_thread_t sig_th = 0;
+    if (__libcpp_thread_create(&sig_th, timedwait_signaler, NULL) != 0) fail_at(133, "tw signaler create");
+    __libcpp_mutex_lock(&g_tw_mu);
+    __libcpp_timespec_t dl;
+    test_now_plus_ms(&dl, 2000);
+    while (!g_tw_signaled) {
+        int r = __libcpp_condvar_timedwait(&g_tw_cv, &g_tw_mu, &dl);
+        if (r != 0) fail_at(134, "real finite timedwait missed signal");
+    }
+    if (__libcpp_mutex_unlock(&g_tw_mu) != 0) fail_at(135, "mutex not owned after timedwait signal");
+    if (__libcpp_thread_join(&sig_th) != 0) fail_at(136, "tw signaler join");
 }
 
 #ifdef IM_THREADING_TEST_HOOKS
@@ -445,13 +528,16 @@ static void test_injected_contracts(void) {
     if (__libcpp_thread_create(&h, noop_worker, &sentinel) != TEST_ENOMEM) fail_at(110, "fail_alloc ENOMEM");
     if (h != (uintptr_t)0x1234u || sentinel != 77) fail_at(111, "fail_alloc mutated state");
 
-    /* 2. fail_create -> EAGAIN, handle and caller arg preserved. */
+    /* 2. fail_create inside backend -> EAGAIN, production cleanup frees box (alloc_count == free_count), arg preserved. */
     g_im_thread_hooks = (im_thread_hooks){0};
     g_im_thread_hooks.fail_create = true;
     if (__libcpp_thread_create(&h, noop_worker, &sentinel) != TEST_EAGAIN) fail_at(112, "fail_create EAGAIN");
     if (h != (uintptr_t)0x1234u || sentinel != 77) fail_at(113, "fail_create mutated state");
+    if (g_im_thread_hooks.alloc_count != 1ULL || g_im_thread_hooks.free_count != 1ULL) {
+        fail_at(113, "fail_create leaked thread box");
+    }
 
-    /* 3. fail_wait and fail_close preserve handle on join/detach; recycled equal-TID signaled join succeeds. */
+    /* 3. fail_wait and fail_close inside backend preserve handle on join/detach. */
     g_im_thread_hooks = (im_thread_hooks){0};
     int done = 0;
     h = 0;
@@ -466,11 +552,10 @@ static void test_injected_contracts(void) {
     if (__libcpp_thread_detach(&h) != TEST_EINVAL) fail_at(119, "fail_close detach EINVAL");
     if (h == 0) fail_at(120, "fail_close detach cleared handle");
     g_im_thread_hooks.fail_close = false;
-    /* Worker has already exited; simulate recycled TID == self TID -> join must succeed! */
-    g_im_thread_hooks.override_target_tid = true;
-    g_im_thread_hooks.fake_target_tid = __libcpp_thread_get_current_id();
-    if (__libcpp_thread_join(&h) != 0) fail_at(121, "recycled signaled equal-TID join failed");
-    if (h != 0) fail_at(122, "recycled equal-TID join did not clear handle");
+    if (__libcpp_thread_join(&h) != 0 || h != 0) fail_at(121, "final join after injected failures");
+    if (g_im_thread_hooks.alloc_count != g_im_thread_hooks.free_count) {
+        fail_at(122, "thread box alloc/free imbalance");
+    }
 
     /* 4. Controlled clock: expired, sub-ms ceiling, and >0xFFFFFFFE ms chunked timedwait + sub-ms sleep. */
     g_im_thread_hooks = (im_thread_hooks){0};

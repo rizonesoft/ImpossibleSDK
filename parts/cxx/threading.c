@@ -1,7 +1,8 @@
 /* External threading primitives for libc++ (D09 T01 §4).
    Zero Windows headers: on _WIN32 uses only Tier 0 kernel32.dll imports from abi/tiers.json.
-   All state-machine logic (ownership, recursion depth, self-join, deadline chunking, trampoline
-   lifetime) is shared between the Windows target build and the native POSIX ThreadSanitizer build. */
+   All state-machine logic (ownership, recursion depth, unique 64-bit thread identity, self-join,
+   deadline chunking, trampoline/box lifetime) is shared between the Windows target build and the
+   native POSIX ThreadSanitizer build. */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -52,17 +53,51 @@ typedef struct im_thread_hooks {
     int64_t fake_unix_ns;
     bool override_mono_ns;
     int64_t fake_mono_ns;
-    bool override_target_tid;
-    uint32_t fake_target_tid;
     int sleep_calls;
     uint32_t last_sleep_ms;
     int cond_wait_calls;
     uint32_t last_cond_wait_ms;
     bool force_cond_chunk_timeout_then_advance;
+    uint64_t alloc_count;
+    uint64_t free_count;
 } im_thread_hooks;
 
 extern im_thread_hooks g_im_thread_hooks;
+
+static void *im_thr_alloc(size_t n) {
+    if (g_im_thread_hooks.fail_alloc) return NULL;
+    void *p = im_alloc(n);
+    if (p) __atomic_fetch_add(&g_im_thread_hooks.alloc_count, 1ULL, __ATOMIC_RELAXED);
+    return p;
+}
+
+static void im_thr_free(void *p) {
+    if (p) {
+        __atomic_fetch_add(&g_im_thread_hooks.free_count, 1ULL, __ATOMIC_RELAXED);
+        im_free(p);
+    }
+}
+#else
+static void *im_thr_alloc(size_t n) { return im_alloc(n); }
+static void im_thr_free(void *p) { im_free(p); }
 #endif
+
+/* Shared refcounted thread control block: keeps unique 64-bit ID unambiguous even after OS exit. */
+typedef struct im_thread_box {
+    uintptr_t os_handle;
+    uint64_t unique_id;
+    uint32_t refs;
+    void *(*fn)(void *);
+    void *arg;
+} im_thread_box;
+
+static uint64_t g_im_next_unique_tid = 1ULL;
+
+static void im_thread_box_release(im_thread_box *box) {
+    if (__atomic_sub_fetch(&box->refs, 1u, __ATOMIC_ACQ_REL) == 0u) {
+        im_thr_free(box);
+    }
+}
 
 /* -------------------------------------------------------------------------- */
 /* Thin OS backend (Windows Tier 0 kernel32.dll vs POSIX TSan host)           */
@@ -91,7 +126,6 @@ __declspec(dllimport) im_win_handle CreateThread(void *sec, size_t stack, im_win
 __declspec(dllimport) im_win_dword WaitForSingleObject(im_win_handle h, im_win_dword ms);
 __declspec(dllimport) im_win_bool CloseHandle(im_win_handle h);
 __declspec(dllimport) im_win_dword GetCurrentThreadId(void);
-__declspec(dllimport) im_win_dword GetThreadId(im_win_handle h);
 __declspec(dllimport) im_win_bool SwitchToThread(void);
 __declspec(dllimport) void Sleep(im_win_dword ms);
 __declspec(dllimport) im_win_dword GetLastError(void);
@@ -107,13 +141,40 @@ __declspec(dllimport) im_win_bool FlsSetValue(im_win_dword idx, void *val);
 #define IM_WIN_ERROR_TIMEOUT  1460u
 #define IM_WIN_FLS_INVALID    0xFFFFFFFFu
 
-static void im_os_lock(void **slot) { AcquireSRWLockExclusive(slot); }
+static uintptr_t g_im_tid_fls_once = 0;
+static im_win_dword g_im_tid_fls_key = IM_WIN_FLS_INVALID;
+
+static im_win_bool im_win_init_tid_fls(uintptr_t *once, void *param, void **ctx) {
+    (void)once; (void)param; (void)ctx;
+    g_im_tid_fls_key = FlsAlloc(NULL);
+    return g_im_tid_fls_key != IM_WIN_FLS_INVALID ? 1 : 0;
+}
+
+static void im_os_set_self_unique_id(uint64_t id) {
+    if (InitOnceExecuteOnce(&g_im_tid_fls_once, im_win_init_tid_fls, NULL, NULL) != 0) {
+        (void)FlsSetValue(g_im_tid_fls_key, (void *)(uintptr_t)id);
+    }
+}
+
+static uint64_t im_os_current_unique_id(void) {
+    if (InitOnceExecuteOnce(&g_im_tid_fls_once, im_win_init_tid_fls, NULL, NULL) == 0) {
+        return (uint64_t)GetCurrentThreadId();
+    }
+    uint64_t id = (uint64_t)(uintptr_t)FlsGetValue(g_im_tid_fls_key);
+    if (id == 0ULL) {
+        id = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
+        (void)FlsSetValue(g_im_tid_fls_key, (void *)(uintptr_t)id);
+    }
+    return id;
+}
+
+static int im_os_lock(void **slot) { AcquireSRWLockExclusive(slot); return 0; }
 static bool im_os_trylock(void **slot) { return TryAcquireSRWLockExclusive(slot) != 0; }
 static void im_os_unlock(void **slot) { ReleaseSRWLockExclusive(slot); }
 static void im_os_mutex_destroy(void **slot) { (void)slot; }
 
-static void im_os_cond_signal(void **cv) { WakeConditionVariable(cv); }
-static void im_os_cond_broadcast(void **cv) { WakeAllConditionVariable(cv); }
+static int im_os_cond_signal(void **cv) { WakeConditionVariable(cv); return 0; }
+static int im_os_cond_broadcast(void **cv) { WakeAllConditionVariable(cv); return 0; }
 static void im_os_cond_destroy(void **cv) { (void)cv; }
 
 static int im_os_cond_wait_ms(void **cv, void **lock, uint32_t ms) {
@@ -125,8 +186,7 @@ static int im_os_cond_wait_ms(void **cv, void **lock, uint32_t ms) {
 }
 
 static im_win_bool im_win_once_trampoline(uintptr_t *once, void *param, void **ctx) {
-    (void)once;
-    (void)ctx;
+    (void)once; (void)ctx;
     void (*fn)(void) = (void (*)(void))param;
     fn();
     return 1;
@@ -136,14 +196,10 @@ static int im_os_once(uintptr_t *flag, void (*fn)(void)) {
     return InitOnceExecuteOnce(flag, im_win_once_trampoline, (void *)fn, NULL) != 0 ? 0 : IM_EINVAL;
 }
 
-static uint32_t im_os_current_tid(void) { return (uint32_t)GetCurrentThreadId(); }
-
-static uint32_t im_os_thread_tid(uintptr_t h) {
-    if (h == 0) return 0;
-    return (uint32_t)GetThreadId((im_win_handle)h);
-}
-
 static int im_os_thread_wait(uintptr_t h, uint32_t ms) {
+#ifdef IM_THREADING_TEST_HOOKS
+    if (g_im_thread_hooks.fail_wait) return IM_WAIT_ERROR;
+#endif
     im_win_dword r = WaitForSingleObject((im_win_handle)h, (im_win_dword)ms);
     if (r == IM_WIN_WAIT_OBJECT_0) return IM_WAIT_OK;
     if (r == IM_WIN_WAIT_TIMEOUT) return IM_WAIT_TIMEOUT;
@@ -151,6 +207,9 @@ static int im_os_thread_wait(uintptr_t h, uint32_t ms) {
 }
 
 static bool im_os_thread_close(uintptr_t h) {
+#ifdef IM_THREADING_TEST_HOOKS
+    if (g_im_thread_hooks.fail_close) return false;
+#endif
     return CloseHandle((im_win_handle)h) != 0;
 }
 
@@ -161,11 +220,9 @@ static int64_t im_os_now_unix_ns(void) {
     im_win_filetime ft;
     GetSystemTimeAsFileTime(&ft);
     uint64_t t100 = ((uint64_t)ft.hi << 32) | (uint64_t)ft.lo;
-    /* 1601-01-01 to 1970-01-01 in 100ns ticks. */
     const uint64_t epoch_diff = 116444736000000000ULL;
     if (t100 <= epoch_diff) return 0;
-    uint64_t since_epoch = t100 - epoch_diff;
-    return (int64_t)(since_epoch * 100ULL);
+    return (int64_t)((t100 - epoch_diff) * 100ULL);
 }
 
 static int64_t im_os_now_mono_ns(void) {
@@ -188,22 +245,21 @@ static int im_os_tls_create(uint32_t *key, void (*at_exit)(void *)) {
 static void *im_os_tls_get(uint32_t key) { return FlsGetValue((im_win_dword)key); }
 static int im_os_tls_set(uint32_t key, void *val) { return FlsSetValue((im_win_dword)key, val) != 0 ? 0 : IM_EINVAL; }
 
-typedef struct im_thread_start {
-    void *(*fn)(void *);
-    void *arg;
-} im_thread_start;
-
 static im_win_dword im_win_thread_trampoline(void *raw) {
-    im_thread_start *st = (im_thread_start *)raw;
-    void *(*fn)(void *) = st->fn;
-    void *arg = st->arg;
-    im_free(st);
+    im_thread_box *box = (im_thread_box *)raw;
+    im_os_set_self_unique_id(box->unique_id);
+    void *(*fn)(void *) = box->fn;
+    void *arg = box->arg;
     (void)fn(arg);
+    im_thread_box_release(box);
     return 0u;
 }
 
-static int im_os_thread_spawn(uintptr_t *out_h, im_thread_start *st) {
-    im_win_handle h = CreateThread(NULL, 0, im_win_thread_trampoline, st, 0u, NULL);
+static int im_os_thread_spawn(uintptr_t *out_h, im_thread_box *box) {
+#ifdef IM_THREADING_TEST_HOOKS
+    if (g_im_thread_hooks.fail_create) return IM_EAGAIN;
+#endif
+    im_win_handle h = CreateThread(NULL, 0, im_win_thread_trampoline, box, 0u, NULL);
     if (!h) return IM_EAGAIN;
     *out_h = (uintptr_t)h;
     return 0;
@@ -212,14 +268,15 @@ static int im_os_thread_spawn(uintptr_t *out_h, im_thread_start *st) {
 #else /* POSIX native host backend for ThreadSanitizer verification */
 
 static pthread_mutex_t im_posix_init_mu = PTHREAD_MUTEX_INITIALIZER;
-static uint32_t im_posix_next_tid = 1u;
-static _Thread_local uint32_t im_posix_self_tid = 0u;
+static _Thread_local uint64_t im_posix_self_uid = 0ULL;
 
-static uint32_t im_os_current_tid(void) {
-    if (im_posix_self_tid == 0u) {
-        im_posix_self_tid = __atomic_fetch_add(&im_posix_next_tid, 1u, __ATOMIC_RELAXED);
+static void im_os_set_self_unique_id(uint64_t id) { im_posix_self_uid = id; }
+
+static uint64_t im_os_current_unique_id(void) {
+    if (im_posix_self_uid == 0ULL) {
+        im_posix_self_uid = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
     }
-    return im_posix_self_tid;
+    return im_posix_self_uid;
 }
 
 static pthread_mutex_t *im_posix_mutex(void **slot) {
@@ -230,8 +287,12 @@ static pthread_mutex_t *im_posix_mutex(void **slot) {
     if (!pm) {
         pm = (pthread_mutex_t *)calloc(1, sizeof(*pm));
         if (pm) {
-            pthread_mutex_init(pm, NULL);
-            __atomic_store_n(slot, pm, __ATOMIC_RELEASE);
+            if (pthread_mutex_init(pm, NULL) != 0) {
+                free(pm);
+                pm = NULL;
+            } else {
+                __atomic_store_n(slot, pm, __ATOMIC_RELEASE);
+            }
         }
     }
     pthread_mutex_unlock(&im_posix_init_mu);
@@ -246,17 +307,34 @@ static pthread_cond_t *im_posix_cond(void **slot) {
     if (!pc) {
         pc = (pthread_cond_t *)calloc(1, sizeof(*pc));
         if (pc) {
-            pthread_cond_init(pc, NULL);
-            __atomic_store_n(slot, pc, __ATOMIC_RELEASE);
+            if (pthread_cond_init(pc, NULL) != 0) {
+                free(pc);
+                pc = NULL;
+            } else {
+                __atomic_store_n(slot, pc, __ATOMIC_RELEASE);
+            }
         }
     }
     pthread_mutex_unlock(&im_posix_init_mu);
     return pc;
 }
 
-static void im_os_lock(void **slot) { pthread_mutex_lock(im_posix_mutex(slot)); }
-static bool im_os_trylock(void **slot) { return pthread_mutex_trylock(im_posix_mutex(slot)) == 0; }
-static void im_os_unlock(void **slot) { pthread_mutex_unlock(im_posix_mutex(slot)); }
+static int im_os_lock(void **slot) {
+    pthread_mutex_t *pm = im_posix_mutex(slot);
+    if (!pm) return IM_ENOMEM;
+    return pthread_mutex_lock(pm) == 0 ? 0 : IM_EINVAL;
+}
+
+static bool im_os_trylock(void **slot) {
+    pthread_mutex_t *pm = im_posix_mutex(slot);
+    if (!pm) return false;
+    return pthread_mutex_trylock(pm) == 0;
+}
+
+static void im_os_unlock(void **slot) {
+    pthread_mutex_t *pm = (pthread_mutex_t *)__atomic_load_n(slot, __ATOMIC_ACQUIRE);
+    if (pm) pthread_mutex_unlock(pm);
+}
 
 static void im_os_mutex_destroy(void **slot) {
     pthread_mutex_t *pm = (pthread_mutex_t *)__atomic_exchange_n(slot, NULL, __ATOMIC_ACQ_REL);
@@ -266,8 +344,17 @@ static void im_os_mutex_destroy(void **slot) {
     }
 }
 
-static void im_os_cond_signal(void **cv) { pthread_cond_signal(im_posix_cond(cv)); }
-static void im_os_cond_broadcast(void **cv) { pthread_cond_broadcast(im_posix_cond(cv)); }
+static int im_os_cond_signal(void **cv) {
+    pthread_cond_t *pc = im_posix_cond(cv);
+    if (!pc) return IM_ENOMEM;
+    return pthread_cond_signal(pc) == 0 ? 0 : IM_EINVAL;
+}
+
+static int im_os_cond_broadcast(void **cv) {
+    pthread_cond_t *pc = im_posix_cond(cv);
+    if (!pc) return IM_ENOMEM;
+    return pthread_cond_broadcast(pc) == 0 ? 0 : IM_EINVAL;
+}
 
 static void im_os_cond_destroy(void **cv) {
     pthread_cond_t *pc = (pthread_cond_t *)__atomic_exchange_n(cv, NULL, __ATOMIC_ACQ_REL);
@@ -292,6 +379,7 @@ static int64_t im_os_now_mono_ns(void) {
 static int im_os_cond_wait_ms(void **cv, void **lock, uint32_t ms) {
     pthread_cond_t *pc = im_posix_cond(cv);
     pthread_mutex_t *pm = im_posix_mutex(lock);
+    if (!pc || !pm) return IM_WAIT_ERROR;
     if (ms == IM_WIN_INFINITE) {
         return pthread_cond_wait(pc, pm) == 0 ? IM_WAIT_OK : IM_WAIT_ERROR;
     }
@@ -306,133 +394,130 @@ static int im_os_cond_wait_ms(void **cv, void **lock, uint32_t ms) {
     return IM_WAIT_ERROR;
 }
 
+/* Per-flag once state machine (0=uninit, 1=running, 2=done); mutex is released while fn() runs
+   so nested once initialization on distinct flags never deadlocks. */
 static pthread_mutex_t im_posix_once_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t im_posix_once_cv = PTHREAD_COND_INITIALIZER;
+
 static int im_os_once(uintptr_t *flag, void (*fn)(void)) {
     if (__atomic_load_n(flag, __ATOMIC_ACQUIRE) == 2u) return 0;
     pthread_mutex_lock(&im_posix_once_mu);
-    if (__atomic_load_n(flag, __ATOMIC_RELAXED) != 2u) {
-        fn();
-        __atomic_store_n(flag, 2u, __ATOMIC_RELEASE);
+    for (;;) {
+        uintptr_t st = __atomic_load_n(flag, __ATOMIC_RELAXED);
+        if (st == 2u) {
+            pthread_mutex_unlock(&im_posix_once_mu);
+            return 0;
+        }
+        if (st == 0u) {
+            __atomic_store_n(flag, 1u, __ATOMIC_RELAXED);
+            pthread_mutex_unlock(&im_posix_once_mu);
+            fn();
+            pthread_mutex_lock(&im_posix_once_mu);
+            __atomic_store_n(flag, 2u, __ATOMIC_RELEASE);
+            pthread_cond_broadcast(&im_posix_once_cv);
+            pthread_mutex_unlock(&im_posix_once_mu);
+            return 0;
+        }
+        pthread_cond_wait(&im_posix_once_cv, &im_posix_once_mu);
     }
-    pthread_mutex_unlock(&im_posix_once_mu);
-    return 0;
 }
 
 typedef struct im_posix_thread {
     pthread_t pt;
     pthread_mutex_t mu;
-    pthread_cond_t cv;
-    uint32_t tid;
-    bool tid_ready;
     bool done;
     bool joined;
     bool detached;
-    void *(*fn)(void *);
-    void *arg;
+    im_thread_box *box;
 } im_posix_thread;
 
-typedef struct im_thread_start {
-    void *(*fn)(void *);
-    void *arg;
-    im_posix_thread *pt_box;
-} im_thread_start;
-
 static void *im_posix_thread_trampoline(void *raw) {
-    im_thread_start *st = (im_thread_start *)raw;
-    void *(*fn)(void *) = st->fn;
-    void *arg = st->arg;
-    im_posix_thread *box = st->pt_box;
-    im_free(st);
-
-    uint32_t self = im_os_current_tid();
-    pthread_mutex_lock(&box->mu);
-    box->tid = self;
-    box->tid_ready = true;
-    pthread_cond_broadcast(&box->cv);
-    pthread_mutex_unlock(&box->mu);
-
+    im_posix_thread *pt_obj = (im_posix_thread *)raw;
+    im_thread_box *box = pt_obj->box;
+    im_os_set_self_unique_id(box->unique_id);
+    void *(*fn)(void *) = box->fn;
+    void *arg = box->arg;
     (void)fn(arg);
+    im_thread_box_release(box);
 
-    pthread_mutex_lock(&box->mu);
-    box->done = true;
-    bool should_free = box->detached;
-    pthread_cond_broadcast(&box->cv);
-    pthread_mutex_unlock(&box->mu);
+    pthread_mutex_lock(&pt_obj->mu);
+    pt_obj->done = true;
+    bool should_free = pt_obj->detached;
+    pthread_mutex_unlock(&pt_obj->mu);
     if (should_free) {
-        pthread_cond_destroy(&box->cv);
-        pthread_mutex_destroy(&box->mu);
-        free(box);
+        pthread_mutex_destroy(&pt_obj->mu);
+        free(pt_obj);
     }
     return NULL;
 }
 
-static int im_os_thread_spawn(uintptr_t *out_h, im_thread_start *st) {
-    im_posix_thread *box = (im_posix_thread *)calloc(1, sizeof(*box));
-    if (!box) return IM_ENOMEM;
-    pthread_mutex_init(&box->mu, NULL);
-    pthread_cond_init(&box->cv, NULL);
-    st->pt_box = box;
-    if (pthread_create(&box->pt, NULL, im_posix_thread_trampoline, st) != 0) {
-        pthread_cond_destroy(&box->cv);
-        pthread_mutex_destroy(&box->mu);
-        free(box);
+static int im_os_thread_spawn(uintptr_t *out_h, im_thread_box *box) {
+#ifdef IM_THREADING_TEST_HOOKS
+    if (g_im_thread_hooks.fail_create) return IM_EAGAIN;
+#endif
+    im_posix_thread *pt_obj = (im_posix_thread *)calloc(1, sizeof(*pt_obj));
+    if (!pt_obj) return IM_ENOMEM;
+    if (pthread_mutex_init(&pt_obj->mu, NULL) != 0) {
+        free(pt_obj);
         return IM_EAGAIN;
     }
-    *out_h = (uintptr_t)box;
+    pt_obj->box = box;
+    if (pthread_create(&pt_obj->pt, NULL, im_posix_thread_trampoline, pt_obj) != 0) {
+        pthread_mutex_destroy(&pt_obj->mu);
+        free(pt_obj);
+        return IM_EAGAIN;
+    }
+    *out_h = (uintptr_t)pt_obj;
     return 0;
 }
 
-static uint32_t im_os_thread_tid(uintptr_t h) {
-    if (h == 0) return 0;
-    im_posix_thread *box = (im_posix_thread *)h;
-    pthread_mutex_lock(&box->mu);
-    while (!box->tid_ready) pthread_cond_wait(&box->cv, &box->mu);
-    uint32_t tid = box->tid;
-    pthread_mutex_unlock(&box->mu);
-    return tid;
-}
-
 static int im_os_thread_wait(uintptr_t h, uint32_t ms) {
-    im_posix_thread *box = (im_posix_thread *)h;
-    if (box->joined) return IM_WAIT_OK;
+#ifdef IM_THREADING_TEST_HOOKS
+    if (g_im_thread_hooks.fail_wait) return IM_WAIT_ERROR;
+#endif
+    im_posix_thread *pt_obj = (im_posix_thread *)h;
+    if (pt_obj->joined) return IM_WAIT_OK;
     if (ms == 0u) {
-        pthread_mutex_lock(&box->mu);
-        bool done = box->done;
-        pthread_mutex_unlock(&box->mu);
+        pthread_mutex_lock(&pt_obj->mu);
+        bool done = pt_obj->done;
+        pthread_mutex_unlock(&pt_obj->mu);
         if (!done) return IM_WAIT_TIMEOUT;
-        if (pthread_join(box->pt, NULL) != 0) return IM_WAIT_ERROR;
-        box->joined = true;
-        return IM_WAIT_OK;
     }
-    if (pthread_join(box->pt, NULL) != 0) return IM_WAIT_ERROR;
-    box->joined = true;
+    if (pthread_join(pt_obj->pt, NULL) != 0) return IM_WAIT_ERROR;
+    pt_obj->joined = true;
     return IM_WAIT_OK;
 }
 
 static bool im_os_thread_close(uintptr_t h) {
-    im_posix_thread *box = (im_posix_thread *)h;
-    if (box->joined) {
-        pthread_cond_destroy(&box->cv);
-        pthread_mutex_destroy(&box->mu);
-        free(box);
+#ifdef IM_THREADING_TEST_HOOKS
+    if (g_im_thread_hooks.fail_close) return false;
+#endif
+    im_posix_thread *pt_obj = (im_posix_thread *)h;
+    if (pt_obj->joined) {
+        pthread_mutex_destroy(&pt_obj->mu);
+        free(pt_obj);
         return true;
     }
-    /* Detach path: mark detached; if already finished, reclaim now, else thread reclaims at exit. */
-    pthread_detach(box->pt);
-    pthread_mutex_lock(&box->mu);
-    box->detached = true;
-    bool should_free = box->done;
-    pthread_mutex_unlock(&box->mu);
+    pthread_detach(pt_obj->pt);
+    pthread_mutex_lock(&pt_obj->mu);
+    pt_obj->detached = true;
+    bool should_free = pt_obj->done;
+    pthread_mutex_unlock(&pt_obj->mu);
     if (should_free) {
-        pthread_cond_destroy(&box->cv);
-        pthread_mutex_destroy(&box->mu);
-        free(box);
+        pthread_mutex_destroy(&pt_obj->mu);
+        free(pt_obj);
     }
     return true;
 }
 
 static void im_os_yield(void) { sched_yield(); }
-static void im_os_sleep_ms(uint32_t ms) { usleep((useconds_t)ms * 1000u); }
+
+static void im_os_sleep_ms(uint32_t ms) {
+    struct timespec req;
+    req.tv_sec = (time_t)(ms / 1000u);
+    req.tv_nsec = (long)((ms % 1000u) * 1000000u);
+    (void)nanosleep(&req, NULL);
+}
 
 static pthread_key_t im_posix_tls_keys[1024];
 static uint32_t im_posix_tls_count = 0u;
@@ -440,7 +525,8 @@ static pthread_mutex_t im_posix_tls_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static int im_os_tls_create(uint32_t *key, void (*at_exit)(void *)) {
     pthread_mutex_lock(&im_posix_tls_mu);
-    if (im_posix_tls_count >= 1024u) {
+    uint32_t idx = __atomic_load_n(&im_posix_tls_count, __ATOMIC_RELAXED);
+    if (idx >= 1024u) {
         pthread_mutex_unlock(&im_posix_tls_mu);
         return IM_EAGAIN;
     }
@@ -449,8 +535,9 @@ static int im_os_tls_create(uint32_t *key, void (*at_exit)(void *)) {
         pthread_mutex_unlock(&im_posix_tls_mu);
         return IM_EAGAIN;
     }
-    uint32_t idx = im_posix_tls_count++;
+    /* Publish key entry BEFORE releasing the updated count so lock-free readers never race. */
     im_posix_tls_keys[idx] = pk;
+    __atomic_store_n(&im_posix_tls_count, idx + 1u, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&im_posix_tls_mu);
     *key = idx;
     return 0;
@@ -486,9 +573,8 @@ static int64_t im_now_mono_ns(void) {
     return im_os_now_mono_ns();
 }
 
-/* Convert a positive nanosecond delta into a finite Windows/OS millisecond wait chunk:
-   - positive sub-millisecond deltas round UP to 1 ms (never 0)
-   - huge deltas clamp to IM_MS_CHUNK_MAX (0xFFFFFFFE, reserving 0xFFFFFFFF for INFINITE). */
+/* Convert a positive nanosecond delta into a finite millisecond wait chunk:
+   positive sub-millisecond deltas round UP to 1 ms; huge deltas clamp to IM_MS_CHUNK_MAX. */
 static uint32_t im_ns_to_chunk_ms(uint64_t rem_ns) {
     if (rem_ns == 0ULL) return 0u;
     uint64_t ms = (rem_ns - 1ULL) / 1000000ULL + 1ULL;
@@ -502,128 +588,128 @@ static uint32_t im_ns_to_chunk_ms(uint64_t rem_ns) {
 
 int __libcpp_mutex_lock(__libcpp_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    im_os_lock(&m->srw);
-    __atomic_store_n(&m->owner, im_os_current_tid(), __ATOMIC_RELAXED);
+    int err = im_os_lock(&m->__srw);
+    if (err != 0) return err;
+    __atomic_store_n(&m->__owner, im_os_current_unique_id(), __ATOMIC_RELAXED);
     return 0;
 }
 
 bool __libcpp_mutex_trylock(__libcpp_mutex_t *m) {
     if (!m) return false;
-    if (!im_os_trylock(&m->srw)) return false;
-    __atomic_store_n(&m->owner, im_os_current_tid(), __ATOMIC_RELAXED);
+    if (!im_os_trylock(&m->__srw)) return false;
+    __atomic_store_n(&m->__owner, im_os_current_unique_id(), __ATOMIC_RELAXED);
     return true;
 }
 
 int __libcpp_mutex_unlock(__libcpp_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    uint32_t self = im_os_current_tid();
-    if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) != self) {
+    uint64_t self = im_os_current_unique_id();
+    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) != self) {
         return IM_EPERM;
     }
-    __atomic_store_n(&m->owner, 0u, __ATOMIC_RELAXED);
-    im_os_unlock(&m->srw);
+    __atomic_store_n(&m->__owner, 0ULL, __ATOMIC_RELAXED);
+    im_os_unlock(&m->__srw);
     return 0;
 }
 
 int __libcpp_mutex_destroy(__libcpp_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) != 0u) {
+    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) != 0ULL) {
         return IM_EBUSY;
     }
-    im_os_mutex_destroy(&m->srw);
+    im_os_mutex_destroy(&m->__srw);
     return 0;
 }
 
 int __libcpp_recursive_mutex_init(__libcpp_recursive_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    m->srw = NULL;
-    __atomic_store_n(&m->owner, 0u, __ATOMIC_RELAXED);
-    m->depth = 0u;
+    m->__srw = NULL;
+    __atomic_store_n(&m->__owner, 0ULL, __ATOMIC_RELAXED);
+    m->__depth = 0u;
     return 0;
 }
 
 int __libcpp_recursive_mutex_lock(__libcpp_recursive_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    uint32_t self = im_os_current_tid();
-    if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) == self) {
-        if (m->depth == UINT32_MAX) return IM_EAGAIN;
-        m->depth++;
+    uint64_t self = im_os_current_unique_id();
+    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) == self) {
+        if (m->__depth == UINT32_MAX) return IM_EAGAIN;
+        m->__depth++;
         return 0;
     }
-    im_os_lock(&m->srw);
-    __atomic_store_n(&m->owner, self, __ATOMIC_RELAXED);
-    m->depth = 1u;
+    int err = im_os_lock(&m->__srw);
+    if (err != 0) return err;
+    __atomic_store_n(&m->__owner, self, __ATOMIC_RELAXED);
+    m->__depth = 1u;
     return 0;
 }
 
 bool __libcpp_recursive_mutex_trylock(__libcpp_recursive_mutex_t *m) {
     if (!m) return false;
-    uint32_t self = im_os_current_tid();
-    if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) == self) {
-        if (m->depth == UINT32_MAX) return false;
-        m->depth++;
+    uint64_t self = im_os_current_unique_id();
+    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) == self) {
+        if (m->__depth == UINT32_MAX) return false;
+        m->__depth++;
         return true;
     }
-    if (!im_os_trylock(&m->srw)) return false;
-    __atomic_store_n(&m->owner, self, __ATOMIC_RELAXED);
-    m->depth = 1u;
+    if (!im_os_trylock(&m->__srw)) return false;
+    __atomic_store_n(&m->__owner, self, __ATOMIC_RELAXED);
+    m->__depth = 1u;
     return true;
 }
 
 int __libcpp_recursive_mutex_unlock(__libcpp_recursive_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    uint32_t self = im_os_current_tid();
-    if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) != self) {
+    uint64_t self = im_os_current_unique_id();
+    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) != self) {
         return IM_EPERM;
     }
-    if (m->depth > 1u) {
-        m->depth--;
+    if (m->__depth > 1u) {
+        m->__depth--;
         return 0;
     }
-    m->depth = 0u;
-    __atomic_store_n(&m->owner, 0u, __ATOMIC_RELAXED);
-    im_os_unlock(&m->srw);
+    m->__depth = 0u;
+    __atomic_store_n(&m->__owner, 0ULL, __ATOMIC_RELAXED);
+    im_os_unlock(&m->__srw);
     return 0;
 }
 
 int __libcpp_recursive_mutex_destroy(__libcpp_recursive_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) != 0u) {
+    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) != 0ULL) {
         return IM_EBUSY;
     }
-    im_os_mutex_destroy(&m->srw);
+    im_os_mutex_destroy(&m->__srw);
     return 0;
 }
 
 int __libcpp_condvar_signal(__libcpp_condvar_t *cv) {
     if (!cv) return IM_EINVAL;
-    im_os_cond_signal(&cv->cv);
-    return 0;
+    return im_os_cond_signal(&cv->__cv);
 }
 
 int __libcpp_condvar_broadcast(__libcpp_condvar_t *cv) {
     if (!cv) return IM_EINVAL;
-    im_os_cond_broadcast(&cv->cv);
-    return 0;
+    return im_os_cond_broadcast(&cv->__cv);
 }
 
 int __libcpp_condvar_wait(__libcpp_condvar_t *cv, __libcpp_mutex_t *m) {
     if (!cv || !m) return IM_EINVAL;
-    uint32_t self = im_os_current_tid();
-    if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) != self) {
+    uint64_t self = im_os_current_unique_id();
+    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) != self) {
         return IM_EPERM;
     }
-    __atomic_store_n(&m->owner, 0u, __ATOMIC_RELAXED);
-    int r = im_os_cond_wait_ms(&cv->cv, &m->srw, IM_WIN_INFINITE);
-    __atomic_store_n(&m->owner, self, __ATOMIC_RELAXED);
+    __atomic_store_n(&m->__owner, 0ULL, __ATOMIC_RELAXED);
+    int r = im_os_cond_wait_ms(&cv->__cv, &m->__srw, IM_WIN_INFINITE);
+    __atomic_store_n(&m->__owner, self, __ATOMIC_RELAXED);
     return (r == IM_WAIT_OK) ? 0 : IM_EINVAL;
 }
 
 int __libcpp_condvar_timedwait(__libcpp_condvar_t *cv, __libcpp_mutex_t *m, __libcpp_timespec_t *ts) {
     if (!cv || !m || !ts) return IM_EINVAL;
     if (ts->tv_nsec < 0 || ts->tv_nsec >= 1000000000L) return IM_EINVAL;
-    uint32_t self = im_os_current_tid();
-    if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) != self) {
+    uint64_t self = im_os_current_unique_id();
+    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) != self) {
         return IM_EPERM;
     }
 
@@ -633,22 +719,26 @@ int __libcpp_condvar_timedwait(__libcpp_condvar_t *cv, __libcpp_mutex_t *m, __li
         int64_t now_rem = now_ns % 1000000000LL;
         if (now_rem < 0) { now_sec -= 1; now_rem += 1000000000LL; }
 
-        int64_t sec_diff = (int64_t)ts->tv_sec - now_sec;
-        int64_t nsec_diff = (int64_t)ts->tv_nsec - now_rem;
-        if (nsec_diff < 0) { sec_diff -= 1; nsec_diff += 1000000000LL; }
-        if (sec_diff < 0 || (sec_diff == 0 && nsec_diff <= 0)) {
+        /* Compare before subtracting to avoid signed overflow for extreme tv_sec (e.g., INT64_MIN). */
+        int64_t tsec = (int64_t)ts->tv_sec;
+        int64_t tnsec = (int64_t)ts->tv_nsec;
+        if (tsec < now_sec || (tsec == now_sec && tnsec <= now_rem)) {
             return IM_ETIMEDOUT;
         }
 
+        uint64_t sec_diff = (uint64_t)(tsec - now_sec);
+        int64_t nsec_diff = tnsec - now_rem;
+        if (nsec_diff < 0) { sec_diff -= 1ULL; nsec_diff += 1000000000LL; }
+
         uint32_t chunk_ms;
-        if ((uint64_t)sec_diff > (IM_MS_CHUNK_MAX / 1000ULL)) {
+        if (sec_diff > (IM_MS_CHUNK_MAX / 1000ULL)) {
             chunk_ms = (uint32_t)IM_MS_CHUNK_MAX;
         } else {
-            uint64_t total_ns = (uint64_t)sec_diff * 1000000000ULL + (uint64_t)nsec_diff;
+            uint64_t total_ns = sec_diff * 1000000000ULL + (uint64_t)nsec_diff;
             chunk_ms = im_ns_to_chunk_ms(total_ns);
         }
 
-        __atomic_store_n(&m->owner, 0u, __ATOMIC_RELAXED);
+        __atomic_store_n(&m->__owner, 0ULL, __ATOMIC_RELAXED);
 #ifdef IM_THREADING_TEST_HOOKS
         g_im_thread_hooks.cond_wait_calls++;
         g_im_thread_hooks.last_cond_wait_ms = chunk_ms;
@@ -657,18 +747,17 @@ int __libcpp_condvar_timedwait(__libcpp_condvar_t *cv, __libcpp_mutex_t *m, __li
             g_im_thread_hooks.fake_unix_ns += (int64_t)chunk_ms * 1000000LL;
             r = IM_WAIT_TIMEOUT;
         } else {
-            r = im_os_cond_wait_ms(&cv->cv, &m->srw, chunk_ms);
+            r = im_os_cond_wait_ms(&cv->__cv, &m->__srw, chunk_ms);
         }
 #else
-        int r = im_os_cond_wait_ms(&cv->cv, &m->srw, chunk_ms);
+        int r = im_os_cond_wait_ms(&cv->__cv, &m->__srw, chunk_ms);
 #endif
-        __atomic_store_n(&m->owner, self, __ATOMIC_RELAXED);
+        __atomic_store_n(&m->__owner, self, __ATOMIC_RELAXED);
 
         if (r == IM_WAIT_OK) return 0;
         if (r == IM_WAIT_TIMEOUT) {
-            /* If this was a finite intermediate chunk, re-check the absolute deadline before reporting ETIMEDOUT. */
-            if (chunk_ms == (uint32_t)IM_MS_CHUNK_MAX) continue;
-            return IM_ETIMEDOUT;
+            /* Always re-check the wall clock after a timeout (handles both multi-chunk waits and clock step-backs). */
+            continue;
         }
         return IM_EINVAL;
     }
@@ -676,7 +765,7 @@ int __libcpp_condvar_timedwait(__libcpp_condvar_t *cv, __libcpp_mutex_t *m, __li
 
 int __libcpp_condvar_destroy(__libcpp_condvar_t *cv) {
     if (!cv) return IM_EINVAL;
-    im_os_cond_destroy(&cv->cv);
+    im_os_cond_destroy(&cv->__cv);
     return 0;
 }
 
@@ -699,86 +788,60 @@ bool __libcpp_thread_isnull(const __libcpp_thread_t *t) {
 
 int __libcpp_thread_create(__libcpp_thread_t *t, void *(*func)(void *), void *arg) {
     if (!t || !func) return IM_EINVAL;
-#ifdef IM_THREADING_TEST_HOOKS
-    if (g_im_thread_hooks.fail_alloc) return IM_ENOMEM;
-#endif
-    im_thread_start *st = (im_thread_start *)im_alloc(sizeof(*st));
-    if (!st) return IM_ENOMEM;
-    st->fn = func;
-    st->arg = arg;
-#ifdef IM_THREADING_TEST_HOOKS
-    if (g_im_thread_hooks.fail_create) {
-        im_free(st);
-        return IM_EAGAIN;
-    }
-#endif
+    im_thread_box *box = (im_thread_box *)im_thr_alloc(sizeof(*box));
+    if (!box) return IM_ENOMEM;
+    box->os_handle = 0u;
+    box->unique_id = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
+    box->refs = 2u; /* 1 for caller's handle, 1 for worker thread */
+    box->fn = func;
+    box->arg = arg;
+
     uintptr_t h = 0u;
-    int err = im_os_thread_spawn(&h, st);
+    int err = im_os_thread_spawn(&h, box);
     if (err != 0) {
-        im_free(st);
+        im_thr_free(box);
         return err;
     }
-    *t = h;
+    box->os_handle = h;
+    *t = (uintptr_t)box;
     return 0;
 }
 
 __libcpp_thread_id __libcpp_thread_get_current_id(void) {
-    return im_os_current_tid();
+    return im_os_current_unique_id();
 }
 
 __libcpp_thread_id __libcpp_thread_get_id(const __libcpp_thread_t *t) {
-    if (!t || *t == 0u) return 0u;
-#ifdef IM_THREADING_TEST_HOOKS
-    if (g_im_thread_hooks.override_target_tid) return g_im_thread_hooks.fake_target_tid;
-#endif
-    return im_os_thread_tid(*t);
+    if (!t || *t == 0u) return 0ULL;
+    const im_thread_box *box = (const im_thread_box *)(*t);
+    return box->unique_id;
 }
 
 int __libcpp_thread_join(__libcpp_thread_t *t) {
     if (!t || *t == 0u) return IM_EINVAL;
-    uintptr_t h = *t;
-    uint32_t target_tid = __libcpp_thread_get_id(t);
-    uint32_t self_tid = im_os_current_tid();
-
-    if (target_tid != 0u && target_tid == self_tid) {
-        /* Distinguish an already-exited thread with a recycled Windows TID from a live self-join. */
-#ifdef IM_THREADING_TEST_HOOKS
-        int probe = g_im_thread_hooks.fail_wait ? IM_WAIT_ERROR : im_os_thread_wait(h, 0u);
-#else
-        int probe = im_os_thread_wait(h, 0u);
-#endif
-        if (probe == IM_WAIT_TIMEOUT) return IM_EDEADLK;
-        if (probe != IM_WAIT_OK) return IM_EINVAL;
-        /* Target already exited; fall through to close handle safely. */
-#ifdef IM_THREADING_TEST_HOOKS
-        if (g_im_thread_hooks.fail_close) return IM_EINVAL;
-#endif
-        if (!im_os_thread_close(h)) return IM_EINVAL;
-        *t = 0u;
-        return 0;
+    im_thread_box *box = (im_thread_box *)(*t);
+    if (box->unique_id == im_os_current_unique_id()) {
+        return IM_EDEADLK;
     }
-
-#ifdef IM_THREADING_TEST_HOOKS
-    int wr = g_im_thread_hooks.fail_wait ? IM_WAIT_ERROR : im_os_thread_wait(h, IM_WIN_INFINITE);
-#else
-    int wr = im_os_thread_wait(h, IM_WIN_INFINITE);
-#endif
-    if (wr != IM_WAIT_OK) return IM_EINVAL;
-#ifdef IM_THREADING_TEST_HOOKS
-    if (g_im_thread_hooks.fail_close) return IM_EINVAL;
-#endif
-    if (!im_os_thread_close(h)) return IM_EINVAL;
+    if (im_os_thread_wait(box->os_handle, IM_WIN_INFINITE) != IM_WAIT_OK) {
+        return IM_EINVAL;
+    }
+    if (!im_os_thread_close(box->os_handle)) {
+        return IM_EINVAL;
+    }
     *t = 0u;
+    im_thread_box_release(box);
     return 0;
 }
 
 int __libcpp_thread_detach(__libcpp_thread_t *t) {
     if (!t || *t == 0u) return IM_EINVAL;
-#ifdef IM_THREADING_TEST_HOOKS
-    if (g_im_thread_hooks.fail_close) return IM_EINVAL;
-#endif
-    if (!im_os_thread_close(*t)) return IM_EINVAL;
+    im_thread_box *box = (im_thread_box *)(*t);
+    if (!im_os_thread_close(box->os_handle)) {
+        return IM_EINVAL;
+    }
     *t = 0u;
+    im_thread_box_release(box);
     return 0;
 }
 

@@ -2474,7 +2474,7 @@ class CxxLibc(unittest.TestCase):
         self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
 
         # Verify build/cxx-libc-cache/.stamp.json hashes include/impossible/base.h and invalidates when header bytes change.
-        from tools import check_parts as check_parts_mod
+        import check_parts as check_parts_mod
         with tempfile.TemporaryDirectory() as td:
             scratch = Path(td)
             shutil.copytree(ROOT / "parts/cxx", scratch / "parts/cxx")
@@ -2751,9 +2751,13 @@ class CxxThreading(unittest.TestCase):
             shutil.copy2(ROOT / "parts/cxx/threading_abi.h", cfg / "threading_abi.h")
             shutil.copy2(rt / "libcxx/vendor/llvm/default_assertion_handler.in", cfg / "__assertion_handler")
 
-            # 1. Compile-only C++23 consumer using <mutex>, <thread>, <condition_variable> and hashing std::thread::id.
+            # 1. Compile-only C++23 consumer using <mutex>, <thread>, <condition_variable> with macro pollution guard.
             consumer = tmp / "public_headers.cpp"
             consumer.write_text(
+                "#define owner 1\n"
+                "#define srw 1\n"
+                "#define depth 1\n"
+                "#define cv 1\n"
                 "#include <mutex>\n"
                 "#include <thread>\n"
                 "#include <condition_variable>\n"
@@ -2841,7 +2845,7 @@ class CxxThreading(unittest.TestCase):
             # 3. Verify tier 0 is the lowest tier and removing a used import fails the import check.
             tiers_data = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))
             self.assertEqual(min(t["tier"] for t in tiers_data["tiers"]), 0)
-            import tools.check_imports as check_imports_mod
+            import check_imports as check_imports_mod
             stripped = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))
             stripped["tiers"][0]["functions"]["kernel32.dll"].remove("WakeConditionVariable")
             orig_tiers = check_imports_mod.TIERS
@@ -2856,7 +2860,7 @@ class CxxThreading(unittest.TestCase):
                 check_imports_mod.TIERS = orig_tiers
 
             # 4. Verify check_parts refuses #include <windows.h> in __external_threading and threading.c.
-            from tools import check_parts as check_parts_mod
+            import check_parts as check_parts_mod
             for target_rel in ("parts/cxx/__external_threading", "parts/cxx/threading.c"):
                 scratch = tmp / ("winh_" + Path(target_rel).name)
                 shutil.copytree(ROOT / "parts/cxx", scratch / "parts/cxx")
@@ -2924,23 +2928,32 @@ class CxxThreading(unittest.TestCase):
                 "    STARTUPINFOA si = {0}; si.cb = sizeof(si);\n"
                 "    si.dwFlags = STARTF_USESTDHANDLES;\n"
                 "    si.hStdInput = in_r; si.hStdOutput = out_w; si.hStdError = out_w;\n"
+                "    HANDLE job = CreateJobObjectA(NULL, NULL);\n"
+                "    if (job) {\n"
+                "        JOBOBJECT_EXTENDED_LIMIT_INFORMATION jeli = {0};\n"
+                "        jeli.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;\n"
+                "        SetInformationJobObject(job, JobObjectExtendedLimitInformation, &jeli, sizeof(jeli));\n"
+                "    }\n"
                 "    PROCESS_INFORMATION pi = {0};\n"
                 "    char cmd[1024]; snprintf(cmd, sizeof(cmd), \"\\\"%s\\\" --pause-handles\", argv[1]);\n"
-                "    if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) return 4;\n"
+                "    if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, NULL, NULL, &si, &pi)) return 4;\n"
+                "    if (job) AssignProcessToJobObject(job, pi.hProcess);\n"
+                "    ResumeThread(pi.hThread);\n"
                 "    CloseHandle(in_r); CloseHandle(out_w);\n"
                 "    DWORD before = 0, after = 0, wr = 0;\n"
                 "    if (!read_until(out_r, \"BEFORE\")) { TerminateProcess(pi.hProcess, 5); return 5; }\n"
                 "    if (!GetProcessHandleCount(pi.hProcess, &before)) { TerminateProcess(pi.hProcess, 6); return 6; }\n"
-                "    WriteFile(in_w, \"g\\n\", 2, &wr, NULL);\n"
+                "    WriteFile(in_w, \"g\", 1, &wr, NULL);\n"
                 "    if (!read_until(out_r, \"AFTER\")) { TerminateProcess(pi.hProcess, 7); return 7; }\n"
                 "    if (!GetProcessHandleCount(pi.hProcess, &after)) { TerminateProcess(pi.hProcess, 8); return 8; }\n"
-                "    WriteFile(in_w, \"g\\n\", 2, &wr, NULL);\n"
-                "    WaitForSingleObject(pi.hProcess, 30000);\n"
+                "    WriteFile(in_w, \"g\", 1, &wr, NULL);\n"
+                "    if (WaitForSingleObject(pi.hProcess, 30000) != WAIT_OBJECT_0) { TerminateProcess(pi.hProcess, 11); return 11; }\n"
                 "    DWORD ec = 99; GetExitCodeProcess(pi.hProcess, &ec);\n"
                 "    CloseHandle(pi.hThread); CloseHandle(pi.hProcess); CloseHandle(in_w); CloseHandle(out_r);\n"
+                "    if (job) CloseHandle(job);\n"
                 "    printf(\"handles before=%lu after=%lu exit=%lu\\n\", before, after, ec);\n"
                 "    if (ec != 0) return 9;\n"
-                "    if (after > before + 2) return 10;\n"
+                "    if (after != before) return 10;\n"
                 "    return 0;\n"
                 "}\n",
                 encoding="utf-8",
@@ -2976,7 +2989,7 @@ class CxxThreading(unittest.TestCase):
             mut_thr = tmp / "threading_mut.c"
             src_text = (ROOT / "parts/cxx/threading.c").read_text(encoding="utf-8")
             target = (
-                "    if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) != self) {\n"
+                "    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) != self) {\n"
                 "        return IM_EPERM;\n"
                 "    }"
             )

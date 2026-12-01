@@ -36,7 +36,6 @@
           "GetStdHandle",
           "GetSystemInfo",
           "GetSystemTimeAsFileTime",
-          "GetThreadId",
           "HeapAlloc",
           "HeapFree",
           "HeapReAlloc",

@@ -586,7 +586,8 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     if missing_thr:
         raise PartsError(f"parts/cxx/threading.c does not define required symbols: {', '.join(missing_thr)}")
     tiers_data = json.loads((root / "abi/tiers.json").read_text(encoding="utf-8")) if (root / "abi/tiers.json").is_file() else {"tiers": []}
-    tier0_k32 = set(tiers_data["tiers"][0]["functions"].get("kernel32.dll", [])) if tiers_data.get("tiers") else set()
+    tier0_entry = next((t for t in tiers_data.get("tiers", []) if t.get("tier") == 0), None)
+    tier0_k32 = set(tier0_entry["functions"].get("kernel32.dll", [])) if tier0_entry else set()
     thr_allowed = CXX_LIBC_ALLOWED_UNDEFS | {f"__imp_{fn}" for fn in tier0_k32}
     bad_thr_undefs = sorted(thr_undef - thr_allowed)
     if bad_thr_undefs:
