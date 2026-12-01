@@ -2479,6 +2479,7 @@ class CxxLibc(unittest.TestCase):
             scratch = Path(td)
             shutil.copytree(ROOT / "parts/cxx", scratch / "parts/cxx")
             shutil.copytree(ROOT / "include/impossible", scratch / "include/impossible")
+            shutil.copytree(ROOT / "abi", scratch / "abi")
             shutil.copy2(ROOT / "toolchain.json", scratch / "toolchain.json")
             rt_cache = ROOT / "build/cxx-needs-cache"
             self.assertTrue(rt_cache.is_dir(), "expected build/cxx-needs-cache populated by check_parts.py")
@@ -2709,6 +2710,314 @@ class CxxLibc(unittest.TestCase):
             if self._can_run_win_exe():
                 run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
                 self.assertEqual(run.returncode, 0, f"io_test.exe failed with code {run.returncode}")
+
+
+class CxxThreading(unittest.TestCase):
+    """External threading primitives for libc++ (D09 T01 §4): Tier 0, ABI, stress, handles, TSan."""
+
+    @staticmethod
+    def _ensure_archives():
+        thr_a = BUILD / "libImpossibleCxxThreading.a"
+        libc_a = BUILD / "libImpossibleCxxLibc.a"
+        sdk_a = BUILD / "libImpossibleSDK.a"
+        if not (thr_a.is_file() and libc_a.is_file() and sdk_a.is_file()):
+            cmake = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "cmake")) / (
+                next(p["probe"] for p in bootstrap.components() if p["name"] == "cmake"))
+            ninja = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "ninja")) / (
+                next(p["probe"] for p in bootstrap.components() if p["name"] == "ninja"))
+            llvm_home = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw"))
+            subprocess.run([str(cmake), "-S", str(ROOT), "-B", str(BUILD), "-G", "Ninja",
+                            f"-DCMAKE_MAKE_PROGRAM={ninja}",
+                            f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
+                            f"-DIMPOSSIBLE_LLVM={llvm_home}",
+                            f"-DPython3_EXECUTABLE={sys.executable}",
+                            "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True, timeout=120)
+            subprocess.run([str(cmake), "--build", str(BUILD), "--target",
+                            "ImpossibleCxxThreading", "ImpossibleCxxLibc", "ImpossibleSDK"],
+                           check=True, capture_output=True, timeout=120)
+        return thr_a, libc_a, sdk_a
+
+    def test_cxx_threading_public_headers_and_28_symbol_abi_link(self):
+        thr_a, libc_a, sdk_a = self._ensure_archives()
+        cxx = LLVM / f"x86_64-w64-mingw32-clang++{EXE}"
+        rt = ROOT / "build/llvm-runtimes"
+        self.assertTrue(rt.is_dir(), f"missing pinned runtime sources at {rt}")
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            cfg = tmp / "cfg"
+            cfg.mkdir()
+            shutil.copy2(ROOT / "parts/cxx/config/__config_site", cfg / "__config_site")
+            shutil.copy2(ROOT / "parts/cxx/__external_threading", cfg / "__external_threading")
+            shutil.copy2(ROOT / "parts/cxx/threading_abi.h", cfg / "threading_abi.h")
+            shutil.copy2(rt / "libcxx/vendor/llvm/default_assertion_handler.in", cfg / "__assertion_handler")
+
+            # 1. Compile-only C++23 consumer using <mutex>, <thread>, <condition_variable> and hashing std::thread::id.
+            consumer = tmp / "public_headers.cpp"
+            consumer.write_text(
+                "#include <mutex>\n"
+                "#include <thread>\n"
+                "#include <condition_variable>\n"
+                "#include <functional>\n"
+                "static std::mutex g_m;\n"
+                "static std::condition_variable g_cv;\n"
+                "size_t probe_public_headers() {\n"
+                "    std::recursive_mutex rm;\n"
+                "    std::thread t;\n"
+                "    std::thread::id id1 = t.get_id();\n"
+                "    std::thread::id id2 = std::this_thread::get_id();\n"
+                "    bool eq = (id1 == id2);\n"
+                "    bool lt = (id1 < id2);\n"
+                "    size_t h = std::hash<std::thread::id>{}(id2);\n"
+                "    (void)g_m; (void)g_cv; (void)rm;\n"
+                "    return h + (eq ? 1u : 0u) + (lt ? 2u : 0u);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            comp = subprocess.run(
+                [str(cxx), "-std=c++23", "-O2", "-nostdinc++", "-fno-stack-protector", "-femulated-tls",
+                 "-D_CRTIMP=", "-D_SECIMP=",
+                 f"-I{cfg}", f"-I{ROOT / 'parts/cxx'}", f"-I{rt / 'libcxx/include'}",
+                 "-c", str(consumer), "-o", str(tmp / "public_headers.o")],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+
+            # 2. C++23 -nostdlib link probe referencing all 27 __libcpp_* functions + __libcpp_thread_sleep_for.
+            abi_probe = tmp / "abi_probe.cpp"
+            abi_probe.write_text(
+                "#include <impossible/base.h>\n"
+                "#include <__external_threading>\n"
+                "void * volatile im_thr_refs[] = {\n"
+                "    (void *)&std::__libcpp_recursive_mutex_init,\n"
+                "    (void *)&std::__libcpp_recursive_mutex_lock,\n"
+                "    (void *)&std::__libcpp_recursive_mutex_trylock,\n"
+                "    (void *)&std::__libcpp_recursive_mutex_unlock,\n"
+                "    (void *)&std::__libcpp_recursive_mutex_destroy,\n"
+                "    (void *)&std::__libcpp_mutex_lock,\n"
+                "    (void *)&std::__libcpp_mutex_trylock,\n"
+                "    (void *)&std::__libcpp_mutex_unlock,\n"
+                "    (void *)&std::__libcpp_mutex_destroy,\n"
+                "    (void *)&std::__libcpp_condvar_signal,\n"
+                "    (void *)&std::__libcpp_condvar_broadcast,\n"
+                "    (void *)&std::__libcpp_condvar_wait,\n"
+                "    (void *)&std::__libcpp_condvar_timedwait,\n"
+                "    (void *)&std::__libcpp_condvar_destroy,\n"
+                "    (void *)&std::__libcpp_execute_once,\n"
+                "    (void *)&std::__libcpp_thread_id_equal,\n"
+                "    (void *)&std::__libcpp_thread_id_less,\n"
+                "    (void *)&std::__libcpp_thread_isnull,\n"
+                "    (void *)&std::__libcpp_thread_create,\n"
+                "    (void *)&std::__libcpp_thread_get_current_id,\n"
+                "    (void *)&std::__libcpp_thread_get_id,\n"
+                "    (void *)&std::__libcpp_thread_join,\n"
+                "    (void *)&std::__libcpp_thread_detach,\n"
+                "    (void *)&std::__libcpp_thread_yield,\n"
+                "    (void *)&std::__libcpp_tls_create,\n"
+                "    (void *)&std::__libcpp_tls_get,\n"
+                "    (void *)&std::__libcpp_tls_set,\n"
+                "};\n"
+                "extern \"C\" int im_main(void) {\n"
+                "    std::__libcpp_thread_sleep_for(std::chrono::nanoseconds(0));\n"
+                "    return im_thr_refs[0] != nullptr ? 0 : 1;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            exe = tmp / "abi_probe.exe"
+            link = subprocess.run(
+                [str(cxx), "-std=c++23", "-O2", "-nostdinc++", "-fno-exceptions", "-fno-rtti",
+                 "-fno-stack-protector", "-D_CRTIMP=", "-D_SECIMP=",
+                 f"-I{ROOT / 'include'}", f"-I{cfg}", f"-I{ROOT / 'parts/cxx'}", f"-I{rt / 'libcxx/include'}",
+                 str(abi_probe), str(thr_a), str(libc_a), str(sdk_a), "-lkernel32",
+                 "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
+                 "-Wl,--gc-sections", "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va",
+                 "-o", str(exe)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(link.returncode, 0, link.stderr)
+            imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
+
+            # 3. Verify tier 0 is the lowest tier and removing a used import fails the import check.
+            tiers_data = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))
+            self.assertEqual(min(t["tier"] for t in tiers_data["tiers"]), 0)
+            import tools.check_imports as check_imports_mod
+            stripped = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))
+            stripped["tiers"][0]["functions"]["kernel32.dll"].remove("WakeConditionVariable")
+            orig_tiers = check_imports_mod.TIERS
+            scratch_tiers = tmp / "tiers.json"
+            scratch_tiers.write_text(json.dumps(stripped), encoding="utf-8")
+            try:
+                check_imports_mod.TIERS = scratch_tiers
+                bad = check_imports_mod.problems(exe.read_bytes(), 0)
+                self.assertTrue(any("WakeConditionVariable" in str(item) for item in bad),
+                                f"expected WakeConditionVariable to be flagged when omitted from tier 0, got {bad}")
+            finally:
+                check_imports_mod.TIERS = orig_tiers
+
+            # 4. Verify check_parts refuses #include <windows.h> in __external_threading and threading.c.
+            from tools import check_parts as check_parts_mod
+            for target_rel in ("parts/cxx/__external_threading", "parts/cxx/threading.c"):
+                scratch = tmp / ("winh_" + Path(target_rel).name)
+                shutil.copytree(ROOT / "parts/cxx", scratch / "parts/cxx")
+                shutil.copytree(ROOT / "include/impossible", scratch / "include/impossible")
+                shutil.copytree(ROOT / "abi", scratch / "abi")
+                shutil.copy2(ROOT / "toolchain.json", scratch / "toolchain.json")
+                bad_file = scratch / target_rel
+                bad_file.write_text("#include <windows.h>\n" + bad_file.read_text(encoding="utf-8"), encoding="utf-8")
+                with self.assertRaises(check_parts_mod.PartsError) as ctx:
+                    check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+                self.assertIn("Windows header is forbidden", str(ctx.exception))
+
+    def test_cxx_threading_windows_stress_handles_and_foreign_unlock_mutation(self):
+        thr_a, libc_a, sdk_a = self._ensure_archives()
+        cc = LLVM / f"x86_64-w64-mingw32-clang{EXE}"
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            exe = tmp / "threading_test.exe"
+            link = subprocess.run(
+                [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
+                 "-Wall", "-Wextra", "-Werror",
+                 f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}",
+                 str(ROOT / "tests/fixtures/cxx_threading_test.c"),
+                 str(thr_a), str(libc_a), str(sdk_a), "-lkernel32",
+                 "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
+                 "-Wl,--gc-sections", "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va",
+                 "-o", str(exe)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(link.returncode, 0, link.stderr)
+            imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
+                                 capture_output=True, text=True, timeout=60)
+            self.assertEqual(imp.returncode, 0, imp.stderr + imp.stdout)
+
+            if not CxxLibc._can_run_win_exe():
+                return
+
+            # 1. Run full Tier 0 Windows stress suite (8x100,000 handoff, broadcast, foreign unlock, recursive, once, self-join, TLS, 1000 cycles).
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=180)
+            self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+            self.assertIn("threading_test: OK", run.stdout)
+
+            # 2. Parent handle-count observer measuring live child before and after 1,000 create+join cycles.
+            obs_c = tmp / "handle_observer.c"
+            obs_c.write_text(
+                "#include <windows.h>\n"
+                "#include <stdio.h>\n"
+                "#include <string.h>\n"
+                "static int read_until(HANDLE h, const char *needle) {\n"
+                "    char buf[512]; size_t n = 0; DWORD got = 0;\n"
+                "    while (n + 1 < sizeof(buf)) {\n"
+                "        if (!ReadFile(h, buf + n, 1, &got, NULL) || got == 0) return 0;\n"
+                "        n++; buf[n] = 0;\n"
+                "        if (strstr(buf, needle)) return 1;\n"
+                "    }\n"
+                "    return 0;\n"
+                "}\n"
+                "int main(int argc, char **argv) {\n"
+                "    if (argc < 2) return 2;\n"
+                "    SECURITY_ATTRIBUTES sa = { sizeof(sa), NULL, TRUE };\n"
+                "    HANDLE in_r, in_w, out_r, out_w;\n"
+                "    if (!CreatePipe(&in_r, &in_w, &sa, 0) || !CreatePipe(&out_r, &out_w, &sa, 0)) return 3;\n"
+                "    SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0);\n"
+                "    SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);\n"
+                "    STARTUPINFOA si = {0}; si.cb = sizeof(si);\n"
+                "    si.dwFlags = STARTF_USESTDHANDLES;\n"
+                "    si.hStdInput = in_r; si.hStdOutput = out_w; si.hStdError = out_w;\n"
+                "    PROCESS_INFORMATION pi = {0};\n"
+                "    char cmd[1024]; snprintf(cmd, sizeof(cmd), \"\\\"%s\\\" --pause-handles\", argv[1]);\n"
+                "    if (!CreateProcessA(NULL, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) return 4;\n"
+                "    CloseHandle(in_r); CloseHandle(out_w);\n"
+                "    DWORD before = 0, after = 0, wr = 0;\n"
+                "    if (!read_until(out_r, \"BEFORE\")) { TerminateProcess(pi.hProcess, 5); return 5; }\n"
+                "    if (!GetProcessHandleCount(pi.hProcess, &before)) { TerminateProcess(pi.hProcess, 6); return 6; }\n"
+                "    WriteFile(in_w, \"g\\n\", 2, &wr, NULL);\n"
+                "    if (!read_until(out_r, \"AFTER\")) { TerminateProcess(pi.hProcess, 7); return 7; }\n"
+                "    if (!GetProcessHandleCount(pi.hProcess, &after)) { TerminateProcess(pi.hProcess, 8); return 8; }\n"
+                "    WriteFile(in_w, \"g\\n\", 2, &wr, NULL);\n"
+                "    WaitForSingleObject(pi.hProcess, 30000);\n"
+                "    DWORD ec = 99; GetExitCodeProcess(pi.hProcess, &ec);\n"
+                "    CloseHandle(pi.hThread); CloseHandle(pi.hProcess); CloseHandle(in_w); CloseHandle(out_r);\n"
+                "    printf(\"handles before=%lu after=%lu exit=%lu\\n\", before, after, ec);\n"
+                "    if (ec != 0) return 9;\n"
+                "    if (after > before + 2) return 10;\n"
+                "    return 0;\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            obs_exe = tmp / "handle_observer.exe"
+            obs_comp = subprocess.run([str(cc), "-std=c23", "-O2", str(obs_c), "-o", str(obs_exe)],
+                                      capture_output=True, text=True, timeout=60)
+            self.assertEqual(obs_comp.returncode, 0, obs_comp.stderr)
+            child_arg = str(exe)
+            if os.name != "nt":
+                child_arg = subprocess.run(["wslpath", "-w", str(exe)], capture_output=True, text=True, check=True, timeout=15).stdout.strip()
+            obs_run = subprocess.run([str(obs_exe), child_arg], capture_output=True, text=True, timeout=120)
+            self.assertEqual(obs_run.returncode, 0, obs_run.stderr + obs_run.stdout)
+
+            # 3. Failure-injection and deadline-chunking contracts (-DIM_THREADING_TEST_HOOKS).
+            inj_exe = tmp / "threading_inj.exe"
+            inj_link = subprocess.run(
+                [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
+                 "-Wall", "-Wextra", "-Werror", "-DIM_THREADING_TEST_HOOKS",
+                 f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}",
+                 str(ROOT / "tests/fixtures/cxx_threading_test.c"),
+                 str(ROOT / "parts/cxx/threading.c"),
+                 str(libc_a), str(sdk_a), "-lkernel32",
+                 "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
+                 "-o", str(inj_exe)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(inj_link.returncode, 0, inj_link.stderr)
+            inj_run = subprocess.run([str(inj_exe)], capture_output=True, text=True, timeout=180)
+            self.assertEqual(inj_run.returncode, 0, inj_run.stderr + inj_run.stdout)
+
+            # 4. Negative §4 checkpoint mutation: releasing an unowned mutex must fail the thread test.
+            mut_thr = tmp / "threading_mut.c"
+            src_text = (ROOT / "parts/cxx/threading.c").read_text(encoding="utf-8")
+            target = (
+                "    if (__atomic_load_n(&m->owner, __ATOMIC_RELAXED) != self) {\n"
+                "        return IM_EPERM;\n"
+                "    }"
+            )
+            self.assertIn(target, src_text)
+            mut_thr.write_text(src_text.replace(target, "    (void)self;", 1), encoding="utf-8")
+            mut_exe = tmp / "threading_mut.exe"
+            mut_link = subprocess.run(
+                [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
+                 f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}",
+                 str(ROOT / "tests/fixtures/cxx_threading_test.c"),
+                 str(mut_thr),
+                 str(libc_a), str(sdk_a), "-lkernel32",
+                 "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
+                 "-o", str(mut_exe)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(mut_link.returncode, 0, mut_link.stderr)
+            mut_run = subprocess.run([str(mut_exe)], capture_output=True, text=True, timeout=60)
+            self.assertNotEqual(mut_run.returncode, 0, f"unowned-unlock mutation unexpectedly passed: {mut_run.stdout}")
+
+    def test_cxx_threading_tsan(self):
+        if not sys.platform.startswith("linux"):
+            self.skipTest("Linux TSan test runs on WSL/Linux (wired into tools/prove.py)")
+        clang = shutil.which("clang")
+        self.assertIsNotNone(clang, "clang with ThreadSanitizer is required on Linux/WSL")
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / "threading_tsan"
+            comp = subprocess.run(
+                [clang, "-std=gnu23", "-O1", "-g", "-fsanitize=thread", "-pthread",
+                 "-Wall", "-Wextra", "-Werror", "-DIM_THREADING_TEST_HOOKS",
+                 f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}",
+                 str(ROOT / "tests/fixtures/cxx_threading_test.c"),
+                 str(ROOT / "parts/cxx/threading.c"),
+                 "-o", str(exe)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(run.returncode, 0, run.stderr + run.stdout)
+            self.assertIn("threading_test: OK", run.stdout)
+            self.assertNotIn("ThreadSanitizer", run.stderr)
 
 
 if __name__ == "__main__":

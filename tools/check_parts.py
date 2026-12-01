@@ -446,18 +446,24 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         if not isinstance(comps.get(req), list) or not comps[req]:
             raise PartsError(f"{spec_path}: missing non-empty component {req!r}")
 
-    # Enforce zero <windows.h> in parts/cxx/libc/.
+    # Enforce zero <windows.h> anywhere under parts/cxx/ (including extensionless __external_threading and __config_site).
+    cxx_dir = root / "parts/cxx"
     libc_dir = root / "parts/cxx/libc"
     libc_files = sorted(libc_dir.glob("*.c"))
     if not libc_files:
         raise PartsError(f"no C sources in {libc_dir}")
-    for fp in sorted(libc_dir.rglob("*")):
-        if fp.is_file() and fp.suffix in (".c", ".h"):
+    for fp in sorted(cxx_dir.rglob("*")):
+        if fp.is_file() and (fp.suffix in (".c", ".h", ".cpp", ".hpp") or fp.name in ("__external_threading", "__config_site")):
             text = strip_comments_preserve_lines(fp.read_text(encoding="utf-8"))
             if re.search(r"^\s*#\s*include\s*[<\"](?:windows|winbase|windef)\.h[>\"]", text, re.M | re.I):
-                raise PartsError(f"{fp.relative_to(root).as_posix()}: Windows header is forbidden in parts/cxx/libc/")
+                raise PartsError(f"{fp.relative_to(root).as_posix()}: Windows header is forbidden in parts/cxx/")
 
     cc, cxx, nm, rt = _llvm_tools_for_cxx(root)
+
+    ext_thr_path = root / "parts/cxx/__external_threading"
+    thr_abi_path = root / "parts/cxx/threading_abi.h"
+    if not ext_thr_path.is_file() or not thr_abi_path.is_file():
+        raise PartsError("missing parts/cxx/__external_threading or parts/cxx/threading_abi.h")
 
     if cxx_objects_dir is not None:
         obj_dir = Path(cxx_objects_dir)
@@ -469,12 +475,14 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         cfg_dir = cache_dir / "cfg"
         cfg_dir.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / "parts/cxx/config/__config_site", cfg_dir / "__config_site")
-        shutil.copy2(root / "parts/cxx/config/__external_threading", cfg_dir / "__external_threading")
+        shutil.copy2(ext_thr_path, cfg_dir / "__external_threading")
+        shutil.copy2(thr_abi_path, cfg_dir / "threading_abi.h")
         shutil.copy2(rt / "libcxx/vendor/llvm/default_assertion_handler.in", cfg_dir / "__assertion_handler")
 
         common_cxx = [
             *spec["common_cxx_flags"],
             f"-I{cfg_dir}",
+            f"-I{cxx_dir}",
             f"-I{rt / 'libcxx/include'}",
             f"-I{rt / 'libcxxabi/include'}",
             f"-I{rt / 'libunwind/include'}",
@@ -503,7 +511,8 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         stamp = {
             "spec": hashlib.sha256(spec_path.read_bytes()).hexdigest(),
             "cfg_site": hashlib.sha256((root / "parts/cxx/config/__config_site").read_bytes()).hexdigest(),
-            "ext_thr": hashlib.sha256((root / "parts/cxx/config/__external_threading").read_bytes()).hexdigest(),
+            "ext_thr": hashlib.sha256(ext_thr_path.read_bytes()).hexdigest(),
+            "thr_abi": hashlib.sha256(thr_abi_path.read_bytes()).hexdigest(),
             "rt_dir": str(rt),
             "rt_tree_sha256": bootstrap.tree_sha256(rt),
             "compiler": str(cxx),
@@ -551,6 +560,37 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     bad_undefs = sorted(libc_undef - CXX_LIBC_ALLOWED_UNDEFS)
     if bad_undefs:
         raise PartsError(f"parts/cxx/libc/ has forbidden undefined symbols: {', '.join(bad_undefs)}")
+
+    # Verify parts/cxx/threading.c defines every section-4 symbol in needs.txt with only Tier 0 imports.
+    thr_src = root / "parts/cxx/threading.c"
+    if not thr_src.is_file():
+        raise PartsError(f"missing {thr_src}")
+    thr_want = {sym for prov, sym in entries if prov == "section-4"}
+    thr_cache = root / "build/cxx-threading-cache"
+    thr_flags = ["-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
+                 "-Wall", "-Wextra", "-Werror", f"-I{root / 'include'}", f"-I{cxx_dir}"]
+    thr_stamp = {
+        "threading.c": hashlib.sha256(thr_src.read_bytes()).hexdigest(),
+        "threading_abi.h": hashlib.sha256(thr_abi_path.read_bytes()).hexdigest(),
+        "compiler": str(cc),
+        "cc_sha256": _file_sha256(cc),
+    }
+    if inc_dir.is_dir():
+        for hdr in sorted(inc_dir.rglob("*.h")):
+            if hdr.is_file():
+                thr_stamp[hdr.relative_to(root).as_posix()] = hashlib.sha256(hdr.read_bytes()).hexdigest()
+    thr_objs = _compile_cached([(cc, thr_src, thr_cache / "threading.o", thr_flags)], thr_cache, thr_stamp)
+    thr_def = _nm_symbols(nm, thr_objs, ["-g", "--defined-only"])
+    thr_undef = _nm_symbols(nm, thr_objs, "-u") - thr_def
+    missing_thr = sorted(thr_want - thr_def)
+    if missing_thr:
+        raise PartsError(f"parts/cxx/threading.c does not define required symbols: {', '.join(missing_thr)}")
+    tiers_data = json.loads((root / "abi/tiers.json").read_text(encoding="utf-8")) if (root / "abi/tiers.json").is_file() else {"tiers": []}
+    tier0_k32 = set(tiers_data["tiers"][0]["functions"].get("kernel32.dll", [])) if tiers_data.get("tiers") else set()
+    thr_allowed = CXX_LIBC_ALLOWED_UNDEFS | {f"__imp_{fn}" for fn in tier0_k32}
+    bad_thr_undefs = sorted(thr_undef - thr_allowed)
+    if bad_thr_undefs:
+        raise PartsError(f"parts/cxx/threading.c has forbidden undefined symbols: {', '.join(bad_thr_undefs)}")
 
 
 def main(argv=None):

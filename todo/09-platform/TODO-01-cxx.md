@@ -135,12 +135,12 @@ libc++'s external threading API (`_LIBCPP_HAS_THREAD_API_EXTERNAL`) asks for mut
 1. Write `parts/cxx/threading.c` and `parts/cxx/__external_threading` with the first item. Done when: the first item below passes.
 2. Cover it in `tests/test_parts.py` and a native build under a thread checker. Done when: the checks fail on a planted fault.
 
-- [ ] Add the functions needed (condition variables, one-time initialisation, thread-local keys, thread exit) to tier 0 in `abi/tiers.json` with what Impossible OS must give. Done when: `tools/check_imports.py --tier 0` accepts a program using them and a lower tier does not exist. Cheaper substitute: a new tier.
-- [ ] Implement mutex, recursive mutex, condition variable and once in `parts/cxx/threading.c` over those functions. Done when: eight threads doing 100,000 lock and notify rounds give the counted total with no lost wake-up. Cheaper substitute: spin loops.
-- [ ] Implement thread create, join, detach, yield and sleep in `parts/cxx/threading.c`. Done when: 1,000 create and join cycles leave no handle and a detached thread's result is not read after exit. Cheaper substitute: one thread.
-- [ ] Declare the API in `parts/cxx/__external_threading` and include no Windows header. Done when: `tools/check_parts.py` finds no `<windows.h>` in the part and `std::mutex`, `std::thread` and `std::condition_variable` compile. Cheaper substitute: libc++'s Win32 backend.
-- [ ] Run the primitives under a thread checker in `tests/test_parts.py`. Done when: a native build with thread checking finds nothing in 60 seconds. Cheaper substitute: one run.
-- [ ] Commit: `cxx: thread primitives for libc++`
+- [x] Add the functions needed (condition variables, one-time initialisation, thread-local keys, thread exit) to tier 0 in `abi/tiers.json` with what Impossible OS must give. Done when: `tools/check_imports.py --tier 0` accepts a program using them and a lower tier does not exist. Cheaper substitute: a new tier.
+- [x] Implement mutex, recursive mutex, condition variable and once in `parts/cxx/threading.c` over those functions. Done when: eight threads doing 100,000 lock and notify rounds give the counted total with no lost wake-up. Cheaper substitute: spin loops.
+- [x] Implement thread create, join, detach, yield and sleep in `parts/cxx/threading.c`. Done when: 1,000 create and join cycles leave no handle and a detached thread's result is not read after exit. Cheaper substitute: one thread.
+- [x] Declare the API in `parts/cxx/__external_threading` and include no Windows header. Done when: `tools/check_parts.py` finds no `<windows.h>` in the part and `std::mutex`, `std::thread` and `std::condition_variable` compile. Cheaper substitute: libc++'s Win32 backend.
+- [x] Run the primitives under a thread checker in `tests/test_parts.py`. Done when: a native build with thread checking finds nothing in 60 seconds. Cheaper substitute: one run.
+- [x] Commit: `cxx: thread primitives for libc++`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the thread test fails when `parts/cxx/threading.c` releases a mutex it does not hold.
 

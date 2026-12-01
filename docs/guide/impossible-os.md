@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=5 sources=docs/specs/2026-11-23-interface-and-apps-design.md,abi/tiers.json reviewed=2026-11-25 -->
+<!-- page: group="Guide" order=5 sources=docs/specs/2026-11-23-interface-and-apps-design.md,abi/tiers.json reviewed=2026-12-01 -->
 # With Impossible OS
 
 How do the two projects fit together? The SDK keeps the list of functions, the controls and the shared parts; [Impossible OS](https://impossibleos.co/) builds every function on that list and imports programs at a pinned commit.
@@ -26,4 +26,4 @@ Functions need no declaration: they are measured from the finished program. What
 
 ## How does a new function get on the list?
 
-On purpose, as a change to `abi/tiers.json` in the SDK, because someone then has to build it in the operating system. The design is in [the specification](../specs/2026-11-23-interface-and-apps-design.md).
+On purpose, as a change to `abi/tiers.json` in the SDK, because someone then has to build it in the operating system. Tier 0 includes the thread, SRW lock, condition variable, one-time initialisation and FLS key calls (`FlsAlloc`, `FlsGetValue`, `FlsSetValue`, `GetCurrentThreadId`, `GetThreadId`, `InitOnceExecuteOnce`, `SleepConditionVariableSRW`, `SwitchToThread`, `TryAcquireSRWLockExclusive`, `WakeAllConditionVariable`, `WakeConditionVariable`) that the C++ runtime needs on top of the console base. The design is in [the specification](../specs/2026-11-23-interface-and-apps-design.md).

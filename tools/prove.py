@@ -42,8 +42,10 @@ def main():
     commit = committed(folder)
     builder = [str(SDK / "tools/build.py")] if folder == SDK else [str(SDK / "tools/app_build.py"), str(folder)]
     subprocess.run([sys.executable, *builder, "--no-test"], check=True, timeout=1800)
-    if folder == SDK:  # what needs the pinned compiler runs where it is
-        subprocess.run([sys.executable, "-m", "unittest", "tests.test_ui.Portable", "tests.test_parts.PortableParts"],
+    if folder == SDK:  # what needs the pinned compiler or Linux TSan runs where it is
+        subprocess.run([sys.executable, "-m", "unittest",
+                        "tests.test_ui.Portable", "tests.test_parts.PortableParts",
+                        "tests.test_parts.CxxThreading.test_cxx_threading_tsan"],
                        cwd=SDK, check=True, timeout=600)
     sdk = SDK if folder == SDK else app_build.sdk_at(app_build.pinned(folder))  # what the program was built with
     env = {**os.environ, "IMPOSSIBLE_BUILD": there(folder / "build/linux"), "IMPOSSIBLE_SDK_DIR": there(sdk),

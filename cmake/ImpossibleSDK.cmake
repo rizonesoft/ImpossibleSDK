@@ -72,6 +72,14 @@ if(NOT TARGET ImpossibleCxxLibc)
     target_compile_options(ImpossibleCxxLibc PRIVATE -fno-builtin)
 endif()
 
+if(NOT TARGET ImpossibleCxxThreading)
+    add_library(ImpossibleCxxThreading STATIC
+        "${IMPOSSIBLE_SDK_DIR}/parts/cxx/threading.c")
+    target_include_directories(ImpossibleCxxThreading PUBLIC "${IMPOSSIBLE_SDK_DIR}/include" "${IMPOSSIBLE_SDK_DIR}/parts/cxx")
+    _impossible_compile(ImpossibleCxxThreading)
+    target_compile_options(ImpossibleCxxThreading PRIVATE -fno-builtin)
+endif()
+
 if(NOT TARGET ImpossibleUI)
     file(GLOB _ui CONFIGURE_DEPENDS "${IMPOSSIBLE_SDK_DIR}/ui/*.c")
     add_library(ImpossibleUI STATIC ${_ui})
