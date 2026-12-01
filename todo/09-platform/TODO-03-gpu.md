@@ -64,11 +64,11 @@ A new tier after Desktop that lists the Direct3D 11 and DXGI calls allowed. The 
 1. Add the tier to `abi/tiers.json` with empty `functions`, `resolved` and `methods` kinds. Done when: `tools/tiers.py` reads it. **Corrected 2026-12-01:** §1 populates Tier 6's `functions` (`kernel32.dll`: `GetProcAddress`, `LoadLibraryW`) and `resolved` (`d3d11.dll`: `D3D11CreateDevice`, `dxgi.dll`: `CreateDXGIFactory1`) while leaving `methods` empty for §2; any additional workload-derived resolved entry points and methods belong to §2.
 2. Fill the kinds in §2. Done when: the first sample's calls are all listed. **Corrected 2026-12-01:** §2 fills `methods` (and any extra workload-derived entry points) from Recto and the layered canvas sample.
 
-- [ ] Add a tier named GPU after Desktop in `abi/tiers.json`. Done when: `tools/check_imports.py --tier` accepts its number and the tiers before it still pass unchanged. Cheaper substitute: adding the calls to Desktop.
-- [ ] List `LoadLibraryW` and `GetProcAddress` as the tier's `functions`, and `D3D11CreateDevice`, `CreateDXGIFactory1` and the other entry points in `resolved`. Done when: `tools/tiers.py` reports each under its kind and DLL. Cheaper substitute: importing `d3d11.dll`.
-- [ ] State in the tier's `about` that programs never import `d3d11.dll` or `dxgi.dll` and that every GPU feature has a CPU path. Done when: `tools/site/build.py` shows the text. Cheaper substitute: a comment.
-- [ ] Test that a program importing `d3d11.dll` fails at every tier in `tests/test_seed.py`. Done when: the diagnostic names the DLL and the tier. Cheaper substitute: reading the table.
-- [ ] Commit: `abi: the GPU tier`
+- [x] Add a tier named GPU after Desktop in `abi/tiers.json`. Done when: `tools/check_imports.py --tier` accepts its number and the tiers before it still pass unchanged. Cheaper substitute: adding the calls to Desktop.
+- [x] List `LoadLibraryW` and `GetProcAddress` as the tier's `functions`, and `D3D11CreateDevice`, `CreateDXGIFactory1` and the other entry points in `resolved`. Done when: `tools/tiers.py` reports each under its kind and DLL. Cheaper substitute: importing `d3d11.dll`.
+- [x] State in the tier's `about` that programs never import `d3d11.dll` or `dxgi.dll` and that every GPU feature has a CPU path. Done when: `tools/site/build.py` shows the text. Cheaper substitute: a comment.
+- [x] Test that a program importing `d3d11.dll` fails at every tier in `tests/test_seed.py`. Done when: the diagnostic names the DLL and the tier. Cheaper substitute: reading the table.
+- [x] Commit: `abi: the GPU tier`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the import test fails when `d3d11.dll` is added to the tier's `functions`.
 

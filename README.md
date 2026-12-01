@@ -140,6 +140,7 @@ A program names the highest tier it needs; each tier includes the ones before it
 | 3 | Media | Sound out and in |
 | 4 | Network | Sockets, secure random numbers, protected passwords |
 | 5 | Desktop | Seeing and driving other windows, and devices |
+| 6 | GPU | Direct3D 11 and DXGI loaded at run time, with a CPU path |
 
 <!-- /site:tiers -->
 

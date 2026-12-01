@@ -12,6 +12,7 @@
     "Clipboard, drag and drop, file watching, starting programs",
     "Sound out and in",
     "Sockets, secure random numbers, protected passwords",
-    "Seeing and driving other windows, and devices"
+    "Seeing and driving other windows, and devices",
+    "Direct3D 11 and DXGI loaded at run time, with a CPU path"
   ]
 }

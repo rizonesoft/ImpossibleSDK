@@ -1188,6 +1188,95 @@ class TiersReader(unittest.TestCase):
             self.assertNotEqual(rc_r, 0, "modifying tools/tiers.py must rerun check_imports.py on incremental build")
             self.assertIn("is not in tier 0", or_s + er_s)
 
+    @staticmethod
+    def _synthetic_pe_with_import(dll_name, fn_name):
+        """Build a minimal valid PE64 image importing a single (dll_name, fn_name) pair."""
+        pe_off = 0x80
+        raw_off = 0x200
+        rva_base = 0x1000
+        buf = bytearray(raw_off + 0x1000)
+        buf[0:2] = b"MZ"
+        struct.pack_into("<I", buf, 0x3C, pe_off)
+        buf[pe_off:pe_off + 4] = b"PE\x00\x00"
+        # COFF header: Machine=AMD64, NumberOfSections=1, SizeOfOptionalHeader=240
+        struct.pack_into("<HHIIIHH", buf, pe_off + 4, 0x8664, 1, 0, 0, 0, 240, 0x22)
+        opt_off = pe_off + 24
+        struct.pack_into("<H", buf, opt_off, 0x20B)  # PE32+
+        struct.pack_into("<I", buf, opt_off + 56, 0x2000)  # SizeOfImage
+        struct.pack_into("<I", buf, opt_off + 108, 16)  # NumberOfRvaAndSizes
+        # DataDirectory[1] = IMPORT (rva=0x1000, size=40)
+        struct.pack_into("<II", buf, opt_off + 112 + 8 * check_imports.IMPORT, rva_base, 40)
+        # Single .rdata section header
+        sec_off = opt_off + 240
+        buf[sec_off:sec_off + 6] = b".rdata"
+        struct.pack_into("<IIII", buf, sec_off + 8, 0x1000, rva_base, 0x1000, raw_off)
+        # Import descriptor at RVA 0x1000 (file 0x200)
+        lookup_rva = rva_base + 0x40
+        name_rva = rva_base + 0x60
+        hint_rva = rva_base + 0x80
+        struct.pack_into("<IIIII", buf, raw_off, lookup_rva, 0, 0, name_rva, lookup_rva)
+        struct.pack_into("<Q", buf, raw_off + 0x40, hint_rva)
+        dll_b = dll_name.encode("ascii") + b"\x00"
+        buf[raw_off + 0x60:raw_off + 0x60 + len(dll_b)] = dll_b
+        fn_b = fn_name.encode("ascii") + b"\x00"
+        struct.pack_into("<H", buf, raw_off + 0x80, 0)
+        buf[raw_off + 0x82:raw_off + 0x82 + len(fn_b)] = fn_b
+        return bytes(buf)
+
+    def test_gpu_tier_entry_ownership_and_d3d11_import_refused_at_every_tier(self):
+        import tiers as tiers_mod
+
+        doc = tiers_mod.load()
+        tier_nums = [t["tier"] for t in doc["tiers"]]
+        self.assertIn(6, tier_nums)
+        gpu = doc["tiers"][6]
+        self.assertEqual(gpu["tier"], 6)
+        self.assertEqual(gpu["name"], "GPU")
+        self.assertIn("d3d11.dll", gpu.get("about", ""))
+        self.assertIn("dxgi.dll", gpu.get("about", ""))
+        self.assertIn("CPU path", gpu.get("about", ""))
+
+        # Explicit ownership on the GPU tier record itself (not merely inherited from Tier 0 or placed in Desktop).
+        self.assertEqual(gpu["functions"], {"kernel32.dll": ["GetProcAddress", "LoadLibraryW"]})
+        self.assertEqual(gpu["resolved"], {"d3d11.dll": ["D3D11CreateDevice"], "dxgi.dll": ["CreateDXGIFactory1"]})
+        desktop_resolved = tiers_mod.allowed_resolved(5)
+        self.assertNotIn("d3d11.dll", desktop_resolved)
+        self.assertNotIn("dxgi.dll", desktop_resolved)
+
+        # Every tier refuses static imports of d3d11.dll and dxgi.dll with diagnostics naming both DLL and tier.
+        d3d_pe = self._synthetic_pe_with_import("d3d11.dll", "D3D11CreateDevice")
+        dxgi_pe = self._synthetic_pe_with_import("dxgi.dll", "CreateDXGIFactory1")
+        for t in tier_nums:
+            self.assertNotIn("d3d11.dll", tiers_mod.allowed_functions(t))
+            self.assertNotIn("dxgi.dll", tiers_mod.allowed_functions(t))
+            self.assertEqual(
+                check_imports.problems(d3d_pe, t),
+                [f"d3d11.dll: D3D11CreateDevice is not in tier {t}"],
+            )
+            self.assertEqual(
+                check_imports.problems(dxgi_pe, t),
+                [f"dxgi.dll: CreateDXGIFactory1 is not in tier {t}"],
+            )
+
+        # CLI accepts --tier 6 on an existing valid executable while refusing d3d11.dll on --tier 6.
+        console_exe = BUILD / "hello-console.exe"
+        if console_exe.is_file():
+            res = subprocess.run(
+                [sys.executable, "-B", str(ROOT / "tools/check_imports.py"), str(console_exe), "--tier", "6"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            self.assertEqual(res.stderr, "")
+        with tempfile.TemporaryDirectory() as td:
+            bad_pe = Path(td) / "uses_d3d11.exe"
+            bad_pe.write_bytes(d3d_pe)
+            res_bad = subprocess.run(
+                [sys.executable, "-B", str(ROOT / "tools/check_imports.py"), str(bad_pe), "--tier", "6"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertNotEqual(res_bad.returncode, 0)
+            self.assertIn("d3d11.dll: D3D11CreateDevice is not in tier 6", res_bad.stderr)
+
 
 
 if __name__ == "__main__":

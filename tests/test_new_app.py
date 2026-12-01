@@ -1,27 +1,47 @@
 """A refused start leaves nothing behind, so it can be repeated."""
+import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-TOOL = Path(__file__).resolve().parents[1] / "tools/new_app.py"
+ROOT = Path(__file__).resolve().parents[1]
+TOOL = ROOT / "tools/new_app.py"
+sys.path.insert(0, str(ROOT / "tools"))
+import tiers as tiers_mod
 
 
 class Refused(unittest.TestCase):
     def test_nothing_is_created(self):
+        invalid_tier = str(max(tiers_mod.tier_numbers()) + 1)
         with tempfile.TemporaryDirectory() as folder:
             licence = Path(folder, "LICENSE")
             licence.write_text("text")
             given = ["--license", str(licence)]
             for extra, reason in ((given + ["--kits", folder, "--goal", "A goal."], "not a Conclave-SDK checkout"),
                                   (given + ["--kits", folder], "go together"), (given + ["--goal", "A goal."], "go together"),
-                                  (["--license", str(licence) + "x"], "is not a file"), (given + ["--tier", "6"], "the tier is one of")):
+                                  (["--license", str(licence) + "x"], "is not a file"), (given + ["--tier", invalid_tier], "the tier is one of")):
                 done = subprocess.run([sys.executable, str(TOOL), str(Path(folder, "Demo")), "--label", "Demo", "--tier", "1", *extra],
                                       capture_output=True, text=True, timeout=60)
                 self.assertNotEqual(done.returncode, 0)
                 self.assertIn(reason, done.stderr)
                 self.assertFalse(Path(folder, "Demo").exists(), extra)
+
+    def test_gpu_tier_app_is_generated_with_tier_6(self):
+        with tempfile.TemporaryDirectory() as folder:
+            licence = Path(folder, "LICENSE")
+            licence.write_text("MIT\n", encoding="utf-8")
+            dest = Path(folder, "GpuDemo")
+            done = subprocess.run(
+                [sys.executable, str(TOOL), str(dest), "--label", "GpuDemo", "--tier", "6", "--license", str(licence)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+            cmake_text = (dest / "CMakeLists.txt").read_text(encoding="utf-8")
+            app_json = json.loads((dest / "app.json").read_text(encoding="utf-8"))
+            self.assertIn("TIER 6", cmake_text)
+            self.assertEqual(app_json["tier"], 6)
 
 
 if __name__ == "__main__":

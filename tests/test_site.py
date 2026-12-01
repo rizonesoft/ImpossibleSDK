@@ -353,6 +353,30 @@ class Site(unittest.TestCase):
         self.assertIn("<th>Interface</th><th>Methods</th>", page)
         self.assertIn("<tr><td><code>ID3D11Device</code></td><td class=\"fnl\"><code>CreateBuffer</code></td></tr>", page)
 
+    def test_gpu_tier_published_on_tiers_page_and_home_drawer_matches_distinct_total(self):
+        out = Path(self.folder.name, "gpu_tier_site")
+        done = self.build("--out", str(out))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        tiers_page = (out / "docs/tiers.html").read_text(encoding="utf-8")
+        self.assertIn('<h2 id="tier-6">Tier 6: GPU</h2>', tiers_page)
+        self.assertIn("Programs never import d3d11.dll or dxgi.dll directly", tiers_page)
+        self.assertIn("every GPU feature has a CPU path", tiers_page)
+        self.assertIn("<tr><td><code>d3d11.dll</code></td><td class=\"fnl\"><code>D3D11CreateDevice</code></td></tr>", tiers_page)
+        self.assertIn("<tr><td><code>dxgi.dll</code></td><td class=\"fnl\"><code>CreateDXGIFactory1</code></td></tr>", tiers_page)
+
+        # Homepage drawer payload matches Desktop's distinct cumulative total (no double-counting of LoadLibraryW/GetProcAddress).
+        home = (out / "index.html").read_text(encoding="utf-8")
+        match = re.search(r'<script type="application/json" id="tiers">(.*?)</script>', home, re.S)
+        self.assertIsNotNone(match, "home page missing #tiers JSON payload")
+        drawer_data = json.loads(match.group(1))
+        self.assertEqual(len(drawer_data), 7)
+        desktop, gpu = drawer_data[5], drawer_data[6]
+        self.assertEqual(gpu["n"], "GPU")
+        self.assertEqual(gpu["total"], desktop["total"])
+        self.assertEqual(gpu["added"], 0)
+        self.assertEqual(gpu["r"], {"d3d11.dll": ["D3D11CreateDevice"], "dxgi.dll": ["CreateDXGIFactory1"]})
+        self.assertIn(f"{gpu['total']} functions with the tiers before it.", tiers_page)
+
 
 if __name__ == "__main__":
     unittest.main()

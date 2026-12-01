@@ -106,14 +106,19 @@ tabs.forEach((b, i) => {
 if ($('#tiers')) {
   const tiers = JSON.parse($('#tiers').textContent), drawers = $$('.drawer');
   const open = n => {
-    const all = tiers.slice(0, n + 1).reduce((sum, t) => sum + Object.values(t.f).flat().length, 0), chips = $('#tf');
+    const all = tiers[n].total, chips = $('#tf');
     drawers.forEach((d, i) => { d.classList.toggle('in', i <= n); d.setAttribute('aria-pressed', i === n); });
     $('#tn').textContent = 'Tier ' + n + ': ' + tiers[n].n;
-    $('#td').textContent = all + ' functions in all. This drawer adds:';
+    $('#td').textContent = all + ' functions in all. ' + (tiers[n].added ? 'This drawer adds:' : 'This drawer lists:');
     chips.replaceChildren();
     for (const [dll, names] of Object.entries(tiers[n].f)) {
       const title = document.createElement('b');
       title.textContent = dll;
+      chips.append(title, ...names.map(name => Object.assign(document.createElement('code'), {textContent: name})));
+    }
+    for (const [dll, names] of Object.entries(tiers[n].r || {})) {
+      const title = document.createElement('b');
+      title.textContent = dll + ' (resolved)';
       chips.append(title, ...names.map(name => Object.assign(document.createElement('code'), {textContent: name})));
     }
     $('#tc').textContent = 'impossible_add_program(Hello ' + (n ? 'WINDOW' : 'CONSOLE') + ' TIER ' + n + ' SOURCES src/main.c)';

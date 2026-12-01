@@ -241,6 +241,26 @@
           "DwmSetWindowAttribute"
         ]
       }
+    },
+    {
+      "tier": 6,
+      "name": "GPU",
+      "about": "Programs never import d3d11.dll or dxgi.dll directly: the gpu part loads them at run time with LoadLibraryW and GetProcAddress, and every GPU feature has a CPU path.",
+      "functions": {
+        "kernel32.dll": [
+          "GetProcAddress",
+          "LoadLibraryW"
+        ]
+      },
+      "resolved": {
+        "d3d11.dll": [
+          "D3D11CreateDevice"
+        ],
+        "dxgi.dll": [
+          "CreateDXGIFactory1"
+        ]
+      },
+      "methods": {}
     }
   ]
 }

@@ -150,7 +150,17 @@ class Site:
     # What the code says
 
     def functions(self, upto=None):
-        return sum(len(names) for tier in self.tiers if upto is None or tier["tier"] <= upto for names in tier["functions"].values())
+        return len({
+            (dll.lower(), name)
+            for tier in self.tiers
+            if upto is None or tier["tier"] <= upto
+            for dll, names in tier["functions"].items()
+            for name in names
+        })
+
+    def added_functions(self, tier_num):
+        prev = self.functions(tier_num - 1) if tier_num > 0 else 0
+        return self.functions(tier_num) - prev
 
     def plan(self):
         if not hasattr(self, "_plan"):
@@ -611,8 +621,11 @@ class Site:
         quick = self.part("docs/guide/install.md", "sh")
         hello, cmake = self.part("docs/guide/own-program.md", "c"), self.part("docs/guide/own-program.md", "cmake")
         drawers = "".join(f'<button type="button" class="drawer" aria-pressed="{"true" if t["tier"] == 1 else "false"}"><span class="num">{t["tier"]}</span><span class="dn">{clean(t["name"])}<small>{clean(a)}</small></span>'
-                          f'<span class="cnt">{sum(map(len, t["functions"].values()))}</span></button>' for t, a in zip(self.tiers, self.project["tiers"]))
-        data = json.dumps([{"n": t["name"], "f": t["functions"]} for t in self.tiers], separators=(",", ":"))
+                          f'<span class="cnt">{self.added_functions(t["tier"])}</span></button>' for t, a in zip(self.tiers, self.project["tiers"]))
+        data = json.dumps([
+            {"n": t["name"], "f": t["functions"], "r": t.get("resolved", {}), "total": self.functions(t["tier"]), "added": self.added_functions(t["tier"])}
+            for t in self.tiers
+        ], separators=(",", ":"))
         return self.fill("home.html", header=self.header(""), hello=coloured(hello.rstrip(), "c"), cmake=coloured(cmake.rstrip(), "cmake"), quick=code_block(quick, "sh", "Terminal"),
                          drawers=drawers, tiers_json=data.replace("</", "<\\/"), status=self.status_table(), tier_count=str(len(self.tiers)))
 
