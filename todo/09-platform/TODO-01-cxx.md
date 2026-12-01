@@ -231,6 +231,8 @@ Exceptions unwind with libunwind on the PE `.pdata` and `.xdata` tables (registe
 
 ## 8. The C++ program build in CMake
 
+> **Started:** 2026-12-01T08:31Z
+
 `impossible_add_program` builds a C++ program like a C one, with the shipping build on the SDK toolchain.
 
 **Phase:** 7
