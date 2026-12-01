@@ -839,6 +839,11 @@ def _check_private_symbols_for_staged(nm_path, staged_path, label, rec, allowed_
         )
 
 
+def _archive_lock_path(objects_dir, real_rel):
+    key = hashlib.sha256(real_rel.encode("utf-8")).hexdigest()[:24]
+    return Path(objects_dir) / ".archive-locks" / f"{key}.lock"
+
+
 def _handle_ar(cmd, args, cwd):
     expanded = expand_args(cmd[1:], cwd)
     if not expanded:
@@ -873,7 +878,9 @@ def _handle_ar(cmd, args, cwd):
         raise LinkCheckError(f"{archive_arg}: archive output lies outside build directory")
 
     lock_path = Path(args.build_dir) / ".objects.lock"
-    with tempfile.TemporaryDirectory(prefix=".ar-stage-", dir=args.build_dir) as stage_dir:
+    arch_lock = _archive_lock_path(args.objects_dir, real_rel)
+    # Lock order: per-archive lock (outer) -> build-wide .objects.lock (inner).
+    with _FileLock(arch_lock), tempfile.TemporaryDirectory(prefix=".ar-stage-", dir=args.build_dir) as stage_dir:
         staged_archive = Path(stage_dir) / "work.a"
         staged_items = []
         member_provenance = []
@@ -966,7 +973,8 @@ def _handle_ranlib(cmd, args, cwd):
         raise LinkCheckError(f"{archive_arg}: archive output lies outside build directory")
 
     lock_path = Path(args.build_dir) / ".objects.lock"
-    with tempfile.TemporaryDirectory(prefix=".ranlib-stage-", dir=args.build_dir) as stage_dir:
+    arch_lock = _archive_lock_path(args.objects_dir, real_rel)
+    with _FileLock(arch_lock), tempfile.TemporaryDirectory(prefix=".ranlib-stage-", dir=args.build_dir) as stage_dir:
         with _FileLock(lock_path):
             by_real = _load_receipts(args.objects_dir, args.build_dir)
             staged_archive, prev_rec = _stage_verified_input(archive_arg, by_real, args.build_dir, cwd, stage_dir, 0)

@@ -4179,17 +4179,17 @@ class PrivateNameBoundary(unittest.TestCase):
                 timeout=60,
             )
             self.assertEqual(rc_dr, 0, o_dr + e_dr)
-            # Final-link check inspects the archive with duplicate basenames and accepts the clean 2nd occurrence.
+            # Final-link check inspects the archive with duplicate basenames and links cleanly with the 2nd occurrence.
             rc_dl, o_dl, e_dl = CxxExceptionsTlsRtti._run_kill_tree(
                 [sys.executable, "-B", link_check_py, "link",
                  "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
                  "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
-                 str(cc), "-nostdlib", "-Wl,--entry=clean_dup_fn", "-Wl,--subsystem,console",
+                 str(cc), "-nostdlib", "-Wl,--entry=clean_dup_fn", "-Wl,--subsystem,console", "-Wl,--gc-sections",
                  str(dup_a), "-o", str(dup_bdir / "dup_ok.exe")],
                 timeout=60,
             )
-            # Linker may fail on missing im$GetLastError (no libim_win.a), but link_check itself must NOT reject dup_a.
-            self.assertNotIn("link_check:", o_dl + e_dl)
+            self.assertEqual(rc_dl, 0, o_dl + e_dl)
+            self.assertTrue((dup_bdir / "dup_ok.exe").is_file(), "dup_ok.exe not created on clean duplicate-basename link")
             # Tampering with existing archive bytes before ar r fails closed with sha256 mismatch.
             dup_a.write_bytes(dup_a.read_bytes() + b"\0")
             rc_dt, o_dt, e_dt = CxxExceptionsTlsRtti._run_kill_tree(
