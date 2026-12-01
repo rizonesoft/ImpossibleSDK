@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Fail when a program needs more of Windows than its tier allows. Stdlib only."""
 import argparse
-import json
 import struct
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import tiers as tiers_mod
 
 TIERS = Path(__file__).resolve().parents[1] / "abi" / "tiers.json"
 IMPORT, TLS, BOUND_IMPORT, DELAY_IMPORT = 1, 9, 11, 13
@@ -12,15 +14,7 @@ ORDINAL, BOUND, NOTHING = "imported by ordinal", "has bound imports", "is loaded
 
 
 def allowed(tier):
-    table = {}
-    known = json.loads(TIERS.read_text(encoding="utf-8"))["tiers"]
-    if tier not in [entry["tier"] for entry in known]:
-        raise ValueError(f"tier {tier} is not in {TIERS.name}")
-    for entry in known:
-        if entry["tier"] <= tier:
-            for dll, names in entry["functions"].items():
-                table.setdefault(dll, set()).update(names)
-    return table
+    return tiers_mod.allowed_functions(tier, TIERS)
 
 
 class Image:

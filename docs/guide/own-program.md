@@ -22,7 +22,7 @@ include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")
 impossible_add_program(Hello CONSOLE TIER 0 SOURCES src/main.c)
 ```
 
-`impossible_add_program` takes `CONSOLE` or `WINDOW`, optional `CXX` for C++23 programs, the highest [tier](site:tiers.html) the program needs, and its source files.
+`impossible_add_program` takes `CONSOLE` or `WINDOW`, optional `CXX` for C++23 programs, the highest [tier](site:tiers.html) (validated through `tools/tiers.py`) the program needs, and its source files.
 
 ## C++ programs and MSVC developer tools
 

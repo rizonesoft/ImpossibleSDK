@@ -1,5 +1,5 @@
 {
-  "about": "Every Windows function a program may import. A tier includes the ones before it. Adding a function means Impossible OS has to implement it.",
+  "about": "The boundary contract between programs and Windows or Impossible OS. Each tier records three kinds of entry: functions (statically imported Windows functions), resolved (names looked up at run time via LoadLibraryW and GetProcAddress, never imported statically), and methods (COM interface methods, grouped by interface). A tier includes the ones before it. Adding an entry means Impossible OS has to implement it.",
   "tiers": [
     {
       "tier": 0,
@@ -234,6 +234,11 @@
         ],
         "kernel32.dll": [
           "DeviceIoControl"
+        ]
+      },
+      "resolved": {
+        "dwmapi.dll": [
+          "DwmSetWindowAttribute"
         ]
       }
     }

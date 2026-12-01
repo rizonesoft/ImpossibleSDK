@@ -750,9 +750,15 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     missing_thr = sorted(thr_want - thr_def)
     if missing_thr:
         raise PartsError(f"parts/cxx/{{threading,tls,atexit}}.c does not define required symbols: {', '.join(missing_thr)}")
-    tiers_data = json.loads((root / "abi/tiers.json").read_text(encoding="utf-8")) if (root / "abi/tiers.json").is_file() else {"tiers": []}
-    tier0_entry = next((t for t in tiers_data.get("tiers", []) if t.get("tier") == 0), None)
-    tier0_k32 = set(tier0_entry["functions"].get("kernel32.dll", [])) if tier0_entry else set()
+    import tiers as tiers_mod
+    tiers_path = root / "abi/tiers.json"
+    if tiers_path.is_file():
+        try:
+            tier0_k32 = tiers_mod.allowed_functions(0, tiers_path).get("kernel32.dll", set())
+        except tiers_mod.TiersError as error:
+            raise PartsError(str(error)) from None
+    else:
+        tier0_k32 = set()
     start_hooks = {
         "__im_set_tls_exit_runner", "__im_set_atexit_runner",
         "__im_run_normal_exit", "__im_exit_process",

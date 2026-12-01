@@ -129,7 +129,12 @@ def main():
         parser.error(f"{args.kits} is not a Conclave-SDK checkout")
     if not args.license.is_file():
         parser.error(f"{args.license} is not a file")
-    tiers = [t["tier"] for t in json.loads((SDK / "abi/tiers.json").read_text(encoding="utf-8"))["tiers"]]
+    sys.path.insert(0, str(SDK / "tools"))
+    import tiers as tiers_mod
+    try:
+        tiers = tiers_mod.tier_numbers(SDK / "abi/tiers.json")
+    except tiers_mod.TiersError as error:
+        raise SystemExit(f"error: {error}") from None
     if args.tier not in tiers:
         parser.error(f"the tier is one of {', '.join(map(str, tiers))}")
     root = args.folder.resolve()

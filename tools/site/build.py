@@ -28,6 +28,8 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import tiers as tiers_mod
 sys.path[:0] = [str(ROOT / "tools/vendor"), str(ROOT / "tools"), str(HERE)]
 import bootstrap  # noqa: E402
 import headers  # noqa: E402
@@ -110,7 +112,12 @@ class Site:
     def __init__(self, root, built, run=True):
         self.root, self.built, self.run = root, built, run
         self.project = json.loads(self.read("project.json"))
-        self.tiers = json.loads(self.read("abi/tiers.json"))["tiers"]
+        try:
+            tiers_doc = tiers_mod.load(self.root / "abi/tiers.json")
+        except tiers_mod.TiersError as error:
+            raise Drift(str(error)) from None
+        self.tiers_about = tiers_doc["about"]
+        self.tiers = tiers_doc["tiers"]
         self.status = json.loads(self.read("site/status.json"))
         self.files, self.pages, self.faults, self.fences = {}, [], [], []
         self.sizes, self.outward = {}, set()
@@ -337,14 +344,28 @@ class Site:
             add(slug(title), title, "Project", 20 + order, self.markdown(lead, path, "")[3:-5], self.markdown(rest, path, ""), [path], edit=path)
 
     def tiers_page(self):
-        out = ('<p>A program names its tier in <code>CMakeLists.txt</code>, and the build reads the finished program. A function outside the tier, an import by '
+        out = (f'<p>{clean(self.tiers_about)}</p>'
+               '<p>A program names its tier in <code>CMakeLists.txt</code>, and the build reads the finished program. A function outside the tier, an import by '
                'ordinal, a delay-loaded DLL, a bound import or thread-local storage fails the build.</p>')
         for tier, adds in zip(self.tiers, self.project["tiers"]):
             out += (f'<h2 id="tier-{tier["tier"]}">Tier {tier["tier"]}: {clean(tier["name"])}</h2><p>{clean(adds)}. {self.functions(tier["tier"])} functions with the '
-                    'tiers before it.</p><div class="tw"><table><thead><tr><th>DLL</th><th>Functions</th></tr></thead><tbody>')
+                    'tiers before it.</p>')
+            if tier.get("about"):
+                out += f'<p>{clean(tier["about"])}</p>'
+            out += '<div class="tw"><table><thead><tr><th>DLL</th><th>Functions</th></tr></thead><tbody>'
             for dll, names in tier["functions"].items():
                 out += f'<tr><td><code>{dll}</code></td><td class="fnl">{" ".join(f"<code>{n}</code>" for n in names)}</td></tr>'
             out += "</tbody></table></div>"
+            if tier.get("resolved"):
+                out += '<div class="tw"><table><thead><tr><th>DLL</th><th>Resolved at run time</th></tr></thead><tbody>'
+                for dll, names in tier["resolved"].items():
+                    out += f'<tr><td><code>{dll}</code></td><td class="fnl">{" ".join(f"<code>{n}</code>" for n in names)}</td></tr>'
+                out += "</tbody></table></div>"
+            if tier.get("methods"):
+                out += '<div class="tw"><table><thead><tr><th>Interface</th><th>Methods</th></tr></thead><tbody>'
+                for iface, names in tier["methods"].items():
+                    out += f'<tr><td><code>{iface}</code></td><td class="fnl">{" ".join(f"<code>{n}</code>" for n in names)}</td></tr>'
+                out += "</tbody></table></div>"
         return out
 
     def toolchain_page(self):

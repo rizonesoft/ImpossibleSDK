@@ -333,6 +333,26 @@ class Site(unittest.TestCase):
         page = (out / "docs/api-demo.html").read_text(encoding="utf-8")
         self.assertIn("im_demo_decode", page)
 
+    def test_tiers_page_publishes_about_resolved_and_methods(self):
+        tiers_file = self.copy / "abi/tiers.json"
+        original = tiers_file.read_text(encoding="utf-8")
+        self.addCleanup(tiers_file.write_text, original, encoding="utf-8", newline="\n")
+        data = json.loads(original)
+        data["about"] = "DISTINCTIVE_THREE_KINDS_ABOUT: functions, resolved, and methods."
+        data["tiers"][5]["resolved"] = {"dwmapi.dll": ["DwmSetWindowAttribute"]}
+        data["tiers"][5]["methods"] = {"ID3D11Device": ["CreateBuffer"]}
+        tiers_file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+        out = Path(self.folder.name, "tiers_kinds_site")
+        done = self.build("--out", str(out))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        page = (out / "docs/tiers.html").read_text(encoding="utf-8")
+        self.assertIn("DISTINCTIVE_THREE_KINDS_ABOUT: functions, resolved, and methods.", page)
+        self.assertIn("<th>Resolved at run time</th>", page)
+        self.assertIn("<tr><td><code>dwmapi.dll</code></td><td class=\"fnl\"><code>DwmSetWindowAttribute</code></td></tr>", page)
+        self.assertIn("<th>Interface</th><th>Methods</th>", page)
+        self.assertIn("<tr><td><code>ID3D11Device</code></td><td class=\"fnl\"><code>CreateBuffer</code></td></tr>", page)
+
 
 if __name__ == "__main__":
     unittest.main()

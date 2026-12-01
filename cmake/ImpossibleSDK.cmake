@@ -294,6 +294,6 @@ function(impossible_add_program name)
         add_custom_command(TARGET ${name} POST_BUILD VERBATIM
             COMMAND Python3::Interpreter "${IMPOSSIBLE_SDK_DIR}/tools/check_imports.py" "$<TARGET_FILE:${name}>" --tier ${arg_TIER})
         set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS
-            "${IMPOSSIBLE_SDK_DIR}/abi/tiers.json" "${IMPOSSIBLE_SDK_DIR}/tools/check_imports.py")
+            "${IMPOSSIBLE_SDK_DIR}/abi/tiers.json" "${IMPOSSIBLE_SDK_DIR}/tools/check_imports.py" "${IMPOSSIBLE_SDK_DIR}/tools/tiers.py")
     endif()
 endfunction()

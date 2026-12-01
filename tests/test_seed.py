@@ -308,5 +308,296 @@ class Tools(unittest.TestCase):
                 self.assertEqual(named - {Path(n).name for n in part["runs"]}, set())
 
 
+class TiersReader(unittest.TestCase):
+    """D09 T02 §5: tools/tiers.py validation, runtime lookup pair enforcement, CLI error paths, and LINK_DEPENDS."""
+
+    @staticmethod
+    def _strip_c_comments(source):
+        return re.sub(r"//[^\n]*|/\*.*?\*/", " ", source, flags=re.S)
+
+    @classmethod
+    def _scan_runtime_lookups(cls, source, filename="<src>"):
+        """Return list of (dll, symbol) pairs looked up via LoadLibrary* + GetProcAddress; raise ValueError on unbound/dynamic handles."""
+        clean = cls._strip_c_comments(source)
+        handles = {}
+        # Bind variable assignments: HMODULE var = LoadLibraryW(L"foo.dll");
+        for m in re.finditer(
+            r'\b([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:\([^)]*\)\s*)*LoadLibrary(?:W|A|ExW|ExA)\s*\(\s*L?"([^"]+)"',
+            clean,
+        ):
+            handles[m.group(1)] = m.group(2).lower()
+
+        # Detect any LoadLibrary* call with a non-literal DLL argument.
+        for m in re.finditer(r'\bLoadLibrary(?:W|A|ExW|ExA)\s*\(\s*([^,\)]+)', clean):
+            arg = m.group(1).strip()
+            if not re.fullmatch(r'L?"[^"]+"', arg):
+                raise ValueError(f"{filename}: non-literal LoadLibrary argument {arg!r}")
+
+        pairs = []
+        # Inline GetProcAddress(LoadLibraryW(L"foo.dll"), "Bar")
+        for m in re.finditer(
+            r'\bGetProcAddress\s*\(\s*LoadLibrary(?:W|A|ExW|ExA)\s*\(\s*L?"([^"]+)"\s*(?:,[^)]*)?\)\s*,\s*"([^"]+)"\s*\)',
+            clean,
+        ):
+            pairs.append((m.group(1).lower(), m.group(2)))
+
+        # Variable-handle GetProcAddress(var, "Bar") or non-literal args
+        for m in re.finditer(r'\bGetProcAddress\s*\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)', clean):
+            h_expr = m.group(1).strip()
+            sym_expr = m.group(2).strip()
+            if h_expr.startswith("LoadLibrary"):
+                continue
+            sym_m = re.fullmatch(r'"([A-Za-z_][A-Za-z0-9_]*)"', sym_expr)
+            if not sym_m:
+                raise ValueError(f"{filename}: non-literal GetProcAddress symbol {sym_expr!r}")
+            if h_expr not in handles:
+                raise ValueError(f"{filename}: GetProcAddress uses unbound handle {h_expr!r} for {sym_m.group(1)!r}")
+            pairs.append((handles[h_expr], sym_m.group(1)))
+        return pairs
+
+    def test_thirty_good_and_bad_tier_tables(self):
+        import tiers as tiers_mod
+
+        def valid_doc(extra_tier=None, extra_top=None):
+            t0 = {"tier": 0, "name": "Console", "functions": {"kernel32.dll": ["ExitProcess"]}}
+            if extra_tier:
+                t0.update(extra_tier)
+            doc = {"about": "Three kinds: functions, resolved, methods.", "tiers": [t0]}
+            if extra_top:
+                doc.update(extra_top)
+            return doc
+
+        cases = [
+            # 6 good cases
+            ("good_minimal", True, valid_doc()),
+            ("good_with_resolved", True, valid_doc({"resolved": {"dwmapi.dll": ["DwmSetWindowAttribute"]}})),
+            ("good_with_methods", True, valid_doc({"methods": {"ID3D11Device": ["CreateBuffer", "Release"]}})),
+            ("good_with_all_kinds_and_tier_about", True, valid_doc({
+                "about": "Tier note.",
+                "resolved": {"d3d11.dll": ["D3D11CreateDevice"]},
+                "methods": {"IDXGISwapChain": ["Present"]},
+            })),
+            ("good_two_tiers", True, {
+                "about": "Two tiers.",
+                "tiers": [
+                    {"tier": 0, "name": "Console", "functions": {"kernel32.dll": ["ExitProcess"]}},
+                    {"tier": 1, "name": "Window", "functions": {"user32.dll": ["ShowWindow"]},
+                     "resolved": {"dwmapi.dll": ["DwmSetWindowAttribute"]},
+                     "methods": {"ID3D11Device": ["Release"]}},
+                ],
+            }),
+            ("good_empty_functions_dict", True, valid_doc({"functions": {}})),
+            # 24 bad cases
+            ("bad_root_list", False, []),
+            ("bad_unknown_top_key", False, valid_doc(extra_top={"extra": 1})),
+            ("bad_missing_about", False, {"tiers": [{"tier": 0, "name": "Console", "functions": {}}]}),
+            ("bad_empty_about", False, valid_doc(extra_top={"about": "   "})),
+            ("bad_non_str_about", False, valid_doc(extra_top={"about": 123})),
+            ("bad_missing_tiers", False, {"about": "ok"}),
+            ("bad_empty_tiers", False, {"about": "ok", "tiers": []}),
+            ("bad_tier_not_dict", False, {"about": "ok", "tiers": ["bad"]}),
+            ("bad_unknown_tier_key", False, valid_doc({"bogus": []})),
+            ("bad_bool_tier_num", False, valid_doc({"tier": False})),
+            ("bad_non_sequential_tier", False, valid_doc({"tier": 1})),
+            ("bad_duplicate_tier_num", False, {
+                "about": "ok",
+                "tiers": [
+                    {"tier": 0, "name": "A", "functions": {}},
+                    {"tier": 0, "name": "B", "functions": {}},
+                ],
+            }),
+            ("bad_empty_tier_name", False, valid_doc({"name": ""})),
+            ("bad_duplicate_tier_name", False, {
+                "about": "ok",
+                "tiers": [
+                    {"tier": 0, "name": "Dup", "functions": {}},
+                    {"tier": 1, "name": "Dup", "functions": {}},
+                ],
+            }),
+            ("bad_empty_tier_about", False, valid_doc({"about": " "})),
+            ("bad_missing_functions", False, {"about": "ok", "tiers": [{"tier": 0, "name": "Console"}]}),
+            ("bad_functions_not_dict", False, valid_doc({"functions": []})),
+            ("bad_uppercase_dll", False, valid_doc({"functions": {"Kernel32.dll": ["ExitProcess"]}})),
+            ("bad_dll_no_suffix", False, valid_doc({"functions": {"kernel32": ["ExitProcess"]}})),
+            ("bad_empty_symbol_list", False, valid_doc({"functions": {"kernel32.dll": []}})),
+            ("bad_duplicate_symbol", False, valid_doc({"functions": {"kernel32.dll": ["ExitProcess", "ExitProcess"]}})),
+            ("bad_invalid_resolved_sym", False, valid_doc({"resolved": {"dwmapi.dll": ["123bad"]}})),
+            ("bad_invalid_methods_iface", False, valid_doc({"methods": {"bad-iface": ["Present"]}})),
+            ("bad_duplicate_method", False, valid_doc({"methods": {"ID3D11Device": ["Release", "Release"]}})),
+        ]
+        self.assertEqual(len(cases), 30)
+        for label, want_ok, doc in cases:
+            with self.subTest(case=label):
+                if want_ok:
+                    parsed = tiers_mod.load_data(doc, source=label)
+                    self.assertIn("tiers", parsed)
+                else:
+                    with self.assertRaises(tiers_mod.TiersError):
+                        tiers_mod.load_data(doc, source=label)
+
+    def test_unknown_tier_refused_and_resolved_never_imported(self):
+        import tiers as tiers_mod
+
+        for bad_tier in (-1, 6, True, "0"):
+            with self.assertRaisesRegex(tiers_mod.TiersError, f"tier {bad_tier} is not in tiers.json"):
+                tiers_mod.allowed_functions(bad_tier)
+            with self.assertRaisesRegex(tiers_mod.TiersError, f"tier {bad_tier} is not in tiers.json"):
+                tiers_mod.allowed_resolved(bad_tier)
+            with self.assertRaisesRegex(tiers_mod.TiersError, f"tier {bad_tier} is not in tiers.json"):
+                tiers_mod.allowed_methods(bad_tier)
+
+        # DwmSetWindowAttribute is in Desktop resolved, NOT in Desktop (or any tier) static functions.
+        desktop_resolved = tiers_mod.allowed_resolved(5)
+        self.assertIn("DwmSetWindowAttribute", desktop_resolved.get("dwmapi.dll", set()))
+        desktop_funcs = tiers_mod.allowed_functions(5)
+        self.assertNotIn("DwmSetWindowAttribute", desktop_funcs.get("dwmapi.dll", set()))
+        self.assertEqual(check_imports.allowed(5), desktop_funcs)
+
+    def test_src_runtime_lookups_match_resolved_pairs_and_reject_unlisted_or_mismatched(self):
+        import tiers as tiers_mod
+
+        allowed_res = tiers_mod.allowed_resolved()
+        found_all = []
+        for c_file in sorted((ROOT / "src").glob("*.c")):
+            pairs = self._scan_runtime_lookups(c_file.read_text(encoding="utf-8"), c_file.name)
+            for dll, sym in pairs:
+                self.assertIn(sym, allowed_res.get(dll, set()), f"{c_file.name}: unlisted runtime lookup {dll}:{sym}")
+            found_all.extend(pairs)
+        self.assertIn(("dwmapi.dll", "DwmSetWindowAttribute"), found_all)
+
+        # Negative checkpoint 1: unlisted GetProcAddress in disposable copy of src/window.c fails.
+        win_src = (ROOT / "src/window.c").read_text(encoding="utf-8")
+        mut_unlisted = win_src.replace(
+            'GetProcAddress(dwm, "DwmSetWindowAttribute")',
+            'GetProcAddress(dwm, "DwmSetWindowAttribute"); (void)GetProcAddress(dwm, "DwmFlush")',
+            1,
+        )
+        self.assertNotEqual(mut_unlisted, win_src)
+        mut_pairs = self._scan_runtime_lookups(mut_unlisted, "window.c")
+        unlisted = [(d, s) for d, s in mut_pairs if s not in allowed_res.get(d, set())]
+        self.assertEqual(unlisted, [("dwmapi.dll", "DwmFlush")])
+
+        # Negative checkpoint 2: pair enforcement with two declared DLLs where symbol is under the other DLL.
+        two_dll_allowed = {"dwmapi.dll": {"DwmSetWindowAttribute"}, "d3d11.dll": {"D3D11CreateDevice"}}
+        wrong_pair_src = (
+            'HMODULE dwm = LoadLibraryW(L"dwmapi.dll");\n'
+            'HMODULE d3d = LoadLibraryW(L"d3d11.dll");\n'
+            'void *p = (void *)GetProcAddress(d3d, "DwmSetWindowAttribute");\n'
+        )
+        wp_pairs = self._scan_runtime_lookups(wrong_pair_src, "wrong_pair.c")
+        self.assertEqual(wp_pairs, [("d3d11.dll", "DwmSetWindowAttribute")])
+        self.assertTrue(any(s not in two_dll_allowed.get(d, set()) for d, s in wp_pairs))
+
+        # Negative checkpoint 3: unbound handle fails scanner.
+        with self.assertRaisesRegex(ValueError, "unbound handle"):
+            self._scan_runtime_lookups('void *p = (void *)GetProcAddress(mystery, "DwmSetWindowAttribute");', "unbound.c")
+
+    def test_malformed_tiers_json_fails_cleanly_in_cli_consumers(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            bad_tiers = td_path / "tiers.json"
+            bad_tiers.write_text('{"about": "", "tiers": []}\n', encoding="utf-8")
+
+            # 1) check_imports.py CLI (via monkeypatched TIERS in a subprocess)
+            dummy_exe = BUILD / "hello-console.exe"
+            if dummy_exe.is_file():
+                res = subprocess.run(
+                    [sys.executable, "-B", "-c",
+                     f"import sys; sys.path.insert(0, {str(ROOT / 'tools')!r}); "
+                     f"import check_imports; from pathlib import Path; "
+                     f"check_imports.TIERS = Path({str(bad_tiers)!r}); "
+                     f"sys.argv = ['check_imports.py', {str(dummy_exe)!r}, '--tier', '0']; "
+                     f"raise SystemExit(check_imports.main())"],
+                    capture_output=True, text=True, timeout=30,
+                )
+                self.assertEqual(res.returncode, 1)
+                self.assertIn("about", res.stderr)
+                self.assertNotIn("Traceback", res.stderr)
+
+            # 2) site/build.py CLI
+            site_copy = td_path / "site_sdk"
+            for name in ("abi", "site", "docs", "tools", "project.json"):
+                src = ROOT / name
+                if src.is_dir():
+                    shutil.copytree(src, site_copy / name)
+                else:
+                    shutil.copy2(src, site_copy / name)
+            (site_copy / "abi/tiers.json").write_text('{"about": "", "tiers": []}\n', encoding="utf-8")
+            res_site = subprocess.run(
+                [sys.executable, "-B", str(ROOT / "tools/site/build.py"), "--root", str(site_copy), "--no-run", "--no-examples", "--check"],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(res_site.returncode, 1)
+            self.assertIn("about", res_site.stderr)
+            self.assertNotIn("Traceback", res_site.stderr)
+
+            # 3) new_app.py CLI (copy minimal SDK with bad tiers.json)
+            lic = td_path / "LICENSE"
+            lic.write_text("GPL", encoding="utf-8")
+            res_new = subprocess.run(
+                [sys.executable, "-B", str(site_copy / "tools/new_app.py"), str(td_path / "MyApp"),
+                 "--label", "MyApp", "--tier", "0", "--license", str(lic)],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertNotEqual(res_new.returncode, 0)
+            self.assertIn("about", res_new.stderr)
+            self.assertNotIn("Traceback", res_new.stderr)
+
+    def test_touching_tools_tiers_py_reruns_import_check_in_incremental_build(self):
+        import shutil
+        import time
+        exe_suf = ".exe" if os.name == "nt" else ""
+        parts = {p["name"]: bootstrap.home(p) for p in bootstrap.components()}
+        cmake = parts["cmake"] / "bin" / f"cmake{exe_suf}"
+        ninja = parts["ninja"] / f"ninja{exe_suf}"
+        llvm = parts["llvm-mingw"]
+        if not (cmake.is_file() and ninja.is_file() and llvm.is_dir()):
+            self.skipTest("needs bootstrapped cmake, ninja, and llvm-mingw")
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            sdk_copy = td_path / "sdk"
+            for folder in ("cmake", "abi", "include", "src", "ui", "parts", "tools"):
+                shutil.copytree(ROOT / folder, sdk_copy / folder)
+            shutil.copy2(ROOT / "toolchain.json", sdk_copy / "toolchain.json")
+            app_dir = td_path / "app"
+            app_dir.mkdir()
+            (app_dir / "main.c").write_text("#include <impossible/base.h>\nint im_main(void) { return 0; }\n", encoding="utf-8")
+            (app_dir / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\nproject(IncApp LANGUAGES C)\n"
+                f'include("{sdk_copy.as_posix()}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(IncApp CONSOLE TIER 0 SOURCES main.c)\n",
+                encoding="utf-8",
+            )
+            out_dir = td_path / "out"
+            subprocess.run(
+                [str(cmake), "-S", str(app_dir), "-B", str(out_dir), "-G", "Ninja",
+                 f"-DCMAKE_MAKE_PROGRAM={ninja}",
+                 f"-DCMAKE_TOOLCHAIN_FILE={sdk_copy / 'cmake/toolchain.cmake'}",
+                 f"-DIMPOSSIBLE_LLVM={llvm}",
+                 f"-DPython3_EXECUTABLE={sys.executable}",
+                 "-DCMAKE_BUILD_TYPE=Release"],
+                check=True, capture_output=True, text=True, timeout=120,
+            )
+            subprocess.run([str(cmake), "--build", str(out_dir)], check=True, capture_output=True, text=True, timeout=120)
+            # Modify ONLY sdk_copy/tools/tiers.py so allowed_functions rejects everything, then rebuild.
+            tiers_py = sdk_copy / "tools/tiers.py"
+            future = time.time() + 5
+            tiers_py.write_text(
+                tiers_py.read_text(encoding="utf-8").replace(
+                    "return table\n\n\ndef allowed_resolved",
+                    "return {}\n\n\ndef allowed_resolved",
+                    1,
+                ),
+                encoding="utf-8",
+                newline="\n",
+            )
+            os.utime(tiers_py, (future, future))
+            res = subprocess.run([str(cmake), "--build", str(out_dir)], capture_output=True, text=True, timeout=120)
+            self.assertNotEqual(res.returncode, 0, "modifying tools/tiers.py must rerun check_imports.py on incremental build")
+            self.assertIn("is not in tier 0", res.stdout + res.stderr)
+
+
+
 if __name__ == "__main__":
     unittest.main()
