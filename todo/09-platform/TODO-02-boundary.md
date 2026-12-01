@@ -227,7 +227,9 @@ A shipping program links no prebuilt object or archive. The SDK's link step take
 
 ## 8. Private names only in the Windows layer
 
-> **Started:** 2026-12-01T18:55Z
+> **Started:** 2026-12-01T20:24Z
+
+**Corrected 2026-12-01:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-01T18:55Z; its review chain is kept as `docs/reviews/09-platform/D09-T02-s8-chain1.md`.
 
 The link step lists the undefined symbols of every input object with `llvm-nm -u` and fails when any object outside the Windows layer refers to a private name.
 
@@ -240,7 +242,7 @@ The link step lists the undefined symbols of every input object with `llvm-nm -u
 1. Extend `tools/link_check.py` with the symbol rule. Done when: it reads `llvm-nm -u` for every input.
 2. Define the Windows layer in `parts.json`. Done when: the check knows which objects may hold a private name.
 
-- [x] Add a `windows_layer` list (`src/*.c` and the Windows half of `gpu` when it exists) to `parts.json`. Done when: `tools/check_parts.py` validates the list against real files. Cheaper substitute: a list in the script.
+- [x] Add a `windows_layer` list (`src/*.c` and the Windows half of `gpu` when it exists) to `parts.json`. Done when: `tools/check_parts.py` validates the list against real files. Cheaper substitute: a list in the script. **Corrected 2026-12-01:** `parts.json["windows_layer"]` covers the 7 SDK Windows-layer C sources (`src/{start,console,text,file,window,host}.c` and `parts/cxx/threading.c`), while `parts/cxx/runtime_sources.json["windows_sources"]` and `windows_sources_sha256` pin the 6 LLVM runtime Windows sources; both are validated by the shared policy loader in `tools/link_check.py` and `tools/check_parts.py`.
 - [x] Fail in `tools/link_check.py` when an object outside the list has an undefined `im$` symbol. Done when: the diagnostic names the object and the symbol. Cheaper substitute: grepping sources.
 - [x] Add the check to `tests/test_parts.py` with a planted object. Done when: a library compiled against `${CMAKE_BINARY_DIR}/generated/im_private.h` fails with the private-name diagnostic and not the undefined-symbol one. Cheaper substitute: one shared message.
 - [x] Commit: `tools: only the Windows layer may hold a private name`

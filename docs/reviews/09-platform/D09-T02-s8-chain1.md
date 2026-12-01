@@ -146,3 +146,28 @@ COMPLETION: gaps
 
 - Implemented: per-archive outer lock spanning staging through atomic publication in _handle_ar and _handle_ranlib while keeping llvm-nm outside .objects.lock in 6533a78
 - Implemented: clean-link assertion requiring exit 0 and dup_ok.exe on the duplicate-basename final-link regression in 6533a78
+
+## Reconciliation review: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-12-01T20:22:11Z
+- Candidate: 175609cfab7c1f72a9d846b6d3fb993d5d0d81da
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Lines: 14
+- Digest: 366cb8d97bf9e027
+
+Both blocking P2 findings are closed in HEAD `175609c`. Commit `6533a78` contains both fixes. HEAD adds the review record.
+
+1. `_handle_ar` and `_handle_ranlib` acquire the same per-archive lock before staging and hold it through archive, receipt, and manifest publication. Both acquire `.objects.lock` only inside the archive lock. A second updater therefore stages the first updater’s published archive. Symbol scanning, archiving, and indexing run outside `.objects.lock`. [Archiver](/home/derickpayne/impossible/SDK/tools/link_check.py:881) · [Indexer](/home/derickpayne/impossible/SDK/tools/link_check.py:976)
+2. The duplicate-basename regression links with `-Wl,--entry=clean_dup_fn -Wl,--subsystem,console -Wl,--gc-sections`. It requires both `rc_dl == 0` and an actual `dup_ok.exe` in the fresh build directory. [Link and assertions](/home/derickpayne/impossible/SDK/tests/test_parts.py:4183)
+3. The corrected P3 account matches the code. `_handle_ranlib` stages a verified archive, indexes the private copy, checks non-thin magic, hashes the result, carries forward member provenance, and atomically replaces the archive while holding both locks. At final link, `llvm-nm -u` scans the staged archive, and private-symbol hits are checked against provenance by member occurrence. [Ranlib publication](/home/derickpayne/impossible/SDK/tools/link_check.py:981) · [Member scan](/home/derickpayne/impossible/SDK/tools/link_check.py:774) · [Final-link caller](/home/derickpayne/impossible/SDK/tools/link_check.py:1360)
+
+I traced HEAD directly. The supplied full-suite result belongs to `5bd3276` (209 tests, OK, 18 skipped). The supplied post-fix checks report `PrivateNameBoundary` 2/2 OK, no live pass owed, and no site drift. I did not rerun those checks.
+
+LENS adversarial: clean
+LENS integration: clean
+LENS plan-delivery: clean
+LENS record: clean
+HIGHEST: none
+RECONCILIATION: complete
