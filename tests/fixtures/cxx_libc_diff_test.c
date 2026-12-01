@@ -11,6 +11,9 @@
 #include <wchar.h>
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <sys/mman.h>
+#include <unistd.h>
 #endif
 
 void *im_alloc(size_t bytes) { return calloc(1, bytes); }
@@ -537,15 +540,44 @@ static void test_conversions_and_format(void) {
         fprintf(stderr, "FAIL snprintf(%%.6000Le, 1e-4000L): bn1=%d bn2=%d\n", bn1, bn2); exit(1);
     }
 #endif
-    /* Non-NUL-terminated 1-element wide array bounded by byte precision must not read past element 0. */
-    const wchar_t raw_w1[1] = {L'A'};
-    n1 = im_test_snprintf(f1, sizeof(f1), "%.1ls", raw_w1);
-    if (n1 != 1 || strcmp(f1, "A") != 0) {
-        fprintf(stderr, "FAIL snprintf(%%.1ls raw_w1): n=%d s=%s\n", n1, f1); exit(1);
-    }
-    n1 = im_test_snprintf(f1, sizeof(f1), "%.0ls", raw_w1);
-    if (n1 != 0 || f1[0] != '\0') {
-        fprintf(stderr, "FAIL snprintf(%%.0ls raw_w1): n=%d s=%s\n", n1, f1); exit(1);
+    /* Non-NUL-terminated 1-element wide array placed immediately before a no-access guard page
+       so any overread past the byte budget faults immediately, plus %.0ls at the guard page. */
+    {
+        size_t page_sz = 4096;
+        unsigned char *pages = NULL;
+#ifdef _WIN32
+        SYSTEM_INFO si;
+        GetSystemInfo(&si);
+        page_sz = (size_t)si.dwPageSize;
+        pages = (unsigned char *)VirtualAlloc(NULL, page_sz * 2u, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+        DWORD old_prot = 0;
+        if (!pages || !VirtualProtect(pages + page_sz, page_sz, PAGE_NOACCESS, &old_prot)) {
+            fprintf(stderr, "FAIL VirtualAlloc/VirtualProtect for guard page\n"); exit(1);
+        }
+#else
+        long ps = sysconf(_SC_PAGESIZE);
+        if (ps > 0) page_sz = (size_t)ps;
+        pages = (unsigned char *)mmap(NULL, page_sz * 2u, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (pages == MAP_FAILED || mprotect(pages + page_sz, page_sz, PROT_NONE) != 0) {
+            fprintf(stderr, "FAIL mmap/mprotect for guard page\n"); exit(1);
+        }
+#endif
+        wchar_t *guard_page = (wchar_t *)(void *)(pages + page_sz);
+        wchar_t *raw_w1 = guard_page - 1;
+        raw_w1[0] = L'A';
+        n1 = im_test_snprintf(f1, sizeof(f1), "%.1ls", raw_w1);
+        if (n1 != 1 || strcmp(f1, "A") != 0) {
+            fprintf(stderr, "FAIL snprintf(%%.1ls guarded raw_w1): n=%d s=%s\n", n1, f1); exit(1);
+        }
+        n1 = im_test_snprintf(f1, sizeof(f1), "%.0ls", guard_page);
+        if (n1 != 0 || f1[0] != '\0') {
+            fprintf(stderr, "FAIL snprintf(%%.0ls guard_page): n=%d s=%s\n", n1, f1); exit(1);
+        }
+#ifdef _WIN32
+        VirtualFree(pages, 0, MEM_RELEASE);
+#else
+        munmap(pages, page_sz * 2u);
+#endif
     }
     /* Narrow %ls precision bounds output bytes and decodes UTF-16 surrogate pairs on Windows. */
     n1 = im_test_snprintf(f1, sizeof(f1), "%.1ls", L"\u0100");

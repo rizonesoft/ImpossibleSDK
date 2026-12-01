@@ -2473,23 +2473,28 @@ class CxxLibc(unittest.TestCase):
                             capture_output=True, text=True, timeout=180)
         self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
 
-        # Verify build/cxx-libc-cache/.stamp.json hashes include/impossible/base.h and invalidates on change.
-        libc_cache = ROOT / "build/cxx-libc-cache"
-        stamp_path = libc_cache / ".stamp.json"
-        self.assertTrue(stamp_path.is_file(), "expected build/cxx-libc-cache/.stamp.json")
-        stamp_data = json.loads(stamp_path.read_text(encoding="utf-8"))
-        self.assertIn("include/impossible/base.h", stamp_data)
-        base_h_sha = stamp_data["include/impossible/base.h"]
-        stamp_data["include/impossible/base.h"] = "0" * 64
-        stamp_path.write_text(json.dumps(stamp_data, sort_keys=True), encoding="utf-8")
-        obj_path = libc_cache / "runtime.o"
-        os.utime(obj_path, (1000000000, 1000000000))
-        ok2 = subprocess.run([sys.executable, str(ROOT / "tools/check_parts.py")],
-                             capture_output=True, text=True, timeout=180)
-        self.assertEqual(ok2.returncode, 0, ok2.stderr + ok2.stdout)
-        new_stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
-        self.assertEqual(new_stamp["include/impossible/base.h"], base_h_sha)
-        self.assertGreater(obj_path.stat().st_mtime, 1000000000, "changing include/impossible/base.h stamp must rebuild libc cache")
+        # Verify build/cxx-libc-cache/.stamp.json hashes include/impossible/base.h and invalidates when header bytes change.
+        from tools import check_parts as check_parts_mod
+        with tempfile.TemporaryDirectory() as td:
+            scratch = Path(td)
+            shutil.copytree(ROOT / "parts/cxx", scratch / "parts/cxx")
+            shutil.copytree(ROOT / "include/impossible", scratch / "include/impossible")
+            shutil.copy2(ROOT / "toolchain.json", scratch / "toolchain.json")
+            rt_cache = ROOT / "build/cxx-needs-cache"
+            self.assertTrue(rt_cache.is_dir(), "expected build/cxx-needs-cache populated by check_parts.py")
+            check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=rt_cache)
+            stamp_path = scratch / "build/cxx-libc-cache/.stamp.json"
+            self.assertTrue(stamp_path.is_file(), "expected scratch build/cxx-libc-cache/.stamp.json")
+            stamp1 = json.loads(stamp_path.read_text(encoding="utf-8"))
+            self.assertIn("include/impossible/base.h", stamp1)
+            obj_path = scratch / "build/cxx-libc-cache/runtime.o"
+            os.utime(obj_path, (1000000000, 1000000000))
+            base_h = scratch / "include/impossible/base.h"
+            base_h.write_text(base_h.read_text(encoding="utf-8") + "\n/* cache invalidation probe */\n", encoding="utf-8")
+            check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=rt_cache)
+            stamp2 = json.loads(stamp_path.read_text(encoding="utf-8"))
+            self.assertNotEqual(stamp2["include/impossible/base.h"], stamp1["include/impossible/base.h"])
+            self.assertGreater(obj_path.stat().st_mtime, 1000000000, "editing include/impossible/base.h must rebuild libc cache")
 
         # Plant a new unrecorded undefined symbol in a runtime object copy -> check_parts.py must fail.
         cache = ROOT / "build/cxx-needs-cache"
