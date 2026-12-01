@@ -187,11 +187,31 @@ size_t fwrite(const void *ptr, size_t size, size_t nmemb, void *stream) {
             chunk[take] = p[sent + take];
             take++;
         }
+        /* Do not split a multi-byte UTF-8 sequence across chunk boundaries. */
+        if (sent + take < total && p[sent + take] != '\0' &&
+            (((unsigned char)p[sent + take] & 0xC0u) == 0x80u)) {
+            size_t back = take;
+            while (back > 0u && (((unsigned char)chunk[back - 1u] & 0xC0u) == 0x80u)) {
+                back--;
+            }
+            if (back > 0u && (((unsigned char)chunk[back - 1u] & 0xC0u) == 0xC0u)) {
+                back--;
+            }
+            if (back > 0u) {
+                take = back;
+            }
+        }
         chunk[take] = '\0';
         if (!im_print(chunk)) break;
         sent += take;
     }
     return sent / size;
+}
+
+static size_t im_nul_clamped_len(const char *buf, size_t limit) {
+    size_t k = 0;
+    while (k < limit && buf[k] != '\0') k++;
+    return k;
 }
 
 int vfprintf(void *stream, const char *fmt, va_list ap) {
@@ -206,19 +226,26 @@ int vfprintf(void *stream, const char *fmt, va_list ap) {
     }
     if ((size_t)n < sizeof(stack_buf)) {
         va_end(ap_copy);
-        return im_print(stack_buf) ? n : -1;
+        size_t actual = im_nul_clamped_len(stack_buf, (size_t)n);
+        return im_print(stack_buf) ? (int)actual : -1;
     }
     char *heap_buf = (char *)im_alloc((size_t)n + 1u);
     if (!heap_buf) {
         va_end(ap_copy);
+        size_t actual = im_nul_clamped_len(stack_buf, sizeof(stack_buf) - 1u);
         if (!im_print(stack_buf)) return -1;
-        return (int)(sizeof(stack_buf) - 1u);
+        return (int)actual;
     }
     int n2 = IM_LIBC_SYM(vsnprintf)(heap_buf, (size_t)n + 1u, fmt, ap_copy);
     va_end(ap_copy);
-    bool ok = (n2 >= 0) && im_print(heap_buf);
+    if (n2 < 0) {
+        im_free(heap_buf);
+        return -1;
+    }
+    size_t actual = im_nul_clamped_len(heap_buf, (size_t)n2);
+    bool ok = im_print(heap_buf);
     im_free(heap_buf);
-    return ok ? n2 : -1;
+    return ok ? (int)actual : -1;
 }
 
 int fprintf(void *stream, const char *fmt, ...) {

@@ -346,7 +346,12 @@ static void check_float_case(const char *s) {
         exit(1);
     }
     check_same_d("strtod", d1, d2, 1);
-    if ((fpclassify(d2) != FP_SUBNORMAL) && (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+    if (fpclassify(d2) == FP_SUBNORMAL) {
+        if (*im_test__errno() != IM_ERANGE) {
+            fprintf(stderr, "FAIL strtod subnormal ERANGE(%s): got=%d\n", s, *im_test__errno());
+            exit(1);
+        }
+    } else if ((*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
         fprintf(stderr, "FAIL strtod ERANGE(%s): got=%d ref=%d\n", s, *im_test__errno(), errno);
         exit(1);
     }
@@ -359,7 +364,12 @@ static void check_float_case(const char *s) {
         exit(1);
     }
     check_same_f("strtof", f1, f2, 1);
-    if ((fpclassify(f2) != FP_SUBNORMAL) && (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+    if (fpclassify(f2) == FP_SUBNORMAL) {
+        if (*im_test__errno() != IM_ERANGE) {
+            fprintf(stderr, "FAIL strtof subnormal ERANGE(%s): got=%d\n", s, *im_test__errno());
+            exit(1);
+        }
+    } else if ((*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
         fprintf(stderr, "FAIL strtof ERANGE(%s): got=%d ref=%d\n", s, *im_test__errno(), errno);
         exit(1);
     }
@@ -372,7 +382,12 @@ static void check_float_case(const char *s) {
         exit(1);
     }
     check_same_ld("strtold", s, ld1, ld2);
-    if ((fpclassify(ld2) != FP_SUBNORMAL) && (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+    if (fpclassify(ld2) == FP_SUBNORMAL) {
+        if (*im_test__errno() != IM_ERANGE) {
+            fprintf(stderr, "FAIL strtold subnormal ERANGE(%s): got=%d\n", s, *im_test__errno());
+            exit(1);
+        }
+    } else if ((*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
         fprintf(stderr, "FAIL strtold ERANGE(%s): got=%d ref=%d\n", s, *im_test__errno(), errno);
         exit(1);
     }
@@ -386,7 +401,9 @@ static void check_float_case(const char *s) {
     double wd2 = wcstod(ws, &we2);
     if ((we1 - ws) != (we2 - ws)) { fprintf(stderr, "FAIL wcstod endptr(%s)\n", s); exit(1); }
     check_same_d("wcstod", wd1, wd2, 1);
-    if ((fpclassify(wd2) != FP_SUBNORMAL) && (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+    if (fpclassify(wd2) == FP_SUBNORMAL) {
+        if (*im_test__errno() != IM_ERANGE) { fprintf(stderr, "FAIL wcstod subnormal ERANGE(%s)\n", s); exit(1); }
+    } else if ((*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
         fprintf(stderr, "FAIL wcstod ERANGE(%s)\n", s);
         exit(1);
     }
@@ -396,7 +413,9 @@ static void check_float_case(const char *s) {
     float wf2 = wcstof(ws, &we2);
     if ((we1 - ws) != (we2 - ws)) { fprintf(stderr, "FAIL wcstof endptr(%s)\n", s); exit(1); }
     check_same_f("wcstof", wf1, wf2, 1);
-    if ((fpclassify(wf2) != FP_SUBNORMAL) && (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+    if (fpclassify(wf2) == FP_SUBNORMAL) {
+        if (*im_test__errno() != IM_ERANGE) { fprintf(stderr, "FAIL wcstof subnormal ERANGE(%s)\n", s); exit(1); }
+    } else if ((*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
         fprintf(stderr, "FAIL wcstof ERANGE(%s)\n", s);
         exit(1);
     }
@@ -406,7 +425,9 @@ static void check_float_case(const char *s) {
     long double wld2 = wcstold(ws, &we2);
     if ((we1 - ws) != (we2 - ws)) { fprintf(stderr, "FAIL wcstold endptr(%s)\n", s); exit(1); }
     check_same_ld("wcstold", s, wld1, wld2);
-    if ((fpclassify(wld2) != FP_SUBNORMAL) && (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+    if (fpclassify(wld2) == FP_SUBNORMAL) {
+        if (*im_test__errno() != IM_ERANGE) { fprintf(stderr, "FAIL wcstold subnormal ERANGE(%s)\n", s); exit(1); }
+    } else if ((*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
         fprintf(stderr, "FAIL wcstold ERANGE(%s)\n", s);
         exit(1);
     }
@@ -450,6 +471,7 @@ static void test_conversions_and_format(void) {
     static const char *flt_cases[] = {
         "", "  ", "abc", "0", "-0.0", "0.00125", "-0.0000125", "1.5", "-123.456",
         "1.0000000000000000099", "1.23456789123456789123456e-4782",
+        "123456789012345678901234e-4961",
         "12px", "1.5e+", "1.5e-2z",
         "1e308", "1e500", "1e5000", "-1e5000", "1e-500", "-1e-500", "1e-320",
         "inf", "-INF", "+Infinity", "nan", "-NaN(abc)", "0x1.8p+4", "-0x1.fp-3"
@@ -459,7 +481,7 @@ static void test_conversions_and_format(void) {
     }
     for (int i = 0; i < 10000; i++) {
         uint64_t mant = (next_u64() % 900000000000000ULL) + 1ULL;
-        int exp = (int)(next_u64() % 401u) - 200;
+        int exp = (int)(next_u64() % 636u) - 325;
         const char *sign = (next_u64() & 1u) ? "-" : "";
         snprintf(buf, sizeof(buf), "%s%llu.%03ue%d", sign,
                  (unsigned long long)(mant / 1000ULL), (unsigned)(mant % 1000ULL), exp);
@@ -487,6 +509,10 @@ static void test_conversions_and_format(void) {
                 n1, (unsigned char)f1[0], (unsigned char)f1[1]);
         exit(1);
     }
+    n1 = im_test_snprintf(f1, sizeof(f1), "%.0f %.0f %.0f %.0f %.0f", 0.25, 0.5, 0.5000001, 0.75, 2.5);
+    if (strcmp(f1, "0 0 1 1 2") != 0) {
+        fprintf(stderr, "FAIL snprintf(%%.0f sub-unit): %s\n", f1); exit(1);
+    }
     n1 = im_test_snprintf(f1, sizeof(f1), "%.0f %.0f", 2.5, 3.5);
     if (strcmp(f1, "2 4") != 0) {
         fprintf(stderr, "FAIL snprintf(%%.0f, 2.5/3.5): %s\n", f1); exit(1);
@@ -495,9 +521,35 @@ static void test_conversions_and_format(void) {
     if (strcmp(f1, "1.500000e+00") != 0) {
         fprintf(stderr, "FAIL snprintf(%%e, 1.5): %s\n", f1); exit(1);
     }
-    n1 = im_test_snprintf(f1, sizeof(f1), "%g %g", 1.5, 1e-6);
-    if (strcmp(f1, "1.5 1e-06") != 0) {
+    n1 = im_test_snprintf(f1, sizeof(f1), "%g %g %.1g %g %g", 1.5, 1e-6, 9.9, 999999.9, 0.00009999999);
+    if (strcmp(f1, "1.5 1e-06 1e+01 1e+06 0.0001") != 0) {
         fprintf(stderr, "FAIL snprintf(%%g): %s\n", f1); exit(1);
+    }
+#if __LDBL_MAX_10_EXP__ >= 4000
+    n1 = im_test_snprintf(f1, sizeof(f1), "%.1Le %.1Le", 1e-4000L, 1e4000L);
+    if (strcmp(f1, "1.0e-4000 1.0e+4000") != 0) {
+        fprintf(stderr, "FAIL snprintf(%%.1Le extended): %s\n", f1); exit(1);
+    }
+#endif
+    /* Narrow %ls precision bounds output bytes and decodes UTF-16 surrogate pairs on Windows. */
+    n1 = im_test_snprintf(f1, sizeof(f1), "%.1ls", L"\u0100");
+    if (n1 != 0 || f1[0] != '\0') {
+        fprintf(stderr, "FAIL snprintf(%%.1ls U+0100): n=%d s=%s\n", n1, f1); exit(1);
+    }
+    n1 = im_test_snprintf(f1, sizeof(f1), "%.2ls", L"\u0100");
+    if (n1 != 2 || (unsigned char)f1[0] != 0xC4u || (unsigned char)f1[1] != 0x80u || f1[2] != '\0') {
+        fprintf(stderr, "FAIL snprintf(%%.2ls U+0100): n=%d\n", n1); exit(1);
+    }
+    n1 = im_test_snprintf(f1, sizeof(f1), "%ls", L"\U0001F600");
+    if (n1 != 4 || (unsigned char)f1[0] != 0xF0u || (unsigned char)f1[1] != 0x9Fu ||
+        (unsigned char)f1[2] != 0x98u || (unsigned char)f1[3] != 0x80u || f1[4] != '\0') {
+        fprintf(stderr, "FAIL snprintf(%%ls U+1F600): n=%d %02x %02x %02x %02x\n",
+                n1, (unsigned char)f1[0], (unsigned char)f1[1], (unsigned char)f1[2], (unsigned char)f1[3]);
+        exit(1);
+    }
+    n1 = im_test_snprintf(f1, sizeof(f1), "%.3ls", L"\U0001F600");
+    if (n1 != 0 || f1[0] != '\0') {
+        fprintf(stderr, "FAIL snprintf(%%.3ls U+1F600): n=%d\n", n1); exit(1);
     }
     /* Non-NUL-terminated bounded %.*s must not read past precision. */
     const char raw_chars[3] = {'A', 'B', 'C'};

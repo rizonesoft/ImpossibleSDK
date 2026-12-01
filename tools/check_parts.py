@@ -532,8 +532,13 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     libc_flags = ["-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
                   "-Wall", "-Wextra", "-Werror", f"-I{root / 'include'}", f"-I{libc_dir}"]
     libc_jobs = [(cc, src, libc_cache / f"{src.stem}.o", libc_flags) for src in libc_files]
-    libc_stamp = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+    libc_stamp = {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
                   for p in sorted(libc_dir.rglob("*")) if p.is_file() and p.suffix in (".c", ".h")}
+    inc_dir = root / "include/impossible"
+    if inc_dir.is_dir():
+        for hdr in sorted(inc_dir.rglob("*.h")):
+            if hdr.is_file():
+                libc_stamp[hdr.relative_to(root).as_posix()] = hashlib.sha256(hdr.read_bytes()).hexdigest()
     libc_stamp["compiler"] = str(cc)
     libc_stamp["cc_sha256"] = _file_sha256(cc)
     libc_objs = _compile_cached(libc_jobs, libc_cache, libc_stamp)
