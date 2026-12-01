@@ -651,7 +651,15 @@ class Site:
             for head, text in zip(parts[1::2], parts[2::2]):
                 anchor, title = re.match(r'<h[23] id="([^"]+)">(.*?)</h', head, re.S).groups()
                 plain = html.unescape(re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", text))).strip()
-                entries.append({"t": page.title, "h": html.unescape(re.sub(r"<[^>]+>", " ", title)).strip(), "u": f"{page.name}.html#{anchor}", "x": plain[:240]})
+                codes = list(dict.fromkeys(
+                    html.unescape(c).strip()
+                    for c in re.findall(r"<code>([^<]+)</code>", text)
+                    if c.strip()
+                ))
+                entry = {"t": page.title, "h": html.unescape(re.sub(r"<[^>]+>", " ", title)).strip(), "u": f"{page.name}.html#{anchor}", "x": plain[:240]}
+                if codes:
+                    entry["k"] = " ".join(codes)
+                entries.append(entry)
         return entries
 
     # What two places say has to agree

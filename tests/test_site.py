@@ -431,6 +431,39 @@ class Site(unittest.TestCase):
             self.assertIn("D3D11CreateDevice", rendered["texts"])
             self.assertIn("CreateDXGIFactory1", rendered["texts"])
 
+            # Verify Ctrl+K search finds tiers.html#tier-6 for both GPU resolved exports independently of the 240-char excerpt.
+            search_path = out / "docs/search.json"
+            search_harness = (
+                "const fs = require('fs');\n"
+                "const makeEl = (tag) => ({ tagName: tag, textContent: '', value: '', hidden: true, children: [], "
+                "attrs: {}, dataset: {}, classList: { toggle() {}, contains() { return false; } }, "
+                "setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; }, "
+                "replaceChildren(...c) { this.children = c; }, append(...c) { this.children.push(...c); } });\n"
+                "const byId = { theme: makeEl('button'), menu: makeEl('button'), tools: makeEl('div'), "
+                "q: makeEl('input'), results: makeEl('ul') };\n"
+                "global.document = { documentElement: { dataset: { base: '' } }, "
+                "querySelector: (s) => s.startsWith('#') ? byId[s.slice(1)] || null : null, "
+                "querySelectorAll: () => [], createElement: (t) => makeEl(t), "
+                "getElementById: (id) => byId[id] || null, activeElement: { tagName: 'BODY' }, addEventListener() {} };\n"
+                "global.addEventListener = () => {}; global.location = { pathname: '/' };\n"
+                "global.fetch = async () => ({ json: async () => JSON.parse(fs.readFileSync(process.argv[1], 'utf8')) });\n"
+                + app_js +
+                "\n(async () => {\n"
+                "  const out = {};\n"
+                "  for (const q of ['D3D11CreateDevice', 'CreateDXGIFactory1']) {\n"
+                "    byId.q.value = q;\n"
+                "    await byId.q.oninput();\n"
+                "    out[q] = byId.results.children.map(c => c.dataset.url);\n"
+                "  }\n"
+                "  console.log(JSON.stringify(out));\n"
+                "})();\n"
+            )
+            res_s = subprocess.run([node_bin, "-e", search_harness, str(search_path)], capture_output=True, text=True, timeout=30)
+            self.assertEqual(res_s.returncode, 0, res_s.stderr + res_s.stdout)
+            hits = json.loads(res_s.stdout)
+            self.assertIn("docs/tiers.html#tier-6", hits["D3D11CreateDevice"])
+            self.assertIn("docs/tiers.html#tier-6", hits["CreateDXGIFactory1"])
+
 
 if __name__ == "__main__":
     unittest.main()

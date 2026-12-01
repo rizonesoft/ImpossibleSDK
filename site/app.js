@@ -48,8 +48,8 @@ async function find() {
   try { entries ??= await (await fetch(base + 'docs/search.json')).json(); } catch { entries = undefined; }
   if (mine !== asked) return; /* a newer search, or the list was closed */
   const score = e => words.reduce((sum, w) => {
-    const h = e.h.toLowerCase(), t = e.t.toLowerCase(), x = e.x.toLowerCase();
-    const s = h.startsWith(w) ? 9 : h.includes(w) ? 6 : t.includes(w) ? 4 : x.includes(w) ? 1 : 0;
+    const h = e.h.toLowerCase(), t = e.t.toLowerCase(), x = e.x.toLowerCase(), k = (e.k || '').toLowerCase();
+    const s = h.startsWith(w) ? 9 : h.includes(w) ? 6 : t.includes(w) ? 4 : k.includes(w) ? 3 : x.includes(w) ? 1 : 0;
     return s && sum >= 0 ? sum + s : -1;
   }, 0);
   const hits = (entries ?? []).map(e => [score(e), e]).filter(([s]) => s > 0).sort((a, b) => b[0] - a[0]).slice(0, 12);

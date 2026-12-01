@@ -69,7 +69,8 @@ A new tier after Desktop that lists the Direct3D 11 and DXGI calls allowed. The 
 - [x] Add a tier named GPU after Desktop in `abi/tiers.json`. Done when: `tools/check_imports.py --tier` accepts its number and the tiers before it still pass unchanged. Cheaper substitute: adding the calls to Desktop.
 - [x] List `LoadLibraryW` and `GetProcAddress` as the tier's `functions`, and `D3D11CreateDevice`, `CreateDXGIFactory1` and the other entry points in `resolved`. Done when: `tools/tiers.py` reports each under its kind and DLL. Cheaper substitute: importing `d3d11.dll`.
 - [x] State in the tier's `about` that programs never import `d3d11.dll` or `dxgi.dll` and that every GPU feature has a CPU path. Done when: `tools/site/build.py` shows the text. Cheaper substitute: a comment.
-- [x] Test that a program importing `d3d11.dll` fails at every tier in `tests/test_seed.py`. Done when: the diagnostic names the DLL and the tier. Cheaper substitute: reading the table.
+- [x] Index declared export and resolved names in `docs/search.json` independently of the 240-character display excerpt and match them in `site/app.js`. Done when: `tests/test_site.py` runs `D3D11CreateDevice` and `CreateDXGIFactory1` through the search handler and both return `docs/tiers.html#tier-6`. Cheaper substitute: relying on the truncated excerpt.
+- [x] Test that a program importing `d3d11.dll` fails at every tier in `tests/test_seed.py`, and that `tools/check_imports.py --tier 6` passes on both `hello-console.exe` and `hello-window.exe`. Done when: the diagnostic names the DLL and the tier and both built samples exit 0 at Tier 6. Cheaper substitute: reading the table.
 - [x] Commit: `abi: the GPU tier`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the import test fails when `d3d11.dll` is added to the tier's `functions`.
