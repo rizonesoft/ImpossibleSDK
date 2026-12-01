@@ -530,7 +530,23 @@ static void test_conversions_and_format(void) {
     if (strcmp(f1, "1.0e-4000 1.0e+4000") != 0) {
         fprintf(stderr, "FAIL snprintf(%%.1Le extended): %s\n", f1); exit(1);
     }
+    static char big_got[6400], big_ref[6400];
+    int bn1 = im_test_snprintf(big_got, sizeof(big_got), "%.6000Le", 1e-4000L);
+    int bn2 = snprintf(big_ref, sizeof(big_ref), "%.6000Le", 1e-4000L);
+    if (bn1 != bn2 || strcmp(big_got, big_ref) != 0) {
+        fprintf(stderr, "FAIL snprintf(%%.6000Le, 1e-4000L): bn1=%d bn2=%d\n", bn1, bn2); exit(1);
+    }
 #endif
+    /* Non-NUL-terminated 1-element wide array bounded by byte precision must not read past element 0. */
+    const wchar_t raw_w1[1] = {L'A'};
+    n1 = im_test_snprintf(f1, sizeof(f1), "%.1ls", raw_w1);
+    if (n1 != 1 || strcmp(f1, "A") != 0) {
+        fprintf(stderr, "FAIL snprintf(%%.1ls raw_w1): n=%d s=%s\n", n1, f1); exit(1);
+    }
+    n1 = im_test_snprintf(f1, sizeof(f1), "%.0ls", raw_w1);
+    if (n1 != 0 || f1[0] != '\0') {
+        fprintf(stderr, "FAIL snprintf(%%.0ls raw_w1): n=%d s=%s\n", n1, f1); exit(1);
+    }
     /* Narrow %ls precision bounds output bytes and decodes UTF-16 surrogate pairs on Windows. */
     n1 = im_test_snprintf(f1, sizeof(f1), "%.1ls", L"\u0100");
     if (n1 != 0 || f1[0] != '\0') {

@@ -2473,6 +2473,24 @@ class CxxLibc(unittest.TestCase):
                             capture_output=True, text=True, timeout=180)
         self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
 
+        # Verify build/cxx-libc-cache/.stamp.json hashes include/impossible/base.h and invalidates on change.
+        libc_cache = ROOT / "build/cxx-libc-cache"
+        stamp_path = libc_cache / ".stamp.json"
+        self.assertTrue(stamp_path.is_file(), "expected build/cxx-libc-cache/.stamp.json")
+        stamp_data = json.loads(stamp_path.read_text(encoding="utf-8"))
+        self.assertIn("include/impossible/base.h", stamp_data)
+        base_h_sha = stamp_data["include/impossible/base.h"]
+        stamp_data["include/impossible/base.h"] = "0" * 64
+        stamp_path.write_text(json.dumps(stamp_data, sort_keys=True), encoding="utf-8")
+        obj_path = libc_cache / "runtime.o"
+        os.utime(obj_path, (1000000000, 1000000000))
+        ok2 = subprocess.run([sys.executable, str(ROOT / "tools/check_parts.py")],
+                             capture_output=True, text=True, timeout=180)
+        self.assertEqual(ok2.returncode, 0, ok2.stderr + ok2.stdout)
+        new_stamp = json.loads(stamp_path.read_text(encoding="utf-8"))
+        self.assertEqual(new_stamp["include/impossible/base.h"], base_h_sha)
+        self.assertGreater(obj_path.stat().st_mtime, 1000000000, "changing include/impossible/base.h stamp must rebuild libc cache")
+
         # Plant a new unrecorded undefined symbol in a runtime object copy -> check_parts.py must fail.
         cache = ROOT / "build/cxx-needs-cache"
         self.assertTrue(cache.is_dir(), "expected build/cxx-needs-cache populated by check_parts.py")
@@ -2591,9 +2609,101 @@ class CxxLibc(unittest.TestCase):
             ROOT / "parts/cxx/libc/math.c",
             ROOT / "parts/cxx/libc/runtime.c",
         ]
-        rc, out, err = self._compile_and_run_c(sources, extra_flags=("-DIM_LIBC_PREFIX=im_test_",), timeout=180)
+        flags = ("-DIM_LIBC_PREFIX=im_test_", "-D__USE_MINGW_ANSI_STDIO=1")
+        rc, out, err = self._compile_and_run_c(sources, extra_flags=flags, timeout=180)
         self.assertEqual(rc, 0, err + out)
         self.assertIn("diff_test:", out)
+
+    def test_cxx_libc_runtime_io_nul_and_utf8_boundaries(self):
+        # Verify production runtime.c vfprintf (embedded NUL return clamping) and fwrite (UTF-8 boundary backoff).
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            harness = tmp / "io_test.c"
+            harness.write_text(
+                "#include <impossible/base.h>\n"
+                "#include <im_libc.h>\n"
+                "extern void __stdcall ExitProcess(unsigned int);\n"
+                "extern void *__acrt_iob_func(unsigned);\n"
+                "extern int fprintf(void *, const char *, ...);\n"
+                "extern size_t fwrite(const void *, size_t, size_t, void *);\n"
+                "static char cap[1024];\n"
+                "static size_t cap_len = 0;\n"
+                "static int bad_chunk = 0;\n"
+                "static unsigned char arena[65536];\n"
+                "static size_t arena_off = 0;\n"
+                "void *im_alloc(size_t n) {\n"
+                "    size_t a = (n + 15u) & ~(size_t)15u;\n"
+                "    if (arena_off + a > sizeof(arena)) return NULL;\n"
+                "    void *p = arena + arena_off;\n"
+                "    arena_off += a;\n"
+                "    return p;\n"
+                "}\n"
+                "void im_free(void *p) { (void)p; }\n"
+                "void im_exit(int code) { ExitProcess((unsigned int)code); }\n"
+                "bool im_print(const char *s) {\n"
+                "    size_t len = strlen(s);\n"
+                "    if (len > 0 && (((unsigned char)s[0] & 0xC0u) == 0x80u)) bad_chunk = 1;\n"
+                "    if (len > 0 && (((unsigned char)s[len - 1u] & 0xC0u) == 0xC0u)) bad_chunk = 2;\n"
+                "    if (cap_len + len < sizeof(cap)) {\n"
+                "        for (size_t i = 0; i < len; i++) cap[cap_len++] = s[i];\n"
+                "        cap[cap_len] = '\\0';\n"
+                "    }\n"
+                "    return true;\n"
+                "}\n"
+                "void *memcpy(void *d, const void *s, size_t n) {\n"
+                "    unsigned char *dp = d; const unsigned char *sp = s;\n"
+                "    for (size_t i = 0; i < n; i++) dp[i] = sp[i];\n"
+                "    return d;\n"
+                "}\n"
+                "void *memset(void *d, int c, size_t n) {\n"
+                "    unsigned char *dp = d;\n"
+                "    for (size_t i = 0; i < n; i++) dp[i] = (unsigned char)c;\n"
+                "    return d;\n"
+                "}\n"
+                "void *memmove(void *d, const void *s, size_t n) {\n"
+                "    unsigned char *dp = d; const unsigned char *sp = s;\n"
+                "    if (dp < sp) { for (size_t i = 0; i < n; i++) dp[i] = sp[i]; }\n"
+                "    else { for (size_t i = n; i > 0; i--) dp[i - 1] = sp[i - 1]; }\n"
+                "    return d;\n"
+                "}\n"
+                "void ___chkstk_ms(void) {}\n"
+                "void im_io_entry(void) {\n"
+                "    void *out = __acrt_iob_func(1);\n"
+                "    int n = fprintf(out, \"A%cB\", 0);\n"
+                "    if (n != 1 || cap_len != 1 || cap[0] != 'A') ExitProcess(10);\n"
+                "    cap_len = 0; bad_chunk = 0;\n"
+                "    char buf[260];\n"
+                "    for (size_t i = 0; i < 254; i++) buf[i] = 'x';\n"
+                "    buf[254] = (char)0xE2; buf[255] = (char)0x82; buf[256] = (char)0xAC;\n"
+                "    buf[257] = 'y'; buf[258] = 'z'; buf[259] = '!';\n"
+                "    size_t wr = fwrite(buf, 1, sizeof(buf), out);\n"
+                "    if (wr != sizeof(buf) || bad_chunk != 0 || cap_len != sizeof(buf)) ExitProcess(20 + (unsigned)bad_chunk);\n"
+                "    for (size_t i = 0; i < sizeof(buf); i++) {\n"
+                "        if (cap[i] != buf[i]) ExitProcess(30);\n"
+                "    }\n"
+                "    ExitProcess(0);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            cc = LLVM / f"x86_64-w64-mingw32-clang{EXE}"
+            exe = tmp / "io_test.exe"
+            cmd = [
+                str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
+                "-Wall", "-Wextra", "-Werror",
+                f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx/libc'}",
+                str(harness),
+                str(ROOT / "parts/cxx/libc/runtime.c"),
+                str(ROOT / "parts/cxx/libc/math.c"),
+                str(ROOT / "parts/cxx/libc/string.c"),
+                str(ROOT / "parts/cxx/libc/alloc.c"),
+                "-lkernel32", "-nostdlib", "-Wl,--entry=im_io_entry", "-Wl,--subsystem,console",
+                "-o", str(exe),
+            ]
+            comp = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+            self.assertEqual(comp.returncode, 0, comp.stderr)
+            if self._can_run_win_exe():
+                run = subprocess.run([str(exe)], capture_output=True, text=True, timeout=30)
+                self.assertEqual(run.returncode, 0, f"io_test.exe failed with code {run.returncode}")
 
 
 if __name__ == "__main__":

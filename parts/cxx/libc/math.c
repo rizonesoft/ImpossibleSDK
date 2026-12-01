@@ -978,8 +978,8 @@ static void im_fmt_float(im_fmt_out *o, long double val, char spec,
 
     /* Build exact base-10^9 representation in big[0..BIG_CAP-1], decimal point after
        virtual limb index r_idx. Covers the full IEEE-754 double and 80-bit long double
-       exponent range (+/-16384 bits) using a sliding window for negative binary exponents. */
-    enum { BIG_CAP = 640 };
+       range (+/-16445 bits) with zero lost digits using a sliding window for leading zeros. */
+    enum { BIG_CAP = 1408 };
     uint32_t big[BIG_CAP];
     int e2 = 0;
     long double y = im_frexpl(val, &e2);
@@ -1322,13 +1322,24 @@ static int im_vformat(im_fmt_out *o, const void *fmt, im_char_at_fn at, va_list 
                         for (size_t k = 0; k < slen; k++) im_fmt_putc(o, (uint32_t)ws[k]);
                         if (left) im_fmt_pad(o, ' ', pad);
                     } else {
-                        /* Narrow %ls: precision bounds output bytes, never splitting a UTF-8 sequence. */
+                        /* Narrow %ls: precision bounds output bytes, never reading past a satisfied budget. */
                         size_t pos = 0;
                         size_t end_pos = 0;
                         size_t out_len = 0;
-                        while (ws[pos] != (wchar_t)0) {
+                        while (prec < 0 || out_len < (size_t)prec) {
+                            if (ws[pos] == (wchar_t)0) break;
                             size_t next_pos = pos;
-                            uint32_t cp = im_next_wide_cp(ws, &next_pos);
+                            uint32_t u = (uint32_t)ws[next_pos++];
+                            uint32_t cp = u;
+                            if (sizeof(wchar_t) == 2u && u >= 0xD800u && u <= 0xDBFFu) {
+                                /* Surrogates need at least 3 UTF-8 bytes; avoid peeking ws[next_pos] if budget is already smaller. */
+                                if (prec >= 0 && out_len + 3u > (size_t)prec) break;
+                                uint32_t lo = (uint32_t)ws[next_pos];
+                                if (lo >= 0xDC00u && lo <= 0xDFFFu) {
+                                    next_pos++;
+                                    cp = 0x10000u + ((u - 0xD800u) << 10) + (lo - 0xDC00u);
+                                }
+                            }
                             size_t nb = im_utf8_len(cp);
                             if (prec >= 0 && out_len + nb > (size_t)prec) break;
                             out_len += nb;
