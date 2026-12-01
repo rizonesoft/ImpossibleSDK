@@ -27,10 +27,10 @@ bool __im_is_immediate_exit(void) {
 }
 
 static void im_run_constructors(void) {
-    /* MinGW PE64 .ctors ABI: x86_64-w64-mingw32-clang emits explicit priorities in
-       .ctors.<65535-P> (and priority 65535 after default in .ctors) with intra-TU
-       entries reversed so walking __CTOR_LIST__ backwards (count down to 1) runs
-       ascending priorities (101..65535 before default) and intra-TU declaration order. */
+    /* MinGW PE64 .ctors ABI: x86_64-w64-mingw32-clang emits priorities 101..65534 in
+       .ctors.<65535-P> (before all defaults) and priority 65535 in .ctors after its own
+       TU's defaults, with intra-TU entries reversed so walking __CTOR_LIST__ backwards
+       (count down to 1) runs ascending priorities and intra-TU declaration order. */
     uintptr_t first = (uintptr_t)__CTOR_LIST__[0];
     size_t count = 0u;
     if (first == (uintptr_t)-1) {

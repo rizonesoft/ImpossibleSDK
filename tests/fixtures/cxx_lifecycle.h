@@ -18,4 +18,5 @@ void lc_tu2_register_atexit_batch(void);
 extern "C" {
 int __cxa_atexit(void (*func)(void *), void *arg, void *dso_handle);
 void __cxa_finalize(void *dso_handle);
+size_t __im_atexit_drain_wait_count(void);
 }

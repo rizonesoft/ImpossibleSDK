@@ -6,7 +6,6 @@
 #include "cxx_lifecycle.h"
 
 #include <atomic>
-#include <chrono>
 #include <cstdlib>
 #include <cstring>
 #include <exception>
@@ -165,9 +164,9 @@ static void cross_finalize_b_cb(void *arg) {
 
 /* Competing drainers test state. */
 static std::atomic<int> g_race_in_cb{0};
-static std::atomic<int> g_race_t2_entered{0};
 static std::atomic<int> g_race_t2_done{0};
 static std::atomic<int> g_race_t2_finished_early{0};
+static size_t g_race_wait_baseline = 0u;
 static int g_race_seq[8];
 static std::atomic<int> g_race_seq_n{0};
 static int g_dso_race = 4;
@@ -183,12 +182,11 @@ static void race_first_cb(void *arg) {
     int pos = g_race_seq_n.fetch_add(1, std::memory_order_acq_rel);
     if (pos < 8) g_race_seq[pos] = id;
     g_race_in_cb.store(1, std::memory_order_release);
-    /* Block until Thread 2 has entered __cxa_finalize(&g_dso_race), then hold the drain
-       briefly and verify Thread 2 did not slip past drain ownership. */
-    while (g_race_t2_entered.load(std::memory_order_acquire) == 0) {
+    /* Wait deterministically until Thread 2 actually enters the occupied-owner condvar wait
+       inside __cxa_finalize(&g_dso_race), then verify Thread 2 has not completed early. */
+    while (__im_atexit_drain_wait_count() <= g_race_wait_baseline) {
         std::this_thread::yield();
     }
-    std::this_thread::sleep_for(std::chrono::milliseconds(15));
     if (g_race_t2_done.load(std::memory_order_acquire) != 0) {
         g_race_t2_finished_early.store(1, std::memory_order_release);
     }
@@ -282,12 +280,12 @@ extern "C" int im_main(void) {
     /* 2b. Competing __cxa_finalize drainers: Thread 2 must wait until Thread 1's drain finishes. */
     if (__cxa_atexit(race_nested_cb, reinterpret_cast<void *>(300), &g_dso_race) != 0) return 26;
     if (__cxa_atexit(race_first_cb, reinterpret_cast<void *>(301), &g_dso_race) != 0) return 27;
+    g_race_wait_baseline = __im_atexit_drain_wait_count();
     {
         std::thread t2([]() {
             while (g_race_in_cb.load(std::memory_order_acquire) == 0) {
                 std::this_thread::yield();
             }
-            g_race_t2_entered.store(1, std::memory_order_release);
             __cxa_finalize(&g_dso_race);
             g_race_t2_done.store(1, std::memory_order_release);
             /* Must not finish before all 3 handlers (301, nested 302, 300) ran. */
@@ -298,7 +296,8 @@ extern "C" int im_main(void) {
         __cxa_finalize(&g_dso_race);
         t2.join();
     }
-    if (g_race_t2_finished_early.load() != 0 || g_race_seq_n.load() != 3 ||
+    if (__im_atexit_drain_wait_count() <= g_race_wait_baseline ||
+        g_race_t2_finished_early.load() != 0 || g_race_seq_n.load() != 3 ||
         g_race_seq[0] != 301 || g_race_seq[1] != 302 || g_race_seq[2] != 300) {
         return 28;
     }

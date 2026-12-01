@@ -29,11 +29,18 @@ static im_atexit_node *g_atexit_head = NULL;
 static uint64_t g_atexit_gen = 0ULL;
 static __libcpp_thread_id g_drain_owner = 0ULL;
 static size_t g_drain_depth = 0u;
+static size_t g_drain_wait_entries = 0u;
+
+/* Monotonic count of threads that blocked waiting for another thread's __cxa_finalize drain. */
+size_t __im_atexit_drain_wait_count(void) {
+    return __atomic_load_n(&g_drain_wait_entries, __ATOMIC_ACQUIRE);
+}
 
 void __cxa_finalize(void *dso) {
     __libcpp_thread_id self = __libcpp_thread_get_current_id();
     (void)__libcpp_mutex_lock(&g_atexit_mu);
     while (g_drain_owner != 0ULL && g_drain_owner != self) {
+        __atomic_fetch_add(&g_drain_wait_entries, 1u, __ATOMIC_RELEASE);
         (void)__libcpp_condvar_wait(&g_atexit_cv, &g_atexit_mu);
     }
     g_drain_owner = self;
