@@ -144,6 +144,8 @@ libc++'s external threading API (`_LIBCPP_HAS_THREAD_API_EXTERNAL`) asks for mut
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the thread test fails when `parts/cxx/threading.c` releases a mutex it does not hold.
 
+> **Started:** 2026-12-01T03:27Z
+
 ## 5. The `cxx` part and the LLVM runtimes
 
 One part, built from the pinned source with the SDK toolchain, static, with exceptions and RTTI on and no Microsoft runtime.
