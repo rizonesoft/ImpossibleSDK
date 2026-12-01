@@ -1,22 +1,25 @@
-/* Per-thread errno, abort and minimal diagnostic stubs for the C++ runtime.
+/* Per-thread errno, abort and diagnostic output for the C++ runtime.
    Zero <windows.h>, zero C runtime imports, zero PE TLS directory. */
 #include "im_libc.h"
 #include <impossible/base.h>
 #include <stdatomic.h>
 
-/* Per-thread errno storage keyed by the thread's stable x86_64 Windows TEB
-   self-pointer (gs:[0x30]) on Windows, or _Thread_local on non-Windows hosts. */
+/* Per-thread errno storage keyed by (TEB pointer gs:[0x30], Thread ID gs:[0x48])
+   on Windows x86_64. When a thread exits and Windows reuses its TEB for a new
+   worker, the new Thread ID reclaims the same slot in-place with errno reset to 0. */
 #if defined(_WIN32) && defined(__x86_64__)
 
-#define IM_ERRNO_STATIC_SLOTS 256u
+#define IM_ERRNO_STATIC_SLOTS 1024u
 
 typedef struct {
-    _Atomic uintptr_t tid;
+    _Atomic uintptr_t teb;
+    _Atomic uint64_t tid;
     int value;
 } im_errno_slot;
 
 typedef struct im_errno_node {
-    uintptr_t tid;
+    uintptr_t teb;
+    uint64_t tid;
     int value;
     struct im_errno_node *next;
 } im_errno_node;
@@ -24,12 +27,18 @@ typedef struct im_errno_node {
 static im_errno_slot im_errno_slots[IM_ERRNO_STATIC_SLOTS];
 static _Atomic int im_errno_lock = 0;
 static im_errno_node *im_errno_overflow = NULL;
-static int im_errno_fallback = 0;
+static int im_errno_oom_sink = 0;
 
-static uintptr_t im_thread_token(void) {
+static uintptr_t im_current_teb(void) {
     uintptr_t teb = 0;
     __asm__ volatile("movq %%gs:0x30, %0" : "=r"(teb));
     return teb ? teb : 1u;
+}
+
+static uint64_t im_current_tid(void) {
+    uint64_t tid = 0;
+    __asm__ volatile("movq %%gs:0x48, %0" : "=r"(tid));
+    return tid ? tid : 1u;
 }
 
 static void im_spin_lock(void) {
@@ -43,34 +52,50 @@ static void im_spin_unlock(void) {
 }
 
 int *IM_LIBC_SYM(_errno)(void) {
-    uintptr_t tid = im_thread_token();
-    size_t start = (size_t)((tid >> 6) ^ (tid >> 16)) & (IM_ERRNO_STATIC_SLOTS - 1u);
+    uintptr_t teb = im_current_teb();
+    uint64_t tid = im_current_tid();
+    size_t start = (size_t)((teb >> 6) ^ (teb >> 16)) & (IM_ERRNO_STATIC_SLOTS - 1u);
 
-    /* Fast path: lock-free probe of the static open-addressed table. */
     for (size_t i = 0; i < IM_ERRNO_STATIC_SLOTS; i++) {
         size_t idx = (start + i) & (IM_ERRNO_STATIC_SLOTS - 1u);
-        uintptr_t cur = atomic_load_explicit(&im_errno_slots[idx].tid, memory_order_acquire);
-        if (cur == tid) {
+        uintptr_t cur_teb = atomic_load_explicit(&im_errno_slots[idx].teb, memory_order_acquire);
+        if (cur_teb == teb) {
+            uint64_t cur_tid = atomic_load_explicit(&im_errno_slots[idx].tid, memory_order_relaxed);
+            if (cur_tid != tid) {
+                /* TEB reused by a replacement thread: reset errno to 0 in place. */
+                im_errno_slots[idx].value = 0;
+                atomic_store_explicit(&im_errno_slots[idx].tid, tid, memory_order_release);
+            }
             return &im_errno_slots[idx].value;
         }
-        if (cur == 0) {
+        if (cur_teb == 0) {
             uintptr_t expected = 0;
             if (atomic_compare_exchange_strong_explicit(
-                    &im_errno_slots[idx].tid, &expected, tid,
+                    &im_errno_slots[idx].teb, &expected, teb,
                     memory_order_acq_rel, memory_order_acquire)) {
                 im_errno_slots[idx].value = 0;
+                atomic_store_explicit(&im_errno_slots[idx].tid, tid, memory_order_release);
                 return &im_errno_slots[idx].value;
             }
-            if (expected == tid) {
+            if (expected == teb) {
+                uint64_t cur_tid = atomic_load_explicit(&im_errno_slots[idx].tid, memory_order_relaxed);
+                if (cur_tid != tid) {
+                    im_errno_slots[idx].value = 0;
+                    atomic_store_explicit(&im_errno_slots[idx].tid, tid, memory_order_release);
+                }
                 return &im_errno_slots[idx].value;
             }
         }
     }
 
-    /* Overflow path for >256 threads in a process lifetime. */
+    /* Overflow list for >1024 simultaneously live threads; reclaims by TEB match. */
     im_spin_lock();
     for (im_errno_node *n = im_errno_overflow; n; n = n->next) {
-        if (n->tid == tid) {
+        if (n->teb == teb) {
+            if (n->tid != tid) {
+                n->value = 0;
+                n->tid = tid;
+            }
             int *p = &n->value;
             im_spin_unlock();
             return p;
@@ -79,8 +104,9 @@ int *IM_LIBC_SYM(_errno)(void) {
     im_errno_node *node = (im_errno_node *)im_alloc(sizeof(im_errno_node));
     if (!node) {
         im_spin_unlock();
-        return &im_errno_fallback;
+        return &im_errno_oom_sink;
     }
+    node->teb = teb;
     node->tid = tid;
     node->value = 0;
     node->next = im_errno_overflow;
@@ -107,9 +133,10 @@ __attribute__((noreturn)) void abort(void) {
 }
 
 void _assert(const char *message, const char *file, unsigned line) {
-    (void)message;
-    (void)file;
-    (void)line;
+    char buf[256];
+    int n = IM_LIBC_SYM(snprintf)(buf, sizeof(buf), "assertion failed: %s (%s:%u)\n",
+                                  message ? message : "", file ? file : "", line);
+    if (n > 0) im_print(buf);
     abort();
 }
 
@@ -118,7 +145,7 @@ char *getenv(const char *name) {
     return NULL;
 }
 
-/* Minimal FILE* stubs for libc++abi abort_message / libunwind diagnostics. */
+/* Diagnostic FILE* streams routed through im_print (Tier 0, zero CRT). */
 static unsigned char im_iob_streams[3];
 
 void *__acrt_iob_func(unsigned index) {
@@ -133,25 +160,42 @@ int fflush(void *stream) {
 
 int fputc(int c, void *stream) {
     (void)stream;
-    return (unsigned char)c;
+    char ch[2] = {(char)c, '\0'};
+    return im_print(ch) ? (unsigned char)c : -1;
 }
 
 int fputs(const char *s, void *stream) {
     (void)stream;
-    return s ? 0 : -1;
+    if (!s) return -1;
+    return im_print(s) ? 0 : -1;
 }
 
 size_t fwrite(const void *ptr, size_t size, size_t nmemb, void *stream) {
-    (void)ptr;
-    (void)size;
     (void)stream;
-    return nmemb;
+    if (!ptr || size == 0 || nmemb == 0) return 0;
+    const char *p = (const char *)ptr;
+    size_t total = size * nmemb;
+    char chunk[256];
+    size_t sent = 0;
+    while (sent < total) {
+        size_t take = total - sent;
+        if (take > sizeof(chunk) - 1u) take = sizeof(chunk) - 1u;
+        memcpy(chunk, p + sent, take);
+        chunk[take] = '\0';
+        if (!im_print(chunk)) break;
+        sent += take;
+    }
+    return sent / size;
 }
 
 int vfprintf(void *stream, const char *fmt, va_list ap) {
     (void)stream;
-    char buf[256];
-    return IM_LIBC_SYM(vsnprintf)(buf, sizeof(buf), fmt, ap);
+    char buf[512];
+    int n = IM_LIBC_SYM(vsnprintf)(buf, sizeof(buf), fmt, ap);
+    if (n > 0) {
+        if (!im_print(buf)) return -1;
+    }
+    return n;
 }
 
 int fprintf(void *stream, const char *fmt, ...) {

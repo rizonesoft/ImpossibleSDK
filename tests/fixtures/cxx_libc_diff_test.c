@@ -163,10 +163,26 @@ static void test_strings(void) {
         im_test_wmemset(wd1, wch, 16);
         wmemset(wd2, wch, 16);
         if (memcmp(wd1, wd2, sizeof(wd1)) != 0) { fprintf(stderr, "FAIL wmemset\n"); exit(1); }
+
+        memset(wd1, 0xBB, sizeof(wd1));
+        memset(wd2, 0xBB, sizeof(wd2));
+        im_test_wcscpy(wd1, wa);
+        wcscpy(wd2, wa);
+        if (memcmp(wd1, wd2, sizeof(wd1)) != 0) { fprintf(stderr, "FAIL wcscpy\n"); exit(1); }
+
+        memset(wd1, 0xBB, sizeof(wd1));
+        memset(wd2, 0xBB, sizeof(wd2));
+        im_test_wcsncpy(wd1, wa, n);
+        wcsncpy(wd2, wa, n);
+        if (memcmp(wd1, wd2, sizeof(wd1)) != 0) { fprintf(stderr, "FAIL wcsncpy\n"); exit(1); }
     }
-    char ebuf[16];
+    if (*im_test___sys_nerr() != 43) { fprintf(stderr, "FAIL __sys_nerr\n"); exit(1); }
+    char ebuf[64];
     if (im_test_strerror_s(ebuf, sizeof(ebuf), IM_ERANGE) != 0 || ebuf[0] == '\0') {
-        fprintf(stderr, "FAIL strerror_s\n"); exit(1);
+        fprintf(stderr, "FAIL strerror_s ERANGE\n"); exit(1);
+    }
+    if (im_test_strerror_s(ebuf, sizeof(ebuf), 9) != 0 || strcmp(ebuf, "Bad file descriptor") != 0) {
+        fprintf(stderr, "FAIL strerror_s EBADF: %s\n", ebuf); exit(1);
     }
     if (im_test_strerror_s(ebuf, 0, IM_ERANGE) != IM_EINVAL) {
         fprintf(stderr, "FAIL strerror_s zero len\n"); exit(1);
@@ -276,6 +292,27 @@ static void check_int_case(const char *s, int base) {
         fprintf(stderr, "FAIL wcstol(%s, %d)\n", s, base);
         exit(1);
     }
+    *im_test__errno() = 0; errno = 0;
+    unsigned long wu1 = im_test_wcstoul(ws, &we1, base);
+    unsigned long wu2 = wcstoul(ws, &we2, base);
+    if (wu1 != wu2 || (we1 - ws) != (we2 - ws) || (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+        fprintf(stderr, "FAIL wcstoul(%s, %d)\n", s, base);
+        exit(1);
+    }
+    *im_test__errno() = 0; errno = 0;
+    long long wll1 = im_test_wcstoll(ws, &we1, base);
+    long long wll2 = wcstoll(ws, &we2, base);
+    if (wll1 != wll2 || (we1 - ws) != (we2 - ws) || (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+        fprintf(stderr, "FAIL wcstoll(%s, %d)\n", s, base);
+        exit(1);
+    }
+    *im_test__errno() = 0; errno = 0;
+    unsigned long long wull1 = im_test_wcstoull(ws, &we1, base);
+    unsigned long long wull2 = wcstoull(ws, &we2, base);
+    if (wull1 != wull2 || (we1 - ws) != (we2 - ws) || (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+        fprintf(stderr, "FAIL wcstoull(%s, %d)\n", s, base);
+        exit(1);
+    }
 }
 
 static void check_float_case(const char *s) {
@@ -288,8 +325,7 @@ static void check_float_case(const char *s) {
         exit(1);
     }
     check_same_d("strtod", d1, d2, 1);
-    if (isinf(d2) && !isinf(d1)) { fprintf(stderr, "FAIL strtod inf\n"); exit(1); }
-    if ((errno == ERANGE) && (*im_test__errno() != IM_ERANGE) && (d2 == 0.0 || isinf(d2))) {
+    if ((fpclassify(d2) != FP_SUBNORMAL) && (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
         fprintf(stderr, "FAIL strtod ERANGE(%s): got=%d ref=%d\n", s, *im_test__errno(), errno);
         exit(1);
     }
@@ -302,19 +338,54 @@ static void check_float_case(const char *s) {
         exit(1);
     }
     check_same_f("strtof", f1, f2, 1);
-    if ((errno == ERANGE) && (*im_test__errno() != IM_ERANGE) && (f2 == 0.0f || isinf(f2))) {
-        fprintf(stderr, "FAIL strtof ERANGE(%s)\n", s);
+    if ((fpclassify(f2) != FP_SUBNORMAL) && (*im_test__errno() == IM_ERANGE) != (errno == ERANGE)) {
+        fprintf(stderr, "FAIL strtof ERANGE(%s): got=%d ref=%d\n", s, *im_test__errno(), errno);
         exit(1);
+    }
+
+    *im_test__errno() = 0; errno = 0;
+    long double ld1 = im_test_strtold(s, &e1);
+    long double ld2 = strtold(s, &e2);
+    if ((e1 - s) != (e2 - s)) {
+        fprintf(stderr, "FAIL strtold endptr(%s): got=%td ref=%td\n", s, e1 - s, e2 - s);
+        exit(1);
+    }
+    if (isnan(ld2)) {
+        if (!isnan(ld1)) { fprintf(stderr, "FAIL strtold nan(%s)\n", s); exit(1); }
+    } else if (isinf(ld2)) {
+        if (!isinf(ld1) || (signbit(ld1) != signbit(ld2))) { fprintf(stderr, "FAIL strtold inf(%s)\n", s); exit(1); }
+    } else {
+        long double diff = ld1 > ld2 ? (ld1 - ld2) : (ld2 - ld1);
+        long double tol = fabsl(ld2) * 2e-18L + 1e-4930L;
+        if (diff > tol) {
+            fprintf(stderr, "FAIL strtold(%s): got=%.21Lg ref=%.21Lg\n", s, ld1, ld2);
+            exit(1);
+        }
     }
 
     wchar_t ws[128];
     size_t sl = strlen(s);
     for (size_t k = 0; k <= sl; k++) ws[k] = (wchar_t)(unsigned char)s[k];
     wchar_t *we1 = NULL, *we2 = NULL;
+    *im_test__errno() = 0; errno = 0;
     double wd1 = im_test_wcstod(ws, &we1);
     double wd2 = wcstod(ws, &we2);
     if ((we1 - ws) != (we2 - ws)) { fprintf(stderr, "FAIL wcstod endptr(%s)\n", s); exit(1); }
     check_same_d("wcstod", wd1, wd2, 1);
+
+    float wf1 = im_test_wcstof(ws, &we1);
+    float wf2 = wcstof(ws, &we2);
+    if ((we1 - ws) != (we2 - ws)) { fprintf(stderr, "FAIL wcstof endptr(%s)\n", s); exit(1); }
+    check_same_f("wcstof", wf1, wf2, 1);
+
+    long double wld1 = im_test_wcstold(ws, &we1);
+    long double wld2 = wcstold(ws, &we2);
+    if ((we1 - ws) != (we2 - ws)) { fprintf(stderr, "FAIL wcstold endptr(%s)\n", s); exit(1); }
+    if (!isnan(wld2) && !isinf(wld2)) {
+        long double wdiff = wld1 > wld2 ? (wld1 - wld2) : (wld2 - wld1);
+        long double wtol = fabsl(wld2) * 2e-18L + 1e-4930L;
+        if (wdiff > wtol) { fprintf(stderr, "FAIL wcstold(%s)\n", s); exit(1); }
+    }
 }
 
 static void test_conversions_and_format(void) {
@@ -353,14 +424,15 @@ static void test_conversions_and_format(void) {
     }
 
     static const char *flt_cases[] = {
-        "", "  ", "abc", "0", "-0.0", "1.5", "-123.456", "12px", "1.5e+", "1.5e-2z",
-        "1e308", "1e500", "-1e500", "1e-500", "-1e-500",
+        "", "  ", "abc", "0", "-0.0", "0.00125", "-0.0000125", "1.5", "-123.456",
+        "1.0000000000000000099", "12px", "1.5e+", "1.5e-2z",
+        "1e308", "1e500", "1e5000", "-1e5000", "1e-500", "-1e-500", "1e-320",
         "inf", "-INF", "+Infinity", "nan", "-NaN(abc)", "0x1.8p+4", "-0x1.fp-3"
     };
     for (size_t i = 0; i < sizeof(flt_cases) / sizeof(flt_cases[0]); i++) {
         check_float_case(flt_cases[i]);
     }
-    for (int i = 0; i < 5000; i++) {
+    for (int i = 0; i < 10000; i++) {
         uint64_t mant = (next_u64() % 900000000000000ULL) + 1ULL;
         int exp = (int)(next_u64() % 401u) - 200;
         const char *sign = (next_u64() & 1u) ? "-" : "";
@@ -369,23 +441,49 @@ static void test_conversions_and_format(void) {
         check_float_case(buf);
     }
 
-    /* Formatting checks (used by std::to_string / std::to_wstring). */
-    char f1[64], f2[64];
+    /* Formatting checks: %f (including 1e18 fixed-point, %.0f round-to-nearest-even), %e, %g, %.*s, %ls, %lc. */
+    char f1[128], f2[128];
     int n1 = im_test_snprintf(f1, sizeof(f1), "%f", 1.5);
     int n2 = snprintf(f2, sizeof(f2), "%f", 1.5);
     if (n1 != n2 || strcmp(f1, f2) != 0) {
         fprintf(stderr, "FAIL snprintf(%%f, 1.5): %s vs %s\n", f1, f2); exit(1);
+    }
+    n1 = im_test_snprintf(f1, sizeof(f1), "%f", 1e18);
+    if (strcmp(f1, "1000000000000000000.000000") != 0) {
+        fprintf(stderr, "FAIL snprintf(%%f, 1e18): %s\n", f1); exit(1);
+    }
+    n1 = im_test_snprintf(f1, sizeof(f1), "%.0f %.0f", 2.5, 3.5);
+    if (strcmp(f1, "2 4") != 0) {
+        fprintf(stderr, "FAIL snprintf(%%.0f, 2.5/3.5): %s\n", f1); exit(1);
+    }
+    n1 = im_test_snprintf(f1, sizeof(f1), "%e", 1.5);
+    if (strcmp(f1, "1.500000e+00") != 0) {
+        fprintf(stderr, "FAIL snprintf(%%e, 1.5): %s\n", f1); exit(1);
+    }
+    n1 = im_test_snprintf(f1, sizeof(f1), "%g %g", 1.5, 1e-6);
+    if (strcmp(f1, "1.5 1e-06") != 0) {
+        fprintf(stderr, "FAIL snprintf(%%g): %s\n", f1); exit(1);
+    }
+    /* Non-NUL-terminated bounded %.*s must not read past precision. */
+    const char raw_chars[3] = {'A', 'B', 'C'};
+    n1 = im_test_snprintf(f1, sizeof(f1), "%.*s", 3, raw_chars);
+    if (n1 != 3 || strcmp(f1, "ABC") != 0) {
+        fprintf(stderr, "FAIL snprintf(%%.*s): %s\n", f1); exit(1);
     }
     n1 = im_test_snprintf(f1, sizeof(f1), "%d %u %llx %s", -42, 99u, 0x1234abcdULL, "ok");
     n2 = snprintf(f2, sizeof(f2), "%d %u %llx %s", -42, 99u, 0x1234abcdULL, "ok");
     if (n1 != n2 || strcmp(f1, f2) != 0) {
         fprintf(stderr, "FAIL snprintf mix: %s vs %s\n", f1, f2); exit(1);
     }
-    wchar_t wf1[64], wf2[64];
-    int wn1 = im_test_swprintf(wf1, 64, L"%f", 1.5);
-    int wn2 = swprintf(wf2, 64, L"%f", 1.5);
+    wchar_t wf1[128], wf2[128];
+    int wn1 = im_test_swprintf(wf1, 128, L"%f", 1.5);
+    int wn2 = swprintf(wf2, 128, L"%f", 1.5);
     if (wn1 != wn2 || wcscmp(wf1, wf2) != 0) {
         fprintf(stderr, "FAIL swprintf(%%f, 1.5)\n"); exit(1);
+    }
+    wn1 = im_test_swprintf(wf1, 128, L"%.*ls %lc", 2, L"WXYZ", (int)L'\u03A9');
+    if (wn1 != 4 || wf1[0] != L'W' || wf1[1] != L'X' || wf1[2] != L' ' || wf1[3] != L'\u03A9') {
+        fprintf(stderr, "FAIL swprintf(%%.*ls %%lc)\n"); exit(1);
     }
     if (im_test_swprintf(wf1, 3, L"hello") != -1) {
         fprintf(stderr, "FAIL swprintf truncation\n"); exit(1);
@@ -395,6 +493,10 @@ static void test_conversions_and_format(void) {
 #ifdef _WIN32
 static DWORD WINAPI errno_worker(LPVOID arg) {
     int id = (int)(intptr_t)arg;
+    /* Fresh thread must always observe initial errno == 0 even if Windows reused a TEB. */
+    if (*im_test__errno() != 0) {
+        return 2;
+    }
     int expected = 1000 + id * 17;
     *im_test__errno() = expected;
     for (int i = 0; i < 20000; i++) {
@@ -408,6 +510,7 @@ static DWORD WINAPI errno_worker(LPVOID arg) {
 }
 
 static void test_threaded_errno(void) {
+    /* 1. 8 concurrent workers. */
     HANDLE threads[8];
     for (int i = 0; i < 8; i++) {
         threads[i] = CreateThread(NULL, 0, errno_worker, (LPVOID)(intptr_t)(i + 1), 0, NULL);
@@ -418,7 +521,17 @@ static void test_threaded_errno(void) {
         DWORD code = 1;
         GetExitCodeThread(threads[i], &code);
         CloseHandle(threads[i]);
-        if (code != 0) { fprintf(stderr, "FAIL threaded errno clobbered\n"); exit(1); }
+        if (code != 0) { fprintf(stderr, "FAIL threaded errno (%lu)\n", (unsigned long)code); exit(1); }
+    }
+    /* 2. 32 sequential replacement workers (exercises TEB reuse reset-to-0). */
+    for (int i = 0; i < 32; i++) {
+        HANDLE h = CreateThread(NULL, 0, errno_worker, (LPVOID)(intptr_t)(100 + i), 0, NULL);
+        if (!h) { fprintf(stderr, "FAIL seq CreateThread\n"); exit(1); }
+        WaitForSingleObject(h, INFINITE);
+        DWORD code = 1;
+        GetExitCodeThread(h, &code);
+        CloseHandle(h);
+        if (code != 0) { fprintf(stderr, "FAIL replacement thread errno (%lu)\n", (unsigned long)code); exit(1); }
     }
 }
 #endif
@@ -429,7 +542,9 @@ int main(void) {
     test_conversions_and_format();
 #ifdef _WIN32
     test_threaded_errno();
-#endif
     printf("diff_test: string(10000) + math(10000) + conv(10000) + format + threaded_errno OK\n");
+#else
+    printf("diff_test: string(10000) + math(10000) + conv(10000) + format OK (threaded_errno Windows-only)\n");
+#endif
     return 0;
 }

@@ -2492,7 +2492,8 @@ class CxxLibc(unittest.TestCase):
             self.assertIn("im_planted_missing_symbol", bad.stderr)
 
     def test_cxx_libc_nostdlib_link_and_missing_provider_refusal(self):
-        # Reference EVERY measured libc and base symbol in parts/cxx/needs.txt and link with -nostdlib.
+        # Reference EVERY measured libc and base symbol in parts/cxx/needs.txt (all 44) and link with -nostdlib
+        # against the REAL production CMake archives libImpossibleCxxLibc.a and libImpossibleSDK.a.
         needs_lines = (ROOT / "parts/cxx/needs.txt").read_text(encoding="utf-8").splitlines()
         libc_syms = []
         for raw in needs_lines:
@@ -2500,9 +2501,29 @@ class CxxLibc(unittest.TestCase):
             if not line or line.startswith("#"):
                 continue
             prov, sym = line.split()
-            if prov in ("libc", "base") and sym != "___chkstk_ms":
+            if prov in ("libc", "base"):
                 libc_syms.append(sym)
-        self.assertGreaterEqual(len(libc_syms), 40)
+        self.assertEqual(len(libc_syms), 44, f"expected all 44 libc+base symbols, got {len(libc_syms)}")
+
+        # Ensure production CMake build archives exist (build them via CMake if not yet built).
+        libc_a = BUILD / "libImpossibleCxxLibc.a"
+        sdk_a = BUILD / "libImpossibleSDK.a"
+        if not (libc_a.is_file() and sdk_a.is_file()):
+            cmake = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "cmake")) / (
+                next(p["probe"] for p in bootstrap.components() if p["name"] == "cmake"))
+            ninja = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "ninja")) / (
+                next(p["probe"] for p in bootstrap.components() if p["name"] == "ninja"))
+            llvm_home = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw"))
+            subprocess.run([str(cmake), "-S", str(ROOT), "-B", str(BUILD), "-G", "Ninja",
+                            f"-DCMAKE_MAKE_PROGRAM={ninja}",
+                            f"-DCMAKE_TOOLCHAIN_FILE={ROOT / 'cmake/toolchain.cmake'}",
+                            f"-DIMPOSSIBLE_LLVM={llvm_home}",
+                            f"-DPython3_EXECUTABLE={sys.executable}",
+                            "-DCMAKE_BUILD_TYPE=Release"], check=True, capture_output=True, timeout=120)
+            subprocess.run([str(cmake), "--build", str(BUILD), "--target", "ImpossibleCxxLibc", "ImpossibleSDK"],
+                           check=True, capture_output=True, timeout=120)
+        self.assertTrue(libc_a.is_file(), f"missing production archive {libc_a}")
+        self.assertTrue(sdk_a.is_file(), f"missing production archive {sdk_a}")
 
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -2514,40 +2535,16 @@ class CxxLibc(unittest.TestCase):
                 "#include <impossible/base.h>\n"
                 f"{decls}\n"
                 f"void * volatile im_refs[] = {{\n{refs}\n}};\n"
-                "int im_main(void) { return im_refs[0] == 0 ? 1 : 0; }\n",
+                "int im_main(void) { volatile char stack_probe[8192]; stack_probe[0] = 1; stack_probe[8191] = 2; return im_refs[0] == 0 ? 1 : (stack_probe[0] + stack_probe[8191] == 3 ? 0 : 2); }\n",
                 encoding="utf-8",
             )
             cc = LLVM / f"x86_64-w64-mingw32-clang{EXE}"
-            ar = LLVM / f"llvm-ar{EXE}"
-            # Build fresh static archives for ImpossibleCxxLibc and ImpossibleSDK base in temp dir.
-            base_objs = []
-            for src in ("src/start.c", "src/mem.c", "src/chkstk.S"):
-                o = tmp / (Path(src).stem + ".o")
-                flags = ["-O2", "-fno-stack-protector", "-fno-builtin", f"-I{ROOT / 'include'}"]
-                if src.endswith(".c"):
-                    flags = ["-std=c23", "-ffreestanding", "-DUNICODE", "-D_UNICODE", "-DWIN32_LEAN_AND_MEAN", *flags]
-                r = subprocess.run([str(cc), *flags, "-c", str(ROOT / src), "-o", str(o)], capture_output=True, text=True, timeout=60)
-                self.assertEqual(r.returncode, 0, r.stderr)
-                base_objs.append(str(o))
-            libc_objs = []
-            for src in sorted((ROOT / "parts/cxx/libc").glob("*.c")):
-                o = tmp / ("libc_" + src.stem + ".o")
-                r = subprocess.run([str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
-                                    "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx/libc'}",
-                                    "-c", str(src), "-o", str(o)], capture_output=True, text=True, timeout=60)
-                self.assertEqual(r.returncode, 0, r.stderr)
-                libc_objs.append(str(o))
-            libc_a = tmp / "libImpossibleCxxLibc.a"
-            base_a = tmp / "libImpossibleBase.a"
-            subprocess.run([str(ar), "rcs", str(libc_a), *libc_objs], check=True, timeout=60)
-            subprocess.run([str(ar), "rcs", str(base_a), *base_objs], check=True, timeout=60)
-
             exe = tmp / "probe.exe"
             link = subprocess.run(
                 [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-stack-protector", f"-I{ROOT / 'include'}",
-                 str(probe_c), str(libc_a), str(base_a), "-lkernel32",
+                 str(probe_c), str(libc_a), str(sdk_a), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
-                 "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va", "-o", str(exe)],
+                 "-Wl,--gc-sections", "-Wl,--dynamicbase", "-Wl,--nxcompat", "-Wl,--high-entropy-va", "-o", str(exe)],
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(link.returncode, 0, link.stderr)
@@ -2558,7 +2555,7 @@ class CxxLibc(unittest.TestCase):
             # Removing libImpossibleCxxLibc.a must break the -nostdlib link.
             bad_link = subprocess.run(
                 [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-stack-protector", f"-I{ROOT / 'include'}",
-                 str(probe_c), str(base_a), "-lkernel32",
+                 str(probe_c), str(sdk_a), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console", "-o", str(tmp / "bad.exe")],
                 capture_output=True, text=True, timeout=60,
             )
@@ -2572,7 +2569,7 @@ class CxxLibc(unittest.TestCase):
         ]
         rc, out, err = self._compile_and_run_c(sources, extra_flags=("-DIM_LIBC_PREFIX=im_test_",), timeout=180)
         self.assertEqual(rc, 0, err + out)
-        self.assertIn("1000000 iterations", out)
+        self.assertIn("1000000 allocations", out)
 
         # Negative checkpoint test: returning a misaligned block in alloc.c must fail the test.
         with tempfile.TemporaryDirectory() as td:

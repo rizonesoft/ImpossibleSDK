@@ -329,7 +329,7 @@ def check_parts(manifest_path):
 
 
 CXX_NEEDS_PROVIDERS = {"libc", "base", "section-4", "section-5", "section-6"}
-CXX_LIBC_ALLOWED_UNDEFS = {"im_alloc", "im_free", "memcpy", "memmove", "memset", "memcmp", "___chkstk_ms"}
+CXX_LIBC_ALLOWED_UNDEFS = {"im_alloc", "im_free", "im_print", "memcpy", "memmove", "memset", "memcmp", "___chkstk_ms"}
 
 
 def parse_cxx_needs(needs_path):
@@ -381,10 +381,12 @@ def _llvm_tools_for_cxx(root):
     return cc, cxx, nm, rt
 
 
-def _nm_symbols(nm, obj_paths, flag):
+def _nm_symbols(nm, obj_paths, flags):
+    if isinstance(flags, str):
+        flags = [flags]
     syms = set()
     for obj in obj_paths:
-        res = subprocess.run([str(nm), flag, "--format=just-symbols", str(obj)],
+        res = subprocess.run([str(nm), *flags, "--format=just-symbols", str(obj)],
                              capture_output=True, text=True, timeout=60)
         if res.returncode != 0:
             raise PartsError(f"llvm-nm failed on {obj}: {res.stderr.strip()}")
@@ -420,9 +422,12 @@ def _compile_cached(jobs, cache_dir, stamp_data):
 
 def check_cxx_needs(root, cxx_objects_dir=None):
     """Verify parts/cxx/needs.txt matches llvm-nm on the pinned runtime objects and parts/cxx/libc/."""
-    needs_path = root / "parts/cxx/needs.txt"
-    if not needs_path.is_file():
+    cxx_dir = root / "parts/cxx"
+    if not cxx_dir.is_dir():
         return
+    needs_path = cxx_dir / "needs.txt"
+    if not needs_path.is_file():
+        raise PartsError(f"missing required symbol inventory {needs_path}")
     entries = parse_cxx_needs(needs_path)
     want_syms = {sym for _, sym in entries}
     libc_want = {sym for prov, sym in entries if prov == "libc"}
@@ -487,15 +492,19 @@ def check_cxx_needs(root, cxx_objects_dir=None):
                     rt_jobs.append((cxx, src, obj, flags))
                 else:
                     rt_jobs.append((cc, src, obj, common_c))
+        tc_data = json.loads((root / "toolchain.json").read_text(encoding="utf-8")) if (root / "toolchain.json").is_file() else {}
         stamp = {
             "spec": hashlib.sha256(spec_path.read_bytes()).hexdigest(),
             "cfg_site": hashlib.sha256((root / "parts/cxx/config/__config_site").read_bytes()).hexdigest(),
             "ext_thr": hashlib.sha256((root / "parts/cxx/config/__external_threading").read_bytes()).hexdigest(),
             "rt_dir": str(rt),
+            "compiler": str(cxx),
+            "toolchain_sha256": hashlib.sha256(json.dumps(tc_data, sort_keys=True).encode("utf-8")).hexdigest(),
         }
         rt_objs = _compile_cached(rt_jobs, cache_dir, stamp)
 
-    rt_defined = _nm_symbols(nm, rt_objs, "--defined-only")
+    # Subtract only externally visible (-g) definitions; file-local statics cannot satisfy other objects.
+    rt_defined = _nm_symbols(nm, rt_objs, ["-g", "--defined-only"])
     rt_undef = _nm_symbols(nm, rt_objs, "-u")
     actual_ext = rt_undef - rt_defined
     missing_from_needs = sorted(actual_ext - want_syms)
@@ -515,8 +524,9 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     libc_jobs = [(cc, src, libc_cache / f"{src.stem}.o", libc_flags) for src in libc_files]
     libc_stamp = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                   for p in sorted(libc_dir.rglob("*")) if p.is_file() and p.suffix in (".c", ".h")}
+    libc_stamp["compiler"] = str(cc)
     libc_objs = _compile_cached(libc_jobs, libc_cache, libc_stamp)
-    libc_def = _nm_symbols(nm, libc_objs, "--defined-only")
+    libc_def = _nm_symbols(nm, libc_objs, ["-g", "--defined-only"])
     libc_undef = _nm_symbols(nm, libc_objs, "-u") - libc_def
 
     missing_providers = sorted(libc_want - libc_def)

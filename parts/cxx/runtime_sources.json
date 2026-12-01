@@ -1,5 +1,8 @@
 {
   "about": "Pinned LLVM 23.1.2 runtime source selection and compile flags shared by §3 symbol inventory and §5 ImpossibleCxx.",
+  "excluded_sources": {
+    "libcxx/src/charconv.cpp": "Requires llvm-project/libc/shared headers not in the 5-root §2 pin; evaluated in §5 if float std::to_chars/from_chars overloads are enabled."
+  },
   "common_cxx_flags": [
     "-std=c++23",
     "-O2",

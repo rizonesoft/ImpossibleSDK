@@ -431,9 +431,11 @@ static long double im_pow10_ld(int exp10) {
     return r;
 }
 
-static long double im_parse_float(const void *s, im_char_at_fn at, size_t *end_idx, bool *is_zero_out) {
+static long double im_parse_float(const void *s, im_char_at_fn at, size_t *end_idx,
+                                  bool *is_zero_out, bool *explicit_inf_out) {
     size_t i = 0;
     if (is_zero_out) *is_zero_out = false;
+    if (explicit_inf_out) *explicit_inf_out = false;
     while (im_isspace_u32(at(s, i))) i++;
     bool neg = false;
     uint32_t ch = at(s, i);
@@ -445,10 +447,12 @@ static long double im_parse_float(const void *s, im_char_at_fn at, size_t *end_i
     /* inf / infinity */
     if (im_match_ci(s, at, i, "infinity")) {
         if (end_idx) *end_idx = i + 8;
+        if (explicit_inf_out) *explicit_inf_out = true;
         return neg ? -__builtin_infl() : __builtin_infl();
     }
     if (im_match_ci(s, at, i, "inf")) {
         if (end_idx) *end_idx = i + 3;
+        if (explicit_inf_out) *explicit_inf_out = true;
         return neg ? -__builtin_infl() : __builtin_infl();
     }
     /* nan / nan(n-char-seq) */
@@ -541,12 +545,15 @@ static long double im_parse_float(const void *s, im_char_at_fn at, size_t *end_i
         /* No hex digits after 0x -> parse just the leading '0'. */
     }
 
-    /* Decimal float */
+    /* Decimal float: accumulate up to 24 significant digits in 128-bit integer
+       so long double (64-bit significand) converts within <= 1 ULP. */
     bool seen_dot = false;
     bool any_digit = false;
-    uint64_t mant = 0;
+    unsigned __int128 mant = 0;
     int mant_digits = 0;
     long exp10 = 0;
+    bool round_half_up = false;
+    bool sticky_dec = false;
     for (;;) {
         uint32_t c = at(s, i);
         if (c == '.' && !seen_dot) {
@@ -558,15 +565,23 @@ static long double im_parse_float(const void *s, im_char_at_fn at, size_t *end_i
         any_digit = true;
         unsigned d = (unsigned)(c - '0');
         if (mant != 0 || d != 0) {
-            if (mant_digits < 19) {
-                mant = mant * 10ULL + d;
+            if (mant_digits < 24) {
+                mant = mant * 10u + d;
                 mant_digits++;
                 if (seen_dot) exp10--;
             } else {
+                if (mant_digits == 24) {
+                    if (d > 5u) round_half_up = true;
+                    else if (d == 5u) round_half_up = true;
+                    mant_digits++;
+                } else if (d != 0) {
+                    sticky_dec = true;
+                }
                 if (!seen_dot) exp10++;
             }
         } else if (seen_dot) {
-            /* Leading zero after decimal point does not affect exponent of zero. */
+            /* Leading zeros after decimal point shift the first nonzero digit's place value. */
+            exp10--;
         }
         i++;
     }
@@ -601,10 +616,16 @@ static long double im_parse_float(const void *s, im_char_at_fn at, size_t *end_i
         if (is_zero_out) *is_zero_out = true;
         return neg ? -0.0L : 0.0L;
     }
+    if (round_half_up || sticky_dec) {
+        mant += 1u;
+    }
     if (exp10 > 4950L) return neg ? -__builtin_infl() : __builtin_infl();
     if (exp10 < -4960L) return neg ? -0.0L : 0.0L;
 
-    long double val = (long double)mant;
+    /* Convert 128-bit mantissa to long double without calling compiler-rt __floatuntixf. */
+    uint64_t mant_hi = (uint64_t)(mant >> 64);
+    uint64_t mant_lo = (uint64_t)mant;
+    long double val = (long double)mant_hi * 0x1p64L + (long double)mant_lo;
     if (exp10 > 0) {
         val *= im_pow10_ld((int)exp10);
     } else if (exp10 < 0) {
@@ -618,109 +639,89 @@ static long double im_parse_float(const void *s, im_char_at_fn at, size_t *end_i
     return neg ? -val : val;
 }
 
-double IM_LIBC_SYM(strtod)(const char *nptr, char **endptr) {
-    size_t idx = 0;
-    bool zero_in = false;
-    long double ld = im_parse_float(nptr, im_char_at_c, &idx, &zero_in);
-    if (endptr) *endptr = (char *)(nptr + idx);
-    if (idx == 0) return 0.0;
+static double im_finish_double(long double ld, bool zero_in, bool explicit_inf) {
     double d = (double)ld;
     uint64_t u = im_d2u(d);
-    bool d_inf = ((u & 0x7FFFFFFFFFFFFFFFULL) == 0x7FF0000000000000ULL);
-    bool ld_inf = __builtin_isinf(ld);
-    bool d_zero = ((u & 0x7FFFFFFFFFFFFFFFULL) == 0);
-    if ((d_inf && !ld_inf) || (d_zero && !zero_in)) {
+    uint64_t abs_u = u & 0x7FFFFFFFFFFFFFFFULL;
+    bool d_inf = (abs_u == 0x7FF0000000000000ULL);
+    bool d_zero = (abs_u == 0);
+    if ((d_inf && !explicit_inf) || (d_zero && !zero_in)) {
         *IM_LIBC_SYM(_errno)() = IM_ERANGE;
     }
     return d;
+}
+
+static float im_finish_float(long double ld, bool zero_in, bool explicit_inf) {
+    float f = (float)ld;
+    uint32_t u = im_f2u(f);
+    uint32_t abs_u = u & 0x7FFFFFFFU;
+    bool f_inf = (abs_u == 0x7F800000U);
+    bool f_zero = (abs_u == 0);
+    if ((f_inf && !explicit_inf) || (f_zero && !zero_in)) {
+        *IM_LIBC_SYM(_errno)() = IM_ERANGE;
+    }
+    return f;
+}
+
+static long double im_finish_ldouble(long double ld, bool zero_in, bool explicit_inf) {
+    if ((__builtin_isinf(ld) && !explicit_inf) || (ld == 0.0L && !zero_in)) {
+        *IM_LIBC_SYM(_errno)() = IM_ERANGE;
+    }
+    return ld;
+}
+
+double IM_LIBC_SYM(strtod)(const char *nptr, char **endptr) {
+    size_t idx = 0;
+    bool zero_in = false, explicit_inf = false;
+    long double ld = im_parse_float(nptr, im_char_at_c, &idx, &zero_in, &explicit_inf);
+    if (endptr) *endptr = (char *)(nptr + idx);
+    if (idx == 0) return 0.0;
+    return im_finish_double(ld, zero_in, explicit_inf);
 }
 
 float IM_LIBC_SYM(strtof)(const char *nptr, char **endptr) {
     size_t idx = 0;
-    bool zero_in = false;
-    long double ld = im_parse_float(nptr, im_char_at_c, &idx, &zero_in);
+    bool zero_in = false, explicit_inf = false;
+    long double ld = im_parse_float(nptr, im_char_at_c, &idx, &zero_in, &explicit_inf);
     if (endptr) *endptr = (char *)(nptr + idx);
     if (idx == 0) return 0.0f;
-    float f = (float)ld;
-    uint32_t u = im_f2u(f);
-    bool f_inf = ((u & 0x7FFFFFFFU) == 0x7F800000U);
-    bool ld_inf = __builtin_isinf(ld);
-    bool f_zero = ((u & 0x7FFFFFFFU) == 0);
-    if ((f_inf && !ld_inf) || (f_zero && !zero_in)) {
-        *IM_LIBC_SYM(_errno)() = IM_ERANGE;
-    }
-    return f;
+    return im_finish_float(ld, zero_in, explicit_inf);
 }
 
 long double IM_LIBC_SYM(strtold)(const char *nptr, char **endptr) {
     size_t idx = 0;
-    bool zero_in = false;
-    long double ld = im_parse_float(nptr, im_char_at_c, &idx, &zero_in);
+    bool zero_in = false, explicit_inf = false;
+    long double ld = im_parse_float(nptr, im_char_at_c, &idx, &zero_in, &explicit_inf);
     if (endptr) *endptr = (char *)(nptr + idx);
     if (idx == 0) return 0.0L;
-    if ((__builtin_isinf(ld) && !im_match_ci(nptr, im_char_at_c, 0, "inf") &&
-         !im_match_ci(nptr, im_char_at_c, 1, "inf")) ||
-        (ld == 0.0L && !zero_in)) {
-        /* Only set ERANGE if input was finite non-zero decimal/hex that overflowed or underflowed. */
-        size_t s0 = 0;
-        while (im_isspace_u32(im_char_at_c(nptr, s0))) s0++;
-        if (nptr[s0] == '+' || nptr[s0] == '-') s0++;
-        if (!im_match_ci(nptr, im_char_at_c, s0, "inf")) {
-            *IM_LIBC_SYM(_errno)() = IM_ERANGE;
-        }
-    }
-    return ld;
+    return im_finish_ldouble(ld, zero_in, explicit_inf);
 }
 
 double IM_LIBC_SYM(wcstod)(const wchar_t *nptr, wchar_t **endptr) {
     size_t idx = 0;
-    bool zero_in = false;
-    long double ld = im_parse_float(nptr, im_char_at_w, &idx, &zero_in);
+    bool zero_in = false, explicit_inf = false;
+    long double ld = im_parse_float(nptr, im_char_at_w, &idx, &zero_in, &explicit_inf);
     if (endptr) *endptr = (wchar_t *)(nptr + idx);
     if (idx == 0) return 0.0;
-    double d = (double)ld;
-    uint64_t u = im_d2u(d);
-    bool d_inf = ((u & 0x7FFFFFFFFFFFFFFFULL) == 0x7FF0000000000000ULL);
-    bool ld_inf = __builtin_isinf(ld);
-    bool d_zero = ((u & 0x7FFFFFFFFFFFFFFFULL) == 0);
-    if ((d_inf && !ld_inf) || (d_zero && !zero_in)) {
-        *IM_LIBC_SYM(_errno)() = IM_ERANGE;
-    }
-    return d;
+    return im_finish_double(ld, zero_in, explicit_inf);
 }
 
 float IM_LIBC_SYM(wcstof)(const wchar_t *nptr, wchar_t **endptr) {
     size_t idx = 0;
-    bool zero_in = false;
-    long double ld = im_parse_float(nptr, im_char_at_w, &idx, &zero_in);
+    bool zero_in = false, explicit_inf = false;
+    long double ld = im_parse_float(nptr, im_char_at_w, &idx, &zero_in, &explicit_inf);
     if (endptr) *endptr = (wchar_t *)(nptr + idx);
     if (idx == 0) return 0.0f;
-    float f = (float)ld;
-    uint32_t u = im_f2u(f);
-    bool f_inf = ((u & 0x7FFFFFFFU) == 0x7F800000U);
-    bool ld_inf = __builtin_isinf(ld);
-    bool f_zero = ((u & 0x7FFFFFFFU) == 0);
-    if ((f_inf && !ld_inf) || (f_zero && !zero_in)) {
-        *IM_LIBC_SYM(_errno)() = IM_ERANGE;
-    }
-    return f;
+    return im_finish_float(ld, zero_in, explicit_inf);
 }
 
 long double IM_LIBC_SYM(wcstold)(const wchar_t *nptr, wchar_t **endptr) {
     size_t idx = 0;
-    bool zero_in = false;
-    long double ld = im_parse_float(nptr, im_char_at_w, &idx, &zero_in);
+    bool zero_in = false, explicit_inf = false;
+    long double ld = im_parse_float(nptr, im_char_at_w, &idx, &zero_in, &explicit_inf);
     if (endptr) *endptr = (wchar_t *)(nptr + idx);
     if (idx == 0) return 0.0L;
-    if ((__builtin_isinf(ld)) || (ld == 0.0L && !zero_in)) {
-        size_t s0 = 0;
-        while (im_isspace_u32(im_char_at_w(nptr, s0))) s0++;
-        if (nptr[s0] == '+' || nptr[s0] == '-') s0++;
-        if (!im_match_ci(nptr, im_char_at_w, s0, "inf")) {
-            *IM_LIBC_SYM(_errno)() = IM_ERANGE;
-        }
-    }
-    return ld;
+    return im_finish_ldouble(ld, zero_in, explicit_inf);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -776,24 +777,77 @@ static void im_fmt_uint(im_fmt_out *o, uint64_t val, int base, bool upper,
     if (left) im_fmt_pad(o, ' ', pad);
 }
 
+/* Normalize positive finite val into [1, 10) and return decimal exponent. */
+static int im_norm_dec(long double *val_io) {
+    long double v = *val_io;
+    int e10 = 0;
+    static const int steps[] = {4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1};
+    if (v >= 10.0L) {
+        for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+            long double p = im_pow10_ld(steps[i]);
+            if (v >= p) {
+                v /= p;
+                e10 += steps[i];
+            }
+        }
+    } else if (v > 0.0L && v < 1.0L) {
+        for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+            long double p = im_pow10_ld(steps[i]);
+            if (v * p < 10.0L) {
+                v *= p;
+                e10 -= steps[i];
+            }
+        }
+        if (v < 1.0L) {
+            v *= 10.0L;
+            e10 -= 1;
+        }
+    }
+    *val_io = v;
+    return e10;
+}
+
+/* Extract up to count rounded decimal digits from m in [1, 10) using round-to-nearest-even.
+   Returns true if rounding carried out (so exponent increments by 1 and digits become 1000...). */
+static bool im_extract_sig_digits(long double m, int count, char *digits) {
+    int cap = count > 24 ? 24 : count;
+    for (int i = 0; i < cap; i++) {
+        int d = (int)m;
+        if (d < 0) d = 0;
+        if (d > 9) d = 9;
+        digits[i] = (char)('0' + d);
+        m = (m - (long double)d) * 10.0L;
+    }
+    for (int i = cap; i < count; i++) digits[i] = '0';
+    bool round_up = false;
+    if (count <= 24 && count > 0) {
+        int last = digits[count - 1] - '0';
+        if (m > 5.0L || (m == 5.0L && (last & 1) != 0)) {
+            round_up = true;
+        }
+    }
+    if (round_up) {
+        for (int i = count - 1; i >= 0; i--) {
+            if (digits[i] < '9') {
+                digits[i]++;
+                return false;
+            }
+            digits[i] = '0';
+        }
+        digits[0] = '1';
+        return true;
+    }
+    return false;
+}
+
 static void im_fmt_float(im_fmt_out *o, long double val, char spec,
-                         bool plus, bool space, bool left, bool zero,
+                         bool plus, bool space, bool left, bool zero, bool alt,
                          int width, int prec) {
     bool upper = (spec == 'F' || spec == 'E' || spec == 'G');
+    char kind = (spec == 'F' || spec == 'f') ? 'f' : ((spec == 'E' || spec == 'e') ? 'e' : 'g');
     bool neg = __builtin_signbit(val) != 0;
-    if (__builtin_isnan(val)) {
-        const char *s = upper ? "NAN" : "nan";
-        char sign = neg ? '-' : (plus ? '+' : (space ? ' ' : '\0'));
-        int total = 3 + (sign ? 1 : 0);
-        int pad = width > total ? width - total : 0;
-        if (!left) im_fmt_pad(o, ' ', pad);
-        if (sign) im_fmt_putc(o, (unsigned char)sign);
-        im_fmt_puts(o, s, 3);
-        if (left) im_fmt_pad(o, ' ', pad);
-        return;
-    }
-    if (__builtin_isinf(val)) {
-        const char *s = upper ? "INF" : "inf";
+    if (__builtin_isnan(val) || __builtin_isinf(val)) {
+        const char *s = __builtin_isnan(val) ? (upper ? "NAN" : "nan") : (upper ? "INF" : "inf");
         char sign = neg ? '-' : (plus ? '+' : (space ? ' ' : '\0'));
         int total = 3 + (sign ? 1 : 0);
         int pad = width > total ? width - total : 0;
@@ -805,73 +859,127 @@ static void im_fmt_float(im_fmt_out *o, long double val, char spec,
     }
     if (neg) val = -val;
     if (prec < 0) prec = 6;
-    if (prec > 18) prec = 18;
+    bool strip_trailing = false;
+    int e10 = 0;
+    long double m = val;
+    if (val != 0.0L) {
+        e10 = im_norm_dec(&m);
+    }
 
-    /* Fixed-point decimal formatting (%f/%F, and simple fallback for %e/%g). */
-    char tmp[128];
-    size_t pos = 0;
-    long double scale = im_pow10_ld(prec);
-    /* Split integer and fractional parts safely. */
-    if (val >= 1e18L) {
-        /* Scientific notation for very large values. */
-        int e10 = 0;
-        long double m = val;
-        while (m >= 10.0L) { m /= 10.0L; e10++; }
-        uint64_t scaled = (uint64_t)(m * scale + 0.5L);
-        uint64_t ip = scaled / (uint64_t)scale;
-        uint64_t fp = scaled % (uint64_t)scale;
-        tmp[pos++] = (char)('0' + (ip % 10u));
-        if (prec > 0) {
-            tmp[pos++] = '.';
-            char fbuf[24];
-            for (int k = prec - 1; k >= 0; k--) {
-                fbuf[k] = (char)('0' + (fp % 10u));
-                fp /= 10u;
-            }
-            for (int k = 0; k < prec; k++) tmp[pos++] = fbuf[k];
+    if (kind == 'g') {
+        int p = prec == 0 ? 1 : prec;
+        int e_check = e10;
+        if (val != 0.0L) {
+            char probe[32];
+            int pc = p < 30 ? p : 30;
+            if (im_extract_sig_digits(m, pc, probe)) e_check++;
         }
-        tmp[pos++] = upper ? 'E' : 'e';
-        tmp[pos++] = '+';
-        char ebuf[16];
-        int ne = 0;
-        int ae = e10;
-        while (ae > 0 || ne < 2) { ebuf[ne++] = (char)('0' + (ae % 10)); ae /= 10; }
-        for (int k = ne - 1; k >= 0; k--) tmp[pos++] = ebuf[k];
-    } else {
-        uint64_t ip = (uint64_t)val;
-        long double rem = val - (long double)ip;
-        uint64_t fp = (uint64_t)(rem * scale + 0.5L);
-        uint64_t p10 = (uint64_t)(scale + 0.5L);
-        if (prec == 0) {
-            if (rem >= 0.5L) ip++;
-            fp = 0;
-        } else if (fp >= p10) {
-            ip++;
-            fp -= p10;
+        if (e_check < -4 || e_check >= p) {
+            kind = 'e';
+            prec = p - 1;
+        } else {
+            kind = 'f';
+            prec = p - 1 - e_check;
+            if (prec < 0) prec = 0;
         }
-        char ibuf[32];
-        int ni = 0;
-        if (ip == 0) ibuf[ni++] = '0';
-        else while (ip > 0) { ibuf[ni++] = (char)('0' + (ip % 10u)); ip /= 10u; }
-        for (int k = ni - 1; k >= 0; k--) tmp[pos++] = ibuf[k];
-        if (prec > 0) {
-            tmp[pos++] = '.';
-            char fbuf[24];
-            for (int k = prec - 1; k >= 0; k--) {
-                fbuf[k] = (char)('0' + (fp % 10u));
-                fp /= 10u;
-            }
-            for (int k = 0; k < prec; k++) tmp[pos++] = fbuf[k];
-        }
+        strip_trailing = !alt;
     }
 
     char sign = neg ? '-' : (plus ? '+' : (space ? ' ' : '\0'));
-    int total = (int)pos + (sign ? 1 : 0);
+    char sig_buf[64];
+
+    if (kind == 'e') {
+        int want = prec + 1;
+        int cap = want < 40 ? want : 40;
+        if (val == 0.0L) {
+            for (int i = 0; i < cap; i++) sig_buf[i] = '0';
+        } else if (im_extract_sig_digits(m, cap, sig_buf)) {
+            e10++;
+        }
+        int frac_len = prec;
+        if (strip_trailing) {
+            while (frac_len > 0 && (frac_len >= cap || sig_buf[frac_len] == '0')) frac_len--;
+        }
+        char ebuf[16];
+        int ne = 0;
+        int ae = e10 < 0 ? -e10 : e10;
+        while (ae > 0 || ne < 2) { ebuf[ne++] = (char)('0' + (ae % 10)); ae /= 10; }
+        int body_len = 1 + ((frac_len > 0 || alt) ? 1 + frac_len : 0) + 2 + ne;
+        int total = body_len + (sign ? 1 : 0);
+        int pad = width > total ? width - total : 0;
+        if (!left && !zero) im_fmt_pad(o, ' ', pad);
+        if (sign) im_fmt_putc(o, (unsigned char)sign);
+        if (!left && zero) im_fmt_pad(o, '0', pad);
+        im_fmt_putc(o, (unsigned char)sig_buf[0]);
+        if (frac_len > 0 || alt) {
+            im_fmt_putc(o, '.');
+            for (int k = 1; k <= frac_len; k++) {
+                im_fmt_putc(o, (unsigned char)(k < cap ? sig_buf[k] : '0'));
+            }
+        }
+        im_fmt_putc(o, (unsigned char)(upper ? 'E' : 'e'));
+        im_fmt_putc(o, (unsigned char)(e10 < 0 ? '-' : '+'));
+        for (int k = ne - 1; k >= 0; k--) im_fmt_putc(o, (unsigned char)ebuf[k]);
+        if (left) im_fmt_pad(o, ' ', pad);
+        return;
+    }
+
+    /* Fixed-point %f/%F for any finite magnitude (never switches to %e). */
+    int int_digits = (val == 0.0L || e10 < 0) ? 1 : (e10 + 1);
+    int total_sig = (val == 0.0L) ? 0 : (e10 + 1 + prec);
+    int cap = total_sig > 0 ? (total_sig < 40 ? total_sig : 40) : 0;
+    bool carried = false;
+    if (val != 0.0L) {
+        if (total_sig > 0) {
+            carried = im_extract_sig_digits(m, cap, sig_buf);
+            if (carried) {
+                e10++;
+                if (e10 >= 0) int_digits = e10 + 1;
+            }
+        } else if (total_sig == 0) {
+            /* Rounding at 10^(-prec) when value is just below 10^(-prec), e.g. 0.5 -> 0 or 1. */
+            if (m > 5.0L) {
+                sig_buf[0] = '1';
+                cap = 1;
+                e10++;
+                if (e10 >= 0) int_digits = e10 + 1;
+            } else {
+                val = 0.0L;
+            }
+        } else {
+            val = 0.0L;
+        }
+    }
+
+    /* Helper lambda-style digit lookup at decimal place 10^p (p=0 is units, p=-1 is tenths). */
+    int frac_len = prec;
+    if (strip_trailing) {
+        while (frac_len > 0) {
+            int pos_idx = e10 - (-frac_len);
+            char d = (val != 0.0L && pos_idx >= 0 && pos_idx < cap) ? sig_buf[pos_idx] : '0';
+            if (d != '0') break;
+            frac_len--;
+        }
+    }
+    int body_len = int_digits + ((frac_len > 0 || alt) ? 1 + frac_len : 0);
+    int total = body_len + (sign ? 1 : 0);
     int pad = width > total ? width - total : 0;
     if (!left && !zero) im_fmt_pad(o, ' ', pad);
     if (sign) im_fmt_putc(o, (unsigned char)sign);
     if (!left && zero) im_fmt_pad(o, '0', pad);
-    im_fmt_puts(o, tmp, pos);
+    for (int p = int_digits - 1; p >= 0; p--) {
+        int pos_idx = e10 - p;
+        char d = (val != 0.0L && pos_idx >= 0 && pos_idx < cap) ? sig_buf[pos_idx] : '0';
+        im_fmt_putc(o, (unsigned char)d);
+    }
+    if (frac_len > 0 || alt) {
+        im_fmt_putc(o, '.');
+        for (int f = 1; f <= frac_len; f++) {
+            int pos_idx = e10 + f;
+            char d = (val != 0.0L && pos_idx >= 0 && pos_idx < cap) ? sig_buf[pos_idx] : '0';
+            im_fmt_putc(o, (unsigned char)d);
+        }
+    }
     if (left) im_fmt_pad(o, ' ', pad);
 }
 
@@ -884,14 +992,14 @@ static int im_vformat(im_fmt_out *o, const void *fmt, im_char_at_fn at, va_list 
             im_fmt_putc(o, c);
             continue;
         }
-        bool left = false, plus = false, space = false, zero = false;
+        bool left = false, plus = false, space = false, zero = false, alt = false;
         for (;;) {
             uint32_t f = at(fmt, i);
             if (f == '-') { left = true; i++; }
             else if (f == '+') { plus = true; i++; }
             else if (f == ' ') { space = true; i++; }
             else if (f == '0') { zero = true; i++; }
-            else if (f == '#') { i++; }
+            else if (f == '#') { alt = true; i++; }
             else break;
         }
         int width = 0;
@@ -940,18 +1048,31 @@ static int im_vformat(im_fmt_out *o, const void *fmt, im_char_at_fn at, va_list 
                 break;
             case 'c': {
                 int ch = va_arg(ap, int);
-                im_fmt_putc(o, (unsigned char)ch);
+                uint32_t out_ch = (len_mod == 1) ? (uint32_t)(wchar_t)ch : (uint32_t)(unsigned char)ch;
+                int pad = width > 1 ? width - 1 : 0;
+                if (!left) im_fmt_pad(o, ' ', pad);
+                im_fmt_putc(o, out_ch);
+                if (left) im_fmt_pad(o, ' ', pad);
                 break;
             }
             case 's': {
-                const char *s = va_arg(ap, const char *);
-                if (!s) s = "(null)";
-                size_t slen = IM_LIBC_SYM(strlen)(s);
-                if (prec >= 0 && (size_t)prec < slen) slen = (size_t)prec;
-                int pad = width > (int)slen ? width - (int)slen : 0;
-                if (!left) im_fmt_pad(o, ' ', pad);
-                im_fmt_puts(o, s, slen);
-                if (left) im_fmt_pad(o, ' ', pad);
+                if (len_mod == 1) {
+                    const wchar_t *ws = va_arg(ap, const wchar_t *);
+                    if (!ws) ws = L"(null)";
+                    size_t slen = (prec >= 0) ? IM_LIBC_SYM(wcsnlen)(ws, (size_t)prec) : IM_LIBC_SYM(wcslen)(ws);
+                    int pad = width > (int)slen ? width - (int)slen : 0;
+                    if (!left) im_fmt_pad(o, ' ', pad);
+                    for (size_t k = 0; k < slen; k++) im_fmt_putc(o, (uint32_t)ws[k]);
+                    if (left) im_fmt_pad(o, ' ', pad);
+                } else {
+                    const char *s = va_arg(ap, const char *);
+                    if (!s) s = "(null)";
+                    size_t slen = (prec >= 0) ? IM_LIBC_SYM(strnlen)(s, (size_t)prec) : IM_LIBC_SYM(strlen)(s);
+                    int pad = width > (int)slen ? width - (int)slen : 0;
+                    if (!left) im_fmt_pad(o, ' ', pad);
+                    im_fmt_puts(o, s, slen);
+                    if (left) im_fmt_pad(o, ' ', pad);
+                }
                 break;
             }
             case 'd':
@@ -990,7 +1111,7 @@ static int im_vformat(im_fmt_out *o, const void *fmt, im_char_at_fn at, va_list 
             case 'g':
             case 'G': {
                 long double v = (len_mod == 4) ? va_arg(ap, long double) : (long double)va_arg(ap, double);
-                im_fmt_float(o, v, (char)spec, plus, space, left, zero, width, prec);
+                im_fmt_float(o, v, (char)spec, plus, space, left, zero, alt, width, prec);
                 break;
             }
             default:

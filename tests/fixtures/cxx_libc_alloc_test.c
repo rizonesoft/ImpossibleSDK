@@ -51,7 +51,7 @@ static uint64_t next_u64(void) {
     return x * 0x2545F4914F6CDD1DULL;
 }
 
-#define SLOTS 128
+#define SLOTS 64
 
 typedef struct {
     unsigned char *ptr;
@@ -163,8 +163,9 @@ int main(void) {
 
     static const size_t aligns[] = {8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096};
     const size_t n_aligns = sizeof(aligns) / sizeof(aligns[0]);
+    size_t total_allocs = 0;
 
-    for (size_t iter = 0; iter < 1000000u; iter++) {
+    while (total_allocs < 1000000u) {
         int idx = (int)(next_u64() % SLOTS);
         slot_t *s = &g_slots[idx];
         uint64_t op = next_u64() % 10u;
@@ -173,7 +174,7 @@ int main(void) {
             /* Verify tag integrity before freeing or reallocating. */
             if (s->size > 0) {
                 if (s->ptr[0] != s->tag || (s->size > 1u && s->ptr[s->size - 1u] != (unsigned char)(s->tag ^ 0xFFu))) {
-                    fprintf(stderr, "FAIL: corrupted slot at iter %zu\n", iter);
+                    fprintf(stderr, "FAIL: corrupted slot at alloc %zu\n", total_allocs);
                     return 1;
                 }
             }
@@ -183,22 +184,23 @@ int main(void) {
                 size_t keep = s->size < new_sz ? s->size : new_sz;
                 unsigned char *p = (unsigned char *)im_test_realloc(s->ptr, new_sz);
                 if (!p || ((uintptr_t)p & (s->align - 1u)) != 0) {
-                    fprintf(stderr, "FAIL: realloc misaligned or NULL at iter %zu\n", iter);
+                    fprintf(stderr, "FAIL: realloc misaligned or NULL at alloc %zu\n", total_allocs);
                     return 1;
                 }
                 if (keep > 0 && p[0] != s->tag) {
-                    fprintf(stderr, "FAIL: realloc lost first byte at iter %zu\n", iter);
+                    fprintf(stderr, "FAIL: realloc lost first byte at alloc %zu\n", total_allocs);
                     return 1;
                 }
                 if (keep == s->size && keep > 1u && p[keep - 1u] != (unsigned char)(s->tag ^ 0xFFu)) {
-                    fprintf(stderr, "FAIL: realloc lost last byte at iter %zu\n", iter);
+                    fprintf(stderr, "FAIL: realloc lost last byte at alloc %zu\n", total_allocs);
                     return 1;
                 }
                 s->ptr = p;
                 s->size = new_sz;
                 p[0] = s->tag;
                 if (new_sz > 1u) p[new_sz - 1u] = (unsigned char)(s->tag ^ 0xFFu);
-                if ((iter & 255u) == 0u) check_no_overlap(p, new_sz, idx);
+                check_no_overlap(p, new_sz, idx);
+                total_allocs++;
                 continue;
             }
             if (s->aligned_api) im_test__aligned_free(s->ptr);
@@ -218,7 +220,7 @@ int main(void) {
                 align = 16u;
                 p = (unsigned char *)im_test_calloc(1u, sz);
                 if (p && (p[0] != 0 || p[sz - 1u] != 0)) {
-                    fprintf(stderr, "FAIL: calloc not zeroed at iter %zu\n", iter);
+                    fprintf(stderr, "FAIL: calloc not zeroed at alloc %zu\n", total_allocs);
                     return 1;
                 }
                 s->aligned_api = 0;
@@ -232,29 +234,30 @@ int main(void) {
                 void *out = NULL;
                 int rc = im_test_posix_memalign(&out, align, sz);
                 if (rc != 0) {
-                    fprintf(stderr, "FAIL: posix_memalign failed (%d) at iter %zu\n", rc, iter);
+                    fprintf(stderr, "FAIL: posix_memalign failed (%d) at alloc %zu\n", rc, total_allocs);
                     return 1;
                 }
                 p = (unsigned char *)out;
                 s->aligned_api = 0;
             }
             if (!p) {
-                fprintf(stderr, "FAIL: allocation returned NULL at iter %zu\n", iter);
+                fprintf(stderr, "FAIL: allocation returned NULL at alloc %zu\n", total_allocs);
                 return 1;
             }
             if (((uintptr_t)p & (align - 1u)) != 0) {
-                fprintf(stderr, "FAIL: misaligned pointer %p for align %zu at iter %zu\n",
-                        (void *)p, align, iter);
+                fprintf(stderr, "FAIL: misaligned pointer %p for align %zu at alloc %zu\n",
+                        (void *)p, align, total_allocs);
                 return 1;
             }
-            unsigned char tag = (unsigned char)((iter ^ (size_t)idx) & 0xFFu);
+            unsigned char tag = (unsigned char)((total_allocs ^ (size_t)idx) & 0xFFu);
             p[0] = tag;
             if (sz > 1u) p[sz - 1u] = (unsigned char)(tag ^ 0xFFu);
             s->ptr = p;
             s->size = sz;
             s->align = align;
             s->tag = tag;
-            if ((iter & 255u) == 0u) check_no_overlap(p, sz, idx);
+            check_no_overlap(p, sz, idx);
+            total_allocs++;
         }
     }
 
@@ -270,6 +273,6 @@ int main(void) {
         fprintf(stderr, "FAIL: leaked %zu blocks (%zu bytes)\n", g_live_blocks, g_live_bytes);
         return 1;
     }
-    printf("alloc_test: 1000000 iterations + contracts OK (0 leaks)\n");
+    printf("alloc_test: %zu allocations + contracts OK (0 leaks)\n", total_allocs);
     return 0;
 }

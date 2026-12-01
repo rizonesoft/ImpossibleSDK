@@ -84,25 +84,53 @@ int *IM_LIBC_SYM(__sys_nerr)(void) {
 }
 
 static const char *im_err_text(int errnum) {
-    switch (errnum) {
-        case 0: return "No error";
-        case 1: return "Operation not permitted";
-        case 2: return "No such file or directory";
-        case 11: return "Resource temporarily unavailable";
-        case 12: return "Not enough space";
-        case 13: return "Permission denied";
-        case 14: return "Bad address";
-        case 16: return "Resource device";
-        case 17: return "File exists";
-        case 22: return "Invalid argument";
-        case 33: return "Domain error";
-        case 34: return "Result too large";
-        case 36: return "Resource deadlock avoided";
-        case 38: return "Filename too long";
-        case 40: return "Function not implemented";
-        case 42: return "Illegal byte sequence";
-        default: return "Unknown error";
-    }
+    static const char *const table[43] = {
+        "No error",
+        "Operation not permitted",
+        "No such file or directory",
+        "No such process",
+        "Interrupted function call",
+        "Input/output error",
+        "No such device or address",
+        "Arg list too long",
+        "Exec format error",
+        "Bad file descriptor",
+        "No child processes",
+        "Resource temporarily unavailable",
+        "Not enough space",
+        "Permission denied",
+        "Bad address",
+        "Unknown error",
+        "Resource device",
+        "File exists",
+        "Improper link",
+        "No such device",
+        "Not a directory",
+        "Is a directory",
+        "Invalid argument",
+        "Too many open files in system",
+        "Too many open files",
+        "Inappropriate I/O control operation",
+        "Unknown error",
+        "File too large",
+        "No space left on device",
+        "Invalid seek",
+        "Read-only file system",
+        "Too many links",
+        "Broken pipe",
+        "Domain error",
+        "Result too large",
+        "Unknown error",
+        "Resource deadlock avoided",
+        "Unknown error",
+        "Filename too long",
+        "No locks available",
+        "Function not implemented",
+        "Directory not empty",
+        "Illegal byte sequence",
+    };
+    if (errnum >= 0 && errnum < 43) return table[errnum];
+    return "Unknown error";
 }
 
 int IM_LIBC_SYM(strerror_s)(char *buf, size_t bufsz, int errnum) {

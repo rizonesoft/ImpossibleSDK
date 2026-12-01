@@ -68,12 +68,8 @@ void *IM_LIBC_SYM(calloc)(size_t nmemb, size_t size) {
         *IM_LIBC_SYM(_errno)() = IM_ENOMEM;
         return NULL;
     }
-    size_t total = nmemb * size;
-    void *ptr = im_alloc_aligned_impl(IM_MIN_ALIGN, total);
-    if (ptr && total > 0) {
-        memset(ptr, 0, total);
-    }
-    return ptr;
+    /* im_alloc returns zero-initialized storage per <impossible/base.h>. */
+    return im_alloc_aligned_impl(IM_MIN_ALIGN, nmemb * size);
 }
 
 void *IM_LIBC_SYM(realloc)(void *ptr, size_t size) {
