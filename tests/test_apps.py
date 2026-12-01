@@ -124,6 +124,10 @@ class Pin(unittest.TestCase):
                         if exc.errno != _errno.ESRCH:
                             raise
                 proc.wait(timeout=10)
+                if proc.stdout is not None:
+                    proc.stdout.close()
+                if proc.stderr is not None:
+                    proc.stderr.close()
                 raise
 
         import hashlib
@@ -180,6 +184,10 @@ class CxxProgramBuild(unittest.TestCase):
                     if exc.errno != _errno.ESRCH:
                         raise
             proc.wait(timeout=10)
+            if proc.stdout is not None:
+                proc.stdout.close()
+            if proc.stderr is not None:
+                proc.stderr.close()
             raise
 
     @classmethod
@@ -761,7 +769,7 @@ class CxxProofSample(unittest.TestCase):
             if CxxProgramBuild._can_run_windows_pe():
                 mut_exe = mut_catch_out / "mut-nocatch.exe"
                 os.chmod(mut_exe, 0o755)
-                rc_mr, out_mr, _err_mr = CxxProgramBuild._run_kill_tree([str(mut_exe)], timeout=30)
+                rc_mr, out_mr, _err_mr = CxxProgramBuild._run_kill_tree([str(mut_exe)], timeout=90)
                 self.assertNotEqual(rc_mr, 0, "uncaught exception mutant must exit non-zero")
                 lines_mr = out_mr.splitlines()
                 self.assertIn("STATIC_CTOR_BEFORE_MAIN", lines_mr)

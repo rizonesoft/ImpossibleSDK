@@ -676,6 +676,10 @@ class TiersReader(unittest.TestCase):
                     if exc.errno != _errno.ESRCH:
                         raise
             proc.wait(timeout=10)
+            if proc.stdout is not None:
+                proc.stdout.close()
+            if proc.stderr is not None:
+                proc.stderr.close()
             raise
 
     def test_touching_tools_tiers_py_reruns_import_check_in_incremental_build(self):
