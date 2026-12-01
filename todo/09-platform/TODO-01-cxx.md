@@ -42,7 +42,7 @@ title: "TODO-01 -- C++ Programs"
 | 3 | §3 | C library pieces the runtime needs | §2 | [x] |
 | 4 | §4 | Thread primitives for libc++ | §2, §3 | [x] |
 | 5 | §5 | The `cxx` part and the LLVM runtimes | §3, §4 | [x] |
-| 6 | §6 | Exceptions, RTTI and emulated TLS | §5 | [ ] |
+| 6 | §6 | Exceptions, RTTI and emulated TLS | §5 | [x] |
 | 7 | §7 | Constructors, destructors and `atexit` | §5 | [ ] |
 | 8 | §8 | The C++ program build in CMake | §1, §5, §7 | [ ] |
 | 9 | §9 | C++ proof sample | §6, §7, §8 | [ ] |
@@ -190,14 +190,17 @@ Exceptions unwind with libunwind on the PE `.pdata` and `.xdata` tables (registe
 1. Add the PE `.pdata`/`.xdata` unwind table validator and lookup to `parts/cxx/unwind.c` and add `__cxa_thread_atexit` + `__dso_handle` to `parts/cxx/tls.c`. Done when: a throw reaches its catch three out-of-line frames up and non-trivial `thread_local` destructors run in LIFO order before backing storage is freed.
 2. Prove emulated TLS, RTTI, and cross-part exceptions in `tests/fixtures/cxx_rtti.cpp` and verify `check_imports.py` rejects native TLS. Done when: `check_imports.py` shows no TLS directory on the positive fixture and rejects a linked native-TLS executable with `"uses thread-local storage"`.
 
-- [ ] Validate and query `.pdata` and `.xdata` for libunwind in `parts/cxx/unwind.c` without a runtime DLL (Windows loader registers static PE `.pdata`/`.xdata` for SEH `RtlLookupFunctionEntry`/`RaiseException`/`RtlUnwindEx`). Done when: a throw through three out-of-line frames with live destructors runs each destructor once, in order, and zeroing the PE Exception Directory in a copy of the binary causes the throw probe to fail. Cheaper substitute: disabling exceptions.
-- [ ] Build with `-femulated-tls`, implement `__emutls_get_address` over the thread-local keys of §4, and supply `__cxa_thread_atexit` and `__dso_handle` in `parts/cxx/tls.c`. Done when: two threads see their own copies of a `thread_local`, a main-thread value does not leak into them, and non-trivial `thread_local` destructors run in LIFO order before storage is freed. Cheaper substitute: a shared global.
-- [ ] Free each thread's emulated storage at thread exit in `parts/cxx/tls.c`. Done when: 1,000 threads run all 1,000 destructors and leave zero net growth in wrapped `im_alloc`/`im_free` use after observed allocation activity. Cheaper substitute: leaking it.
-- [ ] Refuse a TLS directory in the executable in `tools/check_imports.py`. Done when: a linked C++ program built without `-femulated-tls` and using `thread_local` is rejected with `"uses thread-local storage"`. Cheaper substitute: a comment.
-- [ ] Prove `dynamic_cast`, `typeid` and exceptions across a part boundary in `tests/fixtures/cxx_rtti.cpp`. Done when: the test passes with two static part libraries linked into one Tier 0 executable. Cheaper substitute: one translation unit.
-- [ ] Commit: `cxx: exceptions, RTTI and emulated thread-local storage`
+- [x] Validate and query `.pdata` and `.xdata` for libunwind in `parts/cxx/unwind.c` without a runtime DLL (Windows loader registers static PE `.pdata`/`.xdata` for SEH `RtlLookupFunctionEntry`/`RaiseException`/`RtlUnwindEx`). Done when: a throw through three out-of-line frames with live destructors runs each destructor once, in order, and zeroing the PE Exception Directory in a copy of the binary causes the throw probe to fail. Cheaper substitute: disabling exceptions.
+- [x] Build with `-femulated-tls`, implement `__emutls_get_address` over the thread-local keys of §4, and supply `__cxa_thread_atexit` and `__dso_handle` in `parts/cxx/tls.c`. Done when: two threads see their own copies of a `thread_local`, a main-thread value does not leak into them, and non-trivial `thread_local` destructors run in LIFO order before storage is freed. Cheaper substitute: a shared global.
+- [x] Free each thread's emulated storage at thread exit in `parts/cxx/tls.c`. Done when: 1,000 threads run all 1,000 destructors and leave zero net growth in wrapped `im_alloc`/`im_free` use after observed allocation activity. Cheaper substitute: leaking it.
+- [x] Refuse a TLS directory in the executable in `tools/check_imports.py`. Done when: a linked C++ program built without `-femulated-tls` and using `thread_local` is rejected with `"uses thread-local storage"`. Cheaper substitute: a comment.
+- [x] Prove `dynamic_cast`, `typeid` and exceptions across a part boundary in `tests/fixtures/cxx_rtti.cpp`. Done when: the test passes with two static part libraries linked into one Tier 0 executable. Cheaper substitute: one translation unit.
+- [x] Commit: `cxx: exceptions, RTTI and emulated thread-local storage`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0, the intact Windows executable passes every check, and zeroing the PE `.pdata`/`.xdata` Exception Directory in a disposable copy causes the unwinding probe to fail.
+
+> **Verified:** 2026-12-01 | §6 | 027136d296ed9dc32c5f44c4db3d033b43b46b4d
+> **Review:** `docs/reviews/d09-t01-s6.json`
 
 ## 7. Constructors, destructors and `atexit`
 
