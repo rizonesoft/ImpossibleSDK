@@ -13,6 +13,7 @@ import io
 import json
 import os
 import re
+import stat
 import struct
 import subprocess
 import sys
@@ -67,59 +68,41 @@ def sdk_at(commit, sdk=SDK, cache=None):
 
 
 def refuse_test_builds(out):
-    """Refuse any executable marked as a test-only build under out; fail closed on unreadable entries."""
+    """Refuse any PE executable marked as a test-only build under out; fail closed on missing or unreadable entries."""
     root = Path(out)
-    if not root.exists():
-        return
-    if not root.is_dir():
+    try:
+        root_st = os.stat(root)
+    except OSError as err:
+        raise SystemExit(f"error: {root}: could not inspect output directory ({err})")
+    if not stat.S_ISDIR(root_st.st_mode):
         raise SystemExit(f"error: {root}: output path is not a directory")
 
-    def _on_walk_error(err):
-        bad = Path(err.filename) if err.filename else root
-        try:
-            label = bad.relative_to(root).as_posix()
-        except ValueError:
-            label = str(bad)
-        raise SystemExit(f"error: {label}: could not inspect directory ({err})")
-
-    visited_dirs = set()
-    queue = [root]
+    visited_dirs = {(root_st.st_dev, root_st.st_ino)}
+    queue = [(root, "")]
     while queue:
-        current = queue.pop(0)
+        current, rel_prefix = queue.pop(0)
         try:
-            st = os.stat(current)
+            with os.scandir(current) as it:
+                entries = sorted(it, key=lambda e: e.name)
         except OSError as err:
-            try:
-                label = current.relative_to(root).as_posix()
-            except ValueError:
-                label = str(current)
+            label = rel_prefix or str(root)
             raise SystemExit(f"error: {label}: could not inspect directory ({err})")
-        dir_key = (st.st_dev, st.st_ino)
-        if dir_key in visited_dirs:
-            continue
-        visited_dirs.add(dir_key)
-        for dirpath, dirnames, filenames in os.walk(current, followlinks=False, onerror=_on_walk_error):
-            dirnames.sort()
-            filenames.sort()
-            dp = Path(dirpath)
-            for dname in list(dirnames):
-                child = dp / dname
-                if child.is_symlink():
-                    dirnames.remove(dname)
-                    queue.append(child)
-            for fname in filenames:
-                exe = dp / fname
-                if exe.suffix.lower() != ".exe":
-                    continue
-                rel = exe.relative_to(root).as_posix()
+        for entry in entries:
+            rel = f"{rel_prefix}/{entry.name}" if rel_prefix else entry.name
+            try:
+                st = os.stat(entry.path)
+            except OSError as err:
+                raise SystemExit(f"error: {rel}: could not inspect entry ({err})")
+            if stat.S_ISDIR(st.st_mode):
+                dir_key = (st.st_dev, st.st_ino)
+                if dir_key not in visited_dirs:
+                    visited_dirs.add(dir_key)
+                    queue.append((Path(entry.path), rel))
+            elif stat.S_ISREG(st.st_mode):
                 try:
-                    data = exe.read_bytes()
+                    reason = check_imports.test_build_reason_from_file(entry.path)
                 except OSError as err:
                     raise SystemExit(f"error: {rel}: could not inspect executable ({err})")
-                try:
-                    reason = check_imports.test_build_reason(data)
-                except (ValueError, struct.error):
-                    continue
                 if reason:
                     raise SystemExit(f"error: {rel}: {reason}")
 

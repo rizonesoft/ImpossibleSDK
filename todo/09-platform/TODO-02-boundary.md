@@ -57,7 +57,7 @@ title: "TODO-02 -- The Windows Boundary"
 
 > **Started:** 2026-12-01T13:57Z
 
-Two test programs must keep the system import libraries: `tests/fixtures/test_host.c` calls `GetWindowLongPtrW`, and `tests/fixtures/forbidden.c` must link so the import check can reject it. They get a separate path that cannot make a shipping program.
+Three test programs must keep the system import libraries: `tests/fixtures/test_host.c` calls `GetWindowLongPtrW`, `tests/fixtures/test_dirty.c` uses Windows DC and message APIs, and `tests/fixtures/forbidden.c` must link so the import check can reject it. They get a separate path that cannot make a shipping program.
 
 **Phase:** 7
 **Needs:** windows-host
@@ -66,7 +66,7 @@ Two test programs must keep the system import libraries: `tests/fixtures/test_ho
 **Build order:**
 
 1. Add `impossible_add_test_program` to `cmake/ImpossibleSDK.cmake`. Done when: it links the system import libraries and writes to `build/test/`.
-2. Move the two programs onto it in `CMakeLists.txt`. Done when: both still build and `tests/test_seed.py` still sees `forbidden` rejected.
+2. Move the three programs (`test-host`, `test-dirty`, `forbidden`) onto it in `CMakeLists.txt`. Done when: all three build, `test-host` and `test-dirty` run, and `tests/test_seed.py` still sees `forbidden` rejected.
 
 - [ ] Add `impossible_add_test_program` in `cmake/ImpossibleSDK.cmake` with the system import libraries and the output under `build/test/`. Done when: a target built through it is found only there. Cheaper substitute: an option on `impossible_add_program`. **Corrected 2026-12-01:** outputs land under `${CMAKE_BINARY_DIR}/test` (e.g. `build/linux/test/` or `build/windows/test/`), `impossible_add_test_program` retires any legacy root copy at configure and post-build time, and `impossible_add_program` refuses `UNCHECKED` unconditionally.
 - [ ] Mark the executable as a test build in its PE version resource or a section name set by the function. Done when: `tools/app_build.py` and the package builder refuse a marked executable with a named reason. Cheaper substitute: a naming convention. **Corrected 2026-12-01:** `tools/package.py` is built in `D08 T01 §3`; `§1` emits a `.imtest` PE section and enforces refusal in `tools/check_imports.py` (default shipping mode) and `tools/app_build.py` (after both local and pinned-SDK branches), while `D08 T01 §3` owns the `tools/package.py` refusal of a tier-valid marked `test-host.exe`.

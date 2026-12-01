@@ -50,3 +50,71 @@ LENS plan: findings
 HIGHEST: P1
 PLAN: gaps
 OVERALL: needs-attention
+
+## Round 1: none
+
+- Writer: agy
+- Run: 2026-12-01T14:08:39Z
+- Candidate: 639fbd13e332eb503dc4ae35a5b2bf4fd8d70c80
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Skipped: astra (incomplete: no final round verdict line)
+- Lines: 23
+- Digest: 59eab175bbdfd46a
+
+**Request changes on `639fbd1`.** The marker works on all three built fixtures. Two failure paths still let a build report success without establishing the §1 shipping guarantee.
+
+1. **P1, adversarial. The app build succeeds when it cannot inspect an executable.** Path: A Windows process holds a marked output without read sharing when the post-build scan runs. Evidence: traced `tools/app_build.py:76` through line 78. `read_bytes()` raises `PermissionError`, the `OSError` handler continues, and both build branches can return success. Directory traversal at line 74 can also omit inaccessible or directory-linked subtrees. Make an incomplete inspection fail with the affected path, and explicitly handle linked output directories. [tools/app_build.py](/home/derickpayne/impossible/SDK/tools/app_build.py:74)
+
+2. **P1, integration. A locked legacy root copy can survive a successful incremental build.** Path: A developer reconfigures while Windows still has the old root `test-host.exe` open and the marked target is already current. Evidence: ran `cmake -P` with `file(REMOVE)` against an undeletable file descriptor path. CMake exited 0 and the file still existed. The configure step never checks the removal result. With no relink, Ninja never runs the `POST_BUILD` retry. Verify the legacy path is gone before configure succeeds and name it on failure. [ImpossibleSDK.cmake](/home/derickpayne/impossible/SDK/cmake/ImpossibleSDK.cmake:280)
+
+3. **P2, integration and consistency. The documented WSL proof now requires a second toolchain on Windows.** Path: A developer runs `python3 tools/prove.py .` with the pinned compiler installed in WSL and Python on Windows. Evidence: traced `tools/prove.py:43` through line 53. It builds in WSL, then runs test discovery with Windows Python. The new incremental test resolves Windows CMake and invokes it directly at `tests/test_seed.py:1491`, before the later app-build test can bootstrap it. A fresh Windows tool cache therefore raises `FileNotFoundError`. Run the compiler-dependent regressions in the WSL build phase of this proof, keeping native Windows CI coverage. [prove.py](/home/derickpayne/impossible/SDK/tools/prove.py:43) · [test_seed.py](/home/derickpayne/impossible/SDK/tests/test_seed.py:1491)
+
+4. **P2, quality. The shipping `UNCHECKED` regression misses the internal caller that motivated the change.** Path: An SDK fixture author uses the previous `impossible_add_program(... UNCHECKED ...)` spelling inside the SDK. Evidence: traced `tests/test_apps.py:514` through line 526. Both fixtures are external projects, so a regression that permits `UNCHECKED` only inside the SDK can pass both assertions. Add an internal shipping-constructor case and require configure to refuse it. [test_apps.py](/home/derickpayne/impossible/SDK/tests/test_apps.py:514)
+
+5. **P3, optimization. Marker inspection maps the entire executable to read section names.** `is_test_build()` constructs `Image`, allocating `SizeOfImage` bytes and copying section bodies for every scanned `.exe`. The 32 executables in the existing Linux build total 5,368,832 bytes on disk and declare 32,227,328 bytes of image allocations across a scan. A shared section-header reader would avoid those allocations on the marker-only path. §1 sets no timing target. [check_imports.py](/home/derickpayne/impossible/SDK/tools/check_imports.py:85)
+
+**Verification:** 11 focused tests passed against the existing build artifacts, including fixture placement, marker removal, CLI waiver behavior and import checks. The read-only workspace prevented a fresh build and the site check from completing. The package refusal has an explicit owner and acceptance test in D08 T01 §3.
+
+```text
+LENS adversarial: findings
+LENS integration: findings
+LENS source-defect: clean
+LENS consistency: findings
+LENS quality: findings
+LENS optimization: findings
+HIGHEST: P1
+```
+
+## Round 2: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-12-01T14:48:31Z
+- Candidate: 9529c0bbc5ccf579be01a1a1db9073fcf4bdfda2
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 22
+- Digest: 46bbfd6f0278aeb4
+
+**Candidate `9529c0b` needs attention.** Three focused tests passed against the existing build artifacts, including default marker refusal, the `--allow-test-build` waiver, and the preserved `MessageBoxW` rejection. The full build and Windows proof were not rerun in this read-only review.
+
+1. **P1 | Incremental configuration can retain an unmarked root executable.** Path: A developer reconfigures an existing SDK build with an unreadable legacy `test-host.exe` and an up-to-date marked target. Evidence: ran the pinned CMake 4.5.0 with `cmake -P` against an existing unreadable file. `if(EXISTS ...)` returned false. At `cmake/ImpossibleSDK.cmake:285` that skips removal entirely, and an up-to-date target never runs the cleanup at line 293. The directory-blocker regression exercises a readable entry. Use a removal operation that reports failure, and cover an unreadable legacy file on a no-relink configure.
+
+2. **P1 | The app output scan can silently skip an inaccessible linked directory.** Path: An app stages a directory link whose target lies beneath a directory the build account cannot search. Evidence: traced `tools/app_build.py:101` through Python’s `os.walk`. When `DirEntry.is_dir()` raises `OSError`, `os.walk` classifies the entry as a file without calling `onerror`. A link named `assets` then reaches the suffix filter at `tools/app_build.py:112` and is skipped. The same scanner accepts a missing output root outright. I ran `refuse_test_builds(Path('build/absent-output-directory'))` and it returned successfully. Stat the root and classify each entry explicitly so an inspection failure names the path and fails the build.
+
+3. **P1 | The app-build refusal depends on the staged filename.** Path: An app’s post-build copy stages a marked Windows executable with a `.scr` suffix or an extensionless payload name. Evidence: traced `tools/app_build.py:112`. The scan skips the file before reading its PE headers, even though the `.imtest` marker survives the copy. Section 1 requires refusal based on that marker. Add a CLI regression that copies the existing marked fixture under another name and requires the filename and marker reason.
+
+4. **P2 | The new toolchain tests can leave child processes running after cancellation.** Path: The WSL proof reaches its 600-second timeout while a new regression is running `app_build.py`, CMake, Ninja, or a compiler. Evidence: traced `tools/prove.py:46` to the unbounded `subprocess.run` calls at `tests/test_seed.py:1578` and `tests/test_seed.py:1645`. Terminating the unittest process does not terminate those descendants. Apply the repository’s process-tree teardown rule at the proof timeout and bound the standalone test invocations. `tests/test_apps.py:164` contains the sibling runner.
+
+5. **P3 | The marker scan still reads each entire executable.** `tools/app_build.py:116` loads the full file before inspecting section names. On the built `test-host.exe`, I measured 244,224 bytes read for a section table ending at byte 584. A file-based header reader can bound both I/O and allocation on this path.
+
+6. **P3 | The section still gives two different fixture inventories.** `todo/09-platform/TODO-02-boundary.md:60` and line 69 say two programs move. The acceptance item and implementation name three, including `test-dirty`. Update the introduction and build order to match.
+
+LENS adversarial: findings
+LENS integration: findings
+LENS source-defect: clean
+LENS consistency: findings
+LENS quality: findings
+LENS optimization: findings
+HIGHEST: P1
+OVERALL: needs-attention

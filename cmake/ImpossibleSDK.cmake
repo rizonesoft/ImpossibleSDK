@@ -277,16 +277,21 @@ function(_impossible_configure_program name is_test)
         set_target_properties(${name} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/test")
         target_link_options(${name} PRIVATE -Wl,--undefined=im_test_build_marker)
         # Retire any unmarked legacy executable left at the build root by an earlier revision.
+        # Use lstat/unlink via Python so unreadable files and broken links are removed or fail closed.
         set(_legacy_paths "${CMAKE_BINARY_DIR}/${name}.exe")
         if(CMAKE_EXECUTABLE_SUFFIX AND NOT CMAKE_EXECUTABLE_SUFFIX STREQUAL ".exe")
             list(APPEND _legacy_paths "${CMAKE_BINARY_DIR}/${name}${CMAKE_EXECUTABLE_SUFFIX}")
         endif()
         foreach(_legacy_exe IN LISTS _legacy_paths)
-            if(EXISTS "${_legacy_exe}")
-                file(REMOVE "${_legacy_exe}")
-                if(EXISTS "${_legacy_exe}")
-                    message(FATAL_ERROR "${name}: could not remove legacy unmarked executable ${_legacy_exe}")
-                endif()
+            execute_process(
+                COMMAND "${Python3_EXECUTABLE}" -B -c "import os, sys; p = sys.argv[1]; os.unlink(p) if os.path.lexists(p) else None" "${_legacy_exe}"
+                RESULT_VARIABLE _legacy_rm_rc
+                OUTPUT_VARIABLE _legacy_rm_out
+                ERROR_VARIABLE _legacy_rm_err
+            )
+            if(NOT _legacy_rm_rc EQUAL 0)
+                string(STRIP "${_legacy_rm_err}" _legacy_rm_err)
+                message(FATAL_ERROR "${name}: could not remove legacy unmarked executable ${_legacy_exe}: ${_legacy_rm_err}")
             endif()
         endforeach()
         add_custom_command(TARGET ${name} POST_BUILD VERBATIM

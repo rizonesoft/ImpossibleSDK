@@ -49,6 +49,34 @@ def pe_section_names(data):
     ]
 
 
+def pe_section_names_from_file(path):
+    """Read PE64 section names from disk using bounded header I/O (returns None for non-PE files)."""
+    with open(path, "rb") as handle:
+        dos = handle.read(0x40)
+        if len(dos) < 0x40 or dos[:2] != b"MZ":
+            return None
+        pe = struct.unpack_from("<I", dos, 0x3C)[0]
+        handle.seek(pe)
+        coff = handle.read(24)
+        if len(coff) < 24 or coff[:4] != b"PE\0\0":
+            return None
+        machine, count = struct.unpack_from("<HH", coff, 4)
+        opt_size = struct.unpack_from("<H", coff, 20)[0]
+        if machine != 0x8664 or opt_size < 2:
+            return None
+        magic_bytes = handle.read(2)
+        if len(magic_bytes) < 2 or struct.unpack_from("<H", magic_bytes, 0)[0] != 0x20B:
+            return None
+        handle.seek(pe + 24 + opt_size)
+        table = handle.read(40 * count)
+        if len(table) < 40 * count:
+            return None
+        return [
+            table[40 * i:40 * i + 8].split(b"\0", 1)[0].decode("ascii", errors="replace")
+            for i in range(count)
+        ]
+
+
 class Image:
     """The program laid out in memory as the loader maps it, so every address is read the way Windows reads it."""
 
@@ -107,6 +135,13 @@ def is_test_build(data):
 
 def test_build_reason(data):
     return TEST_BUILD_REASON if is_test_build(data) else None
+
+
+def test_build_reason_from_file(path):
+    sections = pe_section_names_from_file(path)
+    if sections is None:
+        return None
+    return TEST_BUILD_REASON if TEST_BUILD_SECTION in sections else None
 
 
 def problems(data, tier, *, allow_test_build=False):

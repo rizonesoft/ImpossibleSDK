@@ -1115,10 +1115,12 @@ class TiersReader(unittest.TestCase):
             self.assertNotIn("Traceback", res_new.stderr)
 
     @staticmethod
-    def _run_kill_tree(cmd, timeout=120):
+    def _run_kill_tree(cmd, timeout=120, env=None):
         import errno as _errno
         import signal
         kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True}
+        if env is not None:
+            kw["env"] = env
         if os.name == "nt":
             kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
         else:
@@ -1471,12 +1473,27 @@ class TestBuildPath(unittest.TestCase):
         import app_build
 
         with tempfile.TemporaryDirectory() as td:
+            # Missing output directory fails closed.
+            with self.assertRaises(SystemExit) as ctx:
+                app_build.refuse_test_builds(Path(td) / "absent-output-dir")
+            self.assertIn("absent-output-dir", str(ctx.exception))
+
             out = Path(td) / "out"
             out.mkdir()
-            # Unreadable .exe raises SystemExit naming the file (fail closed).
+            # Alternate suffix (.scr) and extensionless payload are refused by PE header, not filename.
+            for fname in ("viewer.scr", "payload"):
+                staged = out / fname
+                staged.write_bytes(test_program("test-host"))
+                with self.assertRaises(SystemExit) as ctx:
+                    app_build.refuse_test_builds(out)
+                self.assertIn(fname, str(ctx.exception))
+                self.assertIn(check_imports.TEST_BUILD_REASON, str(ctx.exception))
+                staged.unlink()
+
+            # Unreadable file raises SystemExit naming the file (fail closed).
             locked = out / "locked.exe"
             locked.write_bytes(program("hello-console"))
-            with mock.patch.object(Path, "read_bytes", side_effect=PermissionError("sharing violation")):
+            with mock.patch("check_imports.test_build_reason_from_file", side_effect=PermissionError("sharing violation")):
                 with self.assertRaises(SystemExit) as ctx:
                     app_build.refuse_test_builds(out)
                 self.assertIn("locked.exe", str(ctx.exception))
@@ -1494,6 +1511,23 @@ class TestBuildPath(unittest.TestCase):
                 self.assertIn("via_link/linked.exe", str(ctx.exception))
                 self.assertIn(check_imports.TEST_BUILD_REASON, str(ctx.exception))
                 (out / "via_link").unlink()
+
+                # Symlink whose target lies beneath an unsearchable directory fails closed naming the symlink.
+                secret_parent = Path(td) / "no_search"
+                secret_parent.mkdir()
+                secret_child = secret_parent / "inner"
+                secret_child.mkdir()
+                (out / "assets").symlink_to(secret_child)
+                os.chmod(secret_parent, 0o000)
+                try:
+                    if os.geteuid() != 0:
+                        with self.assertRaises(SystemExit) as ctx:
+                            app_build.refuse_test_builds(out)
+                        self.assertIn("assets", str(ctx.exception))
+                        self.assertIn("could not inspect entry", str(ctx.exception))
+                finally:
+                    os.chmod(secret_parent, 0o700)
+                (out / "assets").unlink()
 
                 # Unreadable subdirectory raises SystemExit rather than skipping silently.
                 sub = out / "blocked"
@@ -1543,16 +1577,16 @@ class TestBuildPathToolchain(unittest.TestCase):
                 "impossible_add_program(bad-internal CONSOLE UNCHECKED SOURCES main.c)\n",
                 encoding="utf-8",
             )
-            res = subprocess.run(
+            rc, out_s, err_s = TiersReader._run_kill_tree(
                 [cmake_exe, "-S", str(fake_sdk), "-B", str(Path(td) / "b"), "-G", "Ninja",
                  f"-DCMAKE_MAKE_PROGRAM={ninja_exe}",
                  f"-DCMAKE_TOOLCHAIN_FILE={fake_sdk / 'cmake/toolchain.cmake'}",
                  f"-DIMPOSSIBLE_LLVM={bootstrap.home(part['llvm-mingw'])}",
                  f"-DPython3_EXECUTABLE={sys.executable}"],
-                capture_output=True, text=True, env=self._clean_cmake_env(), check=False,
+                timeout=120, env=self._clean_cmake_env(),
             )
-            self.assertNotEqual(res.returncode, 0)
-            self.assertIn("UNCHECKED is not allowed on impossible_add_program", res.stdout + res.stderr)
+            self.assertNotEqual(rc, 0)
+            self.assertIn("UNCHECKED is not allowed on impossible_add_program", out_s + err_s)
 
     def test_incremental_configure_retires_legacy_root_copy(self):
         part = {p["name"]: p for p in bootstrap.components()}
@@ -1573,35 +1607,38 @@ class TestBuildPathToolchain(unittest.TestCase):
                 "-DCMAKE_C_FLAGS=", "-DCMAKE_CXX_FLAGS=", "-DCMAKE_EXE_LINKER_FLAGS=",
                 "-DCMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG", "-DCMAKE_CXX_FLAGS_RELEASE=-O3 -DNDEBUG",
             ]
-            r1 = subprocess.run(cfg_cmd, capture_output=True, text=True, env=clean_env, check=False)
-            self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
-            b1 = subprocess.run([cmake_exe, "--build", str(out), "--target", "test-host"],
-                                capture_output=True, text=True, env=clean_env, check=False)
-            self.assertEqual(b1.returncode, 0, b1.stdout + b1.stderr)
+            rc, out_s, err_s = TiersReader._run_kill_tree(cfg_cmd, timeout=180, env=clean_env)
+            self.assertEqual(rc, 0, out_s + err_s)
+            rc, out_s, err_s = TiersReader._run_kill_tree(
+                [cmake_exe, "--build", str(out), "--target", "test-host"], timeout=180, env=clean_env)
+            self.assertEqual(rc, 0, out_s + err_s)
             self.assertTrue((out / "test" / "test-host.exe").is_file())
             self.assertFalse((out / "test-host.exe").exists())
 
             # Plant an unmarked legacy root copy without touching any source or deleting the marked target.
-            (out / "test-host.exe").write_bytes(program("hello-console"))
-            self.assertTrue((out / "test-host.exe").is_file())
+            legacy = out / "test-host.exe"
+            legacy.write_bytes(program("hello-console"))
+            if os.name != "nt":
+                os.chmod(legacy, 0o000)
+            self.assertTrue(os.path.lexists(legacy))
 
-            # Re-run normal configure + build: legacy root copy must be retired even when test-host is up to date.
-            r2 = subprocess.run(cfg_cmd, capture_output=True, text=True, env=clean_env, check=False)
-            self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
-            b2 = subprocess.run([cmake_exe, "--build", str(out), "--target", "test-host"],
-                                capture_output=True, text=True, env=clean_env, check=False)
-            self.assertEqual(b2.returncode, 0, b2.stdout + b2.stderr)
-            self.assertFalse((out / "test-host.exe").exists(), "legacy unmarked root copy was not retired")
+            # Re-run normal configure + build: even an unreadable legacy root copy is retired on a no-relink build.
+            rc, out_s, err_s = TiersReader._run_kill_tree(cfg_cmd, timeout=180, env=clean_env)
+            self.assertEqual(rc, 0, out_s + err_s)
+            rc, out_s, err_s = TiersReader._run_kill_tree(
+                [cmake_exe, "--build", str(out), "--target", "test-host"], timeout=180, env=clean_env)
+            self.assertEqual(rc, 0, out_s + err_s)
+            self.assertFalse(os.path.lexists(legacy), "legacy unmarked root copy was not retired")
             self.assertTrue(check_imports.is_test_build((out / "test" / "test-host.exe").read_bytes()))
 
-            # Undeletable legacy path (a non-empty directory cannot be removed by file(REMOVE)) fails configure.
+            # Undeletable legacy path (a directory cannot be unlinked) fails configure naming the file.
             blocker = out / "test-host.exe"
             blocker.mkdir()
             (blocker / "held").write_text("locked", encoding="utf-8")
-            r3 = subprocess.run(cfg_cmd, capture_output=True, text=True, env=clean_env, check=False)
-            self.assertNotEqual(r3.returncode, 0)
-            self.assertIn("could not remove legacy unmarked executable", r3.stdout + r3.stderr)
-            self.assertIn("test-host.exe", r3.stdout + r3.stderr)
+            rc, out_s, err_s = TiersReader._run_kill_tree(cfg_cmd, timeout=180, env=clean_env)
+            self.assertNotEqual(rc, 0)
+            self.assertIn("could not remove legacy unmarked executable", out_s + err_s)
+            self.assertIn("test-host.exe", out_s + err_s)
 
     def test_app_build_cli_refuses_marked_executable_local_and_pinned(self):
         app_build_py = str(ROOT / "tools" / "app_build.py")
@@ -1623,33 +1660,35 @@ class TestBuildPathToolchain(unittest.TestCase):
                 encoding="utf-8",
             )
             out_ok = Path(td) / "out_ok"
-            r_ok = subprocess.run(
+            rc, out_s, err_s = TiersReader._run_kill_tree(
                 [sys.executable, app_build_py, str(app), "--any-sdk", "--no-test", "--out", str(out_ok)],
-                capture_output=True, text=True, check=False,
+                timeout=300,
             )
-            self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+            self.assertEqual(rc, 0, out_s + err_s)
 
-            # App that copies a marked test executable into a nested output directory is refused on both paths.
-            (app / "CMakeLists.txt").write_text(
-                "cmake_minimum_required(VERSION 4.0)\n"
-                "project(SmuggleApp LANGUAGES C)\n"
-                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
-                "impossible_add_program(clean-app CONSOLE TIER 0 SOURCES main.c)\n"
-                "add_custom_command(TARGET clean-app POST_BUILD\n"
-                '    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/nested"\n'
-                f'    COMMAND "${{CMAKE_COMMAND}}" -E copy_if_different "{marked_src}" "${{CMAKE_BINARY_DIR}}/nested/smuggled.exe")\n',
-                encoding="utf-8",
-            )
-            for label, extra_flags in (("local", ["--any-sdk"]), ("pinned", [])):
-                out_bad = Path(td) / f"out_{label}"
-                r_bad = subprocess.run(
-                    [sys.executable, app_build_py, str(app), *extra_flags, "--no-test", "--out", str(out_bad)],
-                    capture_output=True, text=True, check=False,
+            # App that copies a marked test executable into a nested output directory (including extensionless payload) is refused.
+            for staged_rel in ("nested/smuggled.exe", "nested/payload"):
+                (app / "CMakeLists.txt").write_text(
+                    "cmake_minimum_required(VERSION 4.0)\n"
+                    "project(SmuggleApp LANGUAGES C)\n"
+                    'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                    "impossible_add_program(clean-app CONSOLE TIER 0 SOURCES main.c)\n"
+                    "add_custom_command(TARGET clean-app POST_BUILD\n"
+                    '    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_BINARY_DIR}/nested"\n'
+                    f'    COMMAND "${{CMAKE_COMMAND}}" -E copy_if_different "{marked_src}" "${{CMAKE_BINARY_DIR}}/{staged_rel}")\n',
+                    encoding="utf-8",
                 )
-                self.assertNotEqual(r_bad.returncode, 0, f"{label} app_build must refuse marked executable")
-                combined = r_bad.stdout + r_bad.stderr
-                self.assertIn("nested/smuggled.exe", combined, f"{label}: missing filename in {combined!r}")
-                self.assertIn(check_imports.TEST_BUILD_REASON, combined, f"{label}: missing reason in {combined!r}")
+                branches = (("local", ["--any-sdk"]), ("pinned", [])) if staged_rel.endswith(".exe") else (("local", ["--any-sdk"]),)
+                for label, extra_flags in branches:
+                    out_bad = Path(td) / f"out_{label}_{Path(staged_rel).name}"
+                    rc, out_s, err_s = TiersReader._run_kill_tree(
+                        [sys.executable, app_build_py, str(app), *extra_flags, "--no-test", "--out", str(out_bad)],
+                        timeout=300,
+                    )
+                    self.assertNotEqual(rc, 0, f"{label} ({staged_rel}) app_build must refuse marked executable")
+                    combined = out_s + err_s
+                    self.assertIn(staged_rel, combined, f"{label}: missing filename in {combined!r}")
+                    self.assertIn(check_imports.TEST_BUILD_REASON, combined, f"{label}: missing reason in {combined!r}")
 
 
 
