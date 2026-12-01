@@ -37,4 +37,5 @@ impossible_add_program(forbidden CONSOLE UNCHECKED SOURCES tests/fixtures/forbid
 
 if(TARGET ImpossibleCxx)
     add_custom_target(sdk_cxx_runtime ALL DEPENDS ImpossibleCxx)
+    impossible_add_program(hello-cxx CONSOLE CXX TIER 0 SOURCES samples/cxx/main.cpp samples/cxx/module.cppm)
 endif()

@@ -603,5 +603,198 @@ class CxxProgramBuild(unittest.TestCase):
             self.assertEqual(rc_ok_rt, 0, e_or + o_or)
 
 
+class CxxProofSample(unittest.TestCase):
+    """D09 T01 §9: C++23 proof sample (module, 2-frame unwind, 2-thread TLS, static ctor/dtor, tier 0, negative mutants)."""
+
+    EXPECTED_LINES = [
+        "STATIC_CTOR_BEFORE_MAIN",
+        "MODULE:49",
+        "DTOR_BEFORE_CATCH",
+        "CATCH_AFTER_DTOR",
+        "TLS:t1=101,t2=202",
+        "IM_MAIN_DONE",
+        "STATIC_DTOR_AFTER_MAIN",
+    ]
+
+    @staticmethod
+    def _assert_ddi_module_contract(obj_dir):
+        mod_ddi_files = list(obj_dir.rglob("module.cppm.obj.ddi"))
+        main_ddi_files = list(obj_dir.rglob("main.cpp.obj.ddi"))
+        if not mod_ddi_files or not main_ddi_files:
+            raise AssertionError(f"missing P1689 .ddi files under {obj_dir}: mod={mod_ddi_files} main={main_ddi_files}")
+        mod_data = json.loads(mod_ddi_files[0].read_text(encoding="utf-8"))
+        main_data = json.loads(main_ddi_files[0].read_text(encoding="utf-8"))
+        provides = [p.get("logical-name") for r in mod_data.get("rules", []) for p in r.get("provides", [])]
+        requires = [q.get("logical-name") for r in main_data.get("rules", []) for q in r.get("requires", [])]
+        if "impossible.sample" not in provides:
+            raise AssertionError(f"module.cppm does not provide impossible.sample: {mod_data}")
+        if "impossible.sample" not in requires:
+            raise AssertionError(f"main.cpp does not require impossible.sample: {main_data}")
+
+    @staticmethod
+    def _assert_tier0_and_no_ms_crt(exe_path):
+        import check_imports
+        rc, out_s, err_s = CxxProgramBuild._run_kill_tree(
+            [sys.executable, str(ROOT / "tools/check_imports.py"), str(exe_path), "--tier", "0"],
+            timeout=30,
+        )
+        if rc != 0:
+            raise AssertionError(f"check_imports --tier 0 failed on {exe_path}: {err_s}{out_s}")
+        imports = list(check_imports.Image(exe_path.read_bytes()).imports())
+        dlls = sorted({dll.lower() for dll, _ in imports})
+        bad_prefixes = ("vcruntime", "msvcp", "ucrtbase", "msvcrt", "api-ms-win-crt")
+        bad = [d for d in dlls if d.startswith(bad_prefixes)]
+        if bad:
+            raise AssertionError(f"{exe_path} imports Microsoft runtime DLLs: {bad}")
+
+    def test_sdk_and_app_built_cxx_proof_sample_and_negative_checkpoints(self):
+        import shutil
+        import bootstrap as boot
+        t = CxxProgramBuild._tools()
+        for k in ("cmake", "ninja"):
+            if not t[k].is_file():
+                self.skipTest(f"needs bootstrapped {k}")
+        if not t["llvm"].is_dir() or not t["runtimes"].is_dir():
+            self.skipTest("needs bootstrapped llvm-mingw and llvm-runtimes")
+
+        # 1) Verify the SDK's own build output at IMPOSSIBLE_BUILD (works under tools/prove.py . and --out).
+        sdk_build = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / boot.host()))
+        sdk_exe = sdk_build / "hello-cxx.exe"
+        self.assertTrue(sdk_exe.is_file(), f"expected {sdk_exe} from SDK build")
+        self._assert_ddi_module_contract(sdk_build / "CMakeFiles/hello-cxx.dir")
+        self._assert_tier0_and_no_ms_crt(sdk_exe)
+        if CxxProgramBuild._can_run_windows_pe():
+            os.chmod(sdk_exe, 0o755)
+            rc, out_s, err_s = CxxProgramBuild._run_kill_tree([str(sdk_exe)], timeout=30)
+            self.assertEqual(rc, 0, f"SDK hello-cxx.exe failed (rc={rc}): {err_s}{out_s}")
+            self.assertEqual(out_s.splitlines(), self.EXPECTED_LINES)
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+
+            # 2) Build samples/cxx/ like an external app via tools/app_build.py --any-sdk --no-test.
+            app_dir = td_path / "cxx_sample_app"
+            app_dir.mkdir()
+            shutil.copy2(ROOT / "samples/cxx/main.cpp", app_dir / "main.cpp")
+            shutil.copy2(ROOT / "samples/cxx/module.cppm", app_dir / "module.cppm")
+            (app_dir / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(HelloCxxApp LANGUAGES C CXX)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(hello-cxx CONSOLE CXX TIER 0 SOURCES main.cpp module.cppm)\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            app_out = td_path / "app_out"
+            rc, o, e = CxxProgramBuild._run_kill_tree(
+                [sys.executable, str(ROOT / "tools/app_build.py"), str(app_dir), "--any-sdk", "--no-test", "--out", str(app_out)],
+                timeout=300,
+            )
+            self.assertEqual(rc, 0, e + o)
+            app_exe = app_out / "hello-cxx.exe"
+            self.assertTrue(app_exe.is_file())
+            self._assert_ddi_module_contract(app_out / "CMakeFiles/hello-cxx.dir")
+            self._assert_tier0_and_no_ms_crt(app_exe)
+            if CxxProgramBuild._can_run_windows_pe():
+                os.chmod(app_exe, 0o755)
+                rc_r, out_r, err_r = CxxProgramBuild._run_kill_tree([str(app_exe)], timeout=30)
+                self.assertEqual(rc_r, 0, f"app hello-cxx.exe failed (rc={rc_r}): {err_r}{out_r}")
+                self.assertEqual(out_r.splitlines(), self.EXPECTED_LINES)
+
+            # 3) Negative checkpoint 1: replace try/catch with direct middle_frame(mod_val) -> builds,
+            #    prints pre-throw markers (STATIC_CTOR_BEFORE_MAIN, MODULE:49), then exits non-zero without catch.
+            mut_catch_dir = td_path / "mut_nocatch"
+            mut_catch_dir.mkdir()
+            shutil.copy2(ROOT / "samples/cxx/module.cppm", mut_catch_dir / "module.cppm")
+            orig_src = (ROOT / "samples/cxx/main.cpp").read_text(encoding="utf-8")
+            old_block = (
+                "    bool caught = false;\n"
+                "    try {\n"
+                "        middle_frame(mod_val);\n"
+                "    } catch (const std::runtime_error &e) {\n"
+                "        if (!g_dtor_ran_before_catch) return 3;\n"
+                "        if (std::string(e.what()) != \"49\") return 4;\n"
+                "        caught = true;\n"
+                "        (void)im_print(\"CATCH_AFTER_DTOR\\n\");\n"
+                "    }\n"
+                "    if (!caught) return 5;\n"
+            )
+            self.assertIn(old_block, orig_src)
+            (mut_catch_dir / "main.cpp").write_text(
+                orig_src.replace(old_block, "    middle_frame(mod_val);\n", 1),
+                encoding="utf-8",
+                newline="\n",
+            )
+            (mut_catch_dir / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(MutNoCatch LANGUAGES C CXX)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(mut-nocatch CONSOLE CXX TIER 0 SOURCES main.cpp module.cppm)\n",
+                encoding="utf-8",
+                newline="\n",
+            )
+            mut_catch_out = td_path / "mut_nocatch_out"
+            rc_mc, o_mc, e_mc = CxxProgramBuild._run_kill_tree(
+                [sys.executable, str(ROOT / "tools/app_build.py"), str(mut_catch_dir), "--any-sdk", "--no-test", "--out", str(mut_catch_out)],
+                timeout=300,
+            )
+            self.assertEqual(rc_mc, 0, e_mc + o_mc)
+            if CxxProgramBuild._can_run_windows_pe():
+                mut_exe = mut_catch_out / "mut-nocatch.exe"
+                os.chmod(mut_exe, 0o755)
+                rc_mr, out_mr, _err_mr = CxxProgramBuild._run_kill_tree([str(mut_exe)], timeout=30)
+                self.assertNotEqual(rc_mr, 0, "uncaught exception mutant must exit non-zero")
+                lines_mr = out_mr.splitlines()
+                self.assertIn("STATIC_CTOR_BEFORE_MAIN", lines_mr)
+                self.assertIn("MODULE:49", lines_mr)
+                self.assertNotIn("CATCH_AFTER_DTOR", lines_mr)
+
+            # 4) Negative checkpoint 2: drop -femulated-tls from parts/cxx/runtime_sources.json in a
+            #    disposable SDK copy -> verify -femulated-tls absent from sample compile command and build fails on TLS.
+            mut_sdk = td_path / "mut_sdk"
+            for folder in ("cmake", "abi", "include", "src", "ui", "parts", "tools"):
+                shutil.copytree(ROOT / folder, mut_sdk / folder)
+            shutil.copy2(ROOT / "toolchain.json", mut_sdk / "toolchain.json")
+            rt_path = mut_sdk / "parts/cxx/runtime_sources.json"
+            rt_data = json.loads(rt_path.read_text(encoding="utf-8"))
+            self.assertIn("-femulated-tls", rt_data["public_cxx_flags"])
+            rt_data["public_cxx_flags"] = [f for f in rt_data["public_cxx_flags"] if f != "-femulated-tls"]
+            rt_path.write_text(json.dumps(rt_data, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+            mut_tls_out = td_path / "mut_tls_out"
+            rc_tc, o_tc, e_tc = CxxProgramBuild._run_kill_tree(
+                [str(t["cmake"]), "-S", str(app_dir), "-B", str(mut_tls_out), "-G", "Ninja",
+                 f"-DCMAKE_MAKE_PROGRAM={t['ninja']}",
+                 f"-DCMAKE_TOOLCHAIN_FILE={mut_sdk / 'cmake/toolchain.cmake'}",
+                 f"-DIMPOSSIBLE_SDK_DIR={mut_sdk.as_posix()}",
+                 f"-DIMPOSSIBLE_LLVM={t['llvm']}",
+                 f"-DIMPOSSIBLE_LLVM_RUNTIMES={t['runtimes']}",
+                 f"-DPython3_EXECUTABLE={sys.executable}",
+                 "-DCMAKE_BUILD_TYPE=Release"],
+                timeout=120,
+            )
+            self.assertEqual(rc_tc, 0, e_tc + o_tc)
+            ninja_tls = (mut_tls_out / "build.ninja").read_text(encoding="utf-8")
+            main_idx = ninja_tls.find("CMakeFiles/hello-cxx.dir/main.cpp.obj:")
+            self.assertNotEqual(main_idx, -1)
+            main_bindings = []
+            for ln in ninja_tls[main_idx:].splitlines()[1:]:
+                if not ln.startswith("  "):
+                    break
+                main_bindings.append(ln)
+            self.assertNotIn("-femulated-tls", "\n".join(main_bindings))
+
+            rc_tb, o_tb, e_tb = CxxProgramBuild._run_kill_tree(
+                [str(t["cmake"]), "--build", str(mut_tls_out), "--target", "hello-cxx"],
+                timeout=300,
+            )
+            self.assertNotEqual(rc_tb, 0, "dropping -femulated-tls must fail the sample build")
+            combined_tb = o_tb + e_tb
+            self.assertTrue(
+                ("_tls_index" in combined_tb) or ("uses thread-local storage" in combined_tb),
+                f"expected TLS-specific failure when -femulated-tls is dropped, got:\n{combined_tb}",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()

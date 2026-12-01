@@ -76,6 +76,7 @@ _im_tc_check_override(CMAKE_CXX_COMPILER "${_im_want_cxx}")
 
 set(CMAKE_C_COMPILER "${_im_want_c}")
 set(CMAKE_CXX_COMPILER "${_im_want_cxx}")
+set(CMAKE_CXX_COMPILER_CLANG_SCAN_DEPS "${_llvm}/bin/clang-scan-deps${_exe}" CACHE FILEPATH "")
 set(CMAKE_ASM_COMPILER "${CMAKE_C_COMPILER}")
 set(CMAKE_RC_COMPILER "${_llvm}/bin/x86_64-w64-mingw32-windres${_exe}")
 set(CMAKE_AR "${_llvm}/bin/llvm-ar${_exe}" CACHE FILEPATH "")
