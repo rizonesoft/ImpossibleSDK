@@ -592,6 +592,9 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     win_srcs = spec.get("windows_sources")
     if not isinstance(win_srcs, list) or not win_srcs or not all(isinstance(x, str) for x in win_srcs):
         raise PartsError(f"{spec_path}: 'windows_sources' must be a non-empty list of relative file paths")
+    win_shas = spec.get("windows_sources_sha256")
+    if not isinstance(win_shas, dict):
+        raise PartsError(f"{spec_path}: 'windows_sources_sha256' must be an object mapping windows_sources to sha256")
     seen_ws = set()
     rt_res = rt.resolve()
     for rel in win_srcs:
@@ -605,6 +608,15 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         if rel in seen_ws:
             raise PartsError(f"{spec_path}: duplicate windows_sources entry {rel!r}")
         seen_ws.add(rel)
+        want_sha = win_shas.get(rel)
+        if not isinstance(want_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", want_sha):
+            raise PartsError(f"{spec_path}: windows_sources_sha256[{rel!r}] must be a 64-hex sha256")
+        got_sha = _file_sha256(res_ws)
+        if got_sha != want_sha:
+            raise PartsError(f"{spec_path}: windows_sources {rel!r} sha256 mismatch (expected {want_sha[:12]}, got {got_sha[:12]})")
+    extra_shas = set(win_shas) - seen_ws
+    if extra_shas:
+        raise PartsError(f"{spec_path}: extra windows_sources_sha256 keys: {', '.join(sorted(extra_shas))}")
 
     ext_thr_path = root / "parts/cxx/__external_threading"
     thr_abi_path = root / "parts/cxx/threading_abi.h"

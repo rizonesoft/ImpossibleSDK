@@ -4188,6 +4188,51 @@ class PrivateNameBoundary(unittest.TestCase):
             self.assertNotEqual(rc_dt, 0)
             self.assertIn("sha256 mismatch", o_dt + e_dt)
 
+            # Archive deletion (ar d) is refused.
+            rc_dd, o_dd, e_dd = CxxExceptionsTlsRtti._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "link",
+                 "--objects-dir", str(dup_bdir / ".objects"), "--db", str(dup_bdir / "objects.json"),
+                 "--build-dir", str(dup_bdir), "--sdk-dir", str(mini_sdk), "--nm", str(nm), "--",
+                 str(ar_exe), "d", str(dup_a), "dup.c.obj"],
+                timeout=60,
+            )
+            self.assertNotEqual(rc_dd, 0)
+            self.assertIn("unsupported archiver operation", o_dd + e_dd)
+
+            # 7) Runtime provenance pin binding: tampered llvm-runtimes source at the same relative path
+            #    and malformed runtime_sources.json both fail closed; restoring succeeds.
+            rt_spec_mini = mini_sdk / "parts" / "cxx" / "runtime_sources.json"
+            orig_rt_text = rt_spec_mini.read_text(encoding="utf-8")
+            rt_bad = json.loads(orig_rt_text)
+            rt_bad["windows_sources"].append("libcxx/src/does_not_exist.cpp")
+            rt_spec_mini.write_text(json.dumps(rt_bad, indent=2) + "\n", encoding="utf-8")
+            rc_rb, o_rb, e_rb = _run_cmd([cmake_exe, "--build", str(out_inc)], timeout=180)
+            self.assertNotEqual(rc_rb, 0, "malformed runtime_sources.json must fail shipping link")
+            self.assertIn("link_check:", o_rb + e_rb)
+            rt_spec_mini.write_text(orig_rt_text, encoding="utf-8")
+            rc_rr, o_rr, e_rr = _run_cmd([cmake_exe, "--build", str(out_inc)], timeout=180)
+            self.assertEqual(rc_rr, 0, f"restoring runtime_sources.json must succeed:\n{o_rr}{e_rr}")
+
+            # Edited runtime source at the exact pinned relative path fails sha256 pin check.
+            fake_rt = work / "fake_rt"
+            (fake_rt / "libcxx" / "src").mkdir(parents=True)
+            (fake_rt / "libunwind" / "src").mkdir(parents=True)
+            real_rt = bootstrap.home({s["name"]: s for s in bootstrap.sources()}["llvm-runtimes"])
+            for rel in json.loads(orig_rt_text)["windows_sources"]:
+                shutil.copy2(real_rt / rel, fake_rt / rel)
+            # Tamper with one byte of atomic.cpp at the exact same relative path.
+            (fake_rt / "libcxx" / "src" / "atomic.cpp").write_text("// tampered\n", encoding="utf-8")
+            rc_ft, o_ft, e_ft = CxxExceptionsTlsRtti._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "link",
+                 "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
+                 "--build-dir", str(custom_bdir), "--sdk-dir", str(mini_sdk),
+                 "--runtimes-dir", str(fake_rt), "--nm", str(nm), "--",
+                 str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
+                timeout=60,
+            )
+            self.assertNotEqual(rc_ft, 0)
+            self.assertIn("sha256 mismatch against pinned runtime", o_ft + e_ft)
+
 
 if __name__ == "__main__":
     unittest.main()

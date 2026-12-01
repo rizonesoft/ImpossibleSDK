@@ -14,6 +14,14 @@
     "libunwind/src/libunwind.cpp",
     "libunwind/src/Unwind-seh.cpp"
   ],
+  "windows_sources_sha256": {
+    "libcxx/src/atomic.cpp": "c423485d7986ef7f442dfd8348b410a28141cb98a6d45e6cfe08d6b85595cd58",
+    "libcxx/src/chrono.cpp": "f1559dc47b5a39e370fef4776adafb8ca4f9ac8221f9901ee4f65d999b04c2a4",
+    "libcxx/src/system_error.cpp": "32dea8edfe92738c0d35f1edc9fcd6088a30fb9861b57d728674ef23c7b919fe",
+    "libcxx/src/thread.cpp": "1a998bb19ddf1005203b53cfce97858cdbf2c9ec30da44695641e0f8a7617fe5",
+    "libunwind/src/libunwind.cpp": "51ccb27829d15988ca5678541b1b32bb3c2bdea87e02be31bf4faca48a0ee2ad",
+    "libunwind/src/Unwind-seh.cpp": "058ae089c7d42ade35b730f87443b34018b21bea75a4ea2226e9fffdf7500160"
+  },
   "public_cxx_flags": [
     "-std=c++23",
     "-fexceptions",

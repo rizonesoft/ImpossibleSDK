@@ -32,7 +32,7 @@ if(IMPOSSIBLE_LLVM_RUNTIMES)
 elseif(EXISTS "${IMPOSSIBLE_SDK_DIR}/build/llvm-runtimes/libcxx/include")
     set(_im_rt_launch_arg " --runtimes-dir \"${IMPOSSIBLE_SDK_DIR}/build/llvm-runtimes\"")
 endif()
-set(_im_launch_compile "\"${Python3_EXECUTABLE}\" -B \"${IMPOSSIBLE_SDK_DIR}/tools/link_check.py\" compile --receipt-version 2 --objects-dir \"${_im_objects_dir}\" --db \"${_im_objects_db}\" --build-dir \"${CMAKE_BINARY_DIR}\" --source-dir \"${CMAKE_SOURCE_DIR}\" --sdk-dir \"${IMPOSSIBLE_SDK_DIR}\"${_im_rt_launch_arg} --")
+set(_im_launch_compile "\"${Python3_EXECUTABLE}\" -B \"${IMPOSSIBLE_SDK_DIR}/tools/link_check.py\" compile --receipt-version 3 --objects-dir \"${_im_objects_dir}\" --db \"${_im_objects_db}\" --build-dir \"${CMAKE_BINARY_DIR}\" --source-dir \"${CMAKE_SOURCE_DIR}\" --sdk-dir \"${IMPOSSIBLE_SDK_DIR}\"${_im_rt_launch_arg} --")
 set(_im_launch_link "\"${Python3_EXECUTABLE}\" -B \"${IMPOSSIBLE_SDK_DIR}/tools/link_check.py\" link --objects-dir \"${_im_objects_dir}\" --db \"${_im_objects_db}\" --build-dir \"${CMAKE_BINARY_DIR}\" --source-dir \"${CMAKE_SOURCE_DIR}\" --sdk-dir \"${IMPOSSIBLE_SDK_DIR}\"${_im_rt_launch_arg} --nm \"${IMPOSSIBLE_PINNED_NM}\" --")
 
 function(_impossible_enforce_shipping_gates)
