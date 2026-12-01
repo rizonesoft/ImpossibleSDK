@@ -1147,25 +1147,33 @@ class TiersReader(unittest.TestCase):
                 raise SystemExit(128 + signum)
             old_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
 
-        proc = subprocess.Popen(cmd, **kw)
+        proc = None
         try:
+            proc = subprocess.Popen(cmd, **kw)
+            pgid_fd_str = os.environ.get("IMPOSSIBLE_TREE_PGID_FD")
+            if os.name != "nt" and pgid_fd_str:
+                try:
+                    os.write(int(pgid_fd_str), f"{proc.pid}\n".encode("ascii"))
+                except (ValueError, OSError):
+                    pass
             out_s, err_s = proc.communicate(timeout=timeout)
             return proc.returncode, out_s, err_s
         except BaseException:
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            else:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except OSError as exc:
-                    if exc.errno != _errno.ESRCH:
-                        raise
-            proc.wait(timeout=10)
-            if proc.stdout is not None:
-                proc.stdout.close()
-            if proc.stderr is not None:
-                proc.stderr.close()
+            if proc is not None:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except OSError as exc:
+                        if exc.errno != _errno.ESRCH:
+                            raise
+                proc.wait(timeout=10)
+                if proc.stdout is not None:
+                    proc.stdout.close()
+                if proc.stderr is not None:
+                    proc.stderr.close()
             raise
         finally:
             if old_sigterm is not None:
@@ -1580,45 +1588,74 @@ class TestBuildPathToolchain(unittest.TestCase):
     def test_prove_run_tree_kills_nested_new_session_grandchild_even_without_proc(self):
         import errno as _errno
         import prove
+        import signal
         import time
 
+        def _assert_dead(label, pfile):
+            self.assertTrue(pfile.is_file(), f"{label} did not start before timeout")
+            pid = int(pfile.read_text(encoding="ascii").strip())
+            deadline = time.monotonic() + 2.0
+            alive = True
+            while time.monotonic() < deadline:
+                try:
+                    os.kill(pid, 0)
+                except ProcessLookupError:
+                    alive = False
+                    break
+                time.sleep(0.05)
+            self.assertFalse(alive, f"{label} {pid} survived prove._run_tree timeout")
+
         with tempfile.TemporaryDirectory() as td:
+            # 1) Child in original process group ignores SIGTERM while its parent exits on SIGTERM.
+            stubborn_pid = Path(td) / "stubborn.pid"
+            parent_script = (
+                "import signal, subprocess, sys, time\n"
+                "from pathlib import Path\n"
+                "p = subprocess.Popen([sys.executable, '-c', "
+                "'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)'])\n"
+                f"Path({str(stubborn_pid)!r}).write_text(str(p.pid), encoding='ascii')\n"
+                "time.sleep(60)\n"
+            )
+            with self.assertRaises(subprocess.TimeoutExpired):
+                prove._run_tree([sys.executable, "-c", parent_script], timeout=1.0)
+            _assert_dead("sigterm-ignoring child in original pgid", stubborn_pid)
+
+            # 2) Nested _run_kill_tree grandchild + great-grandchild even when /proc fails with ENFILE
+            #    AND the outer runner dies abruptly (os._exit on SIGTERM without running except/killpg).
             gc_pid_file = Path(td) / "grandchild.pid"
             ggc_pid_file = Path(td) / "greatgrandchild.pid"
-            # Outer child invokes TiersReader._run_kill_tree (nested setsid + SIGTERM handler + PR_SET_PDEATHSIG),
-            # which spawns a grandchild that itself spawns a great-grandchild in the same nested process group.
             inner_script = (
-                "import subprocess, sys, time\n"
+                "import os, subprocess, sys, time\n"
                 "from pathlib import Path\n"
-                f"Path({str(gc_pid_file)!r}).write_text(str(__import__('os').getpid()), encoding='ascii')\n"
+                f"Path({str(gc_pid_file)!r}).write_text(str(os.getpid()), encoding='ascii')\n"
                 "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
                 f"Path({str(ggc_pid_file)!r}).write_text(str(p.pid), encoding='ascii')\n"
                 "time.sleep(60)\n"
             )
-            outer_script = (
-                "import sys\n"
+            abrupt_outer = (
+                "import os, signal, sys\n"
                 f"sys.path.insert(0, {str(ROOT / 'tests')!r})\n"
                 "import test_seed\n"
+                "orig = signal.signal\n"
+                "def _abrupt(sig, h):\n"
+                "    if sig == signal.SIGTERM:\n"
+                "        return orig(sig, lambda _s, _f: os._exit(143))\n"
+                "    return orig(sig, h)\n"
+                "signal.signal = _abrupt\n"
                 f"test_seed.TiersReader._run_kill_tree([sys.executable, '-c', {inner_script!r}], timeout=60)\n"
             )
-            # Even if /proc enumeration fails with ENFILE, SIGTERM + nested _run_kill_tree kills the whole tree.
             with mock.patch("prove.os.listdir", side_effect=OSError(_errno.ENFILE, "Too many open files in system")):
                 with self.assertRaises(subprocess.TimeoutExpired):
-                    prove._run_tree([sys.executable, "-c", outer_script], timeout=1.5)
-            self.assertTrue(gc_pid_file.is_file(), "nested grandchild did not start before timeout")
-            self.assertTrue(ggc_pid_file.is_file(), "nested great-grandchild did not start before timeout")
-            for label, pfile in (("grandchild", gc_pid_file), ("great-grandchild", ggc_pid_file)):
-                pid = int(pfile.read_text(encoding="ascii").strip())
-                deadline = time.monotonic() + 2.0
-                alive = True
-                while time.monotonic() < deadline:
-                    try:
-                        os.kill(pid, 0)
-                    except ProcessLookupError:
-                        alive = False
-                        break
-                    time.sleep(0.05)
-                self.assertFalse(alive, f"nested {label} {pid} survived prove._run_tree timeout under /proc ENFILE")
+                    prove._run_tree([sys.executable, "-c", abrupt_outer], timeout=1.5)
+            _assert_dead("nested grandchild under ENFILE + abrupt runner exit", gc_pid_file)
+            _assert_dead("nested great-grandchild under ENFILE + abrupt runner exit", ggc_pid_file)
+
+            # 3) Failed Popen restores the previous SIGTERM handler.
+            prev_handler = signal.getsignal(signal.SIGTERM)
+            with mock.patch("subprocess.Popen", side_effect=OSError(_errno.ENFILE, "Too many open files")):
+                with self.assertRaises(OSError):
+                    TiersReader._run_kill_tree([sys.executable, "-c", "pass"], timeout=5)
+            self.assertIs(signal.getsignal(signal.SIGTERM), prev_handler)
 
     @staticmethod
     def _clean_cmake_env():

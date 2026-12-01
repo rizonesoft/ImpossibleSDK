@@ -70,10 +70,10 @@ def _descendants_linux(root_pid):
     return found
 
 
-def _kill_tree_linux(root_pid):
-    """Stop and kill root_pid and every descendant, including grandchildren in separate sessions."""
+def _kill_tree_linux(root_pid, extra_pgids=()):
+    """Stop and kill root_pid, its original process group, extra_pgids, and every /proc descendant."""
     pids = set()
-    pgids = set()
+    pgids = {root_pid, *extra_pgids}
     # Freeze the tree before killing so children are not reparented to init mid-walk.
     for _ in range(3):
         current = {root_pid, *_descendants_linux(root_pid)}
@@ -105,26 +105,66 @@ def _kill_tree_linux(root_pid):
                 raise
 
 
+def _drain_pgid_pipe(r_fd):
+    """Read newline-delimited nested PGIDs from an already-open non-blocking pipe (zero new FDs)."""
+    chunks = []
+    while True:
+        try:
+            data = os.read(r_fd, 4096)
+        except BlockingIOError:
+            break
+        except OSError as exc:
+            if exc.errno in (errno.EAGAIN, errno.EWOULDBLOCK):
+                break
+            raise
+        if not data:
+            break
+        chunks.append(data)
+    pgids = set()
+    for token in b"".join(chunks).split():
+        try:
+            val = int(token)
+        except ValueError:
+            continue
+        if val > 0:
+            pgids.add(val)
+    return pgids
+
+
 def _run_tree(cmd, *, timeout, cwd=None, env=None, stdin=None, check=False):
     """Run cmd in its own process group and kill the whole descendant tree on timeout or interruption."""
-    proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=stdin, start_new_session=True)
+    r_fd, w_fd = os.pipe()
+    os.set_blocking(r_fd, False)
+    child_env = dict(os.environ if env is None else env)
+    child_env["IMPOSSIBLE_TREE_PGID_FD"] = str(w_fd)
     try:
-        rc = proc.wait(timeout=timeout)
+        proc = subprocess.Popen(cmd, cwd=cwd, env=child_env, stdin=stdin, start_new_session=True, pass_fds=(w_fd,))
     except BaseException:
-        # First send SIGTERM so nested helpers (such as _run_kill_tree) can tear down
-        # their own child process groups without needing /proc or extra file descriptors.
-        try:
-            os.killpg(proc.pid, signal.SIGTERM)
-        except OSError as exc:
-            if exc.errno != errno.ESRCH:
-                raise
-        try:
-            proc.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            pass
-        _kill_tree_linux(proc.pid)
-        proc.wait(timeout=10)
+        os.close(r_fd)
+        os.close(w_fd)
         raise
+    os.close(w_fd)
+    try:
+        try:
+            rc = proc.wait(timeout=timeout)
+        except BaseException:
+            # First send SIGTERM to the root group so cooperative helpers can clean up cleanly.
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except OSError as exc:
+                if exc.errno != errno.ESRCH:
+                    raise
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+            # Always SIGKILL the original group (proc.pid) plus any nested session PGIDs registered on the pipe.
+            nested_pgids = _drain_pgid_pipe(r_fd)
+            _kill_tree_linux(proc.pid, extra_pgids=nested_pgids)
+            proc.wait(timeout=10)
+            raise
+    finally:
+        os.close(r_fd)
     if check and rc != 0:
         raise subprocess.CalledProcessError(rc, cmd)
     return rc

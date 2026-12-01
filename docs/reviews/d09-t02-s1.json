@@ -160,3 +160,30 @@ LENS plan-delivery: clean
 LENS record: findings  
 HIGHEST: P2  
 RECONCILIATION: gaps
+
+## Reconciliation review: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-12-01T15:27:13Z
+- Candidate: bef145564c1a415863148ad10187c93aa9fd9900
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Lines: 16
+- Digest: ea9f28d2ee27d6bc
+
+Candidate `bef1455` closes the P3 test-selection gap. The P2 teardown gap remains open.
+
+**P2 | A descendant can survive the timeout even with `/proc` available.** Path: A WSL build times out while a subprocess ignores or delays `SIGTERM` and its parent exits. Evidence: ran `prove._run_tree` with a bounded three-second child that ignored `SIGTERM` in the original process group. After `_run_tree` raised `TimeoutExpired`, `/proc/<pid>/stat` showed the child still sleeping (`S`). I killed the fixture afterward. The grace wait reaps the root before `_kill_tree_linux` looks up its process group. At that point the lookup can return `ESRCH`, and the reparented child is absent from the descendant walk. The fallback never sends `SIGKILL` to the original group. [Grace wait](/home/derickpayne/impossible/SDK/tools/prove.py:122) · [Group lookup](/home/derickpayne/impossible/SDK/tools/prove.py:82)
+
+**P2 | Abrupt runner death can leave the nested compiler running.** Path: The WSL unittest runner receives `SIGKILL` while CMake has Ninja or Clang running. Evidence: traced `PR_SET_PDEATHSIG` to CMake’s `preexec_fn`. The kernel signals that one child. Its descendants do not inherit the setting, and the dead runner cannot execute its group-wide `killpg`. The new regression exercises cooperative `SIGTERM` under `ENFILE`, so its reported pass does not establish abrupt teardown. [Parent-death setup](/home/derickpayne/impossible/SDK/tests/test_seed.py:1135) · [Group cleanup](/home/derickpayne/impossible/SDK/tests/test_seed.py:1160)
+
+**P3 | A failed launch leaves the scoped signal handler installed.** `Popen` runs after handler installation and before the `try`. If process creation raises `ENFILE`, execution bypasses the `finally` that restores the previous handler. [Launch boundary](/home/derickpayne/impossible/SDK/tests/test_seed.py:1148)
+
+The WSL proof now selects `TestBuildPathToolchain`, which contains the new regression. My focused unittest invocation reached that method, then stopped before spawning the fixture because the read-only sandbox had no writable temporary directory. The reported 1.581-second pass was not independently reproduced here. [Proof selection](/home/derickpayne/impossible/SDK/tools/prove.py:144) · [Regression](/home/derickpayne/impossible/SDK/tests/test_seed.py:1580)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: clean  
+LENS record: findings  
+HIGHEST: P2  
+RECONCILIATION: gaps
