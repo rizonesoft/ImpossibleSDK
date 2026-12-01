@@ -537,7 +537,11 @@ class TiersReader(unittest.TestCase):
                 i += 1
             elif (kind, val) == ("PUNCT", ")"):
                 if paren_owners:
-                    paren_owners.pop()
+                    closed_owner = paren_owners.pop()
+                    # Completing any call or function-like macro (even one defined in an included header)
+                    # other than if/while/GetProcAddress/LoadLibrary* cannot be proven not to mutate live handles.
+                    if closed_owner is not None and closed_owner not in ({"if", "while", "GetProcAddress"} | LOAD_FNS):
+                        invalidate_all_handles()
                 i += 1
             elif kind == "ID" and val in LOAD_FNS:
                 if i + 1 >= n or tokens[i + 1] != ("PUNCT", "("):
@@ -635,11 +639,21 @@ class TiersReader(unittest.TestCase):
                         invalidate_handle(lhs_var)
                 i += 1
             else:
-                # Invoking any non-constant #define macro while handles are live cannot be proven non-mutating.
+                # Invoking any non-constant #define macro or bare statement identifier (possible header object-like macro)
+                # while handles are live cannot be proven non-mutating.
                 if kind == "ID" and val in unsafe_macros:
                     # Skip the macro's own name token in `#define NAME ...`.
                     if not (i >= 2 and tokens[i - 2] == ("OP", "#") and tokens[i - 1] == ("ID", "define")):
                         invalidate_all_handles()
+                if (
+                    kind == "ID"
+                    and not paren_owners
+                    and i > 0
+                    and tokens[i - 1] in {("PUNCT", "{"), ("PUNCT", "}"), ("PUNCT", ";")}
+                    and i + 1 < n
+                    and tokens[i + 1] == ("PUNCT", ";")
+                ):
+                    invalidate_all_handles()
                 # Passing a tracked handle to any call or function-like macro other than if/while/GetProcAddress
                 # cannot be proven non-mutating (e.g. SET_MODULE(h, other)), so invalidate it.
                 if kind == "ID" and lookup_handle(val) is not None:
@@ -885,6 +899,18 @@ class TiersReader(unittest.TestCase):
                 '#define SET_MODULE(src) (h = (src))\n'
                 'void f(HMODULE other) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); SET_MODULE(other); (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
                 "macro_capture_assign.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                '#include "module_helpers.h"\n'
+                'void f(HMODULE other) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); SET_MODULE(other); (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "header_macro_call.c",
+            )
+        with self.assertRaisesRegex(ValueError, "unbound or ambiguous handle"):
+            self._scan_runtime_lookups(
+                '#include "module_helpers.h"\n'
+                'void f(void) { HMODULE h = LoadLibraryW(L"dwmapi.dll"); CLOBBER_H; (void)GetProcAddress(h, "DwmSetWindowAttribute"); }',
+                "header_object_macro.c",
             )
 
         # Positive checkpoint: logical && with a valid handle does not false-positive as address-of.
