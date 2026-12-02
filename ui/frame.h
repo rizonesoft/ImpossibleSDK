@@ -9,11 +9,6 @@
 extern "C" {
 #endif
 
-/* Marks an untyped context pointer the caller or SDK passes back to itself; expands to nothing in C and C++. */
-#ifndef IM_CONTEXT
-#define IM_CONTEXT
-#endif
-
 /* Host callback invoked when a frame must be scheduled (delay_ms == 0 means immediate).
    Returns true if the host accepted the wake-up request, or false on failure. */
 typedef bool (*im_frame_request_fn)(IM_CONTEXT void *ctx, uint32_t delay_ms);

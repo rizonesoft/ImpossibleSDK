@@ -769,47 +769,76 @@ def check_parts(manifest_path):
     return parts
 
 
-UNTYPED_VOID_PTR_RE = re.compile(r"\bvoid\s*\*")
-UNTYPED_PTR_MARKER_BEFORE_RE = re.compile(
-    r"(?:^|[^A-Za-z0-9_])(?:(?:const|volatile)\s+)?(?:IM_MEMORY|IM_CONTEXT)\s+(?:(?:const|volatile)\s+)?$"
+_C_TOKEN_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_][A-Za-z0-9_]*|\*|[()\[\]{};,]'
 )
+_QUAL_TOKENS = frozenset({"const", "volatile", "restrict", "_Atomic", "__restrict", "__restrict__"})
+_MARKER_TOKENS = frozenset({"IM_MEMORY", "IM_CONTEXT"})
 
 
 def _exported_c_headers(root):
     """Return every exported C/part header checked for IM_MEMORY / IM_CONTEXT pointer markers."""
     root = Path(root).resolve()
     headers = []
-    inc_dir = root / "include"
-    if inc_dir.is_dir():
-        headers.extend(p for p in sorted(inc_dir.rglob("*")) if p.is_file() and p.suffix.lower() in (".h", ".hpp"))
-    ui_dir = root / "ui"
-    if ui_dir.is_dir():
-        headers.extend(p for p in sorted(ui_dir.glob("*.h")) if p.is_file())
-    parts_dir = root / "parts"
-    if parts_dir.is_dir():
-        for p in sorted(parts_dir.rglob("*.h")):
-            if not p.is_file():
+    for folder in (root / "include", root / "ui", root / "parts"):
+        if not folder.is_dir():
+            continue
+        for p in sorted(folder.rglob("*")):
+            if not p.is_file() or p.suffix.lower() not in (".h", ".hpp"):
                 continue
             rel = p.relative_to(root).as_posix()
-            # Exempt parts/cxx/threading_abi.h (libc++ __external_threading ABI, per D09 T02 s11).
-            if rel == "parts/cxx/threading_abi.h":
+            # Exempt upstream libc++ headers (parts/cxx/include/) and __external_threading ABI (per D09 T02 s11).
+            if rel == "parts/cxx/threading_abi.h" or rel.startswith("parts/cxx/include/"):
                 continue
             headers.append(p)
     return headers
 
 
+def _declaration_tokens(lines):
+    """Tokenize preprocessed logical lines into [(lineno, token), ...], skipping directives and string/char literals."""
+    tokens = []
+    for lineno, line in lines:
+        s = line.lstrip()
+        if not s or s.startswith("#") or s.startswith("%:"):
+            continue
+        for m in _C_TOKEN_RE.finditer(s):
+            tok = m.group(0)
+            if tok[0] in ('"', "'"):
+                continue
+            tokens.append((lineno, tok))
+    return tokens
+
+
 def check_untyped_pointer_markers(root):
-    """Require every untyped void * in exported headers to carry IM_MEMORY or IM_CONTEXT."""
+    """Require every untyped void * in exported headers to carry IM_MEMORY or IM_CONTEXT across line/qualifier forms."""
     root = Path(root).resolve()
     for p in _exported_c_headers(root):
         rel = p.relative_to(root).as_posix()
-        for lineno, line in _logical_lines_for_file(p, rel):
-            for m in UNTYPED_VOID_PTR_RE.finditer(line):
-                prefix = line[: m.start()]
-                if not UNTYPED_PTR_MARKER_BEFORE_RE.search(prefix):
-                    raise PartsError(
-                        f"{rel}:{lineno}: unmarked untyped pointer 'void *' (mark with IM_MEMORY or IM_CONTEXT)"
-                    )
+        toks = _declaration_tokens(_logical_lines_for_file(p, rel))
+        n = len(toks)
+        for i, (lineno, tok) in enumerate(toks):
+            if tok != "void":
+                continue
+            # Scan forward across qualifiers/markers to see whether this void is the target of a pointer (*).
+            j = i + 1
+            marked_after = False
+            while j < n and (toks[j][1] in _QUAL_TOKENS or toks[j][1] in _MARKER_TOKENS):
+                if toks[j][1] in _MARKER_TOKENS:
+                    marked_after = True
+                j += 1
+            if j >= n or toks[j][1] != "*":
+                continue
+            # Scan backward across qualifiers to see whether IM_MEMORY or IM_CONTEXT precedes void.
+            k = i - 1
+            marked_before = False
+            while k >= 0 and (toks[k][1] in _QUAL_TOKENS or toks[k][1] in _MARKER_TOKENS):
+                if toks[k][1] in _MARKER_TOKENS:
+                    marked_before = True
+                k -= 1
+            if not (marked_before or marked_after):
+                raise PartsError(
+                    f"{rel}:{lineno}: unmarked untyped pointer 'void *' (mark with IM_MEMORY or IM_CONTEXT)"
+                )
 
 
 PUBLIC_HEADER_WINDOWS_TYPE_RE = re.compile(

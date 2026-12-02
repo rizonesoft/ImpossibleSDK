@@ -979,38 +979,39 @@ class UntypedPointerMarkers(unittest.TestCase):
         cxx = str(Path(cc).with_name(Path(cc).name.replace("clang", "clang++")))
         with tempfile.TemporaryDirectory() as tmp_str:
             tmp = Path(tmp_str)
-            # 1. Both IM_MEMORY and IM_CONTEXT expand to nothing in C11 and C++23.
+            # 1. Both IM_MEMORY and IM_CONTEXT expand to nothing in C11 and C++23 (exact line equality).
             probe = tmp / "expand.c"
             probe.write_text("#include <impossible/base.h>\nIM_MEMORY int a;\nIM_CONTEXT int b;\n", encoding="utf-8")
             for lang, compiler, std in (("c", cc, "-std=c11"), ("c++", cxx, "-std=c++23")):
                 r = _run_kill_tree([compiler, std, "-E", "-P", "-x", lang, f"-I{ROOT / 'include'}", str(probe)], timeout=30)
                 self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-                self.assertNotIn("IM_MEMORY", r.stdout)
-                self.assertNotIn("IM_CONTEXT", r.stdout)
-                self.assertIn("int a;", r.stdout)
-                self.assertIn("int b;", r.stdout)
+                non_empty = [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
+                self.assertEqual(non_empty[-2:], ["int a;", "int b;"], f"non-empty macro expansion in {lang}: {non_empty[-4:]}")
 
             # 2. Standalone and both include orders (base.h before part, part before base.h) compile warning-free.
-            cases = [
-                ("png_standalone", [f"-I{ROOT / 'parts/png'}", f"-I{ROOT / 'parts/deflate'}", f"-I{ROOT / 'parts/image'}"], '#include "png.h"\n'),
-                ("png_after_base", [f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/png'}", f"-I{ROOT / 'parts/deflate'}", f"-I{ROOT / 'parts/image'}"], '#include <impossible/base.h>\n#include "png.h"\n'),
-                ("png_before_base", [f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/png'}", f"-I{ROOT / 'parts/deflate'}", f"-I{ROOT / 'parts/image'}"], '#include "png.h"\n#include <impossible/base.h>\n'),
-                ("host_after_base", [f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}"], '#include <impossible/base.h>\n#include "host.h"\n'),
-                ("host_before_base", [f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}"], '#include "host.h"\n#include <impossible/base.h>\n'),
-                ("unicode_before_base", [f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/unicode'}"], '#include "unicode.h"\n#include <impossible/base.h>\n'),
+            part_specs = [
+                ("png", "png.h", [f"-I{ROOT / 'parts/png'}", f"-I{ROOT / 'parts/deflate'}", f"-I{ROOT / 'parts/image'}"]),
+                ("host", "host.h", [f"-I{ROOT / 'ui'}"]),
+                ("unicode", "unicode.h", [f"-I{ROOT / 'parts/unicode'}"]),
             ]
-            for name, inc_flags, src_text in cases:
-                f = tmp / f"{name}.c"
-                f.write_text(src_text + "int ok(void) { return 0; }\n", encoding="utf-8")
-                for lang, compiler, std in (("c", cc, "-std=c11"), ("c++", cxx, "-std=c++23")):
-                    r = _run_kill_tree([compiler, std, "-Wall", "-Wextra", "-Werror", "-x", lang, *inc_flags, "-fsyntax-only", str(f)], timeout=30)
-                    self.assertEqual(r.returncode, 0, f"{name} ({lang}) failed: {r.stderr}{r.stdout}")
+            for pname, hdr, pflags in part_specs:
+                arrangements = [
+                    ("standalone", pflags, f'#include "{hdr}"\n'),
+                    ("after_base", [f"-I{ROOT / 'include'}", *pflags], f'#include <impossible/base.h>\n#include "{hdr}"\n'),
+                    ("before_base", [f"-I{ROOT / 'include'}", *pflags], f'#include "{hdr}"\n#include <impossible/base.h>\n'),
+                ]
+                for arr_name, inc_flags, src_text in arrangements:
+                    f = tmp / f"{pname}_{arr_name}.c"
+                    f.write_text(src_text + "int ok(void) { return 0; }\n", encoding="utf-8")
+                    for lang, compiler, std in (("c", cc, "-std=c11"), ("c++", cxx, "-std=c++23")):
+                        r = _run_kill_tree([compiler, std, "-Wall", "-Wextra", "-Werror", "-x", lang, *inc_flags, "-fsyntax-only", str(f)], timeout=30)
+                        self.assertEqual(r.returncode, 0, f"{pname}_{arr_name} ({lang}) failed: {r.stderr}{r.stdout}")
 
     def test_exported_headers_marked_and_png_ctx_removal_fails_at_exact_line(self):
         # 1. Production repo passes check_untyped_pointer_markers.
         check_parts.check_untyped_pointer_markers(ROOT)
 
-        # 2. Removing IM_CONTEXT from ctx in parts/png/png.h (while IM_MEMORY remains on the same line) fails.
+        # 2. Removing IM_CONTEXT from ctx in parts/png/png.h (while IM_MEMORY remains on the same line) fails at exact line.
         with tempfile.TemporaryDirectory() as tmp_str:
             tmp = Path(tmp_str)
             png_dir = tmp / "parts/png"
@@ -1022,10 +1023,36 @@ class UntypedPointerMarkers(unittest.TestCase):
                 1,
             )
             self.assertNotEqual(orig, mutated)
+            expected_line = next(i for i, ln in enumerate(mutated.splitlines(), 1) if "(*alloc)(void *ctx" in ln)
             (png_dir / "png.h").write_text(mutated, encoding="utf-8")
             with self.assertRaises(check_parts.PartsError) as ctx:
                 check_parts.check_untyped_pointer_markers(tmp)
-            self.assertIn("parts/png/png.h:", str(ctx.exception))
+            self.assertIn(f"parts/png/png.h:{expected_line}:", str(ctx.exception))
+
+            # 3. Qualifier-after-void (void const *), wrapped (void\n*), and nested ui/detail/*.h are rejected;
+            #    wrapped marked (IM_CONTEXT\nvoid *) and string literal ("void *") are accepted.
+            for label, rel, body in (
+                ("void_const_star", "parts/png/png.h", "void const *im_probe(void);\n"),
+                ("void_newline_star", "parts/png/png.h", "void\n*im_probe(void);\n"),
+                ("ui_nested_subhdr", "ui/detail/alloc.h", "void *im_nested(void);\n"),
+            ):
+                case_dir = tmp / label
+                p = case_dir / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+                with self.assertRaises(check_parts.PartsError, msg=f"{label} should fail") as c2:
+                    check_parts.check_untyped_pointer_markers(case_dir)
+                self.assertIn(f"{rel}:1:", str(c2.exception))
+
+            ok_dir = tmp / "valid_multiline_and_literal"
+            (ok_dir / "ui/detail").mkdir(parents=True)
+            (ok_dir / "ui/detail/ok.h").write_text(
+                '#define IM_NOTE "void *"\n'
+                'IM_CONTEXT\nvoid *im_wrapped_ok(void);\n'
+                'const char *im_note_str(void) { return "void const *"; }\n',
+                encoding="utf-8",
+            )
+            check_parts.check_untyped_pointer_markers(ok_dir)
 
     def test_site_publishes_im_memory_and_im_context_headings_and_fresh_first_window(self):
         with tempfile.TemporaryDirectory() as tmp_str:
@@ -1037,6 +1064,9 @@ class UntypedPointerMarkers(unittest.TestCase):
                 m = re.search(rf'<section class="fn"><h2 id="{sym}">.*?</section>', base_html, re.S)
                 self.assertIsNotNone(m, f"missing dedicated {sym} section in api-base.html")
                 self.assertIn("expands to nothing in C and C++", m.group(0))
+            fw_html = (out / "docs/first-window.html").read_text(encoding="utf-8")
+            self.assertIn("Up to date", fw_html)
+            self.assertNotIn("Review needed", fw_html)
 
 
 if __name__ == "__main__":

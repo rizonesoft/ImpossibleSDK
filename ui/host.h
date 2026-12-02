@@ -10,16 +10,6 @@
 extern "C" {
 #endif
 
-/* Marks an untyped pointer to bytes the program owns or asked for; expands to nothing in C and C++. */
-#ifndef IM_MEMORY
-#define IM_MEMORY
-#endif
-
-/* Marks an untyped context pointer the caller or SDK passes back to itself; expands to nothing in C and C++. */
-#ifndef IM_CONTEXT
-#define IM_CONTEXT
-#endif
-
 /* Current host callback table ABI version (v1: memory + time; v2: full 10-domain table). */
 #define IM_HOST_VERSION 2u
 
