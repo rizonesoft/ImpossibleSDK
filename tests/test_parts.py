@@ -4696,6 +4696,19 @@ class ExportedHeaderCheck(unittest.TestCase):
             )
             self.assertGreater(header_check.check_one_header(hdr, tmp, inc_dirs), 0)
 
+            # 3c. Scoped typedef in macro: B::Element (=int) passes even when A::Element (=void) exists.
+            hdr.write_text(
+                "#include <impossible/base.h>\n"
+                "#ifdef __cplusplus\n"
+                "namespace A { using Element = void; }\n"
+                "namespace B { using Element = int; }\n"
+                "#define IM_OK_SCOPED_PTR B::Element *\n"
+                "int im_scoped_ok();\n"
+                "#endif\n",
+                encoding="utf-8",
+            )
+            self.assertGreater(header_check.check_one_header(hdr, tmp, inc_dirs), 0)
+
             # 4. Transitive macro order-independence (api.h < z_types.h alphabetically) + multiline typedef.
             (inc_root / "z_types.h").write_text("typedef\n    void\n    im_mvoid;\n", encoding="utf-8")
             (inc_root / "api.h").write_text('#include "z_types.h"\n#define IM_MRAW im_mvoid *\n', encoding="utf-8")
@@ -4734,6 +4747,10 @@ class ExportedHeaderCheck(unittest.TestCase):
                 ("unused_macro_typedef_void", "#include <impossible/base.h>\ntypedef void im_void;\n#define IM_RAW im_void *\n", "include/impossible/edge.h:3:"),
                 ("unused_macro_define_void_alias", "#include <impossible/base.h>\n#define IM_ELEMENT void\n#define IM_RAW IM_ELEMENT *\n", "include/impossible/edge.h:3:"),
                 ("unused_macro_define_void_const_alias", "#include <impossible/base.h>\n#define IM_ELEMENT void const\n#define IM_RAW IM_ELEMENT *\n", "include/impossible/edge.h:3:"),
+                ("macro_token_paste_sibling", "#include <impossible/base.h>\n#define IM_NUM(x) x ## .0\n#define IM_RAW void *\n", "include/impossible/edge.h:3:"),
+                ("macro_inactive_else_arity", "#include <impossible/base.h>\n#if 1\n#define IM_RAW(x) void *x\n#else\n#define IM_RAW int\n#endif\n", "include/impossible/edge.h:3:"),
+                ("macro_nospace_after_rparen", "#include <impossible/base.h>\n#define IM_RAW(x)void *x\n", "include/impossible/edge.h:2:"),
+                ("macro_scoped_void_alias", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\nnamespace B { using Element = int; }\n#define IM_BAD_SCOPED_PTR A::Element *\n#endif\n", "include/impossible/edge.h:5:"),
                 ("angle_include_shadowed_by_src", "#include <winerror.h>\nint im_ok(void);\n", "include/impossible/edge.h:1:"),
                 ("raw_noderef_attr", "#include <impossible/base.h>\n__attribute__((noderef)) void *im_raw1(void);\n", "include/impossible/edge.h:2:"),
                 ("raw_addrspace_attr", "#include <impossible/base.h>\n__attribute__((address_space(101))) void *im_raw2(void);\n", "include/impossible/edge.h:2:"),
