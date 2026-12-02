@@ -1625,14 +1625,7 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
         )
 
     def _format_param_decl(pt, pname):
-        if not pname:
-            return pt
-        if "(*)" in pt:
-            return pt.replace("(*)", f"(*{pname})", 1)
-        if "[" in pt:
-            idx = pt.index("[")
-            return f"{pt[:idx]} {pname}{pt[idx:]}"
-        return f"{pt} {pname}"
+        return f"__typeof__({pt}) {pname}" if pname else pt
 
     def _format_proto_params(param_decls, is_variadic):
         if not param_decls:
