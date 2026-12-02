@@ -464,6 +464,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     rel_cache = {}
 
     all_ast_decls = []
+    seen_ast_ids = set()
     decl_ctx_scope = {}
     if isinstance(ast_root, dict) and ast_root.get("id"):
         decl_ctx_scope[ast_root["id"]] = ((), ())
@@ -507,7 +508,16 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 typedef_map[tkey] = (qt, sem_scope)
                 typedef_positions[tkey] = (rel, (line, col))
 
-        if rel == target_rel and kind.endswith("Decl") and kind != "TranslationUnitDecl" and not node.get("isImplicit"):
+        if (
+            rel == target_rel
+            and kind.endswith("Decl")
+            and kind != "TranslationUnitDecl"
+            and not node.get("isImplicit")
+            and (node.get("loc") or node.get("range"))
+            and (not nid or nid not in seen_ast_ids)
+        ):
+            if nid:
+                seen_ast_ids.add(nid)
             all_ast_decls.append((kind, name, line, col, node, sem_scope))
 
         child_ns_scope = (sem_ns_scope + (name,)) if (kind == "NamespaceDecl" and name) else sem_ns_scope

@@ -4721,6 +4721,8 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "IM_PAIR\n"
                 "#define IM_TWO_SA static_assert(sizeof(int) >= 4); static_assert(sizeof(int) >= 4);\n"
                 "IM_TWO_SA\n"
+                "template<class T> T im_tpl_id(T x);\n"
+                "template<> int im_tpl_id(int x);\n"
                 "enum class ImColor { Red, Green };\n"
                 "int im_size(int); int im_size(long);\n"
                 "struct ImA { ImA(); ~ImA(); int size() const; };\n"
@@ -4741,6 +4743,9 @@ class ExportedHeaderCheck(unittest.TestCase):
             self.assertTrue(any(d.startswith("ParmVarDecl:im_m2::count@7:") for d in enames), enames)
             two_sa = [d for d in enames if d.startswith("StaticAssertDecl:<unnamed>@9:")]
             self.assertEqual(len(two_sa), 2, f"expected 2 distinct macro-expanded static_asserts on line 9, got {two_sa}")
+            tpl_specs = [d for d in enames if d.startswith("FunctionDecl:im_tpl_id@") and ":int (int)" in d]
+            self.assertEqual(len(tpl_specs), 1, f"expected explicit specialization once at line 11, got {tpl_specs}")
+            self.assertTrue(tpl_specs[0].startswith("FunctionDecl:im_tpl_id@11:"), tpl_specs)
             cmp_params = [d for d in enames if d.startswith("ParmVarDecl:im_compare::<unnamed>@4:")]
             self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
