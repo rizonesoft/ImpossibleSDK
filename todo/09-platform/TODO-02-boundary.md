@@ -281,6 +281,8 @@ A type or constant taken from a Windows header leaves no symbol for the link to 
 
 ## 10. Markers on untyped pointers in headers
 
+> **Started:** 2026-12-02T01:29Z
+
 A handle can hide in a `void *`, so each untyped pointer in an exported header says what it is: `IM_MEMORY` (bytes the program owns or asked for) or `IM_CONTEXT` (a context the caller or the SDK passes back to itself).
 
 **Phase:** 7
