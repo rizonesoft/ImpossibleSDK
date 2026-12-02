@@ -41,11 +41,12 @@ _CORE_WIN_TYPES = frozenset({
 
 _DECL_KINDS = frozenset({
     "FunctionDecl", "ParmVarDecl", "FieldDecl", "TypedefDecl", "TypeAliasDecl",
-    "RecordDecl", "CXXRecordDecl", "CXXMethodDecl", "CXXConversionDecl",
+    "RecordDecl", "CXXRecordDecl", "EnumDecl", "CXXMethodDecl", "CXXConversionDecl",
     "TemplateTypeParmDecl", "NonTypeTemplateParmDecl", "VarDecl",
 })
 
 _FUNC_DECL_KINDS = frozenset({"FunctionDecl", "CXXMethodDecl", "CXXConversionDecl"})
+_INCLUDE_KIND_RE = re.compile(r"^\s*(?:#|%:)\s*(include_next|include|import)\b\s*(.*)$")
 
 # Only accept the SDK's own IM_MEMORY / IM_CONTEXT markers preserved by Clang's macro-attributed type.
 _MARKER_ATTR_RE = re.compile(r"\b(?:IM_MEMORY|IM_CONTEXT)\b")
@@ -67,8 +68,9 @@ _BUILTIN_WORDS = frozenset({
 })
 _TYPE_TOK_RE = re.compile(r"(?:::)?[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*|\*|[()\[\],;]")
 
-# Shipping compile definitions from cmake/ImpossibleSDK.cmake so #ifdef UNICODE etc. branches are checked.
+# Shipping compile definitions from cmake/ImpossibleSDK.cmake + Release (-DNDEBUG).
 _SHIPPING_DEFINES = (
+    "-DNDEBUG",
     "-DUNICODE",
     "-D_UNICODE",
     "-DWIN32_LEAN_AND_MEAN",
@@ -121,6 +123,7 @@ def _mingw_windows_type_names():
     )
     pat_struct_iface = re.compile(r"\b(?:interface|struct)\s+(I[A-Z][A-Za-z0-9_]{2,}|tag[A-Z][A-Za-z0-9_]+|_[A-Z][A-Z0-9_]{2,})\b")
     pat_typedef = re.compile(r"\btypedef\b[^;{}]*?\b([A-Za-z_][A-Za-z0-9_]{2,})\s*;")
+    pat_brace_typedef = re.compile(r"\}\s*([A-Za-z_*,\s]+?)\s*;")
     for inc_dir in _mingw_include_dirs():
         base = Path(inc_dir)
         for hdr in sorted(base.glob("*.h")):
@@ -134,8 +137,14 @@ def _mingw_windows_type_names():
             names.update(pat_handle.findall(text))
             names.update(pat_iface.findall(text))
             names.update(pat_struct_iface.findall(text))
-            # Collect Windows/Win32/COM/CRT typedefs from Windows SDK headers (uppercase or leading-underscore names).
-            for nm in pat_typedef.findall(text):
+            # Collect Windows/Win32/COM/CRT typedefs from Windows SDK headers (including '} COORD, *PCOORD;').
+            cands = list(pat_typedef.findall(text))
+            for tail in pat_brace_typedef.findall(text):
+                for part in tail.split(","):
+                    tok = part.strip().lstrip("*").strip()
+                    if len(tok) >= 3 and tok.isidentifier():
+                        cands.append(tok)
+            for nm in cands:
                 if nm in _BUILTIN_WORDS or nm in _QUAL_WORDS or nm.startswith(("im_", "IM_")):
                     continue
                 if nm.isupper() or nm.startswith(("_", "LP", "PC", "PFN", "ID3D", "IDXGI", "ID2D", "IDWrite", "IWIC")):
@@ -157,12 +166,24 @@ def _is_mingw_non_freestanding(norm_file, mingw_dirs):
     return False
 
 
-def _resolve_include_like_clang(cur, kind, inc, inc_dirs, root):
-    """Resolve an #include directive using only Clang's search path (cur.parent for quoted, inc_dirs for both)."""
-    search = ([cur.parent] if kind == '"' else []) + [Path(d) for d in inc_dirs]
+def _resolve_include_like_clang(cur, kind, inc, inc_dirs, root, *, is_next=False):
+    """Resolve an #include or #include_next directive using Clang's exact search path."""
+    resolved_dirs = [Path(d).resolve() for d in inc_dirs]
+    if is_next:
+        cur_res = cur.resolve()
+        start = 0
+        for idx, d in enumerate(resolved_dirs):
+            if (d / inc).resolve() == cur_res:
+                start = idx + 1
+                break
+        search = resolved_dirs[start:]
+    else:
+        search = ([cur.parent.resolve()] if kind == '"' else []) + resolved_dirs
     for d in search:
         cand = (d / inc).resolve()
         if cand.is_file() and check_parts.is_within(cand, root):
+            if is_next and cand == cur.resolve():
+                continue
             return cand
     return None
 
@@ -179,11 +200,20 @@ def _check_header_includes(header_path, root, inc_dirs):
         seen.add(cur)
         rel = cur.relative_to(root).as_posix()
         try:
-            includes = check_parts._scan_file_includes(cur, root, check_parts.INCLUDE_DIRECTIVE_RE)
+            lines = check_parts._logical_lines_for_file(cur, rel)
         except check_parts.PartsError as err:
             raise HeaderCheckError(str(err)) from err
-        for lineno, kind, inc, _ in includes:
-            target = _resolve_include_like_clang(cur, kind, inc, inc_dirs, root)
+        for lineno, line in lines:
+            dm = _INCLUDE_KIND_RE.match(line)
+            if not dm:
+                continue
+            is_next = dm.group(1) == "include_next"
+            rest = dm.group(2).strip()
+            hm = re.match(r'^([<"])([^>"]+)[>"]', rest)
+            if not hm:
+                raise HeaderCheckError(f"{rel}:{lineno}: computed or malformed #include directive {rest!r}")
+            kind, inc = hm.group(1), hm.group(2)
+            target = _resolve_include_like_clang(cur, kind, inc, inc_dirs, root, is_next=is_next)
             if target is not None:
                 if target not in seen:
                     stack.append(target)
@@ -197,12 +227,13 @@ def _check_header_includes(header_path, root, inc_dirs):
 
 
 def _lookup_scoped_alias(tok, scope, typedef_map):
-    """Resolve a C/C++ typedef or using-alias token with namespace/record scope awareness."""
-    if "::" in tok:
+    """Resolve a C/C++ typedef or using-alias token with full nested-namespace and block-scope awareness."""
+    if tok.startswith("::"):
         key = tuple(p for p in tok.split("::") if p)
         return typedef_map.get(key)
+    parts = tuple(p for p in tok.split("::") if p)
     for i in range(len(scope), -1, -1):
-        val = typedef_map.get(scope[:i] + (tok,))
+        val = typedef_map.get(scope[:i] + parts)
         if val is not None:
             return val
     return None
@@ -355,7 +386,12 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 rel_cache[norm_file] = _rel_if_in_repo(raw_file, norm_file, root, root_norm)
             rel = rel_cache[norm_file]
 
-        child_scope = scope + (name,) if kind in ("NamespaceDecl", "RecordDecl", "CXXRecordDecl") and name else scope
+        if kind in ("NamespaceDecl", "RecordDecl", "CXXRecordDecl") and name:
+            child_scope = scope + (name,)
+        elif kind in _FUNC_DECL_KINDS or kind == "CompoundStmt":
+            child_scope = scope + (f"<{kind}:{nid or line}>",)
+        else:
+            child_scope = scope
 
         # For function declarations, visit ParmVarDecl children before the enclosing FunctionDecl so a
         # bad parameter on a later line reports the parameter's exact file:line rather than the prototype's line 1.
@@ -405,12 +441,23 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 f"(mark with IM_MEMORY or IM_CONTEXT)"
             )
 
+    decl_names = []
+    seen_decl = set()
     for kind, name, line, node, rel, scope in target_decls:
-        if kind in ("RecordDecl", "CXXRecordDecl"):
+        if rel == target_rel and name and kind != "ParmVarDecl" and not node.get("isImplicit"):
+            key = (kind, name, line)
+            if key not in seen_decl:
+                seen_decl.add(key)
+                decl_names.append(f"{kind}:{name}")
+        if kind in ("RecordDecl", "CXXRecordDecl", "EnumDecl"):
             if name in eff_win_names:
                 raise HeaderCheckError(
                     f"{rel}:{line}: exported header must not declare Windows/COM type {name!r}"
                 )
+            if kind == "CXXRecordDecl":
+                for base in node.get("bases", ()):
+                    if isinstance(base, dict) and isinstance(base.get("type"), dict):
+                        check_type_info(base["type"], rel, line, name or "base", scope)
             continue
         if kind in ("TypedefDecl", "TypeAliasDecl") and name in eff_win_names:
             raise HeaderCheckError(
@@ -426,22 +473,34 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         check_type_info(tinfo, rel, line, name, scope)
         check_referenced_win_ids(node, rel, line, name)
 
-    return sum(1 for _, _, _, _, rel, _ in target_decls if rel == target_rel)
+    count = sum(1 for _, _, _, _, rel, _ in target_decls if rel == target_rel)
+    return count, decl_names
 
 
-def _extract_clang_error_loc(stderr, rel):
-    """Extract the first compiler error's line number (if in stderr) for accurate parse diagnostics."""
+def _extract_clang_error_loc(stderr, root, fallback_rel):
+    """Extract the first compiler error's relative file, line number, and message."""
+    root = Path(root).resolve()
+    root_norm = _norm_path(root)
     for ln in stderr.splitlines():
         if "error:" in ln:
-            m = re.search(r":(\d+):\d+:\s*error:\s*(.+)$", ln)
+            m = re.match(r"^(.*?):(\d+):\d+:\s*error:\s*(.+)$", ln.strip())
             if m:
-                return int(m.group(1)), m.group(2).strip()
-            return 1, ln.strip()
+                raw_path, line_s, msg = m.group(1), m.group(2), m.group(3).strip()
+                err_rel = fallback_rel
+                if raw_path and not raw_path.startswith("<"):
+                    norm_p = _norm_path(raw_path)
+                    if norm_p == root_norm or norm_p.startswith(root_norm + os.sep):
+                        try:
+                            err_rel = Path(raw_path).resolve().relative_to(root).as_posix()
+                        except ValueError:
+                            err_rel = fallback_rel
+                return err_rel, int(line_s), msg
+            return fallback_rel, 1, ln.strip()
     first = (stderr.strip().splitlines() or ["clang failed"])[0]
-    return 1, first
+    return fallback_rel, 1, first
 
 
-def _run_clang_ast(compiler, lang, std_flag, extra_flags, header_path, inc_dirs, rel):
+def _run_clang_ast(compiler, lang, std_flag, extra_flags, header_path, inc_dirs, root, rel):
     """Compile an include-wrapper TU for header_path and return the parsed Clang JSON AST."""
     wrapper = f'#include "{Path(header_path).resolve().as_posix()}"\n'
     cmd = [
@@ -462,16 +521,16 @@ def _run_clang_ast(compiler, lang, std_flag, extra_flags, header_path, inc_dirs,
     ]
     res = subprocess.run(cmd, input=wrapper, text=True, encoding="utf-8", errors="replace", capture_output=True)
     if res.returncode != 0:
-        err_line, msg = _extract_clang_error_loc(res.stderr, rel)
-        raise HeaderCheckError(f"{rel}:{err_line}: failed {lang} header parse: {msg}")
+        err_rel, err_line, msg = _extract_clang_error_loc(res.stderr, root, rel)
+        raise HeaderCheckError(f"{err_rel}:{err_line}: failed {lang} header parse: {msg}")
     try:
         return json.loads(res.stdout)
     except json.JSONDecodeError as err:
         raise HeaderCheckError(f"{rel}:1: invalid Clang JSON AST output: {err}") from err
 
 
-def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True):
-    """Check a single exported header in C23 freestanding (for .h) and C++23, returning declaration count."""
+def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return_decls=False):
+    """Check a single exported header in GNU23 freestanding (for .h) and C++23, returning declaration count."""
     root = Path(root).resolve()
     root_norm = _norm_path(root)
     hp = Path(header_path).resolve()
@@ -481,18 +540,19 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True):
 
     win_names = _mingw_windows_type_names()
 
-    # 1. Static include-edge check using Clang's exact include search rules.
+    # 1. Static include-edge check using Clang's exact include search rules (including #include_next).
     included_repo_headers = _check_header_includes(hp, root, inc_dirs)
 
-    # 2. Unused #define macro body check across the header and every repo header it includes.
-    accum_void_aliases = set()
+    # 2. Unused #define macro body check across all repo headers in two passes (order-independent void aliases).
+    non_exempt_headers = [
+        hdr for hdr in included_repo_headers
+        if not check_parts._is_exempt_cxx_header(hdr.relative_to(root).as_posix())
+    ]
     try:
-        for hdr in included_repo_headers:
-            hrel = hdr.relative_to(root).as_posix()
-            if check_parts._is_exempt_cxx_header(hrel):
-                continue
-            accum_void_aliases |= check_parts.check_header_macro_markers(
-                hdr, root, extra_void_aliases=accum_void_aliases, win_names=win_names
+        all_void_aliases = check_parts.collect_void_aliases_for_files(non_exempt_headers, root)
+        for hdr in non_exempt_headers:
+            check_parts.check_header_macro_markers(
+                hdr, root, extra_void_aliases=all_void_aliases, win_names=win_names
             )
     except check_parts.PartsError as err:
         raise HeaderCheckError(str(err)) from err
@@ -500,17 +560,31 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True):
     cc, cxx = _pinned_compilers()
     mingw_dirs = _mingw_include_dirs()
     total_decls = 0
+    all_decl_names = []
+    seen_names = set()
 
-    # 3. C23 freestanding AST check (matching shipping build) for .h headers.
+    # 3. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h headers.
     if hp.suffix.lower() == ".h":
-        ast_c = _run_clang_ast(cc, "c", "-std=c23", ["-ffreestanding"], hp, inc_dirs, rel)
-        total_decls += _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+        ast_c = _run_clang_ast(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, rel)
+        cnt, names = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+        total_decls += cnt
+        for dn in names:
+            if dn not in seen_names:
+                seen_names.add(dn)
+                all_decl_names.append(dn)
 
     # 4. C++23 AST check for shared .h, .hpp, .hh, .hxx, and extensionless headers.
     if check_cxx or hp.suffix.lower() != ".h":
-        ast_cxx = _run_clang_ast(cxx, "c++", "-std=c++23", [], hp, inc_dirs, rel)
-        total_decls += _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+        ast_cxx = _run_clang_ast(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, rel)
+        cnt, names = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+        total_decls += cnt
+        for dn in names:
+            if dn not in seen_names:
+                seen_names.add(dn)
+                all_decl_names.append(dn)
 
+    if return_decls:
+        return total_decls, all_decl_names
     return total_decls
 
 
@@ -526,10 +600,11 @@ def check_exported_headers(root, manifest_path=None, *, list_decls=False):
     summary = []
     for hp, inc_dirs, owner in items:
         rel = hp.relative_to(root).as_posix()
-        decls = check_one_header(hp, root, inc_dirs)
+        decls, names = check_one_header(hp, root, inc_dirs, return_decls=True)
         summary.append((rel, owner, decls))
         if list_decls:
-            print(f"  {rel} ({owner}): {decls} declarations ok")
+            listed = ", ".join(names) if names else "(none)"
+            print(f"  {rel} ({owner}): {decls} declarations: {listed}")
     return summary
 
 

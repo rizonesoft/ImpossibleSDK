@@ -4449,7 +4449,10 @@ class ExportedHeaderCheck(unittest.TestCase):
                 else:
                     with self.assertRaises(header_check.HeaderCheckError, msg=f"{name} should fail") as ctx:
                         header_check.check_one_header(hdr, tmp, [tmp / "include", inc_root])
-                    self.assertIn(expected_loc, str(ctx.exception), f"{name}: wrong location in {ctx.exception}")
+                    msg = str(ctx.exception)
+                    self.assertIn(expected_loc, msg, f"{name}: wrong location in {msg}")
+                    self.assertNotIn("failed c header parse", msg, f"{name}: unexpected parse error: {msg}")
+                    self.assertNotIn("failed c++ header parse", msg, f"{name}: unexpected parse error: {msg}")
 
     def test_manifest_exports_discovery_private_sibling_cxx_exemption_and_build_hook(self):
         import check_parts
@@ -4586,7 +4589,7 @@ class ExportedHeaderCheck(unittest.TestCase):
             png_h.write_text(mut_png, encoding="utf-8")
             import build as build_mod
             with self.assertRaises(subprocess.CalledProcessError) as bctx:
-                build_mod.build(sdk_copy, tmp / "out", test=False)
+                build_mod.build(sdk_copy, tmp / "out", test=False, check_headers=True)
             self.assertIn("header_check.py", " ".join(str(x) for x in bctx.exception.cmd))
             self.assertFalse((tmp / "out" / "build.ninja").exists(), "CMake ran despite header_check failure")
             r_hc = subprocess.run(
@@ -4646,11 +4649,45 @@ class ExportedHeaderCheck(unittest.TestCase):
                     header_check.check_one_header(hdr, tmp, inc_dirs)
                 self.assertIn("include/impossible/edge.h:5:", str(ctx.exception))
 
-            # 3. Failing edge cases with exact expected file:line.
+            # 3. EnumDecl recognized and returned in declaration list for --list.
+            hdr.write_text("#ifdef __cplusplus\nenum class ImColor { Red, Green };\n#endif\n", encoding="utf-8")
+            ecnt, enames = header_check.check_one_header(hdr, tmp, inc_dirs, return_decls=True)
+            self.assertGreater(ecnt, 0)
+            self.assertIn("EnumDecl:ImColor", enames)
+
+            # 4. Transitive macro order-independence (api.h < z_types.h alphabetically) + multiline typedef.
+            (inc_root / "z_types.h").write_text("typedef\n    void\n    im_mvoid;\n", encoding="utf-8")
+            (inc_root / "api.h").write_text('#include "z_types.h"\n#define IM_MRAW im_mvoid *\n', encoding="utf-8")
+            with self.assertRaises(header_check.HeaderCheckError) as mctx:
+                header_check.check_one_header(inc_root / "api.h", tmp, inc_dirs)
+            self.assertIn("include/impossible/api.h:2:", str(mctx.exception))
+
+            # 5. #include_next <winerror.h> forwarding past local winerror.h fails include check.
+            (inc_root / "winerror.h").write_text("#include_next <winerror.h>\n", encoding="utf-8")
+            with self.assertRaises(header_check.HeaderCheckError) as nctx:
+                header_check.check_one_header(inc_root / "winerror.h", tmp, inc_dirs)
+            self.assertIn("include/impossible/winerror.h:1:", str(nctx.exception))
+            (inc_root / "winerror.h").unlink()
+
+            # 6. Syntax error in an included header reports the included header's filename and line.
+            (inc_root / "bad_detail.h").write_text("int ok1(void);\nint ok2(void);\nint broken(;\n", encoding="utf-8")
+            hdr.write_text('#include "bad_detail.h"\n', encoding="utf-8")
+            with self.assertRaises(header_check.HeaderCheckError) as sctx:
+                header_check.check_one_header(hdr, tmp, inc_dirs)
+            self.assertIn("include/impossible/bad_detail.h:3:", str(sctx.exception))
+
+            # 7. Failing edge cases with exact expected file:line.
             bad_cases = [
                 ("locale_t_transitive", "#include <stdint.h>\n#ifdef __cplusplus\n_locale_t im_get(void);\n#endif\n", "include/impossible/edge.h:3:"),
+                ("locale_t_field", "#include <stdint.h>\n#ifdef __cplusplus\nstruct ImLocField {\n    _locale_t loc;\n};\n#endif\n", "include/impossible/edge.h:4:"),
+                ("locale_t_callback", "#include <stdint.h>\n#ifdef __cplusplus\ntypedef void (*im_loc_cb)(_locale_t);\n#endif\n", "include/impossible/edge.h:3:"),
+                ("ndebug_branch", "#include <impossible/base.h>\n#ifdef NDEBUG\nvoid *im_nd(void);\n#endif\n", "include/impossible/edge.h:3:"),
                 ("unicode_branch", "#include <impossible/base.h>\n#ifdef UNICODE\nvoid *im_u(void);\n#endif\n", "include/impossible/edge.h:3:"),
                 ("c23_branch", "#include <impossible/base.h>\n#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L\nvoid *im_c23(void);\n#endif\n", "include/impossible/edge.h:3:"),
+                ("coord_brace_typedef", "#include <impossible/base.h>\ntypedef struct { short X, Y; } COORD;\n", "include/impossible/edge.h:2:"),
+                ("nested_ns_alias", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace a {\nnamespace b { using V = void; }\nb::V *im_nb();\n}\n#endif\n", "include/impossible/edge.h:5:"),
+                ("fn_local_alias_shadow", "#include <impossible/base.h>\ntypedef void V;\nstatic inline int im_h(void) { typedef int V; return (V)0; }\nV *im_global_void(void);\n", "include/impossible/edge.h:4:"),
+                ("cxx_base_template_void", "#include <impossible/base.h>\n#ifdef __cplusplus\ntemplate<class T> struct ImB {};\nstruct ImDerived : ImB<void *> {};\n#endif\n", "include/impossible/edge.h:4:"),
                 ("cxx_conversion_op", "#include <impossible/base.h>\n#ifdef __cplusplus\nstruct ImObj {\n    operator void *() const;\n};\n#endif\n", "include/impossible/edge.h:4:"),
                 ("cxx_template_default", "#include <impossible/base.h>\n#ifdef __cplusplus\ntemplate<class T = void *>\nstruct ImBox {};\n#endif\n", "include/impossible/edge.h:3:"),
                 ("unused_macro_typedef_void", "#include <impossible/base.h>\ntypedef void im_void;\n#define IM_RAW im_void *\n", "include/impossible/edge.h:3:"),

@@ -16,12 +16,13 @@ import bootstrap
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def build(source, out, test=True, definitions=None):
+def build(source, out, test=True, definitions=None, check_headers=None):
     """Configure, build and test one source folder with the pinned toolchain."""
-    boot_flags = ["--no-checkout"] if Path(source).resolve() != ROOT.resolve() else []
+    is_sdk = Path(source).resolve() == ROOT.resolve()
+    boot_flags = ["--no-checkout"] if not is_sdk else []
     subprocess.run([sys.executable, str(ROOT / "tools/bootstrap.py"), *boot_flags], check=True)
     subprocess.run([sys.executable, str(ROOT / "tools/bootstrap.py"), "--check", *boot_flags], check=True)
-    if Path(source).resolve() == ROOT.resolve() or (Path(source) / "parts.json").is_file():
+    if is_sdk if check_headers is None else check_headers:
         subprocess.run([sys.executable, str(ROOT / "tools/header_check.py"), "--root", str(source)], check=True)
     part = {p["name"]: p for p in bootstrap.components()}
     src_part = {p["name"]: p for p in bootstrap.sources()}

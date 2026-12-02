@@ -833,7 +833,7 @@ def exported_headers(root, manifest_path=None):
     inc_dir = root / "include"
     if inc_dir.is_dir():
         for p in sorted(inc_dir.rglob("*")):
-            if p.is_file() and p.suffix.lower() in (".h", ".hpp"):
+            if p.is_file() and p.suffix.lower() in (".h", ".hpp", ".hh", ".hxx"):
                 add_header(p, [inc_dir], "base")
 
     if mp.is_file():
@@ -871,7 +871,7 @@ def exported_headers(root, manifest_path=None):
             if not folder.is_dir():
                 continue
             for p in sorted(folder.rglob("*")):
-                if p.is_file() and p.suffix.lower() in (".h", ".hpp"):
+                if p.is_file() and p.suffix.lower() in (".h", ".hpp", ".hh", ".hxx"):
                     inc_dirs = [d for d in (inc_dir, folder, p.parent) if d.is_dir()]
                     add_header(p, inc_dirs, folder.name)
     return out
@@ -896,20 +896,26 @@ _USING_VOID_RE = re.compile(
 )
 
 
-def _collect_void_aliases(lines, extra_void_aliases=None):
-    """Collect typedef/using aliases of 'void' (including chained aliases) from logical lines."""
+def _collect_void_alias_pairs(lines):
+    """Extract (src, dst) typedef/using alias pairs across logical lines (including multiline declarations)."""
+    body = " ".join(
+        s for _, line in lines
+        for s in (line.lstrip(),)
+        if s and not s.startswith("#") and not s.startswith("%:")
+    )
+    pairs = []
+    for m in _TYPEDEF_VOID_RE.finditer(body):
+        pairs.append((m.group(1), m.group(2)))
+    for m in _USING_VOID_RE.finditer(body):
+        pairs.append((m.group(2), m.group(1)))
+    return pairs
+
+
+def _close_void_aliases(pairs, extra_void_aliases=None):
+    """Compute fixed-point closure of all aliases transitively equal to 'void'."""
     aliases = {"void"}
     if extra_void_aliases:
         aliases.update(extra_void_aliases)
-    pairs = []
-    for _, line in lines:
-        s = line.lstrip()
-        if not s or s.startswith("#") or s.startswith("%:"):
-            continue
-        for m in _TYPEDEF_VOID_RE.finditer(s):
-            pairs.append((m.group(1), m.group(2)))
-        for m in _USING_VOID_RE.finditer(s):
-            pairs.append((m.group(2), m.group(1)))
     changed = True
     while changed:
         changed = False
@@ -918,6 +924,17 @@ def _collect_void_aliases(lines, extra_void_aliases=None):
                 aliases.add(dst)
                 changed = True
     return aliases
+
+
+def collect_void_aliases_for_files(paths, root):
+    """Collect transitive typedef/using aliases of 'void' across a set of headers regardless of filename order."""
+    root = Path(root).resolve()
+    pairs = []
+    for p in paths:
+        rp = Path(p).resolve()
+        rel = rp.relative_to(root).as_posix()
+        pairs.extend(_collect_void_alias_pairs(_logical_lines_for_file(rp, rel)))
+    return _close_void_aliases(pairs)
 
 
 def _check_untyped_void_tokens(rel, toks, void_aliases=None):
@@ -953,7 +970,7 @@ def check_header_macro_markers(header_path, root, extra_void_aliases=None, win_n
     p = Path(header_path).resolve()
     rel = p.relative_to(root).as_posix()
     lines = _logical_lines_for_file(p, rel)
-    void_aliases = _collect_void_aliases(lines, extra_void_aliases)
+    void_aliases = _close_void_aliases(_collect_void_alias_pairs(lines), extra_void_aliases)
     for lineno, line in lines:
         s = line.lstrip()
         if not s:
