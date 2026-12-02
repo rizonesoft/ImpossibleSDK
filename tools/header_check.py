@@ -1070,10 +1070,10 @@ def _collect_cxx_sizeof_alignof_edits(clean_lines, pp_line_to_orig):
             op_ppline, _ = pos_to_ppline_col(m.end() + (len(operand) - len(stripped)))
             orig_loc = pp_line_to_orig.get(op_ppline, pp_line_to_orig[pp_ln])
             end_pos = pos_to_ppline_col(i - 1)
-            # Only exempt a Clang-verified operand from fallback scanning when it contains no nested expression
-            # (e.g. decltype(...) or *_cast<...>) that could hide an inner unmarked void * inside a bool/int result.
-            has_nested_expr = bool(re.search(r"\b(?:decltype|static_cast|reinterpret_cast|const_cast|dynamic_cast|sizeof|alignof)\b", operand))
-            edits.append((probe_id, m.start(), i, f"{fn}<{operand}, {probe_id}>()", orig_loc, (pp_ln, start_col), end_pos, has_nested_expr))
+            # Only exempt a Clang-verified operand from fallback scanning when it is a pure pointer/alias type-id
+            # (identifiers, '::', '*', '&', whitespace only: no '(', '[', '<', casts, array bounds, or expressions).
+            is_simple_type_id = bool(re.fullmatch(r"[\sA-Za-z0-9_:*&]+", operand))
+            edits.append((probe_id, m.start(), i, f"{fn}<{operand}, {probe_id}>()", orig_loc, (pp_ln, start_col), end_pos, not is_simple_type_id))
             probe_id += 1
         pos = i
     return full, edits
