@@ -463,6 +463,8 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     scope_ranges = []
     rel_cache = {}
 
+    all_ast_decls = []
+
     def collect(node, scope=(), ns_scope=()):
         if not isinstance(node, dict):
             return
@@ -500,6 +502,9 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 typedef_map[tkey] = (qt, scope)
                 typedef_positions[tkey] = (rel, (line, col))
 
+        if rel == target_rel and kind.endswith("Decl") and kind not in ("TranslationUnitDecl", "LinkageSpecDecl") and not node.get("isImplicit"):
+            all_ast_decls.append((kind, name, line, col, node, scope))
+
         child_ns_scope = (ns_scope + (name,)) if (kind == "NamespaceDecl" and name) else ns_scope
         if kind in ("NamespaceDecl", "RecordDecl", "CXXRecordDecl") and name:
             child_scope = scope + (name,)
@@ -534,7 +539,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
             if ns_scope and ns_scope[0] not in win_namespaces:
                 local_nonwin_names.add((pub_scope, name))
             elif pub_scope and pub_scope[0] not in win_namespaces and (
-                kind in ("TypedefDecl", "TypeAliasDecl") or node.get("completeDefinition")
+                kind in ("CXXRecordDecl", "TypedefDecl", "TypeAliasDecl") or node.get("completeDefinition")
             ):
                 local_nonwin_names.add((pub_scope, name))
 
@@ -581,23 +586,28 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 f"(mark with IM_MEMORY or IM_CONTEXT)"
             )
 
+    # Build complete inventory of every non-implicit *Decl AST node in target_rel, keyed with column so
+    # unnamed siblings on the same line (e.g. 'int im_compare(int, int);') never collide.
     decl_names = []
     seen_decl = set()
+    for kind, name, line, col, node, scope in all_ast_decls:
+        pub_scope = tuple(s for s in scope if not s.startswith("<"))
+        qt = (node.get("type") or {}).get("qualType", "")
+        disp = name or "<unnamed>"
+        qual_name = "::".join((*pub_scope, disp)) if pub_scope else disp
+        key = (kind, qual_name, line, col, qt)
+        if key not in seen_decl:
+            seen_decl.add(key)
+            loc_tag = f"{line}:{col}" if not name else f"{line}"
+            label = (
+                f"{kind}:{qual_name}@{loc_tag}:{qt}"
+                if (kind in _FUNC_DECL_KINDS or kind == "ParmVarDecl") and qt
+                else f"{kind}:{qual_name}@{loc_tag}"
+            )
+            decl_names.append(label)
+
     for kind, name, line, node, rel, scope, ns_scope in target_decls:
         pub_scope = tuple(s for s in scope if not s.startswith("<"))
-        if rel == target_rel and not node.get("isImplicit"):
-            qt = (node.get("type") or {}).get("qualType", "")
-            disp = name or "<unnamed>"
-            qual_name = "::".join((*pub_scope, disp)) if pub_scope else disp
-            key = (kind, qual_name, line, qt)
-            if key not in seen_decl:
-                seen_decl.add(key)
-                label = (
-                    f"{kind}:{qual_name}@{line}:{qt}"
-                    if (kind in _FUNC_DECL_KINDS or kind == "ParmVarDecl") and qt
-                    else f"{kind}:{qual_name}@{line}"
-                )
-                decl_names.append(label)
         if kind == "NamespaceDecl":
             continue
         if kind == "StaticAssertDecl":
@@ -608,7 +618,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
             or (
                 bool(pub_scope)
                 and pub_scope[0] not in win_namespaces
-                and (kind in ("TypedefDecl", "TypeAliasDecl") or bool(node.get("completeDefinition")))
+                and (kind in ("CXXRecordDecl", "TypedefDecl", "TypeAliasDecl") or bool(node.get("completeDefinition")))
             )
         )
         in_win_or_global_ns = not is_sdk_scoped_def
@@ -1479,15 +1489,26 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     cxx_scope_ctx = ({}, {}, {}, ())
 
     # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h/.inc/.inl headers.
-    is_c_header = hp.suffix.lower() in (".h", ".inc", ".inl")
-    if is_c_header:
-        ast_c = _run_clang_ast(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, rel)
-        cnt, names, c_void_aliases, c_scope_names, c_scope_ctx = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
-        total_decls += cnt
-        for dn in names:
-            if dn not in seen_names:
-                seen_names.add(dn)
-                all_decl_names.append(dn)
+    #    For .inc/.inl, a C-only parse error falls back to the C++23 pass so valid C++ inline templates are accepted,
+    #    while any C-valid .inc/.inl still receives full C AST, macro, and expression checks.
+    suf = hp.suffix.lower()
+    is_c_header = suf == ".h"
+    is_dual_inc = suf in (".inc", ".inl")
+    c_parsed = False
+    if is_c_header or is_dual_inc:
+        try:
+            ast_c = _run_clang_ast(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, rel)
+            c_parsed = True
+        except HeaderCheckError as err:
+            if not (is_dual_inc and "failed c header parse:" in str(err)):
+                raise
+        if c_parsed:
+            cnt, names, c_void_aliases, c_scope_names, c_scope_ctx = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+            total_decls += cnt
+            for dn in names:
+                if dn not in seen_names:
+                    seen_names.add(dn)
+                    all_decl_names.append(dn)
 
     # 3. C++23 AST check for shared .h, .hpp, .hh, .hxx, .inl, .inc, and extensionless headers.
     if check_cxx or not is_c_header:
@@ -1500,7 +1521,7 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
                 all_decl_names.append(dn)
 
     # 4. Active macro-expansion check + Clang-folded expression operand check (sizeof/alignof/[...]).
-    if is_c_header:
+    if c_parsed:
         _check_macros_via_clang_pp(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, mingw_dirs, c_void_aliases, c_scope_names, win_names)
         _check_header_expr_subtokens(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, c_void_aliases, c_scope_names, win_names)
     if check_cxx or not is_c_header:

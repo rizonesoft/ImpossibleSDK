@@ -4653,6 +4653,13 @@ class ExportedHeaderCheck(unittest.TestCase):
             with self.assertRaises(header_check.HeaderCheckError) as ictx2:
                 header_check.check_exported_headers(inl_repo)
             self.assertIn("parts/inlpart/public/api.inc:3:", str(ictx2.exception))
+            # Valid C++-only template in .inl must PASS (not fail on C syntax).
+            (inl_repo / "parts/inlpart/public/api.inc").write_text("#include <impossible/base.h>\nint im_inc_ok(void);\n", encoding="utf-8")
+            (inl_repo / "parts/inlpart/public/detail.inl").write_text(
+                "template<class T> inline T im_identity(T x) { return x; }\n",
+                encoding="utf-8",
+            )
+            header_check.check_exported_headers(inl_repo)
 
     def test_edge_cases_cpp_branches_aliases_inline_helpers_and_multiline_locs(self):
         import header_check
@@ -4703,10 +4710,12 @@ class ExportedHeaderCheck(unittest.TestCase):
                     header_check.check_one_header(hdr, tmp, inc_dirs)
                 self.assertIn("include/impossible/edge.h:5:", str(ctx.exception))
 
-            # 3. EnumDecl, EnumConstantDecl, NamespaceDecl, named+unnamed ParmVarDecl, StaticAssertDecl, constructors, destructors, overloads are preserved in --list with matching count.
+            # 3. Every non-implicit *Decl (NamespaceDecl, NamespaceAliasDecl, named+unnamed ParmVarDecl siblings, StaticAssertDecl, constructors, destructors, overloads) is preserved in --list with matching count.
             hdr.write_text(
                 "#ifdef __cplusplus\n"
                 "namespace sdk { int read(int count); }\n"
+                "namespace api = sdk;\n"
+                "int im_compare(int, int);\n"
                 "static_assert(sizeof(int) >= 4);\n"
                 "enum class ImColor { Red, Green };\n"
                 "int im_size(int); int im_size(long);\n"
@@ -4718,10 +4727,12 @@ class ExportedHeaderCheck(unittest.TestCase):
             ecnt, enames = header_check.check_one_header(hdr, tmp, inc_dirs, return_decls=True)
             self.assertEqual(ecnt, len(enames), f"count {ecnt} != len(enames) {len(enames)}: {enames}")
             self.assertTrue(any(d.startswith("NamespaceDecl:sdk@") for d in enames), enames)
+            self.assertTrue(any(d.startswith("NamespaceAliasDecl:api@") for d in enames), enames)
             self.assertTrue(any(d.startswith("FunctionDecl:sdk::read@") for d in enames), enames)
             self.assertTrue(any(d.startswith("ParmVarDecl:sdk::count@") for d in enames), enames)
             self.assertTrue(any(d.startswith("StaticAssertDecl:<unnamed>@") for d in enames), enames)
-            self.assertTrue(any(d.startswith("ParmVarDecl:<unnamed>@") for d in enames), enames)
+            cmp_params = [d for d in enames if d.startswith("ParmVarDecl:<unnamed>@4:")]
+            self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
             self.assertTrue(any(d.startswith("EnumConstantDecl:Red@") for d in enames), enames)
             self.assertTrue(any(d.startswith("EnumConstantDecl:Green@") for d in enames), enames)
@@ -4741,6 +4752,7 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "SIZE im_measure(SIZE s);\n"
                 "}\n"
                 "struct ImWidget {\n"
+                "struct SIZE;\n"
                 "struct SIZE { int width; };\n"
                 "SIZE measure() const;\n"
                 "};\n"
