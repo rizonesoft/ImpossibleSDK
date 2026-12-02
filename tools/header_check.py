@@ -614,6 +614,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     # multiple distinct AST nodes share identical (kind, qual_name, line, col, qt) (e.g. macro expansions),
     # so neither within-pass emission nor C/C++ pass merging can ever drop a declaration.
     decl_names = []
+    decl_meta = []
     label_counts = {}
     for kind, name, line, col, node, scope in all_ast_decls:
         pub_parts = []
@@ -624,7 +625,9 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                     pub_parts.append(fn_name)
             elif not s.startswith("<"):
                 pub_parts.append(s)
-        qt = (node.get("type") or {}).get("qualType", "")
+        type_info = node.get("type") or {}
+        qt = type_info.get("qualType", "")
+        desug_qt = type_info.get("desugaredQualType") or qt
         disp = name or "<unnamed>"
         qual_name = "::".join((*pub_parts, disp)) if pub_parts else disp
         loc_tag = f"{line}:{col}"
@@ -636,7 +639,22 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         occ = label_counts.get(base_label, 0) + 1
         label_counts[base_label] = occ
         label = base_label if occ == 1 else f"{base_label}#{occ}"
+        loc_obj = node.get("loc") or (node.get("range") or {}).get("begin") or {}
+        is_macro = bool(loc_obj.get("expansionLoc") or loc_obj.get("spellingLoc"))
+        canon_kind = "RecordDecl" if kind == "CXXRecordDecl" else kind
+        if kind in _FUNC_DECL_KINDS:
+            param_types = tuple(
+                ((c.get("type") or {}).get("desugaredQualType") or (c.get("type") or {}).get("qualType", ""))
+                for c in (node.get("inner") or ())
+                if isinstance(c, dict) and c.get("kind") == "ParmVarDecl"
+            )
+            sig_info = (param_types, bool(node.get("variadic")), qt)
+        elif kind == "ParmVarDecl":
+            sig_info = desug_qt
+        else:
+            sig_info = ""
         decl_names.append(label)
+        decl_meta.append((canon_kind, qual_name, loc_tag, sig_info, is_macro))
 
     for kind, name, line, node, rel, scope, ns_scope in target_decls:
         pub_scope = tuple(s for s in scope if not s.startswith("<"))
@@ -705,7 +723,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                     void_aliases.add("::" + aq)
 
     scope_ctx = (typedef_map, typedef_positions, ns_aliases, scope_ranges)
-    return len(decl_names), decl_names, void_aliases, scope_names, scope_ctx
+    return len(decl_names), decl_names, void_aliases, scope_names, scope_ctx, decl_meta
 
 
 def _extract_clang_error_loc(stderr, root, fallback_rel):
@@ -1569,37 +1587,49 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
         s = re.sub(r"\s*\b(?:restrict|__restrict|__restrict__|_Nonnull|_Nullable|_Null_unspecified)\b", "", s)
         return re.sub(r"\s+", " ", s).strip()
 
-    def _merge_decl_keys(label):
-        # Returns (exact_key, relaxed_key) for order-independent two-pass C/C++ matching.
-        # Pass 1 matches exact_key (preserving nested noexcept in callback parameter types);
-        # Pass 2 matches relaxed_key only among declarations still unmatched in both languages.
-        kind, rest = label.split(":", 1)
-        canon_kind = "RecordDecl" if kind == "CXXRecordDecl" else kind
-        if "#" in rest:
-            head, tail = rest.rsplit("#", 1)
-            if tail.isdigit():
-                rest = head
-        qname, loc_rest = rest.rsplit("@", 1)
-        loc_parts = loc_rest.split(":", 2)
-        if len(loc_parts) >= 2:
-            loc_tag = f"{loc_parts[0]}:{loc_parts[1]}"
-            qt = loc_parts[2] if len(loc_parts) == 3 else ""
+    def _merge_decl_keys(meta):
+        # Returns (exact_key, relaxed_key, token_key) for order-independent three-pass C/C++ matching.
+        # For functions, builds overload identity from Clang's per-ParmVarDecl desugaredQualType tuple
+        # (so C23 typeof(...) / C++23 decltype(...), (void) vs (), and trailing noexcept match directly,
+        # while nested noexcept in callback parameters and distinct overload parameter types stay distinct).
+        # Pass 2 relaxes nested noexcept only for entries unmatched in both languages; Pass 3 matches
+        # remaining non-macro declarations occupying the exact same source (line, col) token.
+        canon_kind, qname, loc_tag, sig_info, is_macro = meta
+        def _canon_param(pt, *, strip_nested_noexcept=False):
+            if not pt:
+                return ""
+            s = _strip_exception_specs(pt, top_level_only=False) if strip_nested_noexcept else pt
+            s = re.sub(r"\(\s*void\s*\)", "()", s)
+            s = re.sub(r"\b(?:struct|union|enum)\s+", "", s)
+            s = re.sub(r"\b_Bool\b", "bool", s)
+            s = re.sub(r"\s*\b(?:restrict|__restrict|__restrict__|_Nonnull|_Nullable|_Null_unspecified)\b", "", s)
+            return re.sub(r"\s+", " ", s).strip()
+
+        if isinstance(sig_info, tuple):
+            param_types, is_variadic, raw_fn_qt = sig_info
+            # Preserve method cv/ref qualifiers (e.g. 'const', 'volatile', '&', '&&') after the parameter list.
+            trailing = _strip_exception_specs(raw_fn_qt, top_level_only=True)
+            m_qual = re.search(r"\)\s*((?:const|volatile|&|&&|\s)*)$", trailing)
+            cv_ref = re.sub(r"\s+", " ", m_qual.group(1)).strip() if m_qual else ""
+            exact_sig = (tuple(_canon_param(pt, strip_nested_noexcept=False) for pt in param_types), is_variadic, cv_ref)
+            relaxed_sig = (tuple(_canon_param(pt, strip_nested_noexcept=True) for pt in param_types), is_variadic, cv_ref)
         else:
-            loc_tag, qt = loc_rest, ""
-        is_fn = canon_kind in ("FunctionDecl", "CXXMethodDecl", "CXXConstructorDecl", "CXXDestructorDecl")
-        exact_qt = _canon_merge_type(qt, strip_nested_noexcept=False) if is_fn else re.sub(r"\s+", " ", re.sub(r"\s*\b(?:restrict|__restrict|__restrict__|_Nonnull|_Nullable|_Null_unspecified)\b", "", re.sub(r"\b_Bool\b", "bool", re.sub(r"\b(?:struct|union|enum)\s+", "", re.sub(r"\(\s*void\s*\)", "()", qt))))).strip()
-        relaxed_qt = _canon_merge_type(qt, strip_nested_noexcept=True)
+            exact_sig = _canon_param(sig_info, strip_nested_noexcept=False)
+            relaxed_sig = _canon_param(sig_info, strip_nested_noexcept=True)
+        token_key = None if is_macro else (canon_kind, qname, loc_tag)
         return (
-            (canon_kind, qname, loc_tag, exact_qt),
-            (canon_kind, qname, loc_tag, relaxed_qt),
+            (canon_kind, qname, loc_tag, exact_sig),
+            (canon_kind, qname, loc_tag, relaxed_sig),
+            token_key,
         )
 
     # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h/.inc/.inl headers.
     #    For .inc/.inl, a C-only parse error falls back to the C++23 pass so valid C++ inline templates are accepted,
     #    while any C-valid .inc/.inl still receives full C AST, macro, and expression checks.
-    #    Cross-language merge uses two-pass multiset matching against C-pass declarations: exact canonical keys first
-    #    (order-independent, preserving C++17+ nested-noexcept callback overloads), then relaxed fallback only for
-    #    entries still unmatched in both C and C++.
+    #    Cross-language merge uses three-pass multiset matching against C-pass declarations:
+    #      Pass 1: exact canonical desugared key (order-independent, preserves C++17+ nested-noexcept callback overloads),
+    #      Pass 2: relaxed desugared key only for entries still unmatched in both C and C++,
+    #      Pass 3: non-macro source-token identity (canon_kind, qname, line:col) for remaining non-macro pairs.
     suf = hp.suffix.lower()
     is_c_header = suf == ".h"
     is_dual_inc = suf in (".inc", ".inl")
@@ -1613,36 +1643,47 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
             if not (is_dual_inc and "failed c header parse:" in str(err)):
                 raise
         if c_parsed:
-            cnt, names, c_void_aliases, c_scope_names, c_scope_ctx = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+            cnt, names, c_void_aliases, c_scope_names, c_scope_ctx, c_meta = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
             total_decls += cnt
-            for dn in names:
-                c_entries.append(_merge_decl_keys(dn))
+            for dn, meta in zip(names, c_meta):
+                c_entries.append(_merge_decl_keys(meta))
                 all_decl_names.append(dn)
 
     # 3. C++23 AST check for shared .h, .hpp, .hh, .hxx, .inl, .inc, and extensionless headers.
     if check_cxx or not is_c_header:
         ast_cxx = _run_clang_ast(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, rel)
-        cnt, names, cxx_void_aliases, cxx_scope_names, cxx_scope_ctx = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+        cnt, names, cxx_void_aliases, cxx_scope_names, cxx_scope_ctx, cxx_meta = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         total_decls += cnt
-        cxx_keys = [_merge_decl_keys(dn) for dn in names]
+        cxx_keys = [_merge_decl_keys(meta) for meta in cxx_meta]
         cxx_matched = [False] * len(names)
         c_used = [False] * len(c_entries)
         c_exact_buckets = {}
-        for ci, (ek, _rk) in enumerate(c_entries):
+        for ci, (ek, _rk, _tk) in enumerate(c_entries):
             c_exact_buckets.setdefault(ek, []).append(ci)
-        for xi, (ek, _rk) in enumerate(cxx_keys):
+        for xi, (ek, _rk, _tk) in enumerate(cxx_keys):
             bucket = c_exact_buckets.get(ek)
             if bucket:
                 c_used[bucket.pop(0)] = True
                 cxx_matched[xi] = True
         c_relaxed_buckets = {}
-        for ci, (_ek, rk) in enumerate(c_entries):
+        for ci, (_ek, rk, _tk) in enumerate(c_entries):
             if not c_used[ci]:
                 c_relaxed_buckets.setdefault(rk, []).append(ci)
-        for xi, (_ek, rk) in enumerate(cxx_keys):
+        for xi, (_ek, rk, _tk) in enumerate(cxx_keys):
             if cxx_matched[xi]:
                 continue
             bucket = c_relaxed_buckets.get(rk)
+            if bucket:
+                c_used[bucket.pop(0)] = True
+                cxx_matched[xi] = True
+        c_token_buckets = {}
+        for ci, (_ek, _rk, tk) in enumerate(c_entries):
+            if not c_used[ci] and tk is not None:
+                c_token_buckets.setdefault(tk, []).append(ci)
+        for xi, (_ek, _rk, tk) in enumerate(cxx_keys):
+            if cxx_matched[xi] or tk is None:
+                continue
+            bucket = c_token_buckets.get(tk)
             if bucket:
                 c_used[bucket.pop(0)] = True
                 cxx_matched[xi] = True
