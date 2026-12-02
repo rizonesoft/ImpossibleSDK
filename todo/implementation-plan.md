@@ -251,7 +251,7 @@ Sections: 48 | Checklist items: 253
 | [x]    | D09 T01 §8  | The C++ program build in CMake             | windows-host                  | 5     |
 | [x]    | D09 T01 §9  | C++ proof sample                           | windows-host                  | 6     |
 | [x]    | D09 T02 §1  | Test-only build path for test programs     | windows-host                  | 5     |
-| [ ]    | D09 T02 §2  | Opaque `im_window` type                    | windows-host                  | 6     |
+| [x]    | D09 T02 §2  | Opaque `im_window` type                    | windows-host                  | 6     |
 | [ ]    | D09 T02 §3  | Callers on the opaque window               | windows-host                  | 6     |
 | [ ]    | D09 T02 §4  | Test accessors for the window and timer    | windows-host                  | 6     |
 | [x]    | D09 T02 §5  | Functions, resolved and methods records    | windows-host                  | 6     |
@@ -299,6 +299,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 38/237 verified sections, 28 ready to run now.
+Progress: 39/237 verified sections, 30 ready to run now.
 
-Checklist: 199/1802 items completed (includes Commit items).
+Checklist: 205/1802 items completed (includes Commit items).

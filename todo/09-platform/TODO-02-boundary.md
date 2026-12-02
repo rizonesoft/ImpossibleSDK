@@ -38,7 +38,7 @@ title: "TODO-02 -- The Windows Boundary"
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Test-only build path for test programs | -- | [x] |
-| 2 | §2 | Opaque `im_window` type | -- | [ ] |
+| 2 | §2 | Opaque `im_window` type | -- | [x] |
 | 3 | §3 | Callers on the opaque window | §2 | [ ] |
 | 4 | §4 | Test accessors for the window and timer | §1, §2 | [ ] |
 | 5 | §5 | Functions, resolved and methods records | -- | [x] |
@@ -94,14 +94,17 @@ Three test programs must keep the system import libraries: `tests/fixtures/test_
 1. Split the program-visible part of `im_window` from the kit's private state in `include/impossible/window.h` and `src/window.c`. Done when: `native` and `cursor` are declared nowhere in `include/`.
 2. Keep building the window by value. Done when: a program that fills `title` to `event` and calls `im_window_open` is unchanged.
 
-- [ ] Replace `native` and `cursor` with one `struct im_window_state *state` that is only forward-declared in `include/impossible/window.h`. Done when: `include/` has no `HWND`, `HCURSOR` or untyped pointer for them. Cheaper substitute: renaming the fields.
-- [ ] Define `im_window_state` in `src/window_state.h` and allocate it in `im_window_open` in `src/window.c`. Done when: opening, closing and reopening one `im_window` value 1,000 times leaks nothing. Cheaper substitute: a static table.
-- [ ] Move the cursor into the state and keep `im_host_set_cursor` working in `src/host.c`. Done when: `tests/fixtures/test_host.c`'s cursor checks read the state (temporarily via `src/window_state.h`, switching to §4's accessor in §4) and agree. Cheaper substitute: keeping the field public.
-- [ ] Clear the state on close in `src/window.c`. Done when: a closed window's `state` is NULL and a second `im_window_open` of the same value works, as `tests/fixtures/reopen.c` asserts. Cheaper substitute: leaving a stale pointer.
-- [ ] Keep `include/impossible/window.h` compiling as C and C++ (`D09 T01 §1`). Done when: both compiles pass. Cheaper substitute: C only.
-- [ ] Commit: `window: opaque window state`
+- [x] Replace `native` and `cursor` with one `struct im_window_state *state` that is only forward-declared in `include/impossible/window.h`. Done when: `include/` has no `HWND`, `HCURSOR` or untyped pointer for them. Cheaper substitute: renaming the fields.
+- [x] Define `im_window_state` in `src/window_state.h` and allocate it in `im_window_open` in `src/window.c`. Done when: opening, closing and reopening one `im_window` value 1,000 times leaks nothing. Cheaper substitute: a static table.
+- [x] Move the cursor into the state and keep `im_host_set_cursor` working in `src/host.c`. Done when: `tests/fixtures/test_host.c`'s cursor checks read the state (temporarily via `src/window_state.h`, switching to §4's accessor in §4) and agree. Cheaper substitute: keeping the field public.
+- [x] Clear the state on close in `src/window.c`. Done when: a closed window's `state` is NULL and a second `im_window_open` of the same value works, as `tests/fixtures/reopen.c` asserts. Cheaper substitute: leaving a stale pointer.
+- [x] Keep `include/impossible/window.h` compiling as C and C++ (`D09 T01 §1`). Done when: both compiles pass. Cheaper substitute: C only.
+- [x] Commit: `window: opaque window state`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the build fails when `include/impossible/window.h` declares `native` again.
+
+> **Verified:** 2026-12-02 | §2 | b743b24d11e254c6c63231ff80cefa04c1f6ea63
+> **Review:** `docs/reviews/d09-t02-s2.json`
 
 ## 3. Callers on the opaque window
 
