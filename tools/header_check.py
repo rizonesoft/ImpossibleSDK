@@ -226,16 +226,18 @@ def _check_header_includes(header_path, root, inc_dirs):
     return sorted(seen)
 
 
-def _resolve_ns_prefix(parts, scope, ns_aliases, depth=0):
-    """Expand leading NamespaceAliasDecl prefixes in a qualified name tuple."""
-    if not parts or not ns_aliases or depth > 8:
+def _resolve_ns_prefix(parts, scope, ns_aliases, seen=None):
+    """Expand leading NamespaceAliasDecl prefixes in a qualified name tuple with cycle detection (no depth cap)."""
+    if not parts or not ns_aliases:
         return parts
+    seen = seen if seen is not None else set()
     for prefix_len in range(len(parts) - 1, 0, -1):
         prefix = parts[:prefix_len]
         for i in range(len(scope), -1, -1):
-            target = ns_aliases.get(scope[:i] + prefix)
-            if target is not None:
-                return _resolve_ns_prefix(target + parts[prefix_len:], (), ns_aliases, depth + 1)
+            key = scope[:i] + prefix
+            target = ns_aliases.get(key)
+            if target is not None and key not in seen:
+                return _resolve_ns_prefix(target + parts[prefix_len:], (), ns_aliases, seen | {key})
     return parts
 
 
@@ -820,6 +822,39 @@ def _check_macros_via_clang_pp(compiler, lang, std_flag, extra_flags, hp, inc_di
                 raise HeaderCheckError(f"{hrel}:{tline}: macro exposes Windows/COM type {leaf!r}")
 
 
+def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, void_aliases, scope_names):
+    """Check Clang-folded type operands (sizeof/alignof/[...]) in ordinary declarations via Clang -E output."""
+    wrapper = f'#include "{hp.resolve().as_posix()}"\n'
+    cmd = [
+        str(compiler),
+        std_flag,
+        *extra_flags,
+        *_SHIPPING_DEFINES,
+        "-DIM_MEMORY=__IM_MEMORY_TAG__",
+        "-DIM_CONTEXT=__IM_CONTEXT_TAG__",
+        "-E",
+        "-x", lang,
+        *(f"-I{d}" for d in inc_dirs),
+        "-",
+    ]
+    res = subprocess.run(cmd, input=wrapper, text=True, encoding="utf-8", errors="replace", capture_output=True)
+    by_file = {}
+    cur_rel = None
+    cur_line = 0
+    for raw_ln in res.stdout.splitlines():
+        lm = _LINE_MARKER_RE.match(raw_ln)
+        if lm:
+            cur_line = int(lm.group(1))
+            fstr = lm.group(2)
+            cur_rel = None if fstr.startswith("<") else _rel_if_in_repo(fstr, _norm_path(fstr), root, root_norm)
+            continue
+        if cur_rel is not None and raw_ln.strip() and not raw_ln.lstrip().startswith("#"):
+            by_file.setdefault(cur_rel, []).extend(check_parts._tokenize_c_text(cur_line, raw_ln))
+        cur_line += 1
+    for hrel, toks in by_file.items():
+        _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names)
+
+
 def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return_decls=False):
     """Check a single exported header in GNU23 freestanding (for .h) and C++23, returning declaration count."""
     root = Path(root).resolve()
@@ -864,11 +899,13 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
                 seen_names.add(dn)
                 all_decl_names.append(dn)
 
-    # 4. Active macro-expansion check using Clang -E -dD + -E -P + Clang AST probe for declaration/type macros.
+    # 4. Active macro-expansion check + Clang-folded expression operand check (sizeof/alignof/[...]).
     if hp.suffix.lower() == ".h":
         _check_macros_via_clang_pp(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, mingw_dirs, c_void_aliases, c_scope_names, win_names)
+        _check_header_expr_subtokens(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, c_void_aliases, c_scope_names)
     if check_cxx or hp.suffix.lower() != ".h":
         _check_macros_via_clang_pp(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, mingw_dirs, cxx_void_aliases, cxx_scope_names, win_names)
+        _check_header_expr_subtokens(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, cxx_void_aliases, cxx_scope_names)
 
     if return_decls:
         return total_decls, all_decl_names
