@@ -226,20 +226,36 @@ def _check_header_includes(header_path, root, inc_dirs):
     return sorted(seen)
 
 
-def _lookup_scoped_alias(tok, scope, typedef_map):
-    """Resolve a C/C++ typedef or using-alias token with full nested-namespace and block-scope awareness."""
+def _resolve_ns_prefix(parts, scope, ns_aliases, depth=0):
+    """Expand leading NamespaceAliasDecl prefixes in a qualified name tuple."""
+    if not parts or not ns_aliases or depth > 8:
+        return parts
+    for prefix_len in range(len(parts) - 1, 0, -1):
+        prefix = parts[:prefix_len]
+        for i in range(len(scope), -1, -1):
+            target = ns_aliases.get(scope[:i] + prefix)
+            if target is not None:
+                return _resolve_ns_prefix(target + parts[prefix_len:], (), ns_aliases, depth + 1)
+    return parts
+
+
+def _lookup_scoped_alias(tok, scope, typedef_map, ns_aliases=None):
+    """Resolve a C/C++ typedef or using-alias token with full nested-namespace, namespace-alias, and block-scope awareness."""
     if tok.startswith("::"):
-        key = tuple(p for p in tok.split("::") if p)
-        return typedef_map.get(key)
+        parts = tuple(p for p in tok.split("::") if p)
+        parts = _resolve_ns_prefix(parts, (), ns_aliases)
+        return typedef_map.get(parts)
     parts = tuple(p for p in tok.split("::") if p)
-    for i in range(len(scope), -1, -1):
-        val = typedef_map.get(scope[:i] + parts)
-        if val is not None:
-            return val
+    resolved = _resolve_ns_prefix(parts, scope, ns_aliases)
+    for cand in (parts, resolved):
+        for i in range(len(scope), -1, -1):
+            val = typedef_map.get(scope[:i] + cand)
+            if val is not None:
+                return val
     return None
 
 
-def _expand_type_aliases(type_str, typedef_map, scope=(), depth=0, seen=None):
+def _expand_type_aliases(type_str, typedef_map, scope=(), depth=0, seen=None, ns_aliases=None):
     """Recursively expand scoped typedef/using aliases in a Clang qualType string while preserving markers."""
     if not type_str or depth > 12:
         return type_str
@@ -251,10 +267,10 @@ def _expand_type_aliases(type_str, typedef_map, scope=(), depth=0, seen=None):
         if tok in _BUILTIN_WORDS or tok in _QUAL_WORDS or tok in seen:
             out.append(tok)
             continue
-        target = _lookup_scoped_alias(tok, scope, typedef_map)
+        target = _lookup_scoped_alias(tok, scope, typedef_map, ns_aliases)
         if target is not None:
             target_qt, target_scope = target
-            expanded = _expand_type_aliases(target_qt, typedef_map, target_scope, depth + 1, seen | {tok})
+            expanded = _expand_type_aliases(target_qt, typedef_map, target_scope, depth + 1, seen | {tok}, ns_aliases)
             out.append(expanded)
             changed = True
         else:
@@ -265,7 +281,7 @@ def _expand_type_aliases(type_str, typedef_map, scope=(), depth=0, seen=None):
 
 
 def _find_unmarked_void_ptr(type_str):
-    """Return True if type_str contains any 'void ... *' lacking IM_MEMORY or IM_CONTEXT."""
+    """Return True if type_str contains any 'void ... *' (or parenthesized 'void (*)') lacking IM_MEMORY or IM_CONTEXT."""
     if "void" not in type_str or "*" not in type_str:
         return False
     toks = _TYPE_TOK_RE.findall(type_str)
@@ -275,12 +291,27 @@ def _find_unmarked_void_ptr(type_str):
             continue
         j = i + 1
         marked = False
-        while j < n and (toks[j] in _QUAL_WORDS or _MARKER_ATTR_RE.fullmatch(toks[j])):
+        paren_depth = 0
+        while j < n and (toks[j] in _QUAL_WORDS or _MARKER_ATTR_RE.fullmatch(toks[j]) or toks[j] == "("):
             if _MARKER_ATTR_RE.fullmatch(toks[j]):
                 marked = True
+            elif toks[j] == "(":
+                paren_depth += 1
             j += 1
         if j >= n or toks[j] != "*":
             continue
+        # If '(' appeared before '*', distinguish function pointer 'void (*)(...)' / 'void ((*)(...))' from 'void (*)'.
+        if paren_depth > 0:
+            depth = 1
+            fwd = j + 1
+            while fwd < n and depth > 0:
+                if toks[fwd] == "(":
+                    depth += 1
+                elif toks[fwd] == ")":
+                    depth -= 1
+                fwd += 1
+            if depth == 0 and fwd < n and toks[fwd] == "(":
+                continue
         k = i - 1
         while k >= 0 and (toks[k] in _QUAL_WORDS or _MARKER_ATTR_RE.fullmatch(toks[k])):
             if _MARKER_ATTR_RE.fullmatch(toks[k]):
@@ -352,10 +383,12 @@ def _rel_if_in_repo(raw_file, norm_file, root, root_norm):
     return rel
 
 
-def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mingw_dirs, win_names):
+def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mingw_dirs, win_names, *, check_stdin_probes=None):
     """Walk the Clang JSON AST in dump order and validate all repo declarations exposed by target_norm."""
     loc_state = {"file": None, "line": 0}
     typedef_map = {}
+    ns_id_to_scope = {}
+    raw_ns_aliases = {}
     win_decl_ids = set()
     ast_win_names = set()
     target_decls = []
@@ -369,6 +402,12 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         kind = node.get("kind", "")
         nid = node.get("id")
         name = node.get("name") or ""
+        if kind == "NamespaceDecl" and nid and name:
+            ns_id_to_scope[nid] = scope + (name,)
+        if kind == "NamespaceAliasDecl" and name:
+            aliased = node.get("aliasedNamespace")
+            if isinstance(aliased, dict) and aliased.get("id"):
+                raw_ns_aliases[scope + (name,)] = aliased["id"]
         if _is_mingw_non_freestanding(norm_file, mingw_dirs) and name not in _BUILTIN_WORDS:
             if nid:
                 win_decl_ids.add(nid)
@@ -381,7 +420,10 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 typedef_map[scope + (name,)] = (qt, scope)
 
         rel = None
-        if norm_file is not None:
+        if check_stdin_probes is not None and raw_file == "<stdin>":
+            rel = check_stdin_probes[0]
+            line = check_stdin_probes[1]
+        elif norm_file is not None:
             if norm_file not in rel_cache:
                 rel_cache[norm_file] = _rel_if_in_repo(raw_file, norm_file, root, root_norm)
             rel = rel_cache[norm_file]
@@ -405,6 +447,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
 
     collect(ast_root)
 
+    ns_aliases = {k: ns_id_to_scope[tid] for k, tid in raw_ns_aliases.items() if tid in ns_id_to_scope}
     eff_win_names = win_names | ast_win_names
 
     def check_referenced_win_ids(node, rel, line, decl_name):
@@ -423,8 +466,8 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     def check_type_info(tinfo, rel, line, decl_name, scope):
         raw_qt = tinfo.get("qualType", "")
         desug_qt = tinfo.get("desugaredQualType", "")
-        exp_qt = _expand_type_aliases(raw_qt, typedef_map, scope)
-        exp_desug = _expand_type_aliases(desug_qt, typedef_map, scope) if desug_qt else ""
+        exp_qt = _expand_type_aliases(raw_qt, typedef_map, scope, ns_aliases=ns_aliases)
+        exp_desug = _expand_type_aliases(desug_qt, typedef_map, scope, ns_aliases=ns_aliases) if desug_qt else ""
 
         for ts in (raw_qt, desug_qt, exp_qt, exp_desug):
             win_tok = _find_windows_type_token(ts, eff_win_names)
@@ -480,17 +523,25 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     # Collect all typedef/using aliases whose Clang-expanded type is 'void' and all declared namespace/record scope names.
     void_aliases = {"void"}
     scope_names = set()
+    for alias_key in ns_aliases:
+        for seg in alias_key:
+            scope_names.add(seg)
     for key, (qt, tscope) in typedef_map.items():
         if any(seg.startswith("<") for seg in key):
             continue
         for seg in key[:-1]:
             scope_names.add(seg)
-        exp = _expand_type_aliases(qt, typedef_map, tscope)
+        exp = _expand_type_aliases(qt, typedef_map, tscope, ns_aliases=ns_aliases)
         toks = [t for t in _TYPE_TOK_RE.findall(exp) if t not in _QUAL_WORDS]
         if toks == ["void"]:
             qname = "::".join(key)
             void_aliases.add(qname)
             void_aliases.add("::" + qname)
+            for alias_key, target_scope in ns_aliases.items():
+                if key[:len(target_scope)] == target_scope and len(key) > len(target_scope):
+                    aq = "::".join(alias_key + key[len(target_scope):])
+                    void_aliases.add(aq)
+                    void_aliases.add("::" + aq)
 
     count = sum(1 for _, _, _, _, rel, _ in target_decls if rel == target_rel)
     return count, decl_names, void_aliases, scope_names
@@ -602,12 +653,60 @@ def _collect_active_macros_via_clang_dd(compiler, lang, std_flag, extra_flags, h
     return macros
 
 
-def _check_macros_via_clang_pp(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, void_aliases, scope_names, win_names):
-    """Expand every active macro via Clang -E -dD + -E -P; never discards valid expansions when one macro fails pasting."""
+def _probe_macro_in_clang_ast(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, mingw_dirs, win_names, inv, hrel, lineno):
+    """Try parsing a macro invocation as a C/C++ declaration or type in Clang's own AST; return True if Clang parsed it."""
+    inc_line = f'#include "{hp.resolve().as_posix()}"\n'
+    probes = (
+        f"struct __im_mprobe {{ {inv}; }};\n",
+        f"{inv} __im_mvar = 0;\n",
+        f"{inv} __im_mvar;\n",
+        f"{inv};\n",
+    )
+    base_cmd = [
+        str(compiler),
+        std_flag,
+        *extra_flags,
+        *_SHIPPING_DEFINES,
+        "-DIM_MEMORY=__attribute__((noderef))",
+        "-DIM_CONTEXT=__attribute__((noderef))",
+        "-Wno-noderef",
+        "-Wno-incompatible-library-redeclaration",
+        "-Wno-unused-function",
+        "-Xclang", "-ast-dump=json",
+        "-fsyntax-only",
+        "-x", lang,
+        *(f"-I{d}" for d in inc_dirs),
+        "-",
+    ]
+    for probe in probes:
+        res = subprocess.run(base_cmd, input=inc_line + probe, text=True, encoding="utf-8", errors="replace", capture_output=True)
+        if res.returncode != 0:
+            continue
+        try:
+            ast = json.loads(res.stdout)
+        except json.JSONDecodeError:
+            continue
+        _check_ast_for_header(
+            ast,
+            _norm_path(hp),
+            hp.relative_to(root).as_posix(),
+            root,
+            root_norm,
+            mingw_dirs,
+            win_names,
+            check_stdin_probes=(hrel, lineno),
+        )
+        return True
+    return False
+
+
+def _check_macros_via_clang_pp(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, mingw_dirs, void_aliases, scope_names, win_names):
+    """Expand every active macro via Clang -E -dD + -E -P and judge declaration/type macros in Clang's own AST."""
     macros = _collect_active_macros_via_clang_dd(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm)
     if not macros:
         return
     ordered = list(macros.items())
+    invs = []
     lines = [
         f'#include "{hp.resolve().as_posix()}"',
         "#undef IM_MEMORY",
@@ -621,6 +720,7 @@ def _check_macros_via_clang_pp(compiler, lang, std_flag, extra_flags, hp, inc_di
         else:
             args = ", ".join(f"__im_arg{i}__" for i in range(pcount))
             inv = f"{name}({args})"
+        invs.append(inv)
         lines.append(f"#ifdef {name}")
         lines.append(f"__IM_MSTART__ {idx}")
         lines.append(inv)
@@ -648,6 +748,16 @@ def _check_macros_via_clang_pp(compiler, lang, std_flag, extra_flags, hp, inc_di
         if not text:
             continue
         toks = check_parts._tokenize_c_text(lineno, text)
+        has_star = any(t == "*" for _, t in toks)
+        has_win = any(t.rsplit("::", 1)[-1] in win_names for _, t in toks)
+        if not (has_star or has_win):
+            continue
+        # Primary path: let Clang's own parser & semantic analyzer judge declaration- or type-shaped macros.
+        if _probe_macro_in_clang_ast(
+            compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, mingw_dirs, win_names, invs[idx], hrel, lineno
+        ):
+            continue
+        # Fallback for non-declaration expression fragments (e.g. casts).
         try:
             check_parts._check_untyped_void_tokens(hrel, toks, void_aliases, scope_names)
         except check_parts.PartsError as err:
@@ -702,11 +812,11 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
                 seen_names.add(dn)
                 all_decl_names.append(dn)
 
-    # 4. Active macro-expansion check using Clang -E -dD + -E -P with per-language AST scoped void aliases.
+    # 4. Active macro-expansion check using Clang -E -dD + -E -P + Clang AST probe for declaration/type macros.
     if hp.suffix.lower() == ".h":
-        _check_macros_via_clang_pp(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, c_void_aliases, c_scope_names, win_names)
+        _check_macros_via_clang_pp(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, mingw_dirs, c_void_aliases, c_scope_names, win_names)
     if check_cxx or hp.suffix.lower() != ".h":
-        _check_macros_via_clang_pp(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, cxx_void_aliases, cxx_scope_names, win_names)
+        _check_macros_via_clang_pp(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, mingw_dirs, cxx_void_aliases, cxx_scope_names, win_names)
 
     if return_decls:
         return total_decls, all_decl_names

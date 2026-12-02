@@ -4701,6 +4701,7 @@ class ExportedHeaderCheck(unittest.TestCase):
             hdr.write_text(
                 "#include <impossible/base.h>\n"
                 "#define IM_OK_FN_PTR(cb) void (*cb)(int)\n"
+                "#define IM_OK_WRAPPED_CB(cb) void ((*cb)(int))\n"
                 "#ifdef __cplusplus\n"
                 "namespace A { using Element = void; }\n"
                 "namespace B { using Element = int; namespace A { using Element = int; } }\n"
@@ -4771,6 +4772,8 @@ class ExportedHeaderCheck(unittest.TestCase):
                 ("macro_constexpr_global_scoped_void", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\n#define IM_BAD_CONSTEXPR constexpr ::A::Element *\n#endif\n", "include/impossible/edge.h:4:"),
                 ("macro_thread_local_scoped_void", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\n#define IM_BAD_TL thread_local ::A::Element *\n#endif\n", "include/impossible/edge.h:4:"),
                 ("macro_parenthesized_void_ptr", "#include <impossible/base.h>\n#define IM_FIELD(p) void (*p)\n", "include/impossible/edge.h:2:"),
+                ("macro_second_declarator_void_ptr", "#include <impossible/base.h>\n#define IM_FIELDS(cb, ctx) void (*cb)(int), *ctx\n", "include/impossible/edge.h:2:"),
+                ("macro_namespace_alias_void_ptr", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\nnamespace Alias = A;\n#define IM_CONTEXT_TYPE Alias::Element *\n#endif\n", "include/impossible/edge.h:5:"),
                 ("angle_include_shadowed_by_src", "#include <winerror.h>\nint im_ok(void);\n", "include/impossible/edge.h:1:"),
                 ("raw_noderef_attr", "#include <impossible/base.h>\n__attribute__((noderef)) void *im_raw1(void);\n", "include/impossible/edge.h:2:"),
                 ("raw_addrspace_attr", "#include <impossible/base.h>\n__attribute__((address_space(101))) void *im_raw2(void);\n", "include/impossible/edge.h:2:"),
