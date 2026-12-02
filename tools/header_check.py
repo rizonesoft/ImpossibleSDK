@@ -343,7 +343,7 @@ def _find_windows_type_token(type_str, win_names):
 def _advance_loc_obj(obj, loc_state):
     """Advance loc_state in Clang JSONNodeDumper order (spellingLoc then expansionLoc, or plain loc)."""
     if not isinstance(obj, dict) or not obj:
-        return loc_state["file"], loc_state["line"]
+        return loc_state["file"], loc_state["line"], loc_state["col"]
     if "spellingLoc" in obj or "expansionLoc" in obj:
         sp = obj.get("spellingLoc")
         if isinstance(sp, dict):
@@ -351,35 +351,42 @@ def _advance_loc_obj(obj, loc_state):
                 loc_state["file"] = sp["file"]
             if isinstance(sp.get("line"), int):
                 loc_state["line"] = sp["line"]
+            if isinstance(sp.get("col"), int):
+                loc_state["col"] = sp["col"]
         ex = obj.get("expansionLoc")
         if isinstance(ex, dict):
             if ex.get("file"):
                 loc_state["file"] = ex["file"]
             if isinstance(ex.get("line"), int):
                 loc_state["line"] = ex["line"]
-        return loc_state["file"], loc_state["line"]
+            if isinstance(ex.get("col"), int):
+                loc_state["col"] = ex["col"]
+        return loc_state["file"], loc_state["line"], loc_state["col"]
     if obj.get("file"):
         loc_state["file"] = obj["file"]
     if isinstance(obj.get("line"), int):
         loc_state["line"] = obj["line"]
-    return loc_state["file"], loc_state["line"]
+    if isinstance(obj.get("col"), int):
+        loc_state["col"] = obj["col"]
+    return loc_state["file"], loc_state["line"], loc_state["col"]
 
 
 def _resolve_node_loc(node, loc_state):
-    """Return (file, line, begin_line, end_line) for an AST node and advance loc_state in Clang dump order."""
+    """Return (file, line, col, begin_pos, end_pos) for an AST node and advance loc_state in Clang dump order."""
     # Clang JSONNodeDumper emits loc, then range.begin, then range.end, updating a single
     # (LastLocFilename, LastLocLine) cursor across every SourceLocation in dump order.
-    file_path, line = _advance_loc_obj(node.get("loc"), loc_state)
-    begin_line, end_line = line, line
+    file_path, line, col = _advance_loc_obj(node.get("loc"), loc_state)
+    begin_pos = (line, col)
+    end_pos = (line, col)
     rng = node.get("range")
     if isinstance(rng, dict):
-        _, b_ln = _advance_loc_obj(rng.get("begin"), loc_state)
-        _, e_ln = _advance_loc_obj(rng.get("end"), loc_state)
+        _, b_ln, b_col = _advance_loc_obj(rng.get("begin"), loc_state)
+        _, e_ln, e_col = _advance_loc_obj(rng.get("end"), loc_state)
         if b_ln:
-            begin_line = b_ln
+            begin_pos = (b_ln, b_col)
         if e_ln:
-            end_line = e_ln
-    return file_path, line, begin_line, end_line
+            end_pos = (e_ln, e_col)
+    return file_path, line, col, begin_pos, end_pos
 
 
 def _rel_if_in_repo(raw_file, norm_file, root, root_norm):
@@ -397,8 +404,9 @@ def _rel_if_in_repo(raw_file, norm_file, root, root_norm):
 
 def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mingw_dirs, win_names, *, check_stdin_probes=None):
     """Walk the Clang JSON AST in dump order and validate all repo declarations exposed by target_norm."""
-    loc_state = {"file": None, "line": 0}
+    loc_state = {"file": None, "line": 0, "col": 0}
     typedef_map = {}
+    typedef_positions = {}
     ns_id_to_scope = {}
     raw_ns_aliases = {}
     win_decl_ids = set()
@@ -410,7 +418,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     def collect(node, scope=()):
         if not isinstance(node, dict):
             return
-        raw_file, line, begin_line, end_line = _resolve_node_loc(node, loc_state)
+        raw_file, line, col, begin_pos, end_pos = _resolve_node_loc(node, loc_state)
         norm_file = _norm_path(raw_file) if raw_file and not raw_file.startswith("<") else None
         kind = node.get("kind", "")
         nid = node.get("id")
@@ -426,11 +434,6 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 win_decl_ids.add(nid)
             if name and kind in ("TypedefDecl", "TypeAliasDecl", "RecordDecl", "CXXRecordDecl", "EnumDecl"):
                 ast_win_names.add(name)
-        if kind in ("TypedefDecl", "TypeAliasDecl"):
-            tinfo = node.get("type") or {}
-            qt = tinfo.get("qualType", "")
-            if name and qt and name not in _BUILTIN_WORDS:
-                typedef_map[scope + (name,)] = (qt, scope)
 
         rel = None
         if check_stdin_probes is not None and raw_file == "<stdin>":
@@ -441,12 +444,20 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 rel_cache[norm_file] = _rel_if_in_repo(raw_file, norm_file, root, root_norm)
             rel = rel_cache[norm_file]
 
+        if kind in ("TypedefDecl", "TypeAliasDecl"):
+            tinfo = node.get("type") or {}
+            qt = tinfo.get("qualType", "")
+            if name and qt and name not in _BUILTIN_WORDS:
+                tkey = scope + (name,)
+                typedef_map[tkey] = (qt, scope)
+                typedef_positions[tkey] = (rel, (line, col))
+
         if kind in ("NamespaceDecl", "RecordDecl", "CXXRecordDecl") and name:
             child_scope = scope + (name,)
-            if rel is not None and begin_line and end_line and end_line >= begin_line:
+            if rel is not None and begin_pos[0] and end_pos[0] and end_pos >= begin_pos:
                 pub_child = tuple(s for s in child_scope if not s.startswith("<"))
                 if pub_child:
-                    scope_ranges.append((rel, begin_line, end_line, pub_child))
+                    scope_ranges.append((rel, begin_pos, end_pos, pub_child))
         elif kind in _FUNC_DECL_KINDS or kind == "CompoundStmt":
             child_scope = scope + (f"<{kind}:{nid or line}>",)
         else:
@@ -567,7 +578,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                     void_aliases.add(aq)
                     void_aliases.add("::" + aq)
 
-    scope_ctx = (typedef_map, ns_aliases, scope_ranges)
+    scope_ctx = (typedef_map, typedef_positions, ns_aliases, scope_ranges)
     count = sum(1 for _, _, _, _, rel, _ in target_decls if rel == target_rel)
     return count, decl_names, void_aliases, scope_names, scope_ctx
 
@@ -681,18 +692,47 @@ def _collect_active_macros_via_clang_dd(compiler, lang, std_flag, extra_flags, h
     return macros
 
 
-def _scope_for_line(hrel, lineno, scope_ranges):
-    """Return the deepest enclosing (namespace/record) scope tuple covering (hrel, lineno)."""
+def _scope_for_pos(hrel, pos, scope_ranges):
+    """Return the deepest enclosing (namespace/record) scope tuple covering (hrel, (line, col))."""
     best = ()
-    for srel, b_ln, e_ln, sc in scope_ranges:
-        if srel == hrel and b_ln <= lineno <= e_ln and len(sc) >= len(best):
+    for srel, b_pos, e_pos, sc in scope_ranges:
+        if srel == hrel and b_pos <= pos <= e_pos and len(sc) >= len(best):
             best = sc
     return best
 
 
-def _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names, scope_ctx=None):
+def _aliases_for_pos(base_void_aliases, hrel, pos, scope, typedef_map, typedef_positions, ns_aliases):
+    """Resolve active unqualified void aliases at (hrel, pos) in 'scope', ignoring aliases declared later in the same file."""
+    if not scope:
+        return base_void_aliases
+    # Filter typedef_map to declarations visible at (hrel, pos) (not declared after pos in the same file).
+    visible_td = {}
+    for k, v in typedef_map.items():
+        drel, dpos = typedef_positions.get(k, (None, (0, 0)))
+        if drel == hrel and dpos > pos:
+            continue
+        visible_td[k] = v
+    eff = set(base_void_aliases)
+    for key in visible_td:
+        if any(seg.startswith("<") for seg in key):
+            continue
+        leaf = key[-1]
+        hit = _lookup_scoped_alias(leaf, scope, visible_td, ns_aliases)
+        if hit is not None:
+            exp = _expand_type_aliases(hit[0], visible_td, hit[1], ns_aliases=ns_aliases)
+            toks = [t for t in _TYPE_TOK_RE.findall(exp) if t not in _QUAL_WORDS]
+            if toks == ["void"]:
+                eff.add(leaf)
+            else:
+                eff.discard(leaf)
+    return eff
+
+
+def _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names, scope_ctx=None, tok_cols=None):
     """Check type operands inside sizeof(...)/alignof(...)/[...] that Clang folds away from FieldDecl ASTs."""
-    typedef_map, ns_aliases, scope_ranges = scope_ctx if scope_ctx is not None else ({}, {}, ())
+    typedef_map, typedef_positions, ns_aliases, scope_ranges = (
+        scope_ctx if scope_ctx is not None else ({}, {}, {}, ())
+    )
     n = len(toks)
     i = 0
     while i < n:
@@ -709,9 +749,11 @@ def _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names, scope_ctx
             sub = toks[i + 2 : j - 1]
             eff_aliases = void_aliases
             if sub and scope_ranges:
-                sc = _scope_for_line(hrel, sub[0][0], scope_ranges)
+                col = tok_cols[i + 2] if tok_cols is not None else 1
+                pos = (sub[0][0], col)
+                sc = _scope_for_pos(hrel, pos, scope_ranges)
                 if sc:
-                    eff_aliases = _aliases_for_scope(void_aliases, sc, typedef_map, ns_aliases)
+                    eff_aliases = _aliases_for_pos(void_aliases, hrel, pos, sc, typedef_map, typedef_positions, ns_aliases)
             try:
                 check_parts._check_untyped_void_tokens(hrel, sub, eff_aliases, scope_names)
             except check_parts.PartsError as err:
@@ -730,9 +772,11 @@ def _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names, scope_ctx
             sub = toks[i + 1 : j - 1]
             eff_aliases = void_aliases
             if sub and scope_ranges:
-                sc = _scope_for_line(hrel, sub[0][0], scope_ranges)
+                col = tok_cols[i + 1] if tok_cols is not None else 1
+                pos = (sub[0][0], col)
+                sc = _scope_for_pos(hrel, pos, scope_ranges)
                 if sc:
-                    eff_aliases = _aliases_for_scope(void_aliases, sc, typedef_map, ns_aliases)
+                    eff_aliases = _aliases_for_pos(void_aliases, hrel, pos, sc, typedef_map, typedef_positions, ns_aliases)
             try:
                 check_parts._check_untyped_void_tokens(hrel, sub, eff_aliases, scope_names)
             except check_parts.PartsError as err:
@@ -859,25 +903,17 @@ def _check_macros_via_clang_pp(compiler, lang, std_flag, extra_flags, hp, inc_di
                 raise HeaderCheckError(f"{hrel}:{tline}: macro exposes Windows/COM type {leaf!r}")
 
 
-def _aliases_for_scope(base_void_aliases, scope, typedef_map, ns_aliases):
-    """Augment void_aliases with any unqualified alias visible in 'scope' whose resolved type is 'void'."""
-    if not scope:
-        return base_void_aliases
-    eff = set(base_void_aliases)
-    for key, (qt, tscope) in typedef_map.items():
-        if any(seg.startswith("<") for seg in key):
+def _tokenize_with_cols(lineno, text):
+    """Tokenize a source line into ([(lineno, tok), ...], [col, ...]) with 1-based columns."""
+    toks = []
+    cols = []
+    for m in check_parts._C_TOKEN_RE.finditer(text):
+        tok = m.group(0)
+        if tok[0] in ('"', "'"):
             continue
-        leaf = key[-1]
-        # Only add 'leaf' if looking up 'leaf' from 'scope' actually resolves to this void alias (respects shadowing).
-        hit = _lookup_scoped_alias(leaf, scope, typedef_map, ns_aliases)
-        if hit is not None:
-            exp = _expand_type_aliases(hit[0], typedef_map, hit[1], ns_aliases=ns_aliases)
-            toks = [t for t in _TYPE_TOK_RE.findall(exp) if t not in _QUAL_WORDS]
-            if toks == ["void"]:
-                eff.add(leaf)
-            else:
-                eff.discard(leaf)
-    return eff
+        toks.append((lineno, tok))
+        cols.append(m.start() + 1)
+    return toks, cols
 
 
 def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, void_aliases, scope_names, scope_ctx):
@@ -910,10 +946,13 @@ def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_
             cur_rel = None if fstr.startswith("<") else _rel_if_in_repo(fstr, _norm_path(fstr), root, root_norm)
             continue
         if cur_rel is not None and raw_ln.strip() and not raw_ln.lstrip().startswith("#"):
-            by_file.setdefault(cur_rel, []).extend(check_parts._tokenize_c_text(cur_line, raw_ln))
+            ltoks, lcols = _tokenize_with_cols(cur_line, raw_ln)
+            entry = by_file.setdefault(cur_rel, ([], []))
+            entry[0].extend(ltoks)
+            entry[1].extend(lcols)
         cur_line += 1
-    for hrel, all_toks in by_file.items():
-        _check_macro_expr_subtokens(hrel, all_toks, void_aliases, scope_names, scope_ctx)
+    for hrel, (all_toks, all_cols) in by_file.items():
+        _check_macro_expr_subtokens(hrel, all_toks, void_aliases, scope_names, scope_ctx, all_cols)
 
 
 def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return_decls=False):
@@ -937,10 +976,10 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     seen_names = set()
     c_void_aliases = {"void"}
     c_scope_names = set()
-    c_scope_ctx = ({}, {}, {})
+    c_scope_ctx = ({}, {}, {}, ())
     cxx_void_aliases = {"void"}
     cxx_scope_names = set()
-    cxx_scope_ctx = ({}, {}, {})
+    cxx_scope_ctx = ({}, {}, {}, ())
 
     # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h headers.
     if hp.suffix.lower() == ".h":
