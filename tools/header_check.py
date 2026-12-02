@@ -940,6 +940,8 @@ def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp)
     typedef_positions = {}
     ns_id_to_scope = {}
     raw_ns_aliases = {}
+    record_bases = {}
+    using_directives = {}
     scope_ranges = []
 
     def walk(node, scope=()):
@@ -955,6 +957,10 @@ def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp)
             aliased = node.get("aliasedNamespace")
             if isinstance(aliased, dict) and aliased.get("id"):
                 raw_ns_aliases[scope + (name,)] = aliased["id"]
+        if kind == "UsingDirectiveDecl":
+            nom = node.get("nominatedNamespace")
+            if isinstance(nom, dict) and nom.get("id"):
+                using_directives.setdefault(scope, []).append(((line, col), nom["id"]))
         if kind in ("TypedefDecl", "TypeAliasDecl"):
             tinfo = node.get("type") or {}
             # Use Clang's point-of-declaration desugaredQualType so later shadowing in the same scope never alters it.
@@ -965,6 +971,13 @@ def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp)
                 typedef_positions[tkey] = ("<pp>", (line, col))
         if kind in ("NamespaceDecl", "RecordDecl", "CXXRecordDecl") and name:
             child_scope = scope + (name,)
+            if kind == "CXXRecordDecl":
+                for base in node.get("bases", ()):
+                    if isinstance(base, dict) and isinstance(base.get("type"), dict):
+                        bqt = base["type"].get("desugaredQualType") or base["type"].get("qualType", "")
+                        bparts = tuple(p for p in re.sub(r"\b(?:struct|class|const|volatile)\b", "", bqt).strip().split("::") if p)
+                        if bparts:
+                            record_bases.setdefault(child_scope, []).append((bparts, scope))
             if raw_file == "<stdin>" and begin_pos[0] and end_pos[0] and end_pos >= begin_pos:
                 scope_ranges.append(("<pp>", begin_pos, end_pos, child_scope))
         elif kind in _FUNC_DECL_KINDS or kind == "CompoundStmt":
@@ -978,11 +991,55 @@ def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp)
 
     walk(ast_root)
     ns_aliases = {k: ns_id_to_scope[tid] for k, tid in raw_ns_aliases.items() if tid in ns_id_to_scope}
-    return typedef_map, ns_aliases, scope_ranges
+    resolved_using = {
+        sc: [(dpos, ns_id_to_scope[tid]) for dpos, tid in items if tid in ns_id_to_scope]
+        for sc, items in using_directives.items()
+    }
+    return typedef_map, ns_aliases, scope_ranges, record_bases, resolved_using
 
 
-def _aliases_for_pp_pos(base_void_aliases, pos, scope, pp_typedef_map, ns_aliases):
+def _lookup_with_inheritance(leaf, scope, pos, visible_td, ns_aliases, record_bases, using_directives):
+    """Look up an unqualified alias in 'scope', walking enclosing scopes, base classes, and visible using-directives."""
+    def search_bases(rec_scope, visited):
+        if rec_scope in visited:
+            return None
+        visited.add(rec_scope)
+        val = visible_td.get(rec_scope + (leaf,))
+        if val is not None:
+            return val
+        for bparts, bctx in record_bases.get(rec_scope, ()):
+            resolved = _resolve_ns_prefix(bparts, bctx, ns_aliases)
+            for j in range(len(bctx), -1, -1):
+                cand = bctx[:j] + resolved
+                hit = search_bases(cand, visited)
+                if hit is not None:
+                    return hit
+            hit = search_bases(resolved, visited)
+            if hit is not None:
+                return hit
+        return None
+
+    for i in range(len(scope), -1, -1):
+        cur = scope[:i]
+        val = visible_td.get(cur + (leaf,))
+        if val is not None:
+            return val
+        if cur in record_bases:
+            hit = search_bases(cur, set())
+            if hit is not None:
+                return hit
+        for dpos, target_ns in using_directives.get(cur, ()):
+            if dpos <= pos:
+                val = visible_td.get(target_ns + (leaf,))
+                if val is not None:
+                    return val
+    return None
+
+
+def _aliases_for_pp_pos(base_void_aliases, pos, scope, pp_typedef_map, ns_aliases, record_bases=None, using_directives=None):
     """Resolve active unqualified void aliases at linear TU position 'pos' in 'scope' (exact TU ordering)."""
+    record_bases = record_bases or {}
+    using_directives = using_directives or {}
     # Build visible typedef map using only definitions with dpos <= pos in the single linear preprocessed TU.
     visible_td = {}
     for k, defs in pp_typedef_map.items():
@@ -993,10 +1050,10 @@ def _aliases_for_pp_pos(base_void_aliases, pos, scope, pp_typedef_map, ns_aliase
         if latest is not None:
             visible_td[k] = latest
     eff = set(base_void_aliases)
-    # Re-evaluate every visible leaf name in 'scope' (including function/block scopes).
+    # Re-evaluate every visible leaf name in 'scope' (including inherited bases, using-directives, and function/block scopes).
     seen_leaves = {k[-1] for k in visible_td}
     for leaf in seen_leaves:
-        hit = _lookup_scoped_alias(leaf, scope, visible_td, ns_aliases)
+        hit = _lookup_with_inheritance(leaf, scope, pos, visible_td, ns_aliases, record_bases, using_directives)
         if hit is not None:
             exp = _expand_type_aliases(hit[0], visible_td, hit[1], ns_aliases=ns_aliases)
             toks = [t for t in _TYPE_TOK_RE.findall(exp) if t not in _QUAL_WORDS]
@@ -1228,7 +1285,7 @@ def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_
         return any(b_pos <= tok_pos <= e_pos for b_pos, e_pos in clang_verified_spans)
 
     clean_pp = "\n".join(clean_lines) + "\n"
-    pp_typedef_map, pp_ns_aliases, pp_scope_ranges = _collect_clean_pp_scope_ctx(
+    pp_typedef_map, pp_ns_aliases, pp_scope_ranges, pp_record_bases, pp_using_dirs = _collect_clean_pp_scope_ctx(
         compiler, lang, std_flag, extra_flags, clean_pp
     )
 
@@ -1276,7 +1333,9 @@ def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_
         pp_ln = repo_toks[first_idx][0]
         pos = (pp_ln, repo_cols[first_idx])
         sc = _scope_for_pos("<pp>", pos, pp_scope_ranges)
-        eff_aliases = _aliases_for_pp_pos(void_aliases, pos, sc, pp_typedef_map, pp_ns_aliases)
+        eff_aliases = _aliases_for_pp_pos(
+            void_aliases, pos, sc, pp_typedef_map, pp_ns_aliases, pp_record_bases, pp_using_dirs
+        )
         orig_rel, orig_line = pp_line_to_orig.get(pp_ln, (hp.relative_to(root).as_posix(), 1))
         orig_sub = [(pp_line_to_orig.get(ln, (orig_rel, orig_line))[1], t) for ln, t in sub]
         try:
