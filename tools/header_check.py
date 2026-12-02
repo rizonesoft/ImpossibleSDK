@@ -533,9 +533,15 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         check_type_info(tinfo, rel, line, name, scope)
         check_referenced_win_ids(node, rel, line, name, scope)
 
-    # Collect all typedef/using aliases whose Clang-expanded type is 'void' and all declared namespace/record scope names.
+    # Collect all typedef/using aliases whose Clang-expanded type is 'void' and all declared namespace/record scope names,
+    # plus per-(rel, line) enclosing scopes so Clang-folded sizeof/alignof/[...] operands resolve namespace-local aliases.
     void_aliases = {"void"}
     scope_names = set()
+    line_scopes = {}
+    for _, _, line, _, rel, scope in target_decls:
+        pub_scope = tuple(s for s in scope if not s.startswith("<"))
+        if pub_scope:
+            line_scopes[(rel, line)] = pub_scope
     for alias_key in ns_aliases:
         for seg in alias_key:
             scope_names.add(seg)
@@ -556,8 +562,10 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                     void_aliases.add(aq)
                     void_aliases.add("::" + aq)
 
+    # Build a helper dict of scoped aliases for line-aware operand checking.
+    scope_ctx = (typedef_map, ns_aliases, line_scopes)
     count = sum(1 for _, _, _, _, rel, _ in target_decls if rel == target_rel)
-    return count, decl_names, void_aliases, scope_names
+    return count, decl_names, void_aliases, scope_names, scope_ctx
 
 
 def _extract_clang_error_loc(stderr, root, fallback_rel):
@@ -631,6 +639,9 @@ def _collect_active_macros_via_clang_dd(compiler, lang, std_flag, extra_flags, h
         "-",
     ]
     res = subprocess.run(cmd, input=wrapper, text=True, encoding="utf-8", errors="replace", capture_output=True)
+    if res.returncode != 0:
+        err_rel, err_line, msg = _extract_clang_error_loc(res.stderr, root, hp.relative_to(root).as_posix())
+        raise HeaderCheckError(f"{err_rel}:{err_line}: failed {lang} macro discovery (rc={res.returncode}): {msg}")
     macros = {}
     cur_rel = None
     cur_line = 0
@@ -822,7 +833,28 @@ def _check_macros_via_clang_pp(compiler, lang, std_flag, extra_flags, hp, inc_di
                 raise HeaderCheckError(f"{hrel}:{tline}: macro exposes Windows/COM type {leaf!r}")
 
 
-def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, void_aliases, scope_names):
+def _aliases_for_scope(base_void_aliases, scope, typedef_map, ns_aliases):
+    """Augment void_aliases with any unqualified alias visible in 'scope' whose resolved type is 'void'."""
+    if not scope:
+        return base_void_aliases
+    eff = set(base_void_aliases)
+    for key, (qt, tscope) in typedef_map.items():
+        if any(seg.startswith("<") for seg in key):
+            continue
+        leaf = key[-1]
+        # Only add 'leaf' if looking up 'leaf' from 'scope' actually resolves to this void alias (respects shadowing).
+        hit = _lookup_scoped_alias(leaf, scope, typedef_map, ns_aliases)
+        if hit is not None:
+            exp = _expand_type_aliases(hit[0], typedef_map, hit[1], ns_aliases=ns_aliases)
+            toks = [t for t in _TYPE_TOK_RE.findall(exp) if t not in _QUAL_WORDS]
+            if toks == ["void"]:
+                eff.add(leaf)
+            else:
+                eff.discard(leaf)
+    return eff
+
+
+def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, void_aliases, scope_names, scope_ctx):
     """Check Clang-folded type operands (sizeof/alignof/[...]) in ordinary declarations via Clang -E output."""
     wrapper = f'#include "{hp.resolve().as_posix()}"\n'
     cmd = [
@@ -838,7 +870,11 @@ def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_
         "-",
     ]
     res = subprocess.run(cmd, input=wrapper, text=True, encoding="utf-8", errors="replace", capture_output=True)
-    by_file = {}
+    if res.returncode != 0:
+        err_rel, err_line, msg = _extract_clang_error_loc(res.stderr, root, hp.relative_to(root).as_posix())
+        raise HeaderCheckError(f"{err_rel}:{err_line}: failed {lang} header preprocess (rc={res.returncode}): {msg}")
+    typedef_map, ns_aliases, line_scopes = scope_ctx
+    by_file_line = {}
     cur_rel = None
     cur_line = 0
     for raw_ln in res.stdout.splitlines():
@@ -849,10 +885,17 @@ def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_
             cur_rel = None if fstr.startswith("<") else _rel_if_in_repo(fstr, _norm_path(fstr), root, root_norm)
             continue
         if cur_rel is not None and raw_ln.strip() and not raw_ln.lstrip().startswith("#"):
-            by_file.setdefault(cur_rel, []).extend(check_parts._tokenize_c_text(cur_line, raw_ln))
+            by_file_line.setdefault(cur_rel, []).append((cur_line, check_parts._tokenize_c_text(cur_line, raw_ln)))
         cur_line += 1
-    for hrel, toks in by_file.items():
-        _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names)
+    for hrel, line_entries in by_file_line.items():
+        all_toks = []
+        for lineno, ltoks in line_entries:
+            all_toks.extend(ltoks)
+            scope = line_scopes.get((hrel, lineno), ())
+            if scope:
+                eff_aliases = _aliases_for_scope(void_aliases, scope, typedef_map, ns_aliases)
+                _check_macro_expr_subtokens(hrel, ltoks, eff_aliases, scope_names)
+        _check_macro_expr_subtokens(hrel, all_toks, void_aliases, scope_names)
 
 
 def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return_decls=False):
@@ -876,13 +919,15 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     seen_names = set()
     c_void_aliases = {"void"}
     c_scope_names = set()
+    c_scope_ctx = ({}, {}, {})
     cxx_void_aliases = {"void"}
     cxx_scope_names = set()
+    cxx_scope_ctx = ({}, {}, {})
 
     # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h headers.
     if hp.suffix.lower() == ".h":
         ast_c = _run_clang_ast(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, rel)
-        cnt, names, c_void_aliases, c_scope_names = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+        cnt, names, c_void_aliases, c_scope_names, c_scope_ctx = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         total_decls += cnt
         for dn in names:
             if dn not in seen_names:
@@ -892,7 +937,7 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     # 3. C++23 AST check for shared .h, .hpp, .hh, .hxx, and extensionless headers.
     if check_cxx or hp.suffix.lower() != ".h":
         ast_cxx = _run_clang_ast(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, rel)
-        cnt, names, cxx_void_aliases, cxx_scope_names = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+        cnt, names, cxx_void_aliases, cxx_scope_names, cxx_scope_ctx = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         total_decls += cnt
         for dn in names:
             if dn not in seen_names:
@@ -902,10 +947,10 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     # 4. Active macro-expansion check + Clang-folded expression operand check (sizeof/alignof/[...]).
     if hp.suffix.lower() == ".h":
         _check_macros_via_clang_pp(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, mingw_dirs, c_void_aliases, c_scope_names, win_names)
-        _check_header_expr_subtokens(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, c_void_aliases, c_scope_names)
+        _check_header_expr_subtokens(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, c_void_aliases, c_scope_names, c_scope_ctx)
     if check_cxx or hp.suffix.lower() != ".h":
         _check_macros_via_clang_pp(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, mingw_dirs, cxx_void_aliases, cxx_scope_names, win_names)
-        _check_header_expr_subtokens(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, cxx_void_aliases, cxx_scope_names)
+        _check_header_expr_subtokens(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, cxx_void_aliases, cxx_scope_names, cxx_scope_ctx)
 
     if return_decls:
         return total_decls, all_decl_names
