@@ -640,7 +640,8 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         label_counts[base_label] = occ
         label = base_label if occ == 1 else f"{base_label}#{occ}"
         loc_obj = node.get("loc") or (node.get("range") or {}).get("begin") or {}
-        is_macro = bool(loc_obj.get("expansionLoc") or loc_obj.get("spellingLoc"))
+        spl_off = (loc_obj.get("spellingLoc") or loc_obj).get("offset")
+        exp_off = (loc_obj.get("expansionLoc") or loc_obj).get("offset")
         canon_kind = "RecordDecl" if kind == "CXXRecordDecl" else kind
         if kind in _FUNC_DECL_KINDS:
             param_types = tuple(
@@ -654,7 +655,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         else:
             sig_info = ""
         decl_names.append(label)
-        decl_meta.append((canon_kind, qual_name, loc_tag, sig_info, is_macro))
+        decl_meta.append((canon_kind, qual_name, loc_tag, sig_info, spl_off, exp_off))
 
     for kind, name, line, node, rel, scope, ns_scope in target_decls:
         pub_scope = tuple(s for s in scope if not s.startswith("<"))
@@ -1528,9 +1529,7 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
 
     cc, cxx = _pinned_compilers()
     mingw_dirs = _mingw_include_dirs()
-    total_decls = 0
     all_decl_names = []
-    seen_names = set()
     c_void_aliases = {"void"}
     c_scope_names = set()
     c_scope_ctx = ({}, {}, {}, ())
@@ -1577,24 +1576,14 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
             i += 1
         return "".join(out)
 
-    def _canon_merge_type(qt, *, strip_nested_noexcept=False):
-        if not qt:
-            return ""
-        s = _strip_exception_specs(qt, top_level_only=not strip_nested_noexcept)
-        s = re.sub(r"\(\s*void\s*\)", "()", s)
-        s = re.sub(r"\b(?:struct|union|enum)\s+", "", s)
-        s = re.sub(r"\b_Bool\b", "bool", s)
-        s = re.sub(r"\s*\b(?:restrict|__restrict|__restrict__|_Nonnull|_Nullable|_Null_unspecified)\b", "", s)
-        return re.sub(r"\s+", " ", s).strip()
-
     def _merge_decl_keys(meta):
         # Returns (exact_key, relaxed_key, token_key) for order-independent three-pass C/C++ matching.
-        # For functions, builds overload identity from Clang's per-ParmVarDecl desugaredQualType tuple
-        # (so C23 typeof(...) / C++23 decltype(...), (void) vs (), and trailing noexcept match directly,
-        # while nested noexcept in callback parameters and distinct overload parameter types stay distinct).
-        # Pass 2 relaxes nested noexcept only for entries unmatched in both languages; Pass 3 matches
-        # remaining non-macro declarations occupying the exact same source (line, col) token.
-        canon_kind, qname, loc_tag, sig_info, is_macro = meta
+        # Pass 1 matches exact canonical desugared parameter signatures (preserving nested noexcept in
+        # callback parameter types and distinct C++ overloads). Pass 2 relaxes nested noexcept only for
+        # entries still unmatched in both languages. Pass 3 matches remaining unmatched C/C++ pairs that
+        # originate from the exact same source byte offset (spellingLoc.offset, expansionLoc.offset),
+        # covering both non-macro declarations and shared declaration macros regardless of C/C++ type spelling.
+        canon_kind, qname, loc_tag, sig_info, spl_off, exp_off = meta
         def _canon_param(pt, *, strip_nested_noexcept=False):
             if not pt:
                 return ""
@@ -1616,7 +1605,7 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
         else:
             exact_sig = _canon_param(sig_info, strip_nested_noexcept=False)
             relaxed_sig = _canon_param(sig_info, strip_nested_noexcept=True)
-        token_key = None if is_macro else (canon_kind, qname, loc_tag)
+        token_key = (canon_kind, qname, loc_tag, spl_off, exp_off) if (spl_off is not None and exp_off is not None) else None
         return (
             (canon_kind, qname, loc_tag, exact_sig),
             (canon_kind, qname, loc_tag, relaxed_sig),
@@ -1643,8 +1632,7 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
             if not (is_dual_inc and "failed c header parse:" in str(err)):
                 raise
         if c_parsed:
-            cnt, names, c_void_aliases, c_scope_names, c_scope_ctx, c_meta = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
-            total_decls += cnt
+            _cnt, names, c_void_aliases, c_scope_names, c_scope_ctx, c_meta = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
             for dn, meta in zip(names, c_meta):
                 c_entries.append(_merge_decl_keys(meta))
                 all_decl_names.append(dn)
@@ -1652,8 +1640,7 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     # 3. C++23 AST check for shared .h, .hpp, .hh, .hxx, .inl, .inc, and extensionless headers.
     if check_cxx or not is_c_header:
         ast_cxx = _run_clang_ast(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, rel)
-        cnt, names, cxx_void_aliases, cxx_scope_names, cxx_scope_ctx, cxx_meta = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
-        total_decls += cnt
+        _cnt, names, cxx_void_aliases, cxx_scope_names, cxx_scope_ctx, cxx_meta = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         cxx_keys = [_merge_decl_keys(meta) for meta in cxx_meta]
         cxx_matched = [False] * len(names)
         c_used = [False] * len(c_entries)

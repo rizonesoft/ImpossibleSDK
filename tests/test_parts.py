@@ -4777,7 +4777,7 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "#define IM_RESTRICT restrict\n"
                 "#define IM_TYPEOF(x) typeof(x)\n"
                 "#endif\n"
-                "#define IM_DECL_RESIZE void im_macro_resize(IM_TYPEOF(sizeof(0)) bytes);\n"
+                "#define IM_DECL_RESIZE void im_macro_resize(IM_TYPEOF(sizeof(0)) bytes); void im_macro_resize_ptr(IM_TYPEOF(sizeof(0)) *bytes);\n"
                 "IM_SHARED_READ\n"
                 "IM_VISIT\n"
                 "int im_zero_arg(void) IM_NOEXCEPT;\n"
@@ -4802,6 +4802,8 @@ class ExportedHeaderCheck(unittest.TestCase):
             self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_resize::bytes@22:")]), 1, sm_rows)
             self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_macro_resize@23:")]), 1, sm_rows)
             self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_macro_resize::bytes@23:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_macro_resize_ptr@23:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_macro_resize_ptr::bytes@23:")]), 1, sm_rows)
             cmp_params = [d for d in enames if d.startswith("ParmVarDecl:im_compare::<unnamed>@4:")]
             self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
