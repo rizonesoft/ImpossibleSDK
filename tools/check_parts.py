@@ -830,10 +830,20 @@ def exported_headers(root, manifest_path=None):
         seen.add(rp)
         out.append((rp, list(inc_dirs), owner))
 
+    def _is_dir_header(p, allow_extensionless=False):
+        if not p.is_file():
+            return False
+        suf = p.suffix.lower()
+        if suf in (".h", ".hpp", ".hh", ".hxx"):
+            return True
+        if allow_extensionless and suf == "" and not p.name.startswith(".") and p.name.upper() not in ("README", "LICENSE", "NOTICE", "MAKEFILE"):
+            return True
+        return False
+
     inc_dir = root / "include"
     if inc_dir.is_dir():
         for p in sorted(inc_dir.rglob("*")):
-            if p.is_file() and p.suffix.lower() in (".h", ".hpp", ".hh", ".hxx"):
+            if _is_dir_header(p, allow_extensionless=True):
                 add_header(p, [inc_dir], "base")
 
     if mp.is_file():
@@ -863,8 +873,9 @@ def exported_headers(root, manifest_path=None):
                 if ex.is_file():
                     add_header(ex, inc_dirs, name)
                 elif ex.is_dir():
+                    allow_extless = info["exports"] is not None
                     for p in sorted(ex.rglob("*")):
-                        if p.is_file() and p.suffix.lower() in (".h", ".hpp", ".hh", ".hxx"):
+                        if _is_dir_header(p, allow_extensionless=allow_extless):
                             add_header(p, inc_dirs, name)
     else:
         for folder in (root / "ui", root / "parts"):
@@ -896,14 +907,26 @@ _USING_VOID_RE = re.compile(
 )
 
 
+_DEFINE_OBJ_ALIAS_RE = re.compile(
+    r"^(?:#|%:)\s*define\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:(?:const|volatile|restrict|_Atomic)\s+)*([A-Za-z_][A-Za-z0-9_]*)\s*$"
+)
+
+
 def _collect_void_alias_pairs(lines):
-    """Extract (src, dst) typedef/using alias pairs across logical lines (including multiline declarations)."""
-    body = " ".join(
-        s for _, line in lines
-        for s in (line.lstrip(),)
-        if s and not s.startswith("#") and not s.startswith("%:")
-    )
+    """Extract (src, dst) typedef/using/#define alias pairs across logical lines (including multiline declarations)."""
     pairs = []
+    non_dir = []
+    for _, line in lines:
+        s = line.lstrip()
+        if not s:
+            continue
+        if s.startswith("#") or s.startswith("%:"):
+            dm = _DEFINE_OBJ_ALIAS_RE.match(s)
+            if dm:
+                pairs.append((dm.group(2), dm.group(1)))
+            continue
+        non_dir.append(s)
+    body = " ".join(non_dir)
     for m in _TYPEDEF_VOID_RE.finditer(body):
         pairs.append((m.group(1), m.group(2)))
     for m in _USING_VOID_RE.finditer(body):

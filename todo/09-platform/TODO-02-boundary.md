@@ -320,12 +320,12 @@ A header check fails when a header a shipping target exports declares a Windows 
 1. Write `tools/header_check.py` on the pinned clang's AST. Done when: it lists every declaration in an exported header.
 2. Find the exported directories from `parts.json`. Done when: `include/impossible/` and every part's exported include directory are covered.
 
-- [ ] Write `tools/header_check.py` that reads the AST of each exported header with the pinned clang and fails on a Windows type (`HWND`, `HANDLE`, `HCURSOR`, `IUnknown *`, any type from a Windows header) in a function, a struct field or a callback argument. Done when: a table of 30 declarations is judged right and each diagnostic names its header and line. Cheaper substitute: a regex over type names.
-- [ ] Fail on an unmarked `void *` anywhere in an exported header, and accept a `struct im_*` pointer that is only forward-declared. Done when: both cases are judged right in `tests/test_parts.py`. Cheaper substitute: allowing `void *` in structs.
-- [ ] Take the exported directories from `parts.json` (`include/impossible/`, `ui/`, every `parts/*/` that lists `exports`). Done when: a new part's header is checked with no change to the tool. Cheaper substitute: a fixed list.
-- [ ] Exempt the `cxx` part's libc++ headers, which follow the standard and are covered by §9. Done when: they pass and a `<windows.h>` include in them still fails §9. Cheaper substitute: exempting the folder from both checks.
-- [ ] Run it as part of `python3 tools/build.py`. Done when: a shipping target fails when a header is unmarked. Cheaper substitute: running it only in CI.
-- [ ] Commit: `tools: the exported-header check`
+- [x] Write `tools/header_check.py` that reads the AST of each exported header with the pinned clang and fails on a Windows type (`HWND`, `HANDLE`, `HCURSOR`, `IUnknown *`, any type from a Windows header) in a function, a struct field or a callback argument. Done when: a table of 30 declarations is judged right and each diagnostic names its header and line. Cheaper substitute: a regex over type names.
+- [x] Fail on an unmarked `void *` anywhere in an exported header, and accept a `struct im_*` pointer that is only forward-declared. Done when: both cases are judged right in `tests/test_parts.py`. Cheaper substitute: allowing `void *` in structs.
+- [x] Take the exported directories from `parts.json` (`include/impossible/`, `ui/`, every `parts/*/` that lists `exports`). Done when: a new part's header is checked with no change to the tool. Cheaper substitute: a fixed list.
+- [x] Exempt the `cxx` part's libc++ headers, which follow the standard and are covered by §9. Done when: they pass and a `<windows.h>` include in them still fails §9. Cheaper substitute: exempting the folder from both checks.
+- [x] Run it as part of `python3 tools/build.py`. Done when: a shipping target fails when a header is unmarked. Cheaper substitute: running it only in CI.
+- [x] Commit: `tools: the exported-header check`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and a header with an `HWND` field fails with the header named.
 

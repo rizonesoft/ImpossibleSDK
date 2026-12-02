@@ -18,11 +18,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def build(source, out, test=True, definitions=None, check_headers=None):
     """Configure, build and test one source folder with the pinned toolchain."""
-    is_sdk = Path(source).resolve() == ROOT.resolve()
+    src_path = Path(source).resolve()
+    is_sdk = src_path == ROOT.resolve()
+    is_sdk_tree = is_sdk or (
+        (src_path / "parts.json").is_file()
+        and (src_path / "abi/tiers.json").is_file()
+        and (src_path / "include/impossible/base.h").is_file()
+    )
     boot_flags = ["--no-checkout"] if not is_sdk else []
     subprocess.run([sys.executable, str(ROOT / "tools/bootstrap.py"), *boot_flags], check=True)
     subprocess.run([sys.executable, str(ROOT / "tools/bootstrap.py"), "--check", *boot_flags], check=True)
-    if is_sdk if check_headers is None else check_headers:
+    if is_sdk_tree if check_headers is None else check_headers:
         subprocess.run([sys.executable, str(ROOT / "tools/header_check.py"), "--root", str(source)], check=True)
     part = {p["name"]: p for p in bootstrap.components()}
     src_part = {p["name"]: p for p in bootstrap.sources()}

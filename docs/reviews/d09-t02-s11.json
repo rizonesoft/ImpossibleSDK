@@ -1,0 +1,127 @@
+## Round 1: none
+
+- Writer: agy
+- Run: 2026-12-02T03:22:31Z
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Skipped: astra (incomplete: no final round verdict line)
+- Lines: 41
+- Digest: 1c370418940208e9
+
+**P1. The exported-header check passes public declarations that violate §11.** At `2432bbe`, `python3 -B tools/header_check.py --list` passed all 45 discovered headers. The list included `ui/host.h` and `parts/cxx/libc/im_libc.h` and excluded the two requested libc++ locations. On the normal SDK build path, `tools/build.py` runs the checker with `check=True` before CMake. The failures below are in what that check accepts, rejects, or reports. I ran the checker and pinned-Clang probes in WSL. I did not run a native Windows build or the full build suite.
+
+### Boundary failures
+
+1. **P1: Windows type detection loses both forward declarations and transitive type provenance.** **Path:** An SDK author forward-declares a Windows record to avoid including Windows headers, or exposes a type made available by a freestanding include. **Evidence:** `ran` the pinned Clang `-Xclang -ast-dump=json` and passed its output to `_check_ast_for_header`. It accepted `struct tagRECT; void im_bounds(struct tagRECT *r);`, a local `DWORD_PTR` typedef and return, and a C++ header containing `#include <stdint.h>` followed by `_locale_t im_get(void);`. The pin defines those types in `windef.h:73`, `basetsd.h:191`, and `corecrt.h:506`. The name inventory covers selected names and patterns. The provenance walk only checks `decl` and `ownedTagDecl`, which misses the function return in the last probe. [Name inventory](/home/derickpayne/impossible/SDK/tools/header_check.py:103) · [Provenance walk](/home/derickpayne/impossible/SDK/tools/header_check.py:290)
+
+2. **P1: The checker parses different preprocessor branches from the shipping build.** **Path:** A shared header declares a Windows-specific overload or public function under `#ifdef UNICODE`, or a C23 declaration under a language-version guard. The shipping C configuration enables `UNICODE` and C23. **Evidence:** `ran` the pinned AST probe on `void *im_get();` guarded by `UNICODE`. The checker accepted it and counted zero declarations. Neither wrapper supplies the shipping definitions, and the C11 wrapper cannot see a C23-only branch. The C11 compatibility check is useful, but the shipping configuration also needs coverage. [Shipping configuration](/home/derickpayne/impossible/SDK/cmake/ImpossibleSDK.cmake:85) · [Checker flags](/home/derickpayne/impossible/SDK/tools/header_check.py:341)
+
+3. **P1: C++ conversions and template defaults can expose unmarked pointers.** **Path:** A public C++ wrapper provides a conversion operator or defaults a template argument to a pointer type. **Evidence:** `ran` pinned C++23 AST probes for `struct im_obj { operator void *() const; };` and `template<class T = void *> struct im_box {};`. Both passed. The declaration allowlist omits `CXXConversionDecl` and template type parameters. [Declaration selection](/home/derickpayne/impossible/SDK/tools/header_check.py:40)
+
+4. **P1: Alias resolution ignores C++ scope and can reverse the verdict.** **Path:** Two namespaces use the same short alias name in a public C++ header. **Evidence:** `ran` a pinned C++23 probe declaring `a::V` as `void`, then `b::V` as `int`, then `a::V *im_get();`. It passed. Swapping the two alias definitions made the checker reject the valid `int *` return. The last alias named `V` overwrites the first in the translation-unit-wide dictionary. [Alias collection](/home/derickpayne/impossible/SDK/tools/header_check.py:274) · [Type expansion](/home/derickpayne/impossible/SDK/tools/header_check.py:315)
+
+5. **P1: A public header can re-export unchecked declarations from a private sibling.** **Path:** A part lists `public/` in `exports` and its public header includes `../private/detail.h`. A consumer then sees a function declared in `detail.h` that returns `void *`. **Evidence:** `traced` the include walk into the sibling. It checks that file’s includes, but AST collection only validates declarations whose filename equals the initial public header. Manifest discovery excludes the private sibling, so it never receives its own pass. [Include traversal](/home/derickpayne/impossible/SDK/tools/header_check.py:152) · [Filename filter](/home/derickpayne/impossible/SDK/tools/header_check.py:280) · [Export selection](/home/derickpayne/impossible/SDK/tools/check_parts.py:838)
+
+6. **P1: An unused macro can expose an unmarked pointer through a typedef.** **Path:** An exported C header declares `typedef void im_void;` and publishes `#define IM_RAW im_void *` for consumers. **Evidence:** `ran` the macro checker’s tokenizer and `_check_untyped_void_tokens` on that replacement. It passed. The token check requires literal `void`, and an unused replacement has no Clang AST node. [Macro check](/home/derickpayne/impossible/SDK/tools/check_parts.py:924) · [Literal-token requirement](/home/derickpayne/impossible/SDK/tools/check_parts.py:891)
+
+7. **P1: Include resolution can inspect a different file from Clang.** **Path:** A public header uses an angle include such as `<winerror.h>`, and a same-named repository file exists under `src/`, outside the compiler’s include path. **Evidence:** `traced` the scanner accepting `src/winerror.h` as a repository include. The wrapper only supplies its actual `-I` directories, so Clang can open MinGW’s `winerror.h`. Merely including that Windows header need not produce any forbidden declaration in the target file. This breaks the stated Windows-include rule even with a successful parse. [Scanner resolution](/home/derickpayne/impossible/SDK/tools/check_parts.py:992) · [Clang include path](/home/derickpayne/impossible/SDK/tools/header_check.py:352)
+
+8. **P1: Explicitly exported headers can be silently skipped.** **Path:** A part author lists `public/api.hh` or an extensionless C++ header directly in `exports`. **Evidence:** `traced` manifest validation accepting the existing file, followed by discovery dropping it because its suffix is neither `.h` nor `.hpp`. It reaches neither Clang nor the macro check. Explicit file exports need a verdict or a manifest error. [Manifest validation](/home/derickpayne/impossible/SDK/tools/check_parts.py:584) · [Suffix filter](/home/derickpayne/impossible/SDK/tools/check_parts.py:859)
+
+### False positives, diagnostics, and verification
+
+9. **P2: Marker instrumentation rejects valid shipping code and accepts a missing marker.** **Path:** A public inline C helper reads marked byte storage through `const unsigned char *`. **Evidence:** `ran` pinned Clang with `-std=c11 -ffreestanding -fsyntax-only`. Initializing the byte pointer from `IM_MEMORY const void *p` passed with the SDK’s empty marker and failed under the checker with `changes address space of pointer`. Conversely, the AST checker accepted a raw `address_space(101)` return with neither required SDK marker. [Marker substitution](/home/derickpayne/impossible/SDK/tools/header_check.py:345) · [Accepted marker spellings](/home/derickpayne/impossible/SDK/tools/header_check.py:45)
+
+10. **P2: Diagnostics can identify the wrong line or escape the CLI error handler.** **Path:** A developer puts an unmarked parameter on a later line of a function prototype, introduces a parse error, or uses a computed include. **Evidence:** `ran` a three-line prototype with `void *p` on line 3. The checker reported `case.h:1` because it rejected the enclosing function before visiting the parameter. `traced` parse failures also receiving an unconditional `:1:` prefix, and computed includes raising `PartsError` outside the CLI’s `HeaderCheckError` handler. [Function diagnostic](/home/derickpayne/impossible/SDK/tools/header_check.py:327) · [Parse diagnostic](/home/derickpayne/impossible/SDK/tools/header_check.py:361) · [Include scan](/home/derickpayne/impossible/SDK/tools/header_check.py:145)
+
+11. **P2: A missing input can produce a successful empty check.** **Path:** Automation supplies a stale checkout or mistypes `--manifest`. **Evidence:** `ran` `python3 -B tools/header_check.py --root /does-not-exist --manifest /does-not-exist/parts.json`. It exited **0** with `header_check: 0 exported headers ok`. An explicitly missing manifest selects legacy discovery. Separately, the build hook skips the check when either sentinel file is missing. [Discovery fallback](/home/derickpayne/impossible/SDK/tools/check_parts.py:835) · [Build hook](/home/derickpayne/impossible/SDK/tools/build.py:24)
+
+12. **P2: The Windows wrapper depends on the active text encoding.** **Path:** A native Windows checkout has a non-ASCII directory name outside the active ANSI code page. **Evidence:** `traced` the absolute header path into the wrapper sent to `subprocess.run(text=True)` without an encoding. On a non-UTF-8 Python configuration, encoding that path can raise `UnicodeEncodeError` before Clang starts. This finding concerns path encoding. The AST filename comparison itself uses `normcase(realpath(...))`. [Wrapper construction](/home/derickpayne/impossible/SDK/tools/header_check.py:340) · [Subprocess encoding](/home/derickpayne/impossible/SDK/tools/header_check.py:355)
+
+13. **P2: Several required regression cases pass when the intended check is broken.** **Path:** A later change removes export-path validation, Windows field or callback checking, or C++ method checking. **Evidence:** `traced` the invalid-export tests: they leave `extra/pub.h` containing the previous failing macro and accept any `HeaderCheckError`. The Windows field and callback rows expect rejection at the earlier local Windows declaration. The C++ method row expects rejection at the preceding alias. Each can stay green after its advertised behavior regresses. Give each case one failing construct and assert its diagnostic. [Manifest assertions](/home/derickpayne/impossible/SDK/tests/test_parts.py:4508) · [Windows cases](/home/derickpayne/impossible/SDK/tests/test_parts.py:4410) · [Method case](/home/derickpayne/impossible/SDK/tests/test_parts.py:4431)
+
+14. **P3: AST traversal repeatedly resolves the same filesystem paths.** A complete run took 10.6 seconds on this WSL checkout. A second run with an in-process cache around `_norm_path` checked the same 45 headers in 8.3 seconds and recorded **213,341 cache hits for 106 distinct inputs**. The counts establish redundant filesystem work on every SDK build. §11 specifies no timing threshold. [Per-node normalization](/home/derickpayne/impossible/SDK/tools/header_check.py:269)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS source-defect: findings  
+LENS consistency: findings  
+LENS quality: findings  
+LENS optimization: findings  
+HIGHEST: P1
+
+## Round 2: none
+
+- Writer: agy
+- Run: 2026-12-02T03:33:50Z
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Skipped: astra (incomplete: no final round verdict line)
+- Lines: 39
+- Digest: 3b5b19a36cdd3968
+
+**Round 2 at `2b9d98c` still has P1 findings.** `python3 -B tools/header_check.py --list` passed all 45 current exports. Pinned-Clang probes nevertheless found public declarations the checker accepts in violation of §11.
+
+### P1 findings
+
+1. **The checker misses release-only declarations.** **Path:** An SDK author puts a public declaration under `#ifdef NDEBUG`. **Evidence:** `ran` a pinned-Clang AST probe with `void *f();` inside that guard. The checker accepted it and counted zero declarations. The shipping Ninja rule uses `-DNDEBUG -std=gnu23`, while the checker omits `NDEBUG` and uses strict `-std=c23`. The six requested Windows defines are present, but the release and GNU-extension branches still differ. [Shipping rule](/home/derickpayne/impossible/SDK/build/linux/build.ninja:62) · [Checker flags](/home/derickpayne/impossible/SDK/tools/header_check.py:444)
+
+2. **The MinGW inventory misses Windows typedefs declared after a struct body.** **Path:** A console API exposes a locally declared `COORD` to avoid including a Windows header. **Evidence:** `ran` pinned `clang++ -std=c++23 -Xclang -ast-dump=json -fsyntax-only` and passed the AST to `_check_ast_for_header`. It accepted `typedef struct {short X,Y;} COORD; COORD f();` and counted five declarations. The pinned `wincontypes.h:18–21` defines `COORD` after `}`, a form the inventory regex excludes. A local declaration has no MinGW declaration ID to recover it. The same probe correctly rejected `tagRECT`, `DWORD_PTR` and transitive `_locale_t`. [Inventory extraction](/home/derickpayne/impossible/SDK/tools/header_check.py:123)
+
+3. **Alias lookup still accepts unmarked function returns.** **Path:** A C++ part uses a nested namespace, or an inline helper declares a local alias with the same name as a public alias. **Evidence:** `ran` the pinned C++23 AST probe. It accepted both `namespace a { namespace b { using V=void; } b::V *get(); }` and `typedef void V; inline int helper(){ typedef int V; return 0; } V *get();`. The first lookup treats `b::V` as globally qualified. In the second, the helper’s local `V` overwrites the global entry because the collector records neither function nor block scope. Both public returns are `void *`. [Qualified lookup](/home/derickpayne/impossible/SDK/tools/header_check.py:199) · [Scope collection](/home/derickpayne/impossible/SDK/tools/header_check.py:346)
+
+4. **An exported C++ base class can expose an unchecked pointer type.** **Path:** A public wrapper inherits from a template instantiated with `void *`. **Evidence:** `ran` the pinned C++23 AST probe on `template<class T> struct Box {}; struct X : Box<void *> {};`. The checker accepted six declarations. Clang records the base type in `bases`, and the record handler checks only the record name before continuing. The conversion operator and template parameter default probes both failed correctly. [Record handler](/home/derickpayne/impossible/SDK/tools/header_check.py:408)
+
+5. **Transitive macro checking depends on filename order.** **Path:** Public `api.h` includes private `types.h`, which declares `typedef void im_void;`, then exports the unused macro `#define IM_RAW im_void *`. **Evidence:** `traced` the include walk returning alphabetically sorted paths. `api.h` is scanned before `types.h`, so `im_void` is unknown when the macro is checked. The checker never revisits `api.h`, and an unused macro produces no AST declaration. A multiline typedef also escapes the per-line alias regex. [Include ordering](/home/derickpayne/impossible/SDK/tools/header_check.py:196) · [Macro pass](/home/derickpayne/impossible/SDK/tools/header_check.py:490) · [Alias collection](/home/derickpayne/impossible/SDK/tools/check_parts.py:898)
+
+6. **`#include_next` can validate a different file from the one Clang opens.** **Path:** A compatibility header on a part’s include path uses `#include_next <winerror.h>` to forward to the toolchain header of the same name. **Evidence:** `traced` the directive parser discarding the distinction between `include` and `include_next`. The resolver starts again at the first include directory, finds the local header already in `seen`, and accepts the edge. Clang resumes after that directory and opens MinGW’s header. If no public declaration uses one of its types, the AST check supplies no backstop. The original `src/` decoy case is fixed. [Directive parser](/home/derickpayne/impossible/SDK/tools/check_parts.py:39) · [Include walk](/home/derickpayne/impossible/SDK/tools/header_check.py:185)
+
+7. **Base exports skip `.hh` and `.hxx` headers.** **Path:** An SDK author adds `include/impossible/widget.hh` containing a public `void *` return. **Evidence:** `traced` base discovery accepting only `.h` and `.hpp`. The file reaches neither the macro checker nor Clang unless another discovered header includes it. Manifest-listed files are correctly checked regardless of extension, and part directories already recognize `.hh` and `.hxx`. [Base discovery](/home/derickpayne/impossible/SDK/tools/check_parts.py:833) · [Part discovery](/home/derickpayne/impossible/SDK/tools/check_parts.py:862)
+
+### P2 findings
+
+8. **The build hook mistakes an application’s `parts.json` for an SDK manifest.** **Path:** An application built with `app_build.py` keeps its own `parts.json` in its source root. **Evidence:** `traced` `build(program, ...)` into the new condition. The filename alone triggers SDK header validation against the application, so an unrelated manifest can abort a valid application build before CMake. The regression fixture relies on this same condition because its copied source is outside the real SDK root. [Application caller](/home/derickpayne/impossible/SDK/tools/app_build.py:126) · [Build hook](/home/derickpayne/impossible/SDK/tools/build.py:24) · [Fixture](/home/derickpayne/impossible/SDK/tests/test_parts.py:4589)
+
+9. **A syntax error in an included header is attributed to the public wrapper.** **Path:** An author introduces a syntax error on line 20 of `detail.h`, included by `api.h`. **Evidence:** `traced` `_extract_clang_error_loc` retaining the compiler’s line and message while discarding its filename. `_run_clang_ast` consequently reports `api.h:20`, even if `api.h` has only one line. Parameter-first diagnostics and `PartsError` wrapping are present. [Error extraction](/home/derickpayne/impossible/SDK/tools/header_check.py:432) · [Diagnostic construction](/home/derickpayne/impossible/SDK/tools/header_check.py:465)
+
+10. **The regression table still cannot prove Windows field and callback checking.** **Path:** A future edit stops checking Windows types in `FieldDecl` or callback argument types. **Evidence:** `traced` the Windows rows and assertions. They reject local Windows record or typedef declarations before a field or callback use needs inspection. The negatives also assert only `path:line`, so a Clang parse failure on the expected line can satisfy a boundary test. The manifest validation and C++ method fixtures did isolate their original faults. [Windows cases](/home/derickpayne/impossible/SDK/tests/test_parts.py:4410) · [Assertions](/home/derickpayne/impossible/SDK/tests/test_parts.py:4449)
+
+### P3 finding
+
+11. **`--list` prints counts rather than the declarations required by §11.** `ran` `python3 -B tools/header_check.py --list`. Each row showed a header, owner and count. A pinned AST probe containing only `enum class Color { RGB };` also returned zero declarations. An author cannot inspect which declarations the checker recognized from this output. [Section criterion](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:320) · [List output](/home/derickpayne/impossible/SDK/tools/header_check.py:529)
+
+For the remaining Round 1 checks, the marked byte conversion passed and both raw attribute spellings failed in pinned-Clang probes. Separate CLI invocations rejected a missing root, an explicitly missing manifest and an empty export set. Source inspection confirmed UTF-8 subprocess encoding, the `_norm_path` LRU cache and unconditional checker invocation when building the SDK root. Verification ran in WSL against the pinned Windows-target compiler. The full build, temporary-directory regression suite and native Windows execution were not run in this read-only review.
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS source-defect: findings  
+LENS consistency: findings  
+LENS quality: findings  
+LENS optimization: clean  
+HIGHEST: P1
+
+## Completion review: none
+
+- Writer: agy
+- Run: 2026-12-02T03:44:09Z
+- Candidate: 1cafa7de5f7643aa5504647e310a37485e5fc410
+- Effort: low
+- Lenses: plan-delivery, record
+- Skipped: astra (incomplete: no final completion verdict line)
+- Lines: 14
+- Digest: 4f9e4131869512aa
+
+**§11 has gaps at `1cafa7d`.** `python3 -B tools/header_check.py --list` reported `45 exported headers ok`, including `parts/cxx/libc/im_libc.h`. The SDK build invokes the checker before CMake, and the 30-case table and both guide updates are present. Four delivery findings remain.
+
+1. **P1. An unused public macro can expose an unmarked `void *`.** Path: A header author defines `IM_ELEMENT` as `void` and `IM_RAW` as `IM_ELEMENT *`. A consumer expanding `IM_RAW` gets an unmarked pointer. Evidence: ran a `python3 -B` probe of `check_header_macro_markers` with those two logical lines. It returned `{'void'}` without a diagnostic. Alias collection skips preprocessor directives, each replacement body is checked separately, and an unused macro produces no declaration for Clang to inspect. [Alias collection](/home/derickpayne/impossible/SDK/tools/check_parts.py:900) · [Macro check](/home/derickpayne/impossible/SDK/tools/check_parts.py:979)
+2. **P1. Directory discovery skips extensionless public C++ headers.** Path: A part author sets `exports` to a public directory and adds an extensionless header there. Consumers can include it directly. If no scanned sibling includes it, its declarations escape the build check. Evidence: traced both directory-discovery loops. They accept only `.h`, `.hpp`, `.hh`, and `.hxx`. The checker supports extensionless files when the manifest names the individual file. [Base discovery](/home/derickpayne/impossible/SDK/tools/check_parts.py:833) · [Part discovery](/home/derickpayne/impossible/SDK/tools/check_parts.py:862)
+3. **P2. The build-refusal regression forces the behavior it needs to verify.** Path: A maintainer accidentally disables the checker for a normal SDK build. The test still passes because it calls `build(..., check_headers=True)`, bypassing the production SDK-root decision. Evidence: traced the test through the conditional. It proves an explicitly enabled checker stops CMake, but cannot detect a regression in automatic activation. [Regression test](/home/derickpayne/impossible/SDK/tests/test_parts.py:4592) · [Build decision](/home/derickpayne/impossible/SDK/tools/build.py:25)
+4. **P2. `--list` merges distinct C++ overloads.** Path: An exported C++ header declares `int im_size(int)` and `int im_size(long)`. Evidence: ran a pinned-Clang AST probe. The walker returned two `FunctionDecl:im_size` entries. The final listing deduplicates those strings by name and kind, so only one overload reaches the output. §11 requires every declaration to be listed. [Listing logic](/home/derickpayne/impossible/SDK/tools/header_check.py:581) · [Acceptance criterion](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:320)
+
+**Record finding.** The scoped record leaves §11 open. I verified the clean-header run on this commit. The full SDK build and `tests/test_parts.py` were not rerun in this read-only session. `python3 -B tools/site/build.py --check` stopped while creating its temporary examples directory, so this review cannot confirm site verification or the full build checkpoint. [Section checkpoint](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:330)
+
+LENS plan-delivery: findings  
+LENS record: findings  
+HIGHEST: P1  
+COMPLETION: gaps  
+HIGHEST: P1

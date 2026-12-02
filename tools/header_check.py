@@ -445,10 +445,12 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     seen_decl = set()
     for kind, name, line, node, rel, scope in target_decls:
         if rel == target_rel and name and kind != "ParmVarDecl" and not node.get("isImplicit"):
-            key = (kind, name, line)
+            qt = (node.get("type") or {}).get("qualType", "")
+            key = (kind, name, line, qt)
             if key not in seen_decl:
                 seen_decl.add(key)
-                decl_names.append(f"{kind}:{name}")
+                label = f"{kind}:{name}:{qt}" if kind in _FUNC_DECL_KINDS and qt else f"{kind}:{name}"
+                decl_names.append(label)
         if kind in ("RecordDecl", "CXXRecordDecl", "EnumDecl"):
             if name in eff_win_names:
                 raise HeaderCheckError(
