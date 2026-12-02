@@ -1614,11 +1614,11 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
 
     def _merge_decl_keys(meta):
         # Returns (exact_key, relaxed_key, token_key) for order-independent four-pass C/C++ matching.
-        # Pass 1 matches exact canonical return + desugared parameter signatures (preserving nested noexcept in
-        # callback parameter types and distinct C++ overloads/return types). Pass 2 relaxes nested noexcept only for
-        # entries still unmatched in both languages. Pass 3 matches remaining unmatched C/C++ pairs that
-        # originate from the exact same source byte offset (spellingLoc.offset, expansionLoc.offset) when
-        # arity, variadicity, and mangled ABI signatures agree.
+        # Pass 1 matches exact canonical whole-function + desugared parameter signatures (preserving nested
+        # noexcept in callback parameter types, function-pointer return types, and distinct C++ overloads).
+        # Pass 2 relaxes nested noexcept only for entries still unmatched in both languages. Pass 3 matches
+        # remaining unmatched C/C++ pairs that originate from the exact same source byte offset
+        # (spellingLoc.offset, expansionLoc.offset) when arity, variadicity, and mangled ABI signatures agree.
         canon_kind, qname, loc_tag, sig_info, spl_off, exp_off, _pfn = meta
         def _canon_param(pt, *, strip_nested_noexcept=False):
             if not pt:
@@ -1632,15 +1632,17 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
 
         if isinstance(sig_info, tuple):
             param_decls, is_variadic, raw_fn_qt = sig_info
-            ret_type, cv_ref = _extract_fn_ret_and_qual(raw_fn_qt)
+            _ret_type, cv_ref = _extract_fn_ret_and_qual(raw_fn_qt)
+            whole_exact = _canon_param(_strip_exception_specs(raw_fn_qt, top_level_only=True), strip_nested_noexcept=False)
+            whole_relaxed = _canon_param(_strip_exception_specs(raw_fn_qt, top_level_only=True), strip_nested_noexcept=True)
             exact_sig = (
-                _canon_param(ret_type, strip_nested_noexcept=False),
+                whole_exact,
                 tuple(_canon_param(pt, strip_nested_noexcept=False) for pt, _pn in param_decls),
                 is_variadic,
                 cv_ref,
             )
             relaxed_sig = (
-                _canon_param(ret_type, strip_nested_noexcept=True),
+                whole_relaxed,
                 tuple(_canon_param(pt, strip_nested_noexcept=True) for pt, _pn in param_decls),
                 is_variadic,
                 cv_ref,
@@ -1658,7 +1660,15 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     def _format_param_decl(pt, pname):
         return f"__typeof__({pt}) {pname}" if pname else pt
 
-    def _format_proto_params(param_decls, is_variadic, ret_type=""):
+    def _format_proto_params(param_decls, is_variadic, raw_fn_qt=""):
+        # Prefer whole-function-type mangling (__typeof__(<fn_qt>) *) whenever the function type does not
+        # reference a parameter name (handles arbitrary return types including pointers to callbacks);
+        # otherwise emit the full named parameter list so earlier parameter names stay in scope for sizeof(param).
+        clean_fn = _strip_exception_specs(raw_fn_qt or "", top_level_only=True).strip()
+        refs_param = any(pn and re.search(rf"\b{re.escape(pn)}\b", clean_fn) for _pt, pn in param_decls)
+        if clean_fn and not refs_param and not re.search(r"\)\s*(?:const|volatile|&|&&)\b", clean_fn):
+            return f"__typeof__({clean_fn}) *"
+        ret_type, _cv = _extract_fn_ret_and_qual(raw_fn_qt)
         parts = [f"__typeof__({ret_type}) *"] if ret_type else []
         parts.extend(_format_param_decl(pt, pn) for pt, pn in param_decls)
         if is_variadic:
@@ -1802,15 +1812,13 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
                 if c_used[ci] or meta[6] is not None or (meta[0], meta[1], meta[2]) not in overlap_pos:
                     continue
                 if isinstance(meta[3], tuple):
-                    ret_type, _cv = _extract_fn_ret_and_qual(meta[3][2])
-                    c_protos.append(_format_proto_params(meta[3][0], meta[3][1], ret_type))
+                    c_protos.append(_format_proto_params(meta[3][0], meta[3][1], meta[3][2]))
             cxx_protos = []
             for xi, meta in enumerate(cxx_meta):
                 if cxx_matched[xi] or meta[6] is not None or (meta[0], meta[1], meta[2]) not in overlap_pos:
                     continue
                 if isinstance(meta[3], tuple):
-                    ret_type, _cv = _extract_fn_ret_and_qual(meta[3][2])
-                    cxx_protos.append(_format_proto_params(meta[3][0], meta[3][1], ret_type))
+                    cxx_protos.append(_format_proto_params(meta[3][0], meta[3][1], meta[3][2]))
             if c_protos and cxx_protos:
                 c_mangled = _mangle_protos_via_clang(cc, "c", "-std=gnu23", ["-ffreestanding"], c_protos)
                 cxx_mangled = _mangle_protos_via_clang(cxx, "c++", "-std=c++23", [], cxx_protos)
@@ -1819,8 +1827,8 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
                     if not isinstance(sig_info, tuple):
                         return None
                     param_decls, is_variadic, raw_fn_qt = sig_info
-                    ret_type, cv_ref = _extract_fn_ret_and_qual(raw_fn_qt)
-                    ps = _format_proto_params(param_decls, is_variadic, ret_type)
+                    _ret_type, cv_ref = _extract_fn_ret_and_qual(raw_fn_qt)
+                    ps = _format_proto_params(param_decls, is_variadic, raw_fn_qt)
                     enc = mmap.get(ps)
                     if enc is None:
                         return None
