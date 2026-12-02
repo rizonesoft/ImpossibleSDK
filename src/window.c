@@ -1,9 +1,24 @@
 #include <impossible/window.h>
+#include "window_state.h"
 #include <windows.h>
 #include <windowsx.h>
 
 #define IM_CLASS L"ImpossibleSDK.Window"
 #define IM_MSG_FRAME_WAKE (WM_APP + 1)
+
+/* Maps portable im_cursor enum values (ui/host.h) to Windows standard cursors. */
+static HCURSOR resolve_cursor_kind(int kind) {
+    LPCWSTR id = (LPCWSTR)IDC_ARROW;
+    switch (kind) {
+    case 1: id = (LPCWSTR)IDC_IBEAM; break;
+    case 2: id = (LPCWSTR)IDC_HAND; break;
+    case 3: id = (LPCWSTR)IDC_SIZEWE; break;
+    case 4: id = (LPCWSTR)IDC_SIZENS; break;
+    case 5: id = (LPCWSTR)IDC_WAIT; break;
+    default: id = (LPCWSTR)IDC_ARROW; break;
+    }
+    return LoadCursorW(NULL, id);
+}
 
 static void fail(im_window *window) {
     window->failed = true;
@@ -129,7 +144,9 @@ static void send(im_window *window, HWND handle, im_event event) {
 static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM longer) {
     if (message == WM_NCCREATE) {
         im_window *created = ((CREATESTRUCTW *)longer)->lpCreateParams;
-        created->native = handle;
+        if (created && created->state) {
+            created->state->native = handle;
+        }
         SetWindowLongPtrW(handle, GWLP_USERDATA, (LONG_PTR)created);
     }
     im_window *window = (im_window *)GetWindowLongPtrW(handle, GWLP_USERDATA);
@@ -162,7 +179,9 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
         return 0;
     case WM_SETCURSOR:
         if (LOWORD(longer) == HTCLIENT) {
-            HCURSOR active = window->cursor ? (HCURSOR)window->cursor : LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
+            HCURSOR active = (window->state && window->state->cursor)
+                ? window->state->cursor
+                : LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
             SetCursor(active);
             return TRUE;
         }
@@ -186,6 +205,10 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
         InvalidateRect(handle, NULL, FALSE);
         return 0;
     case WM_DESTROY: PostQuitMessage(window->failed ? 1 : 0); return 0;
+    case WM_NCDESTROY:
+        if (window->state) window->state->native = NULL;
+        SetWindowLongPtrW(handle, GWLP_USERDATA, 0);
+        return 0;
     default: return DefWindowProcW(handle, message, wide, longer);
     }
 }
@@ -226,13 +249,13 @@ bool im_window_set_backdrop(im_window *window, im_backdrop_kind backdrop) {
         backdrop != IM_BACKDROP_MICA_ALT && backdrop != IM_BACKDROP_ACRYLIC) {
         return false;
     }
-    if (!window->native) {
+    if (!window->state || !window->state->native) {
         window->backdrop = backdrop;
         window->backdrop_active = false;
         window->applied_backdrop = IM_BACKDROP_NONE;
         return true;
     }
-    HWND handle = (HWND)window->native;
+    HWND handle = window->state->native;
     if (!apply_native_backdrop(handle, backdrop)) {
         return false;
     }
@@ -246,6 +269,8 @@ bool im_window_set_backdrop(im_window *window, im_backdrop_kind backdrop) {
 }
 
 bool im_window_run(im_window *window, bool one_frame) {
+    if (!window || window->state) return false;
+    if (window->width < 1 || window->height < 1 || window->width > 32767 || window->height > 32767) return false;
     window->painted = window->failed = false;
     window->pending_count = 0;
     window->pending_overflow = false;
@@ -254,14 +279,23 @@ bool im_window_run(im_window *window, bool one_frame) {
     window->frame_token = 0u;
     window->applied_backdrop = IM_BACKDROP_NONE;
     window->backdrop_active = false;
-    if (window->width < 1 || window->height < 1 || window->width > 32767 || window->height > 32767) return false;
     HINSTANCE self = GetModuleHandleW(NULL);
     WNDCLASSEXW type = {.cbSize = sizeof type, .lpfnWndProc = procedure, .hInstance = self,
                         .hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW), .lpszClassName = IM_CLASS};
     if (!RegisterClassExW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
+    HANDLE heap = GetProcessHeap();
+    if (!heap) return false;
+    im_window_state *st = (im_window_state *)HeapAlloc(heap, HEAP_ZERO_MEMORY, sizeof(*st));
+    if (!st) return false;
+    st->cursor = resolve_cursor_kind(window->cursor_kind);
+    window->state = st;
     HWND handle = CreateWindowExW(0, IM_CLASS, window->title, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                                   window->width, window->height, NULL, NULL, self, window);
-    if (!handle) return false;
+    if (!handle) {
+        HeapFree(heap, 0, window->state);
+        window->state = NULL;
+        return false;
+    }
     if (window->backdrop != IM_BACKDROP_NONE) {
         (void)im_window_set_backdrop(window, window->backdrop);
     }
@@ -274,8 +308,11 @@ bool im_window_run(im_window *window, bool one_frame) {
         TranslateMessage(&message);
         DispatchMessageW(&message);
     }
-    DestroyWindow(handle);
-    window->native = NULL;
+    if (window->state && window->state->native) {
+        DestroyWindow(window->state->native);
+    }
+    HeapFree(heap, 0, window->state);
+    window->state = NULL;
     window->applied_backdrop = IM_BACKDROP_NONE;
     window->backdrop_active = false;
     window->frame_timer_active = false;
@@ -290,9 +327,9 @@ bool im_window_run(im_window *window, bool one_frame) {
 }
 
 bool im_window_invalidate(im_window *window, int left, int top, int right, int bottom) {
-    if (!window || !window->native || left >= right || top >= bottom) return false;
+    if (!window || !window->state || !window->state->native || left >= right || top >= bottom) return false;
     RECT r = {left, top, right, bottom};
-    if (!InvalidateRect((HWND)window->native, &r, FALSE)) return false;
+    if (!InvalidateRect(window->state->native, &r, FALSE)) return false;
     if (!window->pending_overflow) {
         if (window->pending_count < IM_WINDOW_MAX_DIRTY_RECTS) {
             window->pending_rects[window->pending_count++] = (im_dirty_rect){left, top, right, bottom};
@@ -305,7 +342,7 @@ bool im_window_invalidate(im_window *window, int left, int top, int right, int b
 }
 
 bool im_window_invalidate_rects(im_window *window, const im_dirty_rect *rects, int count) {
-    if (!window || !window->native || !rects || count <= 0) return false;
+    if (!window || !window->state || !window->state->native || !rects || count <= 0) return false;
     bool any = false;
     for (int i = 0; i < count; i++) {
         if (im_window_invalidate(window, rects[i].left, rects[i].top, rects[i].right, rects[i].bottom)) {
@@ -322,13 +359,13 @@ static uint32_t next_frame_token(im_window *window) {
 }
 
 bool im_window_request_frame(im_window *window, uint32_t delay_ms) {
-    if (!window || !window->native) return false;
+    if (!window || !window->state || !window->state->native) return false;
     if (window->frame_timer_active && !window->frame_timer_is_posted) {
-        KillTimer((HWND)window->native, (UINT_PTR)window->frame_token);
+        KillTimer(window->state->native, (UINT_PTR)window->frame_token);
     }
     uint32_t tok = next_frame_token(window);
     if (delay_ms == 0u) {
-        if (!PostMessageW((HWND)window->native, IM_MSG_FRAME_WAKE, (WPARAM)tok, 0)) {
+        if (!PostMessageW(window->state->native, IM_MSG_FRAME_WAKE, (WPARAM)tok, 0)) {
             window->frame_timer_active = false;
             window->frame_timer_is_posted = false;
             return false;
@@ -337,7 +374,7 @@ bool im_window_request_frame(im_window *window, uint32_t delay_ms) {
         window->frame_timer_is_posted = true;
         return true;
     }
-    if (!SetTimer((HWND)window->native, (UINT_PTR)tok, (UINT)delay_ms, NULL)) {
+    if (!SetTimer(window->state->native, (UINT_PTR)tok, (UINT)delay_ms, NULL)) {
         window->frame_timer_active = false;
         window->frame_timer_is_posted = false;
         return false;
@@ -348,9 +385,9 @@ bool im_window_request_frame(im_window *window, uint32_t delay_ms) {
 }
 
 bool im_window_cancel_frame(im_window *window) {
-    if (!window || !window->native) return false;
+    if (!window || !window->state || !window->state->native) return false;
     if (window->frame_timer_active && !window->frame_timer_is_posted) {
-        KillTimer((HWND)window->native, (UINT_PTR)window->frame_token);
+        KillTimer(window->state->native, (UINT_PTR)window->frame_token);
     }
     next_frame_token(window);
     window->frame_timer_active = false;

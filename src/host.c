@@ -1,6 +1,7 @@
 /* Impossible SDK: Windows Tier 0/1 implementation of the portable im_host callback table. */
 #include <impossible/win_host.h>
 #include "host.h"
+#include "window_state.h"
 #include <windows.h>
 
 static void *win_alloc(void *ctx, size_t size) {
@@ -62,7 +63,10 @@ static im_host_result win_set_cursor(void *ctx, im_cursor cursor) {
     if (!hcur) return IM_HOST_FAILED;
     if (ctx) {
         im_window *window = (im_window *)ctx;
-        window->cursor = hcur;
+        window->cursor_kind = (int)cursor;
+        if (window->state) {
+            window->state->cursor = hcur;
+        }
     }
     SetCursor(hcur);
     return IM_HOST_OK;

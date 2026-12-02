@@ -35,6 +35,7 @@ PASS = "tests/live-pass.json"
 COVERED = (
     "include/impossible/window.h",
     "src/window.c",
+    "src/window_state.h",
     "tests/test_live.py",
     "tests/frames.py",
     "tests/layout_cases.py",

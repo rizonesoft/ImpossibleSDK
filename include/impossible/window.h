@@ -49,6 +49,9 @@ typedef enum im_backdrop_kind {
     IM_BACKDROP_ACRYLIC
 } im_backdrop_kind;
 
+/* Opaque host-owned window state allocated while im_window_run is active and NULL when closed. */
+struct im_window_state;
+
 /* Fill in from title to event; the rest belongs to the kit and starts as zero. */
 typedef struct im_window {
     const wchar_t *title;
@@ -60,8 +63,8 @@ typedef struct im_window {
     im_backdrop_kind backdrop; /* requested backdrop material (applied on open or via im_window_set_backdrop) */
     im_backdrop_kind applied_backdrop; /* backdrop currently active on the native window */
     bool backdrop_active; /* true when the host accepted the requested backdrop; false means draw fallback */
-    void *native;
-    void *cursor; /* active client HCURSOR set by im_host_set_cursor; NULL means arrow */
+    struct im_window_state *state; /* opaque host state while open; NULL before open and after close */
+    int cursor_kind; /* requested portable im_cursor value (0 = arrow), retained across open/reopen */
     uint32_t *buffer;
     size_t capacity;
     int last_width, last_height;

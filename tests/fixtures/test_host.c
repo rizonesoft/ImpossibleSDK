@@ -2,6 +2,7 @@
 #include <impossible/base.h>
 #include <impossible/win_host.h>
 #include <impossible/window.h>
+#include "../../src/window_state.h"
 #include <windows.h>
 #include "host.h"
 #include "layer.h"
@@ -261,28 +262,42 @@ static void rec_host_init(rec_host *r) {
 
 typedef struct cursor_win_ctx {
     im_host host;
+    int run_index;
     int status;
 } cursor_win_ctx;
 
 static void cursor_test_paint(im_window *window, im_canvas *canvas) {
     cursor_win_ctx *c = (cursor_win_ctx *)window->user;
     for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = 0x00202020u;
+    if (!window->state || !window->state->native) { c->status = 71; return; }
     HCURSOR ibeam = LoadCursorW(NULL, (LPCWSTR)IDC_IBEAM);
     HCURSOR hand = LoadCursorW(NULL, (LPCWSTR)IDC_HAND);
     HCURSOR arrow = LoadCursorW(NULL, (LPCWSTR)IDC_ARROW);
-    if (im_host_set_cursor(&c->host, IM_CURSOR_HAND) != IM_HOST_OK) { c->status = 71; return; }
-    if (window->cursor != hand) { c->status = 72; return; }
-    HWND hwnd = (HWND)window->native;
+    HCURSOR wait = LoadCursorW(NULL, (LPCWSTR)IDC_WAIT);
+    HWND hwnd = window->state->native;
     WNDPROC proc = (WNDPROC)GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
-    /* Install a different cursor first, then prove WM_SETCURSOR actually calls SetCursor(hand). */
-    SetCursor(ibeam);
-    LRESULT handled = proc(hwnd, WM_SETCURSOR, (WPARAM)hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
-    if (handled != TRUE || SetCursor(ibeam) != hand) { c->status = 73; return; }
-    if (im_host_set_cursor(&c->host, IM_CURSOR_ARROW) != IM_HOST_OK) { c->status = 74; return; }
-    if (window->cursor != arrow) { c->status = 75; return; }
-    SetCursor(ibeam);
-    handled = proc(hwnd, WM_SETCURSOR, (WPARAM)hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
-    if (handled != TRUE || SetCursor(ibeam) != arrow) { c->status = 76; return; }
+    if (c->run_index == 0) {
+        /* Pre-open IM_CURSOR_HAND selection must already be active on first WM_SETCURSOR. */
+        if (window->state->cursor != hand) { c->status = 72; return; }
+        SetCursor(ibeam);
+        LRESULT handled = proc(hwnd, WM_SETCURSOR, (WPARAM)hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+        if (handled != TRUE || SetCursor(ibeam) != hand) { c->status = 73; return; }
+        /* Change while open to arrow, verify WM_SETCURSOR, then leave WAIT selected for reopen. */
+        if (im_host_set_cursor(&c->host, IM_CURSOR_ARROW) != IM_HOST_OK) { c->status = 74; return; }
+        if (window->state->cursor != arrow) { c->status = 75; return; }
+        SetCursor(ibeam);
+        handled = proc(hwnd, WM_SETCURSOR, (WPARAM)hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+        if (handled != TRUE || SetCursor(ibeam) != arrow) { c->status = 76; return; }
+        if (im_host_set_cursor(&c->host, IM_CURSOR_WAIT) != IM_HOST_OK) { c->status = 77; return; }
+        if (window->state->cursor != wait) { c->status = 78; return; }
+    } else {
+        /* Reopened window must retain WAIT selection across close and reopen. */
+        if (window->state->cursor != wait) { c->status = 79; return; }
+        SetCursor(ibeam);
+        LRESULT handled = proc(hwnd, WM_SETCURSOR, (WPARAM)hwnd, MAKELPARAM(HTCLIENT, WM_MOUSEMOVE));
+        if (handled != TRUE || SetCursor(ibeam) != wait) { c->status = 80; return; }
+        if (im_host_set_cursor(&c->host, IM_CURSOR_ARROW) != IM_HOST_OK) { c->status = 81; return; }
+    }
     c->status = 0;
 }
 
@@ -522,15 +537,31 @@ int im_main(void) {
         uint32_t t1 = im_host_now_ms(&wh);
         if ((uint32_t)(t1 - t0) == 0u || (uint32_t)(t1 - t0) >= 0x80000000u) return 68;
 
-        /* Window cursor selection retained across WM_SETCURSOR and restored to arrow. */
-        cursor_win_ctx cctx = {.status = 70};
+        /* Unbound host (ctx == NULL) still updates thread cursor immediately. */
+        {
+            HCURSOR ibeam = LoadCursorW(NULL, (LPCWSTR)IDC_IBEAM);
+            HCURSOR hand = LoadCursorW(NULL, (LPCWSTR)IDC_HAND);
+            SetCursor(ibeam);
+            if (im_host_set_cursor(&wh, IM_CURSOR_HAND) != IM_HOST_OK) return 82;
+            if (SetCursor(ibeam) != hand) return 83;
+        }
+
+        /* Window cursor selection preserved before open, updated while open, and retained across reopen. */
+        cursor_win_ctx cctx = {.run_index = 0, .status = 70};
         im_window win = {
             .title = L"Host cursor check", .width = 64, .height = 64,
             .user = &cctx, .paint = cursor_test_paint
         };
         im_win_host_init(&cctx.host, &win);
+        if (im_host_set_cursor(&cctx.host, IM_CURSOR_HAND) != IM_HOST_OK) return 84;
         if (!im_window_run(&win, true)) return 69;
         if (cctx.status != 0) return cctx.status;
+        if (win.state != NULL) return 85;
+        cctx.run_index = 1;
+        cctx.status = 70;
+        if (!im_window_run(&win, true)) return 86;
+        if (cctx.status != 0) return cctx.status;
+        if (win.state != NULL) return 87;
     }
 
     return 0;

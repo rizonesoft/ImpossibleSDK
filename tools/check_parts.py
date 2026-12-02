@@ -764,7 +764,43 @@ def check_parts(manifest_path):
                     )
 
     check_d3d_header_scope(root, manifest_path)
+    check_public_window_header(root)
     return parts
+
+
+PUBLIC_HEADER_WINDOWS_TYPE_RE = re.compile(
+    r"\b(?:HWND|HCURSOR|HINSTANCE|HDC|HANDLE|HMODULE|WPARAM|LPARAM|LRESULT|HRESULT|DWORD|LPCWSTR|LPWSTR)\b"
+)
+
+
+def check_public_window_header(root):
+    """Enforce that include/ never declares Windows handle types and that im_window hides native/cursor behind opaque im_window_state."""
+    root = Path(root).resolve()
+    inc_dir = root / "include"
+    if not inc_dir.is_dir():
+        return
+    for p in sorted(inc_dir.rglob("*")):
+        if not p.is_file() or p.suffix.lower() not in (".h", ".hpp"):
+            continue
+        rel = p.relative_to(root).as_posix()
+        lines = _logical_lines_for_file(p, rel)
+        for lineno, line in lines:
+            m = PUBLIC_HEADER_WINDOWS_TYPE_RE.search(line)
+            if m:
+                raise PartsError(f"{rel}:{lineno}: public header must not declare Windows type {m.group(0)!r}")
+        joined = "\n".join(line for _, line in lines)
+        if re.search(r"\bstruct\s+im_window_state\s*\{", joined):
+            raise PartsError(f"{rel}: struct im_window_state must remain opaque in include/")
+        if rel == "include/impossible/window.h":
+            m_struct = re.search(r"typedef\s+struct\s+im_window\s*\{([^}]*)\}\s*im_window\s*;", joined, re.S)
+            if not m_struct:
+                raise PartsError(f"{rel}: missing typedef struct im_window declaration")
+            body = m_struct.group(1)
+            if not re.search(r"\bstruct\s+im_window_state\s*\*\s*state\s*;", body):
+                raise PartsError(f"{rel}: im_window must declare opaque 'struct im_window_state *state;'")
+            for forbidden in ("native", "cursor"):
+                if re.search(rf"\b{forbidden}\s*;", body):
+                    raise PartsError(f"{rel}: im_window must not expose {forbidden!r} field")
 
 
 D3D_FORBIDDEN_SDK_HEADER_RE = (

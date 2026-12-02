@@ -2,6 +2,7 @@
 #include <impossible/base.h>
 #include <impossible/win_host.h>
 #include <impossible/window.h>
+#include "../../src/window_state.h"
 #include <windows.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -864,7 +865,7 @@ static void win_paint(im_window *w, im_canvas *c) {
         st->req_zero_ok = im_window_request_frame(w, 0);
         st->cancel_while_open_ok = im_window_cancel_frame(w);
         st->phase = 1;
-        PostMessageW((HWND)w->native, WM_KEYDOWN, '1', 0);
+        PostMessageW(w->state->native, WM_KEYDOWN, '1', 0);
         return;
     }
 
@@ -885,10 +886,10 @@ static void win_paint(im_window *w, im_canvas *c) {
         /* Phase 2: corrupt the presented DC gap with a magenta sentinel (without touching w->buffer),
            verify the sentinel is visible on screen, then invalidate two disjoint controls PLUS the gap. */
         st->phase = 2;
-        if (write_dc_sentinel((HWND)w->native, 60, 40, 100, 70, 0x00FF00FFu)) {
+        if (write_dc_sentinel(w->state->native, 60, 40, 100, 70, 0x00FF00FFu)) {
             int lw = c->width, lh = c->height;
             uint32_t *chk = (uint32_t *)heap_alloc_zero((size_t)(lw * lh) * sizeof(uint32_t));
-            if (chk && read_presented_pixels((HWND)w->native, lw, lh, chk)) {
+            if (chk && read_presented_pixels(w->state->native, lw, lh, chk)) {
                 st->disjoint_gap_sentinel_seen = (chk[55 * lw + 80] == 0x00FF00FFu);
             }
             heap_free_ptr(chk);
@@ -896,7 +897,7 @@ static void win_paint(im_window *w, im_canvas *c) {
         im_dirty_rect pair[2] = {{4, 4, 24, 24}, {180, 90, 210, 120}};
         im_window_invalidate_rects(w, pair, 2);
         RECT gap = {60, 40, 100, 70};
-        InvalidateRect((HWND)w->native, &gap, FALSE);
+        InvalidateRect(w->state->native, &gap, FALSE);
         return;
     }
 
@@ -915,7 +916,7 @@ static void win_paint(im_window *w, im_canvas *c) {
             }
         }
         st->phase = 3;
-        PostMessageW((HWND)w->native, WM_KEYDOWN, '2', 0);
+        PostMessageW(w->state->native, WM_KEYDOWN, '2', 0);
         return;
     }
 
@@ -928,7 +929,7 @@ static void win_paint(im_window *w, im_canvas *c) {
             }
         }
         st->phase = 4;
-        PostMessageW((HWND)w->native, WM_KEYDOWN, 'A', 0);
+        PostMessageW(w->state->native, WM_KEYDOWN, 'A', 0);
         return;
     }
 
@@ -954,7 +955,7 @@ static void win_paint(im_window *w, im_canvas *c) {
             }
         }
         st->phase = 6;
-        PostMessageW((HWND)w->native, WM_KEYDOWN, 'B', 0);
+        PostMessageW(w->state->native, WM_KEYDOWN, 'B', 0);
         return;
     }
 
@@ -968,7 +969,7 @@ static void win_paint(im_window *w, im_canvas *c) {
             }
         }
         st->phase = 7;
-        PostMessageW((HWND)w->native, WM_KEYDOWN, 'C', 0);
+        PostMessageW(w->state->native, WM_KEYDOWN, 'C', 0);
         return;
     }
 
@@ -980,7 +981,7 @@ static void win_paint(im_window *w, im_canvas *c) {
             }
         }
         st->phase = 8;
-        PostMessageW((HWND)w->native, WM_KEYDOWN, 'D', 0);
+        PostMessageW(w->state->native, WM_KEYDOWN, 'D', 0);
         return;
     }
 
@@ -998,7 +999,7 @@ static void win_paint(im_window *w, im_canvas *c) {
                            win_sched_request, win_sched_cancel, w)) {
             st->anim_woke_and_stopped = (st->tick_count > 1 && !w->frame_timer_active);
             st->phase = 10;
-            PostMessageW((HWND)w->native, WM_CLOSE, 0, 0);
+            PostMessageW(w->state->native, WM_CLOSE, 0, 0);
         }
     }
 }
@@ -1009,13 +1010,13 @@ static bool win_event(im_window *w, const im_event *e) {
         /* Read presented pixels from window DC after first paint. */
         int lw = w->last_width, lh = w->last_height;
         uint32_t *scr = (uint32_t *)heap_alloc_zero((size_t)(lw * lh) * sizeof(uint32_t));
-        if (scr && read_presented_pixels((HWND)w->native, lw, lh, scr)) {
+        if (scr && read_presented_pixels(w->state->native, lw, lh, scr)) {
             st->first_screen_verified =
                 (scr[10 * lw + 10] == asym_pixel(10, 10)) &&
                 (scr[80 * lw + 120] == asym_pixel(120, 80));
         }
         heap_free_ptr(scr);
-        PostMessageW((HWND)w->native, WM_MOUSEMOVE, 0, MAKELPARAM(40, 32));
+        PostMessageW(w->state->native, WM_MOUSEMOVE, 0, MAKELPARAM(40, 32));
         return false;
     }
     if (st->phase == 1 && e->kind == IM_POINTER_MOVE) {
@@ -1030,7 +1031,7 @@ static bool win_event(im_window *w, const im_event *e) {
         /* Read presented pixels after disjoint + gap exposure paint. */
         int lw = w->last_width, lh = w->last_height;
         uint32_t *scr = (uint32_t *)heap_alloc_zero((size_t)(lw * lh) * sizeof(uint32_t));
-        if (scr && read_presented_pixels((HWND)w->native, lw, lh, scr)) {
+        if (scr && read_presented_pixels(w->state->native, lw, lh, scr)) {
             st->disjoint_gap_screen_verified =
                 (scr[12 * lw + 12] == 0x0077DD44u) &&
                 (scr[100 * lw + 190] == 0x0077DD44u) &&
@@ -1038,12 +1039,12 @@ static bool win_event(im_window *w, const im_event *e) {
         }
         heap_free_ptr(scr);
         /* Trigger nested reentrant event test. */
-        PostMessageW((HWND)w->native, WM_KEYDOWN, 'N', 0);
+        PostMessageW(w->state->native, WM_KEYDOWN, 'N', 0);
         return false;
     }
     if (st->phase == 3 && e->kind == IM_KEY_DOWN && e->key == 'N') {
         /* Synchronously invoke inner event that invalidates a small rect, then return true for full repaint. */
-        st->nested_send_ok = send_msg_sync((HWND)w->native, WM_MOUSEMOVE, 0, MAKELPARAM(50, 30));
+        st->nested_send_ok = send_msg_sync(w->state->native, WM_MOUSEMOVE, 0, MAKELPARAM(50, 30));
         return true;
     }
     if (st->phase == 3 && e->kind == IM_POINTER_MOVE) {
@@ -1057,7 +1058,7 @@ static bool win_event(im_window *w, const im_event *e) {
     if (st->phase == 6 && e->kind == IM_KEY_DOWN && e->key == 'B') {
         int lw = w->last_width, lh = w->last_height;
         uint32_t *scr = (uint32_t *)heap_alloc_zero((size_t)(lw * lh) * sizeof(uint32_t));
-        if (scr && read_presented_pixels((HWND)w->native, lw, lh, scr)) {
+        if (scr && read_presented_pixels(w->state->native, lw, lh, scr)) {
             st->band_screen_verified =
                 (scr[80 * lw + 50] == 0x00FF3366u) &&
                 (scr[69 * lw + 50] == asym_pixel(50, 69)) &&
@@ -1067,19 +1068,19 @@ static bool win_event(im_window *w, const im_event *e) {
         }
         heap_free_ptr(scr);
         RECT exp_rc = {30, 20, 90, 50};
-        InvalidateRect((HWND)w->native, &exp_rc, FALSE);
+        InvalidateRect(w->state->native, &exp_rc, FALSE);
         return false;
     }
     if (st->phase == 7 && e->kind == IM_KEY_DOWN && e->key == 'C') {
         int lw = w->last_width, lh = w->last_height;
         uint32_t *scr = (uint32_t *)heap_alloc_zero((size_t)(lw * lh) * sizeof(uint32_t));
-        if (scr && read_presented_pixels((HWND)w->native, lw, lh, scr)) {
+        if (scr && read_presented_pixels(w->state->native, lw, lh, scr)) {
             st->exposure_screen_verified =
                 (scr[35 * lw + 60] == 0x00AABBCCu) &&
                 (scr[19 * lw + 60] == asym_pixel(60, 19));
         }
         heap_free_ptr(scr);
-        SetWindowPos((HWND)w->native, NULL, 0, 0, 320, 200,
+        SetWindowPos(w->state->native, NULL, 0, 0, 320, 200,
                      SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
         return false;
     }
@@ -1087,7 +1088,7 @@ static bool win_event(im_window *w, const im_event *e) {
         int lw = w->last_width, lh = w->last_height;
         uint32_t *scr = (uint32_t *)heap_alloc_zero((size_t)(lw * lh) * sizeof(uint32_t));
         bool match = (scr != NULL && lw > 0 && lh > 0 &&
-                      read_presented_pixels((HWND)w->native, lw, lh, scr));
+                      read_presented_pixels(w->state->native, lw, lh, scr));
         for (int y = 0; y < lh && match; y += 7) {
             for (int x = 0; x < lw; x += 11) {
                 if (scr[y * lw + x] != asym_pixel(x, y)) {
@@ -1107,7 +1108,7 @@ static bool win_event(im_window *w, const im_event *e) {
         uint32_t new_tok = w->frame_token;
         st->waiting_replacement_tick = true;
         /* Deliver stale WM_TIMER synchronously for old_tok: must NOT call tick or cancel new_tok. */
-        bool sent_stale = send_msg_sync((HWND)w->native, WM_TIMER, (WPARAM)old_tok, 0);
+        bool sent_stale = send_msg_sync(w->state->native, WM_TIMER, (WPARAM)old_tok, 0);
         st->stale_timer_ignored = (r1 && r2 && sent_stale && new_tok != old_tok &&
             st->tick_count == before_ticks && w->frame_timer_active && w->frame_token == new_tok);
         return false;
@@ -1160,7 +1161,7 @@ static void test_windows_partial_paint_and_lifecycle(void) {
 
     CHECK(im_window_run(&w, false), "im_window_run succeeds");
 
-    CHECK(w.native == NULL, "window->native cleared to NULL after close");
+    CHECK(w.state == NULL, "window->state cleared to NULL after close");
     CHECK(!im_window_invalidate(&w, 0, 0, 10, 10), "invalidate after close returns false");
     CHECK(!im_window_request_frame(&w, 16), "request_frame after close returns false");
     CHECK(!im_window_cancel_frame(&w), "cancel_frame after close returns false");

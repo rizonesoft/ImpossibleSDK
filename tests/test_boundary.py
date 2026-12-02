@@ -742,5 +742,170 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             check_parts.check_parts(repo_raw / "parts.json")
 
 
+class OpaqueWindowBoundary(unittest.TestCase):
+    def test_window_header_opaque_c11_cxx23_and_planted_native_refusal(self):
+        # 1. Production include/ passes the build's public window header check.
+        check_parts.check_public_window_header(ROOT)
+
+        # 2. Planting native, cursor, HWND, or a full struct im_window_state definition fails the same check.
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            orig_win_h = (ROOT / "include/impossible/window.h").read_text(encoding="utf-8")
+
+            def make_inc(name, win_text, extra=None):
+                repo = tmp / name
+                (repo / "include/impossible").mkdir(parents=True)
+                (repo / "include/impossible/window.h").write_text(win_text, encoding="utf-8")
+                if extra:
+                    for rel, body in extra.items():
+                        p = repo / rel
+                        p.parent.mkdir(parents=True, exist_ok=True)
+                        p.write_text(body, encoding="utf-8")
+                return repo
+
+            bad_native = orig_win_h.replace(
+                "struct im_window_state *state;",
+                "struct im_window_state *state;\n    void *native;",
+            )
+            with self.assertRaises(check_parts.PartsError):
+                check_parts.check_public_window_header(make_inc("planted_native", bad_native))
+
+            bad_cursor = orig_win_h.replace(
+                "struct im_window_state *state;",
+                "struct im_window_state *state;\n    void *cursor;",
+            )
+            with self.assertRaises(check_parts.PartsError):
+                check_parts.check_public_window_header(make_inc("planted_cursor", bad_cursor))
+
+            bad_def = orig_win_h.replace(
+                "struct im_window_state;",
+                "struct im_window_state { int leaked; };",
+            )
+            with self.assertRaises(check_parts.PartsError):
+                check_parts.check_public_window_header(make_inc("planted_def", bad_def))
+
+            with self.assertRaises(check_parts.PartsError):
+                check_parts.check_public_window_header(
+                    make_inc("planted_hwnd", orig_win_h, {"include/impossible/other.h": "typedef HWND bad_h;\n"})
+                )
+
+            # 3. Consumer TU compiles by-value im_window in C11 and C++23, links C++23 against C impl,
+            #    and refuses sizeof(*w.state) because im_window_state is opaque.
+            cc = str(_pinned_cc())
+            cxx = str(Path(cc).with_name(Path(cc).name.replace("clang", "clang++")))
+            c_ok = tmp / "consumer.c"
+            c_ok.write_text(
+                '#include <impossible/window.h>\n'
+                'static void p(im_window *w, im_canvas *c) { (void)w; (void)c; }\n'
+                'static bool e(im_window *w, const im_event *ev) { (void)w; (void)ev; return false; }\n'
+                'int use_win(void) {\n'
+                '    im_window w = {.title = L"C", .width = 160, .height = 100, .user = 0, .paint = p, .event = e};\n'
+                '    return w.state == 0 ? 0 : 1;\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            r_c = _run_kill_tree([cc, "-std=c11", "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}", "-fsyntax-only", str(c_ok)])
+            self.assertEqual(r_c.returncode, 0, r_c.stderr + r_c.stdout)
+
+            c_opaque = tmp / "opaque_fail.c"
+            c_opaque.write_text(
+                '#include <impossible/window.h>\n'
+                'size_t bad(im_window *w) { return sizeof(*w->state); }\n',
+                encoding="utf-8",
+            )
+            r_op = _run_kill_tree([cc, "-std=c11", f"-I{ROOT / 'include'}", "-fsyntax-only", str(c_opaque)])
+            self.assertNotEqual(r_op.returncode, 0, "sizeof(*w->state) must fail for opaque im_window_state")
+
+            # Compile C++23 caller and link against compiled C src/window.c to verify extern "C" linkage.
+            win_flags = ["-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A000002"]
+            win_obj = tmp / "window.o"
+            r_w = _run_kill_tree([cc, "-std=c11", "-O2", *win_flags, f"-I{ROOT / 'include'}", "-c", str(ROOT / "src/window.c"), "-o", str(win_obj)])
+            self.assertEqual(r_w.returncode, 0, r_w.stderr + r_w.stdout)
+            cpp_ok = tmp / "consumer.cpp"
+            cpp_ok.write_text(
+                '#include <impossible/window.h>\n'
+                'static void p(im_window *w, im_canvas *c) { (void)w; (void)c; }\n'
+                'int main() {\n'
+                '    im_window w = {.title = L"C++", .width = 0, .height = 0, .user = nullptr, .paint = p, .event = nullptr};\n'
+                '    return im_window_run(&w, true) ? 1 : 0;\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            cpp_exe = tmp / "consumer_cpp.exe"
+            r_cpp = _run_kill_tree([cxx, "-std=c++23", "-O2", f"-I{ROOT / 'include'}", str(cpp_ok), str(win_obj), "-lgdi32", "-luser32", "-o", str(cpp_exe)])
+            self.assertEqual(r_cpp.returncode, 0, r_cpp.stderr + r_cpp.stdout)
+            if _windows_host_available():
+                r_run = _run_kill_tree([str(cpp_exe)], timeout=30)
+                self.assertEqual(r_run.returncode, 0, r_run.stderr + r_run.stdout)
+
+    def test_window_reopen_1000_cycles_no_heap_or_gui_leak(self):
+        if not _windows_host_available():
+            self.skipTest("needs Windows host")
+        cc = str(_pinned_cc())
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            harness = tmp / "reopen_leak_1000.c"
+            harness.write_text(
+                '#include <impossible/window.h>\n'
+                '#include <windows.h>\n'
+                '#include <stdio.h>\n'
+                'static size_t count_busy_heap_blocks(HANDLE heap) {\n'
+                '    if (!HeapLock(heap)) return (size_t)-1;\n'
+                '    PROCESS_HEAP_ENTRY e;\n'
+                '    e.lpData = NULL;\n'
+                '    size_t count = 0;\n'
+                '    while (HeapWalk(heap, &e)) {\n'
+                '        if (e.wFlags & PROCESS_HEAP_ENTRY_BUSY) count++;\n'
+                '    }\n'
+                '    DWORD err = GetLastError();\n'
+                '    HeapUnlock(heap);\n'
+                '    return (err == ERROR_NO_MORE_ITEMS) ? count : (size_t)-1;\n'
+                '}\n'
+                'static void paint(im_window *w, im_canvas *c) {\n'
+                '    (void)c;\n'
+                '    ++*(int *)w->user;\n'
+                '}\n'
+                'int main(void) {\n'
+                '    int frames = 0;\n'
+                '    im_window w = {.title = L"Leak1000", .width = 64, .height = 64, .user = &frames, .paint = paint};\n'
+                '    /* Warmup: settle window class registration and one-time system caches. */\n'
+                '    if (!im_window_run(&w, true) || w.state != NULL || frames != 1) return 10;\n'
+                '    HANDLE heap = GetProcessHeap();\n'
+                '    HANDLE proc = GetCurrentProcess();\n'
+                '    size_t blocks_before = count_busy_heap_blocks(heap);\n'
+                '    DWORD gdi_before = GetGuiResources(proc, GR_GDIOBJECTS);\n'
+                '    DWORD user_before = GetGuiResources(proc, GR_USEROBJECTS);\n'
+                '    if (blocks_before == (size_t)-1) return 11;\n'
+                '    for (int i = 0; i < 1000; i++) {\n'
+                '        int prev = frames;\n'
+                '        if (!im_window_run(&w, true)) { printf("run fail at %d\\n", i); return 20; }\n'
+                '        if (w.state != NULL) { printf("non-null state at %d\\n", i); return 21; }\n'
+                '        if (frames <= prev) { printf("no paint at %d\\n", i); return 22; }\n'
+                '    }\n'
+                '    size_t blocks_after = count_busy_heap_blocks(heap);\n'
+                '    DWORD gdi_after = GetGuiResources(proc, GR_GDIOBJECTS);\n'
+                '    DWORD user_after = GetGuiResources(proc, GR_USEROBJECTS);\n'
+                '    if (blocks_after == (size_t)-1) return 12;\n'
+                '    size_t block_delta = blocks_after > blocks_before ? blocks_after - blocks_before : 0;\n'
+                '    printf("blocks_delta=%zu gdi=%lu->%lu user=%lu->%lu\\n", block_delta, (unsigned long)gdi_before, (unsigned long)gdi_after, (unsigned long)user_before, (unsigned long)user_after);\n'
+                '    if (block_delta >= 50) return 30;\n'
+                '    if (gdi_after > gdi_before + 4) return 31;\n'
+                '    if (user_after > user_before + 4) return 32;\n'
+                '    return 0;\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            exe = tmp / "reopen_leak_1000.exe"
+            r_build = _run_kill_tree([
+                cc, "-std=c11", "-O2", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A000002",
+                f"-I{ROOT / 'include'}",
+                str(harness), str(ROOT / "src/window.c"),
+                "-lgdi32", "-luser32", "-o", str(exe),
+            ])
+            self.assertEqual(r_build.returncode, 0, r_build.stderr + r_build.stdout)
+            r_run = _run_kill_tree([str(exe)], timeout=180)
+            self.assertEqual(r_run.returncode, 0, f"1000-cycle leak check failed rc={r_run.returncode}: {r_run.stdout}{r_run.stderr}")
+
+
 if __name__ == "__main__":
     unittest.main()
