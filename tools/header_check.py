@@ -519,10 +519,12 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 pub_child = tuple(s for s in child_scope if not s.startswith("<"))
                 if pub_child:
                     scope_ranges.append((rel, begin_pos, end_pos, pub_child))
-        elif kind in _FUNC_DECL_KINDS or kind == "CompoundStmt":
-            child_scope = sem_scope + (f"<{kind}:{nid or line}>",)
+        elif kind in _FUNC_DECL_KINDS:
+            child_scope = sem_scope + (f"<fn:{name or '<unnamed>'}:{nid or line}>",)
             if nid:
                 decl_ctx_scope[nid] = (child_scope, child_ns_scope)
+        elif kind == "CompoundStmt":
+            child_scope = sem_scope + (f"<{kind}:{nid or line}>",)
         else:
             child_scope = sem_scope
             if nid and kind in ("NamespaceDecl", "LinkageSpecDecl", "EnumDecl"):
@@ -597,25 +599,34 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 f"(mark with IM_MEMORY or IM_CONTEXT)"
             )
 
-    # Build complete inventory of every non-implicit *Decl AST node in target_rel, keyed with column so
-    # unnamed siblings on the same line (e.g. 'int im_compare(int, int);') never collide.
+    # Build complete 1:1 inventory of every non-implicit *Decl AST node in target_rel.
+    # Include enclosing function name for ParmVarDecl and a per-pass occurrence ordinal whenever
+    # multiple distinct AST nodes share identical (kind, qual_name, line, col, qt) (e.g. macro expansions),
+    # so neither within-pass emission nor C/C++ pass merging can ever drop a declaration.
     decl_names = []
-    seen_decl = set()
+    label_counts = {}
     for kind, name, line, col, node, scope in all_ast_decls:
-        pub_scope = tuple(s for s in scope if not s.startswith("<"))
+        pub_parts = []
+        for s in scope:
+            if s.startswith("<fn:"):
+                fn_name = s[4:].rsplit(":", 1)[0]
+                if kind == "ParmVarDecl" and fn_name:
+                    pub_parts.append(fn_name)
+            elif not s.startswith("<"):
+                pub_parts.append(s)
         qt = (node.get("type") or {}).get("qualType", "")
         disp = name or "<unnamed>"
-        qual_name = "::".join((*pub_scope, disp)) if pub_scope else disp
-        key = (kind, qual_name, line, col, qt)
-        if key not in seen_decl:
-            seen_decl.add(key)
-            loc_tag = f"{line}:{col}"
-            label = (
-                f"{kind}:{qual_name}@{loc_tag}:{qt}"
-                if (kind in _FUNC_DECL_KINDS or kind == "ParmVarDecl") and qt
-                else f"{kind}:{qual_name}@{loc_tag}"
-            )
-            decl_names.append(label)
+        qual_name = "::".join((*pub_parts, disp)) if pub_parts else disp
+        loc_tag = f"{line}:{col}"
+        base_label = (
+            f"{kind}:{qual_name}@{loc_tag}:{qt}"
+            if (kind in _FUNC_DECL_KINDS or kind == "ParmVarDecl") and qt
+            else f"{kind}:{qual_name}@{loc_tag}"
+        )
+        occ = label_counts.get(base_label, 0) + 1
+        label_counts[base_label] = occ
+        label = base_label if occ == 1 else f"{base_label}#{occ}"
+        decl_names.append(label)
 
     for kind, name, line, node, rel, scope, ns_scope in target_decls:
         pub_scope = tuple(s for s in scope if not s.startswith("<"))

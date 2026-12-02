@@ -4710,14 +4710,17 @@ class ExportedHeaderCheck(unittest.TestCase):
                     header_check.check_one_header(hdr, tmp, inc_dirs)
                 self.assertIn("include/impossible/edge.h:5:", str(ctx.exception))
 
-            # 3. Every non-implicit *Decl (LinkageSpecDecl, NamespaceDecl, NamespaceAliasDecl, named+unnamed ParmVarDecl siblings on same line, StaticAssertDecl, constructors, destructors, overloads) is preserved in --list with matching count.
+            # 3. Every non-implicit *Decl (LinkageSpecDecl, NamespaceDecl, NamespaceAliasDecl, macro-expanded multi-function params, repeated static_asserts, named+unnamed ParmVarDecl siblings, constructors, destructors, overloads) is preserved 1:1 in --list with matching count.
             hdr.write_text(
                 "#ifdef __cplusplus\n"
                 "namespace sdk { int read(int count); }\n"
                 "namespace api = sdk;\n"
                 "int im_compare(int, int);\n"
                 "extern \"C\" { int im_a(int count); int im_b(int count); }\n"
-                "static_assert(sizeof(int) >= 4);\n"
+                "#define IM_PAIR int im_m1(int count); int im_m2(int count);\n"
+                "IM_PAIR\n"
+                "#define IM_TWO_SA static_assert(sizeof(int) >= 4); static_assert(sizeof(int) >= 4);\n"
+                "IM_TWO_SA\n"
                 "enum class ImColor { Red, Green };\n"
                 "int im_size(int); int im_size(long);\n"
                 "struct ImA { ImA(); ~ImA(); int size() const; };\n"
@@ -4731,11 +4734,14 @@ class ExportedHeaderCheck(unittest.TestCase):
             self.assertTrue(any(d.startswith("NamespaceDecl:sdk@") for d in enames), enames)
             self.assertTrue(any(d.startswith("NamespaceAliasDecl:api@") for d in enames), enames)
             self.assertTrue(any(d.startswith("FunctionDecl:sdk::read@") for d in enames), enames)
-            self.assertTrue(any(d.startswith("ParmVarDecl:sdk::count@") for d in enames), enames)
-            same_line_counts = [d for d in enames if d.startswith("ParmVarDecl:count@5:")]
-            self.assertEqual(len(same_line_counts), 2, f"expected 2 distinct 'count' params on line 5, got {same_line_counts}")
-            self.assertTrue(any(d.startswith("StaticAssertDecl:<unnamed>@") for d in enames), enames)
-            cmp_params = [d for d in enames if d.startswith("ParmVarDecl:<unnamed>@4:")]
+            self.assertTrue(any(d.startswith("ParmVarDecl:sdk::read::count@") for d in enames), enames)
+            self.assertTrue(any(d.startswith("ParmVarDecl:im_a::count@5:") for d in enames), enames)
+            self.assertTrue(any(d.startswith("ParmVarDecl:im_b::count@5:") for d in enames), enames)
+            self.assertTrue(any(d.startswith("ParmVarDecl:im_m1::count@7:") for d in enames), enames)
+            self.assertTrue(any(d.startswith("ParmVarDecl:im_m2::count@7:") for d in enames), enames)
+            two_sa = [d for d in enames if d.startswith("StaticAssertDecl:<unnamed>@9:")]
+            self.assertEqual(len(two_sa), 2, f"expected 2 distinct macro-expanded static_asserts on line 9, got {two_sa}")
+            cmp_params = [d for d in enames if d.startswith("ParmVarDecl:im_compare::<unnamed>@4:")]
             self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
             self.assertTrue(any(d.startswith("EnumConstantDecl:Red@") for d in enames), enames)
