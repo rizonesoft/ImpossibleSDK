@@ -674,14 +674,14 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     total_decls = 0
     all_decl_names = []
     seen_names = set()
-    ast_void_aliases = {"void"}
+    c_void_aliases = {"void"}
+    cxx_void_aliases = {"void"}
 
     # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h headers.
     if hp.suffix.lower() == ".h":
         ast_c = _run_clang_ast(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, rel)
-        cnt, names, v_aliases = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+        cnt, names, c_void_aliases = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         total_decls += cnt
-        ast_void_aliases |= v_aliases
         for dn in names:
             if dn not in seen_names:
                 seen_names.add(dn)
@@ -690,19 +690,18 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     # 3. C++23 AST check for shared .h, .hpp, .hh, .hxx, and extensionless headers.
     if check_cxx or hp.suffix.lower() != ".h":
         ast_cxx = _run_clang_ast(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, rel)
-        cnt, names, v_aliases = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+        cnt, names, cxx_void_aliases = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         total_decls += cnt
-        ast_void_aliases |= v_aliases
         for dn in names:
             if dn not in seen_names:
                 seen_names.add(dn)
                 all_decl_names.append(dn)
 
-    # 4. Active macro-expansion check using Clang -E -dD + -E -P + AST scoped void aliases.
+    # 4. Active macro-expansion check using Clang -E -dD + -E -P with per-language AST scoped void aliases.
     if hp.suffix.lower() == ".h":
-        _check_macros_via_clang_pp(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, ast_void_aliases, win_names)
+        _check_macros_via_clang_pp(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, c_void_aliases, win_names)
     if check_cxx or hp.suffix.lower() != ".h":
-        _check_macros_via_clang_pp(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, ast_void_aliases, win_names)
+        _check_macros_via_clang_pp(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, cxx_void_aliases, win_names)
 
     if return_decls:
         return total_decls, all_decl_names

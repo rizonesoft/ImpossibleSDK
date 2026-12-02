@@ -791,7 +791,7 @@ def check_parts(manifest_path):
 
 
 _C_TOKEN_RE = re.compile(
-    r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|(?:::)?[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*|\*|[()\[\]{};,]'
+    r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|(?:(?:::\s*)?[A-Za-z_][A-Za-z0-9_]*(?:\s*::\s*[A-Za-z_][A-Za-z0-9_]*)*)|\*|[()\[\]{};,]'
 )
 _DEFINE_FUNC_BODY_RE = re.compile(r"^(?:#|%:)\s*define\s+[A-Za-z_][A-Za-z0-9_]*\([^)]*\)\s*(.*)$")
 _DEFINE_OBJ_BODY_RE = re.compile(r"^(?:#|%:)\s*define\s+[A-Za-z_][A-Za-z0-9_]*\s+(.*)$")
@@ -900,6 +900,8 @@ def _tokenize_c_text(lineno, text):
         tok = m.group(0)
         if tok[0] in ('"', "'"):
             continue
+        if "::" in tok:
+            tok = re.sub(r"\s*::\s*", "::", tok)
         tokens.append((lineno, tok))
     return tokens
 

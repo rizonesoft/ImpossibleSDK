@@ -4709,7 +4709,19 @@ class ExportedHeaderCheck(unittest.TestCase):
             )
             self.assertGreater(header_check.check_one_header(hdr, tmp, inc_dirs), 0)
 
-            # 4. Transitive macro order-independence (api.h < z_types.h alphabetically) + multiline typedef.
+            # 3d. Per-language void aliases: C-only 'typedef void Element' must not reject C++ 'using Element = int; #define IM_PTR Element *'.
+            hdr.write_text(
+                "#include <impossible/base.h>\n"
+                "#ifndef __cplusplus\n"
+                "typedef void Element;\n"
+                "#else\n"
+                "using Element = int;\n"
+                "#define IM_CXX_INT_PTR Element *\n"
+                "#endif\n"
+                "int im_lang_sep_ok(void);\n",
+                encoding="utf-8",
+            )
+            self.assertGreater(header_check.check_one_header(hdr, tmp, inc_dirs), 0)
             (inc_root / "z_types.h").write_text("typedef\n    void\n    im_mvoid;\n", encoding="utf-8")
             (inc_root / "api.h").write_text('#include "z_types.h"\n#define IM_MRAW im_mvoid *\n', encoding="utf-8")
             with self.assertRaises(header_check.HeaderCheckError) as mctx:
@@ -4751,6 +4763,7 @@ class ExportedHeaderCheck(unittest.TestCase):
                 ("macro_inactive_else_arity", "#include <impossible/base.h>\n#if 1\n#define IM_RAW(x) void *x\n#else\n#define IM_RAW int\n#endif\n", "include/impossible/edge.h:3:"),
                 ("macro_nospace_after_rparen", "#include <impossible/base.h>\n#define IM_RAW(x)void *x\n", "include/impossible/edge.h:2:"),
                 ("macro_scoped_void_alias", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\nnamespace B { using Element = int; }\n#define IM_BAD_SCOPED_PTR A::Element *\n#endif\n", "include/impossible/edge.h:5:"),
+                ("macro_scoped_void_alias_spaced", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\n#define IM_BAD_SPACED_PTR A :: Element *\n#endif\n", "include/impossible/edge.h:4:"),
                 ("angle_include_shadowed_by_src", "#include <winerror.h>\nint im_ok(void);\n", "include/impossible/edge.h:1:"),
                 ("raw_noderef_attr", "#include <impossible/base.h>\n__attribute__((noderef)) void *im_raw1(void);\n", "include/impossible/edge.h:2:"),
                 ("raw_addrspace_attr", "#include <impossible/base.h>\n__attribute__((address_space(101))) void *im_raw2(void);\n", "include/impossible/edge.h:2:"),
