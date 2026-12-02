@@ -464,6 +464,9 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     rel_cache = {}
 
     all_ast_decls = []
+    decl_ctx_scope = {}
+    if isinstance(ast_root, dict) and ast_root.get("id"):
+        decl_ctx_scope[ast_root["id"]] = ((), ())
 
     def collect(node, scope=(), ns_scope=()):
         if not isinstance(node, dict):
@@ -473,12 +476,14 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         kind = node.get("kind", "")
         nid = node.get("id")
         name = node.get("name") or ""
+        pctx = node.get("parentDeclContextId")
+        sem_scope, sem_ns_scope = decl_ctx_scope.get(pctx, (scope, ns_scope)) if pctx else (scope, ns_scope)
         if kind in ("NamespaceDecl", "NamespaceAliasDecl") and nid and name:
-            ns_id_to_scope[nid] = scope + (name,)
+            ns_id_to_scope[nid] = sem_scope + (name,)
         if kind == "NamespaceAliasDecl" and name:
             aliased = node.get("aliasedNamespace")
             if isinstance(aliased, dict) and aliased.get("id"):
-                raw_ns_aliases[scope + (name,)] = aliased["id"]
+                raw_ns_aliases[sem_scope + (name,)] = aliased["id"]
         if _is_mingw_non_freestanding(norm_file, mingw_dirs) and name not in _BUILTIN_WORDS:
             if nid:
                 win_decl_ids.add(nid)
@@ -498,34 +503,40 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
             tinfo = node.get("type") or {}
             qt = tinfo.get("qualType", "")
             if name and qt and name not in _BUILTIN_WORDS:
-                tkey = scope + (name,)
-                typedef_map[tkey] = (qt, scope)
+                tkey = sem_scope + (name,)
+                typedef_map[tkey] = (qt, sem_scope)
                 typedef_positions[tkey] = (rel, (line, col))
 
-        if rel == target_rel and kind.endswith("Decl") and kind not in ("TranslationUnitDecl", "LinkageSpecDecl") and not node.get("isImplicit"):
-            all_ast_decls.append((kind, name, line, col, node, scope))
+        if rel == target_rel and kind.endswith("Decl") and kind != "TranslationUnitDecl" and not node.get("isImplicit"):
+            all_ast_decls.append((kind, name, line, col, node, sem_scope))
 
-        child_ns_scope = (ns_scope + (name,)) if (kind == "NamespaceDecl" and name) else ns_scope
+        child_ns_scope = (sem_ns_scope + (name,)) if (kind == "NamespaceDecl" and name) else sem_ns_scope
         if kind in ("NamespaceDecl", "RecordDecl", "CXXRecordDecl") and name:
-            child_scope = scope + (name,)
+            child_scope = sem_scope + (name,)
+            if nid:
+                decl_ctx_scope[nid] = (child_scope, child_ns_scope)
             if rel is not None and begin_pos[0] and end_pos[0] and end_pos >= begin_pos:
                 pub_child = tuple(s for s in child_scope if not s.startswith("<"))
                 if pub_child:
                     scope_ranges.append((rel, begin_pos, end_pos, pub_child))
         elif kind in _FUNC_DECL_KINDS or kind == "CompoundStmt":
-            child_scope = scope + (f"<{kind}:{nid or line}>",)
+            child_scope = sem_scope + (f"<{kind}:{nid or line}>",)
+            if nid:
+                decl_ctx_scope[nid] = (child_scope, child_ns_scope)
         else:
-            child_scope = scope
+            child_scope = sem_scope
+            if nid and kind in ("NamespaceDecl", "LinkageSpecDecl", "EnumDecl"):
+                decl_ctx_scope[nid] = (child_scope, child_ns_scope)
 
         # For function declarations, visit ParmVarDecl children before the enclosing FunctionDecl so a
         # bad parameter on a later line reports the parameter's exact file:line rather than the prototype's line 1.
         is_func = kind in _FUNC_DECL_KINDS
         if rel is not None and kind in _DECL_KINDS and not is_func:
-            target_decls.append((kind, name, line, node, rel, scope, ns_scope))
+            target_decls.append((kind, name, line, node, rel, sem_scope, sem_ns_scope))
         for child in node.get("inner", ()):
             collect(child, child_scope, child_ns_scope)
         if rel is not None and is_func:
-            target_decls.append((kind, name, line, node, rel, scope, ns_scope))
+            target_decls.append((kind, name, line, node, rel, sem_scope, sem_ns_scope))
 
     collect(ast_root)
 
@@ -598,7 +609,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         key = (kind, qual_name, line, col, qt)
         if key not in seen_decl:
             seen_decl.add(key)
-            loc_tag = f"{line}:{col}" if not name else f"{line}"
+            loc_tag = f"{line}:{col}"
             label = (
                 f"{kind}:{qual_name}@{loc_tag}:{qt}"
                 if (kind in _FUNC_DECL_KINDS or kind == "ParmVarDecl") and qt

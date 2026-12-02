@@ -4710,12 +4710,13 @@ class ExportedHeaderCheck(unittest.TestCase):
                     header_check.check_one_header(hdr, tmp, inc_dirs)
                 self.assertIn("include/impossible/edge.h:5:", str(ctx.exception))
 
-            # 3. Every non-implicit *Decl (NamespaceDecl, NamespaceAliasDecl, named+unnamed ParmVarDecl siblings, StaticAssertDecl, constructors, destructors, overloads) is preserved in --list with matching count.
+            # 3. Every non-implicit *Decl (LinkageSpecDecl, NamespaceDecl, NamespaceAliasDecl, named+unnamed ParmVarDecl siblings on same line, StaticAssertDecl, constructors, destructors, overloads) is preserved in --list with matching count.
             hdr.write_text(
                 "#ifdef __cplusplus\n"
                 "namespace sdk { int read(int count); }\n"
                 "namespace api = sdk;\n"
                 "int im_compare(int, int);\n"
+                "extern \"C\" { int im_a(int count); int im_b(int count); }\n"
                 "static_assert(sizeof(int) >= 4);\n"
                 "enum class ImColor { Red, Green };\n"
                 "int im_size(int); int im_size(long);\n"
@@ -4726,10 +4727,13 @@ class ExportedHeaderCheck(unittest.TestCase):
             )
             ecnt, enames = header_check.check_one_header(hdr, tmp, inc_dirs, return_decls=True)
             self.assertEqual(ecnt, len(enames), f"count {ecnt} != len(enames) {len(enames)}: {enames}")
+            self.assertTrue(any(d.startswith("LinkageSpecDecl:") for d in enames), enames)
             self.assertTrue(any(d.startswith("NamespaceDecl:sdk@") for d in enames), enames)
             self.assertTrue(any(d.startswith("NamespaceAliasDecl:api@") for d in enames), enames)
             self.assertTrue(any(d.startswith("FunctionDecl:sdk::read@") for d in enames), enames)
             self.assertTrue(any(d.startswith("ParmVarDecl:sdk::count@") for d in enames), enames)
+            same_line_counts = [d for d in enames if d.startswith("ParmVarDecl:count@5:")]
+            self.assertEqual(len(same_line_counts), 2, f"expected 2 distinct 'count' params on line 5, got {same_line_counts}")
             self.assertTrue(any(d.startswith("StaticAssertDecl:<unnamed>@") for d in enames), enames)
             cmp_params = [d for d in enames if d.startswith("ParmVarDecl:<unnamed>@4:")]
             self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
@@ -4964,6 +4968,7 @@ class ExportedHeaderCheck(unittest.TestCase):
                 ("enum_generic_void_cast", "#include <impossible/base.h>\n#ifndef __cplusplus\nenum im_policy { im_default = _Generic((void *)0, default: 0) };\n#endif\n", "include/impossible/edge.h:3:"),
                 ("file_scope_static_assert_void_cast", "#include <impossible/base.h>\n#ifdef __cplusplus\nstatic_assert(static_cast<void *>(nullptr) == nullptr);\n#endif\n", "include/impossible/edge.h:3:"),
                 ("hwnd_struct_field_direct", "#include <impossible/base.h>\nstruct im_hwnd_field {\n    struct HWND__ *win;\n};\n", "include/impossible/edge.h:3:"),
+                ("cxx_only_hwnd_struct_field", "#include <impossible/base.h>\n#ifdef __cplusplus\nstruct ImCxxWidget {\n    struct HWND__ *win;\n};\n#endif\n", "include/impossible/edge.h:4:"),
                 ("computed_include", "#define INC_NAME <stdint.h>\n#include INC_NAME\n", "include/impossible/edge.h:2:"),
             ]
             for label, body, exp_loc in bad_cases:
