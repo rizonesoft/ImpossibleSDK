@@ -417,14 +417,22 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, BindFlags) == offsetof(D3D11_TEXTURE2D_DESC, BindFlags), \"TEX.BindFlags\");",
             "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, CPUAccessFlags) == offsetof(D3D11_TEXTURE2D_DESC, CPUAccessFlags), \"TEX.CPUAccessFlags\");",
             "_Static_assert(offsetof(IM_D3D11_TEXTURE2D_DESC, MiscFlags) == offsetof(D3D11_TEXTURE2D_DESC, MiscFlags), \"TEX.MiscFlags\");",
+            "_Static_assert(sizeof(IM_D3D11_TEX2D_SRV) == sizeof(D3D11_TEX2D_SRV), \"TEX2D_SRV size\");",
+            "_Static_assert(offsetof(IM_D3D11_TEX2D_SRV, MostDetailedMip) == offsetof(D3D11_TEX2D_SRV, MostDetailedMip), \"TEX2D_SRV.MostDetailedMip\");",
+            "_Static_assert(offsetof(IM_D3D11_TEX2D_SRV, MipLevels) == offsetof(D3D11_TEX2D_SRV, MipLevels), \"TEX2D_SRV.MipLevels\");",
             "_Static_assert(sizeof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC) == sizeof(D3D11_SHADER_RESOURCE_VIEW_DESC), \"SRV_DESC size\");",
             "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Format) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Format), \"SRV.Format\");",
             "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, ViewDimension) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, ViewDimension), \"SRV.Dim\");",
             "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D), \"SRV.Tex2D\");",
+            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D.MostDetailedMip) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D.MostDetailedMip), \"SRV.Tex2D.MostDetailedMip\");",
+            "_Static_assert(offsetof(IM_D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D.MipLevels) == offsetof(D3D11_SHADER_RESOURCE_VIEW_DESC, Texture2D.MipLevels), \"SRV.Tex2D.MipLevels\");",
+            "_Static_assert(sizeof(IM_D3D11_TEX2D_RTV) == sizeof(D3D11_TEX2D_RTV), \"TEX2D_RTV size\");",
+            "_Static_assert(offsetof(IM_D3D11_TEX2D_RTV, MipSlice) == offsetof(D3D11_TEX2D_RTV, MipSlice), \"TEX2D_RTV.MipSlice\");",
             "_Static_assert(sizeof(IM_D3D11_RENDER_TARGET_VIEW_DESC) == sizeof(D3D11_RENDER_TARGET_VIEW_DESC), \"RTV_DESC size\");",
             "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, Format) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, Format), \"RTV.Format\");",
             "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, ViewDimension) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, ViewDimension), \"RTV.Dim\");",
             "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, Texture2D) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, Texture2D), \"RTV.Tex2D\");",
+            "_Static_assert(offsetof(IM_D3D11_RENDER_TARGET_VIEW_DESC, Texture2D.MipSlice) == offsetof(D3D11_RENDER_TARGET_VIEW_DESC, Texture2D.MipSlice), \"RTV.Tex2D.MipSlice\");",
             "_Static_assert(sizeof(IM_D3D11_INPUT_ELEMENT_DESC) == sizeof(D3D11_INPUT_ELEMENT_DESC), \"INPUT_ELEMENT_DESC size\");",
             "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, SemanticName) == offsetof(D3D11_INPUT_ELEMENT_DESC, SemanticName), \"IE.SemanticName\");",
             "_Static_assert(offsetof(IM_D3D11_INPUT_ELEMENT_DESC, SemanticIndex) == offsetof(D3D11_INPUT_ELEMENT_DESC, SemanticIndex), \"IE.SemanticIndex\");",
@@ -648,6 +656,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
                 ("src_other", "src/other.c", '#include "gpu/im_d3d.h"\n'),
                 ("include", "include/bad.h", '#include "../src/gpu/im_d3d.h"\n'),
                 ("samples", "samples/demo/main.c", '#include "../../src/gpu/im_d3d.h"\n'),
+                ("samples_import", "samples/demo/main.c", '#import "../../src/gpu/im_d3d.h"\n'),
             ):
                 repo = make_mini_repo(f"out_{label}")
                 (repo / rel).write_text(inc, encoding="utf-8")
@@ -655,12 +664,13 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
                     check_parts.check_parts(repo / "parts.json")
                 self.assertIn(rel, str(ctx.exception))
 
-            # 1b. Outside source reaching im_d3d.h transitively through a src/gpu/ helper header fails (P1 #1).
+            # 1b. Outside source reaching im_d3d.h transitively through a src/gpu/ helper header fails with exact file:line.
             repo_trans = make_mini_repo("out_trans_helper")
-            (repo_trans / "src/gpu/helper.h").write_text('#include "im_d3d.h"\n', encoding="utf-8")
+            (repo_trans / "src/gpu/helper.h").write_text("/* line 1 */\n#include \"im_d3d.h\"\n", encoding="utf-8")
             (repo_trans / "samples/demo/main.c").write_text('#include "../../src/gpu/helper.h"\n', encoding="utf-8")
             with self.assertRaises(check_parts.PartsError) as ctx:
                 check_parts.check_parts(repo_trans / "parts.json")
+            self.assertIn("src/gpu/helper.h:2:", str(ctx.exception))
             self.assertIn("samples/demo/main.c", str(ctx.exception))
 
             # 2. Computed #include GPU_HEADER in samples/ and src/ fails with file and physical line (P2 #4).
@@ -687,9 +697,10 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
             (repo_decl / "parts.json").write_text(json.dumps(m_decl, indent=2) + "\n", encoding="utf-8")
             check_parts.check_parts(repo_decl / "parts.json")
 
-            # 4. Declared src/gpu/ source including <d3d11.h> or <unknwnbase.h> (direct or via helper) fails (P1 #1, P1 #2).
+            # 4. Declared src/gpu/ source including or importing <d3d11.h> or <unknwnbase.h> (direct or via helper) fails.
             for label, helper_inc, src_inc, needle in (
                 ("direct", "", "#include <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
+                ("import", "", "#import <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
                 ("helper", "#include <d3d11.h>\n", '#include "helper.h"\n', "d3d11.h"),
                 ("unknwnbase", "", "#include <unknwnbase.h>\n", "unknwnbase.h"),
             ):

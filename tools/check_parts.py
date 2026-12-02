@@ -296,7 +296,7 @@ def resolve_include(inc_text, file_path, part_info, root, parts):
 
 def check_parts(manifest_path):
     root, parts = load_manifest(manifest_path)
-    inc_re = re.compile(r"^\s*#\s*include(?:_next)?\s*(.*)$")
+    inc_re = re.compile(r"^\s*#\s*(?:include(?:_next)?|import)\s*(.*)$")
 
     for name, info in parts.items():
         allowed_deps = set(info["depends"])
@@ -453,7 +453,7 @@ def check_d3d_header_scope(root, manifest_path):
     root = Path(root).resolve()
     d3d_header = (root / "src" / "gpu" / "im_d3d.h").resolve()
     gpu_dir = (root / "src" / "gpu").resolve()
-    inc_re = re.compile(r"^\s*#\s*include(?:_next)?\s*(.*)$")
+    inc_re = re.compile(r"^\s*#\s*(?:include(?:_next)?|import)\s*(.*)$")
 
     raw_manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
     raw_wl = raw_manifest.get("windows_layer", [])
@@ -503,11 +503,13 @@ def check_d3d_header_scope(root, manifest_path):
         stack = [(rp, entries)]
         while stack:
             cur_p, cur_entries = stack.pop()
+            cur_rel = cur_p.relative_to(root).as_posix()
             for lineno, _, inc, target in cur_entries:
                 if _is_im_d3d_inc(inc, target):
+                    via = "" if cur_p == rp else f" (included from {rel})"
                     raise PartsError(
-                        f"{rel}:{lineno}: only the Windows half of gpu (src/gpu/ declared in parts.json windows_layer) "
-                        f"may include src/gpu/im_d3d.h"
+                        f"{cur_rel}:{lineno}: only the Windows half of gpu (src/gpu/ declared in parts.json windows_layer) "
+                        f"may include src/gpu/im_d3d.h{via}"
                     )
                 if target is not None and target not in seen:
                     seen.add(target)
@@ -543,8 +545,9 @@ def check_d3d_header_scope(root, manifest_path):
                         f"{cur_rel}:{lineno}: external header {inc!r} is forbidden in gpu translation unit {rel}"
                     )
                 if _is_im_d3d_inc(inc, target) and rp not in declared_gpu_win:
+                    via = "" if cur_p == rp else f" (included from {rel})"
                     raise PartsError(
-                        f"{rel}:{lineno}: undeclared gpu source {rel} may not include src/gpu/im_d3d.h "
+                        f"{cur_rel}:{lineno}: undeclared gpu source {rel} may not include src/gpu/im_d3d.h{via} "
                         f"(declare it in parts.json windows_layer)"
                     )
                 if target is not None and target != d3d_header and target not in seen:
