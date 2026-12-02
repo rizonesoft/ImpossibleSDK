@@ -4774,6 +4774,7 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "#define IM_NOEXCEPT_COND noexcept(sizeof(int) >= 4)\n"
                 "#define IM_RESTRICT\n"
                 "#define IM_TYPEOF(x) decltype(x)\n"
+                "#define IM_KW_PARAM class_id\n"
                 "#else\n"
                 "#define IM_SHARED_READ int im_read(int count);\n"
                 "#define IM_VISIT int visit(int (*cb)(int));\n"
@@ -4782,6 +4783,7 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "#define IM_NOEXCEPT_COND\n"
                 "#define IM_RESTRICT restrict\n"
                 "#define IM_TYPEOF(x) typeof(x)\n"
+                "#define IM_KW_PARAM class\n"
                 "#endif\n"
                 "#define IM_DECL_RESIZE void im_macro_resize(IM_TYPEOF(sizeof(0)) bytes); void im_macro_resize_ptr(IM_TYPEOF(sizeof(0)) *bytes);\n"
                 "IM_SHARED_READ\n"
@@ -4796,38 +4798,41 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "#ifdef __cplusplus\n"
                 "    , int mode = 0\n"
                 "#endif\n"
-                ");\n",
+                ");\n"
+                "int im_lookup(int IM_KW_PARAM);\n",
                 encoding="utf-8",
             )
             sm_cnt, sm_rows = header_check.check_one_header(shared_macro_hdr, tmp, inc_dirs, return_decls=True)
             self.assertEqual(sm_cnt, len(sm_rows))
-            self.assertEqual([r for r in sm_rows if r.startswith("FunctionDecl:im_read@23:")], ["FunctionDecl:im_read@23:1:int (int)", "FunctionDecl:im_read@23:1:int (long)"], sm_rows)
-            self.assertEqual([r for r in sm_rows if r.startswith("ParmVarDecl:im_read::count@23:")], ["ParmVarDecl:im_read::count@23:1:int", "ParmVarDecl:im_read::count@23:1:long"], sm_rows)
-            self.assertEqual([r for r in sm_rows if r.startswith("FunctionDecl:visit@24:")], ["FunctionDecl:visit@24:1:int (int (*)(int))", "FunctionDecl:visit@24:1:int (int (*)(int) noexcept)"], sm_rows)
-            self.assertEqual([r for r in sm_rows if r.startswith("ParmVarDecl:visit::cb@24:")], ["ParmVarDecl:visit::cb@24:1:int (*)(int)", "ParmVarDecl:visit::cb@24:1:int (*)(int) noexcept"], sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_zero_arg@25:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_cond_noexcept@26:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_cond_noexcept::p@26:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_reg@27:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_reg::cb@27:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_resize@28:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_resize::bytes@28:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_macro_resize@29:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_macro_resize::bytes@29:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_macro_resize_ptr@29:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_macro_resize_ptr::bytes@29:")]), 1, sm_rows)
-            ov_fns = [r for r in sm_rows if r.startswith("FunctionDecl:im_resize_ov@30:")]
+            self.assertEqual([r for r in sm_rows if r.startswith("FunctionDecl:im_read@25:")], ["FunctionDecl:im_read@25:1:int (int)", "FunctionDecl:im_read@25:1:int (long)"], sm_rows)
+            self.assertEqual([r for r in sm_rows if r.startswith("ParmVarDecl:im_read::count@25:")], ["ParmVarDecl:im_read::count@25:1:int", "ParmVarDecl:im_read::count@25:1:long"], sm_rows)
+            self.assertEqual([r for r in sm_rows if r.startswith("FunctionDecl:visit@26:")], ["FunctionDecl:visit@26:1:int (int (*)(int))", "FunctionDecl:visit@26:1:int (int (*)(int) noexcept)"], sm_rows)
+            self.assertEqual([r for r in sm_rows if r.startswith("ParmVarDecl:visit::cb@26:")], ["ParmVarDecl:visit::cb@26:1:int (*)(int)", "ParmVarDecl:visit::cb@26:1:int (*)(int) noexcept"], sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_zero_arg@27:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_cond_noexcept@28:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_cond_noexcept::p@28:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_reg@29:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_reg::cb@29:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_resize@30:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_resize::bytes@30:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_macro_resize@31:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_macro_resize::bytes@31:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_macro_resize_ptr@31:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_macro_resize_ptr::bytes@31:")]), 1, sm_rows)
+            ov_fns = [r for r in sm_rows if r.startswith("FunctionDecl:im_resize_ov@32:")]
             self.assertEqual(len(ov_fns), 2, f"expected 2 im_resize_ov overloads (typeof/decltype + long *), got {ov_fns}")
             self.assertTrue(any("long *" in r for r in ov_fns), ov_fns)
             self.assertTrue(any("typeof" in r or "decltype" in r for r in ov_fns), ov_fns)
-            ov_parms = [r for r in sm_rows if r.startswith("ParmVarDecl:im_resize_ov::bytes@30:")]
+            ov_parms = [r for r in sm_rows if r.startswith("ParmVarDecl:im_resize_ov::bytes@32:")]
             self.assertEqual(len(ov_parms), 2, f"expected 2 im_resize_ov params (typeof/decltype + long *), got {ov_parms}")
             self.assertTrue(any(r.endswith(":long *") for r in ov_parms), ov_parms)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_resize_ov::n@30:")]), 2, sm_rows)
-            open_fns = [r for r in sm_rows if r.startswith("FunctionDecl:im_open@31:")]
-            self.assertEqual(open_fns, ["FunctionDecl:im_open@31:5:int (int)", "FunctionDecl:im_open@31:5:int (int, int)"], sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_open::flags@31:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_open::mode@33:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_resize_ov::n@32:")]), 2, sm_rows)
+            open_fns = [r for r in sm_rows if r.startswith("FunctionDecl:im_open@33:")]
+            self.assertEqual(open_fns, ["FunctionDecl:im_open@33:5:int (int)", "FunctionDecl:im_open@33:5:int (int, int)"], sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_open::flags@33:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_open::mode@35:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_lookup@38:")]), 1, sm_rows)
+            self.assertEqual([r for r in sm_rows if r.startswith("ParmVarDecl:im_lookup::")], ["ParmVarDecl:im_lookup::class@38:19:int", "ParmVarDecl:im_lookup::class_id@38:19:int"], sm_rows)
             cmp_params = [d for d in enames if d.startswith("ParmVarDecl:im_compare::<unnamed>@4:")]
             self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)

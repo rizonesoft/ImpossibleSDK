@@ -1734,10 +1734,10 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
         def _mark_pair(ci, xi):
             c_used[ci] = True
             cxx_matched[xi] = True
-            for c_child in c_fn_children.get(ci, ()):
-                c_used[c_child] = True
-            for x_child in cxx_fn_children.get(xi, ()):
-                cxx_matched[x_child] = True
+            for c_child, x_child in zip(c_fn_children.get(ci, ()), cxx_fn_children.get(xi, ())):
+                if c_raw_meta[c_child][1] == cxx_meta[x_child][1]:
+                    c_used[c_child] = True
+                    cxx_matched[x_child] = True
 
         c_exact_buckets = {}
         for ci, (ek, _rk, _tk) in enumerate(c_entries):
