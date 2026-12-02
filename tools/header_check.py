@@ -1007,7 +1007,137 @@ def _aliases_for_pp_pos(base_void_aliases, pos, scope, pp_typedef_map, ns_aliase
     return eff
 
 
-def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, void_aliases, scope_names, scope_ctx):
+def _rewrite_cxx_sizeof_alignof_probes(clean_lines, pp_line_to_orig):
+    """Rewrite repo-line sizeof/alignof(<type-with-*>) into ::__im_sz<type, id>() / ::__im_al<type, id>() for Clang C++23 resolution."""
+    # Tokenize only repo lines and locate unmarked sizeof(...)/alignof(...) containing '*'.
+    probe_meta = {}
+    out_lines = list(clean_lines)
+    # Process across the full clean_pp text so multi-line sizeof(\n Element *\n) is rewritten cleanly.
+    full = "\n".join(clean_lines) + "\n"
+    # Build line-start offsets so we know which pp_lineno each match starts on.
+    line_starts = [0]
+    for ln in clean_lines:
+        line_starts.append(line_starts[-1] + len(ln) + 1)
+
+    import bisect
+
+    def pos_to_ppline(char_idx):
+        return bisect.bisect_right(line_starts, char_idx)
+
+    # Scan for 'sizeof' or 'alignof' tokens in repo lines followed by '(' ... matching ')'.
+    kw_re = re.compile(r"\b(sizeof|alignof)\s*\(")
+    edits = []
+    probe_id = 1
+    pos = 0
+    while True:
+        m = kw_re.search(full, pos)
+        if not m:
+            break
+        pp_ln = pos_to_ppline(m.start())
+        if pp_ln not in pp_line_to_orig:
+            pos = m.end()
+            continue
+        # Find matching ')' respecting nested parens and string literals.
+        depth = 1
+        i = m.end()
+        n = len(full)
+        in_str = None
+        while i < n and depth > 0:
+            ch = full[i]
+            if in_str:
+                if ch == "\\" and i + 1 < n:
+                    i += 2
+                    continue
+                if ch == in_str:
+                    in_str = None
+            else:
+                if ch in ('"', "'"):
+                    in_str = ch
+                elif ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+            i += 1
+        if depth != 0:
+            pos = m.end()
+            continue
+        operand = full[m.end() : i - 1]
+        if "*" in operand and "__IM_MEMORY_TAG__" not in operand and "__IM_CONTEXT_TAG__" not in operand:
+            fn = "::__im_sz" if m.group(1) == "sizeof" else "::__im_al"
+            op_ppline = pos_to_ppline(m.end() + (len(operand) - len(operand.lstrip())))
+            probe_meta[probe_id] = pp_line_to_orig.get(op_ppline, pp_line_to_orig[pp_ln])
+            edits.append((m.start(), i, f"{fn}<{operand}, {probe_id}>()"))
+            probe_id += 1
+        pos = i
+
+    if not edits:
+        return None, {}
+    parts = [
+        "template<class _ImT, unsigned long long _ImId> consteval unsigned long long __im_sz() { return sizeof(_ImT); }\n",
+        "template<class _ImT, unsigned long long _ImId> consteval unsigned long long __im_al() { return alignof(_ImT); }\n",
+    ]
+    last = 0
+    for s, e, rep in edits:
+        parts.append(full[last:s])
+        parts.append(rep)
+        last = e
+    parts.append(full[last:])
+    return "".join(parts), probe_meta
+
+
+def _check_cxx_sizeof_via_clang_template(compiler, std_flag, extra_flags, clean_lines, pp_line_to_orig, win_names):
+    """Use Clang's own C++23 template instantiation to resolve every sizeof/alignof(<type *>) operand with 100% C++ lookup fidelity."""
+    rewritten, probe_meta = _rewrite_cxx_sizeof_alignof_probes(clean_lines, pp_line_to_orig)
+    if rewritten is None:
+        return True
+    cmd = [
+        str(compiler),
+        std_flag,
+        *extra_flags,
+        "-D__IM_MEMORY_TAG__=",
+        "-D__IM_CONTEXT_TAG__=",
+        "-Wno-incompatible-library-redeclaration",
+        "-Wno-unused-function",
+        "-Xclang", "-ast-dump=json",
+        "-fsyntax-only",
+        "-x", "c++",
+        "-",
+    ]
+    res = subprocess.run(cmd, input=rewritten, text=True, encoding="utf-8", errors="replace", capture_output=True)
+    if res.returncode != 0:
+        # An operand may be a dereference expression like sizeof(*p) rather than a type-id; fall back to clean_pp scope check.
+        return False
+    ast_root = json.loads(res.stdout)
+    for node in ast_root.get("inner", ()):
+        if node.get("kind") != "FunctionTemplateDecl" or node.get("name") not in ("__im_sz", "__im_al"):
+            continue
+        for spec in node.get("inner", ()):
+            if spec.get("kind") != "FunctionDecl":
+                continue
+            targs = [c for c in spec.get("inner", ()) if c.get("kind") == "TemplateArgument"]
+            if len(targs) < 2 or not isinstance(targs[0].get("type"), dict):
+                continue
+            pid = targs[1].get("value")
+            if pid not in probe_meta:
+                continue
+            orig_rel, orig_line = probe_meta[pid]
+            raw_qt = targs[0]["type"].get("qualType", "")
+            desug_qt = targs[0]["type"].get("desugaredQualType", "")
+            for ts in (raw_qt, desug_qt):
+                win_tok = _find_windows_type_token(ts, win_names)
+                if win_tok:
+                    raise HeaderCheckError(
+                        f"{orig_rel}:{orig_line}: sizeof/alignof operand exposes Windows/COM type {win_tok!r} in {raw_qt!r}"
+                    )
+            if _find_unmarked_void_ptr(raw_qt) or (desug_qt and _find_unmarked_void_ptr(desug_qt)):
+                raise HeaderCheckError(
+                    f"{orig_rel}:{orig_line}: sizeof/alignof operand exposes unmarked 'void *' in {raw_qt!r} "
+                    f"(mark with IM_MEMORY or IM_CONTEXT)"
+                )
+    return True
+
+
+def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, void_aliases, scope_names, scope_ctx, win_names=frozenset()):
     """Check Clang-folded type operands (sizeof/alignof/[...]) in one unified linear preprocessed TU coordinate space."""
     wrapper = f'#include "{hp.resolve().as_posix()}"\n'
     cmd = [
@@ -1056,6 +1186,11 @@ def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_
         return
     if not any(t in ("[", "sizeof", "alignof", "_Alignof") for _, t in repo_toks):
         return
+
+    # For C++23, first resolve every sizeof/alignof(<type *>) operand via Clang's own C++23 name lookup (handles
+    # inherited aliases, using-directives, templates, shadowing, UTF-8, comments, and includes natively).
+    if lang == "c++":
+        _check_cxx_sizeof_via_clang_template(compiler, std_flag, extra_flags, clean_lines, pp_line_to_orig, win_names)
 
     clean_pp = "\n".join(clean_lines) + "\n"
     pp_typedef_map, pp_ns_aliases, pp_scope_ranges = _collect_clean_pp_scope_ctx(
@@ -1160,10 +1295,10 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     # 4. Active macro-expansion check + Clang-folded expression operand check (sizeof/alignof/[...]).
     if hp.suffix.lower() == ".h":
         _check_macros_via_clang_pp(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, mingw_dirs, c_void_aliases, c_scope_names, win_names)
-        _check_header_expr_subtokens(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, c_void_aliases, c_scope_names, c_scope_ctx)
+        _check_header_expr_subtokens(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, c_void_aliases, c_scope_names, c_scope_ctx, win_names)
     if check_cxx or hp.suffix.lower() != ".h":
         _check_macros_via_clang_pp(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, mingw_dirs, cxx_void_aliases, cxx_scope_names, win_names)
-        _check_header_expr_subtokens(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, cxx_void_aliases, cxx_scope_names, cxx_scope_ctx)
+        _check_header_expr_subtokens(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, cxx_void_aliases, cxx_scope_names, cxx_scope_ctx, win_names)
 
     if return_decls:
         return total_decls, all_decl_names
