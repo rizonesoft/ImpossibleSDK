@@ -613,10 +613,23 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     # Include enclosing function name for ParmVarDecl and a per-pass occurrence ordinal whenever
     # multiple distinct AST nodes share identical (kind, qual_name, line, col, qt) (e.g. macro expansions),
     # so neither within-pass emission nor C/C++ pass merging can ever drop a declaration.
+    def _extract_const_value(node):
+        if not isinstance(node, dict):
+            return None
+        if node.get("kind") == "ConstantExpr" and "value" in node:
+            return str(node["value"])
+        for child in node.get("inner") or ():
+            val = _extract_const_value(child)
+            if val is not None:
+                return val
+        return None
+
+    _TYPED_LABEL_KINDS = _FUNC_DECL_KINDS | {"ParmVarDecl", "VarDecl", "FieldDecl", "TypedefDecl", "TypeAliasDecl"}
     decl_names = []
     decl_meta = []
     label_counts = {}
     fn_idx_by_tag = {}
+    enum_next_val = {}
     for kind, name, line, col, node, scope in all_ast_decls:
         pub_parts = []
         parent_fn_tag = None
@@ -636,7 +649,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         loc_tag = f"{line}:{col}"
         base_label = (
             f"{kind}:{qual_name}@{loc_tag}:{qt}"
-            if (kind in _FUNC_DECL_KINDS or kind == "ParmVarDecl") and qt
+            if kind in _TYPED_LABEL_KINDS and qt
             else f"{kind}:{qual_name}@{loc_tag}"
         )
         occ = label_counts.get(base_label, 0) + 1
@@ -648,10 +661,10 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         canon_kind = "RecordDecl" if kind == "CXXRecordDecl" else kind
         idx = len(decl_names)
         parent_fn_idx = None
+        pub_scope = tuple(s for s in scope if not s.startswith("<"))
         if kind in _FUNC_DECL_KINDS:
             fn_tag = f"<fn:{name or '<unnamed>'}:{node.get('id') or line}>"
             fn_idx_by_tag[fn_tag] = idx
-            pub_scope = tuple(pub_parts)
             exp_fn_qt = _expand_type_aliases(qt, typedef_map, pub_scope, ns_aliases=ns_aliases) if qt else ""
             param_decls = tuple(
                 (
@@ -665,14 +678,43 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 _expand_type_aliases(pt, typedef_map, pub_scope, ns_aliases=ns_aliases) if pt else ""
                 for pt, _pn in param_decls
             )
-            sig_info = (param_decls, bool(node.get("variadic")), qt, exp_fn_qt, exp_param_types)
+            sig_info = ("fn", param_decls, bool(node.get("variadic")), qt, exp_fn_qt, exp_param_types)
         elif kind == "ParmVarDecl":
-            pub_scope = tuple(s for s in scope if not s.startswith("<"))
-            sig_info = _expand_type_aliases(desug_qt, typedef_map, pub_scope, ns_aliases=ns_aliases) if desug_qt else ""
+            exp_qt = _expand_type_aliases(desug_qt, typedef_map, pub_scope, ns_aliases=ns_aliases) if desug_qt else ""
+            sig_info = ("type", desug_qt, exp_qt, "")
             if parent_fn_tag is not None:
                 parent_fn_idx = fn_idx_by_tag.get(parent_fn_tag)
+        elif kind == "EnumDecl":
+            enum_next_val[scope] = 0
+            finfo = node.get("fixedUnderlyingType") or {}
+            fqt = finfo.get("desugaredQualType") or finfo.get("qualType", "")
+            if fqt:
+                exp_fqt = _expand_type_aliases(fqt, typedef_map, pub_scope, ns_aliases=ns_aliases)
+                sig_info = ("type", fqt, exp_fqt, "enum")
+            else:
+                sig_info = ("plain", "enum")
+        elif kind == "EnumConstantDecl":
+            cval = _extract_const_value(node)
+            if cval is not None:
+                try:
+                    enum_next_val[scope] = int(cval, 0) + 1
+                except ValueError:
+                    enum_next_val.pop(scope, None)
+            elif scope in enum_next_val:
+                cval = str(enum_next_val[scope])
+                enum_next_val[scope] += 1
+            sig_info = ("plain", f"enum_const:{cval or ''}")
+        elif kind in ("RecordDecl", "CXXRecordDecl"):
+            sig_info = ("plain", f"tag:{node.get('tagUsed') or ''}")
+        elif desug_qt:
+            exp_qt = _expand_type_aliases(desug_qt, typedef_map, pub_scope, ns_aliases=ns_aliases)
+            extra = ""
+            if kind == "FieldDecl" and node.get("isBitfield"):
+                bf_val = _extract_const_value(node)
+                extra = f"bf:{bf_val or ''}"
+            sig_info = ("type", desug_qt, exp_qt, extra)
         else:
-            sig_info = ""
+            sig_info = ("plain", "")
         decl_names.append(label)
         decl_meta.append((canon_kind, qual_name, loc_tag, sig_info, spl_off, exp_off, parent_fn_idx))
 
@@ -1637,26 +1679,32 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
             s = re.sub(r"\s*\b(?:restrict|__restrict|__restrict__|_Nonnull|_Nullable|_Null_unspecified)\b", "", s)
             return re.sub(r"\s+", " ", s).strip()
 
-        if isinstance(sig_info, tuple):
-            param_decls, is_variadic, raw_fn_qt, exp_fn_qt, exp_param_types = sig_info
+        if sig_info[0] == "fn":
+            _tag, param_decls, is_variadic, raw_fn_qt, exp_fn_qt, exp_param_types = sig_info
             _ret_type, cv_ref = _extract_fn_ret_and_qual(raw_fn_qt)
             whole_exact = _canon_param(_strip_exception_specs(exp_fn_qt or raw_fn_qt, top_level_only=True), strip_nested_noexcept=False)
             whole_relaxed = _canon_param(_strip_exception_specs(exp_fn_qt or raw_fn_qt, top_level_only=True), strip_nested_noexcept=True)
             exact_sig = (
+                "fn",
                 whole_exact,
                 tuple(_canon_param(pt, strip_nested_noexcept=False) for pt in exp_param_types),
                 is_variadic,
                 cv_ref,
             )
             relaxed_sig = (
+                "fn",
                 whole_relaxed,
                 tuple(_canon_param(pt, strip_nested_noexcept=True) for pt in exp_param_types),
                 is_variadic,
                 cv_ref,
             )
+        elif sig_info[0] == "type":
+            _tag, _raw_qt, exp_qt, extra = sig_info
+            exact_sig = ("type", _canon_param(exp_qt, strip_nested_noexcept=False), extra)
+            relaxed_sig = ("type", _canon_param(exp_qt, strip_nested_noexcept=True), extra)
         else:
-            exact_sig = _canon_param(sig_info, strip_nested_noexcept=False)
-            relaxed_sig = _canon_param(sig_info, strip_nested_noexcept=True)
+            exact_sig = sig_info
+            relaxed_sig = sig_info
         token_key = (canon_kind, qname, loc_tag, spl_off, exp_off) if (spl_off is not None and exp_off is not None) else None
         return (
             (canon_kind, qname, loc_tag, exact_sig),
@@ -1683,65 +1731,83 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
         return ", ".join(parts) if parts else "void"
 
     def _mangle_protos_via_clang(compiler, lang, std_flag, extra_flags, proto_strs):
-        # Resolve exact Itanium ABI canonical function-parameter encodings for full prototypes
+        # Resolve exact Itanium ABI canonical encodings for full prototypes and typed declarations
         # (preserving earlier parameter names in scope for later sizeof(param) expressions, plus
-        # pointers/arrays/callbacks wrapping typeof(...), decltype(...), typedefs, etc.) using
-        # Clang's own __attribute__((overloadable)) mangler under the exact shipping defines.
+        # pointers/arrays/callbacks/variables/fields/typedefs wrapping typeof(...), decltype(...),
+        # typedefs, etc.) using Clang's own __attribute__((overloadable)) mangler under shipping defines.
         uniq = sorted({p for p in proto_strs if p})
         if not uniq:
             return {}
-        wrapper_lines = [f'#include "{hp.as_posix()}"']
-        for idx, ps in enumerate(uniq):
-            wrapper_lines.append(f"void __attribute__((overloadable)) __im_mp_{idx}({ps});")
-        cmd = [
-            str(compiler),
-            std_flag,
-            *extra_flags,
-            *_SHIPPING_DEFINES,
-            "-DIM_MEMORY=__attribute__((noderef))",
-            "-DIM_CONTEXT=__attribute__((noderef))",
-            "-Wno-everything",
-            "-Xclang", "-ast-dump=json",
-            "-fsyntax-only",
-            "-x", lang,
-            *(f"-I{d}" for d in inc_dirs),
-            "-",
-        ]
-        res = subprocess.run(cmd, input="\n".join(wrapper_lines) + "\n", text=True, encoding="utf-8", errors="replace", capture_output=True)
-        if res.returncode != 0:
+
+        def _run_batch(items):
+            wrapper_lines = [f'#include "{hp.as_posix()}"']
+            for idx, ps in enumerate(items):
+                wrapper_lines.append(f"void __attribute__((overloadable)) __im_mp_{idx}({ps});")
+            cmd = [
+                str(compiler),
+                std_flag,
+                *extra_flags,
+                *_SHIPPING_DEFINES,
+                "-DIM_MEMORY=__attribute__((noderef))",
+                "-DIM_CONTEXT=__attribute__((noderef))",
+                "-Wno-everything",
+                "-Xclang", "-ast-dump=json",
+                "-fsyntax-only",
+                "-x", lang,
+                *(f"-I{d}" for d in inc_dirs),
+                "-",
+            ]
+            res = subprocess.run(cmd, input="\n".join(wrapper_lines) + "\n", text=True, encoding="utf-8", errors="replace", capture_output=True)
+            if res.returncode != 0:
+                return None
+            try:
+                ast_m = json.loads(res.stdout)
+            except json.JSONDecodeError:
+                return None
+            out = {}
+            for node in ast_m.get("inner") or ():
+                if not isinstance(node, dict) or node.get("kind") != "FunctionDecl":
+                    continue
+                nm = node.get("name") or ""
+                if not nm.startswith("__im_mp_"):
+                    continue
+                idx_s = nm[8:]
+                if not idx_s.isdigit():
+                    continue
+                idx = int(idx_s)
+                if idx >= len(items):
+                    continue
+                mn = node.get("mangledName") or ""
+                prefix = f"_Z{len(nm)}{nm}"
+                if mn.startswith(prefix):
+                    out[items[idx]] = mn[len(prefix):]
+            return out
+
+        batch_out = _run_batch(uniq)
+        if batch_out is not None:
+            return batch_out
+        if len(uniq) == 1:
             return {}
-        try:
-            ast_m = json.loads(res.stdout)
-        except json.JSONDecodeError:
-            return {}
-        out = {}
-        for node in ast_m.get("inner") or ():
-            if not isinstance(node, dict) or node.get("kind") != "FunctionDecl":
-                continue
-            nm = node.get("name") or ""
-            if not nm.startswith("__im_mp_"):
-                continue
-            idx_s = nm[8:]
-            if not idx_s.isdigit():
-                continue
-            idx = int(idx_s)
-            if idx >= len(uniq):
-                continue
-            mn = node.get("mangledName") or ""
-            prefix = f"_Z{len(nm)}{nm}"
-            if mn.startswith(prefix):
-                out[uniq[idx]] = mn[len(prefix):]
-        return out
+        merged = {}
+        for item in uniq:
+            single = _run_batch([item])
+            if single:
+                merged.update(single)
+        return merged
 
     # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h/.inc/.inl headers.
     #    For .inc/.inl, a C-only parse error falls back to the C++23 pass so valid C++ inline templates are accepted,
     #    while any C-valid .inc/.inl still receives full C AST, macro, and expression checks.
-    #    Cross-language merge binds every function's ParmVarDecl children to their parent function and matches
-    #    non-child C++ declarations against C-pass declarations in four order-independent passes:
-    #      Pass 1:  exact canonical desugared parameter key (preserves C++17+ nested-noexcept callback overloads),
-    #      Pass 1b: Clang Itanium ABI mangled full-prototype signature (resolves typeof/decltype & parameter-scoped sizeof),
+    #    Cross-language merge binds every function's ParmVarDecl children to their parent function, assigns
+    #    every declaration kind a semantic signature (function prototype, alias-expanded type + bitfield/enum
+    #    metadata, enum constant value, or record tag), and matches non-child C++ declarations against C-pass
+    #    declarations in four order-independent passes:
+    #      Pass 1:  exact canonical alias-expanded signature key (preserves C++17+ nested-noexcept callback overloads),
+    #      Pass 1b: Clang Itanium ABI mangled signature for unmatched functions and typed declarations (variables,
+    #               fields, typedefs, type aliases, fixed-underlying enums; resolves typeof/decltype & sizeof(param)),
     #      Pass 2:  relaxed nested-noexcept key only for entries still unmatched in both C and C++,
-    #      Pass 3:  1-to-1 unique (canon_kind, qname, loc_tag, spl_off, exp_off) byte-offset identity.
+    #      Pass 3:  1-to-1 unique (canon_kind, qname, loc_tag, spl_off, exp_off) byte-offset identity,
+    #               guarded so conflicting signatures or mangled ABI types never merge.
     suf = hp.suffix.lower()
     is_c_header = suf == ".h"
     is_dual_inc = suf in (".inc", ".inl")
@@ -1798,17 +1864,27 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
             if bucket:
                 _mark_pair(bucket.pop(0), xi)
 
-        # Pass 1b: if any (canon_kind, qname, loc_tag) still has unmatched function entries in both C and C++,
-        # resolve exact Itanium ABI canonical full-prototype signatures via Clang's __attribute__((overloadable)).
+        # Pass 1b: if any (canon_kind, qname, loc_tag) still has unmatched typed entries (functions, variables,
+        # fields, typedefs, type aliases, fixed-underlying enums) in both C and C++, resolve exact Itanium ABI
+        # canonical signatures via Clang's __attribute__((overloadable)).
+        def _mangle_proto_for_sig(sig_info):
+            if sig_info[0] == "fn":
+                return _format_proto_params(sig_info[1], sig_info[2], sig_info[3])
+            if sig_info[0] == "type":
+                raw_qt = sig_info[1]
+                if raw_qt and "(unnamed" not in raw_qt and "(anonymous" not in raw_qt:
+                    return f"__typeof__({raw_qt}) *"
+            return None
+
         unmatched_c_pos = {
             (c_raw_meta[ci][0], c_raw_meta[ci][1], c_raw_meta[ci][2])
             for ci in range(len(c_entries))
-            if not c_used[ci] and c_raw_meta[ci][6] is None and isinstance(c_raw_meta[ci][3], tuple)
+            if not c_used[ci] and c_raw_meta[ci][6] is None and c_raw_meta[ci][3][0] in ("fn", "type")
         }
         unmatched_cxx_pos = {
             (cxx_meta[xi][0], cxx_meta[xi][1], cxx_meta[xi][2])
             for xi in range(len(names))
-            if not cxx_matched[xi] and cxx_meta[xi][6] is None and isinstance(cxx_meta[xi][3], tuple)
+            if not cxx_matched[xi] and cxx_meta[xi][6] is None and cxx_meta[xi][3][0] in ("fn", "type")
         }
         overlap_pos = unmatched_c_pos & unmatched_cxx_pos
         c_mangled_by_idx = {}
@@ -1818,28 +1894,31 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
             for ci, meta in enumerate(c_raw_meta):
                 if c_used[ci] or meta[6] is not None or (meta[0], meta[1], meta[2]) not in overlap_pos:
                     continue
-                if isinstance(meta[3], tuple):
-                    c_protos.append(_format_proto_params(meta[3][0], meta[3][1], meta[3][2]))
+                ps = _mangle_proto_for_sig(meta[3])
+                if ps:
+                    c_protos.append(ps)
             cxx_protos = []
             for xi, meta in enumerate(cxx_meta):
                 if cxx_matched[xi] or meta[6] is not None or (meta[0], meta[1], meta[2]) not in overlap_pos:
                     continue
-                if isinstance(meta[3], tuple):
-                    cxx_protos.append(_format_proto_params(meta[3][0], meta[3][1], meta[3][2]))
+                ps = _mangle_proto_for_sig(meta[3])
+                if ps:
+                    cxx_protos.append(ps)
             if c_protos and cxx_protos:
                 c_mangled = _mangle_protos_via_clang(cc, "c", "-std=gnu23", ["-ffreestanding"], c_protos)
                 cxx_mangled = _mangle_protos_via_clang(cxx, "c++", "-std=c++23", [], cxx_protos)
                 def _mangled_key(meta, mmap):
                     canon_kind, qname, loc_tag, sig_info, _so, _eo, _pfn = meta
-                    if not isinstance(sig_info, tuple):
+                    ps = _mangle_proto_for_sig(sig_info)
+                    if not ps:
                         return None
-                    param_decls, is_variadic, raw_fn_qt, _exp_fn_qt, _exp_pts = sig_info
-                    _ret_type, cv_ref = _extract_fn_ret_and_qual(raw_fn_qt)
-                    ps = _format_proto_params(param_decls, is_variadic, raw_fn_qt)
                     enc = mmap.get(ps)
                     if enc is None:
                         return None
-                    return (canon_kind, qname, loc_tag, (enc, cv_ref))
+                    if sig_info[0] == "fn":
+                        _ret_type, cv_ref = _extract_fn_ret_and_qual(sig_info[3])
+                        return (canon_kind, qname, loc_tag, ("fn", enc, cv_ref))
+                    return (canon_kind, qname, loc_tag, ("type", enc, sig_info[3]))
                 c_mangled_buckets = {}
                 for ci, meta in enumerate(c_raw_meta):
                     if c_used[ci] or meta[6] is not None or (meta[0], meta[1], meta[2]) not in overlap_pos:
@@ -1881,11 +1960,23 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
             if cxx_list and len(c_list) == 1 and len(cxx_list) == 1:
                 ci, xi = c_list[0], cxx_list[0]
                 c_sig, x_sig = c_raw_meta[ci][3], cxx_meta[xi][3]
-                if isinstance(c_sig, tuple) and isinstance(x_sig, tuple):
-                    if len(c_sig[0]) != len(x_sig[0]) or c_sig[1] != x_sig[1]:
+                if c_sig[0] != x_sig[0]:
+                    continue
+                if c_sig[0] == "fn":
+                    if len(c_sig[1]) != len(x_sig[1]) or c_sig[2] != x_sig[2]:
                         continue
                     if ci in c_mangled_by_idx and xi in cxx_mangled_by_idx and c_mangled_by_idx[ci] != cxx_mangled_by_idx[xi]:
                         continue
+                elif c_sig[0] == "type":
+                    if c_sig[3] != x_sig[3]:
+                        continue
+                    if ci in c_mangled_by_idx and xi in cxx_mangled_by_idx:
+                        if c_mangled_by_idx[ci] != cxx_mangled_by_idx[xi]:
+                            continue
+                    elif c_entries[ci][1] != cxx_keys[xi][1]:
+                        continue
+                elif c_sig != x_sig:
+                    continue
                 _mark_pair(ci, xi)
         # Deduplicate 1-to-1 identical shared parameters belonging to unmatched C/C++ function variants
         # (e.g. int im_open(int flags /* #ifdef __cplusplus , int mode = 0 #endif */)) while keeping

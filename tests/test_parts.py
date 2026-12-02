@@ -4848,6 +4848,49 @@ class ExportedHeaderCheck(unittest.TestCase):
             self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_factory::flags@46:")]), 1, sm_rows)
             self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_td_ready@47:")]), 2, sm_rows)
             self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_td_ready::flags@47:")]), 1, sm_rows)
+            non_fn_hdr = tmp / "include" / "shared_non_fn_merge.h"
+            non_fn_hdr.write_text(
+                "#ifdef __cplusplus\n"
+                "#define IM_COUNT long\n"
+                "#define IM_TYPE(x) decltype(x)\n"
+                "#define IM_UNDER unsigned short\n"
+                "#define IM_E_VAL 2\n"
+                "#define IM_BITS 8\n"
+                "#define IM_TAG union\n"
+                "typedef long im_td_count;\n"
+                "#else\n"
+                "#define IM_COUNT int\n"
+                "#define IM_TYPE(x) typeof(x)\n"
+                "#define IM_UNDER unsigned char\n"
+                "#define IM_E_VAL 1\n"
+                "#define IM_BITS 4\n"
+                "#define IM_TAG struct\n"
+                "typedef int im_td_count;\n"
+                "#endif\n"
+                "extern IM_COUNT im_count;\n"
+                "extern im_td_count im_td_var;\n"
+                "extern IM_TYPE(0) im_same_var;\n"
+                "typedef IM_COUNT im_count_t;\n"
+                "struct ImBox { IM_COUNT value; int same; unsigned bits : IM_BITS; };\n"
+                "enum ImSized : IM_UNDER { SizedA = IM_E_VAL, SizedNext };\n"
+                "IM_TAG ImKind { int x; };\n",
+                encoding="utf-8",
+            )
+            nf_cnt, nf_rows = header_check.check_one_header(non_fn_hdr, tmp, inc_dirs, return_decls=True)
+            self.assertEqual(nf_cnt, len(nf_rows))
+            self.assertEqual([r for r in nf_rows if r.startswith("VarDecl:im_count@18:")], ["VarDecl:im_count@18:17:int", "VarDecl:im_count@18:17:long"], nf_rows)
+            self.assertEqual(len([r for r in nf_rows if r.startswith("VarDecl:im_td_var@19:")]), 2, nf_rows)
+            self.assertEqual(len([r for r in nf_rows if r.startswith("VarDecl:im_same_var@20:")]), 1, nf_rows)
+            self.assertEqual([r for r in nf_rows if r.startswith("TypedefDecl:im_count_t@21:")], ["TypedefDecl:im_count_t@21:18:int", "TypedefDecl:im_count_t@21:18:long"], nf_rows)
+            self.assertEqual(len([r for r in nf_rows if r.startswith("RecordDecl:ImBox@22:") or r.startswith("CXXRecordDecl:ImBox@22:")]), 1, nf_rows)
+            self.assertEqual([r for r in nf_rows if r.startswith("FieldDecl:ImBox::value@22:")], ["FieldDecl:ImBox::value@22:25:int", "FieldDecl:ImBox::value@22:25:long"], nf_rows)
+            self.assertEqual(len([r for r in nf_rows if r.startswith("FieldDecl:ImBox::same@22:")]), 1, nf_rows)
+            self.assertEqual(len([r for r in nf_rows if r.startswith("FieldDecl:ImBox::bits@22:")]), 2, nf_rows)
+            self.assertEqual(len([r for r in nf_rows if r.startswith("EnumDecl:ImSized@23:")]), 2, nf_rows)
+            self.assertEqual(len([r for r in nf_rows if r.startswith("EnumConstantDecl:SizedA@23:")]), 2, nf_rows)
+            self.assertEqual(len([r for r in nf_rows if r.startswith("EnumConstantDecl:SizedNext@23:")]), 2, nf_rows)
+            self.assertEqual(len([r for r in nf_rows if r.startswith("RecordDecl:ImKind@24:") or r.startswith("CXXRecordDecl:ImKind@24:")]), 2, nf_rows)
+            self.assertEqual(len([r for r in nf_rows if r.startswith("FieldDecl:ImKind::x@24:")]), 1, nf_rows)
             cmp_params = [d for d in enames if d.startswith("ParmVarDecl:im_compare::<unnamed>@4:")]
             self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
