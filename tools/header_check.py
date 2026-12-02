@@ -1520,13 +1520,45 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     cxx_scope_names = set()
     cxx_scope_ctx = ({}, {}, {}, ())
 
+    def _strip_exception_specs(s):
+        # Strip C++ exception specifications (noexcept, noexcept(...), throw(...)), which are
+        # part of Clang's C++17+ qualType spelling but absent in C and never part of overload identity.
+        out = []
+        i = 0
+        n = len(s)
+        while i < n:
+            m = re.match(r"\s*\b(?:noexcept|throw)\b", s[i:])
+            if m and (i == 0 or not (s[i - 1].isalnum() or s[i - 1] == "_")):
+                j = i + m.end()
+                k = j
+                while k < n and s[k].isspace():
+                    k += 1
+                if k < n and s[k] == "(":
+                    depth = 1
+                    k += 1
+                    while k < n and depth > 0:
+                        if s[k] == "(":
+                            depth += 1
+                        elif s[k] == ")":
+                            depth -= 1
+                        k += 1
+                    i = k
+                    continue
+                if m.group(0).strip() == "noexcept":
+                    i = j
+                    continue
+            out.append(s[i])
+            i += 1
+        return "".join(out)
+
     def _canon_merge_type(qt):
         if not qt:
             return ""
-        s = re.sub(r"\(\s*void\s*\)", "()", qt)
+        s = _strip_exception_specs(qt)
+        s = re.sub(r"\(\s*void\s*\)", "()", s)
         s = re.sub(r"\b(?:struct|union|enum)\s+", "", s)
         s = re.sub(r"\b_Bool\b", "bool", s)
-        s = re.sub(r"\s*\b(?:_Nonnull|_Nullable|_Null_unspecified)\b", "", s)
+        s = re.sub(r"\s*\b(?:restrict|__restrict|__restrict__|_Nonnull|_Nullable|_Null_unspecified)\b", "", s)
         return re.sub(r"\s+", " ", s).strip()
 
     def _merge_decl_key(label):

@@ -4764,18 +4764,27 @@ class ExportedHeaderCheck(unittest.TestCase):
             shared_macro_hdr.write_text(
                 "#ifdef __cplusplus\n"
                 "#define IM_SHARED_READ int im_read(long count); int im_read(int count);\n"
+                "#define IM_NOEXCEPT noexcept\n"
+                "#define IM_NOEXCEPT_COND noexcept(sizeof(int) >= 4)\n"
+                "#define IM_RESTRICT\n"
                 "#else\n"
                 "#define IM_SHARED_READ int im_read(int count);\n"
+                "#define IM_NOEXCEPT\n"
+                "#define IM_NOEXCEPT_COND\n"
+                "#define IM_RESTRICT restrict\n"
                 "#endif\n"
                 "IM_SHARED_READ\n"
-                "int im_zero_arg(void);\n",
+                "int im_zero_arg(void) IM_NOEXCEPT;\n"
+                "int im_cond_noexcept(int *IM_RESTRICT p) IM_NOEXCEPT_COND;\n",
                 encoding="utf-8",
             )
             sm_cnt, sm_rows = header_check.check_one_header(shared_macro_hdr, tmp, inc_dirs, return_decls=True)
             self.assertEqual(sm_cnt, len(sm_rows))
-            self.assertEqual([r for r in sm_rows if r.startswith("FunctionDecl:im_read@6:")], ["FunctionDecl:im_read@6:1:int (int)", "FunctionDecl:im_read@6:1:int (long)"], sm_rows)
-            self.assertEqual([r for r in sm_rows if r.startswith("ParmVarDecl:im_read::count@6:")], ["ParmVarDecl:im_read::count@6:1:int", "ParmVarDecl:im_read::count@6:1:long"], sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_zero_arg@7:")]), 1, sm_rows)
+            self.assertEqual([r for r in sm_rows if r.startswith("FunctionDecl:im_read@12:")], ["FunctionDecl:im_read@12:1:int (int)", "FunctionDecl:im_read@12:1:int (long)"], sm_rows)
+            self.assertEqual([r for r in sm_rows if r.startswith("ParmVarDecl:im_read::count@12:")], ["ParmVarDecl:im_read::count@12:1:int", "ParmVarDecl:im_read::count@12:1:long"], sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_zero_arg@13:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_cond_noexcept@14:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_cond_noexcept::p@14:")]), 1, sm_rows)
             cmp_params = [d for d in enames if d.startswith("ParmVarDecl:im_compare::<unnamed>@4:")]
             self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
