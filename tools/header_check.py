@@ -40,8 +40,8 @@ _CORE_WIN_TYPES = frozenset({
 })
 
 _DECL_KINDS = frozenset({
-    "FunctionDecl", "ParmVarDecl", "FieldDecl", "TypedefDecl", "TypeAliasDecl",
-    "RecordDecl", "CXXRecordDecl", "EnumDecl", "EnumConstantDecl",
+    "NamespaceDecl", "FunctionDecl", "ParmVarDecl", "FieldDecl", "TypedefDecl", "TypeAliasDecl",
+    "RecordDecl", "CXXRecordDecl", "EnumDecl", "EnumConstantDecl", "StaticAssertDecl",
     "CXXMethodDecl", "CXXConstructorDecl", "CXXDestructorDecl", "CXXConversionDecl",
     "TemplateTypeParmDecl", "NonTypeTemplateParmDecl", "VarDecl",
 })
@@ -145,7 +145,9 @@ def _mingw_windows_inventory():
             except OSError as err:
                 raise HeaderCheckError(f"{hdr}:1: failed to read pinned SDK header: {err}") from err
             is_subdir = len(rel_parts) > 1
-            names.update(pat_handle.findall(text))
+            for hname in pat_handle.findall(text):
+                names.add(hname)
+                names.add(f"{hname}__")
             names.update(pat_iface.findall(text))
             names.update(pat_struct_iface.findall(text))
             namespaces.update(pat_ns.findall(text))
@@ -461,7 +463,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     scope_ranges = []
     rel_cache = {}
 
-    def collect(node, scope=()):
+    def collect(node, scope=(), ns_scope=()):
         if not isinstance(node, dict):
             return
         raw_file, line, col, begin_pos, end_pos = _resolve_node_loc(node, loc_state)
@@ -498,6 +500,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 typedef_map[tkey] = (qt, scope)
                 typedef_positions[tkey] = (rel, (line, col))
 
+        child_ns_scope = (ns_scope + (name,)) if (kind == "NamespaceDecl" and name) else ns_scope
         if kind in ("NamespaceDecl", "RecordDecl", "CXXRecordDecl") and name:
             child_scope = scope + (name,)
             if rel is not None and begin_pos[0] and end_pos[0] and end_pos >= begin_pos:
@@ -513,11 +516,11 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         # bad parameter on a later line reports the parameter's exact file:line rather than the prototype's line 1.
         is_func = kind in _FUNC_DECL_KINDS
         if rel is not None and kind in _DECL_KINDS and not is_func:
-            target_decls.append((kind, name, line, node, rel, scope))
+            target_decls.append((kind, name, line, node, rel, scope, ns_scope))
         for child in node.get("inner", ()):
-            collect(child, child_scope)
+            collect(child, child_scope, child_ns_scope)
         if rel is not None and is_func:
-            target_decls.append((kind, name, line, node, rel, scope))
+            target_decls.append((kind, name, line, node, rel, scope, ns_scope))
 
     collect(ast_root)
 
@@ -525,11 +528,10 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     eff_win_names = win_names | ast_win_names
     win_namespaces = _mingw_windows_namespaces()
     local_nonwin_names = set()
-    for kind, name, _, _, _, scope in target_decls:
+    for kind, name, _, _, _, _, ns_scope in target_decls:
         if kind in ("RecordDecl", "CXXRecordDecl", "EnumDecl", "TypedefDecl", "TypeAliasDecl") and name:
-            pub_scope = tuple(s for s in scope if not s.startswith("<"))
-            if pub_scope and pub_scope[0] not in win_namespaces:
-                local_nonwin_names.add((pub_scope, name))
+            if ns_scope and ns_scope[0] not in win_namespaces:
+                local_nonwin_names.add((ns_scope, name))
 
     def check_referenced_win_ids(node, rel, line, decl_name, scope):
         if not isinstance(node, dict):
@@ -576,17 +578,26 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
 
     decl_names = []
     seen_decl = set()
-    for kind, name, line, node, rel, scope in target_decls:
+    for kind, name, line, node, rel, scope, ns_scope in target_decls:
         pub_scope = tuple(s for s in scope if not s.startswith("<"))
-        if rel == target_rel and name and kind != "ParmVarDecl" and not node.get("isImplicit"):
+        if rel == target_rel and name and not node.get("isImplicit"):
             qt = (node.get("type") or {}).get("qualType", "")
             qual_name = "::".join((*pub_scope, name)) if pub_scope else name
             key = (kind, qual_name, line, qt)
             if key not in seen_decl:
                 seen_decl.add(key)
-                label = f"{kind}:{qual_name}@{line}:{qt}" if kind in _FUNC_DECL_KINDS and qt else f"{kind}:{qual_name}@{line}"
+                label = (
+                    f"{kind}:{qual_name}@{line}:{qt}"
+                    if (kind in _FUNC_DECL_KINDS or kind == "ParmVarDecl") and qt
+                    else f"{kind}:{qual_name}@{line}"
+                )
                 decl_names.append(label)
-        in_win_or_global_ns = (not pub_scope) or (pub_scope[0] in win_namespaces)
+        if kind == "NamespaceDecl":
+            continue
+        if kind == "StaticAssertDecl":
+            check_referenced_win_ids(node, rel, line, "static_assert", scope)
+            continue
+        in_win_or_global_ns = (not ns_scope) or (ns_scope[0] in win_namespaces)
         if kind in ("RecordDecl", "CXXRecordDecl", "EnumDecl"):
             if in_win_or_global_ns and name in eff_win_names:
                 raise HeaderCheckError(
@@ -636,8 +647,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                     void_aliases.add("::" + aq)
 
     scope_ctx = (typedef_map, typedef_positions, ns_aliases, scope_ranges)
-    count = sum(1 for _, _, _, _, rel, _ in target_decls if rel == target_rel)
-    return count, decl_names, void_aliases, scope_names, scope_ctx
+    return len(decl_names), decl_names, void_aliases, scope_names, scope_ctx
 
 
 def _extract_clang_error_loc(stderr, root, fallback_rel):
@@ -1481,8 +1491,8 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
         _check_header_expr_subtokens(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, cxx_void_aliases, cxx_scope_names, win_names)
 
     if return_decls:
-        return total_decls, all_decl_names
-    return total_decls
+        return len(all_decl_names), all_decl_names
+    return len(all_decl_names)
 
 
 def check_exported_headers(root, manifest_path=None, *, list_decls=False):

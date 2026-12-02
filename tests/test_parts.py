@@ -4617,6 +4617,34 @@ class ExportedHeaderCheck(unittest.TestCase):
             self.assertNotEqual(r_hc.returncode, 0)
             self.assertIn(f"parts/png/png.h:{exp_line}:", r_hc.stderr + r_hc.stdout)
 
+            # 4b. Shipping app build consuming sdk_copy via IMPOSSIBLE_SDK_DIR also fails before CMake.
+            app_dir = tmp / "sample_app"
+            app_dir.mkdir()
+            (app_dir / "CMakeLists.txt").write_text("cmake_minimum_required(VERSION 3.28)\nproject(app C)\n", encoding="utf-8")
+            with self.assertRaises(subprocess.CalledProcessError) as actx:
+                build_mod.build(app_dir, tmp / "app_out", test=False, definitions={"IMPOSSIBLE_SDK_DIR": str(sdk_copy)})
+            self.assertIn("header_check.py", " ".join(str(x) for x in actx.exception.cmd))
+            self.assertFalse((tmp / "app_out" / "build.ninja").exists(), "CMake ran for app despite SDK header_check failure")
+
+            # 5. Directory exports discover directly includable .inl and .inc headers.
+            inl_repo = tmp / "inl_repo"
+            (inl_repo / "include/impossible").mkdir(parents=True)
+            shutil.copy2(ROOT / "include/impossible/base.h", inl_repo / "include/impossible/base.h")
+            (inl_repo / "parts/inlpart/public").mkdir(parents=True)
+            (inl_repo / "parts/inlpart/public/api.inc").write_text("#include <impossible/base.h>\nint im_inc_ok(void);\n", encoding="utf-8")
+            (inl_repo / "parts/inlpart/public/detail.inl").write_text("#include <impossible/base.h>\nvoid *im_inl_bad(void);\n", encoding="utf-8")
+            (inl_repo / "parts/inlpart/inlpart.c").write_text("int im_inl_dummy(void) { return 0; }\n", encoding="utf-8")
+            (inl_repo / "parts.json").write_text(
+                '{"parts": [{"name": "inlpart", "folder": "parts/inlpart", "exports": ["parts/inlpart/public"], "depends": ["base"], "sources": ["parts/inlpart/inlpart.c"]}]}\n',
+                encoding="utf-8",
+            )
+            inl_rels = {p.relative_to(inl_repo).as_posix() for p, _, _ in check_parts.exported_headers(inl_repo)}
+            self.assertIn("parts/inlpart/public/api.inc", inl_rels)
+            self.assertIn("parts/inlpart/public/detail.inl", inl_rels)
+            with self.assertRaises(header_check.HeaderCheckError) as ictx:
+                header_check.check_exported_headers(inl_repo)
+            self.assertIn("parts/inlpart/public/detail.inl:2:", str(ictx.exception))
+
     def test_edge_cases_cpp_branches_aliases_inline_helpers_and_multiline_locs(self):
         import header_check
 
@@ -4666,9 +4694,10 @@ class ExportedHeaderCheck(unittest.TestCase):
                     header_check.check_one_header(hdr, tmp, inc_dirs)
                 self.assertIn("include/impossible/edge.h:5:", str(ctx.exception))
 
-            # 3. EnumDecl, EnumConstantDecl, constructors, destructors, same-line C++ overloads, and same-named methods are preserved in --list.
+            # 3. EnumDecl, EnumConstantDecl, NamespaceDecl, ParmVarDecl, constructors, destructors, overloads are preserved in --list with matching count.
             hdr.write_text(
                 "#ifdef __cplusplus\n"
+                "namespace sdk { int read(int count); }\n"
                 "enum class ImColor { Red, Green };\n"
                 "int im_size(int); int im_size(long);\n"
                 "struct ImA { ImA(); ~ImA(); int size() const; };\n"
@@ -4677,7 +4706,10 @@ class ExportedHeaderCheck(unittest.TestCase):
                 encoding="utf-8",
             )
             ecnt, enames = header_check.check_one_header(hdr, tmp, inc_dirs, return_decls=True)
-            self.assertGreater(ecnt, 0)
+            self.assertEqual(ecnt, len(enames), f"count {ecnt} != len(enames) {len(enames)}: {enames}")
+            self.assertTrue(any(d.startswith("NamespaceDecl:sdk@") for d in enames), enames)
+            self.assertTrue(any(d.startswith("FunctionDecl:sdk::read@") for d in enames), enames)
+            self.assertTrue(any(d.startswith("ParmVarDecl:sdk::count@") for d in enames), enames)
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
             self.assertTrue(any(d.startswith("EnumConstantDecl:Red@") for d in enames), enames)
             self.assertTrue(any(d.startswith("EnumConstantDecl:Green@") for d in enames), enames)
@@ -4902,6 +4934,8 @@ class ExportedHeaderCheck(unittest.TestCase):
                 ("optimize_branch", "#include <impossible/base.h>\n#if __OPTIMIZE__\nstruct im_packet { void *cookie; };\n#endif\n", "include/impossible/edge.h:3:"),
                 ("gdiplus_subdir_type", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace Gdiplus { struct GdiplusStartupInput; }\nvoid im_start(Gdiplus::GdiplusStartupInput *);\n#endif\n", "include/impossible/edge.h:3:"),
                 ("enum_generic_void_cast", "#include <impossible/base.h>\n#ifndef __cplusplus\nenum im_policy { im_default = _Generic((void *)0, default: 0) };\n#endif\n", "include/impossible/edge.h:3:"),
+                ("file_scope_static_assert_void_cast", "#include <impossible/base.h>\n#ifdef __cplusplus\nstatic_assert(static_cast<void *>(nullptr) == nullptr);\n#endif\n", "include/impossible/edge.h:3:"),
+                ("hwnd_struct_field_direct", "#include <impossible/base.h>\nstruct im_hwnd_field {\n    struct HWND__ *win;\n};\n", "include/impossible/edge.h:3:"),
                 ("computed_include", "#define INC_NAME <stdint.h>\n#include INC_NAME\n", "include/impossible/edge.h:2:"),
             ]
             for label, body, exp_loc in bad_cases:

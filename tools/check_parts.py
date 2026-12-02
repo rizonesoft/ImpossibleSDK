@@ -837,7 +837,7 @@ def exported_headers(root, manifest_path=None):
         if not p.is_file():
             return False
         suf = p.suffix.lower()
-        if suf in (".h", ".hpp", ".hh", ".hxx"):
+        if suf in (".h", ".hpp", ".hh", ".hxx", ".inl", ".inc"):
             return True
         if suf == "" and not p.name.startswith(".") and p.name.upper() not in (
             "README", "LICENSE", "NOTICE", "MAKEFILE", "COPYING", "AUTHORS", "CHANGELOG", "OWNERS",
