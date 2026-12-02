@@ -21,7 +21,7 @@ def build(source, out, test=True, definitions=None):
     boot_flags = ["--no-checkout"] if Path(source).resolve() != ROOT.resolve() else []
     subprocess.run([sys.executable, str(ROOT / "tools/bootstrap.py"), *boot_flags], check=True)
     subprocess.run([sys.executable, str(ROOT / "tools/bootstrap.py"), "--check", *boot_flags], check=True)
-    if (Path(source) / "parts.json").is_file() and (Path(source) / "abi/tiers.json").is_file():
+    if Path(source).resolve() == ROOT.resolve() or (Path(source) / "parts.json").is_file():
         subprocess.run([sys.executable, str(ROOT / "tools/header_check.py"), "--root", str(source)], check=True)
     part = {p["name"]: p for p in bootstrap.components()}
     src_part = {p["name"]: p for p in bootstrap.sources()}

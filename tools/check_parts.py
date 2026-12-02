@@ -812,7 +812,11 @@ def exported_headers(root, manifest_path=None):
     parts/cxx/threading_abi.h while checking parts/cxx/libc/im_libc.h.
     """
     root = Path(root).resolve()
+    if not root.is_dir():
+        raise PartsError(f"root directory does not exist: {root}")
     mp = Path(manifest_path).resolve() if manifest_path is not None else (root / "parts.json")
+    if manifest_path is not None and not mp.is_file():
+        raise PartsError(f"manifest does not exist: {mp}")
     seen = set()
     out = []
 
@@ -857,11 +861,10 @@ def exported_headers(root, manifest_path=None):
                                 inc_dirs.append(d)
             for ex in targets:
                 if ex.is_file():
-                    if ex.suffix.lower() in (".h", ".hpp"):
-                        add_header(ex, inc_dirs, name)
+                    add_header(ex, inc_dirs, name)
                 elif ex.is_dir():
                     for p in sorted(ex.rglob("*")):
-                        if p.is_file() and p.suffix.lower() in (".h", ".hpp"):
+                        if p.is_file() and p.suffix.lower() in (".h", ".hpp", ".hh", ".hxx"):
                             add_header(p, inc_dirs, name)
     else:
         for folder in (root / "ui", root / "parts"):
@@ -885,11 +888,44 @@ def _tokenize_c_text(lineno, text):
     return tokens
 
 
-def _check_untyped_void_tokens(rel, toks):
-    """Reject any unmarked 'void ... *' in an isolated declaration or macro-body token stream."""
+_TYPEDEF_VOID_RE = re.compile(
+    r"\btypedef\s+(?:(?:const|volatile|restrict|_Atomic)\s+)*([A-Za-z_][A-Za-z0-9_]*)\s+([A-Za-z_][A-Za-z0-9_]*)\s*;"
+)
+_USING_VOID_RE = re.compile(
+    r"\busing\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:(?:const|volatile|restrict|_Atomic)\s+)*([A-Za-z_][A-Za-z0-9_]*)\s*;"
+)
+
+
+def _collect_void_aliases(lines, extra_void_aliases=None):
+    """Collect typedef/using aliases of 'void' (including chained aliases) from logical lines."""
+    aliases = {"void"}
+    if extra_void_aliases:
+        aliases.update(extra_void_aliases)
+    pairs = []
+    for _, line in lines:
+        s = line.lstrip()
+        if not s or s.startswith("#") or s.startswith("%:"):
+            continue
+        for m in _TYPEDEF_VOID_RE.finditer(s):
+            pairs.append((m.group(1), m.group(2)))
+        for m in _USING_VOID_RE.finditer(s):
+            pairs.append((m.group(2), m.group(1)))
+    changed = True
+    while changed:
+        changed = False
+        for src, dst in pairs:
+            if src in aliases and dst not in aliases:
+                aliases.add(dst)
+                changed = True
+    return aliases
+
+
+def _check_untyped_void_tokens(rel, toks, void_aliases=None):
+    """Reject any unmarked 'void ... *' (or alias of void) in a declaration or macro-body token stream."""
+    vset = void_aliases if void_aliases is not None else {"void"}
     n = len(toks)
     for i, (lineno, tok) in enumerate(toks):
-        if tok != "void":
+        if tok not in vset:
             continue
         j = i + 1
         marked_after = False
@@ -907,23 +943,33 @@ def _check_untyped_void_tokens(rel, toks):
             k -= 1
         if not (marked_before or marked_after):
             raise PartsError(
-                f"{rel}:{lineno}: unmarked untyped pointer 'void *' (mark with IM_MEMORY or IM_CONTEXT)"
+                f"{rel}:{lineno}: unmarked untyped pointer '{tok} *' (mark with IM_MEMORY or IM_CONTEXT)"
             )
 
 
-def check_header_macro_markers(header_path, root):
-    """Check isolated #define replacement bodies in one header for unmarked void * pointers."""
+def check_header_macro_markers(header_path, root, extra_void_aliases=None, win_names=None):
+    """Check isolated #define replacement bodies in one header for unmarked void * (and void aliases) or Windows types."""
     root = Path(root).resolve()
     p = Path(header_path).resolve()
     rel = p.relative_to(root).as_posix()
-    for lineno, line in _logical_lines_for_file(p, rel):
+    lines = _logical_lines_for_file(p, rel)
+    void_aliases = _collect_void_aliases(lines, extra_void_aliases)
+    for lineno, line in lines:
         s = line.lstrip()
         if not s:
             continue
         if s.startswith("#") or s.startswith("%:"):
             dm = _DEFINE_FUNC_BODY_RE.match(s) or _DEFINE_OBJ_BODY_RE.match(s)
             if dm and dm.group(1):
-                _check_untyped_void_tokens(rel, _tokenize_c_text(lineno, dm.group(1)))
+                toks = _tokenize_c_text(lineno, dm.group(1))
+                _check_untyped_void_tokens(rel, toks, void_aliases)
+                if win_names:
+                    for tline, tok in toks:
+                        if tok in win_names:
+                            raise PartsError(
+                                f"{rel}:{tline}: macro exposes Windows/COM type {tok!r}"
+                            )
+    return void_aliases
 
 
 def check_untyped_pointer_markers(root, manifest_path=None):

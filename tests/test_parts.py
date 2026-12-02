@@ -4406,19 +4406,19 @@ class ExportedHeaderCheck(unittest.TestCase):
             ("06_opaque_im_struct_param", "#include <impossible/base.h>\nstruct im_window_state;\nvoid im_f6(struct im_window_state *st);\n", True, None),
             ("07_all_marked_typedef_control", "#include <impossible/base.h>\ntypedef IM_MEMORY void *im_mem_t;\ntypedef IM_CONTEXT void *im_ctx_t;\nim_mem_t im_f7(im_ctx_t ctx);\n", True, None),
             ("08_plain_typed_c_api", "#include <impossible/base.h>\ntypedef struct im_s8 { uint32_t x; const uint8_t *bytes; } im_s8;\nint im_f8(const im_s8 *p);\n", True, None),
-            # 9-20: Windows types, handles, and COM interfaces (compiling locally so boundary diagnostic fires)
-            ("09_hwnd_field", "#include <impossible/base.h>\ntypedef struct HWND__ *HWND;\ntypedef struct im_s9 {\n    HWND win;\n} im_s9;\n", False, "include/impossible/case.h:2:"),
-            ("10_handle_param", "#include <impossible/base.h>\ntypedef IM_CONTEXT void *HANDLE;\nvoid im_f10(HANDLE h);\n", False, "include/impossible/case.h:2:"),
-            ("11_hcursor_field", "#include <impossible/base.h>\ntypedef struct HICON__ *HCURSOR;\ntypedef struct im_s11 { HCURSOR cur; } im_s11;\n", False, "include/impossible/case.h:2:"),
-            ("12_hdc_param", "#include <impossible/base.h>\ntypedef struct HDC__ *HDC;\nvoid im_f12(HDC dc);\n", False, "include/impossible/case.h:2:"),
-            ("13_hinstance_param", "#include <impossible/base.h>\ntypedef struct HINSTANCE__ *HINSTANCE;\nvoid im_f13(HINSTANCE inst);\n", False, "include/impossible/case.h:2:"),
-            ("14_hresult_return", "#include <impossible/base.h>\ntypedef long HRESULT;\nHRESULT im_f14(void);\n", False, "include/impossible/case.h:2:"),
-            ("15_dword_field", "#include <impossible/base.h>\ntypedef unsigned long DWORD;\ntypedef struct im_s15 { DWORD flags; } im_s15;\n", False, "include/impossible/case.h:2:"),
-            ("16_rect_param", "#include <impossible/base.h>\ntypedef struct RECT { long l, t, r, b; } RECT;\nvoid im_f16(const RECT *rc);\n", False, "include/impossible/case.h:2:"),
-            ("17_guid_field", "#include <impossible/base.h>\ntypedef struct GUID { uint32_t d1; } GUID;\ntypedef struct im_s17 { GUID id; } im_s17;\n", False, "include/impossible/case.h:2:"),
-            ("18_iunknown_ptr_param", "#include <impossible/base.h>\nstruct IUnknown;\nvoid im_f18(struct IUnknown *unk);\n", False, "include/impossible/case.h:2:"),
-            ("19_istream_callback_arg", "#include <impossible/base.h>\nstruct IStream;\ntypedef void (*im_cb19)(struct IStream *stream);\n", False, "include/impossible/case.h:2:"),
-            ("20_id3d11device_field", "#include <impossible/base.h>\nstruct ID3D11Device;\ntypedef struct im_s20 { struct ID3D11Device *dev; } im_s20;\n", False, "include/impossible/case.h:2:"),
+            # 9-20: Windows types, handles, and COM interfaces (each row tests one distinct failing construct)
+            ("09_hwnd_struct_decl", "#include <impossible/base.h>\ntypedef struct HWND__ *HWND;\n", False, "include/impossible/case.h:2:"),
+            ("10_handle_typedef", "#include <impossible/base.h>\ntypedef IM_CONTEXT void *HANDLE;\n", False, "include/impossible/case.h:2:"),
+            ("11_hcursor_typedef", "#include <impossible/base.h>\ntypedef struct HICON__ *HCURSOR;\n", False, "include/impossible/case.h:2:"),
+            ("12_hdc_typedef", "#include <impossible/base.h>\ntypedef struct HDC__ *HDC;\n", False, "include/impossible/case.h:2:"),
+            ("13_hinstance_typedef", "#include <impossible/base.h>\ntypedef struct HINSTANCE__ *HINSTANCE;\n", False, "include/impossible/case.h:2:"),
+            ("14_hresult_typedef", "#include <impossible/base.h>\ntypedef long HRESULT;\n", False, "include/impossible/case.h:2:"),
+            ("15_dword_ptr_typedef", "#include <impossible/base.h>\ntypedef unsigned long long DWORD_PTR;\n", False, "include/impossible/case.h:2:"),
+            ("16_tagrect_forward_decl", "#include <impossible/base.h>\nstruct tagRECT;\nvoid im_f16(const struct tagRECT *rc);\n", False, "include/impossible/case.h:2:"),
+            ("17_guid_struct_decl", "#include <impossible/base.h>\nstruct GUID { uint32_t d1; };\n", False, "include/impossible/case.h:2:"),
+            ("18_iunknown_forward_decl", "#include <impossible/base.h>\nstruct IUnknown;\n", False, "include/impossible/case.h:2:"),
+            ("19_istream_forward_decl", "#include <impossible/base.h>\nstruct IStream;\n", False, "include/impossible/case.h:2:"),
+            ("20_id3d11device_forward_decl", "#include <impossible/base.h>\nstruct ID3D11Device;\n", False, "include/impossible/case.h:2:"),
             # 21-30: Unmarked void *, mixed typedefs, <windows.h>, C++23-only branch, sibling & macro locations
             ("21_include_windows_h", "#include <windows.h>\nint im_f21(void);\n", False, "include/impossible/case.h:1:"),
             ("22_unmarked_void_return", "#include <impossible/base.h>\nvoid *im_f22(size_t n);\n", False, "include/impossible/case.h:2:"),
@@ -4428,8 +4428,8 @@ class ExportedHeaderCheck(unittest.TestCase):
             ("26_unmarked_void_const_ptr", "#include <impossible/base.h>\nvoid im_f26(void const *p);\n", False, "include/impossible/case.h:2:"),
             ("27_unmarked_void_double_ptr", "#include <impossible/base.h>\nint im_f27(void **out);\n", False, "include/impossible/case.h:2:"),
             ("28_mixed_valid_invalid_typedef", "#include <impossible/base.h>\ntypedef void V;\ntypedef IM_MEMORY void *M;\nV *im_f28(M p);\n", False, "include/impossible/case.h:4:"),
-            ("29_cxx_only_using_and_method", "#include <impossible/base.h>\n#ifdef __cplusplus\nusing RawAlias = void *;\nstruct ImBadCxx { void *method(); };\n#endif\n", False, "include/impossible/case.h:3:"),
-            ("30_second_sibling_and_macro_decl", "#include <impossible/base.h>\n#include \"macro_def.h\"\nint im_ok_first(void);\nIM_BAD_DECL(im_macro_leak);\n", False, "include/impossible/case.h:4:"),
+            ("29_cxx_only_method", "#include <impossible/base.h>\n#ifdef __cplusplus\nstruct ImBadCxx {\n    void *method();\n};\n#endif\n", False, "include/impossible/case.h:4:"),
+            ("30_second_sibling_and_macro_decl", "#include <impossible/base.h>\n#include \"macro_def.h\"\nint im_ok_first(void);\nIM_DECL_PTR(void, im_macro_leak);\n", False, "include/impossible/case.h:4:"),
         ]
         self.assertEqual(len(cases), 30)
 
@@ -4438,7 +4438,7 @@ class ExportedHeaderCheck(unittest.TestCase):
             inc_root = tmp / "include/impossible"
             inc_root.mkdir(parents=True)
             shutil.copy2(ROOT / "include/impossible/base.h", inc_root / "base.h")
-            (inc_root / "macro_def.h").write_text("#define IM_BAD_DECL(n) void *n(void)\n", encoding="utf-8")
+            (inc_root / "macro_def.h").write_text("#define IM_DECL_PTR(T, n) T *n(void)\n", encoding="utf-8")
 
             for name, body, should_pass, expected_loc in cases:
                 hdr = inc_root / "case.h"
@@ -4509,15 +4509,50 @@ class ExportedHeaderCheck(unittest.TestCase):
             with self.assertRaises(header_check.HeaderCheckError) as ctx:
                 header_check.check_exported_headers(repo)
             self.assertIn("extra/pub.h:2:", str(ctx.exception))
+            # Restore extra/pub.h to valid before testing manifest validation and explicit non-.h exports.
+            (repo / "extra/pub.h").write_text("#pragma once\nint im_extra_ok(void);\n", encoding="utf-8")
 
-            # Nonexistent and escaping exports in parts.json fail manifest validation.
-            for bad_ex in (["parts/newpart/missing"], ["../outside"]):
+            # Nonexistent and escaping exports in parts.json fail manifest validation with specific messages.
+            for bad_ex, needle in ((["parts/newpart/missing"], "does not exist"), (["../outside"], "normalized relative path")):
                 bad_m = json.loads((repo / "parts.json").read_text(encoding="utf-8"))
                 bad_m["parts"][0]["exports"] = bad_ex
                 bad_mp = repo / "bad_parts.json"
                 bad_mp.write_text(json.dumps(bad_m), encoding="utf-8")
-                with self.assertRaises(header_check.HeaderCheckError):
+                with self.assertRaises(header_check.HeaderCheckError) as bctx:
                     header_check.check_exported_headers(repo, bad_mp)
+                self.assertIn(needle, str(bctx.exception))
+
+            # Explicit non-.h/.hpp file export (.hh and extensionless) is never silently skipped.
+            (repo / "extra/api.hh").write_text("#pragma once\nvoid *im_hh_leak();\n", encoding="utf-8")
+            hh_m = json.loads((repo / "parts.json").read_text(encoding="utf-8"))
+            hh_m["parts"][1]["exports"] = ["extra/api.hh"]
+            hh_mp = repo / "hh_parts.json"
+            hh_mp.write_text(json.dumps(hh_m), encoding="utf-8")
+            with self.assertRaises(header_check.HeaderCheckError) as hhctx:
+                header_check.check_exported_headers(repo, hh_mp)
+            self.assertIn("extra/api.hh:2:", str(hhctx.exception))
+
+            # Public header re-exporting a private sibling fails at the private sibling's declaration line.
+            (repo / "parts/newpart/public/api.h").write_text(
+                '#pragma once\n#include <impossible/base.h>\n#include "../private/impl.h"\n',
+                encoding="utf-8",
+            )
+            with self.assertRaises(header_check.HeaderCheckError) as sibctx:
+                header_check.check_exported_headers(repo)
+            self.assertIn("parts/newpart/private/impl.h:2:", str(sibctx.exception))
+            (repo / "parts/newpart/public/api.h").write_text(
+                "#pragma once\n#include <impossible/base.h>\nvoid im_new_ok(IM_CONTEXT void *ctx);\n",
+                encoding="utf-8",
+            )
+
+            # Missing --root or --manifest exits non-zero (never succeeds with 0 headers).
+            r_miss = subprocess.run(
+                [sys.executable, str(ROOT / "tools/header_check.py"),
+                 "--root", str(tmp / "does_not_exist"), "--manifest", str(tmp / "does_not_exist/parts.json")],
+                text=True,
+                capture_output=True,
+            )
+            self.assertNotEqual(r_miss.returncode, 0)
 
             # 3. Libc++ exemption: parts/cxx/include/extra.hpp is exempted by header_check,
             #    while <windows.h> in parts/cxx/include/__external_threading still fails check_parts.py.
@@ -4561,6 +4596,76 @@ class ExportedHeaderCheck(unittest.TestCase):
             )
             self.assertNotEqual(r_hc.returncode, 0)
             self.assertIn(f"parts/png/png.h:{exp_line}:", r_hc.stderr + r_hc.stdout)
+
+    def test_edge_cases_cpp_branches_aliases_inline_helpers_and_multiline_locs(self):
+        import header_check
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            inc_root = tmp / "include/impossible"
+            inc_root.mkdir(parents=True)
+            (tmp / "src").mkdir()
+            (tmp / "src/winerror.h").write_text("/* decoy outside -I */\n", encoding="utf-8")
+            shutil.copy2(ROOT / "include/impossible/base.h", inc_root / "base.h")
+            hdr = inc_root / "edge.h"
+            inc_dirs = [tmp / "include", inc_root]
+
+            # 1. Valid inline C helper converting IM_MEMORY const void * to const unsigned char * must PASS.
+            hdr.write_text(
+                "#include <impossible/base.h>\n"
+                "static inline unsigned char im_byte0(IM_MEMORY const void *p) {\n"
+                "    const unsigned char *b = (const unsigned char *)p;\n"
+                "    return b[0];\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertGreater(header_check.check_one_header(hdr, tmp, inc_dirs), 0)
+
+            # 1b. Pure C implicit void* -> const unsigned char* conversion in a C-only branch must also PASS.
+            hdr.write_text(
+                "#include <impossible/base.h>\n"
+                "#ifndef __cplusplus\n"
+                "static inline unsigned char im_c_byte0(IM_MEMORY const void *p) {\n"
+                "    const unsigned char *b = p;\n"
+                "    return b[0];\n"
+                "}\n"
+                "#endif\n",
+                encoding="utf-8",
+            )
+            self.assertGreater(header_check.check_one_header(hdr, tmp, inc_dirs), 0)
+
+            # 2. Scoped C++ aliases: b::V (=int) must PASS in both declaration orders; a::V (=void) must FAIL.
+            for order in (
+                "namespace a { using V = void; }\nnamespace b { using V = int; }\n",
+                "namespace b { using V = int; }\nnamespace a { using V = void; }\n",
+            ):
+                hdr.write_text("#include <impossible/base.h>\n#ifdef __cplusplus\n" + order + "b::V *im_ok();\n#endif\n", encoding="utf-8")
+                header_check.check_one_header(hdr, tmp, inc_dirs)
+                hdr.write_text("#include <impossible/base.h>\n#ifdef __cplusplus\n" + order + "a::V *im_bad();\n#endif\n", encoding="utf-8")
+                with self.assertRaises(header_check.HeaderCheckError) as ctx:
+                    header_check.check_one_header(hdr, tmp, inc_dirs)
+                self.assertIn("include/impossible/edge.h:5:", str(ctx.exception))
+
+            # 3. Failing edge cases with exact expected file:line.
+            bad_cases = [
+                ("locale_t_transitive", "#include <stdint.h>\n#ifdef __cplusplus\n_locale_t im_get(void);\n#endif\n", "include/impossible/edge.h:3:"),
+                ("unicode_branch", "#include <impossible/base.h>\n#ifdef UNICODE\nvoid *im_u(void);\n#endif\n", "include/impossible/edge.h:3:"),
+                ("c23_branch", "#include <impossible/base.h>\n#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L\nvoid *im_c23(void);\n#endif\n", "include/impossible/edge.h:3:"),
+                ("cxx_conversion_op", "#include <impossible/base.h>\n#ifdef __cplusplus\nstruct ImObj {\n    operator void *() const;\n};\n#endif\n", "include/impossible/edge.h:4:"),
+                ("cxx_template_default", "#include <impossible/base.h>\n#ifdef __cplusplus\ntemplate<class T = void *>\nstruct ImBox {};\n#endif\n", "include/impossible/edge.h:3:"),
+                ("unused_macro_typedef_void", "#include <impossible/base.h>\ntypedef void im_void;\n#define IM_RAW im_void *\n", "include/impossible/edge.h:3:"),
+                ("angle_include_shadowed_by_src", "#include <winerror.h>\nint im_ok(void);\n", "include/impossible/edge.h:1:"),
+                ("raw_noderef_attr", "#include <impossible/base.h>\n__attribute__((noderef)) void *im_raw1(void);\n", "include/impossible/edge.h:2:"),
+                ("raw_addrspace_attr", "#include <impossible/base.h>\n__attribute__((address_space(101))) void *im_raw2(void);\n", "include/impossible/edge.h:2:"),
+                ("multiline_param_line", "#include <impossible/base.h>\nvoid im_ml(\n    int a,\n    void *p\n);\n", "include/impossible/edge.h:4:"),
+                ("parse_error_line", "#include <impossible/base.h>\nint im_ok(void);\nint broken(;\n", "include/impossible/edge.h:3:"),
+                ("computed_include", "#define INC_NAME <stdint.h>\n#include INC_NAME\n", "include/impossible/edge.h:2:"),
+            ]
+            for label, body, exp_loc in bad_cases:
+                hdr.write_text(body, encoding="utf-8")
+                with self.assertRaises(header_check.HeaderCheckError, msg=f"{label} should fail") as ctx:
+                    header_check.check_one_header(hdr, tmp, inc_dirs)
+                self.assertIn(exp_loc, str(ctx.exception), f"{label}: wrong location in {ctx.exception}")
 
 
 if __name__ == "__main__":
