@@ -4727,6 +4727,25 @@ class ExportedHeaderCheck(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertGreater(header_check.check_one_header(hdr, tmp, inc_dirs), 0)
+            # 3e. Global 'using Element = void' shadowed by 'namespace wire { using Element = int; }' must PASS in sizeof(Element *).
+            hdr.write_text(
+                "#include <impossible/base.h>\n"
+                "#ifdef __cplusplus\n"
+                "using Element = void;\n"
+                "namespace wire {\n"
+                "using Element = int;\n"
+                "struct OkPacket {\n"
+                "    unsigned char slot[\n"
+                "        sizeof(Element *)\n"
+                "    ];\n"
+                "};\n"
+                "}\n"
+                "#endif\n"
+                "int im_shadow_ok(void);\n",
+                encoding="utf-8",
+            )
+            self.assertGreater(header_check.check_one_header(hdr, tmp, inc_dirs), 0)
+
             (inc_root / "z_types.h").write_text("typedef\n    void\n    im_mvoid;\n", encoding="utf-8")
             (inc_root / "api.h").write_text('#include "z_types.h"\n#define IM_MRAW im_mvoid *\n', encoding="utf-8")
             with self.assertRaises(header_check.HeaderCheckError) as mctx:
@@ -4779,6 +4798,7 @@ class ExportedHeaderCheck(unittest.TestCase):
                 ("macro_sizeof_void_ptr_bound", "#include <impossible/base.h>\n#define IM_BOUND_FIELD(n) int n[sizeof(void *)]\n", "include/impossible/edge.h:2:"),
                 ("plain_decl_sizeof_void_ptr_bound", "#include <impossible/base.h>\nstruct ImPacket {\n    unsigned char slot[sizeof(void *)];\n};\n", "include/impossible/edge.h:3:"),
                 ("ns_local_alias_sizeof_bound", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace wire {\nusing Element = void;\nstruct Packet {\n    unsigned char slot[sizeof(Element *)];\n};\n}\n#endif\n", "include/impossible/edge.h:6:"),
+                ("ns_local_alias_multiline_sizeof_bound", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace wire {\nusing Element = void;\nstruct Packet {\n    unsigned char slot[\n        sizeof(Element *)\n    ];\n};\n}\n#endif\n", "include/impossible/edge.h:7:"),
                 ("deep_ns_alias_chain_12", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace N0 { using Element = void; }\n" + "".join(f"namespace N{i} = N{i - 1};\n" for i in range(1, 13)) + "N12::Element *im_deep_leak();\n#endif\n", "include/impossible/edge.h:16:"),
                 ("angle_include_shadowed_by_src", "#include <winerror.h>\nint im_ok(void);\n", "include/impossible/edge.h:1:"),
                 ("raw_noderef_attr", "#include <impossible/base.h>\n__attribute__((noderef)) void *im_raw1(void);\n", "include/impossible/edge.h:2:"),

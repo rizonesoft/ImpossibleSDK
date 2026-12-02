@@ -366,15 +366,20 @@ def _advance_loc_obj(obj, loc_state):
 
 
 def _resolve_node_loc(node, loc_state):
-    """Return (file, line) for an AST node and advance loc_state through loc and range in Clang dump order."""
+    """Return (file, line, begin_line, end_line) for an AST node and advance loc_state in Clang dump order."""
     # Clang JSONNodeDumper emits loc, then range.begin, then range.end, updating a single
     # (LastLocFilename, LastLocLine) cursor across every SourceLocation in dump order.
     file_path, line = _advance_loc_obj(node.get("loc"), loc_state)
+    begin_line, end_line = line, line
     rng = node.get("range")
     if isinstance(rng, dict):
-        _advance_loc_obj(rng.get("begin"), loc_state)
-        _advance_loc_obj(rng.get("end"), loc_state)
-    return file_path, line
+        _, b_ln = _advance_loc_obj(rng.get("begin"), loc_state)
+        _, e_ln = _advance_loc_obj(rng.get("end"), loc_state)
+        if b_ln:
+            begin_line = b_ln
+        if e_ln:
+            end_line = e_ln
+    return file_path, line, begin_line, end_line
 
 
 def _rel_if_in_repo(raw_file, norm_file, root, root_norm):
@@ -399,12 +404,13 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     win_decl_ids = set()
     ast_win_names = set()
     target_decls = []
+    scope_ranges = []
     rel_cache = {}
 
     def collect(node, scope=()):
         if not isinstance(node, dict):
             return
-        raw_file, line = _resolve_node_loc(node, loc_state)
+        raw_file, line, begin_line, end_line = _resolve_node_loc(node, loc_state)
         norm_file = _norm_path(raw_file) if raw_file and not raw_file.startswith("<") else None
         kind = node.get("kind", "")
         nid = node.get("id")
@@ -437,6 +443,10 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
 
         if kind in ("NamespaceDecl", "RecordDecl", "CXXRecordDecl") and name:
             child_scope = scope + (name,)
+            if rel is not None and begin_line and end_line and end_line >= begin_line:
+                pub_child = tuple(s for s in child_scope if not s.startswith("<"))
+                if pub_child:
+                    scope_ranges.append((rel, begin_line, end_line, pub_child))
         elif kind in _FUNC_DECL_KINDS or kind == "CompoundStmt":
             child_scope = scope + (f"<{kind}:{nid or line}>",)
         else:
@@ -534,14 +544,9 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         check_referenced_win_ids(node, rel, line, name, scope)
 
     # Collect all typedef/using aliases whose Clang-expanded type is 'void' and all declared namespace/record scope names,
-    # plus per-(rel, line) enclosing scopes so Clang-folded sizeof/alignof/[...] operands resolve namespace-local aliases.
+    # plus exact (rel, begin_line, end_line, scope) ranges so multi-line sizeof/alignof/[...] operands resolve in scope.
     void_aliases = {"void"}
     scope_names = set()
-    line_scopes = {}
-    for _, _, line, _, rel, scope in target_decls:
-        pub_scope = tuple(s for s in scope if not s.startswith("<"))
-        if pub_scope:
-            line_scopes[(rel, line)] = pub_scope
     for alias_key in ns_aliases:
         for seg in alias_key:
             scope_names.add(seg)
@@ -562,8 +567,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                     void_aliases.add(aq)
                     void_aliases.add("::" + aq)
 
-    # Build a helper dict of scoped aliases for line-aware operand checking.
-    scope_ctx = (typedef_map, ns_aliases, line_scopes)
+    scope_ctx = (typedef_map, ns_aliases, scope_ranges)
     count = sum(1 for _, _, _, _, rel, _ in target_decls if rel == target_rel)
     return count, decl_names, void_aliases, scope_names, scope_ctx
 
@@ -677,8 +681,18 @@ def _collect_active_macros_via_clang_dd(compiler, lang, std_flag, extra_flags, h
     return macros
 
 
-def _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names):
+def _scope_for_line(hrel, lineno, scope_ranges):
+    """Return the deepest enclosing (namespace/record) scope tuple covering (hrel, lineno)."""
+    best = ()
+    for srel, b_ln, e_ln, sc in scope_ranges:
+        if srel == hrel and b_ln <= lineno <= e_ln and len(sc) >= len(best):
+            best = sc
+    return best
+
+
+def _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names, scope_ctx=None):
     """Check type operands inside sizeof(...)/alignof(...)/[...] that Clang folds away from FieldDecl ASTs."""
+    typedef_map, ns_aliases, scope_ranges = scope_ctx if scope_ctx is not None else ({}, {}, ())
     n = len(toks)
     i = 0
     while i < n:
@@ -692,8 +706,14 @@ def _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names):
                 elif toks[j][1] == ")":
                     depth -= 1
                 j += 1
+            sub = toks[i + 2 : j - 1]
+            eff_aliases = void_aliases
+            if sub and scope_ranges:
+                sc = _scope_for_line(hrel, sub[0][0], scope_ranges)
+                if sc:
+                    eff_aliases = _aliases_for_scope(void_aliases, sc, typedef_map, ns_aliases)
             try:
-                check_parts._check_untyped_void_tokens(hrel, toks[i + 2 : j - 1], void_aliases, scope_names)
+                check_parts._check_untyped_void_tokens(hrel, sub, eff_aliases, scope_names)
             except check_parts.PartsError as err:
                 raise HeaderCheckError(str(err)) from err
             i = j
@@ -707,8 +727,14 @@ def _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names):
                 elif toks[j][1] == "]":
                     depth -= 1
                 j += 1
+            sub = toks[i + 1 : j - 1]
+            eff_aliases = void_aliases
+            if sub and scope_ranges:
+                sc = _scope_for_line(hrel, sub[0][0], scope_ranges)
+                if sc:
+                    eff_aliases = _aliases_for_scope(void_aliases, sc, typedef_map, ns_aliases)
             try:
-                check_parts._check_untyped_void_tokens(hrel, toks[i + 1 : j - 1], void_aliases, scope_names)
+                check_parts._check_untyped_void_tokens(hrel, sub, eff_aliases, scope_names)
             except check_parts.PartsError as err:
                 raise HeaderCheckError(str(err)) from err
             i = j
@@ -873,8 +899,7 @@ def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_
     if res.returncode != 0:
         err_rel, err_line, msg = _extract_clang_error_loc(res.stderr, root, hp.relative_to(root).as_posix())
         raise HeaderCheckError(f"{err_rel}:{err_line}: failed {lang} header preprocess (rc={res.returncode}): {msg}")
-    typedef_map, ns_aliases, line_scopes = scope_ctx
-    by_file_line = {}
+    by_file = {}
     cur_rel = None
     cur_line = 0
     for raw_ln in res.stdout.splitlines():
@@ -885,17 +910,10 @@ def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_
             cur_rel = None if fstr.startswith("<") else _rel_if_in_repo(fstr, _norm_path(fstr), root, root_norm)
             continue
         if cur_rel is not None and raw_ln.strip() and not raw_ln.lstrip().startswith("#"):
-            by_file_line.setdefault(cur_rel, []).append((cur_line, check_parts._tokenize_c_text(cur_line, raw_ln)))
+            by_file.setdefault(cur_rel, []).extend(check_parts._tokenize_c_text(cur_line, raw_ln))
         cur_line += 1
-    for hrel, line_entries in by_file_line.items():
-        all_toks = []
-        for lineno, ltoks in line_entries:
-            all_toks.extend(ltoks)
-            scope = line_scopes.get((hrel, lineno), ())
-            if scope:
-                eff_aliases = _aliases_for_scope(void_aliases, scope, typedef_map, ns_aliases)
-                _check_macro_expr_subtokens(hrel, ltoks, eff_aliases, scope_names)
-        _check_macro_expr_subtokens(hrel, all_toks, void_aliases, scope_names)
+    for hrel, all_toks in by_file.items():
+        _check_macro_expr_subtokens(hrel, all_toks, void_aliases, scope_names, scope_ctx)
 
 
 def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return_decls=False):
