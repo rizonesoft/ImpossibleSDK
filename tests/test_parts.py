@@ -4696,13 +4696,16 @@ class ExportedHeaderCheck(unittest.TestCase):
             )
             self.assertGreater(header_check.check_one_header(hdr, tmp, inc_dirs), 0)
 
-            # 3c. Scoped typedef in macro: B::Element (=int) passes even when A::Element (=void) exists.
+            # 3c. Scoped typedef in macro: B::Element (=int) and B::A::Element (=int) pass even when A::Element (=void) exists,
+            #     and a function-pointer macro 'void (*cb)(int)' passes while parenthesized data pointer 'void (*p)' fails.
             hdr.write_text(
                 "#include <impossible/base.h>\n"
+                "#define IM_OK_FN_PTR(cb) void (*cb)(int)\n"
                 "#ifdef __cplusplus\n"
                 "namespace A { using Element = void; }\n"
-                "namespace B { using Element = int; }\n"
+                "namespace B { using Element = int; namespace A { using Element = int; } }\n"
                 "#define IM_OK_SCOPED_PTR B::Element *\n"
+                "#define IM_OK_NESTED_PTR B::A::Element *\n"
                 "int im_scoped_ok();\n"
                 "#endif\n",
                 encoding="utf-8",
@@ -4767,6 +4770,7 @@ class ExportedHeaderCheck(unittest.TestCase):
                 ("macro_const_global_scoped_void", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\n#define IM_BAD_CONST_GLOBAL const ::A::Element *\n#endif\n", "include/impossible/edge.h:4:"),
                 ("macro_constexpr_global_scoped_void", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\n#define IM_BAD_CONSTEXPR constexpr ::A::Element *\n#endif\n", "include/impossible/edge.h:4:"),
                 ("macro_thread_local_scoped_void", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\n#define IM_BAD_TL thread_local ::A::Element *\n#endif\n", "include/impossible/edge.h:4:"),
+                ("macro_parenthesized_void_ptr", "#include <impossible/base.h>\n#define IM_FIELD(p) void (*p)\n", "include/impossible/edge.h:2:"),
                 ("angle_include_shadowed_by_src", "#include <winerror.h>\nint im_ok(void);\n", "include/impossible/edge.h:1:"),
                 ("raw_noderef_attr", "#include <impossible/base.h>\n__attribute__((noderef)) void *im_raw1(void);\n", "include/impossible/edge.h:2:"),
                 ("raw_addrspace_attr", "#include <impossible/base.h>\n__attribute__((address_space(101))) void *im_raw2(void);\n", "include/impossible/edge.h:2:"),

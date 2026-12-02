@@ -477,11 +477,14 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         check_type_info(tinfo, rel, line, name, scope)
         check_referenced_win_ids(node, rel, line, name)
 
-    # Collect all typedef/using aliases whose Clang-expanded type is 'void' (preserving full namespace qualification).
+    # Collect all typedef/using aliases whose Clang-expanded type is 'void' and all declared namespace/record scope names.
     void_aliases = {"void"}
+    scope_names = set()
     for key, (qt, tscope) in typedef_map.items():
         if any(seg.startswith("<") for seg in key):
             continue
+        for seg in key[:-1]:
+            scope_names.add(seg)
         exp = _expand_type_aliases(qt, typedef_map, tscope)
         toks = [t for t in _TYPE_TOK_RE.findall(exp) if t not in _QUAL_WORDS]
         if toks == ["void"]:
@@ -490,7 +493,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
             void_aliases.add("::" + qname)
 
     count = sum(1 for _, _, _, _, rel, _ in target_decls if rel == target_rel)
-    return count, decl_names, void_aliases
+    return count, decl_names, void_aliases, scope_names
 
 
 def _extract_clang_error_loc(stderr, root, fallback_rel):
@@ -599,7 +602,7 @@ def _collect_active_macros_via_clang_dd(compiler, lang, std_flag, extra_flags, h
     return macros
 
 
-def _check_macros_via_clang_pp(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, void_aliases, win_names):
+def _check_macros_via_clang_pp(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, void_aliases, scope_names, win_names):
     """Expand every active macro via Clang -E -dD + -E -P; never discards valid expansions when one macro fails pasting."""
     macros = _collect_active_macros_via_clang_dd(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm)
     if not macros:
@@ -646,7 +649,7 @@ def _check_macros_via_clang_pp(compiler, lang, std_flag, extra_flags, hp, inc_di
             continue
         toks = check_parts._tokenize_c_text(lineno, text)
         try:
-            check_parts._check_untyped_void_tokens(hrel, toks, void_aliases)
+            check_parts._check_untyped_void_tokens(hrel, toks, void_aliases, scope_names)
         except check_parts.PartsError as err:
             raise HeaderCheckError(str(err)) from err
         for tline, tok in toks:
@@ -675,12 +678,14 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     all_decl_names = []
     seen_names = set()
     c_void_aliases = {"void"}
+    c_scope_names = set()
     cxx_void_aliases = {"void"}
+    cxx_scope_names = set()
 
     # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h headers.
     if hp.suffix.lower() == ".h":
         ast_c = _run_clang_ast(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, rel)
-        cnt, names, c_void_aliases = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+        cnt, names, c_void_aliases, c_scope_names = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         total_decls += cnt
         for dn in names:
             if dn not in seen_names:
@@ -690,7 +695,7 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     # 3. C++23 AST check for shared .h, .hpp, .hh, .hxx, and extensionless headers.
     if check_cxx or hp.suffix.lower() != ".h":
         ast_cxx = _run_clang_ast(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, rel)
-        cnt, names, cxx_void_aliases = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+        cnt, names, cxx_void_aliases, cxx_scope_names = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         total_decls += cnt
         for dn in names:
             if dn not in seen_names:
@@ -699,9 +704,9 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
 
     # 4. Active macro-expansion check using Clang -E -dD + -E -P with per-language AST scoped void aliases.
     if hp.suffix.lower() == ".h":
-        _check_macros_via_clang_pp(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, c_void_aliases, win_names)
+        _check_macros_via_clang_pp(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, c_void_aliases, c_scope_names, win_names)
     if check_cxx or hp.suffix.lower() != ".h":
-        _check_macros_via_clang_pp(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, cxx_void_aliases, win_names)
+        _check_macros_via_clang_pp(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, cxx_void_aliases, cxx_scope_names, win_names)
 
     if return_decls:
         return total_decls, all_decl_names

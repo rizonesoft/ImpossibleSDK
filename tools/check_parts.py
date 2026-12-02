@@ -969,57 +969,62 @@ def _is_ident_tok(tok):
     return bool(tok) and (tok[0].isalpha() or tok[0] == "_")
 
 
-def _check_untyped_void_tokens(rel, toks, void_aliases=None):
-    """Reject any unmarked 'void ... *' (or qualified/unqualified alias of void) without keyword denylists."""
+def _check_untyped_void_tokens(rel, toks, void_aliases=None, scope_names=None):
+    """Reject any unmarked 'void ... *' (or parenthesized 'void (*p)' or qualified void alias)."""
     vset = void_aliases if void_aliases is not None else {"void"}
+    snames = scope_names if scope_names is not None else set()
     n = len(toks)
     for star_idx, (star_line, star_tok) in enumerate(toks):
         if star_tok != "*":
             continue
-        # Walk backward from '*' across post-type qualifiers and IM_MEMORY / IM_CONTEXT markers.
+        # Walk backward from '*' across post-type qualifiers, markers, and non-function-pointer '(' wrappers.
         j = star_idx - 1
         marked_after = False
-        while j >= 0 and (toks[j][1] in _QUAL_TOKENS or toks[j][1] in _MARKER_TOKENS):
-            if toks[j][1] in _MARKER_TOKENS:
-                marked_after = True
-            j -= 1
-        if j < 0 or not _is_ident_tok(toks[j][1]):
+        is_fn_ptr = False
+        paren_depth = 0
+        while j >= 0:
+            t = toks[j][1]
+            if t in _QUAL_TOKENS or t in _MARKER_TOKENS:
+                if t in _MARKER_TOKENS:
+                    marked_after = True
+                j -= 1
+            elif t == "(":
+                paren_depth += 1
+                j -= 1
+            else:
+                break
+        if paren_depth > 0:
+            # Find the matching ')' for the outermost '(' before '*'; if followed by '(', it is a function pointer returning void.
+            depth = paren_depth
+            fwd = star_idx + 1
+            while fwd < n and depth > 0:
+                if toks[fwd][1] == "(":
+                    depth += 1
+                elif toks[fwd][1] == ")":
+                    depth -= 1
+                fwd += 1
+            if depth == 0 and fwd < n and toks[fwd][1] == "(":
+                is_fn_ptr = True
+        if is_fn_ptr or j < 0 or not _is_ident_tok(toks[j][1]):
             continue
 
-        # Match the qualified-name suffix ending at toks[j] (e.g. 'void', 'A::Element', '::A::Element').
-        # Never match a bare unqualified name when preceded by '::', and never glue arbitrary tokens before '::'.
-        matched_name = None
-        name_start = j
+        # Collect the full qualified name ending at toks[j], consuming a left identifier across '::' ONLY when
+        # Clang's AST declared it as a namespace/record scope (never gluing specifiers like 'constexpr' before '::A').
         end_line = toks[j][0]
-        if j == 0 or toks[j - 1][1] != "::":
-            if toks[j][1] in vset:
-                matched_name = toks[j][1]
-                name_start = j
-        else:
-            segs = [toks[j][1]]
-            cur = j - 1  # points at '::'
-            while cur >= 0 and toks[cur][1] == "::":
-                # Check globally-qualified form '::' + '::'.join(segs) first (e.g. 'constexpr ::A::Element *').
-                gname = "::" + "::".join(segs)
-                if gname in vset:
-                    matched_name = gname
-                    name_start = cur
-                    break
-                if cur - 1 >= 0 and _is_ident_tok(toks[cur - 1][1]):
-                    segs.insert(0, toks[cur - 1][1])
-                    qname = "::".join(segs)
-                    if qname in vset:
-                        matched_name = qname
-                        name_start = cur - 1
-                        # Include a leading '::' right before this qualified name if present.
-                        if cur - 2 >= 0 and toks[cur - 2][1] == "::":
-                            name_start = cur - 2
-                        break
-                    cur -= 2
-                else:
-                    break
-
-        if matched_name is None:
+        segs = [toks[j][1]]
+        cur = j - 1
+        has_leading_colons = False
+        while cur >= 0 and toks[cur][1] == "::":
+            if cur - 1 >= 0 and _is_ident_tok(toks[cur - 1][1]) and toks[cur - 1][1] in snames:
+                segs.insert(0, toks[cur - 1][1])
+                cur -= 2
+            else:
+                has_leading_colons = True
+                cur -= 1
+                break
+        name_start = cur + 1
+        full_name = ("::" if has_leading_colons else "") + "::".join(segs)
+        if full_name not in vset:
             continue
 
         # Check for IM_MEMORY / IM_CONTEXT immediately before the matched type (allowing cv-qualifiers between).
@@ -1031,7 +1036,7 @@ def _check_untyped_void_tokens(rel, toks, void_aliases=None):
             k -= 1
         if not (marked_before or marked_after):
             raise PartsError(
-                f"{rel}:{end_line}: unmarked untyped pointer '{matched_name} *' (mark with IM_MEMORY or IM_CONTEXT)"
+                f"{rel}:{end_line}: unmarked untyped pointer '{full_name} *' (mark with IM_MEMORY or IM_CONTEXT)"
             )
 
 
