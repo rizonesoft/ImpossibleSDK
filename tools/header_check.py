@@ -942,6 +942,8 @@ def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp)
     raw_ns_aliases = {}
     record_bases = {}
     using_directives = {}
+    using_shadows = {}
+    td_id_to_qt = {}
     scope_ranges = []
 
     def walk(node, scope=()):
@@ -961,6 +963,11 @@ def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp)
             nom = node.get("nominatedNamespace")
             if isinstance(nom, dict) and nom.get("id"):
                 using_directives.setdefault(scope, []).append(((line, col), nom["id"]))
+        if kind == "UsingShadowDecl" and name:
+            tgt = node.get("target")
+            if isinstance(tgt, dict) and tgt.get("id"):
+                # Map 'using A::Element;' into scope as an alias pointing at the target decl's ID (resolved after walk).
+                using_shadows.setdefault(scope + (name,), []).append(((line, col), tgt["id"]))
         if kind in ("TypedefDecl", "TypeAliasDecl"):
             tinfo = node.get("type") or {}
             # Use Clang's point-of-declaration desugaredQualType so later shadowing in the same scope never alters it.
@@ -969,6 +976,8 @@ def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp)
                 tkey = scope + (name,)
                 typedef_map.setdefault(tkey, []).append(((line, col), qt, scope))
                 typedef_positions[tkey] = ("<pp>", (line, col))
+                if nid:
+                    td_id_to_qt[nid] = (qt, scope)
         if kind in ("NamespaceDecl", "RecordDecl", "CXXRecordDecl") and name:
             child_scope = scope + (name,)
             if kind == "CXXRecordDecl":
@@ -990,6 +999,11 @@ def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp)
             walk(ch, child_scope)
 
     walk(ast_root)
+    for tkey, items in using_shadows.items():
+        for dpos, tid in items:
+            if tid in td_id_to_qt:
+                qt, tscope = td_id_to_qt[tid]
+                typedef_map.setdefault(tkey, []).append((dpos, qt, tscope))
     ns_aliases = {k: ns_id_to_scope[tid] for k, tid in raw_ns_aliases.items() if tid in ns_id_to_scope}
     resolved_using = {
         sc: [(dpos, ns_id_to_scope[tid]) for dpos, tid in items if tid in ns_id_to_scope]
@@ -999,7 +1013,7 @@ def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp)
 
 
 def _lookup_with_inheritance(leaf, scope, pos, visible_td, ns_aliases, record_bases, using_directives):
-    """Look up an unqualified alias in 'scope', walking enclosing scopes, base classes, and visible using-directives."""
+    """Look up an unqualified alias in 'scope', walking enclosing scopes, base classes, and transitive using-directives."""
     def search_bases(rec_scope, visited):
         if rec_scope in visited:
             return None
@@ -1019,6 +1033,20 @@ def _lookup_with_inheritance(leaf, scope, pos, visible_td, ns_aliases, record_ba
                 return hit
         return None
 
+    def search_using(ns_scope, visited):
+        if ns_scope in visited:
+            return None
+        visited.add(ns_scope)
+        val = visible_td.get(ns_scope + (leaf,))
+        if val is not None:
+            return val
+        for dpos, target_ns in using_directives.get(ns_scope, ()):
+            if dpos <= pos:
+                hit = search_using(target_ns, visited)
+                if hit is not None:
+                    return hit
+        return None
+
     for i in range(len(scope), -1, -1):
         cur = scope[:i]
         val = visible_td.get(cur + (leaf,))
@@ -1030,9 +1058,9 @@ def _lookup_with_inheritance(leaf, scope, pos, visible_td, ns_aliases, record_ba
                 return hit
         for dpos, target_ns in using_directives.get(cur, ()):
             if dpos <= pos:
-                val = visible_td.get(target_ns + (leaf,))
-                if val is not None:
-                    return val
+                hit = search_using(target_ns, set())
+                if hit is not None:
+                    return hit
     return None
 
 
