@@ -799,7 +799,7 @@ def check_public_window_header(root):
             if not re.search(r"\bstruct\s+im_window_state\s*\*\s*state\s*;", body):
                 raise PartsError(f"{rel}: im_window must declare opaque 'struct im_window_state *state;'")
             for forbidden in ("native", "cursor"):
-                if re.search(rf"\b{forbidden}\s*;", body):
+                if re.search(rf"\b{forbidden}\b", body):
                     raise PartsError(f"{rel}: im_window must not expose {forbidden!r} field")
 
 

@@ -48,18 +48,25 @@ static uint32_t win_now_ms(void *ctx) {
     return (uint32_t)ms;
 }
 
-static im_host_result win_set_cursor(void *ctx, im_cursor cursor) {
+HCURSOR im_win_cursor_for_kind(int kind) {
     LPCWSTR id = (LPCWSTR)IDC_ARROW;
-    switch (cursor) {
+    switch (kind) {
     case IM_CURSOR_ARROW: id = (LPCWSTR)IDC_ARROW; break;
     case IM_CURSOR_IBEAM: id = (LPCWSTR)IDC_IBEAM; break;
     case IM_CURSOR_HAND: id = (LPCWSTR)IDC_HAND; break;
     case IM_CURSOR_SIZE_WE: id = (LPCWSTR)IDC_SIZEWE; break;
     case IM_CURSOR_SIZE_NS: id = (LPCWSTR)IDC_SIZENS; break;
     case IM_CURSOR_WAIT: id = (LPCWSTR)IDC_WAIT; break;
-    default: return IM_HOST_INVALID;
+    default: return NULL;
     }
-    HCURSOR hcur = LoadCursorW(NULL, id);
+    return LoadCursorW(NULL, id);
+}
+
+static im_host_result win_set_cursor(void *ctx, im_cursor cursor) {
+    if (cursor < IM_CURSOR_ARROW || cursor > IM_CURSOR_WAIT) {
+        return IM_HOST_INVALID;
+    }
+    HCURSOR hcur = im_win_cursor_for_kind((int)cursor);
     if (!hcur) return IM_HOST_FAILED;
     if (ctx) {
         im_window *window = (im_window *)ctx;

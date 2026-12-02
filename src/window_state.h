@@ -6,3 +6,6 @@ typedef struct im_window_state {
     HWND native;
     HCURSOR cursor;
 } im_window_state;
+
+/* Shared private Windows resolver from portable im_cursor kind (ui/host.h) to HCURSOR. */
+HCURSOR im_win_cursor_for_kind(int kind);

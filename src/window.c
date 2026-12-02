@@ -6,20 +6,6 @@
 #define IM_CLASS L"ImpossibleSDK.Window"
 #define IM_MSG_FRAME_WAKE (WM_APP + 1)
 
-/* Maps portable im_cursor enum values (ui/host.h) to Windows standard cursors. */
-static HCURSOR resolve_cursor_kind(int kind) {
-    LPCWSTR id = (LPCWSTR)IDC_ARROW;
-    switch (kind) {
-    case 1: id = (LPCWSTR)IDC_IBEAM; break;
-    case 2: id = (LPCWSTR)IDC_HAND; break;
-    case 3: id = (LPCWSTR)IDC_SIZEWE; break;
-    case 4: id = (LPCWSTR)IDC_SIZENS; break;
-    case 5: id = (LPCWSTR)IDC_WAIT; break;
-    default: id = (LPCWSTR)IDC_ARROW; break;
-    }
-    return LoadCursorW(NULL, id);
-}
-
 static void fail(im_window *window) {
     window->failed = true;
     PostQuitMessage(1);
@@ -208,7 +194,7 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
     case WM_NCDESTROY:
         if (window->state) window->state->native = NULL;
         SetWindowLongPtrW(handle, GWLP_USERDATA, 0);
-        return 0;
+        return DefWindowProcW(handle, message, wide, longer);
     default: return DefWindowProcW(handle, message, wide, longer);
     }
 }
@@ -287,7 +273,7 @@ bool im_window_run(im_window *window, bool one_frame) {
     if (!heap) return false;
     im_window_state *st = (im_window_state *)HeapAlloc(heap, HEAP_ZERO_MEMORY, sizeof(*st));
     if (!st) return false;
-    st->cursor = resolve_cursor_kind(window->cursor_kind);
+    st->cursor = im_win_cursor_for_kind(window->cursor_kind);
     window->state = st;
     HWND handle = CreateWindowExW(0, IM_CLASS, window->title, WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                                   window->width, window->height, NULL, NULL, self, window);

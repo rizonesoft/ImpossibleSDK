@@ -770,12 +770,26 @@ class OpaqueWindowBoundary(unittest.TestCase):
             with self.assertRaises(check_parts.PartsError):
                 check_parts.check_public_window_header(make_inc("planted_native", bad_native))
 
+            bad_native_comma = orig_win_h.replace(
+                "void *user;",
+                "void *native, *user;",
+            )
+            with self.assertRaises(check_parts.PartsError):
+                check_parts.check_public_window_header(make_inc("planted_native_comma", bad_native_comma))
+
             bad_cursor = orig_win_h.replace(
                 "struct im_window_state *state;",
                 "struct im_window_state *state;\n    void *cursor;",
             )
             with self.assertRaises(check_parts.PartsError):
                 check_parts.check_public_window_header(make_inc("planted_cursor", bad_cursor))
+
+            bad_cursor_comma = orig_win_h.replace(
+                "void *user;",
+                "void *cursor, *user;",
+            )
+            with self.assertRaises(check_parts.PartsError):
+                check_parts.check_public_window_header(make_inc("planted_cursor_comma", bad_cursor_comma))
 
             bad_def = orig_win_h.replace(
                 "struct im_window_state;",
@@ -816,11 +830,14 @@ class OpaqueWindowBoundary(unittest.TestCase):
             r_op = _run_kill_tree([cc, "-std=c11", f"-I{ROOT / 'include'}", "-fsyntax-only", str(c_opaque)])
             self.assertNotEqual(r_op.returncode, 0, "sizeof(*w->state) must fail for opaque im_window_state")
 
-            # Compile C++23 caller and link against compiled C src/window.c to verify extern "C" linkage.
+            # Compile C++23 caller and link against compiled C src/window.c + src/host.c to verify extern "C" linkage.
             win_flags = ["-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A000002"]
             win_obj = tmp / "window.o"
+            host_obj = tmp / "host.o"
             r_w = _run_kill_tree([cc, "-std=c11", "-O2", *win_flags, f"-I{ROOT / 'include'}", "-c", str(ROOT / "src/window.c"), "-o", str(win_obj)])
             self.assertEqual(r_w.returncode, 0, r_w.stderr + r_w.stdout)
+            r_h = _run_kill_tree([cc, "-std=c11", "-O2", *win_flags, f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}", "-c", str(ROOT / "src/host.c"), "-o", str(host_obj)])
+            self.assertEqual(r_h.returncode, 0, r_h.stderr + r_h.stdout)
             cpp_ok = tmp / "consumer.cpp"
             cpp_ok.write_text(
                 '#include <impossible/window.h>\n'
@@ -832,7 +849,7 @@ class OpaqueWindowBoundary(unittest.TestCase):
                 encoding="utf-8",
             )
             cpp_exe = tmp / "consumer_cpp.exe"
-            r_cpp = _run_kill_tree([cxx, "-std=c++23", "-O2", f"-I{ROOT / 'include'}", str(cpp_ok), str(win_obj), "-lgdi32", "-luser32", "-o", str(cpp_exe)])
+            r_cpp = _run_kill_tree([cxx, "-std=c++23", "-O2", f"-I{ROOT / 'include'}", str(cpp_ok), str(win_obj), str(host_obj), "-lgdi32", "-luser32", "-o", str(cpp_exe)])
             self.assertEqual(r_cpp.returncode, 0, r_cpp.stderr + r_cpp.stdout)
             if _windows_host_available():
                 r_run = _run_kill_tree([str(cpp_exe)], timeout=30)
@@ -865,6 +882,11 @@ class OpaqueWindowBoundary(unittest.TestCase):
                 '    (void)c;\n'
                 '    ++*(int *)w->user;\n'
                 '}\n'
+                'static HHOOK g_cbt_hook = NULL;\n'
+                'static LRESULT CALLBACK deny_create_cbt(int code, WPARAM wp, LPARAM lp) {\n'
+                '    if (code == HCBT_CREATEWND) return 1;\n'
+                '    return CallNextHookEx(g_cbt_hook, code, wp, lp);\n'
+                '}\n'
                 'int main(void) {\n'
                 '    int frames = 0;\n'
                 '    im_window w = {.title = L"Leak1000", .width = 64, .height = 64, .user = &frames, .paint = paint};\n'
@@ -872,6 +894,21 @@ class OpaqueWindowBoundary(unittest.TestCase):
                 '    if (!im_window_run(&w, true) || w.state != NULL || frames != 1) return 10;\n'
                 '    HANDLE heap = GetProcessHeap();\n'
                 '    HANDLE proc = GetCurrentProcess();\n'
+                '    /* Exercise CreateWindowExW failure AFTER HeapAlloc via WH_CBT hook, verify no leak and retry. */\n'
+                '    size_t fail_before = count_busy_heap_blocks(heap);\n'
+                '    if (fail_before == (size_t)-1) return 13;\n'
+                '    g_cbt_hook = SetWindowsHookExW(WH_CBT, deny_create_cbt, NULL, GetCurrentThreadId());\n'
+                '    if (!g_cbt_hook) return 14;\n'
+                '    for (int i = 0; i < 100; i++) {\n'
+                '        if (im_window_run(&w, true)) { UnhookWindowsHookEx(g_cbt_hook); return 15; }\n'
+                '        if (w.state != NULL) { UnhookWindowsHookEx(g_cbt_hook); return 16; }\n'
+                '    }\n'
+                '    UnhookWindowsHookEx(g_cbt_hook);\n'
+                '    g_cbt_hook = NULL;\n'
+                '    size_t fail_after = count_busy_heap_blocks(heap);\n'
+                '    if (fail_after == (size_t)-1) return 17;\n'
+                '    if (fail_after > fail_before + 10) return 18;\n'
+                '    if (!im_window_run(&w, true) || w.state != NULL || frames != 2) return 19;\n'
                 '    size_t blocks_before = count_busy_heap_blocks(heap);\n'
                 '    DWORD gdi_before = GetGuiResources(proc, GR_GDIOBJECTS);\n'
                 '    DWORD user_before = GetGuiResources(proc, GR_USEROBJECTS);\n'
@@ -898,8 +935,8 @@ class OpaqueWindowBoundary(unittest.TestCase):
             exe = tmp / "reopen_leak_1000.exe"
             r_build = _run_kill_tree([
                 cc, "-std=c11", "-O2", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A000002",
-                f"-I{ROOT / 'include'}",
-                str(harness), str(ROOT / "src/window.c"),
+                f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}",
+                str(harness), str(ROOT / "src/window.c"), str(ROOT / "src/host.c"),
                 "-lgdi32", "-luser32", "-o", str(exe),
             ])
             self.assertEqual(r_build.returncode, 0, r_build.stderr + r_build.stdout)
