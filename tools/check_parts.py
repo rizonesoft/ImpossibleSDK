@@ -772,7 +772,8 @@ def check_parts(manifest_path):
 _C_TOKEN_RE = re.compile(
     r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_][A-Za-z0-9_]*|\*|[()\[\]{};,]'
 )
-_DEFINE_BODY_RE = re.compile(r"^(?:#|%:)\s*define\s+[A-Za-z_][A-Za-z0-9_]*(?:\([^)]*\))?\s+(.*)$")
+_DEFINE_FUNC_BODY_RE = re.compile(r"^(?:#|%:)\s*define\s+[A-Za-z_][A-Za-z0-9_]*\([^)]*\)\s*(.*)$")
+_DEFINE_OBJ_BODY_RE = re.compile(r"^(?:#|%:)\s*define\s+[A-Za-z_][A-Za-z0-9_]*\s+(.*)$")
 _QUAL_TOKENS = frozenset({"const", "volatile", "restrict", "_Atomic", "__restrict", "__restrict__"})
 _MARKER_TOKENS = frozenset({"IM_MEMORY", "IM_CONTEXT"})
 
@@ -795,56 +796,60 @@ def _exported_c_headers(root):
     return headers
 
 
-def _declaration_tokens(lines):
-    """Tokenize preprocessed logical lines (and #define replacement bodies) into [(lineno, token), ...], skipping literals."""
+def _tokenize_c_text(lineno, text):
+    """Tokenize C code text into [(lineno, token), ...], skipping string and character literals."""
     tokens = []
-    for lineno, line in lines:
-        s = line.lstrip()
-        if not s:
+    for m in _C_TOKEN_RE.finditer(text):
+        tok = m.group(0)
+        if tok[0] in ('"', "'"):
             continue
-        if s.startswith("#") or s.startswith("%:"):
-            dm = _DEFINE_BODY_RE.match(s)
-            if not dm:
-                continue
-            s = dm.group(1)
-        for m in _C_TOKEN_RE.finditer(s):
-            tok = m.group(0)
-            if tok[0] in ('"', "'"):
-                continue
-            tokens.append((lineno, tok))
+        tokens.append((lineno, tok))
     return tokens
 
 
+def _check_untyped_void_tokens(rel, toks):
+    """Reject any unmarked 'void ... *' in an isolated declaration or macro-body token stream."""
+    n = len(toks)
+    for i, (lineno, tok) in enumerate(toks):
+        if tok != "void":
+            continue
+        j = i + 1
+        marked_after = False
+        while j < n and (toks[j][1] in _QUAL_TOKENS or toks[j][1] in _MARKER_TOKENS):
+            if toks[j][1] in _MARKER_TOKENS:
+                marked_after = True
+            j += 1
+        if j >= n or toks[j][1] != "*":
+            continue
+        k = i - 1
+        marked_before = False
+        while k >= 0 and (toks[k][1] in _QUAL_TOKENS or toks[k][1] in _MARKER_TOKENS):
+            if toks[k][1] in _MARKER_TOKENS:
+                marked_before = True
+            k -= 1
+        if not (marked_before or marked_after):
+            raise PartsError(
+                f"{rel}:{lineno}: unmarked untyped pointer 'void *' (mark with IM_MEMORY or IM_CONTEXT)"
+            )
+
+
 def check_untyped_pointer_markers(root):
-    """Require every untyped void * in exported headers to carry IM_MEMORY or IM_CONTEXT across line/qualifier forms."""
+    """Require every untyped void * in exported headers (and isolated #define bodies) to carry IM_MEMORY or IM_CONTEXT."""
     root = Path(root).resolve()
     for p in _exported_c_headers(root):
         rel = p.relative_to(root).as_posix()
-        toks = _declaration_tokens(_logical_lines_for_file(p, rel))
-        n = len(toks)
-        for i, (lineno, tok) in enumerate(toks):
-            if tok != "void":
+        decl_toks = []
+        for lineno, line in _logical_lines_for_file(p, rel):
+            s = line.lstrip()
+            if not s:
                 continue
-            # Scan forward across qualifiers/markers to see whether this void is the target of a pointer (*).
-            j = i + 1
-            marked_after = False
-            while j < n and (toks[j][1] in _QUAL_TOKENS or toks[j][1] in _MARKER_TOKENS):
-                if toks[j][1] in _MARKER_TOKENS:
-                    marked_after = True
-                j += 1
-            if j >= n or toks[j][1] != "*":
+            if s.startswith("#") or s.startswith("%:"):
+                dm = _DEFINE_FUNC_BODY_RE.match(s) or _DEFINE_OBJ_BODY_RE.match(s)
+                if dm and dm.group(1):
+                    _check_untyped_void_tokens(rel, _tokenize_c_text(lineno, dm.group(1)))
                 continue
-            # Scan backward across qualifiers to see whether IM_MEMORY or IM_CONTEXT precedes void.
-            k = i - 1
-            marked_before = False
-            while k >= 0 and (toks[k][1] in _QUAL_TOKENS or toks[k][1] in _MARKER_TOKENS):
-                if toks[k][1] in _MARKER_TOKENS:
-                    marked_before = True
-                k -= 1
-            if not (marked_before or marked_after):
-                raise PartsError(
-                    f"{rel}:{lineno}: unmarked untyped pointer 'void *' (mark with IM_MEMORY or IM_CONTEXT)"
-                )
+            decl_toks.extend(_tokenize_c_text(lineno, s))
+        _check_untyped_void_tokens(rel, decl_toks)
 
 
 PUBLIC_HEADER_WINDOWS_TYPE_RE = re.compile(

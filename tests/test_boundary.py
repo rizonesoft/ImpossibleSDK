@@ -1031,11 +1031,13 @@ class UntypedPointerMarkers(unittest.TestCase):
 
             # 3. Qualifier-after-void (void const *), wrapped (void\n*), and nested ui/detail/*.h are rejected;
             #    wrapped marked (IM_CONTEXT\nvoid *) and string literal ("void *") are accepted.
-            for label, rel, body in (
-                ("void_const_star", "parts/png/png.h", "void const *im_probe(void);\n"),
-                ("void_newline_star", "parts/png/png.h", "void\n*im_probe(void);\n"),
-                ("macro_unmarked_void_ptr", "parts/png/png.h", "#define IM_DECLARE_CONTEXT(name) void *name\n"),
-                ("ui_nested_subhdr", "ui/detail/alloc.h", "void *im_nested(void);\n"),
+            for label, rel, body, exp_line in (
+                ("void_const_star", "parts/png/png.h", "void const *im_probe(void);\n", 1),
+                ("void_newline_star", "parts/png/png.h", "void\n*im_probe(void);\n", 1),
+                ("macro_unmarked_void_ptr", "parts/png/png.h", "#define IM_DECLARE_CONTEXT(name) void *name\n", 1),
+                ("macro_no_space_after_paren", "parts/png/png.h", "#define DECL(n)void *n\n", 1),
+                ("macro_marker_no_bleed", "parts/png/png.h", "#define CTX IM_CONTEXT\nvoid *opaque;\n", 2),
+                ("ui_nested_subhdr", "ui/detail/alloc.h", "void *im_nested(void);\n", 1),
             ):
                 case_dir = tmp / label
                 p = case_dir / rel
@@ -1043,7 +1045,7 @@ class UntypedPointerMarkers(unittest.TestCase):
                 p.write_text(body, encoding="utf-8")
                 with self.assertRaises(check_parts.PartsError, msg=f"{label} should fail") as c2:
                     check_parts.check_untyped_pointer_markers(case_dir)
-                self.assertIn(f"{rel}:1:", str(c2.exception))
+                self.assertIn(f"{rel}:{exp_line}:", str(c2.exception))
 
             ok_dir = tmp / "valid_multiline_and_literal"
             (ok_dir / "ui/detail").mkdir(parents=True)
