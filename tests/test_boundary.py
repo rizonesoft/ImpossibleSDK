@@ -861,22 +861,55 @@ class OpaqueWindowBoundary(unittest.TestCase):
         cc = str(_pinned_cc())
         with tempfile.TemporaryDirectory() as tmp_str:
             tmp = Path(tmp_str)
+            # Compile src/window.c with exact allocation wrappers so every SDK HeapAlloc/HeapFree/VirtualAlloc/VirtualFree
+            # is counted with zero tolerance (unaffected by Windows internal process-heap noise).
+            wrap_hdr = tmp / "alloc_wrap.h"
+            wrap_hdr.write_text(
+                '#include <windows.h>\n'
+                'LPVOID test_sdk_heap_alloc(HANDLE h, DWORD f, SIZE_T sz);\n'
+                'BOOL test_sdk_heap_free(HANDLE h, DWORD f, LPVOID p);\n'
+                'LPVOID test_sdk_virt_alloc(LPVOID a, SIZE_T sz, DWORD t, DWORD p);\n'
+                'BOOL test_sdk_virt_free(LPVOID a, SIZE_T sz, DWORD t);\n'
+                '#define HeapAlloc test_sdk_heap_alloc\n'
+                '#define HeapFree test_sdk_heap_free\n'
+                '#define VirtualAlloc test_sdk_virt_alloc\n'
+                '#define VirtualFree test_sdk_virt_free\n',
+                encoding="utf-8",
+            )
+            win_obj = tmp / "window_wrapped.o"
+            r_w = _run_kill_tree([
+                cc, "-std=c11", "-O2", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A000002",
+                f"-I{ROOT / 'include'}", "-include", str(wrap_hdr),
+                "-c", str(ROOT / "src/window.c"), "-o", str(win_obj),
+            ])
+            self.assertEqual(r_w.returncode, 0, r_w.stderr + r_w.stdout)
+
             harness = tmp / "reopen_leak_1000.c"
             harness.write_text(
                 '#include <impossible/window.h>\n'
                 '#include <windows.h>\n'
                 '#include <stdio.h>\n'
-                'static size_t count_busy_heap_blocks(HANDLE heap) {\n'
-                '    if (!HeapLock(heap)) return (size_t)-1;\n'
-                '    PROCESS_HEAP_ENTRY e;\n'
-                '    e.lpData = NULL;\n'
-                '    size_t count = 0;\n'
-                '    while (HeapWalk(heap, &e)) {\n'
-                '        if (e.wFlags & PROCESS_HEAP_ENTRY_BUSY) count++;\n'
-                '    }\n'
-                '    DWORD err = GetLastError();\n'
-                '    HeapUnlock(heap);\n'
-                '    return (err == ERROR_NO_MORE_ITEMS) ? count : (size_t)-1;\n'
+                'static long long g_heap_allocs = 0, g_heap_frees = 0, g_heap_live = 0;\n'
+                'static long long g_virt_allocs = 0, g_virt_frees = 0, g_virt_live = 0;\n'
+                'LPVOID test_sdk_heap_alloc(HANDLE h, DWORD f, SIZE_T sz) {\n'
+                '    LPVOID p = HeapAlloc(h, f, sz);\n'
+                '    if (p) { g_heap_allocs++; g_heap_live++; }\n'
+                '    return p;\n'
+                '}\n'
+                'BOOL test_sdk_heap_free(HANDLE h, DWORD f, LPVOID p) {\n'
+                '    BOOL ok = HeapFree(h, f, p);\n'
+                '    if (p && ok) { g_heap_frees++; g_heap_live--; }\n'
+                '    return ok;\n'
+                '}\n'
+                'LPVOID test_sdk_virt_alloc(LPVOID a, SIZE_T sz, DWORD t, DWORD p) {\n'
+                '    LPVOID ptr = VirtualAlloc(a, sz, t, p);\n'
+                '    if (ptr) { g_virt_allocs++; g_virt_live++; }\n'
+                '    return ptr;\n'
+                '}\n'
+                'BOOL test_sdk_virt_free(LPVOID a, SIZE_T sz, DWORD t) {\n'
+                '    BOOL ok = VirtualFree(a, sz, t);\n'
+                '    if (a && ok) { g_virt_frees++; g_virt_live--; }\n'
+                '    return ok;\n'
                 '}\n'
                 'static void paint(im_window *w, im_canvas *c) {\n'
                 '    (void)c;\n'
@@ -892,42 +925,38 @@ class OpaqueWindowBoundary(unittest.TestCase):
                 '    im_window w = {.title = L"Leak1000", .width = 64, .height = 64, .user = &frames, .paint = paint};\n'
                 '    /* Warmup: settle window class registration and one-time system caches. */\n'
                 '    if (!im_window_run(&w, true) || w.state != NULL || frames != 1) return 10;\n'
-                '    HANDLE heap = GetProcessHeap();\n'
+                '    if (g_heap_live != 0 || g_virt_live != 0) return 11;\n'
                 '    HANDLE proc = GetCurrentProcess();\n'
-                '    /* Exercise CreateWindowExW failure AFTER HeapAlloc via WH_CBT hook, verify no leak and retry. */\n'
-                '    size_t fail_before = count_busy_heap_blocks(heap);\n'
-                '    if (fail_before == (size_t)-1) return 13;\n'
+                '    /* Exercise CreateWindowExW failure AFTER HeapAlloc via WH_CBT hook: exact 0 live allocs and retry. */\n'
+                '    long long allocs_before_fail = g_heap_allocs;\n'
                 '    g_cbt_hook = SetWindowsHookExW(WH_CBT, deny_create_cbt, NULL, GetCurrentThreadId());\n'
                 '    if (!g_cbt_hook) return 14;\n'
                 '    for (int i = 0; i < 100; i++) {\n'
                 '        if (im_window_run(&w, true)) { UnhookWindowsHookEx(g_cbt_hook); return 15; }\n'
-                '        if (w.state != NULL) { UnhookWindowsHookEx(g_cbt_hook); return 16; }\n'
+                '        if (w.state != NULL || g_heap_live != 0 || g_virt_live != 0) { UnhookWindowsHookEx(g_cbt_hook); return 16; }\n'
                 '    }\n'
                 '    UnhookWindowsHookEx(g_cbt_hook);\n'
                 '    g_cbt_hook = NULL;\n'
-                '    size_t fail_after = count_busy_heap_blocks(heap);\n'
-                '    if (fail_after == (size_t)-1) return 17;\n'
-                '    if (fail_after > fail_before + 10) return 18;\n'
-                '    if (!im_window_run(&w, true) || w.state != NULL || frames != 2) return 19;\n'
-                '    size_t blocks_before = count_busy_heap_blocks(heap);\n'
+                '    if (g_heap_allocs - allocs_before_fail != 100 || g_heap_live != 0 || g_virt_live != 0) return 18;\n'
+                '    if (!im_window_run(&w, true) || w.state != NULL || frames != 2 || g_heap_live != 0 || g_virt_live != 0) return 19;\n'
+                '    /* 1,000 open/paint/close cycles: exact 0 live SDK heap/virtual allocs and exact 0 GDI/USER handle delta. */\n'
+                '    long long allocs_before = g_heap_allocs;\n'
                 '    DWORD gdi_before = GetGuiResources(proc, GR_GDIOBJECTS);\n'
                 '    DWORD user_before = GetGuiResources(proc, GR_USEROBJECTS);\n'
-                '    if (blocks_before == (size_t)-1) return 11;\n'
                 '    for (int i = 0; i < 1000; i++) {\n'
                 '        int prev = frames;\n'
                 '        if (!im_window_run(&w, true)) { printf("run fail at %d\\n", i); return 20; }\n'
                 '        if (w.state != NULL) { printf("non-null state at %d\\n", i); return 21; }\n'
                 '        if (frames <= prev) { printf("no paint at %d\\n", i); return 22; }\n'
+                '        if (g_heap_live != 0 || g_virt_live != 0) { printf("live alloc at %d: heap=%lld virt=%lld\\n", i, g_heap_live, g_virt_live); return 23; }\n'
                 '    }\n'
-                '    size_t blocks_after = count_busy_heap_blocks(heap);\n'
                 '    DWORD gdi_after = GetGuiResources(proc, GR_GDIOBJECTS);\n'
                 '    DWORD user_after = GetGuiResources(proc, GR_USEROBJECTS);\n'
-                '    if (blocks_after == (size_t)-1) return 12;\n'
-                '    size_t block_delta = blocks_after > blocks_before ? blocks_after - blocks_before : 0;\n'
-                '    printf("blocks_delta=%zu gdi=%lu->%lu user=%lu->%lu\\n", block_delta, (unsigned long)gdi_before, (unsigned long)gdi_after, (unsigned long)user_before, (unsigned long)user_after);\n'
-                '    if (block_delta >= 50) return 30;\n'
-                '    if (gdi_after > gdi_before + 4) return 31;\n'
-                '    if (user_after > user_before + 4) return 32;\n'
+                '    printf("cycles_allocs=%lld heap_live=%lld virt_live=%lld gdi=%lu->%lu user=%lu->%lu\\n", g_heap_allocs - allocs_before, g_heap_live, g_virt_live, (unsigned long)gdi_before, (unsigned long)gdi_after, (unsigned long)user_before, (unsigned long)user_after);\n'
+                '    if (g_heap_allocs - allocs_before != 1000) return 29;\n'
+                '    if (g_heap_live != 0 || g_virt_live != 0) return 30;\n'
+                '    if (gdi_after != gdi_before) return 31;\n'
+                '    if (user_after != user_before) return 32;\n'
                 '    return 0;\n'
                 '}\n',
                 encoding="utf-8",
@@ -936,7 +965,7 @@ class OpaqueWindowBoundary(unittest.TestCase):
             r_build = _run_kill_tree([
                 cc, "-std=c11", "-O2", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A000002",
                 f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}",
-                str(harness), str(ROOT / "src/window.c"), str(ROOT / "src/host.c"),
+                str(harness), str(win_obj), str(ROOT / "src/host.c"),
                 "-lgdi32", "-luser32", "-o", str(exe),
             ])
             self.assertEqual(r_build.returncode, 0, r_build.stderr + r_build.stdout)
