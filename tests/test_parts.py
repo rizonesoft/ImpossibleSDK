@@ -4719,6 +4719,8 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "extern \"C\" { int im_a(int count); int im_b(int count); }\n"
                 "#define IM_PAIR int im_m1(int count); int im_m2(int count);\n"
                 "IM_PAIR\n"
+                "#define IM_OVERLOADS int im_rd(int count); int im_rd(long count);\n"
+                "IM_OVERLOADS\n"
                 "#define IM_TWO_SA static_assert(sizeof(int) >= 4); static_assert(sizeof(int) >= 4);\n"
                 "IM_TWO_SA\n"
                 "template<class T> T im_tpl_id(T x);\n"
@@ -4741,11 +4743,15 @@ class ExportedHeaderCheck(unittest.TestCase):
             self.assertTrue(any(d.startswith("ParmVarDecl:im_b::count@5:") for d in enames), enames)
             self.assertTrue(any(d.startswith("ParmVarDecl:im_m1::count@7:") for d in enames), enames)
             self.assertTrue(any(d.startswith("ParmVarDecl:im_m2::count@7:") for d in enames), enames)
-            two_sa = [d for d in enames if d.startswith("StaticAssertDecl:<unnamed>@9:")]
-            self.assertEqual(len(two_sa), 2, f"expected 2 distinct macro-expanded static_asserts on line 9, got {two_sa}")
+            rd_fns = [d for d in enames if d.startswith("FunctionDecl:im_rd@9:")]
+            self.assertEqual(len(rd_fns), 2, f"expected 2 macro-expanded overloads on line 9, got {rd_fns}")
+            rd_params = [d for d in enames if d.startswith("ParmVarDecl:im_rd::count@9:")]
+            self.assertEqual(len(rd_params), 2, f"expected 2 macro-expanded overload params on line 9, got {rd_params}")
+            two_sa = [d for d in enames if d.startswith("StaticAssertDecl:<unnamed>@11:")]
+            self.assertEqual(len(two_sa), 2, f"expected 2 distinct macro-expanded static_asserts on line 11, got {two_sa}")
             tpl_specs = [d for d in enames if d.startswith("FunctionDecl:im_tpl_id@") and ":int (int)" in d]
-            self.assertEqual(len(tpl_specs), 1, f"expected explicit specialization once at line 11, got {tpl_specs}")
-            self.assertTrue(tpl_specs[0].startswith("FunctionDecl:im_tpl_id@11:"), tpl_specs)
+            self.assertEqual(len(tpl_specs), 1, f"expected explicit specialization once at line 13, got {tpl_specs}")
+            self.assertTrue(tpl_specs[0].startswith("FunctionDecl:im_tpl_id@13:"), tpl_specs)
 
             # 3-merge. Cross-language C/C++ merge counts shared struct/function declarations once (e.g. parts/png/png.h im_png_alloc).
             png_p, png_dirs, _ = next(i for i in header_check.check_parts.exported_headers(ROOT) if i[0].name == "png.h")

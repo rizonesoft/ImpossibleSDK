@@ -1539,10 +1539,13 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h/.inc/.inl headers.
     #    For .inc/.inl, a C-only parse error falls back to the C++23 pass so valid C++ inline templates are accepted,
     #    while any C-valid .inc/.inl still receives full C AST, macro, and expression checks.
+    #    Cross-language merge uses multiset subtraction against C-pass keys so within-pass entries (including
+    #    macro-expanded C++ overloads at identical line:col) are never suppressed.
     suf = hp.suffix.lower()
     is_c_header = suf == ".h"
     is_dual_inc = suf in (".inc", ".inl")
     c_parsed = False
+    c_key_counts = {}
     if is_c_header or is_dual_inc:
         try:
             ast_c = _run_clang_ast(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, rel)
@@ -1555,9 +1558,8 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
             total_decls += cnt
             for dn in names:
                 mk = _merge_decl_key(dn)
-                if mk not in seen_names:
-                    seen_names.add(mk)
-                    all_decl_names.append(dn)
+                c_key_counts[mk] = c_key_counts.get(mk, 0) + 1
+                all_decl_names.append(dn)
 
     # 3. C++23 AST check for shared .h, .hpp, .hh, .hxx, .inl, .inc, and extensionless headers.
     if check_cxx or not is_c_header:
@@ -1566,9 +1568,10 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
         total_decls += cnt
         for dn in names:
             mk = _merge_decl_key(dn)
-            if mk not in seen_names:
-                seen_names.add(mk)
-                all_decl_names.append(dn)
+            if c_key_counts.get(mk, 0) > 0:
+                c_key_counts[mk] -= 1
+                continue
+            all_decl_names.append(dn)
 
     # 4. Active macro-expansion check + Clang-folded expression operand check (sizeof/alignof/[...]).
     if c_parsed:
