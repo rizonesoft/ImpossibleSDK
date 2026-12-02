@@ -651,6 +651,8 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         if kind in _FUNC_DECL_KINDS:
             fn_tag = f"<fn:{name or '<unnamed>'}:{node.get('id') or line}>"
             fn_idx_by_tag[fn_tag] = idx
+            pub_scope = tuple(pub_parts)
+            exp_fn_qt = _expand_type_aliases(qt, typedef_map, pub_scope, ns_aliases=ns_aliases) if qt else ""
             param_decls = tuple(
                 (
                     ((c.get("type") or {}).get("desugaredQualType") or (c.get("type") or {}).get("qualType", "")),
@@ -659,9 +661,14 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 for c in (node.get("inner") or ())
                 if isinstance(c, dict) and c.get("kind") == "ParmVarDecl"
             )
-            sig_info = (param_decls, bool(node.get("variadic")), qt)
+            exp_param_types = tuple(
+                _expand_type_aliases(pt, typedef_map, pub_scope, ns_aliases=ns_aliases) if pt else ""
+                for pt, _pn in param_decls
+            )
+            sig_info = (param_decls, bool(node.get("variadic")), qt, exp_fn_qt, exp_param_types)
         elif kind == "ParmVarDecl":
-            sig_info = desug_qt
+            pub_scope = tuple(s for s in scope if not s.startswith("<"))
+            sig_info = _expand_type_aliases(desug_qt, typedef_map, pub_scope, ns_aliases=ns_aliases) if desug_qt else ""
             if parent_fn_tag is not None:
                 parent_fn_idx = fn_idx_by_tag.get(parent_fn_tag)
         else:
@@ -1631,19 +1638,19 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
             return re.sub(r"\s+", " ", s).strip()
 
         if isinstance(sig_info, tuple):
-            param_decls, is_variadic, raw_fn_qt = sig_info
+            param_decls, is_variadic, raw_fn_qt, exp_fn_qt, exp_param_types = sig_info
             _ret_type, cv_ref = _extract_fn_ret_and_qual(raw_fn_qt)
-            whole_exact = _canon_param(_strip_exception_specs(raw_fn_qt, top_level_only=True), strip_nested_noexcept=False)
-            whole_relaxed = _canon_param(_strip_exception_specs(raw_fn_qt, top_level_only=True), strip_nested_noexcept=True)
+            whole_exact = _canon_param(_strip_exception_specs(exp_fn_qt or raw_fn_qt, top_level_only=True), strip_nested_noexcept=False)
+            whole_relaxed = _canon_param(_strip_exception_specs(exp_fn_qt or raw_fn_qt, top_level_only=True), strip_nested_noexcept=True)
             exact_sig = (
                 whole_exact,
-                tuple(_canon_param(pt, strip_nested_noexcept=False) for pt, _pn in param_decls),
+                tuple(_canon_param(pt, strip_nested_noexcept=False) for pt in exp_param_types),
                 is_variadic,
                 cv_ref,
             )
             relaxed_sig = (
                 whole_relaxed,
-                tuple(_canon_param(pt, strip_nested_noexcept=True) for pt, _pn in param_decls),
+                tuple(_canon_param(pt, strip_nested_noexcept=True) for pt in exp_param_types),
                 is_variadic,
                 cv_ref,
             )
@@ -1826,7 +1833,7 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
                     canon_kind, qname, loc_tag, sig_info, _so, _eo, _pfn = meta
                     if not isinstance(sig_info, tuple):
                         return None
-                    param_decls, is_variadic, raw_fn_qt = sig_info
+                    param_decls, is_variadic, raw_fn_qt, _exp_fn_qt, _exp_pts = sig_info
                     _ret_type, cv_ref = _extract_fn_ret_and_qual(raw_fn_qt)
                     ps = _format_proto_params(param_decls, is_variadic, raw_fn_qt)
                     enc = mmap.get(ps)
