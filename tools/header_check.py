@@ -1070,7 +1070,10 @@ def _collect_cxx_sizeof_alignof_edits(clean_lines, pp_line_to_orig):
             op_ppline, _ = pos_to_ppline_col(m.end() + (len(operand) - len(stripped)))
             orig_loc = pp_line_to_orig.get(op_ppline, pp_line_to_orig[pp_ln])
             end_pos = pos_to_ppline_col(i - 1)
-            edits.append((probe_id, m.start(), i, f"{fn}<{operand}, {probe_id}>()", orig_loc, (pp_ln, start_col), end_pos))
+            # Only exempt a Clang-verified operand from fallback scanning when it contains no nested expression
+            # (e.g. decltype(...) or *_cast<...>) that could hide an inner unmarked void * inside a bool/int result.
+            has_nested_expr = bool(re.search(r"\b(?:decltype|static_cast|reinterpret_cast|const_cast|dynamic_cast|sizeof|alignof)\b", operand))
+            edits.append((probe_id, m.start(), i, f"{fn}<{operand}, {probe_id}>()", orig_loc, (pp_ln, start_col), end_pos, has_nested_expr))
             probe_id += 1
         pos = i
     return full, edits
@@ -1082,7 +1085,7 @@ def _build_cxx_probe_source(full, edits):
         "template<class _ImT, unsigned long long _ImId> consteval unsigned long long __im_al() { return alignof(_ImT); }\n",
     ]
     last = 0
-    for _, s, e, rep, _, _, _ in edits:
+    for _, s, e, rep, _, _, _, _ in edits:
         parts.append(full[last:s])
         parts.append(rep)
         last = e
@@ -1124,10 +1127,10 @@ def _validate_cxx_template_ast(ast_root, probe_meta, win_names):
 
 
 def _check_cxx_sizeof_via_clang_template(compiler, std_flag, extra_flags, clean_lines, pp_line_to_orig, win_names):
-    """Resolve every C++23 sizeof/alignof(<type *>) operand via Clang template instantiation; return verified pp_lines."""
+    """Resolve C++23 sizeof/alignof(<type *>) operands via Clang template instantiation; return verified (begin_pos, end_pos) spans."""
     full, edits = _collect_cxx_sizeof_alignof_edits(clean_lines, pp_line_to_orig)
     if not edits:
-        return set()
+        return []
     cmd = [
         str(compiler),
         std_flag,
@@ -1141,24 +1144,24 @@ def _check_cxx_sizeof_via_clang_template(compiler, std_flag, extra_flags, clean_
         "-x", "c++",
         "-",
     ]
-    probe_meta = {pid: orig_loc for pid, _, _, _, orig_loc, _, _ in edits}
+    probe_meta = {pid: orig_loc for pid, _, _, _, orig_loc, _, _, _ in edits}
     verified_spans = []
     # Try all probes in one Clang call first; if an expression operand (e.g. sizeof(a * b)) rejects the batch,
     # isolate each probe individually so one expression operand never disables checking any other sizeof(T *).
     res = subprocess.run(cmd, input=_build_cxx_probe_source(full, edits), text=True, encoding="utf-8", errors="replace", capture_output=True)
     if res.returncode == 0:
         ok_ids = _validate_cxx_template_ast(json.loads(res.stdout), probe_meta, win_names)
-        for pid, _, _, _, _, b_pos, e_pos in edits:
-            if pid in ok_ids:
+        for pid, _, _, _, _, b_pos, e_pos, has_nested_expr in edits:
+            if pid in ok_ids and not has_nested_expr:
                 verified_spans.append((b_pos, e_pos))
         return verified_spans
     for item in edits:
-        pid, _, _, _, orig_loc, b_pos, e_pos = item
+        pid, _, _, _, orig_loc, b_pos, e_pos, has_nested_expr = item
         r_one = subprocess.run(cmd, input=_build_cxx_probe_source(full, [item]), text=True, encoding="utf-8", errors="replace", capture_output=True)
         if r_one.returncode != 0:
             continue
         ok_ids = _validate_cxx_template_ast(json.loads(r_one.stdout), {pid: orig_loc}, win_names)
-        if pid in ok_ids:
+        if pid in ok_ids and not has_nested_expr:
             verified_spans.append((b_pos, e_pos))
     return verified_spans
 
