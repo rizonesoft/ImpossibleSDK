@@ -300,17 +300,22 @@ def _find_unmarked_void_ptr(type_str):
             j += 1
         if j >= n or toks[j] != "*":
             continue
-        # If '(' appeared before '*', distinguish function pointer 'void (*)(...)' / 'void ((*)(...))' from 'void (*)'.
+        # If '(' appeared before '*', distinguish function pointer ('void (*)(int)', 'void ((*)(int))',
+        # 'void ((*))(int)') from parenthesized data pointer ('void (*)', 'void ((*))').
         if paren_depth > 0:
-            depth = 1
+            open_cnt = paren_depth
             fwd = j + 1
-            while fwd < n and depth > 0:
+            is_fn_ptr = False
+            while fwd < n and open_cnt > 0:
                 if toks[fwd] == "(":
-                    depth += 1
+                    open_cnt += 1
                 elif toks[fwd] == ")":
-                    depth -= 1
+                    open_cnt -= 1
+                    if fwd + 1 < n and toks[fwd + 1] == "(":
+                        is_fn_ptr = True
+                        break
                 fwd += 1
-            if depth == 0 and fwd < n and toks[fwd] == "(":
+            if is_fn_ptr:
                 continue
         k = i - 1
         while k >= 0 and (toks[k] in _QUAL_WORDS or _MARKER_ATTR_RE.fullmatch(toks[k])):
@@ -402,7 +407,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         kind = node.get("kind", "")
         nid = node.get("id")
         name = node.get("name") or ""
-        if kind == "NamespaceDecl" and nid and name:
+        if kind in ("NamespaceDecl", "NamespaceAliasDecl") and nid and name:
             ns_id_to_scope[nid] = scope + (name,)
         if kind == "NamespaceAliasDecl" and name:
             aliased = node.get("aliasedNamespace")
@@ -450,7 +455,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     ns_aliases = {k: ns_id_to_scope[tid] for k, tid in raw_ns_aliases.items() if tid in ns_id_to_scope}
     eff_win_names = win_names | ast_win_names
 
-    def check_referenced_win_ids(node, rel, line, decl_name):
+    def check_referenced_win_ids(node, rel, line, decl_name, scope):
         if not isinstance(node, dict):
             return
         for key in ("decl", "ownedTagDecl"):
@@ -459,9 +464,15 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                 raise HeaderCheckError(
                     f"{rel}:{line}: declaration {decl_name!r} uses Windows-header type {ref.get('name', '?')!r}"
                 )
+        # Also validate type arguments embedded in declaration expressions such as 'sizeof(void *)' or casts.
+        nkind = node.get("kind", "")
+        if nkind == "UnaryExprOrTypeTraitExpr" and isinstance(node.get("argType"), dict):
+            check_type_info(node["argType"], rel, line, decl_name, scope)
+        elif nkind in ("CStyleCastExpr", "CXXStaticCastExpr", "CXXReinterpretCastExpr") and isinstance(node.get("type"), dict):
+            check_type_info(node["type"], rel, line, decl_name, scope)
         for child in node.get("inner", ()):
             if isinstance(child, dict) and child.get("kind") not in _DECL_KINDS:
-                check_referenced_win_ids(child, rel, line, decl_name)
+                check_referenced_win_ids(child, rel, line, decl_name, scope)
 
     def check_type_info(tinfo, rel, line, decl_name, scope):
         raw_qt = tinfo.get("qualType", "")
@@ -518,7 +529,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
 
         tinfo = node.get("type") or {}
         check_type_info(tinfo, rel, line, name, scope)
-        check_referenced_win_ids(node, rel, line, name)
+        check_referenced_win_ids(node, rel, line, name, scope)
 
     # Collect all typedef/using aliases whose Clang-expanded type is 'void' and all declared namespace/record scope names.
     void_aliases = {"void"}
@@ -653,6 +664,45 @@ def _collect_active_macros_via_clang_dd(compiler, lang, std_flag, extra_flags, h
     return macros
 
 
+def _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names):
+    """Check type operands inside sizeof(...)/alignof(...)/[...] that Clang folds away from FieldDecl ASTs."""
+    n = len(toks)
+    i = 0
+    while i < n:
+        _, tok = toks[i]
+        if tok in ("sizeof", "alignof", "_Alignof") and i + 1 < n and toks[i + 1][1] == "(":
+            depth = 1
+            j = i + 2
+            while j < n and depth > 0:
+                if toks[j][1] == "(":
+                    depth += 1
+                elif toks[j][1] == ")":
+                    depth -= 1
+                j += 1
+            try:
+                check_parts._check_untyped_void_tokens(hrel, toks[i + 2 : j - 1], void_aliases, scope_names)
+            except check_parts.PartsError as err:
+                raise HeaderCheckError(str(err)) from err
+            i = j
+            continue
+        if tok == "[":
+            depth = 1
+            j = i + 1
+            while j < n and depth > 0:
+                if toks[j][1] == "[":
+                    depth += 1
+                elif toks[j][1] == "]":
+                    depth -= 1
+                j += 1
+            try:
+                check_parts._check_untyped_void_tokens(hrel, toks[i + 1 : j - 1], void_aliases, scope_names)
+            except check_parts.PartsError as err:
+                raise HeaderCheckError(str(err)) from err
+            i = j
+            continue
+        i += 1
+
+
 def _probe_macro_in_clang_ast(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, mingw_dirs, win_names, inv, hrel, lineno):
     """Try parsing a macro invocation as a C/C++ declaration or type in Clang's own AST; return True if Clang parsed it."""
     inc_line = f'#include "{hp.resolve().as_posix()}"\n'
@@ -756,6 +806,8 @@ def _check_macros_via_clang_pp(compiler, lang, std_flag, extra_flags, hp, inc_di
         if _probe_macro_in_clang_ast(
             compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, mingw_dirs, win_names, invs[idx], hrel, lineno
         ):
+            # Also check type operands inside sizeof(...)/alignof(...)/[...] that Clang constant-folds in FieldDecl.
+            _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names)
             continue
         # Fallback for non-declaration expression fragments (e.g. casts).
         try:

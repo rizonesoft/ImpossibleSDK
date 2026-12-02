@@ -4702,6 +4702,7 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "#include <impossible/base.h>\n"
                 "#define IM_OK_FN_PTR(cb) void (*cb)(int)\n"
                 "#define IM_OK_WRAPPED_CB(cb) void ((*cb)(int))\n"
+                "#define IM_OK_PAREN_CB(cb) void ((*cb))(int)\n"
                 "#ifdef __cplusplus\n"
                 "namespace A { using Element = void; }\n"
                 "namespace B { using Element = int; namespace A { using Element = int; } }\n"
@@ -4774,6 +4775,8 @@ class ExportedHeaderCheck(unittest.TestCase):
                 ("macro_parenthesized_void_ptr", "#include <impossible/base.h>\n#define IM_FIELD(p) void (*p)\n", "include/impossible/edge.h:2:"),
                 ("macro_second_declarator_void_ptr", "#include <impossible/base.h>\n#define IM_FIELDS(cb, ctx) void (*cb)(int), *ctx\n", "include/impossible/edge.h:2:"),
                 ("macro_namespace_alias_void_ptr", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\nnamespace Alias = A;\n#define IM_CONTEXT_TYPE Alias::Element *\n#endif\n", "include/impossible/edge.h:5:"),
+                ("macro_chained_ns_alias_void_ptr", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\nnamespace B = A;\nnamespace C = B;\n#define IM_CHAIN_FIELD C::Element *ctx\n#endif\n", "include/impossible/edge.h:6:"),
+                ("macro_sizeof_void_ptr_bound", "#include <impossible/base.h>\n#define IM_BOUND_FIELD(n) int n[sizeof(void *)]\n", "include/impossible/edge.h:2:"),
                 ("angle_include_shadowed_by_src", "#include <winerror.h>\nint im_ok(void);\n", "include/impossible/edge.h:1:"),
                 ("raw_noderef_attr", "#include <impossible/base.h>\n__attribute__((noderef)) void *im_raw1(void);\n", "include/impossible/edge.h:2:"),
                 ("raw_addrspace_attr", "#include <impossible/base.h>\n__attribute__((address_space(101))) void *im_raw2(void);\n", "include/impossible/edge.h:2:"),
