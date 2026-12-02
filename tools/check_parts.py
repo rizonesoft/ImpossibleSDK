@@ -53,19 +53,28 @@ _C11_TRIGRAPHS = {
 }
 
 
-def _match_raw_string_text(text, i):
-    """If unspliced C++ text[i:] begins a raw string literal (R\"delim(...), u8R\"..., etc.), return (content_start, closing_seq)."""
+def _match_raw_string_text(text, i, phys):
+    """If C++ text[i:] begins a raw string literal (allowing phase-2 splicing through the opening '\"'),
+    return (content_start, closing_seq, phys_at_content_start)."""
     n = len(text)
     if i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_"):
         return None
-    p = i
-    if p + 1 < n and text[p] == "u" and text[p + 1] == "8":
-        p += 2
-    elif p < n and text[p] in ("u", "U", "L"):
-        p += 1
-    if p + 1 >= n or text[p] != "R" or text[p + 1] != '"':
+    p, ph = _skip_spliced_newlines(text, i, phys)
+    if p < n and text[p] == "u":
+        p2, ph2 = _skip_spliced_newlines(text, p + 1, ph)
+        if p2 < n and text[p2] == "8":
+            p, ph = _skip_spliced_newlines(text, p2 + 1, ph2)
+        else:
+            p, ph = p2, ph2
+    elif p < n and text[p] in ("U", "L"):
+        p, ph = _skip_spliced_newlines(text, p + 1, ph)
+    if p >= n or text[p] != "R":
         return None
-    p += 2
+    p, ph = _skip_spliced_newlines(text, p + 1, ph)
+    if p >= n or text[p] != '"':
+        return None
+    # Inside the raw string (from d-char-seq( through )d-char-seq"), phase-2 splicing is reverted.
+    p += 1
     delim = []
     while p < n and text[p] != "(":
         ch = text[p]
@@ -75,7 +84,7 @@ def _match_raw_string_text(text, i):
         p += 1
     if p >= n or text[p] != "(":
         return None
-    return p + 1, ")" + "".join(delim) + '"'
+    return p + 1, ")" + "".join(delim) + '"', ph
 
 
 def _skip_spliced_newlines(text, i, phys):
@@ -94,7 +103,7 @@ def _skip_spliced_newlines(text, i, phys):
 
 
 def _preprocess_cxx23_logical_lines(text):
-    """Apply ISO C++23 phases 1-3: no trigraphs, raw strings scanned on unspliced text before phase-2 splicing."""
+    """Apply ISO C++23 phases 1-3: no trigraphs, raw strings scanned on unspliced text, pp-number digit separators."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     n = len(text)
     results = []
@@ -102,6 +111,8 @@ def _preprocess_cxx23_logical_lines(text):
     first_line = None
     line_start = 1
     in_str = None
+    in_pp_number = False
+    in_ident = False
     i = 0
     phys = 1
     while i < n:
@@ -112,6 +123,8 @@ def _preprocess_cxx23_logical_lines(text):
         if in_str:
             if ch == "\n":
                 in_str = None
+                in_pp_number = False
+                in_ident = False
                 results.append((first_line if first_line is not None else line_start, "".join(buf)))
                 buf = []
                 first_line = None
@@ -131,6 +144,8 @@ def _preprocess_cxx23_logical_lines(text):
                 in_str = None
             continue
         if ch == "\n":
+            in_pp_number = False
+            in_ident = False
             results.append((first_line if first_line is not None else line_start, "".join(buf)))
             buf = []
             first_line = None
@@ -138,21 +153,32 @@ def _preprocess_cxx23_logical_lines(text):
             line_start = phys
             i += 1
             continue
-        if ch in ("R", "u", "U", "L") and (raw_match := _match_raw_string_text(text, i)) is not None:
-            if first_line is None:
-                first_line = phys
-            buf.append(" ")
-            content_start, closing = raw_match
-            end = text.find(closing, content_start)
-            if end == -1:
-                phys += text.count("\n", i)
-                i = n
-            else:
-                after = end + len(closing)
-                phys += text.count("\n", i, after)
-                i = after
-            continue
+        if not in_ident and not in_pp_number and ch in ("R", "u", "U", "L"):
+            raw_match = _match_raw_string_text(text, i, phys)
+            if raw_match is not None:
+                if first_line is None:
+                    first_line = phys
+                buf.append(" ")
+                content_start, closing, content_phys = raw_match
+                end = text.find(closing, content_start)
+                if end == -1:
+                    phys = content_phys + text.count("\n", content_start)
+                    i = n
+                else:
+                    after = end + len(closing)
+                    phys = content_phys + text.count("\n", content_start, after)
+                    i = after
+                continue
+        if ch == "'" and in_pp_number:
+            # ISO C++23 [lex.ppnumber]: digit separator inside a preprocessing-number (e.g. 1'000, 0xFF'AA).
+            i2, phys2 = _skip_spliced_newlines(text, i + 1, phys)
+            if i2 < n and (text[i2].isalnum() or text[i2] == "_"):
+                buf.append(ch)
+                i += 1
+                continue
         if ch in ('"', "'"):
+            in_pp_number = False
+            in_ident = False
             if first_line is None:
                 first_line = phys
             in_str = ch
@@ -162,6 +188,8 @@ def _preprocess_cxx23_logical_lines(text):
         if ch == "/":
             i2, phys2 = _skip_spliced_newlines(text, i + 1, phys)
             if i2 < n and text[i2] == "/":
+                in_pp_number = False
+                in_ident = False
                 buf.append(" ")
                 i, phys = i2 + 1, phys2
                 while i < n:
@@ -171,6 +199,8 @@ def _preprocess_cxx23_logical_lines(text):
                     i += 1
                 continue
             if i2 < n and text[i2] == "*":
+                in_pp_number = False
+                in_ident = False
                 buf.append(" ")
                 i, phys = i2 + 1, phys2
                 while i < n:
@@ -188,6 +218,34 @@ def _preprocess_cxx23_logical_lines(text):
                 continue
         if first_line is None and ch not in (" ", "\t", "\f", "\v"):
             first_line = phys
+        if in_pp_number:
+            if ch in ("e", "E", "p", "P"):
+                i2, _ = _skip_spliced_newlines(text, i + 1, phys)
+                if i2 < n and text[i2] in ("+", "-"):
+                    buf.append(ch)
+                    i += 1
+                    i, phys = _skip_spliced_newlines(text, i, phys)
+                    buf.append(text[i])
+                    i += 1
+                    continue
+            if not (ch.isalnum() or ch in ("_", ".")):
+                in_pp_number = False
+        elif in_ident:
+            if not (ch.isalnum() or ch == "_"):
+                in_ident = False
+                if ch == ".":
+                    i2, _ = _skip_spliced_newlines(text, i + 1, phys)
+                    if i2 < n and text[i2].isdigit():
+                        in_pp_number = True
+        else:
+            if ch.isdigit():
+                in_pp_number = True
+            elif ch == ".":
+                i2, _ = _skip_spliced_newlines(text, i + 1, phys)
+                if i2 < n and text[i2].isdigit():
+                    in_pp_number = True
+            elif ch.isalpha() or ch == "_":
+                in_ident = True
         buf.append(ch)
         i += 1
     if buf or first_line is not None:

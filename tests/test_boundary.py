@@ -730,10 +730,13 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
                     check_parts.check_parts(repo_sdk / "parts.json")
                 self.assertIn(needle, str(ctx.exception))
 
-            # 5. Multiline C++ raw string literals (including false spliced terminators) are NOT treated as include directives.
+            # 5. Multiline C++ raw string literals (including spliced opener and false spliced terminators) and
+            # C++ digit separators before block comments are NOT treated as include directives.
             repo_raw = make_mini_repo("cpp_raw_string")
             (repo_raw / "samples/demo/doc.cpp").write_text(
-                'const char *example = R"doc(\n)do\\\nc"\n#include <d3d11.h>\n#include "../../src/gpu/im_d3d.h"\n)doc";\n',
+                'const char *example = R"doc(\n)do\\\nc"\n#include <d3d11.h>\n#include "../../src/gpu/im_d3d.h"\n)doc";\n'
+                'const char *spliced = R\\\n"(\n#include "../../src/gpu/im_d3d.h"\n)";\n'
+                'int count = 1\'000; /* Example to avoid:\n#include "../../src/gpu/im_d3d.h"\n*/\n',
                 encoding="utf-8",
             )
             check_parts.check_parts(repo_raw / "parts.json")
