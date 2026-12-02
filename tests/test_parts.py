@@ -4644,6 +4644,15 @@ class ExportedHeaderCheck(unittest.TestCase):
             with self.assertRaises(header_check.HeaderCheckError) as ictx:
                 header_check.check_exported_headers(inl_repo)
             self.assertIn("parts/inlpart/public/detail.inl:2:", str(ictx.exception))
+            # C-only #ifndef __cplusplus declaration inside .inc must also be checked and refused.
+            (inl_repo / "parts/inlpart/public/detail.inl").write_text("#include <impossible/base.h>\nint im_inl_ok(void);\n", encoding="utf-8")
+            (inl_repo / "parts/inlpart/public/api.inc").write_text(
+                "#include <impossible/base.h>\n#ifndef __cplusplus\nvoid *im_c_only_inc(void);\n#endif\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(header_check.HeaderCheckError) as ictx2:
+                header_check.check_exported_headers(inl_repo)
+            self.assertIn("parts/inlpart/public/api.inc:3:", str(ictx2.exception))
 
     def test_edge_cases_cpp_branches_aliases_inline_helpers_and_multiline_locs(self):
         import header_check
@@ -4694,10 +4703,11 @@ class ExportedHeaderCheck(unittest.TestCase):
                     header_check.check_one_header(hdr, tmp, inc_dirs)
                 self.assertIn("include/impossible/edge.h:5:", str(ctx.exception))
 
-            # 3. EnumDecl, EnumConstantDecl, NamespaceDecl, ParmVarDecl, constructors, destructors, overloads are preserved in --list with matching count.
+            # 3. EnumDecl, EnumConstantDecl, NamespaceDecl, named+unnamed ParmVarDecl, StaticAssertDecl, constructors, destructors, overloads are preserved in --list with matching count.
             hdr.write_text(
                 "#ifdef __cplusplus\n"
                 "namespace sdk { int read(int count); }\n"
+                "static_assert(sizeof(int) >= 4);\n"
                 "enum class ImColor { Red, Green };\n"
                 "int im_size(int); int im_size(long);\n"
                 "struct ImA { ImA(); ~ImA(); int size() const; };\n"
@@ -4710,6 +4720,8 @@ class ExportedHeaderCheck(unittest.TestCase):
             self.assertTrue(any(d.startswith("NamespaceDecl:sdk@") for d in enames), enames)
             self.assertTrue(any(d.startswith("FunctionDecl:sdk::read@") for d in enames), enames)
             self.assertTrue(any(d.startswith("ParmVarDecl:sdk::count@") for d in enames), enames)
+            self.assertTrue(any(d.startswith("StaticAssertDecl:<unnamed>@") for d in enames), enames)
+            self.assertTrue(any(d.startswith("ParmVarDecl:<unnamed>@") for d in enames), enames)
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
             self.assertTrue(any(d.startswith("EnumConstantDecl:Red@") for d in enames), enames)
             self.assertTrue(any(d.startswith("EnumConstantDecl:Green@") for d in enames), enames)
@@ -4720,7 +4732,7 @@ class ExportedHeaderCheck(unittest.TestCase):
             self.assertTrue(any(d.startswith("CXXMethodDecl:ImA::size@") for d in enames), enames)
             self.assertTrue(any(d.startswith("CXXMethodDecl:ImB::size@") for d in enames), enames)
 
-            # 3a. Non-Windows namespace may declare and use a type whose unqualified name matches a Win32 type (e.g. im::SIZE).
+            # 3a. Non-Windows namespace or nested C++ class may declare and use a type whose unqualified name matches a Win32 type (e.g. im::SIZE, ImWidget::SIZE).
             hdr.write_text(
                 "#include <impossible/base.h>\n"
                 "#ifdef __cplusplus\n"
@@ -4728,6 +4740,10 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "struct SIZE { int width; int height; };\n"
                 "SIZE im_measure(SIZE s);\n"
                 "}\n"
+                "struct ImWidget {\n"
+                "struct SIZE { int width; };\n"
+                "SIZE measure() const;\n"
+                "};\n"
                 "im::SIZE im_measure_top(im::SIZE s);\n"
                 "#endif\n",
                 encoding="utf-8",

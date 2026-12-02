@@ -528,10 +528,15 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     eff_win_names = win_names | ast_win_names
     win_namespaces = _mingw_windows_namespaces()
     local_nonwin_names = set()
-    for kind, name, _, _, _, _, ns_scope in target_decls:
+    for kind, name, _, node, _, scope, ns_scope in target_decls:
         if kind in ("RecordDecl", "CXXRecordDecl", "EnumDecl", "TypedefDecl", "TypeAliasDecl") and name:
+            pub_scope = tuple(s for s in scope if not s.startswith("<"))
             if ns_scope and ns_scope[0] not in win_namespaces:
-                local_nonwin_names.add((ns_scope, name))
+                local_nonwin_names.add((pub_scope, name))
+            elif pub_scope and pub_scope[0] not in win_namespaces and (
+                kind in ("TypedefDecl", "TypeAliasDecl") or node.get("completeDefinition")
+            ):
+                local_nonwin_names.add((pub_scope, name))
 
     def check_referenced_win_ids(node, rel, line, decl_name, scope):
         if not isinstance(node, dict):
@@ -580,9 +585,10 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     seen_decl = set()
     for kind, name, line, node, rel, scope, ns_scope in target_decls:
         pub_scope = tuple(s for s in scope if not s.startswith("<"))
-        if rel == target_rel and name and not node.get("isImplicit"):
+        if rel == target_rel and not node.get("isImplicit"):
             qt = (node.get("type") or {}).get("qualType", "")
-            qual_name = "::".join((*pub_scope, name)) if pub_scope else name
+            disp = name or "<unnamed>"
+            qual_name = "::".join((*pub_scope, disp)) if pub_scope else disp
             key = (kind, qual_name, line, qt)
             if key not in seen_decl:
                 seen_decl.add(key)
@@ -597,8 +603,18 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         if kind == "StaticAssertDecl":
             check_referenced_win_ids(node, rel, line, "static_assert", scope)
             continue
-        in_win_or_global_ns = (not ns_scope) or (ns_scope[0] in win_namespaces)
+        is_sdk_scoped_def = (
+            (bool(ns_scope) and ns_scope[0] not in win_namespaces)
+            or (
+                bool(pub_scope)
+                and pub_scope[0] not in win_namespaces
+                and (kind in ("TypedefDecl", "TypeAliasDecl") or bool(node.get("completeDefinition")))
+            )
+        )
+        in_win_or_global_ns = not is_sdk_scoped_def
         if kind in ("RecordDecl", "CXXRecordDecl", "EnumDecl"):
+            if node.get("isImplicit"):
+                continue
             if in_win_or_global_ns and name in eff_win_names:
                 raise HeaderCheckError(
                     f"{rel}:{line}: exported header must not declare Windows/COM type {name!r}"
@@ -1462,8 +1478,9 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     cxx_scope_names = set()
     cxx_scope_ctx = ({}, {}, {}, ())
 
-    # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h headers.
-    if hp.suffix.lower() == ".h":
+    # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h/.inc/.inl headers.
+    is_c_header = hp.suffix.lower() in (".h", ".inc", ".inl")
+    if is_c_header:
         ast_c = _run_clang_ast(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, rel)
         cnt, names, c_void_aliases, c_scope_names, c_scope_ctx = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         total_decls += cnt
@@ -1472,8 +1489,8 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
                 seen_names.add(dn)
                 all_decl_names.append(dn)
 
-    # 3. C++23 AST check for shared .h, .hpp, .hh, .hxx, and extensionless headers.
-    if check_cxx or hp.suffix.lower() != ".h":
+    # 3. C++23 AST check for shared .h, .hpp, .hh, .hxx, .inl, .inc, and extensionless headers.
+    if check_cxx or not is_c_header:
         ast_cxx = _run_clang_ast(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, rel)
         cnt, names, cxx_void_aliases, cxx_scope_names, cxx_scope_ctx = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         total_decls += cnt
@@ -1483,10 +1500,10 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
                 all_decl_names.append(dn)
 
     # 4. Active macro-expansion check + Clang-folded expression operand check (sizeof/alignof/[...]).
-    if hp.suffix.lower() == ".h":
+    if is_c_header:
         _check_macros_via_clang_pp(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, mingw_dirs, c_void_aliases, c_scope_names, win_names)
         _check_header_expr_subtokens(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, c_void_aliases, c_scope_names, win_names)
-    if check_cxx or hp.suffix.lower() != ".h":
+    if check_cxx or not is_c_header:
         _check_macros_via_clang_pp(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, mingw_dirs, cxx_void_aliases, cxx_scope_names, win_names)
         _check_header_expr_subtokens(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, cxx_void_aliases, cxx_scope_names, win_names)
 
