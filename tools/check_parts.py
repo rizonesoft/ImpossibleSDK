@@ -36,6 +36,25 @@ class PartsError(Exception):
     """Raised when parts.json or a part's includes violate the dependency contract."""
 
 
+INCLUDE_DIRECTIVE_RE = re.compile(
+    r"^\s*(?:#|%:|(?:\?\?=))\s*(?:include(?:_next)?|import)\b\s*(.*)$"
+)
+
+
+def read_c_source(fp, rel=None):
+    """Read a C/C++ source file as UTF-8, stripping any UTF-8 BOM and rejecting UTF-16/UTF-32/NUL encodings."""
+    label = rel or str(fp)
+    raw = Path(fp).read_bytes()
+    if raw.startswith((b"\x00\x00\xfe\xff", b"\xff\xfe\x00\x00", b"\xff\xfe", b"\xfe\xff")):
+        raise PartsError(f"{label}: unsupported UTF-16/UTF-32 BOM in C/C++ source")
+    if b"\x00" in raw:
+        raise PartsError(f"{label}: NUL byte is forbidden in C/C++ source")
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError as err:
+        raise PartsError(f"{label}: source is not valid UTF-8: {err}") from err
+
+
 def strip_comments_preserve_lines(text):
     """Replace C // and /* ... */ comments with spaces while keeping exact line numbers."""
     out = []
@@ -46,6 +65,10 @@ def strip_comments_preserve_lines(text):
         ch = text[i]
         if in_str:
             out.append(ch)
+            if ch == "\n":
+                in_str = None
+                i += 1
+                continue
             if ch == "\\" and i + 1 < n:
                 out.append(text[i + 1])
                 i += 2
@@ -77,8 +100,11 @@ def strip_comments_preserve_lines(text):
     return "".join(out)
 
 
+_TRAILING_SPLICE_RE = re.compile(r"\\[ \t\f\v]*$")
+
+
 def splice_c_lines(text):
-    """Apply C phase-2 backslash-newline splicing while preserving each logical line's starting physical line number."""
+    """Apply C phase-2 backslash-newline splicing (including GCC/Clang trailing horizontal whitespace) with physical lines."""
     raw_lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     logical_lines = []
     line_numbers = []
@@ -87,9 +113,12 @@ def splice_c_lines(text):
     while i < n:
         start = i + 1
         buf = raw_lines[i]
-        while buf.endswith("\\") and i + 1 < n:
+        while i + 1 < n:
+            m = _TRAILING_SPLICE_RE.search(buf)
+            if not m:
+                break
             i += 1
-            buf = buf[:-1] + raw_lines[i]
+            buf = buf[: m.start()] + raw_lines[i]
         logical_lines.append(buf)
         line_numbers.append(start)
         i += 1
@@ -296,7 +325,7 @@ def resolve_include(inc_text, file_path, part_info, root, parts):
 
 def check_parts(manifest_path):
     root, parts = load_manifest(manifest_path)
-    inc_re = re.compile(r"^\s*#\s*(?:include(?:_next)?|import)\s*(.*)$")
+    inc_re = INCLUDE_DIRECTIVE_RE
 
     for name, info in parts.items():
         allowed_deps = set(info["depends"])
@@ -321,7 +350,7 @@ def check_parts(manifest_path):
                 continue
             scanned.add(fp)
             rel = fp.relative_to(root).as_posix()
-            logical_lines, line_numbers = splice_c_lines(fp.read_text(encoding="utf-8"))
+            logical_lines, line_numbers = splice_c_lines(read_c_source(fp, rel))
             cleaned = strip_comments_preserve_lines("\n".join(logical_lines))
             for lineno, line in zip(line_numbers, cleaned.split("\n")):
                 m = inc_re.match(line)
@@ -423,7 +452,7 @@ def _resolve_repo_include(inc_text, file_path, root):
 
 def _scan_file_includes(fp, root, inc_re):
     rel = fp.relative_to(root).as_posix()
-    logical_lines, line_numbers = splice_c_lines(fp.read_text(encoding="utf-8"))
+    logical_lines, line_numbers = splice_c_lines(read_c_source(fp, rel))
     cleaned = strip_comments_preserve_lines("\n".join(logical_lines))
     entries = []
     for lineno, line in zip(line_numbers, cleaned.split("\n")):
@@ -453,7 +482,7 @@ def check_d3d_header_scope(root, manifest_path):
     root = Path(root).resolve()
     d3d_header = (root / "src" / "gpu" / "im_d3d.h").resolve()
     gpu_dir = (root / "src" / "gpu").resolve()
-    inc_re = re.compile(r"^\s*#\s*(?:include(?:_next)?|import)\s*(.*)$")
+    inc_re = INCLUDE_DIRECTIVE_RE
 
     raw_manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
     raw_wl = raw_manifest.get("windows_layer", [])
