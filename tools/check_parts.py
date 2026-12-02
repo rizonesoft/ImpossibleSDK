@@ -565,10 +565,31 @@ def load_manifest(manifest_path):
             if not (root / lic).is_file():
                 raise PartsError(f"{manifest_path}: part {name!r} licence file does not exist: {lic!r}")
 
+        exports_raw = entry.get("exports")
+        exports = None
+        if exports_raw is not None:
+            if not isinstance(exports_raw, list) or not all(isinstance(x, str) for x in exports_raw):
+                raise PartsError(f"{manifest_path}: part {name!r} 'exports' must be a list of relative paths")
+            exports = []
+            for ex in exports_raw:
+                validate_rel_posix(ex, "export", manifest_path, name)
+                ex_raw = root / ex
+                if ex_raw.is_symlink():
+                    raise PartsError(f"{manifest_path}: part {name!r} export {ex!r} cannot be a symlink")
+                ex_path = ex_raw.resolve()
+                if not is_within(ex_path, root) or ex_path == root:
+                    raise PartsError(f"{manifest_path}: part {name!r} export {ex!r} escapes repo root")
+                if not ex_path.exists():
+                    raise PartsError(f"{manifest_path}: part {name!r} export {ex!r} does not exist")
+                if ex_path.is_dir():
+                    check_no_symlinks(ex_path, root, manifest_path, name)
+                exports.append(ex_path)
+
         parts[name] = {
             "name": name,
             "folder_rel": folder_rel,
             "folder": folder,
+            "exports": exports,
             "depends": list(depends),
             "portable": portable,
             "licences": list(licences),
@@ -765,7 +786,7 @@ def check_parts(manifest_path):
 
     check_d3d_header_scope(root, manifest_path)
     check_public_window_header(root)
-    check_untyped_pointer_markers(root)
+    check_untyped_pointer_markers(root, manifest_path)
     return parts
 
 
@@ -778,22 +799,79 @@ _QUAL_TOKENS = frozenset({"const", "volatile", "restrict", "_Atomic", "__restric
 _MARKER_TOKENS = frozenset({"IM_MEMORY", "IM_CONTEXT"})
 
 
-def _exported_c_headers(root):
-    """Return every exported C/part header checked for IM_MEMORY / IM_CONTEXT pointer markers."""
+def _is_exempt_cxx_header(rel):
+    """Exempt upstream libc++ headers and __external_threading ABI (covered by check_parts / s9)."""
+    return rel == "parts/cxx/threading_abi.h" or rel.startswith("parts/cxx/include/")
+
+
+def exported_headers(root, manifest_path=None):
+    """Return [(header_path, include_dirs, owner_name), ...] derived from include/ and parts.json.
+
+    When a part in parts.json declares 'exports', only those exported files/directories are included;
+    otherwise the part's 'folder' is exported. Exempts libc++ headers under parts/cxx/include/ and
+    parts/cxx/threading_abi.h while checking parts/cxx/libc/im_libc.h.
+    """
     root = Path(root).resolve()
-    headers = []
-    for folder in (root / "include", root / "ui", root / "parts"):
-        if not folder.is_dir():
-            continue
-        for p in sorted(folder.rglob("*")):
-            if not p.is_file() or p.suffix.lower() not in (".h", ".hpp"):
+    mp = Path(manifest_path).resolve() if manifest_path is not None else (root / "parts.json")
+    seen = set()
+    out = []
+
+    def add_header(p, inc_dirs, owner):
+        rp = p.resolve()
+        if rp in seen:
+            return
+        rel = rp.relative_to(root).as_posix()
+        if _is_exempt_cxx_header(rel):
+            return
+        seen.add(rp)
+        out.append((rp, list(inc_dirs), owner))
+
+    inc_dir = root / "include"
+    if inc_dir.is_dir():
+        for p in sorted(inc_dir.rglob("*")):
+            if p.is_file() and p.suffix.lower() in (".h", ".hpp"):
+                add_header(p, [inc_dir], "base")
+
+    if mp.is_file():
+        _, parts = load_manifest(mp)
+        for name, info in parts.items():
+            targets = info["exports"] if info["exports"] is not None else [info["folder"]]
+            inc_dirs = []
+            if inc_dir.is_dir():
+                inc_dirs.append(inc_dir)
+            if info["folder"] not in inc_dirs:
+                inc_dirs.append(info["folder"])
+            for ex in targets:
+                d = ex if ex.is_dir() else ex.parent
+                if d not in inc_dirs:
+                    inc_dirs.append(d)
+            for dep in info["depends"]:
+                if dep != "base" and dep in parts:
+                    dep_f = parts[dep]["folder"]
+                    if dep_f not in inc_dirs:
+                        inc_dirs.append(dep_f)
+                    if parts[dep]["exports"]:
+                        for ex in parts[dep]["exports"]:
+                            d = ex if ex.is_dir() else ex.parent
+                            if d not in inc_dirs:
+                                inc_dirs.append(d)
+            for ex in targets:
+                if ex.is_file():
+                    if ex.suffix.lower() in (".h", ".hpp"):
+                        add_header(ex, inc_dirs, name)
+                elif ex.is_dir():
+                    for p in sorted(ex.rglob("*")):
+                        if p.is_file() and p.suffix.lower() in (".h", ".hpp"):
+                            add_header(p, inc_dirs, name)
+    else:
+        for folder in (root / "ui", root / "parts"):
+            if not folder.is_dir():
                 continue
-            rel = p.relative_to(root).as_posix()
-            # Exempt upstream libc++ headers (parts/cxx/include/) and __external_threading ABI (per D09 T02 s11).
-            if rel == "parts/cxx/threading_abi.h" or rel.startswith("parts/cxx/include/"):
-                continue
-            headers.append(p)
-    return headers
+            for p in sorted(folder.rglob("*")):
+                if p.is_file() and p.suffix.lower() in (".h", ".hpp"):
+                    inc_dirs = [d for d in (inc_dir, folder, p.parent) if d.is_dir()]
+                    add_header(p, inc_dirs, folder.name)
+    return out
 
 
 def _tokenize_c_text(lineno, text):
@@ -833,10 +911,25 @@ def _check_untyped_void_tokens(rel, toks):
             )
 
 
-def check_untyped_pointer_markers(root):
+def check_header_macro_markers(header_path, root):
+    """Check isolated #define replacement bodies in one header for unmarked void * pointers."""
+    root = Path(root).resolve()
+    p = Path(header_path).resolve()
+    rel = p.relative_to(root).as_posix()
+    for lineno, line in _logical_lines_for_file(p, rel):
+        s = line.lstrip()
+        if not s:
+            continue
+        if s.startswith("#") or s.startswith("%:"):
+            dm = _DEFINE_FUNC_BODY_RE.match(s) or _DEFINE_OBJ_BODY_RE.match(s)
+            if dm and dm.group(1):
+                _check_untyped_void_tokens(rel, _tokenize_c_text(lineno, dm.group(1)))
+
+
+def check_untyped_pointer_markers(root, manifest_path=None):
     """Require every untyped void * in exported headers (and isolated #define bodies) to carry IM_MEMORY or IM_CONTEXT."""
     root = Path(root).resolve()
-    for p in _exported_c_headers(root):
+    for p, _, _ in exported_headers(root, manifest_path):
         rel = p.relative_to(root).as_posix()
         decl_toks = []
         for lineno, line in _logical_lines_for_file(p, rel):

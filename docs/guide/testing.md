@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=4 sources=tools/prove.py,tools/build.py,tools/check_imports.py,tests/test_seed.py,tests/test_ui.py,tools/winvm/live.py reviewed=2026-12-01 -->
+<!-- page: group="Guide" order=4 sources=tools/prove.py,tools/build.py,tools/check_imports.py,tools/header_check.py,tests/test_seed.py,tests/test_ui.py,tools/winvm/live.py reviewed=2026-12-02 -->
 # Testing on Windows
 
 How do you prove a program works? Build it in WSL or on Windows, and let Windows itself run the tests against the same files.
@@ -7,6 +7,7 @@ How do you prove a program works? Build it in WSL or on Windows, and let Windows
 
 | Check | When |
 | --- | --- |
+| Exported headers carry no Windows types or unmarked `void *` (`tools/header_check.py`) | Before every SDK build |
 | The program's imports fit its tier (`tools/tiers.py`, `tools/check_imports.py`) | Every program, after linking |
 | Every `LoadLibrary*` and `GetProcAddress` call in `src/*.c` is in `resolved` | With the SDK's tests |
 | Warnings are errors | Every file |

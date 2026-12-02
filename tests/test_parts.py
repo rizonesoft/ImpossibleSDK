@@ -4391,5 +4391,177 @@ class PrivateNameBoundary(unittest.TestCase):
             self.assertTrue(found_atomic, "regenerated atomic.cpp.obj receipt with source_sha256 not found after upgrade")
 
 
+class ExportedHeaderCheck(unittest.TestCase):
+    def test_30_declarations_table_exact_file_and_line(self):
+        import header_check
+
+        # 30 distinct declarations: (name, header_body, should_pass, expected_rel_line_or_None)
+        cases = [
+            # 1-8: Valid declarations (marked IM_MEMORY / IM_CONTEXT, opaque struct im_* *, typedef controls)
+            ("01_im_memory_return", "#include <impossible/base.h>\nIM_MEMORY void *im_f1(size_t n);\n", True, None),
+            ("02_im_memory_param", "#include <impossible/base.h>\nvoid im_f2(const IM_MEMORY void *buf, size_t n);\n", True, None),
+            ("03_im_context_field", "#include <impossible/base.h>\ntypedef struct im_s3 { IM_CONTEXT void *ctx; } im_s3;\n", True, None),
+            ("04_im_context_callback", "#include <impossible/base.h>\ntypedef void (*im_cb4)(IM_CONTEXT void *ctx, IM_MEMORY void *buf);\n", True, None),
+            ("05_opaque_im_struct_ptr", "#include <impossible/base.h>\nstruct im_gpu_device;\ntypedef struct im_s5 { struct im_gpu_device *dev; } im_s5;\n", True, None),
+            ("06_opaque_im_struct_param", "#include <impossible/base.h>\nstruct im_window_state;\nvoid im_f6(struct im_window_state *st);\n", True, None),
+            ("07_all_marked_typedef_control", "#include <impossible/base.h>\ntypedef IM_MEMORY void *im_mem_t;\ntypedef IM_CONTEXT void *im_ctx_t;\nim_mem_t im_f7(im_ctx_t ctx);\n", True, None),
+            ("08_plain_typed_c_api", "#include <impossible/base.h>\ntypedef struct im_s8 { uint32_t x; const uint8_t *bytes; } im_s8;\nint im_f8(const im_s8 *p);\n", True, None),
+            # 9-20: Windows types, handles, and COM interfaces (compiling locally so boundary diagnostic fires)
+            ("09_hwnd_field", "#include <impossible/base.h>\ntypedef struct HWND__ *HWND;\ntypedef struct im_s9 {\n    HWND win;\n} im_s9;\n", False, "include/impossible/case.h:2:"),
+            ("10_handle_param", "#include <impossible/base.h>\ntypedef IM_CONTEXT void *HANDLE;\nvoid im_f10(HANDLE h);\n", False, "include/impossible/case.h:2:"),
+            ("11_hcursor_field", "#include <impossible/base.h>\ntypedef struct HICON__ *HCURSOR;\ntypedef struct im_s11 { HCURSOR cur; } im_s11;\n", False, "include/impossible/case.h:2:"),
+            ("12_hdc_param", "#include <impossible/base.h>\ntypedef struct HDC__ *HDC;\nvoid im_f12(HDC dc);\n", False, "include/impossible/case.h:2:"),
+            ("13_hinstance_param", "#include <impossible/base.h>\ntypedef struct HINSTANCE__ *HINSTANCE;\nvoid im_f13(HINSTANCE inst);\n", False, "include/impossible/case.h:2:"),
+            ("14_hresult_return", "#include <impossible/base.h>\ntypedef long HRESULT;\nHRESULT im_f14(void);\n", False, "include/impossible/case.h:2:"),
+            ("15_dword_field", "#include <impossible/base.h>\ntypedef unsigned long DWORD;\ntypedef struct im_s15 { DWORD flags; } im_s15;\n", False, "include/impossible/case.h:2:"),
+            ("16_rect_param", "#include <impossible/base.h>\ntypedef struct RECT { long l, t, r, b; } RECT;\nvoid im_f16(const RECT *rc);\n", False, "include/impossible/case.h:2:"),
+            ("17_guid_field", "#include <impossible/base.h>\ntypedef struct GUID { uint32_t d1; } GUID;\ntypedef struct im_s17 { GUID id; } im_s17;\n", False, "include/impossible/case.h:2:"),
+            ("18_iunknown_ptr_param", "#include <impossible/base.h>\nstruct IUnknown;\nvoid im_f18(struct IUnknown *unk);\n", False, "include/impossible/case.h:2:"),
+            ("19_istream_callback_arg", "#include <impossible/base.h>\nstruct IStream;\ntypedef void (*im_cb19)(struct IStream *stream);\n", False, "include/impossible/case.h:2:"),
+            ("20_id3d11device_field", "#include <impossible/base.h>\nstruct ID3D11Device;\ntypedef struct im_s20 { struct ID3D11Device *dev; } im_s20;\n", False, "include/impossible/case.h:2:"),
+            # 21-30: Unmarked void *, mixed typedefs, <windows.h>, C++23-only branch, sibling & macro locations
+            ("21_include_windows_h", "#include <windows.h>\nint im_f21(void);\n", False, "include/impossible/case.h:1:"),
+            ("22_unmarked_void_return", "#include <impossible/base.h>\nvoid *im_f22(size_t n);\n", False, "include/impossible/case.h:2:"),
+            ("23_unmarked_void_param", "#include <impossible/base.h>\nvoid im_f23(void *p);\n", False, "include/impossible/case.h:2:"),
+            ("24_unmarked_void_callback_arg", "#include <impossible/base.h>\ntypedef void (*im_cb24)(void *arg);\n", False, "include/impossible/case.h:2:"),
+            ("25_unmarked_void_struct_field", "#include <impossible/base.h>\ntypedef struct im_s25 {\n    int ok;\n    void *bad;\n} im_s25;\n", False, "include/impossible/case.h:4:"),
+            ("26_unmarked_void_const_ptr", "#include <impossible/base.h>\nvoid im_f26(void const *p);\n", False, "include/impossible/case.h:2:"),
+            ("27_unmarked_void_double_ptr", "#include <impossible/base.h>\nint im_f27(void **out);\n", False, "include/impossible/case.h:2:"),
+            ("28_mixed_valid_invalid_typedef", "#include <impossible/base.h>\ntypedef void V;\ntypedef IM_MEMORY void *M;\nV *im_f28(M p);\n", False, "include/impossible/case.h:4:"),
+            ("29_cxx_only_using_and_method", "#include <impossible/base.h>\n#ifdef __cplusplus\nusing RawAlias = void *;\nstruct ImBadCxx { void *method(); };\n#endif\n", False, "include/impossible/case.h:3:"),
+            ("30_second_sibling_and_macro_decl", "#include <impossible/base.h>\n#include \"macro_def.h\"\nint im_ok_first(void);\nIM_BAD_DECL(im_macro_leak);\n", False, "include/impossible/case.h:4:"),
+        ]
+        self.assertEqual(len(cases), 30)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            inc_root = tmp / "include/impossible"
+            inc_root.mkdir(parents=True)
+            shutil.copy2(ROOT / "include/impossible/base.h", inc_root / "base.h")
+            (inc_root / "macro_def.h").write_text("#define IM_BAD_DECL(n) void *n(void)\n", encoding="utf-8")
+
+            for name, body, should_pass, expected_loc in cases:
+                hdr = inc_root / "case.h"
+                hdr.write_text(body, encoding="utf-8")
+                if should_pass:
+                    decls = header_check.check_one_header(hdr, tmp, [tmp / "include", inc_root])
+                    self.assertGreater(decls, 0, f"{name}: expected >0 declarations")
+                else:
+                    with self.assertRaises(header_check.HeaderCheckError, msg=f"{name} should fail") as ctx:
+                        header_check.check_one_header(hdr, tmp, [tmp / "include", inc_root])
+                    self.assertIn(expected_loc, str(ctx.exception), f"{name}: wrong location in {ctx.exception}")
+
+    def test_manifest_exports_discovery_private_sibling_cxx_exemption_and_build_hook(self):
+        import check_parts
+        import header_check
+
+        # 1. Production repo passes header_check and lists >0 exported headers.
+        summary = header_check.check_exported_headers(ROOT)
+        rels = {rel for rel, _, _ in summary}
+        self.assertIn("include/impossible/base.h", rels)
+        self.assertIn("parts/png/png.h", rels)
+        self.assertIn("parts/cxx/libc/im_libc.h", rels)
+        self.assertNotIn("parts/cxx/threading_abi.h", rels)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            # 2. Dynamic parts.json exports: explicit exports checks public/, skips private/, catches unused macro outside parts/.
+            repo = tmp / "exports_repo"
+            (repo / "include/impossible").mkdir(parents=True)
+            shutil.copy2(ROOT / "include/impossible/base.h", repo / "include/impossible/base.h")
+            (repo / "parts/newpart/public").mkdir(parents=True)
+            (repo / "parts/newpart/private").mkdir(parents=True)
+            (repo / "parts/newpart/public/api.h").write_text(
+                "#pragma once\n#include <impossible/base.h>\nvoid im_new_ok(IM_CONTEXT void *ctx);\n",
+                encoding="utf-8",
+            )
+            (repo / "parts/newpart/private/impl.h").write_text(
+                "#pragma once\nvoid *private_unmarked_ok(void);\n",
+                encoding="utf-8",
+            )
+            (repo / "parts/newpart/newpart.c").write_text("int im_new_dummy(void) { return 0; }\n", encoding="utf-8")
+            (repo / "extra").mkdir(parents=True)
+            (repo / "extra/pub.h").write_text("#pragma once\nint im_extra_ok(void);\n", encoding="utf-8")
+            (repo / "extra/extra.c").write_text("int im_extra_ok(void) { return 0; }\n", encoding="utf-8")
+            manifest = {
+                "parts": [
+                    {
+                        "name": "newpart",
+                        "folder": "parts/newpart",
+                        "exports": ["parts/newpart/public"],
+                        "depends": ["base"],
+                        "sources": ["parts/newpart/newpart.c"],
+                    },
+                    {
+                        "name": "extra",
+                        "folder": "extra",
+                        "exports": ["extra/pub.h"],
+                        "depends": [],
+                        "sources": ["extra/extra.c"],
+                    },
+                ]
+            }
+            (repo / "parts.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+            header_check.check_exported_headers(repo)
+
+            # Unused unmarked macro in exported file outside parts/ is caught with zero changes to header_check.py.
+            (repo / "extra/pub.h").write_text("#pragma once\n#define EXTRA_LEAK(n) void *n\nint im_extra_ok(void);\n", encoding="utf-8")
+            with self.assertRaises(header_check.HeaderCheckError) as ctx:
+                header_check.check_exported_headers(repo)
+            self.assertIn("extra/pub.h:2:", str(ctx.exception))
+
+            # Nonexistent and escaping exports in parts.json fail manifest validation.
+            for bad_ex in (["parts/newpart/missing"], ["../outside"]):
+                bad_m = json.loads((repo / "parts.json").read_text(encoding="utf-8"))
+                bad_m["parts"][0]["exports"] = bad_ex
+                bad_mp = repo / "bad_parts.json"
+                bad_mp.write_text(json.dumps(bad_m), encoding="utf-8")
+                with self.assertRaises(header_check.HeaderCheckError):
+                    header_check.check_exported_headers(repo, bad_mp)
+
+            # 3. Libc++ exemption: parts/cxx/include/extra.hpp is exempted by header_check,
+            #    while <windows.h> in parts/cxx/include/__external_threading still fails check_parts.py.
+            cxx_repo = tmp / "cxx_exempt"
+            shutil.copytree(ROOT / "include/impossible", cxx_repo / "include/impossible")
+            shutil.copytree(ROOT / "parts/cxx", cxx_repo / "parts/cxx")
+            shutil.copytree(ROOT / "licenses", cxx_repo / "licenses")
+            cxx_entry = next(p for p in json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["parts"] if p["name"] == "cxx")
+            (cxx_repo / "parts.json").write_text(json.dumps({"parts": [cxx_entry]}, indent=2) + "\n", encoding="utf-8")
+            (cxx_repo / "parts/cxx/include/extra.hpp").write_text("void *libcxx_internal_raw(void);\n", encoding="utf-8")
+            header_check.check_exported_headers(cxx_repo)
+            ext_thr = cxx_repo / "parts/cxx/include/__external_threading"
+            ext_thr.write_text("#include <windows.h>\n" + ext_thr.read_text(encoding="utf-8"), encoding="utf-8")
+            with self.assertRaises(check_parts.PartsError) as ctx:
+                check_parts.check_parts(cxx_repo / "parts.json")
+            self.assertIn("windows.h", str(ctx.exception).lower())
+
+            # 4. Real tools/build.py fails before CMake when a marker is removed from parts/png/png.h.
+            sdk_copy = tmp / "sdk_copy"
+            for sub in ("abi", "include", "parts", "src", "ui", "licenses"):
+                shutil.copytree(ROOT / sub, sdk_copy / sub)
+            shutil.copy2(ROOT / "parts.json", sdk_copy / "parts.json")
+            png_h = sdk_copy / "parts/png/png.h"
+            orig_png = png_h.read_text(encoding="utf-8")
+            mut_png = orig_png.replace(
+                "IM_MEMORY void *(*alloc)(IM_CONTEXT void *ctx, size_t size);",
+                "IM_MEMORY void *(*alloc)(void *ctx, size_t size);",
+                1,
+            )
+            exp_line = next(i for i, ln in enumerate(mut_png.splitlines(), 1) if "(*alloc)(void *ctx" in ln)
+            png_h.write_text(mut_png, encoding="utf-8")
+            import build as build_mod
+            with self.assertRaises(subprocess.CalledProcessError) as bctx:
+                build_mod.build(sdk_copy, tmp / "out", test=False)
+            self.assertIn("header_check.py", " ".join(str(x) for x in bctx.exception.cmd))
+            self.assertFalse((tmp / "out" / "build.ninja").exists(), "CMake ran despite header_check failure")
+            r_hc = subprocess.run(
+                [sys.executable, str(ROOT / "tools/header_check.py"), "--root", str(sdk_copy)],
+                text=True,
+                capture_output=True,
+            )
+            self.assertNotEqual(r_hc.returncode, 0)
+            self.assertIn(f"parts/png/png.h:{exp_line}:", r_hc.stderr + r_hc.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
