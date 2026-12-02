@@ -37,8 +37,161 @@ class PartsError(Exception):
 
 
 INCLUDE_DIRECTIVE_RE = re.compile(
-    r"^\s*(?:#|%:|(?:\?\?=))\s*(?:include(?:_next)?|import)\b\s*(.*)$"
+    r"^\s*(?:#|%:)\s*(?:include(?:_next)?|import)\b\s*(.*)$"
 )
+
+_C11_TRIGRAPHS = {
+    "=": "#",
+    "/": "\\",
+    "'": "^",
+    "(": "[",
+    ")": "]",
+    "!": "|",
+    "<": "{",
+    ">": "}",
+    "-": "~",
+}
+
+
+def _match_raw_string_prefix(chars, k):
+    """If chars[k:] begins a C++ raw string literal (R\"delim(...), u8R\"..., etc.), return (content_start, closing_seq)."""
+    m = len(chars)
+    # Must not be part of a longer identifier (e.g. FOO_R"(...)").
+    if k > 0 and (chars[k - 1][0].isalnum() or chars[k - 1][0] == "_"):
+        return None
+    p = k
+    if p + 1 < m and chars[p][0] == "u" and chars[p + 1][0] == "8":
+        p += 2
+    elif p < m and chars[p][0] in ("u", "U", "L"):
+        p += 1
+    if p + 1 >= m or chars[p][0] != "R" or chars[p + 1][0] != '"':
+        return None
+    p += 2
+    delim = []
+    while p < m and chars[p][0] != "(":
+        ch = chars[p][0]
+        if ch in (")", "\\", " ", "\t", "\v", "\f", "\n") or len(delim) >= 16:
+            return None
+        delim.append(ch)
+        p += 1
+    if p >= m or chars[p][0] != "(":
+        return None
+    return p + 1, ")" + "".join(delim) + '"'
+
+
+def preprocess_c_logical_lines(text):
+    """Apply ISO C11/C++23 translation phases 1-3, returning [(physical_line, logical_line), ...].
+
+    Phase 1 translates CRLF/CR to LF and all nine C11 trigraphs (including ??/ and ??=).
+    Phase 2 splices backslash-newline continuations (including GCC/Clang trailing horizontal whitespace).
+    Phase 3 replaces // and /* ... */ comments (including multi-line block comments) with a single space
+    and consumes C++ raw string literals (R\"delim(...)delim\") across newlines without splitting directives
+    or misinterpreting raw-string contents as preprocessor directives, while preserving exact 1-based physical lines.
+    """
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    # Phase 1: trigraph translation preserving each character's 1-based physical line.
+    p1 = []
+    phys = 1
+    i = 0
+    n = len(text)
+    while i < n:
+        if text[i] == "?" and i + 2 < n and text[i + 1] == "?" and text[i + 2] in _C11_TRIGRAPHS:
+            p1.append((_C11_TRIGRAPHS[text[i + 2]], phys))
+            i += 3
+            continue
+        ch = text[i]
+        p1.append((ch, phys))
+        if ch == "\n":
+            phys += 1
+        i += 1
+
+    # Phase 2: backslash-newline splicing (with optional horizontal whitespace before newline).
+    chars = []
+    i = 0
+    n = len(p1)
+    while i < n:
+        ch, pline = p1[i]
+        if ch == "\\":
+            j = i + 1
+            while j < n and p1[j][0] in (" ", "\t", "\f", "\v"):
+                j += 1
+            if j < n and p1[j][0] == "\n":
+                i = j + 1
+                continue
+        chars.append((ch, pline))
+        i += 1
+
+    # Phase 3: comments -> single space, raw strings -> single space, normal strings bounded by newline.
+    results = []
+    buf = []
+    first_line = None
+    line_start = 1
+    in_str = None
+    k = 0
+    m = len(chars)
+    while k < m:
+        ch, pline = chars[k]
+        if in_str:
+            if ch == "\n":
+                in_str = None
+                results.append((first_line if first_line is not None else line_start, "".join(buf)))
+                buf = []
+                first_line = None
+                line_start = pline + 1
+                k += 1
+                continue
+            buf.append(ch)
+            if ch == "\\" and k + 1 < m and chars[k + 1][0] != "\n":
+                buf.append(chars[k + 1][0])
+                k += 2
+                continue
+            if ch == in_str:
+                in_str = None
+            k += 1
+        elif ch == "\n":
+            results.append((first_line if first_line is not None else line_start, "".join(buf)))
+            buf = []
+            first_line = None
+            line_start = pline + 1
+            k += 1
+        elif ch in ("R", "u", "U", "L") and (raw_match := _match_raw_string_prefix(chars, k)) is not None:
+            if first_line is None:
+                first_line = pline
+            buf.append(" ")
+            k, closing = raw_match
+            clen = len(closing)
+            while k < m:
+                if k + clen <= m and all(chars[k + c][0] == closing[c] for c in range(clen)):
+                    k += clen
+                    break
+                k += 1
+        elif ch in ('"', "'"):
+            if first_line is None:
+                first_line = pline
+            in_str = ch
+            buf.append(ch)
+            k += 1
+        elif ch == "/" and k + 1 < m and chars[k + 1][0] == "/":
+            buf.append(" ")
+            k += 2
+            while k < m and chars[k][0] != "\n":
+                k += 1
+        elif ch == "/" and k + 1 < m and chars[k + 1][0] == "*":
+            buf.append(" ")
+            k += 2
+            while k < m:
+                if chars[k][0] == "*" and k + 1 < m and chars[k + 1][0] == "/":
+                    k += 2
+                    break
+                k += 1
+        else:
+            if first_line is None and ch not in (" ", "\t", "\f", "\v"):
+                first_line = pline
+            buf.append(ch)
+            k += 1
+    if buf or first_line is not None:
+        results.append((first_line if first_line is not None else line_start, "".join(buf)))
+    return results
 
 
 def read_c_source(fp, rel=None):
@@ -98,95 +251,6 @@ def strip_comments_preserve_lines(text):
             out.append(ch)
             i += 1
     return "".join(out)
-
-
-def preprocess_c_logical_lines(text):
-    """Apply ISO C translation phases 1-3, returning [(physical_line, logical_line), ...].
-
-    Phase 2 backslash-newline splicing (including GCC/Clang trailing horizontal whitespace)
-    and Phase 3 comment replacement (every /* ... */ block comment, even multi-line, becomes
-    a single space) run in one pass so multi-line comments never split a directive while each
-    logical line retains the exact 1-based physical line of its first token.
-    """
-    text = text.replace("\r\n", "\n").replace("\r", "\n")
-    chars = []
-    phys = 1
-    i = 0
-    n = len(text)
-    while i < n:
-        ch = text[i]
-        if ch == "\\":
-            j = i + 1
-            while j < n and text[j] in (" ", "\t", "\f", "\v"):
-                j += 1
-            if j < n and text[j] == "\n":
-                phys += 1
-                i = j + 1
-                continue
-        chars.append((ch, phys))
-        if ch == "\n":
-            phys += 1
-        i += 1
-
-    results = []
-    buf = []
-    first_line = None
-    line_start = 1
-    in_str = None
-    k = 0
-    m = len(chars)
-    while k < m:
-        ch, pline = chars[k]
-        if in_str:
-            if ch == "\n":
-                in_str = None
-                results.append((first_line if first_line is not None else line_start, "".join(buf)))
-                buf = []
-                first_line = None
-                line_start = pline + 1
-                k += 1
-                continue
-            buf.append(ch)
-            if ch == "\\" and k + 1 < m and chars[k + 1][0] != "\n":
-                buf.append(chars[k + 1][0])
-                k += 2
-                continue
-            if ch == in_str:
-                in_str = None
-            k += 1
-        elif ch == "\n":
-            results.append((first_line if first_line is not None else line_start, "".join(buf)))
-            buf = []
-            first_line = None
-            line_start = pline + 1
-            k += 1
-        elif ch in ('"', "'"):
-            if first_line is None:
-                first_line = pline
-            in_str = ch
-            buf.append(ch)
-            k += 1
-        elif ch == "/" and k + 1 < m and chars[k + 1][0] == "/":
-            buf.append(" ")
-            k += 2
-            while k < m and chars[k][0] != "\n":
-                k += 1
-        elif ch == "/" and k + 1 < m and chars[k + 1][0] == "*":
-            buf.append(" ")
-            k += 2
-            while k < m:
-                if chars[k][0] == "*" and k + 1 < m and chars[k + 1][0] == "/":
-                    k += 2
-                    break
-                k += 1
-        else:
-            if first_line is None and ch not in (" ", "\t", "\f", "\v"):
-                first_line = pline
-            buf.append(ch)
-            k += 1
-    if buf or first_line is not None:
-        results.append((first_line if first_line is not None else line_start, "".join(buf)))
-    return results
 
 
 _TRAILING_SPLICE_RE = re.compile(r"\\[ \t\f\v]*$")

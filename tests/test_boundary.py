@@ -660,6 +660,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
                 ("samples_bom_import", "samples/demo/main.c", '\ufeff#import "../../src/gpu/im_d3d.h"\n'),
                 ("samples_digraph", "samples/demo/main.c", '%:include "../../src/gpu/im_d3d.h"\n'),
                 ("samples_trigraph", "samples/demo/main.c", '??=include "../../src/gpu/im_d3d.h"\n'),
+                ("samples_trigraph_splice", "samples/demo/main.c", '??=in??/\nclude "../../src/gpu/im_d3d.h"\n'),
                 ("samples_ws_splice", "samples/demo/main.c", '#in\\   \nclude "../../src/gpu/im_d3d.h"\n'),
                 ("samples_warning_quote", "samples/demo/main.c", "#warning don't\n#include \"../../src/gpu/im_d3d.h\"\n"),
                 ("samples_commented_dir", "samples/demo/main.c", '/* a */ # /* b */ include /* c */ "../../src/gpu/im_d3d.h"\n'),
@@ -710,6 +711,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
                 ("direct", "", "#include <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
                 ("import", "", "#import <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
                 ("bom_import", "", "\ufeff#import <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
+                ("trigraph_splice", "", "#in??/\nclude <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
                 ("multiline_comment_inc", "", "# /* select\n */ include <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
                 ("digraph_import", "", "%:import <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
                 ("helper", "#include <d3d11.h>\n", '#include "helper.h"\n', "d3d11.h"),
@@ -725,6 +727,14 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
                 with self.assertRaises(check_parts.PartsError) as ctx:
                     check_parts.check_parts(repo_sdk / "parts.json")
                 self.assertIn(needle, str(ctx.exception))
+
+            # 5. Multiline C++ raw string literals containing #include text are NOT treated as include directives.
+            repo_raw = make_mini_repo("cpp_raw_string")
+            (repo_raw / "samples/demo/doc.cpp").write_text(
+                'const char *example = R"doc(\n#include <d3d11.h>\n#include "../../src/gpu/im_d3d.h"\n)doc";\n',
+                encoding="utf-8",
+            )
+            check_parts.check_parts(repo_raw / "parts.json")
 
 
 if __name__ == "__main__":
