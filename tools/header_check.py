@@ -1520,6 +1520,22 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     cxx_scope_names = set()
     cxx_scope_ctx = ({}, {}, {}, ())
 
+    def _merge_decl_key(label):
+        # Canonical source-level identity across C and C++ passes: (canon_kind, qual_name, line:col, occ).
+        # Collapses C RecordDecl vs C++ CXXRecordDecl and C 'int (void)' vs C++ 'int ()' at the same
+        # source location while preserving distinct columns, names, and per-pass #N macro ordinals.
+        kind, rest = label.split(":", 1)
+        canon_kind = "RecordDecl" if kind == "CXXRecordDecl" else kind
+        occ = ""
+        if "#" in rest:
+            head, tail = rest.rsplit("#", 1)
+            if tail.isdigit():
+                rest, occ = head, tail
+        qname, loc_rest = rest.rsplit("@", 1)
+        loc_parts = loc_rest.split(":")
+        loc_tag = f"{loc_parts[0]}:{loc_parts[1]}" if len(loc_parts) >= 2 else loc_rest
+        return (canon_kind, qname, loc_tag, occ)
+
     # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h/.inc/.inl headers.
     #    For .inc/.inl, a C-only parse error falls back to the C++23 pass so valid C++ inline templates are accepted,
     #    while any C-valid .inc/.inl still receives full C AST, macro, and expression checks.
@@ -1538,8 +1554,9 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
             cnt, names, c_void_aliases, c_scope_names, c_scope_ctx = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
             total_decls += cnt
             for dn in names:
-                if dn not in seen_names:
-                    seen_names.add(dn)
+                mk = _merge_decl_key(dn)
+                if mk not in seen_names:
+                    seen_names.add(mk)
                     all_decl_names.append(dn)
 
     # 3. C++23 AST check for shared .h, .hpp, .hh, .hxx, .inl, .inc, and extensionless headers.
@@ -1548,8 +1565,9 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
         cnt, names, cxx_void_aliases, cxx_scope_names, cxx_scope_ctx = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         total_decls += cnt
         for dn in names:
-            if dn not in seen_names:
-                seen_names.add(dn)
+            mk = _merge_decl_key(dn)
+            if mk not in seen_names:
+                seen_names.add(mk)
                 all_decl_names.append(dn)
 
     # 4. Active macro-expansion check + Clang-folded expression operand check (sizeof/alignof/[...]).

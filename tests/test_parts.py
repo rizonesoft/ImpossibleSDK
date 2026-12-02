@@ -4746,6 +4746,13 @@ class ExportedHeaderCheck(unittest.TestCase):
             tpl_specs = [d for d in enames if d.startswith("FunctionDecl:im_tpl_id@") and ":int (int)" in d]
             self.assertEqual(len(tpl_specs), 1, f"expected explicit specialization once at line 11, got {tpl_specs}")
             self.assertTrue(tpl_specs[0].startswith("FunctionDecl:im_tpl_id@11:"), tpl_specs)
+
+            # 3-merge. Cross-language C/C++ merge counts shared struct/function declarations once (e.g. parts/png/png.h im_png_alloc).
+            png_p, png_dirs, _ = next(i for i in header_check.check_parts.exported_headers(ROOT) if i[0].name == "png.h")
+            png_cnt, png_rows = header_check.check_one_header(png_p, ROOT, png_dirs, return_decls=True)
+            self.assertEqual(png_cnt, len(png_rows))
+            png_alloc_rows = [r for r in png_rows if "RecordDecl:im_png_alloc@" in r]
+            self.assertEqual(len(png_alloc_rows), 1, f"expected im_png_alloc once across C/C++ merge, got {png_alloc_rows}")
             cmp_params = [d for d in enames if d.startswith("ParmVarDecl:im_compare::<unnamed>@4:")]
             self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
