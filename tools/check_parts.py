@@ -100,6 +100,95 @@ def strip_comments_preserve_lines(text):
     return "".join(out)
 
 
+def preprocess_c_logical_lines(text):
+    """Apply ISO C translation phases 1-3, returning [(physical_line, logical_line), ...].
+
+    Phase 2 backslash-newline splicing (including GCC/Clang trailing horizontal whitespace)
+    and Phase 3 comment replacement (every /* ... */ block comment, even multi-line, becomes
+    a single space) run in one pass so multi-line comments never split a directive while each
+    logical line retains the exact 1-based physical line of its first token.
+    """
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    chars = []
+    phys = 1
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch == "\\":
+            j = i + 1
+            while j < n and text[j] in (" ", "\t", "\f", "\v"):
+                j += 1
+            if j < n and text[j] == "\n":
+                phys += 1
+                i = j + 1
+                continue
+        chars.append((ch, phys))
+        if ch == "\n":
+            phys += 1
+        i += 1
+
+    results = []
+    buf = []
+    first_line = None
+    line_start = 1
+    in_str = None
+    k = 0
+    m = len(chars)
+    while k < m:
+        ch, pline = chars[k]
+        if in_str:
+            if ch == "\n":
+                in_str = None
+                results.append((first_line if first_line is not None else line_start, "".join(buf)))
+                buf = []
+                first_line = None
+                line_start = pline + 1
+                k += 1
+                continue
+            buf.append(ch)
+            if ch == "\\" and k + 1 < m and chars[k + 1][0] != "\n":
+                buf.append(chars[k + 1][0])
+                k += 2
+                continue
+            if ch == in_str:
+                in_str = None
+            k += 1
+        elif ch == "\n":
+            results.append((first_line if first_line is not None else line_start, "".join(buf)))
+            buf = []
+            first_line = None
+            line_start = pline + 1
+            k += 1
+        elif ch in ('"', "'"):
+            if first_line is None:
+                first_line = pline
+            in_str = ch
+            buf.append(ch)
+            k += 1
+        elif ch == "/" and k + 1 < m and chars[k + 1][0] == "/":
+            buf.append(" ")
+            k += 2
+            while k < m and chars[k][0] != "\n":
+                k += 1
+        elif ch == "/" and k + 1 < m and chars[k + 1][0] == "*":
+            buf.append(" ")
+            k += 2
+            while k < m:
+                if chars[k][0] == "*" and k + 1 < m and chars[k + 1][0] == "/":
+                    k += 2
+                    break
+                k += 1
+        else:
+            if first_line is None and ch not in (" ", "\t", "\f", "\v"):
+                first_line = pline
+            buf.append(ch)
+            k += 1
+    if buf or first_line is not None:
+        results.append((first_line if first_line is not None else line_start, "".join(buf)))
+    return results
+
+
 _TRAILING_SPLICE_RE = re.compile(r"\\[ \t\f\v]*$")
 
 
@@ -350,9 +439,7 @@ def check_parts(manifest_path):
                 continue
             scanned.add(fp)
             rel = fp.relative_to(root).as_posix()
-            logical_lines, line_numbers = splice_c_lines(read_c_source(fp, rel))
-            cleaned = strip_comments_preserve_lines("\n".join(logical_lines))
-            for lineno, line in zip(line_numbers, cleaned.split("\n")):
+            for lineno, line in preprocess_c_logical_lines(read_c_source(fp, rel)):
                 m = inc_re.match(line)
                 if not m:
                     continue
@@ -452,10 +539,8 @@ def _resolve_repo_include(inc_text, file_path, root):
 
 def _scan_file_includes(fp, root, inc_re):
     rel = fp.relative_to(root).as_posix()
-    logical_lines, line_numbers = splice_c_lines(read_c_source(fp, rel))
-    cleaned = strip_comments_preserve_lines("\n".join(logical_lines))
     entries = []
-    for lineno, line in zip(line_numbers, cleaned.split("\n")):
+    for lineno, line in preprocess_c_logical_lines(read_c_source(fp, rel)):
         m = inc_re.match(line)
         if not m:
             continue

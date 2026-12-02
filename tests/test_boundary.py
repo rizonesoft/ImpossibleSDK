@@ -663,6 +663,8 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
                 ("samples_ws_splice", "samples/demo/main.c", '#in\\   \nclude "../../src/gpu/im_d3d.h"\n'),
                 ("samples_warning_quote", "samples/demo/main.c", "#warning don't\n#include \"../../src/gpu/im_d3d.h\"\n"),
                 ("samples_commented_dir", "samples/demo/main.c", '/* a */ # /* b */ include /* c */ "../../src/gpu/im_d3d.h"\n'),
+                ("samples_multiline_comment_dir", "samples/demo/main.c", '# /* header\n */ include /* path\n */ "../../src/gpu/im_d3d.h"\n'),
+                ("samples_spliced_comment_dir", "samples/demo/main.c", '/\\\n* comment\n*\\\n/ #include "../../src/gpu/im_d3d.h"\n'),
             ):
                 repo = make_mini_repo(f"out_{label}")
                 (repo / rel).write_text(inc, encoding="utf-8")
@@ -708,6 +710,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
                 ("direct", "", "#include <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
                 ("import", "", "#import <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
                 ("bom_import", "", "\ufeff#import <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
+                ("multiline_comment_inc", "", "# /* select\n */ include <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
                 ("digraph_import", "", "%:import <d3d11.h>\nvoid f(ID3D11DeviceContext *c) { c->lpVtbl->Dispatch(c,1,1,1); }\n", "d3d11.h"),
                 ("helper", "#include <d3d11.h>\n", '#include "helper.h"\n', "d3d11.h"),
                 ("unknwnbase", "", "#include <unknwnbase.h>\n", "unknwnbase.h"),
