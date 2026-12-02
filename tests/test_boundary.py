@@ -666,6 +666,8 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
                 ("samples_commented_dir", "samples/demo/main.c", '/* a */ # /* b */ include /* c */ "../../src/gpu/im_d3d.h"\n'),
                 ("samples_multiline_comment_dir", "samples/demo/main.c", '# /* header\n */ include /* path\n */ "../../src/gpu/im_d3d.h"\n'),
                 ("samples_spliced_comment_dir", "samples/demo/main.c", '/\\\n* comment\n*\\\n/ #include "../../src/gpu/im_d3d.h"\n'),
+                ("samples_c11_macro_R_not_raw_string", "samples/demo/main.c", '#define R\nconst char *s = R"(example";\n#include "../../src/gpu/im_d3d.h"\n'),
+                ("samples_cxx23_comment_trigraph_no_splice", "samples/demo/main.cpp", '// comment ??/\n#include "../../src/gpu/im_d3d.h"\n'),
             ):
                 repo = make_mini_repo(f"out_{label}")
                 (repo / rel).write_text(inc, encoding="utf-8")
@@ -728,10 +730,10 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
                     check_parts.check_parts(repo_sdk / "parts.json")
                 self.assertIn(needle, str(ctx.exception))
 
-            # 5. Multiline C++ raw string literals containing #include text are NOT treated as include directives.
+            # 5. Multiline C++ raw string literals (including false spliced terminators) are NOT treated as include directives.
             repo_raw = make_mini_repo("cpp_raw_string")
             (repo_raw / "samples/demo/doc.cpp").write_text(
-                'const char *example = R"doc(\n#include <d3d11.h>\n#include "../../src/gpu/im_d3d.h"\n)doc";\n',
+                'const char *example = R"doc(\n)do\\\nc"\n#include <d3d11.h>\n#include "../../src/gpu/im_d3d.h"\n)doc";\n',
                 encoding="utf-8",
             )
             check_parts.check_parts(repo_raw / "parts.json")

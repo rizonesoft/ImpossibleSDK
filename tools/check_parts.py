@@ -53,43 +53,159 @@ _C11_TRIGRAPHS = {
 }
 
 
-def _match_raw_string_prefix(chars, k):
-    """If chars[k:] begins a C++ raw string literal (R\"delim(...), u8R\"..., etc.), return (content_start, closing_seq)."""
-    m = len(chars)
-    # Must not be part of a longer identifier (e.g. FOO_R"(...)").
-    if k > 0 and (chars[k - 1][0].isalnum() or chars[k - 1][0] == "_"):
+def _match_raw_string_text(text, i):
+    """If unspliced C++ text[i:] begins a raw string literal (R\"delim(...), u8R\"..., etc.), return (content_start, closing_seq)."""
+    n = len(text)
+    if i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_"):
         return None
-    p = k
-    if p + 1 < m and chars[p][0] == "u" and chars[p + 1][0] == "8":
+    p = i
+    if p + 1 < n and text[p] == "u" and text[p + 1] == "8":
         p += 2
-    elif p < m and chars[p][0] in ("u", "U", "L"):
+    elif p < n and text[p] in ("u", "U", "L"):
         p += 1
-    if p + 1 >= m or chars[p][0] != "R" or chars[p + 1][0] != '"':
+    if p + 1 >= n or text[p] != "R" or text[p + 1] != '"':
         return None
     p += 2
     delim = []
-    while p < m and chars[p][0] != "(":
-        ch = chars[p][0]
+    while p < n and text[p] != "(":
+        ch = text[p]
         if ch in (")", "\\", " ", "\t", "\v", "\f", "\n") or len(delim) >= 16:
             return None
         delim.append(ch)
         p += 1
-    if p >= m or chars[p][0] != "(":
+    if p >= n or text[p] != "(":
         return None
     return p + 1, ")" + "".join(delim) + '"'
 
 
-def preprocess_c_logical_lines(text):
-    """Apply ISO C11/C++23 translation phases 1-3, returning [(physical_line, logical_line), ...].
+def _skip_spliced_newlines(text, i, phys):
+    """Consume any Phase-2 backslash + optional horizontal whitespace + newline continuations at text[i:]."""
+    n = len(text)
+    while i < n and text[i] == "\\":
+        j = i + 1
+        while j < n and text[j] in (" ", "\t", "\f", "\v"):
+            j += 1
+        if j < n and text[j] == "\n":
+            phys += 1
+            i = j + 1
+            continue
+        break
+    return i, phys
 
-    Phase 1 translates CRLF/CR to LF and all nine C11 trigraphs (including ??/ and ??=).
-    Phase 2 splices backslash-newline continuations (including GCC/Clang trailing horizontal whitespace).
-    Phase 3 replaces // and /* ... */ comments (including multi-line block comments) with a single space
-    and consumes C++ raw string literals (R\"delim(...)delim\") across newlines without splitting directives
-    or misinterpreting raw-string contents as preprocessor directives, while preserving exact 1-based physical lines.
-    """
+
+def _preprocess_cxx23_logical_lines(text):
+    """Apply ISO C++23 phases 1-3: no trigraphs, raw strings scanned on unspliced text before phase-2 splicing."""
     text = text.replace("\r\n", "\n").replace("\r", "\n")
-    # Phase 1: trigraph translation preserving each character's 1-based physical line.
+    n = len(text)
+    results = []
+    buf = []
+    first_line = None
+    line_start = 1
+    in_str = None
+    i = 0
+    phys = 1
+    while i < n:
+        i, phys = _skip_spliced_newlines(text, i, phys)
+        if i >= n:
+            break
+        ch = text[i]
+        if in_str:
+            if ch == "\n":
+                in_str = None
+                results.append((first_line if first_line is not None else line_start, "".join(buf)))
+                buf = []
+                first_line = None
+                phys += 1
+                line_start = phys
+                i += 1
+                continue
+            buf.append(ch)
+            i += 1
+            if ch == "\\":
+                i, phys = _skip_spliced_newlines(text, i, phys)
+                if i < n and text[i] != "\n":
+                    buf.append(text[i])
+                    i += 1
+                continue
+            if ch == in_str:
+                in_str = None
+            continue
+        if ch == "\n":
+            results.append((first_line if first_line is not None else line_start, "".join(buf)))
+            buf = []
+            first_line = None
+            phys += 1
+            line_start = phys
+            i += 1
+            continue
+        if ch in ("R", "u", "U", "L") and (raw_match := _match_raw_string_text(text, i)) is not None:
+            if first_line is None:
+                first_line = phys
+            buf.append(" ")
+            content_start, closing = raw_match
+            end = text.find(closing, content_start)
+            if end == -1:
+                phys += text.count("\n", i)
+                i = n
+            else:
+                after = end + len(closing)
+                phys += text.count("\n", i, after)
+                i = after
+            continue
+        if ch in ('"', "'"):
+            if first_line is None:
+                first_line = phys
+            in_str = ch
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == "/":
+            i2, phys2 = _skip_spliced_newlines(text, i + 1, phys)
+            if i2 < n and text[i2] == "/":
+                buf.append(" ")
+                i, phys = i2 + 1, phys2
+                while i < n:
+                    i, phys = _skip_spliced_newlines(text, i, phys)
+                    if i >= n or text[i] == "\n":
+                        break
+                    i += 1
+                continue
+            if i2 < n and text[i2] == "*":
+                buf.append(" ")
+                i, phys = i2 + 1, phys2
+                while i < n:
+                    i, phys = _skip_spliced_newlines(text, i, phys)
+                    if i >= n:
+                        break
+                    if text[i] == "*":
+                        i3, phys3 = _skip_spliced_newlines(text, i + 1, phys)
+                        if i3 < n and text[i3] == "/":
+                            i, phys = i3 + 1, phys3
+                            break
+                    if text[i] == "\n":
+                        phys += 1
+                    i += 1
+                continue
+        if first_line is None and ch not in (" ", "\t", "\f", "\v"):
+            first_line = phys
+        buf.append(ch)
+        i += 1
+    if buf or first_line is not None:
+        results.append((first_line if first_line is not None else line_start, "".join(buf)))
+    return results
+
+
+def preprocess_c_logical_lines(text, is_cxx=False):
+    """Apply ISO C11 (is_cxx=False) or ISO C++23 (is_cxx=True) translation phases 1-3.
+
+    Returns [(physical_line, logical_line), ...] with exact 1-based physical line of each logical
+    line's first token. C11 translates all nine trigraphs before line splicing and never treats R\"(\"
+    as a raw string; C++23 omits trigraphs and parses raw strings on unspliced text.
+    """
+    if is_cxx:
+        return _preprocess_cxx23_logical_lines(text)
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    # Phase 1: C11 trigraph translation preserving each character's 1-based physical line.
     p1 = []
     phys = 1
     i = 0
@@ -121,7 +237,7 @@ def preprocess_c_logical_lines(text):
         chars.append((ch, pline))
         i += 1
 
-    # Phase 3: comments -> single space, raw strings -> single space, normal strings bounded by newline.
+    # Phase 3: C11 comments -> single space, normal strings bounded by newline (no C++ raw strings).
     results = []
     buf = []
     first_line = None
@@ -154,17 +270,6 @@ def preprocess_c_logical_lines(text):
             first_line = None
             line_start = pline + 1
             k += 1
-        elif ch in ("R", "u", "U", "L") and (raw_match := _match_raw_string_prefix(chars, k)) is not None:
-            if first_line is None:
-                first_line = pline
-            buf.append(" ")
-            k, closing = raw_match
-            clen = len(closing)
-            while k < m:
-                if k + clen <= m and all(chars[k + c][0] == closing[c] for c in range(clen)):
-                    k += clen
-                    break
-                k += 1
         elif ch in ('"', "'"):
             if first_line is None:
                 first_line = pline
@@ -192,6 +297,26 @@ def preprocess_c_logical_lines(text):
     if buf or first_line is not None:
         results.append((first_line if first_line is not None else line_start, "".join(buf)))
     return results
+
+
+def _logical_lines_for_file(fp, rel, default_cxx=False):
+    """Return preprocessed (physical_line, logical_line) pairs using the file's language mode."""
+    text = read_c_source(fp, rel)
+    suf = Path(fp).suffix.lower()
+    if suf == ".c":
+        return preprocess_c_logical_lines(text, is_cxx=False)
+    if suf in (".cpp", ".hpp", ".cc", ".cxx") or default_cxx:
+        return preprocess_c_logical_lines(text, is_cxx=True)
+    # Shared .h / extensionless headers may be included from either C11 or C++23: check both modes.
+    c_lines = preprocess_c_logical_lines(text, is_cxx=False)
+    cxx_lines = preprocess_c_logical_lines(text, is_cxx=True)
+    seen = set(c_lines)
+    merged = list(c_lines)
+    for item in cxx_lines:
+        if item not in seen:
+            seen.add(item)
+            merged.append(item)
+    return merged
 
 
 def read_c_source(fp, rel=None):
@@ -503,7 +628,7 @@ def check_parts(manifest_path):
                 continue
             scanned.add(fp)
             rel = fp.relative_to(root).as_posix()
-            for lineno, line in preprocess_c_logical_lines(read_c_source(fp, rel)):
+            for lineno, line in _logical_lines_for_file(fp, rel, default_cxx=(not info.get("portable", True) and name == "cxx")):
                 m = inc_re.match(line)
                 if not m:
                     continue
@@ -604,7 +729,7 @@ def _resolve_repo_include(inc_text, file_path, root):
 def _scan_file_includes(fp, root, inc_re):
     rel = fp.relative_to(root).as_posix()
     entries = []
-    for lineno, line in preprocess_c_logical_lines(read_c_source(fp, rel)):
+    for lineno, line in _logical_lines_for_file(fp, rel):
         m = inc_re.match(line)
         if not m:
             continue
