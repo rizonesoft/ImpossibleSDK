@@ -893,44 +893,14 @@ def exported_headers(root, manifest_path=None):
     return out
 
 
-_NON_NS_PREFIX = _QUAL_TOKENS | _MARKER_TOKENS | frozenset({
-    "struct", "union", "enum", "class", "typename", "typedef", "using", "return", "extern", "static", "inline",
-})
-
-
 def _tokenize_c_text(lineno, text):
-    """Tokenize C/C++ code text into [(lineno, token), ...], combining qualified names across :: without gluing keywords."""
-    raw = []
+    """Tokenize C/C++ code text into [(lineno, token), ...], keeping '::' as a distinct token."""
+    tokens = []
     for m in _C_TOKEN_RE.finditer(text):
         tok = m.group(0)
         if tok[0] in ('"', "'"):
             continue
-        raw.append(tok)
-    tokens = []
-    i = 0
-    n = len(raw)
-    while i < n:
-        tok = raw[i]
-        # Leading global scope '::A::B'
-        if tok == "::" and i + 1 < n and raw[i + 1][0].isalpha() or (tok == "::" and i + 1 < n and raw[i + 1][0] == "_"):
-            parts = ["::" + raw[i + 1]]
-            i += 2
-            while i + 1 < n and raw[i] == "::" and (raw[i + 1][0].isalpha() or raw[i + 1][0] == "_"):
-                parts.append("::" + raw[i + 1])
-                i += 2
-            tokens.append((lineno, "".join(parts)))
-            continue
-        # Qualified name 'A::B' (never glue keywords/qualifiers like 'const' before '::A')
-        if (tok[0].isalpha() or tok[0] == "_") and tok not in _NON_NS_PREFIX:
-            parts = [tok]
-            i += 1
-            while i + 1 < n and raw[i] == "::" and (raw[i + 1][0].isalpha() or raw[i + 1][0] == "_"):
-                parts.append("::" + raw[i + 1])
-                i += 2
-            tokens.append((lineno, "".join(parts)))
-            continue
         tokens.append((lineno, tok))
-        i += 1
     return tokens
 
 
@@ -995,22 +965,65 @@ def collect_void_aliases_for_files(paths, root):
     return _close_void_aliases(pairs)
 
 
+def _is_ident_tok(tok):
+    return bool(tok) and (tok[0].isalpha() or tok[0] == "_")
+
+
 def _check_untyped_void_tokens(rel, toks, void_aliases=None):
-    """Reject any unmarked 'void ... *' (or alias of void) in a declaration or macro-body token stream."""
+    """Reject any unmarked 'void ... *' (or qualified/unqualified alias of void) without keyword denylists."""
     vset = void_aliases if void_aliases is not None else {"void"}
     n = len(toks)
-    for i, (lineno, tok) in enumerate(toks):
-        if tok not in vset:
+    for star_idx, (star_line, star_tok) in enumerate(toks):
+        if star_tok != "*":
             continue
-        j = i + 1
+        # Walk backward from '*' across post-type qualifiers and IM_MEMORY / IM_CONTEXT markers.
+        j = star_idx - 1
         marked_after = False
-        while j < n and (toks[j][1] in _QUAL_TOKENS or toks[j][1] in _MARKER_TOKENS):
+        while j >= 0 and (toks[j][1] in _QUAL_TOKENS or toks[j][1] in _MARKER_TOKENS):
             if toks[j][1] in _MARKER_TOKENS:
                 marked_after = True
-            j += 1
-        if j >= n or toks[j][1] != "*":
+            j -= 1
+        if j < 0 or not _is_ident_tok(toks[j][1]):
             continue
-        k = i - 1
+
+        # Match the qualified-name suffix ending at toks[j] (e.g. 'void', 'A::Element', '::A::Element').
+        # Never match a bare unqualified name when preceded by '::', and never glue arbitrary tokens before '::'.
+        matched_name = None
+        name_start = j
+        end_line = toks[j][0]
+        if j == 0 or toks[j - 1][1] != "::":
+            if toks[j][1] in vset:
+                matched_name = toks[j][1]
+                name_start = j
+        else:
+            segs = [toks[j][1]]
+            cur = j - 1  # points at '::'
+            while cur >= 0 and toks[cur][1] == "::":
+                # Check globally-qualified form '::' + '::'.join(segs) first (e.g. 'constexpr ::A::Element *').
+                gname = "::" + "::".join(segs)
+                if gname in vset:
+                    matched_name = gname
+                    name_start = cur
+                    break
+                if cur - 1 >= 0 and _is_ident_tok(toks[cur - 1][1]):
+                    segs.insert(0, toks[cur - 1][1])
+                    qname = "::".join(segs)
+                    if qname in vset:
+                        matched_name = qname
+                        name_start = cur - 1
+                        # Include a leading '::' right before this qualified name if present.
+                        if cur - 2 >= 0 and toks[cur - 2][1] == "::":
+                            name_start = cur - 2
+                        break
+                    cur -= 2
+                else:
+                    break
+
+        if matched_name is None:
+            continue
+
+        # Check for IM_MEMORY / IM_CONTEXT immediately before the matched type (allowing cv-qualifiers between).
+        k = name_start - 1
         marked_before = False
         while k >= 0 and (toks[k][1] in _QUAL_TOKENS or toks[k][1] in _MARKER_TOKENS):
             if toks[k][1] in _MARKER_TOKENS:
@@ -1018,7 +1031,7 @@ def _check_untyped_void_tokens(rel, toks, void_aliases=None):
             k -= 1
         if not (marked_before or marked_after):
             raise PartsError(
-                f"{rel}:{lineno}: unmarked untyped pointer '{tok} *' (mark with IM_MEMORY or IM_CONTEXT)"
+                f"{rel}:{end_line}: unmarked untyped pointer '{matched_name} *' (mark with IM_MEMORY or IM_CONTEXT)"
             )
 
 

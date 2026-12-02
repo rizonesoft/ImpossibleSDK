@@ -4765,6 +4765,8 @@ class ExportedHeaderCheck(unittest.TestCase):
                 ("macro_scoped_void_alias", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\nnamespace B { using Element = int; }\n#define IM_BAD_SCOPED_PTR A::Element *\n#endif\n", "include/impossible/edge.h:5:"),
                 ("macro_scoped_void_alias_spaced", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\n#define IM_BAD_SPACED_PTR A :: Element *\n#endif\n", "include/impossible/edge.h:4:"),
                 ("macro_const_global_scoped_void", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\n#define IM_BAD_CONST_GLOBAL const ::A::Element *\n#endif\n", "include/impossible/edge.h:4:"),
+                ("macro_constexpr_global_scoped_void", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\n#define IM_BAD_CONSTEXPR constexpr ::A::Element *\n#endif\n", "include/impossible/edge.h:4:"),
+                ("macro_thread_local_scoped_void", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace A { using Element = void; }\n#define IM_BAD_TL thread_local ::A::Element *\n#endif\n", "include/impossible/edge.h:4:"),
                 ("angle_include_shadowed_by_src", "#include <winerror.h>\nint im_ok(void);\n", "include/impossible/edge.h:1:"),
                 ("raw_noderef_attr", "#include <impossible/base.h>\n__attribute__((noderef)) void *im_raw1(void);\n", "include/impossible/edge.h:2:"),
                 ("raw_addrspace_attr", "#include <impossible/base.h>\n__attribute__((address_space(101))) void *im_raw2(void);\n", "include/impossible/edge.h:2:"),
