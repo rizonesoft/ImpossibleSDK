@@ -74,11 +74,11 @@ class Pin(unittest.TestCase):
             if not boot.home(part).is_dir():
                 self.skipTest(f"needs bootstrapped {part['name']} in {boot.tools_root()}")
 
-        for folder in ("tools", "cmake", "abi", "include", "src", "ui", "parts"):
+        for folder in ("tools", "cmake", "abi", "include", "src", "ui", "parts", "licenses"):
             shutil.copytree(ROOT / folder, self.sdk / folder, dirs_exist_ok=True)
         for rel in ("toolchain.json", "parts.json"):
             shutil.copy2(ROOT / rel, self.sdk / rel)
-        git(self.sdk, "add", "tools", "cmake", "abi", "include", "src", "ui", "parts", "toolchain.json", "parts.json")
+        git(self.sdk, "add", "tools", "cmake", "abi", "include", "src", "ui", "parts", "licenses", "toolchain.json", "parts.json")
         git(self.sdk, "commit", "-qm", "add sdk build tools and cxx part")
         commit = git(self.sdk, "rev-parse", "HEAD")
         self.pin(commit)
