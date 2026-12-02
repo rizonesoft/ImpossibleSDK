@@ -1520,52 +1520,59 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     cxx_scope_names = set()
     cxx_scope_ctx = ({}, {}, {}, ())
 
-    def _strip_exception_specs(s):
-        # Strip C++ exception specifications (noexcept, noexcept(...), throw(...)), which are
-        # part of Clang's C++17+ qualType spelling but absent in C and never part of overload identity.
+    def _strip_exception_specs(s, *, top_level_only=False):
+        # Strip C++ exception specifications (noexcept, noexcept(...), throw(...)).
+        # When top_level_only=True, only depth-0 trailing specs on a function type are stripped so
+        # nested noexcept inside callback parameter types remains distinct for C++17+ overloads.
         out = []
         i = 0
         n = len(s)
+        paren_depth = 0
         while i < n:
-            m = re.match(r"\s*\b(?:noexcept|throw)\b", s[i:])
-            if m and (i == 0 or not (s[i - 1].isalnum() or s[i - 1] == "_")):
-                j = i + m.end()
-                k = j
-                while k < n and s[k].isspace():
-                    k += 1
-                if k < n and s[k] == "(":
-                    depth = 1
-                    k += 1
-                    while k < n and depth > 0:
-                        if s[k] == "(":
-                            depth += 1
-                        elif s[k] == ")":
-                            depth -= 1
+            if not top_level_only or paren_depth == 0:
+                m = re.match(r"\s*\b(?:noexcept|throw)\b", s[i:])
+                if m and (i == 0 or not (s[i - 1].isalnum() or s[i - 1] == "_")):
+                    j = i + m.end()
+                    k = j
+                    while k < n and s[k].isspace():
                         k += 1
-                    i = k
-                    continue
-                if m.group(0).strip() == "noexcept":
-                    i = j
-                    continue
-            out.append(s[i])
+                    if k < n and s[k] == "(":
+                        depth = 1
+                        k += 1
+                        while k < n and depth > 0:
+                            if s[k] == "(":
+                                depth += 1
+                            elif s[k] == ")":
+                                depth -= 1
+                            k += 1
+                        i = k
+                        continue
+                    if m.group(0).strip() == "noexcept":
+                        i = j
+                        continue
+            ch = s[i]
+            if ch == "(":
+                paren_depth += 1
+            elif ch == ")" and paren_depth > 0:
+                paren_depth -= 1
+            out.append(ch)
             i += 1
         return "".join(out)
 
-    def _canon_merge_type(qt):
+    def _canon_merge_type(qt, *, strip_nested_noexcept=False):
         if not qt:
             return ""
-        s = _strip_exception_specs(qt)
+        s = _strip_exception_specs(qt, top_level_only=not strip_nested_noexcept)
         s = re.sub(r"\(\s*void\s*\)", "()", s)
         s = re.sub(r"\b(?:struct|union|enum)\s+", "", s)
         s = re.sub(r"\b_Bool\b", "bool", s)
         s = re.sub(r"\s*\b(?:restrict|__restrict|__restrict__|_Nonnull|_Nullable|_Null_unspecified)\b", "", s)
         return re.sub(r"\s+", " ", s).strip()
 
-    def _merge_decl_key(label):
-        # Canonical source-level identity across C and C++ passes: (canon_kind, qual_name, line:col, canon_qt).
-        # Preserves distinct C++ overload types even when expanded from a single macro at identical line:col,
-        # while collapsing C/C++ spelling differences (RecordDecl vs CXXRecordDecl, (void) vs (), tag keywords,
-        # _Bool vs bool, and Clang nullability qualifiers) for identical source declarations.
+    def _merge_decl_keys(label):
+        # Returns (exact_key, relaxed_key) for order-independent two-pass C/C++ matching.
+        # Pass 1 matches exact_key (preserving nested noexcept in callback parameter types);
+        # Pass 2 matches relaxed_key only among declarations still unmatched in both languages.
         kind, rest = label.split(":", 1)
         canon_kind = "RecordDecl" if kind == "CXXRecordDecl" else kind
         if "#" in rest:
@@ -1579,18 +1586,25 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
             qt = loc_parts[2] if len(loc_parts) == 3 else ""
         else:
             loc_tag, qt = loc_rest, ""
-        return (canon_kind, qname, loc_tag, _canon_merge_type(qt))
+        is_fn = canon_kind in ("FunctionDecl", "CXXMethodDecl", "CXXConstructorDecl", "CXXDestructorDecl")
+        exact_qt = _canon_merge_type(qt, strip_nested_noexcept=False) if is_fn else re.sub(r"\s+", " ", re.sub(r"\s*\b(?:restrict|__restrict|__restrict__|_Nonnull|_Nullable|_Null_unspecified)\b", "", re.sub(r"\b_Bool\b", "bool", re.sub(r"\b(?:struct|union|enum)\s+", "", re.sub(r"\(\s*void\s*\)", "()", qt))))).strip()
+        relaxed_qt = _canon_merge_type(qt, strip_nested_noexcept=True)
+        return (
+            (canon_kind, qname, loc_tag, exact_qt),
+            (canon_kind, qname, loc_tag, relaxed_qt),
+        )
 
     # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h/.inc/.inl headers.
     #    For .inc/.inl, a C-only parse error falls back to the C++23 pass so valid C++ inline templates are accepted,
     #    while any C-valid .inc/.inl still receives full C AST, macro, and expression checks.
-    #    Cross-language merge uses multiset subtraction against C-pass keys so within-pass entries (including
-    #    macro-expanded C++ overloads at identical line:col) are never suppressed.
+    #    Cross-language merge uses two-pass multiset matching against C-pass declarations: exact canonical keys first
+    #    (order-independent, preserving C++17+ nested-noexcept callback overloads), then relaxed fallback only for
+    #    entries still unmatched in both C and C++.
     suf = hp.suffix.lower()
     is_c_header = suf == ".h"
     is_dual_inc = suf in (".inc", ".inl")
     c_parsed = False
-    c_key_counts = {}
+    c_entries = []
     if is_c_header or is_dual_inc:
         try:
             ast_c = _run_clang_ast(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, rel)
@@ -1602,8 +1616,7 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
             cnt, names, c_void_aliases, c_scope_names, c_scope_ctx = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
             total_decls += cnt
             for dn in names:
-                mk = _merge_decl_key(dn)
-                c_key_counts[mk] = c_key_counts.get(mk, 0) + 1
+                c_entries.append(_merge_decl_keys(dn))
                 all_decl_names.append(dn)
 
     # 3. C++23 AST check for shared .h, .hpp, .hh, .hxx, .inl, .inc, and extensionless headers.
@@ -1611,12 +1624,31 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
         ast_cxx = _run_clang_ast(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, rel)
         cnt, names, cxx_void_aliases, cxx_scope_names, cxx_scope_ctx = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         total_decls += cnt
-        for dn in names:
-            mk = _merge_decl_key(dn)
-            if c_key_counts.get(mk, 0) > 0:
-                c_key_counts[mk] -= 1
+        cxx_keys = [_merge_decl_keys(dn) for dn in names]
+        cxx_matched = [False] * len(names)
+        c_used = [False] * len(c_entries)
+        c_exact_buckets = {}
+        for ci, (ek, _rk) in enumerate(c_entries):
+            c_exact_buckets.setdefault(ek, []).append(ci)
+        for xi, (ek, _rk) in enumerate(cxx_keys):
+            bucket = c_exact_buckets.get(ek)
+            if bucket:
+                c_used[bucket.pop(0)] = True
+                cxx_matched[xi] = True
+        c_relaxed_buckets = {}
+        for ci, (_ek, rk) in enumerate(c_entries):
+            if not c_used[ci]:
+                c_relaxed_buckets.setdefault(rk, []).append(ci)
+        for xi, (_ek, rk) in enumerate(cxx_keys):
+            if cxx_matched[xi]:
                 continue
-            all_decl_names.append(dn)
+            bucket = c_relaxed_buckets.get(rk)
+            if bucket:
+                c_used[bucket.pop(0)] = True
+                cxx_matched[xi] = True
+        for xi, dn in enumerate(names):
+            if not cxx_matched[xi]:
+                all_decl_names.append(dn)
 
     # 4. Active macro-expansion check + Clang-folded expression operand check (sizeof/alignof/[...]).
     if c_parsed:
