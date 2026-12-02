@@ -4765,11 +4765,11 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "#ifdef NDEBUG\n"
                 "typedef unsigned long long im_rel_size;\n"
                 "#endif\n"
-                "#define IM_DECL_T(T) void im_resize_ov(T *bytes);\n"
+                "#define IM_DECL_T(T) void im_resize_ov(int n, T *bytes);\n"
                 "#ifdef __cplusplus\n"
                 "#define IM_SHARED_READ int im_read(long count); int im_read(int count);\n"
                 "#define IM_VISIT int visit(int (*cb)(int) noexcept); int visit(int (*cb)(int));\n"
-                "#define IM_RESIZE_OV IM_DECL_T(long) IM_DECL_T(decltype(sizeof(im_rel_size)))\n"
+                "#define IM_RESIZE_OV IM_DECL_T(long) IM_DECL_T(decltype(sizeof(n) + sizeof(im_rel_size)))\n"
                 "#define IM_NOEXCEPT noexcept\n"
                 "#define IM_NOEXCEPT_COND noexcept(sizeof(int) >= 4)\n"
                 "#define IM_RESTRICT\n"
@@ -4777,7 +4777,7 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "#else\n"
                 "#define IM_SHARED_READ int im_read(int count);\n"
                 "#define IM_VISIT int visit(int (*cb)(int));\n"
-                "#define IM_RESIZE_OV IM_DECL_T(typeof(sizeof(im_rel_size)))\n"
+                "#define IM_RESIZE_OV IM_DECL_T(typeof(sizeof(n) + sizeof(im_rel_size)))\n"
                 "#define IM_NOEXCEPT\n"
                 "#define IM_NOEXCEPT_COND\n"
                 "#define IM_RESTRICT restrict\n"
@@ -4818,6 +4818,7 @@ class ExportedHeaderCheck(unittest.TestCase):
             ov_parms = [r for r in sm_rows if r.startswith("ParmVarDecl:im_resize_ov::bytes@30:")]
             self.assertEqual(len(ov_parms), 2, f"expected 2 im_resize_ov params (typeof/decltype + long *), got {ov_parms}")
             self.assertTrue(any(r.endswith(":long *") for r in ov_parms), ov_parms)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_resize_ov::n@30:")]), 2, sm_rows)
             cmp_params = [d for d in enames if d.startswith("ParmVarDecl:im_compare::<unnamed>@4:")]
             self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
