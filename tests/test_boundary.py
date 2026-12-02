@@ -1034,6 +1034,7 @@ class UntypedPointerMarkers(unittest.TestCase):
             for label, rel, body in (
                 ("void_const_star", "parts/png/png.h", "void const *im_probe(void);\n"),
                 ("void_newline_star", "parts/png/png.h", "void\n*im_probe(void);\n"),
+                ("macro_unmarked_void_ptr", "parts/png/png.h", "#define IM_DECLARE_CONTEXT(name) void *name\n"),
                 ("ui_nested_subhdr", "ui/detail/alloc.h", "void *im_nested(void);\n"),
             ):
                 case_dir = tmp / label
@@ -1048,6 +1049,7 @@ class UntypedPointerMarkers(unittest.TestCase):
             (ok_dir / "ui/detail").mkdir(parents=True)
             (ok_dir / "ui/detail/ok.h").write_text(
                 '#define IM_NOTE "void *"\n'
+                '#define IM_DECLARE_CONTEXT(name) IM_CONTEXT void *name\n'
                 'IM_CONTEXT\nvoid *im_wrapped_ok(void);\n'
                 'const char *im_note_str(void) { return "void const *"; }\n',
                 encoding="utf-8",

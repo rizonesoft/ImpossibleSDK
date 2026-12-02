@@ -772,6 +772,7 @@ def check_parts(manifest_path):
 _C_TOKEN_RE = re.compile(
     r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[A-Za-z_][A-Za-z0-9_]*|\*|[()\[\]{};,]'
 )
+_DEFINE_BODY_RE = re.compile(r"^(?:#|%:)\s*define\s+[A-Za-z_][A-Za-z0-9_]*(?:\([^)]*\))?\s+(.*)$")
 _QUAL_TOKENS = frozenset({"const", "volatile", "restrict", "_Atomic", "__restrict", "__restrict__"})
 _MARKER_TOKENS = frozenset({"IM_MEMORY", "IM_CONTEXT"})
 
@@ -795,12 +796,17 @@ def _exported_c_headers(root):
 
 
 def _declaration_tokens(lines):
-    """Tokenize preprocessed logical lines into [(lineno, token), ...], skipping directives and string/char literals."""
+    """Tokenize preprocessed logical lines (and #define replacement bodies) into [(lineno, token), ...], skipping literals."""
     tokens = []
     for lineno, line in lines:
         s = line.lstrip()
-        if not s or s.startswith("#") or s.startswith("%:"):
+        if not s:
             continue
+        if s.startswith("#") or s.startswith("%:"):
+            dm = _DEFINE_BODY_RE.match(s)
+            if not dm:
+                continue
+            s = dm.group(1)
         for m in _C_TOKEN_RE.finditer(s):
             tok = m.group(0)
             if tok[0] in ('"', "'"):
