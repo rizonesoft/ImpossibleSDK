@@ -46,7 +46,7 @@ title: "TODO-02 -- The Windows Boundary"
 | 7 | §7 | Link only objects built here | §6 | [x] |
 | 8 | §8 | Private names only in the Windows layer | §6 | [x] |
 | 9 | §9 | Source check for Windows headers | -- | [ ] |
-| 10 | §10 | Markers on untyped pointers in headers | §2 | [ ] |
+| 10 | §10 | Markers on untyped pointers in headers | §2 | [x] |
 | 11 | §11 | Exported-header check | §10 | [ ] |
 | 12 | §12 | Portable parts stay portable | §6, §8 | [ ] |
 | 13 | §13 | One effective tier for build and packaging | §5, D08 T01 §2 | [ ] |
@@ -294,13 +294,16 @@ A handle can hide in a `void *`, so each untyped pointer in an exported header s
 1. Define the two markers in `include/impossible/base.h`. Done when: both compile away as C and C++.
 2. Mark every untyped pointer in every exported header. Done when: §11's check finds none unmarked.
 
-- [ ] Define `IM_MEMORY` and `IM_CONTEXT` in `include/impossible/base.h` and document each in a comment. Done when: the site build shows both and each expands to nothing in C and C++. Cheaper substitute: one marker for both.
-- [ ] Mark the untyped pointers of `include/impossible/*.h` (`im_alloc`, `im_free`, the memory primitives, the `user` field of `im_window`). Done when: each carries the right marker and every program still builds. Cheaper substitute: casting to `char *`.
-- [ ] Mark `ctx` and the table fields in `ui/host.h`. Done when: the host table's pointers read `IM_CONTEXT` or `IM_MEMORY` and `tests/fixtures/test_host.c` builds. Cheaper substitute: leaving the host table unmarked.
-- [ ] Mark the allocator table in `parts/png/png.h` and every other `void *` in an exported `parts/*/*.h`. Done when: `tests/fixtures/png_tests.c` builds and no `void *` is left unmarked. Cheaper substitute: marking only `png.h`.
-- [ ] Commit: `headers: mark every untyped pointer`
+- [x] Define `IM_MEMORY` and `IM_CONTEXT` in `include/impossible/base.h` and document each in a comment. Done when: the site build shows both and each expands to nothing in C and C++. Cheaper substitute: one marker for both.
+- [x] Mark the untyped pointers of `include/impossible/*.h` (`im_alloc`, `im_free`, the memory primitives, the `user` field of `im_window`). Done when: each carries the right marker and every program still builds. Cheaper substitute: casting to `char *`.
+- [x] Mark `ctx` and the table fields in `ui/host.h`. Done when: the host table's pointers read `IM_CONTEXT` or `IM_MEMORY` and `tests/fixtures/test_host.c` builds. Cheaper substitute: leaving the host table unmarked.
+- [x] Mark the allocator table in `parts/png/png.h` and every other `void *` in an exported `parts/*/*.h`. Done when: `tests/fixtures/png_tests.c` builds and no `void *` is left unmarked. Cheaper substitute: marking only `png.h`.
+- [x] Commit: `headers: mark every untyped pointer`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the header check of §11 fails when one marker is removed from `parts/png/png.h`.
+
+> **Verified:** 2026-12-02 | §10 | 3051b4fedf3f9a547bc82038da129bb312f266c6
+> **Review:** `docs/reviews/d09-t02-s10.json`
 
 ## 11. Exported-header check
 
