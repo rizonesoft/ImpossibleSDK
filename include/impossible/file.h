@@ -18,7 +18,7 @@ im_result im_read(const char *path, size_t most, char **data, size_t *length);
    is not waited for. The unique part names the temporary file and must differ
    between callers. A name another program
    holds for a moment is waited out, for up to 2 s from the first refusal. */
-im_result im_write(const char *path, const void *data, size_t length, bool replace, const char *unique);
+im_result im_write(const char *path, const IM_MEMORY void *data, size_t length, bool replace, const char *unique);
 
 /* Makes one folder; IM_OK too when it is there. */
 im_result im_make_folder(const char *path);
@@ -33,7 +33,7 @@ im_result im_delete(const char *path);
 bool im_exists(const char *path);
 
 /* Calls each for every entry but . and .., until it gives false. */
-im_result im_list(const char *path, bool (*each)(void *user, const char *name, bool folder), void *user);
+im_result im_list(const char *path, bool (*each)(IM_CONTEXT void *user, const char *name, bool folder), IM_CONTEXT void *user);
 
 /* All of standard input; IM_TOO_LARGE above most bytes, and IM_FAILED when it
    cannot be read or there is no memory. */

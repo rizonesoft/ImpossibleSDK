@@ -419,7 +419,7 @@ static uint32_t restyle_recursive(im_tree *tree, im_node *node, const im_palette
         }
     }
     if (node->bound_sm) {
-        im_state_machine *sm = (im_state_machine *)node->bound_sm;
+        im_state_machine *sm = node->bound_sm;
         if (sm->res_node != node) {
             im_states_set_resource_context(sm, node, window_palette);
             paint_changed = true;

@@ -9,17 +9,27 @@
 extern "C" {
 #endif
 
+/* Marks an untyped pointer to bytes the program owns or asked for; expands to nothing in C and C++. */
+#ifndef IM_MEMORY
+#define IM_MEMORY
+#endif
+
+/* Marks an untyped context pointer the caller or SDK passes back to itself; expands to nothing in C and C++. */
+#ifndef IM_CONTEXT
+#define IM_CONTEXT
+#endif
+
 /* Maximum number of directory entries supported in a single ICO or CUR file. */
 #define IM_ICO_MAX_ENTRIES 256u
 
 /* Caller-supplied memory allocator for ICO/CUR decoding and encoding (both callbacks required). */
 typedef struct im_ico_alloc {
     /* Allocate size bytes, returning NULL on failure. */
-    void *(*alloc)(void *ctx, size_t size);
+    IM_MEMORY void *(*alloc)(IM_CONTEXT void *ctx, size_t size);
     /* Release a buffer previously returned by alloc with its original size. */
-    void (*free)(void *ctx, void *ptr, size_t size);
+    void (*free)(IM_CONTEXT void *ctx, IM_MEMORY void *ptr, size_t size);
     /* Opaque caller context passed to alloc and free. */
-    void *ctx;
+    IM_CONTEXT void *ctx;
 } im_ico_alloc;
 
 /* Container type declared in the ICONDIR header. */

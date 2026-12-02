@@ -139,7 +139,7 @@ class Site(unittest.TestCase):
             pre_m = re.search(r"<pre[^>]*>(.*?)</pre>", sec_html, re.S)
             self.assertIsNotNone(pre_m, "missing code block in memcpy section")
             code_text = html_mod.unescape(re.sub(r"<[^>]+>", "", pre_m.group(1)))
-            self.assertIn("void *memcpy(void *restrict to, const void *restrict from, size_t bytes);", code_text)
+            self.assertIn("IM_MEMORY void *memcpy(IM_MEMORY void *restrict to, const IM_MEMORY void *restrict from, size_t bytes);", code_text)
             self.assertNotIn('extern "C"', code_text)
             self.assertNotIn("#endif", code_text)
             self.assertRegex(
@@ -156,8 +156,8 @@ class Site(unittest.TestCase):
         )
         self.change(
             "include/impossible/base.h",
-            "#else\nvoid *memcpy(void *restrict to, const void *restrict from, size_t bytes);\n#endif",
-            "#else\n#if defined(__clang__)\nvoid *memcpy(void *restrict to, const void *restrict from, size_t bytes);\n#endif\n#endif /* __cplusplus */",
+            "#else\nIM_MEMORY void *memcpy(IM_MEMORY void *restrict to, const IM_MEMORY void *restrict from, size_t bytes);\n#endif",
+            "#else\n#if defined(__clang__)\nIM_MEMORY void *memcpy(IM_MEMORY void *restrict to, const IM_MEMORY void *restrict from, size_t bytes);\n#endif\n#endif /* __cplusplus */",
         )
         with tempfile.TemporaryDirectory() as folder2:
             out2 = Path(folder2)
@@ -169,7 +169,7 @@ class Site(unittest.TestCase):
             pre_m2 = re.search(r"<pre[^>]*>(.*?)</pre>", sec_m2.group(0), re.S)
             self.assertIsNotNone(pre_m2)
             code_text2 = html_mod.unescape(re.sub(r"<[^>]+>", "", pre_m2.group(1)))
-            self.assertIn("void *memcpy(void *restrict to, const void *restrict from, size_t bytes);", code_text2)
+            self.assertIn("IM_MEMORY void *memcpy(IM_MEMORY void *restrict to, const IM_MEMORY void *restrict from, size_t bytes);", code_text2)
             self.assertNotIn("#endif", code_text2)
             self.assertNotIn("#if", code_text2)
             self.assertRegex(

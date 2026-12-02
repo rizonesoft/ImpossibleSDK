@@ -973,5 +973,71 @@ class OpaqueWindowBoundary(unittest.TestCase):
             self.assertEqual(r_run.returncode, 0, f"1000-cycle leak check failed rc={r_run.returncode}: {r_run.stdout}{r_run.stderr}")
 
 
+class UntypedPointerMarkers(unittest.TestCase):
+    def test_markers_expand_to_nothing_and_headers_compile_standalone_and_both_orders(self):
+        cc = str(_pinned_cc())
+        cxx = str(Path(cc).with_name(Path(cc).name.replace("clang", "clang++")))
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            # 1. Both IM_MEMORY and IM_CONTEXT expand to nothing in C11 and C++23.
+            probe = tmp / "expand.c"
+            probe.write_text("#include <impossible/base.h>\nIM_MEMORY int a;\nIM_CONTEXT int b;\n", encoding="utf-8")
+            for lang, compiler, std in (("c", cc, "-std=c11"), ("c++", cxx, "-std=c++23")):
+                r = _run_kill_tree([compiler, std, "-E", "-P", "-x", lang, f"-I{ROOT / 'include'}", str(probe)], timeout=30)
+                self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+                self.assertNotIn("IM_MEMORY", r.stdout)
+                self.assertNotIn("IM_CONTEXT", r.stdout)
+                self.assertIn("int a;", r.stdout)
+                self.assertIn("int b;", r.stdout)
+
+            # 2. Standalone and both include orders (base.h before part, part before base.h) compile warning-free.
+            cases = [
+                ("png_standalone", [f"-I{ROOT / 'parts/png'}", f"-I{ROOT / 'parts/deflate'}", f"-I{ROOT / 'parts/image'}"], '#include "png.h"\n'),
+                ("png_after_base", [f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/png'}", f"-I{ROOT / 'parts/deflate'}", f"-I{ROOT / 'parts/image'}"], '#include <impossible/base.h>\n#include "png.h"\n'),
+                ("png_before_base", [f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/png'}", f"-I{ROOT / 'parts/deflate'}", f"-I{ROOT / 'parts/image'}"], '#include "png.h"\n#include <impossible/base.h>\n'),
+                ("host_after_base", [f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}"], '#include <impossible/base.h>\n#include "host.h"\n'),
+                ("host_before_base", [f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}"], '#include "host.h"\n#include <impossible/base.h>\n'),
+                ("unicode_before_base", [f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/unicode'}"], '#include "unicode.h"\n#include <impossible/base.h>\n'),
+            ]
+            for name, inc_flags, src_text in cases:
+                f = tmp / f"{name}.c"
+                f.write_text(src_text + "int ok(void) { return 0; }\n", encoding="utf-8")
+                for lang, compiler, std in (("c", cc, "-std=c11"), ("c++", cxx, "-std=c++23")):
+                    r = _run_kill_tree([compiler, std, "-Wall", "-Wextra", "-Werror", "-x", lang, *inc_flags, "-fsyntax-only", str(f)], timeout=30)
+                    self.assertEqual(r.returncode, 0, f"{name} ({lang}) failed: {r.stderr}{r.stdout}")
+
+    def test_exported_headers_marked_and_png_ctx_removal_fails_at_exact_line(self):
+        # 1. Production repo passes check_untyped_pointer_markers.
+        check_parts.check_untyped_pointer_markers(ROOT)
+
+        # 2. Removing IM_CONTEXT from ctx in parts/png/png.h (while IM_MEMORY remains on the same line) fails.
+        with tempfile.TemporaryDirectory() as tmp_str:
+            tmp = Path(tmp_str)
+            png_dir = tmp / "parts/png"
+            png_dir.mkdir(parents=True)
+            orig = (ROOT / "parts/png/png.h").read_text(encoding="utf-8")
+            mutated = orig.replace(
+                "IM_MEMORY void *(*alloc)(IM_CONTEXT void *ctx, size_t size);",
+                "IM_MEMORY void *(*alloc)(void *ctx, size_t size);",
+                1,
+            )
+            self.assertNotEqual(orig, mutated)
+            (png_dir / "png.h").write_text(mutated, encoding="utf-8")
+            with self.assertRaises(check_parts.PartsError) as ctx:
+                check_parts.check_untyped_pointer_markers(tmp)
+            self.assertIn("parts/png/png.h:", str(ctx.exception))
+
+    def test_site_publishes_im_memory_and_im_context_headings_and_fresh_first_window(self):
+        with tempfile.TemporaryDirectory() as tmp_str:
+            out = Path(tmp_str)
+            r = _run_kill_tree([sys.executable, str(ROOT / "tools/site/build.py"), "--out", str(out)], timeout=120)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            base_html = (out / "docs/api-base.html").read_text(encoding="utf-8")
+            for sym in ("IM_MEMORY", "IM_CONTEXT"):
+                m = re.search(rf'<section class="fn"><h2 id="{sym}">.*?</section>', base_html, re.S)
+                self.assertIsNotNone(m, f"missing dedicated {sym} section in api-base.html")
+                self.assertIn("expands to nothing in C and C++", m.group(0))
+
+
 if __name__ == "__main__":
     unittest.main()

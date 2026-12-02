@@ -35,28 +35,33 @@ extern "C" {
 #define IM_ERANGE 34
 #endif
 
+/* Marks an untyped pointer to bytes the program owns or asked for; expands to nothing in C and C++. */
+#ifndef IM_MEMORY
+#define IM_MEMORY
+#endif
+
 /* Returns the calling thread's errno slot without importing a C runtime DLL. */
 int *IM_LIBC_SYM(_errno)(void);
 
 /* Allocates size bytes aligned to at least 16 bytes via im_alloc. */
-void *IM_LIBC_SYM(malloc)(size_t size);
+IM_MEMORY void *IM_LIBC_SYM(malloc)(size_t size);
 /* Releases memory obtained from malloc, calloc, realloc, or aligned allocation. */
-void IM_LIBC_SYM(free)(void *ptr);
+void IM_LIBC_SYM(free)(IM_MEMORY void *ptr);
 /* Resizes an allocation, preserving existing bytes on failure. */
-void *IM_LIBC_SYM(realloc)(void *ptr, size_t size);
+IM_MEMORY void *IM_LIBC_SYM(realloc)(IM_MEMORY void *ptr, size_t size);
 /* Allocates zero-initialized storage for nmemb elements of size bytes with overflow check. */
-void *IM_LIBC_SYM(calloc)(size_t nmemb, size_t size);
+IM_MEMORY void *IM_LIBC_SYM(calloc)(size_t nmemb, size_t size);
 /* Allocates size bytes aligned to a power-of-two alignment via im_alloc. */
-void *IM_LIBC_SYM(aligned_alloc)(size_t alignment, size_t size);
+IM_MEMORY void *IM_LIBC_SYM(aligned_alloc)(size_t alignment, size_t size);
 /* Windows-order aligned allocation wrapper around aligned_alloc. */
-void *IM_LIBC_SYM(_aligned_malloc)(size_t size, size_t alignment);
+IM_MEMORY void *IM_LIBC_SYM(_aligned_malloc)(size_t size, size_t alignment);
 /* Releases an allocation obtained from _aligned_malloc or aligned_alloc. */
-void IM_LIBC_SYM(_aligned_free)(void *ptr);
+void IM_LIBC_SYM(_aligned_free)(IM_MEMORY void *ptr);
 /* Allocates aligned storage into *memptr, leaving *memptr unchanged on error. */
-int IM_LIBC_SYM(posix_memalign)(void **memptr, size_t alignment, size_t size);
+int IM_LIBC_SYM(posix_memalign)(IM_MEMORY void **memptr, size_t alignment, size_t size);
 
 /* Finds the first occurrence of byte c within the first n bytes of s. */
-void *IM_LIBC_SYM(memchr)(const void *s, int c, size_t n);
+IM_MEMORY void *IM_LIBC_SYM(memchr)(const IM_MEMORY void *s, int c, size_t n);
 /* Returns the length of the NUL-terminated byte string s. */
 size_t IM_LIBC_SYM(strlen)(const char *s);
 /* Returns the length of s up to maxlen bytes. */

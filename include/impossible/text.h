@@ -31,7 +31,7 @@ typedef struct im_text {
 
 /* Adds text to the end. */
 void im_add(im_text *text, const char *more);
-void im_add_bytes(im_text *text, const void *more, size_t bytes); /* Adds bytes, zeros too. */
+void im_add_bytes(im_text *text, const IM_MEMORY void *more, size_t bytes); /* Adds bytes, zeros too. */
 void im_add_number(im_text *text, uint64_t value, int least_digits); /* Adds a number, with zeros in front up to 24 digits. */
 void im_text_free(im_text *text); /* Gives the memory back and starts again as empty. */
 

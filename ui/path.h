@@ -65,7 +65,7 @@ typedef struct im_stroke_style {
 } im_stroke_style;
 
 /* Per-pixel shader callback receiving local-space Q30 coordinates and returning straight 0xAARRGGBB. */
-typedef uint32_t (*im_path_shader_fn)(void *ctx, int64_t lx_q30, int64_t ly_q30);
+typedef uint32_t (*im_path_shader_fn)(IM_CONTEXT void *ctx, int64_t lx_q30, int64_t ly_q30);
 
 /* Initialise an empty growable path with a caller-supplied allocator and fill rule. */
 bool im_path_init(im_path *path, im_allocator alloc, im_fill_rule fill_rule);
@@ -130,7 +130,7 @@ bool im_path_fill_argb(im_surface *surface, im_allocator alloc, const im_path_da
 /* Fill path with a per-pixel local-space shader callback, honouring surface->transform and
    surface->layers. Returns false on allocation failure without modifying surface pixels. */
 bool im_path_fill_shaded(im_surface *surface, im_allocator alloc, const im_path_data *path,
-                         im_path_shader_fn shader, void *shader_ctx);
+                         im_path_shader_fn shader, IM_CONTEXT void *shader_ctx);
 
 /* Stroke path in local space (before surface->transform) with style and straight 0xAARRGGBB color,
    honouring caps, joins, miter limit, dashes, surface->transform and surface->layers.
@@ -142,7 +142,7 @@ bool im_path_stroke_argb(im_surface *surface, im_allocator alloc, const im_path_
    shader callback, honouring surface->transform and surface->layers.
    Returns false on allocation failure without modifying surface pixels. */
 bool im_path_stroke_shaded(im_surface *surface, im_allocator alloc, const im_path_data *path,
-                           const im_stroke_style *style, im_path_shader_fn shader, void *shader_ctx);
+                           const im_stroke_style *style, im_path_shader_fn shader, IM_CONTEXT void *shader_ctx);
 
 /* Draw a compiled path stretched into dst_rect (stretch_mode matches im_stretch: 0=None, 1=Fill,
    2=Uniform, 3=UniformToFill) with optional straight ARGB fill and optional stroke. */
@@ -154,9 +154,9 @@ bool im_path_draw_stretched(im_surface *surface, im_allocator alloc, const im_pa
    callback for fill and stroke (used for multi-stop theme brushes on compiled Path nodes). */
 bool im_path_draw_stretched_shaded(im_surface *surface, im_allocator alloc, const im_path_data *path,
                                    im_rect dst_rect, int stretch_mode,
-                                   uint32_t fill_argb, im_path_shader_fn fill_shader, void *fill_ctx,
+                                   uint32_t fill_argb, im_path_shader_fn fill_shader, IM_CONTEXT void *fill_ctx,
                                    const im_stroke_style *stroke_style, uint32_t stroke_argb,
-                                   im_path_shader_fn stroke_shader, void *stroke_ctx);
+                                   im_path_shader_fn stroke_shader, IM_CONTEXT void *stroke_ctx);
 
 #ifdef __cplusplus
 }

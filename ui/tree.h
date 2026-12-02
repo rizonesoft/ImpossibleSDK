@@ -12,6 +12,19 @@
 extern "C" {
 #endif
 
+/* Marks an untyped pointer to bytes the program owns or asked for; expands to nothing in C and C++. */
+#ifndef IM_MEMORY
+#define IM_MEMORY
+#endif
+
+/* Marks an untyped context pointer the caller or SDK passes back to itself; expands to nothing in C and C++. */
+#ifndef IM_CONTEXT
+#define IM_CONTEXT
+#endif
+
+/* Forward declaration for the optional visual state machine bound to a node (defined in states.h). */
+struct im_state_machine;
+
 /* Sentinel for an unset/Auto dimension (width or height). */
 #define IM_FIXED_AUTO ((im_fixed)INT32_MIN)
 
@@ -19,16 +32,16 @@ extern "C" {
 #define IM_FIXED_INF ((im_fixed)INT32_MAX)
 
 /* Caller-supplied allocator callbacks used by im_tree for all dynamic storage. */
-typedef void *(*im_alloc_fn)(void *ctx, size_t size);
-typedef void *(*im_realloc_fn)(void *ctx, void *ptr, size_t old_size, size_t new_size);
-typedef void (*im_free_fn)(void *ctx, void *ptr, size_t size);
+typedef IM_MEMORY void *(*im_alloc_fn)(IM_CONTEXT void *ctx, size_t size);
+typedef IM_MEMORY void *(*im_realloc_fn)(IM_CONTEXT void *ctx, IM_MEMORY void *ptr, size_t old_size, size_t new_size);
+typedef void (*im_free_fn)(IM_CONTEXT void *ctx, IM_MEMORY void *ptr, size_t size);
 
 /* Allocator table passed to im_tree_init. Every callback must be non-NULL. */
 typedef struct im_allocator {
     im_alloc_fn alloc;
     im_realloc_fn realloc;
     im_free_fn free;
-    void *ctx;
+    IM_CONTEXT void *ctx;
 } im_allocator;
 
 /* Two-dimensional size in 16.16 fixed-point logical units. */
@@ -391,7 +404,7 @@ typedef struct im_node {
     enum im_value_id theme_border_val;
     bool has_local_border_thickness;
     im_thickness theme_border_cache;
-    void *bound_sm;
+    struct im_state_machine *bound_sm;
 
     bool is_focused;
     uint32_t selection_start;
@@ -585,7 +598,7 @@ void im_node_bind_theme_values(im_node *node, bool has_padding, enum im_value_id
                                bool has_border, enum im_value_id border_val);
 
 /* Attach an optional im_state_machine to node so im_resources_restyle_tree refreshes it in place. */
-void im_node_bind_state_machine(im_node *node, void *sm);
+void im_node_bind_state_machine(im_node *node, struct im_state_machine *sm);
 
 /* Apply distinct transition presentation transform and opacity without overwriting authored RenderTransform or Opacity. */
 void im_node_set_transition_presentation(im_node *node, bool has_transform, const im_transform *transform,

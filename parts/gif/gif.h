@@ -9,17 +9,27 @@
 extern "C" {
 #endif
 
+/* Marks an untyped pointer to bytes the program owns or asked for; expands to nothing in C and C++. */
+#ifndef IM_MEMORY
+#define IM_MEMORY
+#endif
+
+/* Marks an untyped context pointer the caller or SDK passes back to itself; expands to nothing in C and C++. */
+#ifndef IM_CONTEXT
+#define IM_CONTEXT
+#endif
+
 /* Default maximum number of animation frames decoded by im_gif_decode_anim when max_frames == 0. */
 #define IM_GIF_DEFAULT_MAX_FRAMES 1024u
 
 /* Caller-supplied memory allocator for GIF decoding (both callbacks required). */
 typedef struct im_gif_alloc {
     /* Allocate size bytes, returning NULL on failure. */
-    void *(*alloc)(void *ctx, size_t size);
+    IM_MEMORY void *(*alloc)(IM_CONTEXT void *ctx, size_t size);
     /* Release a buffer previously returned by alloc with its original size. */
-    void (*free)(void *ctx, void *ptr, size_t size);
+    void (*free)(IM_CONTEXT void *ctx, IM_MEMORY void *ptr, size_t size);
     /* Opaque caller context passed to alloc and free. */
-    void *ctx;
+    IM_CONTEXT void *ctx;
 } im_gif_alloc;
 
 /* Header metadata returned by im_gif_probe without allocating pixel storage. */

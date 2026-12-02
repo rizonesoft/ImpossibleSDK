@@ -943,7 +943,7 @@ void im_node_bind_theme_values(im_node *node, bool has_padding, enum im_value_id
     node->theme_border_val = border_val;
 }
 
-void im_node_bind_state_machine(im_node *node, void *sm) {
+void im_node_bind_state_machine(im_node *node, struct im_state_machine *sm) {
     if (!node) return;
     node->bound_sm = sm;
 }

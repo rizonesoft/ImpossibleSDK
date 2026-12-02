@@ -10,6 +10,16 @@
 extern "C" {
 #endif
 
+/* Marks an untyped pointer to bytes the program owns or asked for; expands to nothing in C and C++. */
+#ifndef IM_MEMORY
+#define IM_MEMORY
+#endif
+
+/* Marks an untyped context pointer the caller or SDK passes back to itself; expands to nothing in C and C++. */
+#ifndef IM_CONTEXT
+#define IM_CONTEXT
+#endif
+
 /* Current host callback table ABI version (v1: memory + time; v2: full 10-domain table). */
 #define IM_HOST_VERSION 2u
 
@@ -58,24 +68,24 @@ typedef enum im_file_pick_kind {
 typedef struct im_host {
     uint32_t version;
     uint32_t size;
-    void *ctx;
+    IM_CONTEXT void *ctx;
 
     /* v1 prefix: memory (all three must be present as a unit) and monotonic millisecond clock. */
-    void *(*alloc)(void *ctx, size_t size);
-    void *(*realloc)(void *ctx, void *ptr, size_t old_size, size_t new_size);
-    void (*free)(void *ctx, void *ptr, size_t size);
-    uint32_t (*now_ms)(void *ctx);
+    IM_MEMORY void *(*alloc)(IM_CONTEXT void *ctx, size_t size);
+    IM_MEMORY void *(*realloc)(IM_CONTEXT void *ctx, IM_MEMORY void *ptr, size_t old_size, size_t new_size);
+    void (*free)(IM_CONTEXT void *ctx, IM_MEMORY void *ptr, size_t size);
+    uint32_t (*now_ms)(IM_CONTEXT void *ctx);
 
     /* v2 additions: clipboard, cursor, caret timing, IME, links, sound, files, screen reader. */
-    im_host_result (*clipboard_get_utf8)(void *ctx, char *buf, size_t cap, size_t *out_len);
-    im_host_result (*clipboard_set_utf8)(void *ctx, const char *utf8, size_t len);
-    im_host_result (*set_cursor)(void *ctx, im_cursor cursor);
-    im_host_result (*caret_blink_ms)(void *ctx, uint32_t *out_ms);
-    im_host_result (*ime_set_rect)(void *ctx, im_rect rect);
-    im_host_result (*open_url)(void *ctx, const char *utf8_url);
-    im_host_result (*play_sound)(void *ctx, im_sound_id sound);
-    im_host_result (*file_pick)(void *ctx, im_file_pick_kind kind, char *utf8_path, size_t cap, size_t *out_len);
-    im_host_result (*announce)(void *ctx, const char *utf8_text);
+    im_host_result (*clipboard_get_utf8)(IM_CONTEXT void *ctx, char *buf, size_t cap, size_t *out_len);
+    im_host_result (*clipboard_set_utf8)(IM_CONTEXT void *ctx, const char *utf8, size_t len);
+    im_host_result (*set_cursor)(IM_CONTEXT void *ctx, im_cursor cursor);
+    im_host_result (*caret_blink_ms)(IM_CONTEXT void *ctx, uint32_t *out_ms);
+    im_host_result (*ime_set_rect)(IM_CONTEXT void *ctx, im_rect rect);
+    im_host_result (*open_url)(IM_CONTEXT void *ctx, const char *utf8_url);
+    im_host_result (*play_sound)(IM_CONTEXT void *ctx, im_sound_id sound);
+    im_host_result (*file_pick)(IM_CONTEXT void *ctx, im_file_pick_kind kind, char *utf8_path, size_t cap, size_t *out_len);
+    im_host_result (*announce)(IM_CONTEXT void *ctx, const char *utf8_text);
 } im_host;
 
 /* Minimum readable table prefix (header: version, size, ctx). */
@@ -95,13 +105,13 @@ im_host_result im_host_require(const im_host *host, const char *callback_name, c
 im_allocator im_host_allocator(const im_host *host);
 
 /* Allocate zeroed bytes through host; returns NULL if host or any of its three memory callbacks is absent. */
-void *im_host_alloc(const im_host *host, size_t size);
+IM_MEMORY void *im_host_alloc(const im_host *host, size_t size);
 
 /* Resize memory through host (ptr==NULL allocates, new_size==0 frees); returns NULL if memory unit is absent. */
-void *im_host_realloc(const im_host *host, void *ptr, size_t old_size, size_t new_size);
+IM_MEMORY void *im_host_realloc(const im_host *host, IM_MEMORY void *ptr, size_t old_size, size_t new_size);
 
 /* Release memory through host; safe no-op if host, ptr, or memory unit is absent. */
-void im_host_free(const im_host *host, void *ptr, size_t size);
+void im_host_free(const im_host *host, IM_MEMORY void *ptr, size_t size);
 
 /* Return monotonic milliseconds from host, or 0 if now_ms is absent. */
 uint32_t im_host_now_ms(const im_host *host);

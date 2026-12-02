@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=3 sources=include/impossible/text.h,include/impossible/file.h,src/file.c,src/text.c reviewed=2026-12-01 -->
+<!-- page: group="Guide" order=3 sources=include/impossible/text.h,include/impossible/file.h,src/file.c,src/text.c reviewed=2026-12-02 -->
 # Text and files
 
 How do you read, build and save text? Paths and text are UTF-8 everywhere, a file is read whole, and a file you write is there complete or not at all.

@@ -56,7 +56,7 @@ struct im_window_state;
 typedef struct im_window {
     const wchar_t *title;
     int width, height; /* client size at 96 DPI, 1 to 32767 */
-    void *user;
+    IM_CONTEXT void *user;
     void (*paint)(struct im_window *window, im_canvas *canvas);
     bool (*event)(struct im_window *window, const im_event *event); /* true repaints; may be NULL */
     void (*tick)(struct im_window *window); /* one-shot frame timer callback; may be NULL */

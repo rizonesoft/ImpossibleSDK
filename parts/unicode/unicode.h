@@ -223,6 +223,11 @@ im_unicode_error im_unicode_breaker_init(im_unicode_breaker *st, im_unicode_brea
 im_unicode_error im_unicode_breaker_feed(im_unicode_breaker *st, const uint32_t *cps, size_t len, bool is_end,
                                          uint8_t *breaks, size_t breaks_cap, size_t *out_written);
 
+/* Marks an untyped pointer to bytes the program owns or asked for; expands to nothing in C and C++. */
+#ifndef IM_MEMORY
+#define IM_MEMORY
+#endif
+
 /* Return the exact scratch buffer size in bytes required by im_unicode_bidi_resolve* for a paragraph of len codepoints. */
 size_t im_unicode_bidi_scratch_size(size_t len);
 
@@ -230,14 +235,14 @@ size_t im_unicode_bidi_scratch_size(size_t len);
    base_level: 0 (LTR), 1 (RTL), or -1 (auto P2/P3). Caller provides scratch[scratch_bytes] (no heap allocation).
    levels_out[levels_cap] receives resolved levels (0..126); order_out (optional, NULL to skip) receives visual-to-logical indices. */
 im_unicode_error im_unicode_bidi_resolve(const uint32_t *cps, size_t len, int8_t base_level,
-                                         void *scratch, size_t scratch_bytes,
+                                         IM_MEMORY void *scratch, size_t scratch_bytes,
                                          uint8_t *levels_out, size_t levels_cap,
                                          size_t *order_out, size_t order_cap,
                                          int8_t *resolved_base_out);
 
 /* Resolve UAX #9 embedding levels directly from an array of im_bidi_class values (for UCD BidiTest.txt verification). */
 im_unicode_error im_unicode_bidi_resolve_classes(const uint8_t *classes, size_t len, int8_t base_level,
-                                                 void *scratch, size_t scratch_bytes,
+                                                 IM_MEMORY void *scratch, size_t scratch_bytes,
                                                  uint8_t *levels_out, size_t levels_cap,
                                                  size_t *order_out, size_t order_cap,
                                                  int8_t *resolved_base_out);

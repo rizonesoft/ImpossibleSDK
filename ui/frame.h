@@ -9,12 +9,17 @@
 extern "C" {
 #endif
 
+/* Marks an untyped context pointer the caller or SDK passes back to itself; expands to nothing in C and C++. */
+#ifndef IM_CONTEXT
+#define IM_CONTEXT
+#endif
+
 /* Host callback invoked when a frame must be scheduled (delay_ms == 0 means immediate).
    Returns true if the host accepted the wake-up request, or false on failure. */
-typedef bool (*im_frame_request_fn)(void *ctx, uint32_t delay_ms);
+typedef bool (*im_frame_request_fn)(IM_CONTEXT void *ctx, uint32_t delay_ms);
 
 /* Host callback invoked when an idle window cancels any previously armed frame timer. */
-typedef void (*im_frame_cancel_fn)(void *ctx);
+typedef void (*im_frame_cancel_fn)(IM_CONTEXT void *ctx);
 
 /* Demand-driven frame scheduler: wakes the host only while damage or animation is pending. */
 typedef struct im_frame_scheduler {
@@ -44,7 +49,7 @@ void im_frame_on_painted(im_frame_scheduler *sched, uint64_t painted_generation,
 
 /* Advance scheduler state at now_ms: calls request_fn only when a frame is owed; calls cancel_fn when idle. */
 bool im_frame_step(im_frame_scheduler *sched, const im_dirty_list *dirty, bool animating, uint32_t now_ms,
-    im_frame_request_fn request_fn, im_frame_cancel_fn cancel_fn, void *ctx);
+    im_frame_request_fn request_fn, im_frame_cancel_fn cancel_fn, IM_CONTEXT void *ctx);
 
 #ifdef __cplusplus
 }

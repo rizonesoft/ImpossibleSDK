@@ -765,7 +765,51 @@ def check_parts(manifest_path):
 
     check_d3d_header_scope(root, manifest_path)
     check_public_window_header(root)
+    check_untyped_pointer_markers(root)
     return parts
+
+
+UNTYPED_VOID_PTR_RE = re.compile(r"\bvoid\s*\*")
+UNTYPED_PTR_MARKER_BEFORE_RE = re.compile(
+    r"(?:^|[^A-Za-z0-9_])(?:(?:const|volatile)\s+)?(?:IM_MEMORY|IM_CONTEXT)\s+(?:(?:const|volatile)\s+)?$"
+)
+
+
+def _exported_c_headers(root):
+    """Return every exported C/part header checked for IM_MEMORY / IM_CONTEXT pointer markers."""
+    root = Path(root).resolve()
+    headers = []
+    inc_dir = root / "include"
+    if inc_dir.is_dir():
+        headers.extend(p for p in sorted(inc_dir.rglob("*")) if p.is_file() and p.suffix.lower() in (".h", ".hpp"))
+    ui_dir = root / "ui"
+    if ui_dir.is_dir():
+        headers.extend(p for p in sorted(ui_dir.glob("*.h")) if p.is_file())
+    parts_dir = root / "parts"
+    if parts_dir.is_dir():
+        for p in sorted(parts_dir.rglob("*.h")):
+            if not p.is_file():
+                continue
+            rel = p.relative_to(root).as_posix()
+            # Exempt parts/cxx/threading_abi.h (libc++ __external_threading ABI, per D09 T02 s11).
+            if rel == "parts/cxx/threading_abi.h":
+                continue
+            headers.append(p)
+    return headers
+
+
+def check_untyped_pointer_markers(root):
+    """Require every untyped void * in exported headers to carry IM_MEMORY or IM_CONTEXT."""
+    root = Path(root).resolve()
+    for p in _exported_c_headers(root):
+        rel = p.relative_to(root).as_posix()
+        for lineno, line in _logical_lines_for_file(p, rel):
+            for m in UNTYPED_VOID_PTR_RE.finditer(line):
+                prefix = line[: m.start()]
+                if not UNTYPED_PTR_MARKER_BEFORE_RE.search(prefix):
+                    raise PartsError(
+                        f"{rel}:{lineno}: unmarked untyped pointer 'void *' (mark with IM_MEMORY or IM_CONTEXT)"
+                    )
 
 
 PUBLIC_HEADER_WINDOWS_TYPE_RE = re.compile(

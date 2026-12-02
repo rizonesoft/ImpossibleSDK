@@ -41,7 +41,7 @@ static bool event(im_window *window, const im_event *event) {
 }
 ```
 
-The kinds of event are pointer move, down and up, and a key going down. [window.h](site:api-window.html) lists them, provides `im_window_invalidate`, `im_window_invalidate_rects`, `im_window_request_frame`, and `im_window_cancel_frame` for disjoint partial repaints and one-shot animation ticks (`canvas->dirty`, `canvas->dirty_rects`, `canvas->dirty_count`, and `canvas->full_redraw`), and [win_host.h](site:api-win_host.html) initializes the Windows host callback table for clock (`now_ms`) and cursor updates.
+The kinds of event are pointer move, down and up, and a key going down. `window->user` is marked `IM_CONTEXT`: it carries caller-owned state back into your `paint`, `event`, and `tick` callbacks and is never interpreted as a system handle. [window.h](site:api-window.html) lists the events and provides `im_window_invalidate`, `im_window_invalidate_rects`, `im_window_request_frame`, and `im_window_cancel_frame` for disjoint partial repaints and one-shot animation ticks (`canvas->dirty`, `canvas->dirty_rects`, `canvas->dirty_count`, and `canvas->full_redraw`), and [win_host.h](site:api-win_host.html) initializes the Windows host callback table for clock (`now_ms`) and cursor updates.
 
 ## What happens on a screen at 150 percent?
 
