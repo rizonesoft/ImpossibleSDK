@@ -307,6 +307,8 @@ A handle can hide in a `void *`, so each untyped pointer in an exported header s
 
 ## 11. Exported-header check
 
+> **Started:** 2026-12-02T02:50Z
+
 A header check fails when a header a shipping target exports declares a Windows type, handle or interface pointer in a function, a struct field or a callback argument, or an unmarked `void *`.
 
 **Phase:** 7
