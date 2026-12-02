@@ -4766,6 +4766,23 @@ class ExportedHeaderCheck(unittest.TestCase):
                 header_check.check_one_header(hdr, tmp, inc_dirs)
             self.assertIn("include/impossible/bad_detail.h:3:", str(sctx.exception))
 
+            # 6b. Later #include reopening namespace wire with 'using Element = int;' must NOT hide global void at earlier field.
+            (inc_root / "late_wire.h").write_text("#ifdef __cplusplus\nnamespace wire { using Element = int; }\n#endif\n", encoding="utf-8")
+            hdr.write_text(
+                "#include <impossible/base.h>\n"
+                "#ifdef __cplusplus\n"
+                "using Element = void;\n"
+                "namespace wire {\n"
+                "struct Packet { unsigned char slot[sizeof(Element *)]; };\n"
+                "}\n"
+                "#include \"late_wire.h\"\n"
+                "#endif\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(header_check.HeaderCheckError) as lwctx:
+                header_check.check_one_header(hdr, tmp, inc_dirs)
+            self.assertIn("include/impossible/edge.h:5:", str(lwctx.exception))
+
             # 7. Failing edge cases with exact expected file:line.
             bad_cases = [
                 ("locale_t_transitive", "#include <stdint.h>\n#ifdef __cplusplus\n_locale_t im_get(void);\n#endif\n", "include/impossible/edge.h:3:"),
@@ -4800,6 +4817,7 @@ class ExportedHeaderCheck(unittest.TestCase):
                 ("ns_local_alias_sizeof_bound", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace wire {\nusing Element = void;\nstruct Packet {\n    unsigned char slot[sizeof(Element *)];\n};\n}\n#endif\n", "include/impossible/edge.h:6:"),
                 ("ns_local_alias_multiline_sizeof_bound", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace wire {\nusing Element = void;\nstruct Packet {\n    unsigned char slot[\n        sizeof(Element *)\n    ];\n};\n}\n#endif\n", "include/impossible/edge.h:7:"),
                 ("same_line_after_ns_close_sizeof_bound", "#include <impossible/base.h>\n#ifdef __cplusplus\nusing Element = void;\nnamespace wire { using Element = int; } unsigned char slot[sizeof(Element *)];\n#endif\n", "include/impossible/edge.h:4:"),
+                ("long_comment_before_ns_close_sizeof_bound", "#include <impossible/base.h>\n#ifdef __cplusplus\nusing Element = void;\nnamespace wire { using Element = int; /* " + ("x" * 120) + " */ } unsigned char slot[sizeof(Element *)];\n#endif\n", "include/impossible/edge.h:4:"),
                 ("later_ns_alias_after_field_sizeof_bound", "#include <impossible/base.h>\n#ifdef __cplusplus\nusing Element = void;\nnamespace wire {\nstruct Packet {\n    unsigned char slot[sizeof(Element *)];\n};\nusing Element = int;\n}\n#endif\n", "include/impossible/edge.h:6:"),
                 ("deep_ns_alias_chain_12", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace N0 { using Element = void; }\n" + "".join(f"namespace N{i} = N{i - 1};\n" for i in range(1, 13)) + "N12::Element *im_deep_leak();\n#endif\n", "include/impossible/edge.h:16:"),
                 ("angle_include_shadowed_by_src", "#include <winerror.h>\nint im_ok(void);\n", "include/impossible/edge.h:1:"),

@@ -916,8 +916,99 @@ def _tokenize_with_cols(lineno, text):
     return toks, cols
 
 
+def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp):
+    """Run Clang JSON AST directly on clean_pp so scope_ranges and typedef_positions share exact (pp_line, pp_col) coordinates."""
+    cmd = [
+        str(compiler),
+        std_flag,
+        *extra_flags,
+        "-D__IM_MEMORY_TAG__=",
+        "-D__IM_CONTEXT_TAG__=",
+        "-Wno-incompatible-library-redeclaration",
+        "-Wno-unused-function",
+        "-Xclang", "-ast-dump=json",
+        "-fsyntax-only",
+        "-x", lang,
+        "-",
+    ]
+    res = subprocess.run(cmd, input=clean_pp, text=True, encoding="utf-8", errors="replace", capture_output=True)
+    if res.returncode != 0:
+        raise HeaderCheckError(f"<preprocessed>:1: failed {lang} scope-context AST parse (rc={res.returncode})")
+    ast_root = json.loads(res.stdout)
+    loc_state = {"file": None, "line": 0, "col": 0}
+    typedef_map = {}
+    typedef_positions = {}
+    ns_id_to_scope = {}
+    raw_ns_aliases = {}
+    scope_ranges = []
+
+    def walk(node, scope=()):
+        if not isinstance(node, dict):
+            return
+        raw_file, line, col, begin_pos, end_pos = _resolve_node_loc(node, loc_state)
+        kind = node.get("kind", "")
+        nid = node.get("id")
+        name = node.get("name") or ""
+        if kind in ("NamespaceDecl", "NamespaceAliasDecl") and nid and name:
+            ns_id_to_scope[nid] = scope + (name,)
+        if kind == "NamespaceAliasDecl" and name:
+            aliased = node.get("aliasedNamespace")
+            if isinstance(aliased, dict) and aliased.get("id"):
+                raw_ns_aliases[scope + (name,)] = aliased["id"]
+        if kind in ("TypedefDecl", "TypeAliasDecl"):
+            tinfo = node.get("type") or {}
+            qt = tinfo.get("qualType", "")
+            if name and qt and name not in _BUILTIN_WORDS:
+                tkey = scope + (name,)
+                # Preserve every definition position in linear TU order so re-opened scopes pick the latest <= pos.
+                typedef_map.setdefault(tkey, []).append(((line, col), qt, scope))
+                typedef_positions[tkey] = ("<pp>", (line, col))
+        if kind in ("NamespaceDecl", "RecordDecl", "CXXRecordDecl") and name:
+            child_scope = scope + (name,)
+            if raw_file == "<stdin>" and begin_pos[0] and end_pos[0] and end_pos >= begin_pos:
+                pub_child = tuple(s for s in child_scope if not s.startswith("<"))
+                if pub_child:
+                    scope_ranges.append(("<pp>", begin_pos, end_pos, pub_child))
+        elif kind in _FUNC_DECL_KINDS or kind == "CompoundStmt":
+            child_scope = scope + (f"<{kind}:{nid or line}>",)
+        else:
+            child_scope = scope
+        for ch in node.get("inner", ()):
+            walk(ch, child_scope)
+
+    walk(ast_root)
+    ns_aliases = {k: ns_id_to_scope[tid] for k, tid in raw_ns_aliases.items() if tid in ns_id_to_scope}
+    return typedef_map, ns_aliases, scope_ranges
+
+
+def _aliases_for_pp_pos(base_void_aliases, pos, scope, pp_typedef_map, ns_aliases):
+    """Resolve active unqualified void aliases at linear TU position 'pos' in 'scope' (exact TU ordering)."""
+    # Build visible typedef map using only definitions with dpos <= pos in the single linear preprocessed TU.
+    visible_td = {}
+    for k, defs in pp_typedef_map.items():
+        latest = None
+        for dpos, qt, tscope in defs:
+            if dpos <= pos:
+                latest = (qt, tscope)
+        if latest is not None:
+            visible_td[k] = latest
+    eff = set(base_void_aliases)
+    # Re-evaluate every visible leaf name in 'scope' (including global scope () when shadowed or unshadowed).
+    seen_leaves = {k[-1] for k in visible_td if not any(seg.startswith("<") for seg in k)}
+    for leaf in seen_leaves:
+        hit = _lookup_scoped_alias(leaf, scope, visible_td, ns_aliases)
+        if hit is not None:
+            exp = _expand_type_aliases(hit[0], visible_td, hit[1], ns_aliases=ns_aliases)
+            toks = [t for t in _TYPE_TOK_RE.findall(exp) if t not in _QUAL_WORDS]
+            if toks == ["void"]:
+                eff.add(leaf)
+            else:
+                eff.discard(leaf)
+    return eff
+
+
 def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, void_aliases, scope_names, scope_ctx):
-    """Check Clang-folded type operands (sizeof/alignof/[...]) in ordinary declarations via Clang -E output."""
+    """Check Clang-folded type operands (sizeof/alignof/[...]) in one unified linear preprocessed TU coordinate space."""
     wrapper = f'#include "{hp.resolve().as_posix()}"\n'
     cmd = [
         str(compiler),
@@ -935,24 +1026,89 @@ def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_
     if res.returncode != 0:
         err_rel, err_line, msg = _extract_clang_error_loc(res.stderr, root, hp.relative_to(root).as_posix())
         raise HeaderCheckError(f"{err_rel}:{err_line}: failed {lang} header preprocess (rc={res.returncode}): {msg}")
-    by_file = {}
+
+    # Replace '# <line> "<file>"' markers with blank lines so clean_pp line numbers match Clang's AST on clean_pp 1:1.
+    clean_lines = []
+    pp_line_to_orig = {}
+    repo_toks = []
+    repo_cols = []
     cur_rel = None
-    cur_line = 0
-    for raw_ln in res.stdout.splitlines():
+    cur_orig_line = 0
+    for pp_lineno, raw_ln in enumerate(res.stdout.splitlines(), 1):
         lm = _LINE_MARKER_RE.match(raw_ln)
         if lm:
-            cur_line = int(lm.group(1))
+            cur_orig_line = int(lm.group(1))
             fstr = lm.group(2)
             cur_rel = None if fstr.startswith("<") else _rel_if_in_repo(fstr, _norm_path(fstr), root, root_norm)
+            clean_lines.append("")
             continue
-        if cur_rel is not None and raw_ln.strip() and not raw_ln.lstrip().startswith("#"):
-            ltoks, lcols = _tokenize_with_cols(cur_line, raw_ln)
-            entry = by_file.setdefault(cur_rel, ([], []))
-            entry[0].extend(ltoks)
-            entry[1].extend(lcols)
-        cur_line += 1
-    for hrel, (all_toks, all_cols) in by_file.items():
-        _check_macro_expr_subtokens(hrel, all_toks, void_aliases, scope_names, scope_ctx, all_cols)
+        clean_lines.append(raw_ln)
+        if cur_rel is not None:
+            pp_line_to_orig[pp_lineno] = (cur_rel, cur_orig_line)
+            if raw_ln.strip() and not raw_ln.lstrip().startswith("#"):
+                ltoks, lcols = _tokenize_with_cols(pp_lineno, raw_ln)
+                repo_toks.extend(ltoks)
+                repo_cols.extend(lcols)
+        cur_orig_line += 1
+
+    # Fast path: skip AST scope-context build if no repo token contains '[' or sizeof/alignof with '*'.
+    if not any(t == "*" for _, t in repo_toks):
+        return
+    if not any(t in ("[", "sizeof", "alignof", "_Alignof") for _, t in repo_toks):
+        return
+
+    clean_pp = "\n".join(clean_lines) + "\n"
+    pp_typedef_map, pp_ns_aliases, pp_scope_ranges = _collect_clean_pp_scope_ctx(
+        compiler, lang, std_flag, extra_flags, clean_pp
+    )
+
+    n = len(repo_toks)
+    i = 0
+    while i < n:
+        _, tok = repo_toks[i]
+        sub_start = None
+        sub_end = None
+        if tok in ("sizeof", "alignof", "_Alignof") and i + 1 < n and repo_toks[i + 1][1] == "(":
+            depth = 1
+            j = i + 2
+            while j < n and depth > 0:
+                if repo_toks[j][1] == "(":
+                    depth += 1
+                elif repo_toks[j][1] == ")":
+                    depth -= 1
+                j += 1
+            sub_start, sub_end = i + 2, j - 1
+            i = j
+        elif tok == "[":
+            depth = 1
+            j = i + 1
+            while j < n and depth > 0:
+                if repo_toks[j][1] == "[":
+                    depth += 1
+                elif repo_toks[j][1] == "]":
+                    depth -= 1
+                j += 1
+            sub_start, sub_end = i + 1, j - 1
+            i = j
+        else:
+            i += 1
+            continue
+
+        if sub_start is None or sub_start >= sub_end:
+            continue
+        sub = repo_toks[sub_start:sub_end]
+        if not any(t == "*" for _, t in sub):
+            continue
+        pp_ln = sub[0][0]
+        pos = (pp_ln, repo_cols[sub_start])
+        sc = _scope_for_pos("<pp>", pos, pp_scope_ranges)
+        eff_aliases = _aliases_for_pp_pos(void_aliases, pos, sc, pp_typedef_map, pp_ns_aliases)
+        orig_rel, orig_line = pp_line_to_orig.get(pp_ln, (hp.relative_to(root).as_posix(), 1))
+        orig_sub = [(pp_line_to_orig.get(ln, (orig_rel, orig_line))[1], t) for ln, t in sub]
+        try:
+            check_parts._check_untyped_void_tokens(orig_rel, orig_sub, eff_aliases, scope_names)
+        except check_parts.PartsError as err:
+            raise HeaderCheckError(str(err)) from err
 
 
 def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return_decls=False):
