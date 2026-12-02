@@ -4791,7 +4791,12 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "void im_reg(void (*cb)(void) IM_NOEXCEPT);\n"
                 "void im_resize(IM_TYPEOF(sizeof(0)) bytes);\n"
                 "IM_DECL_RESIZE\n"
-                "IM_RESIZE_OV\n",
+                "IM_RESIZE_OV\n"
+                "int im_open(int flags\n"
+                "#ifdef __cplusplus\n"
+                "    , int mode = 0\n"
+                "#endif\n"
+                ");\n",
                 encoding="utf-8",
             )
             sm_cnt, sm_rows = header_check.check_one_header(shared_macro_hdr, tmp, inc_dirs, return_decls=True)
@@ -4819,6 +4824,10 @@ class ExportedHeaderCheck(unittest.TestCase):
             self.assertEqual(len(ov_parms), 2, f"expected 2 im_resize_ov params (typeof/decltype + long *), got {ov_parms}")
             self.assertTrue(any(r.endswith(":long *") for r in ov_parms), ov_parms)
             self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_resize_ov::n@30:")]), 2, sm_rows)
+            open_fns = [r for r in sm_rows if r.startswith("FunctionDecl:im_open@31:")]
+            self.assertEqual(open_fns, ["FunctionDecl:im_open@31:5:int (int)", "FunctionDecl:im_open@31:5:int (int, int)"], sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_open::flags@31:")]), 1, sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_open::mode@33:")]), 1, sm_rows)
             cmp_params = [d for d in enames if d.startswith("ParmVarDecl:im_compare::<unnamed>@4:")]
             self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)

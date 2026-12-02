@@ -1764,6 +1764,8 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
             if not cxx_matched[xi] and cxx_meta[xi][6] is None and isinstance(cxx_meta[xi][3], tuple)
         }
         overlap_pos = unmatched_c_pos & unmatched_cxx_pos
+        c_mangled_by_idx = {}
+        cxx_mangled_by_idx = {}
         if overlap_pos and c_parsed:
             c_protos = []
             for ci, meta in enumerate(c_raw_meta):
@@ -1799,11 +1801,14 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
                         continue
                     mk = _mangled_key(meta, c_mangled)
                     if mk is not None:
+                        c_mangled_by_idx[ci] = mk
                         c_mangled_buckets.setdefault(mk, []).append(ci)
                 for xi, meta in enumerate(cxx_meta):
                     if cxx_matched[xi] or meta[6] is not None or (meta[0], meta[1], meta[2]) not in overlap_pos:
                         continue
                     mk = _mangled_key(meta, cxx_mangled)
+                    if mk is not None:
+                        cxx_mangled_by_idx[xi] = mk
                     bucket = c_mangled_buckets.get(mk) if mk is not None else None
                     if bucket:
                         _mark_pair(bucket.pop(0), xi)
@@ -1829,7 +1834,30 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
         for tk, c_list in c_token_buckets.items():
             cxx_list = cxx_token_buckets.get(tk)
             if cxx_list and len(c_list) == 1 and len(cxx_list) == 1:
-                _mark_pair(c_list[0], cxx_list[0])
+                ci, xi = c_list[0], cxx_list[0]
+                c_sig, x_sig = c_raw_meta[ci][3], cxx_meta[xi][3]
+                if isinstance(c_sig, tuple) and isinstance(x_sig, tuple):
+                    if len(c_sig[0]) != len(x_sig[0]) or c_sig[1] != x_sig[1]:
+                        continue
+                    if ci in c_mangled_by_idx and xi in cxx_mangled_by_idx and c_mangled_by_idx[ci] != cxx_mangled_by_idx[xi]:
+                        continue
+                _mark_pair(ci, xi)
+        # Deduplicate 1-to-1 identical shared parameters belonging to unmatched C/C++ function variants
+        # (e.g. int im_open(int flags /* #ifdef __cplusplus , int mode = 0 #endif */)) while keeping
+        # any C++-only parameters like 'mode'.
+        c_unmatched_param_buckets = {}
+        for ci, (ek, _rk, tk) in enumerate(c_entries):
+            if not c_used[ci] and c_raw_meta[ci][6] is not None and tk is not None:
+                c_unmatched_param_buckets.setdefault((ek, tk), []).append(ci)
+        cxx_unmatched_param_buckets = {}
+        for xi, (ek, _rk, tk) in enumerate(cxx_keys):
+            if not cxx_matched[xi] and cxx_meta[xi][6] is not None and tk is not None:
+                cxx_unmatched_param_buckets.setdefault((ek, tk), []).append(xi)
+        for pk, c_list in c_unmatched_param_buckets.items():
+            cxx_list = cxx_unmatched_param_buckets.get(pk)
+            if cxx_list and len(c_list) == 1 and len(cxx_list) == 1:
+                c_used[c_list[0]] = True
+                cxx_matched[cxx_list[0]] = True
         for xi, dn in enumerate(names):
             if not cxx_matched[xi]:
                 all_decl_names.append(dn)
