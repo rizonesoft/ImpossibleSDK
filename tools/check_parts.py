@@ -796,12 +796,16 @@ _C_TOKEN_RE = re.compile(
 _DEFINE_FUNC_BODY_RE = re.compile(r"^(?:#|%:)\s*define\s+[A-Za-z_][A-Za-z0-9_]*\([^)]*\)\s*(.*)$")
 _DEFINE_OBJ_BODY_RE = re.compile(r"^(?:#|%:)\s*define\s+[A-Za-z_][A-Za-z0-9_]*\s+(.*)$")
 _QUAL_TOKENS = frozenset({"const", "volatile", "restrict", "_Atomic", "__restrict", "__restrict__"})
-_MARKER_TOKENS = frozenset({"IM_MEMORY", "IM_CONTEXT"})
+_MARKER_TOKENS = frozenset({"IM_MEMORY", "IM_CONTEXT", "__IM_MEMORY_TAG__", "__IM_CONTEXT_TAG__"})
 
 
 def _is_exempt_cxx_header(rel):
     """Exempt upstream libc++ headers and __external_threading ABI (covered by check_parts / s9)."""
-    return rel == "parts/cxx/threading_abi.h" or rel.startswith("parts/cxx/include/")
+    return (
+        rel == "parts/cxx/threading_abi.h"
+        or rel == "parts/cxx/__external_threading"
+        or rel.startswith("parts/cxx/include/")
+    )
 
 
 def exported_headers(root, manifest_path=None):
@@ -830,20 +834,22 @@ def exported_headers(root, manifest_path=None):
         seen.add(rp)
         out.append((rp, list(inc_dirs), owner))
 
-    def _is_dir_header(p, allow_extensionless=False):
+    def _is_dir_header(p):
         if not p.is_file():
             return False
         suf = p.suffix.lower()
         if suf in (".h", ".hpp", ".hh", ".hxx"):
             return True
-        if allow_extensionless and suf == "" and not p.name.startswith(".") and p.name.upper() not in ("README", "LICENSE", "NOTICE", "MAKEFILE"):
+        if suf == "" and not p.name.startswith(".") and p.name.upper() not in (
+            "README", "LICENSE", "NOTICE", "MAKEFILE", "COPYING", "AUTHORS", "CHANGELOG", "OWNERS",
+        ):
             return True
         return False
 
     inc_dir = root / "include"
     if inc_dir.is_dir():
         for p in sorted(inc_dir.rglob("*")):
-            if _is_dir_header(p, allow_extensionless=True):
+            if _is_dir_header(p):
                 add_header(p, [inc_dir], "base")
 
     if mp.is_file():
@@ -873,16 +879,15 @@ def exported_headers(root, manifest_path=None):
                 if ex.is_file():
                     add_header(ex, inc_dirs, name)
                 elif ex.is_dir():
-                    allow_extless = info["exports"] is not None
                     for p in sorted(ex.rglob("*")):
-                        if _is_dir_header(p, allow_extensionless=allow_extless):
+                        if _is_dir_header(p):
                             add_header(p, inc_dirs, name)
     else:
         for folder in (root / "ui", root / "parts"):
             if not folder.is_dir():
                 continue
             for p in sorted(folder.rglob("*")):
-                if p.is_file() and p.suffix.lower() in (".h", ".hpp", ".hh", ".hxx"):
+                if _is_dir_header(p):
                     inc_dirs = [d for d in (inc_dir, folder, p.parent) if d.is_dir()]
                     add_header(p, inc_dirs, folder.name)
     return out

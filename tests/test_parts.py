@@ -4525,12 +4525,22 @@ class ExportedHeaderCheck(unittest.TestCase):
                     header_check.check_exported_headers(repo, bad_mp)
                 self.assertIn(needle, str(bctx.exception))
 
-            # Extensionless public C++ header inside an explicit exports directory is discovered and checked.
+            # Extensionless public C++ header inside an explicit exports directory AND in a default part folder (no exports key).
             (repo / "parts/newpart/public/extless_api").write_text("#pragma once\nvoid *im_extless_leak();\n", encoding="utf-8")
             with self.assertRaises(header_check.HeaderCheckError) as elctx:
                 header_check.check_exported_headers(repo)
             self.assertIn("parts/newpart/public/extless_api:2:", str(elctx.exception))
             (repo / "parts/newpart/public/extless_api").unlink()
+
+            (repo / "extra/default_extless").write_text("#pragma once\nvoid *im_def_extless();\n", encoding="utf-8")
+            def_m = json.loads((repo / "parts.json").read_text(encoding="utf-8"))
+            def_m["parts"][1].pop("exports", None)
+            def_mp = repo / "def_parts.json"
+            def_mp.write_text(json.dumps(def_m), encoding="utf-8")
+            with self.assertRaises(header_check.HeaderCheckError) as dlctx:
+                header_check.check_exported_headers(repo, def_mp)
+            self.assertIn("extra/default_extless:2:", str(dlctx.exception))
+            (repo / "extra/default_extless").unlink()
 
             # Explicit non-.h/.hpp file export (.hh and extensionless) is never silently skipped.
             (repo / "extra/api.hh").write_text("#pragma once\nvoid *im_hh_leak();\n", encoding="utf-8")
@@ -4656,13 +4666,35 @@ class ExportedHeaderCheck(unittest.TestCase):
                     header_check.check_one_header(hdr, tmp, inc_dirs)
                 self.assertIn("include/impossible/edge.h:5:", str(ctx.exception))
 
-            # 3. EnumDecl and distinct C++ overloads on the same line are both preserved in --list output.
-            hdr.write_text("#ifdef __cplusplus\nenum class ImColor { Red, Green };\nint im_size(int); int im_size(long);\n#endif\n", encoding="utf-8")
+            # 3. EnumDecl, same-line C++ overloads, and same-named methods on distinct classes are all preserved in --list.
+            hdr.write_text(
+                "#ifdef __cplusplus\n"
+                "enum class ImColor { Red, Green };\n"
+                "int im_size(int); int im_size(long);\n"
+                "struct ImA { int size() const; };\n"
+                "struct ImB { int size() const; };\n"
+                "#endif\n",
+                encoding="utf-8",
+            )
             ecnt, enames = header_check.check_one_header(hdr, tmp, inc_dirs, return_decls=True)
             self.assertGreater(ecnt, 0)
-            self.assertIn("EnumDecl:ImColor", enames)
-            size_decls = [d for d in enames if d.startswith("FunctionDecl:im_size:")]
+            self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
+            size_decls = [d for d in enames if d.startswith("FunctionDecl:im_size@")]
             self.assertEqual(len(size_decls), 2, f"expected 2 distinct overloads, got {size_decls}")
+            self.assertTrue(any(d.startswith("CXXMethodDecl:ImA::size@") for d in enames), enames)
+            self.assertTrue(any(d.startswith("CXXMethodDecl:ImB::size@") for d in enames), enames)
+
+            # 3b. Valid #undef + macro redefinition from void to int must PASS.
+            hdr.write_text(
+                "#include <impossible/base.h>\n"
+                "#define IM_TMP void\n"
+                "#undef IM_TMP\n"
+                "#define IM_TMP int\n"
+                "#define IM_OK_PTR IM_TMP *\n"
+                "int im_undef_ok(void);\n",
+                encoding="utf-8",
+            )
+            self.assertGreater(header_check.check_one_header(hdr, tmp, inc_dirs), 0)
 
             # 4. Transitive macro order-independence (api.h < z_types.h alphabetically) + multiline typedef.
             (inc_root / "z_types.h").write_text("typedef\n    void\n    im_mvoid;\n", encoding="utf-8")
@@ -4701,6 +4733,7 @@ class ExportedHeaderCheck(unittest.TestCase):
                 ("cxx_template_default", "#include <impossible/base.h>\n#ifdef __cplusplus\ntemplate<class T = void *>\nstruct ImBox {};\n#endif\n", "include/impossible/edge.h:3:"),
                 ("unused_macro_typedef_void", "#include <impossible/base.h>\ntypedef void im_void;\n#define IM_RAW im_void *\n", "include/impossible/edge.h:3:"),
                 ("unused_macro_define_void_alias", "#include <impossible/base.h>\n#define IM_ELEMENT void\n#define IM_RAW IM_ELEMENT *\n", "include/impossible/edge.h:3:"),
+                ("unused_macro_define_void_const_alias", "#include <impossible/base.h>\n#define IM_ELEMENT void const\n#define IM_RAW IM_ELEMENT *\n", "include/impossible/edge.h:3:"),
                 ("angle_include_shadowed_by_src", "#include <winerror.h>\nint im_ok(void);\n", "include/impossible/edge.h:1:"),
                 ("raw_noderef_attr", "#include <impossible/base.h>\n__attribute__((noderef)) void *im_raw1(void);\n", "include/impossible/edge.h:2:"),
                 ("raw_addrspace_attr", "#include <impossible/base.h>\n__attribute__((address_space(101))) void *im_raw2(void);\n", "include/impossible/edge.h:2:"),

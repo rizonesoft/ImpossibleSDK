@@ -446,10 +446,12 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     for kind, name, line, node, rel, scope in target_decls:
         if rel == target_rel and name and kind != "ParmVarDecl" and not node.get("isImplicit"):
             qt = (node.get("type") or {}).get("qualType", "")
-            key = (kind, name, line, qt)
+            pub_scope = tuple(s for s in scope if not s.startswith("<"))
+            qual_name = "::".join((*pub_scope, name)) if pub_scope else name
+            key = (kind, qual_name, line, qt)
             if key not in seen_decl:
                 seen_decl.add(key)
-                label = f"{kind}:{name}:{qt}" if kind in _FUNC_DECL_KINDS and qt else f"{kind}:{name}"
+                label = f"{kind}:{qual_name}@{line}:{qt}" if kind in _FUNC_DECL_KINDS and qt else f"{kind}:{qual_name}@{line}"
                 decl_names.append(label)
         if kind in ("RecordDecl", "CXXRecordDecl", "EnumDecl"):
             if name in eff_win_names:
@@ -475,8 +477,16 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         check_type_info(tinfo, rel, line, name, scope)
         check_referenced_win_ids(node, rel, line, name)
 
+    # Collect all typedef/using aliases whose Clang-expanded type is 'void' (with any cv-qualifiers).
+    void_aliases = {"void"}
+    for key, (qt, tscope) in typedef_map.items():
+        exp = _expand_type_aliases(qt, typedef_map, tscope)
+        toks = [t for t in _TYPE_TOK_RE.findall(exp) if t not in _QUAL_WORDS]
+        if toks == ["void"]:
+            void_aliases.add(key[-1])
+
     count = sum(1 for _, _, _, _, rel, _ in target_decls if rel == target_rel)
-    return count, decl_names
+    return count, decl_names, void_aliases
 
 
 def _extract_clang_error_loc(stderr, root, fallback_rel):
@@ -531,6 +541,93 @@ def _run_clang_ast(compiler, lang, std_flag, extra_flags, header_path, inc_dirs,
         raise HeaderCheckError(f"{rel}:1: invalid Clang JSON AST output: {err}") from err
 
 
+_DEFINE_MACRO_DEF_RE = re.compile(
+    r"^(?:#|%:)\s*define\s+([A-Za-z_][A-Za-z0-9_]*)(?:\(([^)]*)\))?(?:\s+(.*))?$"
+)
+
+
+def _collect_defined_macros(non_exempt_headers, root):
+    """Collect non-empty #define macros (name -> (rel, lineno, param_count_or_None)) across included headers."""
+    macros = {}
+    for hdr in non_exempt_headers:
+        hrel = hdr.relative_to(root).as_posix()
+        for lineno, line in check_parts._logical_lines_for_file(hdr, hrel):
+            s = line.lstrip()
+            if not s or not (s.startswith("#") or s.startswith("%:")):
+                continue
+            m = _DEFINE_MACRO_DEF_RE.match(s)
+            if not m:
+                continue
+            name, params, body = m.group(1), m.group(2), (m.group(3) or "").strip()
+            if name in ("IM_MEMORY", "IM_CONTEXT") or not body:
+                continue
+            if params is None:
+                pcount = None
+            else:
+                plist = [p.strip() for p in params.split(",") if p.strip()]
+                if plist and plist[-1] == "...":
+                    pcount = len(plist)  # pass one arg for '...'
+                else:
+                    pcount = len(plist)
+            macros[name] = (hrel, lineno, pcount)
+    return macros
+
+
+def _check_macros_via_clang_pp(compiler, lang, std_flag, extra_flags, hp, inc_dirs, macros, void_aliases, win_names):
+    """Expand every active macro via Clang's own preprocessor (-E -P) so #undef, #ifdef, and chained aliases are exact."""
+    if not macros:
+        return
+    ordered = list(macros.items())
+    lines = [
+        f'#include "{hp.resolve().as_posix()}"',
+        "#undef IM_MEMORY",
+        "#define IM_MEMORY __IM_MEMORY_TAG__",
+        "#undef IM_CONTEXT",
+        "#define IM_CONTEXT __IM_CONTEXT_TAG__",
+    ]
+    for idx, (name, (_, _, pcount)) in enumerate(ordered):
+        if pcount is None:
+            inv = name
+        else:
+            args = ", ".join(f"__im_arg{i}__" for i in range(pcount))
+            inv = f"{name}({args})"
+        lines.append(f"#ifdef {name}")
+        lines.append(f"__IM_MSTART__ {idx}")
+        lines.append(inv)
+        lines.append("__IM_MEND__")
+        lines.append("#endif")
+    wrapper = "\n".join(lines) + "\n"
+    cmd = [
+        str(compiler),
+        std_flag,
+        *extra_flags,
+        *_SHIPPING_DEFINES,
+        "-E", "-P",
+        "-x", lang,
+        *(f"-I{d}" for d in inc_dirs),
+        "-",
+    ]
+    res = subprocess.run(cmd, input=wrapper, text=True, encoding="utf-8", errors="replace", capture_output=True)
+    if res.returncode != 0:
+        return
+    # Parse each __IM_MSTART__ <idx> ... __IM_MEND__ block and validate expanded tokens.
+    pat = re.compile(r"__IM_MSTART__\s+(\d+)\s*(.*?)\s*__IM_MEND__", re.DOTALL)
+    for m in pat.finditer(res.stdout):
+        idx = int(m.group(1))
+        expanded = m.group(2).strip()
+        if not expanded or idx >= len(ordered):
+            continue
+        _, (hrel, lineno, _) = ordered[idx]
+        toks = check_parts._tokenize_c_text(lineno, expanded)
+        try:
+            check_parts._check_untyped_void_tokens(hrel, toks, void_aliases)
+        except check_parts.PartsError as err:
+            raise HeaderCheckError(str(err)) from err
+        for tline, tok in toks:
+            if tok in win_names:
+                raise HeaderCheckError(f"{hrel}:{tline}: macro exposes Windows/COM type {tok!r}")
+
+
 def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return_decls=False):
     """Check a single exported header in GNU23 freestanding (for .h) and C++23, returning declaration count."""
     root = Path(root).resolve()
@@ -544,46 +641,47 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
 
     # 1. Static include-edge check using Clang's exact include search rules (including #include_next).
     included_repo_headers = _check_header_includes(hp, root, inc_dirs)
-
-    # 2. Unused #define macro body check across all repo headers in two passes (order-independent void aliases).
     non_exempt_headers = [
         hdr for hdr in included_repo_headers
         if not check_parts._is_exempt_cxx_header(hdr.relative_to(root).as_posix())
     ]
-    try:
-        all_void_aliases = check_parts.collect_void_aliases_for_files(non_exempt_headers, root)
-        for hdr in non_exempt_headers:
-            check_parts.check_header_macro_markers(
-                hdr, root, extra_void_aliases=all_void_aliases, win_names=win_names
-            )
-    except check_parts.PartsError as err:
-        raise HeaderCheckError(str(err)) from err
 
     cc, cxx = _pinned_compilers()
     mingw_dirs = _mingw_include_dirs()
     total_decls = 0
     all_decl_names = []
     seen_names = set()
+    ast_void_aliases = {"void"}
 
-    # 3. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h headers.
+    # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h headers.
     if hp.suffix.lower() == ".h":
         ast_c = _run_clang_ast(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, rel)
-        cnt, names = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+        cnt, names, v_aliases = _check_ast_for_header(ast_c, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         total_decls += cnt
+        ast_void_aliases |= v_aliases
         for dn in names:
             if dn not in seen_names:
                 seen_names.add(dn)
                 all_decl_names.append(dn)
 
-    # 4. C++23 AST check for shared .h, .hpp, .hh, .hxx, and extensionless headers.
+    # 3. C++23 AST check for shared .h, .hpp, .hh, .hxx, and extensionless headers.
     if check_cxx or hp.suffix.lower() != ".h":
         ast_cxx = _run_clang_ast(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, rel)
-        cnt, names = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
+        cnt, names, v_aliases = _check_ast_for_header(ast_cxx, target_norm, rel, root, root_norm, mingw_dirs, win_names)
         total_decls += cnt
+        ast_void_aliases |= v_aliases
         for dn in names:
             if dn not in seen_names:
                 seen_names.add(dn)
                 all_decl_names.append(dn)
+
+    # 4. Active macro-expansion check using Clang's own preprocessor (-E -P) + AST void aliases.
+    macros = _collect_defined_macros(non_exempt_headers, root)
+    if macros:
+        if hp.suffix.lower() == ".h":
+            _check_macros_via_clang_pp(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, macros, ast_void_aliases, win_names)
+        if check_cxx or hp.suffix.lower() != ".h":
+            _check_macros_via_clang_pp(cxx, "c++", "-std=c++23", [], hp, inc_dirs, macros, ast_void_aliases, win_names)
 
     if return_decls:
         return total_decls, all_decl_names
