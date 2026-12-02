@@ -81,6 +81,8 @@ Three test programs must keep the system import libraries: `tests/fixtures/test_
 
 ## 2. Opaque `im_window` type
 
+> **Started:** 2026-12-02T00:32Z
+
 `include/impossible/window.h` exposes `native` (an `HWND`) and `cursor` (an `HCURSOR`) in a struct programs fill by value. They move behind an opaque type; the program-visible fields stay.
 
 **Phase:** 7
@@ -94,7 +96,7 @@ Three test programs must keep the system import libraries: `tests/fixtures/test_
 
 - [ ] Replace `native` and `cursor` with one `struct im_window_state *state` that is only forward-declared in `include/impossible/window.h`. Done when: `include/` has no `HWND`, `HCURSOR` or untyped pointer for them. Cheaper substitute: renaming the fields.
 - [ ] Define `im_window_state` in `src/window_state.h` and allocate it in `im_window_open` in `src/window.c`. Done when: opening, closing and reopening one `im_window` value 1,000 times leaks nothing. Cheaper substitute: a static table.
-- [ ] Move the cursor into the state and keep `im_host_set_cursor` working in `src/host.c`. Done when: `tests/fixtures/test_host.c`'s cursor checks read the state through §4's accessor and agree. Cheaper substitute: keeping the field public.
+- [ ] Move the cursor into the state and keep `im_host_set_cursor` working in `src/host.c`. Done when: `tests/fixtures/test_host.c`'s cursor checks read the state (temporarily via `src/window_state.h`, switching to §4's accessor in §4) and agree. Cheaper substitute: keeping the field public.
 - [ ] Clear the state on close in `src/window.c`. Done when: a closed window's `state` is NULL and a second `im_window_open` of the same value works, as `tests/fixtures/reopen.c` asserts. Cheaper substitute: leaving a stale pointer.
 - [ ] Keep `include/impossible/window.h` compiling as C and C++ (`D09 T01 §1`). Done when: both compiles pass. Cheaper substitute: C only.
 - [ ] Commit: `window: opaque window state`
