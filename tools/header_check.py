@@ -904,7 +904,7 @@ def _check_macros_via_clang_pp(compiler, lang, std_flag, extra_flags, hp, inc_di
 
 
 def _tokenize_with_cols(lineno, text):
-    """Tokenize a source line into ([(lineno, tok), ...], [col, ...]) with 1-based columns."""
+    """Tokenize a source line into ([(lineno, tok), ...], [utf8_byte_col, ...]) with 1-based UTF-8 byte columns."""
     toks = []
     cols = []
     for m in check_parts._C_TOKEN_RE.finditer(text):
@@ -912,7 +912,7 @@ def _tokenize_with_cols(lineno, text):
         if tok[0] in ('"', "'"):
             continue
         toks.append((lineno, tok))
-        cols.append(m.start() + 1)
+        cols.append(len(text[: m.start()].encode("utf-8")) + 1)
     return toks, cols
 
 
@@ -957,20 +957,20 @@ def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp)
                 raw_ns_aliases[scope + (name,)] = aliased["id"]
         if kind in ("TypedefDecl", "TypeAliasDecl"):
             tinfo = node.get("type") or {}
-            qt = tinfo.get("qualType", "")
+            # Use Clang's point-of-declaration desugaredQualType so later shadowing in the same scope never alters it.
+            qt = tinfo.get("desugaredQualType") or tinfo.get("qualType", "")
             if name and qt and name not in _BUILTIN_WORDS:
                 tkey = scope + (name,)
-                # Preserve every definition position in linear TU order so re-opened scopes pick the latest <= pos.
                 typedef_map.setdefault(tkey, []).append(((line, col), qt, scope))
                 typedef_positions[tkey] = ("<pp>", (line, col))
         if kind in ("NamespaceDecl", "RecordDecl", "CXXRecordDecl") and name:
             child_scope = scope + (name,)
             if raw_file == "<stdin>" and begin_pos[0] and end_pos[0] and end_pos >= begin_pos:
-                pub_child = tuple(s for s in child_scope if not s.startswith("<"))
-                if pub_child:
-                    scope_ranges.append(("<pp>", begin_pos, end_pos, pub_child))
+                scope_ranges.append(("<pp>", begin_pos, end_pos, child_scope))
         elif kind in _FUNC_DECL_KINDS or kind == "CompoundStmt":
             child_scope = scope + (f"<{kind}:{nid or line}>",)
+            if raw_file == "<stdin>" and begin_pos[0] and end_pos[0] and end_pos >= begin_pos:
+                scope_ranges.append(("<pp>", begin_pos, end_pos, child_scope))
         else:
             child_scope = scope
         for ch in node.get("inner", ()):
@@ -993,8 +993,8 @@ def _aliases_for_pp_pos(base_void_aliases, pos, scope, pp_typedef_map, ns_aliase
         if latest is not None:
             visible_td[k] = latest
     eff = set(base_void_aliases)
-    # Re-evaluate every visible leaf name in 'scope' (including global scope () when shadowed or unshadowed).
-    seen_leaves = {k[-1] for k in visible_td if not any(seg.startswith("<") for seg in k)}
+    # Re-evaluate every visible leaf name in 'scope' (including function/block scopes).
+    seen_leaves = {k[-1] for k in visible_td}
     for leaf in seen_leaves:
         hit = _lookup_scoped_alias(leaf, scope, visible_td, ns_aliases)
         if hit is not None:
