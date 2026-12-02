@@ -1059,18 +1059,22 @@ class UntypedPointerMarkers(unittest.TestCase):
             check_parts.check_untyped_pointer_markers(ok_dir)
 
     def test_site_publishes_im_memory_and_im_context_headings_and_fresh_first_window(self):
-        with tempfile.TemporaryDirectory() as tmp_str:
-            out = Path(tmp_str)
-            r = _run_kill_tree([sys.executable, str(ROOT / "tools/site/build.py"), "--out", str(out)], timeout=120)
-            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-            base_html = (out / "docs/api-base.html").read_text(encoding="utf-8")
-            for sym in ("IM_MEMORY", "IM_CONTEXT"):
-                m = re.search(rf'<section class="fn"><h2 id="{sym}">.*?</section>', base_html, re.S)
-                self.assertIsNotNone(m, f"missing dedicated {sym} section in api-base.html")
-                self.assertIn("expands to nothing in C and C++", m.group(0))
-            fw_html = (out / "docs/first-window.html").read_text(encoding="utf-8")
-            self.assertIn("Up to date", fw_html)
-            self.assertNotIn("Review needed", fw_html)
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("site_build_mod", ROOT / "tools/site/build.py")
+        site_build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(site_build)
+        built = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host())).resolve()
+        site = site_build.Site(ROOT, built, run=False)
+        site.assemble(build_examples=False)
+        self.assertEqual(site.faults, [], "\n".join(site.faults))
+        base_html = site.files["docs/api-base.html"]
+        for sym in ("IM_MEMORY", "IM_CONTEXT"):
+            m = re.search(rf'<section class="fn"><h2 id="{sym}">.*?</section>', base_html, re.S)
+            self.assertIsNotNone(m, f"missing dedicated {sym} section in api-base.html")
+            self.assertIn("expands to nothing in C and C++", m.group(0))
+        fw_html = site.files["docs/first-window.html"]
+        self.assertIn("Up to date", fw_html)
+        self.assertNotIn("Review needed", fw_html)
 
 
 if __name__ == "__main__":
