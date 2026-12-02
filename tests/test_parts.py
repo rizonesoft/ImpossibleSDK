@@ -4746,6 +4746,19 @@ class ExportedHeaderCheck(unittest.TestCase):
             )
             self.assertGreater(header_check.check_one_header(hdr, tmp, inc_dirs), 0)
 
+            # 3f. Global 'using Element = void' shadowed by inherited base 'struct Base { using Element = int; }' must PASS.
+            hdr.write_text(
+                "#include <impossible/base.h>\n"
+                "#ifdef __cplusplus\n"
+                "using Element = void;\n"
+                "struct ImOkBase { using Element = int; };\n"
+                "struct ImOkDerived : ImOkBase { char a[sizeof(Element *)]; };\n"
+                "#endif\n"
+                "int im_base_shadow_ok(void);\n",
+                encoding="utf-8",
+            )
+            self.assertGreater(header_check.check_one_header(hdr, tmp, inc_dirs), 0)
+
             (inc_root / "z_types.h").write_text("typedef\n    void\n    im_mvoid;\n", encoding="utf-8")
             (inc_root / "api.h").write_text('#include "z_types.h"\n#define IM_MRAW im_mvoid *\n', encoding="utf-8")
             with self.assertRaises(header_check.HeaderCheckError) as mctx:
@@ -4822,6 +4835,7 @@ class ExportedHeaderCheck(unittest.TestCase):
                 ("fn_local_using_void_sizeof_bound", "#include <impossible/base.h>\n#ifdef __cplusplus\nstatic inline unsigned long long im_fn_local() { using Element = void; char a[sizeof(Element *)]; return sizeof(a); }\n#endif\n", "include/impossible/edge.h:3:"),
                 ("saved_alias_before_shadow_sizeof_bound", "#include <impossible/base.h>\n#ifdef __cplusplus\nusing Element = void;\nnamespace N {\nusing Saved = Element;\nusing Element = int;\nstruct S { char a[sizeof(Saved *)]; };\n}\n#endif\n", "include/impossible/edge.h:7:"),
                 ("inherited_base_alias_sizeof_bound", "#include <impossible/base.h>\n#ifdef __cplusplus\nstruct ImBase { using Element = void; };\nstruct ImDerived : ImBase {\n    char a[sizeof(Element *)];\n};\n#endif\n", "include/impossible/edge.h:5:"),
+                ("inherited_base_alias_with_sizeof_deref_sibling", "#include <impossible/base.h>\n#ifdef __cplusplus\nextern int *im_p;\nconstexpr unsigned long long im_n = sizeof(*im_p);\nstruct ImBase { using Element = void; };\nstruct ImDerived : ImBase {\n    char a[sizeof(Element *)];\n};\n#endif\n", "include/impossible/edge.h:7:"),
                 ("later_ns_alias_after_field_sizeof_bound", "#include <impossible/base.h>\n#ifdef __cplusplus\nusing Element = void;\nnamespace wire {\nstruct Packet {\n    unsigned char slot[sizeof(Element *)];\n};\nusing Element = int;\n}\n#endif\n", "include/impossible/edge.h:6:"),
                 ("deep_ns_alias_chain_12", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace N0 { using Element = void; }\n" + "".join(f"namespace N{i} = N{i - 1};\n" for i in range(1, 13)) + "N12::Element *im_deep_leak();\n#endif\n", "include/impossible/edge.h:16:"),
                 ("angle_include_shadowed_by_src", "#include <winerror.h>\nint im_ok(void);\n", "include/impossible/edge.h:1:"),

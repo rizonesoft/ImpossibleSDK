@@ -1007,14 +1007,9 @@ def _aliases_for_pp_pos(base_void_aliases, pos, scope, pp_typedef_map, ns_aliase
     return eff
 
 
-def _rewrite_cxx_sizeof_alignof_probes(clean_lines, pp_line_to_orig):
-    """Rewrite repo-line sizeof/alignof(<type-with-*>) into ::__im_sz<type, id>() / ::__im_al<type, id>() for Clang C++23 resolution."""
-    # Tokenize only repo lines and locate unmarked sizeof(...)/alignof(...) containing '*'.
-    probe_meta = {}
-    out_lines = list(clean_lines)
-    # Process across the full clean_pp text so multi-line sizeof(\n Element *\n) is rewritten cleanly.
+def _collect_cxx_sizeof_alignof_edits(clean_lines, pp_line_to_orig):
+    """Find repo-line unmarked sizeof/alignof(<operand-with-*>) spans for Clang C++23 template resolution."""
     full = "\n".join(clean_lines) + "\n"
-    # Build line-start offsets so we know which pp_lineno each match starts on.
     line_starts = [0]
     for ln in clean_lines:
         line_starts.append(line_starts[-1] + len(ln) + 1)
@@ -1024,7 +1019,6 @@ def _rewrite_cxx_sizeof_alignof_probes(clean_lines, pp_line_to_orig):
     def pos_to_ppline(char_idx):
         return bisect.bisect_right(line_starts, char_idx)
 
-    # Scan for 'sizeof' or 'alignof' tokens in repo lines followed by '(' ... matching ')'.
     kw_re = re.compile(r"\b(sizeof|alignof)\s*\(")
     edits = []
     probe_id = 1
@@ -1037,7 +1031,6 @@ def _rewrite_cxx_sizeof_alignof_probes(clean_lines, pp_line_to_orig):
         if pp_ln not in pp_line_to_orig:
             pos = m.end()
             continue
-        # Find matching ')' respecting nested parens and string literals.
         depth = 1
         i = m.end()
         n = len(full)
@@ -1062,52 +1055,40 @@ def _rewrite_cxx_sizeof_alignof_probes(clean_lines, pp_line_to_orig):
             pos = m.end()
             continue
         operand = full[m.end() : i - 1]
-        if "*" in operand and "__IM_MEMORY_TAG__" not in operand and "__IM_CONTEXT_TAG__" not in operand:
+        stripped = operand.lstrip()
+        # A C++ type-id never begins with unary '*' (e.g. sizeof(*p)); skip marked operands.
+        if (
+            "*" in operand
+            and not stripped.startswith("*")
+            and "__IM_MEMORY_TAG__" not in operand
+            and "__IM_CONTEXT_TAG__" not in operand
+        ):
             fn = "::__im_sz" if m.group(1) == "sizeof" else "::__im_al"
-            op_ppline = pos_to_ppline(m.end() + (len(operand) - len(operand.lstrip())))
-            probe_meta[probe_id] = pp_line_to_orig.get(op_ppline, pp_line_to_orig[pp_ln])
-            edits.append((m.start(), i, f"{fn}<{operand}, {probe_id}>()"))
+            op_ppline = pos_to_ppline(m.end() + (len(operand) - len(stripped)))
+            orig_loc = pp_line_to_orig.get(op_ppline, pp_line_to_orig[pp_ln])
+            edits.append((probe_id, m.start(), i, f"{fn}<{operand}, {probe_id}>()", orig_loc, pp_ln, op_ppline))
             probe_id += 1
         pos = i
+    return full, edits
 
-    if not edits:
-        return None, {}
+
+def _build_cxx_probe_source(full, edits):
     parts = [
         "template<class _ImT, unsigned long long _ImId> consteval unsigned long long __im_sz() { return sizeof(_ImT); }\n",
         "template<class _ImT, unsigned long long _ImId> consteval unsigned long long __im_al() { return alignof(_ImT); }\n",
     ]
     last = 0
-    for s, e, rep in edits:
+    for _, s, e, rep, _, _, _ in edits:
         parts.append(full[last:s])
         parts.append(rep)
         last = e
     parts.append(full[last:])
-    return "".join(parts), probe_meta
+    return "".join(parts)
 
 
-def _check_cxx_sizeof_via_clang_template(compiler, std_flag, extra_flags, clean_lines, pp_line_to_orig, win_names):
-    """Use Clang's own C++23 template instantiation to resolve every sizeof/alignof(<type *>) operand with 100% C++ lookup fidelity."""
-    rewritten, probe_meta = _rewrite_cxx_sizeof_alignof_probes(clean_lines, pp_line_to_orig)
-    if rewritten is None:
-        return True
-    cmd = [
-        str(compiler),
-        std_flag,
-        *extra_flags,
-        "-D__IM_MEMORY_TAG__=",
-        "-D__IM_CONTEXT_TAG__=",
-        "-Wno-incompatible-library-redeclaration",
-        "-Wno-unused-function",
-        "-Xclang", "-ast-dump=json",
-        "-fsyntax-only",
-        "-x", "c++",
-        "-",
-    ]
-    res = subprocess.run(cmd, input=rewritten, text=True, encoding="utf-8", errors="replace", capture_output=True)
-    if res.returncode != 0:
-        # An operand may be a dereference expression like sizeof(*p) rather than a type-id; fall back to clean_pp scope check.
-        return False
-    ast_root = json.loads(res.stdout)
+def _validate_cxx_template_ast(ast_root, probe_meta, win_names):
+    """Validate every __im_sz / __im_al specialization in Clang's AST and return verified probe IDs."""
+    verified_ids = set()
     for node in ast_root.get("inner", ()):
         if node.get("kind") != "FunctionTemplateDecl" or node.get("name") not in ("__im_sz", "__im_al"):
             continue
@@ -1134,7 +1115,50 @@ def _check_cxx_sizeof_via_clang_template(compiler, std_flag, extra_flags, clean_
                     f"{orig_rel}:{orig_line}: sizeof/alignof operand exposes unmarked 'void *' in {raw_qt!r} "
                     f"(mark with IM_MEMORY or IM_CONTEXT)"
                 )
-    return True
+            verified_ids.add(pid)
+    return verified_ids
+
+
+def _check_cxx_sizeof_via_clang_template(compiler, std_flag, extra_flags, clean_lines, pp_line_to_orig, win_names):
+    """Resolve every C++23 sizeof/alignof(<type *>) operand via Clang template instantiation; return verified pp_lines."""
+    full, edits = _collect_cxx_sizeof_alignof_edits(clean_lines, pp_line_to_orig)
+    if not edits:
+        return set()
+    cmd = [
+        str(compiler),
+        std_flag,
+        *extra_flags,
+        "-D__IM_MEMORY_TAG__=",
+        "-D__IM_CONTEXT_TAG__=",
+        "-Wno-incompatible-library-redeclaration",
+        "-Wno-unused-function",
+        "-Xclang", "-ast-dump=json",
+        "-fsyntax-only",
+        "-x", "c++",
+        "-",
+    ]
+    probe_meta = {pid: orig_loc for pid, _, _, _, orig_loc, _, _ in edits}
+    verified_lines = set()
+    # Try all probes in one Clang call first; if an expression operand (e.g. sizeof(a * b)) rejects the batch,
+    # isolate each probe individually so one expression operand never disables checking any other sizeof(T *).
+    res = subprocess.run(cmd, input=_build_cxx_probe_source(full, edits), text=True, encoding="utf-8", errors="replace", capture_output=True)
+    if res.returncode == 0:
+        ok_ids = _validate_cxx_template_ast(json.loads(res.stdout), probe_meta, win_names)
+        for pid, _, _, _, _, pp_ln, op_ppline in edits:
+            if pid in ok_ids:
+                verified_lines.add(pp_ln)
+                verified_lines.add(op_ppline)
+        return verified_lines
+    for item in edits:
+        pid, _, _, _, orig_loc, pp_ln, op_ppline = item
+        r_one = subprocess.run(cmd, input=_build_cxx_probe_source(full, [item]), text=True, encoding="utf-8", errors="replace", capture_output=True)
+        if r_one.returncode != 0:
+            continue
+        ok_ids = _validate_cxx_template_ast(json.loads(r_one.stdout), {pid: orig_loc}, win_names)
+        if pid in ok_ids:
+            verified_lines.add(pp_ln)
+            verified_lines.add(op_ppline)
+    return verified_lines
 
 
 def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, void_aliases, scope_names, scope_ctx, win_names=frozenset()):
@@ -1189,8 +1213,11 @@ def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_
 
     # For C++23, first resolve every sizeof/alignof(<type *>) operand via Clang's own C++23 name lookup (handles
     # inherited aliases, using-directives, templates, shadowing, UTF-8, comments, and includes natively).
+    clang_verified_lines = set()
     if lang == "c++":
-        _check_cxx_sizeof_via_clang_template(compiler, std_flag, extra_flags, clean_lines, pp_line_to_orig, win_names)
+        clang_verified_lines = _check_cxx_sizeof_via_clang_template(
+            compiler, std_flag, extra_flags, clean_lines, pp_line_to_orig, win_names
+        )
 
     clean_pp = "\n".join(clean_lines) + "\n"
     pp_typedef_map, pp_ns_aliases, pp_scope_ranges = _collect_clean_pp_scope_ctx(
@@ -1235,6 +1262,9 @@ def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_
         if not any(t == "*" for _, t in sub):
             continue
         pp_ln = sub[0][0]
+        # Skip operands Clang's own C++23 template instantiation already resolved and accepted (e.g. inherited int alias).
+        if pp_ln in clang_verified_lines:
+            continue
         pos = (pp_ln, repo_cols[sub_start])
         sc = _scope_for_pos("<pp>", pos, pp_scope_ranges)
         eff_aliases = _aliases_for_pp_pos(void_aliases, pos, sc, pp_typedef_map, pp_ns_aliases)
