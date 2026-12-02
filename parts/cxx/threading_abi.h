@@ -4,11 +4,21 @@
    All member and parameter names use implementation-reserved identifiers so consumer macros cannot break libc++ headers. */
 #pragma once
 
+#if !defined(__cplusplus) || !defined(_LIBCPP_BEGIN_NAMESPACE_STD)
 #ifndef __cplusplus
 #include <stdbool.h>
+#endif
 #include <stddef.h>
 #include <stdint.h>
-#include <time.h>
+#endif
+
+#ifndef IM_MEMORY
+/* Marks a pointer to raw memory (defined empty at compile time; checked by header_check). */
+#define IM_MEMORY
+#endif
+#ifndef IM_CONTEXT
+/* Marks an opaque caller-owned context pointer (defined empty at compile time; checked by header_check). */
+#define IM_CONTEXT
 #endif
 
 /* Absolute wall-clock timestamp used by timed condition-variable waits. */
@@ -16,20 +26,20 @@ typedef struct timespec __libcpp_timespec_t;
 
 /* Non-recursive mutex storage: Tier 0 SRW lock word plus atomic 64-bit owner thread ID. */
 typedef struct __im_libcpp_mutex {
-    void *__srw;
+    IM_MEMORY void *__srw;
     uint64_t __owner;
 } __libcpp_mutex_t;
 
 /* Recursive mutex storage: Tier 0 SRW lock word, atomic 64-bit owner thread ID, and nesting depth. */
 typedef struct __im_libcpp_recursive_mutex {
-    void *__srw;
+    IM_MEMORY void *__srw;
     uint64_t __owner;
     uint32_t __depth;
 } __libcpp_recursive_mutex_t;
 
 /* Condition variable storage backed by a Tier 0 Windows CONDITION_VARIABLE word. */
 typedef struct __im_libcpp_condvar {
-    void *__cv;
+    IM_MEMORY void *__cv;
 } __libcpp_condvar_t;
 
 /* One-time initialisation flag backed by INIT_ONCE. */
@@ -119,7 +129,7 @@ bool __libcpp_thread_id_less(__libcpp_thread_id __t1, __libcpp_thread_id __t2);
 bool __libcpp_thread_isnull(const __libcpp_thread_t *__t);
 
 /* Starts a new OS thread running __func(__arg) and stores its handle in *__t on success. */
-int __libcpp_thread_create(__libcpp_thread_t *__t, void *(*__func)(void *), void *__arg);
+int __libcpp_thread_create(__libcpp_thread_t *__t, IM_CONTEXT void *(*__func)(IM_CONTEXT void *), IM_CONTEXT void *__arg);
 
 /* Returns the process-unique identifier of the calling thread. */
 __libcpp_thread_id __libcpp_thread_get_current_id(void);
@@ -137,13 +147,13 @@ int __libcpp_thread_detach(__libcpp_thread_t *__t);
 void __libcpp_thread_yield(void);
 
 /* Allocates a thread-local storage key with optional thread-exit destructor __at_exit. */
-int __libcpp_tls_create(__libcpp_tls_key *__key, void (*__at_exit)(void *));
+int __libcpp_tls_create(__libcpp_tls_key *__key, void (*__at_exit)(IM_CONTEXT void *));
 
 /* Reads the calling thread's value stored under TLS __key. */
-void *__libcpp_tls_get(__libcpp_tls_key __key);
+IM_CONTEXT void *__libcpp_tls_get(__libcpp_tls_key __key);
 
 /* Stores __val for the calling thread under TLS __key. */
-int __libcpp_tls_set(__libcpp_tls_key __key, void *__val);
+int __libcpp_tls_set(__libcpp_tls_key __key, IM_CONTEXT void *__val);
 
 /* Registers the emulated-TLS thread-exit drain hook so C++ thread_local destructors always
    complete before libc++'s FLS thread-exit notifications (std::notify_all_at_thread_exit). */

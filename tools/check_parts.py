@@ -800,10 +800,9 @@ _MARKER_TOKENS = frozenset({"IM_MEMORY", "IM_CONTEXT", "__IM_MEMORY_TAG__", "__I
 
 
 def _is_exempt_cxx_header(rel):
-    """Exempt upstream libc++ headers and __external_threading ABI (covered by check_parts / s9)."""
+    """Exempt upstream libc++ headers under parts/cxx/include/ and __external_threading (covered by check_parts / s9)."""
     return (
-        rel == "parts/cxx/threading_abi.h"
-        or rel == "parts/cxx/__external_threading"
+        rel == "parts/cxx/__external_threading"
         or rel.startswith("parts/cxx/include/")
     )
 
@@ -812,8 +811,8 @@ def exported_headers(root, manifest_path=None):
     """Return [(header_path, include_dirs, owner_name), ...] derived from include/ and parts.json.
 
     When a part in parts.json declares 'exports', only those exported files/directories are included;
-    otherwise the part's 'folder' is exported. Exempts libc++ headers under parts/cxx/include/ and
-    parts/cxx/threading_abi.h while checking parts/cxx/libc/im_libc.h.
+    otherwise the part's 'folder' is exported. Exempts libc++ headers under parts/cxx/include/ while
+    checking SDK-authored headers such as parts/cxx/threading_abi.h and parts/cxx/libc/im_libc.h.
     """
     root = Path(root).resolve()
     if not root.is_dir():

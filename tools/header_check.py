@@ -41,11 +41,14 @@ _CORE_WIN_TYPES = frozenset({
 
 _DECL_KINDS = frozenset({
     "FunctionDecl", "ParmVarDecl", "FieldDecl", "TypedefDecl", "TypeAliasDecl",
-    "RecordDecl", "CXXRecordDecl", "EnumDecl", "CXXMethodDecl", "CXXConversionDecl",
+    "RecordDecl", "CXXRecordDecl", "EnumDecl", "EnumConstantDecl",
+    "CXXMethodDecl", "CXXConstructorDecl", "CXXDestructorDecl", "CXXConversionDecl",
     "TemplateTypeParmDecl", "NonTypeTemplateParmDecl", "VarDecl",
 })
 
-_FUNC_DECL_KINDS = frozenset({"FunctionDecl", "CXXMethodDecl", "CXXConversionDecl"})
+_FUNC_DECL_KINDS = frozenset({
+    "FunctionDecl", "CXXMethodDecl", "CXXConstructorDecl", "CXXDestructorDecl", "CXXConversionDecl",
+})
 _INCLUDE_KIND_RE = re.compile(r"^\s*(?:#|%:)\s*(include_next|include|import)\b\s*(.*)$")
 
 # Only accept the SDK's own IM_MEMORY / IM_CONTEXT markers preserved by Clang's macro-attributed type.
@@ -68,8 +71,9 @@ _BUILTIN_WORDS = frozenset({
 })
 _TYPE_TOK_RE = re.compile(r"(?:::)?[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*|\*|[()\[\],;]")
 
-# Shipping compile definitions from cmake/ImpossibleSDK.cmake + Release (-DNDEBUG).
+# Shipping compile definitions from cmake/ImpossibleSDK.cmake + Release (-O3 -DNDEBUG).
 _SHIPPING_DEFINES = (
+    "-O3",
     "-DNDEBUG",
     "-DUNICODE",
     "-D_UNICODE",
@@ -114,29 +118,41 @@ def _mingw_include_dirs():
 
 
 @functools.lru_cache(maxsize=1)
-def _mingw_windows_type_names():
-    """Extract Windows handle, tag, typedef, and COM interface names from pinned MinGW SDK headers."""
+def _mingw_windows_inventory():
+    """Extract Windows handle, tag, typedef, COM interface, and namespace names from pinned MinGW SDK headers."""
     names = set(_CORE_WIN_TYPES)
+    namespaces = {"Gdiplus", "Windows", "Microsoft", "ABI", "D2D1", "DirectX", "Direct3D11", "WRL"}
     pat_handle = re.compile(r"\bDECLARE_HANDLE\s*\(\s*(H[A-Z][A-Za-z0-9_]*)\s*\)")
     pat_iface = re.compile(
         r"\b(?:DECLARE_INTERFACE_?|MIDL_INTERFACE)\s*\(\s*(?:\"[^\"]*\"\s*\)\s*(?:struct|class)\s+)?(I[A-Z][A-Za-z0-9_]*)"
     )
     pat_struct_iface = re.compile(r"\b(?:interface|struct)\s+(I[A-Z][A-Za-z0-9_]{2,}|tag[A-Z][A-Za-z0-9_]+|_[A-Z][A-Z0-9_]{2,})\b")
+    pat_subdir_record = re.compile(r"\b(?:struct|class|enum)\s+([A-Z][A-Za-z0-9_]{2,})\b")
     pat_typedef = re.compile(r"\btypedef\b[^;{}]*?\b([A-Za-z_][A-Za-z0-9_]{2,})\s*;")
     pat_brace_typedef = re.compile(r"\}\s*([A-Za-z_*,\s]+?)\s*;")
+    pat_ns = re.compile(r"\bnamespace\s+([A-Z][A-Za-z0-9_]*)\b")
     for inc_dir in _mingw_include_dirs():
         base = Path(inc_dir)
-        for hdr in sorted(base.glob("*.h")):
+        for hdr in sorted(base.rglob("*.h")):
+            rel_parts = hdr.relative_to(base).parts
+            if any(p.lower() == "c++" for p in rel_parts[:-1]):
+                continue
             lname = hdr.name.lower()
-            if lname in check_parts.FREESTANDING_HEADERS:
+            if len(rel_parts) == 1 and lname in check_parts.FREESTANDING_HEADERS:
                 continue
             try:
                 text = hdr.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
-                continue
+            except OSError as err:
+                raise HeaderCheckError(f"{hdr}:1: failed to read pinned SDK header: {err}") from err
+            is_subdir = len(rel_parts) > 1
             names.update(pat_handle.findall(text))
             names.update(pat_iface.findall(text))
             names.update(pat_struct_iface.findall(text))
+            namespaces.update(pat_ns.findall(text))
+            if is_subdir:
+                for nm in pat_subdir_record.findall(text):
+                    if nm not in _BUILTIN_WORDS and nm not in _QUAL_WORDS and not nm.startswith(("im_", "IM_")):
+                        names.add(nm)
             # Collect Windows/Win32/COM/CRT typedefs from Windows SDK headers (including '} COORD, *PCOORD;').
             cands = list(pat_typedef.findall(text))
             for tail in pat_brace_typedef.findall(text):
@@ -147,11 +163,19 @@ def _mingw_windows_type_names():
             for nm in cands:
                 if nm in _BUILTIN_WORDS or nm in _QUAL_WORDS or nm.startswith(("im_", "IM_")):
                     continue
-                if nm.isupper() or nm.startswith(("_", "LP", "PC", "PFN", "ID3D", "IDXGI", "ID2D", "IDWrite", "IWIC")):
+                if is_subdir or nm.isupper() or nm.startswith(("_", "LP", "PC", "PFN", "ID3D", "IDXGI", "ID2D", "IDWrite", "IWIC")):
                     names.add(nm)
     names -= _BUILTIN_WORDS
     names -= _QUAL_WORDS
-    return frozenset(names)
+    return frozenset(names), frozenset(namespaces)
+
+
+def _mingw_windows_type_names():
+    return _mingw_windows_inventory()[0]
+
+
+def _mingw_windows_namespaces():
+    return _mingw_windows_inventory()[1]
 
 
 def _is_mingw_non_freestanding(norm_file, mingw_dirs):
@@ -329,12 +353,34 @@ def _find_unmarked_void_ptr(type_str):
     return False
 
 
-def _find_windows_type_token(type_str, win_names):
+def _find_windows_type_token(type_str, win_names, win_namespaces=frozenset(), scope=(), local_nonwin_names=frozenset()):
     """Return the first forbidden Windows/COM type name in type_str, or None."""
     if not type_str:
         return None
+    pub_scope = tuple(s for s in scope if not s.startswith("<"))
     for tok in _TYPE_TOK_RE.findall(type_str):
-        leaf = tok.rsplit("::", 1)[-1]
+        if "::" in tok:
+            is_global = tok.startswith("::")
+            parts = [p for p in tok.split("::") if p]
+            if not parts:
+                continue
+            if len(parts) >= 2 and parts[0] not in win_namespaces:
+                continue
+            if is_global and len(parts) == 1:
+                leaf = parts[0]
+            else:
+                leaf = parts[-1]
+        else:
+            leaf = tok
+            # If declared in an enclosing non-Windows namespace (e.g. namespace im { struct SIZE {}; }), allow it.
+            if local_nonwin_names:
+                matched_local = False
+                for depth in range(len(pub_scope), 0, -1):
+                    if (pub_scope[:depth], leaf) in local_nonwin_names:
+                        matched_local = True
+                        break
+                if matched_local:
+                    continue
         if leaf in win_names:
             return leaf
     return None
@@ -477,6 +523,13 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
 
     ns_aliases = {k: ns_id_to_scope[tid] for k, tid in raw_ns_aliases.items() if tid in ns_id_to_scope}
     eff_win_names = win_names | ast_win_names
+    win_namespaces = _mingw_windows_namespaces()
+    local_nonwin_names = set()
+    for kind, name, _, _, _, scope in target_decls:
+        if kind in ("RecordDecl", "CXXRecordDecl", "EnumDecl", "TypedefDecl", "TypeAliasDecl") and name:
+            pub_scope = tuple(s for s in scope if not s.startswith("<"))
+            if pub_scope and pub_scope[0] not in win_namespaces:
+                local_nonwin_names.add((pub_scope, name))
 
     def check_referenced_win_ids(node, rel, line, decl_name, scope):
         if not isinstance(node, dict):
@@ -491,7 +544,10 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         nkind = node.get("kind", "")
         if nkind == "UnaryExprOrTypeTraitExpr" and isinstance(node.get("argType"), dict):
             check_type_info(node["argType"], rel, line, decl_name, scope)
-        elif nkind in ("CStyleCastExpr", "CXXStaticCastExpr", "CXXReinterpretCastExpr") and isinstance(node.get("type"), dict):
+        elif nkind in (
+            "CStyleCastExpr", "CXXStaticCastExpr", "CXXReinterpretCastExpr",
+            "CXXFunctionalCastExpr", "CXXConstCastExpr",
+        ) and isinstance(node.get("type"), dict):
             check_type_info(node["type"], rel, line, decl_name, scope)
         for child in node.get("inner", ()):
             if isinstance(child, dict) and child.get("kind") not in _DECL_KINDS:
@@ -504,7 +560,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         exp_desug = _expand_type_aliases(desug_qt, typedef_map, scope, ns_aliases=ns_aliases) if desug_qt else ""
 
         for ts in (raw_qt, desug_qt, exp_qt, exp_desug):
-            win_tok = _find_windows_type_token(ts, eff_win_names)
+            win_tok = _find_windows_type_token(ts, eff_win_names, win_namespaces, scope, local_nonwin_names)
             if win_tok:
                 raise HeaderCheckError(
                     f"{rel}:{line}: declaration {decl_name!r} exposes Windows/COM type {win_tok!r} in {raw_qt!r}"
@@ -521,17 +577,18 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
     decl_names = []
     seen_decl = set()
     for kind, name, line, node, rel, scope in target_decls:
+        pub_scope = tuple(s for s in scope if not s.startswith("<"))
         if rel == target_rel and name and kind != "ParmVarDecl" and not node.get("isImplicit"):
             qt = (node.get("type") or {}).get("qualType", "")
-            pub_scope = tuple(s for s in scope if not s.startswith("<"))
             qual_name = "::".join((*pub_scope, name)) if pub_scope else name
             key = (kind, qual_name, line, qt)
             if key not in seen_decl:
                 seen_decl.add(key)
                 label = f"{kind}:{qual_name}@{line}:{qt}" if kind in _FUNC_DECL_KINDS and qt else f"{kind}:{qual_name}@{line}"
                 decl_names.append(label)
+        in_win_or_global_ns = (not pub_scope) or (pub_scope[0] in win_namespaces)
         if kind in ("RecordDecl", "CXXRecordDecl", "EnumDecl"):
-            if name in eff_win_names:
+            if in_win_or_global_ns and name in eff_win_names:
                 raise HeaderCheckError(
                     f"{rel}:{line}: exported header must not declare Windows/COM type {name!r}"
                 )
@@ -540,7 +597,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
                     if isinstance(base, dict) and isinstance(base.get("type"), dict):
                         check_type_info(base["type"], rel, line, name or "base", scope)
             continue
-        if kind in ("TypedefDecl", "TypeAliasDecl") and name in eff_win_names:
+        if kind in ("TypedefDecl", "TypeAliasDecl") and in_win_or_global_ns and name in eff_win_names:
             raise HeaderCheckError(
                 f"{rel}:{line}: exported header must not declare Windows/COM type {name!r}"
             )
@@ -728,11 +785,8 @@ def _aliases_for_pos(base_void_aliases, hrel, pos, scope, typedef_map, typedef_p
     return eff
 
 
-def _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names, scope_ctx=None, tok_cols=None):
+def _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names):
     """Check type operands inside sizeof(...)/alignof(...)/[...] that Clang folds away from FieldDecl ASTs."""
-    typedef_map, typedef_positions, ns_aliases, scope_ranges = (
-        scope_ctx if scope_ctx is not None else ({}, {}, {}, ())
-    )
     n = len(toks)
     i = 0
     while i < n:
@@ -747,15 +801,8 @@ def _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names, scope_ctx
                     depth -= 1
                 j += 1
             sub = toks[i + 2 : j - 1]
-            eff_aliases = void_aliases
-            if sub and scope_ranges:
-                col = tok_cols[i + 2] if tok_cols is not None else 1
-                pos = (sub[0][0], col)
-                sc = _scope_for_pos(hrel, pos, scope_ranges)
-                if sc:
-                    eff_aliases = _aliases_for_pos(void_aliases, hrel, pos, sc, typedef_map, typedef_positions, ns_aliases)
             try:
-                check_parts._check_untyped_void_tokens(hrel, sub, eff_aliases, scope_names)
+                check_parts._check_untyped_void_tokens(hrel, sub, void_aliases, scope_names)
             except check_parts.PartsError as err:
                 raise HeaderCheckError(str(err)) from err
             i = j
@@ -770,15 +817,8 @@ def _check_macro_expr_subtokens(hrel, toks, void_aliases, scope_names, scope_ctx
                     depth -= 1
                 j += 1
             sub = toks[i + 1 : j - 1]
-            eff_aliases = void_aliases
-            if sub and scope_ranges:
-                col = tok_cols[i + 1] if tok_cols is not None else 1
-                pos = (sub[0][0], col)
-                sc = _scope_for_pos(hrel, pos, scope_ranges)
-                if sc:
-                    eff_aliases = _aliases_for_pos(void_aliases, hrel, pos, sc, typedef_map, typedef_positions, ns_aliases)
             try:
-                check_parts._check_untyped_void_tokens(hrel, sub, eff_aliases, scope_names)
+                check_parts._check_untyped_void_tokens(hrel, sub, void_aliases, scope_names)
             except check_parts.PartsError as err:
                 raise HeaderCheckError(str(err)) from err
             i = j
@@ -907,12 +947,17 @@ def _tokenize_with_cols(lineno, text):
     """Tokenize a source line into ([(lineno, tok), ...], [utf8_byte_col, ...]) with 1-based UTF-8 byte columns."""
     toks = []
     cols = []
+    last_idx = 0
+    byte_col = 1
     for m in check_parts._C_TOKEN_RE.finditer(text):
+        start = m.start()
+        byte_col += len(text[last_idx:start].encode("utf-8"))
+        last_idx = start
         tok = m.group(0)
         if tok[0] in ('"', "'"):
             continue
         toks.append((lineno, tok))
-        cols.append(len(text[: m.start()].encode("utf-8")) + 1)
+        cols.append(byte_col)
     return toks, cols
 
 
@@ -1260,7 +1305,7 @@ def _check_cxx_sizeof_via_clang_template(compiler, std_flag, extra_flags, clean_
     return verified_spans
 
 
-def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, void_aliases, scope_names, scope_ctx, win_names=frozenset()):
+def _check_header_expr_subtokens(compiler, lang, std_flag, extra_flags, hp, inc_dirs, root, root_norm, void_aliases, scope_names, win_names=frozenset()):
     """Check Clang-folded type operands (sizeof/alignof/[...]) in one unified linear preprocessed TU coordinate space."""
     wrapper = f'#include "{hp.resolve().as_posix()}"\n'
     cmd = [
@@ -1430,10 +1475,10 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     # 4. Active macro-expansion check + Clang-folded expression operand check (sizeof/alignof/[...]).
     if hp.suffix.lower() == ".h":
         _check_macros_via_clang_pp(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, mingw_dirs, c_void_aliases, c_scope_names, win_names)
-        _check_header_expr_subtokens(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, c_void_aliases, c_scope_names, c_scope_ctx, win_names)
+        _check_header_expr_subtokens(cc, "c", "-std=gnu23", ["-ffreestanding"], hp, inc_dirs, root, root_norm, c_void_aliases, c_scope_names, win_names)
     if check_cxx or hp.suffix.lower() != ".h":
         _check_macros_via_clang_pp(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, mingw_dirs, cxx_void_aliases, cxx_scope_names, win_names)
-        _check_header_expr_subtokens(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, cxx_void_aliases, cxx_scope_names, cxx_scope_ctx, win_names)
+        _check_header_expr_subtokens(cxx, "c++", "-std=c++23", [], hp, inc_dirs, root, root_norm, cxx_void_aliases, cxx_scope_names, win_names)
 
     if return_decls:
         return total_decls, all_decl_names

@@ -4464,7 +4464,7 @@ class ExportedHeaderCheck(unittest.TestCase):
         self.assertIn("include/impossible/base.h", rels)
         self.assertIn("parts/png/png.h", rels)
         self.assertIn("parts/cxx/libc/im_libc.h", rels)
-        self.assertNotIn("parts/cxx/threading_abi.h", rels)
+        self.assertIn("parts/cxx/threading_abi.h", rels)
 
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -4666,12 +4666,12 @@ class ExportedHeaderCheck(unittest.TestCase):
                     header_check.check_one_header(hdr, tmp, inc_dirs)
                 self.assertIn("include/impossible/edge.h:5:", str(ctx.exception))
 
-            # 3. EnumDecl, same-line C++ overloads, and same-named methods on distinct classes are all preserved in --list.
+            # 3. EnumDecl, EnumConstantDecl, constructors, destructors, same-line C++ overloads, and same-named methods are preserved in --list.
             hdr.write_text(
                 "#ifdef __cplusplus\n"
                 "enum class ImColor { Red, Green };\n"
                 "int im_size(int); int im_size(long);\n"
-                "struct ImA { int size() const; };\n"
+                "struct ImA { ImA(); ~ImA(); int size() const; };\n"
                 "struct ImB { int size() const; };\n"
                 "#endif\n",
                 encoding="utf-8",
@@ -4679,10 +4679,60 @@ class ExportedHeaderCheck(unittest.TestCase):
             ecnt, enames = header_check.check_one_header(hdr, tmp, inc_dirs, return_decls=True)
             self.assertGreater(ecnt, 0)
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
+            self.assertTrue(any(d.startswith("EnumConstantDecl:Red@") for d in enames), enames)
+            self.assertTrue(any(d.startswith("EnumConstantDecl:Green@") for d in enames), enames)
+            self.assertTrue(any(d.startswith("CXXConstructorDecl:ImA::ImA@") for d in enames), enames)
+            self.assertTrue(any(d.startswith("CXXDestructorDecl:ImA::~ImA@") for d in enames), enames)
             size_decls = [d for d in enames if d.startswith("FunctionDecl:im_size@")]
             self.assertEqual(len(size_decls), 2, f"expected 2 distinct overloads, got {size_decls}")
             self.assertTrue(any(d.startswith("CXXMethodDecl:ImA::size@") for d in enames), enames)
             self.assertTrue(any(d.startswith("CXXMethodDecl:ImB::size@") for d in enames), enames)
+
+            # 3a. Non-Windows namespace may declare and use a type whose unqualified name matches a Win32 type (e.g. im::SIZE).
+            hdr.write_text(
+                "#include <impossible/base.h>\n"
+                "#ifdef __cplusplus\n"
+                "namespace im {\n"
+                "struct SIZE { int width; int height; };\n"
+                "SIZE im_measure(SIZE s);\n"
+                "}\n"
+                "im::SIZE im_measure_top(im::SIZE s);\n"
+                "#endif\n",
+                encoding="utf-8",
+            )
+            self.assertGreater(header_check.check_one_header(hdr, tmp, inc_dirs), 0)
+
+            # 3a2. parts/cxx/threading_abi.h is SDK-authored and must be included in exported_headers (not exempt).
+            exported_rels = {p.relative_to(ROOT).as_posix() for p, _, _ in header_check.check_parts.exported_headers(ROOT)}
+            self.assertIn("parts/cxx/threading_abi.h", exported_rels)
+
+            # 3a3. _mingw_windows_inventory fails with HeaderCheckError naming the file on OSError instead of caching a partial set.
+            from unittest import mock
+            fake_inc = tmp / "fake_mingw_inc"
+            fake_inc.mkdir(parents=True, exist_ok=True)
+            fake_hdr = fake_inc / "unreadable_win.h"
+            fake_hdr.write_text("typedef int FAKE_WIN;\n", encoding="utf-8")
+            real_read_text = Path.read_text
+            def _fail_fake_hdr(self_p, *args, **kwargs):
+                if self_p.name == "unreadable_win.h":
+                    raise OSError("simulated read error")
+                return real_read_text(self_p, *args, **kwargs)
+            header_check._mingw_windows_inventory.cache_clear()
+            try:
+                with mock.patch.object(header_check, "_mingw_include_dirs", return_value=(str(fake_inc),)), \
+                     mock.patch.object(Path, "read_text", _fail_fake_hdr):
+                    with self.assertRaises(header_check.HeaderCheckError) as ctx:
+                        header_check._mingw_windows_inventory()
+                self.assertIn("unreadable_win.h", str(ctx.exception))
+                self.assertIn("failed to read pinned SDK header", str(ctx.exception))
+            finally:
+                header_check._mingw_windows_inventory.cache_clear()
+
+            # 3a4. _tokenize_with_cols computes exact 1-based UTF-8 byte columns incrementally.
+            toks_u, cols_u = header_check._tokenize_with_cols(1, 'const char *s = "\u00e9\u00e9"; int x;')
+            self.assertEqual([t for _, t in toks_u], ["const", "char", "*", "s", ";", "int", "x", ";"])
+            self.assertEqual(cols_u[0], 1)
+            self.assertEqual(cols_u[-3], len('const char *s = "\u00e9\u00e9"; '.encode("utf-8")) + 1)
 
             # 3b. Valid #undef + macro redefinition from void to int must PASS.
             hdr.write_text(
@@ -4849,6 +4899,9 @@ class ExportedHeaderCheck(unittest.TestCase):
                 ("raw_addrspace_attr", "#include <impossible/base.h>\n__attribute__((address_space(101))) void *im_raw2(void);\n", "include/impossible/edge.h:2:"),
                 ("multiline_param_line", "#include <impossible/base.h>\nvoid im_ml(\n    int a,\n    void *p\n);\n", "include/impossible/edge.h:4:"),
                 ("parse_error_line", "#include <impossible/base.h>\nint im_ok(void);\nint broken(;\n", "include/impossible/edge.h:3:"),
+                ("optimize_branch", "#include <impossible/base.h>\n#if __OPTIMIZE__\nstruct im_packet { void *cookie; };\n#endif\n", "include/impossible/edge.h:3:"),
+                ("gdiplus_subdir_type", "#include <impossible/base.h>\n#ifdef __cplusplus\nnamespace Gdiplus { struct GdiplusStartupInput; }\nvoid im_start(Gdiplus::GdiplusStartupInput *);\n#endif\n", "include/impossible/edge.h:3:"),
+                ("enum_generic_void_cast", "#include <impossible/base.h>\n#ifndef __cplusplus\nenum im_policy { im_default = _Generic((void *)0, default: 0) };\n#endif\n", "include/impossible/edge.h:3:"),
                 ("computed_include", "#define INC_NAME <stdint.h>\n#include INC_NAME\n", "include/impossible/edge.h:2:"),
             ]
             for label, body, exp_loc in bad_cases:
