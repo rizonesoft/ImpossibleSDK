@@ -4753,12 +4753,29 @@ class ExportedHeaderCheck(unittest.TestCase):
             self.assertEqual(len(tpl_specs), 1, f"expected explicit specialization once at line 13, got {tpl_specs}")
             self.assertTrue(tpl_specs[0].startswith("FunctionDecl:im_tpl_id@13:"), tpl_specs)
 
-            # 3-merge. Cross-language C/C++ merge counts shared struct/function declarations once (e.g. parts/png/png.h im_png_alloc).
+            # 3-merge. Cross-language C/C++ merge counts shared struct/function declarations once (e.g. parts/png/png.h im_png_alloc)
+            # while keeping distinct C++ overloads expanded from a shared macro at the same line:col.
             png_p, png_dirs, _ = next(i for i in header_check.check_parts.exported_headers(ROOT) if i[0].name == "png.h")
             png_cnt, png_rows = header_check.check_one_header(png_p, ROOT, png_dirs, return_decls=True)
             self.assertEqual(png_cnt, len(png_rows))
             png_alloc_rows = [r for r in png_rows if "RecordDecl:im_png_alloc@" in r]
             self.assertEqual(len(png_alloc_rows), 1, f"expected im_png_alloc once across C/C++ merge, got {png_alloc_rows}")
+            shared_macro_hdr = tmp / "include" / "shared_macro_overload.h"
+            shared_macro_hdr.write_text(
+                "#ifdef __cplusplus\n"
+                "#define IM_SHARED_READ int im_read(long count); int im_read(int count);\n"
+                "#else\n"
+                "#define IM_SHARED_READ int im_read(int count);\n"
+                "#endif\n"
+                "IM_SHARED_READ\n"
+                "int im_zero_arg(void);\n",
+                encoding="utf-8",
+            )
+            sm_cnt, sm_rows = header_check.check_one_header(shared_macro_hdr, tmp, inc_dirs, return_decls=True)
+            self.assertEqual(sm_cnt, len(sm_rows))
+            self.assertEqual([r for r in sm_rows if r.startswith("FunctionDecl:im_read@6:")], ["FunctionDecl:im_read@6:1:int (int)", "FunctionDecl:im_read@6:1:int (long)"], sm_rows)
+            self.assertEqual([r for r in sm_rows if r.startswith("ParmVarDecl:im_read::count@6:")], ["ParmVarDecl:im_read::count@6:1:int", "ParmVarDecl:im_read::count@6:1:long"], sm_rows)
+            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_zero_arg@7:")]), 1, sm_rows)
             cmp_params = [d for d in enames if d.startswith("ParmVarDecl:im_compare::<unnamed>@4:")]
             self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)

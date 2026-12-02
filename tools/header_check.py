@@ -1520,21 +1520,34 @@ def check_one_header(header_path, root, inc_dirs=None, *, check_cxx=True, return
     cxx_scope_names = set()
     cxx_scope_ctx = ({}, {}, {}, ())
 
+    def _canon_merge_type(qt):
+        if not qt:
+            return ""
+        s = re.sub(r"\(\s*void\s*\)", "()", qt)
+        s = re.sub(r"\b(?:struct|union|enum)\s+", "", s)
+        s = re.sub(r"\b_Bool\b", "bool", s)
+        s = re.sub(r"\s*\b(?:_Nonnull|_Nullable|_Null_unspecified)\b", "", s)
+        return re.sub(r"\s+", " ", s).strip()
+
     def _merge_decl_key(label):
-        # Canonical source-level identity across C and C++ passes: (canon_kind, qual_name, line:col, occ).
-        # Collapses C RecordDecl vs C++ CXXRecordDecl and C 'int (void)' vs C++ 'int ()' at the same
-        # source location while preserving distinct columns, names, and per-pass #N macro ordinals.
+        # Canonical source-level identity across C and C++ passes: (canon_kind, qual_name, line:col, canon_qt).
+        # Preserves distinct C++ overload types even when expanded from a single macro at identical line:col,
+        # while collapsing C/C++ spelling differences (RecordDecl vs CXXRecordDecl, (void) vs (), tag keywords,
+        # _Bool vs bool, and Clang nullability qualifiers) for identical source declarations.
         kind, rest = label.split(":", 1)
         canon_kind = "RecordDecl" if kind == "CXXRecordDecl" else kind
-        occ = ""
         if "#" in rest:
             head, tail = rest.rsplit("#", 1)
             if tail.isdigit():
-                rest, occ = head, tail
+                rest = head
         qname, loc_rest = rest.rsplit("@", 1)
-        loc_parts = loc_rest.split(":")
-        loc_tag = f"{loc_parts[0]}:{loc_parts[1]}" if len(loc_parts) >= 2 else loc_rest
-        return (canon_kind, qname, loc_tag, occ)
+        loc_parts = loc_rest.split(":", 2)
+        if len(loc_parts) >= 2:
+            loc_tag = f"{loc_parts[0]}:{loc_parts[1]}"
+            qt = loc_parts[2] if len(loc_parts) == 3 else ""
+        else:
+            loc_tag, qt = loc_rest, ""
+        return (canon_kind, qname, loc_tag, _canon_merge_type(qt))
 
     # 2. GNU23 freestanding AST check (matching shipping C_STANDARD 23 + C_EXTENSIONS ON + NDEBUG) for .h/.inc/.inl headers.
     #    For .inc/.inl, a C-only parse error falls back to the C++23 pass so valid C++ inline templates are accepted,
