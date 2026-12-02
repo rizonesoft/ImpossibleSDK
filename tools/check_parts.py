@@ -791,7 +791,7 @@ def check_parts(manifest_path):
 
 
 _C_TOKEN_RE = re.compile(
-    r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|(?:(?:::\s*)?[A-Za-z_][A-Za-z0-9_]*(?:\s*::\s*[A-Za-z_][A-Za-z0-9_]*)*)|\*|[()\[\]{};,]'
+    r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|::|[A-Za-z_][A-Za-z0-9_]*|\*|[()\[\]{};,]'
 )
 _DEFINE_FUNC_BODY_RE = re.compile(r"^(?:#|%:)\s*define\s+[A-Za-z_][A-Za-z0-9_]*\([^)]*\)\s*(.*)$")
 _DEFINE_OBJ_BODY_RE = re.compile(r"^(?:#|%:)\s*define\s+[A-Za-z_][A-Za-z0-9_]*\s+(.*)$")
@@ -893,16 +893,44 @@ def exported_headers(root, manifest_path=None):
     return out
 
 
+_NON_NS_PREFIX = _QUAL_TOKENS | _MARKER_TOKENS | frozenset({
+    "struct", "union", "enum", "class", "typename", "typedef", "using", "return", "extern", "static", "inline",
+})
+
+
 def _tokenize_c_text(lineno, text):
-    """Tokenize C code text into [(lineno, token), ...], skipping string and character literals."""
-    tokens = []
+    """Tokenize C/C++ code text into [(lineno, token), ...], combining qualified names across :: without gluing keywords."""
+    raw = []
     for m in _C_TOKEN_RE.finditer(text):
         tok = m.group(0)
         if tok[0] in ('"', "'"):
             continue
-        if "::" in tok:
-            tok = re.sub(r"\s*::\s*", "::", tok)
+        raw.append(tok)
+    tokens = []
+    i = 0
+    n = len(raw)
+    while i < n:
+        tok = raw[i]
+        # Leading global scope '::A::B'
+        if tok == "::" and i + 1 < n and raw[i + 1][0].isalpha() or (tok == "::" and i + 1 < n and raw[i + 1][0] == "_"):
+            parts = ["::" + raw[i + 1]]
+            i += 2
+            while i + 1 < n and raw[i] == "::" and (raw[i + 1][0].isalpha() or raw[i + 1][0] == "_"):
+                parts.append("::" + raw[i + 1])
+                i += 2
+            tokens.append((lineno, "".join(parts)))
+            continue
+        # Qualified name 'A::B' (never glue keywords/qualifiers like 'const' before '::A')
+        if (tok[0].isalpha() or tok[0] == "_") and tok not in _NON_NS_PREFIX:
+            parts = [tok]
+            i += 1
+            while i + 1 < n and raw[i] == "::" and (raw[i + 1][0].isalpha() or raw[i + 1][0] == "_"):
+                parts.append("::" + raw[i + 1])
+                i += 2
+            tokens.append((lineno, "".join(parts)))
+            continue
         tokens.append((lineno, tok))
+        i += 1
     return tokens
 
 
