@@ -125,3 +125,607 @@ LENS record: findings
 HIGHEST: P1  
 COMPLETION: gaps  
 HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T03:50:51Z
+- Candidate: 0317fdcbbc100ad0bf8f5f428cd62d143c82311e
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 16
+- Digest: 4011db71baaafd74
+
+At `0317fdc`, the build-refusal regression exercises the default build path, and `--list` preserves the two tested overloads. Four gaps remain.
+
+1. **P1. An unused macro can still export an unmarked `void const *`.** Path: A public header defines `IM_ELEMENT` as `void const` and `IM_RAW` as `IM_ELEMENT *`. Evidence: ran `check_header_macro_markers` with `python3 -B`, supplying those two logical lines. It accepted both. The alias matcher recognizes qualifiers only before the type, and an unused macro produces no AST declaration for the later check. [check_parts.py](/home/derickpayne/impossible/SDK/tools/check_parts.py:910)
+2. **P1. Extensionless headers still escape discovery in `ui/` and default part directories.** Path: A maintainer adds a public extensionless header under `ui/`, whose manifest entry omits `exports`. Evidence: traced `exported_headers` selecting the part folder as its export directory, then disabling extensionless discovery precisely because `exports` is absent. The checker never sees that header. The regression covers an explicitly listed directory. [parts.json](/home/derickpayne/impossible/SDK/parts.json:13) · [check_parts.py](/home/derickpayne/impossible/SDK/tools/check_parts.py:876)
+3. **P2. A valid macro redefinition can refuse a build.** Path: A header defines a temporary type macro as `void`, uses `#undef`, then redefines it as `int` before defining a pointer macro. Evidence: ran `check_header_macro_markers` with `python3 -B` on those four logical lines. It rejected line 4 as an “unmarked untyped pointer” although the active replacement produces `int *`. The alias collector retains the earlier definition across `#undef`. [check_parts.py](/home/derickpayne/impossible/SDK/tools/check_parts.py:918)
+4. **P2. `--list` still merges methods from different classes.** Path: Two public C++ classes each declare `int size() const`. Evidence: traced both declarations to the same `CXXMethodDecl:size:int () const` label. The AST traversal has their enclosing scopes, but the label discards them and the final merge deduplicates by label alone, even on different source lines. [header_check.py](/home/derickpayne/impossible/SDK/tools/header_check.py:446) · [header_check.py](/home/derickpayne/impossible/SDK/tools/header_check.py:583)
+
+The six checklist boxes are ticked, but the header coverage and pointer-check findings leave two completion claims unearned. The section calls for listing every declaration as well. The reported green checks are prior evidence. My `python3 -B tools/check_parts.py` rerun stopped on a read-only cache write, and I did not independently rerun the suite or site check. [§11 checklist](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:320)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+HIGHEST: P1  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T03:58:34Z
+- Candidate: febedab505f71a38bae94e3344b0ea36cbcf1ab5
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 16
+- Digest: b2c604601a5bcc83
+
+At `febedab`, the extensionless-header discovery and scoped method labels address their reported cases. The unused-macro check still accepts prohibited pointers on three verified paths.
+
+1. **P1. One valid macro can disable checking for the entire header.** Path: A public header exports `#define IM_NUM(x) x ## .0` alongside `#define IM_RAW void *`. Evidence: ran `clang -x c++ -E -P -`. `IM_NUM(2)` produced `2.0`, while the checker's generated `IM_NUM(__im_arg0__)` produced `invalid preprocessing token`. I also ran the Python checker helper on an in-memory header containing both definitions. It returned success because it discards the entire preprocessor result on error. [header_check.py:610](/home/derickpayne/impossible/SDK/tools/header_check.py:610)
+2. **P1. An inactive branch can hide the active function-like macro.** Path: A header conditionally defines `IM_RAW(x)` as `void *x` in the active branch and `IM_RAW` as `int` in the `#else`. Evidence: ran `_collect_defined_macros` and `_check_macros_via_clang_pp` with `python3` on that header. The collector recorded the inactive line 4 as object-like. The probe emitted bare `IM_RAW`, so Clang never expanded the active function-like definition and the checker accepted it. When both branches have the same arity, the same overwrite can attribute a diagnostic to the inactive line. [header_check.py:572](/home/derickpayne/impossible/SDK/tools/header_check.py:572) · [header_check.py:588](/home/derickpayne/impossible/SDK/tools/header_check.py:588)
+3. **P1. A legal function-like definition is omitted entirely.** Path: A header author writes `#define IM_RAW(x)void *x`, with no space after `)`. Evidence: ran the same collector and checker on that definition. The collector returned `{}` and the checker accepted the header. The discovery regex requires whitespace before the replacement body. [header_check.py:544](/home/derickpayne/impossible/SDK/tools/header_check.py:544)
+4. **P2. Scoped typedefs can reject a valid public macro.** Path: A C++ header declares `A::Element` as `void`, `B::Element` as `int`, and exports `#define IM_PTR B::Element *`. Evidence: traced the AST collector reducing the qualified alias to `key[-1]`, then the pointer check matching `Element` without its `B::` qualifier. The resulting false diagnostic blocks a valid build. [header_check.py:481](/home/derickpayne/impossible/SDK/tools/header_check.py:481) · [check_parts.py:968](/home/derickpayne/impossible/SDK/tools/check_parts.py:968)
+
+The checked §11 item requires refusal of an unmarked `void *` anywhere in an exported header. The first three probes contradict that completion claim. I verified those probes independently. The three passing section tests, parts check, and site check are author-reported for this candidate. [§11 checklist](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:324)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+HIGHEST: P1  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T04:03:27Z
+- Candidate: 3afc70c37cf2569f6c5824db5a1dc251abeb3b55
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 13
+- Digest: 92f33abbd24e633e
+
+**P1. A valid C++ macro can still export an unmarked `void *`.** Path: A header defines `namespace A { using Element = void; }` and exports `#define IM_PTR A :: Element *`. Whitespace around `::` preserves the C++ type. Evidence: ran `printf '#define IM_PTR A :: Element *\nIM_PTR\n' | clang -E -P -x c++ -`. Clang emitted `A :: Element *`. Passing that output to the production tokenizer yielded `A`, `Element`, `*`. The pointer check returned normally with `A::Element` in its alias set. The tokenizer drops the scope operator, so the §11 check accepts the macro. [Tokenizer](/home/derickpayne/impossible/SDK/tools/check_parts.py:793) · [Macro check](/home/derickpayne/impossible/SDK/tools/header_check.py:647)
+
+**P2. A C-only typedef can make a valid C++ export fail the build.** Path: A shared `.h` uses `typedef void Element` in C and `using Element = int` in C++, with `#define IM_PTR Element *` defined only in the C++ branch. Evidence: traced `check_one_header` at `3afc70c`. It adds the C alias `Element` to a shared set, merges the C++ results into that set, then passes it to the C++ macro check. The C++ expansion is consequently rejected as an unmarked pointer even though its type is `int *`. Each language’s macro check needs the aliases from its own AST. [Alias collection](/home/derickpayne/impossible/SDK/tools/header_check.py:684) · [C++ macro check](/home/derickpayne/impossible/SDK/tools/header_check.py:705)
+
+The reported targeted checks cover the exact pass-2 spellings. The §11 record still marks the section open. I did not independently verify its full-build checkpoint in this read-only review. [Section status](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:50) · [Checkpoint](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:330)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: clean  
+HIGHEST: P1  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T04:06:47Z
+- Candidate: fb41c9fff300b79bb3ce3782cea22c24c21af436
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 15
+- Digest: f5a458a710baed21
+
+**P1. The exported-header check accepts an unmarked pointer to `const void`.** Both pass 3 fixes are present at `fb41c9f`, but the tokenizer now joins a qualifier to a globally qualified type name.
+
+**Path:** An SDK author defines `namespace A { using Element = void; }` and exports `#define IM_PTR const ::A::Element *`. A consumer can declare `IM_PTR p;`. The macro check reads `const::A::Element` as one token, misses the known alias `::A::Element`, and accepts the pointer. [Tokenizer](/home/derickpayne/impossible/SDK/tools/check_parts.py:793) · [Alias comparison](/home/derickpayne/impossible/SDK/tools/check_parts.py:975) · [Macro-check caller](/home/derickpayne/impossible/SDK/tools/header_check.py:647)
+
+**Evidence:** `ran` `clang++ -x c++ -fsyntax-only -` on the declaration above. It exited 0. Calling `_tokenize_c_text` and `_check_untyped_void_tokens` on the macro body with both alias spellings produced `[(3, 'const::A::Element'), (3, '*')]` and returned without a diagnostic.
+
+The §11 checkbox for rejecting unmarked `void *` is checked despite this accepted case. The reported 226-test run was not independently repeated in this pass. [Section checklist](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:325)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+HIGHEST: P1  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T04:10:41Z
+- Candidate: 021c87bcb8c1a8d2747750e1e8cdd129222e5616
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 15
+- Digest: a6afa9099590917c
+
+**P1. An exported C++ macro can still expose an unmarked `void *` at `021c87b`.** The pass 4 fix covers `const`, but `constexpr ::A::Element *` still tokenizes as `constexpr::A::Element` followed by `*`. The macro checker misses the known `::A::Element` alias. [Tokenizer](/home/derickpayne/impossible/SDK/tools/check_parts.py:924) · [Macro checker](/home/derickpayne/impossible/SDK/tools/header_check.py:648)
+
+**Path:** An SDK header declares `namespace A { using Element = void; }` and exports `#define IM_PTR constexpr ::A::Element *`. A consumer writes `IM_PTR p = nullptr;`. The pointer is unmarked, and the §11 checklist marks rejection of this case complete. [Section checklist](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:325)
+
+**Evidence:** `ran` `clang++ -x c++ -fsyntax-only -` on those three lines. It exited 0. Calling `_tokenize_c_text(4, 'constexpr ::A::Element *')` produced `[(4, 'constexpr::A::Element'), (4, '*')]`. Passing those tokens and both alias spellings to `_check_untyped_void_tokens` returned `None` without a diagnostic. I verified the checker path by source trace. The full `tools/check_parts.py` rerun stopped on a read-only build cache.
+
+This is the second reopening of the same qualified-name parsing gap. The repository’s review rule calls for replacing the keyword-list mechanism and adding a regression for the whole class.
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+HIGHEST: P1  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T04:14:36Z
+- Candidate: 6c8894d4c681b7aa0f9659b07f7a426534f7fa55
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 11
+- Digest: 3129df4b679ff3d7
+
+**P1. An exported declaration macro can still expose an unmarked `void *`.** Path: an SDK header defines `#define IM_FIELD(p) void (*p)`, and a consumer uses `struct S { IM_FIELD(data); };`. This declares a data pointer. The parentheses around `*p` are valid C. Evidence: `ran` `clang -x c -Xclang -ast-dump -fsyntax-only -` on those lines. Clang accepted them and reported the field as `data 'void (*)'`. Running the candidate’s tokenizer and matcher with `python3 -B` printed `accepted void (*p)`. The macro checker calls this matcher, which skips the star when the preceding token is `(`. The checked §11 item therefore overstates coverage. [Matcher](/home/derickpayne/impossible/SDK/tools/check_parts.py:987) · [Macro checker](/home/derickpayne/impossible/SDK/tools/header_check.py:649) · [Checklist](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:324)
+
+**P2. A shorter void alias can cause the build to reject a valid typed pointer.** Path: an exported C++ header defines `A::Element` as `void` and `B::A::Element` as `int`, then exports a macro containing `B::A::Element *`. Evidence: `ran` the candidate matcher with `python3 -B` on that spelling and the void-alias set produced for `A::Element`. It reported `api.h:1: unmarked untyped pointer 'A::Element *'`. The matcher accepts the first known suffix before it consumes `B::`. The existing `B::Element *` regression has no shared `A::Element` suffix, so it misses this case. [Alias collection](/home/derickpayne/impossible/SDK/tools/header_check.py:489) · [Suffix match](/home/derickpayne/impossible/SDK/tools/check_parts.py:1011) · [Regression](/home/derickpayne/impossible/SDK/tests/test_parts.py:4699)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+HIGHEST: P1  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T04:18:48Z
+- Candidate: c6336afdf0dda7794b65a5265ee3c20db6b4a06a
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line and no LENS verdict line for adversarial, integration, plan-delivery, record)
+- Lines: 17
+- Digest: c87c6f226e2f63cf
+
+Pass 7 found two ways an exported macro can expose an unmarked `void *` at `c6336af`, plus one valid callback declaration the checker rejects.
+
+**Adversarial verdict: gaps**
+
+- **P1, a second declarator escapes the check.** Path: an SDK author exports `#define IM_FIELDS(cb, ctx) void (*cb)(int), *ctx`. A consumer expanding it in a struct gets a callback and an unmarked `void *ctx`. Evidence: ran `_check_untyped_void_tokens` on the expanded body and observed `ACCEPT`. Clang accepted the struct declaration with `clang -x c -fsyntax-only -`. The checker skips the callback, then encounters a comma before the second `*` and loses the shared `void` type. [check_parts.py](/home/derickpayne/impossible/SDK/tools/check_parts.py:1009)
+- **P1, a namespace alias escapes the check.** Path: a C++ header declares `namespace A { using Element = void; } namespace Alias = A;` and exports `#define IM_CONTEXT_TYPE Alias::Element *`. Evidence: traced the AST collection, which records `A::Element` but has no `NamespaceAliasDecl` mapping for `Alias`. Ran `_check_untyped_void_tokens` with the collected names for this declaration and observed `ACCEPT`. `clang -x c++ -fsyntax-only -` accepted `Alias::Element *ctx` as a field. [header_check.py](/home/derickpayne/impossible/SDK/tools/header_check.py:377) [check_parts.py](/home/derickpayne/impossible/SDK/tools/check_parts.py:1028)
+
+**Integration verdict: gap**
+
+- **P2, a valid callback macro fails the shipping check.** Path: an exported field macro wraps the whole callback declarator, as in `#define IM_CALLBACK(cb) void ((*cb)(int))`. Evidence: ran `clang -x c -fsyntax-only -` on a struct containing that field and observed exit 0. The checker returned `edge.h:2: unmarked untyped pointer 'void *'`. It looks for a parameter list after the outermost closing parenthesis, while this declaration places the list inside it. [check_parts.py](/home/derickpayne/impossible/SDK/tools/check_parts.py:996)
+
+**Plan-delivery verdict: gaps.** The checked requirement to reject an unmarked `void *` anywhere in an exported header remains unmet. Across passes 6 and 7, both declarator parsing and qualified-name resolution have reopened. The owning-layer correction is to use Clang’s parsed declarators and resolved types for declaration-shaped macro expansions, with regressions covering these classes. [TODO-02-boundary.md](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:324)
+
+**Record verdict: gap.** The supplied three green checks cover the reported fixtures, checker run and site drift. They do not establish the section’s `python3 tools/build.py` checkpoint at `c6336af`. The implementation-order row correctly remains open. The executable probes in this pass exercised the token checker and host Clang directly. [TODO-02-boundary.md](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:331)
+
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T04:24:34Z
+- Candidate: 0392b97c388945fd89245d2825de2153ccbef85a
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 14
+- Digest: 49380c9a768e0571
+
+**P1, adversarial and plan-delivery.** A namespace alias that refers to another alias lets an unmarked `void *` field pass. **Path:** A C++ header declares `namespace A { using Element = void; } namespace B = A; namespace C = B;` and exports `#define FIELD C::Element *ctx`. **Evidence: ran** the pinned `clang++ -std=c++23 -x c++ -Xclang -ast-dump=json -fsyntax-only -` on `struct S { FIELD; };` and passed its AST to `_check_ast_for_header`. Clang exited 0 and the checker accepted the field. Clang identifies `B` as a `NamespaceAliasDecl`. The checker resolves only target IDs belonging to `NamespaceDecl`, so it drops `C`. [header_check.py:450](/home/derickpayne/impossible/SDK/tools/header_check.py:450)
+
+**P1, adversarial and plan-delivery.** An array bound can hide an unmarked `void *` in a declaration-shaped macro. **Path:** An exported C header uses `#define FIELD(n) int n[sizeof(void*)]` to size a field. **Evidence: ran** the same pinned Clang command on `struct S { FIELD(width); };`. Clang exited 0 and the checker accepted the AST. The field type contains the evaluated array extent. After the successful declaration probe, the checker skips the expanded tokens that still contain `void*`. This leaves §11’s “anywhere in an exported header” requirement open. [header_check.py:756](/home/derickpayne/impossible/SDK/tools/header_check.py:756) [TODO-02-boundary.md:324](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:324)
+
+**P2, integration.** A valid callback declaration still fails the shipping check. **Path:** An exported field macro uses `#define FIELD(cb) void ((*cb))(int)`, with redundant parentheses around the pointer declarator. **Evidence: ran** the same pinned Clang command on `struct S { FIELD(cb); };`. Clang exited 0. The checker reported `declaration 'cb' exposes unmarked 'void *' in 'void ((*))(int)'`. The scanner starts at depth one despite having counted two opening parentheses, so it stops before reaching the callback parameter list. [header_check.py:304](/home/derickpayne/impossible/SDK/tools/header_check.py:304)
+
+**P2, record.** **Path:** Reconciliation uses the checked §11 item as evidence that exported headers reject unmarked pointers. **Evidence: traced** the checked item to the two accepted declarations above. The supplied build report also leaves `python3 tools/build.py` pending at `0392b97`. This pass exercised the pinned compiler and AST validator directly. The full-build result at that commit remains unverified here. [TODO-02-boundary.md:324](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:324) [Test checkpoint](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:331)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T04:55:09Z
+- Candidate: 39d762b62b78aca0b6b5b0e908eb7a61c58a0cb8
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 12
+- Digest: 85e3388dfeab964c
+
+**P1 | Adversarial, plan-delivery, record.** An ordinary exported field `unsigned char slot[sizeof(void *)];` passes the checker despite §11’s checked requirement to reject an unmarked `void *` anywhere. **Path:** An SDK author declares pointer-sized storage directly in a public struct. Clang folds the bound, and only macro expansions receive the supplemental operand check. **Evidence:** ran the pinned Clang with `-x c -Xclang -ast-dump=json -fsyntax-only -` and passed its output to `_check_ast_for_header`. The checker returned `FieldDecl:packet::slot@1` without a diagnostic. [Ordinary declaration path](/home/derickpayne/impossible/SDK/tools/header_check.py:850) · [Macro-only operand check](/home/derickpayne/impossible/SDK/tools/header_check.py:810)
+
+**P2 | Adversarial, plan-delivery, record.** The pass 8 claim that namespace alias chains resolve to arbitrary length is incorrect. **Path:** A C++ public header exposes a field macro through layered namespace aliases. Ten aliases suffice to let an unmarked `void *` through. **Evidence:** ran the pinned Clang C++23 AST probe and the same checker with `N0::Element` defined as `void`. Two aliases produced `declaration 'ctx' exposes unmarked 'void *'`. Ten produced `FieldDecl:S::ctx@1` without a diagnostic. The resolver stops when `depth > 8`. [Namespace resolver](/home/derickpayne/impossible/SDK/tools/header_check.py:229)
+
+I verified both findings at `39d762b`. The full build, live check and site check are operator-reported results for that commit. I did not rerun them.
+
+LENS adversarial: findings
+LENS integration: clean
+LENS plan-delivery: findings
+LENS record: findings
+RECONCILIATION: gaps
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T05:00:16Z
+- Candidate: a713b1ff3c786dd68e69b5240c5f2c5a17dd7429
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 12
+- Digest: 2969610019c02238
+
+**P1, adversarial and plan-delivery.** An exported C++ header can pass with an unmarked `void *` when an array bound uses a namespace-local alias. **Path:** An SDK author writes `namespace wire { using Element = void; struct Packet { unsigned char slot[sizeof(Element *)]; }; }`. **Evidence:** Ran `clang++ -std=c++23 -x c++ -Xclang -ast-dump -fsyntax-only -` on that declaration. Clang reported `slot 'unsigned char[8]'`. Traced the remaining check on `a713b1f`. It records `wire::Element` and `::wire::Element`, while the operand supplies `Element`. The exact-name lookup skips the pointer. The §11 item requiring rejection anywhere in an exported header remains marked complete despite this gap. [Alias collection](/home/derickpayne/impossible/SDK/tools/header_check.py:550) · [Operand lookup](/home/derickpayne/impossible/SDK/tools/check_parts.py:1027) · [Section record](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:325)
+
+**P2, integration.** The build can accept an incomplete header scan when a Clang preprocessing subprocess fails. **Path:** A build worker terminates Clang under memory pressure after the AST check succeeds. **Evidence:** Traced both preprocessing calls. Each consumes `stdout` without checking `returncode`. Empty or partial output can therefore produce an empty or partial scan and let `check_one_header` return its declaration count. Both calls should propagate a failed subprocess as a header-check error. [Macro scan](/home/derickpayne/impossible/SDK/tools/header_check.py:634) · [Expression scan](/home/derickpayne/impossible/SDK/tools/header_check.py:840) · [Caller](/home/derickpayne/impossible/SDK/tools/header_check.py:904)
+
+The verification report correctly attributes the 226-test build to `39d762b` and the focused checks to `a713b1f`. The record finding concerns the checked-off §11 requirement.
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T05:04:49Z
+- Candidate: 5fdc9d6bcb7e012311dc176935ec8173ce8aaf08
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 12
+- Digest: b16197473bb3c18b
+
+**P1, adversarial and plan-delivery.** Moving `sizeof(Element *)` onto the line after `unsigned char slot[` lets the same forbidden pointer pass. **Path:** An SDK author wraps the array bound in pass 10’s `wire::Packet` example. **Evidence:** Ran `clang++ -std=c++23 -x c++ -Xclang -ast-dump -fsyntax-only -` on the wrapped declaration. Clang reported `slot 'unsigned char[8]'` and located the field on line 4. The operand is on line 5. Traced the checker at `5fdc9d6`: it records scope on the declaration line only. The whole-file scan sees the complete expression but knows the alias as `wire::Element`, while the operand uses `Element`. [Scope collection](/home/derickpayne/impossible/SDK/tools/header_check.py:544) · [Operand scan](/home/derickpayne/impossible/SDK/tools/header_check.py:894)
+
+**P2, integration.** The build can reject a valid header when a namespace alias shadows a global alias. **Path:** A header defines global `using Element = void;`, then `namespace wire { using Element = int; }`. Inside `wire::Packet`, `sizeof(Element *)` measures an `int *`. **Evidence:** Ran `_aliases_for_scope` and `_check_macro_expr_subtokens` with those declarations and the field tokens. The scoped scan accepted the field. The subsequent whole-file scan reported `unmarked untyped pointer 'Element *'`. That error propagates to `tools/build.py`. Both findings arise because the checker evaluates the same tokens with different scope information. The repair belongs in operand lookup across the full source range. [Whole-file rescan](/home/derickpayne/impossible/SDK/tools/header_check.py:898) · [Build caller](/home/derickpayne/impossible/SDK/tools/build.py:32)
+
+**P3, record.** Section 11 marks rejection of an unmarked `void *` anywhere as complete. The new regression covers a single-line field, and the wrapped declaration still escapes the check. The reported focused tests, parts check and site check are user-supplied results for `5fdc9d6`. This pass ran the targeted probes above. [Checklist](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:325) · [Regression fixture](/home/derickpayne/impossible/SDK/tests/test_parts.py:4781)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T05:09:20Z
+- Candidate: 435d3d2857a82aa9735b3014a1a4052c93be32a9
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 12
+- Digest: 97bb7cce3f1efbc1
+
+At `435d3d2`, the checker accepts an unmarked `Element *` in two valid C++ headers. Both failures affect the checked §11 requirement to reject an unmarked `void *` anywhere in an exported header.
+
+1. **P1, adversarial and plan-delivery.** **Path:** An SDK author declares global `using Element = void;`, then writes `namespace wire { using Element = int; } unsigned char slot[sizeof(Element *)];` on the next line. `slot` is global, so its operand uses the global `void` alias. **Evidence: ran** a `clang++ -std=c++23 -Xclang -ast-dump=json` probe through the checker’s AST collector and expression checker. It accepted the declaration. The scope lookup includes the whole closing line, so it assigns the global operand to `wire`. [Scope lookup](/home/derickpayne/impossible/SDK/tools/header_check.py:688)
+2. **P1, integration and plan-delivery.** **Path:** An exported header declares global `using Element = void;`, opens `namespace wire`, declares `struct Packet { unsigned char slot[sizeof(Element *)]; };`, then declares `using Element = int;` inside `wire`. At the field declaration, only the global alias is visible. **Evidence: ran** the same Clang and checker probe with each declaration on a separate line. It accepted the field. The collector stores aliases without declaration positions, so lookup applies the later `int` alias to the earlier field. Column-aware scope ranges alone would leave this failure open. [Alias collection](/home/derickpayne/impossible/SDK/tools/header_check.py:432) · [Alias lookup](/home/derickpayne/impossible/SDK/tools/header_check.py:873)
+3. **P2, record.** **Path:** Reconciliation relies on the checked §11 item as evidence that exported headers reject unmarked pointers. **Evidence: traced** that item to the two accepted operands above. The reported green checks cover the supplied fixtures. The candidate’s full `python3 tools/build.py` checkpoint also remains unverified in this pass. [Checked item](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:324) · [Checkpoint](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:330)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T05:15:13Z
+- Candidate: baf81954c52ecebe195e5d88cf8db999e659c187
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 13
+- Digest: e4a8a506e74d84ef
+
+**P1. A comment can make the build accept an unmarked `void *`.** Path: An exported C++ header declares global `using Element = void;` and shadows it with `using Element = int;` inside `namespace wire`. A long comment before the closing `}` puts the brace and a subsequent global `slot[sizeof(Element *)]` at different columns in source and preprocessed output. Evidence: ran a `python3 -B` probe using `clang++ -E` and the candidate’s token checker. The global operand appeared at preprocessed column 67, before the original closing brace at column 172. The checker selected `wire::Element` and accepted the declaration. This was a focused probe with the source scope range supplied directly. The production path makes the same comparison between preprocessed columns and AST source ranges. [Token collection](/home/derickpayne/impossible/SDK/tools/header_check.py:950) · [Scope lookup](/home/derickpayne/impossible/SDK/tools/header_check.py:699)
+
+**P1. A later include can change the checker’s interpretation of an earlier field.** Path: An exported header declares global `using Element = void;`, defines `wire::Packet` with `slot[sizeof(Element *)]`, then includes a sibling header that reopens `wire` and declares `using Element = int;`. C++ resolves the field to the global alias. Evidence: traced `collect` storing the sibling alias in the translation-unit map. The visibility filter excludes later declarations only when their file matches the operand’s file. The sibling alias therefore survives, wins scoped lookup, and removes `Element` from the effective void aliases. [Alias collection](/home/derickpayne/impossible/SDK/tools/header_check.py:453) · [Visibility filter and lookup](/home/derickpayne/impossible/SDK/tools/header_check.py:711)
+
+Both failures reach the build through its exported-header check. The two pass-12 regressions cover their reported examples, but the checked §11 item claims rejection of an unmarked `void *` anywhere in an exported header. That item remains unearned at `baf8195`. The recurring gap is source-position and declaration-visibility resolution. Its repair needs one consistent translation-unit ordering and source-coordinate model across preprocessing and AST lookup. [Section checklist](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:324)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+HIGHEST: P1  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T05:21:34Z
+- Candidate: 30bd613f200ca7fde641d3f875fa4d066cc4e607
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 14
+- Digest: 3ffe0a55c22ff33c
+
+Reconciliation has gaps at `30bd613`. Three valid C++ header cases can still pass with an unmarked `void *` in a folded array bound.
+
+1. **P1. Function-local aliases disappear from lookup.** Path: An exported inline function declares `using Element = void;` and then `char a[sizeof(Element *)];`. Evidence: traced `tools/header_check.py:972`, where the walker assigns the alias a function and block scope, and `tools/header_check.py:997`, where lookup excludes those scopes. A probe using the pinned Clang returned only `void` as a visible void type at the operand. The checker therefore misses `Element *`.
+2. **P1. Alias expansion uses the operand’s position to resolve an earlier declaration.** Path: An exported header declares `using Element = void; namespace N { using Saved = Element; using Element = int; char a[sizeof(Saved *)]; }`. `Saved` binds to the global `void` when declared. Evidence: traced `tools/header_check.py:960` and `tools/header_check.py:1001`. The checker stores the spelling `Element` and expands it using the declarations visible at the array bound, where `N::Element` is already `int`. The pinned-Clang probe omitted `Saved` from the void aliases.
+3. **P1. UTF-8 text still puts Clang and the tokenizer in different columns.** Path: A C++ header places a UTF-8 string literal before a namespace’s closing brace and a folded bound on the same line. If the namespace shadows a global void alias with `int`, the checker can apply that shadow after the brace. Evidence: traced `tools/header_check.py:915`, which counts Python characters, and `tools/header_check.py:1104`, which compares that column with Clang’s UTF-8 byte columns. An in-memory `check_one_header` probe with 48 `é` characters before the brace returned without a diagnostic. The probe supplied the header through compiler stdin.
+
+The two cited fixtures cover an ASCII comment and a later include. Their reported success is consistent with these findings. The checked item requiring rejection of unmarked `void *` anywhere in an exported header remains unearned at `todo/09-platform/TODO-02-boundary.md:325`. I did not independently rerun the three reported verification commands.
+
+LENS adversarial: findings
+LENS integration: findings
+LENS plan-delivery: findings
+LENS record: findings
+RECONCILIATION: gaps
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T05:26:31Z
+- Candidate: 6998cab2b30f6a7993d804b69494d6f98153caea
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 25
+- Digest: 40f06d1bafaa7230
+
+**P1. The exported-header check accepts an unmarked `void *` when a field’s array bound uses an inherited type alias.** This leaves §11’s “anywhere in an exported header” requirement open at `6998cab`. [Section checklist](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:324)
+
+Path: An SDK part exports a C++ header containing this valid declaration.
+
+```cpp
+struct Base { using Element = void; };
+struct S : Base { char a[sizeof(Element *)]; };
+```
+
+Evidence: ran `PYTHONPATH=tools python3 -B -` with `check_one_header(..., return_decls=True)`, pinned Clang and an in-memory header. The checker returned normally and listed `FieldDecl:S::a@1`. The same probe with `sizeof(void *)` raised `HeaderCheckError` at line 1. The alias lookup walks enclosing lexical scopes, so lookup from `S` never reaches `Base::Element`. A shipping build consuming this result receives no refusal. [Alias lookup](/home/derickpayne/impossible/SDK/tools/header_check.py:251) · [Array-bound check](/home/derickpayne/impossible/SDK/tools/header_check.py:1105)
+
+**Record.** The implementation checklist marks the unmarked-pointer requirement complete. The reproduced acceptance makes that tick premature. The section itself remains open. The supplied verification lists the focused refusal test, parts check and site check. A successful full `python3 tools/build.py` run on `6998cab` remains unverified. [Checklist](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:324) · [Build checkpoint](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:330)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+HIGHEST: P1
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T05:33:41Z
+- Candidate: 13d7b2b3cd885e9e78cf4872d3c5044017d1307a
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 12
+- Digest: daaaca5b96d6925c
+
+**P1. A valid `sizeof(*p)` disables Clang’s inherited-alias check for the whole header.** Path: An exported C++ header uses `sizeof(*p)` for an object size and `sizeof(Element *)` for a field bound, where a base class defines `Element` as `void`. Evidence: ran `PYTHONPATH=tools python3 -B -` against `_check_header_expr_subtokens` with the pinned compiler and an in-memory header. The inherited bound alone produced `edge.hpp:1: sizeof/alignof operand exposes unmarked 'void *'`. Adding `extern int *p; constexpr auto n=sizeof(*p);` changed the result to acceptance. The rewrite passes `*p` as a template type argument. That compilation failure discards every probe, and the caller ignores the failure. [Rewrite](/home/derickpayne/impossible/SDK/tools/header_check.py:1069) · [Failure handling](/home/derickpayne/impossible/SDK/tools/header_check.py:1107) · [Caller](/home/derickpayne/impossible/SDK/tools/header_check.py:1193)
+
+**P2. The Python lookup can reject a field that Clang correctly resolves as `int *`.** Path: An exported header defines `using Element=void;` at namespace scope, then a base class defines `using Element=int;` and a derived class uses `sizeof(Element *)`. Evidence: ran the same expression-check command on that header. It reported `edge.hpp:1: unmarked untyped pointer 'Element *'`. After the native probe succeeds, the caller checks the same operand again using Python scope lookup, which selects the outer alias. This can stop a shipping build on a valid header. [Second lookup](/home/derickpayne/impossible/SDK/tools/header_check.py:1241) · [Alias resolution](/home/derickpayne/impossible/SDK/tools/header_check.py:999)
+
+The checked §11 requirement to reject unmarked `void *` anywhere remains unmet. The recorded inherited-alias regression establishes the isolated case. It does not establish the claimed complete lookup coverage, and both combined cases above contradict that claim on `13d7b2b`. I ran the targeted expression-check path. The suite, parts check, and site results are user-reported for this pass. [Section checklist](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:324) · [Recorded regression](/home/derickpayne/impossible/SDK/tests/test_parts.py:4824)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T05:39:05Z
+- Candidate: 28083cbad5ee878404326467252666341eb6f3d7
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 18
+- Digest: 06cd525db3c584ba
+
+**P1. A valid `sizeof` probe suppresses the check for a different operand on the same line.** The checker accepts this exported C++ header even though the cast contains an unmarked `void *`.
+
+```cpp
+struct A { char a[sizeof(int *) + sizeof(static_cast<void *>(nullptr))]; };
+```
+
+**Path:** An SDK author uses two `sizeof` terms in a public field’s array bound. Clang folds the bound to an integer. The `sizeof(int *)` probe succeeds, while the cast is an expression and needs the fallback check. The checker records the successful probe’s line and skips the whole array bound when its first token is on that line. [Probe result](/home/derickpayne/impossible/SDK/tools/header_check.py:1159) · [Fallback skip](/home/derickpayne/impossible/SDK/tools/header_check.py:1266)
+
+**Evidence:** `ran` an in-memory Python harness with `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tools python3`, calling `_check_header_expr_subtokens` with the pinned C++ compiler at `28083cb`. The declaration above returned `accepted`. Removing only `sizeof(int *) +` produced `example.hpp:1: unmarked untyped pointer 'void *' (mark with IM_MEMORY or IM_CONTEXT)`. This exercised the expression checker directly. The full build was not rerun.
+
+The §11 checklist marks rejection of an unmarked `void *` anywhere in an exported header as delivered. The pass-16 fixtures cover a dereference sibling and an inherited alias, but neither checks a verified operand sharing an array bound with an unverified one. The owning-layer correction is to track the exact token span Clang verified and continue checking the rest of the bound. [Section checklist](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:326)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T05:44:02Z
+- Candidate: 3faa788e2bf7c6910d13d47de3ea3a664f4bf06f
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 14
+- Digest: 8165f87affc5567d
+
+**P1 | Adversarial, integration, plan-delivery, record.** Pass 17’s sibling case is covered, but the shipping check still accepts an unmarked `void *` nested inside a verified operand.
+
+**Path:** A part author exports a C++ header containing `struct A { char a[sizeof(decltype(static_cast<void *>(nullptr) == nullptr))]; };`. The comparison has type `bool`. Verifying that type also exempts the cast inside it from inspection.
+
+**Evidence:** `ran` the candidate’s `_check_cxx_sizeof_via_clang_template` with its pinned C++ compiler and that declaration. It returned `[((1, 19), (1, 75))]`, covering the entire `sizeof` expression. `traced` the shipping path from `tools/build.py:32` to `tools/header_check.py:1268`, where removing that span leaves no `*` for the token check. The checked “anywhere in an exported header” item at `todo/09-platform/TODO-02-boundary.md:324` remains unearned.
+
+**P3 | Integration.** The helper docstring still promises `pp_lines`. Its caller now consumes pairs of byte-column positions. [header_check.py](/home/derickpayne/impossible/SDK/tools/header_check.py:1127)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T05:49:21Z
+- Candidate: 8a147e8663f22a4dd82149b37a3e39de959acc55
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 14
+- Digest: 606bfdd6bb9e6660
+
+**P1. The exported-header check can still accept an unmarked `void *` inside `sizeof`.** Pass 19 closes the specific `decltype(static_cast<...>)` case from pass 18, but the same failure recurs with a C-style cast in an array type.
+
+**Path:** An SDK author exports a C++ header containing `struct A { char a[sizeof(int[((void *)nullptr == nullptr) ? 1 : 2])]; };`. Clang resolves the operand to `int[1]`. The keyword check misses the C-style cast, so the checker exempts the entire operand, including `void *`, from fallback scanning.
+
+**Evidence:** `ran` at `8a147e8`. With `s` set to the declaration above, `h._check_cxx_sizeof_via_clang_template(h._pinned_compilers()[1], '-std=c++23', [], [s], {1: ('edge.hpp', 1)}, set())` returned `[((1, 19), (1, 67))]`. That span covers the cast. I ran the pinned-Clang probe directly and traced the fallback exclusion at [header_check.py:1270](/home/derickpayne/impossible/SDK/tools/header_check.py:1270). I did not rerun the full build.
+
+The integration contract still holds, and the revised docstring describes the returned spans. The adversarial and plan-delivery findings are the same defect. The record finding is the checked “anywhere in an exported header” item at [TODO-02-boundary.md:325](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:325). The reported passing tests can coexist with this failure. The recurring gap calls for checking nested type uses independently of the folded outer type, with a regression for that class of input.
+
+LENS adversarial: findings  
+LENS integration: clean  
+LENS plan-delivery: findings  
+LENS record: findings  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T05:55:35Z
+- Candidate: 3d2951d53e791a8da5372621f53c4c93ae336ef7
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 21
+- Digest: 1788b7cf6f81cc25
+
+**P1. An exported C++ header can still pass with an unmarked `void *` in a field bound.**
+
+**Path:** A header author uses an inherited alias inside a cast. Clang resolves `Element *` to `void *`, but the outer `decltype` resolves to `bool`.
+
+```cpp
+struct Base { using Element = void; };
+struct Packet : Base {
+    char a[sizeof(decltype(static_cast<Element *>(nullptr) == nullptr))];
+};
+```
+
+**Evidence:** I ran the candidate’s Clang probe, scope resolver and fallback scanner with `PYTHONPATH=tools python3 -B` on this declaration. The probe returned `verified spans: []`, correctly sending the operand to fallback. In `Packet` scope, the resolver returned `['::Base::Element', 'Base::Element', 'void']`. The scanner accepted the unqualified `Element *`. The scope lookup walks enclosing scopes and never visits `Base`. The build invokes this checker directly. [Scope lookup](/home/derickpayne/impossible/SDK/tools/header_check.py:244) · [Fallback call](/home/derickpayne/impossible/SDK/tools/header_check.py:1283) · [Build integration](/home/derickpayne/impossible/SDK/tools/build.py:32)
+
+The reported tests cover inherited aliases and nested casts separately. Both can pass while their combination escapes detection, so the checked §11 requirement to reject an unmarked `void *` anywhere is still open. The reproduction exercised the checker components with Clang, rather than a full build. [Test cases](/home/derickpayne/impossible/SDK/tests/test_parts.py:4837) · [Section checklist](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:324)
+
+LENS adversarial: findings
+LENS integration: findings
+LENS plan-delivery: findings
+LENS record: findings
+RECONCILIATION: gaps
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T06:00:39Z
+- Candidate: 8569a60ed385ed821daeb4b06af8b652be2ac0fe
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 21
+- Digest: 31c1b1cee0f17453
+
+**P1. A transitive `using namespace` directive lets an exported header pass with an unmarked `void *`.**
+
+**Path:** A shipping part exports a C++ header that imports an alias through an intermediate namespace. Clang resolves `Element *` to `void *` in this field bound.
+
+```cpp
+namespace A { using Element = void; }
+namespace B { using namespace A; }
+using namespace B;
+struct Packet { char a[sizeof(decltype(static_cast<Element *>(nullptr) == nullptr))]; };
+```
+
+**Evidence:** Ran the pinned Clang probe and scope resolver on this declaration at `8569a60` with `PYTHONPATH=tools python3 -B`. The probe returned `verified spans []`. In `Packet` scope, the resolver returned only `void`, `A::Element`, and `::A::Element`. Tracing the fallback shows why the header passes. Lookup checks for `B::Element` directly and never follows `B`’s directive to `A`. The scanner therefore receives no match for the unqualified `Element *`. This was a component reproduction, with the caller traced to the scanner. [Namespace lookup](/home/derickpayne/impossible/SDK/tools/header_check.py:1031) · [Scanner call](/home/derickpayne/impossible/SDK/tools/header_check.py:1342)
+
+The new regression covers pass 20’s inherited-alias example. The exported-header build check still accepts the case above, so the checked §11 requirement to reject an unmarked `void *` anywhere remains open. The reported passing checks are consistent with that gap. [Regression](/home/derickpayne/impossible/SDK/tests/test_parts.py:4842) · [Section requirement](/home/derickpayne/impossible/SDK/todo/09-platform/TODO-02-boundary.md:324)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+RECONCILIATION: gaps  
+HIGHEST: P1
+
+## Reconciliation review: none
+
+- Writer: agy
+- Run: 2026-12-02T06:06:26Z
+- Candidate: f39bee5c144fa29586e335e536820ef2b4916cb8
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Skipped: astra (incomplete: no final reconciliation verdict line)
+- Lines: 23
+- Digest: 161834e9f1d82c05
+
+**P1. A later `using A::Element;` can make the shipping check accept an earlier unmarked `void *`.** The pass-21 transitive namespace case has a regression test. The new using-declaration handling still loses the declaration’s point of visibility.
+
+**Path:** An SDK author exports the following valid C++ header. At the `Packet` declaration, `Element` resolves to the global `void` alias. The later import of `A::Element` takes effect on line 5.
+
+```cpp
+using Element = void;
+namespace A { using Element = int; }
+namespace B {
+struct Packet { char a[sizeof(decltype(static_cast<Element *>(nullptr) == nullptr))]; };
+using A::Element;
+}
+```
+
+**Evidence:** Ran `PYTHONPATH=tools python3 -B -` against `f39bee5`, passing this header to `_collect_clean_pp_scope_ctx` with the pinned compiler. It recorded `B::Element` as `[((2, 21), 'int', ('B',))]`. At line 4, `_aliases_for_pp_pos` consequently removed `Element` from the void aliases. The collector walks the shadow node’s children and records the target alias at its original location in the importing scope. The final token check consumes that incorrect alias set. [AST collection](/home/derickpayne/impossible/SDK/tools/header_check.py:971) · [Consumer](/home/derickpayne/impossible/SDK/tools/header_check.py:1364)
+
+This reopens the section’s “unmarked `void *` anywhere” item. The added regression exercises `using namespace`, so its passing result does not establish the separate `using A::Element;` claim. I verified the lookup failure directly and traced it to the consumer. I did not rerun the full build. [Regression](/home/derickpayne/impossible/SDK/tests/test_parts.py:4843)
+
+LENS adversarial: findings  
+LENS integration: findings  
+LENS plan-delivery: findings  
+LENS record: findings  
+RECONCILIATION: gaps  
+HIGHEST: P1

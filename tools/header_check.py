@@ -963,11 +963,20 @@ def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp)
             nom = node.get("nominatedNamespace")
             if isinstance(nom, dict) and nom.get("id"):
                 using_directives.setdefault(scope, []).append(((line, col), nom["id"]))
-        if kind == "UsingShadowDecl" and name:
+        if kind == "UsingShadowDecl":
             tgt = node.get("target")
-            if isinstance(tgt, dict) and tgt.get("id"):
-                # Map 'using A::Element;' into scope as an alias pointing at the target decl's ID (resolved after walk).
-                using_shadows.setdefault(scope + (name,), []).append(((line, col), tgt["id"]))
+            if isinstance(tgt, dict) and tgt.get("id") and tgt.get("name"):
+                # Map 'using A::Element;' at the using-declaration's own (line, col); advance loc_state over
+                # target children without recording the target's earlier line in this importing scope.
+                using_shadows.setdefault(scope + (tgt["name"],), []).append(((line, col), tgt["id"]))
+            def _drain_locs(n):
+                if isinstance(n, dict):
+                    _resolve_node_loc(n, loc_state)
+                    for c in n.get("inner", ()):
+                        _drain_locs(c)
+            for ch in node.get("inner", ()):
+                _drain_locs(ch)
+            return
         if kind in ("TypedefDecl", "TypeAliasDecl"):
             tinfo = node.get("type") or {}
             # Use Clang's point-of-declaration desugaredQualType so later shadowing in the same scope never alters it.
