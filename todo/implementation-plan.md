@@ -268,7 +268,7 @@ Sections: 48 | Checklist items: 253
 | [x]    | D09 T03 §1  | The GPU tier entry in the tier list        | windows-host                  | 6     |
 | [x]    | D09 T03 §2  | Method list set by the two workloads       | none                          | 5     |
 | [x]    | D09 T03 §3  | Shader bytecode format and its compiler    | windows-host                  | 5     |
-| [ ]    | D09 T03 §4  | Generated header of the listed methods     | windows-host                  | 4     |
+| [x]    | D09 T03 §4  | Generated header of the listed methods     | windows-host                  | 4     |
 | [ ]    | D09 T03 §5  | The `gpu` part and its run-time loading    | windows-host                  | 5     |
 | [ ]    | D09 T03 §6  | GPU devices, resources and draw calls      | windows-host, display-session | 6     |
 | [ ]    | D09 T03 §7  | Lost status on every call that can see it  | windows-host                  | 5     |
@@ -299,6 +299,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 37/237 verified sections, 28 ready to run now.
+Progress: 38/237 verified sections, 28 ready to run now.
 
 Checklist: 199/1802 items completed (includes Commit items).
