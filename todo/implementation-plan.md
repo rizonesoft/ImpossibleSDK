@@ -54,7 +54,7 @@ Sections: 6 | Checklist items: 42
 
 ### Phase 3: All controls
 
-Sections: 101 | Checklist items: 1062
+Sections: 102 | Checklist items: 1069
 
 | Status | Reference   | Deliverable                                | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------ | ----------------------------- | ----- |
@@ -152,6 +152,7 @@ Sections: 101 | Checklist items: 1062
 | [ ]    | D05 T03 §9  | Property sheet and wizard                  | windows-host, display-session | 10    |
 | [ ]    | D07 T01 §8  | Screen reader bridge                       | windows-host, display-session | 8     |
 | [ ]    | D07 T01 §9  | Screen reader text                         | windows-host, display-session | 6     |
+| [ ]    | D07 T01 §17 | Threads and locks for C programs           | windows-host                  | 7     |
 | [ ]    | D07 T01 §10 | Worker threads                             | windows-host                  | 7     |
 | [ ]    | D07 T01 §11 | Watching files                             | windows-host                  | 6     |
 | [ ]    | D05 T03 §3  | Files and places model                     | windows-host, display-session | 11    |
@@ -300,6 +301,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 40/238 verified sections, 30 ready to run now.
+Progress: 40/239 verified sections, 31 ready to run now.
 
-Checklist: 216/1806 items completed (includes Commit items).
+Checklist: 216/1813 items completed (includes Commit items).

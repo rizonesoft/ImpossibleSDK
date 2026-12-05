@@ -41,13 +41,14 @@ title: "TODO-01 -- Windows Services"
 | 7 | §7 | Dragging out of a window | §2, §6 | [ ] |
 | 8 | §8 | Screen reader bridge | D05 T01 §5 | [ ] |
 | 9 | §9 | Screen reader text | §8, D05 T01 §9 | [ ] |
-| 10 | §10 | Worker threads | D01 T01 §6 | [ ] |
+| 10 | §10 | Worker threads | D01 T01 §6, §17 | [ ] |
 | 11 | §11 | Watching files | §10 | [ ] |
 | 12 | §12 | Sound playback | §10 | [ ] |
 | 13 | §13 | Sound recording | §12 | [ ] |
 | 14 | §14 | Program settings | D03 T01 §5 | [ ] |
 | 15 | §15 | Starting programs and opening links | D01 T01 §8 | [ ] |
 | 16 | §16 | Pictures on the clipboard and in drags | §2, §6, §7, D02 T01 §3, D02 T01 §5, D06 T01 §10 | [ ] |
+| 17 | §17 | Threads and locks for C programs | -- | [ ] |
 
 ## 1. Several windows and pop-up windows
 
@@ -415,6 +416,29 @@ Pictures between programs, through the SDK's own readers and writers.
 - [ ] Commit: `windows: pictures on the clipboard and in drags`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+## 17. Threads and locks for C programs
+
+A C program, and a toolkit such as Isotone's `isotone::core::Tasks`, needs threads, locks, condition variables and one-time initialisation from the SDK's base, without a Windows header. Today they exist only inside the `cxx` part (`parts/cxx/threading.c`, `D09 T01 §4`), behind libc++'s private names. This section gives them a public C interface in base and makes the `cxx` part a client of it, so there is one implementation. Requested by Isotone (`D01 T18 §1`, Heliograph `1796044187853684-d1e898`); the post to the window's thread is `§10`.
+
+**Phase:** 3
+**Needs:** windows-host
+**Surface:** no
+
+**Build order:**
+
+1. Write `include/impossible/thread.h` and `src/thread.c`. Done when: the first four items below pass.
+2. Move the `cxx` part onto it. Done when: the `cxx` thread tests pass unchanged and `parts/cxx/threading.c` keeps no second lock implementation.
+
+- [ ] Declare `im_thread`, `im_mutex`, `im_cond` and `im_once` with start, join, detach, lock, try-lock, unlock, wait, timed wait, signal, broadcast and once in `include/impossible/thread.h`, with no Windows type and every untyped pointer marked. Done when: `tools/header_check.py` passes and the header compiles as C23 and C++23. Cheaper substitute: exposing `parts/cxx/threading_abi.h`.
+- [ ] Implement them in `src/thread.c` over the tier 0 functions `parts/cxx/threading.c` already uses, adding none to `abi/tiers.json`. Done when: `tools/check_imports.py --tier 0` accepts a C program that uses every function. Cheaper substitute: a new tier.
+- [ ] Return an error code from start and from timed wait in `src/thread.c` (out of memory, timeout), never abort. Done when: a fault-injected allocation failure and a 10 ms timeout each return their code. Cheaper substitute: aborting.
+- [ ] Prove the primitives in `tests/test_thread.py` with a C fixture: eight threads doing 100,000 lock and signal rounds give the counted total with no lost wake-up, and 1,000 start and join cycles leave no handle. Done when: the test fails when `im_mutex_unlock` is made a no-op. Cheaper substitute: one thread.
+- [ ] Rebuild `parts/cxx/threading.c` on `im_mutex`, `im_cond`, `im_once` and `im_thread`. Done when: the `D09 T01 §4` tests and the C++ proof sample pass and `parts/cxx/threading.c` calls no Windows function for locks. Cheaper substitute: two implementations.
+- [ ] Document the header on the site's API reference through `tools/site/build.py`. Done when: every function in `include/impossible/thread.h` is listed with its comment and `python3 tools/site/build.py --check` passes. Cheaper substitute: header comments only.
+- [ ] Commit: `base: threads and locks for C programs`
+
+**Test checkpoint:** `python3 tools/build.py` exits 0 and `tests/test_thread.py` fails when `im_mutex_unlock` does nothing.
 
 ## Verification
 
