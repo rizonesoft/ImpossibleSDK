@@ -1,7 +1,8 @@
-/* Shared C/C++ ABI declarations for libc++ external threading (D09 T01 §4).
-   Included by parts/cxx/threading.c (C23) and inside _LIBCPP_BEGIN_NAMESPACE_STD
-   by parts/cxx/__external_threading (C++23). Zero Windows headers.
-   All member and parameter names use implementation-reserved identifiers so consumer macros cannot break libc++ headers. */
+/* Shared C/C++ ABI declarations for libc++ external threading (D09 T01 §4, moved onto base by D07 T01 §17).
+   Included by parts/cxx/threading.c (C23) and inside _LIBCPP_BEGIN_NAMESPACE_STD by parts/cxx/__external_threading
+   (C++23), which includes <impossible/thread.h> first so its types stay global. Zero Windows headers: every
+   primitive is base's public im_* interface. All member and parameter names use implementation-reserved
+   identifiers so consumer macros cannot break libc++ headers. */
 #pragma once
 
 #if !defined(__cplusplus) || !defined(_LIBCPP_BEGIN_NAMESPACE_STD)
@@ -10,53 +11,44 @@
 #endif
 #include <stddef.h>
 #include <stdint.h>
-#endif
-
-#ifndef IM_MEMORY
-/* Marks a pointer to raw memory (defined empty at compile time; checked by header_check). */
-#define IM_MEMORY
-#endif
-#ifndef IM_CONTEXT
-/* Marks an opaque caller-owned context pointer (defined empty at compile time; checked by header_check). */
-#define IM_CONTEXT
+#include <impossible/thread.h>
 #endif
 
 /* Absolute wall-clock timestamp used by timed condition-variable waits. */
 typedef struct timespec __libcpp_timespec_t;
 
-/* Non-recursive mutex storage: Tier 0 SRW lock word plus atomic 64-bit owner thread ID. */
+/* Non-recursive mutex: base's im_mutex, which records its owner. */
 typedef struct __im_libcpp_mutex {
-    IM_MEMORY void *__srw;
-    uint64_t __owner;
+    im_mutex __m;
 } __libcpp_mutex_t;
 
-/* Recursive mutex storage: Tier 0 SRW lock word, atomic 64-bit owner thread ID, and nesting depth. */
+/* Recursive mutex: base's im_mutex plus the owner's thread number and nesting depth. */
 typedef struct __im_libcpp_recursive_mutex {
-    IM_MEMORY void *__srw;
+    im_mutex __m;
     uint64_t __owner;
     uint32_t __depth;
 } __libcpp_recursive_mutex_t;
 
-/* Condition variable storage backed by a Tier 0 Windows CONDITION_VARIABLE word. */
+/* Condition variable: base's im_cond. */
 typedef struct __im_libcpp_condvar {
-    IM_MEMORY void *__cv;
+    im_cond __c;
 } __libcpp_condvar_t;
 
-/* One-time initialisation flag backed by INIT_ONCE. */
-typedef uintptr_t __libcpp_exec_once_flag;
+/* One-time initialisation flag: base's im_once. */
+typedef im_once __libcpp_exec_once_flag;
 
-/* Scalar process-unique thread identifier (never recycled while any handle or copy exists). */
+/* Scalar process-unique thread identifier (base's im_thread_id, never reused). */
 typedef uint64_t __libcpp_thread_id;
 
-/* Opaque thread handle (pointer to refcounted thread control block cast to uintptr_t, 0 when empty). */
+/* Opaque thread handle (base's struct im_thread pointer cast to uintptr_t, 0 when empty). */
 typedef uintptr_t __libcpp_thread_t;
 
-/* Thread-local storage key index (Windows FLS slot index). */
+/* Thread-local storage key (base's im_tls_key). */
 typedef uint32_t __libcpp_tls_key;
 
 #ifdef __cplusplus
 static_assert(sizeof(__libcpp_mutex_t) == 16, "mutex ABI size");
-static_assert(sizeof(__libcpp_recursive_mutex_t) == 24, "recursive mutex ABI size");
+static_assert(sizeof(__libcpp_recursive_mutex_t) == 32, "recursive mutex ABI size");
 static_assert(sizeof(__libcpp_condvar_t) == 8, "condvar ABI size");
 static_assert(sizeof(__libcpp_thread_id) == 8, "thread id ABI size");
 static_assert(sizeof(__libcpp_thread_t) == sizeof(uintptr_t), "thread handle ABI size");
@@ -64,7 +56,7 @@ static_assert(sizeof(__libcpp_tls_key) == 4, "tls key ABI size");
 extern "C" {
 #else
 _Static_assert(sizeof(__libcpp_mutex_t) == 16, "mutex ABI size");
-_Static_assert(sizeof(__libcpp_recursive_mutex_t) == 24, "recursive mutex ABI size");
+_Static_assert(sizeof(__libcpp_recursive_mutex_t) == 32, "recursive mutex ABI size");
 _Static_assert(sizeof(__libcpp_condvar_t) == 8, "condvar ABI size");
 _Static_assert(sizeof(__libcpp_thread_id) == 8, "thread id ABI size");
 _Static_assert(sizeof(__libcpp_thread_t) == sizeof(uintptr_t), "thread handle ABI size");

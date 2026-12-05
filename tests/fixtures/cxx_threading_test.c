@@ -46,26 +46,7 @@ static void test_exit(int code) { exit(code); }
 #endif
 
 #ifdef IM_THREADING_TEST_HOOKS
-typedef struct im_thread_hooks {
-    bool fail_alloc;
-    bool fail_create;
-    bool fail_wait;
-    bool fail_close;
-    bool fail_fls_set;
-    bool fail_fls_set_once;
-    bool override_unix_ns;
-    int64_t fake_unix_ns;
-    bool override_mono_ns;
-    int64_t fake_mono_ns;
-    int sleep_calls;
-    uint32_t last_sleep_ms;
-    int cond_wait_calls;
-    uint32_t last_cond_wait_ms;
-    bool force_cond_chunk_timeout_then_advance;
-    uint64_t alloc_count;
-    uint64_t free_count;
-} im_thread_hooks;
-
+#include "../../src/thread_hooks.h"
 im_thread_hooks g_im_thread_hooks;
 #endif
 
@@ -268,8 +249,8 @@ static void test_recursive_mutex(void) {
 /* -------------------------------------------------------------------------- */
 /* 4. Direct __libcpp_execute_once across 8 threads                           */
 /* -------------------------------------------------------------------------- */
-static __libcpp_exec_once_flag g_once_flag = 0;
-static __libcpp_exec_once_flag g_once_inner_flag = 0;
+static __libcpp_exec_once_flag g_once_flag = IM_ONCE_INIT;
+static __libcpp_exec_once_flag g_once_inner_flag = IM_ONCE_INIT;
 static int g_once_calls = 0;
 static int g_once_inner_calls = 0;
 static int g_once_value = 0;

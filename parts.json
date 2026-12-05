@@ -6,7 +6,7 @@
     "src/file.c",
     "src/window.c",
     "src/host.c",
-    "parts/cxx/threading.c"
+    "src/thread.c"
   ],
   "parts": [
     {

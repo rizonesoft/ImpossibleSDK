@@ -1940,7 +1940,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                 blocks = ninja_text.split("\nbuild ")
                 win_expected = {
                     "src/start.c", "src/console.c", "src/text.c", "src/file.c", "src/window.c", "src/host.c",
-                    "parts/cxx/threading.c",
+                    "src/thread.c",
                     *json.loads((ROOT / "parts/cxx/runtime_sources.json").read_text(encoding="utf-8"))["windows_sources"],
                 }
                 seen_with_inc = set()

@@ -2786,7 +2786,7 @@ class CxxThreading(unittest.TestCase):
             comp = subprocess.run(
                 [str(cxx), "-std=c++23", "-O2", "-nostdinc++", "-fno-stack-protector", "-femulated-tls",
                  "-D_CRTIMP=", "-D_SECIMP=",
-                 f"-I{cfg}", f"-I{ROOT / 'parts/cxx'}", f"-I{rt / 'libcxx/include'}",
+                 f"-I{ROOT / 'include'}", f"-I{cfg}", f"-I{ROOT / 'parts/cxx'}", f"-I{rt / 'libcxx/include'}",
                  "-c", str(consumer), "-o", str(tmp / "public_headers.o")],
                 capture_output=True, text=True, timeout=60,
             )
@@ -2867,6 +2867,22 @@ class CxxThreading(unittest.TestCase):
                                 f"expected WakeConditionVariable to be flagged when omitted from tier 0, got {bad}")
             finally:
                 check_imports_mod.TIERS = orig_tiers
+
+            # 3b. The adapter has no Windows-layer exemption since D07 T01 §17: a planted Windows call in it fails.
+            import check_parts as check_parts_mod
+            scratch = tmp / "planted_call"
+            shutil.copytree(ROOT / "parts/cxx", scratch / "parts/cxx")
+            shutil.copytree(ROOT / "include/impossible", scratch / "include/impossible")
+            shutil.copytree(ROOT / "abi", scratch / "abi")
+            shutil.copy2(ROOT / "toolchain.json", scratch / "toolchain.json")
+            planted = scratch / "parts/cxx/threading.c"
+            planted.write_text(planted.read_text(encoding="utf-8")
+                               + "\n__declspec(dllimport) void Sleep(unsigned long ms);\n"
+                               + "void __im_planted_sleep(void) { Sleep(1u); }\n", encoding="utf-8")
+            with self.assertRaises(check_parts_mod.PartsError) as ctx:
+                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+            self.assertIn("forbidden undefined symbols", str(ctx.exception))
+            self.assertIn("Sleep", str(ctx.exception))
 
             # 4. Verify check_parts refuses #include <windows.h> in __external_threading and threading.c.
             import check_parts as check_parts_mod
@@ -2988,8 +3004,10 @@ class CxxThreading(unittest.TestCase):
                 [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
                  "-Wall", "-Wextra", "-Werror", "-DIM_THREADING_TEST_HOOKS",
                  f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}",
+                 "-include", str(BUILD / "generated" / "im_private.h"),
                  str(ROOT / "tests/fixtures/cxx_threading_test.c"),
                  str(ROOT / "parts/cxx/threading.c"),
+                 str(ROOT / "src/thread.c"),
                  str(libc_a), str(sdk_a), str(win_a), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
                  "-o", str(inj_exe)],
@@ -2999,21 +3017,24 @@ class CxxThreading(unittest.TestCase):
             inj_run = subprocess.run([str(inj_exe)], capture_output=True, text=True, timeout=180)
             self.assertEqual(inj_run.returncode, 0, inj_run.stderr + inj_run.stdout)
 
-            # 4. Negative §4 checkpoint mutation: releasing an unowned mutex must fail the thread test.
-            mut_thr = tmp / "threading_mut.c"
-            src_text = (ROOT / "parts/cxx/threading.c").read_text(encoding="utf-8")
+            # 4. Negative §4 checkpoint mutation: releasing an unowned mutex must fail the thread test. The owner
+            # check lives in base's im_mutex_unlock since D07 T01 §17.
+            mut_thr = tmp / "thread_mut.c"
+            src_text = (ROOT / "src/thread.c").read_text(encoding="utf-8")
             target = (
-                "    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) != self) {\n"
-                "        return IM_EPERM;\n"
+                "    if (__atomic_load_n(&mutex->owner_, __ATOMIC_RELAXED) != im_os_current_unique_id()) {\n"
+                "        return IM_ERR_NOT_OWNER;\n"
                 "    }"
             )
-            self.assertIn(target, src_text)
-            mut_thr.write_text(src_text.replace(target, "    (void)self;", 1), encoding="utf-8")
+            self.assertEqual(src_text.count(target), 1)
+            mut_thr.write_text(src_text.replace(target, "", 1), encoding="utf-8")
             mut_exe = tmp / "threading_mut.exe"
             mut_link = subprocess.run(
                 [str(cc), "-std=c23", "-O2", "-ffreestanding", "-fno-builtin", "-fno-stack-protector",
-                 f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}",
+                 f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}", f"-I{ROOT / 'src'}",
+                 "-include", str(BUILD / "generated" / "im_private.h"),
                  str(ROOT / "tests/fixtures/cxx_threading_test.c"),
+                 str(ROOT / "parts/cxx/threading.c"),
                  str(mut_thr),
                  str(libc_a), str(sdk_a), str(win_a), "-lkernel32",
                  "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
@@ -3037,6 +3058,7 @@ class CxxThreading(unittest.TestCase):
                  f"-I{ROOT / 'include'}", f"-I{ROOT / 'parts/cxx'}",
                  str(ROOT / "tests/fixtures/cxx_threading_test.c"),
                  str(ROOT / "parts/cxx/threading.c"),
+                 str(ROOT / "src/thread.c"),
                  "-o", str(exe)],
                 capture_output=True, text=True, timeout=60,
             )

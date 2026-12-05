@@ -1,0 +1,489 @@
+/* Tests base's public thread interface, <impossible/thread.h> (D07 T01 §17), through that interface only.
+   Builds two ways: for Windows against ImpossibleSDK (tier 0, the test-only path for ExitProcess and the handle
+   count), and natively on Linux with -fsanitize=thread against src/thread.c's POSIX backend. With
+   -DIM_THREADING_TEST_HOOKS it also runs the cases that need the fault and clock hooks of src/thread_hooks.h.
+   Before each step it prints "step: <name>", so a harness that stops it at a watchdog can say which step stalled. */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <impossible/base.h>
+#include <impossible/thread.h>
+
+#ifdef IM_THREADING_TEST_HOOKS
+#include "../../src/thread_hooks.h"
+im_thread_hooks g_im_thread_hooks;
+#endif
+
+#ifdef _WIN32
+__declspec(dllimport) void ExitProcess(unsigned int code);
+__declspec(dllimport) int GetProcessHandleCount(void *process, unsigned long *count);
+__declspec(dllimport) void *GetCurrentProcess(void);
+static void test_exit(int code) { ExitProcess((unsigned int)code); }
+static long handle_count(void) {
+    unsigned long n = 0;
+    return GetProcessHandleCount(GetCurrentProcess(), &n) ? (long)n : -1;
+}
+#else
+#include <stdio.h>
+#include <stdlib.h>
+void *im_alloc(size_t bytes) { return calloc(1, bytes); }
+void im_free(void *p) { free(p); }
+bool im_print(const char *s) { return fputs(s, stdout) >= 0 && fflush(stdout) == 0; }
+static void test_exit(int code) { exit(code); }
+static long handle_count(void) { return -1; }
+#endif
+
+static void put_u64(uint64_t v) {
+    char buf[24];
+    int i = 23;
+    buf[i] = 0;
+    do {
+        buf[--i] = (char)('0' + (int)(v % 10u));
+        v /= 10u;
+    } while (v && i > 0);
+    im_print(&buf[i]);
+}
+
+static void fail_at(int code, const char *msg) {
+    im_print("FAIL: ");
+    im_print(msg);
+    im_print("\n");
+    test_exit(code);
+}
+
+static void step(const char *name) {
+    im_print("step: ");
+    im_print(name);
+    im_print("\n");
+}
+
+#define CHECK(code, cond, msg) do { if (!(cond)) fail_at((code), (msg)); } while (0)
+
+static void lock_ok(im_mutex *m) { CHECK(90, im_mutex_lock(m) == IM_OK, "lock"); }
+static void unlock_ok(im_mutex *m) { CHECK(91, im_mutex_unlock(m) == IM_OK, "unlock"); }
+
+static void join_ok(im_thread **t) { CHECK(92, im_thread_join(t) == IM_OK && *t == NULL, "join"); }
+
+/* -------------------------------------------------------------------------- */
+/* Mutex                                                                      */
+/* -------------------------------------------------------------------------- */
+
+#define STRESS_THREADS 8
+#define STRESS_ROUNDS 100000
+
+static im_mutex g_mu = IM_MUTEX_INIT;
+static uint64_t g_total = 0;
+
+static void stress_worker(void *ctx) {
+    (void)ctx;
+    for (int i = 0; i < STRESS_ROUNDS; i++) {
+        lock_ok(&g_mu);
+        g_total++;
+        unlock_ok(&g_mu);
+    }
+}
+
+typedef struct holder {
+    im_mutex *m;
+    im_mutex gate;
+    im_cond cv;
+    int state; /* 0 starting, 1 holding, 2 released */
+} holder;
+
+static void hold_until_told(void *ctx) {
+    holder *h = (holder *)ctx;
+    lock_ok(h->m);
+    lock_ok(&h->gate);
+    h->state = 1;
+    CHECK(10, im_cond_broadcast(&h->cv) == IM_OK, "holder broadcast");
+    while (h->state == 1) CHECK(11, im_cond_wait(&h->cv, &h->gate) == IM_OK, "holder wait");
+    unlock_ok(&h->gate);
+    unlock_ok(h->m);
+}
+
+static void test_mutex(void) {
+    step("mutex");
+    im_mutex m = IM_MUTEX_INIT;
+    CHECK(1, im_mutex_trylock(&m), "trylock on a free mutex");
+    CHECK(2, !im_mutex_trylock(&m), "trylock on a held mutex is not recursive");
+    unlock_ok(&m);
+
+    /* Contention from another thread, and a foreign unlock. */
+    holder h = {&m, IM_MUTEX_INIT, IM_COND_INIT, 0};
+    im_thread *t = NULL;
+    CHECK(3, im_thread_start(&t, hold_until_told, &h) == IM_OK, "start holder");
+    lock_ok(&h.gate);
+    while (h.state != 1) CHECK(4, im_cond_wait(&h.cv, &h.gate) == IM_OK, "wait for holder");
+    CHECK(5, !im_mutex_trylock(&m), "trylock under contention");
+    CHECK(6, im_mutex_unlock(&m) == IM_ERR_NOT_OWNER, "foreign unlock refused");
+    CHECK(7, im_mutex_destroy(&m) == IM_ERR_BUSY, "destroy of a held mutex refused");
+    h.state = 2;
+    CHECK(8, im_cond_broadcast(&h.cv) == IM_OK, "release holder");
+    unlock_ok(&h.gate);
+    join_ok(&t);
+    CHECK(9, im_mutex_trylock(&m), "free after holder released");
+    unlock_ok(&m);
+    CHECK(12, im_mutex_unlock(&m) == IM_ERR_NOT_OWNER, "unlock of a free mutex refused");
+    CHECK(13, im_mutex_destroy(&m) == IM_OK && im_mutex_destroy(&h.gate) == IM_OK && im_cond_destroy(&h.cv) == IM_OK, "destroy");
+
+    step("mutex-stress");
+    im_thread *ts[STRESS_THREADS];
+    for (int i = 0; i < STRESS_THREADS; i++) CHECK(14, im_thread_start(&ts[i], stress_worker, NULL) == IM_OK, "start worker");
+    for (int i = 0; i < STRESS_THREADS; i++) join_ok(&ts[i]);
+    CHECK(15, g_total == (uint64_t)STRESS_THREADS * STRESS_ROUNDS, "counted total");
+}
+
+/* -------------------------------------------------------------------------- */
+/* Condition variable                                                         */
+/* -------------------------------------------------------------------------- */
+
+typedef struct waiters {
+    im_mutex m;
+    im_cond cv;     /* workers wait here */
+    im_cond seen;   /* main waits here for the workers' bookkeeping */
+    int waiting;
+    int woken;
+    int go;
+} waiters;
+
+static void waiting_worker(void *ctx) {
+    waiters *w = (waiters *)ctx;
+    lock_ok(&w->m);
+    w->waiting++;
+    CHECK(20, im_cond_broadcast(&w->seen) == IM_OK, "announce waiting");
+    while (!w->go) CHECK(21, im_cond_wait(&w->cv, &w->m) == IM_OK, "worker wait");
+    /* The wait returned holding the mutex: unlocking it is legal only for the holder. */
+    w->woken++;
+    CHECK(22, im_cond_broadcast(&w->seen) == IM_OK, "announce woken");
+    unlock_ok(&w->m);
+}
+
+/* Waits up to 5 s for `*count` to reach `want`; returns whether it did. Called with w->m held. */
+static bool wait_count(waiters *w, int *count, int want) {
+    int64_t deadline = im_clock_monotonic_ns() + 5000000000LL;
+    while (*count < want) {
+        int64_t now = im_clock_monotonic_ns();
+        if (now >= deadline) return false;
+        im_status s = im_cond_wait_ms(&w->seen, &w->m, (uint32_t)((deadline - now) / 1000000LL) + 1u);
+        CHECK(23, s == IM_OK || s == IM_ERR_TIMEOUT, "bookkeeping wait");
+    }
+    return true;
+}
+
+static void test_cond(void) {
+    step("cond-signal");
+    waiters w = {IM_MUTEX_INIT, IM_COND_INIT, IM_COND_INIT, 0, 0, 0};
+    im_thread *t = NULL;
+    CHECK(24, im_thread_start(&t, waiting_worker, &w) == IM_OK, "start waiter");
+    lock_ok(&w.m);
+    CHECK(25, wait_count(&w, &w.waiting, 1), "waiter registered");
+    /* The worker is inside im_cond_wait, so it released the mutex we now hold. */
+    w.go = 1;
+    CHECK(26, im_cond_signal(&w.cv) == IM_OK, "signal");
+    CHECK(27, wait_count(&w, &w.woken, 1), "signal woke the waiting worker");
+    unlock_ok(&w.m);
+    join_ok(&t);
+
+    step("cond-broadcast");
+    waiters b = {IM_MUTEX_INIT, IM_COND_INIT, IM_COND_INIT, 0, 0, 0};
+    im_thread *ts[STRESS_THREADS];
+    for (int i = 0; i < STRESS_THREADS; i++) CHECK(28, im_thread_start(&ts[i], waiting_worker, &b) == IM_OK, "start waiters");
+    lock_ok(&b.m);
+    CHECK(29, wait_count(&b, &b.waiting, STRESS_THREADS), "all waiters registered");
+    b.go = 1;
+    CHECK(30, im_cond_broadcast(&b.cv) == IM_OK, "broadcast");
+    if (!wait_count(&b, &b.woken, STRESS_THREADS)) fail_at(31, "broadcast woke every waiting worker");
+    unlock_ok(&b.m);
+    for (int i = 0; i < STRESS_THREADS; i++) join_ok(&ts[i]);
+
+    step("cond-not-owner");
+    im_mutex m = IM_MUTEX_INIT;
+    im_cond cv = IM_COND_INIT;
+    CHECK(32, im_cond_wait(&cv, &m) == IM_ERR_NOT_OWNER, "wait without the mutex refused");
+    CHECK(33, im_cond_wait_ms(&cv, &m, 10u) == IM_ERR_NOT_OWNER, "timed wait without the mutex refused");
+    CHECK(34, im_mutex_destroy(&w.m) == IM_OK && im_cond_destroy(&w.cv) == IM_OK && im_cond_destroy(&w.seen) == IM_OK, "destroy w");
+    CHECK(35, im_mutex_destroy(&b.m) == IM_OK && im_cond_destroy(&b.cv) == IM_OK && im_cond_destroy(&b.seen) == IM_OK, "destroy b");
+}
+
+/* -------------------------------------------------------------------------- */
+/* Timed waits                                                                */
+/* -------------------------------------------------------------------------- */
+
+typedef struct early {
+    im_mutex m;
+    im_cond cv;
+    int ready;
+} early;
+
+static void early_signaller(void *ctx) {
+    early *e = (early *)ctx;
+    im_thread_sleep_ms(20u);
+    lock_ok(&e->m);
+    e->ready = 1;
+    CHECK(40, im_cond_signal(&e->cv) == IM_OK, "early signal");
+    unlock_ok(&e->m);
+}
+
+static void test_timed(void) {
+    step("timed");
+    im_mutex m = IM_MUTEX_INIT;
+    im_cond cv = IM_COND_INIT;
+    lock_ok(&m);
+    int64_t t0 = im_clock_monotonic_ns();
+    im_status s = im_cond_wait_ms(&cv, &m, 10u);
+    int64_t t1 = im_clock_monotonic_ns();
+    CHECK(41, s == IM_ERR_TIMEOUT, "10 ms wait times out");
+    CHECK(42, t1 - t0 >= 10000000LL, "10 ms wait lasted at least 10 ms");
+    CHECK(43, im_cond_wait_ms(&cv, &m, 0u) == IM_ERR_TIMEOUT, "zero wait polls");
+    unlock_ok(&m); /* held on every return */
+
+    early e = {IM_MUTEX_INIT, IM_COND_INIT, 0};
+    im_thread *t = NULL;
+    CHECK(44, im_thread_start(&t, early_signaller, &e) == IM_OK, "start signaller");
+    lock_ok(&e.m);
+    s = IM_OK;
+    while (!e.ready && s == IM_OK) s = im_cond_wait_ms(&e.cv, &e.m, 60000u);
+    CHECK(45, s == IM_OK && e.ready, "an early signal ends a long wait with IM_OK");
+    unlock_ok(&e.m);
+    join_ok(&t);
+    CHECK(46, im_cond_destroy(&cv) == IM_OK && im_mutex_destroy(&m) == IM_OK, "destroy timed");
+
+    step("sleep");
+    t0 = im_clock_monotonic_ns();
+    im_thread_sleep_ms(15u);
+    CHECK(47, im_clock_monotonic_ns() - t0 >= 15000000LL, "sleep lasted at least 15 ms");
+    int64_t wall = im_clock_wall_ns();
+    CHECK(48, wall > 1577836800LL * 1000000000LL, "wall clock after 2020");
+}
+
+#ifdef IM_THREADING_TEST_HOOKS
+static void test_timed_hooks(void) {
+    step("timed-hooks");
+    im_mutex m = IM_MUTEX_INIT;
+    im_cond cv = IM_COND_INIT;
+    g_im_thread_hooks = (im_thread_hooks){0};
+    g_im_thread_hooks.override_mono_ns = true;
+    g_im_thread_hooks.fake_mono_ns = 1000000000LL;
+    g_im_thread_hooks.fake_cond_waits = true;
+    lock_ok(&m);
+    im_status s = im_cond_wait_ms(&cv, &m, UINT32_MAX - 1u);
+    CHECK(49, s == IM_ERR_TIMEOUT, "longest finite wait ends");
+    CHECK(50, g_im_thread_hooks.cond_wait_calls >= 1, "longest finite wait used system waits");
+    CHECK(51, g_im_thread_hooks.last_cond_wait_ms != UINT32_MAX, "no system wait was made infinite");
+    CHECK(52, g_im_thread_hooks.fake_mono_ns - 1000000000LL >= (int64_t)(UINT32_MAX - 1u) * 1000000LL, "waited the whole span");
+    unlock_ok(&m);
+    g_im_thread_hooks = (im_thread_hooks){0};
+}
+#endif
+
+/* -------------------------------------------------------------------------- */
+/* Once                                                                       */
+/* -------------------------------------------------------------------------- */
+
+static im_once g_once = IM_ONCE_INIT;
+static int g_once_runs = 0;
+static int g_once_value = 0;
+static int g_once_go = 0;
+static int g_once_seen[STRESS_THREADS];
+
+static void once_routine(void *ctx) {
+    __atomic_fetch_add(&g_once_runs, 1, __ATOMIC_RELAXED);
+    im_thread_sleep_ms(5u); /* let the racers pile up */
+    g_once_value = *(int *)ctx;
+}
+
+static void once_racer(void *ctx) {
+    int idx = (int)(intptr_t)ctx;
+    while (!__atomic_load_n(&g_once_go, __ATOMIC_ACQUIRE)) im_thread_yield();
+    static int published = 4242;
+    CHECK(60, im_once_run(&g_once, once_routine, &published) == IM_OK, "once run");
+    g_once_seen[idx] = g_once_value;
+}
+
+static void test_once(void) {
+    step("once");
+    im_thread *ts[STRESS_THREADS];
+    for (int i = 0; i < STRESS_THREADS; i++) CHECK(61, im_thread_start(&ts[i], once_racer, (void *)(intptr_t)i) == IM_OK, "start racer");
+    __atomic_store_n(&g_once_go, 1, __ATOMIC_RELEASE);
+    for (int i = 0; i < STRESS_THREADS; i++) join_ok(&ts[i]);
+    CHECK(62, g_once_runs == 1, "the routine ran once");
+    for (int i = 0; i < STRESS_THREADS; i++) CHECK(63, g_once_seen[i] == 4242, "every caller saw the published value");
+}
+
+/* -------------------------------------------------------------------------- */
+/* Thread ownership                                                           */
+/* -------------------------------------------------------------------------- */
+
+typedef struct gate {
+    im_mutex m;
+    im_cond cv;
+    int open;
+    int done;
+    uint64_t inner_id;
+    im_thread *self;
+    im_status self_join;
+} gate;
+
+static void gated(void *ctx) {
+    gate *g = (gate *)ctx;
+    lock_ok(&g->m);
+    g->inner_id = im_thread_id();
+    while (!g->open) CHECK(70, im_cond_wait(&g->cv, &g->m) == IM_OK, "gated wait");
+    if (g->self) g->self_join = im_thread_join(&g->self);
+    g->done = 1;
+    CHECK(71, im_cond_broadcast(&g->cv) == IM_OK, "gated done");
+    unlock_ok(&g->m);
+}
+
+static void quick(void *ctx) {
+    __atomic_store_n((int *)ctx, 1, __ATOMIC_RELEASE);
+}
+
+static void test_ownership(void) {
+    step("detach-running");
+    gate g = {IM_MUTEX_INIT, IM_COND_INIT, 0, 0, 0, NULL, IM_OK};
+    im_thread *t = NULL;
+    CHECK(72, im_thread_start(&t, gated, &g) == IM_OK, "start gated");
+    uint64_t handle_id = im_thread_handle_id(t);
+    CHECK(73, im_thread_detach(&t) == IM_OK && t == NULL, "detach a running thread");
+    CHECK(74, im_thread_detach(&t) == IM_ERR_INVALID, "detach a consumed handle refused");
+    lock_ok(&g.m);
+    g.open = 1;
+    CHECK(75, im_cond_broadcast(&g.cv) == IM_OK, "open gate");
+    while (!g.done) CHECK(76, im_cond_wait(&g.cv, &g.m) == IM_OK, "wait for detached");
+    unlock_ok(&g.m);
+    CHECK(77, g.inner_id == handle_id && handle_id != 0u && handle_id != im_thread_id(), "thread numbers");
+
+    step("join-finished");
+    int flag = 0;
+    CHECK(78, im_thread_start(&t, quick, &flag) == IM_OK, "start quick");
+    while (!__atomic_load_n(&flag, __ATOMIC_ACQUIRE)) im_thread_yield();
+    im_thread_sleep_ms(5u);
+    join_ok(&t);
+    CHECK(79, im_thread_join(&t) == IM_ERR_INVALID, "join a consumed handle refused");
+    CHECK(80, im_thread_join(NULL) == IM_ERR_INVALID && im_thread_start(NULL, quick, &flag) == IM_ERR_INVALID, "null arguments");
+
+    step("self-join");
+    gate s = {IM_MUTEX_INIT, IM_COND_INIT, 0, 0, 0, NULL, IM_OK};
+    CHECK(81, im_thread_start(&t, gated, &s) == IM_OK, "start self-joiner");
+    lock_ok(&s.m);
+    s.self = t; /* the thread joins its own handle */
+    s.open = 1;
+    CHECK(82, im_cond_broadcast(&s.cv) == IM_OK, "open self gate");
+    while (!s.done) CHECK(83, im_cond_wait(&s.cv, &s.m) == IM_OK, "wait for self-joiner");
+    unlock_ok(&s.m);
+    CHECK(84, s.self_join == IM_ERR_DEADLOCK && s.self == t, "self-join refused and the handle kept");
+    join_ok(&t);
+
+    step("start-join-cycles");
+    long before = handle_count();
+    for (int i = 0; i < 1000; i++) {
+        flag = 0;
+        CHECK(85, im_thread_start(&t, quick, &flag) == IM_OK, "cycle start");
+        join_ok(&t);
+    }
+    long after = handle_count();
+    CHECK(86, before < 0 || after <= before, "1,000 start and join cycles left no handle");
+}
+
+#ifdef IM_THREADING_TEST_HOOKS
+static void test_ownership_hooks(void) {
+    step("start-failures");
+    int flag = 0;
+    im_thread *t = NULL;
+    g_im_thread_hooks = (im_thread_hooks){0};
+    g_im_thread_hooks.fail_create = true;
+    CHECK(100, im_thread_start(&t, quick, &flag) == IM_ERR_NO_RESOURCES && t == NULL, "refused thread");
+    CHECK(101, g_im_thread_hooks.alloc_count == g_im_thread_hooks.free_count, "refused thread leaked nothing");
+    g_im_thread_hooks = (im_thread_hooks){0};
+    g_im_thread_hooks.fail_alloc = true;
+    CHECK(102, im_thread_start(&t, quick, &flag) == IM_ERR_NO_MEMORY && t == NULL, "no memory");
+    g_im_thread_hooks = (im_thread_hooks){0};
+
+    step("join-retry");
+    CHECK(103, im_thread_start(&t, quick, &flag) == IM_OK, "start for retry");
+    g_im_thread_hooks.fail_wait = true;
+    CHECK(104, im_thread_join(&t) == IM_ERR_NO_RESOURCES && t != NULL, "failed wait keeps the handle");
+    g_im_thread_hooks.fail_wait = false;
+    g_im_thread_hooks.fail_close = true;
+    CHECK(105, im_thread_join(&t) == IM_ERR_NO_RESOURCES && t != NULL, "failed close keeps the handle");
+    g_im_thread_hooks.fail_close = false;
+    join_ok(&t);
+
+    step("control-blocks");
+    g_im_thread_hooks = (im_thread_hooks){0};
+    for (int i = 0; i < 1000; i++) {
+        CHECK(106, im_thread_start(&t, quick, &flag) == IM_OK, "counted start");
+        join_ok(&t);
+    }
+    CHECK(107, g_im_thread_hooks.alloc_count >= 1000u, "control blocks counted");
+    CHECK(108, g_im_thread_hooks.alloc_count == g_im_thread_hooks.free_count, "every control block freed");
+
+    step("destroy-reuse");
+    g_im_thread_hooks = (im_thread_hooks){0};
+    im_mutex m = IM_MUTEX_INIT;
+    im_cond cv = IM_COND_INIT;
+    for (int round = 0; round < 2; round++) {
+        lock_ok(&m);
+        CHECK(109, im_cond_signal(&cv) == IM_OK, "use cond");
+        CHECK(110, im_cond_wait_ms(&cv, &m, 1u) == IM_ERR_TIMEOUT, "use timed wait");
+        unlock_ok(&m);
+        CHECK(111, im_cond_destroy(&cv) == IM_OK && im_mutex_destroy(&m) == IM_OK, "destroy");
+        CHECK(112, m.state_ == 0u && m.owner_ == 0u && cv.state_ == 0u, "destroy left the initial value");
+    }
+    CHECK(113, g_im_thread_hooks.alloc_count == g_im_thread_hooks.free_count, "destroy freed what use allocated");
+    g_im_thread_hooks = (im_thread_hooks){0};
+}
+#endif
+
+/* -------------------------------------------------------------------------- */
+/* Thread-local keys                                                          */
+/* -------------------------------------------------------------------------- */
+
+static int g_tls_destroyed = 0;
+static im_tls_key g_key;
+
+static void tls_destructor(void *value) {
+    CHECK(120, value == (void *)&g_key, "destructor got the thread's value");
+    __atomic_fetch_add(&g_tls_destroyed, 1, __ATOMIC_RELAXED);
+}
+
+static void tls_worker(void *ctx) {
+    (void)ctx;
+    CHECK(121, im_tls_get(g_key) == NULL, "a new thread starts with no value");
+    CHECK(122, im_tls_set(g_key, &g_key) == IM_OK && im_tls_get(g_key) == (void *)&g_key, "set and get");
+}
+
+static void test_tls(void) {
+    step("tls");
+    CHECK(123, im_tls_create(&g_key, tls_destructor) == IM_OK, "create key");
+    im_thread *t = NULL;
+    CHECK(124, im_thread_start(&t, tls_worker, NULL) == IM_OK, "start tls worker");
+    join_ok(&t);
+    CHECK(125, __atomic_load_n(&g_tls_destroyed, __ATOMIC_RELAXED) == 1, "destructor ran at thread exit");
+    CHECK(126, im_tls_get(g_key) == NULL, "main thread value untouched");
+}
+
+static int run_all(void) {
+    CHECK(130, im_thread_id() != 0u && im_thread_id() == im_thread_id(), "main thread number");
+    test_mutex();
+    test_cond();
+    test_timed();
+    test_once();
+    test_ownership();
+    test_tls();
+#ifdef IM_THREADING_TEST_HOOKS
+    test_timed_hooks();
+    test_ownership_hooks();
+#endif
+    im_print("thread_test: OK ");
+    put_u64(g_total);
+    im_print("\n");
+    return 0;
+}
+
+#ifdef _WIN32
+int im_main(void) { return run_all(); }
+#else
+int main(void) { return run_all(); }
+#endif

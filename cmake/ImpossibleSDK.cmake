@@ -131,7 +131,8 @@ if(NOT TARGET ImpossibleSDK)
         "${IMPOSSIBLE_SDK_DIR}/src/text.c"
         "${IMPOSSIBLE_SDK_DIR}/src/file.c"
         "${IMPOSSIBLE_SDK_DIR}/src/window.c"
-        "${IMPOSSIBLE_SDK_DIR}/src/host.c")
+        "${IMPOSSIBLE_SDK_DIR}/src/host.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/thread.c")
     add_library(ImpossibleSDK STATIC
         ${_im_sdk_win_sources}
         "${IMPOSSIBLE_SDK_DIR}/src/mem.c"
@@ -198,11 +199,8 @@ if(NOT TARGET ImpossibleCxxThreading)
     target_include_directories(ImpossibleCxxThreading PUBLIC "${IMPOSSIBLE_SDK_DIR}/include" "${IMPOSSIBLE_SDK_DIR}/parts/cxx")
     _impossible_compile(ImpossibleCxxThreading)
     target_compile_options(ImpossibleCxxThreading PRIVATE -fno-builtin)
-    set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/parts/cxx/threading.c" PROPERTIES
-        COMPILE_OPTIONS "-include;${_im_private_h}"
-        OBJECT_DEPENDS "${_im_private_h}")
-    add_dependencies(ImpossibleCxxThreading ImpossibleWinImportsGen)
-    target_link_libraries(ImpossibleCxxThreading PUBLIC ImpossibleWinImports)
+    # The adapter reaches the system only through base's <impossible/thread.h> (D07 T01 §17).
+    target_link_libraries(ImpossibleCxxThreading PUBLIC ImpossibleSDK)
 endif()
 
 if(NOT TARGET ImpossibleCxx)

@@ -1295,6 +1295,15 @@ ALLOWED_MINGW_CRT_HEADERS = {
 }
 
 
+def base_thread_symbols(header_path):
+    """The functions base's include/impossible/thread.h declares, plus base's emulated-TLS exit hook setter: what
+    the cxx threading adapter may leave undefined (D07 T01 §17)."""
+    if not header_path.is_file():
+        raise PartsError(f"missing {header_path}")
+    names = set(re.findall(r"\b(im_[a-z0-9_]+)\s*\(", re.sub(r"/\*.*?\*/", "", header_path.read_text(encoding="utf-8"), flags=re.S)))
+    return names | {"__im_set_emutls_exit_hook"}
+
+
 def parse_cxx_needs(needs_path):
     """Parse parts/cxx/needs.txt into an ordered list of (provider, symbol) pairs."""
     lines = needs_path.read_text(encoding="utf-8").splitlines()
@@ -1490,7 +1499,7 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     probe_cmd = [
         str(cxx), "-std=c++23", "-nostdinc++", "-fsyntax-only", "-H",
         "-D_CRTIMP=", "-D_SECIMP=",
-        f"-I{cxx_inc_dir}", f"-I{cxx_dir}", f"-I{rt / 'libcxx/include'}",
+        f"-I{cxx_inc_dir}", f"-I{cxx_dir}", f"-I{rt / 'libcxx/include'}", f"-I{root / 'include'}",
         "-x", "c++", "-",
     ]
     probe_res = subprocess.run(probe_cmd, input=probe_src, capture_output=True, text=True, timeout=60)
@@ -1509,6 +1518,10 @@ def check_cxx_needs(root, cxx_objects_dir=None):
             continue
         inc_raw = line.lstrip(". ").strip()
         inc_path = Path(inc_raw).resolve()
+        # base's public headers (<impossible/thread.h> from __external_threading, D07 T01 §17) are SDK-owned and held
+        # to no Windows type by tools/header_check.py.
+        if is_within(inc_path, (root / "include/impossible").resolve()):
+            continue
         if is_within(inc_path, cxx_dir_res) or is_within(inc_path, libcxx_inc_res) or is_within(inc_path, clang_lib_res):
             continue
         allowed_mingw = False
@@ -1534,6 +1547,7 @@ def check_cxx_needs(root, cxx_objects_dir=None):
             *spec["common_cxx_flags"],
             f"-I{cxx_inc_dir}",
             f"-I{cxx_dir}",
+            f"-I{root / 'include'}",
             f"-I{rt / 'libcxx/include'}",
             f"-I{rt / 'libcxxabi/include'}",
             f"-I{rt / 'libunwind/include'}",
@@ -1631,6 +1645,7 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     # Verify parts/cxx/{threading,tls,unwind,atexit}.c define required symbols with only Tier 0 imports
     # (allowing linker-provided __ImageBase only for unwind.o and start.c exit hooks for tls.o/atexit.o).
     thr_src = root / "parts/cxx/threading.c"
+    base_thread_h = root / "include/impossible/thread.h"
     tls_src = root / "parts/cxx/tls.c"
     unw_src = root / "parts/cxx/unwind.c"
     unw_hdr = root / "parts/cxx/unwind_abi.h"
@@ -1660,12 +1675,12 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         for hdr in sorted(inc_dir.rglob("*.h")):
             if hdr.is_file():
                 thr_stamp[hdr.relative_to(root).as_posix()] = hashlib.sha256(hdr.read_bytes()).hexdigest()
-    tiers_path = root / "abi/tiers.json"
-    im_private_h_thr = thr_cache / "im_private.h"
-    _generate_private_header(root, im_private_h_thr)
-    thr_stamp["im_private_h"] = hashlib.sha256(im_private_h_thr.read_bytes()).hexdigest()
+    thr_hooks_h = root / "src/thread_hooks.h"
+    for base_thr in (base_thread_h, thr_hooks_h):
+        if base_thr.is_file():
+            thr_stamp[base_thr.relative_to(root).as_posix()] = hashlib.sha256(base_thr.read_bytes()).hexdigest()
     thr_objs = _compile_cached(
-        [(cc, thr_src, thr_cache / "threading.o", [*thr_flags, "-include", str(im_private_h_thr)]),
+        [(cc, thr_src, thr_cache / "threading.o", thr_flags),
          (cc, tls_src, thr_cache / "tls.o", thr_flags),
          (cc, atexit_src, thr_cache / "atexit.o", thr_flags),
          (cc, unw_src, thr_cache / "unwind.o", thr_flags)],
@@ -1678,7 +1693,18 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     missing_thr = sorted(thr_want - thr_def)
     if missing_thr:
         raise PartsError(f"parts/cxx/{{threading,tls,atexit}}.c does not define required symbols: {', '.join(missing_thr)}")
+    start_hooks = {
+        "__im_set_tls_exit_runner", "__im_set_atexit_runner",
+        "__im_run_normal_exit", "__im_exit_process",
+        "__im_mark_immediate_exit", "__im_is_immediate_exit",
+    }
+    # The adapter reaches the system only through base's public thread interface (D07 T01 §17): no Windows import.
+    thr_allowed = CXX_LIBC_ALLOWED_UNDEFS | base_thread_symbols(base_thread_h) | start_hooks
+    bad_thr_undefs = sorted(thr_undef - thr_allowed)
+    if bad_thr_undefs:
+        raise PartsError(f"parts/cxx/{{threading,tls,atexit}}.c has forbidden undefined symbols: {', '.join(bad_thr_undefs)}")
     import tiers as tiers_mod
+    tiers_path = root / "abi/tiers.json"
     if tiers_path.is_file():
         try:
             tier0_k32 = tiers_mod.allowed_functions(0, tiers_path).get("kernel32.dll", set())
@@ -1686,15 +1712,6 @@ def check_cxx_needs(root, cxx_objects_dir=None):
             raise PartsError(str(error)) from None
     else:
         tier0_k32 = set()
-    start_hooks = {
-        "__im_set_tls_exit_runner", "__im_set_atexit_runner",
-        "__im_run_normal_exit", "__im_exit_process",
-        "__im_mark_immediate_exit", "__im_is_immediate_exit",
-    }
-    thr_allowed = CXX_LIBC_ALLOWED_UNDEFS | {f"__imp_im${fn}" for fn in tier0_k32} | start_hooks
-    bad_thr_undefs = sorted(thr_undef - thr_allowed)
-    if bad_thr_undefs:
-        raise PartsError(f"parts/cxx/{{threading,tls,atexit}}.c has forbidden undefined symbols: {', '.join(bad_thr_undefs)}")
     unw_def = _nm_symbols(nm, unw_objs, ["-g", "--defined-only"])
     unw_undef = _nm_symbols(nm, unw_objs, "-u") - unw_def
     missing_unw = sorted(unw_want - unw_def)
