@@ -419,6 +419,26 @@ def _advance_loc_obj(obj, loc_state):
     return loc_state["file"], loc_state["line"], loc_state["col"]
 
 
+def _child_nodes(node):
+    """Yield every AST child of a Clang JSON node in dump order.
+
+    Children live in `inner` and in other keys that hold whole nodes, such as an InitListExpr's `array_filler`,
+    which Clang dumps before `inner`. Locations are delta-encoded in dump order, so every walk visits children
+    in that order. A declaration reference (`decl`, `referencedDecl`, `ownedTagDecl`) carries no location or
+    children and is not a child.
+    """
+    for key, val in node.items():
+        if key == "inner":
+            for child in val:
+                if isinstance(child, dict):
+                    yield child
+            continue
+        items = val if isinstance(val, list) else (val,)
+        for child in items:
+            if isinstance(child, dict) and "kind" in child and ("range" in child or "loc" in child or "inner" in child):
+                yield child
+
+
 def _resolve_node_loc(node, loc_state):
     """Return (file, line, col, begin_pos, end_pos) for an AST node and advance loc_state in Clang dump order."""
     # Clang JSONNodeDumper emits loc, then range.begin, then range.end, updating a single
@@ -545,7 +565,7 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
         is_func = kind in _FUNC_DECL_KINDS
         if rel is not None and kind in _DECL_KINDS and not is_func:
             target_decls.append((kind, name, line, node, rel, sem_scope, sem_ns_scope))
-        for child in node.get("inner", ()):
+        for child in _child_nodes(node):
             collect(child, child_scope, child_ns_scope)
         if rel is not None and is_func:
             target_decls.append((kind, name, line, node, rel, sem_scope, sem_ns_scope))
@@ -584,8 +604,8 @@ def _check_ast_for_header(ast_root, target_norm, target_rel, root, root_norm, mi
             "CXXFunctionalCastExpr", "CXXConstCastExpr",
         ) and isinstance(node.get("type"), dict):
             check_type_info(node["type"], rel, line, decl_name, scope)
-        for child in node.get("inner", ()):
-            if isinstance(child, dict) and child.get("kind") not in _DECL_KINDS:
+        for child in _child_nodes(node):
+            if child.get("kind") not in _DECL_KINDS:
                 check_referenced_win_ids(child, rel, line, decl_name, scope)
 
     def check_type_info(tinfo, rel, line, decl_name, scope):
@@ -1087,9 +1107,9 @@ def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp)
             def _drain_locs(n):
                 if isinstance(n, dict):
                     _resolve_node_loc(n, loc_state)
-                    for c in n.get("inner", ()):
+                    for c in _child_nodes(n):
                         _drain_locs(c)
-            for ch in node.get("inner", ()):
+            for ch in _child_nodes(node):
                 _drain_locs(ch)
             return
         if kind in ("TypedefDecl", "TypeAliasDecl"):
@@ -1119,7 +1139,7 @@ def _collect_clean_pp_scope_ctx(compiler, lang, std_flag, extra_flags, clean_pp)
                 scope_ranges.append(("<pp>", begin_pos, end_pos, child_scope))
         else:
             child_scope = scope
-        for ch in node.get("inner", ()):
+        for ch in _child_nodes(node):
             walk(ch, child_scope)
 
     walk(ast_root)

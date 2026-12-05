@@ -4890,6 +4890,26 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "CXXRecordDecl:ImKind@24:8 [c++]",
             ):
                 self.assertEqual(nf_rows.count(row), 1, f"{row!r} not listed exactly once: {nf_rows}")
+            # 3-filler. Declarations Clang dumps outside `inner` (an InitListExpr's `array_filler`) are listed, the
+            # delta-encoded locations after them stay right, and the checks see them.
+            filler_hdr = tmp / "include" / "filler.h"
+            filler_hdr.write_text(
+                "static inline int im_f(void) { int a[3] = {[2] = ({int local = 1; local;})}; return a[2]; }\n"
+                "\n"
+                "extern int im_after;\n",
+                encoding="utf-8",
+            )
+            _n, fl_rows = header_check.check_one_header(filler_hdr, tmp, inc_dirs, check_cxx=False, return_decls=True)
+            self.assertIn("VarDecl:local@1:56:int [c]", fl_rows)
+            self.assertIn("VarDecl:im_after@3:12:int [c]", fl_rows)
+            filler_hdr.write_text(
+                "static inline int im_g(void) { int a[3] = {[2] = ({void *p = 0; p != 0;})}; return a[2]; }\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(header_check.HeaderCheckError) as ctx:
+                header_check.check_one_header(filler_hdr, tmp, inc_dirs, check_cxx=False)
+            self.assertIn("include/filler.h:1:", str(ctx.exception))
+            self.assertIn("void *", str(ctx.exception))
             cmp_params = [d for d in enames if d.startswith("ParmVarDecl:im_compare::<unnamed>@4:")]
             self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
