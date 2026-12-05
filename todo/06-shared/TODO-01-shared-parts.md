@@ -43,6 +43,10 @@ title: "TODO-01 -- Shared Parts"
 | 9 | §9 | SSH transport | D02 T01 §1, D03 T01 §3 | [ ] |
 | 10 | §10 | PNG and BMP writers | §2, D02 T01 §3, D02 T01 §5 | [x] |
 | 11 | §11 | Picture scaler | D02 T01 §1 | [ ] |
+| 12 | §12 | Pinned locale data | §5 | [ ] |
+| 13 | §13 | Numbers, units and dates by locale | §6, §12 | [ ] |
+| 14 | §14 | Collation by locale | §12 | [ ] |
+| 15 | §15 | Plural and gender message selection | §12 | [ ] |
 
 ## 1. A host's own engine
 
@@ -291,6 +295,90 @@ Scaling and turning pictures in premultiplied colour.
 - [ ] Commit: `parts: the picture scaler`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+## 12. Pinned locale data
+
+Formatting, collation and plural rules come from Unicode CLDR, pinned and generated like the Unicode data of `§5`, so the part carries no system call and no ICU. Requested by Isotone (`D01 T20 §1`, Heliograph `1796044187968693-0c71c9`), which replaces `icu.dll` in its shipping builds with these parts and checks `en`, `pl` and `ar`.
+
+**Phase:** 4
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Pin CLDR and write `tools/gen_locale.py`. Done when: `python3 tools/gen_locale.py --check` exits 0.
+2. Generate `parts/locale/locale_data.c`. Done when: a clean regeneration gives identical bytes.
+
+- [ ] Pin a CLDR release's JSON with SHA-256 hashes in `tools/locale/pin.json` and add the Unicode License v3 notice to `parts/locale/LICENSE.txt`. Done when: every file is hash-checked on download and on cache read, and downloads are written atomically. Cheaper substitute: unpinned downloads.
+- [ ] Generate number symbols, patterns, unit names, calendar names, date and time patterns, plural rules and collation tailorings for the pinned locale list in `tools/gen_locale.py` into `parts/locale/locale_data.c` and `parts/locale/locale_data.h`. Done when: `--check` reports drift on an edited output without rewriting it. Cheaper substitute: hand-typed tables for `en`.
+- [ ] Resolve a requested locale tag by CLDR parent and likely-subtag rules in `parts/locale/locale.c`. Done when: a table of 60 tags (including `pt-AO`, `zh-Hant-HK`, `sr-Latn`) resolves as CLDR's own data says. Cheaper substitute: exact match or `en`.
+- [ ] Register the part in `parts.json` with `portable: true`. Done when: `python3 tools/check_parts.py` passes and the part compiles alone with the OS flags. Cheaper substitute: putting the data in `parts/unicode/`.
+- [ ] Commit: `parts: pinned locale data`
+
+**Test checkpoint:** `python3 tools/gen_locale.py --check` and `python3 tools/build.py` exit 0, and the check fails on a planted byte change in `parts/locale/locale_data.c`.
+
+## 13. Numbers, units and dates by locale
+
+Format and parse numbers, percentages, units and dates the way CLDR defines them for a locale. Requested by Isotone (`D01 T20 §1`, Heliograph `1796044187968693-0c71c9`), which replaces `icu.dll` in its shipping builds with these parts and checks `en`, `pl` and `ar`.
+
+**Phase:** 4
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Write number formatting in `parts/locale/number.c`. Done when: CLDR's number test data passes for the pinned locales.
+2. Write date formatting in `parts/locale/date.c`. Done when: dates from `§6`'s civil calendar format as CLDR's test data says.
+
+- [ ] Format integers and decimals with grouping, decimal symbol, minus sign and native digits in `parts/locale/number.c`. Done when: a table of 300 cases across `en`, `pl`, `ar`, `hi` and `de-CH` equals CLDR's expected strings. Cheaper substitute: ASCII digits only.
+- [ ] Format percentages and units (length, mass, duration, data size) in short and long form in `parts/locale/number.c`. Done when: the same table's unit cases pass, plural forms included. Cheaper substitute: a fixed suffix.
+- [ ] Parse a formatted number back, refusing an ambiguous or malformed text with an error code in `parts/locale/number.c`. Done when: every formatted case round-trips and 50 malformed texts are refused. Cheaper substitute: accepting ASCII only.
+- [ ] Format dates and times by skeleton (`yMMMd`, `Hm`, `EEEE`) in `parts/locale/date.c` on `§6`'s civil dates. Done when: a table of 200 cases equals CLDR's expected strings. Cheaper substitute: ISO 8601 only.
+- [ ] Declare the API in `parts/locale/locale.h` with no Windows type and caller-owned output buffers that report the size needed. Done when: `tools/header_check.py` passes and a too-small buffer returns the size without writing past it. Cheaper substitute: allocating inside.
+- [ ] Commit: `parts: numbers, units and dates by locale`
+
+**Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when the grouping symbol is ignored.
+
+## 14. Collation by locale
+
+Sort and compare text the way people of a locale expect, by the Unicode Collation Algorithm with CLDR tailorings. Requested by Isotone (`D01 T20 §1`, Heliograph `1796044187968693-0c71c9`), which replaces `icu.dll` in its shipping builds with these parts and checks `en`, `pl` and `ar`.
+
+**Phase:** 4
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Write the root collation in `parts/locale/collate.c`. Done when: the Unicode `CollationTest` conformance file passes.
+2. Add tailorings. Done when: the pinned locales' tailored orders pass.
+
+- [ ] Generate the DUCET root table from the pinned Unicode version in `tools/gen_locale.py`. Done when: `--check` covers it. Cheaper substitute: code point order.
+- [ ] Compare two strings at primary, secondary and tertiary strength in `parts/locale/collate.c`. Done when: the pinned `CollationTest_NON_IGNORABLE` and `CollationTest_SHIFTED` files pass in full. Cheaper substitute: case-folded comparison.
+- [ ] Apply the CLDR tailorings for the pinned locales in `parts/locale/collate.c`. Done when: `pl` sorts `ł` after `l`, `sv` sorts `ä` after `z`, and `de` phonebook order differs from standard as CLDR says. Cheaper substitute: the root order for every locale.
+- [ ] Make sort keys a caller can store and compare with `memcmp` in `parts/locale/collate.c`. Done when: key order equals compare order on 100,000 random pairs. Cheaper substitute: compare only.
+- [ ] Commit: `parts: collation by locale`
+
+**Test checkpoint:** `python3 tools/build.py` exits 0 and the conformance test fails when secondary strength is ignored.
+
+## 15. Plural and gender message selection
+
+Pick a message's form by plural category and by gender, as ICU MessageFormat's `plural` and `select` do. Requested by Isotone (`D01 T20 §1`, Heliograph `1796044187968693-0c71c9`), which replaces `icu.dll` in its shipping builds with these parts and checks `en`, `pl` and `ar`.
+
+**Phase:** 4
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Evaluate CLDR plural rules in `parts/locale/plural.c`. Done when: CLDR's plural samples pass.
+2. Format messages in `parts/locale/message.c`. Done when: the message table passes.
+
+- [ ] Evaluate cardinal and ordinal plural rules, decimals included, in `parts/locale/plural.c`. Done when: every sample in the pinned CLDR plural data gives its category for every pinned locale (`ar` has six). Cheaper substitute: one and other.
+- [ ] Parse and format ICU MessageFormat `plural` (with `offset` and `=n`), `selectordinal`, `select` and `#` in `parts/locale/message.c`. Done when: a table of 120 messages in `en`, `pl` and `ar` gives the expected text. Cheaper substitute: printf-style placeholders.
+- [ ] Refuse a malformed message with its offset and an error code in `parts/locale/message.c`. Done when: 40 malformed messages are refused at the right offset and none reads past its end. Cheaper substitute: printing the raw text.
+- [ ] Commit: `parts: plural and gender message selection`
+
+**Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when the `ar` few rule is replaced by other.
 
 ## Verification
 

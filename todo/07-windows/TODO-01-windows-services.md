@@ -49,6 +49,7 @@ title: "TODO-01 -- Windows Services"
 | 15 | §15 | Starting programs and opening links | D01 T01 §8 | [ ] |
 | 16 | §16 | Pictures on the clipboard and in drags | §2, §6, §7, D02 T01 §3, D02 T01 §5, D06 T01 §10 | [ ] |
 | 17 | §17 | Threads and locks for C programs | -- | [ ] |
+| 18 | §18 | Durable document saving | D06 T01 §3 | [ ] |
 
 ## 1. Several windows and pop-up windows
 
@@ -439,6 +440,32 @@ A C program, and a toolkit such as Isotone's `isotone::core::Tasks`, needs threa
 - [ ] Commit: `base: threads and locks for C programs`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and `tests/test_thread.py` fails when `im_mutex_unlock` does nothing.
+
+## 18. Durable document saving
+
+A document editor saves safely only if base gives it the file operations a crash-safe save is built from, without Windows headers. Requested by Isotone (`D01 T19 §1`, shipping move in `D01 T28 §1`, Heliograph `1796044569697899-d99c22`) for `isotone::core::Save`.
+
+**Phase:** 4
+**Needs:** windows-host
+**Surface:** no
+
+**Build order:**
+
+1. Add the functions to `abi/tiers.json` and declare them in `include/impossible/file.h`. Done when: the import check accepts a program that uses them.
+2. Prove a save survives a crash at every step in `tests/test_save.py`. Done when: the checks fail on a planted fault.
+
+- [ ] Add the file functions a durable save needs (exclusive create, share modes, handle rename, delete on close, flush, volume information) to tier 1 in `abi/tiers.json` with what Impossible OS must give. Done when: `tools/check_imports.py` accepts the fixture at tier 1 and refuses it at tier 0. Cheaper substitute: an unchecked call.
+- [ ] Create a file only if it does not exist, with the security of the folder it is made in, in `src/file.c`. Done when: a second create of the same name returns an exists error and the new file's access list equals its folder's inherited one. Cheaper substitute: create-or-truncate.
+- [ ] Open a file held for reading by others and writing by no one in `src/file.c`. Done when: a second writer is refused while the handle is open and readers succeed. Cheaper substitute: no sharing control.
+- [ ] Rename an open file by its handle without replacing an existing name in `src/file.c`. Done when: a rename onto an existing name returns an exists error and leaves both files intact. Cheaper substitute: rename by path with replace.
+- [ ] Mark an open file to be deleted when its last handle closes in `src/file.c`. Done when: the file is gone after close, and still present after the mark is cleared. Cheaper substitute: deleting by path afterwards.
+- [ ] Flush a file and its parent folder to stable storage in `src/file.c`. Done when: both calls succeed on NTFS and the folder flush returns a clear unsupported code where Windows refuses it. Cheaper substitute: flushing the file only.
+- [ ] Report whether a file's volume is durable (NTFS or ReFS against FAT, exFAT or a network share) in `src/file.c`. Done when: each kind is reported right on a test volume of that kind or its recorded reply. Cheaper substitute: assuming NTFS.
+- [ ] Declare these in `include/impossible/file.h` with no Windows type and error codes for every refusal. Done when: `tools/header_check.py` passes and the header compiles as C23 and C++23. Cheaper substitute: returning bool.
+- [ ] Prove a write-new, flush, rename save in `tests/test_save.py` with a process killed at each step, using `D06 T01 §3`'s streaming SHA-256 to check content. Done when: after every kill the document is either the old or the new bytes, never a mix. Cheaper substitute: one uninterrupted save.
+- [ ] Commit: `base: durable document saving`
+
+**Test checkpoint:** `python3 tools/build.py` exits 0 and `tests/test_save.py` fails when the flush before rename is removed.
 
 ## Verification
 

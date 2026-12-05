@@ -163,7 +163,7 @@ Sections: 102 | Checklist items: 1069
 
 ### Phase 4: Formats and services
 
-Sections: 35 | Checklist items: 184
+Sections: 40 | Checklist items: 214
 
 | Status | Reference   | Deliverable                            | Needs                         | Items |
 | ------ | ----------- | -------------------------------------- | ----------------------------- | ----- |
@@ -197,11 +197,16 @@ Sections: 35 | Checklist items: 184
 | [x]    | D06 T01 §10 | PNG and BMP writers                    | windows-host                  | 5     |
 | [x]    | D02 T01 §11 | ICO and CUR, both ways                 | windows-host                  | 6     |
 | [ ]    | D06 T01 §11 | Picture scaler                         | none                          | 5     |
+| [ ]    | D06 T01 §12 | Pinned locale data                     | none                          | 5     |
+| [ ]    | D06 T01 §13 | Numbers, units and dates by locale     | none                          | 6     |
+| [ ]    | D06 T01 §14 | Collation by locale                    | none                          | 5     |
+| [ ]    | D06 T01 §15 | Plural and gender message selection    | none                          | 4     |
 | [ ]    | D07 T01 §12 | Sound playback                         | windows-host                  | 8     |
 | [ ]    | D07 T01 §13 | Sound recording                        | windows-host, display-session | 5     |
 | [ ]    | D07 T01 §14 | Program settings                       | windows-host                  | 7     |
 | [ ]    | D07 T01 §15 | Starting programs and opening links    | windows-host                  | 7     |
 | [ ]    | D07 T01 §16 | Pictures on the clipboard and in drags | windows-host, display-session | 6     |
+| [ ]    | D07 T01 §18 | Durable document saving                | windows-host                  | 10    |
 
 ### Phase 5: Printing
 
@@ -301,6 +306,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 40/239 verified sections, 31 ready to run now.
+Progress: 40/244 verified sections, 32 ready to run now.
 
-Checklist: 216/1813 items completed (includes Commit items).
+Checklist: 216/1843 items completed (includes Commit items).
