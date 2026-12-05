@@ -420,6 +420,8 @@ Pictures between programs, through the SDK's own readers and writers.
 
 ## 17. Threads and locks for C programs
 
+> **Started:** 2026-12-05T23:13Z
+
 A C program, and a toolkit such as Isotone's `isotone::core::Tasks`, needs threads, locks, condition variables and one-time initialisation from the SDK's base, without a Windows header. Today they exist only inside the `cxx` part (`parts/cxx/threading.c`, `D09 T01 §4`), behind libc++'s private names. This section gives them a public C interface in base and makes the `cxx` part a client of it, so there is one implementation. Requested by Isotone (`D01 T18 §1`, Heliograph `1796044187853684-d1e898`); the post to the window's thread is `§10`.
 
 **Phase:** 3
@@ -432,9 +434,10 @@ A C program, and a toolkit such as Isotone's `isotone::core::Tasks`, needs threa
 2. Move the `cxx` part onto it. Done when: the `cxx` thread tests pass unchanged and `parts/cxx/threading.c` keeps no second lock implementation.
 
 - [ ] Declare `im_thread`, `im_mutex`, `im_cond` and `im_once` with start, join, detach, lock, try-lock, unlock, wait, timed wait, signal, broadcast and once in `include/impossible/thread.h`, with no Windows type and every untyped pointer marked. Done when: `tools/header_check.py` passes and the header compiles as C23 and C++23. Cheaper substitute: exposing `parts/cxx/threading_abi.h`.
-- [ ] Implement them in `src/thread.c` over the tier 0 functions `parts/cxx/threading.c` already uses, adding none to `abi/tiers.json`. Done when: `tools/check_imports.py --tier 0` accepts a C program that uses every function. Cheaper substitute: a new tier.
+- [ ] Implement them in `src/thread.c` by moving the OS backend of `parts/cxx/threading.c` (its tier 0 Windows calls and its POSIX thread-checker host), adding no function to `abi/tiers.json`, and timed waits taking a relative timeout in milliseconds measured on a monotonic clock. Done when: `tools/check_imports.py --tier 0` accepts a C program that uses every function. Cheaper substitute: a new tier.
+- [ ] Add `src/thread.c` to `windows_layer` in `parts.json`. Done when: `python3 tools/check_parts.py` passes and the private-name check of `D09 T02 §8` accepts its Windows calls. Cheaper substitute: leaving the calls in `parts/cxx/threading.c`.
 - [ ] Return an error code from start and from timed wait in `src/thread.c` (out of memory, timeout), never abort. Done when: a fault-injected allocation failure and a 10 ms timeout each return their code. Cheaper substitute: aborting.
-- [ ] Prove the primitives in `tests/test_thread.py` with a C fixture: eight threads doing 100,000 lock and signal rounds give the counted total with no lost wake-up, and 1,000 start and join cycles leave no handle. Done when: the test fails when `im_mutex_unlock` is made a no-op. Cheaper substitute: one thread.
+- [ ] Prove the primitives in `tests/test_thread.py` with a C fixture: eight threads doing 100,000 lock and signal rounds give the counted total with no lost wake-up, and 1,000 start and join cycles leave no handle. Done when: the test fails when `im_mutex_unlock` is made a no-op, and a native build of the same fixture under the thread checker finds nothing. Cheaper substitute: one thread.
 - [ ] Rebuild `parts/cxx/threading.c` on `im_mutex`, `im_cond`, `im_once` and `im_thread`. Done when: the `D09 T01 §4` tests and the C++ proof sample pass and `parts/cxx/threading.c` calls no Windows function for locks. Cheaper substitute: two implementations.
 - [ ] Document the header on the site's API reference through `tools/site/build.py`. Done when: every function in `include/impossible/thread.h` is listed with its comment and `python3 tools/site/build.py --check` passes. Cheaper substitute: header comments only.
 - [ ] Commit: `base: threads and locks for C programs`
