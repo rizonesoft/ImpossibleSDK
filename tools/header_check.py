@@ -424,7 +424,8 @@ def _child_nodes(node):
 
     Children live in `inner` and in other keys that hold whole nodes, such as an InitListExpr's `array_filler`,
     which Clang dumps before `inner`. Locations are delta-encoded in dump order, so every walk visits children
-    in that order. A declaration reference (`decl`, `referencedDecl`, `ownedTagDecl`) carries no location or
+    in that order (the init list's own closing location follows its filler, so later lines were already right;
+    the order keeps each filler node's own location right). A declaration reference (`decl`, `referencedDecl`, `ownedTagDecl`) carries no location or
     children and is not a child.
     """
     for key, val in node.items():

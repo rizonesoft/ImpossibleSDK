@@ -4890,8 +4890,8 @@ class ExportedHeaderCheck(unittest.TestCase):
                 "CXXRecordDecl:ImKind@24:8 [c++]",
             ):
                 self.assertEqual(nf_rows.count(row), 1, f"{row!r} not listed exactly once: {nf_rows}")
-            # 3-filler. Declarations Clang dumps outside `inner` (an InitListExpr's `array_filler`) are listed, the
-            # delta-encoded locations after them stay right, and the checks see them.
+            # 3-filler. Declarations Clang dumps outside `inner` (an InitListExpr's `array_filler`) are listed with their
+            # lines, a declaration after them is still listed, and the checks see them.
             filler_hdr = tmp / "include" / "filler.h"
             filler_hdr.write_text(
                 "static inline int im_f(void) { int a[3] = {[2] = ({int local = 1; local;})}; return a[2]; }\n"
