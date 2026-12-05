@@ -237,7 +237,7 @@ Sections: 12 | Checklist items: 70
 
 ### Phase 7: Platform for outside toolkits
 
-Sections: 48 | Checklist items: 253
+Sections: 49 | Checklist items: 257
 
 | Status | Reference   | Deliverable                                | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------ | ----------------------------- | ----- |
@@ -265,6 +265,7 @@ Sections: 48 | Checklist items: 253
 | [ ]    | D09 T02 §13 | One effective tier for build and packaging | windows-host                  | 5     |
 | [ ]    | D09 T02 §14 | Planted cases and accepted controls        | windows-host                  | 9     |
 | [ ]    | D09 T02 §15 | Boundary checks on the site                | none                          | 4     |
+| [ ]    | D09 T02 §16 | Header-check walk order regression         | none                          | 4     |
 | [x]    | D09 T03 §1  | The GPU tier entry in the tier list        | windows-host                  | 6     |
 | [x]    | D09 T03 §2  | Method list set by the two workloads       | none                          | 5     |
 | [x]    | D09 T03 §3  | Shader bytecode format and its compiler    | windows-host                  | 5     |
@@ -299,6 +300,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 40/237 verified sections, 30 ready to run now.
+Progress: 40/238 verified sections, 30 ready to run now.
 
-Checklist: 216/1802 items completed (includes Commit items).
+Checklist: 216/1806 items completed (includes Commit items).
