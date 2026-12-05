@@ -4661,6 +4661,20 @@ class ExportedHeaderCheck(unittest.TestCase):
             )
             header_check.check_exported_headers(inl_repo)
 
+    def assertLanguagesListedWhole(self, header_check, hdr, root, inc_dirs, rows):
+        """The combined inventory is exactly the C-only inventory plus the C++-only inventory: nothing is merged away."""
+        _n, c_rows = header_check.check_one_header(hdr, root, inc_dirs, check_cxx=False, return_decls=True)
+        hpp = hdr.with_suffix(".hpp")
+        shutil.copy2(hdr, hpp)
+        try:
+            _n, cxx_rows = header_check.check_one_header(hpp, root, inc_dirs, return_decls=True)
+        finally:
+            hpp.unlink()
+        self.assertTrue(c_rows and cxx_rows, (c_rows, cxx_rows))
+        self.assertTrue(all(r.endswith(" [c]") for r in c_rows), c_rows)
+        self.assertTrue(all(r.endswith(" [c++]") for r in cxx_rows), cxx_rows)
+        self.assertEqual(rows, c_rows + cxx_rows)
+
     def test_edge_cases_cpp_branches_aliases_inline_helpers_and_multiline_locs(self):
         import header_check
 
@@ -4753,13 +4767,12 @@ class ExportedHeaderCheck(unittest.TestCase):
             self.assertEqual(len(tpl_specs), 1, f"expected explicit specialization once at line 13, got {tpl_specs}")
             self.assertTrue(tpl_specs[0].startswith("FunctionDecl:im_tpl_id@13:"), tpl_specs)
 
-            # 3-merge. Cross-language C/C++ merge counts shared struct/function declarations once (e.g. parts/png/png.h im_png_alloc)
-            # while keeping distinct C++ overloads expanded from a shared macro at the same line:col.
+            # 3-langs. The inventory is each frontend's own list tagged "[c]" or "[c++]", never merged across languages,
+            # so a shared struct (parts/png/png.h im_png_alloc) is listed once per language.
             png_p, png_dirs, _ = next(i for i in header_check.check_parts.exported_headers(ROOT) if i[0].name == "png.h")
             png_cnt, png_rows = header_check.check_one_header(png_p, ROOT, png_dirs, return_decls=True)
             self.assertEqual(png_cnt, len(png_rows))
-            png_alloc_rows = [r for r in png_rows if "RecordDecl:im_png_alloc@" in r]
-            self.assertEqual(len(png_alloc_rows), 1, f"expected im_png_alloc once across C/C++ merge, got {png_alloc_rows}")
+            self.assertEqual([r for r in png_rows if "RecordDecl:im_png_alloc@" in r], ["RecordDecl:im_png_alloc@23:16 [c]", "CXXRecordDecl:im_png_alloc@23:16 [c++]"], png_rows)
             shared_macro_hdr = tmp / "include" / "shared_macro_overload.h"
             shared_macro_hdr.write_text(
                 "#ifdef NDEBUG\n"
@@ -4813,41 +4826,28 @@ class ExportedHeaderCheck(unittest.TestCase):
             )
             sm_cnt, sm_rows = header_check.check_one_header(shared_macro_hdr, tmp, inc_dirs, return_decls=True)
             self.assertEqual(sm_cnt, len(sm_rows))
-            self.assertEqual([r for r in sm_rows if r.startswith("FunctionDecl:im_read@31:")], ["FunctionDecl:im_read@31:1:int (int)", "FunctionDecl:im_read@31:1:int (long)"], sm_rows)
-            self.assertEqual([r for r in sm_rows if r.startswith("ParmVarDecl:im_read::count@31:")], ["ParmVarDecl:im_read::count@31:1:int", "ParmVarDecl:im_read::count@31:1:long"], sm_rows)
-            self.assertEqual([r for r in sm_rows if r.startswith("FunctionDecl:visit@32:")], ["FunctionDecl:visit@32:1:int (int (*)(int))", "FunctionDecl:visit@32:1:int (int (*)(int) noexcept)"], sm_rows)
-            self.assertEqual([r for r in sm_rows if r.startswith("ParmVarDecl:visit::cb@32:")], ["ParmVarDecl:visit::cb@32:1:int (*)(int)", "ParmVarDecl:visit::cb@32:1:int (*)(int) noexcept"], sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_zero_arg@33:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_cond_noexcept@34:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_cond_noexcept::p@34:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_reg@35:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_reg::cb@35:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_resize@36:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_resize::bytes@36:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_macro_resize@37:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_macro_resize::bytes@37:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_macro_resize_ptr@37:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_macro_resize_ptr::bytes@37:")]), 1, sm_rows)
-            ov_fns = [r for r in sm_rows if r.startswith("FunctionDecl:im_resize_ov@38:")]
-            self.assertEqual(len(ov_fns), 2, f"expected 2 im_resize_ov overloads (typeof/decltype + long *), got {ov_fns}")
-            self.assertTrue(any("long *" in r for r in ov_fns), ov_fns)
-            self.assertTrue(any("typeof" in r or "decltype" in r for r in ov_fns), ov_fns)
-            ov_parms = [r for r in sm_rows if r.startswith("ParmVarDecl:im_resize_ov::bytes@38:")]
-            self.assertEqual(len(ov_parms), 2, f"expected 2 im_resize_ov params (typeof/decltype + long *), got {ov_parms}")
-            self.assertTrue(any(r.endswith(":long *") for r in ov_parms), ov_parms)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_resize_ov::n@38:")]), 2, sm_rows)
-            open_fns = [r for r in sm_rows if r.startswith("FunctionDecl:im_open@39:")]
-            self.assertEqual(open_fns, ["FunctionDecl:im_open@39:5:int (int)", "FunctionDecl:im_open@39:5:int (int, int)"], sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_open::flags@39:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_open::mode@41:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_lookup@44:")]), 1, sm_rows)
-            self.assertEqual([r for r in sm_rows if r.startswith("ParmVarDecl:im_lookup::")], ["ParmVarDecl:im_lookup::class@44:19:int", "ParmVarDecl:im_lookup::class_id@44:19:int"], sm_rows)
-            self.assertEqual([r for r in sm_rows if r.startswith("FunctionDecl:im_ready@45:")], ["FunctionDecl:im_ready@45:11:int (int)", "FunctionDecl:im_ready@45:11:bool (int)"], sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_ready::flags@45:")]), 1, sm_rows)
-            self.assertEqual([r for r in sm_rows if r.startswith("FunctionDecl:im_factory@46:")], ["FunctionDecl:im_factory@46:7:int (*(int))(int)", "FunctionDecl:im_factory@46:7:int (*(int))(long)"], sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_factory::flags@46:")]), 1, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_td_ready@47:")]), 2, sm_rows)
-            self.assertEqual(len([r for r in sm_rows if r.startswith("ParmVarDecl:im_td_ready::flags@47:")]), 1, sm_rows)
+            self.assertLanguagesListedWhole(header_check, shared_macro_hdr, tmp, inc_dirs, sm_rows)
+            for row in (
+                "FunctionDecl:im_read@31:1:int (int) [c]",
+                "FunctionDecl:im_read@31:1:int (long) [c++]",
+                "FunctionDecl:im_read@31:1:int (int) [c++]",
+                "FunctionDecl:visit@32:1:int (int (*)(int) noexcept) [c++]",
+                "FunctionDecl:visit@32:1:int (int (*)(int)) [c++]",
+                "FunctionDecl:im_resize_ov@38:1:void (int *, long *) [c++]",
+                "FunctionDecl:im_open@39:5:int (int) [c]",
+                "FunctionDecl:im_open@39:5:int (int, int) [c++]",
+                "ParmVarDecl:im_open::mode@41:11:int [c++]",
+                "ParmVarDecl:im_lookup::class@44:19:int [c]",
+                "ParmVarDecl:im_lookup::class_id@44:19:int [c++]",
+                "FunctionDecl:im_ready@45:11:int (int) [c]",
+                "FunctionDecl:im_ready@45:11:bool (int) [c++]",
+                "FunctionDecl:im_factory@46:7:int (*(int))(int) [c]",
+                "FunctionDecl:im_factory@46:7:int (*(int))(long) [c++]",
+                "FunctionDecl:im_td_ready@47:14:im_td_result (int) [c]",
+                "FunctionDecl:im_td_ready@47:14:im_td_result (int) [c++]",
+            ):
+                self.assertEqual(sm_rows.count(row), 1, f"{row!r} not listed exactly once: {sm_rows}")
+            self.assertEqual(len([r for r in sm_rows if r.startswith("FunctionDecl:im_resize_ov@38:") and r.endswith(" [c++]")]), 2, sm_rows)
             non_fn_hdr = tmp / "include" / "shared_non_fn_merge.h"
             non_fn_hdr.write_text(
                 "#ifdef __cplusplus\n"
@@ -4878,19 +4878,18 @@ class ExportedHeaderCheck(unittest.TestCase):
             )
             nf_cnt, nf_rows = header_check.check_one_header(non_fn_hdr, tmp, inc_dirs, return_decls=True)
             self.assertEqual(nf_cnt, len(nf_rows))
-            self.assertEqual([r for r in nf_rows if r.startswith("VarDecl:im_count@18:")], ["VarDecl:im_count@18:17:int", "VarDecl:im_count@18:17:long"], nf_rows)
-            self.assertEqual(len([r for r in nf_rows if r.startswith("VarDecl:im_td_var@19:")]), 2, nf_rows)
-            self.assertEqual(len([r for r in nf_rows if r.startswith("VarDecl:im_same_var@20:")]), 1, nf_rows)
-            self.assertEqual([r for r in nf_rows if r.startswith("TypedefDecl:im_count_t@21:")], ["TypedefDecl:im_count_t@21:18:int", "TypedefDecl:im_count_t@21:18:long"], nf_rows)
-            self.assertEqual(len([r for r in nf_rows if r.startswith("RecordDecl:ImBox@22:") or r.startswith("CXXRecordDecl:ImBox@22:")]), 1, nf_rows)
-            self.assertEqual([r for r in nf_rows if r.startswith("FieldDecl:ImBox::value@22:")], ["FieldDecl:ImBox::value@22:25:int", "FieldDecl:ImBox::value@22:25:long"], nf_rows)
-            self.assertEqual(len([r for r in nf_rows if r.startswith("FieldDecl:ImBox::same@22:")]), 1, nf_rows)
-            self.assertEqual(len([r for r in nf_rows if r.startswith("FieldDecl:ImBox::bits@22:")]), 2, nf_rows)
-            self.assertEqual(len([r for r in nf_rows if r.startswith("EnumDecl:ImSized@23:")]), 2, nf_rows)
-            self.assertEqual(len([r for r in nf_rows if r.startswith("EnumConstantDecl:SizedA@23:")]), 2, nf_rows)
-            self.assertEqual(len([r for r in nf_rows if r.startswith("EnumConstantDecl:SizedNext@23:")]), 2, nf_rows)
-            self.assertEqual(len([r for r in nf_rows if r.startswith("RecordDecl:ImKind@24:") or r.startswith("CXXRecordDecl:ImKind@24:")]), 2, nf_rows)
-            self.assertEqual(len([r for r in nf_rows if r.startswith("FieldDecl:ImKind::x@24:")]), 1, nf_rows)
+            self.assertLanguagesListedWhole(header_check, non_fn_hdr, tmp, inc_dirs, nf_rows)
+            for row in (
+                "VarDecl:im_count@18:17:int [c]",
+                "VarDecl:im_count@18:17:long [c++]",
+                "TypedefDecl:im_count_t@21:18:int [c]",
+                "TypedefDecl:im_count_t@21:18:long [c++]",
+                "FieldDecl:ImBox::value@22:25:int [c]",
+                "FieldDecl:ImBox::value@22:25:long [c++]",
+                "RecordDecl:ImKind@24:8 [c]",
+                "CXXRecordDecl:ImKind@24:8 [c++]",
+            ):
+                self.assertEqual(nf_rows.count(row), 1, f"{row!r} not listed exactly once: {nf_rows}")
             cmp_params = [d for d in enames if d.startswith("ParmVarDecl:im_compare::<unnamed>@4:")]
             self.assertEqual(len(cmp_params), 2, f"expected 2 distinct unnamed params on line 4, got {cmp_params}")
             self.assertTrue(any(d.startswith("EnumDecl:ImColor@") for d in enames), enames)
