@@ -1676,7 +1676,8 @@ def check_cxx_needs(root, cxx_objects_dir=None):
             if hdr.is_file():
                 thr_stamp[hdr.relative_to(root).as_posix()] = hashlib.sha256(hdr.read_bytes()).hexdigest()
     thr_hooks_h = root / "src/thread_hooks.h"
-    for base_thr in (base_thread_h, thr_hooks_h):
+    base_thread_c = root / "src/thread.c"
+    for base_thr in (base_thread_h, base_thread_c, thr_hooks_h):
         if base_thr.is_file():
             thr_stamp[base_thr.relative_to(root).as_posix()] = hashlib.sha256(base_thr.read_bytes()).hexdigest()
     thr_objs = _compile_cached(

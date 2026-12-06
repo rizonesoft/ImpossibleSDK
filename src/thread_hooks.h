@@ -13,6 +13,7 @@ typedef struct im_thread_hooks {
     bool fail_close;          /* im_thread_join and im_thread_detach: the system close fails. */
     bool fail_fls_set;        /* Every worker identity store fails. */
     bool fail_fls_set_once;   /* The next worker identity store fails. */
+    bool fail_fls_alloc;      /* Simulates FLS key allocation failure (im_os_ensure_tid_fls returns false). */
     bool override_unix_ns;    /* im_clock_wall_ns returns fake_unix_ns. */
     int64_t fake_unix_ns;
     bool override_mono_ns;    /* im_clock_monotonic_ns returns fake_mono_ns. */

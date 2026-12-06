@@ -106,6 +106,61 @@ class ThreadSanitizerHost(unittest.TestCase):
             # A build or start failure would leave no step; the mutation must be caught at a mutex step.
             self.assertTrue(last_step(out).startswith("mutex"), f"caught at an unexpected step: {last_step(out)}")
 
+    def test_planted_faults_are_caught(self):
+        """Every remaining planted fault named by D07 T01 §17 must fail thread_test.c."""
+        src = (ROOT / "src/thread.c").read_text(encoding="utf-8")
+        mutations = [
+            (
+                "broadcast_as_signal",
+                "    return (im_status)im_os_cond_broadcast(&cond->state_);",
+                "    return (im_status)im_os_cond_signal(&cond->state_);",
+                15,
+            ),
+            (
+                "immediate_timeout",
+                "    uint32_t chunk = im_ns_to_chunk_ms(want);\n    for (;;) {\n        int r = im_cond_wait_once(cond, mutex, self, chunk);",
+                "    return IM_ERR_TIMEOUT;\n    uint32_t chunk = im_ns_to_chunk_ms(want);\n    for (;;) {\n        int r = im_cond_wait_once(cond, mutex, self, chunk);",
+                20,
+            ),
+            (
+                "double_once",
+                "    return (im_status)im_os_once(&once->state_, routine, context);",
+                "    routine(context); routine(context); return IM_STATUS_OK;",
+                20,
+            ),
+            (
+                "join_leaks_control_block",
+                "    *thread = NULL;\n    im_thread_release(t);\n    return IM_STATUS_OK;\n}\n\nim_status im_thread_detach",
+                "    *thread = NULL;\n    (void)t;\n    return IM_STATUS_OK;\n}\n\nim_status im_thread_detach",
+                20,
+            ),
+            (
+                "destroy_leaks_mutex",
+                "    im_os_mutex_destroy(&mutex->state_);",
+                "    mutex->state_ = 0u;",
+                20,
+            ),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            shutil.copy2(ROOT / "src/thread_hooks.h", tmp / "thread_hooks.h")
+            for name, target, replacement, timeout in mutations:
+                self.assertEqual(src.count(target), 1, f"{name}: target not unique in src/thread.c")
+                c_path = tmp / f"thread_{name}.c"
+                c_path.write_text(src.replace(target, replacement, 1), encoding="utf-8")
+                exe = tmp / f"mut_{name}"
+                # Compile without -Werror so an unreachable-code or unused-function warning on a mutation never blocks execution.
+                clang = shutil.which("clang")
+                self.assertIsNotNone(clang)
+                cmd = [clang, "-std=gnu23", "-O1", "-g", "-fsanitize=thread", "-pthread",
+                       f"-I{ROOT / 'include'}", "-DIM_THREADING_TEST_HOOKS",
+                       str(FIXTURE), str(c_path), "-o", str(exe)]
+                comp = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
+                self.assertEqual(comp.returncode, 0, f"{name} compile failed: {comp.stderr}")
+                rc, out, _err = run_with_watchdog([str(exe)], timeout=timeout)
+                self.assertNotEqual(rc, 0, f"planted fault {name} unexpectedly passed thread_test.c")
+                self.assertNotEqual(last_step(out), "<none>", f"planted fault {name} produced no step output")
+
 
 class WindowsBuild(unittest.TestCase):
     """The public interface built into ImpossibleSDK for Windows."""
@@ -123,15 +178,65 @@ class WindowsBuild(unittest.TestCase):
         sdk_a, win_a, _ = self._archives()
         fns = public_functions()
         self.assertGreaterEqual(len(fns), 20, "the header parse found too few functions")
-        entries = ",\n".join(f"    (void *)(uintptr_t)&{fn}" for fn in fns)
-        body = ("#include <impossible/thread.h>\n"
-                "static volatile uintptr_t sink;\n"
-                "static void * const volatile fn_table[] = {\n" + entries + "\n};\n"
-                "int im_main(void) {\n"
-                "    uintptr_t acc = 0;\n"
-                "    for (size_t i = 0; i < sizeof(fn_table) / sizeof(fn_table[0]); i++) acc ^= (uintptr_t)fn_table[i];\n"
-                "    im_mutex m = IM_MUTEX_INIT; (void)im_mutex_lock(&m); (void)im_mutex_unlock(&m);\n"
-                "    sink = acc ^ (uintptr_t)im_thread_id();\n    return sink == 0 ? 1 : 0;\n}\n")
+        body = (
+            "#include <impossible/thread.h>\n"
+            "typedef struct { im_mutex m; im_cond cv; int ready; } call_state;\n"
+            "static void once_cb(IM_CONTEXT void *ctx) { *(int *)ctx = 1; }\n"
+            "static void wake_worker(IM_CONTEXT void *ctx) {\n"
+            "    call_state *st = (call_state *)ctx;\n"
+            "    (void)im_mutex_lock(&st->m);\n"
+            "    st->ready = 1;\n"
+            "    (void)im_cond_signal(&st->cv);\n"
+            "    (void)im_mutex_unlock(&st->m);\n"
+            "}\n"
+            "static void detach_worker(IM_CONTEXT void *ctx) {\n"
+            "    call_state *st = (call_state *)ctx;\n"
+            "    (void)im_mutex_lock(&st->m);\n"
+            "    st->ready = 2;\n"
+            "    (void)im_cond_broadcast(&st->cv);\n"
+            "    (void)im_mutex_unlock(&st->m);\n"
+            "}\n"
+            "static void tls_dtor(IM_CONTEXT void *v) { (void)v; }\n"
+            "int im_main(void) {\n"
+            "    call_state st = {IM_MUTEX_INIT, IM_COND_INIT, 0};\n"
+            "    if (!im_mutex_trylock(&st.m)) return 1;\n"
+            "    if (im_cond_wait_ms(&st.cv, &st.m, 0u) != IM_ERR_TIMEOUT) return 2;\n"
+            "    im_thread *t1 = NULL;\n"
+            "    if (im_thread_start(&t1, wake_worker, &st) != IM_STATUS_OK) return 3;\n"
+            "    if (im_thread_handle_id(t1) == 0u) return 4;\n"
+            "    while (st.ready == 0) {\n"
+            "        if (im_cond_wait(&st.cv, &st.m) != IM_STATUS_OK) return 5;\n"
+            "    }\n"
+            "    if (im_mutex_unlock(&st.m) != IM_STATUS_OK) return 6;\n"
+            "    if (im_thread_join(&t1) != IM_STATUS_OK) return 7;\n"
+            "    im_thread *t2 = NULL;\n"
+            "    if (im_mutex_lock(&st.m) != IM_STATUS_OK) return 8;\n"
+            "    if (im_thread_start(&t2, detach_worker, &st) != IM_STATUS_OK) return 9;\n"
+            "    if (im_thread_detach(&t2) != IM_STATUS_OK) return 10;\n"
+            "    while (st.ready < 2) {\n"
+            "        if (im_cond_wait(&st.cv, &st.m) != IM_STATUS_OK) return 11;\n"
+            "    }\n"
+            "    if (im_mutex_unlock(&st.m) != IM_STATUS_OK) return 12;\n"
+            "    if (im_cond_destroy(&st.cv) != IM_STATUS_OK) return 13;\n"
+            "    if (im_mutex_destroy(&st.m) != IM_STATUS_OK) return 14;\n"
+            "    im_once once = IM_ONCE_INIT;\n"
+            "    int once_val = 0;\n"
+            "    if (im_once_run(&once, once_cb, &once_val) != IM_STATUS_OK || once_val != 1) return 15;\n"
+            "    if (im_thread_id() == 0u) return 16;\n"
+            "    im_thread_yield();\n"
+            "    im_thread_sleep_ms(1u);\n"
+            "    im_tls_key key = 0u;\n"
+            "    if (im_tls_create(&key, tls_dtor) != IM_STATUS_OK) return 17;\n"
+            "    if (im_tls_set(key, &once_val) != IM_STATUS_OK) return 18;\n"
+            "    if (im_tls_get(key) != &once_val) return 19;\n"
+            "    if (im_tls_set(key, NULL) != IM_STATUS_OK) return 20;\n"
+            "    if (im_clock_monotonic_ns() <= 0) return 21;\n"
+            "    if (im_clock_wall_ns() <= 0) return 22;\n"
+            "    return 0;\n"
+            "}\n"
+        )
+        for fn in fns:
+            self.assertIn(f"{fn}(", body, f"all-function consumer fixture does not call {fn}")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             for lang, compiler, std, name in (("c", "clang", "-std=c23", "every.c"),

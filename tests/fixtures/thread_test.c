@@ -347,6 +347,15 @@ static void gated(void *ctx) {
     unlock_ok(&g->m);
 }
 
+static im_tls_key g_exit_key;
+static void exit_tls_dtor(void *ctx) {
+    __atomic_store_n((int *)ctx, 1, __ATOMIC_RELEASE);
+}
+
+static void quick_tls_exit(void *ctx) {
+    CHECK(178, im_tls_set(g_exit_key, ctx) == IM_STATUS_OK, "arm exit tls");
+}
+
 static void quick(void *ctx) {
     __atomic_store_n((int *)ctx, 1, __ATOMIC_RELEASE);
 }
@@ -368,7 +377,8 @@ static void test_ownership(void) {
 
     step("join-finished");
     int flag = 0;
-    CHECK(78, im_thread_start(&t, quick, &flag) == IM_STATUS_OK, "start quick");
+    CHECK(177, im_tls_create(&g_exit_key, exit_tls_dtor) == IM_STATUS_OK, "create exit tls key");
+    CHECK(78, im_thread_start(&t, quick_tls_exit, &flag) == IM_STATUS_OK, "start quick");
     while (!__atomic_load_n(&flag, __ATOMIC_ACQUIRE)) im_thread_yield();
     im_thread_sleep_ms(5u);
     join_ok(&t);
@@ -503,6 +513,45 @@ static void test_native_thread_ids_never_reused(void) {
         }
     }
 }
+
+#ifdef IM_THREADING_TEST_HOOKS
+typedef struct fls_alloc_ctx {
+    im_mutex mu;
+    im_status lock_s;
+    im_status unlock_s;
+    uint64_t id1;
+    uint64_t id2;
+} fls_alloc_ctx;
+
+static unsigned long fls_alloc_recovery_worker(void *raw) {
+    fls_alloc_ctx *c = (fls_alloc_ctx *)raw;
+    c->id1 = im_thread_id();
+    c->lock_s = im_mutex_lock(&c->mu);
+    /* FLS key allocation recovers while the mutex is held; unlock and id must stay consistent. */
+    g_im_thread_hooks.fail_fls_alloc = false;
+    c->unlock_s = im_mutex_unlock(&c->mu);
+    c->id2 = im_thread_id();
+    return 0u;
+}
+
+static void test_fls_alloc_recovery(void) {
+    step("fls-alloc-recovery");
+    fls_alloc_ctx c = {IM_MUTEX_INIT, IM_ERR_INVALID, IM_ERR_INVALID, 0u, 0u};
+    g_im_thread_hooks = (im_thread_hooks){0};
+    g_im_thread_hooks.fail_fls_alloc = true;
+    void *h = CreateThread(NULL, 0, fls_alloc_recovery_worker, &c, 0u, NULL);
+    CHECK(136, h != NULL, "fls recovery CreateThread");
+    CHECK(137, WaitForSingleObject(h, 0xFFFFFFFFu) == 0u, "fls recovery wait");
+    CHECK(138, CloseHandle(h) != 0, "fls recovery close");
+    g_im_thread_hooks = (im_thread_hooks){0};
+    CHECK(139, c.lock_s == IM_STATUS_OK && c.unlock_s == IM_STATUS_OK && c.id1 != 0u && c.id1 == c.id2,
+          "native caller kept stable id and unlocked mutex across FLS alloc recovery");
+    /* A second caller must now acquire and release the same mutex cleanly. */
+    CHECK(160, im_mutex_lock(&c.mu) == IM_STATUS_OK && im_mutex_unlock(&c.mu) == IM_STATUS_OK,
+          "second caller acquired mutex after FLS alloc recovery");
+    CHECK(161, im_mutex_destroy(&c.mu) == IM_STATUS_OK, "destroy recovery mutex");
+}
+#endif
 #else
 static void posix_exit_worker(void *ctx) {
     (void)ctx;
@@ -589,6 +638,9 @@ static int run_all(void) {
 #ifdef IM_THREADING_TEST_HOOKS
     test_timed_hooks();
     test_ownership_hooks();
+#ifdef _WIN32
+    test_fls_alloc_recovery();
+#endif
 #endif
     im_print("thread_test: OK ");
     put_u64(g_total);

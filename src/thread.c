@@ -177,6 +177,9 @@ static im_win_bool im_win_init_tid_fls(uintptr_t *once, void *param, void **ctx)
 }
 
 static bool im_os_ensure_tid_fls(void) {
+#ifdef IM_THREADING_TEST_HOOKS
+    if (g_im_thread_hooks.fail_fls_alloc) return false;
+#endif
     return InitOnceExecuteOnce(&g_im_tid_fls_once, im_win_init_tid_fls, NULL, NULL) != 0;
 }
 
@@ -232,8 +235,11 @@ static uint64_t im_win_fallback_lookup(uint32_t native_tid) {
 
 static uint64_t im_os_current_unique_id(void) {
     if (!im_os_ensure_tid_fls()) {
-        uint64_t fb = im_win_fallback_lookup((uint32_t)GetCurrentThreadId());
-        return fb != 0ULL ? fb : ((uint64_t)GetCurrentThreadId() | (1ULL << 63));
+        uint32_t native_tid = (uint32_t)GetCurrentThreadId();
+        uint64_t fb = im_win_fallback_lookup(native_tid);
+        if (fb != 0ULL) return fb;
+        im_win_fls_failed_add(native_tid);
+        return (uint64_t)native_tid | (1ULL << 63);
     }
     uint64_t id = (uint64_t)(uintptr_t)FlsGetValue(g_im_tid_fls_key);
     if (id == 0ULL) {
