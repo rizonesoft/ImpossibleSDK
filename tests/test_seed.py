@@ -1087,10 +1087,11 @@ class TiersReader(unittest.TestCase):
 
             # 2) site/build.py CLI
             site_copy = td_path / "site_sdk"
+            skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
             for name in ("abi", "site", "docs", "tools", "project.json"):
                 src = ROOT / name
                 if src.is_dir():
-                    shutil.copytree(src, site_copy / name)
+                    shutil.copytree(src, site_copy / name, ignore=skip)
                 else:
                     shutil.copy2(src, site_copy / name)
             (site_copy / "abi/tiers.json").write_text('{"about": "", "tiers": []}\n', encoding="utf-8")

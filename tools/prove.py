@@ -197,7 +197,16 @@ def main():
            "WSLENV": wslenv}
     if os.environ.get("IMPOSSIBLE_WINDOWS_TOOLS"):
         env["IMPOSSIBLE_TOOLS"] = os.environ["IMPOSSIBLE_WINDOWS_TOOLS"]
-        env["WSLENV"] = wslenv + ":IMPOSSIBLE_TOOLS"
+        wslenv += ":IMPOSSIBLE_TOOLS"
+    winui_dir = Path(os.environ.get("IMPOSSIBLE_WINUI", Path.home() / ".cache/impossible-sdk/winui"))
+    if winui_dir.is_dir():
+        env["IMPOSSIBLE_WINUI"] = there(winui_dir)
+        wslenv += ":IMPOSSIBLE_WINUI"
+    nuget_dir = Path(os.environ.get("NUGET_PACKAGES", Path.home() / ".nuget/packages"))
+    if nuget_dir.is_dir():
+        env["NUGET_PACKAGES"] = there(nuget_dir)
+        wslenv += ":NUGET_PACKAGES"
+    env["WSLENV"] = wslenv
     if folder == SDK:
         # Ensure Windows-side pinned tools (including winflexbison and vkd3d) are installed and verified
         # before Windows Python discovers tests that invoke native Windows compilers.

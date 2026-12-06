@@ -3035,6 +3035,11 @@ class Drawing(unittest.TestCase):
                     if Path(cand).is_file():
                         cc = cand
                         break
+        if cc is None:
+            for cand in (LLVM / f"x86_64-w64-mingw32-clang{EXE}", LLVM / f"clang{EXE}"):
+                if cand.is_file():
+                    cc = str(cand)
+                    break
         self.assertIsNotNone(cc, f"C compiler not found in {BUILD}")
         with tempfile.TemporaryDirectory() as tmp:
             tp = Path(tmp)
@@ -4143,6 +4148,11 @@ class Drawing(unittest.TestCase):
                         if Path(cand).is_file():
                             cc = cand
                             break
+            if cc is None:
+                for cand in (LLVM / f"x86_64-w64-mingw32-clang{EXE}", LLVM / f"clang{EXE}"):
+                    if cand.is_file():
+                        cc = str(cand)
+                        break
             self.assertIsNotNone(cc, f"C compiler not found in {BUILD}")
             self.assertTrue((BUILD / "libImpossibleUI.a").is_file(), f"missing {BUILD / 'libImpossibleUI.a'}")
 
@@ -4415,6 +4425,11 @@ class Drawing(unittest.TestCase):
                         break
             if cc:
                 break
+        if cc is None:
+            for cand in (LLVM / f"x86_64-w64-mingw32-clang{EXE}", LLVM / f"clang{EXE}"):
+                if cand.is_file():
+                    cc = str(cand)
+                    break
         self.assertIsNotNone(cc, f"C compiler not found in {BUILD}")
         with tempfile.TemporaryDirectory() as tmp:
             tp = Path(tmp)

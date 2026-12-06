@@ -73,6 +73,8 @@ def extract_dll_commit(dll_path):
 
 def find_nuget_winui_pkg(version):
     candidates = []
+    if os.environ.get("NUGET_PACKAGES"):
+        candidates.append(Path(os.environ["NUGET_PACKAGES"]) / "microsoft.windowsappsdk.winui" / version)
     if os.name == "nt":
         home = Path(os.environ.get("USERPROFILE", str(Path.home())))
         candidates.append(home / ".nuget/packages/microsoft.windowsappsdk.winui" / version)
