@@ -127,14 +127,14 @@ static int test_live_log_and_rename(const char *dir) {
 
     char buf[64];
     size_t got = 0;
-    if (im_file_reader_read(r, buf, sizeof buf, &got) != IM_OK || got != 6 || !im_equal_bytes(buf, "line1\n", 6))
+    if (im_file_reader_read(r, buf, sizeof buf, &got) != IM_OK || got != 6 || memcmp(buf, "line1\n", 6) != 0)
         return im_file_reader_close(r), CloseHandle(writer), im_free(wp), im_free(wp2), im_free(p), im_free(p2), 35;
 
     if (!WriteFile(writer, "line2\n", 6, &wrote, NULL) || wrote != 6)
         return im_file_reader_close(r), CloseHandle(writer), im_free(wp), im_free(wp2), im_free(p), im_free(p2), 36;
     FlushFileBuffers(writer);
 
-    if (im_file_reader_read(r, buf, sizeof buf, &got) != IM_OK || got != 6 || !im_equal_bytes(buf, "line2\n", 6))
+    if (im_file_reader_read(r, buf, sizeof buf, &got) != IM_OK || got != 6 || memcmp(buf, "line2\n", 6) != 0)
         return im_file_reader_close(r), CloseHandle(writer), im_free(wp), im_free(wp2), im_free(p), im_free(p2), 37;
 
     if (!MoveFileExW(wp, wp2, 0))
