@@ -51,6 +51,7 @@ title: "TODO-01 -- Windows Services"
 | 17 | §17 | Threads and locks for C programs | -- | [x] |
 | 18 | §18 | Durable document saving | D06 T01 §3 | [ ] |
 | 19 | §19 | Services sample program | §18 | [ ] |
+| 20 | §20 | Streaming file reader with sharing-violation status | -- | [ ] |
 
 ## 1. Several windows and pop-up windows
 
@@ -516,6 +517,27 @@ Filed from `D07 T01 §17` completion review (`docs/reviews/07-windows/D07-T01-s1
 - [ ] Commit: `samples: runnable Windows services sample`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and `samples/services/` runs cleanly on both Windows and the fakes.
+
+## 20. Streaming file reader with sharing-violation status
+
+Isotone's `isotone::core::count_log_records_at_or_above` needs to open and stream-read log files in bounded chunks through base without Windows headers while distinguishing `ERROR_SHARING_VIOLATION` and `ERROR_ACCESS_DENIED` immediately (without `im_read`'s 2-second retry loop). Requested by Isotone (`D01 T02 §1`, shipping move in `D01 T28 §1`, Heliograph `1796562377610476-92ea42`).
+
+**Phase:** 3
+**Needs:** windows-host
+**Surface:** no
+
+**Build order:**
+
+1. Declare `IM_SHARING_VIOLATION`, `IM_ACCESS_DENIED`, `im_file_reader`, `im_file_reader_open`, `im_file_reader_read`, and `im_file_reader_close` in `include/impossible/file.h` and implement them in `src/file.c` with `docs/guide/text-and-files.md` updated. Done when: `tools/header_check.py`, `tools/check_parts.py`, and `tools/site/build.py --check` pass and `im_read` / `im_write` wait behavior is unchanged.
+2. Add `file-reader-test` in `CMakeLists.txt` (`tests/fixtures/file_reader_test.c`) and `tests/test_file_reader.py`. Done when: Windows run proves chunked reads, immediate `IM_SHARING_VIOLATION` on a held file, `IM_ACCESS_DENIED`, `IM_MISSING`, and planted-fault refusal when sharing or access errors are collapsed to `IM_FAILED`.
+
+- [ ] Append `IM_SHARING_VIOLATION` and `IM_ACCESS_DENIED` to `im_result` (preserving `IM_OK`..`IM_FAILED` values 0..4) and declare `im_file_reader`, `im_file_reader_open`, `im_file_reader_read`, and `im_file_reader_close` in `include/impossible/file.h` with `IM_MEMORY` and doc comments. Done when: `tools/header_check.py` passes and the header compiles as C23 and C++23. Cheaper substitute: collapsing sharing/access errors into `IM_FAILED`.
+- [ ] Implement `im_file_reader_open`, `im_file_reader_read`, and `im_file_reader_close` in `src/file.c` using `CreateFileW` (`FILE_FLAG_SEQUENTIAL_SCAN`, no wait loop) and `why_stream()`, leaving `im_read` and `im_write` unchanged. Done when: held-file reads via `im_file_reader_open` return `IM_SHARING_VIOLATION` immediately while `tests/test_seed.py` held-file tests stay green. Cheaper substitute: reusing `im_read`'s 2-second wait loop.
+- [ ] Document `IM_SHARING_VIOLATION`, `IM_ACCESS_DENIED`, and the streaming reader in `docs/guide/text-and-files.md` with updated `reviewed=2026-12-06`. Done when: `python3 tools/site/build.py --check` passes. Cheaper substitute: leaving the guide stale.
+- [ ] Add `file-reader-test` (`CMakeLists.txt`, `tests/fixtures/file_reader_test.c`) and `tests/test_file_reader.py` verifying chunked reads, EOF, missing file, held file (`IM_SHARING_VIOLATION` in < 500 ms), directory (`IM_ACCESS_DENIED`), argument validation, Tier 0 import check, and a planted-fault test. Done when: `tests/test_file_reader.py` passes on Windows and fails on the planted fault. Cheaper substitute: happy-path read only.
+- [ ] Commit: `base: streaming file reader with sharing-violation status`
+
+**Test checkpoint:** `python3 tools/build.py` exits 0, `python3 tools/header_check.py` and `python3 tools/site/build.py --check` pass, and `tests/test_file_reader.py` fails when `ERROR_SHARING_VIOLATION` or `ERROR_ACCESS_DENIED` is collapsed to `IM_FAILED`.
 
 ## Verification
 
