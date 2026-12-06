@@ -1517,6 +1517,8 @@ def check_cxx_needs(root, cxx_objects_dir=None):
         if not line.startswith("."):
             continue
         inc_raw = line.lstrip(". ").strip()
+        if os.name == "nt" and inc_raw.startswith("\\\\\\\\"):
+            inc_raw = inc_raw.replace("\\\\", "\\")
         inc_path = Path(inc_raw).resolve()
         # base's public headers (<impossible/thread.h> from __external_threading, D07 T01 §17) are SDK-owned and held
         # to no Windows type by tools/header_check.py.

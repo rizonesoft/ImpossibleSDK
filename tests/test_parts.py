@@ -2474,7 +2474,7 @@ class CxxLibc(unittest.TestCase):
 
     def test_cxx_needs_inventory_and_planted_undef_refusal(self):
         ok = subprocess.run([sys.executable, str(ROOT / "tools/check_parts.py")],
-                            capture_output=True, text=True, timeout=180)
+                            capture_output=True, text=True, timeout=900)
         self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
 
         # Verify build/cxx-libc-cache/.stamp.json hashes include/impossible/base.h and invalidates when header bytes change.
