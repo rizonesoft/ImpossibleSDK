@@ -5,7 +5,9 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <impossible/base.h>
-#include "threading_abi.h"
+#include <impossible/thread.h>
+
+extern void __im_set_emutls_exit_hook(void (*fn)(void));
 
 typedef struct im_emutls_control {
     size_t size;
@@ -31,9 +33,9 @@ typedef struct im_emutls_array {
 
 void *__dso_handle = (void *)&__dso_handle;
 
-static __libcpp_mutex_t g_emutls_mu;
-static __libcpp_exec_once_flag g_emutls_once = {0u};
-static __libcpp_tls_key g_emutls_key = 0;
+static im_mutex g_emutls_mu = IM_MUTEX_INIT;
+static im_once g_emutls_once = IM_ONCE_INIT;
+static im_tls_key g_emutls_key = 0;
 static uintptr_t g_emutls_next_idx = 0;
 static bool g_emutls_key_ready = false;
 
@@ -78,7 +80,7 @@ static void im_emutls_free_array(im_emutls_array *arr) {
 
 static void im_emutls_drain_current_thread(void) {
     if (!g_emutls_key_ready) return;
-    im_emutls_array *arr = (im_emutls_array *)__libcpp_tls_get(g_emutls_key);
+    im_emutls_array *arr = (im_emutls_array *)im_tls_get(g_emutls_key);
     if (!arr) return;
     /* Drain LIFO destructors while g_emutls_key still holds arr, then clear FLS before freeing. */
     while (arr->atexit_head) {
@@ -89,7 +91,7 @@ static void im_emutls_drain_current_thread(void) {
         im_free(node);
         if (fn) fn(arg);
     }
-    (void)__libcpp_tls_set(g_emutls_key, NULL);
+    (void)im_tls_set(g_emutls_key, NULL);
     for (size_t i = 0; i < arr->cap; i++) {
         if (arr->slots[i]) {
             im_emutls_free_aligned(arr->slots[i]);
@@ -113,8 +115,9 @@ static _Noreturn void im_emutls_fatal(void) {
 
 extern void __im_set_tls_exit_runner(void (*fn)(void));
 
-static void im_emutls_init_key(void) {
-    if (__libcpp_tls_create(&g_emutls_key, im_emutls_thread_dtor) == 0) {
+static void im_emutls_init_key(void *ctx) {
+    (void)ctx;
+    if (im_tls_create(&g_emutls_key, im_emutls_thread_dtor) == IM_STATUS_OK) {
         g_emutls_key_ready = true;
         __im_set_emutls_exit_hook(im_emutls_drain_current_thread);
         __im_set_tls_exit_runner(im_emutls_drain_current_thread);
@@ -122,13 +125,13 @@ static void im_emutls_init_key(void) {
 }
 
 static im_emutls_array *im_emutls_thread_array(void) {
-    (void)__libcpp_execute_once(&g_emutls_once, im_emutls_init_key);
+    (void)im_once_run(&g_emutls_once, im_emutls_init_key, NULL);
     if (!g_emutls_key_ready) return NULL;
-    im_emutls_array *arr = (im_emutls_array *)__libcpp_tls_get(g_emutls_key);
+    im_emutls_array *arr = (im_emutls_array *)im_tls_get(g_emutls_key);
     if (!arr) {
         arr = (im_emutls_array *)im_alloc(sizeof(*arr));
         if (!arr) return NULL;
-        if (__libcpp_tls_set(g_emutls_key, arr) != 0) {
+        if (im_tls_set(g_emutls_key, arr) != IM_STATUS_OK) {
             im_free(arr);
             return NULL;
         }
@@ -157,13 +160,13 @@ void *__emutls_get_address(im_emutls_control *ctrl) {
 
     uintptr_t idx = __atomic_load_n(&ctrl->object.offset, __ATOMIC_ACQUIRE);
     if (idx == 0u) {
-        (void)__libcpp_mutex_lock(&g_emutls_mu);
+        (void)im_mutex_lock(&g_emutls_mu);
         idx = __atomic_load_n(&ctrl->object.offset, __ATOMIC_RELAXED);
         if (idx == 0u) {
             idx = ++g_emutls_next_idx;
             __atomic_store_n(&ctrl->object.offset, idx, __ATOMIC_RELEASE);
         }
-        (void)__libcpp_mutex_unlock(&g_emutls_mu);
+        (void)im_mutex_unlock(&g_emutls_mu);
     }
 
     size_t slot = (size_t)(idx - 1u);

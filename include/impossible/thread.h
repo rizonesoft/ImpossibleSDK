@@ -97,12 +97,14 @@ im_status im_thread_start(im_thread **thread, void (*routine)(IM_CONTEXT void *c
 
 /* Waits for the thread to end, frees its handle and sets *thread to NULL. Requires exclusive access to *thread:
    consumption invalidates any alias, and a cleared or NULL handle returns IM_ERR_INVALID. Returns IM_ERR_DEADLOCK
-   from the thread itself. When the system fails the wait, the handle stays owned and the call may be repeated. */
+   from the thread itself. When the system fails the wait or close, the handle stays owned and *thread is
+   untouched so the call may be repeated. */
 im_status im_thread_join(im_thread **thread);
 
 /* Lets the thread run on without a join, frees its handle when it ends and sets *thread to NULL. Requires
    exclusive access to *thread: consumption invalidates any alias, and a cleared or NULL handle returns
-   IM_ERR_INVALID. */
+   IM_ERR_INVALID. When the system fails the close, the handle stays owned and *thread is untouched so the call
+   may be repeated. */
 im_status im_thread_detach(im_thread **thread);
 
 /* The calling thread's non-zero 64-bit number: unique in the process and never reused for SDK-started threads

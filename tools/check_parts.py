@@ -1704,6 +1704,10 @@ def check_cxx_needs(root, cxx_objects_dir=None):
     bad_thr_undefs = sorted(thr_undef - thr_allowed)
     if bad_thr_undefs:
         raise PartsError(f"parts/cxx/{{threading,tls,atexit}}.c has forbidden undefined symbols: {', '.join(bad_thr_undefs)}")
+    for obj in thr_objs[:2]:
+        bad_obj_undefs = sorted(_nm_symbols(nm, [obj], "-u") - thr_allowed)
+        if bad_obj_undefs:
+            raise PartsError(f"{obj.name} has forbidden undefined symbols: {', '.join(bad_obj_undefs)}")
     import tiers as tiers_mod
     tiers_path = root / "abi/tiers.json"
     if tiers_path.is_file():
