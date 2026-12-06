@@ -163,7 +163,7 @@ Sections: 102 | Checklist items: 1077
 
 ### Phase 4: Formats and services
 
-Sections: 40 | Checklist items: 214
+Sections: 41 | Checklist items: 217
 
 | Status | Reference   | Deliverable                            | Needs                         | Items |
 | ------ | ----------- | -------------------------------------- | ----------------------------- | ----- |
@@ -207,6 +207,7 @@ Sections: 40 | Checklist items: 214
 | [ ]    | D07 T01 §15 | Starting programs and opening links    | windows-host                  | 7     |
 | [ ]    | D07 T01 §16 | Pictures on the clipboard and in drags | windows-host, display-session | 6     |
 | [ ]    | D07 T01 §18 | Durable document saving                | windows-host                  | 10    |
+| [ ]    | D07 T01 §19 | Services sample program                | windows-host                  | 3     |
 
 ### Phase 5: Printing
 
@@ -306,6 +307,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 41/244 verified sections, 32 ready to run now.
+Progress: 41/245 verified sections, 32 ready to run now.
 
-Checklist: 230/1851 items completed (includes Commit items).
+Checklist: 230/1854 items completed (includes Commit items).

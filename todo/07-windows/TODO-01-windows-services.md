@@ -50,6 +50,7 @@ title: "TODO-01 -- Windows Services"
 | 16 | §16 | Pictures on the clipboard and in drags | §2, §6, §7, D02 T01 §3, D02 T01 §5, D06 T01 §10 | [ ] |
 | 17 | §17 | Threads and locks for C programs | -- | [ ] |
 | 18 | §18 | Durable document saving | D06 T01 §3 | [ ] |
+| 19 | §19 | Services sample program | §18 | [ ] |
 
 ## 1. Several windows and pop-up windows
 
@@ -493,6 +494,25 @@ A document editor saves safely only if base gives it the file operations a crash
 - [ ] Commit: `base: durable document saving`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and `tests/test_save.py` fails when the flush before rename is removed.
+
+## 19. Services sample program
+
+Filed from `D07 T01 §17` completion review (`docs/reviews/07-windows/D07-T01-s17.md`) so the file-closeout `samples/services/` deliverable has an owned, stampable section.
+
+**Phase:** 4
+**Needs:** windows-host
+**Surface:** no
+
+**Build order:**
+
+1. Build `samples/services/` exercising each Windows service through public SDK headers at its documented tier. Done when: `tools/check_imports.py` passes and the sample compiles cleanly.
+2. Run `samples/services/` on Windows and on the Linux POSIX fakes in `python3 tools/build.py`. Done when: both host runs exit 0.
+
+- [ ] Build a runnable services sample program in `samples/services/` exercising each Windows service (`§1` through `§18`) through the public SDK headers with no Windows import outside `src/`. Done when: `samples/services/` compiles and links at the documented tier and passes `tools/check_imports.py`. Cheaper substitute: header-only compile check.
+- [ ] Run `samples/services/` on Windows and run the same service tests against the POSIX fakes on Linux. Done when: both Windows and fake-host runs pass in `python3 tools/build.py`. Cheaper substitute: fake-only run.
+- [ ] Commit: `samples: runnable Windows services sample`
+
+**Test checkpoint:** `python3 tools/build.py` exits 0 and `samples/services/` runs cleanly on both Windows and the fakes.
 
 ## Verification
 

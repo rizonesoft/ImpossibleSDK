@@ -2887,6 +2887,24 @@ class CxxThreading(unittest.TestCase):
             self.assertIn("forbidden undefined symbols", str(ctx.exception))
             self.assertIn("Sleep", str(ctx.exception))
 
+            # 3c. Cross-object adapter calls (tls.o -> threading.o) are refused per object even though both are in parts/cxx.
+            scratch = tmp / "planted_cross_obj"
+            shutil.copytree(ROOT / "parts/cxx", scratch / "parts/cxx")
+            shutil.copytree(ROOT / "include/impossible", scratch / "include/impossible")
+            shutil.copytree(ROOT / "abi", scratch / "abi")
+            shutil.copy2(ROOT / "toolchain.json", scratch / "toolchain.json")
+            planted_tls = scratch / "parts/cxx/tls.c"
+            planted_tls.write_text(
+                planted_tls.read_text(encoding="utf-8")
+                + "\nextern int __libcpp_tls_create(uint32_t *key, void (*dtor)(void *));\n"
+                + "void __im_planted_cross_obj(void) { uint32_t k = 0; (void)__libcpp_tls_create(&k, NULL); }\n",
+                encoding="utf-8",
+            )
+            with self.assertRaises(check_parts_mod.PartsError) as ctx:
+                check_parts_mod.check_cxx_needs(scratch, cxx_objects_dir=ROOT / "build/cxx-needs-cache")
+            self.assertIn("tls.o has forbidden undefined symbols", str(ctx.exception))
+            self.assertIn("__libcpp_tls_create", str(ctx.exception))
+
             # 4. Verify check_parts refuses #include <windows.h> in __external_threading and threading.c.
             import check_parts as check_parts_mod
             for target_rel in ("parts/cxx/__external_threading", "parts/cxx/threading.c"):
