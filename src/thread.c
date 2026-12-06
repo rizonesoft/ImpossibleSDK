@@ -129,45 +129,59 @@ static uintptr_t g_im_tid_fls_once = 0;
 static im_win_dword g_im_tid_fls_key = IM_WIN_FLS_INVALID;
 static uintptr_t g_im_fallback_srw = 0;
 static struct im_thread *g_im_fallback_head = NULL;
-static uint32_t g_im_fls_failed_tids[64];
-static size_t g_im_fls_failed_count = 0u;
 
-static void im_win_fls_failed_add(uint32_t native_tid) {
-    AcquireSRWLockExclusive(&g_im_fallback_srw);
-    for (size_t i = 0; i < g_im_fls_failed_count; i++) {
-        if (g_im_fls_failed_tids[i] == native_tid) {
-            ReleaseSRWLockExclusive(&g_im_fallback_srw);
-            return;
-        }
-    }
-    if (g_im_fls_failed_count < 64u) {
-        g_im_fls_failed_tids[g_im_fls_failed_count++] = native_tid;
-    }
-    ReleaseSRWLockExclusive(&g_im_fallback_srw);
-}
+/* Unbounded fallback list for host-created Windows threads when FLS is unavailable. Tier 0 has no non-FLS
+   exit hook for host-created threads, so mutex ownership uses live native TID (never strands) and
+   post-recovery threads mint fresh never-reused FLS IDs. */
+struct im_nonworker_fb {
+    uint32_t native_tid;
+    uint64_t unique_id;
+    struct im_nonworker_fb *next;
+};
+static struct im_nonworker_fb *g_im_nonworker_fb_head = NULL;
 
-static bool im_win_fls_failed_has(uint32_t native_tid) {
-    bool found = false;
+static uint64_t im_win_nonworker_fb_find(uint32_t native_tid, bool remove) {
+    uint64_t found = 0ULL;
+    struct im_nonworker_fb *victim = NULL;
     AcquireSRWLockExclusive(&g_im_fallback_srw);
-    for (size_t i = 0; i < g_im_fls_failed_count; i++) {
-        if (g_im_fls_failed_tids[i] == native_tid) {
-            found = true;
+    struct im_nonworker_fb **pp = &g_im_nonworker_fb_head;
+    while (*pp) {
+        if ((*pp)->native_tid == native_tid) {
+            found = (*pp)->unique_id;
+            if (remove) {
+                victim = *pp;
+                *pp = victim->next;
+            }
             break;
         }
+        pp = &(*pp)->next;
     }
     ReleaseSRWLockExclusive(&g_im_fallback_srw);
+    if (victim) im_thr_free(victim);
     return found;
 }
 
-static void im_win_fls_failed_remove(uint32_t native_tid) {
+static uint64_t im_win_nonworker_fb_get_or_mint(uint32_t native_tid) {
+    uint64_t existing = im_win_nonworker_fb_find(native_tid, false);
+    if (existing != 0ULL) return existing;
+    uint64_t fresh = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
+    struct im_nonworker_fb *node = (struct im_nonworker_fb *)im_thr_alloc(sizeof(*node));
+    if (!node) return (uint64_t)native_tid | (1ULL << 63);
+    node->native_tid = native_tid;
+    node->unique_id = fresh;
     AcquireSRWLockExclusive(&g_im_fallback_srw);
-    for (size_t i = 0; i < g_im_fls_failed_count; i++) {
-        if (g_im_fls_failed_tids[i] == native_tid) {
-            g_im_fls_failed_tids[i] = g_im_fls_failed_tids[--g_im_fls_failed_count];
-            break;
+    for (struct im_nonworker_fb *p = g_im_nonworker_fb_head; p; p = p->next) {
+        if (p->native_tid == native_tid) {
+            uint64_t id = p->unique_id;
+            ReleaseSRWLockExclusive(&g_im_fallback_srw);
+            im_thr_free(node);
+            return id;
         }
     }
+    node->next = g_im_nonworker_fb_head;
+    g_im_nonworker_fb_head = node;
     ReleaseSRWLockExclusive(&g_im_fallback_srw);
+    return fresh;
 }
 
 static im_win_bool im_win_init_tid_fls(uintptr_t *once, void *param, void **ctx) {
@@ -233,42 +247,43 @@ static uint64_t im_win_fallback_lookup(uint32_t native_tid) {
     return found;
 }
 
+static uint64_t im_os_mutex_owner_id(void) {
+    /* Live-thread native TID never allocates, never fails, and never changes across FLS failure/recovery. */
+    return (uint64_t)GetCurrentThreadId();
+}
+
 static uint64_t im_os_current_unique_id(void) {
+    uint32_t native_tid = (uint32_t)GetCurrentThreadId();
     if (!im_os_ensure_tid_fls()) {
-        uint32_t native_tid = (uint32_t)GetCurrentThreadId();
         uint64_t fb = im_win_fallback_lookup(native_tid);
         if (fb != 0ULL) return fb;
-        im_win_fls_failed_add(native_tid);
-        return (uint64_t)native_tid | (1ULL << 63);
+        return im_win_nonworker_fb_get_or_mint(native_tid);
     }
     uint64_t id = (uint64_t)(uintptr_t)FlsGetValue(g_im_tid_fls_key);
     if (id == 0ULL) {
         /* If a worker's identity store failed for lack of memory, recover the number its control block holds
            instead of making a second one. */
-        id = im_win_fallback_lookup((uint32_t)GetCurrentThreadId());
+        id = im_win_fallback_lookup(native_tid);
         if (id != 0ULL) {
             (void)im_os_set_self_unique_id(id);
             return id;
         }
-        /* If this non-SDK thread already fell back to native_tid | bit63 under an earlier transient FLS failure,
-           keep returning that same id so lock/unlock ownership stays stable, and cache it in FLS once FLS works. */
-        uint32_t native_tid = (uint32_t)GetCurrentThreadId();
-        uint64_t fb_id = (uint64_t)native_tid | (1ULL << 63);
-        if (im_win_fls_failed_has(native_tid)) {
+        /* If this non-SDK thread already recorded a fallback id while FLS was unavailable, cache it in FLS
+           and retire the fallback node so post-recovery threads with a reused TID mint fresh ids. */
+        uint64_t fb_id = im_win_nonworker_fb_find(native_tid, false);
+        if (fb_id != 0ULL) {
             if (im_os_set_self_unique_id(fb_id)) {
-                im_win_fls_failed_remove(native_tid);
+                (void)im_win_nonworker_fb_find(native_tid, true);
             }
             return fb_id;
         }
         /* A thread the SDK did not start (the main thread, or a native Windows worker) gets a fresh
-           process-unique number stored in its FLS slot so native thread-id reuse never aliases a public id.
-           Only if FLS storage itself fails for lack of memory do we fall back to the native id with bit 63 set. */
+           process-unique number stored in its FLS slot so native thread-id reuse never aliases a public id. */
         uint64_t fresh = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
         if (im_os_set_self_unique_id(fresh)) {
             return fresh;
         }
-        im_win_fls_failed_add(native_tid);
-        return fb_id;
+        return im_win_nonworker_fb_get_or_mint(native_tid);
     }
     return id;
 }
@@ -713,7 +728,26 @@ static int im_os_tls_set(uint32_t key, void *val) {
     return pthread_setspecific(im_posix_tls_keys[key], val) == 0 ? IM_STATUS_OK : IM_ERR_INVALID;
 }
 
+static uint64_t im_os_mutex_owner_id(void) {
+    return im_os_current_unique_id();
+}
+
 #endif /* _WIN32 */
+
+#ifdef IM_THREADING_TEST_HOOKS
+bool __im_test_thread_has_exited(const struct im_thread *t) {
+    if (!t || !t->os_handle) return false;
+#ifdef _WIN32
+    return WaitForSingleObject((im_win_handle)t->os_handle, 0u) == IM_WIN_WAIT_OBJECT_0;
+#else
+    im_posix_thread *pt_obj = (im_posix_thread *)t->os_handle;
+    pthread_mutex_lock(&pt_obj->mu);
+    bool done = pt_obj->done;
+    pthread_mutex_unlock(&pt_obj->mu);
+    return done;
+#endif
+}
+#endif
 
 /* -------------------------------------------------------------------------- */
 /* Clocks                                                                     */
@@ -750,20 +784,20 @@ im_status im_mutex_lock(im_mutex *mutex) {
     if (!mutex) return IM_ERR_INVALID;
     int err = im_os_lock(&mutex->state_);
     if (err != IM_STATUS_OK) return (im_status)err;
-    __atomic_store_n(&mutex->owner_, im_os_current_unique_id(), __ATOMIC_RELAXED);
+    __atomic_store_n(&mutex->owner_, im_os_mutex_owner_id(), __ATOMIC_RELAXED);
     return IM_STATUS_OK;
 }
 
 bool im_mutex_trylock(im_mutex *mutex) {
     if (!mutex) return false;
     if (!im_os_trylock(&mutex->state_)) return false;
-    __atomic_store_n(&mutex->owner_, im_os_current_unique_id(), __ATOMIC_RELAXED);
+    __atomic_store_n(&mutex->owner_, im_os_mutex_owner_id(), __ATOMIC_RELAXED);
     return true;
 }
 
 im_status im_mutex_unlock(im_mutex *mutex) {
     if (!mutex) return IM_ERR_INVALID;
-    if (__atomic_load_n(&mutex->owner_, __ATOMIC_RELAXED) != im_os_current_unique_id()) {
+    if (__atomic_load_n(&mutex->owner_, __ATOMIC_RELAXED) != im_os_mutex_owner_id()) {
         return IM_ERR_NOT_OWNER;
     }
     __atomic_store_n(&mutex->owner_, 0ULL, __ATOMIC_RELAXED);
@@ -784,7 +818,7 @@ im_status im_mutex_destroy(im_mutex *mutex) {
    without touching im_mutex's private fields). */
 bool __im_mutex_is_owned(const im_mutex *mutex) {
     if (!mutex) return false;
-    return __atomic_load_n(&mutex->owner_, __ATOMIC_RELAXED) == im_os_current_unique_id();
+    return __atomic_load_n(&mutex->owner_, __ATOMIC_RELAXED) == im_os_mutex_owner_id();
 }
 
 /* -------------------------------------------------------------------------- */
@@ -818,7 +852,7 @@ im_status im_cond_wait(im_cond *cond, im_mutex *mutex) {
 
 im_status im_cond_wait_ms(im_cond *cond, im_mutex *mutex, uint32_t milliseconds) {
     if (!cond || !mutex) return IM_ERR_INVALID;
-    uint64_t self = im_os_current_unique_id();
+    uint64_t self = im_os_mutex_owner_id();
     if (__atomic_load_n(&mutex->owner_, __ATOMIC_RELAXED) != self) {
         return IM_ERR_NOT_OWNER;
     }

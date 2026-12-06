@@ -437,6 +437,13 @@ static void test_ownership_hooks(void) {
     g_im_thread_hooks.fail_close = false;
     join_ok(&t);
 
+    step("join-after-os-exit");
+    flag = 0;
+    CHECK(179, im_thread_start(&t, quick, &flag) == IM_STATUS_OK, "start for os-exit join");
+    while (!__im_test_thread_has_exited(t)) im_thread_yield();
+    CHECK(180, __im_test_thread_has_exited(t), "worker thread exited before join");
+    join_ok(&t);
+
     step("control-blocks");
     g_im_thread_hooks = (im_thread_hooks){0};
     for (int i = 0; i < 1000; i++) {
@@ -550,6 +557,45 @@ static void test_fls_alloc_recovery(void) {
     CHECK(160, im_mutex_lock(&c.mu) == IM_STATUS_OK && im_mutex_unlock(&c.mu) == IM_STATUS_OK,
           "second caller acquired mutex after FLS alloc recovery");
     CHECK(161, im_mutex_destroy(&c.mu) == IM_STATUS_OK, "destroy recovery mutex");
+
+    /* Unbounded fallback (> 64 concurrent native threads) during FLS exhaustion, then fresh ids on recovery. */
+    fls_alloc_ctx many[70];
+    void *handles[70];
+    g_im_thread_hooks = (im_thread_hooks){0};
+    g_im_thread_hooks.fail_fls_alloc = true;
+    for (int i = 0; i < 70; i++) {
+        many[i] = (fls_alloc_ctx){IM_MUTEX_INIT, IM_ERR_INVALID, IM_ERR_INVALID, 0u, 0u};
+        handles[i] = CreateThread(NULL, 0, fls_alloc_recovery_worker, &many[i], 0u, NULL);
+        CHECK(162, handles[i] != NULL, "70-worker CreateThread");
+    }
+    for (int i = 0; i < 70; i++) {
+        CHECK(163, WaitForSingleObject(handles[i], 0xFFFFFFFFu) == 0u, "70-worker wait");
+        CHECK(164, CloseHandle(handles[i]) != 0, "70-worker close");
+        CHECK(165, many[i].lock_s == IM_STATUS_OK && many[i].unlock_s == IM_STATUS_OK &&
+                   many[i].id1 != 0u && many[i].id1 == many[i].id2,
+              "70-worker kept stable id and unlocked mutex");
+        CHECK(166, im_mutex_destroy(&many[i].mu) == IM_STATUS_OK, "destroy 70-worker mutex");
+        for (int j = 0; j < i; j++) {
+            CHECK(167, many[i].id1 != many[j].id1, "70-worker ids distinct");
+        }
+    }
+    g_im_thread_hooks = (im_thread_hooks){0};
+    uint64_t post_ids[16];
+    for (int i = 0; i < 16; i++) {
+        post_ids[i] = 0u;
+        void *ph = CreateThread(NULL, 0, native_tid_worker, &post_ids[i], 0u, NULL);
+        CHECK(168, ph != NULL, "post-recovery CreateThread");
+        CHECK(169, WaitForSingleObject(ph, 0xFFFFFFFFu) == 0u, "post-recovery wait");
+        CHECK(170, CloseHandle(ph) != 0, "post-recovery close");
+        CHECK(171, post_ids[i] != 0u && post_ids[i] != c.id1 && post_ids[i] != im_thread_id(),
+              "post-recovery native worker got fresh non-reused id");
+        for (int j = 0; j < 70; j++) {
+            CHECK(172, post_ids[i] != many[j].id1, "post-recovery id distinct from exhausted workers");
+        }
+        for (int j = 0; j < i; j++) {
+            CHECK(173, post_ids[i] != post_ids[j], "post-recovery ids distinct from each other");
+        }
+    }
 }
 #endif
 #else

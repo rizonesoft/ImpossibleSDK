@@ -26,7 +26,7 @@ typedef enum im_status {
 /* A non-recursive mutex. Start it as IM_MUTEX_INIT; do not copy or move it after first use. */
 typedef struct im_mutex {
     uintptr_t state_; /* The system lock word, or the test host's lazily made lock. */
-    uint64_t owner_;  /* The im_thread_id of the holder, 0 when free. */
+    uint64_t owner_;  /* The holder's thread token, 0 when free. */
 } im_mutex;
 
 /* A condition variable. Start it as IM_COND_INIT; do not copy or move it after first use. */

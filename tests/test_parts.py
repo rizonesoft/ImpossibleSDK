@@ -3025,7 +3025,7 @@ class CxxThreading(unittest.TestCase):
             mut_thr = tmp / "thread_mut.c"
             src_text = (ROOT / "src/thread.c").read_text(encoding="utf-8")
             target = (
-                "    if (__atomic_load_n(&mutex->owner_, __ATOMIC_RELAXED) != im_os_current_unique_id()) {\n"
+                "    if (__atomic_load_n(&mutex->owner_, __ATOMIC_RELAXED) != im_os_mutex_owner_id()) {\n"
                 "        return IM_ERR_NOT_OWNER;\n"
                 "    }"
             )
