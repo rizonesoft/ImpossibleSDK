@@ -32,6 +32,6 @@ typedef struct im_thread_hooks {
 
 extern im_thread_hooks g_im_thread_hooks;
 
-/* True once the OS thread for t has finished running (kernel handle signalled on Windows, done flag on POSIX). */
+/* True once the OS thread for t has finished running (kernel handle signalled on Windows, kernel tgkill ESRCH on Linux). */
 bool __im_test_thread_has_exited(const struct im_thread *t);
 #endif

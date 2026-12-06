@@ -16,6 +16,10 @@
 #include <sched.h>
 #include <stdlib.h>
 #include <time.h>
+#if defined(__linux__) && defined(IM_THREADING_TEST_HOOKS)
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 #endif
 
 #define IM_WAIT_OK      0
@@ -130,58 +134,68 @@ static im_win_dword g_im_tid_fls_key = IM_WIN_FLS_INVALID;
 static uintptr_t g_im_fallback_srw = 0;
 static struct im_thread *g_im_fallback_head = NULL;
 
-/* Unbounded fallback list for host-created Windows threads when FLS is unavailable. Tier 0 has no non-FLS
-   exit hook for host-created threads, so mutex ownership uses live native TID (never strands) and
-   post-recovery threads mint fresh never-reused FLS IDs. */
-struct im_nonworker_fb {
+/* Static fallback table for host-created Windows threads when FLS is unavailable.
+   Tier 0 has no non-FLS exit hook for host-created threads, so entries avoid heap allocation
+   (surviving simultaneous FLS exhaustion and OOM with zero lifetime heap leak) and match both
+   native_tid and TEB StackBase (gs:8) so a reused native_tid on a new stack never inherits an
+   exited host thread's public ID. */
+#define IM_NONWORKER_FB_CAP 256u
+struct im_nonworker_slot {
     uint32_t native_tid;
+    uintptr_t stack_base;
     uint64_t unique_id;
-    struct im_nonworker_fb *next;
 };
-static struct im_nonworker_fb *g_im_nonworker_fb_head = NULL;
+static struct im_nonworker_slot g_im_nonworker_fb[IM_NONWORKER_FB_CAP];
 
-static uint64_t im_win_nonworker_fb_find(uint32_t native_tid, bool remove) {
+static uintptr_t im_win_current_stack_base(void) {
+    uintptr_t base = 0u;
+    __asm__("movq %%gs:8, %0" : "=r"(base));
+    return base;
+}
+
+static uint64_t im_win_nonworker_fb_find(uint32_t native_tid, uintptr_t stack_base, bool remove) {
     uint64_t found = 0ULL;
-    struct im_nonworker_fb *victim = NULL;
     AcquireSRWLockExclusive(&g_im_fallback_srw);
-    struct im_nonworker_fb **pp = &g_im_nonworker_fb_head;
-    while (*pp) {
-        if ((*pp)->native_tid == native_tid) {
-            found = (*pp)->unique_id;
+    for (size_t i = 0u; i < IM_NONWORKER_FB_CAP; i++) {
+        struct im_nonworker_slot *slot = &g_im_nonworker_fb[i];
+        if (slot->native_tid == native_tid && slot->stack_base == stack_base) {
+            found = slot->unique_id;
             if (remove) {
-                victim = *pp;
-                *pp = victim->next;
+                slot->native_tid = 0u;
+                slot->stack_base = 0u;
+                slot->unique_id = 0ULL;
             }
             break;
         }
-        pp = &(*pp)->next;
     }
     ReleaseSRWLockExclusive(&g_im_fallback_srw);
-    if (victim) im_thr_free(victim);
     return found;
 }
 
-static uint64_t im_win_nonworker_fb_get_or_mint(uint32_t native_tid) {
-    uint64_t existing = im_win_nonworker_fb_find(native_tid, false);
-    if (existing != 0ULL) return existing;
-    uint64_t fresh = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
-    struct im_nonworker_fb *node = (struct im_nonworker_fb *)im_thr_alloc(sizeof(*node));
-    if (!node) return (uint64_t)native_tid | (1ULL << 63);
-    node->native_tid = native_tid;
-    node->unique_id = fresh;
+static uint64_t im_win_nonworker_fb_get_or_mint(uint32_t native_tid, uintptr_t stack_base) {
     AcquireSRWLockExclusive(&g_im_fallback_srw);
-    for (struct im_nonworker_fb *p = g_im_nonworker_fb_head; p; p = p->next) {
-        if (p->native_tid == native_tid) {
-            uint64_t id = p->unique_id;
+    size_t free_idx = IM_NONWORKER_FB_CAP;
+    for (size_t i = 0u; i < IM_NONWORKER_FB_CAP; i++) {
+        struct im_nonworker_slot *slot = &g_im_nonworker_fb[i];
+        if (slot->native_tid == native_tid && slot->stack_base == stack_base) {
+            uint64_t id = slot->unique_id;
             ReleaseSRWLockExclusive(&g_im_fallback_srw);
-            im_thr_free(node);
             return id;
         }
+        if (slot->native_tid == 0u && free_idx == IM_NONWORKER_FB_CAP) {
+            free_idx = i;
+        }
     }
-    node->next = g_im_nonworker_fb_head;
-    g_im_nonworker_fb_head = node;
+    if (free_idx < IM_NONWORKER_FB_CAP) {
+        uint64_t fresh = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
+        g_im_nonworker_fb[free_idx].native_tid = native_tid;
+        g_im_nonworker_fb[free_idx].stack_base = stack_base;
+        g_im_nonworker_fb[free_idx].unique_id = fresh;
+        ReleaseSRWLockExclusive(&g_im_fallback_srw);
+        return fresh;
+    }
     ReleaseSRWLockExclusive(&g_im_fallback_srw);
-    return fresh;
+    return (uint64_t)native_tid | (1ULL << 63);
 }
 
 static im_win_bool im_win_init_tid_fls(uintptr_t *once, void *param, void **ctx) {
@@ -192,7 +206,7 @@ static im_win_bool im_win_init_tid_fls(uintptr_t *once, void *param, void **ctx)
 
 static bool im_os_ensure_tid_fls(void) {
 #ifdef IM_THREADING_TEST_HOOKS
-    if (g_im_thread_hooks.fail_fls_alloc) return false;
+    if (__atomic_load_n(&g_im_thread_hooks.fail_fls_alloc, __ATOMIC_ACQUIRE)) return false;
 #endif
     return InitOnceExecuteOnce(&g_im_tid_fls_once, im_win_init_tid_fls, NULL, NULL) != 0;
 }
@@ -254,10 +268,11 @@ static uint64_t im_os_mutex_owner_id(void) {
 
 static uint64_t im_os_current_unique_id(void) {
     uint32_t native_tid = (uint32_t)GetCurrentThreadId();
+    uintptr_t stack_base = im_win_current_stack_base();
     if (!im_os_ensure_tid_fls()) {
         uint64_t fb = im_win_fallback_lookup(native_tid);
         if (fb != 0ULL) return fb;
-        return im_win_nonworker_fb_get_or_mint(native_tid);
+        return im_win_nonworker_fb_get_or_mint(native_tid, stack_base);
     }
     uint64_t id = (uint64_t)(uintptr_t)FlsGetValue(g_im_tid_fls_key);
     if (id == 0ULL) {
@@ -269,11 +284,11 @@ static uint64_t im_os_current_unique_id(void) {
             return id;
         }
         /* If this non-SDK thread already recorded a fallback id while FLS was unavailable, cache it in FLS
-           and retire the fallback node so post-recovery threads with a reused TID mint fresh ids. */
-        uint64_t fb_id = im_win_nonworker_fb_find(native_tid, false);
+           and retire the fallback slot so post-recovery threads mint fresh ids. */
+        uint64_t fb_id = im_win_nonworker_fb_find(native_tid, stack_base, false);
         if (fb_id != 0ULL) {
             if (im_os_set_self_unique_id(fb_id)) {
-                (void)im_win_nonworker_fb_find(native_tid, true);
+                (void)im_win_nonworker_fb_find(native_tid, stack_base, true);
             }
             return fb_id;
         }
@@ -283,7 +298,7 @@ static uint64_t im_os_current_unique_id(void) {
         if (im_os_set_self_unique_id(fresh)) {
             return fresh;
         }
-        return im_win_nonworker_fb_get_or_mint(native_tid);
+        return im_win_nonworker_fb_get_or_mint(native_tid, stack_base);
     }
     return id;
 }
@@ -594,6 +609,7 @@ static int im_os_once(uintptr_t *flag, void (*routine)(void *), void *context) {
 typedef struct im_posix_thread {
     pthread_t pt;
     pthread_mutex_t mu;
+    int os_tid;
     bool done;
     bool joined;
     bool detached;
@@ -615,6 +631,9 @@ static void im_posix_thread_cleanup(void *raw) {
 
 static void *im_posix_thread_trampoline(void *raw) {
     im_posix_thread *pt_obj = (im_posix_thread *)raw;
+#if defined(__linux__) && defined(IM_THREADING_TEST_HOOKS)
+    __atomic_store_n(&pt_obj->os_tid, (int)syscall(SYS_gettid), __ATOMIC_RELEASE);
+#endif
     struct im_thread *t = pt_obj->t;
     im_os_set_self_unique_id(t->unique_id);
     pthread_cleanup_push(im_posix_thread_cleanup, pt_obj);
@@ -633,6 +652,7 @@ static int im_os_thread_spawn(uintptr_t *out_h, struct im_thread *t) {
         im_thr_free(pt_obj);
         return IM_ERR_NO_RESOURCES;
     }
+    pt_obj->os_tid = 0;
     pt_obj->done = false;
     pt_obj->joined = false;
     pt_obj->detached = false;
@@ -739,6 +759,15 @@ bool __im_test_thread_has_exited(const struct im_thread *t) {
     if (!t || !t->os_handle) return false;
 #ifdef _WIN32
     return WaitForSingleObject((im_win_handle)t->os_handle, 0u) == IM_WIN_WAIT_OBJECT_0;
+#elif defined(__linux__)
+    im_posix_thread *pt_obj = (im_posix_thread *)t->os_handle;
+    pthread_mutex_lock(&pt_obj->mu);
+    bool done = pt_obj->done;
+    pthread_mutex_unlock(&pt_obj->mu);
+    if (!done) return false;
+    int tid = __atomic_load_n(&pt_obj->os_tid, __ATOMIC_ACQUIRE);
+    if (tid <= 0) return false;
+    return syscall(SYS_tgkill, getpid(), tid, 0) == -1 && errno == ESRCH;
 #else
     im_posix_thread *pt_obj = (im_posix_thread *)t->os_handle;
     pthread_mutex_lock(&pt_obj->mu);

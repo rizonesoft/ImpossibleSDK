@@ -438,11 +438,22 @@ static void test_ownership_hooks(void) {
     join_ok(&t);
 
     step("join-after-os-exit");
-    flag = 0;
-    CHECK(179, im_thread_start(&t, quick, &flag) == IM_STATUS_OK, "start for os-exit join");
+    gate exit_g = {IM_MUTEX_INIT, IM_COND_INIT, 0, 0, 0, NULL, IM_STATUS_OK};
+    CHECK(179, im_thread_start(&t, gated, &exit_g) == IM_STATUS_OK, "start for os-exit join");
+    lock_ok(&exit_g.m);
+    while (exit_g.inner_id == 0u) {
+        unlock_ok(&exit_g.m);
+        im_thread_yield();
+        lock_ok(&exit_g.m);
+    }
+    CHECK(180, !__im_test_thread_has_exited(t), "running worker not reported exited");
+    exit_g.open = 1;
+    CHECK(181, im_cond_broadcast(&exit_g.cv) == IM_STATUS_OK, "open os-exit gate");
+    unlock_ok(&exit_g.m);
     while (!__im_test_thread_has_exited(t)) im_thread_yield();
-    CHECK(180, __im_test_thread_has_exited(t), "worker thread exited before join");
+    CHECK(182, __im_test_thread_has_exited(t), "worker OS thread exited before join");
     join_ok(&t);
+    CHECK(183, im_cond_destroy(&exit_g.cv) == IM_STATUS_OK && im_mutex_destroy(&exit_g.m) == IM_STATUS_OK, "destroy exit_g");
 
     step("control-blocks");
     g_im_thread_hooks = (im_thread_hooks){0};
@@ -522,20 +533,40 @@ static void test_native_thread_ids_never_reused(void) {
 }
 
 #ifdef IM_THREADING_TEST_HOOKS
+typedef struct fls_barrier {
+    im_mutex mu;
+    im_cond cv_ready;
+    im_cond cv_release;
+    int ready;
+    int release;
+} fls_barrier;
+
 typedef struct fls_alloc_ctx {
     im_mutex mu;
     im_status lock_s;
     im_status unlock_s;
     uint64_t id1;
     uint64_t id2;
+    fls_barrier *barrier;
 } fls_alloc_ctx;
 
 static unsigned long fls_alloc_recovery_worker(void *raw) {
     fls_alloc_ctx *c = (fls_alloc_ctx *)raw;
     c->id1 = im_thread_id();
     c->lock_s = im_mutex_lock(&c->mu);
-    /* FLS key allocation recovers while the mutex is held; unlock and id must stay consistent. */
-    g_im_thread_hooks.fail_fls_alloc = false;
+    if (c->barrier) {
+        lock_ok(&c->barrier->mu);
+        c->barrier->ready++;
+        CHECK(184, im_cond_signal(&c->barrier->cv_ready) == IM_STATUS_OK, "signal barrier ready");
+        while (!c->barrier->release) {
+            CHECK(185, im_cond_wait(&c->barrier->cv_release, &c->barrier->mu) == IM_STATUS_OK, "wait barrier release");
+        }
+        unlock_ok(&c->barrier->mu);
+    } else {
+        /* FLS key allocation (and optional OOM) recovers while the mutex is held. */
+        __atomic_store_n(&g_im_thread_hooks.fail_fls_alloc, false, __ATOMIC_RELEASE);
+        __atomic_store_n(&g_im_thread_hooks.fail_alloc, false, __ATOMIC_RELEASE);
+    }
     c->unlock_s = im_mutex_unlock(&c->mu);
     c->id2 = im_thread_id();
     return 0u;
@@ -543,9 +574,9 @@ static unsigned long fls_alloc_recovery_worker(void *raw) {
 
 static void test_fls_alloc_recovery(void) {
     step("fls-alloc-recovery");
-    fls_alloc_ctx c = {IM_MUTEX_INIT, IM_ERR_INVALID, IM_ERR_INVALID, 0u, 0u};
+    fls_alloc_ctx c = {IM_MUTEX_INIT, IM_ERR_INVALID, IM_ERR_INVALID, 0u, 0u, NULL};
     g_im_thread_hooks = (im_thread_hooks){0};
-    g_im_thread_hooks.fail_fls_alloc = true;
+    __atomic_store_n(&g_im_thread_hooks.fail_fls_alloc, true, __ATOMIC_RELEASE);
     void *h = CreateThread(NULL, 0, fls_alloc_recovery_worker, &c, 0u, NULL);
     CHECK(136, h != NULL, "fls recovery CreateThread");
     CHECK(137, WaitForSingleObject(h, 0xFFFFFFFFu) == 0u, "fls recovery wait");
@@ -558,16 +589,42 @@ static void test_fls_alloc_recovery(void) {
           "second caller acquired mutex after FLS alloc recovery");
     CHECK(161, im_mutex_destroy(&c.mu) == IM_STATUS_OK, "destroy recovery mutex");
 
-    /* Unbounded fallback (> 64 concurrent native threads) during FLS exhaustion, then fresh ids on recovery. */
+    /* Simultaneous FLS exhaustion and heap allocation failure (fail_alloc = true). */
+    fls_alloc_ctx oom_c = {IM_MUTEX_INIT, IM_ERR_INVALID, IM_ERR_INVALID, 0u, 0u, NULL};
+    g_im_thread_hooks = (im_thread_hooks){0};
+    __atomic_store_n(&g_im_thread_hooks.fail_fls_alloc, true, __ATOMIC_RELEASE);
+    __atomic_store_n(&g_im_thread_hooks.fail_alloc, true, __ATOMIC_RELEASE);
+    void *oom_h = CreateThread(NULL, 0, fls_alloc_recovery_worker, &oom_c, 0u, NULL);
+    CHECK(186, oom_h != NULL, "fls+oom recovery CreateThread");
+    CHECK(187, WaitForSingleObject(oom_h, 0xFFFFFFFFu) == 0u, "fls+oom recovery wait");
+    CHECK(188, CloseHandle(oom_h) != 0, "fls+oom recovery close");
+    CHECK(189, oom_c.lock_s == IM_STATUS_OK && oom_c.unlock_s == IM_STATUS_OK &&
+               oom_c.id1 != 0u && oom_c.id1 == oom_c.id2,
+          "native caller kept stable id and unlocked mutex across simultaneous FLS+OOM recovery");
+    CHECK(190, g_im_thread_hooks.alloc_count == g_im_thread_hooks.free_count,
+          "fls+oom fallback path leaked/allocated no heap");
+    CHECK(191, im_mutex_destroy(&oom_c.mu) == IM_STATUS_OK, "destroy fls+oom mutex");
+    g_im_thread_hooks = (im_thread_hooks){0};
+
+    /* Barrier-synchronized 70 concurrent native threads (> 64) during FLS exhaustion, then fresh ids on recovery. */
+    fls_barrier bar = {IM_MUTEX_INIT, IM_COND_INIT, IM_COND_INIT, 0, 0};
     fls_alloc_ctx many[70];
     void *handles[70];
     g_im_thread_hooks = (im_thread_hooks){0};
-    g_im_thread_hooks.fail_fls_alloc = true;
+    __atomic_store_n(&g_im_thread_hooks.fail_fls_alloc, true, __ATOMIC_RELEASE);
     for (int i = 0; i < 70; i++) {
-        many[i] = (fls_alloc_ctx){IM_MUTEX_INIT, IM_ERR_INVALID, IM_ERR_INVALID, 0u, 0u};
+        many[i] = (fls_alloc_ctx){IM_MUTEX_INIT, IM_ERR_INVALID, IM_ERR_INVALID, 0u, 0u, &bar};
         handles[i] = CreateThread(NULL, 0, fls_alloc_recovery_worker, &many[i], 0u, NULL);
         CHECK(162, handles[i] != NULL, "70-worker CreateThread");
     }
+    lock_ok(&bar.mu);
+    while (bar.ready < 70) {
+        CHECK(192, im_cond_wait(&bar.cv_ready, &bar.mu) == IM_STATUS_OK, "wait for 70 workers in FLS exhaustion");
+    }
+    __atomic_store_n(&g_im_thread_hooks.fail_fls_alloc, false, __ATOMIC_RELEASE);
+    bar.release = 1;
+    CHECK(193, im_cond_broadcast(&bar.cv_release) == IM_STATUS_OK, "release 70 workers after FLS recovery");
+    unlock_ok(&bar.mu);
     for (int i = 0; i < 70; i++) {
         CHECK(163, WaitForSingleObject(handles[i], 0xFFFFFFFFu) == 0u, "70-worker wait");
         CHECK(164, CloseHandle(handles[i]) != 0, "70-worker close");
@@ -579,6 +636,10 @@ static void test_fls_alloc_recovery(void) {
             CHECK(167, many[i].id1 != many[j].id1, "70-worker ids distinct");
         }
     }
+    CHECK(194, im_cond_destroy(&bar.cv_release) == IM_STATUS_OK &&
+               im_cond_destroy(&bar.cv_ready) == IM_STATUS_OK &&
+               im_mutex_destroy(&bar.mu) == IM_STATUS_OK, "destroy bar");
+    CHECK(195, g_im_thread_hooks.alloc_count == g_im_thread_hooks.free_count, "70-worker alloc_count == free_count");
     g_im_thread_hooks = (im_thread_hooks){0};
     uint64_t post_ids[16];
     for (int i = 0; i < 16; i++) {
@@ -587,7 +648,7 @@ static void test_fls_alloc_recovery(void) {
         CHECK(168, ph != NULL, "post-recovery CreateThread");
         CHECK(169, WaitForSingleObject(ph, 0xFFFFFFFFu) == 0u, "post-recovery wait");
         CHECK(170, CloseHandle(ph) != 0, "post-recovery close");
-        CHECK(171, post_ids[i] != 0u && post_ids[i] != c.id1 && post_ids[i] != im_thread_id(),
+        CHECK(171, post_ids[i] != 0u && post_ids[i] != c.id1 && post_ids[i] != oom_c.id1 && post_ids[i] != im_thread_id(),
               "post-recovery native worker got fresh non-reused id");
         for (int j = 0; j < 70; j++) {
             CHECK(172, post_ids[i] != many[j].id1, "post-recovery id distinct from exhausted workers");

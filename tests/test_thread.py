@@ -116,7 +116,7 @@ class ThreadSanitizerHost(unittest.TestCase):
                 "    return (im_status)im_os_cond_signal(&cond->state_);",
                 30,
                 ("cond-broadcast",),
-                True,
+                (31, 66),
             ),
             (
                 "immediate_timeout",
@@ -124,7 +124,7 @@ class ThreadSanitizerHost(unittest.TestCase):
                 "    return IM_ERR_TIMEOUT;\n    uint32_t chunk = im_ns_to_chunk_ms(want);\n    for (;;) {\n        int r = im_cond_wait_once(cond, mutex, self, chunk);",
                 30,
                 ("cond-signal", "timed"),
-                False,
+                None,
             ),
             (
                 "double_once",
@@ -132,7 +132,7 @@ class ThreadSanitizerHost(unittest.TestCase):
                 "    routine(context); routine(context); return IM_STATUS_OK;",
                 30,
                 ("once",),
-                False,
+                None,
             ),
             (
                 "join_leaks_control_block",
@@ -140,7 +140,7 @@ class ThreadSanitizerHost(unittest.TestCase):
                 "    *thread = NULL;\n    (void)t;\n    return IM_STATUS_OK;\n}\n\nim_status im_thread_detach",
                 30,
                 ("posix-cleanup", "control-blocks"),
-                False,
+                None,
             ),
             (
                 "destroy_leaks_mutex",
@@ -148,13 +148,13 @@ class ThreadSanitizerHost(unittest.TestCase):
                 "    mutex->state_ = 0u;",
                 30,
                 ("destroy-reuse",),
-                False,
+                None,
             ),
         ]
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             shutil.copy2(ROOT / "src/thread_hooks.h", tmp / "thread_hooks.h")
-            for name, target, replacement, timeout, expected_steps, allow_timeout in mutations:
+            for name, target, replacement, timeout, expected_steps, expected_rc in mutations:
                 self.assertEqual(src.count(target), 1, f"{name}: target not unique in src/thread.c")
                 c_path = tmp / f"thread_{name}.c"
                 c_path.write_text(src.replace(target, replacement, 1), encoding="utf-8")
@@ -168,12 +168,17 @@ class ThreadSanitizerHost(unittest.TestCase):
                 comp = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
                 self.assertEqual(comp.returncode, 0, f"{name} compile failed: {comp.stderr}")
                 rc, out, _err = run_with_watchdog([str(exe)], timeout=timeout)
-                if not allow_timeout:
-                    self.assertIsNotNone(
-                        rc,
-                        f"planted fault {name} timed out at step {last_step(out)} instead of failing at {expected_steps}",
-                    )
+                self.assertIsNotNone(
+                    rc,
+                    f"planted fault {name} timed out at step {last_step(out)} instead of failing at {expected_steps}",
+                )
                 self.assertNotEqual(rc, 0, f"planted fault {name} unexpectedly passed thread_test.c")
+                if expected_rc is not None:
+                    self.assertIn(
+                        rc,
+                        expected_rc,
+                        f"planted fault {name} exited with {rc}, expected {expected_rc} at {expected_steps}",
+                    )
                 self.assertIn(
                     last_step(out),
                     expected_steps,
