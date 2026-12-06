@@ -74,8 +74,9 @@ class Pin(unittest.TestCase):
             if not boot.home(part).is_dir():
                 self.skipTest(f"needs bootstrapped {part['name']} in {boot.tools_root()}")
 
+        skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
         for folder in ("tools", "cmake", "abi", "include", "src", "ui", "parts", "licenses"):
-            shutil.copytree(ROOT / folder, self.sdk / folder, dirs_exist_ok=True)
+            shutil.copytree(ROOT / folder, self.sdk / folder, ignore=skip, dirs_exist_ok=True)
         for rel in ("toolchain.json", "parts.json"):
             shutil.copy2(ROOT / rel, self.sdk / rel)
         git(self.sdk, "add", "tools", "cmake", "abi", "include", "src", "ui", "parts", "licenses", "toolchain.json", "parts.json")
@@ -608,8 +609,9 @@ class CxxProgramBuild(unittest.TestCase):
 
             # 8) CXX without materialized runtime -> refused; supplying IMPOSSIBLE_LLVM_RUNTIMES -> configures cleanly.
             iso_sdk = td_path / "iso_sdk"
+            skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
             for folder in ("cmake", "abi", "include", "src", "ui", "parts", "tools"):
-                shutil.copytree(ROOT / folder, iso_sdk / folder)
+                shutil.copytree(ROOT / folder, iso_sdk / folder, ignore=skip)
             shutil.copy2(ROOT / "toolchain.json", iso_sdk / "toolchain.json")
             p_rt = td_path / "p_no_rt"
             p_rt.mkdir()
@@ -813,8 +815,9 @@ class CxxProofSample(unittest.TestCase):
             # 4) Negative checkpoint 2: drop -femulated-tls from parts/cxx/runtime_sources.json in a
             #    disposable SDK copy -> verify -femulated-tls absent from sample compile command and build fails on TLS.
             mut_sdk = td_path / "mut_sdk"
+            skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
             for folder in ("cmake", "abi", "include", "src", "ui", "parts", "tools"):
-                shutil.copytree(ROOT / folder, mut_sdk / folder)
+                shutil.copytree(ROOT / folder, mut_sdk / folder, ignore=skip)
             shutil.copy2(ROOT / "toolchain.json", mut_sdk / "toolchain.json")
             shutil.copy2(ROOT / "parts.json", mut_sdk / "parts.json")
             rt_path = mut_sdk / "parts/cxx/runtime_sources.json"

@@ -1208,8 +1208,9 @@ class TiersReader(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
             sdk_copy = td_path / "sdk"
+            skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
             for folder in ("cmake", "abi", "include", "src", "ui", "parts", "tools"):
-                shutil.copytree(ROOT / folder, sdk_copy / folder)
+                shutil.copytree(ROOT / folder, sdk_copy / folder, ignore=skip)
             shutil.copy2(ROOT / "toolchain.json", sdk_copy / "toolchain.json")
             shutil.copy2(ROOT / "parts.json", sdk_copy / "parts.json")
             app_dir = td_path / "app"

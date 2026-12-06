@@ -3378,7 +3378,7 @@ class CxxPart(unittest.TestCase):
 
             # 3) A standalone overlay header under parts/cxx/include/ (not reached from __config_site)
             # that includes <guiddef.h> must be caught by check_cxx_needs's Clang -H allowlist.
-            shutil.copytree(ROOT / "tools", fake / "tools")
+            shutil.copytree(ROOT / "tools", fake / "tools", ignore=shutil.ignore_patterns("__pycache__", "node_modules", "build"))
             if (ROOT / "toolchain.json").is_file():
                 shutil.copy2(ROOT / "toolchain.json", fake / "toolchain.json")
             overlay = fake / "parts/cxx/include/bitset"
@@ -3924,7 +3924,7 @@ class PrivateNameBoundary(unittest.TestCase):
 
             # Invalid windows_sources entry in runtime_sources.json caught by check_cxx_needs.
             (fake / "parts.json").write_text(json.dumps(orig), encoding="utf-8")
-            shutil.copytree(ROOT / "tools", fake / "tools")
+            shutil.copytree(ROOT / "tools", fake / "tools", ignore=shutil.ignore_patterns("__pycache__", "node_modules", "build"))
             shutil.copy2(ROOT / "toolchain.json", fake / "toolchain.json")
             shutil.rmtree(fake / "build/llvm-runtimes")
             rt_spec = fake / "parts/cxx/runtime_sources.json"
@@ -4056,8 +4056,9 @@ class PrivateNameBoundary(unittest.TestCase):
             # 3) Final-link archive check (including unreferenced member) + incremental policy invalidation.
             mini_sdk = work / "mini_sdk"
             mini_sdk.mkdir()
+            skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
             for dname in ("abi", "cmake", "include", "src", "ui", "parts", "tools", "licenses"):
-                shutil.copytree(ROOT / dname, mini_sdk / dname)
+                shutil.copytree(ROOT / dname, mini_sdk / dname, ignore=skip)
             shutil.copy2(ROOT / "parts.json", mini_sdk / "parts.json")
             shutil.copy2(ROOT / "toolchain.json", mini_sdk / "toolchain.json")
             extra_win = mini_sdk / "src" / "extra_win_probe.c"
