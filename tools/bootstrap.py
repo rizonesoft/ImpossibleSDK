@@ -218,14 +218,10 @@ class _DirLock:
             raise ValueError(f"could not open lock {self.lock_path}: {err}") from err
         if os.name == "nt":
             import msvcrt
-            self.handle.seek(0)
-            if self.lock_path.stat().st_size == 0:
-                self.handle.write(b"\0")
-                self.handle.flush()
-                self.handle.seek(0)
             deadline = time.monotonic() + _LOCK_TIMEOUT_S
             while True:
                 try:
+                    self.handle.seek(0)
                     msvcrt.locking(self.handle.fileno(), msvcrt.LK_NBLCK, 1)
                     break
                 except OSError as err:

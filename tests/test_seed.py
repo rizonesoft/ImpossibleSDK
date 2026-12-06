@@ -2347,6 +2347,49 @@ class TestBuildPathToolchain(unittest.TestCase):
                              "single-object build altered or discarded unaffected entries on manifest read failure")
             self.assertEqual(rec_map[obj_rel]["sha256"], hashlib.sha256((out1 / obj_rel).read_bytes()).hexdigest())
 
+    def test_file_lock_waits_without_writing_empty_lock_file(self):
+        # Regression: on Windows, writing a dummy byte to a 0-byte lock file before
+        # locking raised PermissionError (ERROR_LOCK_VIOLATION) in flush() when a
+        # parallel Ninja job already held byte 0 locked.
+        tools_dir = str(ROOT / "tools")
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            cases = [
+                ("link_check", "_FileLock", work / "objects.lock", "LinkCheckError"),
+                ("bootstrap", "_DirLock", work / "boot.lock", "ValueError"),
+            ]
+            for mod_name, cls_name, lock_file, err_name in cases:
+                if os.name == "nt":
+                    import msvcrt
+                    holder = open(lock_file, "a+b")
+                    try:
+                        holder.seek(0)
+                        msvcrt.locking(holder.fileno(), msvcrt.LK_NBLCK, 1)
+                        code = (
+                            f"import sys; sys.path.insert(0, {tools_dir!r}); "
+                            f"import {mod_name}; {mod_name}._LOCK_TIMEOUT_S = 0.2\n"
+                            f"with {mod_name}.{cls_name}({str(lock_file)!r}):\n"
+                            f"    pass\n"
+                        )
+                        rc, o, e = TiersReader._run_kill_tree([sys.executable, "-B", "-c", code], timeout=20)
+                        self.assertNotEqual(rc, 0, f"{mod_name}.{cls_name} acquired held lock")
+                        self.assertNotIn("flush()", o + e, f"{mod_name}.{cls_name} hit flush error:\n{o}{e}")
+                        last_line = (o + e).strip().splitlines()[-1]
+                        self.assertIn(err_name, last_line, f"{mod_name}.{cls_name} unexpected error:\n{o}{e}")
+                        self.assertIn("timed out waiting for lock", last_line)
+                    finally:
+                        holder.seek(0)
+                        msvcrt.locking(holder.fileno(), msvcrt.LK_UNLCK, 1)
+                        holder.close()
+                code_ok = (
+                    f"import sys; sys.path.insert(0, {tools_dir!r}); "
+                    f"import {mod_name}\n"
+                    f"with {mod_name}.{cls_name}({str(lock_file)!r}):\n"
+                    f"    pass\n"
+                )
+                rc, o, e = TiersReader._run_kill_tree([sys.executable, "-B", "-c", code_ok], timeout=20)
+                self.assertEqual(rc, 0, f"{mod_name}.{cls_name} failed after release:\n{o}{e}")
+                self.assertEqual(lock_file.stat().st_size, 0, f"{mod_name}.{cls_name} wrote to lock file")
 
 
 if __name__ == "__main__":

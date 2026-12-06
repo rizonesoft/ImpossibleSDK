@@ -95,14 +95,10 @@ class _FileLock:
         self.handle = open(self.lock_path, "a+b")
         if os.name == "nt":
             import msvcrt
-            self.handle.seek(0)
-            if self.lock_path.stat().st_size == 0:
-                self.handle.write(b"\0")
-                self.handle.flush()
-                self.handle.seek(0)
             deadline = time.monotonic() + _LOCK_TIMEOUT_S
             while True:
                 try:
+                    self.handle.seek(0)
                     msvcrt.locking(self.handle.fileno(), msvcrt.LK_NBLCK, 1)
                     break
                 except OSError as err:
