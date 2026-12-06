@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=4 sources=tools/prove.py,tools/build.py,tools/check_imports.py,tools/header_check.py,tests/test_seed.py,tests/test_ui.py,tools/winvm/live.py reviewed=2026-12-02 -->
+<!-- page: group="Guide" order=4 sources=tools/prove.py,tools/build.py,tools/check_imports.py,tools/header_check.py,tests/test_seed.py,tests/test_ui.py,tools/winvm/live.py reviewed=2026-12-06 -->
 # Testing on Windows
 
 How do you prove a program works? Build it in WSL or on Windows, and let Windows itself run the tests against the same files.
@@ -38,7 +38,7 @@ Today the 16 100-percent button cases and 10 corner-radius probes have a matchin
 
 ## What is a proof?
 
-In WSL, `prove.py` builds the committed work, runs the WSL-only portable, toolchain, shader, and Linux ThreadSanitizer suites (`Portable`, `PortableParts`, `CxxThreading.test_cxx_threading_tsan`, `TestBuildPathToolchain`, and `tests.test_shaders`, which verify the generated private-name import library `generated/libim_win.a`, per-source `-include` scope, `tools/link_check.py` / `objects.json` gating, and deterministic DXBC Shader Model 5.0 shader builds) with full descendant-tree teardown on every exit path (cooperative `SIGTERM`, pre-exec inherited PGID pipe registration, original process-group `SIGKILL`, and `/proc` cleanup), and then ensures Windows' pinned toolchain is bootstrapped and verified (honouring `IMPOSSIBLE_WINDOWS_TOOLS` when set to isolate the Windows tool cache) before Windows' own Python runs the full test suite against those programs on WSL's disk. It refuses uncommitted changes, because a proof is of a commit.
+In WSL, `prove.py` builds the committed work, runs the WSL-only portable, toolchain, shader, and Linux ThreadSanitizer suites (`Portable`, `PortableParts`, `CxxThreading.test_cxx_threading_tsan`, `tests.test_thread.ThreadSanitizerHost`, `TestBuildPathToolchain`, and `tests.test_shaders`, which verify the generated private-name import library `generated/libim_win.a`, per-source `-include` scope, `tools/link_check.py` / `objects.json` gating, and deterministic DXBC Shader Model 5.0 shader builds) with full descendant-tree teardown on every exit path (cooperative `SIGTERM`, pre-exec inherited PGID pipe registration, original process-group `SIGKILL`, and `/proc` cleanup), and then ensures Windows' pinned toolchain is bootstrapped and verified (honouring `IMPOSSIBLE_WINDOWS_TOOLS` when set to isolate the Windows tool cache) before Windows' own Python runs the full test suite against those programs on WSL's disk. It refuses uncommitted changes, because a proof is of a commit.
 
 ```sh
 python3 tools/prove.py .
