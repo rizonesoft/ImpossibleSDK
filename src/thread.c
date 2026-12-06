@@ -376,10 +376,11 @@ static int64_t im_os_now_mono_ns(void) {
 }
 
 static int im_os_tls_create(uint32_t *key, void (*destructor)(void *)) {
+    im_win_dword idx = IM_WIN_FLS_INVALID;
 #ifdef IM_THREADING_TEST_HOOKS
-    if (g_im_thread_hooks.fail_tls_create) return IM_ERR_NO_RESOURCES;
+    if (!g_im_thread_hooks.fail_tls_create)
 #endif
-    im_win_dword idx = FlsAlloc(destructor);
+        idx = FlsAlloc(destructor);
     if (idx == IM_WIN_FLS_INVALID) return IM_ERR_NO_RESOURCES;
     *key = (uint32_t)idx;
     return IM_STATUS_OK;
@@ -417,10 +418,7 @@ static im_win_dword im_win_thread_trampoline(void *raw) {
 
 static int im_os_thread_spawn(uintptr_t *out_h, struct im_thread *t) {
 #ifdef IM_THREADING_TEST_HOOKS
-    if (g_im_thread_hooks.fail_create) {
-        g_im_thread_hooks.fail_create = false;
-        return IM_ERR_NO_RESOURCES;
-    }
+    if (__atomic_exchange_n(&g_im_thread_hooks.fail_create, false, __ATOMIC_ACQ_REL)) return IM_ERR_NO_RESOURCES;
 #endif
     im_win_handle h = CreateThread(NULL, 0, im_win_thread_trampoline, t, 0u, NULL);
     if (!h) return IM_ERR_NO_RESOURCES;
@@ -650,10 +648,7 @@ static void *im_posix_thread_trampoline(void *raw) {
 
 static int im_os_thread_spawn(uintptr_t *out_h, struct im_thread *t) {
 #ifdef IM_THREADING_TEST_HOOKS
-    if (g_im_thread_hooks.fail_create) {
-        g_im_thread_hooks.fail_create = false;
-        return IM_ERR_NO_RESOURCES;
-    }
+    if (__atomic_exchange_n(&g_im_thread_hooks.fail_create, false, __ATOMIC_ACQ_REL)) return IM_ERR_NO_RESOURCES;
 #endif
     im_posix_thread *pt_obj = (im_posix_thread *)im_thr_alloc(sizeof(*pt_obj));
     if (!pt_obj) return IM_ERR_NO_MEMORY;
@@ -728,9 +723,6 @@ static uint32_t im_posix_tls_count = 0u;
 static pthread_mutex_t im_posix_tls_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static int im_os_tls_create(uint32_t *key, void (*destructor)(void *)) {
-#ifdef IM_THREADING_TEST_HOOKS
-    if (g_im_thread_hooks.fail_tls_create) return IM_ERR_NO_RESOURCES;
-#endif
     pthread_mutex_lock(&im_posix_tls_mu);
     uint32_t idx = __atomic_load_n(&im_posix_tls_count, __ATOMIC_RELAXED);
     if (idx >= 1024u) {
@@ -738,7 +730,12 @@ static int im_os_tls_create(uint32_t *key, void (*destructor)(void *)) {
         return IM_ERR_NO_RESOURCES;
     }
     pthread_key_t pk;
-    if (pthread_key_create(&pk, destructor) != 0) {
+    int rc = EAGAIN;
+#ifdef IM_THREADING_TEST_HOOKS
+    if (!g_im_thread_hooks.fail_tls_create)
+#endif
+        rc = pthread_key_create(&pk, destructor);
+    if (rc != 0) {
         pthread_mutex_unlock(&im_posix_tls_mu);
         return IM_ERR_NO_RESOURCES;
     }
@@ -866,10 +863,26 @@ bool __im_mutex_is_owned(const im_mutex *mutex) {
 /* Condition variable                                                         */
 /* -------------------------------------------------------------------------- */
 
+#ifndef _WIN32
+typedef struct im_posix_owner_restore {
+    im_mutex *mutex;
+    uint64_t self;
+} im_posix_owner_restore;
+
+static void im_posix_restore_mutex_owner(void *raw) {
+    im_posix_owner_restore *ctx = (im_posix_owner_restore *)raw;
+    __atomic_store_n(&ctx->mutex->owner_, ctx->self, __ATOMIC_RELAXED);
+}
+#endif
+
 /* One system wait with the mutex's owner cleared for its length. */
 static int im_cond_wait_once(im_cond *cond, im_mutex *mutex, uint64_t self, uint32_t ms) {
     __atomic_store_n(&mutex->owner_, 0ULL, __ATOMIC_RELAXED);
     int r;
+#ifndef _WIN32
+    im_posix_owner_restore restore = {mutex, self};
+    pthread_cleanup_push(im_posix_restore_mutex_owner, &restore);
+#endif
 #ifdef IM_THREADING_TEST_HOOKS
     __atomic_fetch_add(&g_im_thread_hooks.cond_wait_calls, 1, __ATOMIC_RELAXED);
     __atomic_store_n(&g_im_thread_hooks.last_cond_wait_ms, ms, __ATOMIC_RELAXED);
@@ -883,7 +896,11 @@ static int im_cond_wait_once(im_cond *cond, im_mutex *mutex, uint64_t self, uint
 #else
     r = im_os_cond_wait_ms(&cond->state_, &mutex->state_, ms);
 #endif
+#ifndef _WIN32
+    pthread_cleanup_pop(1);
+#else
     __atomic_store_n(&mutex->owner_, self, __ATOMIC_RELAXED);
+#endif
     return r;
 }
 

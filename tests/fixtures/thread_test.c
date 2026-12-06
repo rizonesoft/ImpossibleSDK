@@ -189,6 +189,29 @@ static void foreign_cond_worker(void *ctx) {
     fc->s_timed = im_cond_wait_ms(fc->cv, fc->m, 10u);
 }
 
+#ifndef _WIN32
+typedef struct cancel_cond_ctx {
+    im_mutex *m;
+    im_cond *cv;
+    int waiting;
+} cancel_cond_ctx;
+
+static void cancel_unlock_cleanup(void *raw) {
+    im_mutex *m = (im_mutex *)raw;
+    CHECK(202, im_mutex_unlock(m) == IM_STATUS_OK, "cancelled waiter cleanup unlocks mutex");
+}
+
+static void *cancel_cond_worker(void *raw) {
+    cancel_cond_ctx *cc = (cancel_cond_ctx *)raw;
+    lock_ok(cc->m);
+    pthread_cleanup_push(cancel_unlock_cleanup, cc->m);
+    __atomic_store_n(&cc->waiting, 1, __ATOMIC_RELEASE);
+    for (;;) (void)im_cond_wait(cc->cv, cc->m);
+    pthread_cleanup_pop(0);
+    return NULL;
+}
+#endif
+
 static void test_cond(void) {
     step("cond-signal");
     waiters w = {IM_MUTEX_INIT, IM_COND_INIT, IM_COND_INIT, 0, 0, 0};
@@ -229,6 +252,23 @@ static void test_cond(void) {
           "foreign wait and timed wait refused while another thread holds mutex");
     unlock_ok(&m);
     CHECK(199, im_cond_destroy(&cv) == IM_STATUS_OK && im_mutex_destroy(&m) == IM_STATUS_OK, "destroy foreign cond");
+#ifndef _WIN32
+    {
+        im_mutex cm = IM_MUTEX_INIT;
+        im_cond ccv = IM_COND_INIT;
+        cancel_cond_ctx cc = {&cm, &ccv, 0};
+        pthread_t cpt;
+        CHECK(203, pthread_create(&cpt, NULL, cancel_cond_worker, &cc) == 0, "start cancel cond worker");
+        while (!__atomic_load_n(&cc.waiting, __ATOMIC_ACQUIRE)) im_thread_yield();
+        lock_ok(&cm);
+        unlock_ok(&cm);
+        CHECK(204, pthread_cancel(cpt) == 0, "cancel cond waiter");
+        CHECK(205, pthread_join(cpt, NULL) == 0, "join cancelled cond waiter");
+        CHECK(206, im_mutex_trylock(&cm), "mutex available after cancelled cond wait");
+        unlock_ok(&cm);
+        CHECK(207, im_cond_destroy(&ccv) == IM_STATUS_OK && im_mutex_destroy(&cm) == IM_STATUS_OK, "destroy cancel cond");
+    }
+#endif
     CHECK(34, im_mutex_destroy(&w.m) == IM_STATUS_OK && im_cond_destroy(&w.cv) == IM_STATUS_OK && im_cond_destroy(&w.seen) == IM_STATUS_OK, "destroy w");
     CHECK(35, im_mutex_destroy(&b.m) == IM_STATUS_OK && im_cond_destroy(&b.cv) == IM_STATUS_OK && im_cond_destroy(&b.seen) == IM_STATUS_OK, "destroy b");
 }
@@ -441,6 +481,19 @@ static void test_ownership(void) {
 }
 
 #ifdef IM_THREADING_TEST_HOOKS
+typedef struct one_shot_racer_ctx {
+    int *go;
+    int *flag;
+    im_status st;
+    im_thread *t;
+} one_shot_racer_ctx;
+
+static void one_shot_start_racer(void *raw) {
+    one_shot_racer_ctx *r = (one_shot_racer_ctx *)raw;
+    while (!__atomic_load_n(r->go, __ATOMIC_ACQUIRE)) im_thread_yield();
+    r->st = im_thread_start(&r->t, quick, r->flag);
+}
+
 static void test_ownership_hooks(void) {
     step("start-failures");
     int flag = 0;
@@ -451,6 +504,25 @@ static void test_ownership_hooks(void) {
     CHECK(101, g_im_thread_hooks.alloc_count == g_im_thread_hooks.free_count, "refused thread leaked nothing");
     CHECK(200, im_thread_start(&t, quick, &flag) == IM_STATUS_OK && t != NULL, "second start succeeds without reset");
     join_ok(&t);
+    {
+        int racer_go = 0;
+        int racer_flag = 0;
+        one_shot_racer_ctx r0 = {&racer_go, &racer_flag, IM_ERR_INVALID, NULL};
+        one_shot_racer_ctx r1 = {&racer_go, &racer_flag, IM_ERR_INVALID, NULL};
+        im_thread *h0 = NULL, *h1 = NULL;
+        CHECK(208, im_thread_start(&h0, one_shot_start_racer, &r0) == IM_STATUS_OK, "start racer 0");
+        CHECK(209, im_thread_start(&h1, one_shot_start_racer, &r1) == IM_STATUS_OK, "start racer 1");
+        __atomic_store_n(&g_im_thread_hooks.fail_create, true, __ATOMIC_RELEASE);
+        __atomic_store_n(&racer_go, 1, __ATOMIC_RELEASE);
+        join_ok(&h0);
+        join_ok(&h1);
+        int failed = (r0.st == IM_ERR_NO_RESOURCES) + (r1.st == IM_ERR_NO_RESOURCES);
+        int passed = (r0.st == IM_STATUS_OK) + (r1.st == IM_STATUS_OK);
+        CHECK(210, failed == 1 && passed == 1, "one-shot fail_create failed exactly one concurrent start");
+        if (r0.t) join_ok(&r0.t);
+        if (r1.t) join_ok(&r1.t);
+        CHECK(211, g_im_thread_hooks.alloc_count == g_im_thread_hooks.free_count, "concurrent one-shot leaked nothing");
+    }
     g_im_thread_hooks = (im_thread_hooks){0};
     g_im_thread_hooks.fail_alloc = true;
     CHECK(102, im_thread_start(&t, quick, &flag) == IM_ERR_NO_MEMORY && t == NULL, "no memory");

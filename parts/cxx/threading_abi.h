@@ -26,7 +26,8 @@ typedef struct __im_libcpp_mutex {
     uint64_t __owner;
 } __libcpp_mutex_t;
 
-/* Recursive mutex: base's im_mutex storage plus the owner's thread number and nesting depth. */
+/* Recursive mutex: base's im_mutex storage plus nesting depth (__owner reserved for ABI layout compatibility;
+   ownership checks read the embedded mutex via __im_mutex_is_owned). */
 typedef struct __im_libcpp_recursive_mutex {
     __libcpp_mutex_t __m;
     uint64_t __owner;
@@ -43,7 +44,7 @@ typedef struct __im_libcpp_exec_once {
     uintptr_t __state;
 } __libcpp_exec_once_flag;
 
-/* Scalar process-unique thread identifier (base's im_thread_id, never reused). */
+/* Scalar thread identifier (base's im_thread_id: unique for SDK-started threads and when FLS is available). */
 typedef uint64_t __libcpp_thread_id;
 
 /* Opaque thread handle (base's struct im_thread pointer cast to uintptr_t, 0 when empty). */

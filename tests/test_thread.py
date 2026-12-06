@@ -288,9 +288,10 @@ class WindowsBuild(unittest.TestCase):
                 imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
                                      capture_output=True, text=True, timeout=60, check=False)
                 self.assertEqual(imp.returncode, 0, f"{lang}: {imp.stdout}{imp.stderr}")
-                if can_run_windows_programs():
-                    rc, out, err = run_with_watchdog([str(exe)])
-                    self.assertEqual(rc, 0, f"{lang} runtime failed: {out}{err}")
+                if not can_run_windows_programs():
+                    self.skipTest("Windows execution requires a Windows or WSL host")
+                rc, out, err = run_with_watchdog([str(exe)])
+                self.assertEqual(rc, 0, f"{lang} runtime failed: {out}{err}")
 
     def test_fixture_runs_on_windows(self):
         sdk_a, win_a, private_h = self._archives()
@@ -311,7 +312,7 @@ class WindowsBuild(unittest.TestCase):
                 link = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)
                 self.assertEqual(link.returncode, 0, f"{name}: {link.stderr}")
                 if not can_run_windows_programs():
-                    continue
+                    self.skipTest("Windows execution requires a Windows or WSL host")
                 rc, out, err = run_with_watchdog([str(exe)])
                 self.assertIsNotNone(rc, f"{name} stalled at step {last_step(out)}")
                 self.assertEqual(rc, 0, f"{name} step {last_step(out)}\n{out[-2000:]}\n{err[-2000:]}")

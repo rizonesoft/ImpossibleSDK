@@ -106,9 +106,11 @@ im_status im_thread_join(im_thread **thread);
 im_status im_thread_detach(im_thread **thread);
 
 /* The calling thread's non-zero 64-bit number: unique in the process and never reused for SDK-started threads
-   and all threads while FLS is available. Under Tier 0 FLS exhaustion on Windows, host-created threads use a
-   static 256-slot fallback table (beyond 256 slots a caller's ID can change on FLS recovery, and a host thread
-   that exits during exhaustion can be matched if Windows later reuses both its native TID and stack base). */
+   and all threads while FLS is available (on Windows Tier 0, identity and TLS slots are backed by FLS, so a
+   host that switches Windows fibers on one OS thread observes per-fiber FLS state). Under Tier 0 FLS exhaustion
+   on Windows, up to 256 host-created threads use a static fallback table keyed by native TID and stack base (an
+   exited host thread's slot can match a later host thread reusing both); beyond 256 slots, an overflow caller
+   gets a high-bit native TID that can change on FLS recovery or match another overflow caller reusing that TID. */
 uint64_t im_thread_id(void);
 
 /* The number of the thread a handle names, as im_thread_id gives it inside that thread, or 0 for NULL. */
@@ -120,7 +122,8 @@ void im_thread_yield(void);
 /* Sleeps for at least `milliseconds` of monotonic time. */
 void im_thread_sleep_ms(uint32_t milliseconds);
 
-/* Makes a process-lifetime thread-local key (create once and reuse; returns IM_ERR_NO_RESOURCES when exhausted).
+/* Makes a process-lifetime thread-local key (create once and reuse; returns IM_ERR_NO_RESOURCES when exhausted;
+   on Windows Tier 0, slots are backed by FLS so fiber switching on one OS thread uses per-fiber FLS state).
    `destructor`, when not NULL, runs with a thread's non-NULL value when that thread ends. */
 im_status im_tls_create(im_tls_key *key, void (*destructor)(IM_CONTEXT void *value));
 
