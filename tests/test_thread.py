@@ -91,12 +91,12 @@ class ThreadSanitizerHost(unittest.TestCase):
         src = (ROOT / "src/thread.c").read_text(encoding="utf-8")
         target = ("    __atomic_store_n(&mutex->owner_, 0ULL, __ATOMIC_RELAXED);\n"
                   "    im_os_unlock(&mutex->state_);\n"
-                  "    return IM_OK;")
+                  "    return IM_STATUS_OK;")
         self.assertEqual(src.count(target), 1)
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             # Keep im_os_unlock referenced so -Werror does not stop the build before the fixture runs.
-            (tmp / "thread.c").write_text(src.replace(target, "    if (0) im_os_unlock(&mutex->state_);\n    return IM_OK;", 1),
+            (tmp / "thread.c").write_text(src.replace(target, "    if (0) im_os_unlock(&mutex->state_);\n    return IM_STATUS_OK;", 1),
                                           encoding="utf-8")
             shutil.copy2(ROOT / "src/thread_hooks.h", tmp / "thread_hooks.h")
             exe = tmp / "thread_mut"

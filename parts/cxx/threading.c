@@ -35,7 +35,7 @@
 /* base's results as the errno values libc++ expects. */
 static int im_errno(im_status s) {
     switch (s) {
-    case IM_OK: return 0;
+    case IM_STATUS_OK: return 0;
     case IM_ERR_NO_MEMORY: return IM_ENOMEM;
     case IM_ERR_NO_RESOURCES: return IM_EAGAIN;
     case IM_ERR_TIMEOUT: return IM_ETIMEDOUT;
@@ -191,7 +191,7 @@ int __libcpp_condvar_timedwait(__libcpp_condvar_t *cv, __libcpp_mutex_t *m, __li
         }
 
         im_status r = im_cond_wait_ms(&cv->__c, &m->__m, chunk_ms);
-        if (r == IM_OK) return 0;
+        if (r == IM_STATUS_OK) return 0;
         if (r != IM_ERR_TIMEOUT) return im_errno(r);
     }
 }
@@ -251,7 +251,7 @@ int __libcpp_thread_create(__libcpp_thread_t *t, void *(*func)(void *), void *ar
     start->arg = arg;
     im_thread *thread = NULL;
     im_status s = im_thread_start(&thread, im_cxx_thread_entry, start);
-    if (s != IM_OK) {
+    if (s != IM_STATUS_OK) {
         im_free(start);
         return im_errno(s);
     }
@@ -272,7 +272,7 @@ int __libcpp_thread_join(__libcpp_thread_t *t) {
     if (!t || *t == 0u) return IM_EINVAL;
     im_thread *thread = (im_thread *)*t;
     im_status s = im_thread_join(&thread);
-    if (s == IM_OK) *t = 0u;
+    if (s == IM_STATUS_OK) *t = 0u;
     return s == IM_ERR_NO_RESOURCES ? IM_EINVAL : im_errno(s);
 }
 
@@ -280,7 +280,7 @@ int __libcpp_thread_detach(__libcpp_thread_t *t) {
     if (!t || *t == 0u) return IM_EINVAL;
     im_thread *thread = (im_thread *)*t;
     im_status s = im_thread_detach(&thread);
-    if (s == IM_OK) *t = 0u;
+    if (s == IM_STATUS_OK) *t = 0u;
     return s == IM_ERR_NO_RESOURCES ? IM_EINVAL : im_errno(s);
 }
 

@@ -2,6 +2,7 @@
 #include <impossible/base.h>
 #include <impossible/file.h>
 #include <impossible/text.h>
+#include <impossible/thread.h>
 #include <impossible/win_host.h>
 #include <impossible/window.h>
 #include "bmp.h"

@@ -210,13 +210,13 @@ static uint64_t im_os_current_unique_id(void) {
     return id;
 }
 
-static int im_os_lock(uintptr_t *slot) { AcquireSRWLockExclusive(slot); return IM_OK; }
+static int im_os_lock(uintptr_t *slot) { AcquireSRWLockExclusive(slot); return IM_STATUS_OK; }
 static bool im_os_trylock(uintptr_t *slot) { return TryAcquireSRWLockExclusive(slot) != 0; }
 static void im_os_unlock(uintptr_t *slot) { ReleaseSRWLockExclusive(slot); }
 static void im_os_mutex_destroy(uintptr_t *slot) { *slot = 0u; }
 
-static int im_os_cond_signal(uintptr_t *cv) { WakeConditionVariable(cv); return IM_OK; }
-static int im_os_cond_broadcast(uintptr_t *cv) { WakeAllConditionVariable(cv); return IM_OK; }
+static int im_os_cond_signal(uintptr_t *cv) { WakeConditionVariable(cv); return IM_STATUS_OK; }
+static int im_os_cond_broadcast(uintptr_t *cv) { WakeAllConditionVariable(cv); return IM_STATUS_OK; }
 static void im_os_cond_destroy(uintptr_t *cv) { *cv = 0u; }
 
 static int im_os_cond_wait_ms(uintptr_t *cv, uintptr_t *lock, uint32_t ms) {
@@ -240,7 +240,7 @@ static im_win_bool im_win_once_trampoline(uintptr_t *once, void *param, void **c
 
 static int im_os_once(uintptr_t *flag, void (*routine)(void *), void *context) {
     im_once_call call = {routine, context};
-    return InitOnceExecuteOnce(flag, im_win_once_trampoline, &call, NULL) != 0 ? IM_OK : IM_ERR_NO_RESOURCES;
+    return InitOnceExecuteOnce(flag, im_win_once_trampoline, &call, NULL) != 0 ? IM_STATUS_OK : IM_ERR_NO_RESOURCES;
 }
 
 static int im_os_thread_wait(uintptr_t h, uint32_t ms) {
@@ -286,7 +286,7 @@ static int im_os_tls_create(uint32_t *key, void (*destructor)(void *)) {
     im_win_dword idx = FlsAlloc(destructor);
     if (idx == IM_WIN_FLS_INVALID) return IM_ERR_NO_RESOURCES;
     *key = (uint32_t)idx;
-    return IM_OK;
+    return IM_STATUS_OK;
 }
 
 static void *im_os_tls_get(uint32_t key) { return FlsGetValue((im_win_dword)key); }
@@ -300,7 +300,7 @@ static int im_os_tls_set(uint32_t key, void *val) {
             return IM_ERR_NO_MEMORY;
         }
     }
-    return FlsSetValue((im_win_dword)key, val) != 0 ? IM_OK : IM_ERR_INVALID;
+    return FlsSetValue((im_win_dword)key, val) != 0 ? IM_STATUS_OK : IM_ERR_INVALID;
 }
 
 static im_win_dword im_win_thread_trampoline(void *raw) {
@@ -326,7 +326,7 @@ static int im_os_thread_spawn(uintptr_t *out_h, struct im_thread *t) {
     im_win_handle h = CreateThread(NULL, 0, im_win_thread_trampoline, t, 0u, NULL);
     if (!h) return IM_ERR_NO_RESOURCES;
     *out_h = (uintptr_t)h;
-    return IM_OK;
+    return IM_STATUS_OK;
 }
 
 #else
@@ -396,7 +396,7 @@ static pthread_cond_t *im_posix_cond(uintptr_t *slot) {
 static int im_os_lock(uintptr_t *slot) {
     pthread_mutex_t *pm = im_posix_mutex(slot);
     if (!pm) return IM_ERR_NO_MEMORY;
-    return pthread_mutex_lock(pm) == 0 ? IM_OK : IM_ERR_INVALID;
+    return pthread_mutex_lock(pm) == 0 ? IM_STATUS_OK : IM_ERR_INVALID;
 }
 
 static bool im_os_trylock(uintptr_t *slot) {
@@ -421,13 +421,13 @@ static void im_os_mutex_destroy(uintptr_t *slot) {
 static int im_os_cond_signal(uintptr_t *cv) {
     pthread_cond_t *pc = im_posix_cond(cv);
     if (!pc) return IM_ERR_NO_MEMORY;
-    return pthread_cond_signal(pc) == 0 ? IM_OK : IM_ERR_INVALID;
+    return pthread_cond_signal(pc) == 0 ? IM_STATUS_OK : IM_ERR_INVALID;
 }
 
 static int im_os_cond_broadcast(uintptr_t *cv) {
     pthread_cond_t *pc = im_posix_cond(cv);
     if (!pc) return IM_ERR_NO_MEMORY;
-    return pthread_cond_broadcast(pc) == 0 ? IM_OK : IM_ERR_INVALID;
+    return pthread_cond_broadcast(pc) == 0 ? IM_STATUS_OK : IM_ERR_INVALID;
 }
 
 static void im_os_cond_destroy(uintptr_t *cv) {
@@ -474,13 +474,13 @@ static pthread_mutex_t im_posix_once_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t im_posix_once_cv = PTHREAD_COND_INITIALIZER;
 
 static int im_os_once(uintptr_t *flag, void (*routine)(void *), void *context) {
-    if (__atomic_load_n(flag, __ATOMIC_ACQUIRE) == 2u) return IM_OK;
+    if (__atomic_load_n(flag, __ATOMIC_ACQUIRE) == 2u) return IM_STATUS_OK;
     pthread_mutex_lock(&im_posix_once_mu);
     for (;;) {
         uintptr_t st = __atomic_load_n(flag, __ATOMIC_RELAXED);
         if (st == 2u) {
             pthread_mutex_unlock(&im_posix_once_mu);
-            return IM_OK;
+            return IM_STATUS_OK;
         }
         if (st == 0u) {
             __atomic_store_n(flag, 1u, __ATOMIC_RELAXED);
@@ -490,7 +490,7 @@ static int im_os_once(uintptr_t *flag, void (*routine)(void *), void *context) {
             __atomic_store_n(flag, 2u, __ATOMIC_RELEASE);
             pthread_cond_broadcast(&im_posix_once_cv);
             pthread_mutex_unlock(&im_posix_once_mu);
-            return IM_OK;
+            return IM_STATUS_OK;
         }
         pthread_cond_wait(&im_posix_once_cv, &im_posix_once_mu);
     }
@@ -543,7 +543,7 @@ static int im_os_thread_spawn(uintptr_t *out_h, struct im_thread *t) {
         return IM_ERR_NO_RESOURCES;
     }
     *out_h = (uintptr_t)pt_obj;
-    return IM_OK;
+    return IM_STATUS_OK;
 }
 
 static int im_os_thread_wait(uintptr_t h, uint32_t ms) {
@@ -615,7 +615,7 @@ static int im_os_tls_create(uint32_t *key, void (*destructor)(void *)) {
     __atomic_store_n(&im_posix_tls_count, idx + 1u, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&im_posix_tls_mu);
     *key = idx;
-    return IM_OK;
+    return IM_STATUS_OK;
 }
 
 static void *im_os_tls_get(uint32_t key) {
@@ -625,7 +625,7 @@ static void *im_os_tls_get(uint32_t key) {
 
 static int im_os_tls_set(uint32_t key, void *val) {
     if (key >= __atomic_load_n(&im_posix_tls_count, __ATOMIC_ACQUIRE)) return IM_ERR_INVALID;
-    return pthread_setspecific(im_posix_tls_keys[key], val) == 0 ? IM_OK : IM_ERR_INVALID;
+    return pthread_setspecific(im_posix_tls_keys[key], val) == 0 ? IM_STATUS_OK : IM_ERR_INVALID;
 }
 
 #endif /* _WIN32 */
@@ -664,9 +664,9 @@ static uint32_t im_ns_to_chunk_ms(uint64_t rem_ns) {
 im_status im_mutex_lock(im_mutex *mutex) {
     if (!mutex) return IM_ERR_INVALID;
     int err = im_os_lock(&mutex->state_);
-    if (err != IM_OK) return (im_status)err;
+    if (err != IM_STATUS_OK) return (im_status)err;
     __atomic_store_n(&mutex->owner_, im_os_current_unique_id(), __ATOMIC_RELAXED);
-    return IM_OK;
+    return IM_STATUS_OK;
 }
 
 bool im_mutex_trylock(im_mutex *mutex) {
@@ -683,7 +683,7 @@ im_status im_mutex_unlock(im_mutex *mutex) {
     }
     __atomic_store_n(&mutex->owner_, 0ULL, __ATOMIC_RELAXED);
     im_os_unlock(&mutex->state_);
-    return IM_OK;
+    return IM_STATUS_OK;
 }
 
 im_status im_mutex_destroy(im_mutex *mutex) {
@@ -692,7 +692,7 @@ im_status im_mutex_destroy(im_mutex *mutex) {
         return IM_ERR_BUSY;
     }
     im_os_mutex_destroy(&mutex->state_);
-    return IM_OK;
+    return IM_STATUS_OK;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -741,10 +741,12 @@ im_status im_cond_wait_ms(im_cond *cond, im_mutex *mutex, uint32_t milliseconds)
     }
 #endif
     if (milliseconds == IM_WAIT_FOREVER) {
-        return im_cond_wait_once(cond, mutex, self, IM_OS_INFINITE) == IM_WAIT_OK ? IM_OK : IM_ERR_INVALID;
+        return im_cond_wait_once(cond, mutex, self, IM_OS_INFINITE) == IM_WAIT_OK ? IM_STATUS_OK : IM_ERR_INVALID;
     }
     if (milliseconds == 0u) {
-        return im_cond_wait_once(cond, mutex, self, 0u) == IM_WAIT_OK ? IM_OK : IM_ERR_TIMEOUT;
+        int r = im_cond_wait_once(cond, mutex, self, 0u);
+        if (r == IM_WAIT_OK) return IM_STATUS_OK;
+        return r == IM_WAIT_TIMEOUT ? IM_ERR_TIMEOUT : IM_ERR_INVALID;
     }
     /* The system may end a timed wait a little early; wait again for what remains so a timeout result always
        means at least `milliseconds` of monotonic time has passed. */
@@ -753,7 +755,7 @@ im_status im_cond_wait_ms(im_cond *cond, im_mutex *mutex, uint32_t milliseconds)
     uint32_t chunk = milliseconds;
     for (;;) {
         int r = im_cond_wait_once(cond, mutex, self, chunk);
-        if (r == IM_WAIT_OK) return IM_OK;
+        if (r == IM_WAIT_OK) return IM_STATUS_OK;
         if (r != IM_WAIT_TIMEOUT) return IM_ERR_INVALID;
         int64_t now = im_clock_monotonic_ns();
         uint64_t elapsed = now > start ? (uint64_t)(now - start) : 0ULL;
@@ -775,7 +777,7 @@ im_status im_cond_broadcast(im_cond *cond) {
 im_status im_cond_destroy(im_cond *cond) {
     if (!cond) return IM_ERR_INVALID;
     im_os_cond_destroy(&cond->state_);
-    return IM_OK;
+    return IM_STATUS_OK;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -806,13 +808,13 @@ im_status im_thread_start(im_thread **thread, void (*routine)(void *context), vo
 
     uintptr_t h = 0u;
     int err = im_os_thread_spawn(&h, t);
-    if (err != IM_OK) {
+    if (err != IM_STATUS_OK) {
         im_thr_free(t);
         return (im_status)err;
     }
     t->os_handle = h;
     *thread = t;
-    return IM_OK;
+    return IM_STATUS_OK;
 }
 
 im_status im_thread_join(im_thread **thread) {
@@ -838,7 +840,7 @@ im_status im_thread_join(im_thread **thread) {
     }
     *thread = NULL;
     im_thread_release(t);
-    return IM_OK;
+    return IM_STATUS_OK;
 }
 
 im_status im_thread_detach(im_thread **thread) {
@@ -849,7 +851,7 @@ im_status im_thread_detach(im_thread **thread) {
     }
     *thread = NULL;
     im_thread_release(t);
-    return IM_OK;
+    return IM_STATUS_OK;
 }
 
 uint64_t im_thread_id(void) {
