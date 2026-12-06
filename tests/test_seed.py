@@ -2139,7 +2139,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                 ("rsp_prebuilt", f'target_link_options(bad-app PRIVATE "@{rsp_file.as_posix()}")', "prebuilt.lib", "not recorded"),
                 ("dash_l", 'target_link_options(bad-app PRIVATE "-lkernel32")', "-lkernel32", "external library flag"),
                 ("split_dash_l", 'target_link_options(bad-app PRIVATE "-l" "kernel32")', "-l kernel32", "external library flag"),
-                ("dash_L", f'target_link_options(bad-app PRIVATE "-L{work.as_posix()}")', "-L", "external library flag"),
+                ("dash_upper_L", f'target_link_options(bad-app PRIVATE "-L{work.as_posix()}")', "-L", "external library flag"),
                 ("clang_config", f'target_link_options(bad-app PRIVATE "--config={cfg_file.as_posix()}")', "--config=", "unsupported link option"),
                 ("unknown_fno", 'target_link_options(bad-app PRIVATE "-fno-sdk-review-unknown")', "-fno-sdk-review-unknown", "unsupported link option"),
                 ("linker_script", f'target_link_options(bad-app PRIVATE "-Wl,-T,{cfg_file.as_posix()}")', "-T", "unsupported linker option"),

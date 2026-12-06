@@ -4627,7 +4627,8 @@ class ExportedHeaderCheck(unittest.TestCase):
             self.assertFalse((tmp / "app_out" / "build.ninja").exists(), "CMake ran for app despite SDK header_check failure")
 
             # 5. Directory exports discover directly includable .inl and .inc headers.
-            inl_repo = tmp / "inl_repo"
+            # Resolved like the paths exported_headers returns: a Windows temp folder can be an 8.3 short name.
+            inl_repo = (tmp / "inl_repo").resolve()
             (inl_repo / "include/impossible").mkdir(parents=True)
             shutil.copy2(ROOT / "include/impossible/base.h", inl_repo / "include/impossible/base.h")
             (inl_repo / "parts/inlpart/public").mkdir(parents=True)
