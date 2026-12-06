@@ -48,7 +48,7 @@ title: "TODO-01 -- Windows Services"
 | 14 | §14 | Program settings | D03 T01 §5 | [ ] |
 | 15 | §15 | Starting programs and opening links | D01 T01 §8 | [ ] |
 | 16 | §16 | Pictures on the clipboard and in drags | §2, §6, §7, D02 T01 §3, D02 T01 §5, D06 T01 §10 | [ ] |
-| 17 | §17 | Threads and locks for C programs | -- | [ ] |
+| 17 | §17 | Threads and locks for C programs | -- | [x] |
 | 18 | §18 | Durable document saving | D06 T01 §3 | [ ] |
 | 19 | §19 | Services sample program | §18 | [ ] |
 
@@ -463,11 +463,14 @@ A C program, and a toolkit such as Isotone's `isotone::core::Tasks`, needs threa
 - [x] Test destroy and reuse in `tests/fixtures/thread_test.c`: a mutex and condition variable created, used, destroyed and used again from their initialisers, and `im_tls_create` destructors running at thread exit. Done when: a destroy that leaves lazily allocated memory fails the allocation count. Cheaper substitute: never destroying.
 - [x] Run the fixture on Windows in `tests/test_thread.py`, and natively on Linux under ThreadSanitizer, registered in the Linux pass of `tools/prove.py`. Done when: the thread checker reports nothing, the test asserts it ran instrumented, and the mutation runs stop their whole process group at a watchdog and report which step stalled. Cheaper substitute: one run on Windows.
 - [x] Document the header on the site's API reference through `tools/site/build.py`. Done when: every function in `include/impossible/thread.h` is listed with its comment and `python3 tools/site/build.py --check` passes. Cheaper substitute: header comments only.
-- [ ] Commit: `base: threads and locks for C programs`
+- [x] Commit: `base: threads and locks for C programs`
 
 **Corrected 2026-12-05 (build):** libc++ headers now include `<impossible/thread.h>`, so the hand-run libc++ compiles in `tools/check_parts.py` and `tests/test_parts.py` add `include/`, and the C++ public-interface check accepts base's own headers under `include/impossible/`. The adapter's test hooks moved into base's `im_cond_wait_ms` and `im_thread_sleep_ms`, so `parts/cxx/threading.c` includes nothing from `src/`. **Corrected 2026-12-06 (build):** `include/impossible/file.h` already defines enumerator `IM_OK` in `im_result`, so `im_status` in `include/impossible/thread.h` names its zero value `IM_STATUS_OK` so both headers compile together in C and C++. **Corrected 2026-12-06 (replan):** operator approved scoping host-thread FLS-exhaustion fallback in `im_thread_id` to Tier 0 limits (no new Tier 0 imports in `abi/tiers.json`) and keeping mutex ownership independent of FLS (`docs/reviews/07-windows/D07-T01-s17-chain1.md`), with outstanding replan work to switch libc++ `recursive_mutex` to `__im_mutex_is_owned()`, document both Tier 0 fallback limits in `include/impossible/thread.h`, make `fail_create` one-shot, add `fail_tls_create`, check foreign `im_cond_wait` and `wall_ns` accuracy, and require specific `FAIL: <msg>` diagnostics for every planted fault in `tests/test_thread.py`.
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 (with execution records for both Windows `WindowsBuild` and Linux `ThreadSanitizerHost` on the candidate), `python3 tools/check_parts.py` passes, and `tests/test_thread.py` fails with the expected `FAIL:` diagnostic when `im_mutex_unlock` does nothing or any planted fault runs.
+
+> **Verified:** 2026-12-06 | §17 | 684743863f2d816ca3f1a8f02ad46a2001200591
+> **Review:** `docs/reviews/d07-t01-s17.json`
 
 ## 18. Durable document saving
 
