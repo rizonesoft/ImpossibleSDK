@@ -1,8 +1,7 @@
 /* Shared C/C++ ABI declarations for libc++ external threading (D09 T01 §4, moved onto base by D07 T01 §17).
    Included by parts/cxx/threading.c (C23) and inside _LIBCPP_BEGIN_NAMESPACE_STD by parts/cxx/__external_threading
-   (C++23), which includes <impossible/thread.h> first so its types stay global. Zero Windows headers: every
-   primitive is base's public im_* interface. All member and parameter names use implementation-reserved
-   identifiers so consumer macros cannot break libc++ headers. */
+   (C++23). Includes no SDK C header so consumer macros (such as #define context 1) cannot break libc++ headers.
+   All member and parameter names use implementation-reserved identifiers. */
 #pragma once
 
 #if !defined(__cplusplus) || !defined(_LIBCPP_BEGIN_NAMESPACE_STD)
@@ -11,31 +10,38 @@
 #endif
 #include <stddef.h>
 #include <stdint.h>
-#include <impossible/thread.h>
+#endif
+
+/* Marks an untyped context pointer passed back to its caller; expands to nothing in C and C++. */
+#ifndef IM_CONTEXT
+#define IM_CONTEXT
 #endif
 
 /* Absolute wall-clock timestamp used by timed condition-variable waits. */
 typedef struct timespec __libcpp_timespec_t;
 
-/* Non-recursive mutex: base's im_mutex, which records its owner. */
+/* Non-recursive mutex: layout matches base's im_mutex (checked by _Static_assert in threading.c). */
 typedef struct __im_libcpp_mutex {
-    im_mutex __m;
+    uintptr_t __state;
+    uint64_t __owner;
 } __libcpp_mutex_t;
 
-/* Recursive mutex: base's im_mutex plus the owner's thread number and nesting depth. */
+/* Recursive mutex: base's im_mutex storage plus the owner's thread number and nesting depth. */
 typedef struct __im_libcpp_recursive_mutex {
-    im_mutex __m;
+    __libcpp_mutex_t __m;
     uint64_t __owner;
     uint32_t __depth;
 } __libcpp_recursive_mutex_t;
 
-/* Condition variable: base's im_cond. */
+/* Condition variable: layout matches base's im_cond (checked by _Static_assert in threading.c). */
 typedef struct __im_libcpp_condvar {
-    im_cond __c;
+    uintptr_t __state;
 } __libcpp_condvar_t;
 
-/* One-time initialisation flag: base's im_once. */
-typedef im_once __libcpp_exec_once_flag;
+/* One-time initialisation flag: layout matches base's im_once (checked by _Static_assert in threading.c). */
+typedef struct __im_libcpp_exec_once {
+    uintptr_t __state;
+} __libcpp_exec_once_flag;
 
 /* Scalar process-unique thread identifier (base's im_thread_id, never reused). */
 typedef uint64_t __libcpp_thread_id;

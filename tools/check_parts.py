@@ -1301,7 +1301,7 @@ def base_thread_symbols(header_path):
     if not header_path.is_file():
         raise PartsError(f"missing {header_path}")
     names = set(re.findall(r"\b(im_[a-z0-9_]+)\s*\(", re.sub(r"/\*.*?\*/", "", header_path.read_text(encoding="utf-8"), flags=re.S)))
-    return names | {"__im_set_emutls_exit_hook"}
+    return names | {"__im_set_emutls_exit_hook", "__im_mutex_is_owned"}
 
 
 def parse_cxx_needs(needs_path):

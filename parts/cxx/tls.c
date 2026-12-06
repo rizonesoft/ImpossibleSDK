@@ -32,7 +32,7 @@ typedef struct im_emutls_array {
 void *__dso_handle = (void *)&__dso_handle;
 
 static __libcpp_mutex_t g_emutls_mu;
-static __libcpp_exec_once_flag g_emutls_once = IM_ONCE_INIT;
+static __libcpp_exec_once_flag g_emutls_once = {0u};
 static __libcpp_tls_key g_emutls_key = 0;
 static uintptr_t g_emutls_next_idx = 0;
 static bool g_emutls_key_ready = false;

@@ -21,9 +21,11 @@
 #define IM_WAIT_OK      0
 #define IM_WAIT_TIMEOUT 1
 #define IM_WAIT_ERROR   2
+#define IM_WAIT_NOMEM   3
 
-/* The longest finite system wait, in milliseconds (one below the system's infinite value). */
-#define IM_MS_CHUNK_MAX 0xFFFFFFFEu
+/* The longest finite system wait step, in milliseconds (strictly below UINT32_MAX - 1 so the largest
+   finite timeout splits into multiple finite steps and never approaches the system's infinite value). */
+#define IM_MS_CHUNK_MAX 0x7FFFFFFFu
 #define IM_OS_INFINITE  0xFFFFFFFFu
 
 #ifdef IM_THREADING_TEST_HOOKS
@@ -127,6 +129,46 @@ static uintptr_t g_im_tid_fls_once = 0;
 static im_win_dword g_im_tid_fls_key = IM_WIN_FLS_INVALID;
 static uintptr_t g_im_fallback_srw = 0;
 static struct im_thread *g_im_fallback_head = NULL;
+static uint32_t g_im_fls_failed_tids[64];
+static size_t g_im_fls_failed_count = 0u;
+
+static void im_win_fls_failed_add(uint32_t native_tid) {
+    AcquireSRWLockExclusive(&g_im_fallback_srw);
+    for (size_t i = 0; i < g_im_fls_failed_count; i++) {
+        if (g_im_fls_failed_tids[i] == native_tid) {
+            ReleaseSRWLockExclusive(&g_im_fallback_srw);
+            return;
+        }
+    }
+    if (g_im_fls_failed_count < 64u) {
+        g_im_fls_failed_tids[g_im_fls_failed_count++] = native_tid;
+    }
+    ReleaseSRWLockExclusive(&g_im_fallback_srw);
+}
+
+static bool im_win_fls_failed_has(uint32_t native_tid) {
+    bool found = false;
+    AcquireSRWLockExclusive(&g_im_fallback_srw);
+    for (size_t i = 0; i < g_im_fls_failed_count; i++) {
+        if (g_im_fls_failed_tids[i] == native_tid) {
+            found = true;
+            break;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_im_fallback_srw);
+    return found;
+}
+
+static void im_win_fls_failed_remove(uint32_t native_tid) {
+    AcquireSRWLockExclusive(&g_im_fallback_srw);
+    for (size_t i = 0; i < g_im_fls_failed_count; i++) {
+        if (g_im_fls_failed_tids[i] == native_tid) {
+            g_im_fls_failed_tids[i] = g_im_fls_failed_tids[--g_im_fls_failed_count];
+            break;
+        }
+    }
+    ReleaseSRWLockExclusive(&g_im_fallback_srw);
+}
 
 static im_win_bool im_win_init_tid_fls(uintptr_t *once, void *param, void **ctx) {
     (void)once; (void)param; (void)ctx;
@@ -202,10 +244,25 @@ static uint64_t im_os_current_unique_id(void) {
             (void)im_os_set_self_unique_id(id);
             return id;
         }
-        /* A thread the SDK did not start (the main thread, or a system thread) is named by its system thread
-           id with bit 63 set: unique among live threads, disjoint from started threads' numbers (bit 63 clear),
-           and independent of fiber-local storage. */
-        return (uint64_t)GetCurrentThreadId() | (1ULL << 63);
+        /* If this non-SDK thread already fell back to native_tid | bit63 under an earlier transient FLS failure,
+           keep returning that same id so lock/unlock ownership stays stable, and cache it in FLS once FLS works. */
+        uint32_t native_tid = (uint32_t)GetCurrentThreadId();
+        uint64_t fb_id = (uint64_t)native_tid | (1ULL << 63);
+        if (im_win_fls_failed_has(native_tid)) {
+            if (im_os_set_self_unique_id(fb_id)) {
+                im_win_fls_failed_remove(native_tid);
+            }
+            return fb_id;
+        }
+        /* A thread the SDK did not start (the main thread, or a native Windows worker) gets a fresh
+           process-unique number stored in its FLS slot so native thread-id reuse never aliases a public id.
+           Only if FLS storage itself fails for lack of memory do we fall back to the native id with bit 63 set. */
+        uint64_t fresh = __atomic_fetch_add(&g_im_next_unique_tid, 1ULL, __ATOMIC_RELAXED);
+        if (im_os_set_self_unique_id(fresh)) {
+            return fresh;
+        }
+        im_win_fls_failed_add(native_tid);
+        return fb_id;
     }
     return id;
 }
@@ -453,7 +510,7 @@ static int64_t im_os_now_mono_ns(void) {
 static int im_os_cond_wait_ms(uintptr_t *cv, uintptr_t *lock, uint32_t ms) {
     pthread_cond_t *pc = im_posix_cond(cv);
     pthread_mutex_t *pm = im_posix_mutex(lock);
-    if (!pc || !pm) return IM_WAIT_ERROR;
+    if (!pc || !pm) return IM_WAIT_NOMEM;
     if (ms == IM_OS_INFINITE) {
         return pthread_cond_wait(pc, pm) == 0 ? IM_WAIT_OK : IM_WAIT_ERROR;
     }
@@ -473,6 +530,19 @@ static int im_os_cond_wait_ms(uintptr_t *cv, uintptr_t *lock, uint32_t ms) {
 static pthread_mutex_t im_posix_once_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t im_posix_once_cv = PTHREAD_COND_INITIALIZER;
 
+static void im_posix_once_unlock_mu(void *arg) {
+    (void)arg;
+    pthread_mutex_unlock(&im_posix_once_mu);
+}
+
+static void im_posix_once_cancel_init(void *arg) {
+    uintptr_t *flag = (uintptr_t *)arg;
+    pthread_mutex_lock(&im_posix_once_mu);
+    __atomic_store_n(flag, 0u, __ATOMIC_RELEASE);
+    pthread_cond_broadcast(&im_posix_once_cv);
+    pthread_mutex_unlock(&im_posix_once_mu);
+}
+
 static int im_os_once(uintptr_t *flag, void (*routine)(void *), void *context) {
     if (__atomic_load_n(flag, __ATOMIC_ACQUIRE) == 2u) return IM_STATUS_OK;
     pthread_mutex_lock(&im_posix_once_mu);
@@ -485,14 +555,18 @@ static int im_os_once(uintptr_t *flag, void (*routine)(void *), void *context) {
         if (st == 0u) {
             __atomic_store_n(flag, 1u, __ATOMIC_RELAXED);
             pthread_mutex_unlock(&im_posix_once_mu);
+            pthread_cleanup_push(im_posix_once_cancel_init, flag);
             routine(context);
+            pthread_cleanup_pop(0);
             pthread_mutex_lock(&im_posix_once_mu);
             __atomic_store_n(flag, 2u, __ATOMIC_RELEASE);
             pthread_cond_broadcast(&im_posix_once_cv);
             pthread_mutex_unlock(&im_posix_once_mu);
             return IM_STATUS_OK;
         }
+        pthread_cleanup_push(im_posix_once_unlock_mu, NULL);
         pthread_cond_wait(&im_posix_once_cv, &im_posix_once_mu);
+        pthread_cleanup_pop(0);
     }
 }
 
@@ -505,13 +579,9 @@ typedef struct im_posix_thread {
     struct im_thread *t;
 } im_posix_thread;
 
-static void *im_posix_thread_trampoline(void *raw) {
+static void im_posix_thread_cleanup(void *raw) {
     im_posix_thread *pt_obj = (im_posix_thread *)raw;
-    struct im_thread *t = pt_obj->t;
-    im_os_set_self_unique_id(t->unique_id);
-    im_thread_run_body(t);
-    im_thread_release(t);
-
+    im_thread_release(pt_obj->t);
     pthread_mutex_lock(&pt_obj->mu);
     pt_obj->done = true;
     bool should_free = pt_obj->detached;
@@ -520,6 +590,15 @@ static void *im_posix_thread_trampoline(void *raw) {
         pthread_mutex_destroy(&pt_obj->mu);
         im_thr_free(pt_obj);
     }
+}
+
+static void *im_posix_thread_trampoline(void *raw) {
+    im_posix_thread *pt_obj = (im_posix_thread *)raw;
+    struct im_thread *t = pt_obj->t;
+    im_os_set_self_unique_id(t->unique_id);
+    pthread_cleanup_push(im_posix_thread_cleanup, pt_obj);
+    im_thread_run_body(t);
+    pthread_cleanup_pop(1);
     return NULL;
 }
 
@@ -695,6 +774,13 @@ im_status im_mutex_destroy(im_mutex *mutex) {
     return IM_STATUS_OK;
 }
 
+/* True when the calling thread currently holds mutex (used by parts/cxx/threading.c for expired timedwaits
+   without touching im_mutex's private fields). */
+bool __im_mutex_is_owned(const im_mutex *mutex) {
+    if (!mutex) return false;
+    return __atomic_load_n(&mutex->owner_, __ATOMIC_RELAXED) == im_os_current_unique_id();
+}
+
 /* -------------------------------------------------------------------------- */
 /* Condition variable                                                         */
 /* -------------------------------------------------------------------------- */
@@ -741,21 +827,25 @@ im_status im_cond_wait_ms(im_cond *cond, im_mutex *mutex, uint32_t milliseconds)
     }
 #endif
     if (milliseconds == IM_WAIT_FOREVER) {
-        return im_cond_wait_once(cond, mutex, self, IM_OS_INFINITE) == IM_WAIT_OK ? IM_STATUS_OK : IM_ERR_INVALID;
+        int r = im_cond_wait_once(cond, mutex, self, IM_OS_INFINITE);
+        if (r == IM_WAIT_OK) return IM_STATUS_OK;
+        return r == IM_WAIT_NOMEM ? IM_ERR_NO_MEMORY : IM_ERR_INVALID;
     }
     if (milliseconds == 0u) {
         int r = im_cond_wait_once(cond, mutex, self, 0u);
         if (r == IM_WAIT_OK) return IM_STATUS_OK;
-        return r == IM_WAIT_TIMEOUT ? IM_ERR_TIMEOUT : IM_ERR_INVALID;
+        if (r == IM_WAIT_TIMEOUT) return IM_ERR_TIMEOUT;
+        return r == IM_WAIT_NOMEM ? IM_ERR_NO_MEMORY : IM_ERR_INVALID;
     }
     /* The system may end a timed wait a little early; wait again for what remains so a timeout result always
        means at least `milliseconds` of monotonic time has passed. */
     int64_t start = im_clock_monotonic_ns();
     uint64_t want = (uint64_t)milliseconds * 1000000ULL;
-    uint32_t chunk = milliseconds;
+    uint32_t chunk = im_ns_to_chunk_ms(want);
     for (;;) {
         int r = im_cond_wait_once(cond, mutex, self, chunk);
         if (r == IM_WAIT_OK) return IM_STATUS_OK;
+        if (r == IM_WAIT_NOMEM) return IM_ERR_NO_MEMORY;
         if (r != IM_WAIT_TIMEOUT) return IM_ERR_INVALID;
         int64_t now = im_clock_monotonic_ns();
         uint64_t elapsed = now > start ? (uint64_t)(now - start) : 0ULL;

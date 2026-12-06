@@ -249,8 +249,8 @@ static void test_recursive_mutex(void) {
 /* -------------------------------------------------------------------------- */
 /* 4. Direct __libcpp_execute_once across 8 threads                           */
 /* -------------------------------------------------------------------------- */
-static __libcpp_exec_once_flag g_once_flag = IM_ONCE_INIT;
-static __libcpp_exec_once_flag g_once_inner_flag = IM_ONCE_INIT;
+static __libcpp_exec_once_flag g_once_flag = {0u};
+static __libcpp_exec_once_flag g_once_inner_flag = {0u};
 static int g_once_calls = 0;
 static int g_once_inner_calls = 0;
 static int g_once_value = 0;

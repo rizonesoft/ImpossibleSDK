@@ -7,7 +7,6 @@
 #include <time.h>
 #include <__chrono/duration.h>
 #include <__config>
-#include <impossible/thread.h>
 
 _LIBCPP_BEGIN_NAMESPACE_STD
 

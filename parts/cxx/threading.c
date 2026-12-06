@@ -32,6 +32,19 @@
 /* The longest finite wait base takes in one call, in milliseconds. */
 #define IM_MS_CHUNK_MAX 0xFFFFFFFEULL
 
+_Static_assert(sizeof(__libcpp_mutex_t) == sizeof(im_mutex), "mutex storage size");
+_Static_assert(_Alignof(__libcpp_mutex_t) == _Alignof(im_mutex), "mutex storage align");
+_Static_assert(sizeof(__libcpp_condvar_t) == sizeof(im_cond), "condvar storage size");
+_Static_assert(_Alignof(__libcpp_condvar_t) == _Alignof(im_cond), "condvar storage align");
+_Static_assert(sizeof(__libcpp_exec_once_flag) == sizeof(im_once), "once storage size");
+_Static_assert(_Alignof(__libcpp_exec_once_flag) == _Alignof(im_once), "once storage align");
+
+static inline im_mutex *im_as_mutex(__libcpp_mutex_t *m) { return (im_mutex *)(void *)m; }
+static inline im_cond *im_as_cond(__libcpp_condvar_t *cv) { return (im_cond *)(void *)cv; }
+static inline im_once *im_as_once(__libcpp_exec_once_flag *flag) { return (im_once *)(void *)flag; }
+
+extern bool __im_mutex_is_owned(const im_mutex *mutex);
+
 /* base's results as the errno values libc++ expects. */
 static int im_errno(im_status s) {
     switch (s) {
@@ -62,27 +75,27 @@ static uint32_t im_ns_to_chunk_ms(uint64_t rem_ns) {
 
 int __libcpp_mutex_lock(__libcpp_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    return im_errno(im_mutex_lock(&m->__m));
+    return im_errno(im_mutex_lock(im_as_mutex(m)));
 }
 
 bool __libcpp_mutex_trylock(__libcpp_mutex_t *m) {
     if (!m) return false;
-    return im_mutex_trylock(&m->__m);
+    return im_mutex_trylock(im_as_mutex(m));
 }
 
 int __libcpp_mutex_unlock(__libcpp_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    return im_errno(im_mutex_unlock(&m->__m));
+    return im_errno(im_mutex_unlock(im_as_mutex(m)));
 }
 
 int __libcpp_mutex_destroy(__libcpp_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    return im_errno(im_mutex_destroy(&m->__m));
+    return im_errno(im_mutex_destroy(im_as_mutex(m)));
 }
 
 int __libcpp_recursive_mutex_init(__libcpp_recursive_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    m->__m = (im_mutex)IM_MUTEX_INIT;
+    *im_as_mutex(&m->__m) = (im_mutex)IM_MUTEX_INIT;
     __atomic_store_n(&m->__owner, 0ULL, __ATOMIC_RELAXED);
     m->__depth = 0u;
     return 0;
@@ -96,7 +109,7 @@ int __libcpp_recursive_mutex_lock(__libcpp_recursive_mutex_t *m) {
         m->__depth++;
         return 0;
     }
-    int err = im_errno(im_mutex_lock(&m->__m));
+    int err = im_errno(im_mutex_lock(im_as_mutex(&m->__m)));
     if (err != 0) return err;
     __atomic_store_n(&m->__owner, self, __ATOMIC_RELAXED);
     m->__depth = 1u;
@@ -111,7 +124,7 @@ bool __libcpp_recursive_mutex_trylock(__libcpp_recursive_mutex_t *m) {
         m->__depth++;
         return true;
     }
-    if (!im_mutex_trylock(&m->__m)) return false;
+    if (!im_mutex_trylock(im_as_mutex(&m->__m))) return false;
     __atomic_store_n(&m->__owner, self, __ATOMIC_RELAXED);
     m->__depth = 1u;
     return true;
@@ -128,7 +141,7 @@ int __libcpp_recursive_mutex_unlock(__libcpp_recursive_mutex_t *m) {
     }
     m->__depth = 0u;
     __atomic_store_n(&m->__owner, 0ULL, __ATOMIC_RELAXED);
-    return im_errno(im_mutex_unlock(&m->__m));
+    return im_errno(im_mutex_unlock(im_as_mutex(&m->__m)));
 }
 
 int __libcpp_recursive_mutex_destroy(__libcpp_recursive_mutex_t *m) {
@@ -136,7 +149,7 @@ int __libcpp_recursive_mutex_destroy(__libcpp_recursive_mutex_t *m) {
     if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) != 0ULL) {
         return IM_EBUSY;
     }
-    return im_errno(im_mutex_destroy(&m->__m));
+    return im_errno(im_mutex_destroy(im_as_mutex(&m->__m)));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -145,17 +158,17 @@ int __libcpp_recursive_mutex_destroy(__libcpp_recursive_mutex_t *m) {
 
 int __libcpp_condvar_signal(__libcpp_condvar_t *cv) {
     if (!cv) return IM_EINVAL;
-    return im_errno(im_cond_signal(&cv->__c));
+    return im_errno(im_cond_signal(im_as_cond(cv)));
 }
 
 int __libcpp_condvar_broadcast(__libcpp_condvar_t *cv) {
     if (!cv) return IM_EINVAL;
-    return im_errno(im_cond_broadcast(&cv->__c));
+    return im_errno(im_cond_broadcast(im_as_cond(cv)));
 }
 
 int __libcpp_condvar_wait(__libcpp_condvar_t *cv, __libcpp_mutex_t *m) {
     if (!cv || !m) return IM_EINVAL;
-    return im_errno(im_cond_wait(&cv->__c, &m->__m));
+    return im_errno(im_cond_wait(im_as_cond(cv), im_as_mutex(m)));
 }
 
 /* libc++ gives an absolute wall-clock deadline: wait in finite steps and read the wall clock again after each,
@@ -163,7 +176,7 @@ int __libcpp_condvar_wait(__libcpp_condvar_t *cv, __libcpp_mutex_t *m) {
 int __libcpp_condvar_timedwait(__libcpp_condvar_t *cv, __libcpp_mutex_t *m, __libcpp_timespec_t *ts) {
     if (!cv || !m || !ts) return IM_EINVAL;
     if (ts->tv_nsec < 0 || ts->tv_nsec >= 1000000000L) return IM_EINVAL;
-    if (__atomic_load_n(&m->__m.owner_, __ATOMIC_RELAXED) != im_thread_id()) {
+    if (!__im_mutex_is_owned(im_as_mutex(m))) {
         return IM_EPERM;
     }
     for (;;) {
@@ -190,7 +203,7 @@ int __libcpp_condvar_timedwait(__libcpp_condvar_t *cv, __libcpp_mutex_t *m, __li
             chunk_ms = im_ns_to_chunk_ms(sec_diff * 1000000000ULL + (uint64_t)nsec_diff);
         }
 
-        im_status r = im_cond_wait_ms(&cv->__c, &m->__m, chunk_ms);
+        im_status r = im_cond_wait_ms(im_as_cond(cv), im_as_mutex(m), chunk_ms);
         if (r == IM_STATUS_OK) return 0;
         if (r != IM_ERR_TIMEOUT) return im_errno(r);
     }
@@ -198,7 +211,7 @@ int __libcpp_condvar_timedwait(__libcpp_condvar_t *cv, __libcpp_mutex_t *m, __li
 
 int __libcpp_condvar_destroy(__libcpp_condvar_t *cv) {
     if (!cv) return IM_EINVAL;
-    return im_errno(im_cond_destroy(&cv->__c));
+    return im_errno(im_cond_destroy(im_as_cond(cv)));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -212,7 +225,7 @@ static void im_cxx_once_call(void *context) {
 
 int __libcpp_execute_once(__libcpp_exec_once_flag *flag, void (*init_routine)(void)) {
     if (!flag || !init_routine) return IM_EINVAL;
-    return im_errno(im_once_run(flag, im_cxx_once_call, (void *)init_routine));
+    return im_errno(im_once_run(im_as_once(flag), im_cxx_once_call, (void *)init_routine));
 }
 
 /* -------------------------------------------------------------------------- */

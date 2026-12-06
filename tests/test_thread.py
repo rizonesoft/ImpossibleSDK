@@ -121,15 +121,17 @@ class WindowsBuild(unittest.TestCase):
     def test_c_and_cxx_programs_link_against_base_alone_at_tier_0(self):
         """Every function, called from C23 and from C++23, links against ImpossibleSDK without src/thread.c."""
         sdk_a, win_a, _ = self._archives()
-        calls = []
-        for fn in public_functions():
-            calls.append(f"    (void)&{fn};")
+        fns = public_functions()
+        self.assertGreaterEqual(len(fns), 20, "the header parse found too few functions")
+        entries = ",\n".join(f"    (void *)(uintptr_t)&{fn}" for fn in fns)
         body = ("#include <impossible/thread.h>\n"
-                "static volatile int sink;\n"
-                "int im_main(void) {\n" + "\n".join(calls) + "\n"
+                "static volatile uintptr_t sink;\n"
+                "static void * const volatile fn_table[] = {\n" + entries + "\n};\n"
+                "int im_main(void) {\n"
+                "    uintptr_t acc = 0;\n"
+                "    for (size_t i = 0; i < sizeof(fn_table) / sizeof(fn_table[0]); i++) acc ^= (uintptr_t)fn_table[i];\n"
                 "    im_mutex m = IM_MUTEX_INIT; (void)im_mutex_lock(&m); (void)im_mutex_unlock(&m);\n"
-                "    sink = (int)im_thread_id();\n    return 0;\n}\n")
-        self.assertGreaterEqual(len(calls), 20, "the header parse found too few functions")
+                "    sink = acc ^ (uintptr_t)im_thread_id();\n    return sink == 0 ? 1 : 0;\n}\n")
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             for lang, compiler, std, name in (("c", "clang", "-std=c23", "every.c"),
@@ -149,6 +151,9 @@ class WindowsBuild(unittest.TestCase):
                 imp = subprocess.run([sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "0"],
                                      capture_output=True, text=True, timeout=60, check=False)
                 self.assertEqual(imp.returncode, 0, f"{lang}: {imp.stdout}{imp.stderr}")
+                if can_run_windows_programs():
+                    rc, out, err = run_with_watchdog([str(exe)])
+                    self.assertEqual(rc, 0, f"{lang} runtime failed: {out}{err}")
 
     def test_fixture_runs_on_windows(self):
         sdk_a, win_a, private_h = self._archives()

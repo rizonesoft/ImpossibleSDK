@@ -18,12 +18,16 @@ im_thread_hooks g_im_thread_hooks;
 __declspec(dllimport) void ExitProcess(unsigned int code);
 __declspec(dllimport) int GetProcessHandleCount(void *process, unsigned long *count);
 __declspec(dllimport) void *GetCurrentProcess(void);
+__declspec(dllimport) void *CreateThread(void *sec, size_t stack, unsigned long (*fn)(void *), void *param, unsigned long flags, unsigned long *tid);
+__declspec(dllimport) unsigned long WaitForSingleObject(void *h, unsigned long ms);
+__declspec(dllimport) int CloseHandle(void *h);
 static void test_exit(int code) { ExitProcess((unsigned int)code); }
 static long handle_count(void) {
     unsigned long n = 0;
     return GetProcessHandleCount(GetCurrentProcess(), &n) ? (long)n : -1;
 }
 #else
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 void *im_alloc(size_t bytes) { return calloc(1, bytes); }
@@ -239,8 +243,8 @@ static void test_timed(void) {
 
     early e = {IM_MUTEX_INIT, IM_COND_INIT, 0};
     im_thread *t = NULL;
-    CHECK(44, im_thread_start(&t, early_signaller, &e) == IM_STATUS_OK, "start signaller");
     lock_ok(&e.m);
+    CHECK(44, im_thread_start(&t, early_signaller, &e) == IM_STATUS_OK, "start signaller");
     s = IM_STATUS_OK;
     while (!e.ready && s == IM_STATUS_OK) s = im_cond_wait_ms(&e.cv, &e.m, 60000u);
     CHECK(45, s == IM_STATUS_OK && e.ready, "an early signal ends a long wait with IM_STATUS_OK");
@@ -268,10 +272,18 @@ static void test_timed_hooks(void) {
     lock_ok(&m);
     im_status s = im_cond_wait_ms(&cv, &m, UINT32_MAX - 1u);
     CHECK(49, s == IM_ERR_TIMEOUT, "longest finite wait ends");
-    CHECK(50, g_im_thread_hooks.cond_wait_calls >= 1, "longest finite wait used system waits");
+    CHECK(50, g_im_thread_hooks.cond_wait_calls >= 2, "longest finite wait split into multiple steps");
     CHECK(51, g_im_thread_hooks.last_cond_wait_ms != UINT32_MAX, "no system wait was made infinite");
     CHECK(52, g_im_thread_hooks.fake_mono_ns - 1000000000LL >= (int64_t)(UINT32_MAX - 1u) * 1000000LL, "waited the whole span");
+#ifndef _WIN32
+    im_cond cv_oom = IM_COND_INIT;
+    g_im_thread_hooks = (im_thread_hooks){0};
+    g_im_thread_hooks.fail_alloc = true;
+    CHECK(53, im_cond_wait_ms(&cv_oom, &m, 10u) == IM_ERR_NO_MEMORY, "cond wait reports OOM on lazy alloc failure");
+    g_im_thread_hooks = (im_thread_hooks){0};
+#endif
     unlock_ok(&m);
+    CHECK(54, im_cond_destroy(&cv) == IM_STATUS_OK && im_mutex_destroy(&m) == IM_STATUS_OK, "destroy timed-hooks");
     g_im_thread_hooks = (im_thread_hooks){0};
 }
 #endif
@@ -383,7 +395,12 @@ static void test_ownership(void) {
         join_ok(&t);
     }
     long after = handle_count();
-    CHECK(86, before < 0 || after <= before, "1,000 start and join cycles left no handle");
+#ifdef _WIN32
+    CHECK(86, before >= 0 && after >= 0 && after <= before, "1,000 start and join cycles left no handle");
+#else
+    (void)before;
+    (void)after;
+#endif
 }
 
 #ifdef IM_THREADING_TEST_HOOKS
@@ -464,6 +481,98 @@ static void test_tls(void) {
     CHECK(126, im_tls_get(g_key) == NULL, "main thread value untouched");
 }
 
+#ifdef _WIN32
+static unsigned long native_tid_worker(void *ctx) {
+    uint64_t *out = (uint64_t *)ctx;
+    *out = im_thread_id();
+    return 0u;
+}
+
+static void test_native_thread_ids_never_reused(void) {
+    step("native-tid-unique");
+    uint64_t ids[32];
+    for (int i = 0; i < 32; i++) {
+        ids[i] = 0u;
+        void *h = CreateThread(NULL, 0, native_tid_worker, &ids[i], 0u, NULL);
+        CHECK(131, h != NULL, "native CreateThread");
+        CHECK(132, WaitForSingleObject(h, 0xFFFFFFFFu) == 0u, "native thread join");
+        CHECK(133, CloseHandle(h) != 0, "native thread close");
+        CHECK(134, ids[i] != 0u && ids[i] != im_thread_id(), "native worker got non-zero distinct id");
+        for (int j = 0; j < i; j++) {
+            CHECK(135, ids[i] != ids[j], "native worker id was never reused");
+        }
+    }
+}
+#else
+static void posix_exit_worker(void *ctx) {
+    (void)ctx;
+    pthread_exit(NULL);
+}
+
+static im_mutex g_cancel_mu = IM_MUTEX_INIT;
+static im_cond g_cancel_cv = IM_COND_INIT;
+static int g_cancel_in_init = 0;
+static int g_cancel_release_init = 0;
+static im_once g_cancel_once = IM_ONCE_INIT;
+
+static void blocking_once_init(void *ctx) {
+    (void)ctx;
+    lock_ok(&g_cancel_mu);
+    g_cancel_in_init = 1;
+    CHECK(140, im_cond_broadcast(&g_cancel_cv) == IM_STATUS_OK, "signal init entered");
+    while (!g_cancel_release_init) CHECK(141, im_cond_wait(&g_cancel_cv, &g_cancel_mu) == IM_STATUS_OK, "wait release");
+    unlock_ok(&g_cancel_mu);
+}
+
+static void *cancel_waiter_main(void *ctx) {
+    (void)ctx;
+    (void)im_once_run(&g_cancel_once, blocking_once_init, NULL);
+    return NULL;
+}
+
+static void noop_once_init(void *ctx) {
+    *(int *)ctx = 1;
+}
+
+static void test_posix_cleanup_and_cancel(void) {
+    step("posix-cleanup");
+#ifdef IM_THREADING_TEST_HOOKS
+    g_im_thread_hooks = (im_thread_hooks){0};
+#endif
+    im_thread *t = NULL;
+    CHECK(142, im_thread_start(&t, posix_exit_worker, NULL) == IM_STATUS_OK, "start pthread_exit worker");
+    join_ok(&t);
+#ifdef IM_THREADING_TEST_HOOKS
+    CHECK(143, g_im_thread_hooks.alloc_count == g_im_thread_hooks.free_count, "pthread_exit worker leaked nothing");
+    g_im_thread_hooks = (im_thread_hooks){0};
+#endif
+
+    /* Exercise real waiter cancellation while another thread holds g_cancel_once in state 1. */
+    g_cancel_in_init = 0;
+    g_cancel_release_init = 0;
+    g_cancel_once = (im_once)IM_ONCE_INIT;
+    pthread_t p_init, p_waiter;
+    CHECK(147, pthread_create(&p_init, NULL, cancel_waiter_main, NULL) == 0, "create once init thread");
+    lock_ok(&g_cancel_mu);
+    while (!g_cancel_in_init) CHECK(148, im_cond_wait(&g_cancel_cv, &g_cancel_mu) == IM_STATUS_OK, "wait once state 1");
+    unlock_ok(&g_cancel_mu);
+    CHECK(149, pthread_create(&p_waiter, NULL, cancel_waiter_main, NULL) == 0, "create once waiter");
+    im_thread_sleep_ms(10u);
+    CHECK(150, pthread_cancel(p_waiter) == 0, "cancel waiting once caller");
+    CHECK(151, pthread_join(p_waiter, NULL) == 0, "join cancelled waiter");
+    /* A fresh im_once_run must not deadlock on im_posix_once_mu after waiter cancellation. */
+    im_once fresh = IM_ONCE_INIT;
+    int ran = 0;
+    CHECK(152, im_once_run(&fresh, noop_once_init, &ran) == IM_STATUS_OK && ran == 1, "fresh once after cancel");
+    lock_ok(&g_cancel_mu);
+    g_cancel_release_init = 1;
+    CHECK(153, im_cond_broadcast(&g_cancel_cv) == IM_STATUS_OK, "release once init");
+    unlock_ok(&g_cancel_mu);
+    CHECK(154, pthread_join(p_init, NULL) == 0, "join once init");
+    CHECK(155, im_cond_destroy(&g_cancel_cv) == IM_STATUS_OK && im_mutex_destroy(&g_cancel_mu) == IM_STATUS_OK, "destroy cancel sync");
+}
+#endif
+
 static int run_all(void) {
     CHECK(130, im_thread_id() != 0u && im_thread_id() == im_thread_id(), "main thread number");
     test_mutex();
@@ -472,6 +581,11 @@ static int run_all(void) {
     test_once();
     test_ownership();
     test_tls();
+#ifdef _WIN32
+    test_native_thread_ids_never_reused();
+#else
+    test_posix_cleanup_and_cancel();
+#endif
 #ifdef IM_THREADING_TEST_HOOKS
     test_timed_hooks();
     test_ownership_hooks();

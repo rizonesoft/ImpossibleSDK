@@ -74,9 +74,9 @@ im_status im_mutex_destroy(im_mutex *mutex);
    check the condition in a loop. */
 im_status im_cond_wait(im_cond *cond, im_mutex *mutex);
 
-/* As im_cond_wait, for at most `milliseconds` of monotonic time: 0 does not sleep, IM_WAIT_FOREVER never times
-   out, and any other value waits at least that long. Returns IM_ERR_TIMEOUT when the time passes first.
-   The mutex is held again on every return. */
+/* As im_cond_wait, with a monotonic timeout of `milliseconds`: 0 polls without sleeping, IM_WAIT_FOREVER never
+   times out, and any finite non-zero value waits at least `milliseconds` before returning IM_ERR_TIMEOUT. Returns
+   IM_STATUS_OK if woken sooner; the mutex is held again on every return. */
 im_status im_cond_wait_ms(im_cond *cond, im_mutex *mutex, uint32_t milliseconds);
 
 /* Wakes one thread waiting on the condition, if any. */

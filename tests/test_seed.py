@@ -1951,7 +1951,10 @@ class TestBuildPathToolchain(unittest.TestCase):
                         flags_lines = [ln for ln in lines[1:] if ln.strip().startswith("FLAGS =")]
                         flags_str = " ".join(flags_lines)
                         has_inc = bool(re.search(r"-include\s+\S*im_private\.h", flags_str))
-                        matched = next((w for w in win_expected if first.endswith(w) or f"/{w}" in first), None)
+                        matched = next(
+                            (w for w in win_expected if re.search(rf"(?:^|/){re.escape(w)}(?:\.obj|\s|$)", first)),
+                            None,
+                        )
                         if has_inc:
                             self.assertIsNotNone(matched, f"non-Windows-layer source received -include im_private.h: {first}")
                             seen_with_inc.add(matched)
