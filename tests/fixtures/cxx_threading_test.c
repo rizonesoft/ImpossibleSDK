@@ -535,6 +535,39 @@ static unsigned long __stdcall raw_fls_main_like_worker(void *p) {
     c->id_same = __libcpp_thread_id_equal(id1, id2) ? 1 : 0;
     return 0u;
 }
+
+typedef struct {
+    __libcpp_recursive_mutex_t rmu;
+    __libcpp_mutex_t gate;
+    __libcpp_condvar_t cv;
+    int stage;
+    int foreign_trylock_ok;
+    int foreign_unlock_rc;
+    int owner_ok;
+} rec_fls_ctx;
+
+static unsigned long __stdcall rec_fls_foreign_worker(void *p) {
+    rec_fls_ctx *c = (rec_fls_ctx *)p;
+    c->foreign_trylock_ok = __libcpp_recursive_mutex_trylock(&c->rmu) ? 1 : 0;
+    c->foreign_unlock_rc = __libcpp_recursive_mutex_unlock(&c->rmu);
+    return 0u;
+}
+
+static unsigned long __stdcall rec_fls_owner_worker(void *p) {
+    rec_fls_ctx *c = (rec_fls_ctx *)p;
+    int rc1 = __libcpp_recursive_mutex_lock(&c->rmu);
+    __atomic_store_n(&g_im_thread_hooks.fail_fls_alloc, false, __ATOMIC_RELEASE);
+    int rc2 = __libcpp_recursive_mutex_lock(&c->rmu);
+    void *fh = CreateThread(NULL, 0, rec_fls_foreign_worker, c, 0, NULL);
+    if (fh) {
+        WaitForSingleObject(fh, 0xFFFFFFFFu);
+        CloseHandle(fh);
+    }
+    int u1 = __libcpp_recursive_mutex_unlock(&c->rmu);
+    int u2 = __libcpp_recursive_mutex_unlock(&c->rmu);
+    c->owner_ok = (rc1 == 0 && rc2 == 0 && u1 == 0 && u2 == 0) ? 1 : 0;
+    return 0u;
+}
 #endif
 
 static void fls_fb_dtor(void *val) {
@@ -684,6 +717,22 @@ static void test_injected_contracts(void) {
         if (rctx.lock_rc != 0 || rctx.unlock_rc != 0 || rctx.id_same != 1) {
             fail_at(144, "non-worker thread ID unstable or mutex unlock failed under FlsSetValue failure");
         }
+    }
+    /* 7. Recursive mutex ownership across FLS allocation exhaustion and recovery. */
+    {
+        rec_fls_ctx rfc = {0};
+        if (__libcpp_recursive_mutex_init(&rfc.rmu) != 0) fail_at(145, "rec fls init");
+        g_im_thread_hooks = (im_thread_hooks){0};
+        __atomic_store_n(&g_im_thread_hooks.fail_fls_alloc, true, __ATOMIC_RELEASE);
+        void *oh = CreateThread(NULL, 0, rec_fls_owner_worker, &rfc, 0, NULL);
+        if (!oh) fail_at(146, "rec fls CreateThread failed");
+        if (WaitForSingleObject(oh, 0xFFFFFFFFu) != 0u) fail_at(147, "rec fls wait failed");
+        CloseHandle(oh);
+        g_im_thread_hooks = (im_thread_hooks){0};
+        if (rfc.owner_ok != 1 || rfc.foreign_trylock_ok != 0 || rfc.foreign_unlock_rc != TEST_EPERM) {
+            fail_at(148, "recursive mutex ownership broke across FLS alloc recovery");
+        }
+        if (__libcpp_recursive_mutex_destroy(&rfc.rmu) != 0) fail_at(149, "rec fls destroy");
     }
 #endif
     g_im_thread_hooks = (im_thread_hooks){0};

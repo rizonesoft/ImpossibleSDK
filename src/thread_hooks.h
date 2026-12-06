@@ -10,9 +10,10 @@ struct im_thread;
 
 typedef struct im_thread_hooks {
     bool fail_alloc;          /* im_thread_start: the control block allocation fails (IM_ERR_NO_MEMORY). */
-    bool fail_create;         /* im_thread_start: the system refuses the thread (IM_ERR_NO_RESOURCES). */
+    bool fail_create;         /* im_thread_start: one-shot system thread refusal (IM_ERR_NO_RESOURCES). */
     bool fail_wait;           /* im_thread_join: the system wait fails. */
     bool fail_close;          /* im_thread_join and im_thread_detach: the system close fails. */
+    bool fail_tls_create;     /* im_tls_create: simulates TLS key exhaustion (IM_ERR_NO_RESOURCES). */
     bool fail_fls_set;        /* Every worker identity store fails. */
     bool fail_fls_set_once;   /* The next worker identity store fails. */
     bool fail_fls_alloc;      /* Simulates FLS key allocation failure (im_os_ensure_tid_fls returns false). */

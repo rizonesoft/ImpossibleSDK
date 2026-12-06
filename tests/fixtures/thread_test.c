@@ -111,6 +111,8 @@ static void test_mutex(void) {
     CHECK(1, im_mutex_trylock(&m), "trylock on a free mutex");
     CHECK(2, !im_mutex_trylock(&m), "trylock on a held mutex is not recursive");
     unlock_ok(&m);
+    CHECK(196, im_mutex_trylock(&m), "trylock succeeds after unlock");
+    unlock_ok(&m);
 
     /* Contention from another thread, and a foreign unlock. */
     holder h = {&m, IM_MUTEX_INIT, IM_COND_INIT, 0};
@@ -174,6 +176,19 @@ static bool wait_count(waiters *w, int *count, int want) {
     return true;
 }
 
+typedef struct foreign_cond_ctx {
+    im_mutex *m;
+    im_cond *cv;
+    im_status s_wait;
+    im_status s_timed;
+} foreign_cond_ctx;
+
+static void foreign_cond_worker(void *ctx) {
+    foreign_cond_ctx *fc = (foreign_cond_ctx *)ctx;
+    fc->s_wait = im_cond_wait(fc->cv, fc->m);
+    fc->s_timed = im_cond_wait_ms(fc->cv, fc->m, 10u);
+}
+
 static void test_cond(void) {
     step("cond-signal");
     waiters w = {IM_MUTEX_INIT, IM_COND_INIT, IM_COND_INIT, 0, 0, 0};
@@ -205,6 +220,15 @@ static void test_cond(void) {
     im_cond cv = IM_COND_INIT;
     CHECK(32, im_cond_wait(&cv, &m) == IM_ERR_NOT_OWNER, "wait without the mutex refused");
     CHECK(33, im_cond_wait_ms(&cv, &m, 10u) == IM_ERR_NOT_OWNER, "timed wait without the mutex refused");
+    lock_ok(&m);
+    foreign_cond_ctx fc = {&m, &cv, IM_STATUS_OK, IM_STATUS_OK};
+    im_thread *ft = NULL;
+    CHECK(197, im_thread_start(&ft, foreign_cond_worker, &fc) == IM_STATUS_OK, "start foreign cond worker");
+    join_ok(&ft);
+    CHECK(198, fc.s_wait == IM_ERR_NOT_OWNER && fc.s_timed == IM_ERR_NOT_OWNER,
+          "foreign wait and timed wait refused while another thread holds mutex");
+    unlock_ok(&m);
+    CHECK(199, im_cond_destroy(&cv) == IM_STATUS_OK && im_mutex_destroy(&m) == IM_STATUS_OK, "destroy foreign cond");
     CHECK(34, im_mutex_destroy(&w.m) == IM_STATUS_OK && im_cond_destroy(&w.cv) == IM_STATUS_OK && im_cond_destroy(&w.seen) == IM_STATUS_OK, "destroy w");
     CHECK(35, im_mutex_destroy(&b.m) == IM_STATUS_OK && im_cond_destroy(&b.cv) == IM_STATUS_OK && im_cond_destroy(&b.seen) == IM_STATUS_OK, "destroy b");
 }
@@ -258,6 +282,9 @@ static void test_timed(void) {
     CHECK(47, im_clock_monotonic_ns() - t0 >= 15000000LL, "sleep lasted at least 15 ms");
     int64_t wall = im_clock_wall_ns();
     CHECK(48, wall > 1577836800LL * 1000000000LL, "wall clock after 2020");
+    im_print("wall_ns: ");
+    put_u64((uint64_t)wall);
+    im_print("\n");
 }
 
 #ifdef IM_THREADING_TEST_HOOKS
@@ -422,6 +449,8 @@ static void test_ownership_hooks(void) {
     g_im_thread_hooks.fail_create = true;
     CHECK(100, im_thread_start(&t, quick, &flag) == IM_ERR_NO_RESOURCES && t == NULL, "refused thread");
     CHECK(101, g_im_thread_hooks.alloc_count == g_im_thread_hooks.free_count, "refused thread leaked nothing");
+    CHECK(200, im_thread_start(&t, quick, &flag) == IM_STATUS_OK && t != NULL, "second start succeeds without reset");
+    join_ok(&t);
     g_im_thread_hooks = (im_thread_hooks){0};
     g_im_thread_hooks.fail_alloc = true;
     CHECK(102, im_thread_start(&t, quick, &flag) == IM_ERR_NO_MEMORY && t == NULL, "no memory");
@@ -477,6 +506,10 @@ static void test_ownership_hooks(void) {
         CHECK(112, m.state_ == 0u && m.owner_ == 0u && cv.state_ == 0u, "destroy left the initial value");
     }
     CHECK(113, g_im_thread_hooks.alloc_count == g_im_thread_hooks.free_count, "destroy freed what use allocated");
+    step("tls-exhaustion");
+    g_im_thread_hooks.fail_tls_create = true;
+    im_tls_key ek = 0u;
+    CHECK(201, im_tls_create(&ek, NULL) == IM_ERR_NO_RESOURCES, "tls create reports exhaustion");
     g_im_thread_hooks = (im_thread_hooks){0};
 }
 #endif

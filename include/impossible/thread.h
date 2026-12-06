@@ -95,15 +95,20 @@ im_status im_once_run(im_once *once, void (*routine)(IM_CONTEXT void *context), 
    and must stay valid until `routine` returns. On failure *thread is untouched and nothing is left behind. */
 im_status im_thread_start(im_thread **thread, void (*routine)(IM_CONTEXT void *context), IM_CONTEXT void *context);
 
-/* Waits for the thread to end, frees its handle and sets *thread to NULL. IM_ERR_DEADLOCK from the thread itself,
-   IM_ERR_INVALID for a NULL handle. When the system fails the wait, the handle stays owned and the call may be
-   repeated. */
+/* Waits for the thread to end, frees its handle and sets *thread to NULL. Requires exclusive access to *thread:
+   consumption invalidates any alias, and a cleared or NULL handle returns IM_ERR_INVALID. Returns IM_ERR_DEADLOCK
+   from the thread itself. When the system fails the wait, the handle stays owned and the call may be repeated. */
 im_status im_thread_join(im_thread **thread);
 
-/* Lets the thread run on without a join, frees its handle when it ends and sets *thread to NULL. */
+/* Lets the thread run on without a join, frees its handle when it ends and sets *thread to NULL. Requires
+   exclusive access to *thread: consumption invalidates any alias, and a cleared or NULL handle returns
+   IM_ERR_INVALID. */
 im_status im_thread_detach(im_thread **thread);
 
-/* The calling thread's number: unique in the process and never reused, never 0. */
+/* The calling thread's non-zero 64-bit number: unique in the process and never reused for SDK-started threads
+   and all threads while FLS is available. Under Tier 0 FLS exhaustion on Windows, host-created threads use a
+   static 256-slot fallback table (beyond 256 slots a caller's ID can change on FLS recovery, and a host thread
+   that exits during exhaustion can be matched if Windows later reuses both its native TID and stack base). */
 uint64_t im_thread_id(void);
 
 /* The number of the thread a handle names, as im_thread_id gives it inside that thread, or 0 for NULL. */
@@ -115,8 +120,8 @@ void im_thread_yield(void);
 /* Sleeps for at least `milliseconds` of monotonic time. */
 void im_thread_sleep_ms(uint32_t milliseconds);
 
-/* Makes a thread-local key. `destructor`, when not NULL, runs with a thread's non-NULL value when that thread
-   ends. */
+/* Makes a process-lifetime thread-local key (create once and reuse; returns IM_ERR_NO_RESOURCES when exhausted).
+   `destructor`, when not NULL, runs with a thread's non-NULL value when that thread ends. */
 im_status im_tls_create(im_tls_key *key, void (*destructor)(IM_CONTEXT void *value));
 
 /* The calling thread's value for the key, NULL when it has none. */

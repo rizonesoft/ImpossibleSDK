@@ -376,6 +376,9 @@ static int64_t im_os_now_mono_ns(void) {
 }
 
 static int im_os_tls_create(uint32_t *key, void (*destructor)(void *)) {
+#ifdef IM_THREADING_TEST_HOOKS
+    if (g_im_thread_hooks.fail_tls_create) return IM_ERR_NO_RESOURCES;
+#endif
     im_win_dword idx = FlsAlloc(destructor);
     if (idx == IM_WIN_FLS_INVALID) return IM_ERR_NO_RESOURCES;
     *key = (uint32_t)idx;
@@ -414,7 +417,10 @@ static im_win_dword im_win_thread_trampoline(void *raw) {
 
 static int im_os_thread_spawn(uintptr_t *out_h, struct im_thread *t) {
 #ifdef IM_THREADING_TEST_HOOKS
-    if (g_im_thread_hooks.fail_create) return IM_ERR_NO_RESOURCES;
+    if (g_im_thread_hooks.fail_create) {
+        g_im_thread_hooks.fail_create = false;
+        return IM_ERR_NO_RESOURCES;
+    }
 #endif
     im_win_handle h = CreateThread(NULL, 0, im_win_thread_trampoline, t, 0u, NULL);
     if (!h) return IM_ERR_NO_RESOURCES;
@@ -644,7 +650,10 @@ static void *im_posix_thread_trampoline(void *raw) {
 
 static int im_os_thread_spawn(uintptr_t *out_h, struct im_thread *t) {
 #ifdef IM_THREADING_TEST_HOOKS
-    if (g_im_thread_hooks.fail_create) return IM_ERR_NO_RESOURCES;
+    if (g_im_thread_hooks.fail_create) {
+        g_im_thread_hooks.fail_create = false;
+        return IM_ERR_NO_RESOURCES;
+    }
 #endif
     im_posix_thread *pt_obj = (im_posix_thread *)im_thr_alloc(sizeof(*pt_obj));
     if (!pt_obj) return IM_ERR_NO_MEMORY;
@@ -719,6 +728,9 @@ static uint32_t im_posix_tls_count = 0u;
 static pthread_mutex_t im_posix_tls_mu = PTHREAD_MUTEX_INITIALIZER;
 
 static int im_os_tls_create(uint32_t *key, void (*destructor)(void *)) {
+#ifdef IM_THREADING_TEST_HOOKS
+    if (g_im_thread_hooks.fail_tls_create) return IM_ERR_NO_RESOURCES;
+#endif
     pthread_mutex_lock(&im_posix_tls_mu);
     uint32_t idx = __atomic_load_n(&im_posix_tls_count, __ATOMIC_RELAXED);
     if (idx >= 1024u) {

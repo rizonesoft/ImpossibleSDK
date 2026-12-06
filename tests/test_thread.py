@@ -13,6 +13,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -86,6 +87,9 @@ class ThreadSanitizerHost(unittest.TestCase):
                 self.assertEqual(rc, 0, f"hooks={hooks} step {last_step(out)}\n{out[-2000:]}\n{err[-4000:]}")
                 self.assertIn("thread_test: OK 800000", out)
                 self.assertNotIn("ThreadSanitizer", err)
+                m_wall = re.search(r"^wall_ns: (\d+)$", out, re.MULTILINE)
+                self.assertIsNotNone(m_wall, "wall_ns line missing from fixture output")
+                self.assertLess(abs(int(m_wall.group(1)) / 1e9 - time.time()), 60.0)
 
     def test_noop_unlock_is_caught(self):
         src = (ROOT / "src/thread.c").read_text(encoding="utf-8")
@@ -102,9 +106,10 @@ class ThreadSanitizerHost(unittest.TestCase):
             exe = tmp / "thread_mut"
             self._build(exe, [tmp / "thread.c"], hooks=True)
             rc, out, _err = run_with_watchdog([str(exe)], timeout=20)
+            self.assertIsNotNone(rc, f"no-op unlock timed out at step {last_step(out)}")
             self.assertNotEqual(rc, 0, "a no-op im_mutex_unlock passed the fixture")
-            # A build or start failure would leave no step; the mutation must be caught at a mutex step.
             self.assertTrue(last_step(out).startswith("mutex"), f"caught at an unexpected step: {last_step(out)}")
+            self.assertIn("FAIL: trylock succeeds after unlock", out)
 
     def test_planted_faults_are_caught(self):
         """Every remaining planted fault named by D07 T01 §17 must fail thread_test.c."""
@@ -116,7 +121,7 @@ class ThreadSanitizerHost(unittest.TestCase):
                 "    return (im_status)im_os_cond_signal(&cond->state_);",
                 30,
                 ("cond-broadcast",),
-                (31, 66),
+                ("FAIL: broadcast woke every waiting worker",),
             ),
             (
                 "immediate_timeout",
@@ -124,7 +129,12 @@ class ThreadSanitizerHost(unittest.TestCase):
                 "    return IM_ERR_TIMEOUT;\n    uint32_t chunk = im_ns_to_chunk_ms(want);\n    for (;;) {\n        int r = im_cond_wait_once(cond, mutex, self, chunk);",
                 30,
                 ("cond-signal", "timed"),
-                None,
+                (
+                    "FAIL: waiter registered",
+                    "FAIL: signal woke the waiting worker",
+                    "FAIL: 10 ms wait lasted at least 10 ms",
+                    "FAIL: an early signal ends a long wait with IM_STATUS_OK",
+                ),
             ),
             (
                 "double_once",
@@ -132,7 +142,7 @@ class ThreadSanitizerHost(unittest.TestCase):
                 "    routine(context); routine(context); return IM_STATUS_OK;",
                 30,
                 ("once",),
-                None,
+                ("FAIL: the routine ran once",),
             ),
             (
                 "join_leaks_control_block",
@@ -140,7 +150,7 @@ class ThreadSanitizerHost(unittest.TestCase):
                 "    *thread = NULL;\n    (void)t;\n    return IM_STATUS_OK;\n}\n\nim_status im_thread_detach",
                 30,
                 ("posix-cleanup", "control-blocks"),
-                None,
+                ("FAIL: pthread_exit worker leaked nothing", "FAIL: every control block freed"),
             ),
             (
                 "destroy_leaks_mutex",
@@ -148,13 +158,13 @@ class ThreadSanitizerHost(unittest.TestCase):
                 "    mutex->state_ = 0u;",
                 30,
                 ("destroy-reuse",),
-                None,
+                ("FAIL: destroy freed what use allocated",),
             ),
         ]
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             shutil.copy2(ROOT / "src/thread_hooks.h", tmp / "thread_hooks.h")
-            for name, target, replacement, timeout, expected_steps, expected_rc in mutations:
+            for name, target, replacement, timeout, expected_steps, expected_msgs in mutations:
                 self.assertEqual(src.count(target), 1, f"{name}: target not unique in src/thread.c")
                 c_path = tmp / f"thread_{name}.c"
                 c_path.write_text(src.replace(target, replacement, 1), encoding="utf-8")
@@ -173,16 +183,14 @@ class ThreadSanitizerHost(unittest.TestCase):
                     f"planted fault {name} timed out at step {last_step(out)} instead of failing at {expected_steps}",
                 )
                 self.assertNotEqual(rc, 0, f"planted fault {name} unexpectedly passed thread_test.c")
-                if expected_rc is not None:
-                    self.assertIn(
-                        rc,
-                        expected_rc,
-                        f"planted fault {name} exited with {rc}, expected {expected_rc} at {expected_steps}",
-                    )
                 self.assertIn(
                     last_step(out),
                     expected_steps,
                     f"planted fault {name} stopped at {last_step(out)}, expected one of {expected_steps}",
+                )
+                self.assertTrue(
+                    any(m in out for m in expected_msgs),
+                    f"planted fault {name} missed expected diagnostic {expected_msgs}; out tail:\n{out[-1000:]}",
                 )
 
 
@@ -308,6 +316,9 @@ class WindowsBuild(unittest.TestCase):
                 self.assertIsNotNone(rc, f"{name} stalled at step {last_step(out)}")
                 self.assertEqual(rc, 0, f"{name} step {last_step(out)}\n{out[-2000:]}\n{err[-2000:]}")
                 self.assertIn("thread_test: OK 800000", out)
+                m_wall = re.search(r"^wall_ns: (\d+)$", out, re.MULTILINE)
+                self.assertIsNotNone(m_wall, f"{name}: wall_ns line missing from fixture output")
+                self.assertLess(abs(int(m_wall.group(1)) / 1e9 - time.time()), 60.0)
 
 
 if __name__ == "__main__":

@@ -103,36 +103,32 @@ int __libcpp_recursive_mutex_init(__libcpp_recursive_mutex_t *m) {
 
 int __libcpp_recursive_mutex_lock(__libcpp_recursive_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    uint64_t self = im_thread_id();
-    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) == self) {
+    if (__im_mutex_is_owned(im_as_mutex(&m->__m))) {
         if (m->__depth == UINT32_MAX) return IM_EAGAIN;
         m->__depth++;
         return 0;
     }
     int err = im_errno(im_mutex_lock(im_as_mutex(&m->__m)));
     if (err != 0) return err;
-    __atomic_store_n(&m->__owner, self, __ATOMIC_RELAXED);
     m->__depth = 1u;
     return 0;
 }
 
 bool __libcpp_recursive_mutex_trylock(__libcpp_recursive_mutex_t *m) {
     if (!m) return false;
-    uint64_t self = im_thread_id();
-    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) == self) {
+    if (__im_mutex_is_owned(im_as_mutex(&m->__m))) {
         if (m->__depth == UINT32_MAX) return false;
         m->__depth++;
         return true;
     }
     if (!im_mutex_trylock(im_as_mutex(&m->__m))) return false;
-    __atomic_store_n(&m->__owner, self, __ATOMIC_RELAXED);
     m->__depth = 1u;
     return true;
 }
 
 int __libcpp_recursive_mutex_unlock(__libcpp_recursive_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) != im_thread_id()) {
+    if (!__im_mutex_is_owned(im_as_mutex(&m->__m))) {
         return IM_EPERM;
     }
     if (m->__depth > 1u) {
@@ -140,15 +136,11 @@ int __libcpp_recursive_mutex_unlock(__libcpp_recursive_mutex_t *m) {
         return 0;
     }
     m->__depth = 0u;
-    __atomic_store_n(&m->__owner, 0ULL, __ATOMIC_RELAXED);
     return im_errno(im_mutex_unlock(im_as_mutex(&m->__m)));
 }
 
 int __libcpp_recursive_mutex_destroy(__libcpp_recursive_mutex_t *m) {
     if (!m) return IM_EINVAL;
-    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) != 0ULL) {
-        return IM_EBUSY;
-    }
     return im_errno(im_mutex_destroy(im_as_mutex(&m->__m)));
 }
 
