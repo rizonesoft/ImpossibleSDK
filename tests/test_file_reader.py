@@ -99,7 +99,7 @@ class FileReaderWindows(unittest.TestCase):
         exe = BUILD / "test" / "file-reader-test.exe"
         self.assertTrue(exe.is_file(), f"missing {exe}")
         rc, out, err = run_with_watchdog([sys.executable, str(ROOT / "tools/check_imports.py"),
-                                          "--tier", "0", str(exe)])
+                                          "--tier", "0", "--allow-test-build", str(exe)])
         self.assertEqual(rc, 0, f"check_imports failed:\n{out}\n{err}")
 
     def test_native_file_reader_cases(self):
@@ -203,9 +203,11 @@ class FileReaderWindows(unittest.TestCase):
         out_exe = tmp_dir / "planted-wait.exe"
         cc = str(LLVM / f"x86_64-w64-mingw32-clang{EXE}")
         cmd = [
-            cc, "-std=c23", "-O2", "-I", str(ROOT / "include"),
-            str(patched_wait), str(BUILD / "libImpossibleSDK.a"),
-            "-nostdlib", "-Wl,-e,im_entry", "-lkernel32", "-lshell32", "-o", str(out_exe),
+            cc, "-std=c23", "-O2", "-ffreestanding", "-I", str(ROOT / "include"),
+            str(patched_wait), str(BUILD / "libImpossibleSDK.a"), str(BUILD / "libImpossibleParts.a"),
+            str(BUILD / "generated" / "libim_win.a"),
+            "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
+            "-lkernel32", "-lshell32", "-o", str(out_exe),
         ]
         rc, out, err = run_with_watchdog(cmd)
         self.assertEqual(rc, 0, f"compile planted wait failed:\n{out}\n{err}")
