@@ -12,6 +12,16 @@ static im_result why(DWORD error) {
     }
 }
 
+static im_result why_stream(DWORD error) {
+    switch (error) {
+    case ERROR_FILE_NOT_FOUND:
+    case ERROR_PATH_NOT_FOUND: return IM_MISSING;
+    case ERROR_SHARING_VIOLATION: return IM_SHARING_VIOLATION;
+    case ERROR_ACCESS_DENIED: return IM_ACCESS_DENIED;
+    default: return IM_FAILED;
+    }
+}
+
 /* Milliseconds of a monotonic clock, split so the product cannot overflow. */
 static uint64_t ms_now(void) {
     LARGE_INTEGER count, frequency;
@@ -90,6 +100,51 @@ im_result im_read(const char *path, size_t most, char **data, size_t *length) {
     im_free(wide);
     if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
     return result;
+}
+
+struct im_file_reader {
+    HANDLE handle;
+};
+
+im_result im_file_reader_open(const char *path, im_file_reader **out) {
+    if (out) *out = NULL;
+    if (!path || !out) return IM_FAILED;
+    wchar_t *wide = im_wide(path);
+    if (!wide) return IM_FAILED;
+    HANDLE file = CreateFileW(wide, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL,
+                              OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, NULL);
+    DWORD error = file == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+    im_free(wide);
+    if (file == INVALID_HANDLE_VALUE) return why_stream(error);
+    im_file_reader *reader = im_alloc(sizeof *reader);
+    if (!reader) {
+        CloseHandle(file);
+        return IM_FAILED;
+    }
+    reader->handle = file;
+    *out = reader;
+    return IM_OK;
+}
+
+im_result im_file_reader_read(im_file_reader *reader, void *buffer, size_t capacity, size_t *bytes_read) {
+    if (bytes_read) *bytes_read = 0;
+    if (!reader || !bytes_read || (capacity && !buffer)) return IM_FAILED;
+    if (!capacity) return IM_OK;
+    DWORD want = capacity > 0x100000u ? 0x100000u : (DWORD)capacity;
+    DWORD got = 0;
+    if (!ReadFile(reader->handle, buffer, want, &got, NULL)) {
+        DWORD error = GetLastError();
+        if (error == ERROR_BROKEN_PIPE) return IM_OK;
+        return why_stream(error);
+    }
+    *bytes_read = (size_t)got;
+    return IM_OK;
+}
+
+void im_file_reader_close(im_file_reader *reader) {
+    if (!reader) return;
+    CloseHandle(reader->handle);
+    im_free(reader);
 }
 
 im_result im_read_input(size_t most, char **data, size_t *length) {

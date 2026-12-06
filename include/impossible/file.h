@@ -7,11 +7,35 @@ extern "C" {
 #endif
 
 /* What became of a file operation. */
-typedef enum im_result { IM_OK, IM_EXISTS, IM_MISSING, IM_TOO_LARGE, IM_FAILED } im_result;
+typedef enum im_result {
+    IM_OK,
+    IM_EXISTS,
+    IM_MISSING,
+    IM_TOO_LARGE,
+    IM_FAILED,
+    IM_SHARING_VIOLATION,
+    IM_ACCESS_DENIED
+} im_result;
+
+/* An open sequential file reader. Closed with im_file_reader_close. */
+typedef struct im_file_reader im_file_reader;
 
 /* The whole file in new memory, with a zero after it. Refuses more than most bytes. A file another program holds or
    locks for a moment is waited out, for up to 2 s from the first refusal. */
 im_result im_read(const char *path, size_t most, char **data, size_t *length);
+
+/* Opens a file for sequential streaming reads with read, write and delete sharing. Zeroes *out when out is not NULL
+   and leaves *out NULL on every failure. Refusals such as IM_SHARING_VIOLATION, IM_ACCESS_DENIED and IM_MISSING are
+   returned immediately without waiting. */
+im_result im_file_reader_open(const char *path, im_file_reader **out);
+
+/* Reads up to capacity bytes into buffer and writes the byte count to *bytes_read (zeroed on entry when not NULL).
+   Returns IM_OK with *bytes_read > 0 on data, IM_OK with *bytes_read == 0 at end of file or when capacity is zero,
+   and a non-IM_OK status with *bytes_read == 0 immediately on read failure or invalid arguments. */
+im_result im_file_reader_read(im_file_reader *reader, IM_MEMORY void *buffer, size_t capacity, size_t *bytes_read);
+
+/* Closes the file handle and frees reader. Safe to call with NULL. */
+void im_file_reader_close(im_file_reader *reader);
 
 /* Writes a file so that it is there complete or not at all. With replace false
    it makes the file once: whoever is second gets IM_EXISTS, and a taken name found

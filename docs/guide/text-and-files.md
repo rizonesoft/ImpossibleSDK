@@ -1,7 +1,7 @@
-<!-- page: group="Guide" order=3 sources=include/impossible/text.h,include/impossible/file.h,src/file.c,src/text.c reviewed=2026-12-02 -->
+<!-- page: group="Guide" order=3 sources=include/impossible/text.h,include/impossible/file.h,src/file.c,src/text.c reviewed=2026-12-06 -->
 # Text and files
 
-How do you read, build and save text? Paths and text are UTF-8 everywhere, a file is read whole, and a file you write is there complete or not at all.
+How do you read, build and save text? Paths and text are UTF-8 everywhere, `im_read` reads a whole file into memory, `im_file_reader` streams a file in bounded chunks, and a file you write is there complete or not at all.
 
 ## What does it look like together?
 
@@ -46,9 +46,39 @@ So that a huge or endless file cannot take all the memory. It returns `IM_TOO_LA
 > [!TIP]
 > With `replace` false, only one of several writers makes the file; the others get `IM_EXISTS`. That is a simple lock between programs.
 
+## How do I stream a large or live file?
+
+Use `im_file_reader_open`, `im_file_reader_read` and `im_file_reader_close` when a file may be too large for memory or is still open for append by another writer. Consume only `*bytes_read` bytes per call, stop at end of file when `im_file_reader_read` returns `IM_OK` with `got == 0`, and treat any non-`IM_OK` return as an error rather than end of file:
+
+```c program=stream_file tier=0
+#include <impossible/file.h>
+#include <impossible/text.h>
+
+int im_main(void) {
+    int count;
+    char **args = im_args(&count);
+    if (!args || count != 2) {
+        if (args) im_args_free(args);
+        return 2;
+    }
+    im_file_reader *reader = NULL;
+    im_result opened = im_file_reader_open(args[1], &reader);
+    im_args_free(args);
+    if (opened != IM_OK) return opened == IM_SHARING_VIOLATION ? 3 : 1;
+    char chunk[4096];
+    size_t got = 0;
+    im_result status = IM_OK;
+    while ((status = im_file_reader_read(reader, chunk, sizeof chunk, &got)) == IM_OK && got > 0) {
+        /* process chunk[0 .. got) */
+    }
+    im_file_reader_close(reader);
+    return status == IM_OK ? 0 : 1;
+}
+```
+
 ## What if another program has the file open?
 
-An indexer, an antivirus or a rename in progress can hold a file for a moment, or lock part of it. `im_read` and `im_write` wait that out, trying again every few milliseconds for up to 2 seconds from the first refusal, then give `IM_FAILED`. A write with `replace` false that finds its name taken is not held: it gives `IM_EXISTS` and does not wait.
+An indexer, an antivirus or a rename in progress can hold a file for a moment, or lock part of it. `im_read` and `im_write` wait that out, trying again every few milliseconds for up to 2 seconds from the first refusal, then give `IM_FAILED`. A write with `replace` false that finds its name taken is not held: it gives `IM_EXISTS` and does not wait. `im_file_reader_open` and `im_file_reader_read` never wait: they return `IM_SHARING_VIOLATION`, `IM_ACCESS_DENIED`, `IM_MISSING` or `IM_FAILED` immediately so callers can react right away.
 
 ## What does each result mean?
 
@@ -59,6 +89,8 @@ An indexer, an antivirus or a rename in progress can hold a file for a moment, o
 | `IM_MISSING` | The file or its folder is not there |
 | `IM_TOO_LARGE` | More than the limit you gave |
 | `IM_FAILED` | Windows refused, or there was no memory |
+| `IM_SHARING_VIOLATION` | Another program holds the file without sharing |
+| `IM_ACCESS_DENIED` | Permission was refused |
 
 ## How do texts grow?
 
