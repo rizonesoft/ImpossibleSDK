@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -154,7 +155,20 @@ class FileReaderWindows(unittest.TestCase):
                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     creationflags=subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW,
                 )
-                line = proc.stdout.readline()
+                timed_out = threading.Event()
+
+                def kill_on_timeout():
+                    timed_out.set()
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                                   capture_output=True, timeout=30, check=False)
+
+                timer = threading.Timer(WATCHDOG_SECONDS, kill_on_timeout)
+                timer.start()
+                try:
+                    line = proc.stdout.readline()
+                finally:
+                    timer.cancel()
+                self.assertFalse(timed_out.is_set(), "locked-second-chunk stalled waiting for lock release")
                 self.assertEqual(line, b"CLOSED\n")
                 k32.UnlockFileEx(h, 0, 4096, 0, ctypes.byref(ov))
                 locked = False
@@ -174,18 +188,26 @@ class FileReaderWindows(unittest.TestCase):
                 if h != INVALID_HANDLE:
                     k32.CloseHandle(h)
 
+    def _assert_stream_held(self, exe, folder):
+        self.assertEqual(self._wait_case(exe, "stream-held", folder / "held.txt"),
+                         (self.SHARING_VIOLATION, 1, 0, 0, 0, 0, 1))
+
+    def _assert_stream_denied(self, exe, folder):
+        self.assertEqual(self._wait_case(exe, "stream-denied", folder),
+                         (self.ACCESS_DENIED, 1, 0, 0, 0, 0, 1))
+
     def test_instrumented_immediate_refusal_and_bounded_streaming(self):
         exe = BUILD / "test" / "file-reader-wait.exe"
         with tempfile.TemporaryDirectory() as td:
             folder = Path(td)
-            self.assertEqual(self._wait_case(exe, "stream-held", folder / "held.txt"),
-                             (self.SHARING_VIOLATION, 1, 0, 0, 0, 0, 1))
-            self.assertEqual(self._wait_case(exe, "stream-denied", folder),
-                             (self.ACCESS_DENIED, 1, 0, 0, 0, 0, 1))
+            self._assert_stream_held(exe, folder)
+            self._assert_stream_denied(exe, folder)
             self.assertEqual(self._wait_case(exe, "stream-missing", folder / "missing.txt"),
                              (self.MISSING, 1, 0, 0, 0, 0, 1))
             self.assertEqual(self._wait_case(exe, "stream-chunks", folder / "chunks.bin"),
                              (self.OK, 1, 0, 4, 0, 4096, 10000))
+            self.assertEqual(self._wait_case(exe, "stream-clamp", folder / "clamp.bin"),
+                             (self.OK, 1, 0, 1, 0, 1048576, 10000))
             self.assertEqual(self._wait_case(exe, "stream-locked", folder / "locked.bin"),
                              (self.FAILED, 1, 0, 2, 0, 4096, 0))
 
@@ -204,10 +226,11 @@ class FileReaderWindows(unittest.TestCase):
         cc = str(LLVM / f"x86_64-w64-mingw32-clang{EXE}")
         cmd = [
             cc, "-std=c23", "-O2", "-ffreestanding", "-I", str(ROOT / "include"),
-            str(patched_wait), str(BUILD / "libImpossibleSDK.a"), str(BUILD / "libImpossibleParts.a"),
+            str(patched_wait), str(ROOT / "src/test_marker.c"),
+            str(BUILD / "libImpossibleSDK.a"), str(BUILD / "libImpossibleParts.a"),
             str(BUILD / "generated" / "libim_win.a"),
             "-nostdlib", "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
-            "-lkernel32", "-lshell32", "-o", str(out_exe),
+            "-Wl,--undefined=im_test_build_marker", "-lkernel32", "-lshell32", "-o", str(out_exe),
         ]
         rc, out, err = run_with_watchdog(cmd)
         self.assertEqual(rc, 0, f"compile planted wait failed:\n{out}\n{err}")
@@ -219,10 +242,9 @@ class FileReaderWindows(unittest.TestCase):
             exe = self._build_planted_wait_exe(
                 tmp, "case ERROR_SHARING_VIOLATION: return IM_SHARING_VIOLATION;",
                 "case ERROR_SHARING_VIOLATION: return IM_FAILED;")
-            got = self._wait_case(exe, "stream-held", tmp / "held.txt")
-            self.assertNotEqual(got[0], self.SHARING_VIOLATION,
-                                "FAIL: planted ERROR_SHARING_VIOLATION -> IM_FAILED must fail sharing-violation check")
-            self.assertEqual(got[0], self.FAILED)
+            with self.assertRaises(AssertionError) as cm:
+                self._assert_stream_held(exe, tmp)
+            self.assertIn("(4, 1, 0, 0, 0, 0, 1) != (5, 1, 0, 0, 0, 0, 1)", str(cm.exception))
 
     def test_planted_fault_access_denied_collapsed_to_failed(self):
         with tempfile.TemporaryDirectory() as td:
@@ -230,7 +252,6 @@ class FileReaderWindows(unittest.TestCase):
             exe = self._build_planted_wait_exe(
                 tmp, "case ERROR_ACCESS_DENIED: return IM_ACCESS_DENIED;",
                 "case ERROR_ACCESS_DENIED: return IM_FAILED;")
-            got = self._wait_case(exe, "stream-denied", tmp)
-            self.assertNotEqual(got[0], self.ACCESS_DENIED,
-                                "FAIL: planted ERROR_ACCESS_DENIED -> IM_FAILED must fail access-denied check")
-            self.assertEqual(got[0], self.FAILED)
+            with self.assertRaises(AssertionError) as cm:
+                self._assert_stream_denied(exe, tmp)
+            self.assertIn("(4, 1, 0, 0, 0, 0, 1) != (6, 1, 0, 0, 0, 0, 1)", str(cm.exception))

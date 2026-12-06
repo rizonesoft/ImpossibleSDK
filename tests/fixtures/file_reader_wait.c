@@ -104,6 +104,22 @@ int im_main(void) {
             im_file_reader_close(reader);
         }
         im_free(src);
+    } else if (im_equal(which, "stream-clamp")) {
+        enum { TOTAL = 10000, BIG_CAP = (1u << 20) + 4096u };
+        uint8_t *src = im_alloc(TOTAL);
+        uint8_t *big_buf = im_alloc(BIG_CAP);
+        if (!src || !big_buf) return im_free(src), im_free(big_buf), im_free(wide), im_args_free(args), 3;
+        for (size_t i = 0; i < TOTAL; i++) src[i] = (uint8_t)(i & 0xFFu);
+        put_bytes(path, src, TOTAL);
+        result = im_file_reader_open(path, &reader);
+        reads_on_open = reads;
+        if (result == IM_OK && reader) {
+            size_t got = 0;
+            result = im_file_reader_read(reader, big_buf, BIG_CAP, &got);
+            metric = got;
+            im_file_reader_close(reader);
+        }
+        im_free(src), im_free(big_buf);
     } else if (im_equal(which, "stream-locked")) {
         uint8_t src[8192];
         for (size_t i = 0; i < sizeof src; i++) src[i] = (uint8_t)(i & 0xFFu);

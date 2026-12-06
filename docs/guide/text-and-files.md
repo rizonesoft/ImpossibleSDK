@@ -66,19 +66,26 @@ int im_main(void) {
     im_args_free(args);
     if (opened != IM_OK) return opened == IM_SHARING_VIOLATION ? 3 : 1;
     char chunk[4096];
-    size_t got = 0;
+    size_t got = 0, lines = 0;
     im_result status = IM_OK;
     while ((status = im_file_reader_read(reader, chunk, sizeof chunk, &got)) == IM_OK && got > 0) {
-        /* process chunk[0 .. got) */
+        for (size_t i = 0; i < got; i++) {
+            if (chunk[i] == '\n') lines++;
+        }
     }
     im_file_reader_close(reader);
-    return status == IM_OK ? 0 : 1;
+    if (status != IM_OK) return 1;
+    im_text out = {0};
+    im_add_number(&out, lines, 0), im_add(&out, "\n");
+    bool printed = !out.failed && im_print(out.data);
+    im_text_free(&out);
+    return printed ? 0 : 1;
 }
 ```
 
 ## What if another program has the file open?
 
-An indexer, an antivirus or a rename in progress can hold a file for a moment, or lock part of it. `im_read` and `im_write` wait that out, trying again every few milliseconds for up to 2 seconds from the first refusal, then give `IM_FAILED`. A write with `replace` false that finds its name taken is not held: it gives `IM_EXISTS` and does not wait. `im_file_reader_open` and `im_file_reader_read` never wait: they return `IM_SHARING_VIOLATION`, `IM_ACCESS_DENIED`, `IM_MISSING` or `IM_FAILED` immediately so callers can react right away.
+An indexer, an antivirus or a rename in progress can hold a file for a moment, or lock part of it. `im_read` and `im_write` wait that out, trying again every few milliseconds for up to 2 seconds from the first refusal, then give `IM_FAILED`. A write with `replace` false that finds its name taken is not held: it gives `IM_EXISTS` and does not wait. `im_file_reader_open` and `im_file_reader_read` never retry after a refusal: they return `IM_SHARING_VIOLATION`, `IM_ACCESS_DENIED`, `IM_MISSING` or `IM_FAILED` immediately (though `im_file_reader_read` still performs a synchronous read on the underlying handle).
 
 ## What does each result mean?
 
