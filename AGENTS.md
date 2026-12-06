@@ -9,7 +9,7 @@ A small C kit and interface library for programs that run on Windows first and o
 ## This repository
 
 - The repository lives in WSL, in `~/impossible`, and is written there only. `python3 tools/prove.py .` builds the committed work and lets Windows run the tests against the same programs, on WSL's disk.
-- Build and test everything: `python3 tools/build.py`. It proves the work on this Windows machine.
+- Test cadence (owner, 2026-12-06): while building a section and fixing its review findings, run only the tests that cover the change (the affected test module or a `-k` selection, plus a mutation check for a review fix); run the full `python3 tools/build.py` (via `bosun run --`) once per section, on the candidate the stamp names, and before a push.
 - `ui/` is portable: no operating system call, no floating point, no C library. `src/` is the Windows layer and may call only `abi/tiers.json`.
 - Values and behaviour come from the WinUI commit in `tools/winui/pin.json`, with the MIT notice kept. Never Microsoft fonts, icons, pictures, sounds or wording.
 - Never depend on Impossible OS. What the OS needs from here is filed here; what we need from the OS is never waited for. The rules are in `docs/specs/2026-11-23-interface-and-apps-design.md`.
