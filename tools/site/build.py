@@ -134,7 +134,7 @@ class Site:
         return (self.root / path).read_text(encoding="utf-8")
 
     def git(self, *command):
-        done = subprocess.run(["git", *command], cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        done = subprocess.run(["git", "-c", "safe.directory=*", *command], cwd=self.root, capture_output=True, text=True, encoding="utf-8", timeout=120)
         if done.returncode:
             raise Drift(f"git {' '.join(command[:2])}: {done.stderr.strip()}")
         return done.stdout.strip()

@@ -143,7 +143,7 @@ def main():
         raise SystemExit(f"error: {name} is not a program name (letters and digits, capital first)")
     if root.exists():
         raise SystemExit(f"error: {root} already exists")
-    commit = subprocess.run(["git", "-C", str(SDK), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    commit = subprocess.run(["git", "-c", "safe.directory=*", "-C", str(SDK), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
 
     write(root / "CMakeLists.txt", CMAKE.format(name=name, kind="WINDOW" if args.window else "CONSOLE", tier=args.tier))
     write(root / "sdk.json", json.dumps({"sdk": "ImpossibleSDK", "commit": commit}, indent=2) + "\n")

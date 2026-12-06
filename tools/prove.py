@@ -190,9 +190,11 @@ def main():
                    "tests.test_shaders"],
                   cwd=SDK, check=True, timeout=600)
     sdk = SDK if folder == SDK else app_build.sdk_at(app_build.pinned(folder))  # what the program was built with
-    wslenv = "IMPOSSIBLE_BUILD:IMPOSSIBLE_SDK_DIR:PYTHONDONTWRITEBYTECODE"
+    wslenv = "IMPOSSIBLE_BUILD:IMPOSSIBLE_SDK_DIR:PYTHONDONTWRITEBYTECODE:GIT_CONFIG_COUNT:GIT_CONFIG_KEY_0:GIT_CONFIG_VALUE_0"
     env = {**os.environ, "IMPOSSIBLE_BUILD": there(folder / "build/linux"), "IMPOSSIBLE_SDK_DIR": there(sdk),
-           "PYTHONDONTWRITEBYTECODE": "1", "WSLENV": wslenv}
+           "PYTHONDONTWRITEBYTECODE": "1",
+           "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*",
+           "WSLENV": wslenv}
     if os.environ.get("IMPOSSIBLE_WINDOWS_TOOLS"):
         env["IMPOSSIBLE_TOOLS"] = os.environ["IMPOSSIBLE_WINDOWS_TOOLS"]
         env["WSLENV"] = wslenv + ":IMPOSSIBLE_TOOLS"
