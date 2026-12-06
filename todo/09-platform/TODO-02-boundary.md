@@ -47,7 +47,7 @@ title: "TODO-02 -- The Windows Boundary"
 | 8 | §8 | Private names only in the Windows layer | §6 | [x] |
 | 9 | §9 | Source check for Windows headers | -- | [ ] |
 | 10 | §10 | Markers on untyped pointers in headers | §2 | [x] |
-| 11 | §11 | Exported-header check | §10 | [ ] |
+| 11 | §11 | Exported-header check | §10 | [x] |
 | 12 | §12 | Portable parts stay portable | §6, §8 | [ ] |
 | 13 | §13 | One effective tier for build and packaging | §5, D08 T01 §2 | [ ] |
 | 14 | §14 | Planted cases and accepted controls | §7, §8, §9, §11, §12 | [ ] |
@@ -329,6 +329,9 @@ A header check fails when a header a shipping target exports declares a Windows 
 - [x] Commit: `tools: the exported-header check`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and a header with an `HWND` field fails with the header named.
+
+> **Verified:** 2026-12-06 | §11 | 2759f177c7a5cca87f9317db2a9e542fbddf9e0d
+> **Review:** `docs/reviews/d09-t02-s11.json`
 
 ## 12. Portable parts stay portable
 
