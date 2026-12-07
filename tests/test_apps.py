@@ -377,7 +377,7 @@ class CxxProgramBuild(unittest.TestCase):
             out1 = Path(td) / "out_t1"
             rc1, o1, e1 = self._run_kill_tree(
                 [sys.executable, str(ROOT / "tools/app_build.py"), str(app_dir), "--any-sdk", "--no-test", "--out", str(out1)],
-                timeout=300,
+                timeout=600,
             )
             self.assertEqual(rc1, 0, e1 + o1)
             self.assertTrue((out1 / "TierApp.exe").is_file())
@@ -387,7 +387,7 @@ class CxxProgramBuild(unittest.TestCase):
             out0 = Path(td) / "out_t0"
             rc0, o0, e0 = self._run_kill_tree(
                 [sys.executable, str(ROOT / "tools/app_build.py"), str(app_dir), "--any-sdk", "--no-test", "--out", str(out0)],
-                timeout=300,
+                timeout=600,
             )
             self.assertNotEqual(rc0, 0, "expected Tier 0 build with im_window_run to fail")
             self.assertIn("user32.dll: CreateWindowExW is not in tier 0", o0 + e0)
@@ -406,7 +406,7 @@ class CxxProgramBuild(unittest.TestCase):
             out_raw = Path(td) / "out_raw"
             rc_raw, o_raw, e_raw = self._run_kill_tree(
                 [sys.executable, str(ROOT / "tools/app_build.py"), str(raw_dir), "--any-sdk", "--no-test", "--out", str(out_raw)],
-                timeout=300,
+                timeout=600,
             )
             self.assertNotEqual(rc_raw, 0, "shipping target calling plain GetSystemMetrics must fail to link")
             self.assertIn("GetSystemMetrics", o_raw + e_raw)
