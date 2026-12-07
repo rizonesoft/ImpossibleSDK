@@ -249,11 +249,14 @@ def main():
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--left", action="store_true", help="list what is not expressed, and why")
     args = parser.parse_args()
-    head = subprocess.run(["git", "-C", str(args.checkout), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    safe_dir = str(args.checkout.resolve()).replace("\\", "/")
+    if safe_dir.startswith("//"):
+        safe_dir = f"%(prefix)/{safe_dir}"
+    head = subprocess.run(["git", "-c", f"safe.directory={safe_dir}", "-C", str(args.checkout), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
     if head != PIN["commit"]:
         raise SystemExit(f"error: the checkout is at {head}, the pin is {PIN['commit']}")
     with tempfile.TemporaryDirectory() as folder:  # the commit's own files, whatever lies in the checkout
-        archive = subprocess.run(["git", "-C", str(args.checkout), "archive", "--format=tar", PIN["commit"], "--", PIN["base"], PIN["controls"].split("*")[0].rstrip("/")],
+        archive = subprocess.run(["git", "-c", f"safe.directory={safe_dir}", "-C", str(args.checkout), "archive", "--format=tar", PIN["commit"], "--", PIN["base"], PIN["controls"].split("*")[0].rstrip("/")],
                                  capture_output=True, check=True).stdout
         with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
             bundle.extractall(folder, filter="data")

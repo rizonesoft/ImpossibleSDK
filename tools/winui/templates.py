@@ -2186,12 +2186,15 @@ def validate_corpus_paths(root):
 
 
 def compile_checkout(checkout):
-    head = subprocess.run(["git", "-C", str(checkout), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    safe_dir = str(checkout.resolve()).replace("\\", "/")
+    if safe_dir.startswith("//"):
+        safe_dir = f"%(prefix)/{safe_dir}"
+    head = subprocess.run(["git", "-c", f"safe.directory={safe_dir}", "-C", str(checkout), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
     if head != PIN["commit"]:
         raise SystemExit(f"error: the checkout is at {head}, the pin is {PIN['commit']}")
     with tempfile.TemporaryDirectory() as folder:
         archive = subprocess.run(
-            ["git", "-C", str(checkout), "archive", "--format=tar", PIN["commit"], "--",
+            ["git", "-c", f"safe.directory={safe_dir}", "-C", str(checkout), "archive", "--format=tar", PIN["commit"], "--",
              PIN["base"], PIN["controls"].split("*")[0].rstrip("/")],
             capture_output=True, check=True,
         ).stdout

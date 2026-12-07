@@ -193,6 +193,9 @@ def main():
     safe_dirs = [f"%(prefix)/{there(folder).replace(chr(92), '/')}"]
     if sdk != folder:
         safe_dirs.append(f"%(prefix)/{there(sdk).replace(chr(92), '/')}")
+    winui_dir = Path(os.environ.get("IMPOSSIBLE_WINUI", Path.home() / ".cache/impossible-sdk/winui"))
+    if winui_dir.is_dir():
+        safe_dirs.append(f"%(prefix)/{there(winui_dir).replace(chr(92), '/')}")
     wslenv_parts = ["IMPOSSIBLE_BUILD", "IMPOSSIBLE_SDK_DIR", "PYTHONDONTWRITEBYTECODE", "GIT_CONFIG_COUNT"]
     env = {**os.environ, "IMPOSSIBLE_BUILD": there(folder / "build/linux"), "IMPOSSIBLE_SDK_DIR": there(sdk),
            "PYTHONDONTWRITEBYTECODE": "1", "GIT_CONFIG_COUNT": str(len(safe_dirs))}
@@ -204,7 +207,6 @@ def main():
     if os.environ.get("IMPOSSIBLE_WINDOWS_TOOLS"):
         env["IMPOSSIBLE_TOOLS"] = os.environ["IMPOSSIBLE_WINDOWS_TOOLS"]
         wslenv += ":IMPOSSIBLE_TOOLS"
-    winui_dir = Path(os.environ.get("IMPOSSIBLE_WINUI", Path.home() / ".cache/impossible-sdk/winui"))
     if winui_dir.is_dir():
         env["IMPOSSIBLE_WINUI"] = there(winui_dir)
         wslenv += ":IMPOSSIBLE_WINUI"

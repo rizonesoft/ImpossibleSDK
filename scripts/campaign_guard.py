@@ -58,8 +58,8 @@ MAX_BLOCKS_WITHOUT_PROGRESS = 3
 # every 5 minutes, about 30 minutes of resuming with nothing done; the second trip ends the run.
 MAX_HEARTBEAT_STILLS = 6
 # Maximum consecutive heartbeats a live background task or bosun job may suppress stillness without a tree change:
-# 24 heartbeats at 5 minutes (2 hours) covers a full Windows proof while ensuring a hung process still trips and ends.
-MAX_LIVE_WORK_HEARTBEATS = 24
+# 36 heartbeats at 5 minutes (3 hours) covers a combined build+prove run while ensuring a hung process still trips.
+MAX_LIVE_WORK_HEARTBEATS = 36
 SCOPES = ("plan", "phase")
 # Claude Code stops a Stop hook at the timeout .claude/settings.json gives it (60 seconds) and treats that as a
 # non-blocking error, so the hook keeps its own deadline well inside it and still has time to record a failure.
