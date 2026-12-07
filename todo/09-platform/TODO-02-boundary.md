@@ -53,6 +53,7 @@ title: "TODO-02 -- The Windows Boundary"
 | 14 | §14 | Planted cases and accepted controls | §7, §8, §9, §11, §12 | [ ] |
 | 15 | §15 | Boundary checks on the site | §14 | [ ] |
 | 16 | §16 | Header-check walk order regression | §11 | [ ] |
+| 17 | §17 | Skip foreign-repo bosun jobs in heartbeat-still | -- | [ ] |
 
 ## 1. Test-only build path for test programs
 
@@ -438,6 +439,25 @@ Filed from `D09 T02 §11` reconciliation finding 3 (P3, `docs/reviews/09-platfor
 - [ ] Commit: `tests: pin the header check's AST walk order`
 
 **Test checkpoint:** `python3 -m unittest tests.test_parts.ExportedHeaderCheck` exits 0 and fails when `_child_nodes` yields `inner` before other child keys.
+
+## 17. Skip foreign-repo bosun jobs in heartbeat-still
+
+Filed from `D07 T01 §20` reconciliation finding 8 (P3, `docs/reviews/07-windows/D07-T01-s20.md`). In `scripts/campaign_guard.py`, `_live_background_work` checks `bosun acquire --repo <repo>` against the guarded checkout, but when `--repo` names another checkout it falls through to the generic `return f"background task (pid {pid})"` line instead of continuing to the next process.
+
+**Phase:** 7
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Make `_live_background_work` in `scripts/campaign_guard.py` skip (`continue`) any `bosun acquire --repo <other>` process whose `--repo` does not match the guarded checkout. Done when: a same-session bosun job targeting another repository is ignored.
+2. Add a regression test in `scripts/tests/test_campaign_guard.py`. Done when: the test fails before the fix and passes after it.
+
+- [ ] Update `_live_background_work` in `scripts/campaign_guard.py` so a `bosun` process with `acquire` and `--repo` targeting a different repository executes `continue` rather than falling through to the generic background-task return. Done when: `_live_background_work` returns `None` for a matching-session bosun job targeting `/other/repo`. Cheaper substitute: relying on the 36-heartbeat cap.
+- [ ] Add a regression test in `scripts/tests/test_campaign_guard.py` supplying a matching-session `bosun acquire --repo /other/repo` entry and asserting `heartbeat_still` counts stillness and stalls. Done when: the test fails before the fix and passes after it. Cheaper substitute: testing only mismatched session IDs.
+- [ ] Commit: `scripts: skip foreign-repo bosun jobs in heartbeat-still`
+
+**Test checkpoint:** `python3 -m unittest scripts.tests.test_campaign_guard -v` exits 0 with the new regression test failing before the fix and passing after.
 
 ## Verification
 

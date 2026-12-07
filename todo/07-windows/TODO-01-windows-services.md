@@ -51,7 +51,7 @@ title: "TODO-01 -- Windows Services"
 | 17 | §17 | Threads and locks for C programs | -- | [x] |
 | 18 | §18 | Durable document saving | D06 T01 §3 | [ ] |
 | 19 | §19 | Services sample program | §18 | [ ] |
-| 20 | §20 | Streaming file reader with sharing-violation status | -- | [ ] |
+| 20 | §20 | Streaming file reader with sharing-violation status | -- | [x] |
 
 ## 1. Several windows and pop-up windows
 
@@ -535,9 +535,12 @@ Isotone's `isotone::core::count_log_records_at_or_above` needs to open and strea
 - [x] Implement `why_stream()`, `im_file_reader_open`, `im_file_reader_read`, and `im_file_reader_close` in `src/file.c`, leaving `why()`, `im_read`, and `im_write` unchanged. `im_file_reader_open` uses `CreateFileW` with `GENERIC_READ`, `FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE`, `OPEN_EXISTING`, `FILE_FLAG_SEQUENTIAL_SCAN`, and zero retries, capturing `GetLastError()` before `im_free` cleanup; `im_file_reader_read` reads no contents on open, clamps each `ReadFile` to `min(capacity, 0x100000)` into the caller's buffer, returns `IM_OK` with `*bytes_read = 0` on `ERROR_BROKEN_PIPE` or 0 bytes read, and returns `why_stream(GetLastError())` immediately on any other `ReadFile` failure. Done when: live-log reads with an open append writer, rename-while-open, bounded chunking, and immediate refusals pass while `tests/test_seed.py` held-file tests stay green. Cheaper substitute: reusing `im_read`'s 2-second wait loop, buffering the whole file, or omitting `FILE_SHARE_WRITE | FILE_SHARE_DELETE`.
 - [x] Document `IM_SHARING_VIOLATION`, `IM_ACCESS_DENIED`, and the streaming reader in `docs/guide/text-and-files.md` (`reviewed=2026-12-06`): update the whole-file statement at the top, update the result table, show an `im_file_reader_open` / `im_file_reader_read` / `im_file_reader_close` loop that consumes `*bytes_read` bytes and distinguishes read failure from EOF, and explain which operations wait (`im_read`, `im_write`) vs fail immediately (`im_file_reader_open`, `im_file_reader_read`). Done when: `python3 tools/site/build.py --check` passes. Cheaper substitute: leaving the guide incomplete or stale.
 - [x] Add `file-reader-test` (`CMakeLists.txt`, `tests/fixtures/file_reader_test.c`), `ReadFile`/`CreateFileW`/`Sleep` instrumentation (extending `tests/fixtures/file_wait.c` or a sibling `file-reader-wait` fixture), and `tests/test_file_reader.py` verifying: live-log read with append writer open and rename-while-open, empty file, multi-chunk + short final read with `ReadFile` request-size and zero-read-on-open checks, locked second chunk returning `IM_FAILED` with `*bytes_read == 0` immediately, held file (`IM_SHARING_VIOLATION`, 1 open, 0 sleeps), directory (`IM_ACCESS_DENIED`, 1 open, 0 sleeps), missing file (`IM_MISSING`), invalid arguments and `capacity == 0`, early close and close-after-failure releasing the handle for immediate exclusive reopen in the same process, Tier 0 import check, C23/C++23 enum value assertions, and independent planted-fault tests for both `ERROR_SHARING_VIOLATION` and `ERROR_ACCESS_DENIED`. Done when: `python3 tools/prove.py .` runs on Windows without skipping the native or legacy wait suites and fails specifically on each planted fault. Cheaper substitute: WSL-only run or happy-path read only.
-- [ ] Commit: `base: streaming file reader with sharing-violation status`
+- [x] Commit: `base: streaming file reader with sharing-violation status`
 
 **Test checkpoint:** `python3 tools/prove.py .` exits 0 with native Windows execution of `tests/test_file_reader.py` and `tests/test_seed.py` wait tests, `python3 tools/header_check.py` and `python3 tools/site/build.py --check` pass, and each independent planted-fault test (`ERROR_SHARING_VIOLATION -> IM_FAILED` and `ERROR_ACCESS_DENIED -> IM_FAILED`) fails with its expected status diagnostic.
+
+> **Verified:** 2026-12-07 | §20 | c60249eedf635f0fc544d5f5c5b9d130c656b4bd
+> **Review:** `docs/reviews/d07-t01-s20.json`
 
 ## Verification
 
