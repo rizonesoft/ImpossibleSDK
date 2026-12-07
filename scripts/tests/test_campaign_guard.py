@@ -112,13 +112,29 @@ class HeartbeatStillLiveWorkTests(unittest.TestCase):
             for i in range(cg.MAX_LIVE_WORK_HEARTBEATS):
                 out = cg.heartbeat_still(str(self.root), self.session, proc_root=str(self.proc))
                 self.assertIn("progress", out)
-                decision = cg.stop_decision(str(self.root), self.session)
-                self.assertIsNotNone(decision)
+                if i < 2:
+                    decision = cg.stop_decision(str(self.root), self.session)
+                    self.assertIsNotNone(decision)
                 state = cg._read_state(str(self.root))
                 self.assertEqual(state.get("hb_live", 0), i + 1)
             # Next heartbeat exceeds MAX_LIVE_WORK_HEARTBEATS and must count as still even after stop_decision.
             after_cap = cg.heartbeat_still(str(self.root), self.session, proc_root=str(self.proc))
             self.assertIn("still 1 of", after_cap)
+
+    def test_live_helper_does_not_erase_second_trip_from_stop_hook(self) -> None:
+        _write_proc_entry(
+            self.proc,
+            42008,
+            cmdline=["python3", "tools/prove.py", "."],
+            environ={"ANTIGRAVITY_CONVERSATION_ID": self.session},
+        )
+        _, state_path = cg._paths(str(self.root))
+        state = cg._read_state(str(self.root))
+        state.update(trips=2, hb_live=1)
+        cg._write_json(state_path, state)
+        out = cg.heartbeat_still(str(self.root), self.session, proc_root=str(self.proc))
+        self.assertIn("second trip", out)
+        self.assertIsNone(cg.read_guard(str(self.root)))
 
     def test_heartbeat_still_ignores_zombie_self_and_other_repo_and_stalls(self) -> None:
         _write_proc_entry(
