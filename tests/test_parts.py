@@ -489,9 +489,9 @@ class PortableParts(unittest.TestCase):
         saw_close = False
 
         for line in pp.stdout.splitlines():
-            m = re.match(r'^#\s+\d+\s+"([^"]+)"', line)
+            m = re.match(r'^#\s+\d+\s+"((?:\\.|[^"\\])*)"', line)
             if m:
-                inc_file = m.group(1)
+                inc_file = m.group(1).replace('\\\\', '\\').replace('\\"', '"')
                 if inc_file.startswith("<"):
                     cur_is_target = False
                 else:
@@ -540,9 +540,9 @@ class PortableParts(unittest.TestCase):
         in_main = False
         direct = []
         for line in res.stdout.splitlines():
-            m = re.match(r'^#\s+\d+\s+"([^"]+)"', line)
+            m = re.match(r'^#\s+\d+\s+"((?:\\.|[^"\\])*)"', line)
             if m:
-                fname = m.group(1)
+                fname = m.group(1).replace('\\\\', '\\').replace('\\"', '"')
                 if source_path is None:
                     in_main = fname == "<stdin>"
                 else:
