@@ -57,6 +57,9 @@ MAX_BLOCKS_WITHOUT_PROGRESS = 3
 # Heartbeat resumptions in a row with no tree change that count one stall trip (`heartbeat-still`): at one heartbeat
 # every 5 minutes, about 30 minutes of resuming with nothing done; the second trip ends the run.
 MAX_HEARTBEAT_STILLS = 6
+# Maximum consecutive heartbeats a live background task or bosun job may suppress stillness without a tree change:
+# 24 heartbeats at 5 minutes (2 hours) covers a full Windows proof while ensuring a hung process still trips and ends.
+MAX_LIVE_WORK_HEARTBEATS = 24
 SCOPES = ("plan", "phase")
 # Claude Code stops a Stop hook at the timeout .claude/settings.json gives it (60 seconds) and treats that as a
 # non-blocking error, so the hook keeps its own deadline well inside it and still has time to record a failure.
@@ -894,15 +897,17 @@ def _ancestor_pids(proc_root: str) -> set[int]:
     return ancestors
 
 
-def _live_background_work(root: str, session: str, *, proc_root: str = "/proc") -> str | None:
+def _live_background_work(root: str, session: str, *, proc_root: str = "/proc", launch_tag: str = "") -> str | None:
     """Return a short label when this run has a live long-running check (a non-ancestor process in this session or a
-    live bosun acquire job for this repository), so heartbeat-still does not end a run during a long proof."""
+    live bosun acquire job for this repository owned by this session/launch_tag), so heartbeat-still does not end a
+    run during a long proof."""
     if not os.path.isdir(proc_root):
         return None
     ancestors = _ancestor_pids(proc_root)
     root_norm = os.path.normpath(root)
     root_real = os.path.realpath(root)
     session_entry = f"ANTIGRAVITY_CONVERSATION_ID={session}".encode("utf-8") if session else b""
+    tag_entry = f"CONCLAVE_UNATTENDED_TAG={launch_tag}".encode("utf-8") if launch_tag else b""
     try:
         entries = os.listdir(proc_root)
     except OSError:
@@ -925,6 +930,8 @@ def _live_background_work(root: str, session: str, *, proc_root: str = "/proc") 
                 continue
             with open(os.path.join(proc_dir, "cmdline"), "rb") as fh:
                 raw_cmd = fh.read()
+            with open(os.path.join(proc_dir, "environ"), "rb") as fh:
+                raw_env = fh.read()
         except OSError:
             continue
         args = [part.decode("utf-8", "replace") for part in raw_cmd.split(b"\0") if part]
@@ -932,7 +939,13 @@ def _live_background_work(root: str, session: str, *, proc_root: str = "/proc") 
             continue
         if any(os.path.basename(arg) == "campaign_guard.py" for arg in args):
             continue
-        # Live bosun acquire holding a slot for this repository.
+        env_entries = raw_env.split(b"\0")
+        owned_by_run = (bool(session_entry) and session_entry in env_entries) or (
+            bool(tag_entry) and tag_entry in env_entries
+        )
+        if not owned_by_run:
+            continue
+        # Live bosun acquire holding a slot for this repository and owned by this run.
         has_bosun = any(os.path.basename(arg).lower() in ("bosun", "bosun.exe") for arg in args)
         if has_bosun and "acquire" in args and "--repo" in args:
             idx = args.index("--repo")
@@ -940,24 +953,18 @@ def _live_background_work(root: str, session: str, *, proc_root: str = "/proc") 
                 repo_arg = args[idx + 1]
                 if os.path.normpath(repo_arg) in (root_norm, root_real) or os.path.realpath(repo_arg) == root_real:
                     return f"bosun job (pid {pid})"
-        # Live background task belonging to this session.
-        if session_entry:
-            try:
-                with open(os.path.join(proc_dir, "environ"), "rb") as fh:
-                    raw_env = fh.read()
-            except OSError:
-                continue
-            if session_entry in raw_env.split(b"\0"):
-                return f"background task (pid {pid})"
+        # Live background task belonging to this run.
+        return f"background task (pid {pid})"
     return None
 
 
 def heartbeat_still(root: str, session: str, *, proc_root: str = "/proc") -> str:
     """One heartbeat resumption's progress accounting, for a harness whose Stop hook cannot hold the run (or a run
     the hook has let go): it compares the tree with the same `fingerprint` the Stop hook's breaker keeps, so the two
-    observers share one notion of progress and one `trips` count. A changed tree or a live background check for this
-    run resets `blocks`, `hb_still` and `trips`; MAX_HEARTBEAT_STILLS resumptions in a row with no change count one
-    trip; the second trip ends the run with reason `stall` through `end`'s own path. Source: RasterFold
+    observers share one notion of progress and one `trips` count. A changed tree resets `blocks`, `hb_still`, `hb_live`
+    and `trips`; a live background check owned by this run suppresses stillness for at most MAX_LIVE_WORK_HEARTBEATS
+    consecutive heartbeats so a hung process still trips; MAX_HEARTBEAT_STILLS resumptions in a row with no change
+    count one trip; the second trip ends the run with reason `stall` through `end`'s own path. Source: RasterFold
     `scripts/campaign_guard.py:771` (b334933), which kept a second fingerprint and left the ending to its heartbeat
     prompt."""
     guard = read_guard(root)
@@ -973,7 +980,7 @@ def heartbeat_still(root: str, session: str, *, proc_root: str = "/proc") -> str
         raise GuardError(f"the run file {run_rel} is missing") from None
     deadline = time.monotonic() + _env_int("CAMPAIGN_HEARTBEAT_BUDGET_SECONDS", 120)
     print_ = fingerprint(root, run_rel, run_text, deadline)
-    active = _live_background_work(root, session, proc_root=proc_root)
+    active = _live_background_work(root, session, proc_root=proc_root, launch_tag=str(guard.get("launch_tag") or ""))
     _, state_path = _paths(root)
     with _Lock(root):
         try:
@@ -984,13 +991,15 @@ def heartbeat_still(root: str, session: str, *, proc_root: str = "/proc") -> str
             return "heartbeat-still: the guard changed while noting; nothing written"
         state = dict(_read_state(root))
         if str(state.get("fingerprint", "")) != print_:
-            state.update(fingerprint=print_, blocks=0, hb_still=0, trips=0, stalled=False)
+            state.update(fingerprint=print_, blocks=0, hb_still=0, hb_live=0, trips=0, stalled=False)
             _write_json(state_path, state)
             return "heartbeat-still: progress (still count and trips reset)"
         if active is not None:
-            state.update(fingerprint=print_, blocks=0, hb_still=0, trips=0, stalled=False)
-            _write_json(state_path, state)
-            return f"heartbeat-still: progress (live {active}; still count and trips reset)"
+            hb_live = int(state.get("hb_live", 0) or 0) + 1
+            if hb_live <= MAX_LIVE_WORK_HEARTBEATS:
+                state.update(fingerprint=print_, blocks=0, hb_still=0, hb_live=hb_live, trips=0, stalled=False)
+                _write_json(state_path, state)
+                return f"heartbeat-still: progress (live {active}, {hb_live} of {MAX_LIVE_WORK_HEARTBEATS}; still count and trips reset)"
         if int(state.get("trips", 0) or 0) >= 2:
             # The Stop hook counted the second trip since this heartbeat last looked: the run is stalled already.
             return "heartbeat-still: second trip (recorded by the Stop hook); " + _end_locked(root, session, "stall", None)

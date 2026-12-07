@@ -190,11 +190,17 @@ def main():
                    "tests.test_shaders"],
                   cwd=SDK, check=True, timeout=600)
     sdk = SDK if folder == SDK else app_build.sdk_at(app_build.pinned(folder))  # what the program was built with
-    wslenv = "IMPOSSIBLE_BUILD:IMPOSSIBLE_SDK_DIR:PYTHONDONTWRITEBYTECODE:GIT_CONFIG_COUNT:GIT_CONFIG_KEY_0:GIT_CONFIG_VALUE_0"
+    safe_dirs = [f"%(prefix)/{there(folder).replace(chr(92), '/')}"]
+    if sdk != folder:
+        safe_dirs.append(f"%(prefix)/{there(sdk).replace(chr(92), '/')}")
+    wslenv_parts = ["IMPOSSIBLE_BUILD", "IMPOSSIBLE_SDK_DIR", "PYTHONDONTWRITEBYTECODE", "GIT_CONFIG_COUNT"]
     env = {**os.environ, "IMPOSSIBLE_BUILD": there(folder / "build/linux"), "IMPOSSIBLE_SDK_DIR": there(sdk),
-           "PYTHONDONTWRITEBYTECODE": "1",
-           "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.directory", "GIT_CONFIG_VALUE_0": "*",
-           "WSLENV": wslenv}
+           "PYTHONDONTWRITEBYTECODE": "1", "GIT_CONFIG_COUNT": str(len(safe_dirs))}
+    for i, safe_dir in enumerate(safe_dirs):
+        env[f"GIT_CONFIG_KEY_{i}"] = "safe.directory"
+        env[f"GIT_CONFIG_VALUE_{i}"] = safe_dir
+        wslenv_parts.extend([f"GIT_CONFIG_KEY_{i}", f"GIT_CONFIG_VALUE_{i}"])
+    wslenv = ":".join(wslenv_parts)
     if os.environ.get("IMPOSSIBLE_WINDOWS_TOOLS"):
         env["IMPOSSIBLE_TOOLS"] = os.environ["IMPOSSIBLE_WINDOWS_TOOLS"]
         wslenv += ":IMPOSSIBLE_TOOLS"

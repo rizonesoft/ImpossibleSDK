@@ -72,15 +72,33 @@ class HeartbeatStillLiveWorkTests(unittest.TestCase):
             self.proc,
             42002,
             cmdline=["/init", "bosun.exe", "acquire", "--side", "wsl", "--repo", str(self.root)],
-            environ={},
+            environ={"ANTIGRAVITY_CONVERSATION_ID": self.session},
         )
         for _ in range(cg.MAX_HEARTBEAT_STILLS * 2 + 2):
             out = cg.heartbeat_still(str(self.root), self.session, proc_root=str(self.proc))
             self.assertIn("progress", out)
+            self.assertIn("bosun job", out)
         self.assertIsNotNone(cg.read_guard(str(self.root)))
         state = cg._read_state(str(self.root))
         self.assertEqual(state.get("trips", 0), 0)
         self.assertEqual(state.get("hb_still", 0), 0)
+
+    def test_heartbeat_still_caps_live_work_and_stalls_hung_process(self) -> None:
+        _write_proc_entry(
+            self.proc,
+            42006,
+            cmdline=["python3", "tools/prove.py", "."],
+            environ={"ANTIGRAVITY_CONVERSATION_ID": self.session},
+        )
+        for _ in range(cg.MAX_LIVE_WORK_HEARTBEATS):
+            out = cg.heartbeat_still(str(self.root), self.session, proc_root=str(self.proc))
+            self.assertIn("progress", out)
+        self.assertIsNotNone(cg.read_guard(str(self.root)))
+        ended = ""
+        for _ in range(cg.MAX_HEARTBEAT_STILLS * 2):
+            ended = cg.heartbeat_still(str(self.root), self.session, proc_root=str(self.proc))
+        self.assertIn("second trip", ended)
+        self.assertIsNone(cg.read_guard(str(self.root)))
 
     def test_heartbeat_still_ignores_zombie_self_and_other_repo_and_stalls(self) -> None:
         _write_proc_entry(
@@ -99,8 +117,8 @@ class HeartbeatStillLiveWorkTests(unittest.TestCase):
         _write_proc_entry(
             self.proc,
             42005,
-            cmdline=["/init", "bosun.exe", "acquire", "--side", "wsl", "--repo", "/some/other/repo"],
-            environ={},
+            cmdline=["/init", "bosun.exe", "acquire", "--side", "wsl", "--repo", str(self.root)],
+            environ={"ANTIGRAVITY_CONVERSATION_ID": "some-other-session"},
         )
         ended = ""
         for _ in range(cg.MAX_HEARTBEAT_STILLS * 2):
@@ -120,6 +138,13 @@ class ProcessPlanResumePhaseTests(unittest.TestCase):
             text = (repo / rel).read_text(encoding="utf-8")
             self.assertIn("re-chooses the first ready phase", text, rel)
             self.assertIn("never inherits the old phase", text, rel)
+
+    def test_no_wildcard_git_safe_directory_in_tools(self) -> None:
+        repo = Path(__file__).resolve().parent.parent.parent
+        for path in (repo / "tools").rglob("*.py"):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("safe.directory=*", text, str(path))
+            self.assertNotIn('"GIT_CONFIG_VALUE_0": "*"', text, str(path))
 
 
 if __name__ == "__main__":

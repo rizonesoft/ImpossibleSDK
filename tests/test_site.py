@@ -26,7 +26,10 @@ class Site(unittest.TestCase):
         cls.folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         cls.copy = Path(cls.folder.name, "sdk")
         # Clone local history (isolated from ROOT, no hardlinks for cross-drive Windows temp dirs) so stamped receipt SHAs resolve.
-        subprocess.run(["git", "-c", "safe.directory=*", "clone", "-q", "--no-hardlinks", "--no-checkout", str(ROOT), str(cls.copy)],
+        safe_dir = str(ROOT.resolve()).replace("\\", "/")
+        if safe_dir.startswith("//"):
+            safe_dir = f"%(prefix)/{safe_dir}"
+        subprocess.run(["git", "-c", f"safe.directory={safe_dir}", "clone", "-q", "--no-hardlinks", "--no-checkout", str(ROOT), str(cls.copy)],
                        check=True, capture_output=True, timeout=60)
         skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
         for name in KEEP:

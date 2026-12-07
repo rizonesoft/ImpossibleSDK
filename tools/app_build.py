@@ -42,7 +42,10 @@ def pinned(program):
 def sdk_at(commit, sdk=SDK, cache=None):
     """A folder that holds the SDK at that commit: a copy from its history, compared file by file."""
     def git(*arguments, **more):
-        return subprocess.run(["git", "-c", "safe.directory=*", "-C", str(sdk), *arguments], capture_output=True, check=True, **more).stdout
+        safe_dir = str(sdk.resolve()).replace("\\", "/")
+        if safe_dir.startswith("//"):
+            safe_dir = f"%(prefix)/{safe_dir}"
+        return subprocess.run(["git", "-c", f"safe.directory={safe_dir}", "-C", str(sdk), *arguments], capture_output=True, check=True, **more).stdout
 
     try:
         archive = git("archive", "--format=tar", commit)
