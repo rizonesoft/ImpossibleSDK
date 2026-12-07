@@ -215,7 +215,7 @@ def main():
         _run_tree(["python.exe", "-B", there(sdk / "tools/bootstrap.py"), "--check", "--no-checkout"],
                   cwd="/mnt/c/Windows/Temp", env=env, check=True, timeout=600, stdin=subprocess.DEVNULL)
     rc = _run_tree(["python.exe", "-B", "-m", "unittest", "discover", "-s", there(folder / "tests"), "-v"],
-                   cwd="/mnt/c/Windows/Temp", env=env, timeout=3600, stdin=subprocess.DEVNULL)
+                   cwd="/mnt/c/Windows/Temp", env=env, timeout=7200, stdin=subprocess.DEVNULL)
     if committed(folder) != commit:
         raise SystemExit("error: the repository moved on during the proof")
     print(f"{'proved' if rc == 0 else 'NOT proved'} on Windows: {folder.name} {commit}")

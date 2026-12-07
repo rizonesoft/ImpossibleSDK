@@ -109,5 +109,18 @@ class HeartbeatStillLiveWorkTests(unittest.TestCase):
         self.assertIsNone(cg.read_guard(str(self.root)))
 
 
+class ProcessPlanResumePhaseTests(unittest.TestCase):
+    def test_all_three_process_plan_skills_rechoose_first_ready_phase_on_resume(self) -> None:
+        repo = Path(__file__).resolve().parent.parent.parent
+        for rel in (
+            ".agents/skills/process-plan/SKILL.md",
+            ".claude/skills/process-plan/SKILL.md",
+            ".codex/skills/process-plan/SKILL.md",
+        ):
+            text = (repo / rel).read_text(encoding="utf-8")
+            self.assertIn("re-chooses the first ready phase", text, rel)
+            self.assertIn("never inherits the old phase", text, rel)
+
+
 if __name__ == "__main__":
     unittest.main()

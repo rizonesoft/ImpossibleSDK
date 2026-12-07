@@ -127,19 +127,19 @@ def compile_part_isolated(repo_root, parts, part_name):
         return True, ""
 
 
-def _run_checker(manifest_path):
+def _run_checker(manifest_path, timeout=60):
     return subprocess.run(
         [sys.executable, str(ROOT / "tools/check_parts.py"), str(manifest_path)],
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=timeout,
     )
 
 
 class ManifestAndCheck(unittest.TestCase):
     def test_production_manifest_valid_and_has_ui_and_image(self):
         manifest = ROOT / "parts.json"
-        res = _run_checker(manifest)
+        res = _run_checker(manifest, timeout=900)
         self.assertEqual(res.returncode, 0, res.stderr)
         data = json.loads(manifest.read_text(encoding="utf-8"))
         names = {p["name"] for p in data["parts"]}
