@@ -28,5 +28,54 @@ class Committed(unittest.TestCase):
             self.assertRaisesRegex(SystemExit, "uncommitted", prove.committed, folder)
 
 
+class WindowsLocalStage(unittest.TestCase):
+    def test_stage_copies_tree_and_built_programs_and_cleans_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "sample-repo"
+            (repo / "build/linux/bin").mkdir(parents=True)
+            (repo / "build/linux/bin/demo.exe").write_bytes(b"MZdemo")
+            (repo / "tests").mkdir()
+            (repo / "tests/test_ok.py").write_text("ok = True\n", encoding="utf-8")
+            (repo / "__pycache__").mkdir()
+            (repo / "__pycache__/junk.pyc").write_bytes(b"pyc")
+            ro_dir = repo / ".git/objects/00"
+            ro_dir.mkdir(parents=True)
+            ro_file = ro_dir / "deadbeef"
+            ro_file.write_bytes(b"obj")
+            os.chmod(ro_file, 0o444)
+
+            scratch = root / "scratch"
+            stage, local_repo, local_sdk = prove.stage_for_windows(repo, repo, scratch, "abc1234")
+            try:
+                self.assertEqual(stage.parent, scratch)
+                self.assertEqual(local_repo, local_sdk)
+                self.assertEqual((local_repo / "build/linux/bin/demo.exe").read_bytes(), b"MZdemo")
+                self.assertTrue((local_repo / "tests/test_ok.py").is_file())
+                self.assertFalse((local_repo / "__pycache__").exists())
+            finally:
+                os.chmod(ro_file, 0o644)
+                prove.cleanup_stage(stage)
+            self.assertFalse(stage.exists())
+
+    def test_windows_scratch_root_reads_local_toml(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "repo"
+            (repo / ".conclave").mkdir(parents=True)
+            custom_scratch = root / "custom-scratch"
+            (repo / ".conclave/local.toml").write_text(
+                f'[paths]\nscratch = "{custom_scratch.as_posix()}"\n',
+                encoding="utf-8",
+            )
+            resolved = prove.windows_scratch_root(repo)
+            self.assertEqual(resolved, custom_scratch)
+            self.assertTrue(resolved.is_dir())
+
+    def test_git_safe_dir_prefixes_only_unc_paths(self):
+        self.assertEqual(prove._git_safe_dir(r"R:\scratch\demo"), "R:/scratch/demo")
+        self.assertEqual(prove._git_safe_dir(r"\\wsl.localhost\Ubuntu\home\u\SDK"), "%(prefix)///wsl.localhost/Ubuntu/home/u/SDK")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -115,3 +115,71 @@ jobs:
         run: |
           python scripts/todo-graph.py validate --all
           python scripts/todo-graph.py plan --check
+
+  live:
+    runs-on: windows-latest
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Install pinned Python test dependencies
+        run: python -m pip install --disable-pip-version-check "pillow==13.0.0"
+      - uses: actions/cache@v6
+        with:
+          path: ~\AppData\Local\ImpossibleSDK
+          key: tools-windows-latest-${{ hashFiles('toolchain.json') }}
+      - name: Install the pinned toolchain
+        run: |
+          python tools/bootstrap.py
+          python tools/bootstrap.py --check
+      - name: Cache pinned WinUI NuGet package
+        uses: actions/cache@v6
+        with:
+          path: ~/.nuget/packages/microsoft.windowsappsdk.winui
+          key: winui-nuget-${{ hashFiles('reference/packages.lock.json') }}
+      - name: Fetch pinned WinUI NuGet package
+        shell: bash
+        run: |
+          python - <<'EOF'
+          import hashlib, json, urllib.request, zipfile
+          from pathlib import Path
+          lock = json.loads(Path("reference/packages.lock.json").read_text(encoding="utf-8"))
+          pkg = json.loads(Path("reference/package.json").read_text(encoding="utf-8"))
+          deps = next(iter(lock["dependencies"].values()))
+          info = deps["Microsoft.WindowsAppSDK.WinUI"]
+          ver = info["resolved"]
+          if ver != pkg["winui_component"]["version"]:
+              raise SystemExit(f"WinUI version mismatch: lock={ver} != package.json={pkg['winui_component']['version']}")
+          want_gx_sha256 = pkg["generic_xaml_sha256"]
+          dst = Path.home() / ".nuget/packages/microsoft.windowsappsdk.winui" / ver
+          dll = dst / "runtimes-framework/win-x64/native/Microsoft.ui.xaml.dll"
+          gx = dst / "lib/native/Microsoft.UI/Themes/generic.xaml"
+          if not (dll.is_file() and gx.is_file()):
+              url = f"https://api.nuget.org/v3-flatcontainer/microsoft.windowsappsdk.winui/{ver}/microsoft.windowsappsdk.winui.{ver}.nupkg"
+              dst.mkdir(parents=True, exist_ok=True)
+              nupkg = dst / f"microsoft.windowsappsdk.winui.{ver}.nupkg"
+              urllib.request.urlretrieve(url, nupkg)
+              try:
+                  with zipfile.ZipFile(nupkg) as zf:
+                      for member in ("runtimes-framework/win-x64/native/Microsoft.ui.xaml.dll", "lib/native/Microsoft.UI/Themes/generic.xaml"):
+                          zf.extract(member, dst)
+              finally:
+                  nupkg.unlink(missing_ok=True)
+              got_gx_sha256 = hashlib.sha256(gx.read_bytes()).hexdigest()
+              if got_gx_sha256 != want_gx_sha256:
+                  gx.unlink(missing_ok=True)
+                  dll.unlink(missing_ok=True)
+                  raise SystemExit(f"generic.xaml sha256 mismatch: {got_gx_sha256} != {want_gx_sha256}")
+          EOF
+      - name: Build SDK binaries
+        run: python tools/build.py --no-test
+      - name: Run live WinUI reference tests
+        env:
+          IMPOSSIBLE_DISPLAY: desktop
+        run: python -m unittest tests.test_live -v

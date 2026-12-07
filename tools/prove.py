@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Prove a repository on Windows, from WSL: python3 tools/prove.py <repository folder>
 
-Builds the committed work in WSL, then Windows' own Python runs the tests against
-those same programs where they are, on WSL's disk, as one call from WSL. A test
-that needs Windows' file system makes its folder with tempfile, which on Windows
-is a Windows disk.
+Builds the committed work in WSL, copies the committed tree and built programs
+to a Windows-local scratch folder (under paths.scratch in .conclave/local.toml
+or R:\\scratch), runs Windows' own Python tests there, and cleans up the copy
+afterwards. Kept for reproducing a red Windows CI job or when CI cannot answer.
 """
 import argparse
 import errno
 import os
+import shutil
 import signal
+import stat
 import subprocess
 import sys
+import tempfile
+import tomllib
 from pathlib import Path
 
 SDK = Path(__file__).resolve().parents[1]
@@ -35,6 +39,90 @@ def committed(folder):
 def there(path):
     """The Windows spelling of a path."""
     return subprocess.run(["wslpath", "-w", str(path)], capture_output=True, text=True, check=True, timeout=30).stdout.strip()
+
+
+def _from_windows_path(raw):
+    """Convert a Windows path to a WSL path when running on WSL, else return Path(raw)."""
+    text = str(raw).strip()
+    if len(text) >= 2 and text[1] == ":" or text.startswith("\\\\"):
+        return Path(subprocess.run(["wslpath", "-u", text], capture_output=True, text=True, check=True, timeout=30).stdout.strip())
+    return Path(text)
+
+
+def _read_scratch_setting(folder):
+    """Return paths.scratch from .conclave/local.toml in folder or SDK, or None."""
+    candidates = [Path(folder) / ".conclave/local.toml"]
+    if Path(folder).resolve() != SDK:
+        candidates.append(SDK / ".conclave/local.toml")
+    for cfg in candidates:
+        if not cfg.is_file():
+            continue
+        data = tomllib.loads(cfg.read_text(encoding="utf-8"))
+        paths = data.get("paths")
+        if isinstance(paths, dict) and isinstance(paths.get("scratch"), str) and paths["scratch"].strip():
+            return paths["scratch"].strip()
+    return None
+
+
+def windows_scratch_root(folder):
+    """Resolve the Windows-local scratch folder for staging prove.py copies."""
+    configured = _read_scratch_setting(folder)
+    if configured:
+        root = _from_windows_path(configured)
+    elif Path("/mnt/r/scratch").is_dir() or Path("/mnt/r").is_dir():
+        root = Path("/mnt/r/scratch")
+    else:
+        root = Path("/mnt/c/Windows/Temp")
+    root.mkdir(parents=True, exist_ok=True)
+    return root
+
+
+def _ignore_copy(_directory, names):
+    return [n for n in names if n in ("__pycache__", ".pytest_cache", ".mypy_cache") or n.endswith(".pyc")]
+
+
+def _handle_remove_readonly(func, path, _exc):
+    try:
+        os.chmod(path, stat.S_IWRITE | stat.S_IREAD | stat.S_IEXEC)
+    except OSError:
+        pass
+    func(path)
+
+
+def stage_for_windows(folder, sdk, scratch_root, commit):
+    """Copy the committed tree and built programs to a Windows-local scratch folder."""
+    folder = Path(folder).resolve()
+    sdk = Path(sdk).resolve()
+    scratch = Path(scratch_root)
+    scratch.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(prefix=f"impossible-prove-{folder.name}-{commit}-", dir=str(scratch)))
+    try:
+        local_folder = stage / folder.name
+        shutil.copytree(folder, local_folder, ignore=_ignore_copy)
+        if sdk == folder:
+            local_sdk = local_folder
+        else:
+            local_sdk = stage / "sdk"
+            shutil.copytree(sdk, local_sdk, ignore=_ignore_copy)
+        return stage, local_folder, local_sdk
+    except BaseException:
+        cleanup_stage(stage)
+        raise
+
+
+def cleanup_stage(stage):
+    """Remove a staged Windows-local scratch copy, handling read-only git objects."""
+    stage = Path(stage)
+    if stage.exists():
+        shutil.rmtree(stage, onexc=_handle_remove_readonly)
+
+
+def _git_safe_dir(win_path):
+    """Format a Windows path for git safe.directory (%(prefix)/ only for UNC paths)."""
+    normalised = win_path.replace("\\", "/")
+    if win_path.startswith("\\\\"):
+        return f"%(prefix)/{normalised}"
+    return normalised
 
 
 def _descendants_linux(root_pid):
@@ -190,40 +278,45 @@ def main():
                    "tests.test_shaders"],
                   cwd=SDK, check=True, timeout=600)
     sdk = SDK if folder == SDK else app_build.sdk_at(app_build.pinned(folder))  # what the program was built with
-    safe_dirs = [f"%(prefix)/{there(folder).replace(chr(92), '/')}"]
-    if sdk != folder:
-        safe_dirs.append(f"%(prefix)/{there(sdk).replace(chr(92), '/')}")
-    winui_dir = Path(os.environ.get("IMPOSSIBLE_WINUI", Path.home() / ".cache/impossible-sdk/winui"))
-    if winui_dir.is_dir():
-        safe_dirs.append(f"%(prefix)/{there(winui_dir).replace(chr(92), '/')}")
-    wslenv_parts = ["IMPOSSIBLE_BUILD", "IMPOSSIBLE_SDK_DIR", "PYTHONDONTWRITEBYTECODE", "GIT_CONFIG_COUNT"]
-    env = {**os.environ, "IMPOSSIBLE_BUILD": there(folder / "build/linux"), "IMPOSSIBLE_SDK_DIR": there(sdk),
-           "PYTHONDONTWRITEBYTECODE": "1", "GIT_CONFIG_COUNT": str(len(safe_dirs))}
-    for i, safe_dir in enumerate(safe_dirs):
-        env[f"GIT_CONFIG_KEY_{i}"] = "safe.directory"
-        env[f"GIT_CONFIG_VALUE_{i}"] = safe_dir
-        wslenv_parts.extend([f"GIT_CONFIG_KEY_{i}", f"GIT_CONFIG_VALUE_{i}"])
-    wslenv = ":".join(wslenv_parts)
-    if os.environ.get("IMPOSSIBLE_WINDOWS_TOOLS"):
-        env["IMPOSSIBLE_TOOLS"] = os.environ["IMPOSSIBLE_WINDOWS_TOOLS"]
-        wslenv += ":IMPOSSIBLE_TOOLS"
-    if winui_dir.is_dir():
-        env["IMPOSSIBLE_WINUI"] = there(winui_dir)
-        wslenv += ":IMPOSSIBLE_WINUI"
-    nuget_dir = Path(os.environ.get("NUGET_PACKAGES", Path.home() / ".nuget/packages"))
-    if nuget_dir.is_dir():
-        env["NUGET_PACKAGES"] = there(nuget_dir)
-        wslenv += ":NUGET_PACKAGES"
-    env["WSLENV"] = wslenv
-    if folder == SDK:
-        # Ensure Windows-side pinned tools (including winflexbison and vkd3d) are installed and verified
-        # before Windows Python discovers tests that invoke native Windows compilers.
-        _run_tree(["python.exe", "-B", there(sdk / "tools/bootstrap.py"), "--no-checkout"],
-                  cwd="/mnt/c/Windows/Temp", env=env, check=True, timeout=1800, stdin=subprocess.DEVNULL)
-        _run_tree(["python.exe", "-B", there(sdk / "tools/bootstrap.py"), "--check", "--no-checkout"],
-                  cwd="/mnt/c/Windows/Temp", env=env, check=True, timeout=600, stdin=subprocess.DEVNULL)
-    rc = _run_tree(["python.exe", "-B", "-m", "unittest", "discover", "-s", there(folder / "tests"), "-v"],
-                   cwd="/mnt/c/Windows/Temp", env=env, timeout=7200, stdin=subprocess.DEVNULL)
+    scratch_root = windows_scratch_root(folder)
+    stage, local_folder, local_sdk = stage_for_windows(folder, sdk, scratch_root, commit)
+    try:
+        safe_dirs = [_git_safe_dir(there(local_folder))]
+        if local_sdk != local_folder:
+            safe_dirs.append(_git_safe_dir(there(local_sdk)))
+        winui_dir = Path(os.environ.get("IMPOSSIBLE_WINUI", Path.home() / ".cache/impossible-sdk/winui"))
+        if winui_dir.is_dir():
+            safe_dirs.append(_git_safe_dir(there(winui_dir)))
+        wslenv_parts = ["IMPOSSIBLE_BUILD", "IMPOSSIBLE_SDK_DIR", "PYTHONDONTWRITEBYTECODE", "GIT_CONFIG_COUNT"]
+        env = {**os.environ, "IMPOSSIBLE_BUILD": there(local_folder / "build/linux"), "IMPOSSIBLE_SDK_DIR": there(local_sdk),
+               "PYTHONDONTWRITEBYTECODE": "1", "GIT_CONFIG_COUNT": str(len(safe_dirs))}
+        for i, safe_dir in enumerate(safe_dirs):
+            env[f"GIT_CONFIG_KEY_{i}"] = "safe.directory"
+            env[f"GIT_CONFIG_VALUE_{i}"] = safe_dir
+            wslenv_parts.extend([f"GIT_CONFIG_KEY_{i}", f"GIT_CONFIG_VALUE_{i}"])
+        wslenv = ":".join(wslenv_parts)
+        if os.environ.get("IMPOSSIBLE_WINDOWS_TOOLS"):
+            env["IMPOSSIBLE_TOOLS"] = os.environ["IMPOSSIBLE_WINDOWS_TOOLS"]
+            wslenv += ":IMPOSSIBLE_TOOLS"
+        if winui_dir.is_dir():
+            env["IMPOSSIBLE_WINUI"] = there(winui_dir)
+            wslenv += ":IMPOSSIBLE_WINUI"
+        nuget_dir = Path(os.environ.get("NUGET_PACKAGES", Path.home() / ".nuget/packages"))
+        if nuget_dir.is_dir():
+            env["NUGET_PACKAGES"] = there(nuget_dir)
+            wslenv += ":NUGET_PACKAGES"
+        env["WSLENV"] = wslenv
+        if folder == SDK:
+            # Ensure Windows-side pinned tools (including winflexbison and vkd3d) are installed and verified
+            # before Windows Python discovers tests that invoke native Windows compilers.
+            _run_tree(["python.exe", "-B", there(local_sdk / "tools/bootstrap.py"), "--no-checkout"],
+                      cwd="/mnt/c/Windows/Temp", env=env, check=True, timeout=1800, stdin=subprocess.DEVNULL)
+            _run_tree(["python.exe", "-B", there(local_sdk / "tools/bootstrap.py"), "--check", "--no-checkout"],
+                      cwd="/mnt/c/Windows/Temp", env=env, check=True, timeout=600, stdin=subprocess.DEVNULL)
+        rc = _run_tree(["python.exe", "-B", "-m", "unittest", "discover", "-s", there(local_folder / "tests"), "-v"],
+                       cwd="/mnt/c/Windows/Temp", env=env, timeout=7200, stdin=subprocess.DEVNULL)
+    finally:
+        cleanup_stage(stage)
     if committed(folder) != commit:
         raise SystemExit("error: the repository moved on during the proof")
     print(f"{'proved' if rc == 0 else 'NOT proved'} on Windows: {folder.name} {commit}")
