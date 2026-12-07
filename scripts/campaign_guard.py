@@ -845,12 +845,13 @@ def stop_decision(root: str, session: str) -> dict | None:
         old = _read_state(root)
         state = {"fingerprint": str(old.get("fingerprint", "")), "blocks": int(old.get("blocks", 0) or 0),
                  "trips": int(old.get("trips", 0) or 0), "stalled": False,
-                 "hb_still": int(old.get("hb_still", 0) or 0)}  # the heartbeat's count: one progress, two observers
+                 "hb_still": int(old.get("hb_still", 0) or 0),
+                 "hb_live": int(old.get("hb_live", 0) or 0)}  # the heartbeat's counts: one progress, two observers
         # An error the heartbeat has not acknowledged yet stays until it is (`hook-error --ack`).
         state.update({k: old[k] for k in ("hook_error", "hook_error_at") if old.get(k)})
         if state["fingerprint"] != print_:
             # The tree moved: real progress resets both observers' counts and the trips they share.
-            state.update(fingerprint=print_, blocks=0, trips=0, hb_still=0)
+            state.update(fingerprint=print_, blocks=0, trips=0, hb_still=0, hb_live=0)
         if state["blocks"] >= MAX_BLOCKS_WITHOUT_PROGRESS:
             # Repeated pushes with no change to the tree mean the session is stuck, not idle: let it stop.
             state.update(blocks=0, trips=state["trips"] + 1, stalled=True, stalled_at=_utc_now())

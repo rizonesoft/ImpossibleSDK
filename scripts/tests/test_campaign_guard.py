@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from scripts import campaign_guard as cg
@@ -99,6 +100,25 @@ class HeartbeatStillLiveWorkTests(unittest.TestCase):
             ended = cg.heartbeat_still(str(self.root), self.session, proc_root=str(self.proc))
         self.assertIn("second trip", ended)
         self.assertIsNone(cg.read_guard(str(self.root)))
+
+    def test_stop_hook_preserves_hb_live_across_interleaved_heartbeats(self) -> None:
+        _write_proc_entry(
+            self.proc,
+            42007,
+            cmdline=["python3", "tools/prove.py", "."],
+            environ={"ANTIGRAVITY_CONVERSATION_ID": self.session},
+        )
+        with unittest.mock.patch.object(cg, "ready_rows", return_value=(1, "D01 T01 §5")):
+            for i in range(cg.MAX_LIVE_WORK_HEARTBEATS):
+                out = cg.heartbeat_still(str(self.root), self.session, proc_root=str(self.proc))
+                self.assertIn("progress", out)
+                decision = cg.stop_decision(str(self.root), self.session)
+                self.assertIsNotNone(decision)
+                state = cg._read_state(str(self.root))
+                self.assertEqual(state.get("hb_live", 0), i + 1)
+            # Next heartbeat exceeds MAX_LIVE_WORK_HEARTBEATS and must count as still even after stop_decision.
+            after_cap = cg.heartbeat_still(str(self.root), self.session, proc_root=str(self.proc))
+            self.assertIn("still 1 of", after_cap)
 
     def test_heartbeat_still_ignores_zombie_self_and_other_repo_and_stalls(self) -> None:
         _write_proc_entry(
