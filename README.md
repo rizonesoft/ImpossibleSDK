@@ -70,7 +70,7 @@ Legend: ✅ works · 🚧 in progress · 📋 planned
 | Web readers: HTML and CSS | 📋 | [Web](todo/04-web/TODO-01-web-readers.md) |
 | Clipboard, input methods, screen readers, sound, settings | 🚧 | [Windows services](todo/07-windows/TODO-01-windows-services.md) |
 | Printing | 📋 | [Printing](todo/07-windows/TODO-02-printing.md) |
-| Installer, first release | 📋 | [Parts and release](todo/08-release/TODO-01-parts-and-release.md) |
+| Installer, first release | 🚧 | [Parts and release](todo/08-release/TODO-01-parts-and-release.md) |
 
 <!-- /site:status -->
 

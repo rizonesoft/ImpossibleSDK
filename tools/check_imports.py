@@ -256,11 +256,11 @@ def problems(data, tier, *, allow_test_build=False, tiers_path=None, parts=(), p
     valid_imports = [(dll, name) for dll, name in raw_imports if name not in (ORDINAL, BOUND, NOTHING)]
     part_list = list(parts)
     details = {}
-    unknown_imports = False
+    unknown_set = set()
     try:
         eff = tiers_mod.effective_tier(valid_imports, part_list, tiers_path=tpath, parts_path=ppath, _details=details)
-    except tiers_mod.UnknownImportsError:
-        unknown_imports = True
+    except tiers_mod.UnknownImportsError as err:
+        unknown_set = set(err.unknown)
         if part_list:
             valid_tiers = [entry["tier"] for entry in details["spec"]["tiers"]]
             known, part_tiers, part_depends = tiers_mod.load_parts(ppath, valid_tiers=valid_tiers)
@@ -273,7 +273,7 @@ def problems(data, tier, *, allow_test_build=False, tiers_path=None, parts=(), p
             details["closure"] = set()
             eff = 0
 
-    over_tier = unknown_imports or eff > tier
+    over_tier = bool(unknown_set) or eff > tier
     table = None
     if over_tier:
         spec = details.get("spec")
@@ -282,7 +282,7 @@ def problems(data, tier, *, allow_test_build=False, tiers_path=None, parts=(), p
     for dll, name in raw_imports:
         if name in (ORDINAL, BOUND, NOTHING):
             found.append(f"{dll}: {name}")
-        elif over_tier and name not in table.get(dll, ()):
+        elif over_tier and ((dll, name) in unknown_set or name not in table.get(dll, ())):
             found.append(f"{dll}: {name} is not in tier {tier}")
     if image.rva(BOUND_IMPORT):
         found.append("has bound imports")

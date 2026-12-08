@@ -1355,18 +1355,17 @@ class TiersReader(unittest.TestCase):
             self.assertEqual(rc_c, 0, ec + oc)
             rc_b, ob, eb = self._run_kill_tree([str(cmake), "--build", str(out_dir)], timeout=120)
             self.assertEqual(rc_b, 0, eb + ob)
-            # Modify ONLY sdk_copy/tools/tiers.py so allowed_functions rejects everything, then rebuild.
+            # Modify ONLY sdk_copy/tools/tiers.py so effective_tier rejects tier-0 imports, then rebuild.
             tiers_py = sdk_copy / "tools/tiers.py"
             future = time.time() + 5
-            tiers_py.write_text(
-                tiers_py.read_text(encoding="utf-8").replace(
-                    "return table\n\n\ndef allowed_resolved",
-                    "return {}\n\n\ndef allowed_resolved",
-                    1,
-                ),
-                encoding="utf-8",
-                newline="\n",
+            orig_tiers_src = tiers_py.read_text(encoding="utf-8")
+            mut_tiers_src = orig_tiers_src.replace(
+                'cumulative.setdefault(dll, set()).update(funcs)',
+                'cumulative.setdefault(dll, set())',
+                1,
             )
+            self.assertNotEqual(mut_tiers_src, orig_tiers_src)
+            tiers_py.write_text(mut_tiers_src, encoding="utf-8", newline="\n")
             os.utime(tiers_py, (future, future))
             rc_r, or_s, er_s = self._run_kill_tree([str(cmake), "--build", str(out_dir)], timeout=120)
             self.assertNotEqual(rc_r, 0, "modifying tools/tiers.py must rerun check_imports.py on incremental build")
