@@ -476,7 +476,8 @@ class TiersReader(unittest.TestCase):
     @classmethod
     def _scan_runtime_lookups(cls, source, filename="<src>"):
         """Scan C token stream in scope order. Returns (loaded_dlls, lookup_pairs); raises ValueError on unbound/dynamic calls."""
-        LOAD_FNS = {"LoadLibraryW", "LoadLibraryA", "LoadLibraryExW", "LoadLibraryExA", "im_gpu_load_system_dll"}
+        RAW_LOAD_FNS = {"LoadLibraryW", "LoadLibraryA", "LoadLibraryExW", "LoadLibraryExA"}
+        LOAD_FNS = RAW_LOAD_FNS | {"im_gpu_load_system_dll"}
         unsafe_macros, macro_tainted_vars = cls._extract_unsafe_macros(source)
         tokens = cls._tokenize_c(source)
         scopes = [{}]
@@ -681,6 +682,8 @@ class TiersReader(unittest.TestCase):
                 if not dll_lit:
                     raise ValueError(f"{filename}: non-literal LoadLibrary argument {args[0] if args else []!r}")
                 dll = dll_lit.lower()
+                if val in RAW_LOAD_FNS and (filename.startswith("src/gpu/") or (filename.startswith("src/") and dll in ("d3d11.dll", "dxgi.dll"))):
+                    raise ValueError(f"{filename}: GPU DLL {dll!r} must be loaded through im_gpu_load_system_dll, not raw {val}")
                 loaded_dlls.append(dll)
                 # Bind only when this call is the entire initializer of a fresh block-level HMODULE declaration (`;`-terminated).
                 decl_var = find_fresh_hmodule_decl(i)
@@ -992,6 +995,15 @@ class TiersReader(unittest.TestCase):
         self.assertNotEqual(mut_nonlit, gpu_src)
         with self.assertRaisesRegex(ValueError, "non-literal LoadLibrary argument"):
             self._scan_runtime_lookups(mut_nonlit, "src/gpu/gpu_win.c")
+        for gpu_dll in ("d3d11.dll", "dxgi.dll"):
+            mut_raw = gpu_src.replace(
+                f'im_gpu_load_system_dll(L"{gpu_dll}")',
+                f'LoadLibraryW(L"{gpu_dll}")',
+                1,
+            )
+            self.assertNotEqual(mut_raw, gpu_src)
+            with self.assertRaisesRegex(ValueError, "must be loaded through im_gpu_load_system_dll"):
+                self._scan_runtime_lookups(mut_raw, "src/gpu/gpu_win.c")
 
         # Negative checkpoint 1: unlisted GetProcAddress in disposable copy of src/window.c fails.
         win_src = (ROOT / "src/window.c").read_text(encoding="utf-8")
