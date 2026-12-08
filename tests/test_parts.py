@@ -42,6 +42,8 @@ def _dependency_closure(parts, name):
             return
         seen.add(cur)
         for dep in parts[cur]["depends"]:
+            if dep == "base":
+                continue
             visit(dep)
         order.append(cur)
 
@@ -52,11 +54,26 @@ def _dependency_closure(parts, name):
 def compile_part_isolated(repo_root, parts, part_name):
     """Copy only part_name and its declared dependency closure into a scratch tree, compile with OS flags, and check symbols."""
     closure = _dependency_closure(parts, part_name)
+    needs_base = any("base" in parts[name]["depends"] for name in closure)
     with tempfile.TemporaryDirectory() as tmp:
         stage = Path(tmp) / "src"
         obj_dir = Path(tmp) / "obj"
         obj_dir.mkdir(parents=True)
         include_dirs = []
+        if needs_base:
+            inc_src = repo_root / "include"
+            if inc_src.is_symlink():
+                return False, "base include folder is a symlink"
+            if not inc_src.is_dir():
+                return False, "base include folder does not exist"
+            for dirpath, dirnames, filenames in os.walk(inc_src, followlinks=False):
+                dp = Path(dirpath)
+                for entry in (*dirnames, *filenames):
+                    if (dp / entry).is_symlink():
+                        return False, f"base include contains symlink: {(dp / entry).relative_to(repo_root).as_posix()}"
+            dst_inc = stage / "include"
+            shutil.copytree(inc_src, dst_inc, symlinks=True)
+            include_dirs.append(dst_inc)
         sources_to_compile = []
         for name in closure:
             info = parts[name]

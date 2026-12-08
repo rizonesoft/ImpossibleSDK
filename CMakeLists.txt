@@ -33,6 +33,7 @@ impossible_add_test_program(write-tests CONSOLE TIER 0 SOURCES tests/fixtures/wr
 impossible_add_program(unicode-tests CONSOLE TIER 0 SOURCES tests/fixtures/unicode_tests.c)
 
 impossible_add_test_program(control-shots CONSOLE TIER 0 SOURCES tests/fixtures/control_shots.c)
+impossible_add_test_program(gpu-loader-test CONSOLE GPU TIER 6 SOURCES tests/fixtures/gpu_loader_test.c)
 
 # Breaks the rules on purpose, so the tests can see the check refuse it.
 impossible_add_test_program(forbidden CONSOLE UNCHECKED SOURCES tests/fixtures/forbidden.c)

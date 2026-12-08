@@ -6,7 +6,8 @@
     "src/file.c",
     "src/window.c",
     "src/host.c",
-    "src/thread.c"
+    "src/thread.c",
+    "src/gpu/gpu_win.c"
   ],
   "parts": [
     {
@@ -159,6 +160,17 @@
         "parts/cxx/threading.c",
         "parts/cxx/tls.c",
         "parts/cxx/unwind.c"
+      ]
+    },
+    {
+      "name": "gpu",
+      "folder": "parts/gpu",
+      "depends": [
+        "base"
+      ],
+      "tier": 6,
+      "sources": [
+        "parts/gpu/gpu.c"
       ]
     }
   ]

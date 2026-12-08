@@ -326,6 +326,23 @@ class TiersReader(unittest.TestCase):
     def _tokenize_c(source):
         """Lex C source into (kind, text) tokens, discarding // and /* */ comments while preserving string/char literals."""
         tokens = []
+        def is_file_scope_dllimport_decl(fn_idx, end_idx):
+            """True only for a file-scope __declspec(dllimport) prototype declaration (never a call or initializer)."""
+            if len(scopes) != 1 or paren_owners or end_idx >= n or tokens[end_idx] != ("PUNCT", ";"):
+                return False
+            k = fn_idx - 1
+            while k >= 0 and tokens[k] not in {("PUNCT", ";"), ("PUNCT", "}"), ("PUNCT", "{")}:
+                if tokens[k] == ("OP", "="):
+                    return False
+                k -= 1
+            stmt = tokens[k + 1:fn_idx]
+            for pos in range(len(stmt) - 3):
+                if stmt[pos:pos + 4] == [
+                    ("ID", "__declspec"), ("PUNCT", "("), ("ID", "dllimport"), ("PUNCT", ")")
+                ]:
+                    return True
+            return False
+
         i = 0
         n = len(source)
         two_char_ops = {"==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "->", "++", "--"}
@@ -576,7 +593,7 @@ class TiersReader(unittest.TestCase):
                 return None
             var = tokens[k - 1][1]
             j = k - 2
-            if j < 0 or tokens[j] != ("ID", "HMODULE"):
+            if j < 0 or tokens[j] not in {("ID", "HMODULE"), ("ID", "IM_D3D_HMODULE")}:
                 return None
             j -= 1
             while j >= 0 and tokens[j] in {("ID", "static"), ("ID", "const")}:
@@ -584,6 +601,23 @@ class TiersReader(unittest.TestCase):
             if j < 0 or tokens[j] in {("PUNCT", "{"), ("PUNCT", "}"), ("PUNCT", ";")}:
                 return var
             return None
+
+        def is_file_scope_dllimport_decl(fn_idx, end_idx):
+            """True only for a file-scope __declspec(dllimport) prototype declaration (never a call or initializer)."""
+            if len(scopes) != 1 or paren_owners or end_idx >= n or tokens[end_idx] != ("PUNCT", ";"):
+                return False
+            k = fn_idx - 1
+            while k >= 0 and tokens[k] not in {("PUNCT", ";"), ("PUNCT", "}"), ("PUNCT", "{")}:
+                if tokens[k] == ("OP", "="):
+                    return False
+                k -= 1
+            stmt = tokens[k + 1:fn_idx]
+            for pos in range(len(stmt) - 3):
+                if stmt[pos:pos + 4] == [
+                    ("ID", "__declspec"), ("PUNCT", "("), ("ID", "dllimport"), ("PUNCT", ")")
+                ]:
+                    return True
+            return False
 
         i = 0
         n = len(tokens)
@@ -616,6 +650,9 @@ class TiersReader(unittest.TestCase):
                 if i + 1 >= n or tokens[i + 1] != ("PUNCT", "("):
                     raise ValueError(f"{filename}: indirect or non-call reference to {val}")
                 args, end_i = cls._parse_call_arg_tokens(tokens, i + 1)
+                if is_file_scope_dllimport_decl(i, end_i):
+                    i = end_i + 1
+                    continue
                 dll_lit = cls._extract_string_literal(args[0], allow_wide=True) if args else None
                 if not dll_lit:
                     raise ValueError(f"{filename}: non-literal LoadLibrary argument {args[0] if args else []!r}")
@@ -631,6 +668,9 @@ class TiersReader(unittest.TestCase):
                 if i + 1 >= n or tokens[i + 1] != ("PUNCT", "("):
                     raise ValueError(f"{filename}: indirect or non-call reference to GetProcAddress")
                 args, end_i = cls._parse_call_arg_tokens(tokens, i + 1)
+                if is_file_scope_dllimport_decl(i, end_i):
+                    i = end_i + 1
+                    continue
                 if len(args) != 2:
                     raise ValueError(f"{filename}: malformed GetProcAddress call")
                 h_tokens, sym_tokens = args
@@ -877,14 +917,17 @@ class TiersReader(unittest.TestCase):
 
         allowed_res = tiers_mod.allowed_resolved()
         found_all = []
-        for c_file in sorted((ROOT / "src").glob("*.c")):
-            loaded, pairs = self._scan_runtime_lookups(c_file.read_text(encoding="utf-8"), c_file.name)
+        for c_file in sorted((ROOT / "src").rglob("*.c")):
+            rel = c_file.relative_to(ROOT).as_posix()
+            loaded, pairs = self._scan_runtime_lookups(c_file.read_text(encoding="utf-8"), rel)
             for dll in loaded:
-                self.assertIn(dll, allowed_res, f"{c_file.name}: unlisted LoadLibrary DLL {dll}")
+                self.assertIn(dll, allowed_res, f"{rel}: unlisted LoadLibrary DLL {dll}")
             for dll, sym in pairs:
-                self.assertIn(sym, allowed_res.get(dll, set()), f"{c_file.name}: unlisted runtime lookup {dll}:{sym}")
+                self.assertIn(sym, allowed_res.get(dll, set()), f"{rel}: unlisted runtime lookup {dll}:{sym}")
             found_all.extend(pairs)
         self.assertIn(("dwmapi.dll", "DwmSetWindowAttribute"), found_all)
+        self.assertIn(("d3d11.dll", "D3D11CreateDevice"), found_all)
+        self.assertIn(("dxgi.dll", "CreateDXGIFactory1"), found_all)
 
         # Negative checkpoint 1: unlisted GetProcAddress in disposable copy of src/window.c fails.
         win_src = (ROOT / "src/window.c").read_text(encoding="utf-8")

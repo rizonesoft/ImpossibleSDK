@@ -300,6 +300,37 @@ if(NOT TARGET ImpossibleUI)
     target_compile_options(ImpossibleUI PRIVATE -mno-mmx -mno-sse -mno-sse2 -mno-80387)
 endif()
 
+if(NOT TARGET ImpossibleGpu)
+    add_library(ImpossibleGpu STATIC EXCLUDE_FROM_ALL
+        "${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/gpu/gpu_win.c")
+    target_include_directories(ImpossibleGpu PUBLIC "${IMPOSSIBLE_SDK_DIR}/include")
+    _impossible_compile(ImpossibleGpu)
+    set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c" PROPERTIES
+        COMPILE_OPTIONS "-mno-mmx;-mno-sse;-mno-sse2;-mno-80387")
+    set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/src/gpu/gpu_win.c" PROPERTIES
+        COMPILE_OPTIONS "-include;${_im_private_h}"
+        OBJECT_DEPENDS "${_im_private_h}")
+    add_dependencies(ImpossibleGpu ImpossibleWinImportsGen)
+    target_link_libraries(ImpossibleGpu PUBLIC ImpossibleSDK)
+endif()
+
+if(NOT TARGET ImpossibleGpuTest)
+    add_library(ImpossibleGpuTest STATIC EXCLUDE_FROM_ALL
+        "${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/gpu/gpu_win.c")
+    target_include_directories(ImpossibleGpuTest PUBLIC "${IMPOSSIBLE_SDK_DIR}/include")
+    target_compile_definitions(ImpossibleGpuTest PRIVATE IM_GPU_TEST_HOOKS=1)
+    _impossible_compile(ImpossibleGpuTest)
+    set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c" PROPERTIES
+        COMPILE_OPTIONS "-mno-mmx;-mno-sse;-mno-sse2;-mno-80387")
+    set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/src/gpu/gpu_win.c" PROPERTIES
+        COMPILE_OPTIONS "-include;${_im_private_h}"
+        OBJECT_DEPENDS "${_im_private_h}")
+    add_dependencies(ImpossibleGpuTest ImpossibleWinImportsGen)
+    target_link_libraries(ImpossibleGpuTest PUBLIC ImpossibleSDK)
+endif()
+
 function(_impossible_check_pinned_compiler target lang actual expected)
     if(NOT CMAKE_${lang}_COMPILER_ID STREQUAL "Clang")
         message(FATAL_ERROR "${target}: shipping targets require the pinned llvm-mingw Clang ${lang} compiler, got ${CMAKE_${lang}_COMPILER_ID}")
@@ -312,7 +343,7 @@ function(_impossible_check_pinned_compiler target lang actual expected)
 endfunction()
 
 function(_impossible_configure_program name is_test)
-    cmake_parse_arguments(arg "WINDOW;CONSOLE;UNCHECKED;CXX" "TIER" "SOURCES" ${ARGN})
+    cmake_parse_arguments(arg "WINDOW;CONSOLE;UNCHECKED;CXX;GPU" "TIER" "SOURCES" ${ARGN})
     if(arg_WINDOW)
         set(subsystem windows)
         list(APPEND arg_SOURCES "${IMPOSSIBLE_SDK_DIR}/src/app.rc")
@@ -450,6 +481,14 @@ function(_impossible_configure_program name is_test)
     if(is_test)
         set(_im_sys_libs kernel32 user32 gdi32 shell32 winmm ws2_32 bcrypt crypt32 dwmapi)
     endif()
+    set(_im_gpu_lib "")
+    if(arg_GPU)
+        if(is_test)
+            set(_im_gpu_lib ImpossibleGpuTest)
+        else()
+            set(_im_gpu_lib ImpossibleGpu)
+        endif()
+    endif()
     if(arg_CXX)
         _impossible_check_pinned_compiler(${name} CXX "${CMAKE_CXX_COMPILER}" "${IMPOSSIBLE_PINNED_CXX_COMPILER}")
         if(NOT TARGET ImpossibleCxx)
@@ -459,13 +498,13 @@ function(_impossible_configure_program name is_test)
         target_compile_options(${name} PRIVATE
             "$<$<COMPILE_LANGUAGE:CXX>:-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.>"
             "$<$<COMPILE_LANGUAGE:CXX>:-ffile-prefix-map=${IMPOSSIBLE_SDK_DIR}=sdk>")
-        target_link_libraries(${name} PRIVATE ImpossibleCxx ImpossibleParts ImpossibleUI ImpossibleSDK ${_im_sys_libs})
+        target_link_libraries(${name} PRIVATE ${_im_gpu_lib} ImpossibleCxx ImpossibleParts ImpossibleUI ImpossibleSDK ${_im_sys_libs})
     else()
         # Catch C++ sources added later via target_sources() or generator expressions.
         target_compile_options(${name} PRIVATE
             "$<$<COMPILE_LANGUAGE:CXX>:-include>"
             "$<$<COMPILE_LANGUAGE:CXX>:${IMPOSSIBLE_SDK_DIR}/cmake/require_cxx_keyword.h>")
-        target_link_libraries(${name} PRIVATE ImpossibleParts ImpossibleUI ImpossibleSDK ${_im_sys_libs})
+        target_link_libraries(${name} PRIVATE ${_im_gpu_lib} ImpossibleParts ImpossibleUI ImpossibleSDK ${_im_sys_libs})
     endif()
     if(NOT arg_UNCHECKED)
         if(NOT DEFINED arg_TIER)
