@@ -179,7 +179,21 @@ jobs:
           EOF
       - name: Build SDK binaries
         run: python tools/build.py --no-test
+      - name: Enable client-area animations for WinUI VisualTransition tests
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class WinAnim {
+              [DllImport("user32.dll", SetLastError = true)]
+              public static extern bool SystemParametersInfo(uint uiAction, uint uiParam, IntPtr pvParam, uint fWinIni);
+          }
+          "@
+          $ok = [WinAnim]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 0x03)
+          Write-Host "SPI_SETCLIENTAREAANIMATION(1) => $ok"
       - name: Run live WinUI reference tests
         env:
           IMPOSSIBLE_DISPLAY: desktop
+          IMPOSSIBLE_BUILD: build/windows
         run: python -m unittest tests.test_live -v

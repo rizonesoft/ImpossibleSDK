@@ -72,6 +72,14 @@ class WindowsLocalStage(unittest.TestCase):
             self.assertEqual(resolved, custom_scratch)
             self.assertTrue(resolved.is_dir())
 
+    def test_from_windows_path_skips_wslpath_on_native_windows(self):
+        with mock.patch.object(prove.os, "name", "nt"), mock.patch.object(
+            prove.subprocess, "run", side_effect=AssertionError("wslpath must not run on Windows")
+        ):
+            self.assertEqual(prove._from_windows_path(r"C:\Users\runneradmin\scratch"), Path(r"C:\Users\runneradmin\scratch"))
+            self.assertEqual(prove._from_windows_path("C:/Users/runneradmin/scratch"), Path("C:/Users/runneradmin/scratch"))
+            self.assertEqual(prove._from_windows_path(r"\\server\share\scratch"), Path(r"\\server\share\scratch"))
+
     def test_git_safe_dir_prefixes_only_unc_paths(self):
         self.assertEqual(prove._git_safe_dir(r"R:\scratch\demo"), "R:/scratch/demo")
         self.assertEqual(prove._git_safe_dir(r"\\wsl.localhost\Ubuntu\home\u\SDK"), "%(prefix)///wsl.localhost/Ubuntu/home/u/SDK")

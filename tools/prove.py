@@ -44,7 +44,7 @@ def there(path):
 def _from_windows_path(raw):
     """Convert a Windows path to a WSL path when running on WSL, else return Path(raw)."""
     text = str(raw).strip()
-    if len(text) >= 2 and text[1] == ":" or text.startswith("\\\\"):
+    if os.name != "nt" and ((len(text) >= 2 and text[1] == ":") or text.startswith("\\\\")):
         return Path(subprocess.run(["wslpath", "-u", text], capture_output=True, text=True, check=True, timeout=30).stdout.strip())
     return Path(text)
 

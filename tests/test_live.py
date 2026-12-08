@@ -16,6 +16,45 @@ sys.path.insert(0, str(ROOT / "tests"))
 from frames import compare_frames_with_layout_mask, extract_mask_rects, validate_script_log
 
 
+def _test_binary(name, root=ROOT, env=None):
+    """Locate a built SDK test binary across IMPOSSIBLE_BUILD, build/windows, build/linux, and build/."""
+    source_env = os.environ if env is None else env
+    candidates = []
+    explicit = source_env.get("IMPOSSIBLE_BUILD")
+    if explicit:
+        candidates.append(Path(explicit) / "test" / name)
+    host_dir = "windows" if os.name == "nt" else "linux"
+    alt_dir = "linux" if host_dir == "windows" else "windows"
+    candidates.extend([
+        Path(root) / "build" / host_dir / "test" / name,
+        Path(root) / "build" / alt_dir / "test" / name,
+        Path(root) / "build" / "test" / name,
+    ])
+    for path in candidates:
+        if path.exists():
+            return path
+    return candidates[0]
+
+
+class LiveTestBinaryLookup(unittest.TestCase):
+    def test_finds_windows_build_and_explicit_impossible_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            win_bin = root / "build" / "windows" / "test" / "control-shots.exe"
+            win_bin.parent.mkdir(parents=True)
+            win_bin.write_bytes(b"MZ")
+            self.assertEqual(_test_binary("control-shots.exe", root=root, env={}), win_bin)
+
+            custom_build = root / "custom-out"
+            custom_bin = custom_build / "test" / "control-shots.exe"
+            custom_bin.parent.mkdir(parents=True)
+            custom_bin.write_bytes(b"MZ")
+            self.assertEqual(
+                _test_binary("control-shots.exe", root=root, env={"IMPOSSIBLE_BUILD": str(custom_build)}),
+                custom_bin,
+            )
+
+
 @unittest.skipUnless(
     os.environ.get("IMPOSSIBLE_DISPLAY") in ("vm", "desktop"),
     "live tests take the mouse and keyboard: run python3 tools/winvm/live.py, which uses the test machine",
@@ -1273,9 +1312,7 @@ class LiveReference(unittest.TestCase):
 
         # Render the exact same rounded-clip + 0.5 group-opacity overlapping red+blue scene in SDK and WinUI
         # at 100%, 150%, 200%, 300%, and compare EVERY pixel (straight/interior <= 2, rounded corners <= 40).
-        shots_exe = ROOT / "build" / "linux" / "test" / "control-shots.exe"
-        if not shots_exe.exists():
-            shots_exe = ROOT / "build" / "test" / "control-shots.exe"
+        shots_exe = _test_binary("control-shots.exe")
         self.assertTrue(shots_exe.exists(), f"missing control-shots.exe at {shots_exe}")
         sdk_raw = subprocess.check_output([str(shots_exe), "--clip-shots"])
         scale_defs = ((1.0, "s100", 64), (1.5, "s150", 96), (2.0, "s200", 128), (3.0, "s300", 192))
@@ -1376,9 +1413,7 @@ class LiveReference(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
 
-        shots_exe = ROOT / "build" / "linux" / "test" / "control-shots.exe"
-        if not shots_exe.exists():
-            shots_exe = ROOT / "build" / "test" / "control-shots.exe"
+        shots_exe = _test_binary("control-shots.exe")
         self.assertTrue(shots_exe.exists(), f"missing control-shots.exe at {shots_exe}")
         sdk_raw = subprocess.check_output([str(shots_exe), "--path-shots"])
         frame_bytes = 64 * 64 * 4
@@ -1601,9 +1636,7 @@ class LiveReference(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
 
-        panels_exe = ROOT / "build" / "linux" / "test" / "test-panels.exe"
-        if not panels_exe.exists():
-            panels_exe = ROOT / "build" / "test" / "test-panels.exe"
+        panels_exe = _test_binary("test-panels.exe")
         self.assertTrue(panels_exe.exists(), f"missing test-panels.exe at {panels_exe}")
         sdk_out = subprocess.check_output([str(panels_exe), "--live-dump"], text=True, stdin=subprocess.DEVNULL)
         sdk_rects = {}
@@ -1763,9 +1796,7 @@ class LiveReference(unittest.TestCase):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
 
-        res_exe = ROOT / "build" / "linux" / "test" / "test-resources.exe"
-        if not res_exe.exists():
-            res_exe = ROOT / "build" / "test" / "test-resources.exe"
+        res_exe = _test_binary("test-resources.exe")
         self.assertTrue(res_exe.exists(), f"missing test-resources.exe at {res_exe}")
         sdk_raw = subprocess.check_output([str(res_exe), "--live-shots"], stdin=subprocess.DEVNULL)
         frame_bytes = 160 * 64 * 4
