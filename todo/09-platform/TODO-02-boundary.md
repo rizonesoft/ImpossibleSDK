@@ -356,6 +356,8 @@ A header check fails when a header a shipping target exports declares a Windows 
 
 ## 13. One effective tier for build and packaging
 
+> **Started:** 2026-12-08 (commit fdf3737)
+
 A program's tier is the highest of the tier measured from its imports and the tiers its linked parts declare in `parts.json`. The build check and the package builder use one calculation.
 
 **Phase:** 7
