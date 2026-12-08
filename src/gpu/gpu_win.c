@@ -34,31 +34,26 @@ static bool g_dxgi_loaded = false;
 static PFN_im_D3D11CreateDevice g_d3d11_create_device = NULL;
 static PFN_im_CreateDXGIFactory1 g_dxgi_create_factory1 = NULL;
 
-/* Builds "<System32>\\<dll_name>" from the already-loaded kernel32.dll path so LoadLibraryW
-   never searches the executable directory or current directory for graphics DLLs. */
-static bool im_gpu_build_system_dll_path(wchar_t *out, size_t cap, const wchar_t *dll_name) {
-    if (!out || cap == 0 || !dll_name) return false;
-    IM_D3D_HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
-    if (!k32) return false;
-    uint32_t len = GetModuleFileNameW(k32, out, (uint32_t)cap);
-    if (len == 0u || len >= (uint32_t)cap) return false;
-    size_t slash = (size_t)-1;
-    for (size_t i = 0; i < (size_t)len; i++) {
-        if (out[i] == L'\\' || out[i] == L'/') slash = i;
-    }
-    if (slash == (size_t)-1) return false;
-    size_t pos = slash + 1u;
-    size_t n = 0;
-    while (dll_name[n] != L'\0') n++;
-    if (pos + n + 1u > cap) return false;
-    for (size_t i = 0; i <= n; i++) out[pos + i] = dll_name[i];
-    return true;
-}
-
-/* Loads a system DLL from System32 by literal basename; keeps the path buffer strictly local. */
+/* Loads "<System32>\\<dll_name>" from the already-loaded kernel32.dll directory so LoadLibraryW
+   never searches the executable directory or current directory. Self-contained with no helper calls
+   so tests/test_seed.py verifies its entire body verbatim alongside literal-basename call sites. */
 static IM_D3D_HMODULE im_gpu_load_system_dll(const wchar_t *dll_name) {
     wchar_t path[512];
-    if (!im_gpu_build_system_dll_path(path, 512, dll_name)) return NULL;
+    if (!dll_name) return NULL;
+    IM_D3D_HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+    if (!k32) return NULL;
+    uint32_t len = GetModuleFileNameW(k32, path, 512u);
+    if (len == 0u || len >= 512u) return NULL;
+    size_t slash = (size_t)-1;
+    for (size_t i = 0u; i < (size_t)len; i++) {
+        if (path[i] == L'\\' || path[i] == L'/') slash = i;
+    }
+    if (slash == (size_t)-1) return NULL;
+    size_t pos = slash + 1u;
+    size_t n = 0u;
+    while (dll_name[n] != L'\0') n++;
+    if (pos + n + 1u > 512u) return NULL;
+    for (size_t i = 0u; i <= n; i++) path[pos + i] = dll_name[i];
     return LoadLibraryW(path);
 }
 

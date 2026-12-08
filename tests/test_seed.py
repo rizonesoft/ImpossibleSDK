@@ -630,11 +630,13 @@ class TiersReader(unittest.TestCase):
                         invalidate_all_handles()
                 i += 1
             elif kind == "ID" and val == "im_gpu_load_system_dll" and len(scopes) == 1:
-                # Verify the exact 3-statement helper body so no local buffer alias or mutation can exist.
+                # Verify the entire self-contained System32 loader body verbatim (no helper calls,
+                # no escaped path pointers) so any edit to path construction or loading fails the check.
                 if i + 1 >= n or tokens[i + 1] != ("PUNCT", "("):
                     raise ValueError(f"{filename}: indirect or non-call reference to {val}")
-                _, sig_end = cls._parse_call_arg_tokens(tokens, i + 1)
-                if sig_end >= n or tokens[sig_end] != ("PUNCT", "{"):
+                sig_args, sig_end = cls._parse_call_arg_tokens(tokens, i + 1)
+                expected_sig = [[("ID", "const"), ("ID", "wchar_t"), ("OP", "*"), ("ID", "dll_name")]]
+                if sig_args != expected_sig or sig_end >= n or tokens[sig_end] != ("PUNCT", "{"):
                     raise ValueError(f"{filename}: malformed im_gpu_load_system_dll definition")
                 body_end = sig_end + 1
                 depth = 1
@@ -644,13 +646,25 @@ class TiersReader(unittest.TestCase):
                     elif tokens[body_end] == ("PUNCT", "}"):
                         depth -= 1
                     body_end += 1
-                expected_body = [
-                    ("ID", "wchar_t"), ("ID", "path"), ("PUNCT", "["), ("NUM", "512"), ("PUNCT", "]"), ("PUNCT", ";"),
-                    ("ID", "if"), ("PUNCT", "("), ("OP", "!"), ("ID", "im_gpu_build_system_dll_path"), ("PUNCT", "("),
-                    ("ID", "path"), ("PUNCT", ","), ("NUM", "512"), ("PUNCT", ","), ("ID", "dll_name"), ("PUNCT", ")"),
-                    ("PUNCT", ")"), ("ID", "return"), ("ID", "NULL"), ("PUNCT", ";"),
-                    ("ID", "return"), ("ID", "LoadLibraryW"), ("PUNCT", "("), ("ID", "path"), ("PUNCT", ")"), ("PUNCT", ";"),
-                ]
+                expected_body = cls._tokenize_c(
+                    'wchar_t path[512];\n'
+                    'if (!dll_name) return NULL;\n'
+                    'IM_D3D_HMODULE k32 = GetModuleHandleW(L"kernel32.dll");\n'
+                    'if (!k32) return NULL;\n'
+                    'uint32_t len = GetModuleFileNameW(k32, path, 512u);\n'
+                    'if (len == 0u || len >= 512u) return NULL;\n'
+                    'size_t slash = (size_t)-1;\n'
+                    'for (size_t i = 0u; i < (size_t)len; i++) {\n'
+                    '    if (path[i] == L\'\\\\\' || path[i] == L\'/\') slash = i;\n'
+                    '}\n'
+                    'if (slash == (size_t)-1) return NULL;\n'
+                    'size_t pos = slash + 1u;\n'
+                    'size_t n = 0u;\n'
+                    'while (dll_name[n] != L\'\\0\') n++;\n'
+                    'if (pos + n + 1u > 512u) return NULL;\n'
+                    'for (size_t i = 0u; i <= n; i++) path[pos + i] = dll_name[i];\n'
+                    'return LoadLibraryW(path);\n'
+                )
                 actual_body = tokens[sig_end + 1:body_end - 1]
                 if actual_body != expected_body:
                     raise ValueError(f"{filename}: im_gpu_load_system_dll body mutated: {actual_body!r}")
@@ -939,8 +953,8 @@ class TiersReader(unittest.TestCase):
         self.assertIn(("d3d11.dll", "D3D11CreateDevice"), found_all)
         self.assertIn(("dxgi.dll", "CreateDXGIFactory1"), found_all)
 
-        # Negative checkpoint 0: mutating or aliasing the path buffer inside im_gpu_load_system_dll
-        # or calling it with a non-literal basename must fail.
+        # Negative checkpoint 0 (class regression): mutating path construction, adding an alias,
+        # delegating to a helper, or passing a non-literal basename to im_gpu_load_system_dll must fail.
         gpu_src = (ROOT / "src/gpu/gpu_win.c").read_text(encoding="utf-8")
         mut_direct = gpu_src.replace(
             "return LoadLibraryW(path);",
@@ -962,6 +976,14 @@ class TiersReader(unittest.TestCase):
         self.assertNotEqual(mut_alias, gpu_src)
         with self.assertRaisesRegex(ValueError, "im_gpu_load_system_dll body mutated"):
             self._scan_runtime_lookups(mut_alias, "src/gpu/gpu_win.c")
+        mut_helper = gpu_src.replace(
+            "for (size_t i = 0u; i <= n; i++) path[pos + i] = dll_name[i];",
+            "mutate_path(path);",
+            1,
+        )
+        self.assertNotEqual(mut_helper, gpu_src)
+        with self.assertRaisesRegex(ValueError, "im_gpu_load_system_dll body mutated"):
+            self._scan_runtime_lookups(mut_helper, "src/gpu/gpu_win.c")
         mut_nonlit = gpu_src.replace(
             'im_gpu_load_system_dll(L"d3d11.dll")',
             'im_gpu_load_system_dll(dyn_name)',
