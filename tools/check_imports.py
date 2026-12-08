@@ -164,11 +164,20 @@ def _structural_problems(image, *, allow_test_build=False):
 
 
 def problems(data, tier, *, allow_test_build=False, tiers_path=None):
-    image, table = Image(data), allowed(tier, tiers_path)
-    found, imports = _structural_problems(image, allow_test_build=allow_test_build)
-    for dll, name in imports:
-        if name not in table.get(dll, ()):
+    image, table, found = Image(data), allowed(tier, tiers_path), []
+    for dll, name in image.imports():
+        if name in (ORDINAL, BOUND, NOTHING):
+            found.append(f"{dll}: {name}")
+        elif name not in table.get(dll, ()):
             found.append(f"{dll}: {name} is not in tier {tier}")
+    if image.rva(BOUND_IMPORT):
+        found.append("has bound imports")
+    if image.rva(DELAY_IMPORT):
+        found.append("uses delay-loaded DLLs")
+    if image.rva(TLS):
+        found.append("uses thread-local storage")
+    if not allow_test_build and TEST_BUILD_SECTION in image.sections:
+        found.append(TEST_BUILD_REASON)
     return found
 
 
