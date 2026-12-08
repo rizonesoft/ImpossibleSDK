@@ -12,6 +12,7 @@ import argparse
 import io
 import json
 import os
+import posixpath
 import re
 import stat
 import struct
@@ -150,8 +151,8 @@ def _read_json_reply(path):
 
 
 def _norm_graph_path(rel):
-    """Normalize a build-graph relative path using host filesystem semantics (case-sensitive on Linux, case-folded on Windows)."""
-    return os.path.normcase(os.path.normpath(rel.replace("\\", "/")))
+    """Normalize a CMake/Ninja build-graph relative path (separators and dot segments, preserving exact graph case)."""
+    return posixpath.normpath(rel.replace("\\", "/"))
 
 
 def _default_built_outputs(out):

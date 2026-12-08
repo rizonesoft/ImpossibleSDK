@@ -1047,6 +1047,14 @@ class AppBuildTierMeasurement(unittest.TestCase):
         rc, out_s, err_s = CxxProgramBuild._run_kill_tree(cmd, timeout=300)
         return subprocess.CompletedProcess(cmd, rc, out_s, err_s)
 
+    def test_norm_graph_path_preserves_case_across_separators(self):
+        self.assertEqual(app_build._norm_graph_path(r"bin\recto-cli.exe"), "bin/recto-cli.exe")
+        self.assertEqual(app_build._norm_graph_path(r".\Bin\Recto-Cli.exe"), "Bin/Recto-Cli.exe")
+        self.assertNotEqual(
+            app_build._norm_graph_path(r"bin\recto-cli.exe"),
+            app_build._norm_graph_path("Bin/Recto-Cli.exe"),
+        )
+
     def test_single_and_multi_program_tier_measurement_and_refusals(self):
         """Reuse one build directory across single-program and multi-program tier checks to avoid rebuilding SDK libraries."""
         with tempfile.TemporaryDirectory() as tmp:
