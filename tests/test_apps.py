@@ -1047,17 +1047,19 @@ class AppBuildTierMeasurement(unittest.TestCase):
         rc, out_s, err_s = CxxProgramBuild._run_kill_tree(cmd, timeout=300)
         return subprocess.CompletedProcess(cmd, rc, out_s, err_s)
 
-    def test_single_program_exact_above_below_and_unmeasurable_pe(self):
+    def test_single_and_multi_program_tier_measurement_and_refusals(self):
+        """Reuse one build directory across single-program and multi-program tier checks to avoid rebuilding SDK libraries."""
         with tempfile.TemporaryDirectory() as tmp:
             app_dir = Path(tmp, "TierApp")
             app_dir.mkdir()
-            (app_dir / "main.c").write_text(self._TIER1_SRC, encoding="utf-8", newline="\n")
+            (app_dir / "gui.c").write_text(self._TIER1_SRC, encoding="utf-8", newline="\n")
+            (app_dir / "cli.c").write_text(self._TIER0_SRC, encoding="utf-8", newline="\n")
             # CMake ceiling is TIER 2 so CMake itself passes and app_build.py's manifest check is reached for 0, 1, and 2.
             (app_dir / "CMakeLists.txt").write_text(
                 "cmake_minimum_required(VERSION 4.0)\n"
                 "project(TierApp LANGUAGES C)\n"
                 'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
-                "impossible_add_program(TierApp WINDOW TIER 2 SOURCES main.c)\n",
+                "impossible_add_program(TierApp WINDOW TIER 2 SOURCES gui.c)\n",
                 encoding="utf-8", newline="\n",
             )
             out = Path(tmp, "out")
@@ -1113,38 +1115,10 @@ class AppBuildTierMeasurement(unittest.TestCase):
             self.assertNotEqual(below.returncode, 0)
             self.assertIn("TierApp: TierApp.exe: measured tier 1 is below declared tier 2", below.stderr)
 
-            # Unmeasurable/forbidden PE (e.g. TLS-using binary from plain add_executable) fails with its specific reason.
-            tls_dir = Path(tmp, "TlsApp")
-            tls_dir.mkdir()
-            (tls_dir / "main.c").write_text(
-                "__thread int tls_slot = 7;\n"
-                "int main(void) { return tls_slot; }\n",
-                encoding="utf-8", newline="\n",
-            )
-            (tls_dir / "CMakeLists.txt").write_text(
-                "cmake_minimum_required(VERSION 4.0)\n"
-                "project(TlsApp LANGUAGES C)\n"
-                "add_executable(TlsApp main.c)\n",
-                encoding="utf-8", newline="\n",
-            )
-            (tls_dir / "app.json").write_text(
-                json.dumps({"name": "TlsApp", "label": "TLS App", "version": "0.1.0", "tier": 0, "opens": [], "needs": []}),
-                encoding="utf-8", newline="\n",
-            )
-            tls_res = self._run_app_build(tls_dir, Path(tmp, "tls_out"))
-            self.assertNotEqual(tls_res.returncode, 0)
-            self.assertIn("not measurable", tls_res.stderr)
-            self.assertIn("uses thread-local storage", tls_res.stderr)
-
-    def test_multi_program_per_exe_tier_and_stale_exe_refusal(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            app_dir = Path(tmp, "RectoLike")
-            app_dir.mkdir()
-            (app_dir / "gui.c").write_text(self._TIER1_SRC, encoding="utf-8", newline="\n")
-            (app_dir / "cli.c").write_text(self._TIER0_SRC, encoding="utf-8", newline="\n")
+            # Multi-program (Recto=1, recto-cli=0) in the SAME out directory reuses all compiled SDK libraries.
             cmake_two = (
                 "cmake_minimum_required(VERSION 4.0)\n"
-                "project(RectoLike LANGUAGES C)\n"
+                "project(TierApp LANGUAGES C)\n"
                 'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
                 "impossible_add_program(Recto WINDOW TIER 1 SOURCES gui.c)\n"
                 "impossible_add_program(recto-cli CONSOLE TIER 1 SOURCES cli.c)\n"
@@ -1162,11 +1136,10 @@ class AppBuildTierMeasurement(unittest.TestCase):
                 ],
             }
             (app_dir / "app.json").write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
-            out = Path(tmp, "out")
 
             # Both match their own tiers (Recto=1, recto-cli=0), including case-insensitive entry lookup.
-            ok = self._run_app_build(app_dir, out)
-            self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
+            ok_multi = self._run_app_build(app_dir, out)
+            self.assertEqual(ok_multi.returncode, 0, ok_multi.stderr + ok_multi.stdout)
             self.assertTrue((out / "Recto.exe").is_file())
             self.assertTrue((out / "recto-cli.exe").is_file())
 
@@ -1188,7 +1161,7 @@ class AppBuildTierMeasurement(unittest.TestCase):
             (app_dir / "app.json").write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
             cmake_excluded = (
                 "cmake_minimum_required(VERSION 4.0)\n"
-                "project(RectoLike LANGUAGES C)\n"
+                "project(TierApp LANGUAGES C)\n"
                 'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
                 "impossible_add_program(Recto WINDOW TIER 1 SOURCES gui.c)\n"
                 "impossible_add_program(recto-cli CONSOLE TIER 1 SOURCES cli.c)\n"
@@ -1204,7 +1177,7 @@ class AppBuildTierMeasurement(unittest.TestCase):
             (app_dir / "helper.c").write_text("int main(void) { return 0; }\n", encoding="utf-8", newline="\n")
             cmake_unrelated = (
                 "cmake_minimum_required(VERSION 4.0)\n"
-                "project(RectoLike LANGUAGES C)\n"
+                "project(TierApp LANGUAGES C)\n"
                 'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
                 "impossible_add_program(Recto WINDOW TIER 1 SOURCES gui.c)\n"
                 "impossible_add_program(recto-cli CONSOLE TIER 1 SOURCES cli.c)\n"
@@ -1240,10 +1213,10 @@ class AppBuildTierMeasurement(unittest.TestCase):
                     (out / "recto-cli.exe").unlink()
                     (out / "recto-cli.exe").write_bytes(saved_exe.read_bytes())
 
-            # Output directory with a space AND (on POSIX) a case-distinct excluded target at Bin/Demo.exe.
+            # Output directory with a space AND (on POSIX) a case-distinct excluded target at Bin/Recto-Cli.exe.
             cmake_space_and_case = (
                 "cmake_minimum_required(VERSION 4.0)\n"
-                "project(RectoLike LANGUAGES C)\n"
+                "project(TierApp LANGUAGES C)\n"
                 'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
                 "impossible_add_program(Recto WINDOW TIER 1 SOURCES gui.c)\n"
                 "set_target_properties(Recto PROPERTIES RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/my folder\")\n"
@@ -1253,11 +1226,10 @@ class AppBuildTierMeasurement(unittest.TestCase):
                 "set_target_properties(recto-cli-stale PROPERTIES OUTPUT_NAME Recto-Cli RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/Bin\" EXCLUDE_FROM_ALL TRUE)\n"
             )
             (app_dir / "CMakeLists.txt").write_text(cmake_space_and_case, encoding="utf-8", newline="\n")
-            space_out = Path(tmp, "space_out")
-            space_ok = self._run_app_build(app_dir, space_out)
+            space_ok = self._run_app_build(app_dir, out)
             self.assertEqual(space_ok.returncode, 0, space_ok.stderr + space_ok.stdout)
-            self.assertTrue((space_out / "my folder" / "Recto.exe").is_file())
-            self.assertTrue((space_out / "bin" / "recto-cli.exe").is_file())
+            self.assertTrue((out / "my folder" / "Recto.exe").is_file())
+            self.assertTrue((out / "bin" / "recto-cli.exe").is_file())
 
             # Malformed CMake File API reply (truncated JSON and wrong root type []) produces a clean SystemExit.
             reply_dir = out / ".cmake/api/v1/reply"
@@ -1271,6 +1243,29 @@ class AppBuildTierMeasurement(unittest.TestCase):
                         app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
                 finally:
                     indices[-1].write_text(orig_index, encoding="utf-8")
+
+            # Unmeasurable/forbidden PE (e.g. TLS-using binary from plain add_executable) fails with its specific reason.
+            tls_dir = Path(tmp, "TlsApp")
+            tls_dir.mkdir()
+            (tls_dir / "main.c").write_text(
+                "__thread int tls_slot = 7;\n"
+                "int main(void) { return tls_slot; }\n",
+                encoding="utf-8", newline="\n",
+            )
+            (tls_dir / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(TlsApp LANGUAGES C)\n"
+                "add_executable(TlsApp main.c)\n",
+                encoding="utf-8", newline="\n",
+            )
+            (tls_dir / "app.json").write_text(
+                json.dumps({"name": "TlsApp", "label": "TLS App", "version": "0.1.0", "tier": 0, "opens": [], "needs": []}),
+                encoding="utf-8", newline="\n",
+            )
+            tls_res = self._run_app_build(tls_dir, Path(tmp, "tls_out"))
+            self.assertNotEqual(tls_res.returncode, 0)
+            self.assertIn("not measurable", tls_res.stderr)
+            self.assertIn("uses thread-local storage", tls_res.stderr)
 
     def test_pinned_sdk_uses_pinned_tiers_not_launcher_tiers(self):
         import shutil
