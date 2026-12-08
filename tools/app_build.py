@@ -231,7 +231,7 @@ def _current_build_executables(out):
 
 
 def _load_target_parts(out, out_root, target_name, *, required):
-    """Read evaluated linked parts for target_name from <out>/.im-parts/targets.txt."""
+    """Read (linked_parts, is_link_verified) for target_name from <out>/.im-parts/targets.txt."""
     parts_dir = Path(out) / ".im-parts"
     if parts_dir.is_symlink():
         raise SystemExit(f"error: {parts_dir}: parts record directory must not be a symlink")
@@ -239,7 +239,7 @@ def _load_target_parts(out, out_root, target_name, *, required):
     if not parts_file.exists() and not parts_file.is_symlink():
         if required:
             raise SystemExit(f"error: {parts_file}: missing required target parts record for SDK build")
-        return ()
+        return (), False
     if parts_file.is_symlink():
         raise SystemExit(f"error: {parts_file}: parts record must not be a symlink")
     try:
@@ -249,7 +249,7 @@ def _load_target_parts(out, out_root, target_name, *, required):
     if not resolved.is_relative_to(out_root):
         raise SystemExit(f"error: {parts_file}: parts record resolves outside output directory {out_root}")
     try:
-        return check_imports.read_target_parts(resolved, target_name)
+        return check_imports.read_target_parts_info(resolved, target_name)
     except ValueError as err:
         raise SystemExit(f"error: {err}") from None
 
@@ -297,11 +297,12 @@ def verify_app_manifest(program, out, sdk=SDK):
         if not stat.S_ISREG(st.st_mode):
             errors.append(f"{name}: declared executable {entry} is not a regular file")
             continue
-        linked_parts = list(_load_target_parts(out, out_root, target_name, required=has_sdk))
+        raw_parts, is_link_verified = _load_target_parts(out, out_root, target_name, required=has_sdk)
+        linked_parts = list(raw_parts)
         try:
             data = resolved.read_bytes()
             receipt_parts = check_imports.read_link_receipt_parts(
-                Path(out) / ".objects", out, resolved, data, required=False
+                Path(out) / ".objects", out, resolved, data, required=is_link_verified
             )
             for p_name in receipt_parts:
                 if p_name not in linked_parts:

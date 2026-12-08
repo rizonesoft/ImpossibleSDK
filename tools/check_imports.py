@@ -166,8 +166,8 @@ def _structural_problems(image, *, allow_test_build=False):
     return found, imports
 
 
-def read_target_parts(parts_file, target_name):
-    """Read evaluated linked part names for target_name from a CMake-generated targets.txt record."""
+def read_target_parts_info(parts_file, target_name):
+    """Read (linked_parts, is_link_verified) for target_name from a CMake-generated targets.txt record."""
     p = Path(parts_file)
     try:
         text = p.read_text(encoding="utf-8")
@@ -179,8 +179,13 @@ def read_target_parts(parts_file, target_name):
     lines = normalized.split("\n")[:-1]
     if len(lines) < 2 or lines[0] != "# im-parts-v1" or lines[-1] != "# end":
         raise ValueError(f"{p}: incomplete or malformed target parts record (missing header/end sentinel)")
+    verified_targets = set()
+    body_start = 1
+    if len(lines) >= 3 and lines[1].startswith("# verified:"):
+        verified_targets = {item for item in lines[1][len("# verified:"):].split(";") if item}
+        body_start = 2
     found = None
-    for lineno, raw in enumerate(lines[1:-1], 2):
+    for lineno, raw in enumerate(lines[body_start:-1], body_start + 1):
         if not raw.strip():
             continue
         if "=" not in raw:
@@ -194,7 +199,13 @@ def read_target_parts(parts_file, target_name):
             found = [item for item in val.split(";") if item]
     if found is None:
         raise ValueError(f"{p}: target {target_name!r} is missing from parts record")
-    return found
+    return found, (target_name in verified_targets)
+
+
+def read_target_parts(parts_file, target_name):
+    """Read evaluated linked part names for target_name from a CMake-generated targets.txt record."""
+    parts, _ = read_target_parts_info(parts_file, target_name)
+    return parts
 
 
 def read_link_receipt_parts(objects_dir, build_dir, exe_path, exe_bytes, *, required=False):
@@ -226,6 +237,17 @@ def read_link_receipt_parts(objects_dir, build_dir, exe_path, exe_bytes, *, requ
     return list(parts)
 
 
+def _allowed_from_spec(tier, spec, tpath):
+    entries = spec["tiers"]
+    tiers_mod._check_tier_member(tier, entries, tpath)
+    table = {}
+    for entry in entries:
+        if entry["tier"] <= tier:
+            for dll, names in entry["functions"].items():
+                table.setdefault(dll, set()).update(names)
+    return table
+
+
 def problems(data, tier, *, allow_test_build=False, tiers_path=None, parts=(), parts_path=None):
     tpath = TIERS if tiers_path is None else tiers_path
     ppath = PARTS if parts_path is None else parts_path
@@ -233,15 +255,29 @@ def problems(data, tier, *, allow_test_build=False, tiers_path=None, parts=(), p
     raw_imports = list(image.imports())
     valid_imports = [(dll, name) for dll, name in raw_imports if name not in (ORDINAL, BOUND, NOTHING)]
     part_list = list(parts)
+    details = {}
     unknown_imports = False
     try:
-        eff = tiers_mod.effective_tier(valid_imports, part_list, tiers_path=tpath, parts_path=ppath)
+        eff = tiers_mod.effective_tier(valid_imports, part_list, tiers_path=tpath, parts_path=ppath, _details=details)
     except tiers_mod.UnknownImportsError:
         unknown_imports = True
-        eff = tiers_mod.effective_tier(0, part_list, tiers_path=tpath, parts_path=ppath) if part_list else 0
+        if part_list:
+            valid_tiers = [entry["tier"] for entry in details["spec"]["tiers"]]
+            known, part_tiers, part_depends = tiers_mod.load_parts(ppath, valid_tiers=valid_tiers)
+            closure = tiers_mod.part_closure(part_list, known, part_depends)
+            details["part_tiers"] = part_tiers
+            details["closure"] = closure
+            eff = max([0] + [part_tiers[p] for p in closure if p in part_tiers])
+        else:
+            details["part_tiers"] = {}
+            details["closure"] = set()
+            eff = 0
 
     over_tier = unknown_imports or eff > tier
-    table = allowed(tier, tpath) if over_tier else None
+    table = None
+    if over_tier:
+        spec = details.get("spec")
+        table = _allowed_from_spec(tier, spec, tpath) if spec is not None else allowed(tier, tpath)
     found = []
     for dll, name in raw_imports:
         if name in (ORDINAL, BOUND, NOTHING):
@@ -259,8 +295,11 @@ def problems(data, tier, *, allow_test_build=False, tiers_path=None, parts=(), p
     if eff > tier:
         part_notes = []
         if part_list:
-            known, part_tiers, part_depends = tiers_mod.load_parts(ppath, tiers_path=tpath)
-            closure = tiers_mod.part_closure(part_list, known, part_depends)
+            part_tiers = details.get("part_tiers")
+            closure = details.get("closure")
+            if part_tiers is None or closure is None:
+                known, part_tiers, part_depends = tiers_mod.load_parts(ppath, tiers_path=tpath)
+                closure = tiers_mod.part_closure(part_list, known, part_depends)
             for p_name in sorted(closure):
                 pt = part_tiers.get(p_name)
                 if pt is not None and pt > tier:

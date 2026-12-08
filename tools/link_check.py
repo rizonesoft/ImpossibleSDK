@@ -1331,15 +1331,17 @@ def _sdk_parts_from_staged(staged_to_scan, sdk_dir):
         raise LinkCheckError(f"{parts_path}: cannot read parts manifest ({err})") from err
     if not isinstance(doc, dict) or not isinstance(doc.get("parts"), list):
         raise LinkCheckError(f"{parts_path}: invalid parts manifest structure")
-    for entry in doc["parts"]:
+    for idx, entry in enumerate(doc["parts"]):
         if not isinstance(entry, dict):
-            continue
+            raise LinkCheckError(f"{parts_path}: parts[{idx}] must be an object")
         pname = entry.get("name")
-        if not isinstance(pname, str) or not pname:
-            continue
-        for src in entry.get("sources", ()):
-            if isinstance(src, str):
-                src_to_part[src.replace("\\", "/")] = pname
+        if not isinstance(pname, str) or not pname.strip():
+            raise LinkCheckError(f"{parts_path}: parts[{idx}] missing valid 'name'")
+        sources = entry.get("sources")
+        if not isinstance(sources, list) or not all(isinstance(s, str) for s in sources):
+            raise LinkCheckError(f"{parts_path}: part {pname!r} 'sources' must be a list of strings")
+        for src in sources:
+            src_to_part[src.replace("\\", "/")] = pname
     found = set()
     for _, _, rec in staged_to_scan:
         origins_rels = []

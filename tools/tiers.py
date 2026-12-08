@@ -350,7 +350,7 @@ def part_closure(parts, known_parts, part_depends):
     return seen
 
 
-def effective_tier(imports, parts=(), *, tiers_path=DEFAULT_PATH, parts_path=DEFAULT_PARTS_PATH):
+def effective_tier(imports, parts=(), *, tiers_path=DEFAULT_PATH, parts_path=DEFAULT_PARTS_PATH, _details=None):
     """Compute a program's effective tier: max(import tier, linked parts' declared tiers).
 
     imports is either an integer tier or an iterable of (dll, symbol) static import pairs.
@@ -361,6 +361,8 @@ def effective_tier(imports, parts=(), *, tiers_path=DEFAULT_PATH, parts_path=DEF
     spec = load(tiers_path)
     entries = spec["tiers"]
     valid_tiers = [entry["tier"] for entry in entries]
+    if _details is not None:
+        _details["spec"] = spec
 
     if _is_int(imports):
         _check_tier_member(imports, entries, tiers_path)
@@ -390,8 +392,14 @@ def effective_tier(imports, parts=(), *, tiers_path=DEFAULT_PATH, parts_path=DEF
 
     part_list = list(parts)
     if not part_list:
+        if _details is not None:
+            _details["part_tiers"] = {}
+            _details["closure"] = set()
         return import_tier
     known, part_tiers, part_depends = load_parts(parts_path, valid_tiers=valid_tiers)
     closure = part_closure(part_list, known, part_depends)
+    if _details is not None:
+        _details["part_tiers"] = part_tiers
+        _details["closure"] = closure
     tier_values = [import_tier] + [part_tiers[p] for p in closure if p in part_tiers]
     return max(tier_values)

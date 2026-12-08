@@ -1424,6 +1424,20 @@ class EffectiveTier(unittest.TestCase):
             with self.assertRaises(tiers_mod.TiersError):
                 tiers_mod.load_parts(null_parts)
 
+            # Malformed string 'sources' in parts.json must fail closed in link_check._sdk_parts_from_staged.
+            import link_check
+            bad_sdk = Path(tmp, "bad_sdk")
+            bad_sdk.mkdir()
+            (bad_sdk / "parts.json").write_text(
+                json.dumps({"parts": [{"name": "png", "sources": "parts/png/png.c"}]}),
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(link_check.LinkCheckError, "'sources' must be a list of strings"):
+                link_check._sdk_parts_from_staged(
+                    [(None, "png.c.obj", {"source_origin": "sdk", "source_rel": "parts/png/png.c"})],
+                    bad_sdk,
+                )
+
     def test_effective_tier_end_to_end_reused_build_dir(self):
         import shutil
         import tiers as tiers_mod
@@ -1461,7 +1475,7 @@ class EffectiveTier(unittest.TestCase):
             combined_t5 = t5_fail.stderr + t5_fail.stdout
             self.assertIn("part 'gpu' requires tier 6, which is above tier 5", combined_t5)
 
-            # 2) Direct link without GPU keyword at TIER 5 also fails in check_imports.py.
+            # 2) Direct link AND file-path ($<TARGET_FILE:ImpossibleGpu>) link without GPU keyword at TIER 5 both fail in check_imports.py.
             (app_dir / "CMakeLists.txt").write_text(
                 "cmake_minimum_required(VERSION 4.0)\n"
                 "project(EffApp LANGUAGES C)\n"
@@ -1473,6 +1487,19 @@ class EffectiveTier(unittest.TestCase):
             direct_t5_fail = self._run_app_build(app_dir, out)
             self.assertNotEqual(direct_t5_fail.returncode, 0)
             self.assertIn("part 'gpu' requires tier 6, which is above tier 5", direct_t5_fail.stderr + direct_t5_fail.stdout)
+
+            (app_dir / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(EffApp LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(GpuApp CONSOLE TIER 5 SOURCES gpu.c)\n"
+                "add_dependencies(GpuApp ImpossibleGpu)\n"
+                "target_link_libraries(GpuApp PRIVATE $<TARGET_FILE:ImpossibleGpu>)\n",
+                encoding="utf-8", newline="\n",
+            )
+            filepath_t5_fail = self._run_app_build(app_dir, out)
+            self.assertNotEqual(filepath_t5_fail.returncode, 0)
+            self.assertIn("part 'gpu' requires tier 6, which is above tier 5", filepath_t5_fail.stderr + filepath_t5_fail.stdout)
 
             # 3) Multi-target build in the SAME out dir:
             #    - GpuApp (GPU keyword, tier 6)
@@ -1565,6 +1592,10 @@ class EffectiveTier(unittest.TestCase):
                 calls.clear()
                 self.assertEqual(check_imports.problems(gpu_bytes, 6, parts=("gpu",)), [])
                 self.assertEqual(len(calls), 1)
+                calls.clear()
+                refused_gpu = check_imports.problems(gpu_bytes, 5, parts=("gpu",))
+                self.assertTrue(any("part 'gpu' requires tier 6, which is above tier 5" in m for m in refused_gpu), refused_gpu)
+                self.assertEqual(len(calls), 1)
             finally:
                 tiers_mod.load = orig_load
 
@@ -1628,6 +1659,19 @@ class EffectiveTier(unittest.TestCase):
                     app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
             finally:
                 targets_txt.write_text(orig_txt, encoding="utf-8")
+
+            # Missing link_check receipt for a shipping target (e.g. FilePathGpu during concurrent relink) MUST fail closed.
+            import hashlib
+            fp_rel = (out / "FilePathGpu.exe").resolve().relative_to(out.resolve()).as_posix()
+            fp_receipt = out / ".objects" / ".link-verified" / f"{hashlib.sha256(fp_rel.encode('utf-8')).hexdigest()[:24]}.json"
+            self.assertTrue(fp_receipt.is_file(), f"expected receipt {fp_receipt}")
+            orig_fp_receipt = fp_receipt.read_text(encoding="utf-8")
+            fp_receipt.unlink()
+            try:
+                with self.assertRaisesRegex(SystemExit, "missing link_check verification receipt"):
+                    app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
+            finally:
+                fp_receipt.write_text(orig_fp_receipt, encoding="utf-8")
 
             # 4) Remove GPU from GpuApp AND convert CpuApp from impossible_add_program to plain add_executable linking GPU
             #    in the SAME out dir -> verifies zero stale part attribution and helper-to-plain transition!
