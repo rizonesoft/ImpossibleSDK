@@ -182,42 +182,8 @@ static im_gpu_status im_gpu_ensure_loaded(
     im_gpu_status status = IM_GPU_OK;
     im_mutex_lock(&g_gpu_loader_lock);
 
-    if (!g_d3d11_loaded) {
-        bool allow_load = true;
-        void *raw_d3d = NULL;
-        IM_D3D_HMODULE d3d11_mod = NULL;
-#ifdef IM_GPU_TEST_HOOKS
-        g_gpu_stats.load_d3d11_calls++;
-        if (g_gpu_fault == IM_GPU_FAULT_LOAD_D3D11) {
-            g_gpu_fault = IM_GPU_FAULT_NONE;
-            allow_load = false;
-        }
-#endif
-        if (allow_load) {
-            IM_D3D_HMODULE loaded_d3d = im_gpu_load_system_dll(L"d3d11.dll");
-            if (loaded_d3d) raw_d3d = (void *)GetProcAddress(loaded_d3d, "D3D11CreateDevice");
-            d3d11_mod = loaded_d3d;
-        }
-        if (!d3d11_mod) {
-            status = IM_GPU_NO_DLL;
-            goto unlock;
-        }
-        g_d3d11_loaded = true;
-        PFN_im_D3D11CreateDevice fn_d3d = (PFN_im_D3D11CreateDevice)raw_d3d;
-#ifdef IM_GPU_TEST_HOOKS
-        g_gpu_stats.lookup_d3d11_calls++;
-        if (g_gpu_fault == IM_GPU_FAULT_EXPORT_D3D11) {
-            g_gpu_fault = IM_GPU_FAULT_NONE;
-            fn_d3d = NULL;
-        }
-#endif
-        g_d3d11_create_device = fn_d3d;
-    }
-    if (!g_d3d11_create_device) {
-        status = IM_GPU_NO_EXPORT;
-        goto unlock;
-    }
-
+    /* Load dxgi.dll from System32 before d3d11.dll: d3d11.dll imports dxgi.dll by basename, so
+       having System32\dxgi.dll already loaded prevents Windows from resolving it to an app-local decoy. */
     if (!g_dxgi_loaded) {
         bool allow_load = true;
         void *raw_dxgi = NULL;
@@ -250,6 +216,42 @@ static im_gpu_status im_gpu_ensure_loaded(
         g_dxgi_create_factory1 = fn_dxgi;
     }
     if (!g_dxgi_create_factory1) {
+        status = IM_GPU_NO_EXPORT;
+        goto unlock;
+    }
+
+    if (!g_d3d11_loaded) {
+        bool allow_load = true;
+        void *raw_d3d = NULL;
+        IM_D3D_HMODULE d3d11_mod = NULL;
+#ifdef IM_GPU_TEST_HOOKS
+        g_gpu_stats.load_d3d11_calls++;
+        if (g_gpu_fault == IM_GPU_FAULT_LOAD_D3D11) {
+            g_gpu_fault = IM_GPU_FAULT_NONE;
+            allow_load = false;
+        }
+#endif
+        if (allow_load) {
+            IM_D3D_HMODULE loaded_d3d = im_gpu_load_system_dll(L"d3d11.dll");
+            if (loaded_d3d) raw_d3d = (void *)GetProcAddress(loaded_d3d, "D3D11CreateDevice");
+            d3d11_mod = loaded_d3d;
+        }
+        if (!d3d11_mod) {
+            status = IM_GPU_NO_DLL;
+            goto unlock;
+        }
+        g_d3d11_loaded = true;
+        PFN_im_D3D11CreateDevice fn_d3d = (PFN_im_D3D11CreateDevice)raw_d3d;
+#ifdef IM_GPU_TEST_HOOKS
+        g_gpu_stats.lookup_d3d11_calls++;
+        if (g_gpu_fault == IM_GPU_FAULT_EXPORT_D3D11) {
+            g_gpu_fault = IM_GPU_FAULT_NONE;
+            fn_d3d = NULL;
+        }
+#endif
+        g_d3d11_create_device = fn_d3d;
+    }
+    if (!g_d3d11_create_device) {
         status = IM_GPU_NO_EXPORT;
         goto unlock;
     }
