@@ -157,6 +157,8 @@ The `gpu` part reaches Direct3D only through a generated header that declares th
 
 ## 5. The `gpu` part and its run-time loading
 
+> **Started:** 2026-12-08T01:33Z
+
 The `gpu` part loads `d3d11.dll` and `dxgi.dll` at run time, so a system without them still starts the program.
 
 **Phase:** 7
@@ -165,16 +167,16 @@ The `gpu` part loads `d3d11.dll` and `dxgi.dll` at run time, so a system without
 
 **Build order:**
 
-1. Add `gpu` to `parts.json` with `tier` set to the GPU tier. Done when: `tools/check_parts.py` accepts it.
-2. Write `src/gpu/gpu_win.c` and `include/impossible/gpu.h`. Done when: `im_gpu_open` reports no GPU when loading fails.
+1. Add `gpu` to `parts.json` with `tier` set to the GPU tier (`6`), portable half in `parts/gpu/gpu.c`, and Windows half `src/gpu/gpu_win.c` in `windows_layer`, and validate `tier` in `tools/check_parts.py` plus optional `ImpossibleGpu` / `GPU` keyword in `cmake/ImpossibleSDK.cmake`. Done when: `tools/check_parts.py` accepts it and non-GPU programs do not link `gpu`.
+2. Write `include/impossible/gpu.h`, `parts/gpu/gpu.c`, and `src/gpu/gpu_win.c`. Done when: `im_gpu_open` reports distinct no-GPU statuses when DLL loading, export lookup, or feature-level device creation fails.
 
-- [ ] Declare `gpu` in `parts.json` with its tier and the Windows half in `windows_layer`. Done when: `tools/check_parts.py` accepts it and the portable half is checked as portable. Cheaper substitute: one folder.
-- [ ] Write `include/impossible/gpu.h` with opaque `im_gpu` and no Windows type, marked as `D09 T02 §10` asks. Done when: `tools/header_check.py` passes. Cheaper substitute: handles in the header.
-- [ ] Load `d3d11.dll` and `dxgi.dll` with `LoadLibraryW` and `GetProcAddress` in `src/gpu/gpu_win.c`. Done when: each name is in `resolved` and the lookup test of `D09 T02 §5` passes. Cheaper substitute: import-table linking.
-- [ ] Return a no-GPU status from `im_gpu_open` when the DLL, an export or the feature level is missing, in `src/gpu/gpu_win.c`. Done when: each of the three cases returns its own status and the program keeps running. Cheaper substitute: aborting.
+- [ ] Declare `gpu` in `parts.json` with `"tier": 6`, `"folder": "parts/gpu"`, `"depends": ["base"]`, `"sources": ["parts/gpu/gpu.c"]`, and `"src/gpu/gpu_win.c"` in `windows_layer`; validate optional `tier` against `abi/tiers.json` in `tools/check_parts.py` and add optional `ImpossibleGpu` + `GPU` keyword in `cmake/ImpossibleSDK.cmake`. Done when: `tools/check_parts.py` accepts it, rejects an invalid part `tier`, and checks `parts/gpu/gpu.c` as portable (freestanding, no FP, no Windows headers or private names). Cheaper substitute: one folder or linking `gpu` into every program. **Corrected 2026-12-08:** named the concrete portable folder `parts/gpu/gpu.c`, `tools/check_parts.py` `tier` validation, and optional `ImpossibleGpu` / `GPU` CMake wiring so non-GPU programs stay free of `gpu`.
+- [ ] Write `include/impossible/gpu.h` with opaque `im_gpu`, `im_gpu_status` (`IM_GPU_OK`, `IM_GPU_NO_DLL`, `IM_GPU_NO_EXPORT`, `IM_GPU_NO_FEATURE_LEVEL`, `IM_GPU_NO_MEMORY`, `IM_GPU_INVALID`), `im_gpu_open`, `im_gpu_close`, and portable helpers `im_gpu_status_name` / `im_gpu_status_is_no_gpu` (implemented in `parts/gpu/gpu.c`), with no Windows type, marked as `D09 T02 §10` asks, and doc comments for `tools/site/build.py`. Done when: `tools/header_check.py` and `tools/site/build.py --check` pass and the header compiles as both C23 and C++23. Cheaper substitute: handles in the header. **Corrected 2026-12-08:** specified the exact status enum, lifecycle functions, portable helpers, and site-doc check (`D09 T02 §10` is stamped and `tools/header_check.py` checks `include/impossible/`).
+- [ ] Load `d3d11.dll` and `dxgi.dll` with `LoadLibraryW` and `GetProcAddress` in `src/gpu/gpu_win.c` (using only `im_private.h` and `src/gpu/im_d3d.h`, never `<windows.h>` or `FreeLibrary`), and update `tests/test_seed.py` runtime-lookup scan from `src/*.c` to `src/**/*.c`. Done when: each name is in `resolved` (`d3d11.dll:D3D11CreateDevice`, `dxgi.dll:CreateDXGIFactory1`) and the lookup test of `D09 T02 §5` scans `src/gpu/gpu_win.c` and passes. Cheaper substitute: import-table linking or skipping `src/gpu/` in the lookup scan. **Corrected 2026-12-08:** `tests/test_seed.py:880` previously globbed only `src/*.c` and missed `src/gpu/*.c`, and `FreeLibrary` is not in `abi/tiers.json`.
+- [ ] Return a distinct no-GPU status (`IM_GPU_NO_DLL`, `IM_GPU_NO_EXPORT`, `IM_GPU_NO_FEATURE_LEVEL`) from `im_gpu_open` when the DLL, an export, or `D3D_FEATURE_LEVEL_11_0` device creation is missing, in `src/gpu/gpu_win.c`, and prove all three cases (plus clean open/close and shipping-target exclusion of the test-only fault hook `IM_GPU_TEST_HOOKS`) in `tests/test_gpu.py` and `tests/fixtures/gpu_loader_test.c`. Done when: each of the three cases returns its own status with `*out == NULL`, the program keeps running, and a shipping program linking `gpu` has no `d3d11.dll` or `dxgi.dll` static import and cannot link the test hook. Cheaper substitute: aborting or collapsing the three failures into one status. **Corrected 2026-12-08:** named the three status values, the test fixture and module, and the test-only fault hook boundary (`IM_GPU_TEST_HOOKS` absent from shipping `ImpossibleGpu`).
 - [ ] Commit: `gpu: the part and its run-time loading`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and `tools/check_imports.py` on a program linking `gpu` shows no `d3d11.dll` import.
+**Test checkpoint:** `python3 tools/build.py` exits 0, `tests/test_gpu.py` proves `IM_GPU_NO_DLL`, `IM_GPU_NO_EXPORT`, and `IM_GPU_NO_FEATURE_LEVEL` each return their distinct status without aborting, and `tools/check_imports.py --tier 6` on a shipping program linking `gpu` shows no `d3d11.dll` or `dxgi.dll` import.
 
 ## 6. GPU devices, resources and draw calls
 
