@@ -10,6 +10,7 @@ import json
 import ntpath
 import os
 import re
+import stat
 import sys
 import unicodedata
 from pathlib import Path
@@ -41,12 +42,17 @@ _OPEN_OBJ_KEYS = frozenset({"ext", "label", "icon"})
 _NEED_KEYS = frozenset({"id", "what", "fallback"})
 
 
+def _safe_text(value):
+    """Render any string (including unpaired surrogates from escaped JSON keys) safely for UTF-8 output."""
+    return str(value).encode("utf-8", errors="backslashreplace").decode("utf-8")
+
+
 class AppJsonError(ValueError):
     """Raised when an app.json file cannot be read, parsed, or fails validation."""
 
     def __init__(self, source, faults):
-        self.source = str(source)
-        self.faults = list(faults)
+        self.source = _safe_text(source)
+        self.faults = [(_safe_text(field), _safe_text(msg)) for field, msg in faults]
         lines = [f"{self.source}: {field}: {msg}" for field, msg in self.faults]
         super().__init__("\n".join(lines))
 
@@ -56,7 +62,7 @@ def _is_int(value):
 
 
 def _has_control(text):
-    return any(unicodedata.category(ch).startswith("C") for ch in text)
+    return any((not ch.isprintable()) or unicodedata.category(ch).startswith("C") for ch in text)
 
 
 def _check_clean_text(value, field, min_len, max_len, *, forbid_chars=""):
@@ -453,7 +459,8 @@ def discover_manifests(folder):
         discovery_faults.append((direct, "$", f"cannot inspect file ({err})"))
     for child in children:
         try:
-            if not child.is_dir():
+            st = os.stat(child)
+            if not stat.S_ISDIR(st.st_mode):
                 continue
             cand = child / "app.json"
             try:
@@ -496,13 +503,13 @@ def main(argv=None):
             print(str(err), file=sys.stderr)
             return 1
         for path, field, msg in all_faults:
-            print(f"{path}: {field}: {msg}")
+            print(f"{_safe_text(path)}: {_safe_text(field)}: {_safe_text(msg)}")
         print(f"checked {count} files, {len(all_faults)} faults")
         return 1 if all_faults else 0
 
     _, faults = validate_file(args.target, tiers=valid_tiers)
     for field, msg in faults:
-        print(f"{args.target}: {field}: {msg}")
+        print(f"{_safe_text(args.target)}: {_safe_text(field)}: {_safe_text(msg)}")
     return 1 if faults else 0
 
 

@@ -974,6 +974,36 @@ class AppJsonFormat(unittest.TestCase):
             self.assertNotIn("fixtures", bad_run.stdout)
             self.assertIn("checked 3 files,", bad_run.stdout)
 
+            # Escaped unpaired surrogate in an unknown JSON key must exit 1 cleanly without UnicodeEncodeError.
+            surr_file = root / "SurrKey.json"
+            surr_file.write_text('{"\\ud800": 0}', encoding="utf-8")
+            surr_run = subprocess.run(
+                [sys.executable, str(ROOT / "tools/app_json.py"), str(surr_file)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(surr_run.returncode, 1)
+            self.assertIn("unknown top-level key", surr_run.stdout)
+            self.assertNotIn("UnicodeEncodeError", surr_run.stderr)
+
+            # Metadata lookup failure on a visible child entry must record a $ fault and continue.
+            orig_stat = os.stat
+            broken_child = root / "OtherDir"
+
+            def flaky_stat(path, *a, **kw):
+                if Path(path) == broken_child:
+                    raise PermissionError(13, "Permission denied", str(path))
+                return orig_stat(path, *a, **kw)
+
+            os.stat = flaky_stat
+            try:
+                _, disc_faults = app_json.check_folder(root)
+            finally:
+                os.stat = orig_stat
+            self.assertTrue(
+                any(p == broken_child and f == "$" and "cannot inspect directory" in m for p, f, m in disc_faults),
+                disc_faults,
+            )
+
             # Inaccessible sibling directory records a $ fault without aborting readable siblings.
             if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() != 0:
                 locked = root / "LockedDir"
@@ -1210,17 +1240,37 @@ class AppBuildTierMeasurement(unittest.TestCase):
                     (out / "recto-cli.exe").unlink()
                     (out / "recto-cli.exe").write_bytes(saved_exe.read_bytes())
 
-            # Malformed CMake File API reply produces a clean SystemExit rather than a JSONDecodeError traceback.
+            # Output directory with a space AND (on POSIX) a case-distinct excluded target at Bin/Demo.exe.
+            cmake_space_and_case = (
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(RectoLike LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(Recto WINDOW TIER 1 SOURCES gui.c)\n"
+                "set_target_properties(Recto PROPERTIES RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/my folder\")\n"
+                "impossible_add_program(recto-cli CONSOLE TIER 1 SOURCES cli.c)\n"
+                "set_target_properties(recto-cli PROPERTIES RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/bin\")\n"
+                "impossible_add_program(recto-cli-stale CONSOLE TIER 1 SOURCES cli.c)\n"
+                "set_target_properties(recto-cli-stale PROPERTIES OUTPUT_NAME Recto-Cli RUNTIME_OUTPUT_DIRECTORY \"${CMAKE_BINARY_DIR}/Bin\" EXCLUDE_FROM_ALL TRUE)\n"
+            )
+            (app_dir / "CMakeLists.txt").write_text(cmake_space_and_case, encoding="utf-8", newline="\n")
+            space_out = Path(tmp, "space_out")
+            space_ok = self._run_app_build(app_dir, space_out)
+            self.assertEqual(space_ok.returncode, 0, space_ok.stderr + space_ok.stdout)
+            self.assertTrue((space_out / "my folder" / "Recto.exe").is_file())
+            self.assertTrue((space_out / "bin" / "recto-cli.exe").is_file())
+
+            # Malformed CMake File API reply (truncated JSON and wrong root type []) produces a clean SystemExit.
             reply_dir = out / ".cmake/api/v1/reply"
             indices = sorted(reply_dir.glob("index-*.json"))
             self.assertTrue(indices)
             orig_index = indices[-1].read_text(encoding="utf-8")
-            indices[-1].write_text("{corrupt", encoding="utf-8")
-            try:
-                with self.assertRaisesRegex(SystemExit, "cannot read CMake File API reply"):
-                    app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
-            finally:
-                indices[-1].write_text(orig_index, encoding="utf-8")
+            for bad_payload, expected_msg in (("{corrupt", "cannot read CMake File API reply"), ("[]", "must be a JSON object")):
+                indices[-1].write_text(bad_payload, encoding="utf-8")
+                try:
+                    with self.assertRaisesRegex(SystemExit, expected_msg):
+                        app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
+                finally:
+                    indices[-1].write_text(orig_index, encoding="utf-8")
 
     def test_pinned_sdk_uses_pinned_tiers_not_launcher_tiers(self):
         import shutil

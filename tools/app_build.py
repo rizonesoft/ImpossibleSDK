@@ -141,22 +141,33 @@ def _prepare_cmake_file_api(out):
 
 def _read_json_reply(path):
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError) as err:
         raise SystemExit(f"error: {path}: cannot read CMake File API reply ({err})") from None
+    if not isinstance(data, dict):
+        raise SystemExit(f"error: {path}: CMake File API reply root must be a JSON object")
+    return data
+
+
+def _norm_graph_path(rel):
+    """Normalize a build-graph relative path using host filesystem semantics (case-sensitive on Linux, case-folded on Windows)."""
+    return os.path.normcase(os.path.normpath(rel.replace("\\", "/")))
 
 
 def _default_built_outputs(out):
-    """Return normalized lowercase relative paths of all targets built by Ninja's default 'all' target."""
+    """Return host-normalized relative paths of all targets built by Ninja's default 'all' target."""
     ninja_comp = next((p for p in bootstrap.components() if p["name"] == "ninja"), None)
     if ninja_comp is None:
         raise SystemExit("error: ninja component is missing from toolchain.json")
     ninja = str(bootstrap.home(ninja_comp) / ninja_comp["probe"])
     try:
-        res = subprocess.run([ninja, "-C", str(out), "-t", "inputs", "all"], capture_output=True, text=True, check=True)
+        res = subprocess.run(
+            [ninja, "-C", str(out), "-t", "inputs", "-0", "-E", "all"],
+            capture_output=True, text=True, check=True,
+        )
     except (OSError, subprocess.CalledProcessError) as err:
         raise SystemExit(f"error: {out}: cannot query Ninja default build targets ({err})") from None
-    return {line.strip().replace("\\", "/").lower() for line in res.stdout.splitlines() if line.strip()}
+    return {_norm_graph_path(entry) for entry in res.stdout.split("\0") if entry}
 
 
 def _current_build_executables(out):
@@ -169,29 +180,40 @@ def _current_build_executables(out):
     if not indices:
         raise SystemExit(f"error: {out}: CMake File API reply index is missing")
     index = _read_json_reply(indices[-1])
-    client = index.get("reply", {}).get("client-im-app-build", {})
-    codemodel_ref = client.get("codemodel-v2", {})
-    codemodel_file = codemodel_ref.get("jsonFile")
-    if not codemodel_file:
+    reply_obj = index.get("reply")
+    client = reply_obj.get("client-im-app-build") if isinstance(reply_obj, dict) else None
+    codemodel_ref = client.get("codemodel-v2") if isinstance(client, dict) else None
+    codemodel_file = codemodel_ref.get("jsonFile") if isinstance(codemodel_ref, dict) else None
+    if not isinstance(codemodel_file, str) or not codemodel_file:
         raise SystemExit(f"error: {out}: CMake File API codemodel-v2 reply is missing")
     codemodel = _read_json_reply(reply / codemodel_file)
+    configs = codemodel.get("configurations")
+    if not isinstance(configs, list):
+        raise SystemExit(f"error: {reply / codemodel_file}: CMake File API configurations must be a list")
     built_all = _default_built_outputs(out)
     out_root = Path(out).resolve()
     artifacts = {}
-    for cfg in codemodel.get("configurations", ()):
-        for target_ref in cfg.get("targets", ()):
-            tfile = target_ref.get("jsonFile")
-            if not tfile:
+    for cfg in configs:
+        if not isinstance(cfg, dict):
+            continue
+        targets = cfg.get("targets", ())
+        if not isinstance(targets, list):
+            continue
+        for target_ref in targets:
+            tfile = target_ref.get("jsonFile") if isinstance(target_ref, dict) else None
+            if not isinstance(tfile, str) or not tfile:
                 continue
             tdata = _read_json_reply(reply / tfile)
             if tdata.get("type") != "EXECUTABLE":
                 continue
-            for art in tdata.get("artifacts", ()):
-                rel = art.get("path")
-                if not rel:
+            arts = tdata.get("artifacts", ())
+            if not isinstance(arts, list):
+                continue
+            for art in arts:
+                rel = art.get("path") if isinstance(art, dict) else None
+                if not isinstance(rel, str) or not rel:
                     continue
-                norm_rel = rel.replace("\\", "/").lower()
-                if norm_rel not in built_all:
+                if _norm_graph_path(rel) not in built_all:
                     continue
                 cand = Path(out) / rel
                 low = cand.name.lower()

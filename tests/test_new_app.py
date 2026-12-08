@@ -103,9 +103,14 @@ class Refused(unittest.TestCase):
                 timeout=60, env=env,
             )
             self.assertEqual(rc, 0, err_s + out_s)
+            import shutil
+            import bootstrap as boot
+            pin_commit = json.loads((dest / "sdk.json").read_text(encoding="utf-8"))["commit"]
+            snap = boot.tools_root() / f"sdk-{pin_commit}"
+            self.addCleanup(shutil.rmtree, snap, True)
             out = Path(folder, "out")
             brc, bout, berr = run_kill_tree(
-                [sys.executable, str(ROOT / "tools/app_build.py"), str(dest), "--any-sdk", "--out", str(out)],
+                [sys.executable, str(ROOT / "tools/app_build.py"), str(dest), "--out", str(out)],
                 timeout=180, env=env,
             )
             self.assertEqual(brc, 0, berr + bout)

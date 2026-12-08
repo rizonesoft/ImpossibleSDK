@@ -968,5 +968,18 @@
         }
       ]
     }
+  },
+  {
+    "id": "bad-label-line-sep",
+    "expect": "fail",
+    "expect_field": "label",
+    "data": {
+      "name": "Demo",
+      "label": "A B",
+      "version": "0.1.0",
+      "tier": 0,
+      "opens": [],
+      "needs": []
+    }
   }
 ]
