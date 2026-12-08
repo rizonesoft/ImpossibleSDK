@@ -70,6 +70,8 @@ The OS imports one part at a commit without the rest.
 
 ## 2. The `app.json` format
 
+> **Started:** 2026-12-08 (commit bfbcaac)
+
 One checked format for what every program says about itself.
 
 **Phase:** 6
@@ -79,7 +81,7 @@ One checked format for what every program says about itself.
 **Build order:**
 
 1. Write `tools/app_json.py` with its first item. Done when: the first item below passes.
-2. Cover it in `tests/test_ui.py`. Done when: the checks fail on a planted fault.
+2. Cover it in `tests/test_apps.py`. Done when: the checks fail on a planted fault.
 
 - [ ] Write the rules in `docs/app-json.md` and `tools/app_json.py`: name, label, version, tier, `opens`, `needs`, icon, publisher. Done when: a table of 60 good and bad files is judged right. Cheaper substitute: a sample.
 - [ ] Check fixed copies of every kind of `app.json` in `tests/fixtures/apps/`. Done when: they pass or fail as listed, in a clone with nothing beside it. Cheaper substitute: the sibling folders.
