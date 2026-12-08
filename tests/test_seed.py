@@ -554,6 +554,22 @@ class TiersReader(unittest.TestCase):
                 for k in list(frame.keys()):
                     frame[k] = None
 
+        def lookup_path(name):
+            for frame in reversed(path_scopes):
+                if name in frame:
+                    return frame[name]
+            return None
+
+        def invalidate_path(name):
+            for frame in path_scopes:
+                if name in frame:
+                    frame[name] = None
+
+        def invalidate_all_paths():
+            for frame in path_scopes:
+                for k in list(frame.keys()):
+                    frame[k] = None
+
         def find_fresh_hmodule_decl(call_idx):
             """If tokens[:call_idx] ends with [boundary] [static|const]* HMODULE <var> = [casts]*, return <var>, else None."""
             if paren_owners:
@@ -631,6 +647,8 @@ class TiersReader(unittest.TestCase):
                     # other than if/while/GetProcAddress/LoadLibrary* cannot be proven not to mutate live handles.
                     if closed_owner is not None and closed_owner not in ({"if", "while", "GetProcAddress"} | LOAD_FNS):
                         invalidate_all_handles()
+                    if closed_owner is not None and closed_owner not in ({"if", "while", "GetProcAddress", "im_gpu_build_system_dll_path"} | LOAD_FNS):
+                        invalidate_all_paths()
                 i += 1
             elif kind == "ID" and val == "im_gpu_build_system_dll_path":
                 if i + 1 < n and tokens[i + 1] == ("PUNCT", "(") and len(scopes) > 1:
@@ -650,11 +668,7 @@ class TiersReader(unittest.TestCase):
                     continue
                 dll_lit = cls._extract_string_literal(args[0], allow_wide=True) if args else None
                 if not dll_lit and args and len(args[0]) == 1 and args[0][0][0] == "ID":
-                    var_name = args[0][0][1]
-                    for pf in reversed(path_scopes):
-                        if var_name in pf:
-                            dll_lit = pf[var_name]
-                            break
+                    dll_lit = lookup_path(args[0][0][1])
                 if not dll_lit:
                     raise ValueError(f"{filename}: non-literal LoadLibrary argument {args[0] if args else []!r}")
                 dll = dll_lit.lower()
@@ -788,6 +802,19 @@ class TiersReader(unittest.TestCase):
                     # Skip the macro's own name token in `#define NAME ...`.
                     if not (i >= 2 and tokens[i - 2] == ("OP", "#") and tokens[i - 1] == ("ID", "define")):
                         invalidate_all_handles()
+                        invalidate_all_paths()
+                # Any mention of a bound system-DLL path buffer outside im_gpu_build_system_dll_path(...) or
+                # LoadLibrary*(buf) (including subscript writes like buf[0] = 0 or passing to other calls)
+                # invalidates the buffer's DLL association.
+                if kind == "ID" and lookup_path(val) is not None:
+                    direct_allowed = (
+                        bool(paren_owners)
+                        and paren_owners[-1] in ({"im_gpu_build_system_dll_path"} | LOAD_FNS)
+                        and i + 1 < n
+                        and tokens[i + 1] in {("PUNCT", ","), ("PUNCT", ")")}
+                    )
+                    if not direct_allowed:
+                        invalidate_path(val)
                 # Passing a tracked handle to any call or function-like macro other than if/while/GetProcAddress
                 # cannot be proven non-mutating (e.g. SET_MODULE(h, other)), so invalidate it.
                 if kind == "ID" and lookup_handle(val) is not None:
@@ -929,6 +956,17 @@ class TiersReader(unittest.TestCase):
         self.assertIn(("dwmapi.dll", "DwmSetWindowAttribute"), found_all)
         self.assertIn(("d3d11.dll", "D3D11CreateDevice"), found_all)
         self.assertIn(("dxgi.dll", "CreateDXGIFactory1"), found_all)
+
+        # Negative checkpoint 0: mutating the bound system-DLL path buffer before LoadLibraryW must fail.
+        gpu_src = (ROOT / "src/gpu/gpu_win.c").read_text(encoding="utf-8")
+        mut_path = gpu_src.replace(
+            "IM_D3D_HMODULE loaded_d3d = LoadLibraryW(d3d11_path);",
+            "d3d11_path[0] = 0; IM_D3D_HMODULE loaded_d3d = LoadLibraryW(d3d11_path);",
+            1,
+        )
+        self.assertNotEqual(mut_path, gpu_src)
+        with self.assertRaisesRegex(ValueError, "non-literal LoadLibrary argument"):
+            self._scan_runtime_lookups(mut_path, "src/gpu/gpu_win.c")
 
         # Negative checkpoint 1: unlisted GetProcAddress in disposable copy of src/window.c fails.
         win_src = (ROOT / "src/window.c").read_text(encoding="utf-8")
@@ -1985,8 +2023,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                 ninja_text = ninja_path.read_text(encoding="utf-8")
                 blocks = ninja_text.split("\nbuild ")
                 win_expected = {
-                    "src/start.c", "src/console.c", "src/text.c", "src/file.c", "src/window.c", "src/host.c",
-                    "src/thread.c",
+                    *json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["windows_layer"],
                     *json.loads((ROOT / "parts/cxx/runtime_sources.json").read_text(encoding="utf-8"))["windows_sources"],
                 }
                 seen_with_inc = set()
