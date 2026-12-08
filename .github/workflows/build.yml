@@ -197,7 +197,7 @@ jobs:
               [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dst, $true)
           } finally {
               $archive.Dispose()
-              Remove-Item -Force -ErrorAction SilentlyContinue $zip
+              if (Test-Path $zip) { Remove-Item -Force $zip }
           }
           New-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts" -Name "Inter Regular (TrueType)" -Value "Inter-Regular.ttf" -PropertyType String -Force | Out-Null
           Add-Type -TypeDefinition @"
