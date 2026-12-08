@@ -55,6 +55,13 @@ static bool im_gpu_build_system_dll_path(wchar_t *out, size_t cap, const wchar_t
     return true;
 }
 
+/* Loads a system DLL from System32 by literal basename; keeps the path buffer strictly local. */
+static IM_D3D_HMODULE im_gpu_load_system_dll(const wchar_t *dll_name) {
+    wchar_t path[512];
+    if (!im_gpu_build_system_dll_path(path, 512, dll_name)) return NULL;
+    return LoadLibraryW(path);
+}
+
 #ifdef IM_GPU_TEST_HOOKS
 static im_test_gpu_fault g_gpu_fault = IM_GPU_FAULT_NONE;
 static im_test_gpu_stats g_gpu_stats = {0};
@@ -181,19 +188,18 @@ static im_gpu_status im_gpu_ensure_loaded(
     im_mutex_lock(&g_gpu_loader_lock);
 
     if (!g_d3d11_loaded) {
-        wchar_t d3d11_path[512];
-        bool have_path = im_gpu_build_system_dll_path(d3d11_path, 512, L"d3d11.dll");
+        bool allow_load = true;
         void *raw_d3d = NULL;
         IM_D3D_HMODULE d3d11_mod = NULL;
 #ifdef IM_GPU_TEST_HOOKS
         g_gpu_stats.load_d3d11_calls++;
         if (g_gpu_fault == IM_GPU_FAULT_LOAD_D3D11) {
             g_gpu_fault = IM_GPU_FAULT_NONE;
-            have_path = false;
+            allow_load = false;
         }
 #endif
-        if (have_path) {
-            IM_D3D_HMODULE loaded_d3d = LoadLibraryW(d3d11_path);
+        if (allow_load) {
+            IM_D3D_HMODULE loaded_d3d = im_gpu_load_system_dll(L"d3d11.dll");
             if (loaded_d3d) raw_d3d = (void *)GetProcAddress(loaded_d3d, "D3D11CreateDevice");
             d3d11_mod = loaded_d3d;
         }
@@ -218,19 +224,18 @@ static im_gpu_status im_gpu_ensure_loaded(
     }
 
     if (!g_dxgi_loaded) {
-        wchar_t dxgi_path[512];
-        bool have_path = im_gpu_build_system_dll_path(dxgi_path, 512, L"dxgi.dll");
+        bool allow_load = true;
         void *raw_dxgi = NULL;
         IM_D3D_HMODULE dxgi_mod = NULL;
 #ifdef IM_GPU_TEST_HOOKS
         g_gpu_stats.load_dxgi_calls++;
         if (g_gpu_fault == IM_GPU_FAULT_LOAD_DXGI) {
             g_gpu_fault = IM_GPU_FAULT_NONE;
-            have_path = false;
+            allow_load = false;
         }
 #endif
-        if (have_path) {
-            IM_D3D_HMODULE loaded_dxgi = LoadLibraryW(dxgi_path);
+        if (allow_load) {
+            IM_D3D_HMODULE loaded_dxgi = im_gpu_load_system_dll(L"dxgi.dll");
             if (loaded_dxgi) raw_dxgi = (void *)GetProcAddress(loaded_dxgi, "CreateDXGIFactory1");
             dxgi_mod = loaded_dxgi;
         }

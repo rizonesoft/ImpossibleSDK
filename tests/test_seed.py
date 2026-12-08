@@ -476,11 +476,10 @@ class TiersReader(unittest.TestCase):
     @classmethod
     def _scan_runtime_lookups(cls, source, filename="<src>"):
         """Scan C token stream in scope order. Returns (loaded_dlls, lookup_pairs); raises ValueError on unbound/dynamic calls."""
-        LOAD_FNS = {"LoadLibraryW", "LoadLibraryA", "LoadLibraryExW", "LoadLibraryExA"}
+        LOAD_FNS = {"LoadLibraryW", "LoadLibraryA", "LoadLibraryExW", "LoadLibraryExA", "im_gpu_load_system_dll"}
         unsafe_macros, macro_tainted_vars = cls._extract_unsafe_macros(source)
         tokens = cls._tokenize_c(source)
         scopes = [{}]
-        path_scopes = [{}]
         decl_scopes = [set()]
         type_scopes = [set(cls._BASE_TYPES)]
         loaded_dlls = []
@@ -554,22 +553,6 @@ class TiersReader(unittest.TestCase):
                 for k in list(frame.keys()):
                     frame[k] = None
 
-        def lookup_path(name):
-            for frame in reversed(path_scopes):
-                if name in frame:
-                    return frame[name]
-            return None
-
-        def invalidate_path(name):
-            for frame in path_scopes:
-                if name in frame:
-                    frame[name] = None
-
-        def invalidate_all_paths():
-            for frame in path_scopes:
-                for k in list(frame.keys()):
-                    frame[k] = None
-
         def find_fresh_hmodule_decl(call_idx):
             """If tokens[:call_idx] ends with [boundary] [static|const]* HMODULE <var> = [casts]*, return <var>, else None."""
             if paren_owners:
@@ -625,14 +608,12 @@ class TiersReader(unittest.TestCase):
             kind, val = tokens[i]
             if (kind, val) == ("PUNCT", "{"):
                 scopes.append({})
-                path_scopes.append({})
                 decl_scopes.append(collect_param_names(i))
                 type_scopes.append(set())
                 i += 1
             elif (kind, val) == ("PUNCT", "}"):
                 if len(scopes) > 1:
                     scopes.pop()
-                    path_scopes.pop()
                     decl_scopes.pop()
                     type_scopes.pop()
                 i += 1
@@ -647,18 +628,34 @@ class TiersReader(unittest.TestCase):
                     # other than if/while/GetProcAddress/LoadLibrary* cannot be proven not to mutate live handles.
                     if closed_owner is not None and closed_owner not in ({"if", "while", "GetProcAddress"} | LOAD_FNS):
                         invalidate_all_handles()
-                    if closed_owner is not None and closed_owner not in ({"if", "while", "GetProcAddress", "im_gpu_build_system_dll_path"} | LOAD_FNS):
-                        invalidate_all_paths()
                 i += 1
-            elif kind == "ID" and val == "im_gpu_build_system_dll_path":
-                if i + 1 < n and tokens[i + 1] == ("PUNCT", "(") and len(scopes) > 1:
-                    p_args, p_end = cls._parse_call_arg_tokens(tokens, i + 1)
-                    if len(p_args) == 3 and len(p_args[0]) == 1 and p_args[0][0][0] == "ID":
-                        dll_lit = cls._extract_string_literal(p_args[2], allow_wide=True)
-                        if dll_lit:
-                            path_scopes[-1][p_args[0][0][1]] = dll_lit.lower()
-                            decl_scopes[-1].add(p_args[0][0][1])
-                i += 1
+            elif kind == "ID" and val == "im_gpu_load_system_dll" and len(scopes) == 1:
+                # Verify the exact 3-statement helper body so no local buffer alias or mutation can exist.
+                if i + 1 >= n or tokens[i + 1] != ("PUNCT", "("):
+                    raise ValueError(f"{filename}: indirect or non-call reference to {val}")
+                _, sig_end = cls._parse_call_arg_tokens(tokens, i + 1)
+                if sig_end >= n or tokens[sig_end] != ("PUNCT", "{"):
+                    raise ValueError(f"{filename}: malformed im_gpu_load_system_dll definition")
+                body_end = sig_end + 1
+                depth = 1
+                while body_end < n and depth > 0:
+                    if tokens[body_end] == ("PUNCT", "{"):
+                        depth += 1
+                    elif tokens[body_end] == ("PUNCT", "}"):
+                        depth -= 1
+                    body_end += 1
+                expected_body = [
+                    ("ID", "wchar_t"), ("ID", "path"), ("PUNCT", "["), ("NUM", "512"), ("PUNCT", "]"), ("PUNCT", ";"),
+                    ("ID", "if"), ("PUNCT", "("), ("OP", "!"), ("ID", "im_gpu_build_system_dll_path"), ("PUNCT", "("),
+                    ("ID", "path"), ("PUNCT", ","), ("NUM", "512"), ("PUNCT", ","), ("ID", "dll_name"), ("PUNCT", ")"),
+                    ("PUNCT", ")"), ("ID", "return"), ("ID", "NULL"), ("PUNCT", ";"),
+                    ("ID", "return"), ("ID", "LoadLibraryW"), ("PUNCT", "("), ("ID", "path"), ("PUNCT", ")"), ("PUNCT", ";"),
+                ]
+                actual_body = tokens[sig_end + 1:body_end - 1]
+                if actual_body != expected_body:
+                    raise ValueError(f"{filename}: im_gpu_load_system_dll body mutated: {actual_body!r}")
+                i = body_end
+                continue
             elif kind == "ID" and val in LOAD_FNS:
                 if i + 1 >= n or tokens[i + 1] != ("PUNCT", "("):
                     raise ValueError(f"{filename}: indirect or non-call reference to {val}")
@@ -667,8 +664,6 @@ class TiersReader(unittest.TestCase):
                     i = end_i + 1
                     continue
                 dll_lit = cls._extract_string_literal(args[0], allow_wide=True) if args else None
-                if not dll_lit and args and len(args[0]) == 1 and args[0][0][0] == "ID":
-                    dll_lit = lookup_path(args[0][0][1])
                 if not dll_lit:
                     raise ValueError(f"{filename}: non-literal LoadLibrary argument {args[0] if args else []!r}")
                 dll = dll_lit.lower()
@@ -802,19 +797,6 @@ class TiersReader(unittest.TestCase):
                     # Skip the macro's own name token in `#define NAME ...`.
                     if not (i >= 2 and tokens[i - 2] == ("OP", "#") and tokens[i - 1] == ("ID", "define")):
                         invalidate_all_handles()
-                        invalidate_all_paths()
-                # Any mention of a bound system-DLL path buffer outside im_gpu_build_system_dll_path(...) or
-                # LoadLibrary*(buf) (including subscript writes like buf[0] = 0 or passing to other calls)
-                # invalidates the buffer's DLL association.
-                if kind == "ID" and lookup_path(val) is not None:
-                    direct_allowed = (
-                        bool(paren_owners)
-                        and paren_owners[-1] in ({"im_gpu_build_system_dll_path"} | LOAD_FNS)
-                        and i + 1 < n
-                        and tokens[i + 1] in {("PUNCT", ","), ("PUNCT", ")")}
-                    )
-                    if not direct_allowed:
-                        invalidate_path(val)
                 # Passing a tracked handle to any call or function-like macro other than if/while/GetProcAddress
                 # cannot be proven non-mutating (e.g. SET_MODULE(h, other)), so invalidate it.
                 if kind == "ID" and lookup_handle(val) is not None:
@@ -957,16 +939,37 @@ class TiersReader(unittest.TestCase):
         self.assertIn(("d3d11.dll", "D3D11CreateDevice"), found_all)
         self.assertIn(("dxgi.dll", "CreateDXGIFactory1"), found_all)
 
-        # Negative checkpoint 0: mutating the bound system-DLL path buffer before LoadLibraryW must fail.
+        # Negative checkpoint 0: mutating or aliasing the path buffer inside im_gpu_load_system_dll
+        # or calling it with a non-literal basename must fail.
         gpu_src = (ROOT / "src/gpu/gpu_win.c").read_text(encoding="utf-8")
-        mut_path = gpu_src.replace(
-            "IM_D3D_HMODULE loaded_d3d = LoadLibraryW(d3d11_path);",
-            "d3d11_path[0] = 0; IM_D3D_HMODULE loaded_d3d = LoadLibraryW(d3d11_path);",
+        mut_direct = gpu_src.replace(
+            "return LoadLibraryW(path);",
+            "path[0] = 0; return LoadLibraryW(path);",
             1,
         )
-        self.assertNotEqual(mut_path, gpu_src)
+        self.assertNotEqual(mut_direct, gpu_src)
+        with self.assertRaisesRegex(ValueError, "im_gpu_load_system_dll body mutated"):
+            self._scan_runtime_lookups(mut_direct, "src/gpu/gpu_win.c")
+        mut_alias = gpu_src.replace(
+            "wchar_t path[512];",
+            "wchar_t path[512]; wchar_t *p = path;",
+            1,
+        ).replace(
+            "return LoadLibraryW(path);",
+            "p[0] = 0; return LoadLibraryW(path);",
+            1,
+        )
+        self.assertNotEqual(mut_alias, gpu_src)
+        with self.assertRaisesRegex(ValueError, "im_gpu_load_system_dll body mutated"):
+            self._scan_runtime_lookups(mut_alias, "src/gpu/gpu_win.c")
+        mut_nonlit = gpu_src.replace(
+            'im_gpu_load_system_dll(L"d3d11.dll")',
+            'im_gpu_load_system_dll(dyn_name)',
+            1,
+        )
+        self.assertNotEqual(mut_nonlit, gpu_src)
         with self.assertRaisesRegex(ValueError, "non-literal LoadLibrary argument"):
-            self._scan_runtime_lookups(mut_path, "src/gpu/gpu_win.c")
+            self._scan_runtime_lookups(mut_nonlit, "src/gpu/gpu_win.c")
 
         # Negative checkpoint 1: unlisted GetProcAddress in disposable copy of src/window.c fails.
         win_src = (ROOT / "src/window.c").read_text(encoding="utf-8")
