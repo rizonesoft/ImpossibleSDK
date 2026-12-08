@@ -384,11 +384,17 @@ endfunction()
 function(_impossible_emit_all_target_parts)
     _impossible_collect_dir_executables("${CMAKE_SOURCE_DIR}" _exes)
     list(REMOVE_DUPLICATES _exes)
-    set(_lines "")
+    set(_lines "# im-parts-v1\n")
     foreach(_t IN LISTS _exes)
         string(APPEND _lines "${_t}=$<REMOVE_DUPLICATES:$<TARGET_PROPERTY:${_t},IMPOSSIBLE_PARTS>>\n")
     endforeach()
-    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/.im-parts/targets.txt" CONTENT "${_lines}")
+    string(APPEND _lines "# end\n")
+    if(CMAKE_CONFIGURATION_TYPES)
+        set(_parts_out "${CMAKE_BINARY_DIR}/.im-parts/targets-$<CONFIG>.txt")
+    else()
+        set(_parts_out "${CMAKE_BINARY_DIR}/.im-parts/targets.txt")
+    endif()
+    file(GENERATE OUTPUT "${_parts_out}" CONTENT "${_lines}")
 endfunction()
 
 get_property(_im_parts_deferred GLOBAL PROPERTY IMPOSSIBLE_PARTS_EMIT_SCHEDULED)
@@ -579,14 +585,21 @@ function(_impossible_configure_program name is_test)
         set(_check_flags "")
         if(is_test)
             list(APPEND _check_flags --allow-test-build)
+        else()
+            list(APPEND _check_flags --objects-dir "${CMAKE_BINARY_DIR}/.objects" --build-dir "${CMAKE_BINARY_DIR}")
+        endif()
+        if(CMAKE_CONFIGURATION_TYPES)
+            set(_im_parts_file "${CMAKE_BINARY_DIR}/.im-parts/targets-$<CONFIG>.txt")
+        else()
+            set(_im_parts_file "${CMAKE_BINARY_DIR}/.im-parts/targets.txt")
         endif()
         add_custom_command(TARGET ${name} POST_BUILD VERBATIM
             COMMAND Python3::Interpreter "${IMPOSSIBLE_SDK_DIR}/tools/check_imports.py" "$<TARGET_FILE:${name}>" --tier ${arg_TIER}
-                --parts-file "${CMAKE_BINARY_DIR}/.im-parts/targets.txt" --target "${name}"
+                --parts-file "${_im_parts_file}" --target "${name}"
                 --parts-json "${IMPOSSIBLE_SDK_DIR}/parts.json" ${_check_flags})
         set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS
             "${IMPOSSIBLE_SDK_DIR}/abi/tiers.json" "${IMPOSSIBLE_SDK_DIR}/parts.json"
-            "${CMAKE_BINARY_DIR}/.im-parts/targets.txt"
+            "${_im_parts_file}"
             "${IMPOSSIBLE_SDK_DIR}/tools/check_imports.py" "${IMPOSSIBLE_SDK_DIR}/tools/tiers.py")
     endif()
 endfunction()

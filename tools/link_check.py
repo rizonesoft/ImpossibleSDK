@@ -1321,6 +1321,48 @@ def _cmd_verify_link(args):
     return 0
 
 
+def _sdk_parts_from_staged(staged_to_scan, sdk_dir):
+    """Derive SDK part names from verified link inputs (including archive files linked by path)."""
+    parts_path = Path(sdk_dir) / "parts.json"
+    src_to_part = {}
+    try:
+        doc = json.loads(parts_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise LinkCheckError(f"{parts_path}: cannot read parts manifest ({err})") from err
+    if not isinstance(doc, dict) or not isinstance(doc.get("parts"), list):
+        raise LinkCheckError(f"{parts_path}: invalid parts manifest structure")
+    for entry in doc["parts"]:
+        if not isinstance(entry, dict):
+            continue
+        pname = entry.get("name")
+        if not isinstance(pname, str) or not pname:
+            continue
+        for src in entry.get("sources", ()):
+            if isinstance(src, str):
+                src_to_part[src.replace("\\", "/")] = pname
+    found = set()
+    for _, _, rec in staged_to_scan:
+        origins_rels = []
+        prov = rec.get("member_provenance")
+        if isinstance(prov, list):
+            for entry in prov:
+                if isinstance(entry, dict):
+                    origins_rels.append((entry.get("origin"), entry.get("rel")))
+        else:
+            origins_rels.append((rec.get("source_origin"), rec.get("source_rel")))
+        for origin, rel in origins_rels:
+            if origin != "sdk" or not isinstance(rel, str):
+                continue
+            norm = rel.replace("\\", "/")
+            if norm in src_to_part:
+                found.add(src_to_part[norm])
+            elif norm.startswith("src/gpu/"):
+                found.add("gpu")
+            elif norm.startswith("parts/cxx/"):
+                found.add("cxx")
+    return sorted(found)
+
+
 def _cmd_link(args, cmd):
     if not cmd:
         raise LinkCheckError("empty link command")
@@ -1381,7 +1423,11 @@ def _cmd_link(args, cmd):
             exe_logical = _normalize_logical_rel(
                 exe_rel, source_dir=args.source_dir, sdk_dir=args.sdk_dir, runtimes_dir=args.runtimes_dir
             )
-            vrec = {"real_rel": exe_rel, "sha256": _sha256_file(abs_exe)}
+            vrec = {
+                "real_rel": exe_rel,
+                "sha256": _sha256_file(abs_exe),
+                "parts": _sdk_parts_from_staged(staged_to_scan, args.sdk_dir),
+            }
             _atomic_write_text(_link_verified_path(args.objects_dir, exe_rel), json.dumps(vrec, sort_keys=True) + "\n")
 
     if implib_path:

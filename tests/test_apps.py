@@ -1495,6 +1495,9 @@ class EffectiveTier(unittest.TestCase):
                 "impossible_add_program(WinApp WINDOW TIER 1 SOURCES win.c)\n"
                 "impossible_add_program(DirectGpu CONSOLE TIER 6 SOURCES gpu.c)\n"
                 "target_link_libraries(DirectGpu PRIVATE ImpossibleGpu)\n"
+                "impossible_add_program(FilePathGpu CONSOLE TIER 6 SOURCES gpu.c)\n"
+                "add_dependencies(FilePathGpu ImpossibleGpu)\n"
+                "target_link_libraries(FilePathGpu PRIVATE $<TARGET_FILE:ImpossibleGpu>)\n"
                 "impossible_add_program(TransGpu CONSOLE TIER 6 SOURCES cpu.c)\n"
                 "target_link_libraries(TransGpu PRIVATE HelperLib)\n"
                 "add_subdirectory(child)\n"
@@ -1521,6 +1524,7 @@ class EffectiveTier(unittest.TestCase):
                     {"name": "CpuApp", "entry": "CpuApp.exe", "tier": 0},
                     {"name": "WinApp", "entry": "WinApp.exe", "tier": 1},
                     {"name": "DirectGpu", "entry": "DirectGpu.exe", "tier": 6},
+                    {"name": "FilePathGpu", "entry": "FilePathGpu.exe", "tier": 6},
                     {"name": "TransGpu", "entry": "TransGpu.exe", "tier": 6},
                     {"name": "ChildGpu", "entry": "ChildGpu.exe", "tier": 6},
                     {"name": "DebugOnlyGpu", "entry": "DebugOnlyGpu.exe", "tier": 0},
@@ -1558,6 +1562,9 @@ class EffectiveTier(unittest.TestCase):
                 calls.clear()
                 self.assertEqual(check_imports.measure_tier(gpu_bytes, parts=("gpu",)), (6, []))
                 self.assertEqual(len(calls), 1)
+                calls.clear()
+                self.assertEqual(check_imports.problems(gpu_bytes, 6, parts=("gpu",)), [])
+                self.assertEqual(len(calls), 1)
             finally:
                 tiers_mod.load = orig_load
 
@@ -1578,17 +1585,18 @@ class EffectiveTier(unittest.TestCase):
             tiers_mod.effective_tier = spy_eff
             try:
                 app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
-                self.assertGreaterEqual(len(eff_calls), 9)
+                self.assertGreaterEqual(len(eff_calls), 10)
             finally:
                 tiers_mod.effective_tier = orig_eff
 
-            # If effective_tier is bypassed/stubbed to return 0, verify_app_manifest FAILS on tier-6 GpuApp,
-            # and if stubbed to return 6, check_imports.problems FAILS on tier-0 CpuApp!
+            # If effective_tier is bypassed/stubbed to return 0, verify_app_manifest FAILS on tier-6 GpuApp
+            # AND check_imports.problems returns [] on WinApp (proving problems() delegates its verdict to effective_tier).
             cpu_bytes = (out / "CpuApp.exe").read_bytes()
             tiers_mod.effective_tier = lambda imports, parts=(), **kw: 0
             try:
                 with self.assertRaisesRegex(SystemExit, "measured tier 0 is below declared tier 6"):
                     app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
+                self.assertEqual(check_imports.problems(win_bytes, 0), [])
             finally:
                 tiers_mod.effective_tier = orig_eff
 
@@ -1599,12 +1607,24 @@ class EffectiveTier(unittest.TestCase):
             finally:
                 tiers_mod.effective_tier = orig_eff
 
-            # Truncated/malformed .im-parts/targets.txt fails closed cleanly.
+            # Truncated/malformed/missing .im-parts/targets.txt all fail closed cleanly on an SDK build.
             targets_txt = out / ".im-parts/targets.txt"
             orig_txt = targets_txt.read_text(encoding="utf-8")
-            targets_txt.write_text("malformed line without equals\n", encoding="utf-8")
+            for bad_txt, expected_msg in (
+                ("malformed line without equals\n", "missing header/end sentinel"),
+                ("# im-parts-v1\nGpuApp=", "truncated target parts record"),
+                ("# im-parts-v1\nGpuApp=\n", "missing header/end sentinel"),
+            ):
+                targets_txt.write_text(bad_txt, encoding="utf-8")
+                try:
+                    with self.assertRaisesRegex(SystemExit, expected_msg):
+                        app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
+                finally:
+                    targets_txt.write_text(orig_txt, encoding="utf-8")
+
+            targets_txt.unlink()
             try:
-                with self.assertRaisesRegex(SystemExit, "malformed target parts entry"):
+                with self.assertRaisesRegex(SystemExit, "missing required target parts record"):
                     app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
             finally:
                 targets_txt.write_text(orig_txt, encoding="utf-8")
@@ -1687,11 +1707,32 @@ class EffectiveTier(unittest.TestCase):
                 if part["name"] in ("png", "cxx"):
                     part.pop("tier", None)
             p_path.write_text(json.dumps(p_doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+            (mut_app / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(MutPartsApp LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(PngUser CONSOLE TIER 0 SOURCES main.c)\n"
+                "add_executable(CxxLibcUser main.c)\n"
+                "target_link_libraries(CxxLibcUser PRIVATE ImpossibleCxxLibc ImpossibleSDK)\n"
+                "target_link_options(CxxLibcUser PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console -Wl,--gc-sections)\n",
+                encoding="utf-8", newline="\n",
+            )
             mut_manifest["programs"][0]["tier"] = 0
             mut_manifest["programs"][1]["tier"] = 0
             (mut_app / "app.json").write_text(json.dumps(mut_manifest), encoding="utf-8", newline="\n")
             lowered_ok = self._run_app_build(mut_app, mut_out, sdk_root=sdk_copy)
             self.assertEqual(lowered_ok.returncode, 0, lowered_ok.stderr + lowered_ok.stdout)
+
+            # Direct incremental cmake --build (NO reconfigure!) after raising png.tier=3 MUST relink and fail TIER 0!
+            import bootstrap as boot
+            cmake_bin = str(boot.home(next(p for p in boot.components() if p["name"] == "cmake")) / "bin/cmake")
+            for part in p_doc["parts"]:
+                if part["name"] == "png":
+                    part["tier"] = 3
+            p_path.write_text(json.dumps(p_doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+            inc_rc, inc_out, inc_err = CxxProgramBuild._run_kill_tree([cmake_bin, "--build", str(mut_out)], timeout=120)
+            self.assertNotEqual(inc_rc, 0, "raising png.tier must invalidate LINK_DEPENDS and fail TIER 0 build")
+            self.assertIn("part 'png' requires tier 3, which is above tier 0", inc_err + inc_out)
 
 
 if __name__ == "__main__":

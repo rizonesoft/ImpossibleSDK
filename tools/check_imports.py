@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Fail when a program needs more of Windows than its tier allows. Stdlib only."""
 import argparse
+import hashlib
+import json
 import struct
 import sys
 from pathlib import Path
@@ -171,8 +173,14 @@ def read_target_parts(parts_file, target_name):
         text = p.read_text(encoding="utf-8")
     except OSError as err:
         raise ValueError(f"{p}: cannot read target parts record ({err})") from None
+    normalized = text.replace("\r\n", "\n")
+    if not normalized.endswith("\n"):
+        raise ValueError(f"{p}: truncated target parts record (missing trailing newline)")
+    lines = normalized.split("\n")[:-1]
+    if len(lines) < 2 or lines[0] != "# im-parts-v1" or lines[-1] != "# end":
+        raise ValueError(f"{p}: incomplete or malformed target parts record (missing header/end sentinel)")
     found = None
-    for lineno, raw in enumerate(text.splitlines(), 1):
+    for lineno, raw in enumerate(lines[1:-1], 2):
         if not raw.strip():
             continue
         if "=" not in raw:
@@ -189,18 +197,57 @@ def read_target_parts(parts_file, target_name):
     return found
 
 
+def read_link_receipt_parts(objects_dir, build_dir, exe_path, exe_bytes, *, required=False):
+    """Read SDK part names recorded in link_check's SHA-256-bound verification receipt for exe_path."""
+    bdir = Path(build_dir).resolve()
+    epath = Path(exe_path).resolve()
+    try:
+        real_rel = epath.relative_to(bdir).as_posix()
+    except ValueError:
+        if required:
+            raise ValueError(f"{exe_path}: lies outside build directory {bdir}") from None
+        return []
+    key = hashlib.sha256(real_rel.encode("utf-8")).hexdigest()[:24]
+    vpath = Path(objects_dir) / ".link-verified" / f"{key}.json"
+    if not vpath.is_file():
+        if required:
+            raise ValueError(f"{vpath}: missing link_check verification receipt for {real_rel}")
+        return []
+    try:
+        rec = json.loads(vpath.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise ValueError(f"{vpath}: invalid link verification receipt ({err})") from None
+    actual_sha = hashlib.sha256(exe_bytes).hexdigest()
+    if not isinstance(rec, dict) or rec.get("real_rel") != real_rel or rec.get("sha256") != actual_sha:
+        raise ValueError(f"{vpath}: link verification receipt does not match {real_rel}")
+    parts = rec.get("parts", [])
+    if not isinstance(parts, list) or not all(isinstance(p, str) for p in parts):
+        raise ValueError(f"{vpath}: invalid 'parts' list in link verification receipt")
+    return list(parts)
+
+
 def problems(data, tier, *, allow_test_build=False, tiers_path=None, parts=(), parts_path=None):
     tpath = TIERS if tiers_path is None else tiers_path
     ppath = PARTS if parts_path is None else parts_path
-    image, table, found = Image(data), allowed(tier, tpath), []
-    valid_imports = []
-    for dll, name in image.imports():
+    image = Image(data)
+    raw_imports = list(image.imports())
+    valid_imports = [(dll, name) for dll, name in raw_imports if name not in (ORDINAL, BOUND, NOTHING)]
+    part_list = list(parts)
+    unknown_imports = False
+    try:
+        eff = tiers_mod.effective_tier(valid_imports, part_list, tiers_path=tpath, parts_path=ppath)
+    except tiers_mod.UnknownImportsError:
+        unknown_imports = True
+        eff = tiers_mod.effective_tier(0, part_list, tiers_path=tpath, parts_path=ppath) if part_list else 0
+
+    over_tier = unknown_imports or eff > tier
+    table = allowed(tier, tpath) if over_tier else None
+    found = []
+    for dll, name in raw_imports:
         if name in (ORDINAL, BOUND, NOTHING):
             found.append(f"{dll}: {name}")
-        else:
-            valid_imports.append((dll, name))
-            if name not in table.get(dll, ()):
-                found.append(f"{dll}: {name} is not in tier {tier}")
+        elif over_tier and name not in table.get(dll, ()):
+            found.append(f"{dll}: {name} is not in tier {tier}")
     if image.rva(BOUND_IMPORT):
         found.append("has bound imports")
     if image.rva(DELAY_IMPORT):
@@ -209,12 +256,6 @@ def problems(data, tier, *, allow_test_build=False, tiers_path=None, parts=(), p
         found.append("uses thread-local storage")
     if not allow_test_build and TEST_BUILD_SECTION in image.sections:
         found.append(TEST_BUILD_REASON)
-    part_list = list(parts)
-    try:
-        eff = tiers_mod.effective_tier(valid_imports, part_list, tiers_path=tpath, parts_path=ppath)
-    except tiers_mod.UnknownImportsError:
-        # Unknown static imports are already listed above; still evaluate linked parts via effective_tier(0, ...).
-        eff = tiers_mod.effective_tier(0, part_list, tiers_path=tpath, parts_path=ppath) if part_list else 0
     if eff > tier:
         part_notes = []
         if part_list:
@@ -260,15 +301,22 @@ def main():
     parser.add_argument("--parts-file", type=Path, help="CMake-generated targets.txt record of evaluated linked parts")
     parser.add_argument("--target", help="target name inside --parts-file")
     parser.add_argument("--parts-json", type=Path, help="path to parts.json (defaults to SDK parts.json)")
+    parser.add_argument("--objects-dir", type=Path, help="link_check .objects directory for verified link receipts")
+    parser.add_argument("--build-dir", type=Path, help="CMake build directory matching --objects-dir")
     args = parser.parse_args()
     if bool(args.parts_file) != bool(args.target):
         parser.error("--parts-file and --target go together")
+    if bool(args.objects_dir) != bool(args.build_dir):
+        parser.error("--objects-dir and --build-dir go together")
     try:
+        data = args.program.read_bytes()
         parts = list(args.part)
         if args.parts_file is not None:
             parts.extend(read_target_parts(args.parts_file, args.target))
+        if args.objects_dir is not None:
+            parts.extend(read_link_receipt_parts(args.objects_dir, args.build_dir, args.program, data, required=True))
         found = problems(
-            args.program.read_bytes(),
+            data,
             args.tier,
             allow_test_build=args.allow_test_build,
             parts=parts,

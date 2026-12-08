@@ -137,17 +137,6 @@ def _prepare_cmake_file_api(out):
     except OSError as err:
         raise SystemExit(f"error: {query}: cannot create CMake File API query ({err})") from None
     os.close(fd)
-    parts_dir = out_path / ".im-parts"
-    if parts_dir.is_symlink():
-        raise SystemExit(f"error: {parts_dir}: parts record directory must not be a symlink")
-    if parts_dir.is_dir():
-        parts_file = parts_dir / "targets.txt"
-        if parts_file.is_symlink():
-            raise SystemExit(f"error: {parts_file}: parts record must not be a symlink")
-        if parts_file.exists():
-            if not parts_file.is_file() or not parts_file.resolve().is_relative_to(out_root):
-                raise SystemExit(f"error: {parts_file}: parts record must be a regular file inside {out_root}")
-            parts_file.unlink()
 
 
 def _read_json_reply(path):
@@ -182,7 +171,7 @@ def _default_built_outputs(out):
 
 
 def _current_build_executables(out):
-    """Return ({basename_lower: [Path, ...]}, out_root) for EXECUTABLE artifacts built by default 'all'."""
+    """Return ({basename_lower: [(Path, target_name), ...]}, out_root, has_sdk) for EXECUTABLE artifacts built by default 'all'."""
     reply = Path(out) / ".cmake" / "api" / "v1" / "reply"
     try:
         indices = sorted(reply.glob("index-*.json"))
@@ -204,6 +193,7 @@ def _current_build_executables(out):
     built_all = _default_built_outputs(out)
     out_root = Path(out).resolve()
     artifacts = {}
+    has_sdk = False
     for cfg in configs:
         if not isinstance(cfg, dict):
             continue
@@ -215,10 +205,12 @@ def _current_build_executables(out):
             if not isinstance(tfile, str) or not tfile:
                 continue
             tdata = _read_json_reply(reply / tfile)
+            tname = tdata.get("name")
+            if tname == "ImpossibleSDK":
+                has_sdk = True
             if tdata.get("type") != "EXECUTABLE":
                 continue
-            target_name = tdata.get("name")
-            if not isinstance(target_name, str) or not target_name:
+            if not isinstance(tname, str) or not tname:
                 continue
             arts = tdata.get("artifacts", ())
             if not isinstance(arts, list):
@@ -232,19 +224,21 @@ def _current_build_executables(out):
                 cand = Path(out) / rel
                 low = cand.name.lower()
                 bucket = artifacts.setdefault(low, [])
-                item = (cand, target_name)
+                item = (cand, tname)
                 if item not in bucket:
                     bucket.append(item)
-    return artifacts, out_root
+    return artifacts, out_root, has_sdk
 
 
-def _load_target_parts(out, out_root, target_name):
-    """Read evaluated linked parts for target_name from <out>/.im-parts/targets.txt when present."""
+def _load_target_parts(out, out_root, target_name, *, required):
+    """Read evaluated linked parts for target_name from <out>/.im-parts/targets.txt."""
     parts_dir = Path(out) / ".im-parts"
     if parts_dir.is_symlink():
         raise SystemExit(f"error: {parts_dir}: parts record directory must not be a symlink")
     parts_file = parts_dir / "targets.txt"
     if not parts_file.exists() and not parts_file.is_symlink():
+        if required:
+            raise SystemExit(f"error: {parts_file}: missing required target parts record for SDK build")
         return ()
     if parts_file.is_symlink():
         raise SystemExit(f"error: {parts_file}: parts record must not be a symlink")
@@ -272,7 +266,7 @@ def verify_app_manifest(program, out, sdk=SDK):
     except app_json.AppJsonError as err:
         raise SystemExit(f"error: {err}") from None
 
-    artifacts, out_root = _current_build_executables(out)
+    artifacts, out_root, has_sdk = _current_build_executables(out)
     errors = []
     for prog in app_json.program_entries(manifest):
         name = prog["name"]
@@ -303,9 +297,15 @@ def verify_app_manifest(program, out, sdk=SDK):
         if not stat.S_ISREG(st.st_mode):
             errors.append(f"{name}: declared executable {entry} is not a regular file")
             continue
-        linked_parts = _load_target_parts(out, out_root, target_name)
+        linked_parts = list(_load_target_parts(out, out_root, target_name, required=has_sdk))
         try:
             data = resolved.read_bytes()
+            receipt_parts = check_imports.read_link_receipt_parts(
+                Path(out) / ".objects", out, resolved, data, required=False
+            )
+            for p_name in receipt_parts:
+                if p_name not in linked_parts:
+                    linked_parts.append(p_name)
             measured, reasons = check_imports.measure_tier(
                 data,
                 tiers_path=tiers_path,
