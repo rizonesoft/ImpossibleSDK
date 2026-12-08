@@ -562,17 +562,18 @@ def load_manifest(manifest_path):
             if isinstance(tier, bool) or not isinstance(tier, int) or tier < 0:
                 raise PartsError(f"{manifest_path}: part {name!r} 'tier' must be a non-negative integer, got {tier!r}")
             tiers_path = root / "abi" / "tiers.json"
-            if tiers_path.is_file():
-                tools_dir = Path(__file__).resolve().parent
-                if str(tools_dir) not in sys.path:
-                    sys.path.insert(0, str(tools_dir))
-                import tiers as tiers_mod
-                try:
-                    valid_tiers = set(tiers_mod.tier_numbers(tiers_path))
-                except tiers_mod.TiersError as err:
-                    raise PartsError(str(err)) from None
-                if tier not in valid_tiers:
-                    raise PartsError(f"{manifest_path}: part {name!r} declares unknown tier {tier}")
+            if not tiers_path.is_file():
+                raise PartsError(f"{manifest_path}: part {name!r} declares tier {tier} but {tiers_path} is missing")
+            tools_dir = Path(__file__).resolve().parent
+            if str(tools_dir) not in sys.path:
+                sys.path.insert(0, str(tools_dir))
+            import tiers as tiers_mod
+            try:
+                valid_tiers = set(tiers_mod.tier_numbers(tiers_path))
+            except tiers_mod.TiersError as err:
+                raise PartsError(str(err)) from None
+            if tier not in valid_tiers:
+                raise PartsError(f"{manifest_path}: part {name!r} declares unknown tier {tier}")
         licences = entry.get("licences", [])
         if not isinstance(licences, list) or not all(isinstance(x, str) for x in licences):
             raise PartsError(f"{manifest_path}: part {name!r} 'licences' must be a list of relative file paths")

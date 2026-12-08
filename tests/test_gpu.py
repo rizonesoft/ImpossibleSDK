@@ -64,6 +64,14 @@ class GpuPartManifest(unittest.TestCase):
                 with self.assertRaises(check_parts.PartsError):
                     check_parts.load_manifest(mpath)
 
+            # Missing abi/tiers.json must also be refused when a part declares a tier.
+            shutil.rmtree(troot / "abi")
+            bad_doc = json.loads(json.dumps(base_doc))
+            bad_doc["parts"][0]["tier"] = 99
+            mpath.write_text(json.dumps(bad_doc), encoding="utf-8")
+            with self.assertRaisesRegex(check_parts.PartsError, "missing"):
+                check_parts.load_manifest(mpath)
+
 
 class GpuLoaderAndShippingConsumer(unittest.TestCase):
     def test_gpu_loader_fixture_runs_all_fault_ownership_and_reopen_cases(self):
@@ -147,9 +155,37 @@ class GpuLoaderAndShippingConsumer(unittest.TestCase):
             self.assertNotIn("ImpossibleGpuTest", gpu_block)
 
             if _can_run_windows_exe():
-                run = subprocess.run([str(ship_exe)], capture_output=True, text=True, timeout=60)
-                self.assertEqual(run.returncode, 0, f"gpu-cpp-ship failed:\n{run.stdout}\n{run.stderr}")
-                self.assertIn("ok direct", run.stdout)
+                # Place corrupt decoy graphics DLLs next to the executable: System32 path loading must ignore them.
+                (out_dir / "d3d11.dll").write_bytes(b"NOT_A_VALID_DLL")
+                (out_dir / "dxgi.dll").write_bytes(b"NOT_A_VALID_DLL")
+                try:
+                    run = subprocess.run([str(ship_exe)], capture_output=True, text=True, timeout=60)
+                    self.assertEqual(run.returncode, 0, f"gpu-cpp-ship failed with app-local decoy DLLs:\n{run.stdout}\n{run.stderr}")
+                    self.assertIn("ok direct", run.stdout)
+                finally:
+                    (out_dir / "d3d11.dll").unlink(missing_ok=True)
+                    (out_dir / "dxgi.dll").unlink(missing_ok=True)
+
+            # External shipping projects must not have access to ImpossibleGpuTest.
+            ext_bad_dir = root / "ext_bad"
+            ext_bad_out = root / "ext_bad_build"
+            ext_bad_dir.mkdir()
+            (ext_bad_dir / "main.c").write_text(
+                '#include <impossible/base.h>\n'
+                'void im_test_gpu_set_open_fault(int fault);\n'
+                'int im_main(void) { im_test_gpu_set_open_fault(0); return 0; }\n',
+                encoding="utf-8",
+            )
+            (ext_bad_dir / "CMakeLists.txt").write_text(
+                'cmake_minimum_required(VERSION 4.0)\n'
+                'project(ExtBadGpuTest LANGUAGES C)\n'
+                f'include("{ROOT.as_posix()}/cmake/ImpossibleSDK.cmake")\n'
+                'impossible_add_program(ext-bad CONSOLE TIER 6 SOURCES main.c)\n'
+                'target_link_libraries(ext-bad PRIVATE ImpossibleGpuTest)\n',
+                encoding="utf-8",
+            )
+            with self.assertRaises(subprocess.CalledProcessError):
+                sdk_build.build(ext_bad_dir, ext_bad_out, test=False, check_headers=False)
 
             # Negative hook-link test on the same shipping fixture: calling the test hook must fail to link
             # and name the hook symbol as undefined.

@@ -316,19 +316,28 @@ if(NOT TARGET ImpossibleGpu)
 endif()
 
 if(NOT TARGET ImpossibleGpuTest)
-    add_library(ImpossibleGpuTest STATIC EXCLUDE_FROM_ALL
-        "${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c"
-        "${IMPOSSIBLE_SDK_DIR}/src/gpu/gpu_win.c")
-    target_include_directories(ImpossibleGpuTest PUBLIC "${IMPOSSIBLE_SDK_DIR}/include")
-    target_compile_definitions(ImpossibleGpuTest PRIVATE IM_GPU_TEST_HOOKS=1)
-    _impossible_compile(ImpossibleGpuTest)
-    set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c" PROPERTIES
-        COMPILE_OPTIONS "-mno-mmx;-mno-sse;-mno-sse2;-mno-80387")
-    set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/src/gpu/gpu_win.c" PROPERTIES
-        COMPILE_OPTIONS "-include;${_im_private_h}"
-        OBJECT_DEPENDS "${_im_private_h}")
-    add_dependencies(ImpossibleGpuTest ImpossibleWinImportsGen)
-    target_link_libraries(ImpossibleGpuTest PUBLIC ImpossibleSDK)
+    file(REAL_PATH "${CMAKE_SOURCE_DIR}" _im_gpu_src_real)
+    file(REAL_PATH "${IMPOSSIBLE_SDK_DIR}" _im_gpu_sdk_real)
+    if(CMAKE_HOST_WIN32)
+        string(TOLOWER "${_im_gpu_src_real}" _im_gpu_src_real)
+        string(TOLOWER "${_im_gpu_sdk_real}" _im_gpu_sdk_real)
+    endif()
+    if(_im_gpu_src_real STREQUAL _im_gpu_sdk_real)
+        add_library(ImpossibleGpuTest STATIC EXCLUDE_FROM_ALL
+            "${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c"
+            "${IMPOSSIBLE_SDK_DIR}/src/gpu/gpu_win.c"
+            "${IMPOSSIBLE_SDK_DIR}/src/test_marker.c")
+        target_include_directories(ImpossibleGpuTest PUBLIC "${IMPOSSIBLE_SDK_DIR}/include")
+        target_compile_definitions(ImpossibleGpuTest PRIVATE IM_GPU_TEST_HOOKS=1)
+        _impossible_compile(ImpossibleGpuTest)
+        set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c" PROPERTIES
+            COMPILE_OPTIONS "-mno-mmx;-mno-sse;-mno-sse2;-mno-80387")
+        set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/src/gpu/gpu_win.c" PROPERTIES
+            COMPILE_OPTIONS "-include;${_im_private_h}"
+            OBJECT_DEPENDS "${_im_private_h}")
+        add_dependencies(ImpossibleGpuTest ImpossibleWinImportsGen)
+        target_link_libraries(ImpossibleGpuTest PUBLIC ImpossibleSDK)
+    endif()
 endif()
 
 function(_impossible_check_pinned_compiler target lang actual expected)

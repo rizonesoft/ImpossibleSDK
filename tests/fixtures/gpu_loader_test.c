@@ -71,7 +71,7 @@ int im_main(void) {
         return fail("FAULT_LOAD_D3D11 did not stop before next operation");
     }
 
-    /* 3. D3D11CreateDevice export lookup failure stops before dxgi.dll. */
+    /* 3. D3D11CreateDevice export lookup failure stops before dxgi.dll and does not reload on retry. */
     im_test_gpu_reset_loader_cache();
     im_test_gpu_set_open_fault(IM_GPU_FAULT_EXPORT_D3D11);
     g = sentinel;
@@ -80,6 +80,12 @@ int im_main(void) {
     im_test_gpu_get_stats(&st, true);
     if (st.load_d3d11_calls != 1 || st.lookup_d3d11_calls != 1 || st.load_dxgi_calls != 0 || st.create_device_calls != 0) {
         return fail("FAULT_EXPORT_D3D11 did not stop before next operation");
+    }
+    g = sentinel;
+    if (im_gpu_open(&g) != IM_GPU_NO_EXPORT || g != NULL) return fail("FAULT_EXPORT_D3D11 retry status");
+    im_test_gpu_get_stats(&st, true);
+    if (st.load_d3d11_calls != 0 || st.load_dxgi_calls != 0) {
+        return fail("FAULT_EXPORT_D3D11 retry reloaded d3d11.dll");
     }
 
     /* 4. dxgi.dll load failure stops before dxgi lookup and device creation. */
@@ -93,7 +99,7 @@ int im_main(void) {
         return fail("FAULT_LOAD_DXGI did not stop before next operation");
     }
 
-    /* 5. CreateDXGIFactory1 export lookup failure stops before device creation. */
+    /* 5. CreateDXGIFactory1 export lookup failure stops before device creation and does not reload on retry. */
     im_test_gpu_reset_loader_cache();
     im_test_gpu_set_open_fault(IM_GPU_FAULT_EXPORT_DXGI);
     g = sentinel;
@@ -103,6 +109,14 @@ int im_main(void) {
     if (st.load_dxgi_calls != 1 || st.lookup_dxgi_calls != 1 || st.create_device_calls != 0) {
         return fail("FAULT_EXPORT_DXGI did not stop before next operation");
     }
+    g = sentinel;
+    if (im_gpu_open(&g) != IM_GPU_NO_EXPORT || g != NULL) return fail("FAULT_EXPORT_DXGI retry status");
+    im_test_gpu_get_stats(&st, true);
+    if (st.load_d3d11_calls != 0 || st.load_dxgi_calls != 0) {
+        return fail("FAULT_EXPORT_DXGI retry reloaded dxgi.dll");
+    }
+    /* Restore clean loader cache before testing device/factory/alloc paths. */
+    im_test_gpu_reset_loader_cache();
 
     /* 6. Feature-level / device-create failure stops before factory creation. */
     im_test_gpu_set_open_fault(IM_GPU_FAULT_FEATURE_LEVEL);

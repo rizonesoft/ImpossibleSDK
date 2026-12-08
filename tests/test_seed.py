@@ -326,23 +326,6 @@ class TiersReader(unittest.TestCase):
     def _tokenize_c(source):
         """Lex C source into (kind, text) tokens, discarding // and /* */ comments while preserving string/char literals."""
         tokens = []
-        def is_file_scope_dllimport_decl(fn_idx, end_idx):
-            """True only for a file-scope __declspec(dllimport) prototype declaration (never a call or initializer)."""
-            if len(scopes) != 1 or paren_owners or end_idx >= n or tokens[end_idx] != ("PUNCT", ";"):
-                return False
-            k = fn_idx - 1
-            while k >= 0 and tokens[k] not in {("PUNCT", ";"), ("PUNCT", "}"), ("PUNCT", "{")}:
-                if tokens[k] == ("OP", "="):
-                    return False
-                k -= 1
-            stmt = tokens[k + 1:fn_idx]
-            for pos in range(len(stmt) - 3):
-                if stmt[pos:pos + 4] == [
-                    ("ID", "__declspec"), ("PUNCT", "("), ("ID", "dllimport"), ("PUNCT", ")")
-                ]:
-                    return True
-            return False
-
         i = 0
         n = len(source)
         two_char_ops = {"==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>", "->", "++", "--"}
@@ -497,6 +480,7 @@ class TiersReader(unittest.TestCase):
         unsafe_macros, macro_tainted_vars = cls._extract_unsafe_macros(source)
         tokens = cls._tokenize_c(source)
         scopes = [{}]
+        path_scopes = [{}]
         decl_scopes = [set()]
         type_scopes = [set(cls._BASE_TYPES)]
         loaded_dlls = []
@@ -625,12 +609,14 @@ class TiersReader(unittest.TestCase):
             kind, val = tokens[i]
             if (kind, val) == ("PUNCT", "{"):
                 scopes.append({})
+                path_scopes.append({})
                 decl_scopes.append(collect_param_names(i))
                 type_scopes.append(set())
                 i += 1
             elif (kind, val) == ("PUNCT", "}"):
                 if len(scopes) > 1:
                     scopes.pop()
+                    path_scopes.pop()
                     decl_scopes.pop()
                     type_scopes.pop()
                 i += 1
@@ -646,6 +632,15 @@ class TiersReader(unittest.TestCase):
                     if closed_owner is not None and closed_owner not in ({"if", "while", "GetProcAddress"} | LOAD_FNS):
                         invalidate_all_handles()
                 i += 1
+            elif kind == "ID" and val == "im_gpu_build_system_dll_path":
+                if i + 1 < n and tokens[i + 1] == ("PUNCT", "(") and len(scopes) > 1:
+                    p_args, p_end = cls._parse_call_arg_tokens(tokens, i + 1)
+                    if len(p_args) == 3 and len(p_args[0]) == 1 and p_args[0][0][0] == "ID":
+                        dll_lit = cls._extract_string_literal(p_args[2], allow_wide=True)
+                        if dll_lit:
+                            path_scopes[-1][p_args[0][0][1]] = dll_lit.lower()
+                            decl_scopes[-1].add(p_args[0][0][1])
+                i += 1
             elif kind == "ID" and val in LOAD_FNS:
                 if i + 1 >= n or tokens[i + 1] != ("PUNCT", "("):
                     raise ValueError(f"{filename}: indirect or non-call reference to {val}")
@@ -654,6 +649,12 @@ class TiersReader(unittest.TestCase):
                     i = end_i + 1
                     continue
                 dll_lit = cls._extract_string_literal(args[0], allow_wide=True) if args else None
+                if not dll_lit and args and len(args[0]) == 1 and args[0][0][0] == "ID":
+                    var_name = args[0][0][1]
+                    for pf in reversed(path_scopes):
+                        if var_name in pf:
+                            dll_lit = pf[var_name]
+                            break
                 if not dll_lit:
                     raise ValueError(f"{filename}: non-literal LoadLibrary argument {args[0] if args else []!r}")
                 dll = dll_lit.lower()
