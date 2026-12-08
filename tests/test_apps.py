@@ -912,6 +912,12 @@ class AppJsonFormat(unittest.TestCase):
             }],
         )
 
+        # Unpaired surrogate in parsed dict must be refused as non-UTF-8 printable text.
+        surrogate_faults = app_json.validate_data({
+            "name": "Demo", "label": "A\ud800B", "version": "0.1.0", "tier": 0, "opens": [], "needs": [],
+        })
+        self.assertTrue(any(f == "label" for f, _ in surrogate_faults), surrogate_faults)
+
         # Multi-program fixture assigns each file association to its owning executable.
         recto = app_json.load_file(good_dir / "recto-multi.json")
         entries = app_json.program_entries(recto)
@@ -959,12 +965,31 @@ class AppJsonFormat(unittest.TestCase):
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(bad_run.returncode, 1)
-            self.assertIn("MultiFault/app.json: name:", bad_run.stdout)
-            self.assertIn("MultiFault/app.json: version:", bad_run.stdout)
-            self.assertIn("MultiFault/app.json: tier:", bad_run.stdout)
-            self.assertIn("Malformed/app.json: $: duplicate JSON key 'name'", bad_run.stdout)
+            multi_path = str(root / "MultiFault" / "app.json")
+            malformed_path = str(root / "Malformed" / "app.json")
+            self.assertIn(f"{multi_path}: name:", bad_run.stdout)
+            self.assertIn(f"{multi_path}: version:", bad_run.stdout)
+            self.assertIn(f"{multi_path}: tier:", bad_run.stdout)
+            self.assertIn(f"{malformed_path}: $: duplicate JSON key 'name'", bad_run.stdout)
             self.assertNotIn("fixtures", bad_run.stdout)
             self.assertIn("checked 3 files,", bad_run.stdout)
+
+            # Inaccessible sibling directory records a $ fault without aborting readable siblings.
+            if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() != 0:
+                locked = root / "LockedDir"
+                locked.mkdir()
+                (locked / "app.json").write_text("{}", encoding="utf-8")
+                locked.chmod(0o000)
+                try:
+                    locked_run = subprocess.run(
+                        [sys.executable, str(ROOT / "tools/app_json.py"), "--all", str(root)],
+                        capture_output=True, text=True, timeout=60,
+                    )
+                finally:
+                    locked.chmod(0o755)
+                self.assertEqual(locked_run.returncode, 1)
+                self.assertIn(f"{locked}: $: cannot inspect directory", locked_run.stdout)
+                self.assertIn(f"{multi_path}: name:", locked_run.stdout)
 
 
 class AppBuildTierMeasurement(unittest.TestCase):
@@ -989,7 +1014,8 @@ class AppBuildTierMeasurement(unittest.TestCase):
         cmd = [sys.executable, str(sdk_root / "tools/app_build.py"), str(app_dir), "--no-test", "--out", str(out_dir)]
         if any_sdk:
             cmd.append("--any-sdk")
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        rc, out_s, err_s = CxxProgramBuild._run_kill_tree(cmd, timeout=300)
+        return subprocess.CompletedProcess(cmd, rc, out_s, err_s)
 
     def test_single_program_exact_above_below_and_unmeasurable_pe(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1017,12 +1043,39 @@ class AppBuildTierMeasurement(unittest.TestCase):
             ok = self._run_app_build(app_dir, out)
             self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
 
-            # Above declared tier (declared 0 < measured 1) fails naming program, exe, tiers, and offending import.
+            # Above declared tier (declared 0 < measured 1) fails naming program, exe, tiers, and offending DLL+function.
             write_manifest(0)
             above = self._run_app_build(app_dir, out)
             self.assertNotEqual(above.returncode, 0)
             self.assertIn("TierApp: TierApp.exe: measured tier 1 is above declared tier 0", above.stderr)
+            self.assertIn("user32.dll:", above.stderr)
             self.assertIn("is not in tier 0", above.stderr)
+
+            # Single tiers.load per measure_tier call and call-time TIERS override in check_imports.
+            import tiers as tiers_mod
+            exe_bytes = (out / "TierApp.exe").read_bytes()
+            orig_load = tiers_mod.load
+            load_calls = []
+
+            def counted_load(path=tiers_mod.DEFAULT_PATH):
+                load_calls.append(path)
+                return orig_load(path)
+
+            tiers_mod.load = counted_load
+            try:
+                measured_t, reasons_t = check_imports.measure_tier(exe_bytes)
+            finally:
+                tiers_mod.load = orig_load
+            self.assertEqual((measured_t, reasons_t), (1, []))
+            self.assertEqual(len(load_calls), 1, f"expected 1 tiers.load call, got {len(load_calls)}")
+
+            orig_tiers = check_imports.TIERS
+            check_imports.TIERS = Path(tmp, "missing-tiers.json")
+            try:
+                with self.assertRaises(tiers_mod.TiersError):
+                    check_imports.problems(exe_bytes, 0)
+            finally:
+                check_imports.TIERS = orig_tiers
 
             # Below declared tier (declared 2 > measured 1) fails naming program, exe, and tiers.
             write_manifest(2)
@@ -1081,11 +1134,17 @@ class AppBuildTierMeasurement(unittest.TestCase):
             (app_dir / "app.json").write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
             out = Path(tmp, "out")
 
-            # Both match their own tiers (Recto=1, recto-cli=0).
+            # Both match their own tiers (Recto=1, recto-cli=0), including case-insensitive entry lookup.
             ok = self._run_app_build(app_dir, out)
             self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
             self.assertTrue((out / "Recto.exe").is_file())
             self.assertTrue((out / "recto-cli.exe").is_file())
+
+            case_manifest = json.loads(json.dumps(manifest))
+            case_manifest["programs"][0]["entry"] = "recto.exe"
+            (app_dir / "app.json").write_text(json.dumps(case_manifest), encoding="utf-8", newline="\n")
+            case_ok = self._run_app_build(app_dir, out)
+            self.assertEqual(case_ok.returncode, 0, case_ok.stderr + case_ok.stdout)
 
             # Declaring recto-cli at tier 1 fails (proves each executable is measured separately).
             bad_cli = json.loads(json.dumps(manifest))
@@ -1095,20 +1154,73 @@ class AppBuildTierMeasurement(unittest.TestCase):
             self.assertNotEqual(mismatch.returncode, 0)
             self.assertIn("recto-cli: recto-cli.exe: measured tier 0 is below declared tier 1", mismatch.stderr)
 
-            # Restore manifest, remove recto-cli from CMakeLists.txt, and rebuild in the SAME out dir.
-            # Stale recto-cli.exe still sits on disk in out, but MUST be refused as not produced by current build!
+            # Making recto-cli EXCLUDE_FROM_ALL while stale recto-cli.exe stays on disk MUST be refused!
             (app_dir / "app.json").write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
-            cmake_one = (
+            cmake_excluded = (
                 "cmake_minimum_required(VERSION 4.0)\n"
                 "project(RectoLike LANGUAGES C)\n"
                 'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
                 "impossible_add_program(Recto WINDOW TIER 1 SOURCES gui.c)\n"
+                "impossible_add_program(recto-cli CONSOLE TIER 1 SOURCES cli.c)\n"
+                "set_target_properties(recto-cli PROPERTIES EXCLUDE_FROM_ALL TRUE)\n"
             )
-            (app_dir / "CMakeLists.txt").write_text(cmake_one, encoding="utf-8", newline="\n")
+            (app_dir / "CMakeLists.txt").write_text(cmake_excluded, encoding="utf-8", newline="\n")
             self.assertTrue((out / "recto-cli.exe").is_file(), "precondition: stale exe still exists in out")
-            stale = self._run_app_build(app_dir, out)
-            self.assertNotEqual(stale.returncode, 0)
-            self.assertIn("recto-cli: declared executable recto-cli.exe was not produced by the current build", stale.stderr)
+            excluded = self._run_app_build(app_dir, out)
+            self.assertNotEqual(excluded.returncode, 0)
+            self.assertIn("recto-cli: declared executable recto-cli.exe was not produced by the current build", excluded.stderr)
+
+            # Unrelated duplicate executable basenames in subdirectories must NOT block a valid manifest.
+            (app_dir / "helper.c").write_text("int main(void) { return 0; }\n", encoding="utf-8", newline="\n")
+            cmake_unrelated = (
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(RectoLike LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(Recto WINDOW TIER 1 SOURCES gui.c)\n"
+                "impossible_add_program(recto-cli CONSOLE TIER 1 SOURCES cli.c)\n"
+                "add_executable(tool_a helper.c)\n"
+                "set_target_properties(tool_a PROPERTIES OUTPUT_NAME helper RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/a)\n"
+                "add_executable(tool_b helper.c)\n"
+                "set_target_properties(tool_b PROPERTIES OUTPUT_NAME helper RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/b)\n"
+            )
+            (app_dir / "CMakeLists.txt").write_text(cmake_unrelated, encoding="utf-8", newline="\n")
+            unrelated_ok = self._run_app_build(app_dir, out)
+            self.assertEqual(unrelated_ok.returncode, 0, unrelated_ok.stderr + unrelated_ok.stdout)
+
+            # Symlink-escaped executable and symlinked File API query path are refused without truncating outside files.
+            if os.name != "nt":
+                outside = Path(tmp, "outside.txt")
+                outside.write_text("precious", encoding="utf-8")
+                bad_out = Path(tmp, "bad_out")
+                qdir = bad_out / ".cmake/api/v1/query/client-im-app-build"
+                qdir.mkdir(parents=True)
+                (qdir / "codemodel-v2").symlink_to(outside)
+                with self.assertRaisesRegex(SystemExit, "must not be a symlink"):
+                    app_build._prepare_cmake_file_api(bad_out)
+                self.assertEqual(outside.read_text(encoding="utf-8"), "precious")
+
+                saved_exe = Path(tmp, "saved-recto-cli.exe")
+                saved_exe.write_bytes((out / "recto-cli.exe").read_bytes())
+                (out / "recto-cli.exe").unlink()
+                (out / "recto-cli.exe").symlink_to(saved_exe)
+                try:
+                    with self.assertRaisesRegex(SystemExit, "resolves outside output directory"):
+                        app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
+                finally:
+                    (out / "recto-cli.exe").unlink()
+                    (out / "recto-cli.exe").write_bytes(saved_exe.read_bytes())
+
+            # Malformed CMake File API reply produces a clean SystemExit rather than a JSONDecodeError traceback.
+            reply_dir = out / ".cmake/api/v1/reply"
+            indices = sorted(reply_dir.glob("index-*.json"))
+            self.assertTrue(indices)
+            orig_index = indices[-1].read_text(encoding="utf-8")
+            indices[-1].write_text("{corrupt", encoding="utf-8")
+            try:
+                with self.assertRaisesRegex(SystemExit, "cannot read CMake File API reply"):
+                    app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
+            finally:
+                indices[-1].write_text(orig_index, encoding="utf-8")
 
     def test_pinned_sdk_uses_pinned_tiers_not_launcher_tiers(self):
         import shutil

@@ -112,47 +112,92 @@ def refuse_test_builds(out):
 
 
 def _prepare_cmake_file_api(out):
-    """Request CMake File API codemodel-v2 so we know the exact executable artifacts of this build."""
-    query = Path(out) / ".cmake" / "api" / "v1" / "query" / "client-im-app-build" / "codemodel-v2"
-    query.parent.mkdir(parents=True, exist_ok=True)
-    query.write_text("", encoding="utf-8")
+    """Request CMake File API codemodel-v2 safely inside out without following symlinks or truncating."""
+    out_path = Path(out)
+    out_path.mkdir(parents=True, exist_ok=True)
+    out_root = out_path.resolve()
+    cur = out_path
+    for part in (".cmake", "api", "v1", "query", "client-im-app-build"):
+        cur = cur / part
+        if cur.is_symlink():
+            raise SystemExit(f"error: {cur}: CMake File API path must not be a symlink")
+        if cur.exists():
+            if not cur.is_dir() or not cur.resolve().is_relative_to(out_root):
+                raise SystemExit(f"error: {cur}: CMake File API path must be a directory inside {out_root}")
+        else:
+            cur.mkdir()
+    query = cur / "codemodel-v2"
+    if query.is_symlink():
+        raise SystemExit(f"error: {query}: CMake File API query must not be a symlink")
+    if query.exists() and (not query.is_file() or not query.resolve().is_relative_to(out_root)):
+        raise SystemExit(f"error: {query}: CMake File API query must be a regular file inside {out_root}")
+    flags = os.O_CREAT | os.O_WRONLY | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        fd = os.open(query, flags, 0o644)
+    except OSError as err:
+        raise SystemExit(f"error: {query}: cannot create CMake File API query ({err})") from None
+    os.close(fd)
+
+
+def _read_json_reply(path):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        raise SystemExit(f"error: {path}: cannot read CMake File API reply ({err})") from None
+
+
+def _default_built_outputs(out):
+    """Return normalized lowercase relative paths of all targets built by Ninja's default 'all' target."""
+    ninja_comp = next((p for p in bootstrap.components() if p["name"] == "ninja"), None)
+    if ninja_comp is None:
+        raise SystemExit("error: ninja component is missing from toolchain.json")
+    ninja = str(bootstrap.home(ninja_comp) / ninja_comp["probe"])
+    try:
+        res = subprocess.run([ninja, "-C", str(out), "-t", "inputs", "all"], capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError) as err:
+        raise SystemExit(f"error: {out}: cannot query Ninja default build targets ({err})") from None
+    return {line.strip().replace("\\", "/").lower() for line in res.stdout.splitlines() if line.strip()}
 
 
 def _current_build_executables(out):
-    """Return {basename: Path} for every EXECUTABLE artifact produced by the current CMake build."""
+    """Return ({basename_lower: [Path, ...]}, out_root) for EXECUTABLE artifacts built by default 'all'."""
     reply = Path(out) / ".cmake" / "api" / "v1" / "reply"
-    indices = sorted(reply.glob("index-*.json"))
+    try:
+        indices = sorted(reply.glob("index-*.json"))
+    except OSError as err:
+        raise SystemExit(f"error: {reply}: cannot list CMake File API replies ({err})") from None
     if not indices:
         raise SystemExit(f"error: {out}: CMake File API reply index is missing")
-    index = json.loads(indices[-1].read_text(encoding="utf-8"))
+    index = _read_json_reply(indices[-1])
     client = index.get("reply", {}).get("client-im-app-build", {})
     codemodel_ref = client.get("codemodel-v2", {})
     codemodel_file = codemodel_ref.get("jsonFile")
     if not codemodel_file:
         raise SystemExit(f"error: {out}: CMake File API codemodel-v2 reply is missing")
-    codemodel = json.loads((reply / codemodel_file).read_text(encoding="utf-8"))
+    codemodel = _read_json_reply(reply / codemodel_file)
+    built_all = _default_built_outputs(out)
     out_root = Path(out).resolve()
     artifacts = {}
-    seen_lower = {}
     for cfg in codemodel.get("configurations", ()):
         for target_ref in cfg.get("targets", ()):
             tfile = target_ref.get("jsonFile")
             if not tfile:
                 continue
-            tdata = json.loads((reply / tfile).read_text(encoding="utf-8"))
+            tdata = _read_json_reply(reply / tfile)
             if tdata.get("type") != "EXECUTABLE":
                 continue
             for art in tdata.get("artifacts", ()):
                 rel = art.get("path")
                 if not rel:
                     continue
+                norm_rel = rel.replace("\\", "/").lower()
+                if norm_rel not in built_all:
+                    continue
                 cand = Path(out) / rel
-                base = cand.name
-                low = base.lower()
-                if low in seen_lower and seen_lower[low] != cand:
-                    raise SystemExit(f"error: {out}: ambiguous executable artifact name {base!r}")
-                seen_lower[low] = cand
-                artifacts[base] = cand
+                low = cand.name.lower()
+                bucket = artifacts.setdefault(low, [])
+                if cand not in bucket:
+                    bucket.append(cand)
     return artifacts, out_root
 
 
@@ -173,10 +218,15 @@ def verify_app_manifest(program, out, sdk=SDK):
         name = prog["name"]
         entry = prog["entry"]
         declared = prog["tier"]
-        exe_path = artifacts.get(entry)
-        if exe_path is None:
+        matches = artifacts.get(entry.lower(), [])
+        if not matches:
             errors.append(f"{name}: declared executable {entry} was not produced by the current build")
             continue
+        if len(matches) > 1:
+            joined = ", ".join(str(p) for p in matches)
+            errors.append(f"{name}: declared executable {entry} is ambiguous across multiple build outputs ({joined})")
+            continue
+        exe_path = matches[0]
         try:
             resolved = exe_path.resolve(strict=True)
         except OSError as err:
@@ -235,8 +285,8 @@ def main():
     else:
         _prepare_cmake_file_api(out)
         build(program, out, test=not args.no_test, definitions={"IMPOSSIBLE_SDK_DIR": SDK})
-        refuse_test_builds(out)
         verify_app_manifest(program, out, sdk=SDK)
+    refuse_test_builds(out)
 
 
 if __name__ == "__main__":

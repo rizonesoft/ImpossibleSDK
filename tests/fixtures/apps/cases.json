@@ -909,5 +909,64 @@
         }
       ]
     }
+  },
+  {
+    "id": "bad-entry-space",
+    "expect": "fail",
+    "expect_field": "entry",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 0,
+      "opens": [],
+      "needs": [],
+      "entry": "My App.exe"
+    }
+  },
+  {
+    "id": "bad-icon-superscript-com",
+    "expect": "fail",
+    "expect_field": "icon",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 0,
+      "opens": [],
+      "needs": [],
+      "icon": "COM¹.png"
+    }
+  },
+  {
+    "id": "bad-label-c1-control",
+    "expect": "fail",
+    "expect_field": "label",
+    "data": {
+      "name": "Demo",
+      "label": "AB",
+      "version": "0.1.0",
+      "tier": 0,
+      "opens": [],
+      "needs": []
+    }
+  },
+  {
+    "id": "bad-needs-foreign-prefix",
+    "expect": "fail",
+    "expect_field": "needs[0].id",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 0,
+      "opens": [],
+      "needs": [
+        {
+          "id": "other-queue",
+          "what": "Borrowed need from another package."
+        }
+      ]
+    }
   }
 ]

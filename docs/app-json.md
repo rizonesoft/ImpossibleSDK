@@ -69,9 +69,9 @@ Duplicate extensions (compared case-insensitively across both string and object 
 
 Each item in `needs` is an object matching `tools/new_app.py` and Impossible OS's `scripts/imports.py` consumer:
 
-- `id` (required): lowercase ASCII letters, digits, and single dashes, 4 to 120 characters, containing at least one dash (`^[a-z0-9]+(?:-[a-z0-9]+)+$`), unique within the file.
-- `what` (required): 4 to 120 trimmed printable characters containing no newline, carriage return, control character, pipe (`|`), or backtick (`` ` ``).
-- `fallback` (optional): 4 to 200 trimmed printable characters containing no newline, carriage return, control character, pipe (`|`), or backtick (`` ` ``).
+- `id` (required): lowercase ASCII letters, digits, and single dashes, 4 to 120 characters, containing at least one dash (`^[a-z0-9]+(?:-[a-z0-9]+)+$`), starting with `<package-name-lowercase>-` (matching `tools/new_app.py`'s `<program>-<thing>` convention so IDs never collide across packages in Impossible OS's global ledger), and unique within the file.
+- `what` (required): 4 to 120 trimmed printable UTF-8 characters containing no Unicode control/format/surrogate characters, pipe (`|`), or backtick (`` ` ``).
+- `fallback` (optional): 4 to 200 trimmed printable UTF-8 characters containing no Unicode control/format/surrogate characters, pipe (`|`), or backtick (`` ` ``).
 
 Unknown keys in a `needs` item are rejected.
 
@@ -79,14 +79,14 @@ Unknown keys in a `needs` item are rejected.
 
 All path fields obey Windows naming rules even when validated in WSL:
 
-- `entry` is a single filename (no `/` or `\`, no `:`, no `< > " | ? *`, no control characters), ending in lowercase `.exe`, with no trailing dot or space, and its stem is not a Windows reserved device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, case-insensitive). The same policy applies to the default `<name>.exe`.
-- `icon` is a forward-slash relative path (`/` separators only; no `\`, no leading `/`, no empty segment, no `.` or `..`, no `:`, no `< > " | ? *`, no control characters), with no trailing dot or space and no reserved Windows device name on any path component, ending in lowercase `.ico`, `.png`, or `.bmp`.
+- `entry` is a single ASCII filename matching `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.exe$` (no spaces, no `/` or `\`, no `:`, no `< > " | ? *`, no control or non-printable characters, no trailing dot or space), ending in lowercase `.exe`, and its stem is not a Windows reserved device name (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `COM9`, `LPT1` to `LPT9`, and their Windows superscript aliases, checked via `ntpath.isreserved()`). The same policy applies to the default `<name>.exe`. Lookup against built executables matches filenames case-insensitively (Windows semantics).
+- `icon` is a forward-slash relative path (`/` separators only; no `\`, no leading `/`, no empty segment, no `.` or `..`, no `:`, no `< > " | ? *`, no control or non-printable characters), with no trailing dot or space and no reserved Windows device name (including superscript aliases) on any path component, ending in lowercase `.ico`, `.png`, or `.bmp`.
 
 ## Tier Measurement in `tools/app_build.py`
 
 When `<program>/app.json` is present, `tools/app_build.py` validates it under the selected SDK pin and inspects every declared executable produced by the current CMake build:
 
-- The declared `entry` must be an executable artifact of the current build and a regular file inside the output directory (stale executables left from earlier builds and symlinks escaping the output directory are refused).
+- The declared `entry` must match (case-insensitively) a single executable artifact configured by CMake AND brought up to date by the default `all` build (stale executables from removed or `EXCLUDE_FROM_ALL` targets and symlinks resolving outside the output directory are refused).
 - The executable must pass `tools/check_imports.py` structural checks (no ordinal imports, bound imports, delay-loaded DLLs, TLS directory, or `.imtest` test-only marker) and import only statically importable functions from `abi/tiers.json`.
 - Its measured import tier must equal its declared `tier` exactly. Programs above or below their declared tier fail with the program name, executable name, declared tier, measured tier, and (when above) the offending imports relative to the declared tier.
 
@@ -94,4 +94,4 @@ When `<program>/app.json` is present, `tools/app_build.py` validates it under th
 
 ## Batch Reporting (`--all`)
 
-`python3 tools/app_json.py --all <folder>` scans `<folder>/app.json` (if present) and immediate child folders `<folder>/*/app.json` in sorted order without recursing into nested trees. Subdirectories without `app.json` are skipped. Every fault is printed as `<file>: <field>: <message>` (using `$` as the field marker for file read, UTF-8, JSON syntax, or duplicate-key errors). The tool continues across all files and exits 0 only when zero faults are found.
+`python3 tools/app_json.py --all <folder>` scans `<folder>/app.json` (if present) and immediate child folders `<folder>/*/app.json` in sorted order without recursing into nested trees. Subdirectories without `app.json` are skipped. Every fault is printed as `<file>: <field>: <message>` (using `$` as the field marker for file read, directory inspection, UTF-8, JSON syntax, or duplicate-key errors). The tool continues across all readable siblings and exits 0 only when zero faults are found.

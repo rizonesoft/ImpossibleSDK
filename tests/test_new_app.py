@@ -63,6 +63,32 @@ class Refused(unittest.TestCase):
             self.assertFalse(dest.exists())
 
     def test_generated_window_starter_passes_first_app_build(self):
+        import errno as _errno
+        import signal
+
+        def run_kill_tree(cmd, timeout, env):
+            kw = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "text": True, "env": env}
+            if os.name == "nt":
+                kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            else:
+                kw["start_new_session"] = True
+            proc = subprocess.Popen(cmd, **kw)
+            try:
+                out_s, err_s = proc.communicate(timeout=timeout)
+                return proc.returncode, out_s, err_s
+            except BaseException:
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                else:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except OSError as err:
+                        if err.errno != _errno.ESRCH:
+                            raise
+                proc.wait()
+                raise
+
         with tempfile.TemporaryDirectory() as folder:
             licence = Path(folder, "LICENSE")
             licence.write_text("MIT\n", encoding="utf-8")
@@ -72,17 +98,17 @@ class Refused(unittest.TestCase):
             env.setdefault("GIT_AUTHOR_EMAIL", "test@impossibleos.co")
             env.setdefault("GIT_COMMITTER_NAME", "ImpossibleSDK Test")
             env.setdefault("GIT_COMMITTER_EMAIL", "test@impossibleos.co")
-            done = subprocess.run(
+            rc, out_s, err_s = run_kill_tree(
                 [sys.executable, str(TOOL), str(dest), "--label", "Hello Starter", "--window", "--tier", "1", "--license", str(licence)],
-                capture_output=True, text=True, timeout=60, env=env,
+                timeout=60, env=env,
             )
-            self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+            self.assertEqual(rc, 0, err_s + out_s)
             out = Path(folder, "out")
-            built = subprocess.run(
-                [sys.executable, str(ROOT / "tools/app_build.py"), str(dest), "--any-sdk", "--no-test", "--out", str(out)],
-                capture_output=True, text=True, timeout=180, env=env,
+            brc, bout, berr = run_kill_tree(
+                [sys.executable, str(ROOT / "tools/app_build.py"), str(dest), "--any-sdk", "--out", str(out)],
+                timeout=180, env=env,
             )
-            self.assertEqual(built.returncode, 0, built.stderr + built.stdout)
+            self.assertEqual(brc, 0, berr + bout)
             self.assertTrue((out / "HelloStarter.exe").is_file())
 
 

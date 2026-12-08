@@ -7,8 +7,11 @@ Usage:
 """
 import argparse
 import json
+import ntpath
+import os
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -26,6 +29,8 @@ WIN_RESERVED = frozenset({
     "CON", "PRN", "AUX", "NUL",
     *(f"COM{i}" for i in range(1, 10)),
     *(f"LPT{i}" for i in range(1, 10)),
+    "COM\u00b9", "COM\u00b2", "COM\u00b3",
+    "LPT\u00b9", "LPT\u00b2", "LPT\u00b3",
 })
 WIN_FORBIDDEN_CHARS = set('<>:"|?*\\/')
 
@@ -51,14 +56,18 @@ def _is_int(value):
 
 
 def _has_control(text):
-    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in text)
+    return any(unicodedata.category(ch).startswith("C") for ch in text)
 
 
 def _check_clean_text(value, field, min_len, max_len, *, forbid_chars=""):
     if not isinstance(value, str):
         return [(field, "must be a string")]
+    try:
+        value.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        return [(field, "must be valid UTF-8 text without unpaired surrogates")]
     if _has_control(value):
-        return [(field, "must not contain control characters")]
+        return [(field, "must not contain control or non-printable characters")]
     if value != value.strip():
         return [(field, "must not have leading or trailing whitespace")]
     if len(value) < min_len or len(value) > max_len:
@@ -69,16 +78,27 @@ def _check_clean_text(value, field, min_len, max_len, *, forbid_chars=""):
     return []
 
 
+def _is_win_reserved(part):
+    stem = part.split(".", 1)[0].upper()
+    if stem in WIN_RESERVED:
+        return True
+    isreserved = getattr(ntpath, "isreserved", None)
+    return bool(isreserved(part)) if isreserved is not None else False
+
+
 def _check_windows_component(part, field):
     if not part or part in (".", ".."):
         return [(field, f"invalid path component {part!r}")]
+    try:
+        part.encode("utf-8", errors="strict")
+    except UnicodeEncodeError:
+        return [(field, "must be valid UTF-8 without unpaired surrogates")]
     if _has_control(part) or any(ch in WIN_FORBIDDEN_CHARS for ch in part):
         return [(field, f"contains forbidden Windows filename character in {part!r}")]
     if part.endswith(".") or part.endswith(" "):
         return [(field, f"must not end with a dot or space ({part!r})")]
-    stem = part.split(".", 1)[0].upper()
-    if stem in WIN_RESERVED:
-        return [(field, f"uses Windows reserved device name {stem!r}")]
+    if _is_win_reserved(part):
+        return [(field, f"uses Windows reserved device name in {part!r}")]
     return []
 
 
@@ -149,7 +169,7 @@ def _check_opens_list(raw, field, seen_exts):
     return faults
 
 
-def _check_needs_list(raw, field):
+def _check_needs_list(raw, field, *, package_prefix=None):
     faults = []
     if not isinstance(raw, list):
         return [(field, "must be an array")]
@@ -165,6 +185,8 @@ def _check_needs_list(raw, field):
         nid = item.get("id")
         if not isinstance(nid, str) or not (4 <= len(nid) <= 120) or not NEED_ID_RE.fullmatch(nid):
             faults.append((f"{item_field}.id", f"must be 4 to 120 lowercase letters, digits and single dashes with at least one dash (got {nid!r})"))
+        elif package_prefix and not nid.startswith(package_prefix):
+            faults.append((f"{item_field}.id", f"must start with package prefix {package_prefix!r} (got {nid!r})"))
         elif nid in seen_ids:
             faults.append((f"{item_field}.id", f"duplicate need id {nid!r}"))
         else:
@@ -228,10 +250,11 @@ def validate_data(data, tiers=None, tiers_path=tiers_mod.DEFAULT_PATH):
         faults.extend(_check_clean_text(data["publisher"], "publisher", 1, 120))
 
     # Needs
+    pkg_prefix = f"{pkg_name.lower()}-" if isinstance(pkg_name, str) and PACKAGE_NAME_RE.fullmatch(pkg_name) else None
     if "needs" not in data:
         faults.append(("needs", "missing required field"))
     else:
-        faults.extend(_check_needs_list(data["needs"], "needs"))
+        faults.extend(_check_needs_list(data["needs"], "needs", package_prefix=pkg_prefix))
 
     seen_exts = {}
     if not is_multi:
@@ -406,26 +429,47 @@ def file_associations(manifest):
 
 
 def discover_manifests(folder):
-    """Find <folder>/app.json (if present) and immediate <folder>/*/app.json files in sorted order."""
+    """Find <folder>/app.json (if present) and immediate <folder>/*/app.json files in sorted order.
+
+    Returns (manifests, discovery_faults) so inaccessible subdirectories are reported without aborting
+    readable siblings. Raises AppJsonError only when folder itself is not an accessible directory.
+    """
     root = Path(folder)
-    if not root.is_dir():
-        raise AppJsonError(root, [("$", "not a directory")])
+    try:
+        if not root.is_dir():
+            raise AppJsonError(root, [("$", "not a directory")])
+        children = sorted(root.iterdir(), key=lambda p: p.name)
+    except OSError as err:
+        raise AppJsonError(root, [("$", f"cannot inspect directory ({err})")]) from None
     found = []
+    discovery_faults = []
     direct = root / "app.json"
-    if direct.exists() or direct.is_symlink():
+    try:
+        os.lstat(direct)
         found.append(direct)
-    for child in sorted(root.iterdir(), key=lambda p: p.name):
-        if child.is_dir():
+    except FileNotFoundError:
+        pass
+    except OSError as err:
+        discovery_faults.append((direct, "$", f"cannot inspect file ({err})"))
+    for child in children:
+        try:
+            if not child.is_dir():
+                continue
             cand = child / "app.json"
-            if cand.exists() or cand.is_symlink():
+            try:
+                os.lstat(cand)
                 found.append(cand)
-    return found
+            except FileNotFoundError:
+                pass
+        except OSError as err:
+            discovery_faults.append((child, "$", f"cannot inspect directory ({err})"))
+    return found, discovery_faults
 
 
 def check_folder(folder, tiers=None, tiers_path=tiers_mod.DEFAULT_PATH):
     """Validate every immediate app.json under folder. Returns (files_checked, [(path, field, msg), ...])."""
-    manifests = discover_manifests(folder)
-    all_faults = []
+    manifests, discovery_faults = discover_manifests(folder)
+    all_faults = list(discovery_faults)
     for path in manifests:
         _, faults = validate_file(path, tiers=tiers, tiers_path=tiers_path)
         for field, msg in faults:

@@ -16,8 +16,8 @@ TEST_BUILD_SECTION = ".imtest"
 TEST_BUILD_REASON = "marked as a test-only build (.imtest section)"
 
 
-def allowed(tier, tiers_path=TIERS):
-    return tiers_mod.allowed_functions(tier, tiers_path)
+def allowed(tier, tiers_path=None):
+    return tiers_mod.allowed_functions(tier, TIERS if tiers_path is None else tiers_path)
 
 
 def _pe_header_layout(data):
@@ -163,7 +163,7 @@ def _structural_problems(image, *, allow_test_build=False):
     return found, imports
 
 
-def problems(data, tier, *, allow_test_build=False, tiers_path=TIERS):
+def problems(data, tier, *, allow_test_build=False, tiers_path=None):
     image, table = Image(data), allowed(tier, tiers_path)
     found, imports = _structural_problems(image, allow_test_build=allow_test_build)
     for dll, name in imports:
@@ -172,30 +172,30 @@ def problems(data, tier, *, allow_test_build=False, tiers_path=TIERS):
     return found
 
 
-def measure_tier(data, tiers_path=TIERS, *, allow_test_build=False):
+def measure_tier(data, tiers_path=None, *, allow_test_build=False):
     """Measure the lowest tier in abi/tiers.json whose static functions cover all imports of data.
 
     Returns (tier_number, []) when measurable, or (None, [reason, ...]) when structural PE checks
     fail or any imported function is absent from every tier in abi/tiers.json.
     """
+    path = TIERS if tiers_path is None else tiers_path
     image = Image(data)
     found, imports = _structural_problems(image, allow_test_build=allow_test_build)
     if found:
         return None, found
-    tier_nums = tiers_mod.tier_numbers(tiers_path)
-    tables = [(t, allowed(t, tiers_path)) for t in tier_nums]
-    max_table = tables[-1][1]
+    spec = tiers_mod.load(path)
+    cumulative = {}
+    for entry in spec["tiers"]:
+        for dll, funcs in entry["functions"].items():
+            cumulative.setdefault(dll, set()).update(funcs)
+        if all(name in cumulative.get(dll, ()) for dll, name in imports):
+            return entry["tier"], []
     unknown = [
-        f"{dll}: {name} is not in any tier of {Path(tiers_path).name}"
+        f"{dll}: {name} is not in any tier of {Path(path).name}"
         for dll, name in imports
-        if name not in max_table.get(dll, ())
+        if name not in cumulative.get(dll, ())
     ]
-    if unknown:
-        return None, unknown
-    for t, table in tables:
-        if all(name in table.get(dll, ()) for dll, name in imports):
-            return t, []
-    return None, ["could not determine tier"]
+    return None, unknown or ["could not determine tier"]
 
 
 def main():
