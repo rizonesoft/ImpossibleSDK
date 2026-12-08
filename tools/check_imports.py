@@ -16,8 +16,8 @@ TEST_BUILD_SECTION = ".imtest"
 TEST_BUILD_REASON = "marked as a test-only build (.imtest section)"
 
 
-def allowed(tier):
-    return tiers_mod.allowed_functions(tier, TIERS)
+def allowed(tier, tiers_path=TIERS):
+    return tiers_mod.allowed_functions(tier, tiers_path)
 
 
 def _pe_header_layout(data):
@@ -144,13 +144,14 @@ def test_build_reason_from_file(path):
     return TEST_BUILD_REASON if TEST_BUILD_SECTION in sections else None
 
 
-def problems(data, tier, *, allow_test_build=False):
-    image, table, found = Image(data), allowed(tier), []
+def _structural_problems(image, *, allow_test_build=False):
+    found = []
+    imports = []
     for dll, name in image.imports():
         if name in (ORDINAL, BOUND, NOTHING):
             found.append(f"{dll}: {name}")
-        elif name not in table.get(dll, ()):
-            found.append(f"{dll}: {name} is not in tier {tier}")
+        else:
+            imports.append((dll, name))
     if image.rva(BOUND_IMPORT):
         found.append("has bound imports")
     if image.rva(DELAY_IMPORT):
@@ -159,7 +160,42 @@ def problems(data, tier, *, allow_test_build=False):
         found.append("uses thread-local storage")
     if not allow_test_build and TEST_BUILD_SECTION in image.sections:
         found.append(TEST_BUILD_REASON)
+    return found, imports
+
+
+def problems(data, tier, *, allow_test_build=False, tiers_path=TIERS):
+    image, table = Image(data), allowed(tier, tiers_path)
+    found, imports = _structural_problems(image, allow_test_build=allow_test_build)
+    for dll, name in imports:
+        if name not in table.get(dll, ()):
+            found.append(f"{dll}: {name} is not in tier {tier}")
     return found
+
+
+def measure_tier(data, tiers_path=TIERS, *, allow_test_build=False):
+    """Measure the lowest tier in abi/tiers.json whose static functions cover all imports of data.
+
+    Returns (tier_number, []) when measurable, or (None, [reason, ...]) when structural PE checks
+    fail or any imported function is absent from every tier in abi/tiers.json.
+    """
+    image = Image(data)
+    found, imports = _structural_problems(image, allow_test_build=allow_test_build)
+    if found:
+        return None, found
+    tier_nums = tiers_mod.tier_numbers(tiers_path)
+    tables = [(t, allowed(t, tiers_path)) for t in tier_nums]
+    max_table = tables[-1][1]
+    unknown = [
+        f"{dll}: {name} is not in any tier of {Path(tiers_path).name}"
+        for dll, name in imports
+        if name not in max_table.get(dll, ())
+    ]
+    if unknown:
+        return None, unknown
+    for t, table in tables:
+        if all(name in table.get(dll, ()) for dll, name in imports):
+            return t, []
+    return None, ["could not determine tier"]
 
 
 def main():

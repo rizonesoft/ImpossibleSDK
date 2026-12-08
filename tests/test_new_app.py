@@ -47,7 +47,43 @@ class Refused(unittest.TestCase):
             cmake_text = (dest / "CMakeLists.txt").read_text(encoding="utf-8")
             app_json = json.loads((dest / "app.json").read_text(encoding="utf-8"))
             self.assertIn("TIER 6", cmake_text)
-            self.assertEqual(app_json["tier"], 6)
+            self.assertEqual(app_json["tier"], 0)
+
+    def test_invalid_label_is_refused_before_writing_anything(self):
+        with tempfile.TemporaryDirectory() as folder:
+            licence = Path(folder, "LICENSE")
+            licence.write_text("MIT\n", encoding="utf-8")
+            dest = Path(folder, "BadLabel")
+            done = subprocess.run(
+                [sys.executable, str(TOOL), str(dest), "--label", "  bad  ", "--tier", "1", "--license", str(licence)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("label", done.stderr)
+            self.assertFalse(dest.exists())
+
+    def test_generated_window_starter_passes_first_app_build(self):
+        with tempfile.TemporaryDirectory() as folder:
+            licence = Path(folder, "LICENSE")
+            licence.write_text("MIT\n", encoding="utf-8")
+            dest = Path(folder, "HelloStarter")
+            env = dict(os.environ)
+            env.setdefault("GIT_AUTHOR_NAME", "ImpossibleSDK Test")
+            env.setdefault("GIT_AUTHOR_EMAIL", "test@impossibleos.co")
+            env.setdefault("GIT_COMMITTER_NAME", "ImpossibleSDK Test")
+            env.setdefault("GIT_COMMITTER_EMAIL", "test@impossibleos.co")
+            done = subprocess.run(
+                [sys.executable, str(TOOL), str(dest), "--label", "Hello Starter", "--window", "--tier", "1", "--license", str(licence)],
+                capture_output=True, text=True, timeout=60, env=env,
+            )
+            self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+            out = Path(folder, "out")
+            built = subprocess.run(
+                [sys.executable, str(ROOT / "tools/app_build.py"), str(dest), "--any-sdk", "--no-test", "--out", str(out)],
+                capture_output=True, text=True, timeout=180, env=env,
+            )
+            self.assertEqual(built.returncode, 0, built.stderr + built.stdout)
+            self.assertTrue((out / "HelloStarter.exe").is_file())
 
 
 if __name__ == "__main__":

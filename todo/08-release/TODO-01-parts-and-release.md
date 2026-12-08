@@ -83,13 +83,13 @@ One checked format for what every program says about itself.
 1. Write `tools/app_json.py` with its first item. Done when: the first item below passes.
 2. Cover it in `tests/test_apps.py`. Done when: the checks fail on a planted fault.
 
-- [ ] Write the rules in `docs/app-json.md` and `tools/app_json.py`: name, label, version, tier, `opens`, `needs`, icon, publisher. Done when: a table of 60 good and bad files is judged right. Cheaper substitute: a sample.
-- [ ] Check fixed copies of every kind of `app.json` in `tests/fixtures/apps/`. Done when: they pass or fail as listed, in a clone with nothing beside it. Cheaper substitute: the sibling folders.
-- [ ] Measure that the tier equals the program's imports in `tools/app_build.py`. Done when: a program above or below its tier is named. Cheaper substitute: trusting it.
-- [ ] Read `needs` as `tools/new_app.py` documents it, `id` and `what`, with an optional `fallback`, in `tools/app_json.py`. Done when: an existing declaration passes the package builder unchanged and a wrong id is refused. Cheaper substitute: a new format.
-- [ ] Let one `app.json` declare more than one program, each with its own name, entry executable and tier, as Recto ships `Recto.exe` and `recto-cli.exe` from one package (design record `docs/specs/2026-11-27-sdk-as-platform-design.md`), in `tools/app_json.py`. Done when: a two-program fixture in `tests/fixtures/apps/` passes, each program's tier is measured from its own executable, and a declaration naming a missing executable is refused. Cheaper substitute: one `app.json` per program.
-- [ ] Report on the programs of a named folder by `tools/app_json.py --all <folder>`, as a tool and not a test. Done when: each fault is named with file and field, and none changes this repository's result. Cheaper substitute: a build step.
-- [ ] Commit: `tools: the app.json format`
+- [x] Write the rules in `docs/app-json.md` and `tools/app_json.py`: name, label, version, tier, `opens`, `needs`, icon, publisher. Done when: a table of 60 good and bad files is judged right. Cheaper substitute: a sample.
+- [x] Check fixed copies of every kind of `app.json` in `tests/fixtures/apps/`. Done when: they pass or fail as listed, in a clone with nothing beside it. Cheaper substitute: the sibling folders.
+- [x] Measure that the tier equals the program's imports in `tools/app_build.py`. Done when: a program above or below its tier is named. Cheaper substitute: trusting it.
+- [x] Read `needs` as `tools/new_app.py` documents it, `id` and `what`, with an optional `fallback`, in `tools/app_json.py`. Done when: an existing declaration passes `tools/app_json.py`'s public loader unchanged and a wrong id is refused; the end-to-end `tools/package.py` assertion lands in §3 when `tools/package.py` is created. Cheaper substitute: a new format.
+- [x] Let one `app.json` declare more than one program, each with its own name, entry executable and tier, as Recto ships `Recto.exe` and `recto-cli.exe` from one package (design record `docs/specs/2026-11-27-sdk-as-platform-design.md`), in `tools/app_json.py`. Done when: a two-program fixture in `tests/fixtures/apps/` passes, each program's tier is measured from its own executable, and a declaration naming a missing executable is refused. Cheaper substitute: one `app.json` per program.
+- [x] Report on the programs of a named folder by `tools/app_json.py --all <folder>`, as a tool and not a test. Done when: each fault is named with file and field, and none changes this repository's result. Cheaper substitute: a build step.
+- [x] Commit: `tools: the app.json format`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
 
@@ -106,7 +106,7 @@ One installable file from a built program.
 1. Write `tools/package.py` with its first item. Done when: the first item below passes.
 2. Cover it in `tests/test_ui.py`. Done when: the checks fail on a planted fault.
 
-- [ ] Collect the program, its icon, licences and `app.json` in `tools/package.py`. Done when: the same inputs give the same bytes. Cheaper substitute: a folder.
+- [ ] Collect the program, its icon, licences and `app.json` in `tools/package.py`, preserving existing `needs` declarations from §2 unchanged. Done when: the same inputs give the same bytes and a fixture carrying an existing `needs` declaration passes `tools/package.py` unchanged. Cheaper substitute: a folder.
 - [ ] Compress through the SDK's own deflate in `tools/package.py`. Done when: the package opens in Windows as a ZIP after its header. Cheaper substitute: uncompressed.
 - [ ] Refuse a program that fails its import check, tests or version in `tools/package.py`. Done when: each planted fault stops it. Cheaper substitute: a warning.
 - [ ] Refuse a tier-valid executable marked as a test-only build (`.imtest` section, such as `test-host.exe` from `D09 T02 §1`) in `tools/package.py` using the shared `tools/check_imports.py` check. Done when: `tools/package.py` rejects it by filename and marker reason and produces no package. Cheaper substitute: relying on output directory names.

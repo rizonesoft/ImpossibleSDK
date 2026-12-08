@@ -10,6 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import app_build
+import app_json
+import check_imports
 
 
 def git(folder, *arguments):
@@ -859,6 +861,312 @@ class CxxProofSample(unittest.TestCase):
                 ("_tls_index" in combined_tb) or ("uses thread-local storage" in combined_tb),
                 f"expected TLS-specific failure when -femulated-tls is dropped, got:\n{combined_tb}",
             )
+
+
+class AppJsonFormat(unittest.TestCase):
+    """D08 T01 §2: app.json schema, fixtures, needs, multi-program associations, and --all reporting."""
+
+    def test_60_case_table_in_fixtures_is_judged_right(self):
+        cases = json.loads((ROOT / "tests/fixtures/apps/cases.json").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(cases), 60)
+        for case in cases:
+            with self.subTest(case=case["id"]):
+                faults = app_json.validate_data(case["data"])
+                if case["expect"] == "pass":
+                    self.assertEqual(faults, [], f"{case['id']} unexpectedly failed: {faults}")
+                else:
+                    self.assertTrue(faults, f"{case['id']} unexpectedly passed")
+                    fields = [field for field, _ in faults]
+                    self.assertIn(case["expect_field"], fields, f"{case['id']} faults: {faults}")
+
+    def test_fixed_good_and_bad_fixture_files_in_clone(self):
+        good_dir = ROOT / "tests/fixtures/apps/good"
+        bad_dir = ROOT / "tests/fixtures/apps/bad"
+        good_files = sorted(good_dir.glob("*.json"))
+        bad_files = sorted(bad_dir.glob("*.json"))
+        self.assertGreaterEqual(len(good_files), 4)
+        self.assertGreaterEqual(len(bad_files), 5)
+
+        for path in good_files:
+            with self.subTest(good=path.name):
+                loaded = app_json.load_file(path)
+                self.assertIsInstance(loaded, dict)
+
+        for path in bad_files:
+            with self.subTest(bad=path.name):
+                data, faults = app_json.validate_file(path)
+                self.assertIsNone(data)
+                self.assertTrue(faults, f"{path.name} should have failed")
+
+        # Duplicate JSON keys must be caught from raw bytes, not lost by json.loads.
+        _, dup_faults = app_json.validate_file(bad_dir / "duplicate-key.json")
+        self.assertTrue(any(f == "$" and "duplicate JSON key" in m for f, m in dup_faults), dup_faults)
+
+        # Heliograph's exact needs declaration passes unchanged through the public loader.
+        helio = app_json.load_file(good_dir / "heliograph.json")
+        self.assertEqual(
+            helio["needs"],
+            [{
+                "id": "heliograph-queue",
+                "what": "The OS Neon driver takes its next job with helio take --kind request --lane neon-a --json, not a queue folder.",
+            }],
+        )
+
+        # Multi-program fixture assigns each file association to its owning executable.
+        recto = app_json.load_file(good_dir / "recto-multi.json")
+        entries = app_json.program_entries(recto)
+        self.assertEqual([(e["name"], e["entry"], e["tier"]) for e in entries], [("Recto", "Recto.exe", 1), ("recto-cli", "recto-cli.exe", 0)])
+        assocs = app_json.file_associations(recto)
+        self.assertEqual(len(assocs), 1)
+        self.assertEqual(assocs[0]["ext"], ".pdf")
+        self.assertEqual(assocs[0]["owner"], "Recto.exe")
+        self.assertEqual(assocs[0]["program"], "Recto")
+
+    def test_all_folder_reporter_names_file_and_field_and_skips_nested(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Good app
+            (root / "GoodApp").mkdir()
+            (root / "GoodApp/app.json").write_text(
+                (ROOT / "tests/fixtures/apps/good/minimal.json").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            # Unrelated directory without app.json
+            (root / "OtherDir").mkdir()
+            # Nested intentionally bad fixture (must NOT be scanned by --all)
+            (root / "SDK/tests/fixtures/apps/bad").mkdir(parents=True)
+            (root / "SDK/tests/fixtures/apps/bad/app.json").write_text("{not json", encoding="utf-8")
+
+            # Clean folder with only GoodApp passes
+            ok_run = subprocess.run(
+                [sys.executable, str(ROOT / "tools/app_json.py"), "--all", str(root)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(ok_run.returncode, 0, ok_run.stdout + ok_run.stderr)
+            self.assertIn("checked 1 files, 0 faults", ok_run.stdout)
+
+            # Add one app with multiple schema faults and one with malformed JSON
+            (root / "MultiFault").mkdir()
+            (root / "MultiFault/app.json").write_text(
+                json.dumps({"name": "bad", "label": "", "version": "1.0", "tier": True, "opens": ["png"], "needs": []}),
+                encoding="utf-8",
+            )
+            (root / "Malformed").mkdir()
+            (root / "Malformed/app.json").write_text('{"name": "A", "name": "B"}', encoding="utf-8")
+
+            bad_run = subprocess.run(
+                [sys.executable, str(ROOT / "tools/app_json.py"), "--all", str(root)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(bad_run.returncode, 1)
+            self.assertIn("MultiFault/app.json: name:", bad_run.stdout)
+            self.assertIn("MultiFault/app.json: version:", bad_run.stdout)
+            self.assertIn("MultiFault/app.json: tier:", bad_run.stdout)
+            self.assertIn("Malformed/app.json: $: duplicate JSON key 'name'", bad_run.stdout)
+            self.assertNotIn("fixtures", bad_run.stdout)
+            self.assertIn("checked 3 files,", bad_run.stdout)
+
+
+class AppBuildTierMeasurement(unittest.TestCase):
+    """D08 T01 §2: app_build.py measures per-executable tier, rejects stale/missing/forbidden executables, and honors SDK pin."""
+
+    _TIER0_SRC = "#include <impossible/base.h>\nint im_main(void) { return 0; }\n"
+    _TIER1_SRC = (
+        "#include <impossible/base.h>\n"
+        "#include <impossible/window.h>\n"
+        "static void paint(im_window *w, im_canvas *c) { (void)w; (void)c; }\n"
+        "int im_main(void) {\n"
+        "    im_window w = {0};\n"
+        "    w.title = L\"Tier1\";\n"
+        "    w.width = 100;\n"
+        "    w.height = 100;\n"
+        "    w.paint = paint;\n"
+        "    return im_window_run(&w, true) ? 0 : 1;\n"
+        "}\n"
+    )
+
+    def _run_app_build(self, app_dir, out_dir, *, any_sdk=True, sdk_root=ROOT):
+        cmd = [sys.executable, str(sdk_root / "tools/app_build.py"), str(app_dir), "--no-test", "--out", str(out_dir)]
+        if any_sdk:
+            cmd.append("--any-sdk")
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+
+    def test_single_program_exact_above_below_and_unmeasurable_pe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp, "TierApp")
+            app_dir.mkdir()
+            (app_dir / "main.c").write_text(self._TIER1_SRC, encoding="utf-8", newline="\n")
+            # CMake ceiling is TIER 2 so CMake itself passes and app_build.py's manifest check is reached for 0, 1, and 2.
+            (app_dir / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(TierApp LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(TierApp WINDOW TIER 2 SOURCES main.c)\n",
+                encoding="utf-8", newline="\n",
+            )
+            out = Path(tmp, "out")
+
+            def write_manifest(tier):
+                (app_dir / "app.json").write_text(
+                    json.dumps({"name": "TierApp", "label": "Tier App", "version": "0.1.0", "tier": tier, "opens": [], "needs": []}),
+                    encoding="utf-8", newline="\n",
+                )
+
+            # Exact match (declared 1 == measured 1) passes.
+            write_manifest(1)
+            ok = self._run_app_build(app_dir, out)
+            self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
+
+            # Above declared tier (declared 0 < measured 1) fails naming program, exe, tiers, and offending import.
+            write_manifest(0)
+            above = self._run_app_build(app_dir, out)
+            self.assertNotEqual(above.returncode, 0)
+            self.assertIn("TierApp: TierApp.exe: measured tier 1 is above declared tier 0", above.stderr)
+            self.assertIn("is not in tier 0", above.stderr)
+
+            # Below declared tier (declared 2 > measured 1) fails naming program, exe, and tiers.
+            write_manifest(2)
+            below = self._run_app_build(app_dir, out)
+            self.assertNotEqual(below.returncode, 0)
+            self.assertIn("TierApp: TierApp.exe: measured tier 1 is below declared tier 2", below.stderr)
+
+            # Unmeasurable/forbidden PE (e.g. TLS-using binary from plain add_executable) fails with its specific reason.
+            tls_dir = Path(tmp, "TlsApp")
+            tls_dir.mkdir()
+            (tls_dir / "main.c").write_text(
+                "__thread int tls_slot = 7;\n"
+                "int main(void) { return tls_slot; }\n",
+                encoding="utf-8", newline="\n",
+            )
+            (tls_dir / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(TlsApp LANGUAGES C)\n"
+                "add_executable(TlsApp main.c)\n",
+                encoding="utf-8", newline="\n",
+            )
+            (tls_dir / "app.json").write_text(
+                json.dumps({"name": "TlsApp", "label": "TLS App", "version": "0.1.0", "tier": 0, "opens": [], "needs": []}),
+                encoding="utf-8", newline="\n",
+            )
+            tls_res = self._run_app_build(tls_dir, Path(tmp, "tls_out"))
+            self.assertNotEqual(tls_res.returncode, 0)
+            self.assertIn("not measurable", tls_res.stderr)
+            self.assertIn("uses thread-local storage", tls_res.stderr)
+
+    def test_multi_program_per_exe_tier_and_stale_exe_refusal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp, "RectoLike")
+            app_dir.mkdir()
+            (app_dir / "gui.c").write_text(self._TIER1_SRC, encoding="utf-8", newline="\n")
+            (app_dir / "cli.c").write_text(self._TIER0_SRC, encoding="utf-8", newline="\n")
+            cmake_two = (
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(RectoLike LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(Recto WINDOW TIER 1 SOURCES gui.c)\n"
+                "impossible_add_program(recto-cli CONSOLE TIER 1 SOURCES cli.c)\n"
+            )
+            (app_dir / "CMakeLists.txt").write_text(cmake_two, encoding="utf-8", newline="\n")
+            manifest = {
+                "name": "Recto",
+                "label": "Recto",
+                "version": "0.1.0",
+                "opens": [],
+                "needs": [],
+                "programs": [
+                    {"name": "Recto", "entry": "Recto.exe", "tier": 1, "opens": [{"ext": ".pdf", "label": "PDF"}]},
+                    {"name": "recto-cli", "entry": "recto-cli.exe", "tier": 0, "opens": []},
+                ],
+            }
+            (app_dir / "app.json").write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
+            out = Path(tmp, "out")
+
+            # Both match their own tiers (Recto=1, recto-cli=0).
+            ok = self._run_app_build(app_dir, out)
+            self.assertEqual(ok.returncode, 0, ok.stderr + ok.stdout)
+            self.assertTrue((out / "Recto.exe").is_file())
+            self.assertTrue((out / "recto-cli.exe").is_file())
+
+            # Declaring recto-cli at tier 1 fails (proves each executable is measured separately).
+            bad_cli = json.loads(json.dumps(manifest))
+            bad_cli["programs"][1]["tier"] = 1
+            (app_dir / "app.json").write_text(json.dumps(bad_cli), encoding="utf-8", newline="\n")
+            mismatch = self._run_app_build(app_dir, out)
+            self.assertNotEqual(mismatch.returncode, 0)
+            self.assertIn("recto-cli: recto-cli.exe: measured tier 0 is below declared tier 1", mismatch.stderr)
+
+            # Restore manifest, remove recto-cli from CMakeLists.txt, and rebuild in the SAME out dir.
+            # Stale recto-cli.exe still sits on disk in out, but MUST be refused as not produced by current build!
+            (app_dir / "app.json").write_text(json.dumps(manifest), encoding="utf-8", newline="\n")
+            cmake_one = (
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(RectoLike LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(Recto WINDOW TIER 1 SOURCES gui.c)\n"
+            )
+            (app_dir / "CMakeLists.txt").write_text(cmake_one, encoding="utf-8", newline="\n")
+            self.assertTrue((out / "recto-cli.exe").is_file(), "precondition: stale exe still exists in out")
+            stale = self._run_app_build(app_dir, out)
+            self.assertNotEqual(stale.returncode, 0)
+            self.assertIn("recto-cli: declared executable recto-cli.exe was not produced by the current build", stale.stderr)
+
+    def test_pinned_sdk_uses_pinned_tiers_not_launcher_tiers(self):
+        import shutil
+        sys.path.insert(0, str(ROOT / "tools"))
+        import bootstrap as boot
+
+        for part in boot.components() + boot.sources():
+            if not boot.home(part).is_dir():
+                self.skipTest(f"needs bootstrapped {part['name']} in {boot.tools_root()}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            sdk_copy = Path(tmp, "sdk")
+            skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
+            for folder in ("tools", "cmake", "abi", "include", "src", "ui", "parts", "licenses"):
+                shutil.copytree(ROOT / folder, sdk_copy / folder, ignore=skip, dirs_exist_ok=True)
+            for rel in ("toolchain.json", "parts.json"):
+                shutil.copy2(ROOT / rel, sdk_copy / rel)
+            git(sdk_copy, "init", "-q")
+            git(sdk_copy, "config", "core.hooksPath", os.devnull)
+            git(sdk_copy, "add", ".")
+            git(sdk_copy, "commit", "-qm", "pinned sdk with standard tiers")
+            pin_commit = git(sdk_copy, "rev-parse", "HEAD")
+
+            # Mutate the launcher working tree's abi/tiers.json so ExitProcess moves from tier 0 to tier 1.
+            tiers_file = sdk_copy / "abi/tiers.json"
+            tdata = json.loads(tiers_file.read_text(encoding="utf-8"))
+            t0_k32 = tdata["tiers"][0]["functions"]["kernel32.dll"]
+            self.assertIn("ExitProcess", t0_k32)
+            t0_k32.remove("ExitProcess")
+            tdata["tiers"][1]["functions"].setdefault("kernel32.dll", []).append("ExitProcess")
+            tiers_file.write_text(json.dumps(tdata, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+            app_dir = Path(tmp, "PinnedApp")
+            app_dir.mkdir()
+            (app_dir / "main.c").write_text(self._TIER0_SRC, encoding="utf-8", newline="\n")
+            (app_dir / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(PinnedApp LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(PinnedApp CONSOLE TIER 1 SOURCES main.c)\n",
+                encoding="utf-8", newline="\n",
+            )
+            (app_dir / "sdk.json").write_text(json.dumps({"commit": pin_commit}), encoding="utf-8", newline="\n")
+            (app_dir / "app.json").write_text(
+                json.dumps({"name": "PinnedApp", "label": "Pinned App", "version": "0.1.0", "tier": 0, "opens": [], "needs": []}),
+                encoding="utf-8", newline="\n",
+            )
+            snap = boot.tools_root() / f"sdk-{pin_commit}"
+            self.addCleanup(shutil.rmtree, snap, True)
+
+            # Pinned build (without --any-sdk) uses the pinned SDK's tiers.json -> ExitProcess is tier 0 -> PASS.
+            pinned_res = self._run_app_build(app_dir, Path(tmp, "out_pinned"), any_sdk=False, sdk_root=sdk_copy)
+            self.assertEqual(pinned_res.returncode, 0, pinned_res.stderr + pinned_res.stdout)
+
+            # --any-sdk uses the mutated launcher checkout's tiers.json -> ExitProcess is tier 1 -> FAIL (above declared 0).
+            any_res = self._run_app_build(app_dir, Path(tmp, "out_any"), any_sdk=True, sdk_root=sdk_copy)
+            self.assertNotEqual(any_res.returncode, 0)
+            self.assertIn("measured tier 1 is above declared tier 0", any_res.stderr)
 
 
 if __name__ == "__main__":

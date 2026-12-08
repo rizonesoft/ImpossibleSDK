@@ -130,6 +130,7 @@ def main():
     if not args.license.is_file():
         parser.error(f"{args.license} is not a file")
     sys.path.insert(0, str(SDK / "tools"))
+    import app_json as app_json_mod
     import tiers as tiers_mod
     try:
         tiers = tiers_mod.tier_numbers(SDK / "abi/tiers.json")
@@ -141,6 +142,11 @@ def main():
     name = root.name
     if not re.fullmatch(r"[A-Z][A-Za-z0-9]{1,39}", name):
         raise SystemExit(f"error: {name} is not a program name (letters and digits, capital first)")
+    manifest = {"name": name, "label": args.label, "version": "0.0.0", "tier": 0, "opens": [], "needs": []}
+    manifest_faults = app_json_mod.validate_data(manifest, tiers=tiers)
+    if manifest_faults:
+        detail = "; ".join(f"{field}: {msg}" for field, msg in manifest_faults)
+        raise SystemExit(f"error: invalid app.json inputs ({detail})")
     if root.exists():
         raise SystemExit(f"error: {root} already exists")
     safe_dir = str(SDK.resolve()).replace("\\", "/")
@@ -150,8 +156,7 @@ def main():
 
     write(root / "CMakeLists.txt", CMAKE.format(name=name, kind="WINDOW" if args.window else "CONSOLE", tier=args.tier))
     write(root / "sdk.json", json.dumps({"sdk": "ImpossibleSDK", "commit": commit}, indent=2) + "\n")
-    write(root / "app.json", json.dumps({"name": name, "label": args.label, "version": "0.0.0", "tier": args.tier,
-                                         "opens": [], "needs": []}, indent=2) + "\n")
+    write(root / "app.json", json.dumps(manifest, indent=2) + "\n")
     write(root / "engine/engine.h", "#pragma once\n#include <stdint.h>\n\n/* Replace this with the program's engine. */\nint32_t engine_version(void);\n")
     write(root / "engine/engine.c", '#include "engine.h"\n\nint32_t engine_version(void) {\n    return 0;\n}\n')
     write(root / "src/main.c", '#include <impossible/base.h>\n#include "engine.h"\n\nint im_main(void) {\n    return engine_version();\n}\n')
@@ -167,6 +172,8 @@ def main():
         kits(root, name, args.goal, args.kits.resolve())
         subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
         subprocess.run(["git", "-C", str(root), "commit", "-qm", "Conclave kits, messages and working rules"], check=True)
+    if args.tier != 0:
+        print(f"note: CMakeLists.txt allows up to tier {args.tier}; app.json starts at tier 0 to match the starter's imports")
     print(f"{root} is ready")
 
 
