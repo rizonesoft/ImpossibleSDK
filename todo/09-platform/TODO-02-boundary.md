@@ -49,7 +49,7 @@ title: "TODO-02 -- The Windows Boundary"
 | 10 | §10 | Markers on untyped pointers in headers | §2 | [x] |
 | 11 | §11 | Exported-header check | §10 | [x] |
 | 12 | §12 | Portable parts stay portable | §6, §8 | [ ] |
-| 13 | §13 | One effective tier for build and packaging | §5, D08 T01 §2 | [ ] |
+| 13 | §13 | One effective tier for build and packaging | §5, D08 T01 §2 | [x] |
 | 14 | §14 | Planted cases and accepted controls | §7, §8, §9, §11, §12 | [ ] |
 | 15 | §15 | Boundary checks on the site | §14 | [ ] |
 | 16 | §16 | Header-check walk order regression | §11 | [ ] |
@@ -376,6 +376,9 @@ A program's tier is the highest of the tier measured from its imports and the ti
 - [x] Commit: `tools: one effective tier`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and `tests/test_apps.py` fails when `tools/app_build.py` stops calling `tools/tiers.py`.
+
+> **Verified:** 2026-12-08 | §13 | 5d031005b1d4d006b99f1c845b21144c472b1eea
+> **Review:** `docs/reviews/d09-t02-s13.json`
 
 ## 14. Planted cases and accepted controls
 

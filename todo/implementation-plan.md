@@ -270,7 +270,7 @@ Sections: 50 | Checklist items: 260
 | [x]    | D09 T02 §10 | Markers on untyped pointers in headers          | none                          | 5     |
 | [x]    | D09 T02 §11 | Exported-header check                           | windows-host                  | 6     |
 | [ ]    | D09 T02 §12 | Portable parts stay portable                    | windows-host                  | 4     |
-| [ ]    | D09 T02 §13 | One effective tier for build and packaging      | windows-host                  | 5     |
+| [x]    | D09 T02 §13 | One effective tier for build and packaging      | windows-host                  | 5     |
 | [ ]    | D09 T02 §14 | Planted cases and accepted controls             | windows-host                  | 9     |
 | [ ]    | D09 T02 §15 | Boundary checks on the site                     | none                          | 4     |
 | [ ]    | D09 T02 §16 | Header-check walk order regression              | none                          | 4     |
@@ -309,6 +309,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 45/247 verified sections, 33 ready to run now.
+Progress: 46/247 verified sections, 32 ready to run now.
 
 Checklist: 253/1862 items completed (includes Commit items).
