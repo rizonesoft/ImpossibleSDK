@@ -557,8 +557,9 @@ def load_manifest(manifest_path):
         portable = entry.get("portable", True)
         if not isinstance(portable, bool):
             raise PartsError(f"{manifest_path}: part {name!r} 'portable' must be a boolean")
-        tier = entry.get("tier")
-        if tier is not None:
+        tier = None
+        if "tier" in entry:
+            tier = entry["tier"]
             if isinstance(tier, bool) or not isinstance(tier, int) or tier < 0:
                 raise PartsError(f"{manifest_path}: part {name!r} 'tier' must be a non-negative integer, got {tier!r}")
             tiers_path = root / "abi" / "tiers.json"

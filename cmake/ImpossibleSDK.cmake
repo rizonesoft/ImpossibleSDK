@@ -147,6 +147,9 @@ if(NOT TARGET ImpossibleSDK)
     target_link_libraries(ImpossibleSDK PUBLIC ImpossibleWinImports)
     # These functions are the library routines the compiler would otherwise call.
     set_source_files_properties("${IMPOSSIBLE_SDK_DIR}/src/mem.c" PROPERTIES COMPILE_OPTIONS -fno-builtin)
+    set_target_properties(ImpossibleSDK PROPERTIES
+        INTERFACE_IMPOSSIBLE_PARTS "base"
+        TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
 endif()
 
 if(NOT TARGET ImpossibleParts)
@@ -177,6 +180,9 @@ if(NOT TARGET ImpossibleParts)
     _impossible_compile(ImpossibleParts)
     # As Impossible OS compiles it: floating point does not build.
     target_compile_options(ImpossibleParts PRIVATE -mno-mmx -mno-sse -mno-sse2 -mno-80387)
+    set_target_properties(ImpossibleParts PROPERTIES
+        INTERFACE_IMPOSSIBLE_PARTS "bmp;checksum;deflate;gif;ico;image;inflate;png;unicode"
+        TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
 endif()
 
 if(NOT TARGET ImpossibleCxxLibc)
@@ -188,6 +194,9 @@ if(NOT TARGET ImpossibleCxxLibc)
     target_include_directories(ImpossibleCxxLibc PUBLIC "${IMPOSSIBLE_SDK_DIR}/include" "${IMPOSSIBLE_SDK_DIR}/parts/cxx/libc")
     _impossible_compile(ImpossibleCxxLibc)
     target_compile_options(ImpossibleCxxLibc PRIVATE -fno-builtin)
+    set_target_properties(ImpossibleCxxLibc PROPERTIES
+        INTERFACE_IMPOSSIBLE_PARTS "cxx"
+        TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
 endif()
 
 if(NOT TARGET ImpossibleCxxThreading)
@@ -201,6 +210,9 @@ if(NOT TARGET ImpossibleCxxThreading)
     target_compile_options(ImpossibleCxxThreading PRIVATE -fno-builtin)
     # The adapter reaches the system only through base's <impossible/thread.h> (D07 T01 §17).
     target_link_libraries(ImpossibleCxxThreading PUBLIC ImpossibleSDK)
+    set_target_properties(ImpossibleCxxThreading PROPERTIES
+        INTERFACE_IMPOSSIBLE_PARTS "cxx"
+        TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
 endif()
 
 if(NOT TARGET ImpossibleCxx)
@@ -287,6 +299,9 @@ if(NOT TARGET ImpossibleCxx)
         endif()
         add_dependencies(ImpossibleCxx ImpossibleWinImportsGen)
         target_link_libraries(ImpossibleCxx PUBLIC ImpossibleCxxThreading ImpossibleCxxLibc ImpossibleSDK)
+        set_target_properties(ImpossibleCxx PROPERTIES
+            INTERFACE_IMPOSSIBLE_PARTS "cxx"
+            TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
     endif()
 endif()
 
@@ -298,6 +313,9 @@ if(NOT TARGET ImpossibleUI)
     _impossible_compile(ImpossibleUI)
     # As Impossible OS compiles it: floating point does not build.
     target_compile_options(ImpossibleUI PRIVATE -mno-mmx -mno-sse -mno-sse2 -mno-80387)
+    set_target_properties(ImpossibleUI PROPERTIES
+        INTERFACE_IMPOSSIBLE_PARTS "ui"
+        TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
 endif()
 
 if(NOT TARGET ImpossibleGpu)
@@ -313,6 +331,9 @@ if(NOT TARGET ImpossibleGpu)
         OBJECT_DEPENDS "${_im_private_h}")
     add_dependencies(ImpossibleGpu ImpossibleWinImportsGen)
     target_link_libraries(ImpossibleGpu PUBLIC ImpossibleSDK)
+    set_target_properties(ImpossibleGpu PROPERTIES
+        INTERFACE_IMPOSSIBLE_PARTS "gpu"
+        TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
 endif()
 
 if(NOT TARGET ImpossibleGpuTest)
@@ -337,7 +358,43 @@ if(NOT TARGET ImpossibleGpuTest)
             OBJECT_DEPENDS "${_im_private_h}")
         add_dependencies(ImpossibleGpuTest ImpossibleWinImportsGen)
         target_link_libraries(ImpossibleGpuTest PUBLIC ImpossibleSDK)
+        set_target_properties(ImpossibleGpuTest PROPERTIES
+            INTERFACE_IMPOSSIBLE_PARTS "gpu"
+            TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
     endif()
+endif()
+
+function(_impossible_collect_dir_executables dir out_var)
+    get_directory_property(_targets DIRECTORY "${dir}" BUILDSYSTEM_TARGETS)
+    set(_found "")
+    foreach(_t IN LISTS _targets)
+        get_target_property(_type ${_t} TYPE)
+        if(_type STREQUAL "EXECUTABLE")
+            list(APPEND _found "${_t}")
+        endif()
+    endforeach()
+    get_directory_property(_subdirs DIRECTORY "${dir}" SUBDIRECTORIES)
+    foreach(_sub IN LISTS _subdirs)
+        _impossible_collect_dir_executables("${_sub}" _sub_found)
+        list(APPEND _found ${_sub_found})
+    endforeach()
+    set(${out_var} "${_found}" PARENT_SCOPE)
+endfunction()
+
+function(_impossible_emit_all_target_parts)
+    _impossible_collect_dir_executables("${CMAKE_SOURCE_DIR}" _exes)
+    list(REMOVE_DUPLICATES _exes)
+    set(_lines "")
+    foreach(_t IN LISTS _exes)
+        string(APPEND _lines "${_t}=$<REMOVE_DUPLICATES:$<TARGET_PROPERTY:${_t},IMPOSSIBLE_PARTS>>\n")
+    endforeach()
+    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/.im-parts/targets.txt" CONTENT "${_lines}")
+endfunction()
+
+get_property(_im_parts_deferred GLOBAL PROPERTY IMPOSSIBLE_PARTS_EMIT_SCHEDULED)
+if(NOT _im_parts_deferred)
+    set_property(GLOBAL PROPERTY IMPOSSIBLE_PARTS_EMIT_SCHEDULED TRUE)
+    cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _impossible_emit_all_target_parts)
 endif()
 
 function(_impossible_check_pinned_compiler target lang actual expected)
@@ -524,9 +581,13 @@ function(_impossible_configure_program name is_test)
             list(APPEND _check_flags --allow-test-build)
         endif()
         add_custom_command(TARGET ${name} POST_BUILD VERBATIM
-            COMMAND Python3::Interpreter "${IMPOSSIBLE_SDK_DIR}/tools/check_imports.py" "$<TARGET_FILE:${name}>" --tier ${arg_TIER} ${_check_flags})
+            COMMAND Python3::Interpreter "${IMPOSSIBLE_SDK_DIR}/tools/check_imports.py" "$<TARGET_FILE:${name}>" --tier ${arg_TIER}
+                --parts-file "${CMAKE_BINARY_DIR}/.im-parts/targets.txt" --target "${name}"
+                --parts-json "${IMPOSSIBLE_SDK_DIR}/parts.json" ${_check_flags})
         set_property(TARGET ${name} APPEND PROPERTY LINK_DEPENDS
-            "${IMPOSSIBLE_SDK_DIR}/abi/tiers.json" "${IMPOSSIBLE_SDK_DIR}/tools/check_imports.py" "${IMPOSSIBLE_SDK_DIR}/tools/tiers.py")
+            "${IMPOSSIBLE_SDK_DIR}/abi/tiers.json" "${IMPOSSIBLE_SDK_DIR}/parts.json"
+            "${CMAKE_BINARY_DIR}/.im-parts/targets.txt"
+            "${IMPOSSIBLE_SDK_DIR}/tools/check_imports.py" "${IMPOSSIBLE_SDK_DIR}/tools/tiers.py")
     endif()
 endfunction()
 

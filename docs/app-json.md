@@ -88,7 +88,7 @@ When `<program>/app.json` is present, `tools/app_build.py` validates it under th
 
 - The declared `entry` must match (case-insensitively) a single executable artifact configured by CMake AND brought up to date by the default `all` build (stale executables from removed or `EXCLUDE_FROM_ALL` targets and symlinks resolving outside the output directory are refused).
 - The executable must pass `tools/check_imports.py` structural checks (no ordinal imports, bound imports, delay-loaded DLLs, TLS directory, or `.imtest` test-only marker) and import only statically importable functions from `abi/tiers.json`.
-- Its measured import tier must equal its declared `tier` exactly. Programs above or below their declared tier fail with the program name, executable name, declared tier, measured tier, and (when above) the offending imports relative to the declared tier.
+- Its effective tier (measured via `tools/tiers.py` `effective_tier(imports, parts)` as the highest of its static PE import tier and the tiers declared by its linked parts in `parts.json`) must equal its declared `tier` exactly. Programs above or below their declared tier fail with the program name, executable name, declared tier, measured tier, and (when above) the offending imports and linked parts relative to the declared tier.
 
 `tools/new_app.py` writes `TIER <n>` to `CMakeLists.txt` as the build ceiling and `"tier": 0` to `app.json` so a freshly generated starter passes `tools/app_build.py` immediately; raise `app.json`'s `tier` when the program begins importing higher-tier functions.
 

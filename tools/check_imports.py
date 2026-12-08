@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tiers as tiers_mod
 
 TIERS = Path(__file__).resolve().parents[1] / "abi" / "tiers.json"
+PARTS = Path(__file__).resolve().parents[1] / "parts.json"
 IMPORT, TLS, BOUND_IMPORT, DELAY_IMPORT = 1, 9, 11, 13
 ORDINAL, BOUND, NOTHING = "imported by ordinal", "has bound imports", "is loaded for nothing"
 TEST_BUILD_SECTION = ".imtest"
@@ -163,13 +164,43 @@ def _structural_problems(image, *, allow_test_build=False):
     return found, imports
 
 
-def problems(data, tier, *, allow_test_build=False, tiers_path=None):
-    image, table, found = Image(data), allowed(tier, tiers_path), []
+def read_target_parts(parts_file, target_name):
+    """Read evaluated linked part names for target_name from a CMake-generated targets.txt record."""
+    p = Path(parts_file)
+    try:
+        text = p.read_text(encoding="utf-8")
+    except OSError as err:
+        raise ValueError(f"{p}: cannot read target parts record ({err})") from None
+    found = None
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        if not raw.strip():
+            continue
+        if "=" not in raw:
+            raise ValueError(f"{p}:{lineno}: malformed target parts entry")
+        name, val = raw.split("=", 1)
+        if not name:
+            raise ValueError(f"{p}:{lineno}: empty target name in parts record")
+        if name == target_name:
+            if found is not None:
+                raise ValueError(f"{p}:{lineno}: duplicate target {target_name!r} in parts record")
+            found = [item for item in val.split(";") if item]
+    if found is None:
+        raise ValueError(f"{p}: target {target_name!r} is missing from parts record")
+    return found
+
+
+def problems(data, tier, *, allow_test_build=False, tiers_path=None, parts=(), parts_path=None):
+    tpath = TIERS if tiers_path is None else tiers_path
+    ppath = PARTS if parts_path is None else parts_path
+    image, table, found = Image(data), allowed(tier, tpath), []
+    valid_imports = []
     for dll, name in image.imports():
         if name in (ORDINAL, BOUND, NOTHING):
             found.append(f"{dll}: {name}")
-        elif name not in table.get(dll, ()):
-            found.append(f"{dll}: {name} is not in tier {tier}")
+        else:
+            valid_imports.append((dll, name))
+            if name not in table.get(dll, ()):
+                found.append(f"{dll}: {name} is not in tier {tier}")
     if image.rva(BOUND_IMPORT):
         found.append("has bound imports")
     if image.rva(DELAY_IMPORT):
@@ -178,33 +209,46 @@ def problems(data, tier, *, allow_test_build=False, tiers_path=None):
         found.append("uses thread-local storage")
     if not allow_test_build and TEST_BUILD_SECTION in image.sections:
         found.append(TEST_BUILD_REASON)
+    part_list = list(parts)
+    try:
+        eff = tiers_mod.effective_tier(valid_imports, part_list, tiers_path=tpath, parts_path=ppath)
+    except tiers_mod.UnknownImportsError:
+        # Unknown static imports are already listed above; still evaluate linked parts via effective_tier(0, ...).
+        eff = tiers_mod.effective_tier(0, part_list, tiers_path=tpath, parts_path=ppath) if part_list else 0
+    if eff > tier:
+        part_notes = []
+        if part_list:
+            known, part_tiers, part_depends = tiers_mod.load_parts(ppath, tiers_path=tpath)
+            closure = tiers_mod.part_closure(part_list, known, part_depends)
+            for p_name in sorted(closure):
+                pt = part_tiers.get(p_name)
+                if pt is not None and pt > tier:
+                    part_notes.append(f"part '{p_name}' requires tier {pt}, which is above tier {tier}")
+        if part_notes:
+            found.extend(part_notes)
+        elif not any("is not in tier " in msg for msg in found):
+            found.append(f"effective tier {eff} is above tier {tier}")
     return found
 
 
-def measure_tier(data, tiers_path=None, *, allow_test_build=False):
-    """Measure the lowest tier in abi/tiers.json whose static functions cover all imports of data.
+def measure_tier(data, tiers_path=None, *, allow_test_build=False, parts=(), parts_path=None):
+    """Measure a PE executable's effective tier via tools/tiers.py effective_tier(imports, parts).
 
     Returns (tier_number, []) when measurable, or (None, [reason, ...]) when structural PE checks
     fail or any imported function is absent from every tier in abi/tiers.json.
+    Invalid tier/parts configuration raises TiersError.
     """
-    path = TIERS if tiers_path is None else tiers_path
+    tpath = TIERS if tiers_path is None else tiers_path
+    ppath = PARTS if parts_path is None else parts_path
     image = Image(data)
     found, imports = _structural_problems(image, allow_test_build=allow_test_build)
     if found:
         return None, found
-    spec = tiers_mod.load(path)
-    cumulative = {}
-    for entry in spec["tiers"]:
-        for dll, funcs in entry["functions"].items():
-            cumulative.setdefault(dll, set()).update(funcs)
-        if all(name in cumulative.get(dll, ()) for dll, name in imports):
-            return entry["tier"], []
-    unknown = [
-        f"{dll}: {name} is not in any tier of {Path(path).name}"
-        for dll, name in imports
-        if name not in cumulative.get(dll, ())
-    ]
-    return None, unknown or ["could not determine tier"]
+    try:
+        eff = tiers_mod.effective_tier(imports, parts, tiers_path=tpath, parts_path=ppath)
+    except tiers_mod.UnknownImportsError as err:
+        return None, err.reasons
+    return eff, []
 
 
 def main():
@@ -212,9 +256,24 @@ def main():
     parser.add_argument("program", type=Path)
     parser.add_argument("--tier", type=int, required=True)
     parser.add_argument("--allow-test-build", action="store_true")
+    parser.add_argument("--part", action="append", default=[], help="linked SDK part name from parts.json (repeatable)")
+    parser.add_argument("--parts-file", type=Path, help="CMake-generated targets.txt record of evaluated linked parts")
+    parser.add_argument("--target", help="target name inside --parts-file")
+    parser.add_argument("--parts-json", type=Path, help="path to parts.json (defaults to SDK parts.json)")
     args = parser.parse_args()
+    if bool(args.parts_file) != bool(args.target):
+        parser.error("--parts-file and --target go together")
     try:
-        found = problems(args.program.read_bytes(), args.tier, allow_test_build=args.allow_test_build)
+        parts = list(args.part)
+        if args.parts_file is not None:
+            parts.extend(read_target_parts(args.parts_file, args.target))
+        found = problems(
+            args.program.read_bytes(),
+            args.tier,
+            allow_test_build=args.allow_test_build,
+            parts=parts,
+            parts_path=args.parts_json,
+        )
     except (OSError, ValueError, struct.error) as error:
         found = [str(error)]
     for line in found:

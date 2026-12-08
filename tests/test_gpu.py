@@ -57,7 +57,14 @@ class GpuPartManifest(unittest.TestCase):
             _, loaded = check_parts.load_manifest(mpath)
             self.assertEqual(loaded["gpu"]["tier"], 6)
 
-            for bad_tier in (-1, True, "6", 99):
+            # Omitting 'tier' is valid.
+            omit_doc = json.loads(json.dumps(base_doc))
+            omit_doc["parts"][0].pop("tier")
+            mpath.write_text(json.dumps(omit_doc), encoding="utf-8")
+            _, loaded_omit = check_parts.load_manifest(mpath)
+            self.assertIsNone(loaded_omit["gpu"]["tier"])
+
+            for bad_tier in (None, -1, True, "6", 99):
                 bad_doc = json.loads(json.dumps(base_doc))
                 bad_doc["parts"][0]["tier"] = bad_tier
                 mpath.write_text(json.dumps(bad_doc), encoding="utf-8")

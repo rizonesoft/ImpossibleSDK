@@ -369,11 +369,11 @@ A program's tier is the highest of the tier measured from its imports and the ti
 1. Add `tier` to a part's record in `parts.json`. Done when: `tools/check_parts.py` validates it.
 2. Write `tools/tiers.py` `effective(program)`. Done when: `tools/check_imports.py` and `tools/app_build.py` call it.
 
-- [ ] Add an optional `tier` to a part in `parts.json` and validate it in `tools/check_parts.py`. Done when: a value that is not a known tier is refused. Cheaper substitute: a convention in comments.
-- [ ] Add `effective_tier(imports, parts)` to `tools/tiers.py`. Done when: a table of 20 cases (imports lower, equal and higher than the parts' tiers) is judged right. Cheaper substitute: two calculations.
-- [ ] Make `tools/check_imports.py` check against the effective tier, still as the last word on the finished executable. Done when: a program over its tier fails with the tier and function named. Cheaper substitute: leaving it on the import-only tier.
-- [ ] Make `tools/app_build.py` call the same function in the tier measurement that `D08 T01 §2` adds. Done when: both tools return the same tier for the same program in `tests/test_apps.py`. Cheaper substitute: a copy of the calculation.
-- [ ] Commit: `tools: one effective tier`
+- [x] Add an optional `tier` to a part in `parts.json` and validate it in `tools/check_parts.py`. Done when: a value that is not a known tier is refused. Cheaper substitute: a convention in comments.
+- [x] Add `effective_tier(imports, parts)` to `tools/tiers.py`. Done when: a table of 20 cases (imports lower, equal and higher than the parts' tiers) is judged right. Cheaper substitute: two calculations.
+- [x] Make `tools/check_imports.py` check against the effective tier, still as the last word on the finished executable. Done when: a program over its tier fails with the tier and function named. Cheaper substitute: leaving it on the import-only tier.
+- [x] Make `tools/app_build.py` call the same function in the tier measurement that `D08 T01 §2` adds. Done when: both tools return the same tier for the same program in `tests/test_apps.py`. Cheaper substitute: a copy of the calculation.
+- [x] Commit: `tools: one effective tier`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and `tests/test_apps.py` fails when `tools/app_build.py` stops calling `tools/tiers.py`.
 

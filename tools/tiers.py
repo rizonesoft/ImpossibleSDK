@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 DEFAULT_PATH = Path(__file__).resolve().parents[1] / "abi" / "tiers.json"
+DEFAULT_PARTS_PATH = Path(__file__).resolve().parents[1] / "parts.json"
 
 _TOP_KEYS = {"about", "tiers"}
 _TIER_KEYS = {"tier", "name", "about", "shaders", "functions", "resolved", "methods"}
@@ -18,6 +19,15 @@ _SHADER_PROFILE_RE = re.compile(r"^(vs|ps|gs|hs|ds|cs)_([0-9]+)_([0-9]+)$")
 
 class TiersError(ValueError):
     """Raised when abi/tiers.json is missing, unreadable, malformed, or queried with an unknown tier."""
+
+
+class UnknownImportsError(TiersError):
+    """Raised by effective_tier when one or more PE static imports are absent from every tier."""
+
+    def __init__(self, unknown, source):
+        self.unknown = list(unknown)
+        self.reasons = [f"{dll}: {name} is not in any tier of {Path(source).name}" for dll, name in self.unknown]
+        super().__init__("; ".join(self.reasons))
 
 
 def _is_int(value):
@@ -266,3 +276,122 @@ def shader_format(tier=None, path=DEFAULT_PATH):
     entry = matching[0]
     spec = entry["shaders"]
     return {"tier": entry["tier"], "format": spec["format"], "model": spec["model"], "profiles": list(spec["profiles"])}
+
+
+def load_parts(parts_path=DEFAULT_PARTS_PATH, *, valid_tiers=None, tiers_path=DEFAULT_PATH):
+    """Read and validate part names, dependencies, and optional tiers from parts.json.
+
+    Returns (known_parts, part_tiers, part_depends). Rejects explicit null, boolean, non-integer,
+    or unknown tier values.
+    """
+    p = Path(parts_path)
+    try:
+        raw = json.loads(p.read_text(encoding="utf-8"), object_pairs_hook=_no_duplicate_keys)
+    except TiersError as error:
+        raise TiersError(f"{p}: {error}") from None
+    except (OSError, ValueError) as error:
+        raise TiersError(f"{p}: cannot read parts JSON ({error})") from None
+    if not isinstance(raw, dict):
+        raise TiersError(f"{p}: root must be an object")
+    raw_parts = raw.get("parts")
+    if not isinstance(raw_parts, list):
+        raise TiersError(f"{p}: 'parts' must be a list")
+    tier_set = set(valid_tiers) if valid_tiers is not None else set(tier_numbers(tiers_path))
+    known = set()
+    part_tiers = {}
+    part_depends = {}
+    for entry in raw_parts:
+        if not isinstance(entry, dict):
+            raise TiersError(f"{p}: each part entry must be an object")
+        name = entry.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise TiersError(f"{p}: part entry missing valid 'name'")
+        if name in known:
+            raise TiersError(f"{p}: duplicate part {name!r}")
+        known.add(name)
+        deps = entry.get("depends", [])
+        if not isinstance(deps, list) or not all(isinstance(d, str) for d in deps):
+            raise TiersError(f"{p}: part {name!r} 'depends' must be a list of strings")
+        part_depends[name] = list(deps)
+        if "tier" in entry:
+            tier = entry["tier"]
+            if not _is_int(tier) or tier not in tier_set:
+                raise TiersError(f"{p}: part {name!r} declares invalid or unknown tier {tier!r}")
+            part_tiers[name] = tier
+    return known, part_tiers, part_depends
+
+
+def part_closure(parts, known_parts, part_depends):
+    """Expand parts to their transitive depends closure (allowing virtual 'base'); fail closed on unknown parts."""
+    seen = set()
+    stack = []
+    for raw_name in parts:
+        if not isinstance(raw_name, str) or not raw_name.strip():
+            raise TiersError(f"invalid part name {raw_name!r}")
+        if raw_name == "base":
+            seen.add("base")
+            continue
+        if raw_name not in known_parts:
+            raise TiersError(f"unknown part {raw_name!r}")
+        if raw_name not in seen:
+            seen.add(raw_name)
+            stack.append(raw_name)
+    while stack:
+        cur = stack.pop()
+        for dep in part_depends.get(cur, ()):
+            if dep == "base":
+                seen.add("base")
+                continue
+            if dep not in known_parts:
+                raise TiersError(f"part {cur!r} depends on unknown part {dep!r}")
+            if dep not in seen:
+                seen.add(dep)
+                stack.append(dep)
+    return seen
+
+
+def effective_tier(imports, parts=(), *, tiers_path=DEFAULT_PATH, parts_path=DEFAULT_PARTS_PATH):
+    """Compute a program's effective tier: max(import tier, linked parts' declared tiers).
+
+    imports is either an integer tier or an iterable of (dll, symbol) static import pairs.
+    parts is an iterable of part names from parts.json (transitively closed over 'depends').
+    Always selects the lowest tier in abi/tiers.json whose cumulative static 'functions' cover
+    every import (never includes 'resolved' or 'methods').
+    """
+    spec = load(tiers_path)
+    entries = spec["tiers"]
+    valid_tiers = [entry["tier"] for entry in entries]
+
+    if _is_int(imports):
+        _check_tier_member(imports, entries, tiers_path)
+        import_tier = imports
+    elif isinstance(imports, bool):
+        raise TiersError(f"tier {imports!r} is not an integer tier")
+    else:
+        pairs = []
+        for item in imports:
+            if not isinstance(item, (tuple, list)) or len(item) != 2:
+                raise TiersError(f"invalid import entry {item!r}")
+            dll, sym = item
+            if not isinstance(dll, str) or not isinstance(sym, str):
+                raise TiersError(f"invalid import entry {item!r}")
+            pairs.append((dll.lower(), sym))
+        cumulative = {}
+        import_tier = None
+        for entry in entries:
+            for dll, funcs in entry["functions"].items():
+                cumulative.setdefault(dll, set()).update(funcs)
+            if all(sym in cumulative.get(dll, ()) for dll, sym in pairs):
+                import_tier = entry["tier"]
+                break
+        if import_tier is None:
+            unknown = [(dll, sym) for dll, sym in pairs if sym not in cumulative.get(dll, ())]
+            raise UnknownImportsError(unknown, tiers_path)
+
+    part_list = list(parts)
+    if not part_list:
+        return import_tier
+    known, part_tiers, part_depends = load_parts(parts_path, valid_tiers=valid_tiers)
+    closure = part_closure(part_list, known, part_depends)
+    tier_values = [import_tier] + [part_tiers[p] for p in closure if p in part_tiers]
+    return max(tier_values)

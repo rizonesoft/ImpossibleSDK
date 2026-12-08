@@ -137,6 +137,17 @@ def _prepare_cmake_file_api(out):
     except OSError as err:
         raise SystemExit(f"error: {query}: cannot create CMake File API query ({err})") from None
     os.close(fd)
+    parts_dir = out_path / ".im-parts"
+    if parts_dir.is_symlink():
+        raise SystemExit(f"error: {parts_dir}: parts record directory must not be a symlink")
+    if parts_dir.is_dir():
+        parts_file = parts_dir / "targets.txt"
+        if parts_file.is_symlink():
+            raise SystemExit(f"error: {parts_file}: parts record must not be a symlink")
+        if parts_file.exists():
+            if not parts_file.is_file() or not parts_file.resolve().is_relative_to(out_root):
+                raise SystemExit(f"error: {parts_file}: parts record must be a regular file inside {out_root}")
+            parts_file.unlink()
 
 
 def _read_json_reply(path):
@@ -206,6 +217,9 @@ def _current_build_executables(out):
             tdata = _read_json_reply(reply / tfile)
             if tdata.get("type") != "EXECUTABLE":
                 continue
+            target_name = tdata.get("name")
+            if not isinstance(target_name, str) or not target_name:
+                continue
             arts = tdata.get("artifacts", ())
             if not isinstance(arts, list):
                 continue
@@ -218,9 +232,32 @@ def _current_build_executables(out):
                 cand = Path(out) / rel
                 low = cand.name.lower()
                 bucket = artifacts.setdefault(low, [])
-                if cand not in bucket:
-                    bucket.append(cand)
+                item = (cand, target_name)
+                if item not in bucket:
+                    bucket.append(item)
     return artifacts, out_root
+
+
+def _load_target_parts(out, out_root, target_name):
+    """Read evaluated linked parts for target_name from <out>/.im-parts/targets.txt when present."""
+    parts_dir = Path(out) / ".im-parts"
+    if parts_dir.is_symlink():
+        raise SystemExit(f"error: {parts_dir}: parts record directory must not be a symlink")
+    parts_file = parts_dir / "targets.txt"
+    if not parts_file.exists() and not parts_file.is_symlink():
+        return ()
+    if parts_file.is_symlink():
+        raise SystemExit(f"error: {parts_file}: parts record must not be a symlink")
+    try:
+        resolved = parts_file.resolve(strict=True)
+    except OSError as err:
+        raise SystemExit(f"error: {parts_file}: cannot resolve parts record ({err})") from None
+    if not resolved.is_relative_to(out_root):
+        raise SystemExit(f"error: {parts_file}: parts record resolves outside output directory {out_root}")
+    try:
+        return check_imports.read_target_parts(resolved, target_name)
+    except ValueError as err:
+        raise SystemExit(f"error: {err}") from None
 
 
 def verify_app_manifest(program, out, sdk=SDK):
@@ -229,6 +266,7 @@ def verify_app_manifest(program, out, sdk=SDK):
     if not manifest_path.exists() and not manifest_path.is_symlink():
         return
     tiers_path = Path(sdk) / "abi" / "tiers.json"
+    parts_path = Path(sdk) / "parts.json"
     try:
         manifest = app_json.load_file(manifest_path, tiers_path=tiers_path)
     except app_json.AppJsonError as err:
@@ -245,10 +283,10 @@ def verify_app_manifest(program, out, sdk=SDK):
             errors.append(f"{name}: declared executable {entry} was not produced by the current build")
             continue
         if len(matches) > 1:
-            joined = ", ".join(str(p) for p in matches)
+            joined = ", ".join(str(p) for p, _ in matches)
             errors.append(f"{name}: declared executable {entry} is ambiguous across multiple build outputs ({joined})")
             continue
-        exe_path = matches[0]
+        exe_path, target_name = matches[0]
         try:
             resolved = exe_path.resolve(strict=True)
         except OSError as err:
@@ -265,9 +303,15 @@ def verify_app_manifest(program, out, sdk=SDK):
         if not stat.S_ISREG(st.st_mode):
             errors.append(f"{name}: declared executable {entry} is not a regular file")
             continue
+        linked_parts = _load_target_parts(out, out_root, target_name)
         try:
             data = resolved.read_bytes()
-            measured, reasons = check_imports.measure_tier(data, tiers_path=tiers_path)
+            measured, reasons = check_imports.measure_tier(
+                data,
+                tiers_path=tiers_path,
+                parts=linked_parts,
+                parts_path=parts_path,
+            )
         except (OSError, ValueError, struct.error) as err:
             errors.append(f"{name}: {entry}: cannot measure tier ({err})")
             continue
@@ -276,7 +320,13 @@ def verify_app_manifest(program, out, sdk=SDK):
             errors.append(f"{name}: {entry}: executable is not measurable ({detail})")
             continue
         if measured > declared:
-            offenders = check_imports.problems(data, declared, tiers_path=tiers_path)
+            offenders = check_imports.problems(
+                data,
+                declared,
+                tiers_path=tiers_path,
+                parts=linked_parts,
+                parts_path=parts_path,
+            )
             detail = "; ".join(offenders)
             errors.append(
                 f"{name}: {entry}: measured tier {measured} is above declared tier {declared} ({detail})"

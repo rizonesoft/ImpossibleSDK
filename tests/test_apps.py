@@ -1326,5 +1326,373 @@ class AppBuildTierMeasurement(unittest.TestCase):
             self.assertIn("measured tier 1 is above declared tier 0", any_res.stderr)
 
 
+class EffectiveTier(unittest.TestCase):
+    """D09 T02 §13: one effective_tier(imports, parts) calculation shared by check_imports.py and app_build.py."""
+
+    _TIER0_SRC = "#include <impossible/base.h>\nint im_main(void) { return 0; }\n"
+    _TIER1_SRC = AppBuildTierMeasurement._TIER1_SRC
+    _GPU_SRC = (
+        "#include <impossible/base.h>\n"
+        "#include <impossible/gpu.h>\n"
+        "int im_main(void) {\n"
+        "    im_gpu *g = 0;\n"
+        "    im_gpu_status st = im_gpu_open(&g);\n"
+        "    if (g) im_gpu_close(g);\n"
+        "    return st == IM_GPU_OK ? 0 : 0;\n"
+        "}\n"
+    )
+
+    def _run_app_build(self, app_dir, out_dir, *, any_sdk=True, sdk_root=ROOT):
+        cmd = [sys.executable, str(sdk_root / "tools/app_build.py"), str(app_dir), "--no-test", "--out", str(out_dir)]
+        if any_sdk:
+            cmd.append("--any-sdk")
+        rc, out_s, err_s = CxxProgramBuild._run_kill_tree(cmd, timeout=300)
+        return subprocess.CompletedProcess(cmd, rc, out_s, err_s)
+
+    def test_effective_tier_20_case_table_and_errors(self):
+        import tiers as tiers_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            custom_parts = Path(tmp, "parts.json")
+            custom_parts.write_text(
+                json.dumps({
+                    "windows_layer": [],
+                    "parts": [
+                        {"name": "p0", "folder": "parts/p0", "depends": ["base"], "tier": 0, "sources": []},
+                        {"name": "p1", "folder": "parts/p1", "depends": ["base"], "tier": 1, "sources": []},
+                        {"name": "p2", "folder": "parts/p2", "depends": ["p1"], "tier": 2, "sources": []},
+                        {"name": "p4", "folder": "parts/p4", "depends": ["base"], "tier": 4, "sources": []},
+                        {"name": "gpu", "folder": "parts/gpu", "depends": ["base"], "tier": 6, "sources": []},
+                        {"name": "wrap_gpu", "folder": "parts/wrap_gpu", "depends": ["gpu"], "sources": []},
+                        {"name": "plain", "folder": "parts/plain", "depends": ["base"], "sources": []},
+                    ],
+                }),
+                encoding="utf-8",
+            )
+            t0 = [("kernel32.dll", "ExitProcess")]
+            t0_dup = [("kernel32.dll", "LoadLibraryW"), ("kernel32.dll", "GetProcAddress")]
+            t1 = [("kernel32.dll", "ExitProcess"), ("user32.dll", "CreateWindowExW")]
+            t2 = [("kernel32.dll", "ExitProcess"), ("user32.dll", "CloseClipboard")]
+            t3 = [("kernel32.dll", "ExitProcess"), ("winmm.dll", "waveInAddBuffer")]
+            t4 = [("kernel32.dll", "ExitProcess"), ("ws2_32.dll", "WSACleanup")]
+
+            # 20 cases: imports lower, equal, and higher than parts' tiers, plus duplicates and transitive deps.
+            cases = [
+                ("empty-no-parts", [], (), 0),
+                ("t0-no-parts", t0, (), 0),
+                ("t0-dup-no-parts", t0_dup, (), 0),
+                ("t0-dup-with-gpu", t0_dup, ("gpu",), 6),
+                ("t0-lower-than-p1", t0, ("p1",), 1),
+                ("t0-lower-than-p2", t0, ("p2",), 2),
+                ("t0-lower-than-gpu", t0, ("gpu",), 6),
+                ("t0-transitive-gpu", t0, ("wrap_gpu",), 6),
+                ("t0-equal-p0", t0, ("p0",), 0),
+                ("t1-equal-p1", t1, ("p1",), 1),
+                ("t2-equal-p2", t2, ("p2",), 2),
+                ("t4-equal-p4", t4, ("p4",), 4),
+                ("t1-higher-than-p0", t1, ("p0",), 1),
+                ("t1-higher-than-plain", t1, ("plain",), 1),
+                ("t2-higher-than-p1", t2, ("p1",), 2),
+                ("t3-higher-than-p2", t3, ("p2",), 3),
+                ("t4-higher-than-p2", t4, ("p2",), 4),
+                ("t4-lower-than-gpu", t4, ("gpu",), 6),
+                ("int-0-lower-than-gpu", 0, ("gpu",), 6),
+                ("int-6-equal-gpu", 6, ("gpu",), 6),
+            ]
+            self.assertEqual(len(cases), 20)
+            for label, imports, parts, expected in cases:
+                with self.subTest(case=label):
+                    got = tiers_mod.effective_tier(imports, parts, parts_path=custom_parts)
+                    self.assertEqual(got, expected, f"{label}: got {got}, want {expected}")
+
+            # Resolved-only GPU entry point must NEVER pass as a static import.
+            with self.assertRaises(tiers_mod.UnknownImportsError):
+                tiers_mod.effective_tier([("d3d11.dll", "D3D11CreateDevice")], ("gpu",), parts_path=custom_parts)
+
+            # Unknown part and boolean import tier must fail closed with TiersError.
+            with self.assertRaises(tiers_mod.TiersError):
+                tiers_mod.effective_tier(t0, ("no-such-part",), parts_path=custom_parts)
+            with self.assertRaises(tiers_mod.TiersError):
+                tiers_mod.effective_tier(True, (), parts_path=custom_parts)
+
+            # Explicit "tier": null in parts.json must fail closed in tiers.load_parts.
+            null_parts = Path(tmp, "null-parts.json")
+            null_parts.write_text(
+                json.dumps({"parts": [{"name": "gpu", "depends": [], "tier": None}]}),
+                encoding="utf-8",
+            )
+            with self.assertRaises(tiers_mod.TiersError):
+                tiers_mod.load_parts(null_parts)
+
+    def test_effective_tier_end_to_end_reused_build_dir(self):
+        import shutil
+        import tiers as tiers_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            app_dir = Path(tmp, "EffApp")
+            sub_dir = app_dir / "child"
+            sub_dir.mkdir(parents=True)
+            (app_dir / "gpu.c").write_text(self._GPU_SRC, encoding="utf-8", newline="\n")
+            (app_dir / "cpu.c").write_text(self._TIER0_SRC, encoding="utf-8", newline="\n")
+            (app_dir / "win.c").write_text(self._TIER1_SRC, encoding="utf-8", newline="\n")
+            (app_dir / "helper.c").write_text("int helper_fn(void) { return 0; }\n", encoding="utf-8", newline="\n")
+            (app_dir / "plain.c").write_text("#include <impossible/base.h>\nint im_main(void) { return 0; }\n", encoding="utf-8", newline="\n")
+            (sub_dir / "child.c").write_text(self._TIER0_SRC, encoding="utf-8", newline="\n")
+            (sub_dir / "CMakeLists.txt").write_text(
+                "impossible_add_program(ChildGpu CONSOLE TIER 6 SOURCES child.c)\n",
+                encoding="utf-8", newline="\n",
+            )
+            out = Path(tmp, "out")
+
+            # 1) GPU target with CMake TIER 5 fails at build time in check_imports.py naming gpu and tier 6.
+            (app_dir / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(EffApp LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(GpuApp CONSOLE GPU TIER 5 SOURCES gpu.c)\n",
+                encoding="utf-8", newline="\n",
+            )
+            (app_dir / "app.json").write_text(
+                json.dumps({"name": "GpuApp", "label": "GPU App", "version": "0.1.0", "tier": 5, "opens": [], "needs": []}),
+                encoding="utf-8", newline="\n",
+            )
+            t5_fail = self._run_app_build(app_dir, out)
+            self.assertNotEqual(t5_fail.returncode, 0)
+            combined_t5 = t5_fail.stderr + t5_fail.stdout
+            self.assertIn("part 'gpu' requires tier 6, which is above tier 5", combined_t5)
+
+            # 2) Direct link without GPU keyword at TIER 5 also fails in check_imports.py.
+            (app_dir / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(EffApp LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(GpuApp CONSOLE TIER 5 SOURCES gpu.c)\n"
+                "target_link_libraries(GpuApp PRIVATE ImpossibleGpu)\n",
+                encoding="utf-8", newline="\n",
+            )
+            direct_t5_fail = self._run_app_build(app_dir, out)
+            self.assertNotEqual(direct_t5_fail.returncode, 0)
+            self.assertIn("part 'gpu' requires tier 6, which is above tier 5", direct_t5_fail.stderr + direct_t5_fail.stdout)
+
+            # 3) Multi-target build in the SAME out dir:
+            #    - GpuApp (GPU keyword, tier 6)
+            #    - CpuApp (CPU only, tier 0)
+            #    - WinApp (Tier 1 window imports, tier 1)
+            #    - DirectGpu (direct target_link_libraries without GPU keyword, tier 6)
+            #    - TransGpu (transitive via HelperLib -> $<$<CONFIG:Release>:ImpossibleGpu>, tier 6)
+            #    - ChildGpu (created in child/ subdir, parent adds ImpossibleGpu, tier 6)
+            #    - DebugOnlyGpu ($<$<CONFIG:Debug>:ImpossibleGpu> inactive in Release -> tier 0)
+            #    - PlainOrder (plain add_executable with order-only add_dependencies on ImpossibleGpu -> tier 0)
+            #    - PlainGpu (plain add_executable with real target_link_libraries ImpossibleGpu -> tier 6)
+            (app_dir / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(EffApp LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "add_library(HelperLib STATIC helper.c)\n"
+                'target_link_libraries(HelperLib PRIVATE "$<$<CONFIG:Release>:ImpossibleGpu>")\n'
+                "impossible_add_program(GpuApp CONSOLE GPU TIER 6 SOURCES gpu.c)\n"
+                "impossible_add_program(CpuApp CONSOLE TIER 0 SOURCES cpu.c)\n"
+                "impossible_add_program(WinApp WINDOW TIER 1 SOURCES win.c)\n"
+                "impossible_add_program(DirectGpu CONSOLE TIER 6 SOURCES gpu.c)\n"
+                "target_link_libraries(DirectGpu PRIVATE ImpossibleGpu)\n"
+                "impossible_add_program(TransGpu CONSOLE TIER 6 SOURCES cpu.c)\n"
+                "target_link_libraries(TransGpu PRIVATE HelperLib)\n"
+                "add_subdirectory(child)\n"
+                "target_link_libraries(ChildGpu PRIVATE ImpossibleGpu)\n"
+                "impossible_add_program(DebugOnlyGpu CONSOLE TIER 0 SOURCES cpu.c)\n"
+                'target_link_libraries(DebugOnlyGpu PRIVATE "$<$<CONFIG:Debug>:ImpossibleGpu>")\n'
+                "add_executable(PlainOrder plain.c)\n"
+                "target_link_libraries(PlainOrder PRIVATE ImpossibleSDK)\n"
+                "target_link_options(PlainOrder PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console -Wl,--gc-sections)\n"
+                "add_dependencies(PlainOrder ImpossibleGpu)\n"
+                "add_executable(PlainGpu plain.c)\n"
+                "target_link_libraries(PlainGpu PRIVATE ImpossibleGpu)\n"
+                "target_link_options(PlainGpu PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console -Wl,--gc-sections)\n",
+                encoding="utf-8", newline="\n",
+            )
+            full_manifest = {
+                "name": "EffApp",
+                "label": "Effective Tier App",
+                "version": "0.1.0",
+                "opens": [],
+                "needs": [],
+                "programs": [
+                    {"name": "GpuApp", "entry": "GpuApp.exe", "tier": 6},
+                    {"name": "CpuApp", "entry": "CpuApp.exe", "tier": 0},
+                    {"name": "WinApp", "entry": "WinApp.exe", "tier": 1},
+                    {"name": "DirectGpu", "entry": "DirectGpu.exe", "tier": 6},
+                    {"name": "TransGpu", "entry": "TransGpu.exe", "tier": 6},
+                    {"name": "ChildGpu", "entry": "ChildGpu.exe", "tier": 6},
+                    {"name": "DebugOnlyGpu", "entry": "DebugOnlyGpu.exe", "tier": 0},
+                    {"name": "PlainOrder", "entry": "PlainOrder.exe", "tier": 0},
+                    {"name": "PlainGpu", "entry": "PlainGpu.exe", "tier": 6},
+                ],
+            }
+            (app_dir / "app.json").write_text(json.dumps(full_manifest), encoding="utf-8", newline="\n")
+            ok_all = self._run_app_build(app_dir, out)
+            self.assertEqual(ok_all.returncode, 0, ok_all.stderr + ok_all.stdout)
+
+            # Packaging tier-5 mismatch on GpuApp names measured tier 6 and gpu.
+            bad_m = json.loads(json.dumps(full_manifest))
+            bad_m["programs"][0]["tier"] = 5
+            (app_dir / "app.json").write_text(json.dumps(bad_m), encoding="utf-8", newline="\n")
+            with self.assertRaises(SystemExit) as ctx:
+                app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
+            self.assertIn("GpuApp: GpuApp.exe: measured tier 6 is above declared tier 5", str(ctx.exception))
+            self.assertIn("part 'gpu' requires tier 6, which is above tier 5", str(ctx.exception))
+            (app_dir / "app.json").write_text(json.dumps(full_manifest), encoding="utf-8", newline="\n")
+
+            # Same PE bytes: 0 with no parts, 6 with gpu (and single tiers.load call!).
+            gpu_bytes = (out / "GpuApp.exe").read_bytes()
+            orig_load = tiers_mod.load
+            calls = []
+
+            def counted_load(path=tiers_mod.DEFAULT_PATH):
+                calls.append(path)
+                return orig_load(path)
+
+            tiers_mod.load = counted_load
+            try:
+                self.assertEqual(check_imports.measure_tier(gpu_bytes, parts=()), (0, []))
+                self.assertEqual(len(calls), 1)
+                calls.clear()
+                self.assertEqual(check_imports.measure_tier(gpu_bytes, parts=("gpu",)), (6, []))
+                self.assertEqual(len(calls), 1)
+            finally:
+                tiers_mod.load = orig_load
+
+            # Mixed violations: Tier-1 WinApp checked at tier 0 with part gpu reports BOTH import and part.
+            win_bytes = (out / "WinApp.exe").read_bytes()
+            mixed = check_imports.problems(win_bytes, 0, parts=("gpu",))
+            self.assertTrue(any("user32.dll:" in m and "is not in tier 0" in m for m in mixed), mixed)
+            self.assertTrue(any("part 'gpu' requires tier 6, which is above tier 0" in m for m in mixed), mixed)
+
+            # Mutation check: BOTH check_imports.problems and app_build.verify_app_manifest consume tiers.effective_tier.
+            orig_eff = tiers_mod.effective_tier
+            eff_calls = []
+
+            def spy_eff(imports, parts=(), **kw):
+                eff_calls.append((tuple(parts),))
+                return orig_eff(imports, parts, **kw)
+
+            tiers_mod.effective_tier = spy_eff
+            try:
+                app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
+                self.assertGreaterEqual(len(eff_calls), 9)
+            finally:
+                tiers_mod.effective_tier = orig_eff
+
+            # If effective_tier is bypassed/stubbed to return 0, verify_app_manifest FAILS on tier-6 GpuApp,
+            # and if stubbed to return 6, check_imports.problems FAILS on tier-0 CpuApp!
+            cpu_bytes = (out / "CpuApp.exe").read_bytes()
+            tiers_mod.effective_tier = lambda imports, parts=(), **kw: 0
+            try:
+                with self.assertRaisesRegex(SystemExit, "measured tier 0 is below declared tier 6"):
+                    app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
+            finally:
+                tiers_mod.effective_tier = orig_eff
+
+            tiers_mod.effective_tier = lambda imports, parts=(), **kw: 6
+            try:
+                forced = check_imports.problems(cpu_bytes, 0)
+                self.assertTrue(any("effective tier 6 is above tier 0" in m for m in forced), forced)
+            finally:
+                tiers_mod.effective_tier = orig_eff
+
+            # Truncated/malformed .im-parts/targets.txt fails closed cleanly.
+            targets_txt = out / ".im-parts/targets.txt"
+            orig_txt = targets_txt.read_text(encoding="utf-8")
+            targets_txt.write_text("malformed line without equals\n", encoding="utf-8")
+            try:
+                with self.assertRaisesRegex(SystemExit, "malformed target parts entry"):
+                    app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
+            finally:
+                targets_txt.write_text(orig_txt, encoding="utf-8")
+
+            # 4) Remove GPU from GpuApp AND convert CpuApp from impossible_add_program to plain add_executable linking GPU
+            #    in the SAME out dir -> verifies zero stale part attribution and helper-to-plain transition!
+            (app_dir / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(EffApp LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(GpuApp CONSOLE TIER 0 SOURCES cpu.c)\n"
+                "add_executable(CpuApp plain.c)\n"
+                "target_link_libraries(CpuApp PRIVATE ImpossibleGpu)\n"
+                "target_link_options(CpuApp PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console -Wl,--gc-sections)\n",
+                encoding="utf-8", newline="\n",
+            )
+            swapped_manifest = {
+                "name": "EffApp",
+                "label": "Effective Tier App",
+                "version": "0.1.0",
+                "opens": [],
+                "needs": [],
+                "programs": [
+                    {"name": "GpuApp", "entry": "GpuApp.exe", "tier": 0},
+                    {"name": "CpuApp", "entry": "CpuApp.exe", "tier": 6},
+                ],
+            }
+            (app_dir / "app.json").write_text(json.dumps(swapped_manifest), encoding="utf-8", newline="\n")
+            swapped_ok = self._run_app_build(app_dir, out)
+            self.assertEqual(swapped_ok.returncode, 0, swapped_ok.stderr + swapped_ok.stdout)
+
+            # 5) Disposable SDK copy: raise bundled 'png' tier to 3 and 'cxx' tier to 4 (direct ImpossibleCxxLibc link),
+            #    verify both check_imports and app_build follow the raised tier and then the removed tier.
+            sdk_copy = Path(tmp, "sdk_copy")
+            skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
+            for folder in ("tools", "cmake", "abi", "include", "src", "ui", "parts", "licenses"):
+                shutil.copytree(ROOT / folder, sdk_copy / folder, ignore=skip, dirs_exist_ok=True)
+            for rel in ("toolchain.json", "parts.json"):
+                shutil.copy2(ROOT / rel, sdk_copy / rel)
+            p_path = sdk_copy / "parts.json"
+            p_doc = json.loads(p_path.read_text(encoding="utf-8"))
+            for part in p_doc["parts"]:
+                if part["name"] == "png":
+                    part["tier"] = 3
+                elif part["name"] == "cxx":
+                    part["tier"] = 4
+            p_path.write_text(json.dumps(p_doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+            mut_app = Path(tmp, "MutPartsApp")
+            mut_app.mkdir()
+            (mut_app / "main.c").write_text(self._TIER0_SRC, encoding="utf-8", newline="\n")
+            (mut_app / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 4.0)\n"
+                "project(MutPartsApp LANGUAGES C)\n"
+                'include("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                "impossible_add_program(PngUser CONSOLE TIER 3 SOURCES main.c)\n"
+                "add_executable(CxxLibcUser main.c)\n"
+                "target_link_libraries(CxxLibcUser PRIVATE ImpossibleCxxLibc ImpossibleSDK)\n"
+                "target_link_options(CxxLibcUser PRIVATE -nostdlib -Wl,--entry=impossible_start -Wl,--subsystem,console -Wl,--gc-sections)\n",
+                encoding="utf-8", newline="\n",
+            )
+            mut_manifest = {
+                "name": "MutPartsApp",
+                "label": "Mut Parts App",
+                "version": "0.1.0",
+                "opens": [],
+                "needs": [],
+                "programs": [
+                    {"name": "PngUser", "entry": "PngUser.exe", "tier": 3},
+                    {"name": "CxxLibcUser", "entry": "CxxLibcUser.exe", "tier": 4},
+                ],
+            }
+            (mut_app / "app.json").write_text(json.dumps(mut_manifest), encoding="utf-8", newline="\n")
+            mut_out = Path(tmp, "mut_out")
+            raised_ok = self._run_app_build(mut_app, mut_out, sdk_root=sdk_copy)
+            self.assertEqual(raised_ok.returncode, 0, raised_ok.stderr + raised_ok.stdout)
+
+            # Remove raised tiers from sdk_copy/parts.json and rebuild in the same mut_out -> both drop back to tier 0!
+            for part in p_doc["parts"]:
+                if part["name"] in ("png", "cxx"):
+                    part.pop("tier", None)
+            p_path.write_text(json.dumps(p_doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+            mut_manifest["programs"][0]["tier"] = 0
+            mut_manifest["programs"][1]["tier"] = 0
+            (mut_app / "app.json").write_text(json.dumps(mut_manifest), encoding="utf-8", newline="\n")
+            lowered_ok = self._run_app_build(mut_app, mut_out, sdk_root=sdk_copy)
+            self.assertEqual(lowered_ok.returncode, 0, lowered_ok.stderr + lowered_ok.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
