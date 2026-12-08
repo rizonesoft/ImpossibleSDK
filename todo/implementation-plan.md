@@ -231,7 +231,7 @@ Sections: 12 | Checklist items: 70
 | Status | Reference   | Deliverable                          | Needs                         | Items |
 | ------ | ----------- | ------------------------------------ | ----------------------------- | ----- |
 | [ ]    | D08 T01 §1  | Parts for drawing, text and controls | none                          | 5     |
-| [ ]    | D08 T01 §2  | The `app.json` format                | none                          | 7     |
+| [x]    | D08 T01 §2  | The `app.json` format                | none                          | 7     |
 | [ ]    | D08 T01 §3  | Package builder                      | windows-host                  | 6     |
 | [ ]    | D08 T01 §4  | Installer                            | windows-host, display-session | 9     |
 | [ ]    | D08 T01 §5  | File types                           | windows-host, display-session | 5     |
@@ -309,6 +309,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 44/247 verified sections, 32 ready to run now.
+Progress: 45/247 verified sections, 33 ready to run now.
 
 Checklist: 248/1862 items completed (includes Commit items).

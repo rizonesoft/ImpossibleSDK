@@ -34,7 +34,7 @@ title: "TODO-01 -- Parts, Packaging and Release"
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Parts for drawing, text and controls | D02 T01 §1, D05 T02 §22, D06 T01 §1 | [ ] |
-| 2 | §2 | The `app.json` format | -- | [ ] |
+| 2 | §2 | The `app.json` format | -- | [x] |
 | 3 | §3 | Package builder | §2, D06 T01 §2 | [ ] |
 | 4 | §4 | Installer | §3, D06 T01 §2 | [ ] |
 | 5 | §5 | File types | §4, D07 T01 §15 | [ ] |
@@ -92,6 +92,9 @@ One checked format for what every program says about itself.
 - [x] Commit: `tools: the app.json format`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-08 | §2 | 732545eed894a15e095ac886b23d4bca5414feba
+> **Review:** `docs/reviews/d08-t01-s2.json`
 
 ## 3. Package builder
 
