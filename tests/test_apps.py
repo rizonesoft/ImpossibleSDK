@@ -1438,6 +1438,12 @@ class EffectiveTier(unittest.TestCase):
                     bad_sdk,
                 )
 
+            # Legacy # im-parts-v1 record without # verified: metadata line must fail closed.
+            legacy_parts = Path(tmp, "legacy-targets.txt")
+            legacy_parts.write_text("# im-parts-v1\nFilePathGpu=\n# end\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing # verified: metadata line"):
+                check_imports.read_target_parts_info(legacy_parts, "FilePathGpu")
+
     def test_effective_tier_end_to_end_reused_build_dir(self):
         import shutil
         import tiers as tiers_mod

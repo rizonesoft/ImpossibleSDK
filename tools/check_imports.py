@@ -177,15 +177,13 @@ def read_target_parts_info(parts_file, target_name):
     if not normalized.endswith("\n"):
         raise ValueError(f"{p}: truncated target parts record (missing trailing newline)")
     lines = normalized.split("\n")[:-1]
-    if len(lines) < 2 or lines[0] != "# im-parts-v1" or lines[-1] != "# end":
+    if len(lines) < 3 or lines[0] != "# im-parts-v1" or lines[-1] != "# end":
         raise ValueError(f"{p}: incomplete or malformed target parts record (missing header/end sentinel)")
-    verified_targets = set()
-    body_start = 1
-    if len(lines) >= 3 and lines[1].startswith("# verified:"):
-        verified_targets = {item for item in lines[1][len("# verified:"):].split(";") if item}
-        body_start = 2
+    if not lines[1].startswith("# verified:"):
+        raise ValueError(f"{p}: missing # verified: metadata line; rerun CMake to regenerate target parts record")
+    verified_targets = {item for item in lines[1][len("# verified:"):].split(";") if item}
     found = None
-    for lineno, raw in enumerate(lines[body_start:-1], body_start + 1):
+    for lineno, raw in enumerate(lines[2:-1], 3):
         if not raw.strip():
             continue
         if "=" not in raw:
