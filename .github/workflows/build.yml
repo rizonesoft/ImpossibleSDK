@@ -179,6 +179,36 @@ jobs:
           EOF
       - name: Build SDK binaries
         run: python tools/build.py --no-test
+      - name: Install pinned open-source Inter font for live font checkpoint
+        shell: pwsh
+        run: |
+          $url = "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip"
+          $want = "9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e"
+          $zip = Join-Path $env:RUNNER_TEMP "Inter-4.1.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLowerInvariant()
+          if ($got -ne $want) { throw "Inter-4.1.zip sha256 mismatch: $got != $want" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+              $entry = $archive.GetEntry("extras/ttf/Inter-Regular.ttf")
+              if ($null -eq $entry) { throw "missing extras/ttf/Inter-Regular.ttf in archive" }
+              $dst = Join-Path $env:WINDIR "Fonts\Inter-Regular.ttf"
+              [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $dst, $true)
+          } finally {
+              $archive.Dispose()
+              Remove-Item -Force -ErrorAction SilentlyContinue $zip
+          }
+          New-ItemProperty -Path "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts" -Name "Inter Regular (TrueType)" -Value "Inter-Regular.ttf" -PropertyType String -Force | Out-Null
+          Add-Type -TypeDefinition @"
+          using System.Runtime.InteropServices;
+          public static class WinFont {
+              [DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+              public static extern int AddFontResourceW(string lpFileName);
+          }
+          "@
+          $added = [WinFont]::AddFontResourceW((Join-Path $env:WINDIR "Fonts\Inter-Regular.ttf"))
+          Write-Host "AddFontResourceW(Inter-Regular.ttf) => $added"
       - name: Enable client-area animations for WinUI VisualTransition tests
         shell: pwsh
         run: |
