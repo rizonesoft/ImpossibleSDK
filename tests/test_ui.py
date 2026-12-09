@@ -4830,18 +4830,27 @@ class Drawing(unittest.TestCase):
                         self.assertIsNotNone(sdk_ink, f"{fpath} cp={cp} non-empty glyph drew no ink")
                         # Compare actual rasterised pixel ink box (baseline-relative y-down) against
                         # GlyphTypeface outline bounds scaled to size_px using floor/ceil pixel enclosure.
+                        # Every edge >= 0.05 px from an integer must match with 0-pixel tolerance (catching any
+                        # single-glyph 1-pixel displacement); only subpixel overhangs < 0.05 px may round to 0/255.
                         import math
+                        raw_ink = (
+                            dw_box_em[0] * size_px,
+                            -dw_box_em[3] * size_px,
+                            dw_box_em[2] * size_px,
+                            -dw_box_em[1] * size_px,
+                        )
                         dw_ink = (
-                            math.floor(dw_box_em[0] * size_px),
-                            math.floor(-dw_box_em[3] * size_px),
-                            math.ceil(dw_box_em[2] * size_px),
-                            math.ceil(-dw_box_em[1] * size_px),
+                            math.floor(raw_ink[0]),
+                            math.floor(raw_ink[1]),
+                            math.ceil(raw_ink[2]),
+                            math.ceil(raw_ink[3]),
                         )
                         for i in range(4):
+                            tol = 1 if abs(raw_ink[i] - round(raw_ink[i])) < 0.05 else 0
                             self.assertLessEqual(
                                 abs(sdk_ink[i] - dw_ink[i]),
-                                1,
-                                f"{fpath} size={size_px} cp={cp} ink[{i}] sdk={sdk_ink} dw={dw_ink}",
+                                tol,
+                                f"{fpath} size={size_px} cp={cp} ink[{i}] sdk={sdk_ink} dw={dw_ink} raw={raw_ink[i]:.4f}",
                             )
                         inked_dx_sum += ((sdk_ink[0] - dw_ink[0]) + (sdk_ink[2] - dw_ink[2])) * 0.5
                         inked_dy_sum += ((sdk_ink[1] - dw_ink[1]) + (sdk_ink[3] - dw_ink[3])) * 0.5

@@ -55,15 +55,22 @@ class LiveTestBinaryLookup(unittest.TestCase):
             )
 
     def test_normalize_case_spec_accepts_dump_text_lines(self):
-        sys.path.insert(0, str(ROOT / "reference"))
-        import run as ref_run
+        ref_dir = str(ROOT / "reference")
+        added = ref_dir not in sys.path
+        if added:
+            sys.path.insert(0, ref_dir)
+        try:
+            import run as ref_run
 
-        norm = ref_run.normalize_case_spec({
-            "id": "tb-wrap-220-left",
-            "control": "TextBlock",
-            "dump_text_lines": True,
-        })
-        self.assertTrue(norm["dump_text_lines"])
+            norm = ref_run.normalize_case_spec({
+                "id": "tb-wrap-220-left",
+                "control": "TextBlock",
+                "dump_text_lines": True,
+            })
+            self.assertTrue(norm["dump_text_lines"])
+        finally:
+            if added and ref_dir in sys.path:
+                sys.path.remove(ref_dir)
 
 
 @unittest.skipUnless(
