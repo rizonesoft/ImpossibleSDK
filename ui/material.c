@@ -53,6 +53,8 @@ void im_material_resolve(im_material_kind kind, const im_node *node, const im_pa
     out->radii = (im_radii){0, 0, 0, 0};
     out->kind = kind;
     out->forced_fallback = false;
+    out->has_nonrect_clip = false;
+    out->opacity = 255u;
     if (kind == IM_MATERIAL_NONE) {
         out->fallback_argb = 0u;
         out->tint_argb = 0u;
@@ -154,11 +156,18 @@ bool im_material_draw(im_surface *surface, im_material_list *list, im_rect bound
     reg.clip_right = surface->width;
     reg.clip_bottom = surface->height;
     reg.opacity = 255u;
+    reg.has_nonrect_clip = false;
     if (surface->layers) {
         im_layer_draw_bounds(surface->layers, &reg.clip_left, &reg.clip_top, &reg.clip_right, &reg.clip_bottom);
         const im_layer_ctx *lc = surface->layers;
         uint32_t op = 255u;
-        for (uint32_t i = 0; i < lc->frame_count; i++) op = (op * lc->frames[i].opacity + 127u) / 255u;
+        for (uint32_t i = 0; i < lc->frame_count; i++) {
+            op = (op * lc->frames[i].opacity + 127u) / 255u;
+            if (lc->frames[i].has_clip) reg.has_nonrect_clip = true;
+        }
+        for (uint32_t i = 0; i < lc->clips.count; i++) {
+            if (lc->clips.entries[i].is_rounded) reg.has_nonrect_clip = true;
+        }
         reg.opacity = (uint8_t)op;
     }
 
@@ -170,11 +179,14 @@ bool im_material_draw(im_surface *surface, im_material_list *list, im_rect bound
         return true;
     }
     if (!reg.uses_fallback && im_material_is_window_backdrop(kind)) {
-        /* Only punch through the root framebuffer when unlayered and fully opaque; inside an offscreen layer
-           or partial-opacity group, do not bypass the layer compositor to erase destination pixels. */
-        if (!surface->layers || (surface->layers->frame_count == 0u && reg.opacity == 255u)) {
+        /* Only punch through the root framebuffer when unlayered, fully opaque, and free of rounded clips;
+           inside a rounded clip, offscreen layer, or partial-opacity group, paint through the clipped
+           layer path so pixels outside the clip or behind a fading layer are never erased. */
+        if (!surface->layers || (surface->layers->frame_count == 0u && reg.opacity == 255u && !reg.has_nonrect_clip)) {
             clear_region(surface, device, bounds, radii);
+            return true;
         }
+        im_fill_argb(surface, bounds, radii, reg.fallback_argb);
         return true;
     }
     uint32_t paint_col = reg.uses_fallback ? reg.fallback_argb : reg.tint_argb;

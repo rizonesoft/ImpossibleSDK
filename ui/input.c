@@ -905,12 +905,16 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
     }
 
     case IM_INPUT_TEXT: {
+        bool ev_turkic = (ev->mods & IM_INPUT_MOD_TURKIC) != 0u;
         if (r->focus && (ev->mods & IM_INPUT_MOD_ALT) && !(ev->mods & IM_INPUT_MOD_CTRL)) {
             r->alt_chord_consumed = true;
             im_node *orig_slot[1] = { r->focus->focused };
             im_input_dispatch_frame fguard = { r->focus->focused, orig_slot, 1u, r->active_dispatch };
             r->active_dispatch = &fguard;
+            bool prev_turkic = r->focus->turkic_casefold;
+            if (ev_turkic) r->focus->turkic_casefold = true;
             im_node *act = im_focus_activate_access_key_cp(r->focus, ev->codepoint);
+            r->focus->turkic_casefold = prev_turkic;
             r->active_dispatch = fguard.prev;
             res.original_target = orig_slot[0];
             if (act) {
@@ -922,7 +926,10 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
             return res;
         }
         if (r->focus && r->focus->access_key_mode) {
+            bool prev_turkic = r->focus->turkic_casefold;
+            if (ev_turkic) r->focus->turkic_casefold = true;
             im_node *act = im_focus_feed_access_key(r->focus, ev->codepoint);
+            r->focus->turkic_casefold = prev_turkic;
             res.target = act;
             res.outcome = IM_INPUT_OUTCOME_ACCESS_KEY;
             res.handled = true;

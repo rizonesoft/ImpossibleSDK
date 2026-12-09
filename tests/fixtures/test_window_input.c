@@ -43,9 +43,12 @@ typedef struct win_test_ctx {
     im_node *btn;
     im_node *btn_a;
     im_node *btn_ru;
+    im_node *btn_tr_i;
+    im_node *btn_tr_idot;
     bool posted;
     bool ru_activated;
     bool a_falsely_activated;
+    bool tr_auto_activated;
     int wheel_v;
     int wheel_h;
     int cancel_count;
@@ -171,6 +174,25 @@ static void on_paint(im_window *window, im_canvas *canvas) {
     if (im_focus_current(&c->fm) == c->btn_ru) c->ru_activated = true;
     proc(hwnd, WM_SYSKEYUP, (WPARAM)VK_MENU, 0);
 
+    /* 6b. R3-2: Turkish thread UI language automatically activates 'İ' over earlier 'I' without manual opt-in. */
+    {
+        typedef LANGID (WINAPI *set_thread_ui_lang_fn)(LANGID);
+        typedef LANGID (WINAPI *get_thread_ui_lang_fn)(void);
+        HMODULE k32 = GetModuleHandleW(L"kernel32.dll");
+        set_thread_ui_lang_fn set_lang = k32 ? (set_thread_ui_lang_fn)(void *)GetProcAddress(k32, "SetThreadUILanguage") : NULL;
+        get_thread_ui_lang_fn get_lang = k32 ? (get_thread_ui_lang_fn)(void *)GetProcAddress(k32, "GetThreadUILanguage") : NULL;
+        if (set_lang && get_lang) {
+            LANGID prev = get_lang();
+            if (set_lang(0x041Fu) == 0x041Fu) {
+                proc(hwnd, WM_SYSKEYDOWN, (WPARAM)'I', (LPARAM)(1L << 29));
+                proc(hwnd, WM_SYSCHAR, (WPARAM)'i', (LPARAM)(1L << 29));
+                if (im_focus_current(&c->fm) == c->btn_tr_idot) c->tr_auto_activated = true;
+                proc(hwnd, WM_SYSKEYUP, (WPARAM)VK_MENU, 0);
+            }
+            (void)set_lang(prev);
+        }
+    }
+
     /* 7. WM_DPICHANGED updates DPI to 144 (1.5x), then click at scaled device pixel (180, 60) -> logical (120, 40) inside btn [20..140, 20..60]! */
     proc(hwnd, WM_DPICHANGED, MAKEWPARAM(144, 144), (LPARAM)&g_dpi_rect);
     proc(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(180, 60));
@@ -211,6 +233,14 @@ int im_main(void) {
     ctx.btn_ru->absolute_rect = (im_rect){ 90 * IM_ONE, 70 * IM_ONE, 150 * IM_ONE, 100 * IM_ONE };
     im_node_set_access_key(ctx.btn_ru, "\xD0\xA4"); /* Russian 'Ф' U+0424 */
     im_tree_append_child(&ctx.tree, root, ctx.btn_ru);
+    ctx.btn_tr_i = im_tree_create_node(&ctx.tree, IM_ELEM_BUTTON, "btn_tr_i");
+    ctx.btn_tr_i->absolute_rect = (im_rect){ 20 * IM_ONE, 110 * IM_ONE, 60 * IM_ONE, 140 * IM_ONE };
+    im_node_set_access_key(ctx.btn_tr_i, "I");
+    im_tree_append_child(&ctx.tree, root, ctx.btn_tr_i);
+    ctx.btn_tr_idot = im_tree_create_node(&ctx.tree, IM_ELEM_BUTTON, "btn_tr_idot");
+    ctx.btn_tr_idot->absolute_rect = (im_rect){ 70 * IM_ONE, 110 * IM_ONE, 110 * IM_ONE, 140 * IM_ONE };
+    im_node_set_access_key(ctx.btn_tr_idot, "\xC4\xB0"); /* Turkish 'İ' U+0130 */
+    im_tree_append_child(&ctx.tree, root, ctx.btn_tr_idot);
     im_focus_init(&ctx.fm, &ctx.tree);
     im_input_router_init(&ctx.router, &ctx.tree, &ctx.fm, IM_ONE);
     im_input_router_set_handler(&ctx.router, on_routed, &ctx);
@@ -232,9 +262,10 @@ int im_main(void) {
                ctx.text_cps[1] == 0x1F600u &&
                ctx.text_cps[2] == 'A' &&
                ctx.text_cps[3] == 0x1F601u) &&
-              (ctx.access_hits == 2) &&
+              (ctx.access_hits == 3) &&
               ctx.ru_activated &&
               !ctx.a_falsely_activated &&
+              ctx.tr_auto_activated &&
               (ctx.dpi_events == 1 && ctx.last_dpi == 144 && ctx.router.scale == (IM_ONE + IM_ONE / 2));
 
     im_input_router_destroy(&ctx.router);

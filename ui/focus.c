@@ -128,15 +128,14 @@ static size_t utf8_encode_cp(uint32_t cp, char out[4]) {
 }
 
 /* Case-insensitive key for one scalar: Unicode 16 simple case folding (CaseFolding.txt statuses C and S) for general
-   locales, or Turkic case folding (IM_CASEFOLD_TURKIC: I -> ı U+0131, İ -> i U+0069) when turkic is true. */
+   locales, plus Turkic I/ı and İ/i rules when turkic is true so non-Turkic simple pairs (e.g. ẞ/ß) still match. */
 static uint32_t cp_fold(uint32_t cp, bool turkic) {
     if (turkic) {
-        uint32_t out = cp;
-        size_t n = 0;
-        if (im_unicode_casefold(IM_CASEFOLD_TURKIC, &cp, 1u, &out, 1u, &n) != IM_UNICODE_OK || n != 1u) return cp;
-        return out;
+        if (cp == 'I') return 0x0131u;
+        if (cp == 0x0130u) return 'i';
+    } else if (cp == 0x0130u) {
+        return 'i';
     }
-    if (cp == 0x0130u) return 'i';
     uint32_t out = cp;
     size_t n = 0;
     if (im_unicode_casefold(IM_CASEFOLD_SIMPLE, &cp, 1u, &out, 1u, &n) != IM_UNICODE_OK || n != 1u) return cp;
@@ -213,6 +212,7 @@ bool im_focus_init(im_focus_manager *fm, im_tree *tree) {
     fm->xy_history_rect = (im_rect){ 0, 0, 0, 0 };
     fm->xy_last_dir = IM_FOCUS_DIR_NONE;
     fm->access_key_mode = false;
+    fm->turkic_casefold = false;
     for (size_t i = 0; i < sizeof(fm->access_key_buf); i++) fm->access_key_buf[i] = '\0';
     fm->access_key_len = 0;
     fm->on_focus_changed = NULL;

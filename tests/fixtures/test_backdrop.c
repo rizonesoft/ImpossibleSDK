@@ -21,10 +21,10 @@ typedef struct backdrop_test {
     DWORD attr[2];       /* DWMWA_SYSTEMBACKDROP_TYPE in each phase */
     bool active[2];      /* window->backdrop_active in each phase */
     im_palette pal;      /* system palette read from host */
-    uint32_t want_fb;    /* resolved theme fallback RGB */
-    bool host_pref_ok;   /* im_host_transparency_enabled + im_host_system_palette succeeded */
-    bool refusal_ok;     /* invalid backdrop request refused without corrupting active state */
-    bool clip_skip_ok;   /* clipped/zero-opacity Mica Alt does not replace full-client Mica */
+    uint32_t want_fb;    /* independent WinUI 3 Dark Mica fallback RGB (0x202020) */
+    bool host_pref_ok;   /* im_host_transparency_enabled + im_host_system_palette + Contrast fallback verified */
+    bool refusal_ok;     /* real DwmSetWindowAttribute refusal path verified */
+    bool clip_skip_ok;   /* clipped, rounded-clipped, zero-opacity, and partial-opacity Mica Alt do not override Mica */
     bool unsupported;
 } backdrop_test;
 
@@ -96,9 +96,35 @@ static void CALLBACK on_timer(HWND hwnd, UINT msg, UINT_PTR id, DWORD now) {
         return;
     }
     if (p == 0) {
-        /* Verify forced refusal preserves backdrop_active, and clipped/zero-opacity Mica Alt does not override Mica. */
-        g_test.refusal_ok = !im_window_set_backdrop(window, (im_backdrop_kind)99) && window->backdrop_active;
-        im_material_region regs[3];
+        /* R2-3: exercise the real native DwmSetWindowAttribute refusal path using a destroyed HWND
+           (non-NULL handle that passes enum/state checks and makes DwmSetWindowAttribute return E_HANDLE),
+           plus verify invalid enum leaves active state untouched. */
+        bool real_dwm_refusal = false;
+        HWND bad_hwnd = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
+        if (bad_hwnd) {
+            DestroyWindow(bad_hwnd);
+            im_window_state ref_st = {0};
+            ref_st.native = bad_hwnd;
+            im_window ref_win = {0};
+            ref_win.state = &ref_st;
+            im_host ref_host;
+            im_win_host_init(&ref_host, &ref_win);
+            im_material_region ref_reg;
+            im_palette rpal = {.theme = IM_DARK};
+            im_material_resolve(IM_MATERIAL_MICA, NULL, &rpal, true, true, &ref_reg);
+            ref_reg.bounds = ref_reg.device_bounds = (im_rect){0, 0, 100 * IM_ONE, 100 * IM_ONE};
+            ref_reg.clip_left = 0; ref_reg.clip_top = 0; ref_reg.clip_right = 100; ref_reg.clip_bottom = 100;
+            ref_reg.opacity = 255u;
+            im_material_list ref_frame = {.items = &ref_reg, .count = 1u, .cap = 1u};
+            bool set_failed = !im_window_set_backdrop(&ref_win, IM_BACKDROP_MICA);
+            im_host_result pres = im_host_present_materials(&ref_host, &ref_frame);
+            real_dwm_refusal = set_failed && (pres == IM_HOST_UNSUPPORTED) && !ref_win.backdrop_active;
+        }
+        g_test.refusal_ok = real_dwm_refusal &&
+                            !im_window_set_backdrop(window, (im_backdrop_kind)99) && window->backdrop_active;
+
+        /* R2-1 & R2-2: clipped, rounded-clipped, zero-opacity, and partial-opacity (1/255) Mica Alt never replace Mica. */
+        im_material_region regs[5];
         im_palette pal = {.theme = IM_DARK};
         im_material_resolve(IM_MATERIAL_MICA, NULL, &pal, true, true, &regs[0]);
         regs[0].bounds = regs[0].device_bounds = (im_rect){0, 0, client.right * IM_ONE, client.bottom * IM_ONE};
@@ -112,7 +138,16 @@ static void CALLBACK on_timer(HWND hwnd, UINT msg, UINT_PTR id, DWORD now) {
         regs[2].bounds = regs[2].device_bounds = regs[0].device_bounds;
         regs[2].clip_left = 0; regs[2].clip_top = 0; regs[2].clip_right = client.right; regs[2].clip_bottom = client.bottom;
         regs[2].opacity = 0u;
-        im_material_list frame = {.items = regs, .count = 3u, .cap = 3u};
+        im_material_resolve(IM_MATERIAL_MICA_ALT, NULL, &pal, true, true, &regs[3]);
+        regs[3].bounds = regs[3].device_bounds = regs[0].device_bounds;
+        regs[3].clip_left = 0; regs[3].clip_top = 0; regs[3].clip_right = client.right; regs[3].clip_bottom = client.bottom;
+        regs[3].opacity = 1u;
+        im_material_resolve(IM_MATERIAL_MICA_ALT, NULL, &pal, true, true, &regs[4]);
+        regs[4].bounds = regs[4].device_bounds = regs[0].device_bounds;
+        regs[4].clip_left = 0; regs[4].clip_top = 0; regs[4].clip_right = client.right; regs[4].clip_bottom = client.bottom;
+        regs[4].opacity = 255u;
+        regs[4].has_nonrect_clip = true;
+        im_material_list frame = {.items = regs, .count = 5u, .cap = 5u};
         (void)im_host_present_materials(&g_test.host, &frame);
         g_test.clip_skip_ok = (window->applied_backdrop == IM_BACKDROP_MICA && window->backdrop_active);
 
@@ -129,7 +164,7 @@ static void paint(im_window *window, im_canvas *canvas) {
     im_palette pal = {.theme = IM_DARK};
     im_material_region reg;
     im_material_resolve(IM_MATERIAL_MICA, NULL, &pal, !g_test.forced, window->backdrop_active, &reg);
-    g_test.want_fb = reg.fallback_argb & 0x00FFFFFFu;
+    g_test.want_fb = 0x00202020u; /* Independent WinUI 3 SolidBackgroundFillColorBase (Dark) */
     reg.bounds = reg.device_bounds = (im_rect){0, 0, canvas->width * IM_ONE, canvas->height * IM_ONE};
     reg.clip_left = reg.clip_top = 0;
     reg.clip_right = canvas->width;
@@ -138,7 +173,7 @@ static void paint(im_window *window, im_canvas *canvas) {
     im_material_list frame = {.items = &reg, .count = 1u, .cap = 1u};
     (void)im_host_present_materials(&g_test.host, &frame);
     bool see_through = window->backdrop_active && !reg.uses_fallback;
-    uint32_t px = see_through ? 0u : (0xFF000000u | g_test.want_fb);
+    uint32_t px = see_through ? 0u : (0xFF000000u | (reg.fallback_argb & 0x00FFFFFFu));
     for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = px;
     HWND hwnd = window->state ? window->state->native : NULL;
     if (hwnd && !g_test.timer_armed && g_test.phase < 2) {
@@ -153,8 +188,18 @@ int im_main(void) {
                         .backdrop = IM_BACKDROP_MICA};
     im_win_host_init(&g_test.host, &window);
     bool trans = false;
+    im_palette light_pal = {.theme = IM_LIGHT};
+    im_palette contrast_pal = {.theme = IM_CONTRAST};
+    contrast_pal.slot[IM_SLOT_COLOR_WINDOW] = 0xFF123456u;
+    im_material_region light_reg, contrast_reg;
+    im_material_resolve(IM_MATERIAL_MICA, NULL, &light_pal, false, true, &light_reg);
+    im_material_resolve(IM_MATERIAL_MICA, NULL, &contrast_pal, true, true, &contrast_reg);
     g_test.host_pref_ok = (im_host_transparency_enabled(&g_test.host, &trans) == IM_HOST_OK) &&
-                          (im_host_system_palette(&g_test.host, &g_test.pal) == IM_HOST_OK);
+                          (im_host_system_palette(&g_test.host, &g_test.pal) == IM_HOST_OK) &&
+                          (g_test.pal.theme == IM_LIGHT || g_test.pal.theme == IM_DARK || g_test.pal.theme == IM_CONTRAST) &&
+                          ((light_reg.fallback_argb & 0x00FFFFFFu) == 0x00F3F3F3u) &&
+                          contrast_reg.uses_fallback && contrast_reg.forced_fallback &&
+                          (contrast_reg.fallback_argb == 0xFF123456u);
     bool ran = im_window_run(&window, false);
     if (!ran) {
         print_str("test_backdrop: window failed\n");
@@ -188,6 +233,11 @@ int im_main(void) {
         print_str("test_backdrop: ALL PASSED\n");
         return 0;
     }
-    print_str("test_backdrop: FAILED\n");
+    print_str("test_backdrop: FAILED mica="); print_str(mica_ok ? "1" : "0");
+    print_str(" fb="); print_str(fallback_ok ? "1" : "0");
+    print_str(" pref="); print_str(g_test.host_pref_ok ? "1" : "0");
+    print_str(" ref="); print_str(g_test.refusal_ok ? "1" : "0");
+    print_str(" clip="); print_str(g_test.clip_skip_ok ? "1" : "0");
+    print_str("\n");
     return 1;
 }

@@ -338,6 +338,18 @@ int im_main(void) {
             im_layer_pop(&lc0);
             im_layer_destroy(&lc0);
             CHECK(fpix[50 * 160 + 5] == 0x00ABCDEFu, "R1-2: zero-opacity backdrop material does not erase destination pixels");
+            /* Rounded clip over full-client Mica must NOT erase corner pixels outside the clip and must mark has_nonrect_clip (R2-1). */
+            fpix[1 * 160 + 1] = 0x00FEDCBAu;
+            im_layer_ctx lcr;
+            CHECK(im_layer_init(&lcr, &fs, alloc, 0u), "rounded-clip layer ctx");
+            CHECK(im_layer_push_clip_rounded(&lcr, (im_rect){0, 0, FX(160), FX(100)},
+                                             (im_radii){FX(20), FX(20), FX(20), FX(20)}), "rounded clip");
+            CHECK(im_material_draw(&fs, &frame, (im_rect){0, 0, FX(160), FX(100)}, (im_radii){0,0,0,0},
+                                   IM_MATERIAL_MICA_ALT, NULL, &pal_dark, true, true), "rounded-clipped Mica Alt");
+            im_layer_pop_clip(&lcr);
+            im_layer_destroy(&lcr);
+            CHECK(fpix[1 * 160 + 1] == 0x00FEDCBAu && frame.items[frame.count - 1u].has_nonrect_clip,
+                  "R2-1: rounded-clipped backdrop material preserves outside corners and flags has_nonrect_clip");
             im_material_list_destroy(&frame);
 
             /* Transparency off: the host's preference forces the fallback and says so, whatever the host supports. */

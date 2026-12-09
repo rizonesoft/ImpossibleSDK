@@ -1084,17 +1084,35 @@ static void test_round1_regressions(void) {
         im_focus_set_access_key_mode(&ffm, true);
         check(im_focus_feed_access_key(&ffm, 0x1EA1u) == fbtn, "R1-2: Vietnamese 'Ạ' matches typed 'ạ'");
 
-        /* Reconciliation 2-1: Turkish locale distinguishes I/ı from İ/i even when 'I' precedes 'İ' in tree order. */
+        /* Reconciliation 2-1 & 3-1..3: im_focus_init resets turkic_casefold, Turkish locale distinguishes I/ı from İ/i
+           even when 'I' precedes 'İ' in tree order, AND Turkic mode preserves other simple pairs like ẞ/ß. */
         im_node *tr_i = add_btn(&ft, froot, "tr_i", 10 * IM_ONE, 70 * IM_ONE, 40 * IM_ONE, 20 * IM_ONE);
         im_node *tr_idot = add_btn(&ft, froot, "tr_idot", 60 * IM_ONE, 70 * IM_ONE, 40 * IM_ONE, 20 * IM_ONE);
+        im_node *de_sz = add_btn(&ft, froot, "de_sz", 110 * IM_ONE, 70 * IM_ONE, 40 * IM_ONE, 20 * IM_ONE);
         im_node_set_access_key(tr_i, "I");
         im_node_set_access_key(tr_idot, "\xC4\xB0"); /* İ U+0130 */
+        im_node_set_access_key(de_sz, "\xE1\xBA\x9E"); /* ẞ U+1E9E */
+
+        /* R3-1: reinitializing a dirty im_focus_manager resets turkic_casefold to false (default 'i' picks first 'I'). */
+        im_focus_manager dirty_fm;
+        dirty_fm.turkic_casefold = true;
+        check(im_focus_init(&dirty_fm, &ft) && !dirty_fm.turkic_casefold,
+              "R3-1: im_focus_init initializes turkic_casefold to false");
+        im_focus_set_access_key_mode(&dirty_fm, true);
+        check(im_focus_feed_access_key(&dirty_fm, 'i') == tr_i,
+              "R3-1: default focus manager folds 'I' to 'i' and picks earlier 'I'");
+        im_focus_destroy(&dirty_fm);
+
         im_focus_set_turkic_casing(&ffm, true);
         im_focus_set_access_key_mode(&ffm, true);
         check(im_focus_feed_access_key(&ffm, 'i') == tr_idot, "R2-1: Turkish 'i' activates 'İ', not earlier 'I'");
         im_focus_set_access_key_mode(&ffm, true);
         check(im_focus_feed_access_key(&ffm, 0x0131u) == tr_i, "R2-1: Turkish dotless 'ı' activates 'I', not 'İ'");
+        im_focus_set_access_key_mode(&ffm, true);
+        check(im_focus_feed_access_key(&ffm, 0x00DFu) == de_sz, "R3-3: Turkish casing still matches simple pair 'ẞ'/'ß'");
         im_focus_set_turkic_casing(&ffm, false);
+        im_focus_set_access_key_mode(&ffm, true);
+        check(im_focus_feed_access_key(&ffm, 'i') == tr_i, "R3-1: turning Turkish casing off restores default 'I' match");
     }
 
     im_focus_destroy(&ffm);

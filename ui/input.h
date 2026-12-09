@@ -15,9 +15,10 @@ extern "C" {
 #define IM_INPUT_MAX_CONTACTS 16
 
 /* Keyboard modifier bitmask for portable input events. */
-#define IM_INPUT_MOD_SHIFT 0x01u
-#define IM_INPUT_MOD_CTRL  0x02u
-#define IM_INPUT_MOD_ALT   0x04u
+#define IM_INPUT_MOD_SHIFT  0x01u
+#define IM_INPUT_MOD_CTRL   0x02u
+#define IM_INPUT_MOD_ALT    0x04u
+#define IM_INPUT_MOD_TURKIC 0x08u
 
 /* Portable virtual key constants matching Windows VK_* codes for core navigation keys. */
 #define IM_VK_TAB    0x09

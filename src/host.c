@@ -89,7 +89,7 @@ static im_backdrop_kind backdrop_for_frame(const im_window *window, const im_mat
         const im_material_region *r = &regions[i];
         if (r->kind != IM_MATERIAL_MICA && r->kind != IM_MATERIAL_MICA_ALT &&
             r->kind != IM_MATERIAL_ACRYLIC_BACKDROP) continue;
-        if (r->opacity == 0u) continue;
+        if (r->opacity != 255u || r->has_nonrect_clip) continue;
         if (r->clip_left > 0 || r->clip_top > 0 || r->clip_right < client.right || r->clip_bottom < client.bottom) continue;
         if ((r->device_bounds.left >> 16) > 0 || (r->device_bounds.top >> 16) > 0 ||
             ((r->device_bounds.right + IM_ONE - 1) >> 16) < client.right ||
@@ -209,6 +209,21 @@ void im_win_host_init(im_host *host, im_window *window) {
     host->system_palette = win_system_palette;
 }
 
+typedef LANGID (WINAPI *get_thread_ui_lang_fn)(void);
+
+static bool win_thread_uses_turkic_casing(void) {
+    static bool probed = false;
+    static get_thread_ui_lang_fn get_lang = NULL;
+    if (!probed) {
+        probed = true;
+        HMODULE k32 = LoadLibraryW(L"kernel32.dll");
+        if (k32) get_lang = (get_thread_ui_lang_fn)(void *)GetProcAddress(k32, "GetThreadUILanguage");
+    }
+    if (!get_lang) return false;
+    uint16_t primary = (uint16_t)(get_lang() & 0x3FFu);
+    return primary == 0x1Fu /* LANG_TURKISH */ || primary == 0x2Cu /* LANG_AZERI */;
+}
+
 bool im_win_event_to_input(const im_event *wev, im_input_event *out) {
     if (!wev || !out) return false;
     memset(out, 0, sizeof(*out));
@@ -270,6 +285,7 @@ bool im_win_event_to_input(const im_event *wev, im_input_event *out) {
         return true;
     case IM_TEXT_INPUT:
         out->kind = IM_INPUT_TEXT;
+        if (win_thread_uses_turkic_casing()) out->mods |= IM_INPUT_MOD_TURKIC;
         return true;
     case IM_DPI_CHANGED:
         out->kind = IM_INPUT_DPI_CHANGED;

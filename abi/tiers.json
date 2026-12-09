@@ -243,6 +243,9 @@
         "dwmapi.dll": [
           "DwmExtendFrameIntoClientArea",
           "DwmSetWindowAttribute"
+        ],
+        "kernel32.dll": [
+          "GetThreadUILanguage"
         ]
       }
     },
