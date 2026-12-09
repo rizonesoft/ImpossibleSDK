@@ -577,7 +577,7 @@ int im_main(void) {
             write_str(STD_OUTPUT_HANDLE, " "); write_i64(STD_OUTPUT_HANDLE, ch->absolute_rect.bottom);
             write_str(STD_OUTPUT_HANDLE, "\n");
         }
-        /* Narrower arrange reflow across all five scales (100/125/150/175/200%): measure at 180, arrange at 90. */
+        /* Narrower arrange reflow across all five scales (100/125/150/200/300%): measure at 180, arrange at 90. */
         static const im_fixed wrap_scales[5] = {
             IM_ONE, IM_ONE + IM_ONE / 4, IM_ONE + IM_ONE / 2, 2 * IM_ONE, 3 * IM_ONE
         };
@@ -1196,6 +1196,31 @@ int im_main(void) {
             CHECK(!draw_ok && hit_oom == a,
                   "R1-3: mixed-Z Canvas OOM returns false from im_states_draw_tree and preserves exact hit Z-order");
             im_tree_destroy(&toom);
+        }
+
+        /* 9k. R2-1: Unbounded RelativePanel measure links chains using the exact constraints positioning consumes. */
+        {
+            im_tree tu;
+            im_tree_init(&tu, alloc);
+            im_node *rp = im_tree_create_node(&tu, IM_ELEM_RELATIVE_PANEL, "RPUnb");
+            im_node *a = make_box(&tu, "A", FX(20), FX(20));
+            im_node *b = make_box(&tu, "B", FX(40), FX(40));
+            im_node *c = make_box(&tu, "C", FX(20), FX(20));
+            im_node_set_relative_panel_flags(b, IM_REL_PANEL_RIGHT | IM_REL_PANEL_BOTTOM);
+            im_node_set_relative_target(b, IM_REL_ALIGN_HCENTER, "A");
+            im_node_set_relative_target(b, IM_REL_ALIGN_VCENTER, "A");
+            im_node_set_relative_target(c, IM_REL_RIGHT_OF, "A");
+            im_node_set_relative_target(c, IM_REL_BELOW, "A");
+            im_tree_append_child(&tu, rp, a);
+            im_tree_append_child(&tu, rp, b);
+            im_tree_append_child(&tu, rp, c);
+            tu.root = rp;
+            im_size ud = im_layout_measure(&tu, rp, (im_size){IM_FIXED_INF, IM_FIXED_INF}, IM_ONE);
+            /* A=[0,20], B=[-10,30] (panel-right/bottom inactive under Inf, so HCENTER/VCENTER to A runs),
+               C=[20,40] -> combined chain span is 40 - (-10) = 50 on both axes! */
+            CHECK(ud.width == FX(50) && ud.height == FX(50),
+                  "R2-1: unbounded RelativePanel measure reports 50x50 for A+B(HCENTER/VCENTER)+C(RightOf/Below)");
+            im_tree_destroy(&tu);
         }
     }
 

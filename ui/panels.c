@@ -572,58 +572,6 @@ static bool resolve_relative_panel(im_tree *tree, im_node *node, im_size inner_a
         }
     }
 
-    /* Group sibling-linked nodes ONLY through constraints that win precedence in layout (RPGraph.cpp:218). */
-    for (uint32_t i = 0; i < n && ok; i++) {
-        uint32_t pf = node->children[i]->rel_panel_flags;
-        bool has_l = (pf & IM_REL_PANEL_LEFT) != 0u;
-        if (!has_l) {
-            if (st[i].deps[IM_REL_ALIGN_LEFT] >= 0) {
-                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ALIGN_LEFT], true);
-                has_l = true;
-            } else if (st[i].deps[IM_REL_RIGHT_OF] >= 0) {
-                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_RIGHT_OF], true);
-                has_l = true;
-            }
-        }
-        bool has_r = (pf & IM_REL_PANEL_RIGHT) != 0u;
-        if (!has_r) {
-            if (st[i].deps[IM_REL_ALIGN_RIGHT] >= 0) {
-                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ALIGN_RIGHT], true);
-                has_r = true;
-            } else if (st[i].deps[IM_REL_LEFT_OF] >= 0) {
-                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_LEFT_OF], true);
-                has_r = true;
-            }
-        }
-        if (!has_l && !has_r && st[i].deps[IM_REL_ALIGN_HCENTER] >= 0) {
-            rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ALIGN_HCENTER], true);
-        }
-
-        bool has_t = (pf & IM_REL_PANEL_TOP) != 0u;
-        if (!has_t) {
-            if (st[i].deps[IM_REL_ALIGN_TOP] >= 0) {
-                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ALIGN_TOP], false);
-                has_t = true;
-            } else if (st[i].deps[IM_REL_BELOW] >= 0) {
-                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_BELOW], false);
-                has_t = true;
-            }
-        }
-        bool has_b = (pf & IM_REL_PANEL_BOTTOM) != 0u;
-        if (!has_b) {
-            if (st[i].deps[IM_REL_ALIGN_BOTTOM] >= 0) {
-                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ALIGN_BOTTOM], false);
-                has_b = true;
-            } else if (st[i].deps[IM_REL_ABOVE] >= 0) {
-                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ABOVE], false);
-                has_b = true;
-            }
-        }
-        if (!has_t && !has_b && st[i].deps[IM_REL_ALIGN_VCENTER] >= 0) {
-            rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ALIGN_VCENTER], false);
-        }
-    }
-
     uint32_t order_n = 0u;
     for (uint32_t i = 0; i < n && ok; i++) {
         if (st[i].color == 0u) {
@@ -638,6 +586,7 @@ static bool resolve_relative_panel(im_tree *tree, im_node *node, im_size inner_a
     im_fixed pw = inner_avail.width;
     im_fixed ph = inner_avail.height;
 
+    /* Single source of truth: chain grouping records the exact sibling constraints positioning consumes. */
     for (uint32_t oi = 0; oi < order_n && ok; oi++) {
         uint32_t i = order[oi];
         im_node *ch = node->children[i];
@@ -656,20 +605,40 @@ static bool resolve_relative_panel(im_tree *tree, im_node *node, im_size inner_a
         im_fixed lx = 0, rx = pw, ty = 0, by = ph;
 
         if (pf & IM_REL_PANEL_LEFT) { lx = 0; has_l = true; }
-        else if (st[i].deps[IM_REL_ALIGN_LEFT] >= 0) { lx = st[st[i].deps[IM_REL_ALIGN_LEFT]].left; has_l = true; }
-        else if (st[i].deps[IM_REL_RIGHT_OF] >= 0) { lx = st[st[i].deps[IM_REL_RIGHT_OF]].right; has_l = true; }
+        else if (st[i].deps[IM_REL_ALIGN_LEFT] >= 0) {
+            uint32_t d = (uint32_t)st[i].deps[IM_REL_ALIGN_LEFT];
+            lx = st[d].left; has_l = true; rel_uf_union(st, i, d, true);
+        } else if (st[i].deps[IM_REL_RIGHT_OF] >= 0) {
+            uint32_t d = (uint32_t)st[i].deps[IM_REL_RIGHT_OF];
+            lx = st[d].right; has_l = true; rel_uf_union(st, i, d, true);
+        }
 
         if (pf & IM_REL_PANEL_RIGHT) { rx = pw; has_r = (pw != IM_FIXED_INF); }
-        else if (st[i].deps[IM_REL_ALIGN_RIGHT] >= 0) { rx = st[st[i].deps[IM_REL_ALIGN_RIGHT]].right; has_r = true; }
-        else if (st[i].deps[IM_REL_LEFT_OF] >= 0) { rx = st[st[i].deps[IM_REL_LEFT_OF]].left; has_r = true; }
+        else if (st[i].deps[IM_REL_ALIGN_RIGHT] >= 0) {
+            uint32_t d = (uint32_t)st[i].deps[IM_REL_ALIGN_RIGHT];
+            rx = st[d].right; has_r = true; rel_uf_union(st, i, d, true);
+        } else if (st[i].deps[IM_REL_LEFT_OF] >= 0) {
+            uint32_t d = (uint32_t)st[i].deps[IM_REL_LEFT_OF];
+            rx = st[d].left; has_r = true; rel_uf_union(st, i, d, true);
+        }
 
         if (pf & IM_REL_PANEL_TOP) { ty = 0; has_t = true; }
-        else if (st[i].deps[IM_REL_ALIGN_TOP] >= 0) { ty = st[st[i].deps[IM_REL_ALIGN_TOP]].top; has_t = true; }
-        else if (st[i].deps[IM_REL_BELOW] >= 0) { ty = st[st[i].deps[IM_REL_BELOW]].bottom; has_t = true; }
+        else if (st[i].deps[IM_REL_ALIGN_TOP] >= 0) {
+            uint32_t d = (uint32_t)st[i].deps[IM_REL_ALIGN_TOP];
+            ty = st[d].top; has_t = true; rel_uf_union(st, i, d, false);
+        } else if (st[i].deps[IM_REL_BELOW] >= 0) {
+            uint32_t d = (uint32_t)st[i].deps[IM_REL_BELOW];
+            ty = st[d].bottom; has_t = true; rel_uf_union(st, i, d, false);
+        }
 
         if (pf & IM_REL_PANEL_BOTTOM) { by = ph; has_b = (ph != IM_FIXED_INF); }
-        else if (st[i].deps[IM_REL_ALIGN_BOTTOM] >= 0) { by = st[st[i].deps[IM_REL_ALIGN_BOTTOM]].bottom; has_b = true; }
-        else if (st[i].deps[IM_REL_ABOVE] >= 0) { by = st[st[i].deps[IM_REL_ABOVE]].top; has_b = true; }
+        else if (st[i].deps[IM_REL_ALIGN_BOTTOM] >= 0) {
+            uint32_t d = (uint32_t)st[i].deps[IM_REL_ALIGN_BOTTOM];
+            by = st[d].bottom; has_b = true; rel_uf_union(st, i, d, false);
+        } else if (st[i].deps[IM_REL_ABOVE] >= 0) {
+            uint32_t d = (uint32_t)st[i].deps[IM_REL_ABOVE];
+            by = st[d].top; has_b = true; rel_uf_union(st, i, d, false);
+        }
 
         im_fixed c_avail_w = (has_l && has_r) ? sub_nonneg_fx(rx, lx) : (has_r ? rx : (pw == IM_FIXED_INF ? IM_FIXED_INF : sub_nonneg_fx(pw, lx)));
         im_fixed c_avail_h = (has_t && has_b) ? sub_nonneg_fx(by, ty) : (has_b ? by : (ph == IM_FIXED_INF ? IM_FIXED_INF : sub_nonneg_fx(ph, ty)));
@@ -686,7 +655,9 @@ static bool resolve_relative_panel(im_tree *tree, im_node *node, im_size inner_a
         } else if (has_r) {
             fx0 = sub_nonneg_fx(rx, w);
         } else if (st[i].deps[IM_REL_ALIGN_HCENTER] >= 0) {
-            const rel_node_state *ts = &st[st[i].deps[IM_REL_ALIGN_HCENTER]];
+            uint32_t d = (uint32_t)st[i].deps[IM_REL_ALIGN_HCENTER];
+            rel_uf_union(st, i, d, true);
+            const rel_node_state *ts = &st[d];
             im_fixed mid = (im_fixed)(((int64_t)ts->left + (int64_t)ts->right) / 2);
             fx0 = clamp_i64_fx((int64_t)mid - (int64_t)w / 2);
         } else if ((pf & IM_REL_PANEL_HCENTER) && pw != IM_FIXED_INF) {
@@ -700,7 +671,9 @@ static bool resolve_relative_panel(im_tree *tree, im_node *node, im_size inner_a
         } else if (has_b) {
             fy0 = sub_nonneg_fx(by, h);
         } else if (st[i].deps[IM_REL_ALIGN_VCENTER] >= 0) {
-            const rel_node_state *ts = &st[st[i].deps[IM_REL_ALIGN_VCENTER]];
+            uint32_t d = (uint32_t)st[i].deps[IM_REL_ALIGN_VCENTER];
+            rel_uf_union(st, i, d, false);
+            const rel_node_state *ts = &st[d];
             im_fixed mid = (im_fixed)(((int64_t)ts->top + (int64_t)ts->bottom) / 2);
             fy0 = clamp_i64_fx((int64_t)mid - (int64_t)h / 2);
         } else if ((pf & IM_REL_PANEL_VCENTER) && ph != IM_FIXED_INF) {
@@ -712,16 +685,6 @@ static bool resolve_relative_panel(im_tree *tree, im_node *node, im_size inner_a
         st[i].right = add_fx(fx0, w);
         st[i].bottom = add_fx(fy0, h);
         st[i].visible = true;
-
-        uint32_t hr = rel_uf_find(st, i, true);
-        if (!st[hr].h_has || st[i].left < st[hr].h_min) st[hr].h_min = st[i].left;
-        if (!st[hr].h_has || st[i].right > st[hr].h_max) st[hr].h_max = st[i].right;
-        st[hr].h_has = true;
-
-        uint32_t vr = rel_uf_find(st, i, false);
-        if (!st[vr].v_has || st[i].top < st[vr].v_min) st[vr].v_min = st[i].top;
-        if (!st[vr].v_has || st[i].bottom > st[vr].v_max) st[vr].v_max = st[i].bottom;
-        st[vr].v_has = true;
         any_vis = true;
 
         if (do_arrange) {
@@ -737,6 +700,18 @@ static bool resolve_relative_panel(im_tree *tree, im_node *node, im_size inner_a
 
     im_fixed desired_w = 0, desired_h = 0;
     if (ok && any_vis) {
+        for (uint32_t i = 0; i < n; i++) {
+            if (!st[i].visible) continue;
+            uint32_t hr = rel_uf_find(st, i, true);
+            if (!st[hr].h_has || st[i].left < st[hr].h_min) st[hr].h_min = st[i].left;
+            if (!st[hr].h_has || st[i].right > st[hr].h_max) st[hr].h_max = st[i].right;
+            st[hr].h_has = true;
+
+            uint32_t vr = rel_uf_find(st, i, false);
+            if (!st[vr].v_has || st[i].top < st[vr].v_min) st[vr].v_min = st[i].top;
+            if (!st[vr].v_has || st[i].bottom > st[vr].v_max) st[vr].v_max = st[i].bottom;
+            st[vr].v_has = true;
+        }
         for (uint32_t i = 0; i < n; i++) {
             if (st[i].h_has) {
                 im_fixed cw = sub_nonneg_fx(st[i].h_max, st[i].h_min);
