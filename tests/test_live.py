@@ -2391,7 +2391,7 @@ class LiveReference(unittest.TestCase):
         # (CornerRadius=8 on Z=32 Light and Dark, whose centre lines still test straight edges 52-92 px from corners).
         specs = (
             (2, "Light", 0), (4, "Light", 0), (8, "Light", 0), (16, "Light", 0), (32, "Light", 8), (128, "Light", 0),
-            (4, "Dark", 0), (32, "Dark", 8), (128, "Dark", 0),
+            (4, "Dark", 0), (16, "Dark", 0), (32, "Dark", 8), (128, "Dark", 0),
         )
         for z, theme, rad in specs:
             ground = "#FFF3F3F3" if theme == "Light" else "#FF202020"
