@@ -1,296 +1,40 @@
 [
  {
-  "name": "GlobalNavButton",
-  "codepoint": "U+E700",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "ChevronDown",
-  "codepoint": "U+E70D",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "ChevronUp",
-  "codepoint": "U+E70E",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "ChevronLeft",
-  "codepoint": "U+E76B",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "ChevronRight",
-  "codepoint": "U+E76C",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "ChevronDownMed",
-  "codepoint": "U+E972",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "ChevronUpMed",
-  "codepoint": "U+E971",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "ChevronLeftMed",
-  "codepoint": "U+E973",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "ChevronRightMed",
-  "codepoint": "U+E974",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "ChevronDownSmall",
-  "codepoint": "U+E96E",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "ChevronUpSmall",
-  "codepoint": "U+E96D",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "ChevronLeftSmall",
-  "codepoint": "U+E96F",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "ChevronRightSmall",
-  "codepoint": "U+E970",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "CaretDownSolid8",
-  "codepoint": "U+EDDC",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "CaretUpSolid8",
-  "codepoint": "U+EDDB",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "CaretLeftSolid8",
-  "codepoint": "U+EDD9",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "CaretRightSolid8",
-  "codepoint": "U+EDDA",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
   "name": "Add",
   "codepoint": "U+E710",
-  "surface": "template",
+  "meaning": "add a new item",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Cancel",
   "codepoint": "U+E711",
-  "surface": "template",
+  "meaning": "cancel, close a dialog",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
-  "name": "Clear",
-  "codepoint": "U+E894",
-  "surface": "template",
+  "name": "ChevronDown",
+  "codepoint": "U+E70D",
+  "meaning": "expand, open a drop-down",
   "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "More",
-  "codepoint": "U+E712",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Back",
   "codepoint": "U+E72B",
-  "surface": "template",
+  "meaning": "go back",
   "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "Forward",
-  "codepoint": "U+E72A",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "Up",
-  "codepoint": "U+E74A",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "Down",
-  "codepoint": "U+E74B",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "CheckMark",
-  "codepoint": "U+E73E",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "Accept",
-  "codepoint": "U+E8FB",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "CheckboxIndeterminate",
-  "codepoint": "U+E73C",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "RadioBullet",
-  "codepoint": "U+E915",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "CircleFill",
-  "codepoint": "U+EA3B",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "DashKey",
-  "codepoint": "U+E9AE",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "Asterisk",
-  "codepoint": "U+EA38",
-  "surface": "template",
-  "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Search",
   "codepoint": "U+E721",
-  "surface": "template",
+  "meaning": "search",
   "styles": [
    "regular",
    "filled"
@@ -299,7 +43,7 @@
  {
   "name": "Settings",
   "codepoint": "U+E713",
-  "surface": "template",
+  "meaning": "settings",
   "styles": [
    "regular",
    "filled",
@@ -307,18 +51,261 @@
   ]
  },
  {
-  "name": "People",
-  "codepoint": "U+E716",
-  "surface": "template",
+  "name": "Folder",
+  "codepoint": "U+E8B7",
+  "meaning": "a folder",
   "styles": [
    "regular",
    "filled"
   ]
  },
  {
+  "name": "Copy",
+  "codepoint": "U+E8C8",
+  "meaning": "copy",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "ChevronUp",
+  "codepoint": "U+E70E",
+  "meaning": "chevron pointing up",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "ChevronLeft",
+  "codepoint": "U+E76B",
+  "meaning": "chevron pointing left",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "ChevronRight",
+  "codepoint": "U+E76C",
+  "meaning": "chevron pointing right",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "ChevronDownMed",
+  "codepoint": "U+E972",
+  "meaning": "med chevron pointing down; deliberately smaller than the full chevron: it spans 10 of 16 px",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "ChevronUpMed",
+  "codepoint": "U+E971",
+  "meaning": "med chevron pointing up; deliberately smaller than the full chevron: it spans 10 of 16 px",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "ChevronLeftMed",
+  "codepoint": "U+E973",
+  "meaning": "med chevron pointing left; deliberately smaller than the full chevron: it spans 10 of 16 px",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "ChevronRightMed",
+  "codepoint": "U+E974",
+  "meaning": "med chevron pointing right; deliberately smaller than the full chevron: it spans 10 of 16 px",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "ChevronDownSmall",
+  "codepoint": "U+E96E",
+  "meaning": "small chevron pointing down; deliberately smaller than the full chevron: it spans 8 of 16 px",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "ChevronUpSmall",
+  "codepoint": "U+E96D",
+  "meaning": "small chevron pointing up; deliberately smaller than the full chevron: it spans 8 of 16 px",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "ChevronLeftSmall",
+  "codepoint": "U+E96F",
+  "meaning": "small chevron pointing left; deliberately smaller than the full chevron: it spans 8 of 16 px",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "ChevronRightSmall",
+  "codepoint": "U+E970",
+  "meaning": "small chevron pointing right; deliberately smaller than the full chevron: it spans 8 of 16 px",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "CaretLeftSolid8",
+  "codepoint": "U+EDD9",
+  "meaning": "small solid caret pointing left",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "CaretRightSolid8",
+  "codepoint": "U+EDDA",
+  "meaning": "small solid caret pointing right",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "CaretUpSolid8",
+  "codepoint": "U+EDDB",
+  "meaning": "small solid caret pointing up",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "CaretDownSolid8",
+  "codepoint": "U+EDDC",
+  "meaning": "small solid caret pointing down",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "Forward",
+  "codepoint": "U+E72A",
+  "meaning": "go forward",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "Up",
+  "codepoint": "U+E74A",
+  "meaning": "up, go to the parent",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "Down",
+  "codepoint": "U+E74B",
+  "meaning": "down",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "GlobalNavButton",
+  "codepoint": "U+E700",
+  "meaning": "open the navigation menu (hamburger)",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "More",
+  "codepoint": "U+E712",
+  "meaning": "more options (ellipsis)",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "CheckMark",
+  "codepoint": "U+E73E",
+  "meaning": "a check mark: done, selected",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "Accept",
+  "codepoint": "U+E8FB",
+  "meaning": "accept",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "CheckboxIndeterminate",
+  "codepoint": "U+E73C",
+  "meaning": "the mark of a checkbox in the mixed state: a bar. Brand gives a mark that must outweigh its checkbox frame a 2-unit weight, as the check is, so the bar is 2 px thick by rule",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "RadioBullet",
+  "codepoint": "U+E915",
+  "meaning": "the dot of a selected radio button",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "CircleFill",
+  "codepoint": "U+EA3B",
+  "meaning": "a filled circle",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "DashKey",
+  "codepoint": "U+E9AE",
+  "meaning": "a dash",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "Asterisk",
+  "codepoint": "U+EA38",
+  "meaning": "an asterisk: required field",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
+  "name": "Clear",
+  "codepoint": "U+E894",
+  "meaning": "clear a text box (small x)",
+  "styles": [
+   "regular"
+  ]
+ },
+ {
   "name": "Contact",
   "codepoint": "U+E77B",
-  "surface": "template",
+  "meaning": "a person: account, contact",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "People",
+  "codepoint": "U+E716",
+  "meaning": "people: a group, contacts",
   "styles": [
    "regular",
    "filled"
@@ -327,7 +314,7 @@
  {
   "name": "FavoriteStar",
   "codepoint": "U+E734",
-  "surface": "template",
+  "meaning": "favourite (outline star)",
   "styles": [
    "regular",
    "filled"
@@ -336,16 +323,15 @@
  {
   "name": "FavoriteStarFill",
   "codepoint": "U+E735",
-  "surface": "template",
+  "meaning": "favourite, set (filled star)",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Calendar",
   "codepoint": "U+E787",
-  "surface": "template",
+  "meaning": "a calendar, a date",
   "styles": [
    "regular",
    "filled"
@@ -354,7 +340,7 @@
  {
   "name": "AspectRatio",
   "codepoint": "U+E799",
-  "surface": "template",
+  "meaning": "aspect ratio",
   "styles": [
    "regular",
    "filled",
@@ -364,7 +350,7 @@
  {
   "name": "Previous",
   "codepoint": "U+E892",
-  "surface": "template",
+  "meaning": "previous track",
   "styles": [
    "regular",
    "filled"
@@ -373,7 +359,7 @@
  {
   "name": "Next",
   "codepoint": "U+E893",
-  "surface": "template",
+  "meaning": "next track",
   "styles": [
    "regular",
    "filled"
@@ -382,7 +368,7 @@
  {
   "name": "Picture",
   "codepoint": "U+E8B9",
-  "surface": "template",
+  "meaning": "a picture, an image",
   "styles": [
    "regular",
    "filled",
@@ -392,17 +378,16 @@
  {
   "name": "Characters",
   "codepoint": "U+E8C1",
-  "surface": "template",
+  "meaning": "characters, fonts (A and a)",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Info",
   "codepoint": "U+E946",
-  "surface": "template",
+  "meaning": "information: an i in a circle. The i is a 2 px solid stem and dot so it is both crisp and exactly centred in a circle that fills the box",
   "styles": [
    "regular",
    "filled"
@@ -411,7 +396,7 @@
  {
   "name": "Unknown",
   "codepoint": "U+E9CE",
-  "surface": "template",
+  "meaning": "unknown, a question",
   "styles": [
    "regular",
    "filled"
@@ -420,7 +405,7 @@
  {
   "name": "FastForward",
   "codepoint": "U+EB9D",
-  "surface": "template",
+  "meaning": "fast forward",
   "styles": [
    "regular",
    "filled"
@@ -429,7 +414,7 @@
  {
   "name": "Rewind",
   "codepoint": "U+EB9E",
-  "surface": "template",
+  "meaning": "rewind",
   "styles": [
    "regular",
    "filled"
@@ -438,17 +423,16 @@
  {
   "name": "MiracastLogoSmall",
   "codepoint": "U+EC15",
-  "surface": "template",
+  "meaning": "cast to a screen; it has no selected state, so no Filled style",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "PlaybackRate1x",
   "codepoint": "U+EC57",
-  "surface": "template",
+  "meaning": "playback speed, 1x",
   "styles": [
    "regular",
    "filled"
@@ -457,16 +441,15 @@
  {
   "name": "ScrollUpDown",
   "codepoint": "U+EC8F",
-  "surface": "template",
+  "meaning": "scroll up or down",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Subtitles",
   "codepoint": "U+ED1E",
-  "surface": "template",
+  "meaning": "subtitles, captions",
   "styles": [
    "regular",
    "filled"
@@ -475,7 +458,7 @@
  {
   "name": "SubtitlesAudio",
   "codepoint": "U+ED1F",
-  "surface": "template",
+  "meaning": "audio subtitles, described captions",
   "styles": [
    "regular",
    "filled",
@@ -485,108 +468,97 @@
  {
   "name": "SkipBack10",
   "codepoint": "U+ED3C",
-  "surface": "template",
+  "meaning": "skip back 10 seconds; it has no selected state, so no Filled style",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "SkipForward30",
   "codepoint": "U+ED3D",
-  "surface": "template",
+  "meaning": "skip forward 30 seconds; it has no selected state, so no Filled style",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "StatusCircleOuter",
   "codepoint": "U+F136",
-  "surface": "template",
+  "meaning": "the status disc behind a status symbol. By Brand's rule a status glyph is always a filled shape with its symbol knocked out, in every state, and its symbol may be 2 px",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "StatusCircleExclamation",
   "codepoint": "U+F13C",
-  "surface": "template",
+  "meaning": "status: warning. By Brand's rule a status glyph is always a filled disc with its symbol knocked out (2 px), never an outline",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "StatusCircleErrorX",
   "codepoint": "U+F13D",
-  "surface": "template",
+  "meaning": "status: error. By Brand's rule a status glyph is always a filled disc with its symbol knocked out (2 px), never an outline",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "StatusCircleCheckmark",
   "codepoint": "U+F13E",
-  "surface": "template",
+  "meaning": "status: success. By Brand's rule a status glyph is always a filled disc with its symbol knocked out (2 px), never an outline",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "StatusCircleInfo",
   "codepoint": "U+F13F",
-  "surface": "template",
+  "meaning": "status: information. By Brand's rule a status glyph is always a filled disc with its symbol knocked out (2 px), never an outline",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "PlaySolid",
   "codepoint": "U+F5B0",
-  "surface": "template",
+  "meaning": "play (solid)",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "PauseBold",
   "codepoint": "U+F8AE",
-  "surface": "template",
+  "meaning": "pause (bold)",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "BackSolidBold",
   "codepoint": "U+F8AC",
-  "surface": "template",
+  "meaning": "back, bold: the Bold variant is drawn with 2 px strokes by definition",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "ForwardSolidBold",
   "codepoint": "U+F8AD",
-  "surface": "template",
+  "meaning": "forward, bold: the Bold variant is drawn with 2 px strokes by definition",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "RevealPasswordMedium",
   "codepoint": "U+F78D",
-  "surface": "template",
+  "meaning": "show the password (an eye)",
   "styles": [
    "regular",
    "filled",
@@ -596,70 +568,63 @@
  {
   "name": "ChromeClose",
   "codepoint": "U+E8BB",
-  "surface": "chrome",
+  "meaning": "close the window (caption button)",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "ChromeMinimize",
   "codepoint": "U+E921",
-  "surface": "chrome",
+  "meaning": "minimise the window (caption button)",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "ChromeMaximize",
   "codepoint": "U+E922",
-  "surface": "chrome",
+  "meaning": "maximise the window (caption button)",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "ChromeRestore",
   "codepoint": "U+E923",
-  "surface": "chrome",
+  "meaning": "restore the window (caption button)",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "ChromeBack",
   "codepoint": "U+E830",
-  "surface": "chrome",
+  "meaning": "go back (caption bar)",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "FullScreen",
   "codepoint": "U+E740",
-  "surface": "chrome",
+  "meaning": "full screen",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "BackToWindow",
   "codepoint": "U+E73F",
-  "surface": "chrome",
+  "meaning": "leave full screen",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Pin",
   "codepoint": "U+E718",
-  "surface": "chrome",
+  "meaning": "pin",
   "styles": [
    "regular",
    "filled",
@@ -669,7 +634,7 @@
  {
   "name": "Unpin",
   "codepoint": "U+E77A",
-  "surface": "chrome",
+  "meaning": "unpin",
   "styles": [
    "regular",
    "filled",
@@ -679,7 +644,7 @@
  {
   "name": "NewWindow",
   "codepoint": "U+E78B",
-  "surface": "chrome",
+  "meaning": "open a new window",
   "styles": [
    "regular",
    "filled",
@@ -689,17 +654,16 @@
  {
   "name": "OpenInNewWindow",
   "codepoint": "U+E8A7",
-  "surface": "chrome",
+  "meaning": "open in a new window",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "TaskView",
   "codepoint": "U+E7C4",
-  "surface": "chrome",
+  "meaning": "task view: an overview of open windows",
   "styles": [
    "regular",
    "filled"
@@ -708,16 +672,15 @@
  {
   "name": "Remove",
   "codepoint": "U+E738",
-  "surface": "action",
+  "meaning": "remove (minus)",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Delete",
   "codepoint": "U+E74D",
-  "surface": "action",
+  "meaning": "delete (a bin)",
   "styles": [
    "regular",
    "filled"
@@ -726,7 +689,7 @@
  {
   "name": "Edit",
   "codepoint": "U+E70F",
-  "surface": "action",
+  "meaning": "edit (a pencil)",
   "styles": [
    "regular",
    "filled",
@@ -736,7 +699,7 @@
  {
   "name": "Save",
   "codepoint": "U+E74E",
-  "surface": "action",
+  "meaning": "save",
   "styles": [
    "regular",
    "filled",
@@ -746,17 +709,7 @@
  {
   "name": "SaveAs",
   "codepoint": "U+E792",
-  "surface": "action",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "Copy",
-  "codepoint": "U+E8C8",
-  "surface": "action",
+  "meaning": "save as",
   "styles": [
    "regular",
    "filled",
@@ -766,17 +719,16 @@
  {
   "name": "Cut",
   "codepoint": "U+E8C6",
-  "surface": "action",
+  "meaning": "cut (scissors)",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Paste",
   "codepoint": "U+E77F",
-  "surface": "action",
+  "meaning": "paste (clipboard)",
   "styles": [
    "regular",
    "filled",
@@ -786,85 +738,77 @@
  {
   "name": "Undo",
   "codepoint": "U+E7A7",
-  "surface": "action",
+  "meaning": "undo",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Redo",
   "codepoint": "U+E7A6",
-  "surface": "action",
+  "meaning": "redo",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Rename",
   "codepoint": "U+E8AC",
-  "surface": "action",
+  "meaning": "rename",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Share",
   "codepoint": "U+E72D",
-  "surface": "action",
+  "meaning": "share",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Sync",
   "codepoint": "U+E895",
-  "surface": "action",
+  "meaning": "sync",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Refresh",
   "codepoint": "U+E72C",
-  "surface": "action",
+  "meaning": "refresh. Its arrowhead tip is a single pixel column, so it follows the above-left centring rule",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Download",
   "codepoint": "U+E896",
-  "surface": "action",
+  "meaning": "download",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Upload",
   "codepoint": "U+E898",
-  "surface": "action",
+  "meaning": "upload",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Filter",
   "codepoint": "U+E71C",
-  "surface": "action",
+  "meaning": "filter (funnel)",
   "styles": [
    "regular",
    "filled"
@@ -873,16 +817,15 @@
  {
   "name": "Sort",
   "codepoint": "U+E8CB",
-  "surface": "action",
+  "meaning": "sort",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "ZoomIn",
   "codepoint": "U+E8A3",
-  "surface": "action",
+  "meaning": "zoom in",
   "styles": [
    "regular",
    "filled",
@@ -892,7 +835,7 @@
  {
   "name": "ZoomOut",
   "codepoint": "U+E71F",
-  "surface": "action",
+  "meaning": "zoom out",
   "styles": [
    "regular",
    "filled",
@@ -902,7 +845,7 @@
  {
   "name": "Print",
   "codepoint": "U+E749",
-  "surface": "action",
+  "meaning": "print",
   "styles": [
    "regular",
    "filled",
@@ -912,7 +855,7 @@
  {
   "name": "Send",
   "codepoint": "U+E724",
-  "surface": "action",
+  "meaning": "send (a paper plane)",
   "styles": [
    "regular",
    "filled",
@@ -922,26 +865,24 @@
  {
   "name": "Link",
   "codepoint": "U+E71B",
-  "surface": "action",
+  "meaning": "link",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Attach",
   "codepoint": "U+E723",
-  "surface": "action",
+  "meaning": "attach (paper clip)",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Tag",
   "codepoint": "U+E8EC",
-  "surface": "action",
+  "meaning": "a tag, a label",
   "styles": [
    "regular",
    "filled",
@@ -951,7 +892,7 @@
  {
   "name": "Flag",
   "codepoint": "U+E7C1",
-  "surface": "action",
+  "meaning": "a flag",
   "styles": [
    "regular",
    "filled",
@@ -961,7 +902,7 @@
  {
   "name": "Heart",
   "codepoint": "U+EB51",
-  "surface": "action",
+  "meaning": "a heart: like, love",
   "styles": [
    "regular",
    "filled"
@@ -970,16 +911,15 @@
  {
   "name": "HeartFill",
   "codepoint": "U+EB52",
-  "surface": "action",
+  "meaning": "a filled heart",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Like",
   "codepoint": "U+E8E1",
-  "surface": "action",
+  "meaning": "like (thumbs up)",
   "styles": [
    "regular",
    "filled"
@@ -988,7 +928,7 @@
  {
   "name": "View",
   "codepoint": "U+E890",
-  "surface": "action",
+  "meaning": "view (an eye)",
   "styles": [
    "regular",
    "filled",
@@ -998,7 +938,7 @@
  {
   "name": "Hide",
   "codepoint": "U+ED1A",
-  "surface": "action",
+  "meaning": "hide (an eye struck through)",
   "styles": [
    "regular",
    "filled",
@@ -1008,27 +948,25 @@
  {
   "name": "SelectAll",
   "codepoint": "U+E8B3",
-  "surface": "action",
+  "meaning": "select all",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "ClearSelection",
   "codepoint": "U+E8E6",
-  "surface": "action",
+  "meaning": "clear the selection",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Lock",
   "codepoint": "U+E72E",
-  "surface": "action",
+  "meaning": "locked",
   "styles": [
    "regular",
    "filled",
@@ -1038,7 +976,7 @@
  {
   "name": "Unlock",
   "codepoint": "U+E785",
-  "surface": "action",
+  "meaning": "unlocked",
   "styles": [
    "regular",
    "filled",
@@ -1048,7 +986,7 @@
  {
   "name": "Shield",
   "codepoint": "U+EA18",
-  "surface": "action",
+  "meaning": "a shield: security, protection",
   "styles": [
    "regular",
    "filled"
@@ -1057,17 +995,16 @@
  {
   "name": "Permissions",
   "codepoint": "U+E8D7",
-  "surface": "action",
+  "meaning": "permissions (a key)",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Help",
   "codepoint": "U+E897",
-  "surface": "action",
+  "meaning": "help (a question in a circle)",
   "styles": [
    "regular",
    "filled",
@@ -1077,7 +1014,7 @@
  {
   "name": "Warning",
   "codepoint": "U+E7BA",
-  "surface": "status",
+  "meaning": "warning. A status glyph: by Brand's rule its symbol may be 2 px",
   "styles": [
    "regular",
    "filled"
@@ -1086,7 +1023,7 @@
  {
   "name": "Error",
   "codepoint": "U+E783",
-  "surface": "status",
+  "meaning": "error",
   "styles": [
    "regular",
    "filled"
@@ -1095,7 +1032,7 @@
  {
   "name": "Completed",
   "codepoint": "U+E930",
-  "surface": "status",
+  "meaning": "completed, success",
   "styles": [
    "regular",
    "filled",
@@ -1105,16 +1042,15 @@
  {
   "name": "Important",
   "codepoint": "U+E8C9",
-  "surface": "status",
+  "meaning": "important (exclamation)",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Clock",
   "codepoint": "U+E917",
-  "surface": "status",
+  "meaning": "a clock, time",
   "styles": [
    "regular",
    "filled",
@@ -1124,17 +1060,16 @@
  {
   "name": "History",
   "codepoint": "U+E81C",
-  "surface": "status",
+  "meaning": "history (a clock turning back)",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "System",
   "codepoint": "U+E770",
-  "surface": "settings",
+  "meaning": "the system: a monitor",
   "styles": [
    "regular",
    "filled"
@@ -1143,7 +1078,7 @@
  {
   "name": "TVMonitor",
   "codepoint": "U+E7F4",
-  "surface": "settings",
+  "meaning": "a display, a TV",
   "styles": [
    "regular",
    "filled"
@@ -1152,7 +1087,7 @@
  {
   "name": "Devices",
   "codepoint": "U+E772",
-  "surface": "settings",
+  "meaning": "devices: a screen and a phone",
   "styles": [
    "regular",
    "filled"
@@ -1161,7 +1096,7 @@
  {
   "name": "Personalize",
   "codepoint": "U+E771",
-  "surface": "settings",
+  "meaning": "personalise (a paint palette)",
   "styles": [
    "regular",
    "filled",
@@ -1171,7 +1106,7 @@
  {
   "name": "AllApps",
   "codepoint": "U+E71D",
-  "surface": "settings",
+  "meaning": "all apps",
   "styles": [
    "regular",
    "filled",
@@ -1181,7 +1116,7 @@
  {
   "name": "TimeLanguage",
   "codepoint": "U+E775",
-  "surface": "settings",
+  "meaning": "time and language: a globe with a clock",
   "styles": [
    "regular",
    "filled",
@@ -1191,7 +1126,7 @@
  {
   "name": "Game",
   "codepoint": "U+E7FC",
-  "surface": "settings",
+  "meaning": "games (a controller)",
   "styles": [
    "regular",
    "filled",
@@ -1201,45 +1136,41 @@
  {
   "name": "EaseOfAccess",
   "codepoint": "U+E776",
-  "surface": "settings",
+  "meaning": "accessibility",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "UpdateRestore",
   "codepoint": "U+E777",
-  "surface": "settings",
+  "meaning": "update and restore",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Bluetooth",
   "codepoint": "U+E702",
-  "surface": "settings",
+  "meaning": "Bluetooth",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Wifi",
   "codepoint": "U+E701",
-  "surface": "settings",
+  "meaning": "Wi-Fi",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Battery10",
   "codepoint": "U+E83F",
-  "surface": "settings",
+  "meaning": "battery, nearly full",
   "styles": [
    "regular",
    "filled",
@@ -1249,7 +1180,7 @@
  {
   "name": "BatteryCharging9",
   "codepoint": "U+E83E",
-  "surface": "settings",
+  "meaning": "battery, charging",
   "styles": [
    "regular",
    "filled",
@@ -1259,17 +1190,16 @@
  {
   "name": "PowerButton",
   "codepoint": "U+E7E8",
-  "surface": "settings",
+  "meaning": "power",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Brightness",
   "codepoint": "U+E706",
-  "surface": "settings",
+  "meaning": "brightness (a sun). Its rays meet on a single pixel column and row, so it follows the above-left centring rule",
   "styles": [
    "regular",
    "filled",
@@ -1279,7 +1209,7 @@
  {
   "name": "Volume",
   "codepoint": "U+E767",
-  "surface": "settings",
+  "meaning": "volume; left-aligned like the rest of the volume family",
   "styles": [
    "regular",
    "filled",
@@ -1289,7 +1219,7 @@
  {
   "name": "Volume0",
   "codepoint": "U+E992",
-  "surface": "settings",
+  "meaning": "volume, off (a speaker with no waves); the speaker keeps its place in the volume family, so it is left-aligned by design",
   "styles": [
    "regular",
    "filled"
@@ -1298,7 +1228,7 @@
  {
   "name": "Volume1",
   "codepoint": "U+E993",
-  "surface": "settings",
+  "meaning": "volume, medium (one wave); left-aligned like the rest of the volume family",
   "styles": [
    "regular",
    "filled",
@@ -1308,7 +1238,7 @@
  {
   "name": "Mute",
   "codepoint": "U+E74F",
-  "surface": "settings",
+  "meaning": "mute",
   "styles": [
    "regular",
    "filled",
@@ -1318,7 +1248,7 @@
  {
   "name": "Airplane",
   "codepoint": "U+E709",
-  "surface": "settings",
+  "meaning": "airplane mode",
   "styles": [
    "regular",
    "filled"
@@ -1327,7 +1257,7 @@
  {
   "name": "QuietHours",
   "codepoint": "U+E708",
-  "surface": "settings",
+  "meaning": "quiet hours, night (a moon)",
   "styles": [
    "regular",
    "filled"
@@ -1336,7 +1266,7 @@
  {
   "name": "MapPin",
   "codepoint": "U+E707",
-  "surface": "settings",
+  "meaning": "location (a map pin)",
   "styles": [
    "regular",
    "filled",
@@ -1346,16 +1276,17 @@
  {
   "name": "Microphone",
   "codepoint": "U+E720",
-  "surface": "settings",
+  "meaning": "microphone",
   "styles": [
    "regular",
-   "filled"
+   "filled",
+   "accent"
   ]
  },
  {
   "name": "Camera",
   "codepoint": "U+E722",
-  "surface": "settings",
+  "meaning": "camera",
   "styles": [
    "regular",
    "filled",
@@ -1365,7 +1296,7 @@
  {
   "name": "Speakers",
   "codepoint": "U+E7F5",
-  "surface": "settings",
+  "meaning": "speakers",
   "styles": [
    "regular",
    "filled",
@@ -1375,7 +1306,7 @@
  {
   "name": "Headphone",
   "codepoint": "U+E7F6",
-  "surface": "settings",
+  "meaning": "headphones",
   "styles": [
    "regular",
    "filled"
@@ -1384,7 +1315,7 @@
  {
   "name": "KeyboardClassic",
   "codepoint": "U+E765",
-  "surface": "settings",
+  "meaning": "keyboard",
   "styles": [
    "regular",
    "filled",
@@ -1394,7 +1325,7 @@
  {
   "name": "Mouse",
   "codepoint": "U+E962",
-  "surface": "settings",
+  "meaning": "a mouse",
   "styles": [
    "regular",
    "filled",
@@ -1404,7 +1335,7 @@
  {
   "name": "Project",
   "codepoint": "U+EBC6",
-  "surface": "settings",
+  "meaning": "project to a screen (a projector)",
   "styles": [
    "regular",
    "filled",
@@ -1414,84 +1345,17 @@
  {
   "name": "Ringer",
   "codepoint": "U+EA8F",
-  "surface": "settings",
+  "meaning": "notifications (a bell)",
   "styles": [
    "regular",
-   "filled"
+   "filled",
+   "accent"
   ]
  },
  {
   "name": "ActionCenter",
   "codepoint": "U+E91C",
-  "surface": "settings",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "Lightbulb",
-  "codepoint": "U+EA80",
-  "surface": "settings",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "Color",
-  "codepoint": "U+E790",
-  "surface": "settings",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "Font",
-  "codepoint": "U+E8D2",
-  "surface": "settings",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "Emoji",
-  "codepoint": "U+E899",
-  "surface": "settings",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "LocaleLanguage",
-  "codepoint": "U+F2B7",
-  "surface": "settings",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "Globe",
-  "codepoint": "U+E774",
-  "surface": "settings",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "DeveloperTools",
-  "codepoint": "U+EC7A",
-  "surface": "settings",
+  "meaning": "the action centre (a message)",
   "styles": [
    "regular",
    "filled",
@@ -1501,7 +1365,74 @@
  {
   "name": "Feedback",
   "codepoint": "U+ED15",
-  "surface": "settings",
+  "meaning": "give feedback (a smiling speech bubble)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Lightbulb",
+  "codepoint": "U+EA80",
+  "meaning": "an idea (a light bulb)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Color",
+  "codepoint": "U+E790",
+  "meaning": "colour (a drop)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Font",
+  "codepoint": "U+E8D2",
+  "meaning": "fonts (a letter A)",
+  "styles": [
+   "regular",
+   "accent"
+  ]
+ },
+ {
+  "name": "Emoji",
+  "codepoint": "U+E899",
+  "meaning": "emoji (a smiling face)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "LocaleLanguage",
+  "codepoint": "U+F2B7",
+  "meaning": "language (a letter A beside a script character)",
+  "styles": [
+   "regular",
+   "accent"
+  ]
+ },
+ {
+  "name": "Globe",
+  "codepoint": "U+E774",
+  "meaning": "the internet, a globe",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "DeveloperTools",
+  "codepoint": "U+EC7A",
+  "meaning": "developer tools (a terminal prompt)",
   "styles": [
    "regular",
    "filled",
@@ -1511,7 +1442,7 @@
  {
   "name": "Shop",
   "codepoint": "U+E719",
-  "surface": "settings",
+  "meaning": "the store (a shopping bag)",
   "styles": [
    "regular",
    "filled"
@@ -1520,17 +1451,16 @@
  {
   "name": "SignOut",
   "codepoint": "U+F3B1",
-  "surface": "settings",
+  "meaning": "sign out",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Diagnostic",
   "codepoint": "U+E9D9",
-  "surface": "settings",
+  "meaning": "diagnostics (a pulse)",
   "styles": [
    "regular",
    "filled",
@@ -1540,7 +1470,7 @@
  {
   "name": "Calculator",
   "codepoint": "U+E8EF",
-  "surface": "settings",
+  "meaning": "calculator",
   "styles": [
    "regular",
    "filled",
@@ -1550,16 +1480,25 @@
  {
   "name": "Repair",
   "codepoint": "U+E90F",
-  "surface": "settings",
+  "meaning": "repair (a wrench)",
   "styles": [
    "regular",
    "filled"
   ]
  },
  {
-  "name": "Folder",
-  "codepoint": "U+E8B7",
-  "surface": "explorer",
+  "name": "Document",
+  "codepoint": "U+E8A5",
+  "meaning": "a document",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Page",
+  "codepoint": "U+E7C3",
+  "meaning": "a page",
   "styles": [
    "regular",
    "filled"
@@ -1568,7 +1507,7 @@
  {
   "name": "OpenFolderHorizontal",
   "codepoint": "U+ED25",
-  "surface": "explorer",
+  "meaning": "an open folder",
   "styles": [
    "regular",
    "filled",
@@ -1578,123 +1517,7 @@
  {
   "name": "NewFolder",
   "codepoint": "U+E8F4",
-  "surface": "explorer",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "Document",
-  "codepoint": "U+E8A5",
-  "surface": "explorer",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "Page",
-  "codepoint": "U+E7C3",
-  "surface": "explorer",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "Video",
-  "codepoint": "U+E714",
-  "surface": "explorer",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "MusicNote",
-  "codepoint": "U+EC4F",
-  "surface": "explorer",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "Library",
-  "codepoint": "U+E8F1",
-  "surface": "explorer",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "HardDrive",
-  "codepoint": "U+EDA2",
-  "surface": "explorer",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "USB",
-  "codepoint": "U+E88E",
-  "surface": "explorer",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "Network",
-  "codepoint": "U+E968",
-  "surface": "explorer",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "Cloud",
-  "codepoint": "U+E753",
-  "surface": "explorer",
-  "styles": [
-   "regular",
-   "filled"
-  ]
- },
- {
-  "name": "Mail",
-  "codepoint": "U+E715",
-  "surface": "explorer",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "CellPhone",
-  "codepoint": "U+E8EA",
-  "surface": "explorer",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ]
- },
- {
-  "name": "ZipFolder",
-  "codepoint": "U+F012",
-  "surface": "explorer",
+  "meaning": "a new folder",
   "styles": [
    "regular",
    "filled",
@@ -1704,7 +1527,106 @@
  {
   "name": "MoveToFolder",
   "codepoint": "U+E8DE",
-  "surface": "explorer",
+  "meaning": "move into a folder",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "ZipFolder",
+  "codepoint": "U+F012",
+  "meaning": "a compressed (zip) file",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Video",
+  "codepoint": "U+E714",
+  "meaning": "a video",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "MusicNote",
+  "codepoint": "U+EC4F",
+  "meaning": "music (notes)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Library",
+  "codepoint": "U+E8F1",
+  "meaning": "a library (books)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "HardDrive",
+  "codepoint": "U+EDA2",
+  "meaning": "a drive",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "USB",
+  "codepoint": "U+E88E",
+  "meaning": "a USB device (a USB-A plug)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Network",
+  "codepoint": "U+E968",
+  "meaning": "a network",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Cloud",
+  "codepoint": "U+E753",
+  "meaning": "the cloud",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Mail",
+  "codepoint": "U+E715",
+  "meaning": "mail",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "CellPhone",
+  "codepoint": "U+E8EA",
+  "meaning": "a phone",
   "styles": [
    "regular",
    "filled",
@@ -1714,25 +1636,24 @@
  {
   "name": "List",
   "codepoint": "U+EA37",
-  "surface": "explorer",
+  "meaning": "a list",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "BulletedList",
   "codepoint": "U+E8FD",
-  "surface": "explorer",
+  "meaning": "a bulleted list",
   "styles": [
    "regular",
-   "filled"
+   "accent"
   ]
  },
  {
   "name": "ViewAll",
   "codepoint": "U+E8A9",
-  "surface": "explorer",
+  "meaning": "view all",
   "styles": [
    "regular",
    "filled"
@@ -1741,7 +1662,7 @@
  {
   "name": "GridView",
   "codepoint": "U+F0E2",
-  "surface": "explorer",
+  "meaning": "grid view. Three equal squares with 1 px gaps cannot divide the 20 px box evenly, so at 20 px the grid sits 1 px above-left of centre",
   "styles": [
    "regular",
    "filled"
@@ -1750,7 +1671,7 @@
  {
   "name": "Tiles",
   "codepoint": "U+ECA5",
-  "surface": "explorer",
+  "meaning": "tiles view",
   "styles": [
    "regular",
    "filled"
@@ -1759,7 +1680,7 @@
  {
   "name": "PreviewLink",
   "codepoint": "U+E8A1",
-  "surface": "explorer",
+  "meaning": "the preview pane",
   "styles": [
    "regular",
    "filled",
@@ -1769,7 +1690,7 @@
  {
   "name": "OpenWith",
   "codepoint": "U+E7AC",
-  "surface": "explorer",
+  "meaning": "open with another app",
   "styles": [
    "regular",
    "filled",
@@ -1779,7 +1700,7 @@
  {
   "name": "Recent",
   "codepoint": "U+E823",
-  "surface": "explorer",
+  "meaning": "recent (a clock)",
   "styles": [
    "regular",
    "filled",
@@ -1789,7 +1710,7 @@
  {
   "name": "Home",
   "codepoint": "U+E80F",
-  "surface": "explorer",
+  "meaning": "home",
   "styles": [
    "regular",
    "filled"
@@ -1798,7 +1719,7 @@
  {
   "name": "Play",
   "codepoint": "U+E768",
-  "surface": "media",
+  "meaning": "play",
   "styles": [
    "regular",
    "filled"
@@ -1807,7 +1728,7 @@
  {
   "name": "Pause",
   "codepoint": "U+E769",
-  "surface": "media",
+  "meaning": "pause",
   "styles": [
    "regular",
    "filled"
@@ -1816,7 +1737,7 @@
  {
   "name": "Stop",
   "codepoint": "U+E71A",
-  "surface": "media",
+  "meaning": "stop",
   "styles": [
    "regular",
    "filled"
@@ -1825,91 +1746,83 @@
  {
   "name": "RepeatAll",
   "codepoint": "U+E8EE",
-  "surface": "media",
+  "meaning": "repeat all",
   "styles": [
    "regular",
-   "filled"
+   "accent"
   ]
  },
  {
   "name": "Shuffle",
   "codepoint": "U+E8B1",
-  "surface": "media",
+  "meaning": "shuffle",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Bold",
   "codepoint": "U+E8DD",
-  "surface": "text",
+  "meaning": "bold text. The Bold glyph is drawn with 2 px strokes by definition",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Italic",
   "codepoint": "U+E8DB",
-  "surface": "text",
+  "meaning": "italic text",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "Underline",
   "codepoint": "U+E8DC",
-  "surface": "text",
+  "meaning": "underlined text",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "AlignLeft",
   "codepoint": "U+E8E4",
-  "surface": "text",
+  "meaning": "align left",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "AlignCenter",
   "codepoint": "U+E8E3",
-  "surface": "text",
+  "meaning": "align centre",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "AlignRight",
   "codepoint": "U+E8E2",
-  "surface": "text",
+  "meaning": "align right",
   "styles": [
-   "regular",
-   "filled"
+   "regular"
   ]
  },
  {
   "name": "FontSize",
   "codepoint": "U+E8E9",
-  "surface": "text",
+  "meaning": "font size (a large and a small A)",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ]
  },
  {
   "name": "Highlight",
   "codepoint": "U+E7E6",
-  "surface": "text",
+  "meaning": "highlight (a marker)",
   "styles": [
    "regular",
    "filled",
