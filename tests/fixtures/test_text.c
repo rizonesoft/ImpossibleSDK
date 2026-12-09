@@ -720,16 +720,43 @@ static int run_metrics(const char *font_path, im_fixed size_px) {
     print_str(" gpos_kern="); print_i64(font.has_gpos_kern ? 1 : 0);
     print_str("\n");
 
+    test_alloc_ctx actx = { .fail_after = -1 };
+    im_allocator alloc = make_alloc(&actx);
+    uint32_t pixels[48 * 48];
+    im_surface surf = { pixels, 48, 48, 48, { 0 }, IM_ONE, NULL, NULL };
+    const int ox = 12;
+    const int oy = 32;
+
     for (uint32_t cp = 32; cp <= 126; ++cp) {
         uint16_t gid = im_font_glyph_index(&font, cp);
         im_glyph_metrics gm;
         if (im_font_glyph_metrics(&font, gid, &gm)) {
+            for (int i = 0; i < 48 * 48; ++i) pixels[i] = 0;
+            bool drew = im_font_draw_glyph(&surf, alloc, &font, gid, ox * IM_ONE, oy * IM_ONE, size_px, 0xFFFFFFFFu);
+            if (!drew) { im_free(data); return 4; }
+            int min_x = 48, min_y = 48, max_x = -1, max_y = -1;
+            for (int y = 0; y < 48; ++y) {
+                for (int x = 0; x < 48; ++x) {
+                    if (((pixels[y * 48 + x] >> 16) & 0xFFu) > 0) {
+                        if (x < min_x) min_x = x;
+                        if (y < min_y) min_y = y;
+                        if (x > max_x) max_x = x;
+                        if (y > max_y) max_y = y;
+                    }
+                }
+            }
             print_str("CP "); print_i64(cp);
             print_str(" gid="); print_i64(gid);
             print_str(" adv_u="); print_i64(gm.advance_width);
             print_str(" adv_fx="); print_i64(im_font_scale_units(&font, gm.advance_width, size_px));
             print_str(" box="); print_i64(gm.x_min); print_str(","); print_i64(gm.y_min);
             print_str(","); print_i64(gm.x_max); print_str(","); print_i64(gm.y_max);
+            if (max_x < 0) {
+                print_str(" ink=EMPTY");
+            } else {
+                print_str(" ink="); print_i64(min_x - ox); print_str(","); print_i64(min_y - oy);
+                print_str(","); print_i64(max_x + 1 - ox); print_str(","); print_i64(max_y + 1 - oy);
+            }
             print_str("\n");
         }
     }

@@ -4794,6 +4794,9 @@ class Drawing(unittest.TestCase):
             self.assertEqual(mr.returncode, 0, mr.stdout + mr.stderr)
             upem = None
             checked = 0
+            inked_dx_sum = 0.0
+            inked_dy_sum = 0.0
+            inked_count = 0
             for line in mr.stdout.splitlines():
                 if line.startswith("FONT "):
                     for tok in line.split()[1:]:
@@ -4806,24 +4809,48 @@ class Drawing(unittest.TestCase):
                     gid = int(kv[2].split("=")[1])
                     adv_fx = int(kv[4].split("=")[1])
                     sdk_box = tuple(int(v) for v in kv[5].split("=")[1].split(","))
+                    ink_s = kv[6].split("=")[1]
+                    sdk_ink = None if ink_s == "EMPTY" else tuple(int(v) for v in ink_s.split(","))
                     dw_gid, dw_em, dw_box_em = dw_adv[(fpath, cp)]
                     self.assertEqual(gid, dw_gid, f"{fpath} cp={cp} gid")
                     expected_fx = int(round(dw_em * size_px * 65536.0))
                     self.assertLessEqual(abs(adv_fx - expected_fx), 1, f"{fpath} size={size_px} cp={cp}")
                     if dw_box_em is None:
                         self.assertEqual(sdk_box, (0, 0, 0, 0), f"{fpath} cp={cp} empty box")
+                        self.assertIsNone(sdk_ink, f"{fpath} cp={cp} empty glyph drew ink")
                     else:
                         dw_box_u = tuple(int(round(v * upem)) for v in dw_box_em)
-                        # TrueType glyf header stores control-point bounds; curve bounds lie within control-point bounds
-                        # (exact when extrema are on-curve, and within a small margin otherwise).
+                        # TrueType glyf header stores control-point bounds; curve bounds lie within control-point bounds.
                         for i in range(4):
                             self.assertLessEqual(
                                 abs(sdk_box[i] - dw_box_u[i]),
                                 max(2, upem // 100),
                                 f"{fpath} cp={cp} box[{i}] sdk={sdk_box} dw={dw_box_u}",
                             )
+                        self.assertIsNotNone(sdk_ink, f"{fpath} cp={cp} non-empty glyph drew no ink")
+                        # Compare actual rasterised pixel ink box (baseline-relative y-down) against
+                        # GlyphTypeface outline bounds scaled to size_px using floor/ceil pixel enclosure.
+                        import math
+                        dw_ink = (
+                            math.floor(dw_box_em[0] * size_px),
+                            math.floor(-dw_box_em[3] * size_px),
+                            math.ceil(dw_box_em[2] * size_px),
+                            math.ceil(-dw_box_em[1] * size_px),
+                        )
+                        for i in range(4):
+                            self.assertLessEqual(
+                                abs(sdk_ink[i] - dw_ink[i]),
+                                1,
+                                f"{fpath} size={size_px} cp={cp} ink[{i}] sdk={sdk_ink} dw={dw_ink}",
+                            )
+                        inked_dx_sum += ((sdk_ink[0] - dw_ink[0]) + (sdk_ink[2] - dw_ink[2])) * 0.5
+                        inked_dy_sum += ((sdk_ink[1] - dw_ink[1]) + (sdk_ink[3] - dw_ink[3])) * 0.5
+                        inked_count += 1
                     checked += 1
             self.assertEqual(checked, 95)
+            self.assertGreater(inked_count, 90)
+            self.assertLess(abs(inked_dx_sum / inked_count), 0.5, f"{fpath} size={size_px}: systematic X glyph shift")
+            self.assertLess(abs(inked_dy_sum / inked_count), 0.5, f"{fpath} size={size_px}: systematic Y glyph shift")
             if fpath.endswith("segoeui.ttf"):
                 self.assertIn("KERN AV=", mr.stdout)
                 self.assertIn("TAIL ", mr.stdout)
