@@ -1,5 +1,6 @@
 /* Impossible UI: WinUI-compatible focus manager (Tab, XYFocus arrows, AccessKey). Portable. */
 #include "focus.h"
+#include "unicode.h"
 #include "dirty.h"
 #include "input.h"
 #include <limits.h>
@@ -126,30 +127,15 @@ static size_t utf8_encode_cp(uint32_t cp, char out[4]) {
     return 0u;
 }
 
+/* Case-insensitive key for one scalar: Unicode 16 simple case folding (CaseFolding.txt statuses C and S, from the
+   unicode part) for every script, plus Turkish dotted capital I (U+0130) to 'i', the one pair simple folding leaves
+   apart that WinUI's locale-aware uppercase joins. */
 static uint32_t cp_fold(uint32_t cp) {
-    if (cp >= 'A' && cp <= 'Z') return cp + ('a' - 'A');
-    if (cp >= 0xC0u && cp <= 0xDEu && cp != 0xD7u) return cp + 0x20u;
-    /* Latin Extended-A (U+0100..U+017E): Turkish İ (U+0130) -> 'i'; even-odd pairs in 0x0100..0x0136
-       (excluding 0x0130), 0x014A..0x0176, and odd-even pairs in 0x0139..0x0147 (Polish Ł) and 0x0179..0x017D. */
     if (cp == 0x0130u) return 'i';
-    if (cp >= 0x0100u && cp <= 0x0136u && (cp & 1u) == 0u) return cp + 1u;
-    if (cp >= 0x0139u && cp <= 0x0147u && (cp & 1u) == 1u) return cp + 1u;
-    if (cp >= 0x014Au && cp <= 0x0176u && (cp & 1u) == 0u) return cp + 1u;
-    if (cp == 0x0178u) return 0x00FFu;
-    if (cp >= 0x0179u && cp <= 0x017Du && (cp & 1u) == 1u) return cp + 1u;
-    /* Greek uppercase -> lowercase (including monotonic tonic vowels Ά..Ώ). */
-    if (cp == 0x0386u) return 0x03ACu;
-    if (cp >= 0x0388u && cp <= 0x038Au) return cp + 0x25u;
-    if (cp == 0x038Cu) return 0x03CCu;
-    if (cp >= 0x038Eu && cp <= 0x038Fu) return cp + 0x3Fu;
-    if (cp >= 0x0391u && cp <= 0x03ABu && cp != 0x03A2u) return cp + 0x20u;
-    if (cp == 0x03C2u) return 0x03C3u;
-    /* Cyrillic: U+0400..U+040F -> U+0450..U+045F (Russian Ё), U+0410..U+042F -> U+0430..U+044F,
-       and Cyrillic Extended even-odd pairs U+0490..U+04BE (Ukrainian Ґ U+0490 -> ґ U+0491). */
-    if (cp >= 0x0400u && cp <= 0x040Fu) return cp + 0x50u;
-    if (cp >= 0x0410u && cp <= 0x042Fu) return cp + 0x20u;
-    if (cp >= 0x0490u && cp <= 0x04BEu && (cp & 1u) == 0u) return cp + 1u;
-    return cp;
+    uint32_t out = cp;
+    size_t n = 0;
+    if (im_unicode_casefold(IM_CASEFOLD_SIMPLE, &cp, 1u, &out, 1u, &n) != IM_UNICODE_OK || n != 1u) return cp;
+    return out;
 }
 
 static bool str_ieq(const char *a, const char *b) {

@@ -2234,6 +2234,18 @@ class LiveReference(unittest.TestCase):
                         changed_rows += 1
                 self.assertGreaterEqual(changed_rows, 3, f"{theme}: WinUI capture missing 3-row two-ring focus visual above button (changed_rows={changed_rows})")
                 self.assertTrue(saw_bright and saw_dark, f"{theme}: WinUI capture missing contrasting outer+inner rings (bright={saw_bright}, dark={saw_dark})")
+                # Each straight ring row of both captures against its own expected colour (reconciliation 1): the
+                # unfocused rows 13 to 15 are the ground, the focused rows 13 and 14 the outer ring and row 15 the
+                # inner ring, composited over the ground (FocusStrokeColorOuter / FocusStrokeColorInner).
+                ground, outer, inner = ((0x20, 255, 10) if theme == "dark" else (0xF3, 26, 251))
+                for y, want_kbd in ((13, outer), (14, outer), (15, inner)):
+                    for x in range(40, 120):
+                        off = (y * 160 + x) * 4
+                        rest_px, kbd_px = rest_buf[off:off + 3], kbd_buf[off:off + 3]
+                        self.assertLessEqual(max(abs(v - ground) for v in rest_px), 2,
+                                             f"{theme}: unfocused row {y} x {x} is {list(rest_px)}, not the ground {ground}")
+                        self.assertLessEqual(max(abs(v - want_kbd) for v in kbd_px), 4,
+                                             f"{theme}: focused row {y} x {x} is {list(kbd_px)}, not {want_kbd}")
 
                 sdk_path = Path(build_tmp) / f"sdk_focus_{theme}.bgra"
                 subprocess.run(

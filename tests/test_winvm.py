@@ -223,6 +223,20 @@ class LivePass(unittest.TestCase):
     def test_control_shots_source_makes_live_pass_owed(self):
         self.assertTrue(live.owes("tests/fixtures/control_shots.c"))
 
+    def test_pack_carries_every_binary_the_live_tests_ask_for(self):
+        """A live test that asks for a binary the pack leaves out fails on the machine (2026-12-09: test-text.exe and
+        test-input-focus.exe were missing), so the pack list is read from tests/test_live.py, not kept by hand."""
+        root = Path(__file__).resolve().parents[1]
+        wanted = live.live_test_binaries(root)
+        for name in ("control-shots.exe", "test-panels.exe", "test-resources.exe", "test-text.exe",
+                     "test-input-focus.exe", "test-window-input.exe"):
+            self.assertIn(name, wanted)
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "tests").mkdir()
+            (Path(td) / "tests" / "test_live.py").write_text(
+                'a = _test_binary("brand-new.exe")\nb = _test_binary( "other-one.exe", root=x)\n', encoding="utf-8")
+            self.assertEqual(live.live_test_binaries(td), ["brand-new.exe", "other-one.exe"])
+
 
 if __name__ == "__main__":
     unittest.main()

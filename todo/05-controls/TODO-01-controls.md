@@ -172,6 +172,8 @@ The layer that menus, lists, tips and dialogs open in.
 - [ ] Nest pop-ups and close the right number in `ui/popup.c`. Done when: a three level script closes one per Escape. Cheaper substitute: all.
 - [ ] Move focus in, keep it in when asked, and return it, in `ui/popup.c`. Done when: the focus log equals real WinUI's. Cheaper substitute: no return.
 - [ ] Draw shadow, border, Acrylic area and the opening motion in `ui/popup.c`. Done when: frames at 10 instants match. Cheaper substitute: at once.
+- [ ] Draw every open pop-up's elevation shadow through one shared `im_shadow_cache` (`ui/shadow.h`, from `D01 T01 §12`) in `ui/popup.c`. Done when: an open menu's second frame records zero new blurs in `blur_computations`, through the production paint path rather than a direct `im_shadow_draw` call. Cheaper substitute: blurring each frame.
+- [ ] Compose engine drawing over an active system backdrop in premultiplied alpha, in `ui/draw.c` and `ui/layer.c`. Done when: a button and text drawn over a window whose `backdrop_active` is true keep their real WinUI pixels against the screen behind (alpha 255 where opaque, partial alpha at anti-aliased edges, 0 elsewhere), where `D01 T01 §12` covers only a canvas the caller writes itself. Cheaper substitute: opaque fallback colour under all engine content.
 - [ ] Draw the overlay behind when asked in `ui/popup.c`. Done when: the covered page matches real WinUI. Cheaper substitute: none.
 - [ ] Give the Window pattern and modal state in `ui/popup.c`. Done when: the dump equals real WinUI's. Cheaper substitute: a group.
 - [ ] Commit: `controls: pop-ups, flyouts and light dismissal`

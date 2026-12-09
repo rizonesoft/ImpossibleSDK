@@ -9,6 +9,7 @@
 #include "input.h"
 #include "layer.h"
 #include "layout.h"
+#include "unicode.h"
 #include "resources.h"
 #include "tree.h"
 #include <windows.h>
@@ -1043,6 +1044,46 @@ static void test_round1_regressions(void) {
     im_node_set_access_key(fbtn, "\xCE\x86");
     im_focus_set_access_key_mode(&ffm, true);
     check(im_focus_feed_access_key(&ffm, 0x03ACu) == fbtn, "R5-8: Greek tonic 'Ά' matches typed 'ά'");
+
+    /* Reconciliation 1 class regression: every scalar Unicode 16 simple case folding moves (Vietnamese Ạ, Armenian,
+       Georgian Mtavruli, Cherokee, Deseret and every other pair), set as the access key, is activated by typing the
+       scalar it folds to, and the reverse. A hand-written range list missed pairs five times. */
+    {
+        uint32_t pairs = 0u, misses = 0u, first_miss = 0u;
+        for (uint32_t cp = 1u; cp <= 0x10FFFFu; cp++) {
+            if (cp >= 0xD800u && cp <= 0xDFFFu) continue;
+            uint32_t folded = cp;
+            size_t n = 0;
+            if (im_unicode_casefold(IM_CASEFOLD_SIMPLE, &cp, 1u, &folded, 1u, &n) != IM_UNICODE_OK || n != 1u ||
+                folded == cp) continue;
+            for (int dir = 0; dir < 2; dir++) {
+                uint32_t key = dir ? folded : cp, typed = dir ? cp : folded;
+                char utf8[5] = {0};
+                if (key < 0x80u) utf8[0] = (char)key;
+                else if (key < 0x800u) { utf8[0] = (char)(0xC0u | (key >> 6)); utf8[1] = (char)(0x80u | (key & 0x3Fu)); }
+                else if (key < 0x10000u) {
+                    utf8[0] = (char)(0xE0u | (key >> 12)); utf8[1] = (char)(0x80u | ((key >> 6) & 0x3Fu));
+                    utf8[2] = (char)(0x80u | (key & 0x3Fu));
+                } else {
+                    utf8[0] = (char)(0xF0u | (key >> 18)); utf8[1] = (char)(0x80u | ((key >> 12) & 0x3Fu));
+                    utf8[2] = (char)(0x80u | ((key >> 6) & 0x3Fu)); utf8[3] = (char)(0x80u | (key & 0x3Fu));
+                }
+                im_node_set_access_key(fbtn, utf8);
+                im_focus_set_access_key_mode(&ffm, true);
+                pairs++;
+                if (im_focus_feed_access_key(&ffm, typed) != fbtn) {
+                    if (!misses) first_miss = cp;
+                    misses++;
+                }
+                im_focus_set_access_key_mode(&ffm, false);
+            }
+        }
+        if (misses) { print_str("first missed case pair at U+"); print_i64((int64_t)first_miss); print_str("\n"); }
+        check(pairs > 2800u && misses == 0u, "R1-2: every Unicode simple case-folding pair activates its access key");
+        im_node_set_access_key(fbtn, "\xE1\xBA\xA0"); /* Vietnamese Ạ U+1EA0 */
+        im_focus_set_access_key_mode(&ffm, true);
+        check(im_focus_feed_access_key(&ffm, 0x1EA1u) == fbtn, "R1-2: Vietnamese 'Ạ' matches typed 'ạ'");
+    }
 
     im_focus_destroy(&ffm);
     im_tree_destroy(&ft);

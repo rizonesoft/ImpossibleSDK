@@ -54,7 +54,7 @@ Sections: 6 | Checklist items: 42
 
 ### Phase 3: All controls
 
-Sections: 103 | Checklist items: 1082
+Sections: 103 | Checklist items: 1084
 
 | Status | Reference   | Deliverable                                         | Needs                         | Items |
 | ------ | ----------- | --------------------------------------------------- | ----------------------------- | ----- |
@@ -70,7 +70,7 @@ Sections: 103 | Checklist items: 1082
 | [ ]    | D05 T01 §4  | Commands and data lists                             | none                          | 9     |
 | [ ]    | D05 T01 §5  | Automation peers and inventory ids                  | none                          | 8     |
 | [ ]    | D05 T01 §2  | Scroll view                                         | windows-host, display-session | 14    |
-| [ ]    | D05 T01 §3  | Pop-ups, flyouts and light dismissal                | windows-host, display-session | 9     |
+| [ ]    | D05 T01 §3  | Pop-ups, flyouts and light dismissal                | windows-host, display-session | 11    |
 | [ ]    | D05 T01 §6  | Repeat, toggle and hyperlink buttons                | windows-host, display-session | 14    |
 | [ ]    | D05 T01 §7  | Check box                                           | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §12 | Menu flyout and context menu                        | windows-host, display-session | 15    |
@@ -311,4 +311,4 @@ Sections: 2 | Checklist items: 6
 
 Progress: 47/247 verified sections, 34 ready to run now.
 
-Checklist: 261/1864 items completed (includes Commit items).
+Checklist: 261/1866 items completed (includes Commit items).

@@ -14,6 +14,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -50,6 +51,7 @@ COVERED = (
     "tests/fixtures/test_shadow_material.c",
     "tests/fixtures/test_text.c",
     "tests/fixtures/test_window_input.c",
+    "tests/fixtures/test_backdrop.c",
     "tests/fixtures/control_shots.c",
     "tests/fixtures/path_theme_shots.h",
     "tests/fixtures/path_theme_shots.xaml",
@@ -75,6 +77,8 @@ COVERED = (
     "ui/font.h",
     "ui/gradient.c",
     "ui/gradient.h",
+    "ui/host.c",
+    "ui/host.h",
     "ui/input.c",
     "ui/input.h",
     "ui/layer.c",
@@ -230,6 +234,12 @@ def _run_with_tree_kill(command, cwd, timeout, check=False):
     return proc.returncode
 
 
+def live_test_binaries(root):
+    """Every test binary tests/test_live.py asks for through _test_binary, so the pack never misses one a test needs."""
+    text = (Path(root) / "tests" / "test_live.py").read_text(encoding="utf-8")
+    return sorted(set(re.findall(r'_test_binary\(\s*"([A-Za-z0-9_.-]+\.exe)"', text)))
+
+
 def pack(root):
     """The whole job in one folder on a Windows disk: the tree, the program, Python and a font. Its path and fingerprint."""
     work = windows_temp() / "impossible-live" / hashlib.sha256(str(root).encode()).hexdigest()[:12]
@@ -243,9 +253,11 @@ def pack(root):
         shutil.copyfile(root / name, target)
     packed = fingerprint(job / "repo", names)
     if not (root / "build/linux/build.ninja").is_file() or not shutil.which("cmake"):
-        raise RuntimeError("pack requires cmake and configured build/linux to rebuild control-shots.exe")
-    _run_with_tree_kill(["cmake", "--build", str(root / "build/linux"), "--target", "control-shots", "test-panels", "test-resources"], cwd=root, timeout=300, check=True)
-    for bin_name in ("control-shots.exe", "test-panels.exe", "test-resources.exe"):
+        raise RuntimeError("pack requires cmake and configured build/linux to rebuild the live test binaries")
+    binaries = live_test_binaries(root)
+    _run_with_tree_kill(["cmake", "--build", str(root / "build/linux"), "--target", *[Path(b).stem for b in binaries]],
+                        cwd=root, timeout=300, check=True)
+    for bin_name in binaries:
         src_bin = root / "build/linux/test" / bin_name
         if not src_bin.is_file():
             raise RuntimeError(f"{bin_name} missing after rebuild: {src_bin}")
