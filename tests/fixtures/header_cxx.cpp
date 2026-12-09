@@ -22,6 +22,7 @@
 #include "clip.h"
 #include "dirty.h"
 #include "draw.h"
+#include "focus.h"
 #include "font.h"
 #include "frame.h"
 #include "gradient.h"

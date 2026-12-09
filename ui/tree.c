@@ -291,7 +291,6 @@ bool im_tree_remove_child(im_tree *tree, im_node *parent, im_node *child) {
     for (uint32_t i = 0; i < parent->child_count; i++) {
         if (parent->children[i] == child) {
             if (tree) {
-                notify_tree_observers(tree, child, IM_TREE_OBS_DETACH);
                 record_detached_damage(tree, child);
             }
             for (uint32_t j = i; j + 1u < parent->child_count; j++) {
@@ -305,6 +304,10 @@ bool im_tree_remove_child(im_tree *tree, im_node *parent, im_node *child) {
                 im_tree_invalidate_paint(parent);
             }
             im_tree_invalidate_measure(parent);
+            /* Notify observers LAST so an observer callback that destroys child cannot invalidate our state. */
+            if (tree) {
+                notify_tree_observers(tree, child, IM_TREE_OBS_DETACH);
+            }
             return true;
         }
     }
@@ -607,10 +610,10 @@ void im_node_set_visibility(im_node *node, im_visibility visibility) {
         queue_subtree_focus_visual_damage(node);
     }
     node->visibility = visibility;
+    im_tree_invalidate_measure(node);
     if (visibility == IM_VIS_COLLAPSED && node->owner_tree) {
         notify_tree_observers(node->owner_tree, node, IM_TREE_OBS_STATE_CHANGE);
     }
-    im_tree_invalidate_measure(node);
 }
 
 bool im_tree_add_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT void *ctx) {
@@ -643,10 +646,10 @@ void im_tree_remove_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT v
 void im_node_set_enabled(im_node *node, bool enabled) {
     if (!node || node->is_enabled == enabled) return;
     node->is_enabled = enabled;
+    im_tree_invalidate_paint(node);
     if (!enabled && node->owner_tree) {
         notify_tree_observers(node->owner_tree, node, IM_TREE_OBS_STATE_CHANGE);
     }
-    im_tree_invalidate_paint(node);
 }
 
 void im_node_set_tab_stop(im_node *node, bool is_tab_stop) {
@@ -684,24 +687,27 @@ void im_node_set_access_key(im_node *node, const char *key) {
     if (!node) return;
     for (size_t i = 0; i < sizeof(node->access_key); i++) node->access_key[i] = '\0';
     if (!key) return;
-    /* Copy whole UTF-8 scalars up to buffer capacity (up to 6 codepoints, never splitting a scalar). */
+    /* Copy whole UTF-8 scalars up to WinUI AccessKey.h MAX_ACCESS_KEY_LENGTH = 6 UTF-16 code units. */
     size_t i = 0;
+    uint32_t utf16_units = 0;
     while (key[i]) {
         uint8_t b0 = (uint8_t)key[i];
         size_t slen = 1u;
         if ((b0 & 0xE0u) == 0xC0u) slen = 2u;
         else if ((b0 & 0xF0u) == 0xE0u) slen = 3u;
         else if ((b0 & 0xF8u) == 0xF0u) slen = 4u;
-        if (i + slen >= sizeof(node->access_key)) break;
         bool valid = true;
         for (size_t k = 1u; k < slen; k++) {
             if (((uint8_t)key[i + k] & 0xC0u) != 0x80u) { valid = false; break; }
         }
         if (!valid) slen = 1u;
+        uint32_t units = (slen == 4u) ? 2u : 1u;
+        if (utf16_units + units > 6u || i + slen >= sizeof(node->access_key)) break;
         for (size_t k = 0u; k < slen; k++) {
             node->access_key[i + k] = key[i + k];
         }
         i += slen;
+        utf16_units += units;
     }
     node->access_key[i] = '\0';
 }
@@ -901,10 +907,10 @@ void im_node_set_state_visibility(im_node *node, bool active, im_visibility visi
                 queue_subtree_focus_visual_damage(node);
             }
             node->visibility = visibility;
+            im_tree_invalidate_measure(node);
             if (visibility == IM_VIS_COLLAPSED && node->owner_tree) {
                 notify_tree_observers(node->owner_tree, node, IM_TREE_OBS_STATE_CHANGE);
             }
-            im_tree_invalidate_measure(node);
         }
     } else if (node->state_mask & IM_SBIT_VISIBILITY) {
         node->state_mask &= ~IM_SBIT_VISIBILITY;
@@ -913,10 +919,10 @@ void im_node_set_state_visibility(im_node *node, bool active, im_visibility visi
                 queue_subtree_focus_visual_damage(node);
             }
             node->visibility = node->base_visibility;
+            im_tree_invalidate_measure(node);
             if (node->visibility == IM_VIS_COLLAPSED && node->owner_tree) {
                 notify_tree_observers(node->owner_tree, node, IM_TREE_OBS_STATE_CHANGE);
             }
-            im_tree_invalidate_measure(node);
         }
     }
 }

@@ -233,7 +233,10 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
         ScreenToClient(handle, &pt);
         im_event_kind tk = IM_TOUCH_MOVE;
         if (message == 0x0246) tk = IM_TOUCH_DOWN;
-        else if (message == 0x0247) tk = IM_TOUCH_UP;
+        else if (message == 0x0247) {
+            /* POINTER_MESSAGE_FLAG_CANCELED (0x8000 in HIWORD(wParam)) signals an aborted touch contact. */
+            tk = ((HIWORD(wide) & 0x8000u) != 0u) ? IM_TOUCH_CANCEL : IM_TOUCH_UP;
+        }
         im_event tev = {
             .kind = tk,
             .x = pt.x,

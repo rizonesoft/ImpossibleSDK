@@ -2028,10 +2028,10 @@ class LiveReference(unittest.TestCase):
                     {
                         "id": "tab-once",
                         "control": "StackPanel",
-                        "properties": {"Name": "OnceBox", "TabFocusNavigation": "Once", "TabIndex": 10, "Orientation": "Horizontal"},
+                        "properties": {"Name": "OnceBox", "TabFocusNavigation": "Once", "Orientation": "Horizontal"},
                         "children": [
-                            {"id": "tab-o1", "control": "Button", "properties": {"Name": "O1", "Content": "O1", "Width": 80, "Height": 32}},
-                            {"id": "tab-o2", "control": "Button", "properties": {"Name": "O2", "Content": "O2", "Width": 80, "Height": 32}},
+                            {"id": "tab-o1", "control": "Button", "properties": {"Name": "O1", "Content": "O1", "TabIndex": 10, "Width": 80, "Height": 32}},
+                            {"id": "tab-o2", "control": "Button", "properties": {"Name": "O2", "Content": "O2", "TabIndex": 11, "Width": 80, "Height": 32}},
                         ],
                     },
                 ],
@@ -2186,15 +2186,23 @@ class LiveReference(unittest.TestCase):
                 self.assertEqual(len(rest_buf), frame_bytes)
                 self.assertEqual(len(kbd_buf), frame_bytes)
                 changed_rows = 0
+                saw_bright = False
+                saw_dark = False
                 for y in range(12, 16):
                     row_diffs = 0
                     for x in range(40, 120):
                         off = (y * 160 + x) * 4
                         if max(abs(kbd_buf[off + c] - rest_buf[off + c]) for c in range(3)) > 16:
                             row_diffs += 1
+                            luma = (kbd_buf[off + 2] + kbd_buf[off + 1] + kbd_buf[off + 0]) // 3
+                            if luma >= 200:
+                                saw_bright = True
+                            elif luma <= 60:
+                                saw_dark = True
                     if row_diffs >= 60:
                         changed_rows += 1
-                self.assertGreaterEqual(changed_rows, 2, f"{theme}: WinUI capture missing both focus ring rows above button (changed_rows={changed_rows})")
+                self.assertGreaterEqual(changed_rows, 3, f"{theme}: WinUI capture missing 3-row two-ring focus visual above button (changed_rows={changed_rows})")
+                self.assertTrue(saw_bright and saw_dark, f"{theme}: WinUI capture missing contrasting outer+inner rings (bright={saw_bright}, dark={saw_dark})")
 
                 sdk_path = Path(build_tmp) / f"sdk_focus_{theme}.bgra"
                 subprocess.run(

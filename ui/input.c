@@ -542,6 +542,25 @@ static bool bubble_event(im_input_router *r, im_node *start_node, const im_input
     return handled;
 }
 
+/* Run bubble_event while protecting *io_target and *io_orig in router->active_dispatch
+   so any node destroyed by a handler is nulled out before returning in im_input_result. */
+static bool bubble_event_guarded(im_input_router *r, im_node *start_node, const im_input_event *ev,
+                                 im_fixed lx, im_fixed ly,
+                                 im_node **io_target, im_node **io_orig) {
+    im_node *slots[2] = { io_target ? *io_target : NULL, io_orig ? *io_orig : NULL };
+    im_input_dispatch_frame guard;
+    guard.original_target = slots[1];
+    guard.chain = slots;
+    guard.depth = 2u;
+    guard.prev = r->active_dispatch;
+    r->active_dispatch = &guard;
+    bool handled = bubble_event(r, start_node, ev, lx, ly);
+    r->active_dispatch = guard.prev;
+    if (io_target) *io_target = slots[0];
+    if (io_orig) *io_orig = slots[1];
+    return handled;
+}
+
 im_node *im_input_captured_node(const im_input_router *router, uint32_t pointer_id) {
     if (!router) return NULL;
     for (uint32_t i = 0; i < IM_INPUT_MAX_CONTACTS; i++) {
@@ -585,7 +604,7 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
             c->pointer_over = inside;
             res.original_target = c->original_target;
             res.target = c->captured;
-            res.handled = bubble_event(r, c->captured, ev, lx, ly);
+            res.handled = bubble_event_guarded(r, c->captured, ev, lx, ly, &res.target, &res.original_target);
             res.outcome = IM_INPUT_OUTCOME_HOVER;
             res.needs_repaint = changed || res.handled;
             return res;
@@ -602,7 +621,7 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         res.original_target = hit;
         res.target = owner;
         if (hit) {
-            res.handled = bubble_event(r, hit, ev, lx, ly);
+            res.handled = bubble_event_guarded(r, hit, ev, lx, ly, &res.target, &res.original_target);
         }
         res.outcome = IM_INPUT_OUTCOME_HOVER;
         res.needs_repaint = hover_changed || res.handled;
@@ -671,7 +690,22 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
 
     case IM_INPUT_POINTER_UP: {
         im_pointer_contact *c = find_contact(r, ev->pointer_id);
-        if (!c || !c->captured) return res;
+        if (!c || !c->captured) {
+            /* No active default capture (e.g. a custom control consumed PointerDown): still hit-test
+               and bubble PointerUp so the custom control can finish its interaction. */
+            im_fixed lx = 0, ly = 0;
+            im_node *hit = im_input_hit_test(r->tree->root, r->scale, ev->dev_x, ev->dev_y, &lx, &ly);
+            if (!hit) return res;
+            im_node *owner = resolve_actionable_owner(hit);
+            res.original_target = hit;
+            res.target = owner;
+            res.handled = bubble_event_guarded(r, hit, ev, lx, ly, &res.target, &res.original_target);
+            if (res.handled) {
+                res.outcome = IM_INPUT_OUTCOME_CANCEL;
+                res.needs_repaint = true;
+            }
+            return res;
+        }
         im_node *cap = c->captured;
         im_node *orig = c->original_target;
         bool was_over = c->pointer_over;
@@ -683,19 +717,10 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         c->original_target = NULL;
         c->pointer_over = false;
 
-        res.original_target = orig;
         res.target = cap;
-        /* Track cap through active dispatch so if handler destroys cap we never dereference it. */
-        im_node *cap_slot[1] = { cap };
-        im_input_dispatch_frame guard;
-        guard.original_target = orig;
-        guard.chain = cap_slot;
-        guard.depth = 1u;
-        guard.prev = r->active_dispatch;
-        r->active_dispatch = &guard;
-        bool consumed = bubble_event(r, cap, ev, lx, ly);
-        r->active_dispatch = guard.prev;
-        im_node *live_cap = cap_slot[0];
+        res.original_target = orig;
+        bool consumed = bubble_event_guarded(r, cap, ev, lx, ly, &res.target, &res.original_target);
+        im_node *live_cap = res.target;
 
         if (consumed) {
             res.handled = true;
@@ -728,7 +753,7 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         c->pointer_over = false;
         res.original_target = orig;
         res.target = cap;
-        (void)bubble_event(r, cap, ev, 0, 0);
+        (void)bubble_event_guarded(r, cap, ev, 0, 0, &res.target, &res.original_target);
         res.outcome = IM_INPUT_OUTCOME_CANCEL;
         res.handled = true;
         res.needs_repaint = true;
@@ -742,7 +767,7 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         res.original_target = hit;
         res.target = resolve_actionable_owner(hit);
         if (hit) {
-            res.handled = bubble_event(r, hit, ev, lx, ly);
+            res.handled = bubble_event_guarded(r, hit, ev, lx, ly, &res.target, &res.original_target);
         }
         res.outcome = IM_INPUT_OUTCOME_WHEEL;
         res.needs_repaint = res.handled;
@@ -761,7 +786,7 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         im_node *target = (r->focus && r->focus->focused) ? r->focus->focused : r->tree->root;
         res.original_target = target;
         res.target = target;
-        if (bubble_event(r, target, ev, 0, 0)) {
+        if (bubble_event_guarded(r, target, ev, 0, 0, &res.target, &res.original_target)) {
             res.handled = true;
             res.outcome = IM_INPUT_OUTCOME_KEY;
             res.needs_repaint = true;
@@ -835,7 +860,7 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         im_node *target = (r->focus && r->focus->focused) ? r->focus->focused : r->tree->root;
         res.original_target = target;
         res.target = target;
-        if (bubble_event(r, target, ev, 0, 0)) {
+        if (bubble_event_guarded(r, target, ev, 0, 0, &res.target, &res.original_target)) {
             res.handled = true;
             res.outcome = IM_INPUT_OUTCOME_KEY;
             res.needs_repaint = true;
@@ -870,7 +895,7 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         }
         res.original_target = target;
         res.target = target;
-        res.handled = bubble_event(r, target, ev, 0, 0);
+        res.handled = bubble_event_guarded(r, target, ev, 0, 0, &res.target, &res.original_target);
         res.outcome = IM_INPUT_OUTCOME_TEXT;
         res.needs_repaint = res.handled;
         return res;
@@ -908,42 +933,78 @@ static bool node_chain_has_transform(const im_node *node) {
     return false;
 }
 
+typedef struct focus_brush_shader_ctx {
+    const im_palette *palette;
+    enum im_brush_id brush;
+    int64_t top_q30;
+    int64_t height_q30;
+    im_fixed scale;
+} focus_brush_shader_ctx;
+
+static uint32_t focus_brush_shader(IM_CONTEXT void *ctx, int64_t lx_q30, int64_t ly_q30) {
+    (void)lx_q30;
+    const focus_brush_shader_ctx *s = (const focus_brush_shader_ctx *)ctx;
+    int64_t y_fx = (ly_q30 - s->top_q30) >> 14;
+    int64_t h_fx = s->height_q30 >> 14;
+    if (h_fx <= 0) h_fx = IM_ONE;
+    return im_brush_over(s->palette, s->brush, y_fx, h_fx, s->scale);
+}
+
 static void append_rounded_rect_segs(im_path_seg *segs, uint32_t *n, im_rect r, im_radii rad) {
     im_fixed w = r.right - r.left;
     im_fixed h = r.bottom - r.top;
     if (w <= 0 || h <= 0) return;
-    im_fixed max_r = (w < h ? w : h) / 2;
-    im_fixed rtl = rad.top_left > max_r ? max_r : (rad.top_left < 0 ? 0 : rad.top_left);
-    im_fixed rtr = rad.top_right > max_r ? max_r : (rad.top_right < 0 ? 0 : rad.top_right);
-    im_fixed rbr = rad.bottom_right > max_r ? max_r : (rad.bottom_right < 0 ? 0 : rad.bottom_right);
-    im_fixed rbl = rad.bottom_left > max_r ? max_r : (rad.bottom_left < 0 ? 0 : rad.bottom_left);
+    /* Fit adjacent corner radii proportionally along each edge (matching ui/draw.c:fit_radii). */
+    int64_t rtl = rad.top_left < 0 ? 0 : rad.top_left;
+    int64_t rtr = rad.top_right < 0 ? 0 : rad.top_right;
+    int64_t rbr = rad.bottom_right < 0 ? 0 : rad.bottom_right;
+    int64_t rbl = rad.bottom_left < 0 ? 0 : rad.bottom_left;
+    int64_t num = IM_ONE, den = IM_ONE;
+    int64_t edges[4][2] = {
+        { rtl + rtr, w }, { rbl + rbr, w }, { rtl + rbl, h }, { rtr + rbr, h }
+    };
+    for (int i = 0; i < 4; i++) {
+        if (edges[i][0] > edges[i][1] && edges[i][0] > 0) {
+            if (edges[i][1] * den < num * edges[i][0]) {
+                num = edges[i][1];
+                den = edges[i][0];
+            }
+        }
+    }
+    if (num < den && den > 0) {
+        rtl = (rtl * num) / den;
+        rtr = (rtr * num) / den;
+        rbr = (rbr * num) / den;
+        rbl = (rbl * num) / den;
+    }
+    im_fixed ftl = (im_fixed)rtl, ftr = (im_fixed)rtr, fbr = (im_fixed)rbr, fbl = (im_fixed)rbl;
     /* Kappa = 0.55228475 in 16.16 = 36195 for circular-arc cubic Bezier approximation. */
     const int64_t kappa = 36195;
 
-    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_MOVE, .x1 = r.left + rtl, .y1 = r.top };
-    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_LINE, .x1 = r.right - rtr, .y1 = r.top };
-    if (rtr > 0) {
-        im_fixed k = (im_fixed)(((int64_t)rtr * kappa) >> 16);
-        segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CUBIC, .x1 = r.right - rtr + k, .y1 = r.top,
-                                      .x2 = r.right, .y2 = r.top + rtr - k, .x3 = r.right, .y3 = r.top + rtr };
+    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_MOVE, .x1 = r.left + ftl, .y1 = r.top };
+    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_LINE, .x1 = r.right - ftr, .y1 = r.top };
+    if (ftr > 0) {
+        im_fixed k = (im_fixed)(((int64_t)ftr * kappa) >> 16);
+        segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CUBIC, .x1 = r.right - ftr + k, .y1 = r.top,
+                                      .x2 = r.right, .y2 = r.top + ftr - k, .x3 = r.right, .y3 = r.top + ftr };
     }
-    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_LINE, .x1 = r.right, .y1 = r.bottom - rbr };
-    if (rbr > 0) {
-        im_fixed k = (im_fixed)(((int64_t)rbr * kappa) >> 16);
-        segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CUBIC, .x1 = r.right, .y1 = r.bottom - rbr + k,
-                                      .x2 = r.right - rbr + k, .y2 = r.bottom, .x3 = r.right - rbr, .y3 = r.bottom };
+    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_LINE, .x1 = r.right, .y1 = r.bottom - fbr };
+    if (fbr > 0) {
+        im_fixed k = (im_fixed)(((int64_t)fbr * kappa) >> 16);
+        segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CUBIC, .x1 = r.right, .y1 = r.bottom - fbr + k,
+                                      .x2 = r.right - fbr + k, .y2 = r.bottom, .x3 = r.right - fbr, .y3 = r.bottom };
     }
-    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_LINE, .x1 = r.left + rbl, .y1 = r.bottom };
-    if (rbl > 0) {
-        im_fixed k = (im_fixed)(((int64_t)rbl * kappa) >> 16);
-        segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CUBIC, .x1 = r.left + rbl - k, .y1 = r.bottom,
-                                      .x2 = r.left, .y2 = r.bottom - rbl + k, .x3 = r.left, .y3 = r.bottom - rbl };
+    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_LINE, .x1 = r.left + fbl, .y1 = r.bottom };
+    if (fbl > 0) {
+        im_fixed k = (im_fixed)(((int64_t)fbl * kappa) >> 16);
+        segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CUBIC, .x1 = r.left + fbl - k, .y1 = r.bottom,
+                                      .x2 = r.left, .y2 = r.bottom - fbl + k, .x3 = r.left, .y3 = r.bottom - fbl };
     }
-    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_LINE, .x1 = r.left, .y1 = r.top + rtl };
-    if (rtl > 0) {
-        im_fixed k = (im_fixed)(((int64_t)rtl * kappa) >> 16);
-        segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CUBIC, .x1 = r.left, .y1 = r.top + rtl - k,
-                                      .x2 = r.left + rtl - k, .y2 = r.top, .x3 = r.left + rtl, .y3 = r.top };
+    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_LINE, .x1 = r.left, .y1 = r.top + ftl };
+    if (ftl > 0) {
+        im_fixed k = (im_fixed)(((int64_t)ftl * kappa) >> 16);
+        segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CUBIC, .x1 = r.left, .y1 = r.top + ftl - k,
+                                      .x2 = r.left + ftl - k, .y2 = r.top, .x3 = r.left + ftl, .y3 = r.top };
     }
     segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CLOSE };
 }
@@ -1001,10 +1062,21 @@ static void draw_focus_ring_rect(im_surface *local, const im_node *node, const i
         append_rounded_rect_segs(segs, &seg_count, inner, r_in);
     }
     im_path_data pdata = { segs, seg_count, IM_FILL_EVEN_ODD };
-    uint32_t color = has_ov ? ov : im_brush_over(&local->palette, brush, 0, IM_ONE, local->scale);
     if (node->owner_tree && node->owner_tree->alloc.alloc) {
-        if (im_path_fill_argb(local, node->owner_tree->alloc, &pdata, color)) return;
+        if (has_ov) {
+            if (im_path_fill_argb(local, node->owner_tree->alloc, &pdata, ov)) return;
+        } else {
+            focus_brush_shader_ctx sctx = {
+                &local->palette,
+                brush,
+                im_fixed_to_q30(rect_draw.top),
+                im_fixed_to_q30(rect_draw.bottom) - im_fixed_to_q30(rect_draw.top),
+                local->scale
+            };
+            if (im_path_fill_shaded(local, node->owner_tree->alloc, &pdata, focus_brush_shader, &sctx)) return;
+        }
     }
+    uint32_t color = has_ov ? ov : im_brush_over(&local->palette, brush, 0, IM_ONE, local->scale);
 
     /* Fallback if no allocator is attached to node: axis-aligned strips. */
     im_radii zero_r = { 0, 0, 0, 0 };

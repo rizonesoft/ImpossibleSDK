@@ -282,11 +282,11 @@ static void test_tab_xyfocus_and_access_keys(void) {
 
     im_node *once_box = im_tree_create_node(&tree, IM_ELEM_STACK_PANEL, "once");
     im_node_set_tab_navigation(once_box, IM_TAB_NAV_ONCE);
-    im_node_set_tab_index(once_box, 10);
     im_tree_append_child(&tree, root, once_box);
     im_node *o1 = add_btn(&tree, once_box, "O1", 10 * IM_ONE, 60 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
     im_node *o2 = add_btn(&tree, once_box, "O2", 110 * IM_ONE, 60 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
-    (void)o2;
+    im_node_set_tab_index(o1, 10);
+    im_node_set_tab_index(o2, 11);
 
     im_focus_manager fm;
     im_input_router router;
@@ -529,10 +529,11 @@ static int run_tab_order_cli(const char *scene) {
 
         im_node *once_box = im_tree_create_node(&tree, IM_ELEM_STACK_PANEL, "OnceBox");
         im_node_set_tab_navigation(once_box, IM_TAB_NAV_ONCE);
-        im_node_set_tab_index(once_box, 10);
         im_tree_append_child(&tree, root, once_box);
-        (void)add_btn(&tree, once_box, "O1", 0, 180 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
-        (void)add_btn(&tree, once_box, "O2", 84 * IM_ONE, 180 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+        im_node *o1 = add_btn(&tree, once_box, "O1", 0, 180 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+        im_node *o2 = add_btn(&tree, once_box, "O2", 84 * IM_ONE, 180 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+        im_node_set_tab_index(o1, 10);
+        im_node_set_tab_index(o2, 11);
 
         bool dirs[6] = { true, true, true, true, false, false };
         for (int i = 0; i < 6; i++) {
@@ -874,20 +875,46 @@ static void test_round1_regressions(void) {
     check(im_focus_current(&ffm) == NULL, "R2-2: visual-state collapse clears focus via tree observer");
     im_node_set_state_visibility(fbtn, false, IM_VIS_VISIBLE);
 
-    /* Greek localized access key 'Σ' (U+03A3) matches typed 'σ' (U+03C3) (R2-7). */
+    /* Greek 'Σ' (U+03A3), Polish 'Ł' (U+0141), Russian 'Ё' (U+0401), and 6-unit cap on 'ABCDEFG' (R2-7, R3-6/7). */
     im_node_set_access_key(fbtn, "\xCE\xA3");
     im_focus_set_access_key_mode(&ffm, true);
     check(im_focus_feed_access_key(&ffm, 0x03C3u) == fbtn, "R2-7: Greek 'Σ' access key matches typed 'σ'");
+    im_node_set_access_key(fbtn, "\xC5\x81"); /* Ł */
+    im_focus_set_access_key_mode(&ffm, true);
+    check(im_focus_feed_access_key(&ffm, 0x0142u) == fbtn, "R3-6: Polish 'Ł' access key matches typed 'ł'");
+    im_node_set_access_key(fbtn, "\xD0\x81"); /* Ё */
+    im_focus_set_access_key_mode(&ffm, true);
+    check(im_focus_feed_access_key(&ffm, 0x0451u) == fbtn, "R3-6: Russian 'Ё' access key matches typed 'ё'");
+    im_node_set_access_key(fbtn, "ABCDEFG");
+    check(str_eq(fbtn->access_key, "ABCDEF"), "R3-7: AccessKey caps at WinUI 6 UTF-16 code units");
 
-    /* Contrast theme + 150%/200%/300% scale focus visual smoke checks (R2-8). */
+    /* Contrast theme + 150%/200%/300% scale focus visual pixel checks (R2-8, R3-10). */
     im_focus_set(&ffm, fbtn, IM_FOCUS_KEYBOARD);
     im_fixed scales[3] = { IM_ONE + IM_ONE / 2, 2 * IM_ONE, 3 * IM_ONE };
     for (int si = 0; si < 3; si++) {
-        for (int i = 0; i < 160 * 64; i++) g_fb_full[i] = 0x00000000u;
+        for (int i = 0; i < 160 * 64; i++) g_fb_full[i] = 0x00112233u;
         im_surface sc_surf = { g_fb_full, 160, 64, 160, { 0 }, scales[si], NULL, NULL };
         im_palette_init_contrast(&sc_surf.palette, IM_CONTRAST_AQUATIC, 0xFF0078D4u);
-        check(im_input_draw_focus_visual(&sc_surf, fbtn), "R2-8: Contrast focus visual draws at 150-300% scale");
+        bool drew = im_input_draw_focus_visual(&sc_surf, fbtn);
+        int lit = 0;
+        for (int i = 0; i < 160 * 64; i++) if ((g_fb_full[i] & 0x00FFFFFFu) != 0x00112233u) lit++;
+        check(drew && lit > 40, "R3-10: Contrast focus visual actually renders lit pixels at 150-300% scale");
     }
+
+    /* Layout movement (absolute_rect change) dirty-rect erasure of exterior focus ring (R3-8). */
+    fbtn->absolute_rect = (im_rect){ 20 * IM_ONE, 16 * IM_ONE, 100 * IM_ONE, 48 * IM_ONE };
+    im_dirty_clear(&dl);
+    im_dirty_collect_tree(&dl, &ft, froot, IM_ONE);
+    paint_focus_scene(g_fb_full, fbtn, false, IM_ONE, NULL);
+    paint_focus_scene(g_fb_dirty, fbtn, false, IM_ONE, NULL);
+    fbtn->absolute_rect = (im_rect){ 40 * IM_ONE, 16 * IM_ONE, 120 * IM_ONE, 48 * IM_ONE };
+    im_dirty_clear(&dl);
+    im_dirty_collect_tree(&dl, &ft, froot, IM_ONE);
+    paint_focus_scene(g_fb_full, fbtn, false, IM_ONE, NULL);
+    for (uint32_t i = 0; i < dl.count; i++) paint_focus_scene(g_fb_dirty, fbtn, false, IM_ONE, &dl.rects[i]);
+    bool match_move = true;
+    for (int i = 0; i < 160 * 64; i++) if (g_fb_full[i] != g_fb_dirty[i]) { match_move = false; break; }
+    check(match_move, "R3-8: dirty-rect redraw after layout movement erases old exterior focus ring byte-for-byte");
 
     im_focus_destroy(&ffm);
     im_tree_destroy(&ft);

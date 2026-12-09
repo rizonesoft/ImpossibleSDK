@@ -179,18 +179,27 @@ static void collect_node_recursive(im_dirty_list *list, im_node *node, im_fixed 
     if (!node) return;
     bool visible = !ancestor_collapsed && node->visibility != IM_VIS_COLLAPSED && !node->layout_overflowed;
     bool transformed = ancestor_transformed || node->has_render_transform || node->has_viewbox_transform || node->has_transition_transform;
-    bool has_outset = node->paint_outset.left > 0 || node->paint_outset.top > 0 ||
-                      node->paint_outset.right > 0 || node->paint_outset.bottom > 0;
+    im_fixed out_l = node->paint_outset.left > 0 ? node->paint_outset.left : 0;
+    im_fixed out_t = node->paint_outset.top > 0 ? node->paint_outset.top : 0;
+    im_fixed out_r = node->paint_outset.right > 0 ? node->paint_outset.right : 0;
+    im_fixed out_b = node->paint_outset.bottom > 0 ? node->paint_outset.bottom : 0;
+    if (node->focus_state == IM_FOCUS_KEYBOARD && node->use_system_focus_visuals) {
+        if (-node->focus_visual_margin.left > out_l) out_l = -node->focus_visual_margin.left;
+        if (-node->focus_visual_margin.top > out_t) out_t = -node->focus_visual_margin.top;
+        if (-node->focus_visual_margin.right > out_r) out_r = -node->focus_visual_margin.right;
+        if (-node->focus_visual_margin.bottom > out_b) out_b = -node->focus_visual_margin.bottom;
+    }
+    bool has_outset = out_l > 0 || out_t > 0 || out_r > 0 || out_b > 0;
     if (transformed || has_outset) {
         int dl = 0, dt = 0, dr = 0, db = 0;
         bool cur_dev_nonempty = false;
         if (visible) {
             int64_t w_q30 = im_fixed_to_q30(node->absolute_rect.right) - im_fixed_to_q30(node->absolute_rect.left);
             int64_t h_q30 = im_fixed_to_q30(node->absolute_rect.bottom) - im_fixed_to_q30(node->absolute_rect.top);
-            int64_t l_q30 = -im_fixed_to_q30(node->paint_outset.left > 0 ? node->paint_outset.left : 0);
-            int64_t t_q30 = -im_fixed_to_q30(node->paint_outset.top > 0 ? node->paint_outset.top : 0);
-            int64_t r_q30 = w_q30 + im_fixed_to_q30(node->paint_outset.right > 0 ? node->paint_outset.right : 0);
-            int64_t b_q30 = h_q30 + im_fixed_to_q30(node->paint_outset.bottom > 0 ? node->paint_outset.bottom : 0);
+            int64_t l_q30 = -im_fixed_to_q30(out_l);
+            int64_t t_q30 = -im_fixed_to_q30(out_t);
+            int64_t r_q30 = w_q30 + im_fixed_to_q30(out_r);
+            int64_t b_q30 = h_q30 + im_fixed_to_q30(out_b);
             im_transform dev_tr;
             if (w_q30 > 0 && h_q30 > 0 &&
                 im_node_device_transform(node, scale, &dev_tr) &&

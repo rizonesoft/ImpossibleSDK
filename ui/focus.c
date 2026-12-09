@@ -19,7 +19,59 @@ static bool node_attached_to_tree(const im_tree *tree, const im_node *node) {
     return cur == tree->root;
 }
 
-/* Iterative pre-order tree traversal with O(1) stack space (handles arbitrarily deep and wide trees). */
+/* Iterative pre-order tree cursor: O(1) per step (O(N) total) for depths <= 64,
+   falling back to parent-scan only beyond depth 64 so arbitrary depth never overflows stack. */
+typedef struct tree_cursor {
+    const im_node *stop_root;
+    im_node *node;
+    uint32_t depth;
+    uint32_t idx_stack[64];
+} tree_cursor;
+
+static void cursor_init(tree_cursor *c, im_node *root) {
+    c->stop_root = root;
+    c->node = root;
+    c->depth = 0;
+}
+
+static im_node *cursor_next(tree_cursor *c, bool descend) {
+    im_node *cur = c->node;
+    if (!cur) return NULL;
+    if (descend && cur->child_count > 0u) {
+        if (c->depth < 64u) c->idx_stack[c->depth] = 0u;
+        c->depth++;
+        c->node = cur->children[0];
+        return c->node;
+    }
+    while (cur != c->stop_root && cur->parent != NULL) {
+        im_node *p = cur->parent;
+        if (c->depth > 0u && c->depth <= 64u) {
+            uint32_t next_i = c->idx_stack[c->depth - 1u] + 1u;
+            if (next_i < p->child_count) {
+                c->idx_stack[c->depth - 1u] = next_i;
+                c->node = p->children[next_i];
+                return c->node;
+            }
+            c->depth--;
+            cur = p;
+        } else {
+            if (c->depth > 0u) c->depth--;
+            for (uint32_t i = 0; i < p->child_count; i++) {
+                if (p->children[i] == cur) {
+                    if (i + 1u < p->child_count) {
+                        c->node = p->children[i + 1u];
+                        return c->node;
+                    }
+                    break;
+                }
+            }
+            cur = p;
+        }
+    }
+    c->node = NULL;
+    return NULL;
+}
+
 static im_node *tree_next_node(im_node *cur, const im_node *stop_root, bool descend) {
     if (!cur) return NULL;
     if (descend && cur->child_count > 0u) {
@@ -94,10 +146,20 @@ static size_t utf8_encode_cp(uint32_t cp, char out[4]) {
 static uint32_t cp_fold(uint32_t cp) {
     if (cp >= 'A' && cp <= 'Z') return cp + ('a' - 'A');
     if (cp >= 0xC0u && cp <= 0xDEu && cp != 0xD7u) return cp + 0x20u;
-    if (cp >= 0x0100u && cp <= 0x012Eu && (cp & 1u) == 0u) return cp + 1u;
-    if (cp >= 0x0391u && cp <= 0x03ABu && cp != 0x03A2u) return cp + 0x20u; /* Greek uppercase -> lowercase */
-    if (cp == 0x03C2u) return 0x03C3u; /* Greek final sigma -> sigma */
-    if (cp >= 0x0410u && cp <= 0x042Fu) return cp + 0x20u; /* Cyrillic uppercase -> lowercase */
+    /* Latin Extended-A (U+0100..U+017E): even-odd pairs in 0x0100..0x0136, 0x014A..0x0177,
+       and odd-even pairs in 0x0139..0x0147 (includes Polish Ł U+0141 -> ł U+0142) and 0x0179..0x017D. */
+    if (cp >= 0x0100u && cp <= 0x0136u && (cp & 1u) == 0u) return cp + 1u;
+    if (cp >= 0x0139u && cp <= 0x0147u && (cp & 1u) == 1u) return cp + 1u;
+    if (cp >= 0x014Au && cp <= 0x0176u && (cp & 1u) == 0u) return cp + 1u;
+    if (cp == 0x0178u) return 0x00FFu;
+    if (cp >= 0x0179u && cp <= 0x017Du && (cp & 1u) == 1u) return cp + 1u;
+    /* Greek uppercase -> lowercase. */
+    if (cp >= 0x0391u && cp <= 0x03ABu && cp != 0x03A2u) return cp + 0x20u;
+    if (cp == 0x03C2u) return 0x03C3u;
+    /* Cyrillic: U+0400..U+040F -> U+0450..U+045F (includes Russian Ё U+0401 -> ё U+0451),
+       and U+0410..U+042F -> U+0430..U+044F. */
+    if (cp >= 0x0400u && cp <= 0x040Fu) return cp + 0x50u;
+    if (cp >= 0x0410u && cp <= 0x042Fu) return cp + 0x20u;
     return cp;
 }
 
@@ -279,7 +341,7 @@ static im_node *find_once_entry(im_node *once_container, int32_t *out_tab_index)
         }
     }
     if (best_node && out_tab_index) {
-        *out_tab_index = (once_container->tab_index != INT32_MAX) ? once_container->tab_index : best_ti;
+        *out_tab_index = best_ti;
     }
     return best_node;
 }
@@ -325,11 +387,13 @@ static void tab_scan_emit(tab_scan_state *st, im_node *node, int32_t tab_index, 
 
 static void tab_walk_scope(im_node *scope, const im_node *current, tab_scan_state *st, bool pass2) {
     uint32_t seq = 0;
-    im_node *cur = scope;
+    tree_cursor tc;
+    cursor_init(&tc, scope);
+    im_node *cur = tc.node;
     while (cur) {
         bool active = (cur->visibility != IM_VIS_COLLAPSED) && cur->is_enabled;
         if (!active) {
-            cur = tree_next_node(cur, scope, false);
+            cur = cursor_next(&tc, false);
             continue;
         }
         if (cur->is_tab_stop) {
@@ -343,7 +407,7 @@ static void tab_walk_scope(im_node *scope, const im_node *current, tab_scan_stat
         if (cur != scope && cur->tab_navigation == IM_TAB_NAV_ONCE) {
             if (current && node_in_subtree(cur, current)) {
                 if (current != cur) {
-                    int32_t ti = (cur->tab_index != INT32_MAX) ? cur->tab_index : current->tab_index;
+                    int32_t ti = current->tab_index;
                     uint32_t s = seq++;
                     if (!pass2) {
                         st->has_cur = true;
@@ -359,10 +423,10 @@ static void tab_walk_scope(im_node *scope, const im_node *current, tab_scan_stat
                     tab_scan_emit(st, entry, ti, s, pass2);
                 }
             }
-            cur = tree_next_node(cur, scope, false);
+            cur = cursor_next(&tc, false);
             continue;
         }
-        cur = tree_next_node(cur, scope, true);
+        cur = cursor_next(&tc, true);
     }
 }
 
@@ -475,17 +539,6 @@ static int64_t shadow_overlap(im_rect ref, im_rect cand, im_focus_dir dir) {
     return right > left ? (right - left) : 0;
 }
 
-static int64_t secondary_gap(im_rect ref, im_rect cand, im_focus_dir dir) {
-    if (is_horizontal_dir(dir)) {
-        if (cand.top >= ref.bottom) return (int64_t)cand.top - (int64_t)ref.bottom;
-        if (ref.top >= cand.bottom) return (int64_t)ref.top - (int64_t)cand.bottom;
-        return 0;
-    }
-    if (cand.left >= ref.right) return (int64_t)cand.left - (int64_t)ref.right;
-    if (ref.left >= cand.right) return (int64_t)ref.left - (int64_t)cand.right;
-    return 0;
-}
-
 static int64_t secondary_center_dist(im_rect ref, im_rect cand, im_focus_dir dir) {
     if (is_horizontal_dir(dir)) {
         int64_t rcy = ((int64_t)ref.top + (int64_t)ref.bottom) / 2;
@@ -498,14 +551,15 @@ static int64_t secondary_center_dist(im_rect ref, im_rect cand, im_focus_dir dir
 }
 
 /* WinUI XYFocusAlgorithms::GetScore (XYFocusAlgorithms.cpp:14-85, higher is better):
-   Scores current-element shadow and navigation-history shadow separately with thresholds at
-   2% (min shadow) and 25% (doubles primary-axis distance weight). Returns true if candidate
-   has >= 2% shadow overlap (Projection strategy); otherwise caller falls back to Distance. */
+   - PrimaryAxisDistanceWeight = 15 (doubled to 30 when current-element shadow >= 25%)
+   - SecondaryAxisDistanceWeight = 1
+   - PercentInShadowWeight = 50 (current-element shadow saturated at 25%)
+   - PercentInHistoryShadowWeight = 10000 (computed ONLY after current-element shadow >= 2%)
+   Returns true if candidate qualifies for Projection (current shadow >= 2%); else Distance fallback. */
 static bool xy_compute_projection_score(im_rect src, im_rect hist_ref, im_rect cand,
                                         im_focus_dir dir, int64_t *out_score) {
     int64_t pgap_dip = primary_gap(src, cand, dir) >> 12; /* 1/16 DIP units */
-    int64_t sgap_dip = secondary_gap(hist_ref, cand, dir) >> 12;
-    int64_t sdist_dip = secondary_center_dist(hist_ref, cand, dir) >> 12;
+    int64_t sdist_dip = secondary_center_dist(src, cand, dir) >> 12;
 
     int64_t src_ext = is_horizontal_dir(dir)
         ? ((int64_t)src.bottom - (int64_t)src.top)
@@ -523,20 +577,18 @@ static bool xy_compute_projection_score(im_rect src, im_rect hist_ref, im_rect c
     int64_t cur_pct = (cur_min > 0 && cur_ov > 0) ? ((cur_ov * 1000) / cur_min) : 0;
     if (cur_pct > 1000) cur_pct = 1000;
 
+    /* WinUI requires current-element shadow >= 2% before considering history shadow. */
+    if (cur_pct < 20) return false;
+
     int64_t hist_ov = shadow_overlap(hist_ref, cand, dir);
     int64_t hist_min = i64_min(hist_ext, cand_ext);
     int64_t hist_pct = (hist_min > 0 && hist_ov > 0) ? ((hist_ov * 1000) / hist_min) : 0;
     if (hist_pct > 1000) hist_pct = 1000;
 
-    /* WinUI 2% minimum shadow threshold: below 20 permille counts as zero shadow. */
-    if (cur_pct < 20) cur_pct = 0;
-    if (hist_pct < 20) hist_pct = 0;
-    if (cur_pct == 0 && hist_pct == 0) return false;
-
-    /* WinUI XYFocusAlgorithms.cpp:64-85: PrimaryAxisDistanceWeight = 15, doubled to 30 when
-       current-element shadow >= 25% (250 permille); PercentInShadowWeight = 50. */
+    /* Saturate current-element shadow contribution at 25% (250 permille) and double primary weight. */
+    int64_t cur_capped = cur_pct > 250 ? 250 : cur_pct;
     int64_t primary_weight = (cur_pct >= 250) ? 30 : 15;
-    int64_t score = (cur_pct * 50) + (hist_pct * 50) - (pgap_dip * primary_weight) - (sgap_dip * 2) - sdist_dip;
+    int64_t score = (hist_pct * 10000) + (cur_capped * 50) - (pgap_dip * primary_weight) - sdist_dip;
     *out_score = score;
     return true;
 }
