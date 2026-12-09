@@ -153,7 +153,7 @@ if(NOT TARGET ImpossibleSDK)
 endif()
 
 if(NOT TARGET ImpossibleParts)
-    add_library(ImpossibleParts STATIC
+    add_library(ImpossibleParts STATIC EXCLUDE_FROM_ALL
         "${IMPOSSIBLE_SDK_DIR}/parts/bmp/bmp.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/bmp/write.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/checksum/checksum.c"
@@ -186,7 +186,7 @@ if(NOT TARGET ImpossibleParts)
 endif()
 
 if(NOT TARGET ImpossibleCxxLibc)
-    add_library(ImpossibleCxxLibc STATIC
+    add_library(ImpossibleCxxLibc STATIC EXCLUDE_FROM_ALL
         "${IMPOSSIBLE_SDK_DIR}/parts/cxx/libc/alloc.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/cxx/libc/string.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/cxx/libc/math.c"
@@ -200,7 +200,7 @@ if(NOT TARGET ImpossibleCxxLibc)
 endif()
 
 if(NOT TARGET ImpossibleCxxThreading)
-    add_library(ImpossibleCxxThreading STATIC
+    add_library(ImpossibleCxxThreading STATIC EXCLUDE_FROM_ALL
         "${IMPOSSIBLE_SDK_DIR}/parts/cxx/threading.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/cxx/tls.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/cxx/unwind.c"
@@ -307,7 +307,7 @@ endif()
 
 if(NOT TARGET ImpossibleUI)
     file(GLOB _ui CONFIGURE_DEPENDS "${IMPOSSIBLE_SDK_DIR}/ui/*.c")
-    add_library(ImpossibleUI STATIC ${_ui})
+    add_library(ImpossibleUI STATIC EXCLUDE_FROM_ALL ${_ui})
     target_include_directories(ImpossibleUI PUBLIC "${IMPOSSIBLE_SDK_DIR}/include" "${IMPOSSIBLE_SDK_DIR}/ui")
     target_link_libraries(ImpossibleUI PUBLIC ImpossibleParts)
     _impossible_compile(ImpossibleUI)

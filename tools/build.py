@@ -25,7 +25,19 @@ def _is_sdk_root(path):
     )
 
 
-def build(source, out, test=True, definitions=None, check_headers=None):
+def _shard_modules(tests_dir, shard):
+    """Return sorted test module names belonging to 1-based shard 'K/N'."""
+    parts = shard.split("/")
+    if len(parts) != 2 or not parts[0].isdigit() or not parts[1].isdigit():
+        raise ValueError(f"invalid --shard {shard!r}; expected K/N (e.g. 1/2)")
+    idx, total = int(parts[0]), int(parts[1])
+    if total < 1 or idx < 1 or idx > total:
+        raise ValueError(f"invalid --shard {shard!r}; K must be in 1..N")
+    modules = sorted(p.stem for p in Path(tests_dir).glob("test_*.py"))
+    return [m for i, m in enumerate(modules) if (i % total) == (idx - 1)]
+
+
+def build(source, out, test=True, definitions=None, check_headers=None, shard=None):
     """Configure, build and test one source folder with the pinned toolchain."""
     src_path = Path(source).resolve()
     is_sdk = src_path == ROOT.resolve()
@@ -74,16 +86,25 @@ def build(source, out, test=True, definitions=None, check_headers=None):
                    check=True, env=clean_env)
     subprocess.run([exe["cmake"], "--build", str(out)], check=True)
     if test:
-        subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(source / "tests"), "-v"],
-                       check=True, env={**os.environ, "IMPOSSIBLE_BUILD": str(out), "IMPOSSIBLE_SDK_DIR": str(ROOT)})
+        test_env = {**os.environ, "IMPOSSIBLE_BUILD": str(out), "IMPOSSIBLE_SDK_DIR": str(ROOT)}
+        if shard:
+            mods = _shard_modules(source / "tests", shard)
+            print(f"shard {shard}: {', '.join(mods)}", flush=True)
+            if mods:
+                subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", *mods],
+                               check=True, cwd=str(source / "tests"), env=test_env)
+        else:
+            subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(source / "tests"), "-v"],
+                           check=True, env=test_env)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-test", action="store_true")
     parser.add_argument("--out", type=Path, help="build folder (default build/<host>)")
+    parser.add_argument("--shard", help="run 1-based test shard K/N (e.g. 1/2)")
     args = parser.parse_args()
-    build(ROOT, (args.out or ROOT / "build" / bootstrap.host()).resolve(), test=not args.no_test)
+    build(ROOT, (args.out or ROOT / "build" / bootstrap.host()).resolve(), test=not args.no_test, shard=args.shard)
     return 0
 
 

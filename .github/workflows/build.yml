@@ -20,8 +20,16 @@ jobs:
         include:
           - os: windows-latest
             tools: ~\AppData\Local\ImpossibleSDK
+            shard: "1/2"
+          - os: windows-latest
+            tools: ~\AppData\Local\ImpossibleSDK
+            shard: "2/2"
           - os: ubuntu-latest
             tools: ~/.cache/impossible-sdk
+            shard: "1/2"
+          - os: ubuntu-latest
+            tools: ~/.cache/impossible-sdk
+            shard: "2/2"
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120  # the full suite runs about 80 minutes; 30 cancelled every run from 2026-12-02
     steps:
@@ -110,7 +118,7 @@ jobs:
                   raise SystemExit(f"generic.xaml sha256 mismatch: {got_gx_sha256} != {want_gx_sha256}")
           EOF
       - name: Build and test
-        run: python tools/build.py
+        run: python tools/build.py --shard ${{ matrix.shard }}
       - name: Work list
         run: |
           python scripts/todo-graph.py validate --all
