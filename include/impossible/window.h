@@ -30,30 +30,31 @@ typedef struct im_canvas {
 #define IM_MOD_CTRL  0x02u
 #define IM_MOD_ALT   0x04u
 
-/* What the user or system did. */
+/* What the user or system did (existing enum values preserved at 0..4; new kinds appended). */
 typedef enum im_event_kind {
     IM_POINTER_MOVE,
     IM_POINTER_DOWN,
     IM_POINTER_UP,
+    IM_KEY_DOWN,
+    IM_THEME_CHANGED,
     IM_POINTER_CANCEL,
     IM_POINTER_WHEEL,
     IM_TOUCH_DOWN,
     IM_TOUCH_MOVE,
     IM_TOUCH_UP,
     IM_TOUCH_CANCEL,
-    IM_KEY_DOWN,
     IM_KEY_UP,
     IM_TEXT_INPUT,
-    IM_DPI_CHANGED,
-    IM_THEME_CHANGED
+    IM_DPI_CHANGED
 } im_event_kind;
 
-/* One thing the user did, where, or with which key or text scalar. */
+/* One thing the user did, where, or with which key or text scalar.
+   Existing positional fields (kind, x, y, key) stay first; new fields are appended. */
 typedef struct im_event {
     im_event_kind kind;
     int x, y;            /* client device pixels */
-    int dx, dy;          /* signed wheel delta (120 per detent) for IM_POINTER_WHEEL */
     int key;             /* Windows virtual key, for IM_KEY_DOWN / IM_KEY_UP */
+    int dx, dy;          /* signed wheel delta (120 per detent) for IM_POINTER_WHEEL */
     uint32_t codepoint;  /* Unicode scalar value, for IM_TEXT_INPUT */
     uint32_t pointer_id; /* 0 for mouse, contact id for IM_TOUCH_* */
     uint32_t mods;       /* IM_MOD_* bitmask */

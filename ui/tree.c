@@ -56,6 +56,7 @@ bool im_tree_init(im_tree *tree, im_allocator alloc) {
     tree->pending_dev_damage_count = 0u;
     tree->pending_damage_overflow = false;
     tree->observer_count = 0u;
+    tree->replacing_node = NULL;
     for (uint32_t i = 0; i < IM_TREE_MAX_OBSERVERS; i++) {
         tree->observers[i].fn = NULL;
         tree->observers[i].ctx = NULL;
@@ -94,6 +95,7 @@ void im_tree_destroy(im_tree *tree) {
         tree->root = NULL;
     }
     tree->observer_count = 0u;
+    tree->replacing_node = NULL;
     for (uint32_t i = 0; i < IM_TREE_MAX_OBSERVERS; i++) {
         tree->observers[i].fn = NULL;
         tree->observers[i].ctx = NULL;
@@ -228,8 +230,18 @@ static void unlink_child_silent(im_tree *tree, im_node *parent, im_node *child) 
     }
 }
 
+static void mark_subtree_destroying(im_node *node) {
+    if (!node) return;
+    node->destroying = true;
+    for (uint32_t i = 0; i < node->child_count; i++) {
+        mark_subtree_destroying(node->children[i]);
+    }
+}
+
 void im_tree_destroy_subtree(im_tree *tree, im_node *node) {
-    if (!tree || !node) return;
+    if (!tree || !node || node->destroying) return;
+    if (tree->replacing_node == node) tree->replacing_node = NULL;
+    mark_subtree_destroying(node);
     if (node->parent) {
         unlink_child_silent(tree, node->parent, node);
     } else if (tree->root == node) {
@@ -349,9 +361,14 @@ im_node *im_tree_replace_child(im_tree *tree, im_node *parent, uint32_t index, i
     parent->children[index] = replacement;
     replacement->parent = parent;
     im_tree_invalidate_measure(parent);
-    /* Notify observers LAST so an observer callback that disposes old cannot invalidate our state. */
+    /* Notify observers LAST; track old so if a detach callback destroys old we return NULL, not a freed pointer. */
     if (tree) {
+        im_node *prev_replacing = tree->replacing_node;
+        tree->replacing_node = old;
         notify_tree_observers(tree, old, IM_TREE_OBS_DETACH);
+        im_node *survived = (tree->replacing_node == old) ? old : NULL;
+        tree->replacing_node = prev_replacing;
+        return survived;
     }
     return old;
 }
@@ -879,6 +896,19 @@ static bool tree_transform_local_rect(const im_node *node, im_rect local_rect, i
             im_transform m1, m2;
             if (!im_transform_multiply(&acc, &t1, &m1)) return false;
             if (!im_transform_multiply(&m1, &anc->render_transform, &m2)) return false;
+            if (!im_transform_multiply(&m2, &t2, &acc)) return false;
+        }
+        if (anc->has_transition_transform) {
+            int64_t aw = (int64_t)anc->absolute_rect.right - anc->absolute_rect.left;
+            int64_t ah = (int64_t)anc->absolute_rect.bottom - anc->absolute_rect.top;
+            int64_t aox = (int64_t)anc->absolute_rect.left + (((int64_t)aw * (int64_t)anc->transition_origin_x + (IM_ONE / 2)) >> 16);
+            int64_t aoy = (int64_t)anc->absolute_rect.top + (((int64_t)ah * (int64_t)anc->transition_origin_y + (IM_ONE / 2)) >> 16);
+            if (aox <= INT32_MIN || aox > INT32_MAX || aoy <= INT32_MIN || aoy > INT32_MAX) return false;
+            im_transform t1 = im_transform_translate(-(im_fixed)aox, -(im_fixed)aoy);
+            im_transform t2 = im_transform_translate((im_fixed)aox, (im_fixed)aoy);
+            im_transform m1, m2;
+            if (!im_transform_multiply(&acc, &t1, &m1)) return false;
+            if (!im_transform_multiply(&m1, &anc->transition_transform, &m2)) return false;
             if (!im_transform_multiply(&m2, &t2, &acc)) return false;
         }
     }

@@ -137,7 +137,11 @@ static uint32_t cp_fold(uint32_t cp) {
     if (cp >= 0x014Au && cp <= 0x0176u && (cp & 1u) == 0u) return cp + 1u;
     if (cp == 0x0178u) return 0x00FFu;
     if (cp >= 0x0179u && cp <= 0x017Du && (cp & 1u) == 1u) return cp + 1u;
-    /* Greek uppercase -> lowercase. */
+    /* Greek uppercase -> lowercase (including monotonic tonic vowels Ά..Ώ). */
+    if (cp == 0x0386u) return 0x03ACu;
+    if (cp >= 0x0388u && cp <= 0x038Au) return cp + 0x25u;
+    if (cp == 0x038Cu) return 0x03CCu;
+    if (cp >= 0x038Eu && cp <= 0x038Fu) return cp + 0x3Fu;
     if (cp >= 0x0391u && cp <= 0x03ABu && cp != 0x03A2u) return cp + 0x20u;
     if (cp == 0x03C2u) return 0x03C3u;
     /* Cyrillic: U+0400..U+040F -> U+0450..U+045F (Russian Ё), U+0410..U+042F -> U+0430..U+044F,
@@ -539,16 +543,13 @@ static int64_t secondary_center_dist(im_rect ref, im_rect cand, im_focus_dir dir
 }
 
 /* WinUI XYFocusAlgorithms::GetScore (XYFocusAlgorithms.cpp:14-85, higher is better):
-   - PrimaryAxisDistanceWeight = 15 (positive closeness score doubled when current shadow >= 25%)
+   - PrimaryAxisDistanceWeight = 15 (doubled to 30 when current shadow >= 25%), unclamped primary distance
    - SecondaryAxisDistanceWeight = 1 (zeroed once current shadow >= 2%)
-   - PercentInShadowWeight = 50 (clamped to 1.0 once current shadow >= 25%)
+   - PercentInShadowWeight = 50 (set to 1.0 once current shadow >= 25%)
    - PercentInHistoryShadowWeight = 10000 (computed ONLY after current shadow >= 2%) */
-static bool xy_compute_projection_score(im_rect src, im_rect hist_ref, im_rect cand,
-                                        im_focus_dir dir, int64_t *out_score) {
-    const int64_t max_dist = 16384; /* 1024 DIPs in 1/16 DIP units */
-    int64_t pgap_dip = primary_gap(src, cand, dir) >> 12; /* 1/16 DIP units */
-    if (pgap_dip > max_dist) pgap_dip = max_dist;
-    int64_t primary_closeness = max_dist - pgap_dip;
+static int64_t xy_compute_score(im_rect src, im_rect hist_ref, im_rect cand, im_focus_dir dir) {
+    int64_t pgap_dip = primary_gap(src, cand, dir) >> 12; /* 1/16 DIP units, unclamped */
+    int64_t sdist_dip = secondary_center_dist(src, cand, dir) >> 12;
 
     int64_t src_ext = is_horizontal_dir(dir)
         ? ((int64_t)src.bottom - (int64_t)src.top)
@@ -566,29 +567,20 @@ static bool xy_compute_projection_score(im_rect src, im_rect hist_ref, im_rect c
     int64_t cur_pct = (cur_min > 0 && cur_ov > 0) ? ((cur_ov * 1000) / cur_min) : 0;
     if (cur_pct > 1000) cur_pct = 1000;
 
-    /* WinUI requires current-element shadow >= 2%; zeroes secondary distance at >= 2%. */
-    if (cur_pct < 20) return false;
-
-    int64_t hist_ov = shadow_overlap(hist_ref, cand, dir);
-    int64_t hist_min = i64_min(hist_ext, cand_ext);
-    int64_t hist_pct = (hist_min > 0 && hist_ov > 0) ? ((hist_ov * 1000) / hist_min) : 0;
-    if (hist_pct > 1000) hist_pct = 1000;
-
-    /* At >= 25% (250 permille): WinUI sets shadow fraction to 1.0 (1000) and doubles primary closeness. */
+    int64_t hist_pct = 0;
     int64_t primary_weight = 15;
-    if (cur_pct >= 250) {
-        cur_pct = 1000;
-        primary_weight = 30;
+    if (cur_pct >= 20) {
+        sdist_dip = 0;
+        int64_t hist_ov = shadow_overlap(hist_ref, cand, dir);
+        int64_t hist_min = i64_min(hist_ext, cand_ext);
+        hist_pct = (hist_min > 0 && hist_ov > 0) ? ((hist_ov * 1000) / hist_min) : 0;
+        if (hist_pct > 1000) hist_pct = 1000;
+        if (cur_pct >= 250) {
+            cur_pct = 1000;
+            primary_weight = 30;
+        }
     }
-    int64_t score = (hist_pct * 10000) + (cur_pct * 50) + (primary_closeness * primary_weight);
-    *out_score = score;
-    return true;
-}
-
-static int64_t xy_compute_distance_cost(im_rect src, im_rect hist_ref, im_rect cand, im_focus_dir dir) {
-    int64_t dp = primary_gap(src, cand, dir) >> 10;
-    int64_t ds = secondary_center_dist(hist_ref, cand, dir) >> 10;
-    return dp * dp + 2 * ds * ds;
+    return (hist_pct * 10000) + (cur_pct * 50) - (pgap_dip * primary_weight) - sdist_dip;
 }
 
 im_node *im_focus_move_direction(im_focus_manager *fm, im_focus_dir dir) {
@@ -623,15 +615,9 @@ im_node *im_focus_move_direction(im_focus_manager *fm, im_focus_dir dir) {
         }
     }
 
-    /* Pass 1: Projection strategy (candidates with >= 2% shadow overlap).
-       Pass 2: Distance strategy fallback when no candidate falls in the shadow band. */
-    im_node *best_proj = NULL;
-    im_rect best_proj_rect = { 0, 0, 0, 0 };
-    int64_t best_proj_score = INT64_MIN;
-
-    im_node *best_dist = NULL;
-    im_rect best_dist_rect = { 0, 0, 0, 0 };
-    int64_t best_dist_cost = INT64_MAX;
+    im_node *best_node = NULL;
+    im_rect best_rect = { 0, 0, 0, 0 };
+    int64_t best_score = INT64_MIN;
 
     tree_cursor xyc;
     cursor_init(&xyc, fm->tree->root);
@@ -645,28 +631,17 @@ im_node *im_focus_move_direction(im_focus_manager *fm, im_focus_dir dir) {
         if (walk != cur && walk->is_tab_stop && xy_focus_is_enabled_for(walk)) {
             im_rect cr;
             if (node_xy_rect(walk, &cr) && is_in_direction(src, cr, eff_dir)) {
-                int64_t pscore = 0;
-                if (xy_compute_projection_score(src, hist_ref, cr, eff_dir, &pscore)) {
-                    if (!best_proj || pscore > best_proj_score) {
-                        best_proj = walk;
-                        best_proj_rect = cr;
-                        best_proj_score = pscore;
-                    }
-                } else {
-                    int64_t dcost = xy_compute_distance_cost(src, hist_ref, cr, eff_dir);
-                    if (!best_dist || dcost < best_dist_cost) {
-                        best_dist = walk;
-                        best_dist_rect = cr;
-                        best_dist_cost = dcost;
-                    }
+                int64_t sc = xy_compute_score(src, hist_ref, cr, eff_dir);
+                if (!best_node || sc > best_score) {
+                    best_node = walk;
+                    best_rect = cr;
+                    best_score = sc;
                 }
             }
         }
         walk = cursor_next(&xyc, true);
     }
 
-    im_node *best_node = best_proj ? best_proj : best_dist;
-    im_rect best_rect = best_proj ? best_proj_rect : best_dist_rect;
     if (!best_node) return NULL;
 
     /* Update history rect by perpendicular intersection with best_rect (WinUI UpdateHistory):

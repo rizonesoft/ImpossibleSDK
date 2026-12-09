@@ -490,6 +490,7 @@ static bool bubble_event(im_input_router *r, im_node *start_node, const im_input
                     rev.local_y = 0;
                 }
             }
+            if (!r->handler) break;
             if (r->handler(&rev, r->handler_ctx) || rev.handled) {
                 handled = true;
                 break;
@@ -529,6 +530,7 @@ static bool bubble_event(im_input_router *r, im_node *start_node, const im_input
                 rev.local_y = 0;
             }
         }
+        if (!r->handler) break;
         if (r->handler(&rev, r->handler_ctx) || rev.handled) {
             handled = true;
             break;
@@ -672,7 +674,9 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
             c->active = true;
             c->device = ev->device;
             c->pointer_id = ev->pointer_id;
-            c->captured = live_owner;
+            /* When a handler consumed PointerDown (e.g. a template child), capture the deepest live
+               hit node so subsequent PointerCancel/PointerUp still start bubbling at that child. */
+            c->captured = (consumed && live_hit) ? live_hit : live_owner;
             c->original_target = live_hit ? live_hit : live_owner;
             c->pointer_over = true;
             c->custom_consumed = consumed;
@@ -815,7 +819,12 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         if ((ev->mods & IM_INPUT_MOD_ALT) && !(ev->mods & IM_INPUT_MOD_CTRL)) {
             if ((ev->key >= 'A' && ev->key <= 'Z') || (ev->key >= '0' && ev->key <= '9')) {
                 char key_str[2] = { (char)ev->key, '\0' };
+                im_node *orig_slot[1] = { res.original_target };
+                im_input_dispatch_frame fguard = { res.original_target, orig_slot, 1u, r->active_dispatch };
+                r->active_dispatch = &fguard;
                 im_node *act = im_focus_activate_access_key(r->focus, key_str);
+                r->active_dispatch = fguard.prev;
+                res.original_target = orig_slot[0];
                 if (act) {
                     res.target = act;
                     res.outcome = IM_INPUT_OUTCOME_ACCESS_KEY;
@@ -831,7 +840,12 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         /* Tab / Shift+Tab focus traversal. */
         if (ev->key == IM_VK_TAB && !(ev->mods & (IM_INPUT_MOD_CTRL | IM_INPUT_MOD_ALT))) {
             bool forward = !(ev->mods & IM_INPUT_MOD_SHIFT);
+            im_node *orig_slot[1] = { res.original_target };
+            im_input_dispatch_frame fguard = { res.original_target, orig_slot, 1u, r->active_dispatch };
+            r->active_dispatch = &fguard;
             im_node *moved = im_focus_move_tab(r->focus, forward);
+            r->active_dispatch = fguard.prev;
+            res.original_target = orig_slot[0];
             if (moved) {
                 res.target = moved;
                 res.outcome = IM_INPUT_OUTCOME_FOCUS_MOVED;
@@ -848,7 +862,12 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         else if (ev->key == IM_VK_UP) dir = IM_FOCUS_DIR_UP;
         else if (ev->key == IM_VK_DOWN) dir = IM_FOCUS_DIR_DOWN;
         if (dir != IM_FOCUS_DIR_NONE && !(ev->mods & (IM_INPUT_MOD_CTRL | IM_INPUT_MOD_ALT))) {
+            im_node *orig_slot[1] = { res.original_target };
+            im_input_dispatch_frame fguard = { res.original_target, orig_slot, 1u, r->active_dispatch };
+            r->active_dispatch = &fguard;
             im_node *moved = im_focus_move_direction(r->focus, dir);
+            r->active_dispatch = fguard.prev;
+            res.original_target = orig_slot[0];
             if (moved) {
                 res.target = moved;
                 res.outcome = IM_INPUT_OUTCOME_FOCUS_MOVED;

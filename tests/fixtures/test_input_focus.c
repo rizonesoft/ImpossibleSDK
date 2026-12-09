@@ -953,6 +953,57 @@ static void test_round1_regressions(void) {
     for (int i = 0; i < 160 * 64; i++) if (g_fb_full[i] != g_fb_dirty[i]) { match_move = false; break; }
     check(match_move, "R3-8: dirty-rect redraw after layout movement erases old exterior focus ring byte-for-byte");
 
+    /* Two-button A-to-B focus-transfer dirty-rect repaint: A's ring disappears and B's ring appears byte-for-byte (R5-10). */
+    fbtn->absolute_rect = (im_rect){ 10 * IM_ONE, 16 * IM_ONE, 65 * IM_ONE, 48 * IM_ONE };
+    im_node *fbtn2 = add_btn(&ft, froot, "fbtn2", 85 * IM_ONE, 16 * IM_ONE, 65 * IM_ONE, 32 * IM_ONE);
+    im_focus_set(&ffm, fbtn, IM_FOCUS_KEYBOARD);
+    im_dirty_clear(&dl);
+    im_dirty_collect_tree(&dl, &ft, froot, IM_ONE);
+    for (int i = 0; i < 160 * 64; i++) { g_fb_full[i] = 0x00202020u; g_fb_dirty[i] = 0x00202020u; }
+    {
+        im_surface s1 = { g_fb_full, 160, 64, 160, { .theme = IM_DARK }, IM_ONE, NULL, NULL };
+        im_draw_button(&s1, fbtn->absolute_rect, IM_BUTTON, IM_REST);
+        im_draw_button(&s1, fbtn2->absolute_rect, IM_BUTTON, IM_REST);
+        im_input_draw_focus_visual(&s1, fbtn);
+        im_input_draw_focus_visual(&s1, fbtn2);
+        for (int i = 0; i < 160 * 64; i++) g_fb_dirty[i] = g_fb_full[i];
+    }
+    check(im_focus_move_tab(&ffm, true) == fbtn2, "R5-10: Tab transfers focus from A to B");
+    im_dirty_clear(&dl);
+    im_dirty_collect_tree(&dl, &ft, froot, IM_ONE);
+    {
+        for (int i = 0; i < 160 * 64; i++) g_fb_full[i] = 0x00202020u;
+        im_surface s2 = { g_fb_full, 160, 64, 160, { .theme = IM_DARK }, IM_ONE, NULL, NULL };
+        im_draw_button(&s2, fbtn->absolute_rect, IM_BUTTON, IM_REST);
+        im_draw_button(&s2, fbtn2->absolute_rect, IM_BUTTON, IM_REST);
+        im_input_draw_focus_visual(&s2, fbtn);
+        im_input_draw_focus_visual(&s2, fbtn2);
+    }
+    for (uint32_t di = 0; di < dl.count; di++) {
+        im_irect r = dl.rects[di];
+        im_surface sd = { g_fb_dirty, 160, 64, 160, { .theme = IM_DARK }, IM_ONE, NULL, NULL };
+        im_layer_ctx dctx;
+        im_layer_init(&dctx, &sd, make_alloc(&ac), 0);
+        im_layer_push_clip_rect(&dctx, (im_rect){ r.left * IM_ONE, r.top * IM_ONE, r.right * IM_ONE, r.bottom * IM_ONE });
+        for (int y = r.top; y < r.bottom; y++) {
+            for (int x = r.left; x < r.right; x++) g_fb_dirty[y * 160 + x] = 0x00202020u;
+        }
+        im_draw_button(&sd, fbtn->absolute_rect, IM_BUTTON, IM_REST);
+        im_draw_button(&sd, fbtn2->absolute_rect, IM_BUTTON, IM_REST);
+        im_input_draw_focus_visual(&sd, fbtn);
+        im_input_draw_focus_visual(&sd, fbtn2);
+        im_layer_pop(&dctx);
+        im_layer_destroy(&dctx);
+    }
+    bool match_ab = true;
+    for (int i = 0; i < 160 * 64; i++) if (g_fb_full[i] != g_fb_dirty[i]) { match_ab = false; break; }
+    check(match_ab, "R5-10: A-to-B focus transfer dirty repaint erases A's ring and draws B's ring byte-for-byte");
+
+    /* Greek tonic vowel 'Ά' (U+0386) matches typed 'ά' (U+03AC) (R5-8). */
+    im_node_set_access_key(fbtn, "\xCE\x86");
+    im_focus_set_access_key_mode(&ffm, true);
+    check(im_focus_feed_access_key(&ffm, 0x03ACu) == fbtn, "R5-8: Greek tonic 'Ά' matches typed 'ά'");
+
     im_focus_destroy(&ffm);
     im_tree_destroy(&ft);
     check(ac.live == 0, "R1: zero leaks across all Round 1+2 regressions");

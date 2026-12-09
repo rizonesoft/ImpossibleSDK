@@ -415,6 +415,7 @@ typedef struct im_node {
 
     /* Input, focus, and system focus visual properties (D01 T01 s6). */
     struct im_tree *owner_tree;
+    bool destroying;
     bool is_enabled;
     bool is_tab_stop;
     bool is_hit_test_visible;
@@ -493,6 +494,7 @@ typedef struct im_tree {
     char layout_error_name[128];
     im_tree_observer observers[IM_TREE_MAX_OBSERVERS];
     uint32_t observer_count;
+    im_node *replacing_node;
 } im_tree;
 
 /* Initialise an empty element tree with a caller-supplied allocator. Returns false if invalid. */
