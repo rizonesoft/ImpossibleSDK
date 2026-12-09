@@ -6189,6 +6189,7 @@ elif cmd == "load_verify":
                 self.assertEqual(proc.returncode, 0, err_text)
 
 
+@unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
 class InputFocus(unittest.TestCase):
     def test_input_focus_and_window_layer(self):
         """D01 T01 s6: portable input/focus/focus-visual suite, rendered BGRA sanity, and Tier 1 window-input imports."""
