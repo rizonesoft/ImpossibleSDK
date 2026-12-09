@@ -4,14 +4,15 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "draw.h"
+#include "material.h"
 #include "tree.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Current host callback table ABI version (v1: memory + time; v2: full 10-domain table). */
-#define IM_HOST_VERSION 2u
+/* Current host callback table ABI version (v1: memory + time; v2: full 10-domain table; v3: backdrop materials). */
+#define IM_HOST_VERSION 3u
 
 /* Default WinUI/Windows caret blink period in milliseconds when host does not supply caret_blink_ms. */
 #define IM_HOST_DEFAULT_CARET_BLINK_MS 530u
@@ -76,6 +77,11 @@ typedef struct im_host {
     im_host_result (*play_sound)(IM_CONTEXT void *ctx, im_sound_id sound);
     im_host_result (*file_pick)(IM_CONTEXT void *ctx, im_file_pick_kind kind, char *utf8_path, size_t cap, size_t *out_len);
     im_host_result (*announce)(IM_CONTEXT void *ctx, const char *utf8_text);
+
+    /* v3 additions: the frame's material regions, and the system transparency-effects preference.
+       present_materials borrows regions only for the duration of the call. */
+    im_host_result (*present_materials)(IM_CONTEXT void *ctx, const im_material_region *regions, uint32_t count);
+    im_host_result (*transparency_enabled)(IM_CONTEXT void *ctx, bool *out_enabled);
 } im_host;
 
 /* Minimum readable table prefix (header: version, size, ctx). */
@@ -132,6 +138,12 @@ im_host_result im_host_file_pick(const im_host *host, im_file_pick_kind kind, ch
 
 /* Send a UTF-8 accessibility announcement to host screen reader; returns IM_HOST_UNSUPPORTED if absent. */
 im_host_result im_host_announce(const im_host *host, const char *utf8_text);
+
+/* Hand the frame's recorded material regions (count may be 0) to the host compositor; IM_HOST_UNSUPPORTED if absent. */
+im_host_result im_host_present_materials(const im_host *host, const im_material_list *list);
+
+/* Read the system transparency-effects preference; sets *out_enabled=true and returns IM_HOST_UNSUPPORTED if absent. */
+im_host_result im_host_transparency_enabled(const im_host *host, bool *out_enabled);
 
 #ifdef __cplusplus
 }

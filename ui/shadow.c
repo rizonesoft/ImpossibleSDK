@@ -51,16 +51,12 @@ void im_shadow_recipe_for(im_fixed translation_z, im_theme theme, im_shadow_reci
         }
     }
 
-    /* Full 3-sigma Gaussian support (sigma = blur_radius / 2 -> 3*sigma = 3*blur_radius/2 + 1 px margin). */
-    im_fixed dir_sup = ceil_fx((im_fixed)(((int64_t)out->directional_blur_radius * 3 + 1) / 2)) + IM_ONE;
-    im_fixed amb_sup = (out->ambient_alpha > 0u)
-        ? (ceil_fx((im_fixed)(((int64_t)out->ambient_blur_radius * 3 + 1) / 2)) + IM_ONE) : 0;
-    im_fixed max_sup = max_fx(dir_sup, amb_sup);
-    out->insets.left = max_sup;
-    out->insets.right = max_sup;
-    out->insets.top = ceil_fx(max_fx(amb_sup - out->ambient_y_offset, dir_sup - out->directional_y_offset));
-    if (out->insets.top < 0) out->insets.top = 0;
-    out->insets.bottom = ceil_fx(max_fx(amb_sup + out->ambient_y_offset, dir_sup + out->directional_y_offset));
+    /* Pinned insets: the shadow sprite reaches ceil(blur radius) past the element, shifted by the offsets. */
+    im_fixed amb_r = out->ambient_blur_radius, dir_r = out->directional_blur_radius;
+    out->insets.left = ceil_fx(max_fx(amb_r, dir_r));
+    out->insets.right = out->insets.left;
+    out->insets.top = ceil_fx(max_fx(amb_r - out->ambient_y_offset, dir_r - out->directional_y_offset));
+    out->insets.bottom = ceil_fx(max_fx(amb_r + out->ambient_y_offset, dir_r + out->directional_y_offset));
 }
 
 im_thickness im_shadow_outset(im_fixed translation_z, im_theme theme) {
@@ -124,25 +120,26 @@ static uint32_t exp_neg_q20(int64_t x_q20) {
     return (uint32_t)(val >> n);
 }
 
-/* Exact separable 1D integer Gaussian blur with sigma = radius_px / 2 (matches double Gaussian <= 1/255). */
-static void blur_gaussian(uint8_t *buf, uint8_t *tmp, int w, int h, int radius_px) {
-    if (radius_px <= 0) return;
-    int kmax = (3 * radius_px + 1) / 2;
+/* Separable integer Gaussian blur of an 8-bit coverage plane with standard deviation sigma_q16 (16.16 pixels),
+   over 3 sigma each side; samples outside the plane are 0, as Composition's DropShadow sees its clipped surface. */
+static void blur_gaussian(uint8_t *buf, uint8_t *tmp, int w, int h, int64_t sigma_q16) {
+    if (sigma_q16 <= 0) return;
+    int kmax = (int)((3 * sigma_q16 + IM_ONE - 1) >> 16);
     if (kmax < 1) kmax = 1;
-    if (kmax > 96) kmax = 96;
-    uint32_t weights[97];
-    /* 2 * sigma^2 = 2 * (radius_px / 2)^2 = radius_px^2 / 2 => k^2 / (2*sigma^2) = 2 * k^2 / radius_px^2 */
-    int64_t den = (int64_t)radius_px * (int64_t)radius_px;
+    if (kmax > IM_SHADOW_MAX_TAPS) kmax = IM_SHADOW_MAX_TAPS;
+    uint32_t weights[IM_SHADOW_MAX_TAPS + 1];
+    /* k^2 / (2 sigma^2) in Q20, sigma in 16.16. */
+    int64_t two_sig2 = 2 * ((sigma_q16 * sigma_q16) >> 16); /* 16.16 */
+    if (two_sig2 <= 0) two_sig2 = 1;
     uint64_t sum = 0;
     for (int k = 0; k <= kmax; k++) {
-        int64_t x_q20 = (2LL * (int64_t)k * (int64_t)k * (1LL << 20)) / den;
+        int64_t x_q20 = (((int64_t)k * (int64_t)k) << 36) / two_sig2; /* (k^2 << 16 << 20) / (2 sigma^2 << 16) */
         uint32_t wk = exp_neg_q20(x_q20);
         weights[k] = wk;
         sum += (k == 0) ? (uint64_t)wk : (2ULL * (uint64_t)wk);
     }
     if (sum == 0) return;
-    /* Normalize weights to Q16 (sum == 65536). */
-    uint32_t q16[97];
+    uint32_t q16[IM_SHADOW_MAX_TAPS + 1];
     uint32_t qsum = 0;
     for (int k = 0; k <= kmax; k++) {
         q16[k] = (uint32_t)(((uint64_t)weights[k] * 65536ULL + sum / 2ULL) / sum);
@@ -151,7 +148,6 @@ static void blur_gaussian(uint8_t *buf, uint8_t *tmp, int w, int h, int radius_p
     if (qsum < 65536u) q16[0] += (65536u - qsum);
     else if (qsum > 65536u && q16[0] > (qsum - 65536u)) q16[0] -= (qsum - 65536u);
 
-    /* Horizontal pass: buf -> tmp */
     for (int y = 0; y < h; y++) {
         const uint8_t *row = buf + (size_t)y * (size_t)w;
         uint8_t *out = tmp + (size_t)y * (size_t)w;
@@ -160,18 +156,14 @@ static void blur_gaussian(uint8_t *buf, uint8_t *tmp, int w, int h, int radius_p
             for (int k = 1; k <= kmax; k++) {
                 uint32_t wk = q16[k];
                 if (wk == 0u) continue;
-                int xl = x - k;
-                int xr = x + k;
-                uint32_t vl = (xl >= 0) ? row[xl] : 0u;
-                uint32_t vr = (xr < w) ? row[xr] : 0u;
+                uint32_t vl = (x - k >= 0) ? row[x - k] : 0u;
+                uint32_t vr = (x + k < w) ? row[x + k] : 0u;
                 acc += (uint64_t)(vl + vr) * (uint64_t)wk;
             }
             uint32_t v = (uint32_t)((acc + 32768ULL) >> 16);
             out[x] = (uint8_t)(v > 255u ? 255u : v);
         }
     }
-
-    /* Vertical pass: tmp -> buf */
     for (int y = 0; y < h; y++) {
         uint8_t *out = buf + (size_t)y * (size_t)w;
         for (int x = 0; x < w; x++) {
@@ -179,10 +171,8 @@ static void blur_gaussian(uint8_t *buf, uint8_t *tmp, int w, int h, int radius_p
             for (int k = 1; k <= kmax; k++) {
                 uint32_t wk = q16[k];
                 if (wk == 0u) continue;
-                int yl = y - k;
-                int yr = y + k;
-                uint32_t vl = (yl >= 0) ? tmp[(size_t)yl * (size_t)w + (size_t)x] : 0u;
-                uint32_t vr = (yr < h) ? tmp[(size_t)yr * (size_t)w + (size_t)x] : 0u;
+                uint32_t vl = (y - k >= 0) ? tmp[(size_t)(y - k) * (size_t)w + (size_t)x] : 0u;
+                uint32_t vr = (y + k < h) ? tmp[(size_t)(y + k) * (size_t)w + (size_t)x] : 0u;
                 acc += (uint64_t)(vl + vr) * (uint64_t)wk;
             }
             uint32_t v = (uint32_t)((acc + 32768ULL) >> 16);
@@ -191,15 +181,40 @@ static void blur_gaussian(uint8_t *buf, uint8_t *tmp, int w, int h, int radius_p
     }
 }
 
-static void rasterize_caster_mask(uint8_t *mask, int mw, int mh, int ox, int oy, int cw, int ch, im_radii rad) {
-    im_rect r = { FX(ox), FX(oy), FX(ox + cw), FX(oy + ch) };
+/* Anti-aliased coverage of a rounded rectangle given in 16.16 plane pixels. */
+static void rasterize_shape(uint8_t *mask, int mw, int mh, im_rect r, im_radii rad) {
     for (int y = 0; y < mh; y++) {
-        im_fixed fy = FX(y) + (IM_ONE / 2);
         for (int x = 0; x < mw; x++) {
-            im_fixed fx = FX(x) + (IM_ONE / 2);
-            mask[(size_t)y * (size_t)mw + (size_t)x] = im_shape_contains(r, rad, fx, fy) ? 255u : 0u;
+            uint32_t cov = im_shape_coverage(r, rad, x, y);
+            mask[(size_t)y * (size_t)mw + (size_t)x] = (uint8_t)((cov * 255u + (IM_ONE / 2)) / IM_ONE);
         }
     }
+}
+
+/* Bilinear sample of an 8-bit plane at 16.16 coordinates (pixel centres at +0.5), 0 outside; result 0..255*65536. */
+static uint32_t sample_bilinear(const uint8_t *plane, int w, int h, int64_t sx_q16, int64_t sy_q16) {
+    int64_t fx = sx_q16 - IM_ONE / 2, fy = sy_q16 - IM_ONE / 2;
+    int64_t ix = fx >> 16, iy = fy >> 16;
+    uint32_t ax = (uint32_t)(fx - (ix << 16)), ay = (uint32_t)(fy - (iy << 16));
+    uint32_t v[4];
+    for (int j = 0; j < 4; j++) {
+        int64_t x = ix + (j & 1), y = iy + (j >> 1);
+        v[j] = (x >= 0 && y >= 0 && x < w && y < h) ? plane[(size_t)y * (size_t)w + (size_t)x] : 0u;
+    }
+    uint64_t top = (uint64_t)v[0] * (IM_ONE - ax) + (uint64_t)v[1] * ax;
+    uint64_t bot = (uint64_t)v[2] * (IM_ONE - ax) + (uint64_t)v[3] * ax;
+    return (uint32_t)((top * (IM_ONE - ay) + bot * ay + (1ULL << 15)) >> 16);
+}
+
+/* WinUI's CompositionNineGridBrush mapping from a sprite coordinate to its source surface (16.16, one axis):
+   the two insets keep their size and the middle stretches; a sprite smaller than both insets scales whole. */
+static int64_t nine_grid_map(int64_t d_q16, int dest, int src, int lo, int hi) {
+    if (dest <= 0) return 0;
+    if (dest <= lo + hi || src <= lo + hi) return d_q16 * src / dest;
+    int64_t lo16 = (int64_t)lo << 16, dest_hi = (int64_t)(dest - hi) << 16;
+    if (d_q16 < lo16) return d_q16;
+    if (d_q16 >= dest_hi) return d_q16 - dest_hi + ((int64_t)(src - hi) << 16);
+    return lo16 + (d_q16 - lo16) * (int64_t)(src - lo - hi) / (int64_t)(dest - lo - hi);
 }
 
 static bool radii_eq(im_radii a, im_radii b) {
@@ -235,64 +250,68 @@ bool im_shadow_draw(im_surface *surface, im_shadow_cache *cache, im_rect caster_
     im_shadow_recipe_for(translation_z, surface->palette.theme, &rec);
     if (rec.ambient_alpha == 0u && rec.directional_alpha == 0u) return true;
 
+    /* Pinned HWCompNodeWinRT.cpp CreateDropShadowVisual: a black rounded square of side max(2 * radius, 64) DIPs,
+       inset by one pixel, casts a DropShadow of BlurRadius = recipe radius + 1 (standard deviation BlurRadius / 3)
+       on a surface padded by the recipe insets; a nine-grid brush stretches that surface around the element. */
     int64_t cx0 = ((int64_t)caster_bounds.left + (IM_ONE / 2)) >> 16;
     int64_t cy0 = ((int64_t)caster_bounds.top + (IM_ONE / 2)) >> 16;
     int64_t cx1 = ((int64_t)caster_bounds.right + (IM_ONE / 2)) >> 16;
     int64_t cy1 = ((int64_t)caster_bounds.bottom + (IM_ONE / 2)) >> 16;
-    int64_t cw64 = cx1 - cx0;
-    int64_t ch64 = cy1 - cy0;
-    if (cw64 <= 0 || ch64 <= 0 || cw64 > INT32_MAX / 2 || ch64 > INT32_MAX / 2) return true;
-    int32_t cw = (int32_t)cw64;
-    int32_t ch = (int32_t)ch64;
+    int64_t cw64 = cx1 - cx0, ch64 = cy1 - cy0;
+    if (cw64 <= 0 || ch64 <= 0 || cw64 > INT32_MAX / 4 || ch64 > INT32_MAX / 4) return true;
+    im_fixed cr = caster_radii.top_left;
+    if (caster_radii.top_right > cr) cr = caster_radii.top_right;
+    if (caster_radii.bottom_right > cr) cr = caster_radii.bottom_right;
+    if (caster_radii.bottom_left > cr) cr = caster_radii.bottom_left;
+    if (cr < 0) cr = 0;
+    int32_t cr_px = (int32_t)(((int64_t)cr + IM_ONE - 1) >> 16);
 
-    int32_t dir_r_px = (int32_t)((((int64_t)rec.directional_blur_radius * (int64_t)scale) + (1LL << 31)) >> 32);
-    int32_t amb_r_px = (int32_t)((((int64_t)rec.ambient_blur_radius * (int64_t)scale) + (1LL << 31)) >> 32);
-    int32_t dir_dy_px = (int32_t)((((int64_t)rec.directional_y_offset * (int64_t)scale) + (1LL << 31)) >> 32);
-    int32_t amb_dy_px = (int32_t)((((int64_t)rec.ambient_y_offset * (int64_t)scale) + (1LL << 31)) >> 32);
-    int32_t max_r_px = dir_r_px > amb_r_px ? dir_r_px : amb_r_px;
-    int32_t kmax = (3 * max_r_px + 1) / 2;
-    if (kmax > 96) kmax = 96;
-    int32_t pad = kmax + (dir_dy_px > amb_dy_px ? dir_dy_px : amb_dy_px) + 1;
-    if (pad < 2) pad = 2;
+#define PX(v) ((int64_t)(v) * (int64_t)scale) /* DIP 16.16 times scale 16.16 = 32.32 */
+    int32_t ins_l = (int32_t)((PX(rec.insets.left) + (1LL << 32) - 1) >> 32);
+    int32_t ins_t = (int32_t)((PX(rec.insets.top) + (1LL << 32) - 1) >> 32);
+    int32_t ins_r = (int32_t)((PX(rec.insets.right) + (1LL << 32) - 1) >> 32);
+    int32_t ins_b = (int32_t)((PX(rec.insets.bottom) + (1LL << 32) - 1) >> 32);
+    int32_t side = (int32_t)((PX(FX(64)) + (1LL << 31)) >> 32);
+    int32_t two_cr = (int32_t)((2 * (int64_t)cr + (IM_ONE / 2)) >> 16);
+    if (two_cr > side) side = two_cr;
+    if (side < 4) side = 4;
+    int32_t sw = side + ins_l + ins_r, sh = side + ins_t + ins_b;
+    size_t plane_bytes = (size_t)sw * (size_t)sh;
+    bool need_amb = rec.ambient_alpha > 0u;
+    size_t entry_bytes = plane_bytes * (need_amb ? 2u : 1u);
 
-    /* Early offscreen rejection before allocation or blurring. */
+    /* The sprite: the element grown by the insets; nothing is drawn past it (the pinned outset). */
+    int64_t ox = cx0 - ins_l, oy = cy0 - ins_t;
+    int32_t dw = (int32_t)(cw64 + ins_l + ins_r), dh = (int32_t)(ch64 + ins_t + ins_b);
     int32_t vx0 = 0, vy0 = 0, vx1 = surface->width, vy1 = surface->height;
     if (has_xform) {
-        int64_t lx0 = ((int64_t)(cx0 - pad)) << 30;
-        int64_t ly0 = ((int64_t)(cy0 - pad)) << 30;
-        int64_t lx1 = ((int64_t)(cx1 + pad)) << 30;
-        int64_t ly1 = ((int64_t)(cy1 + pad)) << 30;
-        if (!im_transform_viewport_bounds_q30(surface->transform, lx0, ly0, lx1, ly1,
+        if (!im_transform_viewport_bounds_q30(surface->transform, ox << 30, oy << 30, (ox + dw) << 30, (oy + dh) << 30,
                                               0, 0, surface->width, surface->height, &vx0, &vy0, &vx1, &vy1)) {
             return true;
         }
     } else {
-        int64_t ox64 = cx0 - pad;
-        int64_t oy64 = cy0 - pad;
-        int64_t ex64 = cx1 + pad;
-        int64_t ey64 = cy1 + pad;
-        if (ex64 <= 0 || ey64 <= 0 || ox64 >= surface->width || oy64 >= surface->height) return true;
-        vx0 = (ox64 > 0) ? (int32_t)ox64 : 0;
-        vy0 = (oy64 > 0) ? (int32_t)oy64 : 0;
-        vx1 = (ex64 < surface->width) ? (int32_t)ex64 : surface->width;
-        vy1 = (ey64 < surface->height) ? (int32_t)ey64 : surface->height;
+        if (ox + dw <= 0 || oy + dh <= 0 || ox >= surface->width || oy >= surface->height) return true;
+        vx0 = ox > 0 ? (int32_t)ox : 0;
+        vy0 = oy > 0 ? (int32_t)oy : 0;
+        vx1 = ox + dw < surface->width ? (int32_t)(ox + dw) : surface->width;
+        vy1 = oy + dh < surface->height ? (int32_t)(oy + dh) : surface->height;
     }
+    if (surface->layers) {
+        int bl, bt, br, bb;
+        im_layer_draw_bounds(surface->layers, &bl, &bt, &br, &bb);
+        if (vx0 < bl) vx0 = bl;
+        if (vy0 < bt) vy0 = bt;
+        if (vx1 > br) vx1 = br;
+        if (vy1 > bb) vy1 = bb;
+    }
+    if (vx0 >= vx1 || vy0 >= vy1) return true;
 
-    int64_t mw64 = cw64 + 2LL * (int64_t)pad;
-    int64_t mh64 = ch64 + 2LL * (int64_t)pad;
-    if (mw64 <= 0 || mh64 <= 0 || mw64 > 16384 || mh64 > 16384) return false;
-    int32_t mw = (int32_t)mw64;
-    int32_t mh = (int32_t)mh64;
-    size_t plane_bytes = (size_t)mw * (size_t)mh;
-    bool need_amb = (rec.elevation > FX(16));
-    size_t entry_bytes = plane_bytes * (need_amb ? 2u : 1u);
-
+    im_radii cr4 = {cr, cr, cr, cr};
     im_shadow_cache_entry *hit = NULL;
     if (cache) {
         for (uint32_t i = 0; i < cache->entry_count; i++) {
             im_shadow_cache_entry *e = &cache->entries[i];
-            if (e->caster_w == cw && e->caster_h == ch && radii_eq(e->caster_radii, caster_radii) &&
-                e->elevation == rec.elevation && e->scale == scale) {
+            if (radii_eq(e->caster_radii, cr4) && e->elevation == rec.elevation && e->scale == scale) {
                 hit = e;
                 hit->last_use = ++cache->use_clock;
                 cache->cache_hits++;
@@ -340,26 +359,32 @@ bool im_shadow_draw(im_surface *surface, im_shadow_cache *cache, im_rect caster_
             return false;
         }
 
-        rasterize_caster_mask(dir_mask, mw, mh, pad, pad + dir_dy_px, cw, ch, caster_radii);
-        blur_gaussian(dir_mask, scratch, mw, mh, dir_r_px);
-        if (need_amb) {
-            rasterize_caster_mask(amb_mask, mw, mh, pad, pad + amb_dy_px, cw, ch, caster_radii);
-            blur_gaussian(amb_mask, scratch, mw, mh, amb_r_px);
+        /* Each layer: the inset square shifted down by its offset, blurred with sigma = (radius + 1) * scale / 3. */
+        for (int layer = 0; layer < (need_amb ? 2 : 1); layer++) {
+            uint8_t *plane = layer == 0 ? dir_mask : amb_mask;
+            im_fixed radius = layer == 0 ? rec.directional_blur_radius : rec.ambient_blur_radius;
+            im_fixed dy = layer == 0 ? rec.directional_y_offset : rec.ambient_y_offset;
+            int64_t dy_q16 = (PX(dy) + (1LL << 15)) >> 16;
+            im_rect shape = {FX(ins_l + 1), (im_fixed)(FX(ins_t + 1) + dy_q16),
+                             FX(ins_l + side - 1), (im_fixed)(FX(ins_t + side - 1) + dy_q16)};
+            rasterize_shape(plane, sw, sh, shape, cr4);
+            int64_t sigma_q16 = ((PX(radius + IM_ONE) + (1LL << 15)) >> 16) / 3;
+            blur_gaussian(plane, scratch, sw, sh, sigma_q16);
         }
         if (alloc.free && scratch != stack_tmp) alloc.free(alloc.ctx, scratch, plane_bytes);
 
         if (cache) {
             cache->blur_computations++;
             im_shadow_cache_entry *slot = &cache->entries[cache->entry_count++];
-            slot->caster_w = cw;
-            slot->caster_h = ch;
-            slot->caster_radii = caster_radii;
+            slot->caster_w = side;
+            slot->caster_h = side;
+            slot->caster_radii = cr4;
             slot->elevation = rec.elevation;
             slot->scale = scale;
-            slot->mask_w = mw;
-            slot->mask_h = mh;
-            slot->pad_left = pad;
-            slot->pad_top = pad;
+            slot->mask_w = sw;
+            slot->mask_h = sh;
+            slot->pad_left = ins_l;
+            slot->pad_top = ins_t;
             slot->dir_mask = dir_mask;
             slot->amb_mask = amb_mask;
             slot->bytes = entry_bytes;
@@ -367,49 +392,57 @@ bool im_shadow_draw(im_surface *surface, im_shadow_cache *cache, im_rect caster_
             cache->used_bytes += entry_bytes;
         }
     }
+#undef PX
 
-    /* Composite directional + ambient shadow masks onto surface, cutting out the hollow caster interior! */
-    int64_t ox = cx0 - pad;
-    int64_t oy = cy0 - pad;
-    for (int32_t sy = vy0; sy < vy1; sy++) {
-        for (int32_t sx = vx0; sx < vx1; sx++) {
-            im_fixed lx, ly;
-            int64_t mx, my;
+    /* Nine-grid insets: the recipe insets plus the corner radius plus the one overlapping pixel. */
+    int lo_x = ins_l + cr_px + 1, hi_x = ins_r + cr_px + 1, lo_y = ins_t + cr_px + 1, hi_y = ins_b + cr_px + 1;
+    /* The shadow reaches one pixel under the element, which covers it, so the hole is the element inset by one. */
+    im_rect hole = {caster_bounds.left + IM_ONE, caster_bounds.top + IM_ONE,
+                    caster_bounds.right - IM_ONE, caster_bounds.bottom - IM_ONE};
+    im_radii hole_r = caster_radii;
+    for (int32_t py = vy0; py < vy1; py++) {
+        for (int32_t px = vx0; px < vx1; px++) {
+            int64_t lx_q16, ly_q16;
+            uint32_t outside = IM_ONE;
             if (has_xform) {
-                im_fixed dx_fx = FX(sx) + (IM_ONE / 2);
-                im_fixed dy_fx = FX(sy) + (IM_ONE / 2);
-                im_transform_point(&inv, dx_fx, dy_fx, &lx, &ly);
-                mx = ((int64_t)lx >> 16) - ox;
-                my = ((int64_t)ly >> 16) - oy;
-                if (mx < 0 || mx >= mw || my < 0 || my >= mh) continue;
+                im_fixed lx, ly;
+                im_transform_point(&inv, FX(px) + (IM_ONE / 2), FX(py) + (IM_ONE / 2), &lx, &ly);
+                lx_q16 = (int64_t)lx - (ox << 16);
+                ly_q16 = (int64_t)ly - (oy << 16);
+                if (lx_q16 < 0 || ly_q16 < 0 || lx_q16 >= ((int64_t)dw << 16) || ly_q16 >= ((int64_t)dh << 16)) continue;
+                if (hole.right > hole.left && hole.bottom > hole.top && im_shape_contains(hole, hole_r, lx, ly)) continue;
             } else {
-                lx = FX(sx) + (IM_ONE / 2);
-                ly = FX(sy) + (IM_ONE / 2);
-                mx = (int64_t)sx - ox;
-                my = (int64_t)sy - oy;
-                if (mx < 0 || mx >= mw || my < 0 || my >= mh) continue;
+                lx_q16 = ((int64_t)(px - ox) << 16) + (IM_ONE / 2);
+                ly_q16 = ((int64_t)(py - oy) << 16) + (IM_ONE / 2);
+                if (hole.right > hole.left && hole.bottom > hole.top) {
+                    uint32_t cov = im_shape_coverage(hole, hole_r, px, py);
+                    if (cov >= IM_ONE) continue;
+                    outside = IM_ONE - cov;
+                }
             }
-            /* Pinned DropShadowRecipe.h: hollow element interior receives zero shadow. */
-            if (im_shape_contains(caster_bounds, caster_radii, lx, ly)) continue;
-
-            uint32_t da = (uint32_t)(((uint32_t)dir_mask[(size_t)my * (size_t)mw + (size_t)mx] * rec.directional_alpha + 127u) / 255u);
-            uint32_t aa = (amb_mask && rec.ambient_alpha > 0u)
-                ? (uint32_t)(((uint32_t)amb_mask[(size_t)my * (size_t)mw + (size_t)mx] * rec.ambient_alpha + 127u) / 255u)
-                : 0u;
-            /* Source-over composition of black ambient + black directional alpha: 1 - (1 - aa)*(1 - da). */
-            uint32_t alpha = aa + da - (aa * da + 127u) / 255u;
-            if (alpha == 0u) continue;
+            int64_t sx = nine_grid_map(lx_q16, dw, sw, lo_x, hi_x);
+            int64_t sy = nine_grid_map(ly_q16, dh, sh, lo_y, hi_y);
+            uint32_t dcov = sample_bilinear(dir_mask, sw, sh, sx, sy);            /* 0..255 << 16 */
+            uint32_t acov = amb_mask ? sample_bilinear(amb_mask, sw, sh, sx, sy) : 0u;
+            /* alpha of each layer in 0..255 << 16, then source-over (ambient under directional). */
+            uint64_t da = ((uint64_t)dcov * rec.directional_alpha + 127u) / 255u;
+            uint64_t aa = ((uint64_t)acov * rec.ambient_alpha + 127u) / 255u;
+            uint64_t one = 255ULL << 16;
+            uint64_t a16 = aa + da - (aa * da + (one / 2)) / one;
+            if (outside < IM_ONE) a16 = (a16 * outside + (IM_ONE / 2)) / IM_ONE;
+            uint32_t alpha = (uint32_t)((a16 + (1u << 15)) >> 16);
             if (alpha > 255u) alpha = 255u;
+            if (alpha == 0u) continue;
 
             if (surface->layers) {
-                im_layer_blend_pixel(surface->layers, sx, sy, alpha << 24, IM_ONE);
+                im_layer_blend_pixel(surface->layers, px, py, alpha << 24, IM_ONE);
             } else {
-                uint32_t dst = surface->pixels[(size_t)sy * (size_t)surface->stride + (size_t)sx];
+                uint32_t dst = surface->pixels[(size_t)py * (size_t)surface->stride + (size_t)px];
                 uint32_t inv_a = 255u - alpha;
                 uint32_t r = (((dst >> 16) & 255u) * inv_a + 127u) / 255u;
                 uint32_t g = (((dst >> 8) & 255u) * inv_a + 127u) / 255u;
                 uint32_t b = ((dst & 255u) * inv_a + 127u) / 255u;
-                surface->pixels[(size_t)sy * (size_t)surface->stride + (size_t)sx] = (r << 16) | (g << 8) | b;
+                surface->pixels[(size_t)py * (size_t)surface->stride + (size_t)px] = (r << 16) | (g << 8) | b;
             }
         }
     }

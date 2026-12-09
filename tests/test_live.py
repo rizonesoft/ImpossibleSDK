@@ -2265,3 +2265,78 @@ class LiveReference(unittest.TestCase):
                         worst_edge = max(worst_edge, off)
                 self.assertLessEqual(worst_edge, 4, f"{theme} focus visual straight edge diff={worst_edge} > 4")
                 self.assertLessEqual(worst_corner, 48, f"{theme} focus visual corner diff={worst_corner} > 48")
+
+    def test_live_mica_backdrop_shows_through_the_window_and_falls_back(self):
+        """D01 T01 s12: a window asking for Mica through its frame's material regions gets it from Windows (the screen
+        under its see-through client is not the magenta fallback), and once transparency is off the host clears the
+        backdrop and the fallback colour shows."""
+        exe = _test_binary("test-backdrop.exe")
+        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
+        res = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        if res.returncode == 77:
+            self.skipTest(res.stdout.strip())
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("test_backdrop: ALL PASSED", res.stdout)
+
+    def test_live_theme_shadow_elevations_match_sdk(self):
+        """D01 T01 s12: real WinUI 3 ThemeShadow at Translation.Z 4, 16, 32 and 128 on Light and Dark grounds, and
+        ui/shadow.c's elevation shadow for the same 200 by 120 caster, agree within 3 of 255 on the four centre lines
+        leaving the caster."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        try:
+            import run as ref_run
+        finally:
+            sys.path.pop(0)
+        shots = _test_binary("test-shadow-material.exe")
+        self.assertTrue(shots.exists(), f"missing {shots}; run tools/build.py first")
+        fw, fh, cw, ch = 400, 360, 200, 120
+        cases, wanted = [], []
+        for z in (4, 16, 32, 128):
+            for theme in ("Light", "Dark"):
+                ground = "#FFF3F3F3" if theme == "Light" else "#FF202020"
+                cid = f"shadow-z{z}-{theme.lower()}"
+                wanted.append((cid, z, theme))
+                cases.append({
+                    "id": cid, "case_group": "shadow", "control": "Grid", "theme": theme, "scale": 1.0,
+                    "frame": {"width": fw, "height": fh, "background": ground},
+                    "properties": {"Width": fw, "Height": fh},
+                    "children": [{
+                        "id": f"{cid}-caster", "control": "Border",
+                        "properties": {"Width": cw, "Height": ch, "Background": "#FF808080",
+                                       "HorizontalAlignment": "Center", "VerticalAlignment": "Center",
+                                       "Shadow": "ThemeShadow", "TranslationZ": z},
+                    }],
+                })
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-shadow-") as tmp:
+            exe = ref_run.build_reference(tmp)
+            cf = Path(tmp) / "shadow_cases.json"
+            cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+            out_dir = Path(tmp) / "out"
+            ref_run.run_reference(exe, out_dir, cases_path=cf, work_dir=tmp)
+            report, worst = [], 0
+            for cid, z, theme in wanted:
+                winui = (out_dir / f"{cid}.bgra").read_bytes()
+                self.assertEqual(len(winui), fw * fh * 4, cid)
+                res = subprocess.run([str(shots), "--shadow-dump", str(z), "100", "1" if theme == "Dark" else "0"],
+                                     capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120, check=True)
+                sdk = {ln.split()[0]: [int(v) for v in ln.split()[1:]] for ln in res.stdout.splitlines() if ln}
+                x0, y0 = (fw - cw) // 2, (fh - ch) // 2
+                x1, y1, mx, my = x0 + cw, y0 + ch, x0 + cw // 2, y0 + ch // 2
+
+                def px(x, y):
+                    return winui[(y * fw + x) * 4]  # blue channel of BGRA
+
+                lines = {
+                    "right": [px(x, my) for x in range(x1, fw)],
+                    "left": [px(x, my) for x in range(x0 - 1, -1, -1)],
+                    "bottom": [px(mx, y) for y in range(y1, fh)],
+                    "top": [px(mx, y) for y in range(y0 - 1, -1, -1)],
+                }
+                case_worst = 0
+                for name, got in lines.items():
+                    ours = sdk[name][:len(got)]
+                    diff = max(abs(a - b) for a, b in zip(got, ours))
+                    case_worst = max(case_worst, diff)
+                    report.append(f"{cid} {name} diff={diff}\n  winui={got[:24]}\n  sdk  ={ours[:24]}")
+                worst = max(worst, case_worst)
+            self.assertLessEqual(worst, 3, "ThemeShadow centre lines differ:\n" + "\n".join(report))

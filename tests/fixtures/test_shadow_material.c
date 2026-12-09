@@ -1,7 +1,9 @@
 /* Tier-0 freestanding verification fixture for ui/shadow.{h,c} and ui/material.{h,c} (D01 T01 s12). */
 #include <impossible/base.h>
 #include <windows.h>
+#include <stddef.h>
 #include "accent.h"
+#include "host.h"
 #include "layer.h"
 #include "material.h"
 #include "resources.h"
@@ -65,9 +67,94 @@ static bool buf_eq(const uint32_t *a, const uint32_t *b, int n) {
     return true;
 }
 
+static void write_uint(uint32_t v) {
+    char buf[12];
+    int n = 0;
+    do { buf[n++] = (char)('0' + v % 10u); v /= 10u; } while (v);
+    char out[13];
+    for (int i = 0; i < n; i++) out[i] = buf[n - 1 - i];
+    out[n] = ' ';
+    out[n + 1] = '\0';
+    write_str(STD_OUTPUT_HANDLE, out);
+}
+
+static uint32_t parse_uint(const wchar_t **cmd) {
+    while (**cmd == L' ') (*cmd)++;
+    uint32_t v = 0;
+    while (**cmd >= L'0' && **cmd <= L'9') { v = v * 10u + (uint32_t)(**cmd - L'0'); (*cmd)++; }
+    return v;
+}
+
+/* --shadow-dump Z PERCENT THEME(0 light, 1 dark): draw a square-cornered 200 by 120 DIP caster's elevation shadow on
+   its theme's ground at PERCENT scale and print the blue channel along the four centre lines leaving the caster, for
+   the double-precision oracle in tests/test_ui.py. */
+static int shadow_dump(const wchar_t *cmd, im_allocator alloc) {
+    uint32_t z = parse_uint(&cmd), pct = parse_uint(&cmd), dark = parse_uint(&cmd);
+    im_fixed scale = (im_fixed)(((int64_t)pct * IM_ONE) / 100);
+    int cw = (int)(200u * pct / 100u), ch = (int)(120u * pct / 100u), pad = (int)(300u * pct / 100u);
+    int w = cw + 2 * pad, h = ch + 2 * pad;
+    uint32_t ground = dark ? 0x00202020u : 0x00F3F3F3u;
+    size_t bytes = (size_t)w * (size_t)h * 4u;
+    uint32_t *px = (uint32_t *)alloc.alloc(alloc.ctx, bytes);
+    if (!px) return 2;
+    for (int i = 0; i < w * h; i++) px[i] = ground;
+    im_palette pal = { .theme = dark ? IM_DARK : IM_LIGHT };
+    im_surface s = { px, w, h, w, pal, scale, NULL, NULL };
+    im_shadow_cache cache;
+    im_shadow_cache_init(&cache, alloc, 0u);
+    bool ok = im_shadow_draw(&s, &cache, (im_rect){FX(pad), FX(pad), FX(pad + cw), FX(pad + ch)},
+                             (im_radii){0, 0, 0, 0}, (im_fixed)((int64_t)z * IM_ONE));
+    im_shadow_cache_destroy(&cache);
+    write_str(STD_OUTPUT_HANDLE, "size ");
+    write_uint((uint32_t)w); write_uint((uint32_t)h); write_uint((uint32_t)pad); write_uint((uint32_t)pad);
+    write_uint((uint32_t)(pad + cw)); write_uint((uint32_t)(pad + ch)); write_uint(ok ? 1u : 0u);
+    int mx = pad + cw / 2, my = pad + ch / 2;
+    write_str(STD_OUTPUT_HANDLE, "\nright ");
+    for (int x = pad + cw; x < w; x++) write_uint(px[(size_t)my * (size_t)w + (size_t)x] & 0xFFu);
+    write_str(STD_OUTPUT_HANDLE, "\nleft ");
+    for (int x = pad - 1; x >= 0; x--) write_uint(px[(size_t)my * (size_t)w + (size_t)x] & 0xFFu);
+    write_str(STD_OUTPUT_HANDLE, "\nbottom ");
+    for (int y = pad + ch; y < h; y++) write_uint(px[(size_t)y * (size_t)w + (size_t)mx] & 0xFFu);
+    write_str(STD_OUTPUT_HANDLE, "\ntop ");
+    for (int y = pad - 1; y >= 0; y--) write_uint(px[(size_t)y * (size_t)w + (size_t)mx] & 0xFFu);
+    write_str(STD_OUTPUT_HANDLE, "\n");
+    alloc.free(alloc.ctx, px, bytes);
+    return ok ? 0 : 1;
+}
+
+/* A recording host: keeps a copy of the last frame's material regions and answers the transparency preference. */
+typedef struct recording_host {
+    im_material_region seen[8];
+    uint32_t seen_count;
+    uint32_t presents;
+    bool transparency;
+} recording_host;
+
+static im_host_result rec_present(void *ctx, const im_material_region *regions, uint32_t count) {
+    recording_host *r = (recording_host *)ctx;
+    r->presents++;
+    r->seen_count = count < 8u ? count : 8u;
+    for (uint32_t i = 0; i < r->seen_count; i++) r->seen[i] = regions[i];
+    return IM_HOST_OK;
+}
+
+static im_host_result rec_transparency(void *ctx, bool *out_enabled) {
+    *out_enabled = ((recording_host *)ctx)->transparency;
+    return IM_HOST_OK;
+}
+
 int im_main(void) {
     heap_ctx hctx = { GetProcessHeap(), 0u, 0u };
     im_allocator alloc = { h_alloc, h_realloc, h_free, &hctx };
+    {
+        const wchar_t *cmd = GetCommandLineW();
+        const wchar_t *flag = L"--shadow-dump";
+        for (const wchar_t *c = cmd; *c; c++) {
+            int k = 0;
+            while (flag[k] && c[k] == flag[k]) k++;
+            if (!flag[k]) return shadow_dump(c + k, alloc);
+        }
+    }
 
     /* 1. Pinned DropShadowRecipe.h verification at Translation.Z = 2, 4, 8, 16, 32, 128 in Light & Dark! */
     {
@@ -179,6 +266,79 @@ int im_main(void) {
               list.items[2].tint_argb == 0xCC1C1C1Cu,
               "Recording host receives Mica, Mica Alt, and pinned #CC1C1C1C Dark Acrylic tint");
 
+        /* The frame reaches the host: a recording host gets all four kinds through im_host_present_materials,
+           each with tint, fallback, device bounds after the transform, the clip and the group opacity in force;
+           the window backdrop kinds leave transparent pixels for the system and in-app Acrylic paints its tint. */
+        {
+            recording_host rh = { .transparency = true };
+            im_host host = { .version = IM_HOST_VERSION, .size = (uint32_t)sizeof(im_host), .ctx = &rh,
+                             .present_materials = rec_present, .transparency_enabled = rec_transparency };
+            CHECK(im_host_require(&host, "present_materials", NULL) == IM_HOST_OK &&
+                  im_host_require(&host, "transparency_enabled", NULL) == IM_HOST_OK,
+                  "v3 host table names present_materials and transparency_enabled");
+            bool transparency = false;
+            CHECK(im_host_transparency_enabled(&host, &transparency) == IM_HOST_OK && transparency,
+                  "host transparency preference read through the table");
+            static uint32_t fpix[160 * 100];
+            for (int i = 0; i < 160 * 100; i++) fpix[i] = 0x00123456u;
+            im_surface fs = { fpix, 160, 100, 160, pal_dark, IM_ONE, NULL, NULL };
+            im_material_list frame;
+            im_material_list_init(&frame, alloc);
+            CHECK(im_material_draw(&fs, &frame, (im_rect){0, 0, FX(160), FX(100)}, (im_radii){0,0,0,0},
+                                   IM_MATERIAL_MICA, NULL, &pal_dark, transparency, true), "frame Mica");
+            CHECK(im_material_draw(&fs, &frame, (im_rect){0, 0, FX(160), FX(20)}, (im_radii){0,0,0,0},
+                                   IM_MATERIAL_MICA_ALT, NULL, &pal_dark, transparency, true), "frame Mica Alt");
+            im_layer_ctx lc;
+            CHECK(im_layer_init(&lc, &fs, alloc, 0u), "layer ctx");
+            CHECK(im_layer_push_clip_irect(&lc, 30, 30, 110, 80), "clip");
+            CHECK(im_layer_push(&lc, (im_rect){0, 0, FX(160), FX(100)}, 128u, false, (im_radii){0,0,0,0}) != IM_LAYER_ERR,
+                  "half-opacity group");
+            im_transform tr = im_transform_translate(FX(10), FX(5));
+            fs.transform = &tr;
+            CHECK(im_material_draw(&fs, &frame, (im_rect){FX(20), FX(30), FX(100), FX(70)}, (im_radii){FX(8),FX(8),FX(8),FX(8)},
+                                   IM_MATERIAL_ACRYLIC_BACKDROP, NULL, &pal_dark, transparency, true), "frame flyout");
+            CHECK(im_material_draw(&fs, &frame, (im_rect){FX(30), FX(40), FX(60), FX(60)}, (im_radii){FX(4),FX(4),FX(4),FX(4)},
+                                   IM_MATERIAL_ACRYLIC_IN_APP, NULL, &pal_dark, transparency, true), "frame in-app");
+            fs.transform = NULL;
+            im_layer_pop(&lc);
+            im_layer_destroy(&lc);
+            CHECK(im_host_present_materials(&host, &frame) == IM_HOST_OK && rh.presents == 1u && rh.seen_count == 4u,
+                  "recording host receives the frame's four material regions");
+            const im_material_region *m = rh.seen;
+            CHECK(m[0].kind == IM_MATERIAL_MICA && m[1].kind == IM_MATERIAL_MICA_ALT &&
+                  m[2].kind == IM_MATERIAL_ACRYLIC_BACKDROP && m[3].kind == IM_MATERIAL_ACRYLIC_IN_APP,
+                  "regions arrive in drawing order with their kinds");
+            CHECK(m[2].tint_argb == 0xCC1C1C1Cu && m[3].tint_argb == 0xCC1C1C1Cu &&
+                  m[0].fallback_argb != 0u && m[2].fallback_argb != 0u && !m[2].forced_fallback,
+                  "each region carries its tint and fallback");
+            CHECK(m[2].device_bounds.left == FX(30) && m[2].device_bounds.top == FX(35) &&
+                  m[2].device_bounds.right == FX(110) && m[2].device_bounds.bottom == FX(75) &&
+                  m[2].bounds.left == FX(20),
+                  "device bounds follow the surface transform while local bounds stay local");
+            CHECK(m[2].clip_left == 30 && m[2].clip_top == 30 && m[2].clip_right == 110 && m[2].clip_bottom == 80 &&
+                  m[2].opacity == 128u && m[0].opacity == 255u && m[0].clip_right == 160,
+                  "regions carry the clip and the group opacity in force");
+            CHECK(fpix[50 * 160 + 5] == 0u, "an active Mica window background is left transparent for the system");
+            im_material_list_destroy(&frame);
+
+            /* Transparency off: the host's preference forces the fallback and says so, whatever the host supports. */
+            rh.transparency = false;
+            CHECK(im_host_transparency_enabled(&host, &transparency) == IM_HOST_OK && !transparency,
+                  "transparency-off preference reaches the engine");
+            im_material_region off;
+            im_material_resolve(IM_MATERIAL_MICA, NULL, &pal_dark, transparency, true, &off);
+            CHECK(off.uses_fallback && off.forced_fallback, "transparency off forces the Mica fallback");
+            im_material_region nohost;
+            im_material_resolve(IM_MATERIAL_MICA, NULL, &pal_dark, true, false, &nohost);
+            CHECK(nohost.uses_fallback && !nohost.forced_fallback,
+                  "an unsupported host falls back without forcing (the host may still offer it later)");
+            im_host v2 = { .version = 2u, .size = (uint32_t)offsetof(im_host, present_materials), .ctx = &rh };
+            bool def = false;
+            CHECK(im_host_transparency_enabled(&v2, &def) == IM_HOST_UNSUPPORTED && def &&
+                  im_host_present_materials(&v2, &frame) == IM_HOST_UNSUPPORTED,
+                  "a v2 host without the v3 calls defaults to transparency on and reports materials unsupported");
+        }
+
         /* Light Acrylic tint matches pinned SystemChromeAltHighColor@0.8 (#CCFFFFFF),
            unsupported host forces fallback even for in-app Acrylic, and NONE returns 0 in Contrast. */
         im_palette pal_light = { .theme = IM_LIGHT };
@@ -205,8 +365,9 @@ int im_main(void) {
             int d0 = 255 - (int)(pix[40 * 160 + 80] & 0xFFu);
             int d1 = 255 - (int)(pix[40 * 160 + 81] & 0xFFu);
             int d2 = 255 - (int)(pix[40 * 160 + 82] & 0xFFu);
-            CHECK(d0 >= 17 && d0 <= 23 && d1 >= 1 && d1 <= 7 && d2 <= 3,
-                  "Translation.Z=4 exact Gaussian edge darkening matches double oracle (20, 4, 0) within <= 3/255");
+            int din = 255 - (int)(pix[40 * 160 + 79] & 0xFFu); /* the overlapping pixel under the element's edge */
+            CHECK(din > d0 && d0 >= d1 && d1 >= d2 && din >= 10,
+                  "Translation.Z=4 shadow fades outward from the pixel under the element's edge (values fitted to real WinUI in test_live)");
             im_thickness out = im_shadow_outset(FX(4), IM_DARK);
             int max_x_out = 80 + (out.right >> 16);
             CHECK((pix[40 * 160 + max_x_out] & 0xFFFFFFu) == 0x00FFFFFFu,
@@ -217,27 +378,32 @@ int im_main(void) {
             im_transform tr = im_transform_translate(FX(30), FX(10));
             sg.transform = &tr;
             CHECK(im_shadow_draw(&sg, NULL, cb, cr, FX(4)), "Translated shadow draw succeeds");
-            CHECK((pix[50 * 160 + 110] & 0xFFu) < 250u && (pix[40 * 160 + 80] & 0xFFFFFFu) == 0x00FFFFFFu,
+            CHECK((pix[50 * 160 + 109] & 0xFFu) < 250u && (pix[40 * 160 + 80] & 0xFFFFFFu) == 0x00FFFFFFu,
                   "Translated shadow renders at moved caster edge and leaves old position untouched");
             sg.transform = NULL;
 
-            /* Bounded LRU eviction: cache holds 2 entries (~900B each); touching A before inserting C evicts B, not A! */
+            /* Bounded LRU eviction: the key is corner radius, elevation and scale (the nine-grid stretches one source to
+               any size), so three radii make three 68 by 69 entries; the cache holds two, and touching A before
+               inserting C evicts B, not A. */
             im_shadow_cache lru;
-            im_shadow_cache_init(&lru, alloc, 2000u);
-            im_rect ra = { FX(10), FX(10), FX(30), FX(30) };
-            im_rect rb = { FX(10), FX(10), FX(32), FX(30) };
-            im_rect rc = { FX(10), FX(10), FX(34), FX(30) };
-            CHECK(im_shadow_draw(&sg, &lru, ra, cr, FX(4)), "LRU insert A");
-            CHECK(im_shadow_draw(&sg, &lru, rb, cr, FX(4)), "LRU insert B");
-            CHECK(im_shadow_draw(&sg, &lru, ra, cr, FX(4)), "LRU touch A");
+            im_shadow_cache_init(&lru, alloc, 10000u); /* two 68 by 69 entries fit, three do not */
+            im_rect rr = { FX(10), FX(10), FX(40), FX(40) };
+            im_radii ra = { 0, 0, 0, 0 }, rb = { FX(2), FX(2), FX(2), FX(2) }, rc = { FX(4), FX(4), FX(4), FX(4) };
+            CHECK(im_shadow_draw(&sg, &lru, rr, ra, FX(4)), "LRU insert A");
+            CHECK(im_shadow_draw(&sg, &lru, rr, rb, FX(4)), "LRU insert B");
+            CHECK(im_shadow_draw(&sg, &lru, rr, ra, FX(4)), "LRU touch A");
             uint64_t blurs_before_c = lru.blur_computations;
-            CHECK(im_shadow_draw(&sg, &lru, rc, cr, FX(4)), "LRU insert C (evicts B)");
+            CHECK(im_shadow_draw(&sg, &lru, rr, rc, FX(4)), "LRU insert C (evicts B)");
             uint64_t blurs_after_c = lru.blur_computations;
-            CHECK(im_shadow_draw(&sg, &lru, ra, cr, FX(4)), "LRU hit A (still warm)");
+            CHECK(im_shadow_draw(&sg, &lru, rr, ra, FX(4)), "LRU hit A (still warm)");
             CHECK(lru.blur_computations == blurs_after_c && blurs_after_c == blurs_before_c + 1u,
                   "LRU kept refreshed A warm after C evicted B");
-            CHECK(im_shadow_draw(&sg, &lru, rb, cr, FX(4)), "LRU re-blur evicted B");
+            CHECK(im_shadow_draw(&sg, &lru, rr, rb, FX(4)), "LRU re-blur evicted B");
             CHECK(lru.blur_computations == blurs_after_c + 1u, "Evicted B required fresh blur");
+            /* A different size with the same radius reuses the entry: a menu that grows needs no new blur. */
+            uint64_t before_grow = lru.blur_computations;
+            CHECK(im_shadow_draw(&sg, &lru, (im_rect){ FX(5), FX(5), FX(90), FX(70) }, rb, FX(4)) &&
+                  lru.blur_computations == before_grow, "A larger caster with the same radius reuses the cached blur");
             im_shadow_cache_destroy(&lru);
         }
 

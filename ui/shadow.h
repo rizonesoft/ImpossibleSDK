@@ -42,6 +42,9 @@ typedef struct im_shadow_cache_entry {
 /* Maximum number of cached shadow mask entries in an im_shadow_cache. */
 #define IM_SHADOW_CACHE_MAX_ENTRIES 16
 
+/* Most Gaussian taps per side (3 sigma = blur radius + 1 pixels); Translation.Z 128 needs 65 per 100% of scale. */
+#define IM_SHADOW_MAX_TAPS 1024
+
 /* Bounded LRU cache for blurred elevation shadow masks. */
 typedef struct im_shadow_cache {
     im_allocator alloc;
@@ -67,7 +70,11 @@ void im_shadow_cache_init(im_shadow_cache *cache, im_allocator alloc, size_t mem
 void im_shadow_cache_destroy(im_shadow_cache *cache);
 
 /* Draw a hollow rounded-rectangle elevation shadow onto surface (using cache when non-NULL).
-   Honours surface->layers clips/opacity and surface->transform (singular = no-op). Returns false on OOM. */
+   Follows WinUI's drop-shadow pipeline: one blurred source per corner radius, elevation and scale, stretched by a
+   nine-grid to the caster, reaching exactly im_shadow_outset past it and one pixel under its edge.
+   Honours surface->layers clips/opacity and surface->transform (singular = no-op). Source planes come from the
+   cache's allocator, else surface->layers' allocator; with neither, only planes up to 8192 bytes (the 64 DIP source
+   plus its insets, up to about Translation.Z 26 at 100%) can be drawn and a larger one returns false. Returns false on OOM. */
 bool im_shadow_draw(im_surface *surface, im_shadow_cache *cache, im_rect caster_bounds,
                     im_radii caster_radii, im_fixed translation_z);
 

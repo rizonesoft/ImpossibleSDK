@@ -19,10 +19,21 @@ static uint32_t lift(int base, int light) {
 static void paint(im_window *window, im_canvas *canvas) {
     state *at = window->user;
     at->last_ms = im_host_now_ms(&at->host);
+    bool transparency = true;
+    (void)im_host_transparency_enabled(&at->host, &transparency);
     im_palette pal = {.theme = IM_DARK};
     im_material_region reg;
-    im_material_resolve(IM_MATERIAL_MICA, NULL, &pal, true, window->backdrop_active, &reg);
-    uint32_t base_rgb = (reg.uses_fallback ? reg.fallback_argb : reg.tint_argb) & 0x00FFFFFFu;
+    im_material_resolve(IM_MATERIAL_MICA, NULL, &pal, transparency, window->backdrop_active, &reg);
+    reg.bounds = reg.device_bounds = (im_rect){0, 0, canvas->width * IM_ONE, canvas->height * IM_ONE};
+    reg.clip_left = reg.clip_top = 0;
+    reg.clip_right = canvas->width;
+    reg.clip_bottom = canvas->height;
+    reg.opacity = 255u;
+    /* The whole client is the window's Mica: the host asks Windows for it, or keeps the fallback colour. */
+    im_material_list frame = {.items = &reg, .count = 1u, .cap = 1u};
+    (void)im_host_present_materials(&at->host, &frame);
+    bool see_through = window->backdrop_active && !reg.uses_fallback;
+    uint32_t base_rgb = reg.fallback_argb & 0x00FFFFFFu;
     int br = (int)((base_rgb >> 16) & 0xFFu);
     int bg = (int)((base_rgb >> 8) & 0xFFu);
     int bb = (int)(base_rgb & 0xFFu);
@@ -32,10 +43,14 @@ static void paint(im_window *window, im_canvas *canvas) {
             long long dx = x - at->x, dy = y - at->y, limit = (long long)reach * reach;
             long long near = limit - dx * dx - dy * dy;
             int light = near > 0 && limit ? (int)(near * 90 / limit) : 0;
-            uint32_t r = lift(br, light);
-            uint32_t g = lift(bg, light);
-            uint32_t b = lift(bb, light);
-            canvas->pixels[(size_t)y * (size_t)canvas->width + (size_t)x] = r << 16 | g << 8 | b;
+            uint32_t *px = &canvas->pixels[(size_t)y * (size_t)canvas->width + (size_t)x];
+            if (see_through) {
+                /* Premultiplied white light over the Mica Windows draws behind the client. */
+                uint32_t a = (uint32_t)light;
+                *px = a << 24 | a << 16 | a << 8 | a;
+            } else {
+                *px = 0xFF000000u | lift(br, light) << 16 | lift(bg, light) << 8 | lift(bb, light);
+            }
         }
     }
 }

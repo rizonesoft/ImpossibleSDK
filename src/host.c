@@ -80,6 +80,58 @@ static im_host_result win_set_cursor(void *ctx, im_cursor cursor) {
     return IM_HOST_OK;
 }
 
+/* The window backdrop a frame asks for: the window-backdrop region that covers the whole client, unless the user's
+   settings force its fallback; no such region asks for none. */
+static im_backdrop_kind backdrop_for_frame(const im_window *window, const im_material_region *regions, uint32_t count) {
+    RECT client = {0, 0, 0, 0};
+    if (window->state && window->state->native) GetClientRect(window->state->native, &client);
+    for (uint32_t i = count; i-- > 0u;) { /* the last recorded window background wins */
+        const im_material_region *r = &regions[i];
+        if (!im_material_is_window_backdrop(r->kind)) continue;
+        if ((r->device_bounds.left >> 16) > 0 || (r->device_bounds.top >> 16) > 0 ||
+            ((r->device_bounds.right + IM_ONE - 1) >> 16) < client.right ||
+            ((r->device_bounds.bottom + IM_ONE - 1) >> 16) < client.bottom) continue;
+        if (r->forced_fallback) return IM_BACKDROP_NONE;
+        if (r->kind == IM_MATERIAL_MICA) return IM_BACKDROP_MICA;
+        if (r->kind == IM_MATERIAL_MICA_ALT) return IM_BACKDROP_MICA_ALT;
+        return IM_BACKDROP_ACRYLIC;
+    }
+    return IM_BACKDROP_NONE;
+}
+
+static im_host_result win_present_materials(void *ctx, const im_material_region *regions, uint32_t count) {
+    im_window *window = (im_window *)ctx;
+    if (!window) return IM_HOST_INVALID;
+    if (count > 0u && !regions) return IM_HOST_INVALID;
+    im_backdrop_kind want = backdrop_for_frame(window, regions, count);
+    if (want == window->applied_backdrop && (want == IM_BACKDROP_NONE) == !window->backdrop_active) return IM_HOST_OK;
+    if (im_window_set_backdrop(window, want)) return IM_HOST_OK;
+    /* Refused (older Windows, or DWM failed): the frame keeps its fallback colours. */
+    window->backdrop_active = false;
+    return IM_HOST_UNSUPPORTED;
+}
+
+typedef LONG (WINAPI *reg_get_value_fn)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
+
+static im_host_result win_transparency_enabled(void *ctx, bool *out_enabled) {
+    (void)ctx;
+    if (!out_enabled) return IM_HOST_INVALID;
+    *out_enabled = true; /* Windows' default when the value is absent */
+    static bool probed = false;
+    static reg_get_value_fn get_value = NULL;
+    if (!probed) {
+        probed = true;
+        HMODULE advapi = LoadLibraryW(L"advapi32.dll");
+        if (advapi) get_value = (reg_get_value_fn)(void *)GetProcAddress(advapi, "RegGetValueW");
+    }
+    if (!get_value) return IM_HOST_UNSUPPORTED;
+    DWORD value = 1u, size = sizeof(value);
+    LONG rc = get_value(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                        L"EnableTransparency", 0x00000010u /* RRF_RT_REG_DWORD */, NULL, &value, &size);
+    if (rc == 0) *out_enabled = (value != 0u);
+    return IM_HOST_OK;
+}
+
 void im_win_host_init(im_host *host, im_window *window) {
     if (!host) return;
     memset(host, 0, sizeof(*host));
@@ -91,6 +143,8 @@ void im_win_host_init(im_host *host, im_window *window) {
     host->free = win_free;
     host->now_ms = win_now_ms;
     host->set_cursor = win_set_cursor;
+    host->present_materials = win_present_materials;
+    host->transparency_enabled = win_transparency_enabled;
 }
 
 bool im_win_event_to_input(const im_event *wev, im_input_event *out) {

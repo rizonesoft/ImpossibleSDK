@@ -4676,6 +4676,118 @@ class Drawing(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("test_shadow_material: ALL PASSED", res.stdout)
 
+    def test_six_elevation_shadows_match_a_double_precision_gaussian(self):
+        """D01 T01 s12: every pixel on the four centre lines leaving a caster, at Translation.Z 2, 4, 8, 16, 32 and
+        128, at 100% and 200%, in Light and Dark, is within 3 of 255 of WinUI's drop-shadow pipeline computed in
+        double precision: the pinned DropShadowRecipe; per layer a 64 DIP square inset by one pixel, offset down,
+        blurred by a Gaussian of standard deviation (radius + 1) / 3 on a surface padded by the recipe insets
+        (pinned HWCompNodeWinRT.cpp CreateDropShadowVisual and MakeDropShadow); ambient under directional; a nine-grid
+        stretch to the element plus insets with bilinear sampling; the element inset by one pixel cut out. The live
+        test test_live_theme_shadow_elevations_match_sdk holds the same pixels against real WinUI."""
+        import math
+
+        exe = BUILD / "test" / "test-shadow-material.exe"
+        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
+
+        def recipe(z, dark):
+            elev = min(64.0, z / 2)
+            if elev < 2:
+                amb_r, amb_dy, a8, d8 = 2.0, 0.0, 0, 0
+            elif elev <= 16:
+                op_d = min(elev / 100 + 0.06, 0.14) if not dark else 0.26
+                amb_r, amb_dy, a8, d8 = 2.0, 0.0, 0, int(op_d * 255)
+            else:
+                op_a, op_d = (0.37, 0.37) if dark else (0.15, 0.19)
+                amb_r, amb_dy, a8, d8 = elev / 3, 2.0, int(op_a * 255), int(op_d * 255)
+            dir_r, dir_dy = elev, elev / 2
+            ins = (math.ceil(max(amb_r, dir_r)), math.ceil(max(amb_r - amb_dy, dir_r - dir_dy)),
+                   math.ceil(max(amb_r, dir_r)), math.ceil(max(amb_r + amb_dy, dir_r + dir_dy)))
+            return ins, [(a8, amb_r, amb_dy), (d8, dir_r, dir_dy)]
+
+        def gauss_box(sigma, lo, hi, at):
+            # Fraction of a unit Gaussian around pixel centre `at` that falls on the box [lo, hi), sampled per pixel.
+            if sigma <= 0:
+                return 1.0 if lo <= at < hi else 0.0
+            reach = int(math.ceil(6 * sigma))
+            ws = [math.exp(-k * k / (2 * sigma * sigma)) for k in range(-reach, reach + 1)]
+            total = sum(ws)
+            return sum(w for k, w in zip(range(-reach, reach + 1), ws) if lo <= at - k < hi) / total
+
+        def nine(d, dest, src, lo, hi):
+            if dest <= lo + hi or src <= lo + hi:
+                return d * src / dest
+            if d < lo:
+                return d
+            if d >= dest - hi:
+                return d - (dest - hi) + (src - hi)
+            return lo + (d - lo) * (src - lo - hi) / (dest - lo - hi)
+
+        worst = 0.0
+        for z in (2, 4, 8, 16, 32, 128):
+            for pct in (100, 200):
+                for dark in (0, 1):
+                    res = subprocess.run([str(exe), "--shadow-dump", str(z), str(pct), str(dark)],
+                                         capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+                    self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                    lines = {ln.split()[0]: [int(v) for v in ln.split()[1:]] for ln in res.stdout.splitlines() if ln}
+                    w, h, x0, y0, x1, y1, ok = lines["size"]
+                    self.assertEqual(ok, 1)
+                    ground = 0x20 if dark else 0xF3
+                    sc = pct / 100
+                    ins_dip, layers = recipe(z, dark)
+                    L, T, R, B = (math.ceil(v * sc) for v in ins_dip)
+                    side = max(round(64 * sc), 4)
+                    sw, sh = side + L + R, side + T + B
+                    srcs = []
+                    for a8, rad, dy in layers:
+                        if not a8:
+                            continue
+                        sigma = (rad + 1) * sc / 3
+                        dyp = dy * sc
+                        col = [gauss_box(sigma, L + 1, L + side - 1, x + 0.5 - 0.5) for x in range(sw)]
+                        row = [gauss_box(sigma, T + 1 + dyp, T + side - 1 + dyp, y + 0.5 - 0.5) for y in range(sh)]
+                        srcs.append((a8, col, row))
+                    dw, dh = (x1 - x0) + L + R, (y1 - y0) + T + B
+                    ox, oy = x0 - L, y0 - T
+
+                    def sample(vals, n, f):
+                        f -= 0.5
+                        i = math.floor(f)
+                        a = f - i
+                        get = lambda k: vals[k] if 0 <= k < n else 0.0
+                        return get(i) * (1 - a) + get(i + 1) * a
+
+                    def want(x, y):
+                        lx, ly = x - ox + 0.5, y - oy + 0.5
+                        if not (0 <= lx < dw and 0 <= ly < dh):
+                            return float(ground)
+                        if x0 + 1 <= x < x1 - 1 and y0 + 1 <= y < y1 - 1:
+                            return float(ground)
+                        sx, sy = nine(lx, dw, sw, L + 1, R + 1), nine(ly, dh, sh, T + 1, B + 1)
+                        keep = 1.0
+                        for a8, col, row in srcs:
+                            keep *= 1 - (a8 / 255) * sample(col, sw, sx) * sample(row, sh, sy)
+                        return ground * keep
+
+                    paths = {
+                        "right": [(x, y0 + (y1 - y0) // 2) for x in range(x1, w)],
+                        "left": [(x, y0 + (y1 - y0) // 2) for x in range(x0 - 1, -1, -1)],
+                        "bottom": [(x0 + (x1 - x0) // 2, y) for y in range(y1, h)],
+                        "top": [(x0 + (x1 - x0) // 2, y) for y in range(y0 - 1, -1, -1)],
+                    }
+                    for name, pts in paths.items():
+                        got = lines[name]
+                        self.assertEqual(len(got), len(pts), name)
+                        for (x, y), g in zip(pts, got):
+                            exp = want(x, y)
+                            err = abs(g - exp)
+                            worst = max(worst, err)
+                            self.assertLessEqual(
+                                err, 3.0,
+                                f"Z={z} {pct}% {'Dark' if dark else 'Light'} {name} pixel ({x},{y}): "
+                                f"got {g}, WinUI pipeline model {exp:.2f}")
+        self.assertLess(worst, 3.0)
+
     def test_fixed_point_text_and_fonts(self):
         exe = BUILD / "test" / "test-text.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")

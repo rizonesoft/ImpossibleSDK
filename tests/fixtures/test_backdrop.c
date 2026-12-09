@@ -1,0 +1,155 @@
+/* Impossible SDK: the window sample's Mica path end to end (D01 T01 s12). A window asks for Mica through the frame's
+   material regions; with the backdrop active its client is see-through and the screen under it is not the magenta
+   fallback, and once the user's settings force the fallback the host clears the backdrop and magenta shows.
+   Exit 0 passed, 1 failed, 77 the system has no backdrop (Windows before 11 22H2). */
+#include <impossible/window.h>
+#include <impossible/win_host.h>
+#include "../../src/window_state.h"
+#include "host.h"
+#include "material.h"
+#include <windows.h>
+#include <dwmapi.h>
+
+#define MAGENTA 0x00FF00FFu
+
+typedef struct backdrop_test {
+    im_host host;
+    int phase;           /* 0: Mica wanted, 1: fallback forced, 2: done */
+    bool forced;         /* the user's settings force the fallback (transparency off) */
+    bool timer_armed;
+    uint32_t seen[2];    /* screen colour under the client centre in each phase */
+    DWORD attr[2];       /* DWMWA_SYSTEMBACKDROP_TYPE in each phase */
+    bool active[2];      /* window->backdrop_active in each phase */
+    bool unsupported;
+} backdrop_test;
+
+static backdrop_test g_test;
+
+static void print_str(const char *s) {
+    size_t n = 0;
+    while (s[n]) n++;
+    DWORD written = 0;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), s, (DWORD)n, &written, NULL);
+}
+
+static void print_hex(uint32_t v) {
+    char buf[11] = "0x00000000";
+    for (int i = 0; i < 8; i++) {
+        uint32_t d = (v >> (28 - 4 * i)) & 15u;
+        buf[2 + i] = (char)(d < 10u ? '0' + d : 'A' + d - 10u);
+    }
+    print_str(buf);
+}
+
+static uint32_t screen_pixel(int x, int y) {
+    HDC screen = GetDC(NULL);
+    if (!screen) return 0xFFFFFFFFu;
+    HDC mem = CreateCompatibleDC(screen);
+    BITMAPINFO bi = {.bmiHeader = {.biSize = sizeof(BITMAPINFOHEADER), .biWidth = 1, .biHeight = -1, .biPlanes = 1,
+                                   .biBitCount = 32, .biCompression = BI_RGB}};
+    void *bits = NULL;
+    HBITMAP dib = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    uint32_t value = 0xFFFFFFFFu;
+    if (mem && dib && bits) {
+        HGDIOBJ old = SelectObject(mem, dib);
+        if (BitBlt(mem, 0, 0, 1, 1, screen, x, y, SRCCOPY)) value = *(const uint32_t *)bits & 0x00FFFFFFu;
+        SelectObject(mem, old);
+    }
+    if (dib) DeleteObject(dib);
+    if (mem) DeleteDC(mem);
+    ReleaseDC(NULL, screen);
+    return value;
+}
+
+static void CALLBACK on_timer(HWND hwnd, UINT msg, UINT_PTR id, DWORD now) {
+    (void)msg;
+    (void)now;
+    KillTimer(hwnd, id);
+    g_test.timer_armed = false;
+    im_window *window = (im_window *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    RECT client;
+    GetClientRect(hwnd, &client);
+    POINT centre = {client.right / 2, client.bottom / 2};
+    RECT wr;
+    GetWindowRect(hwnd, &wr);
+    POINT origin = {wr.left, wr.top};
+    ScreenToClient(hwnd, &origin);
+    int p = g_test.phase;
+    g_test.seen[p] = screen_pixel(wr.left - origin.x + centre.x, wr.top - origin.y + centre.y);
+    DWORD attr = 0;
+    DwmGetWindowAttribute(hwnd, 38u /* DWMWA_SYSTEMBACKDROP_TYPE */, &attr, sizeof(attr));
+    g_test.attr[p] = attr;
+    g_test.active[p] = window && window->backdrop_active;
+    if (p == 0 && !g_test.active[0]) {
+        g_test.unsupported = true;
+        g_test.phase = 2;
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
+        return;
+    }
+    if (p == 0) {
+        g_test.phase = 1;
+        g_test.forced = true; /* the user turned transparency effects off */
+        InvalidateRect(hwnd, NULL, FALSE);
+        return;
+    }
+    g_test.phase = 2;
+    PostMessageW(hwnd, WM_CLOSE, 0, 0);
+}
+
+static void paint(im_window *window, im_canvas *canvas) {
+    im_palette pal = {.theme = IM_DARK};
+    im_material_region reg;
+    im_material_resolve(IM_MATERIAL_MICA, NULL, &pal, !g_test.forced, window->backdrop_active, &reg);
+    reg.bounds = reg.device_bounds = (im_rect){0, 0, canvas->width * IM_ONE, canvas->height * IM_ONE};
+    reg.clip_left = reg.clip_top = 0;
+    reg.clip_right = canvas->width;
+    reg.clip_bottom = canvas->height;
+    reg.opacity = 255u;
+    im_material_list frame = {.items = &reg, .count = 1u, .cap = 1u};
+    (void)im_host_present_materials(&g_test.host, &frame);
+    bool see_through = window->backdrop_active && !reg.uses_fallback;
+    uint32_t px = see_through ? 0u : (0xFF000000u | MAGENTA);
+    for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = px;
+    HWND hwnd = window->state ? window->state->native : NULL;
+    if (hwnd && !g_test.timer_armed && g_test.phase < 2) {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (LONG_PTR)window);
+        SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        g_test.timer_armed = SetTimer(hwnd, 1u, 1500u, on_timer) != 0; /* DWM composes (and cross-fades) after the paint */
+    }
+}
+
+int im_main(void) {
+    im_window window = {.title = L"BackdropTest", .width = 320, .height = 200, .paint = paint,
+                        .backdrop = IM_BACKDROP_MICA};
+    im_win_host_init(&g_test.host, &window);
+    bool ran = im_window_run(&window, false);
+    if (!ran) {
+        print_str("test_backdrop: window failed\n");
+        return 1;
+    }
+    if (g_test.unsupported) {
+        print_str("test_backdrop: SKIP system backdrop unsupported here\n");
+        return 77;
+    }
+    bool mica_ok = g_test.active[0] && g_test.attr[0] == 2u && g_test.seen[0] != MAGENTA;
+    bool fallback_ok = !g_test.active[1] && g_test.attr[1] == 1u && g_test.seen[1] == MAGENTA;
+    print_str("mica: active=");
+    print_str(g_test.active[0] ? "1" : "0");
+    print_str(" attr=");
+    print_hex(g_test.attr[0]);
+    print_str(" seen=");
+    print_hex(g_test.seen[0]);
+    print_str("\nfallback: active=");
+    print_str(g_test.active[1] ? "1" : "0");
+    print_str(" attr=");
+    print_hex(g_test.attr[1]);
+    print_str(" seen=");
+    print_hex(g_test.seen[1]);
+    print_str("\n");
+    if (mica_ok && fallback_ok) {
+        print_str("test_backdrop: ALL PASSED\n");
+        return 0;
+    }
+    print_str("test_backdrop: FAILED\n");
+    return 1;
+}

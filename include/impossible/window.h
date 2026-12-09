@@ -16,7 +16,8 @@ typedef struct im_dirty_rect {
 
 /* The pixels of a window while it is painted. */
 typedef struct im_canvas {
-    uint32_t *pixels; /* 0x00RRGGBB, top row first, width pixels per row */
+    uint32_t *pixels; /* 0x00RRGGBB, top row first, width pixels per row; while the window's backdrop_active is
+                         true, 0xAARRGGBB premultiplied: alpha 0 shows the system backdrop, 255 is opaque */
     int width, height;
     float scale; /* 1.0 at 96 DPI */
     im_dirty_rect dirty; /* bounding update rectangle from Windows WM_PAINT */

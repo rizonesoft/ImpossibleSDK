@@ -609,6 +609,17 @@ public partial class App : Application
                 if (el is Control cTab) cTab.IsTabStop = val.GetBoolean();
                 else throw new InvalidOperationException($"{caseId}.{prop}: not supported on {el.GetType().Name}");
                 break;
+            case "TranslationZ":
+                /* Elevation for ThemeShadow, in DIPs (Translation.Z); scale applies to X/Y only, as in WinUI. */
+                el.Translation = new System.Numerics.Vector3(0f, 0f, (float)val.GetDouble());
+                break;
+            case "Shadow":
+                if ((val.GetString() ?? "") != "ThemeShadow")
+                {
+                    throw new InvalidOperationException($"{caseId}.{prop}: only \"ThemeShadow\" is supported");
+                }
+                el.Shadow = new ThemeShadow();
+                break;
             case "Content":
                 if (el is ContentControl cc) cc.Content = val.GetString() ?? "";
                 else if (el is ContentPresenter cpC) cpC.Content = val.GetString() ?? "";

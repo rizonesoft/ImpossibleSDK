@@ -1,5 +1,6 @@
 /* Impossible UI: Mica, Mica Alt, and Acrylic material region recording and theme fallback painting. Portable. */
 #include "material.h"
+#include "layer.h"
 #include "resources.h"
 #include "transform.h"
 
@@ -51,6 +52,7 @@ void im_material_resolve(im_material_kind kind, const im_node *node, const im_pa
     out->bounds = (im_rect){0, 0, 0, 0};
     out->radii = (im_radii){0, 0, 0, 0};
     out->kind = kind;
+    out->forced_fallback = false;
     if (kind == IM_MATERIAL_NONE) {
         out->fallback_argb = 0u;
         out->tint_argb = 0u;
@@ -60,7 +62,8 @@ void im_material_resolve(im_material_kind kind, const im_node *node, const im_pa
 
     im_palette eff = im_resources_effective_palette(node, window_palette);
     im_theme th = eff.theme;
-    bool use_fb = (!transparency_enabled) || (th == IM_CONTRAST) || (!host_supports_backdrop);
+    out->forced_fallback = (!transparency_enabled) || (th == IM_CONTRAST);
+    bool use_fb = out->forced_fallback || (!host_supports_backdrop);
     out->uses_fallback = use_fb;
 
     if (th == IM_CONTRAST) {
@@ -96,13 +99,48 @@ void im_material_resolve(im_material_kind kind, const im_node *node, const im_pa
     }
 }
 
+bool im_material_is_window_backdrop(im_material_kind kind) {
+    return kind == IM_MATERIAL_MICA || kind == IM_MATERIAL_MICA_ALT || kind == IM_MATERIAL_ACRYLIC_BACKDROP;
+}
+
+/* Clear the pixels of a rounded region to transparent so the backdrop the system draws behind the window shows. */
+static void clear_region(im_surface *surface, im_rect device_bounds, im_rect bounds, im_radii radii) {
+    int l = (int)(((int64_t)device_bounds.left) >> 16), t = (int)(((int64_t)device_bounds.top) >> 16);
+    int r = (int)((((int64_t)device_bounds.right) + IM_ONE - 1) >> 16);
+    int b = (int)((((int64_t)device_bounds.bottom) + IM_ONE - 1) >> 16);
+    int cl = 0, ct = 0, cr = surface->width, cb = surface->height;
+    if (surface->layers) im_layer_draw_bounds(surface->layers, &cl, &ct, &cr, &cb);
+    if (l < cl) l = cl;
+    if (t < ct) t = ct;
+    if (r > cr) r = cr;
+    if (b > cb) b = cb;
+    im_transform inv;
+    bool xf = surface->transform && im_transform_invert(surface->transform, &inv);
+    for (int y = t; y < b; y++) {
+        for (int x = l; x < r; x++) {
+            bool inside;
+            if (xf) {
+                im_fixed lx, ly;
+                im_transform_point(&inv, (im_fixed)((int64_t)x * IM_ONE + IM_ONE / 2),
+                                   (im_fixed)((int64_t)y * IM_ONE + IM_ONE / 2), &lx, &ly);
+                inside = im_shape_contains(bounds, radii, lx, ly);
+            } else {
+                inside = im_shape_coverage(bounds, radii, x, y) >= IM_ONE / 2;
+            }
+            if (inside) surface->pixels[(size_t)y * (size_t)surface->stride + (size_t)x] = 0u;
+        }
+    }
+}
+
 bool im_material_draw(im_surface *surface, im_material_list *list, im_rect bounds, im_radii radii,
                       im_material_kind kind, const im_node *node, const im_palette *window_palette,
                       bool transparency_enabled, bool host_supports_backdrop) {
     if (!surface || kind == IM_MATERIAL_NONE) return true;
+    im_rect device = bounds;
     if (surface->transform) {
         im_transform inv;
         if (!im_transform_invert(surface->transform, &inv)) return true; /* singular transform = no-op */
+        if (!im_transform_rect_bounds(surface->transform, bounds, &device)) return true;
     }
 
     const im_palette *wp = window_palette ? window_palette : &surface->palette;
@@ -110,11 +148,28 @@ bool im_material_draw(im_surface *surface, im_material_list *list, im_rect bound
     im_material_resolve(kind, node, wp, transparency_enabled, host_supports_backdrop, &reg);
     reg.bounds = bounds;
     reg.radii = radii;
+    reg.device_bounds = device;
+    reg.clip_left = 0;
+    reg.clip_top = 0;
+    reg.clip_right = surface->width;
+    reg.clip_bottom = surface->height;
+    reg.opacity = 255u;
+    if (surface->layers) {
+        im_layer_draw_bounds(surface->layers, &reg.clip_left, &reg.clip_top, &reg.clip_right, &reg.clip_bottom);
+        const im_layer_ctx *lc = surface->layers;
+        uint32_t op = 255u;
+        for (uint32_t i = 0; i < lc->frame_count; i++) op = (op * lc->frames[i].opacity + 127u) / 255u;
+        reg.opacity = (uint8_t)op;
+    }
 
     if (list) {
         if (!list_append(list, &reg)) return false;
     }
 
+    if (!reg.uses_fallback && im_material_is_window_backdrop(kind)) {
+        clear_region(surface, device, bounds, radii); /* the system draws this material behind the window */
+        return true;
+    }
     uint32_t paint_col = reg.uses_fallback ? reg.fallback_argb : reg.tint_argb;
     im_fill_argb(surface, bounds, radii, paint_col);
     return true;

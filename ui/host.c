@@ -93,6 +93,10 @@ im_host_result im_host_require(const im_host *host, const char *callback_name, c
         ok = HOST_HAS(host, file_pick);
     } else if (str_eq(callback_name, "announce")) {
         ok = HOST_HAS(host, announce);
+    } else if (str_eq(callback_name, "present_materials")) {
+        ok = HOST_HAS(host, present_materials);
+    } else if (str_eq(callback_name, "transparency_enabled")) {
+        ok = HOST_HAS(host, transparency_enabled);
     } else {
         if (out_missing_name) *out_missing_name = callback_name;
         return IM_HOST_INVALID;
@@ -223,4 +227,22 @@ im_host_result im_host_announce(const im_host *host, const char *utf8_text) {
     if (!utf8_text) return IM_HOST_INVALID;
     if (!HOST_HAS(host, announce)) return IM_HOST_UNSUPPORTED;
     return host->announce(host->ctx, utf8_text);
+}
+
+im_host_result im_host_present_materials(const im_host *host, const im_material_list *list) {
+    if (!host_header_ok(host)) return IM_HOST_INVALID;
+    if (!list || (list->count > 0u && !list->items)) return IM_HOST_INVALID;
+    if (!HOST_HAS(host, present_materials)) return IM_HOST_UNSUPPORTED;
+    return host->present_materials(host->ctx, list->items, list->count);
+}
+
+im_host_result im_host_transparency_enabled(const im_host *host, bool *out_enabled) {
+    if (!out_enabled) return IM_HOST_INVALID;
+    *out_enabled = true; /* Windows' default: transparency effects on */
+    if (!host_header_ok(host)) return IM_HOST_INVALID;
+    if (!HOST_HAS(host, transparency_enabled)) return IM_HOST_UNSUPPORTED;
+    bool value = true;
+    im_host_result res = host->transparency_enabled(host->ctx, &value);
+    if (res == IM_HOST_OK) *out_enabled = value;
+    return res;
 }

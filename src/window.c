@@ -357,23 +357,38 @@ static void fit(HWND handle, int width, int height) {
 }
 
 typedef HRESULT (WINAPI *dwm_set_attr_fn)(HWND, DWORD, LPCVOID, DWORD);
+typedef struct dwm_margins { int left, right, top, bottom; } dwm_margins; /* MARGINS */
+typedef HRESULT (WINAPI *dwm_extend_fn)(HWND, const dwm_margins *);
 
 static bool apply_native_backdrop(HWND handle, im_backdrop_kind backdrop) {
-    /* Resolve DwmSetWindowAttribute once (cached across calls -> zero refcount leak and Tier 1 clean). */
+    /* Resolve the two DWM calls once (one cached module reference, nothing in the import table). */
     static bool probed = false;
     static dwm_set_attr_fn set_attr = NULL;
+    static dwm_extend_fn extend = NULL;
     if (!probed) {
         probed = true;
         HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
-        if (dwm) set_attr = (dwm_set_attr_fn)(void *)GetProcAddress(dwm, "DwmSetWindowAttribute");
+        if (dwm) {
+            set_attr = (dwm_set_attr_fn)(void *)GetProcAddress(dwm, "DwmSetWindowAttribute");
+            extend = (dwm_extend_fn)(void *)GetProcAddress(dwm, "DwmExtendFrameIntoClientArea");
+        }
     }
-    if (!set_attr) return false;
+    if (!set_attr || !extend) return false;
     DWORD val = 1u; /* DWMSBT_NONE */
     if (backdrop == IM_BACKDROP_MICA) val = 2u;          /* DWMSBT_MAINWINDOW */
     else if (backdrop == IM_BACKDROP_ACRYLIC) val = 3u;  /* DWMSBT_TRANSIENTWINDOW */
     else if (backdrop == IM_BACKDROP_MICA_ALT) val = 4u; /* DWMSBT_TABBEDWINDOW */
     HRESULT hr = set_attr(handle, 38u /* DWMWA_SYSTEMBACKDROP_TYPE */, &val, sizeof(val));
-    return SUCCEEDED(hr);
+    if (!SUCCEEDED(hr)) return false;
+    /* The backdrop shows through the client only where the frame reaches it: the whole client while one is set
+       (the canvas then carries premultiplied alpha), none once cleared. */
+    dwm_margins margins = backdrop == IM_BACKDROP_NONE ? (dwm_margins){0, 0, 0, 0} : (dwm_margins){-1, -1, -1, -1};
+    if (!SUCCEEDED(extend(handle, &margins))) {
+        DWORD none = 1u;
+        (void)set_attr(handle, 38u, &none, sizeof(none));
+        return false;
+    }
+    return true;
 }
 
 bool im_window_set_backdrop(im_window *window, im_backdrop_kind backdrop) {

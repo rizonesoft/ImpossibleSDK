@@ -237,7 +237,11 @@
         ]
       },
       "resolved": {
+        "advapi32.dll": [
+          "RegGetValueW"
+        ],
         "dwmapi.dll": [
+          "DwmExtendFrameIntoClientArea",
           "DwmSetWindowAttribute"
         ]
       }

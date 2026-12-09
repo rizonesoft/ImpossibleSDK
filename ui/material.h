@@ -26,7 +26,14 @@ typedef struct im_material_region {
     uint32_t tint_argb;
     uint32_t fallback_argb;
     bool uses_fallback;
+    bool forced_fallback; /* the user's settings (transparency off, a contrast theme) require the fallback */
+    im_rect device_bounds; /* bounds mapped through surface->transform to device pixels (axis-aligned box) */
+    int clip_left, clip_top, clip_right, clip_bottom; /* device-pixel clip in force when recorded */
+    uint8_t opacity; /* cumulative group opacity in force when recorded (255 = opaque) */
 } im_material_region;
+
+/* True for the kinds the system draws behind the whole window (Mica, Mica Alt, Acrylic backdrop). */
+bool im_material_is_window_backdrop(im_material_kind kind);
 
 /* Frame list of material regions handed to the host compositor (or recording test host). */
 typedef struct im_material_list {
@@ -49,8 +56,11 @@ void im_material_list_destroy(im_material_list *list);
 void im_material_resolve(im_material_kind kind, const im_node *node, const im_palette *window_palette,
                          bool transparency_enabled, bool host_supports_backdrop, im_material_region *out);
 
-/* Record a material region for the host compositor and draw its fallback (or in-app translucent tint) onto surface.
-   Honours surface->layers clips/opacity and surface->transform. Returns false on region-list allocation failure. */
+/* Record a material region for the host compositor and draw it onto surface: the fallback colour when the material
+   falls back, transparent pixels (0x00000000) where a window backdrop kind is drawn by the system behind the window,
+   and the translucent tint for in-app Acrylic. The record carries local and device bounds, the clip and the group
+   opacity in force. Honours surface->layers clips/opacity and surface->transform. Returns false on region-list
+   allocation failure. */
 bool im_material_draw(im_surface *surface, im_material_list *list, im_rect bounds, im_radii radii,
                       im_material_kind kind, const im_node *node, const im_palette *window_palette,
                       bool transparency_enabled, bool host_supports_backdrop);
