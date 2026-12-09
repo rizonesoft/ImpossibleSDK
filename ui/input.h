@@ -97,6 +97,7 @@ typedef struct im_pointer_contact {
     im_node *captured;         /* actionable target node holding capture */
     im_node *original_target;  /* deepest hit node on down */
     bool pointer_over;         /* true while contact remains inside captured node bounds */
+    bool custom_consumed;      /* true when handler consumed PointerDown (cancel still routes; no default click) */
 } im_pointer_contact;
 
 /* Result returned from im_input_route describing what happened. */

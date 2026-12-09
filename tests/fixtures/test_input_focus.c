@@ -7,6 +7,7 @@
 #include "draw.h"
 #include "focus.h"
 #include "input.h"
+#include "layer.h"
 #include "layout.h"
 #include "resources.h"
 #include "tree.h"
@@ -875,7 +876,8 @@ static void test_round1_regressions(void) {
     check(im_focus_current(&ffm) == NULL, "R2-2: visual-state collapse clears focus via tree observer");
     im_node_set_state_visibility(fbtn, false, IM_VIS_VISIBLE);
 
-    /* Greek 'Σ' (U+03A3), Polish 'Ł' (U+0141), Russian 'Ё' (U+0401), and 6-unit cap on 'ABCDEFG' (R2-7, R3-6/7). */
+    /* Greek 'Σ' (U+03A3), Polish 'Ł' (U+0141), Russian 'Ё' (U+0401), Ukrainian 'Ґ' (U+0490),
+       Turkish 'İ' (U+0130), and 6-unit cap on 'ABCDEFG' (R2-7, R3-6/7, R4-6). */
     im_node_set_access_key(fbtn, "\xCE\xA3");
     im_focus_set_access_key_mode(&ffm, true);
     check(im_focus_feed_access_key(&ffm, 0x03C3u) == fbtn, "R2-7: Greek 'Σ' access key matches typed 'σ'");
@@ -885,21 +887,56 @@ static void test_round1_regressions(void) {
     im_node_set_access_key(fbtn, "\xD0\x81"); /* Ё */
     im_focus_set_access_key_mode(&ffm, true);
     check(im_focus_feed_access_key(&ffm, 0x0451u) == fbtn, "R3-6: Russian 'Ё' access key matches typed 'ё'");
+    im_node_set_access_key(fbtn, "\xD2\x90"); /* Ґ */
+    im_focus_set_access_key_mode(&ffm, true);
+    check(im_focus_feed_access_key(&ffm, 0x0491u) == fbtn, "R4-6: Ukrainian 'Ґ' access key matches typed 'ґ'");
+    im_node_set_access_key(fbtn, "\xC4\xB0"); /* İ */
+    im_focus_set_access_key_mode(&ffm, true);
+    check(im_focus_feed_access_key(&ffm, 'i') == fbtn, "R4-6: Turkish 'İ' access key matches typed 'i'");
     im_node_set_access_key(fbtn, "ABCDEFG");
     check(str_eq(fbtn->access_key, "ABCDEF"), "R3-7: AccessKey caps at WinUI 6 UTF-16 code units");
 
-    /* Contrast theme + 150%/200%/300% scale focus visual pixel checks (R2-8, R3-10). */
+    /* Contrast theme + 150%/200%/300% scale: verify both FocusStrokeColorOuterBrush and InnerBrush pixels
+       render AND verify real surface clip prevents any pixel from leaking outside the clip rect (R4-7). */
     im_focus_set(&ffm, fbtn, IM_FOCUS_KEYBOARD);
     im_fixed scales[3] = { IM_ONE + IM_ONE / 2, 2 * IM_ONE, 3 * IM_ONE };
     for (int si = 0; si < 3; si++) {
         for (int i = 0; i < 160 * 64; i++) g_fb_full[i] = 0x00112233u;
         im_surface sc_surf = { g_fb_full, 160, 64, 160, { 0 }, scales[si], NULL, NULL };
         im_palette_init_contrast(&sc_surf.palette, IM_CONTRAST_AQUATIC, 0xFF0078D4u);
+        uint32_t exp_outer = im_brush_over(&sc_surf.palette, IM_BRUSH_FocusStrokeColorOuterBrush, 0, IM_ONE, scales[si]) & 0x00FFFFFFu;
+        uint32_t exp_inner = im_brush_over(&sc_surf.palette, IM_BRUSH_FocusStrokeColorInnerBrush, 0, IM_ONE, scales[si]) & 0x00FFFFFFu;
         bool drew = im_input_draw_focus_visual(&sc_surf, fbtn);
-        int lit = 0;
-        for (int i = 0; i < 160 * 64; i++) if ((g_fb_full[i] & 0x00FFFFFFu) != 0x00112233u) lit++;
-        check(drew && lit > 40, "R3-10: Contrast focus visual actually renders lit pixels at 150-300% scale");
+        int outer_hits = 0, inner_hits = 0;
+        for (int i = 0; i < 160 * 64; i++) {
+            uint32_t px = g_fb_full[i] & 0x00FFFFFFu;
+            if (px == exp_outer) outer_hits++;
+            if (px == exp_inner) inner_hits++;
+        }
+        check(drew && outer_hits > 20 && inner_hits > 10,
+              "R4-7: Contrast focus visual renders both exact outer and inner theme ring colors at 150-300% scale");
     }
+
+    /* Real surface clip check: clip via im_layer_ctx to [0..60) x [0..64) and verify ZERO pixels written at x >= 60 (R4-7). */
+    for (int i = 0; i < 160 * 64; i++) g_fb_full[i] = 0x00112233u;
+    im_surface clip_surf = { g_fb_full, 160, 64, 160, { .theme = IM_DARK }, IM_ONE, NULL, NULL };
+    im_layer_ctx lctx;
+    im_layer_init(&lctx, &clip_surf, make_alloc(&ac), 0);
+    im_layer_push_clip_rect(&lctx, (im_rect){ 0, 0, 60 * IM_ONE, 64 * IM_ONE });
+    im_input_draw_focus_visual(&clip_surf, fbtn);
+    im_layer_pop(&lctx);
+    im_layer_destroy(&lctx);
+    int leaked_outside = 0, drawn_inside = 0;
+    for (int y = 0; y < 64; y++) {
+        for (int x = 0; x < 160; x++) {
+            if ((g_fb_full[y * 160 + x] & 0x00FFFFFFu) != 0x00112233u) {
+                if (x >= 60) leaked_outside++;
+                else drawn_inside++;
+            }
+        }
+    }
+    check(drawn_inside > 20 && leaked_outside == 0,
+          "R4-7: real im_layer_ctx clip prevents focus visual from writing any pixel outside clip");
 
     /* Layout movement (absolute_rect change) dirty-rect erasure of exterior focus ring (R3-8). */
     fbtn->absolute_rect = (im_rect){ 20 * IM_ONE, 16 * IM_ONE, 100 * IM_ONE, 48 * IM_ONE };

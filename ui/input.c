@@ -641,7 +641,8 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
             im_focus_set_access_key_mode(r->focus, false);
         }
 
-        /* Track both owner and hit across bubbling so destroying either never leaves a dangling pointer. */
+        /* Track both owner and hit across bubbling AND im_focus_set so destroying either in
+           either callback never leaves a dangling pointer in res or contacts. */
         im_node *slots[2] = { owner, hit };
         im_input_dispatch_frame guard;
         guard.original_target = hit;
@@ -650,22 +651,19 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         guard.prev = r->active_dispatch;
         r->active_dispatch = &guard;
         bool consumed = bubble_event(r, hit, ev, lx, ly);
-        r->active_dispatch = guard.prev;
 
         im_node *live_owner = slots[0];
         im_node *live_hit = slots[1];
-        res.target = live_owner;
-        res.original_target = live_hit;
-
-        if (consumed) {
-            res.handled = true;
-            res.outcome = IM_INPUT_OUTCOME_PRESS;
-            res.needs_repaint = true;
-            return res;
-        }
-        /* Re-verify owner survived handler execution and remains hit-test visible. */
         if (!live_owner || !input_node_attached(r->tree, live_owner) ||
             !im_node_is_effectively_hit_test_visible(live_owner)) {
+            r->active_dispatch = guard.prev;
+            res.target = slots[0];
+            res.original_target = slots[1];
+            if (consumed) {
+                res.handled = true;
+                res.outcome = IM_INPUT_OUTCOME_PRESS;
+                res.needs_repaint = true;
+            }
             return res;
         }
 
@@ -677,11 +675,15 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
             c->captured = live_owner;
             c->original_target = live_hit ? live_hit : live_owner;
             c->pointer_over = true;
+            c->custom_consumed = consumed;
         }
-        if (r->focus) {
+        if (!consumed && r->focus) {
             im_node *foc = find_focusable_ancestor(live_owner);
             if (foc) im_focus_set(r->focus, foc, IM_FOCUS_POINTER);
         }
+        r->active_dispatch = guard.prev;
+        res.target = slots[0];
+        res.original_target = slots[1];
         res.outcome = IM_INPUT_OUTCOME_PRESS;
         res.handled = true;
         res.needs_repaint = true;
@@ -709,6 +711,7 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         im_node *cap = c->captured;
         im_node *orig = c->original_target;
         bool was_over = c->pointer_over;
+        bool was_custom = c->custom_consumed;
         im_fixed lx = 0, ly = 0;
         bool inside = point_inside_node(cap, r->scale, ev->dev_x, ev->dev_y, &lx, &ly);
         /* Release capture BEFORE firing bubbling handler so re-entrant events see clean capture state. */
@@ -716,14 +719,15 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         c->captured = NULL;
         c->original_target = NULL;
         c->pointer_over = false;
+        c->custom_consumed = false;
 
         res.target = cap;
         res.original_target = orig;
         bool consumed = bubble_event_guarded(r, cap, ev, lx, ly, &res.target, &res.original_target);
         im_node *live_cap = res.target;
 
-        if (consumed) {
-            res.handled = true;
+        if (consumed || was_custom) {
+            res.handled = consumed;
             res.outcome = IM_INPUT_OUTCOME_CANCEL;
             res.needs_repaint = true;
             return res;

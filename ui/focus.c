@@ -55,38 +55,21 @@ static im_node *cursor_next(tree_cursor *c, bool descend) {
             c->depth--;
             cur = p;
         } else {
-            if (c->depth > 0u) c->depth--;
             for (uint32_t i = 0; i < p->child_count; i++) {
                 if (p->children[i] == cur) {
                     if (i + 1u < p->child_count) {
+                        /* Moving sideways to next sibling preserves c->depth! */
                         c->node = p->children[i + 1u];
                         return c->node;
                     }
                     break;
                 }
             }
+            if (c->depth > 0u) c->depth--;
             cur = p;
         }
     }
     c->node = NULL;
-    return NULL;
-}
-
-static im_node *tree_next_node(im_node *cur, const im_node *stop_root, bool descend) {
-    if (!cur) return NULL;
-    if (descend && cur->child_count > 0u) {
-        return cur->children[0];
-    }
-    while (cur != stop_root && cur->parent != NULL) {
-        im_node *p = cur->parent;
-        for (uint32_t i = 0; i < p->child_count; i++) {
-            if (p->children[i] == cur) {
-                if (i + 1u < p->child_count) return p->children[i + 1u];
-                break;
-            }
-        }
-        cur = p;
-    }
     return NULL;
 }
 
@@ -146,8 +129,9 @@ static size_t utf8_encode_cp(uint32_t cp, char out[4]) {
 static uint32_t cp_fold(uint32_t cp) {
     if (cp >= 'A' && cp <= 'Z') return cp + ('a' - 'A');
     if (cp >= 0xC0u && cp <= 0xDEu && cp != 0xD7u) return cp + 0x20u;
-    /* Latin Extended-A (U+0100..U+017E): even-odd pairs in 0x0100..0x0136, 0x014A..0x0177,
-       and odd-even pairs in 0x0139..0x0147 (includes Polish Ł U+0141 -> ł U+0142) and 0x0179..0x017D. */
+    /* Latin Extended-A (U+0100..U+017E): Turkish İ (U+0130) -> 'i'; even-odd pairs in 0x0100..0x0136
+       (excluding 0x0130), 0x014A..0x0176, and odd-even pairs in 0x0139..0x0147 (Polish Ł) and 0x0179..0x017D. */
+    if (cp == 0x0130u) return 'i';
     if (cp >= 0x0100u && cp <= 0x0136u && (cp & 1u) == 0u) return cp + 1u;
     if (cp >= 0x0139u && cp <= 0x0147u && (cp & 1u) == 1u) return cp + 1u;
     if (cp >= 0x014Au && cp <= 0x0176u && (cp & 1u) == 0u) return cp + 1u;
@@ -156,10 +140,11 @@ static uint32_t cp_fold(uint32_t cp) {
     /* Greek uppercase -> lowercase. */
     if (cp >= 0x0391u && cp <= 0x03ABu && cp != 0x03A2u) return cp + 0x20u;
     if (cp == 0x03C2u) return 0x03C3u;
-    /* Cyrillic: U+0400..U+040F -> U+0450..U+045F (includes Russian Ё U+0401 -> ё U+0451),
-       and U+0410..U+042F -> U+0430..U+044F. */
+    /* Cyrillic: U+0400..U+040F -> U+0450..U+045F (Russian Ё), U+0410..U+042F -> U+0430..U+044F,
+       and Cyrillic Extended even-odd pairs U+0490..U+04BE (Ukrainian Ґ U+0490 -> ґ U+0491). */
     if (cp >= 0x0400u && cp <= 0x040Fu) return cp + 0x50u;
     if (cp >= 0x0410u && cp <= 0x042Fu) return cp + 0x20u;
+    if (cp >= 0x0490u && cp <= 0x04BEu && (cp & 1u) == 0u) return cp + 1u;
     return cp;
 }
 
@@ -325,7 +310,9 @@ static im_node *find_once_entry(im_node *once_container, int32_t *out_tab_index)
     uint32_t seq = 0;
 
     for (uint32_t ci = 0; ci < once_container->child_count; ci++) {
-        im_node *cur = once_container->children[ci];
+        tree_cursor tc;
+        cursor_init(&tc, once_container->children[ci]);
+        im_node *cur = tc.node;
         while (cur) {
             bool active = (cur->visibility != IM_VIS_COLLAPSED) && cur->is_enabled;
             if (active && cur->is_tab_stop) {
@@ -337,7 +324,7 @@ static im_node *find_once_entry(im_node *once_container, int32_t *out_tab_index)
                     best_seq = s;
                 }
             }
-            cur = tree_next_node(cur, once_container->children[ci], active);
+            cur = cursor_next(&tc, active);
         }
     }
     if (best_node && out_tab_index) {
@@ -469,7 +456,8 @@ im_node *im_focus_move_tab(im_focus_manager *fm, bool forward) {
         }
     }
     if (next && im_focus_set(fm, next, IM_FOCUS_KEYBOARD)) {
-        return next;
+        /* If on_focus_changed destroyed or detached next, focus_tree_observer cleared fm->focused. */
+        return (fm->focused == next) ? next : NULL;
     }
     return NULL;
 }
@@ -551,15 +539,16 @@ static int64_t secondary_center_dist(im_rect ref, im_rect cand, im_focus_dir dir
 }
 
 /* WinUI XYFocusAlgorithms::GetScore (XYFocusAlgorithms.cpp:14-85, higher is better):
-   - PrimaryAxisDistanceWeight = 15 (doubled to 30 when current-element shadow >= 25%)
-   - SecondaryAxisDistanceWeight = 1
-   - PercentInShadowWeight = 50 (current-element shadow saturated at 25%)
-   - PercentInHistoryShadowWeight = 10000 (computed ONLY after current-element shadow >= 2%)
-   Returns true if candidate qualifies for Projection (current shadow >= 2%); else Distance fallback. */
+   - PrimaryAxisDistanceWeight = 15 (positive closeness score doubled when current shadow >= 25%)
+   - SecondaryAxisDistanceWeight = 1 (zeroed once current shadow >= 2%)
+   - PercentInShadowWeight = 50 (clamped to 1.0 once current shadow >= 25%)
+   - PercentInHistoryShadowWeight = 10000 (computed ONLY after current shadow >= 2%) */
 static bool xy_compute_projection_score(im_rect src, im_rect hist_ref, im_rect cand,
                                         im_focus_dir dir, int64_t *out_score) {
+    const int64_t max_dist = 16384; /* 1024 DIPs in 1/16 DIP units */
     int64_t pgap_dip = primary_gap(src, cand, dir) >> 12; /* 1/16 DIP units */
-    int64_t sdist_dip = secondary_center_dist(src, cand, dir) >> 12;
+    if (pgap_dip > max_dist) pgap_dip = max_dist;
+    int64_t primary_closeness = max_dist - pgap_dip;
 
     int64_t src_ext = is_horizontal_dir(dir)
         ? ((int64_t)src.bottom - (int64_t)src.top)
@@ -577,7 +566,7 @@ static bool xy_compute_projection_score(im_rect src, im_rect hist_ref, im_rect c
     int64_t cur_pct = (cur_min > 0 && cur_ov > 0) ? ((cur_ov * 1000) / cur_min) : 0;
     if (cur_pct > 1000) cur_pct = 1000;
 
-    /* WinUI requires current-element shadow >= 2% before considering history shadow. */
+    /* WinUI requires current-element shadow >= 2%; zeroes secondary distance at >= 2%. */
     if (cur_pct < 20) return false;
 
     int64_t hist_ov = shadow_overlap(hist_ref, cand, dir);
@@ -585,10 +574,13 @@ static bool xy_compute_projection_score(im_rect src, im_rect hist_ref, im_rect c
     int64_t hist_pct = (hist_min > 0 && hist_ov > 0) ? ((hist_ov * 1000) / hist_min) : 0;
     if (hist_pct > 1000) hist_pct = 1000;
 
-    /* Saturate current-element shadow contribution at 25% (250 permille) and double primary weight. */
-    int64_t cur_capped = cur_pct > 250 ? 250 : cur_pct;
-    int64_t primary_weight = (cur_pct >= 250) ? 30 : 15;
-    int64_t score = (hist_pct * 10000) + (cur_capped * 50) - (pgap_dip * primary_weight) - sdist_dip;
+    /* At >= 25% (250 permille): WinUI sets shadow fraction to 1.0 (1000) and doubles primary closeness. */
+    int64_t primary_weight = 15;
+    if (cur_pct >= 250) {
+        cur_pct = 1000;
+        primary_weight = 30;
+    }
+    int64_t score = (hist_pct * 10000) + (cur_pct * 50) + (primary_closeness * primary_weight);
     *out_score = score;
     return true;
 }
@@ -641,11 +633,13 @@ im_node *im_focus_move_direction(im_focus_manager *fm, im_focus_dir dir) {
     im_rect best_dist_rect = { 0, 0, 0, 0 };
     int64_t best_dist_cost = INT64_MAX;
 
-    im_node *walk = fm->tree->root;
+    tree_cursor xyc;
+    cursor_init(&xyc, fm->tree->root);
+    im_node *walk = xyc.node;
     while (walk) {
         bool active = (walk->visibility != IM_VIS_COLLAPSED) && walk->is_enabled;
         if (!active) {
-            walk = tree_next_node(walk, fm->tree->root, false);
+            walk = cursor_next(&xyc, false);
             continue;
         }
         if (walk != cur && walk->is_tab_stop && xy_focus_is_enabled_for(walk)) {
@@ -668,7 +662,7 @@ im_node *im_focus_move_direction(im_focus_manager *fm, im_focus_dir dir) {
                 }
             }
         }
-        walk = tree_next_node(walk, fm->tree->root, true);
+        walk = cursor_next(&xyc, true);
     }
 
     im_node *best_node = best_proj ? best_proj : best_dist;
@@ -695,6 +689,7 @@ im_node *im_focus_move_direction(im_focus_manager *fm, im_focus_dir dir) {
     }
 
     if (!im_focus_set(fm, best_node, IM_FOCUS_KEYBOARD)) return NULL;
+    if (fm->focused != best_node) return NULL;
     fm->has_xy_history = true;
     fm->xy_history_rect = new_hist;
     fm->xy_last_dir = eff_dir;
@@ -712,21 +707,24 @@ void im_focus_set_access_key_mode(im_focus_manager *fm, bool active) {
 
 im_node *im_focus_activate_access_key(im_focus_manager *fm, const char *key) {
     if (!fm || !fm->tree || !fm->tree->root || !key || !key[0]) return NULL;
-    im_node *walk = fm->tree->root;
+    tree_cursor akc;
+    cursor_init(&akc, fm->tree->root);
+    im_node *walk = akc.node;
     while (walk) {
         bool active = (walk->visibility != IM_VIS_COLLAPSED) && walk->is_enabled;
         if (!active) {
-            walk = tree_next_node(walk, fm->tree->root, false);
+            walk = cursor_next(&akc, false);
             continue;
         }
         if (walk->access_key[0] != '\0' && str_ieq(walk->access_key, key)) {
             im_focus_set_access_key_mode(fm, false);
             if (im_focus_is_focusable(walk)) {
                 im_focus_set(fm, walk, IM_FOCUS_KEYBOARD);
+                return (fm->focused == walk) ? walk : NULL;
             }
             return walk;
         }
-        walk = tree_next_node(walk, fm->tree->root, true);
+        walk = cursor_next(&akc, true);
     }
     return NULL;
 }
@@ -750,11 +748,13 @@ im_node *im_focus_feed_access_key(im_focus_manager *fm, uint32_t codepoint) {
 
     im_node *exact = NULL;
     bool has_longer_prefix = false;
-    im_node *walk = fm->tree->root;
+    tree_cursor akc;
+    cursor_init(&akc, fm->tree->root);
+    im_node *walk = akc.node;
     while (walk) {
         bool active = (walk->visibility != IM_VIS_COLLAPSED) && walk->is_enabled;
         if (!active) {
-            walk = tree_next_node(walk, fm->tree->root, false);
+            walk = cursor_next(&akc, false);
             continue;
         }
         if (walk->access_key[0] != '\0') {
@@ -764,12 +764,13 @@ im_node *im_focus_feed_access_key(im_focus_manager *fm, uint32_t codepoint) {
                 has_longer_prefix = true;
             }
         }
-        walk = tree_next_node(walk, fm->tree->root, true);
+        walk = cursor_next(&akc, true);
     }
     if (exact) {
         im_focus_set_access_key_mode(fm, false);
         if (im_focus_is_focusable(exact)) {
             im_focus_set(fm, exact, IM_FOCUS_KEYBOARD);
+            return (fm->focused == exact) ? exact : NULL;
         }
         return exact;
     }

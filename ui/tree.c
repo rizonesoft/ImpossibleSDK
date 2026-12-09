@@ -1,6 +1,5 @@
 /* Impossible UI: element tree, properties, template instantiation and invalidation. Portable. */
 #include "tree.h"
-#include "input.h"
 
 static void zero_bytes(void *dst, size_t n) {
     uint8_t *p = (uint8_t *)dst;
@@ -206,10 +205,33 @@ static void notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind
     }
 }
 
+static void detach_external_templated_parents(im_node *subtree_root, im_node *cur);
+
+static void unlink_child_silent(im_tree *tree, im_node *parent, im_node *child) {
+    if (!parent || !child || child->parent != parent) return;
+    for (uint32_t i = 0; i < parent->child_count; i++) {
+        if (parent->children[i] == child) {
+            if (tree) record_detached_damage(tree, child);
+            for (uint32_t j = i; j + 1u < parent->child_count; j++) {
+                parent->children[j] = parent->children[j + 1u];
+            }
+            parent->child_count--;
+            child->parent = NULL;
+            detach_external_templated_parents(child, child);
+            if (parent->kind == IM_ELEM_VIEWBOX) {
+                parent->has_viewbox_transform = false;
+                im_tree_invalidate_paint(parent);
+            }
+            im_tree_invalidate_measure(parent);
+            return;
+        }
+    }
+}
+
 void im_tree_destroy_subtree(im_tree *tree, im_node *node) {
     if (!tree || !node) return;
     if (node->parent) {
-        im_tree_remove_child(tree, node->parent, node);
+        unlink_child_silent(tree, node->parent, node);
     } else if (tree->root == node) {
         record_detached_damage(tree, node);
         tree->root = NULL;
@@ -320,7 +342,6 @@ im_node *im_tree_replace_child(im_tree *tree, im_node *parent, uint32_t index, i
     if (index >= parent->child_count) return NULL;
     im_node *old = parent->children[index];
     if (tree) {
-        notify_tree_observers(tree, old, IM_TREE_OBS_DETACH);
         record_detached_damage(tree, old);
     }
     old->parent = NULL;
@@ -328,6 +349,10 @@ im_node *im_tree_replace_child(im_tree *tree, im_node *parent, uint32_t index, i
     parent->children[index] = replacement;
     replacement->parent = parent;
     im_tree_invalidate_measure(parent);
+    /* Notify observers LAST so an observer callback that disposes old cannot invalidate our state. */
+    if (tree) {
+        notify_tree_observers(tree, old, IM_TREE_OBS_DETACH);
+    }
     return old;
 }
 
@@ -800,6 +825,82 @@ bool im_node_is_effectively_hit_test_visible(const im_node *node) {
     return true;
 }
 
+static bool tree_apply_origin_tr(const im_node *node, const im_transform *tr,
+                                 im_fixed ox_frac, im_fixed oy_frac, im_transform *out) {
+    int64_t w = (int64_t)node->absolute_rect.right - node->absolute_rect.left;
+    int64_t h = (int64_t)node->absolute_rect.bottom - node->absolute_rect.top;
+    im_fixed ox = (im_fixed)(((int64_t)w * (int64_t)ox_frac + (IM_ONE / 2)) >> 16);
+    im_fixed oy = (im_fixed)(((int64_t)h * (int64_t)oy_frac + (IM_ONE / 2)) >> 16);
+    im_transform t1 = im_transform_translate(-ox, -oy);
+    im_transform t2 = im_transform_translate(ox, oy);
+    im_transform tmp;
+    if (!im_transform_multiply(&t1, tr, &tmp)) return false;
+    return im_transform_multiply(&tmp, &t2, out);
+}
+
+static bool tree_transform_local_rect(const im_node *node, im_rect local_rect, im_rect *out_rect) {
+    im_transform acc = im_transform_identity();
+    if (node->has_render_transform) {
+        if (!tree_apply_origin_tr(node, &node->render_transform,
+                                  node->render_transform_origin_x, node->render_transform_origin_y, &acc)) {
+            return false;
+        }
+    }
+    if (node->has_transition_transform) {
+        im_transform ttr, comb;
+        if (!tree_apply_origin_tr(node, &node->transition_transform,
+                                  node->transition_origin_x, node->transition_origin_y, &ttr)) {
+            return false;
+        }
+        if (!im_transform_multiply(&acc, &ttr, &comb)) return false;
+        acc = comb;
+    }
+    im_transform to_root = im_transform_translate(node->absolute_rect.left, node->absolute_rect.top);
+    im_transform tmp;
+    if (!im_transform_multiply(&acc, &to_root, &tmp)) return false;
+    acc = tmp;
+    for (const im_node *anc = node->parent; anc != NULL; anc = anc->parent) {
+        if (anc->has_viewbox_transform) {
+            im_transform vt1 = im_transform_translate(-anc->absolute_rect.left, -anc->absolute_rect.top);
+            im_transform vt2 = im_transform_translate(anc->absolute_rect.left, anc->absolute_rect.top);
+            im_transform m1, m2;
+            if (!im_transform_multiply(&acc, &vt1, &m1)) return false;
+            if (!im_transform_multiply(&m1, &anc->viewbox_transform, &m2)) return false;
+            if (!im_transform_multiply(&m2, &vt2, &acc)) return false;
+        }
+        if (anc->has_render_transform) {
+            int64_t aw = (int64_t)anc->absolute_rect.right - anc->absolute_rect.left;
+            int64_t ah = (int64_t)anc->absolute_rect.bottom - anc->absolute_rect.top;
+            int64_t aox = (int64_t)anc->absolute_rect.left + (((int64_t)aw * (int64_t)anc->render_transform_origin_x + (IM_ONE / 2)) >> 16);
+            int64_t aoy = (int64_t)anc->absolute_rect.top + (((int64_t)ah * (int64_t)anc->render_transform_origin_y + (IM_ONE / 2)) >> 16);
+            if (aox <= INT32_MIN || aox > INT32_MAX || aoy <= INT32_MIN || aoy > INT32_MAX) return false;
+            im_transform t1 = im_transform_translate(-(im_fixed)aox, -(im_fixed)aoy);
+            im_transform t2 = im_transform_translate((im_fixed)aox, (im_fixed)aoy);
+            im_transform m1, m2;
+            if (!im_transform_multiply(&acc, &t1, &m1)) return false;
+            if (!im_transform_multiply(&m1, &anc->render_transform, &m2)) return false;
+            if (!im_transform_multiply(&m2, &t2, &acc)) return false;
+        }
+    }
+    im_fixed xs[4] = { local_rect.left, local_rect.right, local_rect.right, local_rect.left };
+    im_fixed ys[4] = { local_rect.top, local_rect.top, local_rect.bottom, local_rect.bottom };
+    im_fixed min_x = 0, max_x = 0, min_y = 0, max_y = 0;
+    for (int i = 0; i < 4; i++) {
+        im_fixed px = 0, py = 0;
+        if (!im_transform_point(&acc, xs[i], ys[i], &px, &py)) return false;
+        if (i == 0 || px < min_x) min_x = px;
+        if (i == 0 || px > max_x) max_x = px;
+        if (i == 0 || py < min_y) min_y = py;
+        if (i == 0 || py > max_y) max_y = py;
+    }
+    if (max_x <= min_x || max_y <= min_y) return false;
+    out_rect->left = min_x;
+    out_rect->top = min_y;
+    out_rect->right = max_x;
+    out_rect->bottom = max_y;
+    return true;
+}
+
 bool im_node_focus_visual_bounds(const im_node *node, im_rect *out_rect) {
     if (!node || !out_rect) return false;
     int64_t w = (int64_t)node->absolute_rect.right - (int64_t)node->absolute_rect.left;
@@ -815,11 +916,9 @@ bool im_node_focus_visual_bounds(const im_node *node, im_rect *out_rect) {
     if (lr > INT32_MAX) lr = INT32_MAX;
     if (lb > INT32_MAX) lb = INT32_MAX;
     im_rect local_fv = { (im_fixed)ll, (im_fixed)lt, (im_fixed)lr, (im_fixed)lb };
-    if (im_node_transformed_local_rect(node, local_fv, out_rect)) {
+    if (tree_transform_local_rect(node, local_fv, out_rect)) {
         return true;
     }
-    /* Fallback when node or ancestor is collapsed (e.g. computing old damage during collapse):
-       translate local_fv by absolute_rect origin. */
     int64_t l = (int64_t)node->absolute_rect.left + ll;
     int64_t t = (int64_t)node->absolute_rect.top + lt;
     int64_t r = (int64_t)node->absolute_rect.left + lr;
