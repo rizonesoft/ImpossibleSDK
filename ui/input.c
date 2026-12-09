@@ -911,10 +911,8 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
             im_node *orig_slot[1] = { r->focus->focused };
             im_input_dispatch_frame fguard = { r->focus->focused, orig_slot, 1u, r->active_dispatch };
             r->active_dispatch = &fguard;
-            bool prev_turkic = r->focus->turkic_casefold;
-            if (ev_turkic) r->focus->turkic_casefold = true;
-            im_node *act = im_focus_activate_access_key_cp(r->focus, ev->codepoint);
-            r->focus->turkic_casefold = prev_turkic;
+            bool eff_turkic = r->focus->turkic_casefold || ev_turkic;
+            im_node *act = im_focus_activate_access_key_cp_with_casing(r->focus, ev->codepoint, eff_turkic);
             r->active_dispatch = fguard.prev;
             res.original_target = orig_slot[0];
             if (act) {
@@ -926,10 +924,8 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
             return res;
         }
         if (r->focus && r->focus->access_key_mode) {
-            bool prev_turkic = r->focus->turkic_casefold;
-            if (ev_turkic) r->focus->turkic_casefold = true;
-            im_node *act = im_focus_feed_access_key(r->focus, ev->codepoint);
-            r->focus->turkic_casefold = prev_turkic;
+            bool eff_turkic = r->focus->turkic_casefold || ev_turkic;
+            im_node *act = im_focus_feed_access_key_with_casing(r->focus, ev->codepoint, eff_turkic);
             res.target = act;
             res.outcome = IM_INPUT_OUTCOME_ACCESS_KEY;
             res.handled = true;

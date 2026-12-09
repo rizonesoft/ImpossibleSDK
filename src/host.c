@@ -90,6 +90,7 @@ static im_backdrop_kind backdrop_for_frame(const im_window *window, const im_mat
         if (r->kind != IM_MATERIAL_MICA && r->kind != IM_MATERIAL_MICA_ALT &&
             r->kind != IM_MATERIAL_ACRYLIC_BACKDROP) continue;
         if (r->opacity != 255u || r->has_nonrect_clip) continue;
+        if (r->radii.top_left > 0 || r->radii.top_right > 0 || r->radii.bottom_right > 0 || r->radii.bottom_left > 0) continue;
         if (r->clip_left > 0 || r->clip_top > 0 || r->clip_right < client.right || r->clip_bottom < client.bottom) continue;
         if ((r->device_bounds.left >> 16) > 0 || (r->device_bounds.top >> 16) > 0 ||
             ((r->device_bounds.right + IM_ONE - 1) >> 16) < client.right ||
@@ -117,14 +118,15 @@ static im_host_result win_present_materials(void *ctx, const im_material_region 
 typedef LONG (WINAPI *reg_get_value_fn)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
 
 static reg_get_value_fn resolve_reg_get_value(void) {
-    static bool probed = false;
-    static reg_get_value_fn get_value = NULL;
-    if (!probed) {
-        probed = true;
+    static void *cached_fn = NULL;
+    void *p = __atomic_load_n(&cached_fn, __ATOMIC_ACQUIRE);
+    if (!p) {
         HMODULE advapi = LoadLibraryW(L"advapi32.dll");
-        if (advapi) get_value = (reg_get_value_fn)(void *)GetProcAddress(advapi, "RegGetValueW");
+        void *fn = advapi ? (void *)GetProcAddress(advapi, "RegGetValueW") : NULL;
+        p = fn ? fn : (void *)(uintptr_t)1;
+        __atomic_store_n(&cached_fn, p, __ATOMIC_RELEASE);
     }
-    return get_value;
+    return (p == (void *)(uintptr_t)1) ? NULL : (reg_get_value_fn)p;
 }
 
 static bool parse_rgb_triplet(const wchar_t *s, uint32_t *out_argb) {
@@ -212,15 +214,16 @@ void im_win_host_init(im_host *host, im_window *window) {
 typedef LANGID (WINAPI *get_thread_ui_lang_fn)(void);
 
 static bool win_thread_uses_turkic_casing(void) {
-    static bool probed = false;
-    static get_thread_ui_lang_fn get_lang = NULL;
-    if (!probed) {
-        probed = true;
+    static void *cached_fn = NULL;
+    void *p = __atomic_load_n(&cached_fn, __ATOMIC_ACQUIRE);
+    if (!p) {
         HMODULE k32 = LoadLibraryW(L"kernel32.dll");
-        if (k32) get_lang = (get_thread_ui_lang_fn)(void *)GetProcAddress(k32, "GetThreadUILanguage");
+        void *fn = k32 ? (void *)GetProcAddress(k32, "GetThreadUILanguage") : NULL;
+        p = fn ? fn : (void *)(uintptr_t)1;
+        __atomic_store_n(&cached_fn, p, __ATOMIC_RELEASE);
     }
-    if (!get_lang) return false;
-    uint16_t primary = (uint16_t)(get_lang() & 0x3FFu);
+    if (p == (void *)(uintptr_t)1) return false;
+    uint16_t primary = (uint16_t)(((get_thread_ui_lang_fn)p)() & 0x3FFu);
     return primary == 0x1Fu /* LANG_TURKISH */ || primary == 0x2Cu /* LANG_AZERI */;
 }
 

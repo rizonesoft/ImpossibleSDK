@@ -350,6 +350,13 @@ int im_main(void) {
             im_layer_destroy(&lcr);
             CHECK(fpix[1 * 160 + 1] == 0x00FEDCBAu && frame.items[frame.count - 1u].has_nonrect_clip,
                   "R2-1: rounded-clipped backdrop material preserves outside corners and flags has_nonrect_clip");
+            /* Material's own nonzero corner radii must also preserve outside corners and flag has_nonrect_clip (R3-1). */
+            fpix[1 * 160 + 1] = 0x0013579Bu;
+            CHECK(im_material_draw(&fs, &frame, (im_rect){0, 0, FX(160), FX(100)},
+                                   (im_radii){FX(20), FX(20), FX(20), FX(20)},
+                                   IM_MATERIAL_MICA_ALT, NULL, &pal_dark, true, true), "own-radii Mica Alt");
+            CHECK(fpix[1 * 160 + 1] == 0x0013579Bu && frame.items[frame.count - 1u].has_nonrect_clip,
+                  "R3-1: own nonzero corner radii preserve outside corners and flag has_nonrect_clip");
             im_material_list_destroy(&frame);
 
             /* Transparency off: the host's preference forces the fallback and says so, whatever the host supports. */

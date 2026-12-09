@@ -701,7 +701,7 @@ void im_focus_set_turkic_casing(im_focus_manager *fm, bool turkic) {
     fm->turkic_casefold = turkic;
 }
 
-im_node *im_focus_activate_access_key(im_focus_manager *fm, const char *key) {
+static im_node *focus_activate_access_key_impl(im_focus_manager *fm, const char *key, bool turkic) {
     if (!fm || !fm->tree || !fm->tree->root || !key || !key[0]) return NULL;
     tree_cursor akc;
     cursor_init(&akc, fm->tree->root);
@@ -712,7 +712,7 @@ im_node *im_focus_activate_access_key(im_focus_manager *fm, const char *key) {
             walk = cursor_next(&akc, false);
             continue;
         }
-        if (walk->access_key[0] != '\0' && str_ieq(walk->access_key, key, fm->turkic_casefold)) {
+        if (walk->access_key[0] != '\0' && str_ieq(walk->access_key, key, turkic)) {
             im_focus_set_access_key_mode(fm, false);
             if (im_focus_is_focusable(walk)) {
                 im_focus_set(fm, walk, IM_FOCUS_KEYBOARD);
@@ -725,16 +725,26 @@ im_node *im_focus_activate_access_key(im_focus_manager *fm, const char *key) {
     return NULL;
 }
 
-im_node *im_focus_activate_access_key_cp(im_focus_manager *fm, uint32_t codepoint) {
+im_node *im_focus_activate_access_key(im_focus_manager *fm, const char *key) {
+    if (!fm) return NULL;
+    return focus_activate_access_key_impl(fm, key, fm->turkic_casefold);
+}
+
+im_node *im_focus_activate_access_key_cp_with_casing(im_focus_manager *fm, uint32_t codepoint, bool turkic) {
     if (!fm || codepoint < 0x20u || codepoint == 0x7Fu || codepoint > 0x10FFFFu) return NULL;
     char enc[5] = { 0 };
     size_t n = utf8_encode_cp(codepoint, enc);
     if (n == 0u) return NULL;
     enc[n] = '\0';
-    return im_focus_activate_access_key(fm, enc);
+    return focus_activate_access_key_impl(fm, enc, turkic);
 }
 
-im_node *im_focus_feed_access_key(im_focus_manager *fm, uint32_t codepoint) {
+im_node *im_focus_activate_access_key_cp(im_focus_manager *fm, uint32_t codepoint) {
+    if (!fm) return NULL;
+    return im_focus_activate_access_key_cp_with_casing(fm, codepoint, fm->turkic_casefold);
+}
+
+im_node *im_focus_feed_access_key_with_casing(im_focus_manager *fm, uint32_t codepoint, bool turkic) {
     if (!fm || !fm->access_key_mode || !fm->tree || !fm->tree->root) return NULL;
     if (codepoint < 0x20u || codepoint == 0x7Fu || codepoint > 0x10FFFFu) {
         im_focus_set_access_key_mode(fm, false);
@@ -763,9 +773,9 @@ im_node *im_focus_feed_access_key(im_focus_manager *fm, uint32_t codepoint) {
             continue;
         }
         if (walk->access_key[0] != '\0') {
-            if (str_ieq(walk->access_key, fm->access_key_buf, fm->turkic_casefold)) {
+            if (str_ieq(walk->access_key, fm->access_key_buf, turkic)) {
                 if (!exact) exact = walk;
-            } else if (str_iprefix(fm->access_key_buf, walk->access_key, fm->turkic_casefold)) {
+            } else if (str_iprefix(fm->access_key_buf, walk->access_key, turkic)) {
                 has_longer_prefix = true;
             }
         }
@@ -783,4 +793,9 @@ im_node *im_focus_feed_access_key(im_focus_manager *fm, uint32_t codepoint) {
         im_focus_set_access_key_mode(fm, false);
     }
     return NULL;
+}
+
+im_node *im_focus_feed_access_key(im_focus_manager *fm, uint32_t codepoint) {
+    if (!fm) return NULL;
+    return im_focus_feed_access_key_with_casing(fm, codepoint, fm->turkic_casefold);
 }

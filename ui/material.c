@@ -156,7 +156,7 @@ bool im_material_draw(im_surface *surface, im_material_list *list, im_rect bound
     reg.clip_right = surface->width;
     reg.clip_bottom = surface->height;
     reg.opacity = 255u;
-    reg.has_nonrect_clip = false;
+    reg.has_nonrect_clip = (radii.top_left > 0 || radii.top_right > 0 || radii.bottom_right > 0 || radii.bottom_left > 0);
     if (surface->layers) {
         im_layer_draw_bounds(surface->layers, &reg.clip_left, &reg.clip_top, &reg.clip_right, &reg.clip_bottom);
         const im_layer_ctx *lc = surface->layers;

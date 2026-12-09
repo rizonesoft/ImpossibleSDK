@@ -74,6 +74,9 @@ void im_focus_set_turkic_casing(im_focus_manager *fm, bool turkic);
    or NULL when buffering a prefix or when no match exists (exiting mode on mismatch). */
 im_node *im_focus_feed_access_key(im_focus_manager *fm, uint32_t codepoint);
 
+/* Same as im_focus_feed_access_key, using explicit turkic casing without mutating fm->turkic_casefold. */
+im_node *im_focus_feed_access_key_with_casing(im_focus_manager *fm, uint32_t codepoint, bool turkic);
+
 /* Direct one-shot access-key lookup and activation (for Alt+<key> shortcuts).
    Returns the activated node (focused with IM_FOCUS_KEYBOARD), or NULL if none matches. */
 im_node *im_focus_activate_access_key(im_focus_manager *fm, const char *key);
@@ -81,6 +84,9 @@ im_node *im_focus_activate_access_key(im_focus_manager *fm, const char *key);
 /* Direct one-shot access-key lookup and activation for one translated Unicode scalar (e.g. WM_SYSCHAR).
    Returns the activated node (focused with IM_FOCUS_KEYBOARD), or NULL if none matches. */
 im_node *im_focus_activate_access_key_cp(im_focus_manager *fm, uint32_t codepoint);
+
+/* Same as im_focus_activate_access_key_cp, using explicit turkic casing without mutating fm->turkic_casefold. */
+im_node *im_focus_activate_access_key_cp_with_casing(im_focus_manager *fm, uint32_t codepoint, bool turkic);
 
 #ifdef __cplusplus
 }

@@ -666,6 +666,12 @@ static void paint_focus_scene(uint32_t *fb, im_node *btn, bool is_light, im_fixe
     }
 }
 
+static void on_focus_enable_turkic(im_node *old_n, im_node *new_n, im_focus_state st, IM_CONTEXT void *ctx) {
+    (void)old_n; (void)new_n; (void)st;
+    im_focus_manager *fm = (im_focus_manager *)ctx;
+    if (fm) im_focus_set_turkic_casing(fm, true);
+}
+
 static void test_round1_regressions(void) {
     /* 1. Poisoned stack-local im_tree must initialize observer_count=0 cleanly. */
     alloc_ctx ac = { 0 };
@@ -1113,6 +1119,36 @@ static void test_round1_regressions(void) {
         im_focus_set_turkic_casing(&ffm, false);
         im_focus_set_access_key_mode(&ffm, true);
         check(im_focus_feed_access_key(&ffm, 'i') == tr_i, "R3-1: turning Turkish casing off restores default 'I' match");
+
+        /* R4-2: on_focus_changed calling im_focus_set_turkic_casing during im_input_route is NOT overwritten. */
+        {
+            im_input_router tr_router;
+            im_input_router_init(&tr_router, &ft, &ffm, IM_ONE);
+            ffm.on_focus_changed = on_focus_enable_turkic;
+            ffm.on_focus_ctx = &ffm;
+
+            im_focus_set_turkic_casing(&ffm, false);
+            im_focus_set(&ffm, NULL, IM_FOCUS_UNFOCUSED);
+            im_focus_set_turkic_casing(&ffm, false);
+            im_input_event chord = { .kind = IM_INPUT_TEXT, .codepoint = 'i', .mods = IM_INPUT_MOD_ALT };
+            im_input_result r1 = im_input_route(&tr_router, &chord);
+            check(r1.outcome == IM_INPUT_OUTCOME_ACCESS_KEY && r1.target == tr_i && ffm.turkic_casefold,
+                  "R4-2: direct Alt chord preserves turkic_casefold set by on_focus_changed");
+
+            im_focus_set_turkic_casing(&ffm, false);
+            im_focus_set(&ffm, NULL, IM_FOCUS_UNFOCUSED);
+            im_focus_set_turkic_casing(&ffm, false);
+            im_focus_set_access_key_mode(&ffm, true);
+            im_input_event mode_ev = { .kind = IM_INPUT_TEXT, .codepoint = 'i', .mods = 0u };
+            im_input_result r2 = im_input_route(&tr_router, &mode_ev);
+            check(r2.outcome == IM_INPUT_OUTCOME_ACCESS_KEY && r2.target == tr_i && ffm.turkic_casefold,
+                  "R4-2: Alt access-key mode preserves turkic_casefold set by on_focus_changed");
+
+            ffm.on_focus_changed = NULL;
+            ffm.on_focus_ctx = NULL;
+            im_focus_set_turkic_casing(&ffm, false);
+            im_input_router_destroy(&tr_router);
+        }
     }
 
     im_focus_destroy(&ffm);
