@@ -2008,26 +2008,27 @@ class LiveReference(unittest.TestCase):
         self.assertEqual(wr.returncode, 0, wr.stdout + wr.stderr)
         self.assertIn("test_window_input: ALL PASSED", wr.stdout)
 
-        # 2. Real WinUI 3 Tab order (conflicting TabIndex, tied indices, disabled control, Once container)
-        #    plus keyboard-focused Button (Dark and Light) compared against test-input-focus.exe --render-focus.
+        # 2. Real WinUI 3 Tab order (conflicting TabIndex, tied indices, disabled, collapsed, Once, Cycle, empty scope)
+        #    compared directly against test-input-focus.exe --tab-order, plus keyboard-focused Button (Dark and Light).
         cases = [
             {
-                "id": "focus-tab-order",
+                "id": "focus-tab-main",
                 "case_group": "input",
                 "control": "StackPanel",
                 "theme": "Dark",
                 "scale": 1.0,
-                "frame": {"width": 360, "height": 180, "background": "#FF202020"},
+                "frame": {"width": 360, "height": 220, "background": "#FF202020"},
                 "properties": {"Orientation": "Vertical", "Spacing": 4, "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
                 "children": [
                     {"id": "tab-a", "control": "Button", "properties": {"Name": "A", "Content": "A", "TabIndex": 20, "Width": 80, "Height": 32}},
                     {"id": "tab-b", "control": "Button", "properties": {"Name": "B", "Content": "B", "TabIndex": 5, "Width": 80, "Height": 32}},
                     {"id": "tab-c", "control": "Button", "properties": {"Name": "C", "Content": "C", "TabIndex": 5, "Width": 80, "Height": 32}},
                     {"id": "tab-dis", "control": "Button", "properties": {"Name": "DIS", "Content": "DIS", "IsEnabled": False, "Width": 80, "Height": 32}},
+                    {"id": "tab-col", "control": "Button", "properties": {"Name": "COL", "Content": "COL", "Visibility": "Collapsed", "Width": 80, "Height": 32}},
                     {
                         "id": "tab-once",
                         "control": "StackPanel",
-                        "properties": {"Name": "OnceBox", "TabNavigation": "Once", "TabIndex": 10, "Orientation": "Horizontal"},
+                        "properties": {"Name": "OnceBox", "TabFocusNavigation": "Once", "TabIndex": 10, "Orientation": "Horizontal"},
                         "children": [
                             {"id": "tab-o1", "control": "Button", "properties": {"Name": "O1", "Content": "O1", "Width": 80, "Height": 32}},
                             {"id": "tab-o2", "control": "Button", "properties": {"Name": "O2", "Content": "O2", "Width": 80, "Height": 32}},
@@ -2041,6 +2042,48 @@ class LiveReference(unittest.TestCase):
                     {"action": "key_press", "key": "Tab", "use_focused": True},
                     {"action": "key_press", "key": "Tab", "modifiers": ["Shift"], "use_focused": True},
                     {"action": "key_press", "key": "Tab", "modifiers": ["Shift"], "use_focused": True},
+                ],
+            },
+            {
+                "id": "focus-tab-cycle",
+                "case_group": "input",
+                "control": "StackPanel",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 260, "height": 120, "background": "#FF202020"},
+                "properties": {"Orientation": "Vertical", "Spacing": 4, "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
+                "children": [
+                    {
+                        "id": "tab-cyc",
+                        "control": "StackPanel",
+                        "properties": {"Name": "CycleBox", "TabFocusNavigation": "Cycle", "Orientation": "Horizontal"},
+                        "children": [
+                            {"id": "tab-c1", "control": "Button", "properties": {"Name": "C1", "Content": "C1", "Width": 80, "Height": 32}},
+                            {"id": "tab-c2", "control": "Button", "properties": {"Name": "C2", "Content": "C2", "Width": 80, "Height": 32}},
+                        ],
+                    },
+                    {"id": "tab-out", "control": "Button", "properties": {"Name": "OUT", "Content": "OUT", "Width": 80, "Height": 32}},
+                ],
+                "script": [
+                    {"action": "key_press", "key": "Tab", "use_focused": True},
+                    {"action": "key_press", "key": "Tab", "use_focused": True},
+                    {"action": "key_press", "key": "Tab", "use_focused": True},
+                    {"action": "key_press", "key": "Tab", "use_focused": True},
+                ],
+            },
+            {
+                "id": "focus-tab-empty",
+                "case_group": "input",
+                "control": "StackPanel",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 200, "height": 80, "background": "#FF202020"},
+                "properties": {"Orientation": "Vertical", "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
+                "children": [
+                    {"id": "tab-empty-dis", "control": "Button", "properties": {"Name": "DIS", "Content": "DIS", "IsEnabled": False, "Width": 80, "Height": 32}},
+                ],
+                "script": [
+                    {"action": "key_press", "key": "Tab", "use_focused": True},
                 ],
             },
             {
@@ -2092,16 +2135,45 @@ class LiveReference(unittest.TestCase):
             manifest = json.loads((out_dir / "cases.json").read_text(encoding="utf-8"))
             by_id = {c["id"]: c for c in manifest["cases"]}
 
-            # Verify Tab order in WinUI 3 matches ui/focus.c: B -> C -> O1 -> A -> (Shift+Tab) O1 -> C
-            got_seq = [
+            def sdk_tab_seq(scene_name: str) -> list[str]:
+                sr = subprocess.run(
+                    [str(test_if), "--tab-order", scene_name],
+                    capture_output=True, text=True, stdin=subprocess.DEVNULL, check=True,
+                )
+                return [ln.strip() for ln in sr.stdout.splitlines() if ln.strip()]
+
+            # 2a. Main scene (TabIndex, tie-break, disabled, collapsed, Once): compare WinUI GotFocus directly to SDK.
+            sdk_main = sdk_tab_seq("main")
+            winui_main = [
                 ev["Target"]
-                for ev in by_id["focus-tab-order"]["script"]["Events"]
+                for ev in by_id["focus-tab-main"]["script_log"]["Events"]
                 if ev.get("Event") == "GotFocus"
             ]
-            expected_names = ["B", "C", "O1", "A", "O1", "C"]
-            self.assertGreaterEqual(len(got_seq), len(expected_names), f"WinUI GotFocus trace too short: {got_seq}")
-            for exp_name, actual in zip(expected_names, got_seq[:len(expected_names)]):
-                self.assertIn(exp_name, actual, f"WinUI Tab order mismatch: expected {exp_name} in {actual}; full={got_seq}")
+            self.assertGreaterEqual(len(winui_main), len(sdk_main), f"WinUI GotFocus trace too short: {winui_main}")
+            for exp_name, actual in zip(sdk_main, winui_main[:len(sdk_main)]):
+                self.assertIn(exp_name, actual, f"WinUI vs SDK Tab mismatch: sdk={sdk_main} winui={winui_main}")
+
+            # 2b. Cycle scene: first Tab enters C1, subsequent 3 Tabs cycle C2 -> C1 -> C2 matching SDK (never OUT).
+            sdk_cycle = sdk_tab_seq("cycle")
+            winui_cycle = [
+                ev["Target"]
+                for ev in by_id["focus-tab-cycle"]["script_log"]["Events"]
+                if ev.get("Event") == "GotFocus"
+            ]
+            self.assertGreaterEqual(len(winui_cycle), 1 + len(sdk_cycle), f"WinUI Cycle trace too short: {winui_cycle}")
+            for exp_name, actual in zip(sdk_cycle, winui_cycle[1:1 + len(sdk_cycle)]):
+                self.assertIn(exp_name, actual, f"WinUI vs SDK Cycle mismatch: sdk={sdk_cycle} winui={winui_cycle}")
+            self.assertTrue(all("OUT" not in t for t in winui_cycle), f"Cycle container escaped to OUT: {winui_cycle}")
+
+            # 2c. Empty/disabled-only scope: neither WinUI nor SDK focuses any control.
+            sdk_empty = sdk_tab_seq("empty")
+            self.assertEqual(sdk_empty, ["NONE"])
+            winui_empty = [
+                ev["Target"]
+                for ev in by_id["focus-tab-empty"]["script_log"]["Events"]
+                if ev.get("Event") == "GotFocus"
+            ]
+            self.assertEqual(winui_empty, [], f"Empty/disabled scope unexpectedly focused: {winui_empty}")
 
             # Verify keyboard focus visual (Dark and Light):
             # (a) WinUI focused frame differs from unfocused frame outside button bounds (proving rings were captured),

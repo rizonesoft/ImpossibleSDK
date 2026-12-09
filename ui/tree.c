@@ -1,5 +1,6 @@
 /* Impossible UI: element tree, properties, template instantiation and invalidation. Portable. */
 #include "tree.h"
+#include "input.h"
 
 static void zero_bytes(void *dst, size_t n) {
     uint8_t *p = (uint8_t *)dst;
@@ -55,6 +56,11 @@ bool im_tree_init(im_tree *tree, im_allocator alloc) {
     tree->pending_damage_count = 0u;
     tree->pending_dev_damage_count = 0u;
     tree->pending_damage_overflow = false;
+    tree->observer_count = 0u;
+    for (uint32_t i = 0; i < IM_TREE_MAX_OBSERVERS; i++) {
+        tree->observers[i].fn = NULL;
+        tree->observers[i].ctx = NULL;
+    }
     return true;
 }
 
@@ -79,11 +85,19 @@ static void destroy_node_recursive(im_tree *tree, im_node *node) {
     if (tree->node_count > 0) tree->node_count--;
 }
 
+static void notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind kind);
+
 void im_tree_destroy(im_tree *tree) {
     if (!tree) return;
     if (tree->root) {
+        notify_tree_observers(tree, tree->root, IM_TREE_OBS_DESTROY);
         destroy_node_recursive(tree, tree->root);
         tree->root = NULL;
+    }
+    tree->observer_count = 0u;
+    for (uint32_t i = 0; i < IM_TREE_MAX_OBSERVERS; i++) {
+        tree->observers[i].fn = NULL;
+        tree->observers[i].ctx = NULL;
     }
 }
 
@@ -197,11 +211,9 @@ void im_tree_destroy_subtree(im_tree *tree, im_node *node) {
     if (node->parent) {
         im_tree_remove_child(tree, node->parent, node);
     } else if (tree->root == node) {
-        notify_tree_observers(tree, node, IM_TREE_OBS_DESTROY);
         record_detached_damage(tree, node);
         tree->root = NULL;
     } else {
-        notify_tree_observers(tree, node, IM_TREE_OBS_DESTROY);
         record_detached_damage(tree, node);
     }
     notify_tree_observers(tree, node, IM_TREE_OBS_DESTROY);
@@ -359,12 +371,27 @@ static void mark_subtree_paint_dirty(im_node *node) {
     }
 }
 
+static void queue_subtree_focus_visual_damage(im_node *node) {
+    if (!node) return;
+    if (node->owner_tree && node->focus_state == IM_FOCUS_KEYBOARD) {
+        im_rect fv;
+        if (im_node_focus_visual_bounds(node, &fv)) {
+            im_tree_queue_damage(node->owner_tree, fv);
+        }
+    }
+    for (uint32_t i = 0; i < node->child_count; i++) {
+        queue_subtree_focus_visual_damage(node->children[i]);
+    }
+}
+
 void im_node_set_render_transform(im_node *node, const im_transform *transform, im_fixed origin_x, im_fixed origin_y) {
     if (!node || !transform) return;
+    queue_subtree_focus_visual_damage(node);
     node->has_render_transform = true;
     node->render_transform = *transform;
     node->render_transform_origin_x = origin_x;
     node->render_transform_origin_y = origin_y;
+    queue_subtree_focus_visual_damage(node);
     mark_subtree_paint_dirty(node);
 }
 
@@ -382,8 +409,10 @@ void im_node_set_paint_outset(im_node *node, im_thickness outset) {
 void im_node_clear_render_transform(im_node *node) {
     if (!node) return;
     if (!node->has_render_transform) return;
+    queue_subtree_focus_visual_damage(node);
     node->has_render_transform = false;
     node->render_transform = (im_transform){IM_TR_ONE, 0, 0, IM_TR_ONE, 0, 0};
+    queue_subtree_focus_visual_damage(node);
     mark_subtree_paint_dirty(node);
 }
 
@@ -660,38 +689,67 @@ void im_node_set_access_key(im_node *node, const char *key) {
     node->access_key[i] = '\0';
 }
 
+void im_tree_queue_damage(im_tree *tree, im_rect rect) {
+    if (!tree || rect.right <= rect.left || rect.bottom <= rect.top) return;
+    if (tree->pending_damage_count < IM_TREE_PENDING_DAMAGE_CAP) {
+        tree->pending_damage[tree->pending_damage_count++] = rect;
+    } else {
+        tree->pending_damage_overflow = true;
+    }
+}
+
+static void queue_focus_visual_damage(im_node *node) {
+    if (!node || !node->owner_tree) return;
+    if (node->focus_state != IM_FOCUS_KEYBOARD) return;
+    im_rect fv;
+    if (im_node_focus_visual_bounds(node, &fv)) {
+        im_tree_queue_damage(node->owner_tree, fv);
+    }
+}
+
 void im_node_set_use_system_focus_visuals(im_node *node, bool use_visuals) {
     if (!node || node->use_system_focus_visuals == use_visuals) return;
+    queue_focus_visual_damage(node);
     node->use_system_focus_visuals = use_visuals;
+    queue_focus_visual_damage(node);
     im_tree_invalidate_paint(node);
 }
 
 void im_node_set_corner_radius(im_node *node, im_radii radii) {
     if (!node) return;
+    queue_focus_visual_damage(node);
+    node->has_corner_radius = true;
     node->corner_radius = radii;
+    queue_focus_visual_damage(node);
     im_tree_invalidate_paint(node);
 }
 
 void im_node_set_focus_visual_margin(im_node *node, im_thickness margin) {
     if (!node) return;
+    queue_focus_visual_damage(node);
     node->focus_visual_margin = margin;
+    queue_focus_visual_damage(node);
     im_tree_invalidate_paint(node);
 }
 
 void im_node_set_focus_visual_thickness(im_node *node, im_thickness primary, im_thickness secondary) {
     if (!node) return;
+    queue_focus_visual_damage(node);
     node->focus_visual_primary_thickness = primary;
     node->focus_visual_secondary_thickness = secondary;
+    queue_focus_visual_damage(node);
     im_tree_invalidate_paint(node);
 }
 
 void im_node_set_focus_visual_brushes(im_node *node, bool has_primary, enum im_brush_id primary,
                                       bool has_secondary, enum im_brush_id secondary) {
     if (!node) return;
+    queue_focus_visual_damage(node);
     node->has_focus_primary_brush = has_primary;
     node->focus_primary_brush = primary;
     node->has_focus_secondary_brush = has_secondary;
     node->focus_secondary_brush = secondary;
+    queue_focus_visual_damage(node);
     im_tree_invalidate_paint(node);
 }
 
@@ -711,17 +769,38 @@ bool im_node_is_effectively_visible(const im_node *node) {
     return true;
 }
 
+bool im_node_is_effectively_hit_test_visible(const im_node *node) {
+    if (!node) return false;
+    for (const im_node *cur = node; cur != NULL; cur = cur->parent) {
+        if (!cur->is_hit_test_visible || !cur->is_enabled || cur->visibility == IM_VIS_COLLAPSED) return false;
+    }
+    return true;
+}
+
 bool im_node_focus_visual_bounds(const im_node *node, im_rect *out_rect) {
     if (!node || !out_rect) return false;
-    if (node->absolute_rect.right <= node->absolute_rect.left ||
-        node->absolute_rect.bottom <= node->absolute_rect.top) {
-        return false;
+    int64_t w = (int64_t)node->absolute_rect.right - (int64_t)node->absolute_rect.left;
+    int64_t h = (int64_t)node->absolute_rect.bottom - (int64_t)node->absolute_rect.top;
+    if (w <= 0 || h <= 0) return false;
+    int64_t ll = (int64_t)node->focus_visual_margin.left;
+    int64_t lt = (int64_t)node->focus_visual_margin.top;
+    int64_t lr = w - (int64_t)node->focus_visual_margin.right;
+    int64_t lb = h - (int64_t)node->focus_visual_margin.bottom;
+    if (lr <= ll || lb <= lt) return false;
+    if (ll < INT32_MIN) ll = INT32_MIN;
+    if (lt < INT32_MIN) lt = INT32_MIN;
+    if (lr > INT32_MAX) lr = INT32_MAX;
+    if (lb > INT32_MAX) lb = INT32_MAX;
+    im_rect local_fv = { (im_fixed)ll, (im_fixed)lt, (im_fixed)lr, (im_fixed)lb };
+    if (im_node_transformed_local_rect(node, local_fv, out_rect)) {
+        return true;
     }
-    int64_t l = (int64_t)node->absolute_rect.left + (int64_t)node->focus_visual_margin.left;
-    int64_t t = (int64_t)node->absolute_rect.top + (int64_t)node->focus_visual_margin.top;
-    int64_t r = (int64_t)node->absolute_rect.right - (int64_t)node->focus_visual_margin.right;
-    int64_t b = (int64_t)node->absolute_rect.bottom - (int64_t)node->focus_visual_margin.bottom;
-    if (r <= l || b <= t) return false;
+    /* Fallback when node or ancestor is collapsed (e.g. computing old damage during collapse):
+       translate local_fv by absolute_rect origin. */
+    int64_t l = (int64_t)node->absolute_rect.left + ll;
+    int64_t t = (int64_t)node->absolute_rect.top + lt;
+    int64_t r = (int64_t)node->absolute_rect.left + lr;
+    int64_t b = (int64_t)node->absolute_rect.top + lb;
     if (l < INT32_MIN) l = INT32_MIN;
     if (t < INT32_MIN) t = INT32_MIN;
     if (r > INT32_MAX) r = INT32_MAX;

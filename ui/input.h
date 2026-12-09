@@ -111,6 +111,9 @@ typedef struct im_input_result {
 /* Optional event handler invoked as each event bubbles from target to root. Return true to mark handled. */
 typedef bool (*im_input_handler_fn)(im_routed_event *ev, IM_CONTEXT void *ctx);
 
+/* Internal active-dispatch frame for safe tree mutation during bubbling. */
+struct im_input_dispatch_frame;
+
 /* Portable input router coordinating pointer capture, hover, bubbling, keyboard, text, and focus. */
 typedef struct im_input_router {
     im_tree *tree;
@@ -122,6 +125,8 @@ typedef struct im_input_router {
     IM_CONTEXT void *handler_ctx;
     uint32_t click_count;
     im_node *last_clicked;
+    bool alt_chord_consumed;
+    struct im_input_dispatch_frame *active_dispatch;
 } im_input_router;
 
 /* Compute the shared node-local-to-device affine transform for node at DPI scale (16.16).
@@ -129,6 +134,10 @@ typedef struct im_input_router {
    ancestor render_transform chain, and scale. Returns false if any ancestor is collapsed
    or if transform composition overflows. */
 bool im_node_device_transform(const im_node *node, im_fixed scale, im_transform *out);
+
+/* Transform an arbitrary node-local logical rectangle into root logical space using the
+   node's and all ancestors' transforms. Returns false if empty, collapsed, or overflowed. */
+bool im_node_transformed_local_rect(const im_node *node, im_rect local_rect, im_rect *out_logical);
 
 /* Compute the logical (pre-scale) axis-aligned painted bounding rect of node taking its
    own and all ancestor render_transforms into account, saturating wide bounds to the

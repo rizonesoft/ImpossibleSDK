@@ -96,8 +96,8 @@ void im_win_host_init(im_host *host, im_window *window) {
 bool im_win_event_to_input(const im_event *wev, im_input_event *out) {
     if (!wev || !out) return false;
     memset(out, 0, sizeof(*out));
-    out->dev_x = (im_fixed)((int64_t)wev->x << 16);
-    out->dev_y = (im_fixed)((int64_t)wev->y << 16);
+    out->dev_x = (im_fixed)((int64_t)wev->x * (int64_t)IM_ONE);
+    out->dev_y = (im_fixed)((int64_t)wev->y * (int64_t)IM_ONE);
     out->wheel_dx = wev->dx;
     out->wheel_dy = wev->dy;
     out->key = wev->key;

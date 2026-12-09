@@ -228,14 +228,12 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
     }
     case 0x0246: /* WM_POINTERDOWN */
     case 0x0245: /* WM_POINTERUPDATE */
-    case 0x0247: /* WM_POINTERUP */
-    case 0x024C: /* WM_POINTERCAPTURECHANGED */ {
+    case 0x0247: /* WM_POINTERUP */ {
         POINT pt = {GET_X_LPARAM(longer), GET_Y_LPARAM(longer)};
         ScreenToClient(handle, &pt);
         im_event_kind tk = IM_TOUCH_MOVE;
         if (message == 0x0246) tk = IM_TOUCH_DOWN;
         else if (message == 0x0247) tk = IM_TOUCH_UP;
-        else if (message == 0x024C) tk = IM_TOUCH_CANCEL;
         im_event tev = {
             .kind = tk,
             .x = pt.x,
@@ -246,10 +244,21 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
         send(window, handle, tev);
         return 0;
     }
+    case 0x024C: /* WM_POINTERCAPTURECHANGED: lParam is capturing HWND, never coordinates */ {
+        im_event tev = {
+            .kind = IM_TOUCH_CANCEL,
+            .x = 0,
+            .y = 0,
+            .pointer_id = (uint32_t)LOWORD(wide),
+            .mods = current_mods(),
+        };
+        send(window, handle, tev);
+        return 0;
+    }
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN: {
         uint32_t mods = current_mods();
-        if (message == WM_SYSKEYDOWN || ((longer & (1L << 29)) != 0)) mods |= IM_MOD_ALT;
+        if ((longer & (1L << 29)) != 0) mods |= IM_MOD_ALT;
         bool handled = send(window, handle, (im_event){.kind = IM_KEY_DOWN, .key = (int)wide, .mods = mods});
         if (message == WM_SYSKEYDOWN && !handled) {
             return DefWindowProcW(handle, message, wide, longer);
@@ -259,7 +268,7 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
     case WM_KEYUP:
     case WM_SYSKEYUP: {
         uint32_t mods = current_mods();
-        if (message == WM_SYSKEYUP || ((longer & (1L << 29)) != 0)) mods |= IM_MOD_ALT;
+        if ((longer & (1L << 29)) != 0) mods |= IM_MOD_ALT;
         bool handled = send(window, handle, (im_event){.kind = IM_KEY_UP, .key = (int)wide, .mods = mods});
         if (message == WM_SYSKEYUP && !handled) {
             return DefWindowProcW(handle, message, wide, longer);

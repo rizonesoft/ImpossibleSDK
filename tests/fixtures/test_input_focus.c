@@ -353,8 +353,10 @@ static void test_tab_xyfocus_and_access_keys(void) {
     im_input_result rf4 = im_input_route(&router, &alt_f4);
     check(!rf4.handled, "Unhandled Alt+F4 stays unhandled so Windows closes window");
 
-    /* Multi-char Alt mode: Alt key-up enters mode -> 'o' buffers -> 'p' activates C */
+    /* Multi-char Alt mode: standalone Alt press+release enters mode -> 'o' buffers -> 'p' activates C */
+    im_input_event alt_dn = { .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_MENU, .mods = IM_INPUT_MOD_ALT };
     im_input_event alt_up = { .kind = IM_INPUT_KEY_UP, .key = IM_VK_MENU };
+    im_input_route(&router, &alt_dn);
     im_input_route(&router, &alt_up);
     check(fm.access_key_mode, "Alt release enters access-key mode");
     im_input_event ch_o = { .kind = IM_INPUT_TEXT, .codepoint = 'o' };
@@ -421,7 +423,7 @@ static void test_two_ring_focus_visual(void) {
 
     /* 4. Square zero-radius corners remain square (pixel at corner (17,13) is lit!) */
     surf.palette.theme = IM_DARK;
-    btn->corner_radius = (im_radii){ 0, 0, 0, 0 };
+    im_node_set_corner_radius(btn, (im_radii){ 0, 0, 0, 0 });
     for (int i = 0; i < 160 * 64; i++) g_fb[i] = 0x00202020u;
     check(im_input_draw_focus_visual(&surf, btn), "Square-corner focus visual draws");
     check((g_fb[13 * 160 + 17] & 0x00FFFFFFu) == 0x00FFFFFFu,
@@ -499,15 +501,385 @@ static int render_focus_case(const char *theme_name, const char *out_path) {
     return ok ? 0 : 2;
 }
 
+/* CLI mode for live WinUI 3 oracle comparison: prints the exact SDK Tab sequence for the matched
+   Once/Cycle/Collapsed/Empty scene so tests/test_live.py compares WinUI directly against SDK. */
+static int run_tab_order_cli(const char *scene) {
+    alloc_ctx ac = { 0 };
+    im_tree tree;
+    im_tree_init(&tree, make_alloc(&ac));
+    im_node *root = im_tree_create_node(&tree, IM_ELEM_STACK_PANEL, "root");
+    root->absolute_rect = (im_rect){ 0, 0, 360 * IM_ONE, 220 * IM_ONE };
+    tree.root = root;
+
+    im_focus_manager fm;
+    im_focus_init(&fm, &tree);
+
+    if (str_eq(scene, "main")) {
+        im_node *a = add_btn(&tree, root, "A", 0, 0, 80 * IM_ONE, 32 * IM_ONE);
+        im_node *b = add_btn(&tree, root, "B", 0, 36 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+        im_node *c = add_btn(&tree, root, "C", 0, 72 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+        im_node *dis = add_btn(&tree, root, "DIS", 0, 108 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+        im_node *col = add_btn(&tree, root, "COL", 0, 144 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+        im_node_set_tab_index(a, 20);
+        im_node_set_tab_index(b, 5);
+        im_node_set_tab_index(c, 5);
+        im_node_set_enabled(dis, false);
+        im_node_set_visibility(col, IM_VIS_COLLAPSED);
+
+        im_node *once_box = im_tree_create_node(&tree, IM_ELEM_STACK_PANEL, "OnceBox");
+        im_node_set_tab_navigation(once_box, IM_TAB_NAV_ONCE);
+        im_node_set_tab_index(once_box, 10);
+        im_tree_append_child(&tree, root, once_box);
+        (void)add_btn(&tree, once_box, "O1", 0, 180 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+        (void)add_btn(&tree, once_box, "O2", 84 * IM_ONE, 180 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+
+        bool dirs[6] = { true, true, true, true, false, false };
+        for (int i = 0; i < 6; i++) {
+            im_node *n = im_focus_move_tab(&fm, dirs[i]);
+            print_str(n && n->name ? n->name : "NONE");
+            print_str("\n");
+        }
+    } else if (str_eq(scene, "cycle")) {
+        im_node *cyc = im_tree_create_node(&tree, IM_ELEM_STACK_PANEL, "CycleBox");
+        im_node_set_tab_navigation(cyc, IM_TAB_NAV_CYCLE);
+        im_tree_append_child(&tree, root, cyc);
+        im_node *c1 = add_btn(&tree, cyc, "C1", 0, 0, 80 * IM_ONE, 32 * IM_ONE);
+        (void)add_btn(&tree, cyc, "C2", 84 * IM_ONE, 0, 80 * IM_ONE, 32 * IM_ONE);
+        (void)add_btn(&tree, root, "OUT", 0, 40 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+        im_focus_set(&fm, c1, IM_FOCUS_KEYBOARD);
+        for (int i = 0; i < 3; i++) {
+            im_node *n = im_focus_move_tab(&fm, true);
+            print_str(n && n->name ? n->name : "NONE");
+            print_str("\n");
+        }
+    } else if (str_eq(scene, "empty")) {
+        im_node *dis = add_btn(&tree, root, "DIS", 0, 0, 80 * IM_ONE, 32 * IM_ONE);
+        im_node_set_enabled(dis, false);
+        im_node *n = im_focus_move_tab(&fm, true);
+        print_str(n && n->name ? n->name : "NONE");
+        print_str("\n");
+    }
+
+    im_focus_destroy(&fm);
+    im_tree_destroy(&tree);
+    return 0;
+}
+
+typedef struct r1_obs_ctx {
+    int destroy_count;
+} r1_obs_ctx;
+
+static void r1_count_destroy(im_tree *tree, im_node *node, im_tree_obs_kind kind, IM_CONTEXT void *ctx) {
+    (void)tree;
+    (void)node;
+    r1_obs_ctx *c = (r1_obs_ctx *)ctx;
+    if (kind == IM_TREE_OBS_DESTROY) c->destroy_count++;
+}
+
+typedef struct r1_dispatch_ctx {
+    im_tree *tree;
+    im_node *destroy_on_down;
+    im_node *collapse_on_up;
+    bool consume_up;
+    int visits;
+    bool saw_null_orig;
+    int text_count;
+    uint32_t last_text_cp;
+    im_fixed root_lx;
+    im_fixed root_ly;
+    im_node *root_node;
+} r1_dispatch_ctx;
+
+static bool r1_handler(im_routed_event *ev, IM_CONTEXT void *ctx) {
+    r1_dispatch_ctx *c = (r1_dispatch_ctx *)ctx;
+    c->visits++;
+    if (ev->original_target == NULL) c->saw_null_orig = true;
+    if (ev->current_target == c->root_node) {
+        c->root_lx = ev->local_x;
+        c->root_ly = ev->local_y;
+    }
+    if (ev->input.kind == IM_INPUT_POINTER_DOWN && c->destroy_on_down && ev->current_target == c->destroy_on_down) {
+        im_node *victim = c->destroy_on_down;
+        c->destroy_on_down = NULL;
+        im_tree_destroy_subtree(c->tree, victim);
+        return false;
+    }
+    if (ev->input.kind == IM_INPUT_POINTER_UP && c->collapse_on_up && ev->current_target == c->collapse_on_up) {
+        im_node_set_visibility(c->collapse_on_up, IM_VIS_COLLAPSED);
+        return false;
+    }
+    if (ev->input.kind == IM_INPUT_POINTER_UP && c->consume_up) {
+        ev->handled = true;
+        return true;
+    }
+    if (ev->input.kind == IM_INPUT_TEXT) {
+        c->text_count++;
+        c->last_text_cp = ev->input.codepoint;
+        return true;
+    }
+    return false;
+}
+
+static uint32_t g_fb_full[160 * 64];
+static uint32_t g_fb_dirty[160 * 64];
+static uint32_t g_fb_scratch[160 * 64];
+
+static void paint_focus_scene(uint32_t *fb, im_node *btn, bool is_light, im_fixed scale, const im_irect *clip) {
+    uint32_t bg = is_light ? 0x00F3F3F3u : 0x00202020u;
+    uint32_t *dst = clip ? g_fb_scratch : fb;
+    for (int i = 0; i < 160 * 64; i++) dst[i] = bg;
+    im_surface surf = { dst, 160, 64, 160, { .theme = is_light ? IM_LIGHT : IM_DARK }, scale, NULL, NULL };
+    if (btn && im_node_is_effectively_visible(btn)) {
+        im_rect drawn = btn->absolute_rect;
+        if (btn->has_render_transform) {
+            im_rect tb;
+            if (im_node_transformed_logical_bounds(btn, &tb)) drawn = tb;
+        }
+        im_rect scaled_r = {
+            (im_fixed)(((int64_t)drawn.left * scale) >> 16),
+            (im_fixed)(((int64_t)drawn.top * scale) >> 16),
+            (im_fixed)(((int64_t)drawn.right * scale) >> 16),
+            (im_fixed)(((int64_t)drawn.bottom * scale) >> 16)
+        };
+        im_draw_button(&surf, scaled_r, IM_BUTTON, IM_REST);
+        im_input_draw_focus_visual(&surf, btn);
+    }
+    if (clip) {
+        int x0 = clip->left < 0 ? 0 : clip->left;
+        int y0 = clip->top < 0 ? 0 : clip->top;
+        int x1 = clip->right > 160 ? 160 : clip->right;
+        int y1 = clip->bottom > 64 ? 64 : clip->bottom;
+        for (int y = y0; y < y1; y++) {
+            for (int x = x0; x < x1; x++) fb[y * 160 + x] = dst[y * 160 + x];
+        }
+    }
+}
+
+static void test_round1_regressions(void) {
+    /* 1. Poisoned stack-local im_tree must initialize observer_count=0 cleanly. */
+    alloc_ctx ac = { 0 };
+    im_tree tree;
+    uint8_t *raw_tree = (uint8_t *)&tree;
+    for (size_t i = 0; i < sizeof(tree); i++) raw_tree[i] = 0xA5u;
+    check(im_tree_init(&tree, make_alloc(&ac)) && tree.observer_count == 0u,
+          "R1-1: im_tree_init zeroes observer_count on poisoned stack memory");
+
+    im_node *root = im_tree_create_node(&tree, IM_ELEM_CANVAS, "root");
+    root->absolute_rect = (im_rect){ 0, 0, 400 * IM_ONE, 300 * IM_ONE };
+    tree.root = root;
+
+    /* 2. Single IM_TREE_OBS_DESTROY per im_tree_destroy_subtree (P3-1) + detached focusability (P3-4). */
+    r1_obs_ctx oc = { 0 };
+    check(im_tree_add_observer(&tree, r1_count_destroy, &oc), "R1: add destroy counter observer");
+    im_node *det = im_tree_create_node(&tree, IM_ELEM_BUTTON, "det");
+    check(!im_focus_is_focusable(det), "R1-P3-4: detached node is not focusable");
+    im_tree_destroy_subtree(&tree, det);
+    check(oc.destroy_count == 1, "R1-P3-1: im_tree_destroy_subtree notifies DESTROY exactly once");
+    im_tree_remove_observer(&tree, r1_count_destroy, &oc);
+
+    /* 3. Disabled overlay must NOT block enabled control underneath (#5). */
+    im_node *under = add_btn(&tree, root, "under", 20 * IM_ONE, 20 * IM_ONE, 100 * IM_ONE, 32 * IM_ONE);
+    im_node *over = add_btn(&tree, root, "over", 20 * IM_ONE, 20 * IM_ONE, 100 * IM_ONE, 32 * IM_ONE);
+    im_node_set_enabled(over, false);
+    im_node *hit_u = im_input_hit_test(root, IM_ONE, 50 * IM_ONE, 35 * IM_ONE, NULL, NULL);
+    check(hit_u == under, "R1-5: disabled overlay lets hit-test reach enabled sibling underneath");
+
+    /* 4. Handled PointerUp and collapsed-during-PointerUp both cancel click (#4). */
+    im_focus_manager fm;
+    im_input_router router;
+    im_focus_init(&fm, &tree);
+    im_input_router_init(&router, &tree, &fm, IM_ONE);
+    r1_dispatch_ctx dc = { .tree = &tree, .root_node = root, .consume_up = true };
+    im_input_router_set_handler(&router, r1_handler, &dc);
+
+    im_input_event dn = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_MOUSE, .pointer_id = 0,
+                          .dev_x = 50 * IM_ONE, .dev_y = 35 * IM_ONE };
+    im_input_event up = { .kind = IM_INPUT_POINTER_UP, .device = IM_DEVICE_MOUSE, .pointer_id = 0,
+                          .dev_x = 50 * IM_ONE, .dev_y = 35 * IM_ONE };
+    im_input_route(&router, &dn);
+    im_input_result r_up = im_input_route(&router, &up);
+    check(r_up.outcome == IM_INPUT_OUTCOME_CANCEL && router.click_count == 0u,
+          "R1-4a: handled PointerUp cancels click and does not increment click_count");
+    check(dc.root_lx == 50 * IM_ONE && dc.root_ly == 35 * IM_ONE,
+          "R1-P3-3: bubbled ancestor receives its own local coordinates");
+
+    dc.consume_up = false;
+    dc.collapse_on_up = under;
+    im_input_route(&router, &dn);
+    r_up = im_input_route(&router, &up);
+    check(r_up.outcome == IM_INPUT_OUTCOME_CANCEL && router.click_count == 0u,
+          "R1-4b: collapsing control during PointerUp cancels click");
+    im_node_set_visibility(under, IM_VIS_VISIBLE);
+    dc.collapse_on_up = NULL;
+
+    /* 5. Ancestor is_hit_test_visible=false clears descendant capture (#12). */
+    im_node *panel = im_tree_create_node(&tree, IM_ELEM_CANVAS, "panel");
+    panel->absolute_rect = (im_rect){ 0, 0, 200 * IM_ONE, 100 * IM_ONE };
+    im_tree_append_child(&tree, root, panel);
+    im_node *child = add_btn(&tree, panel, "child", 10 * IM_ONE, 60 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+    im_input_event dn2 = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_MOUSE, .pointer_id = 0,
+                           .dev_x = 30 * IM_ONE, .dev_y = 75 * IM_ONE };
+    im_input_route(&router, &dn2);
+    check(im_input_captured_node(&router, 0) == child, "R1-12: child captured before ancestor hides hit-test");
+    im_node_set_hit_test_visible(panel, false);
+    check(im_input_captured_node(&router, 0) == NULL, "R1-12: ancestor is_hit_test_visible=false clears descendant capture");
+    im_node_set_hit_test_visible(panel, true);
+
+    /* 6. Handler destroying target during bubble_event must not UAF (#3) and clears last_clicked (#2). */
+    im_input_event up2 = { .kind = IM_INPUT_POINTER_UP, .device = IM_DEVICE_MOUSE, .pointer_id = 0,
+                           .dev_x = 30 * IM_ONE, .dev_y = 75 * IM_ONE };
+    im_input_route(&router, &dn2);
+    im_input_route(&router, &up2);
+    check(router.last_clicked == child, "R1-2: last_clicked set before destroy");
+    dc.destroy_on_down = child;
+    dc.saw_null_orig = false;
+    im_input_route(&router, &dn2);
+    check(dc.saw_null_orig && router.last_clicked == NULL,
+          "R1-2/3: destroying target during dispatch nulls original_target and clears last_clicked without UAF");
+
+    /* 7. Alt+S chord followed by Alt release + typing 'x' delivers 'x' as text, not access-key mode (#9). */
+    im_node_set_access_key(under, "S");
+    im_node *loc_btn = add_btn(&tree, root, "loc", 150 * IM_ONE, 60 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+    im_node_set_access_key(loc_btn, "\xC3\x89"); /* UTF-8 'É' */
+    im_input_event alt_dn = { .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_MENU, .mods = IM_INPUT_MOD_ALT };
+    im_input_event alt_s  = { .kind = IM_INPUT_KEY_DOWN, .key = 'S', .mods = IM_INPUT_MOD_ALT };
+    im_input_event alt_up = { .kind = IM_INPUT_KEY_UP, .key = IM_VK_MENU, .mods = 0 };
+    im_input_event txt_x  = { .kind = IM_INPUT_TEXT, .codepoint = 'x' };
+    im_input_route(&router, &alt_dn);
+    im_input_result r_as = im_input_route(&router, &alt_s);
+    check(r_as.outcome == IM_INPUT_OUTCOME_ACCESS_KEY && r_as.target == under, "R1-9: Alt+S activates S");
+    im_input_route(&router, &alt_up);
+    check(!fm.access_key_mode, "R1-9: Alt release after Alt+S chord does not toggle access-key mode");
+    dc.text_count = 0;
+    im_input_route(&router, &txt_x);
+    check(dc.text_count == 1 && dc.last_text_cp == 'x', "R1-9: ordinary 'x' after Alt+S reaches focused control");
+
+    /* 8. Localized UTF-8 access key 'É' typed via 'é' (U+00E9) in standalone Alt mode (#17). */
+    im_input_route(&router, &alt_dn);
+    im_input_route(&router, &alt_up);
+    check(fm.access_key_mode, "R1-17: standalone Alt enters access-key mode");
+    im_input_event txt_e = { .kind = IM_INPUT_TEXT, .codepoint = 0xE9u };
+    im_input_result r_loc = im_input_route(&router, &txt_e);
+    check(r_loc.outcome == IM_INPUT_OUTCOME_ACCESS_KEY && r_loc.target == loc_btn,
+          "R1-17: localized UTF-8 access key 'É' matches typed 'é' (U+00E9)");
+
+    /* 9. Tree destroy BEFORE focus/router destroy must not UAF (#2). */
+    im_focus_set(&fm, under, IM_FOCUS_KEYBOARD);
+    im_tree_destroy(&tree);
+    check(fm.focused == NULL && router.hovered == NULL && router.last_clicked == NULL,
+          "R1-2: im_tree_destroy notifies observers and clears focus/router pointers before freeing");
+    im_input_router_destroy(&router);
+    im_focus_destroy(&fm);
+    check(ac.live == 0, "R1-2: zero leaks when tree destroyed before focus/router");
+
+    /* 10. Wide tree (600 buttons, lowest TabIndex at index 599) + deep tree (160 levels) (#7, P3-2). */
+    im_tree wt;
+    im_tree_init(&wt, make_alloc(&ac));
+    im_node *wroot = im_tree_create_node(&wt, IM_ELEM_CANVAS, "wroot");
+    wt.root = wroot;
+    im_node *last_btn = NULL;
+    for (int i = 0; i < 600; i++) {
+        im_node *b = add_btn(&wt, wroot, "wb", 0, 0, 10 * IM_ONE, 10 * IM_ONE);
+        im_node_set_tab_index(b, 1000 - i);
+        last_btn = b;
+    }
+    im_focus_manager wfm;
+    im_focus_init(&wfm, &wt);
+    check(im_focus_move_tab(&wfm, true) == last_btn,
+          "R1-7: 600-control wide tree visits 600th control with lowest TabIndex first (no 512 cap)");
+    im_focus_destroy(&wfm);
+    im_tree_destroy(&wt);
+
+    im_tree dt;
+    im_tree_init(&dt, make_alloc(&ac));
+    im_node *droot = im_tree_create_node(&dt, IM_ELEM_CANVAS, "droot");
+    dt.root = droot;
+    im_node *dcur = droot;
+    for (int i = 0; i < 160; i++) {
+        im_node *n = im_tree_create_node(&dt, IM_ELEM_CANVAS, "d");
+        im_tree_append_child(&dt, dcur, n);
+        dcur = n;
+    }
+    im_node *dleaf = add_btn(&dt, dcur, "dleaf", 0, 0, 20 * IM_ONE, 20 * IM_ONE);
+    im_focus_manager dfm;
+    im_input_router dr;
+    im_focus_init(&dfm, &dt);
+    im_input_router_init(&dr, &dt, &dfm, IM_ONE);
+    check(im_focus_move_tab(&dfm, true) == dleaf, "R1-7: 160-deep tree Tab traversal succeeds with O(1) stack");
+    r1_dispatch_ctx ddc = { .tree = &dt, .root_node = droot };
+    im_input_router_set_handler(&dr, r1_handler, &ddc);
+    im_input_event dk = { .kind = IM_INPUT_KEY_DOWN, .key = 'A' };
+    im_input_route(&dr, &dk);
+    check(ddc.visits == 162, "R1-P3-2: bubbling depth > 128 reaches root without truncation");
+    im_input_router_destroy(&dr);
+    im_focus_destroy(&dfm);
+    im_tree_destroy(&dt);
+
+    /* 11. Multi-frame dirty-rect erasure for focus visual (transform, margin shrink, use_system_focus_visuals=false)
+           + right-only primary thickness + 150% scale (#10, #11). */
+    im_tree ft;
+    im_tree_init(&ft, make_alloc(&ac));
+    im_node *froot = im_tree_create_node(&ft, IM_ELEM_CANVAS, "froot");
+    froot->absolute_rect = (im_rect){ 0, 0, 160 * IM_ONE, 64 * IM_ONE };
+    ft.root = froot;
+    im_node *fbtn = add_btn(&ft, froot, "fbtn", 20 * IM_ONE, 16 * IM_ONE, 100 * IM_ONE, 32 * IM_ONE);
+    im_focus_manager ffm;
+    im_focus_init(&ffm, &ft);
+    im_focus_set(&ffm, fbtn, IM_FOCUS_KEYBOARD);
+
+    im_dirty_list dl;
+    im_dirty_init(&dl, 160, 64);
+    im_dirty_collect_tree(&dl, &ft, froot, IM_ONE);
+    paint_focus_scene(g_fb_full, fbtn, false, IM_ONE, NULL);
+    paint_focus_scene(g_fb_dirty, fbtn, false, IM_ONE, NULL);
+
+    /* Translate focused button via RenderTransform -> dirty redraw must equal full redraw byte-for-byte. */
+    im_transform tr = im_transform_translate(12 * IM_ONE, 0);
+    im_node_set_render_transform(fbtn, &tr, 0, 0);
+    im_dirty_clear(&dl);
+    im_dirty_collect_tree(&dl, &ft, froot, IM_ONE);
+    paint_focus_scene(g_fb_full, fbtn, false, IM_ONE, NULL);
+    for (uint32_t i = 0; i < dl.count; i++) paint_focus_scene(g_fb_dirty, fbtn, false, IM_ONE, &dl.rects[i]);
+    bool match_tr = true;
+    for (int i = 0; i < 160 * 64; i++) if (g_fb_full[i] != g_fb_dirty[i]) { match_tr = false; break; }
+    check(match_tr, "R1-10a: dirty-rect redraw after RenderTransform on focused button matches full redraw byte-for-byte");
+
+    /* Disable use_system_focus_visuals -> dirty redraw erases outer ring cleanly. */
+    im_node_set_use_system_focus_visuals(fbtn, false);
+    im_dirty_clear(&dl);
+    im_dirty_collect_tree(&dl, &ft, froot, IM_ONE);
+    paint_focus_scene(g_fb_full, fbtn, false, IM_ONE, NULL);
+    for (uint32_t i = 0; i < dl.count; i++) paint_focus_scene(g_fb_dirty, fbtn, false, IM_ONE, &dl.rects[i]);
+    bool match_off = true;
+    for (int i = 0; i < 160 * 64; i++) if (g_fb_full[i] != g_fb_dirty[i]) { match_off = false; break; }
+    check(match_off, "R1-10b: dirty-rect redraw after disabling system focus visuals erases outer ring byte-for-byte");
+
+    /* Right-only primary thickness draws on right edge instead of disappearing (#11). */
+    im_node_clear_render_transform(fbtn);
+    im_node_set_use_system_focus_visuals(fbtn, true);
+    im_node_set_focus_visual_thickness(fbtn, (im_thickness){ 0, 0, 2 * IM_ONE, 0 }, (im_thickness){ 0, 0, 0, 0 });
+    paint_focus_scene(g_fb_full, fbtn, false, IM_ONE, NULL);
+    /* Right edge of focus visual is at x = 120 + 3 = 123, so x=121,122 at y=32 should be white primary stroke. */
+    check(g_fb_full[32 * 160 + 122] == 0x00FFFFFFu, "R1-11: right-only primary focus visual thickness renders on right edge");
+
+    im_focus_destroy(&ffm);
+    im_tree_destroy(&ft);
+    check(ac.live == 0, "R1: zero leaks across all Round 1 regressions");
+}
+
 int im_main(void) {
     char argv[4][256];
     int argc = parse_args(argv);
     if (argc >= 4 && str_eq(argv[1], "--render-focus")) {
         return render_focus_case(argv[2], argv[3]);
     }
+    if (argc >= 3 && str_eq(argv[1], "--tab-order")) {
+        return run_tab_order_cli(argv[2]);
+    }
     test_pointer_capture_click_touch_and_bubbling();
     test_tab_xyfocus_and_access_keys();
     test_two_ring_focus_visual();
+    test_round1_regressions();
     if (g_fails == 0) {
         print_str("test_input_focus: ALL PASSED\n");
         return 0;

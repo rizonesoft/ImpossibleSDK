@@ -29,12 +29,15 @@ typedef struct win_test_ctx {
     uint32_t text_cps[8];
     int text_count;
     int access_hits;
-    int sys_f4_seen;
+    bool f10_seen_no_alt;
+    bool alt_s_seen_with_alt;
+    bool touch_cancel_zero_xy;
+    bool neg_coord_ok;
 } win_test_ctx;
 
 static bool on_routed(im_routed_event *ev, IM_CONTEXT void *ctx) {
     win_test_ctx *c = (win_test_ctx *)ctx;
-    if (ev->input.kind == IM_INPUT_POINTER_WHEEL && ev->current_target == ev->original_target) {
+    if (ev->input.kind == IM_INPUT_POINTER_WHEEL && ev->current_target == c->btn && ev->original_target == c->btn) {
         if (ev->input.wheel_dy != 0) c->wheel_v += ev->input.wheel_dy;
         if (ev->input.wheel_dx != 0) c->wheel_h += ev->input.wheel_dx;
         ev->handled = true;
@@ -52,12 +55,25 @@ static bool on_event(im_window *window, const im_event *wev) {
     win_test_ctx *c = (win_test_ctx *)window->user;
     if (!c || !wev) return false;
     if (wev->kind == IM_POINTER_CANCEL) c->cancel_count++;
+    if (wev->kind == IM_TOUCH_CANCEL && wev->x == 0 && wev->y == 0 && wev->pointer_id == 9u) {
+        c->touch_cancel_zero_xy = true;
+    }
+    if (wev->kind == IM_KEY_DOWN && wev->key == VK_F10 && (wev->mods & IM_MOD_ALT) == 0u) {
+        c->f10_seen_no_alt = true;
+    }
+    if (wev->kind == IM_KEY_DOWN && wev->key == 'S' && (wev->mods & IM_MOD_ALT) != 0u) {
+        c->alt_s_seen_with_alt = true;
+    }
     if (wev->kind == IM_DPI_CHANGED) {
         c->dpi_events++;
         c->last_dpi = wev->dpi;
     }
     im_input_event iev;
     if (!im_win_event_to_input(wev, &iev)) return false;
+    if (wev->kind == IM_POINTER_MOVE && wev->x == -10 && wev->y == -5 &&
+        iev.dev_x == (-10 * IM_ONE) && iev.dev_y == (-5 * IM_ONE)) {
+        c->neg_coord_ok = true;
+    }
     im_input_result res = im_input_route(&c->router, &iev);
     if (res.outcome == IM_INPUT_OUTCOME_ACCESS_KEY) c->access_hits++;
     return res.handled;
@@ -75,9 +91,6 @@ static void on_paint(im_window *window, im_canvas *canvas) {
     /* Compute screen coordinates of client (50, 35) for WM_MOUSEWHEEL / WM_POINTER* */
     RECT wr = { 0, 0, 0, 0 };
     GetWindowRect(hwnd, &wr);
-    RECT cr = { 0, 0, 0, 0 };
-    GetClientRect(hwnd, &cr);
-    /* Map a known screen point back to client via ScreenToClient to find client origin */
     POINT origin = { wr.left, wr.top };
     ScreenToClient(hwnd, &origin);
     int screen_x = wr.left - origin.x + 50;
@@ -87,33 +100,41 @@ static void on_paint(im_window *window, im_canvas *canvas) {
     PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(50, 35));
     PostMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(50, 35));
 
-    /* 2. Stolen capture cancels press cleanly without firing a second click */
+    /* 2. Stolen capture + negative drag coordinates (defined fixed-point conversion) */
     PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(50, 35));
+    PostMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM((WORD)(SHORT)-10, (WORD)(SHORT)-5));
     PostMessageW(hwnd, WM_CAPTURECHANGED, 0, 0);
     PostMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(50, 35));
 
-    /* 3. Vertical & horizontal wheel with signed deltas and screen-to-client conversion */
+    /* 3. Vertical & horizontal wheel specifically targeting btn at (50, 35) */
     PostMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 120), MAKELPARAM(screen_x, screen_y));
     PostMessageW(hwnd, WM_MOUSEHWHEEL, MAKEWPARAM(0, (WORD)(SHORT)-120), MAKELPARAM(screen_x, screen_y));
 
-    /* 4. Touch tap via WM_POINTERDOWN / WM_POINTERUP (pointer_id=7) -> 1 click */
+    /* 4. Touch tap via WM_POINTERDOWN / WM_POINTERUP (pointer_id=7) -> 1 click, plus WM_POINTERCAPTURECHANGED (pointer_id=9) */
     PostMessageW(hwnd, 0x0246 /* WM_POINTERDOWN */, MAKEWPARAM(7, 0), MAKELPARAM(screen_x, screen_y));
     PostMessageW(hwnd, 0x0247 /* WM_POINTERUP */, MAKEWPARAM(7, 0), MAKELPARAM(screen_x, screen_y));
+    PostMessageW(hwnd, 0x024C /* WM_POINTERCAPTURECHANGED */, MAKEWPARAM(9, 0), (LPARAM)hwnd);
 
-    /* 5. Unicode text: BMP 'H', surrogate pair U+1F600 (0xD83D + 0xDE00), lone high surrogate + WM_KILLFOCUS + 'A', WM_UNICHAR U+1F601 */
+    /* 5. Unicode text: BMP 'H', surrogate pair U+1F600, lone high surrogate + WM_KILLFOCUS + low surrogate 0xDC00
+          (if WM_KILLFOCUS did NOT clear pending_high_surrogate, 0xDC00 would falsely emit U+10000!), then 'A' and WM_UNICHAR U+1F601. */
     PostMessageW(hwnd, WM_CHAR, (WPARAM)'H', 0);
     PostMessageW(hwnd, WM_CHAR, (WPARAM)0xD83Du, 0);
     PostMessageW(hwnd, WM_CHAR, (WPARAM)0xDE00u, 0);
     PostMessageW(hwnd, WM_CHAR, (WPARAM)0xD83Du, 0);
     PostMessageW(hwnd, WM_KILLFOCUS, 0, 0);
+    PostMessageW(hwnd, WM_CHAR, (WPARAM)0xDC00u, 0);
     PostMessageW(hwnd, WM_CHAR, (WPARAM)'A', 0);
     PostMessageW(hwnd, WM_UNICHAR, (WPARAM)0x1F601u, 0);
 
-    /* 6. WM_SYSKEYDOWN Alt+S activates AccessKey "S" */
+    /* 6. WM_SYSKEYDOWN: standalone F10 (bit 29 == 0 -> NO Alt modifier) vs Alt+S (bit 29 == 1 -> Alt modifier + AccessKey "S") */
+    PostMessageW(hwnd, WM_SYSKEYDOWN, (WPARAM)VK_F10, 0);
     PostMessageW(hwnd, WM_SYSKEYDOWN, (WPARAM)'S', (LPARAM)(1L << 29));
+    PostMessageW(hwnd, WM_SYSKEYUP, (WPARAM)VK_MENU, 0);
 
-    /* 7. WM_DPICHANGED updates DPI and router scale to 1.5x (144 DPI) */
+    /* 7. WM_DPICHANGED updates DPI to 144 (1.5x), then click at scaled device pixel (180, 60) -> logical (120, 40) inside btn [20..140, 20..60]! */
     PostMessageW(hwnd, WM_DPICHANGED, MAKEWPARAM(144, 144), (LPARAM)&g_dpi_rect);
+    PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(180, 60));
+    PostMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(180, 60));
 
     /* 8. Close cleanly */
     PostMessageW(hwnd, WM_CLOSE, 0, 0);
@@ -148,8 +169,12 @@ int im_main(void) {
 
     bool ran = im_window_run(&win, false);
     bool ok = ran &&
-              (ctx.router.click_count == 2u) &&
+              (ctx.router.click_count == 3u) &&
               (ctx.cancel_count == 1) &&
+              ctx.touch_cancel_zero_xy &&
+              ctx.neg_coord_ok &&
+              ctx.f10_seen_no_alt &&
+              ctx.alt_s_seen_with_alt &&
               (ctx.wheel_v == 120) &&
               (ctx.wheel_h == -120) &&
               (ctx.text_count == 4 &&

@@ -424,6 +424,7 @@ typedef struct im_node {
     uint8_t focus_state;          /* im_focus_state: 0=Unfocused, 1=Pointer, 2=Programmatic, 3=Keyboard */
     bool use_system_focus_visuals;
     char access_key[8];
+    bool has_corner_radius;
     im_radii corner_radius;
     im_thickness focus_visual_margin;
     im_thickness focus_visual_primary_thickness;
@@ -761,8 +762,14 @@ bool im_node_is_effectively_enabled(const im_node *node);
 /* Return true if node and all its ancestors are visible (not Collapsed). */
 bool im_node_is_effectively_visible(const im_node *node);
 
-/* Compute the logical outer bounding box of node's two-ring focus visual (for dirty-rect invalidation). */
+/* Return true if node and all its ancestors are visible, enabled, and hit-test visible. */
+bool im_node_is_effectively_hit_test_visible(const im_node *node);
+
+/* Compute the transformed logical outer bounding box of node's two-ring focus visual (for dirty-rect invalidation). */
 bool im_node_focus_visual_bounds(const im_node *node, im_rect *out_rect);
+
+/* Queue a logical damage rectangle into tree's pending_damage buffer (sets overflow flag if full). */
+void im_tree_queue_damage(im_tree *tree, im_rect rect);
 
 /* Instantiate a compiled WinUI template (ui/template_data.c) into a new control node subtree,
    resolving theme resources with im_value(palette, id) and wiring TemplateBindings.
