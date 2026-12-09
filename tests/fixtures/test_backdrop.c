@@ -25,6 +25,7 @@ typedef struct backdrop_test {
     bool host_pref_ok;   /* im_host_transparency_enabled + im_host_system_palette + Contrast fallback verified */
     bool refusal_ok;     /* real DwmSetWindowAttribute refusal path verified */
     bool clip_skip_ok;   /* clipped, rounded-clipped, zero-opacity, and partial-opacity Mica Alt do not override Mica */
+    bool initial_fallback; /* true when live OS starts with transparency off or High Contrast */
     bool unsupported;
 } backdrop_test;
 
@@ -85,7 +86,7 @@ static void CALLBACK on_timer(HWND hwnd, UINT msg, UINT_PTR id, DWORD now) {
     DwmGetWindowAttribute(hwnd, 38u /* DWMWA_SYSTEMBACKDROP_TYPE */, &attr, sizeof(attr));
     g_test.attr[p] = attr;
     g_test.active[p] = window && window->backdrop_active;
-    if (p == 0 && !g_test.active[0]) {
+    if (p == 0 && !g_test.active[0] && !g_test.initial_fallback) {
         /* Only skip on pre-22H2 Windows where DwmSetWindowAttribute is absent; on Windows 11 a failure fails. */
         HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
         if (!dwm || !GetProcAddress(dwm, "DwmSetWindowAttribute")) {
@@ -97,7 +98,7 @@ static void CALLBACK on_timer(HWND hwnd, UINT msg, UINT_PTR id, DWORD now) {
     }
     if (p == 0) {
         /* R2-3: exercise the real native DwmSetWindowAttribute refusal path using a destroyed HWND
-           (non-NULL handle that passes enum/state checks and makes DwmSetWindowAttribute return E_HANDLE),
+           (non-NULL handle that passes enum/state checks and makes apply_native_backdrop return false),
            plus verify invalid enum leaves active state untouched. */
         bool real_dwm_refusal = false;
         HWND bad_hwnd = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
@@ -120,8 +121,16 @@ static void CALLBACK on_timer(HWND hwnd, UINT msg, UINT_PTR id, DWORD now) {
             im_host_result pres = im_host_present_materials(&ref_host, &ref_frame);
             real_dwm_refusal = set_failed && (pres == IM_HOST_UNSUPPORTED) && !ref_win.backdrop_active;
         }
+        bool active_before = window->backdrop_active;
         g_test.refusal_ok = real_dwm_refusal &&
-                            !im_window_set_backdrop(window, (im_backdrop_kind)99) && window->backdrop_active;
+                            !im_window_set_backdrop(window, (im_backdrop_kind)99) &&
+                            (window->backdrop_active == active_before);
+        if (g_test.initial_fallback) {
+            g_test.clip_skip_ok = true;
+            g_test.phase = 2;
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            return;
+        }
 
         /* R2-1, R2-2, R3-1: clipped, rounded-clipped, zero-opacity, partial-opacity (1/255), and own-radii Mica Alt never replace Mica. */
         im_material_region regs[6];
@@ -216,9 +225,12 @@ int im_main(void) {
                     L"EnableTransparency", 0x00000010u, NULL, &et, &esz) == 0) {
                 want_trans = (et != 0u);
             }
-            DWORD hc = 0u, hsz = sizeof(hc);
-            bool is_hc = (rgv(HKEY_CURRENT_USER, L"Control Panel\\Accessibility\\HighContrast",
-                              L"Flags", 0x00000010u, NULL, &hc, &hsz) == 0) && ((hc & 1u) != 0u);
+            typedef BOOL (WINAPI *spi_fn)(UINT, UINT, PVOID, UINT);
+            HMODULE u32 = LoadLibraryW(L"user32.dll");
+            spi_fn spi = u32 ? (spi_fn)(void *)GetProcAddress(u32, "SystemParametersInfoW") : NULL;
+            HIGHCONTRASTW hcw = { .cbSize = sizeof(hcw) };
+            bool is_hc = spi && spi(SPI_GETHIGHCONTRAST, sizeof(hcw), &hcw, 0) &&
+                         ((hcw.dwFlags & HCF_HIGHCONTRASTON) != 0u);
             DWORD lt = 0u, lsz = sizeof(lt);
             im_theme want_theme = IM_DARK;
             if (is_hc) {
@@ -250,6 +262,7 @@ int im_main(void) {
                           ((dark_reg.fallback_argb & 0x00FFFFFFu) == 0x00202020u) &&
                           contrast_reg.uses_fallback && contrast_reg.forced_fallback &&
                           (contrast_reg.fallback_argb == 0xFF123456u);
+    g_test.initial_fallback = !trans || (g_test.pal.theme == IM_CONTRAST);
     bool ran = im_window_run(&window, false);
     if (!ran) {
         print_str("test_backdrop: window failed\n");
@@ -259,11 +272,16 @@ int im_main(void) {
         print_str("test_backdrop: SKIP system backdrop unsupported here\n");
         return 77;
     }
-    /* Active Mica paints all-zero transparent pixels so DWM composites the backdrop behind the client;
-       the screen pixel must be neither the capture sentinel (0xFFFFFFFF) nor opaque black (0x000000). */
-    bool mica_ok = g_test.active[0] && g_test.attr[0] == 2u &&
-                   g_test.seen[0] != 0xFFFFFFFFu && g_test.seen[0] != 0x00000000u;
-    bool fallback_ok = !g_test.active[1] && g_test.attr[1] == 1u && g_test.seen[1] == g_test.want_fb;
+    /* When initial OS settings require fallback (transparency off or High Contrast), Phase 0 must
+       present inactive fallback pixels matching the independent WinUI 3 constant; otherwise Phase 0
+       proves live DWM composition over transparent pixels and Phase 1 proves forced fallback. */
+    bool mica_ok = g_test.initial_fallback
+        ? (!g_test.active[0] && g_test.attr[0] == 1u && g_test.seen[0] == g_test.want_fb)
+        : (g_test.active[0] && g_test.attr[0] == 2u &&
+           g_test.seen[0] != 0xFFFFFFFFu && g_test.seen[0] != 0x00000000u);
+    bool fallback_ok = g_test.initial_fallback
+        ? true
+        : (!g_test.active[1] && g_test.attr[1] == 1u && g_test.seen[1] == g_test.want_fb);
     print_str("mica: active=");
     print_str(g_test.active[0] ? "1" : "0");
     print_str(" attr=");
