@@ -1,0 +1,1919 @@
+[
+ {
+  "name": "GlobalNavButton",
+  "codepoint": "U+E700",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChevronDown",
+  "codepoint": "U+E70D",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChevronUp",
+  "codepoint": "U+E70E",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChevronLeft",
+  "codepoint": "U+E76B",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChevronRight",
+  "codepoint": "U+E76C",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChevronDownMed",
+  "codepoint": "U+E972",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChevronUpMed",
+  "codepoint": "U+E971",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChevronLeftMed",
+  "codepoint": "U+E973",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChevronRightMed",
+  "codepoint": "U+E974",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChevronDownSmall",
+  "codepoint": "U+E96E",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChevronUpSmall",
+  "codepoint": "U+E96D",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChevronLeftSmall",
+  "codepoint": "U+E96F",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChevronRightSmall",
+  "codepoint": "U+E970",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "CaretDownSolid8",
+  "codepoint": "U+EDDC",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "CaretUpSolid8",
+  "codepoint": "U+EDDB",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "CaretLeftSolid8",
+  "codepoint": "U+EDD9",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "CaretRightSolid8",
+  "codepoint": "U+EDDA",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Add",
+  "codepoint": "U+E710",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Cancel",
+  "codepoint": "U+E711",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Clear",
+  "codepoint": "U+E894",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "More",
+  "codepoint": "U+E712",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Back",
+  "codepoint": "U+E72B",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Forward",
+  "codepoint": "U+E72A",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Up",
+  "codepoint": "U+E74A",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Down",
+  "codepoint": "U+E74B",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "CheckMark",
+  "codepoint": "U+E73E",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Accept",
+  "codepoint": "U+E8FB",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "CheckboxIndeterminate",
+  "codepoint": "U+E73C",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "RadioBullet",
+  "codepoint": "U+E915",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "CircleFill",
+  "codepoint": "U+EA3B",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "DashKey",
+  "codepoint": "U+E9AE",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Asterisk",
+  "codepoint": "U+EA38",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Search",
+  "codepoint": "U+E721",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Settings",
+  "codepoint": "U+E713",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "People",
+  "codepoint": "U+E716",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Contact",
+  "codepoint": "U+E77B",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "FavoriteStar",
+  "codepoint": "U+E734",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "FavoriteStarFill",
+  "codepoint": "U+E735",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Calendar",
+  "codepoint": "U+E787",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "AspectRatio",
+  "codepoint": "U+E799",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Previous",
+  "codepoint": "U+E892",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Next",
+  "codepoint": "U+E893",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Picture",
+  "codepoint": "U+E8B9",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Characters",
+  "codepoint": "U+E8C1",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Info",
+  "codepoint": "U+E946",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Unknown",
+  "codepoint": "U+E9CE",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "FastForward",
+  "codepoint": "U+EB9D",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Rewind",
+  "codepoint": "U+EB9E",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "MiracastLogoSmall",
+  "codepoint": "U+EC15",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "PlaybackRate1x",
+  "codepoint": "U+EC57",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ScrollUpDown",
+  "codepoint": "U+EC8F",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Subtitles",
+  "codepoint": "U+ED1E",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "SubtitlesAudio",
+  "codepoint": "U+ED1F",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "SkipBack10",
+  "codepoint": "U+ED3C",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "SkipForward30",
+  "codepoint": "U+ED3D",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "StatusCircleOuter",
+  "codepoint": "U+F136",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "StatusCircleExclamation",
+  "codepoint": "U+F13C",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "StatusCircleErrorX",
+  "codepoint": "U+F13D",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "StatusCircleCheckmark",
+  "codepoint": "U+F13E",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "StatusCircleInfo",
+  "codepoint": "U+F13F",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "PlaySolid",
+  "codepoint": "U+F5B0",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "PauseBold",
+  "codepoint": "U+F8AE",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "BackSolidBold",
+  "codepoint": "U+F8AC",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ForwardSolidBold",
+  "codepoint": "U+F8AD",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "RevealPasswordMedium",
+  "codepoint": "U+F78D",
+  "surface": "template",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "ChromeClose",
+  "codepoint": "U+E8BB",
+  "surface": "chrome",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChromeMinimize",
+  "codepoint": "U+E921",
+  "surface": "chrome",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChromeMaximize",
+  "codepoint": "U+E922",
+  "surface": "chrome",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChromeRestore",
+  "codepoint": "U+E923",
+  "surface": "chrome",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ChromeBack",
+  "codepoint": "U+E830",
+  "surface": "chrome",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "FullScreen",
+  "codepoint": "U+E740",
+  "surface": "chrome",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "BackToWindow",
+  "codepoint": "U+E73F",
+  "surface": "chrome",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Pin",
+  "codepoint": "U+E718",
+  "surface": "chrome",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Unpin",
+  "codepoint": "U+E77A",
+  "surface": "chrome",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "NewWindow",
+  "codepoint": "U+E78B",
+  "surface": "chrome",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "OpenInNewWindow",
+  "codepoint": "U+E8A7",
+  "surface": "chrome",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "TaskView",
+  "codepoint": "U+E7C4",
+  "surface": "chrome",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Remove",
+  "codepoint": "U+E738",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Delete",
+  "codepoint": "U+E74D",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Edit",
+  "codepoint": "U+E70F",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Save",
+  "codepoint": "U+E74E",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "SaveAs",
+  "codepoint": "U+E792",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Copy",
+  "codepoint": "U+E8C8",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Cut",
+  "codepoint": "U+E8C6",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Paste",
+  "codepoint": "U+E77F",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Undo",
+  "codepoint": "U+E7A7",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Redo",
+  "codepoint": "U+E7A6",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Rename",
+  "codepoint": "U+E8AC",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Share",
+  "codepoint": "U+E72D",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Sync",
+  "codepoint": "U+E895",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Refresh",
+  "codepoint": "U+E72C",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Download",
+  "codepoint": "U+E896",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Upload",
+  "codepoint": "U+E898",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Filter",
+  "codepoint": "U+E71C",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Sort",
+  "codepoint": "U+E8CB",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ZoomIn",
+  "codepoint": "U+E8A3",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "ZoomOut",
+  "codepoint": "U+E71F",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Print",
+  "codepoint": "U+E749",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Send",
+  "codepoint": "U+E724",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Link",
+  "codepoint": "U+E71B",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Attach",
+  "codepoint": "U+E723",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Tag",
+  "codepoint": "U+E8EC",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Flag",
+  "codepoint": "U+E7C1",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Heart",
+  "codepoint": "U+EB51",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "HeartFill",
+  "codepoint": "U+EB52",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Like",
+  "codepoint": "U+E8E1",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "View",
+  "codepoint": "U+E890",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Hide",
+  "codepoint": "U+ED1A",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "SelectAll",
+  "codepoint": "U+E8B3",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "ClearSelection",
+  "codepoint": "U+E8E6",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Lock",
+  "codepoint": "U+E72E",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Unlock",
+  "codepoint": "U+E785",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Shield",
+  "codepoint": "U+EA18",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Permissions",
+  "codepoint": "U+E8D7",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Help",
+  "codepoint": "U+E897",
+  "surface": "action",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Warning",
+  "codepoint": "U+E7BA",
+  "surface": "status",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Error",
+  "codepoint": "U+E783",
+  "surface": "status",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Completed",
+  "codepoint": "U+E930",
+  "surface": "status",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Important",
+  "codepoint": "U+E8C9",
+  "surface": "status",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Clock",
+  "codepoint": "U+E917",
+  "surface": "status",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "History",
+  "codepoint": "U+E81C",
+  "surface": "status",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "System",
+  "codepoint": "U+E770",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "TVMonitor",
+  "codepoint": "U+E7F4",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Devices",
+  "codepoint": "U+E772",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Personalize",
+  "codepoint": "U+E771",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "AllApps",
+  "codepoint": "U+E71D",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "TimeLanguage",
+  "codepoint": "U+E775",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Game",
+  "codepoint": "U+E7FC",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "EaseOfAccess",
+  "codepoint": "U+E776",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "UpdateRestore",
+  "codepoint": "U+E777",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Bluetooth",
+  "codepoint": "U+E702",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Wifi",
+  "codepoint": "U+E701",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Battery10",
+  "codepoint": "U+E83F",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "BatteryCharging9",
+  "codepoint": "U+E83E",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "PowerButton",
+  "codepoint": "U+E7E8",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Brightness",
+  "codepoint": "U+E706",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Volume",
+  "codepoint": "U+E767",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Volume0",
+  "codepoint": "U+E992",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Volume1",
+  "codepoint": "U+E993",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Mute",
+  "codepoint": "U+E74F",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Airplane",
+  "codepoint": "U+E709",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "QuietHours",
+  "codepoint": "U+E708",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "MapPin",
+  "codepoint": "U+E707",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Microphone",
+  "codepoint": "U+E720",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Camera",
+  "codepoint": "U+E722",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Speakers",
+  "codepoint": "U+E7F5",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Headphone",
+  "codepoint": "U+E7F6",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "KeyboardClassic",
+  "codepoint": "U+E765",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Mouse",
+  "codepoint": "U+E962",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Project",
+  "codepoint": "U+EBC6",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Ringer",
+  "codepoint": "U+EA8F",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ActionCenter",
+  "codepoint": "U+E91C",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Lightbulb",
+  "codepoint": "U+EA80",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Color",
+  "codepoint": "U+E790",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Font",
+  "codepoint": "U+E8D2",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Emoji",
+  "codepoint": "U+E899",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "LocaleLanguage",
+  "codepoint": "U+F2B7",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Globe",
+  "codepoint": "U+E774",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "DeveloperTools",
+  "codepoint": "U+EC7A",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Feedback",
+  "codepoint": "U+ED15",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Shop",
+  "codepoint": "U+E719",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "SignOut",
+  "codepoint": "U+F3B1",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Diagnostic",
+  "codepoint": "U+E9D9",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Calculator",
+  "codepoint": "U+E8EF",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Repair",
+  "codepoint": "U+E90F",
+  "surface": "settings",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Folder",
+  "codepoint": "U+E8B7",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "OpenFolderHorizontal",
+  "codepoint": "U+ED25",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "NewFolder",
+  "codepoint": "U+E8F4",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Document",
+  "codepoint": "U+E8A5",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Page",
+  "codepoint": "U+E7C3",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Video",
+  "codepoint": "U+E714",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "MusicNote",
+  "codepoint": "U+EC4F",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Library",
+  "codepoint": "U+E8F1",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "HardDrive",
+  "codepoint": "U+EDA2",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "USB",
+  "codepoint": "U+E88E",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Network",
+  "codepoint": "U+E968",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Cloud",
+  "codepoint": "U+E753",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Mail",
+  "codepoint": "U+E715",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "CellPhone",
+  "codepoint": "U+E8EA",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "ZipFolder",
+  "codepoint": "U+F012",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "MoveToFolder",
+  "codepoint": "U+E8DE",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "List",
+  "codepoint": "U+EA37",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "BulletedList",
+  "codepoint": "U+E8FD",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "ViewAll",
+  "codepoint": "U+E8A9",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "GridView",
+  "codepoint": "U+F0E2",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Tiles",
+  "codepoint": "U+ECA5",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "PreviewLink",
+  "codepoint": "U+E8A1",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "OpenWith",
+  "codepoint": "U+E7AC",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Recent",
+  "codepoint": "U+E823",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Home",
+  "codepoint": "U+E80F",
+  "surface": "explorer",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Play",
+  "codepoint": "U+E768",
+  "surface": "media",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Pause",
+  "codepoint": "U+E769",
+  "surface": "media",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Stop",
+  "codepoint": "U+E71A",
+  "surface": "media",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "RepeatAll",
+  "codepoint": "U+E8EE",
+  "surface": "media",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Shuffle",
+  "codepoint": "U+E8B1",
+  "surface": "media",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Bold",
+  "codepoint": "U+E8DD",
+  "surface": "text",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Italic",
+  "codepoint": "U+E8DB",
+  "surface": "text",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "Underline",
+  "codepoint": "U+E8DC",
+  "surface": "text",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "AlignLeft",
+  "codepoint": "U+E8E4",
+  "surface": "text",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "AlignCenter",
+  "codepoint": "U+E8E3",
+  "surface": "text",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "AlignRight",
+  "codepoint": "U+E8E2",
+  "surface": "text",
+  "styles": [
+   "regular",
+   "filled"
+  ]
+ },
+ {
+  "name": "FontSize",
+  "codepoint": "U+E8E9",
+  "surface": "text",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ },
+ {
+  "name": "Highlight",
+  "codepoint": "U+E7E6",
+  "surface": "text",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ]
+ }
+]
