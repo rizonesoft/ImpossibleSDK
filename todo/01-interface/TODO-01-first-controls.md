@@ -382,7 +382,9 @@ Moving, scaling and turning elements, and drawing a picture held in memory.
 
 ## 12. Shadows and materials
 
-> **Started:** 2026-11-25T10:53Z
+> **Started:** 2026-12-09T22:51Z
+
+**Corrected 2026-12-10:** re-planned with `todo-graph.py replan`; the build first began at 2026-11-25T10:53Z; its review chain is kept as `docs/reviews/01-interface/D01-T01-s12-chain1.md`.
 
 Elevation shadows, and the solid or see-through grounds of windows, flyouts and menus. The layer behind the window draws Mica and Acrylic; the engine marks where and draws the fallback colour.
 
