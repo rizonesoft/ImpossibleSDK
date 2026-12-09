@@ -51,3 +51,5 @@ if mode == "review":
             for d in res.get("defects", []):
                 print(f"    - {d}")
     json.dump(status, open(status_path, "w"), indent=1)
+if any(gated.values()):
+    sys.exit(1)

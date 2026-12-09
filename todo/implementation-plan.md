@@ -8,7 +8,7 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 26 | Checklist items: 144
+Sections: 26 | Checklist items: 145
 
 | Status | Reference   | Deliverable                                      | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------------ | ----------------------------- | ----- |
@@ -32,7 +32,7 @@ Sections: 26 | Checklist items: 144
 | [x]    | D01 T01 §19 | Corner smoothing doc polish                      | none                          | 2     |
 | [ ]    | D01 T02 §1  | Bundled fonts and font lookup                    | windows-host                  | 6     |
 | [ ]    | D01 T02 §2  | Glyph cache                                      | none                          | 5     |
-| [ ]    | D01 T02 §6  | Icon set                                         | windows-host, display-session | 9     |
+| [ ]    | D01 T02 §6  | Icon set                                         | windows-host, display-session | 10    |
 | [x]    | D02 T01 §1  | Part layout and image type                       | none                          | 4     |
 | [x]    | D06 T01 §5  | Unicode data                                     | none                          | 7     |
 | [ ]    | D01 T02 §3  | Line, word and grapheme breaking                 | windows-host                  | 5     |
@@ -311,4 +311,4 @@ Sections: 2 | Checklist items: 6
 
 Progress: 47/247 verified sections, 34 ready to run now.
 
-Checklist: 268/1866 items completed (includes Commit items).
+Checklist: 269/1867 items completed (includes Commit items).
