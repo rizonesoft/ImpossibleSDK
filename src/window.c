@@ -331,7 +331,10 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
         send(window, handle, (im_event){.kind = IM_THEME_CHANGED});
         InvalidateRect(handle, NULL, FALSE);
         return 0;
-    case WM_DESTROY: PostQuitMessage(window->failed ? 1 : 0); return 0;
+    case WM_DESTROY:
+        if (window->state) window->state->pending_high_surrogate = 0u;
+        PostQuitMessage(window->failed ? 1 : 0);
+        return 0;
     case WM_NCDESTROY:
         if (window->state) window->state->native = NULL;
         SetWindowLongPtrW(handle, GWLP_USERDATA, 0);

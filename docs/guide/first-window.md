@@ -27,7 +27,7 @@ int im_main(void) {
 
 ## How does it answer the pointer?
 
-Add an `event` function. Return `true` and the window is painted again. This is the one of the window sample, which keeps the pointer's place in its own structure:
+Add an `event` function. Return `true` to mark the event handled (repainting the window unless explicit dirty rectangles were queued, and suppressing default Windows handling for `WM_SYSKEYDOWN`/`WM_SYSKEYUP`). This is the one of the window sample, which keeps the pointer's place in its own structure:
 
 ```c from=samples/window/main.c
 static bool event(im_window *window, const im_event *event) {

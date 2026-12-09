@@ -1,5 +1,6 @@
 /* Impossible UI: shared node-to-device transform mapping and pointer hit-testing. Portable. */
 #include "input.h"
+#include "path.h"
 #include "resources.h"
 
 static bool apply_origin_transform(const im_node *node, const im_transform *tr,
@@ -426,7 +427,8 @@ static bool is_pointer_event(im_input_event_kind kind) {
 
 /* Bubble event from start_node up to root with unbounded depth, per-target local coordinates,
    and observer-tracked invalidation so a handler that destroys or detaches any node during
-   dispatch never causes a use-after-free. */
+   dispatch never causes a use-after-free. If depth > 128 and heap allocation fails, falls back
+   to a zero-allocation observer-guarded parent walk so bubbling is never truncated. */
 static bool bubble_event(im_input_router *r, im_node *start_node, const im_input_event *ev,
                          im_fixed lx, im_fixed ly) {
     if (!r || !r->handler || !start_node) return false;
@@ -436,20 +438,69 @@ static bool bubble_event(im_input_router *r, im_node *start_node, const im_input
     im_node *stack_chain[128];
     im_node **chain = stack_chain;
     size_t heap_bytes = 0;
+    bool use_streaming = false;
     if (depth > 128u) {
-        if (!r->tree || !r->tree->alloc.alloc) {
-            depth = 128u;
-        } else {
+        if (r->tree && r->tree->alloc.alloc) {
             heap_bytes = (size_t)depth * sizeof(im_node *);
             im_node **buf = (im_node **)r->tree->alloc.alloc(r->tree->alloc.ctx, heap_bytes);
             if (buf) {
                 chain = buf;
             } else {
-                depth = 128u;
                 heap_bytes = 0;
+                use_streaming = true;
             }
+        } else {
+            use_streaming = true;
         }
     }
+
+    im_routed_event rev;
+    rev.input = *ev;
+    rev.original_target = start_node;
+    rev.current_target = NULL;
+    rev.local_x = lx;
+    rev.local_y = ly;
+    rev.handled = false;
+
+    bool handled = false;
+    bool ptr_ev = is_pointer_event(ev->kind);
+
+    if (use_streaming) {
+        im_node *pair[2] = { start_node, start_node->parent };
+        im_input_dispatch_frame frame;
+        frame.original_target = start_node;
+        frame.chain = pair;
+        frame.depth = 2u;
+        frame.prev = r->active_dispatch;
+        r->active_dispatch = &frame;
+        uint32_t step = 0;
+        while (pair[0]) {
+            im_node *target = pair[0];
+            if (!input_node_attached(r->tree, target)) break;
+            pair[1] = target->parent;
+            rev.original_target = frame.original_target;
+            rev.current_target = target;
+            if (ptr_ev && step > 0u) {
+                im_fixed clx = 0, cly = 0;
+                if (im_input_to_local(target, r->scale, ev->dev_x, ev->dev_y, &clx, &cly)) {
+                    rev.local_x = clx;
+                    rev.local_y = cly;
+                } else {
+                    rev.local_x = 0;
+                    rev.local_y = 0;
+                }
+            }
+            if (r->handler(&rev, r->handler_ctx) || rev.handled) {
+                handled = true;
+                break;
+            }
+            pair[0] = pair[1];
+            step++;
+        }
+        r->active_dispatch = frame.prev;
+        return handled;
+    }
+
     uint32_t idx = 0;
     for (im_node *cur = start_node; cur != NULL && idx < depth; cur = cur->parent) {
         chain[idx++] = cur;
@@ -462,16 +513,6 @@ static bool bubble_event(im_input_router *r, im_node *start_node, const im_input
     frame.prev = r->active_dispatch;
     r->active_dispatch = &frame;
 
-    im_routed_event rev;
-    rev.input = *ev;
-    rev.original_target = start_node;
-    rev.current_target = NULL;
-    rev.local_x = lx;
-    rev.local_y = ly;
-    rev.handled = false;
-
-    bool handled = false;
-    bool ptr_ev = is_pointer_event(ev->kind);
     for (uint32_t i = 0; i < frame.depth; i++) {
         im_node *target = frame.chain[i];
         if (!target) continue;
@@ -574,8 +615,6 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         if (hit && !im_node_is_effectively_enabled(hit)) hit = NULL;
         im_node *owner = resolve_actionable_owner(hit);
         if (owner && !im_node_is_effectively_enabled(owner)) owner = NULL;
-        res.original_target = hit;
-        res.target = owner;
         if (!hit || !owner) return res;
 
         /* Exit access-key mode on pointer interaction. */
@@ -583,14 +622,31 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
             im_focus_set_access_key_mode(r->focus, false);
         }
 
-        if (bubble_event(r, hit, ev, lx, ly)) {
+        /* Track both owner and hit across bubbling so destroying either never leaves a dangling pointer. */
+        im_node *slots[2] = { owner, hit };
+        im_input_dispatch_frame guard;
+        guard.original_target = hit;
+        guard.chain = slots;
+        guard.depth = 2u;
+        guard.prev = r->active_dispatch;
+        r->active_dispatch = &guard;
+        bool consumed = bubble_event(r, hit, ev, lx, ly);
+        r->active_dispatch = guard.prev;
+
+        im_node *live_owner = slots[0];
+        im_node *live_hit = slots[1];
+        res.target = live_owner;
+        res.original_target = live_hit;
+
+        if (consumed) {
             res.handled = true;
             res.outcome = IM_INPUT_OUTCOME_PRESS;
             res.needs_repaint = true;
             return res;
         }
-        /* Re-verify owner survived handler execution. */
-        if (!input_node_attached(r->tree, owner) || !im_node_is_effectively_enabled(owner)) {
+        /* Re-verify owner survived handler execution and remains hit-test visible. */
+        if (!live_owner || !input_node_attached(r->tree, live_owner) ||
+            !im_node_is_effectively_hit_test_visible(live_owner)) {
             return res;
         }
 
@@ -599,12 +655,12 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
             c->active = true;
             c->device = ev->device;
             c->pointer_id = ev->pointer_id;
-            c->captured = owner;
-            c->original_target = hit;
+            c->captured = live_owner;
+            c->original_target = live_hit ? live_hit : live_owner;
             c->pointer_over = true;
         }
         if (r->focus) {
-            im_node *foc = find_focusable_ancestor(owner);
+            im_node *foc = find_focusable_ancestor(live_owner);
             if (foc) im_focus_set(r->focus, foc, IM_FOCUS_POINTER);
         }
         res.outcome = IM_INPUT_OUTCOME_PRESS;
@@ -694,6 +750,14 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
     }
 
     case IM_INPUT_KEY_DOWN: {
+        /* Physical Alt chord bookkeeping runs before bubbling so even a handler-consumed Alt+<key>
+           chord prevents the subsequent Alt release from toggling access-key mode. */
+        if (ev->key == IM_VK_MENU) {
+            r->alt_chord_consumed = false;
+        } else if (ev->mods & IM_INPUT_MOD_ALT) {
+            r->alt_chord_consumed = true;
+        }
+
         im_node *target = (r->focus && r->focus->focused) ? r->focus->focused : r->tree->root;
         res.original_target = target;
         res.target = target;
@@ -714,16 +778,12 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
             return res;
         }
 
-        /* Alt key press alone starts a standalone Alt sequence; any non-Alt key pressed while Alt
-           is held marks the chord consumed so releasing Alt afterwards does not toggle access-key mode. */
         if (ev->key == IM_VK_MENU) {
-            r->alt_chord_consumed = false;
             return res;
         }
 
         /* Alt+<alphanumeric> direct access-key activation (never consumes Alt+F4 or plain typing). */
         if ((ev->mods & IM_INPUT_MOD_ALT) && !(ev->mods & IM_INPUT_MOD_CTRL)) {
-            r->alt_chord_consumed = true;
             if ((ev->key >= 'A' && ev->key <= 'Z') || (ev->key >= '0' && ev->key <= '9')) {
                 char key_str[2] = { (char)ev->key, '\0' };
                 im_node *act = im_focus_activate_access_key(r->focus, key_str);
@@ -737,9 +797,6 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
             }
             /* Unhandled Alt shortcuts (e.g. Alt+F4) stay unhandled so Windows DefWindowProcW handles them. */
             return res;
-        }
-        if (ev->mods & IM_INPUT_MOD_ALT) {
-            r->alt_chord_consumed = true;
         }
 
         /* Tab / Shift+Tab focus traversal. */
@@ -842,13 +899,62 @@ static im_fixed scale_fx(im_fixed v, im_fixed scale) {
     return (im_fixed)p;
 }
 
+static bool node_chain_has_transform(const im_node *node) {
+    for (const im_node *cur = node; cur != NULL; cur = cur->parent) {
+        if (cur->has_render_transform || cur->has_transition_transform || cur->has_viewbox_transform) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void append_rounded_rect_segs(im_path_seg *segs, uint32_t *n, im_rect r, im_radii rad) {
+    im_fixed w = r.right - r.left;
+    im_fixed h = r.bottom - r.top;
+    if (w <= 0 || h <= 0) return;
+    im_fixed max_r = (w < h ? w : h) / 2;
+    im_fixed rtl = rad.top_left > max_r ? max_r : (rad.top_left < 0 ? 0 : rad.top_left);
+    im_fixed rtr = rad.top_right > max_r ? max_r : (rad.top_right < 0 ? 0 : rad.top_right);
+    im_fixed rbr = rad.bottom_right > max_r ? max_r : (rad.bottom_right < 0 ? 0 : rad.bottom_right);
+    im_fixed rbl = rad.bottom_left > max_r ? max_r : (rad.bottom_left < 0 ? 0 : rad.bottom_left);
+    /* Kappa = 0.55228475 in 16.16 = 36195 for circular-arc cubic Bezier approximation. */
+    const int64_t kappa = 36195;
+
+    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_MOVE, .x1 = r.left + rtl, .y1 = r.top };
+    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_LINE, .x1 = r.right - rtr, .y1 = r.top };
+    if (rtr > 0) {
+        im_fixed k = (im_fixed)(((int64_t)rtr * kappa) >> 16);
+        segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CUBIC, .x1 = r.right - rtr + k, .y1 = r.top,
+                                      .x2 = r.right, .y2 = r.top + rtr - k, .x3 = r.right, .y3 = r.top + rtr };
+    }
+    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_LINE, .x1 = r.right, .y1 = r.bottom - rbr };
+    if (rbr > 0) {
+        im_fixed k = (im_fixed)(((int64_t)rbr * kappa) >> 16);
+        segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CUBIC, .x1 = r.right, .y1 = r.bottom - rbr + k,
+                                      .x2 = r.right - rbr + k, .y2 = r.bottom, .x3 = r.right - rbr, .y3 = r.bottom };
+    }
+    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_LINE, .x1 = r.left + rbl, .y1 = r.bottom };
+    if (rbl > 0) {
+        im_fixed k = (im_fixed)(((int64_t)rbl * kappa) >> 16);
+        segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CUBIC, .x1 = r.left + rbl - k, .y1 = r.bottom,
+                                      .x2 = r.left, .y2 = r.bottom - rbl + k, .x3 = r.left, .y3 = r.bottom - rbl };
+    }
+    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_LINE, .x1 = r.left, .y1 = r.top + rtl };
+    if (rtl > 0) {
+        im_fixed k = (im_fixed)(((int64_t)rtl * kappa) >> 16);
+        segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CUBIC, .x1 = r.left, .y1 = r.top + rtl - k,
+                                      .x2 = r.left + rtl - k, .y2 = r.top, .x3 = r.left + rtl, .y3 = r.top };
+    }
+    segs[(*n)++] = (im_path_seg){ .cmd = IM_PATH_CLOSE };
+}
+
 static void draw_focus_ring_rect(im_surface *local, const im_node *node, const im_palette *wp,
-                                 im_rect rect_px, im_radii radii_l, im_thickness thick_l,
-                                 im_fixed scale, enum im_brush_id brush) {
-    im_fixed tl = scale_fx(thick_l.left, scale);
-    im_fixed tt = scale_fx(thick_l.top, scale);
-    im_fixed tr = scale_fx(thick_l.right, scale);
-    im_fixed tb = scale_fx(thick_l.bottom, scale);
+                                 im_rect rect_draw, im_radii radii_l, im_thickness thick_l,
+                                 im_fixed coord_scale, enum im_brush_id brush) {
+    im_fixed tl = scale_fx(thick_l.left, coord_scale);
+    im_fixed tt = scale_fx(thick_l.top, coord_scale);
+    im_fixed tr = scale_fx(thick_l.right, coord_scale);
+    im_fixed tb = scale_fx(thick_l.bottom, coord_scale);
     if (tl <= 0 && tt <= 0 && tr <= 0 && tb <= 0) return;
 
     uint32_t ov = 0u;
@@ -857,44 +963,73 @@ static void draw_focus_ring_rect(im_surface *local, const im_node *node, const i
     if (tl == tt && tl == tr && tl == tb) {
         im_fixed half = tl / 2;
         im_radii r_mid = {
-            radii_l.top_left > 0 ? (scale_fx(radii_l.top_left, scale) > half ? scale_fx(radii_l.top_left, scale) - half : 0) : 0,
-            radii_l.top_right > 0 ? (scale_fx(radii_l.top_right, scale) > half ? scale_fx(radii_l.top_right, scale) - half : 0) : 0,
-            radii_l.bottom_right > 0 ? (scale_fx(radii_l.bottom_right, scale) > half ? scale_fx(radii_l.bottom_right, scale) - half : 0) : 0,
-            radii_l.bottom_left > 0 ? (scale_fx(radii_l.bottom_left, scale) > half ? scale_fx(radii_l.bottom_left, scale) - half : 0) : 0
+            radii_l.top_left > 0 ? (scale_fx(radii_l.top_left, coord_scale) > half ? scale_fx(radii_l.top_left, coord_scale) - half : 0) : 0,
+            radii_l.top_right > 0 ? (scale_fx(radii_l.top_right, coord_scale) > half ? scale_fx(radii_l.top_right, coord_scale) - half : 0) : 0,
+            radii_l.bottom_right > 0 ? (scale_fx(radii_l.bottom_right, coord_scale) > half ? scale_fx(radii_l.bottom_right, coord_scale) - half : 0) : 0,
+            radii_l.bottom_left > 0 ? (scale_fx(radii_l.bottom_left, coord_scale) > half ? scale_fx(radii_l.bottom_left, coord_scale) - half : 0) : 0
         };
-        if (has_ov) im_stroke_argb(local, rect_px, r_mid, tl, ov);
-        else im_stroke(local, rect_px, r_mid, tl, brush);
+        if (has_ov) im_stroke_argb(local, rect_draw, r_mid, tl, ov);
+        else im_stroke(local, rect_draw, r_mid, tl, brush);
         return;
     }
 
-    /* Non-uniform per-edge thickness (e.g. right-only stroke): draw each positive edge strip. */
+    /* Non-uniform per-edge thickness: build an even-odd outer-minus-inner rounded-rect path
+       so rounded corners are preserved on asymmetric thicknesses and under transforms. */
+    im_radii r_out = {
+        scale_fx(radii_l.top_left, coord_scale),
+        scale_fx(radii_l.top_right, coord_scale),
+        scale_fx(radii_l.bottom_right, coord_scale),
+        scale_fx(radii_l.bottom_left, coord_scale)
+    };
+    im_rect inner = {
+        rect_draw.left + (tl > 0 ? tl : 0),
+        rect_draw.top + (tt > 0 ? tt : 0),
+        rect_draw.right - (tr > 0 ? tr : 0),
+        rect_draw.bottom - (tb > 0 ? tb : 0)
+    };
+    im_radii r_in = {
+        adjust_focus_corner(r_out.top_left, tt > 0 ? tt : 0, tl > 0 ? tl : 0),
+        adjust_focus_corner(r_out.top_right, tt > 0 ? tt : 0, tr > 0 ? tr : 0),
+        adjust_focus_corner(r_out.bottom_right, tb > 0 ? tb : 0, tr > 0 ? tr : 0),
+        adjust_focus_corner(r_out.bottom_left, tb > 0 ? tb : 0, tl > 0 ? tl : 0)
+    };
+
+    im_path_seg segs[24];
+    uint32_t seg_count = 0;
+    append_rounded_rect_segs(segs, &seg_count, rect_draw, r_out);
+    if (inner.right > inner.left && inner.bottom > inner.top) {
+        append_rounded_rect_segs(segs, &seg_count, inner, r_in);
+    }
+    im_path_data pdata = { segs, seg_count, IM_FILL_EVEN_ODD };
+    uint32_t color = has_ov ? ov : im_brush_over(&local->palette, brush, 0, IM_ONE, local->scale);
+    if (node->owner_tree && node->owner_tree->alloc.alloc) {
+        if (im_path_fill_argb(local, node->owner_tree->alloc, &pdata, color)) return;
+    }
+
+    /* Fallback if no allocator is attached to node: axis-aligned strips. */
     im_radii zero_r = { 0, 0, 0, 0 };
     if (tt > 0) {
-        im_rect strip = { rect_px.left, rect_px.top, rect_px.right, rect_px.top + tt };
-        if (strip.bottom > rect_px.bottom) strip.bottom = rect_px.bottom;
-        if (has_ov) im_fill_argb(local, strip, zero_r, ov);
-        else im_fill(local, strip, zero_r, brush);
+        im_rect strip = { rect_draw.left, rect_draw.top, rect_draw.right, rect_draw.top + tt };
+        if (strip.bottom > rect_draw.bottom) strip.bottom = rect_draw.bottom;
+        im_fill_argb(local, strip, zero_r, color);
     }
     if (tb > 0) {
-        im_rect strip = { rect_px.left, rect_px.bottom - tb, rect_px.right, rect_px.bottom };
-        if (strip.top < rect_px.top) strip.top = rect_px.top;
-        if (has_ov) im_fill_argb(local, strip, zero_r, ov);
-        else im_fill(local, strip, zero_r, brush);
+        im_rect strip = { rect_draw.left, rect_draw.bottom - tb, rect_draw.right, rect_draw.bottom };
+        if (strip.top < rect_draw.top) strip.top = rect_draw.top;
+        im_fill_argb(local, strip, zero_r, color);
     }
-    im_fixed mid_top = rect_px.top + (tt > 0 ? tt : 0);
-    im_fixed mid_bot = rect_px.bottom - (tb > 0 ? tb : 0);
+    im_fixed mid_top = rect_draw.top + (tt > 0 ? tt : 0);
+    im_fixed mid_bot = rect_draw.bottom - (tb > 0 ? tb : 0);
     if (mid_bot > mid_top) {
         if (tl > 0) {
-            im_rect strip = { rect_px.left, mid_top, rect_px.left + tl, mid_bot };
-            if (strip.right > rect_px.right) strip.right = rect_px.right;
-            if (has_ov) im_fill_argb(local, strip, zero_r, ov);
-            else im_fill(local, strip, zero_r, brush);
+            im_rect strip = { rect_draw.left, mid_top, rect_draw.left + tl, mid_bot };
+            if (strip.right > rect_draw.right) strip.right = rect_draw.right;
+            im_fill_argb(local, strip, zero_r, color);
         }
         if (tr > 0) {
-            im_rect strip = { rect_px.right - tr, mid_top, rect_px.right, mid_bot };
-            if (strip.left < rect_px.left) strip.left = rect_px.left;
-            if (has_ov) im_fill_argb(local, strip, zero_r, ov);
-            else im_fill(local, strip, zero_r, brush);
+            im_rect strip = { rect_draw.right - tr, mid_top, rect_draw.right, mid_bot };
+            if (strip.left < rect_draw.left) strip.left = rect_draw.left;
+            im_fill_argb(local, strip, zero_r, color);
         }
     }
 }
@@ -905,22 +1040,41 @@ bool im_input_draw_focus_visual(im_surface *surface, const im_node *node) {
     if (!node->use_system_focus_visuals) return false;
     if (!im_node_is_effectively_visible(node)) return false;
 
-    im_rect outer_logical;
-    if (!im_node_focus_visual_bounds(node, &outer_logical)) return false;
-
     const im_palette *wp = &surface->palette;
     im_surface local = *surface;
     local.palette = im_resources_effective_palette(node, wp);
 
     im_fixed scale = local.scale > 0 ? local.scale : IM_ONE;
-    im_rect outer_px = {
-        scale_fx(outer_logical.left, scale),
-        scale_fx(outer_logical.top, scale),
-        scale_fx(outer_logical.right, scale),
-        scale_fx(outer_logical.bottom, scale)
-    };
-
     im_thickness m = node->focus_visual_margin;
+    im_transform dev_tr;
+    im_rect outer_draw;
+    im_fixed coord_scale = scale;
+
+    if (node_chain_has_transform(node) && im_node_device_transform(node, scale, &dev_tr)) {
+        /* Draw in node-local logical space through dev_tr so rotation, scaling, and translation
+           transform both the focus ring geometry and its stroke width identically to the control. */
+        int64_t w = (int64_t)node->absolute_rect.right - (int64_t)node->absolute_rect.left;
+        int64_t h = (int64_t)node->absolute_rect.bottom - (int64_t)node->absolute_rect.top;
+        if (w <= 0 || h <= 0) return false;
+        int64_t ll = (int64_t)m.left;
+        int64_t lt = (int64_t)m.top;
+        int64_t lr = w - (int64_t)m.right;
+        int64_t lb = h - (int64_t)m.bottom;
+        if (lr <= ll || lb <= lt) return false;
+        outer_draw = (im_rect){ (im_fixed)ll, (im_fixed)lt, (im_fixed)lr, (im_fixed)lb };
+        local.transform = &dev_tr;
+        coord_scale = IM_ONE;
+    } else {
+        im_rect outer_logical;
+        if (!im_node_focus_visual_bounds(node, &outer_logical)) return false;
+        outer_draw = (im_rect){
+            scale_fx(outer_logical.left, scale),
+            scale_fx(outer_logical.top, scale),
+            scale_fx(outer_logical.right, scale),
+            scale_fx(outer_logical.bottom, scale)
+        };
+    }
+
     im_radii r_ctrl = node->corner_radius;
     if (!node->has_corner_radius && node->kind == IM_ELEM_BUTTON) {
         im_fixed cval[4];
@@ -948,29 +1102,29 @@ bool im_input_draw_focus_visual(im_surface *surface, const im_node *node) {
 
     bool drew = false;
     if (has_pri) {
-        draw_focus_ring_rect(&local, node, wp, outer_px, r_outer_l, pri, scale, pri_brush);
+        draw_focus_ring_rect(&local, node, wp, outer_draw, r_outer_l, pri, coord_scale, pri_brush);
         drew = true;
     }
 
     if (has_sec) {
-        im_fixed pri_l_px = scale_fx(pri.left, scale);
-        im_fixed pri_t_px = scale_fx(pri.top, scale);
-        im_fixed pri_r_px = scale_fx(pri.right, scale);
-        im_fixed pri_b_px = scale_fx(pri.bottom, scale);
-        im_rect inner_px = {
-            outer_px.left + pri_l_px,
-            outer_px.top + pri_t_px,
-            outer_px.right - pri_r_px,
-            outer_px.bottom - pri_b_px
+        im_fixed pri_l = scale_fx(pri.left, coord_scale);
+        im_fixed pri_t = scale_fx(pri.top, coord_scale);
+        im_fixed pri_r = scale_fx(pri.right, coord_scale);
+        im_fixed pri_b = scale_fx(pri.bottom, coord_scale);
+        im_rect inner_draw = {
+            outer_draw.left + pri_l,
+            outer_draw.top + pri_t,
+            outer_draw.right - pri_r,
+            outer_draw.bottom - pri_b
         };
-        if (inner_px.right > inner_px.left && inner_px.bottom > inner_px.top) {
+        if (inner_draw.right > inner_draw.left && inner_draw.bottom > inner_draw.top) {
             im_radii r_inner_l = {
                 adjust_focus_corner(r_outer_l.top_left, pri.top, pri.left),
                 adjust_focus_corner(r_outer_l.top_right, pri.top, pri.right),
                 adjust_focus_corner(r_outer_l.bottom_right, pri.bottom, pri.right),
                 adjust_focus_corner(r_outer_l.bottom_left, pri.bottom, pri.left)
             };
-            draw_focus_ring_rect(&local, node, wp, inner_px, r_inner_l, sec, scale, sec_brush);
+            draw_focus_ring_rect(&local, node, wp, inner_draw, r_inner_l, sec, coord_scale, sec_brush);
             drew = true;
         }
     }

@@ -2142,41 +2142,42 @@ class LiveReference(unittest.TestCase):
                 )
                 return [ln.strip() for ln in sr.stdout.splitlines() if ln.strip()]
 
-            # 2a. Main scene (TabIndex, tie-break, disabled, collapsed, Once): compare WinUI GotFocus directly to SDK.
+            def exact_target_name(desc: str) -> str:
+                # reference/Script.cs formats DescribeElement as "Type:Name" (or "Type" if unnamed).
+                return desc.split(":", 1)[1] if ":" in desc else desc
+
+            # 2a. Main scene (TabIndex, tie-break, disabled, collapsed, Once): exact target-name match per step.
             sdk_main = sdk_tab_seq("main")
             winui_main = [
-                ev["Target"]
+                exact_target_name(ev["Target"])
                 for ev in by_id["focus-tab-main"]["script_log"]["Events"]
                 if ev.get("Event") == "GotFocus"
             ]
-            self.assertGreaterEqual(len(winui_main), len(sdk_main), f"WinUI GotFocus trace too short: {winui_main}")
-            for exp_name, actual in zip(sdk_main, winui_main[:len(sdk_main)]):
-                self.assertIn(exp_name, actual, f"WinUI vs SDK Tab mismatch: sdk={sdk_main} winui={winui_main}")
+            self.assertEqual(winui_main, sdk_main, f"WinUI vs SDK Tab mismatch: sdk={sdk_main} winui={winui_main}")
 
             # 2b. Cycle scene: first Tab enters C1, subsequent 3 Tabs cycle C2 -> C1 -> C2 matching SDK (never OUT).
             sdk_cycle = sdk_tab_seq("cycle")
             winui_cycle = [
-                ev["Target"]
+                exact_target_name(ev["Target"])
                 for ev in by_id["focus-tab-cycle"]["script_log"]["Events"]
                 if ev.get("Event") == "GotFocus"
             ]
-            self.assertGreaterEqual(len(winui_cycle), 1 + len(sdk_cycle), f"WinUI Cycle trace too short: {winui_cycle}")
-            for exp_name, actual in zip(sdk_cycle, winui_cycle[1:1 + len(sdk_cycle)]):
-                self.assertIn(exp_name, actual, f"WinUI vs SDK Cycle mismatch: sdk={sdk_cycle} winui={winui_cycle}")
-            self.assertTrue(all("OUT" not in t for t in winui_cycle), f"Cycle container escaped to OUT: {winui_cycle}")
+            self.assertEqual(winui_cycle, ["C1", *sdk_cycle], f"WinUI vs SDK Cycle mismatch: sdk={sdk_cycle} winui={winui_cycle}")
+            self.assertNotIn("OUT", winui_cycle, f"Cycle container escaped to OUT: {winui_cycle}")
 
             # 2c. Empty/disabled-only scope: neither WinUI nor SDK focuses any control.
             sdk_empty = sdk_tab_seq("empty")
             self.assertEqual(sdk_empty, ["NONE"])
             winui_empty = [
-                ev["Target"]
+                exact_target_name(ev["Target"])
                 for ev in by_id["focus-tab-empty"]["script_log"]["Events"]
                 if ev.get("Event") == "GotFocus"
             ]
             self.assertEqual(winui_empty, [], f"Empty/disabled scope unexpectedly focused: {winui_empty}")
 
             # Verify keyboard focus visual (Dark and Light):
-            # (a) WinUI focused frame differs from unfocused frame outside button bounds (proving rings were captured),
+            # (a) WinUI focused frame differs from unfocused frame on at least 2 distinct rows above the button
+            #     (proving both outer primary ring and inner secondary ring were captured),
             # (b) SDK rendered frame matches WinUI on straight edges (within <= 4) and corners (within <= 48).
             frame_bytes = 160 * 64 * 4
             for theme in ("dark", "light"):
@@ -2184,13 +2185,16 @@ class LiveReference(unittest.TestCase):
                 kbd_buf = (out_dir / f"focus-btn-{theme}-kbd.bgra").read_bytes()
                 self.assertEqual(len(rest_buf), frame_bytes)
                 self.assertEqual(len(kbd_buf), frame_bytes)
-                ring_diffs = 0
+                changed_rows = 0
                 for y in range(12, 16):
+                    row_diffs = 0
                     for x in range(40, 120):
                         off = (y * 160 + x) * 4
                         if max(abs(kbd_buf[off + c] - rest_buf[off + c]) for c in range(3)) > 16:
-                            ring_diffs += 1
-                self.assertGreater(ring_diffs, 60, f"{theme}: WinUI capture missing focus ring above button")
+                            row_diffs += 1
+                    if row_diffs >= 60:
+                        changed_rows += 1
+                self.assertGreaterEqual(changed_rows, 2, f"{theme}: WinUI capture missing both focus ring rows above button (changed_rows={changed_rows})")
 
                 sdk_path = Path(build_tmp) / f"sdk_focus_{theme}.bgra"
                 subprocess.run(

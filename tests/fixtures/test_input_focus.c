@@ -8,6 +8,7 @@
 #include "focus.h"
 #include "input.h"
 #include "layout.h"
+#include "resources.h"
 #include "tree.h"
 #include <windows.h>
 
@@ -854,17 +855,43 @@ static void test_round1_regressions(void) {
     for (int i = 0; i < 160 * 64; i++) if (g_fb_full[i] != g_fb_dirty[i]) { match_off = false; break; }
     check(match_off, "R1-10b: dirty-rect redraw after disabling system focus visuals erases outer ring byte-for-byte");
 
-    /* Right-only primary thickness draws on right edge instead of disappearing (#11). */
+    /* Right-only primary thickness draws on right edge instead of disappearing (#11) and preserves rounded corners (R2-5). */
     im_node_clear_render_transform(fbtn);
     im_node_set_use_system_focus_visuals(fbtn, true);
     im_node_set_focus_visual_thickness(fbtn, (im_thickness){ 0, 0, 2 * IM_ONE, 0 }, (im_thickness){ 0, 0, 0, 0 });
     paint_focus_scene(g_fb_full, fbtn, false, IM_ONE, NULL);
     /* Right edge of focus visual is at x = 120 + 3 = 123, so x=121,122 at y=32 should be white primary stroke. */
     check(g_fb_full[32 * 160 + 122] == 0x00FFFFFFu, "R1-11: right-only primary focus visual thickness renders on right edge");
+    /* Rounded top-right corner of outer box at (122, 13) stays background because outer radius is nonzero! */
+    check((g_fb_full[13 * 160 + 122] & 0x00FFFFFFu) == 0x00202020u,
+          "R2-5: rounded button with right-only focus thickness preserves rounded outer corner");
+
+    /* Visual-state collapse (im_node_set_state_visibility) clears focus and queues old ring damage (R2-2). */
+    im_node_set_focus_visual_thickness(fbtn, (im_thickness){ 2 * IM_ONE, 2 * IM_ONE, 2 * IM_ONE, 2 * IM_ONE },
+                                       (im_thickness){ IM_ONE, IM_ONE, IM_ONE, IM_ONE });
+    im_focus_set(&ffm, fbtn, IM_FOCUS_KEYBOARD);
+    im_node_set_state_visibility(fbtn, true, IM_VIS_COLLAPSED);
+    check(im_focus_current(&ffm) == NULL, "R2-2: visual-state collapse clears focus via tree observer");
+    im_node_set_state_visibility(fbtn, false, IM_VIS_VISIBLE);
+
+    /* Greek localized access key 'Σ' (U+03A3) matches typed 'σ' (U+03C3) (R2-7). */
+    im_node_set_access_key(fbtn, "\xCE\xA3");
+    im_focus_set_access_key_mode(&ffm, true);
+    check(im_focus_feed_access_key(&ffm, 0x03C3u) == fbtn, "R2-7: Greek 'Σ' access key matches typed 'σ'");
+
+    /* Contrast theme + 150%/200%/300% scale focus visual smoke checks (R2-8). */
+    im_focus_set(&ffm, fbtn, IM_FOCUS_KEYBOARD);
+    im_fixed scales[3] = { IM_ONE + IM_ONE / 2, 2 * IM_ONE, 3 * IM_ONE };
+    for (int si = 0; si < 3; si++) {
+        for (int i = 0; i < 160 * 64; i++) g_fb_full[i] = 0x00000000u;
+        im_surface sc_surf = { g_fb_full, 160, 64, 160, { 0 }, scales[si], NULL, NULL };
+        im_palette_init_contrast(&sc_surf.palette, IM_CONTRAST_AQUATIC, 0xFF0078D4u);
+        check(im_input_draw_focus_visual(&sc_surf, fbtn), "R2-8: Contrast focus visual draws at 150-300% scale");
+    }
 
     im_focus_destroy(&ffm);
     im_tree_destroy(&ft);
-    check(ac.live == 0, "R1: zero leaks across all Round 1 regressions");
+    check(ac.live == 0, "R1: zero leaks across all Round 1+2 regressions");
 }
 
 int im_main(void) {

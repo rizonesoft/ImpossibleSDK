@@ -423,7 +423,7 @@ typedef struct im_node {
     uint8_t xy_focus_navigation;  /* im_xy_focus_nav: 0=Auto, 1=Disabled, 2=Enabled */
     uint8_t focus_state;          /* im_focus_state: 0=Unfocused, 1=Pointer, 2=Programmatic, 3=Keyboard */
     bool use_system_focus_visuals;
-    char access_key[8];
+    char access_key[28];
     bool has_corner_radius;
     im_radii corner_radius;
     im_thickness focus_visual_margin;

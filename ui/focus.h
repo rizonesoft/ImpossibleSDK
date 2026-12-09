@@ -28,9 +28,9 @@ typedef struct im_focus_manager {
     bool has_xy_history;
     im_rect xy_history_rect;
     im_focus_dir xy_last_dir;
-    /* Access-key Alt mode buffer (up to 7 ASCII/UTF-8 bytes, matching AccessKey.cpp). */
+    /* Access-key Alt mode buffer (up to 6 UTF-8 codepoints, matching AccessKey.cpp). */
     bool access_key_mode;
-    char access_key_buf[8];
+    char access_key_buf[28];
     uint32_t access_key_len;
     /* Optional change callback fired after focus moves (old_node -> new_node). */
     void (*on_focus_changed)(im_node *old_node, im_node *new_node, im_focus_state new_state, IM_CONTEXT void *ctx);

@@ -15,6 +15,27 @@ static void print_str(const char *s) {
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), s, (DWORD)n, &written, NULL);
 }
 
+static void print_i64(int64_t v) {
+    char buf[32];
+    int n = 0;
+    uint64_t u;
+    if (v < 0) {
+        print_str("-");
+        u = (uint64_t)(-(v + 1)) + 1u;
+    } else {
+        u = (uint64_t)v;
+    }
+    if (u == 0) buf[n++] = '0';
+    while (u > 0) {
+        buf[n++] = (char)('0' + (u % 10u));
+        u /= 10u;
+    }
+    DWORD written = 0;
+    for (int i = n - 1; i >= 0; --i) {
+        WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), &buf[i], 1, &written, NULL);
+    }
+}
+
 typedef struct win_test_ctx {
     im_tree tree;
     im_focus_manager fm;
@@ -31,6 +52,7 @@ typedef struct win_test_ctx {
     int access_hits;
     bool f10_seen_no_alt;
     bool alt_s_seen_with_alt;
+    bool alt_up_seen_no_alt;
     bool touch_cancel_zero_xy;
     bool neg_coord_ok;
 } win_test_ctx;
@@ -64,6 +86,9 @@ static bool on_event(im_window *window, const im_event *wev) {
     if (wev->kind == IM_KEY_DOWN && wev->key == 'S' && (wev->mods & IM_MOD_ALT) != 0u) {
         c->alt_s_seen_with_alt = true;
     }
+    if (wev->kind == IM_KEY_UP && wev->key == VK_MENU && (wev->mods & IM_MOD_ALT) == 0u) {
+        c->alt_up_seen_no_alt = true;
+    }
     if (wev->kind == IM_DPI_CHANGED) {
         c->dpi_events++;
         c->last_dpi = wev->dpi;
@@ -88,6 +113,9 @@ static void on_paint(im_window *window, im_canvas *canvas) {
     c->posted = true;
     HWND hwnd = window->state->native;
 
+    WNDPROC proc = (WNDPROC)GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
+    if (!proc) { PostMessageW(hwnd, WM_CLOSE, 0, 0); return; }
+
     /* Compute screen coordinates of client (50, 35) for WM_MOUSEWHEEL / WM_POINTER* */
     RECT wr = { 0, 0, 0, 0 };
     GetWindowRect(hwnd, &wr);
@@ -97,46 +125,46 @@ static void on_paint(im_window *window, im_canvas *canvas) {
     int screen_y = wr.top - origin.y + 35;
 
     /* 1. Normal inside mouse click (proves voluntary ReleaseCapture does NOT cancel its own click!) */
-    PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(50, 35));
-    PostMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(50, 35));
+    proc(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(50, 35));
+    proc(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(50, 35));
 
     /* 2. Stolen capture + negative drag coordinates (defined fixed-point conversion) */
-    PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(50, 35));
-    PostMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM((WORD)(SHORT)-10, (WORD)(SHORT)-5));
-    PostMessageW(hwnd, WM_CAPTURECHANGED, 0, 0);
-    PostMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(50, 35));
+    proc(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(50, 35));
+    proc(hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM((WORD)(SHORT)-10, (WORD)(SHORT)-5));
+    proc(hwnd, WM_CAPTURECHANGED, 0, 0);
+    proc(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(50, 35));
 
     /* 3. Vertical & horizontal wheel specifically targeting btn at (50, 35) */
-    PostMessageW(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 120), MAKELPARAM(screen_x, screen_y));
-    PostMessageW(hwnd, WM_MOUSEHWHEEL, MAKEWPARAM(0, (WORD)(SHORT)-120), MAKELPARAM(screen_x, screen_y));
+    proc(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, 120), MAKELPARAM(screen_x, screen_y));
+    proc(hwnd, WM_MOUSEHWHEEL, MAKEWPARAM(0, (WORD)(SHORT)-120), MAKELPARAM(screen_x, screen_y));
 
     /* 4. Touch tap via WM_POINTERDOWN / WM_POINTERUP (pointer_id=7) -> 1 click, plus WM_POINTERCAPTURECHANGED (pointer_id=9) */
-    PostMessageW(hwnd, 0x0246 /* WM_POINTERDOWN */, MAKEWPARAM(7, 0), MAKELPARAM(screen_x, screen_y));
-    PostMessageW(hwnd, 0x0247 /* WM_POINTERUP */, MAKEWPARAM(7, 0), MAKELPARAM(screen_x, screen_y));
-    PostMessageW(hwnd, 0x024C /* WM_POINTERCAPTURECHANGED */, MAKEWPARAM(9, 0), (LPARAM)hwnd);
+    proc(hwnd, 0x0246 /* WM_POINTERDOWN */, MAKEWPARAM(7, 0), MAKELPARAM(screen_x, screen_y));
+    proc(hwnd, 0x0247 /* WM_POINTERUP */, MAKEWPARAM(7, 0), MAKELPARAM(screen_x, screen_y));
+    proc(hwnd, 0x024C /* WM_POINTERCAPTURECHANGED */, MAKEWPARAM(9, 0), (LPARAM)hwnd);
 
     /* 5. Unicode text: BMP 'H', surrogate pair U+1F600, lone high surrogate + WM_KILLFOCUS + low surrogate 0xDC00
           (if WM_KILLFOCUS did NOT clear pending_high_surrogate, 0xDC00 would falsely emit U+10000!), then 'A' and WM_UNICHAR U+1F601. */
-    PostMessageW(hwnd, WM_CHAR, (WPARAM)'H', 0);
-    PostMessageW(hwnd, WM_CHAR, (WPARAM)0xD83Du, 0);
-    PostMessageW(hwnd, WM_CHAR, (WPARAM)0xDE00u, 0);
-    PostMessageW(hwnd, WM_CHAR, (WPARAM)0xD83Du, 0);
-    PostMessageW(hwnd, WM_KILLFOCUS, 0, 0);
-    PostMessageW(hwnd, WM_CHAR, (WPARAM)0xDC00u, 0);
-    PostMessageW(hwnd, WM_CHAR, (WPARAM)'A', 0);
-    PostMessageW(hwnd, WM_UNICHAR, (WPARAM)0x1F601u, 0);
+    proc(hwnd, WM_CHAR, (WPARAM)'H', 0);
+    proc(hwnd, WM_CHAR, (WPARAM)0xD83Du, 0);
+    proc(hwnd, WM_CHAR, (WPARAM)0xDE00u, 0);
+    proc(hwnd, WM_CHAR, (WPARAM)0xD83Du, 0);
+    proc(hwnd, WM_KILLFOCUS, 0, 0);
+    proc(hwnd, WM_CHAR, (WPARAM)0xDC00u, 0);
+    proc(hwnd, WM_CHAR, (WPARAM)'A', 0);
+    proc(hwnd, WM_UNICHAR, (WPARAM)0x1F601u, 0);
 
     /* 6. WM_SYSKEYDOWN: standalone F10 (bit 29 == 0 -> NO Alt modifier) vs Alt+S (bit 29 == 1 -> Alt modifier + AccessKey "S") */
-    PostMessageW(hwnd, WM_SYSKEYDOWN, (WPARAM)VK_F10, 0);
-    PostMessageW(hwnd, WM_SYSKEYDOWN, (WPARAM)'S', (LPARAM)(1L << 29));
-    PostMessageW(hwnd, WM_SYSKEYUP, (WPARAM)VK_MENU, 0);
+    proc(hwnd, WM_SYSKEYDOWN, (WPARAM)VK_F10, 0);
+    proc(hwnd, WM_SYSKEYDOWN, (WPARAM)'S', (LPARAM)(1L << 29));
+    proc(hwnd, WM_SYSKEYUP, (WPARAM)VK_MENU, 0);
 
     /* 7. WM_DPICHANGED updates DPI to 144 (1.5x), then click at scaled device pixel (180, 60) -> logical (120, 40) inside btn [20..140, 20..60]! */
-    PostMessageW(hwnd, WM_DPICHANGED, MAKEWPARAM(144, 144), (LPARAM)&g_dpi_rect);
-    PostMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(180, 60));
-    PostMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(180, 60));
+    proc(hwnd, WM_DPICHANGED, MAKEWPARAM(144, 144), (LPARAM)&g_dpi_rect);
+    proc(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(180, 60));
+    proc(hwnd, WM_LBUTTONUP, 0, MAKELPARAM(180, 60));
 
-    /* 8. Close cleanly */
+    /* 8. Close cleanly via queued WM_CLOSE */
     PostMessageW(hwnd, WM_CLOSE, 0, 0);
 }
 
@@ -170,11 +198,13 @@ int im_main(void) {
     bool ran = im_window_run(&win, false);
     bool ok = ran &&
               (ctx.router.click_count == 3u) &&
+              (ctx.router.last_clicked == ctx.btn) &&
               (ctx.cancel_count == 1) &&
               ctx.touch_cancel_zero_xy &&
               ctx.neg_coord_ok &&
               ctx.f10_seen_no_alt &&
               ctx.alt_s_seen_with_alt &&
+              ctx.alt_up_seen_no_alt &&
               (ctx.wheel_v == 120) &&
               (ctx.wheel_h == -120) &&
               (ctx.text_count == 4 &&
@@ -193,6 +223,22 @@ int im_main(void) {
         print_str("test_window_input: ALL PASSED\n");
         return 0;
     }
-    print_str("test_window_input: FAILED\n");
+    print_str("test_window_input: FAILED ran="); print_i64(ran ? 1 : 0);
+    print_str(" clicks="); print_i64((int64_t)ctx.router.click_count);
+    print_str(" last_btn="); print_i64(ctx.router.last_clicked == ctx.btn ? 1 : 0);
+    print_str(" cancel="); print_i64(ctx.cancel_count);
+    print_str(" tcancel="); print_i64(ctx.touch_cancel_zero_xy ? 1 : 0);
+    print_str(" neg="); print_i64(ctx.neg_coord_ok ? 1 : 0);
+    print_str(" f10="); print_i64(ctx.f10_seen_no_alt ? 1 : 0);
+    print_str(" alts="); print_i64(ctx.alt_s_seen_with_alt ? 1 : 0);
+    print_str(" altup="); print_i64(ctx.alt_up_seen_no_alt ? 1 : 0);
+    print_str(" wv="); print_i64(ctx.wheel_v);
+    print_str(" wh="); print_i64(ctx.wheel_h);
+    print_str(" tc="); print_i64(ctx.text_count);
+    print_str(" ak="); print_i64(ctx.access_hits);
+    print_str(" dpi="); print_i64(ctx.dpi_events);
+    print_str(" last_dpi="); print_i64(ctx.last_dpi);
+    print_str(" scale="); print_i64(ctx.router.scale);
+    print_str("\n");
     return 1;
 }

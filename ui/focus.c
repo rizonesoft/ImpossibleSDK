@@ -94,6 +94,10 @@ static size_t utf8_encode_cp(uint32_t cp, char out[4]) {
 static uint32_t cp_fold(uint32_t cp) {
     if (cp >= 'A' && cp <= 'Z') return cp + ('a' - 'A');
     if (cp >= 0xC0u && cp <= 0xDEu && cp != 0xD7u) return cp + 0x20u;
+    if (cp >= 0x0100u && cp <= 0x012Eu && (cp & 1u) == 0u) return cp + 1u;
+    if (cp >= 0x0391u && cp <= 0x03ABu && cp != 0x03A2u) return cp + 0x20u; /* Greek uppercase -> lowercase */
+    if (cp == 0x03C2u) return 0x03C3u; /* Greek final sigma -> sigma */
+    if (cp >= 0x0410u && cp <= 0x042Fu) return cp + 0x20u; /* Cyrillic uppercase -> lowercase */
     return cp;
 }
 
@@ -493,27 +497,54 @@ static int64_t secondary_center_dist(im_rect ref, im_rect cand, im_focus_dir dir
     return i64_abs(ccx - rcx);
 }
 
-/* WinUI XYFocusAlgorithms::GetScore (higher is better): combines primary axis closeness,
-   secondary axis closeness, and fraction of candidate/reference in shadow (PercentInShadowWeight). */
-static int64_t xy_compute_score(im_rect src, im_rect hist_ref, im_rect cand, im_focus_dir dir) {
+/* WinUI XYFocusAlgorithms::GetScore (XYFocusAlgorithms.cpp:14-85, higher is better):
+   Scores current-element shadow and navigation-history shadow separately with thresholds at
+   2% (min shadow) and 25% (doubles primary-axis distance weight). Returns true if candidate
+   has >= 2% shadow overlap (Projection strategy); otherwise caller falls back to Distance. */
+static bool xy_compute_projection_score(im_rect src, im_rect hist_ref, im_rect cand,
+                                        im_focus_dir dir, int64_t *out_score) {
     int64_t pgap_dip = primary_gap(src, cand, dir) >> 12; /* 1/16 DIP units */
     int64_t sgap_dip = secondary_gap(hist_ref, cand, dir) >> 12;
     int64_t sdist_dip = secondary_center_dist(hist_ref, cand, dir) >> 12;
-    int64_t ov = shadow_overlap(hist_ref, cand, dir);
-    int64_t ref_ext = is_horizontal_dir(dir)
+
+    int64_t src_ext = is_horizontal_dir(dir)
+        ? ((int64_t)src.bottom - (int64_t)src.top)
+        : ((int64_t)src.right - (int64_t)src.left);
+    int64_t hist_ext = is_horizontal_dir(dir)
         ? ((int64_t)hist_ref.bottom - (int64_t)hist_ref.top)
         : ((int64_t)hist_ref.right - (int64_t)hist_ref.left);
     int64_t cand_ext = is_horizontal_dir(dir)
         ? ((int64_t)cand.bottom - (int64_t)cand.top)
         : ((int64_t)cand.right - (int64_t)cand.left);
-    int64_t min_ext = i64_min(ref_ext, cand_ext);
-    /* Shadow fraction in [0..1024] so full overlap gets +50*1024 bonus (WinUI PercentInShadowWeight=50). */
-    int64_t pct_in_shadow = (min_ext > 0 && ov > 0) ? ((ov * 1024) / min_ext) : 0;
-    if (pct_in_shadow > 1024) pct_in_shadow = 1024;
 
-    /* Larger score = better candidate (mirrors WinUI GetScore: primary*15 + secondary*1 + pctInShadow*50). */
-    int64_t score = (pct_in_shadow * 50) - (pgap_dip * 15) - (sgap_dip * 10) - sdist_dip;
-    return score;
+    int64_t cur_ov = shadow_overlap(src, cand, dir);
+    int64_t cur_min = i64_min(src_ext, cand_ext);
+    /* Shadow fraction in permille [0..1000]: 2% = 20, 25% = 250. */
+    int64_t cur_pct = (cur_min > 0 && cur_ov > 0) ? ((cur_ov * 1000) / cur_min) : 0;
+    if (cur_pct > 1000) cur_pct = 1000;
+
+    int64_t hist_ov = shadow_overlap(hist_ref, cand, dir);
+    int64_t hist_min = i64_min(hist_ext, cand_ext);
+    int64_t hist_pct = (hist_min > 0 && hist_ov > 0) ? ((hist_ov * 1000) / hist_min) : 0;
+    if (hist_pct > 1000) hist_pct = 1000;
+
+    /* WinUI 2% minimum shadow threshold: below 20 permille counts as zero shadow. */
+    if (cur_pct < 20) cur_pct = 0;
+    if (hist_pct < 20) hist_pct = 0;
+    if (cur_pct == 0 && hist_pct == 0) return false;
+
+    /* WinUI XYFocusAlgorithms.cpp:64-85: PrimaryAxisDistanceWeight = 15, doubled to 30 when
+       current-element shadow >= 25% (250 permille); PercentInShadowWeight = 50. */
+    int64_t primary_weight = (cur_pct >= 250) ? 30 : 15;
+    int64_t score = (cur_pct * 50) + (hist_pct * 50) - (pgap_dip * primary_weight) - (sgap_dip * 2) - sdist_dip;
+    *out_score = score;
+    return true;
+}
+
+static int64_t xy_compute_distance_cost(im_rect src, im_rect hist_ref, im_rect cand, im_focus_dir dir) {
+    int64_t dp = primary_gap(src, cand, dir) >> 10;
+    int64_t ds = secondary_center_dist(hist_ref, cand, dir) >> 10;
+    return dp * dp + 2 * ds * ds;
 }
 
 im_node *im_focus_move_direction(im_focus_manager *fm, im_focus_dir dir) {
@@ -548,9 +579,15 @@ im_node *im_focus_move_direction(im_focus_manager *fm, im_focus_dir dir) {
         }
     }
 
-    im_node *best_node = NULL;
-    im_rect best_rect = { 0, 0, 0, 0 };
-    int64_t best_score = INT64_MIN;
+    /* Pass 1: Projection strategy (candidates with >= 2% shadow overlap).
+       Pass 2: Distance strategy fallback when no candidate falls in the shadow band. */
+    im_node *best_proj = NULL;
+    im_rect best_proj_rect = { 0, 0, 0, 0 };
+    int64_t best_proj_score = INT64_MIN;
+
+    im_node *best_dist = NULL;
+    im_rect best_dist_rect = { 0, 0, 0, 0 };
+    int64_t best_dist_cost = INT64_MAX;
 
     im_node *walk = fm->tree->root;
     while (walk) {
@@ -562,17 +599,28 @@ im_node *im_focus_move_direction(im_focus_manager *fm, im_focus_dir dir) {
         if (walk != cur && walk->is_tab_stop && xy_focus_is_enabled_for(walk)) {
             im_rect cr;
             if (node_xy_rect(walk, &cr) && is_in_direction(src, cr, eff_dir)) {
-                int64_t sc = xy_compute_score(src, hist_ref, cr, eff_dir);
-                if (!best_node || sc > best_score) {
-                    best_node = walk;
-                    best_rect = cr;
-                    best_score = sc;
+                int64_t pscore = 0;
+                if (xy_compute_projection_score(src, hist_ref, cr, eff_dir, &pscore)) {
+                    if (!best_proj || pscore > best_proj_score) {
+                        best_proj = walk;
+                        best_proj_rect = cr;
+                        best_proj_score = pscore;
+                    }
+                } else {
+                    int64_t dcost = xy_compute_distance_cost(src, hist_ref, cr, eff_dir);
+                    if (!best_dist || dcost < best_dist_cost) {
+                        best_dist = walk;
+                        best_dist_rect = cr;
+                        best_dist_cost = dcost;
+                    }
                 }
             }
         }
         walk = tree_next_node(walk, fm->tree->root, true);
     }
 
+    im_node *best_node = best_proj ? best_proj : best_dist;
+    im_rect best_rect = best_proj ? best_proj_rect : best_dist_rect;
     if (!best_node) return NULL;
 
     /* Update history rect by perpendicular intersection with best_rect (WinUI UpdateHistory):

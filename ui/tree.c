@@ -603,6 +603,9 @@ void im_node_set_visibility(im_node *node, im_visibility visibility) {
         return;
     }
     if (node->visibility == visibility) return;
+    if (visibility == IM_VIS_COLLAPSED) {
+        queue_subtree_focus_visual_damage(node);
+    }
     node->visibility = visibility;
     if (visibility == IM_VIS_COLLAPSED && node->owner_tree) {
         notify_tree_observers(node->owner_tree, node, IM_TREE_OBS_STATE_CHANGE);
@@ -681,10 +684,24 @@ void im_node_set_access_key(im_node *node, const char *key) {
     if (!node) return;
     for (size_t i = 0; i < sizeof(node->access_key); i++) node->access_key[i] = '\0';
     if (!key) return;
+    /* Copy whole UTF-8 scalars up to buffer capacity (up to 6 codepoints, never splitting a scalar). */
     size_t i = 0;
-    while (key[i] && i + 1u < sizeof(node->access_key)) {
-        node->access_key[i] = key[i];
-        i++;
+    while (key[i]) {
+        uint8_t b0 = (uint8_t)key[i];
+        size_t slen = 1u;
+        if ((b0 & 0xE0u) == 0xC0u) slen = 2u;
+        else if ((b0 & 0xF0u) == 0xE0u) slen = 3u;
+        else if ((b0 & 0xF8u) == 0xF0u) slen = 4u;
+        if (i + slen >= sizeof(node->access_key)) break;
+        bool valid = true;
+        for (size_t k = 1u; k < slen; k++) {
+            if (((uint8_t)key[i + k] & 0xC0u) != 0x80u) { valid = false; break; }
+        }
+        if (!valid) slen = 1u;
+        for (size_t k = 0u; k < slen; k++) {
+            node->access_key[i + k] = key[i + k];
+        }
+        i += slen;
     }
     node->access_key[i] = '\0';
 }
@@ -880,13 +897,25 @@ void im_node_set_state_visibility(im_node *node, bool active, im_visibility visi
             node->state_mask |= IM_SBIT_VISIBILITY;
         }
         if (node->visibility != visibility) {
+            if (visibility == IM_VIS_COLLAPSED) {
+                queue_subtree_focus_visual_damage(node);
+            }
             node->visibility = visibility;
+            if (visibility == IM_VIS_COLLAPSED && node->owner_tree) {
+                notify_tree_observers(node->owner_tree, node, IM_TREE_OBS_STATE_CHANGE);
+            }
             im_tree_invalidate_measure(node);
         }
     } else if (node->state_mask & IM_SBIT_VISIBILITY) {
         node->state_mask &= ~IM_SBIT_VISIBILITY;
         if (node->visibility != node->base_visibility) {
+            if (node->base_visibility == IM_VIS_COLLAPSED) {
+                queue_subtree_focus_visual_damage(node);
+            }
             node->visibility = node->base_visibility;
+            if (node->visibility == IM_VIS_COLLAPSED && node->owner_tree) {
+                notify_tree_observers(node->owner_tree, node, IM_TREE_OBS_STATE_CHANGE);
+            }
             im_tree_invalidate_measure(node);
         }
     }
@@ -1610,6 +1639,7 @@ static void apply_template_prop(im_node *node, const im_palette *palette, const 
     } else if (str_eq(prop, "FocusVisualMargin") && resolve_thickness_val(palette, v, &th)) {
         node->focus_visual_margin = th;
     } else if (str_eq(prop, "CornerRadius") && resolve_thickness_val(palette, v, &th)) {
+        node->has_corner_radius = true;
         node->corner_radius = (im_radii){ th.left, th.top, th.right, th.bottom };
     } else if (str_eq(prop, "FocusVisualPrimaryThickness") && resolve_thickness_val(palette, v, &th)) {
         node->focus_visual_primary_thickness = th;
