@@ -48,7 +48,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 13 | §13 | Paths, arcs and gradients | §1, §17 | [x] |
 | 14 | §14 | Theme, accent and contrast changes while running | §4, §8 | [ ] |
 | 15 | §15 | Theme transitions | §4, §11 | [ ] |
-| 16 | §16 | Remaining panels | §3 | [ ] |
+| 16 | §16 | Remaining panels | §3 | [x] |
 | 17 | §17 | Reference program for any control | -- | [x] |
 | 18 | §18 | Drawing speed budgets | §9, §10, §12 | [ ] |
 | 19 | §19 | Corner smoothing doc polish | §1 | [x] |
@@ -516,6 +516,9 @@ Canvas, WrapPanel, RelativePanel, VariableSizedWrapGrid, Viewbox, UniformGrid an
 - [x] Commit: `ui: the remaining panels`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-10 | §16 | 2c57a742f409fe6d5337b1e03e4b5f09b41f02b6
+> **Review:** `docs/reviews/d01-t01-s16.json`
 
 ## 17. Reference program for any control
 

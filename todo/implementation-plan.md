@@ -27,7 +27,7 @@ Sections: 26 | Checklist items: 145
 | [x]    | D01 T01 §13 | Paths, arcs and gradients                        | windows-host                  | 6     |
 | [ ]    | D01 T01 §14 | Theme, accent and contrast changes while running | windows-host, display-session | 6     |
 | [ ]    | D01 T01 §15 | Theme transitions                                | windows-host, display-session | 5     |
-| [ ]    | D01 T01 §16 | Remaining panels                                 | windows-host                  | 6     |
+| [x]    | D01 T01 §16 | Remaining panels                                 | windows-host                  | 6     |
 | [ ]    | D01 T01 §18 | Drawing speed budgets                            | windows-host                  | 6     |
 | [x]    | D01 T01 §19 | Corner smoothing doc polish                      | none                          | 2     |
 | [ ]    | D01 T02 §1  | Bundled fonts and font lookup                    | windows-host                  | 6     |
@@ -309,6 +309,6 @@ Sections: 2 | Checklist items: 6
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 48/247 verified sections, 36 ready to run now.
+Progress: 49/247 verified sections, 35 ready to run now.
 
 Checklist: 275/1869 items completed (includes Commit items).
