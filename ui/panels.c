@@ -572,17 +572,55 @@ static bool resolve_relative_panel(im_tree *tree, im_node *node, im_size inner_a
         }
     }
 
-    /* Group sibling-linked nodes into independent horizontal and vertical dependency chains (RPGraph.cpp:218). */
+    /* Group sibling-linked nodes ONLY through constraints that win precedence in layout (RPGraph.cpp:218). */
     for (uint32_t i = 0; i < n && ok; i++) {
-        static const int h_slots[5] = {
-            IM_REL_LEFT_OF, IM_REL_RIGHT_OF, IM_REL_ALIGN_LEFT, IM_REL_ALIGN_RIGHT, IM_REL_ALIGN_HCENTER
-        };
-        static const int v_slots[5] = {
-            IM_REL_ABOVE, IM_REL_BELOW, IM_REL_ALIGN_TOP, IM_REL_ALIGN_BOTTOM, IM_REL_ALIGN_VCENTER
-        };
-        for (int k = 0; k < 5; k++) {
-            if (st[i].deps[h_slots[k]] >= 0) rel_uf_union(st, i, (uint32_t)st[i].deps[h_slots[k]], true);
-            if (st[i].deps[v_slots[k]] >= 0) rel_uf_union(st, i, (uint32_t)st[i].deps[v_slots[k]], false);
+        uint32_t pf = node->children[i]->rel_panel_flags;
+        bool has_l = (pf & IM_REL_PANEL_LEFT) != 0u;
+        if (!has_l) {
+            if (st[i].deps[IM_REL_ALIGN_LEFT] >= 0) {
+                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ALIGN_LEFT], true);
+                has_l = true;
+            } else if (st[i].deps[IM_REL_RIGHT_OF] >= 0) {
+                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_RIGHT_OF], true);
+                has_l = true;
+            }
+        }
+        bool has_r = (pf & IM_REL_PANEL_RIGHT) != 0u;
+        if (!has_r) {
+            if (st[i].deps[IM_REL_ALIGN_RIGHT] >= 0) {
+                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ALIGN_RIGHT], true);
+                has_r = true;
+            } else if (st[i].deps[IM_REL_LEFT_OF] >= 0) {
+                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_LEFT_OF], true);
+                has_r = true;
+            }
+        }
+        if (!has_l && !has_r && st[i].deps[IM_REL_ALIGN_HCENTER] >= 0) {
+            rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ALIGN_HCENTER], true);
+        }
+
+        bool has_t = (pf & IM_REL_PANEL_TOP) != 0u;
+        if (!has_t) {
+            if (st[i].deps[IM_REL_ALIGN_TOP] >= 0) {
+                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ALIGN_TOP], false);
+                has_t = true;
+            } else if (st[i].deps[IM_REL_BELOW] >= 0) {
+                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_BELOW], false);
+                has_t = true;
+            }
+        }
+        bool has_b = (pf & IM_REL_PANEL_BOTTOM) != 0u;
+        if (!has_b) {
+            if (st[i].deps[IM_REL_ALIGN_BOTTOM] >= 0) {
+                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ALIGN_BOTTOM], false);
+                has_b = true;
+            } else if (st[i].deps[IM_REL_ABOVE] >= 0) {
+                rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ABOVE], false);
+                has_b = true;
+            }
+        }
+        if (!has_t && !has_b && st[i].deps[IM_REL_ALIGN_VCENTER] >= 0) {
+            rel_uf_union(st, i, (uint32_t)st[i].deps[IM_REL_ALIGN_VCENTER], false);
         }
     }
 

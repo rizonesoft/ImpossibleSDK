@@ -1799,12 +1799,12 @@ class LiveReference(unittest.TestCase):
                     "theme": "Dark",
                     "scale": sc,
                     "layout_at_scale": True,
-                    "frame": {"width": 140, "height": 120},
-                    "properties": {"Name": "GvRoot", "Width": 110, "Height": 100, "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
+                    "frame": {"width": 140, "height": 140},
+                    "properties": {"Name": "GvRoot", "Width": 110, "Height": 120, "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
                     "children": [
-                        {"id": "gv-0", "control": "Border", "properties": {"Name": "G0", "Width": 40, "Height": 28}},
-                        {"id": "gv-1", "control": "Border", "properties": {"Name": "G1", "Width": 40, "Height": 28}},
-                        {"id": "gv-2", "control": "Border", "properties": {"Name": "G2", "Width": 40, "Height": 28}},
+                        {"id": "gv-0", "control": "Border", "properties": {"Name": "G0", "Width": 44, "Height": 44}},
+                        {"id": "gv-1", "control": "Border", "properties": {"Name": "G1", "Width": 44, "Height": 44}},
+                        {"id": "gv-2", "control": "Border", "properties": {"Name": "G2", "Width": 44, "Height": 44}},
                     ],
                 },
             ])
@@ -1889,13 +1889,22 @@ class LiveReference(unittest.TestCase):
                 sdk_g2 = sdk_rects[(gv_cid, "G2")]
                 self.assertAlmostEqual(g0["Rect"]["Width"], sdk_g0[2], delta=1.0, msg=f"{gv_cid} G0 width")
                 self.assertAlmostEqual(g0["Rect"]["Height"], sdk_g0[3], delta=1.0, msg=f"{gv_cid} G0 height")
+                # GridViewItem carries default Margin=(0,0,4,4) (unscaled in scaled-inputs mode, so 4/sc DIP).
+                gv_margin = 4.0 / sc
                 self.assertAlmostEqual(g1["Rect"]["Y"], g0["Rect"]["Y"], delta=1.0, msg=f"{gv_cid} G0/G1 same row")
-                self.assertGreater(g1["Rect"]["X"], g0["Rect"]["X"] + g0["Rect"]["Width"] - 0.5, f"{gv_cid} G1 right of G0")
+                self.assertAlmostEqual(
+                    g1["Rect"]["X"] - g0["Rect"]["X"],
+                    (sdk_g1[0] - sdk_g0[0]) + gv_margin,
+                    delta=1.0,
+                    msg=f"{gv_cid} G1-G0 X offset",
+                )
                 self.assertAlmostEqual(g2["Rect"]["X"], g0["Rect"]["X"], delta=1.0, msg=f"{gv_cid} G2 wrapped to col 0")
-                self.assertGreater(g2["Rect"]["Y"], g0["Rect"]["Y"] + g0["Rect"]["Height"] - 0.5, f"{gv_cid} G2 wrapped below row 0")
-                self.assertEqual(sdk_g1[1], sdk_g0[1], f"{gv_cid} SDK G0/G1 same row")
-                self.assertEqual(sdk_g2[0], sdk_g0[0], f"{gv_cid} SDK G2 col 0")
-                self.assertGreater(sdk_g2[1], sdk_g0[1], f"{gv_cid} SDK G2 row 1")
+                self.assertAlmostEqual(
+                    g2["Rect"]["Y"] - g0["Rect"]["Y"],
+                    (sdk_g2[1] - sdk_g0[1]) + gv_margin,
+                    delta=1.0,
+                    msg=f"{gv_cid} G2-G0 Y offset",
+                )
 
     def test_live_light_panel_in_dark_window_matches_sdk(self):
         sys.path.insert(0, str(ROOT / "reference"))

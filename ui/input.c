@@ -197,12 +197,34 @@ static im_node *hit_test_recursive(im_node *node, im_fixed scale,
     if (!im_transform_invert(&dev_tr, &inv)) return NULL;
 
     /* Front-to-back: visit children in reverse paint order first (even if child extends outside parent).
-       Uses the cached O(N log N) Canvas Z-order array so mixed-Z pointer misses are O(N). */
+       Uses the cached O(N log N) Canvas Z-order array so mixed-Z pointer misses are O(N); if cache allocation
+       fails under OOM, falls back to zero-allocation exact reverse Z-order so hit order is never wrong. */
     uint32_t ord_n = 0u;
     im_node *const *ordered = im_node_sorted_children(node, &ord_n);
-    for (uint32_t i = ord_n; i > 0u; i--) {
-        im_node *hit = hit_test_recursive(ordered[i - 1u], scale, dev_x, dev_y, out_local_x, out_local_y);
-        if (hit) return hit;
+    if (ordered) {
+        for (uint32_t i = ord_n; i > 0u; i--) {
+            im_node *hit = hit_test_recursive(ordered[i - 1u], scale, dev_x, dev_y, out_local_x, out_local_y);
+            if (hit) return hit;
+        }
+    } else if (node->child_count > 0u) {
+        int32_t prev_z = INT32_MAX;
+        uint32_t prev_idx = UINT32_MAX;
+        bool has_prev = false;
+        for (uint32_t visited = 0u; visited < node->child_count; visited++) {
+            uint32_t best = UINT32_MAX;
+            for (uint32_t i = node->child_count; i > 0u; i--) {
+                uint32_t idx = i - 1u;
+                int32_t zi = node->children[idx]->canvas_z;
+                if (has_prev && (zi > prev_z || (zi == prev_z && idx >= prev_idx))) continue;
+                if (best == UINT32_MAX || zi > node->children[best]->canvas_z) best = idx;
+            }
+            if (best == UINT32_MAX) break;
+            im_node *hit = hit_test_recursive(node->children[best], scale, dev_x, dev_y, out_local_x, out_local_y);
+            if (hit) return hit;
+            prev_z = node->children[best]->canvas_z;
+            prev_idx = best;
+            has_prev = true;
+        }
     }
 
     int64_t lqx = 0, lqy = 0;

@@ -292,15 +292,15 @@ static void run_live_dump(im_allocator alloc) {
                            r1->absolute_rect.right - r1->absolute_rect.left, r1->absolute_rect.bottom - r1->absolute_rect.top);
             im_tree_destroy(&t);
         }
-        /* 7. ItemsWrapGrid 3-item wrap (2 per row in 110 DIP width, item 2 wraps to row 1) */
+        /* 7. ItemsWrapGrid 3-item wrap (2 per row in 110 DIP width, 44x44 cells matching GridViewItem content) */
         {
             im_tree t; im_tree_init(&t, alloc);
             im_node *iwg = im_tree_create_node(&t, IM_ELEM_ITEMS_WRAP_GRID, "GvRoot");
-            im_node_set_size(iwg, FX(110), FX(100));
-            im_node_set_wrap_grid(iwg, IM_ORIENT_HORIZONTAL, FX(44), FX(32), 2);
-            im_node *g0 = make_box(&t, "G0", FX(40), FX(28));
-            im_node *g1 = make_box(&t, "G1", FX(40), FX(28));
-            im_node *g2 = make_box(&t, "G2", FX(40), FX(28));
+            im_node_set_size(iwg, FX(110), FX(120));
+            im_node_set_wrap_grid(iwg, IM_ORIENT_HORIZONTAL, FX(44), FX(44), 2);
+            im_node *g0 = make_box(&t, "G0", FX(44), FX(44));
+            im_node *g1 = make_box(&t, "G1", FX(44), FX(44));
+            im_node *g2 = make_box(&t, "G2", FX(44), FX(44));
             im_tree_append_child(&t, iwg, g0); im_tree_append_child(&t, iwg, g1); im_tree_append_child(&t, iwg, g2);
             t.root = iwg; im_layout_run(&t, iwg, FX(120), FX(110), sc);
             MK_CID("panel-items-wrap");
@@ -1024,7 +1024,7 @@ int im_main(void) {
               "C4+C5: VSWG arranges with zero allocation and Stretch justifies col 1 to x=80");
         im_tree_destroy(&tv);
 
-        /* 9e. WrapPanel five-scale (100/125/150/175/200%) 200-child + narrower-arrange reflow check. */
+        /* 9e. WrapPanel five-scale (100/125/150/200/300%) 200-child + narrower-arrange reflow check. */
         static const im_fixed scales5[5] = {
             IM_ONE, IM_ONE + IM_ONE / 4, IM_ONE + IM_ONE / 2, 2 * IM_ONE, 3 * IM_ONE
         };
@@ -1120,6 +1120,82 @@ int im_main(void) {
                   cv->paint_order_cache != NULL && !cv->paint_order_dirty,
                   "C9: mixed-Z 1,000-child Canvas caches sorted order and hits raised child 0");
             im_tree_destroy(&tbig);
+        }
+
+        /* 9h. R1-1: Destroying the only lower-Z child in a 3-child Canvas never leaves a stale pointer in paint_order_cache. */
+        {
+            im_tree td;
+            im_tree_init(&td, alloc);
+            im_node *cv = im_tree_create_node(&td, IM_ELEM_CANVAS, "CvDel");
+            im_node *a = make_box(&td, "A", FX(20), FX(20));
+            im_node *b = make_box(&td, "B", FX(20), FX(20));
+            im_node *c = make_box(&td, "C", FX(20), FX(20));
+            im_node_set_canvas_pos(a, FX(0), FX(0));
+            im_node_set_canvas_pos(b, FX(0), FX(0));
+            im_node_set_canvas_pos(c, FX(0), FX(0));
+            im_node_set_canvas_z(a, -1);
+            im_tree_append_child(&td, cv, a);
+            im_tree_append_child(&td, cv, b);
+            im_tree_append_child(&td, cv, c);
+            td.root = cv;
+            im_layout_run(&td, cv, FX(40), FX(40), IM_ONE);
+            CHECK(im_input_hit_test(cv, IM_ONE, FX(10), FX(10), NULL, NULL) == c, "R1-1: initial hit selects c");
+            im_tree_destroy_subtree(&td, a);
+            /* Two successive traversals after transition to equal-Z must both see only {b, c}, never freed a. */
+            uint32_t cn1 = 0u, cn2 = 0u;
+            im_node *const *o1 = im_node_sorted_children(cv, &cn1);
+            im_node *const *o2 = im_node_sorted_children(cv, &cn2);
+            CHECK(cn1 == 2u && cn2 == 2u && o1[0] == b && o1[1] == c && o2[0] == b && o2[1] == c &&
+                  im_input_hit_test(cv, IM_ONE, FX(10), FX(10), NULL, NULL) == c,
+                  "R1-1: equal-Z transition after child deletion never reuses freed child in paint_order_cache");
+            im_tree_destroy(&td);
+        }
+
+        /* 9i. R1-2: RelativePanel ignores overridden sibling edges when grouping chains for desired width. */
+        {
+            im_tree tov;
+            im_tree_init(&tov, alloc);
+            im_node *rp = im_tree_create_node(&tov, IM_ELEM_RELATIVE_PANEL, "RPOvr");
+            im_node *a = make_box(&tov, "A", FX(20), FX(10));
+            im_node *b = make_box(&tov, "B", FX(20), FX(10));
+            im_node_set_relative_panel_flags(a, IM_REL_PANEL_RIGHT);
+            im_node_set_relative_panel_flags(b, IM_REL_PANEL_LEFT);
+            im_node_set_relative_target(b, IM_REL_RIGHT_OF, "A"); /* overridden by IM_REL_PANEL_LEFT */
+            im_tree_append_child(&tov, rp, a);
+            im_tree_append_child(&tov, rp, b);
+            tov.root = rp;
+            im_size od = im_layout_measure(&tov, rp, (im_size){FX(100), FX(40)}, IM_ONE);
+            CHECK(od.width == FX(20), "R1-2: RelativePanel ignores overridden RightOf=A so desired width is 20, not 100");
+            im_tree_destroy(&tov);
+        }
+
+        /* 9j. R1-3: Mixed-Z Canvas OOM fails im_states_draw_tree cleanly and keeps exact Z-order in hit_test. */
+        {
+            im_tree toom;
+            im_tree_init(&toom, alloc);
+            im_node *cv = im_tree_create_node(&toom, IM_ELEM_CANVAS, "CvOOM");
+            im_node *a = make_box(&toom, "A", FX(20), FX(20));
+            im_node *b = make_box(&toom, "B", FX(20), FX(20));
+            im_node_set_canvas_pos(a, FX(0), FX(0));
+            im_node_set_canvas_pos(b, FX(0), FX(0));
+            im_node_set_canvas_z(a, 5);
+            im_tree_append_child(&toom, cv, a);
+            im_tree_append_child(&toom, cv, b);
+            toom.root = cv;
+            im_layout_run(&toom, cv, FX(40), FX(40), IM_ONE);
+            size_t sv_lim = hctx.limit;
+            hctx.limit = hctx.used;
+            im_state_machine sm;
+            im_palette pal = { .theme = IM_DARK };
+            im_states_init(&sm, IM_TEMPLATE_BUTTON, &pal);
+            static uint32_t obuf[16 * 16];
+            im_surface os = { obuf, 16, 16, 16, pal, IM_ONE, NULL, NULL };
+            bool draw_ok = im_states_draw_tree(&sm, cv, &os, alloc, 0u);
+            im_node *hit_oom = im_input_hit_test(cv, IM_ONE, FX(10), FX(10), NULL, NULL);
+            hctx.limit = sv_lim;
+            CHECK(!draw_ok && hit_oom == a,
+                  "R1-3: mixed-Z Canvas OOM returns false from im_states_draw_tree and preserves exact hit Z-order");
+            im_tree_destroy(&toom);
         }
     }
 

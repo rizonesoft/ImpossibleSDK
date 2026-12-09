@@ -231,6 +231,7 @@ static void unlink_child_silent(im_tree *tree, im_node *parent, im_node *child) 
             }
             parent->child_count--;
             parent->paint_order_dirty = true;
+            parent->paint_order_cached = false;
             child->parent = NULL;
             detach_external_templated_parents(child, child);
             if (parent->kind == IM_ELEM_VIEWBOX) {
@@ -324,6 +325,7 @@ bool im_tree_insert_child(im_tree *tree, im_node *parent, uint32_t index, im_nod
     parent->children[index] = child;
     parent->child_count++;
     parent->paint_order_dirty = true;
+    parent->paint_order_cached = false;
     child->parent = parent;
     im_tree_invalidate_measure(parent);
     return true;
@@ -346,6 +348,7 @@ bool im_tree_remove_child(im_tree *tree, im_node *parent, im_node *child) {
             }
             parent->child_count--;
             parent->paint_order_dirty = true;
+            parent->paint_order_cached = false;
             child->parent = NULL;
             detach_external_templated_parents(child, child);
             if (parent->kind == IM_ELEM_VIEWBOX) {
@@ -375,6 +378,7 @@ im_node *im_tree_replace_child(im_tree *tree, im_node *parent, uint32_t index, i
     detach_external_templated_parents(old, old);
     parent->children[index] = replacement;
     parent->paint_order_dirty = true;
+    parent->paint_order_cached = false;
     replacement->parent = parent;
     im_tree_invalidate_measure(parent);
     /* Notify observers LAST; track old so if a detach callback destroys old we return NULL, not a freed pointer. */
@@ -1193,7 +1197,10 @@ void im_node_set_canvas_z(im_node *node, int32_t z_index) {
     if (!node) return;
     if (node->canvas_z == z_index) return;
     node->canvas_z = z_index;
-    if (node->parent) node->parent->paint_order_dirty = true;
+    if (node->parent) {
+        node->parent->paint_order_dirty = true;
+        node->parent->paint_order_cached = false;
+    }
     im_tree_invalidate_paint(node->parent ? node->parent : node);
     im_tree_invalidate_paint(node);
 }
@@ -1219,10 +1226,13 @@ im_node *const *im_node_sorted_children(im_node *parent, uint32_t *out_count) {
     if (out_count) *out_count = 0u;
     if (!parent || parent->child_count == 0u) return NULL;
     uint32_t n = parent->child_count;
-    if (out_count) *out_count = n;
-    if (parent->kind != IM_ELEM_CANVAS || n <= 1u) return parent->children;
-    if (!parent->paint_order_dirty && parent->paint_order_cache && parent->paint_order_cap >= n) {
-        return parent->paint_order_cache;
+    if (parent->kind != IM_ELEM_CANVAS || n <= 1u) {
+        if (out_count) *out_count = n;
+        return parent->children;
+    }
+    if (!parent->paint_order_dirty) {
+        if (out_count) *out_count = n;
+        return parent->paint_order_cached ? parent->paint_order_cache : parent->children;
     }
     bool mixed = false;
     int32_t z0 = parent->children[0]->canvas_z;
@@ -1231,16 +1241,18 @@ im_node *const *im_node_sorted_children(im_node *parent, uint32_t *out_count) {
     }
     if (!mixed) {
         parent->paint_order_dirty = false;
+        parent->paint_order_cached = false;
+        if (out_count) *out_count = n;
         return parent->children;
     }
     if (!parent->owner_tree || !parent->owner_tree->alloc.alloc || !parent->owner_tree->alloc.free) {
-        return parent->children;
+        return NULL;
     }
     im_allocator al = parent->owner_tree->alloc;
     if (parent->paint_order_cap < n) {
-        if ((size_t)n > SIZE_MAX / sizeof(im_node *)) return parent->children;
+        if ((size_t)n > SIZE_MAX / sizeof(im_node *)) return NULL;
         im_node **nc = (im_node **)al.alloc(al.ctx, (size_t)n * sizeof(im_node *));
-        if (!nc) return parent->children;
+        if (!nc) return NULL;
         if (parent->paint_order_cache) {
             al.free(al.ctx, parent->paint_order_cache, (size_t)parent->paint_order_cap * sizeof(im_node *));
         }
@@ -1248,11 +1260,13 @@ im_node *const *im_node_sorted_children(im_node *parent, uint32_t *out_count) {
         parent->paint_order_cap = n;
     }
     im_node **tmp = (im_node **)al.alloc(al.ctx, (size_t)n * sizeof(im_node *));
-    if (!tmp) return parent->children;
+    if (!tmp) return NULL;
     for (uint32_t i = 0u; i < n; i++) parent->paint_order_cache[i] = parent->children[i];
     merge_sort_canvas_z(parent->paint_order_cache, tmp, n);
     al.free(al.ctx, tmp, (size_t)n * sizeof(im_node *));
     parent->paint_order_dirty = false;
+    parent->paint_order_cached = true;
+    if (out_count) *out_count = n;
     return parent->paint_order_cache;
 }
 
@@ -1328,25 +1342,25 @@ void im_node_set_wrap_panel(im_node *node, im_orientation orientation, im_fixed 
     im_tree_invalidate_measure(node);
 }
 
-static void set_rel_name(im_node *node, im_rel_slot slot, const char *src) {
-    if (!node || (uint32_t)slot >= (uint32_t)IM_REL_COUNT) return;
+static bool set_rel_name(im_node *node, im_rel_slot slot, const char *src) {
+    if (!node || (uint32_t)slot >= (uint32_t)IM_REL_COUNT) return false;
     const char *cur = node->rel_target[slot] ? node->rel_target[slot] : "";
     const char *want = src ? src : "";
-    if (str_eq(cur, want)) return;
+    if (str_eq(cur, want)) return true;
     if (want[0] == '\0') {
         if (node->rel_target[slot] && node->owner_tree && node->owner_tree->alloc.free) {
             node->owner_tree->alloc.free(node->owner_tree->alloc.ctx, node->rel_target[slot], node->rel_target_cap[slot]);
         }
         node->rel_target[slot] = NULL;
         node->rel_target_cap[slot] = 0u;
-        return;
+        return true;
     }
-    if (!node->owner_tree || !node->owner_tree->alloc.alloc || !node->owner_tree->alloc.free) return;
+    if (!node->owner_tree || !node->owner_tree->alloc.alloc || !node->owner_tree->alloc.free) return false;
     size_t len = 0u;
     while (want[len] != '\0') len++;
     size_t need = len + 1u;
     char *buf = (char *)node->owner_tree->alloc.alloc(node->owner_tree->alloc.ctx, need);
-    if (!buf) return;
+    if (!buf) return false;
     for (size_t i = 0u; i < len; i++) buf[i] = want[i];
     buf[len] = '\0';
     if (node->rel_target[slot]) {
@@ -1354,6 +1368,7 @@ static void set_rel_name(im_node *node, im_rel_slot slot, const char *src) {
     }
     node->rel_target[slot] = buf;
     node->rel_target_cap[slot] = need;
+    return true;
 }
 
 void im_node_set_relative_target(im_node *node, im_rel_slot slot, const char *target_name) {
@@ -1361,7 +1376,7 @@ void im_node_set_relative_target(im_node *node, im_rel_slot slot, const char *ta
     const char *cur = node->rel_target[slot] ? node->rel_target[slot] : "";
     const char *want = target_name ? target_name : "";
     if (str_eq(cur, want)) return;
-    set_rel_name(node, slot, want);
+    if (!set_rel_name(node, slot, want)) return;
     im_tree_invalidate_measure(node->parent ? node->parent : node);
 }
 
@@ -1631,8 +1646,8 @@ static uint8_t parse_line_join_str(const char *s) {
     return 0u;
 }
 
-static void apply_template_prop(im_node *node, const im_palette *palette, const char *prop, const im_template_value *v, bool is_style_default) {
-    if (!node || !prop || !v) return;
+static bool apply_template_prop(im_node *node, const im_palette *palette, const char *prop, const im_template_value *v, bool is_style_default) {
+    if (!node || !prop || !v) return true;
     if (v->kind == IM_TVAL_TEMPLATE_BINDING) {
         if (str_eq(prop, "Padding") && str_eq(v->text, "Padding")) {
             node->bind_mask |= IM_PBIT_PADDING;
@@ -1645,11 +1660,11 @@ static void apply_template_prop(im_node *node, const im_palette *palette, const 
         } else if (str_eq(prop, "Data")) {
             node->path_data_binding = v->text;
         }
-        return;
+        return true;
     }
     if (v->kind == IM_TVAL_BINDING && str_eq(prop, "Data")) {
         node->path_data_binding = v->text;
-        return;
+        return true;
     }
 
     im_fixed fx = 0;
@@ -1831,31 +1846,33 @@ static void apply_template_prop(im_node *node, const im_palette *palette, const 
     } else if (str_eq(prop, "HorizontalChildrenAlignment") && v->kind == IM_TVAL_ENUM_STR) {
         if (str_eq(v->text, "Center")) node->h_children_align = IM_ALIGN_CENTER;
         else if (str_eq(v->text, "Right")) node->h_children_align = IM_ALIGN_END;
+        else if (str_eq(v->text, "Stretch")) node->h_children_align = IM_ALIGN_STRETCH;
         else node->h_children_align = IM_ALIGN_START;
     } else if (str_eq(prop, "VerticalChildrenAlignment") && v->kind == IM_TVAL_ENUM_STR) {
         if (str_eq(v->text, "Center")) node->v_children_align = IM_ALIGN_CENTER;
         else if (str_eq(v->text, "Bottom")) node->v_children_align = IM_ALIGN_END;
+        else if (str_eq(v->text, "Stretch")) node->v_children_align = IM_ALIGN_STRETCH;
         else node->v_children_align = IM_ALIGN_START;
     } else if (str_eq(prop, "RelativePanel.LeftOf") && v->kind == IM_TVAL_ENUM_STR) {
-        set_rel_name(node, IM_REL_LEFT_OF, v->text);
+        if (!set_rel_name(node, IM_REL_LEFT_OF, v->text)) return false;
     } else if (str_eq(prop, "RelativePanel.Above") && v->kind == IM_TVAL_ENUM_STR) {
-        set_rel_name(node, IM_REL_ABOVE, v->text);
+        if (!set_rel_name(node, IM_REL_ABOVE, v->text)) return false;
     } else if (str_eq(prop, "RelativePanel.RightOf") && v->kind == IM_TVAL_ENUM_STR) {
-        set_rel_name(node, IM_REL_RIGHT_OF, v->text);
+        if (!set_rel_name(node, IM_REL_RIGHT_OF, v->text)) return false;
     } else if (str_eq(prop, "RelativePanel.Below") && v->kind == IM_TVAL_ENUM_STR) {
-        set_rel_name(node, IM_REL_BELOW, v->text);
+        if (!set_rel_name(node, IM_REL_BELOW, v->text)) return false;
     } else if (str_eq(prop, "RelativePanel.AlignLeftWith") && v->kind == IM_TVAL_ENUM_STR) {
-        set_rel_name(node, IM_REL_ALIGN_LEFT, v->text);
+        if (!set_rel_name(node, IM_REL_ALIGN_LEFT, v->text)) return false;
     } else if (str_eq(prop, "RelativePanel.AlignTopWith") && v->kind == IM_TVAL_ENUM_STR) {
-        set_rel_name(node, IM_REL_ALIGN_TOP, v->text);
+        if (!set_rel_name(node, IM_REL_ALIGN_TOP, v->text)) return false;
     } else if (str_eq(prop, "RelativePanel.AlignRightWith") && v->kind == IM_TVAL_ENUM_STR) {
-        set_rel_name(node, IM_REL_ALIGN_RIGHT, v->text);
+        if (!set_rel_name(node, IM_REL_ALIGN_RIGHT, v->text)) return false;
     } else if (str_eq(prop, "RelativePanel.AlignBottomWith") && v->kind == IM_TVAL_ENUM_STR) {
-        set_rel_name(node, IM_REL_ALIGN_BOTTOM, v->text);
+        if (!set_rel_name(node, IM_REL_ALIGN_BOTTOM, v->text)) return false;
     } else if (str_eq(prop, "RelativePanel.AlignHorizontalCenterWith") && v->kind == IM_TVAL_ENUM_STR) {
-        set_rel_name(node, IM_REL_ALIGN_HCENTER, v->text);
+        if (!set_rel_name(node, IM_REL_ALIGN_HCENTER, v->text)) return false;
     } else if (str_eq(prop, "RelativePanel.AlignVerticalCenterWith") && v->kind == IM_TVAL_ENUM_STR) {
-        set_rel_name(node, IM_REL_ALIGN_VCENTER, v->text);
+        if (!set_rel_name(node, IM_REL_ALIGN_VCENTER, v->text)) return false;
     } else if (str_eq(prop, "RelativePanel.AlignLeftWithPanel") && v->kind == IM_TVAL_BOOL && v->a) {
         node->rel_panel_flags |= IM_REL_PANEL_LEFT;
     } else if (str_eq(prop, "RelativePanel.AlignTopWithPanel") && v->kind == IM_TVAL_BOOL && v->a) {
@@ -1892,6 +1909,7 @@ static void apply_template_prop(im_node *node, const im_palette *palette, const 
         else if (str_eq(v->text, "Once")) node->tab_navigation = IM_TAB_NAV_ONCE;
         else node->tab_navigation = IM_TAB_NAV_LOCAL;
     }
+    return true;
 }
 
 static bool parse_star_weight(const char *s, im_fixed *out) {
@@ -1996,7 +2014,10 @@ im_node *im_tree_instantiate_custom_template(
     for (uint16_t i = 0; i < tpl->style_setter_count; i++) {
         const im_template_setter *st = &setters[tpl->style_setter_start + i];
         if (!st->target) {
-            apply_template_prop(ctrl, palette, st->property, &st->value, true);
+            if (!apply_template_prop(ctrl, palette, st->property, &st->value, true)) {
+                im_tree_destroy_subtree(tree, ctrl);
+                return NULL;
+            }
         }
     }
 
@@ -2046,8 +2067,14 @@ im_node *im_tree_instantiate_custom_template(
         child->templated_parent = ctrl;
         for (uint16_t p = 0; p < el->prop_count; p++) {
             const im_template_prop *pr = &props[el->prop_start + p];
-            apply_template_prop(child, palette, pr->name, &pr->value, false);
+            if (!apply_template_prop(child, palette, pr->name, &pr->value, false)) {
+                im_tree_destroy_subtree(tree, child);
+                child = NULL;
+                ok = false;
+                break;
+            }
         }
+        if (!ok) break;
         if (!im_tree_append_child(tree, parent_node, child)) {
             im_tree_destroy_subtree(tree, child);
             ok = false;

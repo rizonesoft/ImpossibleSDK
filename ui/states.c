@@ -1588,6 +1588,7 @@ bool im_states_draw_tree(const im_state_machine *sm, im_node *root, im_surface *
     }
     uint32_t n = 0u;
     im_node *const *ordered = im_node_sorted_children(root, &n);
+    if (root->child_count > 0u && !ordered) return false;
     for (uint32_t i = 0u; i < n; i++) {
         if (!im_states_draw_tree(sm, ordered[i], surface, alloc, now_ms)) return false;
     }

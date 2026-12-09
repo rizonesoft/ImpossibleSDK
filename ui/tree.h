@@ -389,6 +389,7 @@ typedef struct im_node {
     struct im_node **paint_order_cache;
     uint32_t paint_order_cap;
     bool paint_order_dirty;
+    bool paint_order_cached;
 
     /* Per-subtree theme, subtree accent, resource overrides, resource-backed bindings, and live interactive state. */
     im_requested_theme requested_theme;
