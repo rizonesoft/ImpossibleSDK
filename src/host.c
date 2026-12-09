@@ -87,7 +87,8 @@ static im_backdrop_kind backdrop_for_frame(const im_window *window, const im_mat
     if (window->state && window->state->native) GetClientRect(window->state->native, &client);
     for (uint32_t i = count; i-- > 0u;) { /* the last recorded window background wins */
         const im_material_region *r = &regions[i];
-        if (!im_material_is_window_backdrop(r->kind)) continue;
+        if (r->kind != IM_MATERIAL_MICA && r->kind != IM_MATERIAL_MICA_ALT &&
+            r->kind != IM_MATERIAL_ACRYLIC_BACKDROP) continue;
         if ((r->device_bounds.left >> 16) > 0 || (r->device_bounds.top >> 16) > 0 ||
             ((r->device_bounds.right + IM_ONE - 1) >> 16) < client.right ||
             ((r->device_bounds.bottom + IM_ONE - 1) >> 16) < client.bottom) continue;
