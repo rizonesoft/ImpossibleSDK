@@ -45,7 +45,7 @@ The kinds of event cover pointer move, down, up, cancel, and wheel (`IM_POINTER_
 
 ## What happens on a screen at 150 percent?
 
-Set `.backdrop = IM_BACKDROP_MICA` (or Mica Alt, or Acrylic) to ask Windows 11 for a system backdrop. While `window->backdrop_active` is true the canvas is premultiplied `0xAARRGGBB`: alpha 0 lets the backdrop show through and 255 is opaque. When Windows refuses, or the user turns transparency effects off, it stays false and you paint the fallback colour opaquely; `samples/window/main.c` does both and hands its Mica region to the host each frame with `im_host_present_materials`.
+Set `.backdrop = IM_BACKDROP_MICA` (or Mica Alt, or Acrylic) to ask Windows 11 for a system backdrop. While `window->backdrop_active` is true the canvas is premultiplied `0xAARRGGBB`: alpha 0 lets the backdrop show through and 255 is opaque. When Windows refuses, or the user turns transparency effects off or enables Contrast, it stays false and you paint the fallback colour opaquely; `samples/window/main.c` reads `im_host_system_palette` and `im_host_transparency_enabled`, hands its Mica region to the host each frame with `im_host_present_materials`, and paints either premultiplied light over Mica or the opaque fallback.
 
 The width and height you give are for 100 percent. The canvas you get is already in real pixels, and `canvas->scale` is 1.5, so multiply your own sizes by it. Moving the window to a screen with another scale paints it again at that scale.
 

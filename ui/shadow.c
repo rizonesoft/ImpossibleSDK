@@ -285,7 +285,9 @@ bool im_shadow_draw(im_surface *surface, im_shadow_cache *cache, im_rect caster_
     int32_t dw = (int32_t)(cw64 + ins_l + ins_r), dh = (int32_t)(ch64 + ins_t + ins_b);
     int32_t vx0 = 0, vy0 = 0, vx1 = surface->width, vy1 = surface->height;
     if (has_xform) {
-        if (!im_transform_viewport_bounds_q30(surface->transform, ox << 30, oy << 30, (ox + dw) << 30, (oy + dh) << 30,
+        if (!im_transform_viewport_bounds_q30(surface->transform,
+                                              ox * (1LL << 30), oy * (1LL << 30),
+                                              (ox + dw) * (1LL << 30), (oy + dh) * (1LL << 30),
                                               0, 0, surface->width, surface->height, &vx0, &vy0, &vx1, &vy1)) {
             return true;
         }
@@ -407,13 +409,13 @@ bool im_shadow_draw(im_surface *surface, im_shadow_cache *cache, im_rect caster_
             if (has_xform) {
                 im_fixed lx, ly;
                 im_transform_point(&inv, FX(px) + (IM_ONE / 2), FX(py) + (IM_ONE / 2), &lx, &ly);
-                lx_q16 = (int64_t)lx - (ox << 16);
-                ly_q16 = (int64_t)ly - (oy << 16);
-                if (lx_q16 < 0 || ly_q16 < 0 || lx_q16 >= ((int64_t)dw << 16) || ly_q16 >= ((int64_t)dh << 16)) continue;
+                lx_q16 = (int64_t)lx - ox * (int64_t)IM_ONE;
+                ly_q16 = (int64_t)ly - oy * (int64_t)IM_ONE;
+                if (lx_q16 < 0 || ly_q16 < 0 || lx_q16 >= (int64_t)dw * (int64_t)IM_ONE || ly_q16 >= (int64_t)dh * (int64_t)IM_ONE) continue;
                 if (hole.right > hole.left && hole.bottom > hole.top && im_shape_contains(hole, hole_r, lx, ly)) continue;
             } else {
-                lx_q16 = ((int64_t)(px - ox) << 16) + (IM_ONE / 2);
-                ly_q16 = ((int64_t)(py - oy) << 16) + (IM_ONE / 2);
+                lx_q16 = (int64_t)(px - ox) * (int64_t)IM_ONE + (IM_ONE / 2);
+                ly_q16 = (int64_t)(py - oy) * (int64_t)IM_ONE + (IM_ONE / 2);
                 if (hole.right > hole.left && hole.bottom > hole.top) {
                     uint32_t cov = im_shape_coverage(hole, hole_r, px, py);
                     if (cov >= IM_ONE) continue;

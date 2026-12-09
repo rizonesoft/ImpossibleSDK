@@ -22,6 +22,7 @@ static void paint(im_window *window, im_canvas *canvas) {
     bool transparency = true;
     (void)im_host_transparency_enabled(&at->host, &transparency);
     im_palette pal = {.theme = IM_DARK};
+    (void)im_host_system_palette(&at->host, &pal);
     im_material_region reg;
     im_material_resolve(IM_MATERIAL_MICA, NULL, &pal, transparency, window->backdrop_active, &reg);
     reg.bounds = reg.device_bounds = (im_rect){0, 0, canvas->width * IM_ONE, canvas->height * IM_ONE};

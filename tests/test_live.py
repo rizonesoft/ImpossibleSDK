@@ -2279,9 +2279,9 @@ class LiveReference(unittest.TestCase):
         self.assertIn("test_backdrop: ALL PASSED", res.stdout)
 
     def test_live_theme_shadow_elevations_match_sdk(self):
-        """D01 T01 s12: real WinUI 3 ThemeShadow at Translation.Z 4, 16, 32 and 128 on Light and Dark grounds, and
-        ui/shadow.c's elevation shadow for the same 200 by 120 caster, agree within 3 of 255 on the four centre lines
-        leaving the caster."""
+        """D01 T01 s12: real WinUI 3 ThemeShadow at Translation.Z 2, 4, 8, 16, 32 and 128 on Light and Dark grounds
+        (plus a rounded CornerRadius=8 caster at Z=32), and ui/shadow.c for the same 200 by 120 caster, agree within
+        3 of 255 on the four centre lines and rounded corner diagonal leaving the caster."""
         sys.path.insert(0, str(ROOT / "reference"))
         try:
             import run as ref_run
@@ -2291,22 +2291,29 @@ class LiveReference(unittest.TestCase):
         self.assertTrue(shots.exists(), f"missing {shots}; run tools/build.py first")
         fw, fh, cw, ch = 400, 360, 200, 120
         cases, wanted = [], []
-        for z in (4, 16, 32, 128):
-            for theme in ("Light", "Dark"):
-                ground = "#FFF3F3F3" if theme == "Light" else "#FF202020"
-                cid = f"shadow-z{z}-{theme.lower()}"
-                wanted.append((cid, z, theme))
-                cases.append({
-                    "id": cid, "case_group": "shadow", "control": "Grid", "theme": theme, "scale": 1.0,
-                    "frame": {"width": fw, "height": fh, "background": ground},
-                    "properties": {"Width": fw, "Height": fh},
-                    "children": [{
-                        "id": f"{cid}-caster", "control": "Border",
-                        "properties": {"Width": cw, "Height": ch, "Background": "#FF808080",
-                                       "HorizontalAlignment": "Center", "VerticalAlignment": "Center",
-                                       "Shadow": "ThemeShadow", "TranslationZ": z},
-                    }],
-                })
+        # Cover all 6 required elevations (2, 4, 8, 16, 32, 128), both Light and Dark themes, and rounded corners
+        # (CornerRadius=8 on Z=32 Light and Dark, whose centre lines still test straight edges 52-92 px from corners).
+        specs = (
+            (2, "Light", 0), (4, "Light", 0), (8, "Light", 0), (16, "Light", 0), (32, "Light", 8), (128, "Light", 0),
+            (4, "Dark", 0), (32, "Dark", 8), (128, "Dark", 0),
+        )
+        for z, theme, rad in specs:
+            ground = "#FFF3F3F3" if theme == "Light" else "#FF202020"
+            cid = f"shadow-z{z}-r{rad}-{theme.lower()}"
+            wanted.append((cid, z, theme, rad))
+            props = {
+                "Width": cw, "Height": ch, "Background": "#FF808080",
+                "HorizontalAlignment": "Center", "VerticalAlignment": "Center",
+                "Shadow": "ThemeShadow", "TranslationZ": z,
+            }
+            if rad > 0:
+                props["CornerRadius"] = rad
+            cases.append({
+                "id": cid, "case_group": "shadow", "control": "Grid", "theme": theme, "scale": 1.0,
+                "frame": {"width": fw, "height": fh, "background": ground},
+                "properties": {"Width": fw, "Height": fh},
+                "children": [{"id": f"{cid}-caster", "control": "Border", "properties": props}],
+            })
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-shadow-") as tmp:
             exe = ref_run.build_reference(tmp)
             cf = Path(tmp) / "shadow_cases.json"
@@ -2314,11 +2321,13 @@ class LiveReference(unittest.TestCase):
             out_dir = Path(tmp) / "out"
             ref_run.run_reference(exe, out_dir, cases_path=cf, work_dir=tmp)
             report, worst = [], 0
-            for cid, z, theme in wanted:
+            for cid, z, theme, rad in wanted:
                 winui = (out_dir / f"{cid}.bgra").read_bytes()
                 self.assertEqual(len(winui), fw * fh * 4, cid)
-                res = subprocess.run([str(shots), "--shadow-dump", str(z), "100", "1" if theme == "Dark" else "0"],
-                                     capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120, check=True)
+                cmd = [str(shots), "--shadow-dump", str(z), "100", "1" if theme == "Dark" else "0"]
+                if rad > 0:
+                    cmd.append(str(rad))
+                res = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120, check=True)
                 sdk = {ln.split()[0]: [int(v) for v in ln.split()[1:]] for ln in res.stdout.splitlines() if ln}
                 x0, y0 = (fw - cw) // 2, (fh - ch) // 2
                 x1, y1, mx, my = x0 + cw, y0 + ch, x0 + cw // 2, y0 + ch // 2
@@ -2332,6 +2341,8 @@ class LiveReference(unittest.TestCase):
                     "bottom": [px(mx, y) for y in range(y1, fh)],
                     "top": [px(mx, y) for y in range(y0 - 1, -1, -1)],
                 }
+                if rad > 0:
+                    lines["corner"] = [px(x1 + d, y1 + d) for d in range(40)]
                 case_worst = 0
                 for name, got in lines.items():
                     ours = sdk[name][:len(got)]

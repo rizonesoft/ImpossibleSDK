@@ -127,10 +127,15 @@ static size_t utf8_encode_cp(uint32_t cp, char out[4]) {
     return 0u;
 }
 
-/* Case-insensitive key for one scalar: Unicode 16 simple case folding (CaseFolding.txt statuses C and S, from the
-   unicode part) for every script, plus Turkish dotted capital I (U+0130) to 'i', the one pair simple folding leaves
-   apart that WinUI's locale-aware uppercase joins. */
-static uint32_t cp_fold(uint32_t cp) {
+/* Case-insensitive key for one scalar: Unicode 16 simple case folding (CaseFolding.txt statuses C and S) for general
+   locales, or Turkic case folding (IM_CASEFOLD_TURKIC: I -> ı U+0131, İ -> i U+0069) when turkic is true. */
+static uint32_t cp_fold(uint32_t cp, bool turkic) {
+    if (turkic) {
+        uint32_t out = cp;
+        size_t n = 0;
+        if (im_unicode_casefold(IM_CASEFOLD_TURKIC, &cp, 1u, &out, 1u, &n) != IM_UNICODE_OK || n != 1u) return cp;
+        return out;
+    }
     if (cp == 0x0130u) return 'i';
     uint32_t out = cp;
     size_t n = 0;
@@ -138,19 +143,19 @@ static uint32_t cp_fold(uint32_t cp) {
     return out;
 }
 
-static bool str_ieq(const char *a, const char *b) {
+static bool str_ieq(const char *a, const char *b, bool turkic) {
     if (!a || !b) return false;
     while (*a && *b) {
-        if (cp_fold(utf8_next_cp(&a)) != cp_fold(utf8_next_cp(&b))) return false;
+        if (cp_fold(utf8_next_cp(&a), turkic) != cp_fold(utf8_next_cp(&b), turkic)) return false;
     }
     return *a == '\0' && *b == '\0';
 }
 
-static bool str_iprefix(const char *prefix, const char *full) {
+static bool str_iprefix(const char *prefix, const char *full, bool turkic) {
     if (!prefix || !full) return false;
     while (*prefix) {
         if (!*full) return false;
-        if (cp_fold(utf8_next_cp(&prefix)) != cp_fold(utf8_next_cp(&full))) return false;
+        if (cp_fold(utf8_next_cp(&prefix), turkic) != cp_fold(utf8_next_cp(&full), turkic)) return false;
     }
     return true;
 }
@@ -691,6 +696,11 @@ void im_focus_set_access_key_mode(im_focus_manager *fm, bool active) {
     for (size_t i = 0; i < sizeof(fm->access_key_buf); i++) fm->access_key_buf[i] = '\0';
 }
 
+void im_focus_set_turkic_casing(im_focus_manager *fm, bool turkic) {
+    if (!fm) return;
+    fm->turkic_casefold = turkic;
+}
+
 im_node *im_focus_activate_access_key(im_focus_manager *fm, const char *key) {
     if (!fm || !fm->tree || !fm->tree->root || !key || !key[0]) return NULL;
     tree_cursor akc;
@@ -702,7 +712,7 @@ im_node *im_focus_activate_access_key(im_focus_manager *fm, const char *key) {
             walk = cursor_next(&akc, false);
             continue;
         }
-        if (walk->access_key[0] != '\0' && str_ieq(walk->access_key, key)) {
+        if (walk->access_key[0] != '\0' && str_ieq(walk->access_key, key, fm->turkic_casefold)) {
             im_focus_set_access_key_mode(fm, false);
             if (im_focus_is_focusable(walk)) {
                 im_focus_set(fm, walk, IM_FOCUS_KEYBOARD);
@@ -713,6 +723,15 @@ im_node *im_focus_activate_access_key(im_focus_manager *fm, const char *key) {
         walk = cursor_next(&akc, true);
     }
     return NULL;
+}
+
+im_node *im_focus_activate_access_key_cp(im_focus_manager *fm, uint32_t codepoint) {
+    if (!fm || codepoint < 0x20u || codepoint == 0x7Fu || codepoint > 0x10FFFFu) return NULL;
+    char enc[5] = { 0 };
+    size_t n = utf8_encode_cp(codepoint, enc);
+    if (n == 0u) return NULL;
+    enc[n] = '\0';
+    return im_focus_activate_access_key(fm, enc);
 }
 
 im_node *im_focus_feed_access_key(im_focus_manager *fm, uint32_t codepoint) {
@@ -744,9 +763,9 @@ im_node *im_focus_feed_access_key(im_focus_manager *fm, uint32_t codepoint) {
             continue;
         }
         if (walk->access_key[0] != '\0') {
-            if (str_ieq(walk->access_key, fm->access_key_buf)) {
+            if (str_ieq(walk->access_key, fm->access_key_buf, fm->turkic_casefold)) {
                 if (!exact) exact = walk;
-            } else if (str_iprefix(fm->access_key_buf, walk->access_key)) {
+            } else if (str_iprefix(fm->access_key_buf, walk->access_key, fm->turkic_casefold)) {
                 has_longer_prefix = true;
             }
         }

@@ -347,7 +347,7 @@ static void test_tab_xyfocus_and_access_keys(void) {
     check(im_focus_current(&fm) == b && tlog.text_count == 1u && tlog.text_cps[0] == 's',
           "Ordinary typing 's' goes to focused control and does NOT trigger AccessKey");
 
-    im_input_event alt_s = { .kind = IM_INPUT_KEY_DOWN, .key = 'S', .mods = IM_INPUT_MOD_ALT };
+    im_input_event alt_s = { .kind = IM_INPUT_KEY_DOWN, .key = 'S', .codepoint = 'S', .mods = IM_INPUT_MOD_ALT };
     im_input_result ras = im_input_route(&router, &alt_s);
     check(ras.outcome == IM_INPUT_OUTCOME_ACCESS_KEY && im_focus_current(&fm) == a && a->focus_state == IM_FOCUS_KEYBOARD,
           "Alt+S activates single-char AccessKey with keyboard focus");
@@ -753,7 +753,7 @@ static void test_round1_regressions(void) {
     im_node *loc_btn = add_btn(&tree, root, "loc", 150 * IM_ONE, 60 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
     im_node_set_access_key(loc_btn, "\xC3\x89"); /* UTF-8 'É' */
     im_input_event alt_dn = { .kind = IM_INPUT_KEY_DOWN, .key = IM_VK_MENU, .mods = IM_INPUT_MOD_ALT };
-    im_input_event alt_s  = { .kind = IM_INPUT_KEY_DOWN, .key = 'S', .mods = IM_INPUT_MOD_ALT };
+    im_input_event alt_s  = { .kind = IM_INPUT_KEY_DOWN, .key = 'S', .codepoint = 'S', .mods = IM_INPUT_MOD_ALT };
     im_input_event alt_up = { .kind = IM_INPUT_KEY_UP, .key = IM_VK_MENU, .mods = 0 };
     im_input_event txt_x  = { .kind = IM_INPUT_TEXT, .codepoint = 'x' };
     im_input_route(&router, &alt_dn);
@@ -1083,6 +1083,18 @@ static void test_round1_regressions(void) {
         im_node_set_access_key(fbtn, "\xE1\xBA\xA0"); /* Vietnamese Ạ U+1EA0 */
         im_focus_set_access_key_mode(&ffm, true);
         check(im_focus_feed_access_key(&ffm, 0x1EA1u) == fbtn, "R1-2: Vietnamese 'Ạ' matches typed 'ạ'");
+
+        /* Reconciliation 2-1: Turkish locale distinguishes I/ı from İ/i even when 'I' precedes 'İ' in tree order. */
+        im_node *tr_i = add_btn(&ft, froot, "tr_i", 10 * IM_ONE, 70 * IM_ONE, 40 * IM_ONE, 20 * IM_ONE);
+        im_node *tr_idot = add_btn(&ft, froot, "tr_idot", 60 * IM_ONE, 70 * IM_ONE, 40 * IM_ONE, 20 * IM_ONE);
+        im_node_set_access_key(tr_i, "I");
+        im_node_set_access_key(tr_idot, "\xC4\xB0"); /* İ U+0130 */
+        im_focus_set_turkic_casing(&ffm, true);
+        im_focus_set_access_key_mode(&ffm, true);
+        check(im_focus_feed_access_key(&ffm, 'i') == tr_idot, "R2-1: Turkish 'i' activates 'İ', not earlier 'I'");
+        im_focus_set_access_key_mode(&ffm, true);
+        check(im_focus_feed_access_key(&ffm, 0x0131u) == tr_i, "R2-1: Turkish dotless 'ı' activates 'I', not 'İ'");
+        im_focus_set_turkic_casing(&ffm, false);
     }
 
     im_focus_destroy(&ffm);

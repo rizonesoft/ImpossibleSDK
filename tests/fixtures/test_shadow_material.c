@@ -85,11 +85,11 @@ static uint32_t parse_uint(const wchar_t **cmd) {
     return v;
 }
 
-/* --shadow-dump Z PERCENT THEME(0 light, 1 dark): draw a square-cornered 200 by 120 DIP caster's elevation shadow on
-   its theme's ground at PERCENT scale and print the blue channel along the four centre lines leaving the caster, for
-   the double-precision oracle in tests/test_ui.py. */
+/* --shadow-dump Z PERCENT THEME(0 light, 1 dark) [RADIUS]: draw a 200 by 120 DIP caster's elevation shadow on
+   its theme's ground at PERCENT scale and print the blue channel along the four centre lines leaving the caster
+   (plus bottom-right diagonal corner pixels when RADIUS > 0), for the oracles in tests/test_ui.py and test_live.py. */
 static int shadow_dump(const wchar_t *cmd, im_allocator alloc) {
-    uint32_t z = parse_uint(&cmd), pct = parse_uint(&cmd), dark = parse_uint(&cmd);
+    uint32_t z = parse_uint(&cmd), pct = parse_uint(&cmd), dark = parse_uint(&cmd), rad_dip = parse_uint(&cmd);
     im_fixed scale = (im_fixed)(((int64_t)pct * IM_ONE) / 100);
     int cw = (int)(200u * pct / 100u), ch = (int)(120u * pct / 100u), pad = (int)(300u * pct / 100u);
     int w = cw + 2 * pad, h = ch + 2 * pad;
@@ -102,8 +102,9 @@ static int shadow_dump(const wchar_t *cmd, im_allocator alloc) {
     im_surface s = { px, w, h, w, pal, scale, NULL, NULL };
     im_shadow_cache cache;
     im_shadow_cache_init(&cache, alloc, 0u);
+    im_fixed r_px = (im_fixed)(((int64_t)rad_dip * (int64_t)scale) );
     bool ok = im_shadow_draw(&s, &cache, (im_rect){FX(pad), FX(pad), FX(pad + cw), FX(pad + ch)},
-                             (im_radii){0, 0, 0, 0}, (im_fixed)((int64_t)z * IM_ONE));
+                             (im_radii){r_px, r_px, r_px, r_px}, (im_fixed)((int64_t)z * IM_ONE));
     im_shadow_cache_destroy(&cache);
     write_str(STD_OUTPUT_HANDLE, "size ");
     write_uint((uint32_t)w); write_uint((uint32_t)h); write_uint((uint32_t)pad); write_uint((uint32_t)pad);
@@ -117,6 +118,13 @@ static int shadow_dump(const wchar_t *cmd, im_allocator alloc) {
     for (int y = pad + ch; y < h; y++) write_uint(px[(size_t)y * (size_t)w + (size_t)mx] & 0xFFu);
     write_str(STD_OUTPUT_HANDLE, "\ntop ");
     for (int y = pad - 1; y >= 0; y--) write_uint(px[(size_t)y * (size_t)w + (size_t)mx] & 0xFFu);
+    if (rad_dip > 0u) {
+        write_str(STD_OUTPUT_HANDLE, "\ncorner ");
+        for (int d = 0; d < 40; d++) {
+            int cx = pad + cw + d, cy = pad + ch + d;
+            if (cx < w && cy < h) write_uint(px[(size_t)cy * (size_t)w + (size_t)cx] & 0xFFu);
+        }
+    }
     write_str(STD_OUTPUT_HANDLE, "\n");
     alloc.free(alloc.ctx, px, bytes);
     return ok ? 0 : 1;
@@ -319,6 +327,17 @@ int im_main(void) {
                   m[2].opacity == 128u && m[0].opacity == 255u && m[0].clip_right == 160,
                   "regions carry the clip and the group opacity in force");
             CHECK(fpix[50 * 160 + 5] == 0u, "an active Mica window background is left transparent for the system");
+            /* Zero-opacity Mica must NEVER clear destination pixels behind it (Reconciliation 1 #2). */
+            fpix[50 * 160 + 5] = 0x00ABCDEFu;
+            im_layer_ctx lc0;
+            CHECK(im_layer_init(&lc0, &fs, alloc, 0u), "zero-opacity layer ctx");
+            CHECK(im_layer_push(&lc0, (im_rect){0, 0, FX(160), FX(100)}, 0u, false, (im_radii){0,0,0,0}) != IM_LAYER_ERR,
+                  "zero-opacity group");
+            CHECK(im_material_draw(&fs, &frame, (im_rect){0, 0, FX(160), FX(100)}, (im_radii){0,0,0,0},
+                                   IM_MATERIAL_MICA_ALT, NULL, &pal_dark, true, true), "zero-opacity Mica Alt");
+            im_layer_pop(&lc0);
+            im_layer_destroy(&lc0);
+            CHECK(fpix[50 * 160 + 5] == 0x00ABCDEFu, "R1-2: zero-opacity backdrop material does not erase destination pixels");
             im_material_list_destroy(&frame);
 
             /* Transparency off: the host's preference forces the fallback and says so, whatever the host supports. */

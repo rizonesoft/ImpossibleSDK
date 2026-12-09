@@ -278,7 +278,10 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
         }
         return 0;
     }
-    case WM_CHAR: {
+    case WM_CHAR:
+    case WM_SYSCHAR: {
+        uint32_t mods = current_mods();
+        if (message == WM_SYSCHAR && (longer & (1L << 29)) != 0) mods |= IM_MOD_ALT;
         uint32_t unit = (uint32_t)(wide & 0xFFFFu);
         uint16_t high = window->state ? window->state->pending_high_surrogate : 0u;
         if (unit >= 0xD800u && unit <= 0xDBFFu) {
@@ -289,13 +292,21 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
             if (window->state) window->state->pending_high_surrogate = 0u;
             if (high >= 0xD800u && high <= 0xDBFFu) {
                 uint32_t cp = 0x10000u + (((uint32_t)(high - 0xD800u) << 10) | (uint32_t)(unit - 0xDC00u));
-                send(window, handle, (im_event){.kind = IM_TEXT_INPUT, .codepoint = cp, .mods = current_mods()});
+                bool handled = send(window, handle, (im_event){.kind = IM_TEXT_INPUT, .codepoint = cp, .mods = mods});
+                if (message == WM_SYSCHAR && !handled) {
+                    return DefWindowProcW(handle, message, wide, longer);
+                }
             }
             return 0;
         }
         if (window->state) window->state->pending_high_surrogate = 0u;
         if (unit >= 0x20u && unit != 0x7Fu) {
-            send(window, handle, (im_event){.kind = IM_TEXT_INPUT, .codepoint = unit, .mods = current_mods()});
+            bool handled = send(window, handle, (im_event){.kind = IM_TEXT_INPUT, .codepoint = unit, .mods = mods});
+            if (message == WM_SYSCHAR && !handled) {
+                return DefWindowProcW(handle, message, wide, longer);
+            }
+        } else if (message == WM_SYSCHAR) {
+            return DefWindowProcW(handle, message, wide, longer);
         }
         return 0;
     }

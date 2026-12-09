@@ -41,7 +41,11 @@ typedef struct win_test_ctx {
     im_focus_manager fm;
     im_input_router router;
     im_node *btn;
+    im_node *btn_a;
+    im_node *btn_ru;
     bool posted;
+    bool ru_activated;
+    bool a_falsely_activated;
     int wheel_v;
     int wheel_h;
     int cancel_count;
@@ -154,9 +158,17 @@ static void on_paint(im_window *window, im_canvas *canvas) {
     proc(hwnd, WM_CHAR, (WPARAM)'A', 0);
     proc(hwnd, WM_UNICHAR, (WPARAM)0x1F601u, 0);
 
-    /* 6. WM_SYSKEYDOWN: standalone F10 (bit 29 == 0 -> NO Alt modifier) vs Alt+S (bit 29 == 1 -> Alt modifier + AccessKey "S") */
+    /* 6. WM_SYSKEYDOWN + WM_SYSCHAR: standalone F10 (bit 29 == 0 -> NO Alt modifier),
+          Alt+S (WM_SYSKEYDOWN + WM_SYSCHAR -> AccessKey "S"), and Russian layout Alt+Ф
+          (VK_A on WM_SYSKEYDOWN followed by WM_SYSCHAR U+0444 'ф' -> activates btn_ru "Ф", never btn_a "A"). */
     proc(hwnd, WM_SYSKEYDOWN, (WPARAM)VK_F10, 0);
     proc(hwnd, WM_SYSKEYDOWN, (WPARAM)'S', (LPARAM)(1L << 29));
+    proc(hwnd, WM_SYSCHAR, (WPARAM)'s', (LPARAM)(1L << 29));
+    proc(hwnd, WM_SYSKEYUP, (WPARAM)VK_MENU, 0);
+    proc(hwnd, WM_SYSKEYDOWN, (WPARAM)'A', (LPARAM)(1L << 29));
+    if (im_focus_current(&c->fm) == c->btn_a) c->a_falsely_activated = true;
+    proc(hwnd, WM_SYSCHAR, (WPARAM)0x0444u, (LPARAM)(1L << 29));
+    if (im_focus_current(&c->fm) == c->btn_ru) c->ru_activated = true;
     proc(hwnd, WM_SYSKEYUP, (WPARAM)VK_MENU, 0);
 
     /* 7. WM_DPICHANGED updates DPI to 144 (1.5x), then click at scaled device pixel (180, 60) -> logical (120, 40) inside btn [20..140, 20..60]! */
@@ -191,6 +203,14 @@ int im_main(void) {
     ctx.btn->absolute_rect = (im_rect){ 20 * IM_ONE, 20 * IM_ONE, 140 * IM_ONE, 60 * IM_ONE };
     im_node_set_access_key(ctx.btn, "S");
     im_tree_append_child(&ctx.tree, root, ctx.btn);
+    ctx.btn_a = im_tree_create_node(&ctx.tree, IM_ELEM_BUTTON, "btn_a");
+    ctx.btn_a->absolute_rect = (im_rect){ 20 * IM_ONE, 70 * IM_ONE, 80 * IM_ONE, 100 * IM_ONE };
+    im_node_set_access_key(ctx.btn_a, "A");
+    im_tree_append_child(&ctx.tree, root, ctx.btn_a);
+    ctx.btn_ru = im_tree_create_node(&ctx.tree, IM_ELEM_BUTTON, "btn_ru");
+    ctx.btn_ru->absolute_rect = (im_rect){ 90 * IM_ONE, 70 * IM_ONE, 150 * IM_ONE, 100 * IM_ONE };
+    im_node_set_access_key(ctx.btn_ru, "\xD0\xA4"); /* Russian 'Ф' U+0424 */
+    im_tree_append_child(&ctx.tree, root, ctx.btn_ru);
     im_focus_init(&ctx.fm, &ctx.tree);
     im_input_router_init(&ctx.router, &ctx.tree, &ctx.fm, IM_ONE);
     im_input_router_set_handler(&ctx.router, on_routed, &ctx);
@@ -212,7 +232,9 @@ int im_main(void) {
                ctx.text_cps[1] == 0x1F600u &&
                ctx.text_cps[2] == 'A' &&
                ctx.text_cps[3] == 0x1F601u) &&
-              (ctx.access_hits == 1) &&
+              (ctx.access_hits == 2) &&
+              ctx.ru_activated &&
+              !ctx.a_falsely_activated &&
               (ctx.dpi_events == 1 && ctx.last_dpi == 144 && ctx.router.scale == (IM_ONE + IM_ONE / 2));
 
     im_input_router_destroy(&ctx.router);

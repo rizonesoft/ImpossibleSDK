@@ -89,6 +89,8 @@ static im_backdrop_kind backdrop_for_frame(const im_window *window, const im_mat
         const im_material_region *r = &regions[i];
         if (r->kind != IM_MATERIAL_MICA && r->kind != IM_MATERIAL_MICA_ALT &&
             r->kind != IM_MATERIAL_ACRYLIC_BACKDROP) continue;
+        if (r->opacity == 0u) continue;
+        if (r->clip_left > 0 || r->clip_top > 0 || r->clip_right < client.right || r->clip_bottom < client.bottom) continue;
         if ((r->device_bounds.left >> 16) > 0 || (r->device_bounds.top >> 16) > 0 ||
             ((r->device_bounds.right + IM_ONE - 1) >> 16) < client.right ||
             ((r->device_bounds.bottom + IM_ONE - 1) >> 16) < client.bottom) continue;
@@ -114,10 +116,7 @@ static im_host_result win_present_materials(void *ctx, const im_material_region 
 
 typedef LONG (WINAPI *reg_get_value_fn)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
 
-static im_host_result win_transparency_enabled(void *ctx, bool *out_enabled) {
-    (void)ctx;
-    if (!out_enabled) return IM_HOST_INVALID;
-    *out_enabled = true; /* Windows' default when the value is absent */
+static reg_get_value_fn resolve_reg_get_value(void) {
     static bool probed = false;
     static reg_get_value_fn get_value = NULL;
     if (!probed) {
@@ -125,11 +124,72 @@ static im_host_result win_transparency_enabled(void *ctx, bool *out_enabled) {
         HMODULE advapi = LoadLibraryW(L"advapi32.dll");
         if (advapi) get_value = (reg_get_value_fn)(void *)GetProcAddress(advapi, "RegGetValueW");
     }
+    return get_value;
+}
+
+static bool parse_rgb_triplet(const wchar_t *s, uint32_t *out_argb) {
+    if (!s || !out_argb) return false;
+    uint32_t comps[3] = {0u, 0u, 0u};
+    for (int i = 0; i < 3; i++) {
+        while (*s == L' ' || *s == L'\t') s++;
+        if (*s < L'0' || *s > L'9') return false;
+        uint32_t v = 0u;
+        while (*s >= L'0' && *s <= L'9') { v = v * 10u + (uint32_t)(*s - L'0'); s++; }
+        if (v > 255u) v = 255u;
+        comps[i] = v;
+    }
+    *out_argb = 0xFF000000u | (comps[0] << 16) | (comps[1] << 8) | comps[2];
+    return true;
+}
+
+static im_host_result win_transparency_enabled(void *ctx, bool *out_enabled) {
+    (void)ctx;
+    if (!out_enabled) return IM_HOST_INVALID;
+    *out_enabled = true; /* Windows' default when the value is absent */
+    reg_get_value_fn get_value = resolve_reg_get_value();
     if (!get_value) return IM_HOST_UNSUPPORTED;
     DWORD value = 1u, size = sizeof(value);
     LONG rc = get_value(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
                         L"EnableTransparency", 0x00000010u /* RRF_RT_REG_DWORD */, NULL, &value, &size);
     if (rc == 0) *out_enabled = (value != 0u);
+    return IM_HOST_OK;
+}
+
+static im_host_result win_system_palette(void *ctx, im_palette *out_palette) {
+    (void)ctx;
+    if (!out_palette) return IM_HOST_INVALID;
+    *out_palette = (im_palette){.theme = IM_DARK};
+    reg_get_value_fn get_value = resolve_reg_get_value();
+    if (!get_value) return IM_HOST_UNSUPPORTED;
+    /* Check Windows High Contrast first (HKCU\Control Panel\Accessibility\HighContrast\Flags bit 0 = HCF_HIGHCONTRASTON). */
+    wchar_t flags_buf[32] = {0};
+    DWORD fsize = sizeof(flags_buf);
+    LONG frc = get_value(HKEY_CURRENT_USER, L"Control Panel\\Accessibility\\HighContrast",
+                         L"Flags", 0x00000002u /* RRF_RT_REG_SZ */, NULL, flags_buf, &fsize);
+    uint32_t hc_flags = 0u;
+    if (frc == 0) {
+        const wchar_t *p = flags_buf;
+        while (*p >= L'0' && *p <= L'9') { hc_flags = hc_flags * 10u + (uint32_t)(*p - L'0'); p++; }
+    }
+    if ((hc_flags & 1u) != 0u) {
+        out_palette->theme = IM_CONTRAST;
+        out_palette->slot[IM_SLOT_COLOR_WINDOW] = 0xFF000000u;
+        wchar_t rgb_buf[32] = {0};
+        DWORD rsize = sizeof(rgb_buf);
+        if (get_value(HKEY_CURRENT_USER, L"Control Panel\\Colors", L"Window",
+                      0x00000002u /* RRF_RT_REG_SZ */, NULL, rgb_buf, &rsize) == 0) {
+            uint32_t win_argb = 0xFF000000u;
+            if (parse_rgb_triplet(rgb_buf, &win_argb)) {
+                out_palette->slot[IM_SLOT_COLOR_WINDOW] = win_argb;
+            }
+        }
+        return IM_HOST_OK;
+    }
+    DWORD apps_light = 0u, lsize = sizeof(apps_light);
+    if (get_value(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                  L"AppsUseLightTheme", 0x00000010u /* RRF_RT_REG_DWORD */, NULL, &apps_light, &lsize) == 0) {
+        out_palette->theme = apps_light ? IM_LIGHT : IM_DARK;
+    }
     return IM_HOST_OK;
 }
 
@@ -146,6 +206,7 @@ void im_win_host_init(im_host *host, im_window *window) {
     host->set_cursor = win_set_cursor;
     host->present_materials = win_present_materials;
     host->transparency_enabled = win_transparency_enabled;
+    host->system_palette = win_system_palette;
 }
 
 bool im_win_event_to_input(const im_event *wev, im_input_event *out) {

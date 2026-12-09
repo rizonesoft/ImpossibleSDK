@@ -166,8 +166,15 @@ bool im_material_draw(im_surface *surface, im_material_list *list, im_rect bound
         if (!list_append(list, &reg)) return false;
     }
 
+    if (reg.opacity == 0u || reg.clip_left >= reg.clip_right || reg.clip_top >= reg.clip_bottom) {
+        return true;
+    }
     if (!reg.uses_fallback && im_material_is_window_backdrop(kind)) {
-        clear_region(surface, device, bounds, radii); /* the system draws this material behind the window */
+        /* Only punch through the root framebuffer when unlayered and fully opaque; inside an offscreen layer
+           or partial-opacity group, do not bypass the layer compositor to erase destination pixels. */
+        if (!surface->layers || (surface->layers->frame_count == 0u && reg.opacity == 255u)) {
+            clear_region(surface, device, bounds, radii);
+        }
         return true;
     }
     uint32_t paint_col = reg.uses_fallback ? reg.fallback_argb : reg.tint_argb;

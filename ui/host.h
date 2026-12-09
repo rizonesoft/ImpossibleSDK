@@ -78,10 +78,11 @@ typedef struct im_host {
     im_host_result (*file_pick)(IM_CONTEXT void *ctx, im_file_pick_kind kind, char *utf8_path, size_t cap, size_t *out_len);
     im_host_result (*announce)(IM_CONTEXT void *ctx, const char *utf8_text);
 
-    /* v3 additions: the frame's material regions, and the system transparency-effects preference.
+    /* v3 additions: the frame's material regions, transparency-effects preference, and active system palette.
        present_materials borrows regions only for the duration of the call. */
     im_host_result (*present_materials)(IM_CONTEXT void *ctx, const im_material_region *regions, uint32_t count);
     im_host_result (*transparency_enabled)(IM_CONTEXT void *ctx, bool *out_enabled);
+    im_host_result (*system_palette)(IM_CONTEXT void *ctx, im_palette *out_palette);
 } im_host;
 
 /* Minimum readable table prefix (header: version, size, ctx). */
@@ -144,6 +145,10 @@ im_host_result im_host_present_materials(const im_host *host, const im_material_
 
 /* Read the system transparency-effects preference; sets *out_enabled=true and returns IM_HOST_UNSUPPORTED if absent. */
 im_host_result im_host_transparency_enabled(const im_host *host, bool *out_enabled);
+
+/* Read the active system theme palette (Light, Dark, or Contrast with system window colour);
+   defaults *out_palette to Dark and returns IM_HOST_UNSUPPORTED if absent. */
+im_host_result im_host_system_palette(const im_host *host, im_palette *out_palette);
 
 #ifdef __cplusplus
 }

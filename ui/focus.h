@@ -30,6 +30,7 @@ typedef struct im_focus_manager {
     im_focus_dir xy_last_dir;
     /* Access-key Alt mode buffer (up to 6 UTF-8 codepoints, matching AccessKey.cpp). */
     bool access_key_mode;
+    bool turkic_casefold;
     char access_key_buf[28];
     uint32_t access_key_len;
     /* Optional change callback fired after focus moves (old_node -> new_node). */
@@ -65,6 +66,9 @@ im_node *im_focus_move_direction(im_focus_manager *fm, im_focus_dir dir);
 /* Enter or exit Alt access-key mode (clears any buffered prefix). */
 void im_focus_set_access_key_mode(im_focus_manager *fm, bool active);
 
+/* Enable or disable Turkic I/ı and İ/i case folding for access keys (Turkish/Azerbaijani locales). */
+void im_focus_set_turkic_casing(im_focus_manager *fm, bool turkic);
+
 /* Process one ASCII/UTF-8 character while in Alt access-key mode (case-insensitive).
    Returns the activated node on exact match (focusing it with IM_FOCUS_KEYBOARD and exiting mode),
    or NULL when buffering a prefix or when no match exists (exiting mode on mismatch). */
@@ -73,6 +77,10 @@ im_node *im_focus_feed_access_key(im_focus_manager *fm, uint32_t codepoint);
 /* Direct one-shot access-key lookup and activation (for Alt+<key> shortcuts).
    Returns the activated node (focused with IM_FOCUS_KEYBOARD), or NULL if none matches. */
 im_node *im_focus_activate_access_key(im_focus_manager *fm, const char *key);
+
+/* Direct one-shot access-key lookup and activation for one translated Unicode scalar (e.g. WM_SYSCHAR).
+   Returns the activated node (focused with IM_FOCUS_KEYBOARD), or NULL if none matches. */
+im_node *im_focus_activate_access_key_cp(im_focus_manager *fm, uint32_t codepoint);
 
 #ifdef __cplusplus
 }

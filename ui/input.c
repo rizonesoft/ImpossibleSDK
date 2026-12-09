@@ -815,14 +815,15 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
             return res;
         }
 
-        /* Alt+<alphanumeric> direct access-key activation (never consumes Alt+F4 or plain typing). */
+        /* Alt+<key> direct access-key activation: only when a translated codepoint is supplied on the event
+           (Windows delivers translated layout characters via WM_SYSCHAR -> IM_INPUT_TEXT with IM_INPUT_MOD_ALT,
+           so virtual-key codes like VK_A are never misread as ASCII on non-Latin keyboard layouts). */
         if ((ev->mods & IM_INPUT_MOD_ALT) && !(ev->mods & IM_INPUT_MOD_CTRL)) {
-            if ((ev->key >= 'A' && ev->key <= 'Z') || (ev->key >= '0' && ev->key <= '9')) {
-                char key_str[2] = { (char)ev->key, '\0' };
+            if (ev->codepoint >= 0x20u && ev->codepoint != 0x7Fu) {
                 im_node *orig_slot[1] = { res.original_target };
                 im_input_dispatch_frame fguard = { res.original_target, orig_slot, 1u, r->active_dispatch };
                 r->active_dispatch = &fguard;
-                im_node *act = im_focus_activate_access_key(r->focus, key_str);
+                im_node *act = im_focus_activate_access_key_cp(r->focus, ev->codepoint);
                 r->active_dispatch = fguard.prev;
                 res.original_target = orig_slot[0];
                 if (act) {
@@ -904,6 +905,22 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
     }
 
     case IM_INPUT_TEXT: {
+        if (r->focus && (ev->mods & IM_INPUT_MOD_ALT) && !(ev->mods & IM_INPUT_MOD_CTRL)) {
+            r->alt_chord_consumed = true;
+            im_node *orig_slot[1] = { r->focus->focused };
+            im_input_dispatch_frame fguard = { r->focus->focused, orig_slot, 1u, r->active_dispatch };
+            r->active_dispatch = &fguard;
+            im_node *act = im_focus_activate_access_key_cp(r->focus, ev->codepoint);
+            r->active_dispatch = fguard.prev;
+            res.original_target = orig_slot[0];
+            if (act) {
+                res.target = act;
+                res.outcome = IM_INPUT_OUTCOME_ACCESS_KEY;
+                res.handled = true;
+                res.needs_repaint = true;
+            }
+            return res;
+        }
         if (r->focus && r->focus->access_key_mode) {
             im_node *act = im_focus_feed_access_key(r->focus, ev->codepoint);
             res.target = act;

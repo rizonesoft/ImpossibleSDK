@@ -97,6 +97,8 @@ im_host_result im_host_require(const im_host *host, const char *callback_name, c
         ok = HOST_HAS(host, present_materials);
     } else if (str_eq(callback_name, "transparency_enabled")) {
         ok = HOST_HAS(host, transparency_enabled);
+    } else if (str_eq(callback_name, "system_palette")) {
+        ok = HOST_HAS(host, system_palette);
     } else {
         if (out_missing_name) *out_missing_name = callback_name;
         return IM_HOST_INVALID;
@@ -244,5 +246,16 @@ im_host_result im_host_transparency_enabled(const im_host *host, bool *out_enabl
     bool value = true;
     im_host_result res = host->transparency_enabled(host->ctx, &value);
     if (res == IM_HOST_OK) *out_enabled = value;
+    return res;
+}
+
+im_host_result im_host_system_palette(const im_host *host, im_palette *out_palette) {
+    if (!out_palette) return IM_HOST_INVALID;
+    *out_palette = (im_palette){.theme = IM_DARK};
+    if (!host_header_ok(host)) return IM_HOST_INVALID;
+    if (!HOST_HAS(host, system_palette)) return IM_HOST_UNSUPPORTED;
+    im_palette value = {.theme = IM_DARK};
+    im_host_result res = host->system_palette(host->ctx, &value);
+    if (res == IM_HOST_OK) *out_palette = value;
     return res;
 }
