@@ -4227,8 +4227,8 @@ class Drawing(unittest.TestCase):
                  "-I", str(td), "-I", str(ROOT / "ui"), "-I", str(ROOT / "include"),
                  "-I", str(ROOT / "parts" / "image"), "-I", str(ROOT / "parts" / "unicode"),
                  str(src_p), str(Path(td) / "template_data.c"), str(Path(td) / "states.c"),
-                 str(BUILD / "libImpossibleUI.a"),
-                 "-nostdlib", "-Wl,-emainCRTStartup", "-lkernel32", "-o", str(exe_p)],
+                 str(BUILD / "libImpossibleUI.a"), str(BUILD / "libImpossibleParts.a"), str(BUILD / "libImpossibleSDK.a"),
+                 "-nostdlib", "-Wl,--gc-sections", "-Wl,-emainCRTStartup", "-lkernel32", "-o", str(exe_p)],
                 capture_output=True, text=True,
             )
             self.assertEqual(c_res.returncode, 0, c_res.stdout + c_res.stderr)
