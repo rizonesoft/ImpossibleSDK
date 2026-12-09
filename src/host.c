@@ -1,6 +1,7 @@
 /* Impossible SDK: Windows Tier 0/1 implementation of the portable im_host callback table. */
 #include <impossible/win_host.h>
 #include "host.h"
+#include "input.h"
 #include "window_state.h"
 #include <windows.h>
 
@@ -90,4 +91,78 @@ void im_win_host_init(im_host *host, im_window *window) {
     host->free = win_free;
     host->now_ms = win_now_ms;
     host->set_cursor = win_set_cursor;
+}
+
+bool im_win_event_to_input(const im_event *wev, im_input_event *out) {
+    if (!wev || !out) return false;
+    memset(out, 0, sizeof(*out));
+    out->dev_x = (im_fixed)((int64_t)wev->x << 16);
+    out->dev_y = (im_fixed)((int64_t)wev->y << 16);
+    out->wheel_dx = wev->dx;
+    out->wheel_dy = wev->dy;
+    out->key = wev->key;
+    out->codepoint = wev->codepoint;
+    out->pointer_id = wev->pointer_id;
+    out->mods = wev->mods;
+    switch (wev->kind) {
+    case IM_POINTER_MOVE:
+        out->kind = IM_INPUT_POINTER_MOVE;
+        out->device = IM_DEVICE_MOUSE;
+        out->pointer_id = 0u;
+        return true;
+    case IM_POINTER_DOWN:
+        out->kind = IM_INPUT_POINTER_DOWN;
+        out->device = IM_DEVICE_MOUSE;
+        out->pointer_id = 0u;
+        return true;
+    case IM_POINTER_UP:
+        out->kind = IM_INPUT_POINTER_UP;
+        out->device = IM_DEVICE_MOUSE;
+        out->pointer_id = 0u;
+        return true;
+    case IM_POINTER_CANCEL:
+        out->kind = IM_INPUT_POINTER_CANCEL;
+        out->device = IM_DEVICE_MOUSE;
+        out->pointer_id = 0u;
+        return true;
+    case IM_POINTER_WHEEL:
+        out->kind = IM_INPUT_POINTER_WHEEL;
+        out->device = IM_DEVICE_MOUSE;
+        out->pointer_id = 0u;
+        return true;
+    case IM_TOUCH_DOWN:
+        out->kind = IM_INPUT_POINTER_DOWN;
+        out->device = IM_DEVICE_TOUCH;
+        return true;
+    case IM_TOUCH_MOVE:
+        out->kind = IM_INPUT_POINTER_MOVE;
+        out->device = IM_DEVICE_TOUCH;
+        return true;
+    case IM_TOUCH_UP:
+        out->kind = IM_INPUT_POINTER_UP;
+        out->device = IM_DEVICE_TOUCH;
+        return true;
+    case IM_TOUCH_CANCEL:
+        out->kind = IM_INPUT_POINTER_CANCEL;
+        out->device = IM_DEVICE_TOUCH;
+        return true;
+    case IM_KEY_DOWN:
+        out->kind = IM_INPUT_KEY_DOWN;
+        return true;
+    case IM_KEY_UP:
+        out->kind = IM_INPUT_KEY_UP;
+        return true;
+    case IM_TEXT_INPUT:
+        out->kind = IM_INPUT_TEXT;
+        return true;
+    case IM_DPI_CHANGED:
+        out->kind = IM_INPUT_DPI_CHANGED;
+        out->new_scale = wev->dpi > 0
+            ? (im_fixed)(((int64_t)wev->dpi * (int64_t)IM_ONE + 48) / 96)
+            : IM_ONE;
+        return true;
+    case IM_THEME_CHANGED:
+    default:
+        return false;
+    }
 }

@@ -1992,3 +1992,149 @@ class LiveReference(unittest.TestCase):
                         3.0,
                         f"{cid} line {idx} ({align_name}): origin mismatch sdk_x={sdk_x:.2f} winui_x={wl['X']:.2f}",
                     )
+
+    def test_live_focus_order_and_focus_visual_match_sdk(self):
+        """D01 T01 s6: real WinUI 3 Tab order + keyboard focus visual (Dark/Light) and real Windows WndProc roundtrip."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+
+        test_if = _test_binary("test-input-focus.exe")
+        test_wi = _test_binary("test-window-input.exe")
+        self.assertTrue(test_if.exists(), f"missing {test_if}; run tools/build.py first")
+        self.assertTrue(test_wi.exists(), f"missing {test_wi}; run tools/build.py first")
+
+        # 1. Real Windows WndProc -> im_win_event_to_input -> ui/input.c end-to-end roundtrip.
+        wr = subprocess.run([str(test_wi)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        self.assertEqual(wr.returncode, 0, wr.stdout + wr.stderr)
+        self.assertIn("test_window_input: ALL PASSED", wr.stdout)
+
+        # 2. Real WinUI 3 Tab order (conflicting TabIndex, tied indices, disabled control, Once container)
+        #    plus keyboard-focused Button (Dark and Light) compared against test-input-focus.exe --render-focus.
+        cases = [
+            {
+                "id": "focus-tab-order",
+                "case_group": "input",
+                "control": "StackPanel",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 360, "height": 180, "background": "#FF202020"},
+                "properties": {"Orientation": "Vertical", "Spacing": 4, "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
+                "children": [
+                    {"id": "tab-a", "control": "Button", "properties": {"Name": "A", "Content": "A", "TabIndex": 20, "Width": 80, "Height": 32}},
+                    {"id": "tab-b", "control": "Button", "properties": {"Name": "B", "Content": "B", "TabIndex": 5, "Width": 80, "Height": 32}},
+                    {"id": "tab-c", "control": "Button", "properties": {"Name": "C", "Content": "C", "TabIndex": 5, "Width": 80, "Height": 32}},
+                    {"id": "tab-dis", "control": "Button", "properties": {"Name": "DIS", "Content": "DIS", "IsEnabled": False, "Width": 80, "Height": 32}},
+                    {
+                        "id": "tab-once",
+                        "control": "StackPanel",
+                        "properties": {"Name": "OnceBox", "TabNavigation": "Once", "TabIndex": 10, "Orientation": "Horizontal"},
+                        "children": [
+                            {"id": "tab-o1", "control": "Button", "properties": {"Name": "O1", "Content": "O1", "Width": 80, "Height": 32}},
+                            {"id": "tab-o2", "control": "Button", "properties": {"Name": "O2", "Content": "O2", "Width": 80, "Height": 32}},
+                        ],
+                    },
+                ],
+                "script": [
+                    {"action": "key_press", "key": "Tab", "use_focused": True},
+                    {"action": "key_press", "key": "Tab", "use_focused": True},
+                    {"action": "key_press", "key": "Tab", "use_focused": True},
+                    {"action": "key_press", "key": "Tab", "use_focused": True},
+                    {"action": "key_press", "key": "Tab", "modifiers": ["Shift"], "use_focused": True},
+                    {"action": "key_press", "key": "Tab", "modifiers": ["Shift"], "use_focused": True},
+                ],
+            },
+            {
+                "id": "focus-btn-dark-rest",
+                "case_group": "input",
+                "control": "Button",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 160, "height": 64, "background": "#FF202020"},
+                "properties": {"Width": 120, "Height": 32, "HorizontalAlignment": "Center", "VerticalAlignment": "Center"},
+            },
+            {
+                "id": "focus-btn-dark-kbd",
+                "case_group": "input",
+                "control": "Button",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 160, "height": 64, "background": "#FF202020"},
+                "properties": {"Width": 120, "Height": 32, "HorizontalAlignment": "Center", "VerticalAlignment": "Center"},
+                "script": [{"action": "focus"}],
+            },
+            {
+                "id": "focus-btn-light-rest",
+                "case_group": "input",
+                "control": "Button",
+                "theme": "Light",
+                "scale": 1.0,
+                "frame": {"width": 160, "height": 64, "background": "#FFF3F3F3"},
+                "properties": {"Width": 120, "Height": 32, "HorizontalAlignment": "Center", "VerticalAlignment": "Center"},
+            },
+            {
+                "id": "focus-btn-light-kbd",
+                "case_group": "input",
+                "control": "Button",
+                "theme": "Light",
+                "scale": 1.0,
+                "frame": {"width": 160, "height": 64, "background": "#FFF3F3F3"},
+                "properties": {"Width": 120, "Height": 32, "HorizontalAlignment": "Center", "VerticalAlignment": "Center"},
+                "script": [{"action": "focus"}],
+            },
+        ]
+
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-focus-") as build_tmp:
+            exe = ref_run.build_reference(build_tmp)
+            cf = Path(build_tmp) / "focus_cases.json"
+            cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+            out_dir = Path(build_tmp) / "out"
+            ref_run.run_reference(exe, out_dir, cases_path=cf, work_dir=build_tmp)
+            manifest = json.loads((out_dir / "cases.json").read_text(encoding="utf-8"))
+            by_id = {c["id"]: c for c in manifest["cases"]}
+
+            # Verify Tab order in WinUI 3 matches ui/focus.c: B -> C -> O1 -> A -> (Shift+Tab) O1 -> C
+            got_seq = [
+                ev["Target"]
+                for ev in by_id["focus-tab-order"]["script"]["Events"]
+                if ev.get("Event") == "GotFocus"
+            ]
+            expected_names = ["B", "C", "O1", "A", "O1", "C"]
+            self.assertGreaterEqual(len(got_seq), len(expected_names), f"WinUI GotFocus trace too short: {got_seq}")
+            for exp_name, actual in zip(expected_names, got_seq[:len(expected_names)]):
+                self.assertIn(exp_name, actual, f"WinUI Tab order mismatch: expected {exp_name} in {actual}; full={got_seq}")
+
+            # Verify keyboard focus visual (Dark and Light):
+            # (a) WinUI focused frame differs from unfocused frame outside button bounds (proving rings were captured),
+            # (b) SDK rendered frame matches WinUI on straight edges (within <= 4) and corners (within <= 48).
+            frame_bytes = 160 * 64 * 4
+            for theme in ("dark", "light"):
+                rest_buf = (out_dir / f"focus-btn-{theme}-rest.bgra").read_bytes()
+                kbd_buf = (out_dir / f"focus-btn-{theme}-kbd.bgra").read_bytes()
+                self.assertEqual(len(rest_buf), frame_bytes)
+                self.assertEqual(len(kbd_buf), frame_bytes)
+                ring_diffs = 0
+                for y in range(12, 16):
+                    for x in range(40, 120):
+                        off = (y * 160 + x) * 4
+                        if max(abs(kbd_buf[off + c] - rest_buf[off + c]) for c in range(3)) > 16:
+                            ring_diffs += 1
+                self.assertGreater(ring_diffs, 60, f"{theme}: WinUI capture missing focus ring above button")
+
+                sdk_path = Path(build_tmp) / f"sdk_focus_{theme}.bgra"
+                subprocess.run(
+                    [str(test_if), "--render-focus", theme, ref_run.to_win_path(sdk_path)],
+                    capture_output=True, text=True, stdin=subprocess.DEVNULL, check=True,
+                )
+                sdk_buf = sdk_path.read_bytes()
+                self.assertEqual(len(sdk_buf), frame_bytes)
+                worst_edge = 0
+                worst_corner = 0
+                for p in range(160 * 64):
+                    x, y = p % 160, p // 160
+                    off = max(abs(sdk_buf[p * 4 + c] - kbd_buf[p * 4 + c]) for c in range(3))
+                    if (x < 28 or x >= 132) and (y < 24 or y >= 40):
+                        worst_corner = max(worst_corner, off)
+                    else:
+                        worst_edge = max(worst_edge, off)
+                self.assertLessEqual(worst_edge, 4, f"{theme} focus visual straight edge diff={worst_edge} > 4")
+                self.assertLessEqual(worst_corner, 48, f"{theme} focus visual corner diff={worst_corner} > 48")

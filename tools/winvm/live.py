@@ -33,7 +33,9 @@ ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 PASS = "tests/live-pass.json"
 COVERED = (
+    "include/impossible/win_host.h",
     "include/impossible/window.h",
+    "src/host.c",
     "src/window.c",
     "src/window_state.h",
     "tests/test_live.py",
@@ -41,11 +43,13 @@ COVERED = (
     "tests/layout_cases.py",
     "tests/fixtures/layout_reference.json",
     "tests/fixtures/layout_dump.c",
+    "tests/fixtures/test_input_focus.c",
     "tests/fixtures/test_panels.c",
     "tests/fixtures/test_resources.c",
     "tests/fixtures/test_transition.c",
     "tests/fixtures/test_shadow_material.c",
     "tests/fixtures/test_text.c",
+    "tests/fixtures/test_window_input.c",
     "tests/fixtures/control_shots.c",
     "tests/fixtures/path_theme_shots.h",
     "tests/fixtures/path_theme_shots.xaml",
@@ -65,6 +69,8 @@ COVERED = (
     "ui/dirty.h",
     "ui/draw.c",
     "ui/draw.h",
+    "ui/focus.c",
+    "ui/focus.h",
     "ui/font.c",
     "ui/font.h",
     "ui/gradient.c",

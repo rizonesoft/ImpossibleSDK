@@ -412,7 +412,68 @@ typedef struct im_node {
     im_fixed scroll_x;
     im_fixed scroll_y;
     char text[64];
+
+    /* Input, focus, and system focus visual properties (D01 T01 s6). */
+    struct im_tree *owner_tree;
+    bool is_enabled;
+    bool is_tab_stop;
+    bool is_hit_test_visible;
+    int32_t tab_index;
+    uint8_t tab_navigation;       /* im_tab_navigation: 0=Local, 1=Cycle, 2=Once */
+    uint8_t xy_focus_navigation;  /* im_xy_focus_nav: 0=Auto, 1=Disabled, 2=Enabled */
+    uint8_t focus_state;          /* im_focus_state: 0=Unfocused, 1=Pointer, 2=Programmatic, 3=Keyboard */
+    bool use_system_focus_visuals;
+    char access_key[8];
+    im_radii corner_radius;
+    im_thickness focus_visual_margin;
+    im_thickness focus_visual_primary_thickness;
+    im_thickness focus_visual_secondary_thickness;
+    bool has_focus_primary_brush;
+    enum im_brush_id focus_primary_brush;
+    bool has_focus_secondary_brush;
+    enum im_brush_id focus_secondary_brush;
 } im_node;
+
+/* Focus acquisition source matching WinUI FocusState. */
+typedef enum im_focus_state {
+    IM_FOCUS_UNFOCUSED = 0,
+    IM_FOCUS_POINTER = 1,
+    IM_FOCUS_PROGRAMMATIC = 2,
+    IM_FOCUS_KEYBOARD = 3
+} im_focus_state;
+
+/* Container Tab traversal mode matching WinUI KeyboardNavigationMode. */
+typedef enum im_tab_navigation {
+    IM_TAB_NAV_LOCAL = 0,
+    IM_TAB_NAV_CYCLE = 1,
+    IM_TAB_NAV_ONCE = 2
+} im_tab_navigation;
+
+/* Directional XYFocus enablement matching WinUI XYFocusKeyboardNavigationMode. */
+typedef enum im_xy_focus_nav {
+    IM_XY_FOCUS_AUTO = 0,
+    IM_XY_FOCUS_DISABLED = 1,
+    IM_XY_FOCUS_ENABLED = 2
+} im_xy_focus_nav;
+
+/* Tree observer notification reason for automatic input/focus cleanup. */
+typedef enum im_tree_obs_kind {
+    IM_TREE_OBS_DETACH = 0,
+    IM_TREE_OBS_DESTROY = 1,
+    IM_TREE_OBS_STATE_CHANGE = 2
+} im_tree_obs_kind;
+
+/* Callback registered on im_tree to clean up input/focus references before detachment or state loss. */
+typedef void (*im_tree_observer_fn)(struct im_tree *tree, im_node *node, im_tree_obs_kind kind, IM_CONTEXT void *ctx);
+
+/* Maximum number of observer hooks attached to one im_tree (e.g., input + focus managers). */
+#define IM_TREE_MAX_OBSERVERS 4
+
+/* Registered tree observer entry. */
+typedef struct im_tree_observer {
+    im_tree_observer_fn fn;
+    IM_CONTEXT void *ctx;
+} im_tree_observer;
 
 /* Maximum number of detached/destroyed subtree bounds buffered before overflowing to a full repaint. */
 #define IM_TREE_PENDING_DAMAGE_CAP 32
@@ -429,6 +490,8 @@ typedef struct im_tree {
     bool pending_damage_overflow;
     im_layout_error layout_error;
     char layout_error_name[128];
+    im_tree_observer observers[IM_TREE_MAX_OBSERVERS];
+    uint32_t observer_count;
 } im_tree;
 
 /* Initialise an empty element tree with a caller-supplied allocator. Returns false if invalid. */
@@ -648,6 +711,58 @@ im_align im_node_effective_v_content_align(const im_node *node);
 
 /* Resolve effective FlowDirection on node (inheriting from ancestors if unset). */
 im_flow_dir im_node_effective_flow_direction(const im_node *node);
+
+/* Register an observer callback on tree (called on subtree detach, destroy, disable, or collapse). */
+bool im_tree_add_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT void *ctx);
+
+/* Unregister a previously registered observer callback from tree. */
+void im_tree_remove_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT void *ctx);
+
+/* Set whether node is enabled for input and focus. Notifies tree observers when disabling. */
+void im_node_set_enabled(im_node *node, bool enabled);
+
+/* Set whether node participates in Tab/keyboard focus traversal. */
+void im_node_set_tab_stop(im_node *node, bool is_tab_stop);
+
+/* Set whether node participates in pointer hit-testing. */
+void im_node_set_hit_test_visible(im_node *node, bool visible);
+
+/* Set explicit TabIndex (INT32_MAX means default visual tree order). */
+void im_node_set_tab_index(im_node *node, int32_t tab_index);
+
+/* Set container Tab traversal mode (Local, Cycle, or Once). */
+void im_node_set_tab_navigation(im_node *node, im_tab_navigation mode);
+
+/* Set directional XYFocusKeyboardNavigation mode (Auto, Disabled, or Enabled). */
+void im_node_set_xy_focus_navigation(im_node *node, im_xy_focus_nav mode);
+
+/* Set access key string (up to 7 UTF-8/ASCII bytes; NULL or empty clears). */
+void im_node_set_access_key(im_node *node, const char *key);
+
+/* Enable or disable WinUI two-ring system focus visuals on node. */
+void im_node_set_use_system_focus_visuals(im_node *node, bool use_visuals);
+
+/* Set per-corner CornerRadius on node (used by border drawing and system focus visual corners). */
+void im_node_set_corner_radius(im_node *node, im_radii radii);
+
+/* Set per-edge FocusVisualMargin (negative values expand outward around layout bounds). */
+void im_node_set_focus_visual_margin(im_node *node, im_thickness margin);
+
+/* Set primary (outer) and secondary (inner) focus visual ring thicknesses. */
+void im_node_set_focus_visual_thickness(im_node *node, im_thickness primary, im_thickness secondary);
+
+/* Override primary and secondary focus visual brushes (pass false to revert to theme defaults). */
+void im_node_set_focus_visual_brushes(im_node *node, bool has_primary, enum im_brush_id primary,
+                                      bool has_secondary, enum im_brush_id secondary);
+
+/* Return true if node and all its ancestors are enabled. */
+bool im_node_is_effectively_enabled(const im_node *node);
+
+/* Return true if node and all its ancestors are visible (not Collapsed). */
+bool im_node_is_effectively_visible(const im_node *node);
+
+/* Compute the logical outer bounding box of node's two-ring focus visual (for dirty-rect invalidation). */
+bool im_node_focus_visual_bounds(const im_node *node, im_rect *out_rect);
 
 /* Instantiate a compiled WinUI template (ui/template_data.c) into a new control node subtree,
    resolving theme resources with im_value(palette, id) and wiring TemplateBindings.

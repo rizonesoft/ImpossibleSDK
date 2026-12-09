@@ -113,6 +113,21 @@ im_node *im_tree_create_node(im_tree *tree, im_element_kind kind, const char *na
         node->default_v_content_align = IM_ALIGN_CENTER;
     }
     node->visibility = IM_VIS_VISIBLE;
+    node->owner_tree = tree;
+    node->is_enabled = true;
+    node->is_tab_stop = (kind == IM_ELEM_BUTTON);
+    node->is_hit_test_visible = true;
+    node->tab_index = INT32_MAX;
+    node->tab_navigation = IM_TAB_NAV_LOCAL;
+    node->xy_focus_navigation = IM_XY_FOCUS_AUTO;
+    node->focus_state = IM_FOCUS_UNFOCUSED;
+    node->use_system_focus_visuals = true;
+    if (kind == IM_ELEM_BUTTON) {
+        node->corner_radius = (im_radii){ 4 * IM_ONE, 4 * IM_ONE, 4 * IM_ONE, 4 * IM_ONE };
+    }
+    node->focus_visual_margin = (im_thickness){ -3 * IM_ONE, -3 * IM_ONE, -3 * IM_ONE, -3 * IM_ONE };
+    node->focus_visual_primary_thickness = (im_thickness){ 2 * IM_ONE, 2 * IM_ONE, 2 * IM_ONE, 2 * IM_ONE };
+    node->focus_visual_secondary_thickness = (im_thickness){ 1 * IM_ONE, 1 * IM_ONE, 1 * IM_ONE, 1 * IM_ONE };
     node->opacity = IM_ONE;
     node->base_opacity = IM_ONE;
     node->transition_opacity = IM_ONE;
@@ -166,16 +181,30 @@ static void record_detached_damage(im_tree *tree, im_node *node) {
     }
 }
 
+static void notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind kind) {
+    if (!tree || !node) return;
+    im_tree_observer snap[IM_TREE_MAX_OBSERVERS];
+    uint32_t count = tree->observer_count;
+    if (count > IM_TREE_MAX_OBSERVERS) count = IM_TREE_MAX_OBSERVERS;
+    for (uint32_t i = 0; i < count; i++) snap[i] = tree->observers[i];
+    for (uint32_t i = 0; i < count; i++) {
+        if (snap[i].fn) snap[i].fn(tree, node, kind, snap[i].ctx);
+    }
+}
+
 void im_tree_destroy_subtree(im_tree *tree, im_node *node) {
     if (!tree || !node) return;
     if (node->parent) {
         im_tree_remove_child(tree, node->parent, node);
     } else if (tree->root == node) {
+        notify_tree_observers(tree, node, IM_TREE_OBS_DESTROY);
         record_detached_damage(tree, node);
         tree->root = NULL;
     } else {
+        notify_tree_observers(tree, node, IM_TREE_OBS_DESTROY);
         record_detached_damage(tree, node);
     }
+    notify_tree_observers(tree, node, IM_TREE_OBS_DESTROY);
     destroy_node_recursive(tree, node);
 }
 
@@ -249,7 +278,10 @@ bool im_tree_remove_child(im_tree *tree, im_node *parent, im_node *child) {
     if (!parent || !child || child->parent != parent) return false;
     for (uint32_t i = 0; i < parent->child_count; i++) {
         if (parent->children[i] == child) {
-            if (tree) record_detached_damage(tree, child);
+            if (tree) {
+                notify_tree_observers(tree, child, IM_TREE_OBS_DETACH);
+                record_detached_damage(tree, child);
+            }
             for (uint32_t j = i; j + 1u < parent->child_count; j++) {
                 parent->children[j] = parent->children[j + 1u];
             }
@@ -272,7 +304,10 @@ im_node *im_tree_replace_child(im_tree *tree, im_node *parent, uint32_t index, i
     if (is_ancestor(replacement, parent)) return NULL;
     if (index >= parent->child_count) return NULL;
     im_node *old = parent->children[index];
-    if (tree) record_detached_damage(tree, old);
+    if (tree) {
+        notify_tree_observers(tree, old, IM_TREE_OBS_DETACH);
+        record_detached_damage(tree, old);
+    }
     old->parent = NULL;
     detach_external_templated_parents(old, old);
     parent->children[index] = replacement;
@@ -540,7 +575,162 @@ void im_node_set_visibility(im_node *node, im_visibility visibility) {
     }
     if (node->visibility == visibility) return;
     node->visibility = visibility;
+    if (visibility == IM_VIS_COLLAPSED && node->owner_tree) {
+        notify_tree_observers(node->owner_tree, node, IM_TREE_OBS_STATE_CHANGE);
+    }
     im_tree_invalidate_measure(node);
+}
+
+bool im_tree_add_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT void *ctx) {
+    if (!tree || !fn) return false;
+    for (uint32_t i = 0; i < tree->observer_count; i++) {
+        if (tree->observers[i].fn == fn && tree->observers[i].ctx == ctx) return true;
+    }
+    if (tree->observer_count >= IM_TREE_MAX_OBSERVERS) return false;
+    tree->observers[tree->observer_count].fn = fn;
+    tree->observers[tree->observer_count].ctx = ctx;
+    tree->observer_count++;
+    return true;
+}
+
+void im_tree_remove_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT void *ctx) {
+    if (!tree || !fn) return;
+    for (uint32_t i = 0; i < tree->observer_count; i++) {
+        if (tree->observers[i].fn == fn && tree->observers[i].ctx == ctx) {
+            for (uint32_t j = i; j + 1u < tree->observer_count; j++) {
+                tree->observers[j] = tree->observers[j + 1u];
+            }
+            tree->observer_count--;
+            tree->observers[tree->observer_count].fn = NULL;
+            tree->observers[tree->observer_count].ctx = NULL;
+            return;
+        }
+    }
+}
+
+void im_node_set_enabled(im_node *node, bool enabled) {
+    if (!node || node->is_enabled == enabled) return;
+    node->is_enabled = enabled;
+    if (!enabled && node->owner_tree) {
+        notify_tree_observers(node->owner_tree, node, IM_TREE_OBS_STATE_CHANGE);
+    }
+    im_tree_invalidate_paint(node);
+}
+
+void im_node_set_tab_stop(im_node *node, bool is_tab_stop) {
+    if (!node || node->is_tab_stop == is_tab_stop) return;
+    node->is_tab_stop = is_tab_stop;
+    if (!is_tab_stop && node->owner_tree) {
+        notify_tree_observers(node->owner_tree, node, IM_TREE_OBS_STATE_CHANGE);
+    }
+}
+
+void im_node_set_hit_test_visible(im_node *node, bool visible) {
+    if (!node || node->is_hit_test_visible == visible) return;
+    node->is_hit_test_visible = visible;
+    if (!visible && node->owner_tree) {
+        notify_tree_observers(node->owner_tree, node, IM_TREE_OBS_STATE_CHANGE);
+    }
+}
+
+void im_node_set_tab_index(im_node *node, int32_t tab_index) {
+    if (!node) return;
+    node->tab_index = tab_index;
+}
+
+void im_node_set_tab_navigation(im_node *node, im_tab_navigation mode) {
+    if (!node) return;
+    node->tab_navigation = (uint8_t)mode;
+}
+
+void im_node_set_xy_focus_navigation(im_node *node, im_xy_focus_nav mode) {
+    if (!node) return;
+    node->xy_focus_navigation = (uint8_t)mode;
+}
+
+void im_node_set_access_key(im_node *node, const char *key) {
+    if (!node) return;
+    for (size_t i = 0; i < sizeof(node->access_key); i++) node->access_key[i] = '\0';
+    if (!key) return;
+    size_t i = 0;
+    while (key[i] && i + 1u < sizeof(node->access_key)) {
+        node->access_key[i] = key[i];
+        i++;
+    }
+    node->access_key[i] = '\0';
+}
+
+void im_node_set_use_system_focus_visuals(im_node *node, bool use_visuals) {
+    if (!node || node->use_system_focus_visuals == use_visuals) return;
+    node->use_system_focus_visuals = use_visuals;
+    im_tree_invalidate_paint(node);
+}
+
+void im_node_set_corner_radius(im_node *node, im_radii radii) {
+    if (!node) return;
+    node->corner_radius = radii;
+    im_tree_invalidate_paint(node);
+}
+
+void im_node_set_focus_visual_margin(im_node *node, im_thickness margin) {
+    if (!node) return;
+    node->focus_visual_margin = margin;
+    im_tree_invalidate_paint(node);
+}
+
+void im_node_set_focus_visual_thickness(im_node *node, im_thickness primary, im_thickness secondary) {
+    if (!node) return;
+    node->focus_visual_primary_thickness = primary;
+    node->focus_visual_secondary_thickness = secondary;
+    im_tree_invalidate_paint(node);
+}
+
+void im_node_set_focus_visual_brushes(im_node *node, bool has_primary, enum im_brush_id primary,
+                                      bool has_secondary, enum im_brush_id secondary) {
+    if (!node) return;
+    node->has_focus_primary_brush = has_primary;
+    node->focus_primary_brush = primary;
+    node->has_focus_secondary_brush = has_secondary;
+    node->focus_secondary_brush = secondary;
+    im_tree_invalidate_paint(node);
+}
+
+bool im_node_is_effectively_enabled(const im_node *node) {
+    if (!node) return false;
+    for (const im_node *cur = node; cur != NULL; cur = cur->parent) {
+        if (!cur->is_enabled) return false;
+    }
+    return true;
+}
+
+bool im_node_is_effectively_visible(const im_node *node) {
+    if (!node) return false;
+    for (const im_node *cur = node; cur != NULL; cur = cur->parent) {
+        if (cur->visibility == IM_VIS_COLLAPSED) return false;
+    }
+    return true;
+}
+
+bool im_node_focus_visual_bounds(const im_node *node, im_rect *out_rect) {
+    if (!node || !out_rect) return false;
+    if (node->absolute_rect.right <= node->absolute_rect.left ||
+        node->absolute_rect.bottom <= node->absolute_rect.top) {
+        return false;
+    }
+    int64_t l = (int64_t)node->absolute_rect.left + (int64_t)node->focus_visual_margin.left;
+    int64_t t = (int64_t)node->absolute_rect.top + (int64_t)node->focus_visual_margin.top;
+    int64_t r = (int64_t)node->absolute_rect.right - (int64_t)node->focus_visual_margin.right;
+    int64_t b = (int64_t)node->absolute_rect.bottom - (int64_t)node->focus_visual_margin.bottom;
+    if (r <= l || b <= t) return false;
+    if (l < INT32_MIN) l = INT32_MIN;
+    if (t < INT32_MIN) t = INT32_MIN;
+    if (r > INT32_MAX) r = INT32_MAX;
+    if (b > INT32_MAX) b = INT32_MAX;
+    out_rect->left = (im_fixed)l;
+    out_rect->top = (im_fixed)t;
+    out_rect->right = (im_fixed)r;
+    out_rect->bottom = (im_fixed)b;
+    return true;
 }
 
 void im_node_set_state_width(im_node *node, bool active, im_fixed width) {
@@ -1338,6 +1528,28 @@ static void apply_template_prop(im_node *node, const im_palette *palette, const 
         node->rel_panel_flags |= IM_REL_PANEL_HCENTER;
     } else if (str_eq(prop, "RelativePanel.AlignVerticalCenterWithPanel") && v->kind == IM_TVAL_BOOL && v->a) {
         node->rel_panel_flags |= IM_REL_PANEL_VCENTER;
+    } else if (str_eq(prop, "FocusVisualMargin") && resolve_thickness_val(palette, v, &th)) {
+        node->focus_visual_margin = th;
+    } else if (str_eq(prop, "CornerRadius") && resolve_thickness_val(palette, v, &th)) {
+        node->corner_radius = (im_radii){ th.left, th.top, th.right, th.bottom };
+    } else if (str_eq(prop, "FocusVisualPrimaryThickness") && resolve_thickness_val(palette, v, &th)) {
+        node->focus_visual_primary_thickness = th;
+    } else if (str_eq(prop, "FocusVisualSecondaryThickness") && resolve_thickness_val(palette, v, &th)) {
+        node->focus_visual_secondary_thickness = th;
+    } else if (str_eq(prop, "FocusVisualPrimaryBrush") && v->kind == IM_TVAL_BRUSH) {
+        node->has_focus_primary_brush = true;
+        node->focus_primary_brush = (enum im_brush_id)v->a;
+    } else if (str_eq(prop, "FocusVisualSecondaryBrush") && v->kind == IM_TVAL_BRUSH) {
+        node->has_focus_secondary_brush = true;
+        node->focus_secondary_brush = (enum im_brush_id)v->a;
+    } else if (str_eq(prop, "UseSystemFocusVisuals") && v->kind == IM_TVAL_BOOL) {
+        node->use_system_focus_visuals = (v->a != 0);
+    } else if (str_eq(prop, "IsTabStop") && v->kind == IM_TVAL_BOOL) {
+        node->is_tab_stop = (v->a != 0);
+    } else if (str_eq(prop, "TabNavigation") && v->kind == IM_TVAL_ENUM_STR) {
+        if (str_eq(v->text, "Cycle")) node->tab_navigation = IM_TAB_NAV_CYCLE;
+        else if (str_eq(v->text, "Once")) node->tab_navigation = IM_TAB_NAV_ONCE;
+        else node->tab_navigation = IM_TAB_NAV_LOCAL;
     }
 }
 

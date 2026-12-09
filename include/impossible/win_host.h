@@ -9,9 +9,16 @@ extern "C" {
 /* Forward declaration of the portable host table defined in ui/host.h. */
 struct im_host;
 
+/* Forward declaration of the portable input event defined in ui/input.h. */
+struct im_input_event;
+
 /* Fill a portable im_host table with the Windows Tier 0/1 memory, monotonic clock,
    and cursor callbacks bound to an optional im_window (retained across WM_SETCURSOR). */
 void im_win_host_init(struct im_host *host, im_window *window);
+
+/* Translate a Windows Tier 1 im_event into a portable ui/input.h im_input_event.
+   Returns false for non-input events (such as IM_THEME_CHANGED) or invalid pointers. */
+bool im_win_event_to_input(const im_event *wev, struct im_input_event *out);
 
 #ifdef __cplusplus
 }

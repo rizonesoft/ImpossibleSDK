@@ -114,7 +114,15 @@ static void paint(im_window *window, HWND handle) {
     EndPaint(handle, &state);
 }
 
-static void send(im_window *window, HWND handle, im_event event) {
+static uint32_t current_mods(void) {
+    uint32_t mods = 0u;
+    if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) mods |= IM_MOD_SHIFT;
+    if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) mods |= IM_MOD_CTRL;
+    if ((GetKeyState(VK_MENU) & 0x8000) != 0) mods |= IM_MOD_ALT;
+    return mods;
+}
+
+static bool send(im_window *window, HWND handle, im_event event) {
     bool prev_damaged = window->event_damaged;
     window->event_damaged = false;
     bool handled = window->event && window->event(window, &event);
@@ -125,6 +133,7 @@ static void send(im_window *window, HWND handle, im_event event) {
         window->pending_overflow = true;
         InvalidateRect(handle, NULL, FALSE);
     }
+    return handled;
 }
 
 static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM longer) {
@@ -172,14 +181,137 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
             return TRUE;
         }
         return DefWindowProcW(handle, message, wide, longer);
-    case WM_MOUSEMOVE: event.kind = IM_POINTER_MOVE; send(window, handle, event); return 0;
-    case WM_LBUTTONDOWN: SetCapture(handle); event.kind = IM_POINTER_DOWN; send(window, handle, event); return 0;
-    case WM_LBUTTONUP: ReleaseCapture(); event.kind = IM_POINTER_UP; send(window, handle, event); return 0;
-    case WM_KEYDOWN: send(window, handle, (im_event){.kind = IM_KEY_DOWN, .key = (int)wide}); return 0;
+    case WM_MOUSEMOVE:
+        event.kind = IM_POINTER_MOVE;
+        event.mods = current_mods();
+        send(window, handle, event);
+        return 0;
+    case WM_LBUTTONDOWN:
+        if (window->state) window->state->mouse_captured = true;
+        SetCapture(handle);
+        event.kind = IM_POINTER_DOWN;
+        event.mods = current_mods();
+        send(window, handle, event);
+        return 0;
+    case WM_LBUTTONUP:
+        event.kind = IM_POINTER_UP;
+        event.mods = current_mods();
+        send(window, handle, event);
+        if (window->state) {
+            window->state->releasing_capture = true;
+            window->state->mouse_captured = false;
+        }
+        ReleaseCapture();
+        if (window->state) window->state->releasing_capture = false;
+        return 0;
+    case WM_CAPTURECHANGED:
+        if (window->state && window->state->mouse_captured && !window->state->releasing_capture) {
+            window->state->mouse_captured = false;
+            send(window, handle, (im_event){.kind = IM_POINTER_CANCEL, .mods = current_mods()});
+        }
+        return 0;
+    case WM_MOUSEWHEEL:
+    case WM_MOUSEHWHEEL: {
+        POINT pt = {GET_X_LPARAM(longer), GET_Y_LPARAM(longer)};
+        ScreenToClient(handle, &pt);
+        int delta = (int)GET_WHEEL_DELTA_WPARAM(wide);
+        im_event wev = {
+            .kind = IM_POINTER_WHEEL,
+            .x = pt.x,
+            .y = pt.y,
+            .dx = (message == WM_MOUSEHWHEEL) ? delta : 0,
+            .dy = (message == WM_MOUSEWHEEL) ? delta : 0,
+            .mods = current_mods(),
+        };
+        send(window, handle, wev);
+        return 0;
+    }
+    case 0x0246: /* WM_POINTERDOWN */
+    case 0x0245: /* WM_POINTERUPDATE */
+    case 0x0247: /* WM_POINTERUP */
+    case 0x024C: /* WM_POINTERCAPTURECHANGED */ {
+        POINT pt = {GET_X_LPARAM(longer), GET_Y_LPARAM(longer)};
+        ScreenToClient(handle, &pt);
+        im_event_kind tk = IM_TOUCH_MOVE;
+        if (message == 0x0246) tk = IM_TOUCH_DOWN;
+        else if (message == 0x0247) tk = IM_TOUCH_UP;
+        else if (message == 0x024C) tk = IM_TOUCH_CANCEL;
+        im_event tev = {
+            .kind = tk,
+            .x = pt.x,
+            .y = pt.y,
+            .pointer_id = (uint32_t)LOWORD(wide),
+            .mods = current_mods(),
+        };
+        send(window, handle, tev);
+        return 0;
+    }
+    case WM_KEYDOWN:
+    case WM_SYSKEYDOWN: {
+        uint32_t mods = current_mods();
+        if (message == WM_SYSKEYDOWN || ((longer & (1L << 29)) != 0)) mods |= IM_MOD_ALT;
+        bool handled = send(window, handle, (im_event){.kind = IM_KEY_DOWN, .key = (int)wide, .mods = mods});
+        if (message == WM_SYSKEYDOWN && !handled) {
+            return DefWindowProcW(handle, message, wide, longer);
+        }
+        return 0;
+    }
+    case WM_KEYUP:
+    case WM_SYSKEYUP: {
+        uint32_t mods = current_mods();
+        if (message == WM_SYSKEYUP || ((longer & (1L << 29)) != 0)) mods |= IM_MOD_ALT;
+        bool handled = send(window, handle, (im_event){.kind = IM_KEY_UP, .key = (int)wide, .mods = mods});
+        if (message == WM_SYSKEYUP && !handled) {
+            return DefWindowProcW(handle, message, wide, longer);
+        }
+        return 0;
+    }
+    case WM_CHAR: {
+        uint32_t unit = (uint32_t)(wide & 0xFFFFu);
+        uint16_t high = window->state ? window->state->pending_high_surrogate : 0u;
+        if (unit >= 0xD800u && unit <= 0xDBFFu) {
+            if (window->state) window->state->pending_high_surrogate = (uint16_t)unit;
+            return 0;
+        }
+        if (unit >= 0xDC00u && unit <= 0xDFFFu) {
+            if (window->state) window->state->pending_high_surrogate = 0u;
+            if (high >= 0xD800u && high <= 0xDBFFu) {
+                uint32_t cp = 0x10000u + (((uint32_t)(high - 0xD800u) << 10) | (uint32_t)(unit - 0xDC00u));
+                send(window, handle, (im_event){.kind = IM_TEXT_INPUT, .codepoint = cp, .mods = current_mods()});
+            }
+            return 0;
+        }
+        if (window->state) window->state->pending_high_surrogate = 0u;
+        if (unit >= 0x20u && unit != 0x7Fu) {
+            send(window, handle, (im_event){.kind = IM_TEXT_INPUT, .codepoint = unit, .mods = current_mods()});
+        }
+        return 0;
+    }
+    case WM_UNICHAR: {
+        if (wide == 0xFFFFu /* UNICODE_NOCHAR */) return TRUE;
+        if (window->state) window->state->pending_high_surrogate = 0u;
+        uint32_t cp = (uint32_t)wide;
+        if (cp >= 0x20u && cp != 0x7Fu && cp <= 0x10FFFFu && (cp < 0xD800u || cp > 0xDFFFu)) {
+            send(window, handle, (im_event){.kind = IM_TEXT_INPUT, .codepoint = cp, .mods = current_mods()});
+        }
+        return FALSE;
+    }
+    case WM_KILLFOCUS:
+        if (window->state) window->state->pending_high_surrogate = 0u;
+        return 0;
     case WM_DPICHANGED: {
         const RECT *best = (const RECT *)longer;
-        SetWindowPos(handle, NULL, best->left, best->top, best->right - best->left, best->bottom - best->top,
-                     SWP_NOZORDER | SWP_NOACTIVATE);
+        if (best) {
+            SetWindowPos(handle, NULL, best->left, best->top, best->right - best->left, best->bottom - best->top,
+                         SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        int dpi = (int)LOWORD(wide);
+        if (dpi <= 0) dpi = (int)GetDpiForWindow(handle);
+        if (dpi <= 0) dpi = 96;
+        window->pending_count = 0;
+        window->pending_overflow = true;
+        send(window, handle, (im_event){.kind = IM_DPI_CHANGED, .dpi = dpi, .scale = (float)dpi / 96.0f});
+        InvalidateRect(handle, NULL, FALSE);
         return 0;
     }
     case WM_SETTINGCHANGE:

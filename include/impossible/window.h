@@ -25,20 +25,40 @@ typedef struct im_canvas {
     bool full_redraw; /* true on first paint, resize, scale change, or full-client invalidation */
 } im_canvas;
 
+/* Modifier key bitmask carried on im_event.mods. */
+#define IM_MOD_SHIFT 0x01u
+#define IM_MOD_CTRL  0x02u
+#define IM_MOD_ALT   0x04u
+
 /* What the user or system did. */
 typedef enum im_event_kind {
     IM_POINTER_MOVE,
     IM_POINTER_DOWN,
     IM_POINTER_UP,
+    IM_POINTER_CANCEL,
+    IM_POINTER_WHEEL,
+    IM_TOUCH_DOWN,
+    IM_TOUCH_MOVE,
+    IM_TOUCH_UP,
+    IM_TOUCH_CANCEL,
     IM_KEY_DOWN,
+    IM_KEY_UP,
+    IM_TEXT_INPUT,
+    IM_DPI_CHANGED,
     IM_THEME_CHANGED
 } im_event_kind;
 
-/* One thing the user did, where, or with which key. */
+/* One thing the user did, where, or with which key or text scalar. */
 typedef struct im_event {
     im_event_kind kind;
-    int x, y; /* pixels */
-    int key;  /* Windows virtual key, for IM_KEY_DOWN */
+    int x, y;            /* client device pixels */
+    int dx, dy;          /* signed wheel delta (120 per detent) for IM_POINTER_WHEEL */
+    int key;             /* Windows virtual key, for IM_KEY_DOWN / IM_KEY_UP */
+    uint32_t codepoint;  /* Unicode scalar value, for IM_TEXT_INPUT */
+    uint32_t pointer_id; /* 0 for mouse, contact id for IM_TOUCH_* */
+    uint32_t mods;       /* IM_MOD_* bitmask */
+    int dpi;             /* new DPI (e.g. 96, 144, 192) for IM_DPI_CHANGED */
+    float scale;         /* dpi / 96.0f for IM_DPI_CHANGED */
 } im_event;
 
 /* System backdrop material requested for a top-level window (Windows 11 DWMWA_SYSTEMBACKDROP_TYPE). */

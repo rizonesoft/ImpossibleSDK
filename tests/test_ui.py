@@ -6189,5 +6189,56 @@ elif cmd == "load_verify":
                 self.assertEqual(proc.returncode, 0, err_text)
 
 
+class InputFocus(unittest.TestCase):
+    def test_input_focus_and_window_layer(self):
+        """D01 T01 s6: portable input/focus/focus-visual suite, rendered BGRA sanity, and Tier 1 window-input imports."""
+        exe = BUILD / "test" / "test-input-focus.exe"
+        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
+        res = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("test_input_focus: ALL PASSED", res.stdout)
+
+        def win_path(p: Path) -> str:
+            if os.name == "nt":
+                return str(p)
+            return subprocess.run(["wslpath", "-w", str(p)], capture_output=True, text=True, check=True).stdout.strip()
+
+        with tempfile.TemporaryDirectory() as td:
+            # WinUI FocusStrokeColorOuter / FocusStrokeColorInner composited over theme ground:
+            # Dark (#202020): outer=#FFFFFFFF -> (255,255,255), inner=#B3000000 -> (10,10,10)
+            # Light (#F3F3F3): outer=#E4000000 -> (26,26,26), inner=#B3FFFFFF -> (251,251,251)
+            for theme, bg_rgb, prim_rgb, sec_rgb in (
+                ("dark", (0x20, 0x20, 0x20), (255, 255, 255), (10, 10, 10)),
+                ("light", (0xF3, 0xF3, 0xF3), (26, 26, 26), (251, 251, 251)),
+            ):
+                out_bgra = Path(td) / f"focus_{theme}.bgra"
+                rr = subprocess.run(
+                    [str(exe), "--render-focus", theme, win_path(out_bgra)],
+                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+                )
+                self.assertEqual(rr.returncode, 0, rr.stdout + rr.stderr)
+                raw = out_bgra.read_bytes()
+                self.assertEqual(len(raw), 160 * 64 * 4)
+                # Straight top edge at x=80: outer primary ring is outside button top (y=16), inner secondary ring is between primary and button.
+                col = [(raw[(y * 160 + 80) * 4 + 2], raw[(y * 160 + 80) * 4 + 1], raw[(y * 160 + 80) * 4 + 0]) for y in range(10, 18)]
+                self.assertTrue(any(c == bg_rgb for c in col), f"{theme}: missing background above ring: {col}")
+                self.assertTrue(any(max(abs(c[i] - prim_rgb[i]) for i in range(3)) <= 2 for c in col),
+                                f"{theme}: missing primary focus ring above button: {col}")
+                self.assertTrue(any(max(abs(c[i] - sec_rgb[i]) for i in range(3)) <= 2 for c in col),
+                                f"{theme}: missing secondary focus ring above button: {col}")
+
+        # Tier 1 window-input fixture must be built and stay within abi/tiers.json Tier 1 imports.
+        win_exe = BUILD / "test" / "test-window-input.exe"
+        self.assertTrue(win_exe.exists(), f"missing {win_exe}; run tools/build.py first")
+        chk = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "check_imports.py"),
+             "--tier", "1",
+             "--allow-test-build",
+             str(win_exe)],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+        )
+        self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

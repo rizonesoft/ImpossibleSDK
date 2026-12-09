@@ -227,10 +227,10 @@ Pointer, keyboard, text input and focus move through the tree; `src/window.c` be
 1. Write `ui/input.c` and `ui/focus.c`. Done when: a recorded event list gives the expected states.
 2. Extend `src/window.c` with wheel, text input, touch and DPI changes inside tier 1. Done when: the import check passes.
 
-- [ ] Hit-test, capture and route pointer events in `ui/input.c`. Done when: press, leave and release cancels a click. Cheaper substitute: per-control hit tests.
-- [ ] Tab, arrow and access-key movement in `ui/focus.c` ported from WinUI's focus rules. Done when: the order equals real WinUI for the gallery page. Cheaper substitute: creation order.
-- [ ] Draw the two-ring focus visual only for keyboard focus in `ui/input.c`. Done when: the frame equals `reference/`. Cheaper substitute: a single outline.
-- [ ] Commit: `ui: input, focus and the Windows layer`
+- [x] Hit-test, capture and route pointer events in `ui/input.c`. Done when: press, leave and release cancels a click. Cheaper substitute: per-control hit tests.
+- [x] Tab, arrow and access-key movement in `ui/focus.c` ported from WinUI's focus rules. Done when: the order equals real WinUI for the gallery page. Cheaper substitute: creation order.
+- [x] Draw the two-ring focus visual only for keyboard focus in `ui/input.c`. Done when: the frame equals `reference/`. Cheaper substitute: a single outline.
+- [x] Commit: `ui: input, focus and the Windows layer`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
 
