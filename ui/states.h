@@ -155,6 +155,11 @@ void im_states_draw_button(const im_state_machine *sm, im_surface *surface, im_r
 bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, im_surface *surface,
                               im_allocator alloc, const im_template_path_seg *path_segs, uint32_t now_ms);
 
+/* Walk a node subtree in stable back-to-front paint order (ascending Canvas.ZIndex for Canvas children
+   via im_node_sorted_children, insertion order otherwise) and draw each visible Path node onto surface. */
+bool im_states_draw_tree(const im_state_machine *sm, im_node *root, im_surface *surface,
+                         im_allocator alloc, uint32_t now_ms);
+
 #ifdef __cplusplus
 }
 #endif

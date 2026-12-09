@@ -461,8 +461,31 @@ static void arrange_wrap_panel(im_tree *tree, im_node *node, im_size final_size,
 typedef struct rel_node_state {
     int32_t deps[IM_REL_COUNT]; /* sibling index or -1 */
     uint8_t color;              /* 0=unvisited, 1=visiting, 2=done */
+    bool visible;
     im_fixed left, top, right, bottom;
+    uint32_t h_parent, v_parent;
+    bool h_has, v_has;
+    im_fixed h_min, h_max, v_min, v_max;
 } rel_node_state;
+
+static uint32_t rel_uf_find(rel_node_state *st, uint32_t x, bool horiz) {
+    uint32_t r = x;
+    while (true) {
+        uint32_t p = horiz ? st[r].h_parent : st[r].v_parent;
+        if (p == r) break;
+        r = p;
+    }
+    return r;
+}
+
+static void rel_uf_union(rel_node_state *st, uint32_t a, uint32_t b, bool horiz) {
+    uint32_t ra = rel_uf_find(st, a, horiz);
+    uint32_t rb = rel_uf_find(st, b, horiz);
+    if (ra != rb) {
+        if (horiz) st[rb].h_parent = ra;
+        else st[rb].v_parent = ra;
+    }
+}
 
 static int32_t find_sibling_by_name(const im_node *panel, const char *name) {
     if (!panel || !name) return -1;
@@ -520,11 +543,17 @@ static bool resolve_relative_panel(im_tree *tree, im_node *node, im_size inner_a
     bool ok = true;
     for (uint32_t i = 0; i < n && ok; i++) {
         st[i].color = 0u;
+        st[i].visible = false;
         st[i].left = st[i].top = st[i].right = st[i].bottom = 0;
+        st[i].h_parent = i;
+        st[i].v_parent = i;
+        st[i].h_has = false;
+        st[i].v_has = false;
+        st[i].h_min = st[i].h_max = st[i].v_min = st[i].v_max = 0;
         im_node *ch = node->children[i];
         for (int s = 0; s < IM_REL_COUNT; s++) {
             const char *tname = ch->rel_target[s];
-            if (tname[0] == '\0') {
+            if (!tname || tname[0] == '\0') {
                 st[i].deps[s] = -1;
             } else {
                 int32_t idx = find_sibling_by_name(node, tname);
@@ -540,6 +569,20 @@ static bool resolve_relative_panel(im_tree *tree, im_node *node, im_size inner_a
                 }
                 st[i].deps[s] = idx;
             }
+        }
+    }
+
+    /* Group sibling-linked nodes into independent horizontal and vertical dependency chains (RPGraph.cpp:218). */
+    for (uint32_t i = 0; i < n && ok; i++) {
+        static const int h_slots[5] = {
+            IM_REL_LEFT_OF, IM_REL_RIGHT_OF, IM_REL_ALIGN_LEFT, IM_REL_ALIGN_RIGHT, IM_REL_ALIGN_HCENTER
+        };
+        static const int v_slots[5] = {
+            IM_REL_ABOVE, IM_REL_BELOW, IM_REL_ALIGN_TOP, IM_REL_ALIGN_BOTTOM, IM_REL_ALIGN_VCENTER
+        };
+        for (int k = 0; k < 5; k++) {
+            if (st[i].deps[h_slots[k]] >= 0) rel_uf_union(st, i, (uint32_t)st[i].deps[h_slots[k]], true);
+            if (st[i].deps[v_slots[k]] >= 0) rel_uf_union(st, i, (uint32_t)st[i].deps[v_slots[k]], false);
         }
     }
 
@@ -630,11 +673,17 @@ static bool resolve_relative_panel(im_tree *tree, im_node *node, im_size inner_a
         st[i].top = fy0;
         st[i].right = add_fx(fx0, w);
         st[i].bottom = add_fx(fy0, h);
+        st[i].visible = true;
 
-        if (!any_vis || st[i].left < min_l) min_l = st[i].left;
-        if (!any_vis || st[i].right > max_r) max_r = st[i].right;
-        if (!any_vis || st[i].top < min_t) min_t = st[i].top;
-        if (!any_vis || st[i].bottom > max_b) max_b = st[i].bottom;
+        uint32_t hr = rel_uf_find(st, i, true);
+        if (!st[hr].h_has || st[i].left < st[hr].h_min) st[hr].h_min = st[i].left;
+        if (!st[hr].h_has || st[i].right > st[hr].h_max) st[hr].h_max = st[i].right;
+        st[hr].h_has = true;
+
+        uint32_t vr = rel_uf_find(st, i, false);
+        if (!st[vr].v_has || st[i].top < st[vr].v_min) st[vr].v_min = st[i].top;
+        if (!st[vr].v_has || st[i].bottom > st[vr].v_max) st[vr].v_max = st[i].bottom;
+        st[vr].v_has = true;
         any_vis = true;
 
         if (do_arrange) {
@@ -648,14 +697,27 @@ static bool resolve_relative_panel(im_tree *tree, im_node *node, im_size inner_a
         }
     }
 
+    im_fixed desired_w = 0, desired_h = 0;
+    if (ok && any_vis) {
+        for (uint32_t i = 0; i < n; i++) {
+            if (st[i].h_has) {
+                im_fixed cw = sub_nonneg_fx(st[i].h_max, st[i].h_min);
+                if (cw > desired_w) desired_w = cw;
+            }
+            if (st[i].v_has) {
+                im_fixed ch_h = sub_nonneg_fx(st[i].v_max, st[i].v_min);
+                if (ch_h > desired_h) desired_h = ch_h;
+            }
+        }
+    }
+
     tree->alloc.free(tree->alloc.ctx, order, ord_bytes);
     tree->alloc.free(tree->alloc.ctx, st, st_bytes);
     if (ok && out_inner_desired) {
-        /* Pinned RPGraph.cpp:218: desired extent is maxX - minX, maxY - minY across the dependency graph. */
-        *out_inner_desired = any_vis
-            ? (im_size){ sub_nonneg_fx(max_r, min_l), sub_nonneg_fx(max_b, min_t) }
-            : (im_size){ 0, 0 };
+        /* Pinned RPGraph.cpp:218: desired extent is the max span across independent dependency chains. */
+        *out_inner_desired = any_vis ? (im_size){ desired_w, desired_h } : (im_size){ 0, 0 };
     }
+    (void)min_l; (void)max_r; (void)min_t; (void)max_b;
     return ok;
 }
 
@@ -705,11 +767,13 @@ static bool run_vswg(im_tree *tree, im_node *node, im_size avail, im_fixed scale
     im_size inner = { sub_nonneg_fx(avail.width, ins_w), sub_nonneg_fx(avail.height, ins_h) };
 
     uint32_t n = node->child_count;
-    im_node *first_vis = NULL;
     uint32_t vis_n = 0u;
     for (uint32_t i = 0; i < n; i++) {
         if (node->children[i]->visibility == IM_VIS_COLLAPSED) {
-            if (do_measure) (void)im_layout_measure(tree, node->children[i], (im_size){0, 0}, scale);
+            if (do_measure) {
+                (void)im_layout_measure(tree, node->children[i], (im_size){0, 0}, scale);
+                node->children[i]->vswg_placed = false;
+            }
             if (do_arrange) {
                 node->children[i]->layout_rect = (im_rect){0, 0, 0, 0};
                 node->children[i]->absolute_rect = (im_rect){0, 0, 0, 0};
@@ -717,11 +781,15 @@ static bool run_vswg(im_tree *tree, im_node *node, im_size avail, im_fixed scale
                 node->children[i]->has_arranged = true;
             }
         } else {
-            if (!first_vis) first_vis = node->children[i];
             vis_n++;
         }
     }
-    if (vis_n == 0u) {
+    if (n == 0u || vis_n == 0u) {
+        if (do_measure) {
+            node->vswg_used_lines = 0u;
+            node->vswg_used_items = 0u;
+            node->vswg_has_measured_grid = true;
+        }
         if (out_size) *out_size = (im_size){ ins_w, ins_h };
         return true;
     }
@@ -731,27 +799,64 @@ static bool run_vswg(im_tree *tree, im_node *node, im_size avail, im_fixed scale
     im_fixed ih = node->item_height;
     uint32_t items_per_line = 0u;
     uint32_t max_lines = 0u;
+    uint32_t used_lines = 0u;
+    uint32_t used_items = 0u;
 
     if (do_arrange && !do_measure && node->vswg_has_measured_grid) {
-        /* Pinned VariableSizedWrapGrid_Partial.cpp:318: reuse measured grid dimensions on arrange. */
+        /* Pinned VariableSizedWrapGrid_Partial.cpp:318: reuse measured grid and persisted placements
+           directly during arrange without allocating a fresh occupancy map. */
         iw = node->vswg_measured_iw;
         ih = node->vswg_measured_ih;
-        items_per_line = node->vswg_measured_ipl;
-        max_lines = node->vswg_measured_max_lines;
+        used_lines = node->vswg_used_lines;
+        used_items = node->vswg_used_items;
     } else {
-        /* Pinned VariableSizedWrapGrid_Partial.cpp:125-145: measure child 0 with applicable constraints
-           and use each automatic desired dimension directly (never dividing by its spans). */
-        if (iw == IM_FIXED_AUTO || ih == IM_FIXED_AUTO || iw <= 0 || ih <= 0) {
-            im_fixed mw = (iw == IM_FIXED_AUTO || iw <= 0) ? inner.width : iw;
-            im_fixed mh = (ih == IM_FIXED_AUTO || ih <= 0) ? inner.height : ih;
-            im_size fd = do_measure
-                ? im_layout_measure(tree, first_vis, (im_size){mw, mh}, scale)
-                : first_vis->desired_size;
-            if (iw == IM_FIXED_AUTO || iw <= 0) iw = (fd.width > 0) ? fd.width : IM_ONE;
-            if (ih == IM_FIXED_AUTO || ih <= 0) ih = (fd.height > 0) ? fd.height : IM_ONE;
+        /* Pinned VariableSizedWrapGrid_Partial.cpp:125-145: measure child 0 (even if collapsed) with
+           applicable constraints and use each automatic desired dimension directly (never dividing by spans). */
+        bool auto_w = (iw == IM_FIXED_AUTO || iw <= 0);
+        bool auto_h = (ih == IM_FIXED_AUTO || ih <= 0);
+        if (auto_w || auto_h) {
+            im_node *child0 = node->children[0];
+            im_fixed mw = auto_w ? inner.width : iw;
+            im_fixed mh = auto_h ? inner.height : ih;
+            im_size fd = (child0->visibility == IM_VIS_COLLAPSED)
+                ? (im_size){0, 0}
+                : (do_measure ? im_layout_measure(tree, child0, (im_size){mw, mh}, scale) : child0->desired_size);
+            if (auto_w) iw = fd.width;
+            if (auto_h) ih = fd.height;
         }
-        if (iw <= 0) iw = IM_ONE;
-        if (ih <= 0) ih = IM_ONE;
+        if (iw <= 0 || ih <= 0) {
+            for (uint32_t i = 0; i < n; i++) {
+                im_node *ch = node->children[i];
+                ch->vswg_placed = false;
+                if (ch->visibility != IM_VIS_COLLAPSED) {
+                    if (do_measure) {
+                        ch->desired_size = (im_size){0, 0};
+                        ch->unclipped_desired = (im_size){0, 0};
+                        ch->layout_overflowed = true;
+                        ch->measure_dirty = false;
+                        ch->has_measured = false;
+                    }
+                    if (do_arrange) {
+                        ch->layout_rect = (im_rect){0, 0, 0, 0};
+                        ch->absolute_rect = (im_rect){0, 0, 0, 0};
+                        ch->layout_overflowed = true;
+                        ch->has_arranged = false;
+                        ch->arrange_dirty = false;
+                    }
+                }
+            }
+            if (do_measure) {
+                node->vswg_measured_iw = iw;
+                node->vswg_measured_ih = ih;
+                node->vswg_measured_ipl = 0u;
+                node->vswg_measured_max_lines = 0u;
+                node->vswg_used_lines = 0u;
+                node->vswg_used_items = 0u;
+                node->vswg_has_measured_grid = true;
+            }
+            if (out_size) *out_size = (im_size){ round_if_fx(ins_w, scale, rounding), round_if_fx(ins_h, scale, rounding) };
+            return true;
+        }
 
         im_fixed main_cell = horiz ? iw : ih;
         im_fixed cross_cell = horiz ? ih : iw;
@@ -806,63 +911,30 @@ static bool run_vswg(im_tree *tree, im_node *node, im_size avail, im_fixed scale
         }
         items_per_line = (uint32_t)ipl;
         max_lines = (uint32_t)ml;
-        if (do_measure) {
-            node->vswg_measured_iw = iw;
-            node->vswg_measured_ih = ih;
-            node->vswg_measured_ipl = items_per_line;
-            node->vswg_measured_max_lines = max_lines;
-            node->vswg_has_measured_grid = true;
+
+        uint64_t total_cells = (uint64_t)max_lines * (uint64_t)items_per_line;
+        if (max_lines > 0u && total_cells / (uint64_t)max_lines != (uint64_t)items_per_line) {
+            record_layout_error(tree, IM_LAYOUT_ERR_OOM, node->name ? node->name : "VariableSizedWrapGrid");
+            return false;
         }
-    }
-
-    uint64_t total_cells = (uint64_t)max_lines * (uint64_t)items_per_line;
-    if (max_lines > 0u && total_cells / (uint64_t)max_lines != (uint64_t)items_per_line) {
-        record_layout_error(tree, IM_LAYOUT_ERR_OOM, node->name ? node->name : "VariableSizedWrapGrid");
-        return false;
-    }
-    uint64_t map_bytes_u64 = (total_cells + 7u) >> 3;
-    if (map_bytes_u64 == 0u) map_bytes_u64 = 1u;
-    if (map_bytes_u64 > (uint64_t)SIZE_MAX) {
-        record_layout_error(tree, IM_LAYOUT_ERR_OOM, node->name ? node->name : "VariableSizedWrapGrid");
-        return false;
-    }
-
-    size_t map_bytes = (size_t)map_bytes_u64;
-    uint8_t *occ = (uint8_t *)tree->alloc.alloc(tree->alloc.ctx, map_bytes);
-    if (!occ) {
-        if (do_measure) node->vswg_has_measured_grid = false;
-        record_layout_error(tree, IM_LAYOUT_ERR_OOM, node->name ? node->name : "VariableSizedWrapGrid");
-        return false;
-    }
-    for (size_t k = 0; k < map_bytes; k++) occ[k] = 0u;
-
-    uint32_t cur_line = 0u, cur_item = 0u;
-    uint32_t used_lines = 0u, used_items = 0u;
-    bool full = false;
-
-    /* Pass 1: place tiles in occupancy bitset to compute used_lines/used_items (needed for children alignment). */
-    for (uint32_t pass = 0u; pass < (do_arrange ? 2u : 1u); pass++) {
-        if (pass == 1u) {
-            for (size_t k = 0; k < map_bytes; k++) occ[k] = 0u;
-            cur_line = 0u; cur_item = 0u; full = false;
+        uint64_t map_bytes_u64 = (total_cells + 7u) >> 3;
+        if (map_bytes_u64 == 0u) map_bytes_u64 = 1u;
+        if (map_bytes_u64 > (uint64_t)SIZE_MAX) {
+            record_layout_error(tree, IM_LAYOUT_ERR_OOM, node->name ? node->name : "VariableSizedWrapGrid");
+            return false;
         }
-        im_fixed align_ox = 0, align_oy = 0;
-        if (pass == 1u) {
-            uint32_t tcols = horiz ? used_items : used_lines;
-            uint32_t trows = horiz ? used_lines : used_items;
-            im_fixed used_w = clamp_i64_fx((int64_t)tcols * (int64_t)iw);
-            im_fixed used_h = clamp_i64_fx((int64_t)trows * (int64_t)ih);
-            if (node->h_children_align == IM_ALIGN_CENTER && inner.width != IM_FIXED_INF) {
-                align_ox = sub_nonneg_fx(inner.width, used_w) / 2;
-            } else if (node->h_children_align == IM_ALIGN_END && inner.width != IM_FIXED_INF) {
-                align_ox = sub_nonneg_fx(inner.width, used_w);
-            }
-            if (node->v_children_align == IM_ALIGN_CENTER && inner.height != IM_FIXED_INF) {
-                align_oy = sub_nonneg_fx(inner.height, used_h) / 2;
-            } else if (node->v_children_align == IM_ALIGN_END && inner.height != IM_FIXED_INF) {
-                align_oy = sub_nonneg_fx(inner.height, used_h);
-            }
+
+        size_t map_bytes = (size_t)map_bytes_u64;
+        uint8_t *occ = (uint8_t *)tree->alloc.alloc(tree->alloc.ctx, map_bytes);
+        if (!occ) {
+            if (do_measure) node->vswg_has_measured_grid = false;
+            record_layout_error(tree, IM_LAYOUT_ERR_OOM, node->name ? node->name : "VariableSizedWrapGrid");
+            return false;
         }
+        for (size_t k = 0; k < map_bytes; k++) occ[k] = 0u;
+
+        uint32_t cur_line = 0u, cur_item = 0u;
+        bool full = false;
         for (uint32_t i = 0; i < n; i++) {
             im_node *ch = node->children[i];
             if (ch->visibility == IM_VIS_COLLAPSED) continue;
@@ -895,19 +967,13 @@ static bool run_vswg(im_tree *tree, im_node *node, im_size avail, im_fixed scale
             }
 
             if (!placed) {
-                if (pass == 0u && do_measure) {
+                ch->vswg_placed = false;
+                if (do_measure) {
                     ch->desired_size = (im_size){0, 0};
                     ch->unclipped_desired = (im_size){0, 0};
                     ch->layout_overflowed = true;
                     ch->measure_dirty = false;
                     ch->has_measured = false;
-                }
-                if (pass == 1u) {
-                    ch->layout_rect = (im_rect){0, 0, 0, 0};
-                    ch->absolute_rect = (im_rect){0, 0, 0, 0};
-                    ch->layout_overflowed = true;
-                    ch->has_arranged = false;
-                    ch->arrange_dirty = false;
                 }
                 continue;
             }
@@ -918,16 +984,13 @@ static bool run_vswg(im_tree *tree, im_node *node, im_size avail, im_fixed scale
                     occ_set(occ, row_off + cur_item + di);
                 }
             }
-            if (pass == 0u) {
-                if (cur_line + lspan > used_lines) used_lines = cur_line + lspan;
-                if (cur_item + ispan > used_items) used_items = cur_item + ispan;
-            }
+            if (cur_line + lspan > used_lines) used_lines = cur_line + lspan;
+            if (cur_item + ispan > used_items) used_items = cur_item + ispan;
 
             /* Pinned VariableSizedWrapGrid_Partial.cpp:375,393: restore an oversized leading tile up to final extent. */
             uint32_t draw_ispan = ispan;
             if (cur_item == 0u && raw_ispan > items_per_line) {
                 im_fixed main_lim = horiz ? inner.width : inner.height;
-                im_fixed main_cell = horiz ? iw : ih;
                 if (main_lim != IM_FIXED_INF && main_cell > 0) {
                     int64_t max_draw = (int64_t)main_lim / (int64_t)main_cell;
                     if (max_draw > (int64_t)draw_ispan) {
@@ -936,24 +999,80 @@ static bool run_vswg(im_tree *tree, im_node *node, im_size avail, im_fixed scale
                     }
                 }
             }
+            ch->vswg_placed = true;
+            ch->vswg_col = horiz ? cur_item : cur_line;
+            ch->vswg_row = horiz ? cur_line : cur_item;
+            ch->vswg_draw_ispan = draw_ispan;
+            ch->vswg_lspan = lspan;
+
             im_fixed cw = clamp_i64_fx((int64_t)(horiz ? draw_ispan : lspan) * (int64_t)iw);
             im_fixed ch_h = clamp_i64_fx((int64_t)(horiz ? lspan : draw_ispan) * (int64_t)ih);
-            if (pass == 0u && do_measure) {
+            if (do_measure) {
                 (void)im_layout_measure(tree, ch, (im_size){cw, ch_h}, scale);
-            }
-            if (pass == 1u && do_arrange) {
-                ch->layout_overflowed = false;
-                uint32_t col = horiz ? cur_item : cur_line;
-                uint32_t row = horiz ? cur_line : cur_item;
-                im_fixed x = add_fx(add_fx(ins.left, align_ox), clamp_i64_fx((int64_t)col * (int64_t)iw));
-                im_fixed y = add_fx(add_fx(ins.top, align_oy), clamp_i64_fx((int64_t)row * (int64_t)ih));
-                im_layout_arrange(tree, ch, (im_rect){x, y, add_fx(x, cw), add_fx(y, ch_h)}, scale);
             }
             cur_item += ispan;
         }
+        tree->alloc.free(tree->alloc.ctx, occ, map_bytes);
+
+        if (do_measure) {
+            node->vswg_measured_iw = iw;
+            node->vswg_measured_ih = ih;
+            node->vswg_measured_ipl = items_per_line;
+            node->vswg_measured_max_lines = max_lines;
+            node->vswg_used_lines = used_lines;
+            node->vswg_used_items = used_items;
+            node->vswg_has_measured_grid = true;
+        }
     }
 
-    tree->alloc.free(tree->alloc.ctx, occ, map_bytes);
+    if (do_arrange) {
+        uint32_t tcols = horiz ? used_items : used_lines;
+        uint32_t trows = horiz ? used_lines : used_items;
+        im_fixed used_w = clamp_i64_fx((int64_t)tcols * (int64_t)iw);
+        im_fixed used_h = clamp_i64_fx((int64_t)trows * (int64_t)ih);
+        im_fixed align_ox = 0, align_oy = 0;
+        im_fixed gap_x = 0, gap_y = 0;
+        if (inner.width != IM_FIXED_INF) {
+            im_fixed extra_x = sub_nonneg_fx(inner.width, used_w);
+            if (node->h_children_align == IM_ALIGN_CENTER) {
+                align_ox = extra_x / 2;
+            } else if (node->h_children_align == IM_ALIGN_END) {
+                align_ox = extra_x;
+            } else if (node->h_children_align == IM_ALIGN_STRETCH && extra_x > 0 && tcols > 0u) {
+                if (tcols > 1u) gap_x = (im_fixed)((int64_t)extra_x / (int64_t)(tcols - 1u));
+                else align_ox = extra_x / 2;
+            }
+        }
+        if (inner.height != IM_FIXED_INF) {
+            im_fixed extra_y = sub_nonneg_fx(inner.height, used_h);
+            if (node->v_children_align == IM_ALIGN_CENTER) {
+                align_oy = extra_y / 2;
+            } else if (node->v_children_align == IM_ALIGN_END) {
+                align_oy = extra_y;
+            } else if (node->v_children_align == IM_ALIGN_STRETCH && extra_y > 0 && trows > 0u) {
+                if (trows > 1u) gap_y = (im_fixed)((int64_t)extra_y / (int64_t)(trows - 1u));
+                else align_oy = extra_y / 2;
+            }
+        }
+        for (uint32_t i = 0; i < n; i++) {
+            im_node *ch = node->children[i];
+            if (ch->visibility == IM_VIS_COLLAPSED) continue;
+            if (!ch->vswg_placed) {
+                ch->layout_rect = (im_rect){0, 0, 0, 0};
+                ch->absolute_rect = (im_rect){0, 0, 0, 0};
+                ch->layout_overflowed = true;
+                ch->has_arranged = false;
+                ch->arrange_dirty = false;
+                continue;
+            }
+            ch->layout_overflowed = false;
+            im_fixed cw = clamp_i64_fx((int64_t)(horiz ? ch->vswg_draw_ispan : ch->vswg_lspan) * (int64_t)iw);
+            im_fixed ch_h = clamp_i64_fx((int64_t)(horiz ? ch->vswg_lspan : ch->vswg_draw_ispan) * (int64_t)ih);
+            im_fixed x = add_fx(add_fx(ins.left, align_ox), clamp_i64_fx((int64_t)ch->vswg_col * ((int64_t)iw + (int64_t)gap_x)));
+            im_fixed y = add_fx(add_fx(ins.top, align_oy), clamp_i64_fx((int64_t)ch->vswg_row * ((int64_t)ih + (int64_t)gap_y)));
+            im_layout_arrange(tree, ch, (im_rect){x, y, add_fx(x, cw), add_fx(y, ch_h)}, scale);
+        }
+    }
 
     if (out_size) {
         uint32_t total_cols = horiz ? used_items : used_lines;

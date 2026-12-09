@@ -356,8 +356,9 @@ typedef struct im_node {
     im_wrap_stretch wrap_stretch;
     im_fixed wrap_measure_u;
 
-    /* RelativePanel attached properties (node-owned inline strings so caller/sibling lifetimes never dangle). */
-    char rel_target[IM_REL_COUNT][64];
+    /* RelativePanel attached properties (node-owned heap strings so any length sibling name survives without truncation). */
+    char *rel_target[IM_REL_COUNT];
+    size_t rel_target_cap[IM_REL_COUNT];
     uint32_t rel_panel_flags;
 
     /* VariableSizedWrapGrid, ItemsWrapGrid, and ItemsStackPanel properties. */
@@ -372,10 +373,22 @@ typedef struct im_node {
     im_fixed vswg_measured_ih;
     uint32_t vswg_measured_ipl;
     uint32_t vswg_measured_max_lines;
+    uint32_t vswg_used_lines;
+    uint32_t vswg_used_items;
     bool vswg_has_measured_grid;
+    bool vswg_placed;
+    uint32_t vswg_col;
+    uint32_t vswg_row;
+    uint32_t vswg_draw_ispan;
+    uint32_t vswg_lspan;
     im_thickness group_padding;
     bool is_group_header;
     bool layout_overflowed;
+
+    /* Cached stable paint order for Canvas children (O(N log N) rebuild on child/Z mutation, O(1) reuse). */
+    struct im_node **paint_order_cache;
+    uint32_t paint_order_cap;
+    bool paint_order_dirty;
 
     /* Per-subtree theme, subtree accent, resource overrides, resource-backed bindings, and live interactive state. */
     im_requested_theme requested_theme;
@@ -617,6 +630,11 @@ void im_node_set_canvas_z(im_node *node, int32_t z_index);
 /* Fill out_children (up to cap) with parent's children in stable back-to-front paint order
    (sorted ascending by canvas_z preserving insertion order on IM_ELEM_CANVAS). Returns child count. */
 uint32_t im_node_paint_order(const im_node *parent, im_node **out_children, uint32_t cap);
+
+/* Return parent's children in stable back-to-front paint order (ascending Canvas.ZIndex for Canvas,
+   insertion order otherwise), reusing a lazily updated O(N log N) cache on parent so repeated paint
+   and hit-test walks run in O(N). */
+im_node *const *im_node_sorted_children(im_node *parent, uint32_t *out_count);
 
 /* Set Viewbox Stretch and StretchDirection. Invalidates measure, arrange, and paint on change. */
 void im_node_set_viewbox_stretch(im_node *node, im_stretch stretch, im_stretch_dir dir);

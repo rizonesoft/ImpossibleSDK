@@ -1578,3 +1578,18 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
     }
     return ok;
 }
+
+bool im_states_draw_tree(const im_state_machine *sm, im_node *root, im_surface *surface,
+                         im_allocator alloc, uint32_t now_ms) {
+    if (!sm || !root || !surface) return true;
+    if (root->visibility == IM_VIS_COLLAPSED || root->layout_overflowed) return true;
+    if (root->kind == IM_ELEM_PATH) {
+        if (!im_states_draw_path_node(sm, root, surface, alloc, NULL, now_ms)) return false;
+    }
+    uint32_t n = 0u;
+    im_node *const *ordered = im_node_sorted_children(root, &n);
+    for (uint32_t i = 0u; i < n; i++) {
+        if (!im_states_draw_tree(sm, ordered[i], surface, alloc, now_ms)) return false;
+    }
+    return true;
+}

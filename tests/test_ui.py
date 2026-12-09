@@ -4318,6 +4318,56 @@ class Drawing(unittest.TestCase):
                 # Child has Alignment=Start so its arranged width/height is its desired (w, h) inside the row slot.
                 self.assertEqual((gl, gt, gr - gl, gb - gt), (ex_l, ex_t, w, h), f"WRAP200 idx={idx}")
 
+        # 2b. Independent five-scale WrapPanel narrower-arrange reflow oracle (5 scales x 200 children = 1,000 rows).
+        wrap5_by_scale = {}
+        for line in res.stdout.splitlines():
+            if line.startswith("WRAP5 "):
+                toks = [int(x) for x in line.split()[1:]]
+                wrap5_by_scale.setdefault(toks[0], []).append(toks[1:])
+        self.assertEqual(len(wrap5_by_scale), 5)
+        for sc, rows in wrap5_by_scale.items():
+            self.assertEqual(len(rows), 200)
+            p_l = 5 * 65536
+            p_t = 3 * 65536
+            p_r = 5 * 65536
+            s_u = 4 * 65536
+            s_v = 6 * 65536
+            max_u = layout_round(90 * 65536, sc)
+            pos_u = p_l
+            pos_v = p_t
+            line_v = 0
+            line_items = []
+            exp5 = {}
+            for idx, vis, w, h, gl, gt, gr, gb in rows:
+                if vis != 0:
+                    exp5[idx] = (0, 0, 0, 0)
+                    continue
+                rw = layout_round(w, sc)
+                rh = layout_round(h, sc)
+                if line_items and pos_u + rw + p_r > max_u:
+                    au = p_l
+                    for ridx, r_w, r_h in line_items:
+                        exp5[ridx] = (layout_round(au, sc), layout_round(pos_v, sc), r_w, r_h)
+                        au += r_w + s_u
+                    pos_v += line_v + s_v
+                    pos_u = p_l
+                    line_v = 0
+                    line_items = []
+                if rh > line_v:
+                    line_v = rh
+                line_items.append((idx, rw, rh))
+                pos_u += rw + s_u
+            if line_items:
+                au = p_l
+                for ridx, r_w, r_h in line_items:
+                    exp5[ridx] = (layout_round(au, sc), layout_round(pos_v, sc), r_w, r_h)
+                    au += r_w + s_u
+            for idx, vis, w, h, gl, gt, gr, gb in rows:
+                if vis != 0:
+                    self.assertEqual((gl, gt, gr, gb), (0, 0, 0, 0))
+                else:
+                    self.assertEqual((gl, gt, gr - gl, gb - gt), exp5[idx], f"WRAP5 sc={sc} idx={idx}")
+
         # 3. Independent VariableSizedWrapGrid occupancy-map oracle for ALL 200 random span lists.
         vswg_count = 0
         for line in res.stdout.splitlines():

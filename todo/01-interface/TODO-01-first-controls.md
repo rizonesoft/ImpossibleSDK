@@ -500,12 +500,12 @@ Canvas, WrapPanel, RelativePanel, VariableSizedWrapGrid, Viewbox, UniformGrid an
 2. Extend `ui/template.h`, `ui/tree.{h,c}`, `ui/layout.{h,c}`, `ui/input.c`, `ui/dirty.c`, `ui/panels.{h,c}`, `parts.json`, `tools/winui/templates.py`, and `tools/winvm/live.py` (`COVERED` including `ui/panels.{h,c}`, `ui/layout.{h,c}`, `ui/tree.{h,c}`, `tests/fixtures/layout_dump.c`) with explicit mutation setters for every new panel/attached property, stable `Canvas.ZIndex` paint order and reverse hit order, single-child `Viewbox` with distinct `viewbox_transform` preserving child `RenderTransform` and device damage, name-based `RelativePanel` resolution with distinct missing-target vs cycle diagnostics and arrange suppression on failure, `VariableSizedWrapGrid` occupancy-map spans with auto first-item sizing and checked OOM retry, `ItemsStackPanel` variable containers + group headers + `GroupPadding`, `ItemsWrapGrid`, and RTL mirroring across all 8 panels. Done when: `ui/panels.c` compiles freestanding in `parts.json` and passes all layout/hit/damage/OOM/cycle/RTL tests.
 3. Extend `reference/App.xaml.cs` (Viewbox single child, RelativePanel sibling-name attached properties, dimensional scale conversion), `tests/fixtures/test_panels.c`, `tests/test_ui.py` (including `ui/panels.c` in the standalone `test_five_scale_panel_layout_matches_winui_oracle` link list), and `tests/test_live.py` (5-scale live WinUI panel dumps for `Canvas`, `Viewbox`, `RelativePanel`, `VariableSizedWrapGrid`, and RTL mirrors, preserving `native-1x` vs `scaled-inputs`). Done when: `tools/build.py`, `tools/winvm/live.py --check`, `tools/check_parts.py`, and `tools/site/build.py --check` exit 0 and checks fail on planted faults.
 
-- [ ] Port Canvas, Viewbox and UniformGrid layout to `ui/panels.c`. Done when: rectangles equal those dumped by `reference/` at five scales. Cheaper substitute: fixed offsets.
-- [ ] Port `controls/dev/WrapPanel` to `ui/panels.c`. Done when: the dumped rectangles of 200 random children are equal. Cheaper substitute: one row.
-- [ ] Port RelativePanel with its refusal of circular relations to `ui/panels.c`. Done when: a circular layout is refused by name and the others are equal to the dump. Cheaper substitute: ignoring relations.
-- [ ] Port VariableSizedWrapGrid spans to `ui/panels.c`. Done when: 200 random span lists are equal to the dump. Cheaper substitute: single cells.
-- [ ] Mirror every panel right to left in `ui/layout.c`. Done when: each mirrored dump is equal. Cheaper substitute: moving the text only.
-- [ ] Commit: `ui: the remaining panels`
+- [x] Port Canvas, Viewbox and UniformGrid layout to `ui/panels.c`. Done when: rectangles equal those dumped by `reference/` at five scales. Cheaper substitute: fixed offsets.
+- [x] Port `controls/dev/WrapPanel` to `ui/panels.c`. Done when: the dumped rectangles of 200 random children are equal. Cheaper substitute: one row.
+- [x] Port RelativePanel with its refusal of circular relations to `ui/panels.c`. Done when: a circular layout is refused by name and the others are equal to the dump. Cheaper substitute: ignoring relations.
+- [x] Port VariableSizedWrapGrid spans to `ui/panels.c`. Done when: 200 random span lists are equal to the dump. Cheaper substitute: single cells.
+- [x] Mirror every panel right to left in `ui/layout.c`. Done when: each mirrored dump is equal. Cheaper substitute: moving the text only.
+- [x] Commit: `ui: the remaining panels`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
 

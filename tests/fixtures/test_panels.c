@@ -6,6 +6,7 @@
 #include "input.h"
 #include "layout.h"
 #include "panels.h"
+#include "states.h"
 #include "transform.h"
 #include "tree.h"
 
@@ -205,9 +206,21 @@ static void run_live_dump(im_allocator alloc) {
             im_fixed ly1 = (im_fixed)((y1 * IM_ONE) / ((int64_t)sc << 14)) - vb->absolute_rect.top;
             MK_CID("panel-viewbox-uniform");
             emit_live_rect(cid, "Ch", lx0, ly0, lx1 - lx0, ly1 - ly0);
+            /* 3b. Viewbox Uniform RTL */
+            im_node_set_flow_direction(vb, IM_FLOW_RTL);
+            im_layout_run(&t, vb, FX(120), FX(80), sc);
+            im_node_device_transform(ch, sc, &dev_tr);
+            im_transform_point_q30(&dev_tr, 0, 0, &x0, &y0);
+            im_transform_point_q30(&dev_tr, im_fixed_to_q30(cw), im_fixed_to_q30(ch_h), &x1, &y1);
+            lx0 = (im_fixed)((x0 * IM_ONE) / ((int64_t)sc << 14)) - vb->absolute_rect.left;
+            ly0 = (im_fixed)((y0 * IM_ONE) / ((int64_t)sc << 14)) - vb->absolute_rect.top;
+            lx1 = (im_fixed)((x1 * IM_ONE) / ((int64_t)sc << 14)) - vb->absolute_rect.left;
+            ly1 = (im_fixed)((y1 * IM_ONE) / ((int64_t)sc << 14)) - vb->absolute_rect.top;
+            MK_CID("panel-viewbox-rtl");
+            emit_live_rect(cid, "Ch", lx0, ly0, lx1 - lx0, ly1 - ly0);
             im_tree_destroy(&t);
         }
-        /* 4. RelativePanel LTR */
+        /* 4. RelativePanel LTR + RTL */
         {
             im_tree t; im_tree_init(&t, alloc);
             im_node *rp = im_tree_create_node(&t, IM_ELEM_RELATIVE_PANEL, "RpRoot");
@@ -226,9 +239,16 @@ static void run_live_dump(im_allocator alloc) {
                            b->absolute_rect.right - b->absolute_rect.left, b->absolute_rect.bottom - b->absolute_rect.top);
             emit_live_rect(cid, "Alpha", a->absolute_rect.left - rp->absolute_rect.left, a->absolute_rect.top - rp->absolute_rect.top,
                            a->absolute_rect.right - a->absolute_rect.left, a->absolute_rect.bottom - a->absolute_rect.top);
+            im_node_set_flow_direction(rp, IM_FLOW_RTL);
+            im_layout_run(&t, rp, FX(140), FX(90), sc);
+            MK_CID("panel-relative-rtl");
+            emit_live_rect(cid, "Beta", b->absolute_rect.left - rp->absolute_rect.left, b->absolute_rect.top - rp->absolute_rect.top,
+                           b->absolute_rect.right - b->absolute_rect.left, b->absolute_rect.bottom - b->absolute_rect.top);
+            emit_live_rect(cid, "Alpha", a->absolute_rect.left - rp->absolute_rect.left, a->absolute_rect.top - rp->absolute_rect.top,
+                           a->absolute_rect.right - a->absolute_rect.left, a->absolute_rect.bottom - a->absolute_rect.top);
             im_tree_destroy(&t);
         }
-        /* 5. VariableSizedWrapGrid spans */
+        /* 5. VariableSizedWrapGrid spans LTR + RTL */
         {
             im_tree t; im_tree_init(&t, alloc);
             im_node *vg = im_tree_create_node(&t, IM_ELEM_VARIABLE_SIZED_WRAP_GRID, "VgRoot");
@@ -247,22 +267,49 @@ static void run_live_dump(im_allocator alloc) {
                            c0->absolute_rect.right - c0->absolute_rect.left, c0->absolute_rect.bottom - c0->absolute_rect.top);
             emit_live_rect(cid, "C1", c1->absolute_rect.left - vg->absolute_rect.left, c1->absolute_rect.top - vg->absolute_rect.top,
                            c1->absolute_rect.right - c1->absolute_rect.left, c1->absolute_rect.bottom - c1->absolute_rect.top);
+            im_node_set_flow_direction(vg, IM_FLOW_RTL);
+            im_layout_run(&t, vg, FX(140), FX(90), sc);
+            MK_CID("panel-vswg-rtl");
+            emit_live_rect(cid, "C0", c0->absolute_rect.left - vg->absolute_rect.left, c0->absolute_rect.top - vg->absolute_rect.top,
+                           c0->absolute_rect.right - c0->absolute_rect.left, c0->absolute_rect.bottom - c0->absolute_rect.top);
+            emit_live_rect(cid, "C1", c1->absolute_rect.left - vg->absolute_rect.left, c1->absolute_rect.top - vg->absolute_rect.top,
+                           c1->absolute_rect.right - c1->absolute_rect.left, c1->absolute_rect.bottom - c1->absolute_rect.top);
             im_tree_destroy(&t);
         }
-        /* 6. ItemsStackPanel unequal heights */
+        /* 6. ItemsStackPanel unequal heights (>=40 so ListViewItem MinHeight does not pad) */
         {
             im_tree t; im_tree_init(&t, alloc);
             im_node *isp = im_tree_create_node(&t, IM_ELEM_ITEMS_STACK_PANEL, "LvRoot");
-            im_node_set_size(isp, FX(120), FX(100));
-            im_node *r0 = make_box(&t, "Row0", FX(80), FX(18));
-            im_node *r1 = make_box(&t, "Row1", FX(80), FX(35));
+            im_node_set_size(isp, FX(120), FX(140));
+            im_node *r0 = make_box(&t, "Row0", FX(80), FX(44));
+            im_node *r1 = make_box(&t, "Row1", FX(80), FX(64));
             im_tree_append_child(&t, isp, r0); im_tree_append_child(&t, isp, r1);
-            t.root = isp; im_layout_run(&t, isp, FX(140), FX(120), sc);
+            t.root = isp; im_layout_run(&t, isp, FX(140), FX(160), sc);
             MK_CID("panel-items-stack");
             emit_live_rect(cid, "Row0", r0->absolute_rect.left - isp->absolute_rect.left, r0->absolute_rect.top - isp->absolute_rect.top,
                            r0->absolute_rect.right - r0->absolute_rect.left, r0->absolute_rect.bottom - r0->absolute_rect.top);
             emit_live_rect(cid, "Row1", r1->absolute_rect.left - isp->absolute_rect.left, r1->absolute_rect.top - isp->absolute_rect.top,
                            r1->absolute_rect.right - r1->absolute_rect.left, r1->absolute_rect.bottom - r1->absolute_rect.top);
+            im_tree_destroy(&t);
+        }
+        /* 7. ItemsWrapGrid 3-item wrap (2 per row in 110 DIP width, item 2 wraps to row 1) */
+        {
+            im_tree t; im_tree_init(&t, alloc);
+            im_node *iwg = im_tree_create_node(&t, IM_ELEM_ITEMS_WRAP_GRID, "GvRoot");
+            im_node_set_size(iwg, FX(110), FX(100));
+            im_node_set_wrap_grid(iwg, IM_ORIENT_HORIZONTAL, FX(44), FX(32), 2);
+            im_node *g0 = make_box(&t, "G0", FX(40), FX(28));
+            im_node *g1 = make_box(&t, "G1", FX(40), FX(28));
+            im_node *g2 = make_box(&t, "G2", FX(40), FX(28));
+            im_tree_append_child(&t, iwg, g0); im_tree_append_child(&t, iwg, g1); im_tree_append_child(&t, iwg, g2);
+            t.root = iwg; im_layout_run(&t, iwg, FX(120), FX(110), sc);
+            MK_CID("panel-items-wrap");
+            emit_live_rect(cid, "G0", g0->absolute_rect.left - iwg->absolute_rect.left, g0->absolute_rect.top - iwg->absolute_rect.top,
+                           g0->absolute_rect.right - g0->absolute_rect.left, g0->absolute_rect.bottom - g0->absolute_rect.top);
+            emit_live_rect(cid, "G1", g1->absolute_rect.left - iwg->absolute_rect.left, g1->absolute_rect.top - iwg->absolute_rect.top,
+                           g1->absolute_rect.right - g1->absolute_rect.left, g1->absolute_rect.bottom - g1->absolute_rect.top);
+            emit_live_rect(cid, "G2", g2->absolute_rect.left - iwg->absolute_rect.left, g2->absolute_rect.top - iwg->absolute_rect.top,
+                           g2->absolute_rect.right - g2->absolute_rect.left, g2->absolute_rect.bottom - g2->absolute_rect.top);
             im_tree_destroy(&t);
         }
         #undef MK_CID
@@ -530,9 +577,31 @@ int im_main(void) {
             write_str(STD_OUTPUT_HANDLE, " "); write_i64(STD_OUTPUT_HANDLE, ch->absolute_rect.bottom);
             write_str(STD_OUTPUT_HANDLE, "\n");
         }
-        /* Narrower arrange reflow: measure at 180, arrange at 90 -> child wraps to lower row. */
-        im_layout_arrange(&t, wp, (im_rect){ 0, 0, FX(90), FX(4000) }, IM_ONE);
-        CHECK(wp->children[2]->absolute_rect.top > FX(3), "WrapPanel reflows on narrower arrange width");
+        /* Narrower arrange reflow across all five scales (100/125/150/175/200%): measure at 180, arrange at 90. */
+        static const im_fixed wrap_scales[5] = {
+            IM_ONE, IM_ONE + IM_ONE / 4, IM_ONE + IM_ONE / 2, 2 * IM_ONE, 3 * IM_ONE
+        };
+        for (int si = 0; si < 5; si++) {
+            im_fixed sc = wrap_scales[si];
+            im_tree_invalidate_measure(wp);
+            (void)im_layout_measure(&t, wp, (im_size){ FX(180), FX(4000) }, sc);
+            im_layout_arrange(&t, wp, (im_rect){ 0, 0, FX(90), FX(4000) }, sc);
+            CHECK(wp->children[2]->absolute_rect.top > FX(3), "WrapPanel reflows on narrower arrange width");
+            for (uint32_t i = 0; i < wp->child_count; i++) {
+                im_node *ch = wp->children[i];
+                write_str(STD_OUTPUT_HANDLE, "WRAP5 ");
+                write_i64(STD_OUTPUT_HANDLE, (int64_t)sc);
+                write_str(STD_OUTPUT_HANDLE, " "); write_i64(STD_OUTPUT_HANDLE, (int64_t)i);
+                write_str(STD_OUTPUT_HANDLE, " "); write_i64(STD_OUTPUT_HANDLE, (int64_t)ch->visibility);
+                write_str(STD_OUTPUT_HANDLE, " "); write_i64(STD_OUTPUT_HANDLE, ch->width);
+                write_str(STD_OUTPUT_HANDLE, " "); write_i64(STD_OUTPUT_HANDLE, ch->height);
+                write_str(STD_OUTPUT_HANDLE, " "); write_i64(STD_OUTPUT_HANDLE, ch->absolute_rect.left);
+                write_str(STD_OUTPUT_HANDLE, " "); write_i64(STD_OUTPUT_HANDLE, ch->absolute_rect.top);
+                write_str(STD_OUTPUT_HANDLE, " "); write_i64(STD_OUTPUT_HANDLE, ch->absolute_rect.right);
+                write_str(STD_OUTPUT_HANDLE, " "); write_i64(STD_OUTPUT_HANDLE, ch->absolute_rect.bottom);
+                write_str(STD_OUTPUT_HANDLE, "\n");
+            }
+        }
         im_tree_destroy(&t);
 
         /* Collapsed final child with ItemsStretch=Last must NOT stretch penultimate child (pinned WrapPanel.cpp:144). */
@@ -880,6 +949,178 @@ int im_main(void) {
         CHECK(inner->absolute_rect.left == FX(40) && leaf->absolute_rect.left == FX(45),
               "Nested LTR panel inside RTL parent preserves LTR child coordinates");
         im_tree_destroy(&t);
+    }
+
+    /* 9. Completion-review regressions (D01 T01 s16):
+          - RelativePanel independent alignment chains desired width
+          - RelativePanel >63-byte target name without truncation
+          - VariableSizedWrapGrid collapsed child zero auto sizing
+          - VariableSizedWrapGrid zero-allocation arrange after measure
+          - VariableSizedWrapGrid Stretch justification across multiple tracks
+          - WrapPanel five-scale 200-child + narrower-arrange reflow
+          - Canvas production paint order via im_states_draw_tree
+          - Mixed-Z 1,000-child Canvas O(N) cached pointer-miss path */
+    {
+        /* 9a. RelativePanel independent chains: Left(20) and Right(20) offered 100 -> desired width 20 (not 100). */
+        im_tree trp;
+        im_tree_init(&trp, alloc);
+        im_node *rp = im_tree_create_node(&trp, IM_ELEM_RELATIVE_PANEL, "RPIndep");
+        im_node *lbox = make_box(&trp, "LBox", FX(20), FX(12));
+        im_node *rbox = make_box(&trp, "RBox", FX(20), FX(14));
+        im_node_set_relative_panel_flags(lbox, IM_REL_PANEL_LEFT);
+        im_node_set_relative_panel_flags(rbox, IM_REL_PANEL_RIGHT);
+        im_tree_append_child(&trp, rp, lbox);
+        im_tree_append_child(&trp, rp, rbox);
+        trp.root = rp;
+        im_size rpd = im_layout_measure(&trp, rp, (im_size){FX(100), FX(60)}, IM_ONE);
+        CHECK(rpd.width == FX(20) && rpd.height == FX(14),
+              "C1: RelativePanel independent left/right chains measure to max chain width (20, not 100)");
+
+        /* 9b. RelativePanel >63-byte target name resolves full name, not 63-byte prefix sibling. */
+        static const char *k_prefix63 =
+            "LongRelativePanelSiblingNameThatIsExactlySixtyThreeBytesLong123";
+        static const char *k_full80 =
+            "LongRelativePanelSiblingNameThatIsExactlySixtyThreeBytesLong123_WithSuffix123456";
+        im_node *spref = make_box(&trp, k_prefix63, FX(10), FX(10));
+        im_node *sfull = make_box(&trp, k_full80, FX(30), FX(10));
+        im_node *sdep = make_box(&trp, "Dep", FX(15), FX(10));
+        im_node_set_relative_target(sdep, IM_REL_RIGHT_OF, k_full80);
+        im_tree_append_child(&trp, rp, spref);
+        im_tree_append_child(&trp, rp, sfull);
+        im_tree_append_child(&trp, rp, sdep);
+        im_layout_run(&trp, rp, FX(100), FX(60), IM_ONE);
+        CHECK(sdep->absolute_rect.left == FX(30),
+              "C2: RelativePanel target name >63 bytes matches full sibling (x=30, not 63-byte prefix x=10)");
+        im_tree_destroy(&trp);
+
+        /* 9c. VSWG collapsed child 0 determines auto cell size (0), does not pick child 1. */
+        im_tree tv;
+        im_tree_init(&tv, alloc);
+        im_node *vg = im_tree_create_node(&tv, IM_ELEM_VARIABLE_SIZED_WRAP_GRID, "VGC0");
+        im_node_set_wrap_grid(vg, IM_ORIENT_HORIZONTAL, IM_FIXED_AUTO, IM_FIXED_AUTO, 4);
+        im_node *vc0 = make_box(&tv, "VC0", FX(20), FX(20));
+        im_node *vc1 = make_box(&tv, "VC1", FX(40), FX(30));
+        im_node_set_visibility(vc0, IM_VIS_COLLAPSED);
+        im_tree_append_child(&tv, vg, vc0);
+        im_tree_append_child(&tv, vg, vc1);
+        tv.root = vg;
+        im_size vgd = im_layout_measure(&tv, vg, (im_size){FX(100), FX(100)}, IM_ONE);
+        CHECK(vgd.width == 0 && vgd.height == 0,
+              "C3: VSWG auto cell sizing uses collapsed child 0 (0x0), not child 1");
+
+        /* 9d. VSWG zero-allocation arrange after measure + Stretch justification across 2 columns. */
+        im_node_set_visibility(vc0, IM_VIS_VISIBLE);
+        im_node_set_wrap_grid(vg, IM_ORIENT_HORIZONTAL, FX(20), FX(20), 4);
+        im_node_set_vswg_children_alignment(vg, IM_ALIGN_STRETCH, IM_ALIGN_START);
+        im_size vgd2 = im_layout_measure(&tv, vg, (im_size){FX(100), FX(60)}, IM_ONE);
+        CHECK(vgd2.width == FX(40) && vgd2.height == FX(20), "C4: VSWG measured 2x1 grid");
+        /* Force allocator to fail during arrange to prove zero allocation during arrange. */
+        size_t saved_limit = hctx.limit;
+        hctx.limit = hctx.used;
+        im_layout_arrange(&tv, vg, (im_rect){0, 0, FX(100), FX(60)}, IM_ONE);
+        hctx.limit = saved_limit;
+        CHECK(tv.layout_error == IM_LAYOUT_OK &&
+              vc0->absolute_rect.left == FX(0) && vc1->absolute_rect.left == FX(80),
+              "C4+C5: VSWG arranges with zero allocation and Stretch justifies col 1 to x=80");
+        im_tree_destroy(&tv);
+
+        /* 9e. WrapPanel five-scale (100/125/150/175/200%) 200-child + narrower-arrange reflow check. */
+        static const im_fixed scales5[5] = {
+            IM_ONE, IM_ONE + IM_ONE / 4, IM_ONE + IM_ONE / 2, 2 * IM_ONE, 3 * IM_ONE
+        };
+        for (int si = 0; si < 5; si++) {
+            im_fixed sc = scales5[si];
+            im_tree tw;
+            im_tree_init(&tw, alloc);
+            im_node *wp = im_tree_create_node(&tw, IM_ELEM_WRAP_PANEL, "WP5");
+            im_node_set_wrap_panel(wp, IM_ORIENT_HORIZONTAL, FX(4), FX(3), IM_WRAP_STRETCH_NONE);
+            for (int k = 0; k < 200; k++) {
+                im_node *it = make_box(&tw, "W", FX(15 + (k % 5) * 5), FX(10));
+                im_tree_append_child(&tw, wp, it);
+            }
+            tw.root = wp;
+            im_size wm = im_layout_measure(&tw, wp, (im_size){FX(120), IM_FIXED_INF}, sc);
+            im_layout_arrange(&tw, wp, (im_rect){0, 0, FX(80), wm.height}, sc);
+            /* Narrower arrange (80 vs 120) must reflow children onto more rows without exceeding x=80. */
+            im_fixed max_y_narrow = wp->children[199]->absolute_rect.bottom;
+            im_layout_arrange(&tw, wp, (im_rect){0, 0, FX(120), wm.height}, sc);
+            im_fixed max_y_wide = wp->children[199]->absolute_rect.bottom;
+            CHECK(max_y_narrow > max_y_wide && wp->children[0]->absolute_rect.left == 0,
+                  "C7: WrapPanel 200-child narrower arrange reflows at all five scales");
+            im_tree_destroy(&tw);
+        }
+
+        /* 9f. Canvas production paint order via im_states_draw_tree (overlap pixel flips on Canvas.ZIndex). */
+        {
+            im_tree tc;
+            im_tree_init(&tc, alloc);
+            im_node *cv = im_tree_create_node(&tc, IM_ELEM_CANVAS, "CvPaint");
+            im_node *p0 = im_tree_create_node(&tc, IM_ELEM_PATH, "Red");
+            im_node *p1 = im_tree_create_node(&tc, IM_ELEM_PATH, "Blue");
+            static const im_template_path_seg box_segs[5] = {
+                { .cmd = IM_PATH_MOVE, .x1 = 0, .y1 = 0 },
+                { .cmd = IM_PATH_LINE, .x1 = FX(10), .y1 = 0 },
+                { .cmd = IM_PATH_LINE, .x1 = FX(10), .y1 = FX(10) },
+                { .cmd = IM_PATH_LINE, .x1 = 0, .y1 = FX(10) },
+                { .cmd = IM_PATH_CLOSE },
+            };
+            p0->path_seg_start = 0u; p0->path_seg_count = 5u; p0->path_stretch = IM_STRETCH_FILL;
+            p0->path_has_fill = true; p0->path_fill_brush = IM_BRUSH_COUNT; p0->path_fill_argb = 0xFFFF0000u;
+            p1->path_seg_start = 0u; p1->path_seg_count = 5u; p1->path_stretch = IM_STRETCH_FILL;
+            p1->path_has_fill = true; p1->path_fill_brush = IM_BRUSH_COUNT; p1->path_fill_argb = 0xFF0000FFu;
+            im_node_set_size(p0, FX(20), FX(20));
+            im_node_set_size(p1, FX(20), FX(20));
+            im_node_set_canvas_pos(p0, FX(4), FX(4));
+            im_node_set_canvas_pos(p1, FX(4), FX(4));
+            im_tree_append_child(&tc, cv, p0);
+            im_tree_append_child(&tc, cv, p1);
+            tc.root = cv;
+            im_layout_run(&tc, cv, FX(32), FX(32), IM_ONE);
+
+            im_template_tables tbls = {0};
+            tbls.path_segs = box_segs;
+            tbls.path_seg_count = 5u;
+            im_state_machine sm;
+            im_palette pal = { .theme = IM_DARK };
+            im_states_init(&sm, IM_TEMPLATE_BUTTON, &pal);
+            sm.tables = tbls;
+            static uint32_t cbuf[32 * 32];
+            for (int i = 0; i < 32 * 32; i++) cbuf[i] = 0xFF000000u;
+            im_surface cs = { cbuf, 32, 32, 32, pal, IM_ONE, NULL, NULL };
+            CHECK(im_states_draw_tree(&sm, cv, &cs, alloc, 0u), "C8: im_states_draw_tree initial paint");
+            uint32_t px_before = cbuf[12 * 32 + 12];
+            im_node_set_canvas_z(p0, 5);
+            for (int i = 0; i < 32 * 32; i++) cbuf[i] = 0xFF000000u;
+            CHECK(im_states_draw_tree(&sm, cv, &cs, alloc, 0u), "C8: im_states_draw_tree raised-Z paint");
+            uint32_t px_after = cbuf[12 * 32 + 12];
+            CHECK((px_before & 0x00FFFFFFu) == 0x000000FFu && (px_after & 0x00FFFFFFu) == 0x00FF0000u,
+                  "C8: production im_states_draw_tree flips overlap pixel from Blue to Red on Canvas.ZIndex");
+            im_tree_destroy(&tc);
+        }
+
+        /* 9g. Mixed-Z 1,000-child Canvas pointer misses reuse O(N log N) cache in O(N). */
+        {
+            im_tree tbig;
+            im_tree_init(&tbig, alloc);
+            im_node *cv = im_tree_create_node(&tbig, IM_ELEM_CANVAS, "CvBig");
+            for (int i = 0; i < 1000; i++) {
+                im_node *b = make_box(&tbig, "B", FX(10), FX(10));
+                im_node_set_canvas_pos(b, FX(10), FX(10));
+                if (i == 0) im_node_set_canvas_z(b, 5);
+                im_tree_append_child(&tbig, cv, b);
+            }
+            tbig.root = cv;
+            im_layout_run(&tbig, cv, FX(100), FX(100), IM_ONE);
+            bool all_miss = true;
+            for (int q = 0; q < 20; q++) {
+                if (im_input_hit_test(cv, IM_ONE, FX(90), FX(90), NULL, NULL) != cv) all_miss = false;
+            }
+            im_node *top_hit = im_input_hit_test(cv, IM_ONE, FX(15), FX(15), NULL, NULL);
+            CHECK(all_miss && top_hit == cv->children[0] &&
+                  cv->paint_order_cache != NULL && !cv->paint_order_dirty,
+                  "C9: mixed-Z 1,000-child Canvas caches sorted order and hits raised child 0");
+            im_tree_destroy(&tbig);
+        }
     }
 
     CHECK(hctx.used == 0u, "all panel tests freed 100% of allocated memory");

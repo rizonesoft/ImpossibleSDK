@@ -1710,6 +1710,19 @@ class LiveReference(unittest.TestCase):
                     ],
                 },
                 {
+                    "id": f"panel-viewbox-rtl-{tag}",
+                    "case_group": "panel",
+                    "control": "Viewbox",
+                    "theme": "Dark",
+                    "scale": sc,
+                    "layout_at_scale": True,
+                    "frame": {"width": 120, "height": 80},
+                    "properties": {"Name": "VbRtl", "FlowDirection": "RightToLeft", "Width": 80, "Height": 60, "Stretch": "Uniform", "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
+                    "children": [
+                        {"id": "vbr-ch", "control": "Border", "properties": {"Name": "Ch", "Width": 20, "Height": 10}},
+                    ],
+                },
+                {
                     "id": f"panel-relative-ltr-{tag}",
                     "case_group": "panel",
                     "control": "RelativePanel",
@@ -1721,6 +1734,20 @@ class LiveReference(unittest.TestCase):
                     "children": [
                         {"id": "rp-a", "control": "Border", "properties": {"Name": "Alpha", "Width": 30, "Height": 20, "RelativePanel.RightOf": "Beta", "RelativePanel.AlignTopWith": "Beta"}},
                         {"id": "rp-b", "control": "Border", "properties": {"Name": "Beta", "Width": 25, "Height": 15, "RelativePanel.AlignLeftWithPanel": True, "RelativePanel.AlignTopWithPanel": True}},
+                    ],
+                },
+                {
+                    "id": f"panel-relative-rtl-{tag}",
+                    "case_group": "panel",
+                    "control": "RelativePanel",
+                    "theme": "Dark",
+                    "scale": sc,
+                    "layout_at_scale": True,
+                    "frame": {"width": 140, "height": 90},
+                    "properties": {"Name": "RpRtl", "FlowDirection": "RightToLeft", "Width": 120, "Height": 80, "Padding": [4, 5, 4, 5], "BorderThickness": [2, 3, 2, 3], "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
+                    "children": [
+                        {"id": "rpr-a", "control": "Border", "properties": {"Name": "Alpha", "Width": 30, "Height": 20, "RelativePanel.RightOf": "Beta", "RelativePanel.AlignTopWith": "Beta"}},
+                        {"id": "rpr-b", "control": "Border", "properties": {"Name": "Beta", "Width": 25, "Height": 15, "RelativePanel.AlignLeftWithPanel": True, "RelativePanel.AlignTopWithPanel": True}},
                     ],
                 },
                 {
@@ -1738,17 +1765,46 @@ class LiveReference(unittest.TestCase):
                     ],
                 },
                 {
+                    "id": f"panel-vswg-rtl-{tag}",
+                    "case_group": "panel",
+                    "control": "VariableSizedWrapGrid",
+                    "theme": "Dark",
+                    "scale": sc,
+                    "layout_at_scale": True,
+                    "frame": {"width": 140, "height": 90},
+                    "properties": {"Name": "VgRtl", "FlowDirection": "RightToLeft", "Width": 100, "Height": 60, "Orientation": "Horizontal", "ItemWidth": 20, "ItemHeight": 15, "MaximumRowsOrColumns": 4, "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
+                    "children": [
+                        {"id": "vgr-0", "control": "Border", "properties": {"Name": "C0", "VariableSizedWrapGrid.RowSpan": 2, "VariableSizedWrapGrid.ColumnSpan": 2}},
+                        {"id": "vgr-1", "control": "Border", "properties": {"Name": "C1", "VariableSizedWrapGrid.RowSpan": 1, "VariableSizedWrapGrid.ColumnSpan": 1}},
+                    ],
+                },
+                {
                     "id": f"panel-items-stack-{tag}",
                     "case_group": "panel",
                     "control": "ListView",
                     "theme": "Dark",
                     "scale": sc,
                     "layout_at_scale": True,
-                    "frame": {"width": 140, "height": 120},
-                    "properties": {"Name": "LvRoot", "Width": 120, "Height": 100, "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
+                    "frame": {"width": 140, "height": 160},
+                    "properties": {"Name": "LvRoot", "Width": 120, "Height": 140, "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
                     "children": [
-                        {"id": "lv-0", "control": "Border", "properties": {"Name": "Row0", "Width": 80, "Height": 18}},
-                        {"id": "lv-1", "control": "Border", "properties": {"Name": "Row1", "Width": 80, "Height": 35}},
+                        {"id": "lv-0", "control": "Border", "properties": {"Name": "Row0", "Width": 80, "Height": 44}},
+                        {"id": "lv-1", "control": "Border", "properties": {"Name": "Row1", "Width": 80, "Height": 64}},
+                    ],
+                },
+                {
+                    "id": f"panel-items-wrap-{tag}",
+                    "case_group": "panel",
+                    "control": "GridView",
+                    "theme": "Dark",
+                    "scale": sc,
+                    "layout_at_scale": True,
+                    "frame": {"width": 140, "height": 120},
+                    "properties": {"Name": "GvRoot", "Width": 110, "Height": 100, "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
+                    "children": [
+                        {"id": "gv-0", "control": "Border", "properties": {"Name": "G0", "Width": 40, "Height": 28}},
+                        {"id": "gv-1", "control": "Border", "properties": {"Name": "G1", "Width": 40, "Height": 28}},
+                        {"id": "gv-2", "control": "Border", "properties": {"Name": "G2", "Width": 40, "Height": 28}},
                     ],
                 },
             ])
@@ -1775,8 +1831,11 @@ class LiveReference(unittest.TestCase):
                 ("panel-canvas-ltr", "CvRoot", ["A", "B"]),
                 ("panel-canvas-rtl", "CvRtl", ["A"]),
                 ("panel-viewbox-uniform", "VbRoot", ["Ch"]),
+                ("panel-viewbox-rtl", "VbRtl", ["Ch"]),
                 ("panel-relative-ltr", "RpRoot", ["Beta", "Alpha"]),
+                ("panel-relative-rtl", "RpRtl", ["Beta", "Alpha"]),
                 ("panel-vswg-spans", "VgRoot", ["C0", "C1"]),
+                ("panel-vswg-rtl", "VgRtl", ["C0", "C1"]),
             ]
             for sc, tag in scales:
                 expected_mode = "native-1x" if abs(sc - 1.0) < 1e-6 else "scaled-inputs"
@@ -1808,7 +1867,35 @@ class LiveReference(unittest.TestCase):
                 sdk_r1 = sdk_rects[(lv_cid, "Row1")]
                 self.assertAlmostEqual(r0["Rect"]["Height"], sdk_r0[3], delta=1.0, msg=f"{lv_cid} Row0 height")
                 self.assertAlmostEqual(r1["Rect"]["Height"], sdk_r1[3], delta=1.0, msg=f"{lv_cid} Row1 height")
-                self.assertGreater(r1["Rect"]["Y"], r0["Rect"]["Y"] + r0["Rect"]["Height"] - 0.5, f"{lv_cid} stacked order")
+                self.assertAlmostEqual(
+                    r1["Rect"]["Y"] - r0["Rect"]["Y"],
+                    sdk_r1[1] - sdk_r0[1],
+                    delta=1.0,
+                    msg=f"{lv_cid} Row1-Row0 container Y offset",
+                )
+
+                # GridView hosting ItemsWrapGrid: 2 items on row 0, 3rd item wraps to row 1 matching SDK wrap structure.
+                gv_cid = f"panel-items-wrap-{tag}"
+                gv_entry = by_id[gv_cid]
+                self.assertEqual(gv_entry.get("layout_capture_mode"), expected_mode, gv_cid)
+                g0 = find_named(gv_entry["layout"], "G0")
+                g1 = find_named(gv_entry["layout"], "G1")
+                g2 = find_named(gv_entry["layout"], "G2")
+                self.assertIsNotNone(g0, f"{gv_cid} missing G0")
+                self.assertIsNotNone(g1, f"{gv_cid} missing G1")
+                self.assertIsNotNone(g2, f"{gv_cid} missing G2")
+                sdk_g0 = sdk_rects[(gv_cid, "G0")]
+                sdk_g1 = sdk_rects[(gv_cid, "G1")]
+                sdk_g2 = sdk_rects[(gv_cid, "G2")]
+                self.assertAlmostEqual(g0["Rect"]["Width"], sdk_g0[2], delta=1.0, msg=f"{gv_cid} G0 width")
+                self.assertAlmostEqual(g0["Rect"]["Height"], sdk_g0[3], delta=1.0, msg=f"{gv_cid} G0 height")
+                self.assertAlmostEqual(g1["Rect"]["Y"], g0["Rect"]["Y"], delta=1.0, msg=f"{gv_cid} G0/G1 same row")
+                self.assertGreater(g1["Rect"]["X"], g0["Rect"]["X"] + g0["Rect"]["Width"] - 0.5, f"{gv_cid} G1 right of G0")
+                self.assertAlmostEqual(g2["Rect"]["X"], g0["Rect"]["X"], delta=1.0, msg=f"{gv_cid} G2 wrapped to col 0")
+                self.assertGreater(g2["Rect"]["Y"], g0["Rect"]["Y"] + g0["Rect"]["Height"] - 0.5, f"{gv_cid} G2 wrapped below row 0")
+                self.assertEqual(sdk_g1[1], sdk_g0[1], f"{gv_cid} SDK G0/G1 same row")
+                self.assertEqual(sdk_g2[0], sdk_g0[0], f"{gv_cid} SDK G2 col 0")
+                self.assertGreater(sdk_g2[1], sdk_g0[1], f"{gv_cid} SDK G2 row 1")
 
     def test_live_light_panel_in_dark_window_matches_sdk(self):
         sys.path.insert(0, str(ROOT / "reference"))

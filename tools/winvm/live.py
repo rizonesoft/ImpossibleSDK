@@ -97,6 +97,7 @@ COVERED = (
     "ui/shadow.h",
     "ui/states.c",
     "ui/states.h",
+    "ui/template.h",
     "ui/template_data.c",
     "ui/text.c",
     "ui/text.h",
