@@ -4828,10 +4828,10 @@ class Drawing(unittest.TestCase):
                                 f"{fpath} cp={cp} box[{i}] sdk={sdk_box} dw={dw_box_u}",
                             )
                         self.assertIsNotNone(sdk_ink, f"{fpath} cp={cp} non-empty glyph drew no ink")
-                        # Compare actual rasterised pixel ink box (baseline-relative y-down) against
-                        # GlyphTypeface outline bounds scaled to size_px using floor/ceil pixel enclosure.
-                        # Every edge >= 0.05 px from an integer must match with 0-pixel tolerance (catching any
-                        # single-glyph 1-pixel displacement); only subpixel overhangs < 0.05 px may round to 0/255.
+                        # One-sided geometric enclosure check: anti-aliased coverage can never light a pixel
+                        # strictly outside [floor(left), ceil(right)] x [floor(top), ceil(bottom)], and may
+                        # shrink an edge inward by 1 px only when the subpixel overhang into the outer pixel
+                        # is < 0.05 px. Every rigid 1-px shift (+X, -X, +Y, -Y) of any glyph is therefore refused.
                         import math
                         raw_ink = (
                             dw_box_em[0] * size_px,
@@ -4839,19 +4839,33 @@ class Drawing(unittest.TestCase):
                             dw_box_em[2] * size_px,
                             -dw_box_em[1] * size_px,
                         )
-                        dw_ink = (
-                            math.floor(raw_ink[0]),
-                            math.floor(raw_ink[1]),
-                            math.ceil(raw_ink[2]),
-                            math.ceil(raw_ink[3]),
-                        )
-                        for i in range(4):
-                            tol = 1 if abs(raw_ink[i] - round(raw_ink[i])) < 0.05 else 0
-                            self.assertLessEqual(
-                                abs(sdk_ink[i] - dw_ink[i]),
-                                tol,
-                                f"{fpath} size={size_px} cp={cp} ink[{i}] sdk={sdk_ink} dw={dw_ink} raw={raw_ink[i]:.4f}",
+                        def ink_matches_outline(ink, raw):
+                            l_min = math.floor(raw[0])
+                            l_max = l_min + (1 if (l_min + 1 - raw[0]) < 0.05 else 0)
+                            t_min = math.floor(raw[1])
+                            t_max = t_min + (1 if (t_min + 1 - raw[1]) < 0.05 else 0)
+                            r_max = math.ceil(raw[2])
+                            r_min = r_max - (1 if (raw[2] - (r_max - 1)) < 0.05 else 0)
+                            b_max = math.ceil(raw[3])
+                            b_min = b_max - (1 if (raw[3] - (b_max - 1)) < 0.05 else 0)
+                            return (
+                                l_min <= ink[0] <= l_max
+                                and t_min <= ink[1] <= t_max
+                                and r_min <= ink[2] <= r_max
+                                and b_min <= ink[3] <= b_max
                             )
+
+                        self.assertTrue(
+                            ink_matches_outline(sdk_ink, raw_ink),
+                            f"{fpath} size={size_px} cp={cp} ink={sdk_ink} raw={raw_ink}",
+                        )
+                        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                            shifted = (sdk_ink[0] + dx, sdk_ink[1] + dy, sdk_ink[2] + dx, sdk_ink[3] + dy)
+                            self.assertFalse(
+                                ink_matches_outline(shifted, raw_ink),
+                                f"{fpath} size={size_px} cp={cp} accepted 1-px shift ({dx},{dy}): {shifted} raw={raw_ink}",
+                            )
+                        dw_ink = (math.floor(raw_ink[0]), math.floor(raw_ink[1]), math.ceil(raw_ink[2]), math.ceil(raw_ink[3]))
                         inked_dx_sum += ((sdk_ink[0] - dw_ink[0]) + (sdk_ink[2] - dw_ink[2])) * 0.5
                         inked_dy_sum += ((sdk_ink[1] - dw_ink[1]) + (sdk_ink[3] - dw_ink[3])) * 0.5
                         inked_count += 1
