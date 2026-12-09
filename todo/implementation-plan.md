@@ -54,7 +54,7 @@ Sections: 6 | Checklist items: 42
 
 ### Phase 3: All controls
 
-Sections: 103 | Checklist items: 1084
+Sections: 103 | Checklist items: 1086
 
 | Status | Reference   | Deliverable                                         | Needs                         | Items |
 | ------ | ----------- | --------------------------------------------------- | ----------------------------- | ----- |
@@ -70,7 +70,7 @@ Sections: 103 | Checklist items: 1084
 | [ ]    | D05 T01 §4  | Commands and data lists                             | none                          | 9     |
 | [ ]    | D05 T01 §5  | Automation peers and inventory ids                  | none                          | 8     |
 | [ ]    | D05 T01 §2  | Scroll view                                         | windows-host, display-session | 14    |
-| [ ]    | D05 T01 §3  | Pop-ups, flyouts and light dismissal                | windows-host, display-session | 11    |
+| [ ]    | D05 T01 §3  | Pop-ups, flyouts and light dismissal                | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §6  | Repeat, toggle and hyperlink buttons                | windows-host, display-session | 14    |
 | [ ]    | D05 T01 §7  | Check box                                           | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §12 | Menu flyout and context menu                        | windows-host, display-session | 15    |
@@ -153,7 +153,7 @@ Sections: 103 | Checklist items: 1084
 | [ ]    | D07 T01 §8  | Screen reader bridge                                | windows-host, display-session | 8     |
 | [ ]    | D07 T01 §9  | Screen reader text                                  | windows-host, display-session | 6     |
 | [x]    | D07 T01 §17 | Threads and locks for C programs                    | windows-host                  | 15    |
-| [ ]    | D07 T01 §10 | Worker threads                                      | windows-host                  | 7     |
+| [ ]    | D07 T01 §10 | Worker threads                                      | windows-host                  | 8     |
 | [ ]    | D07 T01 §11 | Watching files                                      | windows-host                  | 6     |
 | [ ]    | D05 T03 §3  | Files and places model                              | windows-host, display-session | 11    |
 | [ ]    | D05 T03 §4  | Open file dialog                                    | windows-host, display-session | 11    |
@@ -311,4 +311,4 @@ Sections: 2 | Checklist items: 6
 
 Progress: 47/247 verified sections, 34 ready to run now.
 
-Checklist: 269/1867 items completed (includes Commit items).
+Checklist: 269/1869 items completed (includes Commit items).

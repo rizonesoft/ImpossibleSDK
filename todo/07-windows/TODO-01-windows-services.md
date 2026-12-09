@@ -280,6 +280,7 @@ Work off the window thread, with results posted back and a clean stop.
 - [ ] Post a result to the window's thread in order in `src/worker.c`. Done when: 100,000 posts from eight threads arrive once each. Cheaper substitute: a shared variable.
 - [ ] Cancel at any moment in `src/worker.c`. Done when: random cancels leave no lock, memory or thread. Cheaper substitute: waiting for the end.
 - [ ] Drop results for a closed window in `src/worker.c`. Done when: closing during work never calls a freed window. Cheaper substitute: a flag.
+- [ ] Guard runtime DLL loaders in `src/host.c` (`resolve_reg_get_value` and `win_thread_uses_turkic_casing`) with a single-run initializer so concurrent first-use calls load each library once (P3 filed from `D01 T01 §6` Reconciliation 5; publication is already race-free). Done when: concurrent first-use loads the DLL once. Cheaper substitute: per-thread redundant `LoadLibraryW`.
 - [ ] Test under a thread checker in `tests/test_worker.py`. Done when: a native build with thread checking finds nothing. Cheaper substitute: one run.
 - [ ] Commit: `windows: worker threads`
 
