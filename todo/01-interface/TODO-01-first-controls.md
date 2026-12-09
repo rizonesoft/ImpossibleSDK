@@ -37,7 +37,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 2 | §2 | Template compiler | -- | [x] |
 | 3 | §3 | Element tree and layout | §2, §17 | [x] |
 | 4 | §4 | Visual states and animation | §3 | [x] |
-| 5 | §5 | Text in fixed point | §1, §17 | [ ] |
+| 5 | §5 | Text in fixed point | §1, §17 | [x] |
 | 6 | §6 | Input, focus and the Windows layer | §4, §5 | [ ] |
 | 7 | §7 | Button, toggle switch, text box and list view | §6, §8, §9, §14, §17, T02 §2, T02 §5, T02 §6, D07 T01 §2 | [ ] |
 | 8 | §8 | Host callback table | §3 | [x] |
@@ -184,9 +184,12 @@ Glyph outlines, hinting-free smoothing, shaping order for left-to-right text and
 - [x] Parse tables with bounds checks in `ui/font.c`. Done when: a libFuzzer run of 60 seconds on native Linux finds nothing. Cheaper substitute: trusting the file.
 - [x] Rasterise outlines with the coverage code of `ui/draw.c`. Done when: glyph boxes and advances equal `reference/` output. Cheaper substitute: floating point.
 - [x] Break and align lines in `ui/text.c`. Done when: the same paragraph breaks at the same words as a WinUI TextBlock using Segoe UI. Cheaper substitute: breaking on spaces only.
-- [ ] Commit: `ui: text without floating point`
+- [x] Commit: `ui: text without floating point`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-09 | §5 | 6f9649303261977983421ca68b9b55e63d939320
+> **Review:** `docs/reviews/d01-t01-s5.json`
 
 ## 6. Input, focus and the Windows layer
 
