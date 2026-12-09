@@ -181,9 +181,9 @@ Glyph outlines, hinting-free smoothing, shaping order for left-to-right text and
 1. Write `ui/font.c` reading TrueType and OpenType outlines. Done when: every glyph of Selawik and Cascadia Code draws.
 2. Write `ui/text.c`. Done when: advance widths equal DirectWrite's for the same font.
 
-- [ ] Parse tables with bounds checks in `ui/font.c`. Done when: a libFuzzer run of 60 seconds on native Linux finds nothing. Cheaper substitute: trusting the file.
-- [ ] Rasterise outlines with the coverage code of `ui/draw.c`. Done when: glyph boxes and advances equal `reference/` output. Cheaper substitute: floating point.
-- [ ] Break and align lines in `ui/text.c`. Done when: the same paragraph breaks at the same words as a WinUI TextBlock using Segoe UI. Cheaper substitute: breaking on spaces only.
+- [x] Parse tables with bounds checks in `ui/font.c`. Done when: a libFuzzer run of 60 seconds on native Linux finds nothing. Cheaper substitute: trusting the file.
+- [x] Rasterise outlines with the coverage code of `ui/draw.c`. Done when: glyph boxes and advances equal `reference/` output. Cheaper substitute: floating point.
+- [x] Break and align lines in `ui/text.c`. Done when: the same paragraph breaks at the same words as a WinUI TextBlock using Segoe UI. Cheaper substitute: breaking on spaces only.
 - [ ] Commit: `ui: text without floating point`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.

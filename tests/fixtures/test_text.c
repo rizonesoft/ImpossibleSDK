@@ -491,6 +491,75 @@ static void test_synthetic_cff_and_ttc_and_composite(void) {
           "Emergency wrap preserves combining grapheme cluster and makes forward progress");
     im_text_layout_destroy(&lay);
 
+    /* Positioned kerning test: synthetic SFNT with legacy kern Format 0 pair (gid 1, gid 2) = -100 units. */
+    uint8_t kern_tbl[32];
+    buf_w kw = { kern_tbl, 0, sizeof(kern_tbl) };
+    bw_u16(&kw, 0); /* version 0 */
+    bw_u16(&kw, 1); /* nTables = 1 */
+    bw_u16(&kw, 0); /* subtable version 0 */
+    bw_u16(&kw, 20); /* length = 6 header + 8 format0 hdr + 6 pair = 20 */
+    bw_u16(&kw, 0x0001u); /* coverage: horizontal (bit 0), format 0 */
+    bw_u16(&kw, 1); /* nPairs = 1 */
+    bw_u16(&kw, 6); /* searchRange */
+    bw_u16(&kw, 0); /* entrySelector */
+    bw_u16(&kw, 0); /* rangeShift */
+    bw_u16(&kw, 1); /* left = gid 1 ('A') */
+    bw_u16(&kw, 2); /* right = gid 2 ('B') */
+    bw_u16(&kw, (uint16_t)(int16_t)-100); /* value = -100 units */
+    head[18] = (uint8_t)(1000 >> 8); head[19] = (uint8_t)(1000 & 0xFFu);
+    tbl_spec kern_tbls[8] = {
+        { "cmap", cmap, cmap_len },
+        { "glyf", glyf, gw.len },
+        { "head", head, 54 },
+        { "hhea", hhea, 36 },
+        { "hmtx", hmtx, 12 },
+        { "kern", kern_tbl, kw.len },
+        { "loca", loca, 8 },
+        { "maxp", maxp, 6 },
+    };
+    uint8_t kern_sfnt[2048];
+    size_t kern_sfnt_sz = build_sfnt(kern_sfnt, sizeof(kern_sfnt), 0x00010000u, kern_tbls, 8, 0);
+    im_font fk;
+    check(im_font_init(&fk, kern_sfnt, kern_sfnt_sz), "Synthetic kerned font initializes");
+    check(im_font_kerning(&fk, 1u, 2u) == -100, "Synthetic kern pair (A,B) == -100 units");
+
+    im_text_style stk_on = { &fk, 20 * IM_ONE, 0, 200 * IM_ONE, IM_TEXT_ALIGN_LEFT, IM_TEXT_WRAP, 0xFFFFFFFFu, true };
+    im_text_style stk_off = stk_on;
+    stk_off.kerning = false;
+    im_text_layout lay_on, lay_off;
+    check(im_text_layout_build(&lay_on, alloc, "AB", 2, &stk_on) && lay_on.glyph_count == 2u, "Kerned layout builds");
+    check(im_text_layout_build(&lay_off, alloc, "AB", 2, &stk_off) && lay_off.glyph_count == 2u, "Unkerned layout builds");
+    im_fixed kern_px = im_font_scale_units(&fk, -100, 20 * IM_ONE);
+    check(kern_px == -2 * IM_ONE, "Scaled kern -100 at 20px/1000upem == -2px");
+    check(lay_on.glyphs[0].advance == lay_on.glyphs[0].nominal_adv + kern_px, "Kerning ON applies pair adjustment once");
+    check(lay_on.glyphs[1].x == lay_on.glyphs[0].advance, "Kerning ON shifts second glyph origin by kerned advance");
+    check(lay_off.glyphs[0].advance == lay_off.glyphs[0].nominal_adv, "Kerning OFF keeps nominal advance");
+    check(lay_off.glyphs[1].x == lay_off.glyphs[0].nominal_adv, "Kerning OFF places second glyph at nominal advance");
+    check(lay_on.width == lay_off.width + kern_px, "Kerning ON reduces line width by exact pair delta");
+    im_text_layout_destroy(&lay_on);
+    im_text_layout_destroy(&lay_off);
+
+    /* Pair split across a line break must NOT apply kerning to the last glyph on line 0 */
+    im_text_style stk_split = stk_on;
+    stk_split.max_width = 14 * IM_ONE; /* 'A' is 12px (600/1000*20), 'AB' is 22px -> splits between A and B */
+    check(im_text_layout_build(&lay_on, alloc, "AB", 2, &stk_split) && lay_on.line_count == 2u,
+          "Kerned pair splits across two lines at narrow width");
+    check(lay_on.glyphs[0].advance == lay_on.glyphs[0].nominal_adv,
+          "Kerning is NOT applied across a line break");
+    /* Explicit line_height + NoWrap + WrapWholeWords + destroy-then-rebuild on same struct */
+    im_text_layout_destroy(&lay_on);
+    im_text_style st_lh = stk_on;
+    st_lh.line_height = 30 * IM_ONE;
+    st_lh.wrap = IM_TEXT_NO_WRAP;
+    st_lh.max_width = 14 * IM_ONE;
+    check(im_text_layout_build(&lay_on, alloc, "AB", 2, &st_lh) && lay_on.line_count == 1u && lay_on.height == 30 * IM_ONE,
+          "NoWrap keeps single line and respects explicit line_height");
+    im_text_layout_destroy(&lay_on);
+    st_lh.wrap = IM_TEXT_WRAP_WHOLE_WORDS;
+    check(im_text_layout_build(&lay_on, alloc, "AB", 2, &st_lh) && lay_on.line_count == 1u,
+          "WrapWholeWords does not emergency-split an overwide word");
+    im_text_layout_destroy(&lay_on);
+
     /* Malformed buffers refused */
     im_font bad;
     check(!im_font_init(&bad, NULL, 0), "NULL font refused");
@@ -631,7 +700,7 @@ static int run_all_glyphs(const char *font_path) {
     print_str("\n");
 
     im_free(data);
-    return (ok_count == font.metrics.num_glyphs && clip_ok && left_lit > 0 && right_lit == 0 && actx.live == 0) ? 0 : 6;
+    return (ok_count == font.metrics.num_glyphs && clip_ok && left_lit > 0 && right_lit == 0 && actx.live == 0 && actx.size_mismatches == 0) ? 0 : 6;
 }
 
 static int run_metrics(const char *font_path, im_fixed size_px) {
@@ -722,7 +791,7 @@ static int run_layout(const char *font_path, im_fixed size_px, im_fixed max_w, i
     im_text_layout_destroy(&lay);
     im_free(fdata);
     im_free(tdata);
-    return actx.live == 0 ? 0 : 6;
+    return (actx.live == 0 && actx.size_mismatches == 0) ? 0 : 6;
 }
 
 int im_main(void) {

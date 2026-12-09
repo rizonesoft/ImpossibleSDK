@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
 using Windows.Foundation;
 
@@ -14,6 +16,19 @@ public sealed class SizeDto
 {
     public double Width { get; set; }
     public double Height { get; set; }
+}
+
+public sealed class TextLineDto
+{
+    public int Utf16Start { get; set; }
+    public int Utf16End { get; set; }
+    public int Utf8Start { get; set; }
+    public int Utf8End { get; set; }
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double Width { get; set; }
+    public double Height { get; set; }
+    public string Text { get; set; } = "";
 }
 
 public sealed class LayoutNode
@@ -26,6 +41,8 @@ public sealed class LayoutNode
     public RectDto Rect { get; set; } = new();
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SizeDto? DesiredSize { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<TextLineDto>? TextLines { get; set; }
     public List<LayoutNode> Children { get; set; } = new();
 }
 
@@ -64,12 +81,110 @@ public static class Dump
         PatternInterface.Text,
     };
 
-    public static LayoutNode DumpLayout(FrameworkElement frameRoot, double logicalScale = 1.0, bool includeDesiredSize = false)
+    public static LayoutNode DumpLayout(FrameworkElement frameRoot, double logicalScale = 1.0, bool includeDesiredSize = false, bool includeTextLines = false)
     {
-        return WalkVisual(frameRoot, frameRoot, logicalScale, includeDesiredSize);
+        return WalkVisual(frameRoot, frameRoot, logicalScale, includeDesiredSize, includeTextLines);
     }
 
-    private static LayoutNode WalkVisual(DependencyObject current, FrameworkElement frameRoot, double logicalScale, bool includeDesiredSize)
+    private static List<TextLineDto> ExtractTextLines(TextBlock tb, double inv)
+    {
+        var result = new List<TextLineDto>();
+        string text = tb.Text ?? "";
+        if (text.Length == 0)
+        {
+            return result;
+        }
+        TextPointer? basePtr = null;
+        if (tb.Inlines.Count == 1 && tb.Inlines[0] is Run run)
+        {
+            basePtr = run.ContentStart;
+        }
+        else
+        {
+            basePtr = tb.ContentStart;
+        }
+        if (basePtr == null)
+        {
+            return result;
+        }
+
+        int lineStart = -1;
+        double lineTop = 0.0;
+        double lineLeft = 0.0;
+        double lineRight = 0.0;
+        double lineHeight = 0.0;
+
+        void Flush(int endIdx)
+        {
+            if (lineStart < 0 || endIdx <= lineStart)
+            {
+                return;
+            }
+            int u8s = Encoding.UTF8.GetByteCount(text, 0, lineStart);
+            int u8e = Encoding.UTF8.GetByteCount(text, 0, endIdx);
+            result.Add(new TextLineDto
+            {
+                Utf16Start = lineStart,
+                Utf16End = endIdx,
+                Utf8Start = u8s,
+                Utf8End = u8e,
+                X = Math.Round(lineLeft * inv, 3),
+                Y = Math.Round(lineTop * inv, 3),
+                Width = Math.Round(Math.Max(0.0, lineRight - lineLeft) * inv, 3),
+                Height = Math.Round(lineHeight * inv, 3),
+                Text = text.Substring(lineStart, endIdx - lineStart),
+            });
+        }
+
+        int i = 0;
+        while (i < text.Length)
+        {
+            int step = (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) ? 2 : 1;
+            var pStart = basePtr.GetPositionAtOffset(i, LogicalDirection.Forward);
+            var pEnd = basePtr.GetPositionAtOffset(i + step, LogicalDirection.Backward);
+            if (pStart == null)
+            {
+                i += step;
+                continue;
+            }
+            Rect rStart = pStart.GetCharacterRect(LogicalDirection.Forward);
+            Rect rEnd = pEnd != null ? pEnd.GetCharacterRect(LogicalDirection.Backward) : rStart;
+            double charLeft = rStart.Left;
+            double charRight = Math.Max(rStart.Right, rEnd.Right);
+
+            if (lineStart < 0)
+            {
+                lineStart = i;
+                lineTop = rStart.Top;
+                lineLeft = charLeft;
+                lineRight = charRight;
+                lineHeight = rStart.Height;
+            }
+            else if (Math.Abs(rStart.Top - lineTop) >= 2.0)
+            {
+                Flush(i);
+                lineStart = i;
+                lineTop = rStart.Top;
+                lineLeft = charLeft;
+                lineRight = charRight;
+                lineHeight = rStart.Height;
+            }
+            else
+            {
+                if (!char.IsWhiteSpace(text[i]))
+                {
+                    if (charLeft < lineLeft) lineLeft = charLeft;
+                    if (charRight > lineRight) lineRight = charRight;
+                }
+                if (rStart.Height > lineHeight) lineHeight = rStart.Height;
+            }
+            i += step;
+        }
+        Flush(text.Length);
+        return result;
+    }
+
+    private static LayoutNode WalkVisual(DependencyObject current, FrameworkElement frameRoot, double logicalScale, bool includeDesiredSize, bool includeTextLines)
     {
         var node = new LayoutNode
         {
@@ -102,6 +217,10 @@ public static class Dump
                         Height = Math.Round(fe.DesiredSize.Height * inv, 3),
                     };
                 }
+                if (includeTextLines && fe is TextBlock tbLines)
+                {
+                    node.TextLines = ExtractTextLines(tbLines, inv);
+                }
             }
             catch
             {
@@ -113,7 +232,7 @@ public static class Dump
         for (int i = 0; i < count; i++)
         {
             var child = VisualTreeHelper.GetChild(current, i);
-            node.Children.Add(WalkVisual(child, frameRoot, logicalScale, includeDesiredSize));
+            node.Children.Add(WalkVisual(child, frameRoot, logicalScale, includeDesiredSize, includeTextLines));
         }
 
         return node;

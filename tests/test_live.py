@@ -1874,3 +1874,100 @@ class LiveReference(unittest.TestCase):
                         worst_edge = max(worst_edge, off)
                 self.assertLessEqual(worst_edge, 2, f"{cid} straight edge diff={worst_edge} > 2")
                 self.assertLessEqual(worst_corner, 40, f"{cid} corner diff={worst_corner} > 40")
+
+    def test_live_text_block_paragraph_breaks_match_sdk(self):
+        """D01 T01 s5: real WinUI 3 TextBlock paragraph line breaks and alignment origins match ui/text.c."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+
+        test_text = _test_binary("test-text.exe")
+        self.assertTrue(test_text.exists(), f"missing {test_text}; run tools/build.py first")
+
+        para = "Fixed-point text shapes Segoe UI paragraphs with self-contained line breaks across narrow widths."
+        cases = []
+        specs = [
+            ("tb-wrap-220-left", 220, "Left", 0),
+            ("tb-wrap-220-center", 220, "Center", 1),
+            ("tb-wrap-220-right", 220, "Right", 2),
+            ("tb-wrap-160-left", 160, "Left", 0),
+            ("tb-wrap-60-hyphen", 60, "Left", 0),
+        ]
+        for cid, width_px, align_name, _ in specs:
+            cases.append({
+                "id": cid,
+                "case_group": "text",
+                "control": "TextBlock",
+                "theme": "Dark",
+                "scale": 1.0,
+                "dump_text_lines": True,
+                "frame": {"width": max(width_px + 20, 260), "height": 260, "background": "#FF202020"},
+                "properties": {
+                    "Width": width_px,
+                    "FontFamily": "Segoe UI",
+                    "FontSize": 14,
+                    "Text": para,
+                    "TextWrapping": "Wrap",
+                    "TextAlignment": align_name,
+                    "HorizontalAlignment": "Left",
+                    "VerticalAlignment": "Top",
+                },
+            })
+
+        def find_text_lines(node):
+            if node.get("TextLines"):
+                return node["TextLines"]
+            for ch in node.get("Children", []):
+                found = find_text_lines(ch)
+                if found:
+                    return found
+            return None
+
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-text-") as build_tmp:
+            exe = ref_run.build_reference(build_tmp)
+            cf = Path(build_tmp) / "text_cases.json"
+            cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+            out_dir = Path(build_tmp) / "out"
+            ref_run.run_reference(exe, out_dir, cases_path=cf, work_dir=build_tmp)
+
+            tf = Path(build_tmp) / "para.txt"
+            tf.write_text(para, encoding="utf-8")
+            win_tf = ref_run.to_win_path(tf)
+            size_fx = 14 * 65536
+
+            for cid, width_px, align_name, align_idx in specs:
+                layout_data = json.loads((out_dir / f"{cid}.layout.json").read_text(encoding="utf-8"))
+                winui_lines = find_text_lines(layout_data)
+                self.assertIsNotNone(winui_lines, f"{cid}: missing TextLines in WinUI layout dump")
+                self.assertGreaterEqual(len(winui_lines), 2, f"{cid}: expected wrapped lines")
+
+                lr = subprocess.run(
+                    [str(test_text), "--layout", r"C:\Windows\Fonts\segoeui.ttf", str(size_fx), str(width_px * 65536), str(align_idx), "1", win_tf],
+                    capture_output=True, text=True, stdin=subprocess.DEVNULL, check=True,
+                )
+                sdk_lines = []
+                for line in lr.stdout.splitlines():
+                    if line.startswith("LINE "):
+                        toks = {kv.split("=")[0]: int(kv.split("=")[1]) for kv in line.split()[2:]}
+                        sdk_lines.append(toks)
+
+                self.assertEqual(
+                    len(sdk_lines),
+                    len(winui_lines),
+                    f"{cid}: line count mismatch sdk={len(sdk_lines)} winui={len(winui_lines)} "
+                    f"sdk_texts={[para[l['bs']:l['be']] for l in sdk_lines]} "
+                    f"winui_texts={[l['Text'] for l in winui_lines]}",
+                )
+                for idx, (sl, wl) in enumerate(zip(sdk_lines, winui_lines)):
+                    sdk_slice = para.encode("utf-8")[sl["bs"]:sl["be"]].decode("utf-8").rstrip(" ")
+                    winui_slice = wl["Text"].rstrip(" ")
+                    self.assertEqual(
+                        sdk_slice,
+                        winui_slice,
+                        f"{cid} line {idx}: break mismatch sdk={sdk_slice!r} winui={winui_slice!r}",
+                    )
+                    sdk_x = sl["x"] / 65536.0
+                    self.assertLessEqual(
+                        abs(sdk_x - wl["X"]),
+                        3.0,
+                        f"{cid} line {idx} ({align_name}): origin mismatch sdk_x={sdk_x:.2f} winui_x={wl['X']:.2f}",
+                    )

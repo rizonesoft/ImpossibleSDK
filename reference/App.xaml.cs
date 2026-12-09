@@ -58,6 +58,7 @@ public sealed class CaseSpec
     [JsonPropertyName("template_xaml")] public string? TemplateXaml { get; set; }
     [JsonPropertyName("rich_text_rtf")] public string? RichTextRtf { get; set; }
     [JsonPropertyName("layout_at_scale")] public bool LayoutAtScale { get; set; }
+    [JsonPropertyName("dump_text_lines")] public bool DumpTextLines { get; set; }
 }
 
 public partial class App : Application
@@ -691,6 +692,18 @@ public partial class App : Application
                 if (el is TextBlock tb) tb.Text = val.GetString() ?? "";
                 else if (el is TextBox tbox) tbox.Text = val.GetString() ?? "";
                 else throw new InvalidOperationException($"{caseId}.{prop}: not supported on {el.GetType().Name}");
+                break;
+            case "TextWrapping":
+                if (el is TextBlock tbWrap) tbWrap.TextWrapping = ParseEnum<TextWrapping>(caseId, prop, val.GetString() ?? "");
+                else goto default;
+                break;
+            case "TextAlignment":
+                if (el is TextBlock tbAlign) tbAlign.TextAlignment = ParseEnum<TextAlignment>(caseId, prop, val.GetString() ?? "");
+                else goto default;
+                break;
+            case "LineHeight":
+                if (el is TextBlock tbLh) tbLh.LineHeight = val.GetDouble() * scaleFactor;
+                else goto default;
                 break;
             case "PlaceholderText":
                 if (el is TextBox tboxP) tboxP.PlaceholderText = val.GetString() ?? "";
@@ -1853,7 +1866,7 @@ public partial class App : Application
             // Always dump element rectangles and automation tree per case (section contract).
             double dumpLayoutScale = ((isProbe || spec.LayoutAtScale) && !nativeScaleMatch) ? scale : 1.0;
             double dumpAutoLogicalScale = nativeScaleMatch ? 1.0 : scale;
-            LayoutNode layoutDump = Dump.DumpLayout(innerFrame, dumpLayoutScale, includeDesiredSize: spec.LayoutAtScale);
+            LayoutNode layoutDump = Dump.DumpLayout(innerFrame, dumpLayoutScale, includeDesiredSize: spec.LayoutAtScale, includeTextLines: spec.DumpTextLines);
             AutomationNode automationDump = Dump.DumpAutomation(innerFrame, element, dumpAutoLogicalScale, dumpLayoutScale);
 
             var entry = new Dictionary<string, object?>

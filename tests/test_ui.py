@@ -4691,43 +4691,49 @@ class Drawing(unittest.TestCase):
                 return str(p)
             return subprocess.run(["wslpath", "-w", str(p)], capture_output=True, text=True, check=True).stdout.strip()
 
-        # 2. Required Selawik face (pinned SHA-256, auto-fetched into cache) + Segoe UI (+ Cascadia Code if present).
+        # 2. Required pinned Selawik and Cascadia Code faces (auto-fetched into cache with SHA-256 check) + Segoe UI.
         import io
         import urllib.request
         import zipfile
 
-        selawik_sha = "e9d98518d8ac2817782a9a382430463a2e0793ea68350b695bb727d9a830ee1c"
-        selawik_zip_sha = "3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423"
-        selawik = Path.home() / ".cache/impossible-sdk/fonts/selawk.ttf"
-        if not selawik.is_file() or hashlib.sha256(selawik.read_bytes()).hexdigest() != selawik_sha:
-            selawik.parent.mkdir(parents=True, exist_ok=True)
-            zip_bytes = urllib.request.urlopen(
-                "https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip",
-                timeout=60,
-            ).read()
-            self.assertEqual(hashlib.sha256(zip_bytes).hexdigest(), selawik_zip_sha, "Selawik release archive SHA-256 mismatch")
-            with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
-                font_bytes = zf.read("selawk.ttf")
-            self.assertEqual(hashlib.sha256(font_bytes).hexdigest(), selawik_sha, "Selawik selawk.ttf SHA-256 mismatch")
-            tmp_font = selawik.with_suffix(".ttf.tmp")
-            tmp_font.write_bytes(font_bytes)
-            tmp_font.replace(selawik)
-        self.assertTrue(selawik.is_file(), f"missing required Selawik test face at {selawik}")
-        self.assertEqual(hashlib.sha256(selawik.read_bytes()).hexdigest(), selawik_sha)
+        def ensure_pinned_font(filename: str, url: str, zip_sha: str, member: str, font_sha: str) -> Path:
+            dest = Path.home() / ".cache/impossible-sdk/fonts" / filename
+            if not dest.is_file() or hashlib.sha256(dest.read_bytes()).hexdigest() != font_sha:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                zip_bytes = urllib.request.urlopen(url, timeout=60).read()
+                self.assertEqual(hashlib.sha256(zip_bytes).hexdigest(), zip_sha, f"{filename} release archive SHA-256 mismatch")
+                with zipfile.ZipFile(io.BytesIO(zip_bytes)) as zf:
+                    font_bytes = zf.read(member)
+                self.assertEqual(hashlib.sha256(font_bytes).hexdigest(), font_sha, f"{filename} SHA-256 mismatch")
+                tmp_font = dest.with_suffix(".ttf.tmp")
+                tmp_font.write_bytes(font_bytes)
+                tmp_font.replace(dest)
+            self.assertTrue(dest.is_file(), f"missing required test face at {dest}")
+            self.assertEqual(hashlib.sha256(dest.read_bytes()).hexdigest(), font_sha)
+            return dest
 
-        def win_font_exists(wpath: str) -> bool:
-            if os.name == "nt":
-                return Path(wpath).is_file()
-            p = subprocess.run(["wslpath", "-u", wpath], capture_output=True, text=True)
-            return p.returncode == 0 and Path(p.stdout.strip()).is_file()
+        selawik = ensure_pinned_font(
+            "selawk.ttf",
+            "https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip",
+            "3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423",
+            "selawk.ttf",
+            "e9d98518d8ac2817782a9a382430463a2e0793ea68350b695bb727d9a830ee1c",
+        )
+        cascadia = ensure_pinned_font(
+            "CascadiaCode-2407.24.ttf",
+            "https://github.com/microsoft/cascadia-code/releases/download/v2407.24/CascadiaCode-2407.24.zip",
+            "e67a68ee3386db63f48b9054bd196ea752bc6a4ebb4df35adce6733da50c8474",
+            "ttf/CascadiaCode.ttf",
+            "54eae6e26961e980eb3e1ec4ee30f6d3ba7a932a2028832baceb91cc65844a65",
+        )
 
-        has_cascadia = win_font_exists(r"C:\Windows\Fonts\CascadiaCode.ttf")
+        win_selawik = win_path(selawik)
+        win_cascadia = win_path(cascadia)
         font_checks = [
-            (win_path(selawik), 352, 3),
+            (win_selawik, 352, 3),
+            (win_cascadia, None, None),
             (r"C:\Windows\Fonts\segoeui.ttf", None, None),
         ]
-        if has_cascadia:
-            font_checks.append((r"C:\Windows\Fonts\CascadiaCode.ttf", None, None))
         for fpath, expected_total, expected_empty in font_checks:
             r = subprocess.run([str(exe), "--all-glyphs", fpath], capture_output=True, text=True, stdin=subprocess.DEVNULL)
             self.assertEqual(r.returncode, 0, f"{fpath}: {r.stdout}{r.stderr}")
@@ -4744,21 +4750,24 @@ class Drawing(unittest.TestCase):
                 self.assertEqual(emp + ink, tot, f"{fpath}: empty + inked != total")
             self.assertIn("clip_ok=1 leaked=0", r.stdout)
 
-        # 3. DirectWrite / WPF GlyphTypeface exact nominal advance width comparison (Segoe UI 14px & 13.5px, Cascadia 14px if present)
-        #    and Segoe UI wrapped paragraph word-break comparison.
-        dw_fonts = [r"C:\Windows\Fonts\segoeui.ttf"]
-        if has_cascadia:
-            dw_fonts.append(r"C:\Windows\Fonts\CascadiaCode.ttf")
+        # 3. DirectWrite / WPF GlyphTypeface exact nominal advance width AND glyph outline bounding box comparison
+        #    across Selawik, Cascadia Code, and Segoe UI (14px & 13.5px).
+        dw_fonts = [win_selawik, win_cascadia, r"C:\Windows\Fonts\segoeui.ttf"]
         pwsh = "powershell.exe" if os.name != "nt" else "powershell"
         ps_list = ", ".join(f'"{f}"' for f in dw_fonts)
         ps_script = (
             "Add-Type -AssemblyName PresentationCore\n"
+            "$inv = [System.Globalization.CultureInfo]::InvariantCulture\n"
             f"foreach ($f in @({ps_list})) {{\n"
             "  $gt = New-Object System.Windows.Media.GlyphTypeface($f)\n"
             "  for ($cp = 32; $cp -le 126; $cp++) {\n"
             "    $gid = $gt.CharacterToGlyphMap[$cp]\n"
             "    $adv = $gt.AdvanceWidths[$gid]\n"
-            '    Write-Output ("DW $f $cp $gid " + $adv.ToString("R", [System.Globalization.CultureInfo]::InvariantCulture))\n'
+            "    $b = $gt.GetGlyphOutline($gid, 1.0, 1.0).Bounds\n"
+            "    if ($b.IsEmpty) { $box = 'EMPTY' } else {\n"
+            '      $box = ($b.Left.ToString("R", $inv) + "," + (-$b.Bottom).ToString("R", $inv) + "," + $b.Right.ToString("R", $inv) + "," + (-$b.Top).ToString("R", $inv))\n'
+            "    }\n"
+            '    Write-Output ("DW|$f|$cp|$gid|" + $adv.ToString("R", $inv) + "|" + $box)\n'
             "  }\n"
             "}\n"
         )
@@ -4766,32 +4775,53 @@ class Drawing(unittest.TestCase):
         self.assertEqual(dw_res.returncode, 0, dw_res.stderr)
         dw_adv = {}
         for line in dw_res.stdout.splitlines():
-            parts = line.strip().split()
-            if len(parts) == 5 and parts[0] == "DW":
-                dw_adv[(parts[1], int(parts[2]))] = (int(parts[3]), float(parts[4]))
+            parts = line.strip().split("|")
+            if len(parts) == 6 and parts[0] == "DW":
+                box_s = parts[5]
+                box = None if box_s == "EMPTY" else tuple(float(v) for v in box_s.split(","))
+                dw_adv[(parts[1], int(parts[2]))] = (int(parts[3]), float(parts[4]), box)
         self.assertEqual(len(dw_adv), 95 * len(dw_fonts))
 
         metric_runs = [
+            (win_selawik, 14.0),
+            (win_cascadia, 14.0),
             (r"C:\Windows\Fonts\segoeui.ttf", 14.0),
             (r"C:\Windows\Fonts\segoeui.ttf", 13.5),
         ]
-        if has_cascadia:
-            metric_runs.append((r"C:\Windows\Fonts\CascadiaCode.ttf", 14.0))
         for fpath, size_px in metric_runs:
             size_fx = int(round(size_px * 65536.0))
             mr = subprocess.run([str(exe), "--metrics", fpath, str(size_fx)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
             self.assertEqual(mr.returncode, 0, mr.stdout + mr.stderr)
+            upem = None
             checked = 0
             for line in mr.stdout.splitlines():
-                if line.startswith("CP "):
+                if line.startswith("FONT "):
+                    for tok in line.split()[1:]:
+                        if tok.startswith("upem="):
+                            upem = int(tok.split("=")[1])
+                elif line.startswith("CP "):
+                    self.assertIsNotNone(upem, f"{fpath}: missing FONT upem header")
                     kv = line.split()
                     cp = int(kv[1])
                     gid = int(kv[2].split("=")[1])
                     adv_fx = int(kv[4].split("=")[1])
-                    dw_gid, dw_em = dw_adv[(fpath, cp)]
+                    sdk_box = tuple(int(v) for v in kv[5].split("=")[1].split(","))
+                    dw_gid, dw_em, dw_box_em = dw_adv[(fpath, cp)]
                     self.assertEqual(gid, dw_gid, f"{fpath} cp={cp} gid")
                     expected_fx = int(round(dw_em * size_px * 65536.0))
                     self.assertLessEqual(abs(adv_fx - expected_fx), 1, f"{fpath} size={size_px} cp={cp}")
+                    if dw_box_em is None:
+                        self.assertEqual(sdk_box, (0, 0, 0, 0), f"{fpath} cp={cp} empty box")
+                    else:
+                        dw_box_u = tuple(int(round(v * upem)) for v in dw_box_em)
+                        # TrueType glyf header stores control-point bounds; curve bounds lie within control-point bounds
+                        # (exact when extrema are on-curve, and within a small margin otherwise).
+                        for i in range(4):
+                            self.assertLessEqual(
+                                abs(sdk_box[i] - dw_box_u[i]),
+                                max(2, upem // 100),
+                                f"{fpath} cp={cp} box[{i}] sdk={sdk_box} dw={dw_box_u}",
+                            )
                     checked += 1
             self.assertEqual(checked, 95)
             if fpath.endswith("segoeui.ttf"):
@@ -4799,7 +4829,7 @@ class Drawing(unittest.TestCase):
                 self.assertIn("TAIL ", mr.stdout)
 
         # 4. Paragraph wrapping & alignment (Left/Center/Right) with Segoe UI:
-        #    verify UAX #14 hyphen break, word breaks matching DirectWrite ideal advances, and alignment origins.
+        #    verify equal line counts across alignments, UAX #14 hyphen break, and alignment origins.
         para = "Fixed-point text shapes Segoe UI paragraphs with self-contained line breaks across narrow widths."
         with tempfile.TemporaryDirectory() as td:
             tf = Path(td) / "para.txt"
@@ -4822,7 +4852,9 @@ class Drawing(unittest.TestCase):
                 self.assertGreaterEqual(len(lns), 3)
                 lines_by_align[align] = lns
 
-            # All 3 alignments produce identical line breaks and visible widths, with exact Left/Center/Right origins.
+            # All 3 alignments produce identical line counts, line breaks, and visible widths, with exact Left/Center/Right origins.
+            self.assertEqual(len(lines_by_align[0]), len(lines_by_align[1]))
+            self.assertEqual(len(lines_by_align[0]), len(lines_by_align[2]))
             for l0, l1, l2 in zip(lines_by_align[0], lines_by_align[1], lines_by_align[2]):
                 self.assertEqual((l0["bs"], l0["be"], l0["w"]), (l1["bs"], l1["be"], l1["w"]))
                 self.assertEqual((l0["bs"], l0["be"], l0["w"]), (l2["bs"], l2["be"], l2["w"]))
