@@ -1045,15 +1045,15 @@ static void draw_focus_ring_rect(im_surface *local, const im_node *node, const i
     bool has_ov = im_resources_lookup_brush_override(node, wp, brush, &ov);
 
     if (tl == tt && tl == tr && tl == tb) {
-        im_fixed half = tl / 2;
-        im_radii r_mid = {
-            radii_l.top_left > 0 ? (scale_fx(radii_l.top_left, coord_scale) > half ? scale_fx(radii_l.top_left, coord_scale) - half : 0) : 0,
-            radii_l.top_right > 0 ? (scale_fx(radii_l.top_right, coord_scale) > half ? scale_fx(radii_l.top_right, coord_scale) - half : 0) : 0,
-            radii_l.bottom_right > 0 ? (scale_fx(radii_l.bottom_right, coord_scale) > half ? scale_fx(radii_l.bottom_right, coord_scale) - half : 0) : 0,
-            radii_l.bottom_left > 0 ? (scale_fx(radii_l.bottom_left, coord_scale) > half ? scale_fx(radii_l.bottom_left, coord_scale) - half : 0) : 0
+        /* im_stroke takes the outer corner radii (matching ui/button.c) and insets the inner edge by tl. */
+        im_radii r_out = {
+            scale_fx(radii_l.top_left, coord_scale),
+            scale_fx(radii_l.top_right, coord_scale),
+            scale_fx(radii_l.bottom_right, coord_scale),
+            scale_fx(radii_l.bottom_left, coord_scale)
         };
-        if (has_ov) im_stroke_argb(local, rect_draw, r_mid, tl, ov);
-        else im_stroke(local, rect_draw, r_mid, tl, brush);
+        if (has_ov) im_stroke_argb(local, rect_draw, r_out, tl, ov);
+        else im_stroke(local, rect_draw, r_out, tl, brush);
         return;
     }
 
