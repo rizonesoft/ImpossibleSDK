@@ -38,7 +38,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 3 | §3 | Element tree and layout | §2, §17 | [x] |
 | 4 | §4 | Visual states and animation | §3 | [x] |
 | 5 | §5 | Text in fixed point | §1, §17 | [x] |
-| 6 | §6 | Input, focus and the Windows layer | §4, §5 | [ ] |
+| 6 | §6 | Input, focus and the Windows layer | §4, §5 | [x] |
 | 7 | §7 | Button, toggle switch, text box and list view | §6, §8, §9, §14, §17, T02 §2, T02 §5, T02 §6, D07 T01 §2 | [ ] |
 | 8 | §8 | Host callback table | §3 | [x] |
 | 9 | §9 | Dirty rectangles and frame timing | §4, §8 | [x] |
@@ -233,6 +233,9 @@ Pointer, keyboard, text input and focus move through the tree; `src/window.c` be
 - [x] Commit: `ui: input, focus and the Windows layer`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-10 | §6 | eb5ae0133513ce87a1a5d1ef9c4b01c0eb933445
+> **Review:** `docs/reviews/d01-t01-s6.json`
 
 ## 7. Button, toggle switch, text box and list view
 
