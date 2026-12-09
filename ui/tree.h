@@ -422,6 +422,7 @@ typedef struct im_node {
     int32_t tab_index;
     uint8_t tab_navigation;       /* im_tab_navigation: 0=Local, 1=Cycle, 2=Once */
     uint8_t xy_focus_navigation;  /* im_xy_focus_nav: 0=Auto, 1=Disabled, 2=Enabled */
+    uint8_t xy_focus_strategy;    /* im_xy_focus_strategy: 0=Auto (Projection), 1=Projection, 2=Distance */
     uint8_t focus_state;          /* im_focus_state: 0=Unfocused, 1=Pointer, 2=Programmatic, 3=Keyboard */
     bool use_system_focus_visuals;
     char access_key[28];
@@ -450,6 +451,13 @@ typedef enum im_tab_navigation {
     IM_TAB_NAV_CYCLE = 1,
     IM_TAB_NAV_ONCE = 2
 } im_tab_navigation;
+
+/* Directional XYFocus navigation strategy matching WinUI XYFocusNavigationStrategy. */
+typedef enum im_xy_focus_strategy {
+    IM_XY_STRATEGY_AUTO = 0,
+    IM_XY_STRATEGY_PROJECTION = 1,
+    IM_XY_STRATEGY_DISTANCE = 2
+} im_xy_focus_strategy;
 
 /* Directional XYFocus enablement matching WinUI XYFocusKeyboardNavigationMode. */
 typedef enum im_xy_focus_nav {
@@ -738,6 +746,9 @@ void im_node_set_tab_navigation(im_node *node, im_tab_navigation mode);
 
 /* Set directional XYFocusKeyboardNavigation mode (Auto, Disabled, or Enabled). */
 void im_node_set_xy_focus_navigation(im_node *node, im_xy_focus_nav mode);
+
+/* Set directional XYFocus navigation strategy (Auto/Projection vs Distance). */
+void im_node_set_xy_focus_strategy(im_node *node, im_xy_focus_strategy strategy);
 
 /* Set access key string (up to 7 UTF-8/ASCII bytes; NULL or empty clears). */
 void im_node_set_access_key(im_node *node, const char *key);

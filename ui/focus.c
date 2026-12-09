@@ -583,6 +583,20 @@ static int64_t xy_compute_score(im_rect src, im_rect hist_ref, im_rect cand, im_
     return (hist_pct * 10000) + (cur_pct * 50) - (pgap_dip * primary_weight) - sdist_dip;
 }
 
+static im_xy_focus_strategy xy_focus_strategy_for(const im_node *node) {
+    for (const im_node *cur = node; cur != NULL; cur = cur->parent) {
+        if (cur->xy_focus_strategy == IM_XY_STRATEGY_DISTANCE) return IM_XY_STRATEGY_DISTANCE;
+        if (cur->xy_focus_strategy == IM_XY_STRATEGY_PROJECTION) return IM_XY_STRATEGY_PROJECTION;
+    }
+    return IM_XY_STRATEGY_PROJECTION;
+}
+
+static int64_t xy_compute_distance_score(im_rect src, im_rect cand, im_focus_dir dir) {
+    int64_t dp = primary_gap(src, cand, dir) >> 10;
+    int64_t ds = secondary_center_dist(src, cand, dir) >> 10;
+    return -(dp * dp + ds * ds);
+}
+
 im_node *im_focus_move_direction(im_focus_manager *fm, im_focus_dir dir) {
     if (!fm || !fm->tree || !fm->tree->root) return NULL;
     if (dir != IM_FOCUS_DIR_UP && dir != IM_FOCUS_DIR_DOWN &&
@@ -615,6 +629,7 @@ im_node *im_focus_move_direction(im_focus_manager *fm, im_focus_dir dir) {
         }
     }
 
+    im_xy_focus_strategy strategy = xy_focus_strategy_for(cur);
     im_node *best_node = NULL;
     im_rect best_rect = { 0, 0, 0, 0 };
     int64_t best_score = INT64_MIN;
@@ -631,7 +646,9 @@ im_node *im_focus_move_direction(im_focus_manager *fm, im_focus_dir dir) {
         if (walk != cur && walk->is_tab_stop && xy_focus_is_enabled_for(walk)) {
             im_rect cr;
             if (node_xy_rect(walk, &cr) && is_in_direction(src, cr, eff_dir)) {
-                int64_t sc = xy_compute_score(src, hist_ref, cr, eff_dir);
+                int64_t sc = (strategy == IM_XY_STRATEGY_DISTANCE)
+                    ? xy_compute_distance_score(src, cr, eff_dir)
+                    : xy_compute_score(src, hist_ref, cr, eff_dir);
                 if (!best_node || sc > best_score) {
                     best_node = walk;
                     best_rect = cr;

@@ -2185,6 +2185,8 @@ class LiveReference(unittest.TestCase):
                 kbd_buf = (out_dir / f"focus-btn-{theme}-kbd.bgra").read_bytes()
                 self.assertEqual(len(rest_buf), frame_bytes)
                 self.assertEqual(len(kbd_buf), frame_bytes)
+                # Verify BOTH rings above the button: outer primary ring (2 rows at y=13..14) and
+                # inner secondary ring (1 row at y=15, where Light #B3FFFFFF over #F3F3F3 differs by ~8).
                 changed_rows = 0
                 saw_bright = False
                 saw_dark = False
@@ -2192,12 +2194,12 @@ class LiveReference(unittest.TestCase):
                     row_diffs = 0
                     for x in range(40, 120):
                         off = (y * 160 + x) * 4
-                        if max(abs(kbd_buf[off + c] - rest_buf[off + c]) for c in range(3)) > 16:
+                        if max(abs(kbd_buf[off + c] - rest_buf[off + c]) for c in range(3)) >= 6:
                             row_diffs += 1
                             luma = (kbd_buf[off + 2] + kbd_buf[off + 1] + kbd_buf[off + 0]) // 3
-                            if luma >= 200:
+                            if luma >= 245:
                                 saw_bright = True
-                            elif luma <= 60:
+                            elif luma <= 40:
                                 saw_dark = True
                     if row_diffs >= 60:
                         changed_rows += 1

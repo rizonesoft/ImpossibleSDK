@@ -725,6 +725,11 @@ void im_node_set_xy_focus_navigation(im_node *node, im_xy_focus_nav mode) {
     node->xy_focus_navigation = (uint8_t)mode;
 }
 
+void im_node_set_xy_focus_strategy(im_node *node, im_xy_focus_strategy strategy) {
+    if (!node) return;
+    node->xy_focus_strategy = (uint8_t)strategy;
+}
+
 void im_node_set_access_key(im_node *node, const char *key) {
     if (!node) return;
     for (size_t i = 0; i < sizeof(node->access_key); i++) node->access_key[i] = '\0';

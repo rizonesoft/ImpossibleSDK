@@ -968,6 +968,11 @@ static void test_round1_regressions(void) {
         im_input_draw_focus_visual(&s1, fbtn2);
         for (int i = 0; i < 160 * 64; i++) g_fb_dirty[i] = g_fb_full[i];
     }
+    /* Before transfer: A has both outer (white) and inner (dark) rings at x=35, y=13/15; B has background at x=115, y=13. */
+    check((g_fb_full[13 * 160 + 35] & 0x00FFFFFFu) == 0x00FFFFFFu &&
+          (g_fb_full[15 * 160 + 35] & 0x000000FFu) < 0x20u &&
+          (g_fb_full[13 * 160 + 115] & 0x00FFFFFFu) == 0x00202020u,
+          "C-3: before Tab, A displays both focus rings and B is unfocused");
     check(im_focus_move_tab(&ffm, true) == fbtn2, "R5-10: Tab transfers focus from A to B");
     im_dirty_clear(&dl);
     im_dirty_collect_tree(&dl, &ft, froot, IM_ONE);
@@ -995,9 +1000,37 @@ static void test_round1_regressions(void) {
         im_layer_pop(&dctx);
         im_layer_destroy(&dctx);
     }
+    /* After transfer: A's ring pixels restored to background, B has both outer and inner rings, and dirty == full. */
+    check((g_fb_dirty[13 * 160 + 35] & 0x00FFFFFFu) == 0x00202020u &&
+          (g_fb_dirty[15 * 160 + 35] & 0x00FFFFFFu) == 0x00202020u &&
+          (g_fb_dirty[13 * 160 + 115] & 0x00FFFFFFu) == 0x00FFFFFFu &&
+          (g_fb_dirty[15 * 160 + 115] & 0x000000FFu) < 0x20u,
+          "C-3: after Tab, A's focus rings are erased to background and B shows both outer and inner rings");
     bool match_ab = true;
     for (int i = 0; i < 160 * 64; i++) if (g_fb_full[i] != g_fb_dirty[i]) { match_ab = false; break; }
     check(match_ab, "R5-10: A-to-B focus transfer dirty repaint erases A's ring and draws B's ring byte-for-byte");
+
+    /* XYFocus strategy choice: uneven grid where Projection picks aligned farther button and Distance picks nearer offset button (C-2). */
+    im_tree xt;
+    im_tree_init(&xt, make_alloc(&ac));
+    im_node *xroot = im_tree_create_node(&xt, IM_ELEM_CANVAS, "xroot");
+    im_node_set_xy_focus_navigation(xroot, IM_XY_FOCUS_ENABLED);
+    xt.root = xroot;
+    im_node *xsrc = add_btn(&xt, xroot, "xsrc", 0, 100 * IM_ONE, 40 * IM_ONE, 32 * IM_ONE);
+    im_node *xnear_off = add_btn(&xt, xroot, "xnear", 50 * IM_ONE, 150 * IM_ONE, 40 * IM_ONE, 32 * IM_ONE); /* gap 10, dy 50 */
+    im_node *xfar_algn = add_btn(&xt, xroot, "xfar", 200 * IM_ONE, 100 * IM_ONE, 40 * IM_ONE, 32 * IM_ONE); /* gap 160, 100% shadow */
+    im_focus_manager xfm;
+    im_focus_init(&xfm, &xt);
+    im_node_set_xy_focus_strategy(xroot, IM_XY_STRATEGY_PROJECTION);
+    im_focus_set(&xfm, xsrc, IM_FOCUS_KEYBOARD);
+    check(im_focus_move_direction(&xfm, IM_FOCUS_DIR_RIGHT) == xfar_algn,
+          "C-2: XYFocus Projection strategy chooses shadow-aligned candidate");
+    im_node_set_xy_focus_strategy(xroot, IM_XY_STRATEGY_DISTANCE);
+    im_focus_set(&xfm, xsrc, IM_FOCUS_KEYBOARD);
+    check(im_focus_move_direction(&xfm, IM_FOCUS_DIR_RIGHT) == xnear_off,
+          "C-2: XYFocus Distance strategy chooses nearest Euclidean candidate");
+    im_focus_destroy(&xfm);
+    im_tree_destroy(&xt);
 
     /* Greek tonic vowel 'Ά' (U+0386) matches typed 'ά' (U+03AC) (R5-8). */
     im_node_set_access_key(fbtn, "\xCE\x86");
