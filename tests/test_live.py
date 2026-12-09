@@ -2025,18 +2025,38 @@ class LiveReference(unittest.TestCase):
                     {"id": "tab-c", "control": "Button", "properties": {"Name": "C", "Content": "C", "TabIndex": 5, "Width": 80, "Height": 32}},
                     {"id": "tab-dis", "control": "Button", "properties": {"Name": "DIS", "Content": "DIS", "IsEnabled": False, "Width": 80, "Height": 32}},
                     {"id": "tab-col", "control": "Button", "properties": {"Name": "COL", "Content": "COL", "Visibility": "Collapsed", "Width": 80, "Height": 32}},
+                ],
+                "script": [
+                    {"action": "key_press", "key": "Tab", "use_focused": True},
+                    {"action": "key_press", "key": "Tab", "use_focused": True},
+                    {"action": "key_press", "key": "Tab", "use_focused": True},
+                    {"action": "key_press", "key": "Tab", "use_focused": True},
+                    {"action": "key_press", "key": "Tab", "modifiers": ["Shift"], "use_focused": True},
+                    {"action": "key_press", "key": "Tab", "modifiers": ["Shift"], "use_focused": True},
+                ],
+            },
+            {
+                "id": "focus-tab-once",
+                "case_group": "input",
+                "control": "StackPanel",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 260, "height": 140, "background": "#FF202020"},
+                "properties": {"Orientation": "Vertical", "Spacing": 4, "HorizontalAlignment": "Left", "VerticalAlignment": "Top"},
+                "children": [
+                    {"id": "tab-x", "control": "Button", "properties": {"Name": "X", "Content": "X", "Width": 80, "Height": 32}},
                     {
                         "id": "tab-once",
                         "control": "StackPanel",
                         "properties": {"Name": "OnceBox", "TabFocusNavigation": "Once", "Orientation": "Horizontal"},
                         "children": [
-                            {"id": "tab-o1", "control": "Button", "properties": {"Name": "O1", "Content": "O1", "TabIndex": 10, "Width": 80, "Height": 32}},
-                            {"id": "tab-o2", "control": "Button", "properties": {"Name": "O2", "Content": "O2", "TabIndex": 11, "Width": 80, "Height": 32}},
+                            {"id": "tab-o1", "control": "Button", "properties": {"Name": "O1", "Content": "O1", "Width": 80, "Height": 32}},
+                            {"id": "tab-o2", "control": "Button", "properties": {"Name": "O2", "Content": "O2", "Width": 80, "Height": 32}},
                         ],
                     },
+                    {"id": "tab-y", "control": "Button", "properties": {"Name": "Y", "Content": "Y", "Width": 80, "Height": 32}},
                 ],
                 "script": [
-                    {"action": "key_press", "key": "Tab", "use_focused": True},
                     {"action": "key_press", "key": "Tab", "use_focused": True},
                     {"action": "key_press", "key": "Tab", "use_focused": True},
                     {"action": "key_press", "key": "Tab", "use_focused": True},
@@ -2146,7 +2166,7 @@ class LiveReference(unittest.TestCase):
                 # reference/Script.cs formats DescribeElement as "Type:Name" (or "Type" if unnamed).
                 return desc.split(":", 1)[1] if ":" in desc else desc
 
-            # 2a. Main scene (TabIndex, tie-break, disabled, collapsed, Once): exact target-name match per step.
+            # 2a. Main scene (TabIndex, tie-break, disabled, collapsed): exact target-name match per step.
             sdk_main = sdk_tab_seq("main")
             winui_main = [
                 exact_target_name(ev["Target"])
@@ -2154,6 +2174,15 @@ class LiveReference(unittest.TestCase):
                 if ev.get("Event") == "GotFocus"
             ]
             self.assertEqual(winui_main, sdk_main, f"WinUI vs SDK Tab mismatch: sdk={sdk_main} winui={winui_main}")
+
+            # 2b. Once container scene: forward enters O1 skipping O2, backward enters O2 skipping O1.
+            sdk_once = sdk_tab_seq("once")
+            winui_once = [
+                exact_target_name(ev["Target"])
+                for ev in by_id["focus-tab-once"]["script_log"]["Events"]
+                if ev.get("Event") == "GotFocus"
+            ]
+            self.assertEqual(winui_once, sdk_once, f"WinUI vs SDK Once mismatch: sdk={sdk_once} winui={winui_once}")
 
             # 2b. Cycle scene: first Tab enters C1, subsequent 3 Tabs cycle C2 -> C1 -> C2 matching SDK (never OUT).
             sdk_cycle = sdk_tab_seq("cycle")

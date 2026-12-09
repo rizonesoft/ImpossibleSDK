@@ -306,10 +306,11 @@ static bool tab_key_less(tab_key a, tab_key b) {
     return a.tree_order < b.tree_order;
 }
 
-/* Find the single first focusable descendant in (tab_index, tree_order) inside a Once container, in O(1) stack. */
-static im_node *find_once_entry(im_node *once_container, int32_t *out_tab_index) {
+/* Find the single entry descendant inside a Once container: first in (tab_index, tree_order)
+   when entering forward, or last when entering backward (matching WinUI 3 Once navigation). */
+static im_node *find_once_entry(im_node *once_container, bool forward, int32_t *out_tab_index) {
     im_node *best_node = NULL;
-    int32_t best_ti = INT32_MAX;
+    int32_t best_ti = forward ? INT32_MAX : INT32_MIN;
     uint32_t best_seq = 0;
     uint32_t seq = 0;
 
@@ -321,8 +322,15 @@ static im_node *find_once_entry(im_node *once_container, int32_t *out_tab_index)
             bool active = (cur->visibility != IM_VIS_COLLAPSED) && cur->is_enabled;
             if (active && cur->is_tab_stop) {
                 uint32_t s = seq++;
-                if (!best_node || cur->tab_index < best_ti ||
-                    (cur->tab_index == best_ti && s < best_seq)) {
+                bool better = !best_node;
+                if (!better) {
+                    if (forward) {
+                        better = (cur->tab_index < best_ti) || (cur->tab_index == best_ti && s < best_seq);
+                    } else {
+                        better = (cur->tab_index > best_ti) || (cur->tab_index == best_ti && s > best_seq);
+                    }
+                }
+                if (better) {
                     best_node = cur;
                     best_ti = cur->tab_index;
                     best_seq = s;
@@ -376,7 +384,7 @@ static void tab_scan_emit(tab_scan_state *st, im_node *node, int32_t tab_index, 
     }
 }
 
-static void tab_walk_scope(im_node *scope, const im_node *current, tab_scan_state *st, bool pass2) {
+static void tab_walk_scope(im_node *scope, const im_node *current, bool forward, tab_scan_state *st, bool pass2) {
     uint32_t seq = 0;
     tree_cursor tc;
     cursor_init(&tc, scope);
@@ -408,7 +416,7 @@ static void tab_walk_scope(im_node *scope, const im_node *current, tab_scan_stat
                 }
             } else {
                 int32_t ti = INT32_MAX;
-                im_node *entry = find_once_entry(cur, &ti);
+                im_node *entry = find_once_entry(cur, forward, &ti);
                 if (entry) {
                     uint32_t s = seq++;
                     tab_scan_emit(st, entry, ti, s, pass2);
@@ -444,7 +452,7 @@ im_node *im_focus_move_tab(im_focus_manager *fm, bool forward) {
     st.has_prev = false;
 
     /* Pass 1: locate first, last, and current's (tab_index, tree_order) key. */
-    tab_walk_scope(scope, fm->focused, &st, false);
+    tab_walk_scope(scope, fm->focused, forward, &st, false);
     if (!st.has_first) return NULL;
 
     im_node *next = NULL;
@@ -452,7 +460,7 @@ im_node *im_focus_move_tab(im_focus_manager *fm, bool forward) {
         next = forward ? st.first_key.node : st.last_key.node;
     } else {
         /* Pass 2: locate immediate successor and predecessor of cur_key. */
-        tab_walk_scope(scope, fm->focused, &st, true);
+        tab_walk_scope(scope, fm->focused, forward, &st, true);
         if (forward) {
             next = st.has_next ? st.next_key.node : st.first_key.node;
         } else {

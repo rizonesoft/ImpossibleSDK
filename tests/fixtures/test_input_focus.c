@@ -297,12 +297,12 @@ static void test_tab_xyfocus_and_access_keys(void) {
     /* Forward Tab order: B(5) -> C(5) -> O1(once,10) -> A(20) -> wrap to B(5) (DIS and O2 skipped!) */
     check(im_focus_move_tab(&fm, true) == b, "Tab 1 -> B (TabIndex 5, first)");
     check(im_focus_move_tab(&fm, true) == c, "Tab 2 -> C (TabIndex 5, tie broken by tree order)");
-    check(im_focus_move_tab(&fm, true) == o1, "Tab 3 -> O1 (Once container entry)");
+    check(im_focus_move_tab(&fm, true) == o1, "Tab 3 -> O1 (Once container forward entry)");
     check(im_focus_move_tab(&fm, true) == a, "Tab 4 -> A (Once container exits without visiting O2)");
     check(im_focus_move_tab(&fm, true) == b, "Tab 5 -> wraps to B (DIS skipped)");
-    /* Reverse Shift+Tab: B -> A -> O1 -> C -> B */
+    /* Reverse Shift+Tab: B -> A -> O2 (Once container backward entry!) -> C -> B */
     check(im_focus_move_tab(&fm, false) == a, "Shift+Tab -> A");
-    check(im_focus_move_tab(&fm, false) == o1, "Shift+Tab -> O1");
+    check(im_focus_move_tab(&fm, false) == o2, "Shift+Tab -> O2 (Once container backward entry)");
     check(im_focus_move_tab(&fm, false) == c, "Shift+Tab -> C");
     check(im_focus_move_tab(&fm, false) == b, "Shift+Tab -> B");
 
@@ -528,16 +528,23 @@ static int run_tab_order_cli(const char *scene) {
         im_node_set_enabled(dis, false);
         im_node_set_visibility(col, IM_VIS_COLLAPSED);
 
+        bool dirs[6] = { true, true, true, true, false, false };
+        for (int i = 0; i < 6; i++) {
+            im_node *n = im_focus_move_tab(&fm, dirs[i]);
+            print_str(n && n->name ? n->name : "NONE");
+            print_str("\n");
+        }
+    } else if (str_eq(scene, "once")) {
+        (void)add_btn(&tree, root, "X", 0, 0, 80 * IM_ONE, 32 * IM_ONE);
         im_node *once_box = im_tree_create_node(&tree, IM_ELEM_STACK_PANEL, "OnceBox");
         im_node_set_tab_navigation(once_box, IM_TAB_NAV_ONCE);
         im_tree_append_child(&tree, root, once_box);
-        im_node *o1 = add_btn(&tree, once_box, "O1", 0, 180 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
-        im_node *o2 = add_btn(&tree, once_box, "O2", 84 * IM_ONE, 180 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
-        im_node_set_tab_index(o1, 10);
-        im_node_set_tab_index(o2, 11);
+        (void)add_btn(&tree, once_box, "O1", 0, 36 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+        (void)add_btn(&tree, once_box, "O2", 84 * IM_ONE, 36 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
+        (void)add_btn(&tree, root, "Y", 0, 72 * IM_ONE, 80 * IM_ONE, 32 * IM_ONE);
 
-        bool dirs[6] = { true, true, true, true, false, false };
-        for (int i = 0; i < 6; i++) {
+        bool dirs[5] = { true, true, true, false, false };
+        for (int i = 0; i < 5; i++) {
             im_node *n = im_focus_move_tab(&fm, dirs[i]);
             print_str(n && n->name ? n->name : "NONE");
             print_str("\n");
