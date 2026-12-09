@@ -94,6 +94,12 @@ public static class Dump
         {
             return result;
         }
+        // WinUI TextBlock lazily creates its TextBlockView on first ContentStart access;
+        // force a layout pass afterwards so TextPointer.GetCharacterRect returns real line boxes.
+        _ = tb.ContentStart;
+        tb.InvalidateMeasure();
+        tb.UpdateLayout();
+
         TextPointer? basePtr = null;
         if (tb.Inlines.Count == 1 && tb.Inlines[0] is Run run)
         {
