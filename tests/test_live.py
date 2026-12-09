@@ -1939,6 +1939,8 @@ class LiveReference(unittest.TestCase):
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
             out_dir = Path(build_tmp) / "out"
             ref_run.run_reference(exe, out_dir, cases_path=cf, work_dir=build_tmp)
+            manifest = json.loads((out_dir / "cases.json").read_text(encoding="utf-8"))
+            by_id = {c["id"]: c for c in manifest["cases"]}
 
             tf = Path(build_tmp) / "para.txt"
             tf.write_text(para, encoding="utf-8")
@@ -1946,7 +1948,8 @@ class LiveReference(unittest.TestCase):
             size_fx = 14 * 65536
 
             for cid, width_px, align_name, align_idx in specs:
-                layout_data = json.loads((out_dir / f"{cid}.layout.json").read_text(encoding="utf-8"))
+                self.assertIn(cid, by_id, f"{cid}: missing from cases.json")
+                layout_data = by_id[cid]["layout"]
                 winui_lines = find_text_lines(layout_data)
                 self.assertIsNotNone(winui_lines, f"{cid}: missing TextLines in WinUI layout dump")
                 self.assertGreaterEqual(len(winui_lines), 2, f"{cid}: expected wrapped lines")
