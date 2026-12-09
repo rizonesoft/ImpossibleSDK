@@ -205,7 +205,7 @@ ALLOWED_CASE_KEYS = {
     "id", "case_group", "control", "style", "theme", "scale", "flow_direction",
     "state", "use_transitions", "storyboard_timeout_ms", "frame", "properties", "items", "children",
     "script", "dump_tree", "probe_box", "probe_radii", "template_xaml", "rich_text_rtf",
-    "expected_elements", "expected_states", "expected_setters", "layout_at_scale",
+    "expected_elements", "expected_states", "expected_setters", "layout_at_scale", "dump_text_lines",
 }
 
 

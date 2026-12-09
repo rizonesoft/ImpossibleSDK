@@ -54,6 +54,17 @@ class LiveTestBinaryLookup(unittest.TestCase):
                 custom_bin,
             )
 
+    def test_normalize_case_spec_accepts_dump_text_lines(self):
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+
+        norm = ref_run.normalize_case_spec({
+            "id": "tb-wrap-220-left",
+            "control": "TextBlock",
+            "dump_text_lines": True,
+        })
+        self.assertTrue(norm["dump_text_lines"])
+
 
 @unittest.skipUnless(
     os.environ.get("IMPOSSIBLE_DISPLAY") in ("vm", "desktop"),
