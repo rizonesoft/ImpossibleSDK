@@ -631,9 +631,10 @@ static bool test_blink_state_machine(im_allocator alloc, const im_font *selawk) 
         return fail("focus loss cancelled external direct repaint");
     }
 
-    /* Case C: animation starts after idle interval while caret is 1 ms from blinking -> 1 ms wins over 16 ms,
-       was_animating is recorded, and settlement before wake records needs_final_frame while settlement after
-       real im_frame_on_painted delivers an immediate delay-0 repaint! */
+    /* Case C1 (in-flight paint during settlement): animation starts after idle interval while caret is 1 ms from
+       blinking -> 1 ms wins over 16 ms and was_animating is recorded. A paint starts BEFORE settlement, then
+       animation settles -> acknowledging that earlier in-flight token leaves needs_final_frame set and the next
+       step schedules an immediate delay-0 follow-up repaint. */
     im_caret_blink_set_focus(&bl, &host, true, 2200u);
     bl.last_toggle_ms = 1951u; /* 249 ms elapsed out of 250 ms -> 1 ms remaining */
     bl.last_activity_ms = 1951u;
@@ -643,18 +644,35 @@ static bool test_blink_state_machine(im_allocator alloc, const im_font *selawk) 
         return fail("earliest deadline step failed");
     }
     if (rc.last_delay != 1u) return fail("animation delayed earlier 1ms caret blink");
-    /* Settlement BEFORE wake delivery: records needs_final_frame without mutating sched.pending_request. */
+    uint64_t in_flight_gen = im_frame_begin_paint(&sched);
     im_caret_blink_set_focus(&bl, &host, false, 2201u);
     im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2201u, &dirty, rec_request, rec_cancel, &rc);
     if (!sched.needs_final_frame) return fail("settled animation did not record needs_final_frame");
-    /* Now the 1 ms wake is delivered and paint acknowledges the earlier generation; next step MUST schedule delay-0 final repaint! */
-    uint64_t pre_settle_gen = sched.generation - 1u;
-    im_frame_on_painted(&sched, pre_settle_gen, 2201u);
+    im_frame_on_painted(&sched, in_flight_gen, 2201u);
     if (!im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2201u, &dirty, rec_request, rec_cancel, &rc)) {
-        return fail("settled animation after paint ack lost final repaint");
+        return fail("in-flight paint ack after settlement lost final repaint");
     }
-    if (rc.last_delay != 0u) return fail("settled animation final repaint not immediate");
+    if (rc.last_delay != 0u) return fail("in-flight settlement final repaint not immediate");
     im_frame_on_painted(&sched, im_frame_begin_paint(&sched), 2202u);
+
+    /* Case C2 (pending wake delivered AFTER settlement): paint begins after settlement, so im_frame_begin_paint
+       captures the settled generation and im_frame_on_painted consumes needs_final_frame with no redundant repaint. */
+    im_caret_blink_set_focus(&bl, &host, true, 2240u);
+    bl.last_toggle_ms = 1991u;
+    bl.last_activity_ms = 1991u;
+    if (!im_caret_blink_step_with_frame(&bl, &sched, &dlist, true, 2240u, &dirty, rec_request, rec_cancel, &rc)) {
+        return fail("C2 earliest deadline step failed");
+    }
+    if (rc.last_delay != 1u) return fail("C2 animation delayed 1ms caret blink");
+    im_caret_blink_set_focus(&bl, &host, false, 2241u);
+    im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2241u, &dirty, rec_request, rec_cancel, &rc);
+    if (!sched.needs_final_frame) return fail("C2 settled animation did not record needs_final_frame");
+    uint64_t post_settle_gen = im_frame_begin_paint(&sched);
+    im_frame_on_painted(&sched, post_settle_gen, 2241u);
+    if (sched.needs_final_frame) return fail("C2 post-settle paint did not consume needs_final_frame");
+    uint32_t reqs_after_c2 = rc.req_count;
+    im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2242u, &dirty, rec_request, rec_cancel, &rc);
+    if (rc.req_count != reqs_after_c2) return fail("C2 post-settle paint scheduled redundant repaint");
 
     /* Case D: cancel_fn receives real caller ctx (NOT stack-local mux) when dirty-list damage is cleared before delivery. */
     im_dirty_add(&dlist, (im_irect){ 0, 0, 10, 10 });

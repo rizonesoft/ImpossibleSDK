@@ -678,7 +678,7 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
 }
 
 /* Decode a UTF-8 byte slice [slice_start, slice_end) into span_items, applying whitespace collapse if configured. */
-static bool decode_slice(im_allocator alloc, const char *text,
+static bool decode_slice(im_allocator alloc, const char *text, size_t text_len,
                          uint32_t slice_start, uint32_t slice_end,
                          const im_para_run *runs, uint32_t run_count,
                          const im_para_style *style,
@@ -719,8 +719,8 @@ static bool decode_slice(im_allocator alloc, const char *text,
         while (cur_run + 1u < run_count && runs[cur_run].byte_end <= off) ++cur_run;
 
         if (collapse && is_ascii_ws(cp)) {
-            if (count == 0) {
-                /* Trim leading collapsible whitespace. */
+            if (count == 0 && slice_start == 0u) {
+                /* Trim document-leading collapsible whitespace only at document byte 0. */
                 off += (uint32_t)n;
                 in_ws = true;
                 continue;
@@ -761,7 +761,7 @@ static bool decode_slice(im_allocator alloc, const char *text,
         off += (uint32_t)n;
     }
 
-    if (collapse) {
+    if (collapse && (size_t)slice_end == text_len) {
         while (count > 0 && items[count - 1u].cp == 0x0020u) --count;
     }
 
@@ -839,7 +839,7 @@ static bool layout_slice(im_allocator alloc, const char *text, uint32_t text_len
     uint32_t *cps = NULL;
     span_item *items = NULL;
     size_t cp_count = 0;
-    if (!decode_slice(alloc, text, slice_start, slice_end, runs, run_count, style, &cps, &items, &cp_count)) {
+    if (!decode_slice(alloc, text, text_len, slice_start, slice_end, runs, run_count, style, &cps, &items, &cp_count)) {
         return false;
     }
 
@@ -1123,7 +1123,7 @@ static bool compute_global_effective_width(im_allocator alloc, const char *text,
     uint32_t *cps = NULL;
     span_item *items = NULL;
     size_t cp_count = 0;
-    if (!decode_slice(alloc, text, 0, text_len, runs, run_count, style, &cps, &items, &cp_count)) {
+    if (!decode_slice(alloc, text, text_len, 0, text_len, runs, run_count, style, &cps, &items, &cp_count)) {
         return false;
     }
     if (cp_count == 0) return true;

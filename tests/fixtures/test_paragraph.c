@@ -847,6 +847,23 @@ static bool test_incremental_10k_and_random_edits(im_allocator alloc, const im_f
     im_paragraph_destroy(&pcdoc);
     raw_free(cdoc);
 
+    /* Multi-block Collapse incremental edit: "a\u2028 bc" + append "d" must preserve interior space after U+2028. */
+    const char *u2028_s = "a\xE2\x80\xA8 bc";
+    im_para_run ru28[1] = { { 0, (uint32_t)str_len(u2028_s), selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
+    im_para_style su28 = { 0 };
+    su28.max_width = 200 * IM_ONE;
+    su28.wrap = IM_PARA_WRAP;
+    su28.whitespace = IM_PARA_WS_COLLAPSE;
+    im_paragraph pu28;
+    if (!im_paragraph_build(&pu28, alloc, u2028_s, str_len(u2028_s), ru28, 1, &su28)) return fail("u2028 collapse build");
+    if (!im_paragraph_edit(&pu28, pu28.text_len, pu28.text_len, "d", 1, NULL, 0)) return fail("u2028 collapse edit");
+    im_paragraph pu28_ref;
+    im_para_run ru28_ref[1] = { { 0, pu28.text_len, selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
+    if (!im_paragraph_build(&pu28_ref, alloc, pu28.text, pu28.text_len, ru28_ref, 1, &su28)) return fail("u2028 collapse ref");
+    if (!paragraphs_equal(&pu28, &pu28_ref)) return fail("u2028 collapse incremental edit dropped interior space");
+    im_paragraph_destroy(&pu28_ref);
+    im_paragraph_destroy(&pu28);
+
     /* 1b) Editing run 0 to a larger font invalidates default tab width in later hard paragraphs. */
     const char *tabdoc = "first\n\tsecond";
     im_para_run rtd[1] = { { 0, (uint32_t)str_len(tabdoc), selawk, 12 * IM_ONE, 0xFF000000u, 0, 0, true } };
