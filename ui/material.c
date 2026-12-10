@@ -157,6 +157,9 @@ bool im_material_draw(im_surface *surface, im_material_list *list, im_rect bound
     reg.clip_bottom = surface->height;
     reg.opacity = 255u;
     reg.has_nonrect_clip = (radii.top_left > 0 || radii.top_right > 0 || radii.bottom_right > 0 || radii.bottom_left > 0);
+    if (surface->transform && (surface->transform->m12 != 0 || surface->transform->m21 != 0)) {
+        reg.has_nonrect_clip = true;
+    }
     if (surface->layers) {
         im_layer_draw_bounds(surface->layers, &reg.clip_left, &reg.clip_top, &reg.clip_right, &reg.clip_bottom);
         const im_layer_ctx *lc = surface->layers;
@@ -166,7 +169,12 @@ bool im_material_draw(im_surface *surface, im_material_list *list, im_rect bound
             if (lc->frames[i].has_clip) reg.has_nonrect_clip = true;
         }
         for (uint32_t i = 0; i < lc->clips.count; i++) {
-            if (lc->clips.entries[i].is_rounded) reg.has_nonrect_clip = true;
+            const im_clip_entry *ce = &lc->clips.entries[i];
+            if (ce->is_rounded ||
+                ((ce->rect.left & 0xFFFF) != 0) || ((ce->rect.top & 0xFFFF) != 0) ||
+                ((ce->rect.right & 0xFFFF) != 0) || ((ce->rect.bottom & 0xFFFF) != 0)) {
+                reg.has_nonrect_clip = true;
+            }
         }
         reg.opacity = (uint8_t)op;
     }

@@ -2375,8 +2375,8 @@ class LiveReference(unittest.TestCase):
         self.assertIn("test_backdrop: ALL PASSED", res.stdout)
 
     def test_live_theme_shadow_elevations_match_sdk(self):
-        """D01 T01 s12: real WinUI 3 ThemeShadow at Translation.Z 2, 4, 8, 16, 32 and 128 on Light and Dark grounds
-        (plus a rounded CornerRadius=8 caster at Z=32), and ui/shadow.c for the same 200 by 120 caster, agree within
+        """D01 T01 s12: real WinUI 3 ThemeShadow at Z 4, 16, 32 and 128 in Light and Dark (plus Z 2 and 8 in Light,
+        and CornerRadius=8 at Z=32), and ui/shadow.c for the same 200 by 120 caster, agree within
         3 of 255 on the four centre lines and rounded corner diagonal leaving the caster."""
         sys.path.insert(0, str(ROOT / "reference"))
         try:
@@ -2442,6 +2442,7 @@ class LiveReference(unittest.TestCase):
                 case_worst = 0
                 for name, got in lines.items():
                     ours = sdk[name][:len(got)]
+                    self.assertEqual(len(ours), len(got), f"{cid} {name} SDK dump truncated ({len(ours)} < {len(got)})")
                     diff = max(abs(a - b) for a, b in zip(got, ours))
                     case_worst = max(case_worst, diff)
                     report.append(f"{cid} {name} diff={diff}\n  winui={got[:24]}\n  sdk  ={ours[:24]}")
@@ -2494,11 +2495,23 @@ class LiveReference(unittest.TestCase):
             self.assertTrue(defs["reposition_stagger"])
             self.assertTrue(defs["nav_default_info_null"])
 
-            track_map = [("entrance", 0), ("popup_open", 1), ("reposition", 5), ("drill_in", 8), ("drill_out", 9)]
-            for name, ki in track_map:
+            track_map = [
+                ("entrance", 0, (0, 20, 40, 80, 120, 167, 220, 280, 330, 367)),
+                ("popup_open", 1, (0, 15, 30, 45, 60, 83, 105, 130, 150, 167)),
+                ("reposition", 5, (0, 40, 80, 120, 160, 200, 240, 280, 320, 367)),
+                ("drill_in", 8, (0, 40, 80, 167, 250, 333, 450, 580, 700, 783)),
+                ("drill_out", 9, (0, 33, 66, 100, 133, 167, 200, 240, 290, 333)),
+                ("drill_in_away", 10, (0, 10, 20, 30, 40, 50, 60, 75, 90, 100)),
+                ("drill_out_away", 11, (0, 10, 20, 30, 40, 50, 60, 75, 90, 100)),
+                ("nav_entrance_to", 12, (0, 75, 150, 180, 210, 250, 300, 350, 400, 450)),
+                ("nav_entrance_away", 13, (0, 15, 30, 45, 60, 75, 95, 115, 135, 150)),
+                ("nav_entrance_back_away", 15, (0, 15, 30, 45, 60, 75, 95, 115, 135, 150)),
+            ]
+            for name, ki, expected_dts in track_map:
                 self.assertIn(name, tt["tracks"], f"missing live WinUI track {name}")
                 rows = tt["tracks"][name]
-                self.assertEqual(len(rows), 10, f"expected 10 timestamps for {name}")
+                got_dts = tuple(int(r["dt"]) for r in rows)
+                self.assertEqual(got_dts, expected_dts, f"unexpected timestamps for {name}: {got_dts}")
                 for r in rows:
                     dt = int(r["dt"])
                     self.assertIn((ki, dt), sdk_rows, f"missing SDK sample for ({ki}, {dt})")

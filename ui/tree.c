@@ -139,6 +139,7 @@ im_node *im_tree_create_node(im_tree *tree, im_element_kind kind, const char *na
     }
     node->visibility = IM_VIS_VISIBLE;
     node->owner_tree = tree;
+    node->node_uid = ++tree->next_node_uid;
     node->is_enabled = true;
     node->is_tab_stop = (kind == IM_ELEM_BUTTON);
     node->is_hit_test_visible = true;
@@ -255,6 +256,7 @@ static void mark_subtree_destroying(im_node *node) {
 void im_tree_destroy_subtree(im_tree *tree, im_node *node) {
     if (!tree || !node || node->destroying) return;
     if (tree->replacing_node == node) tree->replacing_node = NULL;
+    if (tree->replacing_new == node) tree->replacing_new = NULL;
     mark_subtree_destroying(node);
     if (node->parent) {
         unlink_child_silent(tree, node->parent, node);
@@ -342,7 +344,6 @@ bool im_tree_remove_child(im_tree *tree, im_node *parent, im_node *child) {
     for (uint32_t i = 0; i < parent->child_count; i++) {
         if (parent->children[i] == child) {
             if (tree) {
-                notify_tree_observers(tree, child, IM_TREE_OBS_PRE_DETACH);
                 record_detached_damage(tree, child);
             }
             for (uint32_t j = i; j + 1u < parent->child_count; j++) {
@@ -360,7 +361,12 @@ bool im_tree_remove_child(im_tree *tree, im_node *parent, im_node *child) {
             im_tree_invalidate_measure(parent);
             /* Notify observers LAST so an observer callback that destroys child cannot invalidate our state. */
             if (tree) {
+                im_node *prev_replacing = tree->replacing_node;
+                tree->replacing_node = child;
+                child->detached_from_parent = parent;
                 notify_tree_observers(tree, child, IM_TREE_OBS_DETACH);
+                if (tree->replacing_node == child) child->detached_from_parent = NULL;
+                tree->replacing_node = prev_replacing;
             }
             return true;
         }
@@ -374,7 +380,6 @@ im_node *im_tree_replace_child(im_tree *tree, im_node *parent, uint32_t index, i
     if (index >= parent->child_count) return NULL;
     im_node *old = parent->children[index];
     if (tree) {
-        notify_tree_observers(tree, old, IM_TREE_OBS_PRE_DETACH);
         record_detached_damage(tree, old);
     }
     old->parent = NULL;
@@ -384,14 +389,22 @@ im_node *im_tree_replace_child(im_tree *tree, im_node *parent, uint32_t index, i
     parent->paint_order_cached = false;
     replacement->parent = parent;
     im_tree_invalidate_measure(parent);
-    /* Notify observers LAST; track old so if a detach callback destroys old we return NULL, not a freed pointer. */
+    /* Notify observers LAST; track both old and replacement so destructive detach callbacks never cause UAF. */
     if (tree) {
         im_node *prev_replacing = tree->replacing_node;
+        im_node *prev_new = tree->replacing_new;
         tree->replacing_node = old;
+        tree->replacing_new = replacement;
+        old->detached_from_parent = parent;
         notify_tree_observers(tree, old, IM_TREE_OBS_DETACH);
-        notify_tree_observers(tree, replacement, IM_TREE_OBS_INSERT);
         im_node *survived = (tree->replacing_node == old) ? old : NULL;
+        if (survived) survived->detached_from_parent = NULL;
+        bool new_survived = (tree->replacing_new == replacement && !replacement->destroying && replacement->parent == parent);
         tree->replacing_node = prev_replacing;
+        tree->replacing_new = prev_new;
+        if (new_survived) {
+            notify_tree_observers(tree, replacement, IM_TREE_OBS_REPLACE);
+        }
         return survived;
     }
     return old;
@@ -679,6 +692,19 @@ void im_node_set_visibility(im_node *node, im_visibility visibility) {
     im_tree_invalidate_measure(node);
     if (visibility == IM_VIS_COLLAPSED && node->owner_tree) {
         notify_tree_observers(node->owner_tree, node, IM_TREE_OBS_STATE_CHANGE);
+    }
+}
+
+void im_tree_add_pending_dev_damage(im_tree *tree, int32_t left, int32_t top, int32_t right, int32_t bottom) {
+    if (!tree || left >= right || top >= bottom) return;
+    if (tree->pending_dev_damage_count < IM_TREE_PENDING_DAMAGE_CAP) {
+        uint32_t idx = tree->pending_dev_damage_count++;
+        tree->pending_dev_damage[idx][0] = left;
+        tree->pending_dev_damage[idx][1] = top;
+        tree->pending_dev_damage[idx][2] = right;
+        tree->pending_dev_damage[idx][3] = bottom;
+    } else {
+        tree->pending_damage_overflow = true;
     }
 }
 

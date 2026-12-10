@@ -437,6 +437,8 @@ typedef struct im_node {
 
     /* Input, focus, and system focus visual properties (D01 T01 s6). */
     struct im_tree *owner_tree;
+    uint64_t node_uid;
+    struct im_node *detached_from_parent;
     bool destroying;
     bool is_enabled;
     bool is_tab_stop;
@@ -494,7 +496,7 @@ typedef enum im_tree_obs_kind {
     IM_TREE_OBS_DESTROY = 1,
     IM_TREE_OBS_STATE_CHANGE = 2,
     IM_TREE_OBS_INSERT = 3,
-    IM_TREE_OBS_PRE_DETACH = 4
+    IM_TREE_OBS_REPLACE = 4
 } im_tree_obs_kind;
 
 /* Callback registered on im_tree to clean up input/focus references before detachment or state loss. */
@@ -527,6 +529,8 @@ typedef struct im_tree {
     im_tree_observer observers[IM_TREE_MAX_OBSERVERS];
     uint32_t observer_count;
     im_node *replacing_node;
+    im_node *replacing_new;
+    uint64_t next_node_uid;
 } im_tree;
 
 /* Initialise an empty element tree with a caller-supplied allocator. Returns false if invalid. */
@@ -754,6 +758,9 @@ im_align im_node_effective_v_content_align(const im_node *node);
 
 /* Resolve effective FlowDirection on node (inheriting from ancestors if unset). */
 im_flow_dir im_node_effective_flow_direction(const im_node *node);
+
+/* Queue a device-pixel damage rectangle on tree (drained by im_dirty_collect_tree). */
+void im_tree_add_pending_dev_damage(im_tree *tree, int32_t left, int32_t top, int32_t right, int32_t bottom);
 
 /* Register an observer callback on tree (called on subtree detach, destroy, disable, or collapse). */
 bool im_tree_add_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT void *ctx);

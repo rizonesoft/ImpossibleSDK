@@ -2011,7 +2011,7 @@ class Compiler:
                 elif "." in child.tag and child.tag.rsplit(".", 1)[1] in TRANSITION_PROP_SCOPES:
                     owner_type, prop_tail = child.tag.rsplit(".", 1)
                     valid_owners = ELEMENT_TYPES.get(node.tag, {node.tag})
-                    if owner_type not in valid_owners:
+                    if owner_type not in valid_owners or prop_tail not in allowed_props_for(owner_type):
                         raise TemplateError(f"{child.file}:{child.line}: property element {child.tag!r} does not apply to {node.tag!r}")
                     scope_str = TRANSITION_PROP_SCOPES[prop_tail]
                     scope_prop = [{"name": "TransitionScope", "value": {"kind": "IM_TVAL_ENUM_STR", "a": 0, "b": 0, "c": 0, "d": 0, "text": scope_str, "fallback": None}}]
@@ -2027,6 +2027,8 @@ class Compiler:
                     if node.tag == "NavigationThemeTransition":
                         if child.tag not in SUPPORTED_NAV_INFO_ELEMENTS:
                             raise TemplateError(f"{child.file}:{child.line}: unsupported navigation transition info {child.tag!r}")
+                    elif node.tag in TRANSITION_ELEMENTS:
+                        raise TemplateError(f"{child.file}:{child.line}: unexpected child {child.tag!r} inside {node.tag}")
                     child_elements.append((child, None))
 
             prop_count = len(out_props) - prop_start
@@ -2345,12 +2347,22 @@ def validate_corpus_transitions(root):
 
         parser = expat.ParserCreate(namespace_separator=" ")
 
+        validator = Compiler(res_dict={}, brushes=set(), values=set())
+
         def start(name, attrs):
             local = name.split(" ", 1)[1] if " " in name else name
             ln = line_at(parser.CurrentByteIndex)
             if local.endswith("ThemeTransition"):
                 if local not in TRANSITION_ELEMENTS:
                     raise TemplateError(f"{rel}:{ln}: unsupported theme transition {local!r} in corpus")
+                allowed = allowed_props_for(local)
+                for ak, av in attrs.items():
+                    akey = ak.split(" ", 1)[1] if " " in ak else ak
+                    if akey in ("Name", "Key"):
+                        continue
+                    if akey not in allowed:
+                        raise TemplateError(f"{rel}:{ln}: unknown property {akey!r} on {local} in corpus")
+                    validator.parse_value(av, akey, rel, ln)
                 inventory.append((rel, ln, local))
             elif local.endswith("NavigationTransitionInfo"):
                 if local not in SUPPORTED_NAV_INFO_ELEMENTS:

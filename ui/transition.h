@@ -28,28 +28,36 @@ typedef enum im_transition_kind {
     IM_TRANS_DRILL_OUT,
     IM_TRANS_DRILL_IN_AWAY,
     IM_TRANS_DRILL_OUT_AWAY,
+    IM_TRANS_NAV_ENTRANCE_TO,
+    IM_TRANS_NAV_ENTRANCE_AWAY,
+    IM_TRANS_NAV_ENTRANCE_BACK_TO,
+    IM_TRANS_NAV_ENTRANCE_BACK_AWAY,
     IM_TRANS_KIND_COUNT
 } im_transition_kind;
 
-/* Static WinUI PVL timing and curve specification for one named theme transition. */
+/* Static WinUI PVL timing and curve specification (Q30 control points) for one named theme transition. */
 typedef struct im_transition_spec {
     im_transition_kind kind;
     const char *xaml_name;
+    uint32_t initial_delay_ms;
     uint32_t move_duration_ms;
     uint32_t opacity_duration_ms;
     uint32_t stagger_delay_ms;
     uint32_t stagger_max_items;
     im_fixed default_from_x;
     im_fixed default_from_y;
+    im_fixed default_to_x;
+    im_fixed default_to_y;
     im_fixed from_scale;
     im_fixed to_scale;
     im_fixed from_opacity;
     im_fixed to_opacity;
     im_fixed origin_x;
     im_fixed origin_y;
-    im_fixed spline_x1, spline_y1, spline_x2, spline_y2;
+    int64_t spline_x1_q30, spline_y1_q30, spline_x2_q30, spline_y2_q30;
     bool has_opacity_spline;
-    im_fixed op_spline_x1, op_spline_y1, op_spline_x2, op_spline_y2;
+    int64_t op_spline_x1_q30, op_spline_y1_q30, op_spline_x2_q30, op_spline_y2_q30;
+    bool discrete_opacity_at_end;
 } im_transition_spec;
 
 /* Sampled presentation values of a theme transition at one instant. */
@@ -63,7 +71,7 @@ typedef struct im_transition_sample {
     bool active;
 } im_transition_sample;
 
-/* In-flight theme transition state with endpoint-pair reversal and live reduced-motion snapping. */
+/* In-flight theme transition state with Q30 spline precision, endpoint-pair reversal, and live reduced-motion snapping. */
 typedef struct im_transition {
     im_transition_kind kind;
     bool active;
@@ -81,9 +89,10 @@ typedef struct im_transition {
     im_fixed anchor_from_scale, anchor_to_scale;
     im_fixed anchor_from_opacity, anchor_to_opacity;
     im_fixed origin_x, origin_y;
-    im_fixed spline_x1, spline_y1, spline_x2, spline_y2;
+    int64_t spline_x1_q30, spline_y1_q30, spline_x2_q30, spline_y2_q30;
     bool has_opacity_spline;
-    im_fixed op_spline_x1, op_spline_y1, op_spline_x2, op_spline_y2;
+    int64_t op_spline_x1_q30, op_spline_y1_q30, op_spline_x2_q30, op_spline_y2_q30;
+    bool discrete_opacity_at_end;
 } im_transition;
 
 /* Maximum simultaneous outgoing exit visuals (detached/destroyed nodes finishing a delete or content-exit transition). */
@@ -92,8 +101,10 @@ typedef struct im_transition {
 /* Self-contained exit-visual snapshot that owns its rendered BGRA pixels independently of the detached im_node. */
 typedef struct im_transition_ghost {
     bool active;
-    uint32_t tag_id;
+    uint64_t tag_id;
     im_rect base_bounds;
+    bool has_snap_rect;
+    int32_t snap_x0, snap_y0, snap_x1, snap_y1;
     uint32_t fill_argb;
     im_fixed authored_opacity;
     uint32_t *pixels;
@@ -199,24 +210,24 @@ bool im_transition_on_popup_close(const im_node *owner, im_transition *tr, uint3
 /* Trigger ContentThemeTransition from owner's compiled transition_decls; returns false if undeclared. */
 bool im_transition_on_content_change(const im_node *owner, im_transition *tr, uint32_t now_ms, bool reduced_motion);
 
-/* Trigger NavigationThemeTransition (bare -> Entrance per ThemeTransitions.cpp:233, DrillIn -> DrillIn/DrillOut +
-   optional outgoing track, Suppress -> clears target presentation and returns false). */
+/* Trigger NavigationThemeTransition (bare -> EntranceNavigationTransitionInfo per ThemeTransitions.cpp:233,3180,
+   DrillIn -> DrillIn/DrillOut + outgoing track, Suppress -> clears target presentation and returns false). */
 bool im_transition_on_navigate_ex(const im_node *owner, im_transition *incoming_tr, im_transition *outgoing_tr,
                                   im_node *target_node, bool is_back, uint32_t now_ms, bool reduced_motion);
 
 /* Trigger NavigationThemeTransition from owner's declarations (convenience wrapper over im_transition_on_navigate_ex). */
 bool im_transition_on_navigate(const im_node *owner, im_transition *tr, bool is_back, uint32_t now_ms, bool reduced_motion);
 
-/* Snapshot an outgoing node (with optional BGRA canvas clone) into ghosts for a delete/exit transition.
+/* Snapshot an outgoing node (with optional BGRA surface clone) into ghosts for a delete/exit transition.
    Preserves prior dirty damage when reusing an active tag_id; returns false cleanly on pool exhaustion or OOM. */
 bool im_transition_on_delete_snapshot(const im_node *owner, im_transition_ghosts *ghosts, const im_node *outgoing,
-                                      uint32_t tag_id, uint32_t fill_argb, const im_surface *source_canvas,
+                                      uint64_t tag_id, uint32_t fill_argb, const im_surface *source_surface,
                                       im_fixed scale, im_allocator alloc, im_dirty_list *dl,
                                       uint32_t now_ms, bool reduced_motion);
 
 /* Snapshot an outgoing node into ghosts for a delete/exit transition (safe even if outgoing is immediately destroyed). */
 bool im_transition_on_delete(const im_node *owner, im_transition_ghosts *ghosts, const im_node *outgoing,
-                             uint32_t tag_id, uint32_t fill_argb, uint32_t now_ms, bool reduced_motion);
+                             uint64_t tag_id, uint32_t fill_argb, uint32_t now_ms, bool reduced_motion);
 
 /* Advance all active exit ghosts at now_ms, appending old/new device-pixel dirty rects to dl. Returns true if any active. */
 bool im_transition_ghosts_step(im_transition_ghosts *ghosts, im_dirty_list *dl, im_fixed scale, uint32_t now_ms);
@@ -225,7 +236,7 @@ bool im_transition_ghosts_step(im_transition_ghosts *ghosts, im_dirty_list *dl, 
 void im_transition_ghosts_draw(const im_transition_ghosts *ghosts, im_surface *dst, im_fixed scale, uint32_t now_ms);
 
 /* Cancel an exit ghost by tag_id (e.g. on item reinsertion or explicit cancellation), emitting its cleanup dirty rect. */
-bool im_transition_ghosts_cancel(im_transition_ghosts *ghosts, uint32_t tag_id, im_dirty_list *dl);
+bool im_transition_ghosts_cancel(im_transition_ghosts *ghosts, uint64_t tag_id, im_dirty_list *dl);
 
 /* Free all pixel buffers owned by active exit ghosts and reset the pool. */
 void im_transition_ghosts_destroy(im_transition_ghosts *ghosts);
@@ -233,12 +244,12 @@ void im_transition_ghosts_destroy(im_transition_ghosts *ghosts);
 /* Initialize a tree-connected transition controller and register its observer on tree. */
 bool im_transition_controller_init(im_transition_controller *ctrl, im_tree *tree, im_frame_scheduler *scheduler, im_allocator alloc);
 
-/* Unregister the controller from its tree and free all exit-ghost snapshot buffers. */
+/* Unregister the controller from its tree, settle active node presentations, and free all exit-ghost snapshot buffers. */
 void im_transition_controller_destroy(im_transition_controller *ctrl);
 
-/* Update the controller's current clock timestamp and optional snapshot canvas used for exit-visual capture. */
+/* Update the controller's current clock timestamp and optional snapshot surface used for exit-visual capture. */
 void im_transition_controller_set_context(im_transition_controller *ctrl, uint32_t now_ms,
-                                          const im_surface *snapshot_canvas, im_fixed snapshot_scale);
+                                          const im_surface *snapshot_surface, im_fixed snapshot_scale);
 
 /* Reset the batch stagger counter before inserting a new group of items. */
 void im_transition_controller_begin_batch(im_transition_controller *ctrl);

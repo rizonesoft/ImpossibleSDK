@@ -480,6 +480,59 @@ int im_main(void) {
         }
         CHECK(mat_oom && list.count >= 1u, "Material list OOM refuses atomically preserving prior regions");
         hctx.limit = 0u;
+
+        /* R1-1 (rotated material): 45-degree rotated Mica Alt over full-client Mica marks has_nonrect_clip=true
+           so the rotated bounding box never steals the whole-client backdrop from underlying Mica. */
+        {
+            im_material_list_reset(&list);
+            s.palette = pal_dark;
+            s.transform = NULL;
+            s.layers = NULL;
+            for (int i = 0; i < 160 * 100; i++) pix[i] = 0x00123456u;
+            CHECK(im_material_draw(&s, &list, (im_rect){0, 0, FX(160), FX(100)}, (im_radii){0,0,0,0},
+                                   IM_MATERIAL_MICA, NULL, &pal_dark, true, true), "R1-1 base Mica");
+            im_transform rot;
+            im_transform_composite(FX(80), FX(50), IM_ONE, IM_ONE, 0, 0, FX(45), 0, 0, &rot);
+            s.transform = &rot;
+            CHECK(im_material_draw(&s, &list, (im_rect){0, 0, FX(160), FX(100)}, (im_radii){0,0,0,0},
+                                   IM_MATERIAL_MICA_ALT, NULL, &pal_dark, true, true), "R1-1 rotated Mica Alt");
+            s.transform = NULL;
+            CHECK(list.count == 2u && !list.items[0].has_nonrect_clip && list.items[1].has_nonrect_clip,
+                  "R1-1 rotated material sets has_nonrect_clip so underlying Mica remains sole full-client backdrop");
+        }
+
+        /* R1-2 (fractional clip): root clip left=0.75px marks has_nonrect_clip=true and does NOT erase column 0. */
+        {
+            im_material_list_reset(&list);
+            s.palette = pal_dark;
+            s.transform = NULL;
+            for (int i = 0; i < 160 * 100; i++) pix[i] = 0x0055AA55u;
+            im_layer_ctx flc;
+            CHECK(im_layer_init(&flc, &s, alloc, 0u), "R1-2 layer ctx");
+            CHECK(im_layer_push_clip_rect(&flc, (im_rect){(im_fixed)(3 * IM_ONE / 4), 0, FX(160), FX(100)}), "R1-2 fractional clip");
+            CHECK(im_material_draw(&s, &list, (im_rect){0, 0, FX(160), FX(100)}, (im_radii){0,0,0,0},
+                                   IM_MATERIAL_MICA, NULL, &pal_dark, true, true), "R1-2 fractional-clipped Mica");
+            im_layer_pop_clip(&flc);
+            im_layer_destroy(&flc);
+            s.layers = NULL;
+            CHECK(list.count == 1u && list.items[0].has_nonrect_clip && (pix[50 * 160 + 0] & 0xFFFFFFu) != 0u,
+                  "R1-2 fractional rectangular clip sets has_nonrect_clip and preserves partial-coverage column 0");
+        }
+
+        /* R1-3 (unequal corner radii shadow cutout): top_left=8 / bottom_left=0 uses uniform max radius cr4 matching WinUI. */
+        {
+            static uint32_t spix1[120 * 120], spix2[120 * 120];
+            for (int i = 0; i < 120 * 120; i++) { spix1[i] = 0x00F3F3F3u; spix2[i] = 0x00F3F3F3u; }
+            im_surface s1 = { spix1, 120, 120, 120, pal_light, IM_ONE, NULL, NULL };
+            im_surface s2 = { spix2, 120, 120, 120, pal_light, IM_ONE, NULL, NULL };
+            im_rect cb = { FX(30), FX(30), FX(90), FX(90) };
+            CHECK(im_shadow_draw(&s1, NULL, cb, (im_radii){FX(8), 0, 0, 0}, FX(16)), "R1-3 unequal radii shadow");
+            CHECK(im_shadow_draw(&s2, NULL, cb, (im_radii){FX(8), FX(8), FX(8), FX(8)}, FX(16)), "R1-3 uniform max radii shadow");
+            bool eq = true;
+            for (int i = 0; i < 120 * 120; i++) { if (spix1[i] != spix2[i]) { eq = false; break; } }
+            CHECK(eq, "R1-3 shadow cutout uses uniform max corner radius matching WinUI HWCompNodeWinRT.cpp");
+        }
+
         im_material_list_destroy(&list);
     }
 

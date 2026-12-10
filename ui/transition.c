@@ -10,85 +10,116 @@
 #define SCALE_DRILL_IN_AWAY  ((im_fixed)68157) /* 1.04 */
 #define SCALE_DRILL_OUT_AWAY ((im_fixed)62915) /* 0.96 */
 
-/* Pinned DrillInNavigationTransitionInfo opacity spline (0.17, 0.17, 0.0, 1.0) in 16.16 fixed point. */
-#define DRILL_OP_X1 ((im_fixed)11141)
-#define DRILL_OP_Y1 ((im_fixed)11141)
-#define DRILL_OP_X2 ((im_fixed)0)
-#define DRILL_OP_Y2 ((im_fixed)65536)
+/* Source-precision Q30 cubic Bezier control points (round(v * 2^30)) for <= 1 raw 16.16 unit accuracy. */
+#define Q30_ZERO  (0LL)
+#define Q30_ONE   (1073741824LL) /* 1.0 */
+#define Q30_0_1   (107374182LL)  /* 0.1 */
+#define Q30_0_12  (128849019LL)  /* 0.12 */
+#define Q30_0_17  (182536110LL)  /* 0.17 */
+#define Q30_0_2   (214748365LL)  /* 0.2 */
+#define Q30_0_5   (536870912LL)  /* 0.5 */
+#define Q30_0_7   (751619277LL)  /* 0.7 */
+#define Q30_0_9   (966367642LL)  /* 0.9 */
 
-/* Pinned defaults: DependencyProperty.cpp:687 (Entrance/Content=(0,28), Popup=40), ThemeTransitions.h:328. */
+/* Pinned defaults: DependencyProperty.cpp:687, ThemeTransitions.h:328, ThemeTransitions.cpp:2859,2946,3180. */
 static const im_transition_spec k_specs[IM_TRANS_KIND_COUNT] = {
     [IM_TRANS_ENTRANCE] = {
-        IM_TRANS_ENTRANCE, "EntranceThemeTransition", 367u, 167u, 33u, 6u,
-        0, FX(28), IM_ONE, IM_ONE, 0, IM_ONE, 0, 0,
-        IM_PVL_SPLINE_X1, IM_PVL_SPLINE_Y1, IM_PVL_SPLINE_X2, IM_PVL_SPLINE_Y2,
-        false, 0, 0, 0, 0
+        IM_TRANS_ENTRANCE, "EntranceThemeTransition", 0u, 367u, 167u, 33u, 6u,
+        0, FX(28), 0, 0, IM_ONE, IM_ONE, 0, IM_ONE, 0, 0,
+        Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE,
+        false, 0, 0, 0, 0, false
     },
     [IM_TRANS_POPUP_OPEN] = {
-        IM_TRANS_POPUP_OPEN, "PopupThemeTransition", 167u, 83u, 0u, 0u,
-        0, FX(40), IM_ONE, IM_ONE, 0, IM_ONE, 0, 0,
-        IM_PVL_SPLINE_X1, IM_PVL_SPLINE_Y1, IM_PVL_SPLINE_X2, IM_PVL_SPLINE_Y2,
-        false, 0, 0, 0, 0
+        IM_TRANS_POPUP_OPEN, "PopupThemeTransition", 0u, 167u, 83u, 0u, 0u,
+        0, FX(40), 0, 0, IM_ONE, IM_ONE, 0, IM_ONE, 0, 0,
+        Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE,
+        false, 0, 0, 0, 0, false
     },
     [IM_TRANS_POPUP_CLOSE] = {
-        IM_TRANS_POPUP_CLOSE, "PopupThemeTransition", 83u, 83u, 0u, 0u,
-        0, 0, IM_ONE, IM_ONE, IM_ONE, 0, 0, 0,
-        IM_PVL_SPLINE_X1, IM_PVL_SPLINE_Y1, IM_PVL_SPLINE_X2, IM_PVL_SPLINE_Y2,
-        false, 0, 0, 0, 0
+        IM_TRANS_POPUP_CLOSE, "PopupThemeTransition", 0u, 83u, 83u, 0u, 0u,
+        0, 0, 0, 0, IM_ONE, IM_ONE, IM_ONE, 0, 0, 0,
+        Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE,
+        false, 0, 0, 0, 0, false
     },
     [IM_TRANS_ADD] = {
-        IM_TRANS_ADD, "AddDeleteThemeTransition", 167u, 167u, 33u, 6u,
-        0, 0, SCALE_ADD_DELETE, IM_ONE, 0, IM_ONE, IM_ONE / 2, IM_ONE / 2,
-        IM_PVL_SPLINE_X1, IM_PVL_SPLINE_Y1, IM_PVL_SPLINE_X2, IM_PVL_SPLINE_Y2,
-        false, 0, 0, 0, 0
+        IM_TRANS_ADD, "AddDeleteThemeTransition", 0u, 167u, 167u, 33u, 6u,
+        0, 0, 0, 0, SCALE_ADD_DELETE, IM_ONE, 0, IM_ONE, IM_ONE / 2, IM_ONE / 2,
+        Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE,
+        false, 0, 0, 0, 0, false
     },
     [IM_TRANS_DELETE] = {
-        IM_TRANS_DELETE, "AddDeleteThemeTransition", 167u, 167u, 0u, 0u,
-        0, 0, IM_ONE, SCALE_ADD_DELETE, IM_ONE, 0, IM_ONE / 2, IM_ONE / 2,
-        IM_PVL_SPLINE_X1, IM_PVL_SPLINE_Y1, IM_PVL_SPLINE_X2, IM_PVL_SPLINE_Y2,
-        false, 0, 0, 0, 0
+        IM_TRANS_DELETE, "AddDeleteThemeTransition", 0u, 167u, 167u, 0u, 0u,
+        0, 0, 0, 0, IM_ONE, SCALE_ADD_DELETE, IM_ONE, 0, IM_ONE / 2, IM_ONE / 2,
+        Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE,
+        false, 0, 0, 0, 0, false
     },
     [IM_TRANS_REPOSITION] = {
-        IM_TRANS_REPOSITION, "RepositionThemeTransition", 367u, 0u, 20u, 6u,
-        0, 0, IM_ONE, IM_ONE, IM_ONE, IM_ONE, 0, 0,
-        IM_PVL_SPLINE_X1, IM_PVL_SPLINE_Y1, IM_PVL_SPLINE_X2, IM_PVL_SPLINE_Y2,
-        false, 0, 0, 0, 0
+        IM_TRANS_REPOSITION, "RepositionThemeTransition", 0u, 367u, 0u, 20u, 6u,
+        0, 0, 0, 0, IM_ONE, IM_ONE, IM_ONE, IM_ONE, 0, 0,
+        Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE,
+        false, 0, 0, 0, 0, false
     },
     [IM_TRANS_REORDER] = {
-        IM_TRANS_REORDER, "ReorderThemeTransition", 200u, 0u, 0u, 0u,
-        0, 0, IM_ONE, IM_ONE, IM_ONE, IM_ONE, 0, 0,
-        IM_PVL_SPLINE_X1, IM_PVL_SPLINE_Y1, IM_PVL_SPLINE_X2, IM_PVL_SPLINE_Y2,
-        false, 0, 0, 0, 0
+        IM_TRANS_REORDER, "ReorderThemeTransition", 0u, 200u, 0u, 0u, 0u,
+        0, 0, 0, 0, IM_ONE, IM_ONE, IM_ONE, IM_ONE, 0, 0,
+        Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE,
+        false, 0, 0, 0, 0, false
     },
     [IM_TRANS_CONTENT] = {
-        IM_TRANS_CONTENT, "ContentThemeTransition", 367u, 167u, 0u, 0u,
-        0, FX(28), IM_ONE, IM_ONE, 0, IM_ONE, 0, 0,
-        IM_PVL_SPLINE_X1, IM_PVL_SPLINE_Y1, IM_PVL_SPLINE_X2, IM_PVL_SPLINE_Y2,
-        false, 0, 0, 0, 0
+        IM_TRANS_CONTENT, "ContentThemeTransition", 0u, 367u, 167u, 0u, 0u,
+        0, FX(28), 0, 0, IM_ONE, IM_ONE, 0, IM_ONE, 0, 0,
+        Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE,
+        false, 0, 0, 0, 0, false
     },
     [IM_TRANS_DRILL_IN] = {
-        IM_TRANS_DRILL_IN, "NavigationThemeTransition", 783u, 333u, 0u, 0u,
-        0, 0, SCALE_DRILL_IN, IM_ONE, 0, IM_ONE, IM_ONE / 2, IM_ONE / 2,
-        IM_PVL_SPLINE_X1, IM_PVL_SPLINE_Y1, IM_PVL_SPLINE_X2, IM_PVL_SPLINE_Y2,
-        true, DRILL_OP_X1, DRILL_OP_Y1, DRILL_OP_X2, DRILL_OP_Y2
+        IM_TRANS_DRILL_IN, "NavigationThemeTransition", 0u, 783u, 333u, 0u, 0u,
+        0, 0, 0, 0, SCALE_DRILL_IN, IM_ONE, 0, IM_ONE, IM_ONE / 2, IM_ONE / 2,
+        Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE,
+        true, Q30_0_17, Q30_0_17, Q30_ZERO, Q30_ONE, false
     },
     [IM_TRANS_DRILL_OUT] = {
-        IM_TRANS_DRILL_OUT, "NavigationThemeTransition", 333u, 333u, 0u, 0u,
-        0, 0, SCALE_DRILL_OUT, IM_ONE, 0, IM_ONE, IM_ONE / 2, IM_ONE / 2,
-        IM_PVL_SPLINE_X1, IM_PVL_SPLINE_Y1, IM_PVL_SPLINE_X2, IM_PVL_SPLINE_Y2,
-        true, DRILL_OP_X1, DRILL_OP_Y1, DRILL_OP_X2, DRILL_OP_Y2
+        /* Pinned ThemeTransitions.cpp:2946-2947: BackNavigatingTo scale spline is (0.12, 0.0, 0.0, 1.0). */
+        IM_TRANS_DRILL_OUT, "NavigationThemeTransition", 0u, 333u, 333u, 0u, 0u,
+        0, 0, 0, 0, SCALE_DRILL_OUT, IM_ONE, 0, IM_ONE, IM_ONE / 2, IM_ONE / 2,
+        Q30_0_12, Q30_ZERO, Q30_ZERO, Q30_ONE,
+        true, Q30_0_17, Q30_0_17, Q30_ZERO, Q30_ONE, false
     },
     [IM_TRANS_DRILL_IN_AWAY] = {
-        IM_TRANS_DRILL_IN_AWAY, "NavigationThemeTransition", 100u, 100u, 0u, 0u,
-        0, 0, IM_ONE, SCALE_DRILL_IN_AWAY, IM_ONE, 0, IM_ONE / 2, IM_ONE / 2,
-        IM_PVL_SPLINE_X1, IM_PVL_SPLINE_Y1, IM_PVL_SPLINE_X2, IM_PVL_SPLINE_Y2,
-        true, DRILL_OP_X1, DRILL_OP_Y1, DRILL_OP_X2, DRILL_OP_Y2
+        IM_TRANS_DRILL_IN_AWAY, "NavigationThemeTransition", 0u, 100u, 100u, 0u, 0u,
+        0, 0, 0, 0, IM_ONE, SCALE_DRILL_IN_AWAY, IM_ONE, 0, IM_ONE / 2, IM_ONE / 2,
+        Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE,
+        true, Q30_0_17, Q30_0_17, Q30_ZERO, Q30_ONE, false
     },
     [IM_TRANS_DRILL_OUT_AWAY] = {
-        IM_TRANS_DRILL_OUT_AWAY, "NavigationThemeTransition", 100u, 100u, 0u, 0u,
-        0, 0, IM_ONE, SCALE_DRILL_OUT_AWAY, IM_ONE, 0, IM_ONE / 2, IM_ONE / 2,
-        IM_PVL_SPLINE_X1, IM_PVL_SPLINE_Y1, IM_PVL_SPLINE_X2, IM_PVL_SPLINE_Y2,
-        true, DRILL_OP_X1, DRILL_OP_Y1, DRILL_OP_X2, DRILL_OP_Y2
+        IM_TRANS_DRILL_OUT_AWAY, "NavigationThemeTransition", 0u, 100u, 100u, 0u, 0u,
+        0, 0, 0, 0, IM_ONE, SCALE_DRILL_OUT_AWAY, IM_ONE, 0, IM_ONE / 2, IM_ONE / 2,
+        Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE,
+        true, Q30_0_17, Q30_0_17, Q30_ZERO, Q30_ONE, false
+    },
+    /* Pinned ThemeTransitions.cpp:3180-3220: EntranceNavigationTransitionInfo (default for bare NavigationThemeTransition). */
+    [IM_TRANS_NAV_ENTRANCE_TO] = {
+        IM_TRANS_NAV_ENTRANCE_TO, "NavigationThemeTransition", 150u, 300u, 0u, 0u, 0u,
+        0, FX(140), 0, 0, IM_ONE, IM_ONE, 0, IM_ONE, 0, 0,
+        Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE,
+        false, 0, 0, 0, 0, false
+    },
+    [IM_TRANS_NAV_ENTRANCE_AWAY] = {
+        IM_TRANS_NAV_ENTRANCE_AWAY, "NavigationThemeTransition", 0u, 0u, 150u, 0u, 0u,
+        0, 0, 0, 0, IM_ONE, IM_ONE, IM_ONE, 0, 0, 0,
+        Q30_0_7, Q30_ZERO, Q30_ONE, Q30_0_5,
+        true, Q30_0_7, Q30_ZERO, Q30_ONE, Q30_0_5, false
+    },
+    [IM_TRANS_NAV_ENTRANCE_BACK_TO] = {
+        IM_TRANS_NAV_ENTRANCE_BACK_TO, "NavigationThemeTransition", 150u, 0u, 300u, 0u, 0u,
+        0, 0, 0, 0, IM_ONE, IM_ONE, 0, IM_ONE, 0, 0,
+        Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE,
+        true, Q30_0_1, Q30_0_9, Q30_0_2, Q30_ONE, false
+    },
+    [IM_TRANS_NAV_ENTRANCE_BACK_AWAY] = {
+        IM_TRANS_NAV_ENTRANCE_BACK_AWAY, "NavigationThemeTransition", 0u, 150u, 0u, 0u, 0u,
+        0, 0, 0, FX(140), IM_ONE, IM_ONE, IM_ONE, 0, 0, 0,
+        Q30_0_7, Q30_ZERO, Q30_ONE, Q30_0_5,
+        false, 0, 0, 0, 0, true
     },
 };
 
@@ -131,7 +162,7 @@ void im_transition_start_offset(im_transition *tr, im_transition_kind kind,
     tr->kind = kind;
     tr->reduced_motion = reduced_motion;
     tr->start_ms = now_ms;
-    tr->delay_ms = reduced_motion ? 0u : (capped * sp->stagger_delay_ms);
+    tr->delay_ms = reduced_motion ? 0u : (sp->initial_delay_ms + capped * sp->stagger_delay_ms);
     tr->move_duration_ms = sp->move_duration_ms;
     tr->opacity_duration_ms = sp->opacity_duration_ms;
     tr->from_x = from_x;
@@ -152,16 +183,17 @@ void im_transition_start_offset(im_transition *tr, im_transition_kind kind,
     tr->anchor_to_opacity = sp->to_opacity;
     tr->origin_x = sp->origin_x;
     tr->origin_y = sp->origin_y;
-    tr->spline_x1 = sp->spline_x1;
-    tr->spline_y1 = sp->spline_y1;
-    tr->spline_x2 = sp->spline_x2;
-    tr->spline_y2 = sp->spline_y2;
+    tr->spline_x1_q30 = sp->spline_x1_q30;
+    tr->spline_y1_q30 = sp->spline_y1_q30;
+    tr->spline_x2_q30 = sp->spline_x2_q30;
+    tr->spline_y2_q30 = sp->spline_y2_q30;
     tr->has_opacity_spline = sp->has_opacity_spline;
-    tr->op_spline_x1 = sp->op_spline_x1;
-    tr->op_spline_y1 = sp->op_spline_y1;
-    tr->op_spline_x2 = sp->op_spline_x2;
-    tr->op_spline_y2 = sp->op_spline_y2;
-    tr->active = !reduced_motion && (tr->move_duration_ms > 0u || tr->opacity_duration_ms > 0u);
+    tr->op_spline_x1_q30 = sp->op_spline_x1_q30;
+    tr->op_spline_y1_q30 = sp->op_spline_y1_q30;
+    tr->op_spline_x2_q30 = sp->op_spline_x2_q30;
+    tr->op_spline_y2_q30 = sp->op_spline_y2_q30;
+    tr->discrete_opacity_at_end = sp->discrete_opacity_at_end;
+    tr->active = !reduced_motion && (tr->delay_ms > 0u || tr->move_duration_ms > 0u || tr->opacity_duration_ms > 0u);
 }
 
 void im_transition_start(im_transition *tr, im_transition_kind kind, uint32_t now_ms,
@@ -171,7 +203,7 @@ void im_transition_start(im_transition *tr, im_transition_kind kind, uint32_t no
         if (tr) tr->active = false;
         return;
     }
-    im_transition_start_offset(tr, kind, sp->default_from_x, sp->default_from_y, 0, 0,
+    im_transition_start_offset(tr, kind, sp->default_from_x, sp->default_from_y, sp->default_to_x, sp->default_to_y,
                                now_ms, stagger_index, reduced_motion);
 }
 
@@ -211,27 +243,36 @@ im_transition_sample im_transition_sample_at(const im_transition *tr, uint32_t n
         return out;
     }
     uint32_t t = el - tr->delay_ms;
-    if (tr->move_duration_ms == 0u || t >= tr->move_duration_ms) {
+    bool need_move = (tr->from_x != tr->to_x || tr->from_y != tr->to_y || tr->from_scale != tr->to_scale);
+    if (!need_move || tr->move_duration_ms == 0u || t >= tr->move_duration_ms) {
         out.translate_x = tr->to_x;
         out.translate_y = tr->to_y;
         out.scale = tr->to_scale;
     } else {
-        out.translate_x = im_spline_lerp_fixed_ratio(tr->from_x, tr->to_x,
-            tr->spline_x1, tr->spline_y1, tr->spline_x2, tr->spline_y2, t, tr->move_duration_ms);
-        out.translate_y = im_spline_lerp_fixed_ratio(tr->from_y, tr->to_y,
-            tr->spline_x1, tr->spline_y1, tr->spline_x2, tr->spline_y2, t, tr->move_duration_ms);
-        out.scale = im_spline_lerp_fixed_ratio(tr->from_scale, tr->to_scale,
-            tr->spline_x1, tr->spline_y1, tr->spline_x2, tr->spline_y2, t, tr->move_duration_ms);
+        /* Solve the Q30 spline once per sample and reuse across X, Y, and scale. */
+        int64_t pq = im_spline_eval_q30_ratio(tr->spline_x1_q30, tr->spline_y1_q30,
+                                              tr->spline_x2_q30, tr->spline_y2_q30, t, tr->move_duration_ms);
+        out.translate_x = (tr->from_x == tr->to_x) ? tr->to_x : im_lerp_fixed_q30(tr->from_x, tr->to_x, pq);
+        out.translate_y = (tr->from_y == tr->to_y) ? tr->to_y : im_lerp_fixed_q30(tr->from_y, tr->to_y, pq);
+        out.scale = (tr->from_scale == tr->to_scale) ? tr->to_scale : im_lerp_fixed_q30(tr->from_scale, tr->to_scale, pq);
     }
-    if (tr->opacity_duration_ms == 0u || t >= tr->opacity_duration_ms) {
+    uint32_t total = total_duration_ms(tr);
+    if (tr->opacity_duration_ms == 0u) {
+        if (tr->discrete_opacity_at_end && el < total) {
+            out.opacity = tr->from_opacity;
+        } else {
+            out.opacity = tr->to_opacity;
+        }
+    } else if (t >= tr->opacity_duration_ms || tr->from_opacity == tr->to_opacity) {
         out.opacity = tr->to_opacity;
     } else if (tr->has_opacity_spline) {
-        out.opacity = im_spline_lerp_fixed_ratio(tr->from_opacity, tr->to_opacity,
-            tr->op_spline_x1, tr->op_spline_y1, tr->op_spline_x2, tr->op_spline_y2, t, tr->opacity_duration_ms);
+        int64_t opq = im_spline_eval_q30_ratio(tr->op_spline_x1_q30, tr->op_spline_y1_q30,
+                                               tr->op_spline_x2_q30, tr->op_spline_y2_q30, t, tr->opacity_duration_ms);
+        out.opacity = im_lerp_fixed_q30(tr->from_opacity, tr->to_opacity, opq);
     } else {
         out.opacity = im_lerp_fixed_ratio(tr->from_opacity, tr->to_opacity, t, tr->opacity_duration_ms);
     }
-    out.active = (el < total_duration_ms(tr));
+    out.active = (el < total);
     return out;
 }
 
@@ -247,6 +288,7 @@ static void retarget_internal(im_transition *tr, im_fixed new_to_x, im_fixed new
     tr->to_y = new_to_y;
     tr->to_scale = new_to_scale;
     tr->to_opacity = new_to_opacity;
+    tr->discrete_opacity_at_end = false;
     if (update_anchors) {
         tr->anchor_from_x = cur.translate_x;
         tr->anchor_from_y = cur.translate_y;
@@ -283,7 +325,6 @@ void im_transition_retarget(im_transition *tr, im_fixed new_to_x, im_fixed new_t
 
 void im_transition_reverse(im_transition *tr, uint32_t now_ms) {
     if (!tr) return;
-    /* Swap the endpoint pair (anchor_from <-> anchor_to) so repeated reversals alternate cleanly between true endpoints. */
     im_fixed tx = tr->anchor_from_x; tr->anchor_from_x = tr->anchor_to_x; tr->anchor_to_x = tx;
     im_fixed ty = tr->anchor_from_y; tr->anchor_from_y = tr->anchor_to_y; tr->anchor_to_y = ty;
     im_fixed ts = tr->anchor_from_scale; tr->anchor_from_scale = tr->anchor_to_scale; tr->anchor_to_scale = ts;
@@ -297,9 +338,8 @@ bool im_transition_set_reduced_motion(im_transition *tr, bool reduced_motion, ui
     tr->reduced_motion = reduced_motion;
     if (reduced_motion && was_active) {
         tr->active = false;
-        return true; /* caller should emit final settled repaint */
+        return true;
     }
-    /* Toggling reduced_motion back off never resurrects an already settled transition. */
     return false;
 }
 
@@ -313,7 +353,6 @@ bool im_transition_apply_to_node(im_transition *tr, im_node *node, uint32_t now_
             im_node_clear_transition_presentation(node);
             return false;
         }
-        /* Non-identity settled endpoint (e.g. reversed entrance or non-zero retarget): preserve exact final state. */
         im_transform ttr;
         if (!im_transform_composite(0, 0, s.scale, s.scale, 0, 0, 0, s.translate_x, s.translate_y, &ttr)) {
             im_node_clear_transition_presentation(node);
@@ -325,7 +364,6 @@ bool im_transition_apply_to_node(im_transition *tr, im_node *node, uint32_t now_
     }
     im_transform ttr;
     if (!im_transform_composite(0, 0, s.scale, s.scale, 0, 0, 0, s.translate_x, s.translate_y, &ttr)) {
-        /* Checked composition failed: do not leave half-applied presentation state. */
         tr->active = false;
         im_node_clear_transition_presentation(node);
         return false;
@@ -456,12 +494,14 @@ bool im_transition_on_navigate_ex(const im_node *owner, im_transition *incoming_
         }
         return true;
     }
-    /* Pinned ThemeTransitions.cpp:233: bare NavigationThemeTransition with no DefaultNavigationTransitionInfo uses Entrance. */
+    /* Pinned ThemeTransitions.cpp:233,3180: bare NavigationThemeTransition selects EntranceNavigationTransitionInfo. */
     if (incoming_tr) {
-        im_transition_start(incoming_tr, IM_TRANS_ENTRANCE, now_ms, 0u, reduced_motion);
+        im_transition_start(incoming_tr, is_back ? IM_TRANS_NAV_ENTRANCE_BACK_TO : IM_TRANS_NAV_ENTRANCE_TO,
+                            now_ms, 0u, reduced_motion);
     }
     if (outgoing_tr) {
-        outgoing_tr->active = false;
+        im_transition_start(outgoing_tr, is_back ? IM_TRANS_NAV_ENTRANCE_BACK_AWAY : IM_TRANS_NAV_ENTRANCE_AWAY,
+                            now_ms, 0u, reduced_motion);
     }
     return true;
 }
@@ -480,11 +520,11 @@ static void ghost_free_pixels(im_transition_ghost *g) {
         g->pixels = NULL;
         g->pix_w = 0u;
         g->pix_h = 0u;
+        g->has_snap_rect = false;
     }
 }
 
 static void ghost_dev_rect_from_bounds(im_rect bounds, im_fixed scale, int32_t out[4]) {
-    /* Outward floor/ceil conversion matching ui/dirty.c so fractional edges never omit a pixel. */
     int64_t sl = (int64_t)bounds.left * (int64_t)scale;
     int64_t st = (int64_t)bounds.top * (int64_t)scale;
     int64_t sr = (int64_t)bounds.right * (int64_t)scale;
@@ -497,7 +537,7 @@ static void ghost_dev_rect_from_bounds(im_rect bounds, im_fixed scale, int32_t o
 }
 
 bool im_transition_on_delete_snapshot(const im_node *owner, im_transition_ghosts *ghosts, const im_node *outgoing,
-                                      uint32_t tag_id, uint32_t fill_argb, const im_surface *source_surface,
+                                      uint64_t tag_id, uint32_t fill_argb, const im_surface *source_surface,
                                       im_fixed scale, im_allocator alloc, im_dirty_list *dl,
                                       uint32_t now_ms, bool reduced_motion) {
     if (!ghosts || !outgoing || !find_decl_any(owner, IM_ELEM_ADD_DELETE_THEME_TRANSITION)) return false;
@@ -516,9 +556,10 @@ bool im_transition_on_delete_snapshot(const im_node *owner, im_transition_ghosts
     }
     if (!slot) return false;
 
-    /* Snapshot pixels first so OOM never disturbs an existing slot or leaks memory. */
     uint32_t *cloned = NULL;
     uint32_t cw = 0u, ch = 0u;
+    bool has_snap = false;
+    int32_t sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0;
     if (source_surface && source_surface->pixels && alloc.alloc) {
         int32_t dr[4];
         ghost_dev_rect_from_bounds(outgoing->absolute_rect, scale, dr);
@@ -538,12 +579,13 @@ bool im_transition_on_delete_snapshot(const im_node *owner, im_transition_ghosts
                     uint32_t *dst_row = cloned + (size_t)ry * (size_t)cw;
                     for (uint32_t rx = 0; rx < cw; rx++) dst_row[rx] = src_row[rx];
                 }
+                has_snap = true;
+                sx0 = x0; sy0 = y0; sx1 = x1; sy1 = y1;
             }
         }
     }
 
     if (reusing_same_tag) {
-        /* Preserve prior dirty damage on tag reuse: flush to dl now if provided, else keep prev_dev_* for next step. */
         if (dl && slot->had_prev_dev_rect) {
             im_dirty_add(dl, (im_irect){ slot->prev_dev_left, slot->prev_dev_top, slot->prev_dev_right, slot->prev_dev_bottom });
             slot->had_prev_dev_rect = false;
@@ -554,13 +596,17 @@ bool im_transition_on_delete_snapshot(const im_node *owner, im_transition_ghosts
         slot->pixels = NULL;
         slot->pix_w = 0u;
         slot->pix_h = 0u;
+        slot->has_snap_rect = false;
     }
 
     slot->active = true;
     slot->tag_id = tag_id;
     slot->base_bounds = outgoing->absolute_rect;
+    slot->has_snap_rect = has_snap;
+    slot->snap_x0 = sx0; slot->snap_y0 = sy0; slot->snap_x1 = sx1; slot->snap_y1 = sy1;
     slot->fill_argb = fill_argb;
-    slot->authored_opacity = outgoing->opacity;
+    /* Cloned surface pixels already include outgoing->opacity; avoid double-multiplying authored opacity. */
+    slot->authored_opacity = cloned ? IM_ONE : outgoing->opacity;
     slot->pixels = cloned;
     slot->pix_w = cw;
     slot->pix_h = ch;
@@ -570,9 +616,17 @@ bool im_transition_on_delete_snapshot(const im_node *owner, im_transition_ghosts
 }
 
 bool im_transition_on_delete(const im_node *owner, im_transition_ghosts *ghosts, const im_node *outgoing,
-                             uint32_t tag_id, uint32_t fill_argb, uint32_t now_ms, bool reduced_motion) {
+                             uint64_t tag_id, uint32_t fill_argb, uint32_t now_ms, bool reduced_motion) {
     im_allocator no_alloc = { NULL, NULL, NULL, NULL };
     return im_transition_on_delete_snapshot(owner, ghosts, outgoing, tag_id, fill_argb, NULL, IM_ONE, no_alloc, NULL, now_ms, reduced_motion);
+}
+
+static void ghost_effective_dev_rect(const im_transition_ghost *g, im_fixed scale, int32_t out[4]) {
+    if (g->has_snap_rect) {
+        out[0] = g->snap_x0; out[1] = g->snap_y0; out[2] = g->snap_x1; out[3] = g->snap_y1;
+    } else {
+        ghost_dev_rect_from_bounds(g->base_bounds, scale, out);
+    }
 }
 
 bool im_transition_ghosts_step(im_transition_ghosts *ghosts, im_dirty_list *dl, im_fixed scale, uint32_t now_ms) {
@@ -593,7 +647,7 @@ bool im_transition_ghosts_step(im_transition_ghosts *ghosts, im_dirty_list *dl, 
             continue;
         }
         int32_t dr[4];
-        ghost_dev_rect_from_bounds(g->base_bounds, scale, dr);
+        ghost_effective_dev_rect(g, scale, dr);
         if (dl) im_dirty_add(dl, (im_irect){ dr[0], dr[1], dr[2], dr[3] });
         g->prev_dev_left = dr[0]; g->prev_dev_top = dr[1];
         g->prev_dev_right = dr[2]; g->prev_dev_bottom = dr[3];
@@ -630,7 +684,7 @@ void im_transition_ghosts_draw(const im_transition_ghosts *ghosts, im_surface *d
         if (op255 == 0u) continue;
 
         int32_t base_dr[4];
-        ghost_dev_rect_from_bounds(g->base_bounds, scale, base_dr);
+        ghost_effective_dev_rect(g, scale, base_dr);
         int32_t bw = base_dr[2] - base_dr[0];
         int32_t bh = base_dr[3] - base_dr[1];
         if (bw <= 0 || bh <= 0) continue;
@@ -676,13 +730,14 @@ void im_transition_ghosts_draw(const im_transition_ghosts *ghosts, im_surface *d
     }
 }
 
-bool im_transition_ghosts_cancel(im_transition_ghosts *ghosts, uint32_t tag_id, im_dirty_list *dl) {
+static bool ghosts_cancel_ex(im_transition_ghosts *ghosts, uint64_t tag_id, im_dirty_list *dl, im_tree *tree) {
     if (!ghosts) return false;
     for (int i = 0; i < IM_MAX_EXIT_GHOSTS; i++) {
         im_transition_ghost *g = &ghosts->items[i];
         if (!g->active || g->tag_id != tag_id) continue;
-        if (dl && g->had_prev_dev_rect) {
-            im_dirty_add(dl, (im_irect){ g->prev_dev_left, g->prev_dev_top, g->prev_dev_right, g->prev_dev_bottom });
+        if (g->had_prev_dev_rect) {
+            if (dl) im_dirty_add(dl, (im_irect){ g->prev_dev_left, g->prev_dev_top, g->prev_dev_right, g->prev_dev_bottom });
+            if (tree) im_tree_add_pending_dev_damage(tree, g->prev_dev_left, g->prev_dev_top, g->prev_dev_right, g->prev_dev_bottom);
         }
         ghost_free_pixels(g);
         g->active = false;
@@ -690,6 +745,10 @@ bool im_transition_ghosts_cancel(im_transition_ghosts *ghosts, uint32_t tag_id, 
         return true;
     }
     return false;
+}
+
+bool im_transition_ghosts_cancel(im_transition_ghosts *ghosts, uint64_t tag_id, im_dirty_list *dl) {
+    return ghosts_cancel_ex(ghosts, tag_id, dl, NULL);
 }
 
 void im_transition_ghosts_destroy(im_transition_ghosts *ghosts) {
@@ -719,26 +778,25 @@ static im_transition_entry *controller_slot_for(im_transition_controller *ctrl, 
     return NULL;
 }
 
-static void controller_unregister_subtree(im_transition_controller *ctrl, const im_node *node) {
+static void controller_unregister_subtree(im_transition_controller *ctrl, im_node *node, bool clear_presentation) {
     if (!ctrl || !node) return;
     for (int i = 0; i < IM_MAX_ACTIVE_TRANSITIONS; i++) {
         if (ctrl->entries[i].active && ctrl->entries[i].node == node) {
+            if (clear_presentation) {
+                im_transition_set_reduced_motion(&ctrl->entries[i].transition, true, ctrl->now_ms);
+                im_transition_apply_to_node(&ctrl->entries[i].transition, node, ctrl->now_ms);
+            }
             ctrl->entries[i].active = false;
             ctrl->entries[i].node = NULL;
         }
     }
     for (uint32_t c = 0; c < node->child_count; c++) {
-        controller_unregister_subtree(ctrl, node->children[c]);
+        controller_unregister_subtree(ctrl, node->children[c], clear_presentation);
     }
 }
 
 static void controller_mark_dirty(im_transition_controller *ctrl) {
     if (ctrl && ctrl->scheduler) im_frame_mark_dirty(ctrl->scheduler);
-}
-
-static uint32_t node_tag(const im_node *n) {
-    uintptr_t p = (uintptr_t)n;
-    return (uint32_t)(p ^ (p >> 32));
 }
 
 static const im_transition_decl *find_child_decl(const im_node *parent, im_element_kind kind) {
@@ -747,20 +805,48 @@ static const im_transition_decl *find_child_decl(const im_node *parent, im_eleme
     return d;
 }
 
+/* Reserve slot BEFORE applying frame 0 so the 33rd simultaneous transition snaps settled instead of freezing invisible. */
+static bool controller_start_on_node(im_transition_controller *ctrl, im_node *node, const im_transition *tr, uint32_t now_ms) {
+    if (!ctrl || !node || !tr || node->owner_tree != ctrl->tree) return false;
+    im_transition local = *tr;
+    if (im_transition_is_active(&local, now_ms)) {
+        im_transition_entry *slot = controller_slot_for(ctrl, node, true);
+        if (!slot) {
+            /* Pool exhausted: snap to settled endpoint so node is never left stuck at zero opacity. */
+            im_transition_set_reduced_motion(&local, true, now_ms);
+            im_transition_apply_to_node(&local, node, now_ms);
+            controller_mark_dirty(ctrl);
+            return false;
+        }
+        if (im_transition_apply_to_node(&local, node, now_ms)) {
+            slot->transition = local;
+        } else {
+            slot->active = false;
+            slot->node = NULL;
+        }
+    } else {
+        im_transition_apply_to_node(&local, node, now_ms);
+        im_transition_entry *existing = controller_slot_for(ctrl, node, false);
+        if (existing) { existing->active = false; existing->node = NULL; }
+    }
+    controller_mark_dirty(ctrl);
+    return true;
+}
+
 static void controller_on_tree_event(im_tree *tree, im_node *node, im_tree_obs_kind kind, IM_CONTEXT void *ctx) {
-    (void)tree;
     im_transition_controller *ctrl = (im_transition_controller *)ctx;
-    if (!ctrl || !node) return;
+    if (!ctrl || !node || tree != ctrl->tree) return;
 
     if (kind == IM_TREE_OBS_DESTROY) {
-        controller_unregister_subtree(ctrl, node);
+        controller_unregister_subtree(ctrl, node, false);
         return;
     }
-    if (kind == IM_TREE_OBS_PRE_DETACH) {
-        controller_unregister_subtree(ctrl, node);
-        const im_node *parent = node->parent;
+    if (kind == IM_TREE_OBS_DETACH) {
+        /* Settle/clear detached subtree presentations so no detached descendant freezes at zero opacity. */
+        controller_unregister_subtree(ctrl, node, true);
+        const im_node *parent = node->detached_from_parent;
         if (parent && find_child_decl(parent, IM_ELEM_ADD_DELETE_THEME_TRANSITION) && !ctrl->reduced_motion) {
-            if (im_transition_on_delete_snapshot(parent, &ctrl->ghosts, node, node_tag(node), 0xFF808080u,
+            if (im_transition_on_delete_snapshot(parent, &ctrl->ghosts, node, node->node_uid, 0xFF808080u,
                                                  ctrl->snapshot_canvas, ctrl->snapshot_scale, ctrl->alloc,
                                                  NULL, ctrl->now_ms, false)) {
                 controller_mark_dirty(ctrl);
@@ -768,18 +854,21 @@ static void controller_on_tree_event(im_tree *tree, im_node *node, im_tree_obs_k
         }
         return;
     }
-    if (kind == IM_TREE_OBS_INSERT) {
-        /* Internal template chrome children never trigger container item transitions. */
+    if (kind == IM_TREE_OBS_INSERT || kind == IM_TREE_OBS_REPLACE) {
         if (node->templated_parent != NULL) return;
-        /* Reinsertion cancels any active exit ghost for this node immediately. */
-        if (im_transition_ghosts_cancel(&ctrl->ghosts, node_tag(node), NULL)) {
+        /* Reinsertion cancels any active exit ghost for this node_uid and queues its cleanup rect into tree->pending_dev_damage. */
+        if (ghosts_cancel_ex(&ctrl->ghosts, node->node_uid, NULL, tree)) {
             controller_mark_dirty(ctrl);
         }
         const im_node *parent = node->parent;
         if (!parent) return;
+        im_transition tr;
+        if (kind == IM_TREE_OBS_REPLACE && im_transition_on_content_change(parent, &tr, ctrl->now_ms, ctrl->reduced_motion)) {
+            controller_start_on_node(ctrl, node, &tr, ctrl->now_ms);
+            return;
+        }
         const im_transition_decl *d_add = find_child_decl(parent, IM_ELEM_ADD_DELETE_THEME_TRANSITION);
         const im_transition_decl *d_ent = find_child_decl(parent, IM_ELEM_ENTRANCE_THEME_TRANSITION);
-        im_transition tr;
         bool started = false;
         if (d_ent) {
             const im_transition_spec *sp = &k_specs[IM_TRANS_ENTRANCE];
@@ -793,13 +882,11 @@ static void controller_on_tree_event(im_tree *tree, im_node *node, im_tree_obs_k
             im_transition_start(&tr, IM_TRANS_ADD, ctrl->now_ms, ctrl->batch_stagger_index, ctrl->reduced_motion);
             ctrl->batch_stagger_index++;
             started = true;
+        } else if (im_transition_on_enter_scoped(node, IM_TRANS_SCOPE_SELF, &tr, ctrl->now_ms, 0u, ctrl->reduced_motion)) {
+            started = true;
         }
         if (started) {
-            if (im_transition_apply_to_node(&tr, node, ctrl->now_ms)) {
-                im_transition_entry *slot = controller_slot_for(ctrl, node, true);
-                if (slot) slot->transition = tr;
-            }
-            controller_mark_dirty(ctrl);
+            controller_start_on_node(ctrl, node, &tr, ctrl->now_ms);
         }
     }
 }
@@ -816,6 +903,13 @@ bool im_transition_controller_init(im_transition_controller *ctrl, im_tree *tree
 
 void im_transition_controller_destroy(im_transition_controller *ctrl) {
     if (!ctrl) return;
+    /* Settle any active node transitions before disconnecting so surviving tree nodes never freeze mid-flight. */
+    for (int i = 0; i < IM_MAX_ACTIVE_TRANSITIONS; i++) {
+        if (ctrl->entries[i].active && ctrl->entries[i].node) {
+            im_transition_set_reduced_motion(&ctrl->entries[i].transition, true, ctrl->now_ms);
+            im_transition_apply_to_node(&ctrl->entries[i].transition, ctrl->entries[i].node, ctrl->now_ms);
+        }
+    }
     if (ctrl->tree) {
         im_tree_remove_observer(ctrl->tree, controller_on_tree_event, ctrl);
         ctrl->tree = NULL;
@@ -857,8 +951,9 @@ bool im_transition_controller_set_reduced_motion(im_transition_controller *ctrl,
         for (int i = 0; i < IM_MAX_EXIT_GHOSTS; i++) {
             im_transition_ghost *g = &ctrl->ghosts.items[i];
             if (!g->active) continue;
-            if (dl && g->had_prev_dev_rect) {
-                im_dirty_add(dl, (im_irect){ g->prev_dev_left, g->prev_dev_top, g->prev_dev_right, g->prev_dev_bottom });
+            if (g->had_prev_dev_rect) {
+                if (dl) im_dirty_add(dl, (im_irect){ g->prev_dev_left, g->prev_dev_top, g->prev_dev_right, g->prev_dev_bottom });
+                if (ctrl->tree) im_tree_add_pending_dev_damage(ctrl->tree, g->prev_dev_left, g->prev_dev_top, g->prev_dev_right, g->prev_dev_bottom);
             }
             ghost_free_pixels(g);
             g->active = false;
@@ -896,22 +991,8 @@ void im_transition_controller_draw_ghosts(const im_transition_controller *ctrl, 
     im_transition_ghosts_draw(&ctrl->ghosts, dst, scale, now_ms);
 }
 
-static bool controller_start_on_node(im_transition_controller *ctrl, im_node *node, const im_transition *tr, uint32_t now_ms) {
-    if (!ctrl || !node || !tr) return false;
-    im_transition local = *tr;
-    if (im_transition_apply_to_node(&local, node, now_ms)) {
-        im_transition_entry *slot = controller_slot_for(ctrl, node, true);
-        if (slot) slot->transition = local;
-    } else {
-        im_transition_entry *existing = controller_slot_for(ctrl, node, false);
-        if (existing) { existing->active = false; existing->node = NULL; }
-    }
-    controller_mark_dirty(ctrl);
-    return true;
-}
-
 bool im_transition_controller_enter_node(im_transition_controller *ctrl, im_node *node, uint32_t now_ms) {
-    if (!ctrl || !node) return false;
+    if (!ctrl || !node || node->owner_tree != ctrl->tree) return false;
     im_transition tr;
     if (!im_transition_on_enter_scoped(node, IM_TRANS_SCOPE_SELF, &tr, now_ms, 0u, ctrl->reduced_motion)) return false;
     return controller_start_on_node(ctrl, node, &tr, now_ms);
@@ -919,7 +1000,7 @@ bool im_transition_controller_enter_node(im_transition_controller *ctrl, im_node
 
 bool im_transition_controller_reposition(im_transition_controller *ctrl, const im_node *owner, im_node *child,
                                          im_rect old_rect, im_rect new_rect, uint32_t stagger_index, uint32_t now_ms) {
-    if (!ctrl || !owner || !child) return false;
+    if (!ctrl || !owner || !child || child->owner_tree != ctrl->tree) return false;
     im_transition tr;
     if (!im_transition_on_reposition(owner, &tr, old_rect, new_rect, now_ms, stagger_index, ctrl->reduced_motion)) return false;
     return controller_start_on_node(ctrl, child, &tr, now_ms);
@@ -927,7 +1008,7 @@ bool im_transition_controller_reposition(im_transition_controller *ctrl, const i
 
 bool im_transition_controller_reorder(im_transition_controller *ctrl, const im_node *owner, im_node *child,
                                       im_rect old_rect, im_rect new_rect, uint32_t now_ms) {
-    if (!ctrl || !owner || !child) return false;
+    if (!ctrl || !owner || !child || child->owner_tree != ctrl->tree) return false;
     im_transition tr;
     if (!im_transition_on_reorder(owner, &tr, old_rect, new_rect, now_ms, ctrl->reduced_motion)) return false;
     return controller_start_on_node(ctrl, child, &tr, now_ms);
@@ -935,7 +1016,7 @@ bool im_transition_controller_reorder(im_transition_controller *ctrl, const im_n
 
 bool im_transition_controller_popup(im_transition_controller *ctrl, const im_node *owner, im_node *popup_node,
                                     bool opening, uint32_t now_ms) {
-    if (!ctrl || !owner || !popup_node) return false;
+    if (!ctrl || !owner || !popup_node || popup_node->owner_tree != ctrl->tree) return false;
     im_transition tr;
     bool ok = opening ? im_transition_on_popup_open(owner, &tr, now_ms, ctrl->reduced_motion)
                       : im_transition_on_popup_close(owner, &tr, now_ms, ctrl->reduced_motion);
@@ -945,7 +1026,7 @@ bool im_transition_controller_popup(im_transition_controller *ctrl, const im_nod
 
 bool im_transition_controller_content_replace(im_transition_controller *ctrl, const im_node *owner,
                                               im_node *target_node, uint32_t now_ms) {
-    if (!ctrl || !owner || !target_node) return false;
+    if (!ctrl || !owner || !target_node || target_node->owner_tree != ctrl->tree) return false;
     im_transition tr;
     if (!im_transition_on_content_change(owner, &tr, now_ms, ctrl->reduced_motion)) return false;
     return controller_start_on_node(ctrl, target_node, &tr, now_ms);
@@ -953,7 +1034,8 @@ bool im_transition_controller_content_replace(im_transition_controller *ctrl, co
 
 bool im_transition_controller_navigate(im_transition_controller *ctrl, const im_node *owner,
                                        im_node *incoming_node, im_node *outgoing_node, bool is_back, uint32_t now_ms) {
-    if (!ctrl || !owner || !incoming_node) return false;
+    if (!ctrl || !owner || !incoming_node || incoming_node->owner_tree != ctrl->tree) return false;
+    if (outgoing_node && outgoing_node->owner_tree != ctrl->tree) return false;
     im_transition in_tr, out_tr;
     zero_mem(&in_tr, sizeof(in_tr));
     zero_mem(&out_tr, sizeof(out_tr));
@@ -963,11 +1045,11 @@ bool im_transition_controller_navigate(im_transition_controller *ctrl, const im_
         controller_mark_dirty(ctrl);
         return false;
     }
-    controller_start_on_node(ctrl, incoming_node, &in_tr, now_ms);
+    bool ok = controller_start_on_node(ctrl, incoming_node, &in_tr, now_ms);
     if (outgoing_node && out_tr.active) {
         controller_start_on_node(ctrl, outgoing_node, &out_tr, now_ms);
     }
-    return true;
+    return ok;
 }
 
 uint32_t im_transition_controller_active_count(const im_transition_controller *ctrl) {

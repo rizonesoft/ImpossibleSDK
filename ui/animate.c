@@ -7,23 +7,18 @@ uint32_t im_anim_elapsed_ms(uint32_t start_ms, uint32_t now_ms) {
     return delta;
 }
 
-static im_fixed clamp_unit(im_fixed v) {
-    if (v < 0) return 0;
-    if (v > IM_ONE) return IM_ONE;
-    return v;
-}
-
-/* Solve B_x(u) = num / den in Q30 [0, 2^30] and return B_y(u) in Q30 without rounding to 16.16 first. */
-static int64_t spline_eval_q30(im_fixed x1, im_fixed y1, im_fixed x2, im_fixed y2, uint32_t num, uint32_t den) {
+/* Solve B_x(u) = num / den in Q30 [0, 2^30] with Q30 control points and return B_y(u) in Q30. */
+int64_t im_spline_eval_q30_ratio(int64_t x1_q30, int64_t y1_q30, int64_t x2_q30, int64_t y2_q30,
+                                 uint32_t num, uint32_t den) {
     const int64_t q30 = 1LL << 30;
     if (den == 0u || num >= den) return q30;
     if (num == 0u) return 0;
 
-    im_fixed cx1 = clamp_unit(x1);
-    im_fixed cx2 = clamp_unit(x2);
+    int64_t cx1 = x1_q30 < 0 ? 0 : (x1_q30 > q30 ? q30 : x1_q30);
+    int64_t cx2 = x2_q30 < 0 ? 0 : (x2_q30 > q30 ? q30 : x2_q30);
 
     /* Fast path for exact linear identity spline. */
-    if (cx1 == y1 && cx2 == y2) {
+    if (cx1 == y1_q30 && cx2 == y2_q30) {
         return (int64_t)((((uint64_t)num << 30) + ((uint64_t)den >> 1)) / (uint64_t)den);
     }
 
@@ -40,8 +35,8 @@ static int64_t spline_eval_q30(im_fixed x1, im_fixed y1, im_fixed x2, im_fixed y
         uint64_t om2 = (om * om) >> 30;
         uint64_t c1 = 3ULL * ((om2 * u) >> 30);
         uint64_t c2 = 3ULL * ((om * u2) >> 30);
-        uint64_t bx = ((c1 * (uint64_t)cx1 + 32768ULL) >> 16)
-                    + ((c2 * (uint64_t)cx2 + 32768ULL) >> 16)
+        uint64_t bx = ((c1 * (uint64_t)cx1 + (1ULL << 29)) >> 30)
+                    + ((c2 * (uint64_t)cx2 + (1ULL << 29)) >> 30)
                     + u3;
         if (bx < target) {
             lo = u;
@@ -55,16 +50,20 @@ static int64_t spline_eval_q30(im_fixed x1, im_fixed y1, im_fixed x2, im_fixed y
     uint64_t u2 = (u * u) >> 30;
     uint64_t u3 = (u2 * u) >> 30;
     uint64_t om2 = (om * om) >> 30;
-    int64_t c1 = (int64_t)(3ULL * ((om2 * u) >> 30));
-    int64_t c2 = (int64_t)(3ULL * ((om * u2) >> 30));
-    int64_t t1 = c1 * (int64_t)y1;
-    int64_t t2 = c2 * (int64_t)y2;
-    return (t1 >= 0 ? (t1 + 32768) / 65536 : (t1 - 32768) / 65536)
-         + (t2 >= 0 ? (t2 + 32768) / 65536 : (t2 - 32768) / 65536)
-         + (int64_t)u3;
+    uint64_t c1 = 3ULL * ((om2 * u) >> 30);
+    uint64_t c2 = 3ULL * ((om * u2) >> 30);
+    int64_t p1 = (y1_q30 >= 0) ? (int64_t)((c1 * (uint64_t)y1_q30 + (1ULL << 29)) >> 30)
+                               : -(int64_t)((c1 * (uint64_t)(-y1_q30) + (1ULL << 29)) >> 30);
+    int64_t p2 = (y2_q30 >= 0) ? (int64_t)((c2 * (uint64_t)y2_q30 + (1ULL << 29)) >> 30)
+                               : -(int64_t)((c2 * (uint64_t)(-y2_q30) + (1ULL << 29)) >> 30);
+    return p1 + p2 + (int64_t)u3;
 }
 
-static im_fixed lerp_fixed_q30(im_fixed from, im_fixed to, int64_t progress_q30) {
+static int64_t spline_eval_q30(im_fixed x1, im_fixed y1, im_fixed x2, im_fixed y2, uint32_t num, uint32_t den) {
+    return im_spline_eval_q30_ratio((int64_t)x1 << 14, (int64_t)y1 << 14, (int64_t)x2 << 14, (int64_t)y2 << 14, num, den);
+}
+
+im_fixed im_lerp_fixed_q30(im_fixed from, im_fixed to, int64_t progress_q30) {
     const int64_t q30 = 1LL << 30;
     if (progress_q30 <= 0) return from;
     if (progress_q30 >= q30) return to;
@@ -78,6 +77,10 @@ static im_fixed lerp_fixed_q30(im_fixed from, im_fixed to, int64_t progress_q30)
     uint64_t total_shifted = (hi_part >> 14) + ((((hi_part & 0x3FFFULL) << 16) + lo_part + (1ULL << 29)) >> 30);
     int64_t step = neg ? -(int64_t)total_shifted : (int64_t)total_shifted;
     return (im_fixed)((int64_t)from + step);
+}
+
+static im_fixed lerp_fixed_q30(im_fixed from, im_fixed to, int64_t progress_q30) {
+    return im_lerp_fixed_q30(from, to, progress_q30);
 }
 
 im_fixed im_spline_eval_ratio(im_fixed x1, im_fixed y1, im_fixed x2, im_fixed y2, uint32_t num, uint32_t den) {

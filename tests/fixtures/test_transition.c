@@ -144,19 +144,51 @@ static void probe_cancel(IM_CONTEXT void *ctx) {
 
 /* Fixed reference-defined sample timestamps (independent of the runner's own duration fields!). */
 static const uint32_t k_ref_times[IM_TRANS_KIND_COUNT][10] = {
-    [IM_TRANS_ENTRANCE]      = { 0, 20, 40, 80, 120, 167, 220, 280, 330, 367 },
-    [IM_TRANS_POPUP_OPEN]    = { 0, 15, 30, 45, 60, 83, 105, 130, 150, 167 },
-    [IM_TRANS_POPUP_CLOSE]   = { 0, 9, 18, 27, 36, 45, 55, 65, 75, 83 },
-    [IM_TRANS_ADD]           = { 0, 18, 36, 54, 72, 90, 110, 130, 150, 167 },
-    [IM_TRANS_DELETE]        = { 0, 18, 36, 54, 72, 90, 110, 130, 150, 167 },
-    [IM_TRANS_REPOSITION]    = { 0, 40, 80, 120, 160, 200, 240, 280, 320, 367 },
-    [IM_TRANS_REORDER]       = { 0, 22, 44, 66, 88, 110, 132, 155, 178, 200 },
-    [IM_TRANS_CONTENT]       = { 0, 20, 40, 80, 120, 167, 220, 280, 330, 367 },
-    [IM_TRANS_DRILL_IN]      = { 0, 40, 80, 167, 250, 333, 450, 580, 700, 783 },
-    [IM_TRANS_DRILL_OUT]     = { 0, 33, 66, 100, 133, 167, 200, 240, 290, 333 },
-    [IM_TRANS_DRILL_IN_AWAY] = { 0, 10, 20, 30, 40, 50, 60, 75, 90, 100 },
-    [IM_TRANS_DRILL_OUT_AWAY]= { 0, 10, 20, 30, 40, 50, 60, 75, 90, 100 },
+    [IM_TRANS_ENTRANCE]               = { 0, 20, 40, 80, 120, 167, 220, 280, 330, 367 },
+    [IM_TRANS_POPUP_OPEN]             = { 0, 15, 30, 45, 60, 83, 105, 130, 150, 167 },
+    [IM_TRANS_POPUP_CLOSE]            = { 0, 9, 18, 27, 36, 45, 55, 65, 75, 83 },
+    [IM_TRANS_ADD]                    = { 0, 18, 36, 54, 72, 90, 110, 130, 150, 167 },
+    [IM_TRANS_DELETE]                 = { 0, 18, 36, 54, 72, 90, 110, 130, 150, 167 },
+    [IM_TRANS_REPOSITION]             = { 0, 40, 80, 120, 160, 200, 240, 280, 320, 367 },
+    [IM_TRANS_REORDER]                = { 0, 22, 44, 66, 88, 110, 132, 155, 178, 200 },
+    [IM_TRANS_CONTENT]                = { 0, 20, 40, 80, 120, 167, 220, 280, 330, 367 },
+    [IM_TRANS_DRILL_IN]               = { 0, 40, 80, 167, 250, 333, 450, 580, 700, 783 },
+    [IM_TRANS_DRILL_OUT]              = { 0, 33, 66, 100, 133, 167, 200, 240, 290, 333 },
+    [IM_TRANS_DRILL_IN_AWAY]          = { 0, 10, 20, 30, 40, 50, 60, 75, 90, 100 },
+    [IM_TRANS_DRILL_OUT_AWAY]         = { 0, 10, 20, 30, 40, 50, 60, 75, 90, 100 },
+    [IM_TRANS_NAV_ENTRANCE_TO]        = { 0, 75, 150, 180, 210, 250, 300, 350, 400, 450 },
+    [IM_TRANS_NAV_ENTRANCE_AWAY]      = { 0, 15, 30, 45, 60, 75, 95, 115, 135, 150 },
+    [IM_TRANS_NAV_ENTRANCE_BACK_TO]   = { 0, 75, 150, 180, 210, 250, 300, 350, 400, 450 },
+    [IM_TRANS_NAV_ENTRANCE_BACK_AWAY] = { 0, 15, 30, 45, 60, 75, 95, 115, 135, 150 },
 };
+
+typedef struct destructive_obs_ctx {
+    im_tree *tree;
+    im_node *target_to_destroy;
+    int detach_calls;
+    int replace_calls;
+} destructive_obs_ctx;
+
+static void destructive_obs_cb(
+    im_tree *tree,
+    im_node *node,
+    im_tree_obs_kind ev,
+    IM_CONTEXT void *vctx)
+{
+    destructive_obs_ctx *c = (destructive_obs_ctx *)vctx;
+    (void)tree;
+    (void)node;
+    if (ev == IM_TREE_OBS_DETACH) {
+        c->detach_calls++;
+        if (c->target_to_destroy) {
+            im_node *kill = c->target_to_destroy;
+            c->target_to_destroy = NULL;
+            im_tree_destroy_subtree(c->tree, kill);
+        }
+    } else if (ev == IM_TREE_OBS_REPLACE) {
+        c->replace_calls++;
+    }
+}
 
 int im_main(void) {
     heap_ctx hctx = { GetProcessHeap(), 0u, false };
@@ -385,8 +417,13 @@ int im_main(void) {
         im_node_set_transition_decls(host, &d_bare, 1u);
         im_transition in_tr, out_tr;
         CHECK(im_transition_on_navigate_ex(host, &in_tr, &out_tr, page, false, 0u, false) &&
-              in_tr.kind == IM_TRANS_ENTRANCE && !out_tr.active,
-              "Bare NavigationThemeTransition dispatches Entrance per ThemeTransitions.cpp:233");
+              in_tr.kind == IM_TRANS_NAV_ENTRANCE_TO && out_tr.kind == IM_TRANS_NAV_ENTRANCE_AWAY &&
+              in_tr.active && out_tr.active,
+              "Bare NavigationThemeTransition forward dispatches EntranceNavigationTransitionInfo To+Away");
+        CHECK(im_transition_on_navigate_ex(host, &in_tr, &out_tr, page, true, 0u, false) &&
+              in_tr.kind == IM_TRANS_NAV_ENTRANCE_BACK_TO && out_tr.kind == IM_TRANS_NAV_ENTRANCE_BACK_AWAY &&
+              in_tr.active && out_tr.active,
+              "Bare NavigationThemeTransition back dispatches EntranceNavigationTransitionInfo BackTo+BackAway");
 
         im_transition_decl d_drill = { IM_ELEM_NAVIGATION_THEME_TRANSITION, 0, 0, false, false, false, IM_ELEM_DRILL_IN_NAV_INFO, IM_TRANS_SCOPE_SELF };
         im_node_set_transition_decls(host, &d_drill, 1u);
@@ -498,16 +535,27 @@ int im_main(void) {
         uint32_t mid_r = (mid_px >> 16) & 0xFFu;
         CHECK(mid_r > 0x10u && mid_r < 0x80u, "Mid-flight painted pixel reflects composed authored(0.5) * transition opacity");
 
+        /* Dirty-only repaint vs full render at settlement (R1 #12)! */
+        CHECK(!im_transition_apply_to_node(&tr, pnode, 500u), "Path transition settles inactive at 500ms");
+        im_dirty_init(&dl, W, H);
+        im_dirty_collect_tree(&dl, &t, root, IM_ONE);
+        clear_surface(&s_full, 0x00101010u);
+        im_states_draw_path_node(&sm, pnode, &s_full, alloc, k_sq, 0u);
+        copy_dirty_rects(&s_dirty, &s_full, &dl);
+        CHECK(surfaces_equal(&s_full, &s_dirty), "Settlement dirty-only repaint equals full render");
+
         /* Snapshot outgoing visual from s_full, immediately destroy pnode, paint ghost, verify pixels + cleanup! */
         im_transition_decl d_ad = { IM_ELEM_ADD_DELETE_THEME_TRANSITION, 0, 0, false, false, false, 0, IM_TRANS_SCOPE_CHILDREN };
         im_node_add_transition_decl(root, &d_ad);
         /* Set pnode bounds to the rendered region [20..50, 10..40] for ghost snapshot test. */
         pnode->absolute_rect = (im_rect){ FX(20), FX(10), FX(50), FX(40) };
-        pnode->opacity = IM_ONE;
+        pnode->opacity = IM_ONE / 2; /* Non-unit authored opacity must NOT be applied twice on cloned snapshot (R1 #5). */
         im_transition_ghosts ghosts;
         for (size_t gi = 0; gi < sizeof(ghosts); gi++) ((uint8_t *)&ghosts)[gi] = 0u;
         CHECK(im_transition_on_delete_snapshot(root, &ghosts, pnode, 77u, 0xFF00FF00u, &s_full, IM_ONE, alloc, NULL, 0u, false),
               "Snapshot exit ghost clones BGRA pixels from rendered surface");
+        CHECK(ghosts.items[0].authored_opacity == IM_ONE,
+              "Cloned snapshot ghost sets authored_opacity=IM_ONE to avoid double opacity");
         im_tree_destroy_subtree(&t, pnode); /* Immediate destruction! */
 
         clear_surface(&s_full, 0x00101010u);
@@ -526,8 +574,32 @@ int im_main(void) {
         }
         CHECK(saw_ghost_px, "Destroyed outgoing visual renders recognizable faded/scaled snapshot pixels");
 
-        /* Tag reuse preserves previous damage! Move same tag 77 to [70..90, 50..70] and flush old [20..50, 10..40]. */
+        /* Dirty-only repaint vs full render at final ghost cleanup (R1 #12)! */
+        im_dirty_init(&dl, W, H);
+        CHECK(!im_transition_ghosts_step(&ghosts, &dl, IM_ONE, 500u) && dl.count > 0u,
+              "Exit ghost finishes at 500ms and emits final cleanup dirty rect");
+        clear_surface(&s_full, 0x00101010u);
+        im_transition_ghosts_draw(&ghosts, &s_full, IM_ONE, 500u);
+        copy_dirty_rects(&s_dirty, &s_full, &dl);
+        CHECK(surfaces_equal(&s_full, &s_dirty), "Final ghost cleanup dirty-only repaint equals full render");
+
+        /* Offscreen-clipped snapshot stores exact snap rect and does not stretch across base_bounds (R1 #5). */
+        im_node *off = im_tree_create_node(&t, IM_ELEM_BORDER, "OffClip");
+        off->absolute_rect = (im_rect){ FX(-10), FX(10), FX(20), FX(30) };
+        CHECK(im_transition_on_delete_snapshot(root, &ghosts, off, 77u, 0xFF00FF00u, &s_full, IM_ONE, alloc, NULL, 0u, false),
+              "Partially offscreen snapshot succeeds");
+        CHECK(ghosts.items[0].has_snap_rect && ghosts.items[0].snap_x0 == 0 && ghosts.items[0].snap_x1 == 20,
+              "Partially offscreen snapshot records clipped device rect without stretching");
+        im_tree_destroy_subtree(&t, off);
+        im_transition_ghosts_destroy(&ghosts);
+
+        /* Tag reuse preserves previous damage! Re-seed slot 77 at [20..50, 10..40], then move to [70..90, 50..70]. */
         im_node *dummy = im_tree_create_node(&t, IM_ELEM_BORDER, "Dummy");
+        dummy->absolute_rect = (im_rect){ FX(20), FX(10), FX(50), FX(40) };
+        CHECK(im_transition_on_delete_snapshot(root, &ghosts, dummy, 77u, 0xFF00FF00u, NULL, IM_ONE, alloc, NULL, 0u, false),
+              "Seed slot 77 for tag reuse test");
+        im_dirty_init(&dl, W, H);
+        CHECK(im_transition_ghosts_step(&ghosts, &dl, IM_ONE, 40u), "Step slot 77 so prev_dev_* is populated");
         dummy->absolute_rect = (im_rect){ FX(70), FX(50), FX(90), FX(70) };
         im_dirty_init(&dl, W, H);
         CHECK(im_transition_on_delete_snapshot(root, &ghosts, dummy, 77u, 0xFF0000FFu, NULL, IM_ONE, alloc, &dl, 50u, false),
@@ -560,6 +632,115 @@ int im_main(void) {
         im_tree_destroy(&t);
         alloc.free(alloc.ctx, pix_full, (size_t)W * (size_t)H * sizeof(uint32_t));
         alloc.free(alloc.ctx, pix_dirty, (size_t)W * (size_t)H * sizeof(uint32_t));
+    }
+
+    /* 8. R1 regressions (#1 pool overflow visibility, #2 self-Transitions & Content replace, #3 destructive detach,
+          #4 detach/destroy settlement, #6 monotonic node_uid & pending_dev_damage, #7 cross-tree refusal). */
+    {
+        im_tree t; im_tree_init(&t, alloc);
+        im_tree other; im_tree_init(&other, alloc);
+        im_frame_scheduler sched; im_frame_init(&sched, 16u);
+        im_transition_controller ctrl;
+        CHECK(im_transition_controller_init(&ctrl, &t, &sched, alloc), "R1 controller init");
+
+        /* #7: cross-tree node refused by explicit controller calls. */
+        im_node *foreign = im_tree_create_node(&other, IM_ELEM_BORDER, "Foreign");
+        im_transition_decl d_self = { IM_ELEM_ENTRANCE_THEME_TRANSITION, FX(40), 0, true, false, false, 0, IM_TRANS_SCOPE_SELF };
+        im_node_add_transition_decl(foreign, &d_self);
+        CHECK(!im_transition_controller_enter_node(&ctrl, foreign, 0u) && !foreign->has_transition_transform,
+              "R1 #7: cross-tree node refused on enter_node");
+
+        /* #1: 33rd simultaneous entrance under controller stays visible (snapped to settled endpoint, never opacity 0). */
+        im_node *list_parent = im_tree_create_node(&t, IM_ELEM_STACK_PANEL, "BigList");
+        im_transition_decl d_ent_ch = { IM_ELEM_ENTRANCE_THEME_TRANSITION, 0, FX(28), false, true, false, 0, IM_TRANS_SCOPE_CHILDREN };
+        im_node_add_transition_decl(list_parent, &d_ent_ch);
+        t.root = list_parent;
+        im_transition_controller_set_context(&ctrl, 10u, NULL, IM_ONE);
+        im_node *extra = NULL;
+        for (int i = 0; i < 33; i++) {
+            im_node *ch = im_tree_create_node(&t, IM_ELEM_BORDER, "Item");
+            CHECK(im_tree_append_child(&t, list_parent, ch), "Append item to 33-item list");
+            if (i == 32) extra = ch;
+        }
+        CHECK(im_transition_controller_active_count(&ctrl) == IM_MAX_ACTIVE_TRANSITIONS,
+              "R1 #1: controller caps active runners at 32");
+        CHECK(extra != NULL && extra->transition_opacity == IM_ONE && !extra->has_transition_transform,
+              "R1 #1: 33rd simultaneous entrance snaps to visible settled endpoint instead of freezing invisible");
+
+        /* #4: detaching an animating child settles its presentation so it never stays frozen at opacity 0. */
+        im_node *first = list_parent->children[0];
+        CHECK(first->transition_opacity == 0, "First item starts at opacity 0 before detach");
+        CHECK(im_tree_remove_child(&t, list_parent, first), "Remove animating first item");
+        CHECK(first->transition_opacity == IM_ONE && !first->has_transition_transform,
+              "R1 #4: detaching animating node settles its transition presentation");
+        im_tree_destroy_subtree(&t, first);
+
+        /* #2: child with SELF-scoped Entrance on plain parent + im_tree_replace_child triggering ContentThemeTransition. */
+        im_node *plain = im_tree_create_node(&t, IM_ELEM_GRID, "PlainHost");
+        im_transition_decl d_cnt = { IM_ELEM_CONTENT_THEME_TRANSITION, FX(24), 0, true, false, false, 0, IM_TRANS_SCOPE_SELF };
+        im_node_add_transition_decl(plain, &d_cnt);
+        im_tree_append_child(&t, list_parent, plain);
+        /* Settle the 31 remaining runners so slots are free. */
+        im_dirty_list dl; im_dirty_init(&dl, 200, 200);
+        im_transition_controller_step(&ctrl, &dl, IM_ONE, 2000u);
+        im_transition_controller_set_context(&ctrl, 2100u, NULL, IM_ONE);
+
+        im_node *self_ch = im_tree_create_node(&t, IM_ELEM_BORDER, "SelfEnt");
+        im_node_add_transition_decl(self_ch, &d_self);
+        CHECK(im_tree_append_child(&t, plain, self_ch) && self_ch->has_transition_transform &&
+              self_ch->transition_transform.dx == im_fixed_to_q30(FX(40)),
+              "R1 #2: append_child triggers child's own SELF-scoped EntranceThemeTransition");
+
+        im_node *rep_ch = im_tree_create_node(&t, IM_ELEM_BORDER, "ContentNew");
+        CHECK(im_tree_replace_child(&t, plain, 0u, rep_ch) == self_ch && rep_ch->has_transition_transform &&
+              rep_ch->transition_transform.dx == im_fixed_to_q30(FX(24)),
+              "R1 #2: im_tree_replace_child triggers host ContentThemeTransition on replacement");
+        im_tree_destroy_subtree(&t, self_ch);
+
+        /* #6: monotonic node_uid across create/destroy + pending_dev_damage queued when ghost cancelled with dl==NULL. */
+        im_node *del_host = im_tree_create_node(&t, IM_ELEM_STACK_PANEL, "DelHost");
+        im_transition_decl d_ad2 = { IM_ELEM_ADD_DELETE_THEME_TRANSITION, 0, 0, false, false, false, 0, IM_TRANS_SCOPE_CHILDREN };
+        im_node_add_transition_decl(del_host, &d_ad2);
+        im_tree_append_child(&t, list_parent, del_host);
+        im_node *reins = im_tree_create_node(&t, IM_ELEM_BORDER, "Reins");
+        reins->absolute_rect = (im_rect){ FX(10), FX(10), FX(40), FX(30) };
+        uint64_t uid1 = reins->node_uid;
+        im_node *uid_probe = im_tree_create_node(&t, IM_ELEM_BORDER, "UidProbe");
+        CHECK(uid_probe->node_uid > uid1, "R1 #6: node_uid is strictly monotonic");
+        im_tree_destroy_subtree(&t, uid_probe);
+
+        im_tree_append_child(&t, del_host, reins);
+        im_tree_remove_child(&t, del_host, reins); /* creates exit ghost keyed by reins->node_uid */
+        im_dirty_init(&dl, 200, 200);
+        CHECK(im_transition_controller_step(&ctrl, &dl, IM_ONE, 2120u), "Ghost active after remove");
+        uint32_t pend_before = t.pending_dev_damage_count;
+        CHECK(im_tree_append_child(&t, del_host, reins), "Reinsert same node cancels ghost and queues pending_dev_damage");
+        CHECK(t.pending_dev_damage_count > pend_before,
+              "R1 #6: ghost cancellation on reinsertion with dl==NULL queues cleanup damage into tree->pending_dev_damage");
+
+        /* #4: controller destroy settles remaining active runners cleanly. */
+        CHECK(im_transition_controller_active_count(&ctrl) > 0u, "Active runner exists before controller destroy");
+        im_transition_controller_destroy(&ctrl);
+        CHECK(!rep_ch->has_transition_transform && rep_ch->transition_opacity == IM_ONE,
+              "R1 #4: im_transition_controller_destroy settles active presentation");
+
+        /* #3: destructive IM_TREE_OBS_DETACH destroying replacement during im_tree_replace_child is safe. */
+        im_node *obs_parent = im_tree_create_node(&t, IM_ELEM_STACK_PANEL, "ObsParent");
+        im_node *obs_old = im_tree_create_node(&t, IM_ELEM_BORDER, "ObsOld");
+        im_node *obs_new = im_tree_create_node(&t, IM_ELEM_BORDER, "ObsNew");
+        im_tree_append_child(&t, list_parent, obs_parent);
+        im_tree_append_child(&t, obs_parent, obs_old);
+        destructive_obs_ctx dctx = { &t, obs_new, 0, 0 };
+        im_tree_add_observer(&t, destructive_obs_cb, &dctx);
+        CHECK(im_tree_replace_child(&t, obs_parent, 0u, obs_new) == obs_old, "Replace succeeds when detach destroys replacement");
+        CHECK(dctx.detach_calls == 1 && dctx.replace_calls == 0 && obs_parent->child_count == 0u,
+              "R1 #3: destructive detach skips IM_TREE_OBS_REPLACE on destroyed replacement without UAF");
+        im_tree_remove_observer(&t, destructive_obs_cb, &dctx);
+        im_tree_destroy_subtree(&t, obs_old);
+
+        im_tree_destroy_subtree(&other, foreign);
+        im_tree_destroy(&other);
+        im_tree_destroy(&t);
     }
 
     CHECK(hctx.used == 0u, "all theme transition tests freed 100% of allocated memory");

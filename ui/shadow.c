@@ -401,7 +401,8 @@ bool im_shadow_draw(im_surface *surface, im_shadow_cache *cache, im_rect caster_
     /* The shadow reaches one pixel under the element, which covers it, so the hole is the element inset by one. */
     im_rect hole = {caster_bounds.left + IM_ONE, caster_bounds.top + IM_ONE,
                     caster_bounds.right - IM_ONE, caster_bounds.bottom - IM_ONE};
-    im_radii hole_r = caster_radii;
+    /* WinUI HWCompNodeWinRT.cpp:1417,1750 uses the maximum corner radius uniformly for both source and cutout. */
+    im_radii hole_r = cr4;
     for (int32_t py = vy0; py < vy1; py++) {
         for (int32_t px = vx0; px < vx1; px++) {
             int64_t lx_q16, ly_q16;

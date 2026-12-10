@@ -2045,29 +2045,35 @@ public partial class App : Application
 
         var tracks = new Dictionary<string, List<Dictionary<string, object>>>();
 
-        async Task<List<Dictionary<string, object>>> SampleTrackAsync(
-            int moveMs, int opMs, double fx, double fy, double fs, double ts, double fo, double to,
-            Windows.Foundation.Point opP1, Windows.Foundation.Point opP2, bool opSpline, int[] times)
+        Task<List<Dictionary<string, object>>> SampleTrackAsync(
+            int delayMs, int moveMs, int opMs, double fx, double fy, double ty, double fs, double ts, double fo, double to,
+            Windows.Foundation.Point moveP1, Windows.Foundation.Point moveP2,
+            Windows.Foundation.Point opP1, Windows.Foundation.Point opP2,
+            bool opSpline, bool discreteOpAtEnd, int[] times)
         {
             var probe = new Border
             {
                 Width = 40,
                 Height = 20,
                 Background = new SolidColorBrush(Colors.CornflowerBlue),
-                RenderTransform = new CompositeTransform(),
+                RenderTransform = new CompositeTransform { TranslateX = fx, TranslateY = fy, ScaleX = fs },
                 Opacity = fo,
             };
             host.Children.Add(probe);
-            await Task.Delay(16);
+            probe.UpdateLayout();
 
             var sb = new Storyboard();
-            void AddSpline(string prop, double fromV, double toV, int durMs, Windows.Foundation.Point p1, Windows.Foundation.Point p2)
+            void AddSpline(string prop, double fromV, double toV, int startMs, int durMs, Windows.Foundation.Point p1, Windows.Foundation.Point p2)
             {
                 var anim = new DoubleAnimationUsingKeyFrames { EnableDependentAnimation = true };
                 anim.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), Value = fromV });
+                if (startMs > 0)
+                {
+                    anim.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(startMs)), Value = fromV });
+                }
                 anim.KeyFrames.Add(new SplineDoubleKeyFrame
                 {
-                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durMs)),
+                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(startMs + durMs)),
                     Value = toV,
                     KeySpline = new KeySpline { ControlPoint1 = p1, ControlPoint2 = p2 },
                 });
@@ -2075,19 +2081,26 @@ public partial class App : Application
                 Storyboard.SetTargetProperty(anim, prop);
                 sb.Children.Add(anim);
             }
-            var pvl1 = new Windows.Foundation.Point(0.1, 0.9);
-            var pvl2 = new Windows.Foundation.Point(0.2, 1.0);
             if (moveMs > 0)
             {
-                AddSpline("(UIElement.RenderTransform).(CompositeTransform.TranslateX)", fx, 0.0, moveMs, pvl1, pvl2);
-                AddSpline("(UIElement.RenderTransform).(CompositeTransform.TranslateY)", fy, 0.0, moveMs, pvl1, pvl2);
-                AddSpline("(UIElement.RenderTransform).(CompositeTransform.ScaleX)", fs, ts, moveMs, pvl1, pvl2);
+                AddSpline("(UIElement.RenderTransform).(CompositeTransform.TranslateX)", fx, 0.0, delayMs, moveMs, moveP1, moveP2);
+                AddSpline("(UIElement.RenderTransform).(CompositeTransform.TranslateY)", fy, ty, delayMs, moveMs, moveP1, moveP2);
+                AddSpline("(UIElement.RenderTransform).(CompositeTransform.ScaleX)", fs, ts, delayMs, moveMs, moveP1, moveP2);
             }
-            if (opMs > 0)
+            if (discreteOpAtEnd)
+            {
+                var anim = new DoubleAnimationUsingKeyFrames { EnableDependentAnimation = true };
+                anim.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), Value = fo });
+                anim.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delayMs + Math.Max(moveMs, opMs))), Value = to });
+                Storyboard.SetTarget(anim, probe);
+                Storyboard.SetTargetProperty(anim, "Opacity");
+                sb.Children.Add(anim);
+            }
+            else if (opMs > 0)
             {
                 if (opSpline)
                 {
-                    AddSpline("Opacity", fo, to, opMs, opP1, opP2);
+                    AddSpline("Opacity", fo, to, delayMs, opMs, opP1, opP2);
                 }
                 else
                 {
@@ -2095,6 +2108,7 @@ public partial class App : Application
                     {
                         From = fo,
                         To = to,
+                        BeginTime = TimeSpan.FromMilliseconds(delayMs),
                         Duration = new Duration(TimeSpan.FromMilliseconds(opMs)),
                         EnableDependentAnimation = true,
                     };
@@ -2103,6 +2117,15 @@ public partial class App : Application
                     sb.Children.Add(oanim);
                 }
             }
+            else if (fo != to)
+            {
+                var anim = new DoubleAnimationUsingKeyFrames { EnableDependentAnimation = true };
+                anim.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), Value = fo });
+                anim.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delayMs)), Value = to });
+                Storyboard.SetTarget(anim, probe);
+                Storyboard.SetTargetProperty(anim, "Opacity");
+                sb.Children.Add(anim);
+            }
             sb.Begin();
             sb.Pause();
             var rows = new List<Dictionary<string, object>>();
@@ -2110,7 +2133,7 @@ public partial class App : Application
             foreach (int dt in times)
             {
                 sb.SeekAlignedToLastTick(TimeSpan.FromMilliseconds(dt));
-                await Task.Delay(16);
+                probe.UpdateLayout();
                 rows.Add(new Dictionary<string, object>
                 {
                     ["dt"] = dt,
@@ -2122,18 +2145,29 @@ public partial class App : Application
             }
             sb.Stop();
             host.Children.Remove(probe);
-            return rows;
+            return Task.FromResult(rows);
         }
 
+        var pvl1 = new Windows.Foundation.Point(0.1, 0.9);
+        var pvl2 = new Windows.Foundation.Point(0.2, 1.0);
+        var drillOut1 = new Windows.Foundation.Point(0.12, 0.0);
+        var drillOut2 = new Windows.Foundation.Point(0.0, 1.0);
         var dop1 = new Windows.Foundation.Point(0.17, 0.17);
         var dop2 = new Windows.Foundation.Point(0.0, 1.0);
+        var navOut1 = new Windows.Foundation.Point(0.7, 0.0);
+        var navOut2 = new Windows.Foundation.Point(1.0, 0.5);
         var lin1 = new Windows.Foundation.Point(0.0, 0.0);
         var lin2 = new Windows.Foundation.Point(1.0, 1.0);
-        tracks["entrance"] = await SampleTrackAsync(367, 167, 0, ent.FromVerticalOffset, 1.0, 1.0, 0.0, 1.0, lin1, lin2, false, new[] { 0, 20, 40, 80, 120, 167, 220, 280, 330, 367 });
-        tracks["popup_open"] = await SampleTrackAsync(167, 83, 0, pop.FromVerticalOffset, 1.0, 1.0, 0.0, 1.0, lin1, lin2, false, new[] { 0, 15, 30, 45, 60, 83, 105, 130, 150, 167 });
-        tracks["reposition"] = await SampleTrackAsync(367, 0, 80.0, -40.0, 1.0, 1.0, 1.0, 1.0, lin1, lin2, false, new[] { 0, 40, 80, 120, 160, 200, 240, 280, 320, 367 });
-        tracks["drill_in"] = await SampleTrackAsync(783, 333, 0, 0, 0.94, 1.0, 0.0, 1.0, dop1, dop2, true, new[] { 0, 40, 80, 167, 250, 333, 450, 580, 700, 783 });
-        tracks["drill_out"] = await SampleTrackAsync(333, 333, 0, 0, 1.06, 1.0, 0.0, 1.0, dop1, dop2, true, new[] { 0, 33, 66, 100, 133, 167, 200, 240, 290, 333 });
+        tracks["entrance"] = await SampleTrackAsync(0, 367, 167, 0, ent.FromVerticalOffset, 0.0, 1.0, 1.0, 0.0, 1.0, pvl1, pvl2, lin1, lin2, false, false, new[] { 0, 20, 40, 80, 120, 167, 220, 280, 330, 367 });
+        tracks["popup_open"] = await SampleTrackAsync(0, 167, 83, 0, pop.FromVerticalOffset, 0.0, 1.0, 1.0, 0.0, 1.0, pvl1, pvl2, lin1, lin2, false, false, new[] { 0, 15, 30, 45, 60, 83, 105, 130, 150, 167 });
+        tracks["reposition"] = await SampleTrackAsync(0, 367, 0, 80.0, -40.0, 0.0, 1.0, 1.0, 1.0, 1.0, pvl1, pvl2, lin1, lin2, false, false, new[] { 0, 40, 80, 120, 160, 200, 240, 280, 320, 367 });
+        tracks["drill_in"] = await SampleTrackAsync(0, 783, 333, 0, 0, 0.0, 0.94, 1.0, 0.0, 1.0, pvl1, pvl2, dop1, dop2, true, false, new[] { 0, 40, 80, 167, 250, 333, 450, 580, 700, 783 });
+        tracks["drill_out"] = await SampleTrackAsync(0, 333, 333, 0, 0, 0.0, 1.06, 1.0, 0.0, 1.0, drillOut1, drillOut2, dop1, dop2, true, false, new[] { 0, 33, 66, 100, 133, 167, 200, 240, 290, 333 });
+        tracks["drill_in_away"] = await SampleTrackAsync(0, 100, 100, 0, 0, 0.0, 1.0, 1.04, 1.0, 0.0, pvl1, pvl2, dop1, dop2, true, false, new[] { 0, 10, 20, 30, 40, 50, 60, 75, 90, 100 });
+        tracks["drill_out_away"] = await SampleTrackAsync(0, 100, 100, 0, 0, 0.0, 1.0, 0.96, 1.0, 0.0, pvl1, pvl2, dop1, dop2, true, false, new[] { 0, 10, 20, 30, 40, 50, 60, 75, 90, 100 });
+        tracks["nav_entrance_to"] = await SampleTrackAsync(150, 300, 0, 0, 140.0, 0.0, 1.0, 1.0, 0.0, 1.0, pvl1, pvl2, lin1, lin2, false, false, new[] { 0, 75, 150, 180, 210, 250, 300, 350, 400, 450 });
+        tracks["nav_entrance_away"] = await SampleTrackAsync(0, 0, 150, 0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, navOut1, navOut2, navOut1, navOut2, true, false, new[] { 0, 15, 30, 45, 60, 75, 95, 115, 135, 150 });
+        tracks["nav_entrance_back_away"] = await SampleTrackAsync(0, 150, 0, 0, 0.0, 140.0, 1.0, 1.0, 1.0, 0.0, navOut1, navOut2, lin1, lin2, false, true, new[] { 0, 15, 30, 45, 60, 75, 95, 115, 135, 150 });
 
         return new Dictionary<string, object?>
         {

@@ -4648,23 +4648,29 @@ class Drawing(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("test_transition: ALL PASSED", res.stdout)
 
-        # Independent double-precision PVL + DrillIn opacity-spline oracle for all 12 kinds x 10 fixed timestamps (<= 1 raw 16.16 unit).
-        pvl_x1, pvl_y1, pvl_x2, pvl_y2 = 6554 / 65536.0, 58982 / 65536.0, 13107 / 65536.0, 1.0
-        dop_x1, dop_y1, dop_x2, dop_y2 = 11141 / 65536.0, 11141 / 65536.0, 0.0, 1.0
-        # (move_dur, op_dur, fx, fy, fs, ts, fo, to, ox, oy, op_spline, ref_times)
+        # Independent source-precision double PVL + DrillIn + EntranceNavigation oracle for all 16 kinds x 10 fixed timestamps (<= 1 raw 16.16 unit).
+        pvl_curve = (0.1, 0.9, 0.2, 1.0)
+        drill_out_curve = (0.12, 0.0, 0.0, 1.0)
+        dop_curve = (0.17, 0.17, 0.0, 1.0)
+        nav_out_curve = (0.7, 0.0, 1.0, 0.5)
+        # (delay_ms, move_dur, op_dur, fx, fy, ty, fs, ts, fo, to, ox, oy, move_curve, op_curve, discrete_op, ref_times)
         specs = [
-            (367, 167, 0.0, 28.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, False, (0, 20, 40, 80, 120, 167, 220, 280, 330, 367)),
-            (167, 83, 0.0, 40.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, False, (0, 15, 30, 45, 60, 83, 105, 130, 150, 167)),
-            (83, 83, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, False, (0, 9, 18, 27, 36, 45, 55, 65, 75, 83)),
-            (167, 167, 0.0, 0.0, 55706 / 65536.0, 1.0, 0.0, 1.0, 0.5, 0.5, False, (0, 18, 36, 54, 72, 90, 110, 130, 150, 167)),
-            (167, 167, 0.0, 0.0, 1.0, 55706 / 65536.0, 1.0, 0.0, 0.5, 0.5, False, (0, 18, 36, 54, 72, 90, 110, 130, 150, 167)),
-            (367, 0, 80.0, -40.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, False, (0, 40, 80, 120, 160, 200, 240, 280, 320, 367)),
-            (200, 0, 80.0, -40.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, False, (0, 22, 44, 66, 88, 110, 132, 155, 178, 200)),
-            (367, 167, 0.0, 28.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, False, (0, 20, 40, 80, 120, 167, 220, 280, 330, 367)),
-            (783, 333, 0.0, 0.0, 61604 / 65536.0, 1.0, 0.0, 1.0, 0.5, 0.5, True, (0, 40, 80, 167, 250, 333, 450, 580, 700, 783)),
-            (333, 333, 0.0, 0.0, 69468 / 65536.0, 1.0, 0.0, 1.0, 0.5, 0.5, True, (0, 33, 66, 100, 133, 167, 200, 240, 290, 333)),
-            (100, 100, 0.0, 0.0, 1.0, 68157 / 65536.0, 1.0, 0.0, 0.5, 0.5, True, (0, 10, 20, 30, 40, 50, 60, 75, 90, 100)),
-            (100, 100, 0.0, 0.0, 1.0, 62915 / 65536.0, 1.0, 0.0, 0.5, 0.5, True, (0, 10, 20, 30, 40, 50, 60, 75, 90, 100)),
+            (0, 367, 167, 0.0, 28.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, pvl_curve, None, False, (0, 20, 40, 80, 120, 167, 220, 280, 330, 367)),
+            (0, 167, 83, 0.0, 40.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, pvl_curve, None, False, (0, 15, 30, 45, 60, 83, 105, 130, 150, 167)),
+            (0, 83, 83, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, pvl_curve, None, False, (0, 9, 18, 27, 36, 45, 55, 65, 75, 83)),
+            (0, 167, 167, 0.0, 0.0, 0.0, 55706 / 65536.0, 1.0, 0.0, 1.0, 0.5, 0.5, pvl_curve, None, False, (0, 18, 36, 54, 72, 90, 110, 130, 150, 167)),
+            (0, 167, 167, 0.0, 0.0, 0.0, 1.0, 55706 / 65536.0, 1.0, 0.0, 0.5, 0.5, pvl_curve, None, False, (0, 18, 36, 54, 72, 90, 110, 130, 150, 167)),
+            (0, 367, 0, 80.0, -40.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, pvl_curve, None, False, (0, 40, 80, 120, 160, 200, 240, 280, 320, 367)),
+            (0, 200, 0, 80.0, -40.0, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, pvl_curve, None, False, (0, 22, 44, 66, 88, 110, 132, 155, 178, 200)),
+            (0, 367, 167, 0.0, 28.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, pvl_curve, None, False, (0, 20, 40, 80, 120, 167, 220, 280, 330, 367)),
+            (0, 783, 333, 0.0, 0.0, 0.0, 61604 / 65536.0, 1.0, 0.0, 1.0, 0.5, 0.5, pvl_curve, dop_curve, False, (0, 40, 80, 167, 250, 333, 450, 580, 700, 783)),
+            (0, 333, 333, 0.0, 0.0, 0.0, 69468 / 65536.0, 1.0, 0.0, 1.0, 0.5, 0.5, drill_out_curve, dop_curve, False, (0, 33, 66, 100, 133, 167, 200, 240, 290, 333)),
+            (0, 100, 100, 0.0, 0.0, 0.0, 1.0, 68157 / 65536.0, 1.0, 0.0, 0.5, 0.5, pvl_curve, dop_curve, False, (0, 10, 20, 30, 40, 50, 60, 75, 90, 100)),
+            (0, 100, 100, 0.0, 0.0, 0.0, 1.0, 62915 / 65536.0, 1.0, 0.0, 0.5, 0.5, pvl_curve, dop_curve, False, (0, 10, 20, 30, 40, 50, 60, 75, 90, 100)),
+            (150, 300, 0, 0.0, 140.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, pvl_curve, None, False, (0, 75, 150, 180, 210, 250, 300, 350, 400, 450)),
+            (0, 0, 150, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, nav_out_curve, nav_out_curve, False, (0, 15, 30, 45, 60, 75, 95, 115, 135, 150)),
+            (150, 0, 300, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, pvl_curve, pvl_curve, False, (0, 75, 150, 180, 210, 250, 300, 350, 400, 450)),
+            (0, 150, 0, 0.0, 0.0, 140.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, nav_out_curve, None, True, (0, 15, 30, 45, 60, 75, 95, 115, 135, 150)),
         ]
         seen_pairs = set()
         for line in res.stdout.splitlines():
@@ -4672,29 +4678,35 @@ class Drawing(unittest.TestCase):
                 toks = [int(x) for x in line.split()[1:]]
                 ki, dt, gx, gy, gsc, gop, gox, goy = toks
                 seen_pairs.add((ki, dt))
-                md, od, fx, fy, fs, ts, fo, to, ox, oy, has_op_sp, _times = specs[ki]
-                if md == 0 or dt >= md:
-                    wx, wy, wsc = 0.0, 0.0, ts
+                delay_ms, md, od, fx, fy, ty, fs, ts, fo, to, ox, oy, mcurve, ocurve, disc_op, _times = specs[ki]
+                if dt < delay_ms:
+                    wx, wy, wsc, wop = fx, fy, fs, fo
                 else:
-                    p = self._exact_bezier(pvl_x1, pvl_y1, pvl_x2, pvl_y2, dt / float(md))
-                    wx = fx + (0.0 - fx) * p
-                    wy = fy + (0.0 - fy) * p
-                    wsc = fs + (ts - fs) * p
-                if od == 0 or dt >= od:
-                    wop = to
-                elif has_op_sp:
-                    op_p = self._exact_bezier(dop_x1, dop_y1, dop_x2, dop_y2, dt / float(od))
-                    wop = fo + (to - fo) * op_p
-                else:
-                    wop = fo + (to - fo) * (dt / float(od))
-                # Q30 spline interpolation must agree with double-precision oracle within 1 raw 16.16 unit on all channels.
+                    eff = dt - delay_ms
+                    if md == 0 or eff >= md:
+                        wx, wy, wsc = 0.0, ty, ts
+                    else:
+                        p = self._exact_bezier(*mcurve, eff / float(md))
+                        wx = fx + (0.0 - fx) * p
+                        wy = fy + (ty - fy) * p
+                        wsc = fs + (ts - fs) * p
+                    if disc_op:
+                        wop = to if eff >= max(md, od) else fo
+                    elif od == 0 or eff >= od:
+                        wop = to
+                    elif ocurve is not None:
+                        op_p = self._exact_bezier(*ocurve, eff / float(od))
+                        wop = fo + (to - fo) * op_p
+                    else:
+                        wop = fo + (to - fo) * (eff / float(od))
+                # Q30 spline interpolation must agree with source-precision double oracle within 1 raw 16.16 unit on all channels.
                 self.assertLessEqual(abs(gx - round(wx * 65536.0)), 1, f"TRANS ki={ki} dt={dt} x got={gx} want={round(wx * 65536.0)}")
                 self.assertLessEqual(abs(gy - round(wy * 65536.0)), 1, f"TRANS ki={ki} dt={dt} y got={gy} want={round(wy * 65536.0)}")
                 self.assertLessEqual(abs(gsc - round(wsc * 65536.0)), 1, f"TRANS ki={ki} dt={dt} scale got={gsc} want={round(wsc * 65536.0)}")
                 self.assertLessEqual(abs(gop - round(wop * 65536.0)), 1, f"TRANS ki={ki} dt={dt} opacity got={gop} want={round(wop * 65536.0)}")
                 self.assertEqual(gox, round(ox * 65536.0))
                 self.assertEqual(goy, round(oy * 65536.0))
-        expected_pairs = {(ki, dt) for ki, sp in enumerate(specs) for dt in sp[11]}
+        expected_pairs = {(ki, dt) for ki, sp in enumerate(specs) for dt in sp[15]}
         self.assertEqual(seen_pairs, expected_pairs)
 
         # Verify template compiler accepts both explicit TransitionCollection and direct property-element syntaxes,
@@ -4768,6 +4780,8 @@ class Drawing(unittest.TestCase):
             ("overflow offset", good_xaml.replace('FromHorizontalOffset="80"', 'FromHorizontalOffset="40000"'), 'FromHorizontalOffset="40000"'),
             ("unsupported Slide nav info", good_xaml.replace("<DrillInNavigationTransitionInfo />", "<SlideNavigationTransitionInfo />"), "<SlideNavigationTransitionInfo />"),
             ("non-transition in direct property element", good_xaml.replace('<PopupThemeTransition FromVerticalOffset="32" />', "<Border />"), "<Border />"),
+            ("invalid ItemContainerTransitions on Grid", good_xaml.replace("<Grid.ChildrenTransitions>", "<Grid.ItemContainerTransitions>").replace("</Grid.ChildrenTransitions>", "</Grid.ItemContainerTransitions>"), "<Grid.ItemContainerTransitions>"),
+            ("invalid child inside EntranceThemeTransition", good_xaml.replace('<EntranceThemeTransition FromHorizontalOffset="80" IsStaggeringEnabled="False" />', '<EntranceThemeTransition FromHorizontalOffset="80" IsStaggeringEnabled="False"><Border /></EntranceThemeTransition>'), '<EntranceThemeTransition FromHorizontalOffset="80" IsStaggeringEnabled="False"><Border />'),
         ]
         for label, bx, needle in bad_cases:
             want_ln = next(i + 1 for i, ln in enumerate(bx.splitlines()) if needle in ln and (needle != "<Border />" or i > 20 or "TransitionCollection" in bx.splitlines()[i - 1]))
