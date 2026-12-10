@@ -778,7 +778,7 @@ bool im_caret_move(const im_paragraph *para, im_caret_nav *nav, im_caret_move_ki
                     next = pos_on_line_at_x(para, last, nav->preferred_x);
                 } else {
                     uint32_t tli = li + 1u;
-                    while (tli < last && para->lines[tli].y < target_y) ++tli;
+                    while (tli < last && para->lines[tli + 1u].y <= target_y) ++tli;
                     next = pos_on_line_at_x(para, tli, nav->preferred_x);
                 }
             }
