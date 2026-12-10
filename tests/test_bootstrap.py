@@ -71,6 +71,8 @@ class BootstrapTest(unittest.TestCase):
         (repo / ".git").mkdir(parents=True)
         (repo / "tools").mkdir(parents=True)
         shutil.copy2(ROOT / "tools/bootstrap.py", repo / "tools/bootstrap.py")
+        shutil.copytree(ROOT / "fonts", repo / "fonts")
+        shutil.copytree(ROOT / "licenses", repo / "licenses")
         (repo / "toolchain.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         return repo
 

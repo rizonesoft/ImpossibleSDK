@@ -660,11 +660,8 @@ def main():
                 with _DirLock(dest.parent / f".{dest.name}.lock", allow_readonly=True):
                     if not checkout_ready(part, dest):
                         raise ValueError(f"{dest} does not match pinned {part['name']} {part['version']} ({part['tree_sha256'][:12]})")
-        if (ROOT / "fonts").exists():
-            n_fonts = verify_bundled_fonts(ROOT)
-            print(f"bootstrap: {len(host_parts)} tools, {len(source_parts)} source pins, and {n_fonts} bundled fonts verified")
-        else:
-            print(f"bootstrap: {len(host_parts)} tools and {len(source_parts)} source pins verified")
+        n_fonts = verify_bundled_fonts(ROOT)
+        print(f"bootstrap: {len(host_parts)} tools, {len(source_parts)} source pins, and {n_fonts} bundled fonts verified")
         return 0
 
     for part in host_parts:
@@ -690,9 +687,8 @@ def main():
         if materialize:
             sync_checkout(part, checkout_dir(part), cache_verified=True)
         print(f"bootstrap: {part['name']} {part['version']} ready")
-    if (ROOT / "fonts").exists():
-        n_fonts = verify_bundled_fonts(ROOT)
-        print(f"bootstrap: {n_fonts} bundled fonts verified")
+    n_fonts = verify_bundled_fonts(ROOT)
+    print(f"bootstrap: {n_fonts} bundled fonts verified")
     return 0
 
 

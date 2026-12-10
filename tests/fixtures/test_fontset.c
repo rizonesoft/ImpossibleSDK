@@ -371,43 +371,53 @@ static int cmd_check_prefixes(const wchar_t *fonts_dir, im_allocator alloc) {
         size_t sz = sizes[fi];
         const uint8_t *data = bufs[fi];
         /* Test EVERY prefix 0..sz-1 of every bundled font through the public im_fontset_add_memory path,
-           and verify opening a damaged candidate's own family resolves to designated fallback slot 1. */
-        im_fontset fs_only_other;
-        im_fontset_init(&fs_only_other, alloc);
-        /* Slot 0 = Cascadia Code (non-fallback), Slot 1 = Selawik (designated fallback). */
-        if (im_fontset_add_memory(&fs_only_other, bufs[5], sizes[5], 5u) != 1u ||
-            im_fontset_add_memory(&fs_only_other, bufs[0], sizes[0], 0u) != 1u) {
-            im_fontset_destroy(&fs_only_other);
+           using a collection where NEITHER slot 0 (non-fallback) NOR slot 1 (designated fallback) has the
+           damaged font's family, so every prefix must be refused and resolve to designated fallback slot 1. */
+        im_fontset fs_fb;
+        im_fontset_init(&fs_fb, alloc);
+        uint32_t non_fb_idx = (fi < 5u) ? 8u : 1u; /* CascadiaCode-Bold for Selawik prefixes; selawkb for Cascadia prefixes */
+        uint32_t fb_idx = (fi < 5u) ? 5u : 0u;     /* CascadiaCode-Regular for Selawik prefixes; selawk for Cascadia prefixes */
+        const char *req_fam = (fi < 5u) ? "Selawik" : "Cascadia Code";
+        im_font expected_fb_font;
+        if (!im_font_init(&expected_fb_font, bufs[fb_idx], sizes[fb_idx]) ||
+            im_fontset_add_memory(&fs_fb, bufs[non_fb_idx], sizes[non_fb_idx], non_fb_idx) != 1u ||
+            im_fontset_add_memory(&fs_fb, bufs[fb_idx], sizes[fb_idx], fb_idx) != 1u) {
+            im_fontset_destroy(&fs_fb);
             return 1;
         }
-        im_fontset_set_fallback(&fs_only_other, 1u);
+        im_fontset_set_fallback(&fs_fb, 1u);
         for (size_t p = 0; p < sz; p++) {
             total_prefixes++;
-            if (im_fontset_add_memory(&fs_only_other, data, p, 99u) == 0u) {
+            if (im_fontset_add_memory(&fs_fb, data, p, 99u) == 0u) {
                 refused_prefixes++;
             } else {
                 write_str(STD_ERROR_HANDLE, "FAIL: add_memory accepted truncated prefix\n");
-                im_fontset_destroy(&fs_only_other);
+                im_fontset_destroy(&fs_fb);
+                for (uint32_t j = 0; j < 10u; j++) if (bufs[j]) im_free(bufs[j]);
+                im_fontset_destroy(&fs);
+                return 1;
+            }
+            if (im_fontset_match(&fs_fb, req_fam, 400u, 5u, IM_FONT_SLOPE_NORMAL) != 1) {
+                write_str(STD_ERROR_HANDLE, "FAIL: damaged prefix did not match designated fallback slot 1\n");
+                im_fontset_destroy(&fs_fb);
                 for (uint32_t j = 0; j < 10u; j++) if (bufs[j]) im_free(bufs[j]);
                 im_fontset_destroy(&fs);
                 return 1;
             }
             if (p < 128u || p + 128u >= sz || (p & 8191u) == 0u) {
-                /* Requesting a missing family (or Selawik) must open designated fallback slot 1 (Selawik), never slot 0. */
                 im_font opened;
                 int32_t slot = -1;
-                const char *req_fam = (fi < 5u) ? "Selawik" : "MissingPrefixFamily";
-                if (!im_fontset_open_match(&fs_only_other, req_fam, 400u, 5u, IM_FONT_SLOPE_NORMAL, &opened, &slot) ||
-                    slot != 1 || opened.metrics.num_glyphs != fb_font.metrics.num_glyphs) {
-                    write_str(STD_ERROR_HANDLE, "FAIL: damaged prefix did not end in designated fallback slot 1\n");
-                    im_fontset_destroy(&fs_only_other);
+                if (!im_fontset_open_match(&fs_fb, req_fam, 400u, 5u, IM_FONT_SLOPE_NORMAL, &opened, &slot) ||
+                    slot != 1 || opened.metrics.num_glyphs != expected_fb_font.metrics.num_glyphs) {
+                    write_str(STD_ERROR_HANDLE, "FAIL: damaged prefix did not open designated fallback slot 1\n");
+                    im_fontset_destroy(&fs_fb);
                     for (uint32_t j = 0; j < 10u; j++) if (bufs[j]) im_free(bufs[j]);
                     im_fontset_destroy(&fs);
                     return 1;
                 }
             }
         }
-        im_fontset_destroy(&fs_only_other);
+        im_fontset_destroy(&fs_fb);
     }
 
     write_str(STD_OUTPUT_HANDLE, "PREFIXES: total=");
@@ -603,6 +613,64 @@ static int cmd_check_env_host(const wchar_t *family_w, const wchar_t *want_idx_w
     return 0;
 }
 
+static int cmd_check_localized_names(const wchar_t *loc_dir, im_allocator alloc) {
+    /* Load 3 patched fonts:
+       slot 0 = macroman_cafe.ttf (MacRoman 0x8E -> "Café")
+       slot 1 = long_alpha.ttf    (200-char shared prefix + "Alpha")
+       slot 2 = long_beta.ttf     (200-char shared prefix + "Beta")
+       slot 3 = fallback_selawk.ttf (designated fallback = slot 3) */
+    static const wchar_t *k_lfiles[4] = {
+        L"macroman_cafe.ttf", L"long_alpha.ttf", L"long_beta.ttf", L"fallback_selawk.ttf"
+    };
+    uint8_t *bufs[4] = { 0 };
+    size_t sizes[4] = { 0 };
+    wchar_t full[MAX_PATH * 2];
+    im_fontset fs;
+    im_fontset_init(&fs, alloc);
+    for (uint32_t i = 0; i < 4u; i++) {
+        if (!join_w(full, MAX_PATH * 2, loc_dir, k_lfiles[i]) ||
+            !read_file_w(full, &bufs[i], &sizes[i]) ||
+            im_fontset_add_memory(&fs, bufs[i], sizes[i], i) != 1u) {
+            write_str(STD_ERROR_HANDLE, "FAIL: localized test font load failed\n");
+            for (uint32_t j = 0; j < 4u; j++) if (bufs[j]) im_free(bufs[j]);
+            im_fontset_destroy(&fs);
+            return 1;
+        }
+    }
+    im_fontset_set_fallback(&fs, 3u);
+
+    char shared[201];
+    for (int i = 0; i < 200; i++) shared[i] = 'L';
+    shared[200] = '\0';
+    char name_a[216], name_b[216];
+    for (int i = 0; i < 200; i++) { name_a[i] = 'L'; name_b[i] = 'L'; }
+    name_a[200]='A'; name_a[201]='l'; name_a[202]='p'; name_a[203]='h'; name_a[204]='a'; name_a[205]='\0';
+    name_b[200]='B'; name_b[201]='e'; name_b[202]='t'; name_b[203]='a'; name_b[204]='\0';
+
+    /* 1. Accented MacRoman "Café" (Caf + U+00E9 = 0xC3 0xA9) must match slot 0. */
+    if (im_fontset_match(&fs, "Caf\xC3\xA9", 400u, 5u, IM_FONT_SLOPE_NORMAL) != 0) {
+        write_str(STD_ERROR_HANDLE, "FAIL: MacRoman accented Cafe did not match slot 0\n");
+        for (uint32_t j = 0; j < 4u; j++) if (bufs[j]) im_free(bufs[j]);
+        im_fontset_destroy(&fs);
+        return 1;
+    }
+    /* 2. Long >200-byte names sharing a 200-byte prefix must match slots 1 and 2 distinctly,
+          and the 200-byte shared prefix alone must NOT match either (resolving to fallback slot 3). */
+    if (im_fontset_match(&fs, name_a, 400u, 5u, IM_FONT_SLOPE_NORMAL) != 1 ||
+        im_fontset_match(&fs, name_b, 400u, 5u, IM_FONT_SLOPE_NORMAL) != 2 ||
+        im_fontset_match(&fs, shared, 400u, 5u, IM_FONT_SLOPE_NORMAL) != 3) {
+        write_str(STD_ERROR_HANDLE, "FAIL: long shared-prefix family matching failed\n");
+        for (uint32_t j = 0; j < 4u; j++) if (bufs[j]) im_free(bufs[j]);
+        im_fontset_destroy(&fs);
+        return 1;
+    }
+
+    for (uint32_t j = 0; j < 4u; j++) if (bufs[j]) im_free(bufs[j]);
+    im_fontset_destroy(&fs);
+    write_str(STD_OUTPUT_HANDLE, "LOCALIZED_NAMES=OK\n");
+    return 0;
+}
+
 static int cmd_check_type_ramp(void) {
     for (int i = 0; i < IM_TYPE_RAMP_COUNT; i++) {
         const im_type_ramp_style *s = im_type_ramp((enum im_type_ramp_id)i);
@@ -659,6 +727,8 @@ int im_main(void) {
         rc = cmd_check_width_dir(arg2, alloc);
     } else if (wtok_eq(arg1, arg1 + wlen(arg1), "--check-env-host")) {
         rc = cmd_check_env_host(arg2, arg3);
+    } else if (wtok_eq(arg1, arg1 + wlen(arg1), "--check-localized-names")) {
+        rc = cmd_check_localized_names(arg2, alloc);
     } else if (wtok_eq(arg1, arg1 + wlen(arg1), "--check-type-ramp")) {
         rc = cmd_check_type_ramp();
     } else {

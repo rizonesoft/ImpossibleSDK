@@ -447,6 +447,8 @@ class Shaders(unittest.TestCase):
             mini_repo = tmp / "mini_sdk"
             (mini_repo / "tools").mkdir(parents=True)
             shutil.copy2(ROOT / "tools/bootstrap.py", mini_repo / "tools/bootstrap.py")
+            shutil.copytree(ROOT / "fonts", mini_repo / "fonts")
+            shutil.copytree(ROOT / "licenses", mini_repo / "licenses")
             archives = tmp / "archives"
             archives.mkdir()
             src_stage = tmp / "vk_stage" / "vkd3d-2.2"

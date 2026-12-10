@@ -5059,6 +5059,19 @@ class Drawing(unittest.TestCase):
             tampered.write_bytes(bytes(raw))
             with self.assertRaises(ValueError):
                 bootstrap.verify_bundled_fonts(td_p)
+            # Removing the entire fonts/ directory must fail both ordinary bootstrap and --check.
+            shutil.rmtree(td_p / "fonts")
+            with self.assertRaises(ValueError):
+                bootstrap.verify_bundled_fonts(td_p)
+            (td_p / "tools").mkdir()
+            shutil.copy2(ROOT / "tools" / "bootstrap.py", td_p / "tools" / "bootstrap.py")
+            shutil.copy2(ROOT / "toolchain.json", td_p / "toolchain.json")
+            for b_flag in (["--check"], ["--verify-fonts"]):
+                br = subprocess.run(
+                    [sys.executable, "-B", str(td_p / "tools" / "bootstrap.py"), *b_flag],
+                    capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                )
+                self.assertNotEqual(br.returncode, 0, f"bootstrap {b_flag} accepted missing fonts/ dir")
 
         exe = BUILD / "test" / "test-fontset.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
@@ -5201,7 +5214,36 @@ class Drawing(unittest.TestCase):
                     dw_w[int(parts[1])] = int(parts[2])
             self.assertEqual(sdk_w, dw_w, f"competing-width mismatch: sdk={sdk_w} != DirectWrite={dw_w}")
 
-        # 3c. Controlled WINDIR (empty) + LOCALAPPDATA (per-user Fonts) child process test with TTC face index 1.
+        # 3c. Unconditional controlled WINDIR (empty) + LOCALAPPDATA (per-user Fonts) child process test
+        #     using a synthetic 2-face TTC built from bundled CascadiaCode-Regular (face 0) + Selawik (face 1).
+        def build_two_face_ttc(ttf0: bytes, ttf1: bytes) -> bytes:
+            import struct
+            def parse_tables(raw: bytes):
+                sfnt_ver, nt, sr, es, rsh = struct.unpack_from(">IHHHH", raw, 0)
+                tabs = []
+                for i in range(nt):
+                    tag, csum, off, ln = struct.unpack_from(">4sIII", raw, 12 + i * 16)
+                    tabs.append((tag, csum, raw[off:off+ln]))
+                return (sfnt_ver, nt, sr, es, rsh), tabs
+            h0, t0 = parse_tables(ttf0)
+            h1, t1 = parse_tables(ttf1)
+            dir0_off = 20  # 12-byte TTC header + 2 * 4-byte offsets
+            dir1_off = dir0_off + 12 + len(t0) * 16
+            data_off = dir1_off + 12 + len(t1) * 16
+            out = bytearray()
+            out += struct.pack(">4sIIII", b"ttcf", 0x00010000, 2, dir0_off, dir1_off)
+            body = bytearray()
+            for hdr, tabs in ((h0, t0), (h1, t1)):
+                out += struct.pack(">IHHHH", *hdr)
+                for tag, csum, payload in tabs:
+                    while (data_off + len(body)) % 4 != 0:
+                        body.append(0)
+                    off = data_off + len(body)
+                    out += struct.pack(">4sIII", tag, csum, off, len(payload))
+                    body += payload
+            out += body
+            return bytes(out)
+
         with tempfile.TemporaryDirectory() as env_td:
             env_p = Path(env_td)
             sys_dir = env_p / "sys"
@@ -5209,21 +5251,70 @@ class Drawing(unittest.TestCase):
             user_dir = env_p / "user"
             user_fonts = user_dir / "Microsoft" / "Windows" / "Fonts"
             user_fonts.mkdir(parents=True)
-            if (win_fonts / "cambria.ttc").is_file():
-                shutil.copy2(win_fonts / "cambria.ttc", user_fonts / "user_only.ttc")
-                child_env = os.environ.copy()
-                child_env["WINDIR"] = win_path(sys_dir)
-                child_env["LOCALAPPDATA"] = win_path(user_dir)
-                if os.name != "nt":
-                    prev_wslenv = child_env.get("WSLENV", "")
-                    extra_wsl = "WINDIR:LOCALAPPDATA"
-                    child_env["WSLENV"] = f"{prev_wslenv}:{extra_wsl}" if prev_wslenv else extra_wsl
-                eh_res = subprocess.run(
-                    [str(exe), "--check-env-host", "Cambria Math", "1"],
-                    capture_output=True, text=True, stdin=subprocess.DEVNULL, env=child_env,
-                )
-                self.assertEqual(eh_res.returncode, 0, eh_res.stdout + eh_res.stderr)
-                self.assertIn("ENV_HOST=OK", eh_res.stdout)
+            synth_ttc = build_two_face_ttc(
+                (ROOT / "fonts" / "CascadiaCode-Regular.ttf").read_bytes(),
+                (ROOT / "fonts" / "selawk.ttf").read_bytes(),
+            )
+            (user_fonts / "user_only.ttc").write_bytes(synth_ttc)
+            child_env = os.environ.copy()
+            child_env["WINDIR"] = win_path(sys_dir)
+            child_env["LOCALAPPDATA"] = win_path(user_dir)
+            if os.name != "nt":
+                prev_wslenv = child_env.get("WSLENV", "")
+                extra_wsl = "WINDIR:LOCALAPPDATA"
+                child_env["WSLENV"] = f"{prev_wslenv}:{extra_wsl}" if prev_wslenv else extra_wsl
+            eh_res = subprocess.run(
+                [str(exe), "--check-env-host", "Selawik", "1"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, env=child_env,
+            )
+            self.assertEqual(eh_res.returncode, 0, eh_res.stdout + eh_res.stderr)
+            self.assertIn("ENV_HOST=OK", eh_res.stdout)
+
+        # 3d. Deterministic MacRoman accented family ("Café") and >200-byte shared-prefix family regression.
+        def build_ttf_with_name(base_raw: bytes, records: list[tuple[int, int, int, int, bytes]]) -> bytes:
+            import struct
+            sfnt_ver, nt, sr, es, rsh = struct.unpack_from(">IHHHH", base_raw, 0)
+            tabs = []
+            for i in range(nt):
+                tag, csum, off, ln = struct.unpack_from(">4sIII", base_raw, 12 + i * 16)
+                tabs.append((tag, csum, base_raw[off:off+ln]))
+            # Build new 'name' table
+            str_data = bytearray()
+            rec_bytes = bytearray()
+            for plat, enc, lang, nid, raw_s in records:
+                soff = len(str_data)
+                str_data += raw_s
+                rec_bytes += struct.pack(">HHHHHH", plat, enc, lang, nid, len(raw_s), soff)
+            new_name = struct.pack(">HHH", 0, len(records), 6 + len(rec_bytes)) + rec_bytes + str_data
+            tabs = [(tag, csum, new_name if tag == b"name" else payload) for tag, csum, payload in tabs]
+            data_off = 12 + len(tabs) * 16
+            out = bytearray(struct.pack(">IHHHH", sfnt_ver, len(tabs), sr, es, rsh))
+            body = bytearray()
+            for tag, csum, payload in tabs:
+                while (data_off + len(body)) % 4 != 0:
+                    body.append(0)
+                off = data_off + len(body)
+                out += struct.pack(">4sIII", tag, csum, off, len(payload))
+                body += payload
+            out += body
+            return bytes(out)
+
+        with tempfile.TemporaryDirectory() as loc_td:
+            loc_p = Path(loc_td)
+            base_sel = (ROOT / "fonts" / "selawk.ttf").read_bytes()
+            # MacRoman 0x8E is 'é' (U+00E9).
+            (loc_p / "macroman_cafe.ttf").write_bytes(build_ttf_with_name(base_sel, [(1, 0, 0, 1, b"Caf\x8e")]))
+            long_a = ("L" * 200 + "Alpha").encode("utf-16-be")
+            long_b = ("L" * 200 + "Beta").encode("utf-16-be")
+            (loc_p / "long_alpha.ttf").write_bytes(build_ttf_with_name(base_sel, [(3, 1, 0x0409, 1, long_a)]))
+            (loc_p / "long_beta.ttf").write_bytes(build_ttf_with_name(base_sel, [(3, 1, 0x0409, 1, long_b)]))
+            (loc_p / "fallback_selawk.ttf").write_bytes(base_sel)
+            loc_res = subprocess.run(
+                [str(exe), "--check-localized-names", win_path(loc_p)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertEqual(loc_res.returncode, 0, loc_res.stdout + loc_res.stderr)
+            self.assertIn("LOCALIZED_NAMES=OK", loc_res.stdout)
 
         # 4. Every prefix (0..size-1) of every bundled font is refused and falls back cleanly.
         p_res = subprocess.run(
@@ -5257,23 +5348,23 @@ class Drawing(unittest.TestCase):
                 got_ramp[rm.group(1)] = (int(rm.group(2)), int(rm.group(3)), int(rm.group(4)), int(rm.group(5)))
         self.assertEqual(got_ramp, expected_ramp)
 
-        # Independent check against pinned TextBlock_themeresources.xaml when checkout is present.
-        winui_dir = Path(os.environ["LOCALAPPDATA"]) / "ImpossibleSDK" / "winui" if os.name == "nt" else Path.home() / ".cache/impossible-sdk/winui"
+        # Independent check against pinned TextBlock_themeresources.xaml (required; matches build.yml:63).
+        winui_env = os.environ.get("IMPOSSIBLE_WINUI")
+        winui_dir = Path(winui_env) if winui_env else (Path.home() / ".cache/impossible-sdk/winui")
         tb_xaml = winui_dir / "controls/dev/CommonStyles/TextBlock_themeresources.xaml"
-        if tb_xaml.is_file():
-            import xml.etree.ElementTree as ET
-            xroot = ET.parse(tb_xaml).getroot()
-            k_attr = "{http://schemas.microsoft.com/winfx/2006/xaml}Key"
-            xdoubles = {el.get(k_attr): float(el.text.strip()) for el in xroot if el.tag.endswith("Double") and el.get(k_attr) and el.text}
-            for sname, (fs_fx, lh_fx, _fw, _tr) in got_ramp.items():
-                key_name = sname.replace("Strong", "").replace("Style", "FontSize")
-                self.assertIn(key_name, xdoubles, f"missing {key_name} in pinned TextBlock_themeresources.xaml")
-                self.assertEqual(fs_fx, int(round(xdoubles[key_name] * 65536)), f"{sname} FontSize mismatch vs pinned XAML")
-                # Line height must exceed font size and track Segoe/Selawik's ~1.33em natural line height within 2 DIPs.
-                fs_px = fs_fx / 65536.0
-                lh_px = lh_fx / 65536.0
-                self.assertGreater(lh_px, fs_px)
-                self.assertLessEqual(abs(lh_px - fs_px * 1.33), 2.0, f"{sname} line height {lh_px} drifted from ~1.33*size")
+        self.assertTrue(tb_xaml.is_file(), f"missing pinned WinUI TextBlock_themeresources.xaml at {tb_xaml}")
+        import xml.etree.ElementTree as ET
+        xroot = ET.parse(tb_xaml).getroot()
+        k_attr = "{http://schemas.microsoft.com/winfx/2006/xaml}Key"
+        xdoubles = {el.get(k_attr): float(el.text.strip()) for el in xroot if el.tag.endswith("Double") and el.get(k_attr) and el.text}
+        for sname, (fs_fx, lh_fx, _fw, _tr) in got_ramp.items():
+            key_name = sname.replace("Strong", "").replace("Style", "FontSize")
+            self.assertIn(key_name, xdoubles, f"missing {key_name} in pinned TextBlock_themeresources.xaml")
+            self.assertEqual(fs_fx, int(round(xdoubles[key_name] * 65536)), f"{sname} FontSize mismatch vs pinned XAML")
+            fs_px = fs_fx / 65536.0
+            lh_px = lh_fx / 65536.0
+            self.assertGreater(lh_px, fs_px)
+            self.assertLessEqual(abs(lh_px - fs_px * 1.33), 2.0, f"{sname} line height {lh_px} drifted from ~1.33*size")
 
     def test_fixed_point_text_and_fonts(self):
         exe = BUILD / "test" / "test-text.exe"
