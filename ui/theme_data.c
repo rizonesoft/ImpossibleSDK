@@ -9811,12 +9811,12 @@ const char *const im_value_names[IM_VALUE_COUNT] = {
 };
 
 const im_type_ramp_style im_theme_type_ramp[IM_TYPE_RAMP_COUNT] = {
-    {"CaptionTextBlockStyle", 786432, 1048576, 400u, 0u}, /* IM_TYPE_CAPTION */
-    {"BodyTextBlockStyle", 917504, 1310720, 400u, 0u}, /* IM_TYPE_BODY */
-    {"BodyStrongTextBlockStyle", 917504, 1310720, 600u, 0u}, /* IM_TYPE_BODY_STRONG */
-    {"BodyLargeTextBlockStyle", 1179648, 1572864, 400u, 1u}, /* IM_TYPE_BODY_LARGE */
-    {"SubtitleTextBlockStyle", 1310720, 1835008, 600u, 1u}, /* IM_TYPE_SUBTITLE */
-    {"TitleTextBlockStyle", 1835008, 2359296, 600u, 1u}, /* IM_TYPE_TITLE */
-    {"TitleLargeTextBlockStyle", 2621440, 3407872, 600u, 1u}, /* IM_TYPE_TITLE_LARGE */
-    {"DisplayTextBlockStyle", 4456448, 6029312, 600u, 1u}, /* IM_TYPE_DISPLAY */
+    {"CaptionTextBlockStyle", 786432, 1046016, 400u, 0u}, /* IM_TYPE_CAPTION */
+    {"BodyTextBlockStyle", 917504, 1220352, 400u, 0u}, /* IM_TYPE_BODY */
+    {"BodyStrongTextBlockStyle", 917504, 1220352, 600u, 0u}, /* IM_TYPE_BODY_STRONG */
+    {"BodyLargeTextBlockStyle", 1179648, 1569024, 400u, 1u}, /* IM_TYPE_BODY_LARGE */
+    {"SubtitleTextBlockStyle", 1310720, 1743360, 600u, 1u}, /* IM_TYPE_SUBTITLE */
+    {"TitleTextBlockStyle", 1835008, 2440704, 600u, 1u}, /* IM_TYPE_TITLE */
+    {"TitleLargeTextBlockStyle", 2621440, 3486720, 600u, 1u}, /* IM_TYPE_TITLE_LARGE */
+    {"DisplayTextBlockStyle", 4456448, 5927424, 600u, 1u}, /* IM_TYPE_DISPLAY */
 };

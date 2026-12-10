@@ -5059,19 +5059,19 @@ class Drawing(unittest.TestCase):
             tampered.write_bytes(bytes(raw))
             with self.assertRaises(ValueError):
                 bootstrap.verify_bundled_fonts(td_p)
-            # Removing the entire fonts/ directory must fail both ordinary bootstrap and --check.
+            # Removing the entire fonts/ directory must fail with the missing-manifest diagnostic.
             shutil.rmtree(td_p / "fonts")
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "missing bundled font manifest"):
                 bootstrap.verify_bundled_fonts(td_p)
             (td_p / "tools").mkdir()
             shutil.copy2(ROOT / "tools" / "bootstrap.py", td_p / "tools" / "bootstrap.py")
             shutil.copy2(ROOT / "toolchain.json", td_p / "toolchain.json")
-            for b_flag in (["--check"], ["--verify-fonts"]):
-                br = subprocess.run(
-                    [sys.executable, "-B", str(td_p / "tools" / "bootstrap.py"), *b_flag],
-                    capture_output=True, text=True, stdin=subprocess.DEVNULL,
-                )
-                self.assertNotEqual(br.returncode, 0, f"bootstrap {b_flag} accepted missing fonts/ dir")
+            br = subprocess.run(
+                [sys.executable, "-B", str(td_p / "tools" / "bootstrap.py"), "--verify-fonts"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertNotEqual(br.returncode, 0, "bootstrap --verify-fonts accepted missing fonts/ dir")
+            self.assertIn("missing bundled font manifest", br.stderr)
 
         exe = BUILD / "test" / "test-fontset.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
@@ -5328,25 +5328,16 @@ class Drawing(unittest.TestCase):
         self.assertGreater(int(pm.group(1)), 2_000_000)
 
         # 5. WinUI 3 Fluent type ramp (Caption through Display): verify independently against pinned
-        #    TextBlock_themeresources.xaml (sizes, weights, OpticalMarginAlignment) and DirectWrite GlyphTypeface.Height.
+        #    TextBlock_themeresources.xaml (resolved BasedOn inheritance for FontSize, FontWeight,
+        #    OpticalMarginAlignment) and real Windows WPF TextBlock / GlyphTypeface single-line height.
         r_res = subprocess.run([str(exe), "--check-type-ramp"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(r_res.returncode, 0, r_res.stdout + r_res.stderr)
-        expected_ramp = {
-            "CaptionTextBlockStyle": (12 * 65536, 16 * 65536, 400, 0),
-            "BodyTextBlockStyle": (14 * 65536, 20 * 65536, 400, 0),
-            "BodyStrongTextBlockStyle": (14 * 65536, 20 * 65536, 600, 0),
-            "BodyLargeTextBlockStyle": (18 * 65536, 24 * 65536, 400, 1),
-            "SubtitleTextBlockStyle": (20 * 65536, 28 * 65536, 600, 1),
-            "TitleTextBlockStyle": (28 * 65536, 36 * 65536, 600, 1),
-            "TitleLargeTextBlockStyle": (40 * 65536, 52 * 65536, 600, 1),
-            "DisplayTextBlockStyle": (68 * 65536, 92 * 65536, 600, 1),
-        }
         got_ramp = {}
         for line in r_res.stdout.splitlines():
             rm = re.match(r"^RAMP (\S+) size=(\d+) lh=(\d+) weight=(\d+) trim=(\d+)$", line)
             if rm:
                 got_ramp[rm.group(1)] = (int(rm.group(2)), int(rm.group(3)), int(rm.group(4)), int(rm.group(5)))
-        self.assertEqual(got_ramp, expected_ramp)
+        self.assertEqual(len(got_ramp), 8, f"expected 8 type ramp styles, got {got_ramp}")
 
         # Independent check against pinned TextBlock_themeresources.xaml (required; matches build.yml:63).
         winui_env = os.environ.get("IMPOSSIBLE_WINUI")
@@ -5357,14 +5348,93 @@ class Drawing(unittest.TestCase):
         xroot = ET.parse(tb_xaml).getroot()
         k_attr = "{http://schemas.microsoft.com/winfx/2006/xaml}Key"
         xdoubles = {el.get(k_attr): float(el.text.strip()) for el in xroot if el.tag.endswith("Double") and el.get(k_attr) and el.text}
-        for sname, (fs_fx, lh_fx, _fw, _tr) in got_ramp.items():
-            key_name = sname.replace("Strong", "").replace("Style", "FontSize")
-            self.assertIn(key_name, xdoubles, f"missing {key_name} in pinned TextBlock_themeresources.xaml")
-            self.assertEqual(fs_fx, int(round(xdoubles[key_name] * 65536)), f"{sname} FontSize mismatch vs pinned XAML")
-            fs_px = fs_fx / 65536.0
+        xstyles = {}
+        for el in xroot:
+            if el.tag.endswith("Style") and el.get(k_attr):
+                setters = {}
+                for ch in el:
+                    if ch.tag.endswith("Setter") and ch.get("Property") and ch.get("Value") is not None:
+                        setters[ch.get("Property")] = ch.get("Value").strip()
+                bo = el.get("BasedOn") or ""
+                bo_m = re.search(r"StaticResource\s+(\w+)", bo)
+                xstyles[el.get(k_attr)] = (bo_m.group(1) if bo_m else None, setters)
+
+        def resolve_xaml_style(sk):
+            bo, own = xstyles[sk]
+            merged = resolve_xaml_style(bo) if bo else {}
+            merged.update(own)
+            return merged
+
+        fw_map = {"Thin": 100, "ExtraLight": 200, "Light": 300, "SemiLight": 350, "Normal": 400,
+                  "Medium": 500, "SemiBold": 600, "Bold": 700, "ExtraBold": 800, "Black": 900}
+        # Measure real Windows WPF TextBlock (LineStackingStrategy=MaxHeight, TextLineBounds=Full) for each style.
+        sizes_csv = ",".join(str(got_ramp[s][0] / 65536.0) for s in got_ramp)
+        ps_ramp = (
+            "Add-Type -AssemblyName PresentationCore,PresentationFramework\n"
+            "$ff = New-Object System.Windows.Media.FontFamily('Segoe UI Variable Text, Segoe UI')\n"
+            "$tf = New-Object System.Windows.Media.Typeface($ff, [System.Windows.FontStyles]::Normal, "
+            "[System.Windows.FontWeights]::Normal, [System.Windows.FontStretches]::Normal)\n"
+            "$gt = $null; $null = $tf.TryGetGlyphTypeface([ref]$gt)\n"
+            f"foreach ($sz in @({sizes_csv})) {{\n"
+            "  $tb = New-Object System.Windows.Controls.TextBlock\n"
+            "  $tb.FontFamily = $ff; $tb.FontSize = [double]$sz; $tb.Text = 'Ag'\n"
+            "  $tb.Measure([System.Windows.Size]::new(2000, 2000))\n"
+            "  Write-Output (\"$sz \" + [Math]::Round($gt.Height * [double]$sz, 6) + \" \" + [Math]::Round($tb.DesiredSize.Height, 6))\n"
+            "}\n"
+        )
+        ps_r = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-Command", ps_ramp],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+        )
+        self.assertEqual(ps_r.returncode, 0, ps_r.stdout + ps_r.stderr)
+        wpf_heights = {}
+        for ln in ps_r.stdout.splitlines():
+            parts = ln.strip().split()
+            if len(parts) == 3:
+                wpf_heights[float(parts[0])] = (float(parts[1]), float(parts[2]))
+
+        for sname, (fs_fx, lh_fx, fw, tr) in got_ramp.items():
+            props = resolve_xaml_style(sname)
+            fs_raw = props["FontSize"]
+            fs_m = re.search(r"StaticResource\s+(\w+)", fs_raw)
+            expected_fs_px = xdoubles[fs_m.group(1)] if fs_m else float(fs_raw)
+            expected_fw = fw_map[props.get("FontWeight", "Normal")]
+            expected_tr = 1 if props.get("OpticalMarginAlignment") == "TrimSideBearings" else 0
+            self.assertEqual(fs_fx, int(round(expected_fs_px * 65536)), f"{sname} FontSize mismatch vs pinned XAML")
+            self.assertEqual(fw, expected_fw, f"{sname} FontWeight mismatch vs pinned XAML")
+            self.assertEqual(tr, expected_tr, f"{sname} OpticalMarginAlignment mismatch vs pinned XAML")
+            self.assertIn(expected_fs_px, wpf_heights, f"missing WPF measurement for {sname} size={expected_fs_px}")
+            gt_h, desired_h = wpf_heights[expected_fs_px]
             lh_px = lh_fx / 65536.0
-            self.assertGreater(lh_px, fs_px)
-            self.assertLessEqual(abs(lh_px - fs_px * 1.33), 2.0, f"{sname} line height {lh_px} drifted from ~1.33*size")
+            self.assertLessEqual(abs(lh_px - gt_h), 0.005, f"{sname} line height {lh_px} != WPF GlyphTypeface {gt_h}")
+            self.assertLessEqual(abs(lh_px - desired_h), 0.01, f"{sname} line height {lh_px} != WPF TextBlock {desired_h}")
+
+        # 6. CMake consumer linking ImpossibleSDK alone resolves <impossible/fonts.h> cleanly.
+        with tempfile.TemporaryDirectory() as ctd:
+            cdir = Path(ctd)
+            (cdir / "main.c").write_text(
+                '#include <impossible/fonts.h>\n'
+                'int im_main(void) {\n'
+                '    im_win_font_buffer b = {0, 0, 0};\n'
+                '    if (im_win_fonts_find_family("Segoe UI Variable", &b)) im_win_font_buffer_free(&b);\n'
+                '    return 0;\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            sdk_cmake = (ROOT / "cmake" / "ImpossibleSDK.cmake").as_posix()
+            (cdir / "CMakeLists.txt").write_text(
+                'cmake_minimum_required(VERSION 3.24)\n'
+                'project(font_consumer C ASM)\n'
+                f'include("{sdk_cmake}")\n'
+                'add_executable(font_consumer main.c)\n'
+                'target_link_libraries(font_consumer PRIVATE ImpossibleSDK)\n'
+                'target_link_options(font_consumer PRIVATE -fuse-ld=lld -nostdlib -Wl,-e,impossible_start)\n',
+                encoding="utf-8",
+            )
+            cbuild = cdir / "build"
+            import build as build_mod
+            build_mod.build(cdir, cbuild, test=False, check_headers=False)
+            self.assertTrue((cbuild / "font_consumer.exe").is_file(), "font_consumer.exe not produced")
 
     def test_fixed_point_text_and_fonts(self):
         exe = BUILD / "test" / "test-text.exe"

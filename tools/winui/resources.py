@@ -33,14 +33,14 @@ SLOTS = ["SystemAccentColor", "SystemAccentColorLight1", "SystemAccentColorLight
 NAMED = {"Transparent": 0x00FFFFFF, "White": 0xFFFFFFFF, "Black": 0xFF000000, "LightGray": 0xFFD3D3D3}
 NUMBERS = {"Double": 1, "Thickness": 4, "CornerRadius": 4, "Int32": 1}
 TYPE_RAMP_STYLES = [
-    ("IM_TYPE_CAPTION", "CaptionTextBlockStyle", 16),
-    ("IM_TYPE_BODY", "BodyTextBlockStyle", 20),
-    ("IM_TYPE_BODY_STRONG", "BodyStrongTextBlockStyle", 20),
-    ("IM_TYPE_BODY_LARGE", "BodyLargeTextBlockStyle", 24),
-    ("IM_TYPE_SUBTITLE", "SubtitleTextBlockStyle", 28),
-    ("IM_TYPE_TITLE", "TitleTextBlockStyle", 36),
-    ("IM_TYPE_TITLE_LARGE", "TitleLargeTextBlockStyle", 52),
-    ("IM_TYPE_DISPLAY", "DisplayTextBlockStyle", 92),
+    ("IM_TYPE_CAPTION", "CaptionTextBlockStyle"),
+    ("IM_TYPE_BODY", "BodyTextBlockStyle"),
+    ("IM_TYPE_BODY_STRONG", "BodyStrongTextBlockStyle"),
+    ("IM_TYPE_BODY_LARGE", "BodyLargeTextBlockStyle"),
+    ("IM_TYPE_SUBTITLE", "SubtitleTextBlockStyle"),
+    ("IM_TYPE_TITLE", "TitleTextBlockStyle"),
+    ("IM_TYPE_TITLE_LARGE", "TitleLargeTextBlockStyle"),
+    ("IM_TYPE_DISPLAY", "DisplayTextBlockStyle"),
 ]
 FONT_WEIGHTS = {
     "Thin": 100, "ExtraLight": 200, "Light": 300, "SemiLight": 350,
@@ -246,16 +246,35 @@ def collect_type_ramp(folder):
         merged.update(own)
         return merged
 
+    # Derive natural MaxHeight/Full line advance ratio from bundled metric-compatible Selawik OS/2 metrics
+    # (usWinAscent + usWinDescent) / unitsPerEm, which matches Segoe UI / Segoe UI Variable exactly (2724 / 2048).
+    import struct
+    selawk_bytes = (ROOT / "fonts/selawk.ttf").read_bytes()
+    nt = struct.unpack_from(">H", selawk_bytes, 4)[0]
+    tables = {}
+    for i in range(nt):
+        t_tag, _cs, t_off, t_len = struct.unpack_from(">4sIII", selawk_bytes, 12 + i * 16)
+        tables[t_tag] = (t_off, t_len)
+    upem = struct.unpack_from(">H", selawk_bytes, tables[b"head"][0] + 18)[0]
+    win_ascent, win_descent = struct.unpack_from(">HH", selawk_bytes, tables[b"OS/2"][0] + 74)
+    line_advance_units = win_ascent + win_descent
+
     ramp = []
-    for enum_name, style_key, line_height_px in TYPE_RAMP_STYLES:
+    for enum_name, style_key in TYPE_RAMP_STYLES:
         props = resolve_setters(style_key)
         fs_raw = props.get("FontSize", "")
         fs_ref = reference(fs_raw)
         font_size = doubles[fs_ref] if fs_ref and fs_ref in doubles else fixed(fs_raw)
+        lh_raw = props.get("LineHeight")
+        if lh_raw:
+            lh_ref = reference(lh_raw)
+            line_height = doubles[lh_ref] if lh_ref and lh_ref in doubles else fixed(lh_raw)
+        else:
+            line_height = (font_size * line_advance_units + upem // 2) // upem
         fw_raw = props.get("FontWeight", "Normal")
         font_weight = FONT_WEIGHTS[fw_raw] if fw_raw in FONT_WEIGHTS else int(fw_raw)
         trim = 1 if props.get("OpticalMarginAlignment") == "TrimSideBearings" else 0
-        ramp.append((enum_name, style_key, font_size, line_height_px * 65536, font_weight, trim))
+        ramp.append((enum_name, style_key, font_size, line_height, font_weight, trim))
     return ramp
 
 

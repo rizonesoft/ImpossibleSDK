@@ -317,6 +317,9 @@ if(NOT TARGET ImpossibleUI)
     set_target_properties(ImpossibleUI PROPERTIES
         INTERFACE_IMPOSSIBLE_PARTS "ui"
         TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
+    # src/fonts.c in ImpossibleSDK calls im_fontset_* from ImpossibleUI; propagate link dependency
+    # privately so consumers linking ImpossibleSDK alone resolve <impossible/fonts.h> cleanly.
+    target_link_libraries(ImpossibleSDK PRIVATE ImpossibleUI)
 endif()
 
 if(NOT TARGET ImpossibleUISimd)

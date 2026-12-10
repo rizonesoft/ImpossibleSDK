@@ -420,6 +420,91 @@ static int cmd_check_prefixes(const wchar_t *fonts_dir, im_allocator alloc) {
         im_fontset_destroy(&fs_fb);
     }
 
+    /* Invalid 12-byte all-zero header must report 0 faces and be refused by registration. */
+    {
+        uint8_t zero12[12];
+        for (int z = 0; z < 12; z++) zero12[z] = 0u;
+        if (im_fontset_face_count(zero12, sizeof(zero12)) != 0u) {
+            write_str(STD_ERROR_HANDLE, "FAIL: face_count accepted 12-byte zero header\n");
+            for (uint32_t j = 0; j < 10u; j++) if (bufs[j]) im_free(bufs[j]);
+            im_fontset_destroy(&fs);
+            return 1;
+        }
+    }
+
+    /* Full-length damaged cmap Format-4 (invalid segCountX2: 0, odd 3, out-of-bounds 0xFFFE)
+       must be refused at registration so lookup falls back to designated fallback slot 1. */
+    {
+        size_t sz = sizes[0];
+        uint8_t *bad = (uint8_t *)im_alloc(sz);
+        if (!bad) {
+            for (uint32_t j = 0; j < 10u; j++) if (bufs[j]) im_free(bufs[j]);
+            im_fontset_destroy(&fs);
+            return 1;
+        }
+        for (size_t k = 0; k < sz; k++) bad[k] = bufs[0][k];
+
+        /* Locate cmap table and patch every Format-4 subtable's segCountX2 field. */
+        uint16_t num_tables = (uint16_t)(((uint16_t)bad[4] << 8) | bad[5]);
+        uint32_t cmap_off = 0u, cmap_len = 0u;
+        for (uint16_t t = 0u; t < num_tables; t++) {
+            size_t rec = 12u + (size_t)t * 16u;
+            if (bad[rec] == 'c' && bad[rec + 1] == 'm' && bad[rec + 2] == 'a' && bad[rec + 3] == 'p') {
+                cmap_off = ((uint32_t)bad[rec + 8] << 24) | ((uint32_t)bad[rec + 9] << 16) |
+                           ((uint32_t)bad[rec + 10] << 8) | bad[rec + 11];
+                cmap_len = ((uint32_t)bad[rec + 12] << 24) | ((uint32_t)bad[rec + 13] << 16) |
+                           ((uint32_t)bad[rec + 14] << 8) | bad[rec + 15];
+                break;
+            }
+        }
+        static const uint16_t bad_segs[3] = { 0u, 3u, 0xFFFEu };
+        im_font expected_fb;
+        if (cmap_off == 0u || cmap_len < 4u || !im_font_init(&expected_fb, bufs[5], sizes[5])) {
+            write_str(STD_ERROR_HANDLE, "FAIL: cannot locate cmap in selawk.ttf\n");
+            im_free(bad);
+            for (uint32_t j = 0; j < 10u; j++) if (bufs[j]) im_free(bufs[j]);
+            im_fontset_destroy(&fs);
+            return 1;
+        }
+        for (int bi = 0; bi < 3; bi++) {
+            for (size_t k = 0; k < sz; k++) bad[k] = bufs[0][k];
+            uint16_t nsub = (uint16_t)(((uint16_t)bad[cmap_off + 2] << 8) | bad[cmap_off + 3]);
+            int patched = 0;
+            for (uint16_t si = 0u; si < nsub; si++) {
+                size_t srec = (size_t)cmap_off + 4u + (size_t)si * 8u;
+                uint32_t rel = ((uint32_t)bad[srec + 4] << 24) | ((uint32_t)bad[srec + 5] << 16) |
+                               ((uint32_t)bad[srec + 6] << 8) | bad[srec + 7];
+                size_t sub = (size_t)cmap_off + (size_t)rel;
+                uint16_t fmt = (uint16_t)(((uint16_t)bad[sub] << 8) | bad[sub + 1]);
+                if (fmt == 4u) {
+                    bad[sub + 6] = (uint8_t)(bad_segs[bi] >> 8);
+                    bad[sub + 7] = (uint8_t)(bad_segs[bi] & 0xFFu);
+                    patched++;
+                }
+            }
+            im_fontset fs_cmap;
+            im_fontset_init(&fs_cmap, alloc);
+            im_fontset_add_memory(&fs_cmap, bufs[8], sizes[8], 8u);
+            im_fontset_add_memory(&fs_cmap, bufs[5], sizes[5], 5u);
+            im_fontset_set_fallback(&fs_cmap, 1u);
+            im_font opened;
+            int32_t slot = -1;
+            if (patched == 0 ||
+                im_fontset_add_memory(&fs_cmap, bad, sz, 77u) != 0u ||
+                !im_fontset_open_match(&fs_cmap, "Selawik", 400u, 5u, IM_FONT_SLOPE_NORMAL, &opened, &slot) ||
+                slot != 1 || opened.metrics.num_glyphs != expected_fb.metrics.num_glyphs) {
+                write_str(STD_ERROR_HANDLE, "FAIL: damaged cmap Format-4 was not refused into designated fallback slot 1\n");
+                im_fontset_destroy(&fs_cmap);
+                im_free(bad);
+                for (uint32_t j = 0; j < 10u; j++) if (bufs[j]) im_free(bufs[j]);
+                im_fontset_destroy(&fs);
+                return 1;
+            }
+            im_fontset_destroy(&fs_cmap);
+        }
+        im_free(bad);
+    }
+
     write_str(STD_OUTPUT_HANDLE, "PREFIXES: total=");
     write_u64(STD_OUTPUT_HANDLE, total_prefixes);
     write_str(STD_OUTPUT_HANDLE, " refused=");

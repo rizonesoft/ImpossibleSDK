@@ -671,6 +671,39 @@ class BootstrapTest(unittest.TestCase):
             self.assertFalse(checkout.exists())
             self.assertEqual(list((repo / "build").glob(".llvm-runtimes-stage-*")), [])
 
+    def test_missing_bundled_fonts_fails_bootstrap_and_check(self):
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            arc_dir = tmp / "archives"
+            arc_dir.mkdir()
+            arc = arc_dir / "llvm-test.tar.xz"
+            arc_sha, tree_sha = _make_runtime_tarball(tmp, arc, "v1")
+            tools_dir = tmp / "tools"
+            manifest = {
+                "windows": [],
+                "linux": [],
+                "sources": [{
+                    "name": "llvm-runtimes",
+                    "version": "23.1.2",
+                    "probe": "libcxx/CMakeLists.txt",
+                    "extract": ["libcxx", "libcxxabi", "libunwind", "runtimes", "cmake"],
+                    "tree_sha256": tree_sha,
+                    "url": "http://127.0.0.1:1/llvm-test.tar.xz",
+                    "sha256": arc_sha,
+                }],
+            }
+            repo = self._make_repo(tmp, manifest)
+            res_ok = self._run(repo, tools_dir, "--archives", str(arc_dir))
+            self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+            chk_ok = self._run(repo, tools_dir, "--check")
+            self.assertEqual(chk_ok.returncode, 0, chk_ok.stderr)
+
+            shutil.rmtree(repo / "fonts")
+            for args in ((), ("--check",)):
+                res = self._run(repo, tools_dir, *args)
+                self.assertNotEqual(res.returncode, 0, f"bootstrap {args} accepted missing fonts/")
+                self.assertIn("missing bundled font manifest", res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

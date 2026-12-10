@@ -355,6 +355,61 @@ static bool parse_cmap(im_font *font) {
         }
         if ((size_t)sub_len > len - sub_rel) continue;
 
+        size_t sub_off = base + sub_rel;
+        size_t sub_end = sub_off + (size_t)sub_len;
+        if (fmt == 4u) {
+            uint16_t seg_count_x2 = 0;
+            if (!rd_u16(d, sub_end, sub_off + 6u, &seg_count_x2) ||
+                seg_count_x2 < 2u || (seg_count_x2 & 1u) != 0u) continue;
+            uint16_t seg_count = (uint16_t)(seg_count_x2 / 2u);
+            size_t end_codes = sub_off + 14u;
+            if (!range_ok(sub_end, end_codes, (size_t)seg_count_x2 * 4u + 2u)) continue;
+            size_t start_codes = end_codes + (size_t)seg_count_x2 + 2u;
+            size_t id_range_offs = start_codes + (size_t)seg_count_x2 * 2u;
+            bool segs_ok = true;
+            uint16_t prev_end = 0u;
+            for (uint16_t s = 0u; s < seg_count; ++s) {
+                uint16_t end_c = 0u, start_c = 0u, range_off = 0u;
+                if (!rd_u16(d, sub_end, end_codes + (size_t)s * 2u, &end_c) ||
+                    !rd_u16(d, sub_end, start_codes + (size_t)s * 2u, &start_c) ||
+                    !rd_u16(d, sub_end, id_range_offs + (size_t)s * 2u, &range_off)) {
+                    segs_ok = false;
+                    break;
+                }
+                if (start_c > end_c) { segs_ok = false; break; }
+                if (s > 0u && end_c < prev_end) { segs_ok = false; break; }
+                if (range_off != 0u) {
+                    if ((range_off & 1u) != 0u) { segs_ok = false; break; }
+                    size_t last_glyph_addr = id_range_offs + (size_t)s * 2u + (size_t)range_off +
+                                             (size_t)(end_c - start_c) * 2u;
+                    if (!range_ok(sub_end, last_glyph_addr, 2u)) { segs_ok = false; break; }
+                }
+                prev_end = end_c;
+            }
+            if (!segs_ok || prev_end != 0xFFFFu) continue;
+        } else if (fmt == 12u) {
+            uint32_t num_groups = 0u;
+            if (!rd_u32(d, sub_end, sub_off + 12u, &num_groups)) continue;
+            if ((size_t)num_groups > ((size_t)sub_len - 16u) / 12u) continue;
+            size_t groups_off = sub_off + 16u;
+            bool groups_ok = true;
+            uint32_t prev_end = 0u;
+            for (uint32_t g = 0u; g < num_groups; ++g) {
+                size_t grec = groups_off + (size_t)g * 12u;
+                uint32_t start_cp = 0u, end_cp = 0u;
+                if (!rd_u32(d, sub_end, grec, &start_cp) || !rd_u32(d, sub_end, grec + 4u, &end_cp)) {
+                    groups_ok = false;
+                    break;
+                }
+                if (start_cp > end_cp || (g > 0u && start_cp <= prev_end)) {
+                    groups_ok = false;
+                    break;
+                }
+                prev_end = end_cp;
+            }
+            if (!groups_ok) continue;
+        }
+
         int rank = -1;
         if (plat == 3u && enc == 10u && fmt == 12u) rank = 5;
         else if (plat == 0u && enc == 4u && fmt == 12u) rank = 4;

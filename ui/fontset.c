@@ -58,6 +58,10 @@ static bool fs_find_table(const uint8_t *data, size_t size, uint32_t sfnt_off, u
     return false;
 }
 
+static bool fs_valid_sfnt_tag(uint32_t tag) {
+    return tag == 0x00010000u || tag == 0x74727565u /* 'true' */ || tag == 0x4F54544Fu /* 'OTTO' */;
+}
+
 static bool fs_get_sfnt_offset(const uint8_t *data, size_t size, uint32_t face_index,
                                uint32_t *out_off, uint32_t *out_face_count) {
     if (!data || size < 12u) return false;
@@ -68,11 +72,13 @@ static bool fs_get_sfnt_offset(const uint8_t *data, size_t size, uint32_t face_i
         if (face_index >= num_faces) return false;
         if ((size_t)12u + (size_t)num_faces * 4u > size) return false;
         uint32_t off = rd_u32(data + 12u + (size_t)face_index * 4u);
-        if (off >= size) return false;
+        if (off > size || size - off < 12u) return false;
+        if (!fs_valid_sfnt_tag(rd_u32(data + off))) return false;
         *out_off = off;
         if (out_face_count) *out_face_count = num_faces;
         return true;
     }
+    if (!fs_valid_sfnt_tag(tag)) return false;
     if (face_index != 0u) return false;
     *out_off = 0u;
     if (out_face_count) *out_face_count = 1u;
@@ -235,10 +241,8 @@ uint32_t im_fontset_face_count(const uint8_t *data, size_t size) {
     return count;
 }
 
-bool im_fontset_face_has_family(const uint8_t *data, size_t size, uint32_t face_index, const char *family_utf8) {
-    if (!data || size < 12u || !family_utf8 || !family_utf8[0]) return false;
-    im_font probe;
-    if (!im_font_init_face(&probe, data, size, face_index)) return false;
+static bool fs_face_has_family_unchecked(const uint8_t *data, size_t size, uint32_t face_index,
+                                         const char *family_utf8) {
     uint32_t sfnt_off = 0u;
     if (!fs_get_sfnt_offset(data, size, face_index, &sfnt_off, NULL)) return false;
     uint32_t name_off = 0u, name_len = 0u;
@@ -271,6 +275,13 @@ bool im_fontset_face_has_family(const uint8_t *data, size_t size, uint32_t face_
         if (record_matches_utf8(data + name_off + abs_rel, len, is_mac, family_utf8)) return true;
     }
     return false;
+}
+
+bool im_fontset_face_has_family(const uint8_t *data, size_t size, uint32_t face_index, const char *family_utf8) {
+    if (!data || size < 12u || !family_utf8 || !family_utf8[0]) return false;
+    im_font probe;
+    if (!im_font_init_face(&probe, data, size, face_index)) return false;
+    return fs_face_has_family_unchecked(data, size, face_index, family_utf8);
 }
 
 bool im_fontset_inspect_face(const uint8_t *data, size_t size, uint32_t face_index, im_font_face_info *out) {
@@ -480,7 +491,7 @@ int32_t im_fontset_match(const im_fontset *fs, const char *family, uint16_t weig
         for (uint32_t i = 0u; i < fs->count; i++) {
             const im_font_face_info *f = &fs->faces[i];
             if (!f->valid) continue;
-            if (!im_fontset_face_has_family(f->data, f->size, f->face_index, family)) {
+            if (!fs_face_has_family_unchecked(f->data, f->size, f->face_index, family)) {
                 continue;
             }
             wws_score sc = score_face(f, weight, stretch, slope);
