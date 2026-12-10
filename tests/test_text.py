@@ -467,9 +467,7 @@ class GlyphCacheTest(unittest.TestCase):
 
         # Planted production key-reuse fault at the FULL 4 MB budget: compile a temp copy of ui/glyphs.c
         # whose keys_equal returns false and verify the 4 MB scroll workload fails the < 1% miss budget!
-        from tools import bootstrap as bs
-
-        cc = bs.home(next(p for p in bs.components() if p["name"] == "llvm-mingw")) / "bin" / (
+        cc = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")) / "bin" / (
             "x86_64-w64-mingw32-clang.exe" if os.name == "nt" else "x86_64-w64-mingw32-clang"
         )
         with tempfile.TemporaryDirectory(prefix="glyphs-planted-") as td:
