@@ -235,19 +235,19 @@ static void emit_live_shared_tree(im_allocator alloc, const im_accent_shades *os
             im_resources_set_brush_override_by_name(&t, panelA, IM_REQ_THEME_DEFAULT, "AccentFillColorDefaultBrush", 0xFFD13438u);
             im_resources_set_brush_override_by_name(&t, panelA, IM_REQ_THEME_DEFAULT, "AccentFillColorSecondaryBrush", 0xFFD13438u);
             im_resources_set_brush_override_by_name(&t, panelA, IM_REQ_THEME_DEFAULT, "AccentFillColorTertiaryBrush", 0xFFD13438u);
-            im_resources_restyle_tree(&t, win, &win_dark, 0u);
+            im_resources_restyle_tree(&t, win, &win_dark, 1000u);
             for (int pi = 0; pi < 2; pi++)
                 for (int idx = 0; idx < 12; idx++)
-                    im_states_refresh_theme(&sms[pi][idx], &win_dark, 0u);
+                    im_states_refresh_theme(&sms[pi][idx], &win_dark, 1000u);
         } else if (phase == 2) {
             im_node_set_requested_theme(panelA, IM_REQ_THEME_DEFAULT);
             im_resources_clear_brush_override_by_name(panelA, IM_REQ_THEME_DEFAULT, "AccentFillColorDefaultBrush");
             im_resources_clear_brush_override_by_name(panelA, IM_REQ_THEME_DEFAULT, "AccentFillColorSecondaryBrush");
             im_resources_clear_brush_override_by_name(panelA, IM_REQ_THEME_DEFAULT, "AccentFillColorTertiaryBrush");
-            im_resources_restyle_tree(&t, win, &win_dark, 0u);
+            im_resources_restyle_tree(&t, win, &win_dark, 1000u);
             for (int pi = 0; pi < 2; pi++)
                 for (int idx = 0; idx < 12; idx++)
-                    im_states_refresh_theme(&sms[pi][idx], &win_dark, 0u);
+                    im_states_refresh_theme(&sms[pi][idx], &win_dark, 1000u);
         }
         uint32_t *pix = frames[phase];
         for (int i = 0; i < W * H; i++) pix[i] = 0xFF202020u;
@@ -259,7 +259,7 @@ static void emit_live_shared_tree(im_allocator alloc, const im_accent_shades *os
                     int idx = row * 4 + col;
                     int x0 = 12 + col * 64;
                     int y0 = panel_y + 4 + row * 28;
-                    im_states_draw_button(&sms[pi][idx], &s, (im_rect){ FX(x0), FX(y0), FX(x0 + 60), FX(y0 + 24) }, 0u);
+                    im_states_draw_button(&sms[pi][idx], &s, (im_rect){ FX(x0), FX(y0), FX(x0 + 60), FX(y0 + 24) }, 1000u);
                 }
             }
         }
