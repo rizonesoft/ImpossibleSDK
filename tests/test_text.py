@@ -456,7 +456,8 @@ class GlyphCacheTest(unittest.TestCase):
         self.assertGreater(total, 10000)
         self.assertEqual(hits + misses + bypasses, total)
         self.assertEqual(bypasses, 0)
-        self.assertEqual(rasters, misses)
+        self.assertLessEqual(rasters, misses)
+        self.assertEqual(rasters, 0)
         self.assertLessEqual(used, cache_bytes)
         self.assertLessEqual(peak, cache_bytes)
         self.assertTrue(

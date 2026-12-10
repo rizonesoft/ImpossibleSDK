@@ -279,8 +279,7 @@ static bool fs_face_has_family_unchecked(const uint8_t *data, size_t size, uint3
 
 bool im_fontset_face_has_family(const uint8_t *data, size_t size, uint32_t face_index, const char *family_utf8) {
     if (!data || size < 12u || !family_utf8 || !family_utf8[0]) return false;
-    im_font probe;
-    if (!im_font_init_face(&probe, data, size, face_index)) return false;
+    if (!im_font_validate_face(data, size, face_index)) return false;
     return fs_face_has_family_unchecked(data, size, face_index, family_utf8);
 }
 
@@ -289,9 +288,9 @@ bool im_fontset_inspect_face(const uint8_t *data, size_t size, uint32_t face_ind
     fs_zero(out, sizeof(*out));
     if (!data || size < 12u) return false;
 
-    /* Full structural validation through im_font_init_face guarantees damaged/truncated faces are refused. */
-    im_font probe;
-    if (!im_font_init_face(&probe, data, size, face_index)) {
+    /* Full structural validation through im_font_validate_face guarantees damaged/truncated faces are refused
+       without hashing whole font collections on every discovery probe. */
+    if (!im_font_validate_face(data, size, face_index)) {
         return false;
     }
 

@@ -85,6 +85,10 @@ bool im_font_init(im_font *font, const uint8_t *data, size_t size);
    Returns false and zeroes *font on invalid face_index or malformed font data. */
 bool im_font_init_face(im_font *font, const uint8_t *data, size_t size, uint32_t face_index);
 
+/* Structurally validate a specific face index inside data[0..size-1] without computing face_id or
+   retaining a parsed im_font. Used by font discovery to avoid hashing whole collections per probe. */
+bool im_font_validate_face(const uint8_t *data, size_t size, uint32_t face_index);
+
 /* Return the font-wide metrics in font design units. */
 im_font_metrics im_font_get_metrics(const im_font *font);
 

@@ -306,17 +306,18 @@ static void translate_path_fx(im_path *path, im_fixed dx, im_fixed dy) {
 static bool draw_outline_direct(im_surface *surface, im_allocator scratch_alloc, const im_font *font,
                                 uint16_t glyph_id, im_fixed x, im_fixed y, im_fixed size_px,
                                 uint32_t argb, bool use_snapped_device,
-                                int32_t cell_x, uint8_t phase_x, int32_t cell_y) {
+                                int32_t cell_x, uint8_t phase_x, int32_t cell_y,
+                                uint64_t *out_rasterized) {
     im_path path;
     if (!im_path_init(&path, scratch_alloc, IM_FILL_NON_ZERO)) return false;
     bool ok = im_font_glyph_outline(font, glyph_id, size_px, &path);
     if (ok && path.count > 0u) {
+        if (out_rasterized) (*out_rasterized)++;
         if (use_snapped_device) {
-            im_fixed sx = sat_fx_i64((int64_t)cell_x * IM_ONE + (int64_t)phase_x * (IM_ONE / 4));
-            im_fixed sy = sat_fx_i64((int64_t)cell_y * IM_ONE);
-            translate_path_fx(&path, sx, sy);
+            translate_path_fx(&path, (im_fixed)((int32_t)phase_x * (IM_ONE / 4)), 0);
             const im_transform *saved_tr = surface->transform;
-            surface->transform = NULL;
+            im_transform int_tr = { IM_TR_ONE, 0, 0, IM_TR_ONE, (int64_t)cell_x * IM_TR_ONE, (int64_t)cell_y * IM_TR_ONE };
+            surface->transform = &int_tr;
             im_path_data view = im_path_view(&path);
             ok = im_path_fill_argb(surface, scratch_alloc, &view, argb);
             surface->transform = saved_tr;
@@ -359,9 +360,8 @@ bool im_glyph_cache_draw_axes(im_glyph_cache *cache, im_surface *surface, im_all
     if (!im_glyph_snap_device_origin(surface->transform, x, y, &cell_x, &phase_x, &cell_y)) {
         if (canon_heap_bytes > 0u) scratch_alloc.free(scratch_alloc.ctx, canon, canon_heap_bytes);
         cache->stats.bypasses++;
-        cache->stats.rasterizations++;
         return draw_outline_direct(surface, scratch_alloc, font, glyph_id, x, y, size_px, argb,
-                                   false, 0, 0u, 0);
+                                   false, 0, 0u, 0, &cache->stats.rasterizations);
     }
 
     /* Zero-capacity cache bypasses directly to the snapped outline path. */
@@ -372,9 +372,8 @@ bool im_glyph_cache_draw_axes(im_glyph_cache *cache, im_surface *surface, im_all
         sizeof(im_glyph_entry) + axes_bytes > cache->max_bytes - cache->bucket_bytes) {
         if (canon_heap_bytes > 0u) scratch_alloc.free(scratch_alloc.ctx, canon, canon_heap_bytes);
         cache->stats.bypasses++;
-        cache->stats.rasterizations++;
         return draw_outline_direct(surface, scratch_alloc, font, glyph_id, x, y, size_px, argb,
-                                   true, cell_x, phase_x, cell_y);
+                                   true, cell_x, phase_x, cell_y, &cache->stats.rasterizations);
     }
 
     /* Step 1: O(1) hash lookup BEFORE any outline extraction or rasterization. */
@@ -430,9 +429,8 @@ bool im_glyph_cache_draw_axes(im_glyph_cache *cache, im_surface *surface, im_all
     if (oversized) {
         if (canon_heap_bytes > 0u) scratch_alloc.free(scratch_alloc.ctx, canon, canon_heap_bytes);
         cache->stats.bypasses++;
-        cache->stats.rasterizations++;
         return draw_outline_direct(surface, scratch_alloc, font, glyph_id, x, y, size_px, argb,
-                                   true, cell_x, phase_x, cell_y);
+                                   true, cell_x, phase_x, cell_y, &cache->stats.rasterizations);
     }
 
     bool is_empty = (w <= 0 || h_px <= 0 || scratch_cov == NULL);
@@ -494,9 +492,8 @@ bool im_glyph_cache_draw_axes(im_glyph_cache *cache, im_surface *surface, im_all
     cache->bytes_used += total_bytes;
     cache->entry_count++;
     cache->stats.misses++;
-    cache->stats.rasterizations++;
-
     if (!is_empty) {
+        cache->stats.rasterizations++;
         im_path_blend_coverage(surface, cell_x + bbox_l, cell_y + bbox_t, w, h_px, cov, argb);
     }
     return true;

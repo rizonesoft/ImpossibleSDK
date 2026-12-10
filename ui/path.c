@@ -1017,6 +1017,106 @@ static void raster_plan_destroy(raster_plan *p) {
 }
 
 /* Prepare all rasterizer scratch buffers before blending a single pixel (all-or-nothing OOM safety). */
+static uint32_t build_scan_edges(const subpath_list *sl, scan_edge *edges,
+                                 int64_t *out_min_x, int64_t *out_max_x,
+                                 int64_t *out_min_y, int64_t *out_max_y) {
+    uint32_t edge_count = 0u;
+    int64_t min_x = INT64_MAX, max_x = INT64_MIN;
+    int64_t min_y = INT64_MAX, max_y = INT64_MIN;
+    for (uint32_t si = 0; si < sl->count; si++) {
+        const subpath_rec *sr = &sl->subs[si];
+        if (sr->count < 2u) continue;
+        for (uint32_t k = 0; k < sr->count; k++) {
+            pt_q30 p0 = sl->pts.pts[sr->start + k];
+            pt_q30 p1 = sl->pts.pts[sr->start + ((k + 1u < sr->count) ? (k + 1u) : 0u)];
+            if (p0.y == p1.y) continue;
+            scan_edge e;
+            if (p0.y < p1.y) {
+                e.x0 = p0.x; e.y0 = p0.y; e.x1 = p1.x; e.y1 = p1.y; e.dir = 1;
+            } else {
+                e.x0 = p1.x; e.y0 = p1.y; e.x1 = p0.x; e.y1 = p0.y; e.dir = -1;
+            }
+            edges[edge_count++] = e;
+            int64_t ex_lo = (e.x0 < e.x1) ? e.x0 : e.x1;
+            int64_t ex_hi = (e.x0 > e.x1) ? e.x0 : e.x1;
+            if (ex_lo < min_x) min_x = ex_lo;
+            if (ex_hi > max_x) max_x = ex_hi;
+            if (e.y0 < min_y) min_y = e.y0;
+            if (e.y1 > max_y) max_y = e.y1;
+        }
+    }
+    *out_min_x = min_x;
+    *out_max_x = max_x;
+    *out_min_y = min_y;
+    *out_max_y = max_y;
+    return edge_count;
+}
+
+static void rasterize_scan_row(const scan_edge *edges, uint32_t edge_count,
+                               im_fill_rule fill_rule, int y, int from, int to,
+                               scan_x *xs, uint32_t *row_cov) {
+    int row_w = to - from;
+    for (int i = 0; i < row_w; i++) row_cov[i] = 0u;
+    int64_t y_base = (int64_t)y * IM_TR_ONE;
+    int64_t row_l_q30 = (int64_t)from * IM_TR_ONE;
+    int64_t row_r_q30 = (int64_t)to * IM_TR_ONE;
+    const int64_t sub_step = IM_TR_ONE / 16;
+    const int64_t sub_half = IM_TR_ONE / 32;
+
+    for (int s = 0; s < 16; s++) {
+        int64_t sy = y_base + (int64_t)s * sub_step + sub_half;
+        uint32_t nx = 0u;
+        for (uint32_t ei = 0; ei < edge_count; ei++) {
+            const scan_edge *e = &edges[ei];
+            if (sy < e->y0 || sy >= e->y1) continue;
+            int64_t ix = e->x0 + im_sdiv128_i64((__int128)(e->x1 - e->x0) * (sy - e->y0), e->y1 - e->y0);
+            xs[nx++] = (scan_x){ ix, e->dir };
+        }
+        if (nx < 2u) continue;
+        sort_scan_x(xs, nx);
+
+        int winding = 0;
+        bool inside = false;
+        int64_t span_start = 0;
+        for (uint32_t i = 0; i < nx; i++) {
+            winding += (int)xs[i].dir;
+            bool now_in = (fill_rule == IM_FILL_NON_ZERO) ? (winding != 0) : ((winding & 1) != 0);
+            if (!inside && now_in) {
+                span_start = xs[i].x;
+                inside = true;
+            } else if (inside && !now_in) {
+                int64_t sl_q = span_start;
+                int64_t sr_q = xs[i].x;
+                inside = false;
+                if (sr_q <= row_l_q30 || sl_q >= row_r_q30 || sl_q >= sr_q) continue;
+                if (sl_q < row_l_q30) sl_q = row_l_q30;
+                if (sr_q > row_r_q30) sr_q = row_r_q30;
+                int px0 = (int)(sl_q >> IM_TR_SHIFT);
+                int px1 = (int)((sr_q - 1) >> IM_TR_SHIFT);
+                if (px0 < from) px0 = from;
+                if (px1 >= to) px1 = to - 1;
+                for (int px = px0; px <= px1; px++) {
+                    int64_t p_l = (int64_t)px * IM_TR_ONE;
+                    int64_t p_r = p_l + IM_TR_ONE;
+                    int64_t ol = (sl_q > p_l) ? sl_q : p_l;
+                    int64_t or_ = (sr_q < p_r) ? sr_q : p_r;
+                    if (or_ > ol) {
+                        uint32_t frac = (uint32_t)(((or_ - ol) + ((int64_t)1 << (IM_TR_SHIFT - 17))) >> (IM_TR_SHIFT - 16));
+                        if (frac > (uint32_t)IM_ONE) frac = (uint32_t)IM_ONE;
+                        row_cov[px - from] += frac;
+                    }
+                }
+            }
+        }
+    }
+
+    for (int i = 0; i < row_w; i++) {
+        uint32_t c = (row_cov[i] + 8u) >> 4;
+        if (c > (uint32_t)IM_ONE) c = (uint32_t)IM_ONE;
+        row_cov[i] = c;
+    }
+}
+
 static bool raster_plan_prepare(raster_plan *p, const im_surface *surface, im_allocator alloc,
                                 const subpath_list *sl, im_fill_rule fill_rule,
                                 bool has_local_clip, im_rect local_clip) {
@@ -1068,32 +1168,9 @@ static bool raster_plan_prepare(raster_plan *p, const im_surface *surface, im_al
     p->edges = (scan_edge *)alloc.alloc(alloc.ctx, p->edges_bytes);
     if (!p->edges) return false;
 
-    uint32_t edge_count = 0u;
     int64_t min_x = INT64_MAX, max_x = INT64_MIN;
     int64_t min_y = INT64_MAX, max_y = INT64_MIN;
-
-    for (uint32_t si = 0; si < sl->count; si++) {
-        const subpath_rec *sr = &sl->subs[si];
-        if (sr->count < 2u) continue;
-        for (uint32_t k = 0; k < sr->count; k++) {
-            pt_q30 p0 = sl->pts.pts[sr->start + k];
-            pt_q30 p1 = sl->pts.pts[sr->start + ((k + 1u < sr->count) ? (k + 1u) : 0u)];
-            if (p0.y == p1.y) continue;
-            scan_edge e;
-            if (p0.y < p1.y) {
-                e.x0 = p0.x; e.y0 = p0.y; e.x1 = p1.x; e.y1 = p1.y; e.dir = 1;
-            } else {
-                e.x0 = p1.x; e.y0 = p1.y; e.x1 = p0.x; e.y1 = p0.y; e.dir = -1;
-            }
-            p->edges[edge_count++] = e;
-            int64_t ex_lo = (e.x0 < e.x1) ? e.x0 : e.x1;
-            int64_t ex_hi = (e.x0 > e.x1) ? e.x0 : e.x1;
-            if (ex_lo < min_x) min_x = ex_lo;
-            if (ex_hi > max_x) max_x = ex_hi;
-            if (e.y0 < min_y) min_y = e.y0;
-            if (e.y1 > max_y) max_y = e.y1;
-        }
-    }
+    uint32_t edge_count = build_scan_edges(sl, p->edges, &min_x, &max_x, &min_y, &max_y);
 
     if (edge_count == 0u) {
         raster_plan_destroy(p);
@@ -1132,73 +1209,19 @@ static bool raster_plan_prepare(raster_plan *p, const im_surface *surface, im_al
 static void raster_plan_commit(im_surface *surface, raster_plan *p,
                                uint32_t solid_argb, im_path_shader_fn shader, void *shader_ctx) {
     if (!p || !p->active) return;
-    int row_w = p->to - p->from;
-    int64_t row_l_q30 = (int64_t)p->from * IM_TR_ONE;
-    int64_t row_r_q30 = (int64_t)p->to * IM_TR_ONE;
-    const int64_t sub_step = IM_TR_ONE / 16;
-    const int64_t sub_half = IM_TR_ONE / 32;
     int64_t cl_l = im_fixed_to_q30(p->local_clip.left);
     int64_t cl_t = im_fixed_to_q30(p->local_clip.top);
     int64_t cl_r = im_fixed_to_q30(p->local_clip.right);
     int64_t cl_b = im_fixed_to_q30(p->local_clip.bottom);
 
     for (int y = p->top; y < p->bottom; y++) {
-        for (int i = 0; i < row_w; i++) p->cov[i] = 0u;
-        int64_t y_base = (int64_t)y * IM_TR_ONE;
-
-        for (int s = 0; s < 16; s++) {
-            int64_t sy = y_base + (int64_t)s * sub_step + sub_half;
-            uint32_t nx = 0u;
-            for (uint32_t ei = 0; ei < p->edge_count; ei++) {
-                const scan_edge *e = &p->edges[ei];
-                if (sy < e->y0 || sy >= e->y1) continue;
-                int64_t ix = e->x0 + im_sdiv128_i64((__int128)(e->x1 - e->x0) * (sy - e->y0), e->y1 - e->y0);
-                p->xs[nx++] = (scan_x){ ix, e->dir };
-            }
-            if (nx < 2u) continue;
-            sort_scan_x(p->xs, nx);
-
-            int winding = 0;
-            bool inside = false;
-            int64_t span_start = 0;
-            for (uint32_t i = 0; i < nx; i++) {
-                winding += (int)p->xs[i].dir;
-                bool now_in = (p->fill_rule == IM_FILL_NON_ZERO) ? (winding != 0) : ((winding & 1) != 0);
-                if (!inside && now_in) {
-                    span_start = p->xs[i].x;
-                    inside = true;
-                } else if (inside && !now_in) {
-                    int64_t sl_q = span_start;
-                    int64_t sr_q = p->xs[i].x;
-                    inside = false;
-                    if (sr_q <= row_l_q30 || sl_q >= row_r_q30 || sl_q >= sr_q) continue;
-                    if (sl_q < row_l_q30) sl_q = row_l_q30;
-                    if (sr_q > row_r_q30) sr_q = row_r_q30;
-                    int px0 = (int)(sl_q >> IM_TR_SHIFT);
-                    int px1 = (int)((sr_q - 1) >> IM_TR_SHIFT);
-                    if (px0 < p->from) px0 = p->from;
-                    if (px1 >= p->to) px1 = p->to - 1;
-                    for (int px = px0; px <= px1; px++) {
-                        int64_t p_l = (int64_t)px * IM_TR_ONE;
-                        int64_t p_r = p_l + IM_TR_ONE;
-                        int64_t ol = (sl_q > p_l) ? sl_q : p_l;
-                        int64_t or_ = (sr_q < p_r) ? sr_q : p_r;
-                        if (or_ > ol) {
-                            uint32_t frac = (uint32_t)(((or_ - ol) + ((int64_t)1 << (IM_TR_SHIFT - 17))) >> (IM_TR_SHIFT - 16));
-                            if (frac > (uint32_t)IM_ONE) frac = (uint32_t)IM_ONE;
-                            p->cov[px - p->from] += frac;
-                        }
-                    }
-                }
-            }
-        }
+        rasterize_scan_row(p->edges, p->edge_count, p->fill_rule, y, p->from, p->to, p->xs, p->cov);
 
         uint32_t *line = surface->pixels + (size_t)y * (size_t)surface->stride;
-        int64_t py_c = y_base + (IM_TR_ONE >> 1);
+        int64_t py_c = (int64_t)y * IM_TR_ONE + (IM_TR_ONE >> 1);
         for (int px = p->from; px < p->to; px++) {
-            uint32_t c = (p->cov[px - p->from] + 8u) >> 4;
+            uint32_t c = p->cov[px - p->from];
             if (c == 0u) continue;
-            if (c > (uint32_t)IM_ONE) c = (uint32_t)IM_ONE;
             int64_t px_c = (int64_t)px * IM_TR_ONE + (IM_TR_ONE >> 1);
             int64_t lx = px_c, ly = py_c;
             if (p->has_tr && (shader || p->has_local_clip)) {
@@ -1309,31 +1332,9 @@ bool im_path_rasterize_coverage(im_allocator alloc, const im_path_data *path, si
         return false;
     }
 
-    uint32_t edge_count = 0u;
     int64_t min_x = INT64_MAX, max_x = INT64_MIN;
     int64_t min_y = INT64_MAX, max_y = INT64_MIN;
-    for (uint32_t si = 0; si < sl.count; si++) {
-        const subpath_rec *sr = &sl.subs[si];
-        if (sr->count < 2u) continue;
-        for (uint32_t k = 0; k < sr->count; k++) {
-            pt_q30 p0 = sl.pts.pts[sr->start + k];
-            pt_q30 p1 = sl.pts.pts[sr->start + ((k + 1u < sr->count) ? (k + 1u) : 0u)];
-            if (p0.y == p1.y) continue;
-            scan_edge e;
-            if (p0.y < p1.y) {
-                e.x0 = p0.x; e.y0 = p0.y; e.x1 = p1.x; e.y1 = p1.y; e.dir = 1;
-            } else {
-                e.x0 = p1.x; e.y0 = p1.y; e.x1 = p0.x; e.y1 = p0.y; e.dir = -1;
-            }
-            edges[edge_count++] = e;
-            int64_t ex_lo = (e.x0 < e.x1) ? e.x0 : e.x1;
-            int64_t ex_hi = (e.x0 > e.x1) ? e.x0 : e.x1;
-            if (ex_lo < min_x) min_x = ex_lo;
-            if (ex_hi > max_x) max_x = ex_hi;
-            if (e.y0 < min_y) min_y = e.y0;
-            if (e.y1 > max_y) max_y = e.y1;
-        }
-    }
+    uint32_t edge_count = build_scan_edges(&sl, edges, &min_x, &max_x, &min_y, &max_y);
     subpaths_destroy(&sl);
 
     if (edge_count == 0u) {
@@ -1385,68 +1386,10 @@ bool im_path_rasterize_coverage(im_allocator alloc, const im_path_data *path, si
     int to = (int)f_to;
     int top = (int)f_top;
     int bottom = (int)f_bot;
-    int64_t row_l_q30 = (int64_t)from * IM_TR_ONE;
-    int64_t row_r_q30 = (int64_t)to * IM_TR_ONE;
-    const int64_t sub_step = IM_TR_ONE / 16;
-    const int64_t sub_half = IM_TR_ONE / 32;
 
     for (int y = top; y < bottom; y++) {
         uint32_t *row_cov = cov + (size_t)(y - top) * (size_t)w;
-        for (int i = 0; i < w; i++) row_cov[i] = 0u;
-        int64_t y_base = (int64_t)y * IM_TR_ONE;
-
-        for (int s = 0; s < 16; s++) {
-            int64_t sy = y_base + (int64_t)s * sub_step + sub_half;
-            uint32_t nx = 0u;
-            for (uint32_t ei = 0; ei < edge_count; ei++) {
-                const scan_edge *e = &edges[ei];
-                if (sy < e->y0 || sy >= e->y1) continue;
-                int64_t ix = e->x0 + im_sdiv128_i64((__int128)(e->x1 - e->x0) * (sy - e->y0), e->y1 - e->y0);
-                xs[nx++] = (scan_x){ ix, e->dir };
-            }
-            if (nx < 2u) continue;
-            sort_scan_x(xs, nx);
-
-            int winding = 0;
-            bool inside = false;
-            int64_t span_start = 0;
-            for (uint32_t i = 0; i < nx; i++) {
-                winding += (int)xs[i].dir;
-                bool now_in = (path->fill_rule == IM_FILL_NON_ZERO) ? (winding != 0) : ((winding & 1) != 0);
-                if (!inside && now_in) {
-                    span_start = xs[i].x;
-                    inside = true;
-                } else if (inside && !now_in) {
-                    int64_t sl_q = span_start;
-                    int64_t sr_q = xs[i].x;
-                    inside = false;
-                    if (sr_q <= row_l_q30 || sl_q >= row_r_q30 || sl_q >= sr_q) continue;
-                    if (sl_q < row_l_q30) sl_q = row_l_q30;
-                    if (sr_q > row_r_q30) sr_q = row_r_q30;
-                    int px0 = (int)(sl_q >> IM_TR_SHIFT);
-                    int px1 = (int)((sr_q - 1) >> IM_TR_SHIFT);
-                    if (px0 < from) px0 = from;
-                    if (px1 >= to) px1 = to - 1;
-                    for (int px = px0; px <= px1; px++) {
-                        int64_t p_l = (int64_t)px * IM_TR_ONE;
-                        int64_t p_r = p_l + IM_TR_ONE;
-                        int64_t ol = (sl_q > p_l) ? sl_q : p_l;
-                        int64_t or_ = (sr_q < p_r) ? sr_q : p_r;
-                        if (or_ > ol) {
-                            uint32_t frac = (uint32_t)(((or_ - ol) + ((int64_t)1 << (IM_TR_SHIFT - 17))) >> (IM_TR_SHIFT - 16));
-                            if (frac > (uint32_t)IM_ONE) frac = (uint32_t)IM_ONE;
-                            row_cov[px - from] += frac;
-                        }
-                    }
-                }
-            }
-        }
-
-        for (int i = 0; i < w; i++) {
-            uint32_t c = (row_cov[i] + 8u) >> 4;
-            if (c > (uint32_t)IM_ONE) c = (uint32_t)IM_ONE;
-            row_cov[i] = c;
-        }
+        rasterize_scan_row(edges, edge_count, path->fill_rule, y, from, to, xs, row_cov);
     }
 
     alloc.free(alloc.ctx, xs, xs_bytes);
@@ -1462,6 +1405,8 @@ bool im_path_rasterize_coverage(im_allocator alloc, const im_path_data *path, si
 void im_path_blend_coverage(im_surface *surface, int dst_x, int dst_y, int width, int height,
                             const uint32_t *cov, uint32_t argb) {
     if (!surface || !cov || width <= 0 || height <= 0 || (argb >> 24) == 0u) return;
+    if ((!surface->layers && !surface->pixels) || surface->width <= 0 || surface->height <= 0 ||
+        (!surface->layers && surface->stride < surface->width)) return;
     int bound_l = 0, bound_t = 0, bound_r = surface->width, bound_b = surface->height;
     if (surface->layers) {
         im_layer_draw_bounds(surface->layers, &bound_l, &bound_t, &bound_r, &bound_b);
