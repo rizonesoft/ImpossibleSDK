@@ -2797,8 +2797,9 @@ public partial class App : Application
                 rtb.UpdateLayout();
                 await Task.Delay(20);
 
-                rtb.SelectionHighlightColor = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0, 0, 255));
-                rtb.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 255, 255));
+                rtb.UseSystemFocusVisuals = false;
+                rtb.SelectionHighlightColor = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0, 255, 0));
+                rtb.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 0, 0));
                 rtb.Focus(FocusState.Programmatic);
                 int lo = Math.Min(aU16, bU16), hi = Math.Max(aU16, bU16);
                 var pA = run.ContentStart.GetPositionAtOffset(lo, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
@@ -2813,7 +2814,7 @@ public partial class App : Application
                 byte[] pixBytes = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(pixBuf);
                 for (int pi = 0; pi + 3 < pixBytes.Length; pi += 4)
                 {
-                    if (pixBytes[pi] > 80 && pixBytes[pi] > pixBytes[pi + 2] + 30) paintedBluePx++;
+                    if (pixBytes[pi + 1] > 70 && pixBytes[pi + 1] > pixBytes[pi] + 40) paintedBluePx++;
                 }
                 var rects = new List<Dictionary<string, double>>();
                 double curTop = double.NaN, curLeft = 0, curRight = 0, curHeight = 0;
@@ -2920,7 +2921,7 @@ public partial class App : Application
                         for (int px = 0; px < bmpW; px++)
                         {
                             int pi = (py * bmpW + px) * 4;
-                            if (pi + 3 < pixBytes.Length && pixBytes[pi] > 80 && pixBytes[pi] > pixBytes[pi + 2] + 30)
+                            if (pi + 3 < pixBytes.Length && pixBytes[pi + 1] > 70 && pixBytes[pi + 1] > pixBytes[pi] + 40)
                             {
                                 bPx++;
                                 if (px < bMinX) bMinX = px;
