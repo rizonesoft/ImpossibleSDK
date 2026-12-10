@@ -82,9 +82,7 @@ static im_host_result win_set_cursor(void *ctx, im_cursor cursor) {
 
 /* The window backdrop a frame asks for: the window-backdrop region that covers the whole client, unless the user's
    settings force its fallback; no such region asks for none. */
-static im_backdrop_kind backdrop_for_frame(const im_window *window, const im_material_region *regions, uint32_t count) {
-    RECT client = {0, 0, 0, 0};
-    if (window->state && window->state->native) GetClientRect(window->state->native, &client);
+static im_backdrop_kind backdrop_for_frame(RECT client, const im_material_region *regions, uint32_t count) {
     for (uint32_t i = count; i-- > 0u;) { /* the last recorded window background wins */
         const im_material_region *r = &regions[i];
         if (!im_material_region_covers_client(r, client.right, client.bottom)) continue;
@@ -100,7 +98,12 @@ static im_host_result win_present_materials(void *ctx, const im_material_region 
     im_window *window = (im_window *)ctx;
     if (!window) return IM_HOST_INVALID;
     if (count > 0u && !regions) return IM_HOST_INVALID;
-    im_backdrop_kind want = backdrop_for_frame(window, regions, count);
+    RECT client = {0, 0, 0, 0};
+    if (window->state && window->state->native && !GetClientRect(window->state->native, &client)) {
+        window->backdrop_active = false;
+        return IM_HOST_UNSUPPORTED;
+    }
+    im_backdrop_kind want = backdrop_for_frame(client, regions, count);
     if (want == window->applied_backdrop && (want == IM_BACKDROP_NONE) == !window->backdrop_active) return IM_HOST_OK;
     if (im_window_set_backdrop(window, want)) return IM_HOST_OK;
     /* Refused (older Windows, or DWM failed): the frame keeps its fallback colours. */
