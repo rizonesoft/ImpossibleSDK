@@ -29,6 +29,7 @@
         "ui/font.c",
         "ui/fontset.c",
         "ui/frame.c",
+        "ui/glyphs.c",
         "ui/gradient.c",
         "ui/host.c",
         "ui/input.c",

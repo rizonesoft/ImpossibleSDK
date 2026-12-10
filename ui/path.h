@@ -127,6 +127,21 @@ im_path_data im_path_sdk_window_restore(void);
    modifying surface pixels. */
 bool im_path_fill_argb(im_surface *surface, im_allocator alloc, const im_path_data *path, uint32_t argb);
 
+/* Rasterise the full unclipped path into a tight integer device-pixel bounding box and exact
+   17-bit [0, IM_ONE] uint32_t coverage buffer allocated from alloc. Checks the unclipped byte size
+   against max_cov_bytes before allocating the coverage buffer: if larger than max_cov_bytes, sets
+   *out_oversized = true, *out_cov = NULL, and returns true without allocating the coverage buffer.
+   For an empty path, zeroes bounds, sets *out_cov = NULL and *out_oversized = false, and returns true. */
+bool im_path_rasterize_coverage(im_allocator alloc, const im_path_data *path, size_t max_cov_bytes,
+                                int *out_left, int *out_top, int *out_width, int *out_height,
+                                uint32_t **out_cov, bool *out_oversized);
+
+/* Blend a tight [0, IM_ONE] coverage buffer (width * height entries) at integer device position
+   (dst_x, dst_y) with straight 0xAARRGGBB argb into surface, honouring surface bounds, clips,
+   and opacity layers byte-for-byte identically to im_path_fill_argb. */
+void im_path_blend_coverage(im_surface *surface, int dst_x, int dst_y, int width, int height,
+                            const uint32_t *cov, uint32_t argb);
+
 /* Fill path with a per-pixel local-space shader callback, honouring surface->transform and
    surface->layers. Returns false on allocation failure without modifying surface pixels. */
 bool im_path_fill_shaded(im_surface *surface, im_allocator alloc, const im_path_data *path,

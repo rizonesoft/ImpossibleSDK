@@ -28,6 +28,7 @@
 #include "font.h"
 #include "fontset.h"
 #include "frame.h"
+#include "glyphs.h"
 #include "gradient.h"
 #include "host.h"
 #include "input.h"

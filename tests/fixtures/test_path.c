@@ -109,7 +109,7 @@ int im_main(void) {
     {
         uint32_t pix[4 * 2];
         for (int i = 0; i < 8; i++) pix[i] = 0x00000000u;
-        im_surface s = { pix, 4, 2, 4, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 4, 2, 4, pal, IM_ONE, NULL, NULL, NULL };
         im_path p;
         im_path_init(&p, alloc, IM_FILL_NON_ZERO);
         im_fixed x_edge = (7 * IM_ONE) / 256; /* exact 7/256 */
@@ -143,7 +143,7 @@ int im_main(void) {
     {
         uint32_t rng = 0x13572468u;
         uint32_t pix[16 * 16];
-        im_surface s = { pix, 16, 16, 16, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 16, 16, 16, pal, IM_ONE, NULL, NULL, NULL };
         for (int idx = 0; idx < 1000; idx++) {
             im_fill_rule rule = (idx & 1) ? IM_FILL_NON_ZERO : IM_FILL_EVEN_ODD;
             bool use_cubic = ((idx / 2) & 1) != 0;
@@ -240,7 +240,7 @@ int im_main(void) {
                 else if (pr == 5) { pr_a0 = FX(-10); pr_sweep = FX(110); } /* overshooting (-10..100 deg) beyond 0..90 */
 
                 for (int i = 0; i < dim * dim; i++) ring_pix[i] = 0x00000000u;
-                im_surface s = { ring_pix, dim, dim, dim, pal, IM_ONE, NULL, NULL };
+                im_surface s = { ring_pix, dim, dim, dim, pal, IM_ONE, NULL, NULL, NULL };
 
                 im_path p;
                 im_path_init(&p, alloc, IM_FILL_NON_ZERO);
@@ -337,7 +337,7 @@ int im_main(void) {
     /* 4. Endpoint elliptical arcs (all 4 large_arc/sweep combos, rotated unequal radii, undersized, zero, coincident). */
     {
         uint32_t pix[48 * 48];
-        im_surface s = { pix, 48, 48, 48, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 48, 48, 48, pal, IM_ONE, NULL, NULL, NULL };
         int counts[4] = { 0, 0, 0, 0 };
         uint32_t p_lo[4], p_hi[4], p_far_lo[4], p_far_hi[4];
         for (int combo = 0; combo < 4; combo++) {
@@ -403,7 +403,7 @@ int im_main(void) {
     /* 5. Nested same- vs opposite-winding contours (NonZero vs EvenOdd) + implicit fill closure vs open stroke caps. */
     {
         uint32_t pix[32 * 32];
-        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL, NULL };
         /* Two concentric CW squares: outer [4,28], inner [10,22]. */
         im_path p_same;
         im_path_init(&p_same, alloc, IM_FILL_NON_ZERO);
@@ -457,7 +457,7 @@ int im_main(void) {
     /* 6. Stroke caps (Flat/Square/Round/Triangle), joins (Miter + MiterLimit fallback, Bevel, Round), dashes. */
     {
         uint32_t pix[48 * 24];
-        im_surface s = { pix, 48, 24, 48, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 48, 24, 48, pal, IM_ONE, NULL, NULL, NULL };
         im_path line;
         im_path_init(&line, alloc, IM_FILL_NON_ZERO);
         im_path_move_to(&line, FX(12), FX(12));
@@ -590,7 +590,7 @@ int im_main(void) {
         uint32_t pix[64 * 64], saved[64 * 64];
         for (int i = 0; i < 64 * 64; i++) pix[i] = 0x00102030u;
         im_layer_ctx lctx;
-        im_surface s = { pix, 64, 64, 64, pal, IM_ONE, &lctx, NULL };
+        im_surface s = { pix, 64, 64, 64, pal, IM_ONE, &lctx, NULL, NULL };
         im_layer_init(&lctx, &s, alloc, 1024u * 1024u);
 
         im_path p;
@@ -690,7 +690,7 @@ int im_main(void) {
             im_state_machine sm;
             im_states_init_custom(&sm, &tpl, &tbl, &pal);
             uint32_t pix[32 * 32];
-            im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL };
+            im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL, NULL };
 
             /* Initial state (Opacity=0): renders zero pixels. */
             im_states_go_to(&sm, "Unselected", 0);
@@ -771,10 +771,10 @@ int im_main(void) {
         im_states_init_custom(&sm, &tpl, &tbl, &pal);
 
         uint32_t pix_n[24 * 24], pix_p[24 * 24], pix_m[24 * 24], pix_b[24 * 24];
-        im_surface s_n = { pix_n, 24, 24, 24, pal, IM_ONE, NULL, NULL };
-        im_surface s_p = { pix_p, 24, 24, 24, pal, IM_ONE, NULL, NULL };
-        im_surface s_m = { pix_m, 24, 24, 24, pal, IM_ONE, NULL, NULL };
-        im_surface s_b = { pix_b, 24, 24, 24, pal, IM_ONE, NULL, NULL };
+        im_surface s_n = { pix_n, 24, 24, 24, pal, IM_ONE, NULL, NULL, NULL };
+        im_surface s_p = { pix_p, 24, 24, 24, pal, IM_ONE, NULL, NULL, NULL };
+        im_surface s_m = { pix_m, 24, 24, 24, pal, IM_ONE, NULL, NULL, NULL };
+        im_surface s_b = { pix_b, 24, 24, 24, pal, IM_ONE, NULL, NULL, NULL };
 
         /* 10a: Stroke-only path bound via Content (before MinMaxStates overrides Data): Normal -> Pressed -> Normal -> Clear. */
         im_states_go_to(&sm, "Normal", 0);
@@ -897,14 +897,14 @@ int im_main(void) {
         CHECK(sib != NULL && sib->absolute_rect.top == FX(20),
               "sibling after AutoBound is arranged at y=20 (10 + 10)");
         uint32_t pix[32 * 32], pix_before[32 * 32], pix_after[32 * 32];
-        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL, NULL };
         for (int i = 0; i < 1024; i++) pix[i] = 0u;
         CHECK(im_states_draw_path_node(&sm, unnamed, &s, alloc, segs, 0), "draw unnamed literal Path");
         CHECK((pix[5 * 32 + 7] & 0x00FFFFFFu) != 0u && (pix[11 * 32 + 7] & 0x00FFFFFFu) == 0u,
               "unnamed static Path paints inside its arranged 14x10 rect");
 
         /* Step A2: Out-of-range IM_TVAL_PATH replacements MUST be rejected and preserve previous binding, size, and pixels. */
-        im_surface sb = { pix_before, 32, 32, 32, pal, IM_ONE, NULL, NULL };
+        im_surface sb = { pix_before, 32, 32, 32, pal, IM_ONE, NULL, NULL, NULL };
         for (int i = 0; i < 1024; i++) pix_before[i] = 0u;
         CHECK(im_states_draw_path_node(&sm, ab, &sb, alloc, NULL, 0), "draw valid bound Path before OOB attempts");
         CHECK(!im_states_set_binding(&sm, "Content", (im_template_value){ IM_TVAL_PATH, -1, 5, 1, 0, NULL, NULL }),
@@ -917,7 +917,7 @@ int im_main(void) {
               "reject overflowing start+count in IM_TVAL_PATH");
         im_states_apply_to_tree(&sm, root, 5);
         im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
-        im_surface sa = { pix_after, 32, 32, 32, pal, IM_ONE, NULL, NULL };
+        im_surface sa = { pix_after, 32, 32, 32, pal, IM_ONE, NULL, NULL, NULL };
         for (int i = 0; i < 1024; i++) pix_after[i] = 0u;
         CHECK(im_states_draw_path_node(&sm, ab, &sa, alloc, NULL, 5), "draw bound Path after rejected OOB attempts");
         int oob_diff = 0;
@@ -973,7 +973,7 @@ int im_main(void) {
     {
         uint32_t pix[32 * 32];
         for (int i = 0; i < 1024; i++) pix[i] = 0u;
-        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL, NULL };
         im_path p;
         im_path_init(&p, alloc, IM_FILL_NON_ZERO);
         im_path_move_to(&p, FX(0), FX(20));
@@ -1028,7 +1028,7 @@ int im_main(void) {
         im_states_apply_to_tree(&sm, root, 0);
         im_layout_run(&tree, root, FX(16), FX(16), IM_ONE);
         uint32_t pix[16 * 16];
-        im_surface s = { pix, 16, 16, 16, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 16, 16, 16, pal, IM_ONE, NULL, NULL, NULL };
         for (int i = 0; i < 256; i++) pix[i] = 0u;
         CHECK(p_stroke->path_stroke_thickness == IM_ONE, "Path default StrokeThickness is 1.0");
         CHECK(im_states_draw_path_node(&sm, p_stroke, &s, alloc, NULL, 0), "draw default-thickness stroked Path");
@@ -1046,7 +1046,7 @@ int im_main(void) {
         uint32_t pix[20 * 20];
         for (int i = 0; i < 400; i++) pix[i] = 0u;
         im_transform id = im_transform_identity();
-        im_surface s = { pix, 20, 20, 20, pal, IM_ONE, NULL, &id };
+        im_surface s = { pix, 20, 20, 20, pal, IM_ONE, NULL, &id, NULL };
         im_gradient_stop st[2] = { { 0, 0xFFFF0000u }, { IM_ONE, 0xFF0000FFu } };
         im_linear_gradient lg = { 0, 0, IM_ONE, IM_ONE, IM_MAPPING_RELATIVE, IM_SPREAD_PAD, IM_GRAD_SPACE_SRGB, st, 2u };
         im_radii r10 = { FX(10), FX(10), FX(10), FX(10) };
@@ -1117,7 +1117,7 @@ int im_main(void) {
     {
         uint32_t pix[32 * 32];
         for (int i = 0; i < 1024; i++) pix[i] = 0x00123456u;
-        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL, NULL };
         im_path p;
         im_path_init(&p, alloc, IM_FILL_NON_ZERO);
         im_path_move_to(&p, FX(4), FX(4));
@@ -1153,7 +1153,7 @@ int im_main(void) {
     {
         uint32_t pix[16 * 16];
         for (int i = 0; i < 256; i++) pix[i] = 0u;
-        im_surface s = { pix, 16, 16, 16, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 16, 16, 16, pal, IM_ONE, NULL, NULL, NULL };
         im_path p;
         im_path_init(&p, alloc, IM_FILL_NON_ZERO);
         im_path_move_to(&p, FX(0), FX(0));
@@ -1171,7 +1171,7 @@ int im_main(void) {
     /* 18. Dash phase past zero entry, exact-vertex transition, and closed-seam join. */
     {
         uint32_t pix[32 * 32];
-        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL, NULL };
         /* 18a: Exact-vertex gap end: (2,10)->(12,10)->(12,20), thickness=2, dash={2,3} (4px on, 6px gap = 10px!). */
         for (int i = 0; i < 1024; i++) pix[i] = 0u;
         im_path p1;
@@ -1205,7 +1205,7 @@ int im_main(void) {
     {
         uint32_t pix[48 * 48];
         for (int i = 0; i < 48 * 48; i++) pix[i] = 0u;
-        im_surface s = { pix, 48, 48, 48, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 48, 48, 48, pal, IM_ONE, NULL, NULL, NULL };
         im_path p;
         im_path_init(&p, alloc, IM_FILL_NON_ZERO);
         im_path_move_to(&p, FX(0), FX(0));
@@ -1273,7 +1273,7 @@ int im_main(void) {
         im_layout_run(&tree, root, FX(24), FX(24), IM_ONE);
         uint32_t pix[24 * 24];
         for (int i = 0; i < 576; i++) pix[i] = 0u;
-        im_surface s = { pix, 24, 24, 24, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 24, 24, 24, pal, IM_ONE, NULL, NULL, NULL };
         CHECK(im_states_draw_path_node(&sm, bp, &s, alloc, NULL, 0), "draw filled+stroked Path at Opacity=0.5");
         uint32_t overlap_r = (pix[5 * 24 + 12] >> 16) & 0xFFu;
         uint32_t interior_r = (pix[12 * 24 + 12] >> 16) & 0xFFu;
@@ -1340,7 +1340,7 @@ int im_main(void) {
     /* 23. Uncovered public gradient path entry points: fill_path_linear, fill_path_radial, stroke_path_radial. */
     {
         uint32_t pix[32 * 32];
-        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, NULL, NULL, NULL };
         im_path sq;
         im_path_init(&sq, alloc, IM_FILL_NON_ZERO);
         im_path_move_to(&sq, FX(6), FX(6));
@@ -1481,7 +1481,7 @@ int im_main(void) {
         const uint32_t bg = 0x00102030u;
         for (int i = 0; i < 1024; i++) pix[i] = bg;
         im_layer_ctx lctx;
-        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, &lctx, NULL };
+        im_surface s = { pix, 32, 32, 32, pal, IM_ONE, &lctx, NULL, NULL };
         im_layer_init(&lctx, &s, alloc, 1024u * 1024u);
         im_dirty_list dl;
         im_dirty_init(&dl, 32, 32);
@@ -1585,7 +1585,7 @@ int im_main(void) {
         im_states_init_custom(&sm, &tpl, &tbl, &pal);
 
         uint32_t pix[32 * 8];
-        im_surface s = { pix, 32, 8, 32, pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 32, 8, 32, pal, IM_ONE, NULL, NULL, NULL };
 
         /* Normal: no stroke -> 20x0, 0 pixels. */
         im_states_go_to(&sm, "Normal", 0);
@@ -1666,7 +1666,7 @@ int im_main(void) {
         im_layout_run(&tree, root, FX(48), FX(32), IM_ONE);
 
         uint32_t pix[48 * 32];
-        im_surface s = { pix, 48, 32, 48, light_pal, IM_ONE, NULL, NULL };
+        im_surface s = { pix, 48, 32, 48, light_pal, IM_ONE, NULL, NULL, NULL };
 
         for (int i = 0; i < 48 * 32; i++) pix[i] = 0x00F3F3F3u;
         CHECK(im_states_draw_path_node(&sm, pf, &s, alloc, NULL, 0), "draw AccentButtonBorderBrush filled Path");

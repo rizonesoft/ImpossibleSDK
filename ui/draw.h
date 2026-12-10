@@ -19,9 +19,10 @@ typedef struct im_radii {
     im_fixed top_left, top_right, bottom_right, bottom_left;
 } im_radii;
 
-/* Where drawing goes, with the colours, scale and optional clip/layer/transform state to use. */
+/* Where drawing goes, with the colours, scale and optional clip/layer/transform/glyph-cache state to use. */
 struct im_layer_ctx;
 struct im_transform;
+struct im_glyph_cache;
 typedef struct im_surface {
     uint32_t *pixels; /* 0x00RRGGBB, top row first */
     int width, height, stride;
@@ -29,6 +30,7 @@ typedef struct im_surface {
     im_fixed scale; /* 1.0 at 96 DPI */
     struct im_layer_ctx *layers; /* NULL when drawing directly without clips or layers */
     const struct im_transform *transform; /* NULL for identity; when set, shapes and masks transform through it */
+    struct im_glyph_cache *glyphs; /* NULL when drawing glyphs uncached */
 } im_surface;
 
 /* Pixel coverage (0 to IM_ONE) of a rounded rectangle at integer pixel (x, y),

@@ -1,5 +1,6 @@
 /* Impossible UI: fixed-point TrueType and OpenType CFF font parser and outline rasteriser. Portable. */
 #include "font.h"
+#include "glyphs.h"
 
 /* ---- Safe big-endian readers (zero UB, strict bounds checking) ---- */
 
@@ -539,6 +540,21 @@ bool im_font_init_face(im_font *font, const uint8_t *data, size_t size, uint32_t
 
     font->data = data;
     font->size = size;
+    /* Compute a 64-bit content + face_index identity (FNV-1a over full font bytes) so distinct
+       TTC faces and same-directory replacement fonts loaded into the same im_font never collide. */
+    {
+        uint64_t h = 14695981039346656037ULL;
+        uint64_t meta = ((uint64_t)face_index << 32) ^ (uint64_t)size;
+        for (int b = 0; b < 8; ++b) {
+            h ^= (meta >> (b * 8)) & 0xFFu;
+            h *= 1099511628211ULL;
+        }
+        for (size_t i = 0; i < size; ++i) {
+            h ^= (uint64_t)data[i];
+            h *= 1099511628211ULL;
+        }
+        font->face_id = (h == 0u) ? 1u : h;
+    }
     font->metrics.is_cff = is_otf;
 
     uint32_t head_off = 0, head_len = 0;
@@ -1916,33 +1932,45 @@ bool im_font_glyph_outline(const im_font *font, uint16_t glyph_id, im_fixed size
 bool im_font_draw_glyph(im_surface *surface, im_allocator alloc, const im_font *font,
                         uint16_t glyph_id, im_fixed x, im_fixed y, im_fixed size_px, uint32_t argb) {
     if (!surface || !font || !font->data || glyph_id >= font->metrics.num_glyphs || size_px <= 0) return false;
-    if (!alloc.realloc || !alloc.free) return false;
+    if (!alloc.alloc || !alloc.realloc || !alloc.free) return false;
+    if (surface->glyphs) {
+        return im_glyph_cache_draw(surface->glyphs, surface, alloc, font, glyph_id, x, y, size_px, argb);
+    }
+
+    int32_t cell_x = 0, cell_y = 0;
+    uint8_t phase_x = 0u;
+    bool snapped = im_glyph_snap_device_origin(surface->transform, x, y, &cell_x, &phase_x, &cell_y);
 
     im_path path;
     if (!im_path_init(&path, alloc, IM_FILL_NON_ZERO)) return false;
     bool ok = im_font_glyph_outline(font, glyph_id, size_px, &path);
     if (ok && path.count > 0) {
+        im_fixed dx = snapped ? sat_fx((int64_t)cell_x * IM_ONE + (int64_t)phase_x * (IM_ONE / 4)) : x;
+        im_fixed dy = snapped ? sat_fx((int64_t)cell_y * IM_ONE) : y;
         for (uint32_t i = 0; i < path.count; ++i) {
             im_path_seg *s = &path.segs[i];
             if (s->cmd == IM_PATH_MOVE || s->cmd == IM_PATH_LINE) {
-                s->x1 = sat_fx((int64_t)s->x1 + x);
-                s->y1 = sat_fx((int64_t)s->y1 + y);
+                s->x1 = sat_fx((int64_t)s->x1 + dx);
+                s->y1 = sat_fx((int64_t)s->y1 + dy);
             } else if (s->cmd == IM_PATH_QUAD) {
-                s->x1 = sat_fx((int64_t)s->x1 + x);
-                s->y1 = sat_fx((int64_t)s->y1 + y);
-                s->x2 = sat_fx((int64_t)s->x2 + x);
-                s->y2 = sat_fx((int64_t)s->y2 + y);
+                s->x1 = sat_fx((int64_t)s->x1 + dx);
+                s->y1 = sat_fx((int64_t)s->y1 + dy);
+                s->x2 = sat_fx((int64_t)s->x2 + dx);
+                s->y2 = sat_fx((int64_t)s->y2 + dy);
             } else if (s->cmd == IM_PATH_CUBIC) {
-                s->x1 = sat_fx((int64_t)s->x1 + x);
-                s->y1 = sat_fx((int64_t)s->y1 + y);
-                s->x2 = sat_fx((int64_t)s->x2 + x);
-                s->y2 = sat_fx((int64_t)s->y2 + y);
-                s->x3 = sat_fx((int64_t)s->x3 + x);
-                s->y3 = sat_fx((int64_t)s->y3 + y);
+                s->x1 = sat_fx((int64_t)s->x1 + dx);
+                s->y1 = sat_fx((int64_t)s->y1 + dy);
+                s->x2 = sat_fx((int64_t)s->x2 + dx);
+                s->y2 = sat_fx((int64_t)s->y2 + dy);
+                s->x3 = sat_fx((int64_t)s->x3 + dx);
+                s->y3 = sat_fx((int64_t)s->y3 + dy);
             }
         }
+        const struct im_transform *saved_tr = surface->transform;
+        if (snapped) surface->transform = NULL;
         im_path_data view = im_path_view(&path);
         ok = im_path_fill_argb(surface, alloc, &view, argb);
+        surface->transform = saved_tr;
     }
     im_path_destroy(&path);
     return ok;

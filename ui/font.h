@@ -47,6 +47,7 @@ typedef struct im_glyph_metrics {
 typedef struct im_font {
     const uint8_t *data;
     size_t size;
+    uint64_t face_id;    /* content + face_index identity for glyph caching */
     im_font_metrics metrics;
     uint16_t num_hmetrics;
     int16_t index_to_loc_format;

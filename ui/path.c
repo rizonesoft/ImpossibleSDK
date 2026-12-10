@@ -1263,6 +1263,240 @@ bool im_path_fill_argb(im_surface *surface, im_allocator alloc, const im_path_da
     return ok;
 }
 
+bool im_path_rasterize_coverage(im_allocator alloc, const im_path_data *path, size_t max_cov_bytes,
+                                int *out_left, int *out_top, int *out_width, int *out_height,
+                                uint32_t **out_cov, bool *out_oversized) {
+    if (out_left) *out_left = 0;
+    if (out_top) *out_top = 0;
+    if (out_width) *out_width = 0;
+    if (out_height) *out_height = 0;
+    if (out_cov) *out_cov = NULL;
+    if (out_oversized) *out_oversized = false;
+    if (!out_left || !out_top || !out_width || !out_height || !out_cov || !out_oversized) return false;
+    if (!alloc.alloc || !alloc.realloc || !alloc.free) return false;
+    if (!path || path->count == 0u) return true;
+
+    subpath_list sl;
+    subpaths_init(&sl, alloc);
+    if (!flatten_path_to_subpaths(path, NULL, IM_TR_ONE / 512, &sl)) {
+        subpaths_destroy(&sl);
+        return false;
+    }
+
+    uint32_t max_edges = 0u;
+    for (uint32_t si = 0; si < sl.count; si++) {
+        if (sl.subs[si].count >= 2u) {
+            if (max_edges > UINT32_MAX - sl.subs[si].count) {
+                subpaths_destroy(&sl);
+                return false;
+            }
+            max_edges += sl.subs[si].count;
+        }
+    }
+    if (max_edges == 0u) {
+        subpaths_destroy(&sl);
+        return true;
+    }
+
+    if ((size_t)max_edges > (SIZE_MAX / sizeof(scan_edge))) {
+        subpaths_destroy(&sl);
+        return false;
+    }
+    size_t edges_bytes = (size_t)max_edges * sizeof(scan_edge);
+    scan_edge *edges = (scan_edge *)alloc.alloc(alloc.ctx, edges_bytes);
+    if (!edges) {
+        subpaths_destroy(&sl);
+        return false;
+    }
+
+    uint32_t edge_count = 0u;
+    int64_t min_x = INT64_MAX, max_x = INT64_MIN;
+    int64_t min_y = INT64_MAX, max_y = INT64_MIN;
+    for (uint32_t si = 0; si < sl.count; si++) {
+        const subpath_rec *sr = &sl.subs[si];
+        if (sr->count < 2u) continue;
+        for (uint32_t k = 0; k < sr->count; k++) {
+            pt_q30 p0 = sl.pts.pts[sr->start + k];
+            pt_q30 p1 = sl.pts.pts[sr->start + ((k + 1u < sr->count) ? (k + 1u) : 0u)];
+            if (p0.y == p1.y) continue;
+            scan_edge e;
+            if (p0.y < p1.y) {
+                e.x0 = p0.x; e.y0 = p0.y; e.x1 = p1.x; e.y1 = p1.y; e.dir = 1;
+            } else {
+                e.x0 = p1.x; e.y0 = p1.y; e.x1 = p0.x; e.y1 = p0.y; e.dir = -1;
+            }
+            edges[edge_count++] = e;
+            int64_t ex_lo = (e.x0 < e.x1) ? e.x0 : e.x1;
+            int64_t ex_hi = (e.x0 > e.x1) ? e.x0 : e.x1;
+            if (ex_lo < min_x) min_x = ex_lo;
+            if (ex_hi > max_x) max_x = ex_hi;
+            if (e.y0 < min_y) min_y = e.y0;
+            if (e.y1 > max_y) max_y = e.y1;
+        }
+    }
+    subpaths_destroy(&sl);
+
+    if (edge_count == 0u) {
+        alloc.free(alloc.ctx, edges, edges_bytes);
+        return true;
+    }
+
+    int64_t f_from = (min_x >= 0) ? (min_x >> IM_TR_SHIFT) : -(((-min_x) + IM_TR_ONE - 1) >> IM_TR_SHIFT);
+    int64_t f_to   = (max_x >= 0) ? ((max_x + IM_TR_ONE - 1) >> IM_TR_SHIFT) : -((-max_x) >> IM_TR_SHIFT);
+    int64_t f_top  = (min_y >= 0) ? (min_y >> IM_TR_SHIFT) : -(((-min_y) + IM_TR_ONE - 1) >> IM_TR_SHIFT);
+    int64_t f_bot  = (max_y >= 0) ? ((max_y + IM_TR_ONE - 1) >> IM_TR_SHIFT) : -((-max_y) >> IM_TR_SHIFT);
+
+    if (f_from >= f_to || f_top >= f_bot) {
+        alloc.free(alloc.ctx, edges, edges_bytes);
+        return true;
+    }
+    if (f_from < INT32_MIN || f_to > INT32_MAX || f_top < INT32_MIN || f_bot > INT32_MAX ||
+        (f_to - f_from) > INT32_MAX || (f_bot - f_top) > INT32_MAX) {
+        alloc.free(alloc.ctx, edges, edges_bytes);
+        *out_oversized = true;
+        return true;
+    }
+
+    int w = (int)(f_to - f_from);
+    int h = (int)(f_bot - f_top);
+    if ((size_t)w > (SIZE_MAX / sizeof(uint32_t)) || (size_t)h > (SIZE_MAX / ((size_t)w * sizeof(uint32_t)))) {
+        alloc.free(alloc.ctx, edges, edges_bytes);
+        *out_oversized = true;
+        return true;
+    }
+    size_t cov_bytes = (size_t)w * (size_t)h * sizeof(uint32_t);
+    if (cov_bytes > max_cov_bytes) {
+        alloc.free(alloc.ctx, edges, edges_bytes);
+        *out_oversized = true;
+        return true;
+    }
+
+    size_t xs_bytes = (size_t)edge_count * sizeof(scan_x);
+    scan_x *xs = (scan_x *)alloc.alloc(alloc.ctx, xs_bytes);
+    uint32_t *cov = (uint32_t *)alloc.alloc(alloc.ctx, cov_bytes);
+    if (!xs || !cov) {
+        if (xs) alloc.free(alloc.ctx, xs, xs_bytes);
+        if (cov) alloc.free(alloc.ctx, cov, cov_bytes);
+        alloc.free(alloc.ctx, edges, edges_bytes);
+        return false;
+    }
+
+    int from = (int)f_from;
+    int to = (int)f_to;
+    int top = (int)f_top;
+    int bottom = (int)f_bot;
+    int64_t row_l_q30 = (int64_t)from * IM_TR_ONE;
+    int64_t row_r_q30 = (int64_t)to * IM_TR_ONE;
+    const int64_t sub_step = IM_TR_ONE / 16;
+    const int64_t sub_half = IM_TR_ONE / 32;
+
+    for (int y = top; y < bottom; y++) {
+        uint32_t *row_cov = cov + (size_t)(y - top) * (size_t)w;
+        for (int i = 0; i < w; i++) row_cov[i] = 0u;
+        int64_t y_base = (int64_t)y * IM_TR_ONE;
+
+        for (int s = 0; s < 16; s++) {
+            int64_t sy = y_base + (int64_t)s * sub_step + sub_half;
+            uint32_t nx = 0u;
+            for (uint32_t ei = 0; ei < edge_count; ei++) {
+                const scan_edge *e = &edges[ei];
+                if (sy < e->y0 || sy >= e->y1) continue;
+                int64_t ix = e->x0 + im_sdiv128_i64((__int128)(e->x1 - e->x0) * (sy - e->y0), e->y1 - e->y0);
+                xs[nx++] = (scan_x){ ix, e->dir };
+            }
+            if (nx < 2u) continue;
+            sort_scan_x(xs, nx);
+
+            int winding = 0;
+            bool inside = false;
+            int64_t span_start = 0;
+            for (uint32_t i = 0; i < nx; i++) {
+                winding += (int)xs[i].dir;
+                bool now_in = (path->fill_rule == IM_FILL_NON_ZERO) ? (winding != 0) : ((winding & 1) != 0);
+                if (!inside && now_in) {
+                    span_start = xs[i].x;
+                    inside = true;
+                } else if (inside && !now_in) {
+                    int64_t sl_q = span_start;
+                    int64_t sr_q = xs[i].x;
+                    inside = false;
+                    if (sr_q <= row_l_q30 || sl_q >= row_r_q30 || sl_q >= sr_q) continue;
+                    if (sl_q < row_l_q30) sl_q = row_l_q30;
+                    if (sr_q > row_r_q30) sr_q = row_r_q30;
+                    int px0 = (int)(sl_q >> IM_TR_SHIFT);
+                    int px1 = (int)((sr_q - 1) >> IM_TR_SHIFT);
+                    if (px0 < from) px0 = from;
+                    if (px1 >= to) px1 = to - 1;
+                    for (int px = px0; px <= px1; px++) {
+                        int64_t p_l = (int64_t)px * IM_TR_ONE;
+                        int64_t p_r = p_l + IM_TR_ONE;
+                        int64_t ol = (sl_q > p_l) ? sl_q : p_l;
+                        int64_t or_ = (sr_q < p_r) ? sr_q : p_r;
+                        if (or_ > ol) {
+                            uint32_t frac = (uint32_t)(((or_ - ol) + ((int64_t)1 << (IM_TR_SHIFT - 17))) >> (IM_TR_SHIFT - 16));
+                            if (frac > (uint32_t)IM_ONE) frac = (uint32_t)IM_ONE;
+                            row_cov[px - from] += frac;
+                        }
+                    }
+                }
+            }
+        }
+
+        for (int i = 0; i < w; i++) {
+            uint32_t c = (row_cov[i] + 8u) >> 4;
+            if (c > (uint32_t)IM_ONE) c = (uint32_t)IM_ONE;
+            row_cov[i] = c;
+        }
+    }
+
+    alloc.free(alloc.ctx, xs, xs_bytes);
+    alloc.free(alloc.ctx, edges, edges_bytes);
+    *out_left = from;
+    *out_top = top;
+    *out_width = w;
+    *out_height = h;
+    *out_cov = cov;
+    return true;
+}
+
+void im_path_blend_coverage(im_surface *surface, int dst_x, int dst_y, int width, int height,
+                            const uint32_t *cov, uint32_t argb) {
+    if (!surface || !cov || width <= 0 || height <= 0 || (argb >> 24) == 0u) return;
+    int bound_l = 0, bound_t = 0, bound_r = surface->width, bound_b = surface->height;
+    if (surface->layers) {
+        im_layer_draw_bounds(surface->layers, &bound_l, &bound_t, &bound_r, &bound_b);
+    }
+    if (bound_l >= bound_r || bound_t >= bound_b) return;
+
+    int64_t x0 = (int64_t)dst_x;
+    int64_t y0 = (int64_t)dst_y;
+    int64_t x1 = x0 + (int64_t)width;
+    int64_t y1 = y0 + (int64_t)height;
+    int clip_l = (x0 < bound_l) ? bound_l : (x0 > bound_r ? bound_r : (int)x0);
+    int clip_t = (y0 < bound_t) ? bound_t : (y0 > bound_b ? bound_b : (int)y0);
+    int clip_r = (x1 > bound_r) ? bound_r : (x1 < bound_l ? bound_l : (int)x1);
+    int clip_b = (y1 > bound_b) ? bound_b : (y1 < bound_t ? bound_t : (int)y1);
+    if (clip_l >= clip_r || clip_t >= clip_b) return;
+
+    for (int py = clip_t; py < clip_b; py++) {
+        const uint32_t *src_row = cov + (size_t)(py - dst_y) * (size_t)width;
+        if (surface->layers) {
+            for (int px = clip_l; px < clip_r; px++) {
+                uint32_t c = src_row[px - dst_x];
+                if (c == 0u) continue;
+                im_layer_blend_pixel(surface->layers, px, py, argb, c);
+            }
+        } else {
+            uint32_t *line = surface->pixels + (size_t)py * (size_t)surface->stride;
+            for (int px = clip_l; px < clip_r; px++) {
+                uint32_t c = src_row[px - dst_x];
+                if (c == 0u) continue;
+                line[px] = blend_direct(line[px], argb, c);
+            }
+        }
+    }
+}
+
 /* ---------- Stroke Expansion (caps, joins, miter limit, dashes) ---------- */
 
 /* Append a circular arc of radius r around (cx, cy) from angle a0 to a1 (in Q30) as flattened vertices,

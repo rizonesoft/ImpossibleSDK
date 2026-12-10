@@ -392,5 +392,91 @@ class TextBreaksTest(unittest.TestCase):
             self.assertEqual(mismatches[:5], [], f"{len(mismatches)}/500 paragraph break mismatches:\n" + "\n".join(mismatches[:10]))
 
 
+class GlyphCacheTest(unittest.TestCase):
+    @staticmethod
+    def _eval_miss_budget(misses: int, total: int, max_miss_ratio: float) -> bool:
+        return total > 0 and (misses / total) < max_miss_ratio
+
+    def test_glyph_cache_budget_schema_and_threshold_boundary(self):
+        """tests/budgets.json carries glyph_cache_scroll and rejects misses == threshold strictly."""
+        import json
+
+        doc = json.loads((ROOT / "tests" / "budgets.json").read_text(encoding="utf-8"))
+        cfg = doc.get("glyph_cache_scroll")
+        self.assertIsInstance(cfg, dict)
+        self.assertEqual(cfg.get("fixture"), "tests/fixtures/scroll.txt")
+        self.assertEqual(cfg.get("cache_bytes"), 4 * 1024 * 1024)
+        self.assertEqual(cfg.get("scroll_lines"), 1000)
+        thr = float(cfg["max_miss_ratio"])
+        self.assertGreater(thr, 0.0)
+        self.assertLessEqual(thr, 0.01)
+        self.assertTrue((ROOT / cfg["fixture"]).is_file())
+        # Strict '<' check: exactly-at-threshold must fail, strictly below must pass.
+        self.assertFalse(self._eval_miss_budget(10, 1000, thr))
+        self.assertTrue(self._eval_miss_budget(9, 1000, thr))
+
+    @unittest.skipUnless(_can_run_windows_exe(), "needs Windows, directly or through WSL")
+    def test_glyph_cache_parity_lru_and_scroll_budget(self):
+        """D01 T02 s2: 17-bit coverage, Q30 snap, face_id, axes, LRU, 1M stress, and 4 MB scroll.txt budget."""
+        import json
+
+        exe = BUILD / "test" / "test-glyphs.exe"
+        self.assertTrue(exe.exists(), f"missing {exe}; build test-glyphs first")
+        selawk = ROOT / "fonts" / "selawk.ttf"
+        self.assertTrue(selawk.is_file(), f"missing {selawk}")
+
+        res = subprocess.run(
+            [str(exe), _win_path(selawk)],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("test_glyphs: ALL PASSED", res.stdout)
+
+        cfg = json.loads((ROOT / "tests" / "budgets.json").read_text(encoding="utf-8"))["glyph_cache_scroll"]
+        scroll_txt = ROOT / cfg["fixture"]
+        cache_bytes = int(cfg["cache_bytes"])
+        max_miss_ratio = float(cfg["max_miss_ratio"])
+
+        sres = subprocess.run(
+            [str(exe), _win_path(selawk), "--scroll", _win_path(scroll_txt), str(cache_bytes)],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+        )
+        self.assertEqual(sres.returncode, 0, sres.stdout + sres.stderr)
+        scroll_line = next((ln for ln in sres.stdout.splitlines() if ln.startswith("SCROLL ")), "")
+        self.assertTrue(scroll_line, f"missing SCROLL summary in:\n{sres.stdout}")
+        kv = dict(tok.split("=", 1) for tok in scroll_line.split()[1:])
+        total = int(kv["total"])
+        hits = int(kv["hits"])
+        misses = int(kv["misses"])
+        bypasses = int(kv["bypasses"])
+        rasters = int(kv["rasters"])
+        used = int(kv["bytes"])
+        peak = int(kv["peak"])
+
+        self.assertGreater(total, 10000)
+        self.assertEqual(hits + misses + bypasses, total)
+        self.assertEqual(bypasses, 0)
+        self.assertEqual(rasters, misses)
+        self.assertLessEqual(used, cache_bytes)
+        self.assertLessEqual(peak, cache_bytes)
+        self.assertTrue(
+            self._eval_miss_budget(misses, total, max_miss_ratio),
+            f"scroll miss ratio {misses}/{total} >= {max_miss_ratio}",
+        )
+
+        # Planted tiny-budget fault (2 KB cache): proves scroll miss-ratio check fails when cache thrashes!
+        fres = subprocess.run(
+            [str(exe), _win_path(selawk), "--scroll", _win_path(scroll_txt), "2048"],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+        )
+        self.assertEqual(fres.returncode, 0, fres.stdout + fres.stderr)
+        fline = next((ln for ln in fres.stdout.splitlines() if ln.startswith("SCROLL ")), "")
+        fkv = dict(tok.split("=", 1) for tok in fline.split()[1:])
+        self.assertFalse(
+            self._eval_miss_budget(int(fkv["misses"]), int(fkv["total"]), max_miss_ratio),
+            f"planted 2 KB cache should fail miss budget, got {fkv}",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
