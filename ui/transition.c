@@ -854,6 +854,24 @@ static void controller_on_tree_event(im_tree *tree, im_node *node, im_tree_obs_k
         }
         return;
     }
+    if (kind == IM_TREE_OBS_REPOSITION) {
+        if (node->templated_parent != NULL) return;
+        const im_node *parent = node->parent;
+        im_transition tr;
+        bool started = false;
+        if (parent && find_child_decl(parent, IM_ELEM_REPOSITION_THEME_TRANSITION)) {
+            started = im_transition_on_reposition(parent, &tr, node->prev_abs_rect, node->absolute_rect,
+                                                  ctrl->now_ms, ctrl->batch_stagger_index, ctrl->reduced_motion);
+            if (started) ctrl->batch_stagger_index++;
+        } else if (find_decl_scoped(node, IM_TRANS_SCOPE_SELF, IM_ELEM_REPOSITION_THEME_TRANSITION)) {
+            started = im_transition_on_reposition(node, &tr, node->prev_abs_rect, node->absolute_rect,
+                                                  ctrl->now_ms, 0u, ctrl->reduced_motion);
+        }
+        if (started) {
+            controller_start_on_node(ctrl, node, &tr, ctrl->now_ms);
+        }
+        return;
+    }
     if (kind == IM_TREE_OBS_INSERT || kind == IM_TREE_OBS_REPLACE) {
         if (node->templated_parent != NULL) return;
         /* Reinsertion cancels any active exit ghost for this node_uid and queues its cleanup rect into tree->pending_dev_damage. */

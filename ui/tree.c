@@ -748,6 +748,11 @@ void im_tree_remove_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT v
     }
 }
 
+void im_tree_notify_reposition(im_tree *tree, im_node *node) {
+    if (!tree || !node) return;
+    notify_tree_observers(tree, node, IM_TREE_OBS_REPOSITION);
+}
+
 void im_node_set_enabled(im_node *node, bool enabled) {
     if (!node || node->is_enabled == enabled) return;
     node->is_enabled = enabled;

@@ -286,6 +286,8 @@ typedef struct im_node {
     im_size unclipped_desired;
     im_rect layout_rect;
     im_rect absolute_rect;
+    bool had_prev_abs_rect;
+    im_rect prev_abs_rect;
     bool paint_dirty;
     bool had_prev_rect;
     im_rect prev_absolute_rect;
@@ -496,7 +498,8 @@ typedef enum im_tree_obs_kind {
     IM_TREE_OBS_DESTROY = 1,
     IM_TREE_OBS_STATE_CHANGE = 2,
     IM_TREE_OBS_INSERT = 3,
-    IM_TREE_OBS_REPLACE = 4
+    IM_TREE_OBS_REPLACE = 4,
+    IM_TREE_OBS_REPOSITION = 5
 } im_tree_obs_kind;
 
 /* Callback registered on im_tree to clean up input/focus references before detachment or state loss. */
@@ -768,6 +771,9 @@ bool im_tree_add_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT void
 
 /* Unregister a previously registered observer callback from tree. */
 void im_tree_remove_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT void *ctx);
+
+/* Notify registered tree observers that node moved from node->prev_abs_rect to node->absolute_rect during layout. */
+void im_tree_notify_reposition(im_tree *tree, im_node *node);
 
 /* Set whether node is enabled for input and focus. Notifies tree observers when disabling. */
 void im_node_set_enabled(im_node *node, bool enabled);

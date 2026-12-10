@@ -741,6 +741,27 @@ int im_main(void) {
         CHECK(t.pending_dev_damage_count > pend_before,
               "R1 #6: ghost cancellation on reinsertion with dl==NULL queues cleanup damage into tree->pending_dev_damage");
 
+        /* Ordinary im_layout_run automatically triggers RepositionThemeTransition when a child moves! */
+        {
+            im_node *sp_host = im_tree_create_node(&t, IM_ELEM_STACK_PANEL, "RepositionStack");
+            im_transition_decl d_rep = { IM_ELEM_REPOSITION_THEME_TRANSITION, 0, 0, false, false, false, 0, IM_TRANS_SCOPE_CHILDREN };
+            im_node_add_transition_decl(sp_host, &d_rep);
+            im_node *top_box = im_tree_create_node(&t, IM_ELEM_BORDER, "TopBox");
+            im_node *bot_box = im_tree_create_node(&t, IM_ELEM_BORDER, "BotBox");
+            im_node_set_size(top_box, FX(80), FX(20));
+            im_node_set_size(bot_box, FX(80), FX(20));
+            im_tree_append_child(&t, sp_host, top_box);
+            im_tree_append_child(&t, sp_host, bot_box);
+            im_tree_append_child(&t, list_parent, sp_host);
+            im_transition_controller_set_context(&ctrl, 2125u, NULL, IM_ONE);
+            im_layout_run(&t, sp_host, FX(100), FX(100), IM_ONE);
+            CHECK(!bot_box->has_transition_transform, "Initial layout does not reposition child");
+            im_node_set_size(top_box, FX(80), FX(50)); /* pushes bot_box down by +30 DIP */
+            im_layout_run(&t, sp_host, FX(100), FX(100), IM_ONE);
+            CHECK(bot_box->has_transition_transform && bot_box->transition_transform.dy == im_fixed_to_q30(FX(-30)),
+                  "Completion fix: ordinary im_layout_run automatically starts RepositionThemeTransition on moved child");
+        }
+
         /* #4: navigate with no NavigationThemeTransition on owner settles active entrance instead of freezing it. */
         im_node *no_nav_owner = im_tree_create_node(&t, IM_ELEM_GRID, "NoNavOwner");
         im_tree_append_child(&t, list_parent, no_nav_owner);
