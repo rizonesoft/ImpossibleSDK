@@ -2788,14 +2788,14 @@ public partial class App : Application
                 rtb.Blocks.Clear();
                 rtb.FontSize = sz;
                 rtb.TextWrapping = w > 0 ? TextWrapping.Wrap : TextWrapping.NoWrap;
-                rtb.Width = w > 0 ? w : double.NaN;
+                rtb.Width = w > 0 ? w : 320.0;
                 var para = new Microsoft.UI.Xaml.Documents.Paragraph();
                 var run = new Microsoft.UI.Xaml.Documents.Run { Text = text };
                 para.Inlines.Add(run);
                 rtb.Blocks.Add(para);
                 double mw = w > 0 ? w : double.PositiveInfinity;
                 rtb.Measure(new Windows.Foundation.Size(mw, double.PositiveInfinity));
-                double arrangeW = w > 0 ? w : Math.Max(rtb.DesiredSize.Width + 64.0, 200.0);
+                double arrangeW = w > 0 ? w : 320.0;
                 rtb.Arrange(new Windows.Foundation.Rect(0, 0, arrangeW, rtb.DesiredSize.Height));
                 rtb.UpdateLayout();
                 await Task.Delay(20);
