@@ -373,6 +373,53 @@ void im_stroke_argb(im_surface *surface, im_rect shape, im_radii radii, im_fixed
     shade_color(surface, shape, im_grow(radii, thickness / 2), &hole, im_grow(radii, -thickness / 2), (enum im_brush_id)0, true, argb);
 }
 
+static void stroke_edges_impl(im_surface *surface, im_rect shape, im_radii radii,
+                              im_fixed left, im_fixed top, im_fixed right, im_fixed bottom,
+                              enum im_brush_id brush, bool use_argb, uint32_t argb) {
+    if (left < 0) left = 0;
+    if (top < 0) top = 0;
+    if (right < 0) right = 0;
+    if (bottom < 0) bottom = 0;
+    if (left == 0 && top == 0 && right == 0 && bottom == 0) return;
+    if (left == top && left == right && left == bottom) {
+        im_rect hole = im_inset(shape, left);
+        shade_color(surface, shape, im_grow(radii, left / 2), &hole, im_grow(radii, -left / 2), brush, use_argb, argb);
+        return;
+    }
+    int64_t hl = (int64_t)shape.left + left;
+    int64_t ht = (int64_t)shape.top + top;
+    int64_t hr = (int64_t)shape.right - right;
+    int64_t hb = (int64_t)shape.bottom - bottom;
+    im_radii outer_r = {
+        grown(radii.top_left, (left + top) / 4),
+        grown(radii.top_right, (right + top) / 4),
+        grown(radii.bottom_right, (right + bottom) / 4),
+        grown(radii.bottom_left, (left + bottom) / 4),
+    };
+    if (hl >= hr || ht >= hb) {
+        shade_color(surface, shape, outer_r, NULL, outer_r, brush, use_argb, argb);
+        return;
+    }
+    im_rect hole = { held(hl), held(ht), held(hr), held(hb) };
+    im_radii inner_r = {
+        grown(radii.top_left, -(left + top) / 4),
+        grown(radii.top_right, -(right + top) / 4),
+        grown(radii.bottom_right, -(right + bottom) / 4),
+        grown(radii.bottom_left, -(left + bottom) / 4),
+    };
+    shade_color(surface, shape, outer_r, &hole, inner_r, brush, use_argb, argb);
+}
+
+void im_stroke_edges(im_surface *surface, im_rect shape, im_radii radii,
+                     im_fixed left, im_fixed top, im_fixed right, im_fixed bottom, enum im_brush_id brush) {
+    stroke_edges_impl(surface, shape, radii, left, top, right, bottom, brush, false, 0u);
+}
+
+void im_stroke_edges_argb(im_surface *surface, im_rect shape, im_radii radii,
+                          im_fixed left, im_fixed top, im_fixed right, im_fixed bottom, uint32_t argb) {
+    stroke_edges_impl(surface, shape, radii, left, top, right, bottom, (enum im_brush_id)0, true, argb);
+}
+
 void im_draw_alpha_mask_outset(im_fixed dst_w, im_fixed dst_h, int width, int height,
                                im_fixed *out_pad_x, im_fixed *out_pad_y) {
     im_fixed px = 0, py = 0;

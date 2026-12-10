@@ -28,21 +28,32 @@ static bool send(im_window *window, HWND handle, im_event event);
 static bool sync_window_palette(im_window *window, HWND handle, bool notify_if_changed) {
     if (!window || !window->state) return false;
     im_palette fresh;
-    if (!im_win_read_system_palette(&fresh)) {
+    bool fresh_trans = true;
+    bool accent_fb = false;
+    if (!im_win_read_system_settings(&fresh, &fresh_trans, &accent_fb)) {
         window->state->palette_retry_pending = true;
         return false;
     }
-    window->state->palette_retry_pending = false;
-    if (window->state->has_palette && im_palette_equal(&fresh, &window->state->last_palette)) {
+    window->state->palette_retry_pending = accent_fb;
+    if (window->state->has_palette &&
+        im_palette_equal(&fresh, &window->state->last_palette) &&
+        fresh_trans == window->state->last_transparency) {
         return false;
     }
     window->state->last_palette = fresh;
+    window->state->last_transparency = fresh_trans;
     window->state->has_palette = true;
     if (notify_if_changed && handle) {
-        window->pending_count = 0;
-        window->pending_overflow = true;
-        send(window, handle, (im_event){.kind = IM_THEME_CHANGED});
-        InvalidateRect(handle, NULL, FALSE);
+        bool prev_damaged = window->event_damaged;
+        window->event_damaged = false;
+        bool handled = send(window, handle, (im_event){.kind = IM_THEME_CHANGED});
+        bool damaged_by_handler = window->event_damaged;
+        window->event_damaged = prev_damaged;
+        if (!damaged_by_handler && (!window->event || handled)) {
+            window->pending_count = 0;
+            window->pending_overflow = true;
+            InvalidateRect(handle, NULL, FALSE);
+        }
     }
     return true;
 }

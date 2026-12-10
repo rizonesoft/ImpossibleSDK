@@ -191,7 +191,15 @@ typedef enum im_prop_bit {
     IM_PBIT_BORDER_THICKNESS = 1u << 1,
     IM_PBIT_H_CONTENT_ALIGN = 1u << 2,
     IM_PBIT_V_CONTENT_ALIGN = 1u << 3,
-    IM_PBIT_FLOW_DIR = 1u << 4
+    IM_PBIT_FLOW_DIR = 1u << 4,
+    IM_PBIT_WIDTH = 1u << 5,
+    IM_PBIT_HEIGHT = 1u << 6,
+    IM_PBIT_MIN_WIDTH = 1u << 7,
+    IM_PBIT_MIN_HEIGHT = 1u << 8,
+    IM_PBIT_MAX_WIDTH = 1u << 9,
+    IM_PBIT_MAX_HEIGHT = 1u << 10,
+    IM_PBIT_MARGIN = 1u << 11,
+    IM_PBIT_SPACING = 1u << 12
 } im_prop_bit;
 
 /* Bitmask of layout-affecting properties currently overridden by a visual state. */
@@ -445,6 +453,9 @@ typedef struct im_node {
     enum im_value_id theme_margin_val;
     bool has_theme_spacing_val;
     enum im_value_id theme_spacing_val;
+    bool has_resolved_path_paint;
+    uint32_t resolved_path_fill_argb;
+    uint32_t resolved_path_stroke_argb;
     struct im_state_machine *bound_sm;
 
     bool is_focused;

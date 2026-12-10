@@ -589,6 +589,7 @@ bool im_tree_set_grid_cols(im_tree *tree, im_node *grid, const im_grid_def *defs
 void im_node_set_size(im_node *node, im_fixed width, im_fixed height) {
     if (!node) return;
     bool changed = false;
+    node->local_mask |= (IM_PBIT_WIDTH | IM_PBIT_HEIGHT);
     if (node->state_mask & IM_SBIT_WIDTH) {
         node->base_width = width;
     } else if (node->width != width) {
@@ -606,6 +607,7 @@ void im_node_set_size(im_node *node, im_fixed width, im_fixed height) {
 
 void im_node_set_min_max(im_node *node, im_fixed min_w, im_fixed min_h, im_fixed max_w, im_fixed max_h) {
     if (!node) return;
+    node->local_mask |= (IM_PBIT_MIN_WIDTH | IM_PBIT_MIN_HEIGHT | IM_PBIT_MAX_WIDTH | IM_PBIT_MAX_HEIGHT);
     if (node->min_width == min_w && node->min_height == min_h &&
         node->max_width == max_w && node->max_height == max_h) return;
     node->min_width = min_w;
@@ -625,6 +627,7 @@ void im_node_set_intrinsic_size(im_node *node, im_fixed width, im_fixed height) 
 
 void im_node_set_margin(im_node *node, im_thickness margin) {
     if (!node) return;
+    node->local_mask |= IM_PBIT_MARGIN;
     if (node->state_mask & IM_SBIT_MARGIN) {
         node->base_margin = margin;
         return;
@@ -1255,6 +1258,7 @@ void im_node_set_layout_rounding(im_node *node, bool enabled) {
 
 void im_node_set_stack(im_node *node, im_orientation orientation, im_fixed spacing) {
     if (!node) return;
+    node->local_mask |= IM_PBIT_SPACING;
     if (node->orientation == orientation && node->spacing == spacing) return;
     node->orientation = orientation;
     node->spacing = spacing;
@@ -1537,7 +1541,9 @@ bool im_node_set_requested_theme(im_node *node, im_requested_theme theme) {
     }
     if (node->requested_theme == theme) return true;
     node->requested_theme = theme;
-    im_tree_invalidate_paint(node);
+    if (!(node->has_resolved_theme && node->resolved_theme == IM_CONTRAST)) {
+        im_tree_invalidate_paint(node);
+    }
     return true;
 }
 
@@ -1547,7 +1553,9 @@ void im_node_set_subtree_accent(im_node *node, bool active, uint32_t accent_argb
     if (node->has_subtree_accent == active && node->subtree_accent_argb == c) return;
     node->has_subtree_accent = active;
     node->subtree_accent_argb = c;
-    im_tree_invalidate_paint(node);
+    if (!(node->has_resolved_theme && node->resolved_theme == IM_CONTRAST)) {
+        im_tree_invalidate_paint(node);
+    }
 }
 
 void im_node_clear_local_padding(im_node *node) {

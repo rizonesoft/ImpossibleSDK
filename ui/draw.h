@@ -54,6 +54,14 @@ void im_stroke(im_surface *surface, im_rect shape, im_radii radii, im_fixed thic
 /* Stroke a rounded rectangle with a straight (non-premultiplied) 0xAARRGGBB color. */
 void im_stroke_argb(im_surface *surface, im_rect shape, im_radii radii, im_fixed thickness, uint32_t argb);
 
+/* Stroke a rounded rectangle with four independent edge thicknesses using a theme brush. */
+void im_stroke_edges(im_surface *surface, im_rect shape, im_radii radii,
+                     im_fixed left, im_fixed top, im_fixed right, im_fixed bottom, enum im_brush_id brush);
+
+/* Stroke a rounded rectangle with four independent edge thicknesses using a straight 0xAARRGGBB color. */
+void im_stroke_edges_argb(im_surface *surface, im_rect shape, im_radii radii,
+                          im_fixed left, im_fixed top, im_fixed right, im_fixed bottom, uint32_t argb);
+
 /* Draw an 8-bit alpha mask (e.g. a rasterized glyph) tinted with straight 0xAARRGGBB argb into dst_rect,
    honouring surface->transform (bilinear sampling) and surface->layers. */
 void im_draw_alpha_mask(im_surface *surface, im_rect dst_rect, const uint8_t *alpha,

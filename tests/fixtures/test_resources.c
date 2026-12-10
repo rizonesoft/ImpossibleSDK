@@ -365,6 +365,8 @@ int im_main(void) {
         im_resources_resolve_value(child, &win_dark, IM_VALUE_ControlCornerRadius, got_cr);
         CHECK(oom_hit && got_cr[0] == FX(12), "OOM on override table growth refuses atomically without corrupting prior entries");
         octx.limit = 0u;
+        CHECK(im_resources_set_brush_override(&t, child, IM_REQ_THEME_DEFAULT, IM_BRUSH_ButtonBorderBrush, 0xFF224466u),
+              "After restoring allocator capacity, retrying brush override succeeds");
         (void)sm_sib;
         im_tree_destroy(&t);
         im_tree_destroy(&t2);
@@ -581,11 +583,19 @@ int im_main(void) {
         CHECK(dl.count == 1u && dl.rects[0].left == 0 && dl.rects[0].top == 0 &&
               dl.rects[0].right == 60 && dl.rects[0].bottom == 32,
               "Border-only override dirty rect covers Btn6 [0,60)x[0,32) and excludes Sib6");
-        /* Repaint ONLY dirty rect on fb_dirty, full-render on fb_full, and compare all pixels! */
+        /* Repaint ONLY inside the clipped dirty rect via im_dirty_push_clip on fb_dirty, full-render on fb_full, and compare all pixels! */
+        im_layer_ctx lctx;
+        im_layer_init(&lctx, &s_dirty, alloc, 0u);
+        s_dirty.layers = &lctx;
+        CHECK(im_dirty_push_clip(&lctx, dl.rects[0]), "im_dirty_push_clip pushes dirty rect clip");
         for (int y = dl.rects[0].top; y < dl.rects[0].bottom; y++) {
             for (int x = dl.rects[0].left; x < dl.rects[0].right; x++) fb_dirty[y * 140 + x] = 0xFF101010u;
         }
         im_draw_button_for_node(&s_dirty, btn, &win_dark, btn->absolute_rect, IM_BUTTON, IM_REST);
+        im_draw_button_for_node(&s_dirty, sib, &win_dark, sib->absolute_rect, IM_BUTTON, IM_REST);
+        im_layer_pop(&lctx);
+        s_dirty.layers = NULL;
+        im_layer_destroy(&lctx);
         im_surface s_full = { fb_full, 140, 48, 140, win_dark, IM_ONE, NULL, NULL };
         im_draw_button_for_node(&s_full, btn, &win_dark, btn->absolute_rect, IM_BUTTON, IM_REST);
         im_draw_button_for_node(&s_full, sib, &win_dark, sib->absolute_rect, IM_BUTTON, IM_REST);
@@ -593,7 +603,32 @@ int im_main(void) {
         for (int i = 0; i < 140 * 48; i++) {
             if (fb_dirty[i] != fb_full[i]) { pix_eq = false; break; }
         }
-        CHECK(pix_eq, "Dirty-only repaint after border-only override matches full render pixel-for-pixel");
+        CHECK(pix_eq, "Clipped dirty-only repaint after border-only override matches full render pixel-for-pixel");
+
+        /* Both im_draw_button_for_node and im_states_draw_button render asymmetric 4-edge rounded borders identically! */
+        static uint32_t fb_sm_asym[140 * 48];
+        for (int i = 0; i < 140 * 48; i++) fb_sm_asym[i] = 0xFF101010u;
+        im_surface s_sm_asym = { fb_sm_asym, 140, 48, 140, win_dark, IM_ONE, NULL, NULL };
+        im_state_machine sm_asym;
+        im_states_init(&sm_asym, IM_TEMPLATE_BUTTON, &win_dark);
+        im_states_set_resource_context(&sm_asym, btn, &win_dark);
+        im_states_draw_button(&sm_asym, &s_sm_asym, btn->absolute_rect, 0u);
+        bool asym_match = true;
+        for (int y = 0; y < 32 && asym_match; y++) {
+            for (int x = 0; x < 60; x++) {
+                if (fb_sm_asym[y * 140 + x] != fb_full[y * 140 + x]) { asym_match = false; break; }
+            }
+        }
+        CHECK(asym_match, "im_states_draw_button and im_draw_button_for_node agree pixel-for-pixel on asymmetric 4-edge rounded borders");
+
+        /* Unused accent change on standard Buttons produces 0 dirty rects! */
+        im_palette win_dark_acc2 = win_dark;
+        im_accent_fill_palette(&win_dark_acc2, 0xFF107C10u);
+        CHECK(im_resources_restyle_tree(&t, root, &win_dark_acc2, 0u) == 0u,
+              "Unused accent change on standard Buttons updates 0 nodes");
+        im_dirty_init(&dl, 140, 48);
+        im_dirty_collect_tree(&dl, &t, root, IM_ONE);
+        CHECK(dl.count == 0u, "Unused accent change on standard Buttons produces 0 dirty rects");
 
         /* 6c. Keyboard focus-ring brush override invalidates focused node! */
         im_focus_manager fm;
@@ -638,9 +673,10 @@ int im_main(void) {
         im_resources_restyle_tree(&t, root, &hc_pal, 0u);
         im_dirty_init(&dl, 140, 48);
         im_dirty_collect_tree(&dl, &t, root, IM_ONE);
-        /* Changing RequestedTheme on Sib6 while system is in Contrast changes nothing visually (contrast overrides Light/Dark). */
+        /* Changing RequestedTheme on Sib6 while system is in Contrast changes nothing visually -> 0 dirty rects! */
         im_palette eff_sib_hc = im_resources_effective_palette(sib, &hc_pal);
-        CHECK(eff_sib_hc.theme == IM_CONTRAST, "Subtree RequestedTheme stays masked under High Contrast");
+        CHECK(eff_sib_hc.theme == IM_CONTRAST && dl.count == 0u,
+              "Subtree RequestedTheme stays masked under High Contrast and emits 0 dirty rects");
         im_material_region mr_hc1 = {0}, mr_hc2 = {0}, mr_exit = {0};
         im_material_resolve(IM_MATERIAL_MICA, root, &hc_pal, true, true, &mr_hc1);
         im_palette hc_pal2 = hc_pal;
@@ -674,6 +710,51 @@ int im_main(void) {
         CHECK(ts->min_width == FX(222) && tb->min_height == FX(64) && lv->min_height == FX(58) &&
               ts->measure_dirty && tb->measure_dirty && lv->measure_dirty && !sib->measure_dirty,
               "Template numeric overrides re-resolve in restyle and dirty consuming controls while leaving Sib6 untouched");
+
+        /* App-authored im_node_set_min_max survives subsequent restyle without being overwritten by template resource! */
+        im_node_set_min_max(ts, FX(310), FX(0), FX(1000), FX(1000));
+        im_resources_restyle_tree(&t, root, &win_light, 0u);
+        CHECK(ts->min_width == FX(310), "App-authored im_node_set_min_max survives theme restyle");
+
+        /* Path Fill brush override triggers paint dirty rect during restyle! */
+        im_tree pt; im_tree_init(&pt, alloc);
+        im_node *pnode = im_tree_create_node(&pt, IM_ELEM_PATH, "Path6");
+        im_node_set_size(pnode, FX(20), FX(20));
+        im_node_set_alignment(pnode, IM_ALIGN_START, IM_ALIGN_START);
+        pnode->path_has_fill = true;
+        pnode->path_fill_brush = IM_BRUSH_ButtonForeground;
+        pt.root = pnode;
+        im_resources_restyle_tree(&pt, pnode, &win_dark, 0u);
+        im_layout_run(&pt, pnode, FX(100), FX(100), IM_ONE);
+        im_dirty_init(&dl, 100, 100);
+        im_dirty_collect_tree(&dl, &pt, pnode, IM_ONE);
+        CHECK(im_resources_set_brush_override(&pt, pnode, IM_REQ_THEME_DEFAULT, IM_BRUSH_ButtonForeground, 0xFF123456u),
+              "Path Fill brush override succeeds");
+        CHECK(im_resources_restyle_tree(&pt, pnode, &win_dark, 0u) == 1u,
+              "Path Fill brush override restyles Path node");
+        im_dirty_init(&dl, 100, 100);
+        im_dirty_collect_tree(&dl, &pt, pnode, IM_ONE);
+        CHECK(dl.count == 1u && dl.rects[0].left == 0 && dl.rects[0].top == 0 &&
+              dl.rects[0].right == 20 && dl.rects[0].bottom == 20,
+              "Path Fill brush override emits exact dirty rect [0,20)x[0,20)");
+        im_tree_destroy(&pt);
+
+        /* Precedence: child default vs ancestor theme-specific (child default wins first, clearing reveals ancestor theme-specific). */
+        im_node *prec_parent = im_tree_create_node(&t, IM_ELEM_BORDER, "PrecParent");
+        im_node *prec_child = im_tree_create_node(&t, IM_ELEM_BORDER, "PrecChild");
+        im_tree_append_child(&t, prec_parent, prec_child);
+        im_tree_append_child(&t, root, prec_parent);
+        im_resources_set_brush_override(&t, prec_parent, IM_REQ_THEME_DARK, IM_BRUSH_ButtonBackground, 0xFFAA1122u);
+        im_resources_set_brush_override(&t, prec_child, IM_REQ_THEME_DEFAULT, IM_BRUSH_ButtonBackground, 0xFF33BB44u);
+        uint32_t prec_ov = 0u;
+        CHECK(im_resources_lookup_brush_override(prec_child, &win_dark, IM_BRUSH_ButtonBackground, &prec_ov) && prec_ov == 0xFF33BB44u,
+              "Child default override beats ancestor theme-specific override (nearest-node first)");
+        CHECK(im_resources_clear_brush_override_by_name(prec_child, IM_REQ_THEME_DEFAULT, "ButtonBackground") &&
+              im_resources_lookup_brush_override(prec_child, &win_dark, IM_BRUSH_ButtonBackground, &prec_ov) && prec_ov == 0xFFAA1122u,
+              "Clearing child default override reveals ancestor Dark-specific override");
+        CHECK(im_resources_clear_brush_override_by_name(prec_parent, IM_REQ_THEME_DARK, "ButtonBackground") &&
+              !im_resources_lookup_brush_override(prec_child, &win_dark, IM_BRUSH_ButtonBackground, &prec_ov),
+              "Clearing ancestor Dark-specific override reverts to base theme");
 
         /* 6g. Deferred-paint stack-palette-copy check (sm copies window_palette by value!). */
         im_state_machine sm_copy;

@@ -21,6 +21,10 @@ void im_button_geometry(const im_surface *surface, im_rect bounds, bool under_bo
 void im_button_geometry_for_node(const im_surface *surface, const struct im_node *node, const im_palette *window_palette,
     im_rect bounds, bool under_border, im_rect *fill_rect, im_radii *fill_radii, im_radii *stroke_radii, im_fixed *thickness);
 
+/* Compute the four rounded per-edge border thicknesses [left, top, right, bottom] for a button node. */
+void im_button_border_edges_for_node(const im_surface *surface, const struct im_node *node, const im_palette *window_palette,
+    im_fixed out_edges[4]);
+
 /* Draws the button's ground and border, without text. */
 void im_draw_button(im_surface *surface, im_rect bounds, im_button_style style, im_button_state state);
 

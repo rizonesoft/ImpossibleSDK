@@ -919,6 +919,9 @@ void im_states_set_resource_context(im_state_machine *sm, const im_node *node, c
 
 bool im_states_refresh_theme(im_state_machine *sm, const im_palette *window_palette, uint32_t now_ms) {
     if (!sm) return false;
+    uint32_t old_bg = im_states_sample_color(sm, "ContentPresenter", "Background", now_ms, 0u);
+    uint32_t old_bd = im_states_sample_color(sm, "ContentPresenter", "BorderBrush", now_ms, 0u);
+    uint32_t old_fg = im_states_sample_color(sm, "ContentPresenter", "Foreground", now_ms, 0u);
     if (window_palette) {
         sm->window_palette_copy = *window_palette;
         sm->has_window_palette = true;
@@ -926,10 +929,15 @@ bool im_states_refresh_theme(im_state_machine *sm, const im_palette *window_pale
     const im_palette *wp = sm_window_palette(sm);
     im_palette next = im_resources_effective_palette(sm->res_node, wp);
     bool changed = (next.theme != sm->palette.theme);
-    for (int i = 0; i < IM_SLOT_COUNT && !changed; i++) {
-        if (next.slot[i] != sm->palette.slot[i]) changed = true;
-    }
     sm->palette = next;
+    if (!changed) {
+        uint32_t new_bg = im_states_sample_color(sm, "ContentPresenter", "Background", now_ms, 0u);
+        uint32_t new_bd = im_states_sample_color(sm, "ContentPresenter", "BorderBrush", now_ms, 0u);
+        uint32_t new_fg = im_states_sample_color(sm, "ContentPresenter", "Foreground", now_ms, 0u);
+        if (new_bg != old_bg || new_bd != old_bd || new_fg != old_fg) {
+            changed = true;
+        }
+    }
 
     /* Update any in-flight BrushTransition target without jumping at now_ms, or snap when settled. */
     if (sm->has_bg_transition && !sm->bg_transition.is_solid_color && sm->bg_transition.target_brush < IM_BRUSH_COUNT) {
@@ -1333,6 +1341,8 @@ void im_states_draw_button(const im_state_machine *sm, im_surface *surface, im_r
     im_rect fill_rect;
     im_radii fill_radii, stroke_radii;
     im_fixed thickness;
+    im_fixed edges[4];
+    im_button_border_edges_for_node(&local, sm->res_node, wp, edges);
     im_button_geometry_for_node(&local, sm->res_node, wp, bounds, under_border, &fill_rect, &fill_radii, &stroke_radii, &thickness);
 
     uint32_t ov = 0u;
@@ -1345,11 +1355,11 @@ void im_states_draw_button(const im_state_machine *sm, im_surface *surface, im_r
     }
     if (has_border) {
         if (border_transitioning || border_brush >= IM_BRUSH_COUNT) {
-            im_stroke_argb(&local, bounds, stroke_radii, thickness, border_argb);
+            im_stroke_edges_argb(&local, bounds, stroke_radii, edges[0], edges[1], edges[2], edges[3], border_argb);
         } else if (sm->res_node && im_resources_lookup_brush_override(sm->res_node, wp, border_brush, &ov)) {
-            im_stroke_argb(&local, bounds, stroke_radii, thickness, ov);
+            im_stroke_edges_argb(&local, bounds, stroke_radii, edges[0], edges[1], edges[2], edges[3], ov);
         } else {
-            im_stroke(&local, bounds, stroke_radii, thickness, border_brush);
+            im_stroke_edges(&local, bounds, stroke_radii, edges[0], edges[1], edges[2], edges[3], border_brush);
         }
     }
 }
