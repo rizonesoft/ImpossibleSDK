@@ -548,6 +548,7 @@ static uint32_t compute_trim_cut(const span_item *items, uint32_t start, uint32_
 
 /* Apply alignment (Left/Center/Right/Justify) to a single line and its glyphs. */
 static void align_line(im_para_line *ln, im_para_glyph *glyphs,
+                       const char *text, size_t text_len,
                        const im_para_style *style, int64_t align_w) {
     if (style->align == IM_PARA_ALIGN_JUSTIFY &&
         !ln->hard_break_after && !ln->trimmed &&
@@ -575,7 +576,10 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                 if (!g->is_ellipsis && g->is_space) {
                     max_space_total += (int64_t)g->nominal_adv;
                 } else if (i + 1u < vis_end) {
-                    ++char_gaps;
+                    const im_para_glyph *gn = &glyphs[ln->glyph_start + i + 1u];
+                    size_t next_g = (text && g->byte_offset < text_len)
+                        ? im_breaks_next_grapheme(text, text_len, g->byte_offset) : (size_t)gn->byte_offset;
+                    if ((size_t)gn->byte_offset >= next_g) ++char_gaps;
                 }
             }
             int64_t space_budget = (extra <= max_space_total) ? extra : max_space_total;
@@ -639,8 +643,13 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                         ++gap_idx;
                     }
                 } else if (char_budget > 0 && i >= first_vis && i + 1u < vis_end) {
-                    add += cq + ((int64_t)cg_idx < crem ? 1 : 0);
-                    ++cg_idx;
+                    const im_para_glyph *gn = &glyphs[ln->glyph_start + i + 1u];
+                    size_t next_g = (text && g->byte_offset < text_len)
+                        ? im_breaks_next_grapheme(text, text_len, g->byte_offset) : (size_t)gn->byte_offset;
+                    if ((size_t)gn->byte_offset >= next_g) {
+                        add += cq + ((int64_t)cg_idx < crem ? 1 : 0);
+                        ++cg_idx;
+                    }
                 }
                 if (add != 0) {
                     g->advance = clamp_fx((int64_t)g->advance + add);
@@ -1165,7 +1174,7 @@ static bool build_full_internal(im_allocator alloc, const char *text, uint32_t t
         int64_t blk_aligned_max_w = 0;
         for (uint32_t li = blk->line_start; li < blk->line_start + blk->line_count; ++li) {
             im_para_line *ln = &lvec->data[li];
-            align_line(ln, gvec->data, style, align_w);
+            align_line(ln, gvec->data, text, text_len, style, align_w);
             if (ln->width > blk_aligned_max_w) blk_aligned_max_w = ln->width;
             ln->decor_start = dvec->count;
             if (!emit_line_decors(dvec, ln, li, gvec->data, runs)) return false;
@@ -1427,26 +1436,22 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
         int64_t start_y = para->blocks[b0].y_start;
 
         /* Intra-block soft-wrap splicing: when a single long soft-wrapped paragraph is edited
-           without inserting/deleting a hard break, start measuring 1 visual line before the edit
-           at a prior ASCII-space break so lines before it are untouched (tail edit < 10 lines). */
+           without deleting a hard break, start measuring 2 visual lines before the edit so
+           lines before it (ASCII space, CJK ideograph, hyphen, or tab breaks) stay untouched
+           and tail edits (including inserting a newline) measure < 10 lines. */
         im_para_wrap eff_wrap_pre = (para->style.whitespace == IM_PARA_WS_PRESERVE_NOWRAP)
             ? IM_PARA_NO_WRAP : para->style.wrap;
         bool intra_splice = false;
         uint32_t splice_li = para->blocks[b0].line_start;
-        if (b0 == b1 && eff_wrap_pre == IM_PARA_WRAP && para->blocks[b0].line_count > 2u &&
+        if (b0 == b1 && eff_wrap_pre == IM_PARA_WRAP && para->blocks[b0].line_count > 3u &&
             byte_start > para->blocks[b0].byte_start) {
-            bool has_hard = false;
-            for (uint32_t k = byte_start; k < byte_end && !has_hard; ++k) {
+            bool del_hard = false;
+            for (uint32_t k = byte_start; k < byte_end && !del_hard; ++k) {
                 uint8_t c = (uint8_t)para->text[k];
                 if (c == '\n' || c == '\r' || (c == 0xE2u && k + 2u < byte_end && (uint8_t)para->text[k + 1u] == 0x80u &&
-                    ((uint8_t)para->text[k + 2u] == 0xA8u || (uint8_t)para->text[k + 2u] == 0xA9u))) has_hard = true;
+                    ((uint8_t)para->text[k + 2u] == 0xA8u || (uint8_t)para->text[k + 2u] == 0xA9u))) del_hard = true;
             }
-            for (size_t k = 0; k < nlen && !has_hard; ++k) {
-                uint8_t c = (uint8_t)ntext[byte_start + k];
-                if (c == '\n' || c == '\r' || (c == 0xE2u && k + 2u < nlen && (uint8_t)ntext[byte_start + k + 1u] == 0x80u &&
-                    ((uint8_t)ntext[byte_start + k + 2u] == 0xA8u || (uint8_t)ntext[byte_start + k + 2u] == 0xA9u))) has_hard = true;
-            }
-            if (!has_hard) {
+            if (!del_hard) {
                 uint32_t bl0 = para->blocks[b0].line_start;
                 uint32_t bl_end = bl0 + para->blocks[b0].line_count;
                 uint32_t lo = bl0, hi = bl_end - 1u;
@@ -1455,11 +1460,10 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
                     if (para->lines[mid].byte_start <= byte_start) lo = mid;
                     else hi = mid - 1u;
                 }
-                uint32_t cand = (lo > bl0) ? (lo - 1u) : bl0;
+                uint32_t cand = (lo >= bl0 + 2u) ? (lo - 2u) : bl0;
                 if (cand > bl0) {
                     uint32_t sp_byte = para->lines[cand].byte_start;
-                    if (sp_byte > para->blocks[b0].byte_start && sp_byte < byte_start &&
-                        ntext[sp_byte - 1u] == ' ') {
+                    if (sp_byte > para->blocks[b0].byte_start && sp_byte < byte_start) {
                         intra_splice = true;
                         splice_li = cand;
                         slice_start = sp_byte;
@@ -1519,7 +1523,7 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
             uint32_t new_tot_lines = old_mid_lstart_chk + mid_l.count + (para->line_count - old_suff_lstart_chk);
             if (new_tot_lines >= para->style.max_lines) need_full = true;
         }
-        if (!need_full && intra_splice && mid_b.count != 1u) need_full = true;
+        if (!need_full && intra_splice && mid_b.count == 0u) need_full = true;
 
         if (!need_full) {
             /* Align and emit decorations for mid lines, caching post-alignment block max_line_width. */
@@ -1531,7 +1535,7 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
                 int64_t blk_aligned_max_w = 0;
                 for (uint32_t li = blk->line_start; li < blk->line_start + blk->line_count; ++li) {
                     im_para_line *ln = &mid_l.data[li];
-                    align_line(ln, mid_g.data, &para->style, align_w);
+                    align_line(ln, mid_g.data, ntext, new_text_len, &para->style, align_w);
                     if (ln->width > blk_aligned_max_w) blk_aligned_max_w = ln->width;
                     ln->decor_start = mid_d.count;
                     if (!emit_line_decors(&mid_d, ln, pref_lines + li, mid_g.data, nruns)) {

@@ -2407,10 +2407,7 @@ class LiveReference(unittest.TestCase):
                     asc = typo_asc if (fs_sel & 0x80) else win_asc
                 return asc * px_size / upem
 
-            font_paths = {
-                "Segoe UI": Path(r"C:\Windows\Fonts\segoeui.ttf"),
-                "Consolas": Path(r"C:\Windows\Fonts\consola.ttf"),
-            }
+            font_paths = (segoe, consola)
             for i in range(0, len(mixed_cases), 2):
                 ma, mb = meta["mixed"][i], meta["mixed"][i + 1]
                 self.assertEqual(ma["line_count"], 1)

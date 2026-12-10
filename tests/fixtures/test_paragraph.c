@@ -164,11 +164,22 @@ static bool fail(const char *msg) {
 }
 
 static bool paragraphs_equal(const im_paragraph *a, const im_paragraph *b) {
-    if (a->text_len != b->text_len || a->line_count != b->line_count ||
-        a->glyph_count != b->glyph_count || a->decor_count != b->decor_count ||
-        a->width != b->width || a->height != b->height ||
-        a->effective_max_w != b->effective_max_w) {
+    if (a->text_len != b->text_len || a->block_count != b->block_count ||
+        a->line_count != b->line_count || a->glyph_count != b->glyph_count ||
+        a->decor_count != b->decor_count || a->width != b->width ||
+        a->height != b->height || a->effective_max_w != b->effective_max_w) {
         return false;
+    }
+    for (uint32_t i = 0; i < a->block_count; ++i) {
+        const im_para_block *ba = &a->blocks[i], *bb = &b->blocks[i];
+        if (ba->byte_start != bb->byte_start || ba->byte_end != bb->byte_end ||
+            ba->byte_next != bb->byte_next || ba->line_start != bb->line_start ||
+            ba->line_count != bb->line_count || ba->glyph_start != bb->glyph_start ||
+            ba->glyph_count != bb->glyph_count || ba->decor_start != bb->decor_start ||
+            ba->decor_count != bb->decor_count || ba->y_start != bb->y_start ||
+            ba->height != bb->height || ba->max_line_width != bb->max_line_width) {
+            return false;
+        }
     }
     for (uint32_t i = 0; i < a->text_len; ++i) {
         if (a->text[i] != b->text[i]) return false;
@@ -458,6 +469,22 @@ static bool test_justify_and_trimming(im_allocator alloc, const im_font *selawk)
         im_paragraph_destroy(&pmjr);
     }
 
+    /* Tier 2 justification must NOT insert space inside a decomposed grapheme cluster (e + U+0301). */
+    const char *comb_j = "e\xCC\x81x y nextword";
+    im_para_run rcomb_j[1] = { { 0, (uint32_t)str_len(comb_j), selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    im_para_style scomb_l = { 0 };
+    scomb_l.max_width = 80 * IM_ONE; scomb_l.wrap = IM_PARA_WRAP; scomb_l.align = IM_PARA_ALIGN_LEFT;
+    im_para_style scomb_j = scomb_l; scomb_j.align = IM_PARA_ALIGN_JUSTIFY;
+    im_paragraph pcomb_l, pcomb_j;
+    if (!im_paragraph_build(&pcomb_l, alloc, comb_j, str_len(comb_j), rcomb_j, 1, &scomb_l)) return fail("comb_l build");
+    if (!im_paragraph_build(&pcomb_j, alloc, comb_j, str_len(comb_j), rcomb_j, 1, &scomb_j)) return fail("comb_j build");
+    if (pcomb_l.line_count < 2 || pcomb_j.line_count < 2 || pcomb_l.lines[0].glyph_count < 2) return fail("comb_j lines");
+    int64_t left_mark_dx = pcomb_l.glyphs[1].x - pcomb_l.glyphs[0].x;
+    int64_t just_mark_dx = pcomb_j.glyphs[1].x - pcomb_j.glyphs[0].x;
+    if (left_mark_dx != just_mark_dx) return fail("Tier 2 justify split decomposed grapheme cluster");
+    im_paragraph_destroy(&pcomb_l);
+    im_paragraph_destroy(&pcomb_j);
+
     /* Zero-gap single-word line stays left-aligned under Justify. */
     const char *zg = "Supercalifragilistic next";
     im_para_run rzg[1] = { { 0, (uint32_t)str_len(zg), selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
@@ -740,8 +767,50 @@ static bool test_incremental_10k_and_random_edits(im_allocator alloc, const im_f
     }
     if (!paragraphs_equal(&p10k_sw, &p10k_sw_ref)) return fail("10k soft-wrap edit != full build");
     im_paragraph_destroy(&p10k_sw_ref);
+
+    /* Second edit on the already-spliced paragraph + Enter insertion at tail (both < 10 measured lines and exact block parity). */
+    if (!im_paragraph_edit(&p10k_sw, p10k_sw.text_len - 1u, p10k_sw.text_len, "\nnew", 4, NULL, 0)) {
+        return fail("10k soft-wrap second edit with newline");
+    }
+    if (p10k_sw.last_measured_lines == 0 || p10k_sw.last_measured_lines >= 10u) {
+        return fail("10k soft-wrap newline edit measured_lines >= 10");
+    }
+    im_paragraph p10k_sw_ref2;
+    im_para_run r10k_sw_ref2[1] = { { 0, p10k_sw.text_len, selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
+    if (!im_paragraph_build(&p10k_sw_ref2, alloc, p10k_sw.text, p10k_sw.text_len, r10k_sw_ref2, 1, &s10k_sw)) {
+        return fail("10k soft-wrap ref2");
+    }
+    if (!paragraphs_equal(&p10k_sw, &p10k_sw_ref2)) return fail("10k soft-wrap newline edit != full build");
+    im_paragraph_destroy(&p10k_sw_ref2);
     im_paragraph_destroy(&p10k_sw);
     raw_free(doc);
+
+    /* Single 10,000-line CJK soft-wrapped paragraph (no ASCII spaces, breaks between ideographs): tail edit < 10 lines. */
+    size_t cjk_chars = 20002u;
+    size_t cjk_len = cjk_chars * 3u;
+    char *cjk_doc = (char *)raw_alloc(cjk_len + 1u);
+    if (!cjk_doc) return fail("oom cjk doc");
+    for (size_t i = 0; i < cjk_chars; ++i) {
+        cjk_doc[i * 3u + 0u] = (char)0xE4;
+        cjk_doc[i * 3u + 1u] = (char)0xB8;
+        cjk_doc[i * 3u + 2u] = (char)0xAD; /* U+4E2D */
+    }
+    im_para_run rcjk[1] = { { 0, (uint32_t)cjk_len, selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
+    im_para_style scjk = { 0 };
+    scjk.max_width = 24 * IM_ONE; /* wraps ~2 glyphs per display line -> >= 10,000 display lines */
+    scjk.wrap = IM_PARA_WRAP;
+    im_paragraph pcjk;
+    if (!im_paragraph_build(&pcjk, alloc, cjk_doc, cjk_len, rcjk, 1, &scjk)) return fail("10k cjk build");
+    if (pcjk.block_count != 1u || pcjk.line_count < 10000u) return fail("10k cjk needs 1 block >= 10000 lines");
+    if (!im_paragraph_edit(&pcjk, (uint32_t)cjk_len, (uint32_t)cjk_len, "!", 1, NULL, 0)) return fail("10k cjk edit");
+    if (pcjk.last_measured_lines == 0 || pcjk.last_measured_lines >= 10u) return fail("10k cjk edit measured_lines >= 10");
+    im_paragraph pcjk_ref;
+    im_para_run rcjk_ref[1] = { { 0, pcjk.text_len, selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
+    if (!im_paragraph_build(&pcjk_ref, alloc, pcjk.text, pcjk.text_len, rcjk_ref, 1, &scjk)) return fail("10k cjk ref");
+    if (!paragraphs_equal(&pcjk, &pcjk_ref)) return fail("10k cjk edit != full build");
+    im_paragraph_destroy(&pcjk_ref);
+    im_paragraph_destroy(&pcjk);
+    raw_free(cjk_doc);
 
     /* 1b) Editing run 0 to a larger font invalidates default tab width in later hard paragraphs. */
     const char *tabdoc = "first\n\tsecond";
