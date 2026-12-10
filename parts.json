@@ -20,6 +20,7 @@
       "sources": [
         "ui/accent.c",
         "ui/animate.c",
+        "ui/breaks.c",
         "ui/button.c",
         "ui/clip.c",
         "ui/dirty.c",

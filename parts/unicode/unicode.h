@@ -165,6 +165,11 @@ typedef struct im_unicode_breaker {
     uint8_t pending_first;
     uint32_t pending_cp;
     size_t pending_mid_count;
+    uint8_t drain_phase;
+    uint8_t drain_first;
+    uint8_t drain_tail;
+    uint8_t drain_has_tail;
+    size_t drain_zeros;
 } im_unicode_breaker;
 
 /* Return the pinned Unicode version string (e.g., "16.0.0"). */
@@ -222,6 +227,14 @@ im_unicode_error im_unicode_breaker_init(im_unicode_breaker *st, im_unicode_brea
    On IM_UNICODE_BUFFER_TOO_SMALL, *out_written receives the exact minimum breaks_cap needed for this call and nothing is written past breaks_cap. */
 im_unicode_error im_unicode_breaker_feed(im_unicode_breaker *st, const uint32_t *cps, size_t len, bool is_end,
                                          uint8_t *breaks, size_t breaks_cap, size_t *out_written);
+
+/* Bounded incremental streaming feed: consumes up to len codepoints from cps (setting *out_consumed)
+   and emits up to breaks_cap break bytes into breaks (setting *out_written).
+   Never stalls even when a deferred UAX #29 word-break combining-mark run exceeds breaks_cap:
+   call repeatedly with remaining input (or len=0, is_end=true) until *out_consumed == len and *out_has_more == false. */
+im_unicode_error im_unicode_breaker_feed_partial(im_unicode_breaker *st, const uint32_t *cps, size_t len, bool is_end,
+                                                 uint8_t *breaks, size_t breaks_cap,
+                                                 size_t *out_consumed, size_t *out_written, bool *out_has_more);
 
 /* Marks an untyped pointer to bytes the program owns or asked for; expands to nothing in C and C++. */
 #ifndef IM_MEMORY

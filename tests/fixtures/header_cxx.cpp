@@ -19,6 +19,7 @@
 #include "unicode_data.h"
 #include "accent.h"
 #include "animate.h"
+#include "breaks.h"
 #include "button.h"
 #include "clip.h"
 #include "dirty.h"

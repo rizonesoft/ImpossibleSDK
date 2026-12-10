@@ -1,0 +1,357 @@
+"""D01 T02 s3: line, word, and grapheme breaking tests (ui/breaks.{h,c} over parts/unicode)."""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import bootstrap
+
+BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host()))
+
+# Patterns that must never appear in ui/*.{h,c}: neither UAX #14/#29 tables nor table-free conditional rules.
+FORBIDDEN_UAX_PATTERNS = [
+    (re.compile(r"\b(?:IM_LB_|IM_WBP_|IM_GBP_|LBX_)\w+"), "UAX #14/#29 internal break class symbol"),
+    (re.compile(r"\b(?:lb_resolve_class|wb_decide|grapheme_step|g_ucd_)\w*"), "UAX #14/#29 rule helper"),
+    (re.compile(r"0x1F1E6|0x1F1FF"), "hardcoded Regional Indicator range rule (UAX #14/#29)"),
+    (re.compile(r"0x2028u?\b.*0x2029u?\b|0x2029u?\b.*0x2028u?\b"), "hardcoded UAX #14 BK/NL separator rule"),
+    (re.compile(r"0x0085u?\b.*0x2028u?\b|0x2028u?\b.*0x0085u?\b"), "hardcoded UAX #14 NEL/LS separator rule"),
+    (re.compile(r"0x200Du?\b.*(?:EXTPIC|emoji|0x1F)", re.I), "hardcoded UAX #29 ZWJ emoji rule"),
+    (re.compile(r"0x0300u?\b.*0x036Fu?\b"), "hardcoded combining-mark range rule (UAX #29)"),
+]
+
+
+def scan_ui_for_uax_rules(ui_dir: Path) -> list[str]:
+    """Return violations where any ui/*.{h,c} file defines UAX #14/#29 break tables or conditional rules."""
+    violations: list[str] = []
+    for path in sorted(ui_dir.glob("*.[ch]")):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            stripped = line.strip()
+            if stripped.startswith("/*") or stripped.startswith("*") or stripped.startswith("//"):
+                continue
+            for pat, desc in FORBIDDEN_UAX_PATTERNS:
+                if pat.search(line):
+                    violations.append(f"{path.name}:{lineno}: {desc}: {stripped}")
+    return violations
+
+
+def _win_path(p: Path) -> str:
+    if os.name == "nt":
+        return str(p)
+    return subprocess.run(["wslpath", "-w", str(p)], capture_output=True, text=True, check=True).stdout.strip()
+
+
+def _utf16_offset_to_utf8(s: str, u16_pos: int) -> int:
+    """Convert a UTF-16 code-unit offset in Python str s to its exact UTF-8 byte offset."""
+    u16_seen = 0
+    u8_seen = 0
+    for ch in s:
+        if u16_seen >= u16_pos:
+            break
+        u16_seen += 2 if ord(ch) > 0xFFFF else 1
+        u8_seen += len(ch.encode("utf-8"))
+    return u8_seen
+
+
+class TextBreaksTest(unittest.TestCase):
+    def test_no_uax_break_tables_or_rules_in_ui(self):
+        """No UAX #14 or UAX #29 break table or conditional rule may live in ui/ (parts/unicode owns them)."""
+        # Note: ui/breaks.c intentionally has tiny is_line_sep_cp for Ctrl+Left/Right cursor stop classification
+        # (not UAX #14 line-break table/rules), so keep ui/ clean of UAX #14/#29 tables and separator chains.
+        violations = scan_ui_for_uax_rules(ROOT / "ui")
+        self.assertEqual(violations, [], "Found UAX #14/#29 break table or rule in ui/:\n" + "\n".join(violations))
+
+        # Prove the ownership check catches a planted table-free conditional UAX rule.
+        with tempfile.TemporaryDirectory() as td:
+            fake_ui = Path(td)
+            (fake_ui / "breaks.c").write_text(
+                "bool bad_rule(unsigned cp) { return cp == 0x2028u || cp == 0x2029u; }\n",
+                encoding="utf-8",
+            )
+            planted = scan_ui_for_uax_rules(fake_ui)
+            self.assertTrue(planted, "ownership scanner failed to catch planted table-free conditional UAX rule")
+
+    def test_breaks_streaming_edge_contracts_and_bounded_drain(self):
+        exe = BUILD / "test" / "test-breaks.exe"
+        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
+        res = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("test_breaks: ALL PASSED", res.stdout)
+
+    def test_200_key_scripts_and_500_paragraphs_against_windows(self):
+        exe = BUILD / "test" / "test-breaks.exe"
+        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
+        selawk = ROOT / "fonts" / "selawk.ttf"
+        self.assertTrue(selawk.is_file(), f"missing bundled font {selawk}")
+
+        # 1. Build 200 diverse grapheme & word key scripts (UTF-8 strings + key sequences R/L/CR/CL).
+        base_strings = [
+            "Hello world from Impossible SDK",
+            "alpha   beta   gamma",
+            "don't can't won't it's",
+            "item-123 item-456 value_789",
+            "https://example.com/2026/01/file.txt",
+            "C:\\Users\\Alice\\Documents\\report.pdf",
+            "Caf\u00e9 naive resum\u00e9",
+            "e\u0301 a\u0300 o\u0308 n\u0303",
+            "line one\r\nline two\nline three",
+            "   leading and trailing spaces   ",
+            "one, two; three: four! five?",
+            "1,234.56 + 7,890.12 = 9,124.68",
+            "word1\tword2\t\tword3",
+            "a b c d e f g",
+            "supercalifragilisticexpialidocious",
+            "camelCase PascalCase snake_case kebab-case",
+            "\u65e5\u672c\u8a9e \u30c6\u30b9\u30c8 123",
+            "flag \U0001f1fa\U0001f1f8 next",
+            "emoji \U0001f468\u200d\U0001f469\u200d\U0001f467 end",
+            "a'\u0301\u0302b c'\u0301d",
+        ]
+        key_patterns = [
+            ["R", "R", "R", "L", "L"],
+            ["CR", "CR", "CL", "CR", "CL", "CL"],
+            ["R", "CR", "L", "CL", "R"],
+            ["CR", "CR", "CR", "CR", "CL", "CL", "CL", "CL"],
+            ["R", "R", "CR", "R", "L", "CL", "L"],
+            ["CR", "R", "R", "CL", "L", "CR"],
+            ["L", "R", "CR", "CR", "R", "L", "CL"],
+            ["CR", "CL", "CR", "CR", "CL", "R", "L"],
+            ["R", "R", "R", "R", "R", "L", "L", "L"],
+            ["CR", "CR", "R", "CL", "CL", "L", "R"],
+        ]
+        scripts = []
+        for si in range(200):
+            txt = base_strings[si % len(base_strings)]
+            keys = key_patterns[(si // len(base_strings)) % len(key_patterns)]
+            # Vary start position deterministically (0, middle, or end).
+            raw_b = txt.encode("utf-8")
+            start_b = 0 if (si % 3 == 0) else (len(raw_b) if (si % 3 == 1) else len(raw_b) // 2)
+            scripts.append((txt, start_b, keys))
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            nav_file = td_p / "nav_scripts.txt"
+            nav_lines = [
+                f"{txt.encode('utf-8').hex()} {start_b} {','.join(keys)}"
+                for txt, start_b, keys in scripts
+            ]
+            nav_file.write_text("\n".join(nav_lines) + "\n", encoding="utf-8")
+            n_res = subprocess.run(
+                [str(exe), "--nav-scripts", _win_path(nav_file)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertEqual(n_res.returncode, 0, n_res.stdout + n_res.stderr)
+            got_nav = [
+                [int(x) for x in ln.split()[1:]]
+                for ln in n_res.stdout.splitlines() if ln.startswith("NAV ")
+            ]
+            self.assertEqual(len(got_nav), 200)
+            # Cross-check all 200 scripts' grapheme boundaries against Windows .NET StringInfo (UTF-16 -> UTF-8).
+            g_ps = td_p / "probe_graphemes.ps1"
+            g_hex_file = td_p / "base_strings.txt"
+            g_hex_file.write_text("\n".join(s.encode("utf-8").hex() for s in base_strings) + "\n", encoding="utf-8")
+            g_ps.write_text(
+                "$lines = Get-Content -LiteralPath '" + _win_path(g_hex_file) + "'\n"
+                "foreach ($hx in $lines) {\n"
+                "  $b = New-Object byte[] ($hx.Length / 2)\n"
+                "  for ($i = 0; $i -lt $b.Length; $i++) { $b[$i] = [Convert]::ToByte($hx.Substring($i*2, 2), 16) }\n"
+                "  $s = [System.Text.Encoding]::UTF8.GetString($b)\n"
+                "  $idx = [System.Globalization.StringInfo]::ParseCombiningCharacters($s)\n"
+                "  Write-Output ('G ' + ($idx -join ' '))\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            g_res = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _win_path(g_ps)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+            )
+            self.assertEqual(g_res.returncode, 0, g_res.stdout + g_res.stderr)
+            win_g_bounds = []
+            for s, gln in zip(base_strings, [l for l in g_res.stdout.splitlines() if l.startswith("G ")]):
+                u16_starts = [int(x) for x in gln.split()[1:]]
+                # Collapse CRLF (\r\n) into one grapheme cluster per UAX #29 GB3 (WinUI TextBox parity).
+                u8_set = set()
+                for u16 in u16_starts:
+                    if u16 > 0 and u16 < len(s) and s[u16 - 1] == "\r" and s[u16] == "\n":
+                        continue
+                    u8_set.add(_utf16_offset_to_utf8(s, u16))
+                u8_set.add(len(s.encode("utf-8")))
+                win_g_bounds.append(sorted(u8_set))
+
+            # Verify every returned byte offset is a valid UTF-8 scalar boundary in [0, len],
+            # every R/L step lands on the exact Windows grapheme boundary (except ZWJ/RI which UAX #29 joins),
+            # and every key sequence is strictly monotonic in the key direction.
+            for idx, ((txt, start_b, keys), offsets) in enumerate(zip(scripts, got_nav)):
+                raw_b = txt.encode("utf-8")
+                gb = win_g_bounds[idx % len(base_strings)]
+                has_zwj_or_ri = ("\u200d" in txt) or ("\U0001f1fa" in txt)
+                self.assertEqual(len(offsets), len(keys), f"script {idx} length mismatch")
+                prev = min(start_b, len(raw_b))
+                for k, pos in zip(keys, offsets):
+                    self.assertGreaterEqual(pos, 0)
+                    self.assertLessEqual(pos, len(raw_b))
+                    if pos < len(raw_b):
+                        self.assertNotEqual(raw_b[pos] & 0xC0, 0x80, f"script {idx} key {k} landed mid-UTF-8 at {pos}")
+                    if k == "R" and not has_zwj_or_ri:
+                        exp = next((b for b in gb if b > prev), len(raw_b))
+                        self.assertEqual(pos, exp, f"script {idx} R from {prev}: got {pos}, want {exp} in {txt!r}")
+                    elif k == "L" and not has_zwj_or_ri:
+                        exp = max((b for b in gb if b < prev), default=0)
+                        self.assertEqual(pos, exp, f"script {idx} L from {prev}: got {pos}, want {exp} in {txt!r}")
+                    elif k == "CR":
+                        self.assertGreaterEqual(pos, prev, f"script {idx} {k} moved backward {prev}->{pos}")
+                    elif k == "CL":
+                        self.assertLessEqual(pos, prev, f"script {idx} {k} moved forward {prev}->{pos}")
+                    prev = pos
+
+            # 2. 500 diverse paragraphs through production im_text_layout_build (Wrap, WrapWholeWords, NoWrap)
+            #    compared against real Windows DirectWrite/WPF TextFormatter using the same bundled Selawik font.
+            words_pool = [
+                "Impossible", "SDK", "renders", "Windows", "controls", "with", "fixed-point",
+                "precision", "item-123", "example/2026/01/doc", "Users\\Demo\\file",
+                "Caf\u00e9", "don't", "e\u0301clair", "1,234.56", "alpha", "beta", "gamma",
+                "superlongunbreakabletoken123456", "trailing  ",
+            ]
+            paragraphs = []
+            for pi in range(500):
+                wrap_mode = 1 if (pi % 10 < 7) else (2 if (pi % 10 < 9) else 0)
+                width_px = 110 + (pi * 37) % 220
+                size_px = 12 + (pi % 4) * 2
+                n_words = 4 + (pi % 9)
+                parts = [words_pool[(pi * 3 + wi * 5) % len(words_pool)] for wi in range(n_words)]
+                if pi % 11 == 0:
+                    para = " ".join(parts[:2]) + "\r\n" + " ".join(parts[2:])
+                elif pi % 13 == 0:
+                    para = " ".join(parts[:3]) + "\n" + " ".join(parts[3:])
+                else:
+                    para = " ".join(parts)
+                paragraphs.append((wrap_mode, width_px, size_px, para))
+
+            batch_file = td_p / "layout_500.txt"
+            batch_lines = [
+                f"{wm} {wpx} {spx} {para.encode('utf-8').hex()}"
+                for wm, wpx, spx, para in paragraphs
+            ]
+            batch_file.write_text("\n".join(batch_lines) + "\n", encoding="utf-8")
+            l_res = subprocess.run(
+                [str(exe), "--layout-batch", _win_path(selawk), _win_path(batch_file)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertEqual(l_res.returncode, 0, l_res.stdout + l_res.stderr)
+            got_lines = [ln.split()[1:] for ln in l_res.stdout.splitlines() if ln.startswith("LINES")]
+            self.assertEqual(len(got_lines), 500)
+
+            # Query real Windows DirectWrite/WPF TextFormatter on the exact same 500 paragraphs + bundled Selawik font.
+            w_fonts_uri = "file:///" + _win_path(ROOT / "fonts").replace("\\", "/") + "/#Selawik"
+            w_batch = _win_path(batch_file)
+            ps_script = td_p / "probe_500.ps1"
+            ps_script.write_text(
+                "Add-Type -AssemblyName PresentationCore,PresentationFramework,WindowsBase\n"
+                "Add-Type -ReferencedAssemblies PresentationCore,PresentationFramework,WindowsBase -TypeDefinition @\"\n"
+                "using System;\nusing System.Collections.Generic;\nusing System.Globalization;\n"
+                "using System.Text;\nusing System.Windows;\nusing System.Windows.Media;\n"
+                "using System.Windows.Media.TextFormatting;\n"
+                "public class TR : TextRunProperties {\n"
+                "    private Typeface _tf; private double _sz;\n"
+                "    public TR(Typeface tf, double sz) { _tf = tf; _sz = sz; }\n"
+                "    public override Brush BackgroundBrush { get { return null; } }\n"
+                "    public override CultureInfo CultureInfo { get { return CultureInfo.InvariantCulture; } }\n"
+                "    public override double FontHintingEmSize { get { return _sz; } }\n"
+                "    public override double FontRenderingEmSize { get { return _sz; } }\n"
+                "    public override Brush ForegroundBrush { get { return Brushes.White; } }\n"
+                "    public override TextDecorationCollection TextDecorations { get { return null; } }\n"
+                "    public override TextEffectCollection TextEffects { get { return null; } }\n"
+                "    public override Typeface Typeface { get { return _tf; } }\n"
+                "}\n"
+                "public class TP : TextParagraphProperties {\n"
+                "    private TextRunProperties _def; private TextWrapping _wrap;\n"
+                "    public TP(TextRunProperties def, TextWrapping wrap) { _def = def; _wrap = wrap; }\n"
+                "    public override TextRunProperties DefaultTextRunProperties { get { return _def; } }\n"
+                "    public override bool FirstLineInParagraph { get { return true; } }\n"
+                "    public override FlowDirection FlowDirection { get { return FlowDirection.LeftToRight; } }\n"
+                "    public override double Indent { get { return 0; } }\n"
+                "    public override double LineHeight { get { return 0; } }\n"
+                "    public override TextAlignment TextAlignment { get { return TextAlignment.Left; } }\n"
+                "    public override TextMarkerProperties TextMarkerProperties { get { return null; } }\n"
+                "    public override TextWrapping TextWrapping { get { return _wrap; } }\n"
+                "}\n"
+                "public class TS : TextSource {\n"
+                "    private string _s; private TextRunProperties _p;\n"
+                "    public TS(string s, TextRunProperties p) { _s = s; _p = p; }\n"
+                "    public override TextRun GetTextRun(int idx) {\n"
+                "        if (idx >= _s.Length) return new TextEndOfParagraph(1);\n"
+                "        int nl = _s.IndexOfAny(new char[] { (char)13, (char)10 }, idx);\n"
+                "        if (nl == idx) {\n"
+                "            int len = (_s[idx] == (char)13 && idx + 1 < _s.Length && _s[idx + 1] == (char)10) ? 2 : 1;\n"
+                "            return new TextEndOfLine(len);\n"
+                "        }\n"
+                "        int end = (nl < 0) ? _s.Length : nl;\n"
+                "        return new TextCharacters(_s, idx, end - idx, _p);\n"
+                "    }\n"
+                "    public override TextSpan<CultureSpecificCharacterBufferRange> GetPrecedingText(int idx) {\n"
+                "        return new TextSpan<CultureSpecificCharacterBufferRange>(0, new CultureSpecificCharacterBufferRange(CultureInfo.InvariantCulture, new CharacterBufferRange(string.Empty, 0, 0)));\n"
+                "    }\n"
+                "    public override int GetTextEffectCharacterIndexFromTextSourceCharacterIndex(int idx) { return idx; }\n"
+                "}\n"
+                "public static class LP {\n"
+                "    private static string HexToUtf8(string hex) {\n"
+                "        byte[] b = new byte[hex.Length / 2];\n"
+                "        for (int i = 0; i < b.Length; i++) b[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);\n"
+                "        return Encoding.UTF8.GetString(b);\n"
+                "    }\n"
+                "    public static void RunBatch(string fontUri, string batchPath) {\n"
+                "        var ff = new FontFamily(fontUri);\n"
+                "        var tf = new Typeface(ff, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);\n"
+                "        var fmt = TextFormatter.Create(TextFormattingMode.Ideal);\n"
+                "        foreach (var raw in System.IO.File.ReadAllLines(batchPath)) {\n"
+                "            if (string.IsNullOrWhiteSpace(raw)) continue;\n"
+                "            var sp = raw.Split(' ');\n"
+                "            int wm = int.Parse(sp[0]); double w = double.Parse(sp[1]); double sz = double.Parse(sp[2]);\n"
+                "            string text = sp.Length > 3 ? HexToUtf8(sp[3]) : \"\";\n"
+                "            var rp = new TR(tf, sz);\n"
+                "            var tw = wm == 0 ? TextWrapping.NoWrap : (wm == 2 ? TextWrapping.WrapWithOverflow : TextWrapping.Wrap);\n"
+                "            var pp = new TP(rp, tw);\n"
+                "            var src = new TS(text, rp);\n"
+                "            int idx = 0; var res = new List<string>();\n"
+                "            while (idx < text.Length) {\n"
+                "                using (var line = fmt.FormatLine(src, idx, wm == 0 ? 0 : w, pp, null)) {\n"
+                "                    int len = line.Length; int nl = line.NewlineLength;\n"
+                "                    res.Add(idx + \":\" + (idx + len - nl));\n"
+                "                    idx += len;\n"
+                "                    if (len <= 0) break;\n"
+                "                }\n"
+                "            }\n"
+                "            Console.WriteLine(\"WLINES \" + string.Join(\" \", res));\n"
+                "        }\n"
+                "    }\n"
+                "}\n"
+                "\"@\n"
+                f"[LP]::RunBatch('{w_fonts_uri}', '{w_batch}')\n",
+                encoding="utf-8",
+            )
+            ps_res = subprocess.run(
+                ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", _win_path(ps_script)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+            )
+            self.assertEqual(ps_res.returncode, 0, ps_res.stdout + ps_res.stderr)
+            win_lines_all = [ln.split()[1:] for ln in ps_res.stdout.splitlines() if ln.startswith("WLINES")]
+            self.assertEqual(len(win_lines_all), 500)
+
+            mismatches = []
+            for idx, ((wm, wpx, spx, para), sdk_r, win_u16_r) in enumerate(zip(paragraphs, got_lines, win_lines_all)):
+                win_u8_r = [
+                    f"{_utf16_offset_to_utf8(para, int(a))}:{_utf16_offset_to_utf8(para, int(b))}"
+                    for a, b in (rng.split(":") for rng in win_u16_r)
+                ]
+                if sdk_r != win_u8_r:
+                    mismatches.append(f"p={idx} wm={wm} w={wpx} sz={spx} sdk={sdk_r} win={win_u8_r} text={para!r}")
+            self.assertEqual(mismatches[:5], [], f"{len(mismatches)}/500 paragraph break mismatches:\n" + "\n".join(mismatches[:10]))
+
+
+if __name__ == "__main__":
+    unittest.main()

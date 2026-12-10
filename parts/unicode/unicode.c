@@ -1258,6 +1258,179 @@ im_unicode_error im_unicode_breaker_feed(im_unicode_breaker *st, const uint32_t 
     return IM_UNICODE_BAD_ARG;
 }
 
+static void drain_pending_breaks(im_unicode_breaker *st, uint8_t *breaks, size_t breaks_cap, size_t *w) {
+    if (st->drain_phase == 1u && *w < breaks_cap) {
+        breaks[(*w)++] = st->drain_first;
+        st->drain_phase = 2u;
+    }
+    if (st->drain_phase == 2u) {
+        while (st->drain_zeros > 0u && *w < breaks_cap) {
+            breaks[(*w)++] = IM_BREAK_NONE;
+            st->drain_zeros--;
+        }
+        if (st->drain_zeros == 0u) {
+            st->drain_phase = st->drain_has_tail ? 3u : 0u;
+        }
+    }
+    if (st->drain_phase == 3u && *w < breaks_cap) {
+        breaks[(*w)++] = st->drain_tail;
+        st->drain_phase = 0u;
+    }
+}
+
+im_unicode_error im_unicode_breaker_feed_partial(im_unicode_breaker *st, const uint32_t *cps, size_t len, bool is_end,
+                                                 uint8_t *breaks, size_t breaks_cap,
+                                                 size_t *out_consumed, size_t *out_written, bool *out_has_more) {
+    if (!st || !out_consumed || !out_written || !out_has_more ||
+        (len > 0u && !cps) || !breaks || breaks_cap == 0u) {
+        return IM_UNICODE_BAD_ARG;
+    }
+    *out_consumed = 0u;
+    *out_written = 0u;
+    *out_has_more = false;
+    if (st->finished && st->drain_phase == 0u) {
+        return (len == 0u) ? IM_UNICODE_OK : IM_UNICODE_BAD_ARG;
+    }
+
+    size_t consumed = 0u;
+    size_t w = 0u;
+
+    if (st->kind == IM_BREAK_KIND_GRAPHEME) {
+        while (consumed < len && w < breaks_cap) {
+            uint8_t b = 0u;
+            grapheme_step(st, cps[consumed++], &b);
+            breaks[w++] = b;
+        }
+        if (consumed == len && is_end && !st->finished) {
+            if (w < breaks_cap) {
+                breaks[w++] = IM_BREAK_ALLOW; /* GB2: Any ÷ eot */
+                st->finished = 1u;
+            }
+        }
+        *out_consumed = consumed;
+        *out_written = w;
+        *out_has_more = (consumed < len) || (is_end && !st->finished);
+        return IM_UNICODE_OK;
+    }
+
+    if (st->kind == IM_BREAK_KIND_LINE) {
+        while (consumed < len && w < breaks_cap) {
+            w += lb_feed_impl(st, &cps[consumed], 1u, false, &breaks[w], true);
+            consumed++;
+        }
+        if (consumed == len && is_end && !st->finished && w < breaks_cap) {
+            w += lb_feed_impl(st, NULL, 0u, true, &breaks[w], true);
+        }
+        *out_consumed = consumed;
+        *out_written = w;
+        *out_has_more = (consumed < len) || (is_end && !st->finished);
+        return IM_UNICODE_OK;
+    }
+
+    if (st->kind == IM_BREAK_KIND_WORD) {
+        drain_pending_breaks(st, breaks, breaks_cap, &w);
+        while (consumed < len && w < breaks_cap && st->drain_phase == 0u) {
+            uint32_t cp = cps[consumed++];
+            const im_ucd_prop *pr = prop_of(cp);
+            uint8_t cur = pr->wbp;
+            uint8_t fl = pr->flags;
+            if (!st->started) {
+                st->started = 1u;
+                st->prev_prop = cur;
+                st->prev_non_ignorable = cur;
+                st->prev_prev_non_ignorable = IM_WBP_OTHER;
+                st->ri_odd = (cur == IM_WBP_REGIONAL_INDICATOR) ? 1u : 0u;
+                breaks[w++] = IM_BREAK_ALLOW; /* WB1 */
+                continue;
+            }
+            if (st->pending_kind != 0u) {
+                if (wb_is_ignorable(cur)) {
+                    st->pending_mid_count++;
+                    st->prev_prop = cur;
+                    continue;
+                }
+                bool matched = false;
+                if (st->pending_kind == 1u && wb_is_ahletter(cur)) {
+                    matched = true; /* WB6 */
+                } else if (st->pending_kind == 2u && cur == IM_WBP_HEBREW_LETTER) {
+                    matched = true; /* WB7b */
+                } else if (st->pending_kind == 3u && cur == IM_WBP_NUMERIC) {
+                    matched = true; /* WB12 */
+                }
+                uint8_t brk = wb_decide_direct(st->prev_prop, st->prev_non_ignorable, st->prev_prev_non_ignorable,
+                                               cur, fl, st->ri_odd, matched);
+                st->drain_first = matched ? IM_BREAK_NONE : IM_BREAK_ALLOW;
+                st->drain_zeros = st->pending_mid_count;
+                st->drain_tail = brk;
+                st->drain_has_tail = 1u;
+                st->drain_phase = 1u;
+                st->pending_kind = 0u;
+                st->pending_mid_count = 0u;
+                st->prev_prev_non_ignorable = st->prev_non_ignorable;
+                st->prev_non_ignorable = cur;
+                st->prev_prop = cur;
+                st->ri_odd = (cur == IM_WBP_REGIONAL_INDICATOR) ? 1u : 0u;
+                drain_pending_breaks(st, breaks, breaks_cap, &w);
+                continue;
+            }
+            if (wb_is_ignorable(cur) && !wb_is_newline(st->prev_prop)) {
+                breaks[w++] = IM_BREAK_NONE; /* WB4 */
+                st->prev_prop = cur;
+                continue;
+            }
+            uint8_t eff = st->prev_non_ignorable;
+            bool wb3c = (st->prev_prop == IM_WBP_ZWJ && (fl & IM_UCD_FLAG_EXTPIC) != 0u);
+            bool starts_wb6 = !wb_is_newline(st->prev_prop) && wb_is_ahletter(eff) &&
+                              (cur == IM_WBP_MIDLETTER || wb_is_midnumletq(cur)) &&
+                              !(eff == IM_WBP_HEBREW_LETTER && cur == IM_WBP_SINGLE_QUOTE);
+            bool starts_wb7b = !wb_is_newline(st->prev_prop) && eff == IM_WBP_HEBREW_LETTER && cur == IM_WBP_DOUBLE_QUOTE;
+            bool starts_wb12 = !wb_is_newline(st->prev_prop) && eff == IM_WBP_NUMERIC &&
+                               (cur == IM_WBP_MIDNUM || wb_is_midnumletq(cur));
+            if (!wb3c && (starts_wb6 || starts_wb7b || starts_wb12)) {
+                st->pending_kind = starts_wb6 ? 1u : (starts_wb7b ? 2u : 3u);
+                st->pending_mid_count = 0u;
+                st->prev_prev_non_ignorable = eff;
+                st->prev_non_ignorable = cur;
+                st->prev_prop = cur;
+                st->ri_odd = 0u;
+                continue;
+            }
+            uint8_t brk = wb_decide_direct(st->prev_prop, eff, st->prev_prev_non_ignorable, cur, fl, st->ri_odd, false);
+            breaks[w++] = brk;
+            if (cur == IM_WBP_REGIONAL_INDICATOR) {
+                st->ri_odd = (brk == IM_BREAK_ALLOW) ? 1u : (uint8_t)(st->ri_odd ^ 1u);
+            } else {
+                st->ri_odd = 0u;
+            }
+            st->prev_prev_non_ignorable = eff;
+            st->prev_non_ignorable = cur;
+            st->prev_prop = cur;
+        }
+        if (consumed == len && is_end && !st->finished && st->drain_phase == 0u) {
+            if (st->pending_kind != 0u) {
+                st->drain_first = IM_BREAK_ALLOW;
+                st->drain_zeros = st->pending_mid_count;
+                st->drain_tail = IM_BREAK_ALLOW; /* WB2 */
+                st->drain_has_tail = 1u;
+                st->drain_phase = 1u;
+                st->pending_kind = 0u;
+                st->pending_mid_count = 0u;
+                st->finished = 1u;
+                drain_pending_breaks(st, breaks, breaks_cap, &w);
+            } else if (w < breaks_cap) {
+                breaks[w++] = IM_BREAK_ALLOW; /* WB2 */
+                st->finished = 1u;
+            }
+        }
+        *out_consumed = consumed;
+        *out_written = w;
+        *out_has_more = (st->drain_phase != 0u) || (consumed < len) || (is_end && !st->finished);
+        return IM_UNICODE_OK;
+    }
+
+    return IM_UNICODE_BAD_ARG;
+}
+
 /* =========================================================================
  * UAX #9 Bidirectional Algorithm (Unicode 16.0.0)
  * ========================================================================= */

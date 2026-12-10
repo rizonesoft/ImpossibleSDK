@@ -1,5 +1,6 @@
 /* Impossible UI: fixed-point UTF-8 text shaping, UAX #14 line breaking, alignment and drawing. Portable. */
 #include "text.h"
+#include "breaks.h"
 #include "unicode.h"
 
 static void zero_bytes(void *p, size_t n) {
@@ -95,11 +96,6 @@ size_t im_utf8_decode(const char *src, size_t len, uint32_t *out_cp) {
     }
     if (out_cp) *out_cp = 0xFFFDu;
     return 1u;
-}
-
-static bool is_hard_break_cp(uint32_t cp) {
-    return cp == 0x000Au || cp == 0x000Du || cp == 0x000Bu || cp == 0x000Cu ||
-           cp == 0x0085u || cp == 0x2028u || cp == 0x2029u;
 }
 
 static bool is_trailing_space_cp(uint32_t cp) {
@@ -326,8 +322,8 @@ bool im_text_layout_build(im_text_layout *layout, im_allocator alloc,
     }
 
     if (ok) {
-        ok = (im_unicode_line_breaks(cps, cp_count, lbreaks, cp_count + 1u) == IM_UNICODE_OK &&
-              im_unicode_grapheme_breaks(cps, cp_count, gbreaks, cp_count + 1u) == IM_UNICODE_OK);
+        ok = im_breaks_line(cps, cp_count, lbreaks, cp_count + 1u) &&
+             im_breaks_grapheme(cps, cp_count, gbreaks, cp_count + 1u);
     }
 
     im_fixed cur_y = 0;
@@ -336,19 +332,34 @@ bool im_text_layout_build(im_text_layout *layout, im_allocator alloc,
     uint32_t trailing_byte_off = (uint32_t)utf8_len;
 
     while (ok && line_start < (uint32_t)cp_count) {
-        /* Find the next explicit hard break in [line_start, cp_count). */
+        /* Find the next explicit hard break in [line_start, cp_count) from IM_BREAK_MUST. */
         uint32_t seg_end = line_start;
         uint32_t next_after_hard = (uint32_t)cp_count;
         bool has_hard = false;
         while (seg_end < (uint32_t)cp_count) {
-            if (is_hard_break_cp(items[seg_end].cp)) {
+            uint32_t cp = items[seg_end].cp;
+            /* CRLF pair: parts/unicode keeps CR+LF together (IM_BREAK_NONE between CR and LF, IM_BREAK_MUST after LF). */
+            if (cp == 0x000Du && seg_end + 1u < (uint32_t)cp_count && items[seg_end + 1u].cp == 0x000Au &&
+                lbreaks[seg_end + 2u] == IM_BREAK_MUST) {
+                has_hard = true;
+                next_after_hard = seg_end + 2u;
+                break;
+            }
+            if (seg_end + 1u < (uint32_t)cp_count && lbreaks[seg_end + 1u] == IM_BREAK_MUST) {
                 has_hard = true;
                 next_after_hard = seg_end + 1u;
-                if (items[seg_end].cp == 0x000Du && next_after_hard < (uint32_t)cp_count &&
-                    items[next_after_hard].cp == 0x000Au) {
-                    next_after_hard += 1u; /* CRLF is one hard break */
-                }
                 break;
+            }
+            /* Trailing hard separator at EOT (where LB3 always sets lbreaks[cp_count] == IM_BREAK_MUST). */
+            if (seg_end + 1u == (uint32_t)cp_count) {
+                uint32_t probe[2] = { cp, (uint32_t)'a' };
+                uint8_t pbrk[3] = { 0, 0, 0 };
+                if (im_breaks_line_with_flags(probe, 2u, IM_BREAK_WINUI_NONE, pbrk, 3u) &&
+                    pbrk[1] == IM_BREAK_MUST) {
+                    has_hard = true;
+                    next_after_hard = seg_end + 1u;
+                    break;
+                }
             }
             ++seg_end;
         }
