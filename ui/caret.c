@@ -988,7 +988,25 @@ bool im_caret_blink_step_with_frame(im_caret_blink *blink, im_frame_scheduler *s
 
     bool frame_wants_wake = im_frame_needs_tick(sched, dirty, animating);
     if (frame_wants_wake) {
-        /* Frame scheduler owns the immediate/animation wake; never cancel it when caret loses focus. */
+        /* Compute earliest deadline across frame scheduler and caret blink so neither delays the other. */
+        uint32_t frame_delay = 0u;
+        bool immediate = (sched->generation != sched->painted_generation) ||
+                         (dirty && dirty->count > 0u) || sched->needs_final_frame;
+        if (!immediate && animating && sched->min_interval_ms > 0u) {
+            uint32_t elapsed = now_ms - sched->last_request_ms;
+            frame_delay = (elapsed >= sched->min_interval_ms) ? 0u : (sched->min_interval_ms - elapsed);
+        }
+        if (caret_wants_wake && caret_delay < frame_delay) {
+            if (request_fn) {
+                if (!request_fn(ctx, caret_delay)) {
+                    blink->wake_armed = false;
+                    return false;
+                }
+                blink->wake_armed = true;
+                blink->wake_deadline_ms = now_ms + caret_delay;
+            }
+            return true;
+        }
         blink->wake_armed = false;
         return im_frame_step(sched, dirty, animating, now_ms, request_fn, NULL, ctx);
     }
@@ -1008,10 +1026,8 @@ bool im_caret_blink_step_with_frame(im_caret_blink *blink, im_frame_scheduler *s
         return true;
     }
 
-    /* Both frame and caret are idle: safe to cancel the shared timer once. */
-    if (blink->wake_armed) {
-        blink->wake_armed = false;
-        if (cancel_fn) cancel_fn(ctx);
-    }
+    /* Neither frame nor caret needs a wake: never cancel an external component's direct timer;
+       only delegate to im_frame_step, which cancels only when sched itself armed pending_request. */
+    blink->wake_armed = false;
     return im_frame_step(sched, dirty, animating, now_ms, request_fn, cancel_fn, ctx);
 }

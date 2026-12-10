@@ -388,19 +388,23 @@ static bool test_justify_and_trimming(im_allocator alloc, const im_font *selawk)
     im_paragraph_destroy(&jpl);
     im_paragraph_destroy(&jp);
 
-    /* Mixed-font-size justify: smaller space must never exceed its own 2x nominal_adv cap when paired with a larger space. */
-    const char *mj = "a b c nextword";
-    im_para_run rmj[2] = {
-        { 0, 3, selawk, 12 * IM_ONE, 0xFF000000u, 0, 0, true },   /* "a b" -> small 12px space at byte 1 */
-        { 3, 14, selawk, 28 * IM_ONE, 0xFF000000u, 0, 0, true },  /* " c nextword" -> large 28px space at byte 3 */
+    /* Mixed 3-font-size justify: smaller spaces cap at 2x nominal_adv while full deficit is distributed with 0 shortfall. */
+    const char *mj = "a b c d nextword";
+    im_para_run rmj[3] = {
+        { 0, 3, selawk, 8 * IM_ONE, 0xFF000000u, 0, 0, true },    /* small 8px space */
+        { 3, 5, selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true },   /* medium 16px space */
+        { 5, 16, selawk, 36 * IM_ONE, 0xFF000000u, 0, 0, true },  /* large 36px space */
     };
     im_para_style smj = { 0 };
-    smj.max_width = 75 * IM_ONE;
+    smj.max_width = 110 * IM_ONE;
     smj.wrap = IM_PARA_WRAP;
     smj.align = IM_PARA_ALIGN_JUSTIFY;
     im_paragraph pmj;
-    if (!im_paragraph_build(&pmj, alloc, mj, str_len(mj), rmj, 2, &smj)) return fail("mixed justify build");
+    if (!im_paragraph_build(&pmj, alloc, mj, str_len(mj), rmj, 3, &smj)) return fail("mixed justify build");
     if (pmj.line_count < 2) return fail("mixed justify needs >= 2 lines");
+    const im_para_glyph *mj_last = &pmj.glyphs[pmj.lines[0].glyph_start + pmj.lines[0].glyph_count - 1u];
+    while (mj_last > &pmj.glyphs[pmj.lines[0].glyph_start] && mj_last->is_space) --mj_last;
+    if (mj_last->x + (int64_t)mj_last->advance != smj.max_width) return fail("mixed 3-size justify left line short");
     for (uint32_t i = 0; i < pmj.lines[0].glyph_count; ++i) {
         const im_para_glyph *g = &pmj.glyphs[pmj.lines[0].glyph_start + i];
         if (g->is_space && (int64_t)g->advance > (int64_t)g->nominal_adv * 2) {

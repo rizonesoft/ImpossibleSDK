@@ -585,29 +585,31 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                 char_budget = 0;
             }
 
-            /* Water-fill Tier 1 per-space cap: find threshold T so sum(min(nominal_adv_i, T)) == space_budget. */
+            /* Water-fill Tier 1 per-space cap: track max cap_i actually capped so cap_i == q is never skipped. */
             int64_t rem_budget = space_budget;
             uint32_t uncapped = gaps;
+            int64_t prev_capped_max = -1;
             int64_t cap_thresh = 0;
             int64_t cap_rem = 0;
             if (space_budget < max_space_total && gaps > 0) {
-                int64_t prev_t = -1;
                 for (;;) {
                     int64_t q = (uncapped > 0) ? (rem_budget / (int64_t)uncapped) : 0;
                     int64_t r = (uncapped > 0) ? (rem_budget % (int64_t)uncapped) : 0;
                     int64_t newly_capped_sum = 0;
                     uint32_t newly_capped = 0;
+                    int64_t next_capped_max = prev_capped_max;
                     uint32_t idx_u = 0;
                     for (uint32_t i = first_vis; i < vis_end; ++i) {
                         const im_para_glyph *g = &glyphs[ln->glyph_start + i];
                         if (g->is_ellipsis || !g->is_space) continue;
                         int64_t cap_i = (int64_t)g->nominal_adv;
-                        if (cap_i <= prev_t) continue;
+                        if (cap_i <= prev_capped_max) continue;
                         int64_t share = q + ((int64_t)idx_u < r ? 1 : 0);
                         ++idx_u;
                         if (share > cap_i) {
                             newly_capped_sum += cap_i;
                             ++newly_capped;
+                            if (cap_i > next_capped_max) next_capped_max = cap_i;
                         }
                     }
                     if (newly_capped == 0) {
@@ -617,7 +619,7 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                     }
                     rem_budget -= newly_capped_sum;
                     uncapped -= newly_capped;
-                    prev_t = q;
+                    prev_capped_max = next_capped_max;
                     if (uncapped == 0) { cap_thresh = 0; cap_rem = 0; break; }
                 }
             }
@@ -634,9 +636,7 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                 int64_t add = 0;
                 if (i >= first_vis && i < vis_end && !g->is_ellipsis && g->is_space) {
                     int64_t cap_i = (int64_t)g->nominal_adv;
-                    if (space_budget >= max_space_total) {
-                        add = cap_i;
-                    } else if (cap_i <= cap_thresh) {
+                    if (space_budget >= max_space_total || cap_i <= prev_capped_max) {
                         add = cap_i;
                     } else {
                         add = cap_thresh + ((int64_t)gap_idx < cap_rem ? 1 : 0);

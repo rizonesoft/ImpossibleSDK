@@ -616,12 +616,24 @@ static bool test_blink_state_machine(im_allocator alloc, const im_font *selawk) 
     im_frame_on_painted(&sched, gen, 2060u);
     im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2060u, &dirty, rec_request, rec_cancel, &rc);
     if (rc.cancel_count != 0) return fail("spurious cancel after completed paint");
-    /* Case B: blink armed with NO pending frame dirty -> focus loss cancels the idle shared timer once. */
+    /* Case B: caret arms wake, an external component posts a direct repaint WITHOUT touching sched,
+       then caret loses focus -> MUST NOT cancel the external component's timer (cancel_count == 0)! */
     im_caret_blink_set_focus(&bl, &host, true, 2100u);
     im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2100u, &dirty, rec_request, rec_cancel, &rc);
+    /* External direct repaint replaces window timer directly without touching sched. */
     im_caret_blink_set_focus(&bl, &host, false, 2120u);
     im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2120u, &dirty, rec_request, rec_cancel, &rc);
-    if (rc.cancel_count != 1) return fail("idle shared step did not cancel");
+    if (rc.cancel_count != 0) return fail("focus loss cancelled external direct repaint");
+
+    /* Case C: earliest deadline wins: animation due in 16 ms vs caret blink due in 1 ms -> MUST request 1 ms! */
+    im_caret_blink_set_focus(&bl, &host, true, 2200u);
+    bl.last_toggle_ms = 1951u; /* 249 ms elapsed out of 250 ms -> 1 ms remaining */
+    bl.last_activity_ms = 1951u;
+    sched.last_request_ms = 2200u; /* animation next frame due in 16 ms */
+    if (!im_caret_blink_step_with_frame(&bl, &sched, &dlist, true, 2200u, &dirty, rec_request, rec_cancel, &rc)) {
+        return fail("earliest deadline step failed");
+    }
+    if (rc.last_delay != 1u) return fail("animation delayed earlier 1ms caret blink");
     return true;
 }
 

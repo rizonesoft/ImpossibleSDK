@@ -2504,6 +2504,8 @@ public partial class App : Application
                     tb.UpdateLayout();
                     var lines = Dump.ExtractTextLines(tb, 1.0);
                     var charXs = new List<double>();
+                    double rawX0 = lines.Count > 0 ? lines[0].X : 0.0;
+                    double rawW0 = lines.Count > 0 ? lines[0].Width : 0.0;
                     if (lines.Count > 0 && tb.Inlines.Count == 1 && tb.Inlines[0] is Microsoft.UI.Xaml.Documents.Run arun)
                     {
                         int end0 = lines[0].Utf16End;
@@ -2512,12 +2514,24 @@ public partial class App : Application
                             var cp = arun.ContentStart.GetPositionAtOffset(ci, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
                             if (cp != null) charXs.Add(cp.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward).Left);
                         }
+                        if (charXs.Count > 0)
+                        {
+                            rawX0 = charXs[0];
+                            int visEnd = end0;
+                            while (visEnd > lines[0].Utf16Start && text[visEnd - 1] == ' ') visEnd--;
+                            var cpEnd = arun.ContentStart.GetPositionAtOffset(visEnd, Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
+                            if (cpEnd != null)
+                            {
+                                double rightEdge = cpEnd.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Backward).Left;
+                                if (rightEdge >= rawX0) rawW0 = rightEdge - rawX0;
+                            }
+                        }
                     }
                     align.Add(new Dictionary<string, object?>
                     {
                         ["line_count"] = lines.Count,
-                        ["x0"] = lines.Count > 0 ? lines[0].X : 0.0,
-                        ["w0"] = lines.Count > 0 ? lines[0].Width : 0.0,
+                        ["x0"] = rawX0,
+                        ["w0"] = rawW0,
                         ["char_xs"] = charXs,
                     });
                 }
@@ -2753,11 +2767,23 @@ public partial class App : Application
                 rtb.UpdateLayout();
                 await Task.Delay(20);
 
+                rtb.SelectionHighlightColor = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0, 0, 255));
+                rtb.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 255, 255));
                 int lo = Math.Min(aU16, bU16), hi = Math.Max(aU16, bU16);
                 var pA = run.ContentStart.GetPositionAtOffset(lo, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
                 var pB = run.ContentStart.GetPositionAtOffset(hi, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
                 if (pA != null && pB != null) rtb.Select(pA, pB);
+                await Task.Delay(20);
                 string selText = rtb.SelectedText ?? "";
+                int paintedBluePx = 0;
+                var rtbBmp = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+                await rtbBmp.RenderAsync(rtb);
+                var pixBuf = await rtbBmp.GetPixelsAsync();
+                byte[] pixBytes = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(pixBuf);
+                for (int pi = 0; pi + 3 < pixBytes.Length; pi += 4)
+                {
+                    if (pixBytes[pi] > 180 && pixBytes[pi + 1] < 80 && pixBytes[pi + 2] < 80) paintedBluePx++;
+                }
                 var rects = new List<Dictionary<string, double>>();
                 double curTop = double.NaN, curLeft = 0, curRight = 0, curHeight = 0;
                 double spaceW = 0.0;
@@ -2850,7 +2876,7 @@ public partial class App : Application
                         ["h"] = Math.Round(curHeight, 3),
                     });
                 }
-                selOut.Add(new Dictionary<string, object?> { ["rects"] = rects, ["selected_text"] = selText });
+                selOut.Add(new Dictionary<string, object?> { ["rects"] = rects, ["selected_text"] = selText, ["painted_blue_px"] = paintedBluePx });
             }
             else if (kind == "KEY")
             {
@@ -2908,6 +2934,8 @@ public partial class App : Application
                     else if (mv == "E") vk = 0x23;
                     else if (mv == "DH") { vk = 0x24; ctrl = true; }
                     else if (mv == "DE") { vk = 0x23; ctrl = true; }
+                    else if (mv == "PU") { vk = 0x26; ctrl = true; }
+                    else if (mv == "PD") { vk = 0x28; ctrl = true; }
                     else if (mv == "PGU") vk = 0x21;
                     else if (mv == "PGD") vk = 0x22;
                     if (vk != 0)

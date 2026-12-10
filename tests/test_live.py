@@ -2521,11 +2521,11 @@ class LiveReference(unittest.TestCase):
             winui_lines.append(f"SEL {w} 16 {a} {b} {hx}")
             sdk_lines.append(f"S {w * 65536} {16 * 65536} {a} {b} {hx}")
 
-        # 4) Recorded key scripts (character, word, line, document, page, Shift extension/reversal, non-Shift collapse)
+        # 4) Recorded key scripts (character, word, line, paragraph Ctrl+Up/Down, document, page, Shift reversal, collapse)
         key_cases = [
             (0, 160, "alpha beta gamma", "R,R,WR,S+WR,L,E,H,DE,DH"),
             (0, 160, "hello world", "R,R,R,R,R,S+R,S+R,S+L,S+L,S+L,S+L,R"),
-            (0, 160, "line one\nline two\nline three", "R,R,R,D,D,U,H,E,DH,DE"),
+            (0, 160, "line one\nline two\nline three", "R,R,R,D,D,U,H,E,PD,PU,DH,DE"),
             (0, 48, "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8", "PGD,PGU,DE,DH"),
         ]
         for w, vh, ktxt, acts in key_cases:
@@ -2586,7 +2586,7 @@ class LiveReference(unittest.TestCase):
                     self.assertAlmostEqual(int(y_s) / 65536.0, float(w_ys[bi]), delta=2.0, msg=f"caret[{idx}][{bi}] y")
                     self.assertAlmostEqual(int(h_s) / 65536.0, float(w_hs[bi]), delta=2.0, msg=f"caret[{idx}][{bi}] h")
 
-            # 2) Compare pixel-by-pixel hit test across the full line, verifying SDK x coordinates and sweep coverage.
+            # 2) Compare pixel-by-pixel hit test across the full line: exact SDK x coordinates and exact byte match at every pixel.
             sdk_hit_toks = sdk_out[200].split()[1:]
             sdk_hits = []
             for px_idx, tok in enumerate(sdk_hit_toks):
@@ -2594,23 +2594,19 @@ class LiveReference(unittest.TestCase):
                 self.assertEqual(int(sx_s), px_idx * 65536, f"hit x coordinate mismatch at {px_idx}")
                 sdk_hits.append(int(sb_s))
             win_hits = [int(v) for v in meta["hit"][0]["hits"]]
-            self.assertLessEqual(abs(len(sdk_hits) - len(win_hits)), 2, f"hit sweep length mismatch sdk={len(sdk_hits)} win={len(win_hits)}")
+            self.assertLessEqual(abs(len(sdk_hits) - len(win_hits)), 1, f"hit sweep length mismatch sdk={len(sdk_hits)} win={len(win_hits)}")
             n_px = min(len(sdk_hits), len(win_hits))
             self.assertGreater(n_px, 100)
-            mismatches = 0
             for px in range(n_px):
-                if sdk_hits[px] != win_hits[px]:
-                    adj = (px > 0 and sdk_hits[px - 1] == win_hits[px]) or (px + 1 < n_px and sdk_hits[px + 1] == win_hits[px])
-                    if not adj:
-                        mismatches += 1
-            self.assertEqual(mismatches, 0, f"pixel hit test had {mismatches} non-boundary mismatches")
+                self.assertEqual(sdk_hits[px], win_hits[px], f"pixel hit test mismatch at px={px}")
 
-            # 3) Compare multi-line selection rectangles and verify WinUI RichTextBlock.SelectedText matches the selected range.
+            # 3) Compare multi-line selection rectangles and verify WinUI actually painted blue selection pixels + SelectedText.
             for si, (_, stxt, sa, sb) in enumerate(sel_cases):
                 lo_i, hi_i = min(sa, sb), max(sa, sb)
                 exp_sel = stxt[lo_i:hi_i].replace("\n", "\r")
                 got_sel = str(meta["sel"][si]["selected_text"]).replace("\r\n", "\r").replace("\n", "\r")
                 self.assertEqual(got_sel, exp_sel, f"sel[{si}] WinUI SelectedText mismatch")
+                self.assertGreater(int(meta["sel"][si]["painted_blue_px"]), 0, f"sel[{si}] WinUI painted 0 selection pixels")
                 sdk_parts = sdk_out[201 + si].split()
                 sdk_cnt = int(sdk_parts[1])
                 w_rects = meta["sel"][si]["rects"]
@@ -2624,7 +2620,7 @@ class LiveReference(unittest.TestCase):
 
             # 4) Compare recorded key scripts (anchor, active endpoint, and SDK visual line index after every step).
             exp_lines = {
-                2: [0, 0, 0, 1, 2, 1, 1, 1, 0, 2],
+                2: [0, 0, 0, 1, 2, 1, 1, 1, 2, 1, 0, 2],
                 3: [2, 0, 7, 0],
             }
             for ki in range(len(key_cases)):
