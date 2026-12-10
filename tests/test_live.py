@@ -2286,22 +2286,20 @@ class LiveReference(unittest.TestCase):
             sdk_paras = [ln.split()[1:] for ln in sdk_para_res.stdout.splitlines() if ln.startswith("LINES")]
             self.assertEqual(len(sdk_paras), 500)
 
-            # Verify live WinUI 3 TextBlock line ranges match SDK im_text_layout_build across all 500 paragraphs.
+            # Verify live WinUI 3 TextBlock exact UTF-8 (start, end) source ranges (preserving trailing spaces)
+            # match SDK im_text_layout_build across all 500 paragraphs.
             para_diffs = []
             for i, ((wm, wpx, spx, ptxt), sp, wp) in enumerate(zip(paragraphs, sdk_paras, meta["paras"])):
-                raw_b = ptxt.encode("utf-8")
-                s_words = [raw_b[int(a):int(b)].decode("utf-8").strip() for a, b in (r.split(":") for r in sp)]
-                w_words = [raw_b[int(a):int(b)].decode("utf-8").strip() for a, b in (r.split(":") for r in wp)]
-                if s_words != w_words:
-                    para_diffs.append(f"p={i} wm={wm} w={wpx} sz={spx} sdk={s_words} winui={w_words}")
-            self.assertEqual(para_diffs[:5], [], f"{len(para_diffs)}/500 WinUI TextBlock mismatches:\n" + "\n".join(para_diffs[:10]))
+                if sp != wp:
+                    para_diffs.append(f"p={i} wm={wm} w={wpx} sz={spx} sdk={sp} winui={wp} text={ptxt!r}")
+            self.assertEqual(para_diffs[:5], [], f"{len(para_diffs)}/500 WinUI TextBlock exact-range mismatches:\n" + "\n".join(para_diffs[:10]))
 
-            # Verify live WinUI 3 RichEditBox grapheme/word scripts match SDK im_breaks_* across all 200 scripts.
+            # Verify live WinUI 3 TextBox keyboard scripts match SDK im_breaks_* across all 200 scripts.
             nav_diffs = []
             for i, ((txt, sb, ks), sn, wn) in enumerate(zip(scripts, sdk_nav, meta["nav"])):
                 if sn != wn:
                     nav_diffs.append(f"s={i} keys={ks} sdk={sn} winui={wn} text={txt!r}")
-            self.assertEqual(nav_diffs[:5], [], f"{len(nav_diffs)}/200 WinUI RichEditBox mismatches:\n" + "\n".join(nav_diffs[:10]))
+            self.assertEqual(nav_diffs[:5], [], f"{len(nav_diffs)}/200 WinUI TextBox mismatches:\n" + "\n".join(nav_diffs[:10]))
 
     def test_live_focus_order_and_focus_visual_match_sdk(self):
         """D01 T01 s6: real WinUI 3 Tab order + keyboard focus visual (Dark/Light) and real Windows WndProc roundtrip."""

@@ -279,6 +279,21 @@ public static class Script
         }
     }
 
+    internal static void SendKeyChord(ushort vk, bool ctrl)
+    {
+        const ushort VK_CONTROL = 0x11;
+        if (ctrl) SendKey(VK_CONTROL, false);
+        try
+        {
+            SendKey(vk, false);
+            SendKey(vk, true);
+        }
+        finally
+        {
+            if (ctrl) SendKey(VK_CONTROL, true);
+        }
+    }
+
     private static void SendTouch(POINT pt, uint flags)
     {
         EnsureTouch();

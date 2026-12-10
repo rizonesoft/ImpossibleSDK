@@ -2331,10 +2331,12 @@ public partial class App : Application
 
         if (!string.IsNullOrEmpty(navPath) && File.Exists(navPath))
         {
-            var reb = new RichEditBox { Width = 320, Height = 80, AcceptsReturn = true };
+            var tbx = new TextBox { Width = 320, Height = 80, AcceptsReturn = true };
             innerFrame.Children.Clear();
-            innerFrame.Children.Add(reb);
-            await Task.Delay(30);
+            innerFrame.Children.Add(tbx);
+            tbx.UpdateLayout();
+            tbx.Focus(FocusState.Programmatic);
+            await Task.Delay(50);
             foreach (var raw in File.ReadAllLines(navPath))
             {
                 if (string.IsNullOrWhiteSpace(raw)) continue;
@@ -2342,19 +2344,20 @@ public partial class App : Application
                 string text = HexToUtf8(sp[0]);
                 int startByte = int.Parse(sp[1]);
                 var keys = sp[2].Split(',');
-                // Normalize CRLF -> CR for RichEditBox internal buffer while mapping back to original UTF-8 bytes.
-                reb.Document.SetText(Microsoft.UI.Text.TextSetOptions.None, text);
-                var sel = reb.Document.Selection;
+                tbx.Text = text;
                 int startU16 = Utf8ByteToUtf16(text, startByte);
-                sel.SetRange(startU16, startU16);
+                tbx.SelectionStart = startU16;
+                tbx.SelectionLength = 0;
+                tbx.Focus(FocusState.Programmatic);
+                await Task.Delay(5);
                 var steps = new List<int>();
                 foreach (var k in keys)
                 {
-                    if (k == "R") sel.Move(Microsoft.UI.Text.TextRangeUnit.Cluster, 1);
-                    else if (k == "L") sel.Move(Microsoft.UI.Text.TextRangeUnit.Cluster, -1);
-                    else if (k == "CR") sel.Move(Microsoft.UI.Text.TextRangeUnit.Word, 1);
-                    else if (k == "CL") sel.Move(Microsoft.UI.Text.TextRangeUnit.Word, -1);
-                    int p = Math.Max(0, Math.Min(sel.StartPosition, text.Length));
+                    ushort vk = (k == "R" || k == "CR") ? (ushort)0x27 : (ushort)0x25;
+                    bool ctrl = (k == "CR" || k == "CL");
+                    Script.SendKeyChord(vk, ctrl);
+                    await Task.Delay(8);
+                    int p = Math.Max(0, Math.Min(tbx.SelectionStart, text.Length));
                     steps.Add(System.Text.Encoding.UTF8.GetByteCount(text, 0, p));
                 }
                 navResults.Add(steps);
