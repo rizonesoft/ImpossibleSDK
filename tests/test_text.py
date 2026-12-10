@@ -648,7 +648,7 @@ class ParagraphLayoutTest(unittest.TestCase):
             ("t_trail_tab", 0, 0, 40, [60], "abc\t"),
             ("t_only_tab", 0, 0, 40, [60], "\t"),
             ("t_tab_after_lf", 0, 0, 40, [64, 128], "hello\n\tA"),
-            ("t_tab_after_soft_wrap", 1, 90, 40, [50, 100], "longwordhere\tA"),
+            ("t_tab_after_soft_wrap", 1, 65, 40, [50, 100], "alpha beta\tA"),
             ("t_tab_narrow_wrap", 1, 70, 40, [40, 80], "hi\tthere\tfriend"),
             ("t_tab_pnw", 1, 60, 40, [50, 120], "a\tb\tc"),
             ("t_tab_multi_same_line", 0, 0, 48, [48, 96, 144], "1\t2\t3\t4"),
@@ -742,11 +742,13 @@ class ParagraphLayoutTest(unittest.TestCase):
         self.assertEqual(parsed["t_tab_after_lf"]["lines"][0]["be"], 5)
         self.assertEqual(parsed["t_tab_after_lf"]["lines"][1]["bs"], 6)
         self.assertEqual(parsed["t_tab_after_lf"]["lines"][1]["g"][1][1], 64 * 65536)
-        # Tab after soft wrap resets pen to 0 on the wrapped line -> lands on first stop 50px (or stays on line 0 if fits).
+        # Tab after soft wrap resets pen to 0 on the wrapped line ("beta\tA") -> 'A' lands on first stop 50px!
         soft_lines = parsed["t_tab_after_soft_wrap"]["lines"]
-        self.assertGreaterEqual(len(soft_lines), 1)
-        if len(soft_lines) >= 2:
-            self.assertEqual(soft_lines[1]["g"][0][1], 0)
+        self.assertEqual(len(soft_lines), 2, f"expected 2 lines for t_tab_after_soft_wrap, got {soft_lines}")
+        self.assertEqual((soft_lines[0]["bs"], soft_lines[0]["be"]), (0, 6))
+        self.assertEqual((soft_lines[1]["bs"], soft_lines[1]["be"]), (6, 12))
+        self.assertEqual(soft_lines[1]["g"][0][1], 0)
+        self.assertEqual(soft_lines[1]["g"][-1][1], 50 * 65536)
         # Trailing tab has full_width == 60px > visible width.
         self.assertEqual(parsed["t_trail_tab"]["lines"][0]["fw"], 60 * 65536)
         self.assertGreater(parsed["t_trail_tab"]["lines"][0]["fw"], parsed["t_trail_tab"]["lines"][0]["w"])

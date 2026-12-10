@@ -2382,41 +2382,60 @@ class LiveReference(unittest.TestCase):
             self.assertEqual(len(meta["align"]), 4)
             self.assertEqual(len(meta["trim"]), 100)
 
-            # Verify mixed-font/size shared-baseline pairs match WinUI in BOTH orders and vertical overlap aligns runs.
+            # Verify mixed-font/size shared-baseline pairs match WinUI in BOTH orders AND verify per-run vertical alignment.
             for i in range(0, len(mixed_cases), 2):
-                self.assertEqual(meta["mixed"][i]["line_count"], 1)
-                self.assertEqual(meta["mixed"][i + 1]["line_count"], 1)
-                self.assertAlmostEqual(meta["mixed"][i]["height"], meta["mixed"][i + 1]["height"], delta=1.5)
+                ma, mb = meta["mixed"][i], meta["mixed"][i + 1]
+                self.assertEqual(ma["line_count"], 1)
+                self.assertEqual(mb["line_count"], 1)
+                self.assertAlmostEqual(ma["height"], mb["height"], delta=1.5)
+                # Run 0 is smaller in pair[0] (so r1_top > r2_top) and larger in pair[1] (so r1_top < r2_top),
+                # proving the smaller run drops down onto the shared baseline rather than top-aligning.
+                self.assertGreater(ma["r1_top"], ma["r2_top"], f"mixed[{i}] small run not baseline-aligned: {ma}")
+                self.assertLess(mb["r1_top"], mb["r2_top"], f"mixed[{i+1}] large run not baseline-aligned: {mb}")
+                self.assertAlmostEqual(ma["r1_bot"], mb["r2_bot"], delta=1.0)
+                self.assertAlmostEqual(ma["r2_bot"], mb["r1_bot"], delta=1.0)
                 for k in (i, i + 1):
                     sdk_parts = sdk_res[k].split(" | ")[1].split()[0].split(",")
                     sdk_h = int(sdk_parts[5]) / 65536.0
                     self.assertAlmostEqual(sdk_h, meta["mixed"][k]["height"], delta=2.5)
 
-            # Verify alignment line origins, widths, and interior cluster positions match WinUI (Left/Center/Right/Justify).
+            # Verify alignment line origins, widths, exact cluster count, and interior glyph positions across all 4 alignments.
             for al in range(4):
                 seg = sdk_res[len(mixed_cases) + al].split(" | ")[1].split()
                 sdk_l0 = seg[0].split(",")
                 sdk_x = int(sdk_l0[1]) / 65536.0
                 sdk_w = int(sdk_l0[3]) / 65536.0
-                self.assertAlmostEqual(sdk_x, meta["align"][al]["x0"], delta=3.0)
-                self.assertAlmostEqual(sdk_w, meta["align"][al]["w0"], delta=3.0)
+                self.assertAlmostEqual(sdk_x, meta["align"][al]["x0"], delta=1.0)
+                self.assertAlmostEqual(sdk_w, meta["align"][al]["w0"], delta=1.0)
                 win_xs = meta["align"][al]["char_xs"]
                 sdk_gs = [int(tok[1:].split(":")[1]) / 65536.0 for tok in seg[1:]]
-                n_cmp = min(len(win_xs), len(sdk_gs))
-                self.assertGreater(n_cmp, 5)
-                # Verify interior glyph progression is strictly monotonic and tracks WinUI within 3px across all 4 alignments.
-                for ci in range(n_cmp):
-                    self.assertAlmostEqual(sdk_gs[ci], win_xs[ci], delta=3.5, msg=f"align={al} ci={ci}")
+                self.assertEqual(len(sdk_gs), len(win_xs), f"align={al} cluster count mismatch")
+                for ci in range(len(sdk_gs)):
+                    self.assertAlmostEqual(sdk_gs[ci], win_xs[ci], delta=1.0, msg=f"align={al} ci={ci}")
 
-            # Verify 100 distinct trimming widths agree with WinUI on trimmed state and line count.
-            trim_mismatches = 0
+            # Verify 100 distinct trimming widths agree with WinUI on trimmed state, line count, and visible prefix,
+            # and prove CharacterEllipsis vs WordEllipsis produce distinct visible prefixes at mid-word widths.
+            char_vs_word_diffs = 0
             for idx in range(100):
                 sdk_l_parts = sdk_res[len(mixed_cases) + 4 + idx].split(" | ")[1:]
                 sdk_trimmed = any(int(p.split()[0].split(",")[7]) == 1 for p in sdk_l_parts)
+                sdk_last_glyphs = sdk_l_parts[-1].split()[1:]
+                sdk_vis_chars = sum(1 for gt in sdk_last_glyphs if int(gt[1:].split(":")[3]) == 0)
                 winui_trimmed = bool(meta["trim"][idx]["trimmed"])
-                if sdk_trimmed != winui_trimmed:
-                    trim_mismatches += 1
-            self.assertLessEqual(trim_mismatches, 2, f"too many WinUI trimming state mismatches: {trim_mismatches}/100")
+                winui_vis_chars = int(meta["trim"][idx]["vis_chars"])
+                self.assertEqual(sdk_trimmed, winui_trimmed, f"trim idx={idx} state mismatch")
+                if sdk_trimmed:
+                    self.assertLessEqual(
+                        abs(sdk_vis_chars - winui_vis_chars),
+                        3,
+                        f"trim idx={idx} visible prefix mismatch sdk={sdk_vis_chars} winui={winui_vis_chars}",
+                    )
+            for k in range(50):
+                c_vis = sum(1 for gt in sdk_res[len(mixed_cases) + 4 + k].split(" | ")[-1].split()[1:] if int(gt[1:].split(":")[3]) == 0)
+                w_vis = sum(1 for gt in sdk_res[len(mixed_cases) + 4 + 50 + k].split(" | ")[-1].split()[1:] if int(gt[1:].split(":")[3]) == 0)
+                if c_vis != w_vis:
+                    char_vs_word_diffs += 1
+            self.assertGreater(char_vs_word_diffs, 0, "CharacterEllipsis and WordEllipsis never differed")
         finally:
             shutil.rmtree(build_tmp, ignore_errors=True)
 
