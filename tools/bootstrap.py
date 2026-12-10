@@ -602,7 +602,7 @@ def verify_bundled_fonts(root: Path = ROOT) -> int:
             p = root / rel
             if not p.is_file() or p.is_symlink():
                 raise ValueError(f"missing bundled font license: {rel}")
-            got = hashlib.sha256(p.read_bytes()).hexdigest()
+            got = hashlib.sha256(p.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
             if got != want:
                 raise ValueError(f"bundled font license {rel} sha256 mismatch: {got[:12]} != {want[:12]}")
     for entry in fonts:
