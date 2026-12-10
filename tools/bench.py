@@ -83,7 +83,7 @@ def main() -> int:
     ap.add_argument("--exe", help="Path to bench.exe")
     ap.add_argument("--budgets", default=str(ROOT / "tests" / "budgets.json"), help="Path to budgets.json")
     ap.add_argument("--check", action="store_true", help="Fail if any scene exceeds its cycles/pixel budget")
-    ap.add_argument("--check-stability", action="store_true", help="Fail if trimmed spread exceeds 5 percent")
+    ap.add_argument("--check-stability", action="store_true", help="Fail if half-to-half drift or the 5th-largest trial deviation from median exceeds 5 percent")
     ap.add_argument("--no-simd", action="store_true", help="Run scalar fast path without SIMD")
     ap.add_argument("--plain", action="store_true", help="Run plain per-pixel reference loop")
     ap.add_argument("--plant-slow", choices=EXPECTED_SCENES, help="Plant extra work inside one measured scene")
@@ -115,7 +115,7 @@ def main() -> int:
         for name in EXPECTED_SCENES:
             med, spread_pct = _scene_stats(samples[name])
             over_budget = budgets is not None and med > float(budgets[name])
-            if not over_budget and spread_pct > 5.0:
+            if not over_budget and spread_pct > 5.0 + 1e-9:
                 # Re-measure only a scene perturbed by a transient OS burst, without discarding
                 # already-clean scenes or retrying genuine budget failures.
                 for _retry in range(4):
@@ -123,7 +123,7 @@ def main() -> int:
                     retry_samples = run_bench(exe, [*extra, "--scene", name], scenes=(name,))
                     samples[name] = retry_samples[name]
                     med, spread_pct = _scene_stats(samples[name])
-                    if spread_pct <= 5.0 or (budgets is not None and med > float(budgets[name])):
+                    if spread_pct <= 5.0 + 1e-9 or (budgets is not None and med > float(budgets[name])):
                         break
 
     lines = []
@@ -138,7 +138,7 @@ def main() -> int:
             line += f"  budget {lim:8.3f}  [{status}]"
             if med > lim:
                 budget_failures.append(f"{name}: {med:.3f} cyc/px > budget {lim:.3f}")
-        if (args.check or args.check_stability) and spread_pct > 5.0:
+        if (args.check or args.check_stability) and spread_pct > 5.0 + 1e-9:
             stability_failures.append(f"{name}: unstable spread {spread_pct:.2f}% > 5.00%")
         lines.append(line)
 
