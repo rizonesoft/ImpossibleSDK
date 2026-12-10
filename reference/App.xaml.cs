@@ -2537,15 +2537,22 @@ public partial class App : Application
                     if (lines.Count > 0 && tb.Inlines.Count == 1 && tb.Inlines[0] is Microsoft.UI.Xaml.Documents.Run trun)
                     {
                         var lastL = lines[lines.Count - 1];
-                        for (int ci = lastL.Utf16Start; ci < lastL.Utf16End; ci++)
+                        if (!tb.IsTextTrimmed)
                         {
-                            var cpStart = trun.ContentStart.GetPositionAtOffset(ci, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
-                            var cpEnd = trun.ContentStart.GetPositionAtOffset(ci + 1, Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
-                            if (cpStart != null && cpEnd != null)
+                            visChars = lastL.Utf16End - lastL.Utf16Start;
+                        }
+                        else if (lastL.Utf16End > lastL.Utf16Start)
+                        {
+                            // In WinUI 3 TextBlock, every trimmed character collapses onto the ellipsis's Left coordinate.
+                            var cpLast = trun.ContentStart.GetPositionAtOffset(lastL.Utf16End - 1, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                            double ellLeft = cpLast != null ? cpLast.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward).Left : -1.0;
+                            for (int ci = lastL.Utf16Start; ci < lastL.Utf16End - 1; ci++)
                             {
-                                var rS = cpStart.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
-                                var rE = cpEnd.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
-                                if (rE.Right > rS.Left + 0.1 && rE.Right <= w + 0.5) visChars++;
+                                var cpStart = trun.ContentStart.GetPositionAtOffset(ci, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                                if (cpStart == null) break;
+                                double left = cpStart.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward).Left;
+                                if (ellLeft >= 0.0 && Math.Abs(left - ellLeft) <= 0.1) break;
+                                if (left <= w + 0.5) visChars++;
                             }
                         }
                     }
