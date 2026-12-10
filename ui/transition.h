@@ -110,6 +110,7 @@ typedef struct im_transition_ghost {
     uint32_t *pixels;
     uint32_t pix_w;
     uint32_t pix_h;
+    bool pixels_have_alpha;
     im_allocator alloc;
     bool had_prev_dev_rect;
     int32_t prev_dev_left, prev_dev_top, prev_dev_right, prev_dev_bottom;
@@ -131,6 +132,10 @@ typedef struct im_transition_entry {
     im_transition transition;
 } im_transition_entry;
 
+/* Optional isolated-subtree render callback for exit-ghost snapshots: renders only outgoing onto a
+   zero-initialized transparent BGRA buffer (alpha in top byte) so no background or sibling pixels are captured. */
+typedef void (*im_transition_render_fn)(const im_node *outgoing, im_surface *isolated_dst, IM_CONTEXT void *ctx);
+
 /* Tree-connected transition controller: listens to im_tree mutations, steps active runners and exit ghosts,
    and drives an optional im_frame_scheduler and live reduced-motion state across all active and future transitions. */
 typedef struct im_transition_controller {
@@ -139,6 +144,8 @@ typedef struct im_transition_controller {
     im_allocator alloc;
     const im_surface *snapshot_canvas;
     im_fixed snapshot_scale;
+    im_transition_render_fn render_node;
+    IM_CONTEXT void *render_ctx;
     bool reduced_motion;
     uint32_t now_ms;
     uint32_t batch_stagger_index;
@@ -246,6 +253,18 @@ bool im_transition_controller_init(im_transition_controller *ctrl, im_tree *tree
 
 /* Unregister the controller from its tree, settle active node presentations, and free all exit-ghost snapshot buffers. */
 void im_transition_controller_destroy(im_transition_controller *ctrl);
+
+/* Capture an isolated BGRA+alpha exit-visual snapshot using render_node (no background or sibling pixels). */
+bool im_transition_on_delete_isolated(const im_node *owner, im_transition_ghosts *ghosts, const im_node *outgoing,
+                                      uint64_t tag_id, uint32_t fill_argb,
+                                      im_transition_render_fn render_node, IM_CONTEXT void *render_ctx,
+                                      im_fixed scale, im_allocator alloc, im_dirty_list *dl,
+                                      uint32_t now_ms, bool reduced_motion);
+
+/* Register an optional isolated-subtree renderer so exit ghosts capture only the outgoing subtree with per-pixel alpha. */
+void im_transition_controller_set_renderer(im_transition_controller *ctrl,
+                                           im_transition_render_fn render_node,
+                                           IM_CONTEXT void *render_ctx);
 
 /* Update the controller's current clock timestamp and optional snapshot surface used for exit-visual capture. */
 void im_transition_controller_set_context(im_transition_controller *ctrl, uint32_t now_ms,

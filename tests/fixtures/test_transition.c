@@ -192,6 +192,20 @@ typedef struct destructive_obs_ctx {
     int replace_calls;
 } destructive_obs_ctx;
 
+static void isolated_item_renderer(const im_node *outgoing, im_surface *dst, IM_CONTEXT void *ctx) {
+    (void)outgoing;
+    (void)ctx;
+    /* Paint an isolated 10x10 opaque red core in the center; leave outer border alpha=0 with nonzero RGB
+       (0x0011FF11u) to prove transparent pixels with nonzero RGB are NEVER painted! */
+    for (int y = 0; y < dst->height; y++) {
+        uint32_t *row = dst->pixels + (size_t)y * (size_t)dst->stride;
+        for (int x = 0; x < dst->width; x++) {
+            if (x >= 10 && x < 20 && y >= 10 && y < 20) row[x] = 0xFFFF0000u;
+            else row[x] = 0x0011FF11u;
+        }
+    }
+}
+
 static void destructive_obs_cb(
     im_tree *tree,
     im_node *node,
@@ -587,12 +601,22 @@ int im_main(void) {
         CHECK(im_transition_ghosts_step(&ghosts, &dl, IM_ONE, 40u) && dl.count > 0u,
               "Exit ghost steps after node destruction and emits dirty rect");
         im_transition_ghosts_draw(&ghosts, &s_full, IM_ONE, 40u);
-        /* Split ghost region into two adjacent dirty rects to prove im_transition_ghosts_draw honors the clip without double-blending! */
-        im_dirty_list split_dl;
-        im_dirty_init(&split_dl, W, H);
-        im_dirty_add(&split_dl, (im_irect){ 0, 0, 35, H });
-        im_dirty_add(&split_dl, (im_irect){ 35, 0, W, H });
-        render_dirty_scene(&s_dirty, &split_dl, 0x00101010u, alloc, NULL, NULL, NULL, &ghosts, 40u);
+        /* Prove im_transition_ghosts_draw honors layer clip bounds directly (two non-merging clipped passes,
+           checking that left-only clip leaves x>=35 untouched before right pass completes exact equivalence)! */
+        {
+            im_layer_ctx glc;
+            CHECK(im_layer_init(&glc, &s_dirty, alloc, 0u), "Ghost clip layer ctx");
+            CHECK(im_layer_push_clip_irect(&glc, 0, 0, 35, H), "Left half clip");
+            im_transition_ghosts_draw(&ghosts, &s_dirty, IM_ONE, 40u);
+            im_layer_pop_clip(&glc);
+            CHECK(s_dirty.pixels[(size_t)25 * (size_t)W + 40] == 0x00101010u,
+                  "Left-clipped ghost draw leaves pixels at x>=35 completely untouched");
+            CHECK(im_layer_push_clip_irect(&glc, 35, 0, W, H), "Right half clip");
+            im_transition_ghosts_draw(&ghosts, &s_dirty, IM_ONE, 40u);
+            im_layer_pop_clip(&glc);
+            im_layer_destroy(&glc);
+            s_dirty.layers = NULL;
+        }
         CHECK(surfaces_equal(&s_full, &s_dirty), "Exit ghost split-clip dirty-only repaint equals full render without double-blending");
         bool saw_ghost_px = false;
         for (int y = 10; y < 40; y++) {
@@ -610,6 +634,27 @@ int im_main(void) {
         im_transition_ghosts_draw(&ghosts, &s_full, IM_ONE, 500u);
         render_dirty_scene(&s_dirty, &dl, 0x00101010u, alloc, NULL, NULL, NULL, &ghosts, 500u);
         CHECK(surfaces_equal(&s_full, &s_dirty), "Final ghost cleanup clipped dirty-only repaint equals full render");
+
+        /* Isolated exit-ghost renderer captures ONLY outgoing subtree with per-pixel alpha (zero sibling/background pixels,
+           and zero-alpha pixels with nonzero RGB 0x0011FF11u are skipped cleanly). */
+        {
+            im_node *iso_item = im_tree_create_node(&t, IM_ELEM_BORDER, "IsoItem");
+            iso_item->absolute_rect = (im_rect){ FX(20), FX(10), FX(50), FX(40) };
+            im_transition_ghosts iso_ghosts;
+            for (size_t gi = 0; gi < sizeof(iso_ghosts); gi++) ((uint8_t *)&iso_ghosts)[gi] = 0u;
+            CHECK(im_transition_on_delete_isolated(root, &iso_ghosts, iso_item, 555u, 0xFF0000FFu,
+                                                   isolated_item_renderer, NULL, IM_ONE, alloc, NULL, 0u, false),
+                  "Isolated exit-ghost capture succeeds");
+            clear_surface(&s_full, 0x00101010u);
+            im_transition_ghosts_draw(&iso_ghosts, &s_full, IM_ONE, 40u);
+            /* Center pixel (35, 25) gets red core; outer pixel (21, 11) had alpha=0 (0x0011FF11u) so MUST stay 0x00101010u! */
+            uint32_t center_px = s_full.pixels[(size_t)25 * (size_t)W + 35];
+            uint32_t outer_px = s_full.pixels[(size_t)11 * (size_t)W + 21];
+            CHECK(((center_px >> 16) & 0xFFu) > 0x40u && outer_px == 0x00101010u,
+                  "Isolated ghost paints opaque core and skips zero-alpha nonzero-RGB background pixels");
+            im_transition_ghosts_destroy(&iso_ghosts);
+            im_tree_destroy_subtree(&t, iso_item);
+        }
 
         /* Offscreen-clipped snapshot stores exact snap rect and does not stretch across base_bounds (R1 #5). */
         im_node *off = im_tree_create_node(&t, IM_ELEM_BORDER, "OffClip");

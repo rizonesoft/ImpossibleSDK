@@ -521,6 +521,7 @@ static void ghost_free_pixels(im_transition_ghost *g) {
         g->pixels = NULL;
         g->pix_w = 0u;
         g->pix_h = 0u;
+        g->pixels_have_alpha = false;
         g->has_snap_rect = false;
     }
 }
@@ -537,10 +538,11 @@ static void ghost_dev_rect_from_bounds(im_rect bounds, im_fixed scale, int32_t o
     out[3] = (int32_t)(sb >= 0 ? ((sb + unit32 - 1) >> 32) : -((-sb) >> 32));
 }
 
-bool im_transition_on_delete_snapshot(const im_node *owner, im_transition_ghosts *ghosts, const im_node *outgoing,
-                                      uint64_t tag_id, uint32_t fill_argb, const im_surface *source_surface,
-                                      im_fixed scale, im_allocator alloc, im_dirty_list *dl,
-                                      uint32_t now_ms, bool reduced_motion) {
+static bool on_delete_snapshot_impl(const im_node *owner, im_transition_ghosts *ghosts, const im_node *outgoing,
+                                    uint64_t tag_id, uint32_t fill_argb, const im_surface *source_surface,
+                                    im_transition_render_fn render_node, IM_CONTEXT void *render_ctx,
+                                    im_fixed scale, im_allocator alloc, im_dirty_list *dl,
+                                    uint32_t now_ms, bool reduced_motion) {
     if (!ghosts || !outgoing || !find_decl_any(owner, IM_ELEM_ADD_DELETE_THEME_TRANSITION)) return false;
     if (reduced_motion) return false;
     if (scale <= 0) scale = IM_ONE;
@@ -560,8 +562,31 @@ bool im_transition_on_delete_snapshot(const im_node *owner, im_transition_ghosts
     uint32_t *cloned = NULL;
     uint32_t cw = 0u, ch = 0u;
     bool has_snap = false;
+    bool has_alpha = false;
     int32_t sx0 = 0, sy0 = 0, sx1 = 0, sy1 = 0;
-    if (source_surface && source_surface->pixels && alloc.alloc) {
+    if (render_node && alloc.alloc) {
+        int32_t dr[4];
+        ghost_dev_rect_from_bounds(outgoing->absolute_rect, scale, dr);
+        if (dr[2] > dr[0] && dr[3] > dr[1]) {
+            cw = (uint32_t)(dr[2] - dr[0]);
+            ch = (uint32_t)(dr[3] - dr[1]);
+            if (cw <= 4096u && ch <= 4096u) {
+                size_t bytes = (size_t)cw * (size_t)ch * sizeof(uint32_t);
+                cloned = (uint32_t *)alloc.alloc(alloc.ctx, bytes);
+                if (!cloned) return false;
+                zero_mem(cloned, bytes);
+                im_surface iso = {
+                    .pixels = cloned, .width = (int)cw, .height = (int)ch, .stride = (int)cw,
+                    .palette = source_surface ? source_surface->palette : (im_palette){ .theme = IM_DARK },
+                    .scale = scale, .transform = NULL, .layers = NULL,
+                };
+                render_node(outgoing, &iso, render_ctx);
+                has_snap = true;
+                has_alpha = true;
+                sx0 = dr[0]; sy0 = dr[1]; sx1 = dr[2]; sy1 = dr[3];
+            }
+        }
+    } else if (source_surface && source_surface->pixels && alloc.alloc) {
         int32_t dr[4];
         ghost_dev_rect_from_bounds(outgoing->absolute_rect, scale, dr);
         int32_t x0 = dr[0] < 0 ? 0 : dr[0];
@@ -581,6 +606,7 @@ bool im_transition_on_delete_snapshot(const im_node *owner, im_transition_ghosts
                     for (uint32_t rx = 0; rx < cw; rx++) dst_row[rx] = src_row[rx];
                 }
                 has_snap = true;
+                has_alpha = false;
                 sx0 = x0; sy0 = y0; sx1 = x1; sy1 = y1;
             }
         }
@@ -597,6 +623,7 @@ bool im_transition_on_delete_snapshot(const im_node *owner, im_transition_ghosts
         slot->pixels = NULL;
         slot->pix_w = 0u;
         slot->pix_h = 0u;
+        slot->pixels_have_alpha = false;
         slot->has_snap_rect = false;
     }
 
@@ -606,14 +633,32 @@ bool im_transition_on_delete_snapshot(const im_node *owner, im_transition_ghosts
     slot->has_snap_rect = has_snap;
     slot->snap_x0 = sx0; slot->snap_y0 = sy0; slot->snap_x1 = sx1; slot->snap_y1 = sy1;
     slot->fill_argb = fill_argb;
-    /* Cloned surface pixels already include outgoing->opacity; avoid double-multiplying authored opacity. */
+    /* Cloned/isolated surface pixels already include outgoing->opacity; avoid double-multiplying authored opacity. */
     slot->authored_opacity = cloned ? IM_ONE : outgoing->opacity;
     slot->pixels = cloned;
     slot->pix_w = cw;
     slot->pix_h = ch;
+    slot->pixels_have_alpha = has_alpha;
     slot->alloc = alloc;
     im_transition_start(&slot->transition, IM_TRANS_DELETE, now_ms, 0u, false);
     return true;
+}
+
+bool im_transition_on_delete_snapshot(const im_node *owner, im_transition_ghosts *ghosts, const im_node *outgoing,
+                                      uint64_t tag_id, uint32_t fill_argb, const im_surface *source_surface,
+                                      im_fixed scale, im_allocator alloc, im_dirty_list *dl,
+                                      uint32_t now_ms, bool reduced_motion) {
+    return on_delete_snapshot_impl(owner, ghosts, outgoing, tag_id, fill_argb, source_surface,
+                                   NULL, NULL, scale, alloc, dl, now_ms, reduced_motion);
+}
+
+bool im_transition_on_delete_isolated(const im_node *owner, im_transition_ghosts *ghosts, const im_node *outgoing,
+                                      uint64_t tag_id, uint32_t fill_argb,
+                                      im_transition_render_fn render_node, IM_CONTEXT void *render_ctx,
+                                      im_fixed scale, im_allocator alloc, im_dirty_list *dl,
+                                      uint32_t now_ms, bool reduced_motion) {
+    return on_delete_snapshot_impl(owner, ghosts, outgoing, tag_id, fill_argb, NULL,
+                                   render_node, render_ctx, scale, alloc, dl, now_ms, reduced_motion);
 }
 
 bool im_transition_on_delete(const im_node *owner, im_transition_ghosts *ghosts, const im_node *outgoing,
@@ -720,11 +765,14 @@ void im_transition_ghosts_draw(const im_transition_ghosts *ghosts, im_surface *d
                     uint32_t sx = (uint32_t)(((int64_t)(x - x0) * (int64_t)g->pix_w) / sw);
                     if (sx >= g->pix_w) sx = g->pix_w - 1u;
                     uint32_t spx = srow[sx];
-                    if (spx == 0u) continue;
+                    uint32_t eff = op255;
+                    if (g->pixels_have_alpha) {
+                        uint32_t sa = (spx >> 24) & 0xFFu;
+                        if (sa == 0u) continue;
+                        eff = (op255 * sa + 127u) / 255u;
+                    }
                     uint32_t cov = dst->layers ? im_clip_pixel_coverage(&dst->layers->clips, x, y) : 255u;
                     if (cov == 0u) continue;
-                    uint32_t sa = (spx >> 24) & 0xFFu;
-                    uint32_t eff = sa ? (op255 * sa + 127u) / 255u : op255;
                     if (cov < 255u) eff = (eff * cov + 127u) / 255u;
                     if (eff == 0u) continue;
                     drow[x] = blend_rgb_over(drow[x], spx, eff);
@@ -863,9 +911,9 @@ static void controller_on_tree_event(im_tree *tree, im_node *node, im_tree_obs_k
         controller_unregister_subtree(ctrl, node, true);
         const im_node *parent = node->detached_from_parent;
         if (parent && find_child_decl(parent, IM_ELEM_ADD_DELETE_THEME_TRANSITION) && !ctrl->reduced_motion) {
-            if (im_transition_on_delete_snapshot(parent, &ctrl->ghosts, node, node->node_uid, 0xFF808080u,
-                                                 ctrl->snapshot_canvas, ctrl->snapshot_scale, ctrl->alloc,
-                                                 NULL, ctrl->now_ms, false)) {
+            if (on_delete_snapshot_impl(parent, &ctrl->ghosts, node, node->node_uid, 0xFF808080u,
+                                        ctrl->snapshot_canvas, ctrl->render_node, ctrl->render_ctx,
+                                        ctrl->snapshot_scale, ctrl->alloc, NULL, ctrl->now_ms, false)) {
                 controller_mark_dirty(ctrl);
             }
         }
@@ -951,6 +999,14 @@ void im_transition_controller_destroy(im_transition_controller *ctrl) {
     }
     im_transition_ghosts_destroy(&ctrl->ghosts);
     zero_mem(ctrl->entries, sizeof(ctrl->entries));
+}
+
+void im_transition_controller_set_renderer(im_transition_controller *ctrl,
+                                           im_transition_render_fn render_node,
+                                           IM_CONTEXT void *render_ctx) {
+    if (!ctrl) return;
+    ctrl->render_node = render_node;
+    ctrl->render_ctx = render_ctx;
 }
 
 void im_transition_controller_set_context(im_transition_controller *ctrl, uint32_t now_ms,

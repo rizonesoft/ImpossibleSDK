@@ -749,18 +749,19 @@ static void arrange_stack(im_tree *tree, im_node *node, im_size final_size, im_f
             cursor_32 += scaled_px_32_32(sp, scale, false);
         }
         im_fixed pos = (rounding && scale != IM_ONE) ? round_from_32_32(cursor_32, scale) : cursor;
+        bool ch_round = ch->use_layout_rounding;
         if (horiz) {
             im_fixed cw = ch->desired_size.width;
             im_fixed ch_h = max_fixed(inner_h, ch->desired_size.height);
             im_layout_arrange(tree, ch, (im_rect){pos, inset.top, add_fixed(pos, cw), add_fixed(inset.top, ch_h)}, scale);
             cursor = add_fixed(cursor, cw);
-            cursor_32 += scaled_px_32_32(cw, scale, ch->use_layout_rounding);
+            cursor_32 += scaled_px_32_32(cw, scale, ch_round);
         } else {
             im_fixed cw = max_fixed(inner_w, ch->desired_size.width);
             im_fixed ch_h = ch->desired_size.height;
             im_layout_arrange(tree, ch, (im_rect){inset.left, pos, add_fixed(inset.left, cw), add_fixed(pos, ch_h)}, scale);
             cursor = add_fixed(cursor, ch_h);
-            cursor_32 += scaled_px_32_32(ch_h, scale, ch->use_layout_rounding);
+            cursor_32 += scaled_px_32_32(ch_h, scale, ch_round);
         }
         visible++;
     }
