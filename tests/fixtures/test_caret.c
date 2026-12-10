@@ -695,8 +695,10 @@ static int run_probe(const wchar_t *spec_path, const im_font *f0, const im_font 
             bool valid_kind = (nt > 0) && (
                               (str_eq(toks[0], "C") && nt >= 4) ||
                               (str_eq(toks[0], "H") && nt >= 5) ||
+                              (str_eq(toks[0], "W") && nt >= 5) ||
                               (str_eq(toks[0], "S") && nt >= 6) ||
-                              (str_eq(toks[0], "K") && nt >= 6));
+                              (str_eq(toks[0], "K") && nt >= 6) ||
+                              (str_eq(toks[0], "MK") && nt >= 6));
             if (valid_kind) {
                 im_fixed mw = (im_fixed)parse_i64(toks[1]);
                 im_fixed fsz = (im_fixed)parse_i64(toks[2]);
