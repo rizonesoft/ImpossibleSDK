@@ -981,14 +981,14 @@ static bool rect_eq(im_rect a, im_rect b) {
     return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
 }
 
-static void compute_absolute_rect(im_tree *tree, im_node *node) {
-    if (!node) return;
+static bool compute_absolute_rect(im_tree *tree, im_node *node) {
+    if (!node) return false;
     im_rect old_abs = node->absolute_rect;
     bool had_prev = node->had_prev_abs_rect;
     if (node->visibility == IM_VIS_COLLAPSED) {
         node->absolute_rect = (im_rect){0, 0, 0, 0};
         node->had_prev_abs_rect = false;
-        return;
+        return true;
     }
     im_fixed arrange_w = node->layout_rect.right - node->layout_rect.left;
     im_fixed arrange_h = node->layout_rect.bottom - node->layout_rect.top;
@@ -1015,13 +1015,14 @@ static void compute_absolute_rect(im_tree *tree, im_node *node) {
     if (had_prev && tree &&
         (old_abs.left != node->absolute_rect.left || old_abs.top != node->absolute_rect.top)) {
         node->prev_abs_rect = old_abs;
-        im_tree_notify_reposition(tree, node);
+        if (!im_tree_notify_reposition(tree, node)) return false;
     }
+    return true;
 }
 
 static void propagate_absolute_rects(im_tree *tree, im_node *node) {
     if (!node) return;
-    compute_absolute_rect(tree, node);
+    if (!compute_absolute_rect(tree, node)) return;
     for (uint32_t i = 0; i < node->child_count; i++) {
         propagate_absolute_rects(tree, node->children[i]);
     }
@@ -1100,7 +1101,7 @@ void im_layout_arrange(im_tree *tree, im_node *node, im_rect final_rect, im_fixe
     node->layout_rect = (im_rect){lx, ly, add_fixed(lx, arrange_w), add_fixed(ly, arrange_h)};
 
     /* Compute root-relative absolute_rect (applying parent RTL mirroring when active). */
-    compute_absolute_rect(tree, node);
+    if (!compute_absolute_rect(tree, node)) return;
 
     bool ok = true;
     arrange_override(tree, node, (im_size){arrange_w, arrange_h}, scale, rounding, &ok);

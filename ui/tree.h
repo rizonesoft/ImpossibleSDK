@@ -772,8 +772,9 @@ bool im_tree_add_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT void
 /* Unregister a previously registered observer callback from tree. */
 void im_tree_remove_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT void *ctx);
 
-/* Notify registered tree observers that node moved from node->prev_abs_rect to node->absolute_rect during layout. */
-void im_tree_notify_reposition(im_tree *tree, im_node *node);
+/* Notify registered tree observers that node moved from node->prev_abs_rect to node->absolute_rect during layout.
+   Returns true if node survived all observers, or false if an observer destroyed it. */
+bool im_tree_notify_reposition(im_tree *tree, im_node *node);
 
 /* Set whether node is enabled for input and focus. Notifies tree observers when disabling. */
 void im_node_set_enabled(im_node *node, bool enabled);

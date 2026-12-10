@@ -98,7 +98,7 @@ static void destroy_node_recursive(im_tree *tree, im_node *node) {
     if (tree->node_count > 0) tree->node_count--;
 }
 
-static void notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind kind);
+static bool notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind kind);
 
 void im_tree_destroy(im_tree *tree) {
     if (!tree) return;
@@ -215,8 +215,8 @@ static void record_detached_damage(im_tree *tree, im_node *node) {
     }
 }
 
-static void notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind kind) {
-    if (!tree || !node) return;
+static bool notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind kind) {
+    if (!tree || !node) return false;
     im_tree_observer snap[IM_TREE_MAX_OBSERVERS];
     uint32_t count = tree->observer_count;
     if (count > IM_TREE_MAX_OBSERVERS) count = IM_TREE_MAX_OBSERVERS;
@@ -224,10 +224,12 @@ static void notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind
     im_node *prev_notifying = tree->notifying_node;
     tree->notifying_node = node;
     for (uint32_t i = 0; i < count; i++) {
-        if (tree->notifying_node != node) break; /* An earlier observer destroyed node; never pass a dangling pointer. */
+        if (tree->notifying_node != node) return false; /* An earlier observer destroyed node. */
         if (snap[i].fn) snap[i].fn(tree, node, kind, snap[i].ctx);
     }
+    bool survived = (tree->notifying_node == node && !node->destroying);
     if (tree->notifying_node == node) tree->notifying_node = prev_notifying;
+    return survived;
 }
 
 static void detach_external_templated_parents(im_node *subtree_root, im_node *cur);
@@ -748,9 +750,9 @@ void im_tree_remove_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT v
     }
 }
 
-void im_tree_notify_reposition(im_tree *tree, im_node *node) {
-    if (!tree || !node) return;
-    notify_tree_observers(tree, node, IM_TREE_OBS_REPOSITION);
+bool im_tree_notify_reposition(im_tree *tree, im_node *node) {
+    if (!tree || !node) return false;
+    return notify_tree_observers(tree, node, IM_TREE_OBS_REPOSITION);
 }
 
 void im_node_set_enabled(im_node *node, bool enabled) {

@@ -2355,7 +2355,13 @@ def validate_corpus_transitions(root):
             if stack:
                 p_local, p_ln, p_ch = stack[-1]
                 stack[-1] = (p_local, p_ln, p_ch + 1)
-                if p_local in TRANSITION_ELEMENTS:
+                if p_local == "TransitionCollection":
+                    if local not in TRANSITION_ELEMENTS:
+                        raise TemplateError(f"{rel}:{ln}: non-transition element <{local}> inside TransitionCollection in corpus")
+                elif p_local != "VisualStateGroup.Transitions" and p_local.endswith((".Transitions", ".ChildrenTransitions", ".ItemContainerTransitions")):
+                    if local != "TransitionCollection" and local not in TRANSITION_ELEMENTS:
+                        raise TemplateError(f"{rel}:{ln}: non-transition element <{local}> inside {p_local} in corpus")
+                elif p_local in TRANSITION_ELEMENTS:
                     if not (p_local == "NavigationThemeTransition" and local == "NavigationThemeTransition.DefaultNavigationTransitionInfo"):
                         raise TemplateError(f"{rel}:{ln}: unexpected child <{local}> inside {p_local} in corpus")
                 elif p_local == "NavigationThemeTransition.DefaultNavigationTransitionInfo":

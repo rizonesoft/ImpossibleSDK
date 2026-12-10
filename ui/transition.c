@@ -1,5 +1,6 @@
 /* Impossible UI: WinUI PVL theme transitions, exit-visual ghost painter, and tree controller. Portable: no float, no libc. */
 #include "transition.h"
+#include "layer.h"
 #include <stddef.h>
 
 #define FX(n) ((im_fixed)((int64_t)(n) * IM_ONE))
@@ -699,10 +700,14 @@ void im_transition_ghosts_draw(const im_transition_ghosts *ghosts, im_surface *d
         int32_t x1 = x0 + (int32_t)sw;
         int32_t y1 = y0 + (int32_t)sh;
 
-        int32_t cx0 = x0 < 0 ? 0 : x0;
-        int32_t cy0 = y0 < 0 ? 0 : y0;
-        int32_t cx1 = x1 > dst->width ? dst->width : x1;
-        int32_t cy1 = y1 > dst->height ? dst->height : y1;
+        int32_t dl_l = 0, dl_t = 0, dl_r = dst->width, dl_b = dst->height;
+        if (dst->layers) {
+            im_layer_draw_bounds(dst->layers, &dl_l, &dl_t, &dl_r, &dl_b);
+        }
+        int32_t cx0 = x0 < dl_l ? dl_l : x0;
+        int32_t cy0 = y0 < dl_t ? dl_t : y0;
+        int32_t cx1 = x1 > dl_r ? dl_r : x1;
+        int32_t cy1 = y1 > dl_b ? dl_b : y1;
         if (cx1 <= cx0 || cy1 <= cy0) continue;
 
         if (g->pixels && g->pix_w > 0u && g->pix_h > 0u) {
@@ -714,7 +719,15 @@ void im_transition_ghosts_draw(const im_transition_ghosts *ghosts, im_surface *d
                 for (int32_t x = cx0; x < cx1; x++) {
                     uint32_t sx = (uint32_t)(((int64_t)(x - x0) * (int64_t)g->pix_w) / sw);
                     if (sx >= g->pix_w) sx = g->pix_w - 1u;
-                    drow[x] = blend_rgb_over(drow[x], srow[sx], op255);
+                    uint32_t spx = srow[sx];
+                    if (spx == 0u) continue;
+                    uint32_t cov = dst->layers ? im_clip_pixel_coverage(&dst->layers->clips, x, y) : 255u;
+                    if (cov == 0u) continue;
+                    uint32_t sa = (spx >> 24) & 0xFFu;
+                    uint32_t eff = sa ? (op255 * sa + 127u) / 255u : op255;
+                    if (cov < 255u) eff = (eff * cov + 127u) / 255u;
+                    if (eff == 0u) continue;
+                    drow[x] = blend_rgb_over(drow[x], spx, eff);
                 }
             }
         } else {
@@ -723,7 +736,11 @@ void im_transition_ghosts_draw(const im_transition_ghosts *ghosts, im_surface *d
             for (int32_t y = cy0; y < cy1; y++) {
                 uint32_t *drow = dst->pixels + (size_t)y * (size_t)dst->stride;
                 for (int32_t x = cx0; x < cx1; x++) {
-                    drow[x] = blend_rgb_over(drow[x], g->fill_argb, eff_a);
+                    uint32_t cov = dst->layers ? im_clip_pixel_coverage(&dst->layers->clips, x, y) : 255u;
+                    if (cov == 0u) continue;
+                    uint32_t eff = (cov < 255u) ? (eff_a * cov + 127u) / 255u : eff_a;
+                    if (eff == 0u) continue;
+                    drow[x] = blend_rgb_over(drow[x], g->fill_argb, eff);
                 }
             }
         }

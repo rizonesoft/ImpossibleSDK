@@ -201,7 +201,7 @@ static void destructive_obs_cb(
     destructive_obs_ctx *c = (destructive_obs_ctx *)vctx;
     (void)tree;
     (void)node;
-    if (ev == IM_TREE_OBS_DETACH) {
+    if (ev == IM_TREE_OBS_DETACH || ev == IM_TREE_OBS_REPOSITION) {
         c->detach_calls++;
         if (c->target_to_destroy) {
             im_node *kill = c->target_to_destroy;
@@ -587,8 +587,13 @@ int im_main(void) {
         CHECK(im_transition_ghosts_step(&ghosts, &dl, IM_ONE, 40u) && dl.count > 0u,
               "Exit ghost steps after node destruction and emits dirty rect");
         im_transition_ghosts_draw(&ghosts, &s_full, IM_ONE, 40u);
-        render_dirty_scene(&s_dirty, &dl, 0x00101010u, alloc, NULL, NULL, NULL, &ghosts, 40u);
-        CHECK(surfaces_equal(&s_full, &s_dirty), "Exit ghost clipped dirty-only repaint equals full render");
+        /* Split ghost region into two adjacent dirty rects to prove im_transition_ghosts_draw honors the clip without double-blending! */
+        im_dirty_list split_dl;
+        im_dirty_init(&split_dl, W, H);
+        im_dirty_add(&split_dl, (im_irect){ 0, 0, 35, H });
+        im_dirty_add(&split_dl, (im_irect){ 35, 0, W, H });
+        render_dirty_scene(&s_dirty, &split_dl, 0x00101010u, alloc, NULL, NULL, NULL, &ghosts, 40u);
+        CHECK(surfaces_equal(&s_full, &s_dirty), "Exit ghost split-clip dirty-only repaint equals full render without double-blending");
         bool saw_ghost_px = false;
         for (int y = 10; y < 40; y++) {
             for (int x = 20; x < 50; x++) {
@@ -811,6 +816,24 @@ int im_main(void) {
               "Completion fix: notify_tree_observers stops after an earlier observer destroys the notified node");
         im_tree_remove_observer(&t, destructive_obs_cb, &d1);
         im_tree_remove_observer(&t, destructive_obs_cb, &d2);
+
+        /* Destructive IM_TREE_OBS_REPOSITION observer destroying moved node during im_layout_run is safe! */
+        im_node *rp_host = im_tree_create_node(&t, IM_ELEM_STACK_PANEL, "RepKillHost");
+        im_node *rp_top = im_tree_create_node(&t, IM_ELEM_BORDER, "RepKillTop");
+        im_node *rp_bot = im_tree_create_node(&t, IM_ELEM_BORDER, "RepKillBot");
+        im_node_set_size(rp_top, FX(40), FX(10));
+        im_node_set_size(rp_bot, FX(40), FX(10));
+        im_tree_append_child(&t, rp_host, rp_top);
+        im_tree_append_child(&t, rp_host, rp_bot);
+        im_tree_append_child(&t, list_parent, rp_host);
+        im_layout_run(&t, rp_host, FX(100), FX(100), IM_ONE);
+        destructive_obs_ctx rkill = { &t, rp_bot, 0, 0 };
+        im_tree_add_observer(&t, destructive_obs_cb, &rkill);
+        im_node_set_size(rp_top, FX(40), FX(30));
+        im_layout_run(&t, rp_host, FX(100), FX(100), IM_ONE);
+        CHECK(rkill.detach_calls == 1 && rp_host->child_count == 1u,
+              "Completion fix: layout stops cleanly when IM_TREE_OBS_REPOSITION observer destroys moved node");
+        im_tree_remove_observer(&t, destructive_obs_cb, &rkill);
 
         im_tree_destroy_subtree(&other, foreign);
         im_tree_destroy(&other);
