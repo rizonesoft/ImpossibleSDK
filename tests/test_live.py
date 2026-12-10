@@ -2332,8 +2332,8 @@ class LiveReference(unittest.TestCase):
         # 2) Alignment Left (0), Center (1), Right (2), Justify (3) on Consolas (non-kerned monospace -> exact 1/64 px parity)
         align_text = "alpha beta gamma delta epsilon zeta"
         for al in (0, 1, 2, 3):
-            winui_lines.append(f"ALIGN {al} 160 16 {align_text.encode().hex()}")
-            sdk_lines.append(f"M {al} 1 0 {160 * 65536} 0 1 1 {16 * 65536} {align_text.encode().hex()}")
+            winui_lines.append(f"ALIGN {al} 152 16 {align_text.encode().hex()}")
+            sdk_lines.append(f"M {al} 1 0 {152 * 65536} 0 1 1 {16 * 65536} {align_text.encode().hex()}")
 
         # 3) 100 distinct widths (40..238 step 2) across CharacterEllipsis (1) and WordEllipsis (2) with MaxLines=1 and MaxLines=2
         # on Consolas, plus an explicit same-width (115 px) CharacterEllipsis vs WordEllipsis pair to prove mode swap fails.
