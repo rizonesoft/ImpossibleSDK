@@ -497,7 +497,7 @@ static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
     im_surface s = { g_pix, BENCH_W, BENCH_H, BENCH_W, pal, IM_ONE, NULL, NULL };
     im_radii zr = {0, 0, 0, 0};
     im_radii r12 = { FX(12), FX(12), FX(12), FX(12) };
-    int extra = plant_slow ? 12 : 1;
+    int extra = plant_slow ? 32 : 1;
 
     uint64_t pixels = 0;
     if (str_eq(name, "fill")) {
