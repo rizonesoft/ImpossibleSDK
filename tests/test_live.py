@@ -2258,10 +2258,8 @@ class LiveReference(unittest.TestCase):
                 "theme": "Dark",
                 "scale": 1.0,
                 "frame": {"width": 400, "height": 200, "background": "#FF202020"},
-                "properties": {
-                    "nav_file": ref_run.to_win_path(nav_file),
-                    "para_file": ref_run.to_win_path(para_file),
-                },
+                "nav_file": ref_run.to_win_path(nav_file),
+                "para_file": ref_run.to_win_path(para_file),
             }]
             cf = tmp_p / "breaks_cases.json"
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")

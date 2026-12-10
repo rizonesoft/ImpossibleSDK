@@ -59,6 +59,8 @@ public sealed class CaseSpec
     [JsonPropertyName("rich_text_rtf")] public string? RichTextRtf { get; set; }
     [JsonPropertyName("layout_at_scale")] public bool LayoutAtScale { get; set; }
     [JsonPropertyName("dump_text_lines")] public bool DumpTextLines { get; set; }
+    [JsonPropertyName("nav_file")] public string? NavFile { get; set; }
+    [JsonPropertyName("para_file")] public string? ParaFile { get; set; }
 }
 
 public partial class App : Application
@@ -2324,8 +2326,8 @@ public partial class App : Application
         var navResults = new List<List<int>>();
         var paraResults = new List<List<string>>();
 
-        string? navPath = spec.Properties != null && spec.Properties.TryGetValue("nav_file", out var nv) ? nv.GetString() : null;
-        string? paraPath = spec.Properties != null && spec.Properties.TryGetValue("para_file", out var pv) ? pv.GetString() : null;
+        string? navPath = spec.NavFile;
+        string? paraPath = spec.ParaFile;
 
         if (!string.IsNullOrEmpty(navPath) && File.Exists(navPath))
         {
