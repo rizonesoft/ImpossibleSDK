@@ -2508,11 +2508,12 @@ class LiveReference(unittest.TestCase):
             winui_lines.append(f"SEL {w} 16 {a} {b} {hx}")
             sdk_lines.append(f"S {w * 65536} {16 * 65536} {a} {b} {hx}")
 
-        # 4) Recorded key scripts (character, word, line, document, Shift extension/reversal, non-Shift collapse)
+        # 4) Recorded key scripts (character, word, line, document, page, Shift extension/reversal, non-Shift collapse)
         key_cases = [
             (0, 160, "alpha beta gamma", "R,R,WR,S+WR,L,E,H,DE,DH"),
             (0, 160, "hello world", "R,R,R,R,R,S+R,S+R,S+L,S+L,S+L,S+L,R"),
             (0, 160, "line one\nline two\nline three", "R,R,R,D,D,U,H,E,DH,DE"),
+            (0, 48, "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8", "PGD,PGU,DE,DH"),
         ]
         for w, vh, ktxt, acts in key_cases:
             hx = ktxt.encode("utf-8").hex()
@@ -2557,16 +2558,20 @@ class LiveReference(unittest.TestCase):
             self.assertEqual(len(meta["sel"]), len(sel_cases))
             self.assertEqual(len(meta["key"]), len(key_cases))
 
-            # 1) Compare all 200 strings' caret X coordinates against real WinUI 3 RichTextBlock.
+            # 1) Compare all 200 strings' caret X, Y, and height against real WinUI 3 RichTextBlock.
             for idx in range(200):
                 sdk_toks = sdk_out[idx].split()[1:]
                 w_bytes = meta["caret"][idx]["bytes"]
                 w_xs = meta["caret"][idx]["xs"]
+                w_ys = meta["caret"][idx]["ys"]
+                w_hs = meta["caret"][idx]["hs"]
                 self.assertEqual(len(sdk_toks), len(w_bytes), f"caret[{idx}] count mismatch")
                 for bi, tok in enumerate(sdk_toks):
-                    b_s, x_s, _, _, _ = tok.split(":")
+                    b_s, x_s, y_s, h_s, _ = tok.split(":")
                     self.assertEqual(int(b_s), int(w_bytes[bi]), f"caret[{idx}][{bi}] byte mismatch")
                     self.assertAlmostEqual(int(x_s) / 65536.0, float(w_xs[bi]), delta=1.0, msg=f"caret[{idx}][{bi}] x")
+                    self.assertAlmostEqual(int(y_s) / 65536.0, float(w_ys[bi]), delta=2.0, msg=f"caret[{idx}][{bi}] y")
+                    self.assertAlmostEqual(int(h_s) / 65536.0, float(w_hs[bi]), delta=2.0, msg=f"caret[{idx}][{bi}] h")
 
             # 2) Compare pixel-by-pixel hit test across the line (allowing 1-px midpoint boundary rounding).
             sdk_hits = [int(tok.split(":")[1]) for tok in sdk_out[200].split()[1:]]
@@ -2589,9 +2594,11 @@ class LiveReference(unittest.TestCase):
                 w_rects = meta["sel"][si]["rects"]
                 self.assertEqual(sdk_cnt, len(w_rects), f"sel[{si}] rect count mismatch")
                 for ri in range(sdk_cnt):
-                    _, sx_s, _, sw_s, _ = sdk_parts[2 + ri].split(":")
+                    _, sx_s, sy_s, sw_s, sh_s = sdk_parts[2 + ri].split(":")
                     self.assertAlmostEqual(int(sx_s) / 65536.0, float(w_rects[ri]["x"]), delta=1.5, msg=f"sel[{si}][{ri}] x")
+                    self.assertAlmostEqual(int(sy_s) / 65536.0, float(w_rects[ri]["y"]), delta=2.5, msg=f"sel[{si}][{ri}] y")
                     self.assertAlmostEqual(int(sw_s) / 65536.0, float(w_rects[ri]["w"]), delta=1.5, msg=f"sel[{si}][{ri}] w")
+                    self.assertAlmostEqual(int(sh_s) / 65536.0, float(w_rects[ri]["h"]), delta=2.0, msg=f"sel[{si}][{ri}] h")
 
             # 4) Compare recorded key scripts (both anchor and active endpoint after every step).
             for ki in range(len(key_cases)):

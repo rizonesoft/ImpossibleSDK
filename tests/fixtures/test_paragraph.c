@@ -361,15 +361,16 @@ static bool test_justify_and_trimming(im_allocator alloc, const im_font *selawk)
     uint32_t vis_e = ll0->glyph_count;
     while (vis_e > 0 && jpl.glyphs[ll0->glyph_start + vis_e - 1u].is_space) --vis_e;
     uint32_t sp_cnt = 0;
+    uint32_t ch_gaps = 0;
     int64_t max_sp = 0;
     for (uint32_t i = 0; i < vis_e; ++i) {
         const im_para_glyph *g = &jpl.glyphs[ll0->glyph_start + i];
-        if (g->is_space) { ++sp_cnt; max_sp += ((int64_t)g->nominal_adv * 7) / 4; }
+        if (g->is_space) { ++sp_cnt; max_sp += (int64_t)g->nominal_adv; }
+        else if (i + 1u < vis_e) { ++ch_gaps; }
     }
     int64_t extra = (int64_t)st.max_width - (int64_t)ll0->width;
     int64_t sp_b = (extra <= max_sp) ? extra : max_sp;
     int64_t ch_b = extra - sp_b;
-    uint32_t ch_gaps = (vis_e > 1u) ? (vis_e - 1u) : 0u;
     int64_t exp_shift = 0;
     uint32_t si = 0, ci = 0;
     for (uint32_t i = 0; i < ll0->glyph_count; ++i) {
@@ -379,8 +380,7 @@ static bool test_justify_and_trimming(im_allocator alloc, const im_font *selawk)
         if (i < vis_e && gl->is_space) {
             exp_shift += sp_b / (int64_t)sp_cnt + ((int64_t)si < (sp_b % (int64_t)sp_cnt) ? 1 : 0);
             ++si;
-        }
-        if (ch_b > 0 && i + 1u < vis_e) {
+        } else if (ch_b > 0 && i + 1u < vis_e) {
             exp_shift += ch_b / (int64_t)ch_gaps + ((int64_t)ci < (ch_b % (int64_t)ch_gaps) ? 1 : 0);
             ++ci;
         }

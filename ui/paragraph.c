@@ -564,18 +564,20 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
         if (gaps > 0) {
             int64_t extra = align_w - ln->width;
             /* WinUI 3 / LineServices two-tier justification:
-               Tier 1 adds up to +1.75x nominal advance to inter-word spaces (up to 2.75x total);
-               Tier 2 distributes any remaining deficit across all inter-character gaps. */
+               Tier 1 adds up to +1.0x nominal advance to inter-word spaces (up to 2.0x total);
+               Tier 2 distributes any remaining deficit across non-space inter-character gaps. */
             int64_t max_space_total = 0;
+            uint32_t char_gaps = 0;
             for (uint32_t i = first_vis; i < vis_end; ++i) {
                 const im_para_glyph *g = &glyphs[ln->glyph_start + i];
                 if (!g->is_ellipsis && g->is_space) {
-                    max_space_total += ((int64_t)g->nominal_adv * 7) / 4;
+                    max_space_total += (int64_t)g->nominal_adv;
+                } else if (i + 1u < vis_end) {
+                    ++char_gaps;
                 }
             }
             int64_t space_budget = (extra <= max_space_total) ? extra : max_space_total;
             int64_t char_budget = extra - space_budget;
-            uint32_t char_gaps = (vis_end > first_vis + 1u) ? (vis_end - first_vis - 1u) : 0;
             if (char_gaps == 0) {
                 space_budget = extra;
                 char_budget = 0;
@@ -596,8 +598,7 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                 if (i >= first_vis && i < vis_end && !g->is_ellipsis && g->is_space) {
                     add += sq + ((int64_t)gap_idx < srem ? 1 : 0);
                     ++gap_idx;
-                }
-                if (char_budget > 0 && i >= first_vis && i + 1u < vis_end) {
+                } else if (char_budget > 0 && i >= first_vis && i + 1u < vis_end) {
                     add += cq + ((int64_t)cg_idx < crem ? 1 : 0);
                     ++cg_idx;
                 }

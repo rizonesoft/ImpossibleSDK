@@ -2745,12 +2745,13 @@ public partial class App : Application
                 rtb.Measure(new Windows.Foundation.Size(mw, double.PositiveInfinity));
                 rtb.Arrange(new Windows.Foundation.Rect(0, 0, w > 0 ? w : rtb.DesiredSize.Width, rtb.DesiredSize.Height));
                 rtb.UpdateLayout();
+                await Task.Delay(20);
 
-                var pA = run.ContentStart.GetPositionAtOffset(aU16, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
-                var pB = run.ContentStart.GetPositionAtOffset(bU16, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                int lo = Math.Min(aU16, bU16), hi = Math.Max(aU16, bU16);
+                var pA = run.ContentStart.GetPositionAtOffset(lo, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                var pB = run.ContentStart.GetPositionAtOffset(hi, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
                 if (pA != null && pB != null) rtb.Select(pA, pB);
                 var rects = new List<Dictionary<string, double>>();
-                int lo = Math.Min(aU16, bU16), hi = Math.Max(aU16, bU16);
                 double curTop = double.NaN, curLeft = 0, curRight = 0, curHeight = 0;
                 for (int i = lo; i < hi; i++)
                 {
@@ -2859,12 +2860,14 @@ public partial class App : Application
                     }
                     int stPos = reb.Document.Selection.StartPosition;
                     int enPos = reb.Document.Selection.EndPosition;
-                    // RichEditBox uses CR for newlines internally; clamp to text length.
+                    bool startActive = (reb.Document.Selection.Options & Microsoft.UI.Text.SelectionOptions.StartActive) != 0;
+                    int anchorPos = startActive ? enPos : stPos;
+                    int activePos = startActive ? stPos : enPos;
                     int maxLen = text.Length;
                     steps.Add(new Dictionary<string, int>
                     {
-                        ["anchor"] = Utf16ToUtf8(text, Math.Min(stPos, maxLen)),
-                        ["active"] = Utf16ToUtf8(text, Math.Min(enPos, maxLen)),
+                        ["anchor"] = Utf16ToUtf8(text, Math.Min(anchorPos, maxLen)),
+                        ["active"] = Utf16ToUtf8(text, Math.Min(activePos, maxLen)),
                     });
                 }
                 keyOut.Add(new Dictionary<string, object?> { ["steps"] = steps });

@@ -81,6 +81,7 @@ typedef struct im_caret_blink {
     uint32_t period_ms;        /* blink half-period in milliseconds; 0 or UINT32_MAX means steady (never blink) */
     uint32_t last_toggle_ms;   /* timestamp when visible state last toggled or was reset */
     uint32_t last_activity_ms; /* timestamp of most recent typing/navigation activity */
+    uint32_t wake_deadline_ms; /* target timestamp of the currently armed one-shot wake */
     bool focused;              /* true while the text control has keyboard focus */
     bool visible;              /* true when caret should currently be painted */
     bool steady;               /* true when host disabled blinking (0 or UINT32_MAX) */

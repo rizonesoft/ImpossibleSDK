@@ -170,15 +170,24 @@ static bool test_caret_rects_and_normalize(im_allocator alloc, const im_font *se
     }
     im_paragraph_destroy(&pm);
 
-    /* Collapsed whitespace, soft hyphen, and MaxLines/Trimming (Ctrl+End + Left return). */
-    const char *ctxt = "  a   b  ";
+    /* Collapsed whitespace: Right from byte 0 on "  a b  " advances through visible chars without underflow/stall. */
+    const char *ctxt = "  a b  ";
     im_para_run rc[1] = { { 0, (uint32_t)str_len(ctxt), selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
     im_para_style sc = { 0 };
     sc.whitespace = IM_PARA_WS_COLLAPSE;
     im_paragraph pc;
     if (!im_paragraph_build(&pc, alloc, ctxt, str_len(ctxt), rc, 1, &sc)) return fail("collapse build");
-    im_caret_pos pc_mid = { 4, IM_CARET_LEADING }; /* inside collapsed space run */
+    im_caret_pos pc_mid = { 4, IM_CARET_LEADING };
     if (!im_caret_rect_for_pos(&pc, pc_mid, IM_ONE, &cr) || cr.x <= 0) return fail("collapse caret rect");
+    im_caret_nav cnav;
+    im_caret_nav_init(&cnav, (im_caret_pos){ 0, IM_CARET_LEADING });
+    uint32_t prev_off = 0;
+    for (int step = 0; step < 4; ++step) {
+        if (!im_caret_move(&pc, &cnav, IM_CARET_MOVE_RIGHT, false, 0)) return fail("collapse right");
+        if (cnav.active.byte_offset <= prev_off) return fail("collapse right stalled or underflowed");
+        prev_off = cnav.active.byte_offset;
+    }
+    if (cnav.active.byte_offset != pc.text_len) return fail("collapse right did not reach text_len");
     im_paragraph_destroy(&pc);
 
     const char *shtxt = "co\xC2\xADop";
@@ -201,9 +210,12 @@ static bool test_caret_rects_and_normalize(im_allocator alloc, const im_font *se
     im_caret_nav_init(&tnav, p0);
     if (!im_caret_move(&pt_para, &tnav, IM_CARET_MOVE_DOC_END, false, 0)) return fail("trim doc end");
     if (tnav.active.byte_offset != pt_para.text_len) return fail("trim doc end offset");
-    if (!im_caret_rect_for_pos(&pt_para, tnav.active, IM_ONE, &cr) || cr.line_index != 0) return fail("trim doc end rect");
+    im_caret_rect cr_end, cr_left;
+    if (!im_caret_rect_for_pos(&pt_para, tnav.active, IM_ONE, &cr_end) || cr_end.line_index != 0) return fail("trim doc end rect");
     if (!im_caret_move(&pt_para, &tnav, IM_CARET_MOVE_LEFT, false, 0)) return fail("trim left from end");
-    if (tnav.active.byte_offset >= pt_para.text_len) return fail("trim left did not step back");
+    if (!im_caret_rect_for_pos(&pt_para, tnav.active, IM_ONE, &cr_left) || cr_left.x >= cr_end.x) {
+        return fail("trim left from Ctrl+End did not move visually left");
+    }
     im_paragraph_destroy(&pt_para);
 
     /* Normalize after edit + combining mark + CRLF interior snap. */
@@ -267,18 +279,22 @@ static bool test_hit_testing(im_allocator alloc, const im_font *selawk, const im
     }
     im_paragraph_destroy(&pcr);
 
-    /* Ellipsis-only / trimmed line hit test snaps to trimmed boundary, never byte_len==0 ellipsis. */
+    /* Ellipsis / trimmed line hit test: click inside painted ellipsis reports inside_line=true and valid boundary. */
     const char *etxt = "Supercalifragilistic";
     im_para_run re[1] = { { 0, (uint32_t)str_len(etxt), selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
     im_para_style se = { 0 };
-    se.max_width = 18 * IM_ONE;
+    se.max_width = 44 * IM_ONE;
     se.trim = IM_PARA_TRIM_CHAR_ELLIPSIS;
     se.max_lines = 1;
     im_paragraph pe;
     if (!im_paragraph_build(&pe, alloc, etxt, str_len(etxt), re, 1, &se)) return fail("ellipsis-only build");
-    im_caret_hit he;
-    if (!im_caret_hit_test(&pe, 50 * IM_ONE, pe.lines[0].y + 4 * IM_ONE, &he)) return fail("ellipsis hit");
-    if (he.pos.byte_offset > pe.text_len) return fail("ellipsis hit out of range");
+    im_caret_hit he, he_past;
+    const im_para_glyph *ellg = &pe.glyphs[pe.glyph_count - 1u];
+    if (!im_caret_hit_test(&pe, ellg->x + (int64_t)ellg->advance / 2, pe.lines[0].y + 4 * IM_ONE, &he)) return fail("ellipsis hit");
+    if (!he.inside_line || he.pos.byte_offset > pe.text_len) return fail("hit inside painted ellipsis not inside_line");
+    if (!im_caret_hit_test(&pe, 120 * IM_ONE, pe.lines[0].y + 4 * IM_ONE, &he_past) || he_past.inside_line) {
+        return fail("hit far past ellipsis marked inside_line");
+    }
     im_paragraph_destroy(&pe);
 
     /* Wrapped lines + inter-line gap + above/below clamping. */
@@ -454,6 +470,16 @@ static bool test_selection_and_draw(im_allocator alloc, const im_font *selawk) {
     if (!im_caret_draw_caret(&surf, &ptall, sb, 2 * IM_ONE, ox, oy, 0xFFFF2200u)) return fail("tall draw caret");
     if (count_color(px, sw * sh, 0x000044AAu) == 0) return fail("tall selection drew 0 pixels");
     if (count_color(px, sw * sh, 0x00FF2200u) == 0) return fail("tall caret drew 0 pixels");
+
+    /* Transformed surface: local x = -10 px translated +20 px onto surface must NOT be clipped prematurely. */
+    im_transform tx = im_transform_translate(20 * IM_ONE, 0);
+    for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
+    im_surface tsurf = { px, sw, sh, sw, { .theme = IM_DARK }, IM_ONE, NULL, NULL, NULL };
+    tsurf.transform = &tx;
+    if (!im_caret_draw_selection(&tsurf, &ptall, sa, sb, -10 * IM_ONE, oy, 0xFF0044AAu)) return fail("xform draw selection");
+    if (!im_caret_draw_caret(&tsurf, &ptall, sa, 2 * IM_ONE, -10 * IM_ONE, oy, 0xFFFF2200u)) return fail("xform draw caret");
+    if (count_color(px, sw * sh, 0x000044AAu) == 0) return fail("xform selection clipped prematurely");
+    if (count_color(px, sw * sh, 0x00FF2200u) == 0) return fail("xform caret clipped prematurely");
     raw_free(px);
     im_paragraph_destroy(&ptall);
     return true;
@@ -523,11 +549,12 @@ static bool test_blink_state_machine(im_allocator alloc, const im_font *selawk) 
     if (!im_caret_blink_step(&bl, 1000u, &dirty, rec_request, rec_cancel, &rc)) return fail("arm 250");
     if (rc.req_count != 1 || rc.last_delay != 250u || !bl.visible || dirty) return fail("initial arm state");
 
-    /* Activity 1 ms before expiry resets deadline: at 1250 and 1498 caret stays visible. */
+    /* Activity 1 ms before expiry resets deadline: at 1250 (when prior one-shot fired), blink MUST re-arm a new wake! */
     im_caret_blink_notify_activity(&bl, 1249u);
     if (!im_caret_blink_step(&bl, 1250u, &dirty, rec_request, rec_cancel, &rc) || !bl.visible || dirty) {
         return fail("activity did not pause blink at 1250");
     }
+    if (rc.req_count != 2 || rc.last_delay != 249u) return fail("expired one-shot after activity did not re-arm wake");
     if (!im_caret_blink_step(&bl, 1498u, &dirty, rec_request, rec_cancel, &rc) || !bl.visible || dirty) {
         return fail("activity did not hold until 1498");
     }
@@ -610,12 +637,23 @@ static int run_probe(const wchar_t *spec_path, const im_font *f0, const im_font 
                 while (p < ll && line[p] != ' ') ++p;
                 if (p < ll) line[p++] = '\0';
             }
-            if (nt >= 4 && (str_eq(toks[0], "C") || str_eq(toks[0], "H") || str_eq(toks[0], "S") || str_eq(toks[0], "K"))) {
+            bool valid_kind = (str_eq(toks[0], "C") && nt >= 4) ||
+                              (str_eq(toks[0], "H") && nt >= 5) ||
+                              (str_eq(toks[0], "S") && nt >= 6) ||
+                              (str_eq(toks[0], "K") && nt >= 6);
+            if (valid_kind) {
                 im_fixed mw = (im_fixed)parse_i64(toks[1]);
                 im_fixed fsz = (im_fixed)parse_i64(toks[2]);
                 const char *hex = str_eq(toks[0], "C") ? toks[3]
                     : (str_eq(toks[0], "H") ? toks[4]
                     : (str_eq(toks[0], "S") ? toks[5] : toks[4]));
+                if (str_eq(toks[0], "H") && parse_i64(toks[3]) <= 0) {
+                    put_s("ERR\n");
+                    raw_free(line);
+                    pos = nl;
+                    while (pos < len && (buf[pos] == '\n' || buf[pos] == '\r')) ++pos;
+                    continue;
+                }
                 size_t tlen = str_eq(hex, "-") ? 0 : (str_len(hex) / 2u);
                 char *txt = (char *)raw_alloc(tlen + 1u);
                 for (size_t i = 0; i < tlen; ++i) {
