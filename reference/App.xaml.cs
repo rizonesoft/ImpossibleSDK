@@ -2304,7 +2304,7 @@ public partial class App : Application
     {
         byte[] b = new byte[hex.Length / 2];
         for (int i = 0; i < b.Length; i++) b[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
-        return Encoding.UTF8.GetString(b);
+        return System.Text.Encoding.UTF8.GetString(b);
     }
 
     private static int Utf8ByteToUtf16(string s, int targetByte)
@@ -2313,13 +2313,13 @@ public partial class App : Application
         while (u16 < s.Length && bytes < targetByte)
         {
             int step = (char.IsHighSurrogate(s[u16]) && u16 + 1 < s.Length && char.IsLowSurrogate(s[u16 + 1])) ? 2 : 1;
-            bytes += Encoding.UTF8.GetByteCount(s, u16, step);
+            bytes += System.Text.Encoding.UTF8.GetByteCount(s, u16, step);
             u16 += step;
         }
         return u16;
     }
 
-    private async Task<Dictionary<string, object?>> ProbeTextBreaksBatchAsync(Border innerFrame, CaseSpec spec)
+    private static async Task<Dictionary<string, object?>> ProbeTextBreaksBatchAsync(Grid innerFrame, CaseSpec spec)
     {
         var navResults = new List<List<int>>();
         var paraResults = new List<List<string>>();
@@ -2330,7 +2330,8 @@ public partial class App : Application
         if (!string.IsNullOrEmpty(navPath) && File.Exists(navPath))
         {
             var reb = new RichEditBox { Width = 320, Height = 80, AcceptsReturn = true };
-            innerFrame.Child = reb;
+            innerFrame.Children.Clear();
+            innerFrame.Children.Add(reb);
             await Task.Delay(30);
             foreach (var raw in File.ReadAllLines(navPath))
             {
@@ -2352,7 +2353,7 @@ public partial class App : Application
                     else if (k == "CR") sel.Move(Microsoft.UI.Text.TextRangeUnit.Word, 1);
                     else if (k == "CL") sel.Move(Microsoft.UI.Text.TextRangeUnit.Word, -1);
                     int p = Math.Max(0, Math.Min(sel.StartPosition, text.Length));
-                    steps.Add(Encoding.UTF8.GetByteCount(text, 0, p));
+                    steps.Add(System.Text.Encoding.UTF8.GetByteCount(text, 0, p));
                 }
                 navResults.Add(steps);
             }
@@ -2366,7 +2367,8 @@ public partial class App : Application
                 HorizontalAlignment = HorizontalAlignment.Left,
                 VerticalAlignment = VerticalAlignment.Top,
             };
-            innerFrame.Child = tb;
+            innerFrame.Children.Clear();
+            innerFrame.Children.Add(tb);
             await Task.Delay(30);
             foreach (var raw in File.ReadAllLines(paraPath))
             {
@@ -2380,8 +2382,8 @@ public partial class App : Application
                 tb.Width = wm == 0 ? double.NaN : w;
                 tb.FontSize = sz;
                 tb.Text = text;
-                tb.Measure(new Size(wm == 0 ? double.PositiveInfinity : w, double.PositiveInfinity));
-                tb.Arrange(new Rect(0, 0, wm == 0 ? tb.DesiredSize.Width : w, tb.DesiredSize.Height));
+                tb.Measure(new Windows.Foundation.Size(wm == 0 ? double.PositiveInfinity : w, double.PositiveInfinity));
+                tb.Arrange(new Windows.Foundation.Rect(0, 0, wm == 0 ? tb.DesiredSize.Width : w, tb.DesiredSize.Height));
                 tb.UpdateLayout();
                 var lines = Dump.ExtractTextLines(tb, 1.0);
                 var ranges = new List<string>();
