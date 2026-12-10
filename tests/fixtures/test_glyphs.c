@@ -538,6 +538,44 @@ static void run_unit_tests(const im_font *real_font) {
         im_glyph_cache_get_stats(&cache, &st);
         check(st.bypasses == 3u, "scale, rotate, and skew bypassed cache (3 bypasses)");
 
+        /* Rendered snap boundary oracle: carry across phase 3 -> next integer pixel (16.50 + 0.375 = 16.875 -> 17.00),
+           negative tie (-0.125 -> 0.00, -0.50 -> 0), and negative quarter-pixel (-0.25 -> cell -1 phase 3). */
+        {
+            struct { im_fixed lx, ly; int64_t tdx, tdy; im_fixed rx, ry; const char *label; } bcases[3] = {
+                { 16 * IM_ONE + IM_ONE / 2, 40 * IM_ONE + IM_ONE / 2, (3 * IM_TR_ONE) / 8, 0,
+                  17 * IM_ONE, 41 * IM_ONE, "rendered snap carry 16.875 -> 17.00" },
+                { -(IM_ONE / 8), 32 * IM_ONE - (IM_ONE / 2), 0, 0,
+                  0, 32 * IM_ONE, "rendered snap negative tie -0.125 -> 0.00" },
+                { -(IM_ONE / 4), 32 * IM_ONE - (IM_ONE / 2) - 1, 0, 0,
+                  -(IM_ONE / 4), 31 * IM_ONE, "rendered snap negative phase3 -0.25 -> (-1,p3) & -0.50001 -> 31" },
+            };
+            for (int bi = 0; bi < 3; ++bi) {
+                im_transform btr = { IM_TR_ONE, 0, 0, IM_TR_ONE, bcases[bi].tdx, bcases[bi].tdy };
+                fill_u32(fb_c, 96 * 96, 0x00101418u);
+                fill_u32(fb_u, 96 * 96, 0x00101418u);
+                fill_u32(fb_indep, 96 * 96, 0x00101418u);
+                sc.transform = &btr;
+                su.transform = &btr;
+                check(im_font_draw_glyph(&sc, s_alloc, real_font, g_cap_g, bcases[bi].lx, bcases[bi].ly, 20 * IM_ONE, 0xFFFFFFFFu), "bcase cached");
+                check(im_font_draw_glyph(&su, s_alloc, real_font, g_cap_g, bcases[bi].lx, bcases[bi].ly, 20 * IM_ONE, 0xFFFFFFFFu), "bcase uncached");
+                im_path rp;
+                check(im_path_init(&rp, s_alloc, IM_FILL_NON_ZERO) && im_font_glyph_outline(real_font, g_cap_g, 20 * IM_ONE, &rp), "bcase outline");
+                for (uint32_t k = 0; k < rp.count; ++k) {
+                    im_path_seg *sg = &rp.segs[k];
+                    if (sg->cmd == IM_PATH_MOVE || sg->cmd == IM_PATH_LINE) { sg->x1 += bcases[bi].rx; sg->y1 += bcases[bi].ry; }
+                    else if (sg->cmd == IM_PATH_QUAD) { sg->x1 += bcases[bi].rx; sg->y1 += bcases[bi].ry; sg->x2 += bcases[bi].rx; sg->y2 += bcases[bi].ry; }
+                    else if (sg->cmd == IM_PATH_CUBIC) { sg->x1 += bcases[bi].rx; sg->y1 += bcases[bi].ry; sg->x2 += bcases[bi].rx; sg->y2 += bcases[bi].ry; sg->x3 += bcases[bi].rx; sg->y3 += bcases[bi].ry; }
+                }
+                sindep.transform = NULL;
+                im_path_data rv = im_path_view(&rp);
+                check(im_path_fill_argb(&sindep, s_alloc, &rv, 0xFFFFFFFFu), "bcase indep fill");
+                im_path_destroy(&rp);
+                check(buf_eq(fb_c, fb_indep, 96 * 96) && buf_eq(fb_u, fb_indep, 96 * 96), bcases[bi].label);
+            }
+            sc.transform = NULL;
+            su.transform = NULL;
+        }
+
         /* Wide-surface test (> 32767 px): x=32760 + tr.dx=16 -> device X=32776 across cached, zero-cap, and uncached! */
         {
             const int WW = 32820, WH = 32;
@@ -578,16 +616,29 @@ static void run_unit_tests(const im_font *real_font) {
             if (w_unc) im_free(w_unc);
         }
 
-        /* 5. Axis-value key tests: A -> B -> A (miss, miss, hit) with in-place mutation + unsorted equivalence + duplicate refusal. */
+        /* 5. Axis-value key tests: A -> B -> A (miss, miss, hit) with in-place mutation + unsorted equivalence
+           + byte-for-byte pixel comparison against uncached reference on all three draws + duplicate refusal. */
         im_glyph_cache_clear(&cache);
         im_glyph_cache_reset_stats(&cache);
+        fill_u32(fb_u, 96 * 96, 0x00112233u);
+        check(im_font_draw_glyph(&su, s_alloc, real_font, g_cap_g, 16 * IM_ONE, 48 * IM_ONE, 20 * IM_ONE, 0xFFFFFFFFu), "axis uncached ref");
+
         im_glyph_axis ax_mut[2] = { { 0x77676874u /* wght */, 400 * IM_ONE }, { 0x6F70737Au /* opsz */, 14 * IM_ONE } };
+        fill_u32(fb_c, 96 * 96, 0x00112233u);
         check(im_glyph_cache_draw_axes(&cache, &sc, s_alloc, real_font, ax_mut, 2u, g_cap_g, 16 * IM_ONE, 48 * IM_ONE, 20 * IM_ONE, 0xFFFFFFFFu), "axis A miss");
+        check(buf_eq(fb_c, fb_u, 96 * 96), "axis A draw pixels match uncached reference");
+
         ax_mut[0].value = 700 * IM_ONE; /* mutate caller memory in place -> B */
+        fill_u32(fb_c, 96 * 96, 0x00112233u);
         check(im_glyph_cache_draw_axes(&cache, &sc, s_alloc, real_font, ax_mut, 2u, g_cap_g, 16 * IM_ONE, 48 * IM_ONE, 20 * IM_ONE, 0xFFFFFFFFu), "axis B miss");
-        /* Repeat A from a different stack array in REVERSE tag order -> must HIT! */
+        check(buf_eq(fb_c, fb_u, 96 * 96), "axis B draw pixels match uncached reference");
+
+        /* Repeat A from a different stack array in REVERSE tag order -> must HIT and match pixels! */
         im_glyph_axis ax_other[2] = { { 0x6F70737Au /* opsz */, 14 * IM_ONE }, { 0x77676874u /* wght */, 400 * IM_ONE } };
+        fill_u32(fb_c, 96 * 96, 0x00112233u);
         check(im_glyph_cache_draw_axes(&cache, &sc, s_alloc, real_font, ax_other, 2u, g_cap_g, 16 * IM_ONE, 48 * IM_ONE, 20 * IM_ONE, 0xFFFFFFFFu), "axis A hit from other address/order");
+        check(buf_eq(fb_c, fb_u, 96 * 96), "axis A repeat hit pixels match uncached reference");
+
         im_glyph_cache_get_stats(&cache, &st);
         check(st.misses == 2u && st.hits == 1u && st.rasterizations == 2u, "axis A/B/A produced miss, miss, hit");
 
@@ -651,20 +702,24 @@ static void run_unit_tests(const im_font *real_font) {
         check(st.misses == 1u, "LRU evicted p1");
         (void)gB; (void)gC; (void)gD;
 
-        /* Oversized glyph (256 px tall) under a small clip: refuse any single scratch allocation > 32 KB
-           to prove pre-allocation admission never allocates the oversized full mask on scratch OR cache! */
+        /* Oversized glyph (256 px tall) under a small clip: refuse any single allocation > 32 KB on BOTH
+           scratch and cache allocators AND assert zero cache allocation calls occurred! */
         im_glyph_cache_reset_stats(&lru);
         size_t live_before = c_ctx.live;
+        uint64_t cache_calls_before = c_ctx.alloc_calls;
         fill_u32(fb_c, 64 * 64, 0x00101010u);
         fill_u32(fb_u, 64 * 64, 0x00101010u);
         im_surface su = { fb_u, 64, 64, 64, { .theme = IM_DARK }, IM_ONE, NULL, NULL, NULL };
         s_ctx.fail_above_bytes = 32u * 1024u;
-        check(im_font_draw_glyph(&sl, s_alloc, real_font, gA, 0, 60 * IM_ONE, 256 * IM_ONE, 0xFFFFFFFFu), "oversized glyph bypasses without oversized scratch mask");
+        c_ctx.fail_above_bytes = 32u * 1024u;
+        check(im_font_draw_glyph(&sl, s_alloc, real_font, gA, 0, 60 * IM_ONE, 256 * IM_ONE, 0xFFFFFFFFu), "oversized glyph bypasses without oversized scratch or cache mask");
         s_ctx.fail_above_bytes = 0u;
+        c_ctx.fail_above_bytes = 0u;
         check(im_font_draw_glyph(&su, s_alloc, real_font, gA, 0, 60 * IM_ONE, 256 * IM_ONE, 0xFFFFFFFFu), "oversized uncached");
         im_glyph_cache_get_stats(&lru, &st);
-        check(st.bypasses == 1u && c_ctx.live == live_before && buf_eq(fb_c, fb_u, 64 * 64),
-              "oversized glyph bypassed without cache or scratch mask allocation and matched uncached");
+        check(st.bypasses == 1u && c_ctx.live == live_before && c_ctx.alloc_calls == cache_calls_before &&
+              buf_eq(fb_c, fb_u, 64 * 64),
+              "oversized glyph bypassed with 0 cache allocations, no oversized scratch mask, and matched uncached");
 
         /* OOM on cache->alloc followed by retry: fails cleanly without leak, then succeeds on retry. */
         uint16_t gE = im_font_glyph_index(real_font, (uint32_t)'E');

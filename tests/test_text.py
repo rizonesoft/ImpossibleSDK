@@ -465,18 +465,59 @@ class GlyphCacheTest(unittest.TestCase):
             f"scroll miss ratio {misses}/{total} >= {max_miss_ratio}",
         )
 
-        # Planted tiny-budget fault (2 KB cache): proves scroll miss-ratio check fails when cache thrashes!
-        fres = subprocess.run(
-            [str(exe), _win_path(selawk), "--scroll", _win_path(scroll_txt), "2048"],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+        # Planted production key-reuse fault at the FULL 4 MB budget: compile a temp copy of ui/glyphs.c
+        # whose keys_equal returns false and verify the 4 MB scroll workload fails the < 1% miss budget!
+        from tools import bootstrap as bs
+
+        cc = bs.home(next(p for p in bs.components() if p["name"] == "llvm-mingw")) / "bin" / (
+            "x86_64-w64-mingw32-clang.exe" if os.name == "nt" else "x86_64-w64-mingw32-clang"
         )
-        self.assertEqual(fres.returncode, 0, fres.stdout + fres.stderr)
-        fline = next((ln for ln in fres.stdout.splitlines() if ln.startswith("SCROLL ")), "")
-        fkv = dict(tok.split("=", 1) for tok in fline.split()[1:])
-        self.assertFalse(
-            self._eval_miss_budget(int(fkv["misses"]), int(fkv["total"]), max_miss_ratio),
-            f"planted 2 KB cache should fail miss budget, got {fkv}",
-        )
+        with tempfile.TemporaryDirectory(prefix="glyphs-planted-") as td:
+            td_p = Path(td)
+            src = (ROOT / "ui" / "glyphs.c").read_text(encoding="utf-8")
+            marker = "    for (uint32_t i = 0; i < axis_count; ++i) {\n        if (e->axes[i].tag != axes[i].tag || e->axes[i].value != axes[i].value) return false;\n    }\n    return true;"
+            self.assertIn(marker, src)
+            mutated = src.replace(marker, marker[:-len("return true;")] + "return false;", 1)
+            mut_c = td_p / "glyphs_bad.c"
+            mut_c.write_text(mutated, encoding="utf-8")
+            mut_obj = td_p / "glyphs_bad.o"
+            mut_exe = td_p / "test-glyphs-bad.exe"
+            inc_flags = [
+                f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}",
+                f"-I{ROOT / 'parts' / 'unicode'}",
+            ]
+            c_res = subprocess.run(
+                [str(cc), "-O2", "-std=gnu23", "-ffreestanding", "-fno-stack-protector",
+                 "-mno-mmx", "-mno-sse", "-mno-sse2", "-mno-80387", *inc_flags,
+                 "-c", str(mut_c), "-o", str(mut_obj)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertEqual(c_res.returncode, 0, c_res.stdout + c_res.stderr)
+            l_res = subprocess.run(
+                [str(cc), "-O2", "-std=gnu23", "-nostdlib",
+                 "-Wl,--entry=impossible_start", "-Wl,--subsystem,console",
+                 *inc_flags, str(ROOT / "tests" / "fixtures" / "test_glyphs.c"),
+                 str(mut_obj),
+                 str(BUILD / "libImpossibleUI.a"),
+                 str(BUILD / "libImpossibleSDK.a"),
+                 str(BUILD / "libImpossibleParts.a"),
+                 str(BUILD / "generated" / "libim_win.a"),
+                 "-lkernel32",
+                 "-o", str(mut_exe)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertEqual(l_res.returncode, 0, l_res.stdout + l_res.stderr)
+            fres = subprocess.run(
+                [str(mut_exe), _win_path(selawk), "--scroll", _win_path(scroll_txt), str(cache_bytes)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+            )
+            self.assertEqual(fres.returncode, 0, fres.stdout + fres.stderr)
+            fline = next((ln for ln in fres.stdout.splitlines() if ln.startswith("SCROLL ")), "")
+            fkv = dict(tok.split("=", 1) for tok in fline.split()[1:])
+            self.assertFalse(
+                self._eval_miss_budget(int(fkv["misses"]), int(fkv["total"]), max_miss_ratio),
+                f"planted key-reuse fault at full 4 MB cache must fail miss budget, got {fkv}",
+            )
 
 
 if __name__ == "__main__":
