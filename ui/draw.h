@@ -79,6 +79,35 @@ im_rect im_inset(im_rect shape, im_fixed by);
 /* A corner radius moved out (or in, when negative) by a distance; square corners stay square. */
 im_radii im_grow(im_radii radii, im_fixed by);
 
+/* Optional host-supplied SIMD row kernels (must be bit-exact with scalar ui/draw.c). */
+typedef struct im_draw_simd_ops {
+    void (*fill_span_opaque)(uint32_t *dst, int count, uint32_t rgb24);
+    void (*blend_span_const)(uint32_t *dst, int count, uint32_t color, uint32_t alpha);
+} im_draw_simd_ops;
+
+/* Dispatch counters recording how many spans executed each fast path vs plain pixels. */
+typedef struct im_draw_stats {
+    uint64_t opaque_spans;
+    uint64_t const_spans;
+    uint64_t simd_spans;
+    uint64_t plain_pixels;
+} im_draw_stats;
+
+/* Install optional host SIMD row kernels (pass NULL to revert to portable scalar kernels). */
+void im_draw_set_simd_ops(const im_draw_simd_ops *ops);
+
+/* Return the currently installed SIMD ops table (or NULL when scalar portable mode is active). */
+const im_draw_simd_ops *im_draw_get_simd_ops(void);
+
+/* Enable or disable plain per-pixel reference mode (bypassing row fast paths and SIMD for parity tests). */
+void im_draw_set_force_plain(bool force_plain);
+
+/* Reset row-dispatch counters to zero. */
+void im_draw_reset_stats(void);
+
+/* Read current row-dispatch counters into out. */
+void im_draw_get_stats(im_draw_stats *out);
+
 #ifdef __cplusplus
 }
 #endif

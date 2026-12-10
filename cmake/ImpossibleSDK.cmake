@@ -318,6 +318,17 @@ if(NOT TARGET ImpossibleUI)
         TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
 endif()
 
+if(NOT TARGET ImpossibleUISimd)
+    add_library(ImpossibleUISimd STATIC EXCLUDE_FROM_ALL "${IMPOSSIBLE_SDK_DIR}/ui/simd/draw_sse2.c")
+    target_include_directories(ImpossibleUISimd PUBLIC "${IMPOSSIBLE_SDK_DIR}/include" "${IMPOSSIBLE_SDK_DIR}/ui")
+    target_link_libraries(ImpossibleUISimd PUBLIC ImpossibleUI)
+    _impossible_compile(ImpossibleUISimd)
+    target_compile_options(ImpossibleUISimd PRIVATE -msse2)
+    set_target_properties(ImpossibleUISimd PROPERTIES
+        INTERFACE_IMPOSSIBLE_PARTS "ui"
+        TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
+endif()
+
 if(NOT TARGET ImpossibleGpu)
     add_library(ImpossibleGpu STATIC EXCLUDE_FROM_ALL
         "${IMPOSSIBLE_SDK_DIR}/parts/gpu/gpu.c"

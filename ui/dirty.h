@@ -56,6 +56,13 @@ bool im_dirty_covers(const im_dirty_list *list, im_irect rect);
 /* Push a device-pixel dirty rectangle as a clip on ctx; returns false without altering outer clips on failure. */
 bool im_dirty_push_clip(im_layer_ctx *ctx, im_irect rect);
 
+/* Move unchanged pixels inside area by (dx, dy) in-place when no pending dirty rect intersects the copy source.
+   Appends only newly exposed strip(s) to dirty and writes the clipped presentation region to out_present_rect.
+   Returns true when pixels were shifted, or false when falling back to repainting the full clipped area. */
+bool im_dirty_scroll_pixels(uint32_t *pixels, int32_t width, int32_t height, int32_t stride,
+                            im_irect area, int32_t dx, int32_t dy,
+                            im_dirty_list *dirty, im_irect *out_present_rect);
+
 #ifdef __cplusplus
 }
 #endif

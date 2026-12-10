@@ -1342,6 +1342,11 @@ def _sdk_parts_from_staged(staged_to_scan, sdk_dir):
             raise LinkCheckError(f"{parts_path}: part {pname!r} 'sources' must be a list of strings")
         for src in sources:
             src_to_part[src.replace("\\", "/")] = pname
+        optional = entry.get("optional", [])
+        if not isinstance(optional, list) or not all(isinstance(s, str) for s in optional):
+            raise LinkCheckError(f"{parts_path}: part {pname!r} 'optional' must be a list of strings")
+        for src in optional:
+            src_to_part[src.replace("\\", "/")] = pname
     found = set()
     for _, _, rec in staged_to_scan:
         origins_rels = []

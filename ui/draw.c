@@ -176,6 +176,95 @@ static int64_t overlap(int x, int64_t left, int64_t right) {
     return to > from ? to - from : 0;
 }
 
+static const im_draw_simd_ops *g_simd_ops = NULL;
+static bool g_force_plain = false;
+static im_draw_stats g_draw_stats = {0, 0, 0, 0};
+
+void im_draw_set_simd_ops(const im_draw_simd_ops *ops) {
+    g_simd_ops = ops;
+}
+
+const im_draw_simd_ops *im_draw_get_simd_ops(void) {
+    return g_simd_ops;
+}
+
+void im_draw_set_force_plain(bool force_plain) {
+    g_force_plain = force_plain;
+}
+
+void im_draw_reset_stats(void) {
+    g_draw_stats.opaque_spans = 0u;
+    g_draw_stats.const_spans = 0u;
+    g_draw_stats.simd_spans = 0u;
+    g_draw_stats.plain_pixels = 0u;
+}
+
+void im_draw_get_stats(im_draw_stats *out) {
+    if (!out) return;
+    *out = g_draw_stats;
+}
+
+static void scalar_fill_span_opaque(uint32_t *dst, int count, uint32_t rgb24) {
+    uint32_t px = rgb24 & 0x00FFFFFFu;
+    for (int i = 0; i < count; i++) dst[i] = px;
+}
+
+static void scalar_blend_span_const(uint32_t *dst, int count, uint32_t color, uint32_t alpha) {
+    uint32_t inv_a = 255u - alpha;
+    uint32_t pb = (((color & 255u) * alpha + 127u) / 255u);
+    uint32_t pg = ((((color >> 8) & 255u) * alpha + 127u) / 255u);
+    uint32_t pr = ((((color >> 16) & 255u) * alpha + 127u) / 255u);
+    for (int i = 0; i < count; i++) {
+        uint32_t below = dst[i];
+        uint32_t ob = pb + ((below & 255u) * inv_a + 127u) / 255u;
+        uint32_t og = pg + (((below >> 8) & 255u) * inv_a + 127u) / 255u;
+        uint32_t or_ = pr + (((below >> 16) & 255u) * inv_a + 127u) / 255u;
+        dst[i] = ob | (og << 8) | (or_ << 16);
+    }
+}
+
+static void dispatch_const_span(uint32_t *line, int x0, int x1, uint32_t color, uint32_t coverage) {
+    int count = x1 - x0;
+    if (count <= 0) return;
+    uint32_t alpha = (uint32_t)(((uint64_t)(color >> 24) * coverage + IM_ONE / 2) >> 16);
+    if (alpha == 255u) {
+        g_draw_stats.opaque_spans++;
+        if (g_simd_ops && g_simd_ops->fill_span_opaque) {
+            g_draw_stats.simd_spans++;
+            g_simd_ops->fill_span_opaque(line + x0, count, color);
+        } else {
+            scalar_fill_span_opaque(line + x0, count, color);
+        }
+    } else if (alpha == 0u) {
+        g_draw_stats.const_spans++;
+        for (int i = x0; i < x1; i++) line[i] &= 0x00FFFFFFu;
+    } else {
+        g_draw_stats.const_spans++;
+        if (g_simd_ops && g_simd_ops->blend_span_const) {
+            g_draw_stats.simd_spans++;
+            g_simd_ops->blend_span_const(line + x0, count, color, alpha);
+        } else {
+            scalar_blend_span_const(line + x0, count, color, alpha);
+        }
+    }
+}
+
+static uint32_t blend(uint32_t below, uint32_t color, uint32_t coverage);
+
+static void shade_plain_span(uint32_t *line, int x0, int x1, uint32_t color,
+                             const int64_t left[ROWS], const int64_t right[ROWS],
+                             const int64_t hole_left[ROWS], const int64_t hole_right[ROWS]) {
+    for (int x = x0; x < x1; x++) {
+        int64_t covered = 0;
+        for (int row = 0; row < ROWS; row++)
+            covered += overlap(x, left[row], right[row]) - overlap(x, larger64(left[row], hole_left[row]), smaller64(right[row], hole_right[row]));
+        if (covered > 0) {
+            line[x] = blend(line[x], color, (uint32_t)(covered / ROWS));
+            g_draw_stats.plain_pixels++;
+        }
+    }
+}
+
 /* Source over, with the colour multiplied by its alpha and rounded to 8 bits
    first, which is how WinUI's surfaces are composed. */
 static uint32_t blend(uint32_t below, uint32_t color, uint32_t coverage) {
@@ -297,11 +386,50 @@ static void shade_color(im_surface *surface, im_rect outer, im_radii outer_radii
             }
         } else {
             uint32_t *line = surface->pixels + (size_t)y * (size_t)surface->stride;
-            for (int x = from; x < to; x++) {
-                int64_t covered = 0;
-                for (int row = 0; row < ROWS; row++)
-                    covered += overlap(x, left[row], right[row]) - overlap(x, larger64(left[row], hole_left[row]), smaller64(right[row], hole_right[row]));
-                if (covered > 0) line[x] = blend(line[x], color, (uint32_t)(covered / ROWS));
+            if (g_force_plain) {
+                shade_plain_span(line, from, to, color, left, right, hole_left, hole_right);
+                continue;
+            }
+            /* Find horizontal span(s) where every active subscanline covers the full pixel width
+               and is strictly outside any hole, enabling constant-coverage (full or partial) fast rows. */
+            int active_rows = 0;
+            int64_t max_l = INT64_MIN, min_r = INT64_MAX;
+            bool any_hole = false;
+            int64_t min_hl = INT64_MAX, max_hr = INT64_MIN;
+            for (int row = 0; row < ROWS; row++) {
+                if (left[row] < right[row]) {
+                    active_rows++;
+                    if (left[row] > max_l) max_l = left[row];
+                    if (right[row] < min_r) min_r = right[row];
+                }
+                if (hole && hole_left[row] < hole_right[row]) {
+                    any_hole = true;
+                    if (hole_left[row] < min_hl) min_hl = hole_left[row];
+                    if (hole_right[row] > max_hr) max_hr = hole_right[row];
+                }
+            }
+            if (active_rows == 0) continue;
+            uint32_t row_cov = (uint32_t)(((uint64_t)active_rows * (uint64_t)IM_ONE) / ROWS);
+            int inner_l = (int)((max_l + IM_ONE - 1) >> 16);
+            int inner_r = (int)(min_r >> 16);
+            if (inner_l < from) inner_l = from;
+            if (inner_r > to) inner_r = to;
+            if (inner_l >= inner_r) {
+                shade_plain_span(line, from, to, color, left, right, hole_left, hole_right);
+            } else if (!any_hole) {
+                shade_plain_span(line, from, inner_l, color, left, right, hole_left, hole_right);
+                dispatch_const_span(line, inner_l, inner_r, color, row_cov);
+                shade_plain_span(line, inner_r, to, color, left, right, hole_left, hole_right);
+            } else {
+                int h_l = (int)(min_hl >> 16);
+                int h_r = (int)((max_hr + IM_ONE - 1) >> 16);
+                if (h_l < inner_l) h_l = inner_l;
+                if (h_r > inner_r) h_r = inner_r;
+                shade_plain_span(line, from, inner_l, color, left, right, hole_left, hole_right);
+                if (h_l > inner_l) dispatch_const_span(line, inner_l, h_l, color, row_cov);
+                if (h_r > h_l) shade_plain_span(line, h_l, h_r, color, left, right, hole_left, hole_right);
+                if (inner_r > h_r) dispatch_const_span(line, h_r, inner_r, color, row_cov);
+                shade_plain_span(line, inner_r, to, color, left, right, hole_left, hole_right);
             }
         }
     }

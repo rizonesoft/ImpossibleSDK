@@ -4848,6 +4848,39 @@ class Drawing(unittest.TestCase):
         ):
             self.assertIn(needle, ent_body, f"EntranceNavigationTransitionInfo missing {needle!r}")
 
+    def test_drawing_speed_budgets_parity_and_scroll(self):
+        exe = BUILD / "test" / "bench.exe"
+        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
+        p = subprocess.run([str(exe), "--verify-parity"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn("PARITY: OK", p.stdout)
+        sc = subprocess.run([str(exe), "--verify-scroll"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(sc.returncode, 0, sc.stdout + sc.stderr)
+        self.assertIn("SCROLL: OK", sc.stdout)
+
+        # Verify tools/bench.py --check passes against tests/budgets.json.
+        b_ok = subprocess.run(
+            [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(exe), "--check"],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(b_ok.returncode, 0, b_ok.stdout + b_ok.stderr)
+        for scene in ("fill", "rounded", "shadow", "layers", "buttons_100"):
+            self.assertIn(scene, b_ok.stdout)
+
+        # Verify a planted slow path inside a measured scene fails against unchanged tests/budgets.json.
+        b_slow = subprocess.run(
+            [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(exe), "--check", "--plant-slow", "fill"],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        )
+        self.assertNotEqual(b_slow.returncode, 0, "planted slow fill unexpectedly passed budget check")
+        self.assertIn("FAIL: fill:", b_slow.stderr)
+
+        # Verify parts.json names ui/simd/draw_sse2.c as optional (not in portable sources).
+        parts_doc = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
+        ui_part = next(p for p in parts_doc["parts"] if p["name"] == "ui")
+        self.assertIn("ui/simd/draw_sse2.c", ui_part.get("optional", []))
+        self.assertNotIn("ui/simd/draw_sse2.c", ui_part.get("sources", []))
+
     def test_shadows_and_materials_cache_and_fallbacks(self):
         exe = BUILD / "test" / "test-shadow-material.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")

@@ -353,3 +353,82 @@ bool im_dirty_push_clip(im_layer_ctx *ctx, im_irect rect) {
     if (!ctx || rect_empty(rect)) return false;
     return im_layer_push_clip_irect(ctx, rect.left, rect.top, rect.right, rect.bottom);
 }
+
+bool im_dirty_scroll_pixels(uint32_t *pixels, int32_t width, int32_t height, int32_t stride,
+                            im_irect area, int32_t dx, int32_t dy,
+                            im_dirty_list *dirty, im_irect *out_present_rect) {
+    if (out_present_rect) *out_present_rect = (im_irect){0, 0, 0, 0};
+    if (!pixels || !dirty || width <= 0 || height <= 0 || stride < width) return false;
+    im_irect clip = clip_to_viewport(dirty, area);
+    if (clip.right > width) clip.right = width;
+    if (clip.bottom > height) clip.bottom = height;
+    if (rect_empty(clip)) return false;
+    if (out_present_rect) *out_present_rect = clip;
+    if (dx == 0 && dy == 0) return true;
+
+    int32_t w = clip.right - clip.left;
+    int32_t h = clip.bottom - clip.top;
+    int64_t adx = dx < 0 ? -(int64_t)dx : (int64_t)dx;
+    int64_t ady = dy < 0 ? -(int64_t)dy : (int64_t)dy;
+    if (adx >= (int64_t)w || ady >= (int64_t)h) {
+        im_dirty_add(dirty, clip);
+        return false;
+    }
+
+    int32_t copy_w = w - (int32_t)adx;
+    int32_t copy_h = h - (int32_t)ady;
+    int32_t src_x = dx >= 0 ? clip.left : (clip.left - dx);
+    int32_t src_y = dy >= 0 ? clip.top  : (clip.top  - dy);
+    int32_t dst_x = dx >= 0 ? (clip.left + dx) : clip.left;
+    int32_t dst_y = dy >= 0 ? (clip.top  + dy) : clip.top;
+
+    /* If any pending dirty rectangle intersects the copy source, copied pixels would be stale:
+       fall back to repainting the clipped scroll area while preserving unrelated damage. */
+    im_irect src_rect = { src_x, src_y, src_x + copy_w, src_y + copy_h };
+    for (uint32_t i = 0; i < dirty->count; i++) {
+        if (rect_intersection_area(dirty->rects[i], src_rect) > 0) {
+            im_dirty_add(dirty, clip);
+            return false;
+        }
+    }
+
+    /* Overlap-safe in-place pixel copy respecting padded stride. */
+    if (dy > 0) {
+        for (int32_t row = copy_h - 1; row >= 0; row--) {
+            uint32_t *drow = pixels + (size_t)(dst_y + row) * (size_t)stride + (size_t)dst_x;
+            const uint32_t *srow = pixels + (size_t)(src_y + row) * (size_t)stride + (size_t)src_x;
+            if (dx > 0) {
+                for (int32_t col = copy_w - 1; col >= 0; col--) drow[col] = srow[col];
+            } else {
+                for (int32_t col = 0; col < copy_w; col++) drow[col] = srow[col];
+            }
+        }
+    } else {
+        for (int32_t row = 0; row < copy_h; row++) {
+            uint32_t *drow = pixels + (size_t)(dst_y + row) * (size_t)stride + (size_t)dst_x;
+            const uint32_t *srow = pixels + (size_t)(src_y + row) * (size_t)stride + (size_t)src_x;
+            if (dx > 0) {
+                for (int32_t col = copy_w - 1; col >= 0; col--) drow[col] = srow[col];
+            } else {
+                for (int32_t col = 0; col < copy_w; col++) drow[col] = srow[col];
+            }
+        }
+    }
+
+    /* Emit ONLY the newly exposed strip(s) into dirty. */
+    if (dy > 0) {
+        im_dirty_add(dirty, (im_irect){ clip.left, clip.top, clip.right, clip.top + dy });
+    } else if (dy < 0) {
+        im_dirty_add(dirty, (im_irect){ clip.left, clip.bottom + dy, clip.right, clip.bottom });
+    }
+    if (dx > 0) {
+        int32_t sy0 = dy > 0 ? clip.top + dy : clip.top;
+        int32_t sy1 = dy < 0 ? clip.bottom + dy : clip.bottom;
+        im_dirty_add(dirty, (im_irect){ clip.left, sy0, clip.left + dx, sy1 });
+    } else if (dx < 0) {
+        int32_t sy0 = dy > 0 ? clip.top + dy : clip.top;
+        int32_t sy1 = dy < 0 ? clip.bottom + dy : clip.bottom;
+        im_dirty_add(dirty, (im_irect){ clip.right + dx, sy0, clip.right, sy1 });
+    }
+    return true;
+}

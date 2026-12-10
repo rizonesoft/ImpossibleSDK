@@ -23,6 +23,8 @@ impossible_add_test_program(test-text CONSOLE TIER 0 SOURCES tests/fixtures/test
 impossible_add_test_program(test-input-focus CONSOLE TIER 0 SOURCES tests/fixtures/test_input_focus.c)
 impossible_add_test_program(test-window-input CONSOLE TIER 1 SOURCES tests/fixtures/test_window_input.c)
 impossible_add_test_program(test-backdrop CONSOLE TIER 5 SOURCES tests/fixtures/test_backdrop.c)
+impossible_add_test_program(bench CONSOLE TIER 0 SOURCES tests/fixtures/bench.c)
+target_link_libraries(bench PRIVATE ImpossibleUISimd)
 impossible_add_program(anim-dump CONSOLE TIER 0 SOURCES tests/fixtures/anim_dump.c)
 impossible_add_program(layout-dump CONSOLE TIER 0 SOURCES tests/fixtures/layout_dump.c)
 impossible_add_program(image-tests CONSOLE TIER 0 SOURCES tests/fixtures/image_tests.c)

@@ -45,6 +45,9 @@
         "ui/transform.c",
         "ui/transition.c",
         "ui/tree.c"
+      ],
+      "optional": [
+        "ui/simd/draw_sse2.c"
       ]
     },
     {

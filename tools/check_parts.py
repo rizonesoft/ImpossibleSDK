@@ -549,6 +549,22 @@ def load_manifest(manifest_path):
             seen_src.add(sp)
             src_paths.append(sp)
 
+        optional_raw = entry.get("optional", [])
+        if not isinstance(optional_raw, list) or not all(isinstance(s, str) for s in optional_raw):
+            raise PartsError(f"{manifest_path}: part {name!r} 'optional' must be a list of relative file paths")
+        optional_paths = []
+        for s in optional_raw:
+            validate_rel_posix(s, "optional", manifest_path, name)
+            sp = (root / s).resolve()
+            if not is_within(sp, folder):
+                raise PartsError(f"{manifest_path}: optional source {s!r} is outside part {name!r} folder {folder_rel!r}")
+            if not sp.is_file():
+                raise PartsError(f"{manifest_path}: optional source {s!r} in part {name!r} does not exist")
+            if sp in seen_src:
+                raise PartsError(f"{manifest_path}: duplicate optional source {s!r} in part {name!r}")
+            seen_src.add(sp)
+            optional_paths.append(sp)
+
         actual_src = {p.resolve() for p in folder.rglob("*") if p.is_file() and p.suffix in (".c", ".cpp")}
         unlisted = sorted(p.relative_to(root).as_posix() for p in (actual_src - seen_src))
         if unlisted:
@@ -614,6 +630,8 @@ def load_manifest(manifest_path):
             "licences": list(licences),
             "sources_rel": list(sources),
             "sources": src_paths,
+            "optional_rel": list(optional_raw),
+            "optional": optional_paths,
         }
 
     # Check declared dependencies exist (allowing virtual 'base') and are acyclic.
@@ -794,6 +812,8 @@ def check_parts(manifest_path):
                     if not info.get("portable", True):
                         if re.match(WINDOWS_SDK_HEADER_RE, inc, re.I):
                             raise PartsError(f"{rel}:{lineno}: Windows header <{inc}> is forbidden in part {name!r}")
+                        continue
+                    if fp in set(info.get("optional", [])) and inc in ("emmintrin.h", "xmmintrin.h", "immintrin.h"):
                         continue
                     raise PartsError(
                         f"{rel}:{lineno}: part {name!r} includes non-freestanding header <{inc}>"

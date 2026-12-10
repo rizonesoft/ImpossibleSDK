@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Run Impossible UI drawing benchmarks, report cycles per pixel, and enforce tests/budgets.json."""
+import argparse
+import json
+import math
+import statistics
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+EXPECTED_SCENES = ("fill", "rounded", "shadow", "layers", "buttons_100")
+
+
+def find_bench_exe(explicit: str | None) -> Path:
+    if explicit:
+        p = Path(explicit)
+        if p.is_file():
+            return p
+        raise SystemExit(f"bench executable not found: {p}")
+    for rel in ("build/linux/test/bench.exe", "build/windows/test/bench.exe", "build/test/bench.exe"):
+        p = ROOT / rel
+        if p.is_file():
+            return p
+    raise SystemExit("bench.exe not found; build target 'bench' first")
+
+
+def run_bench(exe: Path, extra_args: list[str]) -> dict[str, list[float]]:
+    res = subprocess.run([str(exe), *extra_args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if res.returncode != 0:
+        raise SystemExit(f"bench failed (rc={res.returncode}):\n{res.stdout}\n{res.stderr}")
+    samples: dict[str, list[float]] = {s: [] for s in EXPECTED_SCENES}
+    for line in res.stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 6 and parts[0] == "SCENE":
+            name = parts[1]
+            if name not in samples:
+                continue
+            cycles = int(parts[3])
+            pixels = int(parts[4])
+            if pixels <= 0 or cycles <= 0:
+                raise SystemExit(f"invalid bench measurement: {line}")
+            cpp = cycles / pixels
+            if not math.isfinite(cpp) or cpp <= 0.0:
+                raise SystemExit(f"non-finite bench measurement: {line}")
+            samples[name].append(cpp)
+    for name in EXPECTED_SCENES:
+        if len(samples[name]) < 3:
+            raise SystemExit(f"missing bench readings for scene {name!r} (got {len(samples[name])})")
+    return samples
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--exe", help="Path to bench.exe")
+    ap.add_argument("--budgets", default=str(ROOT / "tests" / "budgets.json"), help="Path to budgets.json")
+    ap.add_argument("--check", action="store_true", help="Fail if any scene exceeds its cycles/pixel budget")
+    ap.add_argument("--check-stability", action="store_true", help="Fail if trimmed spread exceeds 5 percent")
+    ap.add_argument("--no-simd", action="store_true", help="Run scalar fast path without SIMD")
+    ap.add_argument("--plain", action="store_true", help="Run plain per-pixel reference loop")
+    ap.add_argument("--plant-slow", choices=EXPECTED_SCENES, help="Plant extra work inside one measured scene")
+    args = ap.parse_args()
+
+    exe = find_bench_exe(args.exe)
+    extra = []
+    if args.no_simd:
+        extra.append("--no-simd")
+    if args.plain:
+        extra.append("--plain")
+    if args.plant_slow:
+        extra.extend(["--plant-slow", args.plant_slow])
+
+    samples = run_bench(exe, extra)
+    budgets = None
+    if args.check:
+        bpath = Path(args.budgets)
+        if not bpath.is_file():
+            raise SystemExit(f"missing budgets file: {bpath}")
+        doc = json.loads(bpath.read_text(encoding="utf-8"))
+        budgets = doc.get("scenes", {})
+        for name in EXPECTED_SCENES:
+            val = budgets.get(name)
+            if not isinstance(val, (int, float)) or not math.isfinite(val) or val <= 0:
+                raise SystemExit(f"invalid or missing budget for scene {name!r} in {bpath}")
+
+    failures = []
+    for name in EXPECTED_SCENES:
+        vals = sorted(samples[name])
+        # Use the fastest 3 trials (OS preemption only adds cycles, never subtracts them).
+        best = vals[:3]
+        med = statistics.median(best)
+        spread_pct = ((max(best) - min(best)) / med) * 100.0 if med > 0 else 100.0
+        line = f"{name:12s}  {med:8.3f} cyc/px  (spread {spread_pct:4.2f}%)"
+        if budgets is not None:
+            lim = float(budgets[name])
+            status = "OK" if med <= lim else "OVER"
+            line += f"  budget {lim:8.3f}  [{status}]"
+            if med > lim:
+                failures.append(f"{name}: {med:.3f} cyc/px > budget {lim:.3f}")
+        if args.check_stability and spread_pct > 5.0:
+            failures.append(f"{name}: unstable spread {spread_pct:.2f}% > 5.00%")
+        print(line)
+
+    if failures:
+        for f in failures:
+            print(f"FAIL: {f}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
