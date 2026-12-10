@@ -819,5 +819,46 @@ class ParagraphLayoutTest(unittest.TestCase):
         self.assertEqual(parsed["t_tab_end_word"]["lines"][0]["g"][3][1], 72 * 65536)
 
 
+class CaretTest(unittest.TestCase):
+    def test_caret_self_test_and_probe_contract(self):
+        """D01 T02 s5: caret rects, hit testing, keyboard nav, selection rects, clipped >32767px draw, and host-rate blink."""
+        if not _can_run_windows_exe():
+            self.skipTest("test-caret.exe requires Windows or WSL interop")
+        exe = BUILD / "test" / "test-caret.exe"
+        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
+        selawk = ROOT / "fonts" / "selawk.ttf"
+        cascadia = ROOT / "fonts" / "CascadiaCode-Regular.ttf"
+
+        res = subprocess.run(
+            [str(exe), "--self-test", _win_path(selawk), _win_path(cascadia)],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("PASS", res.stdout)
+
+        # Exercise --probe across all 4 record kinds (C, H, S, K) and verify exact output shapes.
+        spec_lines = [
+            f"C 0 {16 * 65536} " + "Hello world".encode("utf-8").hex(),
+            f"H 0 {16 * 65536} {65536} " + "Hello".encode("utf-8").hex(),
+            f"S 0 {16 * 65536} 1 7 " + "abc\n\ndef".encode("utf-8").hex(),
+            f"K 0 {16 * 65536} {48 * 65536} " + "a\r\n\r\nb".encode("utf-8").hex() + " R,R,S+R,S+R,L",
+        ]
+        with tempfile.TemporaryDirectory(prefix="caret-probe-") as td:
+            sp = Path(td) / "spec.txt"
+            sp.write_text("\n".join(spec_lines) + "\n", encoding="utf-8")
+            pr = subprocess.run(
+                [str(exe), "--probe", _win_path(sp), _win_path(selawk), _win_path(cascadia)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+            )
+            self.assertEqual(pr.returncode, 0, pr.stdout + pr.stderr)
+        out = pr.stdout.splitlines()
+        self.assertEqual(len(out), 4, pr.stdout)
+        self.assertTrue(out[0].startswith("CARET "))
+        self.assertEqual(len(out[0].split()) - 1, len("Hello world") + 1)
+        self.assertTrue(out[1].startswith("HIT "))
+        self.assertTrue(out[2].startswith("SEL 3 "))
+        self.assertEqual(out[3], "KEY 1:1:0 3:3:1 3:5:2 3:6:2 3:3:1")
+
+
 if __name__ == "__main__":
     unittest.main()

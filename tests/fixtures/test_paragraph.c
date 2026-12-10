@@ -930,6 +930,7 @@ static int run_probe(im_allocator alloc, const im_font *selawk, const im_font *c
                             put_s(":"); put_i64(g->x);
                             put_s(":"); put_i64(g->y);
                             put_s(":"); put_i64(g->run_index);
+                            put_s(":"); put_i64(g->is_ellipsis ? 1 : 0);
                         }
                     }
                     put_s("\n");

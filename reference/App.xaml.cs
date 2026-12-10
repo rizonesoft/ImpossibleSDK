@@ -1966,6 +1966,10 @@ public partial class App : Application
             {
                 entry["paragraph_live_batch"] = await ProbeParagraphBatchAsync(innerFrame, spec);
             }
+            if (string.Equals(spec.CaseGroup, "caret_live_batch", StringComparison.Ordinal))
+            {
+                entry["caret_live_batch"] = await ProbeCaretBatchAsync(window, innerFrame, spec);
+            }
             results.Add(entry);
         }
 
@@ -2489,6 +2493,7 @@ public partial class App : Application
                     double w = double.Parse(sp[2]);
                     double sz = double.Parse(sp[3]);
                     string text = HexToUtf8(sp[4]);
+                    tb.FontFamily = new FontFamily("Consolas");
                     tb.TextAlignment = al == 1 ? TextAlignment.Center : (al == 2 ? TextAlignment.Right : (al == 3 ? TextAlignment.Justify : TextAlignment.Left));
                     tb.TextWrapping = TextWrapping.Wrap;
                     tb.Width = w;
@@ -2505,7 +2510,7 @@ public partial class App : Application
                         for (int ci = lines[0].Utf16Start; ci < end0; ci++)
                         {
                             var cp = arun.ContentStart.GetPositionAtOffset(ci, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
-                            if (cp != null) charXs.Add(Math.Round(cp.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward).Left, 3));
+                            if (cp != null) charXs.Add(Math.Round(cp.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward).Left, 4));
                         }
                     }
                     align.Add(new Dictionary<string, object?>
@@ -2523,6 +2528,7 @@ public partial class App : Application
                     double w = double.Parse(sp[3]);
                     double sz = double.Parse(sp[4]);
                     string text = HexToUtf8(sp[5]);
+                    tb.FontFamily = new FontFamily("Consolas");
                     tb.TextTrimming = tr == 2 ? TextTrimming.WordEllipsis : TextTrimming.CharacterEllipsis;
                     tb.MaxLines = ml;
                     tb.TextWrapping = ml == 1 ? TextWrapping.NoWrap : TextWrapping.Wrap;
@@ -2571,6 +2577,306 @@ public partial class App : Application
             ["mixed"] = mixed,
             ["align"] = align,
             ["trim"] = trim,
+        };
+    }
+
+    private static async Task<Dictionary<string, object?>> ProbeCaretBatchAsync(Window window, Grid innerFrame, CaseSpec spec)
+    {
+        var caretOut = new List<Dictionary<string, object?>>();
+        var hitOut = new List<Dictionary<string, object?>>();
+        var selOut = new List<Dictionary<string, object?>>();
+        var keyOut = new List<Dictionary<string, object?>>();
+        string? paraPath = spec.ParaFile;
+        if (string.IsNullOrWhiteSpace(paraPath) || !File.Exists(paraPath))
+        {
+            return new Dictionary<string, object?>
+            {
+                ["caret"] = caretOut,
+                ["hit"] = hitOut,
+                ["sel"] = selOut,
+                ["key"] = keyOut,
+            };
+        }
+
+        var rtb = new RichTextBlock
+        {
+            FontFamily = new FontFamily("Consolas"),
+            IsTextSelectionEnabled = true,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Padding = new Thickness(0),
+            Margin = new Thickness(0),
+        };
+        innerFrame.Children.Clear();
+        innerFrame.Children.Add(rtb);
+        await Task.Delay(25);
+
+        static int Utf16ToUtf8(string s, int u16)
+        {
+            if (u16 <= 0) return 0;
+            if (u16 >= s.Length) return System.Text.Encoding.UTF8.GetByteCount(s);
+            return System.Text.Encoding.UTF8.GetByteCount(s.AsSpan(0, u16));
+        }
+
+        string[] rawLines = File.ReadAllLines(paraPath);
+        var keyLines = new List<string[]>();
+        foreach (string raw in rawLines)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            string[] sp = raw.Split(' ');
+            string kind = sp[0];
+            if (kind == "CARET")
+            {
+                double w = double.Parse(sp[1]);
+                double sz = double.Parse(sp[2]);
+                string text = HexToUtf8(sp[3]);
+                rtb.Blocks.Clear();
+                rtb.FontSize = sz;
+                rtb.TextWrapping = w > 0 ? TextWrapping.Wrap : TextWrapping.NoWrap;
+                rtb.Width = w > 0 ? w : double.NaN;
+                var para = new Microsoft.UI.Xaml.Documents.Paragraph();
+                var run = new Microsoft.UI.Xaml.Documents.Run { Text = text };
+                para.Inlines.Add(run);
+                rtb.Blocks.Add(para);
+                double mw = w > 0 ? w : double.PositiveInfinity;
+                rtb.Measure(new Windows.Foundation.Size(mw, double.PositiveInfinity));
+                rtb.Arrange(new Windows.Foundation.Rect(0, 0, w > 0 ? w : rtb.DesiredSize.Width, rtb.DesiredSize.Height));
+                rtb.UpdateLayout();
+
+                var xs = new List<double>();
+                var ys = new List<double>();
+                var hs = new List<double>();
+                var bs = new List<int>();
+                var te = System.Globalization.StringInfo.GetTextElementEnumerator(text);
+                var bounds = new List<int>();
+                while (te.MoveNext()) bounds.Add(te.ElementIndex);
+                bounds.Add(text.Length);
+                foreach (int u16 in bounds)
+                {
+                    var dir = (u16 < text.Length)
+                        ? Microsoft.UI.Xaml.Documents.LogicalDirection.Forward
+                        : Microsoft.UI.Xaml.Documents.LogicalDirection.Backward;
+                    var ptr = run.ContentStart.GetPositionAtOffset(u16, dir);
+                    var rc = ptr != null ? ptr.GetCharacterRect(dir) : new Windows.Foundation.Rect(0, 0, 0, 0);
+                    double cx = (u16 < text.Length) ? rc.Left : (rc.Left + rc.Width);
+                    bs.Add(Utf16ToUtf8(text, u16));
+                    xs.Add(Math.Round(cx, 3));
+                    ys.Add(Math.Round(rc.Top, 3));
+                    hs.Add(Math.Round(rc.Height, 3));
+                }
+                caretOut.Add(new Dictionary<string, object?>
+                {
+                    ["bytes"] = bs,
+                    ["xs"] = xs,
+                    ["ys"] = ys,
+                    ["hs"] = hs,
+                });
+            }
+            else if (kind == "HIT")
+            {
+                double w = double.Parse(sp[1]);
+                double sz = double.Parse(sp[2]);
+                int step = int.Parse(sp[3]);
+                string text = HexToUtf8(sp[4]);
+                rtb.Blocks.Clear();
+                rtb.FontSize = sz;
+                rtb.TextWrapping = w > 0 ? TextWrapping.Wrap : TextWrapping.NoWrap;
+                rtb.Width = w > 0 ? w : double.NaN;
+                var para = new Microsoft.UI.Xaml.Documents.Paragraph();
+                var run = new Microsoft.UI.Xaml.Documents.Run { Text = text };
+                para.Inlines.Add(run);
+                rtb.Blocks.Add(para);
+                double mw = w > 0 ? w : double.PositiveInfinity;
+                rtb.Measure(new Windows.Foundation.Size(mw, double.PositiveInfinity));
+                rtb.Arrange(new Windows.Foundation.Rect(0, 0, w > 0 ? w : rtb.DesiredSize.Width, rtb.DesiredSize.Height));
+                rtb.UpdateLayout();
+                await Task.Delay(25);
+
+                var p0 = run.ContentStart.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                var pEnd = run.ContentEnd.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
+                double midY = p0.Top + p0.Height * 0.5;
+                int maxPx = (int)Math.Ceiling(pEnd.Left + pEnd.Width) + 4;
+                // Precompute UTF-16 offset -> TextPointer for exact comparison with GetPositionFromPoint.
+                var ptrs = new List<Microsoft.UI.Xaml.Documents.TextPointer>(text.Length + 1);
+                for (int i = 0; i <= text.Length; i++)
+                {
+                    ptrs.Add(run.ContentStart.GetPositionAtOffset(i, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward));
+                }
+                var hits = new List<int>();
+                for (int px = 0; px <= maxPx; px += step)
+                {
+                    var hp = rtb.GetPositionFromPoint(new Windows.Foundation.Point(px, midY));
+                    int bestU16 = text.Length;
+                    if (hp != null)
+                    {
+                        for (int i = 0; i < ptrs.Count; i++)
+                        {
+                            if (ptrs[i] != null && ptrs[i].Offset == hp.Offset)
+                            {
+                                bestU16 = i;
+                                break;
+                            }
+                        }
+                    }
+                    hits.Add(Utf16ToUtf8(text, bestU16));
+                }
+                hitOut.Add(new Dictionary<string, object?>
+                {
+                    ["max_px"] = maxPx,
+                    ["hits"] = hits,
+                });
+            }
+            else if (kind == "SEL")
+            {
+                double w = double.Parse(sp[1]);
+                double sz = double.Parse(sp[2]);
+                int aU16 = int.Parse(sp[3]);
+                int bU16 = int.Parse(sp[4]);
+                string text = HexToUtf8(sp[5]);
+                rtb.Blocks.Clear();
+                rtb.FontSize = sz;
+                rtb.TextWrapping = w > 0 ? TextWrapping.Wrap : TextWrapping.NoWrap;
+                rtb.Width = w > 0 ? w : double.NaN;
+                var para = new Microsoft.UI.Xaml.Documents.Paragraph();
+                var run = new Microsoft.UI.Xaml.Documents.Run { Text = text };
+                para.Inlines.Add(run);
+                rtb.Blocks.Add(para);
+                double mw = w > 0 ? w : double.PositiveInfinity;
+                rtb.Measure(new Windows.Foundation.Size(mw, double.PositiveInfinity));
+                rtb.Arrange(new Windows.Foundation.Rect(0, 0, w > 0 ? w : rtb.DesiredSize.Width, rtb.DesiredSize.Height));
+                rtb.UpdateLayout();
+
+                var pA = run.ContentStart.GetPositionAtOffset(aU16, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                var pB = run.ContentStart.GetPositionAtOffset(bU16, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                if (pA != null && pB != null) rtb.Select(pA, pB);
+                var rects = new List<Dictionary<string, double>>();
+                int lo = Math.Min(aU16, bU16), hi = Math.Max(aU16, bU16);
+                double curTop = double.NaN, curLeft = 0, curRight = 0, curHeight = 0;
+                for (int i = lo; i < hi; i++)
+                {
+                    var cp = run.ContentStart.GetPositionAtOffset(i, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                    if (cp == null) continue;
+                    var rc = cp.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                    if (double.IsNaN(curTop) || Math.Abs(rc.Top - curTop) > 1.0)
+                    {
+                        if (!double.IsNaN(curTop))
+                        {
+                            rects.Add(new Dictionary<string, double>
+                            {
+                                ["x"] = Math.Round(curLeft, 3),
+                                ["y"] = Math.Round(curTop, 3),
+                                ["w"] = Math.Round(curRight - curLeft, 3),
+                                ["h"] = Math.Round(curHeight, 3),
+                            });
+                        }
+                        curTop = rc.Top;
+                        curLeft = rc.Left;
+                        curRight = rc.Left + Math.Max(rc.Width, 0.0);
+                        curHeight = rc.Height;
+                    }
+                    else
+                    {
+                        curLeft = Math.Min(curLeft, rc.Left);
+                        curRight = Math.Max(curRight, rc.Left + Math.Max(rc.Width, 0.0));
+                        curHeight = Math.Max(curHeight, rc.Height);
+                    }
+                }
+                if (!double.IsNaN(curTop))
+                {
+                    rects.Add(new Dictionary<string, double>
+                    {
+                        ["x"] = Math.Round(curLeft, 3),
+                        ["y"] = Math.Round(curTop, 3),
+                        ["w"] = Math.Round(curRight - curLeft, 3),
+                        ["h"] = Math.Round(curHeight, 3),
+                    });
+                }
+                selOut.Add(new Dictionary<string, object?> { ["rects"] = rects });
+            }
+            else if (kind == "KEY")
+            {
+                keyLines.Add(sp);
+            }
+        }
+
+        if (keyLines.Count > 0)
+        {
+            var reb = new RichEditBox
+            {
+                FontFamily = new FontFamily("Consolas"),
+                AcceptsReturn = true,
+                TextWrapping = TextWrapping.Wrap,
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+            };
+            innerFrame.Children.Clear();
+            innerFrame.Children.Add(reb);
+            await Task.Delay(25);
+            IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+
+            foreach (var sp in keyLines)
+            {
+                double w = double.Parse(sp[1]);
+                double sz = double.Parse(sp[2]);
+                double vh = double.Parse(sp[3]);
+                string text = HexToUtf8(sp[4]);
+                string[] acts = sp[5].Split(',');
+                reb.Width = w > 0 ? w : 320;
+                reb.Height = vh > 0 ? vh : 160;
+                reb.FontSize = sz;
+                reb.Document.SetText(Microsoft.UI.Text.TextSetOptions.None, text);
+                reb.Document.Selection.SetRange(0, 0);
+                bool focused = reb.Focus(FocusState.Programmatic);
+                await Task.Delay(25);
+                if (!focused || reb.FocusState == FocusState.Unfocused)
+                {
+                    throw new InvalidOperationException("RichEditBox failed to acquire focus for caret KEY probe");
+                }
+                var steps = new List<Dictionary<string, int>>();
+                foreach (string rawAct in acts)
+                {
+                    bool shift = rawAct.StartsWith("S+", StringComparison.Ordinal);
+                    string mv = shift ? rawAct.Substring(2) : rawAct;
+                    bool ctrl = false;
+                    ushort vk = 0;
+                    if (mv == "L") vk = 0x25;
+                    else if (mv == "R") vk = 0x27;
+                    else if (mv == "WL") { vk = 0x25; ctrl = true; }
+                    else if (mv == "WR") { vk = 0x27; ctrl = true; }
+                    else if (mv == "U") vk = 0x26;
+                    else if (mv == "D") vk = 0x28;
+                    else if (mv == "H") vk = 0x24;
+                    else if (mv == "E") vk = 0x23;
+                    else if (mv == "DH") { vk = 0x24; ctrl = true; }
+                    else if (mv == "DE") { vk = 0x23; ctrl = true; }
+                    else if (mv == "PGU") vk = 0x21;
+                    else if (mv == "PGD") vk = 0x22;
+                    if (vk != 0)
+                    {
+                        Script.SendKeyChord(hwnd, vk, ctrl, $"caret-{rawAct}", shift);
+                        await Task.Delay(25);
+                        await Task.Delay(25);
+                    }
+                    int stPos = reb.Document.Selection.StartPosition;
+                    int enPos = reb.Document.Selection.EndPosition;
+                    // RichEditBox uses CR for newlines internally; clamp to text length.
+                    int maxLen = text.Length;
+                    steps.Add(new Dictionary<string, int>
+                    {
+                        ["anchor"] = Utf16ToUtf8(text, Math.Min(stPos, maxLen)),
+                        ["active"] = Utf16ToUtf8(text, Math.Min(enPos, maxLen)),
+                    });
+                }
+                keyOut.Add(new Dictionary<string, object?> { ["steps"] = steps });
+            }
+        }
+
+        return new Dictionary<string, object?>
+        {
+            ["caret"] = caretOut,
+            ["hit"] = hitOut,
+            ["sel"] = selOut,
+            ["key"] = keyOut,
         };
     }
 }

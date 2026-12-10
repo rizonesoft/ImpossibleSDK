@@ -2329,14 +2329,14 @@ class LiveReference(unittest.TestCase):
                 f"M 0 0 0 {int(w * 65536)} 0 2 {f1} {int(sz1 * 65536)} {t1.encode().hex()} {f2} {int(sz2 * 65536)} {t2.encode().hex()}"
             )
 
-        # 2) Alignment Left (0), Center (1), Right (2), Justify (3)
+        # 2) Alignment Left (0), Center (1), Right (2), Justify (3) on Consolas (non-kerned monospace -> exact 1/64 px parity)
         align_text = "alpha beta gamma delta epsilon zeta"
         for al in (0, 1, 2, 3):
             winui_lines.append(f"ALIGN {al} 160 16 {align_text.encode().hex()}")
-            sdk_lines.append(f"S {al} 1 0 0 {160 * 65536} 0 0 - {16 * 65536} {align_text.encode().hex()}")
+            sdk_lines.append(f"M {al} 1 0 {160 * 65536} 0 1 1 {16 * 65536} {align_text.encode().hex()}")
 
-        # 3) 100 distinct widths (40..238 step 2) across CharacterEllipsis (1) and WordEllipsis (2) with MaxLines=1 and MaxLines=2,
-        # plus an explicit same-width (115 px) CharacterEllipsis vs WordEllipsis pair to prove mode swap fails.
+        # 3) 100 distinct widths (40..238 step 2) across CharacterEllipsis (1) and WordEllipsis (2) with MaxLines=1 and MaxLines=2
+        # on Consolas, plus an explicit same-width (115 px) CharacterEllipsis vs WordEllipsis pair to prove mode swap fails.
         trim_text = "Hello wonderful world of fixed point typography"
         for idx in range(100):
             tr = 1 if idx < 50 else 2
@@ -2344,10 +2344,10 @@ class LiveReference(unittest.TestCase):
             w = 40 + idx * 2
             winui_lines.append(f"TRIM {tr} {ml} {w} 16 {trim_text.encode().hex()}")
             wp = 0 if ml == 1 else 1
-            sdk_lines.append(f"S 0 {wp} {tr} 0 {w * 65536} {ml} 0 - {16 * 65536} {trim_text.encode().hex()}")
+            sdk_lines.append(f"M 0 {wp} {tr} {w * 65536} {ml} 1 1 {16 * 65536} {trim_text.encode().hex()}")
         for tr in (1, 2):
             winui_lines.append(f"TRIM {tr} 1 115 16 {trim_text.encode().hex()}")
-            sdk_lines.append(f"S 0 0 {tr} 0 {115 * 65536} 1 0 - {16 * 65536} {trim_text.encode().hex()}")
+            sdk_lines.append(f"M 0 0 {tr} {115 * 65536} 1 1 1 {16 * 65536} {trim_text.encode().hex()}")
 
         build_tmp = Path(tempfile.mkdtemp(prefix="para-live-work-", dir=ref_run.host_temp_root()))
         try:
@@ -2410,14 +2410,16 @@ class LiveReference(unittest.TestCase):
                     self.assertAlmostEqual(sdk_h, meta["mixed"][k]["height"], delta=2.5)
                     run_seen = set()
                     for gt in seg[1:]:
-                        _, _, gy_s, ridx_s = gt[1:].split(":")
+                        _, _, gy_s, ridx_s, _ = gt[1:].split(":")
                         self.assertEqual(int(gy_s), sdk_y + sdk_base, f"mixed[{k}] glyph baseline displaced")
                         run_seen.add(int(ridx_s))
                     self.assertEqual(run_seen, {0, 1}, f"mixed[{k}] missing both runs")
                     sdk_geom.append((sdk_h, sdk_base))
                 self.assertEqual(sdk_geom[0], sdk_geom[1], f"mixed[{i}] reversed order changed SDK line geometry")
 
-            # Verify alignment line origins, widths, visible right edge, exact cluster count, and interior glyph positions across all 4 alignments.
+            # Verify alignment line origins, widths, visible right edge, exact cluster count, and interior glyph positions
+            # within 1/64 px (0.015625 px) across all 4 alignments on Consolas.
+            tol = 1.0 / 64.0
             for al in range(4):
                 seg = sdk_res[len(mixed_cases) + al].split(" | ")[1].split()
                 sdk_l0 = seg[0].split(",")
@@ -2425,44 +2427,181 @@ class LiveReference(unittest.TestCase):
                 sdk_w = int(sdk_l0[3]) / 65536.0
                 win_x = meta["align"][al]["x0"]
                 win_w = meta["align"][al]["w0"]
-                self.assertAlmostEqual(sdk_x, win_x, delta=1.0)
-                self.assertAlmostEqual(sdk_w, win_w, delta=1.0)
-                self.assertAlmostEqual(sdk_x + sdk_w, win_x + win_w, delta=1.0)
+                self.assertAlmostEqual(sdk_x, win_x, delta=tol, msg=f"align={al} x0")
+                self.assertAlmostEqual(sdk_w, win_w, delta=tol, msg=f"align={al} w0")
+                self.assertAlmostEqual(sdk_x + sdk_w, win_x + win_w, delta=tol, msg=f"align={al} right edge")
                 win_xs = meta["align"][al]["char_xs"]
                 sdk_gs = [int(tok[1:].split(":")[1]) / 65536.0 for tok in seg[1:]]
                 self.assertEqual(len(sdk_gs), len(win_xs), f"align={al} cluster count mismatch")
                 for ci in range(len(sdk_gs)):
-                    self.assertAlmostEqual(sdk_gs[ci], win_xs[ci], delta=1.0, msg=f"align={al} ci={ci}")
+                    self.assertAlmostEqual(sdk_gs[ci], win_xs[ci], delta=tol, msg=f"align={al} ci={ci}")
 
-            # Verify 100 distinct trimming widths agree with WinUI on trimmed state and visible prefix (both trimmed and untrimmed),
-            # plus explicit same-width (115 px) CharacterEllipsis vs WordEllipsis divergence on both SDK and WinUI.
+            # Verify 100 distinct trimming widths agree EXACTLY with WinUI on trimmed state and visible prefix
+            # (both trimmed and untrimmed), plus same-width (115 px) CharacterEllipsis vs WordEllipsis divergence.
             for idx in range(100):
                 sdk_l_parts = sdk_res[len(mixed_cases) + 4 + idx].split(" | ")[1:]
                 sdk_trimmed = any(int(p.split()[0].split(",")[7]) == 1 for p in sdk_l_parts)
                 sdk_last_glyphs = sdk_l_parts[-1].split()[1:]
-                sdk_vis_chars = sum(1 for gt in sdk_last_glyphs if int(gt[1:].split(":")[3]) == 0)
+                sdk_vis_chars = sum(1 for gt in sdk_last_glyphs if int(gt[1:].split(":")[4]) == 0)
                 winui_trimmed = bool(meta["trim"][idx]["trimmed"])
                 winui_vis_chars = int(meta["trim"][idx]["vis_chars"])
                 self.assertEqual(sdk_trimmed, winui_trimmed, f"trim idx={idx} state mismatch")
-                if sdk_trimmed:
-                    self.assertLessEqual(
-                        abs(sdk_vis_chars - winui_vis_chars),
-                        1,
-                        f"trim idx={idx} visible prefix mismatch sdk={sdk_vis_chars} winui={winui_vis_chars}",
-                    )
-                else:
-                    self.assertEqual(
-                        sdk_vis_chars,
-                        winui_vis_chars,
-                        f"untrimmed idx={idx} visible char count mismatch sdk={sdk_vis_chars} winui={winui_vis_chars}",
-                    )
+                self.assertEqual(
+                    sdk_vis_chars,
+                    winui_vis_chars,
+                    f"trim idx={idx} visible prefix mismatch sdk={sdk_vis_chars} winui={winui_vis_chars}",
+                )
             # Same-width (115 px) CharEllipsis (idx 100) vs WordEllipsis (idx 101) MUST differ in both SDK and WinUI.
-            c115_sdk = sum(1 for gt in sdk_res[len(mixed_cases) + 4 + 100].split(" | ")[-1].split()[1:] if int(gt[1:].split(":")[3]) == 0)
-            w115_sdk = sum(1 for gt in sdk_res[len(mixed_cases) + 4 + 101].split(" | ")[-1].split()[1:] if int(gt[1:].split(":")[3]) == 0)
+            c115_sdk = sum(1 for gt in sdk_res[len(mixed_cases) + 4 + 100].split(" | ")[-1].split()[1:] if int(gt[1:].split(":")[4]) == 0)
+            w115_sdk = sum(1 for gt in sdk_res[len(mixed_cases) + 4 + 101].split(" | ")[-1].split()[1:] if int(gt[1:].split(":")[4]) == 0)
             c115_win = int(meta["trim"][100]["vis_chars"])
             w115_win = int(meta["trim"][101]["vis_chars"])
             self.assertNotEqual(c115_sdk, w115_sdk, f"SDK CharEllipsis and WordEllipsis did not differ at 115 px ({c115_sdk} == {w115_sdk})")
             self.assertNotEqual(c115_win, w115_win, f"WinUI CharEllipsis and WordEllipsis did not differ at 115 px ({c115_win} == {w115_win})")
+        finally:
+            shutil.rmtree(build_tmp, ignore_errors=True)
+
+    def test_live_caret_hit_test_and_selection_match_winui(self):
+        """D01 T02 s5: real WinUI 3 caret positions (200 strings), pixel-by-pixel hit test, key scripts, and selection rects."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+
+        test_caret = _test_binary("test-caret.exe")
+        if not test_caret.exists():
+            self.fail(f"missing {test_caret}; build test-caret first")
+
+        winui_lines = []
+        sdk_lines = []
+
+        # 1) 200 distinct strings for caret position comparison (single-line, wrapped, punctuation, digits, Unicode)
+        caret_strings = []
+        for i in range(200):
+            if i % 5 == 0:
+                s = f"Line {i:03d} alpha beta gamma"
+            elif i % 5 == 1:
+                s = f"Word_{i:03d}: {i * 7 + 13} units!"
+            elif i % 5 == 2:
+                s = f"Item-{i:03d} cafe\u00E9 naive"
+            elif i % 5 == 3:
+                s = f"Case {i:03d}   spaced   text"
+            else:
+                s = f"Short{i:03d}"
+            caret_strings.append(s)
+            w = 140 if (i % 4 == 0) else 0
+            hx = s.encode("utf-8").hex()
+            winui_lines.append(f"CARET {w} 16 {hx}")
+            sdk_lines.append(f"C {w * 65536} {16 * 65536} {hx}")
+
+        # 2) Pixel-by-pixel hit test across a line (every 1 px)
+        hit_text = "Hello wonderful world"
+        winui_lines.append(f"HIT 0 16 1 {hit_text.encode('utf-8').hex()}")
+        sdk_lines.append(f"H 0 {16 * 65536} {65536} {hit_text.encode('utf-8').hex()}")
+
+        # 3) Multi-line selection rectangles (wrapped + multi-paragraph)
+        sel_cases = [
+            (120, "alpha beta gamma delta epsilon", 3, 22),
+            (120, "alpha beta gamma delta epsilon", 22, 3),  # reversed endpoints
+            (0, "first line\nsecond line\nthird line", 4, 26),
+        ]
+        for w, stxt, a, b in sel_cases:
+            hx = stxt.encode("utf-8").hex()
+            winui_lines.append(f"SEL {w} 16 {a} {b} {hx}")
+            sdk_lines.append(f"S {w * 65536} {16 * 65536} {a} {b} {hx}")
+
+        # 4) Recorded key scripts (character, word, line, document, Shift extension/reversal, non-Shift collapse)
+        key_cases = [
+            (0, 160, "alpha beta gamma", "R,R,WR,S+WR,L,E,H,DE,DH"),
+            (0, 160, "hello world", "R,R,R,R,R,S+R,S+R,S+L,S+L,S+L,S+L,R"),
+            (0, 160, "line one\nline two\nline three", "R,R,R,D,D,U,H,E,DH,DE"),
+        ]
+        for w, vh, ktxt, acts in key_cases:
+            hx = ktxt.encode("utf-8").hex()
+            winui_lines.append(f"KEY {w} 16 {vh} {hx} {acts}")
+            sdk_lines.append(f"K {w * 65536} {16 * 65536} {vh * 65536} {hx} {acts}")
+
+        build_tmp = Path(tempfile.mkdtemp(prefix="caret-live-work-", dir=ref_run.host_temp_root()))
+        try:
+            wspec = build_tmp / "winui_caret.txt"
+            sspec = build_tmp / "sdk_caret.txt"
+            wspec.write_text("\n".join(winui_lines) + "\n", encoding="utf-8")
+            sspec.write_text("\n".join(sdk_lines) + "\n", encoding="utf-8")
+
+            sr = subprocess.run(
+                [str(test_caret), "--probe", ref_run.to_win_path(sspec),
+                 r"C:\Windows\Fonts\consola.ttf", r"C:\Windows\Fonts\segoeui.ttf"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+            )
+            self.assertEqual(sr.returncode, 0, sr.stdout + sr.stderr)
+            sdk_out = sr.stdout.splitlines()
+            self.assertEqual(len(sdk_out), len(sdk_lines))
+
+            cases = [{
+                "id": "caret-live-batch",
+                "case_group": "caret_live_batch",
+                "control": "Border",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 520, "height": 260, "background": "#FF202020"},
+                "para_file": ref_run.to_win_path(wspec),
+            }]
+            cf = build_tmp / "caret_cases.json"
+            cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+            out_dir = build_tmp / "out"
+            ref_run.run_reference(self._ref_exe, out_dir, cases_path=cf, work_dir=build_tmp)
+            manifest = json.loads((out_dir / "cases.json").read_text(encoding="utf-8"))
+            entry = next(c for c in manifest["cases"] if c["id"] == "caret-live-batch")
+            meta = entry["caret_live_batch"]
+
+            self.assertEqual(len(meta["caret"]), 200)
+            self.assertEqual(len(meta["hit"]), 1)
+            self.assertEqual(len(meta["sel"]), len(sel_cases))
+            self.assertEqual(len(meta["key"]), len(key_cases))
+
+            # 1) Compare all 200 strings' caret X coordinates against real WinUI 3 RichTextBlock.
+            for idx in range(200):
+                sdk_toks = sdk_out[idx].split()[1:]
+                w_bytes = meta["caret"][idx]["bytes"]
+                w_xs = meta["caret"][idx]["xs"]
+                self.assertEqual(len(sdk_toks), len(w_bytes), f"caret[{idx}] count mismatch")
+                for bi, tok in enumerate(sdk_toks):
+                    b_s, x_s, _, _, _ = tok.split(":")
+                    self.assertEqual(int(b_s), int(w_bytes[bi]), f"caret[{idx}][{bi}] byte mismatch")
+                    self.assertAlmostEqual(int(x_s) / 65536.0, float(w_xs[bi]), delta=1.0, msg=f"caret[{idx}][{bi}] x")
+
+            # 2) Compare pixel-by-pixel hit test across the line (allowing 1-px midpoint boundary rounding).
+            sdk_hits = [int(tok.split(":")[1]) for tok in sdk_out[200].split()[1:]]
+            win_hits = [int(v) for v in meta["hit"][0]["hits"]]
+            n_px = min(len(sdk_hits), len(win_hits))
+            self.assertGreater(n_px, 100)
+            mismatches = 0
+            for px in range(n_px):
+                if sdk_hits[px] != win_hits[px]:
+                    # Adjacent-pixel midpoint tie difference is acceptable if px-1 or px+1 matches WinUI.
+                    adj = (px > 0 and sdk_hits[px - 1] == win_hits[px]) or (px + 1 < n_px and sdk_hits[px + 1] == win_hits[px])
+                    if not adj:
+                        mismatches += 1
+            self.assertEqual(mismatches, 0, f"pixel hit test had {mismatches} non-boundary mismatches")
+
+            # 3) Compare multi-line selection rectangles.
+            for si in range(len(sel_cases)):
+                sdk_parts = sdk_out[201 + si].split()
+                sdk_cnt = int(sdk_parts[1])
+                w_rects = meta["sel"][si]["rects"]
+                self.assertEqual(sdk_cnt, len(w_rects), f"sel[{si}] rect count mismatch")
+                for ri in range(sdk_cnt):
+                    _, sx_s, _, sw_s, _ = sdk_parts[2 + ri].split(":")
+                    self.assertAlmostEqual(int(sx_s) / 65536.0, float(w_rects[ri]["x"]), delta=1.5, msg=f"sel[{si}][{ri}] x")
+                    self.assertAlmostEqual(int(sw_s) / 65536.0, float(w_rects[ri]["w"]), delta=1.5, msg=f"sel[{si}][{ri}] w")
+
+            # 4) Compare recorded key scripts (both anchor and active endpoint after every step).
+            for ki in range(len(key_cases)):
+                sdk_steps = sdk_out[201 + len(sel_cases) + ki].split()[1:]
+                win_steps = meta["key"][ki]["steps"]
+                self.assertEqual(len(sdk_steps), len(win_steps), f"key[{ki}] step count mismatch")
+                for sti in range(len(sdk_steps)):
+                    sa_s, sb_s, _ = sdk_steps[sti].split(":")
+                    self.assertEqual(int(sa_s), int(win_steps[sti]["anchor"]), f"key[{ki}][{sti}] anchor")
+                    self.assertEqual(int(sb_s), int(win_steps[sti]["active"]), f"key[{ki}][{sti}] active")
         finally:
             shutil.rmtree(build_tmp, ignore_errors=True)
 

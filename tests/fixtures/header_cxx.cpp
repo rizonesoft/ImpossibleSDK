@@ -30,6 +30,7 @@
 #include "frame.h"
 #include "glyphs.h"
 #include "paragraph.h"
+#include "caret.h"
 #include "gradient.h"
 #include "host.h"
 #include "input.h"

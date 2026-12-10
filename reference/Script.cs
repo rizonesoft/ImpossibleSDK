@@ -279,8 +279,9 @@ public static class Script
         }
     }
 
-    internal static void SendKeyChord(IntPtr hwnd, ushort vk, bool ctrl, string step)
+    internal static void SendKeyChord(IntPtr hwnd, ushort vk, bool ctrl, string step, bool shift = false)
     {
+        const ushort VK_SHIFT = 0x10;
         const ushort VK_CONTROL = 0x11;
         EnsureForeground(hwnd, step);
         INPUT MakeKey(ushort key, bool keyUp) => new()
@@ -295,22 +296,26 @@ public static class Script
                 }
             }
         };
-        var inputs = ctrl
-            ? new[] { MakeKey(VK_CONTROL, false), MakeKey(vk, false), MakeKey(vk, true), MakeKey(VK_CONTROL, true) }
-            : new[] { MakeKey(vk, false), MakeKey(vk, true) };
+        var downKeys = new System.Collections.Generic.List<ushort>(3);
+        if (ctrl) downKeys.Add(VK_CONTROL);
+        if (shift) downKeys.Add(VK_SHIFT);
+        downKeys.Add(vk);
+        var inputs = new INPUT[downKeys.Count * 2];
+        for (int i = 0; i < downKeys.Count; i++) inputs[i] = MakeKey(downKeys[i], false);
+        for (int i = 0; i < downKeys.Count; i++) inputs[downKeys.Count + i] = MakeKey(downKeys[downKeys.Count - 1 - i], true);
         uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
         if (sent != (uint)inputs.Length)
         {
             int err = Marshal.GetLastWin32Error();
-            // Release any keys whose down event was inserted without its matching up event before throwing.
-            if (ctrl)
+            // Release any key whose down event was inserted without its matching up event before throwing.
+            for (int i = downKeys.Count - 1; i >= 0; i--)
             {
-                if (sent >= 2 && sent < 3) _ = SendInput(1, new[] { MakeKey(vk, true) }, Marshal.SizeOf<INPUT>());
-                if (sent >= 1 && sent < 4) _ = SendInput(1, new[] { MakeKey(VK_CONTROL, true) }, Marshal.SizeOf<INPUT>());
-            }
-            else if (sent == 1)
-            {
-                _ = SendInput(1, new[] { MakeKey(vk, true) }, Marshal.SizeOf<INPUT>());
+                int downIdx = i;
+                int upIdx = downKeys.Count + (downKeys.Count - 1 - i);
+                if (sent > downIdx && sent <= upIdx)
+                {
+                    _ = SendInput(1, new[] { MakeKey(downKeys[i], true) }, Marshal.SizeOf<INPUT>());
+                }
             }
             throw new InvalidOperationException($"SendInput(chord {step}) inserted {sent}/{inputs.Length} (err={err})");
         }
