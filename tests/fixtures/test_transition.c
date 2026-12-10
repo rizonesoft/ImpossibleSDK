@@ -5,6 +5,7 @@
 #include "draw.h"
 #include "frame.h"
 #include "input.h"
+#include "layer.h"
 #include "layout.h"
 #include "path.h"
 #include "states.h"
@@ -112,19 +113,41 @@ static bool surfaces_equal(const im_surface *a, const im_surface *b) {
     return true;
 }
 
-static void copy_dirty_rects(im_surface *dst, const im_surface *src, const im_dirty_list *dl) {
+static void render_dirty_scene(
+    im_surface *s_dirty,
+    const im_dirty_list *dl,
+    uint32_t bg_rgb,
+    im_allocator alloc,
+    im_state_machine *sm,
+    im_node *pnode,
+    const im_path_seg *segs,
+    const im_transition_ghosts *ghosts,
+    uint32_t now_ms)
+{
+    im_layer_ctx lc;
+    if (!im_layer_init(&lc, s_dirty, alloc, 0u)) return;
     for (uint32_t i = 0; i < dl->count; i++) {
         im_irect r = dl->rects[i];
         int x0 = r.left < 0 ? 0 : r.left;
         int y0 = r.top < 0 ? 0 : r.top;
-        int x1 = r.right > dst->width ? dst->width : r.right;
-        int y1 = r.bottom > dst->height ? dst->height : r.bottom;
+        int x1 = r.right > s_dirty->width ? s_dirty->width : r.right;
+        int y1 = r.bottom > s_dirty->height ? s_dirty->height : r.bottom;
         for (int y = y0; y < y1; y++) {
-            uint32_t *dr = dst->pixels + (size_t)y * (size_t)dst->stride;
-            const uint32_t *sr = src->pixels + (size_t)y * (size_t)src->stride;
-            for (int x = x0; x < x1; x++) dr[x] = sr[x];
+            uint32_t *dr = s_dirty->pixels + (size_t)y * (size_t)s_dirty->stride;
+            for (int x = x0; x < x1; x++) dr[x] = bg_rgb;
+        }
+        if (im_layer_push_clip_irect(&lc, r.left, r.top, r.right, r.bottom)) {
+            if (pnode && sm && segs) {
+                im_states_draw_path_node(sm, pnode, s_dirty, alloc, segs, 0u);
+            }
+            if (ghosts) {
+                im_transition_ghosts_draw(ghosts, s_dirty, IM_ONE, now_ms);
+            }
+            im_layer_pop_clip(&lc);
         }
     }
+    im_layer_destroy(&lc);
+    s_dirty->layers = NULL;
 }
 
 typedef struct sched_probe {
@@ -524,25 +547,25 @@ int im_main(void) {
         CHECK(im_input_hit_test(root, IM_ONE, FX(15), FX(15), NULL, NULL) == root,
               "Mid-flight hit-test misses vacated coordinates");
 
-        /* Dirty-only repaint vs full render at mid-flight + verify faded red pixel! */
+        /* Dirty-only clipped repaint vs full render at mid-flight + verify faded red pixel! */
         im_dirty_init(&dl, W, H);
         im_dirty_collect_tree(&dl, &t, root, IM_ONE);
         clear_surface(&s_full, 0x00101010u);
         im_states_draw_path_node(&sm, pnode, &s_full, alloc, k_sq, 0u);
-        copy_dirty_rects(&s_dirty, &s_full, &dl);
-        CHECK(surfaces_equal(&s_full, &s_dirty), "Mid-flight dirty-only repaint equals full render");
+        render_dirty_scene(&s_dirty, &dl, 0x00101010u, alloc, &sm, pnode, k_sq, NULL, 50u);
+        CHECK(surfaces_equal(&s_full, &s_dirty), "Mid-flight clipped dirty-only repaint equals full render");
         uint32_t mid_px = s_full.pixels[(size_t)(moved_y >> 16) * (size_t)W + (size_t)(moved_x >> 16)];
         uint32_t mid_r = (mid_px >> 16) & 0xFFu;
         CHECK(mid_r > 0x10u && mid_r < 0x80u, "Mid-flight painted pixel reflects composed authored(0.5) * transition opacity");
 
-        /* Dirty-only repaint vs full render at settlement (R1 #12)! */
+        /* Dirty-only clipped repaint vs full render at settlement (R1 #12)! */
         CHECK(!im_transition_apply_to_node(&tr, pnode, 500u), "Path transition settles inactive at 500ms");
         im_dirty_init(&dl, W, H);
         im_dirty_collect_tree(&dl, &t, root, IM_ONE);
         clear_surface(&s_full, 0x00101010u);
         im_states_draw_path_node(&sm, pnode, &s_full, alloc, k_sq, 0u);
-        copy_dirty_rects(&s_dirty, &s_full, &dl);
-        CHECK(surfaces_equal(&s_full, &s_dirty), "Settlement dirty-only repaint equals full render");
+        render_dirty_scene(&s_dirty, &dl, 0x00101010u, alloc, &sm, pnode, k_sq, NULL, 500u);
+        CHECK(surfaces_equal(&s_full, &s_dirty), "Settlement clipped dirty-only repaint equals full render");
 
         /* Snapshot outgoing visual from s_full, immediately destroy pnode, paint ghost, verify pixels + cleanup! */
         im_transition_decl d_ad = { IM_ELEM_ADD_DELETE_THEME_TRANSITION, 0, 0, false, false, false, 0, IM_TRANS_SCOPE_CHILDREN };
@@ -564,8 +587,8 @@ int im_main(void) {
         CHECK(im_transition_ghosts_step(&ghosts, &dl, IM_ONE, 40u) && dl.count > 0u,
               "Exit ghost steps after node destruction and emits dirty rect");
         im_transition_ghosts_draw(&ghosts, &s_full, IM_ONE, 40u);
-        copy_dirty_rects(&s_dirty, &s_full, &dl);
-        CHECK(surfaces_equal(&s_full, &s_dirty), "Exit ghost dirty-only repaint equals full render");
+        render_dirty_scene(&s_dirty, &dl, 0x00101010u, alloc, NULL, NULL, NULL, &ghosts, 40u);
+        CHECK(surfaces_equal(&s_full, &s_dirty), "Exit ghost clipped dirty-only repaint equals full render");
         bool saw_ghost_px = false;
         for (int y = 10; y < 40; y++) {
             for (int x = 20; x < 50; x++) {
@@ -574,14 +597,14 @@ int im_main(void) {
         }
         CHECK(saw_ghost_px, "Destroyed outgoing visual renders recognizable faded/scaled snapshot pixels");
 
-        /* Dirty-only repaint vs full render at final ghost cleanup (R1 #12)! */
+        /* Dirty-only clipped repaint vs full render at final ghost cleanup (R1 #12)! */
         im_dirty_init(&dl, W, H);
         CHECK(!im_transition_ghosts_step(&ghosts, &dl, IM_ONE, 500u) && dl.count > 0u,
               "Exit ghost finishes at 500ms and emits final cleanup dirty rect");
         clear_surface(&s_full, 0x00101010u);
         im_transition_ghosts_draw(&ghosts, &s_full, IM_ONE, 500u);
-        copy_dirty_rects(&s_dirty, &s_full, &dl);
-        CHECK(surfaces_equal(&s_full, &s_dirty), "Final ghost cleanup dirty-only repaint equals full render");
+        render_dirty_scene(&s_dirty, &dl, 0x00101010u, alloc, NULL, NULL, NULL, &ghosts, 500u);
+        CHECK(surfaces_equal(&s_full, &s_dirty), "Final ghost cleanup clipped dirty-only repaint equals full render");
 
         /* Offscreen-clipped snapshot stores exact snap rect and does not stretch across base_bounds (R1 #5). */
         im_node *off = im_tree_create_node(&t, IM_ELEM_BORDER, "OffClip");
@@ -718,25 +741,55 @@ int im_main(void) {
         CHECK(t.pending_dev_damage_count > pend_before,
               "R1 #6: ghost cancellation on reinsertion with dl==NULL queues cleanup damage into tree->pending_dev_damage");
 
+        /* #4: navigate with no NavigationThemeTransition on owner settles active entrance instead of freezing it. */
+        im_node *no_nav_owner = im_tree_create_node(&t, IM_ELEM_GRID, "NoNavOwner");
+        im_tree_append_child(&t, list_parent, no_nav_owner);
+        CHECK(im_transition_controller_active_count(&ctrl) > 0u && rep_ch->has_transition_transform,
+              "Active runner exists before no-nav navigate");
+        CHECK(!im_transition_controller_navigate(&ctrl, no_nav_owner, rep_ch, NULL, false, 2130u) &&
+              !rep_ch->has_transition_transform && rep_ch->transition_opacity == IM_ONE,
+              "Completion fix: navigate without NavigationThemeTransition settles active presentation");
+        CHECK(!im_transition_controller_navigate(&ctrl, foreign, rep_ch, NULL, false, 2130u),
+              "Completion fix: foreign owner rejected by explicit controller navigate");
+
         /* #4: controller destroy settles remaining active runners cleanly. */
+        im_node *ent_before_destroy = im_tree_create_node(&t, IM_ELEM_BORDER, "EntBeforeDestroy");
+        im_node_add_transition_decl(ent_before_destroy, &d_self);
+        im_tree_append_child(&t, plain, ent_before_destroy);
         CHECK(im_transition_controller_active_count(&ctrl) > 0u, "Active runner exists before controller destroy");
         im_transition_controller_destroy(&ctrl);
-        CHECK(!rep_ch->has_transition_transform && rep_ch->transition_opacity == IM_ONE,
+        CHECK(!ent_before_destroy->has_transition_transform && ent_before_destroy->transition_opacity == IM_ONE,
               "R1 #4: im_transition_controller_destroy settles active presentation");
 
-        /* #3: destructive IM_TREE_OBS_DETACH destroying replacement during im_tree_replace_child is safe. */
+        /* #3: destructive IM_TREE_OBS_DETACH destroying parent of replacement (and stopping subsequent observers) is safe. */
         im_node *obs_parent = im_tree_create_node(&t, IM_ELEM_STACK_PANEL, "ObsParent");
         im_node *obs_old = im_tree_create_node(&t, IM_ELEM_BORDER, "ObsOld");
         im_node *obs_new = im_tree_create_node(&t, IM_ELEM_BORDER, "ObsNew");
         im_tree_append_child(&t, list_parent, obs_parent);
         im_tree_append_child(&t, obs_parent, obs_old);
-        destructive_obs_ctx dctx = { &t, obs_new, 0, 0 };
+        destructive_obs_ctx dctx = { &t, obs_parent, 0, 0 };
         im_tree_add_observer(&t, destructive_obs_cb, &dctx);
-        CHECK(im_tree_replace_child(&t, obs_parent, 0u, obs_new) == obs_old, "Replace succeeds when detach destroys replacement");
-        CHECK(dctx.detach_calls == 1 && dctx.replace_calls == 0 && obs_parent->child_count == 0u,
-              "R1 #3: destructive detach skips IM_TREE_OBS_REPLACE on destroyed replacement without UAF");
+        CHECK(im_tree_replace_child(&t, obs_parent, 0u, obs_new) == obs_old,
+              "Replace succeeds when detach destroys containing parent");
+        CHECK(dctx.detach_calls == 1 && dctx.replace_calls == 0,
+              "Completion fix: recursive mark_subtree_destroying clears replacing_new when parent is destroyed");
         im_tree_remove_observer(&t, destructive_obs_cb, &dctx);
         im_tree_destroy_subtree(&t, obs_old);
+
+        /* Second observer does not run if first observer destroyed notified node! */
+        im_node *obs_p2 = im_tree_create_node(&t, IM_ELEM_STACK_PANEL, "ObsP2");
+        im_node *obs_c2 = im_tree_create_node(&t, IM_ELEM_BORDER, "ObsC2");
+        im_tree_append_child(&t, list_parent, obs_p2);
+        im_tree_append_child(&t, obs_p2, obs_c2);
+        destructive_obs_ctx d1 = { &t, obs_c2, 0, 0 };
+        destructive_obs_ctx d2 = { &t, NULL, 0, 0 };
+        im_tree_add_observer(&t, destructive_obs_cb, &d1);
+        im_tree_add_observer(&t, destructive_obs_cb, &d2);
+        CHECK(im_tree_remove_child(&t, obs_p2, obs_c2), "Remove child with two observers");
+        CHECK(d1.detach_calls == 1 && d2.detach_calls == 0,
+              "Completion fix: notify_tree_observers stops after an earlier observer destroys the notified node");
+        im_tree_remove_observer(&t, destructive_obs_cb, &d1);
+        im_tree_remove_observer(&t, destructive_obs_cb, &d2);
 
         im_tree_destroy_subtree(&other, foreign);
         im_tree_destroy(&other);

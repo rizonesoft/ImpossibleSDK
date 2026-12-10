@@ -132,8 +132,9 @@ static void CALLBACK on_timer(HWND hwnd, UINT msg, UINT_PTR id, DWORD now) {
             return;
         }
 
-        /* R2-1, R2-2, R3-1: clipped, rounded-clipped, zero-opacity, partial-opacity (1/255), and own-radii Mica Alt never replace Mica. */
-        im_material_region regs[6];
+        /* R2-1, R2-2, R3-1, R1-s12: clipped, rounded-clipped, zero-opacity, partial-opacity (1/255),
+           own-radii, and +0.75px-shifted Mica Alt never replace full-client Mica. */
+        im_material_region regs[7];
         im_palette pal = {.theme = IM_DARK};
         im_material_resolve(IM_MATERIAL_MICA, NULL, &pal, true, true, &regs[0]);
         regs[0].bounds = regs[0].device_bounds = (im_rect){0, 0, client.right * IM_ONE, client.bottom * IM_ONE};
@@ -162,7 +163,15 @@ static void CALLBACK on_timer(HWND hwnd, UINT msg, UINT_PTR id, DWORD now) {
         regs[5].clip_left = 0; regs[5].clip_top = 0; regs[5].clip_right = client.right; regs[5].clip_bottom = client.bottom;
         regs[5].opacity = 255u;
         regs[5].has_nonrect_clip = false;
-        im_material_list frame = {.items = regs, .count = 6u, .cap = 6u};
+        im_material_resolve(IM_MATERIAL_MICA_ALT, NULL, &pal, true, true, &regs[6]);
+        regs[6].bounds = regs[6].device_bounds = (im_rect){
+            (im_fixed)(3 * IM_ONE / 4), 0,
+            client.right * IM_ONE + (im_fixed)(3 * IM_ONE / 4), client.bottom * IM_ONE
+        };
+        regs[6].clip_left = 0; regs[6].clip_top = 0; regs[6].clip_right = client.right; regs[6].clip_bottom = client.bottom;
+        regs[6].opacity = 255u;
+        regs[6].has_nonrect_clip = false;
+        im_material_list frame = {.items = regs, .count = 7u, .cap = 7u};
         (void)im_host_present_materials(&g_test.host, &frame);
         g_test.clip_skip_ok = (window->applied_backdrop == IM_BACKDROP_MICA && window->backdrop_active);
 

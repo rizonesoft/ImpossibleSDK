@@ -57,6 +57,9 @@ bool im_tree_init(im_tree *tree, im_allocator alloc) {
     tree->pending_damage_overflow = false;
     tree->observer_count = 0u;
     tree->replacing_node = NULL;
+    tree->replacing_new = NULL;
+    tree->notifying_node = NULL;
+    tree->next_node_uid = 0u;
     for (uint32_t i = 0; i < IM_TREE_MAX_OBSERVERS; i++) {
         tree->observers[i].fn = NULL;
         tree->observers[i].ctx = NULL;
@@ -106,6 +109,9 @@ void im_tree_destroy(im_tree *tree) {
     }
     tree->observer_count = 0u;
     tree->replacing_node = NULL;
+    tree->replacing_new = NULL;
+    tree->notifying_node = NULL;
+    tree->next_node_uid = 0u;
     for (uint32_t i = 0; i < IM_TREE_MAX_OBSERVERS; i++) {
         tree->observers[i].fn = NULL;
         tree->observers[i].ctx = NULL;
@@ -215,9 +221,13 @@ static void notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind
     uint32_t count = tree->observer_count;
     if (count > IM_TREE_MAX_OBSERVERS) count = IM_TREE_MAX_OBSERVERS;
     for (uint32_t i = 0; i < count; i++) snap[i] = tree->observers[i];
+    im_node *prev_notifying = tree->notifying_node;
+    tree->notifying_node = node;
     for (uint32_t i = 0; i < count; i++) {
+        if (tree->notifying_node != node) break; /* An earlier observer destroyed node; never pass a dangling pointer. */
         if (snap[i].fn) snap[i].fn(tree, node, kind, snap[i].ctx);
     }
+    if (tree->notifying_node == node) tree->notifying_node = prev_notifying;
 }
 
 static void detach_external_templated_parents(im_node *subtree_root, im_node *cur);
@@ -245,19 +255,22 @@ static void unlink_child_silent(im_tree *tree, im_node *parent, im_node *child) 
     }
 }
 
-static void mark_subtree_destroying(im_node *node) {
+static void mark_subtree_destroying(im_tree *tree, im_node *node) {
     if (!node) return;
+    if (tree) {
+        if (tree->replacing_node == node) tree->replacing_node = NULL;
+        if (tree->replacing_new == node) tree->replacing_new = NULL;
+        if (tree->notifying_node == node) tree->notifying_node = NULL;
+    }
     node->destroying = true;
     for (uint32_t i = 0; i < node->child_count; i++) {
-        mark_subtree_destroying(node->children[i]);
+        mark_subtree_destroying(tree, node->children[i]);
     }
 }
 
 void im_tree_destroy_subtree(im_tree *tree, im_node *node) {
     if (!tree || !node || node->destroying) return;
-    if (tree->replacing_node == node) tree->replacing_node = NULL;
-    if (tree->replacing_new == node) tree->replacing_new = NULL;
-    mark_subtree_destroying(node);
+    mark_subtree_destroying(tree, node);
     if (node->parent) {
         unlink_child_silent(tree, node->parent, node);
     } else if (tree->root == node) {

@@ -530,6 +530,7 @@ typedef struct im_tree {
     uint32_t observer_count;
     im_node *replacing_node;
     im_node *replacing_new;
+    im_node *notifying_node;
     uint64_t next_node_uid;
 } im_tree;
 

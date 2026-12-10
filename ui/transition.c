@@ -1000,7 +1000,7 @@ bool im_transition_controller_enter_node(im_transition_controller *ctrl, im_node
 
 bool im_transition_controller_reposition(im_transition_controller *ctrl, const im_node *owner, im_node *child,
                                          im_rect old_rect, im_rect new_rect, uint32_t stagger_index, uint32_t now_ms) {
-    if (!ctrl || !owner || !child || child->owner_tree != ctrl->tree) return false;
+    if (!ctrl || !owner || !child || owner->owner_tree != ctrl->tree || child->owner_tree != ctrl->tree) return false;
     im_transition tr;
     if (!im_transition_on_reposition(owner, &tr, old_rect, new_rect, now_ms, stagger_index, ctrl->reduced_motion)) return false;
     return controller_start_on_node(ctrl, child, &tr, now_ms);
@@ -1008,7 +1008,7 @@ bool im_transition_controller_reposition(im_transition_controller *ctrl, const i
 
 bool im_transition_controller_reorder(im_transition_controller *ctrl, const im_node *owner, im_node *child,
                                       im_rect old_rect, im_rect new_rect, uint32_t now_ms) {
-    if (!ctrl || !owner || !child || child->owner_tree != ctrl->tree) return false;
+    if (!ctrl || !owner || !child || owner->owner_tree != ctrl->tree || child->owner_tree != ctrl->tree) return false;
     im_transition tr;
     if (!im_transition_on_reorder(owner, &tr, old_rect, new_rect, now_ms, ctrl->reduced_motion)) return false;
     return controller_start_on_node(ctrl, child, &tr, now_ms);
@@ -1016,7 +1016,7 @@ bool im_transition_controller_reorder(im_transition_controller *ctrl, const im_n
 
 bool im_transition_controller_popup(im_transition_controller *ctrl, const im_node *owner, im_node *popup_node,
                                     bool opening, uint32_t now_ms) {
-    if (!ctrl || !owner || !popup_node || popup_node->owner_tree != ctrl->tree) return false;
+    if (!ctrl || !owner || !popup_node || owner->owner_tree != ctrl->tree || popup_node->owner_tree != ctrl->tree) return false;
     im_transition tr;
     bool ok = opening ? im_transition_on_popup_open(owner, &tr, now_ms, ctrl->reduced_motion)
                       : im_transition_on_popup_close(owner, &tr, now_ms, ctrl->reduced_motion);
@@ -1026,7 +1026,7 @@ bool im_transition_controller_popup(im_transition_controller *ctrl, const im_nod
 
 bool im_transition_controller_content_replace(im_transition_controller *ctrl, const im_node *owner,
                                               im_node *target_node, uint32_t now_ms) {
-    if (!ctrl || !owner || !target_node || target_node->owner_tree != ctrl->tree) return false;
+    if (!ctrl || !owner || !target_node || owner->owner_tree != ctrl->tree || target_node->owner_tree != ctrl->tree) return false;
     im_transition tr;
     if (!im_transition_on_content_change(owner, &tr, now_ms, ctrl->reduced_motion)) return false;
     return controller_start_on_node(ctrl, target_node, &tr, now_ms);
@@ -1034,14 +1034,13 @@ bool im_transition_controller_content_replace(im_transition_controller *ctrl, co
 
 bool im_transition_controller_navigate(im_transition_controller *ctrl, const im_node *owner,
                                        im_node *incoming_node, im_node *outgoing_node, bool is_back, uint32_t now_ms) {
-    if (!ctrl || !owner || !incoming_node || incoming_node->owner_tree != ctrl->tree) return false;
+    if (!ctrl || !owner || !incoming_node || owner->owner_tree != ctrl->tree || incoming_node->owner_tree != ctrl->tree) return false;
     if (outgoing_node && outgoing_node->owner_tree != ctrl->tree) return false;
     im_transition in_tr, out_tr;
     zero_mem(&in_tr, sizeof(in_tr));
     zero_mem(&out_tr, sizeof(out_tr));
     if (!im_transition_on_navigate_ex(owner, &in_tr, outgoing_node ? &out_tr : NULL, incoming_node, is_back, now_ms, ctrl->reduced_motion)) {
-        im_transition_entry *existing = controller_slot_for(ctrl, incoming_node, false);
-        if (existing) { existing->active = false; existing->node = NULL; }
+        controller_unregister_subtree(ctrl, incoming_node, true);
         controller_mark_dirty(ctrl);
         return false;
     }

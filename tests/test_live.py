@@ -78,11 +78,26 @@ class LiveTestBinaryLookup(unittest.TestCase):
     "live tests take the mouse and keyboard: run python3 tools/winvm/live.py, which uses the test machine",
 )
 class LiveReference(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        cls._ref_tmp = tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-ref-shared-")
+        cls._ref_exe = ref_run.build_reference(cls._ref_tmp.name)
+
+    @classmethod
+    def tearDownClass(cls):
+        tmp = getattr(cls, "_ref_tmp", None)
+        if tmp is not None:
+            tmp.cleanup()
+        super().tearDownClass()
+
     def test_the_program_opens_no_window_unasked(self):
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-ref-") as folder:
-            exe = ref_run.build_reference(folder)
+            exe = self._ref_exe
             env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_DISPLAY"}
             out = Path(folder) / "unasked"
             done = subprocess.run([str(exe), ref_run.to_win_path(out)], env=env, capture_output=True, text=True, timeout=60)
@@ -94,7 +109,7 @@ class LiveReference(unittest.TestCase):
         import run as ref_run
 
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-ref-") as build_tmp:
-            exe = ref_run.build_reference(build_tmp)
+            exe = self._ref_exe
 
             # 1. Nonexistent visual state stops the run naming the state.
             with tempfile.TemporaryDirectory() as tmp:
@@ -1299,7 +1314,7 @@ class LiveReference(unittest.TestCase):
 
         oracle = json.loads((ROOT / "tests/fixtures/layout_reference.json").read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-layout-") as build_tmp:
-            exe = ref_run.build_reference(build_tmp)
+            exe = self._ref_exe
             cases_file = Path(build_tmp) / "layout_cases.json"
             cases_file.write_text(json.dumps({"cases": layout_cases.build_winui_cases()}), encoding="utf-8")
             out_dir = Path(build_tmp) / "out"
@@ -1393,7 +1408,7 @@ class LiveReference(unittest.TestCase):
                 ],
             })
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-clip-") as build_tmp:
-            exe = ref_run.build_reference(build_tmp)
+            exe = self._ref_exe
             cf = Path(build_tmp) / "clip_cases.json"
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
             out_dir = Path(build_tmp) / "out"
@@ -1555,7 +1570,7 @@ class LiveReference(unittest.TestCase):
         ]
 
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-path-") as build_tmp:
-            exe = ref_run.build_reference(build_tmp)
+            exe = self._ref_exe
             cf = Path(build_tmp) / "path_cases.json"
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
             out_dir = Path(build_tmp) / "out"
@@ -1819,7 +1834,7 @@ class LiveReference(unittest.TestCase):
             return None
 
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-panels-") as build_tmp:
-            exe = ref_run.build_reference(build_tmp)
+            exe = self._ref_exe
             cf = Path(build_tmp) / "panel_cases.json"
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
             out_dir = Path(build_tmp) / "out"
@@ -1968,7 +1983,7 @@ class LiveReference(unittest.TestCase):
         ]
 
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-theme-") as build_tmp:
-            exe = ref_run.build_reference(build_tmp)
+            exe = self._ref_exe
             cf = Path(build_tmp) / "theme_cases.json"
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
             out_dir = Path(build_tmp) / "out"
@@ -2037,7 +2052,7 @@ class LiveReference(unittest.TestCase):
             return None
 
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-text-") as build_tmp:
-            exe = ref_run.build_reference(build_tmp)
+            exe = self._ref_exe
             cf = Path(build_tmp) / "text_cases.json"
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
             out_dir = Path(build_tmp) / "out"
@@ -2243,7 +2258,7 @@ class LiveReference(unittest.TestCase):
         ]
 
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-focus-") as build_tmp:
-            exe = ref_run.build_reference(build_tmp)
+            exe = self._ref_exe
             cf = Path(build_tmp) / "focus_cases.json"
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
             out_dir = Path(build_tmp) / "out"
@@ -2411,7 +2426,7 @@ class LiveReference(unittest.TestCase):
                 "children": [{"id": f"{cid}-caster", "control": "Border", "properties": props}],
             })
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-shadow-") as tmp:
-            exe = ref_run.build_reference(tmp)
+            exe = self._ref_exe
             cf = Path(tmp) / "shadow_cases.json"
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
             out_dir = Path(tmp) / "out"
@@ -2475,7 +2490,7 @@ class LiveReference(unittest.TestCase):
             "properties": {"Width": 160, "Height": 120},
         }]
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-trans-") as tmp:
-            exe = ref_run.build_reference(tmp)
+            exe = self._ref_exe
             cf = Path(tmp) / "trans_cases.json"
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
             out_dir = Path(tmp) / "out"

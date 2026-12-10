@@ -481,8 +481,8 @@ int im_main(void) {
         CHECK(mat_oom && list.count >= 1u, "Material list OOM refuses atomically preserving prior regions");
         hctx.limit = 0u;
 
-        /* R1-1 (rotated material): 45-degree rotated Mica Alt over full-client Mica marks has_nonrect_clip=true
-           so the rotated bounding box never steals the whole-client backdrop from underlying Mica. */
+        /* R1-1 (rotated material): 45-degree rotated Mica Alt over full-client Mica marks has_nonrect_clip=true,
+           paints Mica Alt fallback inside the rotated interior (even when layers==NULL), and leaves exterior base intact. */
         {
             im_material_list_reset(&list);
             s.palette = pal_dark;
@@ -494,14 +494,18 @@ int im_main(void) {
             im_transform rot;
             im_transform_composite(FX(80), FX(50), IM_ONE, IM_ONE, 0, 0, FX(45), 0, 0, &rot);
             s.transform = &rot;
-            CHECK(im_material_draw(&s, &list, (im_rect){0, 0, FX(160), FX(100)}, (im_radii){0,0,0,0},
+            CHECK(im_material_draw(&s, &list, (im_rect){FX(50), FX(25), FX(110), FX(75)}, (im_radii){0,0,0,0},
                                    IM_MATERIAL_MICA_ALT, NULL, &pal_dark, true, true), "R1-1 rotated Mica Alt");
             s.transform = NULL;
             CHECK(list.count == 2u && !list.items[0].has_nonrect_clip && list.items[1].has_nonrect_clip,
                   "R1-1 rotated material sets has_nonrect_clip so underlying Mica remains sole full-client backdrop");
+            CHECK((pix[50 * 160 + 80] & 0xFFFFFFu) == (list.items[1].fallback_argb & 0xFFFFFFu) &&
+                  (pix[0] & 0xFFFFFFu) == 0u,
+                  "R1-1 rotated material with layers==NULL paints fallback interior and preserves exterior base");
         }
 
-        /* R1-2 (fractional clip): root clip left=0.75px marks has_nonrect_clip=true and does NOT erase column 0. */
+        /* R1-2 (fractional clips): inside-client +0.75px clip sets has_nonrect_clip and preserves column 0;
+           outside-client -0.75px..160.75px clip clamps to full integer client and keeps backdrop eligible! */
         {
             im_material_list_reset(&list);
             s.palette = pal_dark;
@@ -512,11 +516,19 @@ int im_main(void) {
             CHECK(im_layer_push_clip_rect(&flc, (im_rect){(im_fixed)(3 * IM_ONE / 4), 0, FX(160), FX(100)}), "R1-2 fractional clip");
             CHECK(im_material_draw(&s, &list, (im_rect){0, 0, FX(160), FX(100)}, (im_radii){0,0,0,0},
                                    IM_MATERIAL_MICA, NULL, &pal_dark, true, true), "R1-2 fractional-clipped Mica");
+            CHECK((pix[50 * 160 + 0] & 0xFFFFFFu) != 0u,
+                  "R1-2 inside-client +0.75px fractional clip preserves partial-coverage column 0");
+            im_layer_pop_clip(&flc);
+            CHECK(im_layer_push_clip_rect(&flc, (im_rect){-(im_fixed)(3 * IM_ONE / 4), 0, FX(160) + (im_fixed)(3 * IM_ONE / 4), FX(100)}),
+                  "R1-2 outside-client fractional clip");
+            CHECK(im_material_draw(&s, &list, (im_rect){0, 0, FX(160), FX(100)}, (im_radii){0,0,0,0},
+                                   IM_MATERIAL_MICA, NULL, &pal_dark, true, true), "R1-2 outside-client Mica");
             im_layer_pop_clip(&flc);
             im_layer_destroy(&flc);
             s.layers = NULL;
-            CHECK(list.count == 1u && list.items[0].has_nonrect_clip && (pix[50 * 160 + 0] & 0xFFFFFFu) != 0u,
-                  "R1-2 fractional rectangular clip sets has_nonrect_clip and preserves partial-coverage column 0");
+            CHECK(list.count == 2u && list.items[0].has_nonrect_clip && !list.items[1].has_nonrect_clip &&
+                  (pix[50 * 160 + 0] & 0xFFFFFFu) == 0u,
+                  "R1-2 outside-client fractional clip clamps to exact client bounds and stays backdrop-eligible");
         }
 
         /* R1-3 (unequal corner radii shadow cutout): top_left=8 / bottom_left=0 uses uniform max radius cr4 matching WinUI. */

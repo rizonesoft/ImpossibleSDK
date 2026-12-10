@@ -30,7 +30,7 @@ typedef struct im_material_region {
     im_rect device_bounds; /* bounds mapped through surface->transform to device pixels (axis-aligned box) */
     int clip_left, clip_top, clip_right, clip_bottom; /* device-pixel clip in force when recorded */
     uint8_t opacity; /* cumulative group opacity in force when recorded (255 = opaque) */
-    bool has_nonrect_clip; /* true when a rounded clip or layer clip restricts coverage inside clip_* */
+    bool has_nonrect_clip; /* true when a rounded/layer clip, nonzero radii, rotated/skewed transform, or fractional inside-client clip disqualifies whole-client backdrop punch-through */
 } im_material_region;
 
 /* True for the kinds the system draws behind the whole window (Mica, Mica Alt, Acrylic backdrop). */

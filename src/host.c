@@ -92,9 +92,9 @@ static im_backdrop_kind backdrop_for_frame(const im_window *window, const im_mat
         if (r->opacity != 255u || r->has_nonrect_clip) continue;
         if (r->radii.top_left > 0 || r->radii.top_right > 0 || r->radii.bottom_right > 0 || r->radii.bottom_left > 0) continue;
         if (r->clip_left > 0 || r->clip_top > 0 || r->clip_right < client.right || r->clip_bottom < client.bottom) continue;
-        if ((r->device_bounds.left >> 16) > 0 || (r->device_bounds.top >> 16) > 0 ||
-            ((r->device_bounds.right + IM_ONE - 1) >> 16) < client.right ||
-            ((r->device_bounds.bottom + IM_ONE - 1) >> 16) < client.bottom) continue;
+        if ((int64_t)r->device_bounds.left > 0 || (int64_t)r->device_bounds.top > 0 ||
+            (int64_t)r->device_bounds.right < (int64_t)client.right * (int64_t)IM_ONE ||
+            (int64_t)r->device_bounds.bottom < (int64_t)client.bottom * (int64_t)IM_ONE) continue;
         if (r->forced_fallback) return IM_BACKDROP_NONE;
         if (r->kind == IM_MATERIAL_MICA) return IM_BACKDROP_MICA;
         if (r->kind == IM_MATERIAL_MICA_ALT) return IM_BACKDROP_MICA_ALT;

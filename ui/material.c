@@ -168,11 +168,20 @@ bool im_material_draw(im_surface *surface, im_material_list *list, im_rect bound
             op = (op * lc->frames[i].opacity + 127u) / 255u;
             if (lc->frames[i].has_clip) reg.has_nonrect_clip = true;
         }
+        int64_t sw_fx = (int64_t)surface->width * (int64_t)IM_ONE;
+        int64_t sh_fx = (int64_t)surface->height * (int64_t)IM_ONE;
         for (uint32_t i = 0; i < lc->clips.count; i++) {
             const im_clip_entry *ce = &lc->clips.entries[i];
-            if (ce->is_rounded ||
-                ((ce->rect.left & 0xFFFF) != 0) || ((ce->rect.top & 0xFFFF) != 0) ||
-                ((ce->rect.right & 0xFFFF) != 0) || ((ce->rect.bottom & 0xFFFF) != 0)) {
+            if (ce->is_rounded) {
+                reg.has_nonrect_clip = true;
+                continue;
+            }
+            int64_t cl = (int64_t)ce->rect.left < 0 ? 0 : (int64_t)ce->rect.left;
+            int64_t ct = (int64_t)ce->rect.top < 0 ? 0 : (int64_t)ce->rect.top;
+            int64_t cr = (int64_t)ce->rect.right > sw_fx ? sw_fx : (int64_t)ce->rect.right;
+            int64_t cb = (int64_t)ce->rect.bottom > sh_fx ? sh_fx : (int64_t)ce->rect.bottom;
+            if (((cl & 0xFFFF) != 0) || ((ct & 0xFFFF) != 0) ||
+                ((cr & 0xFFFF) != 0) || ((cb & 0xFFFF) != 0)) {
                 reg.has_nonrect_clip = true;
             }
         }
@@ -187,10 +196,10 @@ bool im_material_draw(im_surface *surface, im_material_list *list, im_rect bound
         return true;
     }
     if (!reg.uses_fallback && im_material_is_window_backdrop(kind)) {
-        /* Only punch through the root framebuffer when unlayered, fully opaque, and free of rounded clips;
-           inside a rounded clip, offscreen layer, or partial-opacity group, paint through the clipped
-           layer path so pixels outside the clip or behind a fading layer are never erased. */
-        if (!surface->layers || (surface->layers->frame_count == 0u && reg.opacity == 255u && !reg.has_nonrect_clip)) {
+        /* Only punch through the root framebuffer when unlayered, fully opaque, and free of non-rectangular,
+           rotated, rounded, or fractional clips; otherwise paint the fallback through the normal clipped/transformed path. */
+        if (!reg.has_nonrect_clip && reg.opacity == 255u &&
+            (!surface->layers || surface->layers->frame_count == 0u)) {
             clear_region(surface, device, bounds, radii);
             return true;
         }

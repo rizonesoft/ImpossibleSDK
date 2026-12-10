@@ -2346,13 +2346,27 @@ def validate_corpus_transitions(root):
             return lo + 1
 
         parser = expat.ParserCreate(namespace_separator=" ")
-
         validator = Compiler(res_dict={}, brushes=set(), values=set())
+        stack = []  # list of (local_name, line, child_count)
 
         def start(name, attrs):
             local = name.split(" ", 1)[1] if " " in name else name
             ln = line_at(parser.CurrentByteIndex)
-            if local.endswith("ThemeTransition"):
+            if stack:
+                p_local, p_ln, p_ch = stack[-1]
+                stack[-1] = (p_local, p_ln, p_ch + 1)
+                if p_local in TRANSITION_ELEMENTS:
+                    if not (p_local == "NavigationThemeTransition" and local == "NavigationThemeTransition.DefaultNavigationTransitionInfo"):
+                        raise TemplateError(f"{rel}:{ln}: unexpected child <{local}> inside {p_local} in corpus")
+                elif p_local == "NavigationThemeTransition.DefaultNavigationTransitionInfo":
+                    if p_ch >= 1:
+                        raise TemplateError(f"{rel}:{ln}: DefaultNavigationTransitionInfo must contain exactly one navigation info element")
+                    if local not in SUPPORTED_NAV_INFO_ELEMENTS:
+                        raise TemplateError(f"{rel}:{ln}: unsupported navigation transition info {local!r} in corpus")
+                elif p_local in SUPPORTED_NAV_INFO_ELEMENTS:
+                    raise TemplateError(f"{rel}:{ln}: unexpected child <{local}> inside {p_local} in corpus")
+
+            if local.endswith("ThemeTransition") and "." not in local:
                 if local not in TRANSITION_ELEMENTS:
                     raise TemplateError(f"{rel}:{ln}: unsupported theme transition {local!r} in corpus")
                 allowed = allowed_props_for(local)
@@ -2364,12 +2378,23 @@ def validate_corpus_transitions(root):
                         raise TemplateError(f"{rel}:{ln}: unknown property {akey!r} on {local} in corpus")
                     validator.parse_value(av, akey, rel, ln)
                 inventory.append((rel, ln, local))
-            elif local.endswith("NavigationTransitionInfo"):
+            elif local.endswith("NavigationTransitionInfo") and "." not in local:
                 if local not in SUPPORTED_NAV_INFO_ELEMENTS:
                     raise TemplateError(f"{rel}:{ln}: unsupported navigation transition info {local!r} in corpus")
+                for ak in attrs:
+                    akey = ak.split(" ", 1)[1] if " " in ak else ak
+                    if akey not in ("Name", "Key"):
+                        raise TemplateError(f"{rel}:{ln}: unknown property {akey!r} on {local} in corpus")
                 inventory.append((rel, ln, local))
+            stack.append((local, ln, 0))
+
+        def end(_name):
+            local, ln, ch_count = stack.pop()
+            if local == "NavigationThemeTransition.DefaultNavigationTransitionInfo" and ch_count != 1:
+                raise TemplateError(f"{rel}:{ln}: DefaultNavigationTransitionInfo must contain exactly one navigation info element")
 
         parser.StartElementHandler = start
+        parser.EndElementHandler = end
         parser.Parse(raw, True)
     return inventory
 
