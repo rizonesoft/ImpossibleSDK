@@ -351,6 +351,10 @@ function Invoke-Run() {
         try { $s = Open-Session 120 } catch { Say $_.Exception.Message; return 3 }
         Set-Limit $s $HardSec 'winvm-limit'
         Invoke-Command -Session $s -ScriptBlock {
+            $cleanTask = Get-ScheduledTask | Where-Object { $_.TaskName -eq 'winvm-clean' }
+            if ($cleanTask) { Stop-ScheduledTask -TaskName 'winvm-clean' }
+        }
+        Invoke-Command -Session $s -ScriptBlock {
             foreach ($d in 'C:\job\in', 'C:\job\out', 'C:\job\run') { New-Item -ItemType Directory -Path $d -Force | Out-Null }
         }
         $up = ((Get-Date) - $began).TotalSeconds

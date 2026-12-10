@@ -2,8 +2,13 @@
 #include <impossible/base.h>
 #include <windows.h>
 #include "dirty.h"
+#include "draw.h"
+#include "frame.h"
 #include "input.h"
 #include "layout.h"
+#include "path.h"
+#include "states.h"
+#include "template_data.h"
 #include "transition.h"
 #include "tree.h"
 
@@ -42,10 +47,15 @@ static void write_i64(DWORD handle_id, int64_t v) {
 typedef struct heap_ctx {
     HANDLE heap;
     size_t used;
+    bool fail_next;
 } heap_ctx;
 
 static void *h_alloc(void *vctx, size_t size) {
     heap_ctx *c = (heap_ctx *)vctx;
+    if (c->fail_next) {
+        c->fail_next = false;
+        return NULL;
+    }
     void *p = HeapAlloc(c->heap, 0, size ? size : 1);
     if (p) c->used += size;
     return p;
@@ -53,6 +63,10 @@ static void *h_alloc(void *vctx, size_t size) {
 
 static void *h_realloc(void *vctx, void *ptr, size_t old_size, size_t new_size) {
     heap_ctx *c = (heap_ctx *)vctx;
+    if (c->fail_next) {
+        c->fail_next = false;
+        return NULL;
+    }
     void *p = ptr ? HeapReAlloc(c->heap, 0, ptr, new_size ? new_size : 1)
                   : HeapAlloc(c->heap, 0, new_size ? new_size : 1);
     if (p) c->used = c->used - old_size + new_size;
@@ -79,8 +93,73 @@ static uint32_t rng_next(uint32_t *s) {
 
 static int64_t abs64(int64_t v) { return v < 0 ? -v : v; }
 
+static void clear_surface(im_surface *s, uint32_t rgb) {
+    for (int y = 0; y < s->height; y++) {
+        uint32_t *row = s->pixels + (size_t)y * (size_t)s->stride;
+        for (int x = 0; x < s->width; x++) row[x] = rgb;
+    }
+}
+
+static bool surfaces_equal(const im_surface *a, const im_surface *b) {
+    if (a->width != b->width || a->height != b->height) return false;
+    for (int y = 0; y < a->height; y++) {
+        const uint32_t *ra = a->pixels + (size_t)y * (size_t)a->stride;
+        const uint32_t *rb = b->pixels + (size_t)y * (size_t)b->stride;
+        for (int x = 0; x < a->width; x++) {
+            if (ra[x] != rb[x]) return false;
+        }
+    }
+    return true;
+}
+
+static void copy_dirty_rects(im_surface *dst, const im_surface *src, const im_dirty_list *dl) {
+    for (uint32_t i = 0; i < dl->count; i++) {
+        im_irect r = dl->rects[i];
+        int x0 = r.left < 0 ? 0 : r.left;
+        int y0 = r.top < 0 ? 0 : r.top;
+        int x1 = r.right > dst->width ? dst->width : r.right;
+        int y1 = r.bottom > dst->height ? dst->height : r.bottom;
+        for (int y = y0; y < y1; y++) {
+            uint32_t *dr = dst->pixels + (size_t)y * (size_t)dst->stride;
+            const uint32_t *sr = src->pixels + (size_t)y * (size_t)src->stride;
+            for (int x = x0; x < x1; x++) dr[x] = sr[x];
+        }
+    }
+}
+
+typedef struct sched_probe {
+    int requests;
+    int cancels;
+} sched_probe;
+
+static bool probe_req(IM_CONTEXT void *ctx, uint32_t delay_ms) {
+    (void)delay_ms;
+    ((sched_probe *)ctx)->requests++;
+    return true;
+}
+
+static void probe_cancel(IM_CONTEXT void *ctx) {
+    ((sched_probe *)ctx)->cancels++;
+}
+
+/* Fixed reference-defined sample timestamps (independent of the runner's own duration fields!). */
+static const uint32_t k_ref_times[IM_TRANS_KIND_COUNT][10] = {
+    [IM_TRANS_ENTRANCE]      = { 0, 20, 40, 80, 120, 167, 220, 280, 330, 367 },
+    [IM_TRANS_POPUP_OPEN]    = { 0, 15, 30, 45, 60, 83, 105, 130, 150, 167 },
+    [IM_TRANS_POPUP_CLOSE]   = { 0, 9, 18, 27, 36, 45, 55, 65, 75, 83 },
+    [IM_TRANS_ADD]           = { 0, 18, 36, 54, 72, 90, 110, 130, 150, 167 },
+    [IM_TRANS_DELETE]        = { 0, 18, 36, 54, 72, 90, 110, 130, 150, 167 },
+    [IM_TRANS_REPOSITION]    = { 0, 40, 80, 120, 160, 200, 240, 280, 320, 367 },
+    [IM_TRANS_REORDER]       = { 0, 22, 44, 66, 88, 110, 132, 155, 178, 200 },
+    [IM_TRANS_CONTENT]       = { 0, 20, 40, 80, 120, 167, 220, 280, 330, 367 },
+    [IM_TRANS_DRILL_IN]      = { 0, 40, 80, 167, 250, 333, 450, 580, 700, 783 },
+    [IM_TRANS_DRILL_OUT]     = { 0, 33, 66, 100, 133, 167, 200, 240, 290, 333 },
+    [IM_TRANS_DRILL_IN_AWAY] = { 0, 10, 20, 30, 40, 50, 60, 75, 90, 100 },
+    [IM_TRANS_DRILL_OUT_AWAY]= { 0, 10, 20, 30, 40, 50, 60, 75, 90, 100 },
+};
+
 int im_main(void) {
-    heap_ctx hctx = { GetProcessHeap(), 0u };
+    heap_ctx hctx = { GetProcessHeap(), 0u, false };
     im_allocator alloc = { h_alloc, h_realloc, h_free, &hctx };
 
     /* 1. Lookup by name and kind; unknown name returns NULL. */
@@ -93,7 +172,7 @@ int im_main(void) {
     CHECK(im_transition_spec_by_name("NavigationThemeTransition") != NULL, "NavigationThemeTransition lookup succeeds");
     CHECK(im_transition_spec_by_name("BogusThemeTransition") == NULL, "Unknown ThemeTransition name returns NULL");
 
-    /* 2. Dump all 10 named transition kinds at 10 instants each for independent double-precision PVL oracle verification! */
+    /* 2. Dump all 12 transition kinds at 10 fixed reference-defined instants each for Q30 1-unit PVL oracle check. */
     for (int ki = 0; ki < IM_TRANS_KIND_COUNT; ki++) {
         im_transition tr;
         if (ki == IM_TRANS_REPOSITION || ki == IM_TRANS_REORDER) {
@@ -101,9 +180,8 @@ int im_main(void) {
         } else {
             im_transition_start(&tr, (im_transition_kind)ki, 1000u, 0u, false);
         }
-        uint32_t dur = tr.move_duration_ms > tr.opacity_duration_ms ? tr.move_duration_ms : tr.opacity_duration_ms;
         for (uint32_t step = 0; step < 10u; step++) {
-            uint32_t dt = (dur * step) / 9u;
+            uint32_t dt = k_ref_times[ki][step];
             im_transition_sample s = im_transition_sample_at(&tr, 1000u + dt);
             write_str(STD_OUTPUT_HANDLE, "TRANS ");
             write_i64(STD_OUTPUT_HANDLE, ki);
@@ -118,142 +196,370 @@ int im_main(void) {
         }
     }
 
-    /* 3. 500 random mid-flight interruptions & reversals: zero discontinuity at interrupt instant + bounded 1-frame step! */
+    /* 3. 500 ACTUAL mid-flight interruptions (reversals & retargets) across X, Y, scale, and opacity! */
     {
         im_transition tr;
-        im_transition_start_offset(&tr, IM_TRANS_REPOSITION, FX(0), FX(0), FX(100), FX(0), 0u, 0u, false);
+        im_transition_start_offset(&tr, IM_TRANS_ENTRANCE, FX(0), FX(0), FX(100), FX(50), 0u, 0u, false);
         uint32_t seed = 0x72A45115u;
         uint32_t t = 0u;
+        int interruptions = 0;
         im_transition_sample prev = im_transition_sample_at(&tr, t);
-        /* Max 1-frame (16ms) PVL displacement for 100-DIP span is < 28 DIPs (initial spline slope ~2.8x linear). */
-        int64_t max_frame_step = FX(30);
-        for (int i = 0; i < 500; i++) {
-            uint32_t dt = 8u + (rng_next(&seed) % 9u); /* 8..16 ms per frame */
+        int64_t max_frame_step = FX(35);
+        while (interruptions < 500) {
+            uint32_t dt = 8u + (rng_next(&seed) % 9u);
             t += dt;
             im_transition_sample cur = im_transition_sample_at(&tr, t);
-            CHECK(abs64((int64_t)cur.translate_x - (int64_t)prev.translate_x) <= max_frame_step,
+            CHECK(abs64((int64_t)cur.translate_x - (int64_t)prev.translate_x) <= max_frame_step &&
+                  abs64((int64_t)cur.translate_y - (int64_t)prev.translate_y) <= max_frame_step,
                   "Random transition frame step stays bounded within single-frame distance");
-            if ((rng_next(&seed) & 3u) == 0u) {
-                im_fixed next_x = FX((int32_t)(rng_next(&seed) % 101u));
-                if ((rng_next(&seed) & 1u) == 0u) {
-                    im_transition_reverse(&tr, t);
-                } else {
-                    im_transition_retarget(&tr, next_x, 0, IM_ONE, IM_ONE, t);
-                }
-                im_transition_sample after = im_transition_sample_at(&tr, t);
-                CHECK(after.translate_x == cur.translate_x && after.opacity == cur.opacity,
-                      "Mid-flight interruption/reversal has zero discontinuity at interrupt timestamp");
-                prev = after;
+            im_fixed nx = FX((int32_t)(rng_next(&seed) % 101u));
+            im_fixed ny = FX((int32_t)(rng_next(&seed) % 61u));
+            im_fixed nsc = (im_fixed)(55706 + (int32_t)(rng_next(&seed) % 14000u)); /* 0.85..1.06 */
+            im_fixed nop = (im_fixed)(rng_next(&seed) % (uint32_t)(IM_ONE + 1));
+            if ((rng_next(&seed) & 1u) == 0u) {
+                im_transition_reverse(&tr, t);
             } else {
-                prev = cur;
+                im_transition_retarget(&tr, nx, ny, nsc, nop, t);
             }
+            interruptions++;
+            im_transition_sample after = im_transition_sample_at(&tr, t);
+            CHECK(after.translate_x == cur.translate_x &&
+                  after.translate_y == cur.translate_y &&
+                  after.scale == cur.scale &&
+                  after.opacity == cur.opacity,
+                  "Mid-flight interruption/reversal preserves zero discontinuity across X, Y, scale, and opacity");
+            prev = after;
         }
-        /* Reversal must progress toward new endpoint and settle cleanly to active==false. */
-        im_transition_start_offset(&tr, IM_TRANS_REPOSITION, FX(0), FX(0), FX(100), FX(0), 10000u, 0u, false);
-        im_transition_sample mid = im_transition_sample_at(&tr, 10080u);
-        im_transition_reverse(&tr, 10080u);
-        im_transition_sample rev_at = im_transition_sample_at(&tr, 10080u);
-        im_transition_sample rev_later = im_transition_sample_at(&tr, 10160u);
-        im_transition_sample rev_end = im_transition_sample_at(&tr, 10500u);
-        CHECK(rev_at.translate_x == mid.translate_x && rev_later.translate_x < rev_at.translate_x &&
-              rev_end.translate_x == 0 && !rev_end.active && !im_transition_is_active(&tr, 10500u),
-              "Reversed transition preserves continuity, moves back toward 0, and settles inactive");
+        CHECK(interruptions == 500, "Executed all 500 actual mid-flight interruptions");
     }
 
-    /* 4. Reduced motion: first frame IS the last, live toggle snaps active transition, re-enabling leaves settled settled! */
-    {
-        im_transition tr;
-        im_transition_start(&tr, IM_TRANS_ENTRANCE, 500u, 2u, true);
-        im_transition_sample first = im_transition_sample_at(&tr, 500u);
-        CHECK(!first.active && first.translate_x == 0 && first.translate_y == 0 && first.opacity == IM_ONE,
-              "Reduced motion starts settled so the first frame is the last");
-
-        im_transition tr2;
-        im_transition_start(&tr2, IM_TRANS_ENTRANCE, 1000u, 0u, false);
-        CHECK(im_transition_is_active(&tr2, 1050u), "Normal entrance transition is active at 50ms");
-        CHECK(im_transition_set_reduced_motion(&tr2, true, 1050u), "Live reduced-motion toggle snaps active transition");
-        im_transition_sample snapped = im_transition_sample_at(&tr2, 1050u);
-        CHECK(!snapped.active && snapped.translate_x == 0 && snapped.opacity == IM_ONE,
-              "Snapped transition immediately reaches final position and opacity");
-        CHECK(!im_transition_set_reduced_motion(&tr2, false, 1060u) && !im_transition_is_active(&tr2, 1060u),
-              "Toggling reduced motion back off leaves settled transition settled");
-    }
-
-    /* 5. Connected node collections, authored RenderTransform+Opacity preservation, and detached exit-ghost ownership! */
+    /* 4. Retarget -> double reversal -> exact non-identity painted settlement on the SAME runner & node! */
     {
         im_tree t; im_tree_init(&t, alloc);
-        im_node *list = im_tree_create_node(&t, IM_ELEM_STACK_PANEL, "List");
-        im_transition_decl d_ent = { IM_ELEM_ENTRANCE_THEME_TRANSITION, FX(60), FX(10), true, true, true, 0 };
-        im_transition_decl d_add = { IM_ELEM_ADD_DELETE_THEME_TRANSITION, 0, 0, false, false, false, 0 };
-        im_transition_decl d_rep = { IM_ELEM_REPOSITION_THEME_TRANSITION, 0, 0, false, false, true, 0 };
-        im_transition_decl d_reo = { IM_ELEM_REORDER_THEME_TRANSITION, 0, 0, false, false, false, 0 };
-        im_transition_decl d_pop = { IM_ELEM_POPUP_THEME_TRANSITION, 0, FX(32), false, true, false, 0 };
-        im_transition_decl d_cnt = { IM_ELEM_CONTENT_THEME_TRANSITION, FX(24), 0, true, false, false, 0 };
-        im_transition_decl d_nav = { IM_ELEM_NAVIGATION_THEME_TRANSITION, 0, 0, false, false, false, IM_ELEM_DRILL_IN_NAV_INFO };
-        CHECK(im_node_add_transition_decl(list, &d_ent) && im_node_add_transition_decl(list, &d_add) &&
-              im_node_add_transition_decl(list, &d_rep) && im_node_add_transition_decl(list, &d_reo) &&
-              im_node_add_transition_decl(list, &d_pop) && im_node_add_transition_decl(list, &d_cnt) &&
-              im_node_add_transition_decl(list, &d_nav),
-              "All 7 named transition declarations attach cleanly to owning node");
-
-        im_node *item = im_tree_create_node(&t, IM_ELEM_BORDER, "Item0");
-        im_node_set_size(item, FX(40), FX(20));
-        im_node_set_alignment(item, IM_ALIGN_START, IM_ALIGN_START);
-        im_transform authored = im_transform_translate(FX(5), FX(0));
-        im_node_set_render_transform(item, &authored, 0, 0);
-        item->opacity = IM_ONE / 2; /* Authored 0.5 opacity */
-        im_tree_append_child(&t, list, item);
-        t.root = list;
-        im_layout_run(&t, list, FX(200), FX(100), IM_ONE);
-
-        /* Trigger entrance transition: composes with authored translate(+5, 0) & opacity 0.5 without overwriting them! */
+        im_node *node = im_tree_create_node(&t, IM_ELEM_BORDER, "RevNode");
         im_transition tr;
-        CHECK(im_transition_on_enter(list, &tr, 0u, 1u, false) && tr.delay_ms == 33u && tr.from_x == FX(60),
-              "im_transition_on_enter uses per-declaration FromHorizontalOffset=60 and stagger delay=33ms");
-        CHECK(im_transition_apply_to_node(&tr, item, 33u), "Transition active at start of stagger window");
-        CHECK(item->has_render_transform && item->opacity == IM_ONE / 2 && im_node_effective_opacity(item) == 0,
-              "Active transition preserves authored RenderTransform and Opacity while composing effective opacity");
-        im_transform dev_tr;
-        int64_t ox = 0, oy = 0;
-        CHECK(im_node_device_transform(item, IM_ONE, &dev_tr) && im_transform_point_q30(&dev_tr, 0, 0, &ox, &oy) &&
-              ox == im_fixed_to_q30(FX(65)),
-              "Device transform composes authored translate(+5) + transition translate(+60) = +65");
-        /* Settle transition -> clears transition_transform/opacity and restores pure authored +5 and 0.5! */
-        CHECK(!im_transition_apply_to_node(&tr, item, 1000u) && !item->has_transition_transform &&
-              im_node_effective_opacity(item) == IM_ONE / 2 && item->has_render_transform,
-              "Settled transition clears presentation state and restores pure authored transform and opacity");
+        /* Start A(0,0,1,1) -> B(100,0,1,1), retarget at 60ms to C(40, 20, 0.9, 0.5), reverse twice, settle! */
+        im_transition_start_offset(&tr, IM_TRANS_REPOSITION, FX(0), FX(0), FX(100), FX(0), 1000u, 0u, false);
+        im_transition_sample s1 = im_transition_sample_at(&tr, 1060u);
+        im_transition_retarget(&tr, FX(40), FX(20), (im_fixed)58982, IM_ONE / 2, 1060u);
+        im_transition_reverse(&tr, 1110u); /* now heading back toward s1 */
+        im_transition_sample r1_mid = im_transition_sample_at(&tr, 1140u);
+        im_transition_reverse(&tr, 1140u); /* second reverse: heading back toward C(40, 20, 0.9, 0.5)! */
+        im_transition_sample r2_at = im_transition_sample_at(&tr, 1140u);
+        CHECK(r2_at.translate_x == r1_mid.translate_x && r2_at.opacity == r1_mid.opacity,
+              "Double reversal preserves exact continuity at second reversal instant");
+        /* Apply terminal settled sample to node: must preserve non-identity endpoint C rather than clearing! */
+        CHECK(!im_transition_apply_to_node(&tr, node, 2000u), "Double-reversed runner settles inactive");
+        CHECK(node->has_transition_transform &&
+              node->transition_transform.dx == im_fixed_to_q30(FX(40)) &&
+              node->transition_transform.dy == im_fixed_to_q30(FX(20)) &&
+              node->transition_opacity == IM_ONE / 2 &&
+              s1.translate_x > 0,
+              "Settled non-identity endpoint C stays applied on node after retarget + double reversal");
+        im_tree_destroy_subtree(&t, node);
+        im_tree_destroy(&t);
+    }
 
-        /* Popup, Content, Navigation DrillIn/DrillOut, Reposition, Reorder triggers from owning declarations. */
-        im_transition tr_pop, tr_cnt, tr_nav_in, tr_nav_out, tr_rep, tr_reo;
-        CHECK(im_transition_on_popup_open(list, &tr_pop, 0u, false) && tr_pop.from_y == FX(32), "Popup uses declared FromVerticalOffset");
-        CHECK(im_transition_on_content_change(list, &tr_cnt, 0u, false) && tr_cnt.from_x == FX(24), "Content uses declared HorizontalOffset");
-        CHECK(im_transition_on_navigate(list, &tr_nav_in, false, 0u, false) && tr_nav_in.kind == IM_TRANS_DRILL_IN &&
-              tr_nav_in.origin_x == IM_ONE / 2 && tr_nav_in.origin_y == IM_ONE / 2,
-              "Forward DrillIn navigation scales around element center (0.5, 0.5)");
-        CHECK(im_transition_on_navigate(list, &tr_nav_out, true, 0u, false) && tr_nav_out.kind == IM_TRANS_DRILL_OUT,
-              "Back navigation selects DrillOut");
-        CHECK(im_transition_on_reposition(list, &tr_rep, (im_rect){0, 0, FX(40), FX(20)}, (im_rect){FX(50), 0, FX(90), FX(20)}, 0u, 1u, false) &&
-              tr_rep.from_x == FX(-50), "Reposition computes delta old - new");
-        CHECK(im_transition_on_reorder(list, &tr_reo, (im_rect){0, FX(20), FX(40), FX(40)}, (im_rect){0, 0, FX(40), FX(20)}, 0u, false) &&
-              tr_reo.from_y == FX(20), "Reorder computes delta old - new");
+    /* 5. Stock compiled IM_TEMPLATE_LIST_VIEW instantiation, scope separation, ordinary tree ops, and scheduler idle! */
+    {
+        im_tree t; im_tree_init(&t, alloc);
+        im_palette pal = { IM_DARK, { 0 } };
+        im_frame_scheduler sched; im_frame_init(&sched, 16u);
+        im_transition_controller ctrl;
+        CHECK(im_transition_controller_init(&ctrl, &t, &sched, alloc), "Controller initializes cleanly");
 
-        /* Outgoing delete visual: snapshot into ghosts, IMMEDIATELY destroy item subtree, step ghost & verify hit-test + dirty cleanup! */
+        im_node *lv = im_tree_instantiate_template(&t, &pal, IM_TEMPLATE_LIST_VIEW, "StockListView");
+        CHECK(lv != NULL, "Stock IM_TEMPLATE_LIST_VIEW instantiates cleanly");
+        CHECK(lv->transition_decl_count == 4u, "Stock ListView reads back all 4 ItemContainerTransitions declarations");
+        bool has_add = false, has_ent = false, has_reo = false, has_cnt = false, all_item_scope = true;
+        for (uint32_t i = 0; i < lv->transition_decl_count; i++) {
+            if (lv->transition_decls[i].scope != IM_TRANS_SCOPE_ITEM_CONTAINER) all_item_scope = false;
+            if (lv->transition_decls[i].kind == IM_ELEM_ADD_DELETE_THEME_TRANSITION) has_add = true;
+            if (lv->transition_decls[i].kind == IM_ELEM_ENTRANCE_THEME_TRANSITION) has_ent = true;
+            if (lv->transition_decls[i].kind == IM_ELEM_REORDER_THEME_TRANSITION) has_reo = true;
+            if (lv->transition_decls[i].kind == IM_ELEM_CONTENT_THEME_TRANSITION) has_cnt = true;
+        }
+        CHECK(has_add && has_ent && has_reo && has_cnt && all_item_scope,
+              "Stock ListView declarations preserve all 4 kinds and IM_TRANS_SCOPE_ITEM_CONTAINER");
+
+        /* Atomic overflow refusal on im_node_set_transition_decls leaves existing declarations untouched! */
+        im_transition_decl nine[9];
+        for (int i = 0; i < 9; i++) {
+            nine[i] = (im_transition_decl){ IM_ELEM_ENTRANCE_THEME_TRANSITION, 0, 0, false, false, true, 0, IM_TRANS_SCOPE_SELF };
+        }
+        CHECK(!im_node_set_transition_decls(lv, nine, 9u) && lv->transition_decl_count == 4u,
+              "Exceeding 8 transition declarations fails atomically without mutating existing collection");
+
+        t.root = lv;
+        /* Ordinary batch insertion via im_tree_append_child automatically starts staggered Entrance transitions! */
+        im_transition_controller_set_context(&ctrl, 100u, NULL, IM_ONE);
+        im_transition_controller_begin_batch(&ctrl);
+        im_node *it0 = im_tree_create_node(&t, IM_ELEM_BORDER, "It0");
+        im_node *it1 = im_tree_create_node(&t, IM_ELEM_BORDER, "It1");
+        CHECK(im_tree_append_child(&t, lv, it0) && im_tree_append_child(&t, lv, it1),
+              "Ordinary im_tree_append_child succeeds on stock ListView");
+        CHECK(im_transition_controller_active_count(&ctrl) == 2u && it0->has_transition_transform && it1->has_transition_transform,
+              "Stock ListView append automatically starts transitions without manual trigger calls");
+
+        /* Step scheduler while animating so a frame request is armed, then verify idle cancel after settlement! */
+        im_dirty_list dl; im_dirty_init(&dl, 200, 200);
+        sched_probe sp = { 0, 0 };
+        CHECK(im_frame_step(&sched, &dl, true, 100u, probe_req, probe_cancel, &sp) && sp.requests == 1,
+              "Frame scheduler requests a frame while transitions are active");
+
+        /* Delayed-sample optimization (R1 #13): during an active stagger delay, unchanged sample does not re-dirty paint_dirty! */
+        {
+            im_transition dtr;
+            im_transition_start(&dtr, IM_TRANS_ENTRANCE, 100u, 1u, false); /* delay_ms = 33ms */
+            CHECK(dtr.delay_ms == 33u && im_transition_apply_to_node(&dtr, it1, 105u), "Staggered item active at 5ms");
+            it1->paint_dirty = false;
+            CHECK(im_transition_apply_to_node(&dtr, it1, 120u) && !it1->paint_dirty,
+                  "Unchanged delayed stagger sample does not re-invalidate paint_dirty");
+        }
+
+        /* Refused mutation starts NO transition! */
+        im_node *bad = im_tree_create_node(&t, IM_ELEM_BORDER, "Bad");
+        CHECK(!im_tree_insert_child(&t, lv, 999u, bad) && im_transition_controller_active_count(&ctrl) == 2u,
+              "Refused out-of-range insert starts no transition");
+        im_tree_destroy_subtree(&t, bad);
+
+        /* Step through settlement: first idle step requests the final settled paint, then after painting goes idle! */
+        im_dirty_init(&dl, 200, 200);
+        bool anim = im_transition_controller_step(&ctrl, &dl, IM_ONE, 1000u);
+        CHECK(!anim && im_transition_controller_active_count(&ctrl) == 0u, "Stock ListView transitions settle inactive");
+        CHECK(im_frame_step(&sched, &dl, false, 1000u, probe_req, probe_cancel, &sp),
+              "Frame scheduler schedules final settled paint when animation finishes");
+        uint64_t tok = im_frame_begin_paint(&sched);
+        im_frame_on_painted(&sched, tok, 1000u);
+        im_dirty_init(&dl, 200, 200);
+        int reqs_before_idle = sp.requests;
+        CHECK(!im_frame_step(&sched, &dl, false, 1016u, probe_req, probe_cancel, &sp) && sp.requests == reqs_before_idle,
+              "Frame scheduler transitions cleanly to idle after final settled paint with zero extra requests");
+
+        /* Scope separation: panel with SELF offset=80 and CHILDREN offset=20 plays distinct offsets on panel vs child! */
+        im_node *panel = im_tree_create_node(&t, IM_ELEM_STACK_PANEL, "ScopedPanel");
+        im_transition_decl d_self = { IM_ELEM_ENTRANCE_THEME_TRANSITION, FX(80), 0, true, false, false, 0, IM_TRANS_SCOPE_SELF };
+        im_transition_decl d_chld = { IM_ELEM_ENTRANCE_THEME_TRANSITION, FX(20), 0, true, false, false, 0, IM_TRANS_SCOPE_CHILDREN };
+        CHECK(im_node_add_transition_decl(panel, &d_self) && im_node_add_transition_decl(panel, &d_chld),
+              "Panel accepts both SELF and CHILDREN scoped Entrance declarations");
+        im_transition_controller_set_context(&ctrl, 2000u, NULL, IM_ONE);
+        CHECK(im_transition_controller_enter_node(&ctrl, panel, 2000u) && panel->transition_transform.dx == im_fixed_to_q30(FX(80)),
+              "SELF-scoped Entrance plays panel offset +80");
+        im_node *sub = im_tree_create_node(&t, IM_ELEM_BORDER, "ScopedChild");
+        CHECK(im_tree_append_child(&t, panel, sub) && sub->transition_transform.dx == im_fixed_to_q30(FX(20)),
+              "CHILDREN-scoped Entrance plays child offset +20 (not panel's +80)");
+
+        /* Direct destruction of attached subtree with active descendant while unrelated sibling is animating! */
+        im_node *sub2 = im_tree_create_node(&t, IM_ELEM_BORDER, "SiblingAnim");
+        CHECK(im_tree_append_child(&t, panel, sub2) && im_transition_controller_active_count(&ctrl) == 3u,
+              "Unrelated sibling also animating");
+        im_tree_destroy_subtree(&t, sub); /* Destroys active descendant directly! */
+        CHECK(im_transition_controller_active_count(&ctrl) == 2u,
+              "Direct im_tree_destroy_subtree unregisters destroyed descendant runner before freeing");
+        CHECK(im_transition_controller_step(&ctrl, &dl, IM_ONE, 2050u),
+              "Ticking after direct subtree destruction succeeds safely while sibling continues animating");
+
+        /* Owner-level live reduced motion settles active/delayed nodes, clears ghosts, and governs future ops! */
+        CHECK(im_transition_controller_set_reduced_motion(&ctrl, true, &dl, 2060u) &&
+              im_transition_controller_active_count(&ctrl) == 0u &&
+              !sub2->has_transition_transform,
+              "Controller live reduced motion settles active runners immediately");
+        im_node *sub3 = im_tree_create_node(&t, IM_ELEM_BORDER, "NoAnim");
+        CHECK(im_tree_append_child(&t, panel, sub3) && im_transition_controller_active_count(&ctrl) == 0u,
+              "Future operations under controller reduced motion start settled");
+        CHECK(!im_transition_controller_set_reduced_motion(&ctrl, false, &dl, 2080u) &&
+              im_transition_controller_active_count(&ctrl) == 0u,
+              "Disabling reduced motion leaves settled transitions settled");
+
+        im_tree_destroy_subtree(&t, panel);
+        im_transition_controller_destroy(&ctrl);
+        im_tree_destroy(&t);
+    }
+
+    /* 6. Navigation (bare -> Entrance, DrillIn incoming+outgoing, Suppress clears presentation) + PopupClose. */
+    {
+        im_tree t; im_tree_init(&t, alloc);
+        im_node *host = im_tree_create_node(&t, IM_ELEM_GRID, "NavHost");
+        im_node *page = im_tree_create_node(&t, IM_ELEM_BORDER, "Page");
+        im_transition_decl d_bare = { IM_ELEM_NAVIGATION_THEME_TRANSITION, 0, 0, false, false, false, 0, IM_TRANS_SCOPE_SELF };
+        im_node_set_transition_decls(host, &d_bare, 1u);
+        im_transition in_tr, out_tr;
+        CHECK(im_transition_on_navigate_ex(host, &in_tr, &out_tr, page, false, 0u, false) &&
+              in_tr.kind == IM_TRANS_ENTRANCE && !out_tr.active,
+              "Bare NavigationThemeTransition dispatches Entrance per ThemeTransitions.cpp:233");
+
+        im_transition_decl d_drill = { IM_ELEM_NAVIGATION_THEME_TRANSITION, 0, 0, false, false, false, IM_ELEM_DRILL_IN_NAV_INFO, IM_TRANS_SCOPE_SELF };
+        im_node_set_transition_decls(host, &d_drill, 1u);
+        CHECK(im_transition_on_navigate_ex(host, &in_tr, &out_tr, page, false, 0u, false) &&
+              in_tr.kind == IM_TRANS_DRILL_IN && out_tr.kind == IM_TRANS_DRILL_IN_AWAY &&
+              in_tr.has_opacity_spline && out_tr.has_opacity_spline,
+              "DrillIn forward starts both incoming DrillIn and outgoing DrillInAway with opacity splines");
+        CHECK(im_transition_on_navigate_ex(host, &in_tr, &out_tr, page, true, 0u, false) &&
+              in_tr.kind == IM_TRANS_DRILL_OUT && out_tr.kind == IM_TRANS_DRILL_OUT_AWAY,
+              "DrillIn back starts both incoming DrillOut and outgoing DrillOutAway");
+
+        im_transition_apply_to_node(&in_tr, page, 50u);
+        CHECK(page->has_transition_transform, "Page has active drill presentation before suppress");
+        im_transition_decl d_sup = { IM_ELEM_NAVIGATION_THEME_TRANSITION, 0, 0, false, false, false, IM_ELEM_SUPPRESS_NAV_INFO, IM_TRANS_SCOPE_SELF };
+        im_node_set_transition_decls(host, &d_sup, 1u);
+        CHECK(!im_transition_on_navigate_ex(host, &in_tr, &out_tr, page, false, 60u, false) &&
+              !page->has_transition_transform && page->transition_opacity == IM_ONE,
+              "SuppressNavigationTransitionInfo returns false and clears existing node presentation");
+
+        im_transition_decl d_pop = { IM_ELEM_POPUP_THEME_TRANSITION, 0, FX(32), false, true, false, 0, IM_TRANS_SCOPE_SELF };
+        im_node_set_transition_decls(host, &d_pop, 1u);
+        im_transition pop_c;
+        CHECK(im_transition_on_popup_close(host, &pop_c, 0u, false) && pop_c.kind == IM_TRANS_POPUP_CLOSE &&
+              pop_c.from_opacity == IM_ONE && pop_c.to_opacity == 0,
+              "PopupClose starts fade-out transition from 1 to 0");
+
+        im_tree_destroy_subtree(&t, host);
+        im_tree_destroy_subtree(&t, page);
+        im_tree_destroy(&t);
+    }
+
+    /* 7. Painted Path pixels (authored opacity + noncommuting transform + ancestor transform), hit-test,
+          dirty-only == full-render, drawable BGRA exit ghost after destruction, reinsertion, tag reuse,
+          17th exit exhaustion, and snapshot OOM! */
+    {
+        const int W = 128, H = 96;
+        uint32_t *pix_full = (uint32_t *)alloc.alloc(alloc.ctx, (size_t)W * (size_t)H * sizeof(uint32_t));
+        uint32_t *pix_dirty = (uint32_t *)alloc.alloc(alloc.ctx, (size_t)W * (size_t)H * sizeof(uint32_t));
+        CHECK(pix_full != NULL && pix_dirty != NULL, "Allocated test surfaces");
+
+        im_palette pal = { IM_DARK, { 0 } };
+        im_surface s_full = { pix_full, W, H, W, pal, IM_ONE, NULL, NULL };
+        im_surface s_dirty = { pix_dirty, W, H, W, pal, IM_ONE, NULL, NULL };
+        clear_surface(&s_full, 0x00101010u);
+        clear_surface(&s_dirty, 0x00101010u);
+
+        im_tree t; im_tree_init(&t, alloc);
+        im_node *root = im_tree_create_node(&t, IM_ELEM_CANVAS, "Root");
+        im_node_set_size(root, FX(W), FX(H));
+        im_transform anc_tr = im_transform_translate(FX(10), FX(10));
+        im_node_set_render_transform(root, &anc_tr, 0, 0);
+
+        /* Path child: 20x20 square M0,0 L20,0 L20,20 L0,20 Z, fill #FFFF0000, authored opacity 0.5, scale 1.5 + tx +4! */
+        im_node *pnode = im_tree_create_node(&t, IM_ELEM_PATH, "AnimPath");
+        im_node_set_size(pnode, FX(20), FX(20));
+        static const im_path_seg k_sq[5] = {
+            { IM_PATH_MOVE, 0, 0, 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(20), 0, 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, FX(20), FX(20), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_LINE, 0, FX(20), 0, 0, 0, 0, 0, false, false },
+            { IM_PATH_CLOSE, 0, 0, 0, 0, 0, 0, 0, false, false },
+        };
+        pnode->path_seg_start = 0u;
+        pnode->path_seg_count = 5u;
+        pnode->path_has_fill = true;
+        pnode->path_fill_brush = IM_BRUSH_COUNT;
+        pnode->path_fill_argb = 0xFFFF0000u;
+        pnode->opacity = IM_ONE / 2;
+        im_transform auth_tr;
+        im_transform_composite(0, 0, (im_fixed)(IM_ONE + IM_ONE / 2), (im_fixed)(IM_ONE + IM_ONE / 2), 0, 0, 0, FX(4), 0, &auth_tr);
+        im_node_set_render_transform(pnode, &auth_tr, 0, 0);
+        im_tree_append_child(&t, root, pnode);
+        t.root = root;
+        im_layout_run(&t, root, FX(W), FX(H), IM_ONE);
+
+        /* Initial render into both surfaces before transition. */
+        im_state_machine sm;
+        for (size_t si = 0; si < sizeof(sm); si++) ((uint8_t *)&sm)[si] = 0u;
+        sm.palette = pal;
+        sm.tables.path_segs = k_sq;
+        sm.tables.path_seg_count = 5u;
+        im_states_draw_path_node(&sm, pnode, &s_full, alloc, k_sq, 0u);
+        im_states_draw_path_node(&sm, pnode, &s_dirty, alloc, k_sq, 0u);
+        im_dirty_list dl; im_dirty_init(&dl, W, H);
+        im_dirty_collect_tree(&dl, &t, root, IM_ONE); /* baseline last_dev_rect */
+
+        /* Start Entrance transition (+30, 0) and apply at t=50ms (mid-flight!). */
+        im_transition tr;
+        im_transition_start_offset(&tr, IM_TRANS_ENTRANCE, FX(30), 0, 0, 0, 0u, 0u, false);
+        CHECK(im_transition_apply_to_node(&tr, pnode, 50u), "Path transition active at 50ms");
+        im_transition_sample mid_s = im_transition_sample_at(&tr, 50u);
+
+        /* Hit-test at moved coordinates vs vacated coordinates! */
+        im_fixed moved_x = FX(10) + FX(4) + mid_s.translate_x + FX(10);
+        im_fixed moved_y = FX(10) + FX(10);
+        CHECK(im_input_hit_test(root, IM_ONE, moved_x, moved_y, NULL, NULL) == pnode,
+              "Mid-flight hit-test hits transitioning Path at moved coordinates under ancestor transform");
+        CHECK(im_input_hit_test(root, IM_ONE, FX(15), FX(15), NULL, NULL) == root,
+              "Mid-flight hit-test misses vacated coordinates");
+
+        /* Dirty-only repaint vs full render at mid-flight + verify faded red pixel! */
+        im_dirty_init(&dl, W, H);
+        im_dirty_collect_tree(&dl, &t, root, IM_ONE);
+        clear_surface(&s_full, 0x00101010u);
+        im_states_draw_path_node(&sm, pnode, &s_full, alloc, k_sq, 0u);
+        copy_dirty_rects(&s_dirty, &s_full, &dl);
+        CHECK(surfaces_equal(&s_full, &s_dirty), "Mid-flight dirty-only repaint equals full render");
+        uint32_t mid_px = s_full.pixels[(size_t)(moved_y >> 16) * (size_t)W + (size_t)(moved_x >> 16)];
+        uint32_t mid_r = (mid_px >> 16) & 0xFFu;
+        CHECK(mid_r > 0x10u && mid_r < 0x80u, "Mid-flight painted pixel reflects composed authored(0.5) * transition opacity");
+
+        /* Snapshot outgoing visual from s_full, immediately destroy pnode, paint ghost, verify pixels + cleanup! */
+        im_transition_decl d_ad = { IM_ELEM_ADD_DELETE_THEME_TRANSITION, 0, 0, false, false, false, 0, IM_TRANS_SCOPE_CHILDREN };
+        im_node_add_transition_decl(root, &d_ad);
+        /* Set pnode bounds to the rendered region [20..50, 10..40] for ghost snapshot test. */
+        pnode->absolute_rect = (im_rect){ FX(20), FX(10), FX(50), FX(40) };
+        pnode->opacity = IM_ONE;
         im_transition_ghosts ghosts;
         for (size_t gi = 0; gi < sizeof(ghosts); gi++) ((uint8_t *)&ghosts)[gi] = 0u;
-        CHECK(im_transition_on_delete(list, &ghosts, item, 42u, 0xFF336699u, 0u, false), "Delete snapshots outgoing visual");
-        im_tree_destroy_subtree(&t, item); /* Immediate destruction while exit animation is active! */
-        CHECK(im_input_hit_test(list, IM_ONE, FX(10), FX(10), NULL, NULL) == list,
-              "Destroyed outgoing item stops participating in hit-testing immediately");
-        im_dirty_list dl;
-        im_dirty_init(&dl, 200, 100);
-        CHECK(im_transition_ghosts_step(&ghosts, &dl, IM_ONE, 50u) && dl.count == 1u,
-              "Active exit ghost steps safely after node destruction and emits dirty rect");
-        /* Cancel ghost (e.g. reinsertion) emits cleanup dirty rect and deactivates cleanly! */
-        im_dirty_init(&dl, 200, 100);
-        CHECK(im_transition_ghosts_cancel(&ghosts, 42u, &dl) && dl.count == 1u &&
-              !im_transition_ghosts_step(&ghosts, &dl, IM_ONE, 80u),
-              "Cancelling exit ghost emits cleanup dirty rect and clears active slot");
+        CHECK(im_transition_on_delete_snapshot(root, &ghosts, pnode, 77u, 0xFF00FF00u, &s_full, IM_ONE, alloc, NULL, 0u, false),
+              "Snapshot exit ghost clones BGRA pixels from rendered surface");
+        im_tree_destroy_subtree(&t, pnode); /* Immediate destruction! */
+
+        clear_surface(&s_full, 0x00101010u);
+        clear_surface(&s_dirty, 0x00101010u);
+        im_dirty_init(&dl, W, H);
+        CHECK(im_transition_ghosts_step(&ghosts, &dl, IM_ONE, 40u) && dl.count > 0u,
+              "Exit ghost steps after node destruction and emits dirty rect");
+        im_transition_ghosts_draw(&ghosts, &s_full, IM_ONE, 40u);
+        copy_dirty_rects(&s_dirty, &s_full, &dl);
+        CHECK(surfaces_equal(&s_full, &s_dirty), "Exit ghost dirty-only repaint equals full render");
+        bool saw_ghost_px = false;
+        for (int y = 10; y < 40; y++) {
+            for (int x = 20; x < 50; x++) {
+                if (s_full.pixels[(size_t)y * (size_t)W + (size_t)x] != 0x00101010u) saw_ghost_px = true;
+            }
+        }
+        CHECK(saw_ghost_px, "Destroyed outgoing visual renders recognizable faded/scaled snapshot pixels");
+
+        /* Tag reuse preserves previous damage! Move same tag 77 to [70..90, 50..70] and flush old [20..50, 10..40]. */
+        im_node *dummy = im_tree_create_node(&t, IM_ELEM_BORDER, "Dummy");
+        dummy->absolute_rect = (im_rect){ FX(70), FX(50), FX(90), FX(70) };
+        im_dirty_init(&dl, W, H);
+        CHECK(im_transition_on_delete_snapshot(root, &ghosts, dummy, 77u, 0xFF0000FFu, NULL, IM_ONE, alloc, &dl, 50u, false),
+              "Tag reuse succeeds");
+        CHECK(dl.count == 1u && dl.rects[0].left == 20 && dl.rects[0].right == 50,
+              "Tag reuse flushes prior location damage before overwriting slot");
+
+        /* Snapshot OOM fails cleanly without disturbing existing slot or leaking! */
+        hctx.fail_next = true;
+        CHECK(!im_transition_on_delete_snapshot(root, &ghosts, dummy, 88u, 0xFF0000FFu, &s_full, IM_ONE, alloc, NULL, 50u, false),
+              "Snapshot allocation failure returns false cleanly without leaking");
+
+        /* Fill remaining 15 slots -> 17th simultaneous exit returns false cleanly while 16 survive; freeing 1 allows reuse! */
+        for (uint32_t k = 1u; k < IM_MAX_EXIT_GHOSTS; k++) {
+            CHECK(im_transition_on_delete(root, &ghosts, dummy, 100u + k, 0xFF224466u, 50u, false),
+                  "Filling 16 ghost slots succeeds");
+        }
+        CHECK(!im_transition_on_delete(root, &ghosts, dummy, 999u, 0xFF224466u, 50u, false),
+              "17th simultaneous exit returns false cleanly when pool is full");
+        CHECK(im_transition_ghosts_cancel(&ghosts, 101u, &dl), "Cancelling one ghost frees its slot");
+        CHECK(im_transition_on_delete(root, &ghosts, dummy, 999u, 0xFF224466u, 50u, false),
+              "Freed ghost slot is reused cleanly");
+
+        /* Natural completion frees all ghost pixel buffers and clears active state. */
+        im_dirty_init(&dl, W, H);
+        CHECK(!im_transition_ghosts_step(&ghosts, &dl, IM_ONE, 500u), "All ghosts finish cleanly at 500ms");
+        im_transition_ghosts_destroy(&ghosts);
+
+        im_tree_destroy_subtree(&t, dummy);
         im_tree_destroy(&t);
+        alloc.free(alloc.ctx, pix_full, (size_t)W * (size_t)H * sizeof(uint32_t));
+        alloc.free(alloc.ctx, pix_dirty, (size_t)W * (size_t)H * sizeof(uint32_t));
     }
 
     CHECK(hctx.used == 0u, "all theme transition tests freed 100% of allocated memory");

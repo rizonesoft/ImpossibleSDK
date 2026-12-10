@@ -4648,27 +4648,31 @@ class Drawing(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("test_transition: ALL PASSED", res.stdout)
 
-        # Independent double-precision PVL oracle for all 10 transition kinds x 10 instants (within 1 fixed unit).
+        # Independent double-precision PVL + DrillIn opacity-spline oracle for all 12 kinds x 10 fixed timestamps (<= 1 raw 16.16 unit).
         pvl_x1, pvl_y1, pvl_x2, pvl_y2 = 6554 / 65536.0, 58982 / 65536.0, 13107 / 65536.0, 1.0
-        # (move_dur, op_dur, fx, fy, fs, ts, fo, to, ox, oy)
+        dop_x1, dop_y1, dop_x2, dop_y2 = 11141 / 65536.0, 11141 / 65536.0, 0.0, 1.0
+        # (move_dur, op_dur, fx, fy, fs, ts, fo, to, ox, oy, op_spline, ref_times)
         specs = [
-            (367, 167, 0.0, 28.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0),           # 0: Entrance (pinned DependencyProperty.cpp:687)
-            (167, 83, 0.0, 40.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0),            # 1: PopupOpen (pinned DependencyProperty.cpp:687)
-            (83, 83, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0),              # 2: PopupClose
-            (167, 167, 0.0, 0.0, 55706 / 65536.0, 1.0, 0.0, 1.0, 0.5, 0.5),# 3: Add
-            (167, 167, 0.0, 0.0, 1.0, 55706 / 65536.0, 1.0, 0.0, 0.5, 0.5),# 4: Delete
-            (367, 0, 80.0, -40.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0),           # 5: Reposition
-            (200, 0, 80.0, -40.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0),           # 6: Reorder
-            (367, 167, 0.0, 28.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0),           # 7: Content (pinned DependencyProperty.cpp:687)
-            (783, 333, 0.0, 0.0, 61604 / 65536.0, 1.0, 0.0, 1.0, 0.5, 0.5),# 8: DrillIn (pinned ThemeTransitions.cpp:2859, .h:328)
-            (333, 333, 0.0, 0.0, 69468 / 65536.0, 1.0, 0.0, 1.0, 0.5, 0.5),# 9: DrillOut (pinned ThemeTransitions.cpp:2945, .h:328)
+            (367, 167, 0.0, 28.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, False, (0, 20, 40, 80, 120, 167, 220, 280, 330, 367)),
+            (167, 83, 0.0, 40.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, False, (0, 15, 30, 45, 60, 83, 105, 130, 150, 167)),
+            (83, 83, 0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0, 0.0, False, (0, 9, 18, 27, 36, 45, 55, 65, 75, 83)),
+            (167, 167, 0.0, 0.0, 55706 / 65536.0, 1.0, 0.0, 1.0, 0.5, 0.5, False, (0, 18, 36, 54, 72, 90, 110, 130, 150, 167)),
+            (167, 167, 0.0, 0.0, 1.0, 55706 / 65536.0, 1.0, 0.0, 0.5, 0.5, False, (0, 18, 36, 54, 72, 90, 110, 130, 150, 167)),
+            (367, 0, 80.0, -40.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, False, (0, 40, 80, 120, 160, 200, 240, 280, 320, 367)),
+            (200, 0, 80.0, -40.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, False, (0, 22, 44, 66, 88, 110, 132, 155, 178, 200)),
+            (367, 167, 0.0, 28.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, False, (0, 20, 40, 80, 120, 167, 220, 280, 330, 367)),
+            (783, 333, 0.0, 0.0, 61604 / 65536.0, 1.0, 0.0, 1.0, 0.5, 0.5, True, (0, 40, 80, 167, 250, 333, 450, 580, 700, 783)),
+            (333, 333, 0.0, 0.0, 69468 / 65536.0, 1.0, 0.0, 1.0, 0.5, 0.5, True, (0, 33, 66, 100, 133, 167, 200, 240, 290, 333)),
+            (100, 100, 0.0, 0.0, 1.0, 68157 / 65536.0, 1.0, 0.0, 0.5, 0.5, True, (0, 10, 20, 30, 40, 50, 60, 75, 90, 100)),
+            (100, 100, 0.0, 0.0, 1.0, 62915 / 65536.0, 1.0, 0.0, 0.5, 0.5, True, (0, 10, 20, 30, 40, 50, 60, 75, 90, 100)),
         ]
-        trans_rows = 0
+        seen_pairs = set()
         for line in res.stdout.splitlines():
             if line.startswith("TRANS "):
                 toks = [int(x) for x in line.split()[1:]]
                 ki, dt, gx, gy, gsc, gop, gox, goy = toks
-                md, od, fx, fy, fs, ts, fo, to, ox, oy = specs[ki]
+                seen_pairs.add((ki, dt))
+                md, od, fx, fy, fs, ts, fo, to, ox, oy, has_op_sp, _times = specs[ki]
                 if md == 0 or dt >= md:
                     wx, wy, wsc = 0.0, 0.0, ts
                 else:
@@ -4678,19 +4682,23 @@ class Drawing(unittest.TestCase):
                     wsc = fs + (ts - fs) * p
                 if od == 0 or dt >= od:
                     wop = to
+                elif has_op_sp:
+                    op_p = self._exact_bezier(dop_x1, dop_y1, dop_x2, dop_y2, dt / float(od))
+                    wop = fo + (to - fo) * op_p
                 else:
                     wop = fo + (to - fo) * (dt / float(od))
-                # 16.16 progress quantization error scales linearly with travel span (<= 1.0 DIP / <= 16 fixed LSB).
-                self.assertLessEqual(abs(gx / 65536.0 - wx), 0.02, f"TRANS ki={ki} dt={dt} x")
-                self.assertLessEqual(abs(gy / 65536.0 - wy), 0.02, f"TRANS ki={ki} dt={dt} y")
-                self.assertLessEqual(abs(gsc - round(wsc * 65536.0)), 2, f"TRANS ki={ki} dt={dt} scale")
-                self.assertLessEqual(abs(gop - round(wop * 65536.0)), 1, f"TRANS ki={ki} dt={dt} opacity")
+                # Q30 spline interpolation must agree with double-precision oracle within 1 raw 16.16 unit on all channels.
+                self.assertLessEqual(abs(gx - round(wx * 65536.0)), 1, f"TRANS ki={ki} dt={dt} x got={gx} want={round(wx * 65536.0)}")
+                self.assertLessEqual(abs(gy - round(wy * 65536.0)), 1, f"TRANS ki={ki} dt={dt} y got={gy} want={round(wy * 65536.0)}")
+                self.assertLessEqual(abs(gsc - round(wsc * 65536.0)), 1, f"TRANS ki={ki} dt={dt} scale got={gsc} want={round(wsc * 65536.0)}")
+                self.assertLessEqual(abs(gop - round(wop * 65536.0)), 1, f"TRANS ki={ki} dt={dt} opacity got={gop} want={round(wop * 65536.0)}")
                 self.assertEqual(gox, round(ox * 65536.0))
                 self.assertEqual(goy, round(oy * 65536.0))
-                trans_rows += 1
-        self.assertEqual(trans_rows, 100)
+        expected_pairs = {(ki, dt) for ki, sp in enumerate(specs) for dt in sp[11]}
+        self.assertEqual(seen_pairs, expected_pairs)
 
-        # Verify template compiler accepts all named ThemeTransitions and refuses unknown ones with file:line.
+        # Verify template compiler accepts both explicit TransitionCollection and direct property-element syntaxes,
+        # preserves distinct values/scopes on duplicate kinds, inventories the pinned corpus, and refuses invalid forms with exact file:line.
         sys.path.insert(0, str(ROOT / "tools" / "winui"))
         import templates as tpl_mod
         good_xaml = (
@@ -4699,19 +4707,37 @@ class Drawing(unittest.TestCase):
             '  <Style x:Key="TransStyle" TargetType="ListView">\n'
             '    <Setter Property="Template">\n'
             '      <Setter.Value>\n'
-            '        <ControlTemplate TargetType="ListView"><ItemsPresenter /></ControlTemplate>\n'
+            '        <ControlTemplate TargetType="ListView">\n'
+            '          <Grid>\n'
+            '            <Grid.Transitions>\n'
+            '              <EntranceThemeTransition FromHorizontalOffset="80" IsStaggeringEnabled="False" />\n'
+            '              <NavigationThemeTransition>\n'
+            '                <NavigationThemeTransition.DefaultNavigationTransitionInfo>\n'
+            '                  <DrillInNavigationTransitionInfo />\n'
+            '                </NavigationThemeTransition.DefaultNavigationTransitionInfo>\n'
+            '              </NavigationThemeTransition>\n'
+            '            </Grid.Transitions>\n'
+            '            <Grid.ChildrenTransitions>\n'
+            '              <TransitionCollection>\n'
+            '                <EntranceThemeTransition FromHorizontalOffset="20" IsStaggeringEnabled="True" />\n'
+            '                <RepositionThemeTransition IsStaggeringEnabled="False" />\n'
+            '              </TransitionCollection>\n'
+            '            </Grid.ChildrenTransitions>\n'
+            '            <Border>\n'
+            '              <Border.Transitions>\n'
+            '                <PopupThemeTransition FromVerticalOffset="32" />\n'
+            '                <ContentThemeTransition HorizontalOffset="24" VerticalOffset="0" />\n'
+            '              </Border.Transitions>\n'
+            '            </Border>\n'
+            '          </Grid>\n'
+            '        </ControlTemplate>\n'
             '      </Setter.Value>\n'
             '    </Setter>\n'
             '    <Setter Property="ItemContainerTransitions">\n'
             '      <Setter.Value>\n'
             '        <TransitionCollection>\n'
-            '          <EntranceThemeTransition FromHorizontalOffset="60" IsStaggeringEnabled="True" />\n'
-            '          <PopupThemeTransition FromVerticalOffset="32" />\n'
             '          <AddDeleteThemeTransition />\n'
-            '          <RepositionThemeTransition IsStaggeringEnabled="False" />\n'
             '          <ReorderThemeTransition />\n'
-            '          <ContentThemeTransition HorizontalOffset="24" VerticalOffset="0" />\n'
-            '          <NavigationThemeTransition />\n'
             '        </TransitionCollection>\n'
             '      </Setter.Value>\n'
             '    </Setter>\n'
@@ -4722,14 +4748,43 @@ class Drawing(unittest.TestCase):
         comp = tpl_mod.Compiler()
         comp.compile_style(doc.children[0], enum_id="IM_TPL_TRANS")
         tpl_mod.verify_fully_consumed(doc.children[0])
-        self.assertGreaterEqual(len(comp.elements), 7)
+        ent_elems = [e for e in comp.elements if e["kind"] == "IM_ELEM_ENTRANCE_THEME_TRANSITION"]
+        self.assertEqual(len(ent_elems), 2)
+        ent_props = [
+            {comp.props[e["prop_start"] + p]["name"]: comp.props[e["prop_start"] + p]["value"] for p in range(e["prop_count"])}
+            for e in ent_elems
+        ]
+        self.assertEqual(ent_props[0]["TransitionScope"]["text"], "Self")
+        self.assertEqual(ent_props[0]["FromHorizontalOffset"]["a"], 80 * 65536)
+        self.assertEqual(ent_props[0]["IsStaggeringEnabled"]["a"], 0)
+        self.assertEqual(ent_props[1]["TransitionScope"]["text"], "Children")
+        self.assertEqual(ent_props[1]["FromHorizontalOffset"]["a"], 20 * 65536)
+        self.assertEqual(ent_props[1]["IsStaggeringEnabled"]["a"], 1)
 
-        bad_xaml = good_xaml.replace("<ReorderThemeTransition />", "<BogusThemeTransition />")
-        bad_doc = tpl_mod.parse_xaml(bad_xaml, "bad_trans.xaml")
-        bad_comp = tpl_mod.Compiler()
-        with self.assertRaises(tpl_mod.TemplateError) as ctx:
-            bad_comp.compile_style(bad_doc.children[0], enum_id="IM_TPL_BAD_TRANS")
-        self.assertIn("bad_trans.xaml:", str(ctx.exception))
+        bad_cases = [
+            ("unknown transition", good_xaml.replace("<ReorderThemeTransition />", "<BogusThemeTransition />"), "<BogusThemeTransition />"),
+            ("non-transition in TransitionCollection", good_xaml.replace("<AddDeleteThemeTransition />", "<Border />"), "<Border />"),
+            ("bad bool", good_xaml.replace('IsStaggeringEnabled="False"', 'IsStaggeringEnabled="maybe"', 1), 'IsStaggeringEnabled="maybe"'),
+            ("overflow offset", good_xaml.replace('FromHorizontalOffset="80"', 'FromHorizontalOffset="40000"'), 'FromHorizontalOffset="40000"'),
+            ("unsupported Slide nav info", good_xaml.replace("<DrillInNavigationTransitionInfo />", "<SlideNavigationTransitionInfo />"), "<SlideNavigationTransitionInfo />"),
+            ("non-transition in direct property element", good_xaml.replace('<PopupThemeTransition FromVerticalOffset="32" />', "<Border />"), "<Border />"),
+        ]
+        for label, bx, needle in bad_cases:
+            want_ln = next(i + 1 for i, ln in enumerate(bx.splitlines()) if needle in ln and (needle != "<Border />" or i > 20 or "TransitionCollection" in bx.splitlines()[i - 1]))
+            bad_doc = tpl_mod.parse_xaml(bx, "bad_trans.xaml")
+            bad_comp = tpl_mod.Compiler()
+            with self.assertRaises(tpl_mod.TemplateError, msg=label) as ctx:
+                bad_comp.compile_style(bad_doc.children[0], enum_id="IM_TPL_BAD_TRANS")
+            self.assertIn(f"bad_trans.xaml:{want_ln}:", str(ctx.exception), label)
+
+        winui_cache = Path.home() / ".cache/impossible-sdk/winui"
+        if (winui_cache / ".git").exists():
+            inv = tpl_mod.validate_corpus_transitions(winui_cache)
+            self.assertEqual(len(inv), 12)
+            self.assertEqual(
+                {t for _rel, _ln, t in inv},
+                {"AddDeleteThemeTransition", "ContentThemeTransition", "EntranceThemeTransition", "ReorderThemeTransition"},
+            )
 
     def test_shadows_and_materials_cache_and_fallbacks(self):
         exe = BUILD / "test" / "test-shadow-material.exe"

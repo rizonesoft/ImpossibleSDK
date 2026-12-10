@@ -2447,3 +2447,63 @@ class LiveReference(unittest.TestCase):
                     report.append(f"{cid} {name} diff={diff}\n  winui={got[:24]}\n  sdk  ={ours[:24]}")
                 worst = max(worst, case_worst)
             self.assertLessEqual(worst, 3, "ThemeShadow centre lines differ:\n" + "\n".join(report))
+
+    def test_live_theme_transitions_match_sdk(self):
+        """D01 T01 s15: real WinUI 3 ThemeTransition defaults and KeySpline tracks match ui/transition.c."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        try:
+            import run as ref_run
+        finally:
+            sys.path.pop(0)
+        trans_exe = _test_binary("test-transition.exe")
+        self.assertTrue(trans_exe.exists(), f"missing {trans_exe}; run tools/build.py first")
+        sdk_res = subprocess.run([str(trans_exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120, check=True)
+        sdk_rows = {}
+        for ln in sdk_res.stdout.splitlines():
+            if ln.startswith("TRANS "):
+                ki, dt, tx, ty, sc, op, _ox, _oy = [int(x) for x in ln.split()[1:]]
+                sdk_rows[(ki, dt)] = (tx / 65536.0, ty / 65536.0, sc / 65536.0, op / 65536.0)
+
+        cases = [{
+            "id": "theme-transitions-probe",
+            "case_group": "theme_transitions",
+            "control": "Grid",
+            "theme": "Dark",
+            "scale": 1.0,
+            "frame": {"width": 160, "height": 120, "background": "#FF202020"},
+            "properties": {"Width": 160, "Height": 120},
+        }]
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-trans-") as tmp:
+            exe = ref_run.build_reference(tmp)
+            cf = Path(tmp) / "trans_cases.json"
+            cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+            out_dir = Path(tmp) / "out"
+            ref_run.run_reference(exe, out_dir, cases_path=cf, work_dir=tmp)
+            manifest = json.loads((out_dir / "cases.json").read_text(encoding="utf-8"))
+            case = manifest["cases"][0]
+            self.assertIn("theme_transitions", case)
+            tt = case["theme_transitions"]
+            defs = tt["defaults"]
+            self.assertAlmostEqual(defs["entrance_from_h"], 0.0, places=3)
+            self.assertAlmostEqual(defs["entrance_from_v"], 28.0, places=3)
+            self.assertFalse(defs["entrance_stagger"])
+            self.assertAlmostEqual(defs["popup_from_h"], 0.0, places=3)
+            self.assertAlmostEqual(defs["popup_from_v"], 40.0, places=3)
+            self.assertAlmostEqual(defs["content_h"], 0.0, places=3)
+            self.assertAlmostEqual(defs["content_v"], 28.0, places=3)
+            self.assertTrue(defs["reposition_stagger"])
+            self.assertTrue(defs["nav_default_info_null"])
+
+            track_map = [("entrance", 0), ("popup_open", 1), ("reposition", 5), ("drill_in", 8), ("drill_out", 9)]
+            for name, ki in track_map:
+                self.assertIn(name, tt["tracks"], f"missing live WinUI track {name}")
+                rows = tt["tracks"][name]
+                self.assertEqual(len(rows), 10, f"expected 10 timestamps for {name}")
+                for r in rows:
+                    dt = int(r["dt"])
+                    self.assertIn((ki, dt), sdk_rows, f"missing SDK sample for ({ki}, {dt})")
+                    sx, sy, ssc, sop = sdk_rows[(ki, dt)]
+                    self.assertLessEqual(abs(sx - float(r["tx"])), 0.05, f"{name} dt={dt} tx")
+                    self.assertLessEqual(abs(sy - float(r["ty"])), 0.05, f"{name} dt={dt} ty")
+                    self.assertLessEqual(abs(ssc - float(r["scale"])), 0.002, f"{name} dt={dt} scale")
+                    self.assertLessEqual(abs(sop - float(r["opacity"])), 1.0 / 255.0, f"{name} dt={dt} opacity")

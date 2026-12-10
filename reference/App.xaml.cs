@@ -1948,6 +1948,10 @@ public partial class App : Application
                 entry["rich_tabs_verified"] = !renderedText.Exists(r => r.TryGetValue("font", out var rf) && rf == "__unverified_rich_decoration__");
             }
             if (scriptResult != null) entry["script_log"] = scriptResult;
+            if (string.Equals(spec.CaseGroup, "theme_transitions", StringComparison.Ordinal))
+            {
+                entry["theme_transitions"] = await ProbeThemeTransitionsAsync(innerFrame);
+            }
             results.Add(entry);
         }
 
@@ -2016,5 +2020,125 @@ public partial class App : Application
         File.WriteAllText(
             Path.Combine(folder, "cases.json"),
             JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+    }
+
+    private static async Task<Dictionary<string, object?>> ProbeThemeTransitionsAsync(Grid host)
+    {
+        var ent = new EntranceThemeTransition();
+        var pop = new PopupThemeTransition();
+        var cnt = new ContentThemeTransition();
+        var rep = new RepositionThemeTransition();
+        var nav = new NavigationThemeTransition();
+
+        var defaults = new Dictionary<string, object?>
+        {
+            ["entrance_from_h"] = ent.FromHorizontalOffset,
+            ["entrance_from_v"] = ent.FromVerticalOffset,
+            ["entrance_stagger"] = ent.IsStaggeringEnabled,
+            ["popup_from_h"] = pop.FromHorizontalOffset,
+            ["popup_from_v"] = pop.FromVerticalOffset,
+            ["content_h"] = cnt.HorizontalOffset,
+            ["content_v"] = cnt.VerticalOffset,
+            ["reposition_stagger"] = rep.IsStaggeringEnabled,
+            ["nav_default_info_null"] = nav.DefaultNavigationTransitionInfo == null,
+        };
+
+        var tracks = new Dictionary<string, List<Dictionary<string, object>>>();
+
+        async Task<List<Dictionary<string, object>>> SampleTrackAsync(
+            int moveMs, int opMs, double fx, double fy, double fs, double ts, double fo, double to,
+            Windows.Foundation.Point opP1, Windows.Foundation.Point opP2, bool opSpline, int[] times)
+        {
+            var probe = new Border
+            {
+                Width = 40,
+                Height = 20,
+                Background = new SolidColorBrush(Colors.CornflowerBlue),
+                RenderTransform = new CompositeTransform(),
+                Opacity = fo,
+            };
+            host.Children.Add(probe);
+            await Task.Delay(16);
+
+            var sb = new Storyboard();
+            void AddSpline(string prop, double fromV, double toV, int durMs, Windows.Foundation.Point p1, Windows.Foundation.Point p2)
+            {
+                var anim = new DoubleAnimationUsingKeyFrames { EnableDependentAnimation = true };
+                anim.KeyFrames.Add(new DiscreteDoubleKeyFrame { KeyTime = KeyTime.FromTimeSpan(TimeSpan.Zero), Value = fromV });
+                anim.KeyFrames.Add(new SplineDoubleKeyFrame
+                {
+                    KeyTime = KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(durMs)),
+                    Value = toV,
+                    KeySpline = new KeySpline { ControlPoint1 = p1, ControlPoint2 = p2 },
+                });
+                Storyboard.SetTarget(anim, probe);
+                Storyboard.SetTargetProperty(anim, prop);
+                sb.Children.Add(anim);
+            }
+            var pvl1 = new Windows.Foundation.Point(0.1, 0.9);
+            var pvl2 = new Windows.Foundation.Point(0.2, 1.0);
+            if (moveMs > 0)
+            {
+                AddSpline("(UIElement.RenderTransform).(CompositeTransform.TranslateX)", fx, 0.0, moveMs, pvl1, pvl2);
+                AddSpline("(UIElement.RenderTransform).(CompositeTransform.TranslateY)", fy, 0.0, moveMs, pvl1, pvl2);
+                AddSpline("(UIElement.RenderTransform).(CompositeTransform.ScaleX)", fs, ts, moveMs, pvl1, pvl2);
+            }
+            if (opMs > 0)
+            {
+                if (opSpline)
+                {
+                    AddSpline("Opacity", fo, to, opMs, opP1, opP2);
+                }
+                else
+                {
+                    var oanim = new DoubleAnimation
+                    {
+                        From = fo,
+                        To = to,
+                        Duration = new Duration(TimeSpan.FromMilliseconds(opMs)),
+                        EnableDependentAnimation = true,
+                    };
+                    Storyboard.SetTarget(oanim, probe);
+                    Storyboard.SetTargetProperty(oanim, "Opacity");
+                    sb.Children.Add(oanim);
+                }
+            }
+            sb.Begin();
+            sb.Pause();
+            var rows = new List<Dictionary<string, object>>();
+            var ct = (CompositeTransform)probe.RenderTransform;
+            foreach (int dt in times)
+            {
+                sb.SeekAlignedToLastTick(TimeSpan.FromMilliseconds(dt));
+                await Task.Delay(16);
+                rows.Add(new Dictionary<string, object>
+                {
+                    ["dt"] = dt,
+                    ["tx"] = ct.TranslateX,
+                    ["ty"] = ct.TranslateY,
+                    ["scale"] = ct.ScaleX,
+                    ["opacity"] = probe.Opacity,
+                });
+            }
+            sb.Stop();
+            host.Children.Remove(probe);
+            return rows;
+        }
+
+        var dop1 = new Windows.Foundation.Point(0.17, 0.17);
+        var dop2 = new Windows.Foundation.Point(0.0, 1.0);
+        var lin1 = new Windows.Foundation.Point(0.0, 0.0);
+        var lin2 = new Windows.Foundation.Point(1.0, 1.0);
+        tracks["entrance"] = await SampleTrackAsync(367, 167, 0, ent.FromVerticalOffset, 1.0, 1.0, 0.0, 1.0, lin1, lin2, false, new[] { 0, 20, 40, 80, 120, 167, 220, 280, 330, 367 });
+        tracks["popup_open"] = await SampleTrackAsync(167, 83, 0, pop.FromVerticalOffset, 1.0, 1.0, 0.0, 1.0, lin1, lin2, false, new[] { 0, 15, 30, 45, 60, 83, 105, 130, 150, 167 });
+        tracks["reposition"] = await SampleTrackAsync(367, 0, 80.0, -40.0, 1.0, 1.0, 1.0, 1.0, lin1, lin2, false, new[] { 0, 40, 80, 120, 160, 200, 240, 280, 320, 367 });
+        tracks["drill_in"] = await SampleTrackAsync(783, 333, 0, 0, 0.94, 1.0, 0.0, 1.0, dop1, dop2, true, new[] { 0, 40, 80, 167, 250, 333, 450, 580, 700, 783 });
+        tracks["drill_out"] = await SampleTrackAsync(333, 333, 0, 0, 1.06, 1.0, 0.0, 1.0, dop1, dop2, true, new[] { 0, 33, 66, 100, 133, 167, 200, 240, 290, 333 });
+
+        return new Dictionary<string, object?>
+        {
+            ["defaults"] = defaults,
+            ["tracks"] = tracks,
+        };
     }
 }

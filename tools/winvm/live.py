@@ -115,7 +115,7 @@ CACHE = Path.home() / ".cache/impossible-sdk/winvm"
 NOT_NOW = 75
 FLOOR_MB = 5120         # what must be available to start
 FLOOR_SECONDS = 1800    # from the first try; after that Hyper-V alone decides
-HARD_SECONDS = 270      # the guest turns itself off; with start and stop the turn stays within 300
+HARD_SECONDS = 420      # guest hard timeout; 14 live WinUI tests take ~280-310s including startup and copy
 TURN_SECONDS = 340      # the last resort, below the 360 inventory waits
 RETRY_SECONDS = 120
 

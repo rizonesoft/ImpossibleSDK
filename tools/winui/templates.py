@@ -152,6 +152,27 @@ def parse_binding_path(path, file, line):
         parse_step()
     return path
 
+TRANSITION_ELEMENTS = {
+    "AddDeleteThemeTransition",
+    "ContentThemeTransition",
+    "ReorderThemeTransition",
+    "EntranceThemeTransition",
+    "PopupThemeTransition",
+    "RepositionThemeTransition",
+    "NavigationThemeTransition",
+}
+
+SUPPORTED_NAV_INFO_ELEMENTS = {
+    "DrillInNavigationTransitionInfo",
+    "SuppressNavigationTransitionInfo",
+}
+
+TRANSITION_PROP_SCOPES = {
+    "Transitions": "Self",
+    "ChildrenTransitions": "Children",
+    "ItemContainerTransitions": "ItemContainer",
+}
+
 # Property-element wrapper tags accepted inside element subtrees.
 PROP_ELEMENT_TAGS = {
     "Border.Clip",
@@ -1527,6 +1548,16 @@ class Compiler:
                 raise TemplateError(f"{file}:{line}: invalid {prop_name} {text!r}")
             return {"kind": "IM_TVAL_ENUM_STR", "a": 0, "b": 0, "c": 0, "d": 0, "text": text, "fallback": None}
 
+        if prop_name == "IsStaggeringEnabled":
+            if text not in ("True", "False"):
+                raise TemplateError(f"{file}:{line}: invalid boolean {text!r} for {prop_name!r}")
+            return {"kind": "IM_TVAL_BOOL", "a": 1 if text == "True" else 0, "b": 0, "c": 0, "d": 0, "text": None, "fallback": None}
+
+        if prop_name in ("FromHorizontalOffset", "FromVerticalOffset", "HorizontalOffset", "VerticalOffset"):
+            if not re.fullmatch(r"-?\d+(?:\.\d+)?", text):
+                raise TemplateError(f"{file}:{line}: invalid offset {text!r} for {prop_name!r}")
+            return {"kind": "IM_TVAL_FIXED", "a": parse_fixed(text, file, line), "b": 0, "c": 0, "d": 0, "text": None, "fallback": None}
+
         if text in ("True", "False"):
             return {"kind": "IM_TVAL_BOOL", "a": 1 if text == "True" else 0, "b": 0, "c": 0, "d": 0, "text": None, "fallback": None}
 
@@ -1876,13 +1907,37 @@ class Compiler:
             })
         return group_start, len(self.groups) - group_start
 
-    def compile_element_tree(self, node, parent_idx, vsm_groups_out, out_elems, out_props):
+    def _validate_transition_children(self, container_node, container_label):
+        container_node.visit()
+        items = []
+        if len(container_node.children) == 1 and container_node.children[0].tag == "TransitionCollection":
+            tc = container_node.children[0]
+            tc.visit()
+            if tc.attrs:
+                bad_k = next(iter(tc.attrs))
+                raise TemplateError(f"{tc.file}:{tc.attr_line(bad_k)}: unexpected attribute {bad_k!r} on TransitionCollection")
+            raw_children = tc.children
+        else:
+            raw_children = container_node.children
+        for sub in raw_children:
+            if sub.tag not in TRANSITION_ELEMENTS:
+                raise TemplateError(
+                    f"{sub.file}:{sub.line}: expected ThemeTransition in {container_label}, got {sub.tag!r}"
+                )
+            items.append(sub)
+        return items
+
+    def compile_element_tree(self, node, parent_idx, vsm_groups_out, out_elems, out_props, extra_props=None):
         node.visit()
+        if node.tag == "SlideNavigationTransitionInfo":
+            raise TemplateError(f"{node.file}:{node.line}: unsupported navigation transition info {node.tag!r}")
         if node.tag not in ELEMENT_KINDS:
             raise TemplateError(f"{node.file}:{node.line}: unknown element {node.tag!r}")
         elem_idx = len(out_elems)
         prop_start = len(out_props)
         name = node.take("Name")
+        if extra_props:
+            out_props.extend(extra_props)
 
         saved_resources = dict(self.local_resources)
         try:
@@ -1930,14 +1985,49 @@ class Compiler:
                         raise TemplateError(f"{extra.file}:{extra.line}: unexpected extra element {extra.tag!r} in Thumb.Template")
                     nested_idx = self.compile_control_template(ct, key=f"{name or 'Thumb'}.Template", target_type="Thumb", style_setters=(0, 0), enum_id=None)
                     out_props.append({"name": "Template", "value": {"kind": "IM_TVAL_NESTED_TEMPLATE", "a": nested_idx, "b": 0, "c": 0, "d": 0, "text": f"{name or 'Thumb'}.Template", "fallback": None}})
+                elif child.tag == "NavigationThemeTransition.DefaultNavigationTransitionInfo":
+                    if node.tag != "NavigationThemeTransition":
+                        raise TemplateError(f"{child.file}:{child.line}: {child.tag} is only valid inside NavigationThemeTransition")
+                    child.visit()
+                    if len(child.children) == 0:
+                        raise TemplateError(f"{child.file}:{child.line}: empty {child.tag}")
+                    if len(child.children) > 1:
+                        extra = child.children[1]
+                        raise TemplateError(f"{extra.file}:{extra.line}: unexpected extra element {extra.tag!r} in {child.tag}")
+                    info = child.children[0]
+                    info.visit()
+                    if info.tag not in SUPPORTED_NAV_INFO_ELEMENTS:
+                        raise TemplateError(f"{info.file}:{info.line}: unsupported navigation transition info {info.tag!r}")
+                    if info.attrs:
+                        bad_k = next(iter(info.attrs))
+                        raise TemplateError(f"{info.file}:{info.attr_line(bad_k)}: unknown property {bad_k!r} on {info.tag}")
+                    if info.children:
+                        extra = info.children[0]
+                        raise TemplateError(f"{extra.file}:{extra.line}: unexpected child {extra.tag!r} in {info.tag}")
+                    out_props.append({
+                        "name": "DefaultNavigationTransitionInfo",
+                        "value": {"kind": "IM_TVAL_ENUM_STR", "a": 0, "b": 0, "c": 0, "d": 0, "text": info.tag, "fallback": None},
+                    })
+                elif "." in child.tag and child.tag.rsplit(".", 1)[1] in TRANSITION_PROP_SCOPES:
+                    owner_type, prop_tail = child.tag.rsplit(".", 1)
+                    valid_owners = ELEMENT_TYPES.get(node.tag, {node.tag})
+                    if owner_type not in valid_owners:
+                        raise TemplateError(f"{child.file}:{child.line}: property element {child.tag!r} does not apply to {node.tag!r}")
+                    scope_str = TRANSITION_PROP_SCOPES[prop_tail]
+                    scope_prop = [{"name": "TransitionScope", "value": {"kind": "IM_TVAL_ENUM_STR", "a": 0, "b": 0, "c": 0, "d": 0, "text": scope_str, "fallback": None}}]
+                    for sub in self._validate_transition_children(child, child.tag):
+                        child_elements.append((sub, scope_prop))
                 elif child.tag in PROP_ELEMENT_TAGS:
                     child.visit()
                     for sub in child.children:
-                        child_elements.append(sub)
+                        child_elements.append((sub, None))
                 elif "." in child.tag:
                     raise TemplateError(f"{child.file}:{child.line}: unknown property element {child.tag!r}")
                 else:
-                    child_elements.append(child)
+                    if node.tag == "NavigationThemeTransition":
+                        if child.tag not in SUPPORTED_NAV_INFO_ELEMENTS:
+                            raise TemplateError(f"{child.file}:{child.line}: unsupported navigation transition info {child.tag!r}")
+                    child_elements.append((child, None))
 
             prop_count = len(out_props) - prop_start
             out_elems.append({
@@ -1948,11 +2038,51 @@ class Compiler:
                 "prop_start": prop_start,
                 "prop_count": prop_count,
             })
-            for sub in child_elements:
-                self.compile_element_tree(sub, elem_idx, vsm_groups_out, out_elems, out_props)
+            for sub, sub_extra in child_elements:
+                self.compile_element_tree(sub, elem_idx, vsm_groups_out, out_elems, out_props, extra_props=sub_extra)
             return elem_idx
         finally:
             self.local_resources = saved_resources
+
+    def compile_transition_collection(self, tc_node, key, target_type, scope_str):
+        tc_node.visit()
+        if tc_node.attrs:
+            bad_k = next(iter(tc_node.attrs))
+            raise TemplateError(f"{tc_node.file}:{tc_node.attr_line(bad_k)}: unexpected attribute {bad_k!r} on TransitionCollection")
+        local_elems = []
+        local_props = []
+        vsm_nodes = []
+        extra = None if scope_str == "ItemContainer" else [{"name": "TransitionScope", "value": {"kind": "IM_TVAL_ENUM_STR", "a": 0, "b": 0, "c": 0, "d": 0, "text": scope_str, "fallback": None}}]
+        for child in tc_node.children:
+            if child.tag not in TRANSITION_ELEMENTS:
+                raise TemplateError(
+                    f"{child.file}:{child.line}: expected ThemeTransition in TransitionCollection, got {child.tag!r}"
+                )
+            self.compile_element_tree(child, -1, vsm_nodes, local_elems, local_props, extra_props=extra)
+        base_prop = len(self.props)
+        self.props.extend(local_props)
+        elem_start = len(self.elements)
+        for e in local_elems:
+            self.elements.append({
+                "kind": e["kind"],
+                "name": e["name"],
+                "parent": e["parent"],
+                "prop_start": base_prop + e["prop_start"],
+                "prop_count": e["prop_count"],
+            })
+        tpl_idx = len(self.templates)
+        self.templates.append({
+            "enum_id": None,
+            "key": key,
+            "target_type": target_type,
+            "style_setter_start": 0,
+            "style_setter_count": 0,
+            "elem_start": elem_start,
+            "elem_count": len(local_elems),
+            "group_start": len(self.groups),
+            "group_count": 0,
+        })
+        return tpl_idx
 
     def compile_control_template(self, ct_node, key, target_type, style_setters, enum_id):
         ct_node.visit()
@@ -2053,7 +2183,7 @@ class Compiler:
                     nested_idx = self.compile_control_template(inner, key=f"{key}.ItemsPanel", target_type=target_type, style_setters=(0, 0), enum_id=None)
                     local_setters.append({"target": None, "property": prop, "value": {"kind": "IM_TVAL_NESTED_TEMPLATE", "a": nested_idx, "b": 0, "c": 0, "d": 0, "text": f"{key}.ItemsPanel", "fallback": None}})
                 else:
-                    nested_idx = self.compile_control_template(inner, key=f"{key}.ItemContainerTransitions", target_type=target_type, style_setters=(0, 0), enum_id=None)
+                    nested_idx = self.compile_transition_collection(inner, key=f"{key}.ItemContainerTransitions", target_type=target_type, scope_str="ItemContainer")
                     local_setters.append({"target": None, "property": prop, "value": {"kind": "IM_TVAL_NESTED_TEMPLATE", "a": nested_idx, "b": 0, "c": 0, "d": 0, "text": f"{key}.ItemContainerTransitions", "fallback": None}})
             elif "Value" in child.attrs:
                 if child.children:
@@ -2185,6 +2315,53 @@ def validate_corpus_paths(root):
     return checked
 
 
+def validate_corpus_transitions(root):
+    """Inventory and validate every ThemeTransition and NavigationTransitionInfo across the
+    pin-filtered XAML corpus (base + controls minus skip) with exact file:line errors."""
+    files = [PIN["base"]] + [
+        str(p.relative_to(root)).replace("\\", "/")
+        for p in sorted(root.glob(PIN["controls"]))
+        if not any(sk in p.name for sk in PIN.get("skip", []))
+    ]
+    inventory = []
+    for rel in files:
+        text = (root / rel).read_text(encoding="utf-8-sig")
+        raw = text.encode("utf-8")
+        line_starts = [0]
+        idx = raw.find(b"\n")
+        while idx != -1:
+            line_starts.append(idx + 1)
+            idx = raw.find(b"\n", idx + 1)
+
+        def line_at(byte_pos):
+            lo, hi = 0, len(line_starts) - 1
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                if line_starts[mid] <= byte_pos:
+                    lo = mid
+                else:
+                    hi = mid - 1
+            return lo + 1
+
+        parser = expat.ParserCreate(namespace_separator=" ")
+
+        def start(name, attrs):
+            local = name.split(" ", 1)[1] if " " in name else name
+            ln = line_at(parser.CurrentByteIndex)
+            if local.endswith("ThemeTransition"):
+                if local not in TRANSITION_ELEMENTS:
+                    raise TemplateError(f"{rel}:{ln}: unsupported theme transition {local!r} in corpus")
+                inventory.append((rel, ln, local))
+            elif local.endswith("NavigationTransitionInfo"):
+                if local not in SUPPORTED_NAV_INFO_ELEMENTS:
+                    raise TemplateError(f"{rel}:{ln}: unsupported navigation transition info {local!r} in corpus")
+                inventory.append((rel, ln, local))
+
+        parser.StartElementHandler = start
+        parser.Parse(raw, True)
+    return inventory
+
+
 def compile_checkout(checkout):
     safe_dir = str(checkout.resolve()).replace("\\", "/")
     if safe_dir.startswith("//"):
@@ -2224,6 +2401,7 @@ def compile_checkout(checkout):
             compiler.compile_style(found, enum_id=enum_id)
             verify_fully_consumed(found)
         validate_corpus_paths(root)
+        validate_corpus_transitions(root)
         return compiler
 
 

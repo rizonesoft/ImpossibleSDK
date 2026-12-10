@@ -328,6 +328,7 @@ bool im_tree_insert_child(im_tree *tree, im_node *parent, uint32_t index, im_nod
     parent->paint_order_cached = false;
     child->parent = parent;
     im_tree_invalidate_measure(parent);
+    notify_tree_observers(tree, child, IM_TREE_OBS_INSERT);
     return true;
 }
 
@@ -341,6 +342,7 @@ bool im_tree_remove_child(im_tree *tree, im_node *parent, im_node *child) {
     for (uint32_t i = 0; i < parent->child_count; i++) {
         if (parent->children[i] == child) {
             if (tree) {
+                notify_tree_observers(tree, child, IM_TREE_OBS_PRE_DETACH);
                 record_detached_damage(tree, child);
             }
             for (uint32_t j = i; j + 1u < parent->child_count; j++) {
@@ -372,6 +374,7 @@ im_node *im_tree_replace_child(im_tree *tree, im_node *parent, uint32_t index, i
     if (index >= parent->child_count) return NULL;
     im_node *old = parent->children[index];
     if (tree) {
+        notify_tree_observers(tree, old, IM_TREE_OBS_PRE_DETACH);
         record_detached_damage(tree, old);
     }
     old->parent = NULL;
@@ -386,6 +389,7 @@ im_node *im_tree_replace_child(im_tree *tree, im_node *parent, uint32_t index, i
         im_node *prev_replacing = tree->replacing_node;
         tree->replacing_node = old;
         notify_tree_observers(tree, old, IM_TREE_OBS_DETACH);
+        notify_tree_observers(tree, replacement, IM_TREE_OBS_INSERT);
         im_node *survived = (tree->replacing_node == old) ? old : NULL;
         tree->replacing_node = prev_replacing;
         return survived;
@@ -1498,16 +1502,26 @@ void im_node_set_transition_presentation(im_node *node, bool has_transform, cons
     if (!node) return;
     if (transition_opacity < 0) transition_opacity = 0;
     if (transition_opacity > IM_ONE) transition_opacity = IM_ONE;
-    node->has_transition_transform = has_transform && transform != NULL;
-    if (node->has_transition_transform) {
-        node->transition_transform = *transform;
-        node->transition_origin_x = origin_x;
-        node->transition_origin_y = origin_y;
-    } else {
-        node->transition_transform = im_transform_identity();
-        node->transition_origin_x = 0;
-        node->transition_origin_y = 0;
+    bool want_tr = has_transform && transform != NULL;
+    im_transform tr_val = want_tr ? *transform : im_transform_identity();
+    im_fixed ox = want_tr ? origin_x : 0;
+    im_fixed oy = want_tr ? origin_y : 0;
+    if (node->has_transition_transform == want_tr &&
+        node->transition_opacity == transition_opacity &&
+        node->transition_origin_x == ox &&
+        node->transition_origin_y == oy &&
+        node->transition_transform.m11 == tr_val.m11 &&
+        node->transition_transform.m12 == tr_val.m12 &&
+        node->transition_transform.m21 == tr_val.m21 &&
+        node->transition_transform.m22 == tr_val.m22 &&
+        node->transition_transform.dx == tr_val.dx &&
+        node->transition_transform.dy == tr_val.dy) {
+        return;
     }
+    node->has_transition_transform = want_tr;
+    node->transition_transform = tr_val;
+    node->transition_origin_x = ox;
+    node->transition_origin_y = oy;
     node->transition_opacity = transition_opacity;
     im_tree_invalidate_paint(node);
 }
@@ -1538,6 +1552,17 @@ bool im_node_add_transition_decl(im_node *node, const im_transition_decl *decl) 
     if (!node || !decl) return false;
     if (node->transition_decl_count >= IM_NODE_MAX_TRANSITIONS) return false;
     node->transition_decls[node->transition_decl_count++] = *decl;
+    return true;
+}
+
+bool im_node_set_transition_decls(im_node *node, const im_transition_decl *decls, uint32_t count) {
+    if (!node) return false;
+    if (count > IM_NODE_MAX_TRANSITIONS) return false;
+    if (count > 0 && !decls) return false;
+    for (uint32_t i = 0; i < count; i++) {
+        node->transition_decls[i] = decls[i];
+    }
+    node->transition_decl_count = count;
     return true;
 }
 
@@ -1999,21 +2024,111 @@ static im_element_kind root_kind_for_target(const char *target_type) {
     return IM_ELEM_CONTENT_PRESENTER;
 }
 
-im_node *im_tree_instantiate_custom_template(
+static bool is_transition_elem_kind(im_element_kind kind) {
+    switch (kind) {
+        case IM_ELEM_ADD_DELETE_THEME_TRANSITION:
+        case IM_ELEM_CONTENT_THEME_TRANSITION:
+        case IM_ELEM_REORDER_THEME_TRANSITION:
+        case IM_ELEM_ENTRANCE_THEME_TRANSITION:
+        case IM_ELEM_POPUP_THEME_TRANSITION:
+        case IM_ELEM_REPOSITION_THEME_TRANSITION:
+        case IM_ELEM_NAVIGATION_THEME_TRANSITION:
+            return true;
+        default:
+            return false;
+    }
+}
+
+static bool parse_transition_decl_from_elem(
+    const im_template_element *el,
+    const im_template_prop *props,
+    im_transition_scope default_scope,
+    im_transition_decl *out) {
+    if (!el || !out || !is_transition_elem_kind(el->kind)) return false;
+    zero_bytes(out, sizeof(*out));
+    out->kind = el->kind;
+    out->scope = default_scope;
+    /* Pinned DependencyProperty.cpp:331,340: Reposition defaults IsStaggeringEnabled=true; Entrance defaults false. */
+    out->is_staggering = (el->kind == IM_ELEM_REPOSITION_THEME_TRANSITION ||
+                          el->kind == IM_ELEM_ADD_DELETE_THEME_TRANSITION);
+    for (uint16_t p = 0; p < el->prop_count; p++) {
+        const im_template_prop *pr = &props[el->prop_start + p];
+        if ((str_eq(pr->name, "FromHorizontalOffset") || str_eq(pr->name, "HorizontalOffset")) &&
+            pr->value.kind == IM_TVAL_FIXED) {
+            out->from_h = pr->value.a;
+            out->has_from_h = true;
+        } else if ((str_eq(pr->name, "FromVerticalOffset") || str_eq(pr->name, "VerticalOffset")) &&
+                   pr->value.kind == IM_TVAL_FIXED) {
+            out->from_v = pr->value.a;
+            out->has_from_v = true;
+        } else if (str_eq(pr->name, "IsStaggeringEnabled") && pr->value.kind == IM_TVAL_BOOL) {
+            out->is_staggering = (pr->value.a != 0);
+        } else if (str_eq(pr->name, "DefaultNavigationTransitionInfo") && pr->value.kind == IM_TVAL_ENUM_STR) {
+            if (str_eq(pr->value.text, "DrillInNavigationTransitionInfo")) {
+                out->nav_info = IM_ELEM_DRILL_IN_NAV_INFO;
+            } else if (str_eq(pr->value.text, "SuppressNavigationTransitionInfo")) {
+                out->nav_info = IM_ELEM_SUPPRESS_NAV_INFO;
+            }
+        } else if (str_eq(pr->name, "TransitionScope") && pr->value.kind == IM_TVAL_ENUM_STR) {
+            if (str_eq(pr->value.text, "Children")) out->scope = IM_TRANS_SCOPE_CHILDREN;
+            else if (str_eq(pr->value.text, "ItemContainer")) out->scope = IM_TRANS_SCOPE_ITEM_CONTAINER;
+            else out->scope = IM_TRANS_SCOPE_SELF;
+        }
+    }
+    return true;
+}
+
+static bool apply_nested_transition_collection(
+    im_node *target,
+    const im_template *nt,
+    const im_template_element *elems,
+    const im_template_prop *props,
+    im_transition_scope default_scope) {
+    if (!target || !nt) return false;
+    im_transition_decl staged[IM_NODE_MAX_TRANSITIONS];
+    uint32_t count = target->transition_decl_count;
+    for (uint32_t i = 0; i < count; i++) staged[i] = target->transition_decls[i];
+    for (uint16_t i = 0; i < nt->elem_count; i++) {
+        const im_template_element *el = &elems[nt->elem_start + i];
+        if (is_transition_elem_kind(el->kind)) {
+            if (count >= IM_NODE_MAX_TRANSITIONS) return false;
+            if (!parse_transition_decl_from_elem(el, props, default_scope, &staged[count])) return false;
+            count++;
+        } else if ((el->kind == IM_ELEM_DRILL_IN_NAV_INFO || el->kind == IM_ELEM_SUPPRESS_NAV_INFO) &&
+                   count > 0 && staged[count - 1u].kind == IM_ELEM_NAVIGATION_THEME_TRANSITION) {
+            staged[count - 1u].nav_info = el->kind;
+        }
+    }
+    return im_node_set_transition_decls(target, staged, count);
+}
+
+im_node *im_tree_instantiate_custom_template_ex(
     im_tree *tree,
     const im_palette *palette,
-    const im_template *tpl,
+    const im_template *all_templates,
+    uint32_t template_count,
+    uint32_t tpl_index,
     const im_template_setter *setters,
     const im_template_element *elems,
     const im_template_prop *props,
     const char *name) {
-    if (!tree || !tpl) return NULL;
+    if (!tree || !all_templates || tpl_index >= template_count) return NULL;
+    const im_template *tpl = &all_templates[tpl_index];
     im_node *ctrl = im_tree_create_node(tree, root_kind_for_target(tpl->target_type), name ? name : tpl->key);
     if (!ctrl) return NULL;
 
     for (uint16_t i = 0; i < tpl->style_setter_count; i++) {
         const im_template_setter *st = &setters[tpl->style_setter_start + i];
         if (!st->target) {
+            if (str_eq(st->property, "ItemContainerTransitions") && st->value.kind == IM_TVAL_NESTED_TEMPLATE) {
+                uint32_t nidx = (uint32_t)st->value.a;
+                if (st->value.a < 0 || nidx >= template_count ||
+                    !apply_nested_transition_collection(ctrl, &all_templates[nidx], elems, props, IM_TRANS_SCOPE_ITEM_CONTAINER)) {
+                    im_tree_destroy_subtree(tree, ctrl);
+                    return NULL;
+                }
+                continue;
+            }
             if (!apply_template_prop(ctrl, palette, st->property, &st->value, true)) {
                 im_tree_destroy_subtree(tree, ctrl);
                 return NULL;
@@ -2057,6 +2172,26 @@ im_node *im_tree_instantiate_custom_template(
             }
             continue;
         }
+        if (is_transition_elem_kind(el->kind)) {
+            im_transition_decl decl;
+            if (!parent_node || !parse_transition_decl_from_elem(el, props, IM_TRANS_SCOPE_SELF, &decl) ||
+                !im_node_add_transition_decl(parent_node, &decl)) {
+                ok = false;
+                break;
+            }
+            continue;
+        }
+        if (el->kind == IM_ELEM_DRILL_IN_NAV_INFO || el->kind == IM_ELEM_SUPPRESS_NAV_INFO) {
+            if (el->parent >= 0 && (uint16_t)el->parent < i) {
+                const im_template_element *pel = &elems[tpl->elem_start + el->parent];
+                im_node *owner = (pel->parent < 0) ? ctrl : ((uint16_t)pel->parent < i ? created[pel->parent] : NULL);
+                if (owner && owner->transition_decl_count > 0 &&
+                    owner->transition_decls[owner->transition_decl_count - 1u].kind == IM_ELEM_NAVIGATION_THEME_TRANSITION) {
+                    owner->transition_decls[owner->transition_decl_count - 1u].nav_info = el->kind;
+                }
+            }
+            continue;
+        }
         if (is_non_visual_kind(el->kind) || !parent_node) continue;
 
         im_node *child = im_tree_create_node(tree, el->kind, el->name);
@@ -2091,12 +2226,25 @@ im_node *im_tree_instantiate_custom_template(
     return ctrl;
 }
 
+im_node *im_tree_instantiate_custom_template(
+    im_tree *tree,
+    const im_palette *palette,
+    const im_template *tpl,
+    const im_template_setter *setters,
+    const im_template_element *elems,
+    const im_template_prop *props,
+    const char *name) {
+    return im_tree_instantiate_custom_template_ex(tree, palette, tpl, 1u, 0u, setters, elems, props, name);
+}
+
 im_node *im_tree_instantiate_template(im_tree *tree, const im_palette *palette, enum im_template_id id, const char *name) {
     if (!tree || id < 0 || id >= IM_TEMPLATE_COUNT) return NULL;
-    return im_tree_instantiate_custom_template(
+    return im_tree_instantiate_custom_template_ex(
         tree,
         palette,
-        &im_templates[id],
+        im_templates,
+        IM_TEMPLATE_COUNT,
+        (uint32_t)id,
         im_template_setters,
         im_template_elements,
         im_template_props,

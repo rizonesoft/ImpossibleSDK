@@ -88,6 +88,12 @@ im_fixed im_spline_eval_ratio(im_fixed x1, im_fixed y1, im_fixed x2, im_fixed y2
     return (im_fixed)-((-by_q30 + (1LL << 13)) >> 14);
 }
 
+im_fixed im_spline_lerp_fixed_ratio(im_fixed from, im_fixed to, im_fixed x1, im_fixed y1, im_fixed x2, im_fixed y2,
+                                    uint32_t num, uint32_t den) {
+    int64_t pq = spline_eval_q30(x1, y1, x2, y2, num, den);
+    return lerp_fixed_q30(from, to, pq);
+}
+
 im_fixed im_spline_eval(im_fixed x1, im_fixed y1, im_fixed x2, im_fixed y2, im_fixed t) {
     if (t <= 0) return 0;
     if (t >= IM_ONE) return IM_ONE;

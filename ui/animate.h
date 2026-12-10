@@ -48,6 +48,10 @@ uint32_t im_anim_elapsed_ms(uint32_t start_ms, uint32_t now_ms);
 /* Evaluate a XAML cubic Bezier KeySpline at exact ratio num / den without pre-quantizing time to 16.16. */
 im_fixed im_spline_eval_ratio(im_fixed x1, im_fixed y1, im_fixed x2, im_fixed y2, uint32_t num, uint32_t den);
 
+/* Interpolate two 16.16 fixed-point values along a cubic Bezier KeySpline at exact ratio num / den using Q30 progress. */
+im_fixed im_spline_lerp_fixed_ratio(im_fixed from, im_fixed to, im_fixed x1, im_fixed y1, im_fixed x2, im_fixed y2,
+                                    uint32_t num, uint32_t den);
+
 /* Evaluate a XAML cubic Bezier KeySpline at 16.16 progress t in [0, IM_ONE]. */
 im_fixed im_spline_eval(im_fixed x1, im_fixed y1, im_fixed x2, im_fixed y2, im_fixed t);
 

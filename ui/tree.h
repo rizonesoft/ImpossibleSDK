@@ -111,6 +111,13 @@ typedef struct im_resource_override {
 /* Maximum compiled theme transition declarations stored on a single node collection. */
 #define IM_NODE_MAX_TRANSITIONS 8
 
+/* Collection scope of a compiled theme transition declaration. */
+typedef enum im_transition_scope {
+    IM_TRANS_SCOPE_SELF = 0,          /* UIElement.Transitions */
+    IM_TRANS_SCOPE_CHILDREN = 1,      /* Panel.ChildrenTransitions */
+    IM_TRANS_SCOPE_ITEM_CONTAINER = 2 /* ItemsControl.ItemContainerTransitions */
+} im_transition_scope;
+
 /* One compiled theme transition declaration attached to a control or panel (preserving per-declaration values). */
 typedef struct im_transition_decl {
     im_element_kind kind;
@@ -119,7 +126,8 @@ typedef struct im_transition_decl {
     bool has_from_h;
     bool has_from_v;
     bool is_staggering;
-    im_element_kind nav_info; /* IM_ELEM_DRILL_IN_NAV_INFO / SLIDE / SUPPRESS for NavigationThemeTransition */
+    im_element_kind nav_info; /* IM_ELEM_DRILL_IN_NAV_INFO / SUPPRESS for NavigationThemeTransition */
+    im_transition_scope scope;
 } im_transition_decl;
 
 /* Sibling-relative constraint slots on RelativePanel children (name-resolved at layout time). */
@@ -480,11 +488,13 @@ typedef enum im_xy_focus_nav {
     IM_XY_FOCUS_ENABLED = 2
 } im_xy_focus_nav;
 
-/* Tree observer notification reason for automatic input/focus cleanup. */
+/* Tree observer notification reason for automatic input/focus/transition tracking. */
 typedef enum im_tree_obs_kind {
     IM_TREE_OBS_DETACH = 0,
     IM_TREE_OBS_DESTROY = 1,
-    IM_TREE_OBS_STATE_CHANGE = 2
+    IM_TREE_OBS_STATE_CHANGE = 2,
+    IM_TREE_OBS_INSERT = 3,
+    IM_TREE_OBS_PRE_DETACH = 4
 } im_tree_obs_kind;
 
 /* Callback registered on im_tree to clean up input/focus references before detachment or state loss. */
@@ -706,6 +716,9 @@ im_fixed im_node_effective_opacity(const im_node *node);
 /* Append one compiled theme transition declaration to node's transition collection. Returns false if full. */
 bool im_node_add_transition_decl(im_node *node, const im_transition_decl *decl);
 
+/* Atomically replace node's transition declarations (returns false without mutating on overflow). */
+bool im_node_set_transition_decls(im_node *node, const im_transition_decl *decls, uint32_t count);
+
 /* Apply or clear a visual-state presentation override for Width without losing the local value. */
 void im_node_set_state_width(im_node *node, bool active, im_fixed width);
 
@@ -807,6 +820,18 @@ void im_tree_queue_damage(im_tree *tree, im_rect rect);
    resolving theme resources with im_value(palette, id) and wiring TemplateBindings.
    On any allocation failure, frees all partial nodes and returns NULL leaving tree unchanged. */
 im_node *im_tree_instantiate_template(im_tree *tree, const im_palette *palette, enum im_template_id id, const char *name);
+
+/* Instantiate a caller-supplied compiled template table (also resolving nested templates such as ItemContainerTransitions). */
+im_node *im_tree_instantiate_custom_template_ex(
+    im_tree *tree,
+    const im_palette *palette,
+    const im_template *all_templates,
+    uint32_t template_count,
+    uint32_t tpl_index,
+    const im_template_setter *setters,
+    const im_template_element *elems,
+    const im_template_prop *props,
+    const char *name);
 
 /* Instantiate an arbitrary im_template descriptor with custom tables (used for compiled fixture tests).
    On any allocation failure, frees all partial nodes and returns NULL leaving tree unchanged. */
