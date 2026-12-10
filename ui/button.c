@@ -68,10 +68,23 @@ void im_draw_button_for_node(im_surface *surface, const struct im_node *node, co
     im_surface local = *surface;
     local.palette = im_resources_effective_palette(node, wp);
 
+    im_fixed bthick[4];
+    im_resources_resolve_value(node, wp, IM_VALUE_ButtonBorderThemeThickness, bthick);
+    im_fixed tl = whole(scaled(bthick[0], local.scale));
+    im_fixed tt = whole(scaled(bthick[1], local.scale));
+    im_fixed tr = whole(scaled(bthick[2], local.scale));
+    im_fixed tb = whole(scaled(bthick[3], local.scale));
+    bool asymmetric = (tl != tt || tl != tr || tl != tb);
+
     im_rect fill_rect;
     im_radii fill_radii, stroke_radii;
     im_fixed thickness;
     im_button_geometry_for_node(&local, node, wp, bounds, styles[style].under_border, &fill_rect, &fill_radii, &stroke_radii, &thickness);
+    if (asymmetric && !styles[style].under_border) {
+        fill_rect = (im_rect){ bounds.left + tl, bounds.top + tt, bounds.right - tr, bounds.bottom - tb };
+        if (fill_rect.right < fill_rect.left) fill_rect.right = fill_rect.left;
+        if (fill_rect.bottom < fill_rect.top) fill_rect.bottom = fill_rect.top;
+    }
 
     enum im_brush_id bg_id = styles[style].background[state];
     enum im_brush_id bd_id = styles[style].border[state];
@@ -81,7 +94,16 @@ void im_draw_button_for_node(im_surface *surface, const struct im_node *node, co
     } else {
         im_fill(&local, fill_rect, fill_radii, bg_id);
     }
-    if (node && im_resources_lookup_brush_override(node, wp, bd_id, &ov)) {
+    if (asymmetric) {
+        uint32_t col = (node && im_resources_lookup_brush_override(node, wp, bd_id, &ov))
+            ? ov
+            : im_brush_over(&local.palette, bd_id, 0, (bounds.bottom - bounds.top) >> 16, local.scale);
+        im_radii zr = {0, 0, 0, 0};
+        if (tt > 0) im_fill_argb(&local, (im_rect){bounds.left, bounds.top, bounds.right, bounds.top + tt}, zr, col);
+        if (tb > 0) im_fill_argb(&local, (im_rect){bounds.left, bounds.bottom - tb, bounds.right, bounds.bottom}, zr, col);
+        if (tl > 0) im_fill_argb(&local, (im_rect){bounds.left, bounds.top + tt, bounds.left + tl, bounds.bottom - tb}, zr, col);
+        if (tr > 0) im_fill_argb(&local, (im_rect){bounds.right - tr, bounds.top + tt, bounds.right, bounds.bottom - tb}, zr, col);
+    } else if (node && im_resources_lookup_brush_override(node, wp, bd_id, &ov)) {
         im_stroke_argb(&local, bounds, stroke_radii, thickness, ov);
     } else {
         im_stroke(&local, bounds, stroke_radii, thickness, bd_id);

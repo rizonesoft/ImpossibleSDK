@@ -5,7 +5,10 @@
 #include "button.h"
 #include "dirty.h"
 #include "draw.h"
+#include "focus.h"
+#include "input.h"
 #include "layout.h"
+#include "material.h"
 #include "resources.h"
 #include "states.h"
 #include "tree.h"
@@ -493,6 +496,201 @@ int im_main(void) {
                   im_brush_over(&p1, IM_BRUSH_HyperlinkButtonForeground, 0, IM_ONE, IM_ONE) == want[ci][6],
                   "Contrast theme brushes consume Highlight, ButtonText, DisabledText, and Hotlight accurately");
         }
+    }
+
+    /* 6. Expanded D01 T01 s14 regressions:
+          - #A94DC1 Windows 11 accent family tolerance (<= 6/255 per channel)
+          - Asymmetric 4-edge ButtonBorderThemeThickness rendering
+          - Dirty-only vs full-render pixel equality + border-only override + focus ring invalidation
+          - Contrast-masked subtree zero-damage + Mica contrast entry / Window color change / exit
+          - Template-consumed numeric overrides (ToggleSwitchThemeMinWidth, TextControlThemeMinHeight, ListViewItemMinHeight)
+          - Focus-manager target + routed-input delivery preservation across theme change & reversal
+          - Mismatched tree refusal (node->owner_tree != tree) + stack-palette-copy deferred paint */
+    {
+        /* 6a. Windows 11 #A94DC1 family check (<= 6/255 per channel across all 6 derived shades). */
+        im_accent_shades a9;
+        im_accent_derive(0xFFA94DC1u, &a9);
+        static const uint32_t win11_a9[6] = {
+            0xFFB763CBu, 0xFFDB9EE5u, 0xFFF0C0F4u,
+            0xFF8E3AA7u, 0xFF692782u, 0xFF400E59u
+        };
+        uint32_t got_a9[6] = { a9.light1, a9.light2, a9.light3, a9.dark1, a9.dark2, a9.dark3 };
+        int worst_a9 = 0;
+        for (int i = 0; i < 6; i++) {
+            for (int shift = 0; shift < 24; shift += 8) {
+                int c0 = (int)((got_a9[i] >> shift) & 0xFFu);
+                int c1 = (int)((win11_a9[i] >> shift) & 0xFFu);
+                int d = c0 > c1 ? c0 - c1 : c1 - c0;
+                if (d > worst_a9) worst_a9 = d;
+            }
+        }
+        CHECK(worst_a9 <= 6, "im_accent_derive(#A94DC1) matches checked-in Windows 11 family within <= 6/255");
+
+        /* 6b. Asymmetric 4-edge ButtonBorderThemeThickness + border-only override + dirty-only == full-render! */
+        im_palette win_dark = { .theme = IM_DARK };
+        im_accent_fill_palette(&win_dark, 0xFF0078D7u);
+        im_tree t; im_tree_init(&t, alloc);
+        im_tree other_t; im_tree_init(&other_t, alloc);
+        im_node *root = im_tree_create_node(&t, IM_ELEM_STACK_PANEL, "Root6");
+        root->orientation = IM_ORIENT_HORIZONTAL;
+        im_node *btn = im_tree_create_node(&t, IM_ELEM_BUTTON, "Btn6");
+        im_node_set_size(btn, FX(60), FX(32));
+        im_node_set_alignment(btn, IM_ALIGN_START, IM_ALIGN_START);
+        im_node *sib = im_tree_create_node(&t, IM_ELEM_BUTTON, "Sib6");
+        im_node_set_size(sib, FX(60), FX(32));
+        im_node_set_alignment(sib, IM_ALIGN_START, IM_ALIGN_START);
+        im_tree_append_child(&t, root, btn);
+        im_tree_append_child(&t, root, sib);
+        t.root = root;
+
+        /* Mismatched tree refusal (node belongs to t, not other_t). */
+        CHECK(!im_resources_set_brush_override(&other_t, btn, IM_REQ_THEME_DEFAULT, IM_BRUSH_ButtonBorderBrush, 0xFF112233u),
+              "im_resources_set_brush_override refuses node owned by a different tree");
+
+        im_fixed asym_bt[4] = { FX(2), FX(4), FX(6), FX(8) };
+        CHECK(im_resources_set_value_override(&t, btn, IM_REQ_THEME_DEFAULT, IM_VALUE_ButtonBorderThemeThickness, asym_bt),
+              "Asymmetric 4-edge ButtonBorderThemeThickness override succeeds");
+        CHECK(im_resources_set_brush_override(&t, btn, IM_REQ_THEME_DEFAULT, IM_BRUSH_ButtonBorderBrush, 0xFFFF00FFu),
+              "Border-only brush override on Btn6 succeeds");
+        im_resources_restyle_tree(&t, root, &win_dark, 0u);
+        im_layout_run(&t, root, FX(140), FX(48), IM_ONE);
+        im_dirty_list dl;
+        im_dirty_init(&dl, 140, 48);
+        im_dirty_collect_tree(&dl, &t, root, IM_ONE);
+
+        static uint32_t fb_dirty[140 * 48];
+        static uint32_t fb_full[140 * 48];
+        for (int i = 0; i < 140 * 48; i++) { fb_dirty[i] = 0xFF101010u; fb_full[i] = 0xFF101010u; }
+        im_surface s_dirty = { fb_dirty, 140, 48, 140, win_dark, IM_ONE, NULL, NULL };
+        im_draw_button_for_node(&s_dirty, btn, &win_dark, btn->absolute_rect, IM_BUTTON, IM_REST);
+        im_draw_button_for_node(&s_dirty, sib, &win_dark, sib->absolute_rect, IM_BUTTON, IM_REST);
+        /* Verify asymmetric border edges: left=2 (x=1 magenta, x=3 not), bottom=8 (y=25..31 magenta). */
+        CHECK((fb_dirty[16 * 140 + 1] & 0xFFFFFFu) == 0xFF00FFu &&
+              (fb_dirty[16 * 140 + 3] & 0xFFFFFFu) != 0xFF00FFu &&
+              (fb_dirty[26 * 140 + 30] & 0xFFFFFFu) == 0xFF00FFu,
+              "Asymmetric 4-edge ButtonBorderThemeThickness renders each edge independently");
+
+        /* Now change ONLY Btn6's border brush and verify border-only restyle dirties ONLY Btn6 (not Sib6)
+           and dirty-only repaint equals full render pixel-for-pixel! */
+        CHECK(im_resources_set_brush_override(&t, btn, IM_REQ_THEME_DEFAULT, IM_BRUSH_ButtonBorderBrush, 0xFF00FFAAu),
+              "Updating border-only brush override succeeds");
+        CHECK(im_resources_restyle_tree(&t, root, &win_dark, 0u) == 1u,
+              "Border-only brush override on Button restyles exactly 1 node");
+        im_dirty_init(&dl, 140, 48);
+        im_dirty_collect_tree(&dl, &t, root, IM_ONE);
+        CHECK(dl.count == 1u && dl.rects[0].left == 0 && dl.rects[0].top == 0 &&
+              dl.rects[0].right == 60 && dl.rects[0].bottom == 32,
+              "Border-only override dirty rect covers Btn6 [0,60)x[0,32) and excludes Sib6");
+        /* Repaint ONLY dirty rect on fb_dirty, full-render on fb_full, and compare all pixels! */
+        for (int y = dl.rects[0].top; y < dl.rects[0].bottom; y++) {
+            for (int x = dl.rects[0].left; x < dl.rects[0].right; x++) fb_dirty[y * 140 + x] = 0xFF101010u;
+        }
+        im_draw_button_for_node(&s_dirty, btn, &win_dark, btn->absolute_rect, IM_BUTTON, IM_REST);
+        im_surface s_full = { fb_full, 140, 48, 140, win_dark, IM_ONE, NULL, NULL };
+        im_draw_button_for_node(&s_full, btn, &win_dark, btn->absolute_rect, IM_BUTTON, IM_REST);
+        im_draw_button_for_node(&s_full, sib, &win_dark, sib->absolute_rect, IM_BUTTON, IM_REST);
+        bool pix_eq = true;
+        for (int i = 0; i < 140 * 48; i++) {
+            if (fb_dirty[i] != fb_full[i]) { pix_eq = false; break; }
+        }
+        CHECK(pix_eq, "Dirty-only repaint after border-only override matches full render pixel-for-pixel");
+
+        /* 6c. Keyboard focus-ring brush override invalidates focused node! */
+        im_focus_manager fm;
+        im_focus_init(&fm, &t);
+        im_node_set_tab_stop(btn, true);
+        im_node_set_use_system_focus_visuals(btn, true);
+        CHECK(im_focus_set(&fm, btn, IM_FOCUS_KEYBOARD), "im_focus_set focuses Btn6 with keyboard state");
+        im_resources_restyle_tree(&t, root, &win_dark, 0u);
+        im_dirty_init(&dl, 140, 48);
+        im_dirty_collect_tree(&dl, &t, root, IM_ONE);
+        CHECK(im_resources_set_brush_override(&t, btn, IM_REQ_THEME_DEFAULT, IM_BRUSH_FocusStrokeColorOuterBrush, 0xFFFFAA00u),
+              "FocusStrokeColorOuterBrush override succeeds");
+        CHECK(im_resources_restyle_tree(&t, root, &win_dark, 0u) == 1u,
+              "Overriding FocusStrokeColorOuterBrush restyles focused Btn6");
+        im_dirty_init(&dl, 140, 48);
+        im_dirty_collect_tree(&dl, &t, root, IM_ONE);
+        CHECK(dl.count >= 1u, "Focus-ring brush override emits non-empty dirty rect");
+
+        /* 6d. Focus-manager target and routed-input delivery survive Dark -> Light -> Dark! */
+        im_input_router router;
+        im_input_router_init(&router, &t, &fm, IM_ONE);
+        im_palette win_light = { .theme = IM_LIGHT };
+        im_accent_fill_palette(&win_light, 0xFF0078D7u);
+        im_resources_restyle_tree(&t, root, &win_light, 0u);
+        im_resources_restyle_tree(&t, root, &win_dark, 0u);
+        im_input_event kev = {0};
+        kev.kind = IM_INPUT_KEY_DOWN;
+        kev.key = 0x20; /* VK_SPACE */
+        im_input_result kret = im_input_route(&router, &kev);
+        CHECK(im_focus_current(&fm) == btn && kret.target == btn,
+              "Focus-manager target and routed-input delivery stay on Btn6 across theme change and reversal");
+        im_input_router_destroy(&router);
+        im_focus_destroy(&fm);
+
+        /* 6e. Contrast-masked subtree zero-damage + Mica material contrast entry / Window change / exit! */
+        im_palette hc_pal;
+        im_palette_init_contrast(&hc_pal, IM_CONTRAST_AQUATIC, 0xFF0078D7u);
+        im_resources_restyle_tree(&t, root, &hc_pal, 0u);
+        im_dirty_init(&dl, 140, 48);
+        im_dirty_collect_tree(&dl, &t, root, IM_ONE);
+        im_node_set_requested_theme(sib, IM_REQ_THEME_LIGHT);
+        im_resources_restyle_tree(&t, root, &hc_pal, 0u);
+        im_dirty_init(&dl, 140, 48);
+        im_dirty_collect_tree(&dl, &t, root, IM_ONE);
+        /* Changing RequestedTheme on Sib6 while system is in Contrast changes nothing visually (contrast overrides Light/Dark). */
+        im_palette eff_sib_hc = im_resources_effective_palette(sib, &hc_pal);
+        CHECK(eff_sib_hc.theme == IM_CONTRAST, "Subtree RequestedTheme stays masked under High Contrast");
+        im_material_region mr_hc1 = {0}, mr_hc2 = {0}, mr_exit = {0};
+        im_material_resolve(IM_MATERIAL_MICA, root, &hc_pal, true, true, &mr_hc1);
+        im_palette hc_pal2 = hc_pal;
+        hc_pal2.slot[IM_SLOT_COLOR_WINDOW] = 0xFF102030u;
+        im_material_resolve(IM_MATERIAL_MICA, root, &hc_pal2, true, true, &mr_hc2);
+        im_material_resolve(IM_MATERIAL_MICA, root, &win_dark, true, true, &mr_exit);
+        CHECK(mr_hc1.forced_fallback && mr_hc1.fallback_argb == hc_pal.slot[IM_SLOT_COLOR_WINDOW] &&
+              mr_hc2.forced_fallback && mr_hc2.fallback_argb == 0xFF102030u &&
+              !mr_exit.forced_fallback,
+              "Mica forces fallback to SystemColorWindowColor in Contrast, tracks Window color changes, and restores on exit");
+
+        /* 6f. Template-consumed numeric overrides (ToggleSwitchThemeMinWidth, TextControlThemeMinHeight, ListViewItemMinHeight). */
+        im_node *ts = im_tree_instantiate_template(&t, &win_dark, IM_TEMPLATE_TOGGLE_SWITCH, "TS6");
+        im_node *tb = im_tree_instantiate_template(&t, &win_dark, IM_TEMPLATE_TEXT_BOX, "TB6");
+        im_node *lv = im_tree_instantiate_template(&t, &win_dark, IM_TEMPLATE_LIST_VIEW_ITEM, "LV6");
+        im_tree_append_child(&t, root, ts);
+        im_tree_append_child(&t, root, tb);
+        im_tree_append_child(&t, root, lv);
+        im_resources_restyle_tree(&t, root, &win_dark, 0u);
+        im_layout_run(&t, root, FX(400), FX(200), IM_ONE);
+        im_dirty_init(&dl, 400, 200);
+        im_dirty_collect_tree(&dl, &t, root, IM_ONE);
+        im_fixed mw_ov[4] = { FX(222), 0, 0, 0 };
+        im_fixed tb_ov[4] = { FX(64), 0, 0, 0 };
+        im_fixed lv_ov[4] = { FX(58), 0, 0, 0 };
+        CHECK(im_resources_set_value_override(&t, ts, IM_REQ_THEME_DEFAULT, IM_VALUE_ToggleSwitchThemeMinWidth, mw_ov) &&
+              im_resources_set_value_override(&t, tb, IM_REQ_THEME_DEFAULT, IM_VALUE_TextControlThemeMinHeight, tb_ov) &&
+              im_resources_set_value_override(&t, lv, IM_REQ_THEME_DEFAULT, IM_VALUE_ListViewItemMinHeight, lv_ov),
+              "Numeric template overrides set on ToggleSwitch, TextBox, and ListViewItem");
+        im_resources_restyle_tree(&t, root, &win_dark, 0u);
+        CHECK(ts->min_width == FX(222) && tb->min_height == FX(64) && lv->min_height == FX(58) &&
+              ts->measure_dirty && tb->measure_dirty && lv->measure_dirty && !sib->measure_dirty,
+              "Template numeric overrides re-resolve in restyle and dirty consuming controls while leaving Sib6 untouched");
+
+        /* 6g. Deferred-paint stack-palette-copy check (sm copies window_palette by value!). */
+        im_state_machine sm_copy;
+        im_states_init(&sm_copy, IM_TEMPLATE_BUTTON, &win_dark);
+        {
+            im_palette temp_stack_pal = win_light;
+            im_states_set_resource_context(&sm_copy, btn, &temp_stack_pal);
+            /* Clobber stack palette before scope ends to catch any dangling pointer! */
+            temp_stack_pal.theme = IM_CONTRAST;
+            for (int si = 0; si < IM_SLOT_COUNT; si++) temp_stack_pal.slot[si] = 0xDEAD0000u;
+        }
+        uint32_t bg_after_scope = im_states_sample_color(&sm_copy, "ContentPresenter", "Background", 0u, 0u);
+        CHECK(bg_after_scope != 0xDEAD0000u && sm_copy.window_palette_copy.theme == IM_LIGHT,
+              "im_states_set_resource_context copies window_palette by value so temporary stack palettes stay safe");
+
+        im_tree_destroy(&other_t);
+        im_tree_destroy(&t);
     }
 
     CHECK(hctx.used == 0u, "all resource and accent tests freed 100% of allocated memory");

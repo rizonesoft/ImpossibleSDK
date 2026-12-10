@@ -1546,21 +1546,43 @@ void im_node_set_subtree_accent(im_node *node, bool active, uint32_t accent_argb
 }
 
 void im_node_clear_local_padding(im_node *node) {
-    if (!node || !(node->local_mask & IM_PBIT_PADDING)) return;
-    node->local_mask &= ~IM_PBIT_PADDING;
-    if (!thickness_eq(node->padding, node->default_padding)) {
-        node->padding = node->default_padding;
-        im_tree_invalidate_measure(node);
-    }
+    im_node_clear_padding(node);
 }
 
 void im_node_clear_local_border_thickness(im_node *node) {
-    if (!node || !(node->local_mask & IM_PBIT_BORDER_THICKNESS)) return;
-    node->local_mask &= ~IM_PBIT_BORDER_THICKNESS;
-    if (!thickness_eq(node->border_thickness, node->default_border_thickness)) {
-        node->border_thickness = node->default_border_thickness;
+    im_node_clear_border_thickness(node);
+}
+
+bool im_node_refresh_theme_padding(im_node *node, im_thickness padding) {
+    if (!node) return false;
+    node->theme_padding_cache = padding;
+    node->default_padding = padding;
+    if (!(node->local_mask & IM_PBIT_PADDING) && !thickness_eq(node->padding, padding)) {
+        node->padding = padding;
         im_tree_invalidate_measure(node);
+        invalidate_template_bindings(node, node, IM_PBIT_PADDING);
+        return true;
     }
+    return false;
+}
+
+bool im_node_refresh_theme_border_thickness(im_node *node, im_thickness thickness) {
+    if (!node) return false;
+    node->theme_border_cache = thickness;
+    node->default_border_thickness = thickness;
+    if (!(node->local_mask & IM_PBIT_BORDER_THICKNESS)) {
+        if (node->state_mask & IM_SBIT_BORDER_THICKNESS) {
+            node->base_border_thickness = thickness;
+            return false;
+        }
+        if (!thickness_eq(node->border_thickness, thickness)) {
+            node->border_thickness = thickness;
+            im_tree_invalidate_measure(node);
+            invalidate_template_bindings(node, node, IM_PBIT_BORDER_THICKNESS);
+            return true;
+        }
+    }
+    return false;
 }
 
 void im_node_bind_theme_brushes(im_node *node, bool has_bg, enum im_brush_id bg_brush,
@@ -1786,18 +1808,46 @@ static bool apply_template_prop(im_node *node, const im_palette *palette, const 
     im_align al = IM_ALIGN_STRETCH;
 
     if (str_eq(prop, "Width") && resolve_fixed_val(palette, v, &fx)) {
+        if (v->kind == IM_TVAL_THEME_VALUE && v->a >= 0 && v->a < IM_VALUE_COUNT) {
+            node->has_theme_width_val = true;
+            node->theme_width_val = (enum im_value_id)v->a;
+        }
         node->width = fx;
     } else if (str_eq(prop, "Height") && resolve_fixed_val(palette, v, &fx)) {
+        if (v->kind == IM_TVAL_THEME_VALUE && v->a >= 0 && v->a < IM_VALUE_COUNT) {
+            node->has_theme_height_val = true;
+            node->theme_height_val = (enum im_value_id)v->a;
+        }
         node->height = fx;
     } else if (str_eq(prop, "MinWidth") && resolve_fixed_val(palette, v, &fx)) {
+        if (v->kind == IM_TVAL_THEME_VALUE && v->a >= 0 && v->a < IM_VALUE_COUNT) {
+            node->has_theme_min_width_val = true;
+            node->theme_min_width_val = (enum im_value_id)v->a;
+        }
         node->min_width = fx;
     } else if (str_eq(prop, "MinHeight") && resolve_fixed_val(palette, v, &fx)) {
+        if (v->kind == IM_TVAL_THEME_VALUE && v->a >= 0 && v->a < IM_VALUE_COUNT) {
+            node->has_theme_min_height_val = true;
+            node->theme_min_height_val = (enum im_value_id)v->a;
+        }
         node->min_height = fx;
     } else if (str_eq(prop, "MaxWidth") && resolve_fixed_val(palette, v, &fx)) {
+        if (v->kind == IM_TVAL_THEME_VALUE && v->a >= 0 && v->a < IM_VALUE_COUNT) {
+            node->has_theme_max_width_val = true;
+            node->theme_max_width_val = (enum im_value_id)v->a;
+        }
         node->max_width = fx;
     } else if (str_eq(prop, "MaxHeight") && resolve_fixed_val(palette, v, &fx)) {
+        if (v->kind == IM_TVAL_THEME_VALUE && v->a >= 0 && v->a < IM_VALUE_COUNT) {
+            node->has_theme_max_height_val = true;
+            node->theme_max_height_val = (enum im_value_id)v->a;
+        }
         node->max_height = fx;
     } else if (str_eq(prop, "Margin") && resolve_thickness_val(palette, v, &th)) {
+        if (v->kind == IM_TVAL_THEME_VALUE && v->a >= 0 && v->a < IM_VALUE_COUNT) {
+            node->has_theme_margin_val = true;
+            node->theme_margin_val = (enum im_value_id)v->a;
+        }
         node->margin = th;
     } else if (str_eq(prop, "Padding") && resolve_thickness_val(palette, v, &th)) {
         if (v->kind == IM_TVAL_THEME_VALUE && v->a >= 0 && v->a < IM_VALUE_COUNT) {
@@ -1845,6 +1895,10 @@ static bool apply_template_prop(im_node *node, const im_palette *palette, const 
     } else if (str_eq(prop, "Orientation") && v->kind == IM_TVAL_ENUM_STR) {
         node->orientation = str_eq(v->text, "Horizontal") ? IM_ORIENT_HORIZONTAL : IM_ORIENT_VERTICAL;
     } else if (str_eq(prop, "Spacing") && resolve_fixed_val(palette, v, &fx)) {
+        if (v->kind == IM_TVAL_THEME_VALUE && v->a >= 0 && v->a < IM_VALUE_COUNT) {
+            node->has_theme_spacing_val = true;
+            node->theme_spacing_val = (enum im_value_id)v->a;
+        }
         node->spacing = fx;
     } else if (str_eq(prop, "RowSpacing") && resolve_fixed_val(palette, v, &fx)) {
         node->row_spacing = fx;

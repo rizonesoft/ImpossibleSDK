@@ -4601,6 +4601,8 @@ class Drawing(unittest.TestCase):
 
         accent_count = 0
         worst_err = 0
+        a9_checked = False
+        win11_a9 = (0xFFB763CB, 0xFFDB9EE5, 0xFFF0C0F4, 0xFF8E3AA7, 0xFF692782, 0xFF400E59)
         for line in res.stdout.splitlines():
             if line.startswith("ACCENT "):
                 vals = [int(x) for x in line.split()[1:]]
@@ -4608,24 +4610,33 @@ class Drawing(unittest.TestCase):
                 r, g, b = (base >> 16) & 255, (base >> 8) & 255, base & 255
                 L, a, bv = rgb_to_lab(r, g, b)
                 up, dn = 100.0 - L, L
-                targets = [
-                    L + (10.0 if up > 34.0 else up * 0.294),
-                    L + (22.0 if up > 34.0 else up * 0.647),
-                    L + (34.0 if up > 34.0 else up * 0.900),
-                    L - (10.0 if dn > 34.0 else dn * 0.294),
-                    L - (22.0 if dn > 34.0 else dn * 0.647),
-                    L - (34.0 if dn > 34.0 else dn * 0.900),
+                specs = [
+                    (L + up * 0.125, 0.903),
+                    (L + up * 0.471, 0.615),
+                    (L + up * 0.673, 0.450),
+                    (L - dn * 0.173, 0.955),
+                    (L - dn * 0.396, 0.830),
+                    (L - dn * 0.671, 0.710),
                 ]
-                for si, tL in enumerate(targets):
-                    wr, wg, wb = lab_to_gamut(tL, a, bv)
+                for si, (tL, cscale) in enumerate(specs):
+                    wr, wg, wb = lab_to_gamut(tL, a * cscale, bv * cscale)
                     got = vals[1 + si]
                     gr, gg, gb = (got >> 16) & 255, (got >> 8) & 255, got & 255
                     err = max(abs(gr - wr), abs(gg - wg), abs(gb - wb))
                     if err > worst_err:
                         worst_err = err
                     self.assertLessEqual(err, 2, f"ACCENT base={base:#08x} shade={si} got=({gr},{gg},{gb}) want=({wr},{wg},{wb})")
+                if (base & 0xFFFFFF) == 0xA94DC1:
+                    a9_checked = True
+                    a9_err = 0
+                    for si in range(6):
+                        got, ref = vals[1 + si], win11_a9[si]
+                        for sh in (0, 8, 16):
+                            a9_err = max(a9_err, abs(((got >> sh) & 255) - ((ref >> sh) & 255)))
+                    self.assertLessEqual(a9_err, 6, f"#A94DC1 family drifted by {a9_err}/255")
                 accent_count += 1
         self.assertEqual(accent_count, 1000)
+        self.assertTrue(a9_checked, "#A94DC1 Windows 11 family was not checked")
 
         # Verify --live-shots emits 2 exact 160x64 BGRA frames where Light-panel Button differs from Dark sibling.
         raw = subprocess.check_output([str(exe), "--live-shots"], stdin=subprocess.DEVNULL)

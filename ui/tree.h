@@ -429,6 +429,22 @@ typedef struct im_node {
     enum im_value_id theme_border_val;
     bool has_local_border_thickness;
     im_thickness theme_border_cache;
+    bool has_theme_width_val;
+    enum im_value_id theme_width_val;
+    bool has_theme_height_val;
+    enum im_value_id theme_height_val;
+    bool has_theme_min_width_val;
+    enum im_value_id theme_min_width_val;
+    bool has_theme_min_height_val;
+    enum im_value_id theme_min_height_val;
+    bool has_theme_max_width_val;
+    enum im_value_id theme_max_width_val;
+    bool has_theme_max_height_val;
+    enum im_value_id theme_max_height_val;
+    bool has_theme_margin_val;
+    enum im_value_id theme_margin_val;
+    bool has_theme_spacing_val;
+    enum im_value_id theme_spacing_val;
     struct im_state_machine *bound_sm;
 
     bool is_focused;
@@ -705,6 +721,12 @@ void im_node_clear_local_padding(im_node *node);
 
 /* Clear local BorderThickness override so any theme-resource BorderThickness value takes effect immediately. */
 void im_node_clear_local_border_thickness(im_node *node);
+
+/* Update a node's themed Padding default and propagate to template-bound children. */
+bool im_node_refresh_theme_padding(im_node *node, im_thickness padding);
+
+/* Update a node's themed BorderThickness default and propagate to template-bound children. */
+bool im_node_refresh_theme_border_thickness(im_node *node, im_thickness thickness);
 
 /* Bind a node's background and/or border brush IDs for in-place restyling via im_resources_restyle_tree. */
 void im_node_bind_theme_brushes(im_node *node, bool has_bg, enum im_brush_id bg_brush,

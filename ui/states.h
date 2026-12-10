@@ -91,9 +91,10 @@ typedef struct im_state_machine {
     const char *bg_target;
     im_brush_transition bg_transition;
 
-    /* Optional subtree resource context (node + window palette) for per-subtree theme and named overrides. */
+    /* Optional subtree resource context (node + value-copied window palette) for per-subtree theme and named overrides. */
     const im_node *res_node;
-    const im_palette *window_palette;
+    bool has_window_palette;
+    im_palette window_palette_copy;
 } im_state_machine;
 
 /* Initialize a state machine for a compiled template from ui/template_data.c. */

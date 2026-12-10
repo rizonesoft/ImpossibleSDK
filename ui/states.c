@@ -825,7 +825,7 @@ bool im_states_go_to(im_state_machine *sm, const char *state_name, uint32_t now_
         im_template_value bg_val;
         if (sample_raw_value_no_bt(sm, sm->bg_target, "Background", now_ms, &bg_val, NULL)) {
             if (bg_val.kind == IM_TVAL_BRUSH) {
-                const im_palette *wp = sm->window_palette ? sm->window_palette : &sm->palette;
+                const im_palette *wp = sm->has_window_palette ? &sm->window_palette_copy : &sm->palette;
                 uint32_t new_argb = sm->res_node
                     ? im_resources_resolve_brush(sm->res_node, wp, (enum im_brush_id)bg_val.a, 0, IM_ONE, IM_ONE)
                     : im_template_value_to_argb(&bg_val, &sm->palette);
@@ -874,9 +874,13 @@ bool im_states_sample_value(const im_state_machine *sm, const char *target, cons
     return sample_raw_value_no_bt(sm, target, property, now_ms, out_val, NULL);
 }
 
+static inline const im_palette *sm_window_palette(const im_state_machine *sm) {
+    return sm->has_window_palette ? &sm->window_palette_copy : &sm->palette;
+}
+
 static uint32_t resolve_sm_brush_argb(const im_state_machine *sm, enum im_brush_id id) {
     if (sm->res_node) {
-        const im_palette *wp = sm->window_palette ? sm->window_palette : &sm->palette;
+        const im_palette *wp = sm_window_palette(sm);
         return im_resources_resolve_brush(sm->res_node, wp, id, 0, IM_ONE, IM_ONE);
     }
     return im_brush_over(&sm->palette, id, 0, IM_ONE, IM_ONE);
@@ -885,7 +889,7 @@ static uint32_t resolve_sm_brush_argb(const im_state_machine *sm, enum im_brush_
 static im_fixed resolve_sm_value_fixed(const im_state_machine *sm, enum im_value_id id, im_fixed fallback) {
     if (id < 0 || id >= IM_VALUE_COUNT) return fallback;
     if (sm->res_node) {
-        const im_palette *wp = sm->window_palette ? sm->window_palette : &sm->palette;
+        const im_palette *wp = sm_window_palette(sm);
         im_fixed v[4];
         im_resources_resolve_value(sm->res_node, wp, id, v);
         return v[0];
@@ -896,9 +900,14 @@ static im_fixed resolve_sm_value_fixed(const im_state_machine *sm, enum im_value
 void im_states_set_resource_context(im_state_machine *sm, const im_node *node, const im_palette *window_palette) {
     if (!sm) return;
     sm->res_node = node;
-    sm->window_palette = window_palette;
+    if (window_palette) {
+        sm->window_palette_copy = *window_palette;
+        sm->has_window_palette = true;
+    } else {
+        sm->has_window_palette = false;
+    }
     if (node || window_palette) {
-        sm->palette = im_resources_effective_palette(node, window_palette ? window_palette : &sm->palette);
+        sm->palette = im_resources_effective_palette(node, sm_window_palette(sm));
     }
     if (sm->has_bg_transition && !sm->bg_transition.active && !sm->bg_transition.is_solid_color &&
         sm->bg_transition.target_brush < IM_BRUSH_COUNT) {
@@ -910,8 +919,11 @@ void im_states_set_resource_context(im_state_machine *sm, const im_node *node, c
 
 bool im_states_refresh_theme(im_state_machine *sm, const im_palette *window_palette, uint32_t now_ms) {
     if (!sm) return false;
-    const im_palette *wp = window_palette ? window_palette : (sm->window_palette ? sm->window_palette : &sm->palette);
-    sm->window_palette = window_palette ? window_palette : sm->window_palette;
+    if (window_palette) {
+        sm->window_palette_copy = *window_palette;
+        sm->has_window_palette = true;
+    }
+    const im_palette *wp = sm_window_palette(sm);
     im_palette next = im_resources_effective_palette(sm->res_node, wp);
     bool changed = (next.theme != sm->palette.theme);
     for (int i = 0; i < IM_SLOT_COUNT && !changed; i++) {
@@ -1008,7 +1020,7 @@ static bool value_to_thickness(const im_state_machine *sm, const im_template_val
     }
     if (v->kind == IM_TVAL_THEME_VALUE && sm && v->a >= 0 && v->a < IM_VALUE_COUNT) {
         if (sm->res_node) {
-            const im_palette *wp = sm->window_palette ? sm->window_palette : &sm->palette;
+            const im_palette *wp = sm_window_palette(sm);
             im_fixed q[4];
             im_resources_resolve_value(sm->res_node, wp, (enum im_value_id)v->a, q);
             *out = (im_thickness){q[0], q[1], q[2], q[3]};
@@ -1144,15 +1156,25 @@ void im_states_apply_to_tree(const im_state_machine *sm, im_node *root, uint32_t
         uint32_t st_argb = 0u;
         bool st_trans = false;
         bool eff_has_stroke = false;
+        const im_palette *wp = sm_window_palette(sm);
+        uint32_t st_ov = 0u;
         if (root->name && im_states_sample_brush(sm, root->name, "Stroke", now_ms, &st_brush, &st_argb, &st_trans)) {
             if (!st_trans && st_brush < IM_BRUSH_COUNT) {
-                eff_has_stroke = brush_has_visible_stop(&sm->palette, st_brush);
+                if (im_resources_lookup_brush_override(root, wp, st_brush, &st_ov)) {
+                    eff_has_stroke = ((st_ov >> 24) != 0u);
+                } else {
+                    eff_has_stroke = brush_has_visible_stop(&sm->palette, st_brush);
+                }
             } else {
                 eff_has_stroke = ((st_argb >> 24) != 0u);
             }
         } else if (root->path_has_stroke) {
             if (root->path_stroke_brush < IM_BRUSH_COUNT) {
-                eff_has_stroke = brush_has_visible_stop(&sm->palette, root->path_stroke_brush);
+                if (im_resources_lookup_brush_override(root, wp, root->path_stroke_brush, &st_ov)) {
+                    eff_has_stroke = ((st_ov >> 24) != 0u);
+                } else {
+                    eff_has_stroke = brush_has_visible_stop(&sm->palette, root->path_stroke_brush);
+                }
             } else {
                 eff_has_stroke = ((root->path_stroke_argb >> 24) != 0u);
             }
@@ -1301,7 +1323,7 @@ void im_states_draw_button(const im_state_machine *sm, im_surface *surface, im_r
     }
 
     im_surface local = *surface;
-    const im_palette *wp = sm->window_palette ? sm->window_palette : &sm->palette;
+    const im_palette *wp = sm_window_palette(sm);
     if (sm->res_node) {
         local.palette = im_resources_effective_palette(sm->res_node, wp);
     } else {
@@ -1364,20 +1386,32 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
     bool fill_trans = false, stroke_trans = false;
     bool fill_is_grad = false, stroke_is_grad = false;
     bool has_fill = false, has_stroke = false;
+    const im_palette *wp = sm_window_palette(sm);
+    uint32_t ov = 0u;
     if (node->name && im_states_sample_brush(sm, node->name, "Fill", now_ms, &fill_brush, &fill_argb, &fill_trans)) {
         if (!fill_trans && fill_brush < IM_BRUSH_COUNT) {
-            fill_is_grad = brush_is_gradient(&sm->palette, fill_brush);
-            if (fill_is_grad) has_fill = brush_has_visible_stop(&sm->palette, fill_brush);
-            else { fill_argb = im_brush_over(&sm->palette, fill_brush, 0, h_dev, sc); has_fill = ((fill_argb >> 24) != 0u); }
+            if (im_resources_lookup_brush_override(node, wp, fill_brush, &ov)) {
+                fill_argb = ov;
+                has_fill = ((fill_argb >> 24) != 0u);
+            } else {
+                fill_is_grad = brush_is_gradient(&sm->palette, fill_brush);
+                if (fill_is_grad) has_fill = brush_has_visible_stop(&sm->palette, fill_brush);
+                else { fill_argb = im_brush_over(&sm->palette, fill_brush, 0, h_dev, sc); has_fill = ((fill_argb >> 24) != 0u); }
+            }
         } else {
             has_fill = ((fill_argb >> 24) != 0u);
         }
     } else if (node->path_has_fill) {
         if (node->path_fill_brush < IM_BRUSH_COUNT) {
             fill_brush = node->path_fill_brush;
-            fill_is_grad = brush_is_gradient(&sm->palette, fill_brush);
-            if (fill_is_grad) has_fill = brush_has_visible_stop(&sm->palette, fill_brush);
-            else { fill_argb = im_brush_over(&sm->palette, fill_brush, 0, h_dev, sc); has_fill = ((fill_argb >> 24) != 0u); }
+            if (im_resources_lookup_brush_override(node, wp, fill_brush, &ov)) {
+                fill_argb = ov;
+                has_fill = ((fill_argb >> 24) != 0u);
+            } else {
+                fill_is_grad = brush_is_gradient(&sm->palette, fill_brush);
+                if (fill_is_grad) has_fill = brush_has_visible_stop(&sm->palette, fill_brush);
+                else { fill_argb = im_brush_over(&sm->palette, fill_brush, 0, h_dev, sc); has_fill = ((fill_argb >> 24) != 0u); }
+            }
         } else {
             fill_argb = node->path_fill_argb;
             has_fill = ((fill_argb >> 24) != 0u);
@@ -1385,18 +1419,28 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
     }
     if (node->name && im_states_sample_brush(sm, node->name, "Stroke", now_ms, &stroke_brush, &stroke_argb, &stroke_trans)) {
         if (!stroke_trans && stroke_brush < IM_BRUSH_COUNT) {
-            stroke_is_grad = brush_is_gradient(&sm->palette, stroke_brush);
-            if (stroke_is_grad) has_stroke = brush_has_visible_stop(&sm->palette, stroke_brush);
-            else { stroke_argb = im_brush_over(&sm->palette, stroke_brush, 0, h_dev, sc); has_stroke = ((stroke_argb >> 24) != 0u); }
+            if (im_resources_lookup_brush_override(node, wp, stroke_brush, &ov)) {
+                stroke_argb = ov;
+                has_stroke = ((stroke_argb >> 24) != 0u);
+            } else {
+                stroke_is_grad = brush_is_gradient(&sm->palette, stroke_brush);
+                if (stroke_is_grad) has_stroke = brush_has_visible_stop(&sm->palette, stroke_brush);
+                else { stroke_argb = im_brush_over(&sm->palette, stroke_brush, 0, h_dev, sc); has_stroke = ((stroke_argb >> 24) != 0u); }
+            }
         } else {
             has_stroke = ((stroke_argb >> 24) != 0u);
         }
     } else if (node->path_has_stroke) {
         if (node->path_stroke_brush < IM_BRUSH_COUNT) {
             stroke_brush = node->path_stroke_brush;
-            stroke_is_grad = brush_is_gradient(&sm->palette, stroke_brush);
-            if (stroke_is_grad) has_stroke = brush_has_visible_stop(&sm->palette, stroke_brush);
-            else { stroke_argb = im_brush_over(&sm->palette, stroke_brush, 0, h_dev, sc); has_stroke = ((stroke_argb >> 24) != 0u); }
+            if (im_resources_lookup_brush_override(node, wp, stroke_brush, &ov)) {
+                stroke_argb = ov;
+                has_stroke = ((stroke_argb >> 24) != 0u);
+            } else {
+                stroke_is_grad = brush_is_gradient(&sm->palette, stroke_brush);
+                if (stroke_is_grad) has_stroke = brush_has_visible_stop(&sm->palette, stroke_brush);
+                else { stroke_argb = im_brush_over(&sm->palette, stroke_brush, 0, h_dev, sc); has_stroke = ((stroke_argb >> 24) != 0u); }
+            }
         } else {
             stroke_argb = node->path_stroke_argb;
             has_stroke = ((stroke_argb >> 24) != 0u);

@@ -23,7 +23,34 @@ static bool blit_rect(HDC screen, const im_canvas *canvas, im_dirty_rect r) {
     return rows == rh;
 }
 
+static bool send(im_window *window, HWND handle, im_event event);
+
+static bool sync_window_palette(im_window *window, HWND handle, bool notify_if_changed) {
+    if (!window || !window->state) return false;
+    im_palette fresh;
+    if (!im_win_read_system_palette(&fresh)) {
+        window->state->palette_retry_pending = true;
+        return false;
+    }
+    window->state->palette_retry_pending = false;
+    if (window->state->has_palette && im_palette_equal(&fresh, &window->state->last_palette)) {
+        return false;
+    }
+    window->state->last_palette = fresh;
+    window->state->has_palette = true;
+    if (notify_if_changed && handle) {
+        window->pending_count = 0;
+        window->pending_overflow = true;
+        send(window, handle, (im_event){.kind = IM_THEME_CHANGED});
+        InvalidateRect(handle, NULL, FALSE);
+    }
+    return true;
+}
+
 static void paint(im_window *window, HWND handle) {
+    if (window->state && window->state->palette_retry_pending) {
+        sync_window_palette(window, handle, true);
+    }
     PAINTSTRUCT state;
     RECT area;
     HDC screen = BeginPaint(handle, &state);
@@ -123,6 +150,9 @@ static uint32_t current_mods(void) {
 }
 
 static bool send(im_window *window, HWND handle, im_event event) {
+    if (event.kind != IM_THEME_CHANGED && window->state && window->state->palette_retry_pending) {
+        sync_window_palette(window, handle, true);
+    }
     bool prev_damaged = window->event_damaged;
     window->event_damaged = false;
     bool handled = window->event && window->event(window, &event);
@@ -340,10 +370,7 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
     case WM_SETTINGCHANGE:
     case WM_SYSCOLORCHANGE:
     case 0x0320: /* WM_DWMCOLORIZATIONCOLORCHANGED */
-        window->pending_count = 0;
-        window->pending_overflow = true;
-        send(window, handle, (im_event){.kind = IM_THEME_CHANGED});
-        InvalidateRect(handle, NULL, FALSE);
+        sync_window_palette(window, handle, true);
         return 0;
     case WM_DESTROY:
         if (window->state) window->state->pending_high_surrogate = 0u;
@@ -458,6 +485,7 @@ bool im_window_run(im_window *window, bool one_frame) {
     if (window->backdrop != IM_BACKDROP_NONE) {
         (void)im_window_set_backdrop(window, window->backdrop);
     }
+    sync_window_palette(window, handle, false);
     fit(handle, window->width, window->height);
     ShowWindow(handle, one_frame ? SW_SHOWNOACTIVATE : SW_SHOW);
 

@@ -169,24 +169,25 @@ void im_accent_derive(uint32_t accent_argb, im_accent_shades *out) {
     int64_t L = 0, a = 0, bv = 0;
     rgb_to_lab_q24(r, g, b, &L, &a, &bv);
 
-    /* Perceptual D65 CIELAB lightness shifts matching Fluent accent ramp proportions:
-       Light1/2/3 shift toward L*=100 by +10/+22/+34 (proportionally compressed when L* is already high),
-       Dark1/2/3 shift toward L*=0 by -10/-22/-34 (proportionally compressed when L* is already low). */
+    /* Perceptual D65 CIELAB lightness + chroma shifts calibrated to Windows 11 UISettings accent families:
+       Light1/2/3 step proportionally toward L*=100 (12.5%, 47.1%, 67.3%) with chroma scaling (90.3%, 61.5%, 45.0%),
+       Dark1/2/3 step proportionally toward L*=0 (17.3%, 39.6%, 67.1%) with chroma scaling (95.5%, 83.0%, 71.0%).
+       Matches Windows 11 #A94DC1 family within <= 6/255 per channel while staying monotonic on black/white/grays. */
     int64_t up_room = 100LL * Q24_ONE - L;
     int64_t dn_room = L;
-    int64_t l1 = L + (up_room > 34LL * Q24_ONE ? 10LL * Q24_ONE : (up_room * 294LL) / 1000LL);
-    int64_t l2 = L + (up_room > 34LL * Q24_ONE ? 22LL * Q24_ONE : (up_room * 647LL) / 1000LL);
-    int64_t l3 = L + (up_room > 34LL * Q24_ONE ? 34LL * Q24_ONE : (up_room * 900LL) / 1000LL);
-    int64_t d1 = L - (dn_room > 34LL * Q24_ONE ? 10LL * Q24_ONE : (dn_room * 294LL) / 1000LL);
-    int64_t d2 = L - (dn_room > 34LL * Q24_ONE ? 22LL * Q24_ONE : (dn_room * 647LL) / 1000LL);
-    int64_t d3 = L - (dn_room > 34LL * Q24_ONE ? 34LL * Q24_ONE : (dn_room * 900LL) / 1000LL);
+    int64_t l1 = L + (up_room * 125LL) / 1000LL;
+    int64_t l2 = L + (up_room * 471LL) / 1000LL;
+    int64_t l3 = L + (up_room * 673LL) / 1000LL;
+    int64_t d1 = L - (dn_room * 173LL) / 1000LL;
+    int64_t d2 = L - (dn_room * 396LL) / 1000LL;
+    int64_t d3 = L - (dn_room * 671LL) / 1000LL;
 
-    out->light1 = lab_to_gamut_srgb(l1, a, bv);
-    out->light2 = lab_to_gamut_srgb(l2, a, bv);
-    out->light3 = lab_to_gamut_srgb(l3, a, bv);
-    out->dark1  = lab_to_gamut_srgb(d1, a, bv);
-    out->dark2  = lab_to_gamut_srgb(d2, a, bv);
-    out->dark3  = lab_to_gamut_srgb(d3, a, bv);
+    out->light1 = lab_to_gamut_srgb(l1, (a * 903LL) / 1000LL, (bv * 903LL) / 1000LL);
+    out->light2 = lab_to_gamut_srgb(l2, (a * 615LL) / 1000LL, (bv * 615LL) / 1000LL);
+    out->light3 = lab_to_gamut_srgb(l3, (a * 450LL) / 1000LL, (bv * 450LL) / 1000LL);
+    out->dark1  = lab_to_gamut_srgb(d1, (a * 955LL) / 1000LL, (bv * 955LL) / 1000LL);
+    out->dark2  = lab_to_gamut_srgb(d2, (a * 830LL) / 1000LL, (bv * 830LL) / 1000LL);
+    out->dark3  = lab_to_gamut_srgb(d3, (a * 710LL) / 1000LL, (bv * 710LL) / 1000LL);
 }
 
 void im_accent_fill_palette(im_palette *palette, uint32_t accent_argb) {

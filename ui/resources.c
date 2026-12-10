@@ -227,7 +227,7 @@ void im_resources_resolve_value(const im_node *node, const im_palette *window_pa
 static bool set_override_raw(im_tree *tree, im_node *node, uint8_t kind,
                              im_requested_theme scope, uint16_t id,
                              uint32_t argb, const im_fixed val[4]) {
-    if (!tree || !node || !valid_scope(scope)) return false;
+    if (!tree || !node || node->owner_tree != tree || !valid_scope(scope)) return false;
     for (uint32_t i = 0; i < node->res_override_count; i++) {
         im_resource_override *e = &node->res_overrides[i];
         if (e->kind == kind && e->id == id && (im_requested_theme)e->scope == scope) {
@@ -346,6 +346,10 @@ static uint32_t restyle_recursive(im_tree *tree, im_node *node, const im_palette
     bool layout_changed = false;
     bool has_explicit_bindings = node->has_theme_bg_brush || node->has_theme_border_brush ||
         node->has_theme_padding_val || node->has_theme_border_val ||
+        node->has_theme_width_val || node->has_theme_height_val ||
+        node->has_theme_min_width_val || node->has_theme_min_height_val ||
+        node->has_theme_max_width_val || node->has_theme_max_height_val ||
+        node->has_theme_margin_val || node->has_theme_spacing_val ||
         node->bound_sm != NULL || node->kind == IM_ELEM_BUTTON;
 
     if (!node->has_resolved_theme || node->resolved_theme != eff.theme || node->resolved_palette_hash != ph) {
@@ -383,22 +387,46 @@ static uint32_t restyle_recursive(im_tree *tree, im_node *node, const im_palette
         im_resources_resolve_value(node, window_palette, IM_VALUE_ButtonBorderThemeThickness, bt);
         uint32_t gh = 2166136261u;
         for (int k = 0; k < 4; k++) { gh ^= (uint32_t)cr[k]; gh *= 16777619u; gh ^= (uint32_t)bt[k]; gh *= 16777619u; }
+        static const enum im_brush_id k_btn_brushes[] = {
+            IM_BRUSH_ButtonBackground, IM_BRUSH_ButtonBackgroundPointerOver, IM_BRUSH_ButtonBackgroundPressed, IM_BRUSH_ButtonBackgroundDisabled,
+            IM_BRUSH_ButtonBorderBrush, IM_BRUSH_ButtonBorderBrushPointerOver, IM_BRUSH_ButtonBorderBrushPressed, IM_BRUSH_ButtonBorderBrushDisabled,
+            IM_BRUSH_AccentButtonBackground, IM_BRUSH_AccentButtonBackgroundPointerOver, IM_BRUSH_AccentButtonBackgroundPressed, IM_BRUSH_AccentButtonBackgroundDisabled,
+            IM_BRUSH_AccentButtonBorderBrush, IM_BRUSH_AccentButtonBorderBrushPointerOver, IM_BRUSH_AccentButtonBorderBrushPressed, IM_BRUSH_AccentButtonBorderBrushDisabled,
+            IM_BRUSH_SubtleButtonBackground, IM_BRUSH_SubtleButtonBackgroundPointerOver, IM_BRUSH_SubtleButtonBackgroundPressed, IM_BRUSH_SubtleButtonBackgroundDisabled,
+            IM_BRUSH_SubtleButtonBorderBrush, IM_BRUSH_SubtleButtonBorderBrushPointerOver, IM_BRUSH_SubtleButtonBorderBrushPressed, IM_BRUSH_SubtleButtonBorderBrushDisabled,
+        };
+        for (size_t bi = 0; bi < sizeof(k_btn_brushes) / sizeof(k_btn_brushes[0]); bi++) {
+            uint32_t c0 = im_resources_resolve_brush(node, window_palette, k_btn_brushes[bi], 0, IM_ONE, IM_ONE);
+            uint32_t c1 = im_resources_resolve_brush(node, window_palette, k_btn_brushes[bi], IM_ONE, IM_ONE, IM_ONE);
+            gh ^= c0; gh *= 16777619u;
+            gh ^= c1; gh *= 16777619u;
+        }
+        if (node->is_focused && node->focus_state == IM_FOCUS_KEYBOARD) {
+            enum im_brush_id fp = node->has_focus_primary_brush ? node->focus_primary_brush : IM_BRUSH_FocusStrokeColorOuterBrush;
+            enum im_brush_id fs = node->has_focus_secondary_brush ? node->focus_secondary_brush : IM_BRUSH_FocusStrokeColorInnerBrush;
+            gh ^= im_resources_resolve_brush(node, window_palette, fp, 0, IM_ONE, IM_ONE); gh *= 16777619u;
+            gh ^= im_resources_resolve_brush(node, window_palette, fs, 0, IM_ONE, IM_ONE); gh *= 16777619u;
+        }
         if (node->resolved_button_geom_hash != 0u && node->resolved_button_geom_hash != gh) {
             paint_changed = true;
         }
         node->resolved_button_geom_hash = gh ? gh : 1u;
+    } else if (node->is_focused && node->focus_state == IM_FOCUS_KEYBOARD) {
+        enum im_brush_id fp = node->has_focus_primary_brush ? node->focus_primary_brush : IM_BRUSH_FocusStrokeColorOuterBrush;
+        enum im_brush_id fs = node->has_focus_secondary_brush ? node->focus_secondary_brush : IM_BRUSH_FocusStrokeColorInnerBrush;
+        uint32_t fh = 2166136261u;
+        fh ^= im_resources_resolve_brush(node, window_palette, fp, 0, IM_ONE, IM_ONE); fh *= 16777619u;
+        fh ^= im_resources_resolve_brush(node, window_palette, fs, 0, IM_ONE, IM_ONE); fh *= 16777619u;
+        if (node->resolved_button_geom_hash != 0u && node->resolved_button_geom_hash != fh) {
+            paint_changed = true;
+        }
+        node->resolved_button_geom_hash = fh ? fh : 1u;
     }
     if (node->has_theme_padding_val) {
         im_fixed v[4];
         im_resources_resolve_value(node, window_palette, node->theme_padding_val, v);
         im_thickness np = { v[0], v[1], v[2], v[3] };
-        node->theme_padding_cache = np;
-        node->default_padding = np;
-        if (!(node->local_mask & IM_PBIT_PADDING) &&
-            (np.left != node->padding.left || np.top != node->padding.top ||
-             np.right != node->padding.right || np.bottom != node->padding.bottom)) {
-            node->padding = np;
-            im_tree_invalidate_measure(node);
+        if (im_node_refresh_theme_padding(node, np)) {
             layout_changed = true;
             paint_changed = true;
         }
@@ -407,12 +435,94 @@ static uint32_t restyle_recursive(im_tree *tree, im_node *node, const im_palette
         im_fixed v[4];
         im_resources_resolve_value(node, window_palette, node->theme_border_val, v);
         im_thickness nb = { v[0], v[1], v[2], v[3] };
-        node->theme_border_cache = nb;
-        node->default_border_thickness = nb;
-        if (!(node->local_mask & IM_PBIT_BORDER_THICKNESS) &&
-            (nb.left != node->border_thickness.left || nb.top != node->border_thickness.top ||
-             nb.right != node->border_thickness.right || nb.bottom != node->border_thickness.bottom)) {
-            node->border_thickness = nb;
+        if (im_node_refresh_theme_border_thickness(node, nb)) {
+            layout_changed = true;
+            paint_changed = true;
+        }
+    }
+    if (node->has_theme_width_val) {
+        im_fixed v[4];
+        im_resources_resolve_value(node, window_palette, node->theme_width_val, v);
+        if (node->state_mask & IM_SBIT_WIDTH) {
+            node->base_width = v[0];
+        } else if (node->width != v[0]) {
+            node->width = v[0];
+            im_tree_invalidate_measure(node);
+            layout_changed = true;
+            paint_changed = true;
+        }
+    }
+    if (node->has_theme_height_val) {
+        im_fixed v[4];
+        im_resources_resolve_value(node, window_palette, node->theme_height_val, v);
+        if (node->state_mask & IM_SBIT_HEIGHT) {
+            node->base_height = v[0];
+        } else if (node->height != v[0]) {
+            node->height = v[0];
+            im_tree_invalidate_measure(node);
+            layout_changed = true;
+            paint_changed = true;
+        }
+    }
+    if (node->has_theme_min_width_val) {
+        im_fixed v[4];
+        im_resources_resolve_value(node, window_palette, node->theme_min_width_val, v);
+        if (node->min_width != v[0]) {
+            node->min_width = v[0];
+            im_tree_invalidate_measure(node);
+            layout_changed = true;
+            paint_changed = true;
+        }
+    }
+    if (node->has_theme_min_height_val) {
+        im_fixed v[4];
+        im_resources_resolve_value(node, window_palette, node->theme_min_height_val, v);
+        if (node->min_height != v[0]) {
+            node->min_height = v[0];
+            im_tree_invalidate_measure(node);
+            layout_changed = true;
+            paint_changed = true;
+        }
+    }
+    if (node->has_theme_max_width_val) {
+        im_fixed v[4];
+        im_resources_resolve_value(node, window_palette, node->theme_max_width_val, v);
+        if (node->max_width != v[0]) {
+            node->max_width = v[0];
+            im_tree_invalidate_measure(node);
+            layout_changed = true;
+            paint_changed = true;
+        }
+    }
+    if (node->has_theme_max_height_val) {
+        im_fixed v[4];
+        im_resources_resolve_value(node, window_palette, node->theme_max_height_val, v);
+        if (node->max_height != v[0]) {
+            node->max_height = v[0];
+            im_tree_invalidate_measure(node);
+            layout_changed = true;
+            paint_changed = true;
+        }
+    }
+    if (node->has_theme_margin_val) {
+        im_fixed v[4];
+        im_resources_resolve_value(node, window_palette, node->theme_margin_val, v);
+        im_thickness nm = { v[0], v[1], v[2], v[3] };
+        if (node->state_mask & IM_SBIT_MARGIN) {
+            node->base_margin = nm;
+        } else if (nm.left != node->margin.left || nm.top != node->margin.top ||
+                   nm.right != node->margin.right || nm.bottom != node->margin.bottom) {
+            node->margin = nm;
+            im_tree_invalidate_measure(node);
+            layout_changed = true;
+            paint_changed = true;
+        }
+    }
+    if (node->has_theme_spacing_val) {
+        im_fixed v[4];
+        im_resources_resolve_value(node, window_palette, node->theme_spacing_val, v);
+        if (node->spacing != v[0]) {
+            node->spacing = v[0];
             im_tree_invalidate_measure(node);
             layout_changed = true;
             paint_changed = true;

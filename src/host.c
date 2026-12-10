@@ -153,42 +153,220 @@ static im_host_result win_transparency_enabled(void *ctx, bool *out_enabled) {
     return IM_HOST_OK;
 }
 
-static im_host_result win_system_palette(void *ctx, im_palette *out_palette) {
-    (void)ctx;
-    if (!out_palette) return IM_HOST_INVALID;
-    *out_palette = (im_palette){.theme = IM_DARK};
-    reg_get_value_fn get_value = resolve_reg_get_value();
-    if (!get_value) return IM_HOST_UNSUPPORTED;
-    /* Check Windows High Contrast first (HKCU\Control Panel\Accessibility\HighContrast\Flags bit 0 = HCF_HIGHCONTRASTON). */
-    wchar_t flags_buf[32] = {0};
-    DWORD fsize = sizeof(flags_buf);
-    LONG frc = get_value(HKEY_CURRENT_USER, L"Control Panel\\Accessibility\\HighContrast",
-                         L"Flags", 0x00000002u /* RRF_RT_REG_SZ */, NULL, flags_buf, &fsize);
-    uint32_t hc_flags = 0u;
-    if (frc == 0) {
-        const wchar_t *p = flags_buf;
-        while (*p >= L'0' && *p <= L'9') { hc_flags = hc_flags * 10u + (uint32_t)(*p - L'0'); p++; }
+typedef DWORD (WINAPI *get_sys_color_fn)(int);
+typedef BOOL (WINAPI *spi_w_fn)(UINT, UINT, PVOID, UINT);
+typedef HRESULT (WINAPI *dwm_get_color_fn)(DWORD *, BOOL *);
+
+static get_sys_color_fn resolve_get_sys_color(void) {
+    static void *cached = NULL;
+    void *p = __atomic_load_n(&cached, __ATOMIC_ACQUIRE);
+    if (!p) {
+        HMODULE u32 = LoadLibraryW(L"user32.dll");
+        void *fn = u32 ? (void *)GetProcAddress(u32, "GetSysColor") : NULL;
+        p = fn ? fn : (void *)(uintptr_t)1;
+        __atomic_store_n(&cached, p, __ATOMIC_RELEASE);
     }
-    if ((hc_flags & 1u) != 0u) {
-        out_palette->theme = IM_CONTRAST;
-        out_palette->slot[IM_SLOT_COLOR_WINDOW] = 0xFF000000u;
-        wchar_t rgb_buf[32] = {0};
-        DWORD rsize = sizeof(rgb_buf);
-        if (get_value(HKEY_CURRENT_USER, L"Control Panel\\Colors", L"Window",
-                      0x00000002u /* RRF_RT_REG_SZ */, NULL, rgb_buf, &rsize) == 0) {
-            uint32_t win_argb = 0xFF000000u;
-            if (parse_rgb_triplet(rgb_buf, &win_argb)) {
-                out_palette->slot[IM_SLOT_COLOR_WINDOW] = win_argb;
-            }
+    return (p == (void *)(uintptr_t)1) ? NULL : (get_sys_color_fn)p;
+}
+
+static spi_w_fn resolve_spi_w(void) {
+    static void *cached = NULL;
+    void *p = __atomic_load_n(&cached, __ATOMIC_ACQUIRE);
+    if (!p) {
+        HMODULE u32 = LoadLibraryW(L"user32.dll");
+        void *fn = u32 ? (void *)GetProcAddress(u32, "SystemParametersInfoW") : NULL;
+        p = fn ? fn : (void *)(uintptr_t)1;
+        __atomic_store_n(&cached, p, __ATOMIC_RELEASE);
+    }
+    return (p == (void *)(uintptr_t)1) ? NULL : (spi_w_fn)p;
+}
+
+static dwm_get_color_fn resolve_dwm_get_color(void) {
+    static void *cached = NULL;
+    void *p = __atomic_load_n(&cached, __ATOMIC_ACQUIRE);
+    if (!p) {
+        HMODULE dwm = LoadLibraryW(L"dwmapi.dll");
+        void *fn = dwm ? (void *)GetProcAddress(dwm, "DwmGetColorizationColor") : NULL;
+        p = fn ? fn : (void *)(uintptr_t)1;
+        __atomic_store_n(&cached, p, __ATOMIC_RELEASE);
+    }
+    return (p == (void *)(uintptr_t)1) ? NULL : (dwm_get_color_fn)p;
+}
+
+static uint32_t colorref_to_argb(DWORD cr) {
+    uint32_t r = cr & 0xFFu;
+    uint32_t g = (cr >> 8) & 0xFFu;
+    uint32_t b = (cr >> 16) & 0xFFu;
+    return 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
+static uint32_t blend_rgb(uint32_t base, uint32_t target, uint32_t num, uint32_t den) {
+    uint32_t r0 = (base >> 16) & 0xFFu, g0 = (base >> 8) & 0xFFu, b0 = base & 0xFFu;
+    uint32_t r1 = (target >> 16) & 0xFFu, g1 = (target >> 8) & 0xFFu, b1 = target & 0xFFu;
+    uint32_t r = (r0 * (den - num) + r1 * num + den / 2u) / den;
+    uint32_t g = (g0 * (den - num) + g1 * num + den / 2u) / den;
+    uint32_t b = (b0 * (den - num) + b1 * num + den / 2u) / den;
+    return 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
+static bool read_reg_color_slot(reg_get_value_fn get_value, const wchar_t *name, uint32_t *out_argb) {
+    if (!get_value) return false;
+    wchar_t rgb_buf[32] = {0};
+    DWORD rsize = sizeof(rgb_buf);
+    if (get_value(HKEY_CURRENT_USER, L"Control Panel\\Colors", name,
+                  0x00000002u /* RRF_RT_REG_SZ */, NULL, rgb_buf, &rsize) != 0) {
+        return false;
+    }
+    return parse_rgb_triplet(rgb_buf, out_argb);
+}
+
+static bool read_sys_color_slot(get_sys_color_fn get_sys, reg_get_value_fn get_value,
+                                int sys_idx, const wchar_t *reg_name, uint32_t *out_argb) {
+    if (get_sys) {
+        *out_argb = colorref_to_argb(get_sys(sys_idx));
+        return true;
+    }
+    return read_reg_color_slot(get_value, reg_name, out_argb);
+}
+
+static void fill_accent_fallback_ramp(im_palette *pal, uint32_t base) {
+    uint32_t opaque = 0xFF000000u | (base & 0x00FFFFFFu);
+    pal->slot[IM_SLOT_ACCENT] = opaque;
+    pal->slot[IM_SLOT_COLOR_CONTROL_ACCENT] = opaque;
+    pal->slot[IM_SLOT_ACCENT_COLOR_LIGHT_1] = blend_rgb(opaque, 0xFFFFFFFFu, 15u, 100u);
+    pal->slot[IM_SLOT_ACCENT_COLOR_LIGHT_2] = blend_rgb(opaque, 0xFFFFFFFFu, 48u, 100u);
+    pal->slot[IM_SLOT_ACCENT_COLOR_LIGHT_3] = blend_rgb(opaque, 0xFFFFFFFFu, 72u, 100u);
+    pal->slot[IM_SLOT_ACCENT_COLOR_DARK_1]  = blend_rgb(opaque, 0xFF000000u, 16u, 100u);
+    pal->slot[IM_SLOT_ACCENT_COLOR_DARK_2]  = blend_rgb(opaque, 0xFF000000u, 38u, 100u);
+    pal->slot[IM_SLOT_ACCENT_COLOR_DARK_3]  = blend_rgb(opaque, 0xFF000000u, 62u, 100u);
+}
+
+static bool read_accent_slots(reg_get_value_fn get_value, im_palette *pal) {
+    if (get_value) {
+        uint8_t bytes[32] = {0};
+        DWORD bsize = sizeof(bytes);
+        if (get_value(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent",
+                      L"AccentPalette", 0x00000008u /* RRF_RT_REG_BINARY */, NULL, bytes, &bsize) == 0 &&
+            bsize >= 28u) {
+            pal->slot[IM_SLOT_ACCENT_COLOR_LIGHT_3] = 0xFF000000u | ((uint32_t)bytes[0] << 16) | ((uint32_t)bytes[1] << 8) | bytes[2];
+            pal->slot[IM_SLOT_ACCENT_COLOR_LIGHT_2] = 0xFF000000u | ((uint32_t)bytes[4] << 16) | ((uint32_t)bytes[5] << 8) | bytes[6];
+            pal->slot[IM_SLOT_ACCENT_COLOR_LIGHT_1] = 0xFF000000u | ((uint32_t)bytes[8] << 16) | ((uint32_t)bytes[9] << 8) | bytes[10];
+            uint32_t base = 0xFF000000u | ((uint32_t)bytes[12] << 16) | ((uint32_t)bytes[13] << 8) | bytes[14];
+            pal->slot[IM_SLOT_ACCENT] = base;
+            pal->slot[IM_SLOT_COLOR_CONTROL_ACCENT] = base;
+            pal->slot[IM_SLOT_ACCENT_COLOR_DARK_1] = 0xFF000000u | ((uint32_t)bytes[16] << 16) | ((uint32_t)bytes[17] << 8) | bytes[18];
+            pal->slot[IM_SLOT_ACCENT_COLOR_DARK_2] = 0xFF000000u | ((uint32_t)bytes[20] << 16) | ((uint32_t)bytes[21] << 8) | bytes[22];
+            pal->slot[IM_SLOT_ACCENT_COLOR_DARK_3] = 0xFF000000u | ((uint32_t)bytes[24] << 16) | ((uint32_t)bytes[25] << 8) | bytes[26];
+            return true;
         }
-        return IM_HOST_OK;
+        DWORD dwm_abgr = 0u, dsize = sizeof(dwm_abgr);
+        if (get_value(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM",
+                      L"AccentColor", 0x00000010u /* RRF_RT_REG_DWORD */, NULL, &dwm_abgr, &dsize) == 0) {
+            fill_accent_fallback_ramp(pal, colorref_to_argb(dwm_abgr));
+            return true;
+        }
     }
+    dwm_get_color_fn dwm_color = resolve_dwm_get_color();
+    if (dwm_color) {
+        DWORD argb = 0u;
+        BOOL opaque_blend = FALSE;
+        if (SUCCEEDED(dwm_color(&argb, &opaque_blend))) {
+            fill_accent_fallback_ramp(pal, 0xFF000000u | (argb & 0x00FFFFFFu));
+            return true;
+        }
+    }
+    return false;
+}
+
+bool im_win_read_system_palette(im_palette *out_palette) {
+    if (!out_palette) return false;
+    im_palette pal;
+    memset(&pal, 0, sizeof(pal));
+
+    reg_get_value_fn get_value = resolve_reg_get_value();
+    get_sys_color_fn get_sys = resolve_get_sys_color();
+    spi_w_fn spi_w = resolve_spi_w();
+
+    /* Determine High Contrast state via SPI_GETHIGHCONTRAST first, falling back to registry Flags. */
+    bool hc_known = false;
+    bool hc_on = false;
+    if (spi_w) {
+        typedef struct { UINT cbSize; DWORD dwFlags; LPWSTR lpszDefaultScheme; } hc_struct;
+        hc_struct hc = { (UINT)sizeof(hc_struct), 0u, NULL };
+        if (spi_w(0x0042u /* SPI_GETHIGHCONTRAST */, (UINT)sizeof(hc), &hc, 0u)) {
+            hc_known = true;
+            hc_on = ((hc.dwFlags & 1u /* HCF_HIGHCONTRASTON */) != 0u);
+        }
+    }
+    if (!hc_known && get_value) {
+        wchar_t flags_buf[32] = {0};
+        DWORD fsize = sizeof(flags_buf);
+        if (get_value(HKEY_CURRENT_USER, L"Control Panel\\Accessibility\\HighContrast",
+                      L"Flags", 0x00000002u /* RRF_RT_REG_SZ */, NULL, flags_buf, &fsize) == 0) {
+            uint32_t hc_flags = 0u;
+            const wchar_t *p = flags_buf;
+            while (*p >= L'0' && *p <= L'9') { hc_flags = hc_flags * 10u + (uint32_t)(*p - L'0'); p++; }
+            hc_known = true;
+            hc_on = ((hc_flags & 1u) != 0u);
+        }
+    }
+    if (!hc_known) return false;
+
+    /* Read all system color slots (used in High Contrast and available for system-color consumers). */
+    bool sys_ok = true;
+    sys_ok = read_sys_color_slot(get_sys, get_value, 8  /* COLOR_WINDOWTEXT */,    L"WindowText",       &pal.slot[IM_SLOT_COLOR_WINDOW_TEXT]) && sys_ok;
+    sys_ok = read_sys_color_slot(get_sys, get_value, 5  /* COLOR_WINDOW */,        L"Window",           &pal.slot[IM_SLOT_COLOR_WINDOW]) && sys_ok;
+    sys_ok = read_sys_color_slot(get_sys, get_value, 15 /* COLOR_BTNFACE */,       L"ButtonFace",       &pal.slot[IM_SLOT_COLOR_BUTTON_FACE]) && sys_ok;
+    sys_ok = read_sys_color_slot(get_sys, get_value, 18 /* COLOR_BTNTEXT */,       L"ButtonText",       &pal.slot[IM_SLOT_COLOR_BUTTON_TEXT]) && sys_ok;
+    sys_ok = read_sys_color_slot(get_sys, get_value, 13 /* COLOR_HIGHLIGHT */,     L"Hilight",          &pal.slot[IM_SLOT_COLOR_HIGHLIGHT]) && sys_ok;
+    sys_ok = read_sys_color_slot(get_sys, get_value, 14 /* COLOR_HIGHLIGHTTEXT */, L"HilightText",      &pal.slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT]) && sys_ok;
+    sys_ok = read_sys_color_slot(get_sys, get_value, 26 /* COLOR_HOTLIGHT */,      L"HotTrackingColor", &pal.slot[IM_SLOT_COLOR_HOTLIGHT]) && sys_ok;
+    sys_ok = read_sys_color_slot(get_sys, get_value, 17 /* COLOR_GRAYTEXT */,      L"GrayText",         &pal.slot[IM_SLOT_COLOR_GRAY_TEXT]) && sys_ok;
+    pal.slot[IM_SLOT_COLOR_DISABLED_TEXT] = pal.slot[IM_SLOT_COLOR_GRAY_TEXT];
+
+    if (hc_on) {
+        if (!sys_ok) return false;
+        pal.theme = IM_CONTRAST;
+        if (!read_accent_slots(get_value, &pal)) {
+            fill_accent_fallback_ramp(&pal, pal.slot[IM_SLOT_COLOR_HIGHLIGHT]);
+        }
+        pal.slot[IM_SLOT_COLOR_CONTROL_ACCENT] = pal.slot[IM_SLOT_COLOR_HIGHLIGHT];
+        *out_palette = pal;
+        return true;
+    }
+
+    if (!get_value) return false;
     DWORD apps_light = 0u, lsize = sizeof(apps_light);
     if (get_value(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                  L"AppsUseLightTheme", 0x00000010u /* RRF_RT_REG_DWORD */, NULL, &apps_light, &lsize) == 0) {
-        out_palette->theme = apps_light ? IM_LIGHT : IM_DARK;
+                  L"AppsUseLightTheme", 0x00000010u /* RRF_RT_REG_DWORD */, NULL, &apps_light, &lsize) != 0) {
+        return false;
     }
-    return IM_HOST_OK;
+    pal.theme = apps_light ? IM_LIGHT : IM_DARK;
+    if (!read_accent_slots(get_value, &pal)) {
+        return false;
+    }
+    *out_palette = pal;
+    return true;
+}
+
+static im_host_result win_system_palette(void *ctx, im_palette *out_palette) {
+    if (!out_palette) return IM_HOST_INVALID;
+    im_window *window = (im_window *)ctx;
+    im_palette fresh;
+    if (im_win_read_system_palette(&fresh)) {
+        if (window && window->state) {
+            window->state->last_palette = fresh;
+            window->state->has_palette = true;
+            window->state->palette_retry_pending = false;
+        }
+        *out_palette = fresh;
+        return IM_HOST_OK;
+    }
+    if (window && window->state && window->state->has_palette) {
+        window->state->palette_retry_pending = true;
+        *out_palette = window->state->last_palette;
+    }
+    return IM_HOST_UNSUPPORTED;
 }
 
 void im_win_host_init(im_host *host, im_window *window) {
