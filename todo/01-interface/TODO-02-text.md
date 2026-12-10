@@ -32,7 +32,7 @@ title: "TODO-02 -- Text Engine"
 
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
-| 1 | §1 | Bundled fonts and font lookup | T01 §5, T01 §8 | [ ] |
+| 1 | §1 | Bundled fonts and font lookup | T01 §5, T01 §8 | [x] |
 | 2 | §2 | Glyph cache | §1, T01 §10, T01 §11 | [ ] |
 | 3 | §3 | Line, word and grapheme breaking | T01 §5, D06 T01 §5 | [ ] |
 | 4 | §4 | Paragraph layout | §1, §3 | [ ] |
@@ -70,6 +70,9 @@ Selawik and Cascadia Code ship with the SDK under their open licences; Segoe is 
 - [x] Commit: `ui: bundled fonts and lookup`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-10 | §1 | 580a897061c10572216f69269e7007df28341ceb
+> **Review:** `docs/reviews/d01-t02-s1.json`
 
 ## 2. Glyph cache
 
