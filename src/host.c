@@ -1,5 +1,6 @@
 /* Impossible SDK: Windows Tier 0/1 implementation of the portable im_host callback table. */
 #include <impossible/win_host.h>
+#include "accent.h"
 #include "host.h"
 #include "input.h"
 #include "window_state.h"
@@ -212,8 +213,22 @@ static bool read_accent_slots(reg_get_value_fn get_value, im_palette *pal, bool 
         pal->slot[IM_SLOT_ACCENT_COLOR_DARK_3] = 0xFF000000u | ((uint32_t)bytes[24] << 16) | ((uint32_t)bytes[25] << 8) | bytes[26];
         return true;
     }
-    /* Refuse partial DWM-only fallback rather than collapsing the 6 accent shades or overwriting a
-       previously complete 7-slot OS AccentPalette snapshot; caller retains last complete snapshot and retries. */
+    /* Fallback when 7-slot AccentPalette is unavailable: read DWM\AccentColor (ABGR DWORD)
+       and derive the 6 shades via the shared Q24 im_accent_fill_palette while marking fallback
+       so sync_window_palette retries for exact OS AccentPalette and preserves any prior complete snapshot. */
+    DWORD dwm_abgr = 0u;
+    DWORD dsize = sizeof(dwm_abgr);
+    if (get_value(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM",
+                  L"AccentColor", 0x00000010u /* RRF_RT_REG_DWORD */, NULL, &dwm_abgr, &dsize) == 0) {
+        uint32_t base = 0xFF000000u |
+                        ((uint32_t)(dwm_abgr & 0xFFu) << 16) |
+                        ((uint32_t)(dwm_abgr & 0xFF00u)) |
+                        ((uint32_t)((dwm_abgr >> 16) & 0xFFu));
+        im_accent_fill_palette(pal, base);
+        pal->slot[IM_SLOT_COLOR_CONTROL_ACCENT] = base;
+        if (out_fallback) *out_fallback = true;
+        return true;
+    }
     return false;
 }
 

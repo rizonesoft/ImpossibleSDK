@@ -35,6 +35,18 @@ static bool sync_window_palette(im_window *window, HWND handle, bool notify_if_c
         return false;
     }
     window->state->palette_retry_pending = accent_fb;
+    if (accent_fb && window->state->has_palette && !window->state->last_accent_fallback) {
+        /* Never downgrade a previously complete 7-slot OS AccentPalette to a fallback while retrying. */
+        static const int k_acc_slots[8] = {
+            IM_SLOT_ACCENT, IM_SLOT_COLOR_CONTROL_ACCENT,
+            IM_SLOT_ACCENT_COLOR_LIGHT_1, IM_SLOT_ACCENT_COLOR_LIGHT_2, IM_SLOT_ACCENT_COLOR_LIGHT_3,
+            IM_SLOT_ACCENT_COLOR_DARK_1, IM_SLOT_ACCENT_COLOR_DARK_2, IM_SLOT_ACCENT_COLOR_DARK_3,
+        };
+        for (int i = 0; i < 8; i++) {
+            fresh.slot[k_acc_slots[i]] = window->state->last_palette.slot[k_acc_slots[i]];
+        }
+        accent_fb = false;
+    }
     if (window->state->has_palette &&
         im_palette_equal(&fresh, &window->state->last_palette) &&
         fresh_trans == window->state->last_transparency) {
@@ -43,6 +55,7 @@ static bool sync_window_palette(im_window *window, HWND handle, bool notify_if_c
     bool trans_changed = !window->state->has_palette || (fresh_trans != window->state->last_transparency);
     window->state->last_palette = fresh;
     window->state->last_transparency = fresh_trans;
+    window->state->last_accent_fallback = accent_fb;
     window->state->has_palette = true;
     if (notify_if_changed && handle) {
         bool prev_damaged = window->event_damaged;
@@ -51,9 +64,10 @@ static bool sync_window_palette(im_window *window, HWND handle, bool notify_if_c
         bool handled = window->event && window->event(window, &tev);
         bool damaged_by_handler = window->event_damaged;
         window->event_damaged = prev_damaged;
-        /* Preserve precise handler damage when recorded; otherwise full-repaint whenever
-           the app ignored IM_THEME_CHANGED (or has no handler) or transparency toggled. */
-        if (!damaged_by_handler && (!handled || trans_changed)) {
+        /* A transparency change affects the whole Mica/acrylic frame and always needs full-client
+           invalidation independently of any partial control damage recorded by the handler; otherwise
+           preserve precise handler damage and full-repaint only when the event was unhandled. */
+        if (trans_changed || (!damaged_by_handler && !handled)) {
             window->pending_count = 0;
             window->pending_overflow = true;
             InvalidateRect(handle, NULL, FALSE);

@@ -4923,6 +4923,17 @@ class Drawing(unittest.TestCase):
             self.assertIn("bad_budgets.json", b_mal.stderr)
             self.assertNotIn("Traceback", b_mal.stderr)
 
+            # Explicit IMPOSSIBLE_BUILD must be authoritative and never fall back to build/linux/test/bench.exe.
+            empty_build = Path(td) / "empty_build"
+            empty_build.mkdir()
+            env_empty = {**os.environ, "IMPOSSIBLE_BUILD": str(empty_build)}
+            b_env = subprocess.run(
+                [sys.executable, str(ROOT / "tools/bench.py"), "--check"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, env=env_empty,
+            )
+            self.assertNotEqual(b_env.returncode, 0, "IMPOSSIBLE_BUILD fell back to default build/ bench.exe")
+            self.assertIn("IMPOSSIBLE_BUILD", b_env.stderr)
+
         # Verify parts.json names ui/simd/draw_sse2.c as optional (not in portable sources).
         parts_doc = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
         ui_part = next(p for p in parts_doc["parts"] if p["name"] == "ui")

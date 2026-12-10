@@ -21,14 +21,15 @@ def find_bench_exe(explicit: str | None) -> Path:
             return p
         raise SystemExit(f"bench executable not found: {p}")
     env_build = os.environ.get("IMPOSSIBLE_BUILD")
-    candidates: list[Path] = []
     if env_build:
-        candidates.append(Path(env_build) / "test" / "bench.exe")
+        p = Path(env_build) / "test" / "bench.exe"
+        if p.is_file():
+            return p
+        raise SystemExit(f"bench executable not found in IMPOSSIBLE_BUILD: {p}")
     host_default = "build/windows/test/bench.exe" if os.name == "nt" else "build/linux/test/bench.exe"
     host_other = "build/linux/test/bench.exe" if os.name == "nt" else "build/windows/test/bench.exe"
     for rel in (host_default, host_other, "build/test/bench.exe"):
-        candidates.append(ROOT / rel)
-    for p in candidates:
+        p = ROOT / rel
         if p.is_file():
             return p
     raise SystemExit("bench.exe not found; build target 'bench' first")
