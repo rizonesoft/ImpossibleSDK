@@ -31,11 +31,11 @@ Sections: 26 | Checklist items: 145
 | [x]    | D01 T01 §18 | Drawing speed budgets                            | windows-host                  | 6     |
 | [x]    | D01 T01 §19 | Corner smoothing doc polish                      | none                          | 2     |
 | [x]    | D01 T02 §1  | Bundled fonts and font lookup                    | windows-host                  | 6     |
-| [ ]    | D01 T02 §2  | Glyph cache                                      | none                          | 5     |
+| [x]    | D01 T02 §2  | Glyph cache                                      | none                          | 5     |
 | [ ]    | D01 T02 §6  | Icon set                                         | windows-host, display-session | 10    |
 | [x]    | D02 T01 §1  | Part layout and image type                       | none                          | 4     |
 | [x]    | D06 T01 §5  | Unicode data                                     | none                          | 7     |
-| [ ]    | D01 T02 §3  | Line, word and grapheme breaking                 | windows-host                  | 5     |
+| [x]    | D01 T02 §3  | Line, word and grapheme breaking                 | windows-host                  | 5     |
 | [ ]    | D01 T02 §4  | Paragraph layout                                 | windows-host                  | 7     |
 | [ ]    | D01 T02 §5  | Caret, hit testing and selection                 | windows-host, display-session | 6     |
 
@@ -310,6 +310,6 @@ Sections: 3 | Checklist items: 8
 | [ ]    | D01 T01 §21 | Transition and bench P3 polish    | none                                    | 2     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 53/248 verified sections, 36 ready to run now.
+Progress: 55/248 verified sections, 35 ready to run now.
 
-Checklist: 292/1871 items completed (includes Commit items).
+Checklist: 302/1871 items completed (includes Commit items).

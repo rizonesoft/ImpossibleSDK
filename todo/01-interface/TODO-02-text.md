@@ -33,8 +33,8 @@ title: "TODO-02 -- Text Engine"
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Bundled fonts and font lookup | T01 §5, T01 §8 | [x] |
-| 2 | §2 | Glyph cache | §1, T01 §10, T01 §11 | [ ] |
-| 3 | §3 | Line, word and grapheme breaking | T01 §5, D06 T01 §5 | [ ] |
+| 2 | §2 | Glyph cache | §1, T01 §10, T01 §11 | [x] |
+| 3 | §3 | Line, word and grapheme breaking | T01 §5, D06 T01 §5 | [x] |
 | 4 | §4 | Paragraph layout | §1, §3 | [ ] |
 | 5 | §5 | Caret, hit testing and selection | §4 | [ ] |
 | 6 | §6 | Icon set | T01 §13 | [ ] |
@@ -92,13 +92,16 @@ Glyphs are drawn once per size and position step and kept within a limit.
 2. Implement portable fixed-point `ui/glyphs.{h,c}` (registered in `parts.json` under `ui`, `tests/fixtures/header_cxx.cpp`, and `docs/guide/drawing.md`): O(1) hash table + intrusive doubly-linked LRU backed by its own `im_allocator` (caller detaches `surface->glyphs = NULL` before `im_glyph_cache_destroy`), strictly accounting for ALL cache-owned allocations (bucket table, entry nodes, canonicalized owned `im_glyph_axis` copies sorted ascending by `tag`, and coverage buffers) against `max_bytes`, checking outline bbox + overflow-safe byte size BEFORE allocating any coverage buffer and bypassing oversized or zero-capacity requests to the bounded outline path while returning `true` for empty glyphs. Implement exact 64-bit Q30 device-space snapping (`cell_x = qx >> 2`, `phase_x = qx & 3`, `cell_y = round_half_up_pos(y_q30)`) shared by both cached and uncached draws in `im_font_draw_glyph` (`ui/font.c`) for identity/pure-translation transforms, bypassing to the unsnapped outline path on scale/rotate/skew (`stats.bypasses++`). Expose `im_glyph_cache_draw_axes`, `im_glyph_cache_invalidate_face`, and `im_glyph_cache_clear`. Done when: `ui/glyphs.c` compiles freestanding with zero OS calls, zero floats, and zero libc, and `tools/check_parts.py` passes.
 3. Add `tests/fixtures/scroll.txt` (1,000+ lines of varied prose), `tests/fixtures/test_glyphs.c` (`test-glyphs` in `CMakeLists.txt`), a `glyph_cache_scroll` max-miss-ratio budget in `tests/budgets.json` (keeping `tools/bench.py` untouched), and `tests/test_text.py` checks verifying: (a) known-answer `uint32_t` coverage values (`IM_ONE` and sub-8-bit fractional), post-clip cache hit at a different integer origin/clip/tint with full-outline parity, and two visibly different faces loaded into the same `im_font` object; (b) exact Q30 snap boundaries on both sides of zero and across carry boundaries vs explicit device-origin outlines, plus scale/rotation/skew bypasses vs original unsnapped outlines; (c) axis-key miss/miss/hit on A/B/A with caller-array mutation and distinct address, canonical unsorted-tag equivalence, and NULL-pointer refusal; (d) known-answer LRU eviction order, oversized glyph under small clip, OOM-then-retry, empty-glyph success, and 1,000,000 random requests strictly within allocator-observed `max_bytes` with zero leaks; (e) `tests/fixtures/scroll.txt` driven through production `im_text_layout_draw` (4 MB cache, warm-up + 1,000 lines down and back), independently counting pass-2 glyph draws, verifying `hits + misses + bypasses == total`, `bypasses == 0`, strict `< max_miss_ratio`, at-threshold failure, and planted key/eviction fault failure. Done when: `tests/test_text.py`, `tools/check_parts.py`, `tools/site/build.py --check`, `bosun run -- python3 tools/build.py`, and `build.yml` exit 0.
 
-- [ ] Cache coverage by face with its resolved axis values, size, glyph and quarter-pixel step in `ui/glyphs.c`. Done when: cached and uncached frames are equal byte for byte, with two sets of axis values drawn in turn. Cheaper substitute: face and size.
-- [ ] Keep to a byte limit by least recent use in `ui/glyphs.c`. Done when: a million random requests stay under the limit and are right. Cheaper substitute: growing without end.
-- [ ] Draw through clips, layers and transforms in `ui/glyphs.c`. Done when: frames equal the uncached draw. Cheaper substitute: no clip.
-- [ ] Measure hits for a fixed workload in `tests/budgets.json`: `tests/fixtures/scroll.txt`, a 4 MB cache, one pass to warm it, then 1,000 lines down and back. Done when: under 1 percent of the glyphs drawn in the second pass are new. Cheaper substitute: any page.
-- [ ] Commit: `ui: glyph cache`
+- [x] Cache coverage by face with its resolved axis values, size, glyph and quarter-pixel step in `ui/glyphs.c`. Done when: cached and uncached frames are equal byte for byte, with two sets of axis values drawn in turn. Cheaper substitute: face and size.
+- [x] Keep to a byte limit by least recent use in `ui/glyphs.c`. Done when: a million random requests stay under the limit and are right. Cheaper substitute: growing without end.
+- [x] Draw through clips, layers and transforms in `ui/glyphs.c`. Done when: frames equal the uncached draw. Cheaper substitute: no clip.
+- [x] Measure hits for a fixed workload in `tests/budgets.json`: `tests/fixtures/scroll.txt`, a 4 MB cache, one pass to warm it, then 1,000 lines down and back. Done when: under 1 percent of the glyphs drawn in the second pass are new. Cheaper substitute: any page.
+- [x] Commit: `ui: glyph cache`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-10 | §2 | 1a778613b3eb393a2830a48d0f2b785e7b972d7a
+> **Review:** `docs/reviews/d01-t02-s2.json`
 
 ## 3. Line, word and grapheme breaking
 
@@ -118,13 +121,16 @@ Where a line may break, where a word ends and what counts as one character.
 2. Add portable `ui/breaks.{h,c}` (registered in `parts.json` under `ui`, `tests/fixtures/header_cxx.cpp`, and `docs/guide/drawing.md`) delegating all UAX #14 and UAX #29 segmentation exclusively to `parts/unicode/unicode.h` with zero break tables or UAX #14/#29 rules in `ui/`, and route `ui/text.c` (`im_text_layout_build`, `im_text_layout_measure`) through `ui/breaks.c` across `NoWrap`, `Wrap`, and `WrapWholeWords` (consuming `IM_BREAK_MUST` directly). Implement: (a) UTF-8 byte-offset grapheme navigation (`im_breaks_next_grapheme`, `im_breaks_prev_grapheme`) and WinUI `TextBox` word navigation (`im_breaks_next_word`, `im_breaks_prev_word`) with explicit edge contracts (0 at start, `len` at end, interior scalar/cluster snaps to enclosing start for `prev` and enclosing end for `next`, `pos > len` clamps to `len`); (b) line-break opportunity computation with every WinUI/DirectWrite deviation explicitly named and documented in `ui/breaks.c`; and (c) bounded-memory streaming UTF-8 chunked breaker (`im_breaks_stream`) carrying partial UTF-8 bytes and bounded `im_unicode_breaker` state across arbitrary chunk splits, including empty chunks and EOF maximal-subpart U+FFFD flush. Done when: `ui/breaks.c` compiles freestanding with zero OS calls, zero floats, and zero libc, and `tools/check_parts.py` passes.
 3. Add `tests/fixtures/test_breaks.c` (`test-breaks` in `CMakeLists.txt`), `reference/App.xaml.cs` live WinUI 3 `TextBox` (200 key scripts) + `TextBlock` (500 paragraphs) probes wired into `tests/test_live.py`, and `tests/test_text.py` verifying: (a) static source scan rejecting both UAX #14/#29 break tables and table-free conditional UAX rules in `ui/` (proven by planting a table-free conditional rule in a temp copy); (b) all 200 grapheme/word key scripts matching real WinUI 3 `TextBox` UTF-16-to-UTF-8 caret positions plus explicit edge-contract assertions; (c) all 500 paragraphs broken through `im_text_layout_build` matching real WinUI 3 `TextBlock` exact source ranges at matched font/size/width/wrap mode (and failing if a named WinUI adjustment is bypassed); (d) streaming chunked breaking across 1/3/7-byte and random cuts, empty input/chunks, truncated UTF-8 at EOF against explicit `(byte_offset, break_class)` pairs, a combining-mark run larger than scratch, and a multi-megabyte stream in fixed scratch memory. Done when: `tests/test_text.py`, `tools/check_parts.py`, `tools/site/build.py --check`, `bosun run -- python3 tools/build.py`, and `build.yml` (`ubuntu-latest`, `windows-latest`, `live`) exit 0.
 
-- [ ] Use the standard breaks of `parts/unicode/` in `ui/breaks.c`. Done when: no break table or rule of UAX 14 or 29 is in `ui/`, checked by `tests/test_text.py`. Cheaper substitute: a second copy.
-- [ ] Move by word and grapheme through them in `ui/breaks.c`. Done when: 200 recorded key scripts equal real WinUI. Cheaper substitute: code points.
-- [ ] Match WinUI where it differs, with each difference named in `ui/breaks.c`. Done when: 500 paragraphs break at the words of a WinUI TextBlock with the same font. Cheaper substitute: the standard alone.
-- [ ] Break text longer than memory allows in pieces in `ui/breaks.c`. Done when: cut text gives the same breaks as whole text. Cheaper substitute: one buffer.
-- [ ] Commit: `ui: line, word and grapheme breaking`
+- [x] Use the standard breaks of `parts/unicode/` in `ui/breaks.c`. Done when: no break table or rule of UAX 14 or 29 is in `ui/`, checked by `tests/test_text.py`. Cheaper substitute: a second copy.
+- [x] Move by word and grapheme through them in `ui/breaks.c`. Done when: 200 recorded key scripts equal real WinUI. Cheaper substitute: code points.
+- [x] Match WinUI where it differs, with each difference named in `ui/breaks.c`. Done when: 500 paragraphs break at the words of a WinUI TextBlock with the same font. Cheaper substitute: the standard alone.
+- [x] Break text longer than memory allows in pieces in `ui/breaks.c`. Done when: cut text gives the same breaks as whole text. Cheaper substitute: one buffer.
+- [x] Commit: `ui: line, word and grapheme breaking`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-10 | §3 | 9bb8dd59e6c5ca98eb00c230820d594d5c132529
+> **Review:** `docs/reviews/d01-t02-s3.json`
 
 ## 4. Paragraph layout
 
