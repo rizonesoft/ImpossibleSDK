@@ -27,6 +27,9 @@ def find_bench_exe(explicit: str | None) -> Path:
 
 
 EXPECTED_TRIALS = 21
+# Explicit outlier tolerance: at most 4 of 21 trials may deviate by more than 5% from the median
+# (so at least 17 of 21 trials, >80%, must lie within 5% of the median, and half-to-half drift <= 5%).
+MAX_OUTLIER_TRIALS = 4
 
 
 def run_bench(exe: Path, extra_args: list[str], scenes: tuple[str, ...] = EXPECTED_SCENES) -> dict[str, list[float]]:
@@ -61,19 +64,18 @@ def run_bench(exe: Path, extra_args: list[str], scenes: tuple[str, ...] = EXPECT
 
 def _scene_stats(raw: list[float]) -> tuple[float, float]:
     # Full 21-trial median for budget enforcement (so a few fast trials can never mask
-    # sustained over-budget runs), plus max(half-to-half drift, interquartile range IQR/med)
-    # so both drifting runs and sustained within-run swings like [10,14]*10+[10] (40% IQR)
-    # fail the 5% gate while isolated 1-2 trial OS spikes outside [Q1, Q3] do not.
+    # sustained over-budget runs), plus an explicit outlier-count rule: at most
+    # MAX_OUTLIER_TRIALS (4 of 21) trials may lie outside 5% of the median (checking
+    # the 17th smallest relative deviation devs[16]), alongside half-to-half median drift.
     med = statistics.median(raw)
     half = len(raw) // 2
     h1 = statistics.median(raw[:half])
     h2 = statistics.median(raw[-half:])
     drift_pct = (abs(h1 - h2) / med) * 100.0 if med > 0 else 100.0
-    ordered = sorted(raw)
-    q1 = ordered[len(ordered) // 4]
-    q3 = ordered[(3 * len(ordered)) // 4]
-    iqr_pct = ((q3 - q1) / med) * 100.0 if med > 0 else 100.0
-    return med, max(drift_pct, iqr_pct)
+    devs = sorted((abs(x - med) / med) * 100.0 for x in raw) if med > 0 else [100.0] * len(raw)
+    bound_idx = max(0, len(devs) - 1 - MAX_OUTLIER_TRIALS)
+    outlier_bound_pct = devs[bound_idx]
+    return med, max(drift_pct, outlier_bound_pct)
 
 
 def main() -> int:

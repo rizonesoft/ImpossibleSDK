@@ -4876,22 +4876,23 @@ class Drawing(unittest.TestCase):
         self.assertIn("FAIL: fill:", b_slow.stderr)
         self.assertIn("cyc/px > budget", b_slow.stderr)
 
-        # Verify tools/bench.py --check rejects both unstable (>5% IQR spread) and bimodal (3 fast + 12 over-budget) streams.
+        # Verify tools/bench.py --check enforces the explicit MAX_OUTLIER_TRIALS=4 boundary:
+        # 4 slow trials out of 21 pass; 5 slow trials ([10, 14, 10, 10]*5 + [10]), drifting, and bimodal over-budget fail.
         with tempfile.TemporaryDirectory() as td:
             fake = Path(td) / ("fake_bench.bat" if os.name == "nt" else "fake_bench.sh")
             lines = []
             for s in ("fill", "rounded", "shadow", "layers", "buttons_100"):
                 for t in range(21):
                     if s == "rounded":
-                        cyc = 100000 + t * 20000
+                        cyc = 100000 + t * 20000  # drifting
                     elif s == "fill":
-                        cyc = 2000000 if t < 3 else 4000000
+                        cyc = 2000000 if t < 3 else 4000000  # bimodal over-budget (median 40 > 25)
                     elif s == "shadow":
-                        cyc = 1000000 if (t % 2 == 0) else 1400000
+                        cyc = 1400000 if (t < 20 and t % 4 == 1) else 1000000  # 5 slow trials (MAX_OUTLIER_TRIALS + 1)
                     elif s == "layers":
-                        cyc = 1000000 if (t % 2 == 0) else 3000000
+                        cyc = 1000000 if (t % 2 == 0) else 3000000  # 10 slow trials
                     else:
-                        cyc = 100000
+                        cyc = 1400000 if t in (1, 5, 9, 13) else 1000000  # 4 slow trials (exact MAX_OUTLIER_TRIALS)
                     lines.append(f"SCENE {s} {t} {cyc} 100000 {cyc // 100}")
             if os.name == "nt":
                 fake.write_text("@echo off\r\n" + "\r\n".join(f"echo {l}" for l in lines) + "\r\n", encoding="utf-8")
@@ -4907,6 +4908,7 @@ class Drawing(unittest.TestCase):
             self.assertIn("FAIL: shadow: unstable spread", b_uns.stderr)
             self.assertIn("FAIL: layers: unstable spread", b_uns.stderr)
             self.assertIn("FAIL: fill: 40.000 cyc/px > budget 25.000", b_uns.stderr)
+            self.assertNotIn("FAIL: buttons_100:", b_uns.stderr)
 
         # Verify parts.json names ui/simd/draw_sse2.c as optional (not in portable sources).
         parts_doc = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
