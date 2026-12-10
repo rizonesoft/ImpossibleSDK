@@ -1426,6 +1426,49 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
         bool is_final_slice = (b1 + 1u == para->block_count);
         int64_t start_y = para->blocks[b0].y_start;
 
+        /* Intra-block soft-wrap splicing: when a single long soft-wrapped paragraph is edited
+           without inserting/deleting a hard break, start measuring 1 visual line before the edit
+           at a prior ASCII-space break so lines before it are untouched (tail edit < 10 lines). */
+        im_para_wrap eff_wrap_pre = (para->style.whitespace == IM_PARA_WS_PRESERVE_NOWRAP)
+            ? IM_PARA_NO_WRAP : para->style.wrap;
+        bool intra_splice = false;
+        uint32_t splice_li = para->blocks[b0].line_start;
+        if (b0 == b1 && eff_wrap_pre == IM_PARA_WRAP && para->blocks[b0].line_count > 2u &&
+            byte_start > para->blocks[b0].byte_start) {
+            bool has_hard = false;
+            for (uint32_t k = byte_start; k < byte_end && !has_hard; ++k) {
+                uint8_t c = (uint8_t)para->text[k];
+                if (c == '\n' || c == '\r' || (c == 0xE2u && k + 2u < byte_end && (uint8_t)para->text[k + 1u] == 0x80u &&
+                    ((uint8_t)para->text[k + 2u] == 0xA8u || (uint8_t)para->text[k + 2u] == 0xA9u))) has_hard = true;
+            }
+            for (size_t k = 0; k < nlen && !has_hard; ++k) {
+                uint8_t c = (uint8_t)ntext[byte_start + k];
+                if (c == '\n' || c == '\r' || (c == 0xE2u && k + 2u < nlen && (uint8_t)ntext[byte_start + k + 1u] == 0x80u &&
+                    ((uint8_t)ntext[byte_start + k + 2u] == 0xA8u || (uint8_t)ntext[byte_start + k + 2u] == 0xA9u))) has_hard = true;
+            }
+            if (!has_hard) {
+                uint32_t bl0 = para->blocks[b0].line_start;
+                uint32_t bl_end = bl0 + para->blocks[b0].line_count;
+                uint32_t lo = bl0, hi = bl_end - 1u;
+                while (lo < hi) {
+                    uint32_t mid = lo + (hi - lo + 1u) / 2u;
+                    if (para->lines[mid].byte_start <= byte_start) lo = mid;
+                    else hi = mid - 1u;
+                }
+                uint32_t cand = (lo > bl0) ? (lo - 1u) : bl0;
+                if (cand > bl0) {
+                    uint32_t sp_byte = para->lines[cand].byte_start;
+                    if (sp_byte > para->blocks[b0].byte_start && sp_byte < byte_start &&
+                        ntext[sp_byte - 1u] == ' ') {
+                        intra_splice = true;
+                        splice_li = cand;
+                        slice_start = sp_byte;
+                        start_y = para->lines[cand].y;
+                    }
+                }
+            }
+        }
+
         block_vec mid_b = { alloc, NULL, 0, 0 };
         line_vec mid_l = { alloc, NULL, 0, 0 };
         glyph_vec mid_g = { alloc, NULL, 0, 0 };
@@ -1471,16 +1514,17 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
 
         /* If a nonbinding max_lines would now become binding after the edit, fall back to full rebuild. */
         if (!need_full && para->style.max_lines > 0) {
-            uint32_t old_mid_lstart_chk = para->blocks[b0].line_start;
+            uint32_t old_mid_lstart_chk = intra_splice ? splice_li : para->blocks[b0].line_start;
             uint32_t old_suff_lstart_chk = (b1 + 1u < para->block_count) ? para->blocks[b1 + 1u].line_start : para->line_count;
             uint32_t new_tot_lines = old_mid_lstart_chk + mid_l.count + (para->line_count - old_suff_lstart_chk);
             if (new_tot_lines >= para->style.max_lines) need_full = true;
         }
+        if (!need_full && intra_splice && mid_b.count != 1u) need_full = true;
 
         if (!need_full) {
             /* Align and emit decorations for mid lines, caching post-alignment block max_line_width. */
             int64_t align_w = para->effective_max_w;
-            uint32_t pref_lines = para->blocks[b0].line_start;
+            uint32_t pref_lines = intra_splice ? splice_li : para->blocks[b0].line_start;
             for (uint32_t bi = 0; bi < mid_b.count; ++bi) {
                 im_para_block *blk = &mid_b.data[bi];
                 blk->decor_start = mid_d.count;
@@ -1507,17 +1551,17 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
             uint32_t suff_blocks = para->block_count - (b1 + 1u);
             uint32_t tot_blocks = pref_blocks + mid_b.count + suff_blocks;
 
-            uint32_t old_mid_lstart = para->blocks[b0].line_start;
+            uint32_t old_mid_lstart = intra_splice ? splice_li : para->blocks[b0].line_start;
             uint32_t old_suff_lstart = (b1 + 1u < para->block_count) ? para->blocks[b1 + 1u].line_start : para->line_count;
             uint32_t suff_lines = para->line_count - old_suff_lstart;
             uint32_t tot_lines = old_mid_lstart + mid_l.count + suff_lines;
 
-            uint32_t old_mid_gstart = para->blocks[b0].glyph_start;
+            uint32_t old_mid_gstart = intra_splice ? para->lines[splice_li].glyph_start : para->blocks[b0].glyph_start;
             uint32_t old_suff_gstart = (b1 + 1u < para->block_count) ? para->blocks[b1 + 1u].glyph_start : para->glyph_count;
             uint32_t suff_glyphs = para->glyph_count - old_suff_gstart;
             uint32_t tot_glyphs = old_mid_gstart + mid_g.count + suff_glyphs;
 
-            uint32_t old_mid_dstart = para->blocks[b0].decor_start;
+            uint32_t old_mid_dstart = intra_splice ? para->lines[splice_li].decor_start : para->blocks[b0].decor_start;
             uint32_t old_suff_dstart = (b1 + 1u < para->block_count) ? para->blocks[b1 + 1u].decor_start : para->decor_count;
             uint32_t suff_decors = para->decor_count - old_suff_dstart;
             uint32_t tot_decors = old_mid_dstart + mid_d.count + suff_decors;
@@ -1548,9 +1592,27 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
             int64_t mid_end_y = start_y;
             for (uint32_t i = 0; i < mid_b.count; ++i) {
                 im_para_block b = mid_b.data[i];
-                b.line_start += old_mid_lstart;
-                b.glyph_start += old_mid_gstart;
-                b.decor_start += old_mid_dstart;
+                if (intra_splice && i == 0) {
+                    const im_para_block *ob = &para->blocks[b0];
+                    b.byte_start = ob->byte_start;
+                    b.line_start = ob->line_start;
+                    b.line_count = (splice_li - ob->line_start) + b.line_count;
+                    b.glyph_start = ob->glyph_start;
+                    b.glyph_count = (old_mid_gstart - ob->glyph_start) + b.glyph_count;
+                    b.decor_start = ob->decor_start;
+                    b.decor_count = (old_mid_dstart - ob->decor_start) + b.decor_count;
+                    b.y_start = ob->y_start;
+                    b.height = (mid_b.data[0].y_start + mid_b.data[0].height) - ob->y_start;
+                    int64_t mw_b = b.max_line_width;
+                    for (uint32_t kli = ob->line_start; kli < splice_li; ++kli) {
+                        if (para->lines[kli].width > mw_b) mw_b = para->lines[kli].width;
+                    }
+                    b.max_line_width = mw_b;
+                } else {
+                    b.line_start += old_mid_lstart;
+                    b.glyph_start += old_mid_gstart;
+                    b.decor_start += old_mid_dstart;
+                }
                 nb[pref_blocks + i] = b;
                 mid_end_y = b.y_start + b.height;
             }

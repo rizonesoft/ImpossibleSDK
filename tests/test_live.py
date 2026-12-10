@@ -2389,6 +2389,28 @@ class LiveReference(unittest.TestCase):
             # Verify mixed-font/size shared-baseline pairs match WinUI in BOTH orders:
             # WinUI TextPointer.GetCharacterRect reports the unified line box for every character on the line,
             # and SDK places every glyph across both runs on the exact same shared baseline (ln.y + ln.baseline).
+            # Independent SFNT ascent reader so mixed-run baseline is verified against font metrics (catching common +1 px shift).
+            def _sfnt_ascent_px(font_path: Path, px_size: float) -> float:
+                raw = font_path.read_bytes()
+                num_tables = struct.unpack_from(">H", raw, 4)[0]
+                tables = {}
+                for ti in range(num_tables):
+                    tag, _, off, length = struct.unpack_from(">4sIII", raw, 12 + ti * 16)
+                    tables[tag] = (off, length)
+                upem = struct.unpack_from(">H", raw, tables[b"head"][0] + 18)[0]
+                asc = struct.unpack_from(">h", raw, tables[b"hhea"][0] + 4)[0]
+                if b"OS/2" in tables and tables[b"OS/2"][1] >= 78:
+                    o_off = tables[b"OS/2"][0]
+                    fs_sel = struct.unpack_from(">H", raw, o_off + 62)[0]
+                    typo_asc = struct.unpack_from(">h", raw, o_off + 68)[0]
+                    win_asc = struct.unpack_from(">H", raw, o_off + 74)[0]
+                    asc = typo_asc if (fs_sel & 0x80) else win_asc
+                return asc * px_size / upem
+
+            font_paths = {
+                "Segoe UI": Path(r"C:\Windows\Fonts\segoeui.ttf"),
+                "Consolas": Path(r"C:\Windows\Fonts\consola.ttf"),
+            }
             for i in range(0, len(mixed_cases), 2):
                 ma, mb = meta["mixed"][i], meta["mixed"][i + 1]
                 self.assertEqual(ma["line_count"], 1)
@@ -2402,12 +2424,15 @@ class LiveReference(unittest.TestCase):
                 self.assertAlmostEqual(ma["r2_bot"], mb["r1_bot"], delta=1.0)
                 sdk_geom = []
                 for k in (i, i + 1):
+                    _, f1n, s1, _, f2n, s2, _ = mixed_cases[k]
+                    exp_base = max(_sfnt_ascent_px(font_paths[f1n], s1), _sfnt_ascent_px(font_paths[f2n], s2))
                     seg = sdk_res[k].split(" | ")[1].split()
                     sdk_parts = seg[0].split(",")
                     sdk_y = int(sdk_parts[2])
                     sdk_h = int(sdk_parts[5]) / 65536.0
                     sdk_base = int(sdk_parts[6])
                     self.assertAlmostEqual(sdk_h, meta["mixed"][k]["height"], delta=2.5)
+                    self.assertAlmostEqual(sdk_base / 65536.0, exp_base, delta=0.5, msg=f"mixed[{k}] baseline displaced from expected SFNT ascent")
                     run_seen = set()
                     for gt in seg[1:]:
                         _, _, gy_s, ridx_s, _ = gt[1:].split(":")

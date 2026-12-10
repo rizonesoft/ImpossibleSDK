@@ -621,7 +621,7 @@ static bool test_blink_state_machine(im_allocator alloc, const im_font *selawk) 
     im_caret_blink_set_focus(&bl, &host, true, 2100u);
     im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2100u, &dirty, rec_request, rec_cancel, &rc);
     if (!rec_request(&rc, 25u)) return fail("external direct request");
-    int ext_reqs = rc.req_count;
+    uint32_t ext_reqs = rc.req_count;
     im_caret_blink_set_focus(&bl, &host, false, 2120u);
     im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2120u, &dirty, rec_request, rec_cancel, &rc);
     if (rc.cancel_count != 0 || rc.req_count != ext_reqs || rc.last_delay != 25u) {

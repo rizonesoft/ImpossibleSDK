@@ -715,6 +715,32 @@ static bool test_incremental_10k_and_random_edits(im_allocator alloc, const im_f
     if (!paragraphs_equal(&p10k, &p10k_ref)) return fail("10k edit != full build");
     im_paragraph_destroy(&p10k_ref);
     im_paragraph_destroy(&p10k);
+
+    /* Single soft-wrapped paragraph spanning > 10,000 display lines (zero newlines): tail edit must measure < 10 lines
+       and match a fresh full layout bit-for-bit. */
+    for (uint32_t i = 0; i < nlines; ++i) {
+        doc[i * 8u + 7u] = (i + 1u == nlines) ? '!' : ' ';
+    }
+    im_para_style s10k_sw = { 0 };
+    s10k_sw.max_width = 70 * IM_ONE; /* wraps ~1 word ("line NN ") per display line -> >= 10,000 display lines */
+    s10k_sw.wrap = IM_PARA_WRAP;
+    im_paragraph p10k_sw;
+    if (!im_paragraph_build(&p10k_sw, alloc, doc, total_len, r10k, 1, &s10k_sw)) return fail("10k soft-wrap build");
+    if (p10k_sw.block_count != 1u || p10k_sw.line_count < 10000u) return fail("10k soft-wrap needs 1 block >= 10000 lines");
+    if (!im_paragraph_edit(&p10k_sw, (uint32_t)(total_len - 1u), (uint32_t)total_len, " edited", 7, NULL, 0)) {
+        return fail("10k soft-wrap tail edit");
+    }
+    if (p10k_sw.last_measured_lines == 0 || p10k_sw.last_measured_lines >= 10u) {
+        return fail("10k soft-wrap tail edit measured_lines >= 10");
+    }
+    im_paragraph p10k_sw_ref;
+    im_para_run r10k_sw_ref[1] = { { 0, p10k_sw.text_len, selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
+    if (!im_paragraph_build(&p10k_sw_ref, alloc, p10k_sw.text, p10k_sw.text_len, r10k_sw_ref, 1, &s10k_sw)) {
+        return fail("10k soft-wrap ref");
+    }
+    if (!paragraphs_equal(&p10k_sw, &p10k_sw_ref)) return fail("10k soft-wrap edit != full build");
+    im_paragraph_destroy(&p10k_sw_ref);
+    im_paragraph_destroy(&p10k_sw);
     raw_free(doc);
 
     /* 1b) Editing run 0 to a larger font invalidates default tab width in later hard paragraphs. */
