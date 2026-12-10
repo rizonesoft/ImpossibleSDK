@@ -103,7 +103,8 @@ static bool notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind
 static void mark_subtree_destroying(im_tree *tree, im_node *node);
 
 void im_tree_destroy(im_tree *tree) {
-    if (!tree) return;
+    if (!tree || tree->destroying) return;
+    tree->destroying = true;
     for (uint32_t ns = 0; ns < IM_TREE_MAX_NOTIFY_DEPTH; ns++) {
         tree->notifying_stack[ns] = NULL;
     }
@@ -112,12 +113,13 @@ void im_tree_destroy(im_tree *tree) {
     tree->has_pending_repositions = false;
     if (tree->root) {
         im_node *root = tree->root;
-        /* Mark the whole tree destroying BEFORE IM_TREE_OBS_DESTROY dispatch so an observer calling
-           im_tree_destroy_subtree cannot free root out from under later observers (even at max depth). */
+        /* Detach tree->root and mark the whole tree destroying BEFORE IM_TREE_OBS_DESTROY dispatch
+           so neither re-entrant im_tree_destroy(tree) nor im_tree_destroy_subtree(tree, root)
+           can double-free root out from under later observers (even at max nesting depth). */
+        tree->root = NULL;
         mark_subtree_destroying(tree, root);
         notify_tree_observers(tree, root, IM_TREE_OBS_DESTROY);
         destroy_node_recursive(tree, root);
-        tree->root = NULL;
     }
     tree->observer_count = 0u;
     tree->notifying_depth = 0u;
@@ -126,6 +128,7 @@ void im_tree_destroy(im_tree *tree) {
         tree->observers[i].fn = NULL;
         tree->observers[i].ctx = NULL;
     }
+    tree->destroying = false;
 }
 
 im_node *im_tree_create_node(im_tree *tree, im_element_kind kind, const char *name) {

@@ -562,6 +562,7 @@ typedef struct im_tree {
     char layout_error_name[128];
     im_tree_observer observers[IM_TREE_MAX_OBSERVERS];
     uint32_t observer_count;
+    bool destroying;
     im_node *replacing_node;
     im_node *replacing_new;
     im_node *notifying_stack[IM_TREE_MAX_NOTIFY_DEPTH];

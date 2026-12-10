@@ -231,8 +231,12 @@ typedef struct whole_tree_obs_ctx {
     im_tree *tree;
     bool call_tree_destroy;
     bool call_subtree_destroy_on_destroy;
+    bool call_tree_destroy_on_destroy;
+    int nested_depth_left;
+    im_node *depth_node;
     int repo_calls;
     int destroy_calls;
+    bool saw_valid_root_name;
 } whole_tree_obs_ctx;
 
 static void whole_tree_obs_cb(im_tree *tree, im_node *node, im_tree_obs_kind ev, IM_CONTEXT void *vctx) {
@@ -243,8 +247,21 @@ static void whole_tree_obs_cb(im_tree *tree, im_node *node, im_tree_obs_kind ev,
             c->call_tree_destroy = false;
             im_tree_destroy(c->tree);
         }
+    } else if (ev == IM_TREE_OBS_STATE_CHANGE && c->nested_depth_left > 0 && c->depth_node) {
+        c->nested_depth_left--;
+        if (c->nested_depth_left == 0) {
+            im_tree_destroy(c->tree);
+        } else {
+            im_node_set_enabled(c->depth_node, true);
+            im_node_set_enabled(c->depth_node, false);
+        }
     } else if (ev == IM_TREE_OBS_DESTROY) {
         c->destroy_calls++;
+        if (node && node->name && node->name[0] == 'W') c->saw_valid_root_name = true;
+        if (c->call_tree_destroy_on_destroy) {
+            c->call_tree_destroy_on_destroy = false;
+            im_tree_destroy(tree);
+        }
         if (c->call_subtree_destroy_on_destroy && node) {
             c->call_subtree_destroy_on_destroy = false;
             im_tree_destroy_subtree(tree, node);
@@ -956,18 +973,32 @@ int im_main(void) {
             im_tree_append_child(&wt, wsp, wb);
             wt.root = wsp;
             im_layout_run(&wt, wsp, FX(80), FX(80), IM_ONE);
-            /* First observer literally calls im_tree_destroy(&wt) during reposition AND tries
-               im_tree_destroy_subtree during destroy; second observer verifies it gets the destroy
-               callback on a still-valid root and NEVER gets the stale reposition callback! */
-            whole_tree_obs_ctx w1 = { &wt, true, true, 0, 0 };
-            whole_tree_obs_ctx w2 = { &wt, false, false, 0, 0 };
+            /* First observer literally calls im_tree_destroy(&wt) during reposition AND tries both
+               re-entrant im_tree_destroy(tree) and im_tree_destroy_subtree(tree, node) during destroy;
+               second observer reads node->name on the still-live root and NEVER gets stale reposition! */
+            whole_tree_obs_ctx w1 = { &wt, true, true, true, 0, NULL, 0, 0, false };
+            whole_tree_obs_ctx w2 = { &wt, false, false, false, 0, NULL, 0, 0, false };
             im_tree_add_observer(&wt, whole_tree_obs_cb, &w1);
             im_tree_add_observer(&wt, whole_tree_obs_cb, &w2);
             im_node_set_size(wa, FX(20), FX(25));
             im_layout_run(&wt, wsp, FX(80), FX(80), IM_ONE);
-            CHECK(w1.repo_calls == 1 && w2.repo_calls == 0 && w1.destroy_calls == 1 && w2.destroy_calls == 1 && wt.root == NULL,
-                  "Whole-tree im_tree_destroy during reposition invalidates outer notifying slot, protects destroy observers, and stops second reposition observer");
+            CHECK(w1.repo_calls == 1 && w2.repo_calls == 0 && w1.destroy_calls == 1 &&
+                  w2.destroy_calls == 1 && w2.saw_valid_root_name && wt.root == NULL,
+                  "Whole-tree im_tree_destroy during reposition and re-entrant destroy keep single ownership and protect later observers");
             im_tree_destroy(&wt);
+
+            /* Max-depth (IM_TREE_MAX_NOTIFY_DEPTH) whole-tree destroy with re-entrant destroy observer! */
+            im_tree mt; im_tree_init(&mt, alloc);
+            im_node *mr = im_tree_create_node(&mt, IM_ELEM_BORDER, "Wmax");
+            mt.root = mr;
+            whole_tree_obs_ctx m1 = { &mt, false, true, true, IM_TREE_MAX_NOTIFY_DEPTH, mr, 0, 0, false };
+            whole_tree_obs_ctx m2 = { &mt, false, false, false, 0, NULL, 0, 0, false };
+            im_tree_add_observer(&mt, whole_tree_obs_cb, &m1);
+            im_tree_add_observer(&mt, whole_tree_obs_cb, &m2);
+            im_node_set_enabled(mr, false);
+            CHECK(m1.destroy_calls == 1 && m2.destroy_calls == 1 && m2.saw_valid_root_name && mt.root == NULL,
+                  "Max-depth whole-tree destroy protects root lifetime across re-entrant destroy and later observers");
+            im_tree_destroy(&mt);
         }
 
         im_tree_destroy_subtree(&other, foreign);
