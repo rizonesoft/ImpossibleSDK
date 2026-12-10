@@ -26,7 +26,7 @@ Sections: 26 | Checklist items: 145
 | [x]    | D01 T01 §12 | Shadows and materials                            | windows-host, display-session | 6     |
 | [x]    | D01 T01 §13 | Paths, arcs and gradients                        | windows-host                  | 6     |
 | [ ]    | D01 T01 §14 | Theme, accent and contrast changes while running | windows-host, display-session | 6     |
-| [ ]    | D01 T01 §15 | Theme transitions                                | windows-host, display-session | 5     |
+| [x]    | D01 T01 §15 | Theme transitions                                | windows-host, display-session | 5     |
 | [x]    | D01 T01 §16 | Remaining panels                                 | windows-host                  | 6     |
 | [ ]    | D01 T01 §18 | Drawing speed budgets                            | windows-host                  | 6     |
 | [x]    | D01 T01 §19 | Corner smoothing doc polish                      | none                          | 2     |
@@ -302,13 +302,14 @@ Sections: 50 | Checklist items: 260
 
 ### Phase 99: Manual, operator only
 
-Sections: 2 | Checklist items: 6
+Sections: 3 | Checklist items: 8
 
 | Status | Reference   | Deliverable                       | Needs                                   | Items |
 | ------ | ----------- | --------------------------------- | --------------------------------------- | ----- |
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
+| [ ]    | D01 T01 §21 | Transition and bench P3 polish    | none                                    | 2     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 50/247 verified sections, 35 ready to run now.
+Progress: 51/248 verified sections, 34 ready to run now.
 
-Checklist: 280/1869 items completed (includes Commit items).
+Checklist: 286/1871 items completed (includes Commit items).

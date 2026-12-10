@@ -47,12 +47,13 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 12 | §12 | Shadows and materials | §8, §10 | [x] |
 | 13 | §13 | Paths, arcs and gradients | §1, §17 | [x] |
 | 14 | §14 | Theme, accent and contrast changes while running | §4, §8 | [ ] |
-| 15 | §15 | Theme transitions | §4, §11 | [ ] |
+| 15 | §15 | Theme transitions | §4, §11 | [x] |
 | 16 | §16 | Remaining panels | §3 | [x] |
 | 17 | §17 | Reference program for any control | -- | [x] |
 | 18 | §18 | Drawing speed budgets | §9, §10, §12 | [ ] |
 | 19 | §19 | Corner smoothing doc polish | §1 | [x] |
 | 20 | §20 | Native 150% DPI fractional layout | §17 | [ ] |
+| 21 | §21 | Transition and bench P3 polish | §15, §18 | [ ] |
 
 ## 1. Exact corner smoothing
 
@@ -496,6 +497,9 @@ The entrance, pop-in, add, delete, reposition, reorder, content and drill transi
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
 
+> **Verified:** 2026-12-10 | §15 | 9d694b76317171556e0a4077315b4f88e1301718
+> **Review:** `docs/reviews/d01-t01-s15.json`
+
 ## 16. Remaining panels
 
 > **Started:** 2026-11-25T09:03Z
@@ -582,12 +586,12 @@ The engine has no floating point and no SIMD, so its speed is measured from the 
 2. Add overlap-safe scroll pixel-blit (`im_dirty_scroll_pixels`) in `ui/dirty.{h,c}` with pending-damage source-intersection fallback and repaint-vs-present contract. Done when: clean scroll redraws only the exposed strip while matching a full render, and double-scroll-before-paint, both signs, and diagonal padded-stride fallback cases pass.
 3. Add `tests/fixtures/bench.c`, `tools/bench.py`, `tests/budgets.json`, `docs/guide/drawing.md` updates, and `tests/test_ui.py` checks (including planted slow path against unchanged `tests/budgets.json`). Done when: `tools/check_parts.py`, `tools/site/build.py --check`, `tools/bench.py --check`, and `bosun run -- python3 tools/build.py` exit 0.
 
-- [ ] Measure scenes in `tests/fixtures/bench.c`: fills, rounded shapes, shadows, layers and 100 buttons. Done when: `tools/bench.py` prints cycles per pixel for each, stable within 5 percent. Cheaper substitute: a stopwatch.
-- [ ] Record budgets in `tests/budgets.json` and fail above them. Done when: a planted slow path fails the check. Cheaper substitute: a printed number.
-- [ ] Add fast paths for opaque and constant rows in `ui/draw.c`. Done when: the bytes are equal to the plain path on random scenes. Cheaper substitute: different rounding.
-- [ ] Add optional SIMD files in `ui/simd/` chosen by the host. Done when: the bytes are equal with and without, and `parts.json` names them optional. Cheaper substitute: SSE in the portable files.
-- [ ] Scroll by moving pixels where nothing else changed, in `ui/dirty.c`. Done when: a moved area of a made-up tree redraws only the new strip. Cheaper substitute: full redraw.
-- [ ] Commit: `ui: drawing speed budgets`
+- [x] Measure scenes in `tests/fixtures/bench.c`: fills, rounded shapes, shadows, layers and 100 buttons. Done when: `tools/bench.py` prints cycles per pixel for each, stable within 5 percent. Cheaper substitute: a stopwatch.
+- [x] Record budgets in `tests/budgets.json` and fail above them. Done when: a planted slow path fails the check. Cheaper substitute: a printed number.
+- [x] Add fast paths for opaque and constant rows in `ui/draw.c`. Done when: the bytes are equal to the plain path on random scenes. Cheaper substitute: different rounding.
+- [x] Add optional SIMD files in `ui/simd/` chosen by the host. Done when: the bytes are equal with and without, and `parts.json` names them optional. Cheaper substitute: SSE in the portable files.
+- [x] Scroll by moving pixels where nothing else changed, in `ui/dirty.c`. Done when: a moved area of a made-up tree redraws only the new strip. Cheaper substitute: full redraw.
+- [x] Commit: `ui: drawing speed budgets`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
 
@@ -631,6 +635,23 @@ Operator-only follow-up deferred from `D01 T01 §17` (`docs/reviews/01-interface
 - [ ] Commit: `reference: native 150% DPI fractional-layout reference capture`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and substituting an enlarged 100% rectangle fails the new test.
+
+## 21. Transition and bench P3 polish
+
+Non-blocking P3 follow-ups filed from `D01 T01 §15` (`docs/reviews/01-interface/D01-T01-s15.md`) and `D01 T01 §18` (`docs/reviews/01-interface/D01-T01-s18.md`): verify the corrected receipt wording in `D01-T01-s15.md` (5 findings), the inclusive `5.0 + 1e-9` float tolerance and updated `--check-stability` help text in `tools/bench.py` (landed in `20dbccb`), and close out with a regression test for the exact `5.00%` boundary input `[13, 13.65, 13, 13] * 5 + [13]`.
+
+**Phase:** 99
+**Needs:** none
+**Surface:** no
+
+**Build order:**
+
+1. Add a unit test in `tests/test_ui.py` covering `[13, 13.65, 13, 13] * 5 + [13]` at the exact inclusive `5.00%` stability limit in `tools/bench.py`, and confirm `--check-stability --help` describes both the 5th-largest deviation and half-to-half drift. Done when: `python3 -m unittest tests.test_ui -k test_drawing_speed_budgets_parity_and_scroll` passes.
+
+- [ ] Add exact inclusive `5.00%` float-boundary regression test for `tools/bench.py` in `tests/test_ui.py` and verify `--check-stability --help` wording. Done when: the test passes on `20dbccb` and fails if `1e-9` is removed. Cheaper substitute: skipping the exact-boundary check.
+- [ ] Commit: `tests: exact 5 percent float-boundary regression for bench stability`
+
+**Test checkpoint:** `python3 -m unittest tests.test_ui -k test_drawing_speed_budgets_parity_and_scroll` exits 0.
 
 ## Verification
 
