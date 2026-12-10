@@ -570,7 +570,9 @@ Canvas, WrapPanel, RelativePanel, VariableSizedWrapGrid, Viewbox, UniformGrid an
 
 ## 18. Drawing speed budgets
 
-> **Started:** 2026-12-10T03:27Z
+> **Started:** 2026-12-10T07:08Z
+
+**Corrected 2026-12-10:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-10T03:27Z; its review chain is kept as `docs/reviews/01-interface/D01-T01-s18-chain1.md`.
 
 **Corrected 2026-12-10:** Folded all 7 Plan Review findings (`docs/reviews/01-interface/D01-T01-s18.md`): (1) `ui/sources.json` does not exist; the part manifest is `parts.json`, so optional SIMD sources (`ui/simd/draw_sse2.c`) are declared in `parts.json` and wired through `tools/check_parts.py`, `cmake/ImpossibleSDK.cmake`, and `tools/link_check.py` (scoping `-msse2` and intrinsic headers strictly to optional SIMD units while portable `ui/*.c` keeps `-mno-mmx -mno-sse -mno-sse2 -mno-80387`, verified by linking/drawing with the optional object absent and with host selection enabled and reversed via `NULL`); (2) the existing scalar `blend()` in `ui/draw.c` (two-stage alpha/coverage + clearing high byte `color & 0x00ffffff` on opaque fill) is the sole arithmetic spec for opaque, constant-full, constant-partial, and SSE2 span fast paths, verified on all 4 bytes including known-answer `(src=1, dst=128, a=1) -> 127` and proving each optimized kernel executes (reverting dispatch fails a test); (3) scroll-by-blitting (`ui/dirty.{h,c}`) distinguishes strip repainting from presenting the clipped scroll area, falls back to repainting the clipped area when pending damage intersects the copy source while preserving unrelated damage, and tests two scrolls before paint, both signs, and diagonal padded-stride moves; (4) `tests/fixtures/bench.c` and `tools/bench.py` measure all 5 scenes (`fill`, `rounded`, `shadow`, `layers`, `buttons_100`) with explicit pixel denominators and calibrated/ordered counters, reject missing/non-finite/unstable (>5% spread) readings, and prove a planted slow path inside a measured scene fails `tools/bench.py --check` against unchanged `tests/budgets.json`.
 
