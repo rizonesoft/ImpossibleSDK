@@ -1016,7 +1016,7 @@ static bool compute_absolute_rect(im_tree *tree, im_node *node) {
     if (had_prev && tree &&
         (old_abs.left != node->absolute_rect.left || old_abs.top != node->absolute_rect.top)) {
         node->prev_abs_rect = old_abs;
-        if (!im_tree_notify_reposition(tree, node)) return false;
+        im_tree_queue_reposition(tree, node);
     }
     return true;
 }
@@ -1144,4 +1144,5 @@ void im_layout_run(im_tree *tree, im_node *root, im_fixed avail_w, im_fixed avai
         return;
     }
     im_layout_arrange(tree, root, (im_rect){0, 0, avail_w, avail_h}, scale);
+    if (tree) im_tree_flush_repositions(tree);
 }

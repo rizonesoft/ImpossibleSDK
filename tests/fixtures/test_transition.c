@@ -652,7 +652,14 @@ int im_main(void) {
             uint32_t outer_px = s_full.pixels[(size_t)11 * (size_t)W + 21];
             CHECK(((center_px >> 16) & 0xFFu) > 0x40u && outer_px == 0x00101010u,
                   "Isolated ghost paints opaque core and skips zero-alpha nonzero-RGB background pixels");
+            /* Over-4096px isolated exit refuses cleanly instead of falling back to a solid rectangle! */
+            im_node *huge_item = im_tree_create_node(&t, IM_ELEM_BORDER, "HugeItem");
+            huge_item->absolute_rect = (im_rect){ 0, 0, FX(5000), FX(100) };
+            CHECK(!im_transition_on_delete_isolated(root, &iso_ghosts, huge_item, 556u, 0xFF0000FFu,
+                                                    isolated_item_renderer, NULL, IM_ONE, alloc, NULL, 0u, false),
+                  "Over-4096px isolated exit refuses cleanly without activating solid fallback ghost");
             im_transition_ghosts_destroy(&iso_ghosts);
+            im_tree_destroy_subtree(&t, huge_item);
             im_tree_destroy_subtree(&t, iso_item);
         }
 
@@ -782,8 +789,12 @@ int im_main(void) {
         CHECK(uid_probe->node_uid > uid1, "R1 #6: node_uid is strictly monotonic");
         im_tree_destroy_subtree(&t, uid_probe);
 
+        /* Ordinary detach with im_transition_controller_set_renderer captures isolated per-pixel-alpha ghost! */
+        im_transition_controller_set_renderer(&ctrl, isolated_item_renderer, NULL);
         im_tree_append_child(&t, del_host, reins);
-        im_tree_remove_child(&t, del_host, reins); /* creates exit ghost keyed by reins->node_uid */
+        im_tree_remove_child(&t, del_host, reins); /* creates exit ghost keyed by reins->node_uid using isolated_item_renderer */
+        CHECK(ctrl.ghosts.items[0].active && ctrl.ghosts.items[0].pixels_have_alpha,
+              "Ordinary detach with controller renderer captures isolated per-pixel-alpha ghost");
         im_dirty_init(&dl, 200, 200);
         CHECK(im_transition_controller_step(&ctrl, &dl, IM_ONE, 2120u), "Ghost active after remove");
         uint32_t pend_before = t.pending_dev_damage_count;
@@ -862,7 +873,7 @@ int im_main(void) {
         im_tree_remove_observer(&t, destructive_obs_cb, &d1);
         im_tree_remove_observer(&t, destructive_obs_cb, &d2);
 
-        /* Destructive IM_TREE_OBS_REPOSITION observer destroying moved node during im_layout_run is safe! */
+        /* Destructive IM_TREE_OBS_REPOSITION observer destroying the CONTAINING StackPanel during im_layout_run is safe! */
         im_node *rp_host = im_tree_create_node(&t, IM_ELEM_STACK_PANEL, "RepKillHost");
         im_node *rp_top = im_tree_create_node(&t, IM_ELEM_BORDER, "RepKillTop");
         im_node *rp_bot = im_tree_create_node(&t, IM_ELEM_BORDER, "RepKillBot");
@@ -872,12 +883,12 @@ int im_main(void) {
         im_tree_append_child(&t, rp_host, rp_bot);
         im_tree_append_child(&t, list_parent, rp_host);
         im_layout_run(&t, rp_host, FX(100), FX(100), IM_ONE);
-        destructive_obs_ctx rkill = { &t, rp_bot, 0, 0 };
+        destructive_obs_ctx rkill = { &t, rp_host, 0, 0 };
         im_tree_add_observer(&t, destructive_obs_cb, &rkill);
         im_node_set_size(rp_top, FX(40), FX(30));
         im_layout_run(&t, rp_host, FX(100), FX(100), IM_ONE);
-        CHECK(rkill.detach_calls == 1 && rp_host->child_count == 1u,
-              "Completion fix: layout stops cleanly when IM_TREE_OBS_REPOSITION observer destroys moved node");
+        CHECK(rkill.detach_calls == 1 && t.reposition_queue_count == 0u,
+              "Post-layout reposition queue safely survives observer destroying containing StackPanel");
         im_tree_remove_observer(&t, destructive_obs_cb, &rkill);
 
         im_tree_destroy_subtree(&other, foreign);

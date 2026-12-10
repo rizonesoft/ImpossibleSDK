@@ -517,6 +517,9 @@ typedef struct im_tree_observer {
 /* Maximum number of detached/destroyed subtree bounds buffered before overflowing to a full repaint. */
 #define IM_TREE_PENDING_DAMAGE_CAP 32
 
+/* Maximum number of moved nodes queued for post-layout IM_TREE_OBS_REPOSITION notifications. */
+#define IM_TREE_MAX_REPOSITIONS 64
+
 /* Element tree owning the allocator, root pointer, detached-subtree damage queue, and layout diagnostics. */
 typedef struct im_tree {
     im_allocator alloc;
@@ -534,6 +537,8 @@ typedef struct im_tree {
     im_node *replacing_node;
     im_node *replacing_new;
     im_node *notifying_node;
+    im_node *reposition_queue[IM_TREE_MAX_REPOSITIONS];
+    uint32_t reposition_queue_count;
     uint64_t next_node_uid;
 } im_tree;
 
@@ -772,9 +777,11 @@ bool im_tree_add_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT void
 /* Unregister a previously registered observer callback from tree. */
 void im_tree_remove_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT void *ctx);
 
-/* Notify registered tree observers that node moved from node->prev_abs_rect to node->absolute_rect during layout.
-   Returns true if node survived all observers, or false if an observer destroyed it. */
-bool im_tree_notify_reposition(im_tree *tree, im_node *node);
+/* Queue node for a post-layout IM_TREE_OBS_REPOSITION notification (never fires observers inside layout recursion). */
+void im_tree_queue_reposition(im_tree *tree, im_node *node);
+
+/* Drain all queued post-layout IM_TREE_OBS_REPOSITION notifications safely after layout completes. */
+void im_tree_flush_repositions(im_tree *tree);
 
 /* Set whether node is enabled for input and focus. Notifies tree observers when disabling. */
 void im_node_set_enabled(im_node *node, bool enabled);

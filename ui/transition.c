@@ -570,21 +570,20 @@ static bool on_delete_snapshot_impl(const im_node *owner, im_transition_ghosts *
         if (dr[2] > dr[0] && dr[3] > dr[1]) {
             cw = (uint32_t)(dr[2] - dr[0]);
             ch = (uint32_t)(dr[3] - dr[1]);
-            if (cw <= 4096u && ch <= 4096u) {
-                size_t bytes = (size_t)cw * (size_t)ch * sizeof(uint32_t);
-                cloned = (uint32_t *)alloc.alloc(alloc.ctx, bytes);
-                if (!cloned) return false;
-                zero_mem(cloned, bytes);
-                im_surface iso = {
-                    .pixels = cloned, .width = (int)cw, .height = (int)ch, .stride = (int)cw,
-                    .palette = source_surface ? source_surface->palette : (im_palette){ .theme = IM_DARK },
-                    .scale = scale, .transform = NULL, .layers = NULL,
-                };
-                render_node(outgoing, &iso, render_ctx);
-                has_snap = true;
-                has_alpha = true;
-                sx0 = dr[0]; sy0 = dr[1]; sx1 = dr[2]; sy1 = dr[3];
-            }
+            if (cw > 4096u || ch > 4096u) return false;
+            size_t bytes = (size_t)cw * (size_t)ch * sizeof(uint32_t);
+            cloned = (uint32_t *)alloc.alloc(alloc.ctx, bytes);
+            if (!cloned) return false;
+            zero_mem(cloned, bytes);
+            im_surface iso = {
+                .pixels = cloned, .width = (int)cw, .height = (int)ch, .stride = (int)cw,
+                .palette = source_surface ? source_surface->palette : (im_palette){ .theme = IM_DARK },
+                .scale = scale, .transform = NULL, .layers = NULL,
+            };
+            render_node(outgoing, &iso, render_ctx);
+            has_snap = true;
+            has_alpha = true;
+            sx0 = dr[0]; sy0 = dr[1]; sx1 = dr[2]; sy1 = dr[3];
         }
     } else if (source_surface && source_surface->pixels && alloc.alloc) {
         int32_t dr[4];
@@ -596,19 +595,18 @@ static bool on_delete_snapshot_impl(const im_node *owner, im_transition_ghosts *
         if (x1 > x0 && y1 > y0) {
             cw = (uint32_t)(x1 - x0);
             ch = (uint32_t)(y1 - y0);
-            if (cw <= 4096u && ch <= 4096u) {
-                size_t bytes = (size_t)cw * (size_t)ch * sizeof(uint32_t);
-                cloned = (uint32_t *)alloc.alloc(alloc.ctx, bytes);
-                if (!cloned) return false;
-                for (uint32_t ry = 0; ry < ch; ry++) {
-                    const uint32_t *src_row = source_surface->pixels + (size_t)(y0 + (int32_t)ry) * (size_t)source_surface->stride + (size_t)x0;
-                    uint32_t *dst_row = cloned + (size_t)ry * (size_t)cw;
-                    for (uint32_t rx = 0; rx < cw; rx++) dst_row[rx] = src_row[rx];
-                }
-                has_snap = true;
-                has_alpha = false;
-                sx0 = x0; sy0 = y0; sx1 = x1; sy1 = y1;
+            if (cw > 4096u || ch > 4096u) return false;
+            size_t bytes = (size_t)cw * (size_t)ch * sizeof(uint32_t);
+            cloned = (uint32_t *)alloc.alloc(alloc.ctx, bytes);
+            if (!cloned) return false;
+            for (uint32_t ry = 0; ry < ch; ry++) {
+                const uint32_t *src_row = source_surface->pixels + (size_t)(y0 + (int32_t)ry) * (size_t)source_surface->stride + (size_t)x0;
+                uint32_t *dst_row = cloned + (size_t)ry * (size_t)cw;
+                for (uint32_t rx = 0; rx < cw; rx++) dst_row[rx] = src_row[rx];
             }
+            has_snap = true;
+            has_alpha = false;
+            sx0 = x0; sy0 = y0; sx1 = x1; sy1 = y1;
         }
     }
 

@@ -4799,6 +4799,21 @@ class Drawing(unittest.TestCase):
                 {t for _rel, _ln, t in inv},
                 {"AddDeleteThemeTransition", "ContentThemeTransition", "EntranceThemeTransition", "ReorderThemeTransition"},
             )
+            # Cross-check pinned ThemeTransitions.cpp constants directly so SDK and reference cannot share a wrong curve/duration.
+            tt_src = subprocess.run(
+                ["git", "-C", str(winui_cache), "show", f"{tpl_mod.PIN['commit']}:dxaml/phone/lib/ThemeTransitions.cpp"],
+                capture_output=True, text=True, check=True,
+            ).stdout
+            for needle in (
+                "0.12f, 0.0f",                # DrillOut scale ControlPoint1
+                "0.17f, 0.17f",               # DrillIn/DrillOut opacity ControlPoint1
+                "0.7f, 0.0f",                 # EntranceNavigationTransitionInfo out ControlPoint1
+                "1.0f, .5f",                  # EntranceNavigationTransitionInfo out ControlPoint2
+                "translationOffset = 140",    # EntranceNavigationTransitionInfo translationOffset
+                "outDuration = 150",          # EntranceNavigationTransitionInfo outDuration
+                "inDuration = 300",           # EntranceNavigationTransitionInfo inDuration
+            ):
+                self.assertIn(needle, tt_src, f"pinned ThemeTransitions.cpp missing {needle!r}")
 
     def test_shadows_and_materials_cache_and_fallbacks(self):
         exe = BUILD / "test" / "test-shadow-material.exe"
