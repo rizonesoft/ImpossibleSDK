@@ -45,10 +45,20 @@ typedef struct im_palette {
     uint32_t slot[IM_SLOT_COUNT];
 } im_palette;
 
-/* The theme data, generated from WinUI. Use im_brush_over and im_value. */
+/* One WinUI Fluent type ramp style: size and line height in 16.16 DIPs, weight 100..900. */
+typedef struct im_type_ramp_style {
+    const char *name;
+    im_fixed font_size;
+    im_fixed line_height;
+    uint16_t font_weight;
+    uint8_t trim_side_bearings;
+} im_type_ramp_style;
+
+/* The theme data, generated from WinUI. Use im_brush_over, im_value and im_type_ramp. */
 extern const im_brush im_theme_brushes[3][IM_BRUSH_COUNT];
 extern const im_stop im_theme_stops[];
 extern const int32_t im_theme_values[3][IM_VALUE_COUNT][4];
+extern const im_type_ramp_style im_theme_type_ramp[IM_TYPE_RAMP_COUNT];
 
 /* The colour of a brush at y pixels below the top of a shape; y and height are
    16.16, and scale is 16.16 with 1.0 at 96 DPI. */
@@ -57,6 +67,11 @@ uint32_t im_brush_over(const im_palette *palette, enum im_brush_id id, int64_t y
 /* One number, or the left, top, right, bottom of a thickness or the four corners of a radius. */
 static inline const im_fixed *im_value(const im_palette *palette, enum im_value_id id) {
     return im_theme_values[palette->theme][id];
+}
+
+/* Return one of the 8 WinUI Fluent type ramp styles (Caption through Display). */
+static inline const im_type_ramp_style *im_type_ramp(enum im_type_ramp_id id) {
+    return (id < IM_TYPE_RAMP_COUNT) ? &im_theme_type_ramp[id] : &im_theme_type_ramp[IM_TYPE_BODY];
 }
 
 #ifdef __cplusplus

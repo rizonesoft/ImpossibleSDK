@@ -20,6 +20,7 @@ impossible_add_test_program(test-resources CONSOLE TIER 0 SOURCES tests/fixtures
 impossible_add_test_program(test-transition CONSOLE TIER 0 SOURCES tests/fixtures/test_transition.c)
 impossible_add_test_program(test-shadow-material CONSOLE TIER 0 SOURCES tests/fixtures/test_shadow_material.c)
 impossible_add_test_program(test-text CONSOLE TIER 0 SOURCES tests/fixtures/test_text.c)
+impossible_add_test_program(test-fontset CONSOLE TIER 0 SOURCES tests/fixtures/test_fontset.c)
 impossible_add_test_program(test-input-focus CONSOLE TIER 0 SOURCES tests/fixtures/test_input_focus.c)
 impossible_add_test_program(test-window-input CONSOLE TIER 1 SOURCES tests/fixtures/test_window_input.c)
 impossible_add_test_program(test-backdrop CONSOLE TIER 5 SOURCES tests/fixtures/test_backdrop.c)

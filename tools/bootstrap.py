@@ -583,13 +583,58 @@ def _should_materialize_checkout(args):
     return (ROOT / ".git").exists()
 
 
+def verify_bundled_fonts(root: Path = ROOT) -> int:
+    """Verify bundled font files in fonts/ and their licence notices against fonts/manifest.json."""
+    manifest_path = root / "fonts" / "manifest.json"
+    if not manifest_path.is_file():
+        raise ValueError(f"missing bundled font manifest: {manifest_path}")
+    data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    fonts = data.get("fonts")
+    licenses = data.get("licenses")
+    if not isinstance(fonts, list) or not fonts:
+        raise ValueError("fonts/manifest.json: missing non-empty fonts list")
+    if not isinstance(licenses, list) or not licenses:
+        raise ValueError("fonts/manifest.json: missing non-empty licenses list")
+    for lic in licenses:
+        want = _validate_sha256(lic.get("sha256"), "license sha256")
+        for key in ("file", "copy"):
+            rel = _validate_relpath(lic.get(key), f"license {key}")
+            p = root / rel
+            if not p.is_file() or p.is_symlink():
+                raise ValueError(f"missing bundled font license: {rel}")
+            got = hashlib.sha256(p.read_bytes()).hexdigest()
+            if got != want:
+                raise ValueError(f"bundled font license {rel} sha256 mismatch: {got[:12]} != {want[:12]}")
+    for entry in fonts:
+        fn = _validate_relpath(entry.get("file"), "font file")
+        want = _validate_sha256(entry.get("sha256"), f"font {fn} sha256")
+        lic_rel = _validate_relpath(entry.get("license"), f"font {fn} license")
+        if not (root / lic_rel).is_file():
+            raise ValueError(f"bundled font {fn} references missing license {lic_rel}")
+        fp = root / "fonts" / fn
+        if not fp.is_file() or fp.is_symlink():
+            raise ValueError(f"missing bundled font: fonts/{fn}")
+        raw = fp.read_bytes()
+        if entry.get("bytes") is not None and len(raw) != int(entry["bytes"]):
+            raise ValueError(f"bundled font fonts/{fn} size mismatch: {len(raw)} != {entry['bytes']}")
+        got = hashlib.sha256(raw).hexdigest()
+        if got != want:
+            raise ValueError(f"bundled font fonts/{fn} sha256 mismatch: {got[:12]} != {want[:12]}")
+    return len(fonts)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--archives", type=Path, help="folder of already downloaded archives (still hash-checked)")
     parser.add_argument("--check", action="store_true", help="verify installed tools and sources without downloading or writing")
     parser.add_argument("--no-checkout", action="store_true", help="skip materializing source trees into build/")
     parser.add_argument("--verify-llvm", type=Path, help="verify an llvm-mingw root against toolchain.json without downloading")
+    parser.add_argument("--verify-fonts", action="store_true", help="verify bundled fonts/ and licenses/ against fonts/manifest.json")
     args = parser.parse_args()
+    if args.verify_fonts:
+        n_fonts = verify_bundled_fonts(ROOT)
+        print(f"bootstrap: {n_fonts} bundled fonts verified")
+        return 0
     if platform.machine().lower() not in ("x86_64", "amd64"):
         raise ValueError(f"the pinned tools need a 64-bit x86 host, this is {platform.machine()}")
     if args.verify_llvm is not None:
@@ -615,7 +660,8 @@ def main():
                 with _DirLock(dest.parent / f".{dest.name}.lock", allow_readonly=True):
                     if not checkout_ready(part, dest):
                         raise ValueError(f"{dest} does not match pinned {part['name']} {part['version']} ({part['tree_sha256'][:12]})")
-        print(f"bootstrap: {len(host_parts)} tools and {len(source_parts)} source pins verified")
+        n_fonts = verify_bundled_fonts(ROOT)
+        print(f"bootstrap: {len(host_parts)} tools, {len(source_parts)} source pins, and {n_fonts} bundled fonts verified")
         return 0
 
     for part in host_parts:
@@ -641,6 +687,8 @@ def main():
         if materialize:
             sync_checkout(part, checkout_dir(part), cache_verified=True)
         print(f"bootstrap: {part['name']} {part['version']} ready")
+    n_fonts = verify_bundled_fonts(ROOT)
+    print(f"bootstrap: {n_fonts} bundled fonts verified")
     return 0
 
 

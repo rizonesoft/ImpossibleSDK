@@ -2414,6 +2414,18 @@ enum im_value_id {
     IM_VALUE_COUNT
 };
 
+enum im_type_ramp_id {
+    IM_TYPE_CAPTION,
+    IM_TYPE_BODY,
+    IM_TYPE_BODY_STRONG,
+    IM_TYPE_BODY_LARGE,
+    IM_TYPE_SUBTITLE,
+    IM_TYPE_TITLE,
+    IM_TYPE_TITLE_LARGE,
+    IM_TYPE_DISPLAY,
+    IM_TYPE_RAMP_COUNT
+};
+
 extern const char *const im_brush_names[IM_BRUSH_COUNT];
 extern const char *const im_value_names[IM_VALUE_COUNT];
 

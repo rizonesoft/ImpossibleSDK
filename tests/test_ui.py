@@ -5035,6 +5035,148 @@ class Drawing(unittest.TestCase):
                                 f"got {g}, WinUI pipeline model {exp:.2f}")
         self.assertLess(worst, 3.0)
 
+    def test_bundled_fonts_lookup_host_and_type_ramp(self):
+        """D01 T02 s1: bundled Selawik/Cascadia Code hash verification, 200-request DirectWrite matching,
+        Windows host lookup + Selawik fallback, every-prefix damage refusal, and WinUI 3 type ramp."""
+        import re
+        import shutil
+        import sys
+        sys.path.insert(0, str(ROOT / "tools"))
+        import bootstrap
+
+        # 1. Bundled fonts/ and licenses/ hash verification + tamper refusal.
+        n_verified = bootstrap.verify_bundled_fonts(ROOT)
+        self.assertEqual(n_verified, 10)
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            shutil.copytree(ROOT / "fonts", td_p / "fonts")
+            shutil.copytree(ROOT / "licenses", td_p / "licenses")
+            self.assertEqual(bootstrap.verify_bundled_fonts(td_p), 10)
+            # Tamper one byte of a bundled font and confirm bootstrap refuses it.
+            tampered = td_p / "fonts" / "selawk.ttf"
+            raw = bytearray(tampered.read_bytes())
+            raw[0] ^= 0xFF
+            tampered.write_bytes(bytes(raw))
+            with self.assertRaises(ValueError):
+                bootstrap.verify_bundled_fonts(td_p)
+
+        exe = BUILD / "test" / "test-fontset.exe"
+        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
+
+        def win_path(p: Path) -> str:
+            if os.name == "nt":
+                return str(p)
+            return subprocess.run(["wslpath", "-w", str(p)], capture_output=True, text=True, check=True).stdout.strip()
+
+        w_fonts = win_path(ROOT / "fonts")
+
+        # 2. 200 (family, weight, stretch, slope) requests match Windows DirectWrite/WPF 200/200.
+        bundled_files = [
+            "selawk.ttf", "selawkb.ttf", "selawkl.ttf", "selawksb.ttf", "selawksl.ttf",
+            "CascadiaCode-Regular.ttf", "CascadiaCode-Italic.ttf", "CascadiaCode-SemiBold.ttf",
+            "CascadiaCode-Bold.ttf", "CascadiaCode-BoldItalic.ttf",
+        ]
+        m_res = subprocess.run(
+            [str(exe), "--dump-matches", w_fonts],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(m_res.returncode, 0, m_res.stdout + m_res.stderr)
+        reqs = []
+        for line in m_res.stdout.splitlines():
+            mm = re.match(r'^MATCH (\d+) "([^"]+)" (\d+) (\d+) (\d+) -> (\d+) (\d+) (\d+) (\d+) (\d+)$', line)
+            if mm:
+                reqs.append((
+                    int(mm.group(1)), mm.group(2), int(mm.group(3)), int(mm.group(4)), int(mm.group(5)),
+                    bundled_files[int(mm.group(7))],
+                ))
+        self.assertEqual(len(reqs), 200)
+
+        pwsh = "powershell.exe" if os.name != "nt" else "powershell"
+        ps = (
+            'Add-Type -AssemblyName PresentationCore\n'
+            f'$uri = New-Object System.Uri ((Get-Item "{w_fonts}").FullName + "\\")\n'
+            '$fams = @{\n'
+            '    "Selawik" = New-Object System.Windows.Media.FontFamily ($uri, "./#Selawik");\n'
+            '    "Cascadia Code" = New-Object System.Windows.Media.FontFamily ($uri, "./#Cascadia Code");\n'
+            '}\n'
+            '$styles = @([System.Windows.FontStyles]::Normal, [System.Windows.FontStyles]::Oblique, [System.Windows.FontStyles]::Italic)\n'
+            '$weights = @(100,200,300,350,400,500,600,700,800,900)\n'
+            '$stretches = @(1,3,5,7,9)\n'
+            '$idx = 0\n'
+            'foreach ($fam in @("Selawik","Cascadia Code")) {\n'
+            '  for ($wi = 0; $wi -lt 10; $wi++) {\n'
+            '    $w = $weights[$wi]\n'
+            '    foreach ($s in $stretches) {\n'
+            '      for ($pi = 0; $pi -lt 2; $pi++) {\n'
+            '        $p = if ($pi -eq 0) { 0 } elseif (($wi % 2) -eq 1) { 1 } else { 2 }\n'
+            '        $tf = New-Object System.Windows.Media.Typeface ($fams[$fam], $styles[$p], [System.Windows.FontWeight]::FromOpenTypeWeight($w), [System.Windows.FontStretch]::FromOpenTypeStretch($s))\n'
+            '        $gt = $null\n'
+            '        if ($tf.TryGetGlyphTypeface([ref]$gt)) {\n'
+            '          Write-Output ("DW " + $idx + " " + [System.IO.Path]::GetFileName($gt.FontUri.LocalPath))\n'
+            '        }\n'
+            '        $idx++\n'
+            '      }\n'
+            '    }\n'
+            '  }\n'
+            '}\n'
+        )
+        dw_res = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(dw_res.returncode, 0, dw_res.stdout + dw_res.stderr)
+        dw_map = {}
+        for line in dw_res.stdout.splitlines():
+            parts = line.split()
+            if len(parts) == 3 and parts[0] == "DW":
+                dw_map[int(parts[1])] = parts[2]
+        self.assertEqual(len(dw_map), 200)
+        for idx, fam, w, s, p, sdk_file in reqs:
+            self.assertEqual(
+                sdk_file.lower(), dw_map[idx].lower(),
+                f"req #{idx} ({fam} w={w} s={s} slope={p}): sdk={sdk_file} != DirectWrite={dw_map[idx]}",
+            )
+
+        # 3. Host lookup: Segoe UI Variable on Windows 11 (when installed) + deterministic absence fallback to Selawik.
+        with tempfile.TemporaryDirectory() as empty_td:
+            h_res = subprocess.run(
+                [str(exe), "--check-host", w_fonts, win_path(Path(empty_td))],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertEqual(h_res.returncode, 0, h_res.stdout + h_res.stderr)
+            self.assertIn("HOST_FALLBACK=OK", h_res.stdout)
+            segoe_var_path = Path(r"C:\Windows\Fonts\SegUIVar.ttf") if os.name == "nt" else Path("/mnt/c/Windows/Fonts/SegUIVar.ttf")
+            if segoe_var_path.is_file():
+                self.assertIn("HOST_SEGOE_VAR=FOUND", h_res.stdout)
+
+        # 4. Every prefix (0..size-1) of every bundled font is refused and falls back cleanly.
+        p_res = subprocess.run(
+            [str(exe), "--check-prefixes", w_fonts],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL,
+        )
+        self.assertEqual(p_res.returncode, 0, p_res.stdout + p_res.stderr)
+        pm = re.search(r"PREFIXES: total=(\d+) refused=(\d+)", p_res.stdout)
+        self.assertIsNotNone(pm, p_res.stdout)
+        self.assertEqual(pm.group(1), pm.group(2), f"some truncated font prefix was accepted: {p_res.stdout}")
+        self.assertGreater(int(pm.group(1)), 2_000_000)
+
+        # 5. WinUI 3 Fluent type ramp (Caption through Display) matches expected sizes, line heights, and weights.
+        r_res = subprocess.run([str(exe), "--check-type-ramp"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(r_res.returncode, 0, r_res.stdout + r_res.stderr)
+        expected_ramp = {
+            "CaptionTextBlockStyle": (12 * 65536, 16 * 65536, 400, 0),
+            "BodyTextBlockStyle": (14 * 65536, 20 * 65536, 400, 0),
+            "BodyStrongTextBlockStyle": (14 * 65536, 20 * 65536, 600, 0),
+            "BodyLargeTextBlockStyle": (18 * 65536, 24 * 65536, 400, 1),
+            "SubtitleTextBlockStyle": (20 * 65536, 28 * 65536, 600, 1),
+            "TitleTextBlockStyle": (28 * 65536, 36 * 65536, 600, 1),
+            "TitleLargeTextBlockStyle": (40 * 65536, 52 * 65536, 600, 1),
+            "DisplayTextBlockStyle": (68 * 65536, 92 * 65536, 600, 1),
+        }
+        got_ramp = {}
+        for line in r_res.stdout.splitlines():
+            rm = re.match(r"^RAMP (\S+) size=(\d+) lh=(\d+) weight=(\d+) trim=(\d+)$", line)
+            if rm:
+                got_ramp[rm.group(1)] = (int(rm.group(2)), int(rm.group(3)), int(rm.group(4)), int(rm.group(5)))
+        self.assertEqual(got_ramp, expected_ramp)
+
     def test_fixed_point_text_and_fonts(self):
         exe = BUILD / "test" / "test-text.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
