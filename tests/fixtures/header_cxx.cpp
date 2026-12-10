@@ -36,6 +36,7 @@
 #include "picture.h"
 #include "resources.h"
 #include "shadow.h"
+#include "simd/simd.h"
 #include "states.h"
 #include "template.h"
 #include "template_data.h"
