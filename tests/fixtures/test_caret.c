@@ -649,6 +649,7 @@ static bool test_blink_state_machine(im_allocator alloc, const im_font *selawk) 
     im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2201u, &dirty, rec_request, rec_cancel, &rc);
     if (!sched.needs_final_frame) return fail("settled animation did not record needs_final_frame");
     im_frame_on_painted(&sched, in_flight_gen, 2201u);
+    if (!sched.needs_final_frame) return fail("in-flight paint consumed final frame");
     if (!im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2201u, &dirty, rec_request, rec_cancel, &rc)) {
         return fail("in-flight paint ack after settlement lost final repaint");
     }
