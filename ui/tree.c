@@ -58,8 +58,8 @@ bool im_tree_init(im_tree *tree, im_allocator alloc) {
     tree->observer_count = 0u;
     tree->replacing_node = NULL;
     tree->replacing_new = NULL;
-    tree->notifying_node = NULL;
-    tree->reposition_queue_count = 0u;
+    tree->notifying_depth = 0u;
+    tree->has_pending_repositions = false;
     tree->next_node_uid = 0u;
     for (uint32_t i = 0; i < IM_TREE_MAX_OBSERVERS; i++) {
         tree->observers[i].fn = NULL;
@@ -111,8 +111,8 @@ void im_tree_destroy(im_tree *tree) {
     tree->observer_count = 0u;
     tree->replacing_node = NULL;
     tree->replacing_new = NULL;
-    tree->notifying_node = NULL;
-    tree->reposition_queue_count = 0u;
+    tree->notifying_depth = 0u;
+    tree->has_pending_repositions = false;
     tree->next_node_uid = 0u;
     for (uint32_t i = 0; i < IM_TREE_MAX_OBSERVERS; i++) {
         tree->observers[i].fn = NULL;
@@ -218,19 +218,24 @@ static void record_detached_damage(im_tree *tree, im_node *node) {
 }
 
 static bool notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind kind) {
-    if (!tree || !node) return false;
+    if (!tree || !node || (kind != IM_TREE_OBS_DESTROY && node->destroying)) return false;
     im_tree_observer snap[IM_TREE_MAX_OBSERVERS];
     uint32_t count = tree->observer_count;
     if (count > IM_TREE_MAX_OBSERVERS) count = IM_TREE_MAX_OBSERVERS;
     for (uint32_t i = 0; i < count; i++) snap[i] = tree->observers[i];
-    im_node *prev_notifying = tree->notifying_node;
-    tree->notifying_node = node;
+    if (tree->notifying_depth >= IM_TREE_MAX_NOTIFY_DEPTH) return false;
+    uint32_t slot = tree->notifying_depth++;
+    tree->notifying_stack[slot] = node;
     for (uint32_t i = 0; i < count; i++) {
-        if (tree->notifying_node != node) return false; /* An earlier observer destroyed node. */
+        if (tree->notifying_stack[slot] != node) {
+            tree->notifying_depth = slot;
+            return false; /* An observer (direct or nested) destroyed node. */
+        }
         if (snap[i].fn) snap[i].fn(tree, node, kind, snap[i].ctx);
     }
-    bool survived = (tree->notifying_node == node && !node->destroying);
-    if (tree->notifying_node == node) tree->notifying_node = prev_notifying;
+    bool survived = (tree->notifying_stack[slot] == node && !node->destroying);
+    tree->notifying_stack[slot] = NULL;
+    tree->notifying_depth = slot;
     return survived;
 }
 
@@ -264,11 +269,11 @@ static void mark_subtree_destroying(im_tree *tree, im_node *node) {
     if (tree) {
         if (tree->replacing_node == node) tree->replacing_node = NULL;
         if (tree->replacing_new == node) tree->replacing_new = NULL;
-        if (tree->notifying_node == node) tree->notifying_node = NULL;
-        for (uint32_t rq = 0; rq < tree->reposition_queue_count; rq++) {
-            if (tree->reposition_queue[rq] == node) tree->reposition_queue[rq] = NULL;
+        for (uint32_t ns = 0; ns < tree->notifying_depth; ns++) {
+            if (tree->notifying_stack[ns] == node) tree->notifying_stack[ns] = NULL;
         }
     }
+    node->reposition_pending = false;
     node->destroying = true;
     for (uint32_t i = 0; i < node->child_count; i++) {
         mark_subtree_destroying(tree, node->children[i]);
@@ -757,24 +762,29 @@ void im_tree_remove_observer(im_tree *tree, im_tree_observer_fn fn, IM_CONTEXT v
 
 void im_tree_queue_reposition(im_tree *tree, im_node *node) {
     if (!tree || !node || node->destroying) return;
-    for (uint32_t i = 0; i < tree->reposition_queue_count; i++) {
-        if (tree->reposition_queue[i] == node) return;
+    node->reposition_pending = true;
+    tree->has_pending_repositions = true;
+}
+
+static im_node *find_next_reposition_pending(im_node *cur) {
+    if (!cur || cur->destroying) return NULL;
+    if (cur->reposition_pending) return cur;
+    for (uint32_t i = 0; i < cur->child_count; i++) {
+        im_node *found = find_next_reposition_pending(cur->children[i]);
+        if (found) return found;
     }
-    if (tree->reposition_queue_count < IM_TREE_MAX_REPOSITIONS) {
-        tree->reposition_queue[tree->reposition_queue_count++] = node;
-    }
+    return NULL;
 }
 
 void im_tree_flush_repositions(im_tree *tree) {
-    if (!tree || tree->reposition_queue_count == 0u) return;
-    for (uint32_t i = 0; i < tree->reposition_queue_count; i++) {
-        im_node *n = tree->reposition_queue[i];
-        tree->reposition_queue[i] = NULL;
-        if (n && !n->destroying) {
-            (void)notify_tree_observers(tree, n, IM_TREE_OBS_REPOSITION);
-        }
+    if (!tree || !tree->has_pending_repositions) return;
+    tree->has_pending_repositions = false;
+    for (;;) {
+        im_node *n = find_next_reposition_pending(tree->root);
+        if (!n) break;
+        n->reposition_pending = false;
+        (void)notify_tree_observers(tree, n, IM_TREE_OBS_REPOSITION);
     }
-    tree->reposition_queue_count = 0u;
 }
 
 void im_node_set_enabled(im_node *node, bool enabled) {

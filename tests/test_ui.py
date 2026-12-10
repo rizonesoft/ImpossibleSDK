@@ -4799,21 +4799,31 @@ class Drawing(unittest.TestCase):
                 {t for _rel, _ln, t in inv},
                 {"AddDeleteThemeTransition", "ContentThemeTransition", "EntranceThemeTransition", "ReorderThemeTransition"},
             )
-            # Cross-check pinned ThemeTransitions.cpp constants directly so SDK and reference cannot share a wrong curve/duration.
+            # Cross-check exact per-track pinned ThemeTransitions.cpp sections so SDK and reference cannot swap/share a wrong curve.
             tt_src = subprocess.run(
                 ["git", "-C", str(winui_cache), "show", f"{tpl_mod.PIN['commit']}:dxaml/phone/lib/ThemeTransitions.cpp"],
                 capture_output=True, text=True, check=True,
             ).stdout
+            drill_idx = tt_src.index("DrillInNavigationTransitionInfo::CreateStoryboards(")
+            ent_idx = tt_src.index("EntranceNavigationTransitionInfo::CreateStoryboards(")
+            drill_body = tt_src[drill_idx:ent_idx]
+            ent_body = tt_src[ent_idx:ent_idx + 4000]
+            # DrillIn BackNavigatingTo uses scale (0.12, 0.0) and opacity (0.17, 0.17).
+            back_to_idx = drill_body.index("NavigationTrigger_BackNavigatingTo")
+            back_to_body = drill_body[back_to_idx:back_to_idx + 2500]
+            self.assertIn("scaleCurveControlPoint1 = { 0.12f, 0.0f }", back_to_body)
+            self.assertIn("opacityCurveControlPoint1 = { 0.17f, 0.17f }", back_to_body)
+            # EntranceNavigationTransitionInfo uses 140 DIP, (0.1,0.9)/(0.2,1.0) in, (0.7,0.0)/(1.0,0.5) out, 150ms/300ms.
             for needle in (
-                "0.12f, 0.0f",                # DrillOut scale ControlPoint1
-                "0.17f, 0.17f",               # DrillIn/DrillOut opacity ControlPoint1
-                "0.7f, 0.0f",                 # EntranceNavigationTransitionInfo out ControlPoint1
-                "1.0f, .5f",                  # EntranceNavigationTransitionInfo out ControlPoint2
-                "translationOffset = 140",    # EntranceNavigationTransitionInfo translationOffset
-                "outDuration = 150",          # EntranceNavigationTransitionInfo outDuration
-                "inDuration = 300",           # EntranceNavigationTransitionInfo inDuration
+                "translationOffset = 140",
+                "inControlPoint1 = { 0.1f, 0.9f }",
+                "inControlPoint2 = { 0.2f, 1.0f }",
+                "outControlPoint1 = { 0.7f, 0.0f }",
+                "outControlPoint2 = { 1.0f, .5f }",
+                "outDuration = 150",
+                "inDuration = 300",
             ):
-                self.assertIn(needle, tt_src, f"pinned ThemeTransitions.cpp missing {needle!r}")
+                self.assertIn(needle, ent_body, f"EntranceNavigationTransitionInfo missing {needle!r}")
 
     def test_shadows_and_materials_cache_and_fallbacks(self):
         exe = BUILD / "test" / "test-shadow-material.exe"

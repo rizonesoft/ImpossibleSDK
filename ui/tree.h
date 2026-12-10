@@ -287,6 +287,7 @@ typedef struct im_node {
     im_rect layout_rect;
     im_rect absolute_rect;
     bool had_prev_abs_rect;
+    bool reposition_pending;
     im_rect prev_abs_rect;
     bool paint_dirty;
     bool had_prev_rect;
@@ -517,8 +518,8 @@ typedef struct im_tree_observer {
 /* Maximum number of detached/destroyed subtree bounds buffered before overflowing to a full repaint. */
 #define IM_TREE_PENDING_DAMAGE_CAP 32
 
-/* Maximum number of moved nodes queued for post-layout IM_TREE_OBS_REPOSITION notifications. */
-#define IM_TREE_MAX_REPOSITIONS 64
+/* Maximum nested observer dispatch depth tracked for live-node survival across destructive callbacks. */
+#define IM_TREE_MAX_NOTIFY_DEPTH 16
 
 /* Element tree owning the allocator, root pointer, detached-subtree damage queue, and layout diagnostics. */
 typedef struct im_tree {
@@ -536,9 +537,9 @@ typedef struct im_tree {
     uint32_t observer_count;
     im_node *replacing_node;
     im_node *replacing_new;
-    im_node *notifying_node;
-    im_node *reposition_queue[IM_TREE_MAX_REPOSITIONS];
-    uint32_t reposition_queue_count;
+    im_node *notifying_stack[IM_TREE_MAX_NOTIFY_DEPTH];
+    uint32_t notifying_depth;
+    bool has_pending_repositions;
     uint64_t next_node_uid;
 } im_tree;
 

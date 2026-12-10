@@ -887,9 +887,36 @@ int im_main(void) {
         im_tree_add_observer(&t, destructive_obs_cb, &rkill);
         im_node_set_size(rp_top, FX(40), FX(30));
         im_layout_run(&t, rp_host, FX(100), FX(100), IM_ONE);
-        CHECK(rkill.detach_calls == 1 && t.reposition_queue_count == 0u,
-              "Post-layout reposition queue safely survives observer destroying containing StackPanel");
+        CHECK(rkill.detach_calls == 1 && !t.has_pending_repositions,
+              "Post-layout reposition flush safely survives observer destroying containing StackPanel");
         im_tree_remove_observer(&t, destructive_obs_cb, &rkill);
+
+        /* Unbounded reposition count (>64 moved rows) + nested observer destroying outer notified node! */
+        {
+            im_node *big_sp = im_tree_create_node(&t, IM_ELEM_STACK_PANEL, "BigRepStack");
+            im_transition_decl d_rep2 = { IM_ELEM_REPOSITION_THEME_TRANSITION, 0, 0, false, false, false, 0, IM_TRANS_SCOPE_CHILDREN };
+            im_node_add_transition_decl(big_sp, &d_rep2);
+            im_node *row0 = im_tree_create_node(&t, IM_ELEM_BORDER, "Row0");
+            im_node_set_size(row0, FX(40), FX(10));
+            im_tree_append_child(&t, big_sp, row0);
+            im_node *row65 = NULL;
+            for (int r = 1; r <= 66; r++) {
+                im_node *rn = im_tree_create_node(&t, IM_ELEM_BORDER, "RowN");
+                im_node_set_size(rn, FX(40), FX(10));
+                im_tree_append_child(&t, big_sp, rn);
+                if (r == 66) row65 = rn;
+            }
+            im_tree_append_child(&t, list_parent, big_sp);
+            im_layout_run(&t, big_sp, FX(100), FX(1000), IM_ONE);
+            /* Count all 66 moved rows without hitting any 64-entry queue cap! */
+            destructive_obs_ctx cnt_ctx = { &t, NULL, 0, 0 };
+            im_tree_add_observer(&t, destructive_obs_cb, &cnt_ctx);
+            im_node_set_size(row0, FX(40), FX(25));
+            im_layout_run(&t, big_sp, FX(100), FX(1000), IM_ONE);
+            CHECK(cnt_ctx.detach_calls == 66 && row65 != NULL && row65->absolute_rect.top == FX(675),
+                  "Post-layout reposition delivers all 66 moved rows with zero 64-entry cap");
+            im_tree_remove_observer(&t, destructive_obs_cb, &cnt_ctx);
+        }
 
         im_tree_destroy_subtree(&other, foreign);
         im_tree_destroy(&other);
