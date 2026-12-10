@@ -2661,7 +2661,8 @@ public partial class App : Application
                 rtb.Blocks.Add(para);
                 double mw = w > 0 ? w : double.PositiveInfinity;
                 rtb.Measure(new Windows.Foundation.Size(mw, double.PositiveInfinity));
-                rtb.Arrange(new Windows.Foundation.Rect(0, 0, w > 0 ? w : rtb.DesiredSize.Width, rtb.DesiredSize.Height));
+                double arrangeW = w > 0 ? w : Math.Max(rtb.DesiredSize.Width + 64.0, 200.0);
+                rtb.Arrange(new Windows.Foundation.Rect(0, 0, arrangeW, rtb.DesiredSize.Height));
                 rtb.UpdateLayout();
 
                 var xs = new List<double>();
@@ -2709,7 +2710,8 @@ public partial class App : Application
                 rtb.Blocks.Add(para);
                 double mw = w > 0 ? w : double.PositiveInfinity;
                 rtb.Measure(new Windows.Foundation.Size(mw, double.PositiveInfinity));
-                rtb.Arrange(new Windows.Foundation.Rect(0, 0, w > 0 ? w : rtb.DesiredSize.Width, rtb.DesiredSize.Height));
+                double arrangeW = w > 0 ? w : Math.Max(rtb.DesiredSize.Width + 64.0, 200.0);
+                rtb.Arrange(new Windows.Foundation.Rect(0, 0, arrangeW, rtb.DesiredSize.Height));
                 rtb.UpdateLayout();
                 await Task.Delay(25);
 
@@ -2793,7 +2795,8 @@ public partial class App : Application
                 rtb.Blocks.Add(para);
                 double mw = w > 0 ? w : double.PositiveInfinity;
                 rtb.Measure(new Windows.Foundation.Size(mw, double.PositiveInfinity));
-                rtb.Arrange(new Windows.Foundation.Rect(0, 0, w > 0 ? w : rtb.DesiredSize.Width, rtb.DesiredSize.Height));
+                double arrangeW = w > 0 ? w : Math.Max(rtb.DesiredSize.Width + 64.0, 200.0);
+                rtb.Arrange(new Windows.Foundation.Rect(0, 0, arrangeW, rtb.DesiredSize.Height));
                 rtb.UpdateLayout();
                 await Task.Delay(20);
 
