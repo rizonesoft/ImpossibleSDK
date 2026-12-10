@@ -2640,6 +2640,7 @@ public partial class App : Application
 
         string[] rawLines = File.ReadAllLines(paraPath);
         var keyLines = new List<string[]>();
+        var wrapOut = new List<Dictionary<string, object?>>();
         foreach (string raw in rawLines)
         {
             if (string.IsNullOrWhiteSpace(raw)) continue;
@@ -2744,6 +2745,35 @@ public partial class App : Application
                 {
                     ["max_px"] = maxPx,
                     ["hits"] = hits,
+                });
+            }
+            else if (kind == "WRAP")
+            {
+                double w = double.Parse(sp[1]);
+                double sz = double.Parse(sp[2]);
+                int u16 = int.Parse(sp[3]);
+                string text = HexToUtf8(sp[4]);
+                rtb.Blocks.Clear();
+                rtb.FontSize = sz;
+                rtb.TextWrapping = TextWrapping.Wrap;
+                rtb.Width = w;
+                var para = new Microsoft.UI.Xaml.Documents.Paragraph();
+                var run = new Microsoft.UI.Xaml.Documents.Run { Text = text };
+                para.Inlines.Add(run);
+                rtb.Blocks.Add(para);
+                rtb.Measure(new Windows.Foundation.Size(w, double.PositiveInfinity));
+                rtb.Arrange(new Windows.Foundation.Rect(0, 0, w, rtb.DesiredSize.Height));
+                rtb.UpdateLayout();
+                var pF = run.ContentStart.GetPositionAtOffset(u16, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                var pB = run.ContentStart.GetPositionAtOffset(u16, Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
+                var rF = pF != null ? pF.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward) : new Windows.Foundation.Rect();
+                var rB = pB != null ? pB.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Backward) : new Windows.Foundation.Rect();
+                wrapOut.Add(new Dictionary<string, object?>
+                {
+                    ["lx"] = Math.Round(rF.Left, 3),
+                    ["ly"] = Math.Round(rF.Top, 3),
+                    ["tx"] = Math.Round(rB.Left, 3),
+                    ["ty"] = Math.Round(rB.Top, 3),
                 });
             }
             else if (kind == "SEL")
@@ -2877,9 +2907,37 @@ public partial class App : Application
                         ["h"] = Math.Round(curHeight, 3),
                     });
                 }
-                selOut.Add(new Dictionary<string, object?> { ["rects"] = rects, ["selected_text"] = selText, ["painted_blue_px"] = paintedBluePx });
+                int bmpW = rtbBmp.PixelWidth;
+                int bmpH = rtbBmp.PixelHeight;
+                var paintedBands = new List<Dictionary<string, int>>();
+                foreach (var r in rects)
+                {
+                    int y0 = Math.Max(0, (int)Math.Floor(r["y"]));
+                    int y1 = Math.Min(bmpH, (int)Math.Ceiling(r["y"] + r["h"]));
+                    int bPx = 0, bMinX = bmpW, bMaxX = -1;
+                    for (int py = y0; py < y1; py++)
+                    {
+                        for (int px = 0; px < bmpW; px++)
+                        {
+                            int pi = (py * bmpW + px) * 4;
+                            if (pi + 3 < pixBytes.Length && pixBytes[pi] > 80 && pixBytes[pi] > pixBytes[pi + 2] + 30)
+                            {
+                                bPx++;
+                                if (px < bMinX) bMinX = px;
+                                if (px > bMaxX) bMaxX = px;
+                            }
+                        }
+                    }
+                    paintedBands.Add(new Dictionary<string, int>
+                    {
+                        ["px"] = bPx,
+                        ["min_x"] = bPx > 0 ? bMinX : -1,
+                        ["max_x"] = bPx > 0 ? bMaxX : -1,
+                    });
+                }
+                selOut.Add(new Dictionary<string, object?> { ["rects"] = rects, ["selected_text"] = selText, ["painted_blue_px"] = paintedBluePx, ["painted_bands"] = paintedBands });
             }
-            else if (kind == "KEY")
+            else if (kind == "KEY" || kind == "MKEY")
             {
                 keyLines.Add(sp);
             }
@@ -2911,6 +2969,15 @@ public partial class App : Application
                 reb.Height = vh > 0 ? vh : 160;
                 reb.FontSize = sz;
                 reb.Document.SetText(Microsoft.UI.Text.TextSetOptions.None, text);
+                if (sp[0] == "MKEY")
+                {
+                    int nl1 = text.IndexOf('\n');
+                    int nl2 = nl1 >= 0 ? text.IndexOf('\n', nl1 + 1) : -1;
+                    if (nl1 >= 0 && nl2 > nl1)
+                    {
+                        reb.Document.GetRange(nl1 + 1, nl2 + 1).CharacterFormat.Size = 28f;
+                    }
+                }
                 reb.Document.Selection.SetRange(0, 0);
                 bool focused = reb.Focus(FocusState.Programmatic);
                 await Task.Delay(25);
@@ -2951,10 +3018,12 @@ public partial class App : Application
                     int anchorPos = startActive ? enPos : stPos;
                     int activePos = startActive ? stPos : enPos;
                     int maxLen = text.Length;
+                    reb.Document.Selection.GetRect(Microsoft.UI.Text.PointOptions.ClientCoordinates, out var srect, out _);
                     steps.Add(new Dictionary<string, int>
                     {
                         ["anchor"] = Utf16ToUtf8(text, Math.Min(anchorPos, maxLen)),
                         ["active"] = Utf16ToUtf8(text, Math.Min(activePos, maxLen)),
+                        ["y"] = (int)Math.Round(srect.Y),
                     });
                 }
                 keyOut.Add(new Dictionary<string, object?> { ["steps"] = steps });
@@ -2965,6 +3034,7 @@ public partial class App : Application
         {
             ["caret"] = caretOut,
             ["hit"] = hitOut,
+            ["wrap"] = wrapOut,
             ["sel"] = selOut,
             ["key"] = keyOut,
         };

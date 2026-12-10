@@ -585,7 +585,8 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                 char_budget = 0;
             }
 
-            /* Water-fill Tier 1 per-space cap: track max cap_i actually capped so cap_i == q is never skipped. */
+            /* Water-fill Tier 1 per-space cap: settle every space with cap_i <= q and record settled_thresh = q
+               so every remaining active space satisfies cap_i >= q + 1 (exact zero-shortfall, zero-overflow). */
             int64_t rem_budget = space_budget;
             uint32_t uncapped = gaps;
             int64_t settled_thresh = -1;

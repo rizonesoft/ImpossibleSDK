@@ -962,6 +962,24 @@ bool im_caret_blink_step(im_caret_blink *blink, uint32_t now_ms, bool *out_dirty
     return true;
 }
 
+typedef struct caret_frame_mux {
+    im_frame_request_fn inner_request;
+    void *inner_ctx;
+    bool called;
+    uint32_t requested_delay;
+    bool has_caret;
+    uint32_t caret_delay;
+} caret_frame_mux;
+
+static bool caret_frame_mux_request(IM_CONTEXT void *vctx, uint32_t delay_ms) {
+    caret_frame_mux *m = (caret_frame_mux *)vctx;
+    m->called = true;
+    uint32_t chosen = delay_ms;
+    if (m->has_caret && m->caret_delay < chosen) chosen = m->caret_delay;
+    m->requested_delay = chosen;
+    return m->inner_request ? m->inner_request(m->inner_ctx, chosen) : true;
+}
+
 bool im_caret_blink_step_with_frame(im_caret_blink *blink, im_frame_scheduler *sched,
                                     const im_dirty_list *dirty, bool animating,
                                     uint32_t now_ms, bool *out_caret_dirty,
@@ -986,18 +1004,38 @@ bool im_caret_blink_step_with_frame(im_caret_blink *blink, im_frame_scheduler *s
     }
     if (out_caret_dirty) *out_caret_dirty = caret_dirty;
 
-    bool frame_wants_wake = im_frame_needs_tick(sched, dirty, animating);
-    if (frame_wants_wake) {
-        /* Compute earliest deadline across frame scheduler and caret blink so neither delays the other. */
-        uint32_t frame_delay = 0u;
-        bool immediate = (sched->generation != sched->painted_generation) ||
-                         (dirty && dirty->count > 0u) || sched->needs_final_frame;
-        if (!immediate && animating && sched->min_interval_ms > 0u) {
-            uint32_t elapsed = now_ms - sched->last_request_ms;
-            frame_delay = (elapsed >= sched->min_interval_ms) ? 0u : (sched->min_interval_ms - elapsed);
+    if (blink->wake_armed && (uint32_t)(now_ms - blink->wake_deadline_ms) < 0x80000000u) {
+        blink->wake_armed = false;
+    }
+
+    /* Always advance im_frame_step so was_animating, needs_final_frame, and exact delay_ms
+       stay owned by ui/frame.c. Mux request_fn to pick min(frame_delay, caret_delay).
+       Never cancel an external component's direct timer: im_frame_step cancels only when
+       sched itself armed pending_request and caret_wants_wake is false. */
+    caret_frame_mux mux = { request_fn, ctx, false, 0u, caret_wants_wake, caret_delay };
+    im_frame_cancel_fn frame_cancel = caret_wants_wake ? NULL : cancel_fn;
+    bool frame_req = im_frame_step(sched, dirty, animating, now_ms,
+        request_fn ? caret_frame_mux_request : NULL, frame_cancel, &mux);
+
+    if (mux.called) {
+        if (!frame_req) {
+            blink->wake_armed = false;
+            return false;
         }
-        if (caret_wants_wake && caret_delay < frame_delay) {
-            if (request_fn) {
+        if (caret_wants_wake && mux.requested_delay == caret_delay) {
+            blink->wake_armed = true;
+            blink->wake_deadline_ms = now_ms + caret_delay;
+        } else {
+            blink->wake_armed = false;
+        }
+        return true;
+    }
+
+    if (caret_wants_wake) {
+        if (sched->pending_request) {
+            uint32_t elapsed = im_anim_elapsed_ms(sched->last_request_ms, now_ms);
+            uint32_t rem = (elapsed < sched->min_interval_ms) ? (sched->min_interval_ms - elapsed) : 0u;
+            if (caret_delay < rem && request_fn) {
                 if (!request_fn(ctx, caret_delay)) {
                     blink->wake_armed = false;
                     return false;
@@ -1006,14 +1044,6 @@ bool im_caret_blink_step_with_frame(im_caret_blink *blink, im_frame_scheduler *s
                 blink->wake_deadline_ms = now_ms + caret_delay;
             }
             return true;
-        }
-        blink->wake_armed = false;
-        return im_frame_step(sched, dirty, animating, now_ms, request_fn, NULL, ctx);
-    }
-
-    if (caret_wants_wake) {
-        if (blink->wake_armed && (uint32_t)(now_ms - blink->wake_deadline_ms) < 0x80000000u) {
-            blink->wake_armed = false;
         }
         if (request_fn && !blink->wake_armed) {
             if (!request_fn(ctx, caret_delay)) {
@@ -1026,8 +1056,6 @@ bool im_caret_blink_step_with_frame(im_caret_blink *blink, im_frame_scheduler *s
         return true;
     }
 
-    /* Neither frame nor caret needs a wake: never cancel an external component's direct timer;
-       only delegate to im_frame_step, which cancels only when sched itself armed pending_request. */
     blink->wake_armed = false;
-    return im_frame_step(sched, dirty, animating, now_ms, request_fn, cancel_fn, ctx);
+    return frame_req;
 }

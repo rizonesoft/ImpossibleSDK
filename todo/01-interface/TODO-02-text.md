@@ -134,7 +134,9 @@ Where a line may break, where a word ends and what counts as one character.
 
 ## 4. Paragraph layout
 
-> **Started:** 2026-12-10T13:13Z
+> **Started:** 2026-12-10T20:04Z
+
+**Corrected 2026-12-10:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-10T13:13Z; its review chain is kept as `docs/reviews/01-interface/D01-T02-s4-chain1.md`.
 
 Runs of different fonts and sizes become lines with alignment, trimming, tabs and white space rules.
 

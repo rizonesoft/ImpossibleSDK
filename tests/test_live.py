@@ -2509,6 +2509,12 @@ class LiveReference(unittest.TestCase):
         winui_lines.append(f"HIT 0 16 1 {hit_text.encode('utf-8').hex()}")
         sdk_lines.append(f"H 0 {16 * 65536} {65536} {hit_text.encode('utf-8').hex()}")
 
+        # 2b) Soft-wrap boundary Leading vs Trailing affinity (both Forward and Backward at wrap boundary)
+        wrap_text = "alpha beta gamma delta"
+        wrap_off = 11  # start of "gamma" after soft wrap at width 120
+        winui_lines.append(f"WRAP 120 16 {wrap_off} {wrap_text.encode('utf-8').hex()}")
+        sdk_lines.append(f"W {120 * 65536} {16 * 65536} {wrap_off} {wrap_text.encode('utf-8').hex()}")
+
         # 3) Multi-line selection rectangles (wrapped, reversed, multi-paragraph, empty middle line, trailing spaces, next-line-start end)
         sel_cases = [
             (120, "alpha beta gamma delta epsilon", 3, 22),
@@ -2523,17 +2529,18 @@ class LiveReference(unittest.TestCase):
             winui_lines.append(f"SEL {w} 16 {a} {b} {hx}")
             sdk_lines.append(f"S {w * 65536} {16 * 65536} {a} {b} {hx}")
 
-        # 4) Recorded key scripts (character, word, line, paragraph Ctrl+Up/Down, document, page, Shift reversal, collapse)
+        # 4) Recorded key scripts (character, word, line, paragraph Ctrl+Up/Down, document, page, Shift reversal, collapse, mixed-height)
         key_cases = [
-            (0, 160, "alpha beta gamma", "R,R,WR,S+WR,L,E,H,DE,DH"),
-            (0, 160, "hello world", "R,R,R,R,R,S+R,S+R,S+L,S+L,S+L,S+L,R"),
-            (0, 160, "line one\nline two\nline three", "R,R,R,D,D,U,H,E,PD,PU,DH,DE"),
-            (0, 48, "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8", "PGD,PGU,DE,DH"),
+            ("KEY", "K", 0, 16, 160, "alpha beta gamma", "R,R,WR,S+WR,L,E,H,DE,DH"),
+            ("KEY", "K", 0, 16, 160, "hello world", "R,R,R,R,R,S+R,S+R,S+L,S+L,S+L,S+L,R"),
+            ("KEY", "K", 0, 16, 160, "line one\nline two\nline three", "R,R,R,D,D,U,H,E,PD,PU,DH,DE"),
+            ("KEY", "K", 0, 16, 48, "l1\nl2\nl3\nl4\nl5\nl6\nl7\nl8", "PGD,PGU,DE,DH"),
+            ("MKEY", "MK", 0, 12, 160, "small line\nBIG LINE\nsmall end", "R,R,D,D,U,U"),
         ]
-        for w, vh, ktxt, acts in key_cases:
+        for wkind, skind, w, sz, vh, ktxt, acts in key_cases:
             hx = ktxt.encode("utf-8").hex()
-            winui_lines.append(f"KEY {w} 16 {vh} {hx} {acts}")
-            sdk_lines.append(f"K {w * 65536} {16 * 65536} {vh * 65536} {hx} {acts}")
+            winui_lines.append(f"{wkind} {w} {sz} {vh} {hx} {acts}")
+            sdk_lines.append(f"{skind} {w * 65536} {sz * 65536} {vh * 65536} {hx} {acts}")
 
         build_tmp = Path(tempfile.mkdtemp(prefix="caret-live-work-", dir=ref_run.host_temp_root()))
         try:
@@ -2570,6 +2577,7 @@ class LiveReference(unittest.TestCase):
 
             self.assertEqual(len(meta["caret"]), 200)
             self.assertEqual(len(meta["hit"]), 1)
+            self.assertEqual(len(meta["wrap"]), 1)
             self.assertEqual(len(meta["sel"]), len(sel_cases))
             self.assertEqual(len(meta["key"]), len(key_cases))
 
@@ -2588,7 +2596,7 @@ class LiveReference(unittest.TestCase):
                     self.assertAlmostEqual(int(y_s) / 65536.0, float(w_ys[bi]), delta=2.0, msg=f"caret[{idx}][{bi}] y")
                     self.assertAlmostEqual(int(h_s) / 65536.0, float(w_hs[bi]), delta=2.0, msg=f"caret[{idx}][{bi}] h")
 
-            # 2) Compare pixel-by-pixel hit test across the full line: exact SDK x coordinates and exact byte match at every pixel.
+            # 2) Compare pixel-by-pixel hit test across the full line: exact SDK x coordinates, exact sweep length, and exact byte match at every pixel.
             sdk_hit_toks = sdk_out[200].split()[1:]
             sdk_hits = []
             for px_idx, tok in enumerate(sdk_hit_toks):
@@ -2596,45 +2604,67 @@ class LiveReference(unittest.TestCase):
                 self.assertEqual(int(sx_s), px_idx * 65536, f"hit x coordinate mismatch at {px_idx}")
                 sdk_hits.append(int(sb_s))
             win_hits = [int(v) for v in meta["hit"][0]["hits"]]
-            self.assertLessEqual(abs(len(sdk_hits) - len(win_hits)), 1, f"hit sweep length mismatch sdk={len(sdk_hits)} win={len(win_hits)}")
-            n_px = min(len(sdk_hits), len(win_hits))
-            self.assertGreater(n_px, 100)
-            for px in range(n_px):
+            self.assertEqual(len(sdk_hits), len(win_hits), f"hit sweep length mismatch sdk={len(sdk_hits)} win={len(win_hits)}")
+            self.assertGreater(len(sdk_hits), 100)
+            for px in range(len(sdk_hits)):
                 self.assertEqual(sdk_hits[px], win_hits[px], f"pixel hit test mismatch at px={px}")
 
-            # 3) Compare multi-line selection rectangles and verify WinUI actually painted blue selection pixels + SelectedText.
+            # 2b) Compare Leading (Forward) and Trailing (Backward) affinity at the soft-wrap boundary.
+            w_parts = sdk_out[201].split()
+            lx_s, ly_s, ll_s = w_parts[1].split(":")
+            tx_s, ty_s, tl_s = w_parts[2].split(":")
+            wm = meta["wrap"][0]
+            self.assertEqual(int(ll_s), 1, "soft-wrap Leading must land on line 1")
+            self.assertEqual(int(tl_s), 0, "soft-wrap Trailing must land on line 0")
+            self.assertAlmostEqual(int(lx_s) / 65536.0, float(wm["lx"]), delta=1.0, msg="wrap leading x")
+            self.assertAlmostEqual(int(ly_s) / 65536.0, float(wm["ly"]), delta=2.0, msg="wrap leading y")
+            self.assertAlmostEqual(int(tx_s) / 65536.0, float(wm["tx"]), delta=1.0, msg="wrap trailing x")
+            self.assertAlmostEqual(int(ty_s) / 65536.0, float(wm["ty"]), delta=2.0, msg="wrap trailing y")
+
+            # 3) Compare multi-line selection rectangles AND real RenderTargetBitmap painted blue pixel extent per line + SelectedText.
             for si, (_, stxt, sa, sb) in enumerate(sel_cases):
                 lo_i, hi_i = min(sa, sb), max(sa, sb)
                 exp_sel = stxt[lo_i:hi_i].replace("\n", "\r")
                 got_sel = str(meta["sel"][si]["selected_text"]).replace("\r\n", "\r").replace("\n", "\r")
                 self.assertEqual(got_sel, exp_sel, f"sel[{si}] WinUI SelectedText mismatch")
                 self.assertGreater(int(meta["sel"][si]["painted_blue_px"]), 0, f"sel[{si}] WinUI painted 0 selection pixels")
-                sdk_parts = sdk_out[201 + si].split()
+                sdk_parts = sdk_out[202 + si].split()
                 sdk_cnt = int(sdk_parts[1])
                 w_rects = meta["sel"][si]["rects"]
+                w_bands = meta["sel"][si]["painted_bands"]
                 self.assertEqual(sdk_cnt, len(w_rects), f"sel[{si}] rect count mismatch")
+                self.assertEqual(sdk_cnt, len(w_bands), f"sel[{si}] painted band count mismatch")
                 for ri in range(sdk_cnt):
                     _, sx_s, sy_s, sw_s, sh_s = sdk_parts[2 + ri].split(":")
-                    self.assertAlmostEqual(int(sx_s) / 65536.0, float(w_rects[ri]["x"]), delta=1.5, msg=f"sel[{si}][{ri}] x")
+                    sx_f, sw_f = int(sx_s) / 65536.0, int(sw_s) / 65536.0
+                    self.assertAlmostEqual(sx_f, float(w_rects[ri]["x"]), delta=1.5, msg=f"sel[{si}][{ri}] x")
                     self.assertAlmostEqual(int(sy_s) / 65536.0, float(w_rects[ri]["y"]), delta=2.5, msg=f"sel[{si}][{ri}] y")
-                    self.assertAlmostEqual(int(sw_s) / 65536.0, float(w_rects[ri]["w"]), delta=1.5, msg=f"sel[{si}][{ri}] w")
+                    self.assertAlmostEqual(sw_f, float(w_rects[ri]["w"]), delta=1.5, msg=f"sel[{si}][{ri}] w")
                     self.assertAlmostEqual(int(sh_s) / 65536.0, float(w_rects[ri]["h"]), delta=2.0, msg=f"sel[{si}][{ri}] h")
+                    # Verify real painted blue pixels cover this line's horizontal extent (including trailing spaces & empty middle line).
+                    self.assertGreater(int(w_bands[ri]["px"]), 0, f"sel[{si}][{ri}] WinUI painted 0 blue pixels on line")
+                    self.assertAlmostEqual(float(w_bands[ri]["min_x"]), sx_f, delta=2.5, msg=f"sel[{si}][{ri}] painted min_x")
+                    self.assertAlmostEqual(float(w_bands[ri]["max_x"] + 1), sx_f + sw_f, delta=3.5, msg=f"sel[{si}][{ri}] painted max_x")
 
-            # 4) Compare recorded key scripts (anchor, active endpoint, and SDK visual line index after every step).
-            exp_lines = {
-                2: [0, 0, 0, 1, 2, 1, 1, 1, 2, 1, 0, 2],
-                3: [2, 0, 7, 0],
-            }
+            # 4) Compare recorded key scripts (anchor, active endpoint, and visual-line movement direction vs real WinUI Y).
             for ki in range(len(key_cases)):
-                sdk_steps = sdk_out[201 + len(sel_cases) + ki].split()[1:]
+                sdk_steps = sdk_out[202 + len(sel_cases) + ki].split()[1:]
                 win_steps = meta["key"][ki]["steps"]
                 self.assertEqual(len(sdk_steps), len(win_steps), f"key[{ki}] step count mismatch")
+                prev_li = None
+                prev_wy = None
                 for sti in range(len(sdk_steps)):
                     sa_s, sb_s, li_s = sdk_steps[sti].split(":")
+                    li = int(li_s)
+                    wy = int(win_steps[sti]["y"])
                     self.assertEqual(int(sa_s), int(win_steps[sti]["anchor"]), f"key[{ki}][{sti}] anchor")
                     self.assertEqual(int(sb_s), int(win_steps[sti]["active"]), f"key[{ki}][{sti}] active")
-                    if ki in exp_lines:
-                        self.assertEqual(int(li_s), exp_lines[ki][sti], f"key[{ki}][{sti}] visual line")
+                    if prev_li is not None:
+                        sdk_dir = (1 if li > prev_li else (-1 if li < prev_li else 0))
+                        win_dir = (1 if wy > prev_wy + 2 else (-1 if wy < prev_wy - 2 else 0))
+                        self.assertEqual(sdk_dir, win_dir, f"key[{ki}][{sti}] visual line direction mismatch sdk={prev_li}->{li} win_y={prev_wy}->{wy}")
+                    prev_li = li
+                    prev_wy = wy
         finally:
             shutil.rmtree(build_tmp, ignore_errors=True)
 

@@ -616,24 +616,36 @@ static bool test_blink_state_machine(im_allocator alloc, const im_font *selawk) 
     im_frame_on_painted(&sched, gen, 2060u);
     im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2060u, &dirty, rec_request, rec_cancel, &rc);
     if (rc.cancel_count != 0) return fail("spurious cancel after completed paint");
-    /* Case B: caret arms wake, an external component posts a direct repaint WITHOUT touching sched,
-       then caret loses focus -> MUST NOT cancel the external component's timer (cancel_count == 0)! */
+    /* Case B: caret arms wake, an external component issues a direct request_fn(25) WITHOUT touching sched,
+       then caret loses focus -> MUST NOT cancel the external component's timer (cancel_count == 0, last_delay == 25)! */
     im_caret_blink_set_focus(&bl, &host, true, 2100u);
     im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2100u, &dirty, rec_request, rec_cancel, &rc);
-    /* External direct repaint replaces window timer directly without touching sched. */
+    if (!rec_request(&rc, 25u)) return fail("external direct request");
+    int ext_reqs = rc.req_count;
     im_caret_blink_set_focus(&bl, &host, false, 2120u);
     im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2120u, &dirty, rec_request, rec_cancel, &rc);
-    if (rc.cancel_count != 0) return fail("focus loss cancelled external direct repaint");
+    if (rc.cancel_count != 0 || rc.req_count != ext_reqs || rc.last_delay != 25u) {
+        return fail("focus loss cancelled external direct repaint");
+    }
 
-    /* Case C: earliest deadline wins: animation due in 16 ms vs caret blink due in 1 ms -> MUST request 1 ms! */
+    /* Case C: animation starts after idle interval while caret is 1 ms from blinking -> 1 ms wins over 16 ms,
+       AND was_animating is recorded so when the animation settles on the next step, final repaint (delay 0) is guaranteed! */
     im_caret_blink_set_focus(&bl, &host, true, 2200u);
     bl.last_toggle_ms = 1951u; /* 249 ms elapsed out of 250 ms -> 1 ms remaining */
     bl.last_activity_ms = 1951u;
-    sched.last_request_ms = 2200u; /* animation next frame due in 16 ms */
+    sched.last_request_ms = 2000u; /* idle interval >= 16 ms: im_frame_step will request full 16 ms */
+    sched.pending_request = false;
     if (!im_caret_blink_step_with_frame(&bl, &sched, &dlist, true, 2200u, &dirty, rec_request, rec_cancel, &rc)) {
         return fail("earliest deadline step failed");
     }
     if (rc.last_delay != 1u) return fail("animation delayed earlier 1ms caret blink");
+    /* Now animation settles before next frame and caret loses focus -> final settled repaint MUST be requested (delay 0)! */
+    im_caret_blink_set_focus(&bl, &host, false, 2201u);
+    sched.pending_request = false;
+    if (!im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2201u, &dirty, rec_request, rec_cancel, &rc)) {
+        return fail("settled animation after caret-won step lost final repaint");
+    }
+    if (rc.last_delay != 0u) return fail("settled animation final repaint not immediate");
     return true;
 }
 
@@ -690,7 +702,8 @@ static int run_probe(const wchar_t *spec_path, const im_font *f0, const im_font 
                 im_fixed fsz = (im_fixed)parse_i64(toks[2]);
                 const char *hex = str_eq(toks[0], "C") ? toks[3]
                     : (str_eq(toks[0], "H") ? toks[4]
-                    : (str_eq(toks[0], "S") ? toks[5] : toks[4]));
+                    : (str_eq(toks[0], "W") ? toks[4]
+                    : (str_eq(toks[0], "S") ? toks[5] : toks[4])));
                 if (str_eq(toks[0], "H") && parse_i64(toks[3]) <= 0) {
                     put_s("ERR\n");
                     raw_free(line);
@@ -707,9 +720,24 @@ static int run_probe(const wchar_t *spec_path, const im_font *f0, const im_font 
                 im_para_style st = { 0 };
                 st.max_width = mw;
                 st.wrap = (mw > 0) ? IM_PARA_WRAP : IM_PARA_NO_WRAP;
-                im_para_run run = { 0, (uint32_t)tlen, f0, fsz, 0xFFFFFFFFu, 0, 0, true };
+                im_para_run runs[3];
+                uint32_t run_count = 1u;
+                runs[0] = (im_para_run){ 0, (uint32_t)tlen, f0, fsz, 0xFFFFFFFFu, 0, 0, true };
+                if (str_eq(toks[0], "MK")) {
+                    /* Three-line mixed-height paragraph: line 0 at fsz, line 1 at 28 px, line 2 at fsz. */
+                    size_t nl1 = 0, nl2 = 0;
+                    while (nl1 < tlen && txt[nl1] != '\n') ++nl1;
+                    nl2 = (nl1 < tlen) ? (nl1 + 1u) : tlen;
+                    while (nl2 < tlen && txt[nl2] != '\n') ++nl2;
+                    if (nl1 < tlen && nl2 < tlen) {
+                        runs[0] = (im_para_run){ 0, (uint32_t)(nl1 + 1u), f0, fsz, 0xFFFFFFFFu, 0, 0, true };
+                        runs[1] = (im_para_run){ (uint32_t)(nl1 + 1u), (uint32_t)(nl2 + 1u), f0, 28 * IM_ONE, 0xFFFFFFFFu, 0, 0, true };
+                        runs[2] = (im_para_run){ (uint32_t)(nl2 + 1u), (uint32_t)tlen, f0, fsz, 0xFFFFFFFFu, 0, 0, true };
+                        run_count = 3u;
+                    }
+                }
                 im_paragraph para;
-                if (!im_paragraph_build(&para, alloc, txt, tlen, &run, 1, &st)) {
+                if (!im_paragraph_build(&para, alloc, txt, tlen, runs, run_count, &st)) {
                     put_s("ERR\n");
                 } else if (str_eq(toks[0], "C")) {
                     put_s("CARET");
@@ -730,7 +758,8 @@ static int run_probe(const wchar_t *spec_path, const im_font *f0, const im_font 
                     put_s("\n");
                 } else if (str_eq(toks[0], "H") && nt >= 5) {
                     int64_t step_px = parse_i64(toks[3]);
-                    int64_t max_x = para.lines[0].x + para.lines[0].full_width + 4 * IM_ONE;
+                    int64_t end_x = para.lines[0].x + para.lines[0].full_width;
+                    int64_t max_x = ((end_x + IM_ONE - 1) / IM_ONE) * IM_ONE + 4 * IM_ONE;
                     int64_t mid_y = para.lines[0].y + (int64_t)para.lines[0].height / 2;
                     put_s("HIT");
                     for (int64_t x = 0; x <= max_x; x += step_px) {
@@ -738,6 +767,16 @@ static int run_probe(const wchar_t *spec_path, const im_font *f0, const im_font 
                         im_caret_hit_test(&para, x, mid_y, &h);
                         put_s(" "); put_i64(x); put_s(":"); put_i64(h.pos.byte_offset);
                     }
+                    put_s("\n");
+                } else if (str_eq(toks[0], "W") && nt >= 5) {
+                    uint32_t boff = (uint32_t)parse_i64(toks[3]);
+                    im_caret_rect cl, ct;
+                    im_caret_rect_for_pos(&para, (im_caret_pos){ boff, IM_CARET_LEADING }, IM_ONE, &cl);
+                    im_caret_rect_for_pos(&para, (im_caret_pos){ boff, IM_CARET_TRAILING }, IM_ONE, &ct);
+                    put_s("WRAP ");
+                    put_i64(cl.x); put_s(":"); put_i64(cl.y); put_s(":"); put_i64(cl.line_index);
+                    put_s(" ");
+                    put_i64(ct.x); put_s(":"); put_i64(ct.y); put_s(":"); put_i64(ct.line_index);
                     put_s("\n");
                 } else if (str_eq(toks[0], "S") && nt >= 6) {
                     uint32_t ab = (uint32_t)parse_i64(toks[3]);
@@ -753,7 +792,7 @@ static int run_probe(const wchar_t *spec_path, const im_font *f0, const im_font 
                         put_s(":"); put_i64(rects[i].width); put_s(":"); put_i64(rects[i].height);
                     }
                     put_s("\n");
-                } else if (str_eq(toks[0], "K") && nt >= 6) {
+                } else if ((str_eq(toks[0], "K") || str_eq(toks[0], "MK")) && nt >= 6) {
                     int64_t vh = parse_i64(toks[3]);
                     const char *acts = toks[5];
                     im_caret_nav nav;

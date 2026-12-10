@@ -291,4 +291,30 @@ HIGHEST: P2
 RECURRING: 2
 RECONCILIATION: gaps
 
-- Implemented (redesign): Replaced the remainder-dependent per-space water-fill check (`share > cap_i` with scalar `prev_capped_max`, which reopened twice because equal caps straddling the remainder boundary could be excluded without being removed from `uncapped`) with the pure threshold invariant `cap_i <= q` (`settled_thresh` in `ui/paragraph.c`): because `cap_i <= q` depends solely on `cap_i`, every space settled in a pass matches the exact set excluded by `cap_i <= settled_thresh` on the next pass and in the apply pass, and every remaining active space satisfies `cap_i >= q + 1`, guaranteeing zero cap overflow and zero shortfall for any multiset of capacities. Added a class-level regression in `tests/fixtures/test_paragraph.c` sweeping repeated equal caps `[16, 8, 16, 36]` across deficits straddling `q == med_cap` for all remainders `0..3`. For `ALIGN`, initialized `rawX0` and `rawW0` to `null` in `reference/App.xaml.cs` (no silent fallback to rounded `lines[0].Width`) and asserted `assertIsNotNone` in `tests/test_live.py`. Verified `ParagraphLayoutTest` and `CaretTest` 3/3 OK locally.
+- Implemented: Redesign in 0c1b7f6. Replaced the remainder-dependent per-space water-fill check (`share > cap_i` with scalar `prev_capped_max`, which reopened twice because equal caps straddling the remainder boundary could be excluded without being removed from `uncapped`) with the pure threshold invariant `cap_i <= q` (`settled_thresh` in `ui/paragraph.c`): because `cap_i <= q` depends solely on `cap_i`, every space settled in a pass matches the exact set excluded by `cap_i <= settled_thresh` on the next pass and in the apply pass, and every remaining active space satisfies `cap_i >= q + 1`, guaranteeing zero cap overflow and zero shortfall for any multiset of capacities. Added a class-level regression in `tests/fixtures/test_paragraph.c` sweeping repeated equal caps `[16, 8, 16, 36]` across deficits straddling `q == med_cap` for all remainders `0..3`. For `ALIGN`, initialized `rawX0` and `rawW0` to `null` in `reference/App.xaml.cs` (no silent fallback to rounded `lines[0].Width`) and asserted `assertIsNotNone` in `tests/test_live.py`. Verified `ParagraphLayoutTest` and `CaretTest` 3/3 OK locally and CI `Build 48620293394` `live` job `149416566772` 17/17 OK on `0c1b7f6`.
+
+## Reconciliation review: astra (`gpt-6.2-astra` via `codex`)
+
+- Writer: agy
+- Run: 2026-12-10T18:59:43Z
+- Candidate: 0c1b7f6640d9e2ed1e9a54811dfcd57f782bb2a9
+- Effort: low
+- Lenses: adversarial, integration, plan-delivery, record
+- Lines: 13
+- Digest: dfce2d4178c075c6
+
+Both findings from `62f0022` are closed on `0c1b7f6`. Tracing the previous counterexample, caps `[10, 2, 10, 30]` with a deficit of `41` now receive `[10, 2, 10, 19]`. The regression checks both the exact visible right edge and each space’s cap across all four remainders. `ALIGN` now leaves unavailable raw measurements null, and the live test rejects either null before comparing geometry.
+
+**P3, record.** The comment above the water-fill loop still describes the removed algorithm. The implementation settles every `cap_i <= q` and records `q`, which can exceed the largest cap settled in that pass. Update the comment to describe that invariant. [ui/paragraph.c:588](/home/derickpayne/impossible/SDK/ui/paragraph.c:588)
+
+The supplied evidence reports three targeted tests, the 17-test live job, and one Ubuntu shard green. The other three build shards and the local full proof were pending in that evidence.
+
+LENS adversarial: clean
+LENS integration: clean
+LENS plan-delivery: clean
+LENS record: findings
+HIGHEST: P3
+RECURRING: 0
+RECONCILIATION: gaps
+
+- Filed: D01 T01 §21 (P3 comment wording at ui/paragraph.c:588)
