@@ -2454,23 +2454,33 @@ public partial class App : Application
                 if (kind == "MIXED")
                 {
                     double w = double.Parse(sp[1]);
-                    double sz1 = double.Parse(sp[2]);
-                    string t1 = HexToUtf8(sp[3]);
-                    double sz2 = double.Parse(sp[4]);
-                    string t2 = HexToUtf8(sp[5]);
+                    string f1 = sp[2] == "1" ? "Consolas" : "Segoe UI";
+                    double sz1 = double.Parse(sp[3]);
+                    string t1 = HexToUtf8(sp[4]);
+                    string f2 = sp[5] == "1" ? "Consolas" : "Segoe UI";
+                    double sz2 = double.Parse(sp[6]);
+                    string t2 = HexToUtf8(sp[7]);
                     tb.Width = w > 0 ? w : double.NaN;
                     tb.TextWrapping = w > 0 ? TextWrapping.Wrap : TextWrapping.NoWrap;
-                    tb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = t1, FontSize = sz1, FontFamily = new FontFamily("Segoe UI") });
-                    tb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = t2, FontSize = sz2, FontFamily = new FontFamily("Segoe UI") });
+                    var r1 = new Microsoft.UI.Xaml.Documents.Run { Text = t1, FontSize = sz1, FontFamily = new FontFamily(f1) };
+                    var r2 = new Microsoft.UI.Xaml.Documents.Run { Text = t2, FontSize = sz2, FontFamily = new FontFamily(f2) };
+                    tb.Inlines.Add(r1);
+                    tb.Inlines.Add(r2);
                     tb.Measure(new Windows.Foundation.Size(w > 0 ? w : double.PositiveInfinity, double.PositiveInfinity));
                     tb.Arrange(new Windows.Foundation.Rect(0, 0, w > 0 ? w : tb.DesiredSize.Width, tb.DesiredSize.Height));
                     tb.UpdateLayout();
                     var lines = Dump.ExtractTextLines(tb, 1.0);
+                    Windows.Foundation.Rect rect1 = r1.ContentStart.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                    Windows.Foundation.Rect rect2 = r2.ContentStart.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
                     mixed.Add(new Dictionary<string, object?>
                     {
                         ["line_count"] = lines.Count,
                         ["height"] = lines.Count > 0 ? lines[0].Height : 0.0,
                         ["width"] = lines.Count > 0 ? lines[0].Width : 0.0,
+                        ["r1_top"] = Math.Round(rect1.Top, 3),
+                        ["r2_top"] = Math.Round(rect2.Top, 3),
+                        ["r1_bot"] = Math.Round(rect1.Top + rect1.Height, 3),
+                        ["r2_bot"] = Math.Round(rect2.Top + rect2.Height, 3),
                     });
                 }
                 else if (kind == "ALIGN")
@@ -2488,11 +2498,22 @@ public partial class App : Application
                     tb.Arrange(new Windows.Foundation.Rect(0, 0, w, tb.DesiredSize.Height));
                     tb.UpdateLayout();
                     var lines = Dump.ExtractTextLines(tb, 1.0);
+                    var charXs = new List<double>();
+                    if (lines.Count > 0 && tb.Inlines.Count == 1 && tb.Inlines[0] is Microsoft.UI.Xaml.Documents.Run arun)
+                    {
+                        int end0 = lines[0].Utf16End;
+                        for (int ci = lines[0].Utf16Start; ci < end0; ci++)
+                        {
+                            var cp = arun.ContentStart.GetPositionAtOffset(ci, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                            if (cp != null) charXs.Add(Math.Round(cp.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward).Left, 3));
+                        }
+                    }
                     align.Add(new Dictionary<string, object?>
                     {
                         ["line_count"] = lines.Count,
                         ["x0"] = lines.Count > 0 ? lines[0].X : 0.0,
                         ["w0"] = lines.Count > 0 ? lines[0].Width : 0.0,
+                        ["char_xs"] = charXs,
                     });
                 }
                 else if (kind == "TRIM")
@@ -2512,10 +2533,25 @@ public partial class App : Application
                     tb.Arrange(new Windows.Foundation.Rect(0, 0, w, tb.DesiredSize.Height));
                     tb.UpdateLayout();
                     var lines = Dump.ExtractTextLines(tb, 1.0);
+                    int visChars = 0;
+                    if (lines.Count > 0 && tb.Inlines.Count == 1 && tb.Inlines[0] is Microsoft.UI.Xaml.Documents.Run trun)
+                    {
+                        var lastL = lines[lines.Count - 1];
+                        for (int ci = lastL.Utf16Start; ci < lastL.Utf16End; ci++)
+                        {
+                            var cp = trun.ContentStart.GetPositionAtOffset(ci, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                            if (cp != null)
+                            {
+                                var cr = cp.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                                if (cr.Right <= w + 0.5) visChars++;
+                            }
+                        }
+                    }
                     trim.Add(new Dictionary<string, object?>
                     {
                         ["trimmed"] = tb.IsTextTrimmed,
                         ["line_count"] = lines.Count,
+                        ["vis_chars"] = visChars,
                     });
                 }
             }

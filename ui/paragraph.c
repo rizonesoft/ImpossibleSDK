@@ -55,6 +55,7 @@ static bool is_utf8_boundary(const char *text, uint32_t len, uint32_t byte_off) 
 static bool validate_runs(const char *utf8, uint32_t utf8_len,
                           const im_para_run *runs, uint32_t run_count) {
     if (!runs || run_count == 0) return false;
+    uint32_t scan_off = 0;
     for (uint32_t i = 0; i < run_count; ++i) {
         if (!runs[i].font || !runs[i].font->data || runs[i].font_size <= 0) return false;
         if (runs[i].byte_start > runs[i].byte_end || runs[i].byte_end > utf8_len) return false;
@@ -63,7 +64,15 @@ static bool validate_runs(const char *utf8, uint32_t utf8_len,
         } else {
             if (runs[i].byte_start != runs[i - 1u].byte_end) return false;
         }
-        if (utf8_len > 0 && !is_utf8_boundary(utf8, utf8_len, runs[i].byte_start)) return false;
+        if (utf8_len > 0) {
+            while (scan_off < runs[i].byte_start) {
+                uint32_t cp = 0;
+                size_t n = im_utf8_decode(utf8 + scan_off, (size_t)(utf8_len - scan_off), &cp);
+                if (n == 0) return false;
+                scan_off += (uint32_t)n;
+            }
+            if (scan_off != runs[i].byte_start) return false;
+        }
     }
     if (runs[run_count - 1u].byte_end != utf8_len) return false;
     return true;
@@ -236,7 +245,7 @@ static void run_line_metrics(const im_para_run *r, im_fixed *out_asc, im_fixed *
     im_font_metrics fm = im_font_get_metrics(r->font);
     im_fixed asc = im_font_scale_units(r->font, fm.ascent, r->font_size);
     im_fixed below = im_font_scale_units(r->font, -(int32_t)fm.descent + (int32_t)fm.line_gap, r->font_size);
-    if (asc + below <= 0) {
+    if ((int64_t)asc + (int64_t)below <= 0) {
         asc = r->font_size;
         below = 0;
     }
@@ -434,6 +443,7 @@ static bool emit_line(line_vec *lvec, glyph_vec *gvec,
         g.advance = adv;
         g.nominal_adv = (items[i].cp == 0x0009u) ? adv : items[i].nominal_adv;
         g.is_ellipsis = false;
+        g.is_space = (items[i].cp == 0x0020u);
         if (!glyph_vec_push(gvec, g)) return false;
         pen += (int64_t)adv;
     }
@@ -454,6 +464,7 @@ static bool emit_line(line_vec *lvec, glyph_vec *gvec,
             g.advance = eadvs[e];
             g.nominal_adv = eadvs[e];
             g.is_ellipsis = true;
+            g.is_space = false;
             if (!glyph_vec_push(gvec, g)) return false;
             pen += (int64_t)eadvs[e];
         }
@@ -479,7 +490,8 @@ static bool emit_line(line_vec *lvec, glyph_vec *gvec,
     return line_vec_push(lvec, ln);
 }
 
-/* Compute trimmed cut index in [start, end] so visible prefix + ellipsis <= max_w. */
+/* Compute trimmed cut index in [start, end] in O(N) using the actual marker origin pen,
+   guaranteeing emitted prefix + ellipsis right edge <= max_w. */
 static uint32_t compute_trim_cut(const span_item *items, uint32_t start, uint32_t end,
                                  const uint8_t *lbreaks, const uint8_t *gbreaks,
                                  const im_para_run *runs, const im_para_style *style,
@@ -487,32 +499,45 @@ static uint32_t compute_trim_cut(const span_item *items, uint32_t start, uint32_
     uint32_t ell_run = (end > start) ? items[start].run_idx : 0;
     uint16_t egids[3];
     im_fixed eadvs[3];
-    im_fixed ell_w = 0;
-    ellipsis_glyphs(&runs[ell_run], egids, eadvs, &ell_w);
-
+    im_fixed ew = 0;
     uint32_t best_cut = start;
-    for (uint32_t cand = start + 1u; cand <= end; ++cand) {
-        bool valid = false;
-        if (style->trim == IM_PARA_TRIM_CHAR_ELLIPSIS) {
-            valid = (cand == end) || (gbreaks[cand] != IM_BREAK_NONE);
-        } else {
-            /* IM_PARA_TRIM_WORD_ELLIPSIS: allow break at word/line-break boundary. */
-            valid = (cand == end) || (lbreaks[cand] != IM_BREAK_NONE);
+
+    int64_t pen = 0;
+    int64_t last_nonspace_pen = 0;
+    uint32_t last_nonspace_idx = start;
+
+    for (uint32_t i = start; i < end; ++i) {
+        int64_t adv = 0;
+        if (items[i].cp == 0x0009u) {
+            int64_t ns = next_tab_stop(pen, style, def_tab);
+            adv = ns - pen;
+        } else if (items[i].cp != 0x00ADu) {
+            adv = items[i].nominal_adv;
         }
+        int64_t kern_prev = (i > start && items[i].cp != 0x0009u && items[i - 1u].cp != 0x0009u)
+            ? (int64_t)pair_kern(&items[i - 1u], &items[i], runs) : 0;
+        pen += kern_prev + adv;
+
+        uint32_t cand = i + 1u;
+        if (!is_trailing_space_cp(items[i].cp)) {
+            last_nonspace_pen = pen;
+            last_nonspace_idx = cand;
+        }
+
+        bool valid = (style->trim == IM_PARA_TRIM_CHAR_ELLIPSIS)
+            ? ((cand == end) || (gbreaks[cand] != IM_BREAK_NONE))
+            : ((cand == end) || (lbreaks[cand] != IM_BREAK_NONE));
         if (!valid) continue;
-        uint32_t vis_c = cand;
-        if (style->trim == IM_PARA_TRIM_WORD_ELLIPSIS) {
-            while (vis_c > start && is_trailing_space_cp(items[vis_c - 1u].cp)) --vis_c;
-        }
-        uint32_t ridx = (vis_c > start) ? items[vis_c - 1u].run_idx : items[start].run_idx;
-        im_fixed ew = 0;
+
+        uint32_t cut_idx = (style->trim == IM_PARA_TRIM_WORD_ELLIPSIS) ? last_nonspace_idx : cand;
+        int64_t cut_pen = (style->trim == IM_PARA_TRIM_WORD_ELLIPSIS) ? last_nonspace_pen : pen;
+        uint32_t ridx = (cut_idx > start) ? items[cut_idx - 1u].run_idx : items[start].run_idx;
         ellipsis_glyphs(&runs[ridx], egids, eadvs, &ew);
-        int64_t vw = 0, fw = 0;
-        measure_range(items, start, vis_c, runs, style, def_tab, &vw, &fw);
-        if (vw + (int64_t)ew <= max_w) {
-            best_cut = vis_c;
+
+        if (cut_pen + (int64_t)ew <= max_w) {
+            best_cut = cut_idx;
             ell_run = ridx;
-        } else if (vis_c > start) {
+        } else if (cut_idx > start) {
             break;
         }
     }
@@ -521,30 +546,20 @@ static uint32_t compute_trim_cut(const span_item *items, uint32_t start, uint32_
 }
 
 /* Apply alignment (Left/Center/Right/Justify) to a single line and its glyphs. */
-static void align_line(im_para_line *ln, im_para_glyph *glyphs, const char *text,
+static void align_line(im_para_line *ln, im_para_glyph *glyphs,
                        const im_para_style *style, int64_t align_w) {
     if (style->align == IM_PARA_ALIGN_JUSTIFY &&
         !ln->hard_break_after && !ln->trimmed &&
         style->max_width > 0 && ln->width < align_w && ln->glyph_count > 1u) {
-        /* Find visible end (excluding trailing ASCII spaces) and count eligible interior spaces. */
+        /* Find visible end (excluding trailing spaces) and count eligible interior spaces. */
         uint32_t vis_end = ln->glyph_count;
-        while (vis_end > 0) {
-            const im_para_glyph *g = &glyphs[ln->glyph_start + vis_end - 1u];
-            if (g->byte_len == 1u && text[g->byte_offset] == ' ') --vis_end;
-            else break;
-        }
+        while (vis_end > 0 && glyphs[ln->glyph_start + vis_end - 1u].is_space) --vis_end;
         uint32_t first_vis = 0;
-        while (first_vis < vis_end) {
-            const im_para_glyph *g = &glyphs[ln->glyph_start + first_vis];
-            if (g->byte_len == 1u && text[g->byte_offset] == ' ') ++first_vis;
-            else break;
-        }
+        while (first_vis < vis_end && glyphs[ln->glyph_start + first_vis].is_space) ++first_vis;
         uint32_t gaps = 0;
         for (uint32_t i = first_vis; i < vis_end; ++i) {
             const im_para_glyph *g = &glyphs[ln->glyph_start + i];
-            if (!g->is_ellipsis && g->byte_len == 1u && text[g->byte_offset] == ' ') {
-                ++gaps;
-            }
+            if (!g->is_ellipsis && g->is_space) ++gaps;
         }
         if (gaps > 0) {
             int64_t extra = align_w - ln->width;
@@ -555,8 +570,7 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs, const char *text
             for (uint32_t i = 0; i < ln->glyph_count; ++i) {
                 im_para_glyph *g = &glyphs[ln->glyph_start + i];
                 g->x += shift;
-                if (i >= first_vis && i < vis_end && !g->is_ellipsis &&
-                    g->byte_len == 1u && text[g->byte_offset] == ' ') {
+                if (i >= first_vis && i < vis_end && !g->is_ellipsis && g->is_space) {
                     int64_t add = q + ((int64_t)gap_idx < rem ? 1 : 0);
                     g->advance = clamp_fx((int64_t)g->advance + add);
                     shift += add;
@@ -1074,13 +1088,16 @@ static bool build_full_internal(im_allocator alloc, const char *text, uint32_t t
     for (uint32_t bi = 0; bi < bvec->count; ++bi) {
         im_para_block *blk = &bvec->data[bi];
         blk->decor_start = dvec->count;
+        int64_t blk_aligned_max_w = 0;
         for (uint32_t li = blk->line_start; li < blk->line_start + blk->line_count; ++li) {
             im_para_line *ln = &lvec->data[li];
-            align_line(ln, gvec->data, text, style, align_w);
+            align_line(ln, gvec->data, style, align_w);
+            if (ln->width > blk_aligned_max_w) blk_aligned_max_w = ln->width;
             ln->decor_start = dvec->count;
             if (!emit_line_decors(dvec, ln, li, gvec->data, runs)) return false;
             ln->decor_count = dvec->count - ln->decor_start;
         }
+        blk->max_line_width = blk_aligned_max_w;
         blk->decor_count = dvec->count - blk->decor_start;
     }
 
@@ -1302,10 +1319,17 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
         return false;
     }
 
-    /* Can we use the fast incremental block-splice path? */
+    /* Can we use the fast incremental block-splice path?
+       Invalidates if default tab width changed (when style.default_tab_width <= 0) or max_lines is binding. */
+    im_fixed old_def_tab = resolve_default_tab(&para->style, &para->runs[0]);
+    im_fixed new_def_tab = resolve_default_tab(&para->style, &nruns[0]);
+    bool max_lines_nonbinding = (para->style.max_lines == 0) ||
+        (para->line_count < para->style.max_lines &&
+         (para->line_count == 0 || !para->lines[para->line_count - 1u].trimmed));
     bool can_incremental =
         (para->style.whitespace != IM_PARA_WS_COLLAPSE) &&
-        (para->style.max_lines == 0) &&
+        max_lines_nonbinding &&
+        (old_def_tab == new_def_tab) &&
         (para->block_count > 0) &&
         (para->style.max_width > 0 || para->style.align == IM_PARA_ALIGN_LEFT) &&
         (new_text_len > 0);
@@ -1371,16 +1395,26 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
             }
         }
 
+        /* If a nonbinding max_lines would now become binding after the edit, fall back to full rebuild. */
+        if (!need_full && para->style.max_lines > 0) {
+            uint32_t old_mid_lstart_chk = para->blocks[b0].line_start;
+            uint32_t old_suff_lstart_chk = (b1 + 1u < para->block_count) ? para->blocks[b1 + 1u].line_start : para->line_count;
+            uint32_t new_tot_lines = old_mid_lstart_chk + mid_l.count + (para->line_count - old_suff_lstart_chk);
+            if (new_tot_lines >= para->style.max_lines) need_full = true;
+        }
+
         if (!need_full) {
-            /* Align and emit decorations for mid lines. */
+            /* Align and emit decorations for mid lines, caching post-alignment block max_line_width. */
             int64_t align_w = para->effective_max_w;
             uint32_t pref_lines = para->blocks[b0].line_start;
             for (uint32_t bi = 0; bi < mid_b.count; ++bi) {
                 im_para_block *blk = &mid_b.data[bi];
                 blk->decor_start = mid_d.count;
+                int64_t blk_aligned_max_w = 0;
                 for (uint32_t li = blk->line_start; li < blk->line_start + blk->line_count; ++li) {
                     im_para_line *ln = &mid_l.data[li];
-                    align_line(ln, mid_g.data, ntext, &para->style, align_w);
+                    align_line(ln, mid_g.data, &para->style, align_w);
+                    if (ln->width > blk_aligned_max_w) blk_aligned_max_w = ln->width;
                     ln->decor_start = mid_d.count;
                     if (!emit_line_decors(&mid_d, ln, pref_lines + li, mid_g.data, nruns)) {
                         free_vecs(&mid_b, &mid_l, &mid_g, &mid_d);
@@ -1390,6 +1424,7 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
                     }
                     ln->decor_count = mid_d.count - ln->decor_start;
                 }
+                blk->max_line_width = blk_aligned_max_w;
                 blk->decor_count = mid_d.count - blk->decor_start;
             }
 
@@ -1621,14 +1656,18 @@ static bool rect_in_fx_range(int64_t x, int64_t y, int64_t w, im_fixed h) {
     return true;
 }
 
-/* Clip a wide 48.16 decoration rect horizontally to [-lim, +lim] so wide highlights/underlines
-   spanning beyond 32,767 px still paint their visible portion accurately. */
+/* Clip a wide 48.16 decoration rect horizontally to a safe 16.16-representable span
+   (width <= 30,000 px, or clamped to [0, surf_w_fx] on identity transforms) so scrolled wide
+   highlights and underlines never overflow im_fixed width. */
 static bool clip_decor_to_fx(int64_t x, int64_t y, int64_t w, im_fixed h,
+                             bool identity_xf, int64_t surf_w_fx,
                              im_fixed *ox, im_fixed *oy, im_fixed *ow) {
-    int64_t lim = (int64_t)30000 * (int64_t)IM_ONE;
-    if (y > lim || y + (int64_t)h < -lim) return false;
-    int64_t x0 = x < -lim ? -lim : x;
-    int64_t x1 = (x + w) > lim ? lim : (x + w);
+    int64_t lim = (int64_t)15000 * (int64_t)IM_ONE;
+    if (y > (int64_t)30000 * IM_ONE || y + (int64_t)h < -(int64_t)30000 * IM_ONE) return false;
+    int64_t lo = identity_xf ? 0 : -lim;
+    int64_t hi = identity_xf ? (surf_w_fx < lim ? surf_w_fx : lim) : lim;
+    int64_t x0 = x < lo ? lo : x;
+    int64_t x1 = (x + w) > hi ? hi : (x + w);
     if (x1 <= x0) return false;
     *ox = (im_fixed)x0;
     *oy = (im_fixed)y;
@@ -1655,8 +1694,8 @@ bool im_paragraph_draw(im_surface *surface, im_allocator alloc,
             const im_para_decor_rect *d = &para->decors[ln->decor_start + di];
             if (d->kind != IM_PARA_DECOR_HIGHLIGHT) continue;
             im_fixed rx = 0, ry = 0, rw = 0;
-            if (!clip_decor_to_fx(d->x + origin_x, d->y + origin_y, d->width, d->height, &rx, &ry, &rw)) continue;
-            im_fill_argb(surface, (im_rect){ rx, ry, rw, d->height }, (im_radii){ 0, 0, 0, 0 }, d->color);
+            if (!clip_decor_to_fx(d->x + origin_x, d->y + origin_y, d->width, d->height, identity_xf, surf_w_fx, &rx, &ry, &rw)) continue;
+            im_fill_argb(surface, (im_rect){ rx, ry, sat_add_fx(rx, rw), sat_add_fx(ry, d->height) }, (im_radii){ 0, 0, 0, 0 }, d->color);
         }
 
         /* Pass 2: glyphs (with generous horizontal overhang margin so italic/overhanging ink is never clipped). */
@@ -1674,13 +1713,16 @@ bool im_paragraph_draw(im_surface *surface, im_allocator alloc,
             }
         }
 
-        /* Pass 3: underline and strikethrough on top of glyphs. */
+        /* Pass 3: underline and strikethrough on top of glyphs.
+           Snap sub-pixel stroke thickness up to 1 px when painting so thin font metrics
+           (e.g. 50/2048 em at 16-20 px) never vanish between pixel centers. */
         for (uint32_t di = 0; di < ln->decor_count; ++di) {
             const im_para_decor_rect *d = &para->decors[ln->decor_start + di];
             if (d->kind == IM_PARA_DECOR_HIGHLIGHT) continue;
+            im_fixed paint_h = (d->height < IM_ONE) ? IM_ONE : d->height;
             im_fixed rx = 0, ry = 0, rw = 0;
-            if (!clip_decor_to_fx(d->x + origin_x, d->y + origin_y, d->width, d->height, &rx, &ry, &rw)) continue;
-            im_fill_argb(surface, (im_rect){ rx, ry, rw, d->height }, (im_radii){ 0, 0, 0, 0 }, d->color);
+            if (!clip_decor_to_fx(d->x + origin_x, d->y + origin_y, d->width, paint_h, identity_xf, surf_w_fx, &rx, &ry, &rw)) continue;
+            im_fill_argb(surface, (im_rect){ rx, ry, sat_add_fx(rx, rw), sat_add_fx(ry, paint_h) }, (im_radii){ 0, 0, 0, 0 }, d->color);
         }
     }
     return true;

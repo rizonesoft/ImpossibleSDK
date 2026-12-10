@@ -91,6 +91,7 @@ typedef struct im_para_glyph {
     im_fixed advance;     /* 16.16 positioned advance (nominal + kerning + justify delta) */
     im_fixed nominal_adv; /* 16.16 nominal unkerned advance */
     bool is_ellipsis;     /* true for synthetic trimming ellipsis glyphs */
+    bool is_space;        /* true for normalized ASCII space (0x20) eligible for justification */
 } im_para_glyph;
 
 /* One emitted decoration rectangle (highlight, underline, or strikethrough). */

@@ -357,6 +357,40 @@ static bool test_justify_and_trimming(im_allocator alloc, const im_font *selawk)
     if (pzg.line_count != 2 || pzg.lines[0].x != 0) return fail("zero-gap justify broke");
     im_paragraph_destroy(&pzg);
 
+    /* Character trimming with multiple spaces before next word must keep ellipsis right edge <= max_width. */
+    const char *sptrim = "Hello        world";
+    im_para_run rsp[1] = { { 0, (uint32_t)str_len(sptrim), selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    im_para_style ssp = { 0 };
+    ssp.max_width = 70 * IM_ONE; ssp.wrap = IM_PARA_NO_WRAP; ssp.trim = IM_PARA_TRIM_CHAR_ELLIPSIS;
+    im_paragraph psp;
+    if (!im_paragraph_build(&psp, alloc, sptrim, str_len(sptrim), rsp, 1, &ssp)) return fail("space trim");
+    const im_para_glyph *ellg = &psp.glyphs[psp.glyph_count - 1u];
+    if (!ellg->is_ellipsis || ellg->x + (int64_t)ellg->advance > (int64_t)ssp.max_width) {
+        return fail("char trim ellipsis exceeded max_width");
+    }
+    im_paragraph_destroy(&psp);
+
+    /* Collapsed whitespace + Justify must expand normalized interior spaces identically to literal spaces. */
+    const char *cj1 = "alpha   beta\tgamma\ndelta   epsilon   zeta";
+    const char *cj2 = "alpha beta gamma delta epsilon zeta";
+    im_para_run rcj1[1] = { { 0, (uint32_t)str_len(cj1), selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    im_para_run rcj2[1] = { { 0, (uint32_t)str_len(cj2), selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    im_para_style scj = { 0 };
+    scj.max_width = 150 * IM_ONE; scj.wrap = IM_PARA_WRAP; scj.align = IM_PARA_ALIGN_JUSTIFY;
+    scj.whitespace = IM_PARA_WS_COLLAPSE;
+    im_paragraph pcj1, pcj2;
+    if (!im_paragraph_build(&pcj1, alloc, cj1, str_len(cj1), rcj1, 1, &scj)) return fail("collapse justify 1");
+    if (!im_paragraph_build(&pcj2, alloc, cj2, str_len(cj2), rcj2, 1, &scj)) return fail("collapse justify 2");
+    if (pcj1.line_count != pcj2.line_count || pcj1.lines[0].width != scj.max_width ||
+        pcj1.glyph_count != pcj2.glyph_count) {
+        return fail("collapse justify line mismatch");
+    }
+    for (uint32_t i = 0; i < pcj1.glyph_count; ++i) {
+        if (pcj1.glyphs[i].x != pcj2.glyphs[i].x) return fail("collapse justify glyph X mismatch");
+    }
+    im_paragraph_destroy(&pcj1);
+    im_paragraph_destroy(&pcj2);
+
     /* CharacterEllipsis vs WordEllipsis differ on "Hello wonderful world", and MaxLines=2 preserves line 1. */
     const char *ttxt = "Hello wonderful world of fixed point typography";
     im_para_run rt[1] = { { 0, (uint32_t)str_len(ttxt), selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
@@ -390,12 +424,14 @@ static bool test_justify_and_trimming(im_allocator alloc, const im_font *selawk)
 }
 
 static bool test_wide_coords_and_decor_pixels(im_allocator alloc, const im_font *selawk) {
-    /* 1) Long 5,000-glyph NoWrap line (> 32,768 px wide) never saturates X and draws at scrolled viewport. */
+    /* 1) Long 5,000-glyph decorated NoWrap line (> 32,768 px wide) never saturates X and keeps
+          scrolled highlight + underline visible in the middle of the line. */
     size_t nchars = 5000;
     char *long_line = (char *)raw_alloc(nchars);
     if (!long_line) return fail("oom long_line");
     for (size_t i = 0; i < nchars; ++i) long_line[i] = (char)('A' + (i % 26));
-    im_para_run rl[1] = { { 0, (uint32_t)nchars, selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, false } };
+    im_para_run rl[1] = { { 0, (uint32_t)nchars, selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0xFF003388u,
+                            IM_PARA_DEC_HIGHLIGHT | IM_PARA_DEC_UNDERLINE, false } };
     im_para_style sl = { 0 };
     sl.wrap = IM_PARA_NO_WRAP;
     im_paragraph pl;
@@ -411,37 +447,60 @@ static bool test_wide_coords_and_decor_pixels(im_allocator alloc, const im_font 
     if (!px) return fail("oom px");
     for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
     im_surface surf = { px, (int32_t)sw, (int32_t)sh, (int32_t)sw, {0}, IM_ONE, NULL, NULL, NULL };
+    /* Scroll into the middle (~20,000 px) and verify highlight + glyphs both paint. */
+    if (!im_paragraph_draw(&surf, alloc, &pl, -(int64_t)20000 * IM_ONE, 4 * IM_ONE)) return fail("long line mid draw");
+    uint32_t mid_hi = 0, mid_fg = 0;
+    for (uint32_t i = 0; i < sw * sh; ++i) {
+        if ((px[i] & 0x00FFFFFFu) == 0x00003388u) ++mid_hi;
+        if ((px[i] & 0x00FFFFFFu) == 0x00FFFFFFu) ++mid_fg;
+    }
+    if (mid_hi == 0 || mid_fg == 0) return fail("long line mid scrolled highlight/glyph missing");
+    for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
     if (!im_paragraph_draw(&surf, alloc, &pl, -gx_last + 16 * IM_ONE, 4 * IM_ONE)) return fail("long line draw");
     if (count_nonbg(px, sw * sh, 0xFF000000u) == 0) return fail("long line tail drew 0 pixels");
     im_paragraph_destroy(&pl);
     raw_free(long_line);
 
-    /* 2) Decorations pixel proof: highlight behind glyphs, underline & strikethrough painted. */
+    /* 2) Isolated decoration pixel proof: highlight-only, underline-only, strikethrough-only each add distinct pixels. */
     const char *dtxt = "Hello";
     im_para_run r_plain[1] = { { 0, 5, selawk, 20 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
-    im_para_run r_dec[1] = { { 0, 5, selawk, 20 * IM_ONE, 0xFFFFFFFFu, 0xFF0044AAu,
-                               IM_PARA_DEC_HIGHLIGHT | IM_PARA_DEC_UNDERLINE | IM_PARA_DEC_STRIKETHROUGH, true } };
+    im_para_run r_hi[1] = { { 0, 5, selawk, 20 * IM_ONE, 0xFFFFFFFFu, 0xFF0044AAu, IM_PARA_DEC_HIGHLIGHT, true } };
+    im_para_run r_ul[1] = { { 0, 5, selawk, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_UNDERLINE, true } };
+    im_para_run r_st[1] = { { 0, 5, selawk, 20 * IM_ONE, 0xFFFFFFFFu, 0, IM_PARA_DEC_STRIKETHROUGH, true } };
     im_para_style sd = { 0 };
-    im_paragraph p_plain, p_dec;
+    im_paragraph p_plain, p_hi, p_ul, p_st;
     if (!im_paragraph_build(&p_plain, alloc, dtxt, 5, r_plain, 1, &sd)) return fail("dec plain");
-    if (!im_paragraph_build(&p_dec, alloc, dtxt, 5, r_dec, 1, &sd)) return fail("dec full");
-    if (p_dec.decor_count != 3) return fail("dec count != 3");
+    if (!im_paragraph_build(&p_hi, alloc, dtxt, 5, r_hi, 1, &sd)) return fail("dec hi");
+    if (!im_paragraph_build(&p_ul, alloc, dtxt, 5, r_ul, 1, &sd)) return fail("dec ul");
+    if (!im_paragraph_build(&p_st, alloc, dtxt, 5, r_st, 1, &sd)) return fail("dec st");
 
     for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
     if (!im_paragraph_draw(&surf, alloc, &p_plain, 8 * IM_ONE, 4 * IM_ONE)) return fail("draw plain");
     uint32_t plain_lit = count_nonbg(px, sw * sh, 0xFF000000u);
 
     for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
-    if (!im_paragraph_draw(&surf, alloc, &p_dec, 8 * IM_ONE, 4 * IM_ONE)) return fail("draw dec");
-    uint32_t dec_lit = count_nonbg(px, sw * sh, 0xFF000000u);
-    uint32_t hi_px = 0, white_px = 0;
+    if (!im_paragraph_draw(&surf, alloc, &p_hi, 8 * IM_ONE, 4 * IM_ONE)) return fail("draw hi");
+    uint32_t hi_px = 0, hi_fg = 0;
     for (uint32_t i = 0; i < sw * sh; ++i) {
         if ((px[i] & 0x00FFFFFFu) == 0x000044AAu) ++hi_px;
-        if ((px[i] & 0x00FFFFFFu) == 0x00FFFFFFu) ++white_px;
+        if ((px[i] & 0x00FFFFFFu) == 0x00FFFFFFu) ++hi_fg;
     }
-    if (dec_lit <= plain_lit || hi_px == 0 || white_px == 0) return fail("decor pixels missing");
+    if (hi_px == 0 || hi_fg == 0) return fail("highlight-only pixels missing");
+
+    for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
+    if (!im_paragraph_draw(&surf, alloc, &p_ul, 8 * IM_ONE, 4 * IM_ONE)) return fail("draw ul");
+    uint32_t ul_lit = count_nonbg(px, sw * sh, 0xFF000000u);
+    if (ul_lit <= plain_lit) return fail("underline-only added no pixels");
+
+    for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
+    if (!im_paragraph_draw(&surf, alloc, &p_st, 8 * IM_ONE, 4 * IM_ONE)) return fail("draw st");
+    uint32_t st_lit = count_nonbg(px, sw * sh, 0xFF000000u);
+    if (st_lit <= plain_lit) return fail("strikethrough-only added no pixels");
+
     im_paragraph_destroy(&p_plain);
-    im_paragraph_destroy(&p_dec);
+    im_paragraph_destroy(&p_hi);
+    im_paragraph_destroy(&p_ul);
+    im_paragraph_destroy(&p_st);
 
     /* 3) ui/text.c wrapper: build once, free source, draw twice in two different colors. */
     char *heap_txt = (char *)raw_alloc(6);
@@ -504,7 +563,10 @@ static bool test_incremental_10k_and_random_edits(im_allocator alloc, const im_f
     if (count_nonbg(px, sw * sh, 0xFF000000u) == 0) return fail("10k tail drew 0 pixels");
     raw_free(px);
 
-    /* Edit at the end of 10,000 lines: measured lines must be < 10 and match full build. */
+    /* Edit at the end of 10,000 lines (including with nonbinding max_lines = 10001):
+       measured lines must be < 10 and match full build. */
+    s10k.max_lines = 10001;
+    p10k.style.max_lines = 10001;
     if (!im_paragraph_edit(&p10k, (uint32_t)(total_len - 1u), (uint32_t)total_len, " edited", 7, NULL, 0)) {
         return fail("10k tail edit");
     }
@@ -518,6 +580,36 @@ static bool test_incremental_10k_and_random_edits(im_allocator alloc, const im_f
     im_paragraph_destroy(&p10k_ref);
     im_paragraph_destroy(&p10k);
     raw_free(doc);
+
+    /* 1b) Editing run 0 to a larger font invalidates default tab width in later hard paragraphs. */
+    const char *tabdoc = "first\n\tsecond";
+    im_para_run rtd[1] = { { 0, (uint32_t)str_len(tabdoc), selawk, 12 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    im_para_style std_tab = { 0 };
+    std_tab.max_width = 400 * IM_ONE;
+    std_tab.wrap = IM_PARA_WRAP;
+    im_paragraph ptd;
+    if (!im_paragraph_build(&ptd, alloc, tabdoc, str_len(tabdoc), rtd, 1, &std_tab)) return fail("tabdoc build");
+    im_para_run big_r0[1] = { { 0, 3, selawk, 32 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    if (!im_paragraph_edit(&ptd, 0, 0, "BIG", 3, big_r0, 1)) return fail("tabdoc r0 edit");
+    im_paragraph ptd_ref;
+    if (!im_paragraph_build(&ptd_ref, alloc, ptd.text, ptd.text_len, ptd.runs, ptd.run_count, &std_tab)) return fail("tabdoc ref");
+    if (!paragraphs_equal(&ptd, &ptd_ref)) return fail("tabdoc r0 edit != full build");
+    im_paragraph_destroy(&ptd_ref);
+    im_paragraph_destroy(&ptd);
+
+    /* 1c) Editing another paragraph preserves post-justification para.width. */
+    const char *jdoc = "alpha beta gamma delta epsilon zeta\nlast";
+    im_para_run rjd[1] = { { 0, (uint32_t)str_len(jdoc), selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    im_para_style sjd = { 0 };
+    sjd.max_width = 160 * IM_ONE; sjd.wrap = IM_PARA_WRAP; sjd.align = IM_PARA_ALIGN_JUSTIFY;
+    im_paragraph pjd;
+    if (!im_paragraph_build(&pjd, alloc, jdoc, str_len(jdoc), rjd, 1, &sjd)) return fail("jdoc build");
+    if (!im_paragraph_edit(&pjd, pjd.text_len, pjd.text_len, "!", 1, NULL, 0)) return fail("jdoc edit");
+    im_paragraph pjd_ref;
+    if (!im_paragraph_build(&pjd_ref, alloc, pjd.text, pjd.text_len, pjd.runs, pjd.run_count, &sjd)) return fail("jdoc ref");
+    if (!paragraphs_equal(&pjd, &pjd_ref)) return fail("jdoc edit width != full build");
+    im_paragraph_destroy(&pjd_ref);
+    im_paragraph_destroy(&pjd);
 
     /* 2) WrapWholeWords widest-token grow, tie, shrink, remove, and reverse. */
     const char *www = "short words here\nsecond line";
@@ -543,9 +635,12 @@ static bool test_incremental_10k_and_random_edits(im_allocator alloc, const im_f
     /* Remove the wide token -> effective_max_w shrinks back and line_count restores to orig_lines. */
     if (!im_paragraph_edit(&pwww, (uint32_t)str_len(www), pwww.text_len, "", 0, NULL, 0)) return fail("www shrink");
     if (pwww.line_count != orig_lines || pwww.effective_max_w != swww.max_width) return fail("www shrink did not restore");
+    /* Local edit under WrapWholeWords with unchanged effective_max_w bounds BOTH lines and tokens measured. */
+    if (!im_paragraph_edit(&pwww, pwww.text_len, pwww.text_len, " ok", 3, NULL, 0)) return fail("www local");
+    if (pwww.last_measured_lines >= 10u || pwww.last_measured_tokens > 10u) return fail("www local token bound exceeded");
     im_paragraph_destroy(&pwww);
 
-    /* 3) 50 deterministic random edits (including CRLF, newlines, multi-run style edits) vs fresh build. */
+    /* 3) 50 deterministic random edits (including styled pastes with new_runs != NULL) vs fresh build. */
     const char *seed_txt = "Alpha beta\r\ngamma delta\nepsilon zeta";
     im_para_run rseed[2] = {
         { 0, 12, selawk, 16 * IM_ONE, 0xFF111111u, 0, IM_PARA_DEC_UNDERLINE, true },
@@ -565,7 +660,12 @@ static bool test_incremental_10k_and_random_edits(im_allocator alloc, const im_f
         uint32_t b = pr.text_len ? (rng % (pr.text_len + 1u)) : 0;
         if (a > b) { uint32_t tmp = a; a = b; b = tmp; }
         const char *ins = inserts[(rng >> 8) % 6u];
-        if (!im_paragraph_edit(&pr, a, b, ins, str_len(ins), NULL, 0)) return fail("rand edit failed");
+        size_t ilen = str_len(ins);
+        im_para_run styled_ins[1] = { { 0, (uint32_t)ilen, cascadia, 20 * IM_ONE, 0xFFAA2200u, 0, IM_PARA_DEC_STRIKETHROUGH, true } };
+        bool use_styled = (ilen > 0 && (step % 4 == 0));
+        if (!im_paragraph_edit(&pr, a, b, ins, ilen, use_styled ? styled_ins : NULL, use_styled ? 1u : 0u)) {
+            return fail("rand edit failed");
+        }
         im_paragraph pref;
         if (!im_paragraph_build(&pref, alloc, pr.text, pr.text_len, pr.runs, pr.run_count, &srand_st)) {
             return fail("rand ref build");
@@ -703,14 +803,29 @@ static int run_probe(im_allocator alloc, const im_font *selawk, const im_font *c
                 st.trim = (im_para_trim)parse_i64(toks[3]);
                 st.max_width = (im_fixed)parse_i64(toks[4]);
                 st.max_lines = (uint32_t)parse_i64(toks[5]);
-                uint32_t rc = (uint32_t)parse_i64(toks[6]);
+                int64_t rc64 = parse_i64(toks[6]);
+                if (rc64 <= 0 || rc64 > 16 || nt < 7 + (int)rc64 * 3) {
+                    put_s("ERR\n");
+                    raw_free(line);
+                    pos = nl;
+                    while (pos < len && (buf[pos] == '\n' || buf[pos] == '\r')) ++pos;
+                    continue;
+                }
+                uint32_t rc = (uint32_t)rc64;
                 im_para_run runs[16];
                 size_t total_t = 0;
-                for (uint32_t i = 0; i < rc && i < 16; ++i) {
+                for (uint32_t i = 0; i < rc; ++i) {
                     const char *hex = toks[7 + i * 3 + 2];
                     if (!str_eq(hex, "-")) total_t += str_len(hex) / 2u;
                 }
                 char *txt = (char *)raw_alloc(total_t ? total_t : 1u);
+                if (!txt) {
+                    put_s("ERR\n");
+                    raw_free(line);
+                    pos = nl;
+                    while (pos < len && (buf[pos] == '\n' || buf[pos] == '\r')) ++pos;
+                    continue;
+                }
                 uint32_t off = 0;
                 for (uint32_t i = 0; i < rc && i < 16; ++i) {
                     int fidx = (int)parse_i64(toks[7 + i * 3]);

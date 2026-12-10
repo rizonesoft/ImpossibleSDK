@@ -737,11 +737,24 @@ class ParagraphLayoutTest(unittest.TestCase):
         self.assertEqual(parsed["t_exp_past_nonmult"]["lines"][0]["g"][3][1], 100 * 65536)
         # Skip passed stop 10 because "wideword" > 10px -> lands on 80px.
         self.assertEqual(parsed["t_exp_skip_passed"]["lines"][0]["g"][-1][1], 80 * 65536)
-        # Tab after LF resets pen to 0 -> lands on first stop 64px.
+        # Tab after LF resets pen to 0 -> lands on first stop 64px, and verify byte ranges.
+        self.assertEqual(parsed["t_tab_after_lf"]["lines"][0]["bs"], 0)
+        self.assertEqual(parsed["t_tab_after_lf"]["lines"][0]["be"], 5)
+        self.assertEqual(parsed["t_tab_after_lf"]["lines"][1]["bs"], 6)
         self.assertEqual(parsed["t_tab_after_lf"]["lines"][1]["g"][1][1], 64 * 65536)
+        # Tab after soft wrap resets pen to 0 on the wrapped line -> lands on first stop 50px (or stays on line 0 if fits).
+        soft_lines = parsed["t_tab_after_soft_wrap"]["lines"]
+        self.assertGreaterEqual(len(soft_lines), 1)
+        if len(soft_lines) >= 2:
+            self.assertEqual(soft_lines[1]["g"][0][1], 0)
         # Trailing tab has full_width == 60px > visible width.
         self.assertEqual(parsed["t_trail_tab"]["lines"][0]["fw"], 60 * 65536)
         self.assertGreater(parsed["t_trail_tab"]["lines"][0]["fw"], parsed["t_trail_tab"]["lines"][0]["w"])
+        # Verify Preserve LF byte ranges exclude the consumed '\n'.
+        self.assertEqual((parsed["p_lf"]["lines"][0]["bs"], parsed["p_lf"]["lines"][0]["be"]), (0, 1))
+        self.assertEqual((parsed["p_lf"]["lines"][1]["bs"], parsed["p_lf"]["lines"][1]["be"]), (2, 3))
+        self.assertEqual((parsed["p_crlf"]["lines"][0]["bs"], parsed["p_crlf"]["lines"][0]["be"]), (0, 1))
+        self.assertEqual((parsed["p_crlf"]["lines"][1]["bs"], parsed["p_crlf"]["lines"][1]["be"]), (3, 4))
 
 
 if __name__ == "__main__":

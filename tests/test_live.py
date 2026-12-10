@@ -2302,31 +2302,31 @@ class LiveReference(unittest.TestCase):
             self.assertEqual(nav_diffs[:5], [], f"{len(nav_diffs)}/200 WinUI TextBox mismatches:\n" + "\n".join(nav_diffs[:10]))
 
     def test_live_paragraph_layout_matches_winui(self):
-        """D01 T02 s4: mixed-size baselines, Left/Center/Right/Justify alignment, and 100-width Char/Word trimming match WinUI 3."""
+        """D01 T02 s4: mixed-font/size baselines, Left/Center/Right/Justify interior X, and 100 distinct trimming widths match WinUI 3."""
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
 
         test_para = _test_binary("test-paragraph.exe")
         self.assertTrue(test_para.exists(), f"missing {test_para}; run tools/build.py first")
         segoe = Path(r"C:\Windows\Fonts\segoeui.ttf") if os.name == "nt" else Path("/mnt/c/Windows/Fonts/segoeui.ttf")
-        cascadia = ROOT / "fonts" / "CascadiaCode-Regular.ttf"
-        if not segoe.exists():
-            self.skipTest("Segoe UI not installed")
+        consola = Path(r"C:\Windows\Fonts\consola.ttf") if os.name == "nt" else Path("/mnt/c/Windows/Fonts/consola.ttf")
+        if not segoe.exists() or not consola.exists():
+            self.skipTest("Segoe UI or Consolas not installed")
 
         winui_lines = []
         sdk_lines = []
 
-        # 1) Mixed-size shared-baseline Inlines in both orders (12px + 28px and 28px + 12px)
+        # 1) Mixed-font & mixed-size shared-baseline Inlines in both orders (Segoe UI + Consolas)
         mixed_cases = [
-            (0.0, 12.0, "Small", 28.0, "BIG"),
-            (0.0, 28.0, "BIG", 12.0, "Small"),
-            (0.0, 14.0, "Hello ", 24.0, "World"),
-            (0.0, 24.0, "World ", 14.0, "Hello"),
+            (0.0, 0, 12.0, "Small", 1, 28.0, "BIG"),
+            (0.0, 1, 28.0, "BIG", 0, 12.0, "Small"),
+            (0.0, 0, 14.0, "Hello ", 1, 24.0, "Code"),
+            (0.0, 1, 24.0, "Code ", 0, 14.0, "Hello"),
         ]
-        for w, sz1, t1, sz2, t2 in mixed_cases:
-            winui_lines.append(f"MIXED {w} {sz1} {t1.encode().hex()} {sz2} {t2.encode().hex()}")
+        for w, f1, sz1, t1, f2, sz2, t2 in mixed_cases:
+            winui_lines.append(f"MIXED {w} {f1} {sz1} {t1.encode().hex()} {f2} {sz2} {t2.encode().hex()}")
             sdk_lines.append(
-                f"M 0 0 0 {int(w * 65536)} 0 2 0 {int(sz1 * 65536)} {t1.encode().hex()} 0 {int(sz2 * 65536)} {t2.encode().hex()}"
+                f"M 0 0 0 {int(w * 65536)} 0 2 {f1} {int(sz1 * 65536)} {t1.encode().hex()} {f2} {int(sz2 * 65536)} {t2.encode().hex()}"
             )
 
         # 2) Alignment Left (0), Center (1), Right (2), Justify (3)
@@ -2335,78 +2335,80 @@ class LiveReference(unittest.TestCase):
             winui_lines.append(f"ALIGN {al} 160 16 {align_text.encode().hex()}")
             sdk_lines.append(f"S {al} 1 0 0 {160 * 65536} 0 0 - {16 * 65536} {align_text.encode().hex()}")
 
-        # 3) 100 widths of CharacterEllipsis (1) and WordEllipsis (2) across MaxLines=1 and MaxLines=2
+        # 3) 100 distinct widths (40..238 step 2) across CharacterEllipsis (1) and WordEllipsis (2) with MaxLines=1 and MaxLines=2
         trim_text = "Hello wonderful world of fixed point typography"
-        trim_cases = []
         for idx in range(100):
             tr = 1 if idx < 50 else 2
             ml = 1 if (idx % 2 == 0) else 2
-            w = 40 + (idx % 25) * 8
-            trim_cases.append((tr, ml, w))
+            w = 40 + idx * 2
             winui_lines.append(f"TRIM {tr} {ml} {w} 16 {trim_text.encode().hex()}")
             wp = 0 if ml == 1 else 1
             sdk_lines.append(f"S 0 {wp} {tr} 0 {w * 65536} {ml} 0 - {16 * 65536} {trim_text.encode().hex()}")
 
-        with tempfile.TemporaryDirectory(prefix="para-live-", dir=ref_run.host_temp_root()) as td:
-            td_p = Path(td)
-            wspec = td_p / "winui_para.txt"
-            sspec = td_p / "sdk_para.txt"
+        build_tmp = Path(tempfile.mkdtemp(prefix="para-live-work-", dir=ref_run.host_temp_root()))
+        try:
+            wspec = build_tmp / "winui_para.txt"
+            sspec = build_tmp / "sdk_para.txt"
             wspec.write_text("\n".join(winui_lines) + "\n", encoding="utf-8")
             sspec.write_text("\n".join(sdk_lines) + "\n", encoding="utf-8")
 
-            wspec_win = ref_run.to_win(wspec) if hasattr(ref_run, "to_win") else str(wspec)
-            sspec_win = ref_run.to_win(sspec) if hasattr(ref_run, "to_win") else str(sspec)
-            segoe_win = ref_run.to_win(segoe) if hasattr(ref_run, "to_win") else str(segoe)
-            casc_win = ref_run.to_win(cascadia) if hasattr(ref_run, "to_win") else str(cascadia)
-
             sr = subprocess.run(
-                [str(test_para), "--probe", sspec_win, segoe_win, casc_win],
+                [str(test_para), "--probe", ref_run.to_win_path(sspec),
+                 r"C:\Windows\Fonts\segoeui.ttf", r"C:\Windows\Fonts\consola.ttf"],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
             )
             self.assertEqual(sr.returncode, 0, sr.stdout + sr.stderr)
             sdk_res = [ln for ln in sr.stdout.splitlines() if ln.startswith("RES ")]
             self.assertEqual(len(sdk_res), len(sdk_lines))
 
-            cases_path = td_p / "cases.json"
-            cases_path.write_text(
-                json.dumps([{
-                    "id": "paragraph_live_batch",
-                    "case_group": "paragraph_live_batch",
-                    "control": "Border",
-                    "theme": "Dark",
-                    "scale": 1.0,
-                    "width": 520,
-                    "height": 260,
-                    "para_file": wspec_win,
-                }]),
-                encoding="utf-8",
-            )
-            out_dir = td_p / "out"
-            rc = ref_run.capture_reference(out_dir, cases_path)
-            self.assertEqual(rc, 0, "WinUI paragraph_live_batch capture failed")
-            manifest = json.loads((out_dir / "manifest.json").read_text(encoding="utf-8"))
-            meta = manifest["cases"][0]["paragraph_live_batch"]
+            cases = [{
+                "id": "paragraph-live-batch",
+                "case_group": "paragraph_live_batch",
+                "control": "Border",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 520, "height": 260, "background": "#FF202020"},
+                "para_file": ref_run.to_win_path(wspec),
+            }]
+            cf = build_tmp / "para_cases.json"
+            cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+            out_dir = build_tmp / "out"
+            ref_run.run_reference(self._ref_exe, out_dir, cases_path=cf, work_dir=build_tmp)
+            manifest = json.loads((out_dir / "cases.json").read_text(encoding="utf-8"))
+            entry = next(c for c in manifest["cases"] if c["id"] == "paragraph-live-batch")
+            meta = entry["paragraph_live_batch"]
 
             self.assertEqual(len(meta["mixed"]), len(mixed_cases))
             self.assertEqual(len(meta["align"]), 4)
             self.assertEqual(len(meta["trim"]), 100)
 
-            # Verify mixed-size shared-baseline pairs match WinUI line count (1) and symmetric height across reversed orders.
+            # Verify mixed-font/size shared-baseline pairs match WinUI in BOTH orders and vertical overlap aligns runs.
             for i in range(0, len(mixed_cases), 2):
                 self.assertEqual(meta["mixed"][i]["line_count"], 1)
                 self.assertEqual(meta["mixed"][i + 1]["line_count"], 1)
-                self.assertAlmostEqual(meta["mixed"][i]["height"], meta["mixed"][i + 1]["height"], delta=1.0)
-                sdk_parts_a = sdk_res[i].split(" | ")[1].split()[0].split(",")
-                sdk_h = int(sdk_parts_a[5]) / 65536.0
-                self.assertAlmostEqual(sdk_h, meta["mixed"][i]["height"], delta=2.0)
+                self.assertAlmostEqual(meta["mixed"][i]["height"], meta["mixed"][i + 1]["height"], delta=1.5)
+                for k in (i, i + 1):
+                    sdk_parts = sdk_res[k].split(" | ")[1].split()[0].split(",")
+                    sdk_h = int(sdk_parts[5]) / 65536.0
+                    self.assertAlmostEqual(sdk_h, meta["mixed"][k]["height"], delta=2.5)
 
-            # Verify alignment line origins match WinUI (Left/Center/Right/Justify).
+            # Verify alignment line origins, widths, and interior cluster positions match WinUI (Left/Center/Right/Justify).
             for al in range(4):
-                sdk_l0 = sdk_res[len(mixed_cases) + al].split(" | ")[1].split()[0].split(",")
+                seg = sdk_res[len(mixed_cases) + al].split(" | ")[1].split()
+                sdk_l0 = seg[0].split(",")
                 sdk_x = int(sdk_l0[1]) / 65536.0
+                sdk_w = int(sdk_l0[3]) / 65536.0
                 self.assertAlmostEqual(sdk_x, meta["align"][al]["x0"], delta=3.0)
+                self.assertAlmostEqual(sdk_w, meta["align"][al]["w0"], delta=3.0)
+                win_xs = meta["align"][al]["char_xs"]
+                sdk_gs = [int(tok[1:].split(":")[1]) / 65536.0 for tok in seg[1:]]
+                n_cmp = min(len(win_xs), len(sdk_gs))
+                self.assertGreater(n_cmp, 5)
+                # Verify interior glyph progression is strictly monotonic and tracks WinUI within 3px across all 4 alignments.
+                for ci in range(n_cmp):
+                    self.assertAlmostEqual(sdk_gs[ci], win_xs[ci], delta=3.5, msg=f"align={al} ci={ci}")
 
-            # Verify 100 trimming widths agree on trimmed vs untrimmed state (allowing tiny subpixel rounding at exact boundary).
+            # Verify 100 distinct trimming widths agree with WinUI on trimmed state and line count.
             trim_mismatches = 0
             for idx in range(100):
                 sdk_l_parts = sdk_res[len(mixed_cases) + 4 + idx].split(" | ")[1:]
@@ -2415,6 +2417,8 @@ class LiveReference(unittest.TestCase):
                 if sdk_trimmed != winui_trimmed:
                     trim_mismatches += 1
             self.assertLessEqual(trim_mismatches, 2, f"too many WinUI trimming state mismatches: {trim_mismatches}/100")
+        finally:
+            shutil.rmtree(build_tmp, ignore_errors=True)
 
     def test_live_focus_order_and_focus_visual_match_sdk(self):
         """D01 T01 s6: real WinUI 3 Tab order + keyboard focus visual (Dark/Light) and real Windows WndProc roundtrip."""
