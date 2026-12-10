@@ -531,6 +531,30 @@ int im_main(void) {
                   "R1-2 outside-client fractional clip clamps to exact client bounds and stays backdrop-eligible");
         }
 
+        /* C1-1 (+0.75px translated Mica Alt over full-client Mica): shared im_material_region_covers_client
+           keeps Mica as the sole full-client backdrop AND paints Mica Alt fallback inside the shifted panel! */
+        {
+            im_material_list_reset(&list);
+            s.palette = pal_dark;
+            s.transform = NULL;
+            s.layers = NULL;
+            for (int i = 0; i < 160 * 100; i++) pix[i] = 0x00123456u;
+            CHECK(im_material_draw(&s, &list, (im_rect){0, 0, FX(160), FX(100)}, (im_radii){0,0,0,0},
+                                   IM_MATERIAL_MICA, NULL, &pal_dark, true, true), "C1-1 base Mica");
+            im_transform shift = im_transform_translate((im_fixed)(3 * IM_ONE / 4), 0);
+            s.transform = &shift;
+            CHECK(im_material_draw(&s, &list, (im_rect){0, 0, FX(160), FX(100)}, (im_radii){0,0,0,0},
+                                   IM_MATERIAL_MICA_ALT, NULL, &pal_dark, true, true), "C1-1 +0.75px shifted Mica Alt");
+            s.transform = NULL;
+            CHECK(list.count == 2u &&
+                  im_material_region_covers_client(&list.items[0], 160, 100) &&
+                  !im_material_region_covers_client(&list.items[1], 160, 100),
+                  "C1-1 +0.75px translated Mica Alt is disqualified by im_material_region_covers_client");
+            CHECK((pix[50 * 160 + 80] & 0xFFFFFFu) == (list.items[1].fallback_argb & 0xFFFFFFu) &&
+                  (pix[50 * 160 + 0] & 0xFFFFFFu) != (list.items[1].fallback_argb & 0xFFFFFFu),
+                  "C1-1 +0.75px translated Mica Alt paints fallback interior instead of punching through to base Mica");
+        }
+
         /* R1-3 (unequal corner radii shadow cutout): top_left=8 / bottom_left=0 uses uniform max radius cr4 matching WinUI. */
         {
             static uint32_t spix1[120 * 120], spix2[120 * 120];

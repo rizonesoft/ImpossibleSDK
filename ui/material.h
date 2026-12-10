@@ -36,6 +36,9 @@ typedef struct im_material_region {
 /* True for the kinds the system draws behind the whole window (Mica, Mica Alt, Acrylic backdrop). */
 bool im_material_is_window_backdrop(im_material_kind kind);
 
+/* True when a recorded window-backdrop region covers the entire client surface cleanly (no clip, rotation, radii, or fractional inset). */
+bool im_material_region_covers_client(const im_material_region *reg, int32_t client_width, int32_t client_height);
+
 /* Frame list of material regions handed to the host compositor (or recording test host). */
 typedef struct im_material_list {
     im_allocator alloc;
