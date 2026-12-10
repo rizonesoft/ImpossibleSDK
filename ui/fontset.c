@@ -88,27 +88,57 @@ static bool fs_get_sfnt_offset(const uint8_t *data, size_t size, uint32_t face_i
     return true;
 }
 
-static void decode_utf16be_to_ascii(const uint8_t *src, size_t bytes, char *dst, size_t cap) {
+static size_t encode_utf8_cp(uint32_t cp, char *dst, size_t cap, size_t out) {
+    if (cp < 0x80u) {
+        if (out + 1u < cap) dst[out++] = (char)cp;
+    } else if (cp < 0x800u) {
+        if (out + 2u < cap) {
+            dst[out++] = (char)(0xC0u | (cp >> 6));
+            dst[out++] = (char)(0x80u | (cp & 0x3Fu));
+        }
+    } else if (cp < 0x10000u) {
+        if (out + 3u < cap) {
+            dst[out++] = (char)(0xE0u | (cp >> 12));
+            dst[out++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+            dst[out++] = (char)(0x80u | (cp & 0x3Fu));
+        }
+    } else if (cp <= 0x10FFFFu) {
+        if (out + 4u < cap) {
+            dst[out++] = (char)(0xF0u | (cp >> 18));
+            dst[out++] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+            dst[out++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+            dst[out++] = (char)(0x80u | (cp & 0x3Fu));
+        }
+    }
+    return out;
+}
+
+static void decode_utf16be_to_utf8(const uint8_t *src, size_t bytes, char *dst, size_t cap) {
     size_t out = 0;
     for (size_t i = 0; i + 1 < bytes && out + 1 < cap; i += 2) {
-        uint16_t ch = rd_u16(src + i);
-        if (ch >= 0x20u && ch < 0x7Fu) {
-            dst[out++] = (char)ch;
-        } else if (ch != 0u) {
-            dst[out++] = '?';
+        uint32_t ch = rd_u16(src + i);
+        if (ch == 0u) continue;
+        if (ch >= 0xD800u && ch <= 0xDBFFu && i + 3 < bytes) {
+            uint32_t lo = rd_u16(src + i + 2);
+            if (lo >= 0xDC00u && lo <= 0xDFFFu) {
+                ch = 0x10000u + (((ch - 0xD800u) << 10) | (lo - 0xDC00u));
+                i += 2;
+            }
         }
+        out = encode_utf8_cp(ch, dst, cap, out);
     }
     dst[out] = '\0';
 }
 
-static void decode_macroman_to_ascii(const uint8_t *src, size_t bytes, char *dst, size_t cap) {
+static void decode_macroman_to_utf8(const uint8_t *src, size_t bytes, char *dst, size_t cap) {
     size_t out = 0;
     for (size_t i = 0; i < bytes && out + 1 < cap; i++) {
         uint8_t ch = src[i];
-        if (ch >= 0x20u && ch < 0x7Fu) {
+        if (ch == 0u) continue;
+        if (ch < 0x80u) {
             dst[out++] = (char)ch;
-        } else if (ch != 0u) {
-            dst[out++] = '?';
+        } else {
+            out = encode_utf8_cp((uint32_t)ch, dst, cap, out);
         }
     }
     dst[out] = '\0';
@@ -155,11 +185,55 @@ static bool fs_read_name_id(const uint8_t *data, uint32_t name_off, uint32_t nam
     }
     if (best_rank < 0) return false;
     if (best_plat == 1u) {
-        decode_macroman_to_ascii(data + best_off, best_len, dst, cap);
+        decode_macroman_to_utf8(data + best_off, best_len, dst, cap);
     } else {
-        decode_utf16be_to_ascii(data + best_off, best_len, dst, cap);
+        decode_utf16be_to_utf8(data + best_off, best_len, dst, cap);
     }
     return dst[0] != '\0';
+}
+
+uint32_t im_fontset_face_count(const uint8_t *data, size_t size) {
+    uint32_t off = 0u, count = 0u;
+    if (!fs_get_sfnt_offset(data, size, 0u, &off, &count)) return 0u;
+    return count;
+}
+
+bool im_fontset_face_has_family(const uint8_t *data, size_t size, uint32_t face_index, const char *family_utf8) {
+    if (!data || size < 12u || !family_utf8 || !family_utf8[0]) return false;
+    im_font probe;
+    if (!im_font_init_face(&probe, data, size, face_index)) return false;
+    uint32_t sfnt_off = 0u;
+    if (!fs_get_sfnt_offset(data, size, face_index, &sfnt_off, NULL)) return false;
+    uint32_t name_off = 0u, name_len = 0u;
+    if (!fs_find_table(data, size, sfnt_off, 0x6E616D65u /* 'name' */, &name_off, &name_len) || name_len < 6u) {
+        return false;
+    }
+    uint16_t count = rd_u16(data + name_off + 2u);
+    uint16_t str_off = rd_u16(data + name_off + 4u);
+    if ((uint32_t)str_off > name_len || 6u + (uint32_t)count * 12u > name_len) return false;
+    char buf[192];
+    for (uint16_t i = 0; i < count; i++) {
+        const uint8_t *rec = data + name_off + 6u + (uint32_t)i * 12u;
+        uint16_t plat = rd_u16(rec + 0u);
+        uint16_t enc  = rd_u16(rec + 2u);
+        uint16_t nid  = rd_u16(rec + 6u);
+        uint16_t len  = rd_u16(rec + 8u);
+        uint16_t off  = rd_u16(rec + 10u);
+        if ((nid != 1u && nid != 16u && nid != 21u) || len == 0u) continue;
+        uint32_t abs_rel = (uint32_t)str_off + (uint32_t)off;
+        if (abs_rel > name_len || (uint32_t)len > name_len - abs_rel) continue;
+        if (plat == 3u && (enc == 1u || enc == 10u)) {
+            decode_utf16be_to_utf8(data + name_off + abs_rel, len, buf, sizeof(buf));
+        } else if (plat == 0u) {
+            decode_utf16be_to_utf8(data + name_off + abs_rel, len, buf, sizeof(buf));
+        } else if (plat == 1u && enc == 0u) {
+            decode_macroman_to_utf8(data + name_off + abs_rel, len, buf, sizeof(buf));
+        } else {
+            continue;
+        }
+        if (ascii_ieq(buf, family_utf8)) return true;
+    }
+    return false;
 }
 
 bool im_fontset_inspect_face(const uint8_t *data, size_t size, uint32_t face_index, im_font_face_info *out) {
@@ -296,76 +370,59 @@ bool im_fontset_set_fallback(im_fontset *fs, uint32_t slot) {
     return true;
 }
 
-/* DirectWrite WWS attribute distance (Microsoft WPF/DirectWrite Font Selection Model, exact integer math):
-   Each face is mapped to 3D attribute space with weights:
-     X (stretch): 1100 per stretch step (1..9)
-     Y (style):    700 (Normal=0, Oblique=1, Italic=2; Normal<->Oblique closer than Normal<->Italic,
-                        and Oblique<->Italic distance is 1 step)
-     Z (weight):     5 per weight unit (500 per 100 weight units)
-   Wait: DirectWrite uses dot-product priority on (X, Y, Z) with exact tie-breaking:
-     1) Smaller squared Euclidean distance in (1100*ds, 700*dp, 5*dw)
-     2) Tie-breaker: closer stretch, then closer slope, then closer weight,
-        then Direction preference (for weight >= 500 prefer heavier, for weight <= 400 prefer lighter,
-        for 401..499 prefer lighter; for stretch <= 5 prefer narrower, > 5 prefer wider;
-        for Normal prefer Oblique over Italic). */
+/* DirectWrite WWS attribute vector matching (Microsoft DirectWrite Font Selection Model, exact integer math):
+   Map each (stretch, style, weight) into 3D space relative to Normal/Regular (5, 0, 400):
+     X = (stretch - 5) * 1100   (11 per stretch step)
+     Y = style * 700            (7 per style step: Normal=0, Oblique=1, Italic=2)
+     Z = (weight - 400) * 5     (5 per 100 weight units)
+   Primary key: squared Euclidean distance |C - R|^2 (smaller wins).
+   Secondary key: dot product (C - R) . R (smaller wins, e.g. for Oblique R=(0,700,0), Normal gives -490000 < Italic +490000).
+   Tertiary key: |dx|, |dy|, |dz|, then coordinate sign preference. */
 typedef struct wws_score {
     int64_t dist2;
+    int64_t dot;
     int32_t stretch_abs;
     int32_t slope_abs;
     int32_t weight_abs;
     int32_t dir_penalty;
 } wws_score;
 
-static int32_t slope_dist(im_font_slope req, im_font_slope cand) {
-    if (req == cand) return 0;
-    if (req == IM_FONT_SLOPE_NORMAL) {
-        return (cand == IM_FONT_SLOPE_OBLIQUE) ? 1 : 2;
-    }
-    if (req == IM_FONT_SLOPE_OBLIQUE) {
-        return (cand == IM_FONT_SLOPE_NORMAL) ? 1 : 2;
-    }
-    /* req == IM_FONT_SLOPE_ITALIC */
-    return (cand == IM_FONT_SLOPE_OBLIQUE) ? 1 : 2;
-}
-
 static wws_score score_face(const im_font_face_info *f, uint16_t req_w, uint8_t req_s, im_font_slope req_p) {
-    int32_t dw = (int32_t)f->weight - (int32_t)req_w;
-    int32_t ds = (int32_t)f->stretch - (int32_t)req_s;
-    int32_t aw = (dw < 0) ? -dw : dw;
-    int32_t as = (ds < 0) ? -ds : ds;
-    int32_t ap = slope_dist(req_p, f->slope);
+    int64_t rx = ((int64_t)req_s - 5) * 1100;
+    int64_t ry = (int64_t)req_p * 700;
+    int64_t rz = ((int64_t)req_w - 400) * 5;
 
-    /* DirectWrite WWS vector coordinates: stretch weight = 11, style weight = 7, weight weight = 5 per 100 units. */
-    int64_t vx = (int64_t)as * 1100;
-    int64_t vy = (int64_t)ap * 700;
-    int64_t vz = (int64_t)aw * 5;
-    int64_t dist2 = vx * vx + vy * vy + vz * vz;
+    int64_t cx = ((int64_t)f->stretch - 5) * 1100;
+    int64_t cy = (int64_t)f->slope * 700;
+    int64_t cz = ((int64_t)f->weight - 400) * 5;
 
-    /* Direction tie-breaker matching DirectWrite:
-       - Weight >= 500: heavier preferred over lighter; Weight < 500: lighter preferred over heavier (except 400..500: 500 beats 300 if equidistant).
-       - Stretch <= 5: narrower preferred over wider; Stretch > 5: wider preferred over narrower.
-       - Slope Normal: Oblique preferred over Italic. */
+    int64_t dx = cx - rx;
+    int64_t dy = cy - ry;
+    int64_t dz = cz - rz;
+
+    int64_t dist2 = dx * dx + dy * dy + dz * dz;
+    /* DirectWrite WWS dot-product tie-breaker: along weight and stretch axes, prefer moving
+       further in the requested direction away from Regular/Normal (larger dot); for Oblique style
+       with equidistant Normal and Italic, prefer Normal (simulated oblique beats cursive italic). */
+    int64_t dot = dx * rx - dy * ry + dz * rz;
+
+    int32_t as = (int32_t)(dx < 0 ? -dx : dx);
+    int32_t ap = (int32_t)(dy < 0 ? -dy : dy);
+    int32_t aw = (int32_t)(dz < 0 ? -dz : dz);
+
     int32_t dir_pen = 0;
-    if (dw != 0) {
-        bool want_heavier = (req_w >= 500u);
-        bool is_heavier = (dw > 0);
-        if (want_heavier != is_heavier) dir_pen += 1;
-    }
-    if (ds != 0) {
-        bool want_wider = (req_s > 5u);
-        bool is_wider = (ds > 0);
-        if (want_wider != is_wider) dir_pen += 4;
-    }
-    if (req_p == IM_FONT_SLOPE_NORMAL && f->slope == IM_FONT_SLOPE_ITALIC) {
-        dir_pen += 2;
-    }
+    if (dx > 0) dir_pen += 4;
+    if (dy > 0) dir_pen += 2;
+    if (dz > 0 && req_w < 500u) dir_pen += 1;
+    else if (dz < 0 && req_w >= 500u) dir_pen += 1;
 
-    wws_score sc = { dist2, as, ap, aw, dir_pen };
+    wws_score sc = { dist2, dot, as, ap, aw, dir_pen };
     return sc;
 }
 
 static bool score_better(wws_score a, wws_score b) {
     if (a.dist2 != b.dist2) return a.dist2 < b.dist2;
+    if (a.dot != b.dot) return a.dot > b.dot;
     if (a.stretch_abs != b.stretch_abs) return a.stretch_abs < b.stretch_abs;
     if (a.slope_abs != b.slope_abs) return a.slope_abs < b.slope_abs;
     if (a.weight_abs != b.weight_abs) return a.weight_abs < b.weight_abs;
@@ -380,13 +437,16 @@ int32_t im_fontset_match(const im_fontset *fs, const char *family, uint16_t weig
     if (stretch < 1u || stretch > 9u) stretch = IM_FONT_STRETCH_NORMAL;
 
     int32_t best_slot = -1;
-    wws_score best = { 0, 0, 0, 0, 0 };
+    wws_score best = { 0, 0, 0, 0, 0, 0 };
 
     if (family && family[0] != '\0') {
         for (uint32_t i = 0u; i < fs->count; i++) {
             const im_font_face_info *f = &fs->faces[i];
             if (!f->valid) continue;
-            if (!ascii_ieq(f->family, family) && !ascii_ieq(f->legacy_family, family)) continue;
+            if (!ascii_ieq(f->family, family) && !ascii_ieq(f->legacy_family, family) &&
+                !im_fontset_face_has_family(f->data, f->size, f->face_index, family)) {
+                continue;
+            }
             wws_score sc = score_face(f, weight, stretch, slope);
             if (best_slot < 0 || score_better(sc, best)) {
                 best_slot = (int32_t)i;
@@ -405,11 +465,13 @@ int32_t im_fontset_match(const im_fontset *fs, const char *family, uint16_t weig
     return -1;
 }
 
-bool im_fontset_open(const im_fontset *fs, int32_t slot, im_font *out_font) {
+static bool fs_open_with_slot(const im_fontset *fs, int32_t slot, im_font *out_font, int32_t *out_opened_slot) {
+    if (out_opened_slot) *out_opened_slot = -1;
     if (!fs || !out_font) return false;
     if (slot >= 0 && (uint32_t)slot < fs->count && fs->faces[slot].valid) {
         const im_font_face_info *f = &fs->faces[slot];
         if (im_font_init_face(out_font, f->data, f->size, f->face_index)) {
+            if (out_opened_slot) *out_opened_slot = slot;
             return true;
         }
     }
@@ -417,23 +479,28 @@ bool im_fontset_open(const im_fontset *fs, int32_t slot, im_font *out_font) {
         fs->fallback_index != slot && fs->faces[fs->fallback_index].valid) {
         const im_font_face_info *fb = &fs->faces[fs->fallback_index];
         if (im_font_init_face(out_font, fb->data, fb->size, fb->face_index)) {
+            if (out_opened_slot) *out_opened_slot = fs->fallback_index;
             return true;
         }
     }
     for (uint32_t i = 0u; i < fs->count; i++) {
         if ((int32_t)i == slot || (int32_t)i == fs->fallback_index) continue;
         if (fs->faces[i].valid && im_font_init_face(out_font, fs->faces[i].data, fs->faces[i].size, fs->faces[i].face_index)) {
+            if (out_opened_slot) *out_opened_slot = (int32_t)i;
             return true;
         }
     }
     return false;
 }
 
+bool im_fontset_open(const im_fontset *fs, int32_t slot, im_font *out_font) {
+    return fs_open_with_slot(fs, slot, out_font, NULL);
+}
+
 bool im_fontset_open_match(const im_fontset *fs, const char *family, uint16_t weight,
                            uint8_t stretch, im_font_slope slope, im_font *out_font, int32_t *out_slot) {
     int32_t slot = im_fontset_match(fs, family, weight, stretch, slope);
-    if (out_slot) *out_slot = slot;
-    return im_fontset_open(fs, slot, out_font);
+    return fs_open_with_slot(fs, slot, out_font, out_slot);
 }
 
 /* Keep str_len_max referenced cleanly if unused. */

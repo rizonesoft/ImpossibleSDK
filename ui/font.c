@@ -596,6 +596,28 @@ bool im_font_init_face(im_font *font, const uint8_t *data, size_t size, uint32_t
             zero_bytes(font, sizeof(*font));
             return false;
         }
+        uint32_t prev_off = 0u;
+        for (uint32_t gi = 0u; gi <= (uint32_t)num_glyphs; gi++) {
+            uint32_t goff = 0u;
+            if (loc_fmt == 0) {
+                uint16_t raw16 = 0u;
+                if (!rd_u16(data, size, (size_t)font->loca_off + (size_t)gi * 2u, &raw16)) {
+                    zero_bytes(font, sizeof(*font));
+                    return false;
+                }
+                goff = (uint32_t)raw16 * 2u;
+            } else {
+                if (!rd_u32(data, size, (size_t)font->loca_off + (size_t)gi * 4u, &goff)) {
+                    zero_bytes(font, sizeof(*font));
+                    return false;
+                }
+            }
+            if (goff < prev_off || goff > font->glyf_len) {
+                zero_bytes(font, sizeof(*font));
+                return false;
+            }
+            prev_off = goff;
+        }
     }
 
     if (font->gpos_len > 0) discover_gpos_kern(font);

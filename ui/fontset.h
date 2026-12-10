@@ -59,6 +59,13 @@ void im_fontset_init(im_fontset *fs, im_allocator alloc);
 /* Release face table storage owned by fs (caller-owned font buffers are not freed). */
 void im_fontset_destroy(im_fontset *fs);
 
+/* Return the number of faces in data[0..size-1] (1 for single SFNT, N for TTC, 0 if invalid header). */
+uint32_t im_fontset_face_count(const uint8_t *data, size_t size);
+
+/* Validate and check whether face_index in data[0..size-1] matches family_utf8 in any localized WWS,
+   typographic, or legacy family name record (ASCII case-insensitive, exact UTF-8 for non-ASCII). */
+bool im_fontset_face_has_family(const uint8_t *data, size_t size, uint32_t face_index, const char *family_utf8);
+
 /* Validate and parse metadata (family, weight, stretch, slope) for one face in data[0..size-1].
    Returns false and zeroes *out on any truncated, corrupt, or unsupported font. */
 bool im_fontset_inspect_face(const uint8_t *data, size_t size, uint32_t face_index, im_font_face_info *out);

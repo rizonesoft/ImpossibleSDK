@@ -82,9 +82,9 @@ static bool wf_read_file(const wchar_t *path, im_win_font_buffer *out) {
 static bool wf_try_file_match(const wchar_t *full_path, const char *family_utf8, im_win_font_buffer *out_buf) {
     im_win_font_buffer cand = { NULL, 0u };
     if (!wf_read_file(full_path, &cand)) return false;
-    im_font_face_info info;
-    if (im_fontset_inspect_face(cand.data, cand.size, 0u, &info)) {
-        if (wf_ieq(info.family, family_utf8) || wf_ieq(info.legacy_family, family_utf8)) {
+    uint32_t nfaces = im_fontset_face_count(cand.data, cand.size);
+    for (uint32_t fi = 0u; fi < nfaces; fi++) {
+        if (im_fontset_face_has_family(cand.data, cand.size, fi, family_utf8)) {
             *out_buf = cand;
             return true;
         }

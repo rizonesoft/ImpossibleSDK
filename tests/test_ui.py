@@ -5134,17 +5134,25 @@ class Drawing(unittest.TestCase):
                 f"req #{idx} ({fam} w={w} s={s} slope={p}): sdk={sdk_file} != DirectWrite={dw_map[idx]}",
             )
 
-        # 3. Host lookup: Segoe UI Variable on Windows 11 (when installed) + deterministic absence fallback to Selawik.
-        with tempfile.TemporaryDirectory() as empty_td:
+        # 3. Host lookup: Segoe UI Variable, TTC face-index > 0 (Cambria Math), localized UTF-8 (MS Gothic JP),
+        #    deterministic absence fallback to Selawik, and mixed-dir renamed target (non-first file).
+        with tempfile.TemporaryDirectory() as empty_td, tempfile.TemporaryDirectory() as mixed_td:
+            mixed_p = Path(mixed_td)
+            shutil.copy2(ROOT / "fonts" / "CascadiaCode-Regular.ttf", mixed_p / "00_aaa_other.ttf")
+            shutil.copy2(ROOT / "fonts" / "selawk.ttf", mixed_p / "zz_renamed_target.ttf")
             h_res = subprocess.run(
-                [str(exe), "--check-host", w_fonts, win_path(Path(empty_td))],
+                [str(exe), "--check-host", w_fonts, win_path(Path(empty_td)), win_path(mixed_p)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL,
             )
             self.assertEqual(h_res.returncode, 0, h_res.stdout + h_res.stderr)
             self.assertIn("HOST_FALLBACK=OK", h_res.stdout)
-            segoe_var_path = Path(r"C:\Windows\Fonts\SegUIVar.ttf") if os.name == "nt" else Path("/mnt/c/Windows/Fonts/SegUIVar.ttf")
-            if segoe_var_path.is_file():
+            win_fonts = Path(r"C:\Windows\Fonts") if os.name == "nt" else Path("/mnt/c/Windows/Fonts")
+            if (win_fonts / "SegUIVar.ttf").is_file():
                 self.assertIn("HOST_SEGOE_VAR=FOUND", h_res.stdout)
+            if (win_fonts / "cambria.ttc").is_file():
+                self.assertIn("HOST_CAMBRIA_MATH=FOUND", h_res.stdout)
+            if (win_fonts / "msgothic.ttc").is_file():
+                self.assertIn("HOST_MSGOTHIC_JP=FOUND", h_res.stdout)
 
         # 4. Every prefix (0..size-1) of every bundled font is refused and falls back cleanly.
         p_res = subprocess.run(
