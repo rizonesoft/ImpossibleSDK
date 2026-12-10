@@ -918,6 +918,30 @@ int im_main(void) {
             im_tree_remove_observer(&t, destructive_obs_cb, &cnt_ctx);
         }
 
+        /* Whole-tree im_tree_destroy inside an IM_TREE_OBS_REPOSITION observer invalidates outer slot safely! */
+        {
+            im_tree wt; im_tree_init(&wt, alloc);
+            im_node *wsp = im_tree_create_node(&wt, IM_ELEM_STACK_PANEL, "Wsp");
+            im_node *wa = im_tree_create_node(&wt, IM_ELEM_BORDER, "Wa");
+            im_node *wb = im_tree_create_node(&wt, IM_ELEM_BORDER, "Wb");
+            im_node_set_size(wa, FX(20), FX(10));
+            im_node_set_size(wb, FX(20), FX(10));
+            im_tree_append_child(&wt, wsp, wa);
+            im_tree_append_child(&wt, wsp, wb);
+            wt.root = wsp;
+            im_layout_run(&wt, wsp, FX(80), FX(80), IM_ONE);
+            /* Use a second observer that would crash if notified after whole-tree teardown! */
+            destructive_obs_ctx w2 = { &wt, NULL, 0, 0 };
+            destructive_obs_ctx w1 = { &wt, wsp, 0, 0 };
+            im_tree_add_observer(&wt, destructive_obs_cb, &w1);
+            im_tree_add_observer(&wt, destructive_obs_cb, &w2);
+            im_node_set_size(wa, FX(20), FX(25));
+            im_layout_run(&wt, wsp, FX(80), FX(80), IM_ONE);
+            CHECK(w1.detach_calls == 1 && w2.detach_calls == 0 && wt.root == NULL,
+                  "Whole-tree teardown during reposition invalidates outer notifying slot and stops second observer");
+            im_tree_destroy(&wt);
+        }
+
         im_tree_destroy_subtree(&other, foreign);
         im_tree_destroy(&other);
         im_tree_destroy(&t);

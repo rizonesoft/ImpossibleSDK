@@ -103,16 +103,19 @@ static bool notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind
 
 void im_tree_destroy(im_tree *tree) {
     if (!tree) return;
+    for (uint32_t ns = 0; ns < IM_TREE_MAX_NOTIFY_DEPTH; ns++) {
+        tree->notifying_stack[ns] = NULL;
+    }
+    tree->replacing_node = NULL;
+    tree->replacing_new = NULL;
+    tree->has_pending_repositions = false;
     if (tree->root) {
         notify_tree_observers(tree, tree->root, IM_TREE_OBS_DESTROY);
         destroy_node_recursive(tree, tree->root);
         tree->root = NULL;
     }
     tree->observer_count = 0u;
-    tree->replacing_node = NULL;
-    tree->replacing_new = NULL;
     tree->notifying_depth = 0u;
-    tree->has_pending_repositions = false;
     tree->next_node_uid = 0u;
     for (uint32_t i = 0; i < IM_TREE_MAX_OBSERVERS; i++) {
         tree->observers[i].fn = NULL;
@@ -223,19 +226,27 @@ static bool notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind
     uint32_t count = tree->observer_count;
     if (count > IM_TREE_MAX_OBSERVERS) count = IM_TREE_MAX_OBSERVERS;
     for (uint32_t i = 0; i < count; i++) snap[i] = tree->observers[i];
-    if (tree->notifying_depth >= IM_TREE_MAX_NOTIFY_DEPTH) return false;
+    if (tree->notifying_depth >= IM_TREE_MAX_NOTIFY_DEPTH) {
+        /* Never suppress IM_TREE_OBS_DESTROY cleanup even at max nesting depth! */
+        if (kind == IM_TREE_OBS_DESTROY) {
+            for (uint32_t i = 0; i < count; i++) {
+                if (snap[i].fn) snap[i].fn(tree, node, kind, snap[i].ctx);
+            }
+        }
+        return false;
+    }
     uint32_t slot = tree->notifying_depth++;
     tree->notifying_stack[slot] = node;
     for (uint32_t i = 0; i < count; i++) {
         if (tree->notifying_stack[slot] != node) {
-            tree->notifying_depth = slot;
-            return false; /* An observer (direct or nested) destroyed node. */
+            if (tree->notifying_depth > slot) tree->notifying_depth = slot;
+            return false; /* An observer (direct, nested, or whole-tree destroy) destroyed node. */
         }
         if (snap[i].fn) snap[i].fn(tree, node, kind, snap[i].ctx);
     }
     bool survived = (tree->notifying_stack[slot] == node && !node->destroying);
     tree->notifying_stack[slot] = NULL;
-    tree->notifying_depth = slot;
+    if (tree->notifying_depth > slot) tree->notifying_depth = slot;
     return survived;
 }
 

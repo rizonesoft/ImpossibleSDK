@@ -909,8 +909,9 @@ static void controller_on_tree_event(im_tree *tree, im_node *node, im_tree_obs_k
         controller_unregister_subtree(ctrl, node, true);
         const im_node *parent = node->detached_from_parent;
         if (parent && find_child_decl(parent, IM_ELEM_ADD_DELETE_THEME_TRANSITION) && !ctrl->reduced_motion) {
+            /* Only capture pixel snapshots via the isolated subtree renderer (never copy composited sibling/background pixels). */
             if (on_delete_snapshot_impl(parent, &ctrl->ghosts, node, node->node_uid, 0xFF808080u,
-                                        ctrl->snapshot_canvas, ctrl->render_node, ctrl->render_ctx,
+                                        NULL, ctrl->render_node, ctrl->render_ctx,
                                         ctrl->snapshot_scale, ctrl->alloc, NULL, ctrl->now_ms, false)) {
                 controller_mark_dirty(ctrl);
             }
