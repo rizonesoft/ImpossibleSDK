@@ -144,13 +144,202 @@ static void emit_live_shots(im_allocator alloc) {
     im_tree_destroy(&t);
 }
 
+static const wchar_t *find_arg_value_w(const wchar_t *cmd, const char *prefix) {
+    if (!cmd || !prefix) return NULL;
+    for (const wchar_t *p = cmd; *p; p++) {
+        const wchar_t *a = p;
+        const char *b = prefix;
+        while (*a && *b && *a == (wchar_t)(unsigned char)*b) { a++; b++; }
+        if (*b == '\0') return a;
+    }
+    return NULL;
+}
+
+static bool parse_hex_u32_w(const wchar_t **pp, uint32_t *out) {
+    const wchar_t *p = *pp;
+    uint32_t v = 0;
+    for (int i = 0; i < 8; i++) {
+        wchar_t ch = p[i];
+        uint32_t d;
+        if (ch >= L'0' && ch <= L'9') d = (uint32_t)(ch - L'0');
+        else if (ch >= L'a' && ch <= L'f') d = 10u + (uint32_t)(ch - L'a');
+        else if (ch >= L'A' && ch <= L'F') d = 10u + (uint32_t)(ch - L'A');
+        else return false;
+        v = (v << 4) | d;
+    }
+    *pp = p + 8;
+    *out = v;
+    return true;
+}
+
+static bool parse_7_accents_w(const wchar_t *p, im_accent_shades *out) {
+    uint32_t vals[7];
+    for (int i = 0; i < 7; i++) {
+        if (i > 0) {
+            if (*p != L',') return false;
+            p++;
+        }
+        if (!parse_hex_u32_w(&p, &vals[i])) return false;
+    }
+    out->accent = vals[0];
+    out->light1 = vals[1]; out->light2 = vals[2]; out->light3 = vals[3];
+    out->dark1 = vals[4]; out->dark2 = vals[5]; out->dark3 = vals[6];
+    return true;
+}
+
+static void emit_live_shared_tree(im_allocator alloc, const im_accent_shades *os_accents) {
+    /* One shared im_tree matching ProbeLiveThemeChangesAsync (280x208, #202020):
+       panelA (y=8) + panelB (y=108), each with 12 Buttons (Standard/Accent/Subtle x Normal/PointerOver/Pressed/Disabled). */
+    enum { W = 280, H = 208 };
+    static uint32_t pix_before[W * H];
+    static uint32_t pix_during[W * H];
+    static uint32_t pix_after[W * H];
+    static const im_template_id k_tpls[3] = {
+        IM_TEMPLATE_BUTTON, IM_TEMPLATE_BUTTON_ACCENT, IM_TEMPLATE_BUTTON_SUBTLE
+    };
+    static const char *k_states[4] = { "Normal", "PointerOver", "Pressed", "Disabled" };
+
+    im_palette win_dark = { .theme = IM_DARK };
+    im_accent_set_os_shades(&win_dark, os_accents);
+
+    im_tree t;
+    im_tree_init(&t, alloc);
+    im_node *win = im_tree_create_node(&t, IM_ELEM_GRID, "Win");
+    im_node *panelA = im_tree_create_node(&t, IM_ELEM_BORDER, "PanelA");
+    im_node *panelB = im_tree_create_node(&t, IM_ELEM_BORDER, "PanelB");
+    im_tree_append_child(&t, win, panelA);
+    im_tree_append_child(&t, win, panelB);
+    t.root = win;
+
+    im_node *nodes[2][12];
+    im_state_machine sms[2][12];
+    im_node *panels[2] = { panelA, panelB };
+    for (int pi = 0; pi < 2; pi++) {
+        for (int row = 0; row < 3; row++) {
+            for (int col = 0; col < 4; col++) {
+                int idx = row * 4 + col;
+                im_node *bn = im_tree_create_node(&t, IM_ELEM_BUTTON, "Btn");
+                im_tree_append_child(&t, panels[pi], bn);
+                nodes[pi][idx] = bn;
+                im_states_init(&sms[pi][idx], k_tpls[row], &win_dark);
+                im_states_set_resource_context(&sms[pi][idx], bn, &win_dark);
+                im_states_go_to(&sms[pi][idx], k_states[col], 0u);
+            }
+        }
+    }
+
+    uint32_t *frames[3] = { pix_before, pix_during, pix_after };
+    for (int phase = 0; phase < 3; phase++) {
+        if (phase == 1) {
+            im_node_set_requested_theme(panelA, IM_REQ_THEME_LIGHT);
+            im_resources_set_brush_override_by_name(&t, panelA, IM_REQ_THEME_DEFAULT, "AccentFillColorDefaultBrush", 0xFFD13438u);
+            im_resources_set_brush_override_by_name(&t, panelA, IM_REQ_THEME_DEFAULT, "AccentFillColorSecondaryBrush", 0xFFD13438u);
+            im_resources_set_brush_override_by_name(&t, panelA, IM_REQ_THEME_DEFAULT, "AccentFillColorTertiaryBrush", 0xFFD13438u);
+            im_resources_restyle_tree(&t, win, &win_dark, 0u);
+            for (int pi = 0; pi < 2; pi++)
+                for (int idx = 0; idx < 12; idx++)
+                    im_states_refresh_theme(&sms[pi][idx], &win_dark, 0u);
+        } else if (phase == 2) {
+            im_node_set_requested_theme(panelA, IM_REQ_THEME_DEFAULT);
+            im_resources_clear_brush_override_by_name(panelA, IM_REQ_THEME_DEFAULT, "AccentFillColorDefaultBrush");
+            im_resources_clear_brush_override_by_name(panelA, IM_REQ_THEME_DEFAULT, "AccentFillColorSecondaryBrush");
+            im_resources_clear_brush_override_by_name(panelA, IM_REQ_THEME_DEFAULT, "AccentFillColorTertiaryBrush");
+            im_resources_restyle_tree(&t, win, &win_dark, 0u);
+            for (int pi = 0; pi < 2; pi++)
+                for (int idx = 0; idx < 12; idx++)
+                    im_states_refresh_theme(&sms[pi][idx], &win_dark, 0u);
+        }
+        uint32_t *pix = frames[phase];
+        for (int i = 0; i < W * H; i++) pix[i] = 0xFF202020u;
+        im_surface s = { pix, W, H, W, win_dark, IM_ONE, NULL, NULL };
+        for (int pi = 0; pi < 2; pi++) {
+            int panel_y = (pi == 0) ? 8 : 108;
+            for (int row = 0; row < 3; row++) {
+                for (int col = 0; col < 4; col++) {
+                    int idx = row * 4 + col;
+                    int x0 = 12 + col * 64;
+                    int y0 = panel_y + 4 + row * 28;
+                    im_states_draw_button(&sms[pi][idx], &s, (im_rect){ FX(x0), FX(y0), FX(x0 + 60), FX(y0 + 24) }, 0u);
+                }
+            }
+        }
+        for (int i = 0; i < W * H; i++) pix[i] |= 0xFF000000u;
+    }
+
+    if (!buf_eq(pix_before, pix_after, W * H)) {
+        im_tree_destroy(&t);
+        ExitProcess(4);
+    }
+
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD written = 0;
+    WriteFile(h, pix_before, sizeof(pix_before), &written, NULL);
+    WriteFile(h, pix_during, sizeof(pix_during), &written, NULL);
+    WriteFile(h, pix_after, sizeof(pix_after), &written, NULL);
+    im_tree_destroy(&t);
+}
+
+static int check_os_accent(const im_accent_shades *os) {
+    im_palette p = { .theme = IM_DARK };
+    im_accent_set_os_shades(&p, os);
+    if (p.slot[IM_SLOT_ACCENT] != os->accent ||
+        p.slot[IM_SLOT_ACCENT_COLOR_LIGHT_1] != os->light1 ||
+        p.slot[IM_SLOT_ACCENT_COLOR_LIGHT_2] != os->light2 ||
+        p.slot[IM_SLOT_ACCENT_COLOR_LIGHT_3] != os->light3 ||
+        p.slot[IM_SLOT_ACCENT_COLOR_DARK_1] != os->dark1 ||
+        p.slot[IM_SLOT_ACCENT_COLOR_DARK_2] != os->dark2 ||
+        p.slot[IM_SLOT_ACCENT_COLOR_DARK_3] != os->dark3) {
+        return 5;
+    }
+    im_accent_shades drv;
+    im_accent_derive(os->accent, &drv);
+    const uint32_t got[6] = { drv.light1, drv.light2, drv.light3, drv.dark1, drv.dark2, drv.dark3 };
+    const uint32_t ref[6] = { os->light1, os->light2, os->light3, os->dark1, os->dark2, os->dark3 };
+    int worst = 0;
+    for (int i = 0; i < 6; i++) {
+        for (int shift = 0; shift <= 16; shift += 8) {
+            int d = (int)((got[i] >> shift) & 0xFFu) - (int)((ref[i] >> shift) & 0xFFu);
+            if (d < 0) d = -d;
+            if (d > worst) worst = d;
+        }
+    }
+    char msg[96];
+    /* Print worst channel diff for live test diagnostics. */
+    int n = 0;
+    const char *lbl = "OS_ACCENT_WORST=";
+    while (lbl[n]) { msg[n] = lbl[n]; n++; }
+    if (worst >= 100) msg[n++] = (char)('0' + (worst / 100) % 10);
+    if (worst >= 10) msg[n++] = (char)('0' + (worst / 10) % 10);
+    msg[n++] = (char)('0' + (worst % 10));
+    msg[n++] = '\n';
+    msg[n] = '\0';
+    DWORD w = 0;
+    WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), msg, (DWORD)n, &w, NULL);
+    return (worst <= 12) ? 0 : 6;
+}
+
 int im_main(void) {
     heap_ctx hctx = { GetProcessHeap(), 0u, 0u };
     im_allocator alloc = { h_alloc, h_realloc, h_free, &hctx };
 
-    if (has_arg_w(GetCommandLineW(), "--live-shots")) {
+    const wchar_t *cmdline = GetCommandLineW();
+    if (has_arg_w(cmdline, "--live-shots")) {
         emit_live_shots(alloc);
         return (hctx.used == 0u) ? 0 : 2;
+    }
+    const wchar_t *st_arg = find_arg_value_w(cmdline, "--live-shared-tree=");
+    if (st_arg) {
+        im_accent_shades os_acc;
+        if (!parse_7_accents_w(st_arg, &os_acc)) return 3;
+        emit_live_shared_tree(alloc, &os_acc);
+        return (hctx.used == 0u) ? 0 : 2;
+    }
+    const wchar_t *acc_arg = find_arg_value_w(cmdline, "--check-os-accent=");
+    if (acc_arg) {
+        im_accent_shades os_acc;
+        if (!parse_7_accents_w(acc_arg, &os_acc)) return 3;
+        int rc = check_os_accent(&os_acc);
+        return (rc == 0 && hctx.used == 0u) ? 0 : (rc ? rc : 2);
     }
 
     /* 1. 1,000-color accent derivation dump + OS-supplied 7-shade verbatim preservation. */

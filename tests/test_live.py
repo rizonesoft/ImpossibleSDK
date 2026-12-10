@@ -1980,6 +1980,15 @@ class LiveReference(unittest.TestCase):
                     }
                 ],
             },
+            {
+                "id": "shared-tree-live-mutate",
+                "case_group": "theme_live_mutate",
+                "control": "Border",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 280, "height": 208, "background": "#FF202020"},
+                "properties": {"Width": 280, "Height": 208},
+            },
         ]
 
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-theme-") as build_tmp:
@@ -2003,6 +2012,67 @@ class LiveReference(unittest.TestCase):
                         worst_edge = max(worst_edge, off)
                 self.assertLessEqual(worst_edge, 2, f"{cid} straight edge diff={worst_edge} > 2")
                 self.assertLessEqual(worst_corner, 40, f"{cid} corner diff={worst_corner} > 40")
+
+            # Live OS accent read-back (UISettings 7 slots) + shared-tree before/during/after comparison.
+            manifest = json.loads((out_dir / "cases.json").read_text(encoding="utf-8"))
+            acc = manifest.get("accents", {})
+            os_accent_keys = (
+                "Accent", "AccentLight1", "AccentLight2", "AccentLight3",
+                "AccentDark1", "AccentDark2", "AccentDark3",
+            )
+            for k in os_accent_keys:
+                self.assertIn(k, acc, f"missing live UISettings accent slot {k}")
+            acc_csv = ",".join(acc[k] for k in os_accent_keys)
+            acc_chk = subprocess.run(
+                [str(res_exe), f"--check-os-accent={acc_csv}"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertEqual(acc_chk.returncode, 0, f"live OS accent check failed ({acc_csv}): {acc_chk.stdout}{acc_chk.stderr}")
+
+            # Verify shared-tree before/during/after across Standard/Accent/Subtle x Normal/PointerOver/Pressed/Disabled.
+            st_entry = next(c for c in manifest["cases"] if c["id"] == "shared-tree-live-mutate")
+            st_meta = st_entry["theme_live_mutate"]
+            self.assertTrue(st_meta["restored"], "shared-tree finally restore did not run")
+            self.assertEqual((st_meta["width"], st_meta["height"]), (280, 208))
+            st_bytes = 280 * 208 * 4
+            sdk_st = subprocess.check_output(
+                [str(res_exe), f"--live-shared-tree={acc_csv}"],
+                stdin=subprocess.DEVNULL,
+            )
+            self.assertEqual(len(sdk_st), 3 * st_bytes)
+            win_before = (out_dir / st_meta["before"]).read_bytes()
+            win_during = (out_dir / st_meta["during"]).read_bytes()
+            win_after = (out_dir / st_meta["after"]).read_bytes()
+            self.assertEqual(win_before, win_after, "WinUI shared tree did not restore identically after theme+accent revert")
+
+            # Check interior center of every 60x24 button cell (2 panels x 3 styles x 4 states) across before/during/after.
+            for phase_idx, (phase_name, win_buf) in enumerate((("before", win_before), ("during", win_during), ("after", win_after))):
+                sdk_buf = sdk_st[phase_idx * st_bytes : (phase_idx + 1) * st_bytes]
+                for pi, panel_y in enumerate((8, 108)):
+                    for row in range(3):
+                        for col in range(4):
+                            cx = 12 + col * 64 + 30
+                            cy = panel_y + 4 + row * 28 + 12
+                            p = (cy * 280 + cx) * 4
+                            off = max(abs(sdk_buf[p + c] - win_buf[p + c]) for c in range(3))
+                            self.assertLessEqual(
+                                off, 6,
+                                f"shared-tree {phase_name} panel={pi} style={row} state={col} center diff={off} > 6 "
+                                f"(sdk={sdk_buf[p:p+3].hex()} winui={win_buf[p:p+3].hex()})",
+                            )
+                # Untouched sibling panelB must be identical between before and during in WinUI too.
+                if phase_name == "during":
+                    for y in range(108, 200):
+                        row_off = y * 280 * 4
+                        self.assertEqual(
+                            win_before[row_off : row_off + 280 * 4],
+                            win_during[row_off : row_off + 280 * 4],
+                            f"untouched sibling panelB changed at y={y} during panelA mutation",
+                        )
+
+            # High-contrast reporting: never falsely claim unavailable presets live-verified.
+            self.assertIn("high_contrast", manifest)
+            self.assertIn("high_contrast_scheme", manifest)
 
     def test_live_text_block_paragraph_breaks_match_sdk(self):
         """D01 T01 s5: real WinUI 3 TextBlock paragraph line breaks and alignment origins match ui/text.c."""

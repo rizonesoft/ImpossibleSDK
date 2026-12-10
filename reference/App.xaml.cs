@@ -1952,6 +1952,10 @@ public partial class App : Application
             {
                 entry["theme_transitions"] = await ProbeThemeTransitionsAsync(innerFrame);
             }
+            if (string.Equals(spec.CaseGroup, "theme_live_mutate", StringComparison.Ordinal))
+            {
+                entry["theme_live_mutate"] = await ProbeLiveThemeChangesAsync(innerFrame, folder, spec.Id);
+            }
             results.Add(entry);
         }
 
@@ -2009,10 +2013,13 @@ public partial class App : Application
             }
         }
 
+        var a11y = new AccessibilitySettings();
         var manifest = new
         {
             scale = canvas.XamlRoot.RasterizationScale,
             accents,
+            high_contrast = a11y.HighContrast,
+            high_contrast_scheme = a11y.HighContrastScheme ?? "",
             installed_fonts = installedFonts.ToArray(),
             installed_font_ranges = installedFontRanges,
             cases = results,
@@ -2173,6 +2180,119 @@ public partial class App : Application
         {
             ["defaults"] = defaults,
             ["tracks"] = tracks,
+        };
+    }
+
+    private static async Task<Dictionary<string, object?>> ProbeLiveThemeChangesAsync(Grid host, string folder, string caseId)
+    {
+        var rootCanvas = new Canvas { Width = 280, Height = 208, Background = new SolidColorBrush(Color.FromArgb(255, 32, 32, 32)) };
+        var panelA = new Border { Width = 264, Height = 92, RequestedTheme = ElementTheme.Default };
+        var panelB = new Border { Width = 264, Height = 92, RequestedTheme = ElementTheme.Default };
+        Canvas.SetLeft(panelA, 8);
+        Canvas.SetTop(panelA, 8);
+        Canvas.SetLeft(panelB, 8);
+        Canvas.SetTop(panelB, 108);
+
+        var gridA = new Canvas { Width = 264, Height = 92 };
+        var gridB = new Canvas { Width = 264, Height = 92 };
+        panelA.Child = gridA;
+        panelB.Child = gridB;
+
+        Style? accentStyle = Current.Resources.TryGetValue("AccentButtonStyle", out object? aObj) ? aObj as Style : null;
+        Style? subtleStyle = Current.Resources.TryGetValue("SubtleButtonStyle", out object? sObj) ? sObj as Style : null;
+        string[] states = { "Normal", "PointerOver", "Pressed", "Disabled" };
+
+        var allButtons = new List<(Button btn, string state)>();
+        void PopulatePanel(Canvas panelGrid)
+        {
+            for (int row = 0; row < 3; row++)
+            {
+                for (int col = 0; col < 4; col++)
+                {
+                    var b = new Button
+                    {
+                        Width = 60,
+                        Height = 24,
+                        Content = "",
+                        IsTabStop = false,
+                        Padding = new Thickness(0),
+                        IsEnabled = (col != 3),
+                    };
+                    if (row == 1 && accentStyle != null) b.Style = accentStyle;
+                    else if (row == 2 && subtleStyle != null) b.Style = subtleStyle;
+                    Canvas.SetLeft(b, 4 + col * 64);
+                    Canvas.SetTop(b, 4 + row * 28);
+                    panelGrid.Children.Add(b);
+                    allButtons.Add((b, states[col]));
+                }
+            }
+        }
+        PopulatePanel(gridA);
+        PopulatePanel(gridB);
+        rootCanvas.Children.Add(panelA);
+        rootCanvas.Children.Add(panelB);
+        host.Children.Add(rootCanvas);
+
+        async Task ApplyStatesAsync()
+        {
+            rootCanvas.UpdateLayout();
+            await WaitFramesAsync(2);
+            foreach (var (btn, st) in allButtons)
+            {
+                if (st != "Disabled")
+                {
+                    VisualStateManager.GoToState(btn, st, false);
+                }
+            }
+            rootCanvas.UpdateLayout();
+            await WaitFramesAsync(2);
+        }
+
+        string beforeFile = $"{caseId}-before.bgra";
+        string duringFile = $"{caseId}-during.bgra";
+        string afterFile = $"{caseId}-after.bgra";
+        int w = 0, h = 0;
+        bool restored = false;
+
+        try
+        {
+            await ApplyStatesAsync();
+            var (pixBefore, wb, hb) = await CaptureSettledAsync(rootCanvas, $"{caseId}-before");
+            w = wb; h = hb;
+            File.WriteAllBytes(Path.Combine(folder, beforeFile), pixBefore);
+
+            // Mutate panelA IN PLACE on the same running tree: Light theme + red accent brush overrides.
+            // Sibling panelB stays untouched (Dark + system accent).
+            panelA.RequestedTheme = ElementTheme.Light;
+            var redOverride = new SolidColorBrush(Color.FromArgb(255, 0xD1, 0x34, 0x38));
+            panelA.Resources["AccentFillColorDefaultBrush"] = redOverride;
+            panelA.Resources["AccentFillColorSecondaryBrush"] = redOverride;
+            panelA.Resources["AccentFillColorTertiaryBrush"] = redOverride;
+            await ApplyStatesAsync();
+            var (pixDuring, _, _) = await CaptureSettledAsync(rootCanvas, $"{caseId}-during");
+            File.WriteAllBytes(Path.Combine(folder, duringFile), pixDuring);
+        }
+        finally
+        {
+            panelA.RequestedTheme = ElementTheme.Default;
+            panelA.Resources.Remove("AccentFillColorDefaultBrush");
+            panelA.Resources.Remove("AccentFillColorSecondaryBrush");
+            panelA.Resources.Remove("AccentFillColorTertiaryBrush");
+            await ApplyStatesAsync();
+            var (pixAfter, _, _) = await CaptureSettledAsync(rootCanvas, $"{caseId}-after");
+            File.WriteAllBytes(Path.Combine(folder, afterFile), pixAfter);
+            restored = true;
+            host.Children.Remove(rootCanvas);
+        }
+
+        return new Dictionary<string, object?>
+        {
+            ["before"] = beforeFile,
+            ["during"] = duringFile,
+            ["after"] = afterFile,
+            ["width"] = w,
+            ["height"] = h,
+            ["restored"] = restored,
         };
     }
 }
