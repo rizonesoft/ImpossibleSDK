@@ -444,7 +444,9 @@ Filled and stroked curves for check marks, rings, icons and charts of any kind, 
 
 ## 14. Theme, accent and contrast changes while running
 
-> **Started:** 2026-11-25T10:12Z
+> **Started:** 2026-12-10T02:48Z
+
+**Corrected 2026-12-10:** re-planned with `todo-graph.py replan`; the build first began at 2026-11-25T10:12Z; its review chain is kept as `docs/reviews/01-interface/D01-T01-s14-chain1.md`.
 
 Light, dark, contrast and accent change at any moment, on the whole window or on one subtree.
 
