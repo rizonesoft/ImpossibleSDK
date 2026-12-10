@@ -974,8 +974,12 @@ static bool layout_slice(im_allocator alloc, const char *text, uint32_t text_len
                 uint32_t be = items[chosen - 1u].byte_off + items[chosen - 1u].byte_len;
 
                 if (is_last_allowed && has_more && style->trim != IM_PARA_TRIM_NONE) {
+                    /* Match WinUI 3 TextBlock (TextWrapping=Wrap + MaxLines): trim within the
+                       wrapped line [p, chosen) rather than pulling characters from the next hidden line. */
+                    uint32_t trim_end = chosen;
+                    while (trim_end > p && is_trailing_space_cp(items[trim_end - 1u].cp)) --trim_end;
                     uint32_t ell_run = items[p].run_idx;
-                    uint32_t cut = compute_trim_cut(items, p, seg_end, lbreaks, gbreaks,
+                    uint32_t cut = compute_trim_cut(items, p, trim_end, lbreaks, gbreaks,
                                                     runs, style, def_tab, effective_max_w, &ell_run);
                     uint32_t tbe = (cut > p) ? (items[cut - 1u].byte_off + items[cut - 1u].byte_len) : bs;
                     ok = emit_line(lvec, gvec, items, p, cut, bs, tbe,
