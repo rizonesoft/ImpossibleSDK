@@ -4886,6 +4886,8 @@ class Drawing(unittest.TestCase):
                         cyc = 100000 + t * 20000
                     elif s == "fill":
                         cyc = 2000000 if t < 3 else 4000000
+                    elif s == "shadow":
+                        cyc = 1000000 if (t % 2 == 0) else 3000000
                     else:
                         cyc = 100000
                     lines.append(f"SCENE {s} {t} {cyc} 100000 {cyc // 100}")
@@ -4900,6 +4902,7 @@ class Drawing(unittest.TestCase):
             )
             self.assertNotEqual(b_uns.returncode, 0, "unstable/bimodal measurement unexpectedly passed --check")
             self.assertIn("FAIL: rounded: unstable spread", b_uns.stderr)
+            self.assertIn("FAIL: shadow: unstable spread", b_uns.stderr)
             self.assertIn("FAIL: fill: 40.000 cyc/px > budget 25.000", b_uns.stderr)
 
         # Verify parts.json names ui/simd/draw_sse2.c as optional (not in portable sources).

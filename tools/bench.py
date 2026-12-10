@@ -98,13 +98,17 @@ def main() -> int:
         for name in EXPECTED_SCENES:
             raw = samples[name]
             # Use the full 21-trial median for budget enforcement (so a few fast trials can never mask
-            # sustained over-budget runs), and compare the first-half vs second-half 10-trial medians
-            # for <= 5% stability (detecting sustained drift or bimodal regime changes).
+            # sustained over-budget runs), and check BOTH half-to-half drift AND the relative standard
+            # error of mean absolute deviation across all 21 trials so interleaved contention like
+            # [10,30]*10+[10] (se ~20.8%) fails immediately while normal single-trial OS jitter passes.
             med = statistics.median(raw)
             half = len(raw) // 2
             h1 = statistics.median(raw[:half])
             h2 = statistics.median(raw[-half:])
-            spread_pct = (abs(h1 - h2) / med) * 100.0 if med > 0 else 100.0
+            drift_pct = (abs(h1 - h2) / med) * 100.0 if med > 0 else 100.0
+            mean_dev = sum(abs(x - med) for x in raw) / len(raw)
+            se_pct = ((mean_dev / math.sqrt(len(raw))) / med) * 100.0 if med > 0 else 100.0
+            spread_pct = max(drift_pct, se_pct)
             line = f"{name:12s}  {med:8.3f} cyc/px  (spread {spread_pct:4.2f}%)"
             if budgets is not None:
                 lim = float(budgets[name])
