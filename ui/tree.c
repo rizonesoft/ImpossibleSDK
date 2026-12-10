@@ -49,22 +49,8 @@ static bool is_non_visual_kind(im_element_kind kind) {
 
 bool im_tree_init(im_tree *tree, im_allocator alloc) {
     if (!tree || !alloc.alloc || !alloc.realloc || !alloc.free) return false;
+    zero_bytes(tree, sizeof(*tree));
     tree->alloc = alloc;
-    tree->root = NULL;
-    tree->node_count = 0;
-    tree->pending_damage_count = 0u;
-    tree->pending_dev_damage_count = 0u;
-    tree->pending_damage_overflow = false;
-    tree->observer_count = 0u;
-    tree->replacing_node = NULL;
-    tree->replacing_new = NULL;
-    tree->notifying_depth = 0u;
-    tree->has_pending_repositions = false;
-    tree->next_node_uid = 0u;
-    for (uint32_t i = 0; i < IM_TREE_MAX_OBSERVERS; i++) {
-        tree->observers[i].fn = NULL;
-        tree->observers[i].ctx = NULL;
-    }
     return true;
 }
 

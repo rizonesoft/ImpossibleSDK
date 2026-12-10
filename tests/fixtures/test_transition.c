@@ -987,6 +987,18 @@ int im_main(void) {
                   "Whole-tree im_tree_destroy during reposition and re-entrant destroy keep single ownership and protect later observers");
             im_tree_destroy(&wt);
 
+            /* Deterministic pre-init dirty-stack regression: im_tree_init must clear destroying=true! */
+            im_tree dt;
+            dt.destroying = true;
+            im_tree_init(&dt, alloc);
+            im_node *dr = im_tree_create_node(&dt, IM_ELEM_BORDER, "Winit");
+            dt.root = dr;
+            whole_tree_obs_ctx d1 = { &dt, false, false, false, 0, NULL, 0, 0, false };
+            im_tree_add_observer(&dt, whole_tree_obs_cb, &d1);
+            im_tree_destroy(&dt);
+            CHECK(d1.destroy_calls == 1 && d1.saw_valid_root_name && dt.root == NULL,
+                  "im_tree_init clears destroying flag so ordinary im_tree_destroy releases root exactly once");
+
             /* Max-depth (IM_TREE_MAX_NOTIFY_DEPTH) whole-tree destroy with re-entrant destroy observer! */
             im_tree mt; im_tree_init(&mt, alloc);
             im_node *mr = im_tree_create_node(&mt, IM_ELEM_BORDER, "Wmax");
