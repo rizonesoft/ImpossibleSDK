@@ -45,15 +45,28 @@ static bool str_eq(const char *a, const char *b) {
     return *a == 0 && *b == 0;
 }
 
-/* Pin to a non-CPU0 core (e.g. core 2) to avoid both P-core/E-core migration and CPU0 timer interrupts. */
+/* Pin to a non-CPU0 core (e.g. core 2) to avoid P-core/E-core migration and CPU0 timer interrupts,
+   and read per-thread CPU cycles via QueryThreadCycleTime so OS preemption never pollutes trials. */
 typedef DWORD_PTR (WINAPI *set_thread_affinity_fn)(HANDLE, DWORD_PTR);
+typedef BOOL (WINAPI *set_thread_priority_fn)(HANDLE, int);
+typedef BOOL (WINAPI *query_thread_cycle_time_fn)(HANDLE, PULONG64);
+
+static int g_bench_pinned = 0;
+static query_thread_cycle_time_fn g_query_thread_cycles = NULL;
 
 static void pin_bench_thread(void) {
+    if (g_bench_pinned) return;
+    g_bench_pinned = 1;
     HMODULE k32 = LoadLibraryW(L"kernel32.dll");
     if (!k32) return;
+    g_query_thread_cycles = (query_thread_cycle_time_fn)(void *)GetProcAddress(k32, "QueryThreadCycleTime");
+    HANDLE self = (HANDLE)(intptr_t)-2;
+    set_thread_priority_fn set_prio = (set_thread_priority_fn)(void *)GetProcAddress(k32, "SetThreadPriority");
+    if (set_prio) {
+        (void)set_prio(self, 2 /* THREAD_PRIORITY_HIGHEST */);
+    }
     set_thread_affinity_fn set_aff = (set_thread_affinity_fn)(void *)GetProcAddress(k32, "SetThreadAffinityMask");
     if (!set_aff) return;
-    HANDLE self = (HANDLE)(intptr_t)-2;
     if (!set_aff(self, (DWORD_PTR)4u)) {
         if (!set_aff(self, (DWORD_PTR)2u)) {
             (void)set_aff(self, (DWORD_PTR)1u);
@@ -62,10 +75,12 @@ static void pin_bench_thread(void) {
 }
 
 static uint64_t read_cycles(void) {
-    static int pinned = 0;
-    if (!pinned) {
-        pinned = 1;
-        pin_bench_thread();
+    if (!g_bench_pinned) pin_bench_thread();
+    if (g_query_thread_cycles) {
+        ULONG64 c = 0;
+        if (g_query_thread_cycles((HANDLE)(intptr_t)-2, &c)) {
+            return (uint64_t)c;
+        }
     }
     uint32_t lo = 0, hi = 0;
     __asm__ __volatile__("lfence\n\trdtsc" : "=a"(lo), "=d"(hi) : : "memory");
@@ -577,10 +592,12 @@ int im_main(void) {
 
     bool do_parity = false, do_scroll = false, no_simd = false, force_plain = false;
     const char *plant_slow_scene = NULL;
+    const char *only_scene = NULL;
 
     /* Parse GetCommandLineW() without shell32.dll so bench stays pure Tier 0. */
     const wchar_t *cmd = GetCommandLineW();
     bool expect_slow_name = false;
+    bool expect_scene_name = false;
     int tok_idx = 0;
     while (cmd && *cmd) {
         while (*cmd == L' ' || *cmd == L'\t') cmd++;
@@ -605,6 +622,13 @@ int im_main(void) {
                 else if (wtoken_eq(start, end, "layers")) plant_slow_scene = "layers";
                 else if (wtoken_eq(start, end, "buttons_100")) plant_slow_scene = "buttons_100";
                 expect_slow_name = false;
+            } else if (expect_scene_name) {
+                if (wtoken_eq(start, end, "fill")) only_scene = "fill";
+                else if (wtoken_eq(start, end, "rounded")) only_scene = "rounded";
+                else if (wtoken_eq(start, end, "shadow")) only_scene = "shadow";
+                else if (wtoken_eq(start, end, "layers")) only_scene = "layers";
+                else if (wtoken_eq(start, end, "buttons_100")) only_scene = "buttons_100";
+                expect_scene_name = false;
             } else if (wtoken_eq(start, end, "--verify-parity")) {
                 do_parity = true;
             } else if (wtoken_eq(start, end, "--verify-scroll")) {
@@ -615,6 +639,8 @@ int im_main(void) {
                 force_plain = true;
             } else if (wtoken_eq(start, end, "--plant-slow")) {
                 expect_slow_name = true;
+            } else if (wtoken_eq(start, end, "--scene")) {
+                expect_scene_name = true;
             }
         }
         tok_idx++;
@@ -642,19 +668,23 @@ int im_main(void) {
         im_draw_set_force_plain(false);
     }
 
-    /* Warm up CPU turbo clock and caches before measuring the first scene so trial 0..4
-       does not ramp mid-measurement. */
+    /* Pin to one non-CPU0 core FIRST, then warm up that exact core's turbo clock and caches
+       before measuring the first scene so trial 0..4 never migrates or ramps mid-measurement. */
+    pin_bench_thread();
     {
         im_palette wp = { .theme = IM_DARK };
         im_surface ws = { g_pix, BENCH_W, BENCH_H, BENCH_W, wp, IM_ONE, NULL, NULL };
         im_radii zr = {0, 0, 0, 0};
-        for (int wi = 0; wi < 600; wi++) {
+        uint64_t warm_t0 = read_cycles();
+        for (int wi = 0; wi < 4000; wi++) {
             im_fill_argb(&ws, (im_rect){0, 0, FX(BENCH_W), FX(BENCH_H)}, zr, (wi & 1) ? 0xFF102030u : 0x80203040u);
+            if (wi >= 600 && (read_cycles() - warm_t0) >= 600000000ULL) break;
         }
     }
 
     static const char *k_scenes[5] = { "fill", "rounded", "shadow", "layers", "buttons_100" };
     for (int i = 0; i < 5; i++) {
+        if (only_scene && !str_eq(only_scene, k_scenes[i])) continue;
         run_scene(k_scenes[i], alloc, plant_slow_scene && str_eq(plant_slow_scene, k_scenes[i]));
     }
     im_draw_set_simd_ops(NULL);

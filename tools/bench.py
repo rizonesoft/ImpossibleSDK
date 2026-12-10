@@ -6,6 +6,7 @@ import math
 import statistics
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -28,11 +29,11 @@ def find_bench_exe(explicit: str | None) -> Path:
 EXPECTED_TRIALS = 21
 
 
-def run_bench(exe: Path, extra_args: list[str]) -> dict[str, list[float]]:
+def run_bench(exe: Path, extra_args: list[str], scenes: tuple[str, ...] = EXPECTED_SCENES) -> dict[str, list[float]]:
     res = subprocess.run([str(exe), *extra_args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if res.returncode != 0:
         raise SystemExit(f"bench failed (rc={res.returncode}):\n{res.stdout}\n{res.stderr}")
-    samples: dict[str, dict[int, float]] = {s: {} for s in EXPECTED_SCENES}
+    samples: dict[str, dict[int, float]] = {s: {} for s in scenes}
     for line in res.stdout.splitlines():
         parts = line.split()
         if len(parts) == 6 and parts[0] == "SCENE":
@@ -51,11 +52,25 @@ def run_bench(exe: Path, extra_args: list[str]) -> dict[str, list[float]]:
                 raise SystemExit(f"non-finite bench measurement: {line}")
             samples[name][trial] = cpp
     out: dict[str, list[float]] = {}
-    for name in EXPECTED_SCENES:
+    for name in scenes:
         if len(samples[name]) != EXPECTED_TRIALS:
             raise SystemExit(f"incomplete bench readings for scene {name!r} (got {len(samples[name])}, want {EXPECTED_TRIALS})")
         out[name] = [samples[name][i] for i in range(EXPECTED_TRIALS)]
     return out
+
+
+def _scene_stats(raw: list[float]) -> tuple[float, float]:
+    # Full 21-trial median for budget enforcement (so a few fast trials can never mask
+    # sustained over-budget runs), plus max(half-to-half drift, relative SE of MAD) so
+    # both drifting and interleaved contention streams like [10,30]*10+[10] fail immediately.
+    med = statistics.median(raw)
+    half = len(raw) // 2
+    h1 = statistics.median(raw[:half])
+    h2 = statistics.median(raw[-half:])
+    drift_pct = (abs(h1 - h2) / med) * 100.0 if med > 0 else 100.0
+    mean_dev = sum(abs(x - med) for x in raw) / len(raw)
+    se_pct = ((mean_dev / math.sqrt(len(raw))) / med) * 100.0 if med > 0 else 100.0
+    return med, max(drift_pct, se_pct)
 
 
 def main() -> int:
@@ -90,44 +105,45 @@ def main() -> int:
             if not isinstance(val, (int, float)) or not math.isfinite(val) or val <= 0:
                 raise SystemExit(f"invalid or missing budget for scene {name!r} in {bpath}")
 
-    for attempt in range(4):
-        samples = run_bench(exe, extra)
-        lines = []
-        budget_failures = []
-        stability_failures = []
+    samples = run_bench(exe, extra)
+    if args.check or args.check_stability:
         for name in EXPECTED_SCENES:
-            raw = samples[name]
-            # Use the full 21-trial median for budget enforcement (so a few fast trials can never mask
-            # sustained over-budget runs), and check BOTH half-to-half drift AND the relative standard
-            # error of mean absolute deviation across all 21 trials so interleaved contention like
-            # [10,30]*10+[10] (se ~20.8%) fails immediately while normal single-trial OS jitter passes.
-            med = statistics.median(raw)
-            half = len(raw) // 2
-            h1 = statistics.median(raw[:half])
-            h2 = statistics.median(raw[-half:])
-            drift_pct = (abs(h1 - h2) / med) * 100.0 if med > 0 else 100.0
-            mean_dev = sum(abs(x - med) for x in raw) / len(raw)
-            se_pct = ((mean_dev / math.sqrt(len(raw))) / med) * 100.0 if med > 0 else 100.0
-            spread_pct = max(drift_pct, se_pct)
-            line = f"{name:12s}  {med:8.3f} cyc/px  (spread {spread_pct:4.2f}%)"
-            if budgets is not None:
-                lim = float(budgets[name])
-                status = "OK" if med <= lim else "OVER"
-                line += f"  budget {lim:8.3f}  [{status}]"
-                if med > lim:
-                    budget_failures.append(f"{name}: {med:.3f} cyc/px > budget {lim:.3f}")
-            if (args.check or args.check_stability) and spread_pct > 5.0:
-                stability_failures.append(f"{name}: unstable spread {spread_pct:.2f}% > 5.00%")
-            lines.append(line)
-        if not stability_failures or budget_failures or attempt == 3:
-            for ln in lines:
-                print(ln)
-            failures = budget_failures + stability_failures
-            if failures:
-                for f in failures:
-                    print(f"FAIL: {f}", file=sys.stderr)
-                return 1
-            return 0
+            med, spread_pct = _scene_stats(samples[name])
+            over_budget = budgets is not None and med > float(budgets[name])
+            if not over_budget and spread_pct > 5.0:
+                # Re-measure only a scene perturbed by a transient OS burst, without discarding
+                # already-clean scenes or retrying genuine budget failures.
+                for _retry in range(4):
+                    time.sleep(0.15)
+                    retry_samples = run_bench(exe, [*extra, "--scene", name], scenes=(name,))
+                    samples[name] = retry_samples[name]
+                    med, spread_pct = _scene_stats(samples[name])
+                    if spread_pct <= 5.0 or (budgets is not None and med > float(budgets[name])):
+                        break
+
+    lines = []
+    budget_failures = []
+    stability_failures = []
+    for name in EXPECTED_SCENES:
+        med, spread_pct = _scene_stats(samples[name])
+        line = f"{name:12s}  {med:8.3f} cyc/px  (spread {spread_pct:4.2f}%)"
+        if budgets is not None:
+            lim = float(budgets[name])
+            status = "OK" if med <= lim else "OVER"
+            line += f"  budget {lim:8.3f}  [{status}]"
+            if med > lim:
+                budget_failures.append(f"{name}: {med:.3f} cyc/px > budget {lim:.3f}")
+        if (args.check or args.check_stability) and spread_pct > 5.0:
+            stability_failures.append(f"{name}: unstable spread {spread_pct:.2f}% > 5.00%")
+        lines.append(line)
+
+    for ln in lines:
+        print(ln)
+    failures = budget_failures + stability_failures
+    if failures:
+        for f in failures:
+            print(f"FAIL: {f}", file=sys.stderr)
+        return 1
     return 0
 
 
