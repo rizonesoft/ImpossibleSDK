@@ -227,6 +227,31 @@ static void destructive_obs_cb(
     }
 }
 
+typedef struct whole_tree_obs_ctx {
+    im_tree *tree;
+    bool call_tree_destroy;
+    bool call_subtree_destroy_on_destroy;
+    int repo_calls;
+    int destroy_calls;
+} whole_tree_obs_ctx;
+
+static void whole_tree_obs_cb(im_tree *tree, im_node *node, im_tree_obs_kind ev, IM_CONTEXT void *vctx) {
+    whole_tree_obs_ctx *c = (whole_tree_obs_ctx *)vctx;
+    if (ev == IM_TREE_OBS_REPOSITION) {
+        c->repo_calls++;
+        if (c->call_tree_destroy) {
+            c->call_tree_destroy = false;
+            im_tree_destroy(c->tree);
+        }
+    } else if (ev == IM_TREE_OBS_DESTROY) {
+        c->destroy_calls++;
+        if (c->call_subtree_destroy_on_destroy && node) {
+            c->call_subtree_destroy_on_destroy = false;
+            im_tree_destroy_subtree(tree, node);
+        }
+    }
+}
+
 int im_main(void) {
     heap_ctx hctx = { GetProcessHeap(), 0u, false };
     im_allocator alloc = { h_alloc, h_realloc, h_free, &hctx };
@@ -918,7 +943,8 @@ int im_main(void) {
             im_tree_remove_observer(&t, destructive_obs_cb, &cnt_ctx);
         }
 
-        /* Whole-tree im_tree_destroy inside an IM_TREE_OBS_REPOSITION observer invalidates outer slot safely! */
+        /* Whole-tree im_tree_destroy inside an IM_TREE_OBS_REPOSITION observer invalidates outer slot safely,
+           and im_tree_destroy_subtree inside an IM_TREE_OBS_DESTROY observer never frees root before later observers! */
         {
             im_tree wt; im_tree_init(&wt, alloc);
             im_node *wsp = im_tree_create_node(&wt, IM_ELEM_STACK_PANEL, "Wsp");
@@ -930,15 +956,17 @@ int im_main(void) {
             im_tree_append_child(&wt, wsp, wb);
             wt.root = wsp;
             im_layout_run(&wt, wsp, FX(80), FX(80), IM_ONE);
-            /* Use a second observer that would crash if notified after whole-tree teardown! */
-            destructive_obs_ctx w2 = { &wt, NULL, 0, 0 };
-            destructive_obs_ctx w1 = { &wt, wsp, 0, 0 };
-            im_tree_add_observer(&wt, destructive_obs_cb, &w1);
-            im_tree_add_observer(&wt, destructive_obs_cb, &w2);
+            /* First observer literally calls im_tree_destroy(&wt) during reposition AND tries
+               im_tree_destroy_subtree during destroy; second observer verifies it gets the destroy
+               callback on a still-valid root and NEVER gets the stale reposition callback! */
+            whole_tree_obs_ctx w1 = { &wt, true, true, 0, 0 };
+            whole_tree_obs_ctx w2 = { &wt, false, false, 0, 0 };
+            im_tree_add_observer(&wt, whole_tree_obs_cb, &w1);
+            im_tree_add_observer(&wt, whole_tree_obs_cb, &w2);
             im_node_set_size(wa, FX(20), FX(25));
             im_layout_run(&wt, wsp, FX(80), FX(80), IM_ONE);
-            CHECK(w1.detach_calls == 1 && w2.detach_calls == 0 && wt.root == NULL,
-                  "Whole-tree teardown during reposition invalidates outer notifying slot and stops second observer");
+            CHECK(w1.repo_calls == 1 && w2.repo_calls == 0 && w1.destroy_calls == 1 && w2.destroy_calls == 1 && wt.root == NULL,
+                  "Whole-tree im_tree_destroy during reposition invalidates outer notifying slot, protects destroy observers, and stops second reposition observer");
             im_tree_destroy(&wt);
         }
 

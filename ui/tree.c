@@ -100,6 +100,7 @@ static void destroy_node_recursive(im_tree *tree, im_node *node) {
 }
 
 static bool notify_tree_observers(im_tree *tree, im_node *node, im_tree_obs_kind kind);
+static void mark_subtree_destroying(im_tree *tree, im_node *node);
 
 void im_tree_destroy(im_tree *tree) {
     if (!tree) return;
@@ -110,8 +111,12 @@ void im_tree_destroy(im_tree *tree) {
     tree->replacing_new = NULL;
     tree->has_pending_repositions = false;
     if (tree->root) {
-        notify_tree_observers(tree, tree->root, IM_TREE_OBS_DESTROY);
-        destroy_node_recursive(tree, tree->root);
+        im_node *root = tree->root;
+        /* Mark the whole tree destroying BEFORE IM_TREE_OBS_DESTROY dispatch so an observer calling
+           im_tree_destroy_subtree cannot free root out from under later observers (even at max depth). */
+        mark_subtree_destroying(tree, root);
+        notify_tree_observers(tree, root, IM_TREE_OBS_DESTROY);
+        destroy_node_recursive(tree, root);
         tree->root = NULL;
     }
     tree->observer_count = 0u;

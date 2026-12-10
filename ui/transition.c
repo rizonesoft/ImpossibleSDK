@@ -908,10 +908,12 @@ static void controller_on_tree_event(im_tree *tree, im_node *node, im_tree_obs_k
         /* Settle/clear detached subtree presentations so no detached descendant freezes at zero opacity. */
         controller_unregister_subtree(ctrl, node, true);
         const im_node *parent = node->detached_from_parent;
-        if (parent && find_child_decl(parent, IM_ELEM_ADD_DELETE_THEME_TRANSITION) && !ctrl->reduced_motion) {
-            /* Only capture pixel snapshots via the isolated subtree renderer (never copy composited sibling/background pixels). */
-            if (on_delete_snapshot_impl(parent, &ctrl->ghosts, node, node->node_uid, 0xFF808080u,
-                                        NULL, ctrl->render_node, ctrl->render_ctx,
+        if (parent && find_child_decl(parent, IM_ELEM_ADD_DELETE_THEME_TRANSITION) && !ctrl->reduced_motion && ctrl->render_node) {
+            /* Capture isolated per-pixel-alpha subtree snapshots via ctrl->render_node, using
+               ctrl->snapshot_canvas strictly for palette context (never composited canvas copy,
+               and never a synthetic gray rectangle when no isolated renderer is installed). */
+            if (on_delete_snapshot_impl(parent, &ctrl->ghosts, node, node->node_uid, 0u,
+                                        ctrl->snapshot_canvas, ctrl->render_node, ctrl->render_ctx,
                                         ctrl->snapshot_scale, ctrl->alloc, NULL, ctrl->now_ms, false)) {
                 controller_mark_dirty(ctrl);
             }

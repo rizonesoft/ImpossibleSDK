@@ -261,12 +261,12 @@ bool im_transition_on_delete_isolated(const im_node *owner, im_transition_ghosts
                                       im_fixed scale, im_allocator alloc, im_dirty_list *dl,
                                       uint32_t now_ms, bool reduced_motion);
 
-/* Register an optional isolated-subtree renderer so exit ghosts capture only the outgoing subtree with per-pixel alpha. */
+/* Register the isolated-subtree renderer required for automatic exit-ghost capture on detach (per-pixel alpha, no sibling bleed). */
 void im_transition_controller_set_renderer(im_transition_controller *ctrl,
                                            im_transition_render_fn render_node,
                                            IM_CONTEXT void *render_ctx);
 
-/* Update the controller's current clock timestamp and optional snapshot surface used for exit-visual capture. */
+/* Update the controller's current clock timestamp, palette surface context for isolated exit rendering, and DPI scale. */
 void im_transition_controller_set_context(im_transition_controller *ctrl, uint32_t now_ms,
                                           const im_surface *snapshot_surface, im_fixed snapshot_scale);
 
