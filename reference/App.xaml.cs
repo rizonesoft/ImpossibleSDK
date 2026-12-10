@@ -2753,9 +2753,26 @@ public partial class App : Application
                 if (pA != null && pB != null) rtb.Select(pA, pB);
                 var rects = new List<Dictionary<string, double>>();
                 double curTop = double.NaN, curLeft = 0, curRight = 0, curHeight = 0;
+                double spaceW = 0.0;
+                if (text.Length > 0)
+                {
+                    var sp0 = run.ContentStart.GetPositionAtOffset(0, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                    var sp1 = run.ContentStart.GetPositionAtOffset(1, Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
+                    if (sp0 != null && sp1 != null)
+                    {
+                        double d = sp1.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Backward).Left
+                                 - sp0.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward).Left;
+                        if (d > 0.0) spaceW = d;
+                    }
+                }
                 for (int i = lo; i < hi; i++)
                 {
-                    if (text[i] == '\n' || text[i] == '\r') continue;
+                    if (text[i] == '\r') continue;
+                    if (text[i] == '\n')
+                    {
+                        if (!double.IsNaN(curTop) && spaceW > 0.0) curRight += spaceW;
+                        continue;
+                    }
                     var cpL = run.ContentStart.GetPositionAtOffset(i, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
                     var cpR = run.ContentStart.GetPositionAtOffset(i + 1, Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
                     if (cpL == null) continue;
