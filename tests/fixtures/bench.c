@@ -453,6 +453,39 @@ static int verify_scroll(im_allocator alloc) {
         }
     }
 
+    /* Full-page scroll fallback (no overlap): dy = -(area.bottom - area.top) must return false,
+       emit damage covering the entire clipped scroll area, and produce a repainted frame == full render. */
+    {
+        int page_dy = -(area.bottom - area.top);
+        for (int i = 0; i < STRIDE * H; i++) buf_scroll[i] = buf_full[i] = 0x00050505u;
+        render_scroll_clipped(buf_scroll, W, H, STRIDE, area, area, 0, 0, alloc);
+        im_dirty_list dl;
+        im_dirty_init(&dl, W, H);
+        im_irect present = {0, 0, 0, 0};
+        if (im_dirty_scroll_pixels(buf_scroll, W, H, STRIDE, area, 0, page_dy, &dl, &present)) {
+            write_str(STD_ERROR_HANDLE, "FAIL: full-page scroll did not fall back\n");
+            return 1;
+        }
+        if (!im_dirty_covers(&dl, area) ||
+            present.left != area.left || present.top != area.top ||
+            present.right != area.right || present.bottom != area.bottom) {
+            write_str(STD_ERROR_HANDLE, "FAIL: full-page scroll fallback missed clipped area damage/present\n");
+            return 1;
+        }
+        for (uint32_t di = 0; di < dl.count; di++) {
+            render_scroll_clipped(buf_scroll, W, H, STRIDE, area, dl.rects[di], 0, page_dy, alloc);
+        }
+        render_scroll_clipped(buf_full, W, H, STRIDE, area, area, 0, page_dy, alloc);
+        for (int y = 0; y < H; y++) {
+            for (int x = 0; x < W; x++) {
+                if (buf_scroll[y * STRIDE + x] != buf_full[y * STRIDE + x]) {
+                    write_str(STD_ERROR_HANDLE, "FAIL: full-page scroll repainted frame != full render\n");
+                    return 1;
+                }
+            }
+        }
+    }
+
     /* Double scroll before paint: pending strip intersects second scroll's copy source -> fallback to area
        while preserving unrelated damage outside area, and repainted fallback equals full render! */
     for (int i = 0; i < STRIDE * H; i++) buf_scroll[i] = buf_full[i] = 0x00050505u;
