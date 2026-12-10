@@ -283,17 +283,36 @@ public static class Script
     {
         const ushort VK_CONTROL = 0x11;
         EnsureForeground(hwnd, step);
-        if (ctrl) SendKey(VK_CONTROL, false);
-        try
+        INPUT MakeKey(ushort key, bool keyUp) => new()
         {
-            EnsureForeground(hwnd, step);
-            SendKey(vk, false);
-            EnsureForeground(hwnd, step);
-            SendKey(vk, true);
-        }
-        finally
+            type = INPUT_KEYBOARD,
+            u = new INPUTUNION
+            {
+                ki = new KEYBDINPUT
+                {
+                    wVk = key,
+                    dwFlags = keyUp ? KEYEVENTF_KEYUP : 0,
+                }
+            }
+        };
+        var inputs = ctrl
+            ? new[] { MakeKey(VK_CONTROL, false), MakeKey(vk, false), MakeKey(vk, true), MakeKey(VK_CONTROL, true) }
+            : new[] { MakeKey(vk, false), MakeKey(vk, true) };
+        uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        if (sent != (uint)inputs.Length)
         {
-            if (ctrl) SendKey(VK_CONTROL, true);
+            int err = Marshal.GetLastWin32Error();
+            // Release any keys whose down event was inserted without its matching up event before throwing.
+            if (ctrl)
+            {
+                if (sent >= 2 && sent < 3) _ = SendInput(1, new[] { MakeKey(vk, true) }, Marshal.SizeOf<INPUT>());
+                if (sent >= 1 && sent < 4) _ = SendInput(1, new[] { MakeKey(VK_CONTROL, true) }, Marshal.SizeOf<INPUT>());
+            }
+            else if (sent == 1)
+            {
+                _ = SendInput(1, new[] { MakeKey(vk, true) }, Marshal.SizeOf<INPUT>());
+            }
+            throw new InvalidOperationException($"SendInput(chord {step}) inserted {sent}/{inputs.Length} (err={err})");
         }
     }
 

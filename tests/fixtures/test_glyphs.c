@@ -56,6 +56,7 @@ typedef struct tracked_alloc {
 
 static void *t_alloc(IM_CONTEXT void *ctx, size_t n) {
     tracked_alloc *a = (tracked_alloc *)ctx;
+    a->alloc_calls++;
     if (a->fail_above_bytes > 0u && n > a->fail_above_bytes) return NULL;
     if (a->fail_next > 0) {
         a->fail_next--;
@@ -65,7 +66,6 @@ static void *t_alloc(IM_CONTEXT void *ctx, size_t n) {
     if (p) {
         a->live += n;
         if (a->live > a->peak) a->peak = a->live;
-        a->alloc_calls++;
     }
     return p;
 }
@@ -73,6 +73,8 @@ static void *t_alloc(IM_CONTEXT void *ctx, size_t n) {
 static void *t_realloc(IM_CONTEXT void *ctx, void *p, size_t old_n, size_t new_n) {
     tracked_alloc *a = (tracked_alloc *)ctx;
     if (!p) return t_alloc(ctx, new_n);
+    a->alloc_calls++;
+    if (a->fail_above_bytes > 0u && new_n > a->fail_above_bytes) return NULL;
     if (a->fail_next > 0) {
         a->fail_next--;
         return NULL;
@@ -88,7 +90,6 @@ static void *t_realloc(IM_CONTEXT void *ctx, void *p, size_t old_n, size_t new_n
     else a->size_mismatches++;
     a->live += new_n;
     if (a->live > a->peak) a->peak = a->live;
-    a->alloc_calls++;
     return q;
 }
 
