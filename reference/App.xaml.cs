@@ -2913,8 +2913,9 @@ public partial class App : Application
                 var paintedBands = new List<Dictionary<string, int>>();
                 foreach (var r in rects)
                 {
-                    int y0 = Math.Max(0, (int)Math.Floor(r["y"]));
-                    int y1 = Math.Min(bmpH, (int)Math.Ceiling(r["y"] + r["h"]));
+                    int y0 = Math.Max(0, (int)Math.Ceiling(r["y"]) + 2);
+                    int y1 = Math.Min(bmpH, (int)Math.Floor(r["y"] + r["h"]) - 2);
+                    if (y1 <= y0) { y0 = Math.Max(0, (int)Math.Round(r["y"] + r["h"] * 0.5)); y1 = Math.Min(bmpH, y0 + 1); }
                     int bPx = 0, bMinX = bmpW, bMaxX = -1;
                     for (int py = y0; py < y1; py++)
                     {
