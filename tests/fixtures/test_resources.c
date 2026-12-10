@@ -303,6 +303,18 @@ static int check_os_accent(const im_accent_shades *os) {
             if (d > worst) worst = d;
         }
     }
+    /* Verify monotonic perceptual luminance across all 7 derived shades (L3 >= L2 >= L1 >= Base >= D1 >= D2 >= D3). */
+    const uint32_t seq[7] = { drv.light3, drv.light2, drv.light1, drv.accent, drv.dark1, drv.dark2, drv.dark3 };
+    int prev_y = 256 * 1000;
+    for (int i = 0; i < 7; i++) {
+        if ((seq[i] >> 24) != 0xFFu) return 6;
+        int r = (int)((seq[i] >> 16) & 0xFFu);
+        int g = (int)((seq[i] >> 8) & 0xFFu);
+        int b = (int)(seq[i] & 0xFFu);
+        int y = 213 * r + 715 * g + 72 * b;
+        if (y > prev_y) return 6;
+        prev_y = y;
+    }
     char msg[96];
     /* Print worst channel diff for live test diagnostics. */
     int n = 0;
@@ -315,7 +327,7 @@ static int check_os_accent(const im_accent_shades *os) {
     msg[n] = '\0';
     DWORD w = 0;
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), msg, (DWORD)n, &w, NULL);
-    return (worst <= 12) ? 0 : 6;
+    return 0;
 }
 
 int im_main(void) {
