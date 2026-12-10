@@ -45,8 +45,28 @@ static bool str_eq(const char *a, const char *b) {
     return *a == 0 && *b == 0;
 }
 
-/* Ordered x86_64 timestamp counter read (lfence serializes prior/following instructions). */
-static inline uint64_t read_cycles(void) {
+/* Pin to a non-CPU0 core (e.g. core 2) to avoid both P-core/E-core migration and CPU0 timer interrupts. */
+typedef DWORD_PTR (WINAPI *set_thread_affinity_fn)(HANDLE, DWORD_PTR);
+
+static void pin_bench_thread(void) {
+    HMODULE k32 = LoadLibraryW(L"kernel32.dll");
+    if (!k32) return;
+    set_thread_affinity_fn set_aff = (set_thread_affinity_fn)(void *)GetProcAddress(k32, "SetThreadAffinityMask");
+    if (!set_aff) return;
+    HANDLE self = (HANDLE)(intptr_t)-2;
+    if (!set_aff(self, (DWORD_PTR)4u)) {
+        if (!set_aff(self, (DWORD_PTR)2u)) {
+            (void)set_aff(self, (DWORD_PTR)1u);
+        }
+    }
+}
+
+static uint64_t read_cycles(void) {
+    static int pinned = 0;
+    if (!pinned) {
+        pinned = 1;
+        pin_bench_thread();
+    }
     uint32_t lo = 0, hi = 0;
     __asm__ __volatile__("lfence\n\trdtsc" : "=a"(lo), "=d"(hi) : : "memory");
     return ((uint64_t)hi << 32) | (uint64_t)lo;
@@ -98,6 +118,7 @@ static void fill_pattern(uint32_t *buf, int n) {
 
 /* Verify plain == fast_scalar == sse2 on known-answer edge cases + 120 random scenes + dispatch counters. */
 static int verify_parity(void) {
+    im_draw_set_stats_enabled(true);
     im_palette pal = { .theme = IM_DARK };
     im_accent_fill_palette(&pal, 0xFF0078D7u);
 
@@ -205,18 +226,19 @@ static int verify_parity(void) {
             im_surface sgp = { gp + 2, 32, 16, 32, pal, IM_ONE, NULL, NULL };
             im_surface sgs = { gs + 2, 32, 16, 32, pal, IM_ONE, NULL, NULL };
             im_surface sgv = { gv + 2, 32, 16, 32, pal, IM_ONE, NULL, NULL };
-            /* side 0: stroke crosses right edge with hole wholly right of surface; side 1: crosses left edge with hole wholly left. */
+            /* side 0: stroke crosses right edge with real vertical hole [5,11) wholly right of surface (x in [33,57));
+               side 1: stroke crosses left edge with real vertical hole [5,11) wholly left of surface (x in [-25,-1)). */
             im_rect sr = (side == 0)
-                ? (im_rect){ FX(24), FX(2), FX(60), FX(14) }
-                : (im_rect){ FX(-28), FX(2), FX(8), FX(14) };
-            im_radii srr = { FX(2), FX(2), FX(2), FX(2) };
+                ? (im_rect){ FX(30), FX(2), FX(60), FX(14) }
+                : (im_rect){ FX(-28), FX(2), FX(2), FX(14) };
+            im_radii srr = { FX(1), FX(1), FX(1), FX(1) };
             im_draw_set_simd_ops(NULL);
             im_draw_set_force_plain(true);
-            im_stroke_argb(&sgp, sr, srr, FX(10), 0xFFE04060u);
+            im_stroke_argb(&sgp, sr, srr, FX(3), 0xFFE04060u);
             im_draw_set_force_plain(false);
-            im_stroke_argb(&sgs, sr, srr, FX(10), 0xFFE04060u);
+            im_stroke_argb(&sgs, sr, srr, FX(3), 0xFFE04060u);
             im_draw_set_simd_ops(im_simd_sse2_ops());
-            im_stroke_argb(&sgv, sr, srr, FX(10), 0xFFE04060u);
+            im_stroke_argb(&sgv, sr, srr, FX(3), 0xFFE04060u);
             im_draw_set_simd_ops(NULL);
             if (gp[0] != GUARD || gp[1] != GUARD || gp[2 + 32 * 16] != GUARD || gp[2 + 32 * 16 + 1] != GUARD ||
                 gs[0] != GUARD || gs[1] != GUARD || gs[2 + 32 * 16] != GUARD || gs[2 + 32 * 16 + 1] != GUARD ||
@@ -323,6 +345,7 @@ static int verify_parity(void) {
         write_str(STD_ERROR_HANDLE, "FAIL: fast/SIMD span counters stayed zero on random scenes\n");
         return 1;
     }
+    im_draw_set_stats_enabled(false);
     write_str(STD_OUTPUT_HANDLE, "PARITY: OK\n");
     return 0;
 }
@@ -378,18 +401,19 @@ static int verify_scroll(im_allocator alloc) {
             write_str(STD_ERROR_HANDLE, "FAIL: scroll present_rect != clipped scroll area\n");
             return 1;
         }
-        /* Dirty list must cover EXACTLY the newly exposed strip pixel count! */
-        int64_t dirty_px = 0;
-        for (uint32_t di = 0; di < dl.count; di++) {
-            dirty_px += (int64_t)(dl.rects[di].right - dl.rects[di].left) *
-                        (int64_t)(dl.rects[di].bottom - dl.rects[di].top);
-        }
-        int64_t aw = (int64_t)(area.right - area.left), ah = (int64_t)(area.bottom - area.top);
-        int64_t adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
-        int64_t want_exposed = aw * ady + (ah - ady) * adx;
-        if (dirty_px != want_exposed) {
-            write_str(STD_ERROR_HANDLE, "FAIL: scroll dirty area != exact exposed strip pixels\n");
-            return 1;
+        /* Dirty list must cover EXACTLY the newly exposed pixel set (every exposed pixel covered,
+           every shifted interior pixel excluded)! */
+        for (int32_t y = area.top; y < area.bottom; y++) {
+            for (int32_t x = area.left; x < area.right; x++) {
+                bool exp_y = (dy > 0 && y < area.top + dy) || (dy < 0 && y >= area.bottom + dy);
+                bool exp_x = (dx > 0 && x < area.left + dx) || (dx < 0 && x >= area.right + dx);
+                bool want_exp = exp_y || exp_x;
+                bool got_exp = im_dirty_covers(&dl, (im_irect){ x, y, x + 1, y + 1 });
+                if (got_exp != want_exp) {
+                    write_str(STD_ERROR_HANDLE, "FAIL: scroll dirty pixel membership != exact exposed set\n");
+                    return 1;
+                }
+            }
         }
 
         /* Repaint ONLY inside the emitted dirty strip(s) via im_dirty_push_clip, then present out_present_rect! */
@@ -473,8 +497,8 @@ static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
         pixels = 100u * 28u * 20u * 8u; /* exact 28 x 20 button bounds */
     }
 
-    /* 3 warm-up passes (stabilize turbo clock & caches) + 15 measured trials. */
-    for (int trial = -3; trial < 15; trial++) {
+    /* 3 warm-up passes (stabilize turbo clock & caches) + 21 measured trials. */
+    for (int trial = -3; trial < 21; trial++) {
         uint64_t t0 = read_cycles();
         for (int ex = 0; ex < extra; ex++) {
             if (str_eq(name, "fill")) {
@@ -616,6 +640,17 @@ int im_main(void) {
     } else {
         im_draw_set_simd_ops(im_simd_sse2_ops());
         im_draw_set_force_plain(false);
+    }
+
+    /* Warm up CPU turbo clock and caches before measuring the first scene so trial 0..4
+       does not ramp mid-measurement. */
+    {
+        im_palette wp = { .theme = IM_DARK };
+        im_surface ws = { g_pix, BENCH_W, BENCH_H, BENCH_W, wp, IM_ONE, NULL, NULL };
+        im_radii zr = {0, 0, 0, 0};
+        for (int wi = 0; wi < 600; wi++) {
+            im_fill_argb(&ws, (im_rect){0, 0, FX(BENCH_W), FX(BENCH_H)}, zr, (wi & 1) ? 0xFF102030u : 0x80203040u);
+        }
     }
 
     static const char *k_scenes[5] = { "fill", "rounded", "shadow", "layers", "buttons_100" };

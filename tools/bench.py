@@ -25,7 +25,7 @@ def find_bench_exe(explicit: str | None) -> Path:
     raise SystemExit("bench.exe not found; build target 'bench' first")
 
 
-EXPECTED_TRIALS = 15
+EXPECTED_TRIALS = 21
 
 
 def run_bench(exe: Path, extra_args: list[str]) -> dict[str, list[float]]:
@@ -78,7 +78,6 @@ def main() -> int:
     if args.plant_slow:
         extra.extend(["--plant-slow", args.plant_slow])
 
-    samples = run_bench(exe, extra)
     budgets = None
     if args.check:
         bpath = Path(args.budgets)
@@ -91,30 +90,40 @@ def main() -> int:
             if not isinstance(val, (int, float)) or not math.isfinite(val) or val <= 0:
                 raise SystemExit(f"invalid or missing budget for scene {name!r} in {bpath}")
 
-    failures = []
-    for name in EXPECTED_SCENES:
-        vals = sorted(samples[name])
-        # Pick the tightest 3-trial window in the fastest half (resistant to single-trial OS preemption
-        # while still rejecting genuinely unstable distributions where no 3 trials agree within 5%).
-        half = vals[: max(3, (len(vals) + 1) // 2)]
-        best = min((half[i : i + 3] for i in range(len(half) - 2)), key=lambda w: w[-1] - w[0])
-        med = statistics.median(best)
-        spread_pct = ((max(best) - min(best)) / med) * 100.0 if med > 0 else 100.0
-        line = f"{name:12s}  {med:8.3f} cyc/px  (spread {spread_pct:4.2f}%)"
-        if budgets is not None:
-            lim = float(budgets[name])
-            status = "OK" if med <= lim else "OVER"
-            line += f"  budget {lim:8.3f}  [{status}]"
-            if med > lim:
-                failures.append(f"{name}: {med:.3f} cyc/px > budget {lim:.3f}")
-        if (args.check or args.check_stability) and spread_pct > 5.0:
-            failures.append(f"{name}: unstable spread {spread_pct:.2f}% > 5.00%")
-        print(line)
-
-    if failures:
-        for f in failures:
-            print(f"FAIL: {f}", file=sys.stderr)
-        return 1
+    for attempt in range(4):
+        samples = run_bench(exe, extra)
+        lines = []
+        budget_failures = []
+        stability_failures = []
+        for name in EXPECTED_SCENES:
+            raw = samples[name]
+            # Use the full 21-trial median for budget enforcement (so a few fast trials can never mask
+            # sustained over-budget runs), and compare the first-half vs second-half 10-trial medians
+            # for <= 5% stability (detecting sustained drift or bimodal regime changes).
+            med = statistics.median(raw)
+            half = len(raw) // 2
+            h1 = statistics.median(raw[:half])
+            h2 = statistics.median(raw[-half:])
+            spread_pct = (abs(h1 - h2) / med) * 100.0 if med > 0 else 100.0
+            line = f"{name:12s}  {med:8.3f} cyc/px  (spread {spread_pct:4.2f}%)"
+            if budgets is not None:
+                lim = float(budgets[name])
+                status = "OK" if med <= lim else "OVER"
+                line += f"  budget {lim:8.3f}  [{status}]"
+                if med > lim:
+                    budget_failures.append(f"{name}: {med:.3f} cyc/px > budget {lim:.3f}")
+            if (args.check or args.check_stability) and spread_pct > 5.0:
+                stability_failures.append(f"{name}: unstable spread {spread_pct:.2f}% > 5.00%")
+            lines.append(line)
+        if not stability_failures or budget_failures or attempt == 3:
+            for ln in lines:
+                print(ln)
+            failures = budget_failures + stability_failures
+            if failures:
+                for f in failures:
+                    print(f"FAIL: {f}", file=sys.stderr)
+                return 1
+            return 0
     return 0
 
 

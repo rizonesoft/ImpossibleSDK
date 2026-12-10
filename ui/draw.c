@@ -178,6 +178,7 @@ static int64_t overlap(int x, int64_t left, int64_t right) {
 
 static const im_draw_simd_ops *g_simd_ops = NULL;
 static bool g_force_plain = false;
+static bool g_stats_enabled = false;
 static im_draw_stats g_draw_stats = {0, 0, 0, 0};
 
 void im_draw_set_simd_ops(const im_draw_simd_ops *ops) {
@@ -192,16 +193,23 @@ void im_draw_set_force_plain(bool force_plain) {
     g_force_plain = force_plain;
 }
 
+void im_draw_set_stats_enabled(bool enabled) {
+    __atomic_store_n(&g_stats_enabled, enabled, __ATOMIC_RELAXED);
+}
+
 void im_draw_reset_stats(void) {
-    g_draw_stats.opaque_spans = 0u;
-    g_draw_stats.const_spans = 0u;
-    g_draw_stats.simd_spans = 0u;
-    g_draw_stats.plain_pixels = 0u;
+    __atomic_store_n(&g_draw_stats.opaque_spans, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_draw_stats.const_spans, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_draw_stats.simd_spans, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_draw_stats.plain_pixels, 0u, __ATOMIC_RELAXED);
 }
 
 void im_draw_get_stats(im_draw_stats *out) {
     if (!out) return;
-    *out = g_draw_stats;
+    out->opaque_spans = __atomic_load_n(&g_draw_stats.opaque_spans, __ATOMIC_RELAXED);
+    out->const_spans = __atomic_load_n(&g_draw_stats.const_spans, __ATOMIC_RELAXED);
+    out->simd_spans = __atomic_load_n(&g_draw_stats.simd_spans, __ATOMIC_RELAXED);
+    out->plain_pixels = __atomic_load_n(&g_draw_stats.plain_pixels, __ATOMIC_RELAXED);
 }
 
 static void scalar_fill_span_opaque(uint32_t *dst, int count, uint32_t rgb24) {
@@ -226,22 +234,23 @@ static void scalar_blend_span_const(uint32_t *dst, int count, uint32_t color, ui
 static void dispatch_const_span(uint32_t *line, int x0, int x1, uint32_t color, uint32_t coverage) {
     int count = x1 - x0;
     if (count <= 0) return;
+    bool rec = __atomic_load_n(&g_stats_enabled, __ATOMIC_RELAXED);
     uint32_t alpha = (uint32_t)(((uint64_t)(color >> 24) * coverage + IM_ONE / 2) >> 16);
     if (alpha == 255u) {
-        g_draw_stats.opaque_spans++;
+        if (rec) __atomic_fetch_add(&g_draw_stats.opaque_spans, 1u, __ATOMIC_RELAXED);
         if (g_simd_ops && g_simd_ops->fill_span_opaque) {
-            g_draw_stats.simd_spans++;
+            if (rec) __atomic_fetch_add(&g_draw_stats.simd_spans, 1u, __ATOMIC_RELAXED);
             g_simd_ops->fill_span_opaque(line + x0, count, color);
         } else {
             scalar_fill_span_opaque(line + x0, count, color);
         }
     } else if (alpha == 0u) {
-        g_draw_stats.const_spans++;
+        if (rec) __atomic_fetch_add(&g_draw_stats.const_spans, 1u, __ATOMIC_RELAXED);
         for (int i = x0; i < x1; i++) line[i] &= 0x00FFFFFFu;
     } else {
-        g_draw_stats.const_spans++;
+        if (rec) __atomic_fetch_add(&g_draw_stats.const_spans, 1u, __ATOMIC_RELAXED);
         if (g_simd_ops && g_simd_ops->blend_span_const) {
-            g_draw_stats.simd_spans++;
+            if (rec) __atomic_fetch_add(&g_draw_stats.simd_spans, 1u, __ATOMIC_RELAXED);
             g_simd_ops->blend_span_const(line + x0, count, color, alpha);
         } else {
             scalar_blend_span_const(line + x0, count, color, alpha);
@@ -254,15 +263,18 @@ static uint32_t blend(uint32_t below, uint32_t color, uint32_t coverage);
 static void shade_plain_span(uint32_t *line, int x0, int x1, uint32_t color,
                              const int64_t left[ROWS], const int64_t right[ROWS],
                              const int64_t hole_left[ROWS], const int64_t hole_right[ROWS]) {
+    bool rec = __atomic_load_n(&g_stats_enabled, __ATOMIC_RELAXED);
+    uint64_t drawn = 0u;
     for (int x = x0; x < x1; x++) {
         int64_t covered = 0;
         for (int row = 0; row < ROWS; row++)
             covered += overlap(x, left[row], right[row]) - overlap(x, larger64(left[row], hole_left[row]), smaller64(right[row], hole_right[row]));
         if (covered > 0) {
             line[x] = blend(line[x], color, (uint32_t)(covered / ROWS));
-            g_draw_stats.plain_pixels++;
+            drawn++;
         }
     }
+    if (rec && drawn) __atomic_fetch_add(&g_draw_stats.plain_pixels, drawn, __ATOMIC_RELAXED);
 }
 
 /* Source over, with the colour multiplied by its alpha and rounded to 8 bits

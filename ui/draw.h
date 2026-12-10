@@ -102,6 +102,9 @@ const im_draw_simd_ops *im_draw_get_simd_ops(void);
 /* Enable or disable plain per-pixel reference mode (bypassing row fast paths and SIMD for parity tests). */
 void im_draw_set_force_plain(bool force_plain);
 
+/* Enable or disable atomic dispatch-counter recording (off by default for zero shared writes). */
+void im_draw_set_stats_enabled(bool enabled);
+
 /* Reset row-dispatch counters to zero. */
 void im_draw_reset_stats(void);
 
