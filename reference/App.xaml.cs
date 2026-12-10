@@ -1956,6 +1956,10 @@ public partial class App : Application
             {
                 entry["theme_live_mutate"] = await ProbeLiveThemeChangesAsync(innerFrame, folder, spec.Id);
             }
+            if (string.Equals(spec.CaseGroup, "text_breaks_live_batch", StringComparison.Ordinal))
+            {
+                entry["text_breaks_live_batch"] = await ProbeTextBreaksBatchAsync(innerFrame, spec);
+            }
             results.Add(entry);
         }
 
@@ -2293,6 +2297,105 @@ public partial class App : Application
             ["width"] = w,
             ["height"] = h,
             ["restored"] = restored,
+        };
+    }
+
+    private static string HexToUtf8(string hex)
+    {
+        byte[] b = new byte[hex.Length / 2];
+        for (int i = 0; i < b.Length; i++) b[i] = Convert.ToByte(hex.Substring(i * 2, 2), 16);
+        return Encoding.UTF8.GetString(b);
+    }
+
+    private static int Utf8ByteToUtf16(string s, int targetByte)
+    {
+        int bytes = 0, u16 = 0;
+        while (u16 < s.Length && bytes < targetByte)
+        {
+            int step = (char.IsHighSurrogate(s[u16]) && u16 + 1 < s.Length && char.IsLowSurrogate(s[u16 + 1])) ? 2 : 1;
+            bytes += Encoding.UTF8.GetByteCount(s, u16, step);
+            u16 += step;
+        }
+        return u16;
+    }
+
+    private async Task<Dictionary<string, object?>> ProbeTextBreaksBatchAsync(Border innerFrame, CaseSpec spec)
+    {
+        var navResults = new List<List<int>>();
+        var paraResults = new List<List<string>>();
+
+        string? navPath = spec.Properties != null && spec.Properties.TryGetValue("nav_file", out var nv) ? nv.GetString() : null;
+        string? paraPath = spec.Properties != null && spec.Properties.TryGetValue("para_file", out var pv) ? pv.GetString() : null;
+
+        if (!string.IsNullOrEmpty(navPath) && File.Exists(navPath))
+        {
+            var reb = new RichEditBox { Width = 320, Height = 80, AcceptsReturn = true };
+            innerFrame.Child = reb;
+            await Task.Delay(30);
+            foreach (var raw in File.ReadAllLines(navPath))
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                var sp = raw.Split(' ');
+                string text = HexToUtf8(sp[0]);
+                int startByte = int.Parse(sp[1]);
+                var keys = sp[2].Split(',');
+                // Normalize CRLF -> CR for RichEditBox internal buffer while mapping back to original UTF-8 bytes.
+                reb.Document.SetText(Microsoft.UI.Text.TextSetOptions.None, text);
+                var sel = reb.Document.Selection;
+                int startU16 = Utf8ByteToUtf16(text, startByte);
+                sel.SetRange(startU16, startU16);
+                var steps = new List<int>();
+                foreach (var k in keys)
+                {
+                    if (k == "R") sel.Move(Microsoft.UI.Text.TextRangeUnit.Cluster, 1);
+                    else if (k == "L") sel.Move(Microsoft.UI.Text.TextRangeUnit.Cluster, -1);
+                    else if (k == "CR") sel.Move(Microsoft.UI.Text.TextRangeUnit.Word, 1);
+                    else if (k == "CL") sel.Move(Microsoft.UI.Text.TextRangeUnit.Word, -1);
+                    int p = Math.Max(0, Math.Min(sel.StartPosition, text.Length));
+                    steps.Add(Encoding.UTF8.GetByteCount(text, 0, p));
+                }
+                navResults.Add(steps);
+            }
+        }
+
+        if (!string.IsNullOrEmpty(paraPath) && File.Exists(paraPath))
+        {
+            var tb = new TextBlock
+            {
+                FontFamily = new FontFamily("Segoe UI"),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+            };
+            innerFrame.Child = tb;
+            await Task.Delay(30);
+            foreach (var raw in File.ReadAllLines(paraPath))
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                var sp = raw.Split(' ');
+                int wm = int.Parse(sp[0]);
+                double w = double.Parse(sp[1]);
+                double sz = double.Parse(sp[2]);
+                string text = sp.Length > 3 ? HexToUtf8(sp[3]) : "";
+                tb.TextWrapping = wm == 0 ? TextWrapping.NoWrap : (wm == 2 ? TextWrapping.WrapWholeWords : TextWrapping.Wrap);
+                tb.Width = wm == 0 ? double.NaN : w;
+                tb.FontSize = sz;
+                tb.Text = text;
+                tb.Measure(new Size(wm == 0 ? double.PositiveInfinity : w, double.PositiveInfinity));
+                tb.Arrange(new Rect(0, 0, wm == 0 ? tb.DesiredSize.Width : w, tb.DesiredSize.Height));
+                tb.UpdateLayout();
+                var lines = Dump.ExtractTextLines(tb, 1.0);
+                var ranges = new List<string>();
+                foreach (var l in lines) ranges.Add($"{l.Utf8Start}:{l.Utf8End}");
+                paraResults.Add(ranges);
+            }
+        }
+
+        return new Dictionary<string, object?>
+        {
+            ["nav_count"] = navResults.Count,
+            ["nav"] = navResults,
+            ["para_count"] = paraResults.Count,
+            ["paras"] = paraResults,
         };
     }
 }

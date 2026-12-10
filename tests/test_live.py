@@ -2174,6 +2174,137 @@ class LiveReference(unittest.TestCase):
                         f"{cid} line {idx} ({align_name}): origin mismatch sdk_x={sdk_x:.2f} winui_x={wl['X']:.2f}",
                     )
 
+    def test_live_breaks_200_scripts_and_500_paragraphs_match_winui(self):
+        """D01 T02 s3: 200 WinUI RichEditBox key scripts and 500 WinUI TextBlock paragraphs match ui/breaks.c + ui/text.c."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+
+        test_breaks = _test_binary("test-breaks.exe")
+        self.assertTrue(test_breaks.exists(), f"missing {test_breaks}; run tools/build.py first")
+
+        base_strings = [
+            "Hello world from Impossible SDK",
+            "alpha   beta   gamma",
+            "don't can't won't it's",
+            "item-123 item-456 value_789",
+            "example/2026/01/file.txt",
+            "Users\\Alice\\Documents\\report.pdf",
+            "Caf\u00e9 naive resum\u00e9",
+            "e\u0301 a\u0300 o\u0308 n\u0303",
+            "one, two; three: four! five?",
+            "1,234.56 + 7,890.12 = 9,124.68",
+            "a b c d e f g",
+            "supercalifragilisticexpialidocious",
+            "camelCase PascalCase snake_case kebab-case",
+            "flag \U0001f1fa\U0001f1f8 next",
+            "emoji \U0001f468\u200d\U0001f469\u200d\U0001f467 end",
+            "dogs' cats'",
+            "prefix-123 suffix",
+            "word1 word2 word3",
+            "alpha beta",
+            "simple test line",
+        ]
+        key_patterns = [
+            ["R", "R", "R", "L", "L"],
+            ["CR", "CR", "CL", "CR", "CL", "CL"],
+            ["R", "CR", "L", "CL", "R"],
+            ["CR", "CR", "CR", "CL", "CL", "CL"],
+            ["R", "R", "CR", "R", "L", "CL", "L"],
+            ["CR", "R", "R", "CL", "L", "CR"],
+            ["L", "R", "CR", "CR", "R", "L", "CL"],
+            ["CR", "CL", "CR", "CR", "CL", "R", "L"],
+            ["R", "R", "R", "R", "L", "L", "L"],
+            ["CR", "CR", "R", "CL", "CL", "L", "R"],
+        ]
+        scripts = []
+        for si in range(200):
+            txt = base_strings[si % len(base_strings)]
+            keys = key_patterns[(si // len(base_strings)) % len(key_patterns)]
+            raw_b = txt.encode("utf-8")
+            start_b = 0 if (si % 3 == 0) else (len(raw_b) if (si % 3 == 1) else 0)
+            scripts.append((txt, start_b, keys))
+
+        words_pool = [
+            "Impossible", "SDK", "renders", "Windows", "controls", "with", "fixed-point",
+            "precision", "item-123", "example/2026/01/doc", "Users\\Demo\\file",
+            "Caf\u00e9", "don't", "1,234.56", "alpha", "beta", "gamma",
+            "superlongunbreakabletoken123456",
+        ]
+        paragraphs = []
+        for pi in range(500):
+            wm = 1 if (pi % 10 < 7) else (2 if (pi % 10 < 9) else 0)
+            wpx = 120 + (pi * 37) % 210
+            spx = 12 + (pi % 4) * 2
+            n_words = 4 + (pi % 7)
+            parts = [words_pool[(pi * 3 + wi * 5) % len(words_pool)] for wi in range(n_words)]
+            paragraphs.append((wm, wpx, spx, " ".join(parts)))
+
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-breaks-") as build_tmp:
+            tmp_p = Path(build_tmp)
+            nav_file = tmp_p / "nav_200.txt"
+            nav_file.write_text(
+                "\n".join(f"{t.encode('utf-8').hex()} {sb} {','.join(ks)}" for t, sb, ks in scripts) + "\n",
+                encoding="utf-8",
+            )
+            para_file = tmp_p / "para_500.txt"
+            para_file.write_text(
+                "\n".join(f"{wm} {wpx} {spx} {p.encode('utf-8').hex()}" for wm, wpx, spx, p in paragraphs) + "\n",
+                encoding="utf-8",
+            )
+            cases = [{
+                "id": "text-breaks-live-200-500",
+                "case_group": "text_breaks_live_batch",
+                "control": "Border",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 400, "height": 200, "background": "#FF202020"},
+                "properties": {
+                    "nav_file": ref_run.to_win_path(nav_file),
+                    "para_file": ref_run.to_win_path(para_file),
+                },
+            }]
+            cf = tmp_p / "breaks_cases.json"
+            cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+            out_dir = tmp_p / "out"
+            ref_run.run_reference(self._ref_exe, out_dir, cases_path=cf, work_dir=build_tmp)
+            manifest = json.loads((out_dir / "cases.json").read_text(encoding="utf-8"))
+            entry = next(c for c in manifest["cases"] if c["id"] == "text-breaks-live-200-500")
+            meta = entry["text_breaks_live_batch"]
+            self.assertEqual(meta["nav_count"], 200)
+            self.assertEqual(meta["para_count"], 500)
+
+            # Run SDK test-breaks.exe on the exact same 200 scripts and 500 paragraphs (with Segoe UI).
+            sdk_nav_res = subprocess.run(
+                [str(test_breaks), "--nav-scripts", ref_run.to_win_path(nav_file)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, check=True,
+            )
+            sdk_nav = [[int(x) for x in ln.split()[1:]] for ln in sdk_nav_res.stdout.splitlines() if ln.startswith("NAV ")]
+            self.assertEqual(len(sdk_nav), 200)
+
+            sdk_para_res = subprocess.run(
+                [str(test_breaks), "--layout-batch", r"C:\Windows\Fonts\segoeui.ttf", ref_run.to_win_path(para_file)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, check=True,
+            )
+            sdk_paras = [ln.split()[1:] for ln in sdk_para_res.stdout.splitlines() if ln.startswith("LINES")]
+            self.assertEqual(len(sdk_paras), 500)
+
+            # Verify live WinUI 3 TextBlock line ranges match SDK im_text_layout_build across all 500 paragraphs.
+            para_diffs = []
+            for i, ((wm, wpx, spx, ptxt), sp, wp) in enumerate(zip(paragraphs, sdk_paras, meta["paras"])):
+                raw_b = ptxt.encode("utf-8")
+                s_words = [raw_b[int(a):int(b)].decode("utf-8").strip() for a, b in (r.split(":") for r in sp)]
+                w_words = [raw_b[int(a):int(b)].decode("utf-8").strip() for a, b in (r.split(":") for r in wp)]
+                if s_words != w_words:
+                    para_diffs.append(f"p={i} wm={wm} w={wpx} sz={spx} sdk={s_words} winui={w_words}")
+            self.assertEqual(para_diffs[:5], [], f"{len(para_diffs)}/500 WinUI TextBlock mismatches:\n" + "\n".join(para_diffs[:10]))
+
+            # Verify live WinUI 3 RichEditBox grapheme/word scripts match SDK im_breaks_* across all 200 scripts.
+            nav_diffs = []
+            for i, ((txt, sb, ks), sn, wn) in enumerate(zip(scripts, sdk_nav, meta["nav"])):
+                if sn != wn:
+                    nav_diffs.append(f"s={i} keys={ks} sdk={sn} winui={wn} text={txt!r}")
+            self.assertEqual(nav_diffs[:5], [], f"{len(nav_diffs)}/200 WinUI RichEditBox mismatches:\n" + "\n".join(nav_diffs[:10]))
+
     def test_live_focus_order_and_focus_visual_match_sdk(self):
         """D01 T01 s6: real WinUI 3 Tab order + keyboard focus visual (Dark/Light) and real Windows WndProc roundtrip."""
         sys.path.insert(0, str(ROOT / "reference"))

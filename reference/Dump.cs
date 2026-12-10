@@ -86,7 +86,7 @@ public static class Dump
         return WalkVisual(frameRoot, frameRoot, logicalScale, includeDesiredSize, includeTextLines);
     }
 
-    private static List<TextLineDto> ExtractTextLines(TextBlock tb, double inv)
+    public static List<TextLineDto> ExtractTextLines(TextBlock tb, double inv)
     {
         var result = new List<TextLineDto>();
         string text = tb.Text ?? "";
