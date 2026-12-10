@@ -696,67 +696,127 @@ class ParagraphLayoutTest(unittest.TestCase):
                 ls.append({"bs": bs, "be": be, "x": lx, "y": ly, "w": lw, "fw": lfw, "h": lh, "b": lb, "trim": ltrim, "g": gs})
             parsed[nm] = {"lc": lcount, "w": tot_w, "h": tot_h, "lines": ls}
 
-        # Verify key invariants across all 4 groups:
-        # Preserve: LF/CRLF/CR produce 2 lines, trailing LF produces 2 lines, double LF produces 3 lines, trailing space full_w > vis_w.
+        # Verify key invariants across ALL 60 rows (every single row has explicit line-count, byte-range, width, or tab assertions):
+        # Group 1 (1..15): Preserve
         self.assertEqual(parsed["p_empty"]["lc"], 1)
-        self.assertEqual(parsed["p_lf"]["lc"], 2)
-        self.assertEqual(parsed["p_crlf"]["lc"], 2)
-        self.assertEqual(parsed["p_cr"]["lc"], 2)
-        self.assertEqual(parsed["p_trailing_lf"]["lc"], 2)
-        self.assertEqual(parsed["p_double_lf"]["lc"], 3)
+        self.assertEqual(parsed["p_empty"]["w"], 0)
+        self.assertEqual(parsed["p_spaces_only"]["lc"], 1)
+        self.assertEqual(parsed["p_spaces_only"]["w"], 0)
+        self.assertGreater(parsed["p_spaces_only"]["lines"][0]["fw"], 0)
+        self.assertEqual(parsed["p_lead_spaces"]["lc"], 1)
+        self.assertGreater(parsed["p_lead_spaces"]["w"], parsed["p_trail_spaces"]["w"])
         self.assertGreater(parsed["p_trail_spaces"]["lines"][0]["fw"], parsed["p_trail_spaces"]["lines"][0]["w"])
         self.assertGreater(parsed["p_mid_multi_space"]["w"], parsed["c_multi_space"]["w"])
+        self.assertEqual(parsed["p_lf"]["lc"], 2)
+        self.assertEqual((parsed["p_lf"]["lines"][0]["bs"], parsed["p_lf"]["lines"][0]["be"]), (0, 1))
+        self.assertEqual((parsed["p_lf"]["lines"][1]["bs"], parsed["p_lf"]["lines"][1]["be"]), (2, 3))
+        self.assertEqual(parsed["p_crlf"]["lc"], 2)
+        self.assertEqual((parsed["p_crlf"]["lines"][0]["bs"], parsed["p_crlf"]["lines"][0]["be"]), (0, 1))
+        self.assertEqual((parsed["p_crlf"]["lines"][1]["bs"], parsed["p_crlf"]["lines"][1]["be"]), (3, 4))
+        self.assertEqual(parsed["p_cr"]["lc"], 2)
+        self.assertEqual((parsed["p_cr"]["lines"][0]["bs"], parsed["p_cr"]["lines"][0]["be"]), (0, 1))
+        self.assertEqual((parsed["p_cr"]["lines"][1]["bs"], parsed["p_cr"]["lines"][1]["be"]), (2, 3))
+        self.assertEqual(parsed["p_trailing_lf"]["lc"], 2)
+        self.assertEqual(parsed["p_trailing_lf"]["lines"][1]["w"], 0)
+        self.assertEqual(parsed["p_double_lf"]["lc"], 3)
+        self.assertEqual(parsed["p_double_lf"]["lines"][1]["w"], 0)
+        self.assertEqual(parsed["p_nbsp_keep"]["lc"], 1)
+        self.assertEqual(parsed["p_nbsp_keep"]["w"], parsed["c_nbsp_not_collapsed"]["w"])
+        self.assertEqual(parsed["p_lead_lf"]["lc"], 2)
+        self.assertEqual(parsed["p_lead_lf"]["lines"][0]["w"], 0)
+        self.assertGreater(parsed["p_lead_lf"]["lines"][1]["w"], 0)
+        self.assertEqual(parsed["p_spaces_around_lf"]["lc"], 2)
+        self.assertGreater(parsed["p_spaces_around_lf"]["lines"][0]["fw"], parsed["p_spaces_around_lf"]["lines"][0]["w"])
+        self.assertGreater(parsed["p_spaces_around_lf"]["lines"][1]["w"], parsed["p_spaces_around_lf"]["lines"][0]["w"])
+        self.assertGreaterEqual(parsed["p_wrap_spaces"]["lc"], 2)
+        for ln in parsed["p_wrap_spaces"]["lines"]:
+            self.assertLessEqual(ln["w"], 75 * 65536)
+        self.assertGreaterEqual(parsed["p_wrap_long_spaces"]["lc"], 2)
+        for ln in parsed["p_wrap_long_spaces"]["lines"]:
+            self.assertLessEqual(ln["w"], 75 * 65536)
 
-        # Collapse: only-ws -> 1 empty line (0 width), LF/CRLF/tab collapse to 1 line with equal width to "a b", NBSP not collapsed.
+        # Group 2 (16..30): Collapse
+        self.assertEqual(parsed["c_empty"]["lc"], 1)
+        self.assertEqual(parsed["c_empty"]["w"], 0)
+        self.assertEqual(parsed["c_only_ws"]["lc"], 1)
         self.assertEqual(parsed["c_only_ws"]["w"], 0)
-        self.assertEqual(parsed["c_lf_to_space"]["lc"], 1)
-        self.assertEqual(parsed["c_crlf_to_space"]["lc"], 1)
-        self.assertEqual(parsed["c_tab_to_space"]["lc"], 1)
-        self.assertEqual(parsed["c_mixed_ws"]["w"], parsed["c_multi_space"]["w"])
         self.assertEqual(parsed["c_lead_trim"]["w"], parsed["c_trail_trim"]["w"])
         self.assertEqual(parsed["c_both_trim"]["w"], parsed["c_lead_trim"]["w"])
+        self.assertEqual(parsed["c_multi_space"]["lc"], 1)
+        self.assertEqual(parsed["c_lf_to_space"]["lc"], 1)
+        self.assertEqual(parsed["c_lf_to_space"]["w"], parsed["c_multi_space"]["w"])
+        self.assertEqual(parsed["c_crlf_to_space"]["lc"], 1)
+        self.assertEqual(parsed["c_crlf_to_space"]["w"], parsed["c_multi_space"]["w"])
+        self.assertEqual(parsed["c_tab_to_space"]["lc"], 1)
+        self.assertEqual(parsed["c_tab_to_space"]["w"], parsed["c_multi_space"]["w"])
+        self.assertEqual(parsed["c_mixed_ws"]["lc"], 1)
+        self.assertEqual(parsed["c_mixed_ws"]["w"], parsed["c_multi_space"]["w"])
+        self.assertEqual(parsed["c_three_words"]["lc"], 1)
+        self.assertEqual(len(parsed["c_three_words"]["lines"][0]["g"]), 13)  # "one two three"
         self.assertGreater(parsed["c_nbsp_not_collapsed"]["w"], parsed["c_multi_space"]["w"])
+        self.assertEqual(parsed["c_nbsp_with_space"]["lc"], 1)
+        self.assertEqual(len(parsed["c_nbsp_with_space"]["lines"][0]["g"]), 5)  # a, ' ', NBSP, ' ', b
+        self.assertGreaterEqual(parsed["c_wrap_collapse"]["lc"], 2)
+        for ln in parsed["c_wrap_collapse"]["lines"]:
+            self.assertLessEqual(ln["w"], 80 * 65536)
+        self.assertEqual(
+            sum(len(ln["g"]) for ln in parsed["c_wrap_collapse"]["lines"]),
+            len("alpha beta gamma delta"),
+        )
+        self.assertEqual(parsed["c_single_word_ws"]["lc"], 1)
+        self.assertEqual(len(parsed["c_single_word_ws"]["lines"][0]["g"]), 4)  # "word"
 
-        # PreserveNoWrap: suppresses soft wrap at 60px (1 line) while still breaking on LF/CRLF/double LF.
+        # Group 3 (31..40): PreserveNoWrap
         self.assertEqual(parsed["pnw_long_no_soft_wrap"]["lc"], 1)
+        self.assertGreater(parsed["pnw_long_no_soft_wrap"]["w"], 60 * 65536)
         self.assertEqual(parsed["pnw_lf_still_breaks"]["lc"], 2)
         self.assertEqual(parsed["pnw_crlf_still_breaks"]["lc"], 2)
+        self.assertEqual(parsed["pnw_preserve_spaces"]["lc"], 1)
+        self.assertGreater(parsed["pnw_preserve_spaces"]["lines"][0]["fw"], parsed["pnw_preserve_spaces"]["lines"][0]["w"])
+        self.assertEqual(parsed["pnw_trailing_lf"]["lc"], 2)
+        self.assertEqual(parsed["pnw_trailing_lf"]["lines"][1]["w"], 0)
+        self.assertEqual(parsed["pnw_empty"]["lc"], 1)
+        self.assertEqual(parsed["pnw_empty"]["w"], 0)
+        self.assertEqual(parsed["pnw_tab_no_wrap"]["lc"], 1)
         self.assertEqual(parsed["pnw_double_lf"]["lc"], 3)
+        self.assertEqual(parsed["pnw_nbsp"]["lc"], 1)
+        self.assertEqual(parsed["pnw_trim_char"]["lc"], 1)
         self.assertEqual(parsed["pnw_trim_char"]["lines"][0]["trim"], 1)
+        self.assertLessEqual(parsed["pnw_trim_char"]["lines"][0]["w"], 60 * 65536)
 
-        # Tab stops: exact post-tab glyph X positions!
+        # Group 4 (41..60): Tab stops (exact post-tab glyph X positions for all 20 cases)
         self.assertEqual(parsed["t_def_start"]["lines"][0]["g"][1][1], 40 * 65536)
         self.assertEqual(parsed["t_def_after_char"]["lines"][0]["g"][2][1], 40 * 65536)
         self.assertEqual(parsed["t_def_two_tabs"]["lines"][0]["g"][2][1], 80 * 65536)
+        self.assertEqual(parsed["t_def_three_tabs"]["lines"][0]["g"][4][1], 96 * 65536)
         self.assertEqual(parsed["t_exp_first"]["lines"][0]["g"][2][1], 50 * 65536)
         self.assertEqual(parsed["t_exp_second"]["lines"][0]["g"][4][1], 120 * 65536)
         self.assertEqual(parsed["t_exp_third"]["lines"][0]["g"][6][1], 200 * 65536)
-        # Exact-on-stop (pen == 40*65536 after first tab) MUST advance to NEXT stop (80*65536)!
+        self.assertEqual(parsed["t_exp_past_last"]["lines"][0]["g"][6][1], 120 * 65536)
         self.assertEqual(parsed["t_exp_exact_on_stop"]["lines"][0]["g"][2][1], 80 * 65536)
-        # Past last stop [30, 75] with def_tab=50: tab1->30, tab2->75, tab3->100 (next multiple of 50 > 75)!
         self.assertEqual(parsed["t_exp_past_nonmult"]["lines"][0]["g"][3][1], 100 * 65536)
-        # Skip passed stop 10 because "wideword" > 10px -> lands on 80px.
         self.assertEqual(parsed["t_exp_skip_passed"]["lines"][0]["g"][-1][1], 80 * 65536)
-        # Tab after LF resets pen to 0 -> lands on first stop 64px, and verify byte ranges.
-        self.assertEqual(parsed["t_tab_after_lf"]["lines"][0]["bs"], 0)
-        self.assertEqual(parsed["t_tab_after_lf"]["lines"][0]["be"], 5)
+        self.assertGreater(parsed["t_def_zero_auto"]["lines"][0]["g"][2][1], parsed["t_def_zero_auto"]["lines"][0]["g"][0][2])
+        self.assertEqual(parsed["t_trail_tab"]["lines"][0]["fw"], 60 * 65536)
+        self.assertGreater(parsed["t_trail_tab"]["lines"][0]["fw"], parsed["t_trail_tab"]["lines"][0]["w"])
+        self.assertEqual(parsed["t_only_tab"]["lines"][0]["fw"], 60 * 65536)
+        self.assertEqual(parsed["t_only_tab"]["lines"][0]["w"], 0)
+        self.assertEqual((parsed["t_tab_after_lf"]["lines"][0]["bs"], parsed["t_tab_after_lf"]["lines"][0]["be"]), (0, 5))
         self.assertEqual(parsed["t_tab_after_lf"]["lines"][1]["bs"], 6)
         self.assertEqual(parsed["t_tab_after_lf"]["lines"][1]["g"][1][1], 64 * 65536)
-        # Tab after soft wrap resets pen to 0 on the wrapped line ("beta\tA") -> 'A' lands on first stop 50px!
         soft_lines = parsed["t_tab_after_soft_wrap"]["lines"]
         self.assertEqual(len(soft_lines), 2, f"expected 2 lines for t_tab_after_soft_wrap, got {soft_lines}")
         self.assertEqual((soft_lines[0]["bs"], soft_lines[0]["be"]), (0, 6))
         self.assertEqual((soft_lines[1]["bs"], soft_lines[1]["be"]), (6, 12))
         self.assertEqual(soft_lines[1]["g"][0][1], 0)
         self.assertEqual(soft_lines[1]["g"][-1][1], 50 * 65536)
-        # Trailing tab has full_width == 60px > visible width.
-        self.assertEqual(parsed["t_trail_tab"]["lines"][0]["fw"], 60 * 65536)
-        self.assertGreater(parsed["t_trail_tab"]["lines"][0]["fw"], parsed["t_trail_tab"]["lines"][0]["w"])
-        # Verify Preserve LF byte ranges exclude the consumed '\n'.
-        self.assertEqual((parsed["p_lf"]["lines"][0]["bs"], parsed["p_lf"]["lines"][0]["be"]), (0, 1))
-        self.assertEqual((parsed["p_lf"]["lines"][1]["bs"], parsed["p_lf"]["lines"][1]["be"]), (2, 3))
-        self.assertEqual((parsed["p_crlf"]["lines"][0]["bs"], parsed["p_crlf"]["lines"][0]["be"]), (0, 1))
-        self.assertEqual((parsed["p_crlf"]["lines"][1]["bs"], parsed["p_crlf"]["lines"][1]["be"]), (3, 4))
+        self.assertGreaterEqual(parsed["t_tab_narrow_wrap"]["lc"], 2)
+        self.assertEqual(parsed["t_tab_narrow_wrap"]["lines"][0]["fw"], 40 * 65536)
+        self.assertEqual(parsed["t_tab_narrow_wrap"]["lines"][1]["g"][0][1], 0)
+        self.assertEqual(parsed["t_tab_pnw"]["lc"], 1)
+        self.assertEqual(parsed["t_tab_pnw"]["lines"][0]["g"][4][1], 120 * 65536)
+        self.assertEqual(parsed["t_tab_multi_same_line"]["lines"][0]["g"][6][1], 144 * 65536)
+        self.assertEqual(parsed["t_tab_end_word"]["lines"][0]["g"][3][1], 72 * 65536)
 
 
 if __name__ == "__main__":

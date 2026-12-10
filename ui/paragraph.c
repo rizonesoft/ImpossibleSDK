@@ -564,7 +564,7 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
         if (gaps > 0) {
             int64_t extra = align_w - ln->width;
             /* WinUI 3 / LineServices two-tier justification:
-               Tier 1 expands inter-word spaces up to 1.75x their nominal advance;
+               Tier 1 adds up to +1.75x nominal advance to inter-word spaces (up to 2.75x total);
                Tier 2 distributes any remaining deficit across all inter-character gaps. */
             int64_t max_space_total = 0;
             for (uint32_t i = first_vis; i < vis_end; ++i) {

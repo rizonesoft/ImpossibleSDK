@@ -49,6 +49,7 @@ typedef struct tracked_alloc {
     size_t live;
     size_t peak;
     uint64_t alloc_calls;
+    size_t max_req_bytes;
     int fail_next; /* > 0: fail next N allocations */
     size_t fail_above_bytes; /* > 0: fail any single allocation > this many bytes */
     int size_mismatches;
@@ -57,6 +58,7 @@ typedef struct tracked_alloc {
 static void *t_alloc(IM_CONTEXT void *ctx, size_t n) {
     tracked_alloc *a = (tracked_alloc *)ctx;
     a->alloc_calls++;
+    if (n > a->max_req_bytes) a->max_req_bytes = n;
     if (a->fail_above_bytes > 0u && n > a->fail_above_bytes) return NULL;
     if (a->fail_next > 0) {
         a->fail_next--;
@@ -74,6 +76,7 @@ static void *t_realloc(IM_CONTEXT void *ctx, void *p, size_t old_n, size_t new_n
     tracked_alloc *a = (tracked_alloc *)ctx;
     if (!p) return t_alloc(ctx, new_n);
     a->alloc_calls++;
+    if (new_n > a->max_req_bytes) a->max_req_bytes = new_n;
     if (a->fail_above_bytes > 0u && new_n > a->fail_above_bytes) return NULL;
     if (a->fail_next > 0) {
         a->fail_next--;
@@ -308,8 +311,8 @@ static uint32_t next_rng(void) {
 /* ---- Self-test suite ---- */
 
 static void run_unit_tests(const im_font *real_font) {
-    tracked_alloc c_ctx = { 0, 0, 0, 0, 0, 0 };
-    tracked_alloc s_ctx = { 0, 0, 0, 0, 0, 0 };
+    tracked_alloc c_ctx = { 0 };
+    tracked_alloc s_ctx = { 0 };
     im_allocator c_alloc = make_alloc(&c_ctx);
     im_allocator s_alloc = make_alloc(&s_ctx);
 
@@ -713,14 +716,19 @@ static void run_unit_tests(const im_font *real_font) {
         im_surface su = { fb_u, 64, 64, 64, { .theme = IM_DARK }, IM_ONE, NULL, NULL, NULL };
         s_ctx.fail_above_bytes = 32u * 1024u;
         c_ctx.fail_above_bytes = 32u * 1024u;
+        s_ctx.max_req_bytes = 0u;
+        c_ctx.max_req_bytes = 0u;
         check(im_font_draw_glyph(&sl, s_alloc, real_font, gA, 0, 60 * IM_ONE, 256 * IM_ONE, 0xFFFFFFFFu), "oversized glyph bypasses without oversized scratch or cache mask");
+        size_t max_scratch_req = s_ctx.max_req_bytes;
+        size_t max_cache_req = c_ctx.max_req_bytes;
         s_ctx.fail_above_bytes = 0u;
         c_ctx.fail_above_bytes = 0u;
         check(im_font_draw_glyph(&su, s_alloc, real_font, gA, 0, 60 * IM_ONE, 256 * IM_ONE, 0xFFFFFFFFu), "oversized uncached");
         im_glyph_cache_get_stats(&lru, &st);
         check(st.bypasses == 1u && c_ctx.live == live_before && c_ctx.alloc_calls == cache_calls_before &&
+              max_cache_req == 0u && max_scratch_req <= 32u * 1024u &&
               buf_eq(fb_c, fb_u, 64 * 64),
-              "oversized glyph bypassed with 0 cache allocations, no oversized scratch mask, and matched uncached");
+              "oversized glyph bypassed with 0 cache allocations, scratch max_req <= 32 KB, and matched uncached");
 
         /* OOM on cache->alloc followed by retry: fails cleanly without leak, then succeeds on retry. */
         uint16_t gE = im_font_glyph_index(real_font, (uint32_t)'E');
@@ -736,7 +744,7 @@ static void run_unit_tests(const im_font *real_font) {
     /* 7. 1,000,000 random requests under a strict 64 KB byte limit: allocator peak <= max_bytes, zero leaks, pixel parity. */
     {
         const size_t limit = 64u * 1024u;
-        tracked_alloc r_ctx = { 0, 0, 0, 0, 0, 0 };
+        tracked_alloc r_ctx = { 0 };
         im_allocator r_alloc = make_alloc(&r_ctx);
         im_glyph_cache cache;
         check(im_glyph_cache_init(&cache, r_alloc, limit), "1M stress cache init");
@@ -803,8 +811,8 @@ static int run_scroll_workload(const im_font *font, const char *txt, size_t txt_
         return 1;
     }
 
-    tracked_alloc c_ctx = { 0, 0, 0, 0, 0, 0 };
-    tracked_alloc s_ctx = { 0, 0, 0, 0, 0, 0 };
+    tracked_alloc c_ctx = { 0 };
+    tracked_alloc s_ctx = { 0 };
     im_allocator c_alloc = make_alloc(&c_ctx);
     im_allocator s_alloc = make_alloc(&s_ctx);
 

@@ -299,7 +299,12 @@ static bool test_shared_baselines_and_shaping(im_allocator alloc, const im_font 
     }
     for (uint32_t i = 0; i < pa.glyph_count; ++i) {
         if (pa.glyphs[i].y != pa.lines[0].y + (int64_t)pa.lines[0].baseline) {
-            return fail("glyph not on shared baseline");
+            return fail("pa glyph not on shared baseline");
+        }
+    }
+    for (uint32_t i = 0; i < pb.glyph_count; ++i) {
+        if (pb.glyphs[i].y != pb.lines[0].y + (int64_t)pb.lines[0].baseline) {
+            return fail("pb glyph not on shared baseline");
         }
     }
     im_paragraph_destroy(&pa);
@@ -346,6 +351,41 @@ static bool test_justify_and_trimming(im_allocator alloc, const im_font *selawk)
     while (last_vis > &jp.glyphs[l0->glyph_start] && jtxt[last_vis->byte_offset] == ' ') --last_vis;
     if (last_vis->x + (int64_t)last_vis->advance != st.max_width) return fail("justify right edge mismatch");
     if (jp.lines[jp.line_count - 1u].width >= st.max_width) return fail("justify last line expanded");
+    /* Independently verify every interior glyph X to exact 16.16 fixed-point (<= 1/64 px) against Left baseline. */
+    im_para_style st_l = st;
+    st_l.align = IM_PARA_ALIGN_LEFT;
+    im_paragraph jpl;
+    if (!im_paragraph_build(&jpl, alloc, jtxt, str_len(jtxt), r, 1, &st_l)) return fail("justify left ref");
+    const im_para_line *ll0 = &jpl.lines[0];
+    if (ll0->glyph_count != l0->glyph_count) return fail("justify glyph count mismatch");
+    uint32_t vis_e = ll0->glyph_count;
+    while (vis_e > 0 && jpl.glyphs[ll0->glyph_start + vis_e - 1u].is_space) --vis_e;
+    uint32_t sp_cnt = 0;
+    int64_t max_sp = 0;
+    for (uint32_t i = 0; i < vis_e; ++i) {
+        const im_para_glyph *g = &jpl.glyphs[ll0->glyph_start + i];
+        if (g->is_space) { ++sp_cnt; max_sp += ((int64_t)g->nominal_adv * 7) / 4; }
+    }
+    int64_t extra = (int64_t)st.max_width - (int64_t)ll0->width;
+    int64_t sp_b = (extra <= max_sp) ? extra : max_sp;
+    int64_t ch_b = extra - sp_b;
+    uint32_t ch_gaps = (vis_e > 1u) ? (vis_e - 1u) : 0u;
+    int64_t exp_shift = 0;
+    uint32_t si = 0, ci = 0;
+    for (uint32_t i = 0; i < ll0->glyph_count; ++i) {
+        const im_para_glyph *gl = &jpl.glyphs[ll0->glyph_start + i];
+        const im_para_glyph *gj = &jp.glyphs[l0->glyph_start + i];
+        if (gj->x != gl->x + exp_shift) return fail("justify interior glyph X mismatch");
+        if (i < vis_e && gl->is_space) {
+            exp_shift += sp_b / (int64_t)sp_cnt + ((int64_t)si < (sp_b % (int64_t)sp_cnt) ? 1 : 0);
+            ++si;
+        }
+        if (ch_b > 0 && i + 1u < vis_e) {
+            exp_shift += ch_b / (int64_t)ch_gaps + ((int64_t)ci < (ch_b % (int64_t)ch_gaps) ? 1 : 0);
+            ++ci;
+        }
+    }
+    im_paragraph_destroy(&jpl);
     im_paragraph_destroy(&jp);
 
     /* Zero-gap single-word line stays left-aligned under Justify. */
@@ -473,6 +513,32 @@ static bool test_wide_coords_and_decor_pixels(im_allocator alloc, const im_font 
     if (!im_paragraph_build(&p_hi, alloc, dtxt, 5, r_hi, 1, &sd)) return fail("dec hi");
     if (!im_paragraph_build(&p_ul, alloc, dtxt, 5, r_ul, 1, &sd)) return fail("dec ul");
     if (!im_paragraph_build(&p_st, alloc, dtxt, 5, r_st, 1, &sd)) return fail("dec st");
+
+    /* Verify emitted decoration rectangles match exact font metric formulas (x, y, width, height). */
+    im_font_metrics fm = im_font_get_metrics(selawk);
+    im_fixed exp_u_pos = im_font_scale_units(selawk, fm.underline_position, 20 * IM_ONE);
+    im_fixed exp_u_thick = im_font_scale_units(selawk, fm.underline_thickness, 20 * IM_ONE);
+    if (exp_u_thick <= 0) exp_u_thick = 1;
+    im_fixed exp_s_pos = im_font_scale_units(selawk, fm.strikeout_position, 20 * IM_ONE);
+    im_fixed exp_s_size = im_font_scale_units(selawk, fm.strikeout_size, 20 * IM_ONE);
+    if (exp_s_size <= 0) exp_s_size = 1;
+    if (p_hi.decor_count != 1 || p_hi.decors[0].kind != IM_PARA_DECOR_HIGHLIGHT ||
+        p_hi.decors[0].x != p_hi.lines[0].x || p_hi.decors[0].y != p_hi.lines[0].y ||
+        p_hi.decors[0].width != p_hi.lines[0].width || p_hi.decors[0].height != p_hi.lines[0].height) {
+        return fail("highlight decor rect geometry mismatch");
+    }
+    int64_t ul_base = p_ul.lines[0].y + (int64_t)p_ul.lines[0].baseline;
+    if (p_ul.decor_count != 1 || p_ul.decors[0].kind != IM_PARA_DECOR_UNDERLINE ||
+        p_ul.decors[0].x != p_ul.lines[0].x || p_ul.decors[0].y != ul_base - (int64_t)exp_u_pos ||
+        p_ul.decors[0].width != p_ul.lines[0].width || p_ul.decors[0].height != exp_u_thick) {
+        return fail("underline decor rect metric mismatch");
+    }
+    int64_t st_base = p_st.lines[0].y + (int64_t)p_st.lines[0].baseline;
+    if (p_st.decor_count != 1 || p_st.decors[0].kind != IM_PARA_DECOR_STRIKETHROUGH ||
+        p_st.decors[0].x != p_st.lines[0].x || p_st.decors[0].y != st_base - (int64_t)exp_s_pos ||
+        p_st.decors[0].width != p_st.lines[0].width || p_st.decors[0].height != exp_s_size) {
+        return fail("strikethrough decor rect metric mismatch");
+    }
 
     for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
     if (!im_paragraph_draw(&surf, alloc, &p_plain, 8 * IM_ONE, 4 * IM_ONE)) return fail("draw plain");
@@ -858,6 +924,13 @@ static int run_probe(im_allocator alloc, const im_font *selawk, const im_font *c
                         put_s(","); put_i64(ln->width); put_s(","); put_i64(ln->full_width);
                         put_s(","); put_i64(ln->height); put_s(","); put_i64(ln->baseline);
                         put_s(","); put_i64(ln->trimmed ? 1 : 0);
+                        for (uint32_t gi = 0; gi < ln->glyph_count; ++gi) {
+                            const im_para_glyph *g = &para.glyphs[ln->glyph_start + gi];
+                            put_s(" g"); put_i64(g->byte_offset);
+                            put_s(":"); put_i64(g->x);
+                            put_s(":"); put_i64(g->y);
+                            put_s(":"); put_i64(g->run_index);
+                        }
                     }
                     put_s("\n");
                     im_paragraph_destroy(&para);
