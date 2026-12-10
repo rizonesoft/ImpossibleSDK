@@ -257,9 +257,6 @@ static bool line_selection_rect(const im_paragraph *para, uint32_t li, uint32_t 
     uint32_t s1 = (b < ln->byte_end) ? b : ln->byte_end;
     int64_t x0 = x_for_offset_on_line(para, li, s0);
     int64_t x1 = x_for_offset_on_line(para, li, s1);
-    if (!ln->hard_break_after && s1 == ln->byte_end && x1 > ln->x + ln->width) {
-        x1 = ln->x + ln->width;
-    }
     if (hard_break_selected) {
         x1 += line_newline_stub_width(para, ln);
     }
