@@ -4076,7 +4076,7 @@ class PrivateNameBoundary(unittest.TestCase):
             mini_sdk = work / "mini_sdk"
             mini_sdk.mkdir()
             skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
-            for dname in ("abi", "cmake", "include", "src", "ui", "parts", "tools", "licenses"):
+            for dname in ("abi", "cmake", "include", "src", "ui", "parts", "tools", "fonts", "licenses"):
                 shutil.copytree(ROOT / dname, mini_sdk / dname, ignore=skip)
             shutil.copy2(ROOT / "parts.json", mini_sdk / "parts.json")
             shutil.copy2(ROOT / "toolchain.json", mini_sdk / "toolchain.json")

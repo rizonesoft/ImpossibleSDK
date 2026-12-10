@@ -77,11 +77,11 @@ class Pin(unittest.TestCase):
                 self.skipTest(f"needs bootstrapped {part['name']} in {boot.tools_root()}")
 
         skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
-        for folder in ("tools", "cmake", "abi", "include", "src", "ui", "parts", "licenses"):
+        for folder in ("tools", "cmake", "abi", "include", "src", "ui", "parts", "fonts", "licenses"):
             shutil.copytree(ROOT / folder, self.sdk / folder, ignore=skip, dirs_exist_ok=True)
         for rel in ("toolchain.json", "parts.json"):
             shutil.copy2(ROOT / rel, self.sdk / rel)
-        git(self.sdk, "add", "tools", "cmake", "abi", "include", "src", "ui", "parts", "licenses", "toolchain.json", "parts.json")
+        git(self.sdk, "add", "tools", "cmake", "abi", "include", "src", "ui", "parts", "fonts", "licenses", "toolchain.json", "parts.json")
         git(self.sdk, "commit", "-qm", "add sdk build tools and cxx part")
         commit = git(self.sdk, "rev-parse", "HEAD")
         self.pin(commit)
@@ -1287,7 +1287,7 @@ class AppBuildTierMeasurement(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             sdk_copy = Path(tmp, "sdk")
             skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
-            for folder in ("tools", "cmake", "abi", "include", "src", "ui", "parts", "licenses"):
+            for folder in ("tools", "cmake", "abi", "include", "src", "ui", "parts", "fonts", "licenses"):
                 shutil.copytree(ROOT / folder, sdk_copy / folder, ignore=skip, dirs_exist_ok=True)
             for rel in ("toolchain.json", "parts.json"):
                 shutil.copy2(ROOT / rel, sdk_copy / rel)
@@ -1718,7 +1718,7 @@ class EffectiveTier(unittest.TestCase):
             #    verify both check_imports and app_build follow the raised tier and then the removed tier.
             sdk_copy = Path(tmp, "sdk_copy")
             skip = shutil.ignore_patterns("__pycache__", "node_modules", "build")
-            for folder in ("tools", "cmake", "abi", "include", "src", "ui", "parts", "licenses"):
+            for folder in ("tools", "cmake", "abi", "include", "src", "ui", "parts", "fonts", "licenses"):
                 shutil.copytree(ROOT / folder, sdk_copy / folder, ignore=skip, dirs_exist_ok=True)
             for rel in ("toolchain.json", "parts.json"):
                 shutil.copy2(ROOT / rel, sdk_copy / rel)
