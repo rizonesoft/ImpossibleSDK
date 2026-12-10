@@ -33,7 +33,9 @@ typedef struct im_breaks_stream {
     uint8_t utf8_len;
     uint32_t prev_cp;
     bool has_prev_cp;
-    bool utf8_flushed;
+    uint32_t pend_prev_cp;
+    uint32_t pend_cur_cp;
+    bool has_pend_pair;
 } im_breaks_stream;
 
 /* Compute UAX #29 extended grapheme cluster breaks for cps[0..len-1] via parts/unicode. */

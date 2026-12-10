@@ -95,8 +95,9 @@ static size_t run_stream_chunked(const char *utf8, size_t len, im_unicode_break_
     size_t pos = 0u;
     size_t total_out = 0u;
     uint32_t rng = 0x12345678u;
-    uint8_t scratch[64];
-    if (cap_step == 0u || cap_step > sizeof(scratch)) cap_step = sizeof(scratch);
+    uint8_t scratch[68];
+    if (cap_step == 0u || cap_step > 64u) cap_step = 64u;
+    for (size_t gi = 0u; gi < sizeof(scratch); gi++) scratch[gi] = 0xA5u;
 
     while (pos < len) {
         size_t take = chunk_step;
@@ -112,7 +113,8 @@ static size_t run_stream_chunked(const char *utf8, size_t len, im_unicode_break_
             if (!im_breaks_stream_feed(&st, utf8 + pos, 0u, false, scratch, cap_step, &bc, &bw, &more)) {
                 return (size_t)-1;
             }
-            for (size_t k = 0u; k < bw && total_out < out_cap; k++) out[total_out++] = scratch[k];
+            if (bw > cap_step || scratch[cap_step] != 0xA5u || total_out + bw > out_cap) return (size_t)-1;
+            for (size_t k = 0u; k < bw; k++) out[total_out++] = scratch[k];
         }
 
         size_t sub_pos = 0u;
@@ -123,7 +125,8 @@ static size_t run_stream_chunked(const char *utf8, size_t len, im_unicode_break_
                                        scratch, cap_step, &bc, &bw, &more)) {
                 return (size_t)-1;
             }
-            for (size_t k = 0u; k < bw && total_out < out_cap; k++) out[total_out++] = scratch[k];
+            if (bw > cap_step || scratch[cap_step] != 0xA5u || total_out + bw > out_cap) return (size_t)-1;
+            for (size_t k = 0u; k < bw; k++) out[total_out++] = scratch[k];
             sub_pos += bc;
             if (bc == 0u && bw == 0u) return (size_t)-1; /* Must always make progress! */
         }
@@ -137,7 +140,8 @@ static size_t run_stream_chunked(const char *utf8, size_t len, im_unicode_break_
         if (!im_breaks_stream_feed(&st, NULL, 0u, true, scratch, cap_step, &bc, &bw, &more)) {
             return (size_t)-1;
         }
-        for (size_t k = 0u; k < bw && total_out < out_cap; k++) out[total_out++] = scratch[k];
+        if (bw > cap_step || scratch[cap_step] != 0xA5u || total_out + bw > out_cap) return (size_t)-1;
+        for (size_t k = 0u; k < bw; k++) out[total_out++] = scratch[k];
         if (!more) return total_out;
         if (bw == 0u) return (size_t)-1; /* Must always make progress while draining! */
     }
@@ -185,7 +189,14 @@ static int run_self_test(im_allocator alloc) {
     CHECK(im_breaks_prev_word(words, wlen, 10u) == 8u, "prev_word interior world -> world start");
     CHECK(im_breaks_prev_word(words, wlen, wlen) == 15u, "prev_word from end -> next");
 
-    /* 2. Stream edge contracts: empty input, empty chunks, truncated UTF-8 at EOF -> U+FFFD + final break. */
+    /* Trailing apostrophe ("dogs'"): Ctrl+Right must stop at byte 4 before EOF, symmetric with Ctrl+Left. */
+    const char *dogs = "dogs'";
+    CHECK(im_breaks_next_word(dogs, 5u, 0u) == 4u, "next_word dogs' 0 -> 4 (trailing apostrophe stop)");
+    CHECK(im_breaks_next_word(dogs, 5u, 4u) == 5u, "next_word dogs' 4 -> 5");
+    CHECK(im_breaks_prev_word(dogs, 5u, 5u) == 4u, "prev_word dogs' 5 -> 4");
+    CHECK(im_breaks_prev_word(dogs, 5u, 4u) == 0u, "prev_word dogs' 4 -> 0");
+
+    /* 2. Stream edge contracts: empty input, empty chunks, truncated UTF-8 at EOF -> U+FFFD + exact byte offsets. */
     {
         uint8_t eb[8];
         size_t n = run_stream_chunked("", 0u, IM_BREAK_KIND_GRAPHEME, 0u, 1u, 4u, true, eb, sizeof(eb));
@@ -195,11 +206,37 @@ static int run_self_test(im_allocator alloc) {
         n = run_stream_chunked("", 0u, IM_BREAK_KIND_LINE, IM_BREAK_WINUI_ALL, 1u, 4u, true, eb, sizeof(eb));
         CHECK(n == 1u && eb[0] == IM_BREAK_MUST, "empty line stream emits [MUST] (LB3)");
 
-        /* Truncated 3-byte UTF-8 sequence "\xE2\x82" after 'A': maximal subpart emits ONE U+FFFD scalar -> 2 scalars, 3 breaks. */
+        /* Truncated 3-byte UTF-8 sequence "\xE2\x82" after 'A': maximal subpart emits ONE U+FFFD at byte 1..3. */
         const char trunc[3] = { 'A', (char)0xE2, (char)0x82 };
-        n = run_stream_chunked(trunc, 3u, IM_BREAK_KIND_GRAPHEME, 0u, 1u, 4u, true, eb, sizeof(eb));
+        uint32_t tc0 = 0u, tc1 = 0u;
+        size_t tl0 = im_utf8_decode(trunc, 3u, &tc0);
+        size_t tl1 = im_utf8_decode(trunc + tl0, 3u - tl0, &tc1);
+        CHECK(tl0 == 1u && tc0 == 'A' && tl1 == 2u && tc1 == 0xFFFDu && (tl0 + tl1) == 3u,
+              "truncated UTF-8 maximal-subpart offsets are (0..1='A', 1..3=U+FFFD)");
+        n = run_stream_chunked(trunc, 3u, IM_BREAK_KIND_GRAPHEME, 0u, 1u, 1u, true, eb, sizeof(eb));
         CHECK(n == 3u && eb[0] == IM_BREAK_ALLOW && eb[1] == IM_BREAK_ALLOW && eb[2] == IM_BREAK_ALLOW,
-              "truncated UTF-8 at EOF flushes maximal-subpart U+FFFD + final break");
+              "truncated UTF-8 at EOF flushes maximal-subpart U+FFFD + final break at offsets (0,1,3)");
+
+        /* Deferred line-break quote lookahead + WinUI backslash/slash adjustments with 1-byte cap (guard canary!). */
+        static const char *k_defer_lines[4] = {
+            "a\"\\b",
+            "a\"\xCC\x81\xCC\x81\\b",
+            "a\"/2",
+            "a\"\xCC\x81\xCC\x81",
+        };
+        for (int di = 0; di < 4; di++) {
+            const char *ds = k_defer_lines[di];
+            size_t dlen = slen(ds);
+            uint32_t dcps[32];
+            size_t dcnt = 0u;
+            for (size_t o = 0u; o < dlen; ) o += im_utf8_decode(ds + o, dlen - o, &dcps[dcnt++]);
+            uint8_t dw[33], ds_out[33];
+            CHECK(im_breaks_line(dcps, dcnt, dw, sizeof(dw)), "whole deferred line breaks");
+            size_t got_d = run_stream_chunked(ds, dlen, IM_BREAK_KIND_LINE, IM_BREAK_WINUI_ALL, 1u, 1u, true, ds_out, sizeof(ds_out));
+            bool ok_d = (got_d == dcnt + 1u);
+            for (size_t i = 0u; ok_d && i < got_d; i++) if (ds_out[i] != dw[i]) ok_d = false;
+            CHECK(ok_d, "1-byte cap deferred line stream matches whole-buffer im_breaks_line with WinUI diffs");
+        }
     }
 
     /* 3. Bounded streaming parity across arbitrary chunk cuts (1, 3, 7, random) vs whole-buffer for all 3 kinds. */

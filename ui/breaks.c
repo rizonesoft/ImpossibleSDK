@@ -176,14 +176,47 @@ bool im_breaks_stream_feed(im_breaks_stream *st, const char *utf8, size_t len, b
         }
 
         if (have_cp) {
+            bool was_pending = (st->unicode.pending_kind != 0u);
             size_t dc = 0u, dw = 0u;
             bool more = false;
             if (im_unicode_breaker_feed_partial(&st->unicode, &cp, 1u, false,
                                                 breaks + w, breaks_cap - w, &dc, &dw, &more) != IM_UNICODE_OK) {
                 return false;
             }
-            if (st->kind == IM_BREAK_KIND_LINE && dw == 1u && st->has_prev_cp) {
-                breaks[w] = apply_winui_line_diff(st->prev_cp, cp, breaks[w], st->winui_flags);
+            if (st->kind == IM_BREAK_KIND_LINE) {
+                bool now_pending = (st->unicode.pending_kind != 0u);
+                if (!was_pending && now_pending) {
+                    /* cp entered deferred lookahead: remember its (prev_cp -> cp) pair for when it resolves. */
+                    st->pend_prev_cp = st->prev_cp;
+                    st->pend_cur_cp = cp;
+                    st->has_pend_pair = st->has_prev_cp;
+                } else if (was_pending && dw > 0u) {
+                    /* Deferred lookahead resolved: breaks[w] is the pending boundary (pend_prev_cp -> pend_cur_cp). */
+                    if (st->has_pend_pair) {
+                        breaks[w] = apply_winui_line_diff(st->pend_prev_cp, st->pend_cur_cp, breaks[w], st->winui_flags);
+                    }
+                    if (now_pending) {
+                        /* cp itself started a new deferred lookahead. */
+                        st->pend_prev_cp = st->prev_cp;
+                        st->pend_cur_cp = cp;
+                        st->has_pend_pair = st->has_prev_cp;
+                    } else {
+                        st->has_pend_pair = false;
+                        if (st->has_prev_cp) {
+                            if (st->unicode.drain_phase != 0u && st->unicode.drain_has_tail) {
+                                /* Tail decision for (prev_cp -> cp) is still buffered in drain_tail. */
+                                st->unicode.drain_tail = apply_winui_line_diff(
+                                    st->prev_cp, cp, st->unicode.drain_tail, st->winui_flags);
+                            } else if (st->unicode.drain_phase == 0u && dw >= 2u) {
+                                /* All bytes drained in this call: last byte is (prev_cp -> cp). */
+                                breaks[w + dw - 1u] = apply_winui_line_diff(
+                                    st->prev_cp, cp, breaks[w + dw - 1u], st->winui_flags);
+                            }
+                        }
+                    }
+                } else if (!was_pending && dw == 1u && st->has_prev_cp) {
+                    breaks[w] = apply_winui_line_diff(st->prev_cp, cp, breaks[w], st->winui_flags);
+                }
             }
             st->prev_cp = cp;
             st->has_prev_cp = true;
@@ -194,11 +227,16 @@ bool im_breaks_stream_feed(im_breaks_stream *st, const char *utf8, size_t len, b
     /* 3. Finalize at EOF once all input bytes and carry bytes have been consumed and drain is empty. */
     if (is_end && pos == len && st->utf8_len == 0u && st->unicode.drain_phase == 0u &&
         !st->unicode.finished && w < breaks_cap) {
+        bool was_pending = (st->unicode.pending_kind != 0u);
         size_t dc = 0u, dw = 0u;
         bool more = false;
         if (im_unicode_breaker_feed_partial(&st->unicode, NULL, 0u, true,
                                             breaks + w, breaks_cap - w, &dc, &dw, &more) != IM_UNICODE_OK) {
             return false;
+        }
+        if (st->kind == IM_BREAK_KIND_LINE && was_pending && dw > 0u && st->has_pend_pair) {
+            breaks[w] = apply_winui_line_diff(st->pend_prev_cp, st->pend_cur_cp, breaks[w], st->winui_flags);
+            st->has_pend_pair = false;
         }
         w += dw;
     }
@@ -269,23 +307,6 @@ size_t im_breaks_prev_grapheme(const char *utf8, size_t len, size_t byte_pos) {
     }
     return last_boundary;
 }
-
-/* Stream word boundaries + scalar byte offsets with a small ring buffer for deferred WB6/7b/12 offsets.
-   For any scalar whose word-break boundary is emitted, invoke callback with (byte_off, cp, is_break). */
-typedef struct word_nav_emit {
-    size_t target_pos;
-    size_t next_result;
-    bool found_next;
-    bool passed_non_space_or_start;
-    bool seen_start_class;
-    bool started_on_space;
-    bool started_on_newline;
-    size_t prev_result;
-    size_t last_word_start;
-    bool has_word_start;
-    bool prev_was_space;
-    bool prev_was_newline;
-} word_nav_emit;
 
 /* Helper: classify a scalar for WinUI TextBox Ctrl+Left / Ctrl+Right word stops.
    0 = horizontal space, 1 = line separator, 2 = word/punctuation content. */
@@ -407,6 +428,17 @@ size_t im_breaks_next_word(const char *utf8, size_t len, size_t byte_pos) {
         }
 
         off += n;
+    }
+
+    /* Finalize any pending WB6/7b/12 boundary at EOF (e.g. trailing apostrophe in "dogs'"). */
+    if (has_pending_first && pending_first_off > byte_pos) {
+        int cls = nav_class(pending_first_cp);
+        if (!have_first_after && cls != 0) {
+            return pending_first_off;
+        }
+        if (have_first_after && skip_spaces_after_first && cls != 0) {
+            return pending_first_off;
+        }
     }
 
     (void)first_after_pos;

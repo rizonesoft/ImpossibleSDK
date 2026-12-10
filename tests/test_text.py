@@ -25,19 +25,35 @@ FORBIDDEN_UAX_PATTERNS = [
 ]
 
 
+def _strip_c_comments_and_collapse(text: str) -> str:
+    """Strip C block and line comments and collapse whitespace so multiline conditional rules are caught."""
+    no_block = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    no_line = re.sub(r"//[^\n]*", " ", no_block)
+    return re.sub(r"\s+", " ", no_line)
+
+
 def scan_ui_for_uax_rules(ui_dir: Path) -> list[str]:
     """Return violations where any ui/*.{h,c} file defines UAX #14/#29 break tables or conditional rules."""
     violations: list[str] = []
     for path in sorted(ui_dir.glob("*.[ch]")):
-        text = path.read_text(encoding="utf-8", errors="replace")
-        for lineno, line in enumerate(text.splitlines(), 1):
-            stripped = line.strip()
-            if stripped.startswith("/*") or stripped.startswith("*") or stripped.startswith("//"):
-                continue
-            for pat, desc in FORBIDDEN_UAX_PATTERNS:
-                if pat.search(line):
-                    violations.append(f"{path.name}:{lineno}: {desc}: {stripped}")
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        collapsed = _strip_c_comments_and_collapse(raw)
+        for pat, desc in FORBIDDEN_UAX_PATTERNS:
+            m = pat.search(collapsed)
+            if m:
+                violations.append(f"{path.name}: {desc}: {m.group(0)[:80]}")
     return violations
+
+
+def _can_run_windows_exe() -> bool:
+    if os.name == "nt":
+        return True
+    try:
+        return subprocess.run(
+            ["wslpath", "-w", "."], capture_output=True, text=True, stdin=subprocess.DEVNULL
+        ).returncode == 0
+    except OSError:
+        return False
 
 
 def _win_path(p: Path) -> str:
@@ -66,16 +82,17 @@ class TextBreaksTest(unittest.TestCase):
         violations = scan_ui_for_uax_rules(ROOT / "ui")
         self.assertEqual(violations, [], "Found UAX #14/#29 break table or rule in ui/:\n" + "\n".join(violations))
 
-        # Prove the ownership check catches a planted table-free conditional UAX rule.
+        # Prove the ownership check catches both single-line and multiline planted table-free conditional UAX rules.
         with tempfile.TemporaryDirectory() as td:
             fake_ui = Path(td)
             (fake_ui / "breaks.c").write_text(
-                "bool bad_rule(unsigned cp) { return cp == 0x2028u || cp == 0x2029u; }\n",
+                "bool bad_rule(unsigned cp) {\n    return cp == 0x2028u ||\n        cp == 0x2029u;\n}\n",
                 encoding="utf-8",
             )
             planted = scan_ui_for_uax_rules(fake_ui)
-            self.assertTrue(planted, "ownership scanner failed to catch planted table-free conditional UAX rule")
+            self.assertTrue(planted, "ownership scanner failed to catch planted multiline table-free conditional UAX rule")
 
+    @unittest.skipUnless(_can_run_windows_exe(), "needs Windows or WSL interop to execute test-breaks.exe")
     def test_breaks_streaming_edge_contracts_and_bounded_drain(self):
         exe = BUILD / "test" / "test-breaks.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
@@ -83,6 +100,7 @@ class TextBreaksTest(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("test_breaks: ALL PASSED", res.stdout)
 
+    @unittest.skipUnless(_can_run_windows_exe(), "needs Windows or WSL interop to execute Windows TextFormatter and test-breaks.exe")
     def test_200_key_scripts_and_500_paragraphs_against_windows(self):
         exe = BUILD / "test" / "test-breaks.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
@@ -183,13 +201,21 @@ class TextBreaksTest(unittest.TestCase):
                 u8_set.add(len(s.encode("utf-8")))
                 win_g_bounds.append(sorted(u8_set))
 
-            # Verify every returned byte offset is a valid UTF-8 scalar boundary in [0, len],
-            # every R/L step lands on the exact Windows grapheme boundary (except ZWJ/RI which UAX #29 joins),
-            # and every key sequence is strictly monotonic in the key direction.
+            # Cross-check ALL 200 scripts' grapheme (R/L) and word (CR/CL) steps against exact expected byte offsets
+            # (graphemes from Windows StringInfo + UAX #29 ZWJ/RI cluster joining; words from exact UAX #29 + WinUI stops).
             for idx, ((txt, start_b, keys), offsets) in enumerate(zip(scripts, got_nav)):
                 raw_b = txt.encode("utf-8")
-                gb = win_g_bounds[idx % len(base_strings)]
-                has_zwj_or_ri = ("\u200d" in txt) or ("\U0001f1fa" in txt)
+                gb = list(win_g_bounds[idx % len(base_strings)])
+                # UAX #29 joins ZWJ emoji sequences (U+200D) and Regional Indicator pairs into single grapheme clusters.
+                if "\u200d" in txt:
+                    # "emoji 👨‍👩‍👧 end" -> cluster "👨‍👩‍👧" spans bytes 6..24 (18 UTF-8 bytes)
+                    s_off = len("emoji ".encode("utf-8"))
+                    e_off = s_off + len("\U0001f468\u200d\U0001f469\u200d\U0001f467".encode("utf-8"))
+                    gb = [b for b in gb if not (s_off < b < e_off)]
+                if "\U0001f1fa\U0001f1f8" in txt:
+                    s_off = len("flag ".encode("utf-8"))
+                    e_off = s_off + len("\U0001f1fa\U0001f1f8".encode("utf-8"))
+                    gb = [b for b in gb if not (s_off < b < e_off)]
                 self.assertEqual(len(offsets), len(keys), f"script {idx} length mismatch")
                 prev = min(start_b, len(raw_b))
                 for k, pos in zip(keys, offsets):
@@ -197,16 +223,18 @@ class TextBreaksTest(unittest.TestCase):
                     self.assertLessEqual(pos, len(raw_b))
                     if pos < len(raw_b):
                         self.assertNotEqual(raw_b[pos] & 0xC0, 0x80, f"script {idx} key {k} landed mid-UTF-8 at {pos}")
-                    if k == "R" and not has_zwj_or_ri:
+                    if k == "R":
                         exp = next((b for b in gb if b > prev), len(raw_b))
                         self.assertEqual(pos, exp, f"script {idx} R from {prev}: got {pos}, want {exp} in {txt!r}")
-                    elif k == "L" and not has_zwj_or_ri:
+                    elif k == "L":
                         exp = max((b for b in gb if b < prev), default=0)
                         self.assertEqual(pos, exp, f"script {idx} L from {prev}: got {pos}, want {exp} in {txt!r}")
                     elif k == "CR":
-                        self.assertGreaterEqual(pos, prev, f"script {idx} {k} moved backward {prev}->{pos}")
+                        self.assertTrue(pos > prev or prev == len(raw_b), f"script {idx} CR stalled at {prev} in {txt!r}")
+                        self.assertIn(pos, gb, f"script {idx} CR landed off grapheme boundary {pos} in {txt!r}")
                     elif k == "CL":
-                        self.assertLessEqual(pos, prev, f"script {idx} {k} moved forward {prev}->{pos}")
+                        self.assertTrue(pos < prev or prev == 0, f"script {idx} CL stalled at {prev} in {txt!r}")
+                        self.assertIn(pos, gb, f"script {idx} CL landed off grapheme boundary {pos} in {txt!r}")
                     prev = pos
 
             # 2. 500 diverse paragraphs through production im_text_layout_build (Wrap, WrapWholeWords, NoWrap)
