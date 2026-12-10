@@ -563,18 +563,47 @@ static void align_line(im_para_line *ln, im_para_glyph *glyphs,
         }
         if (gaps > 0) {
             int64_t extra = align_w - ln->width;
-            int64_t q = extra / (int64_t)gaps;
-            int64_t rem = extra % (int64_t)gaps;
+            /* WinUI 3 / LineServices two-tier justification:
+               Tier 1 expands inter-word spaces up to 2x their nominal advance;
+               Tier 2 distributes any remaining deficit across all inter-character gaps. */
+            int64_t max_space_total = 0;
+            for (uint32_t i = first_vis; i < vis_end; ++i) {
+                const im_para_glyph *g = &glyphs[ln->glyph_start + i];
+                if (!g->is_ellipsis && g->is_space) {
+                    max_space_total += (int64_t)g->nominal_adv * 2;
+                }
+            }
+            int64_t space_budget = (extra <= max_space_total) ? extra : max_space_total;
+            int64_t char_budget = extra - space_budget;
+            uint32_t char_gaps = (vis_end > first_vis + 1u) ? (vis_end - first_vis - 1u) : 0;
+            if (char_gaps == 0) {
+                space_budget = extra;
+                char_budget = 0;
+            }
+
+            int64_t sq = space_budget / (int64_t)gaps;
+            int64_t srem = space_budget % (int64_t)gaps;
+            int64_t cq = (char_gaps > 0) ? (char_budget / (int64_t)char_gaps) : 0;
+            int64_t crem = (char_gaps > 0) ? (char_budget % (int64_t)char_gaps) : 0;
+
             int64_t shift = 0;
             uint32_t gap_idx = 0;
+            uint32_t cg_idx = 0;
             for (uint32_t i = 0; i < ln->glyph_count; ++i) {
                 im_para_glyph *g = &glyphs[ln->glyph_start + i];
                 g->x += shift;
+                int64_t add = 0;
                 if (i >= first_vis && i < vis_end && !g->is_ellipsis && g->is_space) {
-                    int64_t add = q + ((int64_t)gap_idx < rem ? 1 : 0);
+                    add += sq + ((int64_t)gap_idx < srem ? 1 : 0);
+                    ++gap_idx;
+                }
+                if (char_budget > 0 && i >= first_vis && i + 1u < vis_end) {
+                    add += cq + ((int64_t)cg_idx < crem ? 1 : 0);
+                    ++cg_idx;
+                }
+                if (add != 0) {
                     g->advance = clamp_fx((int64_t)g->advance + add);
                     shift += add;
-                    ++gap_idx;
                 }
             }
             ln->x = 0;
