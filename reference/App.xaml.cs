@@ -2236,7 +2236,7 @@ public partial class App : Application
         async Task ApplyStatesAsync()
         {
             rootCanvas.UpdateLayout();
-            await WaitFramesAsync(2);
+            await Task.Delay(60);
             foreach (var (btn, st) in allButtons)
             {
                 if (st != "Disabled")
@@ -2245,7 +2245,7 @@ public partial class App : Application
                 }
             }
             rootCanvas.UpdateLayout();
-            await WaitFramesAsync(2);
+            await Task.Delay(60);
         }
 
         string beforeFile = $"{caseId}-before.bgra";
