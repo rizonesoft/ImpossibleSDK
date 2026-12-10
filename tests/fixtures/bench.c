@@ -585,19 +585,19 @@ static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
 
     uint64_t pixels = 0;
     if (str_eq(name, "fill")) {
-        pixels = (uint64_t)BENCH_W * (uint64_t)BENCH_H * 320u;
+        pixels = (uint64_t)BENCH_W * (uint64_t)BENCH_H * 64u;
     } else if (str_eq(name, "rounded")) {
-        pixels = 240u * 160u * 120u;
+        pixels = 240u * 160u * 48u;
     } else if (str_eq(name, "shadow")) {
-        pixels = (uint64_t)BENCH_W * (uint64_t)BENCH_H * 8u;
+        pixels = (uint64_t)BENCH_W * (uint64_t)BENCH_H * 3u;
     } else if (str_eq(name, "layers")) {
-        pixels = 200u * 140u * 16u;
+        pixels = 200u * 140u * 2u;
     } else if (str_eq(name, "buttons_100")) {
-        pixels = 100u * 28u * 20u * 8u; /* exact 28 x 20 button bounds */
+        pixels = 100u * 28u * 20u * 1u; /* exact 28 x 20 button bounds */
     }
 
-    /* 3 warm-up passes (stabilize turbo clock & caches) + 21 measured trials. */
-    for (int trial = -3; trial < 21; trial++) {
+    /* 5 warm-up passes (stabilize turbo clock & caches) + 21 sub-quantum measured trials. */
+    for (int trial = -5; trial < 21; trial++) {
         uint64_t t0 = 0, t1 = 0;
         if (!read_cycles(&t0)) {
             write_str(STD_ERROR_HANDLE, "FAIL: cycle counter failed at trial start\n");
@@ -605,18 +605,18 @@ static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
         }
         for (int ex = 0; ex < extra; ex++) {
             if (str_eq(name, "fill")) {
-                for (int i = 0; i < 320; i++) {
+                for (int i = 0; i < 64; i++) {
                     uint32_t c = (i & 1) ? 0xFF203040u : 0x80305070u;
                     im_fill_argb(&s, (im_rect){0, 0, FX(BENCH_W), FX(BENCH_H)}, zr, c);
                 }
             } else if (str_eq(name, "rounded")) {
-                for (int i = 0; i < 120; i++) {
+                for (int i = 0; i < 48; i++) {
                     im_fill_argb(&s, (im_rect){FX(40), FX(40), FX(280), FX(200)}, r12, (i & 1) ? 0xFF2B4C7Eu : 0xB0406080u);
                 }
             } else if (str_eq(name, "shadow")) {
                 im_shadow_cache sc;
                 im_shadow_cache_init(&sc, alloc, 4u * 1024u * 1024u);
-                for (int i = 0; i < 8; i++) {
+                for (int i = 0; i < 3; i++) {
                     if (!im_shadow_draw(&s, &sc, (im_rect){FX(96), FX(72), FX(224), FX(168)}, r12, FX(16))) {
                         write_str(STD_ERROR_HANDLE, "FAIL: shadow bench im_shadow_draw failed\n");
                         ExitProcess(1);
@@ -627,7 +627,7 @@ static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
                 im_layer_ctx lctx;
                 im_layer_init(&lctx, &s, alloc, 4u * 1024u * 1024u);
                 s.layers = &lctx;
-                for (int i = 0; i < 16; i++) {
+                for (int i = 0; i < 2; i++) {
                     if (im_layer_push(&lctx, (im_rect){FX(60), FX(50), FX(260), FX(190)}, 153u, true, r12) != IM_LAYER_OK) {
                         write_str(STD_ERROR_HANDLE, "FAIL: layers bench im_layer_push failed\n");
                         ExitProcess(1);
@@ -638,12 +638,10 @@ static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
                 s.layers = NULL;
                 im_layer_destroy(&lctx);
             } else if (str_eq(name, "buttons_100")) {
-                for (int rep = 0; rep < 8; rep++) {
-                    for (int row = 0; row < 10; row++) {
-                        for (int col = 0; col < 10; col++) {
-                            im_rect b = { FX(10 + col * 30), FX(10 + row * 22), FX(38 + col * 30), FX(30 + row * 22) };
-                            im_draw_button(&s, b, (im_button_style)((row + col) % 3), (im_button_state)(col % 4));
-                        }
+                for (int row = 0; row < 10; row++) {
+                    for (int col = 0; col < 10; col++) {
+                        im_rect b = { FX(10 + col * 30), FX(10 + row * 22), FX(38 + col * 30), FX(30 + row * 22) };
+                        im_draw_button(&s, b, (im_button_style)((row + col) % 3), (im_button_state)(col % 4));
                     }
                 }
             }

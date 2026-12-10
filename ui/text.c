@@ -326,6 +326,34 @@ bool im_text_layout_build(im_text_layout *layout, im_allocator alloc,
              im_breaks_grapheme(cps, cp_count, gbreaks, cp_count + 1u);
     }
 
+    /* WinUI 3 TextBlock (CTextBlock::ArrangeOverride at pinned TextBlock.cpp:1819 + FrameworkElement::ArrangeCore):
+       under WrapWholeWords, if any unbreakable token exceeds max_width, the unclipped desired width widens
+       the effective wrap width for the whole TextBlock to max(max_width, widest_unbreakable_token). */
+    im_fixed effective_max_w = style->max_width;
+    if (ok && style->wrap == IM_TEXT_WRAP_WHOLE_WORDS && style->max_width > 0) {
+        uint32_t tok_start = 0;
+        while (tok_start < (uint32_t)cp_count) {
+            int64_t tok_w = 0;
+            int64_t tok_vis_w = 0;
+            uint32_t tok_end = tok_start;
+            while (tok_end < (uint32_t)cp_count) {
+                int64_t adv = items[tok_end].nominal_adv;
+                if (style->kerning && tok_end > tok_start) {
+                    int32_t kern = im_font_kerning(style->font, items[tok_end - 1u].glyph_id, items[tok_end].glyph_id);
+                    if (kern != 0) tok_w += im_font_scale_units(style->font, kern, style->font_size);
+                }
+                tok_w += adv;
+                if (!is_trailing_space_cp(items[tok_end].cp)) tok_vis_w = tok_w;
+                ++tok_end;
+                if (tok_end < (uint32_t)cp_count && lbreaks[tok_end] != IM_BREAK_NONE) break;
+            }
+            if (tok_vis_w > (int64_t)effective_max_w) {
+                effective_max_w = (tok_vis_w > (int64_t)INT32_MAX) ? INT32_MAX : (im_fixed)tok_vis_w;
+            }
+            tok_start = tok_end;
+        }
+    }
+
     im_fixed cur_y = 0;
     uint32_t line_start = 0;
     bool ended_with_hard_break = false;
@@ -412,7 +440,7 @@ bool im_text_layout_build(im_text_layout *layout, im_allocator alloc,
                 if (is_uax && first_uax == 0) first_uax = cand;
                 if (is_gr && first_gr == 0) first_gr = cand;
 
-                if (last_vis_w <= style->max_width) {
+                if (last_vis_w <= effective_max_w) {
                     if (is_uax) best_uax = cand;
                     if (is_gr) best_gr = cand;
                 } else {

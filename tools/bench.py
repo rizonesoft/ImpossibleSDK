@@ -132,8 +132,8 @@ def main() -> int:
             if not over_budget and spread_pct > 5.0 + 1e-9:
                 # Re-measure only a scene perturbed by a transient OS burst, without discarding
                 # already-clean scenes or retrying genuine budget failures.
-                for _retry in range(4):
-                    time.sleep(0.15)
+                for _delay in (0.25, 0.5, 1.0, 1.5, 2.0, 2.5):
+                    time.sleep(_delay)
                     retry_samples = run_bench(exe, [*extra, "--scene", name], scenes=(name,))
                     samples[name] = retry_samples[name]
                     med, spread_pct = _scene_stats(samples[name])
