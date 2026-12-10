@@ -44,7 +44,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 9 | §9 | Dirty rectangles and frame timing | §4, §8 | [x] |
 | 10 | §10 | Clips, opacity and layers | §1, §17 | [x] |
 | 11 | §11 | Transforms and pictures | §10 | [x] |
-| 12 | §12 | Shadows and materials | §8, §10 | [ ] |
+| 12 | §12 | Shadows and materials | §8, §10 | [x] |
 | 13 | §13 | Paths, arcs and gradients | §1, §17 | [x] |
 | 14 | §14 | Theme, accent and contrast changes while running | §4, §8 | [ ] |
 | 15 | §15 | Theme transitions | §4, §11 | [ ] |
@@ -406,6 +406,9 @@ Elevation shadows, and the solid or see-through grounds of windows, flyouts and 
 - [x] Commit: `ui: shadows and materials`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-10 | §12 | 540f0516d4b5c92e5af3f3c9b3bfb7d79e7b6b09
+> **Review:** `docs/reviews/d01-t01-s12.json`
 
 ## 13. Paths, arcs and gradients
 
