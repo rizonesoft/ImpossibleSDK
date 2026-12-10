@@ -2504,8 +2504,8 @@ public partial class App : Application
                     tb.UpdateLayout();
                     var lines = Dump.ExtractTextLines(tb, 1.0);
                     var charXs = new List<double>();
-                    double rawX0 = lines.Count > 0 ? lines[0].X : 0.0;
-                    double rawW0 = lines.Count > 0 ? lines[0].Width : 0.0;
+                    double? rawX0 = null;
+                    double? rawW0 = null;
                     if (lines.Count > 0 && tb.Inlines.Count == 1 && tb.Inlines[0] is Microsoft.UI.Xaml.Documents.Run arun)
                     {
                         int end0 = lines[0].Utf16End;
@@ -2523,7 +2523,7 @@ public partial class App : Application
                             if (cpEnd != null)
                             {
                                 double rightEdge = cpEnd.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Backward).Left;
-                                if (rightEdge >= rawX0) rawW0 = rightEdge - rawX0;
+                                if (rightEdge >= rawX0.Value) rawW0 = rightEdge - rawX0.Value;
                             }
                         }
                     }
@@ -2769,11 +2769,12 @@ public partial class App : Application
 
                 rtb.SelectionHighlightColor = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0, 0, 255));
                 rtb.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 255, 255, 255));
+                rtb.Focus(FocusState.Programmatic);
                 int lo = Math.Min(aU16, bU16), hi = Math.Max(aU16, bU16);
                 var pA = run.ContentStart.GetPositionAtOffset(lo, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
                 var pB = run.ContentStart.GetPositionAtOffset(hi, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
                 if (pA != null && pB != null) rtb.Select(pA, pB);
-                await Task.Delay(20);
+                await Task.Delay(30);
                 string selText = rtb.SelectedText ?? "";
                 int paintedBluePx = 0;
                 var rtbBmp = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
@@ -2782,7 +2783,7 @@ public partial class App : Application
                 byte[] pixBytes = System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(pixBuf);
                 for (int pi = 0; pi + 3 < pixBytes.Length; pi += 4)
                 {
-                    if (pixBytes[pi] > 180 && pixBytes[pi + 1] < 80 && pixBytes[pi + 2] < 80) paintedBluePx++;
+                    if (pixBytes[pi] > 80 && pixBytes[pi] > pixBytes[pi + 2] + 30) paintedBluePx++;
                 }
                 var rects = new List<Dictionary<string, double>>();
                 double curTop = double.NaN, curLeft = 0, curRight = 0, curHeight = 0;

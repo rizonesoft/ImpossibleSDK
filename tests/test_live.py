@@ -2427,6 +2427,8 @@ class LiveReference(unittest.TestCase):
                 sdk_w = int(sdk_l0[3]) / 65536.0
                 win_x = meta["align"][al]["x0"]
                 win_w = meta["align"][al]["w0"]
+                self.assertIsNotNone(win_x, f"align={al} missing raw x0 from WinUI oracle")
+                self.assertIsNotNone(win_w, f"align={al} missing raw w0 from WinUI oracle")
                 self.assertAlmostEqual(sdk_x, win_x, delta=tol, msg=f"align={al} x0")
                 self.assertAlmostEqual(sdk_w, win_w, delta=tol, msg=f"align={al} w0")
                 self.assertAlmostEqual(sdk_x + sdk_w, win_x + win_w, delta=tol, msg=f"align={al} right edge")

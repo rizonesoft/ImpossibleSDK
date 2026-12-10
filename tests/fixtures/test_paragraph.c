@@ -413,6 +413,51 @@ static bool test_justify_and_trimming(im_allocator alloc, const im_font *selawk)
     }
     im_paragraph_destroy(&pmj);
 
+    /* Repeated equal caps straddling remainder boundary: [16, 8, 16, 36] across widths hitting all remainders 0..3. */
+    const char *mjr = "a b c d e nextword";
+    im_para_run rmjr[4] = {
+        { 0, 2, selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true },   /* space 0: 16px */
+        { 2, 4, selawk, 8 * IM_ONE, 0xFF000000u, 0, 0, true },    /* space 1: 8px */
+        { 4, 6, selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true },   /* space 2: 16px (equal to space 0) */
+        { 6, 18, selawk, 36 * IM_ONE, 0xFF000000u, 0, 0, true },  /* space 3: 36px */
+    };
+    im_para_style smjr = { 0 };
+    smjr.wrap = IM_PARA_WRAP;
+    smjr.align = IM_PARA_ALIGN_LEFT;
+    smjr.max_width = 160 * IM_ONE;
+    im_paragraph pmjr_base;
+    if (!im_paragraph_build(&pmjr_base, alloc, mjr, str_len(mjr), rmjr, 4, &smjr)) return fail("repeated cap base");
+    if (pmjr_base.line_count < 2) return fail("repeated cap base needs >= 2 lines");
+    int64_t base_w = pmjr_base.lines[0].width;
+    int64_t med_cap = 0;
+    for (uint32_t i = 0; i < pmjr_base.lines[0].glyph_count; ++i) {
+        const im_para_glyph *g = &pmjr_base.glyphs[pmjr_base.lines[0].glyph_start + i];
+        if (g->is_space) { med_cap = (int64_t)g->nominal_adv; break; } /* space 0 is 16px */
+    }
+    im_paragraph_destroy(&pmjr_base);
+    smjr.align = IM_PARA_ALIGN_JUSTIFY;
+    for (int64_t delta = -2; delta <= 6; ++delta) {
+        /* Deficit = 4 * med_cap + delta straddles q == med_cap with remainders 0, 1, 2, 3. */
+        smjr.max_width = base_w + 4 * med_cap + delta;
+        im_paragraph pmjr;
+        if (!im_paragraph_build(&pmjr, alloc, mjr, str_len(mjr), rmjr, 4, &smjr)) return fail("repeated cap justify");
+        if (pmjr.line_count < 2) { im_paragraph_destroy(&pmjr); return fail("repeated cap wrapped wrong"); }
+        const im_para_glyph *rlast = &pmjr.glyphs[pmjr.lines[0].glyph_start + pmjr.lines[0].glyph_count - 1u];
+        while (rlast > &pmjr.glyphs[pmjr.lines[0].glyph_start] && rlast->is_space) --rlast;
+        if (rlast->x + (int64_t)rlast->advance != smjr.max_width) {
+            im_paragraph_destroy(&pmjr);
+            return fail("repeated equal-cap justify left line short");
+        }
+        for (uint32_t i = 0; i < pmjr.lines[0].glyph_count; ++i) {
+            const im_para_glyph *g = &pmjr.glyphs[pmjr.lines[0].glyph_start + i];
+            if (g->is_space && (int64_t)g->advance > (int64_t)g->nominal_adv * 2) {
+                im_paragraph_destroy(&pmjr);
+                return fail("repeated equal-cap space exceeded 2x nominal cap");
+            }
+        }
+        im_paragraph_destroy(&pmjr);
+    }
+
     /* Zero-gap single-word line stays left-aligned under Justify. */
     const char *zg = "Supercalifragilistic next";
     im_para_run rzg[1] = { { 0, (uint32_t)str_len(zg), selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
