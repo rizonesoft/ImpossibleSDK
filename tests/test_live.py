@@ -2196,7 +2196,7 @@ class LiveReference(unittest.TestCase):
             "a b c d e f g",
             "supercalifragilisticexpialidocious",
             "camelCase PascalCase snake_case kebab-case",
-            "flag \U0001f1fa\U0001f1f8 next",
+            "emoji \U0001f600\ufe0f next",
             "emoji \U0001f468\u200d\U0001f469\u200d\U0001f467 end",
             "dogs' cats'",
             "prefix-123 suffix",

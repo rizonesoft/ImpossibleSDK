@@ -316,6 +316,14 @@ static int nav_class(uint32_t cp) {
     return 2;
 }
 
+/* Named WinUI word-navigation difference (IM_BREAK_WINUI_DIFF_WORD_MID_PUNCT):
+   WinUI RichEditBox / TextBox treats '.', ',' and '_' as standalone word stops
+   (splitting "report.pdf", "1,234.56", "value_789", and "snake_case"), while
+   keeping apostrophes joined in contractions like "don't". */
+static bool is_winui_word_split_punct(uint32_t cp) {
+    return cp == (uint32_t)'.' || cp == (uint32_t)',' || cp == (uint32_t)'_';
+}
+
 /* Compute next/prev word stop using parts/unicode UAX #29 word boundaries in bounded memory.
    WinUI / Windows Edit & TextBox Ctrl+Right rule:
    - From byte_pos, move forward across the current UAX #29 word segment (and any immediately following
@@ -338,6 +346,8 @@ size_t im_breaks_next_word(const char *utf8, size_t len, size_t byte_pos) {
     size_t pending_first_off = 0u;
     uint32_t pending_first_cp = 0u;
     bool has_pending_first = false;
+    uint32_t prev_cp = 0u;
+    bool has_prev_cp = false;
 
     size_t off = 0u;
     size_t emitted_idx = 0u;
@@ -392,6 +402,7 @@ size_t im_breaks_next_word(const char *utf8, size_t len, size_t byte_pos) {
 
         /* Inspect resolved pending boundary first (if any). */
         if (was_pending && total_dw > 0u && has_pending_first) {
+            if (is_winui_word_split_punct(pending_first_cp)) first_b = IM_BREAK_ALLOW;
             if (first_b != IM_BREAK_NONE && pending_first_off > byte_pos) {
                 int cls = nav_class(pending_first_cp);
                 if (!have_first_after) {
@@ -411,6 +422,9 @@ size_t im_breaks_next_word(const char *utf8, size_t len, size_t byte_pos) {
 
         /* Inspect current scalar boundary (if emitted). */
         if (total_dw > 0u && !( !was_pending && brk.pending_kind != 0u )) {
+            if (is_winui_word_split_punct(cp) || (has_prev_cp && is_winui_word_split_punct(prev_cp))) {
+                last_b = IM_BREAK_ALLOW;
+            }
             if (emitted_idx > 0u && last_b != IM_BREAK_NONE && off > byte_pos) {
                 int cls = nav_class(cp);
                 if (!have_first_after) {
@@ -427,6 +441,8 @@ size_t im_breaks_next_word(const char *utf8, size_t len, size_t byte_pos) {
             emitted_idx++;
         }
 
+        prev_cp = cp;
+        has_prev_cp = true;
         off += n;
     }
 
@@ -456,6 +472,8 @@ size_t im_breaks_prev_word(const char *utf8, size_t len, size_t byte_pos) {
     size_t pending_first_off = 0u;
     uint32_t pending_first_cp = 0u;
     bool has_pending_first = false;
+    uint32_t prev_cp = 0u;
+    bool has_prev_cp = false;
 
     size_t off = 0u;
     size_t last_nonspace_word = 0u;
@@ -495,6 +513,7 @@ size_t im_breaks_prev_word(const char *utf8, size_t len, size_t byte_pos) {
         }
 
         if (was_pending && total_dw > 0u && has_pending_first) {
+            if (is_winui_word_split_punct(pending_first_cp)) first_b = IM_BREAK_ALLOW;
             if (first_b != IM_BREAK_NONE && pending_first_off < byte_pos) {
                 int cls = nav_class(pending_first_cp);
                 if (cls == 2) {
@@ -509,6 +528,9 @@ size_t im_breaks_prev_word(const char *utf8, size_t len, size_t byte_pos) {
         }
 
         if (total_dw > 0u && !( !was_pending && brk.pending_kind != 0u )) {
+            if (is_winui_word_split_punct(cp) || (has_prev_cp && is_winui_word_split_punct(prev_cp))) {
+                last_b = IM_BREAK_ALLOW;
+            }
             if (last_b != IM_BREAK_NONE && off < byte_pos) {
                 int cls = nav_class(cp);
                 if (cls == 2) {
@@ -521,6 +543,8 @@ size_t im_breaks_prev_word(const char *utf8, size_t len, size_t byte_pos) {
             }
         }
 
+        prev_cp = cp;
+        has_prev_cp = true;
         off += n;
         if (off >= byte_pos && !has_pending_first) {
             break;

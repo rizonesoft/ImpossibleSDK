@@ -20,8 +20,13 @@ enum im_break_winui_diff {
     /* DirectWrite/LineServices inhibits breaking after '/' when followed by a decimal digit
        (e.g. "example/2026" stays unbroken, whereas raw UAX #14 allows AL SY ÷ NU). */
     IM_BREAK_WINUI_DIFF_SLASH_BEFORE_DIGIT = 1u << 1,
+    /* WinUI RichEditBox/TextBox word navigation splits around '.', ',' and '_'
+       (e.g. "report.pdf", "1,234.56", "snake_case") while keeping apostrophes joined ("don't"). */
+    IM_BREAK_WINUI_DIFF_WORD_MID_PUNCT = 1u << 2,
     /* All named WinUI/DirectWrite adjustments enabled. */
-    IM_BREAK_WINUI_ALL = IM_BREAK_WINUI_DIFF_BACKSLASH_BEFORE | IM_BREAK_WINUI_DIFF_SLASH_BEFORE_DIGIT
+    IM_BREAK_WINUI_ALL = IM_BREAK_WINUI_DIFF_BACKSLASH_BEFORE |
+                         IM_BREAK_WINUI_DIFF_SLASH_BEFORE_DIGIT |
+                         IM_BREAK_WINUI_DIFF_WORD_MID_PUNCT
 };
 
 /* Bounded-memory streaming UTF-8 breaker (zero heap allocation, safe across arbitrary chunk cuts). */
