@@ -424,6 +424,8 @@ static void shade_color(im_surface *surface, im_rect outer, im_radii outer_radii
                 int h_l = (int)(min_hl >> 16);
                 int h_r = (int)((max_hr + IM_ONE - 1) >> 16);
                 if (h_l < inner_l) h_l = inner_l;
+                if (h_l > inner_r) h_l = inner_r;
+                if (h_r < inner_l) h_r = inner_l;
                 if (h_r > inner_r) h_r = inner_r;
                 shade_plain_span(line, from, inner_l, color, left, right, hole_left, hole_right);
                 if (h_l > inner_l) dispatch_const_span(line, inner_l, h_l, color, row_cov);

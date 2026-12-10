@@ -4875,6 +4875,26 @@ class Drawing(unittest.TestCase):
         self.assertNotEqual(b_slow.returncode, 0, "planted slow fill unexpectedly passed budget check")
         self.assertIn("FAIL: fill:", b_slow.stderr)
 
+        # Verify tools/bench.py --check rejects an under-budget but unstable (>5% spread) measurement by name.
+        with tempfile.TemporaryDirectory() as td:
+            fake = Path(td) / ("fake_bench.bat" if os.name == "nt" else "fake_bench.sh")
+            lines = []
+            for s in ("fill", "rounded", "shadow", "layers", "buttons_100"):
+                for t in range(15):
+                    cyc = (100000 + t * 20000) if s == "rounded" else 100000
+                    lines.append(f"SCENE {s} {t} {cyc} 100000 {cyc // 100}")
+            if os.name == "nt":
+                fake.write_text("@echo off\r\n" + "\r\n".join(f"echo {l}" for l in lines) + "\r\n", encoding="utf-8")
+            else:
+                fake.write_text("#!/bin/sh\n" + "\n".join(f"echo '{l}'" for l in lines) + "\n", encoding="utf-8")
+                fake.chmod(0o755)
+            b_uns = subprocess.run(
+                [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(fake), "--check"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertNotEqual(b_uns.returncode, 0, "unstable measurement unexpectedly passed --check")
+            self.assertIn("FAIL: rounded: unstable spread", b_uns.stderr)
+
         # Verify parts.json names ui/simd/draw_sse2.c as optional (not in portable sources).
         parts_doc = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
         ui_part = next(p for p in parts_doc["parts"] if p["name"] == "ui")

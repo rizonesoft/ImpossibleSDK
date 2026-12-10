@@ -139,21 +139,97 @@ static int verify_parity(void) {
         return 1;
     }
 
-    /* Known-answer opaque fill clears high byte across plain, scalar, and SIMD (including tail width 19). */
+    /* Known-answer opaque fill clears high byte across plain, scalar, and SIMD (including tail width 19)
+       with separate opaque dispatch verification. */
     for (int i = 0; i < 32; i++) ka_plain[i] = ka_scalar[i] = ka_simd[i] = 0xDEADBEEFu;
     im_rect tail_r = { FX(0), FX(0), FX(19), FX(1) };
     im_draw_set_simd_ops(NULL);
     im_draw_set_force_plain(true);
     im_fill_argb(&sp, tail_r, zr, 0xFF123456u);
     im_draw_set_force_plain(false);
+    im_draw_reset_stats();
     im_fill_argb(&ss, tail_r, zr, 0xFF123456u);
+    im_draw_stats st_os;
+    im_draw_get_stats(&st_os);
     im_draw_set_simd_ops(im_simd_sse2_ops());
+    im_draw_reset_stats();
     im_fill_argb(&sv, tail_r, zr, 0xFF123456u);
+    im_draw_stats st_ov;
+    im_draw_get_stats(&st_ov);
     for (int i = 0; i < 32; i++) {
         uint32_t want = (i < 19) ? 0x00123456u : 0xDEADBEEFu;
         if (ka_plain[i] != want || ka_scalar[i] != want || ka_simd[i] != want) {
             write_str(STD_ERROR_HANDLE, "FAIL: opaque fill high-byte/tail mismatch\n");
             return 1;
+        }
+    }
+    if (st_os.opaque_spans == 0 || st_os.simd_spans != 0 || st_ov.opaque_spans == 0 || st_ov.simd_spans == 0) {
+        write_str(STD_ERROR_HANDLE, "FAIL: opaque span dispatch counter did not fire for scalar/SIMD\n");
+        return 1;
+    }
+
+    /* Constant-partial fractional top-edge row dispatch verification (y = 0.25 -> 12/16 active subscanlines). */
+    for (int i = 0; i < 32; i++) ka_plain[i] = ka_scalar[i] = ka_simd[i] = 0xFF405060u;
+    im_rect frac_r = { FX(2), FX(0) + (IM_ONE / 4), FX(27), FX(1) };
+    im_draw_set_simd_ops(NULL);
+    im_draw_set_force_plain(true);
+    im_fill_argb(&sp, frac_r, zr, 0xFFCC8844u);
+    im_draw_set_force_plain(false);
+    im_draw_reset_stats();
+    im_fill_argb(&ss, frac_r, zr, 0xFFCC8844u);
+    im_draw_stats st_ps;
+    im_draw_get_stats(&st_ps);
+    im_draw_set_simd_ops(im_simd_sse2_ops());
+    im_draw_reset_stats();
+    im_fill_argb(&sv, frac_r, zr, 0xFFCC8844u);
+    im_draw_stats st_pv;
+    im_draw_get_stats(&st_pv);
+    for (int i = 0; i < 32; i++) {
+        if (ka_scalar[i] != ka_plain[i] || ka_simd[i] != ka_plain[i]) {
+            write_str(STD_ERROR_HANDLE, "FAIL: constant-partial fractional edge mismatch\n");
+            return 1;
+        }
+    }
+    if (st_ps.const_spans == 0 || st_pv.const_spans == 0 || st_pv.simd_spans == 0) {
+        write_str(STD_ERROR_HANDLE, "FAIL: constant-partial fractional row did not hit fast/SIMD path\n");
+        return 1;
+    }
+
+    /* Partially visible stroked controls crossing left and right surface edges with buffer guard sentinels! */
+    {
+        const uint32_t GUARD = 0x5A5A5A5Au;
+        static uint32_t gp[2 + 32 * 16 + 2], gs[2 + 32 * 16 + 2], gv[2 + 32 * 16 + 2];
+        for (int side = 0; side < 2; side++) {
+            for (int i = 0; i < 2 + 32 * 16 + 2; i++) gp[i] = gs[i] = gv[i] = GUARD;
+            for (int i = 0; i < 32 * 16; i++) gp[2 + i] = gs[2 + i] = gv[2 + i] = 0x00112233u;
+            im_surface sgp = { gp + 2, 32, 16, 32, pal, IM_ONE, NULL, NULL };
+            im_surface sgs = { gs + 2, 32, 16, 32, pal, IM_ONE, NULL, NULL };
+            im_surface sgv = { gv + 2, 32, 16, 32, pal, IM_ONE, NULL, NULL };
+            /* side 0: stroke crosses right edge with hole wholly right of surface; side 1: crosses left edge with hole wholly left. */
+            im_rect sr = (side == 0)
+                ? (im_rect){ FX(24), FX(2), FX(60), FX(14) }
+                : (im_rect){ FX(-28), FX(2), FX(8), FX(14) };
+            im_radii srr = { FX(2), FX(2), FX(2), FX(2) };
+            im_draw_set_simd_ops(NULL);
+            im_draw_set_force_plain(true);
+            im_stroke_argb(&sgp, sr, srr, FX(10), 0xFFE04060u);
+            im_draw_set_force_plain(false);
+            im_stroke_argb(&sgs, sr, srr, FX(10), 0xFFE04060u);
+            im_draw_set_simd_ops(im_simd_sse2_ops());
+            im_stroke_argb(&sgv, sr, srr, FX(10), 0xFFE04060u);
+            im_draw_set_simd_ops(NULL);
+            if (gp[0] != GUARD || gp[1] != GUARD || gp[2 + 32 * 16] != GUARD || gp[2 + 32 * 16 + 1] != GUARD ||
+                gs[0] != GUARD || gs[1] != GUARD || gs[2 + 32 * 16] != GUARD || gs[2 + 32 * 16 + 1] != GUARD ||
+                gv[0] != GUARD || gv[1] != GUARD || gv[2 + 32 * 16] != GUARD || gv[2 + 32 * 16 + 1] != GUARD) {
+                write_str(STD_ERROR_HANDLE, "FAIL: clipped stroke overwrote buffer guard sentinel\n");
+                return 1;
+            }
+            for (int i = 0; i < 32 * 16; i++) {
+                if (gs[2 + i] != gp[2 + i] || gv[2 + i] != gp[2 + i]) {
+                    write_str(STD_ERROR_HANDLE, "FAIL: clipped stroke parity mismatch across surface edge\n");
+                    return 1;
+                }
+            }
         }
     }
 
@@ -209,6 +285,14 @@ static int verify_parity(void) {
         im_draw_stats sv;
         im_draw_get_stats(&sv);
         total_simd += sv.simd_spans;
+
+        /* Compare all 4 bytes immediately after EACH draw so later draws can never mask a mismatch! */
+        for (int pi = 0; pi < W * H; pi++) {
+            if (g_pix[pi] != g_ref[pi] || g_alt[pi] != g_ref[pi]) {
+                write_str(STD_ERROR_HANDLE, "FAIL: per-draw byte mismatch between plain/scalar/SIMD\n");
+                return 1;
+            }
+        }
     }
 
     /* Verify reverting SIMD to NULL restores scalar dispatch! */
@@ -271,14 +355,16 @@ static void render_scroll_clipped(uint32_t *pix, int w, int h, int stride, im_ir
 static int verify_scroll(im_allocator alloc) {
     const int W = 160, H = 120, STRIDE = 177; /* padded stride! */
     static uint32_t buf_scroll[177 * 120];
+    static uint32_t buf_presented[177 * 120];
     static uint32_t buf_full[177 * 120];
     im_irect area = { 16, 12, 144, 108 };
 
     static const int moves[5][2] = { {0, -14}, {0, 14}, {-12, 0}, {12, 0}, {-9, -11} };
     for (int mi = 0; mi < 5; mi++) {
         int dx = moves[mi][0], dy = moves[mi][1];
-        for (int i = 0; i < STRIDE * H; i++) buf_scroll[i] = buf_full[i] = 0x00050505u;
+        for (int i = 0; i < STRIDE * H; i++) buf_scroll[i] = buf_presented[i] = buf_full[i] = 0x00050505u;
         render_scroll_clipped(buf_scroll, W, H, STRIDE, area, area, 0, 0, alloc);
+        for (int i = 0; i < STRIDE * H; i++) buf_presented[i] = buf_scroll[i];
 
         im_dirty_list dl;
         im_dirty_init(&dl, W, H);
@@ -292,28 +378,36 @@ static int verify_scroll(im_allocator alloc) {
             write_str(STD_ERROR_HANDLE, "FAIL: scroll present_rect != clipped scroll area\n");
             return 1;
         }
-        /* Dirty list must cover ONLY the newly exposed strip(s), strictly smaller than full area! */
+        /* Dirty list must cover EXACTLY the newly exposed strip pixel count! */
         int64_t dirty_px = 0;
         for (uint32_t di = 0; di < dl.count; di++) {
             dirty_px += (int64_t)(dl.rects[di].right - dl.rects[di].left) *
                         (int64_t)(dl.rects[di].bottom - dl.rects[di].top);
         }
-        int64_t full_px = (int64_t)(area.right - area.left) * (int64_t)(area.bottom - area.top);
-        if (dirty_px <= 0 || dirty_px >= full_px) {
-            write_str(STD_ERROR_HANDLE, "FAIL: scroll dirty area did not shrink to exposed strip(s)\n");
+        int64_t aw = (int64_t)(area.right - area.left), ah = (int64_t)(area.bottom - area.top);
+        int64_t adx = dx < 0 ? -dx : dx, ady = dy < 0 ? -dy : dy;
+        int64_t want_exposed = aw * ady + (ah - ady) * adx;
+        if (dirty_px != want_exposed) {
+            write_str(STD_ERROR_HANDLE, "FAIL: scroll dirty area != exact exposed strip pixels\n");
             return 1;
         }
 
-        /* Repaint ONLY inside the emitted dirty strip(s) via im_dirty_push_clip! */
+        /* Repaint ONLY inside the emitted dirty strip(s) via im_dirty_push_clip, then present out_present_rect! */
         for (uint32_t di = 0; di < dl.count; di++) {
             render_scroll_clipped(buf_scroll, W, H, STRIDE, area, dl.rects[di], dx, dy, alloc);
+        }
+        for (int y = present.top; y < present.bottom; y++) {
+            for (int x = present.left; x < present.right; x++) {
+                buf_presented[y * STRIDE + x] = buf_scroll[y * STRIDE + x];
+            }
         }
 
         render_scroll_clipped(buf_full, W, H, STRIDE, area, area, dx, dy, alloc);
         for (int y = 0; y < H; y++) {
             for (int x = 0; x < W; x++) {
-                if (buf_scroll[y * STRIDE + x] != buf_full[y * STRIDE + x]) {
-                    write_str(STD_ERROR_HANDLE, "FAIL: scroll strip repaint != full render\n");
+                if (buf_scroll[y * STRIDE + x] != buf_full[y * STRIDE + x] ||
+                    buf_presented[y * STRIDE + x] != buf_full[y * STRIDE + x]) {
+                    write_str(STD_ERROR_HANDLE, "FAIL: scroll presented/backing buffer != full render\n");
                     return 1;
                 }
             }
@@ -321,9 +415,9 @@ static int verify_scroll(im_allocator alloc) {
     }
 
     /* Double scroll before paint: pending strip intersects second scroll's copy source -> fallback to area
-       while preserving unrelated damage outside area! */
+       while preserving unrelated damage outside area, and repainted fallback equals full render! */
     for (int i = 0; i < STRIDE * H; i++) buf_scroll[i] = buf_full[i] = 0x00050505u;
-    render_scroll_scene(buf_scroll, W, H, STRIDE, area, 0, 0, NULL);
+    render_scroll_clipped(buf_scroll, W, H, STRIDE, area, area, 0, 0, alloc);
     im_dirty_list dl;
     im_dirty_init(&dl, W, H);
     im_irect unrelated = { 0, 0, 10, 10 };
@@ -333,7 +427,6 @@ static int verify_scroll(im_allocator alloc) {
         write_str(STD_ERROR_HANDLE, "FAIL: first scroll before paint failed\n");
         return 1;
     }
-    /* Second scroll moves bottom exposed strip upward into the interior -> source overlaps pending strip! */
     if (im_dirty_scroll_pixels(buf_scroll, W, H, STRIDE, area, 0, -10, &dl, &p2)) {
         write_str(STD_ERROR_HANDLE, "FAIL: second scroll overlapping pending strip did not fall back\n");
         return 1;
@@ -341,6 +434,18 @@ static int verify_scroll(im_allocator alloc) {
     if (!im_dirty_covers(&dl, area) || !im_dirty_covers(&dl, unrelated)) {
         write_str(STD_ERROR_HANDLE, "FAIL: fallback did not cover scroll area and preserve unrelated damage\n");
         return 1;
+    }
+    for (uint32_t di = 0; di < dl.count; di++) {
+        render_scroll_clipped(buf_scroll, W, H, STRIDE, area, dl.rects[di], 0, -20, alloc);
+    }
+    render_scroll_clipped(buf_full, W, H, STRIDE, area, area, 0, -20, alloc);
+    for (int y = area.top; y < area.bottom; y++) {
+        for (int x = area.left; x < area.right; x++) {
+            if (buf_scroll[y * STRIDE + x] != buf_full[y * STRIDE + x]) {
+                write_str(STD_ERROR_HANDLE, "FAIL: double-scroll fallback repaint != full render\n");
+                return 1;
+            }
+        }
     }
 
     write_str(STD_OUTPUT_HANDLE, "SCROLL: OK\n");
@@ -357,15 +462,15 @@ static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
 
     uint64_t pixels = 0;
     if (str_eq(name, "fill")) {
-        pixels = (uint64_t)BENCH_W * (uint64_t)BENCH_H * 40u;
+        pixels = (uint64_t)BENCH_W * (uint64_t)BENCH_H * 320u;
     } else if (str_eq(name, "rounded")) {
-        pixels = 240u * 160u * 40u;
+        pixels = 240u * 160u * 120u;
     } else if (str_eq(name, "shadow")) {
         pixels = (uint64_t)BENCH_W * (uint64_t)BENCH_H * 8u;
     } else if (str_eq(name, "layers")) {
         pixels = 200u * 140u * 16u;
     } else if (str_eq(name, "buttons_100")) {
-        pixels = 100u * 30u * 20u * 8u;
+        pixels = 100u * 28u * 20u * 8u; /* exact 28 x 20 button bounds */
     }
 
     /* 3 warm-up passes (stabilize turbo clock & caches) + 15 measured trials. */
@@ -373,19 +478,22 @@ static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
         uint64_t t0 = read_cycles();
         for (int ex = 0; ex < extra; ex++) {
             if (str_eq(name, "fill")) {
-                for (int i = 0; i < 40; i++) {
+                for (int i = 0; i < 320; i++) {
                     uint32_t c = (i & 1) ? 0xFF203040u : 0x80305070u;
                     im_fill_argb(&s, (im_rect){0, 0, FX(BENCH_W), FX(BENCH_H)}, zr, c);
                 }
             } else if (str_eq(name, "rounded")) {
-                for (int i = 0; i < 40; i++) {
+                for (int i = 0; i < 120; i++) {
                     im_fill_argb(&s, (im_rect){FX(40), FX(40), FX(280), FX(200)}, r12, (i & 1) ? 0xFF2B4C7Eu : 0xB0406080u);
                 }
             } else if (str_eq(name, "shadow")) {
                 im_shadow_cache sc;
                 im_shadow_cache_init(&sc, alloc, 4u * 1024u * 1024u);
                 for (int i = 0; i < 8; i++) {
-                    im_shadow_draw(&s, &sc, (im_rect){FX(96), FX(72), FX(224), FX(168)}, r12, FX(16));
+                    if (!im_shadow_draw(&s, &sc, (im_rect){FX(96), FX(72), FX(224), FX(168)}, r12, FX(16))) {
+                        write_str(STD_ERROR_HANDLE, "FAIL: shadow bench im_shadow_draw failed\n");
+                        ExitProcess(1);
+                    }
                 }
                 im_shadow_cache_destroy(&sc);
             } else if (str_eq(name, "layers")) {
@@ -393,7 +501,10 @@ static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
                 im_layer_init(&lctx, &s, alloc, 4u * 1024u * 1024u);
                 s.layers = &lctx;
                 for (int i = 0; i < 16; i++) {
-                    im_layer_push(&lctx, (im_rect){FX(60), FX(50), FX(260), FX(190)}, 153u, true, r12);
+                    if (im_layer_push(&lctx, (im_rect){FX(60), FX(50), FX(260), FX(190)}, 153u, true, r12) != IM_LAYER_OK) {
+                        write_str(STD_ERROR_HANDLE, "FAIL: layers bench im_layer_push failed\n");
+                        ExitProcess(1);
+                    }
                     im_fill_argb(&s, (im_rect){FX(60), FX(50), FX(260), FX(190)}, r12, 0xFF336699u);
                     im_layer_pop(&lctx);
                 }

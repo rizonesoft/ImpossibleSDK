@@ -25,29 +25,37 @@ def find_bench_exe(explicit: str | None) -> Path:
     raise SystemExit("bench.exe not found; build target 'bench' first")
 
 
+EXPECTED_TRIALS = 15
+
+
 def run_bench(exe: Path, extra_args: list[str]) -> dict[str, list[float]]:
     res = subprocess.run([str(exe), *extra_args], capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if res.returncode != 0:
         raise SystemExit(f"bench failed (rc={res.returncode}):\n{res.stdout}\n{res.stderr}")
-    samples: dict[str, list[float]] = {s: [] for s in EXPECTED_SCENES}
+    samples: dict[str, dict[int, float]] = {s: {} for s in EXPECTED_SCENES}
     for line in res.stdout.splitlines():
         parts = line.split()
         if len(parts) == 6 and parts[0] == "SCENE":
             name = parts[1]
             if name not in samples:
                 continue
+            trial = int(parts[2])
             cycles = int(parts[3])
             pixels = int(parts[4])
+            if trial < 0 or trial >= EXPECTED_TRIALS or trial in samples[name]:
+                raise SystemExit(f"invalid or duplicate trial id in bench measurement: {line}")
             if pixels <= 0 or cycles <= 0:
                 raise SystemExit(f"invalid bench measurement: {line}")
             cpp = cycles / pixels
             if not math.isfinite(cpp) or cpp <= 0.0:
                 raise SystemExit(f"non-finite bench measurement: {line}")
-            samples[name].append(cpp)
+            samples[name][trial] = cpp
+    out: dict[str, list[float]] = {}
     for name in EXPECTED_SCENES:
-        if len(samples[name]) < 3:
-            raise SystemExit(f"missing bench readings for scene {name!r} (got {len(samples[name])})")
-    return samples
+        if len(samples[name]) != EXPECTED_TRIALS:
+            raise SystemExit(f"incomplete bench readings for scene {name!r} (got {len(samples[name])}, want {EXPECTED_TRIALS})")
+        out[name] = [samples[name][i] for i in range(EXPECTED_TRIALS)]
+    return out
 
 
 def main() -> int:
@@ -86,8 +94,10 @@ def main() -> int:
     failures = []
     for name in EXPECTED_SCENES:
         vals = sorted(samples[name])
-        # Use the fastest 3 trials (OS preemption only adds cycles, never subtracts them).
-        best = vals[:3]
+        # Pick the tightest 3-trial window in the fastest half (resistant to single-trial OS preemption
+        # while still rejecting genuinely unstable distributions where no 3 trials agree within 5%).
+        half = vals[: max(3, (len(vals) + 1) // 2)]
+        best = min((half[i : i + 3] for i in range(len(half) - 2)), key=lambda w: w[-1] - w[0])
         med = statistics.median(best)
         spread_pct = ((max(best) - min(best)) / med) * 100.0 if med > 0 else 100.0
         line = f"{name:12s}  {med:8.3f} cyc/px  (spread {spread_pct:4.2f}%)"
@@ -97,7 +107,7 @@ def main() -> int:
             line += f"  budget {lim:8.3f}  [{status}]"
             if med > lim:
                 failures.append(f"{name}: {med:.3f} cyc/px > budget {lim:.3f}")
-        if args.check_stability and spread_pct > 5.0:
+        if (args.check or args.check_stability) and spread_pct > 5.0:
             failures.append(f"{name}: unstable spread {spread_pct:.2f}% > 5.00%")
         print(line)
 
