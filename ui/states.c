@@ -943,12 +943,16 @@ bool im_states_refresh_theme(im_state_machine *sm, const im_palette *window_pale
     if (sm->has_bg_transition && !sm->bg_transition.is_solid_color && sm->bg_transition.target_brush < IM_BRUSH_COUNT) {
         uint32_t new_to = resolve_sm_brush_argb(sm, sm->bg_transition.target_brush);
         if (new_to != sm->bg_transition.to_argb) {
-            if (sm->bg_transition.active) {
+            bool in_flight = sm->bg_transition.active && !sm->reduced_motion &&
+                             now_ms >= sm->bg_transition.start_ms &&
+                             (now_ms - sm->bg_transition.start_ms) < sm->bg_transition.duration_ms;
+            if (in_flight) {
                 uint32_t cur = im_brush_transition_sample(&sm->bg_transition, now_ms, sm->reduced_motion);
                 sm->bg_transition.from_argb = cur;
                 sm->bg_transition.to_argb = new_to;
                 sm->bg_transition.start_ms = now_ms;
             } else {
+                sm->bg_transition.active = false;
                 sm->bg_transition.from_argb = new_to;
                 sm->bg_transition.to_argb = new_to;
             }
