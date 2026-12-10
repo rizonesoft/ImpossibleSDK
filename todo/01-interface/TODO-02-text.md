@@ -92,6 +92,8 @@ Glyphs are drawn once per size and position step and kept within a limit.
 
 ## 3. Line, word and grapheme breaking
 
+> **Started:** 2026-12-10T07:29Z
+
 Where a line may break, where a word ends and what counts as one character.
 
 **Phase:** 1
@@ -100,8 +102,8 @@ Where a line may break, where a word ends and what counts as one character.
 
 **Build order:**
 
-1. Write `ui/breaks.c` with its first item. Done when: the first item below passes.
-2. Cover it in `tests/test_ui.py`. Done when: the checks fail on a planted fault.
+1. Add portable `ui/breaks.{h,c}` (registered in `parts.json` under `ui`, `tests/fixtures/header_cxx.cpp`, and `docs/guide/drawing.md`) delegating all UAX #14 and UAX #29 segmentation exclusively to `parts/unicode/unicode.h` (`im_unicode_grapheme_breaks`, `im_unicode_word_breaks`, `im_unicode_line_breaks`, `im_unicode_breaker_init`/`im_unicode_breaker_feed`) with zero break tables or UAX #14/#29 rule implementations in `ui/`. Implement: (a) UTF-8 byte-offset grapheme navigation (`im_breaks_next_grapheme`, `im_breaks_prev_grapheme`) and Windows/WinUI word navigation (`im_breaks_next_word`, `im_breaks_prev_word` for `Ctrl+Right`/`Ctrl+Left`); (b) line-break opportunity computation with every WinUI/DirectWrite deviation explicitly named and documented in `ui/breaks.c`; and (c) bounded-memory streaming UTF-8 chunked breaker (`im_breaks_stream`) carrying partial UTF-8 bytes and `im_unicode_breaker` state across arbitrary chunk boundaries so arbitrarily cut UTF-8 buffers produce identical break positions to whole-buffer breaking. Done when: `ui/breaks.c` compiles freestanding with zero OS calls, zero floats, and zero libc, and `tools/check_parts.py` passes.
+2. Add `tests/fixtures/test_breaks.c` (`test-breaks` in `CMakeLists.txt`) and `tests/test_text.py` verifying: (a) static source scan confirming no UAX #14 or UAX #29 break tables exist in `ui/`; (b) 200 recorded grapheme and word cursor-navigation key scripts compared against real Windows WPF/DirectWrite text navigation; (c) 500 diverse paragraphs (ASCII, punctuation, hyphens, URLs/paths, CJK, combining marks, emoji, CRLF/LF, narrow/wide widths) broken at the exact word boundaries of a real Windows WPF/WinUI `TextBlock` using the same font; (d) streaming chunked breaking across arbitrary 1-byte, 3-byte, 7-byte, and random chunk splits (including mid-UTF-8-sequence and mid-cluster cuts) matching whole-buffer breaks byte for byte, plus a multi-megabyte streaming check in fixed scratch memory; and (e) planted-fault checks confirming reverting any WinUI adjustment or streaming carry-over fails its test. Done when: `tests/test_text.py`, `tools/check_parts.py`, `tools/site/build.py --check`, and `bosun run -- python3 tools/build.py` exit 0.
 
 - [ ] Use the standard breaks of `parts/unicode/` in `ui/breaks.c`. Done when: no break table or rule of UAX 14 or 29 is in `ui/`, checked by `tests/test_text.py`. Cheaper substitute: a second copy.
 - [ ] Move by word and grapheme through them in `ui/breaks.c`. Done when: 200 recorded key scripts equal real WinUI. Cheaper substitute: code points.
