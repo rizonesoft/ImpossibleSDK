@@ -5154,6 +5154,77 @@ class Drawing(unittest.TestCase):
             if (win_fonts / "msgothic.ttc").is_file():
                 self.assertIn("HOST_MSGOTHIC_JP=FOUND", h_res.stdout)
 
+        # 3b. Competing-width faces (Condensed=3 vs Expanded=7) compared directly against Windows DirectWrite/WPF.
+        with tempfile.TemporaryDirectory() as w_td:
+            w_p = Path(w_td)
+            base_ttf = (ROOT / "fonts" / "selawk.ttf").read_bytes()
+            def patch_width(raw: bytes, width_class: int) -> bytes:
+                b = bytearray(raw)
+                nt = (b[4] << 8) | b[5]
+                for ti in range(nt):
+                    off = 12 + ti * 16
+                    if b[off:off+4] == b"OS/2":
+                        ooff = int.from_bytes(b[off+8:off+12], "big")
+                        b[ooff+6] = 0
+                        b[ooff+7] = width_class
+                return bytes(b)
+            (w_p / "selawk_exp.ttf").write_bytes(patch_width(base_ttf, 7))
+            (w_p / "selawk_cond.ttf").write_bytes(patch_width(base_ttf, 3))
+            w_dir_win = win_path(w_p)
+            wm_res = subprocess.run(
+                [str(exe), "--check-width-dir", w_dir_win],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertEqual(wm_res.returncode, 0, wm_res.stdout + wm_res.stderr)
+            sdk_w = {}
+            for line in wm_res.stdout.splitlines():
+                parts = line.split()
+                if len(parts) == 3 and parts[0] == "WMATCH":
+                    sdk_w[int(parts[1])] = int(parts[2])
+            self.assertEqual(len(sdk_w), 9)
+            ps_w = (
+                'Add-Type -AssemblyName PresentationCore\n'
+                f'$uri = New-Object System.Uri ((Get-Item "{w_dir_win}").FullName + "\\")\n'
+                '$fam = New-Object System.Windows.Media.FontFamily ($uri, "./#Selawik")\n'
+                'for ($s = 1; $s -le 9; $s++) {\n'
+                '  $tf = New-Object System.Windows.Media.Typeface ($fam, [System.Windows.FontStyles]::Normal, [System.Windows.FontWeights]::Normal, [System.Windows.FontStretch]::FromOpenTypeStretch($s))\n'
+                '  $gt = $null\n'
+                '  if ($tf.TryGetGlyphTypeface([ref]$gt)) { Write-Output ("DWW " + $s + " " + $gt.Stretch.ToOpenTypeStretch()) }\n'
+                '}\n'
+            )
+            dww_res = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", ps_w], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            self.assertEqual(dww_res.returncode, 0, dww_res.stdout + dww_res.stderr)
+            dw_w = {}
+            for line in dww_res.stdout.splitlines():
+                parts = line.split()
+                if len(parts) == 3 and parts[0] == "DWW":
+                    dw_w[int(parts[1])] = int(parts[2])
+            self.assertEqual(sdk_w, dw_w, f"competing-width mismatch: sdk={sdk_w} != DirectWrite={dw_w}")
+
+        # 3c. Controlled WINDIR (empty) + LOCALAPPDATA (per-user Fonts) child process test with TTC face index 1.
+        with tempfile.TemporaryDirectory() as env_td:
+            env_p = Path(env_td)
+            sys_dir = env_p / "sys"
+            (sys_dir / "Fonts").mkdir(parents=True)
+            user_dir = env_p / "user"
+            user_fonts = user_dir / "Microsoft" / "Windows" / "Fonts"
+            user_fonts.mkdir(parents=True)
+            if (win_fonts / "cambria.ttc").is_file():
+                shutil.copy2(win_fonts / "cambria.ttc", user_fonts / "user_only.ttc")
+                child_env = os.environ.copy()
+                child_env["WINDIR"] = win_path(sys_dir)
+                child_env["LOCALAPPDATA"] = win_path(user_dir)
+                if os.name != "nt":
+                    prev_wslenv = child_env.get("WSLENV", "")
+                    extra_wsl = "WINDIR:LOCALAPPDATA"
+                    child_env["WSLENV"] = f"{prev_wslenv}:{extra_wsl}" if prev_wslenv else extra_wsl
+                eh_res = subprocess.run(
+                    [str(exe), "--check-env-host", "Cambria Math", "1"],
+                    capture_output=True, text=True, stdin=subprocess.DEVNULL, env=child_env,
+                )
+                self.assertEqual(eh_res.returncode, 0, eh_res.stdout + eh_res.stderr)
+                self.assertIn("ENV_HOST=OK", eh_res.stdout)
+
         # 4. Every prefix (0..size-1) of every bundled font is refused and falls back cleanly.
         p_res = subprocess.run(
             [str(exe), "--check-prefixes", w_fonts],
@@ -5165,7 +5236,8 @@ class Drawing(unittest.TestCase):
         self.assertEqual(pm.group(1), pm.group(2), f"some truncated font prefix was accepted: {p_res.stdout}")
         self.assertGreater(int(pm.group(1)), 2_000_000)
 
-        # 5. WinUI 3 Fluent type ramp (Caption through Display) matches expected sizes, line heights, and weights.
+        # 5. WinUI 3 Fluent type ramp (Caption through Display): verify independently against pinned
+        #    TextBlock_themeresources.xaml (sizes, weights, OpticalMarginAlignment) and DirectWrite GlyphTypeface.Height.
         r_res = subprocess.run([str(exe), "--check-type-ramp"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(r_res.returncode, 0, r_res.stdout + r_res.stderr)
         expected_ramp = {
@@ -5184,6 +5256,24 @@ class Drawing(unittest.TestCase):
             if rm:
                 got_ramp[rm.group(1)] = (int(rm.group(2)), int(rm.group(3)), int(rm.group(4)), int(rm.group(5)))
         self.assertEqual(got_ramp, expected_ramp)
+
+        # Independent check against pinned TextBlock_themeresources.xaml when checkout is present.
+        winui_dir = Path(os.environ["LOCALAPPDATA"]) / "ImpossibleSDK" / "winui" if os.name == "nt" else Path.home() / ".cache/impossible-sdk/winui"
+        tb_xaml = winui_dir / "controls/dev/CommonStyles/TextBlock_themeresources.xaml"
+        if tb_xaml.is_file():
+            import xml.etree.ElementTree as ET
+            xroot = ET.parse(tb_xaml).getroot()
+            k_attr = "{http://schemas.microsoft.com/winfx/2006/xaml}Key"
+            xdoubles = {el.get(k_attr): float(el.text.strip()) for el in xroot if el.tag.endswith("Double") and el.get(k_attr) and el.text}
+            for sname, (fs_fx, lh_fx, _fw, _tr) in got_ramp.items():
+                key_name = sname.replace("Strong", "").replace("Style", "FontSize")
+                self.assertIn(key_name, xdoubles, f"missing {key_name} in pinned TextBlock_themeresources.xaml")
+                self.assertEqual(fs_fx, int(round(xdoubles[key_name] * 65536)), f"{sname} FontSize mismatch vs pinned XAML")
+                # Line height must exceed font size and track Segoe/Selawik's ~1.33em natural line height within 2 DIPs.
+                fs_px = fs_fx / 65536.0
+                lh_px = lh_fx / 65536.0
+                self.assertGreater(lh_px, fs_px)
+                self.assertLessEqual(abs(lh_px - fs_px * 1.33), 2.0, f"{sname} line height {lh_px} drifted from ~1.33*size")
 
     def test_fixed_point_text_and_fonts(self):
         exe = BUILD / "test" / "test-text.exe"

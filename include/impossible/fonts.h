@@ -13,6 +13,7 @@ extern "C" {
 typedef struct im_win_font_buffer {
     IM_MEMORY uint8_t *data;
     size_t size;
+    uint32_t face_index; /* Matched face index within a TrueType Collection, or 0 for single-face SFNT. */
 } im_win_font_buffer;
 
 /* Release a font buffer returned by im_win_fonts_* and zero its fields. */

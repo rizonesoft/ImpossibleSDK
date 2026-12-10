@@ -352,10 +352,10 @@ static int cmd_check_prefixes(const wchar_t *fonts_dir, im_allocator alloc) {
         }
         /* Expanded is slot 0, Condensed is slot 1.
            Request Condensed (3) -> must pick slot 1; Request Expanded (7) -> must pick slot 0;
-           Request Normal (5, equidistant) -> narrower Condensed (slot 1) wins tie-break. */
+           Request Normal (5, equidistant) -> wider Expanded (slot 0) wins tie-break (matching DirectWrite). */
         if (im_fontset_match(&fsw, "Selawik", 400u, 3u, IM_FONT_SLOPE_NORMAL) != 1 ||
             im_fontset_match(&fsw, "Selawik", 400u, 7u, IM_FONT_SLOPE_NORMAL) != 0 ||
-            im_fontset_match(&fsw, "Selawik", 400u, 5u, IM_FONT_SLOPE_NORMAL) != 1) {
+            im_fontset_match(&fsw, "Selawik", 400u, 5u, IM_FONT_SLOPE_NORMAL) != 0) {
             write_str(STD_ERROR_HANDLE, "FAIL: competing-width stretch matching failed\n");
             im_fontset_destroy(&fsw); im_free(cond); im_free(expd);
             return 1;
@@ -370,33 +370,44 @@ static int cmd_check_prefixes(const wchar_t *fonts_dir, im_allocator alloc) {
     for (uint32_t fi = 0; fi < 10u; fi++) {
         size_t sz = sizes[fi];
         const uint8_t *data = bufs[fi];
-        /* Test EVERY prefix 0..sz-1 of every bundled font: add_memory must refuse it, and
-           im_fontset_open_match must resolve to designated fallback slot 1 (Selawik, not slot 0). */
+        /* Test EVERY prefix 0..sz-1 of every bundled font through the public im_fontset_add_memory path,
+           and verify opening a damaged candidate's own family resolves to designated fallback slot 1. */
+        im_fontset fs_only_other;
+        im_fontset_init(&fs_only_other, alloc);
+        /* Slot 0 = Cascadia Code (non-fallback), Slot 1 = Selawik (designated fallback). */
+        if (im_fontset_add_memory(&fs_only_other, bufs[5], sizes[5], 5u) != 1u ||
+            im_fontset_add_memory(&fs_only_other, bufs[0], sizes[0], 0u) != 1u) {
+            im_fontset_destroy(&fs_only_other);
+            return 1;
+        }
+        im_fontset_set_fallback(&fs_only_other, 1u);
         for (size_t p = 0; p < sz; p++) {
             total_prefixes++;
-            im_font_face_info info;
-            bool ok = im_fontset_inspect_face(data, p, 0u, &info);
-            if (!ok) {
+            if (im_fontset_add_memory(&fs_only_other, data, p, 99u) == 0u) {
                 refused_prefixes++;
+            } else {
+                write_str(STD_ERROR_HANDLE, "FAIL: add_memory accepted truncated prefix\n");
+                im_fontset_destroy(&fs_only_other);
+                for (uint32_t j = 0; j < 10u; j++) if (bufs[j]) im_free(bufs[j]);
+                im_fontset_destroy(&fs);
+                return 1;
             }
-            if (!ok && (p < 256u || p + 256u >= sz || (p & 4095u) == 0u)) {
-                if (im_fontset_add_memory(&fs, data, p, 99u) != 0u) {
-                    write_str(STD_ERROR_HANDLE, "FAIL: add_memory accepted truncated prefix\n");
-                    for (uint32_t j = 0; j < 10u; j++) if (bufs[j]) im_free(bufs[j]);
-                    im_fontset_destroy(&fs);
-                    return 1;
-                }
+            if (p < 128u || p + 128u >= sz || (p & 8191u) == 0u) {
+                /* Requesting a missing family (or Selawik) must open designated fallback slot 1 (Selawik), never slot 0. */
                 im_font opened;
                 int32_t slot = -1;
-                if (!im_fontset_open_match(&fs, "DamagedFamily", 400u, 5u, IM_FONT_SLOPE_NORMAL, &opened, &slot) ||
+                const char *req_fam = (fi < 5u) ? "Selawik" : "MissingPrefixFamily";
+                if (!im_fontset_open_match(&fs_only_other, req_fam, 400u, 5u, IM_FONT_SLOPE_NORMAL, &opened, &slot) ||
                     slot != 1 || opened.metrics.num_glyphs != fb_font.metrics.num_glyphs) {
                     write_str(STD_ERROR_HANDLE, "FAIL: damaged prefix did not end in designated fallback slot 1\n");
+                    im_fontset_destroy(&fs_only_other);
                     for (uint32_t j = 0; j < 10u; j++) if (bufs[j]) im_free(bufs[j]);
                     im_fontset_destroy(&fs);
                     return 1;
                 }
             }
         }
+        im_fontset_destroy(&fs_only_other);
     }
 
     write_str(STD_OUTPUT_HANDLE, "PREFIXES: total=");
@@ -422,7 +433,7 @@ static int cmd_check_host(const wchar_t *fonts_dir, const wchar_t *empty_dir, co
 
     /* 1. Ask the Windows host for Segoe UI Variable, TTC face-index > 0 (Cambria Math),
           and localized non-ASCII UTF-8 family name (MS Gothic Japanese alias). */
-    im_win_font_buffer host_buf = { NULL, 0u };
+    im_win_font_buffer host_buf = { NULL, 0u, 0u };
     bool found_segoe_var = im_win_fonts_find_family("Segoe UI Variable", &host_buf);
     if (found_segoe_var) {
         if (!im_fontset_face_has_family(host_buf.data, host_buf.size, 0u, "Segoe UI Variable")) {
@@ -440,7 +451,18 @@ static int cmd_check_host(const wchar_t *fonts_dir, const wchar_t *empty_dir, co
     }
 
     if (im_win_fonts_find_family("Cambria Math", &host_buf)) {
-        write_str(STD_OUTPUT_HANDLE, "HOST_CAMBRIA_MATH=FOUND\n");
+        im_font cm_font;
+        if (host_buf.face_index == 0u ||
+            !im_font_init_face(&cm_font, host_buf.data, host_buf.size, host_buf.face_index) ||
+            !im_fontset_face_has_family(host_buf.data, host_buf.size, host_buf.face_index, "Cambria Math")) {
+            write_str(STD_ERROR_HANDLE, "FAIL: Cambria Math matched face_index did not open Cambria Math\n");
+            im_win_font_buffer_free(&host_buf);
+            im_free(sel_data);
+            return 1;
+        }
+        write_str(STD_OUTPUT_HANDLE, "HOST_CAMBRIA_MATH=FOUND face_index=");
+        write_u64(STD_OUTPUT_HANDLE, host_buf.face_index);
+        write_str(STD_OUTPUT_HANDLE, "\n");
         im_win_font_buffer_free(&host_buf);
     } else {
         write_str(STD_OUTPUT_HANDLE, "HOST_CAMBRIA_MATH=ABSENT\n");
@@ -456,7 +478,7 @@ static int cmd_check_host(const wchar_t *fonts_dir, const wchar_t *empty_dir, co
     }
 
     /* 2. Absence of Segoe UI Variable in empty_dir must fall back cleanly to Selawik. */
-    im_win_font_buffer fb_buf = { NULL, 0u };
+    im_win_font_buffer fb_buf = { NULL, 0u, 0u };
     bool used_fb = false;
     if (!im_win_fonts_resolve_or_fallback(empty_dir, "Segoe UI Variable", sel_data, sel_size, &fb_buf, &used_fb) ||
         !used_fb || fb_buf.size != sel_size) {
@@ -499,6 +521,85 @@ static int cmd_check_host(const wchar_t *fonts_dir, const wchar_t *empty_dir, co
 
     im_free(sel_data);
     write_str(STD_OUTPUT_HANDLE, "HOST_FALLBACK=OK\n");
+    return 0;
+}
+
+static int cmd_check_width_dir(const wchar_t *width_dir, im_allocator alloc) {
+    im_fontset fs;
+    im_fontset_init(&fs, alloc);
+    static const wchar_t *k_wfiles[2] = { L"selawk_exp.ttf", L"selawk_cond.ttf" };
+    uint8_t *bufs[2] = { 0 };
+    size_t sizes[2] = { 0 };
+    wchar_t full[MAX_PATH * 2];
+    for (uint32_t i = 0; i < 2u; i++) {
+        if (!join_w(full, MAX_PATH * 2, width_dir, k_wfiles[i]) ||
+            !read_file_w(full, &bufs[i], &sizes[i]) ||
+            im_fontset_add_memory(&fs, bufs[i], sizes[i], i) != 1u) {
+            write_str(STD_ERROR_HANDLE, "FAIL: width_dir font load failed\n");
+            for (uint32_t j = 0; j < 2u; j++) if (bufs[j]) im_free(bufs[j]);
+            im_fontset_destroy(&fs);
+            return 1;
+        }
+    }
+    for (uint8_t s = 1u; s <= 9u; s++) {
+        int32_t slot = im_fontset_match(&fs, "Selawik", 400u, s, IM_FONT_SLOPE_NORMAL);
+        if (slot < 0) return 1;
+        write_str(STD_OUTPUT_HANDLE, "WMATCH ");
+        write_u64(STD_OUTPUT_HANDLE, s);
+        write_str(STD_OUTPUT_HANDLE, " ");
+        write_u64(STD_OUTPUT_HANDLE, fs.faces[slot].stretch);
+        write_str(STD_OUTPUT_HANDLE, "\n");
+    }
+    for (uint32_t j = 0; j < 2u; j++) if (bufs[j]) im_free(bufs[j]);
+    im_fontset_destroy(&fs);
+    return 0;
+}
+
+static int cmd_check_env_host(const wchar_t *family_w, const wchar_t *want_idx_w) {
+    char fam[512];
+    size_t out = 0u;
+    for (size_t i = 0u; family_w && family_w[i] && out + 4u < sizeof(fam); i++) {
+        uint32_t cp = (uint32_t)family_w[i];
+        if (cp >= 0xD800u && cp <= 0xDBFFu && family_w[i + 1u] >= 0xDC00u && family_w[i + 1u] <= 0xDFFFu) {
+            cp = 0x10000u + (((cp - 0xD800u) << 10) | ((uint32_t)family_w[++i] - 0xDC00u));
+        }
+        if (cp < 0x80u) {
+            fam[out++] = (char)cp;
+        } else if (cp < 0x800u) {
+            fam[out++] = (char)(0xC0u | (cp >> 6));
+            fam[out++] = (char)(0x80u | (cp & 0x3Fu));
+        } else if (cp < 0x10000u) {
+            fam[out++] = (char)(0xE0u | (cp >> 12));
+            fam[out++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+            fam[out++] = (char)(0x80u | (cp & 0x3Fu));
+        } else {
+            fam[out++] = (char)(0xF0u | (cp >> 18));
+            fam[out++] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+            fam[out++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+            fam[out++] = (char)(0x80u | (cp & 0x3Fu));
+        }
+    }
+    fam[out] = '\0';
+    if (out == 0u) return 1;
+    uint32_t want_idx = 0u;
+    for (const wchar_t *p = want_idx_w; p && *p; p++) {
+        if (*p >= L'0' && *p <= L'9') want_idx = want_idx * 10u + (uint32_t)(*p - L'0');
+    }
+    im_win_font_buffer buf = { NULL, 0u, 0u };
+    if (!im_win_fonts_find_family(fam, &buf)) {
+        write_str(STD_ERROR_HANDLE, "FAIL: env host lookup did not find family\n");
+        return 1;
+    }
+    im_font f;
+    bool ok = (buf.face_index == want_idx) &&
+              im_font_init_face(&f, buf.data, buf.size, buf.face_index) &&
+              im_fontset_face_has_family(buf.data, buf.size, buf.face_index, fam);
+    im_win_font_buffer_free(&buf);
+    if (!ok) {
+        write_str(STD_ERROR_HANDLE, "FAIL: env host lookup face_index or validation mismatch\n");
+        return 1;
+    }
+    write_str(STD_OUTPUT_HANDLE, "ENV_HOST=OK\n");
     return 0;
 }
 
@@ -554,6 +655,10 @@ int im_main(void) {
         rc = cmd_check_prefixes(arg2, alloc);
     } else if (wtok_eq(arg1, arg1 + wlen(arg1), "--check-host")) {
         rc = cmd_check_host(arg2, arg3, arg4);
+    } else if (wtok_eq(arg1, arg1 + wlen(arg1), "--check-width-dir")) {
+        rc = cmd_check_width_dir(arg2, alloc);
+    } else if (wtok_eq(arg1, arg1 + wlen(arg1), "--check-env-host")) {
+        rc = cmd_check_env_host(arg2, arg3);
     } else if (wtok_eq(arg1, arg1 + wlen(arg1), "--check-type-ramp")) {
         rc = cmd_check_type_ramp();
     } else {

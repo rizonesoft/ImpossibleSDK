@@ -19,15 +19,6 @@ static char ascii_lower(char c) {
     return (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
 }
 
-static bool ascii_ieq(const char *a, const char *b) {
-    if (!a || !b) return false;
-    while (*a && *b) {
-        if (ascii_lower(*a) != ascii_lower(*b)) return false;
-        a++; b++;
-    }
-    return *a == '\0' && *b == '\0';
-}
-
 static size_t str_len_max(const char *s, size_t cap) {
     size_t n = 0;
     while (n < cap && s[n]) n++;
@@ -130,18 +121,64 @@ static void decode_utf16be_to_utf8(const uint8_t *src, size_t bytes, char *dst, 
     dst[out] = '\0';
 }
 
+/* Complete Apple MacRoman (0x80..0xFF) to Unicode scalar table. */
+static const uint16_t k_macroman_to_unicode[128] = {
+    0x00C4,0x00C5,0x00C7,0x00C9,0x00D1,0x00D6,0x00DC,0x00E1,0x00E0,0x00E2,0x00E4,0x00E3,0x00E5,0x00E7,0x00E9,0x00E8,
+    0x00EA,0x00EB,0x00ED,0x00EC,0x00EE,0x00EF,0x00F1,0x00F3,0x00F2,0x00F4,0x00F6,0x00F5,0x00FA,0x00F9,0x00FB,0x00FC,
+    0x2020,0x00B0,0x00A2,0x00A3,0x00A7,0x2022,0x00B6,0x00DF,0x00AE,0x00A9,0x2122,0x00B4,0x00A8,0x2260,0x00C6,0x00D8,
+    0x221E,0x00B1,0x2264,0x2265,0x00A5,0x00B5,0x2202,0x2211,0x220F,0x03C0,0x222B,0x00AA,0x00BA,0x03A9,0x00E6,0x00F8,
+    0x00BF,0x00A1,0x00AC,0x221A,0x0192,0x2248,0x2206,0x00AB,0x00BB,0x2026,0x00A0,0x00C0,0x00C3,0x00D5,0x0152,0x0153,
+    0x2013,0x2014,0x201C,0x201D,0x2018,0x2019,0x00F7,0x25CA,0x00FF,0x0178,0x2044,0x20AC,0x2039,0x203A,0xFB01,0xFB02,
+    0x2021,0x00B7,0x201A,0x201E,0x2030,0x00C2,0x00CA,0x00C1,0x00CB,0x00C8,0x00CD,0x00CE,0x00CF,0x00CC,0x00D3,0x00D4,
+    0xF8FF,0x00D2,0x00DA,0x00DB,0x00D9,0x0131,0x02C6,0x02DC,0x00AF,0x02D8,0x02D9,0x02DA,0x00B8,0x02DD,0x02DB,0x02C7,
+};
+
 static void decode_macroman_to_utf8(const uint8_t *src, size_t bytes, char *dst, size_t cap) {
     size_t out = 0;
     for (size_t i = 0; i < bytes && out + 1 < cap; i++) {
         uint8_t ch = src[i];
         if (ch == 0u) continue;
-        if (ch < 0x80u) {
-            dst[out++] = (char)ch;
-        } else {
-            out = encode_utf8_cp((uint32_t)ch, dst, cap, out);
-        }
+        uint32_t cp = (ch < 0x80u) ? (uint32_t)ch : (uint32_t)k_macroman_to_unicode[ch - 0x80u];
+        out = encode_utf8_cp(cp, dst, cap, out);
     }
     dst[out] = '\0';
+}
+
+/* Streaming exact comparison of a full SFNT name record against family_utf8 with zero length cap. */
+static bool record_matches_utf8(const uint8_t *src, size_t bytes, bool is_macroman, const char *want) {
+    size_t wi = 0u;
+    if (is_macroman) {
+        for (size_t i = 0; i < bytes; i++) {
+            uint8_t ch = src[i];
+            if (ch == 0u) continue;
+            uint32_t cp = (ch < 0x80u) ? (uint32_t)ch : (uint32_t)k_macroman_to_unicode[ch - 0x80u];
+            char u8[5];
+            size_t n = encode_utf8_cp(cp, u8, sizeof(u8), 0u);
+            for (size_t k = 0; k < n; k++) {
+                if (want[wi] == '\0' || ascii_lower(want[wi]) != ascii_lower(u8[k])) return false;
+                wi++;
+            }
+        }
+    } else {
+        for (size_t i = 0; i + 1 < bytes; i += 2) {
+            uint32_t cp = rd_u16(src + i);
+            if (cp == 0u) continue;
+            if (cp >= 0xD800u && cp <= 0xDBFFu && i + 3 < bytes) {
+                uint32_t lo = rd_u16(src + i + 2);
+                if (lo >= 0xDC00u && lo <= 0xDFFFu) {
+                    cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+                    i += 2;
+                }
+            }
+            char u8[5];
+            size_t n = encode_utf8_cp(cp, u8, sizeof(u8), 0u);
+            for (size_t k = 0; k < n; k++) {
+                if (want[wi] == '\0' || ascii_lower(want[wi]) != ascii_lower(u8[k])) return false;
+                wi++;
+            }
+        }
+    }
+    return want[wi] == '\0';
 }
 
 static bool fs_read_name_id(const uint8_t *data, uint32_t name_off, uint32_t name_len,
@@ -211,7 +248,6 @@ bool im_fontset_face_has_family(const uint8_t *data, size_t size, uint32_t face_
     uint16_t count = rd_u16(data + name_off + 2u);
     uint16_t str_off = rd_u16(data + name_off + 4u);
     if ((uint32_t)str_off > name_len || 6u + (uint32_t)count * 12u > name_len) return false;
-    char buf[192];
     for (uint16_t i = 0; i < count; i++) {
         const uint8_t *rec = data + name_off + 6u + (uint32_t)i * 12u;
         uint16_t plat = rd_u16(rec + 0u);
@@ -222,16 +258,17 @@ bool im_fontset_face_has_family(const uint8_t *data, size_t size, uint32_t face_
         if ((nid != 1u && nid != 16u && nid != 21u) || len == 0u) continue;
         uint32_t abs_rel = (uint32_t)str_off + (uint32_t)off;
         if (abs_rel > name_len || (uint32_t)len > name_len - abs_rel) continue;
+        bool is_mac = false;
         if (plat == 3u && (enc == 1u || enc == 10u)) {
-            decode_utf16be_to_utf8(data + name_off + abs_rel, len, buf, sizeof(buf));
+            is_mac = false;
         } else if (plat == 0u) {
-            decode_utf16be_to_utf8(data + name_off + abs_rel, len, buf, sizeof(buf));
+            is_mac = false;
         } else if (plat == 1u && enc == 0u) {
-            decode_macroman_to_utf8(data + name_off + abs_rel, len, buf, sizeof(buf));
+            is_mac = true;
         } else {
             continue;
         }
-        if (ascii_ieq(buf, family_utf8)) return true;
+        if (record_matches_utf8(data + name_off + abs_rel, len, is_mac, family_utf8)) return true;
     }
     return false;
 }
@@ -411,7 +448,7 @@ static wws_score score_face(const im_font_face_info *f, uint16_t req_w, uint8_t 
     int32_t aw = (int32_t)(dz < 0 ? -dz : dz);
 
     int32_t dir_pen = 0;
-    if (dx > 0) dir_pen += 4;
+    if (dx < 0) dir_pen += 4;
     if (dy > 0) dir_pen += 2;
     if (dz > 0 && req_w < 500u) dir_pen += 1;
     else if (dz < 0 && req_w >= 500u) dir_pen += 1;
@@ -443,8 +480,7 @@ int32_t im_fontset_match(const im_fontset *fs, const char *family, uint16_t weig
         for (uint32_t i = 0u; i < fs->count; i++) {
             const im_font_face_info *f = &fs->faces[i];
             if (!f->valid) continue;
-            if (!ascii_ieq(f->family, family) && !ascii_ieq(f->legacy_family, family) &&
-                !im_fontset_face_has_family(f->data, f->size, f->face_index, family)) {
+            if (!im_fontset_face_has_family(f->data, f->size, f->face_index, family)) {
                 continue;
             }
             wws_score sc = score_face(f, weight, stretch, slope);

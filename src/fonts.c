@@ -80,11 +80,12 @@ static bool wf_read_file(const wchar_t *path, im_win_font_buffer *out) {
 }
 
 static bool wf_try_file_match(const wchar_t *full_path, const char *family_utf8, im_win_font_buffer *out_buf) {
-    im_win_font_buffer cand = { NULL, 0u };
+    im_win_font_buffer cand = { NULL, 0u, 0u };
     if (!wf_read_file(full_path, &cand)) return false;
     uint32_t nfaces = im_fontset_face_count(cand.data, cand.size);
     for (uint32_t fi = 0u; fi < nfaces; fi++) {
         if (im_fontset_face_has_family(cand.data, cand.size, fi, family_utf8)) {
+            cand.face_index = fi;
             *out_buf = cand;
             return true;
         }
@@ -98,12 +99,14 @@ void im_win_font_buffer_free(im_win_font_buffer *buf) {
     if (buf->data) im_free(buf->data);
     buf->data = NULL;
     buf->size = 0u;
+    buf->face_index = 0u;
 }
 
 bool im_win_fonts_find_family_in_dir(const wchar_t *dir_path, const char *family_utf8, im_win_font_buffer *out_buf) {
     if (!dir_path || !dir_path[0] || !family_utf8 || !family_utf8[0] || !out_buf) return false;
     out_buf->data = NULL;
     out_buf->size = 0u;
+    out_buf->face_index = 0u;
 
     /* Fast path for well-known Windows system font filenames before scanning the directory. */
     static const struct { const char *family; const wchar_t *file; } k_fast[] = {
@@ -145,6 +148,7 @@ bool im_win_fonts_find_family(const char *family_utf8, im_win_font_buffer *out_b
     if (!family_utf8 || !family_utf8[0] || !out_buf) return false;
     out_buf->data = NULL;
     out_buf->size = 0u;
+    out_buf->face_index = 0u;
 
     wchar_t env[MAX_PATH];
     wchar_t dir[MAX_PATH * 2];
@@ -169,6 +173,7 @@ bool im_win_fonts_resolve_or_fallback(const wchar_t *override_dir, const char *f
     if (!out_buf) return false;
     out_buf->data = NULL;
     out_buf->size = 0u;
+    out_buf->face_index = 0u;
     if (out_used_fallback) *out_used_fallback = false;
 
     bool found = override_dir
