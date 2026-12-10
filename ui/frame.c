@@ -9,6 +9,7 @@ void im_frame_init(im_frame_scheduler *sched, uint32_t min_interval_ms) {
     sched->needs_final_frame = false;
     sched->pending_request = false;
     sched->last_request_ms = 0u;
+    sched->pending_delay_ms = 0u;
     sched->min_interval_ms = min_interval_ms;
 }
 
@@ -42,6 +43,7 @@ void im_frame_on_painted(im_frame_scheduler *sched, uint64_t painted_generation,
     }
     sched->pending_request = false;
     sched->last_request_ms = now_ms;
+    sched->pending_delay_ms = 0u;
 }
 
 bool im_frame_step(im_frame_scheduler *sched, const im_dirty_list *dirty, bool animating, uint32_t now_ms,
@@ -71,10 +73,12 @@ bool im_frame_step(im_frame_scheduler *sched, const im_dirty_list *dirty, bool a
         bool accepted = request_fn ? request_fn(ctx, delay_ms) : true;
         if (!accepted) {
             sched->pending_request = false;
+            sched->pending_delay_ms = 0u;
             return false;
         }
         sched->pending_request = true;
         sched->last_request_ms = now_ms;
+        sched->pending_delay_ms = delay_ms;
         return true;
     }
     return false;

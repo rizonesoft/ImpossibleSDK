@@ -632,7 +632,8 @@ static bool test_blink_state_machine(im_allocator alloc, const im_font *selawk) 
     }
 
     /* Case C: animation starts after idle interval while caret is 1 ms from blinking -> 1 ms wins over 16 ms,
-       AND was_animating is recorded so when the animation settles on the next step, final repaint (delay 0) is guaranteed! */
+       was_animating is recorded, and settlement before wake records needs_final_frame while settlement after
+       real im_frame_on_painted delivers an immediate delay-0 repaint! */
     im_caret_blink_set_focus(&bl, &host, true, 2200u);
     bl.last_toggle_ms = 1951u; /* 249 ms elapsed out of 250 ms -> 1 ms remaining */
     bl.last_activity_ms = 1951u;
@@ -642,13 +643,38 @@ static bool test_blink_state_machine(im_allocator alloc, const im_font *selawk) 
         return fail("earliest deadline step failed");
     }
     if (rc.last_delay != 1u) return fail("animation delayed earlier 1ms caret blink");
-    /* Now animation settles before next frame and caret loses focus -> final settled repaint MUST be requested (delay 0)! */
+    /* Settlement BEFORE wake delivery: records needs_final_frame without mutating sched.pending_request. */
     im_caret_blink_set_focus(&bl, &host, false, 2201u);
-    sched.pending_request = false;
+    im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2201u, &dirty, rec_request, rec_cancel, &rc);
+    if (!sched.needs_final_frame) return fail("settled animation did not record needs_final_frame");
+    /* Now the 1 ms wake is delivered and paint acknowledges the earlier generation; next step MUST schedule delay-0 final repaint! */
+    uint64_t pre_settle_gen = sched.generation - 1u;
+    im_frame_on_painted(&sched, pre_settle_gen, 2201u);
     if (!im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2201u, &dirty, rec_request, rec_cancel, &rc)) {
-        return fail("settled animation after caret-won step lost final repaint");
+        return fail("settled animation after paint ack lost final repaint");
     }
     if (rc.last_delay != 0u) return fail("settled animation final repaint not immediate");
+    im_frame_on_painted(&sched, im_frame_begin_paint(&sched), 2202u);
+
+    /* Case D: cancel_fn receives real caller ctx (NOT stack-local mux) when dirty-list damage is cleared before delivery. */
+    im_dirty_add(&dlist, (im_irect){ 0, 0, 10, 10 });
+    im_caret_blink_set_focus(&bl, &host, true, 2300u);
+    if (!im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2300u, &dirty, rec_request, rec_cancel, &rc)) {
+        return fail("dirty-list schedule failed");
+    }
+    if (rc.last_delay != 0u || !sched.pending_request) return fail("dirty-list did not schedule immediate wake");
+    /* Case E: while immediate delay-0 wake is pending, stepping 1 ms later with caret due in 4 ms MUST NOT replace it! */
+    bl.last_toggle_ms = 2055u; /* 246 ms elapsed at 2301 -> 4 ms remaining */
+    bl.last_activity_ms = 2055u;
+    uint32_t reqs_before_e = rc.req_count;
+    im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2301u, &dirty, rec_request, rec_cancel, &rc);
+    if (rc.req_count != reqs_before_e) return fail("caret timer postponed already-posted immediate repaint");
+    /* Clear dirty list and lose focus -> im_frame_step cancels via mux and passes real &rc to rec_cancel! */
+    im_dirty_clear(&dlist);
+    im_caret_blink_set_focus(&bl, &host, false, 2302u);
+    uint32_t cancels_before_d = rc.cancel_count;
+    im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2302u, &dirty, rec_request, rec_cancel, &rc);
+    if (rc.cancel_count != cancels_before_d + 1u) return fail("cancel_fn did not receive real caller ctx");
     return true;
 }
 

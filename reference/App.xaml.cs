@@ -2979,7 +2979,8 @@ public partial class App : Application
                     int nl2 = nl1 >= 0 ? text.IndexOf('\n', nl1 + 1) : -1;
                     if (nl1 >= 0 && nl2 > nl1)
                     {
-                        reb.Document.GetRange(nl1 + 1, nl2 + 1).CharacterFormat.Size = 28f;
+                        /* ITextCharacterFormat.Size is in points (21 pt = 28 DIP at 96 DPI). */
+                        reb.Document.GetRange(nl1 + 1, nl2 + 1).CharacterFormat.Size = 21f;
                     }
                 }
                 reb.Document.Selection.SetRange(0, 0);

@@ -1409,8 +1409,26 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
     bool max_lines_nonbinding = (para->style.max_lines == 0) ||
         (para->line_count < para->style.max_lines &&
          (para->line_count == 0 || !para->lines[para->line_count - 1u].trimmed));
+    bool collapse_safe = (para->style.whitespace != IM_PARA_WS_COLLAPSE);
+    if (!collapse_safe && byte_start > 0u) {
+        collapse_safe = true;
+        uint8_t prev_b = (uint8_t)para->text[byte_start - 1u];
+        if (prev_b == ' ' || prev_b == '\t' || prev_b == '\n' || prev_b == '\r') collapse_safe = false;
+        if (collapse_safe && byte_end < para->text_len) {
+            uint8_t next_b = (uint8_t)para->text[byte_end];
+            if (next_b == ' ' || next_b == '\t' || next_b == '\n' || next_b == '\r') collapse_safe = false;
+        }
+        for (uint32_t k = byte_start; k < byte_end && collapse_safe; ++k) {
+            uint8_t c = (uint8_t)para->text[k];
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') collapse_safe = false;
+        }
+        for (size_t k = 0; k < nlen && collapse_safe; ++k) {
+            uint8_t c = (uint8_t)ntext[byte_start + k];
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') collapse_safe = false;
+        }
+    }
     bool can_incremental =
-        (para->style.whitespace != IM_PARA_WS_COLLAPSE) &&
+        collapse_safe &&
         max_lines_nonbinding &&
         (old_def_tab == new_def_tab) &&
         (para->block_count > 0) &&

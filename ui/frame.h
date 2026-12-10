@@ -24,6 +24,7 @@ typedef struct im_frame_scheduler {
     bool needs_final_frame;
     bool pending_request;
     uint32_t last_request_ms;
+    uint32_t pending_delay_ms;
     uint32_t min_interval_ms;
 } im_frame_scheduler;
 

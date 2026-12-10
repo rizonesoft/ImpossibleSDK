@@ -177,7 +177,8 @@ static bool paragraphs_equal(const im_paragraph *a, const im_paragraph *b) {
             ba->line_count != bb->line_count || ba->glyph_start != bb->glyph_start ||
             ba->glyph_count != bb->glyph_count || ba->decor_start != bb->decor_start ||
             ba->decor_count != bb->decor_count || ba->y_start != bb->y_start ||
-            ba->height != bb->height || ba->max_line_width != bb->max_line_width) {
+            ba->height != bb->height || ba->max_line_width != bb->max_line_width ||
+            ba->widest_token_w != bb->widest_token_w || ba->has_hard_break != bb->has_hard_break) {
             return false;
         }
     }
@@ -811,6 +812,40 @@ static bool test_incremental_10k_and_random_edits(im_allocator alloc, const im_f
     im_paragraph_destroy(&pcjk_ref);
     im_paragraph_destroy(&pcjk);
     raw_free(cjk_doc);
+
+    /* Single 10,000-line soft-wrapped paragraph under IM_PARA_WS_COLLAPSE: appending non-whitespace at tail < 10 lines. */
+    char *cdoc = (char *)raw_alloc(total_len + 1u);
+    if (!cdoc) return fail("oom collapse 10k");
+    for (uint32_t i = 0; i < nlines; ++i) {
+        char *p = cdoc + i * 8u;
+        p[0] = 'w'; p[1] = 'o'; p[2] = 'r'; p[3] = 'd'; p[4] = ' ';
+        p[5] = (char)('0' + ((i / 10u) % 10u));
+        p[6] = (char)('0' + (i % 10u));
+        p[7] = (i + 1u == nlines) ? '!' : ' ';
+    }
+    im_para_run rcdoc[1] = { { 0, (uint32_t)total_len, selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
+    im_para_style scdoc = { 0 };
+    scdoc.max_width = 70 * IM_ONE;
+    scdoc.wrap = IM_PARA_WRAP;
+    scdoc.whitespace = IM_PARA_WS_COLLAPSE;
+    im_paragraph pcdoc;
+    if (!im_paragraph_build(&pcdoc, alloc, cdoc, total_len, rcdoc, 1, &scdoc)) return fail("collapse 10k build");
+    if (pcdoc.block_count != 1u || pcdoc.line_count < 10000u) return fail("collapse 10k needs 1 block >= 10000 lines");
+    if (!im_paragraph_edit(&pcdoc, (uint32_t)total_len, (uint32_t)total_len, "Z", 1, NULL, 0)) {
+        return fail("collapse 10k tail edit");
+    }
+    if (pcdoc.last_measured_lines == 0 || pcdoc.last_measured_lines >= 10u) {
+        return fail("collapse 10k tail edit measured_lines >= 10");
+    }
+    im_paragraph pcdoc_ref;
+    im_para_run rcdoc_ref[1] = { { 0, pcdoc.text_len, selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
+    if (!im_paragraph_build(&pcdoc_ref, alloc, pcdoc.text, pcdoc.text_len, rcdoc_ref, 1, &scdoc)) {
+        return fail("collapse 10k ref");
+    }
+    if (!paragraphs_equal(&pcdoc, &pcdoc_ref)) return fail("collapse 10k edit != full build");
+    im_paragraph_destroy(&pcdoc_ref);
+    im_paragraph_destroy(&pcdoc);
+    raw_free(cdoc);
 
     /* 1b) Editing run 0 to a larger font invalidates default tab width in later hard paragraphs. */
     const char *tabdoc = "first\n\tsecond";
