@@ -2755,9 +2755,17 @@ public partial class App : Application
                 double curTop = double.NaN, curLeft = 0, curRight = 0, curHeight = 0;
                 for (int i = lo; i < hi; i++)
                 {
-                    var cp = run.ContentStart.GetPositionAtOffset(i, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
-                    if (cp == null) continue;
-                    var rc = cp.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                    if (text[i] == '\n' || text[i] == '\r') continue;
+                    var cpL = run.ContentStart.GetPositionAtOffset(i, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                    var cpR = run.ContentStart.GetPositionAtOffset(i + 1, Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
+                    if (cpL == null) continue;
+                    var rc = cpL.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                    double cRight = rc.Left + Math.Max(rc.Width, 0.0);
+                    if (cpR != null)
+                    {
+                        var rcR = cpR.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
+                        if (Math.Abs(rcR.Top - rc.Top) <= 1.0 && rcR.Left > cRight) cRight = rcR.Left;
+                    }
                     if (double.IsNaN(curTop) || Math.Abs(rc.Top - curTop) > 1.0)
                     {
                         if (!double.IsNaN(curTop))
@@ -2772,13 +2780,13 @@ public partial class App : Application
                         }
                         curTop = rc.Top;
                         curLeft = rc.Left;
-                        curRight = rc.Left + Math.Max(rc.Width, 0.0);
+                        curRight = cRight;
                         curHeight = rc.Height;
                     }
                     else
                     {
                         curLeft = Math.Min(curLeft, rc.Left);
-                        curRight = Math.Max(curRight, rc.Left + Math.Max(rc.Width, 0.0));
+                        curRight = Math.Max(curRight, cRight);
                         curHeight = Math.Max(curHeight, rc.Height);
                     }
                 }

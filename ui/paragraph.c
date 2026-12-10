@@ -529,8 +529,9 @@ static uint32_t compute_trim_cut(const span_item *items, uint32_t start, uint32_
             : ((cand == end) || (lbreaks[cand] != IM_BREAK_NONE));
         if (!valid) continue;
 
-        uint32_t cut_idx = (style->trim == IM_PARA_TRIM_WORD_ELLIPSIS) ? last_nonspace_idx : cand;
-        int64_t cut_pen = (style->trim == IM_PARA_TRIM_WORD_ELLIPSIS) ? last_nonspace_pen : pen;
+        /* WinUI 3 strips trailing spaces before the ellipsis in both CharacterEllipsis and WordEllipsis. */
+        uint32_t cut_idx = last_nonspace_idx;
+        int64_t cut_pen = last_nonspace_pen;
         uint32_t ridx = (cut_idx > start) ? items[cut_idx - 1u].run_idx : items[start].run_idx;
         ellipsis_glyphs(&runs[ridx], egids, eadvs, &ew);
 
