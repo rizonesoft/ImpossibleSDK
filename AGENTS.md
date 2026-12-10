@@ -81,3 +81,5 @@ A project with a branch workflow replaces the first rule with its own; the other
 ## TODO workflow
 
 Plan and build through the TODO system: [docs/todo-workflow.md](./docs/todo-workflow.md).
+
+- **One look at each plan by the other engine (owner, 2026-12-10).** Beside the plan review of `process-todo-section` step 3a, run `bash scripts/plan-advice.sh <todo file> <section number>` once, in the background. Gemini 4 Neon looks at a section Claude builds, and Claude Opus 5.5 at one Antigravity builds; both run through `agy` at medium effort. Check each point at file:line, then use it or drop it. It is advice: no receipt, no second round, nothing waits for it, and `plan advice: none` means carry on. Astra stays the only reviewer.
