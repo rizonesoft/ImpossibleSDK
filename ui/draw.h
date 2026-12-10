@@ -93,13 +93,16 @@ typedef struct im_draw_stats {
     uint64_t plain_pixels;
 } im_draw_stats;
 
-/* Install optional host SIMD row kernels (pass NULL to revert to portable scalar kernels). */
+/* Install optional host SIMD row kernels (pass NULL to revert to portable scalar kernels).
+   Requires quiescent drawing across all threads; the pointed-to table must remain alive and
+   immutable until deselected and all outstanding draws complete. */
 void im_draw_set_simd_ops(const im_draw_simd_ops *ops);
 
 /* Return the currently installed SIMD ops table (or NULL when scalar portable mode is active). */
 const im_draw_simd_ops *im_draw_get_simd_ops(void);
 
-/* Enable or disable plain per-pixel reference mode (bypassing row fast paths and SIMD for parity tests). */
+/* Enable or disable plain per-pixel reference mode (bypassing row fast paths and SIMD for parity tests).
+   Requires quiescent drawing across all threads while switching modes. */
 void im_draw_set_force_plain(bool force_plain);
 
 /* Enable or disable atomic dispatch-counter recording (off by default for zero shared writes). */

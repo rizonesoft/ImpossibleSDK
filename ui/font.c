@@ -380,9 +380,13 @@ static bool parse_cmap(im_font *font) {
                 if (s > 0u && end_c < prev_end) { segs_ok = false; break; }
                 if (range_off != 0u) {
                     if ((range_off & 1u) != 0u) { segs_ok = false; break; }
-                    size_t last_glyph_addr = id_range_offs + (size_t)s * 2u + (size_t)range_off +
-                                             (size_t)(end_c - start_c) * 2u;
-                    if (!range_ok(sub_end, last_glyph_addr, 2u)) { segs_ok = false; break; }
+                    size_t glyph_id_array = id_range_offs + (size_t)seg_count_x2;
+                    size_t first_glyph_addr = id_range_offs + (size_t)s * 2u + (size_t)range_off;
+                    size_t last_glyph_addr = first_glyph_addr + (size_t)(end_c - start_c) * 2u;
+                    if (first_glyph_addr < glyph_id_array || !range_ok(sub_end, last_glyph_addr, 2u)) {
+                        segs_ok = false;
+                        break;
+                    }
                 }
                 prev_end = end_c;
             }

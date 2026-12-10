@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import os
 import statistics
 import subprocess
 import sys
@@ -19,8 +20,15 @@ def find_bench_exe(explicit: str | None) -> Path:
         if p.is_file():
             return p
         raise SystemExit(f"bench executable not found: {p}")
-    for rel in ("build/linux/test/bench.exe", "build/windows/test/bench.exe", "build/test/bench.exe"):
-        p = ROOT / rel
+    env_build = os.environ.get("IMPOSSIBLE_BUILD")
+    candidates: list[Path] = []
+    if env_build:
+        candidates.append(Path(env_build) / "test" / "bench.exe")
+    host_default = "build/windows/test/bench.exe" if os.name == "nt" else "build/linux/test/bench.exe"
+    host_other = "build/linux/test/bench.exe" if os.name == "nt" else "build/windows/test/bench.exe"
+    for rel in (host_default, host_other, "build/test/bench.exe"):
+        candidates.append(ROOT / rel)
+    for p in candidates:
         if p.is_file():
             return p
     raise SystemExit("bench.exe not found; build target 'bench' first")
@@ -103,8 +111,13 @@ def main() -> int:
         bpath = Path(args.budgets)
         if not bpath.is_file():
             raise SystemExit(f"missing budgets file: {bpath}")
-        doc = json.loads(bpath.read_text(encoding="utf-8"))
-        budgets = doc.get("scenes", {})
+        try:
+            doc = json.loads(bpath.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise SystemExit(f"failed to read budgets file {bpath}: {exc}")
+        if not isinstance(doc, dict) or not isinstance(doc.get("scenes"), dict):
+            raise SystemExit(f"invalid budgets format in {bpath}: expected top-level object with 'scenes' object")
+        budgets = doc["scenes"]
         for name in EXPECTED_SCENES:
             val = budgets.get(name)
             if not isinstance(val, (int, float)) or not math.isfinite(val) or val <= 0:

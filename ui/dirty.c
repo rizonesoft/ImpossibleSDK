@@ -363,8 +363,8 @@ bool im_dirty_scroll_pixels(uint32_t *pixels, int32_t width, int32_t height, int
     if (clip.right > width) clip.right = width;
     if (clip.bottom > height) clip.bottom = height;
     if (rect_empty(clip)) return false;
-    if (out_present_rect) *out_present_rect = clip;
     if (dx == 0 && dy == 0) return true;
+    if (out_present_rect) *out_present_rect = clip;
 
     int32_t w = clip.right - clip.left;
     int32_t h = clip.bottom - clip.top;

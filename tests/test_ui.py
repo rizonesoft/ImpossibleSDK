@@ -4884,7 +4884,9 @@ class Drawing(unittest.TestCase):
             for s in ("fill", "rounded", "shadow", "layers", "buttons_100"):
                 for t in range(21):
                     if s == "rounded":
-                        cyc = 100000 + t * 20000  # drifting
+                        # Drift-only rejection: every trial is within 4% of full median (10.0),
+                        # while half-to-half median drift is 8% (> 5%).
+                        cyc = 960000 if t < 10 else (1000000 if t == 10 else 1040000)
                     elif s == "fill":
                         cyc = 2000000 if t < 3 else 4000000  # bimodal over-budget (median 40 > 25)
                     elif s == "shadow":
@@ -4904,11 +4906,22 @@ class Drawing(unittest.TestCase):
                 capture_output=True, text=True, stdin=subprocess.DEVNULL,
             )
             self.assertNotEqual(b_uns.returncode, 0, "unstable/bimodal measurement unexpectedly passed --check")
-            self.assertIn("FAIL: rounded: unstable spread", b_uns.stderr)
+            self.assertIn("FAIL: rounded: unstable spread 8.00%", b_uns.stderr)
             self.assertIn("FAIL: shadow: unstable spread", b_uns.stderr)
             self.assertIn("FAIL: layers: unstable spread", b_uns.stderr)
             self.assertIn("FAIL: fill: 40.000 cyc/px > budget 25.000", b_uns.stderr)
             self.assertNotIn("FAIL: buttons_100:", b_uns.stderr)
+
+            # Malformed budgets JSON (e.g. {"scenes": []}) must fail cleanly with filename, never AttributeError.
+            bad_b = Path(td) / "bad_budgets.json"
+            bad_b.write_text('{"scenes": []}\n', encoding="utf-8")
+            b_mal = subprocess.run(
+                [sys.executable, str(ROOT / "tools/bench.py"), "--exe", str(fake), "--check", "--budgets", str(bad_b)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertNotEqual(b_mal.returncode, 0)
+            self.assertIn("bad_budgets.json", b_mal.stderr)
+            self.assertNotIn("Traceback", b_mal.stderr)
 
         # Verify parts.json names ui/simd/draw_sse2.c as optional (not in portable sources).
         parts_doc = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
@@ -5367,19 +5380,35 @@ class Drawing(unittest.TestCase):
 
         fw_map = {"Thin": 100, "ExtraLight": 200, "Light": 300, "SemiLight": 350, "Normal": 400,
                   "Medium": 500, "SemiBold": 600, "Bold": 700, "ExtraBold": 800, "Black": 900}
-        # Measure real Windows WPF TextBlock (LineStackingStrategy=MaxHeight, TextLineBounds=Full) for each style.
-        sizes_csv = ",".join(str(got_ramp[s][0] / 65536.0) for s in got_ramp)
+        # Measure real Windows WPF two-line TextBlock advance (LineStackingStrategy=MaxHeight, TextLineBounds=Full)
+        # for each effective pinned style (size AND weight), retained by style name.
+        style_specs = []
+        resolved_props = {}
+        for sname in got_ramp:
+            props = resolve_xaml_style(sname)
+            fs_raw = props["FontSize"]
+            fs_m = re.search(r"StaticResource\s+(\w+)", fs_raw)
+            expected_fs_px = xdoubles[fs_m.group(1)] if fs_m else float(fs_raw)
+            expected_fw = fw_map[props.get("FontWeight", "Normal")]
+            expected_tr = 1 if props.get("OpticalMarginAlignment") == "TrimSideBearings" else 0
+            resolved_props[sname] = (expected_fs_px, expected_fw, expected_tr)
+            style_specs.append(f"@('{sname}',{expected_fs_px},{expected_fw})")
         ps_ramp = (
             "Add-Type -AssemblyName PresentationCore,PresentationFramework\n"
             "$ff = New-Object System.Windows.Media.FontFamily('Segoe UI Variable Text, Segoe UI')\n"
-            "$tf = New-Object System.Windows.Media.Typeface($ff, [System.Windows.FontStyles]::Normal, "
-            "[System.Windows.FontWeights]::Normal, [System.Windows.FontStretches]::Normal)\n"
-            "$gt = $null; $null = $tf.TryGetGlyphTypeface([ref]$gt)\n"
-            f"foreach ($sz in @({sizes_csv})) {{\n"
-            "  $tb = New-Object System.Windows.Controls.TextBlock\n"
-            "  $tb.FontFamily = $ff; $tb.FontSize = [double]$sz; $tb.Text = 'Ag'\n"
-            "  $tb.Measure([System.Windows.Size]::new(2000, 2000))\n"
-            "  Write-Output (\"$sz \" + [Math]::Round($gt.Height * [double]$sz, 6) + \" \" + [Math]::Round($tb.DesiredSize.Height, 6))\n"
+            f"$specs = @({','.join(style_specs)})\n"
+            "foreach ($sp in $specs) {\n"
+            "  $sn = $sp[0]; $sz = [double]$sp[1]; $fw = [System.Windows.FontWeight]::FromOpenTypeWeight([int]$sp[2])\n"
+            "  $tf = New-Object System.Windows.Media.Typeface($ff, [System.Windows.FontStyles]::Normal, $fw, [System.Windows.FontStretches]::Normal)\n"
+            "  $gt = $null; $null = $tf.TryGetGlyphTypeface([ref]$gt)\n"
+            "  $tb1 = New-Object System.Windows.Controls.TextBlock\n"
+            "  $tb1.FontFamily = $ff; $tb1.FontSize = $sz; $tb1.FontWeight = $fw; $tb1.Text = 'Ag'\n"
+            "  $tb1.Measure([System.Windows.Size]::new(2000, 2000))\n"
+            "  $tb2 = New-Object System.Windows.Controls.TextBlock\n"
+            "  $tb2.FontFamily = $ff; $tb2.FontSize = $sz; $tb2.FontWeight = $fw; $tb2.Text = \"Ag`nAg\"\n"
+            "  $tb2.Measure([System.Windows.Size]::new(2000, 2000))\n"
+            "  $adv = $tb2.DesiredSize.Height - $tb1.DesiredSize.Height\n"
+            "  Write-Output (\"$sn \" + [Math]::Round($gt.Height * $sz, 6) + \" \" + [Math]::Round($adv, 6))\n"
             "}\n"
         )
         ps_r = subprocess.run(
@@ -5387,27 +5416,23 @@ class Drawing(unittest.TestCase):
             capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
         )
         self.assertEqual(ps_r.returncode, 0, ps_r.stdout + ps_r.stderr)
-        wpf_heights = {}
+        wpf_by_style = {}
         for ln in ps_r.stdout.splitlines():
             parts = ln.strip().split()
             if len(parts) == 3:
-                wpf_heights[float(parts[0])] = (float(parts[1]), float(parts[2]))
+                wpf_by_style[parts[0]] = (float(parts[1]), float(parts[2]))
+        self.assertEqual(len(wpf_by_style), 8, f"expected 8 style measurements, got {wpf_by_style}")
 
         for sname, (fs_fx, lh_fx, fw, tr) in got_ramp.items():
-            props = resolve_xaml_style(sname)
-            fs_raw = props["FontSize"]
-            fs_m = re.search(r"StaticResource\s+(\w+)", fs_raw)
-            expected_fs_px = xdoubles[fs_m.group(1)] if fs_m else float(fs_raw)
-            expected_fw = fw_map[props.get("FontWeight", "Normal")]
-            expected_tr = 1 if props.get("OpticalMarginAlignment") == "TrimSideBearings" else 0
+            expected_fs_px, expected_fw, expected_tr = resolved_props[sname]
             self.assertEqual(fs_fx, int(round(expected_fs_px * 65536)), f"{sname} FontSize mismatch vs pinned XAML")
             self.assertEqual(fw, expected_fw, f"{sname} FontWeight mismatch vs pinned XAML")
             self.assertEqual(tr, expected_tr, f"{sname} OpticalMarginAlignment mismatch vs pinned XAML")
-            self.assertIn(expected_fs_px, wpf_heights, f"missing WPF measurement for {sname} size={expected_fs_px}")
-            gt_h, desired_h = wpf_heights[expected_fs_px]
+            self.assertIn(sname, wpf_by_style, f"missing WPF measurement for {sname}")
+            gt_h, two_line_adv = wpf_by_style[sname]
             lh_px = lh_fx / 65536.0
             self.assertLessEqual(abs(lh_px - gt_h), 0.005, f"{sname} line height {lh_px} != WPF GlyphTypeface {gt_h}")
-            self.assertLessEqual(abs(lh_px - desired_h), 0.01, f"{sname} line height {lh_px} != WPF TextBlock {desired_h}")
+            self.assertLessEqual(abs(lh_px - two_line_adv), 0.01, f"{sname} line height {lh_px} != WPF 2-line advance {two_line_adv}")
 
         # 6. CMake consumer linking ImpossibleSDK alone resolves <impossible/fonts.h> cleanly.
         with tempfile.TemporaryDirectory() as ctd:

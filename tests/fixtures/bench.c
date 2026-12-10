@@ -74,17 +74,34 @@ static void pin_bench_thread(void) {
     }
 }
 
-static uint64_t read_cycles(void) {
+static bool g_use_thread_cycles = false;
+
+static void select_cycle_counter(void) {
     if (!g_bench_pinned) pin_bench_thread();
     if (g_query_thread_cycles) {
         ULONG64 c = 0;
         if (g_query_thread_cycles((HANDLE)(intptr_t)-2, &c)) {
-            return (uint64_t)c;
+            g_use_thread_cycles = true;
+            return;
         }
+    }
+    g_use_thread_cycles = false;
+}
+
+static bool read_cycles(uint64_t *out) {
+    if (!g_bench_pinned) select_cycle_counter();
+    if (g_use_thread_cycles) {
+        ULONG64 c = 0;
+        if (!g_query_thread_cycles((HANDLE)(intptr_t)-2, &c)) {
+            return false;
+        }
+        *out = (uint64_t)c;
+        return true;
     }
     uint32_t lo = 0, hi = 0;
     __asm__ __volatile__("lfence\n\trdtsc" : "=a"(lo), "=d"(hi) : : "memory");
-    return ((uint64_t)hi << 32) | (uint64_t)lo;
+    *out = ((uint64_t)hi << 32) | (uint64_t)lo;
+    return true;
 }
 
 typedef struct heap_ctx {
@@ -129,6 +146,10 @@ static void fill_pattern(uint32_t *buf, int n) {
         uint32_t v = (uint32_t)(i * 2654435761u);
         buf[i] = 0xAA000000u | (v & 0x00FFFFFFu);
     }
+}
+
+static void verbatim_fill_span_opaque(uint32_t *dst, int count, uint32_t rgb24) {
+    for (int i = 0; i < count; i++) dst[i] = rgb24;
 }
 
 /* Verify plain == fast_scalar == sse2 on known-answer edge cases + 120 random scenes + dispatch counters. */
@@ -202,6 +223,24 @@ static int verify_parity(void) {
     if (st_os.opaque_spans == 0 || st_os.simd_spans != 0 || st_ov.opaque_spans == 0 || st_ov.simd_spans == 0) {
         write_str(STD_ERROR_HANDLE, "FAIL: opaque span dispatch counter did not fire for scalar/SIMD\n");
         return 1;
+    }
+
+    /* Host callback storing rgb24 verbatim (without masking) must receive 0x00123456 for 0xFF123456 fill. */
+    {
+        static uint32_t verbatim_buf[32];
+        for (int i = 0; i < 32; i++) verbatim_buf[i] = 0xDEADBEEFu;
+        im_surface svb = { verbatim_buf, 32, 1, 32, pal, IM_ONE, NULL, NULL };
+        im_draw_simd_ops verbatim_ops = { verbatim_fill_span_opaque, NULL };
+        im_draw_set_simd_ops(&verbatim_ops);
+        im_fill_argb(&svb, tail_r, zr, 0xFF123456u);
+        im_draw_set_simd_ops(NULL);
+        for (int i = 0; i < 32; i++) {
+            uint32_t want = (i < 19) ? 0x00123456u : 0xDEADBEEFu;
+            if (verbatim_buf[i] != want) {
+                write_str(STD_ERROR_HANDLE, "FAIL: opaque SIMD callback received unmasked alpha in rgb24\n");
+                return 1;
+            }
+        }
     }
 
     /* Constant-partial fractional top-edge row dispatch verification (y = 0.25 -> 12/16 active subscanlines). */
@@ -486,6 +525,18 @@ static int verify_scroll(im_allocator alloc) {
         }
     }
 
+    /* Zero-distance scroll (0, 0) must return true with an empty out_present_rect and zero dirty rects. */
+    {
+        im_dirty_list dl;
+        im_dirty_init(&dl, W, H);
+        im_irect present = { 1, 2, 3, 4 };
+        if (!im_dirty_scroll_pixels(buf_scroll, W, H, STRIDE, area, 0, 0, &dl, &present) ||
+            dl.count != 0u || present.left != 0 || present.top != 0 || present.right != 0 || present.bottom != 0) {
+            write_str(STD_ERROR_HANDLE, "FAIL: zero-distance scroll did not leave out_present_rect empty\n");
+            return 1;
+        }
+    }
+
     /* Double scroll before paint: pending strip intersects second scroll's copy source -> fallback to area
        while preserving unrelated damage outside area, and repainted fallback equals full render! */
     for (int i = 0; i < STRIDE * H; i++) buf_scroll[i] = buf_full[i] = 0x00050505u;
@@ -547,7 +598,11 @@ static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
 
     /* 3 warm-up passes (stabilize turbo clock & caches) + 21 measured trials. */
     for (int trial = -3; trial < 21; trial++) {
-        uint64_t t0 = read_cycles();
+        uint64_t t0 = 0, t1 = 0;
+        if (!read_cycles(&t0)) {
+            write_str(STD_ERROR_HANDLE, "FAIL: cycle counter failed at trial start\n");
+            ExitProcess(1);
+        }
         for (int ex = 0; ex < extra; ex++) {
             if (str_eq(name, "fill")) {
                 for (int i = 0; i < 320; i++) {
@@ -593,7 +648,11 @@ static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
                 }
             }
         }
-        uint64_t dt = read_cycles() - t0;
+        if (!read_cycles(&t1) || t1 < t0) {
+            write_str(STD_ERROR_HANDLE, "FAIL: cycle counter failed at trial end\n");
+            ExitProcess(1);
+        }
+        uint64_t dt = t1 - t0;
         if (trial >= 0) {
             uint64_t cpp_x1000 = pixels ? ((dt * 1000u) / pixels) : 0u;
             write_str(STD_OUTPUT_HANDLE, "SCENE ");
@@ -703,15 +762,16 @@ int im_main(void) {
 
     /* Pin to one non-CPU0 core FIRST, then warm up that exact core's turbo clock and caches
        before measuring the first scene so trial 0..4 never migrates or ramps mid-measurement. */
-    pin_bench_thread();
+    select_cycle_counter();
     {
         im_palette wp = { .theme = IM_DARK };
         im_surface ws = { g_pix, BENCH_W, BENCH_H, BENCH_W, wp, IM_ONE, NULL, NULL };
         im_radii zr = {0, 0, 0, 0};
-        uint64_t warm_t0 = read_cycles();
+        uint64_t warm_t0 = 0, warm_now = 0;
+        if (!read_cycles(&warm_t0)) return 1;
         for (int wi = 0; wi < 4000; wi++) {
             im_fill_argb(&ws, (im_rect){0, 0, FX(BENCH_W), FX(BENCH_H)}, zr, (wi & 1) ? 0xFF102030u : 0x80203040u);
-            if (wi >= 600 && (read_cycles() - warm_t0) >= 600000000ULL) break;
+            if (wi >= 600 && read_cycles(&warm_now) && (warm_now - warm_t0) >= 600000000ULL) break;
         }
     }
 

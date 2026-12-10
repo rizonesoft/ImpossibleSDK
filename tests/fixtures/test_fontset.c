@@ -502,6 +502,48 @@ static int cmd_check_prefixes(const wchar_t *fonts_dir, im_allocator alloc) {
             }
             im_fontset_destroy(&fs_cmap);
         }
+
+        /* Also verify a Format-4 segment with nonzero idRangeOffset pointing into idRangeOffset itself
+           (before glyphIdArray) is refused at registration into designated fallback slot 1. */
+        for (size_t k = 0; k < sz; k++) bad[k] = bufs[0][k];
+        {
+            uint16_t nsub = (uint16_t)(((uint16_t)bad[cmap_off + 2] << 8) | bad[cmap_off + 3]);
+            int patched = 0;
+            for (uint16_t si = 0u; si < nsub; si++) {
+                size_t srec = (size_t)cmap_off + 4u + (size_t)si * 8u;
+                uint32_t rel = ((uint32_t)bad[srec + 4] << 24) | ((uint32_t)bad[srec + 5] << 16) |
+                               ((uint32_t)bad[srec + 6] << 8) | bad[srec + 7];
+                size_t sub = (size_t)cmap_off + (size_t)rel;
+                uint16_t fmt = (uint16_t)(((uint16_t)bad[sub] << 8) | bad[sub + 1]);
+                if (fmt == 4u) {
+                    uint16_t seg_x2 = (uint16_t)(((uint16_t)bad[sub + 6] << 8) | bad[sub + 7]);
+                    size_t id_range_offs = sub + 14u + (size_t)seg_x2 * 3u + 2u;
+                    /* Segment 0: set idRangeOffset = 2 (points to segment 1's idRangeOffset, before glyphIdArray). */
+                    bad[id_range_offs + 0] = 0u;
+                    bad[id_range_offs + 1] = 2u;
+                    patched++;
+                }
+            }
+            im_fontset fs_cmap;
+            im_fontset_init(&fs_cmap, alloc);
+            im_fontset_add_memory(&fs_cmap, bufs[8], sizes[8], 8u);
+            im_fontset_add_memory(&fs_cmap, bufs[5], sizes[5], 5u);
+            im_fontset_set_fallback(&fs_cmap, 1u);
+            im_font opened;
+            int32_t slot = -1;
+            if (patched == 0 ||
+                im_fontset_add_memory(&fs_cmap, bad, sz, 78u) != 0u ||
+                !im_fontset_open_match(&fs_cmap, "Selawik", 400u, 5u, IM_FONT_SLOPE_NORMAL, &opened, &slot) ||
+                slot != 1 || opened.metrics.num_glyphs != expected_fb.metrics.num_glyphs) {
+                write_str(STD_ERROR_HANDLE, "FAIL: damaged cmap Format-4 idRangeOffset into offset array was not refused\n");
+                im_fontset_destroy(&fs_cmap);
+                im_free(bad);
+                for (uint32_t j = 0; j < 10u; j++) if (bufs[j]) im_free(bufs[j]);
+                im_fontset_destroy(&fs);
+                return 1;
+            }
+            im_fontset_destroy(&fs_cmap);
+        }
         im_free(bad);
     }
 

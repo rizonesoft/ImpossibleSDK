@@ -58,7 +58,8 @@ bool im_dirty_push_clip(im_layer_ctx *ctx, im_irect rect);
 
 /* Move unchanged pixels inside area by (dx, dy) in-place when no pending dirty rect intersects the copy source.
    Appends only newly exposed strip(s) to dirty and writes the clipped presentation region to out_present_rect.
-   Returns true when pixels were shifted, or false when falling back to repainting the full clipped area. */
+   For a zero-distance no-op (dx == 0 && dy == 0), leaves out_present_rect empty and returns true.
+   Returns true when pixels were shifted (or no-op), or false when falling back to repainting the full clipped area. */
 bool im_dirty_scroll_pixels(uint32_t *pixels, int32_t width, int32_t height, int32_t stride,
                             im_irect area, int32_t dx, int32_t dy,
                             im_dirty_list *dirty, im_irect *out_present_rect);

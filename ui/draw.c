@@ -240,7 +240,7 @@ static void dispatch_const_span(uint32_t *line, int x0, int x1, uint32_t color, 
         if (rec) __atomic_fetch_add(&g_draw_stats.opaque_spans, 1u, __ATOMIC_RELAXED);
         if (g_simd_ops && g_simd_ops->fill_span_opaque) {
             if (rec) __atomic_fetch_add(&g_draw_stats.simd_spans, 1u, __ATOMIC_RELAXED);
-            g_simd_ops->fill_span_opaque(line + x0, count, color);
+            g_simd_ops->fill_span_opaque(line + x0, count, color & 0x00FFFFFFu);
         } else {
             scalar_fill_span_opaque(line + x0, count, color);
         }
