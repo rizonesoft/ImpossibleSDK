@@ -10,7 +10,7 @@ title: "TODO-02 -- Text Engine"
 
 > **Goal:** Text of every script that Windows shows is shaped, broken, drawn, measured and selected in portable fixed point, and icons come from our own set.
 
-> **Current state:** Measured 2026-11-23 at `e06ab3a`. No text code exists in `ui/`. `TODO-01-first-controls.md` §5 reads outlines and draws single lines of left-to-right text.
+> **Current state:** Updated 2026-12-10 at `d25127f`. `TODO-01-first-controls.md` §5 reads outlines and draws single lines of left-to-right text; §1 (bundled fonts, `ui/fontset.c`, `src/fonts.c`, type ramp) and §3 (`ui/breaks.c`, WinUI-aligned breaking and streaming) are built and verified.
 
 ## Inputs
 
@@ -49,6 +49,8 @@ title: "TODO-02 -- Text Engine"
 
 ## 1. Bundled fonts and font lookup
 
+> **Started:** 2026-12-10T05:54Z
+
 Selawik and Cascadia Code ship with the SDK under their open licences; Segoe is used only where Windows has it.
 
 **Phase:** 1
@@ -60,12 +62,12 @@ Selawik and Cascadia Code ship with the SDK under their open licences; Segoe is 
 1. Write `fonts/` with its first item. Done when: the first item below passes.
 2. Cover it in `tests/test_ui.py`. Done when: the checks fail on a planted fault.
 
-- [ ] Add pinned Selawik and Cascadia Code files with their licences to `fonts/`. Done when: `tools/bootstrap.py` verifies the hashes and the notices are in `licenses/`. Cheaper substitute: a download at run time.
-- [ ] Match family, weight, stretch and slope in `ui/fontset.c`. Done when: 200 requests choose the face DirectWrite chooses from the same files. Cheaper substitute: the first face.
-- [ ] Ask the host for an installed family in `src/fonts.c`. Done when: Segoe UI Variable is found on Windows 11 and its absence falls back to Selawik. Cheaper substitute: a fixed path.
-- [ ] Refuse a damaged font and use the next one, in `ui/fontset.c`. Done when: every prefix of each bundled font ends in the fallback. Cheaper substitute: a crash.
-- [ ] Carry the type ramp (caption, body, body strong, body large, subtitle, title, title large, display) in `ui/theme_data.c`. Done when: sizes and line heights equal the WinUI styles. Cheaper substitute: typed-in sizes.
-- [ ] Commit: `ui: bundled fonts and lookup`
+- [x] Add pinned Selawik and Cascadia Code files with their licences to `fonts/`. Done when: `tools/bootstrap.py` verifies the hashes and the notices are in `licenses/`. Cheaper substitute: a download at run time.
+- [x] Match family, weight, stretch and slope in `ui/fontset.c`. Done when: 200 requests choose the face DirectWrite chooses from the same files. Cheaper substitute: the first face.
+- [x] Ask the host for an installed family in `src/fonts.c`. Done when: Segoe UI Variable is found on Windows 11 and its absence falls back to Selawik. Cheaper substitute: a fixed path.
+- [x] Refuse a damaged font and use the next one, in `ui/fontset.c`. Done when: every prefix of each bundled font ends in the fallback. Cheaper substitute: a crash.
+- [x] Carry the type ramp (caption, body, body strong, body large, subtitle, title, title large, display) in `ui/theme_data.c`. Done when: sizes and line heights equal the WinUI styles. Cheaper substitute: typed-in sizes.
+- [x] Commit: `ui: bundled fonts and lookup`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
 

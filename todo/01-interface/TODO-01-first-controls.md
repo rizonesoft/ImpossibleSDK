@@ -50,7 +50,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 15 | §15 | Theme transitions | §4, §11 | [x] |
 | 16 | §16 | Remaining panels | §3 | [x] |
 | 17 | §17 | Reference program for any control | -- | [x] |
-| 18 | §18 | Drawing speed budgets | §9, §10, §12 | [ ] |
+| 18 | §18 | Drawing speed budgets | §9, §10, §12 | [x] |
 | 19 | §19 | Corner smoothing doc polish | §1 | [x] |
 | 20 | §20 | Native 150% DPI fractional layout | §17 | [ ] |
 | 21 | §21 | Transition and bench P3 polish | §15, §18 | [ ] |
@@ -596,6 +596,9 @@ The engine has no floating point and no SIMD, so its speed is measured from the 
 - [x] Commit: `ui: drawing speed budgets`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-10 | §18 | d25127f15842b9bd4ec6503f43b08dd7dfff45b7
+> **Review:** `docs/reviews/d01-t01-s18.json`
 
 ## 19. Corner smoothing doc polish
 

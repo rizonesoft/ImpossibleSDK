@@ -28,7 +28,7 @@ Sections: 26 | Checklist items: 145
 | [ ]    | D01 T01 §14 | Theme, accent and contrast changes while running | windows-host, display-session | 6     |
 | [x]    | D01 T01 §15 | Theme transitions                                | windows-host, display-session | 5     |
 | [x]    | D01 T01 §16 | Remaining panels                                 | windows-host                  | 6     |
-| [ ]    | D01 T01 §18 | Drawing speed budgets                            | windows-host                  | 6     |
+| [x]    | D01 T01 §18 | Drawing speed budgets                            | windows-host                  | 6     |
 | [x]    | D01 T01 §19 | Corner smoothing doc polish                      | none                          | 2     |
 | [ ]    | D01 T02 §1  | Bundled fonts and font lookup                    | windows-host                  | 6     |
 | [ ]    | D01 T02 §2  | Glyph cache                                      | none                          | 5     |
@@ -310,6 +310,6 @@ Sections: 3 | Checklist items: 8
 | [ ]    | D01 T01 §21 | Transition and bench P3 polish    | none                                    | 2     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 51/248 verified sections, 34 ready to run now.
+Progress: 52/248 verified sections, 34 ready to run now.
 
-Checklist: 286/1871 items completed (includes Commit items).
+Checklist: 292/1871 items completed (includes Commit items).
