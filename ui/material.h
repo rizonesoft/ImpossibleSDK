@@ -34,10 +34,24 @@ typedef struct im_material_region {
 } im_material_region;
 
 /* True for the kinds the system draws behind the whole window (Mica, Mica Alt, Acrylic backdrop). */
-bool im_material_is_window_backdrop(im_material_kind kind);
+static inline bool im_material_is_window_backdrop(im_material_kind kind) {
+    return kind == IM_MATERIAL_MICA || kind == IM_MATERIAL_MICA_ALT || kind == IM_MATERIAL_ACRYLIC_BACKDROP;
+}
 
 /* True when a recorded window-backdrop region covers the entire client surface cleanly (no clip, rotation, radii, or fractional inset). */
-bool im_material_region_covers_client(const im_material_region *reg, int32_t client_width, int32_t client_height);
+static inline bool im_material_region_covers_client(const im_material_region *reg, int32_t client_width, int32_t client_height) {
+    if (!reg || client_width <= 0 || client_height <= 0) return false;
+    if (!im_material_is_window_backdrop(reg->kind)) return false;
+    if (reg->opacity != 255u || reg->has_nonrect_clip) return false;
+    if (reg->radii.top_left > 0 || reg->radii.top_right > 0 ||
+        reg->radii.bottom_right > 0 || reg->radii.bottom_left > 0) return false;
+    if (reg->clip_left > 0 || reg->clip_top > 0 ||
+        reg->clip_right < client_width || reg->clip_bottom < client_height) return false;
+    if ((int64_t)reg->device_bounds.left > 0 || (int64_t)reg->device_bounds.top > 0 ||
+        (int64_t)reg->device_bounds.right < (int64_t)client_width * (int64_t)IM_ONE ||
+        (int64_t)reg->device_bounds.bottom < (int64_t)client_height * (int64_t)IM_ONE) return false;
+    return true;
+}
 
 /* Frame list of material regions handed to the host compositor (or recording test host). */
 typedef struct im_material_list {
