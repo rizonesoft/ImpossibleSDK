@@ -40,16 +40,20 @@ static bool sync_window_palette(im_window *window, HWND handle, bool notify_if_c
         fresh_trans == window->state->last_transparency) {
         return false;
     }
+    bool trans_changed = !window->state->has_palette || (fresh_trans != window->state->last_transparency);
     window->state->last_palette = fresh;
     window->state->last_transparency = fresh_trans;
     window->state->has_palette = true;
     if (notify_if_changed && handle) {
         bool prev_damaged = window->event_damaged;
         window->event_damaged = false;
-        bool handled = send(window, handle, (im_event){.kind = IM_THEME_CHANGED});
+        im_event tev = {.kind = IM_THEME_CHANGED};
+        bool handled = window->event && window->event(window, &tev);
         bool damaged_by_handler = window->event_damaged;
         window->event_damaged = prev_damaged;
-        if (!damaged_by_handler && (!window->event || handled)) {
+        /* Preserve precise handler damage when recorded; otherwise full-repaint whenever
+           the app ignored IM_THEME_CHANGED (or has no handler) or transparency toggled. */
+        if (!damaged_by_handler && (!handled || trans_changed)) {
             window->pending_count = 0;
             window->pending_overflow = true;
             InvalidateRect(handle, NULL, FALSE);

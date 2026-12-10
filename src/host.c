@@ -141,14 +141,21 @@ static bool parse_rgb_triplet(const wchar_t *s, uint32_t *out_argb) {
 }
 
 static bool read_transparency_reg(reg_get_value_fn get_value, bool *out_enabled) {
-    if (!out_enabled) return false;
-    *out_enabled = true; /* Windows' default when the value is absent */
-    if (!get_value) return false;
+    if (!out_enabled || !get_value) return false;
     DWORD value = 1u, size = sizeof(value);
     LONG rc = get_value(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
                         L"EnableTransparency", 0x00000010u /* RRF_RT_REG_DWORD */, NULL, &value, &size);
-    if (rc == 0) *out_enabled = (value != 0u);
-    return true;
+    if (rc == 0) {
+        *out_enabled = (value != 0u);
+        return true;
+    }
+    /* Windows defaults EnableTransparency to enabled ONLY when the value/key is absent (2/3);
+       propagate all other registry read errors so a running window retains its last good setting. */
+    if (rc == 2 /* ERROR_FILE_NOT_FOUND */ || rc == 3 /* ERROR_PATH_NOT_FOUND */) {
+        *out_enabled = true;
+        return true;
+    }
+    return false;
 }
 
 static im_host_result win_transparency_enabled(void *ctx, bool *out_enabled) {
@@ -161,13 +168,6 @@ static im_host_result win_transparency_enabled(void *ctx, bool *out_enabled) {
     reg_get_value_fn get_value = resolve_reg_get_value();
     if (!read_transparency_reg(get_value, out_enabled)) return IM_HOST_UNSUPPORTED;
     return IM_HOST_OK;
-}
-
-static uint32_t colorref_to_argb(DWORD cr) {
-    uint32_t r = cr & 0xFFu;
-    uint32_t g = (cr >> 8) & 0xFFu;
-    uint32_t b = (cr >> 16) & 0xFFu;
-    return 0xFF000000u | (r << 16) | (g << 8) | b;
 }
 
 static bool read_reg_color_slot(reg_get_value_fn get_value, const wchar_t *name, uint32_t *out_argb) {
@@ -212,13 +212,8 @@ static bool read_accent_slots(reg_get_value_fn get_value, im_palette *pal, bool 
         pal->slot[IM_SLOT_ACCENT_COLOR_DARK_3] = 0xFF000000u | ((uint32_t)bytes[24] << 16) | ((uint32_t)bytes[25] << 8) | bytes[26];
         return true;
     }
-    DWORD dwm_abgr = 0u, dsize = sizeof(dwm_abgr);
-    if (get_value(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM",
-                  L"AccentColor", 0x00000010u /* RRF_RT_REG_DWORD */, NULL, &dwm_abgr, &dsize) == 0) {
-        fill_accent_uniform_fallback(pal, colorref_to_argb(dwm_abgr));
-        if (out_fallback) *out_fallback = true;
-        return true;
-    }
+    /* Refuse partial DWM-only fallback rather than collapsing the 6 accent shades or overwriting a
+       previously complete 7-slot OS AccentPalette snapshot; caller retains last complete snapshot and retries. */
     return false;
 }
 
