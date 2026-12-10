@@ -1960,7 +1960,7 @@ public partial class App : Application
             }
             if (string.Equals(spec.CaseGroup, "text_breaks_live_batch", StringComparison.Ordinal))
             {
-                entry["text_breaks_live_batch"] = await ProbeTextBreaksBatchAsync(innerFrame, spec);
+                entry["text_breaks_live_batch"] = await ProbeTextBreaksBatchAsync(window, innerFrame, spec);
             }
             results.Add(entry);
         }
@@ -2321,7 +2321,7 @@ public partial class App : Application
         return u16;
     }
 
-    private static async Task<Dictionary<string, object?>> ProbeTextBreaksBatchAsync(Grid innerFrame, CaseSpec spec)
+    private static async Task<Dictionary<string, object?>> ProbeTextBreaksBatchAsync(Window window, Grid innerFrame, CaseSpec spec)
     {
         var navResults = new List<List<int>>();
         var paraResults = new List<List<string>>();
@@ -2331,12 +2331,17 @@ public partial class App : Application
 
         if (!string.IsNullOrEmpty(navPath) && File.Exists(navPath))
         {
+            IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
             var tbx = new TextBox { Width = 320, Height = 80, AcceptsReturn = true };
             innerFrame.Children.Clear();
             innerFrame.Children.Add(tbx);
             tbx.UpdateLayout();
-            tbx.Focus(FocusState.Programmatic);
+            if (!tbx.Focus(FocusState.Programmatic))
+            {
+                throw new InvalidOperationException("ProbeTextBreaksBatchAsync: initial TextBox.Focus failed");
+            }
             await Task.Delay(50);
+            int scriptIdx = 0;
             foreach (var raw in File.ReadAllLines(navPath))
             {
                 if (string.IsNullOrWhiteSpace(raw)) continue;
@@ -2348,19 +2353,33 @@ public partial class App : Application
                 int startU16 = Utf8ByteToUtf16(text, startByte);
                 tbx.SelectionStart = startU16;
                 tbx.SelectionLength = 0;
-                tbx.Focus(FocusState.Programmatic);
+                if (!tbx.Focus(FocusState.Programmatic) || tbx.FocusState == FocusState.Unfocused)
+                {
+                    throw new InvalidOperationException($"ProbeTextBreaksBatchAsync: TextBox.Focus failed on script {scriptIdx}");
+                }
                 await Task.Delay(5);
                 var steps = new List<int>();
+                int keyIdx = 0;
                 foreach (var k in keys)
                 {
+                    if (tbx.FocusState == FocusState.Unfocused)
+                    {
+                        throw new InvalidOperationException($"ProbeTextBreaksBatchAsync: TextBox lost focus before script {scriptIdx} key {keyIdx} ({k})");
+                    }
                     ushort vk = (k == "R" || k == "CR") ? (ushort)0x27 : (ushort)0x25;
                     bool ctrl = (k == "CR" || k == "CL");
-                    Script.SendKeyChord(vk, ctrl);
+                    Script.SendKeyChord(hwnd, vk, ctrl, $"text_breaks[{scriptIdx}][{keyIdx}]:{k}");
                     await Task.Delay(8);
+                    if (tbx.FocusState == FocusState.Unfocused)
+                    {
+                        throw new InvalidOperationException($"ProbeTextBreaksBatchAsync: TextBox lost focus after script {scriptIdx} key {keyIdx} ({k})");
+                    }
                     int p = Math.Max(0, Math.Min(tbx.SelectionStart, text.Length));
                     steps.Add(System.Text.Encoding.UTF8.GetByteCount(text, 0, p));
+                    keyIdx++;
                 }
                 navResults.Add(steps);
+                scriptIdx++;
             }
         }
 

@@ -2175,7 +2175,7 @@ class LiveReference(unittest.TestCase):
                     )
 
     def test_live_breaks_200_scripts_and_500_paragraphs_match_winui(self):
-        """D01 T02 s3: 200 WinUI RichEditBox key scripts and 500 WinUI TextBlock paragraphs match ui/breaks.c + ui/text.c."""
+        """D01 T02 s3: 200 WinUI TextBox key scripts and 500 WinUI TextBlock paragraphs match ui/breaks.c + ui/text.c."""
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
 

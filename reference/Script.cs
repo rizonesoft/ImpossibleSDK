@@ -279,13 +279,16 @@ public static class Script
         }
     }
 
-    internal static void SendKeyChord(ushort vk, bool ctrl)
+    internal static void SendKeyChord(IntPtr hwnd, ushort vk, bool ctrl, string step)
     {
         const ushort VK_CONTROL = 0x11;
+        EnsureForeground(hwnd, step);
         if (ctrl) SendKey(VK_CONTROL, false);
         try
         {
+            EnsureForeground(hwnd, step);
             SendKey(vk, false);
+            EnsureForeground(hwnd, step);
             SendKey(vk, true);
         }
         finally
