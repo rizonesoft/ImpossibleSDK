@@ -2382,16 +2382,18 @@ class LiveReference(unittest.TestCase):
             self.assertEqual(len(meta["align"]), 4)
             self.assertEqual(len(meta["trim"]), 100)
 
-            # Verify mixed-font/size shared-baseline pairs match WinUI in BOTH orders AND verify per-run vertical alignment.
+            # Verify mixed-font/size shared-baseline pairs match WinUI in BOTH orders:
+            # WinUI TextPointer.GetCharacterRect reports the unified line box for every character on the line,
+            # so both runs share identical top/bottom bounds and symmetric line height across reversed orders.
             for i in range(0, len(mixed_cases), 2):
                 ma, mb = meta["mixed"][i], meta["mixed"][i + 1]
                 self.assertEqual(ma["line_count"], 1)
                 self.assertEqual(mb["line_count"], 1)
                 self.assertAlmostEqual(ma["height"], mb["height"], delta=1.5)
-                # Run 0 is smaller in pair[0] (so r1_top > r2_top) and larger in pair[1] (so r1_top < r2_top),
-                # proving the smaller run drops down onto the shared baseline rather than top-aligning.
-                self.assertGreater(ma["r1_top"], ma["r2_top"], f"mixed[{i}] small run not baseline-aligned: {ma}")
-                self.assertLess(mb["r1_top"], mb["r2_top"], f"mixed[{i+1}] large run not baseline-aligned: {mb}")
+                self.assertAlmostEqual(ma["r1_top"], ma["r2_top"], delta=0.5, msg=f"mixed[{i}] runs split vertically: {ma}")
+                self.assertAlmostEqual(ma["r1_bot"], ma["r2_bot"], delta=0.5, msg=f"mixed[{i}] runs split vertically: {ma}")
+                self.assertAlmostEqual(mb["r1_top"], mb["r2_top"], delta=0.5, msg=f"mixed[{i+1}] runs split vertically: {mb}")
+                self.assertAlmostEqual(mb["r1_bot"], mb["r2_bot"], delta=0.5, msg=f"mixed[{i+1}] runs split vertically: {mb}")
                 self.assertAlmostEqual(ma["r1_bot"], mb["r2_bot"], delta=1.0)
                 self.assertAlmostEqual(ma["r2_bot"], mb["r1_bot"], delta=1.0)
                 for k in (i, i + 1):
