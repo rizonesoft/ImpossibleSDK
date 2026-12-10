@@ -61,16 +61,19 @@ def run_bench(exe: Path, extra_args: list[str], scenes: tuple[str, ...] = EXPECT
 
 def _scene_stats(raw: list[float]) -> tuple[float, float]:
     # Full 21-trial median for budget enforcement (so a few fast trials can never mask
-    # sustained over-budget runs), plus max(half-to-half drift, relative SE of MAD) so
-    # both drifting and interleaved contention streams like [10,30]*10+[10] fail immediately.
+    # sustained over-budget runs), plus max(half-to-half drift, interquartile range IQR/med)
+    # so both drifting runs and sustained within-run swings like [10,14]*10+[10] (40% IQR)
+    # fail the 5% gate while isolated 1-2 trial OS spikes outside [Q1, Q3] do not.
     med = statistics.median(raw)
     half = len(raw) // 2
     h1 = statistics.median(raw[:half])
     h2 = statistics.median(raw[-half:])
     drift_pct = (abs(h1 - h2) / med) * 100.0 if med > 0 else 100.0
-    mean_dev = sum(abs(x - med) for x in raw) / len(raw)
-    se_pct = ((mean_dev / math.sqrt(len(raw))) / med) * 100.0 if med > 0 else 100.0
-    return med, max(drift_pct, se_pct)
+    ordered = sorted(raw)
+    q1 = ordered[len(ordered) // 4]
+    q3 = ordered[(3 * len(ordered)) // 4]
+    iqr_pct = ((q3 - q1) / med) * 100.0 if med > 0 else 100.0
+    return med, max(drift_pct, iqr_pct)
 
 
 def main() -> int:
