@@ -443,6 +443,7 @@ static bool test_selection_and_draw(im_allocator alloc, const im_font *selawk) {
         }
         if (fwd[i].width <= 0) return fail("empty middle line selection stub zero width");
     }
+    if (fwd[1].width != IM_ONE) return fail("empty middle line stub not 1 DIP");
     im_paragraph_destroy(&p);
 
     /* Tall document (>48,000 px > 32,767 px) scrolled into 128x64 viewport at nonzero origin: verify actual pixels! */

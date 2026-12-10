@@ -25,21 +25,6 @@ static uint32_t find_block_for_offset(const im_paragraph *para, uint32_t byte_of
 }
 
 /* Return a positive newline-stub width (48.16) for selected empty or hard-break-terminated lines. */
-static int64_t line_newline_stub_width(const im_paragraph *para, const im_para_line *ln) {
-    if (para && para->run_count > 0u && para->runs[0].font && para->runs[0].font_size > 0) {
-        uint16_t sp_gid = im_font_glyph_index(para->runs[0].font, (uint32_t)' ');
-        if (sp_gid != 0u) {
-            im_glyph_metrics gm;
-            if (im_font_glyph_metrics(para->runs[0].font, sp_gid, &gm)) {
-                im_fixed adv = im_font_scale_units(para->runs[0].font, (int32_t)gm.advance_width, para->runs[0].font_size);
-                if (adv > 0) return (int64_t)adv;
-            }
-        }
-    }
-    int64_t fallback = (ln && ln->height > 0) ? ((int64_t)ln->height / 3) : (int64_t)(4 * IM_ONE);
-    return (fallback > (int64_t)IM_ONE) ? fallback : (int64_t)IM_ONE;
-}
-
 /* Return the visual end byte, non-ellipsis end X, painted right edge (including ellipsis), and non-ellipsis count. */
 static void line_visible_end(const im_paragraph *para, const im_para_line *ln,
                              uint32_t *out_byte_end, int64_t *out_x_end,
@@ -257,8 +242,10 @@ static bool line_selection_rect(const im_paragraph *para, uint32_t li, uint32_t 
     uint32_t s1 = (b < ln->byte_end) ? b : ln->byte_end;
     int64_t x0 = x_for_offset_on_line(para, li, s0);
     int64_t x1 = x_for_offset_on_line(para, li, s1);
+    /* Match WinUI 3 RichTextBlock: non-empty lines highlight only their text/spaces;
+       empty selected lines paint a 1 DIP highlight stub. */
     if (hard_break_selected && x1 == x0) {
-        x1 += line_newline_stub_width(para, ln);
+        x1 += (int64_t)IM_ONE;
     }
     if (x1 <= x0) return false;
 

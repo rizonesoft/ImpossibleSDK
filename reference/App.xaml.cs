@@ -2856,7 +2856,7 @@ public partial class App : Application
                                 {
                                     ["x"] = Math.Round(rcNl.Left, 3),
                                     ["y"] = Math.Round(rcNl.Top, 3),
-                                    ["w"] = Math.Round(spaceW > 0.0 ? spaceW : rcNl.Height / 3.0, 3),
+                                    ["w"] = 1.0,
                                     ["h"] = Math.Round(rcNl.Height, 3),
                                 });
                             }
