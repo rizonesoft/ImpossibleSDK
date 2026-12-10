@@ -2443,13 +2443,23 @@ class LiveReference(unittest.TestCase):
                 sdk_trimmed = any(int(p.split()[0].split(",")[7]) == 1 for p in sdk_l_parts)
                 sdk_last_glyphs = sdk_l_parts[-1].split()[1:]
                 sdk_vis_chars = sum(1 for gt in sdk_last_glyphs if int(gt[1:].split(":")[4]) == 0)
+                sdk_total_vis_chars = sum(
+                    sum(1 for gt in p.split()[1:] if int(gt[1:].split(":")[4]) == 0) for p in sdk_l_parts
+                )
                 winui_trimmed = bool(meta["trim"][idx]["trimmed"])
                 winui_vis_chars = int(meta["trim"][idx]["vis_chars"])
+                winui_total_vis_chars = int(meta["trim"][idx]["total_vis_chars"])
                 self.assertEqual(sdk_trimmed, winui_trimmed, f"trim idx={idx} state mismatch")
+                self.assertEqual(len(sdk_l_parts), int(meta["trim"][idx]["line_count"]), f"trim idx={idx} line count mismatch")
                 self.assertEqual(
                     sdk_vis_chars,
                     winui_vis_chars,
                     f"trim idx={idx} visible prefix mismatch sdk={sdk_vis_chars} winui={winui_vis_chars}",
+                )
+                self.assertEqual(
+                    sdk_total_vis_chars,
+                    winui_total_vis_chars,
+                    f"trim idx={idx} total visible chars mismatch sdk={sdk_total_vis_chars} winui={winui_total_vis_chars}",
                 )
             # Same-width (115 px) CharEllipsis (idx 100) vs WordEllipsis (idx 101) MUST differ in both SDK and WinUI.
             c115_sdk = sum(1 for gt in sdk_res[len(mixed_cases) + 4 + 100].split(" | ")[-1].split()[1:] if int(gt[1:].split(":")[4]) == 0)
@@ -2497,11 +2507,14 @@ class LiveReference(unittest.TestCase):
         winui_lines.append(f"HIT 0 16 1 {hit_text.encode('utf-8').hex()}")
         sdk_lines.append(f"H 0 {16 * 65536} {65536} {hit_text.encode('utf-8').hex()}")
 
-        # 3) Multi-line selection rectangles (wrapped + multi-paragraph)
+        # 3) Multi-line selection rectangles (wrapped, reversed, multi-paragraph, empty middle line, trailing spaces, next-line-start end)
         sel_cases = [
             (120, "alpha beta gamma delta epsilon", 3, 22),
             (120, "alpha beta gamma delta epsilon", 22, 3),  # reversed endpoints
             (0, "first line\nsecond line\nthird line", 4, 26),
+            (0, "abc\n\ndef", 1, 7),  # empty middle line
+            (0, "alpha   \nbeta", 0, 8),  # trailing spaces
+            (0, "abc\n\ndef", 0, 4),  # ending exactly at next line start
         ]
         for w, stxt, a, b in sel_cases:
             hx = stxt.encode("utf-8").hex()
@@ -2573,22 +2586,31 @@ class LiveReference(unittest.TestCase):
                     self.assertAlmostEqual(int(y_s) / 65536.0, float(w_ys[bi]), delta=2.0, msg=f"caret[{idx}][{bi}] y")
                     self.assertAlmostEqual(int(h_s) / 65536.0, float(w_hs[bi]), delta=2.0, msg=f"caret[{idx}][{bi}] h")
 
-            # 2) Compare pixel-by-pixel hit test across the line (allowing 1-px midpoint boundary rounding).
-            sdk_hits = [int(tok.split(":")[1]) for tok in sdk_out[200].split()[1:]]
+            # 2) Compare pixel-by-pixel hit test across the full line, verifying SDK x coordinates and sweep coverage.
+            sdk_hit_toks = sdk_out[200].split()[1:]
+            sdk_hits = []
+            for px_idx, tok in enumerate(sdk_hit_toks):
+                sx_s, sb_s = tok.split(":")
+                self.assertEqual(int(sx_s), px_idx * 65536, f"hit x coordinate mismatch at {px_idx}")
+                sdk_hits.append(int(sb_s))
             win_hits = [int(v) for v in meta["hit"][0]["hits"]]
+            self.assertLessEqual(abs(len(sdk_hits) - len(win_hits)), 2, f"hit sweep length mismatch sdk={len(sdk_hits)} win={len(win_hits)}")
             n_px = min(len(sdk_hits), len(win_hits))
             self.assertGreater(n_px, 100)
             mismatches = 0
             for px in range(n_px):
                 if sdk_hits[px] != win_hits[px]:
-                    # Adjacent-pixel midpoint tie difference is acceptable if px-1 or px+1 matches WinUI.
                     adj = (px > 0 and sdk_hits[px - 1] == win_hits[px]) or (px + 1 < n_px and sdk_hits[px + 1] == win_hits[px])
                     if not adj:
                         mismatches += 1
             self.assertEqual(mismatches, 0, f"pixel hit test had {mismatches} non-boundary mismatches")
 
-            # 3) Compare multi-line selection rectangles.
-            for si in range(len(sel_cases)):
+            # 3) Compare multi-line selection rectangles and verify WinUI RichTextBlock.SelectedText matches the selected range.
+            for si, (_, stxt, sa, sb) in enumerate(sel_cases):
+                lo_i, hi_i = min(sa, sb), max(sa, sb)
+                exp_sel = stxt[lo_i:hi_i].replace("\n", "\r")
+                got_sel = str(meta["sel"][si]["selected_text"]).replace("\r\n", "\r").replace("\n", "\r")
+                self.assertEqual(got_sel, exp_sel, f"sel[{si}] WinUI SelectedText mismatch")
                 sdk_parts = sdk_out[201 + si].split()
                 sdk_cnt = int(sdk_parts[1])
                 w_rects = meta["sel"][si]["rects"]
@@ -2600,15 +2622,21 @@ class LiveReference(unittest.TestCase):
                     self.assertAlmostEqual(int(sw_s) / 65536.0, float(w_rects[ri]["w"]), delta=1.5, msg=f"sel[{si}][{ri}] w")
                     self.assertAlmostEqual(int(sh_s) / 65536.0, float(w_rects[ri]["h"]), delta=2.0, msg=f"sel[{si}][{ri}] h")
 
-            # 4) Compare recorded key scripts (both anchor and active endpoint after every step).
+            # 4) Compare recorded key scripts (anchor, active endpoint, and SDK visual line index after every step).
+            exp_lines = {
+                2: [0, 0, 0, 1, 2, 1, 1, 1, 0, 2],
+                3: [2, 0, 7, 0],
+            }
             for ki in range(len(key_cases)):
                 sdk_steps = sdk_out[201 + len(sel_cases) + ki].split()[1:]
                 win_steps = meta["key"][ki]["steps"]
                 self.assertEqual(len(sdk_steps), len(win_steps), f"key[{ki}] step count mismatch")
                 for sti in range(len(sdk_steps)):
-                    sa_s, sb_s, _ = sdk_steps[sti].split(":")
+                    sa_s, sb_s, li_s = sdk_steps[sti].split(":")
                     self.assertEqual(int(sa_s), int(win_steps[sti]["anchor"]), f"key[{ki}][{sti}] anchor")
                     self.assertEqual(int(sb_s), int(win_steps[sti]["active"]), f"key[{ki}][{sti}] active")
+                    if ki in exp_lines:
+                        self.assertEqual(int(li_s), exp_lines[ki][sti], f"key[{ki}][{sti}] visual line")
         finally:
             shutil.rmtree(build_tmp, ignore_errors=True)
 

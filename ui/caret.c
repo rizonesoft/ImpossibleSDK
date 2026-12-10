@@ -961,3 +961,57 @@ bool im_caret_blink_step(im_caret_blink *blink, uint32_t now_ms, bool *out_dirty
     }
     return true;
 }
+
+bool im_caret_blink_step_with_frame(im_caret_blink *blink, im_frame_scheduler *sched,
+                                    const im_dirty_list *dirty, bool animating,
+                                    uint32_t now_ms, bool *out_caret_dirty,
+                                    im_frame_request_fn request_fn, im_frame_cancel_fn cancel_fn,
+                                    IM_CONTEXT void *ctx) {
+    if (!blink || !sched) return false;
+    bool caret_dirty = false;
+    uint32_t caret_delay = 0u;
+    bool caret_wants_wake = false;
+
+    if (blink->focused && !blink->steady) {
+        if (im_caret_blink_next_delay_ms(blink, now_ms, &caret_delay)) {
+            if (caret_delay == 0u) {
+                blink->visible = !blink->visible;
+                blink->last_toggle_ms = now_ms;
+                caret_dirty = true;
+                im_frame_mark_dirty(sched);
+                caret_delay = blink->period_ms;
+            }
+            caret_wants_wake = true;
+        }
+    }
+    if (out_caret_dirty) *out_caret_dirty = caret_dirty;
+
+    bool frame_wants_wake = im_frame_needs_tick(sched, dirty, animating);
+    if (frame_wants_wake) {
+        /* Frame scheduler owns the immediate/animation wake; never cancel it when caret loses focus. */
+        blink->wake_armed = false;
+        return im_frame_step(sched, dirty, animating, now_ms, request_fn, NULL, ctx);
+    }
+
+    if (caret_wants_wake) {
+        if (blink->wake_armed && (uint32_t)(now_ms - blink->wake_deadline_ms) < 0x80000000u) {
+            blink->wake_armed = false;
+        }
+        if (request_fn && !blink->wake_armed) {
+            if (!request_fn(ctx, caret_delay)) {
+                blink->wake_armed = false;
+                return false;
+            }
+            blink->wake_armed = true;
+            blink->wake_deadline_ms = now_ms + caret_delay;
+        }
+        return true;
+    }
+
+    /* Both frame and caret are idle: safe to cancel the shared timer once. */
+    if (blink->wake_armed) {
+        blink->wake_armed = false;
+        if (cancel_fn) cancel_fn(ctx);
+    }
+    return im_frame_step(sched, dirty, animating, now_ms, request_fn, cancel_fn, ctx);
+}

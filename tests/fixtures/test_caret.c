@@ -591,6 +591,37 @@ static bool test_blink_state_machine(im_allocator alloc, const im_font *selawk) 
     if (rc.cancel_count != 1) return fail("focus loss did not cancel armed wake");
     im_caret_blink_step(&bl, 1900u, &dirty, rec_request, rec_cancel, &rc);
     if (rc.cancel_count != 1) return fail("unfocused step clobbered external cancel");
+
+    /* Cooperative shared-timer coordination: arm blink, mark frame dirty (external repaint), lose focus -> MUST NOT cancel! */
+    im_frame_scheduler sched;
+    im_frame_init(&sched, 16u);
+    im_dirty_list dlist;
+    im_dirty_init(&dlist, 128, 64);
+    rc.req_count = 0; rc.cancel_count = 0;
+    im_caret_blink_init(&bl, &host, 2000u);
+    im_caret_blink_set_focus(&bl, &host, true, 2000u);
+    if (!im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2000u, &dirty, rec_request, rec_cancel, &rc)) {
+        return fail("shared arm blink");
+    }
+    if (rc.req_count != 1 || rc.last_delay != 250u) return fail("shared initial blink delay");
+    /* External component marks frame dirty, then caret loses focus: repaint must survive with 0 cancels! */
+    im_frame_mark_dirty(&sched);
+    im_caret_blink_set_focus(&bl, &host, false, 2050u);
+    if (!im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2050u, &dirty, rec_request, rec_cancel, &rc)) {
+        return fail("shared step after focus loss");
+    }
+    if (rc.cancel_count != 0 || rc.last_delay != 0u) return fail("focus loss cancelled pending repaint");
+    /* After paint completes, both frame and caret are idle (no spurious cancel of already-fired paint). */
+    uint64_t gen = im_frame_begin_paint(&sched);
+    im_frame_on_painted(&sched, gen, 2060u);
+    im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2060u, &dirty, rec_request, rec_cancel, &rc);
+    if (rc.cancel_count != 0) return fail("spurious cancel after completed paint");
+    /* Case B: blink armed with NO pending frame dirty -> focus loss cancels the idle shared timer once. */
+    im_caret_blink_set_focus(&bl, &host, true, 2100u);
+    im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2100u, &dirty, rec_request, rec_cancel, &rc);
+    im_caret_blink_set_focus(&bl, &host, false, 2120u);
+    im_caret_blink_step_with_frame(&bl, &sched, &dlist, false, 2120u, &dirty, rec_request, rec_cancel, &rc);
+    if (rc.cancel_count != 1) return fail("idle shared step did not cancel");
     return true;
 }
 
@@ -637,10 +668,11 @@ static int run_probe(const wchar_t *spec_path, const im_font *f0, const im_font 
                 while (p < ll && line[p] != ' ') ++p;
                 if (p < ll) line[p++] = '\0';
             }
-            bool valid_kind = (str_eq(toks[0], "C") && nt >= 4) ||
+            bool valid_kind = (nt > 0) && (
+                              (str_eq(toks[0], "C") && nt >= 4) ||
                               (str_eq(toks[0], "H") && nt >= 5) ||
                               (str_eq(toks[0], "S") && nt >= 6) ||
-                              (str_eq(toks[0], "K") && nt >= 6);
+                              (str_eq(toks[0], "K") && nt >= 6));
             if (valid_kind) {
                 im_fixed mw = (im_fixed)parse_i64(toks[1]);
                 im_fixed fsz = (im_fixed)parse_i64(toks[2]);

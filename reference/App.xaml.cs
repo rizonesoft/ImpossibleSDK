@@ -2510,7 +2510,7 @@ public partial class App : Application
                         for (int ci = lines[0].Utf16Start; ci < end0; ci++)
                         {
                             var cp = arun.ContentStart.GetPositionAtOffset(ci, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
-                            if (cp != null) charXs.Add(Math.Round(cp.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward).Left, 4));
+                            if (cp != null) charXs.Add(cp.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward).Left);
                         }
                     }
                     align.Add(new Dictionary<string, object?>
@@ -2562,11 +2562,17 @@ public partial class App : Application
                             }
                         }
                     }
+                    int totalVisChars = visChars;
+                    for (int li = 0; li + 1 < lines.Count; li++)
+                    {
+                        totalVisChars += lines[li].Utf16End - lines[li].Utf16Start;
+                    }
                     trim.Add(new Dictionary<string, object?>
                     {
                         ["trimmed"] = tb.IsTextTrimmed,
                         ["line_count"] = lines.Count,
                         ["vis_chars"] = visChars,
+                        ["total_vis_chars"] = totalVisChars,
                     });
                 }
             }
@@ -2751,6 +2757,7 @@ public partial class App : Application
                 var pA = run.ContentStart.GetPositionAtOffset(lo, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
                 var pB = run.ContentStart.GetPositionAtOffset(hi, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
                 if (pA != null && pB != null) rtb.Select(pA, pB);
+                string selText = rtb.SelectedText ?? "";
                 var rects = new List<Dictionary<string, double>>();
                 double curTop = double.NaN, curLeft = 0, curRight = 0, curHeight = 0;
                 double spaceW = 0.0;
@@ -2770,7 +2777,33 @@ public partial class App : Application
                     if (text[i] == '\r') continue;
                     if (text[i] == '\n')
                     {
-                        if (!double.IsNaN(curTop) && spaceW > 0.0) curRight += spaceW;
+                        if (!double.IsNaN(curTop))
+                        {
+                            if (spaceW > 0.0) curRight += spaceW;
+                            rects.Add(new Dictionary<string, double>
+                            {
+                                ["x"] = Math.Round(curLeft, 3),
+                                ["y"] = Math.Round(curTop, 3),
+                                ["w"] = Math.Round(curRight - curLeft, 3),
+                                ["h"] = Math.Round(curHeight, 3),
+                            });
+                            curTop = double.NaN;
+                        }
+                        else
+                        {
+                            var cpNl = run.ContentStart.GetPositionAtOffset(i, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                            if (cpNl != null)
+                            {
+                                var rcNl = cpNl.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                                rects.Add(new Dictionary<string, double>
+                                {
+                                    ["x"] = Math.Round(rcNl.Left, 3),
+                                    ["y"] = Math.Round(rcNl.Top, 3),
+                                    ["w"] = Math.Round(spaceW > 0.0 ? spaceW : rcNl.Height / 3.0, 3),
+                                    ["h"] = Math.Round(rcNl.Height, 3),
+                                });
+                            }
+                        }
                         continue;
                     }
                     var cpL = run.ContentStart.GetPositionAtOffset(i, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
@@ -2817,7 +2850,7 @@ public partial class App : Application
                         ["h"] = Math.Round(curHeight, 3),
                     });
                 }
-                selOut.Add(new Dictionary<string, object?> { ["rects"] = rects });
+                selOut.Add(new Dictionary<string, object?> { ["rects"] = rects, ["selected_text"] = selText });
             }
             else if (kind == "KEY")
             {
