@@ -411,11 +411,13 @@ static bool test_selection_and_draw(im_allocator alloc, const im_font *selawk) {
     im_caret_pos eq_b = { 2, IM_CARET_TRAILING };
     if (!im_caret_selection_rects(&p, eq_a, eq_b, NULL, 0, &cnt) || cnt != 0) return fail("equal offset not 0 rects");
 
-    /* Selection ending exactly at line 1 start (0..4): only line 0 (with newline stub), NOT line 1. */
-    if (!im_caret_selection_rects(&p, (im_caret_pos){ 0, IM_CARET_LEADING }, (im_caret_pos){ 4, IM_CARET_LEADING }, NULL, 0, &cnt)) {
+    /* Selection ending exactly at line 1 start (0..4): only line 0 (exact line width, no extra stub), NOT line 1. */
+    im_caret_sel_rect s04[2];
+    if (!im_caret_selection_rects(&p, (im_caret_pos){ 0, IM_CARET_LEADING }, (im_caret_pos){ 4, IM_CARET_LEADING }, s04, 2, &cnt)) {
         return fail("sel count query");
     }
     if (cnt != 1) return fail("sel ending at next line start highlighted next line");
+    if (s04[0].width != p.lines[0].full_width) return fail("non-empty line added extra newline stub");
 
     /* Selection across empty middle line (1..7): 3 rects (line 0, empty line 1 stub, line 2). */
     im_caret_sel_rect fwd[4], rev[4];

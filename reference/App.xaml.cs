@@ -2837,7 +2837,6 @@ public partial class App : Application
                     {
                         if (!double.IsNaN(curTop))
                         {
-                            if (spaceW > 0.0) curRight += spaceW;
                             rects.Add(new Dictionary<string, double>
                             {
                                 ["x"] = Math.Round(curLeft, 3),
