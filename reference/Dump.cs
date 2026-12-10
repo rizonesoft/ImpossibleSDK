@@ -100,25 +100,33 @@ public static class Dump
         tb.InvalidateMeasure();
         tb.UpdateLayout();
 
-        TextPointer? basePtr = null;
-        if (tb.Inlines.Count == 1 && tb.Inlines[0] is Run run)
+        // Walk each Run's own ContentStart so multi-Run TextBlocks (Inlines) map character rects accurately.
+        var runs = new List<(TextPointer ptr, string txt)>();
+        var fullSb = new StringBuilder();
+        foreach (var inl in tb.Inlines)
         {
-            basePtr = run.ContentStart;
+            if (inl is Run r && !string.IsNullOrEmpty(r.Text) && r.ContentStart != null)
+            {
+                runs.Add((r.ContentStart, r.Text));
+                fullSb.Append(r.Text);
+            }
         }
-        else
+        if (runs.Count == 0 && tb.ContentStart != null)
         {
-            basePtr = tb.ContentStart;
+            runs.Add((tb.ContentStart, text));
+            fullSb.Append(text);
         }
-        if (basePtr == null)
+        if (runs.Count == 0)
         {
             return result;
         }
+        text = fullSb.ToString();
 
         int lineStart = -1;
         double lineTop = 0.0;
+        double lineBottom = 0.0;
         double lineLeft = 0.0;
         double lineRight = 0.0;
-        double lineHeight = 0.0;
 
         void Flush(int endIdx)
         {
@@ -137,54 +145,62 @@ public static class Dump
                 X = Math.Round(lineLeft * inv, 3),
                 Y = Math.Round(lineTop * inv, 3),
                 Width = Math.Round(Math.Max(0.0, lineRight - lineLeft) * inv, 3),
-                Height = Math.Round(lineHeight * inv, 3),
+                Height = Math.Round(Math.Max(0.0, lineBottom - lineTop) * inv, 3),
                 Text = text.Substring(lineStart, endIdx - lineStart),
             });
         }
 
-        int i = 0;
-        while (i < text.Length)
+        int globalIdx = 0;
+        foreach (var (basePtr, rtxt) in runs)
         {
-            int step = (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1])) ? 2 : 1;
-            var pStart = basePtr.GetPositionAtOffset(i, LogicalDirection.Forward);
-            var pEnd = basePtr.GetPositionAtOffset(i + step, LogicalDirection.Backward);
-            if (pStart == null)
+            int j = 0;
+            while (j < rtxt.Length)
             {
-                i += step;
-                continue;
-            }
-            Rect rStart = pStart.GetCharacterRect(LogicalDirection.Forward);
-            Rect rEnd = pEnd != null ? pEnd.GetCharacterRect(LogicalDirection.Backward) : rStart;
-            double charLeft = rStart.Left;
-            double charRight = Math.Max(rStart.Right, rEnd.Right);
-
-            if (lineStart < 0)
-            {
-                lineStart = i;
-                lineTop = rStart.Top;
-                lineLeft = charLeft;
-                lineRight = charRight;
-                lineHeight = rStart.Height;
-            }
-            else if (Math.Abs(rStart.Top - lineTop) >= 2.0)
-            {
-                Flush(i);
-                lineStart = i;
-                lineTop = rStart.Top;
-                lineLeft = charLeft;
-                lineRight = charRight;
-                lineHeight = rStart.Height;
-            }
-            else
-            {
-                if (!char.IsWhiteSpace(text[i]))
+                int step = (char.IsHighSurrogate(rtxt[j]) && j + 1 < rtxt.Length && char.IsLowSurrogate(rtxt[j + 1])) ? 2 : 1;
+                var pStart = basePtr.GetPositionAtOffset(j, LogicalDirection.Forward);
+                var pEnd = basePtr.GetPositionAtOffset(j + step, LogicalDirection.Backward);
+                if (pStart == null)
                 {
-                    if (charLeft < lineLeft) lineLeft = charLeft;
-                    if (charRight > lineRight) lineRight = charRight;
+                    j += step;
+                    globalIdx += step;
+                    continue;
                 }
-                if (rStart.Height > lineHeight) lineHeight = rStart.Height;
+                Rect rStart = pStart.GetCharacterRect(LogicalDirection.Forward);
+                Rect rEnd = pEnd != null ? pEnd.GetCharacterRect(LogicalDirection.Backward) : rStart;
+                double charLeft = rStart.Left;
+                double charRight = Math.Max(rStart.Right, rEnd.Right);
+                double charBottom = rStart.Top + rStart.Height;
+
+                if (lineStart < 0)
+                {
+                    lineStart = globalIdx;
+                    lineTop = rStart.Top;
+                    lineBottom = charBottom;
+                    lineLeft = charLeft;
+                    lineRight = charRight;
+                }
+                else if (rStart.Top >= lineBottom - 0.5 || charBottom <= lineTop + 0.5)
+                {
+                    Flush(globalIdx);
+                    lineStart = globalIdx;
+                    lineTop = rStart.Top;
+                    lineBottom = charBottom;
+                    lineLeft = charLeft;
+                    lineRight = charRight;
+                }
+                else
+                {
+                    if (!char.IsWhiteSpace(rtxt[j]))
+                    {
+                        if (charLeft < lineLeft) lineLeft = charLeft;
+                        if (charRight > lineRight) lineRight = charRight;
+                    }
+                    if (rStart.Top < lineTop) lineTop = rStart.Top;
+                    if (charBottom > lineBottom) lineBottom = charBottom;
+                }
+                j += step;
+                globalIdx += step;
             }
-            i += step;
         }
         Flush(text.Length);
         return result;

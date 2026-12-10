@@ -37,6 +37,7 @@
         "ui/layout.c",
         "ui/material.c",
         "ui/panels.c",
+        "ui/paragraph.c",
         "ui/path.c",
         "ui/picture.c",
         "ui/resources.c",

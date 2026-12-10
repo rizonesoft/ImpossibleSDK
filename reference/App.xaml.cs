@@ -1962,6 +1962,10 @@ public partial class App : Application
             {
                 entry["text_breaks_live_batch"] = await ProbeTextBreaksBatchAsync(window, innerFrame, spec);
             }
+            if (string.Equals(spec.CaseGroup, "paragraph_live_batch", StringComparison.Ordinal))
+            {
+                entry["paragraph_live_batch"] = await ProbeParagraphBatchAsync(innerFrame, spec);
+            }
             results.Add(entry);
         }
 
@@ -2422,6 +2426,106 @@ public partial class App : Application
             ["nav"] = navResults,
             ["para_count"] = paraResults.Count,
             ["paras"] = paraResults,
+        };
+    }
+
+    private static async Task<Dictionary<string, object?>> ProbeParagraphBatchAsync(Grid innerFrame, CaseSpec spec)
+    {
+        var mixed = new List<Dictionary<string, object?>>();
+        var align = new List<Dictionary<string, object?>>();
+        var trim = new List<Dictionary<string, object?>>();
+        string? paraPath = spec.ParaFile;
+        if (!string.IsNullOrEmpty(paraPath) && File.Exists(paraPath))
+        {
+            foreach (var raw in File.ReadAllLines(paraPath))
+            {
+                if (string.IsNullOrWhiteSpace(raw)) continue;
+                var sp = raw.Split(' ');
+                string kind = sp[0];
+                var tb = new TextBlock
+                {
+                    FontFamily = new FontFamily("Segoe UI"),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                };
+                innerFrame.Children.Clear();
+                innerFrame.Children.Add(tb);
+
+                if (kind == "MIXED")
+                {
+                    double w = double.Parse(sp[1]);
+                    double sz1 = double.Parse(sp[2]);
+                    string t1 = HexToUtf8(sp[3]);
+                    double sz2 = double.Parse(sp[4]);
+                    string t2 = HexToUtf8(sp[5]);
+                    tb.Width = w > 0 ? w : double.NaN;
+                    tb.TextWrapping = w > 0 ? TextWrapping.Wrap : TextWrapping.NoWrap;
+                    tb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = t1, FontSize = sz1, FontFamily = new FontFamily("Segoe UI") });
+                    tb.Inlines.Add(new Microsoft.UI.Xaml.Documents.Run { Text = t2, FontSize = sz2, FontFamily = new FontFamily("Segoe UI") });
+                    tb.Measure(new Windows.Foundation.Size(w > 0 ? w : double.PositiveInfinity, double.PositiveInfinity));
+                    tb.Arrange(new Windows.Foundation.Rect(0, 0, w > 0 ? w : tb.DesiredSize.Width, tb.DesiredSize.Height));
+                    tb.UpdateLayout();
+                    var lines = Dump.ExtractTextLines(tb, 1.0);
+                    mixed.Add(new Dictionary<string, object?>
+                    {
+                        ["line_count"] = lines.Count,
+                        ["height"] = lines.Count > 0 ? lines[0].Height : 0.0,
+                        ["width"] = lines.Count > 0 ? lines[0].Width : 0.0,
+                    });
+                }
+                else if (kind == "ALIGN")
+                {
+                    int al = int.Parse(sp[1]);
+                    double w = double.Parse(sp[2]);
+                    double sz = double.Parse(sp[3]);
+                    string text = HexToUtf8(sp[4]);
+                    tb.TextAlignment = al == 1 ? TextAlignment.Center : (al == 2 ? TextAlignment.Right : (al == 3 ? TextAlignment.Justify : TextAlignment.Left));
+                    tb.TextWrapping = TextWrapping.Wrap;
+                    tb.Width = w;
+                    tb.FontSize = sz;
+                    tb.Text = text;
+                    tb.Measure(new Windows.Foundation.Size(w, double.PositiveInfinity));
+                    tb.Arrange(new Windows.Foundation.Rect(0, 0, w, tb.DesiredSize.Height));
+                    tb.UpdateLayout();
+                    var lines = Dump.ExtractTextLines(tb, 1.0);
+                    align.Add(new Dictionary<string, object?>
+                    {
+                        ["line_count"] = lines.Count,
+                        ["x0"] = lines.Count > 0 ? lines[0].X : 0.0,
+                        ["w0"] = lines.Count > 0 ? lines[0].Width : 0.0,
+                    });
+                }
+                else if (kind == "TRIM")
+                {
+                    int tr = int.Parse(sp[1]);
+                    int ml = int.Parse(sp[2]);
+                    double w = double.Parse(sp[3]);
+                    double sz = double.Parse(sp[4]);
+                    string text = HexToUtf8(sp[5]);
+                    tb.TextTrimming = tr == 2 ? TextTrimming.WordEllipsis : TextTrimming.CharacterEllipsis;
+                    tb.MaxLines = ml;
+                    tb.TextWrapping = ml == 1 ? TextWrapping.NoWrap : TextWrapping.Wrap;
+                    tb.Width = w;
+                    tb.FontSize = sz;
+                    tb.Text = text;
+                    tb.Measure(new Windows.Foundation.Size(w, double.PositiveInfinity));
+                    tb.Arrange(new Windows.Foundation.Rect(0, 0, w, tb.DesiredSize.Height));
+                    tb.UpdateLayout();
+                    var lines = Dump.ExtractTextLines(tb, 1.0);
+                    trim.Add(new Dictionary<string, object?>
+                    {
+                        ["trimmed"] = tb.IsTextTrimmed,
+                        ["line_count"] = lines.Count,
+                    });
+                }
+            }
+            await Task.Yield();
+        }
+        return new Dictionary<string, object?>
+        {
+            ["mixed"] = mixed,
+            ["align"] = align,
+            ["trim"] = trim,
         };
     }
 }

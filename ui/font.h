@@ -17,17 +17,21 @@ extern "C" {
 #define IM_FONT_MAX_OPS 4096u
 #define IM_FONT_MAX_POINTS 4096u
 
-/* Font-wide vertical metrics in font design units (units_per_em). */
+/* Font-wide vertical and decoration metrics in font design units (units_per_em). */
 typedef struct im_font_metrics {
     uint16_t units_per_em;
     uint16_t num_glyphs;
-    int16_t ascent;      /* positive distance above baseline */
-    int16_t descent;     /* negative distance below baseline (or <= 0) */
-    int16_t line_gap;    /* additional leading between lines */
+    int16_t ascent;              /* positive distance above baseline */
+    int16_t descent;             /* negative distance below baseline (or <= 0) */
+    int16_t line_gap;            /* additional leading between lines */
     int16_t x_min;
     int16_t y_min;
     int16_t x_max;
     int16_t y_max;
+    int16_t underline_position;  /* post underlinePosition (design units, typically negative below baseline) */
+    int16_t underline_thickness; /* post underlineThickness (design units, > 0) */
+    int16_t strikeout_position;  /* OS/2 yStrikeoutPosition (design units, typically positive above baseline) */
+    int16_t strikeout_size;      /* OS/2 yStrikeoutSize (design units, > 0) */
     bool is_cff;
 } im_font_metrics;
 

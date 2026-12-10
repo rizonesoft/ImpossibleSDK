@@ -518,5 +518,231 @@ class GlyphCacheTest(unittest.TestCase):
             )
 
 
+class ParagraphLayoutTest(unittest.TestCase):
+    """D01 T02 s4: multi-run paragraph layout, alignment, trimming, 60-case whitespace/tabs, decorations, incremental edits."""
+
+    def test_paragraph_self_test_and_sfnt_decor_metrics(self):
+        """Run test-paragraph.exe --self-test and verify SFNT post/OS/2 decoration metrics directly against selawk.ttf."""
+        if not _can_run_windows_exe():
+            self.skipTest("test-paragraph.exe requires Windows or WSL interop")
+        exe = BUILD / "test" / "test-paragraph.exe"
+        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
+        selawk = ROOT / "fonts" / "selawk.ttf"
+        cascadia = ROOT / "fonts" / "CascadiaCode-Regular.ttf"
+        res = subprocess.run(
+            [str(exe), "--self-test", _win_path(selawk), _win_path(cascadia)],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("PASS", res.stdout)
+
+        # Independently parse SFNT post (underlinePosition, underlineThickness) and OS/2 (yStrikeoutSize, yStrikeoutPosition).
+        import struct
+        data = selawk.read_bytes()
+        ntables = struct.unpack_from(">H", data, 4)[0]
+        tables = {}
+        for i in range(ntables):
+            tag, _, off, length = struct.unpack_from(">4sIII", data, 12 + i * 16)
+            tables[tag] = (off, length)
+        post_off, _ = tables[b"post"]
+        os2_off, _ = tables[b"OS/2"]
+        exp_up, exp_ut = struct.unpack_from(">hh", data, post_off + 8)
+        exp_ss, exp_sp = struct.unpack_from(">hh", data, os2_off + 26)
+        mline = next((ln for ln in res.stdout.splitlines() if ln.startswith("FONT_METRICS selawk ")), "")
+        self.assertTrue(mline, res.stdout)
+        kv = dict(tok.split("=", 1) for tok in mline.split()[2:])
+        self.assertEqual(int(kv["u_pos"]), exp_up)
+        self.assertEqual(int(kv["u_thick"]), exp_ut)
+        self.assertEqual(int(kv["s_pos"]), exp_sp)
+        self.assertEqual(int(kv["s_size"]), exp_ss)
+
+    def test_60_case_whitespace_and_tab_stop_table(self):
+        """D01 T02 s4: 60-case table covering Preserve, Collapse, PreserveNoWrap, and explicit/default tab stops."""
+        if not _can_run_windows_exe():
+            self.skipTest("test-paragraph.exe requires Windows or WSL interop")
+        exe = BUILD / "test" / "test-paragraph.exe"
+        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
+        selawk = ROOT / "fonts" / "selawk.ttf"
+        cascadia = ROOT / "fonts" / "CascadiaCode-Regular.ttf"
+
+        # Build 60 deterministic cases across Preserve (0), Collapse (1), PreserveNoWrap (2), and tab stops.
+        # Each tuple: (name, align, wrap, trim, ws, max_w_px, max_lines, def_tab_px, stops_px, text, check_fn)
+        cases = []
+        # 1..15: Preserve whitespace cases (spaces, leading/trailing, hard breaks LF/CRLF/CR, NBSP)
+        preserve_texts = [
+            ("p_empty", ""),
+            ("p_spaces_only", "   "),
+            ("p_lead_spaces", "   abc"),
+            ("p_trail_spaces", "abc   "),
+            ("p_mid_multi_space", "a   b   c"),
+            ("p_lf", "a\nb"),
+            ("p_crlf", "a\r\nb"),
+            ("p_cr", "a\rb"),
+            ("p_trailing_lf", "a\n"),
+            ("p_double_lf", "a\n\nb"),
+            ("p_nbsp_keep", "a\u00A0\u00A0b"),
+            ("p_lead_lf", "\na"),
+            ("p_spaces_around_lf", "a  \n  b"),
+            ("p_wrap_spaces", "alpha beta gamma delta"),
+            ("p_wrap_long_spaces", "alpha   beta   gamma"),
+        ]
+        for idx, (nm, txt) in enumerate(preserve_texts):
+            mw = 75 if "wrap" in nm else 0
+            wp = 1 if "wrap" in nm else 0
+            cases.append((nm, 0, wp, 0, 0, mw, 0, 0, [], txt))
+
+        # 16..30: Collapse whitespace cases (leading/trailing trim, run collapse, LF/CRLF/tab -> single space, NBSP preserved)
+        collapse_texts = [
+            ("c_empty", ""),
+            ("c_only_ws", "   \t\r\n  "),
+            ("c_lead_trim", "   hello"),
+            ("c_trail_trim", "hello   "),
+            ("c_both_trim", " \t hello \n "),
+            ("c_multi_space", "a    b"),
+            ("c_lf_to_space", "a\nb"),
+            ("c_crlf_to_space", "a\r\nb"),
+            ("c_tab_to_space", "a\tb"),
+            ("c_mixed_ws", "a \t\r\n  b"),
+            ("c_three_words", "  one   two\n\tthree  "),
+            ("c_nbsp_not_collapsed", "a\u00A0\u00A0b"),
+            ("c_nbsp_with_space", "a  \u00A0  b"),
+            ("c_wrap_collapse", "  alpha   beta\ngamma   delta  "),
+            ("c_single_word_ws", "\t\nword\r\n"),
+        ]
+        for nm, txt in collapse_texts:
+            mw = 80 if "wrap" in nm else 0
+            wp = 1 if "wrap" in nm else 0
+            cases.append((nm, 0, wp, 0, 1, mw, 0, 0, [], txt))
+
+        # 31..40: PreserveNoWrap cases (suppresses soft wrap even with small max_width, honors hard breaks)
+        pnw_texts = [
+            ("pnw_long_no_soft_wrap", "alpha beta gamma delta epsilon zeta"),
+            ("pnw_lf_still_breaks", "alpha beta gamma\ndelta epsilon zeta"),
+            ("pnw_crlf_still_breaks", "first line long words\r\nsecond line long words"),
+            ("pnw_preserve_spaces", "  lead   mid   trail  "),
+            ("pnw_trailing_lf", "one two three\n"),
+            ("pnw_empty", ""),
+            ("pnw_tab_no_wrap", "a\tb\tc\td"),
+            ("pnw_double_lf", "x\n\ny"),
+            ("pnw_nbsp", "foo\u00A0bar baz qux"),
+            ("pnw_trim_char", "alpha beta gamma delta epsilon"),
+        ]
+        for nm, txt in pnw_texts:
+            tr = 1 if nm == "pnw_trim_char" else 0
+            cases.append((nm, 0, 1, tr, 2, 60, 0, 0, [], txt))
+
+        # 41..60: Tab stop cases (explicit stops, exact-on-stop advances to next, past last stop uses def_tab, soft-wrap reset)
+        tab_specs = [
+            ("t_def_start", 0, 0, 40, [], "\tA"),
+            ("t_def_after_char", 0, 0, 40, [], "a\tB"),
+            ("t_def_two_tabs", 0, 0, 40, [], "\t\tC"),
+            ("t_def_three_tabs", 0, 0, 32, [], "x\t\t\tY"),
+            ("t_exp_first", 0, 0, 40, [50, 120, 200], "a\tB"),
+            ("t_exp_second", 0, 0, 40, [50, 120, 200], "a\tb\tC"),
+            ("t_exp_third", 0, 0, 40, [50, 120, 200], "a\tb\tc\tD"),
+            ("t_exp_past_last", 0, 0, 40, [50, 100], "a\tb\tc\tD"),
+            ("t_exp_exact_on_stop", 0, 0, 40, [40, 80, 120], "\t\tX"),
+            ("t_exp_past_nonmult", 0, 0, 50, [30, 75], "\t\t\tZ"),
+            ("t_exp_skip_passed", 0, 0, 40, [10, 80, 160], "wideword\tX"),
+            ("t_def_zero_auto", 0, 0, 0, [], "a\tB"),
+            ("t_trail_tab", 0, 0, 40, [60], "abc\t"),
+            ("t_only_tab", 0, 0, 40, [60], "\t"),
+            ("t_tab_after_lf", 0, 0, 40, [64, 128], "hello\n\tA"),
+            ("t_tab_after_soft_wrap", 1, 90, 40, [50, 100], "longwordhere\tA"),
+            ("t_tab_narrow_wrap", 1, 70, 40, [40, 80], "hi\tthere\tfriend"),
+            ("t_tab_pnw", 1, 60, 40, [50, 120], "a\tb\tc"),
+            ("t_tab_multi_same_line", 0, 0, 48, [48, 96, 144], "1\t2\t3\t4"),
+            ("t_tab_end_word", 0, 0, 36, [72], "ok\t!"),
+        ]
+        for nm, wp, mw, dt, stops, txt in tab_specs:
+            ws = 2 if nm == "t_tab_pnw" else 0
+            cases.append((nm, 0, wp, 0, ws, mw, 0, dt, stops, txt))
+
+        self.assertEqual(len(cases), 60)
+
+        lines_in = []
+        for nm, al, wp, tr, ws, mw, ml, dt, stops, txt in cases:
+            stops_s = ",".join(str(s * 65536) for s in stops) if stops else "-"
+            hx = txt.encode("utf-8").hex() if txt else "-"
+            lines_in.append(f"S {al} {wp} {tr} {ws} {mw * 65536} {ml} {dt * 65536} {stops_s} {16 * 65536} {hx}")
+
+        with tempfile.TemporaryDirectory(prefix="para-60-") as td:
+            spec_p = Path(td) / "cases.txt"
+            spec_p.write_text("\n".join(lines_in) + "\n", encoding="utf-8")
+            res = subprocess.run(
+                [str(exe), "--probe", _win_path(spec_p), _win_path(selawk), _win_path(cascadia)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+        out_lines = [ln for ln in res.stdout.splitlines() if ln.startswith("RES ")]
+        self.assertEqual(len(out_lines), 60, f"expected 60 RES lines, got {len(out_lines)}")
+
+        parsed = {}
+        for (nm, *_), out in zip(cases, out_lines):
+            parts = out.split(" | ")
+            hdr = parts[0].split()
+            lcount, tot_w, tot_h = int(hdr[1]), int(hdr[2]), int(hdr[3])
+            ls = []
+            for seg in parts[1:]:
+                toks = seg.split()
+                meta = toks[0].split(",")
+                bs, be = (int(v) for v in meta[0].split(":"))
+                lx, ly, lw, lfw, lh, lb, ltrim = (int(v) for v in meta[1:8])
+                gs = []
+                for gt in toks[1:]:
+                    bo, gx, ga, ge = (int(v) for v in gt[1:].split(":"))
+                    gs.append((bo, gx, ga, ge))
+                ls.append({"bs": bs, "be": be, "x": lx, "y": ly, "w": lw, "fw": lfw, "h": lh, "b": lb, "trim": ltrim, "g": gs})
+            parsed[nm] = {"lc": lcount, "w": tot_w, "h": tot_h, "lines": ls}
+
+        # Verify key invariants across all 4 groups:
+        # Preserve: LF/CRLF/CR produce 2 lines, trailing LF produces 2 lines, double LF produces 3 lines, trailing space full_w > vis_w.
+        self.assertEqual(parsed["p_empty"]["lc"], 1)
+        self.assertEqual(parsed["p_lf"]["lc"], 2)
+        self.assertEqual(parsed["p_crlf"]["lc"], 2)
+        self.assertEqual(parsed["p_cr"]["lc"], 2)
+        self.assertEqual(parsed["p_trailing_lf"]["lc"], 2)
+        self.assertEqual(parsed["p_double_lf"]["lc"], 3)
+        self.assertGreater(parsed["p_trail_spaces"]["lines"][0]["fw"], parsed["p_trail_spaces"]["lines"][0]["w"])
+        self.assertGreater(parsed["p_mid_multi_space"]["w"], parsed["c_multi_space"]["w"])
+
+        # Collapse: only-ws -> 1 empty line (0 width), LF/CRLF/tab collapse to 1 line with equal width to "a b", NBSP not collapsed.
+        self.assertEqual(parsed["c_only_ws"]["w"], 0)
+        self.assertEqual(parsed["c_lf_to_space"]["lc"], 1)
+        self.assertEqual(parsed["c_crlf_to_space"]["lc"], 1)
+        self.assertEqual(parsed["c_tab_to_space"]["lc"], 1)
+        self.assertEqual(parsed["c_mixed_ws"]["w"], parsed["c_multi_space"]["w"])
+        self.assertEqual(parsed["c_lead_trim"]["w"], parsed["c_trail_trim"]["w"])
+        self.assertEqual(parsed["c_both_trim"]["w"], parsed["c_lead_trim"]["w"])
+        self.assertGreater(parsed["c_nbsp_not_collapsed"]["w"], parsed["c_multi_space"]["w"])
+
+        # PreserveNoWrap: suppresses soft wrap at 60px (1 line) while still breaking on LF/CRLF/double LF.
+        self.assertEqual(parsed["pnw_long_no_soft_wrap"]["lc"], 1)
+        self.assertEqual(parsed["pnw_lf_still_breaks"]["lc"], 2)
+        self.assertEqual(parsed["pnw_crlf_still_breaks"]["lc"], 2)
+        self.assertEqual(parsed["pnw_double_lf"]["lc"], 3)
+        self.assertEqual(parsed["pnw_trim_char"]["lines"][0]["trim"], 1)
+
+        # Tab stops: exact post-tab glyph X positions!
+        self.assertEqual(parsed["t_def_start"]["lines"][0]["g"][1][1], 40 * 65536)
+        self.assertEqual(parsed["t_def_after_char"]["lines"][0]["g"][2][1], 40 * 65536)
+        self.assertEqual(parsed["t_def_two_tabs"]["lines"][0]["g"][2][1], 80 * 65536)
+        self.assertEqual(parsed["t_exp_first"]["lines"][0]["g"][2][1], 50 * 65536)
+        self.assertEqual(parsed["t_exp_second"]["lines"][0]["g"][4][1], 120 * 65536)
+        self.assertEqual(parsed["t_exp_third"]["lines"][0]["g"][6][1], 200 * 65536)
+        # Exact-on-stop (pen == 40*65536 after first tab) MUST advance to NEXT stop (80*65536)!
+        self.assertEqual(parsed["t_exp_exact_on_stop"]["lines"][0]["g"][2][1], 80 * 65536)
+        # Past last stop [30, 75] with def_tab=50: tab1->30, tab2->75, tab3->100 (next multiple of 50 > 75)!
+        self.assertEqual(parsed["t_exp_past_nonmult"]["lines"][0]["g"][3][1], 100 * 65536)
+        # Skip passed stop 10 because "wideword" > 10px -> lands on 80px.
+        self.assertEqual(parsed["t_exp_skip_passed"]["lines"][0]["g"][-1][1], 80 * 65536)
+        # Tab after LF resets pen to 0 -> lands on first stop 64px.
+        self.assertEqual(parsed["t_tab_after_lf"]["lines"][1]["g"][1][1], 64 * 65536)
+        # Trailing tab has full_width == 60px > visible width.
+        self.assertEqual(parsed["t_trail_tab"]["lines"][0]["fw"], 60 * 65536)
+        self.assertGreater(parsed["t_trail_tab"]["lines"][0]["fw"], parsed["t_trail_tab"]["lines"][0]["w"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -548,6 +548,8 @@ static bool font_init_face_impl(im_font *font, const uint8_t *data, size_t size,
     uint32_t maxp_off = 0, maxp_len = 0;
     uint32_t hhea_off = 0, hhea_len = 0;
     uint32_t os2_off = 0, os2_len = 0;
+    uint32_t post_off = 0, post_len = 0;
+    bool has_os2 = false, has_post = false;
 
     for (uint16_t i = 0; i < num_tables; ++i) {
         size_t rec = dir_off + 12u + (size_t)i * 16u;
@@ -564,7 +566,8 @@ static bool font_init_face_impl(im_font *font, const uint8_t *data, size_t size,
         if (tag == mk_tag('h', 'e', 'a', 'd')) { head_off = off; head_len = len; }
         else if (tag == mk_tag('m', 'a', 'x', 'p')) { maxp_off = off; maxp_len = len; }
         else if (tag == mk_tag('h', 'h', 'e', 'a')) { hhea_off = off; hhea_len = len; }
-        else if (tag == mk_tag('O', 'S', '/', '2')) { os2_off = off; os2_len = len; }
+        else if (tag == mk_tag('O', 'S', '/', '2')) { os2_off = off; os2_len = len; has_os2 = true; }
+        else if (tag == mk_tag('p', 'o', 's', 't')) { post_off = off; post_len = len; has_post = true; }
         else if (tag == mk_tag('h', 'm', 't', 'x')) { font->hmtx_off = off; font->hmtx_len = len; }
         else if (tag == mk_tag('c', 'm', 'a', 'p')) { font->cmap_off = off; font->cmap_len = len; }
         else if (tag == mk_tag('l', 'o', 'c', 'a')) { font->loca_off = off; font->loca_len = len; }
@@ -617,8 +620,38 @@ static bool font_init_face_impl(im_font *font, const uint8_t *data, size_t size,
     font->metrics.descent = h_desc;
     font->metrics.line_gap = h_gap;
 
+    /* Default decoration metrics when post or OS/2 tables are absent. */
+    font->metrics.underline_position = (int16_t)(-(int32_t)(upem / 10u));
+    font->metrics.underline_thickness = (int16_t)(upem >= 20u ? (upem / 20u) : 1u);
+    font->metrics.strikeout_position = (int16_t)(upem / 3u);
+    font->metrics.strikeout_size = (int16_t)(upem >= 20u ? (upem / 20u) : 1u);
+
+    if (has_post) {
+        if (post_len < 12u) { zero_bytes(font, sizeof(*font)); return false; }
+        int16_t u_pos = 0, u_thick = 0;
+        if (!rd_i16(data, size, post_off + 8u, &u_pos) ||
+            !rd_i16(data, size, post_off + 10u, &u_thick)) {
+            zero_bytes(font, sizeof(*font));
+            return false;
+        }
+        font->metrics.underline_position = u_pos;
+        if (u_thick > 0) font->metrics.underline_thickness = u_thick;
+    }
+
+    if (has_os2) {
+        if (os2_len < 30u) { zero_bytes(font, sizeof(*font)); return false; }
+        int16_t s_size = 0, s_pos = 0;
+        if (!rd_i16(data, size, os2_off + 26u, &s_size) ||
+            !rd_i16(data, size, os2_off + 28u, &s_pos)) {
+            zero_bytes(font, sizeof(*font));
+            return false;
+        }
+        font->metrics.strikeout_position = s_pos;
+        if (s_size > 0) font->metrics.strikeout_size = s_size;
+    }
+
     /* Prefer OS/2 metrics matching DirectWrite / WPF: USE_TYPO_METRICS (bit 7) -> sTypo*, else usWin*. */
-    if (os2_len >= 78u) {
+    if (has_os2 && os2_len >= 78u) {
         uint16_t fs_sel = 0, win_asc = 0, win_desc = 0;
         int16_t typo_asc = 0, typo_desc = 0, typo_gap = 0;
         if (rd_u16(data, size, os2_off + 62u, &fs_sel) &&

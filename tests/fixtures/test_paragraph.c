@@ -1,0 +1,842 @@
+/* Impossible UI test fixture for D01 T02 s4 (Paragraph layout). */
+#include <impossible/base.h>
+#include <windows.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "font.h"
+#include "paragraph.h"
+#include "text.h"
+#include "transform.h"
+
+static void put_s(const char *s) {
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD n = 0;
+    while (s[n]) ++n;
+    DWORD w = 0;
+    WriteFile(h, s, n, &w, NULL);
+}
+
+static void put_i64(int64_t v) {
+    char buf[32], out[32];
+    int n = 0;
+    uint64_t u;
+    if (v < 0) {
+        put_s("-");
+        u = (uint64_t)(-(v + 1)) + 1u;
+    } else {
+        u = (uint64_t)v;
+    }
+    if (u == 0) {
+        put_s("0");
+        return;
+    }
+    while (u > 0) {
+        buf[n++] = (char)('0' + (u % 10u));
+        u /= 10u;
+    }
+    for (int i = 0; i < n; ++i) out[i] = buf[n - 1 - i];
+    out[n] = '\0';
+    put_s(out);
+}
+
+static void *raw_alloc(size_t n) {
+    return HeapAlloc(GetProcessHeap(), 0, n ? n : 1u);
+}
+
+static void raw_free(void *p) {
+    if (p) HeapFree(GetProcessHeap(), 0, p);
+}
+
+static bool str_eq(const char *a, const char *b) {
+    while (*a && *b) {
+        if (*a != *b) return false;
+        ++a;
+        ++b;
+    }
+    return *a == *b;
+}
+
+static size_t str_len(const char *s) {
+    size_t n = 0;
+    while (s[n]) ++n;
+    return n;
+}
+
+static int64_t parse_i64(const char *s) {
+    bool neg = false;
+    if (*s == '-') { neg = true; ++s; }
+    int64_t v = 0;
+    while (*s >= '0' && *s <= '9') {
+        v = v * 10 + (*s - '0');
+        ++s;
+    }
+    return neg ? -v : v;
+}
+
+static int hex_val(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+/* Tracking + injectable-OOM allocator. */
+typedef struct track_alloc {
+    size_t live;
+    size_t alloc_calls;
+    size_t fail_after; /* 0 = never fail */
+} track_alloc;
+
+static void *ta_alloc(void *ctx, size_t n) {
+    track_alloc *t = (track_alloc *)ctx;
+    ++t->alloc_calls;
+    if (t->fail_after > 0 && t->alloc_calls >= t->fail_after) return NULL;
+    void *p = raw_alloc(n ? n : 1u);
+    if (p) t->live += n;
+    return p;
+}
+
+static void *ta_realloc(void *ctx, void *p, size_t old_n, size_t new_n) {
+    track_alloc *t = (track_alloc *)ctx;
+    ++t->alloc_calls;
+    if (t->fail_after > 0 && t->alloc_calls >= t->fail_after) return NULL;
+    void *np = raw_alloc(new_n ? new_n : 1u);
+    if (!np) return NULL;
+    if (p) {
+        size_t cp = old_n < new_n ? old_n : new_n;
+        uint8_t *d = (uint8_t *)np;
+        const uint8_t *s = (const uint8_t *)p;
+        for (size_t i = 0; i < cp; ++i) d[i] = s[i];
+        raw_free(p);
+        t->live -= old_n;
+    }
+    t->live += new_n;
+    return np;
+}
+
+static void ta_free(void *ctx, void *p, size_t old_n) {
+    track_alloc *t = (track_alloc *)ctx;
+    if (p) {
+        raw_free(p);
+        t->live -= old_n;
+    }
+}
+
+static im_allocator make_alloc(track_alloc *t) {
+    im_allocator a = { .alloc = ta_alloc, .realloc = ta_realloc, .free = ta_free, .ctx = t };
+    return a;
+}
+
+static bool load_file_w(const wchar_t *path, uint8_t **out_buf, size_t *out_len) {
+    HANDLE f = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    LARGE_INTEGER sz;
+    if (!GetFileSizeEx(f, &sz) || sz.QuadPart <= 0 || sz.QuadPart > 64 * 1024 * 1024) {
+        CloseHandle(f);
+        return false;
+    }
+    size_t len = (size_t)sz.QuadPart;
+    uint8_t *buf = (uint8_t *)raw_alloc(len);
+    if (!buf) { CloseHandle(f); return false; }
+    size_t got = 0;
+    while (got < len) {
+        DWORD chunk = 0;
+        DWORD want = (DWORD)((len - got) > 0x100000u ? 0x100000u : (len - got));
+        if (!ReadFile(f, buf + got, want, &chunk, NULL) || chunk == 0) {
+            raw_free(buf);
+            CloseHandle(f);
+            return false;
+        }
+        got += chunk;
+    }
+    CloseHandle(f);
+    *out_buf = buf;
+    *out_len = len;
+    return true;
+}
+
+static bool fail(const char *msg) {
+    put_s("FAIL: ");
+    put_s(msg);
+    put_s("\n");
+    return false;
+}
+
+static bool paragraphs_equal(const im_paragraph *a, const im_paragraph *b) {
+    if (a->text_len != b->text_len || a->line_count != b->line_count ||
+        a->glyph_count != b->glyph_count || a->decor_count != b->decor_count ||
+        a->width != b->width || a->height != b->height ||
+        a->effective_max_w != b->effective_max_w) {
+        return false;
+    }
+    for (uint32_t i = 0; i < a->text_len; ++i) {
+        if (a->text[i] != b->text[i]) return false;
+    }
+    for (uint32_t i = 0; i < a->line_count; ++i) {
+        const im_para_line *la = &a->lines[i], *lb = &b->lines[i];
+        if (la->byte_start != lb->byte_start || la->byte_end != lb->byte_end ||
+            la->glyph_start != lb->glyph_start || la->glyph_count != lb->glyph_count ||
+            la->decor_start != lb->decor_start || la->decor_count != lb->decor_count ||
+            la->x != lb->x || la->y != lb->y || la->width != lb->width ||
+            la->full_width != lb->full_width || la->height != lb->height ||
+            la->baseline != lb->baseline || la->trimmed != lb->trimmed ||
+            la->hard_break_after != lb->hard_break_after) {
+            return false;
+        }
+    }
+    for (uint32_t i = 0; i < a->glyph_count; ++i) {
+        const im_para_glyph *ga = &a->glyphs[i], *gb = &b->glyphs[i];
+        if (ga->glyph_id != gb->glyph_id || ga->byte_offset != gb->byte_offset ||
+            ga->byte_len != gb->byte_len || ga->x != gb->x || ga->y != gb->y ||
+            ga->advance != gb->advance || ga->nominal_adv != gb->nominal_adv ||
+            ga->is_ellipsis != gb->is_ellipsis) {
+            return false;
+        }
+        const im_para_run *ra = &a->runs[ga->run_index];
+        const im_para_run *rb = &b->runs[gb->run_index];
+        if (ra->font != rb->font || ra->font_size != rb->font_size ||
+            ra->color != rb->color || ra->decorations != rb->decorations) {
+            return false;
+        }
+    }
+    for (uint32_t i = 0; i < a->decor_count; ++i) {
+        const im_para_decor_rect *da = &a->decors[i], *db = &b->decors[i];
+        if (da->x != db->x || da->y != db->y || da->width != db->width ||
+            da->height != db->height || da->color != db->color ||
+            da->kind != db->kind || da->line_index != db->line_index) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static uint32_t count_nonbg(const uint32_t *px, uint32_t n, uint32_t bg) {
+    uint32_t c = 0;
+    for (uint32_t i = 0; i < n; ++i) {
+        if (px[i] != bg) ++c;
+    }
+    return c;
+}
+
+/* Build a minimal valid SFNT buffer from selawk by stripping or truncating post/OS2 tables. */
+static bool test_font_decor_metrics(const uint8_t *sfnt, size_t sfnt_len, const im_font *selawk, const im_font *cascadia) {
+    im_font_metrics ms = im_font_get_metrics(selawk);
+    im_font_metrics mc = im_font_get_metrics(cascadia);
+    if (ms.underline_thickness <= 0 || ms.strikeout_size <= 0) return fail("selawk decor metrics <= 0");
+    if (mc.underline_thickness <= 0 || mc.strikeout_size <= 0) return fail("cascadia decor metrics <= 0");
+    put_s("FONT_METRICS selawk u_pos="); put_i64(ms.underline_position);
+    put_s(" u_thick="); put_i64(ms.underline_thickness);
+    put_s(" s_pos="); put_i64(ms.strikeout_position);
+    put_s(" s_size="); put_i64(ms.strikeout_size);
+    put_s(" upem="); put_i64(ms.units_per_em);
+    put_s("\n");
+
+    /* Copy font and test: (a) truncated post (<12) refused; (b) truncated OS/2 (<30) refused;
+       (c) renamed post & OS/2 (absent) falls back to documented defaults. */
+    uint8_t *copy = (uint8_t *)raw_alloc(sfnt_len);
+    if (!copy) return fail("oom font copy");
+    for (size_t i = 0; i < sfnt_len; ++i) copy[i] = sfnt[i];
+
+    uint16_t ntables = (uint16_t)(((uint16_t)copy[4] << 8) | copy[5]);
+    size_t post_rec = 0, os2_rec = 0;
+    for (uint16_t i = 0; i < ntables; ++i) {
+        size_t r = 12u + (size_t)i * 16u;
+        if (copy[r] == 'p' && copy[r+1] == 'o' && copy[r+2] == 's' && copy[r+3] == 't') post_rec = r;
+        if (copy[r] == 'O' && copy[r+1] == 'S' && copy[r+2] == '/' && copy[r+3] == '2') os2_rec = r;
+    }
+    if (!post_rec || !os2_rec) { raw_free(copy); return fail("selawk missing post or OS/2"); }
+
+    /* Truncate post length to 8 -> must refuse. */
+    uint8_t saved_post_len[4] = { copy[post_rec+12], copy[post_rec+13], copy[post_rec+14], copy[post_rec+15] };
+    copy[post_rec+12] = 0; copy[post_rec+13] = 0; copy[post_rec+14] = 0; copy[post_rec+15] = 8;
+    im_font ftmp;
+    if (im_font_init(&ftmp, copy, sfnt_len)) { raw_free(copy); return fail("truncated post accepted"); }
+    for (int i = 0; i < 4; ++i) copy[post_rec+12+i] = saved_post_len[i];
+
+    /* Truncate OS/2 length to 20 -> must refuse. */
+    uint8_t saved_os2_len[4] = { copy[os2_rec+12], copy[os2_rec+13], copy[os2_rec+14], copy[os2_rec+15] };
+    copy[os2_rec+12] = 0; copy[os2_rec+13] = 0; copy[os2_rec+14] = 0; copy[os2_rec+15] = 20;
+    if (im_font_init(&ftmp, copy, sfnt_len)) { raw_free(copy); return fail("truncated OS/2 accepted"); }
+    for (int i = 0; i < 4; ++i) copy[os2_rec+12+i] = saved_os2_len[i];
+
+    /* Rename post and OS/2 to dummy tags -> absent fallback must apply. */
+    copy[post_rec] = 'X';
+    copy[os2_rec] = 'X';
+    if (!im_font_init(&ftmp, copy, sfnt_len)) { raw_free(copy); return fail("absent post/OS2 init failed"); }
+    im_font_metrics mf = im_font_get_metrics(&ftmp);
+    int16_t exp_up = (int16_t)(-(int32_t)(mf.units_per_em / 10u));
+    int16_t exp_ut = (int16_t)(mf.units_per_em / 20u);
+    int16_t exp_sp = (int16_t)(mf.units_per_em / 3u);
+    int16_t exp_ss = (int16_t)(mf.units_per_em / 20u);
+    if (mf.underline_position != exp_up || mf.underline_thickness != exp_ut ||
+        mf.strikeout_position != exp_sp || mf.strikeout_size != exp_ss) {
+        raw_free(copy);
+        return fail("absent post/OS2 fallback mismatch");
+    }
+    raw_free(copy);
+    return true;
+}
+
+static bool test_shared_baselines_and_shaping(im_allocator alloc, const im_font *selawk, const im_font *cascadia) {
+    /* Mixed sizes in both orders share exact baseline and identical line height. */
+    const char *txt = "SmallBIG";
+    im_para_run r_ab[2] = {
+        { 0, 5, selawk, 12 * IM_ONE, 0xFF111111u, 0, 0, true },
+        { 5, 8, cascadia, 28 * IM_ONE, 0xFF222222u, 0, 0, true },
+    };
+    im_para_run r_ba[2] = {
+        { 0, 3, cascadia, 28 * IM_ONE, 0xFF222222u, 0, 0, true },
+        { 3, 8, selawk, 12 * IM_ONE, 0xFF111111u, 0, 0, true },
+    };
+    im_para_style st = { 0 };
+    im_paragraph pa, pb;
+    if (!im_paragraph_build(&pa, alloc, txt, 8, r_ab, 2, &st)) return fail("mixed ab build");
+    if (!im_paragraph_build(&pb, alloc, "BIGSmall", 8, r_ba, 2, &st)) return fail("mixed ba build");
+    if (pa.line_count != 1 || pb.line_count != 1) return fail("mixed line_count != 1");
+    if (pa.lines[0].baseline != pb.lines[0].baseline || pa.lines[0].height != pb.lines[0].height) {
+        return fail("mixed order baseline/height mismatch");
+    }
+    for (uint32_t i = 0; i < pa.glyph_count; ++i) {
+        if (pa.glyphs[i].y != pa.lines[0].y + (int64_t)pa.lines[0].baseline) {
+            return fail("glyph not on shared baseline");
+        }
+    }
+    im_paragraph_destroy(&pa);
+    im_paragraph_destroy(&pb);
+
+    /* Paint-only split preserves kerning across "AV"; font switch splits kerning. */
+    const char *av = "AV";
+    im_para_run av1[1] = { { 0, 2, selawk, 24 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    im_para_run av2[2] = {
+        { 0, 1, selawk, 24 * IM_ONE, 0xFFFF0000u, 0, IM_PARA_DEC_UNDERLINE, true },
+        { 1, 2, selawk, 24 * IM_ONE, 0xFF0000FFu, 0, 0, true },
+    };
+    im_para_run av_font_split[2] = {
+        { 0, 1, selawk, 24 * IM_ONE, 0xFFFF0000u, 0, 0, true },
+        { 1, 2, cascadia, 24 * IM_ONE, 0xFF0000FFu, 0, 0, true },
+    };
+    im_paragraph p1, p2, p3;
+    if (!im_paragraph_build(&p1, alloc, av, 2, av1, 1, &st)) return fail("av1");
+    if (!im_paragraph_build(&p2, alloc, av, 2, av2, 2, &st)) return fail("av2");
+    if (!im_paragraph_build(&p3, alloc, av, 2, av_font_split, 2, &st)) return fail("av3");
+    if (p1.glyphs[1].x != p2.glyphs[1].x) return fail("paint-only split broke kerning");
+    if (p3.glyphs[1].x != p3.glyphs[0].nominal_adv) return fail("font switch applied cross-font kerning");
+    im_paragraph_destroy(&p1);
+    im_paragraph_destroy(&p2);
+    im_paragraph_destroy(&p3);
+    return true;
+}
+
+static bool test_justify_and_trimming(im_allocator alloc, const im_font *selawk) {
+    /* Justify: interior spaces expand with exact left-to-right +1 remainder; last line stays left-aligned. */
+    const char *jtxt = "alpha beta gamma delta epsilon zeta eta theta";
+    im_para_run r[1] = { { 0, (uint32_t)str_len(jtxt), selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    im_para_style st = { 0 };
+    st.max_width = 160 * IM_ONE;
+    st.wrap = IM_PARA_WRAP;
+    st.align = IM_PARA_ALIGN_JUSTIFY;
+    im_paragraph jp;
+    if (!im_paragraph_build(&jp, alloc, jtxt, str_len(jtxt), r, 1, &st)) return fail("justify build");
+    if (jp.line_count < 2) return fail("justify needs >= 2 lines");
+    /* First line must fill exact max_width; last line must remain left-aligned (< max_width). */
+    if (jp.lines[0].width != st.max_width) return fail("justify line 0 width != max_width");
+    const im_para_line *l0 = &jp.lines[0];
+    const im_para_glyph *last_vis = &jp.glyphs[l0->glyph_start + l0->glyph_count - 1u];
+    while (last_vis > &jp.glyphs[l0->glyph_start] && jtxt[last_vis->byte_offset] == ' ') --last_vis;
+    if (last_vis->x + (int64_t)last_vis->advance != st.max_width) return fail("justify right edge mismatch");
+    if (jp.lines[jp.line_count - 1u].width >= st.max_width) return fail("justify last line expanded");
+    im_paragraph_destroy(&jp);
+
+    /* Zero-gap single-word line stays left-aligned under Justify. */
+    const char *zg = "Supercalifragilistic next";
+    im_para_run rzg[1] = { { 0, (uint32_t)str_len(zg), selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    st.max_width = 160 * IM_ONE;
+    im_paragraph pzg;
+    if (!im_paragraph_build(&pzg, alloc, zg, str_len(zg), rzg, 1, &st)) return fail("zero-gap build");
+    if (pzg.line_count != 2 || pzg.lines[0].x != 0) return fail("zero-gap justify broke");
+    im_paragraph_destroy(&pzg);
+
+    /* CharacterEllipsis vs WordEllipsis differ on "Hello wonderful world", and MaxLines=2 preserves line 1. */
+    const char *ttxt = "Hello wonderful world of fixed point typography";
+    im_para_run rt[1] = { { 0, (uint32_t)str_len(ttxt), selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    im_para_style sc = { 0 }, sw = { 0 };
+    sc.max_width = 110 * IM_ONE; sc.wrap = IM_PARA_NO_WRAP; sc.trim = IM_PARA_TRIM_CHAR_ELLIPSIS;
+    sw.max_width = 110 * IM_ONE; sw.wrap = IM_PARA_NO_WRAP; sw.trim = IM_PARA_TRIM_WORD_ELLIPSIS;
+    im_paragraph pc, pw;
+    if (!im_paragraph_build(&pc, alloc, ttxt, str_len(ttxt), rt, 1, &sc)) return fail("trim char");
+    if (!im_paragraph_build(&pw, alloc, ttxt, str_len(ttxt), rt, 1, &sw)) return fail("trim word");
+    if (!pc.lines[0].trimmed || !pw.lines[0].trimmed) return fail("trim flag false");
+    if (pc.lines[0].byte_end == pw.lines[0].byte_end) return fail("char vs word trim identical");
+    if (!pc.glyphs[pc.glyph_count - 1u].is_ellipsis || pc.glyphs[pc.glyph_count - 1u].byte_len != 0) {
+        return fail("ellipsis metadata wrong");
+    }
+    im_paragraph_destroy(&pc);
+    im_paragraph_destroy(&pw);
+
+    /* MaxLines = 2: line 0 untrimmed, line 1 trimmed, and editing to shorten restores untrimmed state. */
+    im_para_style sm2 = { 0 };
+    sm2.max_width = 120 * IM_ONE;
+    sm2.wrap = IM_PARA_WRAP;
+    sm2.max_lines = 2;
+    sm2.trim = IM_PARA_TRIM_WORD_ELLIPSIS;
+    im_paragraph pm2;
+    if (!im_paragraph_build(&pm2, alloc, ttxt, str_len(ttxt), rt, 1, &sm2)) return fail("max_lines=2");
+    if (pm2.line_count != 2 || pm2.lines[0].trimmed || !pm2.lines[1].trimmed) return fail("max_lines=2 trim wrong");
+    if (!im_paragraph_edit(&pm2, 15, (uint32_t)str_len(ttxt), "", 0, NULL, 0)) return fail("max_lines=2 shorten edit");
+    if (pm2.lines[pm2.line_count - 1u].trimmed) return fail("max_lines=2 still trimmed after shorten");
+    im_paragraph_destroy(&pm2);
+    return true;
+}
+
+static bool test_wide_coords_and_decor_pixels(im_allocator alloc, const im_font *selawk) {
+    /* 1) Long 5,000-glyph NoWrap line (> 32,768 px wide) never saturates X and draws at scrolled viewport. */
+    size_t nchars = 5000;
+    char *long_line = (char *)raw_alloc(nchars);
+    if (!long_line) return fail("oom long_line");
+    for (size_t i = 0; i < nchars; ++i) long_line[i] = (char)('A' + (i % 26));
+    im_para_run rl[1] = { { 0, (uint32_t)nchars, selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, false } };
+    im_para_style sl = { 0 };
+    sl.wrap = IM_PARA_NO_WRAP;
+    im_paragraph pl;
+    if (!im_paragraph_build(&pl, alloc, long_line, nchars, rl, 1, &sl)) return fail("long line build");
+    if (pl.glyph_count != nchars) return fail("long line glyph_count");
+    int64_t gx_prev = pl.glyphs[nchars - 2].x;
+    int64_t gx_last = pl.glyphs[nchars - 1].x;
+    if (gx_last <= (int64_t)32768 * IM_ONE) return fail("long line did not exceed 32768 px");
+    if (gx_last - gx_prev != (int64_t)pl.glyphs[nchars - 2].advance) return fail("long line X saturated");
+
+    uint32_t sw = 128, sh = 40;
+    uint32_t *px = (uint32_t *)raw_alloc((size_t)sw * sh * 4u);
+    if (!px) return fail("oom px");
+    for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
+    im_surface surf = { px, (int32_t)sw, (int32_t)sh, (int32_t)sw, {0}, IM_ONE, NULL, NULL, NULL };
+    if (!im_paragraph_draw(&surf, alloc, &pl, -gx_last + 16 * IM_ONE, 4 * IM_ONE)) return fail("long line draw");
+    if (count_nonbg(px, sw * sh, 0xFF000000u) == 0) return fail("long line tail drew 0 pixels");
+    im_paragraph_destroy(&pl);
+    raw_free(long_line);
+
+    /* 2) Decorations pixel proof: highlight behind glyphs, underline & strikethrough painted. */
+    const char *dtxt = "Hello";
+    im_para_run r_plain[1] = { { 0, 5, selawk, 20 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
+    im_para_run r_dec[1] = { { 0, 5, selawk, 20 * IM_ONE, 0xFFFFFFFFu, 0xFF0044AAu,
+                               IM_PARA_DEC_HIGHLIGHT | IM_PARA_DEC_UNDERLINE | IM_PARA_DEC_STRIKETHROUGH, true } };
+    im_para_style sd = { 0 };
+    im_paragraph p_plain, p_dec;
+    if (!im_paragraph_build(&p_plain, alloc, dtxt, 5, r_plain, 1, &sd)) return fail("dec plain");
+    if (!im_paragraph_build(&p_dec, alloc, dtxt, 5, r_dec, 1, &sd)) return fail("dec full");
+    if (p_dec.decor_count != 3) return fail("dec count != 3");
+
+    for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
+    if (!im_paragraph_draw(&surf, alloc, &p_plain, 8 * IM_ONE, 4 * IM_ONE)) return fail("draw plain");
+    uint32_t plain_lit = count_nonbg(px, sw * sh, 0xFF000000u);
+
+    for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
+    if (!im_paragraph_draw(&surf, alloc, &p_dec, 8 * IM_ONE, 4 * IM_ONE)) return fail("draw dec");
+    uint32_t dec_lit = count_nonbg(px, sw * sh, 0xFF000000u);
+    uint32_t hi_px = 0, white_px = 0;
+    for (uint32_t i = 0; i < sw * sh; ++i) {
+        if ((px[i] & 0x00FFFFFFu) == 0x000044AAu) ++hi_px;
+        if ((px[i] & 0x00FFFFFFu) == 0x00FFFFFFu) ++white_px;
+    }
+    if (dec_lit <= plain_lit || hi_px == 0 || white_px == 0) return fail("decor pixels missing");
+    im_paragraph_destroy(&p_plain);
+    im_paragraph_destroy(&p_dec);
+
+    /* 3) ui/text.c wrapper: build once, free source, draw twice in two different colors. */
+    char *heap_txt = (char *)raw_alloc(6);
+    for (int i = 0; i < 6; ++i) heap_txt[i] = dtxt[i];
+    im_text_style ts = { selawk, 20 * IM_ONE, 0, 0, IM_TEXT_ALIGN_LEFT, IM_TEXT_NO_WRAP, 0xFFFF0000u, true };
+    im_text_layout tl;
+    if (!im_text_layout_build(&tl, alloc, heap_txt, 5, &ts)) return fail("wrapper build");
+    raw_free(heap_txt);
+    for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
+    if (!im_text_layout_draw(&surf, alloc, &tl, &ts, 4 * IM_ONE, 4 * IM_ONE)) return fail("wrapper draw 1");
+    uint32_t red_sum = 0;
+    for (uint32_t i = 0; i < sw * sh; ++i) red_sum += (px[i] >> 16) & 0xFFu;
+    ts.color = 0xFF00FF00u;
+    for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
+    if (!im_text_layout_draw(&surf, alloc, &tl, &ts, 4 * IM_ONE, 4 * IM_ONE)) return fail("wrapper draw 2");
+    uint32_t green_sum = 0, red_sum2 = 0;
+    for (uint32_t i = 0; i < sw * sh; ++i) {
+        green_sum += (px[i] >> 8) & 0xFFu;
+        red_sum2 += (px[i] >> 16) & 0xFFu;
+    }
+    if (red_sum == 0 || green_sum == 0 || red_sum2 != 0) return fail("wrapper draw-time color ignored");
+    im_text_layout_destroy(&tl);
+    raw_free(px);
+    return true;
+}
+
+static bool test_incremental_10k_and_random_edits(im_allocator alloc, const im_font *selawk, const im_font *cascadia) {
+    /* 1) 10,000-line document (~160,000 px tall): non-saturated baselines, viewport draw, tail edit < 10 measured lines. */
+    uint32_t nlines = 10000;
+    size_t line_len = 8; /* "line XX\n" */
+    size_t total_len = (size_t)nlines * line_len;
+    char *doc = (char *)raw_alloc(total_len);
+    if (!doc) return fail("oom 10k doc");
+    for (uint32_t i = 0; i < nlines; ++i) {
+        char *p = doc + (size_t)i * line_len;
+        p[0] = 'l'; p[1] = 'i'; p[2] = 'n'; p[3] = 'e'; p[4] = ' ';
+        p[5] = (char)('0' + ((i / 10u) % 10u));
+        p[6] = (char)('0' + (i % 10u));
+        p[7] = (i + 1u == nlines) ? '!' : '\n';
+    }
+    im_para_run r10k[1] = { { 0, (uint32_t)total_len, selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
+    im_para_style s10k = { 0 };
+    s10k.max_width = 400 * IM_ONE;
+    s10k.wrap = IM_PARA_WRAP;
+    im_paragraph p10k;
+    if (!im_paragraph_build(&p10k, alloc, doc, total_len, r10k, 1, &s10k)) return fail("10k build");
+    if (p10k.line_count != nlines) return fail("10k line_count");
+    int64_t y_last = p10k.lines[nlines - 1u].y;
+    int64_t y_prev = p10k.lines[nlines - 2u].y;
+    if (y_last <= (int64_t)100000 * IM_ONE) return fail("10k height saturated");
+    if (y_last - y_prev != (int64_t)p10k.lines[nlines - 2u].height) return fail("10k tail spacing wrong");
+
+    /* Draw line 9,999 scrolled into a 128x40 viewport. */
+    uint32_t sw = 128, sh = 40;
+    uint32_t *px = (uint32_t *)raw_alloc((size_t)sw * sh * 4u);
+    if (!px) return fail("oom 10k px");
+    for (uint32_t i = 0; i < sw * sh; ++i) px[i] = 0xFF000000u;
+    im_surface surf = { px, (int32_t)sw, (int32_t)sh, (int32_t)sw, {0}, IM_ONE, NULL, NULL, NULL };
+    if (!im_paragraph_draw(&surf, alloc, &p10k, 4 * IM_ONE, -y_last + 4 * IM_ONE)) return fail("10k tail draw");
+    if (count_nonbg(px, sw * sh, 0xFF000000u) == 0) return fail("10k tail drew 0 pixels");
+    raw_free(px);
+
+    /* Edit at the end of 10,000 lines: measured lines must be < 10 and match full build. */
+    if (!im_paragraph_edit(&p10k, (uint32_t)(total_len - 1u), (uint32_t)total_len, " edited", 7, NULL, 0)) {
+        return fail("10k tail edit");
+    }
+    if (p10k.last_measured_lines == 0 || p10k.last_measured_lines >= 10u) {
+        return fail("10k tail edit measured_lines >= 10");
+    }
+    im_paragraph p10k_ref;
+    im_para_run r10k_ref[1] = { { 0, p10k.text_len, selawk, 16 * IM_ONE, 0xFFFFFFFFu, 0, 0, true } };
+    if (!im_paragraph_build(&p10k_ref, alloc, p10k.text, p10k.text_len, r10k_ref, 1, &s10k)) return fail("10k ref");
+    if (!paragraphs_equal(&p10k, &p10k_ref)) return fail("10k edit != full build");
+    im_paragraph_destroy(&p10k_ref);
+    im_paragraph_destroy(&p10k);
+    raw_free(doc);
+
+    /* 2) WrapWholeWords widest-token grow, tie, shrink, remove, and reverse. */
+    const char *www = "short words here\nsecond line";
+    im_para_run rwww[1] = { { 0, (uint32_t)str_len(www), selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    im_para_style swww = { 0 };
+    swww.max_width = 70 * IM_ONE;
+    swww.wrap = IM_PARA_WRAP_WHOLE_WORDS;
+    im_paragraph pwww;
+    if (!im_paragraph_build(&pwww, alloc, www, str_len(www), rwww, 1, &swww)) return fail("www build");
+    uint32_t orig_lines = pwww.line_count;
+    /* Grow a wide token on line 2 -> widens effective_max_w -> line 1 reflows to fewer lines! */
+    const char *wide_tok = " SUPERWIDEUNBREAKABLETOKEN";
+    if (!im_paragraph_edit(&pwww, pwww.text_len, pwww.text_len, wide_tok, str_len(wide_tok), NULL, 0)) {
+        return fail("www grow");
+    }
+    if (pwww.effective_max_w <= swww.max_width) return fail("www grow did not widen effective_max_w");
+    im_paragraph pwww_ref;
+    im_para_run rwref[1] = { { 0, pwww.text_len, selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    if (!im_paragraph_build(&pwww_ref, alloc, pwww.text, pwww.text_len, rwref, 1, &swww)) return fail("www grow ref");
+    if (!paragraphs_equal(&pwww, &pwww_ref)) return fail("www grow != full");
+    im_paragraph_destroy(&pwww_ref);
+
+    /* Remove the wide token -> effective_max_w shrinks back and line_count restores to orig_lines. */
+    if (!im_paragraph_edit(&pwww, (uint32_t)str_len(www), pwww.text_len, "", 0, NULL, 0)) return fail("www shrink");
+    if (pwww.line_count != orig_lines || pwww.effective_max_w != swww.max_width) return fail("www shrink did not restore");
+    im_paragraph_destroy(&pwww);
+
+    /* 3) 50 deterministic random edits (including CRLF, newlines, multi-run style edits) vs fresh build. */
+    const char *seed_txt = "Alpha beta\r\ngamma delta\nepsilon zeta";
+    im_para_run rseed[2] = {
+        { 0, 12, selawk, 16 * IM_ONE, 0xFF111111u, 0, IM_PARA_DEC_UNDERLINE, true },
+        { 12, (uint32_t)str_len(seed_txt), cascadia, 18 * IM_ONE, 0xFF222222u, 0, 0, true },
+    };
+    im_para_style srand_st = { 0 };
+    srand_st.max_width = 140 * IM_ONE;
+    srand_st.wrap = IM_PARA_WRAP;
+    im_paragraph pr;
+    if (!im_paragraph_build(&pr, alloc, seed_txt, str_len(seed_txt), rseed, 2, &srand_st)) return fail("rand init");
+    const char *inserts[6] = { "", " foo ", "\n", "\r\n", "bar baz", "!" };
+    uint32_t rng = 0x12345678u;
+    for (int step = 0; step < 50; ++step) {
+        rng = rng * 1664525u + 1013904223u;
+        uint32_t a = pr.text_len ? (rng % (pr.text_len + 1u)) : 0;
+        rng = rng * 1664525u + 1013904223u;
+        uint32_t b = pr.text_len ? (rng % (pr.text_len + 1u)) : 0;
+        if (a > b) { uint32_t tmp = a; a = b; b = tmp; }
+        const char *ins = inserts[(rng >> 8) % 6u];
+        if (!im_paragraph_edit(&pr, a, b, ins, str_len(ins), NULL, 0)) return fail("rand edit failed");
+        im_paragraph pref;
+        if (!im_paragraph_build(&pref, alloc, pr.text, pr.text_len, pr.runs, pr.run_count, &srand_st)) {
+            return fail("rand ref build");
+        }
+        if (!paragraphs_equal(&pr, &pref)) return fail("rand edit != full build");
+        im_paragraph_destroy(&pref);
+    }
+
+    /* 4) Invalid edit (interior UTF-8 offset) and OOM edit leave prior paragraph intact. */
+    const char *u8 = "A\xC3\xA9""B"; /* "AéB", byte 2 is interior of é */
+    im_para_run ru8[1] = { { 0, 4, selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true } };
+    im_paragraph pu8;
+    if (!im_paragraph_build(&pu8, alloc, u8, 4, ru8, 1, &srand_st)) return fail("u8 build");
+    if (im_paragraph_edit(&pu8, 2, 3, "X", 1, NULL, 0)) return fail("interior utf8 edit accepted");
+    if (pu8.text_len != 4 || pu8.line_count != 1) return fail("u8 corrupted after rejected edit");
+
+    /* OOM during edit -> fails cleanly and prior paragraph stays intact and retryable. */
+    track_alloc oom_ta = { 0, 0, 0 };
+    im_allocator oom_a = make_alloc(&oom_ta);
+    im_paragraph poom;
+    if (!im_paragraph_build(&poom, oom_a, "Hello world", 11,
+                            &(im_para_run){ 0, 11, selawk, 16 * IM_ONE, 0xFF000000u, 0, 0, true }, 1, &srand_st)) {
+        return fail("oom init");
+    }
+    oom_ta.fail_after = oom_ta.alloc_calls + 2u;
+    if (im_paragraph_edit(&poom, 5, 5, " brave new", 10, NULL, 0)) return fail("oom edit unexpectedly succeeded");
+    if (poom.text_len != 11 || poom.line_count != 1) return fail("oom edit corrupted prior paragraph");
+    oom_ta.fail_after = 0;
+    if (!im_paragraph_edit(&poom, 5, 5, " brave new", 10, NULL, 0)) return fail("oom retry edit failed");
+    im_paragraph_destroy(&poom);
+    if (oom_ta.live != 0) return fail("oom allocator leaked bytes");
+
+    im_paragraph_destroy(&pu8);
+    im_paragraph_destroy(&pr);
+    return true;
+}
+
+/* Batch probe mode for Python 60-case whitespace/tab table and live WinUI 3 comparisons.
+   Input file lines:
+   align wrap trim ws max_w_fx max_lines def_tab_fx tab_stops_csv hex_text
+   or MULTI: M align wrap trim ws max_w_fx max_lines run_count [font_idx size_fx hex_run]... */
+static int run_probe(im_allocator alloc, const im_font *selawk, const im_font *cascadia, const wchar_t *spec_path) {
+    uint8_t *buf = NULL;
+    size_t len = 0;
+    if (!load_file_w(spec_path, &buf, &len)) return 1;
+    size_t pos = 0;
+    while (pos < len) {
+        size_t nl = pos;
+        while (nl < len && buf[nl] != '\n' && buf[nl] != '\r') ++nl;
+        if (nl > pos) {
+            /* Null-terminate line in a scratch buffer. */
+            size_t llen = nl - pos;
+            char *line = (char *)raw_alloc(llen + 1u);
+            if (!line) { raw_free(buf); return 1; }
+            for (size_t i = 0; i < llen; ++i) line[i] = (char)buf[pos + i];
+            line[llen] = '\0';
+
+            /* Tokenize by space. */
+            char *toks[64];
+            int nt = 0;
+            char *p = line;
+            while (*p && nt < 64) {
+                while (*p == ' ') ++p;
+                if (!*p) break;
+                toks[nt++] = p;
+                while (*p && *p != ' ') ++p;
+                if (*p) *p++ = '\0';
+            }
+
+            if (nt >= 9 && str_eq(toks[0], "S")) {
+                im_para_style st = { 0 };
+                st.align = (im_para_align)parse_i64(toks[1]);
+                st.wrap = (im_para_wrap)parse_i64(toks[2]);
+                st.trim = (im_para_trim)parse_i64(toks[3]);
+                st.whitespace = (im_para_whitespace)parse_i64(toks[4]);
+                st.max_width = (im_fixed)parse_i64(toks[5]);
+                st.max_lines = (uint32_t)parse_i64(toks[6]);
+                st.default_tab_width = (im_fixed)parse_i64(toks[7]);
+                im_fixed stops[16];
+                uint32_t nstops = 0;
+                if (!str_eq(toks[8], "-")) {
+                    char *sp = toks[8];
+                    while (*sp && nstops < 16) {
+                        stops[nstops++] = (im_fixed)parse_i64(sp);
+                        while (*sp && *sp != ',') ++sp;
+                        if (*sp == ',') ++sp;
+                    }
+                    st.tab_stops = stops;
+                    st.tab_stop_count = nstops;
+                }
+                im_fixed fsize = (nt >= 11) ? (im_fixed)parse_i64(toks[9]) : (16 * IM_ONE);
+                const char *hex = (nt >= 11) ? toks[10] : (nt >= 10 ? toks[9] : "");
+                if (str_eq(hex, "-")) hex = "";
+                size_t hlen = str_len(hex);
+                size_t tlen = hlen / 2u;
+                char *txt = (char *)raw_alloc(tlen ? tlen : 1u);
+                for (size_t i = 0; i < tlen; ++i) {
+                    txt[i] = (char)((hex_val(hex[2*i]) << 4) | hex_val(hex[2*i + 1]));
+                }
+                im_para_run r[1] = { { 0, (uint32_t)tlen, selawk, fsize, 0xFF000000u, 0, 0, true } };
+                im_paragraph para;
+                if (!im_paragraph_build(&para, alloc, txt, tlen, r, 1, &st)) {
+                    put_s("ERR\n");
+                } else {
+                    put_s("RES ");
+                    put_i64(para.line_count);
+                    put_s(" ");
+                    put_i64(para.width);
+                    put_s(" ");
+                    put_i64(para.height);
+                    for (uint32_t li = 0; li < para.line_count; ++li) {
+                        const im_para_line *ln = &para.lines[li];
+                        put_s(" | ");
+                        put_i64(ln->byte_start); put_s(":"); put_i64(ln->byte_end);
+                        put_s(","); put_i64(ln->x); put_s(","); put_i64(ln->y);
+                        put_s(","); put_i64(ln->width); put_s(","); put_i64(ln->full_width);
+                        put_s(","); put_i64(ln->height); put_s(","); put_i64(ln->baseline);
+                        put_s(","); put_i64(ln->trimmed ? 1 : 0);
+                        for (uint32_t gi = 0; gi < ln->glyph_count; ++gi) {
+                            const im_para_glyph *g = &para.glyphs[ln->glyph_start + gi];
+                            put_s(" g"); put_i64(g->byte_offset);
+                            put_s(":"); put_i64(g->x);
+                            put_s(":"); put_i64(g->advance);
+                            put_s(":"); put_i64(g->is_ellipsis ? 1 : 0);
+                        }
+                    }
+                    put_s("\n");
+                    im_paragraph_destroy(&para);
+                }
+                raw_free(txt);
+            } else if (nt >= 8 && str_eq(toks[0], "M")) {
+                im_para_style st = { 0 };
+                st.align = (im_para_align)parse_i64(toks[1]);
+                st.wrap = (im_para_wrap)parse_i64(toks[2]);
+                st.trim = (im_para_trim)parse_i64(toks[3]);
+                st.max_width = (im_fixed)parse_i64(toks[4]);
+                st.max_lines = (uint32_t)parse_i64(toks[5]);
+                uint32_t rc = (uint32_t)parse_i64(toks[6]);
+                im_para_run runs[16];
+                size_t total_t = 0;
+                for (uint32_t i = 0; i < rc && i < 16; ++i) {
+                    const char *hex = toks[7 + i * 3 + 2];
+                    if (!str_eq(hex, "-")) total_t += str_len(hex) / 2u;
+                }
+                char *txt = (char *)raw_alloc(total_t ? total_t : 1u);
+                uint32_t off = 0;
+                for (uint32_t i = 0; i < rc && i < 16; ++i) {
+                    int fidx = (int)parse_i64(toks[7 + i * 3]);
+                    im_fixed fsz = (im_fixed)parse_i64(toks[7 + i * 3 + 1]);
+                    const char *hex = toks[7 + i * 3 + 2];
+                    size_t rl = str_eq(hex, "-") ? 0 : (str_len(hex) / 2u);
+                    runs[i].byte_start = off;
+                    for (size_t k = 0; k < rl; ++k) {
+                        txt[off++] = (char)((hex_val(hex[2*k]) << 4) | hex_val(hex[2*k + 1]));
+                    }
+                    runs[i].byte_end = off;
+                    runs[i].font = (fidx == 1) ? cascadia : selawk;
+                    runs[i].font_size = fsz;
+                    runs[i].color = 0xFF000000u;
+                    runs[i].highlight_color = 0;
+                    runs[i].decorations = 0;
+                    runs[i].kerning = true;
+                }
+                im_paragraph para;
+                if (!im_paragraph_build(&para, alloc, txt, total_t, runs, rc, &st)) {
+                    put_s("ERR\n");
+                } else {
+                    put_s("RES ");
+                    put_i64(para.line_count); put_s(" "); put_i64(para.width); put_s(" "); put_i64(para.height);
+                    for (uint32_t li = 0; li < para.line_count; ++li) {
+                        const im_para_line *ln = &para.lines[li];
+                        put_s(" | ");
+                        put_i64(ln->byte_start); put_s(":"); put_i64(ln->byte_end);
+                        put_s(","); put_i64(ln->x); put_s(","); put_i64(ln->y);
+                        put_s(","); put_i64(ln->width); put_s(","); put_i64(ln->full_width);
+                        put_s(","); put_i64(ln->height); put_s(","); put_i64(ln->baseline);
+                        put_s(","); put_i64(ln->trimmed ? 1 : 0);
+                    }
+                    put_s("\n");
+                    im_paragraph_destroy(&para);
+                }
+                raw_free(txt);
+            }
+            raw_free(line);
+        }
+        pos = nl;
+        while (pos < len && (buf[pos] == '\n' || buf[pos] == '\r')) ++pos;
+    }
+    raw_free(buf);
+    return 0;
+}
+
+static void narrow_arg(const wchar_t *w, char *out, size_t cap) {
+    size_t i = 0;
+    while (w[i] && i + 1u < cap) { out[i] = (char)(w[i] & 0x7Fu); ++i; }
+    out[i] = '\0';
+}
+
+int im_main(void) {
+    const wchar_t *cmd = GetCommandLineW();
+    wchar_t args[6][MAX_PATH * 2];
+    int argc = 0;
+    const wchar_t *p = cmd;
+    while (*p && argc < 6) {
+        while (*p == L' ' || *p == L'\t') ++p;
+        if (!*p) break;
+        bool q = (*p == L'"');
+        if (q) ++p;
+        size_t o = 0;
+        while (*p && (q ? (*p != L'"') : (*p != L' ' && *p != L'\t'))) {
+            if (o + 1u < MAX_PATH * 2) args[argc][o++] = *p;
+            ++p;
+        }
+        if (q && *p == L'"') ++p;
+        args[argc][o] = L'\0';
+        ++argc;
+    }
+    if (argc < 4) {
+        put_s("usage: test-paragraph (--self-test | --probe <spec>) <selawk.ttf> <cascadia.ttf>\n");
+        return 2;
+    }
+    char mode[64];
+    narrow_arg(args[1], mode, sizeof(mode));
+    const wchar_t *f1_path = args[2];
+    const wchar_t *f2_path = args[3];
+    if (str_eq(mode, "--probe") && argc >= 5) {
+        f1_path = args[3];
+        f2_path = args[4];
+    }
+
+    uint8_t *b1 = NULL, *b2 = NULL;
+    size_t l1 = 0, l2 = 0;
+    if (!load_file_w(f1_path, &b1, &l1) || !load_file_w(f2_path, &b2, &l2)) {
+        put_s("FAIL: load fonts\n");
+        return 1;
+    }
+    im_font selawk, cascadia;
+    if (!im_font_init(&selawk, b1, l1) || !im_font_init(&cascadia, b2, l2)) {
+        put_s("FAIL: init fonts\n");
+        return 1;
+    }
+
+    track_alloc ta = { 0, 0, 0 };
+    im_allocator alloc = make_alloc(&ta);
+
+    int rc = 0;
+    if (str_eq(mode, "--self-test")) {
+        if (!test_font_decor_metrics(b1, l1, &selawk, &cascadia) ||
+            !test_shared_baselines_and_shaping(alloc, &selawk, &cascadia) ||
+            !test_justify_and_trimming(alloc, &selawk) ||
+            !test_wide_coords_and_decor_pixels(alloc, &selawk) ||
+            !test_incremental_10k_and_random_edits(alloc, &selawk, &cascadia)) {
+            rc = 1;
+        } else if (ta.live != 0) {
+            put_s("FAIL: live bytes != 0: "); put_i64((int64_t)ta.live); put_s("\n");
+            rc = 1;
+        } else {
+            put_s("PASS\n");
+        }
+    } else if (str_eq(mode, "--probe") && argc >= 5) {
+        rc = run_probe(alloc, &selawk, &cascadia, args[2]);
+        if (ta.live != 0) {
+            put_s("FAIL: probe leaked bytes\n");
+            rc = 1;
+        }
+    } else {
+        put_s("FAIL: unknown mode\n");
+        rc = 2;
+    }
+
+    raw_free(b1);
+    raw_free(b2);
+    return rc;
+}
