@@ -2539,11 +2539,13 @@ public partial class App : Application
                         var lastL = lines[lines.Count - 1];
                         for (int ci = lastL.Utf16Start; ci < lastL.Utf16End; ci++)
                         {
-                            var cp = trun.ContentStart.GetPositionAtOffset(ci, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
-                            if (cp != null)
+                            var cpStart = trun.ContentStart.GetPositionAtOffset(ci, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                            var cpEnd = trun.ContentStart.GetPositionAtOffset(ci + 1, Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
+                            if (cpStart != null && cpEnd != null)
                             {
-                                var cr = cp.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
-                                if (cr.Right <= w + 0.5) visChars++;
+                                var rS = cpStart.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                                var rE = cpEnd.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Backward);
+                                if (rE.Right > rS.Left + 0.1 && rE.Right <= w + 0.5) visChars++;
                             }
                         }
                     }
