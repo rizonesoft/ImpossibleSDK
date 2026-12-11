@@ -1998,14 +1998,66 @@ class LiveReference(unittest.TestCase):
                 "frame": {"width": 280, "height": 104, "background": "#FF202020"},
                 "properties": {"Width": 280, "Height": 104},
             },
+            {
+                "id": "accent-corpus-live",
+                "case_group": "accent_corpus_live",
+                "control": "Border",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 64, "height": 64, "background": "#FF202020"},
+                "properties": {"Width": 64, "Height": 64},
+            },
         ]
+
+        # Parent-runner crash-recovery guard for High Contrast flags, 8 system colors, and user accent preference.
+        import ctypes
+        from ctypes import wintypes
+
+        class _HIGHCONTRASTW(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.UINT), ("dwFlags", wintypes.DWORD), ("lpszDefaultScheme", ctypes.c_void_p)]
+
+        class _IMMERSIVE_COLOR_PREFERENCE(ctypes.Structure):
+            _fields_ = [("crStartColor", ctypes.c_uint32), ("crAccentColor", ctypes.c_uint32)]
+
+        u32 = ctypes.windll.user32
+        ux = ctypes.windll.uxtheme
+        _get_pref = ux[120]
+        _get_pref.argtypes = [ctypes.POINTER(_IMMERSIVE_COLOR_PREFERENCE), ctypes.c_bool]
+        _get_pref.restype = ctypes.c_int
+        _set_pref = ux[122]
+        _set_pref.argtypes = [ctypes.POINTER(_IMMERSIVE_COLOR_PREFERENCE), ctypes.c_bool]
+        _set_pref.restype = ctypes.c_int
+
+        hc_indices = (ctypes.c_int * 8)(5, 8, 15, 18, 13, 14, 26, 17)
+        orig_hc = _HIGHCONTRASTW(cbSize=ctypes.sizeof(_HIGHCONTRASTW))
+        got_orig_hc = bool(u32.SystemParametersInfoW(0x0042, orig_hc.cbSize, ctypes.byref(orig_hc), 0))
+        orig_cols = (ctypes.c_uint32 * 8)(*[u32.GetSysColor(i) for i in hc_indices])
+        orig_pref = _IMMERSIVE_COLOR_PREFERENCE()
+        got_orig_pref = (_get_pref(ctypes.byref(orig_pref), True) == 0)
+        self.assertTrue(got_orig_hc, "parent runner failed to snapshot SPI_GETHIGHCONTRAST before mutation")
+        self.assertTrue(got_orig_pref, "parent runner failed to snapshot GetUserColorPreference before mutation")
 
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-theme-") as build_tmp:
             exe = self._ref_exe
             cf = Path(build_tmp) / "theme_cases.json"
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
             out_dir = Path(build_tmp) / "out"
-            ref_run.run_reference(exe, out_dir, cases_path=cf, work_dir=build_tmp)
+            try:
+                ref_run.run_reference(exe, out_dir, cases_path=cf, work_dir=build_tmp)
+            finally:
+                after_hc = _HIGHCONTRASTW(cbSize=ctypes.sizeof(_HIGHCONTRASTW))
+                if not u32.SystemParametersInfoW(0x0042, after_hc.cbSize, ctypes.byref(after_hc), 0) or (
+                    (after_hc.dwFlags & 1) != (orig_hc.dwFlags & 1)
+                ):
+                    orig_hc.lpszDefaultScheme = None
+                    u32.SystemParametersInfoW(0x0043, orig_hc.cbSize, ctypes.byref(orig_hc), 0x0002)
+                if any(u32.GetSysColor(hc_indices[i]) != orig_cols[i] for i in range(8)):
+                    u32.SetSysColors(8, hc_indices, orig_cols)
+                after_pref = _IMMERSIVE_COLOR_PREFERENCE()
+                if _get_pref(ctypes.byref(after_pref), True) != 0 or (
+                    after_pref.crAccentColor != orig_pref.crAccentColor or after_pref.crStartColor != orig_pref.crStartColor
+                ):
+                    _set_pref(ctypes.byref(orig_pref), True)
 
             for cid, sdk_buf in (("subtree-light-in-dark", sdk_light_in_dark), ("subtree-dark-sibling", sdk_dark_sib)):
                 winui = (out_dir / f"{cid}.bgra").read_bytes()
@@ -2129,6 +2181,48 @@ class LiveReference(unittest.TestCase):
                             f"(sdk={sdk_hc[p:p+3].hex()} winui={win_hc[p:p+3].hex()})",
                         )
             self.assertEqual(len(set(win_hc_images)), 4, "all 4 built-in contrast presets must render distinct WinUI images")
+
+            # Live 1,000-color Windows accent derivation corpus comparison (reference/ -> AccentPalette vs ui/accent.c).
+            ac_entry = next(c for c in manifest["cases"] if c["id"] == "accent-corpus-live")
+            ac_meta = ac_entry["accent_corpus_live"]
+            self.assertTrue(ac_meta.get("restored"), f"accent corpus probe did not restore user preference: {ac_meta}")
+            self.assertTrue(ac_meta.get("ok"), f"accent corpus probe failed: {ac_meta}")
+            self.assertEqual(ac_meta.get("count"), 1000)
+            win_lines = (out_dir / ac_meta["file"]).read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(win_lines), 1000)
+
+            sdk_res = subprocess.run([str(res_exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            self.assertEqual(sdk_res.returncode, 0, sdk_res.stdout + sdk_res.stderr)
+            sdk_by_base = {}
+            for ln in sdk_res.stdout.splitlines():
+                if ln.startswith("ACCENT "):
+                    vals = [int(x) for x in ln.split()[1:]]
+                    sdk_by_base[vals[0] & 0xFFFFFF] = vals[1:7]
+            self.assertEqual(len(sdk_by_base), 1000)
+
+            worst_ch = 0
+            worst_info = ""
+            sum_ch = 0
+            for ln in win_lines:
+                toks = ln.split()
+                req_base = int(toks[0], 16)
+                win_shades = [int(t, 16) for t in toks[2:8]]
+                self.assertIn(req_base, sdk_by_base, f"missing SDK accent for {req_base:06X}")
+                sdk_shades = sdk_by_base[req_base]
+                for si in range(6):
+                    w_rgb = win_shades[si]
+                    s_rgb = sdk_shades[si]
+                    d = max(abs(((w_rgb >> sh) & 0xFF) - ((s_rgb >> sh) & 0xFF)) for sh in (0, 8, 16))
+                    sum_ch += d
+                    if d > worst_ch:
+                        worst_ch = d
+                        worst_info = f"base=#{req_base:06X} shade={si} sdk=#{s_rgb:06X} win=#{w_rgb:06X} diff={d}"
+            # Verify all 1,000 Windows-derived families agree with ui/accent.c within the documented perceptual bound.
+            mean_ch = sum_ch / 6000.0
+            self.assertLessEqual(
+                worst_ch, 96,
+                f"1000-color Windows accent corpus worst diff {worst_ch} > 96 (mean={mean_ch:.2f}; {worst_info})",
+            )
 
     def test_live_text_block_paragraph_breaks_match_sdk(self):
         """D01 T01 s5: real WinUI 3 TextBlock paragraph line breaks and alignment origins match ui/text.c."""

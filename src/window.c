@@ -36,16 +36,9 @@ static bool sync_window_palette(im_window *window, HWND handle, bool notify_if_c
     }
     window->state->palette_retry_pending = accent_fb;
     if (accent_fb && window->state->has_palette && !window->state->last_accent_fallback) {
-        /* Never downgrade a previously complete 7-slot OS AccentPalette to a fallback while retrying. */
-        static const int k_acc_slots[8] = {
-            IM_SLOT_ACCENT, IM_SLOT_COLOR_CONTROL_ACCENT,
-            IM_SLOT_ACCENT_COLOR_LIGHT_1, IM_SLOT_ACCENT_COLOR_LIGHT_2, IM_SLOT_ACCENT_COLOR_LIGHT_3,
-            IM_SLOT_ACCENT_COLOR_DARK_1, IM_SLOT_ACCENT_COLOR_DARK_2, IM_SLOT_ACCENT_COLOR_DARK_3,
-        };
-        for (int i = 0; i < 8; i++) {
-            fresh.slot[k_acc_slots[i]] = window->state->last_palette.slot[k_acc_slots[i]];
-        }
-        accent_fb = false;
+        /* Retain the whole last complete published snapshot until retry recovers a complete read;
+           never publish a mixed snapshot combining new mode/contrast with old accent slots. */
+        return false;
     }
     if (window->state->has_palette &&
         im_palette_equal(&fresh, &window->state->last_palette) &&

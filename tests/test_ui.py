@@ -4686,6 +4686,86 @@ class Drawing(unittest.TestCase):
             )
             self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
 
+        # Regression: sync_window_palette retains whole complete snapshot on partial accent fallback
+        # (even when mode changes simultaneously), and forces full-client invalidation on transparency change
+        # even when the IM_THEME_CHANGED handler records partial control damage.
+        cc = None
+        for cand in (LLVM / f"x86_64-w64-mingw32-clang{EXE}", LLVM / f"clang{EXE}"):
+            if cand.exists():
+                cc = str(cand)
+                break
+        self.assertIsNotNone(cc, "missing llvm-mingw clang")
+        with tempfile.TemporaryDirectory() as td:
+            tp = Path(td)
+            (tp / "win_sync_test.c").write_text(
+                '#include <windows.h>\n'
+                'static int g_inval_full = 0;\n'
+                'static BOOL fake_inval(HWND h, const RECT *r, BOOL e) { (void)h; (void)e; if (!r) g_inval_full++; return TRUE; }\n'
+                '#define InvalidateRect fake_inval\n'
+                '#include "window.c"\n'
+                '#undef InvalidateRect\n'
+                'static im_palette g_next_pal;\n'
+                'static bool g_next_trans = true;\n'
+                'static bool g_next_fb = false;\n'
+                'static bool g_next_ok = true;\n'
+                'bool im_win_read_system_settings(im_palette *out_p, bool *out_t, bool *out_fb) {\n'
+                '    if (!g_next_ok) return false;\n'
+                '    *out_p = g_next_pal; *out_t = g_next_trans; *out_fb = g_next_fb; return true;\n'
+                '}\n'
+                'HCURSOR im_win_cursor_for_kind(int k) { (void)k; return NULL; }\n'
+                'static int g_events = 0;\n'
+                'static bool g_partial_dmg = false;\n'
+                'static bool on_ev(im_window *w, const im_event *ev) {\n'
+                '    if (ev->kind == IM_THEME_CHANGED) {\n'
+                '        g_events++;\n'
+                '        if (g_partial_dmg) im_window_invalidate(w, 0, 0, 10, 10);\n'
+                '        return true;\n'
+                '    }\n'
+                '    return false;\n'
+                '}\n'
+                'int main(void) {\n'
+                '    im_window_state st = {0};\n'
+                '    im_window w = { .width = 100, .height = 100, .event = on_ev, .state = &st };\n'
+                '    HWND fake_hwnd = (HWND)(uintptr_t)1;\n'
+                '    /* 1. Initial complete Dark snapshot. */\n'
+                '    g_next_pal = (im_palette){ .theme = IM_DARK };\n'
+                '    g_next_pal.slot[IM_SLOT_ACCENT] = 0xFF112233u;\n'
+                '    g_next_trans = true; g_next_fb = false; g_next_ok = true;\n'
+                '    if (!sync_window_palette(&w, fake_hwnd, false)) return 1;\n'
+                '    if (!st.has_palette || st.last_palette.theme != IM_DARK || st.last_palette.slot[IM_SLOT_ACCENT] != 0xFF112233u) return 2;\n'
+                '    /* 2. Mode switches to Light AND accent falls back (partial refresh): must retain whole Dark snapshot. */\n'
+                '    g_next_pal.theme = IM_LIGHT;\n'
+                '    g_next_pal.slot[IM_SLOT_ACCENT] = 0xFF445566u;\n'
+                '    g_next_fb = true;\n'
+                '    if (sync_window_palette(&w, fake_hwnd, true)) return 3;\n'
+                '    if (st.last_palette.theme != IM_DARK || st.last_palette.slot[IM_SLOT_ACCENT] != 0xFF112233u) return 4;\n'
+                '    if (!st.palette_retry_pending || g_events != 0) return 5;\n'
+                '    /* 3. Retry recovers complete Light snapshot: publishes atomically and fires IM_THEME_CHANGED. */\n'
+                '    g_next_fb = false;\n'
+                '    if (!sync_window_palette(&w, fake_hwnd, true)) return 6;\n'
+                '    if (st.last_palette.theme != IM_LIGHT || st.last_palette.slot[IM_SLOT_ACCENT] != 0xFF445566u) return 7;\n'
+                '    if (st.palette_retry_pending || g_events != 1) return 8;\n'
+                '    /* 4. Transparency toggle with partial control damage still forces full-client invalidation. */\n'
+                '    g_partial_dmg = true; g_next_trans = false; g_inval_full = 0;\n'
+                '    if (!sync_window_palette(&w, fake_hwnd, true)) return 9;\n'
+                '    if (!w.pending_overflow || g_inval_full != 1 || g_events != 2) return 10;\n'
+                '    return 0;\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            exe_ws = tp / "win_sync_test.exe"
+            comp_ws = subprocess.run(
+                [cc, "-std=gnu23", "-DUNICODE", "-D_UNICODE", "-DWIN32_LEAN_AND_MEAN", "-DNOMINMAX",
+                 "-DWINVER=0x0A00", "-D_WIN32_WINNT=0x0A00",
+                 "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"), "-I", str(ROOT / "src"),
+                 str(tp / "win_sync_test.c"), str(ROOT / "ui/theme.c"), str(ROOT / "ui/theme_data.c"),
+                 "-lgdi32", "-luser32", "-ldwmapi", "-o", str(exe_ws)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(comp_ws.returncode, 0, f"win_sync_test compile failed: {comp_ws.stderr}")
+            r_ws = subprocess.run([str(exe_ws)], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=30)
+            self.assertEqual(r_ws.returncode, 0, f"win_sync_test failed rc={r_ws.returncode}")
+
     def test_theme_transitions_pvl_interruptions_and_compiler(self):
         exe = BUILD / "test" / "test-transition.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")

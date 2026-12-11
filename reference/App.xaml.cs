@@ -187,6 +187,22 @@ public partial class App : Application
     [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint Msg, IntPtr wParam, string? lParam, uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
 
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct IMMERSIVE_COLOR_PREFERENCE
+    {
+        public uint crStartColor;
+        public uint crAccentColor;
+    }
+
+    [System.Runtime.InteropServices.DllImport("uxtheme.dll", EntryPoint = "#120")]
+    private static extern int GetUserColorPreference(out IMMERSIVE_COLOR_PREFERENCE pcpPreference, bool fForceReload);
+
+    [System.Runtime.InteropServices.DllImport("uxtheme.dll", EntryPoint = "#122")]
+    private static extern int SetUserColorPreference(ref IMMERSIVE_COLOR_PREFERENCE pcpPreference, bool fForceCommit);
+
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern int RegGetValueW(IntPtr hkey, string lpSubKey, string lpValue, uint dwFlags, out uint pdwType, byte[] pvData, ref uint pcbData);
+
     [System.Runtime.InteropServices.DllImport("shcore.dll")]
     private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
@@ -1982,6 +1998,10 @@ public partial class App : Application
             {
                 entry["high_contrast_live_presets"] = await ProbeHighContrastPresetsAsync(innerFrame, folder, spec.Id);
             }
+            if (string.Equals(spec.CaseGroup, "accent_corpus_live", StringComparison.Ordinal))
+            {
+                entry["accent_corpus_live"] = ProbeAccentCorpus(folder, spec.Id);
+            }
             if (string.Equals(spec.CaseGroup, "text_breaks_live_batch", StringComparison.Ordinal))
             {
                 entry["text_breaks_live_batch"] = await ProbeTextBreaksBatchAsync(window, innerFrame, spec);
@@ -2394,6 +2414,15 @@ public partial class App : Application
 
         var origHc = new HIGHCONTRASTW { cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<HIGHCONTRASTW>() };
         bool gotOrigHc = SystemParametersInfoW(SPI_GETHIGHCONTRAST, origHc.cbSize, ref origHc, 0);
+        if (!gotOrigHc)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["restored"] = false,
+                ["error"] = "SPI_GETHIGHCONTRAST failed before mutation",
+                ["presets"] = new List<Dictionary<string, object?>>(),
+            };
+        }
         uint[] origColors = new uint[colorIndices.Length];
         for (int i = 0; i < colorIndices.Length; i++) origColors[i] = GetSysColor(colorIndices[i]);
 
@@ -2530,16 +2559,21 @@ public partial class App : Application
         }
         finally
         {
-            if (gotOrigHc)
-            {
-                origHc.lpszDefaultScheme = IntPtr.Zero;
-                SystemParametersInfoW(SPI_SETHIGHCONTRAST, origHc.cbSize, ref origHc, SPIF_SENDCHANGE);
-            }
-            SetSysColors(colorIndices.Length, colorIndices, origColors);
+            origHc.lpszDefaultScheme = IntPtr.Zero;
+            bool spiRestored = SystemParametersInfoW(SPI_SETHIGHCONTRAST, origHc.cbSize, ref origHc, SPIF_SENDCHANGE);
+            bool colRestored = SetSysColors(colorIndices.Length, colorIndices, origColors);
             await Task.Delay(300);
+            var afterHc = new HIGHCONTRASTW { cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<HIGHCONTRASTW>() };
+            bool gotAfterHc = SystemParametersInfoW(SPI_GETHIGHCONTRAST, afterHc.cbSize, ref afterHc, 0);
+            bool flagsMatch = gotAfterHc && ((afterHc.dwFlags & HCF_HIGHCONTRASTON) == (origHc.dwFlags & HCF_HIGHCONTRASTON));
+            bool colorsMatch = true;
+            for (int i = 0; i < colorIndices.Length; i++)
+            {
+                if (GetSysColor(colorIndices[i]) != origColors[i]) { colorsMatch = false; break; }
+            }
             var a11yAfter = new AccessibilitySettings();
-            bool origOn = gotOrigHc && ((origHc.dwFlags & HCF_HIGHCONTRASTON) != 0);
-            restored = (a11yAfter.HighContrast == origOn);
+            bool origOn = (origHc.dwFlags & HCF_HIGHCONTRASTON) != 0;
+            restored = spiRestored && colRestored && flagsMatch && colorsMatch && (a11yAfter.HighContrast == origOn);
             host.Children.Remove(rootCanvas);
         }
 
@@ -2547,6 +2581,106 @@ public partial class App : Application
         {
             ["restored"] = restored,
             ["presets"] = presetResults,
+        };
+    }
+
+    private static Dictionary<string, object?> ProbeAccentCorpus(string folder, string caseId)
+    {
+        IntPtr HKEY_CURRENT_USER = new IntPtr(unchecked((int)0x80000001));
+        const uint RRF_RT_REG_BINARY = 0x00000008u;
+
+        int hrOrig = GetUserColorPreference(out IMMERSIVE_COLOR_PREFERENCE origPref, true);
+        if (hrOrig != 0)
+        {
+            return new Dictionary<string, object?>
+            {
+                ["ok"] = false,
+                ["restored"] = false,
+                ["error"] = $"GetUserColorPreference failed: 0x{hrOrig:X8}",
+            };
+        }
+
+        uint[] fixedCases =
+        {
+            0x000000u, 0xFFFFFFu, 0x808080u, 0xFF0000u,
+            0x00FF00u, 0x0000FFu, 0xA94DC1u, 0x0078D7u,
+        };
+        uint seed = 0xACC34714u;
+        var lines = new List<string>(1000);
+        byte[] palBuf = new byte[32];
+        bool ok = true;
+        string? err = null;
+        bool restored = false;
+
+        try
+        {
+            for (int i = 0; i < 1000; i++)
+            {
+                uint rgb;
+                if (i < fixedCases.Length)
+                {
+                    rgb = fixedCases[i];
+                }
+                else
+                {
+                    seed = seed * 1664525u + 1013904223u;
+                    rgb = seed & 0x00FFFFFFu;
+                }
+                uint r = (rgb >> 16) & 0xFFu;
+                uint g = (rgb >> 8) & 0xFFu;
+                uint b = rgb & 0xFFu;
+                var cur = origPref;
+                cur.crAccentColor = 0xFF000000u | (b << 16) | (g << 8) | r;
+                int hrSet = SetUserColorPreference(ref cur, false);
+                if (hrSet != 0)
+                {
+                    ok = false;
+                    err = $"SetUserColorPreference failed at i={i}: 0x{hrSet:X8}";
+                    break;
+                }
+                uint cb = (uint)palBuf.Length;
+                int regRc = RegGetValueW(
+                    HKEY_CURRENT_USER,
+                    "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent",
+                    "AccentPalette",
+                    RRF_RT_REG_BINARY,
+                    out _,
+                    palBuf,
+                    ref cb);
+                if (regRc != 0 || cb < 28)
+                {
+                    ok = false;
+                    err = $"AccentPalette read failed at i={i}: rc={regRc} cb={cb}";
+                    break;
+                }
+                uint l3 = ((uint)palBuf[0] << 16) | ((uint)palBuf[1] << 8) | palBuf[2];
+                uint l2 = ((uint)palBuf[4] << 16) | ((uint)palBuf[5] << 8) | palBuf[6];
+                uint l1 = ((uint)palBuf[8] << 16) | ((uint)palBuf[9] << 8) | palBuf[10];
+                uint bs = ((uint)palBuf[12] << 16) | ((uint)palBuf[13] << 8) | palBuf[14];
+                uint d1 = ((uint)palBuf[16] << 16) | ((uint)palBuf[17] << 8) | palBuf[18];
+                uint d2 = ((uint)palBuf[20] << 16) | ((uint)palBuf[21] << 8) | palBuf[22];
+                uint d3 = ((uint)palBuf[24] << 16) | ((uint)palBuf[25] << 8) | palBuf[26];
+                lines.Add($"{rgb:X6} {bs:X6} {l1:X6} {l2:X6} {l3:X6} {d1:X6} {d2:X6} {d3:X6}");
+            }
+        }
+        finally
+        {
+            int hrRestore = SetUserColorPreference(ref origPref, true);
+            int hrAfter = GetUserColorPreference(out IMMERSIVE_COLOR_PREFERENCE afterPref, true);
+            restored = (hrRestore == 0) && (hrAfter == 0) &&
+                       (afterPref.crAccentColor == origPref.crAccentColor) &&
+                       (afterPref.crStartColor == origPref.crStartColor);
+        }
+
+        string corpusFile = $"{caseId}-corpus.txt";
+        File.WriteAllLines(Path.Combine(folder, corpusFile), lines);
+        return new Dictionary<string, object?>
+        {
+            ["ok"] = ok,
+            ["restored"] = restored,
+            ["count"] = lines.Count,
+            ["file"] = corpusFile,
+            ["error"] = err,
         };
     }
 
