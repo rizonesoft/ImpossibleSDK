@@ -7579,6 +7579,7 @@ class ClipboardTests(unittest.TestCase):
                 self.assertIn("linux clipboard pure OK", rr.stdout)
 
     def test_clipboard_live_windows_roundtrips(self):
+        import time
         if os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true":
             self.assertEqual(
                 os.environ.get("IMPOSSIBLE_LIVE_CLIPBOARD"), "1",
