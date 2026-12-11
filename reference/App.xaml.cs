@@ -2623,7 +2623,9 @@ public partial class App : Application
                 }
                 else
                 {
-                    seed = seed * 1664525u + 1013904223u;
+                    seed ^= seed << 13;
+                    seed ^= seed >> 17;
+                    seed ^= seed << 5;
                     rgb = seed & 0x00FFFFFFu;
                 }
                 uint r = (rgb >> 16) & 0xFFu;
