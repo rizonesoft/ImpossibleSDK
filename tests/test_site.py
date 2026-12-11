@@ -290,7 +290,7 @@ class Site(unittest.TestCase):
         self.refused("no such test: tests.test_seed.Samples.test_consoles")
 
     def test_a_described_file_that_is_gone(self):
-        self.change("docs/guide/testing.md", "sources=tools/prove.py", "sources=tools/proof.py")
+        self.change("docs/guide/testing.md", ",tools/prove.py,", ",tools/proof.py,")
         self.refused("describes a file that is not there")
 
     def test_a_page_left_behind_is_listed_and_published(self):
