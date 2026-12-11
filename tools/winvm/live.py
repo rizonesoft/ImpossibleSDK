@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """The live reference tests, in the test machine and never on this desktop (WSL only).
 
-    python3 tools/winvm/live.py            run a pass if one is owed: 0 passed or none owed, 1 failed, 75 not now
+    python3 tools/winvm/live.py            run a pass: 0 passed, 1 failed, 75 not now
     python3 tools/winvm/live.py --wait     the same, trying again every 2 minutes while the answer is not now
-    python3 tools/winvm/live.py --check    0 when none is owed, 1 when one is
 
-A pass is owed while tests/live-pass.json does not name what reference/, tests/reference/ and COVERED hold now. Not now means
-the machine is busy, another machine is running or memory is short: the pass stays owed. The design is
+Nothing owes a pass here: the `live` job of .github/workflows/build.yml is the proof, and this reproduces a red one. Not now
+means the machine is busy, another machine is running or memory is short. The design is
 docs/specs/2026-11-24-ui-test-vm-design.md.
 """
 import argparse
@@ -32,101 +31,10 @@ except ImportError:  # Windows, where only the tests import this
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-PASS = "tests/live-pass.json"
-COVERED = (
-    "include/impossible/win_host.h",
-    "include/impossible/window.h",
-    "src/host.c",
-    "src/window.c",
-    "src/window_state.h",
-    "tests/test_live.py",
-    "tests/frames.py",
-    "tests/layout_cases.py",
-    "tests/fixtures/layout_reference.json",
-    "tests/fixtures/layout_dump.c",
-    "tests/fixtures/test_input_focus.c",
-    "tests/fixtures/test_panels.c",
-    "tests/fixtures/test_resources.c",
-    "tests/fixtures/test_transition.c",
-    "tests/fixtures/test_shadow_material.c",
-    "tests/fixtures/test_paragraph.c",
-    "tests/fixtures/test_caret.c",
-    "tests/fixtures/test_text.c",
-    "tests/fixtures/test_window_input.c",
-    "tests/fixtures/test_backdrop.c",
-    "tests/fixtures/control_shots.c",
-    "tests/fixtures/path_theme_shots.h",
-    "tests/fixtures/path_theme_shots.xaml",
-    "tests/test_ui.py",
-    "tools/winui/check_package.py",
-    "tools/winui/pin.json",
-    "tools/winui/resources.py",
-    "tools/winui/templates.py",
-    "tools/winvm/needs.json",
-    "ui/accent.c",
-    "ui/accent.h",
-    "ui/animate.c",
-    "ui/animate.h",
-    "ui/button.c",
-    "ui/button.h",
-    "ui/caret.c",
-    "ui/caret.h",
-    "ui/clip.c",
-    "ui/clip.h",
-    "ui/dirty.c",
-    "ui/dirty.h",
-    "ui/draw.c",
-    "ui/draw.h",
-    "ui/focus.c",
-    "ui/focus.h",
-    "ui/font.c",
-    "ui/font.h",
-    "ui/gradient.c",
-    "ui/gradient.h",
-    "ui/host.c",
-    "ui/host.h",
-    "ui/icon.c",
-    "ui/icon.h",
-    "ui/icon_data.c",
-    "ui/icon_data.h",
-    "ui/input.c",
-    "ui/input.h",
-    "ui/layer.c",
-    "ui/layer.h",
-    "ui/layout.c",
-    "ui/layout.h",
-    "ui/material.c",
-    "ui/material.h",
-    "ui/panels.c",
-    "ui/panels.h",
-    "ui/paragraph.c",
-    "ui/paragraph.h",
-    "ui/path.c",
-    "ui/path.h",
-    "ui/resources.c",
-    "ui/resources.h",
-    "ui/shadow.c",
-    "ui/shadow.h",
-    "ui/states.c",
-    "ui/states.h",
-    "ui/template.h",
-    "ui/template_data.c",
-    "ui/text.c",
-    "ui/text.h",
-    "ui/theme.c",
-    "ui/theme.h",
-    "ui/theme_data.c",
-    "ui/theme_data.h",
-    "ui/transition.c",
-    "ui/transition.h",
-    "ui/tree.c",
-    "ui/tree.h",
-)
-TRY = "build/live-try.json"
 CACHE = Path.home() / ".cache/impossible-sdk/winvm"
 NOT_NOW = 75
 FLOOR_MB = 5120         # what must be available to start
-FLOOR_SECONDS = 1800    # from the first try; after that Hyper-V alone decides
+FLOOR_SECONDS = 1800    # of waiting; after that Hyper-V alone decides
 HARD_SECONDS = 270      # the guest turns itself off; with start and stop the turn stays within 300
 TURN_SECONDS = 340      # the last resort, below the 360 inventory waits
 RETRY_SECONDS = 120
@@ -139,14 +47,11 @@ def files(root):
     return sorted({name for name in listed if name and (root / name).is_file()})
 
 
-def owes(name):
-    return name.startswith(("reference/", "tests/reference/")) or name in COVERED
-
-
-def fingerprint(root, names=None):
+def reference_digest(root, names):
+    """What the reference program is built from: the packed one is kept until this changes."""
     digest = hashlib.sha256()
-    for name in names if names is not None else files(root):
-        if owes(name):
+    for name in names:
+        if name.startswith("reference/"):
             digest.update(name.encode() + b"\0" + hashlib.sha256((root / name).read_bytes()).digest())
     return digest.hexdigest()
 
@@ -158,24 +63,9 @@ def read(path):
         return {}
 
 
-def write(path, value):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(path.name + ".part")
-    part.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
-    os.replace(part, path)
-
-
-def owed(root):
-    return read(root / PASS).get("fingerprint") != fingerprint(root)
-
-
-def floor_mb(root, print_now, now):
-    """The memory target holds for 30 minutes from the first try of what is owed."""
-    first = read(root / TRY)
-    if first.get("fingerprint") != print_now:
-        first = {"fingerprint": print_now, "first": now}
-        write(root / TRY, first)
-    return FLOOR_MB if now - first["first"] < FLOOR_SECONDS else 0
+def floor_mb(waited):
+    """The memory target holds for the first 30 minutes of a wait."""
+    return FLOOR_MB if waited < FLOOR_SECONDS else 0
 
 
 def fetch(need):
@@ -254,7 +144,7 @@ def live_test_binaries(root):
 
 
 def pack(root):
-    """The whole job in one folder on a Windows disk: the tree, the program, Python and a font. Its path and fingerprint."""
+    """The whole job in one folder on a Windows disk: the tree, the program, Python and a font. Its path."""
     work = windows_temp() / "impossible-live" / hashlib.sha256(str(root).encode()).hexdigest()[:12]
     job = work / "in"
     for part in ("repo", "python", "fonts"):
@@ -264,7 +154,7 @@ def pack(root):
         target = job / "repo" / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / name, target)
-    packed = fingerprint(job / "repo", names)
+    built_from = reference_digest(job / "repo", names)  # the copy that is built, not a tree that may have moved
     if not (root / "build/linux/build.ninja").is_file() or not shutil.which("cmake"):
         raise RuntimeError("pack requires cmake and configured build/linux to rebuild the live test binaries")
     binaries = live_test_binaries(root)
@@ -284,7 +174,7 @@ def pack(root):
     font = fetch(needs["font"])
     shutil.copyfile(font, job / "fonts" / font.name)
     mark = work / "exe.txt"
-    if not (job / "exe/Reference.exe").is_file() or not mark.is_file() or mark.read_text() != packed:
+    if not (job / "exe/Reference.exe").is_file() or not mark.is_file() or mark.read_text() != built_from:
         mark.unlink(missing_ok=True)
         shutil.rmtree(job / "exe", ignore_errors=True)
         source = work / "source/reference"
@@ -294,8 +184,8 @@ def pack(root):
         if shutil.which("bosun"):
             command = ["bosun", "run", "--", *command]
         _run_with_tree_kill(command, cwd=source, timeout=1200, check=True)
-        mark.write_text(packed)
-    return work, packed
+        mark.write_text(built_from)
+    return work
 
 
 def command_for(settings, work, out, floor, bosun):
@@ -318,17 +208,16 @@ def run_machine(command, out):
     return code, read(out / "result.json")
 
 
-def attempt(root, settings, machine=run_machine, packer=pack, now=time.time):
+def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, now=time.time):
     if not settings.get("name"):
         print("not now: .conclave/local.toml names no machine ([winvm])")
         return NOT_NOW
-    floor = floor_mb(root, fingerprint(root), now())
-    work, packed = packer(root)
+    work = packer(root)
     out = work / f"out-{os.getpid()}-{int(now() * 1000)}"
     try:
         code, result = machine(command_for(settings, work, out.name, floor, bool(shutil.which("bosun"))), out)
         if (code == NOT_NOW and result.get("outcome") != "ran") or result.get("outcome") == "not-now" or (code == 4 and not result):
-            print(f"not now: {result.get('reason', 'the machine is in use, or memory is short')}; the pass stays owed")
+            print(f"not now: {result.get('reason', 'the machine is in use, or memory is short')}")
             return NOT_NOW
         passed = code == 0 and result.get("outcome") == "ran" and result.get("exit") == 0
         log = out / "stdout.txt"
@@ -338,9 +227,6 @@ def attempt(root, settings, machine=run_machine, packer=pack, now=time.time):
         if not passed:
             print(f"FAILED: exit {code}, {result or 'no result'}")
             return 1
-        commit = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"], capture_output=True, text=True, timeout=30).stdout.strip()
-        stamp = time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(now()))
-        write(root / PASS, {"fingerprint": packed, "commit": commit, "at": stamp, "seconds": result.get("seconds")})
         print(f"passed in {result.get('seconds')} s")
         return 0
     finally:
@@ -356,22 +242,13 @@ def settings_of(root):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--check", action="store_true")
     parser.add_argument("--wait", action="store_true")
-    parser.add_argument("--again", action="store_true", help="run a pass even when none is owed")
     given = parser.parse_args(argv)
-    if not owed(ROOT) and not given.again:
-        print("no live pass is owed")
-        return 0
-    if given.check:
-        print("a live pass is owed: python3 tools/winvm/live.py")
-        return 1
+    start = time.monotonic()
     while True:
         with alone(ROOT) as mine:
-            if mine and not owed(ROOT) and not given.again:  # another pass settled it meanwhile
-                return 0
             if mine:
-                code = attempt(ROOT, settings_of(ROOT))
+                code = attempt(ROOT, settings_of(ROOT), floor_mb(time.monotonic() - start))
             else:
                 print("not now: another pass of this checkout is under way")
                 code = NOT_NOW

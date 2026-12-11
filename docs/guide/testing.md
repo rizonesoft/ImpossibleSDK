@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=4 sources=tools/prove.py,tools/build.py,tools/check_imports.py,tools/header_check.py,tests/test_seed.py,tests/test_ui.py,tools/winvm/live.py reviewed=2026-12-08 -->
+<!-- page: group="Guide" order=4 sources=.github/workflows/build.yml,reference/live_job.py,tools/prove.py,tools/build.py,tools/check_imports.py,tools/header_check.py,tests/test_seed.py,tests/test_ui.py,tools/winvm/live.py reviewed=2026-12-11 -->
 # Testing on Windows
 
 How do you prove a program works? Build it in WSL or on Windows, and let Windows itself run the tests against the same files.
@@ -22,10 +22,10 @@ How do you prove a program works? Build it in WSL or on Windows, and let Windows
 ```sh
 python tools/build.py                  # the SDK
 python tools/app_build.py ../Hello     # a program in its own repository
-python3 tools/winvm/live.py            # live WinUI tests, in the test machine (WSL)
+python3 tools/winvm/live.py            # reproduce a red live job, in the test machine (WSL)
 ```
 
-Live tests move the mouse and press keys, so they run in a Hyper-V machine that takes its turn and turns itself off. `--check` says whether a pass is owed, and exit 75 means not now: the machine is busy or memory is short. `[winvm]` in `.conclave/local.toml` names the machine, and `tools/winvm/vm.ps1 -Build` makes it.
+Live tests move the mouse and press keys, so they run in CI: the `live` job of `.github/workflows/build.yml` runs `reference/live_job.py` on every push. It captures real WinUI, holds it against `tests/reference/`, and runs `tests/test_live.py`; a difference, a failure or a skip turns the build red. To reproduce a red job, `tools/winvm/live.py` runs the same pass in a Hyper-V machine that takes its turn and turns itself off; exit 75 means not now: the machine is busy or memory is short. `[winvm]` in `.conclave/local.toml` names the machine, and `tools/winvm/vm.ps1 -Build` makes it.
 
 Captures that refresh `tests/reference/` use the desktop of the person who asks for them:
 
@@ -34,7 +34,7 @@ IMPOSSIBLE_DISPLAY=desktop python3 reference/run.py               # fresh WinUI 
 IMPOSSIBLE_DISPLAY=desktop python3 reference/run.py --update-store # refresh tests/reference/ atomically
 ```
 
-Today the 16 100-percent button cases and 10 corner-radius probes have a matching SDK pixel test (`control-shots.exe`), and the element-tree layout engine (`ui/tree.c`, `ui/layout.c`) is verified offline against `tests/fixtures/layout_reference.json` at five scales (100, 125, 150, 200, and 300 percent) while `tests/live-pass.json` proves that the Hyper-V guest verified both the stored frames and the five-scale panel layout oracle directly against real WinUI 3.
+Today the 16 100-percent button cases and 10 corner-radius probes have a matching SDK pixel test (`control-shots.exe`), and the element-tree layout engine (`ui/tree.c`, `ui/layout.c`) is verified offline against `tests/fixtures/layout_reference.json` at five scales (100, 125, 150, 200, and 300 percent) while the `live` job verifies both the stored frames and the five-scale panel layout oracle directly against real WinUI 3.
 
 ## What is a proof?
 

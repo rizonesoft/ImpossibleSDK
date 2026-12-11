@@ -1,6 +1,6 @@
 # UI test machine design
 
-**Status:** approved by the operator 2026-11-24.
+**Status:** approved by the operator 2026-11-24. **Changed by the operator 2026-12-11:** live tests are proved by the `live` job of `build.yml`, so no pass is owed on the machine any more; it only reproduces a red job. What follows about owed passes is history.
 
 ## Why
 

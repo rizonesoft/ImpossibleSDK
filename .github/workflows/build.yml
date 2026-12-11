@@ -230,8 +230,8 @@ jobs:
           "@
           $ok = [WinAnim]::SystemParametersInfo(0x1043, 0, [IntPtr]1, 0x03)
           Write-Host "SPI_SETCLIENTAREAANIMATION(1) => $ok"
-      - name: Run live WinUI reference tests
+      - name: Capture real WinUI, hold it against the store, and run the live tests
         env:
           IMPOSSIBLE_DISPLAY: desktop
           IMPOSSIBLE_BUILD: build/windows
-        run: python -m unittest tests.test_live -v
+        run: python reference/live_job.py

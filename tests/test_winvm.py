@@ -1,4 +1,4 @@
-"""The live pass: when one is owed, what not now keeps, and that only a real pass is recorded (tools/winvm/live.py)."""
+"""The live pass: CI's live job is its proof, and tools/winvm/live.py runs it in the test machine on request."""
 import json
 import os
 import subprocess
@@ -41,48 +41,66 @@ class LivePass(unittest.TestCase):
             return code, result
         return run
 
-    def attempt(self, code, result, now=1000.0, packed=None):
-        return live.attempt(self.root, SETTINGS, machine=self.machine(code, result), now=lambda: now,
-                            packer=lambda root: (self.work, packed or live.fingerprint(root)))
+    def attempt(self, code, result, floor=live.FLOOR_MB):
+        return live.attempt(self.root, SETTINGS, floor, machine=self.machine(code, result), now=lambda: 1000.0,
+                            packer=lambda root: self.work)
 
-    def test_a_pass_settles_what_it_packed_and_a_change_owes_another(self):
-        self.assertTrue(live.owed(self.root))
-        self.assertEqual(self.attempt(0, {"outcome": "ran", "exit": 0, "seconds": 9}), 0)
-        self.assertFalse(live.owed(self.root))
-        (self.root / "other.txt").write_text("two")
-        self.assertFalse(live.owed(self.root))
-        (self.root / "reference/new.json").write_text("{}")
-        self.assertTrue(live.owed(self.root))
+    def test_the_live_job_is_the_proof_and_a_failure_in_it_is_red(self):
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        job = workflow[workflow.index("\n  live:\n"):]
+        self.assertIn("run: python reference/live_job.py\n", job)
 
-    def test_a_tree_that_moved_during_the_pass_is_still_owed(self):
-        before = live.fingerprint(self.root)
-        (self.root / "tests/test_live.py").write_text("two")
-        self.assertEqual(self.attempt(0, {"outcome": "ran", "exit": 0}, packed=before), 0)
-        self.assertTrue(live.owed(self.root))
+    def test_a_pass_outside_the_test_machine_is_refused_unless_asked_for(self):
+        sys.path.insert(0, str(ROOT / "reference"))
+        import live_job
+        env = {k: v for k, v in os.environ.items() if k not in ("IMPOSSIBLE_DISPLAY", "IMPOSSIBLE_REFERENCE_EXE")}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(live_job, "live_pass") as started:
+            self.assertEqual(live_job.main(), 1)
+        started.assert_not_called()
 
-    def test_not_now_keeps_the_pass_owed(self):
+    def test_a_skipped_live_test_fails_the_pass(self):
+        sys.path.insert(0, str(ROOT / "reference"))
+        import live_job
+
+        class Passes(unittest.TestCase):
+            def test_it(self):
+                pass
+
+        class Skips(unittest.TestCase):
+            @unittest.skip("not here")
+            def test_it(self):
+                pass
+        with mock.patch.object(live_job, "differences", return_value=[]), mock.patch.dict(os.environ), \
+                mock.patch.dict(sys.modules, {"test_live": mock.Mock()}), mock.patch("sys.stdout"):
+            for case, want in ((Passes, 0), (Skips, 1)):
+                suite = unittest.TestSuite([case("test_it")])
+                with mock.patch.object(unittest.defaultTestLoader, "loadTestsFromModule", return_value=suite):
+                    self.assertEqual(live_job.live_pass(mock.Mock(), "Reference.exe"), want)
+
+    def test_not_now_is_neither_passed_nor_failed(self):
         for code, result in ((75, {}), (75, {"outcome": "not-now", "reason": "other is Running"}), (4, {})):
             self.assertEqual(self.attempt(code, result), 75)
-            self.assertFalse((self.root / live.PASS).exists())
         self.assertEqual(live.attempt(self.root, {}, machine=None, packer=None), 75)
 
     def test_nothing_but_a_run_that_exits_0_is_a_pass(self):
         for code, result in ((0, {}), (3, {}), (1, {"outcome": "ran", "exit": 1}), (0, {"outcome": "ran"}),
                              (75, {"outcome": "ran", "exit": 75}), (4, {"outcome": "ran", "exit": 4}), (0, {"outcome": "ran", "exit": 1})):
             self.assertEqual(self.attempt(code, result), 1, (code, result))
-            self.assertTrue(live.owed(self.root))
+        self.assertEqual(self.attempt(0, {"outcome": "ran", "exit": 0}), 0)
 
-    def test_the_memory_target_holds_for_30_minutes_from_the_first_try(self):
-        def floor():
-            command = self.commands[-1]
-            return command[command.index("--min-avail-mb") + 1]
+    def test_the_memory_target_holds_for_the_first_30_minutes_of_a_wait(self):
+        self.assertEqual([live.floor_mb(t) for t in (0, 1799, 1800)], [5120, 5120, 0])
         with mock.patch.object(live.shutil, "which", return_value="bosun"):
-            for now, want in ((1000, "5120"), (2799, "5120"), (2800, "0"), (9000, "0")):
-                self.attempt(75, {}, now=now)
-                self.assertEqual(floor(), want, now)
-            (self.root / "reference/App.xaml.cs").write_text("two")  # a new debt, a new half hour
-            self.attempt(75, {}, now=9001)
-            self.assertEqual(floor(), "5120")
+            self.attempt(75, {}, floor=0)
+        command = self.commands[-1]
+        self.assertEqual(command[command.index("--min-avail-mb") + 1], "0")
+
+    def test_the_packed_program_is_rebuilt_only_when_the_reference_changes(self):
+        before = live.reference_digest(self.root, live.files(self.root))
+        (self.root / "other.txt").write_text("two")
+        self.assertEqual(live.reference_digest(self.root, live.files(self.root)), before)
+        (self.root / "reference/App.xaml.cs").write_text("two")
+        self.assertNotEqual(live.reference_digest(self.root, live.files(self.root)), before)
 
     def test_the_turn_is_taken_in_bosun_where_it_is_and_directly_where_it_is_not(self):
         with mock.patch.object(live.shutil, "which", return_value="bosun"):
@@ -101,27 +119,8 @@ class LivePass(unittest.TestCase):
     def test_a_new_run_never_reads_an_old_result(self):
         def silent(command, out):
             return live.run_machine([sys.executable, "-c", "pass"], out)
-        code = live.attempt(self.root, SETTINGS, machine=silent, packer=lambda root: (self.work, "x"))
+        code = live.attempt(self.root, SETTINGS, machine=silent, packer=lambda root: self.work)
         self.assertEqual(code, 1)
-
-    def test_everything_that_decides_the_verdict_owes_a_pass(self):
-        for name in (
-            "tests/reference/cases.json",
-            "tests/frames.py",
-            "tests/layout_cases.py",
-            "tests/fixtures/layout_reference.json",
-            "tools/winui/check_package.py",
-            "tools/winvm/needs.json",
-            "ui/clip.c",
-            "ui/draw.c",
-            "ui/layer.c",
-            "ui/template_data.c",
-        ):
-            self.attempt(0, {"outcome": "ran", "exit": 0})
-            self.assertFalse(live.owed(self.root))
-            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
-            (self.root / name).write_text("new")
-            self.assertTrue(live.owed(self.root), name)
 
     @unittest.skipUnless(live.fcntl, "a pass runs from WSL")
     def test_one_attempt_of_a_checkout_at_a_time(self):
@@ -131,9 +130,15 @@ class LivePass(unittest.TestCase):
         with live.alone(self.root) as again:
             self.assertTrue(again)
 
-    def test_a_damaged_record_owes_a_pass(self):
-        (self.root / live.PASS).write_text("{")
-        self.assertTrue(live.owed(self.root))
+    def test_live_job_differences_catches_a_capture_that_stopped_waiting_for_its_transition(self):
+        sys.path.insert(0, str(ROOT / "reference"))
+        import live_job
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, awaited in (("fresh", False), ("store", True)):
+                (Path(tmp) / name).mkdir()
+                case = {"id": "a", "control": "Button", "storyboard_awaited": awaited}
+                (Path(tmp) / name / "cases.json").write_text(json.dumps({"cases": [case]}), encoding="utf-8")
+            self.assertEqual(live_job.differences(Path(tmp) / "fresh", Path(tmp) / "store"), ["a: storyboard_awaited differs"])
 
     def test_live_job_differences_catches_extra_captured_case(self):
         sys.path.insert(0, str(ROOT / "reference"))
@@ -219,9 +224,6 @@ class LivePass(unittest.TestCase):
                         break
                     time.sleep(0.02)
                 self.assertTrue(gone, f"grandchild pid {child_pid} still alive after process-group kill")
-
-    def test_control_shots_source_makes_live_pass_owed(self):
-        self.assertTrue(live.owes("tests/fixtures/control_shots.c"))
 
     def test_pack_carries_every_binary_the_live_tests_ask_for(self):
         """A live test that asks for a binary the pack leaves out fails on the machine (2026-12-09: test-text.exe and

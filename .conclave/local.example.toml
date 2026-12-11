@@ -31,7 +31,7 @@ reference = ""
 port_source = ""
 
 [winvm]
-# The Windows machine that runs tests needing a screen (`tools/winvm/vm.ps1`). Empty: live tests are owed, not run.
+# The Windows machine that runs tests needing a screen (`tools/winvm/vm.ps1`). Empty: a red live job is reproduced in CI only.
 name = ""
 # The machine's own folder on a Windows drive, and the Windows ISO it was built from.
 path = ""

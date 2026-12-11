@@ -1,6 +1,7 @@
-"""One live pass inside the test machine (tools/winvm/live.py starts it): every default case captured and held against
-tests/reference, then the live tests. Pixels are held only within a limit: the machine draws without a graphics card and
-with Windows' default accent. Layout, automation and script logs are held exactly."""
+"""One live pass: every default case captured and held against tests/reference, then the live tests; a skipped test fails it.
+The `live` job of .github/workflows/build.yml runs it on every push and is the proof. tools/winvm/live.py runs the same pass
+in the test machine, to reproduce a red job. Pixels are held only within a limit: neither draws with a graphics card or the
+store's accent. Layout, automation and script logs are held exactly."""
 import json
 import os
 import shutil
@@ -17,7 +18,7 @@ except ImportError:  # WSL unit tests import differences() without Windows
 
 ROOT = Path(__file__).resolve().parents[1]
 PIXEL_LIMIT = 40  # a channel's difference; the worst measured on 2026-11-24 was 35, a corner probe
-EXACT = ("width", "height", "layout", "automation", "script_log", "scale_mode", "rendered_text")
+EXACT = ("width", "height", "layout", "automation", "script_log", "scale_mode", "rendered_text", "storyboard_awaited")
 
 
 def register_fonts(folder):
@@ -92,13 +93,23 @@ def differences(fresh_dir, store):
 
 
 def main():
-    here = ROOT.parent
-    exe = here / "exe" / "Reference.exe"
-    os.environ["IMPOSSIBLE_DISPLAY"] = "vm"
-    os.environ["IMPOSSIBLE_REFERENCE_EXE"] = str(exe)
-    register_fonts(here / "fonts")
     sys.path[:0] = [str(ROOT / "tests"), str(ROOT / "reference"), str(ROOT / "tools/winui")]
     import run
+    here = ROOT.parent
+    packed = here / "exe" / "Reference.exe"
+    if packed.is_file():  # the test machine: tools/winvm/live.py brought the program and a font
+        os.environ["IMPOSSIBLE_DISPLAY"] = "vm"
+        register_fonts(here / "fonts")
+        return live_pass(run, packed)
+    if not os.environ.get("IMPOSSIBLE_DISPLAY"):
+        print("a live pass takes the mouse and keyboard: the live job of build.yml runs it, or tools/winvm/live.py")
+        return 1
+    with tempfile.TemporaryDirectory(dir=run.host_temp_root(), prefix="impossible-live-ref-") as folder:
+        return live_pass(run, run.build_reference(folder))
+
+
+def live_pass(run, exe):
+    os.environ["IMPOSSIBLE_REFERENCE_EXE"] = str(exe)  # the live tests use this program too
     out = Path(tempfile.gettempdir()) / "impossible-live-frames"
     shutil.rmtree(out, ignore_errors=True)
     run.run_reference(exe, out)

@@ -1,5 +1,5 @@
 """The live WinUI reference tests: they bring a window to the front and send real mouse, keyboard and touch input, so they
-run in the test machine (python3 tools/winvm/live.py), and on a desktop only when its owner asks."""
+run in the live job of build.yml (or, to reproduce one, python3 tools/winvm/live.py), and on a desktop only when its owner asks."""
 import json
 import os
 import shutil
@@ -75,7 +75,7 @@ class LiveTestBinaryLookup(unittest.TestCase):
 
 @unittest.skipUnless(
     os.environ.get("IMPOSSIBLE_DISPLAY") in ("vm", "desktop"),
-    "live tests take the mouse and keyboard: run python3 tools/winvm/live.py, which uses the test machine",
+    "live tests take the mouse and keyboard: the live job of build.yml runs them, or python3 tools/winvm/live.py in the test machine",
 )
 class LiveReference(unittest.TestCase):
     @classmethod
