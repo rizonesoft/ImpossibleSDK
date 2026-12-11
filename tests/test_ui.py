@@ -3081,6 +3081,9 @@ class Drawing(unittest.TestCase):
                  str(ROOT / "ui/tree.c"), str(ROOT / "ui/layout.c"), str(ROOT / "ui/panels.c"),
                  str(ROOT / "ui/transform.c"), str(ROOT / "ui/theme.c"),
                  str(ROOT / "ui/theme_data.c"), str(ROOT / "ui/template_data.c"),
+                 str(ROOT / "ui/icon.c"), str(ROOT / "ui/icon_data.c"),
+                 str(ROOT / "ui/path.c"), str(ROOT / "ui/draw.c"),
+                 str(ROOT / "ui/layer.c"), str(ROOT / "ui/clip.c"),
                  "-o", str(exe)],
                 capture_output=True, text=True, timeout=60,
             )
@@ -4536,6 +4539,9 @@ class Drawing(unittest.TestCase):
                  str(ROOT / "ui/tree.c"), str(ROOT / "ui/layout.c"), str(ROOT / "ui/panels.c"),
                  str(ROOT / "ui/transform.c"), str(ROOT / "ui/theme.c"),
                  str(ROOT / "ui/theme_data.c"), str(ROOT / "ui/template_data.c"),
+                 str(ROOT / "ui/icon.c"), str(ROOT / "ui/icon_data.c"),
+                 str(ROOT / "ui/path.c"), str(ROOT / "ui/draw.c"),
+                 str(ROOT / "ui/layer.c"), str(ROOT / "ui/clip.c"),
                  "-o", str(exe_p)],
                 capture_output=True, text=True, timeout=60,
             )
