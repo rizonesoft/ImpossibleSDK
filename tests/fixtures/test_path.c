@@ -851,7 +851,7 @@ int im_main(void) {
             { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
             { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
             { "Fill", { IM_TVAL_BRUSH, IM_BRUSH_ControlElevationBorderBrush, 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_ICON, IM_ICON_CHECKMARK, 0, 0, 0, NULL, NULL } },
+            { "Data", { IM_TVAL_ICON, IM_ICON_ADD, 0, 0, 0, NULL, NULL } },
             /* EmptyPath: empty Data="" (IM_TVAL_PATH, b=0) */
             { "Width", { IM_TVAL_FIXED, FX(20), 0, 0, 0, NULL, NULL } },
             { "Height", { IM_TVAL_FIXED, FX(20), 0, 0, 0, NULL, NULL } },
@@ -872,17 +872,19 @@ int im_main(void) {
         im_template_tables tables = {
             setters, elems, props, groups, states, NULL, NULL, NULL, NULL, 0u, NULL, 0u
         };
+        im_palette ic_pal = pal;
+        ic_pal.theme = IM_DARK;
         im_tree tree;
         im_tree_init(&tree, alloc);
-        im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
+        im_node *root = im_tree_instantiate_custom_template(&tree, &ic_pal, &tpl, NULL, elems, props, "root");
         CHECK(root != NULL, "instantiate IconPathRoundtrip");
         if (root) {
             im_node *ip = im_tree_find_by_name(root, "IconPath");
             im_node *ep = im_tree_find_by_name(root, "EmptyPath");
             im_state_machine sm;
-            im_states_init_custom(&sm, &tpl, &tables, &pal);
+            im_states_init_custom(&sm, &tpl, &tables, &ic_pal);
 
-            /* Before dynamic override: static IM_ICON_CHECKMARK -> 16x16 DIPs */
+            /* Before dynamic override: static IM_ICON_ADD -> 16x16 DIPs */
             im_states_go_to(&sm, "Normal", 0);
             im_states_apply_to_tree(&sm, root, 0);
             im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
@@ -891,22 +893,37 @@ int im_main(void) {
 
             uint32_t pix_before[32 * 32], pix_after[32 * 32], pix_empty[32 * 32];
             for (int i = 0; i < 32 * 32; i++) { pix_before[i] = 0x00101010u; pix_after[i] = 0x00101010u; pix_empty[i] = 0x00101010u; }
-            im_surface sb = { .pixels = pix_before, .width = 32, .height = 32, .stride = 32, .palette = pal, .scale = IM_ONE };
+            im_surface sb = { .pixels = pix_before, .width = 32, .height = 32, .stride = 32, .palette = ic_pal, .scale = IM_ONE };
             CHECK(im_states_draw_path_node(&sm, ip, &sb, alloc, NULL, 0), "draw gradient icon before override");
 
-            /* Verify gradient brush produced at least two distinct non-background colors across covered rows. */
-            uint32_t first_col = 0u, second_col = 0u;
-            bool found_two = false;
-            for (int y = 0; y < 16 && !found_two; y++) {
+            /* Verify gradient brush matches distinct brush stops at top (y=1) vs bottom (y=13) covered rows
+               (ControlElevationBorderBrush transitions over the top 3 px in Dark theme; a flat brush cannot pass). */
+            uint32_t top_brush = im_brush_over(&ic_pal, IM_BRUSH_ControlElevationBorderBrush, FX(1), FX(16), IM_ONE);
+            uint32_t bot_brush = im_brush_over(&ic_pal, IM_BRUSH_ControlElevationBorderBrush, FX(13), FX(16), IM_ONE);
+            CHECK(top_brush != bot_brush, "ControlElevationBorderBrush has distinct top and bottom stops");
+            uint32_t pix_flat[32 * 32];
+            for (int i = 0; i < 32 * 32; i++) pix_flat[i] = 0x00101010u;
+            im_surface sf = { .pixels = pix_flat, .width = 32, .height = 32, .stride = 32, .palette = ic_pal, .scale = IM_ONE };
+            /* Paint same icon with flat top_brush color to prove gradient output differs from any single solid stop. */
+            im_node flat_ip = *ip;
+            flat_ip.name = NULL;
+            flat_ip.path_fill_brush = IM_BRUSH_COUNT;
+            flat_ip.path_fill_argb = top_brush;
+            CHECK(im_states_draw_path_node(&sm, &flat_ip, &sf, alloc, NULL, 0), "draw flat icon comparison");
+            int diff_bot = 0, lit_top = 0, lit_bot = 0;
+            for (int y = 0; y < 3; y++) {
                 for (int x = 0; x < 16; x++) {
-                    uint32_t p = pix_before[y * 32 + x];
-                    if (p != 0x00101010u) {
-                        if (first_col == 0u) first_col = p;
-                        else if (p != first_col) { second_col = p; found_two = true; break; }
-                    }
+                    if (pix_before[y * 32 + x] != 0x00101010u) lit_top++;
                 }
             }
-            CHECK(found_two && second_col != first_col, "icon-valued Path.Data with gradient Fill produces distinct colors");
+            for (int y = 4; y < 16; y++) {
+                for (int x = 0; x < 16; x++) {
+                    if (pix_before[y * 32 + x] != 0x00101010u) lit_bot++;
+                    if (pix_before[y * 32 + x] != pix_flat[y * 32 + x]) diff_bot++;
+                }
+            }
+            CHECK(lit_top > 0 && lit_bot > 0 && diff_bot > 0,
+                  "icon-valued Path.Data with gradient Fill diverges from flat top-stop brush on lower half");
 
             /* Enter dynamic override -> IM_ICON_WINDOW_MAXIMIZE -> 10x10 DIPs */
             im_states_go_to(&sm, "Maximized", 10);

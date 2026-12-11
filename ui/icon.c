@@ -3,14 +3,14 @@
 #include "layer.h"
 #include "transform.h"
 
-im_icon_id im_icon_lookup_codepoint(uint32_t codepoint) {
+im_icon_id im_icon_from_codepoint(uint32_t codepoint) {
     uint32_t lo = 0u;
     uint32_t hi = (uint32_t)IM_ICON_CODEPOINT_COUNT;
     while (lo < hi) {
         uint32_t mid = lo + ((hi - lo) >> 1);
         uint32_t cp = im_icon_codepoints[mid].codepoint;
         if (cp == codepoint) {
-            return im_icon_codepoints[mid].icon_id;
+            return (im_icon_id)im_icon_codepoints[mid].icon_id;
         }
         if (cp < codepoint) {
             lo = mid + 1u;
@@ -19,6 +19,10 @@ im_icon_id im_icon_lookup_codepoint(uint32_t codepoint) {
         }
     }
     return IM_ICON_NONE;
+}
+
+im_icon_id im_icon_lookup_codepoint(uint32_t codepoint) {
+    return im_icon_from_codepoint(codepoint);
 }
 
 bool im_icon_has_style(im_icon_id id, im_icon_style style) {
@@ -41,45 +45,55 @@ im_fixed im_icon_intrinsic_size(im_icon_id id) {
     return 16 * IM_ONE;
 }
 
-static inline im_fixed map_coord(im_fixed v, im_fixed origin, im_fixed side, int grid, bool mirror) {
-    int64_t mv = mirror ? ((int64_t)grid * (int64_t)IM_ONE - (int64_t)v) : (int64_t)v;
-    int64_t scaled = (mv * (int64_t)side) / ((int64_t)grid * (int64_t)IM_ONE);
-    return origin + (im_fixed)scaled;
+static inline im_fixed clamp_i64_to_fx(int64_t v) {
+    if (v < (int64_t)INT32_MIN) return INT32_MIN;
+    if (v > (int64_t)INT32_MAX) return INT32_MAX;
+    return (im_fixed)v;
 }
 
-static inline im_fixed map_scale(im_fixed v, im_fixed side, int grid) {
-    return (im_fixed)(((int64_t)v * (int64_t)side) / ((int64_t)grid * (int64_t)IM_ONE));
+static inline im_fixed map_coord64(im_fixed v, int64_t origin, int64_t side, int grid, bool mirror) {
+    int64_t mv = mirror ? ((int64_t)grid * (int64_t)IM_ONE - (int64_t)v) : (int64_t)v;
+    int64_t den = (int64_t)grid * (int64_t)IM_ONE;
+    __int128 num = (__int128)mv * (__int128)side;
+    int64_t scaled = im_sdiv128_i64(num, den);
+    return clamp_i64_to_fx(origin + scaled);
+}
+
+static inline im_fixed map_scale64(im_fixed v, int64_t side, int grid) {
+    int64_t den = (int64_t)grid * (int64_t)IM_ONE;
+    int64_t scaled = im_sdiv128_i64((__int128)v * (__int128)side, den);
+    return clamp_i64_to_fx(scaled);
 }
 
 static void transform_icon_segs(const im_path_seg *src, uint16_t count, im_path_seg *dst,
-                                im_fixed ox, im_fixed oy, im_fixed side, int grid, bool mirror) {
+                                int64_t ox, int64_t oy, int64_t side, int grid, bool mirror) {
     for (uint16_t i = 0; i < count; i++) {
         im_path_seg s = src[i];
         switch (s.cmd) {
             case IM_PATH_MOVE:
             case IM_PATH_LINE:
-                s.x1 = map_coord(s.x1, ox, side, grid, mirror);
-                s.y1 = map_coord(s.y1, oy, side, grid, false);
+                s.x1 = map_coord64(s.x1, ox, side, grid, mirror);
+                s.y1 = map_coord64(s.y1, oy, side, grid, false);
                 break;
             case IM_PATH_QUAD:
-                s.x1 = map_coord(s.x1, ox, side, grid, mirror);
-                s.y1 = map_coord(s.y1, oy, side, grid, false);
-                s.x2 = map_coord(s.x2, ox, side, grid, mirror);
-                s.y2 = map_coord(s.y2, oy, side, grid, false);
+                s.x1 = map_coord64(s.x1, ox, side, grid, mirror);
+                s.y1 = map_coord64(s.y1, oy, side, grid, false);
+                s.x2 = map_coord64(s.x2, ox, side, grid, mirror);
+                s.y2 = map_coord64(s.y2, oy, side, grid, false);
                 break;
             case IM_PATH_CUBIC:
-                s.x1 = map_coord(s.x1, ox, side, grid, mirror);
-                s.y1 = map_coord(s.y1, oy, side, grid, false);
-                s.x2 = map_coord(s.x2, ox, side, grid, mirror);
-                s.y2 = map_coord(s.y2, oy, side, grid, false);
-                s.x3 = map_coord(s.x3, ox, side, grid, mirror);
-                s.y3 = map_coord(s.y3, oy, side, grid, false);
+                s.x1 = map_coord64(s.x1, ox, side, grid, mirror);
+                s.y1 = map_coord64(s.y1, oy, side, grid, false);
+                s.x2 = map_coord64(s.x2, ox, side, grid, mirror);
+                s.y2 = map_coord64(s.y2, oy, side, grid, false);
+                s.x3 = map_coord64(s.x3, ox, side, grid, mirror);
+                s.y3 = map_coord64(s.y3, oy, side, grid, false);
                 break;
             case IM_PATH_ARC:
-                s.x1 = map_scale(s.x1, side, grid);
-                s.y1 = map_scale(s.y1, side, grid);
-                s.x2 = map_coord(s.x2, ox, side, grid, mirror);
-                s.y2 = map_coord(s.y2, oy, side, grid, false);
+                s.x1 = map_scale64(s.x1, side, grid);
+                s.y1 = map_scale64(s.y1, side, grid);
+                s.x2 = map_coord64(s.x2, ox, side, grid, mirror);
+                s.y2 = map_coord64(s.y2, oy, side, grid, false);
                 if (mirror) {
                     s.angle_deg = -s.angle_deg;
                     s.sweep = !s.sweep;
@@ -138,8 +152,19 @@ static inline uint32_t premul_mask(uint32_t dst_pm, uint32_t cut_cov) {
            ((db + 127u) / 255u);
 }
 
+static inline uint32_t scale_premul_opacity(uint32_t pm, im_fixed opacity) {
+    if (opacity >= IM_ONE) return pm;
+    if (opacity <= 0) return 0u;
+    uint32_t op = (uint32_t)opacity;
+    uint32_t a = (uint32_t)(((uint64_t)((pm >> 24) & 0xFFu) * op + (IM_ONE / 2)) >> 16);
+    uint32_t r = (uint32_t)(((uint64_t)((pm >> 16) & 0xFFu) * op + (IM_ONE / 2)) >> 16);
+    uint32_t g = (uint32_t)(((uint64_t)((pm >> 8) & 0xFFu) * op + (IM_ONE / 2)) >> 16);
+    uint32_t b = (uint32_t)(((uint64_t)(pm & 0xFFu) * op + (IM_ONE / 2)) >> 16);
+    return (a << 24) | (r << 16) | (g << 8) | b;
+}
+
 static void composite_premul_onto_surface(im_surface *surface, const uint32_t *glyph_buf,
-                                          int bx0, int by0, int bw, int bh) {
+                                          int bx0, int by0, int bw, int bh, im_fixed opacity) {
     for (int ly = 0; ly < bh; ly++) {
         int dy = by0 + ly;
         if (dy < 0 || dy >= surface->height) continue;
@@ -147,6 +172,8 @@ static void composite_premul_onto_surface(im_surface *surface, const uint32_t *g
         uint32_t *dst_row = surface->pixels + (size_t)dy * (size_t)surface->stride;
         for (int lx = 0; lx < bw; lx++) {
             uint32_t pm = src_row[lx];
+            if (pm == 0u) continue;
+            if (opacity < IM_ONE) pm = scale_premul_opacity(pm, opacity);
             uint32_t sa = (pm >> 24) & 0xFFu;
             if (sa == 0u) continue;
             int dx = bx0 + lx;
@@ -179,15 +206,15 @@ static void composite_premul_onto_surface(im_surface *surface, const uint32_t *g
 }
 
 static bool draw_missing_debug_box(im_surface *surface, im_allocator alloc, im_rect bounds, uint32_t fg_argb) {
-    im_fixed bw = bounds.right - bounds.left;
-    im_fixed bh = bounds.bottom - bounds.top;
-    im_fixed side = (bw < bh) ? bw : bh;
+    int64_t bw = (int64_t)bounds.right - (int64_t)bounds.left;
+    int64_t bh = (int64_t)bounds.bottom - (int64_t)bounds.top;
+    int64_t side = (bw < bh) ? bw : bh;
     if (side <= 0) return true;
-    im_fixed ox = bounds.left + (bw - side) / 2;
-    im_fixed oy = bounds.top + (bh - side) / 2;
-    im_fixed inset = (side > 2 * IM_ONE) ? (IM_ONE / 2) : 0;
-    im_fixed x0 = ox + inset, y0 = oy + inset;
-    im_fixed x1 = ox + side - inset, y1 = oy + side - inset;
+    int64_t ox = (int64_t)bounds.left + (bw - side) / 2;
+    int64_t oy = (int64_t)bounds.top + (bh - side) / 2;
+    int64_t inset = (side > 2 * IM_ONE) ? (IM_ONE / 2) : 0;
+    im_fixed x0 = clamp_i64_to_fx(ox + inset), y0 = clamp_i64_to_fx(oy + inset);
+    im_fixed x1 = clamp_i64_to_fx(ox + side - inset), y1 = clamp_i64_to_fx(oy + side - inset);
     im_path_seg box_segs[9] = {
         {IM_PATH_MOVE, x0, y0, 0, 0, 0, 0, 0, false, false},
         {IM_PATH_LINE, x1, y0, 0, 0, 0, 0, 0, false, false},
@@ -211,22 +238,56 @@ static bool draw_missing_debug_box(im_surface *surface, im_allocator alloc, im_r
     return im_path_stroke_argb(surface, alloc, &pd, &st, fg_argb);
 }
 
-static int64_t i64_abs(int64_t v) {
-    return (v < 0) ? -v : v;
+static uint64_t isqrt128(unsigned __int128 n) {
+    unsigned __int128 x = 0;
+    unsigned __int128 bit = ((unsigned __int128)1) << 126;
+    while (bit > n) bit >>= 2;
+    while (bit != 0) {
+        if (n >= x + bit) {
+            n -= x + bit;
+            x = (x >> 1) + bit;
+        } else {
+            x >>= 1;
+        }
+        bit >>= 2;
+    }
+    return (uint64_t)x;
+}
+
+static int64_t hypot_q30(int64_t a, int64_t b) {
+    uint64_t ua = (a < 0) ? (uint64_t)(-a) : (uint64_t)a;
+    uint64_t ub = (b < 0) ? (uint64_t)(-b) : (uint64_t)b;
+    if (ua == 0u) return (int64_t)ub;
+    if (ub == 0u) return (int64_t)ua;
+    int shift = 0;
+    while (ua > ((uint64_t)1 << 60) || ub > ((uint64_t)1 << 60)) {
+        ua >>= 1;
+        ub >>= 1;
+        shift++;
+    }
+    unsigned __int128 sq = (unsigned __int128)ua * ua + (unsigned __int128)ub * ub;
+    return (int64_t)(isqrt128(sq) << shift);
 }
 
 bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
                      im_rect bounds, uint32_t fg_argb, uint32_t accent_argb,
                      im_path_shader_fn fg_shader, IM_CONTEXT void *fg_shader_ctx,
-                     bool rtl, bool debug_missing) {
+                     im_fixed opacity, im_fixed stroke_scale, bool rtl, bool debug_missing) {
     if (!surface || !surface->pixels || surface->width <= 0 || surface->height <= 0) return true;
-    im_fixed bw = bounds.right - bounds.left;
-    im_fixed bh = bounds.bottom - bounds.top;
+    if (opacity <= 0) return true;
+    if (opacity > IM_ONE) opacity = IM_ONE;
+    int64_t bw = (int64_t)bounds.right - (int64_t)bounds.left;
+    int64_t bh = (int64_t)bounds.bottom - (int64_t)bounds.top;
     if (bw <= 0 || bh <= 0) return true;
 
     if (id <= IM_ICON_NONE || id >= IM_ICON_COUNT) {
         if (!debug_missing) return true;
-        return draw_missing_debug_box(surface, alloc, bounds, fg_argb ? fg_argb : 0xFFFF00FFu);
+        uint32_t col = fg_argb ? fg_argb : 0xFFFF00FFu;
+        if (opacity < IM_ONE) {
+            uint32_t a = (uint32_t)(((uint64_t)((col >> 24) & 0xFFu) * (uint32_t)opacity + (IM_ONE / 2)) >> 16);
+            col = (a << 24) | (col & 0x00FFFFFFu);
+        }
+        return draw_missing_debug_box(surface, alloc, bounds, col);
     }
 
     if (!im_icon_has_style(id, style)) {
@@ -236,9 +297,9 @@ bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_
     im_fixed sc = (surface->scale > 0) ? surface->scale : IM_ONE;
     im_transform dev_tr = surface->transform ? *surface->transform : im_transform_scale(sc, sc);
 
-    /* Compute device-pixel size of bounds along both axes (handles both DPI scale and RenderTransform). */
-    int64_t sx_q30 = i64_abs(dev_tr.m11) + i64_abs(dev_tr.m12);
-    int64_t sy_q30 = i64_abs(dev_tr.m21) + i64_abs(dev_tr.m22);
+    /* Compute Euclidean device-pixel axis lengths so pure rotation never changes optical grid selection. */
+    int64_t sx_q30 = hypot_q30(dev_tr.m11, dev_tr.m12);
+    int64_t sy_q30 = hypot_q30(dev_tr.m21, dev_tr.m22);
     int64_t dev_w = (int64_t)((((__int128)bw * sx_q30) + ((__int128)1 << (IM_TR_SHIFT + 15))) >> (IM_TR_SHIFT + 16));
     int64_t dev_h = (int64_t)((((__int128)bh * sy_q30) + ((__int128)1 << (IM_TR_SHIFT + 15))) >> (IM_TR_SHIFT + 16));
     int64_t dev_min = (dev_w < dev_h) ? dev_w : dev_h;
@@ -249,16 +310,18 @@ bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_
     im_icon_variant var = desc->variants[(int)style * 2 + grid_idx];
     if (var.cmd_count == 0u) return true;
 
-    im_fixed side = (bw < bh) ? bw : bh;
-    im_fixed ox = bounds.left + (bw - side) / 2;
-    im_fixed oy = bounds.top + (bh - side) / 2;
+    int64_t side = (bw < bh) ? bw : bh;
+    int64_t ox = (int64_t)bounds.left + (bw - side) / 2;
+    int64_t oy = (int64_t)bounds.top + (bh - side) / 2;
     bool mirror = rtl && (desc->mirror != 0u);
 
-    /* Compute clipped device bounding box with 2-px margin for round caps/joins. */
+    /* Compute clipped device bounding box in 64-bit Q30 before clamping to viewport, with 2-px margin for round caps. */
     int bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
-    if (!im_transform_viewport_bounds_q30(&dev_tr,
-                                          im_fixed_to_q30(ox), im_fixed_to_q30(oy),
-                                          im_fixed_to_q30(ox + side), im_fixed_to_q30(oy + side),
+    int64_t l_q30 = ox * ((int64_t)1 << (IM_TR_SHIFT - 16));
+    int64_t t_q30 = oy * ((int64_t)1 << (IM_TR_SHIFT - 16));
+    int64_t r_q30 = (ox + side) * ((int64_t)1 << (IM_TR_SHIFT - 16));
+    int64_t b_q30 = (oy + side) * ((int64_t)1 << (IM_TR_SHIFT - 16));
+    if (!im_transform_viewport_bounds_q30(&dev_tr, l_q30, t_q30, r_q30, b_q30,
                                           0, 0, surface->width, surface->height,
                                           &bx0, &by0, &bx1, &by1)) {
         return true;
@@ -349,7 +412,10 @@ bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_
             }
         }
         if (do_stroke) {
-            im_fixed sw = map_scale(cmd->stroke_width, side, grid);
+            im_fixed sw = map_scale64(cmd->stroke_width, side, grid);
+            if (stroke_scale > 0 && stroke_scale != IM_ONE) {
+                sw = clamp_i64_to_fx(((int64_t)sw * (int64_t)stroke_scale + (IM_ONE / 2)) >> 16);
+            }
             if (sw <= 0) sw = IM_ONE / 4;
             bool closed = (cmd->flags & IM_ICON_F_CLOSED) != 0u;
             im_stroke_style st = {
@@ -396,7 +462,7 @@ bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_
     }
 
     if (ok) {
-        composite_premul_onto_surface(surface, glyph_buf, bx0, by0, bw_px, bh_px);
+        composite_premul_onto_surface(surface, glyph_buf, bx0, by0, bw_px, bh_px, opacity);
     }
 
     alloc.free(alloc.ctx, tmp_segs, seg_bytes);
@@ -412,5 +478,6 @@ bool im_icon_draw(im_surface *surface, im_allocator alloc, im_icon_id id, im_ico
 #else
     bool debug_missing = true;
 #endif
-    return im_icon_draw_ex(surface, alloc, id, style, bounds, fg_argb, accent_argb, NULL, NULL, rtl, debug_missing);
+    return im_icon_draw_ex(surface, alloc, id, style, bounds, fg_argb, accent_argb, NULL, NULL,
+                           IM_ONE, IM_ONE, rtl, debug_missing);
 }

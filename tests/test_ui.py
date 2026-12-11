@@ -7191,6 +7191,30 @@ class IconSet(unittest.TestCase):
             self.assertIn("generic.xaml:2", msg)
             self.assertIn("CheckGlyph", msg)
 
+            # Setter Target="CheckGlyph.Data" must also be caught by PINNED_ICON_PATH_SLOTS.
+            fake_xaml.write_text(
+                '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"'
+                ' xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">\n'
+                '  <Setter Target="CheckGlyph.Data" Value="M 0,0 L 10,10 Z" />\n'
+                '</ResourceDictionary>\n',
+                encoding="utf-8",
+            )
+            with self.assertRaises(tpl_mod.TemplateError) as ctx2:
+                tpl_mod.validate_corpus_paths(Path(td))
+            msg2 = str(ctx2.exception)
+            self.assertIn("generic.xaml:2", msg2)
+            self.assertIn("CheckGlyph.Data", msg2)
+
+        # Literal empty Path.Data="" compiles cleanly to a 0-segment empty path (blank even in debug).
+        compiler = tpl_mod.Compiler(ROOT / "ui" / "theme_data.c")
+        empty_val = compiler.parse_value("", "Data", "empty.xaml", 2)
+        self.assertEqual(empty_val["kind"], "IM_TVAL_PATH")
+        self.assertEqual(empty_val["b"], 0)
+
+        # Verify elliptical arcs were lowered to cubics at generation time (0 IM_PATH_ARC segments in icon_data.c).
+        icon_data_c = (ROOT / "ui" / "icon_data.c").read_text(encoding="utf-8")
+        self.assertEqual(icon_data_c.count("    {4,"), 0, "ui/icon_data.c must contain 0 runtime ARC segments")
+
     @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
     def test_icon_renderer_all_818_variants_and_c_suite(self):
         """D01 T02 s6: C icon suite + all 818 authored variants compared to resvg_py over non-black ground with planted-fault checks."""
@@ -7246,8 +7270,14 @@ class IconSet(unittest.TestCase):
         accent_checked = 0
         knockout_checked = 0
         planted_accent_sample = None
-        planted_swap_a = None
-        planted_swap_b = None
+        planted_hole_sample = None
+        planted_shift_sample = None
+
+        def render_svg_rgb(svg_str, sz):
+            png = bytes(resvg_py.svg_to_bytes(svg_string=svg_str))
+            im = Image.open(io.BytesIO(png)).convert("RGBA")
+            comp = Image.alpha_composite(Image.new("RGBA", (sz, sz), bg_rgb + (255,)), im).convert("RGB")
+            return list(comp.get_flattened_data()) if hasattr(comp, "get_flattened_data") else list(comp.getdata())
 
         while off < len(data):
             icon_id, st, grid = struct.unpack_from("<HBB", data, off)
@@ -7266,10 +7296,7 @@ class IconSet(unittest.TestCase):
                     lambda m: m.group(0).replace(fg_hex, acc_hex),
                     svg_text,
                 )
-            png = bytes(resvg_py.svg_to_bytes(svg_string=svg_text))
-            im = Image.open(io.BytesIO(png)).convert("RGBA")
-            comp = Image.alpha_composite(Image.new("RGBA", (grid, grid), bg_rgb + (255,)), im).convert("RGB")
-            ref_rgb = list(comp.get_flattened_data()) if hasattr(comp, "get_flattened_data") else list(comp.getdata())
+            ref_rgb = render_svg_rgb(svg_text, grid)
 
             mae = compare_pixels(px, ref_rgb)
             self.assertLessEqual(
@@ -7288,16 +7315,32 @@ class IconSet(unittest.TestCase):
                 if planted_accent_sample is None and grid == 20:
                     planted_accent_sample = (px, ref_rgb, svg_path)
 
-            # Knocked-out glyphs (containing SVG <mask>) must preserve background inside their masked cutout.
+            # Knocked-out glyphs (containing SVG <mask>) must preserve background at the exact cutout pixels
+            # where stripping the mask would have painted ink over bg_rgb.
             if "<mask" in svg_text:
-                has_bg_inside = any(p == bg_u32 for p in px)
-                self.assertTrue(has_bg_inside, f"{entry['name']} ({style_names[st]} {grid}px) lost background in knockout")
-                knockout_checked += 1
+                unmasked_svg = re.sub(r'\s+mask="url\([^)]*\)"', "", svg_text)
+                unmasked_rgb = render_svg_rgb(unmasked_svg, grid)
+                cutout_indices = [
+                    idx for idx in range(n)
+                    if ref_rgb[idx] == bg_rgb and sum(abs(unmasked_rgb[idx][c] - bg_rgb[c]) for c in range(3)) > 120
+                ]
+                if cutout_indices:
+                    cutout_err = sum(
+                        abs(((px[idx] >> 16) & 0xFF) - bg_rgb[0])
+                        + abs(((px[idx] >> 8) & 0xFF) - bg_rgb[1])
+                        + abs((px[idx] & 0xFF) - bg_rgb[2])
+                        for idx in cutout_indices
+                    ) / (len(cutout_indices) * 3.0)
+                    self.assertLessEqual(
+                        cutout_err, 50.0,
+                        f"{entry['name']} ({style_names[st]} {grid}px) cutout hole error={cutout_err:.2f} > 50.0",
+                    )
+                    knockout_checked += 1
+                    if planted_hole_sample is None and len(cutout_indices) >= 4:
+                        planted_hole_sample = (unmasked_rgb, cutout_indices)
 
-            if entry["name"] == "Home" and st == 0 and grid == 16:
-                planted_swap_a = (px, ref_rgb)
-            elif entry["name"] == "Settings" and st == 0 and grid == 16:
-                planted_swap_b = (px, ref_rgb)
+            if entry["name"] == "Settings" and st == 0 and grid == 16:
+                planted_shift_sample = (px, ref_rgb, grid)
 
             compared += 1
 
@@ -7305,17 +7348,28 @@ class IconSet(unittest.TestCase):
         self.assertGreater(accent_checked, 100)
         self.assertGreater(knockout_checked, 20)
 
-        # Planted-fault checks: swapped glyphs and un-accented accent glyph must fail the 12.0 MAE gate.
-        self.assertIsNotNone(planted_swap_a)
-        self.assertIsNotNone(planted_swap_b)
-        self.assertGreater(compare_pixels(planted_swap_a[0], planted_swap_b[1]), 12.0)
+        # Planted-fault 1: 1-pixel horizontal shift must fail the 12.0 MAE gate.
+        self.assertIsNotNone(planted_shift_sample)
+        s_px, s_ref, s_grid = planted_shift_sample
+        shifted_px = [bg_u32 if (i % s_grid == 0) else s_px[i - 1] for i in range(s_grid * s_grid)]
+        self.assertGreater(compare_pixels(shifted_px, s_ref), 12.0, "planted 1-px shift must fail MAE gate")
 
+        # Planted-fault 2: filled-in knockout hole (unmasked render) must fail the cutout hole error gate.
+        self.assertIsNotNone(planted_hole_sample)
+        unmasked_rgb, cutout_indices = planted_hole_sample
+        filled_hole_err = sum(
+            abs(unmasked_rgb[idx][0] - bg_rgb[0])
+            + abs(unmasked_rgb[idx][1] - bg_rgb[1])
+            + abs(unmasked_rgb[idx][2] - bg_rgb[2])
+            for idx in cutout_indices
+        ) / (len(cutout_indices) * 3.0)
+        self.assertGreater(filled_hole_err, 50.0, "planted filled-in hole must fail cutout gate")
+
+        # Planted-fault 3: monochrome accent glyph must fail the accent-pixel gate.
         self.assertIsNotNone(planted_accent_sample)
         _, ref_acc, acc_svg = planted_accent_sample
         mono_svg = acc_svg.read_text(encoding="utf-8").replace("currentColor", fg_hex)
-        mono_im = Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=mono_svg)))).convert("RGBA")
-        mono_comp = Image.alpha_composite(Image.new("RGBA", (20, 20), bg_rgb + (255,)), mono_im).convert("RGB")
-        mono_rgb = list(mono_comp.get_flattened_data()) if hasattr(mono_comp, "get_flattened_data") else list(mono_comp.getdata())
+        mono_rgb = render_svg_rgb(mono_svg, 20)
         mono_px = [(r << 16) | (g << 8) | b for (r, g, b) in mono_rgb]
         self.assertGreater(compare_pixels(mono_px, ref_acc), 2.0)
         self.assertFalse(

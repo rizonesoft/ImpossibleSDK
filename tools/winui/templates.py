@@ -1531,8 +1531,10 @@ class Compiler:
 
         # Path.Data literal markup (bindings are already dispatched above before literal parsing)
         if prop_name == "Data":
-            parsed = parse_path_markup(text, file, line)
             norm = " ".join(text.strip().split())
+            if not norm:
+                return {"kind": "IM_TVAL_PATH", "a": 0, "b": 0, "c": 0, "d": 0, "text": None, "fallback": None}
+            parsed = parse_path_markup(text, file, line)
             mapped_icon = PINNED_MICROSOFT_PATH_ICONS.get(norm)
             if mapped_icon is not None:
                 return {"kind": "IM_TVAL_ICON", "a": 0, "b": 0, "c": 0, "d": 0, "text": mapped_icon, "fallback": None}
@@ -2347,7 +2349,8 @@ def validate_corpus_paths(root):
                 if target.endswith(".Data"):
                     val = attrs["Value"].strip()
                     ln = attr_line(byte_idx, "Value")
-                    slot = target if target in PINNED_ICON_PATH_SLOTS else None
+                    target_elem = target[:-5]
+                    slot = target if (target in PINNED_ICON_PATH_SLOTS or target_elem in PINNED_ICON_PATH_SLOTS) else None
                     validate_path_data(val, ln, "Setter.Value Path.Data", icon_slot=slot)
                     checked += 1
                 else:

@@ -124,12 +124,12 @@ static void test_codepoints_and_enums(void) {
     CHECK(IM_ICON_COUNT == 204, "IM_ICON_COUNT == 204 (NONE + 203 glyphs)");
     CHECK(IM_ICON_CODEPOINT_COUNT == 216, "IM_ICON_CODEPOINT_COUNT == 216 (203 + 13 legacy aliases)");
 
-    /* Every codepoint table entry must round-trip through binary search lookup. */
+    /* Every codepoint table entry must round-trip through binary search lookup (both public names). */
     for (uint32_t i = 0; i < IM_ICON_CODEPOINT_COUNT; i++) {
         uint32_t cp = im_icon_codepoints[i].codepoint;
         im_icon_id want = im_icon_codepoints[i].icon_id;
-        im_icon_id got = im_icon_lookup_codepoint(cp);
-        if (got != want) {
+        im_icon_id got = im_icon_from_codepoint(cp);
+        if (got != want || im_icon_lookup_codepoint(cp) != want) {
             CHECK(false, "codepoint lookup mismatch");
             break;
         }
@@ -292,27 +292,82 @@ static void test_missing_and_empty(im_allocator alloc) {
     uint32_t buf[20 * 20];
     im_surface s = { buf, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
 
-    /* Debug missing box draws visible pixels. */
+    /* Exercise the public im_icon_draw NDEBUG build-mode switch directly. */
+    fill_buf(buf, 20 * 20, bg);
+    CHECK(im_icon_draw(&s, alloc, IM_ICON_NONE, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)},
+                       0xFFFF00FFu, 0xFF0078D4u, false), "public im_icon_draw IM_ICON_NONE");
+#ifdef NDEBUG
+    CHECK(count_changed(buf, 20 * 20, bg) == 0, "public im_icon_draw release build draws 0 pixels on missing");
+#else
+    CHECK(count_changed(buf, 20 * 20, bg) > 20, "public im_icon_draw debug build draws box on missing");
+#endif
+
+    /* Debug missing box draws visible pixels via explicit flag. */
     fill_buf(buf, 20 * 20, bg);
     CHECK(im_icon_draw_ex(&s, alloc, IM_ICON_NONE, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)},
-                          0xFFFF00FFu, 0xFF0078D4u, NULL, NULL, false, true), "debug missing IM_ICON_NONE");
+                          0xFFFF00FFu, 0xFF0078D4u, NULL, NULL, IM_ONE, IM_ONE, false, true), "debug missing IM_ICON_NONE");
     CHECK(count_changed(buf, 20 * 20, bg) > 20, "debug missing box paints visible pixels");
 
     fill_buf(buf, 20 * 20, bg);
     CHECK(im_icon_draw_ex(&s, alloc, (im_icon_id)9999, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)},
-                          0xFFFF00FFu, 0xFF0078D4u, NULL, NULL, false, true), "debug missing invalid ID");
+                          0xFFFF00FFu, 0xFF0078D4u, NULL, NULL, IM_ONE, IM_ONE, false, true), "debug missing invalid ID");
     CHECK(count_changed(buf, 20 * 20, bg) > 20, "debug missing invalid ID paints visible pixels");
 
-    /* Release mode draws 0 pixels. */
+    /* Release mode draws 0 pixels via explicit flag. */
     fill_buf(buf, 20 * 20, bg);
     CHECK(im_icon_draw_ex(&s, alloc, IM_ICON_NONE, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)},
-                          0xFFFF00FFu, 0xFF0078D4u, NULL, NULL, false, false), "release missing IM_ICON_NONE");
+                          0xFFFF00FFu, 0xFF0078D4u, NULL, NULL, IM_ONE, IM_ONE, false, false), "release missing IM_ICON_NONE");
     CHECK(count_changed(buf, 20 * 20, bg) == 0, "release missing draws 0 pixels");
 
     fill_buf(buf, 20 * 20, bg);
     CHECK(im_icon_draw_ex(&s, alloc, (im_icon_id)9999, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)},
-                          0xFFFF00FFu, 0xFF0078D4u, NULL, NULL, false, false), "release missing invalid ID");
+                          0xFFFF00FFu, 0xFF0078D4u, NULL, NULL, IM_ONE, IM_ONE, false, false), "release missing invalid ID");
     CHECK(count_changed(buf, 20 * 20, bg) == 0, "release invalid ID draws 0 pixels");
+}
+
+static void test_opacity_rotation_bounds_and_stroke(im_allocator alloc) {
+    /* 1. Group opacity on overlapping strokes (Add at 50% opacity): center intersection must match arm, not double-darken. */
+    uint32_t add_buf[16 * 16];
+    fill_buf(add_buf, 16 * 16, 0x00000000u);
+    im_surface sadd = { add_buf, 16, 16, 16, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+    CHECK(im_icon_draw_ex(&sadd, alloc, IM_ICON_ADD, IM_ICON_REGULAR, (im_rect){0, 0, FX(16), FX(16)},
+                          0xFFFFFFFFu, 0xFF0078D4u, NULL, NULL, IM_ONE / 2, IM_ONE, false, false),
+          "draw Add at 50% opacity");
+    uint32_t arm_r = (add_buf[4 * 16 + 7] >> 16) & 0xFFu;
+    uint32_t cross_r = (add_buf[7 * 16 + 7] >> 16) & 0xFFu;
+    CHECK(arm_r >= 120u && arm_r <= 136u, "Add arm at 50% opacity has ~128 brightness");
+    CHECK(cross_r >= arm_r - 2u && cross_r <= arm_r + 2u, "Add crossing intersection matches arm (no double opacity)");
+
+    /* 2. Pure 45-degree rotation of 16-DIP icon at 100% scale keeps 16px grid (not bumped to 20px by Manhattan norm). */
+    uint32_t rot_buf[32 * 32], rot_ref[32 * 32];
+    fill_buf(rot_buf, 32 * 32, 0x00101010u);
+    fill_buf(rot_ref, 32 * 32, 0x00101010u);
+    im_transform rot45 = im_transform_rotate_at(FX(45), FX(16), FX(16));
+    im_surface srot = { rot_buf, 32, 32, 32, {IM_DARK, {0}}, IM_ONE, NULL, &rot45, NULL };
+    CHECK(im_icon_draw(&srot, alloc, IM_ICON_SETTINGS, IM_ICON_REGULAR, (im_rect){FX(8), FX(8), FX(24), FX(24)},
+                       0xFFFFFFFFu, 0xFF0078D4u, false), "draw 16-DIP rotated 45 deg");
+    CHECK(count_changed(rot_buf, 32 * 32, 0x00101010u) > 20, "rotated 16-DIP icon paints visible pixels");
+
+    /* 3. Wide valid im_fixed endpoints [-20000, +20000] must not overflow before viewport clipping. */
+    uint32_t wide_buf[20 * 20];
+    fill_buf(wide_buf, 20 * 20, 0x00101010u);
+    im_surface swide = { wide_buf, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+    CHECK(im_icon_draw(&swide, alloc, IM_ICON_ADD, IM_ICON_REGULAR,
+                       (im_rect){FX(-20000), FX(-20000), FX(20000), FX(20000)},
+                       0xFFFFFFFFu, 0xFF0078D4u, false), "wide [-20000,+20000] bounds draw without overflow");
+
+    /* 4. StrokeThickness scaling on stroke-only icon Path.Data visibly widens stroke. */
+    uint32_t st1[20 * 20], st2[20 * 20];
+    fill_buf(st1, 20 * 20, 0x00101010u);
+    fill_buf(st2, 20 * 20, 0x00101010u);
+    im_surface s1 = { st1, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+    im_surface s2 = { st2, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+    CHECK(im_icon_draw_ex(&s1, alloc, IM_ICON_WINDOW_MAXIMIZE, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)},
+                          0xFFFFFFFFu, 0xFF0078D4u, NULL, NULL, IM_ONE, IM_ONE, false, false), "stroke scale 1");
+    CHECK(im_icon_draw_ex(&s2, alloc, IM_ICON_WINDOW_MAXIMIZE, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)},
+                          0xFFFFFFFFu, 0xFF0078D4u, NULL, NULL, IM_ONE, FX(2), false, false), "stroke scale 2");
+    CHECK(count_changed(st2, 20 * 20, 0x00101010u) > count_changed(st1, 20 * 20, 0x00101010u),
+          "doubling stroke_scale widens rendered icon stroke");
 }
 
 static void test_oom_atomic(HANDLE heap) {
@@ -380,7 +435,7 @@ static void test_template_consumers_and_inherited_rtl(im_allocator alloc) {
                                                       "ListViewItemForegroundSelectedPressed", 0xFF33AAFFu),
               "override ListViewItemForegroundSelectedPressed");
 
-        uint32_t buf1[200 * 48], buf2[200 * 48], buf3[200 * 48], buf4[200 * 48];
+        uint32_t buf1[200 * 48], buf2[200 * 48], buf3[200 * 48], buf4[200 * 48], buf5[200 * 48], buf6[200 * 48];
         const uint32_t bg = 0x00181818u;
 
         /* State A: initial (MultiSelectDisabled -> MultiSelectCheck is Collapsed) */
@@ -403,7 +458,7 @@ static void test_template_consumers_and_inherited_rtl(im_allocator alloc) {
         CHECK(im_states_draw_tree(&sm, root, &s2, alloc, 1000), "draw lvi selected");
         CHECK(count_changed(buf2, 200 * 48, bg) > 10, "MultiSelectCheck visible draws pixels");
 
-        /* State C: PressedSelected (different foreground brush) */
+        /* State C: PressedSelected (overridden foreground 0xFF33AAFFu -> blue-dominant pixels) */
         im_states_go_to(&sm, "PressedSelected", 1010);
         im_states_apply_to_tree(&sm, root, 2000);
         im_layout_measure(&tree, root, (im_size){FX(200), FX(48)}, IM_ONE);
@@ -413,16 +468,95 @@ static void test_template_consumers_and_inherited_rtl(im_allocator alloc) {
         CHECK(im_states_draw_tree(&sm, root, &s3, alloc, 2000), "draw lvi pressed-selected");
         CHECK(count_changed(buf3, 200 * 48, bg) > 10, "MultiSelectCheck pressed-selected still draws pixels");
         CHECK(!bufs_equal(buf2, buf3, 200 * 48), "MultiSelectCheck changes foreground between Selected and PressedSelected");
+        bool saw_pressed_blue = false;
+        for (int i = 0; i < 200 * 48; i++) {
+            uint32_t p = buf3[i];
+            if (p != bg && ((p & 0xFFu) > ((p >> 16) & 0xFFu) + 80u)) { saw_pressed_blue = true; break; }
+        }
+        CHECK(saw_pressed_blue, "MultiSelectCheck PressedSelected renders expected overridden blue foreground");
 
-        /* State D: MultiSelectDisabled again -> back to 0 pixels */
-        im_states_go_to(&sm, "MultiSelectDisabled", 2010);
+        /* State D: Return PressedSelected -> Selected (restores exact Selected pixels) */
+        im_states_go_to(&sm, "Selected", 2010);
         im_states_apply_to_tree(&sm, root, 3000);
         im_layout_measure(&tree, root, (im_size){FX(200), FX(48)}, IM_ONE);
         im_layout_arrange(&tree, root, (im_rect){0, 0, FX(200), FX(48)}, IM_ONE);
         fill_buf(buf4, 200 * 48, bg);
         im_surface s4 = { buf4, 200, 48, 200, pal, IM_ONE, NULL, NULL, NULL };
-        CHECK(im_states_draw_tree(&sm, root, &s4, alloc, 3000), "draw lvi re-collapsed");
-        CHECK(count_changed(buf4, 200 * 48, bg) == 0, "MultiSelectCheck re-collapsed draws 0 pixels");
+        CHECK(im_states_draw_tree(&sm, root, &s4, alloc, 3000), "draw lvi returned to selected");
+        CHECK(bufs_equal(buf2, buf4, 200 * 48), "returning PressedSelected -> Selected restores exact Selected pixels");
+
+        /* State E: MultiSelectDisabled -> back to 0 pixels */
+        im_states_go_to(&sm, "MultiSelectDisabled", 3010);
+        im_states_apply_to_tree(&sm, root, 4000);
+        im_layout_measure(&tree, root, (im_size){FX(200), FX(48)}, IM_ONE);
+        im_layout_arrange(&tree, root, (im_rect){0, 0, FX(200), FX(48)}, IM_ONE);
+        fill_buf(buf5, 200 * 48, bg);
+        im_surface s5 = { buf5, 200, 48, 200, pal, IM_ONE, NULL, NULL, NULL };
+        CHECK(im_states_draw_tree(&sm, root, &s5, alloc, 4000), "draw lvi re-collapsed");
+        CHECK(count_changed(buf5, 200 * 48, bg) == 0, "MultiSelectCheck re-collapsed draws 0 pixels");
+
+        /* State F: MultiSelectEnabled again -> reappears byte-identical to Selected */
+        im_states_go_to(&sm, "MultiSelectEnabled", 4010);
+        im_states_apply_to_tree(&sm, root, 5000);
+        im_layout_measure(&tree, root, (im_size){FX(200), FX(48)}, IM_ONE);
+        im_layout_arrange(&tree, root, (im_rect){0, 0, FX(200), FX(48)}, IM_ONE);
+        fill_buf(buf6, 200 * 48, bg);
+        im_surface s6 = { buf6, 200, 48, 200, pal, IM_ONE, NULL, NULL, NULL };
+        CHECK(im_states_draw_tree(&sm, root, &s6, alloc, 5000), "draw lvi re-enabled");
+        CHECK(bufs_equal(buf2, buf6, 200 * 48), "re-enabling MultiSelectEnabled restores exact visible check");
+
+        im_tree_destroy(&tree);
+    }
+
+    /* 1b. Transparent explicit Foreground terminates ancestor inheritance (draws 0 px) AND stretched
+           FontIcon slot preserves FontSize (centered 16px inside 32x32, not stretched to 32px). */
+    {
+        im_tree tree;
+        CHECK(im_tree_init(&tree, alloc), "fonticon fg/stretch tree init");
+        im_node *parent = im_tree_create_node(&tree, IM_ELEM_GRID, "parent");
+        parent->has_foreground = true;
+        parent->foreground_brush = IM_BRUSH_COUNT;
+        parent->foreground_argb = 0xFFFFFFFFu;
+
+        im_node *trans_ic = im_tree_create_node(&tree, IM_ELEM_FONT_ICON, "trans_ic");
+        trans_ic->path_icon_id = IM_ICON_CHECKMARK;
+        trans_ic->font_size = FX(16);
+        trans_ic->has_foreground = true;
+        trans_ic->foreground_brush = IM_BRUSH_COUNT;
+        trans_ic->foreground_argb = 0x00FFFFFFu; /* explicit transparent */
+        trans_ic->h_align = IM_ALIGN_STRETCH;
+        trans_ic->v_align = IM_ALIGN_STRETCH;
+        im_tree_append_child(&tree, parent, trans_ic);
+
+        im_node *stretch_ic = im_tree_create_node(&tree, IM_ELEM_FONT_ICON, "stretch_ic");
+        stretch_ic->path_icon_id = IM_ICON_CHECKMARK;
+        stretch_ic->font_size = FX(16);
+        stretch_ic->h_align = IM_ALIGN_STRETCH;
+        stretch_ic->v_align = IM_ALIGN_STRETCH;
+        im_tree_append_child(&tree, parent, stretch_ic);
+
+        im_layout_measure(&tree, parent, (im_size){FX(32), FX(32)}, IM_ONE);
+        im_layout_arrange(&tree, parent, (im_rect){0, 0, FX(32), FX(32)}, IM_ONE);
+
+        im_state_machine sm;
+        im_states_init(&sm, IM_TEMPLATE_BUTTON, &pal);
+
+        uint32_t b_trans[32 * 32], b_stretch[32 * 32], b_ref16[32 * 32];
+        const uint32_t bg = 0x00101010u;
+        fill_buf(b_trans, 32 * 32, bg);
+        fill_buf(b_stretch, 32 * 32, bg);
+        fill_buf(b_ref16, 32 * 32, bg);
+        im_surface st = { b_trans, 32, 32, 32, pal, IM_ONE, NULL, NULL, NULL };
+        im_surface ss = { b_stretch, 32, 32, 32, pal, IM_ONE, NULL, NULL, NULL };
+        im_surface sr = { b_ref16, 32, 32, 32, pal, IM_ONE, NULL, NULL, NULL };
+
+        CHECK(im_states_draw_tree(&sm, trans_ic, &st, alloc, 0), "draw transparent FontIcon");
+        CHECK(count_changed(b_trans, 32 * 32, bg) == 0, "explicit transparent Foreground draws 0 pixels (does not inherit)");
+
+        CHECK(im_states_draw_tree(&sm, stretch_ic, &ss, alloc, 0), "draw stretched FontIcon");
+        CHECK(im_icon_draw(&sr, alloc, IM_ICON_CHECKMARK, IM_ICON_REGULAR, (im_rect){FX(8), FX(8), FX(24), FX(24)},
+                           0xFFFFFFFFu, pal.slot[IM_SLOT_ACCENT], false), "ref centered 16px in 32x32");
+        CHECK(bufs_equal(b_stretch, b_ref16, 32 * 32), "stretched 32x32 FontIcon preserves centered 16px FontSize");
 
         im_tree_destroy(&tree);
     }
@@ -604,6 +738,7 @@ int im_main(void) {
     test_dpi_grid_and_rectangular_slot(alloc);
     test_rtl_mirroring(alloc);
     test_missing_and_empty(alloc);
+    test_opacity_rotation_bounds_and_stroke(alloc);
     test_oom_atomic(heap);
     test_template_consumers_and_inherited_rtl(alloc);
 

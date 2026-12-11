@@ -15,6 +15,9 @@ extern "C" {
 extern const im_path_seg im_icon_path_segs[];
 
 /* Look up an im_icon_id by Segoe Fluent Icons or legacy alias codepoint (returns IM_ICON_NONE if unmapped). */
+im_icon_id im_icon_from_codepoint(uint32_t codepoint);
+
+/* Alias for im_icon_from_codepoint: look up an im_icon_id by Segoe Fluent Icons or legacy alias codepoint. */
 im_icon_id im_icon_lookup_codepoint(uint32_t codepoint);
 
 /* Return true if the given icon has authored artwork for style (IM_ICON_REGULAR is always true for valid icons). */
@@ -27,20 +30,23 @@ bool im_icon_should_mirror(im_icon_id id);
 im_fixed im_icon_intrinsic_size(im_icon_id id);
 
 /* Draw an icon into bounds on surface using fg_argb (and accent_argb for IM_ICON_ACCENT).
-   Selects the 16 px grid when round(min(dev_w, dev_h)) <= 18 px and the 20 px grid otherwise, preserving the full
-   authored viewBox centered uniformly inside bounds. Falls back to IM_ICON_REGULAR if style is unauthored.
-   Mirrors horizontally when rtl && im_icon_should_mirror(id). For missing/invalid icon IDs, draws a visible box in
-   debug builds (!defined(NDEBUG)) and nothing in release builds. Returns false on allocation failure with surface untouched. */
+   Selects the 16 px grid when round(min(dev_w, dev_h)) <= 18 px (measured by Euclidean transformed axis length)
+   and the 20 px grid otherwise, preserving the full authored viewBox centered uniformly inside bounds.
+   Falls back to IM_ICON_REGULAR if style is unauthored. Mirrors horizontally when rtl && im_icon_should_mirror(id).
+   For missing/invalid icon IDs, draws a visible box in debug builds (!defined(NDEBUG)) and nothing in release builds.
+   Returns false on allocation failure with surface untouched. */
 bool im_icon_draw(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
                   im_rect bounds, uint32_t fg_argb, uint32_t accent_argb, bool rtl);
 
 /* Extended icon draw allowing an optional local-space foreground shader callback (when fg_shader != NULL, used for
-   multi-stop gradient brushes) and explicit control over debug_missing box rendering on invalid/missing icon IDs.
-   Returns false on allocation failure with destination pixels untouched and all scratch allocations freed. */
+   multi-stop gradient brushes), group opacity (0..IM_ONE) applied once to the composed glyph, stroke_scale
+   (IM_ONE for authored stroke width, >0 to scale authored strokes), and explicit control over debug_missing box
+   rendering on invalid/missing icon IDs. Returns false on allocation failure with destination pixels untouched
+   and all scratch allocations freed. */
 bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
                      im_rect bounds, uint32_t fg_argb, uint32_t accent_argb,
                      im_path_shader_fn fg_shader, IM_CONTEXT void *fg_shader_ctx,
-                     bool rtl, bool debug_missing);
+                     im_fixed opacity, im_fixed stroke_scale, bool rtl, bool debug_missing);
 
 #ifdef __cplusplus
 }

@@ -1539,31 +1539,82 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
     if (!im_node_device_transform(node, sc, &dev_tr)) return true;
 
     if (is_icon_data) {
-        /* Icon-valued Path.Data renders through the Impossible Symbols vector renderer, honouring
-           solid or gradient Fill/Stroke brush, effective opacity, and inherited RTL FlowDirection. */
-        bool use_fill = has_fill;
-        uint32_t ic_argb = use_fill ? fill_argb : stroke_argb;
-        bool ic_is_grad = use_fill ? fill_is_grad : stroke_is_grad;
-        enum im_brush_id ic_brush = use_fill ? fill_brush : stroke_brush;
-        if (use_group_opacity && !ic_is_grad) {
-            ic_argb = apply_node_opacity(ic_argb, eff_op);
-            if ((ic_argb >> 24) == 0u) return true;
+        /* Icon-valued Path.Data renders through the Impossible Symbols vector renderer, applying node
+           opacity once to the composed glyph, honouring Fill, Stroke + StrokeThickness, gradient shaders,
+           and inherited RTL FlowDirection. */
+        uint32_t raw_fill = fill_argb;
+        uint32_t raw_stroke = stroke_argb;
+        /* Undo per-brush opacity when !use_group_opacity so im_icon_draw_ex applies eff_op once to the composed glyph. */
+        if (!use_group_opacity && eff_op < IM_ONE) {
+            /* Re-fetch un-attenuated solid alpha from the brush/node when needed via eff_op == IM_ONE path below. */
+            if (has_fill && !fill_is_grad) {
+                uint32_t a = (fill_argb >> 24) & 0xFFu;
+                uint32_t orig_a = (uint32_t)(((uint64_t)a * (uint64_t)IM_ONE + (uint64_t)(eff_op / 2)) / (uint64_t)eff_op);
+                if (orig_a > 255u) orig_a = 255u;
+                raw_fill = (orig_a << 24) | (fill_argb & 0x00FFFFFFu);
+            }
+            if (has_stroke && !stroke_is_grad) {
+                uint32_t a = (stroke_argb >> 24) & 0xFFu;
+                uint32_t orig_a = (uint32_t)(((uint64_t)a * (uint64_t)IM_ONE + (uint64_t)(eff_op / 2)) / (uint64_t)eff_op);
+                if (orig_a > 255u) orig_a = 255u;
+                raw_stroke = (orig_a << 24) | (stroke_argb & 0x00FFFFFFu);
+            }
         }
-        uint32_t accent_argb = apply_node_opacity(sm->palette.slot[IM_SLOT_ACCENT], eff_op);
-        path_brush_shader_ctx ic_sh_ctx = { &sm->palette, ic_brush, h_dev, 0, h_dev, sc, eff_op };
-        im_path_shader_fn ic_sh = ic_is_grad ? path_theme_brush_shader : NULL;
+        uint32_t accent_argb = sm->palette.slot[IM_SLOT_ACCENT];
+        path_brush_shader_ctx fill_ic_ctx = { &sm->palette, fill_brush, h_dev, 0, h_dev, sc, IM_ONE };
+        path_brush_shader_ctx stroke_ic_ctx = { &sm->palette, stroke_brush, h_dev, 0, h_dev, sc, IM_ONE };
+        im_path_shader_fn fill_ic_sh = (has_fill && fill_is_grad) ? path_theme_brush_shader : NULL;
+        im_path_shader_fn stroke_ic_sh = (has_stroke && stroke_is_grad) ? path_theme_brush_shader : NULL;
         bool rtl = (im_node_effective_flow_direction(node) == IM_FLOW_RTL);
 #ifdef NDEBUG
         bool debug_missing = false;
 #else
         bool debug_missing = true;
 #endif
+        im_rect ic_rect = {0, 0, (im_fixed)w, (im_fixed)h};
         const im_transform *saved = surface->transform;
         surface->transform = &dev_tr;
-        bool ok_ic = im_icon_draw_ex(surface, alloc, icon_id, IM_ICON_REGULAR,
-                                     (im_rect){0, 0, (im_fixed)w, (im_fixed)h},
-                                     ic_argb, accent_argb, ic_sh, ic_sh ? &ic_sh_ctx : NULL,
-                                     rtl, debug_missing);
+        bool ok_ic = true;
+        if (has_fill && has_stroke) {
+            /* Both Fill and Stroke visible: composite in a group-opacity layer if eff_op < 1 so neither is dropped. */
+            im_layer_ctx ic_layers;
+            bool ic_created = false, ic_pushed = false;
+            im_fixed pass_op = eff_op;
+            if (eff_op < IM_ONE) {
+                uint8_t op8 = (uint8_t)(((uint64_t)eff_op * 255u + (IM_ONE / 2)) >> 16);
+                im_rect full_bounds = { 0, 0, (im_fixed)(surface->width * IM_ONE), (im_fixed)(surface->height * IM_ONE) };
+                if (!surface->layers) {
+                    size_t cap = (size_t)surface->width * (size_t)surface->height * 4u + 4096u;
+                    if (!im_layer_init(&ic_layers, surface, alloc, cap)) { surface->transform = saved; return false; }
+                    ic_created = true;
+                }
+                if (im_layer_push(surface->layers, full_bounds, op8, false, (im_radii){0, 0, 0, 0}) == IM_LAYER_ERR) {
+                    if (ic_created) im_layer_destroy(&ic_layers);
+                    surface->transform = saved;
+                    return false;
+                }
+                ic_pushed = true;
+                pass_op = IM_ONE;
+            }
+            ok_ic = im_icon_draw_ex(surface, alloc, icon_id, IM_ICON_REGULAR, ic_rect,
+                                    raw_fill, accent_argb, fill_ic_sh, fill_ic_sh ? &fill_ic_ctx : NULL,
+                                    pass_op, IM_ONE, rtl, debug_missing);
+            if (ok_ic) {
+                ok_ic = im_icon_draw_ex(surface, alloc, icon_id, IM_ICON_REGULAR, ic_rect,
+                                        raw_stroke, accent_argb, stroke_ic_sh, stroke_ic_sh ? &stroke_ic_ctx : NULL,
+                                        pass_op, eff_st, rtl, debug_missing);
+            }
+            if (ic_pushed) im_layer_pop(surface->layers);
+            if (ic_created) im_layer_destroy(&ic_layers);
+        } else if (has_fill) {
+            ok_ic = im_icon_draw_ex(surface, alloc, icon_id, IM_ICON_REGULAR, ic_rect,
+                                    raw_fill, accent_argb, fill_ic_sh, fill_ic_sh ? &fill_ic_ctx : NULL,
+                                    eff_op, IM_ONE, rtl, debug_missing);
+        } else {
+            ok_ic = im_icon_draw_ex(surface, alloc, icon_id, IM_ICON_REGULAR, ic_rect,
+                                    raw_stroke, accent_argb, stroke_ic_sh, stroke_ic_sh ? &stroke_ic_ctx : NULL,
+                                    eff_op, eff_st, rtl, debug_missing);
+        }
         surface->transform = saved;
         return ok_ic;
     }
@@ -1694,12 +1745,15 @@ static bool im_states_draw_icon_element(const im_state_machine *sm, const im_nod
     uint32_t fg_argb = 0u;
     bool fg_trans = false;
     bool fg_is_grad = false;
+    bool found_fg = false;
     bool has_fg = false;
     uint32_t ov = 0u;
 
-    /* Resolve Foreground from node or nearest ancestor (WinUI TextElement.Foreground inheritance). */
-    for (const im_node *anc = node; anc != NULL && !has_fg; anc = anc->parent) {
+    /* Resolve Foreground from node or nearest ancestor (WinUI TextElement.Foreground inheritance).
+       An explicit transparent Foreground terminates inheritance and paints nothing. */
+    for (const im_node *anc = node; anc != NULL && !found_fg; anc = anc->parent) {
         if (anc->name && im_states_sample_brush(sm, anc->name, "Foreground", now_ms, &fg_brush, &fg_argb, &fg_trans)) {
+            found_fg = true;
             if (!fg_trans && fg_brush < IM_BRUSH_COUNT) {
                 if (im_resources_lookup_brush_override(node, wp, fg_brush, &ov)) {
                     fg_argb = ov;
@@ -1713,6 +1767,7 @@ static bool im_states_draw_icon_element(const im_state_machine *sm, const im_nod
                 has_fg = ((fg_argb >> 24) != 0u);
             }
         } else if (anc->has_foreground) {
+            found_fg = true;
             if (anc->foreground_brush < IM_BRUSH_COUNT) {
                 fg_brush = anc->foreground_brush;
                 if (im_resources_lookup_brush_override(node, wp, fg_brush, &ov)) {
@@ -1729,22 +1784,23 @@ static bool im_states_draw_icon_element(const im_state_machine *sm, const im_nod
             }
         }
     }
-    if (!has_fg) {
+    if (!found_fg) {
         fg_argb = im_brush_over(&eff_pal, IM_BRUSH_TextFillColorPrimaryBrush, 0, h_dev, sc);
         has_fg = ((fg_argb >> 24) != 0u);
     }
     if (!has_fg) return true;
 
-    if (!fg_is_grad) {
-        fg_argb = apply_node_opacity(fg_argb, eff_op);
-        if ((fg_argb >> 24) == 0u) return true;
-    }
-
     im_transform dev_tr;
     if (!im_node_device_transform(node, sc, &dev_tr)) return true;
 
-    uint32_t accent_argb = apply_node_opacity(eff_pal.slot[IM_SLOT_ACCENT], eff_op);
-    path_brush_shader_ctx fg_sh_ctx = { &eff_pal, fg_brush, h_dev, 0, h_dev, sc, eff_op };
+    /* Center the FontSize glyph inside the arranged slot so stretching the slot does not distort FontSize. */
+    im_fixed glyph_sz = (node->font_size > 0) ? node->font_size : im_icon_intrinsic_size(node->path_icon_id);
+    im_fixed gx = (im_fixed)((w - (int64_t)glyph_sz) / 2);
+    im_fixed gy = (im_fixed)((h - (int64_t)glyph_sz) / 2);
+    im_rect glyph_rect = { gx, gy, gx + glyph_sz, gy + glyph_sz };
+
+    uint32_t accent_argb = eff_pal.slot[IM_SLOT_ACCENT];
+    path_brush_shader_ctx fg_sh_ctx = { &eff_pal, fg_brush, h_dev, 0, h_dev, sc, IM_ONE };
     im_path_shader_fn fg_sh = fg_is_grad ? path_theme_brush_shader : NULL;
     bool rtl = (im_node_effective_flow_direction(node) == IM_FLOW_RTL);
 #ifdef NDEBUG
@@ -1755,9 +1811,8 @@ static bool im_states_draw_icon_element(const im_state_machine *sm, const im_nod
     const im_transform *saved = surface->transform;
     surface->transform = &dev_tr;
     bool ok = im_icon_draw_ex(surface, alloc, node->path_icon_id, IM_ICON_REGULAR,
-                              (im_rect){0, 0, (im_fixed)w, (im_fixed)h},
-                              fg_argb, accent_argb, fg_sh, fg_sh ? &fg_sh_ctx : NULL,
-                              rtl, debug_missing);
+                              glyph_rect, fg_argb, accent_argb, fg_sh, fg_sh ? &fg_sh_ctx : NULL,
+                              eff_op, IM_ONE, rtl, debug_missing);
     surface->transform = saved;
     return ok;
 }

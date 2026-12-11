@@ -9,6 +9,7 @@ Usage:
 from __future__ import annotations
 
 import json
+import math
 import re
 import sys
 from pathlib import Path
@@ -101,17 +102,126 @@ def build_icon_mapping(manifest: list[dict]) -> tuple[list[tuple[str, str, int, 
     return ordered, name_to_enum, aliases_c
 
 
+def _arc_to_cubics(x0: float, y0: float, rx: float, ry: float, angle_deg: float,
+                   large_arc: bool, sweep: bool, x1: float, y1: float) -> list[dict]:
+    """Convert an SVG endpoint-parameterized elliptical arc into <= 45-degree IM_PATH_CUBIC segments (W3C SVG F.6.5/F.6.6)."""
+    if abs(x0 - x1) < 1e-9 and abs(y0 - y1) < 1e-9:
+        return []
+    rx = abs(rx)
+    ry = abs(ry)
+    if rx < 1e-9 or ry < 1e-9:
+        return [{"cmd": 1, "x1": _fx16(x1), "y1": _fx16(y1), "x2": 0, "y2": 0, "x3": 0, "y3": 0,
+                 "angle_deg": 0, "large_arc": False, "sweep": False}]
+    phi = math.radians(angle_deg)
+    cosphi, sinphi = math.cos(phi), math.sin(phi)
+    dx2, dy2 = (x0 - x1) * 0.5, (y0 - y1) * 0.5
+    x1p = cosphi * dx2 + sinphi * dy2
+    y1p = -sinphi * dx2 + cosphi * dy2
+    rx2, ry2 = rx * rx, ry * ry
+    x1p2, y1p2 = x1p * x1p, y1p * y1p
+    lam = x1p2 / rx2 + y1p2 / ry2
+    if lam > 1.0:
+        s = math.sqrt(lam)
+        rx *= s
+        ry *= s
+        rx2, ry2 = rx * rx, ry * ry
+    num = max(0.0, rx2 * ry2 - rx2 * y1p2 - ry2 * x1p2)
+    den = rx2 * y1p2 + ry2 * x1p2
+    coef = math.sqrt(num / den) if den > 1e-18 else 0.0
+    if large_arc == sweep:
+        coef = -coef
+    cxp = coef * (rx * y1p / ry)
+    cyp = coef * (-ry * x1p / rx)
+    cx = cosphi * cxp - sinphi * cyp + (x0 + x1) * 0.5
+    cy = sinphi * cxp + cosphi * cyp + (y0 + y1) * 0.5
+
+    def vec_angle(ux: float, uy: float, vx: float, vy: float) -> float:
+        dot = ux * vx + uy * vy
+        mag = math.hypot(ux, uy) * math.hypot(vx, vy)
+        ang = math.acos(max(-1.0, min(1.0, dot / mag))) if mag > 1e-18 else 0.0
+        if ux * vy - uy * vx < 0.0:
+            ang = -ang
+        return ang
+
+    vx0, vy0 = (x1p - cxp) / rx, (y1p - cyp) / ry
+    vx1, vy1 = (-x1p - cxp) / rx, (-y1p - cyp) / ry
+    theta1 = vec_angle(1.0, 0.0, vx0, vy0)
+    dtheta = vec_angle(vx0, vy0, vx1, vy1)
+    if not sweep and dtheta > 0.0:
+        dtheta -= 2.0 * math.pi
+    elif sweep and dtheta < 0.0:
+        dtheta += 2.0 * math.pi
+
+    n_segs = max(1, int(math.ceil(abs(dtheta) / (math.pi / 4.0))))
+    step = dtheta / n_segs
+    alpha = (4.0 / 3.0) * math.tan(step / 4.0)
+
+    def map_pt(ex: float, ey: float) -> tuple[float, float]:
+        px = cx + cosphi * (rx * ex) - sinphi * (ry * ey)
+        py = cy + sinphi * (rx * ex) + cosphi * (ry * ey)
+        return px, py
+
+    out = []
+    t = theta1
+    for i in range(n_segs):
+        t_next = theta1 + step * (i + 1)
+        ct0, st0 = math.cos(t), math.sin(t)
+        ct1, st1 = math.cos(t_next), math.sin(t_next)
+        c1x, c1y = map_pt(ct0 - alpha * st0, st0 + alpha * ct0)
+        c2x, c2y = map_pt(ct1 + alpha * st1, st1 - alpha * ct1)
+        ex, ey = (x1, y1) if i == n_segs - 1 else map_pt(ct1, st1)
+        out.append({
+            "cmd": 3,
+            "x1": _fx16(c1x), "y1": _fx16(c1y),
+            "x2": _fx16(c2x), "y2": _fx16(c2y),
+            "x3": _fx16(ex), "y3": _fx16(ey),
+            "angle_deg": 0, "large_arc": False, "sweep": False,
+        })
+        t = t_next
+    return out
+
+
 def _compile_part_ops(parts, style: str, segs_out: list[tuple]) -> list[tuple[int, int, int, int, int]]:
     """Convert icons/source/core.py Parts into flat (op, flags, stroke_w_fx, seg_start, seg_count) commands,
-    matching icons/source/render.py semantics 1:1."""
+    matching icons/source/render.py semantics 1:1. Elliptical arcs are lowered to cubics at generation time."""
     cmds: list[tuple[int, int, int, int, int]] = []
     has_drawn = False
 
     def emit_path(d_str: str) -> tuple[int, int]:
         parsed = tpl_mod.parse_path_markup(d_str, "icons/source/glyphs2.py", 1)
         start = len(segs_out)
-        segs_out.extend(parsed["segs"])
-        return start, len(parsed["segs"])
+        cur_x, cur_y = 0.0, 0.0
+        sub_x, sub_y = 0.0, 0.0
+        for seg in parsed["segs"]:
+            cmd = seg["cmd"]
+            if cmd == 0:
+                cur_x, cur_y = seg["x1"] / 65536.0, seg["y1"] / 65536.0
+                sub_x, sub_y = cur_x, cur_y
+                segs_out.append(seg)
+            elif cmd == 1:
+                cur_x, cur_y = seg["x1"] / 65536.0, seg["y1"] / 65536.0
+                segs_out.append(seg)
+            elif cmd == 2:
+                cur_x, cur_y = seg["x2"] / 65536.0, seg["y2"] / 65536.0
+                segs_out.append(seg)
+            elif cmd == 3:
+                cur_x, cur_y = seg["x3"] / 65536.0, seg["y3"] / 65536.0
+                segs_out.append(seg)
+            elif cmd == 4:
+                ex, ey = seg["x2"] / 65536.0, seg["y2"] / 65536.0
+                cubics = _arc_to_cubics(
+                    cur_x, cur_y,
+                    seg["x1"] / 65536.0, seg["y1"] / 65536.0,
+                    seg["angle_deg"] / 65536.0,
+                    bool(seg["large_arc"]), bool(seg["sweep"]),
+                    ex, ey,
+                )
+                segs_out.extend(cubics)
+                cur_x, cur_y = ex, ey
+            else:
+                cur_x, cur_y = sub_x, sub_y
+                segs_out.append(seg)
+        return start, len(segs_out) - start
 
     for p in parts:
         if p.role == "cutout" and style != "filled":
@@ -372,18 +482,6 @@ def generate() -> tuple[str, str]:
         c_lines.append(f"    {{0x{cp:04X}u, (uint16_t){ename}}},")
     c_lines += [
         "};",
-        "",
-        "im_icon_id im_icon_from_codepoint(uint32_t codepoint) {",
-        "    uint32_t lo = 0u, hi = im_icon_codepoint_count;",
-        "    while (lo < hi) {",
-        "        uint32_t mid = lo + ((hi - lo) >> 1);",
-        "        uint32_t cur = im_icon_codepoints[mid].codepoint;",
-        "        if (cur < codepoint) lo = mid + 1u;",
-        "        else if (cur > codepoint) hi = mid;",
-        "        else return (im_icon_id)im_icon_codepoints[mid].icon_id;",
-        "    }",
-        "    return IM_ICON_NONE;",
-        "}",
         "",
     ]
 
