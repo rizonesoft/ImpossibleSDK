@@ -46,7 +46,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 11 | §11 | Transforms and pictures | §10 | [x] |
 | 12 | §12 | Shadows and materials | §8, §10 | [x] |
 | 13 | §13 | Paths, arcs and gradients | §1, §17 | [x] |
-| 14 | §14 | Theme, accent and contrast changes while running | §4, §8 | [ ] |
+| 14 | §14 | Theme, accent and contrast changes while running | §4, §8 | [x] |
 | 15 | §15 | Theme transitions | §4, §11 | [x] |
 | 16 | §16 | Remaining panels | §3 | [x] |
 | 17 | §17 | Reference program for any control | -- | [x] |
@@ -469,6 +469,9 @@ Light, dark and accent change at any moment on the whole window or on one subtre
 - [x] Commit: `ui: themes change while running`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-11 | §14 | 2d84766b2f4903d9f7a5dee045b1e4e4a69e11a4
+> **Review:** `docs/reviews/d01-t01-s14.json`
 
 ## 15. Theme transitions
 

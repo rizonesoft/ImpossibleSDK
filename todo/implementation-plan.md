@@ -25,7 +25,7 @@ Sections: 26 | Checklist items: 142
 | [x]    | D01 T01 §11 | Transforms and pictures                          | windows-host                  | 6     |
 | [x]    | D01 T01 §12 | Shadows and materials                            | windows-host, display-session | 6     |
 | [x]    | D01 T01 §13 | Paths, arcs and gradients                        | windows-host                  | 6     |
-| [ ]    | D01 T01 §14 | Theme, accent and contrast changes while running | windows-host, display-session | 6     |
+| [x]    | D01 T01 §14 | Theme, accent and contrast changes while running | windows-host, display-session | 6     |
 | [x]    | D01 T01 §15 | Theme transitions                                | windows-host, display-session | 5     |
 | [x]    | D01 T01 §16 | Remaining panels                                 | windows-host                  | 6     |
 | [x]    | D01 T01 §18 | Drawing speed budgets                            | windows-host                  | 6     |
@@ -312,6 +312,6 @@ Sections: 3 | Checklist items: 8
 | [ ]    | D01 T01 §21 | Transition and bench P3 polish    | none                                    | 2     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 58/250 verified sections, 36 ready to run now.
+Progress: 59/250 verified sections, 36 ready to run now.
 
 Checklist: 326/1873 items completed (includes Commit items).
