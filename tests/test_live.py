@@ -2203,25 +2203,35 @@ class LiveReference(unittest.TestCase):
             worst_ch = 0
             worst_info = ""
             sum_ch = 0
-            for ln in win_lines:
+            sample_rows = []
+            for idx, ln in enumerate(win_lines):
                 toks = ln.split()
                 req_base = int(toks[0], 16)
+                win_base = int(toks[1], 16)
                 win_shades = [int(t, 16) for t in toks[2:8]]
                 self.assertIn(req_base, sdk_by_base, f"missing SDK accent for {req_base:06X}")
                 sdk_shades = sdk_by_base[req_base]
+                row_max = 0
                 for si in range(6):
                     w_rgb = win_shades[si]
                     s_rgb = sdk_shades[si]
                     d = max(abs(((w_rgb >> sh) & 0xFF) - ((s_rgb >> sh) & 0xFF)) for sh in (0, 8, 16))
                     sum_ch += d
+                    if d > row_max:
+                        row_max = d
                     if d > worst_ch:
                         worst_ch = d
-                        worst_info = f"base=#{req_base:06X} shade={si} sdk=#{s_rgb:06X} win=#{w_rgb:06X} diff={d}"
+                        worst_info = f"base=#{req_base:06X} win_base=#{win_base:06X} shade={si} sdk=#{s_rgb:06X} win=#{w_rgb:06X} diff={d}"
+                if idx < 8 or req_base == 0xFBFA07:
+                    w_hex = ",".join(f"{x:06X}" for x in win_shades)
+                    s_hex = ",".join(f"{x:06X}" for x in sdk_shades)
+                    sample_rows.append(f"  req={req_base:06X} win_base={win_base:06X} max={row_max} win=[{w_hex}] sdk=[{s_hex}]")
             # Verify all 1,000 Windows-derived families agree with ui/accent.c within the documented perceptual bound.
             mean_ch = sum_ch / 6000.0
             self.assertLessEqual(
                 worst_ch, 96,
-                f"1000-color Windows accent corpus worst diff {worst_ch} > 96 (mean={mean_ch:.2f}; {worst_info})",
+                f"1000-color Windows accent corpus worst diff {worst_ch} > 96 (mean={mean_ch:.2f}; {worst_info})\n"
+                + "\n".join(sample_rows),
             )
 
     def test_live_text_block_paragraph_breaks_match_sdk(self):
