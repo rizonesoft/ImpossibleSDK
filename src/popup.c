@@ -296,12 +296,51 @@ static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect s
     if (rc_anchor.right <= rc_anchor.left) rc_anchor.right = rc_anchor.left + 1;
     if (rc_anchor.bottom <= rc_anchor.top) rc_anchor.bottom = rc_anchor.top + 1;
 
-    HMONITOR mon = MonitorFromRect(&rc_anchor, MONITOR_DEFAULTTONEAREST);
-    if (!mon && owner_hwnd) mon = MonitorFromWindow(owner_hwnd, MONITOR_DEFAULTTONEAREST);
-    MONITORINFO mi = {.cbSize = sizeof(mi)};
-    if (!mon || !GetMonitorInfoW(mon, &mi)) {
-        return false;
+    /* Probe the anchor rect plus all four corners to gather every distinct HMONITOR the anchor touches,
+       then run im_popup_select_monitor over their rcWork areas so native selection matches portable
+       work-area overlap even across taskbar insets at display seams. */
+    RECT probes[5] = {
+        rc_anchor,
+        { rc_anchor.left, rc_anchor.top, rc_anchor.left + 1, rc_anchor.top + 1 },
+        { rc_anchor.right - 1, rc_anchor.top, rc_anchor.right, rc_anchor.top + 1 },
+        { rc_anchor.left, rc_anchor.bottom - 1, rc_anchor.left + 1, rc_anchor.bottom },
+        { rc_anchor.right - 1, rc_anchor.bottom - 1, rc_anchor.right, rc_anchor.bottom },
+    };
+    HMONITOR hmons[5];
+    im_popup_monitor pmons[5];
+    int32_t mcount = 0;
+    for (int i = 0; i < 5; i++) {
+        HMONITOR cand = MonitorFromRect(&probes[i], MONITOR_DEFAULTTONEAREST);
+        if (!cand) continue;
+        bool dup = false;
+        for (int32_t j = 0; j < mcount; j++) {
+            if (hmons[j] == cand) { dup = true; break; }
+        }
+        if (dup) continue;
+        MONITORINFO cmi = {.cbSize = sizeof(cmi)};
+        if (GetMonitorInfoW(cand, &cmi)) {
+            hmons[mcount] = cand;
+            pmons[mcount].work_area = (im_popup_rect){cmi.rcWork.left, cmi.rcWork.top, cmi.rcWork.right, cmi.rcWork.bottom};
+            pmons[mcount].dpi = 96;
+            mcount++;
+        }
     }
+    if (mcount == 0 && owner_hwnd) {
+        HMONITOR om = MonitorFromWindow(owner_hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO omi = {.cbSize = sizeof(omi)};
+        if (om && GetMonitorInfoW(om, &omi)) {
+            hmons[0] = om;
+            pmons[0].work_area = (im_popup_rect){omi.rcWork.left, omi.rcWork.top, omi.rcWork.right, omi.rcWork.bottom};
+            pmons[0].dpi = 96;
+            mcount = 1;
+        }
+    }
+    if (mcount == 0) return false;
+
+    int32_t chosen = im_popup_select_monitor(screen_anchor, pmons, mcount);
+    if (chosen < 0 || chosen >= mcount) chosen = 0;
+    HMONITOR mon = hmons[chosen];
+    im_popup_rect work = pmons[chosen].work_area;
 
     RECT prev_rect = {0};
     bool have_prev = (!initial_hidden && GetWindowRect(popup_hwnd, &prev_rect));
@@ -311,7 +350,7 @@ static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect s
 
     /* Move onto the destination monitor only when hidden or changing monitors so PerMonitorV2 reports destination DPI. */
     if (initial_hidden || cur_mon != mon) {
-        if (!SetWindowPos(popup_hwnd, NULL, mi.rcWork.left, mi.rcWork.top, 0, 0,
+        if (!SetWindowPos(popup_hwnd, NULL, work.left, work.top, 0, 0,
                           SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE)) {
             return false;
         }
@@ -321,13 +360,10 @@ static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect s
     if (dpi <= 0 && owner_hwnd) dpi = (int)GetDpiForWindow(owner_hwnd);
     if (dpi <= 0) dpi = 96;
 
-    im_popup_monitor pm = {
-        .work_area = {mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom},
-        .dpi = dpi,
-    };
+    pmons[chosen].dpi = dpi;
     im_popup_rect placed = {0, 0, 0, 0};
     if (!im_popup_place(screen_anchor, width_dip, height_dip, (im_popup_placement)placement,
-                        &pm, 1, &placed, NULL)) {
+                        &pmons[chosen], 1, &placed, NULL)) {
         if (moved_for_dpi && have_prev) {
             SetWindowPos(popup_hwnd, NULL, prev_rect.left, prev_rect.top, 0, 0,
                          SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);

@@ -367,8 +367,8 @@ static int test_native_popups(void) {
     CHECK(wt_res.count == 0 && !wt_res.loop_ok && !wt_res.open_ok && wt_res.open_err == IM_WINDOW_ERR_LOOP_ACTIVE,
           "non-owner thread sees 0 open windows and refuses run_loop/open without blocking");
 
-    /* Capture active window BEFORE opening pop-up. */
-    HWND active_before = GetActiveWindow();
+    /* Verify owner1 is explicitly the active window BEFORE opening pop-up. */
+    CHECK(GetActiveWindow() == h_o1, "owner1 is active before opening popup");
 
     /* Open pop-up p1 on owner1. */
     popup_test_ctx p1ctx = {0};
@@ -385,7 +385,7 @@ static int test_native_popups(void) {
     };
     im_popup_handle h1 = im_popup_open(&owner1, &cfg1);
     CHECK(h1 != 0u && im_popup_is_open(h1) && im_popup_open_count(&owner1) == 1, "p1 opened on owner1");
-    CHECK(GetActiveWindow() == active_before, "opening popup did not steal activation");
+    CHECK(GetActiveWindow() == h_o1, "owner1 stays active immediately after opening popup");
     im_popup_bounds b1 = {0};
     CHECK(im_popup_get_bounds(h1, &b1) && b1.right > b1.left && b1.bottom > b1.top, "p1 bounds valid");
 
@@ -419,11 +419,13 @@ static int test_native_popups(void) {
     CHECK(p1ctx.paints >= 1, "popup paint callback executed");
     CHECK(p1ctx.downs == 1 && p1ctx.ups == 1 && p1ctx.last_x == 22 && p1ctx.last_y == 18,
           "popup received pointer down/up at exact client coordinates");
-    /* Press then lose capture (WM_CAPTURECHANGED) delivers IM_POINTER_CANCEL to popup. */
+    /* Press assigns real Win32 capture to p1_hwnd; transferring capture to h_o1 delivers real WM_CAPTURECHANGED -> IM_POINTER_CANCEL. */
     SendMessageW(p1_hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(22, 18));
-    SendMessageW(p1_hwnd, WM_CAPTURECHANGED, 0, 0);
-    CHECK(p1ctx.cancels == 1, "popup received IM_POINTER_CANCEL on capture loss");
-    CHECK(GetActiveWindow() == active_before, "active window unchanged after clicking popup");
+    HWND prev_cap = SetCapture(h_o1);
+    ReleaseCapture();
+    CHECK(prev_cap == p1_hwnd, "Windows assigned native mouse capture to popup HWND on press");
+    CHECK(p1ctx.cancels == 1, "popup received IM_POINTER_CANCEL when native capture moved to owner");
+    CHECK(GetActiveWindow() == h_o1, "owner1 stays active after clicking popup");
 
     /* Native WM_CLOSE on a live popup HWND dismisses it cleanly and invalidates its handle. */
     popup_test_ctx pclose_ctx = {0};
@@ -448,7 +450,7 @@ static int test_native_popups(void) {
 
     /* Move p1 without activating. */
     CHECK(im_popup_move(h1, (im_popup_bounds){ 40, 40, 90, 60 }, 140, 90, IM_POPUP_EDGE_RIGHT, true), "move p1");
-    CHECK(GetActiveWindow() == active_before, "moving popup did not steal activation");
+    CHECK(GetActiveWindow() == h_o1, "owner1 stays active after moving popup");
 
     /* Close p1, open p2 (reusing slot 0 with bumped generation), verify stale h1 cannot move/close p2. */
     CHECK(im_popup_close(h1), "close p1");
