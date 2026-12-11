@@ -35,8 +35,8 @@ title: "TODO-02 -- Text Engine"
 | 1 | §1 | Bundled fonts and font lookup | T01 §5, T01 §8 | [x] |
 | 2 | §2 | Glyph cache | §1, T01 §10, T01 §11 | [x] |
 | 3 | §3 | Line, word and grapheme breaking | T01 §5, D06 T01 §5 | [x] |
-| 4 | §4 | Paragraph layout | §1, §3 | [ ] |
-| 5 | §5 | Caret, hit testing and selection | §4 | [ ] |
+| 4 | §4 | Paragraph layout | §1, §3 | [x] |
+| 5 | §5 | Caret, hit testing and selection | §4 | [x] |
 | 6 | §6 | Icon set | T01 §13 | [ ] |
 | 7 | §7 | Variable fonts | §1 | [ ] |
 | 8 | §8 | Font fallback | §1, D06 T01 §5 | [ ] |
@@ -152,15 +152,18 @@ Runs of different fonts and sizes become lines with alignment, trimming, tabs an
 2. Implement portable `ui/paragraph.{h,c}` (registered in `parts.json`, `tests/fixtures/header_cxx.cpp`, and `docs/guide/drawing.md`) using `int64_t` 48.16 document Y coordinates, zero OS calls, zero floats, and zero libc: (a) multi-run shared-baseline shaping (`max(ascent)`, `max(-descent + line_gap)` per line, kerning across paint-only run boundaries, split on `(font, font_size)` changes, atomic cross-run grapheme clusters); (b) Left, Center, Right, and Justify alignment; (c) `CharacterEllipsis` and `WordEllipsis` trimming with `max_lines` and finite-width `NoWrap` overflow (U+2026 or `"..."` fallback in last visible run style); (d) `Preserve`, `Collapse`, `PreserveNoWrap` whitespace + explicit/default tab stops; (e) `im_para_decor_rect` emission and viewport-clipped `im_paragraph_draw` (highlight behind glyphs, underline/strikethrough on top); (f) owned text/runs/tab-stops and atomic `im_paragraph_edit` (rejecting interior UTF-8 offsets, preserving prior state on OOM, tracking per-paragraph `widest_token_w`, `last_measured_lines`, and `last_measured_tokens`). Refactor `ui/text.c` into a thin 1-run wrapper over `ui/paragraph.c`. Done when: `tools/check_parts.py` and existing `tests/test_text.py` pass with zero regressions, including freeing source text before `im_text_layout_draw`.
 3. Add `tests/fixtures/test_paragraph.c` (`test-paragraph` in `CMakeLists.txt`), `ParagraphLayoutTest` in `tests/test_text.py`, and live WinUI 3 `paragraph_live_batch` probe in `reference/App.xaml.cs` + `reference/Dump.cs` + `tests/test_live.py` covering all 6 criteria, all edge cases from plan review (10,000-line non-saturated baselines + viewport-relative draw, independent visible-prefix trimming check at 100 widths, per-run `ContentStart` mixed-size baseline oracle in both orders, interior-cluster 1/64 px justify parity, 60-case whitespace/tab table, pixel-verified decorations + absent/truncated font tables, OOM-retry + random/deterministic incremental edits with `last_measured_lines < 10` and `last_measured_tokens` bounded), and planted-fault mutation checks. Done when: `tests/test_text.py`, `tools/check_parts.py`, `tools/site/build.py --check`, `bosun run -- python3 tools/build.py`, and `build.yml` (`ubuntu-latest`, `windows-latest`, and the named paragraph test in `live`) exit 0.
 
-- [ ] Lay out styled runs on shared baselines in `ui/paragraph.c`. Done when: line rectangles equal real WinUI's for mixed sizes. Cheaper substitute: one style.
-- [ ] Align left, centre, right and justified in `ui/paragraph.c`. Done when: glyph positions equal real WinUI within 1/64 unit. Cheaper substitute: left only.
-- [ ] Trim by character and word with an ellipsis and a line limit in `ui/paragraph.c`. Done when: the visible text equals real WinUI's at 100 widths. Cheaper substitute: cutting pixels.
-- [ ] Keep, collapse and wrap white space, and place tab stops, in `ui/paragraph.c`. Done when: a table of 60 cases passes. Cheaper substitute: collapsing always.
-- [ ] Draw underline, strikethrough and highlight in `ui/paragraph.c`. Done when: their rectangles equal the font's metrics. Cheaper substitute: fixed offsets.
-- [ ] Lay out again only what an edit changed, in `ui/paragraph.c`. Done when: random edits equal a full layout, and the counted lines measured stay under 10 for an edit at the end of 10,000. Cheaper substitute: full layout.
-- [ ] Commit: `ui: paragraph layout`
+- [x] Lay out styled runs on shared baselines in `ui/paragraph.c`. Done when: line rectangles equal real WinUI's for mixed sizes. Cheaper substitute: one style.
+- [x] Align left, centre, right and justified in `ui/paragraph.c`. Done when: glyph positions equal real WinUI within 1/64 unit. Cheaper substitute: left only.
+- [x] Trim by character and word with an ellipsis and a line limit in `ui/paragraph.c`. Done when: the visible text equals real WinUI's at 100 widths. Cheaper substitute: cutting pixels.
+- [x] Keep, collapse and wrap white space, and place tab stops, in `ui/paragraph.c`. Done when: a table of 60 cases passes. Cheaper substitute: collapsing always.
+- [x] Draw underline, strikethrough and highlight in `ui/paragraph.c`. Done when: their rectangles equal the font's metrics. Cheaper substitute: fixed offsets.
+- [x] Lay out again only what an edit changed, in `ui/paragraph.c`. Done when: random edits equal a full layout, and the counted lines measured stay under 10 for an edit at the end of 10,000. Cheaper substitute: full layout.
+- [x] Commit: `ui: paragraph layout`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-11 | §4 | 1ad15fe13adc8c4739776ae42dabbd2c55ac0e05
+> **Review:** `docs/reviews/d01-t02-s4.json`
 
 ## 5. Caret, hit testing and selection
 
@@ -180,14 +183,17 @@ From a point to a text position and back.
 2. Add `tests/fixtures/test_caret.c` (`test-caret` in `CMakeLists.txt`) with `--self-test` and `--probe <spec> <font1> <font2>` modes, plus `CaretTest` in `tests/test_text.py`, covering: (a) caret rects across empty, soft-wrap (`LEADING` vs `TRAILING`), mixed-size, collapsed-whitespace, soft-hyphen, trimmed/`MaxLines` (`Ctrl+End` + `Left` return), and `im_caret_normalize_pos` after edit; (b) pixel-by-pixel hit testing across wrapped lines, mixed sizes, cross-run combining sequences, tabs, trailing spaces, all-whitespace lines, ellipsis-only lines, inter-line gaps, and past-bounds clamping; (c) key scripts forward and backward through `a\r\n\r\nb`, non-Shift collapse from both directions, Shift reversal through anchor, sticky `preferred_x` across short/mixed-height lines, `Ctrl+Up/Down`, `Ctrl+Home/End`, `PageUp/PageDown` near document ends, and O(block) scaling; (d) two-pass count discovery + undersized buffer refusal + 0-rect equal-offset opposite-affinity + reversed-endpoint symmetry + viewport-clipped pixel proof of `im_caret_draw_selection` and `im_caret_draw_caret` at nonzero origin and >32,767 px Y; (e) fake-clock recording-host blink test covering full on->off->on pixel cycle, activity just before expiry, request refusal, pending repaint preserved across focus loss, focus regain, absent/failed host, `0`, and `UINT32_MAX`. Done when: `tests.test_text.CaretTest` passes and planted faults fail.
 3. Add real WinUI 3 `caret_live_batch` probe in `reference/App.xaml.cs` (mapping `Run.ContentStart` to UTF-8 grapheme boundaries for `RichTextBlock` `GetCharacterRect`, `GetPositionFromPoint`, and `RichTextBlock.Select` selection coverage, plus focusable keyboard oracle reading active endpoint + anchor + visual line for recorded key scripts) and `test_live_caret_hit_test_and_selection_match_winui` in `tests/test_live.py` asserting exact counts (200 distinct strings, full pixel-sweep samples, every script step, every selection case). Done when: `tests/test_text.py`, `tools/check_parts.py`, `tools/site/build.py --check`, `bosun run -- python3 tools/build.py`, and `build.yml` (`ubuntu-latest`, `windows-latest`, and the named caret test executing and passing in `live`) exit 0.
 
-- [ ] Give the caret rectangle for a position in `ui/caret.c`. Done when: positions equal real WinUI's in 200 strings. Cheaper substitute: average widths.
-- [ ] Give the position for a point in `ui/caret.c`. Done when: clicking every pixel of a line agrees with real WinUI. Cheaper substitute: nearest start.
-- [ ] Move by character, word, line, paragraph and page in `ui/caret.c`. Done when: recorded key scripts give equal positions. Cheaper substitute: characters only.
-- [ ] Give selection rectangles across lines in `ui/caret.c`. Done when: they equal real WinUI's. Cheaper substitute: one box.
-- [ ] Blink at the host's rate and stop while typing, in `ui/caret.c`. Done when: the recording host sees the rate and the pause. Cheaper substitute: a fixed rate.
-- [ ] Commit: `ui: caret, hit testing and selection`
+- [x] Give the caret rectangle for a position in `ui/caret.c`. Done when: positions equal real WinUI's in 200 strings. Cheaper substitute: average widths.
+- [x] Give the position for a point in `ui/caret.c`. Done when: clicking every pixel of a line agrees with real WinUI. Cheaper substitute: nearest start.
+- [x] Move by character, word, line, paragraph and page in `ui/caret.c`. Done when: recorded key scripts give equal positions. Cheaper substitute: characters only.
+- [x] Give selection rectangles across lines in `ui/caret.c`. Done when: they equal real WinUI's. Cheaper substitute: one box.
+- [x] Blink at the host's rate and stop while typing, in `ui/caret.c`. Done when: the recording host sees the rate and the pause. Cheaper substitute: a fixed rate.
+- [x] Commit: `ui: caret, hit testing and selection`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-11 | §5 | 122e1527fab895679a4082605e1640d0bc0a157a
+> **Review:** `docs/reviews/d01-t02-s5.json`
 
 ## 6. Icon set
 

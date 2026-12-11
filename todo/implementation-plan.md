@@ -36,8 +36,8 @@ Sections: 26 | Checklist items: 145
 | [x]    | D02 T01 §1  | Part layout and image type                       | none                          | 4     |
 | [x]    | D06 T01 §5  | Unicode data                                     | none                          | 7     |
 | [x]    | D01 T02 §3  | Line, word and grapheme breaking                 | windows-host                  | 5     |
-| [ ]    | D01 T02 §4  | Paragraph layout                                 | windows-host                  | 7     |
-| [ ]    | D01 T02 §5  | Caret, hit testing and selection                 | windows-host, display-session | 6     |
+| [x]    | D01 T02 §4  | Paragraph layout                                 | windows-host                  | 7     |
+| [x]    | D01 T02 §5  | Caret, hit testing and selection                 | windows-host, display-session | 6     |
 
 ### Phase 2: First controls
 
@@ -310,6 +310,6 @@ Sections: 3 | Checklist items: 8
 | [ ]    | D01 T01 §21 | Transition and bench P3 polish    | none                                    | 2     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 55/248 verified sections, 35 ready to run now.
+Progress: 57/248 verified sections, 36 ready to run now.
 
-Checklist: 302/1871 items completed (includes Commit items).
+Checklist: 315/1871 items completed (includes Commit items).
