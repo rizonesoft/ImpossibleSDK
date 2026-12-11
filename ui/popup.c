@@ -29,18 +29,10 @@ int32_t im_popup_select_monitor(im_popup_rect anchor, const im_popup_monitor *mo
     int64_t cx = ax1 + (ax2 - ax1) / 2;
     int64_t cy = ay1 + (ay2 - ay1) / 2;
 
-    /* 1. Monitor containing anchor center. */
-    for (int32_t i = 0; i < monitor_count; i++) {
-        if (!monitor_valid(monitors[i])) continue;
-        im_popup_rect w = monitors[i].work_area;
-        if (cx >= w.left && cx < w.right && cy >= w.top && cy < w.bottom) {
-            return i;
-        }
-    }
-
-    /* 2. Monitor with largest positive overlap area with anchor. */
+    /* 1. Monitor with largest positive overlap area (matching Windows MonitorFromRect); tie-break by center containment. */
     int32_t best_overlap_idx = -1;
     int64_t best_overlap_area = 0;
+    bool best_has_center = false;
     for (int32_t i = 0; i < monitor_count; i++) {
         if (!monitor_valid(monitors[i])) continue;
         im_popup_rect w = monitors[i].work_area;
@@ -50,13 +42,24 @@ int32_t im_popup_select_monitor(im_popup_rect anchor, const im_popup_monitor *mo
         int64_t ob = ay2 < w.bottom ? ay2 : w.bottom;
         if (or_ > ol && ob > ot) {
             int64_t area = (or_ - ol) * (ob - ot);
-            if (area > best_overlap_area) {
+            bool has_center = (cx >= w.left && cx < w.right && cy >= w.top && cy < w.bottom);
+            if (area > best_overlap_area || (area == best_overlap_area && has_center && !best_has_center)) {
                 best_overlap_area = area;
                 best_overlap_idx = i;
+                best_has_center = has_center;
             }
         }
     }
     if (best_overlap_idx >= 0) return best_overlap_idx;
+
+    /* 2. Monitor containing anchor center (covers degenerate 0-area point anchors). */
+    for (int32_t i = 0; i < monitor_count; i++) {
+        if (!monitor_valid(monitors[i])) continue;
+        im_popup_rect w = monitors[i].work_area;
+        if (cx >= w.left && cx < w.right && cy >= w.top && cy < w.bottom) {
+            return i;
+        }
+    }
 
     /* 3. Nearest monitor work area by squared distance to anchor center. */
     int32_t best_dist_idx = -1;

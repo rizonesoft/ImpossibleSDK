@@ -316,14 +316,58 @@ static im_host_result win_system_palette(void *ctx, im_palette *out_palette) {
     return IM_HOST_OK;
 }
 
-static int fixed_to_dip_round(im_fixed v) {
-    return (int)((v >= 0) ? ((v + (IM_ONE / 2)) >> 16) : -((-v + (IM_ONE / 2)) >> 16));
+/* Round a 16.16 fixed-point DIP coordinate to device pixels at dpi in one step (signed round-to-nearest). */
+static int fixed_dip_to_dev_px(im_fixed v, int dpi) {
+    if (dpi <= 0) dpi = 96;
+    int64_t denom = (int64_t)96 * (int64_t)IM_ONE;
+    int64_t num = (int64_t)v * (int64_t)dpi;
+    return (int)((num >= 0 ? (num + denom / 2) : (num - denom / 2)) / denom);
+}
+
+static im_popup_bounds host_anchor_to_screen(im_window *window, im_rect anchor_dip) {
+    HWND hwnd = window->state->native;
+    int dpi = (int)GetDpiForWindow(hwnd);
+    if (dpi <= 0) dpi = 96;
+    POINT tl = {fixed_dip_to_dev_px(anchor_dip.left, dpi), fixed_dip_to_dev_px(anchor_dip.top, dpi)};
+    POINT br = {fixed_dip_to_dev_px(anchor_dip.right, dpi), fixed_dip_to_dev_px(anchor_dip.bottom, dpi)};
+    ClientToScreen(hwnd, &tl);
+    ClientToScreen(hwnd, &br);
+    return (im_popup_bounds){(int)tl.x, (int)tl.y, (int)br.x, (int)br.y};
 }
 
 typedef struct host_popup_bridge {
+    im_window *owner;
     void *user;
+    void (*paint)(im_host_popup_handle handle, void *user, im_surface *surface);
+    bool (*event)(im_host_popup_handle handle, void *user, const im_input_event *event);
     void (*on_dismiss)(void *user, im_host_popup_handle handle);
 } host_popup_bridge;
+
+static void win_host_popup_paint_thunk(im_popup_handle handle, void *raw, im_canvas *canvas) {
+    host_popup_bridge *br = (host_popup_bridge *)raw;
+    if (!br || !br->paint || !canvas || !canvas->pixels) return;
+    im_palette pal = {.theme = IM_DARK};
+    if (br->owner && br->owner->state && br->owner->state->has_palette) {
+        pal = br->owner->state->last_palette;
+    }
+    im_surface surface = {
+        .pixels = canvas->pixels,
+        .width = canvas->width,
+        .height = canvas->height,
+        .stride = canvas->width,
+        .palette = pal,
+        .scale = (im_fixed)(canvas->scale * (float)IM_ONE + 0.5f),
+    };
+    br->paint((im_host_popup_handle)handle, br->user, &surface);
+}
+
+static bool win_host_popup_event_thunk(im_popup_handle handle, void *raw, const im_event *ev) {
+    host_popup_bridge *br = (host_popup_bridge *)raw;
+    if (!br || !br->event || !ev) return false;
+    im_input_event iev;
+    if (!im_win_event_to_input(ev, &iev)) return false;
+    return br->event((im_host_popup_handle)handle, br->user, &iev);
+}
 
 static void win_host_popup_dismiss_thunk(im_popup_handle handle, void *raw) {
     host_popup_bridge *br = (host_popup_bridge *)raw;
@@ -340,30 +384,28 @@ static im_host_result win_popup_open(void *ctx, const im_host_popup_desc *desc, 
     if (!window || !desc || !out_handle || desc->width_dip <= 0 || desc->height_dip <= 0) {
         return IM_HOST_INVALID;
     }
-    if (!window->state || !window->state->native) {
+    if (!window->state || !window->state->native || window->state->closing) {
         return IM_HOST_FAILED;
     }
     host_popup_bridge *br = NULL;
-    if (desc->on_dismiss) {
+    if (desc->paint || desc->event || desc->on_dismiss) {
         br = (host_popup_bridge *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*br));
         if (!br) return IM_HOST_FAILED;
+        br->owner = window;
         br->user = desc->user;
+        br->paint = desc->paint;
+        br->event = desc->event;
         br->on_dismiss = desc->on_dismiss;
     }
     im_popup_config cfg = {
-        .anchor = {
-            fixed_to_dip_round(desc->anchor_dip.left),
-            fixed_to_dip_round(desc->anchor_dip.top),
-            fixed_to_dip_round(desc->anchor_dip.right),
-            fixed_to_dip_round(desc->anchor_dip.bottom),
-        },
+        .anchor = host_anchor_to_screen(window, desc->anchor_dip),
         .width_dip = desc->width_dip,
         .height_dip = desc->height_dip,
         .placement = (im_popup_edge)desc->placement,
-        .anchor_is_client_dip = true,
+        .anchor_is_client_dip = false,
         .user = br,
-        .paint = NULL,
-        .event = NULL,
+        .paint = (br && br->paint) ? win_host_popup_paint_thunk : NULL,
+        .event = (br && br->event) ? win_host_popup_event_thunk : NULL,
         .on_dismiss = br ? win_host_popup_dismiss_thunk : NULL,
     };
     im_popup_handle h = im_popup_open(window, &cfg);
@@ -379,14 +421,10 @@ static im_host_result win_popup_move(void *ctx, im_host_popup_handle handle, im_
                                      int32_t width_dip, int32_t height_dip, im_popup_placement placement) {
     im_window *window = (im_window *)ctx;
     if (!window || handle == 0u || width_dip <= 0 || height_dip <= 0) return IM_HOST_INVALID;
+    if (!window->state || !window->state->native) return IM_HOST_FAILED;
     if (!im_win_popup_owned_by((im_popup_handle)handle, window)) return IM_HOST_INVALID;
-    im_popup_bounds b = {
-        fixed_to_dip_round(anchor_dip.left),
-        fixed_to_dip_round(anchor_dip.top),
-        fixed_to_dip_round(anchor_dip.right),
-        fixed_to_dip_round(anchor_dip.bottom),
-    };
-    return im_popup_move((im_popup_handle)handle, b, width_dip, height_dip, (im_popup_edge)placement, true)
+    im_popup_bounds b = host_anchor_to_screen(window, anchor_dip);
+    return im_popup_move((im_popup_handle)handle, b, width_dip, height_dip, (im_popup_edge)placement, false)
         ? IM_HOST_OK : IM_HOST_FAILED;
 }
 

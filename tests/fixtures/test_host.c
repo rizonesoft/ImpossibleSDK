@@ -301,6 +301,84 @@ static void cursor_test_paint(im_window *window, im_canvas *canvas) {
     c->status = 0;
 }
 
+typedef struct fake_v4_popup_host {
+    im_host_popup_handle next_handle;
+    im_host_popup_handle active_handle;
+    int opens, moves, closes;
+    int32_t last_w, last_h;
+    void *cb_user;
+    void (*cb_paint)(im_host_popup_handle, void *, im_surface *);
+    bool (*cb_event)(im_host_popup_handle, void *, const im_input_event *);
+    void (*cb_dismiss)(void *, im_host_popup_handle);
+} fake_v4_popup_host;
+
+static im_host_result fake_v4_open(void *ctx, const im_host_popup_desc *desc, im_host_popup_handle *out_h) {
+    fake_v4_popup_host *f = (fake_v4_popup_host *)ctx;
+    f->opens++;
+    f->active_handle = ++f->next_handle;
+    f->last_w = desc->width_dip;
+    f->last_h = desc->height_dip;
+    f->cb_user = desc->user;
+    f->cb_paint = desc->paint;
+    f->cb_event = desc->event;
+    f->cb_dismiss = desc->on_dismiss;
+    *out_h = f->active_handle;
+    return IM_HOST_OK;
+}
+
+static im_host_result fake_v4_move(void *ctx, im_host_popup_handle h, im_rect a, int32_t w, int32_t ht, im_popup_placement p) {
+    (void)a; (void)p;
+    fake_v4_popup_host *f = (fake_v4_popup_host *)ctx;
+    if (h != f->active_handle) return IM_HOST_INVALID;
+    f->moves++;
+    f->last_w = w;
+    f->last_h = ht;
+    return IM_HOST_OK;
+}
+
+static im_host_result fake_v4_close(void *ctx, im_host_popup_handle h) {
+    fake_v4_popup_host *f = (fake_v4_popup_host *)ctx;
+    if (h != f->active_handle) return IM_HOST_INVALID;
+    f->closes++;
+    f->active_handle = 0u;
+    if (f->cb_dismiss) f->cb_dismiss(f->cb_user, h);
+    return IM_HOST_OK;
+}
+
+typedef struct host_popup_cb_state {
+    int paints;
+    int events;
+    int dismisses;
+    uint32_t painted_pixel;
+    im_host_popup_handle dismissed_h;
+} host_popup_cb_state;
+
+static void host_popup_test_paint(im_host_popup_handle h, void *user, im_surface *s) {
+    (void)h;
+    host_popup_cb_state *st = (host_popup_cb_state *)user;
+    st->paints++;
+    if (s && s->pixels && s->width > 0 && s->height > 0) {
+        s->pixels[0] = 0x00CAFE01u;
+        st->painted_pixel = s->pixels[0];
+    }
+}
+
+static bool host_popup_test_event(im_host_popup_handle h, void *user, const im_input_event *ev) {
+    (void)h;
+    host_popup_cb_state *st = (host_popup_cb_state *)user;
+    if (ev && ev->kind == IM_INPUT_POINTER_DOWN) {
+        st->events++;
+        return true;
+    }
+    return false;
+}
+
+static void host_popup_test_dismiss(void *user, im_host_popup_handle h) {
+    host_popup_cb_state *st = (host_popup_cb_state *)user;
+    st->dismisses++;
+    st->dismissed_h = h;
+}
+
 int im_main(void) {
     /* 1. ABI version/size compatibility: genuinely shorter v1 struct, present NULL slot,
           partial memory set refused as a unit, and incompatible versions (0 and 99). */
@@ -609,7 +687,43 @@ int im_main(void) {
         if (im_host_popup_move(&wh_unbound, 1u, desc.anchor_dip, 60, 40, IM_POPUP_BELOW) != IM_HOST_INVALID) return 104;
         if (im_host_popup_close(&wh_unbound, 1u) != IM_HOST_INVALID) return 105;
 
-        /* 5e. Bound Windows host opens, moves, and closes a real pop-up and enforces owner isolation. */
+        /* 5e. Pure fake v4 host (no Windows) exercises paint, event, move, close, and on_dismiss. */
+        {
+            fake_v4_popup_host fake_ctx = {0};
+            im_host fake_v4 = {
+                .version = IM_HOST_VERSION,
+                .size = (uint32_t)sizeof(im_host),
+                .ctx = &fake_ctx,
+                .popup_open = fake_v4_open,
+                .popup_move = fake_v4_move,
+                .popup_close = fake_v4_close,
+            };
+            host_popup_cb_state cbs = {0};
+            im_host_popup_desc fdesc = {
+                .anchor_dip = { 4 * IM_ONE, 8 * IM_ONE, 40 * IM_ONE, 24 * IM_ONE },
+                .width_dip = 90,
+                .height_dip = 50,
+                .placement = IM_POPUP_BELOW,
+                .user = &cbs,
+                .paint = host_popup_test_paint,
+                .event = host_popup_test_event,
+                .on_dismiss = host_popup_test_dismiss,
+            };
+            im_host_popup_handle fh = 0u;
+            if (im_host_popup_open(&fake_v4, &fdesc, &fh) != IM_HOST_OK || fh == 0u) return 113;
+            uint32_t fp[16];
+            im_surface fs = { .pixels = fp, .width = 4, .height = 4, .stride = 4, .scale = IM_ONE };
+            fake_ctx.cb_paint(fh, fake_ctx.cb_user, &fs);
+            im_input_event fev = { .kind = IM_INPUT_POINTER_DOWN };
+            if (!fake_ctx.cb_event(fh, fake_ctx.cb_user, &fev)) return 114;
+            if (im_host_popup_move(&fake_v4, fh, fdesc.anchor_dip, 110, 60, IM_POPUP_RIGHT) != IM_HOST_OK) return 115;
+            if (im_host_popup_close(&fake_v4, fh) != IM_HOST_OK) return 116;
+            if (cbs.paints != 1 || cbs.painted_pixel != 0x00CAFE01u || cbs.events != 1 ||
+                cbs.dismisses != 1 || cbs.dismissed_h != fh) return 117;
+            if (im_host_popup_close(&fake_v4, fh) != IM_HOST_INVALID) return 118;
+        }
+
+        /* 5f. Bound Windows host opens, paints, receives pointer input, moves, and closes a real pop-up with owner isolation. */
         im_window w1 = { .title = L"HostPop1", .width = 160, .height = 120, .paint = cursor_test_paint };
         im_window w2 = { .title = L"HostPop2", .width = 160, .height = 120, .paint = cursor_test_paint };
         cursor_win_ctx dummy1 = { .run_index = 2, .status = 0 };
@@ -619,13 +733,39 @@ int im_main(void) {
         im_host h1, h2;
         im_win_host_init(&h1, &w1);
         im_win_host_init(&h2, &w2);
+        host_popup_cb_state wcbs = {0};
+        im_host_popup_desc wdesc = desc;
+        wdesc.user = &wcbs;
+        wdesc.paint = host_popup_test_paint;
+        wdesc.event = host_popup_test_event;
+        wdesc.on_dismiss = host_popup_test_dismiss;
         im_host_popup_handle ph = 0u;
-        if (im_host_popup_open(&h1, &desc, &ph) != IM_HOST_OK || ph == 0u) return 107;
+        if (im_host_popup_open(&h1, &wdesc, &ph) != IM_HOST_OK || ph == 0u) return 107;
+        /* Deliver WM_PAINT + WM_LBUTTONDOWN to the live host pop-up HWND (matched by owner + exact placed rect). */
+        im_popup_bounds pb = {0};
+        if (!im_popup_get_bounds((im_popup_handle)ph, &pb)) return 119;
+        HWND w1_hwnd = w1.state->native;
+        HWND hp_hwnd = NULL;
+        for (HWND cur = GetWindow(w1_hwnd, GW_HWNDPREV); cur != NULL; cur = GetWindow(cur, GW_HWNDPREV)) {
+            RECT r = {0};
+            if (GetWindow(cur, GW_OWNER) == w1_hwnd && GetWindowRect(cur, &r) &&
+                r.left == pb.left && r.top == pb.top && r.right == pb.right && r.bottom == pb.bottom) {
+                hp_hwnd = cur;
+                break;
+            }
+        }
+        if (!hp_hwnd) return 119;
+        SendMessageW(hp_hwnd, WM_PAINT, 0, 0);
+        SendMessageW(hp_hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 10));
+        if (wcbs.paints < 1) return 120;
+        if (wcbs.painted_pixel != 0x00CAFE01u) return 122;
+        if (wcbs.events != 1) return 123;
         /* Owner 2's host must refuse to move or close owner 1's popup handle. */
         if (im_host_popup_move(&h2, ph, desc.anchor_dip, 80, 50, IM_POPUP_RIGHT) != IM_HOST_INVALID) return 108;
         if (im_host_popup_close(&h2, ph) != IM_HOST_INVALID) return 109;
         if (im_host_popup_move(&h1, ph, desc.anchor_dip, 80, 50, IM_POPUP_RIGHT) != IM_HOST_OK) return 110;
         if (im_host_popup_close(&h1, ph) != IM_HOST_OK) return 111;
+        if (wcbs.dismisses != 1 || wcbs.dismissed_h != ph) return 121;
         if (im_host_popup_close(&h1, ph) != IM_HOST_INVALID) return 112;
         im_window_close(&w2);
         im_window_close(&w1);

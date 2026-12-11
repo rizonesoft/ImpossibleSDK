@@ -13,6 +13,7 @@ typedef struct im_window_state {
     bool mouse_captured;
     bool releasing_capture;
     bool registered_open;
+    bool closing;
     bool close_pending;
     int dispatch_depth;
     uint16_t pending_high_surrogate;
@@ -35,8 +36,9 @@ bool im_win_popup_is_owned_hwnd(const im_window *owner, HWND hwnd);
 /* True when handle refers to an open pop-up owned by owner (defined in src/popup.c). */
 bool im_win_popup_owned_by(im_popup_handle handle, const im_window *owner);
 
-/* Test-only fault-injection hook for simulating a post-allocation CreateWindowExW failure (0 = off, >0 = fail next). */
+/* Test-only fault-injection hooks for post-allocation CreateWindowExW failure and paint draw failure. */
 void im_win_test_fail_next_create(int fail_flag);
+void im_win_test_fail_next_draw(int fail_flag);
 
 /* Read a complete Windows theme/accent/high-contrast palette snapshot and transparency preference;
    false on read failure. Sets *out_accent_fallback when 7-slot AccentPalette was unavailable. */

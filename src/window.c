@@ -6,13 +6,19 @@
 #define IM_CLASS L"ImpossibleSDK.Window"
 #define IM_MSG_FRAME_WAKE (WM_APP + 1)
 
-/* Single-threaded UI window bookkeeping (plain statics avoid emitting a native TLS directory). */
+/* Single-UI-thread window bookkeeping (plain statics avoid emitting a native TLS directory). */
 static int g_open_windows = 0;
+static DWORD g_ui_thread_id = 0u;
 static bool g_in_run_loop = false;
 static int g_fail_next_create = 0;
+static int g_fail_next_draw = 0;
 
 void im_win_test_fail_next_create(int fail_flag) {
     g_fail_next_create = fail_flag;
+}
+
+void im_win_test_fail_next_draw(int fail_flag) {
+    g_fail_next_draw = fail_flag;
 }
 
 const char *im_window_error_name(im_window_error error) {
@@ -38,19 +44,26 @@ im_window_error im_window_last_error(const im_window *window) {
 }
 
 int im_window_open_count(void) {
+    if (g_open_windows <= 0 || GetCurrentThreadId() != g_ui_thread_id) return 0;
     return g_open_windows;
 }
 
 static void fail(im_window *window) {
     window->failed = true;
     window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
+    if (window->state) {
+        window->state->close_pending = true;
+    }
 }
 
 static void finish_window_teardown(im_window *window) {
     if (!window) return;
-    im_win_popup_dismiss_for_owner(window);
     im_window_state *st = window->state;
     if (st) {
+        st->closing = true;
+        st->dispatch_depth++;
+        im_win_popup_dismiss_for_owner(window);
+        st->dispatch_depth--;
         HWND native = st->native;
         if (native) {
             st->native = NULL;
@@ -64,8 +77,9 @@ static void finish_window_teardown(im_window *window) {
         if (st->registered_open) {
             st->registered_open = false;
             if (g_open_windows > 0) g_open_windows--;
-            if (g_open_windows == 0 && g_in_run_loop) {
-                PostQuitMessage(0);
+            if (g_open_windows == 0) {
+                g_ui_thread_id = 0u;
+                if (g_in_run_loop) PostQuitMessage(0);
             }
         }
         window->state = NULL;
@@ -222,6 +236,9 @@ static void paint(im_window *window, HWND handle) {
         window->capacity = window->buffer ? need : 0;
     }
     if (need && !window->buffer) {
+        fail(window);
+    } else if (g_fail_next_draw > 0) {
+        g_fail_next_draw--;
         fail(window);
     } else if (need && dr > dl && db > dt) {
         canvas.pixels = window->buffer;
@@ -532,15 +549,19 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
         sync_window_palette(window, handle, true);
         break;
     case WM_DESTROY:
-        im_win_popup_dismiss_for_owner(window);
         if (window->state) {
+            window->state->closing = true;
             window->state->pending_high_surrogate = 0u;
             window->state->close_pending = true;
+        }
+        im_win_popup_dismiss_for_owner(window);
+        if (window->state) {
             if (window->state->registered_open) {
                 window->state->registered_open = false;
                 if (g_open_windows > 0) g_open_windows--;
-                if (g_open_windows == 0 && g_in_run_loop) {
-                    PostQuitMessage(0);
+                if (g_open_windows == 0) {
+                    g_ui_thread_id = 0u;
+                    if (g_in_run_loop) PostQuitMessage(0);
                 }
             }
         }
@@ -644,6 +665,10 @@ bool im_window_set_backdrop(im_window *window, im_backdrop_kind backdrop) {
 bool im_window_open(im_window *window, bool activate) {
     if (!window) return false;
     window->last_error = IM_WINDOW_OK;
+    if (g_open_windows > 0 && GetCurrentThreadId() != g_ui_thread_id) {
+        window->last_error = IM_WINDOW_ERR_LOOP_ACTIVE;
+        return false;
+    }
     if (window->state) {
         window->last_error = IM_WINDOW_ERR_ALREADY_OPEN;
         return false;
@@ -698,6 +723,7 @@ bool im_window_open(im_window *window, bool activate) {
     }
     st->native = handle;
     st->registered_open = true;
+    if (g_open_windows == 0) g_ui_thread_id = GetCurrentThreadId();
     g_open_windows++;
     if (window->backdrop != IM_BACKDROP_NONE) {
         (void)im_window_set_backdrop(window, window->backdrop);
@@ -710,12 +736,15 @@ bool im_window_open(im_window *window, bool activate) {
 
 bool im_window_close(im_window *window) {
     if (!window) return false;
-    window->last_error = IM_WINDOW_OK;
-    if (!window->state) {
-        window->last_error = IM_WINDOW_ERR_NOT_OPEN;
+    if (!window->failed) window->last_error = IM_WINDOW_OK;
+    if (!window->state || window->state->closing) {
+        if (!window->failed) window->last_error = IM_WINDOW_ERR_NOT_OPEN;
         return false;
     }
+    window->state->closing = true;
+    window->state->dispatch_depth++;
     im_win_popup_dismiss_for_owner(window);
+    window->state->dispatch_depth--;
     if (window->state->dispatch_depth > 0) {
         window->state->close_pending = true;
         return true;
@@ -725,7 +754,7 @@ bool im_window_close(im_window *window) {
 }
 
 bool im_window_run_loop(void) {
-    if (g_in_run_loop || g_open_windows <= 0) return false;
+    if (g_in_run_loop || g_open_windows <= 0 || GetCurrentThreadId() != g_ui_thread_id) return false;
     g_in_run_loop = true;
     MSG message;
     BOOL got = 1;
@@ -777,6 +806,7 @@ bool im_window_set_min_size(im_window *window, int min_width_dip, int min_height
     }
     window->min_width = min_width_dip;
     window->min_height = min_height_dip;
+    window->last_error = IM_WINDOW_OK;
     if (window->state && window->state->native && (min_width_dip > 0 || min_height_dip > 0)) {
         HWND handle = window->state->native;
         int dpi = (int)GetDpiForWindow(handle);
@@ -813,6 +843,7 @@ bool im_window_set_state(im_window *window, im_window_state_kind state) {
         return false;
     }
     ShowWindow(window->state->native, cmd);
+    window->last_error = IM_WINDOW_OK;
     return true;
 }
 
@@ -831,6 +862,7 @@ bool im_window_set_title_bar_height(im_window *window, int height_dip) {
         return false;
     }
     window->title_bar_height = height_dip;
+    window->last_error = IM_WINDOW_OK;
     return true;
 }
 
@@ -848,6 +880,7 @@ bool im_window_set_icon_rgba(im_window *window, const uint32_t *argb_pixels, int
             DestroyIcon(window->state->icon);
             window->state->icon = NULL;
         }
+        window->last_error = IM_WINDOW_OK;
         return true;
     }
     if (!argb_pixels || width < 1 || width > 256 || height < 1 || height > 256) {
@@ -885,6 +918,7 @@ bool im_window_set_icon_rgba(im_window *window, const uint32_t *argb_pixels, int
         DestroyIcon(window->state->icon);
     }
     window->state->icon = new_icon;
+    window->last_error = IM_WINDOW_OK;
     return true;
 }
 

@@ -239,6 +239,12 @@ static LRESULT CALLBACK popup_proc(HWND handle, UINT message, WPARAM wide, LPARA
     return res;
 }
 
+static int32_t scale_signed_dip(int32_t dip, int32_t dpi) {
+    if (dpi <= 0) dpi = 96;
+    int64_t num = (int64_t)dip * (int64_t)dpi;
+    return (int32_t)((num >= 0 ? (num + 48) : (num - 48)) / 96);
+}
+
 static im_popup_rect resolve_anchor_screen(im_window *owner, im_popup_bounds anchor, bool is_client_dip) {
     if (!is_client_dip || !owner || !owner->state || !owner->state->native) {
         return (im_popup_rect){anchor.left, anchor.top, anchor.right, anchor.bottom};
@@ -246,8 +252,8 @@ static im_popup_rect resolve_anchor_screen(im_window *owner, im_popup_bounds anc
     HWND owner_hwnd = owner->state->native;
     int dpi = (int)GetDpiForWindow(owner_hwnd);
     if (dpi <= 0) dpi = 96;
-    POINT tl = {(anchor.left * dpi + 48) / 96, (anchor.top * dpi + 48) / 96};
-    POINT br = {(anchor.right * dpi + 48) / 96, (anchor.bottom * dpi + 48) / 96};
+    POINT tl = {scale_signed_dip(anchor.left, dpi), scale_signed_dip(anchor.top, dpi)};
+    POINT br = {scale_signed_dip(anchor.right, dpi), scale_signed_dip(anchor.bottom, dpi)};
     ClientToScreen(owner_hwnd, &tl);
     ClientToScreen(owner_hwnd, &br);
     return (im_popup_rect){(int32_t)tl.x, (int32_t)tl.y, (int32_t)br.x, (int32_t)br.y};
@@ -268,8 +274,10 @@ static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect s
     }
 
     /* Move the popup onto the destination monitor first so PerMonitorV2 GetDpiForWindow returns its DPI. */
-    SetWindowPos(popup_hwnd, NULL, mi.rcWork.left, mi.rcWork.top, 0, 0,
-                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
+    if (!SetWindowPos(popup_hwnd, NULL, mi.rcWork.left, mi.rcWork.top, 0, 0,
+                      SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE)) {
+        return false;
+    }
     int dpi = (int)GetDpiForWindow(popup_hwnd);
     if (dpi <= 0 && owner_hwnd) dpi = (int)GetDpiForWindow(owner_hwnd);
     if (dpi <= 0) dpi = 96;
@@ -285,7 +293,9 @@ static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect s
     }
     int w = placed.right - placed.left;
     int h = placed.bottom - placed.top;
-    SetWindowPos(popup_hwnd, HWND_TOP, placed.left, placed.top, w, h, SWP_NOACTIVATE);
+    if (!SetWindowPos(popup_hwnd, HWND_TOP, placed.left, placed.top, w, h, SWP_NOACTIVATE)) {
+        return false;
+    }
     if (out_bounds) {
         out_bounds->left = placed.left;
         out_bounds->top = placed.top;
@@ -296,7 +306,7 @@ static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect s
 }
 
 im_popup_handle im_popup_open(im_window *owner, const im_popup_config *config) {
-    if (!owner || !owner->state || !owner->state->native) {
+    if (!owner || !owner->state || !owner->state->native || owner->state->closing) {
         if (owner) owner->last_error = IM_WINDOW_ERR_OWNER_NOT_OPEN;
         return 0u;
     }

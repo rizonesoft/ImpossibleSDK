@@ -101,7 +101,6 @@
           "InvalidateRect",
           "KillTimer",
           "LoadCursorW",
-          "MonitorFromPoint",
           "MonitorFromRect",
           "MonitorFromWindow",
           "PeekMessageW",

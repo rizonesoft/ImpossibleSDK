@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "draw.h"
+#include "input.h"
 #include "material.h"
 #include "popup.h"
 #include "tree.h"
@@ -64,6 +65,8 @@ typedef struct im_host_popup_desc {
     int32_t height_dip; /* requested logical height in 96-DPI DIPs (> 0) */
     im_popup_placement placement;
     IM_CONTEXT void *user;
+    void (*paint)(im_host_popup_handle handle, IM_CONTEXT void *user, im_surface *surface); /* may be NULL */
+    bool (*event)(im_host_popup_handle handle, IM_CONTEXT void *user, const im_input_event *event); /* may be NULL */
     void (*on_dismiss)(IM_CONTEXT void *user, im_host_popup_handle handle); /* may be NULL */
 } im_host_popup_desc;
 

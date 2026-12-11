@@ -74,9 +74,18 @@ static int test_popup_placement_oracle(void) {
     CHECK(dpi == 96 && out.left == 80 && out.top == 200 && out.right == 280 && out.bottom == 300,
           "right monitor left seam exact rect [80,200,280,300)");
 
-    /* Straddling seam [-40, 120) x [200, 240): center is +40 (in right monitor) -> selects monitor 1 (96 DPI). */
+    /* Straddling seam where center and largest overlap DISAGREE:
+       monitor 0 is [-1920, 0) x [0, 1040) (144 DPI), monitor 1 is [0, 1920) x [40, 1080) (96 DPI).
+       Anchor [-10, 0, 20, 40]: center is (+5, 20) which is above monitor 1's work_area top=40,
+       while overlap with monitor 0 is 10x40=400 vs monitor 1 is 0 -> selects monitor 0 (144 DPI). */
+    CHECK(im_popup_place((im_popup_rect){ -10, 0, 20, 40 }, 100, 50, IM_POPUP_BELOW, mons, 3, &out, &dpi),
+          "center-vs-overlap disagreement selects largest overlap monitor 0");
+    CHECK(dpi == 144 && out.left == -150 && out.top == 40 && out.right == 0 && out.bottom == 115,
+          "overlap winner monitor 0 exact rect [-150,40,0,115)");
+
+    /* Straddling seam [-40, 120) x [200, 240): overlap with monitor 1 (120*40=4800) > monitor 0 (40*40=1600) -> monitor 1 (96 DPI). */
     CHECK(im_popup_place((im_popup_rect){ -40, 200, 120, 240 }, 100, 50, IM_POPUP_BELOW, mons, 3, &out, &dpi),
-          "straddling seam selects monitor containing center");
+          "straddling seam selects monitor with largest overlap");
     CHECK(dpi == 96 && out.left == 0 && out.top == 240 && out.right == 100 && out.bottom == 290,
           "straddling seam clamped wholly inside right monitor [0,240,100,290)");
 
@@ -244,6 +253,44 @@ static int test_multi_window_and_errors(void) {
     CHECK(im_window_close(&wq), "close ExtQuit after external quit");
     CHECK(im_window_open_count() == 0, "0 open windows after ExtQuit cleanup");
 
+    /* Planted draw failure on window A while sibling B continues painting and closes cleanly. */
+    int da_paints = 0;
+    sib_ctx db_ctx = { .close_after = 3 };
+    im_window wda = { .title = L"DrawFailA", .width = 64, .height = 64, .user = &da_paints, .paint = simple_paint };
+    im_window wdb = { .title = L"DrawOkB", .width = 64, .height = 64, .user = &db_ctx, .paint = sibling_paint };
+    CHECK(im_window_open(&wda, false) && im_window_open(&wdb, false), "open DrawFailA and DrawOkB");
+    im_win_test_fail_next_draw(1);
+    SendMessageW(wda.state->native, WM_PAINT, 0, 0);
+    CHECK(wda.failed && im_window_last_error(&wda) == IM_WINDOW_ERR_DRAW_FAILED && wda.state == NULL,
+          "DrawFailA closed cleanly with draw_failed");
+    CHECK(im_window_open_count() == 1 && wdb.state != NULL, "DrawOkB stays open after DrawFailA fails");
+    CHECK(im_window_run_loop(), "shared loop finishes cleanly after DrawOkB closes");
+    CHECK(db_ctx.paints >= 3 && im_window_open_count() == 0, "DrawOkB painted >=3 frames");
+
+    /* Planted draw failure through single-window im_window_run wrapper preserves IM_WINDOW_ERR_DRAW_FAILED. */
+    im_window wsolo = { .title = L"SoloFail", .width = 64, .height = 64, .paint = simple_paint };
+    im_win_test_fail_next_draw(1);
+    CHECK(!im_window_run(&wsolo, false), "im_window_run returns false on draw failure");
+    CHECK(wsolo.failed && im_window_last_error(&wsolo) == IM_WINDOW_ERR_DRAW_FAILED && wsolo.state == NULL,
+          "im_window_run preserved IM_WINDOW_ERR_DRAW_FAILED after cleanup");
+
+    return 0;
+}
+
+typedef struct worker_thread_result {
+    int count;
+    bool loop_ok;
+    bool open_ok;
+    im_window_error open_err;
+} worker_thread_result;
+
+static DWORD WINAPI non_owner_thread_proc(LPVOID arg) {
+    worker_thread_result *res = (worker_thread_result *)arg;
+    res->count = im_window_open_count();
+    res->loop_ok = im_window_run_loop();
+    im_window wt = { .title = L"WrongThread", .width = 64, .height = 64, .paint = simple_paint };
+    res->open_ok = im_window_open(&wt, false);
+    res->open_err = im_window_last_error(&wt);
     return 0;
 }
 
@@ -279,6 +326,22 @@ static void test_popup_dismiss_cb(im_popup_handle h, void *user) {
     ctx->dismissed_handle = h;
 }
 
+typedef struct reentrant_dismiss_ctx {
+    im_window *owner;
+    int dismisses;
+    bool close_reenter_ok;
+    im_popup_handle reopen_handle;
+} reentrant_dismiss_ctx;
+
+static void reentrant_dismiss_cb(im_popup_handle h, void *user) {
+    (void)h;
+    reentrant_dismiss_ctx *ctx = (reentrant_dismiss_ctx *)user;
+    ctx->dismisses++;
+    ctx->close_reenter_ok = im_window_close(ctx->owner);
+    im_popup_config rep = { .anchor = {0, 0, 10, 10}, .width_dip = 40, .height_dip = 40, .placement = IM_POPUP_EDGE_BELOW };
+    ctx->reopen_handle = im_popup_open(ctx->owner, &rep);
+}
+
 static int test_native_popups(void) {
     /* Refused on unopened owner. */
     im_window closed_owner = { .title = L"Closed", .width = 100, .height = 100, .paint = simple_paint };
@@ -292,6 +355,18 @@ static int test_native_popups(void) {
     CHECK(im_window_open(&owner1, true) && im_window_open(&owner2, false), "open two owners");
     HWND h_o1 = owner1.state->native;
     HWND h_o2 = owner2.state->native;
+
+    /* Non-owner thread check while owner1/owner2 are open on UI thread. */
+    worker_thread_result wt_res = {0};
+    HANDLE wt_h = CreateThread(NULL, 0, non_owner_thread_proc, &wt_res, 0, NULL);
+    CHECK(wt_h != NULL, "create non-owner worker thread");
+    WaitForSingleObject(wt_h, 5000);
+    CloseHandle(wt_h);
+    CHECK(wt_res.count == 0 && !wt_res.loop_ok && !wt_res.open_ok && wt_res.open_err == IM_WINDOW_ERR_LOOP_ACTIVE,
+          "non-owner thread sees 0 open windows and refuses run_loop/open without blocking");
+
+    /* Capture active window BEFORE opening pop-up. */
+    HWND active_before = GetActiveWindow();
 
     /* Open pop-up p1 on owner1. */
     popup_test_ctx p1ctx = {0};
@@ -308,17 +383,25 @@ static int test_native_popups(void) {
     };
     im_popup_handle h1 = im_popup_open(&owner1, &cfg1);
     CHECK(h1 != 0u && im_popup_is_open(h1) && im_popup_open_count(&owner1) == 1, "p1 opened on owner1");
+    CHECK(GetActiveWindow() == active_before, "opening popup did not steal activation");
     im_popup_bounds b1 = {0};
     CHECK(im_popup_get_bounds(h1, &b1) && b1.right > b1.left && b1.bottom > b1.top, "p1 bounds valid");
 
-    /* Find popup HWND via GetWindow(h_o1, GW_HWNDPREV) or verify owner stays active on WM_MOUSEACTIVATE + click. */
-    HWND active_before = GetActiveWindow();
-    /* Deliver WM_MOUSEACTIVATE, WM_PAINT, WM_LBUTTONDOWN, WM_LBUTTONUP to the popup HWND. */
+    /* Find popup HWND, verify actual HWND rect matches placed bounds and scaled DPI size. */
     HWND p1_hwnd = NULL;
     for (HWND cur = GetWindow(h_o1, GW_HWNDPREV); cur != NULL; cur = GetWindow(cur, GW_HWNDPREV)) {
         if (GetWindow(cur, GW_OWNER) == h_o1) { p1_hwnd = cur; break; }
     }
     CHECK(p1_hwnd != NULL, "p1 HWND is owned by owner1 and stacked above owner1 in Z-order");
+    RECT actual_p1 = {0};
+    GetWindowRect(p1_hwnd, &actual_p1);
+    int p1_dpi = (int)GetDpiForWindow(p1_hwnd);
+    if (p1_dpi <= 0) p1_dpi = 96;
+    CHECK(actual_p1.left == b1.left && actual_p1.top == b1.top && actual_p1.right == b1.right && actual_p1.bottom == b1.bottom,
+          "actual popup HWND rect equals reported placed bounds");
+    CHECK((actual_p1.right - actual_p1.left) == im_popup_scale_dip(120, p1_dpi) &&
+          (actual_p1.bottom - actual_p1.top) == im_popup_scale_dip(80, p1_dpi),
+          "actual popup HWND size matches scaled DPI dimensions");
     LRESULT ma = SendMessageW(p1_hwnd, WM_MOUSEACTIVATE, (WPARAM)h_o1, MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN));
     CHECK(ma == MA_NOACTIVATE, "clicking popup returns MA_NOACTIVATE");
     SendMessageW(p1_hwnd, WM_PAINT, 0, 0);
@@ -378,10 +461,19 @@ static int test_native_popups(void) {
     SendMessageW(h_o1, WM_ACTIVATE, MAKEWPARAM(WA_INACTIVE, 0), (LPARAM)h_o2);
     CHECK(!im_popup_is_open(h5) && p5ctx.dismisses == 1, "owner1 focus loss dismissed p5");
 
-    /* Closing owner2 dismisses q1. */
+    /* Closing owner2 dismisses q1; also test on_dismiss re-entering im_window_close + im_popup_open on owner1. */
+    reentrant_dismiss_ctx rctx = { .owner = &owner1, .close_reenter_ok = true, .reopen_handle = 1u };
+    im_popup_config rcfg = cfg1;
+    rcfg.user = &rctx;
+    rcfg.on_dismiss = reentrant_dismiss_cb;
+    im_popup_handle hr = im_popup_open(&owner1, &rcfg);
+    CHECK(hr != 0u, "open reentrant-dismiss popup on owner1");
+    CHECK(im_window_close(&owner1), "close owner1 with reentrant on_dismiss");
+    CHECK(rctx.dismisses == 1 && !rctx.close_reenter_ok && rctx.reopen_handle == 0u && im_popup_open_count(&owner1) == 0,
+          "reentrant on_dismiss fired once, refused re-close and replacement popup");
+    CHECK(im_popup_is_open(hq), "owner2 popup unaffected by owner1 reentrant close");
     CHECK(im_window_close(&owner2), "close owner2");
     CHECK(!im_popup_is_open(hq) && q1ctx.dismisses == 1, "closing owner2 dismissed q1");
-    CHECK(im_window_close(&owner1), "close owner1");
     CHECK(im_window_open_count() == 0, "all owners closed");
     return 0;
 }
@@ -410,8 +502,17 @@ static int test_frame_and_icons(void) {
           "FrameA WM_GETMINMAXINFO reflects scaled min client size + frame overhead");
     CHECK(mmi_b.ptMinTrackSize.x == 0 && mmi_b.ptMinTrackSize.y == 0,
           "FrameB has unconstrained min track size");
+    /* Clearing one axis (min_width=0) while keeping min_height=180, plus error-clear on retry. */
+    CHECK(!im_window_set_min_size(&wa, -5, 180) && im_window_last_error(&wa) == IM_WINDOW_ERR_INVALID_SIZE,
+          "negative min size refused");
+    CHECK(im_window_set_min_size(&wa, 0, 180) && im_window_last_error(&wa) == IM_WINDOW_OK,
+          "valid min size clears last_error");
+    MINMAXINFO mmi_a2 = {0};
+    SendMessageW(ha, WM_GETMINMAXINFO, 0, (LPARAM)&mmi_a2);
+    CHECK(mmi_a2.ptMinTrackSize.x == 0 && mmi_a2.ptMinTrackSize.y == want_min_y,
+          "clearing min_width keeps min_height");
 
-    /* Custom title-bar strip hit testing on A vs B, plus disabling strip. */
+    /* Custom title-bar strip hit testing on A vs B, native resize border preserved, plus disabling strip. */
     POINT pt_strip = { 50, 10 };
     POINT pt_body = { 50, (32 * dpi_a + 48) / 96 + 16 };
     ClientToScreen(ha, &pt_strip);
@@ -420,22 +521,41 @@ static int test_frame_and_icons(void) {
           "FrameA top strip returns HTCAPTION");
     CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(pt_body.x, pt_body.y)) == HTCLIENT,
           "FrameA below strip returns HTCLIENT");
+    /* Left resize border on FrameA remains HTLEFT even with custom title-bar strip enabled. */
+    LRESULT border_hit = SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(oa.left + 1, (oa.top + oa.bottom) / 2));
+    CHECK(border_hit == HTLEFT, "FrameA left resize border preserved as HTLEFT");
     POINT pt_b = { 50, 10 };
     ClientToScreen(hb, &pt_b);
     CHECK(SendMessageW(hb, WM_NCHITTEST, 0, MAKELPARAM(pt_b.x, pt_b.y)) == HTCLIENT,
           "FrameB with title_bar_height=0 returns HTCLIENT");
-    CHECK(im_window_set_title_bar_height(&wa, 0), "disable FrameA title bar strip");
+    CHECK(im_window_set_title_bar_height(&wa, 0) && im_window_last_error(&wa) == IM_WINDOW_OK,
+          "disable FrameA title bar strip");
     CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(pt_strip.x, pt_strip.y)) == HTCLIENT,
           "FrameA after disabling strip returns HTCLIENT");
 
-    /* Native display state transitions and read-back. */
+    /* Native display state transitions (both SDK setter and direct ShowWindow) + paint/geometry read-back. */
     CHECK(im_window_get_state(&wa) == IM_WINDOW_NORMAL, "FrameA starts NORMAL");
     CHECK(im_window_set_state(&wa, IM_WINDOW_MAXIMIZED), "maximize FrameA");
     CHECK(im_window_get_state(&wa) == IM_WINDOW_MAXIMIZED, "FrameA reads MAXIMIZED");
+    RECT max_client = {0};
+    GetClientRect(ha, &max_client);
+    SendMessageW(ha, WM_PAINT, 0, 0);
+    CHECK(wa.last_width == max_client.right && wa.last_height == max_client.bottom,
+          "FrameA painted at maximized client geometry");
     CHECK(im_window_set_state(&wa, IM_WINDOW_MINIMIZED), "minimize FrameA");
     CHECK(im_window_get_state(&wa) == IM_WINDOW_MINIMIZED, "FrameA reads MINIMIZED");
     CHECK(im_window_set_state(&wa, IM_WINDOW_NORMAL), "restore FrameA");
     CHECK(im_window_get_state(&wa) == IM_WINDOW_NORMAL, "FrameA reads NORMAL after restore");
+    RECT rest_client = {0};
+    GetClientRect(ha, &rest_client);
+    SendMessageW(ha, WM_PAINT, 0, 0);
+    CHECK(wa.last_width == rest_client.right && wa.last_height == rest_client.bottom,
+          "FrameA painted at restored client geometry");
+    /* Direct OS-driven ShowWindow state change read-back. */
+    ShowWindow(ha, SW_MAXIMIZE);
+    CHECK(im_window_get_state(&wa) == IM_WINDOW_MAXIMIZED, "direct OS SW_MAXIMIZE reflected by im_window_get_state");
+    ShowWindow(ha, SW_SHOWNORMAL);
+    CHECK(im_window_get_state(&wa) == IM_WINDOW_NORMAL, "direct OS SW_SHOWNORMAL reflected by im_window_get_state");
 
     /* Per-window icon set, native read-back, sibling isolation, failed-replacement preservation, replacement, and clear. */
     uint32_t icon_px1[16 * 16], icon_px2[16 * 16];
