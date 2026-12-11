@@ -8,7 +8,7 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 26 | Checklist items: 145
+Sections: 26 | Checklist items: 142
 
 | Status | Reference   | Deliverable                                      | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------------ | ----------------------------- | ----- |
@@ -32,7 +32,7 @@ Sections: 26 | Checklist items: 145
 | [x]    | D01 T01 §19 | Corner smoothing doc polish                      | none                          | 2     |
 | [x]    | D01 T02 §1  | Bundled fonts and font lookup                    | windows-host                  | 6     |
 | [x]    | D01 T02 §2  | Glyph cache                                      | none                          | 5     |
-| [ ]    | D01 T02 §6  | Icon set                                         | windows-host, display-session | 10    |
+| [ ]    | D01 T02 §6  | Icon set                                         | windows-host, display-session | 7     |
 | [x]    | D02 T01 §1  | Part layout and image type                       | none                          | 4     |
 | [x]    | D06 T01 §5  | Unicode data                                     | none                          | 7     |
 | [x]    | D01 T02 §3  | Line, word and grapheme breaking                 | windows-host                  | 5     |
@@ -54,7 +54,7 @@ Sections: 6 | Checklist items: 42
 
 ### Phase 3: All controls
 
-Sections: 103 | Checklist items: 1086
+Sections: 105 | Checklist items: 1091
 
 | Status | Reference   | Deliverable                                         | Needs                         | Items |
 | ------ | ----------- | --------------------------------------------------- | ----------------------------- | ----- |
@@ -66,6 +66,8 @@ Sections: 103 | Checklist items: 1086
 | [ ]    | D01 T02 §12 | Joining scripts                                     | windows-host                  | 5     |
 | [ ]    | D01 T02 §13 | Indic and Southeast Asian scripts                   | windows-host                  | 5     |
 | [ ]    | D01 T02 §14 | Colour glyphs and emoji                             | windows-host                  | 6     |
+| [ ]    | D01 T02 §15 | Impossible Symbols Phase B and font build           | windows-host                  | 3     |
+| [ ]    | D01 T02 §16 | Impossible Symbols Phase C (Fluent breadth)         | windows-host                  | 2     |
 | [ ]    | D05 T01 §1  | Inventory, coverage and authoring contract          | none                          | 10    |
 | [ ]    | D05 T01 §4  | Commands and data lists                             | none                          | 9     |
 | [ ]    | D05 T01 §5  | Automation peers and inventory ids                  | none                          | 8     |
@@ -310,6 +312,6 @@ Sections: 3 | Checklist items: 8
 | [ ]    | D01 T01 §21 | Transition and bench P3 polish    | none                                    | 2     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 57/248 verified sections, 36 ready to run now.
+Progress: 57/250 verified sections, 36 ready to run now.
 
-Checklist: 315/1871 items completed (includes Commit items).
+Checklist: 315/1873 items completed (includes Commit items).
