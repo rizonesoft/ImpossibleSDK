@@ -905,20 +905,32 @@ int im_main(void) {
             CHECK(want_top_argb != want_bot_argb, "ControlElevationBorderBrush has distinct stops at y=1.5 vs y=14.5");
             uint32_t ta = (want_top_argb >> 24) & 0xFFu;
             uint32_t ba = (want_bot_argb >> 24) & 0xFFu;
-            uint32_t want_top_ch = ((0u * ta + 255u * (255u - ta) + 127u) / 255u);
-            uint32_t want_bot_ch = ((0u * ba + 255u * (255u - ba) + 127u) / 255u);
-            CHECK(want_top_ch > want_bot_ch + 10u, "expected top and bottom composited channels differ by >10");
-            uint32_t got_top_ch = (pix_before[1 * 32 + 8] >> 16) & 0xFFu;
-            uint32_t got_bot_ch = (pix_before[14 * 32 + 8] >> 16) & 0xFFu;
-            int dt = (int)got_top_ch - (int)want_top_ch; if (dt < 0) dt = -dt;
-            int db = (int)got_bot_ch - (int)want_bot_ch; if (db < 0) db = -db;
-            CHECK(dt <= 1 && db <= 1,
-                  "gradient icon pixels at (8,1) and (8,14) match exact composited brush stops within +/-1");
-            /* Prove a constant interior midpoint color cannot satisfy the paired exact-match check. */
-            uint32_t mid_ch = (want_top_ch + want_bot_ch) / 2u;
-            int mt = (int)mid_ch - (int)want_top_ch; if (mt < 0) mt = -mt;
-            int mb = (int)mid_ch - (int)want_bot_ch; if (mb < 0) mb = -mb;
-            CHECK(!(mt <= 1 && mb <= 1), "constant midpoint color is rejected by exact gradient check");
+            uint32_t want_top_rgb[3] = {
+                ((((want_top_argb >> 16) & 0xFFu) * ta + 255u * (255u - ta) + 127u) / 255u),
+                ((((want_top_argb >>  8) & 0xFFu) * ta + 255u * (255u - ta) + 127u) / 255u),
+                ((((want_top_argb      ) & 0xFFu) * ta + 255u * (255u - ta) + 127u) / 255u),
+            };
+            uint32_t want_bot_rgb[3] = {
+                ((((want_bot_argb >> 16) & 0xFFu) * ba + 255u * (255u - ba) + 127u) / 255u),
+                ((((want_bot_argb >>  8) & 0xFFu) * ba + 255u * (255u - ba) + 127u) / 255u),
+                ((((want_bot_argb      ) & 0xFFu) * ba + 255u * (255u - ba) + 127u) / 255u),
+            };
+            uint32_t got_top_px = pix_before[1 * 32 + 8];
+            uint32_t got_bot_px = pix_before[14 * 32 + 8];
+            uint32_t got_top_rgb[3] = { (got_top_px >> 16) & 0xFFu, (got_top_px >> 8) & 0xFFu, got_top_px & 0xFFu };
+            uint32_t got_bot_rgb[3] = { (got_bot_px >> 16) & 0xFFu, (got_bot_px >> 8) & 0xFFu, got_bot_px & 0xFFu };
+            for (int c = 0; c < 3; c++) {
+                CHECK(want_top_rgb[c] > want_bot_rgb[c] + 10u,
+                      "expected top and bottom composited RGB channels differ by >10");
+                int dt = (int)got_top_rgb[c] - (int)want_top_rgb[c]; if (dt < 0) dt = -dt;
+                int db = (int)got_bot_rgb[c] - (int)want_bot_rgb[c]; if (db < 0) db = -db;
+                CHECK(dt <= 1 && db <= 1,
+                      "gradient icon RGB at (8,1) and (8,14) matches exact composited brush stops within +/-1");
+                uint32_t mid_ch = (want_top_rgb[c] + want_bot_rgb[c]) / 2u;
+                int mt = (int)mid_ch - (int)want_top_rgb[c]; if (mt < 0) mt = -mt;
+                int mb = (int)mid_ch - (int)want_bot_rgb[c]; if (mb < 0) mb = -mb;
+                CHECK(!(mt <= 1 && mb <= 1), "constant midpoint channel is rejected by exact gradient check");
+            }
 
             /* Enter dynamic override -> IM_ICON_WINDOW_MAXIMIZE -> 10x10 DIPs */
             im_states_go_to(&sm, "Maximized", 10);
