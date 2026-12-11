@@ -10,6 +10,8 @@
 typedef struct im_popup_slot {
     bool in_use;
     bool close_pending;
+    bool mouse_captured;
+    bool releasing_capture;
     uint32_t generation;
     int dispatch_depth;
     im_window *owner;
@@ -21,8 +23,7 @@ typedef struct im_popup_slot {
     void (*on_dismiss)(im_popup_handle handle, void *user);
     uint32_t *buffer;
     size_t capacity;
-    int last_width, last_height;
-    float last_scale;
+    int last_dpi;
 } im_popup_slot;
 
 static im_popup_slot g_popups[IM_MAX_POPUPS];
@@ -63,9 +64,9 @@ static void finish_popup_teardown(im_popup_slot *slot) {
         slot->buffer = NULL;
     }
     slot->capacity = 0;
-    slot->last_width = 0;
-    slot->last_height = 0;
-    slot->last_scale = 0.0f;
+    slot->last_dpi = 0;
+    slot->mouse_captured = false;
+    slot->releasing_capture = false;
     slot->owner = NULL;
     slot->user = NULL;
     slot->paint = NULL;
@@ -136,9 +137,7 @@ static void popup_paint(im_popup_slot *slot, int idx, HWND handle) {
                                                 .biCompression = BI_RGB}};
                 SetDIBitsToDevice(screen, 0, 0, (DWORD)w, (DWORD)h, 0, 0, 0, (UINT)h,
                                   slot->buffer, &bmi, DIB_RGB_COLORS);
-                slot->last_width = w;
-                slot->last_height = h;
-                slot->last_scale = scale;
+                slot->last_dpi = dpi;
             }
         }
     }
@@ -182,11 +181,15 @@ static LRESULT CALLBACK popup_proc(HWND handle, UINT message, WPARAM wide, LPARA
         }
         break;
     case WM_LBUTTONDOWN:
-        if (slot->in_use && slot->event) {
-            ev.kind = IM_POINTER_DOWN;
-            ev.mods = popup_mods();
-            if (slot->event(make_handle(idx, slot->generation), slot->user, &ev) && !slot->close_pending) {
-                InvalidateRect(handle, NULL, FALSE);
+        if (slot->in_use) {
+            slot->mouse_captured = true;
+            SetCapture(handle);
+            if (slot->event) {
+                ev.kind = IM_POINTER_DOWN;
+                ev.mods = popup_mods();
+                if (slot->event(make_handle(idx, slot->generation), slot->user, &ev) && !slot->close_pending) {
+                    InvalidateRect(handle, NULL, FALSE);
+                }
             }
         }
         break;
@@ -197,6 +200,33 @@ static LRESULT CALLBACK popup_proc(HWND handle, UINT message, WPARAM wide, LPARA
             if (slot->event(make_handle(idx, slot->generation), slot->user, &ev) && !slot->close_pending) {
                 InvalidateRect(handle, NULL, FALSE);
             }
+        }
+        if (slot->mouse_captured) {
+            slot->releasing_capture = true;
+            slot->mouse_captured = false;
+            ReleaseCapture();
+            slot->releasing_capture = false;
+        }
+        break;
+    case WM_CAPTURECHANGED:
+        if (slot->mouse_captured && !slot->releasing_capture) {
+            slot->mouse_captured = false;
+            if (slot->in_use && slot->event) {
+                im_event cev = { .kind = IM_POINTER_CANCEL, .mods = popup_mods() };
+                if (slot->event(make_handle(idx, slot->generation), slot->user, &cev) && !slot->close_pending) {
+                    InvalidateRect(handle, NULL, FALSE);
+                }
+            }
+        }
+        break;
+    case WM_CLOSE:
+        if (slot->in_use) {
+            close_popup_slot(slot, idx);
+        }
+        break;
+    case WM_DESTROY:
+        if (slot->in_use) {
+            close_popup_slot(slot, idx);
         }
         break;
     case WM_MOUSEWHEEL:
@@ -261,7 +291,7 @@ static im_popup_rect resolve_anchor_screen(im_window *owner, im_popup_bounds anc
 
 static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect screen_anchor,
                                int width_dip, int height_dip, im_popup_edge placement,
-                               im_popup_bounds *out_bounds) {
+                               bool initial_hidden, im_popup_bounds *out_bounds, bool *out_needs_repaint) {
     RECT rc_anchor = {screen_anchor.left, screen_anchor.top, screen_anchor.right, screen_anchor.bottom};
     if (rc_anchor.right <= rc_anchor.left) rc_anchor.right = rc_anchor.left + 1;
     if (rc_anchor.bottom <= rc_anchor.top) rc_anchor.bottom = rc_anchor.top + 1;
@@ -273,10 +303,19 @@ static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect s
         return false;
     }
 
-    /* Move the popup onto the destination monitor first so PerMonitorV2 GetDpiForWindow returns its DPI. */
-    if (!SetWindowPos(popup_hwnd, NULL, mi.rcWork.left, mi.rcWork.top, 0, 0,
-                      SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE)) {
-        return false;
+    RECT prev_rect = {0};
+    bool have_prev = (!initial_hidden && GetWindowRect(popup_hwnd, &prev_rect));
+    HMONITOR cur_mon = initial_hidden ? NULL : MonitorFromWindow(popup_hwnd, MONITOR_DEFAULTTONEAREST);
+    int prev_dpi = initial_hidden ? 0 : (int)GetDpiForWindow(popup_hwnd);
+    bool moved_for_dpi = false;
+
+    /* Move onto the destination monitor only when hidden or changing monitors so PerMonitorV2 reports destination DPI. */
+    if (initial_hidden || cur_mon != mon) {
+        if (!SetWindowPos(popup_hwnd, NULL, mi.rcWork.left, mi.rcWork.top, 0, 0,
+                          SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE)) {
+            return false;
+        }
+        moved_for_dpi = true;
     }
     int dpi = (int)GetDpiForWindow(popup_hwnd);
     if (dpi <= 0 && owner_hwnd) dpi = (int)GetDpiForWindow(owner_hwnd);
@@ -289,12 +328,26 @@ static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect s
     im_popup_rect placed = {0, 0, 0, 0};
     if (!im_popup_place(screen_anchor, width_dip, height_dip, (im_popup_placement)placement,
                         &pm, 1, &placed, NULL)) {
+        if (moved_for_dpi && have_prev) {
+            SetWindowPos(popup_hwnd, NULL, prev_rect.left, prev_rect.top, 0, 0,
+                         SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
+        }
         return false;
     }
     int w = placed.right - placed.left;
     int h = placed.bottom - placed.top;
     if (!SetWindowPos(popup_hwnd, HWND_TOP, placed.left, placed.top, w, h, SWP_NOACTIVATE)) {
+        if (moved_for_dpi && have_prev) {
+            SetWindowPos(popup_hwnd, NULL, prev_rect.left, prev_rect.top,
+                         prev_rect.right - prev_rect.left, prev_rect.bottom - prev_rect.top,
+                         SWP_NOACTIVATE | SWP_NOZORDER);
+        }
         return false;
+    }
+    if (out_needs_repaint) {
+        int prev_w = have_prev ? (prev_rect.right - prev_rect.left) : -1;
+        int prev_h = have_prev ? (prev_rect.bottom - prev_rect.top) : -1;
+        *out_needs_repaint = (initial_hidden || w != prev_w || h != prev_h || dpi != prev_dpi);
     }
     if (out_bounds) {
         out_bounds->left = placed.left;
@@ -357,8 +410,9 @@ im_popup_handle im_popup_open(im_window *owner, const im_popup_config *config) {
     slot->native = popup_hwnd;
 
     im_popup_rect screen_anchor = resolve_anchor_screen(owner, config->anchor, config->anchor_is_client_dip);
+    bool needs_repaint = true;
     if (!place_popup_native(popup_hwnd, owner_hwnd, screen_anchor, config->width_dip, config->height_dip,
-                            config->placement, &slot->bounds)) {
+                            config->placement, true, &slot->bounds, &needs_repaint)) {
         finish_popup_teardown(slot);
         owner->last_error = IM_WINDOW_ERR_CREATE_FAILED;
         return 0u;
@@ -378,11 +432,14 @@ bool im_popup_move(im_popup_handle handle, im_popup_bounds anchor, int width_dip
         return false;
     }
     im_popup_rect screen_anchor = resolve_anchor_screen(slot->owner, anchor, anchor_is_client_dip);
+    bool needs_repaint = false;
     if (!place_popup_native(slot->native, slot->owner->state->native, screen_anchor,
-                            width_dip, height_dip, placement, &slot->bounds)) {
+                            width_dip, height_dip, placement, false, &slot->bounds, &needs_repaint)) {
         return false;
     }
-    InvalidateRect(slot->native, NULL, FALSE);
+    if (needs_repaint) {
+        InvalidateRect(slot->native, NULL, FALSE);
+    }
     return true;
 }
 

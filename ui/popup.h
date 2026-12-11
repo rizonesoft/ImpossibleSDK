@@ -30,7 +30,8 @@ typedef enum im_popup_placement {
 /* Scale a positive 96-DPI logical dimension to integer device pixels using round-to-nearest (minimum 1 px). */
 int32_t im_popup_scale_dip(int32_t dip, int32_t dpi);
 
-/* Choose the destination monitor index for anchor: center containment, else largest overlap, else nearest work area. */
+/* Choose the destination monitor index for anchor: largest positive overlap area (tie-broken by center containment),
+   else monitor containing anchor center, else nearest work area. */
 int32_t im_popup_select_monitor(im_popup_rect anchor, const im_popup_monitor *monitors, int32_t monitor_count);
 
 /* Place a pop-up of size (width_dip, height_dip) relative to screen-pixel anchor across monitors with mixed DPI.

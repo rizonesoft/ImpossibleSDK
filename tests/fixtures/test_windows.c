@@ -300,6 +300,7 @@ typedef struct popup_test_ctx {
     int paints;
     int downs;
     int ups;
+    int cancels;
     int dismisses;
     int last_x, last_y;
     im_popup_handle dismissed_handle;
@@ -317,6 +318,7 @@ static bool test_popup_event_cb(im_popup_handle h, void *user, const im_event *e
     popup_test_ctx *ctx = (popup_test_ctx *)user;
     if (ev->kind == IM_POINTER_DOWN) { ctx->downs++; ctx->last_x = ev->x; ctx->last_y = ev->y; return true; }
     if (ev->kind == IM_POINTER_UP) { ctx->ups++; return true; }
+    if (ev->kind == IM_POINTER_CANCEL) { ctx->cancels++; return true; }
     return false;
 }
 
@@ -393,15 +395,22 @@ static int test_native_popups(void) {
         if (GetWindow(cur, GW_OWNER) == h_o1) { p1_hwnd = cur; break; }
     }
     CHECK(p1_hwnd != NULL, "p1 HWND is owned by owner1 and stacked above owner1 in Z-order");
+    /* Verify actual popup HWND rect lies wholly inside owner monitor work area and matches scaled owner DPI. */
     RECT actual_p1 = {0};
     GetWindowRect(p1_hwnd, &actual_p1);
-    int p1_dpi = (int)GetDpiForWindow(p1_hwnd);
-    if (p1_dpi <= 0) p1_dpi = 96;
+    HMONITOR o1_mon = MonitorFromWindow(h_o1, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO o1_mi = { .cbSize = sizeof(o1_mi) };
+    CHECK(o1_mon != NULL && GetMonitorInfoW(o1_mon, &o1_mi), "read owner1 monitor work area");
+    int o1_dpi = (int)GetDpiForWindow(h_o1);
+    if (o1_dpi <= 0) o1_dpi = 96;
     CHECK(actual_p1.left == b1.left && actual_p1.top == b1.top && actual_p1.right == b1.right && actual_p1.bottom == b1.bottom,
           "actual popup HWND rect equals reported placed bounds");
-    CHECK((actual_p1.right - actual_p1.left) == im_popup_scale_dip(120, p1_dpi) &&
-          (actual_p1.bottom - actual_p1.top) == im_popup_scale_dip(80, p1_dpi),
-          "actual popup HWND size matches scaled DPI dimensions");
+    CHECK(actual_p1.left >= o1_mi.rcWork.left && actual_p1.top >= o1_mi.rcWork.top &&
+          actual_p1.right <= o1_mi.rcWork.right && actual_p1.bottom <= o1_mi.rcWork.bottom,
+          "actual popup HWND lies wholly inside destination monitor work area");
+    CHECK((actual_p1.right - actual_p1.left) == im_popup_scale_dip(120, o1_dpi) &&
+          (actual_p1.bottom - actual_p1.top) == im_popup_scale_dip(80, o1_dpi),
+          "actual popup HWND size matches scaled owner monitor DPI dimensions");
     LRESULT ma = SendMessageW(p1_hwnd, WM_MOUSEACTIVATE, (WPARAM)h_o1, MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN));
     CHECK(ma == MA_NOACTIVATE, "clicking popup returns MA_NOACTIVATE");
     SendMessageW(p1_hwnd, WM_PAINT, 0, 0);
@@ -410,7 +419,32 @@ static int test_native_popups(void) {
     CHECK(p1ctx.paints >= 1, "popup paint callback executed");
     CHECK(p1ctx.downs == 1 && p1ctx.ups == 1 && p1ctx.last_x == 22 && p1ctx.last_y == 18,
           "popup received pointer down/up at exact client coordinates");
+    /* Press then lose capture (WM_CAPTURECHANGED) delivers IM_POINTER_CANCEL to popup. */
+    SendMessageW(p1_hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(22, 18));
+    SendMessageW(p1_hwnd, WM_CAPTURECHANGED, 0, 0);
+    CHECK(p1ctx.cancels == 1, "popup received IM_POINTER_CANCEL on capture loss");
     CHECK(GetActiveWindow() == active_before, "active window unchanged after clicking popup");
+
+    /* Native WM_CLOSE on a live popup HWND dismisses it cleanly and invalidates its handle. */
+    popup_test_ctx pclose_ctx = {0};
+    im_popup_config cfg_close = cfg1;
+    cfg_close.user = &pclose_ctx;
+    im_popup_handle h_close = im_popup_open(&owner1, &cfg_close);
+    im_popup_bounds bc = {0};
+    CHECK(h_close != 0u && im_popup_get_bounds(h_close, &bc), "open popup for WM_CLOSE test");
+    HWND pc_hwnd = NULL;
+    for (HWND cur = GetWindow(h_o1, GW_HWNDPREV); cur != NULL; cur = GetWindow(cur, GW_HWNDPREV)) {
+        RECT r = {0};
+        if (GetWindow(cur, GW_OWNER) == h_o1 && cur != p1_hwnd && GetWindowRect(cur, &r) &&
+            r.left == bc.left && r.top == bc.top && r.right == bc.right && r.bottom == bc.bottom) {
+            pc_hwnd = cur;
+            break;
+        }
+    }
+    CHECK(pc_hwnd != NULL, "found WM_CLOSE popup HWND");
+    SendMessageW(pc_hwnd, WM_CLOSE, 0, 0);
+    CHECK(!im_popup_is_open(h_close) && pclose_ctx.dismisses == 1 && im_popup_open_count(&owner1) == 1,
+          "native WM_CLOSE dismissed popup exactly once and invalidated handle");
 
     /* Move p1 without activating. */
     CHECK(im_popup_move(h1, (im_popup_bounds){ 40, 40, 90, 60 }, 140, 90, IM_POPUP_EDGE_RIGHT, true), "move p1");
@@ -556,6 +590,25 @@ static int test_frame_and_icons(void) {
     CHECK(im_window_get_state(&wa) == IM_WINDOW_MAXIMIZED, "direct OS SW_MAXIMIZE reflected by im_window_get_state");
     ShowWindow(ha, SW_SHOWNORMAL);
     CHECK(im_window_get_state(&wa) == IM_WINDOW_NORMAL, "direct OS SW_SHOWNORMAL reflected by im_window_get_state");
+
+    /* Snapped half-monitor geometry + restore paint read-back. */
+    HMONITOR ma_mon = MonitorFromWindow(ha, MONITOR_DEFAULTTONEAREST);
+    MONITORINFO ma_mi = { .cbSize = sizeof(ma_mi) };
+    CHECK(ma_mon != NULL && GetMonitorInfoW(ma_mon, &ma_mi), "read FrameA monitor for snap check");
+    int snap_w = (ma_mi.rcWork.right - ma_mi.rcWork.left) / 2;
+    int snap_h = ma_mi.rcWork.bottom - ma_mi.rcWork.top;
+    SetWindowPos(ha, NULL, ma_mi.rcWork.left, ma_mi.rcWork.top, snap_w, snap_h, SWP_NOZORDER | SWP_NOACTIVATE);
+    RECT snap_client = {0};
+    GetClientRect(ha, &snap_client);
+    SendMessageW(ha, WM_PAINT, 0, 0);
+    CHECK(wa.last_width == snap_client.right && wa.last_height == snap_client.bottom && snap_client.right > 0,
+          "FrameA painted at snapped half-monitor client geometry");
+    SetWindowPos(ha, NULL, oa.left, oa.top, oa.right - oa.left, oa.bottom - oa.top, SWP_NOZORDER | SWP_NOACTIVATE);
+    RECT unsnap_client = {0};
+    GetClientRect(ha, &unsnap_client);
+    SendMessageW(ha, WM_PAINT, 0, 0);
+    CHECK(wa.last_width == unsnap_client.right && wa.last_height == unsnap_client.bottom,
+          "FrameA painted at restored pre-snap client geometry");
 
     /* Per-window icon set, native read-back, sibling isolation, failed-replacement preservation, replacement, and clear. */
     uint32_t icon_px1[16 * 16], icon_px2[16 * 16];
