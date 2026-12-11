@@ -939,6 +939,7 @@ class TiersReader(unittest.TestCase):
             ("user32.dll", "ClientToScreen"),
             ("user32.dll", "CreateIconIndirect"),
             ("user32.dll", "DestroyIcon"),
+            ("user32.dll", "EnumDisplayMonitors"),
             ("user32.dll", "GetActiveWindow"),
             ("user32.dll", "GetWindow"),
             ("user32.dll", "MonitorFromRect"),

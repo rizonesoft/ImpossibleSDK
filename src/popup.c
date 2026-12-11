@@ -289,58 +289,58 @@ static im_popup_rect resolve_anchor_screen(im_window *owner, im_popup_bounds anc
     return (im_popup_rect){(int32_t)tl.x, (int32_t)tl.y, (int32_t)br.x, (int32_t)br.y};
 }
 
+#define IM_MAX_MONITORS 32
+
+typedef struct popup_enum_ctx {
+    HMONITOR hmons[IM_MAX_MONITORS];
+    im_popup_monitor pmons[IM_MAX_MONITORS];
+    int32_t count;
+} popup_enum_ctx;
+
+static BOOL CALLBACK popup_enum_monitors_proc(HMONITOR mon, HDC dc, LPRECT rect, LPARAM data) {
+    (void)dc;
+    (void)rect;
+    popup_enum_ctx *ctx = (popup_enum_ctx *)data;
+    if (!ctx || ctx->count >= IM_MAX_MONITORS) return FALSE;
+    MONITORINFO mi = {.cbSize = sizeof(mi)};
+    if (GetMonitorInfoW(mon, &mi)) {
+        ctx->hmons[ctx->count] = mon;
+        ctx->pmons[ctx->count].work_area = (im_popup_rect){
+            mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom
+        };
+        ctx->pmons[ctx->count].dpi = 96;
+        ctx->count++;
+    }
+    return TRUE;
+}
+
 static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect screen_anchor,
                                int width_dip, int height_dip, im_popup_edge placement,
                                bool initial_hidden, im_popup_bounds *out_bounds, bool *out_needs_repaint) {
-    RECT rc_anchor = {screen_anchor.left, screen_anchor.top, screen_anchor.right, screen_anchor.bottom};
-    if (rc_anchor.right <= rc_anchor.left) rc_anchor.right = rc_anchor.left + 1;
-    if (rc_anchor.bottom <= rc_anchor.top) rc_anchor.bottom = rc_anchor.top + 1;
-
-    /* Probe the anchor rect plus all four corners to gather every distinct HMONITOR the anchor touches,
-       then run im_popup_select_monitor over their rcWork areas so native selection matches portable
-       work-area overlap even across taskbar insets at display seams. */
-    RECT probes[5] = {
-        rc_anchor,
-        { rc_anchor.left, rc_anchor.top, rc_anchor.left + 1, rc_anchor.top + 1 },
-        { rc_anchor.right - 1, rc_anchor.top, rc_anchor.right, rc_anchor.top + 1 },
-        { rc_anchor.left, rc_anchor.bottom - 1, rc_anchor.left + 1, rc_anchor.bottom },
-        { rc_anchor.right - 1, rc_anchor.bottom - 1, rc_anchor.right, rc_anchor.bottom },
-    };
-    HMONITOR hmons[5];
-    im_popup_monitor pmons[5];
-    int32_t mcount = 0;
-    for (int i = 0; i < 5; i++) {
-        HMONITOR cand = MonitorFromRect(&probes[i], MONITOR_DEFAULTTONEAREST);
-        if (!cand) continue;
-        bool dup = false;
-        for (int32_t j = 0; j < mcount; j++) {
-            if (hmons[j] == cand) { dup = true; break; }
-        }
-        if (dup) continue;
-        MONITORINFO cmi = {.cbSize = sizeof(cmi)};
-        if (GetMonitorInfoW(cand, &cmi)) {
-            hmons[mcount] = cand;
-            pmons[mcount].work_area = (im_popup_rect){cmi.rcWork.left, cmi.rcWork.top, cmi.rcWork.right, cmi.rcWork.bottom};
-            pmons[mcount].dpi = 96;
-            mcount++;
+    /* Enumerate every display monitor's work area on the desktop so native selection runs
+       im_popup_select_monitor on the complete set of work areas (closing all seam/taskbar divergences). */
+    popup_enum_ctx ectx = {0};
+    EnumDisplayMonitors(NULL, NULL, popup_enum_monitors_proc, (LPARAM)&ectx);
+    if (ectx.count == 0) {
+        RECT rc_anchor = {screen_anchor.left, screen_anchor.top, screen_anchor.right, screen_anchor.bottom};
+        if (rc_anchor.right <= rc_anchor.left) rc_anchor.right = rc_anchor.left + 1;
+        if (rc_anchor.bottom <= rc_anchor.top) rc_anchor.bottom = rc_anchor.top + 1;
+        HMONITOR fb = MonitorFromRect(&rc_anchor, MONITOR_DEFAULTTONEAREST);
+        if (!fb && owner_hwnd) fb = MonitorFromWindow(owner_hwnd, MONITOR_DEFAULTTONEAREST);
+        MONITORINFO fmi = {.cbSize = sizeof(fmi)};
+        if (fb && GetMonitorInfoW(fb, &fmi)) {
+            ectx.hmons[0] = fb;
+            ectx.pmons[0].work_area = (im_popup_rect){fmi.rcWork.left, fmi.rcWork.top, fmi.rcWork.right, fmi.rcWork.bottom};
+            ectx.pmons[0].dpi = 96;
+            ectx.count = 1;
         }
     }
-    if (mcount == 0 && owner_hwnd) {
-        HMONITOR om = MonitorFromWindow(owner_hwnd, MONITOR_DEFAULTTONEAREST);
-        MONITORINFO omi = {.cbSize = sizeof(omi)};
-        if (om && GetMonitorInfoW(om, &omi)) {
-            hmons[0] = om;
-            pmons[0].work_area = (im_popup_rect){omi.rcWork.left, omi.rcWork.top, omi.rcWork.right, omi.rcWork.bottom};
-            pmons[0].dpi = 96;
-            mcount = 1;
-        }
-    }
-    if (mcount == 0) return false;
+    if (ectx.count == 0) return false;
 
-    int32_t chosen = im_popup_select_monitor(screen_anchor, pmons, mcount);
-    if (chosen < 0 || chosen >= mcount) chosen = 0;
-    HMONITOR mon = hmons[chosen];
-    im_popup_rect work = pmons[chosen].work_area;
+    int32_t chosen = im_popup_select_monitor(screen_anchor, ectx.pmons, ectx.count);
+    if (chosen < 0 || chosen >= ectx.count) chosen = 0;
+    HMONITOR mon = ectx.hmons[chosen];
+    im_popup_rect work = ectx.pmons[chosen].work_area;
 
     RECT prev_rect = {0};
     bool have_prev = (!initial_hidden && GetWindowRect(popup_hwnd, &prev_rect));
@@ -360,10 +360,10 @@ static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect s
     if (dpi <= 0 && owner_hwnd) dpi = (int)GetDpiForWindow(owner_hwnd);
     if (dpi <= 0) dpi = 96;
 
-    pmons[chosen].dpi = dpi;
+    ectx.pmons[chosen].dpi = dpi;
     im_popup_rect placed = {0, 0, 0, 0};
     if (!im_popup_place(screen_anchor, width_dip, height_dip, (im_popup_placement)placement,
-                        &pmons[chosen], 1, &placed, NULL)) {
+                        &ectx.pmons[chosen], 1, &placed, NULL)) {
         if (moved_for_dpi && have_prev) {
             SetWindowPos(popup_hwnd, NULL, prev_rect.left, prev_rect.top, 0, 0,
                          SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);

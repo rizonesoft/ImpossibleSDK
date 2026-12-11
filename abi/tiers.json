@@ -87,6 +87,7 @@
           "DestroyWindow",
           "DispatchMessageW",
           "EndPaint",
+          "EnumDisplayMonitors",
           "GetActiveWindow",
           "GetClientRect",
           "GetCursorPos",
@@ -212,7 +213,6 @@
       "name": "Desktop",
       "functions": {
         "user32.dll": [
-          "EnumDisplayMonitors",
           "EnumWindows",
           "GetDC",
           "GetForegroundWindow",

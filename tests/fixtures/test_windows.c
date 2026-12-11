@@ -101,6 +101,19 @@ static int test_popup_placement_oracle(void) {
     CHECK(dpi == 192 && out.left == 0 && out.top == -1440 && out.right == 2560 && out.bottom == 0,
           "oversized popup exact clamped rect [0,-1440,2560,0)");
 
+    /* Reopened-twice class regression: 1-pixel anchor inside a right-docked taskbar on left monitor [-1920,-40)
+       with adjacent right monitor work area starting at x=0 -> nearest work area is right monitor (96 DPI). */
+    im_popup_monitor seam_mons[2] = {
+        { .work_area = { -1920, 0, -40, 1080 }, .dpi = 144 },
+        { .work_area = { 0, 0, 1920, 1080 }, .dpi = 96 },
+    };
+    CHECK(im_popup_select_monitor((im_popup_rect){ -1, 500, 0, 501 }, seam_mons, 2) == 1,
+          "1-px anchor in right-docked taskbar selects nearest work area on adjacent right monitor");
+    CHECK(im_popup_place((im_popup_rect){ -1, 500, 0, 501 }, 100, 60, IM_POPUP_BELOW, seam_mons, 2, &out, &dpi),
+          "taskbar seam placement succeeds on adjacent right monitor");
+    CHECK(dpi == 96 && out.left == 0 && out.top == 501 && out.right == 100 && out.bottom == 561,
+          "taskbar seam exact rect [0,501,100,561) at 96 DPI");
+
     /* Invalid arguments refused. */
     CHECK(!im_popup_place((im_popup_rect){0, 0, 10, 10}, 0, 10, IM_POPUP_BELOW, mons, 3, &out, &dpi),
           "zero width refused");
