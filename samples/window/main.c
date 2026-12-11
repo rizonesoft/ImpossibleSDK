@@ -57,7 +57,7 @@ static void paint(im_window *window, im_canvas *canvas) {
 }
 
 static bool event(im_window *window, const im_event *event) {
-    if (event->kind == IM_THEME_CHANGED) return true;
+    /* Leaving IM_THEME_CHANGED unhandled triggers the default full-client repaint for the new palette. */
     if (event->kind != IM_POINTER_MOVE) return false;
     state *at = window->user;
     at->x = event->x;

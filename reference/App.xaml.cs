@@ -167,6 +167,23 @@ public partial class App : Application
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern IntPtr MonitorFromPoint(WinPoint pt, uint dwFlags);
 
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private struct HIGHCONTRASTW
+    {
+        public uint cbSize;
+        public uint dwFlags;
+        public IntPtr lpszDefaultScheme;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, ref HIGHCONTRASTW pvParam, uint fWinIni);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern uint GetSysColor(int nIndex);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetSysColors(int cElements, int[] lpaElements, uint[] lpaRgbValues);
+
     [System.Runtime.InteropServices.DllImport("shcore.dll")]
     private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
@@ -1958,6 +1975,10 @@ public partial class App : Application
             {
                 entry["theme_live_mutate"] = await ProbeLiveThemeChangesAsync(innerFrame, folder, spec.Id);
             }
+            if (string.Equals(spec.CaseGroup, "high_contrast_live_presets", StringComparison.Ordinal))
+            {
+                entry["high_contrast_live_presets"] = await ProbeHighContrastPresetsAsync(innerFrame, folder, spec.Id);
+            }
             if (string.Equals(spec.CaseGroup, "text_breaks_live_batch", StringComparison.Ordinal))
             {
                 entry["text_breaks_live_batch"] = await ProbeTextBreaksBatchAsync(window, innerFrame, spec);
@@ -2307,6 +2328,211 @@ public partial class App : Application
             ["width"] = w,
             ["height"] = h,
             ["restored"] = restored,
+        };
+    }
+
+    private static bool TryParseThemeRgb(string text, string key, out Color color)
+    {
+        color = default;
+        bool inColors = false;
+        foreach (string rawLine in text.Split('\n'))
+        {
+            string line = rawLine.Trim();
+            if (line.StartsWith("[", StringComparison.Ordinal))
+            {
+                inColors = string.Equals(line, "[Control Panel\\Colors]", StringComparison.OrdinalIgnoreCase);
+                continue;
+            }
+            if (!inColors || !line.StartsWith(key + "=", StringComparison.OrdinalIgnoreCase)) continue;
+            string val = line.Substring(key.Length + 1).Trim();
+            string[] parts = val.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 3) return false;
+            static bool ParseBytePrefix(string s, out byte b)
+            {
+                int i = 0;
+                while (i < s.Length && s[i] >= '0' && s[i] <= '9') i++;
+                return byte.TryParse(s.Substring(0, i), out b);
+            }
+            if (ParseBytePrefix(parts[0], out byte r) &&
+                ParseBytePrefix(parts[1], out byte g) &&
+                ParseBytePrefix(parts[2], out byte b))
+            {
+                color = Color.FromArgb(255, r, g, b);
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
+    private static async Task<Dictionary<string, object?>> ProbeHighContrastPresetsAsync(Grid host, string folder, string caseId)
+    {
+        const uint SPI_GETHIGHCONTRAST = 0x0042;
+        const uint SPI_SETHIGHCONTRAST = 0x0043;
+        const uint HCF_HIGHCONTRASTON = 0x00000001;
+        const uint HCF_AVAILABLE = 0x00000002;
+        const uint SPIF_SENDCHANGE = 0x0002;
+
+        int[] colorIndices = { 5, 8, 15, 18, 13, 14, 26, 17 }; // Window, WindowText, ButtonFace, ButtonText, Highlight, HighlightText, Hotlight, GrayText
+        string[] themeKeys = { "Window", "WindowText", "ButtonFace", "ButtonText", "Hilight", "HilightText", "HotTrackingColor", "GrayText" };
+        string[] slotNames = { "Window", "WindowText", "ButtonFace", "ButtonText", "Highlight", "HighlightText", "Hotlight", "GrayText" };
+        string[] resKeys =
+        {
+            "SystemColorWindowColor", "SystemColorWindowTextColor", "SystemColorButtonFaceColor", "SystemColorButtonTextColor",
+            "SystemColorHighlightColor", "SystemColorHighlightTextColor", "SystemColorHotlightColor", "SystemColorGrayTextColor",
+        };
+        (string id, string file)[] presets =
+        {
+            ("hcblack", "hcblack.theme"),
+            ("hcwhite", "hcwhite.theme"),
+            ("hc1", "hc1.theme"),
+            ("hc2", "hc2.theme"),
+        };
+
+        var origHc = new HIGHCONTRASTW { cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<HIGHCONTRASTW>() };
+        bool gotOrigHc = SystemParametersInfoW(SPI_GETHIGHCONTRAST, origHc.cbSize, ref origHc, 0);
+        uint[] origColors = new uint[colorIndices.Length];
+        for (int i = 0; i < colorIndices.Length; i++) origColors[i] = GetSysColor(colorIndices[i]);
+
+        string themesDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Resources", "Ease of Access Themes");
+        var rootCanvas = new Canvas { Width = 280, Height = 104 };
+        Style? accentStyle = Current.Resources.TryGetValue("AccentButtonStyle", out object? aObj) ? aObj as Style : null;
+        Style? subtleStyle = Current.Resources.TryGetValue("SubtleButtonStyle", out object? sObj) ? sObj as Style : null;
+        string[] states = { "Normal", "PointerOver", "Pressed", "Disabled" };
+        var allButtons = new List<(Button btn, string state)>();
+        for (int row = 0; row < 3; row++)
+        {
+            for (int col = 0; col < 4; col++)
+            {
+                var b = new Button
+                {
+                    Width = 60,
+                    Height = 24,
+                    Content = "",
+                    IsTabStop = false,
+                    Padding = new Thickness(0),
+                    IsEnabled = (col != 3),
+                };
+                if (row == 1 && accentStyle != null) b.Style = accentStyle;
+                else if (row == 2 && subtleStyle != null) b.Style = subtleStyle;
+                Canvas.SetLeft(b, 12 + col * 64);
+                Canvas.SetTop(b, 8 + row * 28);
+                rootCanvas.Children.Add(b);
+                allButtons.Add((b, states[col]));
+            }
+        }
+        host.Children.Add(rootCanvas);
+
+        var presetResults = new List<Dictionary<string, object?>>();
+        bool restored = false;
+
+        try
+        {
+            var hcOn = new HIGHCONTRASTW
+            {
+                cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<HIGHCONTRASTW>(),
+                dwFlags = HCF_HIGHCONTRASTON | HCF_AVAILABLE,
+                lpszDefaultScheme = IntPtr.Zero,
+            };
+            bool hcEnabledOk = SystemParametersInfoW(SPI_SETHIGHCONTRAST, hcOn.cbSize, ref hcOn, SPIF_SENDCHANGE);
+            await Task.Delay(300);
+
+            foreach (var (pid, fileName) in presets)
+            {
+                string fullPath = Path.Combine(themesDir, fileName);
+                bool fileFound = File.Exists(fullPath);
+                var pRec = new Dictionary<string, object?>
+                {
+                    ["name"] = pid,
+                    ["file_found"] = fileFound,
+                    ["spi_enabled"] = hcEnabledOk,
+                };
+                if (!fileFound)
+                {
+                    presetResults.Add(pRec);
+                    continue;
+                }
+
+                string themeText = File.ReadAllText(fullPath);
+                uint[] targetRefs = new uint[colorIndices.Length];
+                Color[] targetColors = new Color[colorIndices.Length];
+                bool allParsed = true;
+                for (int i = 0; i < themeKeys.Length; i++)
+                {
+                    if (!TryParseThemeRgb(themeText, themeKeys[i], out Color col))
+                    {
+                        allParsed = false;
+                        break;
+                    }
+                    targetColors[i] = col;
+                    targetRefs[i] = (uint)(col.R | (col.G << 8) | (col.B << 16));
+                }
+                pRec["parsed"] = allParsed;
+                if (!allParsed)
+                {
+                    presetResults.Add(pRec);
+                    continue;
+                }
+
+                SetSysColors(colorIndices.Length, colorIndices, targetRefs);
+                rootCanvas.Background = new SolidColorBrush(targetColors[0]);
+                rootCanvas.UpdateLayout();
+                await Task.Delay(250);
+                foreach (var (btn, st) in allButtons)
+                {
+                    if (st != "Disabled") VisualStateManager.GoToState(btn, st, false);
+                }
+                rootCanvas.UpdateLayout();
+                await Task.Delay(120);
+
+                var a11yNow = new AccessibilitySettings();
+                var sysCols = new Dictionary<string, string>();
+                var winuiCols = new Dictionary<string, string>();
+                for (int i = 0; i < slotNames.Length; i++)
+                {
+                    uint cr = GetSysColor(colorIndices[i]);
+                    byte r = (byte)(cr & 0xFF);
+                    byte g = (byte)((cr >> 8) & 0xFF);
+                    byte b = (byte)((cr >> 16) & 0xFF);
+                    sysCols[slotNames[i]] = $"FF{r:X2}{g:X2}{b:X2}";
+                    if (Current.Resources.TryGetValue(resKeys[i], out object? rv) && rv is Color rc)
+                    {
+                        winuiCols[slotNames[i]] = $"{rc.A:X2}{rc.R:X2}{rc.G:X2}{rc.B:X2}";
+                    }
+                }
+
+                string imgFile = $"{caseId}-{pid}.bgra";
+                var (pix, pw, ph) = await CaptureSettledAsync(rootCanvas, $"{caseId}-{pid}");
+                File.WriteAllBytes(Path.Combine(folder, imgFile), pix);
+
+                pRec["high_contrast_active"] = a11yNow.HighContrast;
+                pRec["system_colors"] = sysCols;
+                pRec["winui_colors"] = winuiCols;
+                pRec["image"] = imgFile;
+                pRec["width"] = pw;
+                pRec["height"] = ph;
+                presetResults.Add(pRec);
+            }
+        }
+        finally
+        {
+            if (gotOrigHc)
+            {
+                origHc.lpszDefaultScheme = IntPtr.Zero;
+                SystemParametersInfoW(SPI_SETHIGHCONTRAST, origHc.cbSize, ref origHc, SPIF_SENDCHANGE);
+            }
+            SetSysColors(colorIndices.Length, colorIndices, origColors);
+            await Task.Delay(300);
+            var a11yAfter = new AccessibilitySettings();
+            bool origOn = gotOrigHc && ((origHc.dwFlags & HCF_HIGHCONTRASTON) != 0);
+            restored = (a11yAfter.HighContrast == origOn);
+            host.Children.Remove(rootCanvas);
+        }
+
+        return new Dictionary<string, object?>
+        {
+            ["restored"] = restored,
+            ["presets"] = presetResults,
         };
     }
 

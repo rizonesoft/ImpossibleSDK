@@ -1989,6 +1989,15 @@ class LiveReference(unittest.TestCase):
                 "frame": {"width": 280, "height": 208, "background": "#FF202020"},
                 "properties": {"Width": 280, "Height": 208},
             },
+            {
+                "id": "high-contrast-live-presets",
+                "case_group": "high_contrast_live_presets",
+                "control": "Border",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 280, "height": 104, "background": "#FF202020"},
+                "properties": {"Width": 280, "Height": 104},
+            },
         ]
 
         with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-theme-") as build_tmp:
@@ -2028,6 +2037,11 @@ class LiveReference(unittest.TestCase):
                 capture_output=True, text=True, stdin=subprocess.DEVNULL,
             )
             self.assertEqual(acc_chk.returncode, 0, f"live OS accent check failed ({acc_csv}): {acc_chk.stdout}{acc_chk.stderr}")
+            worst_lines = [ln for ln in acc_chk.stdout.splitlines() if ln.startswith("OS_ACCENT_WORST=")]
+            self.assertEqual(len(worst_lines), 1, f"missing OS_ACCENT_WORST in {acc_chk.stdout!r}")
+            os_accent_worst = int(worst_lines[0].split("=", 1)[1])
+            accent_limit = 76 if acc["Accent"].upper().endswith("0078D4") else 40
+            self.assertLessEqual(os_accent_worst, accent_limit, f"live OS accent worst diff {os_accent_worst} > {accent_limit} ({acc_csv})")
 
             # Verify shared-tree before/during/after across Standard/Accent/Subtle x Normal/PointerOver/Pressed/Disabled.
             st_entry = next(c for c in manifest["cases"] if c["id"] == "shared-tree-live-mutate")
@@ -2070,9 +2084,51 @@ class LiveReference(unittest.TestCase):
                             f"untouched sibling panelB changed at y={y} during panelA mutation",
                         )
 
-            # High-contrast reporting: never falsely claim unavailable presets live-verified.
+            # Live verification of all 4 built-in Windows contrast presets (hcblack, hcwhite, hc1, hc2).
             self.assertIn("high_contrast", manifest)
             self.assertIn("high_contrast_scheme", manifest)
+            hc_entry = next(c for c in manifest["cases"] if c["id"] == "high-contrast-live-presets")
+            hc_meta = hc_entry["high_contrast_live_presets"]
+            self.assertTrue(hc_meta["restored"], "high-contrast finally restore did not restore original state")
+            presets = hc_meta["presets"]
+            self.assertEqual([p["name"] for p in presets], ["hcblack", "hcwhite", "hc1", "hc2"])
+            hc_slot_order = (
+                "Window", "WindowText", "ButtonFace", "ButtonText",
+                "Highlight", "HighlightText", "Hotlight", "GrayText",
+            )
+            hc_bytes = 280 * 104 * 4
+            win_hc_images = []
+            for p_rec in presets:
+                pname = p_rec["name"]
+                self.assertTrue(p_rec.get("file_found"), f"missing built-in contrast theme file for {pname}")
+                self.assertTrue(p_rec.get("parsed"), f"failed to parse built-in contrast theme colors for {pname}")
+                self.assertTrue(p_rec.get("high_contrast_active"), f"HighContrast did not activate for {pname}")
+                sys_cols = p_rec["system_colors"]
+                winui_cols = p_rec["winui_colors"]
+                for sk in hc_slot_order:
+                    self.assertIn(sk, sys_cols, f"{pname}: missing system color {sk}")
+                    self.assertEqual(winui_cols.get(sk), sys_cols[sk], f"{pname}: WinUI {sk}={winui_cols.get(sk)} != sys {sys_cols[sk]}")
+                hc_csv = ",".join(sys_cols[sk] for sk in hc_slot_order)
+                sdk_hc = subprocess.check_output(
+                    [str(res_exe), f"--live-contrast={hc_csv}"],
+                    stdin=subprocess.DEVNULL,
+                )
+                self.assertEqual(len(sdk_hc), hc_bytes, pname)
+                win_hc = (out_dir / p_rec["image"]).read_bytes()
+                self.assertEqual(len(win_hc), hc_bytes, pname)
+                win_hc_images.append(win_hc)
+                for row in range(3):
+                    for col in range(4):
+                        cx = 12 + col * 64 + 30
+                        cy = 8 + row * 28 + 12
+                        p = (cy * 280 + cx) * 4
+                        off = max(abs(sdk_hc[p + c] - win_hc[p + c]) for c in range(3))
+                        self.assertLessEqual(
+                            off, 6,
+                            f"contrast preset {pname} style={row} state={col} center diff={off} > 6 "
+                            f"(sdk={sdk_hc[p:p+3].hex()} winui={win_hc[p:p+3].hex()})",
+                        )
+            self.assertEqual(len(set(win_hc_images)), 4, "all 4 built-in contrast presets must render distinct WinUI images")
 
     def test_live_text_block_paragraph_breaks_match_sdk(self):
         """D01 T01 s5: real WinUI 3 TextBlock paragraph line breaks and alignment origins match ui/text.c."""

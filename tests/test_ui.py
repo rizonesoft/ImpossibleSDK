@@ -4602,7 +4602,9 @@ class Drawing(unittest.TestCase):
         accent_count = 0
         worst_err = 0
         a9_checked = False
+        d7_checked = False
         win11_a9 = (0xFFB763CB, 0xFFDB9EE5, 0xFFF0C0F4, 0xFF8E3AA7, 0xFF692782, 0xFF400E59)
+        win10_d7 = (0xFF429CE3, 0xFF76B9ED, 0xFFA6D8FF, 0xFF005A9E, 0xFF004275, 0xFF002642)
         for line in res.stdout.splitlines():
             if line.startswith("ACCENT "):
                 vals = [int(x) for x in line.split()[1:]]
@@ -4634,9 +4636,41 @@ class Drawing(unittest.TestCase):
                         for sh in (0, 8, 16):
                             a9_err = max(a9_err, abs(((got >> sh) & 255) - ((ref >> sh) & 255)))
                     self.assertLessEqual(a9_err, 6, f"#A94DC1 family drifted by {a9_err}/255")
+                if (base & 0xFFFFFF) == 0x0078D7:
+                    d7_checked = True
+                    d7_err = 0
+                    for si in range(6):
+                        got, ref = vals[1 + si], win10_d7[si]
+                        for sh in (0, 8, 16):
+                            d7_err = max(d7_err, abs(((got >> sh) & 255) - ((ref >> sh) & 255)))
+                    self.assertLessEqual(d7_err, 32, f"#0078D7 family drifted by {d7_err}/255")
                 accent_count += 1
         self.assertEqual(accent_count, 1000)
         self.assertTrue(a9_checked, "#A94DC1 Windows 11 family was not checked")
+        self.assertTrue(d7_checked, "#0078D7 Windows 10/Server family was not checked")
+
+        # Verify --check-os-accent enforces its tolerance bound (passes on real families, fails non-zero on drifted shades).
+        good_a9 = "FFA94DC1,FFB763CB,FFDB9EE5,FFF0C0F4,FF8E3AA7,FF692782,FF400E59"
+        r_good = subprocess.run([str(exe), f"--check-os-accent={good_a9}"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(r_good.returncode, 0, r_good.stdout + r_good.stderr)
+        self.assertIn("OS_ACCENT_WORST=", r_good.stdout)
+        bad_a9 = "FFA94DC1,FFFFFFFF,FFFFFFFF,FFFFFFFF,FF000000,FF000000,FF000000"
+        r_bad = subprocess.run([str(exe), f"--check-os-accent={bad_a9}"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        self.assertEqual(r_bad.returncode, 7, f"expected out-of-tolerance OS accent to fail with rc=7, got {r_bad.returncode}: {r_bad.stdout}")
+
+        # Verify --live-contrast renders 4 distinct 280x104 BGRA frames for the 4 built-in Windows contrast presets.
+        hc_presets = [
+            "FF202020,FFFFFFFF,FF202020,FFFFFFFF,FF8EE3F0,FF263B50,FF75E9FC,FFA6A6A6",  # Aquatic (hcblack)
+            "FFFFFAEF,FF3D3D3D,FFFFFAEF,FF202020,FF903909,FFFFF5E3,FF1C5E75,FF676767",  # Desert (hcwhite)
+            "FF2D3236,FFFFFFFF,FF2D3236,FFB6F6F0,FFA1BFDE,FF212D3B,FF70EBDE,FFA6A6A6",  # Dusk (hc1)
+            "FF000000,FFFFFFFF,FF000000,FFFFEE32,FFD6B4FD,FF2B2B2B,FF8080FF,FFA6A6A6",  # Night Sky (hc2)
+        ]
+        hc_frames = []
+        for csv in hc_presets:
+            buf = subprocess.check_output([str(exe), f"--live-contrast={csv}"], stdin=subprocess.DEVNULL)
+            self.assertEqual(len(buf), 280 * 104 * 4)
+            hc_frames.append(buf)
+        self.assertEqual(len(set(hc_frames)), 4, "all 4 built-in contrast presets must render distinct frames")
 
         # Verify --live-shots emits 2 exact 160x64 BGRA frames where Light-panel Button differs from Dark sibling.
         raw = subprocess.check_output([str(exe), "--live-shots"], stdin=subprocess.DEVNULL)

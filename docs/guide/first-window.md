@@ -1,4 +1,4 @@
-<!-- page: group="Start here" order=2 sources=include/impossible/window.h,include/impossible/win_host.h,samples/window/main.c reviewed=2026-12-09 -->
+<!-- page: group="Start here" order=2 sources=include/impossible/window.h,include/impossible/win_host.h,samples/window/main.c reviewed=2026-12-11 -->
 # Your first window
 
 How do you open a window and paint it? Fill in one structure, give it a function that writes pixels, and run it.
@@ -31,7 +31,7 @@ Add an `event` function. Return `true` to mark the event handled (repainting the
 
 ```c from=samples/window/main.c
 static bool event(im_window *window, const im_event *event) {
-    if (event->kind == IM_THEME_CHANGED) return true;
+    /* Leaving IM_THEME_CHANGED unhandled triggers the default full-client repaint for the new palette. */
     if (event->kind != IM_POINTER_MOVE) return false;
     state *at = window->user;
     at->x = event->x;

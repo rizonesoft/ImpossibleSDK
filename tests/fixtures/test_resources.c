@@ -279,6 +279,71 @@ static void emit_live_shared_tree(im_allocator alloc, const im_accent_shades *os
     im_tree_destroy(&t);
 }
 
+static bool parse_8_colors_w(const wchar_t *p, uint32_t out[8]) {
+    for (int i = 0; i < 8; i++) {
+        if (i > 0) {
+            if (*p != L',') return false;
+            p++;
+        }
+        if (!parse_hex_u32_w(&p, &out[i])) return false;
+    }
+    return true;
+}
+
+static void emit_live_contrast(im_allocator alloc, const uint32_t sc[8]) {
+    /* One 280x104 frame matching ProbeHighContrastPresetsAsync: 3 Button styles x 4 states
+       under IM_CONTRAST with the 8 live Windows system color slots:
+       [0]=Window, [1]=WindowText, [2]=ButtonFace, [3]=ButtonText,
+       [4]=Highlight, [5]=HighlightText, [6]=Hotlight, [7]=GrayText. */
+    enum { W = 280, H = 104 };
+    static uint32_t pix[W * H];
+    static const im_template_id k_tpls[3] = {
+        IM_TEMPLATE_BUTTON, IM_TEMPLATE_BUTTON_ACCENT, IM_TEMPLATE_BUTTON_SUBTLE
+    };
+    static const char *k_states[4] = { "Normal", "PointerOver", "Pressed", "Disabled" };
+
+    im_palette hc = { .theme = IM_CONTRAST };
+    hc.slot[IM_SLOT_COLOR_WINDOW] = sc[0];
+    hc.slot[IM_SLOT_COLOR_WINDOW_TEXT] = sc[1];
+    hc.slot[IM_SLOT_COLOR_BUTTON_FACE] = sc[2];
+    hc.slot[IM_SLOT_COLOR_BUTTON_TEXT] = sc[3];
+    hc.slot[IM_SLOT_COLOR_HIGHLIGHT] = sc[4];
+    hc.slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT] = sc[5];
+    hc.slot[IM_SLOT_COLOR_HOTLIGHT] = sc[6];
+    hc.slot[IM_SLOT_COLOR_GRAY_TEXT] = sc[7];
+    hc.slot[IM_SLOT_COLOR_DISABLED_TEXT] = sc[7];
+    hc.slot[IM_SLOT_COLOR_CONTROL_ACCENT] = sc[4];
+    im_accent_fill_palette(&hc, sc[4]);
+
+    im_tree t;
+    im_tree_init(&t, alloc);
+    im_node *win = im_tree_create_node(&t, IM_ELEM_GRID, "WinHC");
+    t.root = win;
+
+    for (int i = 0; i < W * H; i++) pix[i] = sc[0] | 0xFF000000u;
+    im_surface s = { pix, W, H, W, hc, IM_ONE, NULL, NULL, NULL };
+
+    for (int row = 0; row < 3; row++) {
+        for (int col = 0; col < 4; col++) {
+            im_node *bn = im_tree_create_node(&t, IM_ELEM_BUTTON, "BtnHC");
+            im_tree_append_child(&t, win, bn);
+            im_state_machine sm;
+            im_states_init(&sm, k_tpls[row], &hc);
+            im_states_set_resource_context(&sm, bn, &hc);
+            im_states_go_to(&sm, k_states[col], 0u);
+            int x0 = 12 + col * 64;
+            int y0 = 8 + row * 28;
+            im_states_draw_button(&sm, &s, (im_rect){ FX(x0), FX(y0), FX(x0 + 60), FX(y0 + 24) }, 1000u);
+        }
+    }
+    for (int i = 0; i < W * H; i++) pix[i] |= 0xFF000000u;
+
+    HANDLE h = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD written = 0;
+    WriteFile(h, pix, sizeof(pix), &written, NULL);
+    im_tree_destroy(&t);
+}
+
 static int check_os_accent(const im_accent_shades *os) {
     im_palette p = { .theme = IM_DARK };
     im_accent_set_os_shades(&p, os);
@@ -327,6 +392,10 @@ static int check_os_accent(const im_accent_shades *os) {
     msg[n] = '\0';
     DWORD w = 0;
     WriteFile(GetStdHandle(STD_OUTPUT_HANDLE), msg, (DWORD)n, &w, NULL);
+    /* Windows 11 hardcodes a hue-shifted brand-blue ramp for #0078D4 (<= 76/255);
+       general Windows UISettings accent families agree with our Q24 CIELAB curve within <= 40/255. */
+    int limit = ((os->accent & 0x00FFFFFFu) == 0x0078D4u) ? 76 : 40;
+    if (worst > limit) return 7;
     return 0;
 }
 
@@ -352,6 +421,13 @@ int im_main(void) {
         if (!parse_7_accents_w(acc_arg, &os_acc)) return 3;
         int rc = check_os_accent(&os_acc);
         return (rc == 0 && hctx.used == 0u) ? 0 : (rc ? rc : 2);
+    }
+    const wchar_t *hc_arg = find_arg_value_w(cmdline, "--live-contrast=");
+    if (hc_arg) {
+        uint32_t sc[8];
+        if (!parse_8_colors_w(hc_arg, sc)) return 3;
+        emit_live_contrast(alloc, sc);
+        return (hctx.used == 0u) ? 0 : 2;
     }
 
     /* 1. 1,000-color accent derivation dump + OS-supplied 7-shade verbatim preservation. */
