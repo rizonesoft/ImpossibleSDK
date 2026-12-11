@@ -1,0 +1,618 @@
+/* Tier-0 freestanding verification fixture for ui/icon.{h,c}, ui/icon_data.{h,c}, and template icon consumers. */
+#include <impossible/base.h>
+#include <windows.h>
+#include "accent.h"
+#include "icon.h"
+#include "layout.h"
+#include "resources.h"
+#include "states.h"
+#include "template_data.h"
+#include "tree.h"
+
+#define FX(n) ((im_fixed)((int64_t)(n) * IM_ONE))
+
+static int g_failures = 0;
+
+static void write_str(DWORD handle_id, const char *s) {
+    HANDLE h = GetStdHandle(handle_id);
+    DWORD len = 0;
+    while (s[len]) len++;
+    DWORD written = 0;
+    WriteFile(h, s, len, &written, NULL);
+}
+
+static void write_i64(DWORD handle_id, int64_t v) {
+    char buf[32];
+    int n = 0;
+    uint64_t u;
+    if (v < 0) {
+        write_str(handle_id, "-");
+        u = (uint64_t)(-(v + 1)) + 1u;
+    } else {
+        u = (uint64_t)v;
+    }
+    if (u == 0) {
+        buf[n++] = '0';
+    } else {
+        while (u > 0) {
+            buf[n++] = (char)('0' + (u % 10u));
+            u /= 10u;
+        }
+    }
+    char out[32];
+    for (int i = 0; i < n; i++) out[i] = buf[n - 1 - i];
+    out[n] = 0;
+    write_str(handle_id, out);
+}
+
+#define CHECK(cond, msg) do { \
+    if (!(cond)) { \
+        write_str(STD_ERROR_HANDLE, "FAIL: " msg "\n"); \
+        g_failures++; \
+    } \
+} while (0)
+
+typedef struct heap_ctx {
+    HANDLE heap;
+    int fail_at_call; /* >= 0: fail the Nth allocation (0-based) */
+    int call_count;
+    int live_allocs;
+    size_t live_bytes;
+} heap_ctx;
+
+static void *h_alloc(void *vctx, size_t size) {
+    heap_ctx *c = (heap_ctx *)vctx;
+    int idx = c->call_count++;
+    if (c->fail_at_call >= 0 && idx == c->fail_at_call) return NULL;
+    void *p = HeapAlloc(c->heap, 0, size ? size : 1);
+    if (p) {
+        c->live_allocs++;
+        c->live_bytes += size;
+    }
+    return p;
+}
+
+static void *h_realloc(void *vctx, void *ptr, size_t old_size, size_t new_size) {
+    heap_ctx *c = (heap_ctx *)vctx;
+    int idx = c->call_count++;
+    if (c->fail_at_call >= 0 && idx == c->fail_at_call) return NULL;
+    void *p = ptr ? HeapReAlloc(c->heap, 0, ptr, new_size ? new_size : 1)
+                  : HeapAlloc(c->heap, 0, new_size ? new_size : 1);
+    if (p) {
+        if (!ptr) c->live_allocs++;
+        c->live_bytes = c->live_bytes - old_size + new_size;
+    }
+    return p;
+}
+
+static void h_free(void *vctx, void *ptr, size_t size) {
+    heap_ctx *c = (heap_ctx *)vctx;
+    if (ptr) {
+        HeapFree(c->heap, 0, ptr);
+        c->live_allocs--;
+        if (c->live_bytes >= size) c->live_bytes -= size;
+        else c->live_bytes = 0;
+    }
+}
+
+static void fill_buf(uint32_t *buf, int n, uint32_t col) {
+    for (int i = 0; i < n; i++) buf[i] = col;
+}
+
+static int count_changed(const uint32_t *buf, int n, uint32_t bg) {
+    int c = 0;
+    for (int i = 0; i < n; i++) {
+        if (buf[i] != bg) c++;
+    }
+    return c;
+}
+
+static bool bufs_equal(const uint32_t *a, const uint32_t *b, int n) {
+    for (int i = 0; i < n; i++) {
+        if (a[i] != b[i]) return false;
+    }
+    return true;
+}
+
+static void test_codepoints_and_enums(void) {
+    CHECK(IM_ICON_NONE == 0, "IM_ICON_NONE == 0");
+    CHECK(IM_ICON_DISMISS == 1 && IM_ICON_CLEAR == 1, "IM_ICON_DISMISS == IM_ICON_CLEAR == 1");
+    CHECK(IM_ICON_CHECKMARK == 2 && IM_ICON_CHECK_MARK == 2, "IM_ICON_CHECKMARK == IM_ICON_CHECK_MARK == 2");
+    CHECK(IM_ICON_WINDOW_MAXIMIZE == 3, "IM_ICON_WINDOW_MAXIMIZE == 3");
+    CHECK(IM_ICON_WINDOW_RESTORE == 4, "IM_ICON_WINDOW_RESTORE == 4");
+    CHECK(IM_ICON_CANCEL != IM_ICON_DISMISS && IM_ICON_CANCEL > 4, "IM_ICON_CANCEL distinct from IM_ICON_DISMISS");
+    CHECK(IM_ICON_COUNT == 204, "IM_ICON_COUNT == 204 (NONE + 203 glyphs)");
+    CHECK(IM_ICON_CODEPOINT_COUNT == 216, "IM_ICON_CODEPOINT_COUNT == 216 (203 + 13 legacy aliases)");
+
+    /* Every codepoint table entry must round-trip through binary search lookup. */
+    for (uint32_t i = 0; i < IM_ICON_CODEPOINT_COUNT; i++) {
+        uint32_t cp = im_icon_codepoints[i].codepoint;
+        im_icon_id want = im_icon_codepoints[i].icon_id;
+        im_icon_id got = im_icon_lookup_codepoint(cp);
+        if (got != want) {
+            CHECK(false, "codepoint lookup mismatch");
+            break;
+        }
+        if (i > 0 && im_icon_codepoints[i - 1].codepoint >= cp) {
+            CHECK(false, "codepoint table not strictly sorted");
+            break;
+        }
+    }
+
+    /* Spot-check key Segoe Fluent and legacy alias codepoints. */
+    CHECK(im_icon_lookup_codepoint(0xE894u) == IM_ICON_DISMISS, "0xE894 -> IM_ICON_DISMISS");
+    CHECK(im_icon_lookup_codepoint(0xE8BBu) == IM_ICON_CHROME_CLOSE, "0xE8BB -> IM_ICON_CHROME_CLOSE");
+    CHECK(im_icon_lookup_codepoint(0xE73Eu) == IM_ICON_CHECKMARK, "0xE73E -> IM_ICON_CHECKMARK");
+    CHECK(im_icon_lookup_codepoint(0xE001u) == IM_ICON_CHECKMARK, "legacy 0xE001 -> IM_ICON_CHECKMARK");
+    CHECK(im_icon_lookup_codepoint(0xE922u) == IM_ICON_WINDOW_MAXIMIZE, "0xE922 -> IM_ICON_WINDOW_MAXIMIZE");
+    CHECK(im_icon_lookup_codepoint(0xE923u) == IM_ICON_WINDOW_RESTORE, "0xE923 -> IM_ICON_WINDOW_RESTORE");
+    CHECK(im_icon_lookup_codepoint(0xE711u) == IM_ICON_CANCEL, "0xE711 -> IM_ICON_CANCEL");
+    CHECK(im_icon_lookup_codepoint(0xE10Au) == IM_ICON_CANCEL, "legacy 0xE10A -> IM_ICON_CANCEL");
+    CHECK(im_icon_lookup_codepoint(0x0000u) == IM_ICON_NONE, "0x0000 -> IM_ICON_NONE");
+    CHECK(im_icon_lookup_codepoint(0xFFFFu) == IM_ICON_NONE, "0xFFFF -> IM_ICON_NONE");
+    CHECK(im_icon_lookup_codepoint(0xE999u) == IM_ICON_NONE, "unmapped PUA -> IM_ICON_NONE");
+
+    /* Intrinsic sizes. */
+    CHECK(im_icon_intrinsic_size(IM_ICON_WINDOW_MAXIMIZE) == FX(10), "maximize intrinsic == 10");
+    CHECK(im_icon_intrinsic_size(IM_ICON_WINDOW_RESTORE) == FX(10), "restore intrinsic == 10");
+    CHECK(im_icon_intrinsic_size(IM_ICON_CHECKMARK) == FX(16), "checkmark intrinsic == 16");
+    CHECK(im_icon_intrinsic_size(IM_ICON_DISMISS) == FX(16), "dismiss intrinsic == 16");
+}
+
+static void test_unavailable_style_fallback(im_allocator alloc) {
+    uint32_t reg16[16 * 16], alt16[16 * 16];
+    uint32_t reg20[20 * 20], alt20[20 * 20];
+    const uint32_t bg = 0x00243040u;
+    const uint32_t fg = 0xFFE8EEF5u;
+    const uint32_t acc = 0xFF0078D4u;
+
+    int unavail_count = 0;
+    for (int id = 1; id < (int)IM_ICON_COUNT; id++) {
+        CHECK(im_icon_has_style((im_icon_id)id, IM_ICON_REGULAR), "every valid icon has REGULAR");
+        for (int st = 1; st < 3; st++) {
+            if (im_icon_has_style((im_icon_id)id, (im_icon_style)st)) continue;
+            unavail_count++;
+            /* 16 px grid */
+            fill_buf(reg16, 16 * 16, bg);
+            fill_buf(alt16, 16 * 16, bg);
+            im_surface sr16 = { reg16, 16, 16, 16, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+            im_surface sa16 = { alt16, 16, 16, 16, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+            bool ok1 = im_icon_draw(&sr16, alloc, (im_icon_id)id, IM_ICON_REGULAR, (im_rect){0, 0, FX(16), FX(16)}, fg, acc, false);
+            bool ok2 = im_icon_draw(&sa16, alloc, (im_icon_id)id, (im_icon_style)st, (im_rect){0, 0, FX(16), FX(16)}, fg, acc, false);
+            if (!ok1 || !ok2 || !bufs_equal(reg16, alt16, 16 * 16)) {
+                CHECK(false, "unavailable style did not fall back to REGULAR at 16px");
+                return;
+            }
+            /* 20 px grid */
+            fill_buf(reg20, 20 * 20, bg);
+            fill_buf(alt20, 20 * 20, bg);
+            im_surface sr20 = { reg20, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+            im_surface sa20 = { alt20, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+            bool ok3 = im_icon_draw(&sr20, alloc, (im_icon_id)id, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, acc, false);
+            bool ok4 = im_icon_draw(&sa20, alloc, (im_icon_id)id, (im_icon_style)st, (im_rect){0, 0, FX(20), FX(20)}, fg, acc, false);
+            if (!ok3 || !ok4 || !bufs_equal(reg20, alt20, 20 * 20)) {
+                CHECK(false, "unavailable style did not fall back to REGULAR at 20px");
+                return;
+            }
+        }
+    }
+    CHECK(unavail_count == 200, "200 unavailable (icon, style) pairs (400 across 16/20 grids)");
+}
+
+static void test_dpi_grid_and_rectangular_slot(im_allocator alloc) {
+    /* 16 DIPs at 125% == 20 dev px must pick the 20 px grid, identical to 20 DIPs at 100%. */
+    uint32_t a[20 * 20], b[20 * 20], c16[16 * 16];
+    const uint32_t bg = 0x00101820u;
+    const uint32_t fg = 0xFFFFFFFFu;
+
+    fill_buf(a, 20 * 20, bg);
+    fill_buf(b, 20 * 20, bg);
+    fill_buf(c16, 16 * 16, bg);
+
+    im_surface sa = { a, 20, 20, 20, {IM_DARK, {0}}, (im_fixed)(IM_ONE * 5 / 4), NULL, NULL, NULL };
+    im_surface sb = { b, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+    im_surface sc = { c16, 16, 16, 16, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+
+    CHECK(im_icon_draw(&sa, alloc, IM_ICON_SETTINGS, IM_ICON_REGULAR, (im_rect){0, 0, FX(16), FX(16)}, fg, fg, false),
+          "draw 16 DIP @ 125%");
+    CHECK(im_icon_draw(&sb, alloc, IM_ICON_SETTINGS, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, false),
+          "draw 20 DIP @ 100%");
+    CHECK(im_icon_draw(&sc, alloc, IM_ICON_SETTINGS, IM_ICON_REGULAR, (im_rect){0, 0, FX(16), FX(16)}, fg, fg, false),
+          "draw 16 DIP @ 100%");
+    CHECK(count_changed(a, 20 * 20, bg) > 20, "16 DIP @ 125% drew pixels");
+    CHECK(bufs_equal(a, b, 20 * 20), "16 DIP @ 125% picks 20px grid identically to 20 DIP @ 100%");
+
+    /* Rectangular caption slot 46 x 32 DIPs: icon must be centered in a 32x32 square with 7px left/right margins. */
+    uint32_t rect_buf[46 * 32];
+    fill_buf(rect_buf, 46 * 32, bg);
+    im_surface sr = { rect_buf, 46, 32, 46, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+    CHECK(im_icon_draw(&sr, alloc, IM_ICON_WINDOW_MAXIMIZE, IM_ICON_REGULAR, (im_rect){0, 0, FX(46), FX(32)}, fg, fg, false),
+          "draw maximize in 46x32 slot");
+    int min_x = 46, max_x = -1, min_y = 32, max_y = -1;
+    for (int y = 0; y < 32; y++) {
+        for (int x = 0; x < 46; x++) {
+            if (rect_buf[y * 46 + x] != bg) {
+                if (x < min_x) min_x = x;
+                if (x > max_x) max_x = x;
+                if (y < min_y) min_y = y;
+                if (y > max_y) max_y = y;
+            }
+        }
+    }
+    int left_margin = min_x;
+    int right_margin = 45 - max_x;
+    int top_margin = min_y;
+    int bottom_margin = 31 - max_y;
+    int ink_w = max_x - min_x + 1;
+    int ink_h = max_y - min_y + 1;
+    CHECK(min_x >= 7 && max_x <= 38, "maximize centered inside 32x32 inner square of 46x32");
+    CHECK(left_margin - right_margin >= -1 && left_margin - right_margin <= 1, "maximize horizontal margins equal");
+    CHECK(top_margin - bottom_margin >= -1 && top_margin - bottom_margin <= 1, "maximize vertical margins equal");
+    CHECK(ink_w - ink_h >= -1 && ink_w - ink_h <= 1, "maximize preserves 1:1 aspect ratio");
+}
+
+static void test_rtl_mirroring(im_allocator alloc) {
+    CHECK(im_icon_should_mirror(IM_ICON_BACK), "IM_ICON_BACK mirrors in RTL");
+    CHECK(!im_icon_should_mirror(IM_ICON_HOME), "IM_ICON_HOME does not mirror in RTL");
+    CHECK(!im_icon_should_mirror(IM_ICON_CHECKMARK), "IM_ICON_CHECKMARK does not mirror in RTL");
+
+    const uint32_t bg = 0x00101010u;
+    const uint32_t fg = 0xFFFFFFFFu;
+    uint32_t ltr[20 * 20], rtl[20 * 20];
+    fill_buf(ltr, 20 * 20, bg);
+    fill_buf(rtl, 20 * 20, bg);
+    im_surface sl = { ltr, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+    im_surface sr = { rtl, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+    CHECK(im_icon_draw(&sl, alloc, IM_ICON_BACK, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, false), "back LTR");
+    CHECK(im_icon_draw(&sr, alloc, IM_ICON_BACK, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, true), "back RTL");
+    CHECK(!bufs_equal(ltr, rtl, 20 * 20), "IM_ICON_BACK differs between LTR and RTL");
+
+    /* Verify exact horizontal flip. */
+    bool mirrored_ok = true;
+    for (int y = 0; y < 20 && mirrored_ok; y++) {
+        for (int x = 0; x < 20; x++) {
+            if (ltr[y * 20 + x] != rtl[y * 20 + (19 - x)]) {
+                mirrored_ok = false;
+                break;
+            }
+        }
+    }
+    CHECK(mirrored_ok, "IM_ICON_BACK RTL is exact horizontal mirror of LTR");
+
+    /* Non-mirroring glyph must be byte-identical in RTL. */
+    fill_buf(ltr, 20 * 20, bg);
+    fill_buf(rtl, 20 * 20, bg);
+    CHECK(im_icon_draw(&sl, alloc, IM_ICON_CHECKMARK, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, false), "check LTR");
+    CHECK(im_icon_draw(&sr, alloc, IM_ICON_CHECKMARK, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, true), "check RTL");
+    CHECK(bufs_equal(ltr, rtl, 20 * 20), "IM_ICON_CHECKMARK identical in LTR and RTL");
+}
+
+static void test_missing_and_empty(im_allocator alloc) {
+    const uint32_t bg = 0x00222222u;
+    uint32_t buf[20 * 20];
+    im_surface s = { buf, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+
+    /* Debug missing box draws visible pixels. */
+    fill_buf(buf, 20 * 20, bg);
+    CHECK(im_icon_draw_ex(&s, alloc, IM_ICON_NONE, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)},
+                          0xFFFF00FFu, 0xFF0078D4u, NULL, NULL, false, true), "debug missing IM_ICON_NONE");
+    CHECK(count_changed(buf, 20 * 20, bg) > 20, "debug missing box paints visible pixels");
+
+    fill_buf(buf, 20 * 20, bg);
+    CHECK(im_icon_draw_ex(&s, alloc, (im_icon_id)9999, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)},
+                          0xFFFF00FFu, 0xFF0078D4u, NULL, NULL, false, true), "debug missing invalid ID");
+    CHECK(count_changed(buf, 20 * 20, bg) > 20, "debug missing invalid ID paints visible pixels");
+
+    /* Release mode draws 0 pixels. */
+    fill_buf(buf, 20 * 20, bg);
+    CHECK(im_icon_draw_ex(&s, alloc, IM_ICON_NONE, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)},
+                          0xFFFF00FFu, 0xFF0078D4u, NULL, NULL, false, false), "release missing IM_ICON_NONE");
+    CHECK(count_changed(buf, 20 * 20, bg) == 0, "release missing draws 0 pixels");
+
+    fill_buf(buf, 20 * 20, bg);
+    CHECK(im_icon_draw_ex(&s, alloc, (im_icon_id)9999, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)},
+                          0xFFFF00FFu, 0xFF0078D4u, NULL, NULL, false, false), "release missing invalid ID");
+    CHECK(count_changed(buf, 20 * 20, bg) == 0, "release invalid ID draws 0 pixels");
+}
+
+static void test_oom_atomic(HANDLE heap) {
+    const uint32_t bg = 0x001A2B3Cu;
+    uint32_t buf[20 * 20];
+    uint32_t ref[20 * 20];
+    fill_buf(ref, 20 * 20, bg);
+
+    /* Probe total allocation count on a multi-command knocked-out glyph (IM_ICON_ADD_FRIEND or IM_ICON_BELL_OFF or IM_ICON_SETTINGS). */
+    heap_ctx probe = { heap, -1, 0, 0, 0 };
+    im_allocator pa = { h_alloc, h_realloc, h_free, &probe };
+    fill_buf(buf, 20 * 20, bg);
+    im_surface sp = { buf, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+    CHECK(im_icon_draw(&sp, pa, IM_ICON_SETTINGS, IM_ICON_ACCENT, (im_rect){0, 0, FX(20), FX(20)},
+                       0xFFFFFFFFu, 0xFF0078D4u, false), "OOM probe draw succeeds");
+    int total_allocs = probe.call_count;
+    CHECK(total_allocs >= 4, "multi-layer icon performs multiple allocations");
+    CHECK(probe.live_allocs == 0 && probe.live_bytes == 0, "probe leaked 0 allocations");
+
+    /* Fail every single allocation index k in [0, total_allocs) and verify destination untouched + 0 leaks. */
+    for (int k = 0; k < total_allocs; k++) {
+        heap_ctx hc = { heap, k, 0, 0, 0 };
+        im_allocator a = { h_alloc, h_realloc, h_free, &hc };
+        fill_buf(buf, 20 * 20, bg);
+        im_surface s = { buf, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+        bool ok = im_icon_draw(&s, a, IM_ICON_SETTINGS, IM_ICON_ACCENT, (im_rect){0, 0, FX(20), FX(20)},
+                               0xFFFFFFFFu, 0xFF0078D4u, false);
+        if (ok || !bufs_equal(buf, ref, 20 * 20) || hc.live_allocs != 0 || hc.live_bytes != 0) {
+            CHECK(false, "OOM failure touched surface or leaked memory");
+            return;
+        }
+    }
+
+    /* Retry with healthy allocator must succeed. */
+    heap_ctx retry = { heap, -1, 0, 0, 0 };
+    im_allocator ra = { h_alloc, h_realloc, h_free, &retry };
+    fill_buf(buf, 20 * 20, bg);
+    im_surface sr = { buf, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+    CHECK(im_icon_draw(&sr, ra, IM_ICON_SETTINGS, IM_ICON_ACCENT, (im_rect){0, 0, FX(20), FX(20)},
+                       0xFFFFFFFFu, 0xFF0078D4u, false), "retry after OOM succeeds");
+    CHECK(count_changed(buf, 20 * 20, bg) > 20, "retry after OOM draws icon");
+    CHECK(retry.live_allocs == 0 && retry.live_bytes == 0, "retry leaked 0 allocations");
+}
+
+static void test_template_consumers_and_inherited_rtl(im_allocator alloc) {
+    im_palette pal = { .theme = IM_DARK };
+    im_accent_fill_palette(&pal, 0xFF0078D4u);
+
+    /* 1. ListViewItem MultiSelectCheck (FontIcon with IM_ICON_CHECKMARK):
+          Collapsed -> 0 px; MultiSelectEnabled -> non-zero px; collapsed again -> 0 px;
+          two distinct foreground states -> distinct non-zero pixels. */
+    {
+        im_tree tree;
+        CHECK(im_tree_init(&tree, alloc), "lvi tree init");
+        im_node *root = im_tree_instantiate_template(&tree, &pal, IM_TEMPLATE_LIST_VIEW_ITEM_EXPANDED, "root");
+        CHECK(root != NULL, "instantiate ListViewItemExpanded");
+        im_node *check = im_tree_find_by_name(root, "MultiSelectCheck");
+        CHECK(check != NULL && check->kind == IM_ELEM_FONT_ICON && check->path_icon_id == IM_ICON_CHECKMARK,
+              "MultiSelectCheck is FontIcon with IM_ICON_CHECKMARK");
+
+        im_state_machine sm;
+        im_states_init(&sm, IM_TEMPLATE_LIST_VIEW_ITEM_EXPANDED, &pal);
+        im_states_set_resource_context(&sm, root, &pal);
+        CHECK(im_resources_set_brush_override_by_name(&tree, root, IM_REQ_THEME_DARK,
+                                                      "ListViewItemForegroundSelectedPressed", 0xFF33AAFFu),
+              "override ListViewItemForegroundSelectedPressed");
+
+        uint32_t buf1[200 * 48], buf2[200 * 48], buf3[200 * 48], buf4[200 * 48];
+        const uint32_t bg = 0x00181818u;
+
+        /* State A: initial (MultiSelectDisabled -> MultiSelectCheck is Collapsed) */
+        im_states_apply_to_tree(&sm, root, 0);
+        im_layout_measure(&tree, root, (im_size){FX(200), FX(48)}, IM_ONE);
+        im_layout_arrange(&tree, root, (im_rect){0, 0, FX(200), FX(48)}, IM_ONE);
+        fill_buf(buf1, 200 * 48, bg);
+        im_surface s1 = { buf1, 200, 48, 200, pal, IM_ONE, NULL, NULL, NULL };
+        CHECK(im_states_draw_tree(&sm, root, &s1, alloc, 0), "draw lvi collapsed");
+        CHECK(count_changed(buf1, 200 * 48, bg) == 0, "MultiSelectCheck collapsed draws 0 pixels");
+
+        /* State B: MultiSelectEnabled + Selected (Visible, Opacity=1) */
+        im_states_go_to(&sm, "MultiSelectEnabled", 10);
+        im_states_go_to(&sm, "Selected", 10);
+        im_states_apply_to_tree(&sm, root, 1000);
+        im_layout_measure(&tree, root, (im_size){FX(200), FX(48)}, IM_ONE);
+        im_layout_arrange(&tree, root, (im_rect){0, 0, FX(200), FX(48)}, IM_ONE);
+        fill_buf(buf2, 200 * 48, bg);
+        im_surface s2 = { buf2, 200, 48, 200, pal, IM_ONE, NULL, NULL, NULL };
+        CHECK(im_states_draw_tree(&sm, root, &s2, alloc, 1000), "draw lvi selected");
+        CHECK(count_changed(buf2, 200 * 48, bg) > 10, "MultiSelectCheck visible draws pixels");
+
+        /* State C: PressedSelected (different foreground brush) */
+        im_states_go_to(&sm, "PressedSelected", 1010);
+        im_states_apply_to_tree(&sm, root, 2000);
+        im_layout_measure(&tree, root, (im_size){FX(200), FX(48)}, IM_ONE);
+        im_layout_arrange(&tree, root, (im_rect){0, 0, FX(200), FX(48)}, IM_ONE);
+        fill_buf(buf3, 200 * 48, bg);
+        im_surface s3 = { buf3, 200, 48, 200, pal, IM_ONE, NULL, NULL, NULL };
+        CHECK(im_states_draw_tree(&sm, root, &s3, alloc, 2000), "draw lvi pressed-selected");
+        CHECK(count_changed(buf3, 200 * 48, bg) > 10, "MultiSelectCheck pressed-selected still draws pixels");
+        CHECK(!bufs_equal(buf2, buf3, 200 * 48), "MultiSelectCheck changes foreground between Selected and PressedSelected");
+
+        /* State D: MultiSelectDisabled again -> back to 0 pixels */
+        im_states_go_to(&sm, "MultiSelectDisabled", 2010);
+        im_states_apply_to_tree(&sm, root, 3000);
+        im_layout_measure(&tree, root, (im_size){FX(200), FX(48)}, IM_ONE);
+        im_layout_arrange(&tree, root, (im_rect){0, 0, FX(200), FX(48)}, IM_ONE);
+        fill_buf(buf4, 200 * 48, bg);
+        im_surface s4 = { buf4, 200, 48, 200, pal, IM_ONE, NULL, NULL, NULL };
+        CHECK(im_states_draw_tree(&sm, root, &s4, alloc, 3000), "draw lvi re-collapsed");
+        CHECK(count_changed(buf4, 200 * 48, bg) == 0, "MultiSelectCheck re-collapsed draws 0 pixels");
+
+        im_tree_destroy(&tree);
+    }
+
+    /* 2. TextBox DeleteButton (DeleteButtonStyle, template index 5 -> TextBlock with IM_ICON_DISMISS):
+          Instantiated through normal template entry point, draws non-zero pixels and changes foreground
+          between Normal and Pressed states. */
+    {
+        im_tree tree;
+        CHECK(im_tree_init(&tree, alloc), "tb button tree init");
+        enum im_template_id del_id = (enum im_template_id)5;
+        im_node *root = im_tree_instantiate_template(&tree, &pal, del_id, "root");
+        CHECK(root != NULL, "instantiate DeleteButtonStyle");
+        im_node *glyph = im_tree_find_by_name(root, "GlyphElement");
+        CHECK(glyph != NULL && glyph->kind == IM_ELEM_TEXT_BLOCK && glyph->path_icon_id == IM_ICON_DISMISS,
+              "GlyphElement is TextBlock with IM_ICON_DISMISS");
+
+        im_state_machine sm;
+        im_states_init(&sm, del_id, &pal);
+        im_states_set_resource_context(&sm, root, &pal);
+
+        uint32_t buf_norm[40 * 40], buf_press[40 * 40];
+        const uint32_t bg = 0x00181818u;
+
+        im_states_apply_to_tree(&sm, root, 0);
+        im_layout_measure(&tree, root, (im_size){FX(40), FX(40)}, IM_ONE);
+        im_layout_arrange(&tree, root, (im_rect){0, 0, FX(40), FX(40)}, IM_ONE);
+        fill_buf(buf_norm, 40 * 40, bg);
+        im_surface sn = { buf_norm, 40, 40, 40, pal, IM_ONE, NULL, NULL, NULL };
+        CHECK(im_states_draw_tree(&sm, root, &sn, alloc, 0), "draw DeleteButton Normal");
+        CHECK(count_changed(buf_norm, 40 * 40, bg) > 10, "DeleteButton Normal draws dismiss icon");
+
+        im_states_go_to(&sm, "Pressed", 10);
+        im_states_apply_to_tree(&sm, root, 1000);
+        im_layout_measure(&tree, root, (im_size){FX(40), FX(40)}, IM_ONE);
+        im_layout_arrange(&tree, root, (im_rect){0, 0, FX(40), FX(40)}, IM_ONE);
+        fill_buf(buf_press, 40 * 40, bg);
+        im_surface sp = { buf_press, 40, 40, 40, pal, IM_ONE, NULL, NULL, NULL };
+        CHECK(im_states_draw_tree(&sm, root, &sp, alloc, 1000), "draw DeleteButton Pressed");
+        CHECK(count_changed(buf_press, 40 * 40, bg) > 10, "DeleteButton Pressed draws dismiss icon");
+        CHECK(!bufs_equal(buf_norm, buf_press, 40 * 40), "DeleteButton changes foreground between Normal and Pressed");
+
+        im_tree_destroy(&tree);
+    }
+
+    /* 3. Inherited RTL FlowDirection with child LTR override on a Path icon node. */
+    {
+        im_tree tree;
+        CHECK(im_tree_init(&tree, alloc), "rtl tree init");
+        im_node *parent = im_tree_create_node(&tree, IM_ELEM_GRID, "parent");
+        im_node *child_rtl = im_tree_create_node(&tree, IM_ELEM_PATH, "child_rtl");
+        im_node *child_ltr = im_tree_create_node(&tree, IM_ELEM_PATH, "child_ltr");
+        im_tree_append_child(&tree, parent, child_rtl);
+        im_tree_append_child(&tree, parent, child_ltr);
+
+        im_node_set_flow_direction(parent, IM_FLOW_RTL);
+        im_node_set_flow_direction(child_ltr, IM_FLOW_LTR);
+
+        child_rtl->path_icon_id = IM_ICON_BACK;
+        child_rtl->path_has_fill = true;
+        child_rtl->path_fill_brush = IM_BRUSH_COUNT;
+        child_rtl->path_fill_argb = 0xFFFFFFFFu;
+        child_rtl->width = FX(20);
+        child_rtl->height = FX(20);
+        child_rtl->h_align = IM_ALIGN_START;
+        child_rtl->v_align = IM_ALIGN_START;
+
+        child_ltr->path_icon_id = IM_ICON_BACK;
+        child_ltr->path_has_fill = true;
+        child_ltr->path_fill_brush = IM_BRUSH_COUNT;
+        child_ltr->path_fill_argb = 0xFFFFFFFFu;
+        child_ltr->width = FX(20);
+        child_ltr->height = FX(20);
+        child_ltr->h_align = IM_ALIGN_START;
+        child_ltr->v_align = IM_ALIGN_START;
+
+        im_layout_measure(&tree, parent, (im_size){FX(20), FX(20)}, IM_ONE);
+        im_layout_arrange(&tree, parent, (im_rect){0, 0, FX(20), FX(20)}, IM_ONE);
+
+        im_state_machine sm;
+        im_states_init(&sm, IM_TEMPLATE_BUTTON, &pal);
+
+        uint32_t b_rtl[20 * 20], b_ltr[20 * 20], b_ref_ltr[20 * 20], b_ref_rtl[20 * 20];
+        const uint32_t bg = 0x00111111u;
+        fill_buf(b_rtl, 20 * 20, bg);
+        fill_buf(b_ltr, 20 * 20, bg);
+        fill_buf(b_ref_ltr, 20 * 20, bg);
+        fill_buf(b_ref_rtl, 20 * 20, bg);
+
+        im_surface s_rtl = { b_rtl, 20, 20, 20, pal, IM_ONE, NULL, NULL, NULL };
+        im_surface s_ltr = { b_ltr, 20, 20, 20, pal, IM_ONE, NULL, NULL, NULL };
+        im_surface s_rl = { b_ref_ltr, 20, 20, 20, pal, IM_ONE, NULL, NULL, NULL };
+        im_surface s_rr = { b_ref_rtl, 20, 20, 20, pal, IM_ONE, NULL, NULL, NULL };
+
+        CHECK(im_states_draw_path_node(&sm, child_rtl, &s_rtl, alloc, NULL, 0), "draw inherited RTL path icon");
+        CHECK(im_states_draw_path_node(&sm, child_ltr, &s_ltr, alloc, NULL, 0), "draw child LTR override path icon");
+        CHECK(im_icon_draw(&s_rl, alloc, IM_ICON_BACK, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, 0xFFFFFFFFu, 0xFF0078D4u, false), "ref ltr");
+        CHECK(im_icon_draw(&s_rr, alloc, IM_ICON_BACK, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, 0xFFFFFFFFu, 0xFF0078D4u, true), "ref rtl");
+
+        CHECK(bufs_equal(b_rtl, b_ref_rtl, 20 * 20), "inherited RTL mirrors directional icon");
+        CHECK(bufs_equal(b_ltr, b_ref_ltr, 20 * 20), "child LTR override cancels inherited RTL mirroring");
+
+        im_tree_destroy(&tree);
+    }
+}
+
+/* Batch dump all authored (id, style, grid) variants to a binary file for Python resvg_py comparison.
+   Record layout: uint16_t id, uint8_t style, uint8_t grid, uint32_t pixels[grid * grid] (0x00RRGGBB). */
+static int dump_all_authored(im_allocator alloc, const wchar_t *out_path) {
+    HANDLE f = CreateFileW(out_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) {
+        write_str(STD_ERROR_HANDLE, "FAIL: cannot open dump output file\n");
+        return 1;
+    }
+    const uint32_t bg = 0x00243040u;
+    const uint32_t fg = 0xFFE8EEF5u;
+    const uint32_t acc = 0xFF0078D4u;
+    uint32_t pixels[20 * 20];
+
+    for (uint16_t id = 1; id < (uint16_t)IM_ICON_COUNT; id++) {
+        for (uint8_t st = 0; st < 3; st++) {
+            if (!im_icon_has_style((im_icon_id)id, (im_icon_style)st)) continue;
+            for (int gi = 0; gi < 2; gi++) {
+                uint8_t grid = gi ? 20u : 16u;
+                int n = (int)grid * (int)grid;
+                fill_buf(pixels, n, bg);
+                im_surface s = { pixels, grid, grid, grid, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
+                if (!im_icon_draw(&s, alloc, (im_icon_id)id, (im_icon_style)st,
+                                  (im_rect){0, 0, FX(grid), FX(grid)}, fg, acc, false)) {
+                    CloseHandle(f);
+                    write_str(STD_ERROR_HANDLE, "FAIL: draw failed during dump\n");
+                    return 1;
+                }
+                uint8_t hdr[4] = { (uint8_t)(id & 0xFFu), (uint8_t)(id >> 8), st, grid };
+                DWORD wr = 0;
+                WriteFile(f, hdr, 4, &wr, NULL);
+                WriteFile(f, pixels, (DWORD)(n * 4), &wr, NULL);
+            }
+        }
+    }
+    CloseHandle(f);
+    return 0;
+}
+
+static bool find_dump_all_path(const wchar_t *cmd, wchar_t *out, int cap) {
+    /* Locate "--dump-all " in GetCommandLineW() without calling shell32.dll (Tier 0). */
+    const wchar_t *needle = L"--dump-all";
+    for (const wchar_t *p = cmd; *p; p++) {
+        const wchar_t *a = p, *b = needle;
+        while (*b && *a == *b) { a++; b++; }
+        if (*b == 0 && (*a == L' ' || *a == L'\t')) {
+            while (*a == L' ' || *a == L'\t') a++;
+            bool quoted = (*a == L'"');
+            if (quoted) a++;
+            int n = 0;
+            while (*a && n + 1 < cap) {
+                if (quoted ? (*a == L'"') : (*a == L' ' || *a == L'\t')) break;
+                out[n++] = *a++;
+            }
+            out[n] = 0;
+            return n > 0;
+        }
+    }
+    return false;
+}
+
+int im_main(void) {
+    HANDLE heap = GetProcessHeap();
+    heap_ctx hc = { heap, -1, 0, 0, 0 };
+    im_allocator alloc = { h_alloc, h_realloc, h_free, &hc };
+
+    wchar_t dump_path[1024];
+    if (find_dump_all_path(GetCommandLineW(), dump_path, 1024)) {
+        return dump_all_authored(alloc, dump_path);
+    }
+
+    test_codepoints_and_enums();
+    test_unavailable_style_fallback(alloc);
+    test_dpi_grid_and_rectangular_slot(alloc);
+    test_rtl_mirroring(alloc);
+    test_missing_and_empty(alloc);
+    test_oom_atomic(heap);
+    test_template_consumers_and_inherited_rtl(alloc);
+
+    if (g_failures > 0) {
+        write_str(STD_ERROR_HANDLE, "test-icons FAILED: ");
+        write_i64(STD_ERROR_HANDLE, g_failures);
+        write_str(STD_ERROR_HANDLE, " failure(s)\n");
+        return 1;
+    }
+    write_str(STD_OUTPUT_HANDLE, "test-icons OK\n");
+    return 0;
+}

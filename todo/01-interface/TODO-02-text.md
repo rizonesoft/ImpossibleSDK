@@ -199,6 +199,8 @@ From a point to a text position and back.
 
 ## 6. Icon set
 
+> **Started:** 2026-12-11T08:55Z
+
 WinUI templates name Segoe Fluent Icons glyphs. Segoe cannot be redistributed, so each glyph a template or program uses has our own drawing in the same rectangle.
 
 **Phase:** 1

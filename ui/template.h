@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "theme.h"
+#include "icon_data.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -16,16 +17,6 @@ typedef enum im_stretch {
     IM_STRETCH_UNIFORM = 2,
     IM_STRETCH_UNIFORM_TO_FILL = 3
 } im_stretch;
-
-/* Portable SDK icon identifiers mapped from WinUI SymbolThemeFontFamily glyphs. */
-typedef enum im_icon_id {
-    IM_ICON_NONE = 0,
-    IM_ICON_DISMISS,
-    IM_ICON_CHECKMARK,
-    IM_ICON_WINDOW_MAXIMIZE,
-    IM_ICON_WINDOW_RESTORE,
-    IM_ICON_COUNT
-} im_icon_id;
 
 /* Element kinds supported by compiled WinUI control templates. */
 typedef enum im_element_kind {

@@ -5,7 +5,8 @@
   "meaning": "add a new item",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Cancel",
@@ -13,7 +14,8 @@
   "meaning": "cancel, close a dialog",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ChevronDown",
@@ -21,7 +23,8 @@
   "meaning": "expand, open a drop-down",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Back",
@@ -29,7 +32,8 @@
   "meaning": "go back",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "Search",
@@ -38,7 +42,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Settings",
@@ -48,7 +53,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Folder",
@@ -57,7 +63,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Copy",
@@ -67,7 +74,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ChevronUp",
@@ -75,7 +83,8 @@
   "meaning": "chevron pointing up",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ChevronLeft",
@@ -83,7 +92,8 @@
   "meaning": "chevron pointing left",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "ChevronRight",
@@ -91,7 +101,8 @@
   "meaning": "chevron pointing right",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "ChevronDownMed",
@@ -99,7 +110,8 @@
   "meaning": "med chevron pointing down; deliberately smaller than the full chevron: it spans 10 of 16 px",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ChevronUpMed",
@@ -107,7 +119,8 @@
   "meaning": "med chevron pointing up; deliberately smaller than the full chevron: it spans 10 of 16 px",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ChevronLeftMed",
@@ -115,7 +128,8 @@
   "meaning": "med chevron pointing left; deliberately smaller than the full chevron: it spans 10 of 16 px",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "ChevronRightMed",
@@ -123,7 +137,8 @@
   "meaning": "med chevron pointing right; deliberately smaller than the full chevron: it spans 10 of 16 px",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "ChevronDownSmall",
@@ -131,7 +146,8 @@
   "meaning": "small chevron pointing down; deliberately smaller than the full chevron: it spans 8 of 16 px",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ChevronUpSmall",
@@ -139,7 +155,8 @@
   "meaning": "small chevron pointing up; deliberately smaller than the full chevron: it spans 8 of 16 px",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ChevronLeftSmall",
@@ -147,7 +164,8 @@
   "meaning": "small chevron pointing left; deliberately smaller than the full chevron: it spans 8 of 16 px",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "ChevronRightSmall",
@@ -155,7 +173,8 @@
   "meaning": "small chevron pointing right; deliberately smaller than the full chevron: it spans 8 of 16 px",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "CaretLeftSolid8",
@@ -163,7 +182,8 @@
   "meaning": "small solid caret pointing left",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "CaretRightSolid8",
@@ -171,7 +191,8 @@
   "meaning": "small solid caret pointing right",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "CaretUpSolid8",
@@ -179,7 +200,8 @@
   "meaning": "small solid caret pointing up",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "CaretDownSolid8",
@@ -187,7 +209,8 @@
   "meaning": "small solid caret pointing down",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Forward",
@@ -195,7 +218,8 @@
   "meaning": "go forward",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "Up",
@@ -203,7 +227,8 @@
   "meaning": "up, go to the parent",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Down",
@@ -211,7 +236,8 @@
   "meaning": "down",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "GlobalNavButton",
@@ -219,7 +245,8 @@
   "meaning": "open the navigation menu (hamburger)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "More",
@@ -227,7 +254,8 @@
   "meaning": "more options (ellipsis)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "CheckMark",
@@ -235,7 +263,8 @@
   "meaning": "a check mark: done, selected",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Accept",
@@ -243,7 +272,8 @@
   "meaning": "accept",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "CheckboxIndeterminate",
@@ -251,7 +281,8 @@
   "meaning": "the mark of a checkbox in the mixed state: a bar. Brand gives a mark that must outweigh its checkbox frame a 2-unit weight, as the check is, so the bar is 2 px thick by rule",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "RadioBullet",
@@ -259,7 +290,8 @@
   "meaning": "the dot of a selected radio button",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "CircleFill",
@@ -267,7 +299,8 @@
   "meaning": "a filled circle",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "DashKey",
@@ -275,7 +308,8 @@
   "meaning": "a dash",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Asterisk",
@@ -283,7 +317,8 @@
   "meaning": "an asterisk: required field",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Clear",
@@ -291,7 +326,8 @@
   "meaning": "clear a text box (small x)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Contact",
@@ -300,7 +336,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "People",
@@ -309,7 +346,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "FavoriteStar",
@@ -318,7 +356,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "FavoriteStarFill",
@@ -326,7 +365,8 @@
   "meaning": "favourite, set (filled star)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Calendar",
@@ -335,7 +375,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "AspectRatio",
@@ -345,7 +386,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Previous",
@@ -354,7 +396,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Next",
@@ -363,7 +406,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Picture",
@@ -373,7 +417,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Characters",
@@ -382,7 +427,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Info",
@@ -391,7 +437,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Unknown",
@@ -400,7 +447,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "FastForward",
@@ -409,7 +457,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Rewind",
@@ -418,7 +467,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "MiracastLogoSmall",
@@ -427,7 +477,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "PlaybackRate1x",
@@ -436,7 +487,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ScrollUpDown",
@@ -444,7 +496,8 @@
   "meaning": "scroll up or down",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Subtitles",
@@ -453,7 +506,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "SubtitlesAudio",
@@ -463,7 +517,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "SkipBack10",
@@ -472,7 +527,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "SkipForward30",
@@ -481,7 +537,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "StatusCircleOuter",
@@ -489,7 +546,8 @@
   "meaning": "the status disc behind a status symbol. By Brand's rule a status glyph is always a filled shape with its symbol knocked out, in every state, and its symbol may be 2 px",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "StatusCircleExclamation",
@@ -497,7 +555,8 @@
   "meaning": "status: warning. By Brand's rule a status glyph is always a filled disc with its symbol knocked out (2 px), never an outline",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "StatusCircleErrorX",
@@ -505,7 +564,8 @@
   "meaning": "status: error. By Brand's rule a status glyph is always a filled disc with its symbol knocked out (2 px), never an outline",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "StatusCircleCheckmark",
@@ -513,7 +573,8 @@
   "meaning": "status: success. By Brand's rule a status glyph is always a filled disc with its symbol knocked out (2 px), never an outline",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "StatusCircleInfo",
@@ -521,7 +582,8 @@
   "meaning": "status: information. By Brand's rule a status glyph is always a filled disc with its symbol knocked out (2 px), never an outline",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "PlaySolid",
@@ -529,7 +591,8 @@
   "meaning": "play (solid)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "PauseBold",
@@ -537,7 +600,8 @@
   "meaning": "pause (bold)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "BackSolidBold",
@@ -545,7 +609,8 @@
   "meaning": "back, bold: the Bold variant is drawn with 2 px strokes by definition",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "ForwardSolidBold",
@@ -553,7 +618,8 @@
   "meaning": "forward, bold: the Bold variant is drawn with 2 px strokes by definition",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "RevealPasswordMedium",
@@ -563,7 +629,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ChromeClose",
@@ -571,7 +638,8 @@
   "meaning": "close the window (caption button)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ChromeMinimize",
@@ -579,7 +647,8 @@
   "meaning": "minimise the window (caption button)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ChromeMaximize",
@@ -587,7 +656,8 @@
   "meaning": "maximise the window (caption button)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ChromeRestore",
@@ -595,7 +665,8 @@
   "meaning": "restore the window (caption button)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ChromeBack",
@@ -603,7 +674,8 @@
   "meaning": "go back (caption bar)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "FullScreen",
@@ -611,7 +683,8 @@
   "meaning": "full screen",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "BackToWindow",
@@ -619,7 +692,8 @@
   "meaning": "leave full screen",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Pin",
@@ -629,7 +703,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Unpin",
@@ -639,7 +714,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "NewWindow",
@@ -649,7 +725,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "OpenInNewWindow",
@@ -658,7 +735,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "TaskView",
@@ -667,7 +745,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Remove",
@@ -675,7 +754,8 @@
   "meaning": "remove (minus)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Delete",
@@ -684,7 +764,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Edit",
@@ -694,7 +775,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Save",
@@ -704,7 +786,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "SaveAs",
@@ -714,7 +797,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Cut",
@@ -723,7 +807,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Paste",
@@ -733,7 +818,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Undo",
@@ -741,7 +827,8 @@
   "meaning": "undo",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "Redo",
@@ -749,7 +836,8 @@
   "meaning": "redo",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "Rename",
@@ -758,7 +846,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Share",
@@ -767,7 +856,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "Sync",
@@ -776,7 +866,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Refresh",
@@ -785,7 +876,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Download",
@@ -794,7 +886,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Upload",
@@ -803,7 +896,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Filter",
@@ -812,7 +906,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Sort",
@@ -820,7 +915,8 @@
   "meaning": "sort",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ZoomIn",
@@ -830,7 +926,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ZoomOut",
@@ -840,7 +937,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Print",
@@ -850,7 +948,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Send",
@@ -860,7 +959,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "Link",
@@ -869,7 +969,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Attach",
@@ -877,7 +978,8 @@
   "meaning": "attach (paper clip)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Tag",
@@ -887,7 +989,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Flag",
@@ -897,7 +1000,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Heart",
@@ -906,7 +1010,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "HeartFill",
@@ -914,7 +1019,8 @@
   "meaning": "a filled heart",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Like",
@@ -923,7 +1029,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "View",
@@ -933,7 +1040,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Hide",
@@ -943,7 +1051,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "SelectAll",
@@ -952,7 +1061,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ClearSelection",
@@ -961,7 +1071,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Lock",
@@ -971,7 +1082,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Unlock",
@@ -981,7 +1093,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Shield",
@@ -990,7 +1103,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Permissions",
@@ -999,7 +1113,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Help",
@@ -1009,7 +1124,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Warning",
@@ -1018,7 +1134,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Error",
@@ -1027,7 +1144,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Completed",
@@ -1037,7 +1155,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Important",
@@ -1045,7 +1164,8 @@
   "meaning": "important (exclamation)",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Clock",
@@ -1055,7 +1175,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "History",
@@ -1064,7 +1185,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "System",
@@ -1073,7 +1195,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "TVMonitor",
@@ -1082,7 +1205,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Devices",
@@ -1091,7 +1215,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Personalize",
@@ -1101,7 +1226,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "AllApps",
@@ -1111,7 +1237,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "TimeLanguage",
@@ -1121,7 +1248,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Game",
@@ -1131,7 +1259,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "EaseOfAccess",
@@ -1139,7 +1268,8 @@
   "meaning": "accessibility",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "UpdateRestore",
@@ -1148,7 +1278,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Bluetooth",
@@ -1156,7 +1287,8 @@
   "meaning": "Bluetooth",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Wifi",
@@ -1165,7 +1297,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Battery10",
@@ -1175,7 +1308,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "BatteryCharging9",
@@ -1185,7 +1319,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "PowerButton",
@@ -1194,7 +1329,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Brightness",
@@ -1204,7 +1340,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Volume",
@@ -1214,7 +1351,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "Volume0",
@@ -1223,7 +1361,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "Volume1",
@@ -1233,7 +1372,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "Mute",
@@ -1243,7 +1383,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "Airplane",
@@ -1252,7 +1393,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "QuietHours",
@@ -1261,7 +1403,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "MapPin",
@@ -1271,7 +1414,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Microphone",
@@ -1281,7 +1425,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Camera",
@@ -1291,7 +1436,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Speakers",
@@ -1301,7 +1447,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Headphone",
@@ -1310,7 +1457,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "KeyboardClassic",
@@ -1320,7 +1468,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Mouse",
@@ -1330,7 +1479,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Project",
@@ -1340,7 +1490,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Ringer",
@@ -1350,7 +1501,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "ActionCenter",
@@ -1360,7 +1512,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Feedback",
@@ -1370,7 +1523,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Lightbulb",
@@ -1380,7 +1534,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Color",
@@ -1390,7 +1545,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Font",
@@ -1399,7 +1555,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Emoji",
@@ -1409,7 +1566,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "LocaleLanguage",
@@ -1418,7 +1576,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Globe",
@@ -1427,7 +1586,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "DeveloperTools",
@@ -1437,7 +1597,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Shop",
@@ -1446,7 +1607,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "SignOut",
@@ -1455,7 +1617,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "Diagnostic",
@@ -1465,7 +1628,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Calculator",
@@ -1475,7 +1639,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Repair",
@@ -1484,7 +1649,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Document",
@@ -1493,7 +1659,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Page",
@@ -1502,7 +1669,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "OpenFolderHorizontal",
@@ -1512,7 +1680,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "NewFolder",
@@ -1522,7 +1691,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "MoveToFolder",
@@ -1532,7 +1702,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "ZipFolder",
@@ -1542,7 +1713,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Video",
@@ -1552,7 +1724,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "MusicNote",
@@ -1562,7 +1735,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Library",
@@ -1572,7 +1746,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "HardDrive",
@@ -1582,7 +1757,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "USB",
@@ -1592,7 +1768,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Network",
@@ -1602,7 +1779,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Cloud",
@@ -1611,7 +1789,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Mail",
@@ -1621,7 +1800,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "CellPhone",
@@ -1631,7 +1811,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "List",
@@ -1639,7 +1820,8 @@
   "meaning": "a list",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "BulletedList",
@@ -1648,7 +1830,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "ViewAll",
@@ -1657,7 +1840,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "GridView",
@@ -1666,7 +1850,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Tiles",
@@ -1675,7 +1860,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "PreviewLink",
@@ -1685,7 +1871,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "OpenWith",
@@ -1695,7 +1882,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "Recent",
@@ -1705,7 +1893,8 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Home",
@@ -1714,7 +1903,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Play",
@@ -1723,7 +1913,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Pause",
@@ -1732,7 +1923,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Stop",
@@ -1741,7 +1933,8 @@
   "styles": [
    "regular",
    "filled"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "RepeatAll",
@@ -1750,7 +1943,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Shuffle",
@@ -1759,7 +1953,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Bold",
@@ -1767,7 +1962,8 @@
   "meaning": "bold text. The Bold glyph is drawn with 2 px strokes by definition",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Italic",
@@ -1775,7 +1971,8 @@
   "meaning": "italic text",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Underline",
@@ -1784,7 +1981,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "AlignLeft",
@@ -1792,7 +1990,8 @@
   "meaning": "align left",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "AlignCenter",
@@ -1800,7 +1999,8 @@
   "meaning": "align centre",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "AlignRight",
@@ -1808,7 +2008,8 @@
   "meaning": "align right",
   "styles": [
    "regular"
-  ]
+  ],
+  "mirror": true
  },
  {
   "name": "FontSize",
@@ -1817,7 +2018,8 @@
   "styles": [
    "regular",
    "accent"
-  ]
+  ],
+  "mirror": false
  },
  {
   "name": "Highlight",
@@ -1827,6 +2029,7 @@
    "regular",
    "filled",
    "accent"
-  ]
+  ],
+  "mirror": false
  }
 ]

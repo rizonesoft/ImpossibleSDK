@@ -7149,5 +7149,180 @@ class InputFocus(unittest.TestCase):
         self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
 
 
+class IconSet(unittest.TestCase):
+    def test_icon_generator_drift_and_template_guard(self):
+        """D01 T02 s6: icon data drift check, manifest mirror preservation, 216 ICON_GLYPHS, and PINNED_ICON_PATH_SLOTS refusal."""
+        chk = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "winui" / "icons.py"), "--check"],
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+        )
+        self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+
+        manifest = json.loads((ROOT / "icons" / "manifest.json").read_text(encoding="utf-8"))
+        aliases = json.loads((ROOT / "icons" / "legacy-aliases.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(manifest), 203)
+        self.assertEqual(len(aliases), 13)
+        for entry in manifest:
+            self.assertIsInstance(entry.get("mirror"), bool, f"missing boolean mirror on {entry.get('name')}")
+
+        # Verify templates.py dynamically loads all 216 codepoints and refuses changed icon-slot path literals with file:line.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("winui_templates", ROOT / "tools" / "winui" / "templates.py")
+        tpl_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tpl_mod)
+        self.assertEqual(len(tpl_mod.ICON_GLYPHS), 216)
+        self.assertIn("CheckGlyph", tpl_mod.PINNED_ICON_PATH_SLOTS)
+        self.assertIn("SelectedGlyph", tpl_mod.PINNED_ICON_PATH_SLOTS)
+        self.assertIn("Path.Data", tpl_mod.PINNED_ICON_PATH_SLOTS)
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_xaml = Path(td) / "dxaml" / "xcp" / "dxaml" / "themes" / "generic.xaml"
+            fake_xaml.parent.mkdir(parents=True, exist_ok=True)
+            fake_xaml.write_text(
+                '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"'
+                ' xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">\n'
+                '  <Path x:Name="CheckGlyph" Data="M 0,0 L 10,10 Z" />\n'
+                '</ResourceDictionary>\n',
+                encoding="utf-8",
+            )
+            with self.assertRaises(tpl_mod.TemplateError) as ctx:
+                tpl_mod.validate_corpus_paths(Path(td))
+            msg = str(ctx.exception)
+            self.assertIn("generic.xaml:2", msg)
+            self.assertIn("CheckGlyph", msg)
+
+    @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
+    def test_icon_renderer_all_818_variants_and_c_suite(self):
+        """D01 T02 s6: C icon suite + all 818 authored variants compared to resvg_py over non-black ground with planted-fault checks."""
+        import io
+        import re
+        import struct
+        import importlib.util
+        import resvg_py
+        from PIL import Image
+
+        exe = BUILD / "test" / "test-icons.exe"
+        self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
+        res = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("test-icons OK", res.stdout)
+
+        def win_path(p: Path) -> str:
+            if os.name == "nt":
+                return str(p)
+            return subprocess.run(["wslpath", "-w", str(p)], capture_output=True, text=True, check=True).stdout.strip()
+
+        spec = importlib.util.spec_from_file_location("winui_icons_gen", ROOT / "tools" / "winui" / "icons.py")
+        icon_gen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(icon_gen)
+        manifest = json.loads((ROOT / "icons" / "manifest.json").read_text(encoding="utf-8"))
+        ordered, _, _ = icon_gen.build_icon_mapping(manifest)
+        id_to_entry = {idx: item[-1] for idx, item in enumerate(ordered, 1)}
+
+        style_names = ("regular", "filled", "accent")
+        bg_rgb = (0x24, 0x30, 0x40)
+        bg_u32 = 0x00243040
+        fg_hex = "#E8EEF5"
+        acc_hex = "#0078D4"
+
+        def compare_pixels(sdk_px, ref_rgb):
+            tot = 0
+            for i, (r2, g2, b2) in enumerate(ref_rgb):
+                p = sdk_px[i]
+                tot += abs(((p >> 16) & 0xFF) - r2) + abs(((p >> 8) & 0xFF) - g2) + abs((p & 0xFF) - b2)
+            return tot / (len(ref_rgb) * 3.0)
+
+        with tempfile.TemporaryDirectory() as td:
+            dump_path = Path(td) / "icons_dump.bin"
+            dr = subprocess.run(
+                [str(exe), "--dump-all", win_path(dump_path)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+            )
+            self.assertEqual(dr.returncode, 0, dr.stdout + dr.stderr)
+            data = dump_path.read_bytes()
+
+        off = 0
+        compared = 0
+        accent_checked = 0
+        knockout_checked = 0
+        planted_accent_sample = None
+        planted_swap_a = None
+        planted_swap_b = None
+
+        while off < len(data):
+            icon_id, st, grid = struct.unpack_from("<HBB", data, off)
+            off += 4
+            n = grid * grid
+            px = struct.unpack_from(f"<{n}I", data, off)
+            off += n * 4
+
+            entry = id_to_entry[icon_id]
+            suffix = ".20.svg" if grid == 20 else ".svg"
+            svg_path = ROOT / "icons" / style_names[st] / f"{entry['name']}{suffix}"
+            svg_text = svg_path.read_text(encoding="utf-8").replace("currentColor", fg_hex)
+            if st == 2:
+                svg_text = re.sub(
+                    r'<[^>]*data-layer="accent"[^>]*>',
+                    lambda m: m.group(0).replace(fg_hex, acc_hex),
+                    svg_text,
+                )
+            png = bytes(resvg_py.svg_to_bytes(svg_string=svg_text))
+            im = Image.open(io.BytesIO(png)).convert("RGBA")
+            comp = Image.alpha_composite(Image.new("RGBA", (grid, grid), bg_rgb + (255,)), im).convert("RGB")
+            ref_rgb = list(comp.get_flattened_data()) if hasattr(comp, "get_flattened_data") else list(comp.getdata())
+
+            mae = compare_pixels(px, ref_rgb)
+            self.assertLessEqual(
+                mae, 12.0,
+                f"{entry['name']} ({style_names[st]} {grid}px) MAE={mae:.2f} > 12.0",
+            )
+
+            # Accent variants must paint visible blue-channel-dominant accent pixels.
+            if st == 2:
+                has_accent_px = any(
+                    ((p & 0xFF) > ((p >> 16) & 0xFF) + 40) and (p != bg_u32)
+                    for p in px
+                )
+                self.assertTrue(has_accent_px, f"{entry['name']} accent {grid}px missing accent-colored pixels")
+                accent_checked += 1
+                if planted_accent_sample is None and grid == 20:
+                    planted_accent_sample = (px, ref_rgb, svg_path)
+
+            # Knocked-out glyphs (containing SVG <mask>) must preserve background inside their masked cutout.
+            if "<mask" in svg_text:
+                has_bg_inside = any(p == bg_u32 for p in px)
+                self.assertTrue(has_bg_inside, f"{entry['name']} ({style_names[st]} {grid}px) lost background in knockout")
+                knockout_checked += 1
+
+            if entry["name"] == "Home" and st == 0 and grid == 16:
+                planted_swap_a = (px, ref_rgb)
+            elif entry["name"] == "Settings" and st == 0 and grid == 16:
+                planted_swap_b = (px, ref_rgb)
+
+            compared += 1
+
+        self.assertEqual(compared, 818)
+        self.assertGreater(accent_checked, 100)
+        self.assertGreater(knockout_checked, 20)
+
+        # Planted-fault checks: swapped glyphs and un-accented accent glyph must fail the 12.0 MAE gate.
+        self.assertIsNotNone(planted_swap_a)
+        self.assertIsNotNone(planted_swap_b)
+        self.assertGreater(compare_pixels(planted_swap_a[0], planted_swap_b[1]), 12.0)
+
+        self.assertIsNotNone(planted_accent_sample)
+        _, ref_acc, acc_svg = planted_accent_sample
+        mono_svg = acc_svg.read_text(encoding="utf-8").replace("currentColor", fg_hex)
+        mono_im = Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=mono_svg)))).convert("RGBA")
+        mono_comp = Image.alpha_composite(Image.new("RGBA", (20, 20), bg_rgb + (255,)), mono_im).convert("RGB")
+        mono_rgb = list(mono_comp.get_flattened_data()) if hasattr(mono_comp, "get_flattened_data") else list(mono_comp.getdata())
+        mono_px = [(r << 16) | (g << 8) | b for (r, g, b) in mono_rgb]
+        self.assertGreater(compare_pixels(mono_px, ref_acc), 2.0)
+        self.assertFalse(
+            any(((p & 0xFF) > ((p >> 16) & 0xFF) + 40) and (p != bg_u32) for p in mono_px),
+            "planted monochrome render must fail accent-pixel gate",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

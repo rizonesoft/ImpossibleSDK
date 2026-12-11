@@ -32,6 +32,8 @@
         "ui/glyphs.c",
         "ui/gradient.c",
         "ui/host.c",
+        "ui/icon.c",
+        "ui/icon_data.c",
         "ui/input.c",
         "ui/layer.c",
         "ui/layout.c",

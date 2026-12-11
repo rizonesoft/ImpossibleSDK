@@ -33,6 +33,8 @@
 #include "caret.h"
 #include "gradient.h"
 #include "host.h"
+#include "icon.h"
+#include "icon_data.h"
 #include "input.h"
 #include "layer.h"
 #include "layout.h"

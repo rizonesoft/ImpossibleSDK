@@ -1,5 +1,6 @@
 /* Impossible UI: element tree, properties, template instantiation and invalidation. Portable. */
 #include "tree.h"
+#include "icon.h"
 
 static void zero_bytes(void *dst, size_t n) {
     uint8_t *p = (uint8_t *)dst;
@@ -179,6 +180,7 @@ im_node *im_tree_create_node(im_tree *tree, im_element_kind kind, const char *na
     /* Pinned WinUI DependencyProperty.cpp:151 sets Shape.StrokeThickness default to 1.0. */
     node->path_stroke_thickness = IM_ONE;
     node->path_eff_stroke_thickness = IM_ONE;
+    node->foreground_brush = IM_BRUSH_COUNT;
     node->measure_dirty = true;
     node->arrange_dirty = true;
     tree->node_count++;
@@ -1970,6 +1972,26 @@ static bool apply_template_prop(im_node *node, const im_palette *palette, const 
         node->path_eff_has_stroke = true;
         node->path_stroke_brush = IM_BRUSH_COUNT;
         node->path_stroke_argb = (uint32_t)((palette && palette->theme == IM_LIGHT) ? v->b : v->a);
+    } else if (str_eq(prop, "Foreground") && v->kind == IM_TVAL_BRUSH && v->a >= 0 && v->a < IM_BRUSH_COUNT) {
+        node->has_foreground = true;
+        node->foreground_brush = (enum im_brush_id)v->a;
+        node->foreground_argb = 0u;
+    } else if (str_eq(prop, "Foreground") && v->kind == IM_TVAL_COLOR) {
+        node->has_foreground = true;
+        node->foreground_brush = IM_BRUSH_COUNT;
+        node->foreground_argb = (uint32_t)((palette && palette->theme == IM_LIGHT) ? v->b : v->a);
+    } else if (str_eq(prop, "FontSize") && resolve_fixed_val(palette, v, &fx) && fx > 0) {
+        node->font_size = fx;
+        if (node->path_icon_id > IM_ICON_NONE && node->kind != IM_ELEM_PATH) {
+            node->intrinsic_width = fx;
+            node->intrinsic_height = fx;
+        }
+    } else if ((str_eq(prop, "Text") || str_eq(prop, "Glyph")) &&
+               v->kind == IM_TVAL_ICON && v->a > IM_ICON_NONE && v->a < IM_ICON_COUNT) {
+        node->path_icon_id = (im_icon_id)v->a;
+        im_fixed sz = (node->font_size > 0) ? node->font_size : im_icon_intrinsic_size(node->path_icon_id);
+        node->intrinsic_width = sz;
+        node->intrinsic_height = sz;
     } else if (str_eq(prop, "Data") && v->kind == IM_TVAL_PATH && v->b > 0) {
         node->path_seg_start = (uint32_t)v->a;
         node->path_seg_count = (uint32_t)v->b;
@@ -1977,8 +1999,9 @@ static bool apply_template_prop(im_node *node, const im_palette *palette, const 
         node->path_icon_id = IM_ICON_NONE;
     } else if (str_eq(prop, "Data") && v->kind == IM_TVAL_ICON && v->a > IM_ICON_NONE && v->a < IM_ICON_COUNT) {
         node->path_icon_id = (im_icon_id)v->a;
-        node->intrinsic_width = (v->a == IM_ICON_CHECKMARK) ? (16 * IM_ONE) : (10 * IM_ONE);
-        node->intrinsic_height = (v->a == IM_ICON_CHECKMARK) ? (16 * IM_ONE) : (10 * IM_ONE);
+        im_fixed sz = im_icon_intrinsic_size(node->path_icon_id);
+        node->intrinsic_width = sz;
+        node->intrinsic_height = sz;
     } else if (str_eq(prop, "Canvas.Left") && resolve_fixed_val(palette, v, &fx)) {
         node->canvas_left = fx;
     } else if (str_eq(prop, "Canvas.Top") && resolve_fixed_val(palette, v, &fx)) {

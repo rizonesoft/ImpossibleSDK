@@ -2,6 +2,7 @@
 #include "states.h"
 #include "resources.h"
 #include "button.h"
+#include "icon.h"
 #include "input.h"
 #include "layer.h"
 #include "path.h"
@@ -1230,7 +1231,7 @@ void im_states_apply_to_tree(const im_state_machine *sm, im_node *root, uint32_t
                 cur_b = (uint32_t)dval.b;
                 cur_c = (uint8_t)dval.c;
             } else if (dval.kind == IM_TVAL_ICON && dval.a > IM_ICON_NONE && dval.a < IM_ICON_COUNT) {
-                im_fixed sz = (dval.a == IM_ICON_CHECKMARK) ? (16 * IM_ONE) : (10 * IM_ONE);
+                im_fixed sz = im_icon_intrinsic_size((im_icon_id)dval.a);
                 if (root->path_eff_has_stroke && root->path_eff_stroke_thickness > 0) {
                     int64_t half_st = (int64_t)root->path_eff_stroke_thickness / 2;
                     int64_t s2 = (int64_t)sz + ((root->path_stretch == 0) ? half_st : (half_st * 2));
@@ -1254,6 +1255,20 @@ void im_states_apply_to_tree(const im_state_machine *sm, im_node *root, uint32_t
             cur_a = root->path_seg_start;
             cur_b = root->path_seg_count;
             cur_c = root->path_fill_rule;
+        } else if (root->path_icon_id > IM_ICON_NONE && root->path_icon_id < IM_ICON_COUNT) {
+            im_fixed sz = im_icon_intrinsic_size(root->path_icon_id);
+            if (root->path_eff_has_stroke && root->path_eff_stroke_thickness > 0) {
+                int64_t half_st = (int64_t)root->path_eff_stroke_thickness / 2;
+                int64_t s2 = (int64_t)sz + ((root->path_stretch == 0) ? half_st : (half_st * 2));
+                sz = (s2 > INT32_MAX) ? INT32_MAX : (im_fixed)s2;
+            }
+            if (root->intrinsic_width != sz || root->intrinsic_height != sz) {
+                root->intrinsic_width = sz;
+                root->intrinsic_height = sz;
+                im_tree_invalidate_measure(root);
+            }
+            cur_kind = (uint8_t)IM_TVAL_ICON;
+            cur_a = (uint32_t)root->path_icon_id;
         }
         if (root->path_applied_valid &&
             (root->path_applied_kind != cur_kind || root->path_applied_a != cur_a ||
@@ -1374,13 +1389,6 @@ static uint32_t apply_node_opacity(uint32_t argb, im_fixed opacity) {
     uint32_t a = (argb >> 24) & 0xFFu;
     uint32_t sa = (uint32_t)(((uint64_t)a * (uint64_t)opacity + (IM_ONE / 2)) >> 16);
     return (sa << 24) | (argb & 0x00FFFFFFu);
-}
-
-static bool resolve_sdk_icon_path(im_icon_id id, im_path_data *out) {
-    if (id == IM_ICON_CHECKMARK) { *out = im_path_sdk_checkmark(); return true; }
-    if (id == IM_ICON_WINDOW_MAXIMIZE) { *out = im_path_sdk_window_maximize(); return true; }
-    if (id == IM_ICON_WINDOW_RESTORE) { *out = im_path_sdk_window_restore(); return true; }
-    return false;
 }
 
 bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, im_surface *surface,
@@ -1505,15 +1513,18 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
         }
         has_dyn = true;
     }
+    bool is_icon_data = (icon_id > IM_ICON_NONE);
     if (has_dyn) {
         if (dval.kind == IM_TVAL_ICON) {
             icon_id = (im_icon_id)dval.a;
             seg_count = 0u;
+            is_icon_data = true;
         } else if (dval.kind == IM_TVAL_PATH && dval.a >= 0 && dval.b > 0) {
             icon_id = IM_ICON_NONE;
             seg_start = (uint32_t)dval.a;
             seg_count = (uint32_t)dval.b;
             fill_rule = (uint8_t)dval.c;
+            is_icon_data = false;
         } else if (dval.kind == IM_TVAL_PATH && dval.b == 0) {
             return true;
         } else if (dval.kind == IM_TVAL_PATH) {
@@ -1527,11 +1538,39 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
     im_transform dev_tr;
     if (!im_node_device_transform(node, sc, &dev_tr)) return true;
 
+    if (is_icon_data) {
+        /* Icon-valued Path.Data renders through the Impossible Symbols vector renderer, honouring
+           solid or gradient Fill/Stroke brush, effective opacity, and inherited RTL FlowDirection. */
+        bool use_fill = has_fill;
+        uint32_t ic_argb = use_fill ? fill_argb : stroke_argb;
+        bool ic_is_grad = use_fill ? fill_is_grad : stroke_is_grad;
+        enum im_brush_id ic_brush = use_fill ? fill_brush : stroke_brush;
+        if (use_group_opacity && !ic_is_grad) {
+            ic_argb = apply_node_opacity(ic_argb, eff_op);
+            if ((ic_argb >> 24) == 0u) return true;
+        }
+        uint32_t accent_argb = apply_node_opacity(sm->palette.slot[IM_SLOT_ACCENT], eff_op);
+        path_brush_shader_ctx ic_sh_ctx = { &sm->palette, ic_brush, h_dev, 0, h_dev, sc, eff_op };
+        im_path_shader_fn ic_sh = ic_is_grad ? path_theme_brush_shader : NULL;
+        bool rtl = (im_node_effective_flow_direction(node) == IM_FLOW_RTL);
+#ifdef NDEBUG
+        bool debug_missing = false;
+#else
+        bool debug_missing = true;
+#endif
+        const im_transform *saved = surface->transform;
+        surface->transform = &dev_tr;
+        bool ok_ic = im_icon_draw_ex(surface, alloc, icon_id, IM_ICON_REGULAR,
+                                     (im_rect){0, 0, (im_fixed)w, (im_fixed)h},
+                                     ic_argb, accent_argb, ic_sh, ic_sh ? &ic_sh_ctx : NULL,
+                                     rtl, debug_missing);
+        surface->transform = saved;
+        return ok_ic;
+    }
+
     const im_template_path_seg *segs = sm->tables.path_segs;
     im_path_data pd = { NULL, 0u, IM_FILL_EVEN_ODD };
-    if (resolve_sdk_icon_path(icon_id, &pd)) {
-        /* SDK-owned icon path ready. */
-    } else if (segs && seg_count > 0u) {
+    if (segs && seg_count > 0u) {
         if (!valid_path_range(sm, (int32_t)seg_start, (int32_t)seg_count)) {
             return false;
         }
@@ -1637,12 +1676,101 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
     return ok;
 }
 
+static bool im_states_draw_icon_element(const im_state_machine *sm, const im_node *node, im_surface *surface,
+                                        im_allocator alloc, uint32_t now_ms) {
+    if (!sm || !node || !surface || node->path_icon_id <= IM_ICON_NONE) return true;
+    im_fixed eff_op = im_node_effective_opacity(node);
+    if (node->visibility == IM_VIS_COLLAPSED || eff_op <= 0) return true;
+    int64_t w = (int64_t)node->absolute_rect.right - node->absolute_rect.left;
+    int64_t h = (int64_t)node->absolute_rect.bottom - node->absolute_rect.top;
+    if (w <= 0 || h <= 0) return true;
+
+    im_fixed sc = (surface->scale > 0) ? surface->scale : IM_ONE;
+    int64_t h_dev = (h * (int64_t)sc) >> 16;
+    const im_palette *wp = sm_window_palette(sm);
+    im_palette eff_pal = im_resources_effective_palette(node, wp);
+
+    enum im_brush_id fg_brush = IM_BRUSH_COUNT;
+    uint32_t fg_argb = 0u;
+    bool fg_trans = false;
+    bool fg_is_grad = false;
+    bool has_fg = false;
+    uint32_t ov = 0u;
+
+    /* Resolve Foreground from node or nearest ancestor (WinUI TextElement.Foreground inheritance). */
+    for (const im_node *anc = node; anc != NULL && !has_fg; anc = anc->parent) {
+        if (anc->name && im_states_sample_brush(sm, anc->name, "Foreground", now_ms, &fg_brush, &fg_argb, &fg_trans)) {
+            if (!fg_trans && fg_brush < IM_BRUSH_COUNT) {
+                if (im_resources_lookup_brush_override(node, wp, fg_brush, &ov)) {
+                    fg_argb = ov;
+                    has_fg = ((fg_argb >> 24) != 0u);
+                } else {
+                    fg_is_grad = brush_is_gradient(&eff_pal, fg_brush);
+                    if (fg_is_grad) has_fg = brush_has_visible_stop(&eff_pal, fg_brush);
+                    else { fg_argb = im_brush_over(&eff_pal, fg_brush, 0, h_dev, sc); has_fg = ((fg_argb >> 24) != 0u); }
+                }
+            } else {
+                has_fg = ((fg_argb >> 24) != 0u);
+            }
+        } else if (anc->has_foreground) {
+            if (anc->foreground_brush < IM_BRUSH_COUNT) {
+                fg_brush = anc->foreground_brush;
+                if (im_resources_lookup_brush_override(node, wp, fg_brush, &ov)) {
+                    fg_argb = ov;
+                    has_fg = ((fg_argb >> 24) != 0u);
+                } else {
+                    fg_is_grad = brush_is_gradient(&eff_pal, fg_brush);
+                    if (fg_is_grad) has_fg = brush_has_visible_stop(&eff_pal, fg_brush);
+                    else { fg_argb = im_brush_over(&eff_pal, fg_brush, 0, h_dev, sc); has_fg = ((fg_argb >> 24) != 0u); }
+                }
+            } else {
+                fg_argb = anc->foreground_argb;
+                has_fg = ((fg_argb >> 24) != 0u);
+            }
+        }
+    }
+    if (!has_fg) {
+        fg_argb = im_brush_over(&eff_pal, IM_BRUSH_TextFillColorPrimaryBrush, 0, h_dev, sc);
+        has_fg = ((fg_argb >> 24) != 0u);
+    }
+    if (!has_fg) return true;
+
+    if (!fg_is_grad) {
+        fg_argb = apply_node_opacity(fg_argb, eff_op);
+        if ((fg_argb >> 24) == 0u) return true;
+    }
+
+    im_transform dev_tr;
+    if (!im_node_device_transform(node, sc, &dev_tr)) return true;
+
+    uint32_t accent_argb = apply_node_opacity(eff_pal.slot[IM_SLOT_ACCENT], eff_op);
+    path_brush_shader_ctx fg_sh_ctx = { &eff_pal, fg_brush, h_dev, 0, h_dev, sc, eff_op };
+    im_path_shader_fn fg_sh = fg_is_grad ? path_theme_brush_shader : NULL;
+    bool rtl = (im_node_effective_flow_direction(node) == IM_FLOW_RTL);
+#ifdef NDEBUG
+    bool debug_missing = false;
+#else
+    bool debug_missing = true;
+#endif
+    const im_transform *saved = surface->transform;
+    surface->transform = &dev_tr;
+    bool ok = im_icon_draw_ex(surface, alloc, node->path_icon_id, IM_ICON_REGULAR,
+                              (im_rect){0, 0, (im_fixed)w, (im_fixed)h},
+                              fg_argb, accent_argb, fg_sh, fg_sh ? &fg_sh_ctx : NULL,
+                              rtl, debug_missing);
+    surface->transform = saved;
+    return ok;
+}
+
 bool im_states_draw_tree(const im_state_machine *sm, im_node *root, im_surface *surface,
                          im_allocator alloc, uint32_t now_ms) {
     if (!sm || !root || !surface) return true;
     if (root->visibility == IM_VIS_COLLAPSED || root->layout_overflowed) return true;
     if (root->kind == IM_ELEM_PATH) {
         if (!im_states_draw_path_node(sm, root, surface, alloc, NULL, now_ms)) return false;
+    } else if ((root->kind == IM_ELEM_TEXT_BLOCK || root->kind == IM_ELEM_FONT_ICON) &&
+               root->path_icon_id > IM_ICON_NONE) {
+        if (!im_states_draw_icon_element(sm, root, surface, alloc, now_ms)) return false;
     }
     uint32_t n = 0u;
     im_node *const *ordered = im_node_sorted_children(root, &n);

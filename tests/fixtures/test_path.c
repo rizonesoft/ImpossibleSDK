@@ -838,6 +838,106 @@ int im_main(void) {
         im_tree_destroy_subtree(&tree, root);
     }
 
+    /* 10b. Static icon Path intrinsic measure round-trip on dynamic Data override exit,
+            icon-valued Path.Data with multi-stop gradient brush, and empty Data="" blank in debug. */
+    {
+        static const im_template_element elems[3] = {
+            { IM_ELEM_GRID, "Root", -1, 0, 0 },
+            { IM_ELEM_PATH, "IconPath", 0, 0, 4 },
+            { IM_ELEM_PATH, "EmptyPath", 0, 4, 4 }
+        };
+        static const im_template_prop props[8] = {
+            /* IconPath: static IM_ICON_CHECKMARK (16x16), Fill=ControlElevationBorderBrush (multi-stop gradient) */
+            { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
+            { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
+            { "Fill", { IM_TVAL_BRUSH, IM_BRUSH_ControlElevationBorderBrush, 0, 0, 0, NULL, NULL } },
+            { "Data", { IM_TVAL_ICON, IM_ICON_CHECKMARK, 0, 0, 0, NULL, NULL } },
+            /* EmptyPath: empty Data="" (IM_TVAL_PATH, b=0) */
+            { "Width", { IM_TVAL_FIXED, FX(20), 0, 0, 0, NULL, NULL } },
+            { "Height", { IM_TVAL_FIXED, FX(20), 0, 0, 0, NULL, NULL } },
+            { "Fill", { IM_TVAL_COLOR, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, (int32_t)0xFFFFFFFFu, -1, NULL, NULL } },
+            { "Data", { IM_TVAL_PATH, 0, 0, 0, 0, NULL, NULL } }
+        };
+        static const im_template_setter setters[1] = {
+            { "IconPath", "Data", { IM_TVAL_ICON, IM_ICON_WINDOW_MAXIMIZE, 0, 0, 0, NULL, NULL } }
+        };
+        static const im_template_state states[2] = {
+            { "Normal", 0, 0, 0, 0 },
+            { "Maximized", 0, 1, 0, 0 }
+        };
+        static const im_template_group groups[1] = {
+            { "WindowStates", 0, 2, 0, 0 }
+        };
+        static const im_template tpl = { "IconPathRoundtrip", "Control", 0, 0, 0, 3, 0, 1 };
+        im_template_tables tables = {
+            setters, elems, props, groups, states, NULL, NULL, NULL, NULL, 0u, NULL, 0u
+        };
+        im_tree tree;
+        im_tree_init(&tree, alloc);
+        im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
+        CHECK(root != NULL, "instantiate IconPathRoundtrip");
+        if (root) {
+            im_node *ip = im_tree_find_by_name(root, "IconPath");
+            im_node *ep = im_tree_find_by_name(root, "EmptyPath");
+            im_state_machine sm;
+            im_states_init_custom(&sm, &tpl, &tables, &pal);
+
+            /* Before dynamic override: static IM_ICON_CHECKMARK -> 16x16 DIPs */
+            im_states_go_to(&sm, "Normal", 0);
+            im_states_apply_to_tree(&sm, root, 0);
+            im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
+            CHECK(ip->desired_size.width == FX(16) && ip->desired_size.height == FX(16),
+                  "static icon Path measures 16x16 DIPs before dynamic override");
+
+            uint32_t pix_before[32 * 32], pix_after[32 * 32], pix_empty[32 * 32];
+            for (int i = 0; i < 32 * 32; i++) { pix_before[i] = 0x00101010u; pix_after[i] = 0x00101010u; pix_empty[i] = 0x00101010u; }
+            im_surface sb = { .pixels = pix_before, .width = 32, .height = 32, .stride = 32, .palette = pal, .scale = IM_ONE };
+            CHECK(im_states_draw_path_node(&sm, ip, &sb, alloc, NULL, 0), "draw gradient icon before override");
+
+            /* Verify gradient brush produced at least two distinct non-background colors across covered rows. */
+            uint32_t first_col = 0u, second_col = 0u;
+            bool found_two = false;
+            for (int y = 0; y < 16 && !found_two; y++) {
+                for (int x = 0; x < 16; x++) {
+                    uint32_t p = pix_before[y * 32 + x];
+                    if (p != 0x00101010u) {
+                        if (first_col == 0u) first_col = p;
+                        else if (p != first_col) { second_col = p; found_two = true; break; }
+                    }
+                }
+            }
+            CHECK(found_two && second_col != first_col, "icon-valued Path.Data with gradient Fill produces distinct colors");
+
+            /* Enter dynamic override -> IM_ICON_WINDOW_MAXIMIZE -> 10x10 DIPs */
+            im_states_go_to(&sm, "Maximized", 10);
+            im_states_apply_to_tree(&sm, root, 10);
+            im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
+            CHECK(ip->desired_size.width == FX(10) && ip->desired_size.height == FX(10),
+                  "dynamic icon Data override measures 10x10 DIPs");
+
+            /* Exit dynamic override -> Normal restores static 16x16 DIPs and exact pixels */
+            im_states_go_to(&sm, "Normal", 20);
+            im_states_apply_to_tree(&sm, root, 20);
+            im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
+            CHECK(ip->desired_size.width == FX(16) && ip->desired_size.height == FX(16),
+                  "exiting dynamic Data override restores static icon 16x16 DIPs");
+            im_surface sa = { .pixels = pix_after, .width = 32, .height = 32, .stride = 32, .palette = pal, .scale = IM_ONE };
+            CHECK(im_states_draw_path_node(&sm, ip, &sa, alloc, NULL, 20), "draw gradient icon after override exit");
+            int diff_rt = 0;
+            for (int i = 0; i < 32 * 32; i++) if (pix_before[i] != pix_after[i]) diff_rt++;
+            CHECK(diff_rt == 0, "exiting dynamic Data override restores exact static icon pixels");
+
+            /* Empty Data="" draws 0 pixels even in debug builds */
+            im_surface se = { .pixels = pix_empty, .width = 32, .height = 32, .stride = 32, .palette = pal, .scale = IM_ONE };
+            CHECK(im_states_draw_path_node(&sm, ep, &se, alloc, NULL, 20), "draw empty Data path");
+            int lit_empty = 0;
+            for (int i = 0; i < 32 * 32; i++) if (pix_empty[i] != 0x00101010u) lit_empty++;
+            CHECK(lit_empty == 0, "empty Path Data draws 0 pixels even in debug");
+
+            im_tree_destroy_subtree(&tree, root);
+        }
+    }
+
     /* 11. Unnamed static compiled Path + auto-sized literal & dynamically replaced/cleared bound Path intrinsic sizing. */
     {
         static const im_template_path_seg segs[10] = {
@@ -969,6 +1069,7 @@ int im_main(void) {
         im_tree_destroy_subtree(&tree, root);
     }
 
+
     /* 12. Short endpoint arc M0,20 A20,20 0 0 1 10,20 (must NOT collapse to a 180-deg semicircle). */
     {
         uint32_t pix[32 * 32];
@@ -1041,6 +1142,7 @@ int im_main(void) {
         im_tree_destroy_subtree(&tree, root);
     }
 
+
     /* 14. Rounded gradient under identity transform must stay rounded (corner (0,0) untouched). */
     {
         uint32_t pix[20 * 20];
@@ -1112,6 +1214,7 @@ int im_main(void) {
               "Stretch=None auto-sized stroked line M0,5 L20,5 with StrokeThickness=2 measures 21x6 per WinUI shape.cpp:1295");
         im_tree_destroy_subtree(&tree, root);
     }
+
 
     /* 16. All-or-nothing OOM on combined fill+stroke (fail during stroke -> 0 fill pixels written). */
     {
@@ -1282,6 +1385,7 @@ int im_main(void) {
         im_tree_destroy_subtree(&tree, root);
     }
 
+
     /* 21. Unnamed bound Path + equal-size geometry replacement marks paint_dirty. */
     {
         static const im_template_path_seg segs[8] = {
@@ -1325,6 +1429,7 @@ int im_main(void) {
         CHECK(ub->paint_dirty, "equal-size geometry swap on bound Path marks paint_dirty for incremental redraw");
         im_tree_destroy_subtree(&tree, root);
     }
+
 
     /* 22. Degenerate IM_SPREAD_REPEAT linear and radial gradients return last stop (not first stop). */
     {
@@ -1547,6 +1652,7 @@ int im_main(void) {
         im_tree_destroy_subtree(&tree, root);
     }
 
+
     /* 26. Visual-state Stroke on auto-sized horizontal Path (M0,0 L20,0, StrokeThickness=2). */
     {
         /* Unstretched M0,0 L20,0 path with StrokeThickness=2 and NO base Stroke; Pressed state adds Stroke=#FFFF0000. */
@@ -1620,6 +1726,7 @@ int im_main(void) {
         im_tree_destroy_subtree(&tree, root);
     }
 
+
     /* 27. Compiled Path filled and stroked with multi-stop theme brush AccentButtonBorderBrush preserves spatial gradient. */
     {
         static const im_template_path_seg segs[10] = {
@@ -1683,6 +1790,7 @@ int im_main(void) {
               "compiled Path Stroke with AccentButtonBorderBrush varies spatially from light top to dark bottom");
         im_tree_destroy_subtree(&tree, root);
     }
+
 
     if (g_failures > 0) {
         write_str(STD_ERROR_HANDLE, "test_path: FAILED\n");

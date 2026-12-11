@@ -344,6 +344,10 @@ typedef struct im_node {
     bool path_has_stroke;
     enum im_brush_id path_stroke_brush;
     uint32_t path_stroke_argb;
+    bool has_foreground;
+    enum im_brush_id foreground_brush;
+    uint32_t foreground_argb;
+    im_fixed font_size;
     bool path_eff_has_stroke;
     im_fixed path_eff_stroke_thickness;
     const char *path_data_binding;

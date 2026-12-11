@@ -27,12 +27,43 @@ import resources as res_mod
 
 PIN = res_mod.PIN
 
-# Portable SDK icon map for WinUI SymbolThemeFontFamily private-use glyphs.
-ICON_GLYPHS = {
-    0xE711: "IM_ICON_DISMISS",
-    0xE894: "IM_ICON_DISMISS",
-    0xE73E: "IM_ICON_CHECKMARK",
-}
+# Portable SDK icon map for WinUI SymbolThemeFontFamily private-use glyphs,
+# loaded dynamically from icons/manifest.json and icons/legacy-aliases.json.
+def _load_icon_glyphs():
+    import json as _json
+    manifest_p = ROOT / "icons" / "manifest.json"
+    aliases_p = ROOT / "icons" / "legacy-aliases.json"
+    pinned = {
+        "Clear": "IM_ICON_DISMISS",
+        "CheckMark": "IM_ICON_CHECKMARK",
+        "ChromeMaximize": "IM_ICON_WINDOW_MAXIMIZE",
+        "ChromeRestore": "IM_ICON_WINDOW_RESTORE",
+    }
+    def to_enum(name):
+        if name in pinned:
+            return pinned[name]
+        s1 = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
+        s2 = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", s1)
+        s3 = re.sub(r"([A-Za-z])([0-9])", r"\1_\2", s2)
+        return "IM_ICON_" + s3.upper()
+    manifest = _json.loads(manifest_p.read_text(encoding="utf-8"))
+    aliases = _json.loads(aliases_p.read_text(encoding="utf-8"))
+    name_to_enum = {g["name"]: to_enum(g["name"]) for g in manifest}
+    out = {}
+    for g in manifest:
+        cp = int(g["codepoint"][2:], 16)
+        out[cp] = name_to_enum[g["name"]]
+    for cp_s, target_name in aliases.items():
+        cp = int(cp_s[2:], 16)
+        out[cp] = name_to_enum[target_name]
+    return out
+
+
+ICON_GLYPHS = _load_icon_glyphs()
+
+# Pinned WinUI icon-bearing Path slots whose Data literals must always map through PINNED_MICROSOFT_PATH_ICONS
+# (never silently falling through to emit upstream Microsoft path segments).
+PINNED_ICON_PATH_SLOTS = frozenset({"CheckGlyph", "SelectedGlyph", "Path.Data"})
 
 # Element tags accepted by the portable engine.
 ELEMENT_KINDS = {
@@ -2266,11 +2297,17 @@ def validate_corpus_paths(root):
             else:
                 raise TemplateError(f"{rel}:{ln}: unsupported {label} markup extension {val!r}")
 
-        def validate_path_data(val, ln, label):
+        def validate_path_data(val, ln, label, icon_slot=None):
             if val.startswith("{"):
                 validate_markup_ext(val, "Data", ln, label, allow_resources=False)
             else:
                 parse_path_markup(val, rel, ln)
+                if icon_slot is not None:
+                    norm = " ".join(val.strip().split())
+                    if norm not in PINNED_MICROSOFT_PATH_ICONS:
+                        raise TemplateError(
+                            f"{rel}:{ln}: unmapped pinned Microsoft icon path in slot {icon_slot!r}"
+                        )
 
         def validate_path_stroke_attr(prop_name, val, ln):
             if val.startswith("{"):
@@ -2293,7 +2330,13 @@ def validate_corpus_paths(root):
                 if "Data" in attrs:
                     val = attrs["Data"].strip()
                     ln = attr_line(byte_idx, "Data")
-                    validate_path_data(val, ln, "Path.Data")
+                    el_name = (
+                        attrs.get("http://schemas.microsoft.com/winfx/2006/xaml Name")
+                        or attrs.get("Name")
+                        or ""
+                    ).strip()
+                    slot = el_name if el_name in PINNED_ICON_PATH_SLOTS else None
+                    validate_path_data(val, ln, "Path.Data", icon_slot=slot)
                     checked += 1
                 for sprop in stroke_attr_names:
                     if sprop in attrs:
@@ -2304,7 +2347,8 @@ def validate_corpus_paths(root):
                 if target.endswith(".Data"):
                     val = attrs["Value"].strip()
                     ln = attr_line(byte_idx, "Value")
-                    validate_path_data(val, ln, "Setter.Value Path.Data")
+                    slot = target if target in PINNED_ICON_PATH_SLOTS else None
+                    validate_path_data(val, ln, "Setter.Value Path.Data", icon_slot=slot)
                     checked += 1
                 else:
                     for sprop in stroke_attr_names:
