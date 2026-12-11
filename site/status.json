@@ -9,7 +9,8 @@
   {"area": "Picture formats, shared parts", "get": "[Formats](todo/02-formats/TODO-01-image-formats.md) and [shared parts](todo/06-shared/TODO-01-shared-parts.md)", "todo": ["todo/02-formats/TODO-01-image-formats.md", "todo/06-shared/TODO-01-shared-parts.md"]},
   {"area": "Network: TLS, HTTP, kept secrets", "get": "[Network](todo/03-network/TODO-01-network.md)", "todo": ["todo/03-network/TODO-01-network.md"]},
   {"area": "Web readers: HTML and CSS", "get": "[Web](todo/04-web/TODO-01-web-readers.md)", "todo": ["todo/04-web/TODO-01-web-readers.md"]},
-  {"area": "Clipboard, input methods, screen readers, sound, settings", "get": "[Windows services](todo/07-windows/TODO-01-windows-services.md)", "todo": ["todo/07-windows/TODO-01-windows-services.md"]},
+  {"area": "Clipboard", "get": "[`clipboard.h`](include/impossible/clipboard.h): Unicode text, file lists, private formats, Tier 2 host adapter", "tests": ["tests.test_ui.ClipboardTests.test_clipboard_pure_codec_40_bad_blocks_and_tier_boundary"]},
+  {"area": "Input methods, screen readers, sound, settings", "get": "[Windows services](todo/07-windows/TODO-01-windows-services.md)", "todo": ["todo/07-windows/TODO-01-windows-services.md"]},
   {"area": "Printing", "get": "[Printing](todo/07-windows/TODO-02-printing.md)", "todo": ["todo/07-windows/TODO-02-printing.md"]},
   {"area": "Installer, first release", "get": "[Parts and release](todo/08-release/TODO-01-parts-and-release.md)", "todo": ["todo/08-release/TODO-01-parts-and-release.md"]}
 ]
