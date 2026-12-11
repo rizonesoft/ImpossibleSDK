@@ -833,10 +833,16 @@ class OpaqueWindowBoundary(unittest.TestCase):
             # Compile C++23 caller and link against compiled C src/window.c + src/host.c to verify extern "C" linkage.
             win_flags = ["-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A000002"]
             win_obj = tmp / "window.o"
+            popup_obj = tmp / "popup.o"
+            ui_popup_obj = tmp / "ui_popup.o"
             host_obj = tmp / "host.o"
             accent_obj = tmp / "accent.o"
             r_w = _run_kill_tree([cc, "-std=c11", "-O2", *win_flags, f"-I{ROOT / 'include'}", "-c", str(ROOT / "src/window.c"), "-o", str(win_obj)])
             self.assertEqual(r_w.returncode, 0, r_w.stderr + r_w.stdout)
+            r_p = _run_kill_tree([cc, "-std=c11", "-O2", *win_flags, f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}", "-c", str(ROOT / "src/popup.c"), "-o", str(popup_obj)])
+            self.assertEqual(r_p.returncode, 0, r_p.stderr + r_p.stdout)
+            r_up = _run_kill_tree([cc, "-std=c11", "-O2", f"-I{ROOT / 'ui'}", "-c", str(ROOT / "ui/popup.c"), "-o", str(ui_popup_obj)])
+            self.assertEqual(r_up.returncode, 0, r_up.stderr + r_up.stdout)
             r_h = _run_kill_tree([cc, "-std=c11", "-O2", *win_flags, f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}", "-c", str(ROOT / "src/host.c"), "-o", str(host_obj)])
             self.assertEqual(r_h.returncode, 0, r_h.stderr + r_h.stdout)
             r_a = _run_kill_tree([cc, "-std=c11", "-O2", f"-I{ROOT / 'ui'}", "-c", str(ROOT / "ui/accent.c"), "-o", str(accent_obj)])
@@ -847,12 +853,17 @@ class OpaqueWindowBoundary(unittest.TestCase):
                 'static void p(im_window *w, im_canvas *c) { (void)w; (void)c; }\n'
                 'int main() {\n'
                 '    im_window w = {.title = L"C++", .width = 0, .height = 0, .user = nullptr, .paint = p, .event = nullptr};\n'
-                '    return im_window_run(&w, true) ? 1 : 0;\n'
+                '    if (im_window_run(&w, true)) return 1;\n'
+                '    if (im_window_last_error(&w) != IM_WINDOW_ERR_INVALID_SIZE) return 2;\n'
+                '    if (!im_window_error_name(im_window_last_error(&w))) return 3;\n'
+                '    if (im_window_open_count() != 0) return 4;\n'
+                '    if (im_popup_is_open(0u)) return 5;\n'
+                '    return 0;\n'
                 '}\n',
                 encoding="utf-8",
             )
             cpp_exe = tmp / "consumer_cpp.exe"
-            r_cpp = _run_kill_tree([cxx, "-std=c++23", "-O2", f"-I{ROOT / 'include'}", str(cpp_ok), str(win_obj), str(host_obj), str(accent_obj), "-lgdi32", "-luser32", "-o", str(cpp_exe)])
+            r_cpp = _run_kill_tree([cxx, "-std=c++23", "-O2", f"-I{ROOT / 'include'}", str(cpp_ok), str(win_obj), str(popup_obj), str(ui_popup_obj), str(host_obj), str(accent_obj), "-lgdi32", "-luser32", "-o", str(cpp_exe)])
             self.assertEqual(r_cpp.returncode, 0, r_cpp.stderr + r_cpp.stdout)
             if _windows_host_available():
                 r_run = _run_kill_tree([str(cpp_exe)], timeout=30)
@@ -960,6 +971,24 @@ class OpaqueWindowBoundary(unittest.TestCase):
                 '    if (g_heap_live != 0 || g_virt_live != 0) return 30;\n'
                 '    if (gdi_after != gdi_before) return 31;\n'
                 '    if (user_after != user_before) return 32;\n'
+                '    /* Warmup icon subsystem once, then 100 repeated per-window icon replacements + clear must leak 0 GDI/USER handles. */\n'
+                '    if (!im_window_open(&w, false)) return 33;\n'
+                '    uint32_t ipx[16 * 16];\n'
+                '    for (int i = 0; i < 16 * 16; i++) ipx[i] = 0xFF224466u;\n'
+                '    if (!im_window_set_icon_rgba(&w, ipx, 16, 16) || !im_window_set_icon_rgba(&w, NULL, 0, 0)) return 33;\n'
+                '    DWORD gdi_icon_before = GetGuiResources(proc, GR_GDIOBJECTS);\n'
+                '    DWORD user_icon_before = GetGuiResources(proc, GR_USEROBJECTS);\n'
+                '    for (int i = 0; i < 100; i++) {\n'
+                '        ipx[0] = 0xFF000000u | (uint32_t)(i * 17);\n'
+                '        if (!im_window_set_icon_rgba(&w, ipx, 16, 16)) return 34;\n'
+                '    }\n'
+                '    if (!im_window_set_icon_rgba(&w, NULL, 0, 0)) return 35;\n'
+                '    DWORD gdi_icon_after = GetGuiResources(proc, GR_GDIOBJECTS);\n'
+                '    DWORD user_icon_after = GetGuiResources(proc, GR_USEROBJECTS);\n'
+                '    if (!im_window_close(&w)) return 36;\n'
+                '    if (gdi_icon_after != gdi_icon_before) return 37;\n'
+                '    if (user_icon_after != user_icon_before) return 38;\n'
+                '    if (g_heap_live != 0 || g_virt_live != 0) return 39;\n'
                 '    return 0;\n'
                 '}\n',
                 encoding="utf-8",
@@ -968,12 +997,25 @@ class OpaqueWindowBoundary(unittest.TestCase):
             r_build = _run_kill_tree([
                 cc, "-std=c11", "-O2", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00", "-DNTDDI_VERSION=0x0A000002",
                 f"-I{ROOT / 'include'}", f"-I{ROOT / 'ui'}",
-                str(harness), str(win_obj), str(ROOT / "src/host.c"), str(ROOT / "ui/accent.c"),
+                str(harness), str(win_obj), str(ROOT / "src/popup.c"), str(ROOT / "ui/popup.c"),
+                str(ROOT / "src/host.c"), str(ROOT / "ui/accent.c"),
                 "-lgdi32", "-luser32", "-o", str(exe),
             ])
             self.assertEqual(r_build.returncode, 0, r_build.stderr + r_build.stdout)
             r_run = _run_kill_tree([str(exe)], timeout=180)
             self.assertEqual(r_run.returncode, 0, f"1000-cycle leak check failed rc={r_run.returncode}: {r_run.stdout}{r_run.stderr}")
+
+    def test_multi_window_popups_errors_frame_and_icons(self):
+        if not _windows_host_available():
+            self.skipTest("needs Windows host")
+        build_dir = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host()))
+        exe = build_dir / "test" / "test-windows.exe"
+        self.assertTrue(exe.is_file(), f"missing {exe}; build test-windows first")
+        r_imp = _run_kill_tree([sys.executable, str(ROOT / "tools/check_imports.py"), "--allow-test-build", "--tier", "1", str(exe)], timeout=60)
+        self.assertEqual(r_imp.returncode, 0, r_imp.stdout + r_imp.stderr)
+        r_run = _run_kill_tree([str(exe)], timeout=120)
+        self.assertEqual(r_run.returncode, 0, f"test-windows failed rc={r_run.returncode}: {r_run.stdout}{r_run.stderr}")
+        self.assertIn("test-windows OK", r_run.stdout)
 
 
 class UntypedPointerMarkers(unittest.TestCase):

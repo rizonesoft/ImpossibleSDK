@@ -1,0 +1,474 @@
+/* D07 T01 s1: multi-window lifecycle, callback-reentrant close, isolated draw failure,
+   owned non-activating pop-ups, multi-monitor mixed-DPI placement, named errors, frame controls, and icons. */
+#include <impossible/base.h>
+#include <impossible/window.h>
+#include <impossible/win_host.h>
+#include "../../src/window_state.h"
+#include "../../ui/popup.h"
+#include <windows.h>
+
+static void write_str(const char *s) {
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    DWORD n = 0;
+    while (s[n]) n++;
+    DWORD written = 0;
+    WriteFile(out, s, n, &written, NULL);
+}
+
+#define CHECK(cond, msg) do { if (!(cond)) { write_str("FAIL: " msg "\n"); return 1; } } while (0)
+
+static bool str_eq(const char *a, const char *b) {
+    if (!a || !b) return false;
+    while (*a && *b) { if (*a != *b) return false; a++; b++; }
+    return *a == *b;
+}
+
+/* ---------- 1. Portable multi-monitor mixed-DPI placement oracle (ui/popup.c) ---------- */
+
+static int test_popup_placement_oracle(void) {
+    /* Left monitor: negative origin [-1920, 0) x [0, 1040) (40 px bottom taskbar) at 150% (144 DPI).
+       Right monitor: [0, 1920) x [40, 1080) (40 px top taskbar) at 100% (96 DPI).
+       Third monitor above right: [0, 2560) x [-1440, 0) at 200% (192 DPI). */
+    im_popup_monitor mons[3] = {
+        { .work_area = { -1920, 0, 0, 1040 }, .dpi = 144 },
+        { .work_area = { 0, 40, 1920, 1080 }, .dpi = 96 },
+        { .work_area = { 0, -1440, 2560, 0 }, .dpi = 192 },
+    };
+    im_popup_rect out = {0};
+    int32_t dpi = 0;
+
+    /* Scale helper rounding: 101 DIPs at 144 DPI = (101*144+48)/96 = 152 px; 100 DIPs at 144 DPI = 150 px. */
+    CHECK(im_popup_scale_dip(100, 144) == 150, "scale 100 DIP @ 150% == 150");
+    CHECK(im_popup_scale_dip(101, 144) == 152, "scale 101 DIP @ 150% == 152 (round-to-nearest)");
+    CHECK(im_popup_scale_dip(100, 192) == 200, "scale 100 DIP @ 200% == 200");
+
+    /* Left monitor (150%, negative X): bottom-right edge flips ABOVE and clamps right edge to 0. */
+    CHECK(im_popup_place((im_popup_rect){ -120, 960, -20, 1000 }, 200, 100, IM_POPUP_BELOW, mons, 3, &out, &dpi),
+          "left monitor bottom-right placement");
+    CHECK(dpi == 144, "left monitor selects 144 DPI");
+    /* 200*1.5 = 300 wide, 100*1.5 = 150 tall; below 1000 overflows 1040 -> flips above to 960-150=810; X clamped to -300..0. */
+    CHECK(out.left == -300 && out.top == 810 && out.right == 0 && out.bottom == 960,
+          "left monitor bottom-right exact rect [-300,810,0,960)");
+
+    /* Left monitor top-left edge with IM_POPUP_ABOVE flips BELOW. */
+    CHECK(im_popup_place((im_popup_rect){ -1920, 10, -1800, 40 }, 100, 80, IM_POPUP_ABOVE, mons, 3, &out, &dpi),
+          "left monitor top-left placement");
+    CHECK(dpi == 144 && out.left == -1920 && out.top == 40 && out.right == -1770 && out.bottom == 160,
+          "left monitor top-left flips below to [-1920,40,-1770,160)");
+
+    /* Right monitor (100%, top taskbar y=40): IM_POPUP_ABOVE near top taskbar flips BELOW. */
+    CHECK(im_popup_place((im_popup_rect){ 50, 50, 150, 80 }, 120, 60, IM_POPUP_ABOVE, mons, 3, &out, &dpi),
+          "right monitor top taskbar flip");
+    CHECK(dpi == 96 && out.left == 50 && out.top == 80 && out.right == 170 && out.bottom == 140,
+          "right monitor top taskbar flips below to [50,80,170,140)");
+
+    /* Right monitor right edge with IM_POPUP_RIGHT flips LEFT. */
+    CHECK(im_popup_place((im_popup_rect){ 1850, 200, 1910, 240 }, 200, 100, IM_POPUP_RIGHT, mons, 3, &out, &dpi),
+          "right monitor right edge flip left");
+    CHECK(dpi == 96 && out.left == 1650 && out.top == 200 && out.right == 1850 && out.bottom == 300,
+          "right monitor right edge flips left to [1650,200,1850,300)");
+
+    /* Left edge of right monitor with IM_POPUP_LEFT flips RIGHT inside right monitor (never bleeds into left monitor). */
+    CHECK(im_popup_place((im_popup_rect){ 10, 200, 80, 240 }, 200, 100, IM_POPUP_LEFT, mons, 3, &out, &dpi),
+          "right monitor left seam flips right");
+    CHECK(dpi == 96 && out.left == 80 && out.top == 200 && out.right == 280 && out.bottom == 300,
+          "right monitor left seam exact rect [80,200,280,300)");
+
+    /* Straddling seam [-40, 120) x [200, 240): center is +40 (in right monitor) -> selects monitor 1 (96 DPI). */
+    CHECK(im_popup_place((im_popup_rect){ -40, 200, 120, 240 }, 100, 50, IM_POPUP_BELOW, mons, 3, &out, &dpi),
+          "straddling seam selects monitor containing center");
+    CHECK(dpi == 96 && out.left == 0 && out.top == 240 && out.right == 100 && out.bottom == 290,
+          "straddling seam clamped wholly inside right monitor [0,240,100,290)");
+
+    /* Off-screen anchor far left (-3000, 500) picks nearest monitor 0 (144 DPI) and clamps wholly inside it. */
+    CHECK(im_popup_place((im_popup_rect){ -3000, 500, -2950, 520 }, 100, 100, IM_POPUP_AT_POINT, mons, 3, &out, &dpi),
+          "off-screen anchor selects nearest monitor");
+    CHECK(dpi == 144 && out.left == -1920 && out.top == 500 && out.right == -1770 && out.bottom == 650,
+          "off-screen anchor clamped inside left monitor");
+
+    /* Oversized pop-up (3000x2000 DIPs on 200% monitor 2) clamps wholly to monitor 2 work area [0,-1440,2560,0). */
+    CHECK(im_popup_place((im_popup_rect){ 100, -500, 200, -450 }, 3000, 2000, IM_POPUP_BELOW, mons, 3, &out, &dpi),
+          "oversized popup clamps to work area");
+    CHECK(dpi == 192 && out.left == 0 && out.top == -1440 && out.right == 2560 && out.bottom == 0,
+          "oversized popup exact clamped rect [0,-1440,2560,0)");
+
+    /* Invalid arguments refused. */
+    CHECK(!im_popup_place((im_popup_rect){0, 0, 10, 10}, 0, 10, IM_POPUP_BELOW, mons, 3, &out, &dpi),
+          "zero width refused");
+    CHECK(!im_popup_place((im_popup_rect){0, 0, 10, 10}, 10, 10, IM_POPUP_BELOW, NULL, 3, &out, &dpi),
+          "null monitors refused");
+    return 0;
+}
+
+/* ---------- 2. Multi-window, 100 simultaneous, self-close, failure isolation, named errors ---------- */
+
+static void simple_paint(im_window *w, im_canvas *c) {
+    if (w->user) (*(int *)w->user)++;
+    if (c->pixels && c->width > 0 && c->height > 0) {
+        c->pixels[0] = 0x00112233u;
+    }
+}
+
+typedef struct self_close_ctx {
+    int paints;
+    int events;
+    bool close_in_paint;
+    bool close_in_event;
+    bool nested_loop_rejected;
+    im_window *sibling;
+} self_close_ctx;
+
+static void self_close_paint(im_window *w, im_canvas *c) {
+    self_close_ctx *ctx = (self_close_ctx *)w->user;
+    ctx->paints++;
+    if (c->pixels && c->width > 0 && c->height > 0) c->pixels[0] = 0x00445566u;
+    if (ctx->close_in_paint) {
+        ctx->nested_loop_rejected = !im_window_run_loop();
+        im_window_close(w);
+    }
+}
+
+static bool self_close_event(im_window *w, const im_event *ev) {
+    self_close_ctx *ctx = (self_close_ctx *)w->user;
+    ctx->events++;
+    if (ctx->close_in_event && ev->kind == IM_POINTER_DOWN) {
+        im_window_close(w);
+        return true;
+    }
+    return false;
+}
+
+typedef struct sib_ctx {
+    int paints;
+    int close_after;
+} sib_ctx;
+
+static void sibling_paint(im_window *w, im_canvas *c) {
+    sib_ctx *ctx = (sib_ctx *)w->user;
+    ctx->paints++;
+    if (c->pixels && c->width > 0 && c->height > 0) c->pixels[0] = 0x00778899u;
+    if (ctx->paints >= ctx->close_after) {
+        im_window_close(w);
+    } else {
+        im_window_invalidate(w, 0, 0, c->width, c->height);
+    }
+}
+
+static int test_multi_window_and_errors(void) {
+    /* Empty run loop returns false. */
+    CHECK(im_window_open_count() == 0, "starts with 0 open windows");
+    CHECK(!im_window_run_loop(), "im_window_run_loop returns false when 0 windows open");
+
+    /* Distinct named errors. */
+    CHECK(im_window_last_error(NULL) == IM_WINDOW_ERR_NULL_WINDOW, "NULL window error code");
+    CHECK(str_eq(im_window_error_name(IM_WINDOW_ERR_NULL_WINDOW), "null_window"), "null_window name");
+
+    im_window bad_size = { .title = L"BadSize", .width = 0, .height = 50, .paint = simple_paint };
+    CHECK(!im_window_open(&bad_size, false), "zero width open refused");
+    CHECK(im_window_last_error(&bad_size) == IM_WINDOW_ERR_INVALID_SIZE, "invalid_size error code");
+    CHECK(str_eq(im_window_error_name(bad_size.last_error), "invalid_size"), "invalid_size name");
+
+    im_window no_paint = { .title = L"NoPaint", .width = 80, .height = 60, .paint = NULL };
+    CHECK(!im_window_open(&no_paint, false), "missing paint open refused");
+    CHECK(im_window_last_error(&no_paint) == IM_WINDOW_ERR_MISSING_PAINT, "missing_paint error code");
+    CHECK(str_eq(im_window_error_name(no_paint.last_error), "missing_paint"), "missing_paint name");
+
+    CHECK(!im_window_close(&no_paint), "closing unopened window refused");
+    CHECK(im_window_last_error(&no_paint) == IM_WINDOW_ERR_NOT_OPEN, "not_open error code");
+
+    /* 100 simultaneous windows on one thread. */
+    static im_window w100[100];
+    static int paints100[100];
+    for (int i = 0; i < 100; i++) {
+        paints100[i] = 0;
+        w100[i] = (im_window){ .title = L"W100", .width = 48, .height = 48, .user = &paints100[i], .paint = simple_paint };
+        CHECK(im_window_open(&w100[i], false), "open window in 100-window batch");
+    }
+    CHECK(im_window_open_count() == 100, "100 windows open simultaneously");
+
+    /* Already-open refusal on w100[0]. */
+    CHECK(!im_window_open(&w100[0], false), "already-open window refused");
+    CHECK(im_window_last_error(&w100[0]) == IM_WINDOW_ERR_ALREADY_OPEN, "already_open error code");
+
+    /* Closing one leaves the other 99 running and able to paint. */
+    CHECK(im_window_close(&w100[0]), "close w100[0]");
+    CHECK(im_window_open_count() == 99, "99 windows still open");
+    CHECK(w100[0].state == NULL, "closed window state is NULL");
+    CHECK(w100[50].state != NULL && w100[50].state->native != NULL, "sibling w100[50] stays open");
+
+    /* Planted post-allocation CreateWindowExW failure rolls back count & state while 99 stay open, then retry succeeds. */
+    im_window retry_w = { .title = L"Retry", .width = 64, .height = 64, .paint = simple_paint };
+    im_win_test_fail_next_create(1);
+    CHECK(!im_window_open(&retry_w, false), "planted create failure returns false");
+    CHECK(im_window_last_error(&retry_w) == IM_WINDOW_ERR_CREATE_FAILED, "create_failed error code");
+    CHECK(str_eq(im_window_error_name(retry_w.last_error), "create_failed"), "create_failed name");
+    CHECK(retry_w.state == NULL, "failed create rolled back state to NULL");
+    CHECK(im_window_open_count() == 99, "failed create rolled back open count");
+    CHECK(im_window_open(&retry_w, false), "retry open after planted failure succeeds");
+    CHECK(im_window_last_error(&retry_w) == IM_WINDOW_OK, "last_error cleared on successful retry");
+    CHECK(im_window_open_count() == 100, "open count incremented on retry");
+    CHECK(im_window_close(&retry_w), "close retry window");
+
+    /* Close all remaining 99 windows before entering loop (verifies closing last window before loop does NOT poison next loop). */
+    for (int i = 1; i < 100; i++) {
+        CHECK(im_window_close(&w100[i]), "close remaining w100");
+    }
+    CHECK(im_window_open_count() == 0, "0 windows left after closing all 100");
+
+    /* Reopen two windows: A self-closes inside paint (and verifies nested run_loop refused), B keeps painting 3 frames then closes. */
+    self_close_ctx actx = { .close_in_paint = true };
+    sib_ctx bctx = { .close_after = 3 };
+    im_window wa = { .title = L"SelfClosePaint", .width = 64, .height = 64, .user = &actx, .paint = self_close_paint };
+    im_window wb = { .title = L"SiblingB", .width = 64, .height = 64, .user = &bctx, .paint = sibling_paint };
+    CHECK(im_window_open(&wa, false) && im_window_open(&wb, false), "open A and B");
+    CHECK(im_window_run_loop(), "shared run loop completes cleanly after A self-closes in paint and B finishes");
+    CHECK(actx.paints == 1 && actx.nested_loop_rejected && wa.state == NULL, "A self-closed in paint and rejected nested loop");
+    CHECK(bctx.paints >= 3 && wb.state == NULL && im_window_open_count() == 0, "B painted >=3 frames after A closed");
+
+    /* Self-close inside event (WM_LBUTTONDOWN) while sibling stays alive. */
+    self_close_ctx ectx = { .close_in_event = true };
+    im_window we = { .title = L"SelfCloseEvent", .width = 64, .height = 64, .user = &ectx, .paint = simple_paint, .event = self_close_event };
+    int sp = 0;
+    im_window ws = { .title = L"SiblingS", .width = 64, .height = 64, .user = &sp, .paint = simple_paint };
+    CHECK(im_window_open(&we, false) && im_window_open(&ws, false), "open E and S");
+    SendMessageW(we.state->native, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(10, 10));
+    CHECK(ectx.events == 1 && we.state == NULL, "E self-closed safely on pointer down");
+    CHECK(ws.state != NULL && im_window_open_count() == 1, "S stays open after E self-closes in event");
+    CHECK(im_window_close(&ws), "close S");
+
+    /* External non-zero WM_QUIT makes im_window_run_loop return false. */
+    im_window wq = { .title = L"ExtQuit", .width = 64, .height = 64, .paint = simple_paint };
+    CHECK(im_window_open(&wq, false), "open ExtQuit");
+    PostQuitMessage(2);
+    CHECK(!im_window_run_loop(), "external non-zero WM_QUIT returns false");
+    CHECK(im_window_close(&wq), "close ExtQuit after external quit");
+    CHECK(im_window_open_count() == 0, "0 open windows after ExtQuit cleanup");
+
+    return 0;
+}
+
+/* ---------- 3. Owned non-activating pop-ups (src/popup.c) ---------- */
+
+typedef struct popup_test_ctx {
+    int paints;
+    int downs;
+    int ups;
+    int dismisses;
+    int last_x, last_y;
+    im_popup_handle dismissed_handle;
+} popup_test_ctx;
+
+static void test_popup_paint_cb(im_popup_handle h, void *user, im_canvas *c) {
+    (void)h;
+    popup_test_ctx *ctx = (popup_test_ctx *)user;
+    ctx->paints++;
+    if (c->pixels && c->width > 0 && c->height > 0) c->pixels[0] = 0x00AABBCCu;
+}
+
+static bool test_popup_event_cb(im_popup_handle h, void *user, const im_event *ev) {
+    (void)h;
+    popup_test_ctx *ctx = (popup_test_ctx *)user;
+    if (ev->kind == IM_POINTER_DOWN) { ctx->downs++; ctx->last_x = ev->x; ctx->last_y = ev->y; return true; }
+    if (ev->kind == IM_POINTER_UP) { ctx->ups++; return true; }
+    return false;
+}
+
+static void test_popup_dismiss_cb(im_popup_handle h, void *user) {
+    popup_test_ctx *ctx = (popup_test_ctx *)user;
+    ctx->dismisses++;
+    ctx->dismissed_handle = h;
+}
+
+static int test_native_popups(void) {
+    /* Refused on unopened owner. */
+    im_window closed_owner = { .title = L"Closed", .width = 100, .height = 100, .paint = simple_paint };
+    im_popup_config bad_cfg = { .anchor = {0, 0, 10, 10}, .width_dip = 80, .height_dip = 40, .placement = IM_POPUP_EDGE_BELOW };
+    CHECK(im_popup_open(&closed_owner, &bad_cfg) == 0u, "popup on unopened owner refused");
+    CHECK(im_window_last_error(&closed_owner) == IM_WINDOW_ERR_OWNER_NOT_OPEN, "owner_not_open error");
+
+    /* Open two owners: owner1 (activated) and owner2. */
+    im_window owner1 = { .title = L"Owner1", .width = 200, .height = 160, .paint = simple_paint };
+    im_window owner2 = { .title = L"Owner2", .width = 200, .height = 160, .paint = simple_paint };
+    CHECK(im_window_open(&owner1, true) && im_window_open(&owner2, false), "open two owners");
+    HWND h_o1 = owner1.state->native;
+    HWND h_o2 = owner2.state->native;
+
+    /* Open pop-up p1 on owner1. */
+    popup_test_ctx p1ctx = {0};
+    im_popup_config cfg1 = {
+        .anchor = { 10, 10, 60, 30 },
+        .width_dip = 120,
+        .height_dip = 80,
+        .placement = IM_POPUP_EDGE_BELOW,
+        .anchor_is_client_dip = true,
+        .user = &p1ctx,
+        .paint = test_popup_paint_cb,
+        .event = test_popup_event_cb,
+        .on_dismiss = test_popup_dismiss_cb,
+    };
+    im_popup_handle h1 = im_popup_open(&owner1, &cfg1);
+    CHECK(h1 != 0u && im_popup_is_open(h1) && im_popup_open_count(&owner1) == 1, "p1 opened on owner1");
+    im_popup_bounds b1 = {0};
+    CHECK(im_popup_get_bounds(h1, &b1) && b1.right > b1.left && b1.bottom > b1.top, "p1 bounds valid");
+
+    /* Find popup HWND via GetWindow(h_o1, GW_HWNDPREV) or verify owner stays active on WM_MOUSEACTIVATE + click. */
+    HWND active_before = GetActiveWindow();
+    /* Deliver WM_MOUSEACTIVATE, WM_PAINT, WM_LBUTTONDOWN, WM_LBUTTONUP to the popup HWND. */
+    HWND p1_hwnd = NULL;
+    for (HWND cur = GetWindow(h_o1, GW_HWNDPREV); cur != NULL; cur = GetWindow(cur, GW_HWNDPREV)) {
+        if (GetWindow(cur, GW_OWNER) == h_o1) { p1_hwnd = cur; break; }
+    }
+    CHECK(p1_hwnd != NULL, "p1 HWND is owned by owner1 and stacked above owner1 in Z-order");
+    LRESULT ma = SendMessageW(p1_hwnd, WM_MOUSEACTIVATE, (WPARAM)h_o1, MAKELPARAM(HTCLIENT, WM_LBUTTONDOWN));
+    CHECK(ma == MA_NOACTIVATE, "clicking popup returns MA_NOACTIVATE");
+    SendMessageW(p1_hwnd, WM_PAINT, 0, 0);
+    SendMessageW(p1_hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(22, 18));
+    SendMessageW(p1_hwnd, WM_LBUTTONUP, 0, MAKELPARAM(22, 18));
+    CHECK(p1ctx.paints >= 1, "popup paint callback executed");
+    CHECK(p1ctx.downs == 1 && p1ctx.ups == 1 && p1ctx.last_x == 22 && p1ctx.last_y == 18,
+          "popup received pointer down/up at exact client coordinates");
+    CHECK(GetActiveWindow() == active_before, "active window unchanged after clicking popup");
+
+    /* Move p1 without activating. */
+    CHECK(im_popup_move(h1, (im_popup_bounds){ 40, 40, 90, 60 }, 140, 90, IM_POPUP_EDGE_RIGHT, true), "move p1");
+    CHECK(GetActiveWindow() == active_before, "moving popup did not steal activation");
+
+    /* Close p1, open p2 (reusing slot 0 with bumped generation), verify stale h1 cannot move/close p2. */
+    CHECK(im_popup_close(h1), "close p1");
+    CHECK(!im_popup_is_open(h1) && p1ctx.dismisses == 1 && p1ctx.dismissed_handle == h1, "p1 dismissed once");
+    popup_test_ctx p2ctx = {0};
+    im_popup_config cfg2 = cfg1;
+    cfg2.user = &p2ctx;
+    im_popup_handle h2 = im_popup_open(&owner1, &cfg2);
+    CHECK(h2 != 0u && h2 != h1 && im_popup_is_open(h2), "p2 got distinct generational handle");
+    CHECK(!im_popup_move(h1, (im_popup_bounds){0, 0, 10, 10}, 50, 50, IM_POPUP_EDGE_BELOW, true), "stale h1 move refused");
+    CHECK(!im_popup_close(h1), "stale h1 close refused");
+    CHECK(im_popup_is_open(h2) && p2ctx.dismisses == 0, "p2 unaffected by stale h1 calls");
+
+    /* Open second popup p3 on owner1 and popup q1 on owner2; owner1 resize-only dismisses p2+p3 but NOT q1. */
+    popup_test_ctx p3ctx = {0}, q1ctx = {0};
+    im_popup_config cfg3 = cfg1; cfg3.user = &p3ctx;
+    im_popup_config cfgq = cfg1; cfgq.user = &q1ctx;
+    im_popup_handle h3 = im_popup_open(&owner1, &cfg3);
+    im_popup_handle hq = im_popup_open(&owner2, &cfgq);
+    CHECK(h3 != 0u && im_popup_is_open(h3) && hq != 0u && im_popup_is_open(hq), "h3 and hq opened");
+    CHECK(im_popup_open_count(&owner1) == 2 && im_popup_open_count(&owner2) == 1, "2 on owner1, 1 on owner2");
+
+    /* Resize owner1 without moving it -> dismisses both p2 and p3, leaves q1 open. */
+    SetWindowPos(h_o1, NULL, 0, 0, 260, 200, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    CHECK(im_popup_open_count(&owner1) == 0 && p2ctx.dismisses == 1 && p3ctx.dismisses == 1,
+          "owner1 resize alone dismissed both owner1 popups");
+    CHECK(im_popup_is_open(hq) && q1ctx.dismisses == 0, "owner2 popup untouched by owner1 resize");
+
+    /* Open p4 on owner1; owner1 move without activation dismisses p4. */
+    popup_test_ctx p4ctx = {0};
+    im_popup_config cfg4 = cfg1; cfg4.user = &p4ctx;
+    im_popup_handle h4 = im_popup_open(&owner1, &cfg4);
+    CHECK(h4 != 0u, "open p4");
+    RECT r1 = {0};
+    GetWindowRect(h_o1, &r1);
+    SetWindowPos(h_o1, NULL, r1.left + 25, r1.top + 15, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    CHECK(!im_popup_is_open(h4) && p4ctx.dismisses == 1, "owner1 move dismissed p4");
+
+    /* Open p5 on owner1; owner1 deactivation (WM_ACTIVATE WA_INACTIVE to unrelated HWND) dismisses p5. */
+    popup_test_ctx p5ctx = {0};
+    im_popup_config cfg5 = cfg1; cfg5.user = &p5ctx;
+    im_popup_handle h5 = im_popup_open(&owner1, &cfg5);
+    CHECK(h5 != 0u, "open p5");
+    SendMessageW(h_o1, WM_ACTIVATE, MAKEWPARAM(WA_INACTIVE, 0), (LPARAM)h_o2);
+    CHECK(!im_popup_is_open(h5) && p5ctx.dismisses == 1, "owner1 focus loss dismissed p5");
+
+    /* Closing owner2 dismisses q1. */
+    CHECK(im_window_close(&owner2), "close owner2");
+    CHECK(!im_popup_is_open(hq) && q1ctx.dismisses == 1, "closing owner2 dismissed q1");
+    CHECK(im_window_close(&owner1), "close owner1");
+    CHECK(im_window_open_count() == 0, "all owners closed");
+    return 0;
+}
+
+/* ---------- 4. Per-window min size, state, title-bar strip, and icon ownership ---------- */
+
+static int test_frame_and_icons(void) {
+    im_window wa = { .title = L"FrameA", .width = 300, .height = 240, .min_width = 240, .min_height = 180, .title_bar_height = 32, .paint = simple_paint };
+    im_window wb = { .title = L"FrameB", .width = 200, .height = 150, .min_width = 0, .min_height = 0, .title_bar_height = 0, .paint = simple_paint };
+    CHECK(im_window_open(&wa, false) && im_window_open(&wb, false), "open FrameA and FrameB");
+    HWND ha = wa.state->native;
+    HWND hb = wb.state->native;
+
+    /* Min size check via WM_GETMINMAXINFO on A vs B. */
+    MINMAXINFO mmi_a = {0}, mmi_b = {0};
+    SendMessageW(ha, WM_GETMINMAXINFO, 0, (LPARAM)&mmi_a);
+    SendMessageW(hb, WM_GETMINMAXINFO, 0, (LPARAM)&mmi_b);
+    int dpi_a = (int)GetDpiForWindow(ha);
+    if (dpi_a <= 0) dpi_a = 96;
+    RECT oa = {0}, ia = {0};
+    GetWindowRect(ha, &oa);
+    GetClientRect(ha, &ia);
+    int want_min_x = (240 * dpi_a + 48) / 96 + ((oa.right - oa.left) - ia.right);
+    int want_min_y = (180 * dpi_a + 48) / 96 + ((oa.bottom - oa.top) - ia.bottom);
+    CHECK(mmi_a.ptMinTrackSize.x == want_min_x && mmi_a.ptMinTrackSize.y == want_min_y,
+          "FrameA WM_GETMINMAXINFO reflects scaled min client size + frame overhead");
+    CHECK(mmi_b.ptMinTrackSize.x == 0 && mmi_b.ptMinTrackSize.y == 0,
+          "FrameB has unconstrained min track size");
+
+    /* Custom title-bar strip hit testing on A vs B, plus disabling strip. */
+    POINT pt_strip = { 50, 10 };
+    POINT pt_body = { 50, (32 * dpi_a + 48) / 96 + 16 };
+    ClientToScreen(ha, &pt_strip);
+    ClientToScreen(ha, &pt_body);
+    CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(pt_strip.x, pt_strip.y)) == HTCAPTION,
+          "FrameA top strip returns HTCAPTION");
+    CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(pt_body.x, pt_body.y)) == HTCLIENT,
+          "FrameA below strip returns HTCLIENT");
+    POINT pt_b = { 50, 10 };
+    ClientToScreen(hb, &pt_b);
+    CHECK(SendMessageW(hb, WM_NCHITTEST, 0, MAKELPARAM(pt_b.x, pt_b.y)) == HTCLIENT,
+          "FrameB with title_bar_height=0 returns HTCLIENT");
+    CHECK(im_window_set_title_bar_height(&wa, 0), "disable FrameA title bar strip");
+    CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(pt_strip.x, pt_strip.y)) == HTCLIENT,
+          "FrameA after disabling strip returns HTCLIENT");
+
+    /* Native display state transitions and read-back. */
+    CHECK(im_window_get_state(&wa) == IM_WINDOW_NORMAL, "FrameA starts NORMAL");
+    CHECK(im_window_set_state(&wa, IM_WINDOW_MAXIMIZED), "maximize FrameA");
+    CHECK(im_window_get_state(&wa) == IM_WINDOW_MAXIMIZED, "FrameA reads MAXIMIZED");
+    CHECK(im_window_set_state(&wa, IM_WINDOW_MINIMIZED), "minimize FrameA");
+    CHECK(im_window_get_state(&wa) == IM_WINDOW_MINIMIZED, "FrameA reads MINIMIZED");
+    CHECK(im_window_set_state(&wa, IM_WINDOW_NORMAL), "restore FrameA");
+    CHECK(im_window_get_state(&wa) == IM_WINDOW_NORMAL, "FrameA reads NORMAL after restore");
+
+    /* Per-window icon set, native read-back, sibling isolation, failed-replacement preservation, replacement, and clear. */
+    uint32_t icon_px1[16 * 16], icon_px2[16 * 16];
+    for (int i = 0; i < 16 * 16; i++) { icon_px1[i] = 0xFF0078D4u; icon_px2[i] = 0xFF107C10u; }
+    CHECK(im_window_set_icon_rgba(&wa, icon_px1, 16, 16), "set FrameA icon 1");
+    HICON small1 = (HICON)SendMessageW(ha, WM_GETICON, ICON_SMALL, 0);
+    HICON big1 = (HICON)SendMessageW(ha, WM_GETICON, ICON_BIG, 0);
+    CHECK(small1 != NULL && big1 == small1, "FrameA small and big icons set natively");
+    CHECK(SendMessageW(hb, WM_GETICON, ICON_SMALL, 0) == 0, "FrameB icon untouched");
+
+    /* Invalid replacement preserves existing icon. */
+    CHECK(!im_window_set_icon_rgba(&wa, icon_px2, 0, 16), "zero-width icon refused");
+    CHECK(!im_window_set_icon_rgba(&wa, icon_px2, 300, 16), "oversized icon refused");
+    CHECK((HICON)SendMessageW(ha, WM_GETICON, ICON_SMALL, 0) == small1, "failed replacement preserved prior icon");
+
+    /* Valid replacement updates HICON; clear restores default NULL. */
+    CHECK(im_window_set_icon_rgba(&wa, icon_px2, 16, 16), "replace FrameA icon 2");
+    HICON small2 = (HICON)SendMessageW(ha, WM_GETICON, ICON_SMALL, 0);
+    CHECK(small2 != NULL && small2 != small1, "replacement installed a new HICON");
+    CHECK(im_window_set_icon_rgba(&wa, NULL, 0, 0), "clear FrameA icon");
+    CHECK(SendMessageW(ha, WM_GETICON, ICON_SMALL, 0) == 0 && SendMessageW(ha, WM_GETICON, ICON_BIG, 0) == 0,
+          "clear removed both small and big icons");
+
+    CHECK(im_window_close(&wa) && im_window_close(&wb), "close FrameA and FrameB");
+    CHECK(im_window_open_count() == 0, "0 windows open after frame/icon test");
+    return 0;
+}
+
+int im_main(void) {
+    if (test_popup_placement_oracle() != 0) return 1;
+    if (test_multi_window_and_errors() != 0) return 2;
+    if (test_native_popups() != 0) return 3;
+    if (test_frame_and_icons() != 0) return 4;
+    write_str("test-windows OK\n");
+    return 0;
+}

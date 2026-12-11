@@ -18,8 +18,12 @@ static bool host_header_ok(const im_host *host) {
 
 static uint32_t host_effective_size(const im_host *host) {
     if (!host_header_ok(host)) return 0u;
-    if (host->version == 1u && host->size > IM_HOST_V1_SIZE) return IM_HOST_V1_SIZE;
-    return host->size;
+    uint32_t cap = host->size;
+    if (host->version == 1u && cap > IM_HOST_V1_SIZE) cap = IM_HOST_V1_SIZE;
+    else if (host->version == 2u && cap > IM_HOST_V2_SIZE) cap = IM_HOST_V2_SIZE;
+    else if (host->version == 3u && cap > IM_HOST_V3_SIZE) cap = IM_HOST_V3_SIZE;
+    else if (host->version == 4u && cap > IM_HOST_V4_SIZE) cap = IM_HOST_V4_SIZE;
+    return cap;
 }
 
 #define HOST_HAS(h, field) \
@@ -99,6 +103,13 @@ im_host_result im_host_require(const im_host *host, const char *callback_name, c
         ok = HOST_HAS(host, transparency_enabled);
     } else if (str_eq(callback_name, "system_palette")) {
         ok = HOST_HAS(host, system_palette);
+    } else if (str_eq(callback_name, "popup_open")) {
+        ok = HOST_HAS(host, popup_open) && HOST_HAS(host, popup_close);
+        if (!ok && HOST_HAS(host, popup_open)) missing = "popup_close";
+    } else if (str_eq(callback_name, "popup_move")) {
+        ok = HOST_HAS(host, popup_move);
+    } else if (str_eq(callback_name, "popup_close")) {
+        ok = HOST_HAS(host, popup_close);
     } else {
         if (out_missing_name) *out_missing_name = callback_name;
         return IM_HOST_INVALID;
@@ -258,4 +269,32 @@ im_host_result im_host_system_palette(const im_host *host, im_palette *out_palet
     im_host_result res = host->system_palette(host->ctx, &value);
     if (res == IM_HOST_OK) *out_palette = value;
     return res;
+}
+
+im_host_result im_host_popup_open(const im_host *host, const im_host_popup_desc *desc, im_host_popup_handle *out_handle) {
+    if (out_handle) *out_handle = 0u;
+    if (!host_header_ok(host) || !desc || !out_handle) return IM_HOST_INVALID;
+    if (desc->width_dip <= 0 || desc->height_dip <= 0) return IM_HOST_INVALID;
+    if (!HOST_HAS(host, popup_open) || !HOST_HAS(host, popup_close)) return IM_HOST_UNSUPPORTED;
+    im_host_popup_handle h = 0u;
+    im_host_result res = host->popup_open(host->ctx, desc, &h);
+    if (res == IM_HOST_OK && h != 0u) {
+        *out_handle = h;
+        return IM_HOST_OK;
+    }
+    *out_handle = 0u;
+    return res == IM_HOST_OK ? IM_HOST_FAILED : res;
+}
+
+im_host_result im_host_popup_move(const im_host *host, im_host_popup_handle handle, im_rect anchor_dip,
+                                  int32_t width_dip, int32_t height_dip, im_popup_placement placement) {
+    if (!host_header_ok(host) || handle == 0u || width_dip <= 0 || height_dip <= 0) return IM_HOST_INVALID;
+    if (!HOST_HAS(host, popup_move)) return IM_HOST_UNSUPPORTED;
+    return host->popup_move(host->ctx, handle, anchor_dip, width_dip, height_dip, placement);
+}
+
+im_host_result im_host_popup_close(const im_host *host, im_host_popup_handle handle) {
+    if (!host_header_ok(host) || handle == 0u) return IM_HOST_INVALID;
+    if (!HOST_HAS(host, popup_close)) return IM_HOST_UNSUPPORTED;
+    return host->popup_close(host->ctx, handle);
 }

@@ -4700,6 +4700,8 @@ class Drawing(unittest.TestCase):
                 '    *out_p = g_next_pal; *out_t = g_next_trans; *out_fb = g_next_fb; return true;\n'
                 '}\n'
                 'HCURSOR im_win_cursor_for_kind(int k) { (void)k; return NULL; }\n'
+                'void im_win_popup_dismiss_for_owner(im_window *o) { (void)o; }\n'
+                'bool im_win_popup_is_owned_hwnd(const im_window *o, HWND h) { (void)o; (void)h; return false; }\n'
                 'static int g_events = 0;\n'
                 'static bool g_partial_dmg = false;\n'
                 'static bool on_ev(im_window *w, const im_event *ev) {\n'

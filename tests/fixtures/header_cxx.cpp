@@ -42,6 +42,7 @@
 #include "panels.h"
 #include "path.h"
 #include "picture.h"
+#include "popup.h"
 #include "resources.h"
 #include "shadow.h"
 #include "simd/simd.h"

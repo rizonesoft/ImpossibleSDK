@@ -316,6 +316,87 @@ static im_host_result win_system_palette(void *ctx, im_palette *out_palette) {
     return IM_HOST_OK;
 }
 
+static int fixed_to_dip_round(im_fixed v) {
+    return (int)((v >= 0) ? ((v + (IM_ONE / 2)) >> 16) : -((-v + (IM_ONE / 2)) >> 16));
+}
+
+typedef struct host_popup_bridge {
+    void *user;
+    void (*on_dismiss)(void *user, im_host_popup_handle handle);
+} host_popup_bridge;
+
+static void win_host_popup_dismiss_thunk(im_popup_handle handle, void *raw) {
+    host_popup_bridge *br = (host_popup_bridge *)raw;
+    if (!br) return;
+    void *user = br->user;
+    void (*cb)(void *, im_host_popup_handle) = br->on_dismiss;
+    HeapFree(GetProcessHeap(), 0, br);
+    if (cb) cb(user, (im_host_popup_handle)handle);
+}
+
+static im_host_result win_popup_open(void *ctx, const im_host_popup_desc *desc, im_host_popup_handle *out_handle) {
+    if (out_handle) *out_handle = 0u;
+    im_window *window = (im_window *)ctx;
+    if (!window || !desc || !out_handle || desc->width_dip <= 0 || desc->height_dip <= 0) {
+        return IM_HOST_INVALID;
+    }
+    if (!window->state || !window->state->native) {
+        return IM_HOST_FAILED;
+    }
+    host_popup_bridge *br = NULL;
+    if (desc->on_dismiss) {
+        br = (host_popup_bridge *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*br));
+        if (!br) return IM_HOST_FAILED;
+        br->user = desc->user;
+        br->on_dismiss = desc->on_dismiss;
+    }
+    im_popup_config cfg = {
+        .anchor = {
+            fixed_to_dip_round(desc->anchor_dip.left),
+            fixed_to_dip_round(desc->anchor_dip.top),
+            fixed_to_dip_round(desc->anchor_dip.right),
+            fixed_to_dip_round(desc->anchor_dip.bottom),
+        },
+        .width_dip = desc->width_dip,
+        .height_dip = desc->height_dip,
+        .placement = (im_popup_edge)desc->placement,
+        .anchor_is_client_dip = true,
+        .user = br,
+        .paint = NULL,
+        .event = NULL,
+        .on_dismiss = br ? win_host_popup_dismiss_thunk : NULL,
+    };
+    im_popup_handle h = im_popup_open(window, &cfg);
+    if (h == 0u) {
+        if (br) HeapFree(GetProcessHeap(), 0, br);
+        return IM_HOST_FAILED;
+    }
+    *out_handle = (im_host_popup_handle)h;
+    return IM_HOST_OK;
+}
+
+static im_host_result win_popup_move(void *ctx, im_host_popup_handle handle, im_rect anchor_dip,
+                                     int32_t width_dip, int32_t height_dip, im_popup_placement placement) {
+    im_window *window = (im_window *)ctx;
+    if (!window || handle == 0u || width_dip <= 0 || height_dip <= 0) return IM_HOST_INVALID;
+    if (!im_win_popup_owned_by((im_popup_handle)handle, window)) return IM_HOST_INVALID;
+    im_popup_bounds b = {
+        fixed_to_dip_round(anchor_dip.left),
+        fixed_to_dip_round(anchor_dip.top),
+        fixed_to_dip_round(anchor_dip.right),
+        fixed_to_dip_round(anchor_dip.bottom),
+    };
+    return im_popup_move((im_popup_handle)handle, b, width_dip, height_dip, (im_popup_edge)placement, true)
+        ? IM_HOST_OK : IM_HOST_FAILED;
+}
+
+static im_host_result win_popup_close(void *ctx, im_host_popup_handle handle) {
+    im_window *window = (im_window *)ctx;
+    if (!window || handle == 0u) return IM_HOST_INVALID;
+    if (!im_win_popup_owned_by((im_popup_handle)handle, window)) return IM_HOST_INVALID;
+    return im_popup_close((im_popup_handle)handle) ? IM_HOST_OK : IM_HOST_FAILED;
+}
+
 void im_win_host_init(im_host *host, im_window *window) {
     if (!host) return;
     memset(host, 0, sizeof(*host));
@@ -330,6 +411,9 @@ void im_win_host_init(im_host *host, im_window *window) {
     host->present_materials = win_present_materials;
     host->transparency_enabled = win_transparency_enabled;
     host->system_palette = win_system_palette;
+    host->popup_open = win_popup_open;
+    host->popup_move = win_popup_move;
+    host->popup_close = win_popup_close;
 }
 
 typedef LANGID (WINAPI *get_thread_ui_lang_fn)(void);

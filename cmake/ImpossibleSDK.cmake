@@ -132,6 +132,7 @@ if(NOT TARGET ImpossibleSDK)
         "${IMPOSSIBLE_SDK_DIR}/src/file.c"
         "${IMPOSSIBLE_SDK_DIR}/src/fonts.c"
         "${IMPOSSIBLE_SDK_DIR}/src/window.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/popup.c"
         "${IMPOSSIBLE_SDK_DIR}/src/host.c"
         "${IMPOSSIBLE_SDK_DIR}/src/thread.c")
     add_library(ImpossibleSDK STATIC

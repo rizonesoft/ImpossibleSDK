@@ -564,5 +564,72 @@ int im_main(void) {
         if (win.state != NULL) return 87;
     }
 
+    /* 5. v4 host pop-up callbacks: version/size gating, missing popup_close refusal, fake host, and bound/unbound Windows host. */
+    {
+        /* 5a. v3 host with full v4 backing storage must still refuse v4 pop-up callbacks. */
+        im_host v3_large;
+        im_win_host_init(&v3_large, NULL);
+        v3_large.version = 3u;
+        v3_large.size = (uint32_t)sizeof(im_host);
+        const char *missing = NULL;
+        if (im_host_require(&v3_large, "popup_open", &missing) != IM_HOST_UNSUPPORTED) return 90;
+        if (im_host_require(&v3_large, "popup_move", &missing) != IM_HOST_UNSUPPORTED) return 91;
+        if (im_host_require(&v3_large, "popup_close", &missing) != IM_HOST_UNSUPPORTED) return 92;
+        im_host_popup_handle h = 123u;
+        im_host_popup_desc desc = { .anchor_dip = {0, 0, 10 * IM_ONE, 10 * IM_ONE}, .width_dip = 60, .height_dip = 40, .placement = IM_POPUP_BELOW };
+        if (im_host_popup_open(&v3_large, &desc, &h) != IM_HOST_UNSUPPORTED || h != 0u) return 93;
+        if (im_host_popup_move(&v3_large, 1u, desc.anchor_dip, 60, 40, IM_POPUP_BELOW) != IM_HOST_UNSUPPORTED) return 94;
+        if (im_host_popup_close(&v3_large, 1u) != IM_HOST_UNSUPPORTED) return 95;
+
+        /* 5b. Truncated v4 host (missing popup_close) refuses popup_open and reports "popup_close". */
+        im_host v4_trunc;
+        im_win_host_init(&v4_trunc, NULL);
+        v4_trunc.version = 4u;
+        v4_trunc.size = (uint32_t)offsetof(im_host, popup_close);
+        if (im_host_require(&v4_trunc, "popup_open", &missing) != IM_HOST_UNSUPPORTED || !missing || missing[6] != 'c') return 96;
+        h = 456u;
+        if (im_host_popup_open(&v4_trunc, &desc, &h) != IM_HOST_UNSUPPORTED || h != 0u) return 97;
+
+        /* 5c. Full v4 host with NULL popup_close refuses popup_open. */
+        im_host v4_noclose;
+        im_win_host_init(&v4_noclose, NULL);
+        v4_noclose.popup_close = NULL;
+        if (im_host_require(&v4_noclose, "popup_open", &missing) != IM_HOST_UNSUPPORTED) return 98;
+        h = 789u;
+        if (im_host_popup_open(&v4_noclose, &desc, &h) != IM_HOST_UNSUPPORTED || h != 0u) return 99;
+
+        /* 5d. Unbound Windows host (ctx == NULL) refuses popup_open/move/close with IM_HOST_INVALID and zero handle. */
+        im_host wh_unbound;
+        im_win_host_init(&wh_unbound, NULL);
+        if (im_host_require(&wh_unbound, "popup_open", &missing) != IM_HOST_OK) return 100;
+        if (im_host_require(&wh_unbound, "popup_move", &missing) != IM_HOST_OK) return 101;
+        if (im_host_require(&wh_unbound, "popup_close", &missing) != IM_HOST_OK) return 102;
+        h = 999u;
+        if (im_host_popup_open(&wh_unbound, &desc, &h) != IM_HOST_INVALID || h != 0u) return 103;
+        if (im_host_popup_move(&wh_unbound, 1u, desc.anchor_dip, 60, 40, IM_POPUP_BELOW) != IM_HOST_INVALID) return 104;
+        if (im_host_popup_close(&wh_unbound, 1u) != IM_HOST_INVALID) return 105;
+
+        /* 5e. Bound Windows host opens, moves, and closes a real pop-up and enforces owner isolation. */
+        im_window w1 = { .title = L"HostPop1", .width = 160, .height = 120, .paint = cursor_test_paint };
+        im_window w2 = { .title = L"HostPop2", .width = 160, .height = 120, .paint = cursor_test_paint };
+        cursor_win_ctx dummy1 = { .run_index = 2, .status = 0 };
+        w1.user = &dummy1;
+        w2.user = &dummy1;
+        if (!im_window_open(&w1, false) || !im_window_open(&w2, false)) return 106;
+        im_host h1, h2;
+        im_win_host_init(&h1, &w1);
+        im_win_host_init(&h2, &w2);
+        im_host_popup_handle ph = 0u;
+        if (im_host_popup_open(&h1, &desc, &ph) != IM_HOST_OK || ph == 0u) return 107;
+        /* Owner 2's host must refuse to move or close owner 1's popup handle. */
+        if (im_host_popup_move(&h2, ph, desc.anchor_dip, 80, 50, IM_POPUP_RIGHT) != IM_HOST_INVALID) return 108;
+        if (im_host_popup_close(&h2, ph) != IM_HOST_INVALID) return 109;
+        if (im_host_popup_move(&h1, ph, desc.anchor_dip, 80, 50, IM_POPUP_RIGHT) != IM_HOST_OK) return 110;
+        if (im_host_popup_close(&h1, ph) != IM_HOST_OK) return 111;
+        if (im_host_popup_close(&h1, ph) != IM_HOST_INVALID) return 112;
+        im_window_close(&w2);
+        im_window_close(&w1);
+    }
+
     return 0;
 }

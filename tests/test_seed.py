@@ -932,6 +932,26 @@ class TiersReader(unittest.TestCase):
             with self.assertRaisesRegex(tiers_mod.TiersError, "duplicate JSON key"):
                 tiers_mod.load(dup)
 
+        # D07 T01 s1: each new Tier 1 static import is refused at Tier 0 and allowed at Tier 1 (and not duplicated in Tier 5).
+        tier0_funcs = tiers_mod.allowed_functions(0)
+        tier1_funcs = tiers_mod.allowed_functions(1)
+        new_tier1 = [
+            ("user32.dll", "ClientToScreen"),
+            ("user32.dll", "CreateIconIndirect"),
+            ("user32.dll", "DestroyIcon"),
+            ("user32.dll", "GetActiveWindow"),
+            ("user32.dll", "GetWindow"),
+            ("user32.dll", "MonitorFromPoint"),
+            ("user32.dll", "MonitorFromRect"),
+            ("user32.dll", "SendMessageW"),
+            ("gdi32.dll", "CreateBitmap"),
+            ("gdi32.dll", "DeleteObject"),
+        ]
+        for dll, sym in new_tier1:
+            self.assertNotIn(sym, tier0_funcs.get(dll, set()), f"{dll}!{sym} must be refused at Tier 0")
+            self.assertIn(sym, tier1_funcs.get(dll, set()), f"{dll}!{sym} must be allowed at Tier 1")
+            self.assertEqual(tiers_mod.effective_tier([(dll, sym)], []), 1, f"{dll}!{sym} effective tier must be 1")
+
         # DwmSetWindowAttribute is in Desktop resolved, NOT in Desktop (or any tier) static functions.
         desktop_resolved = tiers_mod.allowed_resolved(5)
         self.assertIn("DwmSetWindowAttribute", desktop_resolved.get("dwmapi.dll", set()))

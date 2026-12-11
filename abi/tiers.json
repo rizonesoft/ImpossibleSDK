@@ -79,11 +79,15 @@
       "functions": {
         "user32.dll": [
           "BeginPaint",
+          "ClientToScreen",
+          "CreateIconIndirect",
           "CreateWindowExW",
           "DefWindowProcW",
+          "DestroyIcon",
           "DestroyWindow",
           "DispatchMessageW",
           "EndPaint",
+          "GetActiveWindow",
           "GetClientRect",
           "GetCursorPos",
           "GetDpiForWindow",
@@ -91,11 +95,14 @@
           "GetMessageW",
           "GetMonitorInfoW",
           "GetSystemMetrics",
+          "GetWindow",
           "GetWindowLongPtrW",
           "GetWindowRect",
           "InvalidateRect",
           "KillTimer",
           "LoadCursorW",
+          "MonitorFromPoint",
+          "MonitorFromRect",
           "MonitorFromWindow",
           "PeekMessageW",
           "PostMessageW",
@@ -103,6 +110,7 @@
           "RegisterClassExW",
           "ReleaseCapture",
           "ScreenToClient",
+          "SendMessageW",
           "SetCapture",
           "SetCursor",
           "SetTimer",
@@ -113,6 +121,8 @@
           "TranslateMessage"
         ],
         "gdi32.dll": [
+          "CreateBitmap",
+          "DeleteObject",
           "SetDIBitsToDevice"
         ]
       }
@@ -226,7 +236,6 @@
           "CreateCompatibleDC",
           "CreateDIBSection",
           "DeleteDC",
-          "DeleteObject",
           "SelectObject"
         ],
         "dwmapi.dll": [

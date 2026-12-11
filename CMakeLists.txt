@@ -12,6 +12,7 @@ impossible_add_test_program(file-reader-wait CONSOLE TIER 0 SOURCES tests/fixtur
 impossible_add_program(reopen WINDOW TIER 1 SOURCES tests/fixtures/reopen.c)
 impossible_add_program(ui-tests CONSOLE TIER 0 SOURCES tests/fixtures/ui_tests.c)
 impossible_add_test_program(test-host CONSOLE TIER 1 SOURCES tests/fixtures/test_host.c)
+impossible_add_test_program(test-windows CONSOLE TIER 1 SOURCES tests/fixtures/test_windows.c)
 impossible_add_test_program(test-dirty CONSOLE TIER 1 SOURCES tests/fixtures/test_dirty.c)
 impossible_add_test_program(test-transform CONSOLE TIER 0 SOURCES tests/fixtures/test_transform.c)
 impossible_add_test_program(test-path CONSOLE TIER 0 SOURCES tests/fixtures/test_path.c)

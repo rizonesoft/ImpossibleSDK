@@ -71,6 +71,29 @@ typedef enum im_backdrop_kind {
     IM_BACKDROP_ACRYLIC
 } im_backdrop_kind;
 
+/* Named error codes reported when a window or pop-up operation fails. */
+typedef enum im_window_error {
+    IM_WINDOW_OK = 0,
+    IM_WINDOW_ERR_NULL_WINDOW,
+    IM_WINDOW_ERR_INVALID_SIZE,
+    IM_WINDOW_ERR_MISSING_PAINT,
+    IM_WINDOW_ERR_ALREADY_OPEN,
+    IM_WINDOW_ERR_CLASS_REGISTER,
+    IM_WINDOW_ERR_OUT_OF_MEMORY,
+    IM_WINDOW_ERR_CREATE_FAILED,
+    IM_WINDOW_ERR_DRAW_FAILED,
+    IM_WINDOW_ERR_NOT_OPEN,
+    IM_WINDOW_ERR_OWNER_NOT_OPEN,
+    IM_WINDOW_ERR_LOOP_ACTIVE
+} im_window_error;
+
+/* Top-level window display state (normal, minimized, or maximized). */
+typedef enum im_window_state_kind {
+    IM_WINDOW_NORMAL = 0,
+    IM_WINDOW_MINIMIZED,
+    IM_WINDOW_MAXIMIZED
+} im_window_state_kind;
+
 /* Opaque host-owned window state allocated while im_window_run is active and NULL when closed. */
 struct im_window_state;
 
@@ -100,7 +123,29 @@ typedef struct im_window {
     uint32_t frame_token;
     bool painted; /* a frame has reached the screen */
     bool failed;
+    int min_width, min_height; /* optional minimum client size at 96 DPI (0 = unconstrained) */
+    int title_bar_height; /* optional custom title-bar drag strip at 96 DPI (0 = standard OS title bar) */
+    im_window_error last_error; /* named error from the most recent operation on this window */
 } im_window;
+
+/* Return a stable ASCII name for an im_window_error code (never NULL). */
+const char *im_window_error_name(im_window_error error);
+
+/* Return the last error recorded on window, or IM_WINDOW_ERR_NULL_WINDOW when window is NULL. */
+im_window_error im_window_last_error(const im_window *window);
+
+/* Opens one top-level window on the current thread without blocking. Returns false and sets window->last_error on failure. */
+bool im_window_open(im_window *window, bool activate);
+
+/* Closes an open top-level window and dismisses its owned pop-ups; safe to call from paint, event, or tick callbacks. */
+bool im_window_close(im_window *window);
+
+/* Runs the shared message loop on the current thread until every open top-level window on this thread closes.
+   Returns false when called with no open windows, recursively, on a message-loop error, or on non-zero external quit. */
+bool im_window_run_loop(void);
+
+/* Returns the number of currently open top-level windows on the current thread. */
+int im_window_open_count(void);
 
 /* Opens the window and runs it until it closes. False when it could not be
    opened or drawn. With one_frame it closes itself after the first frame. */
@@ -123,6 +168,72 @@ bool im_window_cancel_frame(im_window *window);
    Valid before open (deferred until creation) and while open; returns false on invalid kind or host failure
    without corrupting the previously active backdrop state. */
 bool im_window_set_backdrop(im_window *window, im_backdrop_kind backdrop);
+
+/* Set per-window minimum client size at 96 DPI (0 clears that axis). Valid before open or while open. */
+bool im_window_set_min_size(im_window *window, int min_width_dip, int min_height_dip);
+
+/* Request normal, minimized, or maximized state on an open window. Returns false if not open or invalid. */
+bool im_window_set_state(im_window *window, im_window_state_kind state);
+
+/* Read the current native display state (normal, minimized, or maximized) of a window. */
+im_window_state_kind im_window_get_state(const im_window *window);
+
+/* Set per-window custom title-bar drag strip height in 96-DPI client DIPs (0 disables and restores default hit testing). */
+bool im_window_set_title_bar_height(im_window *window, int height_dip);
+
+/* Set or clear an open window's small and large icon from straight 0xAARRGGBB pixels (1..256 px per side).
+   Pass argb_pixels=NULL, width=0, height=0 to clear back to the default window icon. Preserves prior icon on failure. */
+bool im_window_set_icon_rgba(im_window *window, const uint32_t *argb_pixels, int width, int height);
+
+/* Opaque generational handle for an owned non-activating pop-up window (0 means invalid or dismissed). */
+typedef uint64_t im_popup_handle;
+
+/* Preferred edge of an owned pop-up relative to its anchor rectangle. */
+typedef enum im_popup_edge {
+    IM_POPUP_EDGE_BELOW = 0,
+    IM_POPUP_EDGE_ABOVE,
+    IM_POPUP_EDGE_RIGHT,
+    IM_POPUP_EDGE_LEFT,
+    IM_POPUP_EDGE_AT_POINT
+} im_popup_edge;
+
+/* Signed integer rectangle [left, right) x [top, bottom) for pop-up anchors and placed bounds. */
+typedef struct im_popup_bounds {
+    int left, top, right, bottom;
+} im_popup_bounds;
+
+/* Configuration for opening an owned non-activating pop-up window. */
+typedef struct im_popup_config {
+    im_popup_bounds anchor; /* screen device pixels, or owner client DIPs when anchor_is_client_dip is true */
+    int width_dip;          /* requested logical width in 96-DPI DIPs (> 0) */
+    int height_dip;         /* requested logical height in 96-DPI DIPs (> 0) */
+    im_popup_edge placement;
+    bool anchor_is_client_dip;
+    IM_CONTEXT void *user;
+    void (*paint)(im_popup_handle handle, IM_CONTEXT void *user, im_canvas *canvas); /* may be NULL */
+    bool (*event)(im_popup_handle handle, IM_CONTEXT void *user, const im_event *event); /* may be NULL */
+    void (*on_dismiss)(im_popup_handle handle, IM_CONTEXT void *user); /* called once when dismissed; may be NULL */
+} im_popup_config;
+
+/* Open an owned non-activating pop-up above owner, placed whole inside the destination monitor work area.
+   Returns 0 on failure (and sets owner->last_error when owner is non-NULL). */
+im_popup_handle im_popup_open(im_window *owner, const im_popup_config *config);
+
+/* Reposition or resize an open pop-up without activating it. Returns false if handle is stale, closed, or invalid. */
+bool im_popup_move(im_popup_handle handle, im_popup_bounds anchor, int width_dip, int height_dip,
+                   im_popup_edge placement, bool anchor_is_client_dip);
+
+/* Close an open pop-up and fire its on_dismiss callback once. Returns false if handle is stale or already closed. */
+bool im_popup_close(im_popup_handle handle);
+
+/* Return true if handle refers to a currently open pop-up (false for 0, closed, or stale handles). */
+bool im_popup_is_open(im_popup_handle handle);
+
+/* Read the current screen device-pixel bounds of an open pop-up. Returns false if handle is not open or out_bounds is NULL. */
+bool im_popup_get_bounds(im_popup_handle handle, im_popup_bounds *out_bounds);
+
+/* Return the number of currently open pop-ups owned by owner (0 if owner is NULL or closed). */
+int im_popup_open_count(const im_window *owner);
 
 #ifdef __cplusplus
 }

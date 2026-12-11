@@ -5,14 +5,15 @@
 #include <stdint.h>
 #include "draw.h"
 #include "material.h"
+#include "popup.h"
 #include "tree.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Current host callback table ABI version (v1: memory + time; v2: full 10-domain table; v3: backdrop materials). */
-#define IM_HOST_VERSION 3u
+/* Current host callback table ABI version (v1: memory + time; v2: 10-domain table; v3: backdrop materials; v4: pop-ups). */
+#define IM_HOST_VERSION 4u
 
 /* Default WinUI/Windows caret blink period in milliseconds when host does not supply caret_blink_ms. */
 #define IM_HOST_DEFAULT_CARET_BLINK_MS 530u
@@ -53,6 +54,19 @@ typedef enum im_file_pick_kind {
     IM_FILE_PICK_FOLDER
 } im_file_pick_kind;
 
+/* Opaque generational handle for an owned host pop-up window (0 means invalid or closed). */
+typedef uint64_t im_host_popup_handle;
+
+/* Description of an owned non-activating pop-up requested by portable UI controls. */
+typedef struct im_host_popup_desc {
+    im_rect anchor_dip; /* anchor rectangle in owner client DIPs (16.16 fixed point) */
+    int32_t width_dip;  /* requested logical width in 96-DPI DIPs (> 0) */
+    int32_t height_dip; /* requested logical height in 96-DPI DIPs (> 0) */
+    im_popup_placement placement;
+    IM_CONTEXT void *user;
+    void (*on_dismiss)(IM_CONTEXT void *user, im_host_popup_handle handle); /* may be NULL */
+} im_host_popup_desc;
+
 /* Versioned and sized host callback table filled by Windows (src/host.c) or Impossible OS.
    Caller owns output buffers passed to clipboard_get_utf8 and file_pick; host borrows input
    UTF-8 strings (clipboard_set_utf8, open_url, announce) only for the duration of the call. */
@@ -83,6 +97,12 @@ typedef struct im_host {
     im_host_result (*present_materials)(IM_CONTEXT void *ctx, const im_material_region *regions, uint32_t count);
     im_host_result (*transparency_enabled)(IM_CONTEXT void *ctx, bool *out_enabled);
     im_host_result (*system_palette)(IM_CONTEXT void *ctx, im_palette *out_palette);
+
+    /* v4 additions: owned non-activating pop-up lifecycle (anchor in owner client DIPs). */
+    im_host_result (*popup_open)(IM_CONTEXT void *ctx, const im_host_popup_desc *desc, im_host_popup_handle *out_handle);
+    im_host_result (*popup_move)(IM_CONTEXT void *ctx, im_host_popup_handle handle, im_rect anchor_dip,
+                                 int32_t width_dip, int32_t height_dip, im_popup_placement placement);
+    im_host_result (*popup_close)(IM_CONTEXT void *ctx, im_host_popup_handle handle);
 } im_host;
 
 /* Minimum readable table prefix (header: version, size, ctx). */
@@ -90,6 +110,15 @@ typedef struct im_host {
 
 /* Byte size of the v1 host prefix (header + alloc, realloc, free, now_ms). */
 #define IM_HOST_V1_SIZE ((uint32_t)(offsetof(im_host, now_ms) + sizeof(((im_host *)0)->now_ms)))
+
+/* Byte size of the v2 host prefix (through announce). */
+#define IM_HOST_V2_SIZE ((uint32_t)(offsetof(im_host, announce) + sizeof(((im_host *)0)->announce)))
+
+/* Byte size of the v3 host prefix (through system_palette). */
+#define IM_HOST_V3_SIZE ((uint32_t)(offsetof(im_host, system_palette) + sizeof(((im_host *)0)->system_palette)))
+
+/* Byte size of the v4 host prefix (through popup_close). */
+#define IM_HOST_V4_SIZE ((uint32_t)(offsetof(im_host, popup_close) + sizeof(((im_host *)0)->popup_close)))
 
 /* Validate that host has a supported version (1..IM_HOST_VERSION) and readable header size. */
 im_host_result im_host_accept(const im_host *host, const char **out_reason);
@@ -149,6 +178,16 @@ im_host_result im_host_transparency_enabled(const im_host *host, bool *out_enabl
 /* Read the active system theme palette (Light, Dark, or Contrast with system window colour);
    defaults *out_palette to Dark and returns IM_HOST_UNSUPPORTED if absent. */
 im_host_result im_host_system_palette(const im_host *host, im_palette *out_palette);
+
+/* Open an owned non-activating pop-up via host; sets *out_handle=0 on failure and refuses if popup_close is absent. */
+im_host_result im_host_popup_open(const im_host *host, const im_host_popup_desc *desc, im_host_popup_handle *out_handle);
+
+/* Reposition or resize an open owned pop-up via host; returns IM_HOST_UNSUPPORTED if absent. */
+im_host_result im_host_popup_move(const im_host *host, im_host_popup_handle handle, im_rect anchor_dip,
+                                  int32_t width_dip, int32_t height_dip, im_popup_placement placement);
+
+/* Close an open owned pop-up via host; returns IM_HOST_UNSUPPORTED if absent. */
+im_host_result im_host_popup_close(const im_host *host, im_host_popup_handle handle);
 
 #ifdef __cplusplus
 }

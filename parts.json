@@ -6,6 +6,7 @@
     "src/file.c",
     "src/fonts.c",
     "src/window.c",
+    "src/popup.c",
     "src/host.c",
     "src/thread.c",
     "src/gpu/gpu_win.c"
@@ -43,6 +44,7 @@
         "ui/caret.c",
         "ui/path.c",
         "ui/picture.c",
+        "ui/popup.c",
         "ui/resources.c",
         "ui/shadow.c",
         "ui/states.c",
