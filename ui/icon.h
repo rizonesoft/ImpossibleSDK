@@ -29,6 +29,10 @@ bool im_icon_should_mirror(im_icon_id id);
 /* Return the logical intrinsic square size in 16.16 DIPs (10 DIPs for caption maximize/restore, 16 DIPs otherwise). */
 im_fixed im_icon_intrinsic_size(im_icon_id id);
 
+/* Return the optical grid size (16 or 20) selected for bounds under transform (or pure scale when transform == NULL),
+   using exact Euclidean transformed axis lengths so pure rotation never bumps 16 to 20. */
+int im_icon_select_grid(im_rect bounds, const im_transform *transform, im_fixed scale);
+
 /* Draw an icon into bounds on surface using fg_argb (and accent_argb for IM_ICON_ACCENT).
    Selects the 16 px grid when round(min(dev_w, dev_h)) <= 18 px (measured by Euclidean transformed axis length)
    and the 20 px grid otherwise, preserving the full authored viewBox centered uniformly inside bounds.
@@ -47,6 +51,13 @@ bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_
                      im_rect bounds, uint32_t fg_argb, uint32_t accent_argb,
                      im_path_shader_fn fg_shader, IM_CONTEXT void *fg_shader_ctx,
                      im_fixed opacity, im_fixed stroke_scale, bool rtl, bool debug_missing);
+
+/* Stroke the outlines of an icon's non-cutout commands at stroke_thickness (without filling solid interiors),
+   honouring opacity, shader, transform, layers, and RTL mirroring. Used when an icon-backed Path has both Fill and Stroke. */
+bool im_icon_draw_outline(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
+                          im_rect bounds, uint32_t stroke_argb,
+                          im_path_shader_fn stroke_shader, IM_CONTEXT void *stroke_shader_ctx,
+                          im_fixed opacity, im_fixed stroke_thickness, bool rtl);
 
 #ifdef __cplusplus
 }

@@ -901,29 +901,33 @@ int im_main(void) {
             uint32_t top_brush = im_brush_over(&ic_pal, IM_BRUSH_ControlElevationBorderBrush, FX(1), FX(16), IM_ONE);
             uint32_t bot_brush = im_brush_over(&ic_pal, IM_BRUSH_ControlElevationBorderBrush, FX(13), FX(16), IM_ONE);
             CHECK(top_brush != bot_brush, "ControlElevationBorderBrush has distinct top and bottom stops");
-            uint32_t pix_flat[32 * 32];
-            for (int i = 0; i < 32 * 32; i++) pix_flat[i] = 0x00101010u;
-            im_surface sf = { .pixels = pix_flat, .width = 32, .height = 32, .stride = 32, .palette = ic_pal, .scale = IM_ONE };
-            /* Paint same icon with flat top_brush color to prove gradient output differs from any single solid stop. */
+            uint32_t pix_flat_top[32 * 32], pix_flat_bot[32 * 32];
+            for (int i = 0; i < 32 * 32; i++) { pix_flat_top[i] = 0x00101010u; pix_flat_bot[i] = 0x00101010u; }
+            im_surface sf_top = { .pixels = pix_flat_top, .width = 32, .height = 32, .stride = 32, .palette = ic_pal, .scale = IM_ONE };
+            im_surface sf_bot = { .pixels = pix_flat_bot, .width = 32, .height = 32, .stride = 32, .palette = ic_pal, .scale = IM_ONE };
+            /* Paint same icon with flat top_brush and flat bot_brush so neither solid stop can pass. */
             im_node flat_ip = *ip;
             flat_ip.name = NULL;
             flat_ip.path_fill_brush = IM_BRUSH_COUNT;
             flat_ip.path_fill_argb = top_brush;
-            CHECK(im_states_draw_path_node(&sm, &flat_ip, &sf, alloc, NULL, 0), "draw flat icon comparison");
-            int diff_bot = 0, lit_top = 0, lit_bot = 0;
+            CHECK(im_states_draw_path_node(&sm, &flat_ip, &sf_top, alloc, NULL, 0), "draw flat top icon comparison");
+            flat_ip.path_fill_argb = bot_brush;
+            CHECK(im_states_draw_path_node(&sm, &flat_ip, &sf_bot, alloc, NULL, 0), "draw flat bot icon comparison");
+            int diff_top = 0, diff_bot = 0, lit_top = 0, lit_bot = 0;
             for (int y = 0; y < 3; y++) {
                 for (int x = 0; x < 16; x++) {
                     if (pix_before[y * 32 + x] != 0x00101010u) lit_top++;
+                    if (pix_before[y * 32 + x] != pix_flat_bot[y * 32 + x]) diff_top++;
                 }
             }
             for (int y = 4; y < 16; y++) {
                 for (int x = 0; x < 16; x++) {
                     if (pix_before[y * 32 + x] != 0x00101010u) lit_bot++;
-                    if (pix_before[y * 32 + x] != pix_flat[y * 32 + x]) diff_bot++;
+                    if (pix_before[y * 32 + x] != pix_flat_top[y * 32 + x]) diff_bot++;
                 }
             }
-            CHECK(lit_top > 0 && lit_bot > 0 && diff_bot > 0,
-                  "icon-valued Path.Data with gradient Fill diverges from flat top-stop brush on lower half");
+            CHECK(lit_top > 0 && lit_bot > 0 && diff_top > 0 && diff_bot > 0,
+                  "icon-valued Path.Data with gradient Fill diverges from both flat top-stop and flat bottom-stop brushes");
 
             /* Enter dynamic override -> IM_ICON_WINDOW_MAXIMIZE -> 10x10 DIPs */
             im_states_go_to(&sm, "Maximized", 10);

@@ -2302,6 +2302,11 @@ def validate_corpus_paths(root):
         def validate_path_data(val, ln, label, icon_slot=None):
             if val.startswith("{"):
                 validate_markup_ext(val, "Data", ln, label, allow_resources=False)
+            elif not val.strip():
+                if icon_slot is not None:
+                    raise TemplateError(
+                        f"{rel}:{ln}: empty pinned Microsoft icon path in slot {icon_slot!r}"
+                    )
             else:
                 parse_path_markup(val, rel, ln)
                 if icon_slot is not None:

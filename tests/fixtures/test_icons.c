@@ -252,39 +252,49 @@ static void test_dpi_grid_and_rectangular_slot(im_allocator alloc) {
 }
 
 static void test_rtl_mirroring(im_allocator alloc) {
-    CHECK(im_icon_should_mirror(IM_ICON_BACK), "IM_ICON_BACK mirrors in RTL");
-    CHECK(!im_icon_should_mirror(IM_ICON_HOME), "IM_ICON_HOME does not mirror in RTL");
-    CHECK(!im_icon_should_mirror(IM_ICON_CHECKMARK), "IM_ICON_CHECKMARK does not mirror in RTL");
-
+    /* Directional glyphs must mirror horizontally in RTL. */
+    static const im_icon_id dir_icons[] = {
+        IM_ICON_BACK, IM_ICON_CHEVRON_LEFT, IM_ICON_CHEVRON_RIGHT, IM_ICON_UNDO, IM_ICON_REDO
+    };
+    /* Symmetric / non-directional glyphs must stay byte-identical in RTL. */
+    static const im_icon_id sym_icons[] = {
+        IM_ICON_HOME, IM_ICON_CHECKMARK, IM_ICON_CLOCK, IM_ICON_ADD, IM_ICON_SEARCH, IM_ICON_CANCEL
+    };
     const uint32_t bg = 0x00101010u;
     const uint32_t fg = 0xFFFFFFFFu;
     uint32_t ltr[20 * 20], rtl[20 * 20];
-    fill_buf(ltr, 20 * 20, bg);
-    fill_buf(rtl, 20 * 20, bg);
     im_surface sl = { ltr, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
     im_surface sr = { rtl, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
-    CHECK(im_icon_draw(&sl, alloc, IM_ICON_BACK, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, false), "back LTR");
-    CHECK(im_icon_draw(&sr, alloc, IM_ICON_BACK, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, true), "back RTL");
-    CHECK(!bufs_equal(ltr, rtl, 20 * 20), "IM_ICON_BACK differs between LTR and RTL");
 
-    /* Verify exact horizontal flip. */
-    bool mirrored_ok = true;
-    for (int y = 0; y < 20 && mirrored_ok; y++) {
-        for (int x = 0; x < 20; x++) {
-            if (ltr[y * 20 + x] != rtl[y * 20 + (19 - x)]) {
-                mirrored_ok = false;
-                break;
+    for (size_t i = 0; i < sizeof(dir_icons) / sizeof(dir_icons[0]); i++) {
+        im_icon_id id = dir_icons[i];
+        CHECK(im_icon_should_mirror(id), "directional icon should mirror in RTL");
+        fill_buf(ltr, 20 * 20, bg);
+        fill_buf(rtl, 20 * 20, bg);
+        CHECK(im_icon_draw(&sl, alloc, id, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, false), "dir LTR");
+        CHECK(im_icon_draw(&sr, alloc, id, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, true), "dir RTL");
+        CHECK(!bufs_equal(ltr, rtl, 20 * 20), "directional icon differs between LTR and RTL");
+        bool mirrored_ok = true;
+        for (int y = 0; y < 20 && mirrored_ok; y++) {
+            for (int x = 0; x < 20; x++) {
+                if (ltr[y * 20 + x] != rtl[y * 20 + (19 - x)]) {
+                    mirrored_ok = false;
+                    break;
+                }
             }
         }
+        CHECK(mirrored_ok, "directional icon RTL is exact horizontal mirror of LTR");
     }
-    CHECK(mirrored_ok, "IM_ICON_BACK RTL is exact horizontal mirror of LTR");
 
-    /* Non-mirroring glyph must be byte-identical in RTL. */
-    fill_buf(ltr, 20 * 20, bg);
-    fill_buf(rtl, 20 * 20, bg);
-    CHECK(im_icon_draw(&sl, alloc, IM_ICON_CHECKMARK, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, false), "check LTR");
-    CHECK(im_icon_draw(&sr, alloc, IM_ICON_CHECKMARK, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, true), "check RTL");
-    CHECK(bufs_equal(ltr, rtl, 20 * 20), "IM_ICON_CHECKMARK identical in LTR and RTL");
+    for (size_t i = 0; i < sizeof(sym_icons) / sizeof(sym_icons[0]); i++) {
+        im_icon_id id = sym_icons[i];
+        CHECK(!im_icon_should_mirror(id), "symmetric/non-mirroring icon does not mirror in RTL");
+        fill_buf(ltr, 20 * 20, bg);
+        fill_buf(rtl, 20 * 20, bg);
+        CHECK(im_icon_draw(&sl, alloc, id, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, false), "sym LTR");
+        CHECK(im_icon_draw(&sr, alloc, id, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, true), "sym RTL");
+        CHECK(bufs_equal(ltr, rtl, 20 * 20), "symmetric/non-mirroring icon identical in LTR and RTL");
+    }
 }
 
 static void test_missing_and_empty(im_allocator alloc) {
@@ -339,24 +349,31 @@ static void test_opacity_rotation_bounds_and_stroke(im_allocator alloc) {
     CHECK(cross_r >= arm_r - 2u && cross_r <= arm_r + 2u, "Add crossing intersection matches arm (no double opacity)");
 
     /* 2. Pure 45-degree rotation of 16-DIP icon at 100% scale keeps 16px grid (not bumped to 20px by Manhattan norm). */
-    uint32_t rot_buf[32 * 32], rot_ref[32 * 32];
-    fill_buf(rot_buf, 32 * 32, 0x00101010u);
-    fill_buf(rot_ref, 32 * 32, 0x00101010u);
     im_transform rot45 = im_transform_rotate_at(FX(45), FX(16), FX(16));
+    CHECK(im_icon_select_grid((im_rect){FX(8), FX(8), FX(24), FX(24)}, &rot45, IM_ONE) == 16,
+          "16-DIP rotated 45 deg at 100% selects 16px optical grid");
+    CHECK(im_icon_select_grid((im_rect){0, 0, FX(16), FX(16)}, NULL, (im_fixed)(IM_ONE * 5 / 4)) == 20,
+          "16-DIP at 125% selects 20px optical grid");
+    uint32_t rot_buf[32 * 32];
+    fill_buf(rot_buf, 32 * 32, 0x00101010u);
     im_surface srot = { rot_buf, 32, 32, 32, {IM_DARK, {0}}, IM_ONE, NULL, &rot45, NULL };
     CHECK(im_icon_draw(&srot, alloc, IM_ICON_SETTINGS, IM_ICON_REGULAR, (im_rect){FX(8), FX(8), FX(24), FX(24)},
                        0xFFFFFFFFu, 0xFF0078D4u, false), "draw 16-DIP rotated 45 deg");
     CHECK(count_changed(rot_buf, 32 * 32, 0x00101010u) > 20, "rotated 16-DIP icon paints visible pixels");
 
-    /* 3. Wide valid im_fixed endpoints [-20000, +20000] must not overflow before viewport clipping. */
+    /* 3. Wide valid im_fixed endpoints spanning 40,000 DIPs positioned so the center bar of Add crosses (0..20, 0..20)
+          must not overflow int32_t and must actually paint visible pixels (not return early as empty). */
     uint32_t wide_buf[20 * 20];
     fill_buf(wide_buf, 20 * 20, 0x00101010u);
     im_surface swide = { wide_buf, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL };
     CHECK(im_icon_draw(&swide, alloc, IM_ICON_ADD, IM_ICON_REGULAR,
-                       (im_rect){FX(-20000), FX(-20000), FX(20000), FX(20000)},
-                       0xFFFFFFFFu, 0xFF0078D4u, false), "wide [-20000,+20000] bounds draw without overflow");
+                       (im_rect){FX(-18740), FX(-18740), FX(21260), FX(21260)},
+                       0xFFFFFFFFu, 0xFF0078D4u, false), "wide 40000-DIP bounds draw without overflow");
+    CHECK(count_changed(wide_buf, 20 * 20, 0x00101010u) > 100,
+          "wide 40000-DIP bounds paints visible center pixels into viewport");
 
-    /* 4. StrokeThickness scaling on stroke-only icon Path.Data visibly widens stroke. */
+    /* 4. StrokeThickness scaling on stroke-only icon Path.Data visibly widens stroke, AND contrasting Fill + Stroke
+          on a fill-only glyph (PlaySolid) preserves BOTH filled interior and stroked outline. */
     uint32_t st1[20 * 20], st2[20 * 20];
     fill_buf(st1, 20 * 20, 0x00101010u);
     fill_buf(st2, 20 * 20, 0x00101010u);
@@ -368,6 +385,43 @@ static void test_opacity_rotation_bounds_and_stroke(im_allocator alloc) {
                           0xFFFFFFFFu, 0xFF0078D4u, NULL, NULL, IM_ONE, FX(2), false, false), "stroke scale 2");
     CHECK(count_changed(st2, 20 * 20, 0x00101010u) > count_changed(st1, 20 * 20, 0x00101010u),
           "doubling stroke_scale widens rendered icon stroke");
+
+    {
+        im_palette pal = { .theme = IM_DARK };
+        im_accent_fill_palette(&pal, 0xFF0078D4u);
+        im_tree tree;
+        CHECK(im_tree_init(&tree, alloc), "playsolid tree init");
+        im_node *p = im_tree_create_node(&tree, IM_ELEM_PATH, "play");
+        p->path_icon_id = IM_ICON_PLAY_SOLID;
+        p->path_has_fill = true;
+        p->path_fill_brush = IM_BRUSH_COUNT;
+        p->path_fill_argb = 0xFFFF0000u;
+        p->path_has_stroke = true;
+        p->path_eff_has_stroke = true;
+        p->path_stroke_brush = IM_BRUSH_COUNT;
+        p->path_stroke_argb = 0xFF0000FFu;
+        p->path_stroke_thickness = FX(2);
+        p->path_eff_stroke_thickness = FX(2);
+        p->width = FX(20);
+        p->height = FX(20);
+        im_layout_measure(&tree, p, (im_size){FX(20), FX(20)}, IM_ONE);
+        im_layout_arrange(&tree, p, (im_rect){0, 0, FX(20), FX(20)}, IM_ONE);
+        im_state_machine sm;
+        im_states_init(&sm, IM_TEMPLATE_BUTTON, &pal);
+        uint32_t ps_buf[20 * 20];
+        fill_buf(ps_buf, 20 * 20, 0x00101010u);
+        im_surface sps = { ps_buf, 20, 20, 20, pal, IM_ONE, NULL, NULL, NULL };
+        CHECK(im_states_draw_path_node(&sm, p, &sps, alloc, NULL, 0), "draw PlaySolid with Fill+Stroke");
+        int red_px = 0, blue_px = 0;
+        for (int i = 0; i < 20 * 20; i++) {
+            uint32_t r = (ps_buf[i] >> 16) & 0xFFu;
+            uint32_t b = ps_buf[i] & 0xFFu;
+            if (r > 200u && b < 40u) red_px++;
+            if (b > 200u && r < 40u) blue_px++;
+        }
+        CHECK(red_px > 10 && blue_px > 10, "PlaySolid with Fill=Red and Stroke=Blue shows both red fill and blue outline");
+        im_tree_destroy(&tree);
+    }
 }
 
 static void test_oom_atomic(HANDLE heap) {
@@ -701,9 +755,28 @@ static int dump_all_authored(im_allocator alloc, const wchar_t *out_path) {
     return 0;
 }
 
-static bool find_dump_all_path(const wchar_t *cmd, wchar_t *out, int cap) {
-    /* Locate "--dump-all " in GetCommandLineW() without calling shell32.dll (Tier 0). */
-    const wchar_t *needle = L"--dump-all";
+/* Dump every PUA codepoint [0xE000..0xF8FF] that maps to a non-zero im_icon_id via im_icon_from_codepoint.
+   Record layout: uint32_t codepoint, uint32_t icon_id. */
+static int dump_codepoints(const wchar_t *out_path) {
+    HANDLE f = CreateFileW(out_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f == INVALID_HANDLE_VALUE) {
+        write_str(STD_ERROR_HANDLE, "FAIL: cannot open codepoint dump file\n");
+        return 1;
+    }
+    for (uint32_t cp = 0xE000u; cp <= 0xF8FFu; cp++) {
+        im_icon_id id = im_icon_from_codepoint(cp);
+        if (id != IM_ICON_NONE) {
+            uint32_t rec[2] = { cp, (uint32_t)id };
+            DWORD wr = 0;
+            WriteFile(f, rec, 8, &wr, NULL);
+        }
+    }
+    CloseHandle(f);
+    return 0;
+}
+
+static bool find_flag_path(const wchar_t *cmd, const wchar_t *needle, wchar_t *out, int cap) {
+    /* Locate "<needle> <path>" in GetCommandLineW() without calling shell32.dll (Tier 0). */
     for (const wchar_t *p = cmd; *p; p++) {
         const wchar_t *a = p, *b = needle;
         while (*b && *a == *b) { a++; b++; }
@@ -729,8 +802,11 @@ int im_main(void) {
     im_allocator alloc = { h_alloc, h_realloc, h_free, &hc };
 
     wchar_t dump_path[1024];
-    if (find_dump_all_path(GetCommandLineW(), dump_path, 1024)) {
+    if (find_flag_path(GetCommandLineW(), L"--dump-all", dump_path, 1024)) {
         return dump_all_authored(alloc, dump_path);
+    }
+    if (find_flag_path(GetCommandLineW(), L"--dump-codepoints", dump_path, 1024)) {
+        return dump_codepoints(dump_path);
     }
 
     test_codepoints_and_enums();

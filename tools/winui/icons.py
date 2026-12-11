@@ -489,21 +489,29 @@ def generate() -> tuple[str, str]:
 
 
 def main() -> int:
-    check_mode = "--check" in sys.argv[1:]
+    args = sys.argv[1:]
+    check_mode = "--check" in args
+    out_h = OUT_H
+    out_c = OUT_C
+    for i, a in enumerate(args):
+        if a == "--h" and i + 1 < len(args):
+            out_h = Path(args[i + 1])
+        elif a == "--c" and i + 1 < len(args):
+            out_c = Path(args[i + 1])
     h_text, c_text = generate()
     if check_mode:
-        if not OUT_H.exists() or OUT_H.read_text(encoding="utf-8") != h_text:
+        if not out_h.exists() or out_h.read_text(encoding="utf-8") != h_text:
             print("icon_data.h has drifted; run python3 tools/winui/icons.py", file=sys.stderr)
             return 1
-        if not OUT_C.exists() or OUT_C.read_text(encoding="utf-8") != c_text:
+        if not out_c.exists() or out_c.read_text(encoding="utf-8") != c_text:
             print("icon_data.c has drifted; run python3 tools/winui/icons.py", file=sys.stderr)
             return 1
         print("icons: ui/icon_data.{h,c} up to date")
         return 0
 
-    OUT_H.write_text(h_text, encoding="utf-8")
-    OUT_C.write_text(c_text, encoding="utf-8")
-    print(f"wrote {OUT_H.relative_to(ROOT)} and {OUT_C.relative_to(ROOT)}")
+    out_h.write_text(h_text, encoding="utf-8")
+    out_c.write_text(c_text, encoding="utf-8")
+    print(f"wrote {out_h.relative_to(ROOT) if out_h.is_relative_to(ROOT) else out_h} and {out_c.relative_to(ROOT) if out_c.is_relative_to(ROOT) else out_c}")
     return 0
 
 

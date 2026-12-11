@@ -1600,9 +1600,9 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
                                     raw_fill, accent_argb, fill_ic_sh, fill_ic_sh ? &fill_ic_ctx : NULL,
                                     pass_op, IM_ONE, rtl, debug_missing);
             if (ok_ic) {
-                ok_ic = im_icon_draw_ex(surface, alloc, icon_id, IM_ICON_REGULAR, ic_rect,
-                                        raw_stroke, accent_argb, stroke_ic_sh, stroke_ic_sh ? &stroke_ic_ctx : NULL,
-                                        pass_op, eff_st, rtl, debug_missing);
+                ok_ic = im_icon_draw_outline(surface, alloc, icon_id, IM_ICON_REGULAR, ic_rect,
+                                             raw_stroke, stroke_ic_sh, stroke_ic_sh ? &stroke_ic_ctx : NULL,
+                                             pass_op, eff_st, rtl);
             }
             if (ic_pushed) im_layer_pop(surface->layers);
             if (ic_created) im_layer_destroy(&ic_layers);

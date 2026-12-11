@@ -269,10 +269,25 @@ static int64_t hypot_q30(int64_t a, int64_t b) {
     return (int64_t)(isqrt128(sq) << shift);
 }
 
-bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
-                     im_rect bounds, uint32_t fg_argb, uint32_t accent_argb,
-                     im_path_shader_fn fg_shader, IM_CONTEXT void *fg_shader_ctx,
-                     im_fixed opacity, im_fixed stroke_scale, bool rtl, bool debug_missing) {
+int im_icon_select_grid(im_rect bounds, const im_transform *transform, im_fixed scale) {
+    int64_t bw = (int64_t)bounds.right - (int64_t)bounds.left;
+    int64_t bh = (int64_t)bounds.bottom - (int64_t)bounds.top;
+    if (bw <= 0 || bh <= 0) return 16;
+    im_fixed sc = (scale > 0) ? scale : IM_ONE;
+    im_transform dev_tr = transform ? *transform : im_transform_scale(sc, sc);
+    int64_t sx_q30 = hypot_q30(dev_tr.m11, dev_tr.m12);
+    int64_t sy_q30 = hypot_q30(dev_tr.m21, dev_tr.m22);
+    int64_t dev_w = (int64_t)((((__int128)bw * sx_q30) + ((__int128)1 << (IM_TR_SHIFT + 15))) >> (IM_TR_SHIFT + 16));
+    int64_t dev_h = (int64_t)((((__int128)bh * sy_q30) + ((__int128)1 << (IM_TR_SHIFT + 15))) >> (IM_TR_SHIFT + 16));
+    int64_t dev_min = (dev_w < dev_h) ? dev_w : dev_h;
+    return (dev_min > 18) ? 20 : 16;
+}
+
+static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
+                               im_rect bounds, uint32_t fg_argb, uint32_t accent_argb,
+                               im_path_shader_fn fg_shader, IM_CONTEXT void *fg_shader_ctx,
+                               im_fixed opacity, im_fixed stroke_scale, bool outline_only,
+                               bool rtl, bool debug_missing) {
     if (!surface || !surface->pixels || surface->width <= 0 || surface->height <= 0) return true;
     if (opacity <= 0) return true;
     if (opacity > IM_ONE) opacity = IM_ONE;
@@ -281,7 +296,7 @@ bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_
     if (bw <= 0 || bh <= 0) return true;
 
     if (id <= IM_ICON_NONE || id >= IM_ICON_COUNT) {
-        if (!debug_missing) return true;
+        if (!debug_missing || outline_only) return true;
         uint32_t col = fg_argb ? fg_argb : 0xFFFF00FFu;
         if (opacity < IM_ONE) {
             uint32_t a = (uint32_t)(((uint64_t)((col >> 24) & 0xFFu) * (uint32_t)opacity + (IM_ONE / 2)) >> 16);
@@ -296,15 +311,8 @@ bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_
 
     im_fixed sc = (surface->scale > 0) ? surface->scale : IM_ONE;
     im_transform dev_tr = surface->transform ? *surface->transform : im_transform_scale(sc, sc);
-
-    /* Compute Euclidean device-pixel axis lengths so pure rotation never changes optical grid selection. */
-    int64_t sx_q30 = hypot_q30(dev_tr.m11, dev_tr.m12);
-    int64_t sy_q30 = hypot_q30(dev_tr.m21, dev_tr.m22);
-    int64_t dev_w = (int64_t)((((__int128)bw * sx_q30) + ((__int128)1 << (IM_TR_SHIFT + 15))) >> (IM_TR_SHIFT + 16));
-    int64_t dev_h = (int64_t)((((__int128)bh * sy_q30) + ((__int128)1 << (IM_TR_SHIFT + 15))) >> (IM_TR_SHIFT + 16));
-    int64_t dev_min = (dev_w < dev_h) ? dev_w : dev_h;
-    int grid_idx = (dev_min > 18) ? 1 : 0;
-    int grid = grid_idx ? 20 : 16;
+    int grid = im_icon_select_grid(bounds, surface->transform, sc);
+    int grid_idx = (grid == 20) ? 1 : 0;
 
     const im_icon_desc *desc = &im_icon_descs[id];
     im_icon_variant var = desc->variants[(int)style * 2 + grid_idx];
@@ -396,11 +404,12 @@ bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_
         bool is_cut = (cmd->op == IM_ICON_OP_CUT_FILL ||
                        cmd->op == IM_ICON_OP_CUT_STROKE ||
                        cmd->op == IM_ICON_OP_CUT_FILL_STROKE);
-        bool do_fill = (cmd->op == IM_ICON_OP_FILL ||
+        if (outline_only && is_cut) continue;
+        bool do_fill = !outline_only && (cmd->op == IM_ICON_OP_FILL ||
                         cmd->op == IM_ICON_OP_FILL_STROKE ||
                         cmd->op == IM_ICON_OP_CUT_FILL ||
                         cmd->op == IM_ICON_OP_CUT_FILL_STROKE);
-        bool do_stroke = (cmd->op == IM_ICON_OP_STROKE ||
+        bool do_stroke = outline_only || (cmd->op == IM_ICON_OP_STROKE ||
                           cmd->op == IM_ICON_OP_FILL_STROKE ||
                           cmd->op == IM_ICON_OP_CUT_STROKE ||
                           cmd->op == IM_ICON_OP_CUT_FILL_STROKE);
@@ -412,8 +421,8 @@ bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_
             }
         }
         if (do_stroke) {
-            im_fixed sw = map_scale64(cmd->stroke_width, side, grid);
-            if (stroke_scale > 0 && stroke_scale != IM_ONE) {
+            im_fixed sw = outline_only ? stroke_scale : map_scale64(cmd->stroke_width, side, grid);
+            if (!outline_only && stroke_scale > 0 && stroke_scale != IM_ONE) {
                 sw = clamp_i64_to_fx(((int64_t)sw * (int64_t)stroke_scale + (IM_ONE / 2)) >> 16);
             }
             if (sw <= 0) sw = IM_ONE / 4;
@@ -469,6 +478,23 @@ bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_
     alloc.free(alloc.ctx, part_buf, buf_bytes);
     alloc.free(alloc.ctx, glyph_buf, buf_bytes);
     return ok;
+}
+
+bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
+                     im_rect bounds, uint32_t fg_argb, uint32_t accent_argb,
+                     im_path_shader_fn fg_shader, IM_CONTEXT void *fg_shader_ctx,
+                     im_fixed opacity, im_fixed stroke_scale, bool rtl, bool debug_missing) {
+    return icon_draw_internal(surface, alloc, id, style, bounds, fg_argb, accent_argb,
+                              fg_shader, fg_shader_ctx, opacity, stroke_scale, false, rtl, debug_missing);
+}
+
+bool im_icon_draw_outline(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
+                          im_rect bounds, uint32_t stroke_argb,
+                          im_path_shader_fn stroke_shader, IM_CONTEXT void *stroke_shader_ctx,
+                          im_fixed opacity, im_fixed stroke_thickness, bool rtl) {
+    if (stroke_thickness <= 0) return true;
+    return icon_draw_internal(surface, alloc, id, style, bounds, stroke_argb, stroke_argb,
+                              stroke_shader, stroke_shader_ctx, opacity, stroke_thickness, true, rtl, false);
 }
 
 bool im_icon_draw(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,

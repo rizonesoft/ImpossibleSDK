@@ -7175,6 +7175,17 @@ class IconSet(unittest.TestCase):
         self.assertIn("SelectedGlyph", tpl_mod.PINNED_ICON_PATH_SLOTS)
         self.assertIn("Path.Data", tpl_mod.PINNED_ICON_PATH_SLOTS)
 
+        # Planted icon-table drift test: mutating a copy of ui/icon_data.h must make icons.py --check fail non-zero.
+        with tempfile.TemporaryDirectory() as td_drift:
+            mut_h = Path(td_drift) / "icon_data.h"
+            mut_h.write_text((ROOT / "ui" / "icon_data.h").read_text(encoding="utf-8") + "\n/* drift */\n", encoding="utf-8")
+            drift_res = subprocess.run(
+                [sys.executable, str(ROOT / "tools" / "winui" / "icons.py"), "--check",
+                 "--h", str(mut_h), "--c", str(ROOT / "ui" / "icon_data.c")],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+            )
+            self.assertNotEqual(drift_res.returncode, 0, "planted icon_data.h drift must fail icons.py --check")
+
         with tempfile.TemporaryDirectory() as td:
             fake_xaml = Path(td) / "dxaml" / "xcp" / "dxaml" / "themes" / "generic.xaml"
             fake_xaml.parent.mkdir(parents=True, exist_ok=True)
@@ -7204,6 +7215,16 @@ class IconSet(unittest.TestCase):
             msg2 = str(ctx2.exception)
             self.assertIn("generic.xaml:2", msg2)
             self.assertIn("CheckGlyph.Data", msg2)
+
+            # Ordinary Path with literal empty Data="" is accepted by both validate_corpus_paths and Compiler.parse_value.
+            fake_xaml.write_text(
+                '<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"'
+                ' xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">\n'
+                '  <Path Data="" />\n'
+                '</ResourceDictionary>\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(tpl_mod.validate_corpus_paths(Path(td)), 1)
 
         # Literal empty Path.Data="" compiles cleanly to a 0-segment empty path (blank even in debug).
         compiler = tpl_mod.Compiler(ROOT / "ui" / "theme_data.c")
@@ -7264,6 +7285,59 @@ class IconSet(unittest.TestCase):
             )
             self.assertEqual(dr.returncode, 0, dr.stdout + dr.stderr)
             data = dump_path.read_bytes()
+
+            # Independently verify all 203 manifest + 13 legacy alias codepoints via im_icon_from_codepoint.
+            cp_path = Path(td) / "icons_cp.bin"
+            cr = subprocess.run(
+                [str(exe), "--dump-codepoints", win_path(cp_path)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+            )
+            self.assertEqual(cr.returncode, 0, cr.stdout + cr.stderr)
+            cp_raw = cp_path.read_bytes()
+            got_cp_map = {}
+            for i in range(0, len(cp_raw), 8):
+                cp_val, id_val = struct.unpack_from("<II", cp_raw, i)
+                got_cp_map[cp_val] = id_val
+            name_to_id = {item[-1]["name"]: idx for idx, item in enumerate(ordered, 1)}
+            want_cp_map = {}
+            for entry in manifest:
+                want_cp_map[int(entry["codepoint"].removeprefix("U+"), 16)] = name_to_id[entry["name"]]
+            aliases = json.loads((ROOT / "icons" / "legacy-aliases.json").read_text(encoding="utf-8"))
+            for cp_hex, target_name in aliases.items():
+                want_cp_map[int(cp_hex.removeprefix("U+"), 16)] = name_to_id[target_name]
+            self.assertEqual(got_cp_map, want_cp_map, "im_icon_from_codepoint must match all 203 manifest + 13 legacy aliases exactly")
+
+            # Verify debug build (!defined(NDEBUG)) of public im_icon_draw paints visible missing-icon box.
+            cc = next((c for c in (LLVM / f"x86_64-w64-mingw32-clang{EXE}", LLVM / f"clang{EXE}") if c.is_file()), None)
+            self.assertIsNotNone(cc, "missing llvm-mingw clang")
+            if cc is not None:
+                dbg_c = Path(td) / "dbg_icon_probe.c"
+                dbg_exe = Path(td) / "dbg_icon_probe.exe"
+                dbg_c.write_text(
+                    '#include <impossible/base.h>\n'
+                    '#include <windows.h>\n'
+                    '#include "icon.h"\n'
+                    'static void *pa(void *c, size_t n){return HeapAlloc((HANDLE)c,0,n?n:1);}\n'
+                    'static void *pr(void *c, void *p, size_t o, size_t n){(void)o;return p?HeapReAlloc((HANDLE)c,0,p,n?n:1):HeapAlloc((HANDLE)c,0,n?n:1);}\n'
+                    'static void pf(void *c, void *p, size_t n){(void)n;if(p)HeapFree((HANDLE)c,0,p);}\n'
+                    'int main(void){\n'
+                    '  uint32_t buf[20*20]; for(int i=0;i<400;i++) buf[i]=0x00222222u;\n'
+                    '  im_surface s={buf,20,20,20,{IM_DARK,{0}},IM_ONE,NULL,NULL,NULL};\n'
+                    '  im_allocator a={pa,pr,pf,GetProcessHeap()};\n'
+                    '  if(!im_icon_draw(&s,a,IM_ICON_NONE,IM_ICON_REGULAR,(im_rect){0,0,20*IM_ONE,20*IM_ONE},0xFFFF00FFu,0xFF0078D4u,false)) return 2;\n'
+                    '  int ch=0; for(int i=0;i<400;i++) if(buf[i]!=0x00222222u) ch++;\n'
+                    '  return (ch > 20) ? 0 : 3;\n'
+                    '}\n',
+                    encoding="utf-8",
+                )
+                b_res = subprocess.run(
+                    [str(cc), "-UNDEBUG", "-std=gnu23", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
+                     str(dbg_c), str(ROOT / "ui" / "icon.c"), str(BUILD / "libImpossibleUI.a"), "-o", str(dbg_exe)],
+                    capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30,
+                )
+                self.assertEqual(b_res.returncode, 0, b_res.stdout + b_res.stderr)
+                r_dbg = subprocess.run([str(dbg_exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+                self.assertEqual(r_dbg.returncode, 0, f"debug (!NDEBUG) im_icon_draw missing box probe failed: rc={r_dbg.returncode}")
 
         off = 0
         compared = 0
@@ -7346,7 +7420,7 @@ class IconSet(unittest.TestCase):
 
         self.assertEqual(compared, 818)
         self.assertGreater(accent_checked, 100)
-        self.assertGreater(knockout_checked, 20)
+        self.assertEqual(knockout_checked, 160)
 
         # Planted-fault 1: 1-pixel horizontal shift must fail the 12.0 MAE gate.
         self.assertIsNotNone(planted_shift_sample)
