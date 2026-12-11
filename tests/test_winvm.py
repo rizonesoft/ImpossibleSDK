@@ -49,6 +49,7 @@ class LivePass(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         job = workflow[workflow.index("\n  live:\n"):]
         self.assertIn("run: python reference/live_job.py\n", job)
+        self.assertNotIn("continue-on-error", job)
 
     def test_a_pass_outside_the_test_machine_is_refused_unless_asked_for(self):
         sys.path.insert(0, str(ROOT / "reference"))

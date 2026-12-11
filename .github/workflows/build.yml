@@ -126,7 +126,6 @@ jobs:
 
   live:
     runs-on: windows-latest
-    continue-on-error: true
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
