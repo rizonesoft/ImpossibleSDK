@@ -50,6 +50,24 @@ bool im_win_popup_select_native_monitor(const im_win_popup_monitor_ops *ops,
                                         int32_t anchor_right, int32_t anchor_bottom,
                                         HMONITOR *out_mon, RECT *out_work);
 
+/* Internal placement seam for native pop-up cross-monitor DPI probing and rollback (defined in src/popup.c). */
+typedef struct im_win_popup_place_ops {
+    im_win_popup_monitor_ops monitor;
+    BOOL (*get_window_rect)(void *user, HWND hwnd, LPRECT rect);
+    HMONITOR (*monitor_from_window)(void *user, HWND hwnd, DWORD flags);
+    UINT (*get_dpi_for_window)(void *user, HWND hwnd);
+    BOOL (*set_window_pos)(void *user, HWND hwnd, HWND insert_after, int x, int y, int cx, int cy, UINT flags);
+    void *user;
+} im_win_popup_place_ops;
+
+/* Place or move popup_hwnd via ops (or real Win32 when ops is NULL). */
+bool im_win_popup_place_with_ops(const im_win_popup_place_ops *ops,
+                                 HWND popup_hwnd, HWND owner_hwnd,
+                                 int32_t anchor_left, int32_t anchor_top,
+                                 int32_t anchor_right, int32_t anchor_bottom,
+                                 int width_dip, int height_dip, im_popup_edge placement,
+                                 bool initial_hidden, im_popup_bounds *out_bounds, bool *out_needs_repaint);
+
 /* Test-only fault-injection hooks for post-allocation CreateWindowExW failure and paint draw failure. */
 void im_win_test_fail_next_create(int fail_flag);
 void im_win_test_fail_next_draw(int fail_flag);

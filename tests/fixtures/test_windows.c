@@ -225,6 +225,122 @@ static int test_native_monitor_collection(void) {
     return 0;
 }
 
+typedef struct fake_move_desktop {
+    fake_desktop base;
+    UINT dpi[2];
+    RECT cur_rect;
+    int fail_set_pos_call;
+    int set_pos_calls;
+} fake_move_desktop;
+
+static int fake_best_monitor_index(const fake_move_desktop *d, RECT r) {
+    int best = 0;
+    int64_t best_area = -1;
+    for (int i = 0; i < d->base.count; i++) {
+        int32_t l = r.left > d->base.work[i].left ? r.left : d->base.work[i].left;
+        int32_t t = r.top > d->base.work[i].top ? r.top : d->base.work[i].top;
+        int32_t ri = r.right < d->base.work[i].right ? r.right : d->base.work[i].right;
+        int32_t b = r.bottom < d->base.work[i].bottom ? r.bottom : d->base.work[i].bottom;
+        int64_t area = (ri > l && b > t) ? (int64_t)(ri - l) * (int64_t)(b - t) : 0;
+        if (area > best_area) {
+            best_area = area;
+            best = i;
+        }
+    }
+    return best;
+}
+
+static BOOL fake_get_window_rect(void *user, HWND hwnd, LPRECT rect) {
+    (void)hwnd;
+    fake_move_desktop *d = (fake_move_desktop *)user;
+    *rect = d->cur_rect;
+    return TRUE;
+}
+
+static HMONITOR fake_monitor_from_window(void *user, HWND hwnd, DWORD flags) {
+    (void)hwnd;
+    (void)flags;
+    fake_move_desktop *d = (fake_move_desktop *)user;
+    return (HMONITOR)(uintptr_t)(0x1000u + (uintptr_t)fake_best_monitor_index(d, d->cur_rect));
+}
+
+static UINT fake_get_dpi_for_window(void *user, HWND hwnd) {
+    (void)hwnd;
+    fake_move_desktop *d = (fake_move_desktop *)user;
+    return d->dpi[fake_best_monitor_index(d, d->cur_rect)];
+}
+
+static BOOL fake_set_window_pos(void *user, HWND hwnd, HWND insert_after, int x, int y, int cx, int cy, UINT flags) {
+    (void)hwnd;
+    (void)insert_after;
+    fake_move_desktop *d = (fake_move_desktop *)user;
+    d->set_pos_calls++;
+    if (d->fail_set_pos_call > 0 && d->set_pos_calls == d->fail_set_pos_call) return FALSE;
+    int w = (flags & SWP_NOSIZE) ? (d->cur_rect.right - d->cur_rect.left) : cx;
+    int h = (flags & SWP_NOSIZE) ? (d->cur_rect.bottom - d->cur_rect.top) : cy;
+    int nx = (flags & SWP_NOMOVE) ? d->cur_rect.left : x;
+    int ny = (flags & SWP_NOMOVE) ? d->cur_rect.top : y;
+    d->cur_rect = (RECT){ nx, ny, nx + w, ny + h };
+    return TRUE;
+}
+
+static int test_native_cross_monitor_dpi_move(void) {
+    /* 3,000-px wide pop-up on Monitor 1 ([0,0,3840,2160) @ 192 DPI) moves to Monitor 0 ([-1280,0,0,1080) @ 96 DPI)
+       requesting 200x100 DIPs. If the probe kept SWP_NOSIZE, 1,720 px would still overlap Monitor 1 and
+       fake_get_dpi_for_window would return 192 DPI (scaling 200 DIPs to 400 px instead of 200 px). */
+    fake_move_desktop desk = {
+        .base = {
+            .work = { { -1280, 0, 0, 1080 }, { 0, 0, 3840, 2160 } },
+            .count = 2,
+            .fail_info_at = -1,
+            .fail_enum = false,
+            .enum_calls = 0,
+        },
+        .dpi = { 96u, 192u },
+        .cur_rect = { 0, 100, 3000, 300 },
+        .fail_set_pos_call = 0,
+        .set_pos_calls = 0,
+    };
+    im_win_popup_place_ops ops = {
+        .monitor = { .enum_monitors = fake_enum_monitors, .get_monitor_info = fake_get_monitor_info, .user = &desk.base },
+        .get_window_rect = fake_get_window_rect,
+        .monitor_from_window = fake_monitor_from_window,
+        .get_dpi_for_window = fake_get_dpi_for_window,
+        .set_window_pos = fake_set_window_pos,
+        .user = &desk,
+    };
+    im_popup_bounds bounds = {0};
+    bool needs_repaint = false;
+    CHECK(im_win_popup_place_with_ops(&ops, (HWND)(uintptr_t)1u, NULL, -1200, 400, -1100, 450,
+                                      200, 100, IM_POPUP_EDGE_BELOW, false, &bounds, &needs_repaint),
+          "cross-monitor wide-popup move succeeds");
+    CHECK(bounds.left == -1200 && bounds.top == 450 && bounds.right == -1000 && bounds.bottom == 550,
+          "cross-monitor move scales 200x100 DIPs at destination 96 DPI (200x100 px), not source 192 DPI");
+    CHECK(needs_repaint, "cross-monitor DPI change marks repaint needed");
+
+    /* Rollback check 1: invalid placement after DPI probe restores exact original position AND 3000x200 size. */
+    desk.cur_rect = (RECT){ 0, 100, 3000, 300 };
+    desk.set_pos_calls = 0;
+    CHECK(!im_win_popup_place_with_ops(&ops, (HWND)(uintptr_t)1u, NULL, -1200, 400, -1100, 450,
+                                       0, 100, IM_POPUP_EDGE_BELOW, false, &bounds, &needs_repaint),
+          "invalid width fails after DPI probe");
+    CHECK(desk.cur_rect.left == 0 && desk.cur_rect.top == 100 &&
+          desk.cur_rect.right == 3000 && desk.cur_rect.bottom == 300,
+          "failed placement rolls back exact original rect [0,100,3000,300)");
+
+    /* Rollback check 2: failed final SetWindowPos restores exact original position AND 3000x200 size. */
+    desk.cur_rect = (RECT){ 0, 100, 3000, 300 };
+    desk.set_pos_calls = 0;
+    desk.fail_set_pos_call = 2; /* 1 = 1x1 probe, 2 = final placement fails, 3 = rollback */
+    CHECK(!im_win_popup_place_with_ops(&ops, (HWND)(uintptr_t)1u, NULL, -1200, 400, -1100, 450,
+                                       200, 100, IM_POPUP_EDGE_BELOW, false, &bounds, &needs_repaint),
+          "failed final SetWindowPos returns false");
+    CHECK(desk.cur_rect.left == 0 && desk.cur_rect.top == 100 &&
+          desk.cur_rect.right == 3000 && desk.cur_rect.bottom == 300,
+          "failed final SetWindowPos rolls back exact original rect [0,100,3000,300)");
+    return 0;
+}
+
 /* ---------- 2. Multi-window, 100 simultaneous, self-close, failure isolation, named errors ---------- */
 
 static void simple_paint(im_window *w, im_canvas *c) {
@@ -758,6 +874,7 @@ static int test_frame_and_icons(void) {
 int im_main(void) {
     if (test_popup_placement_oracle() != 0) return 1;
     if (test_native_monitor_collection() != 0) return 5;
+    if (test_native_cross_monitor_dpi_move() != 0) return 6;
     if (test_multi_window_and_errors() != 0) return 2;
     if (test_native_popups() != 0) return 3;
     if (test_frame_and_icons() != 0) return 4;

@@ -399,36 +399,71 @@ bool im_win_popup_select_native_monitor(const im_win_popup_monitor_ops *ops,
     return ok;
 }
 
-static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect screen_anchor,
-                               int width_dip, int height_dip, im_popup_edge placement,
-                               bool initial_hidden, im_popup_bounds *out_bounds, bool *out_needs_repaint) {
+static BOOL real_get_window_rect(void *user, HWND hwnd, LPRECT rect) {
+    (void)user;
+    return GetWindowRect(hwnd, rect);
+}
+
+static HMONITOR real_monitor_from_window(void *user, HWND hwnd, DWORD flags) {
+    (void)user;
+    return MonitorFromWindow(hwnd, flags);
+}
+
+static UINT real_get_dpi_for_window(void *user, HWND hwnd) {
+    (void)user;
+    return GetDpiForWindow(hwnd);
+}
+
+static BOOL real_set_window_pos(void *user, HWND hwnd, HWND insert_after, int x, int y, int cx, int cy, UINT flags) {
+    (void)user;
+    return SetWindowPos(hwnd, insert_after, x, y, cx, cy, flags);
+}
+
+bool im_win_popup_place_with_ops(const im_win_popup_place_ops *ops,
+                                 HWND popup_hwnd, HWND owner_hwnd,
+                                 int32_t anchor_left, int32_t anchor_top,
+                                 int32_t anchor_right, int32_t anchor_bottom,
+                                 int width_dip, int height_dip, im_popup_edge placement,
+                                 bool initial_hidden, im_popup_bounds *out_bounds, bool *out_needs_repaint) {
+    im_win_popup_place_ops real_ops = {
+        .monitor = { .enum_monitors = real_enum_monitors, .get_monitor_info = real_get_monitor_info, .user = NULL },
+        .get_window_rect = real_get_window_rect,
+        .monitor_from_window = real_monitor_from_window,
+        .get_dpi_for_window = real_get_dpi_for_window,
+        .set_window_pos = real_set_window_pos,
+        .user = NULL,
+    };
+    const im_win_popup_place_ops *use = ops ? ops : &real_ops;
+    const im_win_popup_monitor_ops *mon_ops = ops ? &ops->monitor : NULL;
+
     /* Enumerate every display monitor's work area on the desktop so native selection runs
        im_popup_select_monitor on the complete set of work areas (no fixed cap, no silent partial prefix). */
     HMONITOR mon = NULL;
     RECT work_rc = {0};
-    if (!im_win_popup_select_native_monitor(NULL, screen_anchor.left, screen_anchor.top,
-                                            screen_anchor.right, screen_anchor.bottom,
+    if (!im_win_popup_select_native_monitor(mon_ops, anchor_left, anchor_top, anchor_right, anchor_bottom,
                                             &mon, &work_rc)) {
         return false;
     }
+    im_popup_rect screen_anchor = { anchor_left, anchor_top, anchor_right, anchor_bottom };
     im_popup_rect work = { work_rc.left, work_rc.top, work_rc.right, work_rc.bottom };
 
     RECT prev_rect = {0};
-    bool have_prev = (!initial_hidden && GetWindowRect(popup_hwnd, &prev_rect));
-    HMONITOR cur_mon = initial_hidden ? NULL : MonitorFromWindow(popup_hwnd, MONITOR_DEFAULTTONEAREST);
-    int prev_dpi = initial_hidden ? 0 : (int)GetDpiForWindow(popup_hwnd);
+    bool have_prev = (!initial_hidden && use->get_window_rect(use->user, popup_hwnd, &prev_rect));
+    HMONITOR cur_mon = initial_hidden ? NULL : use->monitor_from_window(use->user, popup_hwnd, MONITOR_DEFAULTTONEAREST);
+    int prev_dpi = initial_hidden ? 0 : (int)use->get_dpi_for_window(use->user, popup_hwnd);
     bool moved_for_dpi = false;
 
-    /* Move onto the destination monitor only when hidden or changing monitors so PerMonitorV2 reports destination DPI. */
+    /* Move a 1x1 probe wholly inside the destination work area so an existing wide pop-up cannot
+       straddle back onto its previous display and retain the old monitor's DPI. */
     if (initial_hidden || cur_mon != mon) {
-        if (!SetWindowPos(popup_hwnd, NULL, work.left, work.top, 0, 0,
-                          SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE)) {
+        if (!use->set_window_pos(use->user, popup_hwnd, NULL, work.left, work.top, 1, 1,
+                                 SWP_NOACTIVATE | SWP_NOZORDER)) {
             return false;
         }
         moved_for_dpi = true;
     }
-    int dpi = (int)GetDpiForWindow(popup_hwnd);
-    if (dpi <= 0 && owner_hwnd) dpi = (int)GetDpiForWindow(owner_hwnd);
+    int dpi = (int)use->get_dpi_for_window(use->user, popup_hwnd);
+    if (dpi <= 0 && owner_hwnd) dpi = (int)use->get_dpi_for_window(use->user, owner_hwnd);
     if (dpi <= 0) dpi = 96;
 
     im_popup_monitor chosen_mon = { .work_area = work, .dpi = dpi };
@@ -436,18 +471,19 @@ static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect s
     if (!im_popup_place(screen_anchor, width_dip, height_dip, (im_popup_placement)placement,
                         &chosen_mon, 1, &placed, NULL)) {
         if (moved_for_dpi && have_prev) {
-            SetWindowPos(popup_hwnd, NULL, prev_rect.left, prev_rect.top, 0, 0,
-                         SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOSIZE);
+            use->set_window_pos(use->user, popup_hwnd, NULL, prev_rect.left, prev_rect.top,
+                                prev_rect.right - prev_rect.left, prev_rect.bottom - prev_rect.top,
+                                SWP_NOACTIVATE | SWP_NOZORDER);
         }
         return false;
     }
     int w = placed.right - placed.left;
     int h = placed.bottom - placed.top;
-    if (!SetWindowPos(popup_hwnd, HWND_TOP, placed.left, placed.top, w, h, SWP_NOACTIVATE)) {
+    if (!use->set_window_pos(use->user, popup_hwnd, HWND_TOP, placed.left, placed.top, w, h, SWP_NOACTIVATE)) {
         if (moved_for_dpi && have_prev) {
-            SetWindowPos(popup_hwnd, NULL, prev_rect.left, prev_rect.top,
-                         prev_rect.right - prev_rect.left, prev_rect.bottom - prev_rect.top,
-                         SWP_NOACTIVATE | SWP_NOZORDER);
+            use->set_window_pos(use->user, popup_hwnd, NULL, prev_rect.left, prev_rect.top,
+                                prev_rect.right - prev_rect.left, prev_rect.bottom - prev_rect.top,
+                                SWP_NOACTIVATE | SWP_NOZORDER);
         }
         return false;
     }
@@ -463,6 +499,16 @@ static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect s
         out_bounds->bottom = placed.bottom;
     }
     return true;
+}
+
+static bool place_popup_native(HWND popup_hwnd, HWND owner_hwnd, im_popup_rect screen_anchor,
+                               int width_dip, int height_dip, im_popup_edge placement,
+                               bool initial_hidden, im_popup_bounds *out_bounds, bool *out_needs_repaint) {
+    return im_win_popup_place_with_ops(NULL, popup_hwnd, owner_hwnd,
+                                       screen_anchor.left, screen_anchor.top,
+                                       screen_anchor.right, screen_anchor.bottom,
+                                       width_dip, height_dip, placement,
+                                       initial_hidden, out_bounds, out_needs_repaint);
 }
 
 im_popup_handle im_popup_open(im_window *owner, const im_popup_config *config) {
