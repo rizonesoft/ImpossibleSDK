@@ -7602,6 +7602,28 @@ class ClipboardTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(prefix="clip_ci_") as td:
             tdp = Path(td).resolve()
+            # 1c. Independent process reopens clipboard WHILE the malformed-CF_HDROP reader is still alive.
+            mal_ready = tdp / "mal_ready.txt"
+            mal_done = tdp / "mal_done.txt"
+            mal_proc = subprocess.Popen(
+                [str(exe), "--reject-malformed-and-wait", str(mal_ready), str(mal_done)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            try:
+                deadline = time.monotonic() + 10.0
+                while not mal_ready.is_file():
+                    self.assertLess(time.monotonic(), deadline, "malformed reader did not signal ready")
+                    self.assertIsNone(mal_proc.poll(), "malformed reader exited early")
+                    time.sleep(0.01)
+                self.assertIsNone(mal_proc.poll(), "malformed reader must still be alive during reopen check")
+                r_reopen = subprocess.run([str(exe), "--try-set-text", "reopened-while-alive"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+                self.assertEqual(r_reopen.returncode, 0, f"independent reopen while malformed reader alive failed: {r_reopen.stdout}{r_reopen.stderr}")
+                mal_done.write_text("done", encoding="utf-8")
+                m_out, m_err = mal_proc.communicate(timeout=15)
+                self.assertEqual(mal_proc.returncode, 0, f"malformed reader exit failed: {m_out}{m_err}")
+            finally:
+                if mal_proc.poll() is None:
+                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(mal_proc.pid)], capture_output=True, timeout=10)
             # 2. Cross-process 10,000,000-character non-BMP round trip through im_host_clipboard_set_utf8/get_utf8.
             big_text = ("ABCDEFGHIJKLMNOPQRSTUVWXYZ" * 384615) + "ABCDEFGH" + "\U0001F600\U0001F600"
             self.assertEqual(len(big_text), 10_000_000)

@@ -323,11 +323,21 @@ static int test_live_clipboard(void) {
     return 0;
 }
 
+static bool utf8_to_wpath(const char *path, WCHAR *wpath, size_t wcap) {
+    if (!path || !wpath || wcap == 0u) return false;
+    size_t n = cstr_len(path);
+    uint8_t bytes[1024];
+    size_t out_b = 0u;
+    if (im_clip_utf8_to_utf16_bytes(path, n, bytes, sizeof(bytes), &out_b) != IM_CLIP_PARSE_OK) return false;
+    size_t units = out_b / 2u;
+    if (units > wcap) return false;
+    for (size_t i = 0; i < units; i++) wpath[i] = (WCHAR)im_clip_rd16(bytes + i * 2u);
+    return true;
+}
+
 static bool read_all_file(const char *path, uint8_t **out_buf, size_t *out_len) {
     WCHAR wpath[512];
-    size_t n = cstr_len(path);
-    if (n >= 512) return false;
-    for (size_t i = 0; i <= n; i++) wpath[i] = (WCHAR)(uint8_t)path[i];
+    if (!utf8_to_wpath(path, wpath, 512)) return false;
     HANDLE f = CreateFileW(wpath, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) return false;
     LARGE_INTEGER sz = {0};
@@ -358,9 +368,7 @@ static bool read_all_file(const char *path, uint8_t **out_buf, size_t *out_len) 
 
 static bool write_all_file(const char *path, const uint8_t *buf, size_t len) {
     WCHAR wpath[512];
-    size_t n = cstr_len(path);
-    if (n >= 512) return false;
-    for (size_t i = 0; i <= n; i++) wpath[i] = (WCHAR)(uint8_t)path[i];
+    if (!utf8_to_wpath(path, wpath, 512)) return false;
     HANDLE f = CreateFileW(wpath, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) return false;
     size_t put = 0;
@@ -497,15 +505,57 @@ int im_main(void) {
                 im_window_close(&win);
                 rc = 0;
             }
+        } else if (argc >= 4 && str_eq(argv[1], "--reject-malformed-and-wait")) {
+            /* Publish malformed CF_HDROP, reject via public im_clipboard_get_files, then stay alive until done_file
+               so an independent process proves the clipboard was unlocked while this reader is still running. */
+            im_window win = { .title = L"MalHold", .width = 80, .height = 80, .paint = dummy_paint };
+            WCHAR wdone[512];
+            if (!utf8_to_wpath(argv[3], wdone, 512) || !im_window_open(&win, false)) {
+                rc = 72;
+            } else {
+                uint8_t mal[24] = {0};
+                im_clip_wr32(mal, 999u);
+                im_clip_wr32(mal + 16, 1u);
+                HGLOBAL hm = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(mal));
+                uint8_t *mp = hm ? (uint8_t *)GlobalLock(hm) : NULL;
+                bool pub = false;
+                if (mp) {
+                    for (size_t k = 0; k < sizeof(mal); k++) mp[k] = mal[k];
+                    GlobalUnlock(hm);
+                    if (OpenClipboard(win.state->native) && EmptyClipboard() && SetClipboardData(CF_HDROP, hm) != NULL) {
+                        CloseClipboard();
+                        pub = true;
+                    } else {
+                        CloseClipboard();
+                        GlobalFree(hm);
+                    }
+                }
+                im_clipboard_files files = { .paths = (char **)(uintptr_t)1, .count = 99 };
+                bool rej = pub && !im_clipboard_get_files(&win, &files) &&
+                           im_clipboard_last_error() == IM_CLIPBOARD_ERR_MALFORMED &&
+                           files.paths == NULL && files.count == 0;
+                if (!rej) {
+                    rc = 73;
+                } else {
+                    write_all_file(argv[2], (const uint8_t *)"rejected", 8);
+                    uint64_t t0 = now_ms();
+                    while (GetFileAttributesW(wdone) == INVALID_FILE_ATTRIBUTES) {
+                        if (now_ms() - t0 > 15000u) { rc = 74; break; }
+                        Sleep(5);
+                    }
+                }
+                im_window_close(&win);
+            }
         } else if (argc >= 4 && str_eq(argv[1], "--wait-then-try-set-text")) {
             /* Already-running contender waits for holder's ready file, then immediately contends for clipboard. */
             uint64_t wait_start = now_ms();
             WCHAR wready[512];
-            size_t rn = cstr_len(argv[2]);
-            for (size_t i = 0; i <= rn && i < 512; i++) wready[i] = (WCHAR)(uint8_t)argv[2][i];
-            while (GetFileAttributesW(wready) == INVALID_FILE_ATTRIBUTES) {
-                if (now_ms() - wait_start > 10000u) { rc = 61; break; }
-                Sleep(1);
+            if (!utf8_to_wpath(argv[2], wready, 512)) { rc = 62; }
+            else {
+                while (GetFileAttributesW(wready) == INVALID_FILE_ATTRIBUTES) {
+                    if (now_ms() - wait_start > 10000u) { rc = 61; break; }
+                    Sleep(1);
+                }
             }
             if (rc == 0) {
                 uint64_t t0 = now_ms();
