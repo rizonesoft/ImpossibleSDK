@@ -2565,7 +2565,7 @@ public partial class App : Application
             await Task.Delay(300);
             var afterHc = new HIGHCONTRASTW { cbSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf<HIGHCONTRASTW>() };
             bool gotAfterHc = SystemParametersInfoW(SPI_GETHIGHCONTRAST, afterHc.cbSize, ref afterHc, 0);
-            bool flagsMatch = gotAfterHc && ((afterHc.dwFlags & HCF_HIGHCONTRASTON) == (origHc.dwFlags & HCF_HIGHCONTRASTON));
+            bool flagsMatch = gotAfterHc && (afterHc.dwFlags == origHc.dwFlags);
             bool colorsMatch = true;
             for (int i = 0; i < colorIndices.Length; i++)
             {

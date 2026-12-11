@@ -2042,22 +2042,50 @@ class LiveReference(unittest.TestCase):
             cf = Path(build_tmp) / "theme_cases.json"
             cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
             out_dir = Path(build_tmp) / "out"
+            probe_exc = None
             try:
                 ref_run.run_reference(exe, out_dir, cases_path=cf, work_dir=build_tmp)
+            except BaseException as exc:
+                probe_exc = exc
+                raise
             finally:
+                cleanup_errors = []
                 after_hc = _HIGHCONTRASTW(cbSize=ctypes.sizeof(_HIGHCONTRASTW))
-                if not u32.SystemParametersInfoW(0x0042, after_hc.cbSize, ctypes.byref(after_hc), 0) or (
-                    (after_hc.dwFlags & 1) != (orig_hc.dwFlags & 1)
-                ):
+                got_hc_now = bool(u32.SystemParametersInfoW(0x0042, after_hc.cbSize, ctypes.byref(after_hc), 0))
+                if not got_hc_now or after_hc.dwFlags != orig_hc.dwFlags:
                     orig_hc.lpszDefaultScheme = None
-                    u32.SystemParametersInfoW(0x0043, orig_hc.cbSize, ctypes.byref(orig_hc), 0x0002)
+                    if not u32.SystemParametersInfoW(0x0043, orig_hc.cbSize, ctypes.byref(orig_hc), 0x0002):
+                        cleanup_errors.append("parent SPI_SETHIGHCONTRAST restore failed")
                 if any(u32.GetSysColor(hc_indices[i]) != orig_cols[i] for i in range(8)):
-                    u32.SetSysColors(8, hc_indices, orig_cols)
+                    if not u32.SetSysColors(8, hc_indices, orig_cols):
+                        cleanup_errors.append("parent SetSysColors restore failed")
                 after_pref = _IMMERSIVE_COLOR_PREFERENCE()
-                if _get_pref(ctypes.byref(after_pref), True) != 0 or (
+                got_pref_now = (_get_pref(ctypes.byref(after_pref), True) == 0)
+                if not got_pref_now or (
                     after_pref.crAccentColor != orig_pref.crAccentColor or after_pref.crStartColor != orig_pref.crStartColor
                 ):
-                    _set_pref(ctypes.byref(orig_pref), True)
+                    if _set_pref(ctypes.byref(orig_pref), True) != 0:
+                        cleanup_errors.append("parent SetUserColorPreference restore failed")
+                # Read back all saved flags, 8 system colors, and accent preference after recovery.
+                verify_hc = _HIGHCONTRASTW(cbSize=ctypes.sizeof(_HIGHCONTRASTW))
+                if not u32.SystemParametersInfoW(0x0042, verify_hc.cbSize, ctypes.byref(verify_hc), 0) or (
+                    verify_hc.dwFlags != orig_hc.dwFlags
+                ):
+                    cleanup_errors.append(f"HIGHCONTRASTW flags mismatch after restore: got={verify_hc.dwFlags:#x} want={orig_hc.dwFlags:#x}")
+                for i in range(8):
+                    cur_c = u32.GetSysColor(hc_indices[i])
+                    if cur_c != orig_cols[i]:
+                        cleanup_errors.append(f"SysColor[{hc_indices[i]}] mismatch after restore: got={cur_c:#x} want={orig_cols[i]:#x}")
+                verify_pref = _IMMERSIVE_COLOR_PREFERENCE()
+                if _get_pref(ctypes.byref(verify_pref), True) != 0 or (
+                    verify_pref.crAccentColor != orig_pref.crAccentColor or verify_pref.crStartColor != orig_pref.crStartColor
+                ):
+                    cleanup_errors.append("IMMERSIVE_COLOR_PREFERENCE mismatch after restore")
+                if cleanup_errors:
+                    msg = "parent desktop-settings cleanup failed: " + "; ".join(cleanup_errors)
+                    if probe_exc is not None:
+                        raise RuntimeError(f"{msg} (while handling probe error: {probe_exc})") from probe_exc
+                    raise RuntimeError(msg)
 
             for cid, sdk_buf in (("subtree-light-in-dark", sdk_light_in_dark), ("subtree-dark-sibling", sdk_dark_sib)):
                 winui = (out_dir / f"{cid}.bgra").read_bytes()
@@ -2241,6 +2269,40 @@ class LiveReference(unittest.TestCase):
             self.assertLessEqual(
                 mean_ch, 25.0,
                 f"1000-color Windows accent corpus mean diff {mean_ch:.2f} > 25.0 ({worst_info})",
+            )
+
+            # Also compare the caller-visible raw requested inputs (public im_node_set_subtree_accent /
+            # im_accent_fill_palette path) directly against Windows's 6 derived shades and enforce a separate bound
+            # accounting for Windows's own base contrast-clamping on extreme black/white/neon inputs.
+            req_bases_file = Path(build_tmp) / "req_bases.txt"
+            req_bases_file.write_text("\n".join(ln.split()[0] for ln in win_lines) + "\n", encoding="utf-8")
+            req_sdk_res = subprocess.run(
+                [str(res_exe), f"--derive-corpus={req_bases_file}"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
+            self.assertEqual(req_sdk_res.returncode, 0, req_sdk_res.stdout + req_sdk_res.stderr)
+            req_sdk_lines = [ln for ln in req_sdk_res.stdout.splitlines() if ln.startswith("DERIVE ")]
+            self.assertEqual(len(req_sdk_lines), 1000)
+            req_worst = 0
+            req_sum = 0
+            req_worst_info = ""
+            for idx, (ln, sln) in enumerate(zip(win_lines, req_sdk_lines)):
+                toks = ln.split()
+                req_base = int(toks[0], 16)
+                win_shades = [int(t, 16) for t in toks[2:8]]
+                svals = [int(x) for x in sln.split()[1:]]
+                self.assertEqual(svals[0], req_base, f"raw row {idx}: SDK base {svals[0]:06X} != {req_base:06X}")
+                sdk_shades = svals[1:7]
+                for si in range(6):
+                    d = max(abs(((win_shades[si] >> sh) & 0xFF) - ((sdk_shades[si] >> sh) & 0xFF)) for sh in (0, 8, 16))
+                    req_sum += d
+                    if d > req_worst:
+                        req_worst = d
+                        req_worst_info = f"req=#{req_base:06X} shade={si} sdk=#{sdk_shades[si]:06X} win=#{win_shades[si]:06X} diff={d}"
+            req_mean = req_sum / 6000.0
+            self.assertLessEqual(
+                req_mean, 65.0,
+                f"1000-color raw-request accent corpus mean diff {req_mean:.2f} > 65.0 (worst={req_worst}; {req_worst_info})",
             )
 
     def test_live_text_block_paragraph_breaks_match_sdk(self):

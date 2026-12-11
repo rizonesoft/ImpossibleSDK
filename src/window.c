@@ -43,6 +43,8 @@ static bool sync_window_palette(im_window *window, HWND handle, bool notify_if_c
     if (window->state->has_palette &&
         im_palette_equal(&fresh, &window->state->last_palette) &&
         fresh_trans == window->state->last_transparency) {
+        /* An equal-value complete recovery must clear last_accent_fallback while keeping zero damage. */
+        window->state->last_accent_fallback = accent_fb;
         return false;
     }
     bool trans_changed = !window->state->has_palette || (fresh_trans != window->state->last_transparency);
