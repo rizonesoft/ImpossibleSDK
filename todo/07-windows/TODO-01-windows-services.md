@@ -32,7 +32,7 @@ title: "TODO-01 -- Windows Services"
 
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
-| 1 | §1 | Several windows and pop-up windows | D01 T01 §6 | [ ] |
+| 1 | §1 | Several windows and pop-up windows | D01 T01 §6 | [x] |
 | 2 | §2 | Clipboard | D01 T01 §8 | [ ] |
 | 3 | §3 | System appearance and user settings | D01 T01 §8, D01 T01 §14 | [ ] |
 | 4 | §4 | Touch, pen and touchpad | D01 T01 §6 | [ ] |
@@ -72,16 +72,19 @@ Menus, tooltips and dialogs leave their window, so the layer runs more than one.
 3. Implement portable integer pop-up placement in `ui/popup.{h,c}` (zero floats, zero OS calls, zero libc; `im_popup_place` over arbitrary monitor arrays with negative origins, taskbar work areas, per-monitor DPI scales, round-to-nearest sizing, largest-overlap/nearest-center monitor selection, opposite-side flip, and oversized work-area clamping), native owned non-activating pop-ups in `src/popup.c` (`im_popup_open`/`im_popup_move`/`im_popup_close` with `paint`/`event`/`on_dismiss` callbacks, owner-bound generational `im_popup_handle` rejecting stale moves/closes, `WS_POPUP` + `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW`, hidden pre-position `GetDpiForWindow` destination-DPI query, `SW_SHOWNOACTIVATE`, `WM_MOUSEACTIVATE -> MA_NOACTIVATE`, and automatic dismissal on owner `WM_MOVE`, `WM_SIZE`, `WM_ACTIVATE(WA_INACTIVE)`, `WM_CLOSE`, or `WM_DESTROY`), and version/size-gated v4 `im_host` pop-up callbacks in `ui/host.{h,c}` and `src/host.c` (`IM_HOST_VERSION = 4u`, `popup_open`/`popup_move`/`popup_close` appended after `system_palette`, exact `im_host_require` names, safe zero-handle failure outputs, open refused when `popup_close` absent, per-window `im_host` context, and fake-host coverage in `tests/fixtures/test_host.c`), updating `docs/guide/first-window.md` and `docs/guide/drawing.md`. Done when: clicking inside a pop-up delivers pointer events to the pop-up while `GetActiveWindow()` stays the owner, stale handles cannot affect new pop-ups, owner move/resize/focus-loss/close dismisses every pop-up, `ui/popup.c` matches exact multi-monitor mixed-DPI rectangles, and `tools/site/build.py --check` passes.
 4. Add `tests/fixtures/test_windows.c` (`test-windows` in `CMakeLists.txt`), extend `tests/fixtures/test_host.c` and `tests/fixtures/header_cxx.cpp`, and wire tests into `tests/test_boundary.py`, `tests/test_seed.py`, and `tests/test_ui.py` covering every requirement above plus planted reversions. Done when: `tools/check_parts.py`, `tools/site/build.py --check`, targeted suites, `bosun run -- python3 tools/build.py`, and CI `build.yml` exit 0.
 
-- [ ] Run any number of windows on one thread in `src/window.c`. Done when: opening and closing 100 windows leaves none behind. Cheaper substitute: one window.
-- [ ] Open an owned pop-up without taking focus in `src/popup.c`. Done when: the owner stays drawn active and the pop-up is above it. Cheaper substitute: a child area.
-- [ ] Add its functions to tier 1 in `abi/tiers.json` with what the OS must give. Done when: the import check passes and a lower tier is refused. Cheaper substitute: an unchecked call.
-- [ ] Place it by monitor work area and scale in `src/popup.c`. Done when: a pop-up at each edge of two monitors with different scales is whole. Cheaper substitute: the first monitor.
-- [ ] Close pop-ups when the owner moves, loses focus or closes, in `src/popup.c`. Done when: a recorded script leaves none. Cheaper substitute: a timer.
-- [ ] Report a window that could not be made in `include/impossible/window.h`. Done when: a planted failure reaches the program by name. Cheaper substitute: a silent return.
-- [ ] Give per-window minimum size, state, icon and title-bar area in `include/impossible/window.h`. Done when: snapping, maximising and restoring keep the content right. Cheaper substitute: a fixed frame.
-- [ ] Commit: `windows: several windows and pop-ups`
+- [x] Run any number of windows on one thread in `src/window.c`. Done when: opening and closing 100 windows leaves none behind. Cheaper substitute: one window.
+- [x] Open an owned pop-up without taking focus in `src/popup.c`. Done when: the owner stays drawn active and the pop-up is above it. Cheaper substitute: a child area.
+- [x] Add its functions to tier 1 in `abi/tiers.json` with what the OS must give. Done when: the import check passes and a lower tier is refused. Cheaper substitute: an unchecked call.
+- [x] Place it by monitor work area and scale in `src/popup.c`. Done when: a pop-up at each edge of two monitors with different scales is whole. Cheaper substitute: the first monitor.
+- [x] Close pop-ups when the owner moves, loses focus or closes, in `src/popup.c`. Done when: a recorded script leaves none. Cheaper substitute: a timer.
+- [x] Report a window that could not be made in `include/impossible/window.h`. Done when: a planted failure reaches the program by name. Cheaper substitute: a silent return.
+- [x] Give per-window minimum size, state, icon and title-bar area in `include/impossible/window.h`. Done when: snapping, maximising and restoring keep the content right. Cheaper substitute: a fixed frame.
+- [x] Commit: `windows: several windows and pop-ups`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-11 | §1 | 77ad08e7ef6cb7bf1b66c729b97982a0613057b5
+> **Review:** `docs/reviews/d07-t01-s1.json`
 
 ## 2. Clipboard
 

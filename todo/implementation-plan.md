@@ -45,7 +45,7 @@ Sections: 6 | Checklist items: 42
 
 | Status | Reference  | Deliverable                                   | Needs                         | Items |
 | ------ | ---------- | --------------------------------------------- | ----------------------------- | ----- |
-| [ ]    | D07 T01 §1 | Several windows and pop-up windows            | windows-host, display-session | 8     |
+| [x]    | D07 T01 §1 | Several windows and pop-up windows            | windows-host, display-session | 8     |
 | [ ]    | D07 T01 §2 | Clipboard                                     | windows-host, display-session | 8     |
 | [ ]    | D01 T01 §7 | Button, toggle switch, text box and list view | windows-host, display-session | 8     |
 | [ ]    | D06 T01 §1 | A host's own engine                           | none                          | 4     |
@@ -312,6 +312,6 @@ Sections: 3 | Checklist items: 8
 | [ ]    | D01 T01 §21 | Transition and bench P3 polish    | none                                    | 2     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 59/250 verified sections, 36 ready to run now.
+Progress: 60/250 verified sections, 36 ready to run now.
 
-Checklist: 326/1873 items completed (includes Commit items).
+Checklist: 334/1873 items completed (includes Commit items).
