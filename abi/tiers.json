@@ -148,7 +148,9 @@
           "GlobalLock",
           "GlobalSize",
           "GlobalUnlock",
-          "ReadDirectoryChangesW"
+          "MultiByteToWideChar",
+          "ReadDirectoryChangesW",
+          "SetLastError"
         ],
         "shell32.dll": [
           "DragAcceptFiles",

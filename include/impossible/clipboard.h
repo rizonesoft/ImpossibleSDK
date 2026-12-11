@@ -26,11 +26,12 @@ typedef enum im_clipboard_error {
 } im_clipboard_error;
 
 /* One format currently offered on the system clipboard.
-   size_available is true for memory-backed formats (size_bytes is the GlobalSize allocation size)
-   and false for non-memory or delayed-render formats (such as CF_BITMAP or CF_OWNERDISPLAY). */
+   im_clipboard_list_formats populates id and name without calling GetClipboardData so delayed-render
+   owners are never materialized during enumeration (size_available is false, size_bytes is 0).
+   Use im_clipboard_get_format_size to query a specific format's memory allocation size. */
 typedef struct im_clipboard_format_info {
     uint32_t id;
-    char name[128];
+    char name[768];
     size_t size_bytes;
     bool size_available;
 } im_clipboard_format_info;
@@ -62,10 +63,15 @@ bool im_clipboard_set_text(im_window *owner, const char *utf8, size_t len);
    Free *out_utf8 with im_clipboard_free. */
 bool im_clipboard_get_text(im_window *owner, char **out_utf8, size_t *out_len);
 
-/* Enumerate every format currently offered on the clipboard, preserving each Windows format ID,
-   its standard or registered name (or "Format #<id>" when unnamed), and its memory size when available.
-   Free *out_formats with im_clipboard_free. */
+/* Enumerate every format currently offered on the clipboard, preserving each Windows format ID
+   and its complete standard or registered name (or "Format #<id>" when unnamed) without triggering
+   delayed rendering. Free *out_formats with im_clipboard_free. */
 bool im_clipboard_list_formats(im_window *owner, im_clipboard_format_info **out_formats, size_t *out_count);
+
+/* Query the Win32 GlobalSize allocation size of one offered clipboard format.
+   Sets *out_available to false and *out_size to 0 for non-memory formats (such as CF_BITMAP or
+   CF_OWNERDISPLAY) or when no handle is available. May trigger delayed rendering for the queried format. */
+bool im_clipboard_get_format_size(im_window *owner, uint32_t format_id, size_t *out_size, bool *out_available);
 
 /* Write a list of UTF-8 file paths to the clipboard as a Unicode CF_HDROP (DROPFILES) block. */
 bool im_clipboard_set_files(im_window *owner, const char *const *utf8_paths, size_t count);
@@ -83,7 +89,8 @@ bool im_clipboard_set_private_with_text(im_window *owner, const char *format_nam
                                         const char *fallback_utf8, size_t fallback_len);
 
 /* Read a registered private format's raw bytes from the clipboard into a newly allocated buffer.
-   Free *out_data with im_clipboard_free. */
+   All published allocations are zero-initialized; *out_len reports the Win32 GlobalSize allocation
+   size (which Windows may round up with trailing zero bytes). Free *out_data with im_clipboard_free. */
 bool im_clipboard_get_private(im_window *owner, const char *format_name,
                               uint8_t **out_data, size_t *out_len);
 

@@ -7481,18 +7481,50 @@ class ClipboardTests(unittest.TestCase):
         exe = build_dir / "test" / "test-clipboard.exe"
         self.assertTrue(exe.is_file(), f"missing {exe}")
 
-        # Tier boundary: linked consumer of im_win_host_add_clipboard passes Tier 2 and is refused at Tier 1,
-        # while Tier 1 host/window binaries remain Tier 1.
-        r_t2 = subprocess.run(
-            [sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "2", "--allow-test-build"],
-            capture_output=True, text=True, timeout=60,
-        )
-        self.assertEqual(r_t2.returncode, 0, r_t2.stdout + r_t2.stderr)
-        r_t1 = subprocess.run(
-            [sys.executable, str(ROOT / "tools/check_imports.py"), str(exe), "--tier", "1", "--allow-test-build"],
-            capture_output=True, text=True, timeout=60,
-        )
-        self.assertNotEqual(r_t1.returncode, 0, "Tier 2 clipboard consumer must be refused at Tier 1")
+        # Tier boundary: a dedicated linked consumer whose ONLY clipboard dependency is im_win_host_add_clipboard
+        # must pass Tier 2 and fail Tier 1 naming a clipboard import, while Tier 1 host/window binaries remain Tier 1.
+        clang = next(c for c in (LLVM / f"x86_64-w64-mingw32-clang{EXE}", LLVM / f"clang{EXE}") if c.is_file())
+        with tempfile.TemporaryDirectory(prefix="clip_tier_") as td:
+            tdp = Path(td)
+            src = tdp / "adapter_only.c"
+            out_exe = tdp / "adapter_only.exe"
+            src.write_text(
+                '#include <impossible/clipboard.h>\n'
+                '#include <impossible/win_host.h>\n'
+                '#include "host.h"\n'
+                'int im_main(void) {\n'
+                '    im_host h = {0};\n'
+                '    im_win_host_init(&h, NULL);\n'
+                '    return im_win_host_add_clipboard(&h) ? 0 : 1;\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            rc_c = subprocess.run(
+                [
+                    str(clang), "-std=c11", "-O2", "-nostdlib",
+                    "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
+                    str(src),
+                    str(build_dir / "libImpossibleSDK.a"),
+                    str(build_dir / "libImpossibleUI.a"),
+                    str(build_dir / "generated" / "libim_win.a"),
+                    "-Wl,-e,impossible_start", "-Wl,--subsystem,console",
+                    "-o", str(out_exe),
+                ],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(rc_c.returncode, 0, rc_c.stdout + rc_c.stderr)
+            r_t2 = subprocess.run(
+                [sys.executable, str(ROOT / "tools/check_imports.py"), str(out_exe), "--tier", "2"],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(r_t2.returncode, 0, r_t2.stdout + r_t2.stderr)
+            r_t1 = subprocess.run(
+                [sys.executable, str(ROOT / "tools/check_imports.py"), str(out_exe), "--tier", "1"],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertNotEqual(r_t1.returncode, 0, "im_win_host_add_clipboard consumer must be refused at Tier 1")
+            self.assertIn("OpenClipboard", r_t1.stdout + r_t1.stderr)
+
         for tier1_bin, allow_test in ((build_dir / "hello-window.exe", False), (build_dir / "test" / "test-host.exe", True)):
             if tier1_bin.is_file():
                 cmd = [sys.executable, str(ROOT / "tools/check_imports.py"), str(tier1_bin), "--tier", "1"]
@@ -7503,105 +7535,73 @@ class ClipboardTests(unittest.TestCase):
 
         if self._can_run_win_exe():
             # Default mode is strictly pure: zero desktop clipboard access.
-            r = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+            clean_env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_LIVE_CLIPBOARD"}
+            r = subprocess.run([str(exe)], env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
             self.assertEqual(r.returncode, 0, f"test-clipboard pure failed rc={r.returncode}: {r.stdout}{r.stderr}")
             self.assertIn("test-clipboard pure OK", r.stdout)
+            # Direct mutating invocations MUST be refused by the executable when IMPOSSIBLE_LIVE_CLIPBOARD != 1.
+            for bad_args in (["--live-clipboard"], ["--try-set-text", "nope"]):
+                r_ref = subprocess.run([str(exe)] + bad_args, env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+                self.assertEqual(r_ref.returncode, 77, f"{bad_args} must exit 77 without opt-in: {r_ref.stdout}{r_ref.stderr}")
+                self.assertIn("REFUSED:", r_ref.stdout)
         else:
-            # Ordinary Ubuntu Linux: compile and run a native host C test against src/clipboard_parse.h.
+            # Ordinary Ubuntu Linux: compile and run the shared pure test body against src/clipboard_parse.h.
             cc = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
             self.assertIsNotNone(cc, "need a host C compiler on Linux to run pure clipboard codec tests")
-            driver = r'''
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include "clipboard_parse.h"
-int main(void) {
-    /* 10M-char non-BMP round trip */
-    size_t n_ascii = 9999998u, len = n_ascii + 8u;
-    char *s = (char *)malloc(len + 1u);
-    if (!s) return 1;
-    for (size_t i = 0; i < n_ascii; i++) s[i] = (char)('A' + (i % 26u));
-    const uint8_t em[8] = {0xF0,0x9F,0x98,0x80, 0xF0,0x9F,0x98,0x80};
-    memcpy(s + n_ascii, em, 8);
-    s[len] = '\0';
-    size_t units = 0;
-    if (im_clip_utf8_to_utf16_len(s, len, &units) != IM_CLIP_PARSE_OK || units != n_ascii + 4u) return 2;
-    size_t u16b = (units + 1u) * 2u;
-    uint8_t *u16 = (uint8_t *)malloc(u16b);
-    char *dec = (char *)malloc(len + 1u);
-    size_t out_b = 0, dec_len = 0;
-    if (im_clip_utf8_to_utf16_bytes(s, len, u16, u16b, &out_b) != IM_CLIP_PARSE_OK) return 3;
-    if (im_clip_decode_unicodetext(u16, u16b, dec, len + 1u, &dec_len) != IM_CLIP_PARSE_OK) return 4;
-    if (dec_len != len || memcmp(dec, s, len + 1u) != 0) return 5;
-    free(dec); free(u16); free(s);
-    /* 40 planted bad blocks */
-    uint8_t b[40][64]; size_t sz[40]; bool is_drop[40];
-    memset(b, 0, sizeof(b)); memset(sz, 0, sizeof(sz));
-    for (int i = 0; i < 40; i++) is_drop[i] = (i < 30);
-    sz[0]=0; sz[1]=1; sz[2]=4; sz[3]=16; sz[4]=19;
-    uint32_t low[5]={0,1,10,18,19};
-    for (int i=0;i<5;i++){ im_clip_wr32(b[5+i],low[i]); im_clip_wr32(b[5+i]+16,1); sz[5+i]=40; }
-    uint32_t hi[5]={20,21,41,1000,0xFFFFFFFFu}; size_t hsz[5]={20,20,40,40,40};
-    for (int i=0;i<5;i++){ im_clip_wr32(b[10+i],hi[i]); im_clip_wr32(b[10+i]+16,1); sz[10+i]=hsz[i]; }
-    im_clip_wr32(b[15],21); im_clip_wr32(b[15]+16,1); sz[15]=32;
-    im_clip_wr32(b[16],23); im_clip_wr32(b[16]+16,1); sz[16]=32;
-    im_clip_wr32(b[17],20); im_clip_wr32(b[17]+16,1); sz[17]=24;
-    im_clip_wr32(b[18],20); im_clip_wr32(b[18]+16,0); sz[18]=24;
-    im_clip_wr32(b[19],20); im_clip_wr32(b[19]+16,1); sz[19]=21;
-    im_clip_wr32(b[20],20); im_clip_wr32(b[20]+16,1); im_clip_wr16(b[20]+20,'C'); im_clip_wr16(b[20]+22,':'); sz[20]=24;
-    im_clip_wr32(b[21],20); im_clip_wr32(b[21]+16,1); im_clip_wr16(b[21]+20,'C'); sz[21]=24;
-    im_clip_wr32(b[22],20); im_clip_wr32(b[22]+16,1); im_clip_wr16(b[22]+20,'C'); sz[22]=25;
-    im_clip_wr32(b[23],20); im_clip_wr32(b[23]+16,1); im_clip_wr16(b[23]+20,0xD800u); sz[23]=26;
-    im_clip_wr32(b[24],20); im_clip_wr32(b[24]+16,1); im_clip_wr16(b[24]+20,0xDC00u); sz[24]=26;
-    im_clip_wr32(b[25],20); im_clip_wr32(b[25]+16,1); im_clip_wr16(b[25]+20,0xD800u); im_clip_wr16(b[25]+22,'a'); sz[25]=28;
-    im_clip_wr32(b[26],20); im_clip_wr32(b[26]+16,1); im_clip_wr16(b[26]+20,'a'); im_clip_wr16(b[26]+24,'b'); sz[26]=26;
-    im_clip_wr32(b[27],20); im_clip_wr32(b[27]+16,0); b[27][20]='C'; b[27][21]=':'; sz[27]=22;
-    im_clip_wr32(b[28],20); im_clip_wr32(b[28]+16,0); b[28][20]='C'; sz[28]=22;
-    im_clip_wr32(b[29],20); im_clip_wr32(b[29]+16,0); b[29][20]='a'; b[29][22]='b'; sz[29]=23;
-    sz[30]=0; b[31][0]='A'; sz[31]=1; im_clip_wr16(b[32],'A'); sz[32]=2;
-    im_clip_wr16(b[33],'A'); im_clip_wr16(b[33]+2,'B'); sz[33]=5;
-    im_clip_wr16(b[34],0xD800u); sz[34]=4;
-    im_clip_wr16(b[35],0xDBFFu); im_clip_wr16(b[35]+2,'x'); sz[35]=6;
-    im_clip_wr16(b[36],0xDC00u); sz[36]=4;
-    im_clip_wr16(b[37],0xDFFFu); sz[37]=4;
-    im_clip_wr16(b[38],'A'); im_clip_wr16(b[38]+2,0xD83Du); sz[38]=4;
-    im_clip_wr16(b[39],0xD83Du); im_clip_wr16(b[39]+2,0xD83Du); sz[39]=6;
-    for (int i = 0; i < 40; i++) {
-        size_t x = 0, y = 0;
-        im_clip_parse_status st = is_drop[i]
-            ? im_clip_validate_dropfiles(sz[i] ? b[i] : NULL, sz[i], &x, &y)
-            : im_clip_validate_unicodetext(sz[i] ? b[i] : NULL, sz[i], &x, &y);
-        if (st != IM_CLIP_PARSE_MALFORMED) return 10 + i;
-    }
-    puts("linux clipboard pure OK");
-    return 0;
-}
-'''
+            driver = (
+                '#include <stdio.h>\n'
+                '#include <stdlib.h>\n'
+                '#include <string.h>\n'
+                '#include "clipboard_parse.h"\n'
+                '#define CHECK(cond, msg) do { if (!(cond)) { fprintf(stderr, "FAIL: %s\\n", msg); return 1; } } while (0)\n'
+                '#define CLIP_ALLOC(sz) malloc((sz))\n'
+                '#define CLIP_FREE(p) free((p))\n'
+                'static bool str_eq(const char *a, const char *b) { return a && b && strcmp(a, b) == 0; }\n'
+                'static size_t cstr_len(const char *s) { return s ? strlen(s) : 0u; }\n'
+                '#include "clipboard_pure_tests.inc"\n'
+                'int main(void) {\n'
+                '    if (run_shared_pure_clipboard_tests() != 0) return 1;\n'
+                '    puts("linux clipboard pure OK");\n'
+                '    return 0;\n'
+                '}\n'
+            )
             with tempfile.TemporaryDirectory(prefix="clip_linux_") as td:
                 c_src = Path(td) / "clip_pure.c"
                 c_bin = Path(td) / "clip_pure"
                 c_src.write_text(driver, encoding="utf-8")
-                rc = subprocess.run([cc, "-std=c11", "-O2", "-I", str(ROOT / "src"), str(c_src), "-o", str(c_bin)],
-                                    capture_output=True, text=True, timeout=60)
+                rc = subprocess.run(
+                    [cc, "-std=c11", "-O2", "-I", str(ROOT / "src"), "-I", str(ROOT / "tests/fixtures"), str(c_src), "-o", str(c_bin)],
+                    capture_output=True, text=True, timeout=60,
+                )
                 self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
                 rr = subprocess.run([str(c_bin)], capture_output=True, text=True, timeout=60)
                 self.assertEqual(rr.returncode, 0, rr.stdout + rr.stderr)
                 self.assertIn("linux clipboard pure OK", rr.stdout)
 
     def test_clipboard_live_windows_roundtrips(self):
+        if os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true":
+            self.assertEqual(
+                os.environ.get("IMPOSSIBLE_LIVE_CLIPBOARD"), "1",
+                "hosted windows-latest CI must enable IMPOSSIBLE_LIVE_CLIPBOARD=1 and never skip live clipboard tests",
+            )
         if os.name != "nt" or os.environ.get("IMPOSSIBLE_LIVE_CLIPBOARD") != "1":
             self.skipTest("live clipboard tests run only on hosted windows-latest CI with IMPOSSIBLE_LIVE_CLIPBOARD=1")
         exe = self._build_dir() / "test" / "test-clipboard.exe"
         self.assertTrue(exe.is_file(), f"missing {exe}")
 
-        # 1. In-process live scenarios (bound/unbound/closed owner, empty vs absent, truncation & retry,
-        #    mixed format enumeration with CF_BITMAP, live malformed CF_HDROP rejection, private+text & 3-stage faults).
+        # 1. In-process live scenarios (bound/unbound/closed owner, empty vs absent, UTF-8 boundary truncation & retry,
+        #    mixed format enumeration with long non-ASCII name + CF_BITMAP + delayed-render owner, live malformed CF_HDROP,
+        #    private+text + 3-stage fault injection leaving stage 3 partial publication on clipboard).
         r_live = subprocess.run([str(exe), "--live-clipboard"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
         self.assertEqual(r_live.returncode, 0, f"--live-clipboard failed: {r_live.stdout}{r_live.stderr}")
         self.assertIn("test-clipboard live OK", r_live.stdout)
 
+        # 1b. Independent child process verifies surviving private payload bytes (and zero padding) + absent text after stage 3.
+        r_part = subprocess.run([str(exe), "--verify-partial", "ImpossibleSDK.PrivateTest"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        self.assertEqual(r_part.returncode, 0, f"independent partial-publication reader failed: {r_part.stdout}{r_part.stderr}")
+
         with tempfile.TemporaryDirectory(prefix="clip_ci_") as td:
-            tdp = Path(td)
+            tdp = Path(td).resolve()
             # 2. Cross-process 10,000,000-character non-BMP round trip through im_host_clipboard_set_utf8/get_utf8.
             big_text = ("ABCDEFGHIJKLMNOPQRSTUVWXYZ" * 384615) + "ABCDEFGH" + "\U0001F600\U0001F600"
             self.assertEqual(len(big_text), 10_000_000)
@@ -7621,12 +7621,8 @@ int main(void) {
             f2.write_text("two", encoding="utf-8")
             want_paths = [str(f1), str(f2)]
 
-            # Direction A: PowerShell 5.1 Set-Clipboard -Path -> SDK im_clipboard_get_files
             ps_set = tdp / "set_files.ps1"
-            ps_set.write_text(
-                f"Set-Clipboard -Path @('{str(f1)}', '{str(f2)}')\n",
-                encoding="utf-8-sig",
-            )
+            ps_set.write_text(f"Set-Clipboard -Path @('{str(f1)}', '{str(f2)}')\n", encoding="utf-8-sig")
             rp1 = subprocess.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_set)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
@@ -7637,7 +7633,6 @@ int main(void) {
             self.assertEqual(rgf.returncode, 0, rgf.stdout + rgf.stderr)
             self.assertEqual(got_list.read_text(encoding="utf-8").splitlines(), want_paths)
 
-            # Direction B: SDK im_clipboard_set_files -> PowerShell 5.1 Get-Clipboard -Format FileDropList
             in_list = tdp / "in_files.txt"
             in_list.write_text("\n".join(want_paths) + "\n", encoding="utf-8")
             wsf = subprocess.run([str(exe), "--write-files-from", str(in_list)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
@@ -7657,39 +7652,40 @@ int main(void) {
             self.assertEqual(rp2.returncode, 0, rp2.stdout + rp2.stderr)
             self.assertEqual(ps_out.read_text(encoding="utf-8").splitlines(), want_paths)
 
-            # 4. Synchronized cross-process busy-clipboard waits: short hold (150 ms) succeeds, sustained hold (1500 ms) fails busy in < 1 s.
+            # 4. Synchronized cross-process busy-clipboard waits with already-running contender.
             def run_with_holder(hold_ms, ready_name):
                 ready_file = tdp / ready_name
-                proc = subprocess.Popen(
+                contender = subprocess.Popen(
+                    [str(exe), "--wait-then-try-set-text", str(ready_file), "contended"],
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                )
+                holder = subprocess.Popen(
                     [str(exe), "--hold-ms", str(hold_ms), str(ready_file)],
-                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                 )
                 try:
-                    deadline = time.monotonic() + 10.0
-                    while not ready_file.is_file():
-                        self.assertLess(time.monotonic(), deadline, "holder did not signal ready")
-                        self.assertIsNone(proc.poll(), "holder exited before signaling ready")
-                        time.sleep(0.01)
-                    res = subprocess.run([str(exe), "--try-set-text", "contended"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
-                    proc.wait(timeout=15)
-                    return res
+                    c_out, c_err = contender.communicate(timeout=30)
+                    holder.wait(timeout=15)
+                    return contender.returncode, c_out, c_err
                 finally:
-                    if proc.poll() is None:
-                        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True, timeout=10)
+                    for p in (contender, holder):
+                        if p.poll() is None:
+                            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=10)
 
-            short_res = run_with_holder(150, "ready_short.txt")
-            self.assertEqual(short_res.returncode, 0, f"short hold should succeed: {short_res.stdout}{short_res.stderr}")
-            self.assertTrue(short_res.stdout.startswith("OK "), short_res.stdout)
+            s_rc, s_out, s_err = run_with_holder(200, "ready_short.txt")
+            self.assertEqual(s_rc, 0, f"short hold should succeed: {s_out}{s_err}")
+            s_toks = s_out.strip().split()
+            self.assertEqual(s_toks[0], "OK", s_out)
+            self.assertGreaterEqual(int(s_toks[1]), 50, f"contender did not actually wait for holder ({s_out})")
 
-            long_res = run_with_holder(1500, "ready_long.txt")
-            self.assertEqual(long_res.returncode, 60, f"sustained hold should fail busy: {long_res.stdout}{long_res.stderr}")
-            toks = long_res.stdout.strip().split()
-            self.assertEqual(toks[:2], ["ERR", "busy"], long_res.stdout)
-            elapsed_ms = int(toks[2])
+            l_rc, l_out, l_err = run_with_holder(1500, "ready_long.txt")
+            self.assertEqual(l_rc, 60, f"sustained hold should fail busy: {l_out}{l_err}")
+            l_toks = l_out.strip().split()
+            self.assertEqual(l_toks[:2], ["ERR", "busy"], l_out)
+            elapsed_ms = int(l_toks[2])
             self.assertGreaterEqual(elapsed_ms, 300, f"returned busy too early ({elapsed_ms} ms)")
             self.assertLess(elapsed_ms, 1000, f"busy wait exceeded 1 second ({elapsed_ms} ms)")
 
-            # Fresh operation succeeds immediately after release.
             after_res = subprocess.run([str(exe), "--try-set-text", "after-release"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
             self.assertEqual(after_res.returncode, 0, after_res.stdout + after_res.stderr)
 

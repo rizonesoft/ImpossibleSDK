@@ -38,16 +38,16 @@ im_clipboard_error im_clipboard_last_error(void) {
 
 const char *im_clipboard_error_name(im_clipboard_error err) {
     switch (err) {
-        case IM_CLIPBOARD_OK:               return "ok";
-        case IM_CLIPBOARD_ERR_INVALID:      return "invalid";
-        case IM_CLIPBOARD_ERR_BUSY:         return "busy";
-        case IM_CLIPBOARD_ERR_NO_DATA:      return "no_data";
-        case IM_CLIPBOARD_ERR_MALFORMED:    return "malformed";
-        case IM_CLIPBOARD_ERR_TOO_LARGE:    return "too_large";
+        case IM_CLIPBOARD_OK:                return "ok";
+        case IM_CLIPBOARD_ERR_INVALID:       return "invalid";
+        case IM_CLIPBOARD_ERR_BUSY:          return "busy";
+        case IM_CLIPBOARD_ERR_NO_DATA:       return "no_data";
+        case IM_CLIPBOARD_ERR_MALFORMED:     return "malformed";
+        case IM_CLIPBOARD_ERR_TOO_LARGE:     return "too_large";
         case IM_CLIPBOARD_ERR_OUT_OF_MEMORY: return "out_of_memory";
-        case IM_CLIPBOARD_ERR_PARTIAL:      return "partial";
-        case IM_CLIPBOARD_ERR_SYSTEM:       return "system";
-        default:                            return "unknown";
+        case IM_CLIPBOARD_ERR_PARTIAL:       return "partial";
+        case IM_CLIPBOARD_ERR_SYSTEM:        return "system";
+        default:                             return "unknown";
     }
 }
 
@@ -71,7 +71,6 @@ void im_clipboard_free(void *ptr) {
 void im_clipboard_files_free(im_clipboard_files *files) {
     if (!files) return;
     if (files->paths) {
-        /* paths[0] points to the flat string arena allocated in one block if count > 0. */
         if (files->count > 0u && files->paths[0]) {
             im_clipboard_free(files->paths[0]);
         }
@@ -97,18 +96,11 @@ static int consume_test_fail_stage(int expected) {
     return 0;
 }
 
-/* Lazy per-process message-only fallback owner window (only used when owner is NULL or closed). */
-static HWND g_helper_hwnd = NULL;
-static DWORD g_helper_tid = 0u;
-
+/* Per-operation message-only owner window when owner is NULL or closed (thread-safe, zero stale HWND risk). */
 static HWND acquire_owner_hwnd(im_window *owner, bool *out_temp) {
     *out_temp = false;
     if (owner && owner->state && owner->state->native && !owner->state->closing) {
         return owner->state->native;
-    }
-    DWORD tid = GetCurrentThreadId();
-    if (g_helper_hwnd && g_helper_tid == tid) {
-        return g_helper_hwnd;
     }
     HINSTANCE inst = GetModuleHandleW(NULL);
     WNDCLASSEXW wc = {
@@ -123,12 +115,7 @@ static HWND acquire_owner_hwnd(im_window *owner, bool *out_temp) {
     HWND h = CreateWindowExW(0, IM_CLIPBOARD_OWNER_CLASS, L"", 0, 0, 0, 0, 0,
                              HWND_MESSAGE, NULL, inst, NULL);
     if (!h) return NULL;
-    if (!g_helper_hwnd) {
-        g_helper_hwnd = h;
-        g_helper_tid = tid;
-    } else {
-        *out_temp = true;
-    }
+    *out_temp = true;
     return h;
 }
 
@@ -177,7 +164,7 @@ static HGLOBAL alloc_unicodetext_hglobal(const char *utf8, size_t len, im_clipbo
         return NULL;
     }
     size_t need = (units + 1u) * 2u;
-    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, need);
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, need);
     if (!h) {
         *out_err = IM_CLIPBOARD_ERR_OUT_OF_MEMORY;
         return NULL;
@@ -207,13 +194,19 @@ static UINT register_format_utf8(const char *format_name, im_clipboard_error *ou
     }
     size_t name_len = 0u;
     while (format_name[name_len] != '\0') name_len++;
-    if (name_len > 255u) {
+    if (name_len > 765u) {
+        *out_err = IM_CLIPBOARD_ERR_INVALID;
+        return 0u;
+    }
+    size_t units = 0u;
+    im_clip_parse_status st = im_clip_utf8_to_utf16_len(format_name, name_len, &units);
+    if (st != IM_CLIP_PARSE_OK || units == 0u || units > 255u) {
         *out_err = IM_CLIPBOARD_ERR_INVALID;
         return 0u;
     }
     uint8_t wbytes[514];
     size_t out_b = 0u;
-    im_clip_parse_status st = im_clip_utf8_to_utf16_bytes(format_name, name_len, wbytes, sizeof(wbytes), &out_b);
+    st = im_clip_utf8_to_utf16_bytes(format_name, name_len, wbytes, sizeof(wbytes), &out_b);
     if (st != IM_CLIP_PARSE_OK) {
         *out_err = map_parse_status(st);
         return 0u;
@@ -228,6 +221,66 @@ static UINT register_format_utf8(const char *format_name, im_clipboard_error *ou
     }
     *out_err = IM_CLIPBOARD_OK;
     return fmt;
+}
+
+/* Convert one ANSI (active CP_ACP) path slice to UTF-8 via MultiByteToWideChar. */
+static bool win_acp_to_utf8(void *ctx, const uint8_t *ansi, size_t ansi_len,
+                            char *out_utf8, size_t out_cap, size_t *out_len) {
+    (void)ctx;
+    if (ansi_len == 0u) {
+        if (out_len) *out_len = 0u;
+        return true;
+    }
+    if (ansi_len > (size_t)INT32_MAX) return false;
+    int wlen = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, (LPCCH)ansi, (int)ansi_len, NULL, 0);
+    if (wlen <= 0) return false;
+    HANDLE heap = GetProcessHeap();
+    if (!heap) return false;
+    size_t wbytes_len = (size_t)(wlen + 1) * 2u;
+    WCHAR *wbuf = (WCHAR *)HeapAlloc(heap, 0, (size_t)(wlen + 1) * sizeof(WCHAR));
+    if (!wbuf) return false;
+    int got = MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, (LPCCH)ansi, (int)ansi_len, wbuf, wlen);
+    if (got != wlen) {
+        HeapFree(heap, 0, wbuf);
+        return false;
+    }
+    wbuf[wlen] = 0;
+    uint8_t *wbytes = (uint8_t *)HeapAlloc(heap, 0, wbytes_len);
+    if (!wbytes) {
+        HeapFree(heap, 0, wbuf);
+        return false;
+    }
+    for (int i = 0; i <= wlen; i++) im_clip_wr16(wbytes + (size_t)i * 2u, (uint16_t)wbuf[i]);
+    HeapFree(heap, 0, wbuf);
+
+    size_t u16_units = 0u, u8_len = 0u;
+    im_clip_parse_status st = im_clip_validate_unicodetext(wbytes, wbytes_len, &u16_units, &u8_len);
+    if (st != IM_CLIP_PARSE_OK) {
+        HeapFree(heap, 0, wbytes);
+        return false;
+    }
+    if (out_len) *out_len = u8_len;
+    bool ok = true;
+    if (out_utf8) {
+        if (out_cap < u8_len) {
+            ok = false;
+        } else {
+            char *tmp = (char *)HeapAlloc(heap, 0, u8_len + 1u);
+            if (!tmp) {
+                ok = false;
+            } else {
+                size_t dec = 0u;
+                ok = (im_clip_decode_unicodetext(wbytes, wbytes_len, tmp, u8_len + 1u, &dec) == IM_CLIP_PARSE_OK &&
+                      dec == u8_len);
+                if (ok) {
+                    for (size_t i = 0u; i < u8_len; i++) out_utf8[i] = tmp[i];
+                }
+                HeapFree(heap, 0, tmp);
+            }
+        }
+    }
+    HeapFree(heap, 0, wbytes);
+    return ok;
 }
 
 bool im_clipboard_set_text(im_window *owner, const char *utf8, size_t len) {
@@ -263,6 +316,42 @@ bool im_clipboard_set_text(im_window *owner, const char *utf8, size_t len) {
     }
     CloseClipboard();
     release_owner_hwnd(hwnd, is_temp);
+    set_last_err(IM_CLIPBOARD_OK);
+    return true;
+}
+
+/* Measure UTF-8 length of CF_UNICODETEXT without allocating or decoding a full copy. */
+static bool clipboard_measure_text_utf8(im_window *owner, size_t *out_len) {
+    if (out_len) *out_len = 0u;
+    HWND hwnd = NULL;
+    bool is_temp = false;
+    if (!open_clipboard_bounded(owner, &hwnd, &is_temp)) return false;
+
+    HANDLE h = GetClipboardData(CF_UNICODETEXT);
+    if (!h) {
+        CloseClipboard();
+        release_owner_hwnd(hwnd, is_temp);
+        set_last_err(IM_CLIPBOARD_ERR_NO_DATA);
+        return false;
+    }
+    size_t gsize = (size_t)GlobalSize(h);
+    const uint8_t *raw = (const uint8_t *)GlobalLock(h);
+    if (!raw) {
+        CloseClipboard();
+        release_owner_hwnd(hwnd, is_temp);
+        set_last_err(IM_CLIPBOARD_ERR_MALFORMED);
+        return false;
+    }
+    size_t u16_units = 0u, utf8_len = 0u;
+    im_clip_parse_status st = im_clip_validate_unicodetext(raw, gsize, &u16_units, &utf8_len);
+    GlobalUnlock(h);
+    CloseClipboard();
+    release_owner_hwnd(hwnd, is_temp);
+    if (st != IM_CLIP_PARSE_OK) {
+        set_last_err(map_parse_status(st));
+        return false;
+    }
+    if (out_len) *out_len = utf8_len;
     set_last_err(IM_CLIPBOARD_OK);
     return true;
 }
@@ -362,8 +451,19 @@ bool im_clipboard_list_formats(im_window *owner, im_clipboard_format_info **out_
     size_t count = 0u, cap = 0u;
     UINT fmt = 0u;
     for (;;) {
+        SetLastError(ERROR_SUCCESS);
         fmt = EnumClipboardFormats(fmt);
-        if (fmt == 0u) break;
+        if (fmt == 0u) {
+            DWORD err = GetLastError();
+            if (err != ERROR_SUCCESS) {
+                if (arr) HeapFree(heap, 0, arr);
+                CloseClipboard();
+                release_owner_hwnd(hwnd, is_temp);
+                set_last_err(IM_CLIPBOARD_ERR_SYSTEM);
+                return false;
+            }
+            break;
+        }
         if (count == cap) {
             size_t new_cap = cap > 0u ? cap * 2u : 16u;
             size_t bytes = new_cap * sizeof(im_clipboard_format_info);
@@ -390,42 +490,23 @@ bool im_clipboard_list_formats(im_window *owner, im_clipboard_format_info **out_
         if (std_name) {
             copy_cstr(info->name, sizeof(info->name), std_name);
         } else {
-            WCHAR wbuf[128];
-            int wn = GetClipboardFormatNameW(fmt, wbuf, 128);
+            WCHAR wbuf[260];
+            int wn = GetClipboardFormatNameW(fmt, wbuf, 260);
             if (wn > 0) {
-                if (wn >= 128) wn = 127;
+                if (wn >= 260) wn = 259;
                 wbuf[wn] = 0;
-                uint8_t wbytes[256];
+                uint8_t wbytes[520];
                 for (int i = 0; i <= wn; i++) im_clip_wr16(wbytes + (size_t)i * 2u, (uint16_t)wbuf[i]);
                 size_t u8len = 0u;
-                char u8tmp[384];
-                if (im_clip_decode_unicodetext(wbytes, (size_t)(wn + 1) * 2u, u8tmp, sizeof(u8tmp), &u8len) == IM_CLIP_PARSE_OK) {
-                    copy_cstr(info->name, sizeof(info->name), u8tmp);
-                } else {
+                if (im_clip_decode_unicodetext(wbytes, (size_t)(wn + 1) * 2u,
+                                               info->name, sizeof(info->name), &u8len) != IM_CLIP_PARSE_OK) {
                     im_clip_format_fallback_name((uint32_t)fmt, info->name, sizeof(info->name));
                 }
             } else {
                 im_clip_format_fallback_name((uint32_t)fmt, info->name, sizeof(info->name));
             }
         }
-
-        if (!im_clip_format_is_non_memory((uint32_t)fmt)) {
-            HANDLE h = GetClipboardData(fmt);
-            if (h) {
-                size_t sz = (size_t)GlobalSize(h);
-                if (sz > 0u) {
-                    info->size_bytes = sz;
-                    info->size_available = true;
-                } else {
-                    void *p = GlobalLock(h);
-                    if (p) {
-                        GlobalUnlock(h);
-                        info->size_bytes = 0u;
-                        info->size_available = true;
-                    }
-                }
-            }
-        }
+        /* Do NOT call GetClipboardData here so delayed-render owners are never materialized during enumeration. */
         count++;
     }
 
@@ -437,6 +518,38 @@ bool im_clipboard_list_formats(im_window *owner, im_clipboard_format_info **out_
     return true;
 }
 
+bool im_clipboard_get_format_size(im_window *owner, uint32_t format_id, size_t *out_size, bool *out_available) {
+    if (out_size) *out_size = 0u;
+    if (out_available) *out_available = false;
+    if (format_id == 0u || !out_size || !out_available) {
+        set_last_err(IM_CLIPBOARD_ERR_INVALID);
+        return false;
+    }
+    HWND hwnd = NULL;
+    bool is_temp = false;
+    if (!open_clipboard_bounded(owner, &hwnd, &is_temp)) return false;
+
+    if (im_clip_format_is_non_memory(format_id)) {
+        CloseClipboard();
+        release_owner_hwnd(hwnd, is_temp);
+        set_last_err(IM_CLIPBOARD_OK);
+        return true;
+    }
+    HANDLE h = GetClipboardData((UINT)format_id);
+    if (h) {
+        SetLastError(ERROR_SUCCESS);
+        size_t sz = (size_t)GlobalSize(h);
+        if (sz > 0u || GetLastError() == ERROR_SUCCESS) {
+            *out_size = sz;
+            *out_available = true;
+        }
+    }
+    CloseClipboard();
+    release_owner_hwnd(hwnd, is_temp);
+    set_last_err(IM_CLIPBOARD_OK);
+    return true;
+}
+
 bool im_clipboard_set_files(im_window *owner, const char *const *utf8_paths, size_t count) {
     size_t need = 0u;
     im_clip_parse_status st = im_clip_measure_dropfiles_wide(utf8_paths, count, &need);
@@ -444,7 +557,7 @@ bool im_clipboard_set_files(im_window *owner, const char *const *utf8_paths, siz
         set_last_err(map_parse_status(st));
         return false;
     }
-    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, need);
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, need);
     if (!h) {
         set_last_err(IM_CLIPBOARD_ERR_OUT_OF_MEMORY);
         return false;
@@ -517,7 +630,7 @@ bool im_clipboard_get_files(im_window *owner, im_clipboard_files *out_files) {
         return false;
     }
     size_t count = 0u, arena_bytes = 0u;
-    im_clip_parse_status st = im_clip_validate_dropfiles(raw, gsize, &count, &arena_bytes);
+    im_clip_parse_status st = im_clip_validate_dropfiles_ex(raw, gsize, win_acp_to_utf8, NULL, &count, &arena_bytes);
     if (st != IM_CLIP_PARSE_OK) {
         GlobalUnlock(h);
         CloseClipboard();
@@ -538,7 +651,7 @@ bool im_clipboard_get_files(im_window *owner, im_clipboard_files *out_files) {
         return false;
     }
     size_t decoded_count = 0u;
-    st = im_clip_decode_dropfiles(raw, gsize, paths, count, arena, arena_bytes, &decoded_count);
+    st = im_clip_decode_dropfiles_ex(raw, gsize, win_acp_to_utf8, NULL, paths, count, arena, arena_bytes, &decoded_count);
     GlobalUnlock(h);
     CloseClipboard();
     release_owner_hwnd(hwnd, is_temp);
@@ -579,7 +692,7 @@ bool im_clipboard_set_private_with_text(im_window *owner, const char *format_nam
         return false;
     }
     size_t alloc_len = data_len > 0u ? data_len : 1u;
-    HGLOBAL h_priv = GlobalAlloc(GMEM_MOVEABLE, alloc_len);
+    HGLOBAL h_priv = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, alloc_len);
     if (!h_priv) {
         GlobalFree(h_text);
         set_last_err(IM_CLIPBOARD_ERR_OUT_OF_MEMORY);
@@ -592,11 +705,7 @@ bool im_clipboard_set_private_with_text(im_window *owner, const char *format_nam
         set_last_err(IM_CLIPBOARD_ERR_SYSTEM);
         return false;
     }
-    if (data_len > 0u) {
-        for (size_t i = 0u; i < data_len; i++) p_dst[i] = data[i];
-    } else {
-        p_dst[0] = 0u;
-    }
+    for (size_t i = 0u; i < data_len; i++) p_dst[i] = data[i];
     GlobalUnlock(h_priv);
 
     HWND hwnd = NULL;
@@ -695,17 +804,30 @@ bool im_clipboard_get_private(im_window *owner, const char *format_name,
 }
 
 static im_host_result win_host_clipboard_get_utf8(void *ctx, char *buf, size_t cap, size_t *out_len) {
+    /* Length-only query avoids allocating or decoding a full copy of multi-megabyte text. */
+    if (!buf || cap == 0u) {
+        size_t need = 0u;
+        if (!clipboard_measure_text_utf8((im_window *)ctx, &need)) {
+            return im_clipboard_last_error() == IM_CLIPBOARD_ERR_INVALID ? IM_HOST_INVALID : IM_HOST_FAILED;
+        }
+        if (out_len) *out_len = need;
+        return IM_HOST_OK;
+    }
     char *text = NULL;
     size_t len = 0u;
     if (!im_clipboard_get_text((im_window *)ctx, &text, &len)) {
         return im_clipboard_last_error() == IM_CLIPBOARD_ERR_INVALID ? IM_HOST_INVALID : IM_HOST_FAILED;
     }
     if (out_len) *out_len = len;
-    if (buf && cap > 0u) {
-        size_t copy = len < (cap - 1u) ? len : (cap - 1u);
-        for (size_t i = 0u; i < copy; i++) buf[i] = text[i];
-        buf[copy] = '\0';
+    size_t copy = len < (cap - 1u) ? len : (cap - 1u);
+    /* Never split a multi-byte UTF-8 sequence when truncating to caller buffer capacity. */
+    if (copy < len) {
+        while (copy > 0u && (((uint8_t)text[copy] & 0xC0u) == 0x80u)) {
+            copy--;
+        }
     }
+    for (size_t i = 0u; i < copy; i++) buf[i] = text[i];
+    buf[copy] = '\0';
     im_clipboard_free(text);
     return IM_HOST_OK;
 }

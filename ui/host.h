@@ -145,7 +145,12 @@ void im_host_free(const im_host *host, IM_MEMORY void *ptr, size_t size);
 /* Return monotonic milliseconds from host, or 0 if now_ms is absent. */
 uint32_t im_host_now_ms(const im_host *host);
 
-/* Read UTF-8 clipboard text into caller buffer; sets *out_len=0 and NUL-terminates on unsupported/error. */
+/* Read UTF-8 clipboard text into caller buffer (NUL-terminated); sets *out_len=0 on unsupported/error.
+   Passing buf == NULL and cap == 0 queries the required UTF-8 byte length (excluding NUL) without decoding.
+   When buf != NULL and cap > 0, writes the longest complete UTF-8 prefix fitting in cap - 1 bytes plus NUL
+   and sets *out_len to the full byte length so callers can detect truncation (*out_len >= cap) and retry.
+   Returns IM_HOST_OK for empty text (*out_len == 0), IM_HOST_INVALID on invalid arguments, and
+   IM_HOST_FAILED when text is absent, busy, or malformed (inspect im_clipboard_last_error on Windows). */
 im_host_result im_host_clipboard_get_utf8(const im_host *host, char *buf, size_t cap, size_t *out_len);
 
 /* Write UTF-8 text to host clipboard; returns IM_HOST_UNSUPPORTED if absent. */

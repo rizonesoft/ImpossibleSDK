@@ -960,6 +960,8 @@ class TiersReader(unittest.TestCase):
             ("user32.dll", "RegisterClipboardFormatW"),
             ("kernel32.dll", "GlobalFree"),
             ("kernel32.dll", "GlobalSize"),
+            ("kernel32.dll", "MultiByteToWideChar"),
+            ("kernel32.dll", "SetLastError"),
         ]
         for dll, sym in new_tier2:
             self.assertNotIn(sym, tier1_funcs.get(dll, set()), f"{dll}!{sym} must be refused at Tier 1")

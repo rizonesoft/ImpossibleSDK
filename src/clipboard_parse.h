@@ -219,11 +219,46 @@ static inline im_clip_parse_status im_clip_decode_unicodetext(const uint8_t *blo
     return IM_CLIP_PARSE_OK;
 }
 
+/* Optional converter from an active ANSI code-page byte slice (non-NUL bytes) to UTF-8.
+   When out_utf8 is NULL, measures the UTF-8 byte length (excluding NUL) into *out_len.
+   When out_utf8 is non-NULL, writes *out_len UTF-8 bytes into out_utf8 (capacity out_cap). */
+typedef bool (*im_clip_ansi_to_utf8_fn)(void *ctx, const uint8_t *ansi, size_t ansi_len,
+                                        char *out_utf8, size_t out_cap, size_t *out_len);
+
+/* Built-in Windows-1252 (CP1252) decoder for portable tests and fallback when no OS mapper is supplied. */
+static inline bool im_clip_cp1252_to_utf8(void *ctx, const uint8_t *ansi, size_t ansi_len,
+                                          char *out_utf8, size_t out_cap, size_t *out_len) {
+    (void)ctx;
+    static const uint16_t cp1252_80_9f[32] = {
+        0x20ACu, 0x0081u, 0x201Au, 0x0192u, 0x201Eu, 0x2026u, 0x2020u, 0x2021u,
+        0x02C6u, 0x2030u, 0x0160u, 0x2039u, 0x0152u, 0x008Du, 0x017Du, 0x008Fu,
+        0x0090u, 0x2018u, 0x2019u, 0x201Cu, 0x201Du, 0x2022u, 0x2013u, 0x2014u,
+        0x02DCu, 0x2122u, 0x0161u, 0x203Au, 0x0153u, 0x009Du, 0x017Eu, 0x0178u
+    };
+    size_t pos = 0u;
+    for (size_t i = 0u; i < ansi_len; i++) {
+        uint8_t c = ansi[i];
+        uint32_t cp = (c >= 0x80u && c <= 0x9Fu) ? (uint32_t)cp1252_80_9f[c - 0x80u] : (uint32_t)c;
+        uint8_t tmp[4];
+        size_t n = im_clip_encode_utf8_one(cp, tmp);
+        if (pos > IM_CLIP_MAX_BYTES - 1u - n) return false;
+        if (out_utf8) {
+            if (pos + n > out_cap) return false;
+            for (size_t k = 0u; k < n; k++) out_utf8[pos + k] = (char)tmp[k];
+        }
+        pos += n;
+    }
+    if (out_len) *out_len = pos;
+    return true;
+}
+
 /* Measure and strictly validate a CF_HDROP (DROPFILES, fWide=1 or fWide=0) block bounded by block_bytes.
    Refuses truncated headers (< 20 bytes), pFiles < 20, pFiles > block_bytes, odd pFiles for fWide=1,
-   missing string/list terminators, lone UTF-16 surrogates, and empty lists (0 paths). */
-static inline im_clip_parse_status im_clip_validate_dropfiles(const uint8_t *block, size_t block_bytes,
-                                                              size_t *out_count, size_t *out_total_utf8_with_nuls) {
+   missing string/list terminators, lone UTF-16 surrogates, and empty lists (0 paths).
+   For fWide=0, uses ansi_fn (defaulting to CP1252 when NULL) to convert each ANSI path slice. */
+static inline im_clip_parse_status im_clip_validate_dropfiles_ex(const uint8_t *block, size_t block_bytes,
+                                                                 im_clip_ansi_to_utf8_fn ansi_fn, void *ansi_ctx,
+                                                                 size_t *out_count, size_t *out_total_utf8_with_nuls) {
     if (!out_count || !out_total_utf8_with_nuls) return IM_CLIP_PARSE_INVALID;
     *out_count = 0u;
     *out_total_utf8_with_nuls = 0u;
@@ -234,6 +269,7 @@ static inline im_clip_parse_status im_clip_validate_dropfiles(const uint8_t *blo
     if (p_files < 20u || (size_t)p_files > block_bytes) return IM_CLIP_PARSE_MALFORMED;
     size_t pos = (size_t)p_files;
     size_t count = 0u, total_bytes = 0u;
+    im_clip_ansi_to_utf8_fn use_ansi = ansi_fn ? ansi_fn : im_clip_cp1252_to_utf8;
 
     if (f_wide != 0u) {
         if ((p_files & 1u) != 0u) return IM_CLIP_PARSE_MALFORMED;
@@ -276,20 +312,22 @@ static inline im_clip_parse_status im_clip_validate_dropfiles(const uint8_t *blo
         for (;;) {
             if (pos >= block_bytes) return IM_CLIP_PARSE_MALFORMED;
             if (block[pos] == 0u) break; /* list terminator */
-            size_t path_utf8 = 0u;
+            size_t start = pos;
             bool ended = false;
             while (pos < block_bytes) {
-                uint8_t c = block[pos++];
-                if (c == 0u) {
+                if (block[pos] == 0u) {
                     ended = true;
                     break;
                 }
-                uint8_t tmp[4];
-                size_t add = im_clip_encode_utf8_one((uint32_t)c, tmp);
-                if (path_utf8 > IM_CLIP_MAX_BYTES - 1u - add) return IM_CLIP_PARSE_TOO_LARGE;
-                path_utf8 += add;
+                pos++;
             }
             if (!ended) return IM_CLIP_PARSE_MALFORMED;
+            size_t slice_len = pos - start;
+            pos++; /* consume string NUL */
+            size_t path_utf8 = 0u;
+            if (!use_ansi(ansi_ctx, block + start, slice_len, NULL, 0u, &path_utf8)) {
+                return IM_CLIP_PARSE_MALFORMED;
+            }
             if (total_bytes > IM_CLIP_MAX_BYTES - (path_utf8 + 1u)) return IM_CLIP_PARSE_TOO_LARGE;
             total_bytes += path_utf8 + 1u;
             count++;
@@ -301,12 +339,18 @@ static inline im_clip_parse_status im_clip_validate_dropfiles(const uint8_t *blo
     return IM_CLIP_PARSE_OK;
 }
 
+static inline im_clip_parse_status im_clip_validate_dropfiles(const uint8_t *block, size_t block_bytes,
+                                                              size_t *out_count, size_t *out_total_utf8_with_nuls) {
+    return im_clip_validate_dropfiles_ex(block, block_bytes, NULL, NULL, out_count, out_total_utf8_with_nuls);
+}
+
 /* Decode a validated DROPFILES block into caller-provided path pointer array and flat string arena. */
-static inline im_clip_parse_status im_clip_decode_dropfiles(const uint8_t *block, size_t block_bytes,
-                                                            char **out_paths, size_t max_paths,
-                                                            char *arena, size_t arena_cap, size_t *out_count) {
+static inline im_clip_parse_status im_clip_decode_dropfiles_ex(const uint8_t *block, size_t block_bytes,
+                                                               im_clip_ansi_to_utf8_fn ansi_fn, void *ansi_ctx,
+                                                               char **out_paths, size_t max_paths,
+                                                               char *arena, size_t arena_cap, size_t *out_count) {
     size_t count = 0u, total_bytes = 0u;
-    im_clip_parse_status st = im_clip_validate_dropfiles(block, block_bytes, &count, &total_bytes);
+    im_clip_parse_status st = im_clip_validate_dropfiles_ex(block, block_bytes, ansi_fn, ansi_ctx, &count, &total_bytes);
     if (st != IM_CLIP_PARSE_OK) return st;
     if (out_count) *out_count = count;
     if (!out_paths || !arena || max_paths < count || arena_cap < total_bytes) return IM_CLIP_PARSE_TOO_LARGE;
@@ -315,6 +359,7 @@ static inline im_clip_parse_status im_clip_decode_dropfiles(const uint8_t *block
     uint32_t f_wide = im_clip_rd32(block + 16u);
     size_t pos = (size_t)p_files;
     size_t aoff = 0u;
+    im_clip_ansi_to_utf8_fn use_ansi = ansi_fn ? ansi_fn : im_clip_cp1252_to_utf8;
 
     for (size_t idx = 0u; idx < count; idx++) {
         out_paths[idx] = arena + aoff;
@@ -334,17 +379,25 @@ static inline im_clip_parse_status im_clip_decode_dropfiles(const uint8_t *block
                 for (size_t i = 0u; i < n; i++) arena[aoff++] = (char)tmp[i];
             }
         } else {
-            for (;;) {
-                uint8_t c = block[pos++];
-                if (c == 0u) break;
-                uint8_t tmp[4];
-                size_t n = im_clip_encode_utf8_one((uint32_t)c, tmp);
-                for (size_t i = 0u; i < n; i++) arena[aoff++] = (char)tmp[i];
+            size_t start = pos;
+            while (block[pos] != 0u) pos++;
+            size_t slice_len = pos - start;
+            pos++;
+            size_t wrote = 0u;
+            if (!use_ansi(ansi_ctx, block + start, slice_len, arena + aoff, arena_cap - aoff, &wrote)) {
+                return IM_CLIP_PARSE_MALFORMED;
             }
+            aoff += wrote;
         }
         arena[aoff++] = '\0';
     }
     return IM_CLIP_PARSE_OK;
+}
+
+static inline im_clip_parse_status im_clip_decode_dropfiles(const uint8_t *block, size_t block_bytes,
+                                                            char **out_paths, size_t max_paths,
+                                                            char *arena, size_t arena_cap, size_t *out_count) {
+    return im_clip_decode_dropfiles_ex(block, block_bytes, NULL, NULL, out_paths, max_paths, arena, arena_cap, out_count);
 }
 
 /* Measure byte size of a Unicode (fWide=1) DROPFILES block for count UTF-8 paths. */
