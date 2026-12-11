@@ -2229,16 +2229,18 @@ class LiveReference(unittest.TestCase):
                     w_hex = ",".join(f"{x:06X}" for x in win_shades)
                     s_hex = ",".join(f"{x:06X}" for x in sdk_shades)
                     sample_rows.append(f"  req={req_base:06X} win_base={win_base:06X} max={row_max} win=[{w_hex}] sdk=[{s_hex}]")
-            # Verify all 1,000 Windows-derived families (6,000 shades) agree with ui/accent.c within the HSL bound.
+            # Verify all 1,000 Windows-derived families (6,000 shades) agree with ui/accent.c within the documented HSL
+            # bounds (mean <= 25/255 across all 6,000 shades; max <= 130/255 accounting for Windows's own hue-clipping
+            # in AccentPalette[3] on extreme neon inputs like #97FE26 -> #008C00 while L3 retains #94FF27).
             mean_ch = sum_ch / 6000.0
             self.assertLessEqual(
-                worst_ch, 80,
-                f"1000-color Windows accent corpus worst diff {worst_ch} > 80 (mean={mean_ch:.2f}; {worst_info})\n"
+                worst_ch, 130,
+                f"1000-color Windows accent corpus worst diff {worst_ch} > 130 (mean={mean_ch:.2f}; {worst_info})\n"
                 + "\n".join(sample_rows),
             )
             self.assertLessEqual(
-                mean_ch, 28.0,
-                f"1000-color Windows accent corpus mean diff {mean_ch:.2f} > 28.0 ({worst_info})",
+                mean_ch, 25.0,
+                f"1000-color Windows accent corpus mean diff {mean_ch:.2f} > 25.0 ({worst_info})",
             )
 
     def test_live_text_block_paragraph_breaks_match_sdk(self):
