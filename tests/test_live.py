@@ -2286,19 +2286,39 @@ class LiveReference(unittest.TestCase):
             req_worst = 0
             req_sum = 0
             req_worst_info = ""
+            ch_names = ((0, "B"), (8, "G"), (16, "R"))
             for idx, (ln, sln) in enumerate(zip(win_lines, req_sdk_lines)):
                 toks = ln.split()
                 req_base = int(toks[0], 16)
+                win_base = int(toks[1], 16)
                 win_shades = [int(t, 16) for t in toks[2:8]]
                 svals = [int(x) for x in sln.split()[1:]]
                 self.assertEqual(svals[0], req_base, f"raw row {idx}: SDK base {svals[0]:06X} != {req_base:06X}")
                 sdk_shades = svals[1:7]
                 for si in range(6):
-                    d = max(abs(((win_shades[si] >> sh) & 0xFF) - ((sdk_shades[si] >> sh) & 0xFF)) for sh in (0, 8, 16))
-                    req_sum += d
-                    if d > req_worst:
-                        req_worst = d
-                        req_worst_info = f"req=#{req_base:06X} shade={si} sdk=#{sdk_shades[si]:06X} win=#{win_shades[si]:06X} diff={d}"
+                    best_d = -1
+                    best_ch = "R"
+                    best_sc = 0
+                    best_wc = 0
+                    for sh, cname in ch_names:
+                        sc = (sdk_shades[si] >> sh) & 0xFF
+                        wc = (win_shades[si] >> sh) & 0xFF
+                        d = abs(wc - sc)
+                        if d > best_d:
+                            best_d, best_ch, best_sc, best_wc = d, cname, sc, wc
+                    self.assertLessEqual(
+                        best_d, 224,
+                        f"raw-request accent mismatch: req=#{req_base:06X} win_base=#{win_base:06X} "
+                        f"shade={si} ch={best_ch} sdk={best_sc} win={best_wc} diff={best_d} > 224 "
+                        f"(sdk=#{sdk_shades[si]:06X} win=#{win_shades[si]:06X})",
+                    )
+                    req_sum += best_d
+                    if best_d > req_worst:
+                        req_worst = best_d
+                        req_worst_info = (
+                            f"req=#{req_base:06X} win_base=#{win_base:06X} shade={si} ch={best_ch} "
+                            f"sdk={best_sc} win={best_wc} diff={best_d}"
+                        )
             req_mean = req_sum / 6000.0
             self.assertLessEqual(
                 req_mean, 65.0,
