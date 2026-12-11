@@ -72,6 +72,9 @@ bool im_win_popup_place_with_ops(const im_win_popup_place_ops *ops,
 void im_win_test_fail_next_create(int fail_flag);
 void im_win_test_fail_next_draw(int fail_flag);
 
+/* Test-only fault-injection hook for multi-format clipboard copy (1=prep, 2=first SetClipboardData, 3=second). */
+void im_win_clipboard_test_fail_stage(int stage);
+
 /* Read a complete Windows theme/accent/high-contrast palette snapshot and transparency preference;
    false on read failure. Sets *out_accent_fallback when 7-slot AccentPalette was unavailable. */
 bool im_win_read_system_settings(im_palette *out_palette, bool *out_transparency, bool *out_accent_fallback);

@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=3 sources=include/impossible/text.h,include/impossible/file.h,src/file.c,src/text.c reviewed=2026-12-06 -->
+<!-- page: group="Guide" order=3 sources=include/impossible/text.h,include/impossible/file.h,include/impossible/clipboard.h,src/file.c,src/text.c,src/clipboard.c reviewed=2026-12-11 -->
 # Text and files
 
 How do you read, build and save text? Paths and text are UTF-8 everywhere, `im_read` reads a whole file into memory, `im_file_reader` streams a file in bounded chunks, and a file you write is there complete or not at all.
@@ -102,3 +102,7 @@ An indexer, an antivirus or a rename in progress can hold a file for a moment, o
 ## How do texts grow?
 
 Start an `im_text` as `{0}` and add to it. When memory runs out it stays as it was and `failed` is set, so you can add many times and look once at the end. [text.h](site:api-text.html) has the rest.
+
+## How do I read and write the clipboard?
+
+Clipboard support lives in [clipboard.h](site:api-clipboard.html) at Tier 2, separate from Tier 1 `im_win_host_init` so Tier 1 window programs never pull Tier 2 imports. Use `im_clipboard_set_text` and `im_clipboard_get_text` for UTF-8 Unicode text, `im_clipboard_list_formats` to enumerate every offered format ID with its standard or registered name and memory size when available, `im_clipboard_set_files` and `im_clipboard_get_files` for validated `CF_HDROP` file lists, `im_clipboard_set_private_with_text` and `im_clipboard_get_private` for a private format paired with a plain-text fallback, and `im_win_host_add_clipboard` to attach the Tier 2 clipboard callbacks onto an initialized `im_host` table. Busy clipboards wait a bounded time (under 1 second) before reporting `IM_CLIPBOARD_ERR_BUSY`, and malformed blocks are refused with `IM_CLIPBOARD_ERR_MALFORMED`.

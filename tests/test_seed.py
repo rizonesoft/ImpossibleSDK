@@ -952,6 +952,20 @@ class TiersReader(unittest.TestCase):
             self.assertIn(sym, tier1_funcs.get(dll, set()), f"{dll}!{sym} must be allowed at Tier 1")
             self.assertEqual(tiers_mod.effective_tier([(dll, sym)], []), 1, f"{dll}!{sym} effective tier must be 1")
 
+        # D07 T01 s2: each new Tier 2 clipboard static import is refused at Tier 1 and allowed at Tier 2.
+        tier2_funcs = tiers_mod.allowed_functions(2)
+        new_tier2 = [
+            ("user32.dll", "EnumClipboardFormats"),
+            ("user32.dll", "GetClipboardFormatNameW"),
+            ("user32.dll", "RegisterClipboardFormatW"),
+            ("kernel32.dll", "GlobalFree"),
+            ("kernel32.dll", "GlobalSize"),
+        ]
+        for dll, sym in new_tier2:
+            self.assertNotIn(sym, tier1_funcs.get(dll, set()), f"{dll}!{sym} must be refused at Tier 1")
+            self.assertIn(sym, tier2_funcs.get(dll, set()), f"{dll}!{sym} must be allowed at Tier 2")
+            self.assertEqual(tiers_mod.effective_tier([(dll, sym)], []), 2, f"{dll}!{sym} effective tier must be 2")
+
         # DwmSetWindowAttribute is in Desktop resolved, NOT in Desktop (or any tier) static functions.
         desktop_resolved = tiers_mod.allowed_resolved(5)
         self.assertIn("DwmSetWindowAttribute", desktop_resolved.get("dwmapi.dll", set()))

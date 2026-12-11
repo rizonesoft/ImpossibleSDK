@@ -1,5 +1,6 @@
 /* Compiles every public and part header of the Impossible SDK as C++23. */
 #include <impossible/base.h>
+#include <impossible/clipboard.h>
 #include <impossible/file.h>
 #include <impossible/fonts.h>
 #include <impossible/gpu.h>

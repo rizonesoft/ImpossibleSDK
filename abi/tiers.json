@@ -134,14 +134,19 @@
         "user32.dll": [
           "CloseClipboard",
           "EmptyClipboard",
+          "EnumClipboardFormats",
           "GetClipboardData",
+          "GetClipboardFormatNameW",
           "OpenClipboard",
+          "RegisterClipboardFormatW",
           "SetClipboardData"
         ],
         "kernel32.dll": [
           "CreateProcessW",
           "GlobalAlloc",
+          "GlobalFree",
           "GlobalLock",
+          "GlobalSize",
           "GlobalUnlock",
           "ReadDirectoryChangesW"
         ],
