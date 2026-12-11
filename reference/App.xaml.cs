@@ -184,6 +184,9 @@ public partial class App : Application
     [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
     private static extern bool SetSysColors(int cElements, int[] lpaElements, uint[] lpaRgbValues);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint Msg, IntPtr wParam, string? lParam, uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
+
     [System.Runtime.InteropServices.DllImport("shcore.dll")]
     private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
@@ -2474,7 +2477,18 @@ public partial class App : Application
                     continue;
                 }
 
+                // Transition through pure White/Black (Theme::HighContrastWhite in SystemThemingInterop.cpp:162)
+                // so FrameworkTheming::OnThemeChanged sees oldTheme != GetTheme() for every preset
+                // (hcblack, hcwhite, hc1 are HighContrastCustom; hc2 is HighContrastBlack) and reloads GetSysColor.
+                uint[] pivotRefs = (uint[])targetRefs.Clone();
+                pivotRefs[0] = 0x00FFFFFFu; // COLOR_WINDOW = pure white
+                pivotRefs[1] = 0x00000000u; // COLOR_WINDOWTEXT = pure black
+                SetSysColors(colorIndices.Length, colorIndices, pivotRefs);
+                SendMessageTimeoutW((IntPtr)0xFFFF, 0x001A /* WM_SETTINGCHANGE */, IntPtr.Zero, "ImmersiveColorSet", 0x0002, 500, out _);
+                await Task.Delay(150);
+
                 SetSysColors(colorIndices.Length, colorIndices, targetRefs);
+                SendMessageTimeoutW((IntPtr)0xFFFF, 0x001A /* WM_SETTINGCHANGE */, IntPtr.Zero, "ImmersiveColorSet", 0x0002, 500, out _);
                 rootCanvas.Background = new SolidColorBrush(targetColors[0]);
                 rootCanvas.UpdateLayout();
                 await Task.Delay(250);
