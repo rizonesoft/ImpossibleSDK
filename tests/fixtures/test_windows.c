@@ -122,6 +122,109 @@ static int test_popup_placement_oracle(void) {
     return 0;
 }
 
+/* ---------- 1b. Native monitor collection & selection regressions (src/popup.c) ---------- */
+
+typedef struct fake_desktop {
+    RECT work[48];
+    int32_t count;
+    int32_t fail_info_at;
+    bool fail_enum;
+    int32_t enum_calls;
+} fake_desktop;
+
+static BOOL fake_enum_monitors(void *user, MONITORENUMPROC proc, LPARAM data) {
+    fake_desktop *d = (fake_desktop *)user;
+    d->enum_calls++;
+    if (d->fail_enum) return FALSE;
+    for (int32_t i = 0; i < d->count; i++) {
+        HMONITOR hm = (HMONITOR)(uintptr_t)(0x1000u + (uintptr_t)i);
+        RECT r = d->work[i];
+        if (!proc(hm, NULL, &r, data)) return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL fake_get_monitor_info(void *user, HMONITOR mon, LPMONITORINFO info) {
+    fake_desktop *d = (fake_desktop *)user;
+    uintptr_t raw = (uintptr_t)mon;
+    if (raw < 0x1000u) return FALSE;
+    int32_t idx = (int32_t)(raw - 0x1000u);
+    if (idx < 0 || idx >= d->count) return FALSE;
+    if (d->fail_info_at == idx) return FALSE;
+    info->rcMonitor = d->work[idx];
+    info->rcWork = d->work[idx];
+    info->dwFlags = (idx == 0) ? MONITORINFOF_PRIMARY : 0u;
+    return TRUE;
+}
+
+static int test_native_monitor_collection(void) {
+    /* 1) Right-docked taskbar 1-px seam through src/popup.c native collector. */
+    fake_desktop seam = {
+        .work = { { -1920, 0, -40, 1080 }, { 0, 0, 1920, 1080 } },
+        .count = 2,
+        .fail_info_at = -1,
+        .fail_enum = false,
+        .enum_calls = 0,
+    };
+    im_win_popup_monitor_ops seam_ops = {
+        .enum_monitors = fake_enum_monitors,
+        .get_monitor_info = fake_get_monitor_info,
+        .user = &seam,
+    };
+    HMONITOR chosen = NULL;
+    RECT work = {0};
+    CHECK(im_win_popup_select_native_monitor(&seam_ops, -1, 500, 0, 501, &chosen, &work),
+          "native collector succeeds on 1-px right-docked taskbar seam");
+    CHECK(seam.enum_calls == 1, "native collector invokes EnumDisplayMonitors");
+    CHECK(chosen == (HMONITOR)(uintptr_t)0x1001u,
+          "native collector selects adjacent right monitor on 1-px taskbar seam");
+    CHECK(work.left == 0 && work.top == 0 && work.right == 1920 && work.bottom == 1080,
+          "native collector returns right monitor work area [0,0,1920,1080)");
+
+    /* 2) 40-monitor display wall (> 32 monitors) selects monitor 37 without truncation. */
+    fake_desktop wall = { .count = 40, .fail_info_at = -1, .fail_enum = false, .enum_calls = 0 };
+    for (int32_t i = 0; i < 40; i++) {
+        wall.work[i] = (RECT){ i * 1000, 0, (i + 1) * 1000, 1000 };
+    }
+    im_win_popup_monitor_ops wall_ops = {
+        .enum_monitors = fake_enum_monitors,
+        .get_monitor_info = fake_get_monitor_info,
+        .user = &wall,
+    };
+    chosen = NULL;
+    work = (RECT){0};
+    CHECK(im_win_popup_select_native_monitor(&wall_ops, 37100, 200, 37200, 250, &chosen, &work),
+          "native collector succeeds on 40-monitor display wall");
+    CHECK(chosen == (HMONITOR)(uintptr_t)(0x1000u + 37u),
+          "native collector selects 38th monitor (index 37) past 32-monitor threshold");
+    CHECK(work.left == 37000 && work.top == 0 && work.right == 38000 && work.bottom == 1000,
+          "native collector returns 38th monitor exact work area");
+
+    /* 3) Failed GetMonitorInfoW on any monitor fails explicitly instead of selecting from a partial prefix. */
+    fake_desktop fail_info = seam;
+    fail_info.fail_info_at = 1;
+    im_win_popup_monitor_ops fail_info_ops = {
+        .enum_monitors = fake_enum_monitors,
+        .get_monitor_info = fake_get_monitor_info,
+        .user = &fail_info,
+    };
+    CHECK(!im_win_popup_select_native_monitor(&fail_info_ops, -1, 500, 0, 501, &chosen, &work),
+          "native collector refuses partial list when GetMonitorInfoW fails");
+
+    /* 4) Failed EnumDisplayMonitors fails explicitly instead of falling back to a single-monitor probe. */
+    fake_desktop fail_enum = seam;
+    fail_enum.fail_enum = true;
+    im_win_popup_monitor_ops fail_enum_ops = {
+        .enum_monitors = fake_enum_monitors,
+        .get_monitor_info = fake_get_monitor_info,
+        .user = &fail_enum,
+    };
+    CHECK(!im_win_popup_select_native_monitor(&fail_enum_ops, -1, 500, 0, 501, &chosen, &work),
+          "native collector refuses failed EnumDisplayMonitors");
+
+    return 0;
+}
+
 /* ---------- 2. Multi-window, 100 simultaneous, self-close, failure isolation, named errors ---------- */
 
 static void simple_paint(im_window *w, im_canvas *c) {
@@ -654,6 +757,7 @@ static int test_frame_and_icons(void) {
 
 int im_main(void) {
     if (test_popup_placement_oracle() != 0) return 1;
+    if (test_native_monitor_collection() != 0) return 5;
     if (test_multi_window_and_errors() != 0) return 2;
     if (test_native_popups() != 0) return 3;
     if (test_frame_and_icons() != 0) return 4;

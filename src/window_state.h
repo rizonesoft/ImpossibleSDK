@@ -36,6 +36,20 @@ bool im_win_popup_is_owned_hwnd(const im_window *owner, HWND hwnd);
 /* True when handle refers to an open pop-up owned by owner (defined in src/popup.c). */
 bool im_win_popup_owned_by(im_popup_handle handle, const im_window *owner);
 
+/* Internal monitor-enumeration seam for native pop-up placement (defined in src/popup.c). */
+typedef struct im_win_popup_monitor_ops {
+    BOOL (*enum_monitors)(void *user, MONITORENUMPROC proc, LPARAM data);
+    BOOL (*get_monitor_info)(void *user, HMONITOR mon, LPMONITORINFO info);
+    void *user;
+} im_win_popup_monitor_ops;
+
+/* Enumerate every monitor via ops (or real Win32 when ops is NULL) and select the target work area.
+   Returns false if enumeration or any GetMonitorInfoW call fails or no monitors exist. */
+bool im_win_popup_select_native_monitor(const im_win_popup_monitor_ops *ops,
+                                        int32_t anchor_left, int32_t anchor_top,
+                                        int32_t anchor_right, int32_t anchor_bottom,
+                                        HMONITOR *out_mon, RECT *out_work);
+
 /* Test-only fault-injection hooks for post-allocation CreateWindowExW failure and paint draw failure. */
 void im_win_test_fail_next_create(int fail_flag);
 void im_win_test_fail_next_draw(int fail_flag);
