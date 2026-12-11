@@ -1576,36 +1576,12 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
         surface->transform = &dev_tr;
         bool ok_ic = true;
         if (has_fill && has_stroke) {
-            /* Both Fill and Stroke visible: composite in a group-opacity layer if eff_op < 1 so neither is dropped. */
-            im_layer_ctx ic_layers;
-            bool ic_created = false, ic_pushed = false;
-            im_fixed pass_op = eff_op;
-            if (eff_op < IM_ONE) {
-                uint8_t op8 = (uint8_t)(((uint64_t)eff_op * 255u + (IM_ONE / 2)) >> 16);
-                im_rect full_bounds = { 0, 0, (im_fixed)(surface->width * IM_ONE), (im_fixed)(surface->height * IM_ONE) };
-                if (!surface->layers) {
-                    size_t cap = (size_t)surface->width * (size_t)surface->height * 4u + 4096u;
-                    if (!im_layer_init(&ic_layers, surface, alloc, cap)) { surface->transform = saved; return false; }
-                    ic_created = true;
-                }
-                if (im_layer_push(surface->layers, full_bounds, op8, false, (im_radii){0, 0, 0, 0}) == IM_LAYER_ERR) {
-                    if (ic_created) im_layer_destroy(&ic_layers);
-                    surface->transform = saved;
-                    return false;
-                }
-                ic_pushed = true;
-                pass_op = IM_ONE;
-            }
-            ok_ic = im_icon_draw_ex(surface, alloc, icon_id, IM_ICON_REGULAR, ic_rect,
-                                    raw_fill, accent_argb, fill_ic_sh, fill_ic_sh ? &fill_ic_ctx : NULL,
-                                    pass_op, IM_ONE, rtl, debug_missing);
-            if (ok_ic) {
-                ok_ic = im_icon_draw_outline(surface, alloc, icon_id, IM_ICON_REGULAR, ic_rect,
-                                             raw_stroke, stroke_ic_sh, stroke_ic_sh ? &stroke_ic_ctx : NULL,
-                                             pass_op, eff_st, rtl);
-            }
-            if (ic_pushed) im_layer_pop(surface->layers);
-            if (ic_created) im_layer_destroy(&ic_layers);
+            /* Single atomic off-surface buffer compositing Fill + outline Stroke + group opacity once,
+               so OOM during outline rasterization leaves destination pixels byte-for-byte untouched. */
+            ok_ic = im_icon_draw_filled_and_stroked(surface, alloc, icon_id, IM_ICON_REGULAR, ic_rect,
+                                                    raw_fill, accent_argb, fill_ic_sh, fill_ic_sh ? &fill_ic_ctx : NULL,
+                                                    raw_stroke, stroke_ic_sh, stroke_ic_sh ? &stroke_ic_ctx : NULL,
+                                                    eff_op, eff_st, rtl, debug_missing);
         } else if (has_fill) {
             ok_ic = im_icon_draw_ex(surface, alloc, icon_id, IM_ICON_REGULAR, ic_rect,
                                     raw_fill, accent_argb, fill_ic_sh, fill_ic_sh ? &fill_ic_ctx : NULL,

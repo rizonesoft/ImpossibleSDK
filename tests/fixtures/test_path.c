@@ -847,11 +847,11 @@ int im_main(void) {
             { IM_ELEM_PATH, "EmptyPath", 0, 4, 4 }
         };
         static const im_template_prop props[8] = {
-            /* IconPath: static IM_ICON_CHECKMARK (16x16), Fill=ControlElevationBorderBrush (multi-stop gradient) */
+            /* IconPath: static IM_ICON_STOP (16x16), Fill=ControlElevationBorderBrush (multi-stop gradient) */
             { "HorizontalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Left", NULL } },
             { "VerticalAlignment", { IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Top", NULL } },
             { "Fill", { IM_TVAL_BRUSH, IM_BRUSH_ControlElevationBorderBrush, 0, 0, 0, NULL, NULL } },
-            { "Data", { IM_TVAL_ICON, IM_ICON_ADD, 0, 0, 0, NULL, NULL } },
+            { "Data", { IM_TVAL_ICON, IM_ICON_STOP, 0, 0, 0, NULL, NULL } },
             /* EmptyPath: empty Data="" (IM_TVAL_PATH, b=0) */
             { "Width", { IM_TVAL_FIXED, FX(20), 0, 0, 0, NULL, NULL } },
             { "Height", { IM_TVAL_FIXED, FX(20), 0, 0, 0, NULL, NULL } },
@@ -873,7 +873,7 @@ int im_main(void) {
             setters, elems, props, groups, states, NULL, NULL, NULL, NULL, 0u, NULL, 0u
         };
         im_palette ic_pal = pal;
-        ic_pal.theme = IM_DARK;
+        ic_pal.theme = IM_LIGHT;
         im_tree tree;
         im_tree_init(&tree, alloc);
         im_node *root = im_tree_instantiate_custom_template(&tree, &ic_pal, &tpl, NULL, elems, props, "root");
@@ -884,7 +884,7 @@ int im_main(void) {
             im_state_machine sm;
             im_states_init_custom(&sm, &tpl, &tables, &ic_pal);
 
-            /* Before dynamic override: static IM_ICON_ADD -> 16x16 DIPs */
+            /* Before dynamic override: static IM_ICON_STOP -> 16x16 DIPs */
             im_states_go_to(&sm, "Normal", 0);
             im_states_apply_to_tree(&sm, root, 0);
             im_layout_run(&tree, root, FX(32), FX(32), IM_ONE);
@@ -892,42 +892,33 @@ int im_main(void) {
                   "static icon Path measures 16x16 DIPs before dynamic override");
 
             uint32_t pix_before[32 * 32], pix_after[32 * 32], pix_empty[32 * 32];
-            for (int i = 0; i < 32 * 32; i++) { pix_before[i] = 0x00101010u; pix_after[i] = 0x00101010u; pix_empty[i] = 0x00101010u; }
+            for (int i = 0; i < 32 * 32; i++) { pix_before[i] = 0x00FFFFFFu; pix_after[i] = 0x00FFFFFFu; pix_empty[i] = 0x00101010u; }
             im_surface sb = { .pixels = pix_before, .width = 32, .height = 32, .stride = 32, .palette = ic_pal, .scale = IM_ONE };
             CHECK(im_states_draw_path_node(&sm, ip, &sb, alloc, NULL, 0), "draw gradient icon before override");
 
-            /* Verify gradient brush matches distinct brush stops at top (y=1) vs bottom (y=13) covered rows
-               (ControlElevationBorderBrush transitions over the top 3 px in Dark theme; a flat brush cannot pass). */
-            uint32_t top_brush = im_brush_over(&ic_pal, IM_BRUSH_ControlElevationBorderBrush, FX(1), FX(16), IM_ONE);
-            uint32_t bot_brush = im_brush_over(&ic_pal, IM_BRUSH_ControlElevationBorderBrush, FX(13), FX(16), IM_ONE);
-            CHECK(top_brush != bot_brush, "ControlElevationBorderBrush has distinct top and bottom stops");
-            uint32_t pix_flat_top[32 * 32], pix_flat_bot[32 * 32];
-            for (int i = 0; i < 32 * 32; i++) { pix_flat_top[i] = 0x00101010u; pix_flat_bot[i] = 0x00101010u; }
-            im_surface sf_top = { .pixels = pix_flat_top, .width = 32, .height = 32, .stride = 32, .palette = ic_pal, .scale = IM_ONE };
-            im_surface sf_bot = { .pixels = pix_flat_bot, .width = 32, .height = 32, .stride = 32, .palette = ic_pal, .scale = IM_ONE };
-            /* Paint same icon with flat top_brush and flat bot_brush so neither solid stop can pass. */
-            im_node flat_ip = *ip;
-            flat_ip.name = NULL;
-            flat_ip.path_fill_brush = IM_BRUSH_COUNT;
-            flat_ip.path_fill_argb = top_brush;
-            CHECK(im_states_draw_path_node(&sm, &flat_ip, &sf_top, alloc, NULL, 0), "draw flat top icon comparison");
-            flat_ip.path_fill_argb = bot_brush;
-            CHECK(im_states_draw_path_node(&sm, &flat_ip, &sf_bot, alloc, NULL, 0), "draw flat bot icon comparison");
-            int diff_top = 0, diff_bot = 0, lit_top = 0, lit_bot = 0;
-            for (int y = 0; y < 3; y++) {
-                for (int x = 0; x < 16; x++) {
-                    if (pix_before[y * 32 + x] != 0x00101010u) lit_top++;
-                    if (pix_before[y * 32 + x] != pix_flat_bot[y * 32 + x]) diff_top++;
-                }
-            }
-            for (int y = 4; y < 16; y++) {
-                for (int x = 0; x < 16; x++) {
-                    if (pix_before[y * 32 + x] != 0x00101010u) lit_bot++;
-                    if (pix_before[y * 32 + x] != pix_flat_top[y * 32 + x]) diff_bot++;
-                }
-            }
-            CHECK(lit_top > 0 && lit_bot > 0 && diff_top > 0 && diff_bot > 0,
-                  "icon-valued Path.Data with gradient Fill diverges from both flat top-stop and flat bottom-stop brushes");
+            /* Redesigned exact-color gradient regression (closes reopened-twice flat-brush class):
+               IM_ICON_STOP has full-coverage horizontal strokes at y=1.5 (pixel (8,1)) and y=14.5 (pixel (8,14)).
+               Compare both exact composited pixels directly against im_brush_over() blended over 0x00FFFFFF,
+               so NO constant color (top, bottom, or any third midpoint color) can pass. */
+            uint32_t want_top_argb = im_brush_over(&ic_pal, IM_BRUSH_ControlElevationBorderBrush, FX(1) + IM_ONE / 2, FX(16), IM_ONE);
+            uint32_t want_bot_argb = im_brush_over(&ic_pal, IM_BRUSH_ControlElevationBorderBrush, FX(14) + IM_ONE / 2, FX(16), IM_ONE);
+            CHECK(want_top_argb != want_bot_argb, "ControlElevationBorderBrush has distinct stops at y=1.5 vs y=14.5");
+            uint32_t ta = (want_top_argb >> 24) & 0xFFu;
+            uint32_t ba = (want_bot_argb >> 24) & 0xFFu;
+            uint32_t want_top_ch = ((0u * ta + 255u * (255u - ta) + 127u) / 255u);
+            uint32_t want_bot_ch = ((0u * ba + 255u * (255u - ba) + 127u) / 255u);
+            CHECK(want_top_ch > want_bot_ch + 10u, "expected top and bottom composited channels differ by >10");
+            uint32_t got_top_ch = (pix_before[1 * 32 + 8] >> 16) & 0xFFu;
+            uint32_t got_bot_ch = (pix_before[14 * 32 + 8] >> 16) & 0xFFu;
+            int dt = (int)got_top_ch - (int)want_top_ch; if (dt < 0) dt = -dt;
+            int db = (int)got_bot_ch - (int)want_bot_ch; if (db < 0) db = -db;
+            CHECK(dt <= 1 && db <= 1,
+                  "gradient icon pixels at (8,1) and (8,14) match exact composited brush stops within +/-1");
+            /* Prove a constant interior midpoint color cannot satisfy the paired exact-match check. */
+            uint32_t mid_ch = (want_top_ch + want_bot_ch) / 2u;
+            int mt = (int)mid_ch - (int)want_top_ch; if (mt < 0) mt = -mt;
+            int mb = (int)mid_ch - (int)want_bot_ch; if (mb < 0) mb = -mb;
+            CHECK(!(mt <= 1 && mb <= 1), "constant midpoint color is rejected by exact gradient check");
 
             /* Enter dynamic override -> IM_ICON_WINDOW_MAXIMIZE -> 10x10 DIPs */
             im_states_go_to(&sm, "Maximized", 10);

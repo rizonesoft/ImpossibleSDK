@@ -286,7 +286,9 @@ int im_icon_select_grid(im_rect bounds, const im_transform *transform, im_fixed 
 static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
                                im_rect bounds, uint32_t fg_argb, uint32_t accent_argb,
                                im_path_shader_fn fg_shader, IM_CONTEXT void *fg_shader_ctx,
-                               im_fixed opacity, im_fixed stroke_scale, bool outline_only,
+                               bool with_outline, uint32_t outline_argb,
+                               im_path_shader_fn outline_shader, IM_CONTEXT void *outline_shader_ctx,
+                               im_fixed opacity, im_fixed stroke_scale, im_fixed outline_thickness,
                                bool rtl, bool debug_missing) {
     if (!surface || !surface->pixels || surface->width <= 0 || surface->height <= 0) return true;
     if (opacity <= 0) return true;
@@ -296,7 +298,7 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
     if (bw <= 0 || bh <= 0) return true;
 
     if (id <= IM_ICON_NONE || id >= IM_ICON_COUNT) {
-        if (!debug_missing || outline_only) return true;
+        if (!debug_missing) return true;
         uint32_t col = fg_argb ? fg_argb : 0xFFFF00FFu;
         if (opacity < IM_ONE) {
             uint32_t a = (uint32_t)(((uint64_t)((col >> 24) & 0xFFu) * (uint32_t)opacity + (IM_ONE / 2)) >> 16);
@@ -378,7 +380,8 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
     local_tr.dy -= (int64_t)by0 << IM_TR_SHIFT;
 
     im_transform inv_tr;
-    bool have_inv = (fg_shader != NULL) && im_transform_invert(&dev_tr, &inv_tr);
+    bool have_inv = ((fg_shader != NULL) || (with_outline && outline_shader != NULL)) &&
+                    im_transform_invert(&dev_tr, &inv_tr);
 
     im_surface psurf = {
         .pixels = part_buf,
@@ -404,12 +407,11 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
         bool is_cut = (cmd->op == IM_ICON_OP_CUT_FILL ||
                        cmd->op == IM_ICON_OP_CUT_STROKE ||
                        cmd->op == IM_ICON_OP_CUT_FILL_STROKE);
-        if (outline_only && is_cut) continue;
-        bool do_fill = !outline_only && (cmd->op == IM_ICON_OP_FILL ||
+        bool do_fill = (cmd->op == IM_ICON_OP_FILL ||
                         cmd->op == IM_ICON_OP_FILL_STROKE ||
                         cmd->op == IM_ICON_OP_CUT_FILL ||
                         cmd->op == IM_ICON_OP_CUT_FILL_STROKE);
-        bool do_stroke = outline_only || (cmd->op == IM_ICON_OP_STROKE ||
+        bool do_stroke = (cmd->op == IM_ICON_OP_STROKE ||
                           cmd->op == IM_ICON_OP_FILL_STROKE ||
                           cmd->op == IM_ICON_OP_CUT_STROKE ||
                           cmd->op == IM_ICON_OP_CUT_FILL_STROKE);
@@ -421,8 +423,8 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
             }
         }
         if (do_stroke) {
-            im_fixed sw = outline_only ? stroke_scale : map_scale64(cmd->stroke_width, side, grid);
-            if (!outline_only && stroke_scale > 0 && stroke_scale != IM_ONE) {
+            im_fixed sw = map_scale64(cmd->stroke_width, side, grid);
+            if (stroke_scale > 0 && stroke_scale != IM_ONE) {
                 sw = clamp_i64_to_fx(((int64_t)sw * (int64_t)stroke_scale + (IM_ONE / 2)) >> 16);
             }
             if (sw <= 0) sw = IM_ONE / 4;
@@ -470,6 +472,54 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
         }
     }
 
+    if (ok && with_outline && outline_thickness > 0) {
+        /* Composite outline strokes into the SAME off-surface glyph_buf before touching surface,
+           so any OOM during outline rasterization leaves destination pixels byte-for-byte untouched. */
+        bool use_oshader = (outline_shader != NULL) && have_inv;
+        for (uint16_t ci = 0; ci < var.cmd_count && ok; ci++) {
+            const im_icon_cmd *cmd = &im_icon_cmds[var.cmd_start + ci];
+            if (cmd->seg_count == 0u) continue;
+            bool is_cut = (cmd->op == IM_ICON_OP_CUT_FILL ||
+                           cmd->op == IM_ICON_OP_CUT_STROKE ||
+                           cmd->op == IM_ICON_OP_CUT_FILL_STROKE);
+            if (is_cut) continue;
+            transform_icon_segs(&im_icon_path_segs[cmd->seg_start], cmd->seg_count, tmp_segs,
+                                ox, oy, side, grid, mirror);
+            im_path_data pd = { tmp_segs, cmd->seg_count, IM_FILL_NON_ZERO };
+            zero_u32(part_buf, px_count);
+            bool closed = (cmd->flags & IM_ICON_F_CLOSED) != 0u;
+            im_stroke_style st = {
+                .thickness = outline_thickness,
+                .start_cap = closed ? IM_CAP_FLAT : IM_CAP_ROUND,
+                .end_cap = closed ? IM_CAP_FLAT : IM_CAP_ROUND,
+                .dash_cap = IM_CAP_ROUND,
+                .line_join = IM_JOIN_ROUND,
+                .miter_limit = 4 * IM_ONE,
+            };
+            if (!im_path_stroke_argb(&psurf, alloc, &pd, &st, 0xFFFFFFFFu)) {
+                ok = false;
+                break;
+            }
+            for (int ly = 0; ly < bh_px; ly++) {
+                size_t row_off = (size_t)ly * (size_t)bw_px;
+                int64_t dev_y_q30 = ((int64_t)(by0 + ly) << IM_TR_SHIFT) + (IM_TR_ONE >> 1);
+                for (int lx = 0; lx < bw_px; lx++) {
+                    uint32_t cov = part_buf[row_off + (size_t)lx] & 0xFFu;
+                    if (cov == 0u) continue;
+                    uint32_t px_col = outline_argb;
+                    if (use_oshader) {
+                        int64_t dev_x_q30 = ((int64_t)(bx0 + lx) << IM_TR_SHIFT) + (IM_TR_ONE >> 1);
+                        int64_t lx_q30 = 0, ly_q30 = 0;
+                        if (im_transform_point_q30(&inv_tr, dev_x_q30, dev_y_q30, &lx_q30, &ly_q30)) {
+                            px_col = outline_shader(outline_shader_ctx, lx_q30, ly_q30);
+                        }
+                    }
+                    glyph_buf[row_off + (size_t)lx] = premul_over(glyph_buf[row_off + (size_t)lx], px_col, cov);
+                }
+            }
+        }
+    }
+
     if (ok) {
         composite_premul_onto_surface(surface, glyph_buf, bx0, by0, bw_px, bh_px, opacity);
     }
@@ -485,16 +535,20 @@ bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_
                      im_path_shader_fn fg_shader, IM_CONTEXT void *fg_shader_ctx,
                      im_fixed opacity, im_fixed stroke_scale, bool rtl, bool debug_missing) {
     return icon_draw_internal(surface, alloc, id, style, bounds, fg_argb, accent_argb,
-                              fg_shader, fg_shader_ctx, opacity, stroke_scale, false, rtl, debug_missing);
+                              fg_shader, fg_shader_ctx, false, 0u, NULL, NULL,
+                              opacity, stroke_scale, 0, rtl, debug_missing);
 }
 
-bool im_icon_draw_outline(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
-                          im_rect bounds, uint32_t stroke_argb,
-                          im_path_shader_fn stroke_shader, IM_CONTEXT void *stroke_shader_ctx,
-                          im_fixed opacity, im_fixed stroke_thickness, bool rtl) {
-    if (stroke_thickness <= 0) return true;
-    return icon_draw_internal(surface, alloc, id, style, bounds, stroke_argb, stroke_argb,
-                              stroke_shader, stroke_shader_ctx, opacity, stroke_thickness, true, rtl, false);
+bool im_icon_draw_filled_and_stroked(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
+                                     im_rect bounds, uint32_t fg_argb, uint32_t accent_argb,
+                                     im_path_shader_fn fg_shader, IM_CONTEXT void *fg_shader_ctx,
+                                     uint32_t stroke_argb, im_path_shader_fn stroke_shader,
+                                     IM_CONTEXT void *stroke_shader_ctx,
+                                     im_fixed opacity, im_fixed stroke_thickness, bool rtl, bool debug_missing) {
+    return icon_draw_internal(surface, alloc, id, style, bounds, fg_argb, accent_argb,
+                              fg_shader, fg_shader_ctx, stroke_thickness > 0, stroke_argb,
+                              stroke_shader, stroke_shader_ctx,
+                              opacity, IM_ONE, stroke_thickness, rtl, debug_missing);
 }
 
 bool im_icon_draw(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,

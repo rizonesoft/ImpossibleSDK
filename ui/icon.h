@@ -52,12 +52,15 @@ bool im_icon_draw_ex(im_surface *surface, im_allocator alloc, im_icon_id id, im_
                      im_path_shader_fn fg_shader, IM_CONTEXT void *fg_shader_ctx,
                      im_fixed opacity, im_fixed stroke_scale, bool rtl, bool debug_missing);
 
-/* Stroke the outlines of an icon's non-cutout commands at stroke_thickness (without filling solid interiors),
-   honouring opacity, shader, transform, layers, and RTL mirroring. Used when an icon-backed Path has both Fill and Stroke. */
-bool im_icon_draw_outline(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
-                          im_rect bounds, uint32_t stroke_argb,
-                          im_path_shader_fn stroke_shader, IM_CONTEXT void *stroke_shader_ctx,
-                          im_fixed opacity, im_fixed stroke_thickness, bool rtl);
+/* Atomically draw an icon with both Fill (fg_argb/fg_shader) and a contrasting outline Stroke (stroke_argb/stroke_shader
+   at stroke_thickness) into one off-surface buffer, applying opacity once on composite. Returns false on any allocation
+   failure with destination pixels byte-for-byte untouched and all scratch allocations freed. */
+bool im_icon_draw_filled_and_stroked(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
+                                     im_rect bounds, uint32_t fg_argb, uint32_t accent_argb,
+                                     im_path_shader_fn fg_shader, IM_CONTEXT void *fg_shader_ctx,
+                                     uint32_t stroke_argb, im_path_shader_fn stroke_shader,
+                                     IM_CONTEXT void *stroke_shader_ctx,
+                                     im_fixed opacity, im_fixed stroke_thickness, bool rtl, bool debug_missing);
 
 #ifdef __cplusplus
 }

@@ -420,6 +420,29 @@ static void test_opacity_rotation_bounds_and_stroke(im_allocator alloc) {
             if (b > 200u && r < 40u) blue_px++;
         }
         CHECK(red_px > 10 && blue_px > 10, "PlaySolid with Fill=Red and Stroke=Blue shows both red fill and blue outline");
+
+        /* Atomic OOM check on Fill+Stroke: failing ANY allocation index k (including late outline strokes)
+           must return false, leave destination pixels byte-for-byte untouched, and leak 0 allocations. */
+        HANDLE heap = GetProcessHeap();
+        heap_ctx probe_hc = { heap, -1, 0, 0, 0 };
+        im_allocator probe_a = { h_alloc, h_realloc, h_free, &probe_hc };
+        uint32_t oom_buf[20 * 20], oom_ref[20 * 20];
+        fill_buf(oom_ref, 20 * 20, 0x00101010u);
+        fill_buf(oom_buf, 20 * 20, 0x00101010u);
+        im_surface soom = { oom_buf, 20, 20, 20, pal, IM_ONE, NULL, NULL, NULL };
+        CHECK(im_states_draw_path_node(&sm, p, &soom, probe_a, NULL, 0), "PlaySolid Fill+Stroke OOM probe");
+        int n_allocs = probe_hc.call_count;
+        CHECK(n_allocs >= 6 && probe_hc.live_allocs == 0, "PlaySolid Fill+Stroke performs >=6 allocs with 0 leaks");
+        for (int k = 0; k < n_allocs; k++) {
+            heap_ctx fhc = { heap, k, 0, 0, 0 };
+            im_allocator fa = { h_alloc, h_realloc, h_free, &fhc };
+            fill_buf(oom_buf, 20 * 20, 0x00101010u);
+            if (im_states_draw_path_node(&sm, p, &soom, fa, NULL, 0) ||
+                !bufs_equal(oom_buf, oom_ref, 20 * 20) || fhc.live_allocs != 0) {
+                CHECK(false, "PlaySolid Fill+Stroke OOM modified destination or leaked memory");
+                break;
+            }
+        }
         im_tree_destroy(&tree);
     }
 }
