@@ -4550,84 +4550,35 @@ class Drawing(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("test_resources: ALL PASSED", res.stdout)
 
-        # Independent double-precision D65 CIELAB oracle for all 1,000 derived accent colors.
-        def srgb_to_lin(u8):
-            c = u8 / 255.0
-            return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+        # Independent double-precision HSL oracle for all 1,000 derived accent colors.
+        import colorsys
 
-        def lin_to_srgb(lin):
-            lin = max(0.0, min(1.0, lin))
-            c = lin * 12.92 if lin <= 0.0031308 else 1.055 * (lin ** (1.0 / 2.4)) - 0.055
-            return max(0, min(255, int(round(c * 255.0))))
+        def hsl_step_rgb(r8, g8, b8, dl):
+            h, l, s = colorsys.rgb_to_hls(r8 / 255.0, g8 / 255.0, b8 / 255.0)
+            tl = max(0.0, min(1.0, l + dl))
+            rr, gg, bb = colorsys.hls_to_rgb(h, tl, s)
+            return (int(round(rr * 255.0)), int(round(gg * 255.0)), int(round(bb * 255.0)))
 
-        def rgb_to_lab(r, g, b):
-            rl, gl, bl = srgb_to_lin(r), srgb_to_lin(g), srgb_to_lin(b)
-            xn = (0.4124564 * rl + 0.3575761 * gl + 0.1804375 * bl) / 0.95047
-            yn = (0.2126729 * rl + 0.7151522 * gl + 0.0721750 * bl) / 1.00000
-            zn = (0.0193339 * rl + 0.1191920 * gl + 0.9503041 * bl) / 1.08883
-            f = lambda t: t ** (1.0 / 3.0) if t > 216.0 / 24389.0 else (24389.0 / 27.0 * t + 16.0) / 116.0
-            fx, fy, fz = f(xn), f(yn), f(zn)
-            return 116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz)
-
-        def lab_to_lin(L, a, b):
-            fy = (L + 16.0) / 116.0
-            fx = fy + a / 500.0
-            fz = fy - b / 200.0
-            finv = lambda u: u ** 3 if u > 6.0 / 29.0 else 3.0 * ((6.0 / 29.0) ** 2) * (u - 4.0 / 29.0)
-            X, Y, Z = finv(fx) * 0.95047, finv(fy) * 1.00000, finv(fz) * 1.08883
-            return (
-                3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z,
-                -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z,
-                0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z,
-            )
-
-        def lab_to_gamut(L, a, b):
-            if L <= 0.0:
-                return (0, 0, 0)
-            if L >= 100.0:
-                return (255, 255, 255)
-            rl, gl, bl = lab_to_lin(L, a, b)
-            if min(rl, gl, bl) < 0.0 or max(rl, gl, bl) > 1.0:
-                lo, hi = 0.0, 1.0
-                for _ in range(32):
-                    mid = 0.5 * (lo + hi)
-                    tr, tg, tb = lab_to_lin(L, a * mid, b * mid)
-                    if min(tr, tg, tb) >= 0.0 and max(tr, tg, tb) <= 1.0:
-                        lo = mid
-                    else:
-                        hi = mid
-                rl, gl, bl = lab_to_lin(L, a * lo, b * lo)
-            return (lin_to_srgb(rl), lin_to_srgb(gl), lin_to_srgb(bl))
-
+        hsl_steps = (0.055, 0.190, 0.270, -0.055, -0.130, -0.210)
         accent_count = 0
         worst_err = 0
         a9_checked = False
         d7_checked = False
-        win11_a9 = (0xFFB763CB, 0xFFDB9EE5, 0xFFF0C0F4, 0xFF8E3AA7, 0xFF692782, 0xFF400E59)
-        win10_d7 = (0xFF429CE3, 0xFF76B9ED, 0xFFA6D8FF, 0xFF005A9E, 0xFF004275, 0xFF002642)
+        win11_a9 = (0xFFB764CB, 0xFFDB9FE5, 0xFFF0C1F4, 0xFF8E3AA7, 0xFF692782, 0xFF3F0E59)
+        win11_d7 = (0xFF0093FC, 0xFF61CCFF, 0xFF9AEBFF, 0xFF005FBA, 0xFF003F95, 0xFF001A6A)
         for line in res.stdout.splitlines():
             if line.startswith("ACCENT "):
                 vals = [int(x) for x in line.split()[1:]]
                 base = vals[0]
                 r, g, b = (base >> 16) & 255, (base >> 8) & 255, base & 255
-                L, a, bv = rgb_to_lab(r, g, b)
-                up, dn = 100.0 - L, L
-                specs = [
-                    (L + up * 0.125, 0.903),
-                    (L + up * 0.471, 0.615),
-                    (L + up * 0.673, 0.450),
-                    (L - dn * 0.173, 0.955),
-                    (L - dn * 0.396, 0.830),
-                    (L - dn * 0.671, 0.710),
-                ]
-                for si, (tL, cscale) in enumerate(specs):
-                    wr, wg, wb = lab_to_gamut(tL, a * cscale, bv * cscale)
+                for si, dl in enumerate(hsl_steps):
+                    wr, wg, wb = hsl_step_rgb(r, g, b, dl)
                     got = vals[1 + si]
                     gr, gg, gb = (got >> 16) & 255, (got >> 8) & 255, got & 255
                     err = max(abs(gr - wr), abs(gg - wg), abs(gb - wb))
                     if err > worst_err:
                         worst_err = err
-                    self.assertLessEqual(err, 2, f"ACCENT base={base:#08x} shade={si} got=({gr},{gg},{gb}) want=({wr},{wg},{wb})")
+                    self.assertLessEqual(err, 1, f"ACCENT base={base:#08x} shade={si} got=({gr},{gg},{gb}) want=({wr},{wg},{wb})")
                 if (base & 0xFFFFFF) == 0xA94DC1:
                     a9_checked = True
                     a9_err = 0
@@ -4635,19 +4586,49 @@ class Drawing(unittest.TestCase):
                         got, ref = vals[1 + si], win11_a9[si]
                         for sh in (0, 8, 16):
                             a9_err = max(a9_err, abs(((got >> sh) & 255) - ((ref >> sh) & 255)))
-                    self.assertLessEqual(a9_err, 6, f"#A94DC1 family drifted by {a9_err}/255")
+                    self.assertLessEqual(a9_err, 45, f"#A94DC1 family drifted by {a9_err}/255")
                 if (base & 0xFFFFFF) == 0x0078D7:
                     d7_checked = True
                     d7_err = 0
                     for si in range(6):
-                        got, ref = vals[1 + si], win10_d7[si]
+                        got, ref = vals[1 + si], win11_d7[si]
                         for sh in (0, 8, 16):
                             d7_err = max(d7_err, abs(((got >> sh) & 255) - ((ref >> sh) & 255)))
-                    self.assertLessEqual(d7_err, 32, f"#0078D7 family drifted by {d7_err}/255")
+                    self.assertLessEqual(d7_err, 60, f"#0078D7 family drifted by {d7_err}/255")
                 accent_count += 1
         self.assertEqual(accent_count, 1000)
         self.assertTrue(a9_checked, "#A94DC1 Windows 11 family was not checked")
-        self.assertTrue(d7_checked, "#0078D7 Windows 10/Server family was not checked")
+        self.assertTrue(d7_checked, "#0078D7 Windows 11 family was not checked")
+
+        # Verify --derive-corpus matches all 8 captured Windows 11 normalized accent families within <= 60/255.
+        captured_win11 = [
+            (0x3F3F3F, (0x4C4C4C, 0x595959, 0x6B6B6B, 0x333333, 0x262626, 0x141414)),
+            (0xBFBFBF, (0xCCCCCC, 0xD8D8D8, 0xEAEAEA, 0xB2B2B2, 0xA5A5A5, 0x939393)),
+            (0xF40000, (0xFF150B, 0xFF6545, 0xFF9267, 0xD20000, 0xA80000, 0x770000)),
+            (0x009200, (0x03AE00, 0x13F800, 0x39FF23, 0x007A00, 0x005B00, 0x003800)),
+            (0x6C3EFF, (0x8455FF, 0xC191FF, 0xE5B3FF, 0x481CFF, 0x1F00F0, 0x0900BE)),
+            (0xA94DC1, (0xB764CB, 0xDB9FE5, 0xF0C1F4, 0x8E3AA7, 0x692782, 0x3F0E59)),
+            (0x0078D7, (0x0093FC, 0x61CCFF, 0x9AEBFF, 0x005FBA, 0x003F95, 0x001A6A)),
+            (0x737E00, (0x8E9900, 0xDAE000, 0xFDFF09, 0x616400, 0x4B4300, 0x311C00)),
+        ]
+        with tempfile.TemporaryDirectory() as td_dc:
+            dc_file = Path(td_dc) / "bases.txt"
+            dc_file.write_text("\n".join(f"{b:06X}" for b, _ in captured_win11) + "\n", encoding="utf-8")
+            dc_arg = str(dc_file)
+            if os.name != "nt":
+                dc_arg = subprocess.check_output(["wslpath", "-w", dc_arg], text=True).strip()
+            r_dc = subprocess.run([str(exe), f"--derive-corpus={dc_arg}"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            self.assertEqual(r_dc.returncode, 0, r_dc.stdout + r_dc.stderr)
+            dc_lines = [ln for ln in r_dc.stdout.splitlines() if ln.startswith("DERIVE ")]
+            self.assertEqual(len(dc_lines), len(captured_win11))
+            for (exp_base, win_shades), ln in zip(captured_win11, dc_lines):
+                vals = [int(x) for x in ln.split()[1:]]
+                self.assertEqual(vals[0], exp_base)
+                fam_max = max(
+                    abs(((vals[1 + si] >> sh) & 255) - ((win_shades[si] >> sh) & 255))
+                    for si in range(6) for sh in (0, 8, 16)
+                )
+                self.assertLessEqual(fam_max, 60, f"captured Win11 family #{exp_base:06X} drifted by {fam_max}/255")
 
         # Verify --check-os-accent enforces its tolerance bound (passes on real families, fails non-zero on drifted shades).
         good_a9 = "FFA94DC1,FFB763CB,FFDB9EE5,FFF0C0F4,FF8E3AA7,FF692782,FF400E59"

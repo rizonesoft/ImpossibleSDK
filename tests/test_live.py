@@ -2092,8 +2092,7 @@ class LiveReference(unittest.TestCase):
             worst_lines = [ln for ln in acc_chk.stdout.splitlines() if ln.startswith("OS_ACCENT_WORST=")]
             self.assertEqual(len(worst_lines), 1, f"missing OS_ACCENT_WORST in {acc_chk.stdout!r}")
             os_accent_worst = int(worst_lines[0].split("=", 1)[1])
-            accent_limit = 76 if acc["Accent"].upper().endswith("0078D4") else 40
-            self.assertLessEqual(os_accent_worst, accent_limit, f"live OS accent worst diff {os_accent_worst} > {accent_limit} ({acc_csv})")
+            self.assertLessEqual(os_accent_worst, 60, f"live OS accent worst diff {os_accent_worst} > 60 ({acc_csv})")
 
             # Verify shared-tree before/during/after across Standard/Accent/Subtle x Normal/PointerOver/Pressed/Disabled.
             st_entry = next(c for c in manifest["cases"] if c["id"] == "shared-tree-live-mutate")
@@ -2191,26 +2190,30 @@ class LiveReference(unittest.TestCase):
             win_lines = (out_dir / ac_meta["file"]).read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(win_lines), 1000)
 
-            sdk_res = subprocess.run([str(res_exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            # Pass the 1,000 Windows-normalized base colors (AccentPalette[3]) into im_accent_derive so both
+            # Windows and ui/accent.c derive the 6 shades from the exact same base color.
+            bases_file = Path(build_tmp) / "win_bases.txt"
+            bases_file.write_text("\n".join(ln.split()[1] for ln in win_lines) + "\n", encoding="utf-8")
+            sdk_res = subprocess.run(
+                [str(res_exe), f"--derive-corpus={bases_file}"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+            )
             self.assertEqual(sdk_res.returncode, 0, sdk_res.stdout + sdk_res.stderr)
-            sdk_by_base = {}
-            for ln in sdk_res.stdout.splitlines():
-                if ln.startswith("ACCENT "):
-                    vals = [int(x) for x in ln.split()[1:]]
-                    sdk_by_base[vals[0] & 0xFFFFFF] = vals[1:7]
-            self.assertEqual(len(sdk_by_base), 1000)
+            sdk_lines = [ln for ln in sdk_res.stdout.splitlines() if ln.startswith("DERIVE ")]
+            self.assertEqual(len(sdk_lines), 1000)
 
             worst_ch = 0
             worst_info = ""
             sum_ch = 0
             sample_rows = []
-            for idx, ln in enumerate(win_lines):
+            for idx, (ln, sln) in enumerate(zip(win_lines, sdk_lines)):
                 toks = ln.split()
                 req_base = int(toks[0], 16)
                 win_base = int(toks[1], 16)
                 win_shades = [int(t, 16) for t in toks[2:8]]
-                self.assertIn(req_base, sdk_by_base, f"missing SDK accent for {req_base:06X}")
-                sdk_shades = sdk_by_base[req_base]
+                svals = [int(x) for x in sln.split()[1:]]
+                self.assertEqual(svals[0], win_base, f"row {idx}: SDK base {svals[0]:06X} != {win_base:06X}")
+                sdk_shades = svals[1:7]
                 row_max = 0
                 for si in range(6):
                     w_rgb = win_shades[si]
@@ -2221,17 +2224,21 @@ class LiveReference(unittest.TestCase):
                         row_max = d
                     if d > worst_ch:
                         worst_ch = d
-                        worst_info = f"base=#{req_base:06X} win_base=#{win_base:06X} shade={si} sdk=#{s_rgb:06X} win=#{w_rgb:06X} diff={d}"
+                        worst_info = f"req=#{req_base:06X} win_base=#{win_base:06X} shade={si} sdk=#{s_rgb:06X} win=#{w_rgb:06X} diff={d}"
                 if idx < 8 or req_base == 0xFBFA07:
                     w_hex = ",".join(f"{x:06X}" for x in win_shades)
                     s_hex = ",".join(f"{x:06X}" for x in sdk_shades)
                     sample_rows.append(f"  req={req_base:06X} win_base={win_base:06X} max={row_max} win=[{w_hex}] sdk=[{s_hex}]")
-            # Verify all 1,000 Windows-derived families agree with ui/accent.c within the documented perceptual bound.
+            # Verify all 1,000 Windows-derived families (6,000 shades) agree with ui/accent.c within the HSL bound.
             mean_ch = sum_ch / 6000.0
             self.assertLessEqual(
-                worst_ch, 96,
-                f"1000-color Windows accent corpus worst diff {worst_ch} > 96 (mean={mean_ch:.2f}; {worst_info})\n"
+                worst_ch, 80,
+                f"1000-color Windows accent corpus worst diff {worst_ch} > 80 (mean={mean_ch:.2f}; {worst_info})\n"
                 + "\n".join(sample_rows),
+            )
+            self.assertLessEqual(
+                mean_ch, 28.0,
+                f"1000-color Windows accent corpus mean diff {mean_ch:.2f} > 28.0 ({worst_info})",
             )
 
     def test_live_text_block_paragraph_breaks_match_sdk(self):

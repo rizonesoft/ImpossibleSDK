@@ -18,8 +18,8 @@ typedef struct im_accent_shades {
     uint32_t dark3;
 } im_accent_shades;
 
-/* Derive the six perceptual D65 CIELAB accent shades from one 0xAARRGGBB colour using integer fixed-point
-   sRGB <-> linear <-> CIE L*a*b* with hue-preserving sRGB gamut chroma bisection. Preserves alpha = 0xFF. */
+/* Derive the six HSL accent shades (Light1..3, Dark1..3) from one 0xAARRGGBB colour using integer Q24
+   fixed-point sRGB <-> HSL lightness stepping with preserved hue and saturation. Preserves alpha = 0xFF. */
 void im_accent_derive(uint32_t accent_argb, im_accent_shades *out);
 
 /* Populate the seven accent slots (and IM_SLOT_COLOR_CONTROL_ACCENT) of palette from one derived accent colour. */
