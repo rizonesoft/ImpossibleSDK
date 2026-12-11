@@ -624,7 +624,10 @@ static int test_native_popups(void) {
     /* Find popup HWND, verify actual HWND rect matches placed bounds and scaled DPI size. */
     HWND p1_hwnd = NULL;
     for (HWND cur = GetWindow(h_o1, GW_HWNDPREV); cur != NULL; cur = GetWindow(cur, GW_HWNDPREV)) {
-        if (GetWindow(cur, GW_OWNER) == h_o1) { p1_hwnd = cur; break; }
+        if (GetWindow(cur, GW_OWNER) == h_o1 && im_win_popup_is_owned_hwnd(&owner1, cur)) {
+            p1_hwnd = cur;
+            break;
+        }
     }
     CHECK(p1_hwnd != NULL, "p1 HWND is owned by owner1 and stacked above owner1 in Z-order");
     /* Verify actual popup HWND rect lies wholly inside owner monitor work area and matches scaled owner DPI. */
