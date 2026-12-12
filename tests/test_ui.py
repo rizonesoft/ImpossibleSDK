@@ -8101,6 +8101,10 @@ class PointerAndGestureTests(unittest.TestCase):
             rr = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
             self.assertEqual(rr.returncode, 0, f"test-pointer.exe failed rc={rr.returncode}: {rr.stdout}{rr.stderr}")
             self.assertIn("test_pointer: ALL PASSED", rr.stdout)
+            tf = subprocess.run([str(exe), "--probe-two-finger"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+            self.assertEqual(tf.returncode, 0, f"test-pointer.exe --probe-two-finger failed: {tf.stdout}{tf.stderr}")
+            self.assertIn("WIN_SEQ DOWN:0 DOWN:1 MOVE:0 MOVE:1 UP:0 UP:1", tf.stdout, tf.stdout)
+            self.assertIn("POPUP_SEQ DOWN:0 DOWN:1 MOVE:0 MOVE:1 UP:0 UP:1", tf.stdout, tf.stdout)
 
     def test_portable_gesture_and_inertia_without_windows(self):
         """Portable src/pointer.c service fake and ui/gesture.c compile and pass acquisition, gestures, cancel, and inertia without Windows."""

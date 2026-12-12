@@ -402,12 +402,13 @@ static int run_probe_two_finger(void) {
     if (!im_window_open(&win, false)) { im_win_set_pointer_ops(NULL); return 1; }
     HWND hwnd = (HWND)win.state->native;
 
-    SendMessageW(hwnd, WM_POINTERDOWN_T, (WPARAM)101u, 0);
-    SendMessageW(hwnd, WM_POINTERDOWN_T, (WPARAM)102u, 0);
-    SendMessageW(hwnd, WM_POINTERUPDATE_T, (WPARAM)101u, 0);
-    SendMessageW(hwnd, WM_POINTERUPDATE_T, (WPARAM)102u, 0);
-    SendMessageW(hwnd, WM_POINTERUP_T, (WPARAM)101u, 0);
-    SendMessageW(hwnd, WM_POINTERUP_T, (WPARAM)102u, 0);
+    LRESULT w_rc = SendMessageW(hwnd, WM_POINTERDOWN_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    DWORD w_err = GetLastError();
+    SendMessageW(hwnd, WM_POINTERDOWN_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    SendMessageW(hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    SendMessageW(hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    SendMessageW(hwnd, WM_POINTERUP_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    SendMessageW(hwnd, WM_POINTERUP_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
 
     put_s("WIN_SEQ");
     for (int i = 0; i < wrec.count; i++) {
@@ -421,13 +422,15 @@ static int run_probe_two_finger(void) {
     put_s("\nWIN_MOUSE "); put_i64(wrec.mouse_events); put_s("\n");
 
     /* Cancel script on main window: down 0, down 1, cancel 0, move 1, up 1 */
+    int first_wcount = wrec.count;
+    int first_wkind = wrec.count > 0 ? (int)wrec.events[0].kind : -1;
     wrec.count = 0;
     wrec.mouse_events = 0;
-    SendMessageW(hwnd, WM_POINTERDOWN_T, (WPARAM)101u, 0);
-    SendMessageW(hwnd, WM_POINTERDOWN_T, (WPARAM)102u, 0);
-    SendMessageW(hwnd, WM_POINTERUP_T, (WPARAM)((0x8000u << 16) | 101u), 0);
-    SendMessageW(hwnd, WM_POINTERUPDATE_T, (WPARAM)102u, 0);
-    SendMessageW(hwnd, WM_POINTERUP_T, (WPARAM)102u, 0);
+    SendMessageW(hwnd, WM_POINTERDOWN_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    SendMessageW(hwnd, WM_POINTERDOWN_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    SendMessageW(hwnd, WM_POINTERUP_T, MAKEWPARAM(101, 0x8000u), MAKELPARAM(60, 70));
+    SendMessageW(hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    SendMessageW(hwnd, WM_POINTERUP_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
     put_s("CANCEL_SEQ");
     for (int i = 0; i < wrec.count; i++) {
         const char *k = (wrec.events[i].kind == IM_TOUCH_DOWN) ? "DOWN"
@@ -455,12 +458,13 @@ static int run_probe_two_finger(void) {
     if (pop == 0u) { im_window_close(&win); im_win_set_pointer_ops(NULL); return 2; }
     HWND pop_hwnd = im_win_popup_hwnd(pop);
     if (!pop_hwnd) { im_popup_close(pop); im_window_close(&win); im_win_set_pointer_ops(NULL); return 3; }
-    SendMessageW(pop_hwnd, WM_POINTERDOWN_T, (WPARAM)101u, 0);
-    SendMessageW(pop_hwnd, WM_POINTERDOWN_T, (WPARAM)102u, 0);
-    SendMessageW(pop_hwnd, WM_POINTERUPDATE_T, (WPARAM)101u, 0);
-    SendMessageW(pop_hwnd, WM_POINTERUPDATE_T, (WPARAM)102u, 0);
-    SendMessageW(pop_hwnd, WM_POINTERUP_T, (WPARAM)101u, 0);
-    SendMessageW(pop_hwnd, WM_POINTERUP_T, (WPARAM)102u, 0);
+    LRESULT p_rc = SendMessageW(pop_hwnd, WM_POINTERDOWN_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    DWORD p_err = GetLastError();
+    SendMessageW(pop_hwnd, WM_POINTERDOWN_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    SendMessageW(pop_hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    SendMessageW(pop_hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    SendMessageW(pop_hwnd, WM_POINTERUP_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    SendMessageW(pop_hwnd, WM_POINTERUP_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
     put_s("POPUP_SEQ");
     for (int i = 0; i < prec.count; i++) {
         const char *k = (prec.events[i].kind == IM_TOUCH_DOWN) ? "DOWN"
@@ -471,6 +475,17 @@ static int run_probe_two_finger(void) {
         put_s(" "); put_s(k); put_s(":"); put_i64(prec.events[i].pointer_id == 101u ? 0 : 1);
     }
     put_s("\nPOPUP_MOUSE "); put_i64(prec.mouse_events); put_s("\n");
+    if (first_wcount == 0 || prec.count == 0) {
+        put_s("DIAG wcount="); put_i64(first_wcount);
+        put_s(" wkind="); put_i64(first_wkind);
+        put_s(" wrc="); put_i64((int64_t)w_rc);
+        put_s(" werr="); put_i64((int64_t)w_err);
+        put_s(" pcount="); put_i64(prec.count);
+        put_s(" prc="); put_i64((int64_t)p_rc);
+        put_s(" perr="); put_i64((int64_t)p_err);
+        put_s(" pop_open="); put_i64(im_popup_is_open(pop) ? 1 : 0);
+        put_s("\n");
+    }
 
     im_popup_close(pop);
     im_window_close(&win);
