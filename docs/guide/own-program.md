@@ -1,4 +1,4 @@
-<!-- page: group="Start here" order=3 sources=tools/new_app.py,tools/app_build.py,tools/app_json.py,cmake/ImpossibleSDK.cmake reviewed=2026-12-08 -->
+<!-- page: group="Start here" order=3 sources=tools/new_app.py,tools/app_build.py,tools/app_json.py,cmake/ImpossibleSDK.cmake reviewed=2026-12-12 -->
 # A program of your own
 
 Where does your program live? In its own folder and repository, pinned to one commit of the SDK.
