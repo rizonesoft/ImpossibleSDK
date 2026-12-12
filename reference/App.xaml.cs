@@ -3894,18 +3894,19 @@ public partial class App : Application
         await Task.Delay(950);
         recFree = false;
 
-        // Pick inertia start after the drag finishes flushing (~60 ms) and measure entering velocity
+        // Pick inertia start after the drag finishes flushing (~80 ms) and measure entering velocity
         // from the preceding 3-frame window (disjoint from the 10 subsequent comparison instants).
         int startIdx = 0;
         for (int i = 3; i < rawFree.Count; i++)
         {
-            if (rawFree[i].t >= 110.0) { startIdx = i; break; }
+            if (rawFree[i].t >= 130.0) { startIdx = i; break; }
         }
         if (startIdx >= 3 && rawFree[startIdx].t - rawFree[startIdx - 3].t > 10.0)
         {
             double dtPrev = (rawFree[startIdx].t - rawFree[startIdx - 3].t) / 1000.0;
             double vMid = (rawFree[startIdx].y - rawFree[startIdx - 3].y) / dtPrev;
-            freeFlickVel = Math.Max(0.0, vMid - 0.5 * 2000.0 * dtPrev);
+            double aMid = 0.85 * Math.Abs(vMid) + 1525.0;
+            freeFlickVel = Math.Max(0.0, vMid - 0.5 * aMid * dtPrev);
         }
         var freePool = rawFree.Skip(startIdx).ToList();
         if (freePool.Count == 0) freePool.Add((0.0, sv.VerticalOffset));
