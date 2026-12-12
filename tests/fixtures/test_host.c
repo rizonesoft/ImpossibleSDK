@@ -1289,19 +1289,24 @@ int im_main(void) {
         im_node *icon_n = im_tree_create_node(&itree, IM_ELEM_TEXT_BLOCK, "IconNode");
         icon_n->font_size = 16 * IM_ONE;
         icon_n->path_icon_id = (im_icon_id)1;
+        im_node *def_tn = im_tree_create_node(&itree, IM_ELEM_TEXT_BLOCK, "DefaultSizedText");
+        /* Leave def_tn->font_size == 0 to prove default 14 DIP text scales automatically without explicit assignment. */
         im_tree_append_child(&itree, iroot, tn);
         im_tree_append_child(&itree, iroot, opt_out);
         im_tree_append_child(&itree, iroot, icon_n);
+        im_tree_append_child(&itree, iroot, def_tn);
 
-        if (im_resources_apply_text_scale(&itree, iroot, 150u) != 1u) return 181;
+        if (im_resources_apply_text_scale(&itree, iroot, 150u) != 2u) return 181;
         if (im_node_effective_font_size(tn) != 21 * IM_ONE) return 182;
+        if (im_node_effective_font_size(def_tn) != 21 * IM_ONE) return 198;
         if (im_node_effective_font_size(opt_out) != 14 * IM_ONE) return 183;
         if (im_node_effective_font_size(icon_n) != 16 * IM_ONE) return 184;
         if (tn->padding.left != 8 * IM_ONE || tn->margin.left != 4 * IM_ONE) return 185;
-        if (im_resources_apply_text_scale(&itree, iroot, 225u) != 1u) return 186;
+        if (im_resources_apply_text_scale(&itree, iroot, 225u) != 2u) return 186;
         if (im_node_effective_font_size(tn) != (31 * IM_ONE + IM_ONE / 2)) return 187;
-        if (im_resources_apply_text_scale(&itree, iroot, 100u) != 1u) return 188;
-        if (im_node_effective_font_size(tn) != 14 * IM_ONE) return 189;
+        if (im_node_effective_font_size(def_tn) != (31 * IM_ONE + IM_ONE / 2)) return 199;
+        if (im_resources_apply_text_scale(&itree, iroot, 100u) != 2u) return 188;
+        if (im_node_effective_font_size(tn) != 14 * IM_ONE || im_node_effective_font_size(def_tn) != 14 * IM_ONE) return 189;
 
         im_text_style ts = { .font_size = 14 * IM_ONE, .line_height = 20 * IM_ONE };
         im_text_style ts225 = im_text_style_scaled(&ts, 225u);
@@ -1337,7 +1342,7 @@ int im_main(void) {
         app_rm.reduced_animation = true;
         app_rm.text_scale_percent = 125u;
         uint32_t upd = im_resources_apply_appearance_ex(&itree, iroot, &app_rm, &tctrl, NULL, 110u);
-        if (!tctrl.reduced_motion || im_transition_controller_step(&tctrl, NULL, IM_ONE, 110u) || upd != 1u) return 202;
+        if (!tctrl.reduced_motion || im_transition_controller_step(&tctrl, NULL, IM_ONE, 110u) || upd != 2u) return 202;
         im_transition_controller_destroy(&tctrl);
 
         im_tree_destroy(&itree);

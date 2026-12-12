@@ -2857,6 +2857,7 @@ public partial class App : Application
                         ["line_count"] = lines.Count,
                         ["height"] = lines.Count > 0 ? lines[0].Height : 0.0,
                         ["width"] = lines.Count > 0 ? lines[0].Width : 0.0,
+                        ["baseline_offset"] = tb.BaselineOffset,
                         ["r1_top"] = Math.Round(rect1.Top, 3),
                         ["r2_top"] = Math.Round(rect2.Top, 3),
                         ["r1_bot"] = Math.Round(rect1.Top + rect1.Height, 3),
@@ -2903,12 +2904,25 @@ public partial class App : Application
                             }
                         }
                     }
+                    var lineBoxes = new List<Dictionary<string, object?>>();
+                    foreach (var l in lines)
+                    {
+                        lineBoxes.Add(new Dictionary<string, object?>
+                        {
+                            ["x"] = l.X,
+                            ["y"] = l.Y,
+                            ["w"] = l.Width,
+                            ["h"] = l.Height,
+                        });
+                    }
                     align.Add(new Dictionary<string, object?>
                     {
                         ["line_count"] = lines.Count,
                         ["x0"] = rawX0,
                         ["w0"] = rawW0,
+                        ["baseline_offset"] = tb.BaselineOffset,
                         ["char_xs"] = charXs,
+                        ["lines"] = lineBoxes,
                     });
                 }
                 else if (kind == "TRIM")

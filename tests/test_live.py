@@ -2820,66 +2820,87 @@ class LiveReference(unittest.TestCase):
             self.assertEqual(len(align_meta), len(scales))
             self.assertEqual(len(mixed_meta), len(scales))
 
-            for idx, pct in enumerate(scales):
-                # Check wrapped ALIGN line_count, first-line origin x0, width w0, and every first-line char X position.
-                aparts = sdk_res[idx].split(" | ")
+            def verify_scale_case(pct_val, sdk_align_row, win_align_row, sdk_mixed_row, win_mixed_row):
+                # Check wrapped ALIGN line_count, first-line origin x0, width w0, char X positions,
+                # every wrapped line's rectangle (x, y, w, h), and every wrapped line's baseline against live WinUI.
+                aparts = sdk_align_row.split(" | ")
                 a_hdr = aparts[0].split()
                 sdk_lc = int(a_hdr[1])
-                a_seg = aparts[1].split()
-                line0_fields = a_seg[0].split(",")
+                win_lc = int(win_align_row["line_count"])
+                self.assertEqual(sdk_lc, win_lc, f"scale {pct_val}% line_count mismatch: sdk={sdk_lc} winui={win_lc}")
+                a_seg0 = aparts[1].split()
+                line0_fields = a_seg0[0].split(",")
                 sdk_x0 = int(line0_fields[1]) / 65536.0
                 sdk_w0 = int(line0_fields[3]) / 65536.0
-                win_lc = int(align_meta[idx]["line_count"])
-                win_x0 = float(align_meta[idx]["x0"])
-                win_w0 = float(align_meta[idx]["w0"])
-                self.assertEqual(sdk_lc, win_lc, f"scale {pct}% line_count mismatch: sdk={sdk_lc} winui={win_lc}")
-                self.assertAlmostEqual(sdk_x0, win_x0, delta=1.0, msg=f"scale {pct}% x0 mismatch: sdk={sdk_x0} winui={win_x0}")
-                self.assertAlmostEqual(sdk_w0, win_w0, delta=2.0, msg=f"scale {pct}% w0 mismatch: sdk={sdk_w0} winui={win_w0}")
-                win_xs = align_meta[idx]["char_xs"]
-                sdk_gs = [int(tok[1:].split(":")[1]) / 65536.0 for tok in a_seg[1:]]
-                self.assertEqual(len(sdk_gs), len(win_xs), f"scale {pct}% char_xs count mismatch: sdk={len(sdk_gs)} winui={len(win_xs)}")
+                win_x0 = float(win_align_row["x0"])
+                win_w0 = float(win_align_row["w0"])
+                self.assertAlmostEqual(sdk_x0, win_x0, delta=1.0, msg=f"scale {pct_val}% x0 mismatch: sdk={sdk_x0} winui={win_x0}")
+                self.assertAlmostEqual(sdk_w0, win_w0, delta=2.0, msg=f"scale {pct_val}% w0 mismatch: sdk={sdk_w0} winui={win_w0}")
+                win_xs = win_align_row["char_xs"]
+                sdk_gs = [int(tok[1:].split(":")[1]) / 65536.0 for tok in a_seg0[1:]]
+                self.assertEqual(len(sdk_gs), len(win_xs), f"scale {pct_val}% char_xs count mismatch: sdk={len(sdk_gs)} winui={len(win_xs)}")
                 for ci in range(len(sdk_gs)):
                     self.assertAlmostEqual(
                         sdk_gs[ci],
                         float(win_xs[ci]),
                         delta=2.0,
-                        msg=f"scale {pct}% char_xs[{ci}] mismatch: sdk={sdk_gs[ci]} winui={win_xs[ci]}",
+                        msg=f"scale {pct_val}% char_xs[{ci}] mismatch: sdk={sdk_gs[ci]} winui={win_xs[ci]}",
                     )
+                win_lines = win_align_row["lines"]
+                win_base_off = float(win_align_row["baseline_offset"])
+                self.assertEqual(len(aparts) - 1, len(win_lines), f"scale {pct_val}% wrapped line boxes count mismatch")
+                for li, wbox in enumerate(win_lines):
+                    lf = aparts[1 + li].split()[0].split(",")
+                    lx = int(lf[1]) / 65536.0
+                    ly = int(lf[2]) / 65536.0
+                    lw = int(lf[3]) / 65536.0
+                    lh = int(lf[5]) / 65536.0
+                    lbase = int(lf[6]) / 65536.0
+                    self.assertAlmostEqual(lx, float(wbox["x"]), delta=1.5, msg=f"scale {pct_val}% line[{li}].x")
+                    self.assertAlmostEqual(ly, float(wbox["y"]), delta=2.5, msg=f"scale {pct_val}% line[{li}].y")
+                    self.assertAlmostEqual(lw, float(wbox["w"]), delta=2.5, msg=f"scale {pct_val}% line[{li}].w")
+                    self.assertAlmostEqual(lh, float(wbox["h"]), delta=2.5, msg=f"scale {pct_val}% line[{li}].h")
+                    self.assertAlmostEqual(ly + lbase, float(wbox["y"]) + win_base_off, delta=2.5, msg=f"scale {pct_val}% line[{li}] baseline")
 
-                # Check MIXED single-line box height against WinUI height and baseline against independent SFNT ascent.
-                m_parts = sdk_res[len(scales) + idx].split(" | ")
+                # Check MIXED single-line box height and real WinUI BaselineOffset plus glyph baseline alignment.
+                m_parts = sdk_mixed_row.split(" | ")
                 m_hdr = m_parts[0].split()
                 sdk_h = int(m_hdr[3]) / 65536.0
-                win_h = float(mixed_meta[idx]["height"])
-                self.assertEqual(int(m_hdr[1]), int(mixed_meta[idx]["line_count"]))
-                self.assertAlmostEqual(sdk_h, win_h, delta=2.0, msg=f"scale {pct}% height mismatch: sdk={sdk_h} winui={win_h}")
+                win_h = float(win_mixed_row["height"])
+                win_m_base = float(win_mixed_row["baseline_offset"])
+                self.assertEqual(int(m_hdr[1]), int(win_mixed_row["line_count"]))
+                self.assertAlmostEqual(sdk_h, win_h, delta=2.0, msg=f"scale {pct_val}% height mismatch: sdk={sdk_h} winui={win_h}")
                 m_seg = m_parts[1].split()
                 m_fields = m_seg[0].split(",")
                 sdk_y = int(m_fields[2])
                 sdk_base = int(m_fields[6])
-                exp_base = _sfnt_ascent_px(consola, base_px * pct / 100.0)
                 self.assertAlmostEqual(
                     sdk_base / 65536.0,
-                    exp_base,
-                    delta=0.5,
-                    msg=f"scale {pct}% baseline mismatch: sdk={sdk_base / 65536.0} sfnt={exp_base}",
+                    win_m_base,
+                    delta=1.5,
+                    msg=f"scale {pct_val}% WinUI baseline_offset mismatch: sdk={sdk_base / 65536.0} winui={win_m_base}",
                 )
                 for gt in m_seg[1:]:
                     _, _, gy_s, _, _ = gt[1:].split(":")
-                    self.assertEqual(int(gy_s), sdk_y + sdk_base, f"scale {pct}% glyph baseline displaced")
+                    self.assertEqual(int(gy_s), sdk_y + sdk_base, f"scale {pct_val}% glyph baseline displaced")
 
-            # Verify planted wrong-scaling (175% vs WinUI 150%) strictly diverges in height.
-            wrong_h = int(sdk_res[-1].split(" | ")[0].split()[3]) / 65536.0
-            win_150_h = float(mixed_meta[2]["height"])
-            self.assertGreater(abs(wrong_h - win_150_h), 2.5, "planted wrong scaling must diverge from WinUI 150%")
+            for idx, pct in enumerate(scales):
+                verify_scale_case(pct, sdk_res[idx], align_meta[idx], sdk_res[len(scales) + idx], mixed_meta[idx])
 
-            # Independent planted baseline-shift and rectangle/char-X shift checks.
-            m150_base = int(sdk_res[len(scales) + 2].split(" | ")[1].split()[0].split(",")[6]) / 65536.0
-            exp_150_base = _sfnt_ascent_px(consola, base_px * 150 / 100.0)
-            self.assertGreater(abs((m150_base + 4.0) - exp_150_base), 0.5, "planted baseline shift must fail SFNT check")
-            a150_x0 = int(sdk_res[2].split(" | ")[1].split()[1][1:].split(":")[1]) / 65536.0
-            win_150_x0 = float(align_meta[2]["char_xs"][0])
-            self.assertGreater(abs((a150_x0 + 4.0) - win_150_x0), 2.0, "planted char-X/rect shift must fail WinUI check")
+            # Planted failures exercised directly through verify_scale_case:
+            # 1) Wrong scaling (production C at 175% vs WinUI 150%) must be rejected.
+            with self.assertRaises(AssertionError):
+                verify_scale_case(150, sdk_res[2], align_meta[2], sdk_res[-1], mixed_meta[2])
+            # 2) Displaced baseline (+4 px on MIXED baseline_offset) must be rejected by the same acceptance check.
+            bad_base_mixed = dict(mixed_meta[2], baseline_offset=float(mixed_meta[2]["baseline_offset"]) + 4.0)
+            with self.assertRaises(AssertionError):
+                verify_scale_case(150, sdk_res[2], align_meta[2], sdk_res[len(scales) + 2], bad_base_mixed)
+            # 3) Displaced wrapped line rectangle (+4 px on line[1].y) must be rejected by the same acceptance check.
+            bad_lines = [dict(b) for b in align_meta[2]["lines"]]
+            bad_lines[1]["y"] = float(bad_lines[1]["y"]) + 4.0
+            bad_rect_align = dict(align_meta[2], lines=bad_lines)
+            with self.assertRaises(AssertionError):
+                verify_scale_case(150, sdk_res[2], bad_rect_align, sdk_res[len(scales) + 2], mixed_meta[2])
         finally:
             shutil.rmtree(build_tmp, ignore_errors=True)
 

@@ -79,6 +79,9 @@ static void ensure_sample_ui(state *at) {
             }
         }
     }
+    if (at->has_tree && at->has_font && at->label && !at->label->text_font) {
+        im_node_set_text(at->label, &at->font, "Impossible SDK", 14u);
+    }
 }
 
 static void paint(im_window *window, im_canvas *canvas) {

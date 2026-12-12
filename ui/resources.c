@@ -592,9 +592,12 @@ im_type_ramp_style im_resources_type_ramp_scaled(enum im_type_ramp_id id, uint32
 }
 
 static bool apply_text_scale_node(im_node *node, uint32_t pct, bool disabled) {
-    if (!node || node->font_size <= 0 || node->path_icon_id != IM_ICON_NONE) return false;
-    im_fixed want = disabled ? node->font_size : im_scale_text_size(node->font_size, pct);
-    im_fixed prev = (node->effective_font_size > 0) ? node->effective_font_size : node->font_size;
+    if (!node || node->path_icon_id != IM_ICON_NONE) return false;
+    im_fixed base = (node->font_size > 0) ? node->font_size
+                    : ((node->kind == IM_ELEM_TEXT_BLOCK) ? (14 * IM_ONE) : 0);
+    if (base <= 0) return false;
+    im_fixed want = disabled ? base : im_scale_text_size(base, pct);
+    im_fixed prev = (node->effective_font_size > 0) ? node->effective_font_size : base;
     node->effective_font_size = want;
     if (want != prev) {
         im_tree_invalidate_measure(node);
