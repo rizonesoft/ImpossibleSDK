@@ -3534,7 +3534,9 @@ public partial class App : Application
             Width = 260,
             Height = 200,
             Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x30, 0x30, 0x30)),
-            ManipulationMode = Microsoft.UI.Xaml.Input.ManipulationModes.All,
+            ManipulationMode = Microsoft.UI.Xaml.Input.ManipulationModes.TranslateX |
+                               Microsoft.UI.Xaml.Input.ManipulationModes.TranslateY |
+                               Microsoft.UI.Xaml.Input.ManipulationModes.Scale,
             IsTapEnabled = true,
             IsDoubleTapEnabled = true,
             IsHoldingEnabled = true,
