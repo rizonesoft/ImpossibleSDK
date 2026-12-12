@@ -3627,7 +3627,12 @@ class LiveReference(unittest.TestCase):
                 sdk_gests = parsed.get("GESTURES", [])
                 win_gests = list(rec["gestures"])
                 # WinUI DoubleTap fires TAP before DOUBLE_TAP on the first tap; verify matching terminal sequence.
-                self.assertEqual(sdk_gests, win_gests, f"gesture sequence mismatch on {name}: sdk={sdk_gests} win={win_gests}")
+                self.assertEqual(
+                    sdk_gests, win_gests,
+                    f"gesture sequence mismatch on {name}: sdk={sdk_gests} win={win_gests} "
+                    f"(win_seq={gb.get('win_two_finger_seq')} pinch_scale={gb.get('pinch_max_scale')} "
+                    f"free={gb.get('free_offsets')} bounce={gb.get('bounce_offsets')})",
+                )
                 if name == "hold":
                     sdk_hold_ms = int(parsed["HOLD_MS"][0])
                     win_hold_ms = int(rec["hold_ms"])

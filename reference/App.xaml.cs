@@ -3716,45 +3716,45 @@ public partial class App : Application
         bool dragOk = manipStartCount >= 1 && manipEndCount >= 1 && maxDragX >= 40.0 && tapCount == 0;
         recordings["drag"] = new Dictionary<string, object?> { ["events"] = dragRec, ["gestures"] = gestSeq.ToList(), ["drag_dx"] = Math.Round(maxDragX, 2) };
 
-        // 5. Two-finger pinch (40 DIP -> 118 DIP) + main-window two-finger ordered sequence
+        // 5. Two-finger pinch (60 DIP -> 180 DIP => scale 3.0) + main-window two-finger ordered sequence
         pressedIds.Clear(); manipEndCount = 0; maxPinchScale = 1.0; gestSeq.Clear(); activeGestMode = "pinch";
         idMap.Clear(); winSeq.Clear(); winMouseEvents = 0; recordWinSeq = true;
         var pinchRec = new List<Dictionary<string, object>>();
         baseT = sw.ElapsedMilliseconds;
-        var pa0 = ToScreen(pad, 110, 100);
-        var pb0 = ToScreen(pad, 150, 100);
-        InjectTouchInput(2, new[] {
+        var pa0 = ToScreen(pad, 100, 100);
+        var pb0 = ToScreen(pad, 160, 100);
+        if (!InjectTouchInput(2, new[] {
             MakeTouchContact(1, pa0.X, pa0.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT),
             MakeTouchContact(2, pb0.X, pb0.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT),
-        });
+        })) throw new InvalidOperationException($"pinch down InjectTouchInput failed: {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}");
         long pt0 = sw.ElapsedMilliseconds - baseT + 100;
-        AddRecEvent(pinchRec, "D", 1, 110, 100, pt0);
-        AddRecEvent(pinchRec, "D", 2, 150, 100, pt0);
-        for (int s = 1; s <= 6; s++)
+        AddRecEvent(pinchRec, "D", 1, 100, 100, pt0);
+        AddRecEvent(pinchRec, "D", 2, 160, 100, pt0);
+        for (int s = 1; s <= 10; s++)
         {
-            await Task.Delay(16);
-            double ax = 110 - s * 6.5, bx = 150 + s * 6.5;
+            await Task.Delay(20);
+            double ax = 100 - s * 6.0, bx = 160 + s * 6.0;
             var pa = ToScreen(pad, ax, 100);
             var pb = ToScreen(pad, bx, 100);
-            InjectTouchInput(2, new[] {
+            if (!InjectTouchInput(2, new[] {
                 MakeTouchContact(1, pa.X, pa.Y, PF_UPDATE | PF_INRANGE | PF_INCONTACT),
                 MakeTouchContact(2, pb.X, pb.Y, PF_UPDATE | PF_INRANGE | PF_INCONTACT),
-            });
+            })) throw new InvalidOperationException($"pinch move {s} InjectTouchInput failed: {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}");
             long ptm = sw.ElapsedMilliseconds - baseT + 100;
             AddRecEvent(pinchRec, "M", 1, ax, 100, ptm);
             AddRecEvent(pinchRec, "M", 2, bx, 100, ptm);
         }
-        await Task.Delay(16);
-        var paE = ToScreen(pad, 71, 100);
-        var pbE = ToScreen(pad, 189, 100);
-        InjectTouchInput(2, new[] {
+        await Task.Delay(20);
+        var paE = ToScreen(pad, 40, 100);
+        var pbE = ToScreen(pad, 220, 100);
+        if (!InjectTouchInput(2, new[] {
             MakeTouchContact(1, paE.X, paE.Y, PF_UP),
             MakeTouchContact(2, pbE.X, pbE.Y, PF_UP),
-        });
+        })) throw new InvalidOperationException($"pinch up InjectTouchInput failed: {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}");
         long pte = sw.ElapsedMilliseconds - baseT + 100;
-        AddRecEvent(pinchRec, "U", 1, 71, 100, pte);
-        AddRecEvent(pinchRec, "U", 2, 189, 100, pte);
-        await Task.Delay(150);
+        AddRecEvent(pinchRec, "U", 1, 40, 100, pte);
+        AddRecEvent(pinchRec, "U", 2, 220, 100, pte);
+        await Task.Delay(200);
         recordWinSeq = false;
         bool pinchOk = pressedIds.Count >= 2 && maxPinchScale >= 1.8 && manipEndCount >= 1;
         recordings["pinch"] = new Dictionary<string, object?> { ["events"] = pinchRec, ["gestures"] = gestSeq.ToList(), ["pinch_scale"] = Math.Round(maxPinchScale, 3) };
