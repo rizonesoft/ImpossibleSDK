@@ -3552,3 +3552,56 @@ class LiveReference(unittest.TestCase):
                     self.assertLessEqual(abs(sy - float(r["ty"])), 0.05, f"{name} dt={dt} ty")
                     self.assertLessEqual(abs(ssc - float(r["scale"])), 0.002, f"{name} dt={dt} scale")
                     self.assertLessEqual(abs(sop - float(r["opacity"])), 1.0 / 255.0, f"{name} dt={dt} opacity")
+
+    def test_live_touch_gestures_and_inertia_match_winui(self):
+        """D07 T01 s4: production ui/gesture.c scroll inertia and bounce agree with live WinUI within 2 units at 10 instants."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+
+        test_ptr = _test_binary("test-pointer.exe")
+        self.assertTrue(test_ptr.exists(), f"missing {test_ptr}; run tools/build.py first")
+        sr = subprocess.run([str(test_ptr), "--probe-inertia"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+        self.assertEqual(sr.returncode, 0, sr.stdout + sr.stderr)
+        sdk_free = []
+        sdk_bounce = []
+        for ln in sr.stdout.splitlines():
+            if ln.startswith("FREE "):
+                sdk_free = [int(x) / 65536.0 for x in ln.split()[1:]]
+            elif ln.startswith("BOUNCE "):
+                sdk_bounce = [int(x) / 65536.0 for x in ln.split()[1:]]
+        self.assertEqual(len(sdk_free), 10)
+        self.assertEqual(len(sdk_bounce), 10)
+
+        cases = [{
+            "id": "gesture-inertia-live-batch",
+            "case_group": "gesture_live_batch",
+            "control": "Border",
+            "theme": "Dark",
+            "scale": 1.0,
+            "frame": {"width": 160, "height": 120, "background": "#FF202020"},
+        }]
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="impossible-live-gest-") as tmp:
+            cf = Path(tmp) / "gest_cases.json"
+            cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+            out_dir = Path(tmp) / "out"
+            ref_run.run_reference(self._ref_exe, out_dir, cases_path=cf, work_dir=tmp)
+            manifest = json.loads((out_dir / "cases.json").read_text(encoding="utf-8"))
+            entry = next(c for c in manifest["cases"] if c["id"] == "gesture-inertia-live-batch")
+            gb = entry["gesture_live_batch"]
+            self.assertTrue(gb["settings_ok"])
+            win_free = [float(v) for v in gb["free"]]
+            win_bounce = [float(v) for v in gb["bounce"]]
+            self.assertEqual(len(win_free), 10)
+            self.assertEqual(len(win_bounce), 10)
+
+            def verify_inertia(s_free, w_free, s_bounce, w_bounce):
+                for idx in range(10):
+                    self.assertLessEqual(abs(s_free[idx] - w_free[idx]), 2.0, f"free[{idx}] sdk={s_free[idx]} win={w_free[idx]}")
+                    self.assertLessEqual(abs(s_bounce[idx] - w_bounce[idx]), 2.0, f"bounce[{idx}] sdk={s_bounce[idx]} win={w_bounce[idx]}")
+
+            verify_inertia(sdk_free, win_free, sdk_bounce, win_bounce)
+            # Planted failure: stopping immediately (constant 0 / 1950) must fail the 2-unit acceptance check.
+            with self.assertRaises(AssertionError):
+                verify_inertia([0.0] * 10, win_free, sdk_bounce, win_bounce)
+            with self.assertRaises(AssertionError):
+                verify_inertia(sdk_free, win_free, [1950.0] * 10, win_bounce)

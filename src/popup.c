@@ -1,3 +1,4 @@
+#include <impossible/pointer.h>
 #include <impossible/window.h>
 #include "window_state.h"
 #include "../ui/popup.h"
@@ -231,22 +232,21 @@ static LRESULT CALLBACK popup_proc(HWND handle, UINT message, WPARAM wide, LPARA
         break;
     case WM_MOUSEWHEEL:
     case WM_MOUSEHWHEEL:
+    case 0x0245: /* WM_POINTERUPDATE */
+    case 0x0246: /* WM_POINTERDOWN */
+    case 0x0247: /* WM_POINTERUP */
+    case 0x024C: /* WM_POINTERCAPTURECHANGED */
+    case 0x024E: /* WM_POINTERWHEEL */
+    case 0x024F: /* WM_POINTERHWHEEL */
         if (slot->in_use && slot->event) {
-            POINT pt = {GET_X_LPARAM(longer), GET_Y_LPARAM(longer)};
-            ScreenToClient(handle, &pt);
-            int delta = (int)GET_WHEEL_DELTA_WPARAM(wide);
-            im_event wev = {
-                .kind = IM_POINTER_WHEEL,
-                .x = pt.x,
-                .y = pt.y,
-                .dx = (message == WM_MOUSEHWHEEL) ? delta : 0,
-                .dy = (message == WM_MOUSEWHEEL) ? delta : 0,
-                .mods = popup_mods(),
-            };
-            if (slot->event(make_handle(idx, slot->generation), slot->user, &wev) && !slot->close_pending) {
-                InvalidateRect(handle, NULL, FALSE);
+            im_event pev;
+            if (im_win_pointer_decode_message(handle, message, (uintptr_t)wide, (intptr_t)longer, popup_mods(), &pev)) {
+                if (slot->event(make_handle(idx, slot->generation), slot->user, &pev) && !slot->close_pending) {
+                    InvalidateRect(handle, NULL, FALSE);
+                }
             }
         }
+        res = 0;
         break;
     case WM_NCDESTROY:
         slot->native = NULL;
@@ -605,6 +605,11 @@ bool im_popup_close(im_popup_handle handle) {
 
 bool im_popup_is_open(im_popup_handle handle) {
     return resolve_handle(handle, NULL) != NULL;
+}
+
+HWND im_win_popup_hwnd(im_popup_handle handle) {
+    im_popup_slot *slot = resolve_handle(handle, NULL);
+    return slot ? slot->native : NULL;
 }
 
 bool im_popup_get_bounds(im_popup_handle handle, im_popup_bounds *out_bounds) {

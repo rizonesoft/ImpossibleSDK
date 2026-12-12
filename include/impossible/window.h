@@ -31,6 +31,25 @@ typedef struct im_canvas {
 #define IM_MOD_CTRL  0x02u
 #define IM_MOD_ALT   0x04u
 
+/* Pointer device kind carried on im_event.pointer_kind. */
+typedef enum im_pointer_kind {
+    IM_POINTER_KIND_MOUSE = 0,
+    IM_POINTER_KIND_TOUCH = 1,
+    IM_POINTER_KIND_PEN   = 2
+} im_pointer_kind;
+
+/* Field validity bitmask carried on im_event.pointer_valid_mask. */
+#define IM_POINTER_HAS_PRESSURE  0x01u
+#define IM_POINTER_HAS_TILT_X    0x02u
+#define IM_POINTER_HAS_TILT_Y    0x04u
+#define IM_POINTER_HAS_PEN_FLAGS 0x08u
+
+/* Pen state flags carried on im_event.pen_flags. */
+#define IM_PEN_FLAG_BARREL     0x01u
+#define IM_PEN_FLAG_INVERTED   0x02u
+#define IM_PEN_FLAG_ERASER     0x04u
+#define IM_PEN_FLAG_IN_CONTACT 0x08u
+
 /* What the user or system did (existing enum values preserved at 0..4; new kinds appended). */
 typedef enum im_event_kind {
     IM_POINTER_MOVE,
@@ -55,13 +74,20 @@ typedef struct im_event {
     im_event_kind kind;
     int x, y;            /* client device pixels */
     int key;             /* Windows virtual key, for IM_KEY_DOWN / IM_KEY_UP */
-    int dx, dy;          /* signed wheel delta (120 per detent) for IM_POINTER_WHEEL */
+    int dx, dy;          /* signed wheel delta (120 per detent; sub-120 for precision touchpad) for IM_POINTER_WHEEL */
     uint32_t codepoint;  /* Unicode scalar value, for IM_TEXT_INPUT */
-    uint32_t pointer_id; /* 0 for mouse, contact id for IM_TOUCH_* */
+    uint32_t pointer_id; /* 0 for mouse, contact id for touch and pen */
     uint32_t mods;       /* IM_MOD_* bitmask */
     int dpi;             /* new DPI (e.g. 96, 144, 192) for IM_DPI_CHANGED */
     float scale;         /* dpi / 96.0f for IM_DPI_CHANGED */
-    uint32_t timestamp_ms; /* monotonic event timestamp in ms (non-zero for pointer down/up) */
+    uint32_t timestamp_ms; /* monotonic event timestamp in ms (non-zero for pointer/touch/pen/wheel) */
+    im_pointer_kind pointer_kind; /* IM_POINTER_KIND_MOUSE / TOUCH / PEN */
+    uint32_t pointer_valid_mask;  /* IM_POINTER_HAS_* validity bits for pressure, tilt, and pen_flags */
+    uint32_t pressure;            /* 0..1024 normalized pressure when IM_POINTER_HAS_PRESSURE is set */
+    int32_t tilt_x;               /* -90..90 degrees X tilt when IM_POINTER_HAS_TILT_X is set */
+    int32_t tilt_y;               /* -90..90 degrees Y tilt when IM_POINTER_HAS_TILT_Y is set */
+    uint32_t pen_flags;           /* IM_PEN_FLAG_* bitmask when IM_POINTER_HAS_PEN_FLAGS is set */
+    bool wheel_is_precise;        /* true for high-resolution wheel or precision touchpad sub-detent deltas */
 } im_event;
 
 /* System backdrop material requested for a top-level window (Windows 11 DWMWA_SYSTEMBACKDROP_TYPE). */

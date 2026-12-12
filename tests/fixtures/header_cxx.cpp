@@ -5,6 +5,7 @@
 #include <impossible/file.h>
 #include <impossible/fonts.h>
 #include <impossible/gpu.h>
+#include <impossible/pointer.h>
 #include <impossible/text.h>
 #include <impossible/thread.h>
 #include <impossible/win_host.h>

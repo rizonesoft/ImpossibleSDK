@@ -7912,5 +7912,73 @@ class AppearanceSampleTests(unittest.TestCase):
                 self.assertEqual(rr.returncode, 0, f"sample restyle failed rc={rr.returncode}: {rr.stdout}{rr.stderr}")
 
 
+class PointerAndGestureTests(unittest.TestCase):
+    """D07 T01 s4: Windows pointer receiver (touch, pen, high-res wheel/touchpad), Tier 0 refusal, and portable gesture/inertia."""
+
+    def test_pointer_fixture_and_tier0_refusal(self):
+        build_dir = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host()))
+        exe = build_dir / "test" / "test-pointer.exe"
+        self.assertTrue(exe.is_file(), f"missing {exe}; build test-pointer first")
+        # Tier 0 must refuse specifically the new Tier 1 pointer imports on a real consumer binary.
+        chk = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "check_imports.py"), str(exe), "--tier", "0", "--allow-test-build"],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertNotEqual(chk.returncode, 0, "Tier 0 must refuse test-pointer.exe")
+        out = chk.stdout + chk.stderr
+        for sym in ("GetPointerInfo", "GetPointerPenInfo", "GetPointerTouchInfo", "GetPointerType"):
+            self.assertIn(sym, out, f"Tier 0 refusal must name {sym}: {out}")
+        # Run full Windows pointer, pop-up WndProc, pen, high-res wheel, gesture, cancel, and inertia suite.
+        if os.name == "nt" or ("microsoft" in Path("/proc/version").read_text(encoding="utf-8", errors="ignore").lower() if Path("/proc/version").is_file() else False):
+            rr = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+            self.assertEqual(rr.returncode, 0, f"test-pointer.exe failed rc={rr.returncode}: {rr.stdout}{rr.stderr}")
+            self.assertIn("test_pointer: ALL PASSED", rr.stdout)
+
+    def test_portable_gesture_and_inertia_without_windows(self):
+        """Portable ui/gesture.c compiles and passes tap, double-tap, hold, drag, pinch, cancel, and bounce without Windows."""
+        cc = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
+        if not cc:
+            self.skipTest("no host C compiler on PATH")
+        with tempfile.TemporaryDirectory(prefix="portable_gesture_") as td:
+            tdp = Path(td)
+            src = tdp / "g.c"
+            exe = tdp / ("g.exe" if os.name == "nt" else "g")
+            src.write_text(
+                '#include <stdio.h>\n'
+                '#include "gesture.h"\n'
+                'int main(void) {\n'
+                '    im_gesture_recognizer rec;\n'
+                '    im_gesture_init(&rec, 500u);\n'
+                '    im_gesture_event ev = {0};\n'
+                '    im_input_event d1 = {.kind=IM_INPUT_POINTER_DOWN, .device=IM_DEVICE_TOUCH, .pointer_id=1u, .dev_x=20*IM_ONE, .dev_y=20*IM_ONE, .timestamp_ms=100u};\n'
+                '    im_input_event u1 = {.kind=IM_INPUT_POINTER_UP,   .device=IM_DEVICE_TOUCH, .pointer_id=1u, .dev_x=20*IM_ONE, .dev_y=20*IM_ONE, .timestamp_ms=140u};\n'
+                '    im_gesture_process(&rec, &d1, IM_ONE, &ev);\n'
+                '    im_gesture_process(&rec, &u1, IM_ONE, &ev);\n'
+                '    if (ev.kind != IM_GESTURE_TAP) return 1;\n'
+                '    im_input_event d2 = {.kind=IM_INPUT_POINTER_DOWN, .device=IM_DEVICE_TOUCH, .pointer_id=2u, .dev_x=20*IM_ONE, .dev_y=20*IM_ONE, .timestamp_ms=250u};\n'
+                '    im_input_event u2 = {.kind=IM_INPUT_POINTER_UP,   .device=IM_DEVICE_TOUCH, .pointer_id=2u, .dev_x=20*IM_ONE, .dev_y=20*IM_ONE, .timestamp_ms=290u};\n'
+                '    im_gesture_process(&rec, &d2, IM_ONE, &ev);\n'
+                '    im_gesture_process(&rec, &u2, IM_ONE, &ev);\n'
+                '    if (ev.kind != IM_GESTURE_DOUBLE_TAP) return 2;\n'
+                '    im_scroll_inertia in;\n'
+                '    im_scroll_inertia_start(&in, 1950*IM_ONE, 1500*IM_ONE, 0, 2000*IM_ONE, 0u);\n'
+                '    im_fixed p100 = im_scroll_inertia_eval_at(&in, 100u);\n'
+                '    im_fixed p900 = im_scroll_inertia_eval_at(&in, 900u);\n'
+                '    if (p100 <= 2000*IM_ONE || p900 != 2000*IM_ONE) return 3;\n'
+                '    return 0;\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            rc = subprocess.run(
+                [cc, "-std=c11", "-O2", "-ffunction-sections", "-Wl,--gc-sections",
+                 "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
+                 str(src), str(ROOT / "ui" / "gesture.c"), "-o", str(exe)],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            rr = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=15)
+            self.assertEqual(rr.returncode, 0, f"portable gesture failed rc={rr.returncode}")
+
+
 if __name__ == "__main__":
     unittest.main()

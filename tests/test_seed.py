@@ -968,11 +968,15 @@ class TiersReader(unittest.TestCase):
             self.assertIn(sym, tier2_funcs.get(dll, set()), f"{dll}!{sym} must be allowed at Tier 2")
             self.assertEqual(tiers_mod.effective_tier([(dll, sym)], []), 2, f"{dll}!{sym} effective tier must be 2")
 
-        # D07 T01 s3: each new Tier 1 appearance/user-settings import is refused at Tier 0 and allowed at Tier 1.
+        # D07 T01 s3 & s4: new Tier 1 appearance and pointer imports are refused at Tier 0 and allowed at Tier 1.
         new_s3_tier1 = [
             ("user32.dll", "GetCaretBlinkTime"),
             ("user32.dll", "GetDoubleClickTime"),
             ("user32.dll", "SystemParametersInfoW"),
+            ("user32.dll", "GetPointerInfo"),
+            ("user32.dll", "GetPointerPenInfo"),
+            ("user32.dll", "GetPointerTouchInfo"),
+            ("user32.dll", "GetPointerType"),
         ]
         for dll, sym in new_s3_tier1:
             self.assertNotIn(sym, tier0_funcs.get(dll, set()), f"{dll}!{sym} must be refused at Tier 0")

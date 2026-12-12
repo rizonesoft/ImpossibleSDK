@@ -1,3 +1,4 @@
+#include <impossible/pointer.h>
 #include <impossible/window.h>
 #include "window_state.h"
 #include <windows.h>
@@ -431,51 +432,18 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
         }
         break;
     case WM_MOUSEWHEEL:
-    case WM_MOUSEHWHEEL: {
-        POINT pt = {GET_X_LPARAM(longer), GET_Y_LPARAM(longer)};
-        ScreenToClient(handle, &pt);
-        int delta = (int)GET_WHEEL_DELTA_WPARAM(wide);
-        im_event wev = {
-            .kind = IM_POINTER_WHEEL,
-            .x = pt.x,
-            .y = pt.y,
-            .dx = (message == WM_MOUSEHWHEEL) ? delta : 0,
-            .dy = (message == WM_MOUSEWHEEL) ? delta : 0,
-            .mods = current_mods(),
-        };
-        send(window, handle, wev);
-        break;
-    }
-    case 0x0246: /* WM_POINTERDOWN */
+    case WM_MOUSEHWHEEL:
     case 0x0245: /* WM_POINTERUPDATE */
-    case 0x0247: /* WM_POINTERUP */ {
-        POINT pt = {GET_X_LPARAM(longer), GET_Y_LPARAM(longer)};
-        ScreenToClient(handle, &pt);
-        im_event_kind tk = IM_TOUCH_MOVE;
-        if (message == 0x0246) tk = IM_TOUCH_DOWN;
-        else if (message == 0x0247) {
-            /* POINTER_MESSAGE_FLAG_CANCELED (0x8000 in HIWORD(wParam)) signals an aborted touch contact. */
-            tk = ((HIWORD(wide) & 0x8000u) != 0u) ? IM_TOUCH_CANCEL : IM_TOUCH_UP;
+    case 0x0246: /* WM_POINTERDOWN */
+    case 0x0247: /* WM_POINTERUP */
+    case 0x024C: /* WM_POINTERCAPTURECHANGED */
+    case 0x024E: /* WM_POINTERWHEEL */
+    case 0x024F: /* WM_POINTERHWHEEL */ {
+        im_event pev;
+        if (im_win_pointer_decode_message(handle, message, (uintptr_t)wide, (intptr_t)longer, current_mods(), &pev)) {
+            send(window, handle, pev);
         }
-        im_event tev = {
-            .kind = tk,
-            .x = pt.x,
-            .y = pt.y,
-            .pointer_id = (uint32_t)LOWORD(wide),
-            .mods = current_mods(),
-        };
-        send(window, handle, tev);
-        break;
-    }
-    case 0x024C: /* WM_POINTERCAPTURECHANGED: lParam is capturing HWND, never coordinates */ {
-        im_event tev = {
-            .kind = IM_TOUCH_CANCEL,
-            .x = 0,
-            .y = 0,
-            .pointer_id = (uint32_t)LOWORD(wide),
-            .mods = current_mods(),
-        };
-        send(window, handle, tev);
+        result = 0;
         break;
     }
     case WM_KEYDOWN:

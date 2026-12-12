@@ -37,6 +37,9 @@ bool im_win_popup_is_owned_hwnd(const im_window *owner, HWND hwnd);
 /* True when handle refers to an open pop-up owned by owner (defined in src/popup.c). */
 bool im_win_popup_owned_by(im_popup_handle handle, const im_window *owner);
 
+/* Return the native HWND of an open pop-up handle, or NULL if closed/stale (defined in src/popup.c). */
+HWND im_win_popup_hwnd(im_popup_handle handle);
+
 /* Internal monitor-enumeration seam for native pop-up placement (defined in src/popup.c). */
 typedef struct im_win_popup_monitor_ops {
     BOOL (*enum_monitors)(void *user, MONITORENUMPROC proc, LPARAM data);

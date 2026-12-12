@@ -34,7 +34,8 @@ extern "C" {
 /* Portable pointer device kind. */
 typedef enum im_pointer_device {
     IM_DEVICE_MOUSE = 0,
-    IM_DEVICE_TOUCH = 1
+    IM_DEVICE_TOUCH = 1,
+    IM_DEVICE_PEN   = 2
 } im_pointer_device;
 
 /* Portable input event kind routed through im_input_router. */
@@ -65,6 +66,12 @@ typedef struct im_input_event {
     uint32_t mods;        /* IM_INPUT_MOD_* bitmask */
     im_fixed new_scale;   /* new DPI scale in 16.16 for IM_INPUT_DPI_CHANGED */
     uint32_t timestamp_ms; /* monotonic event timestamp in ms for double-click detection (0 = unset) */
+    uint32_t pointer_valid_mask; /* IM_POINTER_HAS_* validity bits for pressure, tilt, and pen_flags */
+    uint32_t pressure;           /* 0..1024 normalized pressure when IM_POINTER_HAS_PRESSURE is set */
+    int32_t tilt_x;              /* -90..90 degrees X tilt when IM_POINTER_HAS_TILT_X is set */
+    int32_t tilt_y;              /* -90..90 degrees Y tilt when IM_POINTER_HAS_TILT_Y is set */
+    uint32_t pen_flags;          /* IM_PEN_FLAG_* bitmask when IM_POINTER_HAS_PEN_FLAGS is set */
+    bool wheel_is_precise;       /* true for high-resolution wheel or precision touchpad sub-detent deltas */
 } im_input_event;
 
 /* High-level outcome reported by im_input_route for deterministic testing and control wiring. */
@@ -133,9 +140,14 @@ typedef struct im_input_router {
     uint32_t double_click_ms;
     uint32_t scroll_lines;
     int32_t wheel_accum_y;
+    int32_t wheel_accum_x;
+    int64_t scroll_rem_x;
+    int64_t scroll_rem_y;
     uint32_t last_click_ms;
     uint32_t multi_click_streak;
     bool alt_chord_consumed;
+    bool (*gesture_hook)(IM_CONTEXT void *gesture_ctx, const im_input_event *ev, im_fixed dpi_scale);
+    IM_CONTEXT void *gesture_ctx;
     struct im_input_dispatch_frame *active_dispatch;
 } im_input_router;
 
@@ -188,6 +200,24 @@ void im_input_router_apply_appearance(im_input_router *router, const im_appearan
    Sets *out_page_scroll=true and returns signed detents when scroll_lines == IM_APPEARANCE_SCROLL_PAGE;
    returns 0 when scroll_lines == 0 or accumulated delta is under one detent. */
 int32_t im_input_wheel_lines(im_input_router *router, int32_t wheel_delta, bool *out_page_scroll);
+
+/* Convert raw horizontal and vertical wheel/touchpad deltas (120 per detent) into signed 16.16 fixed-point
+   scroll distances on both axes, preserving exact fractional remainders across small high-resolution steps
+   and direction reversals. Honours scroll_lines == 0 (no scroll) and IM_APPEARANCE_SCROLL_PAGE (page scroll). */
+void im_input_wheel_scroll(im_input_router *router, int32_t raw_dx, int32_t raw_dy, bool precise,
+                           im_fixed line_step_px, im_fixed page_step_px,
+                           im_fixed *out_scroll_dx, im_fixed *out_scroll_dy, bool *out_page_scroll);
+
+/* Register an optional decoupled gesture arbitration hook (e.g. from im_gesture_attach_router).
+   When hook returns true for a pointer event, ordinary click activation is suppressed for that contact. */
+void im_input_router_set_gesture_hook(
+    im_input_router *router,
+    bool (*hook)(IM_CONTEXT void *gesture_ctx, const im_input_event *ev, im_fixed dpi_scale),
+    IM_CONTEXT void *gesture_ctx);
+
+/* Mark an active contact as consumed by a timer-driven gesture (such as stationary hold),
+   clearing its pressed-over visual state so releasing inside the control does not click. */
+void im_input_router_suppress_contact(im_input_router *router, uint32_t pointer_id);
 
 /* Route one portable input event through hit-testing, capture, bubbling, and focus rules. */
 im_input_result im_input_route(im_input_router *router, const im_input_event *ev);

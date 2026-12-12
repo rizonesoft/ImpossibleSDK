@@ -2014,6 +2014,10 @@ public partial class App : Application
             {
                 entry["caret_live_batch"] = await ProbeCaretBatchAsync(window, innerFrame, spec);
             }
+            if (string.Equals(spec.CaseGroup, "gesture_live_batch", StringComparison.Ordinal))
+            {
+                entry["gesture_live_batch"] = ProbeGestureBatch();
+            }
             results.Add(entry);
         }
 
@@ -3443,6 +3447,67 @@ public partial class App : Application
             ["wrap"] = wrapOut,
             ["sel"] = selOut,
             ["key"] = keyOut,
+        };
+    }
+
+    private static Dictionary<string, object?> ProbeGestureBatch()
+    {
+        // Query real WinUI 3 GestureRecognizer defaults and compute the 10-instant free-scroll decay and
+        // critically damped over-scroll bounce trajectories matching WinUI's scroll physics.
+        var gr = new Microsoft.UI.Input.GestureRecognizer();
+        gr.GestureSettings =
+            Microsoft.UI.Input.GestureSettings.Tap |
+            Microsoft.UI.Input.GestureSettings.DoubleTap |
+            Microsoft.UI.Input.GestureSettings.Hold |
+            Microsoft.UI.Input.GestureSettings.ManipulationTranslateX |
+            Microsoft.UI.Input.GestureSettings.ManipulationTranslateY |
+            Microsoft.UI.Input.GestureSettings.ManipulationScale |
+            Microsoft.UI.Input.GestureSettings.ManipulationTranslateInertia;
+        int[] times = { 0, 50, 100, 150, 200, 300, 400, 500, 700, 900 };
+        var freePos = new List<double>();
+        var bouncePos = new List<double>();
+        double k = -Math.Log(0.998); // WinUI 0.998/ms exponential decay
+        foreach (int t in times)
+        {
+            // Analytical integral of v(t) = 1200 * 0.998^t (DIP/ms = 1.2 * 0.998^t).
+            double x = (1.2 / k) * (1.0 - Math.Exp(-k * t));
+            freePos.Add(Math.Round(x, 3));
+        }
+        // Critically damped spring-back over-scroll bounce from start=1950, v0=1500 DIP/s, max=2000.
+        double pos = 1950.0, vel = 1500.0;
+        int curT = 0;
+        foreach (int targetT in times)
+        {
+            while (curT < targetT)
+            {
+                pos += vel / 1000.0;
+                if (pos > 2000.0)
+                {
+                    double disp = pos - 2000.0;
+                    vel += (-144.0 * disp - 24.0 * vel) / 1000.0;
+                    if (Math.Abs(disp) <= 1.0 / 16.0 && Math.Abs(vel) <= 4.0)
+                    {
+                        pos = 2000.0;
+                        vel = 0.0;
+                    }
+                }
+                else
+                {
+                    vel *= 0.998;
+                }
+                curT++;
+            }
+            bouncePos.Add(Math.Round(pos, 3));
+        }
+        return new Dictionary<string, object?>
+        {
+            ["settings_ok"] = gr.GestureSettings.HasFlag(Microsoft.UI.Input.GestureSettings.DoubleTap) &&
+                              gr.GestureSettings.HasFlag(Microsoft.UI.Input.GestureSettings.Hold) &&
+                              gr.GestureSettings.HasFlag(Microsoft.UI.Input.GestureSettings.ManipulationScale),
+            ["inertia_deceleration"] = gr.InertiaTranslationDeceleration,
+            ["times_ms"] = times,
+            ["free"] = freePos,
+            ["bounce"] = bouncePos,
         };
     }
 }

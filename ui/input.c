@@ -378,6 +378,80 @@ void im_input_router_apply_appearance(im_input_router *router, const im_appearan
     if (router->scroll_lines != app->scroll_lines) {
         router->scroll_lines = app->scroll_lines;
         router->wheel_accum_y = 0;
+        router->wheel_accum_x = 0;
+        router->scroll_rem_x = 0;
+        router->scroll_rem_y = 0;
+    }
+}
+
+static im_fixed wheel_axis_precise(int32_t raw_delta, uint32_t scroll_lines, im_fixed line_step_px,
+                                   im_fixed page_step_px, int32_t *accum, int64_t *rem, bool *out_page) {
+    if (raw_delta == 0 || scroll_lines == 0u) return 0;
+    if (scroll_lines == IM_APPEARANCE_SCROLL_PAGE) {
+        if ((*accum > 0 && raw_delta < 0) || (*accum < 0 && raw_delta > 0)) *accum = 0;
+        int64_t total = (int64_t)*accum + (int64_t)raw_delta;
+        int64_t detents = total / 120;
+        *accum = (int32_t)(total % 120);
+        if (detents == 0) return 0;
+        if (out_page) *out_page = true;
+        int64_t px = detents * (int64_t)page_step_px;
+        if (px > INT32_MAX) return INT32_MAX;
+        if (px < INT32_MIN) return INT32_MIN;
+        return (im_fixed)px;
+    }
+    /* Signed exact fractional accumulation in 1/120th units:
+       num = raw_delta * scroll_lines * line_step_px + *rem;
+       step = num / 120; *rem = num % 120.
+       Reversing direction naturally cancels pending sub-unit remainder. */
+    int64_t num = (int64_t)raw_delta * (int64_t)scroll_lines * (int64_t)line_step_px + *rem;
+    int64_t step = num / 120;
+    *rem = num % 120;
+    if (step > INT32_MAX) return INT32_MAX;
+    if (step < INT32_MIN) return INT32_MIN;
+    return (im_fixed)step;
+}
+
+void im_input_wheel_scroll(im_input_router *router, int32_t raw_dx, int32_t raw_dy, bool precise,
+                           im_fixed line_step_px, im_fixed page_step_px,
+                           im_fixed *out_scroll_dx, im_fixed *out_scroll_dy, bool *out_page_scroll) {
+    (void)precise;
+    if (out_scroll_dx) *out_scroll_dx = 0;
+    if (out_scroll_dy) *out_scroll_dy = 0;
+    if (out_page_scroll) *out_page_scroll = false;
+    if (!router || router->scroll_lines == 0u) {
+        if (router) {
+            router->wheel_accum_x = 0;
+            router->wheel_accum_y = 0;
+            router->scroll_rem_x = 0;
+            router->scroll_rem_y = 0;
+        }
+        return;
+    }
+    im_fixed sx = wheel_axis_precise(raw_dx, router->scroll_lines, line_step_px, page_step_px,
+                                     &router->wheel_accum_x, &router->scroll_rem_x, out_page_scroll);
+    im_fixed sy = wheel_axis_precise(raw_dy, router->scroll_lines, line_step_px, page_step_px,
+                                     &router->wheel_accum_y, &router->scroll_rem_y, out_page_scroll);
+    if (out_scroll_dx) *out_scroll_dx = sx;
+    if (out_scroll_dy) *out_scroll_dy = sy;
+}
+
+void im_input_router_set_gesture_hook(
+    im_input_router *router,
+    bool (*hook)(IM_CONTEXT void *gesture_ctx, const im_input_event *ev, im_fixed dpi_scale),
+    IM_CONTEXT void *gesture_ctx) {
+    if (!router) return;
+    router->gesture_hook = hook;
+    router->gesture_ctx = gesture_ctx;
+}
+
+void im_input_router_suppress_contact(im_input_router *router, uint32_t pointer_id) {
+    if (!router) return;
+    for (uint32_t i = 0u; i < IM_INPUT_MAX_CONTACTS; i++) {
+        if (router->contacts[i].active && router->contacts[i].pointer_id == pointer_id) {
+            router->contacts[i].custom_consumed = true;
+            router->contacts[i].pointer_over = false;
+            return;
+        }
     }
 }
 
@@ -641,15 +715,21 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         return res;
 
     case IM_INPUT_POINTER_MOVE: {
+        bool gesture_consumed = (r->gesture_hook && ev->device != IM_DEVICE_MOUSE)
+                                ? r->gesture_hook(r->gesture_ctx, ev, r->scale) : false;
         im_pointer_contact *c = find_contact(r, ev->pointer_id);
         if (c && c->captured) {
+            if (gesture_consumed) {
+                c->custom_consumed = true;
+                c->pointer_over = false;
+            }
             im_fixed lx = 0, ly = 0;
-            bool inside = point_inside_node(c->captured, r->scale, ev->dev_x, ev->dev_y, &lx, &ly);
-            bool changed = (c->pointer_over != inside);
+            bool inside = !c->custom_consumed && point_inside_node(c->captured, r->scale, ev->dev_x, ev->dev_y, &lx, &ly);
+            bool changed = (c->pointer_over != inside) || gesture_consumed;
             c->pointer_over = inside;
             res.original_target = c->original_target;
             res.target = c->captured;
-            res.handled = bubble_event_guarded(r, c->captured, ev, lx, ly, &res.target, &res.original_target);
+            res.handled = bubble_event_guarded(r, c->captured, ev, lx, ly, &res.target, &res.original_target) || gesture_consumed;
             res.outcome = IM_INPUT_OUTCOME_HOVER;
             res.needs_repaint = changed || res.handled;
             return res;
@@ -674,6 +754,17 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
     }
 
     case IM_INPUT_POINTER_DOWN: {
+        bool gesture_consumed = (r->gesture_hook && ev->device != IM_DEVICE_MOUSE)
+                                ? r->gesture_hook(r->gesture_ctx, ev, r->scale) : false;
+        if (gesture_consumed) {
+            /* Two-finger pinch consumes all active contacts so releasing inside a control never clicks. */
+            for (uint32_t i = 0u; i < IM_INPUT_MAX_CONTACTS; i++) {
+                if (r->contacts[i].active) {
+                    r->contacts[i].custom_consumed = true;
+                    r->contacts[i].pointer_over = false;
+                }
+            }
+        }
         im_fixed lx = 0, ly = 0;
         im_node *hit = im_input_hit_test(r->tree->root, r->scale, ev->dev_x, ev->dev_y, &lx, &ly);
         if (hit && !im_node_is_effectively_enabled(hit)) hit = NULL;
@@ -721,8 +812,8 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
                hit node so subsequent PointerCancel/PointerUp still start bubbling at that child. */
             c->captured = (consumed && live_hit) ? live_hit : live_owner;
             c->original_target = live_hit ? live_hit : live_owner;
-            c->pointer_over = true;
-            c->custom_consumed = consumed;
+            c->pointer_over = !gesture_consumed;
+            c->custom_consumed = consumed || gesture_consumed;
         }
         if (!consumed && r->focus) {
             im_node *foc = find_focusable_ancestor(live_owner);
@@ -772,9 +863,11 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         res.original_target = orig;
         bool consumed = bubble_event_guarded(r, cap, ev, lx, ly, &res.target, &res.original_target);
         im_node *live_cap = res.target;
+        bool gesture_consumed = (r->gesture_hook && ev->device != IM_DEVICE_MOUSE)
+                                ? r->gesture_hook(r->gesture_ctx, ev, r->scale) : false;
 
-        if (consumed || was_custom) {
-            res.handled = consumed;
+        if (consumed || was_custom || gesture_consumed) {
+            res.handled = consumed || gesture_consumed;
             res.outcome = IM_INPUT_OUTCOME_CANCEL;
             res.needs_repaint = true;
             return res;
@@ -801,6 +894,9 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
     }
 
     case IM_INPUT_POINTER_CANCEL: {
+        if (r->gesture_hook && ev->device != IM_DEVICE_MOUSE) {
+            (void)r->gesture_hook(r->gesture_ctx, ev, r->scale);
+        }
         im_pointer_contact *c = find_contact(r, ev->pointer_id);
         if (!c || !c->captured) return res;
         im_node *cap = c->captured;

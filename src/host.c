@@ -318,6 +318,14 @@ bool im_win_event_to_input(const im_event *wev, im_input_event *out) {
     out->pointer_id = wev->pointer_id;
     out->mods = wev->mods;
     out->timestamp_ms = wev->timestamp_ms;
+    out->pointer_valid_mask = wev->pointer_valid_mask;
+    out->pressure = wev->pressure;
+    out->tilt_x = wev->tilt_x;
+    out->tilt_y = wev->tilt_y;
+    out->pen_flags = wev->pen_flags;
+    out->wheel_is_precise = wev->wheel_is_precise;
+    im_pointer_device contact_dev = (wev->pointer_kind == IM_POINTER_KIND_PEN) ? IM_DEVICE_PEN
+                                  : ((wev->pointer_kind == IM_POINTER_KIND_MOUSE) ? IM_DEVICE_MOUSE : IM_DEVICE_TOUCH);
     switch (wev->kind) {
     case IM_POINTER_MOVE:
         out->kind = IM_INPUT_POINTER_MOVE;
@@ -346,19 +354,19 @@ bool im_win_event_to_input(const im_event *wev, im_input_event *out) {
         return true;
     case IM_TOUCH_DOWN:
         out->kind = IM_INPUT_POINTER_DOWN;
-        out->device = IM_DEVICE_TOUCH;
+        out->device = contact_dev;
         return true;
     case IM_TOUCH_MOVE:
         out->kind = IM_INPUT_POINTER_MOVE;
-        out->device = IM_DEVICE_TOUCH;
+        out->device = contact_dev;
         return true;
     case IM_TOUCH_UP:
         out->kind = IM_INPUT_POINTER_UP;
-        out->device = IM_DEVICE_TOUCH;
+        out->device = contact_dev;
         return true;
     case IM_TOUCH_CANCEL:
         out->kind = IM_INPUT_POINTER_CANCEL;
-        out->device = IM_DEVICE_TOUCH;
+        out->device = contact_dev;
         return true;
     case IM_KEY_DOWN:
         out->kind = IM_INPUT_KEY_DOWN;
