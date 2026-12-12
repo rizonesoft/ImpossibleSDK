@@ -7938,7 +7938,7 @@ class PointerAndGestureTests(unittest.TestCase):
             self.assertIn("test_pointer: ALL PASSED", rr.stdout)
 
     def test_portable_gesture_and_inertia_without_windows(self):
-        """Portable ui/gesture.c compiles and passes tap, double-tap, hold, drag, pinch, cancel, and bounce without Windows."""
+        """Portable src/pointer.c service fake and ui/gesture.c compile and pass acquisition, gestures, cancel, and inertia without Windows."""
         cc = shutil.which("cc") or shutil.which("clang") or shutil.which("gcc")
         if not cc:
             self.skipTest("no host C compiler on PATH")
@@ -7948,10 +7948,36 @@ class PointerAndGestureTests(unittest.TestCase):
             exe = tdp / ("g.exe" if os.name == "nt" else "g")
             src.write_text(
                 '#include <stdio.h>\n'
+                '#include <impossible/pointer.h>\n'
                 '#include "gesture.h"\n'
                 'static int g_req_count = 0;\n'
                 'static bool req_frame(void *ctx, uint32_t d) { (void)ctx; (void)d; g_req_count++; return true; }\n'
+                'static bool fake_query(void *u, uint32_t pid, im_win_pointer_sample *out) {\n'
+                '    (void)u;\n'
+                '    if (pid == 77u) {\n'
+                '        *out = (im_win_pointer_sample){\n'
+                '            .kind = IM_POINTER_KIND_PEN, .pointer_id = 77u, .screen_x = 120, .screen_y = 80,\n'
+                '            .timestamp_ms = 555u, .valid_mask = IM_POINTER_HAS_PRESSURE | IM_POINTER_HAS_TILT_X | IM_POINTER_HAS_PEN_FLAGS,\n'
+                '            .pressure = 640u, .tilt_x = -20, .pen_flags = IM_PEN_FLAG_ERASER | IM_PEN_FLAG_IN_CONTACT, .in_contact = true,\n'
+                '        };\n'
+                '        return true;\n'
+                '    }\n'
+                '    return false;\n'
+                '}\n'
+                'static bool fake_s2c(void *u, void *h, int32_t *x, int32_t *y) { (void)u; (void)h; *x -= 10; *y -= 20; return true; }\n'
+                'static uint32_t fake_now(void *u) { (void)u; return 999u; }\n'
                 'int main(void) {\n'
+                '    /* 0. Portable pointer acquisition fake without Windows */\n'
+                '    im_win_pointer_ops ops = { .query_pointer = fake_query, .screen_to_client = fake_s2c, .now_ms = fake_now };\n'
+                '    im_win_set_pointer_ops(&ops);\n'
+                '    im_event pev = {0};\n'
+                '    if (!im_win_pointer_decode_message(NULL, 0x0246u, 77u, 0, 0u, &pev)) return 20;\n'
+                '    if (pev.kind != IM_TOUCH_DOWN || pev.pointer_kind != IM_POINTER_KIND_PEN || pev.x != 110 || pev.y != 60 ||\n'
+                '        pev.pressure != 640u || pev.tilt_x != -20 || (pev.pen_flags & IM_PEN_FLAG_ERASER) == 0u || pev.timestamp_ms != 555u) return 21;\n'
+                '    im_event wev = {0};\n'
+                '    if (!im_win_pointer_decode_message(NULL, 0x024Eu, (uintptr_t)((uint32_t)15 << 16), 0, 0u, &wev)) return 22;\n'
+                '    if (wev.kind != IM_POINTER_WHEEL || !wev.wheel_is_precise || wev.dy != 15) return 23;\n'
+                '    im_win_set_pointer_ops(NULL);\n'
                 '    /* Verify portable input.h exposes validity and pen flag constants without Windows headers. */\n'
                 '    uint32_t mask = IM_POINTER_HAS_PRESSURE | IM_POINTER_HAS_TILT_X | IM_PEN_FLAG_ERASER;\n'
                 '    if (mask == 0u) return 10;\n'
@@ -7995,24 +8021,28 @@ class PointerAndGestureTests(unittest.TestCase):
                 '    if (!im_gesture_cancel_contact(&rec, 5u, 3020u, &ev) || ev.kind != IM_GESTURE_CANCEL || rec.pinch_active) return 9;\n'
                 '    pb.kind = IM_INPUT_POINTER_UP; pb.timestamp_ms = 3040u;\n'
                 '    im_gesture_process(&rec, &pb, IM_ONE, &ev);\n'
-                '    /* 5. Scroll inertia + over-scroll bounce + rollover + fresh-input interruption */\n'
+                '    /* 5. Scroll inertia + over-scroll bounce + rollover + touch/mouse/wheel interruption */\n'
                 '    im_scroll_inertia in;\n'
                 '    im_scroll_inertia_start(&in, 1950*IM_ONE, 1500*IM_ONE, 0, 2000*IM_ONE, 0xFFFFFFF0u);\n'
                 '    im_fixed p100 = im_scroll_inertia_eval_at(&in, 84u);\n'
                 '    im_fixed p900 = im_scroll_inertia_eval_at(&in, 884u);\n'
                 '    if (p100 <= 2000*IM_ONE || p900 != 2000*IM_ONE) return 3;\n'
                 '    im_gesture_bind_inertia(&rec, NULL, &in);\n'
-                '    im_input_event stop = {.kind=IM_INPUT_POINTER_DOWN, .device=IM_DEVICE_TOUCH, .pointer_id=7u, .dev_x=10*IM_ONE, .dev_y=10*IM_ONE, .timestamp_ms=4000u};\n'
-                '    im_gesture_process(&rec, &stop, IM_ONE, &ev);\n'
+                '    im_input_event stop_m = {.kind=IM_INPUT_POINTER_DOWN, .device=IM_DEVICE_MOUSE, .pointer_id=0u, .dev_x=10*IM_ONE, .dev_y=10*IM_ONE, .timestamp_ms=4000u};\n'
+                '    im_gesture_process(&rec, &stop_m, IM_ONE, &ev);\n'
                 '    if (in.active) return 11;\n'
+                '    im_scroll_inertia_start(&in, 0, 1200*IM_ONE, 0, 2000*IM_ONE, 4100u);\n'
+                '    im_input_event stop_w = {.kind=IM_INPUT_POINTER_WHEEL, .device=IM_DEVICE_MOUSE, .wheel_dy=15, .timestamp_ms=4120u};\n'
+                '    im_gesture_process(&rec, &stop_w, IM_ONE, &ev);\n'
+                '    if (in.active) return 12;\n'
                 '    return 0;\n'
                 '}\n',
                 encoding="utf-8",
             )
             rc = subprocess.run(
-                [cc, "-std=c11", "-O2", "-ffunction-sections", "-Wl,--gc-sections",
+                [cc, "-std=c11", "-O2",
                  "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
-                 str(src), str(ROOT / "ui" / "gesture.c"), "-o", str(exe)],
+                 str(src), str(ROOT / "src" / "pointer.c"), str(ROOT / "ui" / "gesture.c"), "-o", str(exe)],
                 capture_output=True, text=True, timeout=60,
             )
             self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)

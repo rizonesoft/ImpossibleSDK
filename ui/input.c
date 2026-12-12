@@ -763,7 +763,7 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
     }
 
     case IM_INPUT_POINTER_DOWN: {
-        bool gesture_consumed = (r->gesture_hook && ev->device != IM_DEVICE_MOUSE)
+        bool gesture_consumed = r->gesture_hook
                                 ? r->gesture_hook(r->gesture_ctx, ev, r->scale) : false;
         if (gesture_consumed) {
             /* Two-finger pinch consumes active non-mouse contacts without disturbing an independent mouse press. */
@@ -946,6 +946,9 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
     }
 
     case IM_INPUT_POINTER_WHEEL: {
+        if (r->gesture_hook) {
+            (void)r->gesture_hook(r->gesture_ctx, ev, r->scale);
+        }
         im_fixed lx = 0, ly = 0;
         im_node *hit = im_input_hit_test(r->tree->root, r->scale, ev->dev_x, ev->dev_y, &lx, &ly);
         if (hit && !im_node_is_effectively_enabled(hit)) hit = NULL;

@@ -369,12 +369,231 @@ static int run_probe_gestures(void) {
     return 0;
 }
 
+static int run_probe_two_finger(void) {
+    /* Drive the exact two-finger touch script through BOTH a real im_window WndProc and a real
+       im_popup WndProc, plus the two-finger cancel-surviving-contact script, printing normalized
+       ordered transition sequences for 1:1 comparison with live WinUI 3. */
+    mock_ptr_table tbl = { .clock_ms = 1000u };
+    tbl.samples[0] = (im_win_pointer_sample){
+        .kind = IM_POINTER_KIND_TOUCH, .pointer_id = 101u, .screen_x = 60, .screen_y = 70,
+        .timestamp_ms = 1100u, .valid_mask = IM_POINTER_HAS_PRESSURE, .pressure = 512u, .in_contact = true,
+    };
+    tbl.samples[1] = (im_win_pointer_sample){
+        .kind = IM_POINTER_KIND_TOUCH, .pointer_id = 102u, .screen_x = 120, .screen_y = 70,
+        .timestamp_ms = 1100u, .valid_mask = IM_POINTER_HAS_PRESSURE, .pressure = 512u, .in_contact = true,
+    };
+    tbl.count = 2;
+    im_win_pointer_ops ops = {
+        .query_pointer = mock_query_ptr,
+        .screen_to_client = mock_s2c,
+        .now_ms = mock_now,
+        .user = &tbl,
+    };
+    im_win_set_pointer_ops(&ops);
+
+    win_rec wrec = { 0 };
+    im_window win = { 0 };
+    win.title = L"Impossible Two-Finger Probe";
+    win.width = 260;
+    win.height = 200;
+    win.paint = dummy_paint;
+    win.event = rec_win_event;
+    win.user = &wrec;
+    if (!im_window_open(&win, false)) { im_win_set_pointer_ops(NULL); return 1; }
+    HWND hwnd = (HWND)win.state->native;
+
+    SendMessageW(hwnd, WM_POINTERDOWN_T, (WPARAM)101u, 0);
+    SendMessageW(hwnd, WM_POINTERDOWN_T, (WPARAM)102u, 0);
+    SendMessageW(hwnd, WM_POINTERUPDATE_T, (WPARAM)101u, 0);
+    SendMessageW(hwnd, WM_POINTERUPDATE_T, (WPARAM)102u, 0);
+    SendMessageW(hwnd, WM_POINTERUP_T, (WPARAM)101u, 0);
+    SendMessageW(hwnd, WM_POINTERUP_T, (WPARAM)102u, 0);
+
+    put_s("WIN_SEQ");
+    for (int i = 0; i < wrec.count; i++) {
+        const char *k = (wrec.events[i].kind == IM_TOUCH_DOWN) ? "DOWN"
+                      : (wrec.events[i].kind == IM_TOUCH_MOVE) ? "MOVE"
+                      : (wrec.events[i].kind == IM_TOUCH_UP) ? "UP"
+                      : (wrec.events[i].kind == IM_TOUCH_CANCEL) ? "CANCEL" : NULL;
+        if (!k) continue;
+        put_s(" "); put_s(k); put_s(":"); put_i64(wrec.events[i].pointer_id == 101u ? 0 : 1);
+    }
+    put_s("\nWIN_MOUSE "); put_i64(wrec.mouse_events); put_s("\n");
+
+    /* Cancel script on main window: down 0, down 1, cancel 0, move 1, up 1 */
+    wrec.count = 0;
+    wrec.mouse_events = 0;
+    SendMessageW(hwnd, WM_POINTERDOWN_T, (WPARAM)101u, 0);
+    SendMessageW(hwnd, WM_POINTERDOWN_T, (WPARAM)102u, 0);
+    SendMessageW(hwnd, WM_POINTERUP_T, (WPARAM)((0x8000u << 16) | 101u), 0);
+    SendMessageW(hwnd, WM_POINTERUPDATE_T, (WPARAM)102u, 0);
+    SendMessageW(hwnd, WM_POINTERUP_T, (WPARAM)102u, 0);
+    put_s("CANCEL_SEQ");
+    for (int i = 0; i < wrec.count; i++) {
+        const char *k = (wrec.events[i].kind == IM_TOUCH_DOWN) ? "DOWN"
+                      : (wrec.events[i].kind == IM_TOUCH_MOVE) ? "MOVE"
+                      : (wrec.events[i].kind == IM_TOUCH_UP) ? "UP"
+                      : (wrec.events[i].kind == IM_TOUCH_CANCEL) ? "CANCEL" : NULL;
+        if (!k) continue;
+        put_s(" "); put_s(k); put_s(":"); put_i64(wrec.events[i].pointer_id == 101u ? 0 : 1);
+    }
+    put_s("\n");
+
+    /* Pop-up two-finger script */
+    win_rec prec = { 0 };
+    im_popup_config pcfg = {
+        .anchor = { 40, 30, 80, 60 },
+        .width_dip = 180,
+        .height_dip = 140,
+        .placement = IM_POPUP_EDGE_BELOW,
+        .anchor_is_client_dip = true,
+        .user = &prec,
+        .paint = dummy_popup_paint,
+        .event = rec_popup_event,
+    };
+    im_popup_handle pop = im_popup_open(&win, &pcfg);
+    if (pop == 0u) { im_window_close(&win); im_win_set_pointer_ops(NULL); return 2; }
+    HWND pop_hwnd = im_win_popup_hwnd(pop);
+    SendMessageW(pop_hwnd, WM_POINTERDOWN_T, (WPARAM)101u, 0);
+    SendMessageW(pop_hwnd, WM_POINTERDOWN_T, (WPARAM)102u, 0);
+    SendMessageW(pop_hwnd, WM_POINTERUPDATE_T, (WPARAM)101u, 0);
+    SendMessageW(pop_hwnd, WM_POINTERUPDATE_T, (WPARAM)102u, 0);
+    SendMessageW(pop_hwnd, WM_POINTERUP_T, (WPARAM)101u, 0);
+    SendMessageW(pop_hwnd, WM_POINTERUP_T, (WPARAM)102u, 0);
+    put_s("POPUP_SEQ");
+    for (int i = 0; i < prec.count; i++) {
+        const char *k = (prec.events[i].kind == IM_TOUCH_DOWN) ? "DOWN"
+                      : (prec.events[i].kind == IM_TOUCH_MOVE) ? "MOVE"
+                      : (prec.events[i].kind == IM_TOUCH_UP) ? "UP"
+                      : (prec.events[i].kind == IM_TOUCH_CANCEL) ? "CANCEL" : NULL;
+        if (!k) continue;
+        put_s(" "); put_s(k); put_s(":"); put_i64(prec.events[i].pointer_id == 101u ? 0 : 1);
+    }
+    put_s("\nPOPUP_MOUSE "); put_i64(prec.mouse_events); put_s("\n");
+
+    im_popup_close(pop);
+    im_window_close(&win);
+    im_win_set_pointer_ops(NULL);
+    return 0;
+}
+
+static int parse_i64_a(const char **pp, int64_t *out) {
+    const char *p = *pp;
+    while (*p == ' ' || *p == '\t') p++;
+    if (!*p) return 0;
+    int neg = 0;
+    if (*p == '-') { neg = 1; p++; }
+    if (*p < '0' || *p > '9') return 0;
+    int64_t v = 0;
+    while (*p >= '0' && *p <= '9') {
+        v = v * 10 + (int64_t)(*p - '0');
+        p++;
+    }
+    *out = neg ? -v : v;
+    *pp = p;
+    return 1;
+}
+
+static int run_replay_script(void) {
+    /* Replay recorded pointer events from stdin through ui/gesture.c.
+       Each line: D|M|U|C <id> <x_fixed> <y_fixed> <t_ms>. */
+    HANDLE hin = GetStdHandle(STD_INPUT_HANDLE);
+    if (hin == INVALID_HANDLE_VALUE || hin == NULL) return 2;
+    char buf[16384];
+    DWORD total = 0;
+    while (total < sizeof(buf) - 1) {
+        DWORD got = 0;
+        if (!ReadFile(hin, buf + total, (DWORD)(sizeof(buf) - 1 - total), &got, NULL) || got == 0) break;
+        total += got;
+    }
+    buf[total] = 0;
+
+    im_gesture_recognizer g;
+    im_gesture_init(&g, 500u);
+    gest_log gl = { 0 };
+    im_gesture_set_callback(&g, on_gest, &gl);
+
+    uint32_t first_down_ms = 0u;
+    uint32_t last_t = 0u;
+    bool have_down = false;
+    const char *cur = buf;
+    while (*cur) {
+        while (*cur == '\r' || *cur == '\n' || *cur == ' ' || *cur == '\t') cur++;
+        if (!*cur) break;
+        char kch = *cur++;
+        int64_t id = 0, xf = 0, yf = 0, tms = 0;
+        if (!parse_i64_a(&cur, &id) || !parse_i64_a(&cur, &xf) || !parse_i64_a(&cur, &yf) || !parse_i64_a(&cur, &tms)) {
+            while (*cur && *cur != '\n') cur++;
+            continue;
+        }
+        /* Advance stationary hold deadline at its exact scheduled time before processing this event. */
+        uint32_t delay = 0u;
+        if (have_down && im_gesture_next_deadline_ms(&g, last_t, &delay)) {
+            uint32_t due = last_t + delay;
+            if ((uint32_t)((uint32_t)tms - due) < 0x80000000u) {
+                (void)im_gesture_on_frame(&g, due, NULL);
+            }
+        }
+        last_t = (uint32_t)tms;
+        im_input_event ev = { 0 };
+        ev.device = IM_DEVICE_TOUCH;
+        ev.pointer_id = (uint32_t)id;
+        ev.dev_x = (im_fixed)xf;
+        ev.dev_y = (im_fixed)yf;
+        ev.timestamp_ms = (uint32_t)tms;
+        if (kch == 'D') {
+            ev.kind = IM_INPUT_POINTER_DOWN;
+            if (!have_down) { first_down_ms = (uint32_t)tms; have_down = true; }
+        } else if (kch == 'M') {
+            ev.kind = IM_INPUT_POINTER_MOVE;
+        } else if (kch == 'U') {
+            ev.kind = IM_INPUT_POINTER_UP;
+        } else if (kch == 'C') {
+            ev.kind = IM_INPUT_POINTER_CANCEL;
+        } else {
+            continue;
+        }
+        (void)im_gesture_process(&g, &ev, IM_ONE, NULL);
+    }
+
+    int64_t hold_ms = -1;
+    im_fixed drag_dx = 0;
+    im_fixed max_scale = IM_ONE;
+    put_s("GESTURES");
+    for (int i = 0; i < gl.count; i++) {
+        im_gesture_kind k = gl.items[i].kind;
+        if (k == IM_GESTURE_TAP) put_s(" TAP");
+        else if (k == IM_GESTURE_DOUBLE_TAP) put_s(" DOUBLE_TAP");
+        else if (k == IM_GESTURE_HOLD_START) {
+            put_s(" HOLD_START");
+            if (have_down && hold_ms < 0) hold_ms = (int64_t)(gl.items[i].timestamp_ms - first_down_ms);
+        }
+        else if (k == IM_GESTURE_HOLD_END) put_s(" HOLD_END");
+        else if (k == IM_GESTURE_DRAG_START) put_s(" DRAG_START");
+        else if (k == IM_GESTURE_DRAG_END) { put_s(" DRAG_END"); drag_dx = gl.items[i].total_dx; }
+        else if (k == IM_GESTURE_PINCH_START) put_s(" PINCH_START");
+        else if (k == IM_GESTURE_PINCH_DELTA) { if (gl.items[i].scale > max_scale) max_scale = gl.items[i].scale; }
+        else if (k == IM_GESTURE_PINCH_END) put_s(" PINCH_END");
+    }
+    put_s("\nHOLD_MS "); put_i64(hold_ms);
+    put_s("\nDRAG_DX "); put_i64(drag_dx);
+    put_s("\nPINCH_SCALE "); put_i64(max_scale);
+    put_s("\n");
+    return 0;
+}
+
 int im_main(void) {
     if (im_has_argument(L"--probe-inertia")) {
         return run_probe_inertia();
     }
     if (im_has_argument(L"--probe-gestures")) {
         return run_probe_gestures();
+    }
+    if (im_has_argument(L"--probe-two-finger")) {
+        return run_probe_two_finger();
+    }
+    if (im_has_argument(L"--replay-script")) {
+        return run_replay_script();
     }
 
     im_allocator alloc = { .alloc = raw_alloc, .realloc = raw_realloc, .free = raw_free };
@@ -775,7 +994,7 @@ int im_main(void) {
     }
     if (!bin.bounced || peak <= 2005 * IM_ONE || bin.active || bin.pos != 2000 * IM_ONE) return 37;
 
-    /* Interruption by fresh input routed through im_input_route (bound via im_gesture_bind_inertia). */
+    /* Interruption by fresh touch, mouse press, and precision wheel routed through im_input_route. */
     im_scroll_inertia iin;
     im_scroll_inertia_start(&iin, 0, 1200 * IM_ONE, 0, 2000 * IM_ONE, 12000u);
     im_gesture_bind_inertia(&gest, NULL, &iin);
@@ -786,6 +1005,24 @@ int im_main(void) {
     if (iin.active) return 66;
     im_fixed after = 0;
     if (im_scroll_inertia_step(&iin, 12400u, &after) || after != mid) return 39;
+
+    /* Mixed-device interruption: fresh mouse press stops active inertia immediately with zero further motion. */
+    im_scroll_inertia_start(&iin, 0, 1200 * IM_ONE, 0, 2000 * IM_ONE, 13000u);
+    if (!im_gesture_on_frame(&gest, 13060u, NULL) || !iin.active) return 67;
+    mid = iin.pos;
+    im_input_event stop_mouse = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_MOUSE, .pointer_id = 0u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 13070u };
+    (void)im_input_route(&router, &stop_mouse);
+    if (iin.active || im_scroll_inertia_step(&iin, 13400u, &after) || after != mid) return 68;
+    im_input_event stop_mouse_u = { .kind = IM_INPUT_POINTER_UP, .device = IM_DEVICE_MOUSE, .pointer_id = 0u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 13080u };
+    (void)im_input_route(&router, &stop_mouse_u);
+
+    /* Mixed-device interruption: fresh precision wheel event stops active inertia immediately. */
+    im_scroll_inertia_start(&iin, 0, 1200 * IM_ONE, 0, 2000 * IM_ONE, 14000u);
+    if (!im_gesture_on_frame(&gest, 14060u, NULL) || !iin.active) return 69;
+    mid = iin.pos;
+    im_input_event stop_wheel = { .kind = IM_INPUT_POINTER_WHEEL, .device = IM_DEVICE_MOUSE, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .wheel_dy = 15, .wheel_is_precise = true, .timestamp_ms = 14070u };
+    (void)im_input_route(&router, &stop_wheel);
+    if (iin.active || im_scroll_inertia_step(&iin, 14400u, &after) || after != mid) return 70;
     im_gesture_bind_inertia(&gest, NULL, NULL);
 
     /* Negative client coordinate at 150% DPI through to_dip does not UB/fail. */

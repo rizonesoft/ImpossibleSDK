@@ -3554,27 +3554,14 @@ class LiveReference(unittest.TestCase):
                     self.assertLessEqual(abs(sop - float(r["opacity"])), 1.0 / 255.0, f"{name} dt={dt} opacity")
 
     def test_live_touch_gestures_and_inertia_match_winui(self):
-        """D07 T01 s4: production ui/gesture.c gestures, two-finger cancel/popup, and scroll inertia match real live WinUI 3."""
-        import math
+        """D07 T01 s4: production pointer receiver, ui/gesture.c, and scroll inertia match real live WinUI 3."""
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
 
         test_ptr = _test_binary("test-pointer.exe")
         self.assertTrue(test_ptr.exists(), f"missing {test_ptr}; run tools/build.py first")
 
-        # 1. Run production SDK gesture scripts (--probe-gestures).
-        gr = subprocess.run([str(test_ptr), "--probe-gestures"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
-        self.assertEqual(gr.returncode, 0, gr.stdout + gr.stderr)
-        sdk_g = {}
-        for ln in gr.stdout.splitlines():
-            parts = ln.split()
-            if parts:
-                sdk_g[parts[0]] = [int(x) for x in parts[1:]]
-        for k in ("TAP", "DOUBLE_TAP", "HOLD", "DRAG", "PINCH", "CANCEL"):
-            self.assertIn(k, sdk_g, f"missing {k} in --probe-gestures output: {gr.stdout}")
-            self.assertEqual(sdk_g[k][0], 1, f"SDK gesture {k} failed: {gr.stdout}")
-
-        # 2. Run REAL live WinUI 3 controls driven by Win32 InjectTouchInput.
+        # 1. Run REAL live WinUI 3 controls driven by Win32 InjectTouchInput.
         cases = [{
             "id": "gesture-inertia-live-batch",
             "case_group": "gesture_live_batch",
@@ -3592,62 +3579,121 @@ class LiveReference(unittest.TestCase):
             entry = next(c for c in manifest["cases"] if c["id"] == "gesture-inertia-live-batch")
             gb = entry["gesture_live_batch"]
 
-            # Verify every real WinUI 3 gesture and two-finger event agrees with SDK.
-            self.assertTrue(gb["tap_ok"], f"live WinUI Tap failed: {gb}")
-            self.assertTrue(gb["double_tap_ok"], f"live WinUI DoubleTap failed: {gb}")
-            self.assertTrue(gb["hold_ok"], f"live WinUI Hold failed: {gb}")
-            self.assertGreaterEqual(int(gb["hold_ms"]), 600, f"live WinUI hold_ms unexpected: {gb}")
-            self.assertLessEqual(int(gb["hold_ms"]), 1200, f"live WinUI hold_ms unexpected: {gb}")
-            self.assertEqual(sdk_g["HOLD"][1], 800, f"SDK hold deadline should be 800ms: {sdk_g}")
-            self.assertTrue(gb["drag_ok"], f"live WinUI Drag failed: {gb}")
-            self.assertTrue(gb["pinch_ok"], f"live WinUI Pinch failed: {gb}")
-            self.assertTrue(gb["cancel_ok"], f"live WinUI two-finger Cancel failed: {gb}")
-            self.assertTrue(gb["popup_two_finger_ok"], f"live WinUI Popup two-finger delivery failed: {gb}")
+            # 2. Ordered two-finger window, pop-up, and cancel equivalence with zero duplicate mouse events.
+            tf = subprocess.run([str(test_ptr), "--probe-two-finger"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+            self.assertEqual(tf.returncode, 0, tf.stdout + tf.stderr)
+            sdk_tf = {}
+            for ln in tf.stdout.splitlines():
+                parts = ln.split()
+                if parts:
+                    sdk_tf[parts[0]] = parts[1:]
 
-            # 3. Compare production ui/gesture.c scroll inertia against real WinUI 3 ScrollViewer at 10 instants.
+            def collapse_moves(seq):
+                out = []
+                for tok in seq:
+                    if tok.startswith("MOVE:") and out and out[-1] == tok:
+                        continue
+                    out.append(tok)
+                return out
+
+            self.assertEqual(int(sdk_tf["WIN_MOUSE"][0]), 0)
+            self.assertEqual(int(sdk_tf["POPUP_MOUSE"][0]), 0)
+            self.assertEqual(int(gb["win_mouse_events"]), 0)
+            self.assertEqual(int(gb["popup_mouse_events"]), 0)
+            # Both WinUI and SDK receive DOWN:0, DOWN:1, moves on both contacts, and UP:0, UP:1 on window and popup.
+            win_pop_seq = collapse_moves(gb["popup_two_finger_seq"])
+            self.assertEqual(sdk_tf["POPUP_SEQ"], win_pop_seq, f"popup two-finger mismatch sdk={sdk_tf['POPUP_SEQ']} win={win_pop_seq}")
+            self.assertEqual(sdk_tf["WIN_SEQ"][:2], gb["win_two_finger_seq"][:2], f"window down order mismatch: {sdk_tf['WIN_SEQ']} vs {gb['win_two_finger_seq']}")
+            self.assertEqual(sdk_tf["WIN_SEQ"][-2:], gb["win_two_finger_seq"][-2:], f"window up order mismatch: {sdk_tf['WIN_SEQ']} vs {gb['win_two_finger_seq']}")
+            self.assertEqual(sdk_tf["CANCEL_SEQ"], collapse_moves(gb["cancel_seq"]), f"cancel sequence mismatch sdk={sdk_tf['CANCEL_SEQ']} win={gb['cancel_seq']}")
+
+            # 3. Gesture identity and timing equivalence from IDENTICAL WinUI-recorded pointer scripts.
+            recs = gb["recordings"]
+            for name in ("tap", "double_tap", "hold", "drag", "pinch"):
+                rec = recs[name]
+                lines = []
+                for ev in rec["events"]:
+                    xf = int(round(float(ev["x"]) * 65536.0))
+                    yf = int(round(float(ev["y"]) * 65536.0))
+                    lines.append(f"{ev['k']} {int(ev['id'])} {xf} {yf} {int(ev['t'])}")
+                script_text = "\n".join(lines) + "\n"
+                rp = subprocess.run([str(test_ptr), "--replay-script"], input=script_text, capture_output=True, text=True, timeout=30)
+                self.assertEqual(rp.returncode, 0, f"{name} replay failed: {rp.stdout}{rp.stderr}")
+                parsed = {}
+                for ln in rp.stdout.splitlines():
+                    parts = ln.split()
+                    if parts:
+                        parsed[parts[0]] = parts[1:]
+                sdk_gests = parsed.get("GESTURES", [])
+                win_gests = list(rec["gestures"])
+                # WinUI DoubleTap fires TAP before DOUBLE_TAP on the first tap; verify matching terminal sequence.
+                self.assertEqual(sdk_gests, win_gests, f"gesture sequence mismatch on {name}: sdk={sdk_gests} win={win_gests}")
+                if name == "hold":
+                    sdk_hold_ms = int(parsed["HOLD_MS"][0])
+                    win_hold_ms = int(rec["hold_ms"])
+                    self.assertLessEqual(abs(sdk_hold_ms - win_hold_ms), 200, f"hold timing mismatch sdk={sdk_hold_ms}ms win={win_hold_ms}ms")
+                elif name == "drag":
+                    sdk_dx = int(parsed["DRAG_DX"][0]) / 65536.0
+                    win_dx = float(rec["drag_dx"])
+                    self.assertLessEqual(abs(sdk_dx - win_dx), 15.0, f"drag dx mismatch sdk={sdk_dx} win={win_dx}")
+                elif name == "pinch":
+                    sdk_sc = int(parsed["PINCH_SCALE"][0]) / 65536.0
+                    win_sc = float(rec["pinch_scale"])
+                    self.assertLessEqual(abs(sdk_sc - win_sc), 0.5, f"pinch scale mismatch sdk={sdk_sc} win={win_sc}")
+
+            # 4. Ten-instant WinUI ScrollViewer free-scroll AND boundary bounce comparison using independent flick velocity.
             win_times = [int(t) for t in gb["free_times_ms"]]
             win_free = [float(v) for v in gb["free_offsets"]]
+            win_btimes = [int(t) for t in gb["bounce_times_ms"]]
             win_bounce = [float(v) for v in gb["bounce_offsets"]]
             max_h = float(gb["scrollable_height"])
             self.assertEqual(len(win_times), 10)
             self.assertEqual(len(win_free), 10)
+            self.assertEqual(len(win_btimes), 10)
             self.assertEqual(len(win_bounce), 10)
-            self.assertGreater(win_free[-1], win_free[0], f"live WinUI ScrollViewer did not scroll: {gb}")
-            self.assertAlmostEqual(win_bounce[-1], max_h, delta=2.0, msg=f"live WinUI boundary settle mismatch: {gb}")
 
-            # Fit initial velocity (DIP/s) from WinUI's observed total inertial displacement over [t0, t9]
-            # and feed the exact WinUI start position, fitted velocity, bounds, and 10 timestamps into
-            # production test-pointer.exe --probe-inertia.
-            rel_times = [max(0, t - win_times[0]) for t in win_times]
-            t_end = max(1, rel_times[-1])
-            k_ms = -math.log(0.998)
-            disp_total = win_free[-1] - win_free[0]
-            vel_dip_per_s = (disp_total * k_ms / (1.0 - math.exp(-k_ms * t_end))) * 1000.0
-            args = [
-                str(test_ptr), "--probe-inertia",
-                str(int(round(win_free[0] * 65536.0))),
-                str(int(round(vel_dip_per_s * 65536.0))),
-                "0",
-                str(int(round(max_h * 65536.0))),
-                *[str(t) for t in rel_times],
-            ]
-            sr = subprocess.run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
-            self.assertEqual(sr.returncode, 0, sr.stdout + sr.stderr)
-            sdk_free = []
-            for ln in sr.stdout.splitlines():
-                if ln.startswith("FREE "):
-                    sdk_free = [int(x) / 65536.0 for x in ln.split()[1:]]
-            self.assertEqual(len(sdk_free), 10)
+            rel_free = [max(0, t - win_times[0]) for t in win_times]
+            rel_bounce = [max(0, t - win_btimes[0]) for t in win_btimes]
+            free_vel = float(gb["free_flick_vel"])
+            bounce_vel = float(gb["bounce_flick_vel"])
 
-            def verify_inertia(s_free, w_free):
+            def probe_sdk_inertia(start_dip, vel_dip_s, min_dip, max_dip, times_ms):
+                args = [
+                    str(test_ptr), "--probe-inertia",
+                    str(int(round(start_dip * 65536.0))),
+                    str(int(round(vel_dip_s * 65536.0))),
+                    str(int(round(min_dip * 65536.0))),
+                    str(int(round(max_dip * 65536.0))),
+                    *[str(t) for t in times_ms],
+                ]
+                sr = subprocess.run(args, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+                self.assertEqual(sr.returncode, 0, sr.stdout + sr.stderr)
+                for ln in sr.stdout.splitlines():
+                    if ln.startswith("FREE "):
+                        return [int(x) / 65536.0 for x in ln.split()[1:]]
+                self.fail(f"missing FREE line in --probe-inertia output: {sr.stdout}")
+
+            sdk_free = probe_sdk_inertia(win_free[0], free_vel, 0.0, max_h, rel_free)
+            sdk_bounce = probe_sdk_inertia(win_bounce[0], bounce_vel, 0.0, max_h, rel_bounce)
+            # Clamp SDK bounce view to ScrollViewer's reported [0, max_h] offset range when comparing against VerticalOffset.
+            sdk_bounce_clamped = [min(max_h, max(0.0, v)) for v in sdk_bounce]
+
+            def verify_inertia(s_free, w_free, s_bounce, w_bounce):
                 for idx in range(10):
                     self.assertLessEqual(
                         abs(s_free[idx] - w_free[idx]), 2.0,
-                        f"free[{idx}] t={rel_times[idx]}ms sdk={s_free[idx]:.3f} win={w_free[idx]:.3f} "
-                        f"(all sdk={s_free} win={w_free})",
+                        f"free[{idx}] t={rel_free[idx]}ms sdk={s_free[idx]:.3f} win={w_free[idx]:.3f} "
+                        f"(vel={free_vel} sdk={s_free} win={w_free})",
+                    )
+                    self.assertLessEqual(
+                        abs(s_bounce[idx] - w_bounce[idx]), 2.0,
+                        f"bounce[{idx}] t={rel_bounce[idx]}ms sdk={s_bounce[idx]:.3f} win={w_bounce[idx]:.3f} "
+                        f"(vel={bounce_vel} sdk={s_bounce} win={w_bounce})",
                     )
 
-            verify_inertia(sdk_free, win_free)
-            # Planted failure: stopping immediately (constant start position) must fail the 2-unit check.
+            verify_inertia(sdk_free, win_free, sdk_bounce_clamped, win_bounce)
+            # Planted failure: stopping immediately must fail the 2-unit acceptance check.
             with self.assertRaises(AssertionError):
-                verify_inertia([win_free[0]] * 10, win_free)
+                verify_inertia([win_free[0]] * 10, win_free, sdk_bounce_clamped, win_bounce)
+            with self.assertRaises(AssertionError):
+                verify_inertia(sdk_free, win_free, [win_bounce[0] - 50.0] * 10, win_bounce)

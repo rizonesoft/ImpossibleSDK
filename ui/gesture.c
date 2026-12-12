@@ -310,6 +310,11 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
     im_fixed y = to_dip(ev->dev_y, dpi_scale);
     uint32_t t = ev->timestamp_ms;
 
+    if (ev->kind == IM_INPUT_POINTER_WHEEL) {
+        gesture_stop_bound_inertia(rec);
+        return false;
+    }
+
     if (ev->kind == IM_INPUT_POINTER_CANCEL) {
         gesture_stop_bound_inertia(rec);
         (void)im_gesture_cancel_contact(rec, ev->pointer_id, t, out_last);
@@ -318,6 +323,9 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
 
     if (ev->kind == IM_INPUT_POINTER_DOWN) {
         gesture_stop_bound_inertia(rec);
+        if (ev->device == IM_DEVICE_MOUSE) {
+            return false;
+        }
         im_gesture_contact *c = alloc_gcontact(rec, ev->pointer_id);
         if (!c) return false;
         c->device = ev->device;

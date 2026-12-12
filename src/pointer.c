@@ -1,6 +1,13 @@
 /* Impossible SDK: Windows touch, pen, and high-resolution wheel pointer receiver. Tier 1. */
 #include <impossible/pointer.h>
+#ifdef _WIN32
 #include <windows.h>
+#endif
+
+#ifndef WM_MOUSEWHEEL
+#define WM_MOUSEWHEEL            0x020Au
+#define WM_MOUSEHWHEEL           0x020Eu
+#endif
 
 #ifndef WM_POINTERUPDATE
 #define WM_POINTERUPDATE         0x0245u
@@ -58,6 +65,7 @@ static uint32_t pointer_now_ms(void) {
     if (g_pointer_ops && g_pointer_ops->now_ms) {
         return g_pointer_ops->now_ms(g_pointer_ops->user);
     }
+#ifdef _WIN32
     LARGE_INTEGER freq, count;
     if (!QueryPerformanceFrequency(&freq) || freq.QuadPart <= 0) return 1u;
     if (!QueryPerformanceCounter(&count) || count.QuadPart < 0) return 1u;
@@ -65,6 +73,9 @@ static uint32_t pointer_now_ms(void) {
     uint64_t f = (uint64_t)freq.QuadPart;
     uint32_t ms = (uint32_t)((c / f) * 1000ULL + ((c % f) * 1000ULL) / f);
     return ms ? ms : 1u;
+#else
+    return 1u;
+#endif
 }
 
 static void pointer_screen_to_client(void *hwnd, int32_t *x, int32_t *y) {
@@ -73,15 +84,20 @@ static void pointer_screen_to_client(void *hwnd, int32_t *x, int32_t *y) {
         (void)g_pointer_ops->screen_to_client(g_pointer_ops->user, hwnd, x, y);
         return;
     }
+#ifdef _WIN32
     if (hwnd) {
         POINT pt = { (LONG)*x, (LONG)*y };
         ScreenToClient((HWND)hwnd, &pt);
         *x = (int32_t)pt.x;
         *y = (int32_t)pt.y;
     }
+#else
+    (void)hwnd;
+#endif
 }
 
 static bool query_windows_pointer(uint32_t pointer_id, im_win_pointer_sample *out) {
+#ifdef _WIN32
     if (!out) return false;
     *out = (im_win_pointer_sample){ 0 };
     out->pointer_id = pointer_id;
@@ -170,6 +186,11 @@ static bool query_windows_pointer(uint32_t pointer_id, im_win_pointer_sample *ou
         return true;
     }
     return false;
+#else
+    (void)pointer_id;
+    (void)out;
+    return false;
+#endif
 }
 
 static int16_t decode_s16_lo(intptr_t v) {
