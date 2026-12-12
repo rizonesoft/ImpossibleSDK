@@ -3672,14 +3672,19 @@ public partial class App : Application
         bool doubleTapOk = doubleTapCount >= 1;
         recordings["double_tap"] = new Dictionary<string, object?> { ["events"] = dtRec, ["gestures"] = gestSeq.ToList() };
 
-        // 3. Stationary hold (950 ms)
+        // 3. Stationary hold (950 ms with 50 ms InjectTouchInput keep-alive updates so Windows holds the contact)
         await Task.Delay(100);
         tapCount = 0; holdStartCount = 0; holdEndCount = 0; holdStartMs = -1; gestSeq.Clear();
         var holdRec = new List<Dictionary<string, object>>();
         baseT = sw.ElapsedMilliseconds;
         InjectTouchInput(1, new[] { MakeTouchContact(1, c0.X, c0.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT) });
         AddRecEvent(holdRec, "D", 1, 130, 100, sw.ElapsedMilliseconds - baseT + 100);
-        await Task.Delay(950);
+        for (int h = 0; h < 19; h++)
+        {
+            await Task.Delay(50);
+            InjectTouchInput(1, new[] { MakeTouchContact(1, c0.X, c0.Y, PF_UPDATE | PF_INRANGE | PF_INCONTACT) });
+            AddRecEvent(holdRec, "M", 1, 130, 100, sw.ElapsedMilliseconds - baseT + 100);
+        }
         InjectTouchInput(1, new[] { MakeTouchContact(1, c0.X, c0.Y, PF_UP) });
         AddRecEvent(holdRec, "U", 1, 130, 100, sw.ElapsedMilliseconds - baseT + 100);
         await Task.Delay(120);

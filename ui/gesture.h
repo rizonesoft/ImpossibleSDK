@@ -54,8 +54,17 @@ typedef void (*im_gesture_fn)(const im_gesture_event *ev, IM_CONTEXT void *ctx);
    to schedule stationary hold deadlines and scroll-inertia animation frames. */
 typedef bool (*im_gesture_request_frame_fn)(IM_CONTEXT void *ctx, uint32_t delay_ms);
 
-/* Forward declaration for scroll inertia bound to a gesture recognizer. */
-struct im_scroll_inertia;
+/* Portable fixed-point scroll inertia and over-scroll bounce state (no floating point). */
+typedef struct im_scroll_inertia {
+    bool active;
+    im_fixed pos;              /* current scroll offset in 16.16 DIPs */
+    im_fixed velocity;         /* current velocity in 16.16 DIPs/sec */
+    im_fixed min_offset;       /* minimum clamped bound in 16.16 DIPs */
+    im_fixed max_offset;       /* maximum clamped bound in 16.16 DIPs */
+    uint32_t start_ms;         /* start timestamp in ms */
+    uint32_t last_ms;          /* most recently simulated timestamp in ms */
+    bool bounced;              /* true if trajectory entered over-scroll beyond [min_offset, max_offset] */
+} im_scroll_inertia;
 
 /* Per-contact tracking state inside im_gesture_recognizer. */
 typedef struct im_gesture_contact {
@@ -105,23 +114,11 @@ typedef struct im_gesture_recognizer {
     IM_CONTEXT void *callback_ctx;
     im_gesture_request_frame_fn request_frame;
     IM_CONTEXT void *request_frame_ctx;
-    struct im_scroll_inertia *inertia_x;
-    struct im_scroll_inertia *inertia_y;
+    im_scroll_inertia *inertia_x;
+    im_scroll_inertia *inertia_y;
     im_input_router *attached_router;
     void (*suppress_contact_fn)(im_input_router *router, uint32_t pointer_id);
 } im_gesture_recognizer;
-
-/* Portable fixed-point scroll inertia and over-scroll bounce state (no floating point). */
-typedef struct im_scroll_inertia {
-    bool active;
-    im_fixed pos;              /* current scroll offset in 16.16 DIPs */
-    im_fixed velocity;         /* current velocity in 16.16 DIPs/sec */
-    im_fixed min_offset;       /* minimum clamped bound in 16.16 DIPs */
-    im_fixed max_offset;       /* maximum clamped bound in 16.16 DIPs */
-    uint32_t start_ms;         /* start timestamp in ms */
-    uint32_t last_ms;          /* most recently simulated timestamp in ms */
-    bool bounced;              /* true if trajectory entered over-scroll beyond [min_offset, max_offset] */
-} im_scroll_inertia;
 
 /* Initialize a gesture recognizer with WinUI defaults and double_tap_ms (0 uses 500 ms). */
 void im_gesture_init(im_gesture_recognizer *rec, uint32_t double_tap_ms);
