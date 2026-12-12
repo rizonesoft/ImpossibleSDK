@@ -350,6 +350,9 @@ typedef struct im_node {
     im_fixed font_size;
     im_fixed effective_font_size; /* scaled font size produced by im_resources_apply_text_scale (0 = use font_size) */
     bool text_scale_disabled;     /* true when IsTextScaleFactorEnabled="False" opts out of OS text scaling */
+    const struct im_font *text_font; /* optional font for IM_ELEM_TEXT_BLOCK measurement and drawing */
+    const char *text_utf8;           /* optional borrowed UTF-8 text for IM_ELEM_TEXT_BLOCK */
+    size_t text_len;                 /* byte length of text_utf8 */
     bool path_eff_has_stroke;
     im_fixed path_eff_stroke_thickness;
     const char *path_data_binding;
@@ -906,6 +909,12 @@ im_node *im_tree_instantiate_custom_template(
     const im_template_element *elems,
     const im_template_prop *props,
     const char *name);
+
+/* Forward declaration of portable font face defined in ui/font.h. */
+struct im_font;
+
+/* Assign borrowed UTF-8 text and font to an IM_ELEM_TEXT_BLOCK node and invalidate measure and paint. */
+void im_node_set_text(im_node *node, const struct im_font *font, const char *utf8, size_t len);
 
 /* Return the node's effective font size (scaled when text scaling has been applied, else base font_size). */
 static inline im_fixed im_node_effective_font_size(const im_node *node) {

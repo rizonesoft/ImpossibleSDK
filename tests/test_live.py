@@ -2820,28 +2820,65 @@ class LiveReference(unittest.TestCase):
             self.assertEqual(len(mixed_meta), len(scales))
 
             for idx, pct in enumerate(scales):
-                # Check wrapped ALIGN line_count, first-line width w0, and first-line char X positions.
+                # Check wrapped ALIGN line_count, first-line origin x0, width w0, and every first-line char X position.
                 aparts = sdk_res[idx].split(" | ")
                 a_hdr = aparts[0].split()
                 sdk_lc = int(a_hdr[1])
-                line0_fields = aparts[1].split()[0].split(",")
+                a_seg = aparts[1].split()
+                line0_fields = a_seg[0].split(",")
+                sdk_x0 = int(line0_fields[1]) / 65536.0
                 sdk_w0 = int(line0_fields[3]) / 65536.0
                 win_lc = int(align_meta[idx]["line_count"])
+                win_x0 = float(align_meta[idx]["x0"])
                 win_w0 = float(align_meta[idx]["w0"])
                 self.assertEqual(sdk_lc, win_lc, f"scale {pct}% line_count mismatch: sdk={sdk_lc} winui={win_lc}")
+                self.assertAlmostEqual(sdk_x0, win_x0, delta=1.0, msg=f"scale {pct}% x0 mismatch: sdk={sdk_x0} winui={win_x0}")
                 self.assertAlmostEqual(sdk_w0, win_w0, delta=2.0, msg=f"scale {pct}% w0 mismatch: sdk={sdk_w0} winui={win_w0}")
+                win_xs = align_meta[idx]["char_xs"]
+                sdk_gs = [int(tok[1:].split(":")[1]) / 65536.0 for tok in a_seg[1:]]
+                self.assertEqual(len(sdk_gs), len(win_xs), f"scale {pct}% char_xs count mismatch: sdk={len(sdk_gs)} winui={len(win_xs)}")
+                for ci in range(len(sdk_gs)):
+                    self.assertAlmostEqual(
+                        sdk_gs[ci],
+                        float(win_xs[ci]),
+                        delta=2.0,
+                        msg=f"scale {pct}% char_xs[{ci}] mismatch: sdk={sdk_gs[ci]} winui={win_xs[ci]}",
+                    )
 
-                # Check MIXED single-line box height against WinUI height.
-                m_hdr = sdk_res[len(scales) + idx].split(" | ")[0].split()
+                # Check MIXED single-line box height against WinUI height and baseline against independent SFNT ascent.
+                m_parts = sdk_res[len(scales) + idx].split(" | ")
+                m_hdr = m_parts[0].split()
                 sdk_h = int(m_hdr[3]) / 65536.0
                 win_h = float(mixed_meta[idx]["height"])
                 self.assertEqual(int(m_hdr[1]), int(mixed_meta[idx]["line_count"]))
                 self.assertAlmostEqual(sdk_h, win_h, delta=2.0, msg=f"scale {pct}% height mismatch: sdk={sdk_h} winui={win_h}")
+                m_seg = m_parts[1].split()
+                m_fields = m_seg[0].split(",")
+                sdk_y = int(m_fields[2])
+                sdk_base = int(m_fields[6])
+                exp_base = _sfnt_ascent_px(consola, base_px * pct / 100.0)
+                self.assertAlmostEqual(
+                    sdk_base / 65536.0,
+                    exp_base,
+                    delta=0.5,
+                    msg=f"scale {pct}% baseline mismatch: sdk={sdk_base / 65536.0} sfnt={exp_base}",
+                )
+                for gt in m_seg[1:]:
+                    _, _, gy_s, _, _ = gt[1:].split(":")
+                    self.assertEqual(int(gy_s), sdk_y + sdk_base, f"scale {pct}% glyph baseline displaced")
 
             # Verify planted wrong-scaling (175% vs WinUI 150%) strictly diverges in height.
             wrong_h = int(sdk_res[-1].split(" | ")[0].split()[3]) / 65536.0
             win_150_h = float(mixed_meta[2]["height"])
             self.assertGreater(abs(wrong_h - win_150_h), 2.5, "planted wrong scaling must diverge from WinUI 150%")
+
+            # Independent planted baseline-shift and rectangle/char-X shift checks.
+            m150_base = int(sdk_res[len(scales) + 2].split(" | ")[1].split()[0].split(",")[6]) / 65536.0
+            exp_150_base = _sfnt_ascent_px(consola, base_px * 150 / 100.0)
+            self.assertGreater(abs((m150_base + 4.0) - exp_150_base), 0.5, "planted baseline shift must fail SFNT check")
+            a150_x0 = int(sdk_res[2].split(" | ")[1].split()[1][1:].split(":")[1]) / 65536.0
+            win_150_x0 = float(align_meta[2]["char_xs"][0])
+            self.assertGreater(abs((a150_x0 + 4.0) - win_150_x0), 2.0, "planted char-X/rect shift must fail WinUI check")
         finally:
             shutil.rmtree(build_tmp, ignore_errors=True)
 

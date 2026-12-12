@@ -1142,13 +1142,47 @@ int im_main(void) {
             return 164;
         }
         ms.fail_scroll = false;
-        /* Reverse change back to 100% + Light via WM_DWMCOLORIZATIONCOLORCHANGED. */
-        ms.scale_val = 100u;
+        /* Isolated theme-only change (Dark -> Light, all other settings unchanged). */
         ms.apps_light = 1u;
-        SendMessageW(wA.state->native, 0x0320 /* WM_DWMCOLORIZATIONCOLORCHANGED */, 0, 0);
-        if (cA.theme_events != 6 || cA.seen_in_cb.text_scale_percent != 100u || cA.seen_in_cb.palette.theme != IM_LIGHT) {
+        SendMessageW(wA.state->native, WM_SETTINGCHANGE, 0, 0);
+        if (cA.theme_events != 6 || cA.seen_in_cb.palette.theme != IM_LIGHT || cA.seen_in_cb.text_scale_percent != 175u) {
             im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
             return 165;
+        }
+        /* Isolated accent-only change via WM_DWMCOLORIZATIONCOLORCHANGED. */
+        for (int ai = 0; ai < 7; ai++) {
+            ms.accent_bytes[ai * 4 + 0] = 0x44u;
+            ms.accent_bytes[ai * 4 + 1] = 0x77u;
+            ms.accent_bytes[ai * 4 + 2] = 0xBBu;
+            ms.accent_bytes[ai * 4 + 3] = 0xFFu;
+        }
+        SendMessageW(wA.state->native, 0x0320 /* WM_DWMCOLORIZATIONCOLORCHANGED */, 0, 0);
+        if (cA.theme_events != 7 || cA.seen_in_cb.palette.slot[IM_SLOT_ACCENT] != 0xFF4477BBu ||
+            cA.seen_in_cb.palette.theme != IM_LIGHT) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 194;
+        }
+        /* Isolated transparency-only change (true -> false). */
+        ms.trans_val = 0u;
+        SendMessageW(wA.state->native, WM_SETTINGCHANGE, 0, 0);
+        if (cA.theme_events != 8 || cA.seen_in_cb.transparency_enabled || cA.seen_in_cb.palette.theme != IM_LIGHT) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 195;
+        }
+        /* Isolated high-contrast-only change via WM_SYSCOLORCHANGE. */
+        ms.hc_on = true;
+        SendMessageW(wA.state->native, WM_SYSCOLORCHANGE, 0, 0);
+        if (cA.theme_events != 9 || cA.seen_in_cb.palette.theme != IM_CONTRAST) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 196;
+        }
+        /* Reverse back to Light + 100% scale. */
+        ms.hc_on = false;
+        ms.scale_val = 100u;
+        SendMessageW(wA.state->native, WM_SETTINGCHANGE, 0, 0);
+        if (cA.theme_events != 10 || cA.seen_in_cb.text_scale_percent != 100u || cA.seen_in_cb.palette.theme != IM_LIGHT) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 197;
         }
         im_window_close(&wB);
         im_window_close(&wA);

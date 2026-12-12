@@ -1,6 +1,7 @@
 /* Impossible UI: WinUI-compatible layout rounding, measure and arrange. Portable. */
 #include "layout.h"
 #include "panels.h"
+#include "text.h"
 
 /* Portable floor(x / 2^shift) toward -infinity for signed 64-bit integers. */
 static int64_t floor_div_pow2(int64_t x, int shift) {
@@ -857,6 +858,31 @@ static im_size measure_override(im_tree *tree, im_node *node, im_size avail, im_
     case IM_ELEM_CONTENT_PRESENTER:
         return measure_single_box(tree, node, avail, scale, rounding);
     case IM_ELEM_PATH:
+        return (im_size){
+            round_if(max_fixed(0, node->intrinsic_width), scale, rounding),
+            round_if(max_fixed(0, node->intrinsic_height), scale, rounding),
+        };
+    case IM_ELEM_TEXT_BLOCK:
+        if (node->path_icon_id == IM_ICON_NONE && node->text_font && node->text_utf8 && node->text_len > 0u) {
+            im_text_style base_ts = {
+                .font = node->text_font,
+                .font_size = (node->font_size > 0) ? node->font_size : (14 * IM_ONE),
+                .line_height = 0,
+                .max_width = (avail.width < IM_FIXED_INF) ? avail.width : 0,
+                .align = IM_TEXT_ALIGN_LEFT,
+                .wrap = (avail.width < IM_FIXED_INF) ? IM_TEXT_WRAP : IM_TEXT_NO_WRAP,
+                .color = 0xFFFFFFFFu,
+                .kerning = true,
+            };
+            im_text_style ts = im_text_style_for_node(&base_ts, node);
+            im_fixed tw = 0, th = 0;
+            if (im_text_layout_measure(tree->alloc, node->text_utf8, node->text_len, &ts, &tw, &th)) {
+                return (im_size){
+                    round_if(max_fixed(0, tw), scale, rounding),
+                    round_if(max_fixed(0, th), scale, rounding),
+                };
+            }
+        }
         return (im_size){
             round_if(max_fixed(0, node->intrinsic_width), scale, rounding),
             round_if(max_fixed(0, node->intrinsic_height), scale, rounding),

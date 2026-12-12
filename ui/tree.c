@@ -2421,3 +2421,12 @@ im_node *im_tree_instantiate_template(im_tree *tree, const im_palette *palette, 
         im_template_props,
         name);
 }
+
+void im_node_set_text(im_node *node, const struct im_font *font, const char *utf8, size_t len) {
+    if (!node) return;
+    node->text_font = font;
+    node->text_utf8 = utf8;
+    node->text_len = len;
+    im_tree_invalidate_measure(node);
+    im_tree_invalidate_paint(node);
+}

@@ -6,6 +6,7 @@
 #include "input.h"
 #include "layer.h"
 #include "path.h"
+#include "text.h"
 
 static bool str_eq(const char *a, const char *b) {
     if (a == b) return true;
@@ -1793,6 +1794,50 @@ static bool im_states_draw_icon_element(const im_state_machine *sm, const im_nod
     return ok;
 }
 
+bool im_states_draw_text_node(const im_palette *palette, const im_node *node, im_surface *surface, im_allocator alloc) {
+    if (!node || !surface || node->kind != IM_ELEM_TEXT_BLOCK || node->path_icon_id != IM_ICON_NONE) return true;
+    if (!node->text_font || !node->text_utf8 || node->text_len == 0u) return true;
+    if (node->visibility == IM_VIS_COLLAPSED || node->layout_overflowed) return true;
+    im_fixed sc = (surface->scale > 0) ? surface->scale : IM_ONE;
+    int64_t w_dip = (int64_t)node->absolute_rect.right - (int64_t)node->absolute_rect.left;
+    int64_t h_dip = (int64_t)node->absolute_rect.bottom - (int64_t)node->absolute_rect.top;
+    if (w_dip <= 0 || h_dip <= 0) return true;
+    im_palette eff_pal = palette ? im_resources_effective_palette(node, palette) : (im_palette){ .theme = IM_DARK };
+    uint32_t fg_argb = (eff_pal.theme == IM_CONTRAST) ? eff_pal.slot[IM_SLOT_COLOR_WINDOW_TEXT]
+                       : (eff_pal.theme == IM_LIGHT ? 0xFF1A1A1Au : 0xFFFFFFFFu);
+    if (node->has_foreground) {
+        if (node->foreground_brush < IM_BRUSH_COUNT) {
+            fg_argb = im_resources_resolve_brush(node, &eff_pal, node->foreground_brush, 0, h_dip, sc);
+        } else {
+            fg_argb = node->foreground_argb;
+        }
+    }
+    im_fixed base_fs = (node->font_size > 0) ? node->font_size : (14 * IM_ONE);
+    im_text_style base_ts = {
+        .font = node->text_font,
+        .font_size = base_fs,
+        .line_height = 0,
+        .max_width = (w_dip > INT32_MAX) ? INT32_MAX : (im_fixed)w_dip,
+        .align = IM_TEXT_ALIGN_LEFT,
+        .wrap = IM_TEXT_WRAP,
+        .color = fg_argb,
+        .kerning = true,
+    };
+    im_text_style ts = im_text_style_for_node(&base_ts, node);
+    im_fixed dev_fs = (im_fixed)(((int64_t)ts.font_size * (int64_t)sc + (IM_ONE / 2)) >> 16);
+    im_fixed dev_mw = (im_fixed)(((int64_t)ts.max_width * (int64_t)sc + (IM_ONE / 2)) >> 16);
+    im_fixed dev_x = (im_fixed)(((int64_t)node->absolute_rect.left * (int64_t)sc + (IM_ONE / 2)) >> 16);
+    im_fixed dev_y = (im_fixed)(((int64_t)node->absolute_rect.top * (int64_t)sc + (IM_ONE / 2)) >> 16);
+    if (dev_fs <= 0) dev_fs = IM_ONE;
+    ts.font_size = dev_fs;
+    ts.max_width = dev_mw;
+    im_text_layout layout = {0};
+    if (!im_text_layout_build(&layout, alloc, node->text_utf8, node->text_len, &ts)) return false;
+    bool ok = im_text_layout_draw(surface, alloc, &layout, &ts, dev_x, dev_y);
+    im_text_layout_destroy(&layout);
+    return ok;
+}
+
 bool im_states_draw_tree(const im_state_machine *sm, im_node *root, im_surface *surface,
                          im_allocator alloc, uint32_t now_ms) {
     if (!sm || !root || !surface) return true;
@@ -1802,6 +1847,8 @@ bool im_states_draw_tree(const im_state_machine *sm, im_node *root, im_surface *
     } else if ((root->kind == IM_ELEM_TEXT_BLOCK || root->kind == IM_ELEM_FONT_ICON) &&
                root->path_icon_id > IM_ICON_NONE) {
         if (!im_states_draw_icon_element(sm, root, surface, alloc, now_ms)) return false;
+    } else if (root->kind == IM_ELEM_TEXT_BLOCK && root->text_font && root->text_utf8 && root->text_len > 0u) {
+        if (!im_states_draw_text_node(&sm->palette, root, surface, alloc)) return false;
     }
     uint32_t n = 0u;
     im_node *const *ordered = im_node_sorted_children(root, &n);

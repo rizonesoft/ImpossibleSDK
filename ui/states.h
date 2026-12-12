@@ -157,9 +157,13 @@ bool im_states_draw_path_node(const im_state_machine *sm, const im_node *node, i
                               im_allocator alloc, const im_template_path_seg *path_segs, uint32_t now_ms);
 
 /* Walk a node subtree in stable back-to-front paint order (ascending Canvas.ZIndex for Canvas children
-   via im_node_sorted_children, insertion order otherwise) and draw each visible Path node onto surface. */
+   via im_node_sorted_children, insertion order otherwise) and draw each visible Path, icon, and text node onto surface. */
 bool im_states_draw_tree(const im_state_machine *sm, im_node *root, im_surface *surface,
                          im_allocator alloc, uint32_t now_ms);
+
+/* Draw one IM_ELEM_TEXT_BLOCK node onto surface using its effective_font_size (set by im_resources_apply_text_scale)
+   and resolved foreground color under palette. Returns true on draw or when node has no text. */
+bool im_states_draw_text_node(const im_palette *palette, const im_node *node, im_surface *surface, im_allocator alloc);
 
 #ifdef __cplusplus
 }
