@@ -34,7 +34,7 @@ title: "TODO-01 -- Windows Services"
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Several windows and pop-up windows | D01 T01 §6 | [x] |
 | 2 | §2 | Clipboard | D01 T01 §8 | [x] |
-| 3 | §3 | System appearance and user settings | D01 T01 §8, D01 T01 §14 | [ ] |
+| 3 | §3 | System appearance and user settings | D01 T01 §8, D01 T01 §14 | [x] |
 | 4 | §4 | Touch, pen and touchpad | D01 T01 §6 | [ ] |
 | 5 | §5 | Input methods | D01 T01 §7 | [ ] |
 | 6 | §6 | Dropping into a window | §1 | [ ] |
@@ -141,9 +141,12 @@ Theme, accent, contrast, text size, reduced animation, caret rate, double-click 
 - [x] Apply the text size setting in `ui/resources.c`. Done when: 100 to 225 percent match real WinUI's layout. Cheaper substitute: a scale of everything.
 - [x] Add the functions to `abi/tiers.json`. Done when: a tier 0 program that uses one is refused. Cheaper substitute: an unchecked call.
 - [x] Give fixed values to tests in `tests/fixtures/test_host.c`. Done when: no test depends on the machine's settings. Cheaper substitute: the machine.
-- [ ] Commit: `windows: appearance and user settings`
+- [x] Commit: `windows: appearance and user settings`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-12 | §3 | 73002f737636214114ee5ed697983fdd5c8e1af1
+> **Review:** `docs/reviews/d07-t01-s3.json`
 
 ## 4. Touch, pen and touchpad
 
