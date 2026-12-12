@@ -36,6 +36,24 @@ def _test_binary(name, root=ROOT, env=None):
     return candidates[0]
 
 
+def _sfnt_ascent_px(font_path: Path, px_size: float) -> float:
+    raw = font_path.read_bytes()
+    num_tables = struct.unpack_from(">H", raw, 4)[0]
+    tables = {}
+    for ti in range(num_tables):
+        tag, _, off, length = struct.unpack_from(">4sIII", raw, 12 + ti * 16)
+        tables[tag] = (off, length)
+    upem = struct.unpack_from(">H", raw, tables[b"head"][0] + 18)[0]
+    asc = struct.unpack_from(">h", raw, tables[b"hhea"][0] + 4)[0]
+    if b"OS/2" in tables and tables[b"OS/2"][1] >= 78:
+        o_off = tables[b"OS/2"][0]
+        fs_sel = struct.unpack_from(">H", raw, o_off + 62)[0]
+        typo_asc = struct.unpack_from(">h", raw, o_off + 68)[0]
+        win_asc = struct.unpack_from(">H", raw, o_off + 74)[0]
+        asc = typo_asc if (fs_sel & 0x80) else win_asc
+    return asc * px_size / upem
+
+
 class LiveTestBinaryLookup(unittest.TestCase):
     def test_finds_windows_build_and_explicit_impossible_build(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2641,23 +2659,6 @@ class LiveReference(unittest.TestCase):
             # WinUI TextPointer.GetCharacterRect reports the unified line box for every character on the line,
             # and SDK places every glyph across both runs on the exact same shared baseline (ln.y + ln.baseline).
             # Independent SFNT ascent reader so mixed-run baseline is verified against font metrics (catching common +1 px shift).
-            def _sfnt_ascent_px(font_path: Path, px_size: float) -> float:
-                raw = font_path.read_bytes()
-                num_tables = struct.unpack_from(">H", raw, 4)[0]
-                tables = {}
-                for ti in range(num_tables):
-                    tag, _, off, length = struct.unpack_from(">4sIII", raw, 12 + ti * 16)
-                    tables[tag] = (off, length)
-                upem = struct.unpack_from(">H", raw, tables[b"head"][0] + 18)[0]
-                asc = struct.unpack_from(">h", raw, tables[b"hhea"][0] + 4)[0]
-                if b"OS/2" in tables and tables[b"OS/2"][1] >= 78:
-                    o_off = tables[b"OS/2"][0]
-                    fs_sel = struct.unpack_from(">H", raw, o_off + 62)[0]
-                    typo_asc = struct.unpack_from(">h", raw, o_off + 68)[0]
-                    win_asc = struct.unpack_from(">H", raw, o_off + 74)[0]
-                    asc = typo_asc if (fs_sel & 0x80) else win_asc
-                return asc * px_size / upem
-
             font_paths = (segoe, consola)
             for i in range(0, len(mixed_cases), 2):
                 ma, mb = meta["mixed"][i], meta["mixed"][i + 1]
