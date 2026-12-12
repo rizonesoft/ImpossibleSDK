@@ -3522,7 +3522,7 @@ public partial class App : Application
         const uint PF_INCONTACT = 0x00000004;
         const uint PF_CANCELED = 0x00008000;
 
-        if (!InitializeTouchInjection(2, 0x3 /* TOUCH_FEEDBACK_NONE */))
+        if (!InitializeTouchInjection(10, 0x3 /* TOUCH_FEEDBACK_NONE */))
         {
             throw new InvalidOperationException($"InitializeTouchInjection failed: win32={System.Runtime.InteropServices.Marshal.GetLastWin32Error()}");
         }

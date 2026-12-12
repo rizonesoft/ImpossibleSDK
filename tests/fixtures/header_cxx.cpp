@@ -31,6 +31,7 @@
 #include "font.h"
 #include "fontset.h"
 #include "frame.h"
+#include "gesture.h"
 #include "glyphs.h"
 #include "paragraph.h"
 #include "caret.h"
