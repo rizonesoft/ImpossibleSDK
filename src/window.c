@@ -112,10 +112,9 @@ static bool send(im_window *window, HWND handle, im_event event);
 
 static bool sync_window_palette(im_window *window, HWND handle, bool notify_if_changed) {
     if (!window || !window->state) return false;
-    im_palette fresh;
-    bool fresh_trans = true;
+    im_appearance fresh;
     bool accent_fb = false;
-    if (!im_win_read_system_settings(&fresh, &fresh_trans, &accent_fb)) {
+    if (!im_win_read_appearance_with_ops(NULL, &fresh, &accent_fb)) {
         window->state->palette_retry_pending = true;
         return false;
     }
@@ -126,15 +125,16 @@ static bool sync_window_palette(im_window *window, HWND handle, bool notify_if_c
         return false;
     }
     if (window->state->has_palette &&
-        im_palette_equal(&fresh, &window->state->last_palette) &&
-        fresh_trans == window->state->last_transparency) {
+        im_appearance_equal(&fresh, &window->state->last_appearance)) {
         /* An equal-value complete recovery must clear last_accent_fallback while keeping zero damage. */
         window->state->last_accent_fallback = accent_fb;
         return false;
     }
-    bool trans_changed = !window->state->has_palette || (fresh_trans != window->state->last_transparency);
-    window->state->last_palette = fresh;
-    window->state->last_transparency = fresh_trans;
+    bool trans_changed = !window->state->has_palette ||
+                         (fresh.transparency_enabled != window->state->last_transparency);
+    window->state->last_appearance = fresh;
+    window->state->last_palette = fresh.palette;
+    window->state->last_transparency = fresh.transparency_enabled;
     window->state->last_accent_fallback = accent_fb;
     window->state->has_palette = true;
     if (notify_if_changed && handle) {

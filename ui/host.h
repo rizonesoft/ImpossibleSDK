@@ -13,8 +13,8 @@
 extern "C" {
 #endif
 
-/* Current host callback table ABI version (v1: memory + time; v2: 10-domain table; v3: backdrop materials; v4: pop-ups). */
-#define IM_HOST_VERSION 4u
+/* Current host callback table ABI version (v1: memory + time; v2: 10-domain table; v3: backdrop materials; v4: pop-ups; v5: appearance). */
+#define IM_HOST_VERSION 5u
 
 /* Default WinUI/Windows caret blink period in milliseconds when host does not supply caret_blink_ms. */
 #define IM_HOST_DEFAULT_CARET_BLINK_MS 530u
@@ -106,6 +106,9 @@ typedef struct im_host {
     im_host_result (*popup_move)(IM_CONTEXT void *ctx, im_host_popup_handle handle, im_rect anchor_dip,
                                  int32_t width_dip, int32_t height_dip, im_popup_placement placement);
     im_host_result (*popup_close)(IM_CONTEXT void *ctx, im_host_popup_handle handle);
+
+    /* v5 additions: complete system appearance and user settings snapshot. */
+    im_host_result (*appearance)(IM_CONTEXT void *ctx, im_appearance *out);
 } im_host;
 
 /* Minimum readable table prefix (header: version, size, ctx). */
@@ -122,6 +125,9 @@ typedef struct im_host {
 
 /* Byte size of the v4 host prefix (through popup_close). */
 #define IM_HOST_V4_SIZE ((uint32_t)(offsetof(im_host, popup_close) + sizeof(((im_host *)0)->popup_close)))
+
+/* Byte size of the v5 host prefix (through appearance). */
+#define IM_HOST_V5_SIZE ((uint32_t)(offsetof(im_host, appearance) + sizeof(((im_host *)0)->appearance)))
 
 /* Validate that host has a supported version (1..IM_HOST_VERSION) and readable header size. */
 im_host_result im_host_accept(const im_host *host, const char **out_reason);
@@ -196,6 +202,10 @@ im_host_result im_host_popup_move(const im_host *host, im_host_popup_handle hand
 
 /* Close an open owned pop-up via host; returns IM_HOST_UNSUPPORTED if absent. */
 im_host_result im_host_popup_close(const im_host *host, im_host_popup_handle handle);
+
+/* Read the complete system appearance and user settings snapshot via host;
+   fills deterministic defaults and returns IM_HOST_UNSUPPORTED when absent or IM_HOST_FAILED on callback error. */
+im_host_result im_host_appearance(const im_host *host, im_appearance *out);
 
 #ifdef __cplusplus
 }

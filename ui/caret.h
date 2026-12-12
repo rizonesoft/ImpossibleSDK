@@ -139,6 +139,10 @@ void im_caret_blink_init(im_caret_blink *blink, const im_host *host, uint32_t no
    and hiding caret (visible=false) on focus loss. */
 void im_caret_blink_set_focus(im_caret_blink *blink, const im_host *host, bool focused, uint32_t now_ms);
 
+/* Refresh blink rate from host while preserving current focus state (e.g. on IM_THEME_CHANGED / appearance change).
+   Resets visible=true and deadline when focused and blinking; disarms wake when switching to steady. */
+void im_caret_blink_refresh_rate(im_caret_blink *blink, const im_host *host, uint32_t now_ms);
+
 /* Notify blink state of typing or caret movement: keeps caret visible and restarts the full blink period. */
 void im_caret_blink_notify_activity(im_caret_blink *blink, uint32_t now_ms);
 

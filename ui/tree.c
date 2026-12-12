@@ -1982,10 +1982,13 @@ static bool apply_template_prop(im_node *node, const im_palette *palette, const 
         node->foreground_argb = (uint32_t)((palette && palette->theme == IM_LIGHT) ? v->b : v->a);
     } else if (str_eq(prop, "FontSize") && resolve_fixed_val(palette, v, &fx) && fx > 0) {
         node->font_size = fx;
+        node->effective_font_size = fx;
         if (node->path_icon_id > IM_ICON_NONE && node->kind != IM_ELEM_PATH) {
             node->intrinsic_width = fx;
             node->intrinsic_height = fx;
         }
+    } else if (str_eq(prop, "IsTextScaleFactorEnabled") && v->kind == IM_TVAL_BOOL) {
+        node->text_scale_disabled = (v->a == 0);
     } else if ((str_eq(prop, "Text") || str_eq(prop, "Glyph")) &&
                v->kind == IM_TVAL_ICON && v->a > IM_ICON_NONE && v->a < IM_ICON_COUNT) {
         node->path_icon_id = (im_icon_id)v->a;

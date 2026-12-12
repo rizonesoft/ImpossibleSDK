@@ -33,3 +33,49 @@ uint32_t im_brush_over(const im_palette *palette, enum im_brush_id id, int64_t y
     }
     return stop_color(palette, stop + brush->count - 1);
 }
+
+void im_appearance_defaults(im_appearance *out) {
+    if (!out) return;
+    out->palette.theme = IM_DARK;
+    for (int i = 0; i < IM_SLOT_COUNT; i++) {
+        out->palette.slot[i] = 0u;
+    }
+    /* Standard Windows 11 default blue (#0078D4) accent family (keeps theme.c independent of accent.c). */
+    out->palette.slot[IM_SLOT_ACCENT_COLOR_LIGHT_3] = 0xFF99EBFFu;
+    out->palette.slot[IM_SLOT_ACCENT_COLOR_LIGHT_2] = 0xFF60CDFFu;
+    out->palette.slot[IM_SLOT_ACCENT_COLOR_LIGHT_1] = 0xFF0091F8u;
+    out->palette.slot[IM_SLOT_ACCENT]               = 0xFF0078D4u;
+    out->palette.slot[IM_SLOT_ACCENT_COLOR_DARK_1]  = 0xFF0067C0u;
+    out->palette.slot[IM_SLOT_ACCENT_COLOR_DARK_2]  = 0xFF003E92u;
+    out->palette.slot[IM_SLOT_ACCENT_COLOR_DARK_3]  = 0xFF001A68u;
+    out->palette.slot[IM_SLOT_COLOR_WINDOW_TEXT]    = 0xFFFFFFFFu;
+    out->palette.slot[IM_SLOT_COLOR_WINDOW]         = 0xFF202020u;
+    out->palette.slot[IM_SLOT_COLOR_BUTTON_FACE]    = 0xFF202020u;
+    out->palette.slot[IM_SLOT_COLOR_BUTTON_TEXT]    = 0xFFFFFFFFu;
+    out->palette.slot[IM_SLOT_COLOR_HIGHLIGHT]      = 0xFF0078D4u;
+    out->palette.slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT] = 0xFFFFFFFFu;
+    out->palette.slot[IM_SLOT_COLOR_HOTLIGHT]       = 0xFF60CDFFu;
+    out->palette.slot[IM_SLOT_COLOR_GRAY_TEXT]      = 0xFFA6A6A6u;
+    out->palette.slot[IM_SLOT_COLOR_DISABLED_TEXT]  = 0xFFA6A6A6u;
+    out->palette.slot[IM_SLOT_COLOR_CONTROL_ACCENT] = 0xFF0078D4u;
+    out->transparency_enabled = true;
+    out->text_scale_percent = IM_APPEARANCE_TEXT_SCALE_MIN;
+    out->reduced_animation = false;
+    out->caret_blink_ms = IM_APPEARANCE_DEFAULT_CARET_BLINK_MS;
+    out->double_click_ms = IM_APPEARANCE_DEFAULT_DOUBLE_CLICK_MS;
+    out->scroll_lines = IM_APPEARANCE_DEFAULT_SCROLL_LINES;
+}
+
+bool im_appearance_equal(const im_appearance *a, const im_appearance *b) {
+    if (!a || !b) return false;
+    if (a->palette.theme != b->palette.theme) return false;
+    for (int i = 0; i < IM_SLOT_COUNT; i++) {
+        if (a->palette.slot[i] != b->palette.slot[i]) return false;
+    }
+    return a->transparency_enabled == b->transparency_enabled &&
+           a->text_scale_percent == b->text_scale_percent &&
+           a->reduced_animation == b->reduced_animation &&
+           a->caret_blink_ms == b->caret_blink_ms &&
+           a->double_click_ms == b->double_click_ms &&
+           a->scroll_lines == b->scroll_lines;
+}

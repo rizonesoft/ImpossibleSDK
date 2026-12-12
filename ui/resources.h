@@ -98,6 +98,23 @@ bool im_resources_clear_value_override_by_name(im_node *node, im_requested_theme
    layout-affecting values change) only on nodes whose resolved outputs changed. Returns count of updated nodes. */
 uint32_t im_resources_restyle_tree(im_tree *tree, im_node *root, const im_palette *window_palette, uint32_t now_ms);
 
+/* Scale a 16.16 fixed-point font size or line height by text_scale_percent (clamped to [100, 225]).
+   Returns 0 when base_size <= 0. Integer round-to-nearest with zero floating point. */
+im_fixed im_resources_scale_text_size(im_fixed base_size, uint32_t text_scale_percent);
+
+/* Return a WinUI type ramp style with font_size and line_height scaled by text_scale_percent ([100, 225]). */
+im_type_ramp_style im_resources_type_ramp_scaled(enum im_type_ramp_id id, uint32_t text_scale_percent);
+
+/* Apply text_scale_percent ([100, 225]) across a node subtree, scaling only text-bearing nodes that have not
+   opted out via IsTextScaleFactorEnabled="False" (leaving icons, padding, margins, borders, and non-text geometry
+   untouched). Invalidates measure and paint on changed nodes and recomputes from base font_size on every call.
+   Returns the number of nodes whose effective_font_size changed. */
+uint32_t im_resources_apply_text_scale(im_tree *tree, im_node *root, uint32_t text_scale_percent);
+
+/* Apply a complete im_appearance snapshot in place: restyles theme/accent/contrast, propagates reduced_animation
+   to every attached state machine in the subtree, and applies text_scale_percent. Returns count of updated nodes. */
+uint32_t im_resources_apply_appearance(im_tree *tree, im_node *root, const im_appearance *app, uint32_t now_ms);
+
 #ifdef __cplusplus
 }
 #endif

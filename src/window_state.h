@@ -22,6 +22,7 @@ typedef struct im_window_state {
     bool last_accent_fallback;
     bool last_transparency;
     im_palette last_palette;
+    im_appearance last_appearance;
 } im_window_state;
 
 /* Shared private Windows resolver from portable im_cursor kind (ui/host.h) to HCURSOR. */
@@ -74,6 +75,23 @@ void im_win_test_fail_next_draw(int fail_flag);
 
 /* Test-only fault-injection hook for multi-format clipboard copy (1=prep, 2=first SetClipboardData, 3=second). */
 void im_win_clipboard_test_fail_stage(int stage);
+
+/* Injectable low-level Windows settings seam for src/appearance.c tests (NULL members fall back to Win32). */
+typedef struct im_win_appearance_ops {
+    LONG (*reg_get_value)(void *user, HKEY key, LPCWSTR subkey, LPCWSTR value,
+                          DWORD flags, LPDWORD type, PVOID data, LPDWORD pcb);
+    BOOL (*system_parameters_info)(void *user, UINT action, UINT param, PVOID pv, UINT win_ini);
+    UINT (*get_caret_blink_time)(void *user);
+    UINT (*get_double_click_time)(void *user);
+    void *user;
+} im_win_appearance_ops;
+
+/* Install or clear (NULL) the active test appearance seam used by im_win_read_appearance_with_ops(NULL, ...). */
+void im_win_set_appearance_ops(const im_win_appearance_ops *ops);
+
+/* Read a complete Windows appearance and user settings snapshot using ops (or active/Win32 when NULL). */
+bool im_win_read_appearance_with_ops(const im_win_appearance_ops *ops,
+                                     im_appearance *out, bool *out_accent_fallback);
 
 /* Read a complete Windows theme/accent/high-contrast palette snapshot and transparency preference;
    false on read failure. Sets *out_accent_fallback when 7-slot AccentPalette was unavailable. */

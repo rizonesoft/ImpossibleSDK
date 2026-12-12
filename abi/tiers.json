@@ -89,8 +89,10 @@
           "EndPaint",
           "EnumDisplayMonitors",
           "GetActiveWindow",
+          "GetCaretBlinkTime",
           "GetClientRect",
           "GetCursorPos",
+          "GetDoubleClickTime",
           "GetDpiForWindow",
           "GetKeyState",
           "GetMessageW",
@@ -118,6 +120,7 @@
           "SetWindowPos",
           "SetWindowTextW",
           "ShowWindow",
+          "SystemParametersInfoW",
           "TranslateMessage"
         ],
         "gdi32.dll": [

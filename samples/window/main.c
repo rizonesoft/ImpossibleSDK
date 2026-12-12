@@ -4,6 +4,7 @@
 #include <impossible/window.h>
 #include "host.h"
 #include "material.h"
+#include "resources.h"
 
 typedef struct state {
     int x, y;
@@ -16,13 +17,26 @@ static uint32_t lift(int base, int light) {
     return (uint32_t)(value > 255 ? 255 : value);
 }
 
+static void fill_bar(im_canvas *canvas, int x0, int y0, int x1, int y1, uint32_t argb) {
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > canvas->width) x1 = canvas->width;
+    if (y1 > canvas->height) y1 = canvas->height;
+    for (int y = y0; y < y1; y++) {
+        uint32_t *row = canvas->pixels + (size_t)y * (size_t)canvas->width;
+        for (int x = x0; x < x1; x++) {
+            row[x] = argb;
+        }
+    }
+}
+
 static void paint(im_window *window, im_canvas *canvas) {
     state *at = window->user;
     at->last_ms = im_host_now_ms(&at->host);
-    bool transparency = true;
-    (void)im_host_transparency_enabled(&at->host, &transparency);
-    im_palette pal = {.theme = IM_DARK};
-    (void)im_host_system_palette(&at->host, &pal);
+    im_appearance app;
+    (void)im_host_appearance(&at->host, &app);
+    bool transparency = app.transparency_enabled;
+    im_palette pal = app.palette;
     im_material_region reg;
     im_material_resolve(IM_MATERIAL_MICA, NULL, &pal, transparency, window->backdrop_active, &reg);
     reg.bounds = reg.device_bounds = (im_rect){0, 0, canvas->width * IM_ONE, canvas->height * IM_ONE};
@@ -54,6 +68,17 @@ static void paint(im_window *window, im_canvas *canvas) {
             }
         }
     }
+    /* Accent header bar + contrast-aware panel + text-scaled band driven by im_host_appearance. */
+    uint32_t accent = (pal.theme == IM_CONTRAST) ? pal.slot[IM_SLOT_COLOR_HIGHLIGHT] : pal.slot[IM_SLOT_ACCENT];
+    uint32_t fg = (pal.theme == IM_CONTRAST) ? pal.slot[IM_SLOT_COLOR_WINDOW_TEXT]
+                  : (pal.theme == IM_LIGHT ? 0xFF1A1A1Au : 0xFFFFFFFFu);
+    int dpi_px_14 = (int)((int64_t)im_resources_scale_text_size(14 * IM_ONE, app.text_scale_percent) *
+                          (int64_t)(canvas->scale * 65536.0f + 0.5f) >> 32);
+    if (dpi_px_14 < 4) dpi_px_14 = 4;
+    int bar_h = (int)(8.0f * canvas->scale + 0.5f);
+    if (bar_h < 2) bar_h = 2;
+    fill_bar(canvas, 0, 0, canvas->width, bar_h, 0xFF000000u | (accent & 0x00FFFFFFu));
+    fill_bar(canvas, 16, bar_h + 12, 16 + dpi_px_14 * 6, bar_h + 12 + dpi_px_14, 0xFF000000u | (fg & 0x00FFFFFFu));
 }
 
 static bool event(im_window *window, const im_event *event) {

@@ -23,6 +23,7 @@ static uint32_t host_effective_size(const im_host *host) {
     else if (host->version == 2u && cap > IM_HOST_V2_SIZE) cap = IM_HOST_V2_SIZE;
     else if (host->version == 3u && cap > IM_HOST_V3_SIZE) cap = IM_HOST_V3_SIZE;
     else if (host->version == 4u && cap > IM_HOST_V4_SIZE) cap = IM_HOST_V4_SIZE;
+    else if (host->version == 5u && cap > IM_HOST_V5_SIZE) cap = IM_HOST_V5_SIZE;
     return cap;
 }
 
@@ -110,6 +111,8 @@ im_host_result im_host_require(const im_host *host, const char *callback_name, c
         ok = HOST_HAS(host, popup_move);
     } else if (str_eq(callback_name, "popup_close")) {
         ok = HOST_HAS(host, popup_close);
+    } else if (str_eq(callback_name, "appearance")) {
+        ok = HOST_HAS(host, appearance);
     } else {
         if (out_missing_name) *out_missing_name = callback_name;
         return IM_HOST_INVALID;
@@ -297,4 +300,19 @@ im_host_result im_host_popup_close(const im_host *host, im_host_popup_handle han
     if (!host_header_ok(host) || handle == 0u) return IM_HOST_INVALID;
     if (!HOST_HAS(host, popup_close)) return IM_HOST_UNSUPPORTED;
     return host->popup_close(host->ctx, handle);
+}
+
+im_host_result im_host_appearance(const im_host *host, im_appearance *out) {
+    if (!out) return IM_HOST_INVALID;
+    im_appearance_defaults(out);
+    if (!host_header_ok(host)) return IM_HOST_INVALID;
+    if (!HOST_HAS(host, appearance)) return IM_HOST_UNSUPPORTED;
+    im_appearance tmp;
+    im_appearance_defaults(&tmp);
+    im_host_result res = host->appearance(host->ctx, &tmp);
+    if (res != IM_HOST_OK) return res;
+    if (tmp.text_scale_percent < IM_APPEARANCE_TEXT_SCALE_MIN) tmp.text_scale_percent = IM_APPEARANCE_TEXT_SCALE_MIN;
+    if (tmp.text_scale_percent > IM_APPEARANCE_TEXT_SCALE_MAX) tmp.text_scale_percent = IM_APPEARANCE_TEXT_SCALE_MAX;
+    *out = tmp;
+    return IM_HOST_OK;
 }

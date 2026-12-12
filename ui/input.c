@@ -327,6 +327,10 @@ bool im_input_router_init(im_input_router *router, im_tree *tree, im_focus_manag
     router->handler_ctx = NULL;
     router->click_count = 0;
     router->last_clicked = NULL;
+    router->double_click_ms = IM_APPEARANCE_DEFAULT_DOUBLE_CLICK_MS;
+    router->scroll_lines = IM_APPEARANCE_DEFAULT_SCROLL_LINES;
+    router->last_click_ms = 0u;
+    router->multi_click_streak = 0u;
     router->alt_chord_consumed = false;
     router->active_dispatch = NULL;
     for (uint32_t i = 0; i < IM_INPUT_MAX_CONTACTS; i++) {
@@ -365,6 +369,28 @@ void im_input_router_set_handler(im_input_router *router, im_input_handler_fn fn
     if (!router) return;
     router->handler = fn;
     router->handler_ctx = ctx;
+}
+
+void im_input_router_apply_appearance(im_input_router *router, const im_appearance *app) {
+    if (!router || !app) return;
+    router->double_click_ms = app->double_click_ms;
+    router->scroll_lines = app->scroll_lines;
+}
+
+int32_t im_input_wheel_lines(const im_input_router *router, int32_t wheel_delta, bool *out_page_scroll) {
+    if (out_page_scroll) *out_page_scroll = false;
+    if (!router || wheel_delta == 0) return 0;
+    int32_t detents = wheel_delta / 120;
+    if (detents == 0) detents = (wheel_delta > 0) ? 1 : -1;
+    if (router->scroll_lines == 0u) return 0;
+    if (router->scroll_lines == IM_APPEARANCE_SCROLL_PAGE) {
+        if (out_page_scroll) *out_page_scroll = true;
+        return detents;
+    }
+    int64_t lines = (int64_t)detents * (int64_t)router->scroll_lines;
+    if (lines > INT32_MAX) return INT32_MAX;
+    if (lines < INT32_MIN) return INT32_MIN;
+    return (int32_t)lines;
 }
 
 static im_pointer_contact *find_contact(im_input_router *r, uint32_t pointer_id) {
@@ -591,6 +617,15 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         }
         return res;
 
+    case IM_INPUT_APPEARANCE_CHANGED:
+        res.original_target = r->tree->root;
+        res.target = r->tree->root;
+        (void)bubble_event_guarded(r, r->tree->root, ev, 0, 0, &res.target, &res.original_target);
+        res.outcome = IM_INPUT_OUTCOME_APPEARANCE;
+        res.handled = true;
+        res.needs_repaint = true;
+        return res;
+
     case IM_INPUT_POINTER_MOVE: {
         im_pointer_contact *c = find_contact(r, ev->pointer_id);
         if (c && c->captured) {
@@ -732,6 +767,13 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         }
         if (inside && was_over && live_cap && input_node_attached(r->tree, live_cap) &&
             im_node_is_effectively_hit_test_visible(live_cap)) {
+            if (ev->timestamp_ms != 0u && r->last_clicked == live_cap && r->last_click_ms != 0u &&
+                r->double_click_ms > 0u && (uint32_t)(ev->timestamp_ms - r->last_click_ms) <= r->double_click_ms) {
+                r->multi_click_streak++;
+            } else {
+                r->multi_click_streak = 1u;
+            }
+            r->last_click_ms = ev->timestamp_ms;
             r->click_count++;
             r->last_clicked = live_cap;
             res.outcome = IM_INPUT_OUTCOME_CLICK;

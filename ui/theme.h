@@ -45,6 +45,32 @@ typedef struct im_palette {
     uint32_t slot[IM_SLOT_COUNT];
 } im_palette;
 
+/* Bounds and sentinel constants for portable system appearance and user settings. */
+#define IM_APPEARANCE_TEXT_SCALE_MIN 100u
+#define IM_APPEARANCE_TEXT_SCALE_MAX 225u
+#define IM_APPEARANCE_DEFAULT_CARET_BLINK_MS 530u
+#define IM_APPEARANCE_DEFAULT_DOUBLE_CLICK_MS 500u
+#define IM_APPEARANCE_DEFAULT_SCROLL_LINES 3u
+#define IM_APPEARANCE_CARET_STEADY 0xFFFFFFFFu
+#define IM_APPEARANCE_SCROLL_PAGE  0xFFFFFFFFu
+
+/* Complete system appearance and user settings snapshot read at startup and on live OS changes. */
+typedef struct im_appearance {
+    im_palette palette;        /* theme (Light, Dark, Contrast), 7 accent shades, and 8 system colors */
+    bool transparency_enabled; /* user transparency effects preference */
+    uint32_t text_scale_percent; /* Ease of Access text scale factor in percent, clamped to [100, 225] */
+    bool reduced_animation;    /* true when client-area animations are disabled */
+    uint32_t caret_blink_ms;   /* caret blink period in ms; 0 or IM_APPEARANCE_CARET_STEADY means steady */
+    uint32_t double_click_ms;  /* maximum interval in ms between clicks of a double-click */
+    uint32_t scroll_lines;     /* wheel scroll lines per detent; 0 = off, IM_APPEARANCE_SCROLL_PAGE = page */
+} im_appearance;
+
+/* Fill out with deterministic host-independent defaults (Dark theme, 100% text, animations on, 530ms caret, 500ms dblclick, 3 lines). */
+void im_appearance_defaults(im_appearance *out);
+
+/* Return true when a and b have identical palette and user-setting fields. */
+bool im_appearance_equal(const im_appearance *a, const im_appearance *b);
+
 /* One WinUI Fluent type ramp style: size and line height in 16.16 DIPs, weight 100..900. */
 typedef struct im_type_ramp_style {
     const char *name;

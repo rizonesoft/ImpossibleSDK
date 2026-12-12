@@ -881,6 +881,17 @@ void im_caret_blink_set_focus(im_caret_blink *blink, const im_host *host, bool f
     }
 }
 
+void im_caret_blink_refresh_rate(im_caret_blink *blink, const im_host *host, uint32_t now_ms) {
+    if (!blink) return;
+    blink_refresh_rate(blink, host);
+    if (blink->focused) {
+        blink->visible = true;
+        blink->last_toggle_ms = now_ms;
+        blink->last_activity_ms = now_ms;
+        blink->wake_deadline_ms = blink->steady ? now_ms : (now_ms + blink->period_ms);
+    }
+}
+
 void im_caret_blink_notify_activity(im_caret_blink *blink, uint32_t now_ms) {
     if (!blink) return;
     blink->last_activity_ms = now_ms;

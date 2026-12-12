@@ -348,6 +348,8 @@ typedef struct im_node {
     enum im_brush_id foreground_brush;
     uint32_t foreground_argb;
     im_fixed font_size;
+    im_fixed effective_font_size; /* scaled font size produced by im_resources_apply_text_scale (0 = use font_size) */
+    bool text_scale_disabled;     /* true when IsTextScaleFactorEnabled="False" opts out of OS text scaling */
     bool path_eff_has_stroke;
     im_fixed path_eff_stroke_thickness;
     const char *path_data_binding;
@@ -904,6 +906,12 @@ im_node *im_tree_instantiate_custom_template(
     const im_template_element *elems,
     const im_template_prop *props,
     const char *name);
+
+/* Return the node's effective font size (scaled when text scaling has been applied, else base font_size). */
+static inline im_fixed im_node_effective_font_size(const im_node *node) {
+    if (!node) return 0;
+    return (node->effective_font_size > 0) ? node->effective_font_size : node->font_size;
+}
 
 #ifdef __cplusplus
 }

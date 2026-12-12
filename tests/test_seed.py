@@ -968,6 +968,17 @@ class TiersReader(unittest.TestCase):
             self.assertIn(sym, tier2_funcs.get(dll, set()), f"{dll}!{sym} must be allowed at Tier 2")
             self.assertEqual(tiers_mod.effective_tier([(dll, sym)], []), 2, f"{dll}!{sym} effective tier must be 2")
 
+        # D07 T01 s3: each new Tier 1 appearance/user-settings import is refused at Tier 0 and allowed at Tier 1.
+        new_s3_tier1 = [
+            ("user32.dll", "GetCaretBlinkTime"),
+            ("user32.dll", "GetDoubleClickTime"),
+            ("user32.dll", "SystemParametersInfoW"),
+        ]
+        for dll, sym in new_s3_tier1:
+            self.assertNotIn(sym, tier0_funcs.get(dll, set()), f"{dll}!{sym} must be refused at Tier 0")
+            self.assertIn(sym, tier1_funcs.get(dll, set()), f"{dll}!{sym} must be allowed at Tier 1")
+            self.assertEqual(tiers_mod.effective_tier([(dll, sym)], []), 1, f"{dll}!{sym} effective tier must be 1")
+
         # DwmSetWindowAttribute is in Desktop resolved, NOT in Desktop (or any tier) static functions.
         desktop_resolved = tiers_mod.allowed_resolved(5)
         self.assertIn("DwmSetWindowAttribute", desktop_resolved.get("dwmapi.dll", set()))

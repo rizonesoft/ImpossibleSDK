@@ -1,4 +1,5 @@
 /* Impossible SDK: Windows Tier 0/1 implementation of the portable im_host callback table. */
+#include <impossible/appearance.h>
 #include <impossible/win_host.h>
 #include "accent.h"
 #include "host.h"
@@ -112,207 +113,40 @@ static im_host_result win_present_materials(void *ctx, const im_material_region 
     return IM_HOST_UNSUPPORTED;
 }
 
-typedef LONG (WINAPI *reg_get_value_fn)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
-
-static reg_get_value_fn resolve_reg_get_value(void) {
-    static void *cached_fn = NULL;
-    void *p = __atomic_load_n(&cached_fn, __ATOMIC_ACQUIRE);
-    if (!p) {
-        HMODULE advapi = LoadLibraryW(L"advapi32.dll");
-        void *fn = advapi ? (void *)GetProcAddress(advapi, "RegGetValueW") : NULL;
-        p = fn ? fn : (void *)(uintptr_t)1;
-        __atomic_store_n(&cached_fn, p, __ATOMIC_RELEASE);
+static im_host_result win_caret_blink_ms(void *ctx, uint32_t *out_ms) {
+    if (!out_ms) return IM_HOST_INVALID;
+    im_window *window = (im_window *)ctx;
+    im_appearance snap;
+    if (!im_appearance_read_window(window, &snap)) {
+        *out_ms = IM_HOST_DEFAULT_CARET_BLINK_MS;
+        return IM_HOST_UNSUPPORTED;
     }
-    return (p == (void *)(uintptr_t)1) ? NULL : (reg_get_value_fn)p;
-}
-
-static bool parse_rgb_triplet(const wchar_t *s, uint32_t *out_argb) {
-    if (!s || !out_argb) return false;
-    uint32_t comps[3] = {0u, 0u, 0u};
-    for (int i = 0; i < 3; i++) {
-        while (*s == L' ' || *s == L'\t') s++;
-        if (*s < L'0' || *s > L'9') return false;
-        uint32_t v = 0u;
-        while (*s >= L'0' && *s <= L'9') { v = v * 10u + (uint32_t)(*s - L'0'); s++; }
-        if (v > 255u) v = 255u;
-        comps[i] = v;
-    }
-    *out_argb = 0xFF000000u | (comps[0] << 16) | (comps[1] << 8) | comps[2];
-    return true;
-}
-
-static bool read_transparency_reg(reg_get_value_fn get_value, bool *out_enabled) {
-    if (!out_enabled || !get_value) return false;
-    DWORD value = 1u, size = sizeof(value);
-    LONG rc = get_value(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                        L"EnableTransparency", 0x00000010u /* RRF_RT_REG_DWORD */, NULL, &value, &size);
-    if (rc == 0) {
-        *out_enabled = (value != 0u);
-        return true;
-    }
-    /* Windows defaults EnableTransparency to enabled ONLY when the value/key is absent (2/3);
-       propagate all other registry read errors so a running window retains its last good setting. */
-    if (rc == 2 /* ERROR_FILE_NOT_FOUND */ || rc == 3 /* ERROR_PATH_NOT_FOUND */) {
-        *out_enabled = true;
-        return true;
-    }
-    return false;
+    *out_ms = snap.caret_blink_ms;
+    return IM_HOST_OK;
 }
 
 static im_host_result win_transparency_enabled(void *ctx, bool *out_enabled) {
     if (!out_enabled) return IM_HOST_INVALID;
     im_window *window = (im_window *)ctx;
-    if (window && window->state && window->state->has_palette) {
-        *out_enabled = window->state->last_transparency;
-        return IM_HOST_OK;
-    }
-    reg_get_value_fn get_value = resolve_reg_get_value();
-    if (!read_transparency_reg(get_value, out_enabled)) return IM_HOST_UNSUPPORTED;
+    im_appearance snap;
+    if (!im_appearance_read_window(window, &snap)) return IM_HOST_UNSUPPORTED;
+    *out_enabled = snap.transparency_enabled;
     return IM_HOST_OK;
-}
-
-static bool read_reg_color_slot(reg_get_value_fn get_value, const wchar_t *name, uint32_t *out_argb) {
-    if (!get_value) return false;
-    wchar_t rgb_buf[32] = {0};
-    DWORD rsize = sizeof(rgb_buf);
-    if (get_value(HKEY_CURRENT_USER, L"Control Panel\\Colors", name,
-                  0x00000002u /* RRF_RT_REG_SZ */, NULL, rgb_buf, &rsize) != 0) {
-        return false;
-    }
-    return parse_rgb_triplet(rgb_buf, out_argb);
-}
-
-static void fill_accent_uniform_fallback(im_palette *pal, uint32_t base) {
-    uint32_t opaque = 0xFF000000u | (base & 0x00FFFFFFu);
-    pal->slot[IM_SLOT_ACCENT] = opaque;
-    pal->slot[IM_SLOT_COLOR_CONTROL_ACCENT] = opaque;
-    pal->slot[IM_SLOT_ACCENT_COLOR_LIGHT_1] = opaque;
-    pal->slot[IM_SLOT_ACCENT_COLOR_LIGHT_2] = opaque;
-    pal->slot[IM_SLOT_ACCENT_COLOR_LIGHT_3] = opaque;
-    pal->slot[IM_SLOT_ACCENT_COLOR_DARK_1]  = opaque;
-    pal->slot[IM_SLOT_ACCENT_COLOR_DARK_2]  = opaque;
-    pal->slot[IM_SLOT_ACCENT_COLOR_DARK_3]  = opaque;
-}
-
-static bool read_accent_slots(reg_get_value_fn get_value, im_palette *pal, bool *out_fallback) {
-    if (out_fallback) *out_fallback = false;
-    if (!get_value) return false;
-    uint8_t bytes[32] = {0};
-    DWORD bsize = sizeof(bytes);
-    if (get_value(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent",
-                  L"AccentPalette", 0x00000008u /* RRF_RT_REG_BINARY */, NULL, bytes, &bsize) == 0 &&
-        bsize >= 28u) {
-        pal->slot[IM_SLOT_ACCENT_COLOR_LIGHT_3] = 0xFF000000u | ((uint32_t)bytes[0] << 16) | ((uint32_t)bytes[1] << 8) | bytes[2];
-        pal->slot[IM_SLOT_ACCENT_COLOR_LIGHT_2] = 0xFF000000u | ((uint32_t)bytes[4] << 16) | ((uint32_t)bytes[5] << 8) | bytes[6];
-        pal->slot[IM_SLOT_ACCENT_COLOR_LIGHT_1] = 0xFF000000u | ((uint32_t)bytes[8] << 16) | ((uint32_t)bytes[9] << 8) | bytes[10];
-        uint32_t base = 0xFF000000u | ((uint32_t)bytes[12] << 16) | ((uint32_t)bytes[13] << 8) | bytes[14];
-        pal->slot[IM_SLOT_ACCENT] = base;
-        pal->slot[IM_SLOT_COLOR_CONTROL_ACCENT] = base;
-        pal->slot[IM_SLOT_ACCENT_COLOR_DARK_1] = 0xFF000000u | ((uint32_t)bytes[16] << 16) | ((uint32_t)bytes[17] << 8) | bytes[18];
-        pal->slot[IM_SLOT_ACCENT_COLOR_DARK_2] = 0xFF000000u | ((uint32_t)bytes[20] << 16) | ((uint32_t)bytes[21] << 8) | bytes[22];
-        pal->slot[IM_SLOT_ACCENT_COLOR_DARK_3] = 0xFF000000u | ((uint32_t)bytes[24] << 16) | ((uint32_t)bytes[25] << 8) | bytes[26];
-        return true;
-    }
-    /* Fallback when 7-slot AccentPalette is unavailable: read DWM\AccentColor (ABGR DWORD)
-       and derive the 6 shades via the shared Q24 im_accent_fill_palette while marking fallback
-       so sync_window_palette retries for exact OS AccentPalette and preserves any prior complete snapshot. */
-    DWORD dwm_abgr = 0u;
-    DWORD dsize = sizeof(dwm_abgr);
-    if (get_value(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\DWM",
-                  L"AccentColor", 0x00000010u /* RRF_RT_REG_DWORD */, NULL, &dwm_abgr, &dsize) == 0) {
-        uint32_t base = 0xFF000000u |
-                        ((uint32_t)(dwm_abgr & 0xFFu) << 16) |
-                        ((uint32_t)(dwm_abgr & 0xFF00u)) |
-                        ((uint32_t)((dwm_abgr >> 16) & 0xFFu));
-        im_accent_fill_palette(pal, base);
-        pal->slot[IM_SLOT_COLOR_CONTROL_ACCENT] = base;
-        if (out_fallback) *out_fallback = true;
-        return true;
-    }
-    return false;
-}
-
-bool im_win_read_system_settings(im_palette *out_palette, bool *out_transparency, bool *out_accent_fallback) {
-    if (!out_palette) return false;
-    if (out_accent_fallback) *out_accent_fallback = false;
-    im_palette pal;
-    memset(&pal, 0, sizeof(pal));
-
-    /* Use only RegGetValueW (declared in abi/tiers.json Tier 1) for all theme/accent/contrast/transparency reads. */
-    reg_get_value_fn get_value = resolve_reg_get_value();
-    if (!get_value) return false;
-
-    bool trans = true;
-    if (!read_transparency_reg(get_value, &trans)) return false;
-
-    wchar_t flags_buf[32] = {0};
-    DWORD fsize = sizeof(flags_buf);
-    if (get_value(HKEY_CURRENT_USER, L"Control Panel\\Accessibility\\HighContrast",
-                  L"Flags", 0x00000002u /* RRF_RT_REG_SZ */, NULL, flags_buf, &fsize) != 0) {
-        return false;
-    }
-    uint32_t hc_flags = 0u;
-    const wchar_t *p = flags_buf;
-    while (*p >= L'0' && *p <= L'9') { hc_flags = hc_flags * 10u + (uint32_t)(*p - L'0'); p++; }
-    bool hc_on = ((hc_flags & 1u) != 0u);
-
-    bool sys_ok = true;
-    sys_ok = read_reg_color_slot(get_value, L"WindowText",       &pal.slot[IM_SLOT_COLOR_WINDOW_TEXT]) && sys_ok;
-    sys_ok = read_reg_color_slot(get_value, L"Window",           &pal.slot[IM_SLOT_COLOR_WINDOW]) && sys_ok;
-    sys_ok = read_reg_color_slot(get_value, L"ButtonFace",       &pal.slot[IM_SLOT_COLOR_BUTTON_FACE]) && sys_ok;
-    sys_ok = read_reg_color_slot(get_value, L"ButtonText",       &pal.slot[IM_SLOT_COLOR_BUTTON_TEXT]) && sys_ok;
-    sys_ok = read_reg_color_slot(get_value, L"Hilight",          &pal.slot[IM_SLOT_COLOR_HIGHLIGHT]) && sys_ok;
-    sys_ok = read_reg_color_slot(get_value, L"HilightText",      &pal.slot[IM_SLOT_COLOR_HIGHLIGHT_TEXT]) && sys_ok;
-    sys_ok = read_reg_color_slot(get_value, L"HotTrackingColor", &pal.slot[IM_SLOT_COLOR_HOTLIGHT]) && sys_ok;
-    sys_ok = read_reg_color_slot(get_value, L"GrayText",         &pal.slot[IM_SLOT_COLOR_GRAY_TEXT]) && sys_ok;
-    pal.slot[IM_SLOT_COLOR_DISABLED_TEXT] = pal.slot[IM_SLOT_COLOR_GRAY_TEXT];
-
-    bool accent_fb = false;
-    if (hc_on) {
-        if (!sys_ok) return false;
-        pal.theme = IM_CONTRAST;
-        /* Per pinned FrameworkTheming.cpp:48,235-236, keep ControlAccent on the system accent when readable. */
-        if (!read_accent_slots(get_value, &pal, &accent_fb)) {
-            fill_accent_uniform_fallback(&pal, pal.slot[IM_SLOT_COLOR_HIGHLIGHT]);
-            accent_fb = true;
-        }
-        *out_palette = pal;
-        if (out_transparency) *out_transparency = trans;
-        if (out_accent_fallback) *out_accent_fallback = accent_fb;
-        return true;
-    }
-
-    DWORD apps_light = 0u, lsize = sizeof(apps_light);
-    if (get_value(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-                  L"AppsUseLightTheme", 0x00000010u /* RRF_RT_REG_DWORD */, NULL, &apps_light, &lsize) != 0) {
-        return false;
-    }
-    pal.theme = apps_light ? IM_LIGHT : IM_DARK;
-    if (!read_accent_slots(get_value, &pal, &accent_fb)) {
-        return false;
-    }
-    *out_palette = pal;
-    if (out_transparency) *out_transparency = trans;
-    if (out_accent_fallback) *out_accent_fallback = accent_fb;
-    return true;
 }
 
 static im_host_result win_system_palette(void *ctx, im_palette *out_palette) {
     if (!out_palette) return IM_HOST_INVALID;
     im_window *window = (im_window *)ctx;
-    /* Single publication owner: an open window with a published snapshot always serves that
-       snapshot so a paint query never consumes an OS change ahead of IM_THEME_CHANGED and a
-       transient refresh failure never discards the last complete palette. */
-    if (window && window->state && window->state->has_palette) {
-        *out_palette = window->state->last_palette;
-        return IM_HOST_OK;
-    }
-    im_palette fresh;
-    bool trans = true, fb = false;
-    if (!im_win_read_system_settings(&fresh, &trans, &fb)) {
-        return IM_HOST_UNSUPPORTED;
-    }
-    *out_palette = fresh;
+    im_appearance snap;
+    if (!im_appearance_read_window(window, &snap)) return IM_HOST_UNSUPPORTED;
+    *out_palette = snap.palette;
+    return IM_HOST_OK;
+}
+
+static im_host_result win_appearance(void *ctx, im_appearance *out) {
+    if (!out) return IM_HOST_INVALID;
+    im_window *window = (im_window *)ctx;
+    if (!im_appearance_read_window(window, out)) return IM_HOST_UNSUPPORTED;
     return IM_HOST_OK;
 }
 
@@ -446,12 +280,14 @@ void im_win_host_init(im_host *host, im_window *window) {
     host->free = win_free;
     host->now_ms = win_now_ms;
     host->set_cursor = win_set_cursor;
+    host->caret_blink_ms = win_caret_blink_ms;
     host->present_materials = win_present_materials;
     host->transparency_enabled = win_transparency_enabled;
     host->system_palette = win_system_palette;
     host->popup_open = win_popup_open;
     host->popup_move = win_popup_move;
     host->popup_close = win_popup_close;
+    host->appearance = win_appearance;
 }
 
 typedef LANGID (WINAPI *get_thread_ui_lang_fn)(void);
@@ -540,6 +376,8 @@ bool im_win_event_to_input(const im_event *wev, im_input_event *out) {
             : IM_ONE;
         return true;
     case IM_THEME_CHANGED:
+        out->kind = IM_INPUT_APPEARANCE_CHANGED;
+        return true;
     default:
         return false;
     }

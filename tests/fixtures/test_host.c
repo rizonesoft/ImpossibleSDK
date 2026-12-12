@@ -1,13 +1,20 @@
 /* Exits 0, or with the number of the first check that failed. */
+#include <impossible/appearance.h>
 #include <impossible/base.h>
 #include <impossible/win_host.h>
 #include <impossible/window.h>
 #include "../../src/window_state.h"
 #include <windows.h>
+#include "caret.h"
 #include "host.h"
+#include "input.h"
 #include "layer.h"
 #include "layout.h"
+#include "paragraph.h"
+#include "resources.h"
 #include "states.h"
+#include "text.h"
+#include "transition.h"
 #include "tree.h"
 
 static bool str_eq(const char *a, const char *b) {
@@ -377,6 +384,150 @@ static void host_popup_test_dismiss(void *user, im_host_popup_handle h) {
     host_popup_cb_state *st = (host_popup_cb_state *)user;
     st->dismisses++;
     st->dismissed_h = h;
+}
+
+typedef struct mock_win_settings {
+    bool fail_trans;
+    bool absent_trans;
+    DWORD trans_val;
+    bool fail_scale;
+    bool absent_scale;
+    DWORD scale_val;
+    bool fail_anim;
+    BOOL anim_enabled;
+    UINT caret_ms;
+    UINT dbl_click_ms;
+    bool fail_scroll;
+    UINT scroll_lines;
+    bool hc_on;
+    DWORD apps_light;
+    bool use_dwm_fallback;
+    bool fail_accent;
+    uint8_t accent_bytes[28];
+    DWORD dwm_abgr;
+} mock_win_settings;
+
+static bool mock_w_eq(LPCWSTR a, LPCWSTR b) {
+    if (!a || !b) return a == b;
+    while (*a && *b && *a == *b) { a++; b++; }
+    return *a == *b;
+}
+
+static void mock_w_copy(PVOID data, LPDWORD pcb, const wchar_t *src) {
+    wchar_t *dst = (wchar_t *)data;
+    size_t i = 0u;
+    for (; src[i]; i++) dst[i] = src[i];
+    dst[i] = 0;
+    *pcb = (DWORD)((i + 1u) * sizeof(wchar_t));
+}
+
+static LONG mock_reg_get(void *u, HKEY key, LPCWSTR subkey, LPCWSTR val, DWORD flags,
+                         LPDWORD type, PVOID data, LPDWORD pcb) {
+    (void)key; (void)flags; (void)type;
+    mock_win_settings *m = (mock_win_settings *)u;
+    if (mock_w_eq(val, L"EnableTransparency")) {
+        if (m->fail_trans) return ERROR_ACCESS_DENIED;
+        if (m->absent_trans) return ERROR_FILE_NOT_FOUND;
+        *(DWORD *)data = m->trans_val;
+        *pcb = sizeof(DWORD);
+        return 0;
+    }
+    if (mock_w_eq(val, L"TextScaleFactor")) {
+        if (m->fail_scale) return ERROR_ACCESS_DENIED;
+        if (m->absent_scale) return ERROR_FILE_NOT_FOUND;
+        *(DWORD *)data = m->scale_val;
+        *pcb = sizeof(DWORD);
+        return 0;
+    }
+    if (mock_w_eq(subkey, L"Control Panel\\Accessibility\\HighContrast") && mock_w_eq(val, L"Flags")) {
+        mock_w_copy(data, pcb, m->hc_on ? L"127" : L"126");
+        return 0;
+    }
+    if (mock_w_eq(subkey, L"Control Panel\\Colors")) {
+        const wchar_t *s = mock_w_eq(val, L"Window") ? L"32 32 32" :
+                           mock_w_eq(val, L"Hilight") ? L"142 227 240" : L"255 255 255";
+        mock_w_copy(data, pcb, s);
+        return 0;
+    }
+    if (mock_w_eq(val, L"AppsUseLightTheme")) {
+        *(DWORD *)data = m->apps_light;
+        *pcb = sizeof(DWORD);
+        return 0;
+    }
+    if (mock_w_eq(val, L"AccentPalette")) {
+        if (m->fail_accent || m->use_dwm_fallback) return ERROR_FILE_NOT_FOUND;
+        memcpy(data, m->accent_bytes, 28u);
+        *pcb = 28u;
+        return 0;
+    }
+    if (mock_w_eq(val, L"AccentColor")) {
+        if (m->fail_accent) return ERROR_FILE_NOT_FOUND;
+        *(DWORD *)data = m->dwm_abgr;
+        *pcb = sizeof(DWORD);
+        return 0;
+    }
+    return ERROR_FILE_NOT_FOUND;
+}
+
+static BOOL mock_spi(void *u, UINT action, UINT param, PVOID pv, UINT win_ini) {
+    (void)param; (void)win_ini;
+    mock_win_settings *m = (mock_win_settings *)u;
+    if (action == 0x1042u /* SPI_GETCLIENTAREAANIMATION */) {
+        if (m->fail_anim) return FALSE;
+        *(BOOL *)pv = m->anim_enabled;
+        return TRUE;
+    }
+    if (action == 0x0068u /* SPI_GETWHEELSCROLLLINES */) {
+        if (m->fail_scroll) return FALSE;
+        *(UINT *)pv = m->scroll_lines;
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static UINT mock_caret_cb(void *u) { return ((mock_win_settings *)u)->caret_ms; }
+static UINT mock_dbl_cb(void *u) { return ((mock_win_settings *)u)->dbl_click_ms; }
+
+typedef struct app_win_ctx {
+    im_host *host;
+    int theme_events;
+    im_appearance seen_in_cb;
+    bool cb_read_ok;
+    bool translated_ok;
+} app_win_ctx;
+
+static void app_win_paint(im_window *w, im_canvas *c) {
+    (void)w;
+    if (c && c->pixels && c->width > 0 && c->height > 0) c->pixels[0] = 0xFF202020u;
+}
+
+static bool app_win_event(im_window *w, const im_event *ev) {
+    app_win_ctx *c = (app_win_ctx *)w->user;
+    if (c && ev && ev->kind == IM_THEME_CHANGED) {
+        c->theme_events++;
+        c->cb_read_ok = (im_host_appearance(c->host, &c->seen_in_cb) == IM_HOST_OK);
+        im_input_event iev = {0};
+        c->translated_ok = im_win_event_to_input(ev, &iev) && iev.kind == IM_INPUT_APPEARANCE_CHANGED;
+        return true;
+    }
+    return false;
+}
+
+static im_host_result fixed_v5_appearance_cb(void *ctx, im_appearance *out) {
+    const im_appearance *src = (const im_appearance *)ctx;
+    if (!src || !out) return IM_HOST_FAILED;
+    *out = *src;
+    return IM_HOST_OK;
+}
+
+static im_host_result fixed_v5_fail_cb(void *ctx, im_appearance *out) {
+    (void)ctx; (void)out;
+    return IM_HOST_FAILED;
+}
+
+static im_host_result fixed_caret_cb(void *ctx, uint32_t *out_ms) {
+    *out_ms = *(const uint32_t *)ctx;
+    return IM_HOST_OK;
 }
 
 int im_main(void) {
@@ -769,6 +920,335 @@ int im_main(void) {
         if (im_host_popup_close(&h1, ph) != IM_HOST_INVALID) return 112;
         im_window_close(&w2);
         im_window_close(&w1);
+    }
+
+    /* 6. System appearance and user settings (D07 T01 s3). */
+    {
+        /* 6a. v5 im_host version/size gating, exact-name require, and safe defaults. */
+        const char *missing = NULL;
+        im_host v4_oversized = {0};
+        v4_oversized.version = 4u;
+        v4_oversized.size = (uint32_t)sizeof(im_host);
+        v4_oversized.appearance = (im_host_result (*)(void *, im_appearance *))1;
+        if (im_host_require(&v4_oversized, "appearance", &missing) != IM_HOST_UNSUPPORTED ||
+            !str_eq(missing, "appearance")) return 130;
+        im_appearance app_out;
+        app_out.text_scale_percent = 999u;
+        if (im_host_appearance(&v4_oversized, &app_out) != IM_HOST_UNSUPPORTED) return 131;
+        if (app_out.text_scale_percent != IM_APPEARANCE_TEXT_SCALE_MIN || app_out.caret_blink_ms != 530u) return 132;
+
+        im_host v5_trunc = {0};
+        v5_trunc.version = 5u;
+        v5_trunc.size = IM_HOST_V4_SIZE;
+        if (im_host_require(&v5_trunc, "appearance", &missing) != IM_HOST_UNSUPPORTED) return 133;
+        if (im_host_appearance(&v5_trunc, &app_out) != IM_HOST_UNSUPPORTED) return 134;
+
+        im_host v5_null_cb = { .version = 5u, .size = IM_HOST_V5_SIZE };
+        if (im_host_require(&v5_null_cb, "appearance", &missing) != IM_HOST_UNSUPPORTED) return 135;
+        if (im_host_appearance(&v5_null_cb, NULL) != IM_HOST_INVALID) return 136;
+
+        /* 6a-2. Valid v5 fixed-value host clamps out-of-range text_scale and handles callback failure safely. */
+        im_appearance fixed_src;
+        im_appearance_defaults(&fixed_src);
+        fixed_src.text_scale_percent = 300u;
+        fixed_src.double_click_ms = 320u;
+        im_host v5_ok = { .version = 5u, .size = IM_HOST_V5_SIZE, .ctx = &fixed_src, .appearance = fixed_v5_appearance_cb };
+        if (im_host_require(&v5_ok, "appearance", &missing) != IM_HOST_OK) return 137;
+        if (im_host_appearance(&v5_ok, &app_out) != IM_HOST_OK) return 138;
+        if (app_out.text_scale_percent != IM_APPEARANCE_TEXT_SCALE_MAX || app_out.double_click_ms != 320u) return 139;
+        fixed_src.text_scale_percent = 50u;
+        if (im_host_appearance(&v5_ok, &app_out) != IM_HOST_OK ||
+            app_out.text_scale_percent != IM_APPEARANCE_TEXT_SCALE_MIN) return 140;
+        im_host v5_fail = { .version = 5u, .size = IM_HOST_V5_SIZE, .ctx = NULL, .appearance = fixed_v5_fail_cb };
+        if (im_host_appearance(&v5_fail, &app_out) != IM_HOST_FAILED ||
+            app_out.text_scale_percent != IM_APPEARANCE_TEXT_SCALE_MIN) return 141;
+
+        /* 6b. Injectable im_win_appearance_ops exercising real Windows decoding (fixed values, zero OS dependency). */
+        mock_win_settings ms = {0};
+        ms.trans_val = 1u;
+        ms.scale_val = 100u;
+        ms.anim_enabled = TRUE;
+        ms.caret_ms = 530u;
+        ms.dbl_click_ms = 500u;
+        ms.scroll_lines = 3u;
+        ms.hc_on = false;
+        ms.apps_light = 0u;
+        for (int i = 0; i < 7; i++) {
+            ms.accent_bytes[i * 4 + 0] = (uint8_t)(0x10 + i * 0x10);
+            ms.accent_bytes[i * 4 + 1] = (uint8_t)(0x60 + i * 0x08);
+            ms.accent_bytes[i * 4 + 2] = 0xD4u;
+            ms.accent_bytes[i * 4 + 3] = 0xFFu;
+        }
+        ms.dwm_abgr = 0xFF332211u;
+        im_win_appearance_ops ops = {
+            .reg_get_value = mock_reg_get,
+            .system_parameters_info = mock_spi,
+            .get_caret_blink_time = mock_caret_cb,
+            .get_double_click_time = mock_dbl_cb,
+            .user = &ms,
+        };
+
+        im_appearance snap;
+        bool accent_fb = false;
+        if (!im_win_read_appearance_with_ops(&ops, &snap, &accent_fb) || accent_fb) return 142;
+        if (snap.palette.theme != IM_DARK || !snap.transparency_enabled ||
+            snap.text_scale_percent != 100u || snap.reduced_animation ||
+            snap.caret_blink_ms != 530u || snap.double_click_ms != 500u || snap.scroll_lines != 3u) return 143;
+
+        /* Table of changed values: Light, DWM fallback, transparency off, 150% text, reduced anim, 250ms caret, 350ms dbl, 6 lines. */
+        ms.apps_light = 1u;
+        ms.use_dwm_fallback = true;
+        ms.trans_val = 0u;
+        ms.scale_val = 150u;
+        ms.anim_enabled = FALSE;
+        ms.caret_ms = 250u;
+        ms.dbl_click_ms = 350u;
+        ms.scroll_lines = 6u;
+        if (!im_win_read_appearance_with_ops(&ops, &snap, &accent_fb) || !accent_fb) return 144;
+        if (snap.palette.theme != IM_LIGHT || snap.transparency_enabled ||
+            snap.text_scale_percent != 150u || !snap.reduced_animation ||
+            snap.caret_blink_ms != 250u || snap.double_click_ms != 350u || snap.scroll_lines != 6u) return 145;
+        if (snap.palette.slot[IM_SLOT_ACCENT] != 0xFF112233u) return 146;
+
+        /* High Contrast + steady caret (INFINITE) + page scroll (WHEEL_PAGESCROLL) + 225% clamped from 300%. */
+        ms.hc_on = true;
+        ms.use_dwm_fallback = false;
+        ms.scale_val = 300u;
+        ms.caret_ms = 0xFFFFFFFFu;
+        ms.scroll_lines = 0xFFFFFFFFu;
+        if (!im_win_read_appearance_with_ops(&ops, &snap, &accent_fb)) return 147;
+        if (snap.palette.theme != IM_CONTRAST || snap.text_scale_percent != 225u ||
+            snap.caret_blink_ms != IM_APPEARANCE_CARET_STEADY ||
+            snap.scroll_lines != IM_APPEARANCE_SCROLL_PAGE) return 148;
+
+        /* Absent optional keys default cleanly (transparency=true, text_scale=100, scroll_lines=0 preserved). */
+        ms.hc_on = false;
+        ms.absent_trans = true;
+        ms.absent_scale = true;
+        ms.scroll_lines = 0u;
+        ms.caret_ms = 530u;
+        if (!im_win_read_appearance_with_ops(&ops, &snap, &accent_fb)) return 149;
+        if (!snap.transparency_enabled || snap.text_scale_percent != 100u || snap.scroll_lines != 0u) return 150;
+        ms.absent_trans = false;
+        ms.absent_scale = false;
+
+        /* Individual read failures return false cleanly. */
+        ms.fail_scale = true;
+        if (im_win_read_appearance_with_ops(&ops, &snap, &accent_fb)) return 151;
+        ms.fail_scale = false;
+        ms.fail_anim = true;
+        if (im_win_read_appearance_with_ops(&ops, &snap, &accent_fb)) return 152;
+        ms.fail_anim = false;
+        ms.caret_ms = 0u;
+        if (im_win_read_appearance_with_ops(&ops, &snap, &accent_fb)) return 153;
+        ms.caret_ms = 530u;
+        ms.fail_scroll = true;
+        if (im_win_read_appearance_with_ops(&ops, &snap, &accent_fb)) return 154;
+        ms.fail_scroll = false;
+
+        /* 6c. Live WM_SETTINGCHANGE / WM_SYSCOLORCHANGE / WM_DWMCOLORIZATIONCOLORCHANGED across two open windows. */
+        ms.apps_light = 0u;
+        ms.trans_val = 1u;
+        ms.scale_val = 100u;
+        ms.anim_enabled = TRUE;
+        ms.caret_ms = 530u;
+        ms.dbl_click_ms = 500u;
+        ms.scroll_lines = 3u;
+        im_win_set_appearance_ops(&ops);
+
+        im_host hA, hB;
+        app_win_ctx cA = { .host = &hA }, cB = { .host = &hB };
+        im_window wA = { .title = L"AppA", .width = 120, .height = 90, .user = &cA, .paint = app_win_paint, .event = app_win_event };
+        im_window wB = { .title = L"AppB", .width = 120, .height = 90, .user = &cB, .paint = app_win_paint, .event = app_win_event };
+        im_win_host_init(&hA, &wA);
+        im_win_host_init(&hB, &wB);
+        if (!im_window_open(&wA, false) || !im_window_open(&wB, false)) {
+            im_win_set_appearance_ops(NULL);
+            return 155;
+        }
+        /* Shared snapshot consistency across appearance, system_palette, transparency_enabled, caret_blink_ms. */
+        im_appearance a0;
+        im_palette p0;
+        bool t0 = false;
+        uint32_t cb0 = 0u;
+        if (im_host_appearance(&hA, &a0) != IM_HOST_OK ||
+            im_host_system_palette(&hA, &p0) != IM_HOST_OK ||
+            im_host_transparency_enabled(&hA, &t0) != IM_HOST_OK ||
+            im_host_caret_blink_ms(&hA, &cb0) != IM_HOST_OK) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 156;
+        }
+        if (a0.palette.theme != p0.theme || a0.transparency_enabled != t0 || a0.caret_blink_ms != cb0) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 157;
+        }
+        /* Unchanged broadcast must produce 0 events. */
+        SendMessageW(wA.state->native, WM_SETTINGCHANGE, 0, 0);
+        SendMessageW(wB.state->native, WM_SETTINGCHANGE, 0, 0);
+        if (cA.theme_events != 0 || cB.theme_events != 0) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 158;
+        }
+        /* Independent setting changes: text_scale, reduced_animation, caret_blink_ms, double_click_ms, scroll_lines, theme. */
+        ms.scale_val = 175u;
+        SendMessageW(wA.state->native, WM_SETTINGCHANGE, 0, 0);
+        SendMessageW(wB.state->native, WM_SETTINGCHANGE, 0, 0);
+        if (cA.theme_events != 1 || cB.theme_events != 1 || !cA.cb_read_ok || !cA.translated_ok ||
+            cA.seen_in_cb.text_scale_percent != 175u || cB.seen_in_cb.text_scale_percent != 175u) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 159;
+        }
+        ms.anim_enabled = FALSE;
+        SendMessageW(wA.state->native, WM_SETTINGCHANGE, 0, 0);
+        if (cA.theme_events != 2 || !cA.seen_in_cb.reduced_animation) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 160;
+        }
+        ms.caret_ms = 0xFFFFFFFFu;
+        SendMessageW(wA.state->native, WM_SETTINGCHANGE, 0, 0);
+        if (cA.theme_events != 3 || cA.seen_in_cb.caret_blink_ms != IM_APPEARANCE_CARET_STEADY) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 161;
+        }
+        ms.dbl_click_ms = 280u;
+        SendMessageW(wA.state->native, WM_SETTINGCHANGE, 0, 0);
+        if (cA.theme_events != 4 || cA.seen_in_cb.double_click_ms != 280u) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 162;
+        }
+        ms.scroll_lines = 7u;
+        SendMessageW(wA.state->native, WM_SETTINGCHANGE, 0, 0);
+        if (cA.theme_events != 5 || cA.seen_in_cb.scroll_lines != 7u) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 163;
+        }
+        /* Transient read failure preserves last complete snapshot without emitting event. */
+        ms.fail_scroll = true;
+        SendMessageW(wA.state->native, WM_SETTINGCHANGE, 0, 0);
+        im_appearance after_fail;
+        if (cA.theme_events != 5 || im_host_appearance(&hA, &after_fail) != IM_HOST_OK || after_fail.scroll_lines != 7u) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 164;
+        }
+        ms.fail_scroll = false;
+        /* Reverse change back to 100% + Light via WM_DWMCOLORIZATIONCOLORCHANGED. */
+        ms.scale_val = 100u;
+        ms.apps_light = 1u;
+        SendMessageW(wA.state->native, 0x0320 /* WM_DWMCOLORIZATIONCOLORCHANGED */, 0, 0);
+        if (cA.theme_events != 6 || cA.seen_in_cb.text_scale_percent != 100u || cA.seen_in_cb.palette.theme != IM_LIGHT) {
+            im_window_close(&wB); im_window_close(&wA); im_win_set_appearance_ops(NULL);
+            return 165;
+        }
+        im_window_close(&wB);
+        im_window_close(&wA);
+        im_win_set_appearance_ops(NULL);
+
+        /* 6d. Reduced animation, live focused caret refresh, double-click timing, and wheel scroll lines. */
+        im_transition tr = {0};
+        im_transition_start_offset(&tr, IM_TRANS_ENTRANCE, 40 * IM_ONE, 0, 0, 0, 100u, 0u, false);
+        if (!tr.active) return 166;
+        im_transition_set_reduced_motion(&tr, true, 120u);
+        if (tr.active) return 167;
+        im_transition_start_offset(&tr, IM_TRANS_ENTRANCE, 40 * IM_ONE, 0, 0, 0, 200u, 0u, true);
+        if (tr.active) return 168;
+        im_transition_set_reduced_motion(&tr, false, 250u);
+        im_transition_start_offset(&tr, IM_TRANS_ENTRANCE, 40 * IM_ONE, 0, 0, 0, 300u, 0u, false);
+        if (!tr.active) return 169;
+
+        uint32_t live_caret = 530u;
+        im_host chost = { .version = 5u, .size = IM_HOST_V5_SIZE, .ctx = &live_caret, .caret_blink_ms = fixed_caret_cb };
+        im_caret_blink blink = {0};
+        im_caret_blink_init(&blink, &chost, 100u);
+        im_caret_blink_set_focus(&blink, &chost, true, 100u);
+        if (!blink.focused || blink.period_ms != 530u || blink.steady) return 170;
+        live_caret = 200u;
+        im_caret_blink_refresh_rate(&blink, &chost, 150u);
+        if (!blink.focused || blink.period_ms != 200u || blink.steady) return 171;
+        live_caret = IM_APPEARANCE_CARET_STEADY;
+        im_caret_blink_refresh_rate(&blink, &chost, 200u);
+        uint32_t delay = 0u;
+        if (!blink.focused || !blink.steady || im_caret_blink_next_delay_ms(&blink, 200u, &delay)) return 172;
+        live_caret = 400u;
+        im_caret_blink_refresh_rate(&blink, &chost, 250u);
+        if (!blink.focused || blink.steady || blink.period_ms != 400u ||
+            !im_caret_blink_next_delay_ms(&blink, 250u, &delay) || delay != 400u) return 173;
+
+        /* Double-click threshold and wheel scroll lines via im_input_router. */
+        im_host wh_alloc;
+        im_win_host_init(&wh_alloc, NULL);
+        im_tree itree;
+        if (!im_tree_init(&itree, im_host_allocator(&wh_alloc))) return 174;
+        im_node *iroot = im_tree_create_node(&itree, IM_ELEM_BORDER, "IRoot");
+        if (!iroot) return 174;
+        iroot->width = 100 * IM_ONE; iroot->height = 100 * IM_ONE;
+        iroot->absolute_rect = (im_rect){ 0, 0, 100 * IM_ONE, 100 * IM_ONE };
+        iroot->is_hit_test_visible = true;
+        iroot->is_enabled = true;
+        itree.root = iroot;
+        im_layout_run(&itree, iroot, 100 * IM_ONE, 100 * IM_ONE, IM_ONE);
+        im_input_router router;
+        if (!im_input_router_init(&router, &itree, NULL, IM_ONE)) return 174;
+        im_appearance iapp;
+        im_appearance_defaults(&iapp);
+        iapp.double_click_ms = 300u;
+        iapp.scroll_lines = 5u;
+        im_input_router_apply_appearance(&router, &iapp);
+        im_input_event dn1 = { .kind = IM_INPUT_POINTER_DOWN, .dev_x = 10 * IM_ONE, .dev_y = 10 * IM_ONE, .timestamp_ms = 1000u };
+        im_input_event up1 = { .kind = IM_INPUT_POINTER_UP, .dev_x = 10 * IM_ONE, .dev_y = 10 * IM_ONE, .timestamp_ms = 1010u };
+        im_input_event dn2 = { .kind = IM_INPUT_POINTER_DOWN, .dev_x = 10 * IM_ONE, .dev_y = 10 * IM_ONE, .timestamp_ms = 1200u };
+        im_input_event up2 = { .kind = IM_INPUT_POINTER_UP, .dev_x = 10 * IM_ONE, .dev_y = 10 * IM_ONE, .timestamp_ms = 1210u };
+        im_input_event dn3 = { .kind = IM_INPUT_POINTER_DOWN, .dev_x = 10 * IM_ONE, .dev_y = 10 * IM_ONE, .timestamp_ms = 1700u };
+        im_input_event up3 = { .kind = IM_INPUT_POINTER_UP, .dev_x = 10 * IM_ONE, .dev_y = 10 * IM_ONE, .timestamp_ms = 1710u };
+        im_input_route(&router, &dn1); im_input_route(&router, &up1);
+        if (router.multi_click_streak != 1u) return 175;
+        im_input_route(&router, &dn2); im_input_route(&router, &up2);
+        if (router.multi_click_streak != 2u) return 176;
+        im_input_route(&router, &dn3); im_input_route(&router, &up3);
+        if (router.multi_click_streak != 1u) return 177;
+        bool is_page = false;
+        if (im_input_wheel_lines(&router, 120, &is_page) != 5 || is_page) return 178;
+        iapp.scroll_lines = 0u;
+        im_input_router_apply_appearance(&router, &iapp);
+        if (im_input_wheel_lines(&router, 120, &is_page) != 0 || is_page) return 179;
+        iapp.scroll_lines = IM_APPEARANCE_SCROLL_PAGE;
+        im_input_router_apply_appearance(&router, &iapp);
+        if (im_input_wheel_lines(&router, -120, &is_page) != -1 || !is_page) return 180;
+        im_input_router_destroy(&router);
+
+        /* 6e. Text scaling 100%..225% scales text only, honours opt-out, leaves padding/margins/icons untouched. */
+        im_node *tn = im_tree_create_node(&itree, IM_ELEM_TEXT_BLOCK, "ScaledText");
+        tn->font_size = 14 * IM_ONE;
+        tn->padding = (im_thickness){ 8 * IM_ONE, 8 * IM_ONE, 8 * IM_ONE, 8 * IM_ONE };
+        tn->margin = (im_thickness){ 4 * IM_ONE, 4 * IM_ONE, 4 * IM_ONE, 4 * IM_ONE };
+        im_node *opt_out = im_tree_create_node(&itree, IM_ELEM_TEXT_BLOCK, "OptOutText");
+        opt_out->font_size = 14 * IM_ONE;
+        opt_out->text_scale_disabled = true;
+        im_node *icon_n = im_tree_create_node(&itree, IM_ELEM_TEXT_BLOCK, "IconNode");
+        icon_n->font_size = 16 * IM_ONE;
+        icon_n->path_icon_id = (im_icon_id)1;
+        im_tree_append_child(&itree, iroot, tn);
+        im_tree_append_child(&itree, iroot, opt_out);
+        im_tree_append_child(&itree, iroot, icon_n);
+
+        if (im_resources_apply_text_scale(&itree, iroot, 150u) != 1u) return 181;
+        if (im_node_effective_font_size(tn) != 21 * IM_ONE) return 182;
+        if (im_node_effective_font_size(opt_out) != 14 * IM_ONE) return 183;
+        if (im_node_effective_font_size(icon_n) != 16 * IM_ONE) return 184;
+        if (tn->padding.left != 8 * IM_ONE || tn->margin.left != 4 * IM_ONE) return 185;
+        if (im_resources_apply_text_scale(&itree, iroot, 225u) != 1u) return 186;
+        if (im_node_effective_font_size(tn) != (31 * IM_ONE + IM_ONE / 2)) return 187;
+        if (im_resources_apply_text_scale(&itree, iroot, 100u) != 1u) return 188;
+        if (im_node_effective_font_size(tn) != 14 * IM_ONE) return 189;
+
+        im_text_style ts = { .font_size = 14 * IM_ONE, .line_height = 20 * IM_ONE };
+        im_text_style ts225 = im_text_style_scaled(&ts, 225u);
+        if (ts225.font_size != (31 * IM_ONE + IM_ONE / 2) || ts225.line_height != 45 * IM_ONE) return 190;
+        im_para_run pr = { .font_size = 14 * IM_ONE };
+        im_para_style ps = { .line_height = 20 * IM_ONE };
+        im_paragraph_apply_text_scale(&pr, 1u, &ps, 150u);
+        if (pr.font_size != 21 * IM_ONE || ps.line_height != 30 * IM_ONE) return 191;
+
+        im_tree_destroy(&itree);
     }
 
     return 0;

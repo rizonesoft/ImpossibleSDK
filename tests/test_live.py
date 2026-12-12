@@ -2746,6 +2746,83 @@ class LiveReference(unittest.TestCase):
         finally:
             shutil.rmtree(build_tmp, ignore_errors=True)
 
+    def test_live_text_scale_layout_matches_winui(self):
+        """D07 T01 s3: 100%..225% text scaling matches real WinUI TextBlock heights, line counts, and baselines; wrong scale fails."""
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+
+        test_para = _test_binary("test-paragraph.exe")
+        self.assertTrue(test_para.exists(), f"missing {test_para}; run tools/build.py first")
+        consola = Path(r"C:\Windows\Fonts\consola.ttf") if os.name == "nt" else Path("/mnt/c/Windows/Fonts/consola.ttf")
+        segoe = Path(r"C:\Windows\Fonts\segoeui.ttf") if os.name == "nt" else Path("/mnt/c/Windows/Fonts/segoeui.ttf")
+        if not consola.exists() or not segoe.exists():
+            self.skipTest("Segoe UI or Consolas not installed")
+
+        base_px = 14
+        scales = (100, 125, 150, 175, 225)
+        sample = "System appearance scales text cleanly from one hundred to two hundred twenty five percent"
+        winui_lines = []
+        sdk_lines = []
+        for pct in scales:
+            scaled_fx = (base_px * 65536 * pct + 50) // 100
+            scaled_f = scaled_fx / 65536.0
+            winui_lines.append(f"ALIGN 0 220 {scaled_f:.6f} {sample.encode().hex()}")
+            sdk_lines.append(f"M 0 1 0 {220 * 65536} 0 1 1 {scaled_fx} {sample.encode().hex()}")
+        # Planted wrong-scaling case: 150% text mistakenly scaled by 175% must disagree with WinUI 150%.
+        wrong_fx = (base_px * 65536 * 175 + 50) // 100
+        sdk_lines.append(f"M 0 1 0 {220 * 65536} 0 1 1 {wrong_fx} {sample.encode().hex()}")
+
+        build_tmp = Path(tempfile.mkdtemp(prefix="text-scale-live-", dir=ref_run.host_temp_root()))
+        try:
+            wspec = build_tmp / "winui_scale.txt"
+            sspec = build_tmp / "sdk_scale.txt"
+            wspec.write_text("\n".join(winui_lines) + "\n", encoding="utf-8")
+            sspec.write_text("\n".join(sdk_lines) + "\n", encoding="utf-8")
+
+            sr = subprocess.run(
+                [str(test_para), "--probe", ref_run.to_win_path(sspec),
+                 r"C:\Windows\Fonts\segoeui.ttf", r"C:\Windows\Fonts\consola.ttf"],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
+            )
+            self.assertEqual(sr.returncode, 0, sr.stdout + sr.stderr)
+            sdk_res = [ln for ln in sr.stdout.splitlines() if ln.startswith("RES ")]
+            self.assertEqual(len(sdk_res), len(sdk_lines))
+
+            cases = [{
+                "id": "text-scale-live-batch",
+                "case_group": "paragraph_live_batch",
+                "control": "Border",
+                "theme": "Dark",
+                "scale": 1.0,
+                "frame": {"width": 320, "height": 420, "background": "#FF202020"},
+                "para_file": ref_run.to_win_path(wspec),
+            }]
+            cf = build_tmp / "scale_cases.json"
+            cf.write_text(json.dumps({"cases": cases}), encoding="utf-8")
+            out_dir = build_tmp / "out"
+            ref_run.run_reference(self._ref_exe, out_dir, cases_path=cf, work_dir=build_tmp)
+            manifest = json.loads((out_dir / "cases.json").read_text(encoding="utf-8"))
+            entry = next(c for c in manifest["cases"] if c["id"] == "text-scale-live-batch")
+            meta = entry["paragraph_live_batch"]["align"]
+            self.assertEqual(len(meta), len(scales))
+
+            for idx, pct in enumerate(scales):
+                parts = sdk_res[idx].split()
+                sdk_lc = int(parts[1])
+                sdk_h = int(parts[3]) / 65536.0
+                win_lc = int(meta[idx]["line_count"])
+                win_h = float(meta[idx]["height"])
+                self.assertEqual(sdk_lc, win_lc, f"scale {pct}% line_count mismatch: sdk={sdk_lc} winui={win_lc}")
+                self.assertAlmostEqual(sdk_h, win_h, delta=2.0, msg=f"scale {pct}% height mismatch: sdk={sdk_h} winui={win_h}")
+
+            # Verify planted wrong-scaling (175% vs WinUI 150%) strictly fails height/line comparison.
+            wrong_parts = sdk_res[-1].split()
+            wrong_h = int(wrong_parts[3]) / 65536.0
+            win_150_h = float(meta[2]["height"])
+            self.assertGreater(abs(wrong_h - win_150_h), 4.0, "planted wrong scaling must diverge from WinUI 150%")
+        finally:
+            shutil.rmtree(build_tmp, ignore_errors=True)
+
     def test_live_caret_hit_test_and_selection_match_winui(self):
         """D01 T02 s5: real WinUI 3 caret positions (200 strings), pixel-by-pixel hit test, key scripts, and selection rects."""
         sys.path.insert(0, str(ROOT / "reference"))

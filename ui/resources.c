@@ -573,3 +573,72 @@ uint32_t im_resources_restyle_tree(im_tree *tree, im_node *root, const im_palett
     if (!root) return 0u;
     return restyle_recursive(tree, root, window_palette, now_ms);
 }
+
+static uint32_t clamp_text_scale(uint32_t pct) {
+    if (pct < IM_APPEARANCE_TEXT_SCALE_MIN) return IM_APPEARANCE_TEXT_SCALE_MIN;
+    if (pct > IM_APPEARANCE_TEXT_SCALE_MAX) return IM_APPEARANCE_TEXT_SCALE_MAX;
+    return pct;
+}
+
+im_fixed im_resources_scale_text_size(im_fixed base_size, uint32_t text_scale_percent) {
+    if (base_size <= 0) return 0;
+    uint32_t pct = clamp_text_scale(text_scale_percent);
+    if (pct == 100u) return base_size;
+    int64_t scaled = ((int64_t)base_size * (int64_t)pct + 50) / 100;
+    if (scaled > INT32_MAX) return INT32_MAX;
+    if (scaled < 1) return 1;
+    return (im_fixed)scaled;
+}
+
+im_type_ramp_style im_resources_type_ramp_scaled(enum im_type_ramp_id id, uint32_t text_scale_percent) {
+    im_type_ramp_style st = *im_type_ramp(id);
+    st.font_size = im_resources_scale_text_size(st.font_size, text_scale_percent);
+    st.line_height = im_resources_scale_text_size(st.line_height, text_scale_percent);
+    return st;
+}
+
+static uint32_t apply_text_scale_recursive(im_tree *tree, im_node *node, uint32_t pct, bool inherited_disabled) {
+    if (!node) return 0u;
+    uint32_t changed = 0u;
+    bool disabled = inherited_disabled || node->text_scale_disabled;
+    /* Icons (FontIcon/SymbolIcon/PathIcon with path_icon_id > IM_ICON_NONE) keep unscaled geometry. */
+    if (node->font_size > 0 && node->path_icon_id == IM_ICON_NONE) {
+        im_fixed want = disabled ? node->font_size : im_resources_scale_text_size(node->font_size, pct);
+        im_fixed prev = (node->effective_font_size > 0) ? node->effective_font_size : node->font_size;
+        if (want != prev || node->effective_font_size != want) {
+            node->effective_font_size = want;
+            if (want != prev) {
+                im_tree_invalidate_measure(node);
+                im_tree_invalidate_paint(node);
+                changed++;
+            }
+        }
+    }
+    for (uint32_t i = 0; i < node->child_count; i++) {
+        changed += apply_text_scale_recursive(tree, node->children[i], pct, disabled);
+    }
+    return changed;
+}
+
+uint32_t im_resources_apply_text_scale(im_tree *tree, im_node *root, uint32_t text_scale_percent) {
+    if (!root) return 0u;
+    return apply_text_scale_recursive(tree, root, clamp_text_scale(text_scale_percent), false);
+}
+
+static void apply_reduced_motion_recursive(im_node *node, bool reduced_animation, uint32_t now_ms) {
+    if (!node) return;
+    if (node->bound_sm) {
+        im_states_set_reduced_motion(node->bound_sm, reduced_animation, now_ms);
+    }
+    for (uint32_t i = 0; i < node->child_count; i++) {
+        apply_reduced_motion_recursive(node->children[i], reduced_animation, now_ms);
+    }
+}
+
+uint32_t im_resources_apply_appearance(im_tree *tree, im_node *root, const im_appearance *app, uint32_t now_ms) {
+    if (!root || !app) return 0u;
+    apply_reduced_motion_recursive(root, app->reduced_animation, now_ms);
+    uint32_t updated = im_resources_restyle_tree(tree, root, &app->palette, now_ms);
+    updated += im_resources_apply_text_scale(tree, root, app->text_scale_percent);
+    return updated;
+}

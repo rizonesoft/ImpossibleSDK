@@ -1885,3 +1885,28 @@ bool im_paragraph_draw(im_surface *surface, im_allocator alloc,
     }
     return true;
 }
+
+static im_fixed para_scale_fx(im_fixed base, uint32_t pct) {
+    if (base <= 0) return base;
+    if (pct < 100u) pct = 100u;
+    if (pct > 225u) pct = 225u;
+    if (pct == 100u) return base;
+    int64_t scaled = ((int64_t)base * (int64_t)pct + 50) / 100;
+    if (scaled > INT32_MAX) return INT32_MAX;
+    if (scaled < 1) return 1;
+    return (im_fixed)scaled;
+}
+
+void im_paragraph_apply_text_scale(im_para_run *runs, uint32_t run_count,
+                                   im_para_style *style, uint32_t text_scale_percent) {
+    if (runs) {
+        for (uint32_t i = 0; i < run_count; ++i) {
+            if (runs[i].font_size > 0) {
+                runs[i].font_size = para_scale_fx(runs[i].font_size, text_scale_percent);
+            }
+        }
+    }
+    if (style && style->line_height > 0) {
+        style->line_height = para_scale_fx(style->line_height, text_scale_percent);
+    }
+}

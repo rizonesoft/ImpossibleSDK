@@ -47,7 +47,8 @@ typedef enum im_input_event_kind {
     IM_INPUT_KEY_DOWN,
     IM_INPUT_KEY_UP,
     IM_INPUT_TEXT,
-    IM_INPUT_DPI_CHANGED
+    IM_INPUT_DPI_CHANGED,
+    IM_INPUT_APPEARANCE_CHANGED
 } im_input_event_kind;
 
 /* Portable input event delivered to im_input_route. */
@@ -63,6 +64,7 @@ typedef struct im_input_event {
     uint32_t codepoint;   /* Unicode scalar for IM_INPUT_TEXT */
     uint32_t mods;        /* IM_INPUT_MOD_* bitmask */
     im_fixed new_scale;   /* new DPI scale in 16.16 for IM_INPUT_DPI_CHANGED */
+    uint32_t timestamp_ms; /* monotonic event timestamp in ms for double-click detection (0 = unset) */
 } im_input_event;
 
 /* High-level outcome reported by im_input_route for deterministic testing and control wiring. */
@@ -77,7 +79,8 @@ typedef enum im_input_outcome {
     IM_INPUT_OUTCOME_TEXT,
     IM_INPUT_OUTCOME_FOCUS_MOVED,
     IM_INPUT_OUTCOME_ACCESS_KEY,
-    IM_INPUT_OUTCOME_DPI
+    IM_INPUT_OUTCOME_DPI,
+    IM_INPUT_OUTCOME_APPEARANCE
 } im_input_outcome;
 
 /* Bubbling routed event passed to a node handler callback. */
@@ -127,6 +130,10 @@ typedef struct im_input_router {
     IM_CONTEXT void *handler_ctx;
     uint32_t click_count;
     im_node *last_clicked;
+    uint32_t double_click_ms;
+    uint32_t scroll_lines;
+    uint32_t last_click_ms;
+    uint32_t multi_click_streak;
     bool alt_chord_consumed;
     struct im_input_dispatch_frame *active_dispatch;
 } im_input_router;
@@ -171,6 +178,14 @@ void im_input_router_destroy(im_input_router *router);
 
 /* Install an optional bubbling event handler on router. */
 void im_input_router_set_handler(im_input_router *router, im_input_handler_fn fn, IM_CONTEXT void *ctx);
+
+/* Update router's double-click threshold and wheel scroll-lines preference from an im_appearance snapshot. */
+void im_input_router_apply_appearance(im_input_router *router, const im_appearance *app);
+
+/* Convert a raw wheel delta (120 per detent) into signed scroll lines using router->scroll_lines.
+   Sets *out_page_scroll=true and returns signed detents when scroll_lines == IM_APPEARANCE_SCROLL_PAGE;
+   returns 0 when scroll_lines == 0. */
+int32_t im_input_wheel_lines(const im_input_router *router, int32_t wheel_delta, bool *out_page_scroll);
 
 /* Route one portable input event through hit-testing, capture, bubbling, and focus rules. */
 im_input_result im_input_route(im_input_router *router, const im_input_event *ev);

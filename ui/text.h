@@ -96,6 +96,9 @@ bool im_text_layout_draw(im_surface *surface, im_allocator alloc,
                          const im_text_layout *layout, const im_text_style *style,
                          im_fixed x, im_fixed y);
 
+/* Return a copy of style with font_size (and explicit line_height > 0) scaled by text_scale_percent ([100, 225]). */
+im_text_style im_text_style_scaled(const im_text_style *base, uint32_t text_scale_percent);
+
 #ifdef __cplusplus
 }
 #endif

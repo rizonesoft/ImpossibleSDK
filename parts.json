@@ -6,6 +6,7 @@
     "src/file.c",
     "src/fonts.c",
     "src/window.c",
+    "src/appearance.c",
     "src/popup.c",
     "src/clipboard.c",
     "src/host.c",

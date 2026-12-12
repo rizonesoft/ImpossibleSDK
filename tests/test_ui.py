@@ -4695,9 +4695,18 @@ class Drawing(unittest.TestCase):
                 'static bool g_next_trans = true;\n'
                 'static bool g_next_fb = false;\n'
                 'static bool g_next_ok = true;\n'
-                'bool im_win_read_system_settings(im_palette *out_p, bool *out_t, bool *out_fb) {\n'
+                'bool im_win_read_appearance_with_ops(const im_win_appearance_ops *ops, im_appearance *out, bool *out_fb) {\n'
+                '    (void)ops;\n'
                 '    if (!g_next_ok) return false;\n'
-                '    *out_p = g_next_pal; *out_t = g_next_trans; *out_fb = g_next_fb; return true;\n'
+                '    memset(out, 0, sizeof(*out));\n'
+                '    out->palette = g_next_pal;\n'
+                '    out->transparency_enabled = g_next_trans;\n'
+                '    out->text_scale_percent = 100u;\n'
+                '    out->caret_blink_ms = 530u;\n'
+                '    out->double_click_ms = 500u;\n'
+                '    out->scroll_lines = 3u;\n'
+                '    if (out_fb) *out_fb = g_next_fb;\n'
+                '    return true;\n'
                 '}\n'
                 'HCURSOR im_win_cursor_for_kind(int k) { (void)k; return NULL; }\n'
                 'void im_win_popup_dismiss_for_owner(im_window *o) { (void)o; }\n'
@@ -7506,7 +7515,9 @@ class ClipboardTests(unittest.TestCase):
                     str(src),
                     str(build_dir / "libImpossibleSDK.a"),
                     str(build_dir / "libImpossibleUI.a"),
+                    str(build_dir / "libImpossibleParts.a"),
                     str(build_dir / "generated" / "libim_win.a"),
+                    "-lkernel32", "-luser32",
                     "-Wl,-e,impossible_start", "-Wl,--subsystem,console",
                     "-o", str(out_exe),
                 ],
@@ -7711,6 +7722,125 @@ class ClipboardTests(unittest.TestCase):
 
             after_res = subprocess.run([str(exe), "--try-set-text", "after-release"], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
             self.assertEqual(after_res.returncode, 0, after_res.stdout + after_res.stderr)
+
+
+class AppearanceSampleTests(unittest.TestCase):
+    """D07 T01 s3: samples/window/main.c restyles theme, accent, contrast, and text scale live and restores without reopening."""
+
+    def test_sample_window_restyles_and_restores_without_reopening(self):
+        build_dir = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host()))
+        clang = next(c for c in (LLVM / f"x86_64-w64-mingw32-clang{EXE}", LLVM / f"clang{EXE}") if c.is_file())
+        with tempfile.TemporaryDirectory(prefix="sample_restyle_") as td:
+            tdp = Path(td)
+            src = tdp / "sample_restyle.c"
+            exe = tdp / "sample_restyle.exe"
+            src.write_text(
+                '#include <windows.h>\n'
+                '#undef near\n'
+                '#include <impossible/appearance.h>\n'
+                '#include "window_state.h"\n'
+                '#define im_main sample_window_unused_main\n'
+                '#include "main.c"\n'
+                '#undef im_main\n'
+                'typedef struct s_mock {\n'
+                '    DWORD apps_light;\n'
+                '    DWORD scale_val;\n'
+                '    bool hc_on;\n'
+                '    uint8_t accent_rgb[3];\n'
+                '} s_mock;\n'
+                'static bool s_weq(LPCWSTR a, LPCWSTR b) { while (*a && *b && *a == *b) { a++; b++; } return *a == *b; }\n'
+                'static void s_wcp(PVOID d, LPDWORD cb, LPCWSTR s) {\n'
+                '    wchar_t *p = (wchar_t *)d; size_t i = 0; for (; s[i]; i++) p[i] = s[i]; p[i] = 0; *cb = (DWORD)((i + 1) * 2);\n'
+                '}\n'
+                'static LONG s_reg(void *u, HKEY k, LPCWSTR sk, LPCWSTR v, DWORD f, LPDWORD t, PVOID d, LPDWORD cb) {\n'
+                '    (void)k; (void)f; (void)t; s_mock *m = (s_mock *)u;\n'
+                '    if (s_weq(v, L"EnableTransparency")) { *(DWORD *)d = 0u; *cb = 4u; return 0; }\n'
+                '    if (s_weq(v, L"TextScaleFactor")) { *(DWORD *)d = m->scale_val; *cb = 4u; return 0; }\n'
+                '    if (s_weq(sk, L"Control Panel\\\\Accessibility\\\\HighContrast")) { s_wcp(d, cb, m->hc_on ? L"127" : L"126"); return 0; }\n'
+                '    if (s_weq(sk, L"Control Panel\\\\Colors")) {\n'
+                '        s_wcp(d, cb, s_weq(v, L"Hilight") ? L"142 227 240" : (s_weq(v, L"Window") ? L"32 32 32" : L"255 255 255"));\n'
+                '        return 0;\n'
+                '    }\n'
+                '    if (s_weq(v, L"AppsUseLightTheme")) { *(DWORD *)d = m->apps_light; *cb = 4u; return 0; }\n'
+                '    if (s_weq(v, L"AccentPalette")) {\n'
+                '        uint8_t *b = (uint8_t *)d;\n'
+                '        for (int i = 0; i < 7; i++) { b[i*4]=m->accent_rgb[0]; b[i*4+1]=m->accent_rgb[1]; b[i*4+2]=m->accent_rgb[2]; b[i*4+3]=255; }\n'
+                '        *cb = 28u; return 0;\n'
+                '    }\n'
+                '    return 2;\n'
+                '}\n'
+                'static BOOL s_spi(void *u, UINT a, UINT p, PVOID pv, UINT w) {\n'
+                '    (void)u; (void)p; (void)w;\n'
+                '    if (a == 0x1042u) { *(BOOL *)pv = TRUE; return TRUE; }\n'
+                '    if (a == 0x0068u) { *(UINT *)pv = 3u; return TRUE; }\n'
+                '    return FALSE;\n'
+                '}\n'
+                'static UINT s_cb(void *u) { (void)u; return 530u; }\n'
+                'static UINT s_dc(void *u) { (void)u; return 500u; }\n'
+                'int im_main(void) {\n'
+                '    s_mock m = { .apps_light = 0u, .scale_val = 100u, .hc_on = false, .accent_rgb = {0x11, 0x22, 0xCC} };\n'
+                '    im_win_appearance_ops ops = { .reg_get_value = s_reg, .system_parameters_info = s_spi, .get_caret_blink_time = s_cb, .get_double_click_time = s_dc, .user = &m };\n'
+                '    im_win_set_appearance_ops(&ops);\n'
+                '    state st = { .x = 240, .y = 160 };\n'
+                '    im_window win = { .title = L"SampleRestyle", .width = 320, .height = 200, .user = &st, .paint = paint, .event = event };\n'
+                '    im_win_host_init(&st.host, &win);\n'
+                '    if (!im_window_open(&win, false)) { im_win_set_appearance_ops(NULL); return 1; }\n'
+                '    uint32_t *p1 = (uint32_t *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 320u * 200u * 4u);\n'
+                '    uint32_t *p2 = (uint32_t *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 320u * 200u * 4u);\n'
+                '    uint32_t *p3 = (uint32_t *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 320u * 200u * 4u);\n'
+                '    uint32_t *p4 = (uint32_t *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 320u * 200u * 4u);\n'
+                '    im_canvas c1 = { .pixels = p1, .width = 320, .height = 200, .scale = 1.0f };\n'
+                '    paint(&win, &c1);\n'
+                '    if ((p1[0] & 0x00FFFFFFu) != 0x001122CCu) return 2;\n'
+                '    /* Switch to Light + green accent + 200% text scale while open. */\n'
+                '    m.apps_light = 1u; m.scale_val = 200u; m.accent_rgb[0] = 0x22; m.accent_rgb[1] = 0xAA; m.accent_rgb[2] = 0x44;\n'
+                '    SendMessageW(win.state->native, WM_SETTINGCHANGE, 0, 0);\n'
+                '    im_canvas c2 = { .pixels = p2, .width = 320, .height = 200, .scale = 1.0f };\n'
+                '    paint(&win, &c2);\n'
+                '    if ((p2[0] & 0x00FFFFFFu) != 0x0022AA44u) return 3;\n'
+                '    /* Scaled text band at y = 8+12+20 = 40 (inside 28px band at 200%, outside 14px band at 100%). */\n'
+                '    if (p2[40 * 320 + 20] == p1[40 * 320 + 20]) return 4;\n'
+                '    /* Switch to High Contrast while open. */\n'
+                '    m.hc_on = true;\n'
+                '    SendMessageW(win.state->native, WM_SYSCOLORCHANGE, 0, 0);\n'
+                '    im_canvas c3 = { .pixels = p3, .width = 320, .height = 200, .scale = 1.0f };\n'
+                '    paint(&win, &c3);\n'
+                '    if ((p3[0] & 0x00FFFFFFu) != 0x008EE3F0u) return 5;\n'
+                '    /* Restore original Dark + 100% without reopening: frame 4 must match frame 1 identically. */\n'
+                '    m.hc_on = false; m.apps_light = 0u; m.scale_val = 100u; m.accent_rgb[0] = 0x11; m.accent_rgb[1] = 0x22; m.accent_rgb[2] = 0xCC;\n'
+                '    SendMessageW(win.state->native, WM_SETTINGCHANGE, 0, 0);\n'
+                '    im_canvas c4 = { .pixels = p4, .width = 320, .height = 200, .scale = 1.0f };\n'
+                '    paint(&win, &c4);\n'
+                '    if (memcmp(p1, p4, 320u * 200u * 4u) != 0) return 6;\n'
+                '    HeapFree(GetProcessHeap(), 0, p1); HeapFree(GetProcessHeap(), 0, p2);\n'
+                '    HeapFree(GetProcessHeap(), 0, p3); HeapFree(GetProcessHeap(), 0, p4);\n'
+                '    im_window_close(&win);\n'
+                '    im_win_set_appearance_ops(NULL);\n'
+                '    return 0;\n'
+                '}\n',
+                encoding="utf-8",
+            )
+            rc = subprocess.run(
+                [
+                    str(clang), "-std=c11", "-O2", "-nostdlib",
+                    "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00",
+                    "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
+                    "-I", str(ROOT / "src"), "-I", str(ROOT / "samples/window"),
+                    str(src),
+                    str(build_dir / "libImpossibleSDK.a"),
+                    str(build_dir / "libImpossibleUI.a"),
+                    str(build_dir / "libImpossibleParts.a"),
+                    str(build_dir / "generated" / "libim_win.a"),
+                    "-lkernel32", "-luser32",
+                    "-Wl,-e,impossible_start", "-Wl,--subsystem,console",
+                    "-o", str(exe),
+                ],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
+            if os.name == "nt" or ("microsoft" in Path("/proc/version").read_text(encoding="utf-8", errors="ignore").lower() if Path("/proc/version").is_file() else False):
+                rr = subprocess.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
+                self.assertEqual(rr.returncode, 0, f"sample restyle failed rc={rr.returncode}: {rr.stdout}{rr.stderr}")
 
 
 if __name__ == "__main__":

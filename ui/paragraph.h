@@ -194,6 +194,10 @@ bool im_paragraph_edit(im_paragraph *para, uint32_t byte_start, uint32_t byte_en
 /* Release all memory owned by *para and zero the struct. */
 void im_paragraph_destroy(im_paragraph *para);
 
+/* Scale run font_size values (and explicit style->line_height > 0) by text_scale_percent ([100, 225]) in place. */
+void im_paragraph_apply_text_scale(im_para_run *runs, uint32_t run_count,
+                                   im_para_style *style, uint32_t text_scale_percent);
+
 /* Measure the natural width (48.16) and height (48.16) of a styled paragraph without retaining the layout. */
 bool im_paragraph_measure(im_allocator alloc, const char *utf8, size_t utf8_len,
                           const im_para_run *runs, uint32_t run_count,

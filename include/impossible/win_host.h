@@ -17,7 +17,7 @@ struct im_input_event;
 void im_win_host_init(struct im_host *host, im_window *window);
 
 /* Translate a Windows Tier 1 im_event into a portable ui/input.h im_input_event.
-   Returns false for non-input events (such as IM_THEME_CHANGED) or invalid pointers. */
+   Translates IM_THEME_CHANGED to IM_INPUT_APPEARANCE_CHANGED; returns false for unknown events or invalid pointers. */
 bool im_win_event_to_input(const im_event *wev, struct im_input_event *out);
 
 #ifdef __cplusplus

@@ -3722,7 +3722,9 @@ class CxxLifecycle(unittest.TestCase):
             ("user32.dll", "DispatchMessageW"),
             ("user32.dll", "EndPaint"),
             ("user32.dll", "EnumDisplayMonitors"),
+            ("user32.dll", "GetCaretBlinkTime"),
             ("user32.dll", "GetClientRect"),
+            ("user32.dll", "GetDoubleClickTime"),
             ("user32.dll", "GetDpiForWindow"),
             ("user32.dll", "GetKeyState"),
             ("user32.dll", "GetMessageW"),
@@ -3743,6 +3745,7 @@ class CxxLifecycle(unittest.TestCase):
             ("user32.dll", "SetWindowLongPtrW"),
             ("user32.dll", "SetWindowPos"),
             ("user32.dll", "ShowWindow"),
+            ("user32.dll", "SystemParametersInfoW"),
             ("user32.dll", "TranslateMessage"),
         ]
         self.assertEqual(hc_imps, want_hc)

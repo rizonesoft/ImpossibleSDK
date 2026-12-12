@@ -224,3 +224,25 @@ bool im_text_layout_draw(im_surface *surface, im_allocator alloc,
     }
     return true;
 }
+
+static im_fixed text_scale_fx(im_fixed base, uint32_t pct) {
+    if (base <= 0) return base;
+    if (pct < 100u) pct = 100u;
+    if (pct > 225u) pct = 225u;
+    if (pct == 100u) return base;
+    int64_t scaled = ((int64_t)base * (int64_t)pct + 50) / 100;
+    if (scaled > INT32_MAX) return INT32_MAX;
+    if (scaled < 1) return 1;
+    return (im_fixed)scaled;
+}
+
+im_text_style im_text_style_scaled(const im_text_style *base, uint32_t text_scale_percent) {
+    im_text_style out = {0};
+    if (!base) return out;
+    out = *base;
+    out.font_size = text_scale_fx(base->font_size, text_scale_percent);
+    if (base->line_height > 0) {
+        out.line_height = text_scale_fx(base->line_height, text_scale_percent);
+    }
+    return out;
+}
