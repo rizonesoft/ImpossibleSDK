@@ -796,7 +796,11 @@ class LiveReference(unittest.TestCase):
                 px = round((56.0 + 23.0) * 1.5)
                 py = round((23.0 + 9.0) * 1.5)
                 mut_txt[(py * 240 + px) * 4:(py * 240 + px) * 4 + 3] = bytes([255, 0, 255])
-                compare_frames_with_layout_mask(bytes(mut_txt), txt_px, 240, 96, 1.5, ind_txt, txt_rects, limit=0)
+                compare_frames_with_layout_mask(
+                    bytes(mut_txt), txt_px, 240, 96, 1.5, ind_txt, txt_rects, limit=0,
+                    test_name="test_live_non_button_storyboard_errors_and_script_repeatability",
+                    case_name="masked-text-s15",
+                )
                 with self.assertRaises(ValueError):
                     compare_frames_with_layout_mask(bytes(mut_txt), txt_px, 240, 96, 1.5, [("RealLabel", 58.0, 23.0, 46.0, 19.0)], txt_rects, limit=0)
 
@@ -1467,6 +1471,10 @@ class LiveReference(unittest.TestCase):
                     passed=(worst_straight <= 2 and worst_corner <= 40),
                     detail=f"straight={worst_straight}/2 corner={worst_corner}/40",
                     limit=2,
+                    pixel_limit_fn=lambda x, y, b0=b0, b1=b1, cr=cr: 40 if (
+                        (b0 - 1 <= x < b0 + cr or b1 - cr <= x <= b1)
+                        and (b0 - 1 <= y < b0 + cr or b1 - cr <= y <= b1)
+                    ) else 2,
                 )
                 self.assertLessEqual(worst_straight, 2, f"{tag} straight/group-opacity diff={worst_straight}")
                 self.assertLessEqual(worst_corner, 40, f"{tag} rounded-corner diff={worst_corner}")
@@ -1645,6 +1653,10 @@ class LiveReference(unittest.TestCase):
                 passed=(fg_count > 80 and worst_solid <= 2 and worst_edge <= 40),
                 detail=f"solid={worst_solid}/2 edge={worst_edge}/40 fg={fg_count}",
                 limit=2,
+                pixel_limit_fn=lambda x, y: 2 if (
+                    min(seg_dist(x + 0.5, y + 0.5, 12.0, 48.0, 28.0, 16.0), seg_dist(x + 0.5, y + 0.5, 28.0, 16.0, 52.0, 44.0)) < 1.5
+                    or min(seg_dist(x + 0.5, y + 0.5, 12.0, 48.0, 28.0, 16.0), seg_dist(x + 0.5, y + 0.5, 28.0, 16.0, 52.0, 44.0)) > 4.5
+                ) else 40,
             )
             self.assertGreater(fg_count, 80, "stroked path must have substantial matching solid interior pixels")
             self.assertLessEqual(worst_solid, 2, f"stroked path solid interior/bg diff={worst_solid} > 2")
@@ -1710,6 +1722,7 @@ class LiveReference(unittest.TestCase):
                 passed=(worst_non_ramp <= 2 and worst_ramp <= 6),
                 detail=f"non_ramp={worst_non_ramp}/2 ramp_y43={worst_ramp}/6",
                 limit=2,
+                pixel_limit_fn=lambda x, y: 6 if y == 43 else 2,
             )
             self.assertLessEqual(worst_non_ramp, 2, f"path-theme-stroke-gradient non-ramp diff={worst_non_ramp} > 2")
             self.assertLessEqual(worst_ramp, 6, f"path-theme-stroke-gradient ramp-row y=43 diff={worst_ramp} > 6")
@@ -2161,6 +2174,18 @@ class LiveReference(unittest.TestCase):
                         worst_corner = max(worst_corner, off)
                     else:
                         worst_edge = max(worst_edge, off)
+                dump_visual_case(
+                    "test_live_light_panel_in_dark_window_matches_sdk",
+                    cid,
+                    sdk_buf,
+                    winui,
+                    160,
+                    64,
+                    passed=(worst_edge <= 2 and worst_corner <= 40),
+                    detail=f"edge={worst_edge}/2 corner={worst_corner}/40",
+                    limit=2,
+                    pixel_limit_fn=lambda x, y: 40 if ((x < 25 or x >= 135) and (y < 21 or y >= 43)) else 2,
+                )
                 self.assertLessEqual(worst_edge, 2, f"{cid} straight edge diff={worst_edge} > 2")
                 self.assertLessEqual(worst_corner, 40, f"{cid} corner diff={worst_corner} > 40")
 
@@ -2203,6 +2228,27 @@ class LiveReference(unittest.TestCase):
             # Check interior center of every 60x24 button cell (2 panels x 3 styles x 4 states) across before/during/after.
             for phase_idx, (phase_name, win_buf) in enumerate((("before", win_before), ("during", win_during), ("after", win_after))):
                 sdk_buf = sdk_st[phase_idx * st_bytes : (phase_idx + 1) * st_bytes]
+                phase_worst = 0
+                for pi, panel_y in enumerate((8, 108)):
+                    for row in range(3):
+                        for col in range(4):
+                            cx = 12 + col * 64 + 30
+                            cy = panel_y + 4 + row * 28 + 12
+                            p = (cy * 280 + cx) * 4
+                            off = max(abs(sdk_buf[p + c] - win_buf[p + c]) for c in range(3))
+                            if off > phase_worst:
+                                phase_worst = off
+                dump_visual_case(
+                    "test_live_light_panel_in_dark_window_matches_sdk",
+                    f"shared-tree-{phase_name}",
+                    sdk_buf,
+                    win_buf,
+                    280,
+                    208,
+                    passed=(phase_worst <= 6),
+                    detail=f"center_worst={phase_worst}/6",
+                    limit=6,
+                )
                 for pi, panel_y in enumerate((8, 108)):
                     for row in range(3):
                         for col in range(4):
@@ -2258,6 +2304,26 @@ class LiveReference(unittest.TestCase):
                 win_hc = (out_dir / p_rec["image"]).read_bytes()
                 self.assertEqual(len(win_hc), hc_bytes, pname)
                 win_hc_images.append(win_hc)
+                hc_worst = 0
+                for row in range(3):
+                    for col in range(4):
+                        cx = 12 + col * 64 + 30
+                        cy = 8 + row * 28 + 12
+                        p = (cy * 280 + cx) * 4
+                        off = max(abs(sdk_hc[p + c] - win_hc[p + c]) for c in range(3))
+                        if off > hc_worst:
+                            hc_worst = off
+                dump_visual_case(
+                    "test_live_light_panel_in_dark_window_matches_sdk",
+                    f"contrast-{pname}",
+                    sdk_hc,
+                    win_hc,
+                    280,
+                    104,
+                    passed=(hc_worst <= 6),
+                    detail=f"center_worst={hc_worst}/6",
+                    limit=6,
+                )
                 for row in range(3):
                     for col in range(4):
                         cx = 12 + col * 64 + 30
@@ -3435,6 +3501,18 @@ class LiveReference(unittest.TestCase):
                         worst_corner = max(worst_corner, off)
                     else:
                         worst_edge = max(worst_edge, off)
+                dump_visual_case(
+                    "test_live_focus_order_and_focus_visual_match_sdk",
+                    f"focus-{theme}",
+                    sdk_buf,
+                    kbd_buf,
+                    160,
+                    64,
+                    passed=(worst_edge <= 4 and worst_corner <= 48),
+                    detail=f"edge={worst_edge}/4 corner={worst_corner}/48",
+                    limit=4,
+                    pixel_limit_fn=lambda x, y: 48 if ((x < 28 or x >= 132) and (y < 24 or y >= 40)) else 4,
+                )
                 self.assertLessEqual(worst_edge, 4, f"{theme} focus visual straight edge diff={worst_edge} > 4")
                 self.assertLessEqual(worst_corner, 48, f"{theme} focus visual corner diff={worst_corner} > 48")
 

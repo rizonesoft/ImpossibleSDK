@@ -2907,7 +2907,11 @@ class ReferenceHarness(unittest.TestCase):
         for _, rx, ry, rw, rh in cand_both:
             px, py = round((rx + rw * 0.5) * scale), round((ry + rh * 0.5) * scale)
             mut[(py * w + px) * 4:(py * w + px) * 4 + 3] = bytes([255, 0, 255])
-        compare_frames_with_layout_mask(bytes(mut), real, w, h, scale, cand_both, ref_both, limit=0)
+        compare_frames_with_layout_mask(
+            bytes(mut), real, w, h, scale, cand_both, ref_both, limit=0,
+            test_name="test_rectangle_masking_for_text_and_icon_at_fractional_scale",
+            case_name="masked-button-s15",
+        )
 
         # Moving a candidate rectangle by 1 device pixel at EVERY required scale (100%, 150%, 200%, 300%),
         # including half-pixel origins where ties-to-even rounding would otherwise collide (1.5 -> 2.5), must fail.
@@ -3278,67 +3282,124 @@ class Drawing(unittest.TestCase):
                     passed=(edge <= EDGE_LIMIT and corner <= limit),
                     detail=f"edge={edge}/{EDGE_LIMIT} corner={corner}/{limit}",
                     limit=EDGE_LIMIT,
+                    pixel_limit_fn=lambda x, y, cl=limit: cl if ((x < 25 or x >= 135) and (y < 21 or y >= 43)) else EDGE_LIMIT,
                 )
                 self.assertLessEqual(edge, EDGE_LIMIT, name)
                 self.assertLessEqual(corner, limit, name)
 
     def test_visual_dump_opt_in_writes_three_pngs_and_index_and_nothing_when_off(self):
-        """Opt-in IMPOSSIBLE_VISUAL_DUMP=1 writes ours.png, reference.png, diff.png and index.html; off writes nothing."""
+        """Opt-in IMPOSSIBLE_VISUAL_DUMP=1 writes decoded opaque ours.png, reference.png, diff.png and index.html; off writes nothing."""
+        import struct
+        import zlib
+        from unittest import mock
+
+        def decode_png_rgba(data: bytes):
+            self.assertEqual(data[:8], b"\x89PNG\r\n\x1a\n")
+            pos = 8
+            w = h = 0
+            idat = bytearray()
+            while pos < len(data):
+                length = struct.unpack(">I", data[pos:pos + 4])[0]
+                tag = data[pos + 4:pos + 8]
+                payload = data[pos + 8:pos + 8 + length]
+                pos += 12 + length
+                if tag == b"IHDR":
+                    w, h = struct.unpack(">II", payload[:8])
+                elif tag == b"IDAT":
+                    idat.extend(payload)
+                elif tag == b"IEND":
+                    break
+            raw = zlib.decompress(bytes(idat))
+            px = bytearray()
+            stride = w * 4
+            for y in range(h):
+                self.assertEqual(raw[y * (stride + 1)], 0)
+                px.extend(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+            return w, h, bytes(px)
+
         with tempfile.TemporaryDirectory(prefix="visual_dump_test_") as td:
             bdir = Path(td)
             w, h = 8, 4
-            ref = bytes([32, 64, 96, 255] * (w * h))
-            mine = bytearray(ref)
-            # Plant a differing pixel inside the masked rect (0..2, 0..2) and one outside at (6, 2).
-            mine[(1 * w + 1) * 4: (1 * w + 1) * 4 + 4] = bytes([255, 255, 255, 255])
-            mine[(2 * w + 6) * 4: (2 * w + 6) * 4 + 4] = bytes([200, 10, 10, 255])
-            rect = [("Label", 0.0, 0.0, 2.0, 2.0)]
-
-            # 1. Off by default: writes nothing (no visual/ directory).
+            # Use 0x00RRGGBB (alpha=0) for SDK-style RGB-only frames to verify opaque alpha encoding.
+            ref_rgb = bytes([32, 64, 96, 0] * (w * h))
+            mine_rgb = bytearray(ref_rgb)
+            # Plant a 10-level diff inside corner (x=0,y=0) where region limit is 14 (must be amber, NOT magenta).
+            mine_rgb[0:4] = bytes([42, 64, 96, 0])
             env_off = {"IMPOSSIBLE_BUILD": str(bdir)}
-            with self.assertRaises(ValueError):
-                compare_frames_with_layout_mask(
-                    bytes(mine), ref, w, h, 1.0, rect, rect, limit=0,
-                    test_name="demo_test", case_name="case_a", build_dir=bdir, env=env_off,
-                )
+            dump_visual_case(
+                "demo_rgb", "off_case", bytes(mine_rgb), ref_rgb, w, h,
+                passed=True, limit=2, build_dir=bdir, env=env_off,
+            )
             self.assertFalse((bdir / "visual").exists())
 
-            # 2. On with IMPOSSIBLE_VISUAL_DUMP=1: writes ours.png, reference.png, diff.png, and index.html.
-            env_on = {"IMPOSSIBLE_BUILD": str(bdir), "IMPOSSIBLE_VISUAL_DUMP": "1"}
+            env_run1 = {"IMPOSSIBLE_BUILD": str(bdir), "IMPOSSIBLE_VISUAL_DUMP": "1", "IMPOSSIBLE_VISUAL_DUMP_RUN_ID": "run-1"}
+            dump_visual_case(
+                "demo_rgb", "opaque_corner", bytes(mine_rgb), ref_rgb, w, h,
+                passed=True, detail="corner=10/14", limit=2,
+                pixel_limit_fn=lambda x, y: 14 if (x == 0 and y == 0) else 2,
+                build_dir=bdir, env=env_run1,
+            )
+            ow, oh, opx = decode_png_rgba((bdir / "visual" / "demo_rgb" / "opaque_corner" / "ours.png").read_bytes())
+            self.assertEqual((ow, oh), (w, h))
+            # (4, 0) must decode opaque RGBA=(96, 64, 32, 255) despite 0x00 high byte in BGRA input.
+            self.assertEqual(tuple(opx[4 * 4:4 * 4 + 4]), (96, 64, 32, 255))
+            _, _, dpx = decode_png_rgba((bdir / "visual" / "demo_rgb" / "opaque_corner" / "diff.png").read_bytes())
+            # (0, 0) diff=10 <= corner limit 14 -> warm amber (not magenta 255,0,128).
+            self.assertNotEqual(tuple(dpx[0:4]), (255, 0, 128, 255))
+            self.assertGreater(dpx[0], 100)
+            self.assertGreater(dpx[1], 100)
+
+            # New run_id clears stale entries from run-1, and exercises masked 4-channel comparison.
+            env_run2 = {"IMPOSSIBLE_BUILD": str(bdir), "IMPOSSIBLE_VISUAL_DUMP": "1", "IMPOSSIBLE_VISUAL_DUMP_RUN_ID": "run-2"}
+            ref = bytes([32, 64, 96, 255] * (w * h))
+            mine = bytearray(ref)
+            mine[(1 * w + 1) * 4: (1 * w + 1) * 4 + 4] = bytes([255, 255, 255, 255])  # inside mask (0..2, 0..2)
+            mine[(2 * w + 6) * 4: (2 * w + 6) * 4 + 4] = bytes([200, 10, 10, 255])   # outside mask -> FAIL
+            rect = [("Label", 0.0, 0.0, 2.0, 2.0)]
             with self.assertRaises(ValueError):
                 compare_frames_with_layout_mask(
                     bytes(mine), ref, w, h, 1.0, rect, rect, limit=0,
-                    test_name="demo_test", case_name="case_fail", build_dir=bdir, env=env_on,
+                    test_name="demo_test", case_name="case_fail", build_dir=bdir, env=env_run2,
                 )
-            # Also dump a passing case with only masked pixel differing.
             mine_pass = bytearray(ref)
             mine_pass[(1 * w + 1) * 4: (1 * w + 1) * 4 + 4] = bytes([255, 255, 255, 255])
             compare_frames_with_layout_mask(
                 bytes(mine_pass), ref, w, h, 1.0, rect, rect, limit=0,
-                test_name="demo_test", case_name="case_pass", build_dir=bdir, env=env_on,
+                test_name="demo_test", case_name="case_pass", build_dir=bdir, env=env_run2,
             )
 
-            for cname in ("case_fail", "case_pass"):
-                cdir = bdir / "visual" / "demo_test" / cname
-                for fn in ("ours.png", "reference.png", "diff.png"):
-                    p = cdir / fn
-                    self.assertTrue(p.is_file(), f"missing {p}")
-                    self.assertEqual(p.read_bytes()[:8], b"\x89PNG\r\n\x1a\n", f"invalid PNG header in {p}")
+            _, _, fdiff = decode_png_rgba((bdir / "visual" / "demo_test" / "case_fail" / "diff.png").read_bytes())
+            # Masked pixel (1,1) has blue > red; failing pixel (6,2) is bright magenta (255,0,128,255); identical (4,0) is gray.
+            m_px = tuple(fdiff[(1 * w + 1) * 4:(1 * w + 1) * 4 + 4])
+            self.assertGreater(m_px[2], m_px[0])
+            self.assertEqual(tuple(fdiff[(2 * w + 6) * 4:(2 * w + 6) * 4 + 4]), (255, 0, 128, 255))
+            id_px = tuple(fdiff[4 * 4:4 * 4 + 4])
+            self.assertEqual(id_px[0], id_px[1])
+            self.assertEqual(id_px[1], id_px[2])
 
-            idx_path = visual_dump_index_path(build_dir=bdir, env=env_on)
+            idx_path = visual_dump_index_path(build_dir=bdir, env=env_run2)
             self.assertEqual(idx_path, bdir / "visual" / "index.html")
-            self.assertTrue(idx_path.is_file())
             html_text = idx_path.read_text(encoding="utf-8")
+            self.assertNotIn("opaque_corner", html_text, "stale run-1 entry must be cleared on run-2")
+            self.assertIn("<tr class='fail'><td><span class='badge fail'>FAIL</span></td><td><code>demo_test</code><br><strong>case_fail</strong>", html_text)
+            self.assertIn("<tr class='pass'><td><span class='badge pass'>PASS</span></td><td><code>demo_test</code><br><strong>case_pass</strong>", html_text)
             self.assertIn("demo_test/case_fail/ours.png", html_text)
             self.assertIn("demo_test/case_fail/reference.png", html_text)
             self.assertIn("demo_test/case_fail/diff.png", html_text)
-            self.assertIn("FAIL", html_text)
-            self.assertIn("PASS", html_text)
 
-            # 3. tools/build.py exposes --visual-dump.
-            hlp = subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "--help"], capture_output=True, text=True, timeout=15)
-            self.assertEqual(hlp.returncode, 0)
-            self.assertIn("--visual-dump", hlp.stdout)
+            # Verify tools/build.py --visual-dump propagates IMPOSSIBLE_VISUAL_DUMP=1 and RUN_ID into test_env.
+            sys.path.insert(0, str(ROOT / "tools"))
+            import build as build_mod
+            seen_envs = []
+            def fake_subproc(cmd, **kwargs):
+                if "unittest" in cmd:
+                    seen_envs.append(dict(kwargs.get("env") or {}))
+                return mock.Mock(returncode=0)
+            with mock.patch.object(build_mod.subprocess, "run", side_effect=fake_subproc):
+                build_mod.build(ROOT, bdir, test=True, visual_dump=True)
+            self.assertEqual(len(seen_envs), 1)
+            self.assertEqual(seen_envs[0].get("IMPOSSIBLE_VISUAL_DUMP"), "1")
+            self.assertTrue(bool(seen_envs[0].get("IMPOSSIBLE_VISUAL_DUMP_RUN_ID")))
 
     @staticmethod
     def _exact_bezier(x1: float, y1: float, x2: float, y2: float, t: float) -> float:
@@ -6938,6 +6999,19 @@ elif cmd == "load_verify":
                     d = abs(sdk_bgra[i + c] - win_bgra[i + c])
                     if d > worst:
                         worst = d
+            side = int(round((len(sdk_bgra) // 4) ** 0.5))
+            if side * side * 4 == len(sdk_bgra):
+                dump_visual_case(
+                    "test_ico_and_cur_oracle",
+                    label,
+                    sdk_bgra,
+                    win_bgra,
+                    side,
+                    side,
+                    passed=(worst <= max_diff),
+                    detail=f"worst={worst}/{max_diff}",
+                    limit=max_diff,
+                )
             self.assertLessEqual(worst, max_diff, f"{label}: max RGB diff {worst} > {max_diff}")
 
         def win_path(p: Path) -> str:

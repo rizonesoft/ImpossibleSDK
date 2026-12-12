@@ -8,6 +8,7 @@ import argparse
 import os
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -89,6 +90,8 @@ def build(source, out, test=True, definitions=None, check_headers=None, shard=No
         test_env = {**os.environ, "IMPOSSIBLE_BUILD": str(out), "IMPOSSIBLE_SDK_DIR": str(ROOT)}
         if visual_dump:
             test_env["IMPOSSIBLE_VISUAL_DUMP"] = "1"
+        if str(test_env.get("IMPOSSIBLE_VISUAL_DUMP", "")).strip().lower() in ("1", "true", "yes", "on"):
+            test_env.setdefault("IMPOSSIBLE_VISUAL_DUMP_RUN_ID", uuid.uuid4().hex)
         if shard:
             mods = _shard_modules(source / "tests", shard)
             print(f"shard {shard}: {', '.join(mods)}", flush=True)

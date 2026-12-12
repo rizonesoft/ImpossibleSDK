@@ -60,8 +60,12 @@ def _png_chunk(tag, payload):
     return struct.pack(">I", len(payload)) + tag + payload + struct.pack(">I", crc)
 
 
-def bgra_to_png_bytes(bgra, width, height):
-    """Encode a tight top-down BGRA8 buffer as a standard RGBA8 PNG using stdlib zlib."""
+def bgra_to_png_bytes(bgra, width, height, *, opaque=False):
+    """Encode a tight top-down BGRA8 buffer as a standard RGBA8 PNG using stdlib zlib.
+
+    When opaque=True (for RGB-only 0x00RRGGBB buffers), force PNG alpha to 255 so images
+    render visibly opaque in browsers and viewers instead of transparent.
+    """
     if len(bgra) != width * height * 4:
         raise ValueError(f"bgra_to_png_bytes: expected {width * height * 4} bytes, got {len(bgra)}")
     stride = width * 4
@@ -71,14 +75,14 @@ def bgra_to_png_bytes(bgra, width, height):
         row_off = y * stride
         for x in range(width):
             i = row_off + x * 4
-            b, g, r, a = bgra[i], bgra[i + 1], bgra[i + 2], bgra[i + 3]
+            b, g, r, a = bgra[i], bgra[i + 1], bgra[i + 2], (255 if opaque else bgra[i + 3])
             rows.extend((r, g, b, a))
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
     idat = zlib.compress(bytes(rows), level=6)
     return b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", idat) + _png_chunk(b"IEND", b"")
 
 
-def make_diff_bgra(mine, real, width, height, *, pixel_masks=(), limit=0, check_alpha=False):
+def make_diff_bgra(mine, real, width, height, *, pixel_masks=(), limit=0, check_alpha=False, pixel_limit_fn=None):
     """Produce a BGRA8 diff image with masked regions tinted blue and differing pixels highlighted."""
     if len(mine) != width * height * 4 or len(real) != width * height * 4:
         raise ValueError("make_diff_bgra: buffer size does not match width*height*4")
@@ -97,13 +101,14 @@ def make_diff_bgra(mine, real, width, height, *, pixel_masks=(), limit=0, check_
                 out[idx + 3] = 255
                 continue
             off = max(abs(mine[idx + c] - real[idx + c]) for c in range(channels))
+            px_limit = pixel_limit_fn(x, y) if pixel_limit_fn is not None else limit
             if off == 0:
                 lum = (mr * 77 + mg * 150 + mb * 29) >> 9  # 50% grayscale
                 out[idx] = lum
                 out[idx + 1] = lum
                 out[idx + 2] = lum
                 out[idx + 3] = 255
-            elif off <= limit:
+            elif off <= px_limit:
                 # Within tolerance: warm amber scaled by diff magnitude.
                 boost = min(255, 140 + off * 3)
                 out[idx] = 32
@@ -218,31 +223,45 @@ def dump_visual_case(
     pixel_masks=(),
     limit=0,
     check_alpha=False,
+    pixel_limit_fn=None,
     build_dir=None,
     env=None,
 ):
     """When IMPOSSIBLE_VISUAL_DUMP is enabled, save ours.png, reference.png, diff.png and update index.html."""
     if not visual_dump_enabled(env):
         return None
+    environ = os.environ if env is None else env
+    run_id = str(environ.get("IMPOSSIBLE_VISUAL_DUMP_RUN_ID") or f"pid-{os.getpid()}")
     root = visual_dump_root(build_dir=build_dir, env=env)
     test_dir = _safe_segment(test_name)
     case_dir = _safe_segment(case_name)
     out_dir = root / test_dir / case_dir
+    opaque = not check_alpha
     diff_bgra = make_diff_bgra(
-        mine, real, width, height, pixel_masks=pixel_masks, limit=limit, check_alpha=check_alpha
+        mine,
+        real,
+        width,
+        height,
+        pixel_masks=pixel_masks,
+        limit=limit,
+        check_alpha=check_alpha,
+        pixel_limit_fn=pixel_limit_fn,
     )
-    _atomic_write_bytes(out_dir / "ours.png", bgra_to_png_bytes(mine, width, height))
-    _atomic_write_bytes(out_dir / "reference.png", bgra_to_png_bytes(real, width, height))
-    _atomic_write_bytes(out_dir / "diff.png", bgra_to_png_bytes(diff_bgra, width, height))
+    ours_png = bgra_to_png_bytes(mine, width, height, opaque=opaque)
+    ref_png = bgra_to_png_bytes(real, width, height, opaque=opaque)
+    diff_png = bgra_to_png_bytes(diff_bgra, width, height, opaque=True)
 
     with _manifest_lock(root):
+        _atomic_write_bytes(out_dir / "ours.png", ours_png)
+        _atomic_write_bytes(out_dir / "reference.png", ref_png)
+        _atomic_write_bytes(out_dir / "diff.png", diff_png)
         manifest_path = root / "manifest.json"
         entries = []
         if manifest_path.is_file():
             try:
                 loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
-                if isinstance(loaded, list):
-                    entries = loaded
+                if isinstance(loaded, dict) and loaded.get("run_id") == run_id and isinstance(loaded.get("entries"), list):
+                    entries = loaded["entries"]
             except (OSError, ValueError) as exc:
                 sys.stderr.write(f"frames: could not read {manifest_path}: {exc}\n")
         key = (test_dir, case_dir)
@@ -257,7 +276,8 @@ def dump_visual_case(
             "passed": bool(passed),
             "detail": str(detail),
         })
-        _atomic_write_bytes(manifest_path, json.dumps(entries, indent=2).encode("utf-8"))
+        payload = {"run_id": run_id, "entries": entries}
+        _atomic_write_bytes(manifest_path, json.dumps(payload, indent=2).encode("utf-8"))
         _atomic_write_bytes(root / "index.html", _render_index_html(entries).encode("utf-8"))
     return out_dir
 
