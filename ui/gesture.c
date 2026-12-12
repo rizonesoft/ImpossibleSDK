@@ -672,7 +672,7 @@ void im_gesture_attach_router(im_gesture_recognizer *rec, im_input_router *route
 
 /* Scroll inertia & over-scroll bounce in pure 64-bit integer fixed-point (zero floating point).
    Free-scroll deceleration matches WinUI 3 ScrollViewer / DirectManipulation viscous + constant
-   deceleration (dv/dt = -(0.85 * |v| + 1525 DIP/s^2)).
+   deceleration (dv/dt = -(0.775 * |v| + 1575 DIP/s^2)).
    Over-scroll bounce applies a critically damped spring back to [min_offset, max_offset]. */
 void im_scroll_inertia_start(im_scroll_inertia *in, im_fixed start_pos, im_fixed velocity_px_per_sec,
                              im_fixed min_offset, im_fixed max_offset, uint32_t start_ms) {
@@ -703,7 +703,7 @@ static void inertia_advance_ms(im_scroll_inertia *in, uint32_t steps_ms) {
     int64_t hi = (int64_t)in->max_offset;
     const int64_t stop_vel = 4 * IM_ONE;   /* 4 DIPs/sec settle threshold */
     const int64_t stop_eps = IM_ONE / 16;  /* 1/16 DIP boundary settle threshold */
-    const int64_t const_decel_per_ms = (1525LL * IM_ONE) / 1000LL; /* 1525 DIP/s^2 per ms */
+    const int64_t const_decel_per_ms = (1575LL * IM_ONE) / 1000LL; /* 1575 DIP/s^2 per ms */
 
     for (uint32_t ms = 0u; ms < steps_ms; ms++) {
         if (pos < lo || pos > hi) {
@@ -725,9 +725,9 @@ static void inertia_advance_ms(im_scroll_inertia *in, uint32_t steps_ms) {
             }
         } else {
             /* Free-scroll viscous + constant deceleration matching WinUI 3 ScrollViewer
-               (dv/ms = (850 * |v|) / 1000000 + 1.525 DIP/s) with trapezoidal 1 ms integration. */
+               (dv/ms = (775 * |v|) / 1000000 + 1.575 DIP/s) with trapezoidal 1 ms integration. */
             int64_t av = iabs64(vel);
-            int64_t dv = (av * 850LL) / 1000000LL + const_decel_per_ms;
+            int64_t dv = (av * 775LL) / 1000000LL + const_decel_per_ms;
             int64_t next_vel = vel;
             if (next_vel > dv) {
                 next_vel -= dv;
