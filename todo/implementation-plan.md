@@ -46,7 +46,7 @@ Sections: 6 | Checklist items: 42
 | Status | Reference  | Deliverable                                   | Needs                         | Items |
 | ------ | ---------- | --------------------------------------------- | ----------------------------- | ----- |
 | [x]    | D07 T01 §1 | Several windows and pop-up windows            | windows-host, display-session | 8     |
-| [ ]    | D07 T01 §2 | Clipboard                                     | windows-host, display-session | 8     |
+| [x]    | D07 T01 §2 | Clipboard                                     | windows-host, display-session | 8     |
 | [ ]    | D01 T01 §7 | Button, toggle switch, text box and list view | windows-host, display-session | 8     |
 | [ ]    | D06 T01 §1 | A host's own engine                           | none                          | 4     |
 | [ ]    | D07 T01 §3 | System appearance and user settings           | windows-host, display-session | 6     |
@@ -304,14 +304,15 @@ Sections: 50 | Checklist items: 260
 
 ### Phase 99: Manual, operator only
 
-Sections: 3 | Checklist items: 8
+Sections: 4 | Checklist items: 12
 
 | Status | Reference   | Deliverable                       | Needs                                   | Items |
 | ------ | ----------- | --------------------------------- | --------------------------------------- | ----- |
 | [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
 | [ ]    | D01 T01 §21 | Transition and bench P3 polish    | none                                    | 2     |
+| [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                            | 4     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 60/250 verified sections, 36 ready to run now.
+Progress: 61/251 verified sections, 37 ready to run now.
 
-Checklist: 341/1873 items completed (includes Commit items).
+Checklist: 342/1877 items completed (includes Commit items).

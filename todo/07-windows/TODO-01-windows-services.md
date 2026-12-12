@@ -33,7 +33,7 @@ title: "TODO-01 -- Windows Services"
 | Order | Section | Deliverable | Depends On | Status |
 | ----- | ------- | ----------- | ---------- | ------ |
 | 1 | §1 | Several windows and pop-up windows | D01 T01 §6 | [x] |
-| 2 | §2 | Clipboard | D01 T01 §8 | [ ] |
+| 2 | §2 | Clipboard | D01 T01 §8 | [x] |
 | 3 | §3 | System appearance and user settings | D01 T01 §8, D01 T01 §14 | [ ] |
 | 4 | §4 | Touch, pen and touchpad | D01 T01 §6 | [ ] |
 | 5 | §5 | Input methods | D01 T01 §7 | [ ] |
@@ -52,6 +52,7 @@ title: "TODO-01 -- Windows Services"
 | 18 | §18 | Durable document saving | D06 T01 §3 | [ ] |
 | 19 | §19 | Services sample program | §18 | [ ] |
 | 20 | §20 | Streaming file reader with sharing-violation status | -- | [x] |
+| 21 | §21 | Clipboard fixture P3 polish | §2 | [ ] |
 
 ## 1. Several windows and pop-up windows
 
@@ -110,9 +111,12 @@ Text, file lists and private formats, safely. Pictures are §16.
 - [x] Add its functions to tier 2 in `abi/tiers.json` with what the OS must give. Done when: the import check passes and a lower tier is refused. Cheaper substitute: an unchecked call.
 - [x] Wait a bounded time for a busy clipboard in `src/clipboard.c`. Done when: a program holding it open gives a named error in under a second. Cheaper substitute: an endless loop.
 - [x] Refuse sizes and offsets that do not fit in `src/clipboard.c`. Done when: a table of 40 planted bad blocks is refused. Cheaper substitute: trusting the block.
-- [ ] Commit: `windows: clipboard`
+- [x] Commit: `windows: clipboard`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-12 | §2 | c0be7fef7b69b85c54ea7423e4850c5e28107481
+> **Review:** `docs/reviews/d07-t01-s2.json`
 
 ## 3. System appearance and user settings
 
@@ -555,6 +559,26 @@ Isotone's `isotone::core::count_log_records_at_or_above` needs to open and strea
 
 > **Verified:** 2026-12-07 | §20 | c60249eedf635f0fc544d5f5c5b9d130c656b4bd
 > **Review:** `docs/reviews/d07-t01-s20.json`
+
+## 21. Clipboard fixture P3 polish
+
+Filed from `D07 T01 §2` reconciliation (`docs/reviews/07-windows/D07-T01-s2.md`, `HIGHEST: P3`) to clean up two fixture error-handling edges and confirm the phase-run record note.
+
+**Phase:** 99
+**Needs:** windows-host
+**Surface:** no
+
+**Build order:**
+
+1. Check the readiness-file write return value and free the unpublished `HGLOBAL` if `GlobalLock` fails in `tests/fixtures/test_clipboard.c`. Done when: both error paths return failure cleanly with zero handle leak.
+2. Confirm `docs/phase-runs/2026-12-12-phase-2.md` attributes `D07 T01 §2`'s completion review to candidate `3d49cdc` (recorded in `4791214`). Done when: the run log matches `docs/reviews/07-windows/D07-T01-s2.md`.
+
+- [ ] Check the readiness-file write result at `tests/fixtures/test_clipboard.c` and return failure immediately if signal creation fails. Done when: a failed ready-file write exits non-zero instead of timing out the parent test. Cheaper substitute: ignoring the return value.
+- [ ] Free the `GlobalAlloc` handle when `GlobalLock` returns NULL in `tests/fixtures/test_clipboard.c`. Done when: `GlobalFree` runs on the lock-failure path before returning error. Cheaper substitute: freeing only inside the lock-success branch.
+- [ ] Confirm `docs/phase-runs/2026-12-12-phase-2.md` cites candidate `3d49cdc` (recorded in `4791214`) for `D07 T01 §2`'s completion review. Done when: the run log matches the findings file.
+- [ ] Commit: `tests: clipboard fixture P3 polish`
+
+**Test checkpoint:** `python3 -B -m unittest tests.test_ui.ClipboardTests` exits 0 and `python3 scripts/todo-graph.py validate` exits 0.
 
 ## Verification
 
