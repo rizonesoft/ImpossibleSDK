@@ -310,7 +310,7 @@ static int run_probe_gestures(void) {
     (void)im_gesture_tick(&g, 2900u, NULL);
     e.kind = IM_INPUT_POINTER_UP; e.timestamp_ms = 2950u;
     (void)im_gesture_process(&g, &e, IM_ONE, NULL);
-    int hold_ok = (has_dl && delay == 800u && gl.count == 2 &&
+    int hold_ok = (has_dl && delay == 500u && gl.count == 2 &&
                    gl.items[0].kind == IM_GESTURE_HOLD_START && gl.items[1].kind == IM_GESTURE_HOLD_END) ? 1 : 0;
     put_s("HOLD "); put_i64(hold_ok); put_s(" "); put_i64(delay); put_s("\n");
 
@@ -812,12 +812,12 @@ int im_main(void) {
     im_gesture_set_frame_requester(&gest, mock_req_frame, &sched);
     im_input_event hd = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 12u, .dev_x = 60 * IM_ONE, .dev_y = 60 * IM_ONE, .timestamp_ms = 3000u };
     (void)im_input_route(&router, &hd);
-    if (sched.count != 1 || sched.last_delay != 800u) return 55;
+    if (sched.count != 1 || sched.last_delay != 500u) return 55;
     uint32_t delay_ms = 0u;
-    if (!im_gesture_next_deadline_ms(&gest, 3000u, &delay_ms) || delay_ms != 800u) return 24;
-    if (im_gesture_on_frame(&gest, 3500u, NULL)) return 25; /* not yet 800 ms, reschedules 300 ms */
+    if (!im_gesture_next_deadline_ms(&gest, 3000u, &delay_ms) || delay_ms != 500u) return 24;
+    if (im_gesture_on_frame(&gest, 3200u, NULL)) return 25; /* not yet 500 ms, reschedules 300 ms */
     if (sched.last_delay != 300u) return 56;
-    if (!im_gesture_on_frame(&gest, 3800u, NULL)) return 26; /* fires IM_GESTURE_HOLD_START */
+    if (!im_gesture_on_frame(&gest, 3500u, NULL)) return 26; /* fires IM_GESTURE_HOLD_START */
     if (glog.items[glog.count - 1].kind != IM_GESTURE_HOLD_START) return 27;
     if (im_input_is_pressed_inside(&router, 12u)) return 45; /* hold immediately clears pressed state */
     /* Stationary move after hold does not spuriously request repaint. */

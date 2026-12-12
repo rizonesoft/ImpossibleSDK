@@ -107,7 +107,7 @@ typedef struct im_gesture_recognizer {
     /* Configurable WinUI thresholds. */
     im_fixed tap_max_distance; /* default 8 DIPs */
     im_fixed drag_threshold;   /* default 8 DIPs */
-    uint32_t hold_ms;          /* default 800 ms */
+    uint32_t hold_ms;          /* default 500 ms (matches WinUI 3 HoldingState.Started) */
     uint32_t double_tap_ms;    /* default 500 ms */
     /* Optional listener, frame requester, bound inertia, and attached router for hold/cancel arbitration. */
     im_gesture_fn callback;

@@ -116,7 +116,7 @@ void im_gesture_init(im_gesture_recognizer *rec, uint32_t double_tap_ms) {
     *rec = (im_gesture_recognizer){ 0 };
     rec->tap_max_distance = 8 * IM_ONE;
     rec->drag_threshold = 8 * IM_ONE;
-    rec->hold_ms = 800u;
+    rec->hold_ms = 500u;
     rec->double_tap_ms = (double_tap_ms > 0u) ? double_tap_ms : 500u;
     rec->pinch_scale = IM_ONE;
 }
