@@ -3863,7 +3863,18 @@ public partial class App : Application
         sv.UpdateLayout();
         await Task.Delay(80);
 
-        int[] sampleTargets = { 0, 50, 100, 150, 200, 300, 400, 500, 700, 900 };
+        var rawFree = new List<(double t, double y)>();
+        var rawBounce = new List<(double t, double y)>();
+        bool recFree = false;
+        bool recBounce = false;
+        var inertiaSw = new System.Diagnostics.Stopwatch();
+        var bounceSw = new System.Diagnostics.Stopwatch();
+        sv.ViewChanged += (s, e) =>
+        {
+            if (recFree) rawFree.Add((inertiaSw.Elapsed.TotalMilliseconds, sv.VerticalOffset));
+            if (recBounce) rawBounce.Add((bounceSw.Elapsed.TotalMilliseconds, sv.VerticalOffset));
+        };
+
         var freeTimes = new List<int>();
         var freeOffsets = new List<double>();
         var f0 = ToScreen(sv, 130, 175);
@@ -3877,14 +3888,46 @@ public partial class App : Application
         }
         var fEnd = ToScreen(sv, 130, 55);
         InjectTouchInput(1, new[] { MakeTouchContact(1, fEnd.X, fEnd.Y, PF_UP) });
-        double freeFlickVel = 120.0 / Math.Max(1.0, flickSw.ElapsedMilliseconds) * 1000.0;
-        var inertiaSw = System.Diagnostics.Stopwatch.StartNew();
-        for (int i = 0; i < sampleTargets.Length; i++)
+        double freeFlickVel = 120.0 / Math.Max(1.0, flickSw.Elapsed.TotalMilliseconds) * 1000.0;
+        inertiaSw.Restart();
+        recFree = true;
+        await Task.Delay(950);
+        recFree = false;
+
+        // Pick inertia start after the drag finishes flushing (~60 ms) and measure entering velocity
+        // from the preceding 3-frame window (disjoint from the 10 subsequent comparison instants).
+        int startIdx = 0;
+        for (int i = 3; i < rawFree.Count; i++)
         {
-            int wait = sampleTargets[i] - (int)inertiaSw.ElapsedMilliseconds;
-            if (wait > 0) await Task.Delay(wait);
-            freeTimes.Add((int)inertiaSw.ElapsedMilliseconds);
-            freeOffsets.Add(Math.Round(sv.VerticalOffset, 3));
+            if (rawFree[i].t >= 110.0) { startIdx = i; break; }
+        }
+        if (startIdx >= 3 && rawFree[startIdx].t - rawFree[startIdx - 3].t > 10.0)
+        {
+            double dtPrev = (rawFree[startIdx].t - rawFree[startIdx - 3].t) / 1000.0;
+            double vMid = (rawFree[startIdx].y - rawFree[startIdx - 3].y) / dtPrev;
+            freeFlickVel = Math.Max(0.0, vMid - 0.5 * 2000.0 * dtPrev);
+        }
+        var freePool = rawFree.Skip(startIdx).ToList();
+        if (freePool.Count == 0) freePool.Add((0.0, sv.VerticalOffset));
+        for (int i = 0; i < 10; i++)
+        {
+            if (freePool.Count >= 10)
+            {
+                int pick = (int)Math.Round(i * (freePool.Count - 1) / 9.0);
+                freeTimes.Add((int)Math.Round(freePool[pick].t));
+                freeOffsets.Add(Math.Round(freePool[pick].y, 3));
+            }
+            else if (i < freePool.Count)
+            {
+                freeTimes.Add((int)Math.Round(freePool[i].t));
+                freeOffsets.Add(Math.Round(freePool[i].y, 3));
+            }
+            else
+            {
+                int lastT = freeTimes[freeTimes.Count - 1];
+                freeTimes.Add(lastT + 50);
+                freeOffsets.Add(Math.Round(sv.VerticalOffset, 3));
+            }
         }
 
         // Over-scroll boundary flick near ScrollableHeight (2000)
@@ -3902,14 +3945,37 @@ public partial class App : Application
             InjectTouchInput(1, new[] { MakeTouchContact(1, fp.X, fp.Y, PF_UPDATE | PF_INRANGE | PF_INCONTACT) });
         }
         InjectTouchInput(1, new[] { MakeTouchContact(1, fEnd.X, fEnd.Y, PF_UP) });
-        double bounceFlickVel = 120.0 / Math.Max(1.0, bFlickSw.ElapsedMilliseconds) * 1000.0;
-        var bounceSw = System.Diagnostics.Stopwatch.StartNew();
-        for (int i = 0; i < sampleTargets.Length; i++)
+        double bounceFlickVel = 120.0 / Math.Max(1.0, bFlickSw.Elapsed.TotalMilliseconds) * 1000.0;
+        bounceSw.Restart();
+        recBounce = true;
+        await Task.Delay(600);
+        recBounce = false;
+        int bStart = 0;
+        for (int i = 0; i < rawBounce.Count; i++)
         {
-            int wait = sampleTargets[i] - (int)bounceSw.ElapsedMilliseconds;
-            if (wait > 0) await Task.Delay(wait);
-            bounceTimes.Add((int)bounceSw.ElapsedMilliseconds);
-            bounceOffsets.Add(Math.Round(sv.VerticalOffset, 3));
+            if (rawBounce[i].t >= 40.0) { bStart = i; break; }
+        }
+        var bouncePool = rawBounce.Skip(bStart).ToList();
+        if (bouncePool.Count == 0) bouncePool.Add((0.0, sv.VerticalOffset));
+        for (int i = 0; i < 10; i++)
+        {
+            if (bouncePool.Count >= 10)
+            {
+                int pick = (int)Math.Round(i * (bouncePool.Count - 1) / 9.0);
+                bounceTimes.Add((int)Math.Round(bouncePool[pick].t));
+                bounceOffsets.Add(Math.Round(bouncePool[pick].y, 3));
+            }
+            else if (i < bouncePool.Count)
+            {
+                bounceTimes.Add((int)Math.Round(bouncePool[i].t));
+                bounceOffsets.Add(Math.Round(bouncePool[i].y, 3));
+            }
+            else
+            {
+                int lastT = bounceTimes[bounceTimes.Count - 1];
+                bounceTimes.Add(lastT + 50);
+                bounceOffsets.Add(Math.Round(sv.VerticalOffset, 3));
+            }
         }
 
         innerFrame.Children.Clear();
