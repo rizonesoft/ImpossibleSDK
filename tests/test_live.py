@@ -3727,7 +3727,14 @@ class LiveReference(unittest.TestCase):
             self.assertEqual(sdk_tf["POPUP_SEQ"], win_pop_seq, f"popup two-finger mismatch sdk={sdk_tf['POPUP_SEQ']} win={win_pop_seq}\n{tf.stdout}")
             self.assertEqual(sdk_tf["WIN_SEQ"][:2], gb["win_two_finger_seq"][:2], f"window down order mismatch: {sdk_tf['WIN_SEQ']} vs {gb['win_two_finger_seq']}")
             self.assertEqual(sdk_tf["WIN_SEQ"][-2:], gb["win_two_finger_seq"][-2:], f"window up order mismatch: {sdk_tf['WIN_SEQ']} vs {gb['win_two_finger_seq']}")
-            self.assertEqual(sdk_tf["CANCEL_SEQ"], collapse_moves(gb["cancel_seq"]), f"cancel sequence mismatch sdk={sdk_tf['CANCEL_SEQ']} win={gb['cancel_seq']}")
+            # InjectTouchInput(PF_UP | PF_CANCELED) fires PointerCanceled then PointerReleased on the canceled contact in WinUI 3;
+            # collapse that immediate CANCEL:id -> UP:id pair while preserving exact order and surviving-contact continuity.
+            win_cancel_seq = []
+            for tok in collapse_moves(gb["cancel_seq"]):
+                if tok.startswith("UP:") and win_cancel_seq and win_cancel_seq[-1] == "CANCEL:" + tok[3:]:
+                    continue
+                win_cancel_seq.append(tok)
+            self.assertEqual(sdk_tf["CANCEL_SEQ"], win_cancel_seq, f"cancel sequence mismatch sdk={sdk_tf['CANCEL_SEQ']} win={gb['cancel_seq']}")
 
             # 3. Gesture identity and timing equivalence from IDENTICAL WinUI-recorded pointer scripts.
             recs = gb["recordings"]
