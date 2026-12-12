@@ -10,6 +10,7 @@
 #include "material.h"
 #include "resources.h"
 #include "states.h"
+#include "text.h"
 #include "tree.h"
 
 typedef struct state {

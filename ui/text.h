@@ -106,6 +106,9 @@ struct im_node;
    effective_font_size (set by im_resources_apply_text_scale / im_resources_apply_appearance). */
 im_text_style im_text_style_for_node(const im_text_style *base, const struct im_node *node);
 
+/* Assign borrowed UTF-8 text and font to an IM_ELEM_TEXT_BLOCK node, wiring automatic scaled measurement. */
+void im_node_set_text(struct im_node *node, const im_font *font, const char *utf8, size_t len);
+
 #ifdef __cplusplus
 }
 #endif

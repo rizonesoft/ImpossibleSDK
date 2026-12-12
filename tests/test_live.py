@@ -2767,21 +2767,21 @@ class LiveReference(unittest.TestCase):
         short_b = "World"
         winui_lines = []
         sdk_lines = []
-        # 1) Wrapped ALIGN cases at 100%..225%: SDK receives UNSCALED base_fx + pct via 'S <pct>' so production
+        # 1) Wrapped ALIGN cases at 100%..225%: SDK receives UNSCALED base_fx + pct via 'MS <pct>' so production
         #    im_paragraph_apply_text_scale computes the scaled font size in C.
         for pct in scales:
             scaled_f = base_px * pct / 100.0
             winui_lines.append(f"ALIGN 0 220 {scaled_f:.6f} {sample_hex}")
-            sdk_lines.append(f"S {pct} 0 1 0 {220 * 65536} 0 1 1 {base_fx} {sample_hex}")
+            sdk_lines.append(f"MS {pct} 0 1 0 {220 * 65536} 0 1 1 {base_fx} {sample_hex}")
         # 2) Unbounded single-line MIXED cases at 100%..225% to verify exact line box height and baseline parity.
         for pct in scales:
             scaled_f = base_px * pct / 100.0
             winui_lines.append(f"MIXED 0.0 1 {scaled_f:.6f} {short_a.encode().hex()} 1 {scaled_f:.6f} {short_b.encode().hex()}")
             sdk_lines.append(
-                f"S {pct} 0 0 0 0 0 2 1 {base_fx} {short_a.encode().hex()} 1 {base_fx} {short_b.encode().hex()}"
+                f"MS {pct} 0 0 0 0 0 2 1 {base_fx} {short_a.encode().hex()} 1 {base_fx} {short_b.encode().hex()}"
             )
         # 3) Planted wrong-scaling case: production C at 175% compared against WinUI 150% must diverge strictly.
-        sdk_lines.append(f"S 175 0 0 0 0 0 2 1 {base_fx} {short_a.encode().hex()} 1 {base_fx} {short_b.encode().hex()}")
+        sdk_lines.append(f"MS 175 0 0 0 0 0 2 1 {base_fx} {short_a.encode().hex()} 1 {base_fx} {short_b.encode().hex()}")
 
         build_tmp = Path(tempfile.mkdtemp(prefix="text-scale-live-", dir=ref_run.host_temp_root()))
         try:

@@ -1079,8 +1079,8 @@ static int run_probe(im_allocator alloc, const im_font *selawk, const im_font *c
                     im_paragraph_destroy(&para);
                 }
                 raw_free(txt);
-            } else if ((nt >= 8 && str_eq(toks[0], "M")) || (nt >= 9 && str_eq(toks[0], "S"))) {
-                bool is_scaled = str_eq(toks[0], "S");
+            } else if ((nt >= 8 && str_eq(toks[0], "M")) || (nt >= 9 && str_eq(toks[0], "MS"))) {
+                bool is_scaled = str_eq(toks[0], "MS");
                 int base_tok = is_scaled ? 2 : 1;
                 uint32_t scale_pct = is_scaled ? (uint32_t)parse_i64(toks[1]) : 100u;
                 im_para_style st = { 0 };
