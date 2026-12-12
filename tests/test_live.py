@@ -2850,17 +2850,33 @@ class LiveReference(unittest.TestCase):
                 win_base_off = float(win_align_row["baseline_offset"])
                 self.assertEqual(len(aparts) - 1, len(win_lines), f"scale {pct_val}% wrapped line boxes count mismatch")
                 for li, wbox in enumerate(win_lines):
-                    lf = aparts[1 + li].split()[0].split(",")
+                    l_seg = aparts[1 + li].split()
+                    lf = l_seg[0].split(",")
                     lx = int(lf[1]) / 65536.0
-                    ly = int(lf[2]) / 65536.0
+                    ly_raw = int(lf[2])
+                    ly = ly_raw / 65536.0
                     lw = int(lf[3]) / 65536.0
                     lh = int(lf[5]) / 65536.0
-                    lbase = int(lf[6]) / 65536.0
+                    lbase_raw = int(lf[6])
+                    lbase = lbase_raw / 65536.0
                     self.assertAlmostEqual(lx, float(wbox["x"]), delta=1.5, msg=f"scale {pct_val}% line[{li}].x")
                     self.assertAlmostEqual(ly, float(wbox["y"]), delta=2.5, msg=f"scale {pct_val}% line[{li}].y")
                     self.assertAlmostEqual(lw, float(wbox["w"]), delta=2.5, msg=f"scale {pct_val}% line[{li}].w")
                     self.assertAlmostEqual(lh, float(wbox["h"]), delta=2.5, msg=f"scale {pct_val}% line[{li}].h")
                     self.assertAlmostEqual(ly + lbase, float(wbox["y"]) + win_base_off, delta=2.5, msg=f"scale {pct_val}% line[{li}] baseline")
+                    w_lxs = wbox["char_xs"]
+                    sdk_lgs = [int(tok[1:].split(":")[1]) / 65536.0 for tok in l_seg[1:]]
+                    self.assertEqual(len(sdk_lgs), len(w_lxs), f"scale {pct_val}% line[{li}] char_xs count mismatch")
+                    for ci, gx in enumerate(sdk_lgs):
+                        self.assertAlmostEqual(
+                            gx,
+                            float(w_lxs[ci]),
+                            delta=2.0,
+                            msg=f"scale {pct_val}% line[{li}] char_xs[{ci}] mismatch: sdk={gx} winui={w_lxs[ci]}",
+                        )
+                    for gt in l_seg[1:]:
+                        _, _, gy_s, _, _ = gt[1:].split(":")
+                        self.assertEqual(int(gy_s), ly_raw + lbase_raw, f"scale {pct_val}% line[{li}] glyph baseline displaced")
 
                 # Check MIXED single-line box height and real WinUI BaselineOffset plus glyph baseline alignment.
                 m_parts = sdk_mixed_row.split(" | ")
@@ -2901,6 +2917,12 @@ class LiveReference(unittest.TestCase):
             bad_rect_align = dict(align_meta[2], lines=bad_lines)
             with self.assertRaises(AssertionError):
                 verify_scale_case(150, sdk_res[2], bad_rect_align, sdk_res[len(scales) + 2], mixed_meta[2])
+            # 4) Displaced non-first-line character X (+8 px on line[1].char_xs[0]) must be rejected by the same check.
+            bad_char_lines = [dict(b, char_xs=list(b["char_xs"])) for b in align_meta[2]["lines"]]
+            bad_char_lines[1]["char_xs"][0] = float(bad_char_lines[1]["char_xs"][0]) + 8.0
+            bad_char_align = dict(align_meta[2], lines=bad_char_lines)
+            with self.assertRaises(AssertionError):
+                verify_scale_case(150, sdk_res[2], bad_char_align, sdk_res[len(scales) + 2], mixed_meta[2])
         finally:
             shutil.rmtree(build_tmp, ignore_errors=True)
 

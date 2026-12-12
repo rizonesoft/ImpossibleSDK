@@ -2905,14 +2905,25 @@ public partial class App : Application
                         }
                     }
                     var lineBoxes = new List<Dictionary<string, object?>>();
+                    var runForLines = (tb.Inlines.Count == 1 && tb.Inlines[0] is Microsoft.UI.Xaml.Documents.Run rLines) ? rLines : null;
                     foreach (var l in lines)
                     {
+                        var lCharXs = new List<double>();
+                        if (runForLines != null)
+                        {
+                            for (int ci = l.Utf16Start; ci < l.Utf16End; ci++)
+                            {
+                                var cp = runForLines.ContentStart.GetPositionAtOffset(ci, Microsoft.UI.Xaml.Documents.LogicalDirection.Forward);
+                                if (cp != null) lCharXs.Add(cp.GetCharacterRect(Microsoft.UI.Xaml.Documents.LogicalDirection.Forward).Left);
+                            }
+                        }
                         lineBoxes.Add(new Dictionary<string, object?>
                         {
                             ["x"] = l.X,
                             ["y"] = l.Y,
                             ["w"] = l.Width,
                             ["h"] = l.Height,
+                            ["char_xs"] = lCharXs,
                         });
                     }
                     align.Add(new Dictionary<string, object?>
