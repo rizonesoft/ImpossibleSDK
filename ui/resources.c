@@ -581,39 +581,34 @@ static uint32_t clamp_text_scale(uint32_t pct) {
 }
 
 im_fixed im_resources_scale_text_size(im_fixed base_size, uint32_t text_scale_percent) {
-    if (base_size <= 0) return 0;
-    uint32_t pct = clamp_text_scale(text_scale_percent);
-    if (pct == 100u) return base_size;
-    int64_t scaled = ((int64_t)base_size * (int64_t)pct + 50) / 100;
-    if (scaled > INT32_MAX) return INT32_MAX;
-    if (scaled < 1) return 1;
-    return (im_fixed)scaled;
+    return im_scale_text_size(base_size, text_scale_percent);
 }
 
 im_type_ramp_style im_resources_type_ramp_scaled(enum im_type_ramp_id id, uint32_t text_scale_percent) {
     im_type_ramp_style st = *im_type_ramp(id);
-    st.font_size = im_resources_scale_text_size(st.font_size, text_scale_percent);
-    st.line_height = im_resources_scale_text_size(st.line_height, text_scale_percent);
+    st.font_size = im_scale_text_size(st.font_size, text_scale_percent);
+    st.line_height = im_scale_text_size(st.line_height, text_scale_percent);
     return st;
+}
+
+static bool apply_text_scale_node(im_node *node, uint32_t pct, bool disabled) {
+    if (!node || node->font_size <= 0 || node->path_icon_id != IM_ICON_NONE) return false;
+    im_fixed want = disabled ? node->font_size : im_scale_text_size(node->font_size, pct);
+    im_fixed prev = (node->effective_font_size > 0) ? node->effective_font_size : node->font_size;
+    node->effective_font_size = want;
+    if (want != prev) {
+        im_tree_invalidate_measure(node);
+        im_tree_invalidate_paint(node);
+        return true;
+    }
+    return false;
 }
 
 static uint32_t apply_text_scale_recursive(im_tree *tree, im_node *node, uint32_t pct, bool inherited_disabled) {
     if (!node) return 0u;
     uint32_t changed = 0u;
     bool disabled = inherited_disabled || node->text_scale_disabled;
-    /* Icons (FontIcon/SymbolIcon/PathIcon with path_icon_id > IM_ICON_NONE) keep unscaled geometry. */
-    if (node->font_size > 0 && node->path_icon_id == IM_ICON_NONE) {
-        im_fixed want = disabled ? node->font_size : im_resources_scale_text_size(node->font_size, pct);
-        im_fixed prev = (node->effective_font_size > 0) ? node->effective_font_size : node->font_size;
-        if (want != prev || node->effective_font_size != want) {
-            node->effective_font_size = want;
-            if (want != prev) {
-                im_tree_invalidate_measure(node);
-                im_tree_invalidate_paint(node);
-                changed++;
-            }
-        }
-    }
+    if (apply_text_scale_node(node, pct, disabled)) changed++;
     for (uint32_t i = 0; i < node->child_count; i++) {
         changed += apply_text_scale_recursive(tree, node->children[i], pct, disabled);
     }
@@ -625,20 +620,52 @@ uint32_t im_resources_apply_text_scale(im_tree *tree, im_node *root, uint32_t te
     return apply_text_scale_recursive(tree, root, clamp_text_scale(text_scale_percent), false);
 }
 
-static void apply_reduced_motion_recursive(im_node *node, bool reduced_animation, uint32_t now_ms) {
-    if (!node) return;
+static bool restyle_single_node(im_tree *tree, im_node *node, const im_palette *window_palette, uint32_t now_ms) {
+    /* Reuses restyle_recursive's per-node logic on a single node without recursing into children. */
+    uint32_t saved_children = node->child_count;
+    node->child_count = 0u;
+    uint32_t n = restyle_recursive(tree, node, window_palette, now_ms);
+    node->child_count = saved_children;
+    return n > 0u;
+}
+
+static uint32_t apply_appearance_recursive(im_tree *tree, im_node *node, const im_appearance *app,
+                                           uint32_t pct, bool inherited_disabled, uint32_t now_ms) {
+    if (!node) return 0u;
+    bool node_changed = false;
     if (node->bound_sm) {
-        im_states_set_reduced_motion(node->bound_sm, reduced_animation, now_ms);
+        bool prev_rm = node->bound_sm->reduced_motion;
+        im_states_set_reduced_motion(node->bound_sm, app->reduced_animation, now_ms);
+        if (prev_rm != node->bound_sm->reduced_motion) {
+            im_tree_invalidate_paint(node);
+            node_changed = true;
+        }
     }
+    if (restyle_single_node(tree, node, &app->palette, now_ms)) {
+        node_changed = true;
+    }
+    bool disabled = inherited_disabled || node->text_scale_disabled;
+    if (apply_text_scale_node(node, pct, disabled)) {
+        node_changed = true;
+    }
+    uint32_t updated = node_changed ? 1u : 0u;
     for (uint32_t i = 0; i < node->child_count; i++) {
-        apply_reduced_motion_recursive(node->children[i], reduced_animation, now_ms);
+        updated += apply_appearance_recursive(tree, node->children[i], app, pct, disabled, now_ms);
     }
+    return updated;
+}
+
+uint32_t im_resources_apply_appearance_ex(im_tree *tree, im_node *root, const im_appearance *app,
+                                          im_transition_controller *trans_ctrl, im_dirty_list *dirty,
+                                          uint32_t now_ms) {
+    if (!app) return 0u;
+    if (trans_ctrl) {
+        im_transition_controller_set_reduced_motion(trans_ctrl, app->reduced_animation, dirty, now_ms);
+    }
+    if (!root) return 0u;
+    return apply_appearance_recursive(tree, root, app, clamp_text_scale(app->text_scale_percent), false, now_ms);
 }
 
 uint32_t im_resources_apply_appearance(im_tree *tree, im_node *root, const im_appearance *app, uint32_t now_ms) {
-    if (!root || !app) return 0u;
-    apply_reduced_motion_recursive(root, app->reduced_animation, now_ms);
-    uint32_t updated = im_resources_restyle_tree(tree, root, &app->palette, now_ms);
-    updated += im_resources_apply_text_scale(tree, root, app->text_scale_percent);
-    return updated;
+    return im_resources_apply_appearance_ex(tree, root, app, NULL, NULL, now_ms);
 }

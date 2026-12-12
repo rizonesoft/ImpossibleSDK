@@ -71,6 +71,10 @@ void im_appearance_defaults(im_appearance *out);
 /* Return true when a and b have identical palette and user-setting fields. */
 bool im_appearance_equal(const im_appearance *a, const im_appearance *b);
 
+/* Scale a 16.16 fixed-point text size by text_scale_percent (clamped to [100, 225]).
+   Returns 0 when base_size <= 0. Single canonical integer round-to-nearest implementation. */
+im_fixed im_scale_text_size(im_fixed base_size, uint32_t text_scale_percent);
+
 /* One WinUI Fluent type ramp style: size and line height in 16.16 DIPs, weight 100..900. */
 typedef struct im_type_ramp_style {
     const char *name;

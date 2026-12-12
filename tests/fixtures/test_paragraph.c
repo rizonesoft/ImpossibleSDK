@@ -1079,15 +1079,19 @@ static int run_probe(im_allocator alloc, const im_font *selawk, const im_font *c
                     im_paragraph_destroy(&para);
                 }
                 raw_free(txt);
-            } else if (nt >= 8 && str_eq(toks[0], "M")) {
+            } else if ((nt >= 8 && str_eq(toks[0], "M")) || (nt >= 9 && str_eq(toks[0], "S"))) {
+                bool is_scaled = str_eq(toks[0], "S");
+                int base_tok = is_scaled ? 2 : 1;
+                uint32_t scale_pct = is_scaled ? (uint32_t)parse_i64(toks[1]) : 100u;
                 im_para_style st = { 0 };
-                st.align = (im_para_align)parse_i64(toks[1]);
-                st.wrap = (im_para_wrap)parse_i64(toks[2]);
-                st.trim = (im_para_trim)parse_i64(toks[3]);
-                st.max_width = (im_fixed)parse_i64(toks[4]);
-                st.max_lines = (uint32_t)parse_i64(toks[5]);
-                int64_t rc64 = parse_i64(toks[6]);
-                if (rc64 <= 0 || rc64 > 16 || nt < 7 + (int)rc64 * 3) {
+                st.align = (im_para_align)parse_i64(toks[base_tok + 0]);
+                st.wrap = (im_para_wrap)parse_i64(toks[base_tok + 1]);
+                st.trim = (im_para_trim)parse_i64(toks[base_tok + 2]);
+                st.max_width = (im_fixed)parse_i64(toks[base_tok + 3]);
+                st.max_lines = (uint32_t)parse_i64(toks[base_tok + 4]);
+                int64_t rc64 = parse_i64(toks[base_tok + 5]);
+                int run_tok = base_tok + 6;
+                if (rc64 <= 0 || rc64 > 16 || nt < run_tok + (int)rc64 * 3) {
                     put_s("ERR\n");
                     raw_free(line);
                     pos = nl;
@@ -1098,7 +1102,7 @@ static int run_probe(im_allocator alloc, const im_font *selawk, const im_font *c
                 im_para_run runs[16];
                 size_t total_t = 0;
                 for (uint32_t i = 0; i < rc; ++i) {
-                    const char *hex = toks[7 + i * 3 + 2];
+                    const char *hex = toks[run_tok + i * 3 + 2];
                     if (!str_eq(hex, "-")) total_t += str_len(hex) / 2u;
                 }
                 char *txt = (char *)raw_alloc(total_t ? total_t : 1u);
@@ -1111,9 +1115,9 @@ static int run_probe(im_allocator alloc, const im_font *selawk, const im_font *c
                 }
                 uint32_t off = 0;
                 for (uint32_t i = 0; i < rc && i < 16; ++i) {
-                    int fidx = (int)parse_i64(toks[7 + i * 3]);
-                    im_fixed fsz = (im_fixed)parse_i64(toks[7 + i * 3 + 1]);
-                    const char *hex = toks[7 + i * 3 + 2];
+                    int fidx = (int)parse_i64(toks[run_tok + i * 3]);
+                    im_fixed fsz = (im_fixed)parse_i64(toks[run_tok + i * 3 + 1]);
+                    const char *hex = toks[run_tok + i * 3 + 2];
                     size_t rl = str_eq(hex, "-") ? 0 : (str_len(hex) / 2u);
                     runs[i].byte_start = off;
                     for (size_t k = 0; k < rl; ++k) {
@@ -1126,6 +1130,13 @@ static int run_probe(im_allocator alloc, const im_font *selawk, const im_font *c
                     runs[i].highlight_color = 0;
                     runs[i].decorations = 0;
                     runs[i].kerning = true;
+                }
+                if (is_scaled) {
+                    im_para_run scaled_runs[16];
+                    im_para_style scaled_st = st;
+                    im_paragraph_apply_text_scale(runs, scaled_runs, rc, &st, &scaled_st, scale_pct);
+                    for (uint32_t i = 0; i < rc; ++i) runs[i] = scaled_runs[i];
+                    st = scaled_st;
                 }
                 im_paragraph para;
                 if (!im_paragraph_build(&para, alloc, txt, total_t, runs, rc, &st)) {

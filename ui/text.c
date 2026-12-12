@@ -1,6 +1,8 @@
 /* Impossible UI: single-style fixed-point UTF-8 text layout wrapper over ui/paragraph.c. Portable. */
 #include "text.h"
 #include "paragraph.h"
+#include "theme.h"
+#include "tree.h"
 
 static void zero_bytes(void *p, size_t n) {
     uint8_t *b = (uint8_t *)p;
@@ -225,24 +227,31 @@ bool im_text_layout_draw(im_surface *surface, im_allocator alloc,
     return true;
 }
 
-static im_fixed text_scale_fx(im_fixed base, uint32_t pct) {
-    if (base <= 0) return base;
-    if (pct < 100u) pct = 100u;
-    if (pct > 225u) pct = 225u;
-    if (pct == 100u) return base;
-    int64_t scaled = ((int64_t)base * (int64_t)pct + 50) / 100;
-    if (scaled > INT32_MAX) return INT32_MAX;
-    if (scaled < 1) return 1;
-    return (im_fixed)scaled;
-}
-
 im_text_style im_text_style_scaled(const im_text_style *base, uint32_t text_scale_percent) {
     im_text_style out = {0};
     if (!base) return out;
     out = *base;
-    out.font_size = text_scale_fx(base->font_size, text_scale_percent);
+    out.font_size = im_scale_text_size(base->font_size, text_scale_percent);
     if (base->line_height > 0) {
-        out.line_height = text_scale_fx(base->line_height, text_scale_percent);
+        out.line_height = im_scale_text_size(base->line_height, text_scale_percent);
+    }
+    return out;
+}
+
+im_text_style im_text_style_for_node(const im_text_style *base, const struct im_node *node) {
+    im_text_style out = {0};
+    if (!base) return out;
+    out = *base;
+    if (!node) return out;
+    im_fixed eff = im_node_effective_font_size(node);
+    if (eff > 0) {
+        if (base->line_height > 0 && node->font_size > 0 && eff != node->font_size) {
+            int64_t lh = ((int64_t)base->line_height * (int64_t)eff + (int64_t)node->font_size / 2) / (int64_t)node->font_size;
+            if (lh > INT32_MAX) lh = INT32_MAX;
+            if (lh < 1) lh = 1;
+            out.line_height = (im_fixed)lh;
+        }
+        out.font_size = eff;
     }
     return out;
 }

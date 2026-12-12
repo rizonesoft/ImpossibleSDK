@@ -329,6 +329,7 @@ bool im_input_router_init(im_input_router *router, im_tree *tree, im_focus_manag
     router->last_clicked = NULL;
     router->double_click_ms = IM_APPEARANCE_DEFAULT_DOUBLE_CLICK_MS;
     router->scroll_lines = IM_APPEARANCE_DEFAULT_SCROLL_LINES;
+    router->wheel_accum_y = 0;
     router->last_click_ms = 0u;
     router->multi_click_streak = 0u;
     router->alt_chord_consumed = false;
@@ -374,20 +375,33 @@ void im_input_router_set_handler(im_input_router *router, im_input_handler_fn fn
 void im_input_router_apply_appearance(im_input_router *router, const im_appearance *app) {
     if (!router || !app) return;
     router->double_click_ms = app->double_click_ms;
-    router->scroll_lines = app->scroll_lines;
+    if (router->scroll_lines != app->scroll_lines) {
+        router->scroll_lines = app->scroll_lines;
+        router->wheel_accum_y = 0;
+    }
 }
 
-int32_t im_input_wheel_lines(const im_input_router *router, int32_t wheel_delta, bool *out_page_scroll) {
+int32_t im_input_wheel_lines(im_input_router *router, int32_t wheel_delta, bool *out_page_scroll) {
     if (out_page_scroll) *out_page_scroll = false;
     if (!router || wheel_delta == 0) return 0;
-    int32_t detents = wheel_delta / 120;
-    if (detents == 0) detents = (wheel_delta > 0) ? 1 : -1;
-    if (router->scroll_lines == 0u) return 0;
+    if (router->scroll_lines == 0u) {
+        router->wheel_accum_y = 0;
+        return 0;
+    }
+    if ((router->wheel_accum_y > 0 && wheel_delta < 0) || (router->wheel_accum_y < 0 && wheel_delta > 0)) {
+        router->wheel_accum_y = 0;
+    }
+    int64_t total = (int64_t)router->wheel_accum_y + (int64_t)wheel_delta;
+    int64_t detents = total / 120;
+    router->wheel_accum_y = (int32_t)(total % 120);
+    if (detents == 0) return 0;
     if (router->scroll_lines == IM_APPEARANCE_SCROLL_PAGE) {
         if (out_page_scroll) *out_page_scroll = true;
-        return detents;
+        if (detents > INT32_MAX) return INT32_MAX;
+        if (detents < INT32_MIN) return INT32_MIN;
+        return (int32_t)detents;
     }
-    int64_t lines = (int64_t)detents * (int64_t)router->scroll_lines;
+    int64_t lines = detents * (int64_t)router->scroll_lines;
     if (lines > INT32_MAX) return INT32_MAX;
     if (lines < INT32_MIN) return INT32_MIN;
     return (int32_t)lines;

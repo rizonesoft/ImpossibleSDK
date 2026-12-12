@@ -1,15 +1,22 @@
-/* A gradient with a spot of light under the pointer. --one-frame draws once and
-   leaves. */
+/* A gradient with a spot of light under the pointer, plus live appearance-driven accent, contrast panel, and text.
+   --one-frame draws once and leaves. */
+#include <impossible/fonts.h>
 #include <impossible/win_host.h>
 #include <impossible/window.h>
+#include "draw.h"
+#include "font.h"
 #include "host.h"
 #include "material.h"
 #include "resources.h"
+#include "text.h"
 
 typedef struct state {
     int x, y;
     uint32_t last_ms;
     im_host host;
+    im_win_font_buffer font_buf;
+    im_font font;
+    bool has_font;
 } state;
 
 static uint32_t lift(int base, int light) {
@@ -30,9 +37,22 @@ static void fill_bar(im_canvas *canvas, int x0, int y0, int x1, int y1, uint32_t
     }
 }
 
+static void ensure_sample_font(state *at) {
+    if (at->has_font) return;
+    if (im_win_fonts_find_family("Segoe UI", &at->font_buf) ||
+        im_win_fonts_find_family("Consolas", &at->font_buf)) {
+        if (im_font_init_face(&at->font, at->font_buf.data, at->font_buf.size, at->font_buf.face_index)) {
+            at->has_font = true;
+            return;
+        }
+        im_win_font_buffer_free(&at->font_buf);
+    }
+}
+
 static void paint(im_window *window, im_canvas *canvas) {
     state *at = window->user;
     at->last_ms = im_host_now_ms(&at->host);
+    ensure_sample_font(at);
     im_appearance app;
     (void)im_host_appearance(&at->host, &app);
     bool transparency = app.transparency_enabled;
@@ -68,17 +88,62 @@ static void paint(im_window *window, im_canvas *canvas) {
             }
         }
     }
-    /* Accent header bar + contrast-aware panel + text-scaled band driven by im_host_appearance. */
+    /* Accent header bar, contrast-aware panel with border, and scalable text driven by im_host_appearance. */
     uint32_t accent = (pal.theme == IM_CONTRAST) ? pal.slot[IM_SLOT_COLOR_HIGHLIGHT] : pal.slot[IM_SLOT_ACCENT];
+    uint32_t panel_bg = (pal.theme == IM_CONTRAST) ? pal.slot[IM_SLOT_COLOR_WINDOW]
+                        : (pal.theme == IM_LIGHT ? 0xFFF9F9F9u : 0xFF2B2B2Bu);
+    uint32_t panel_border = (pal.theme == IM_CONTRAST) ? pal.slot[IM_SLOT_COLOR_WINDOW_TEXT]
+                            : (pal.theme == IM_LIGHT ? 0xFFE5E5E5u : 0xFF3F3F3Fu);
     uint32_t fg = (pal.theme == IM_CONTRAST) ? pal.slot[IM_SLOT_COLOR_WINDOW_TEXT]
                   : (pal.theme == IM_LIGHT ? 0xFF1A1A1Au : 0xFFFFFFFFu);
-    int dpi_px_14 = (int)((int64_t)im_resources_scale_text_size(14 * IM_ONE, app.text_scale_percent) *
-                          (int64_t)(canvas->scale * 65536.0f + 0.5f) >> 32);
-    if (dpi_px_14 < 4) dpi_px_14 = 4;
     int bar_h = (int)(8.0f * canvas->scale + 0.5f);
     if (bar_h < 2) bar_h = 2;
     fill_bar(canvas, 0, 0, canvas->width, bar_h, 0xFF000000u | (accent & 0x00FFFFFFu));
-    fill_bar(canvas, 16, bar_h + 12, 16 + dpi_px_14 * 6, bar_h + 12 + dpi_px_14, 0xFF000000u | (fg & 0x00FFFFFFu));
+
+    im_fixed dpi_scale = (im_fixed)(canvas->scale * (float)IM_ONE + 0.5f);
+    if (dpi_scale <= 0) dpi_scale = IM_ONE;
+    im_surface surf = {
+        .pixels = canvas->pixels,
+        .width = canvas->width,
+        .height = canvas->height,
+        .stride = canvas->width,
+        .scale = dpi_scale,
+    };
+    im_text_style base_ts = {
+        .font = &at->font,
+        .font_size = 14 * IM_ONE,
+        .line_height = 0,
+        .max_width = (canvas->width > 48) ? (im_fixed)((canvas->width - 48) * IM_ONE) : 0,
+        .align = IM_TEXT_ALIGN_LEFT,
+        .wrap = IM_TEXT_WRAP,
+        .color = 0xFF000000u | (fg & 0x00FFFFFFu),
+        .kerning = true,
+    };
+    im_text_style scaled_ts = im_text_style_scaled(&base_ts, app.text_scale_percent);
+    int pad = (int)(10.0f * canvas->scale + 0.5f);
+    int bdr = (int)(1.0f * canvas->scale + 0.5f);
+    if (bdr < 1) bdr = 1;
+    int px0 = (int)(16.0f * canvas->scale + 0.5f);
+    int py0 = bar_h + (int)(12.0f * canvas->scale + 0.5f);
+    int pw = (canvas->width > px0 * 2) ? (canvas->width - px0 * 2) : 64;
+    im_text_layout layout = {0};
+    bool laid_out = false;
+    const char *label = "Impossible SDK";
+    im_allocator alloc = im_host_allocator(&at->host);
+    if (at->has_font && im_text_layout_build(&layout, alloc, label, 14u, &scaled_ts)) {
+        laid_out = true;
+    }
+    int text_h_px = laid_out ? (int)((layout.height + IM_ONE - 1) >> 16)
+                             : (int)((scaled_ts.font_size + IM_ONE - 1) >> 16);
+    if (text_h_px < 8) text_h_px = 8;
+    int ph = text_h_px + pad * 2;
+    fill_bar(canvas, px0, py0, px0 + pw, py0 + ph, 0xFF000000u | (panel_border & 0x00FFFFFFu));
+    fill_bar(canvas, px0 + bdr, py0 + bdr, px0 + pw - bdr, py0 + ph - bdr, 0xFF000000u | (panel_bg & 0x00FFFFFFu));
+    if (laid_out) {
+        (void)im_text_layout_draw(&surf, alloc, &layout, &scaled_ts,
+                                  (im_fixed)((px0 + pad) * IM_ONE), (im_fixed)((py0 + pad) * IM_ONE));
+        im_text_layout_destroy(&layout);
+    }
 }
 
 static bool event(im_window *window, const im_event *event) {
@@ -100,5 +165,7 @@ int im_main(void) {
     im_win_host_init(&at.host, &window);
     if (im_host_set_cursor(&at.host, IM_CURSOR_ARROW) != IM_HOST_OK ||
         im_host_require(&at.host, "now_ms", NULL) != IM_HOST_OK) return 1;
-    return im_window_run(&window, im_has_argument(L"--one-frame")) ? 0 : 1;
+    bool ok = im_window_run(&window, im_has_argument(L"--one-frame"));
+    if (at.has_font) im_win_font_buffer_free(&at.font_buf);
+    return ok ? 0 : 1;
 }

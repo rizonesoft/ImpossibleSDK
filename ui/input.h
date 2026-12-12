@@ -132,6 +132,7 @@ typedef struct im_input_router {
     im_node *last_clicked;
     uint32_t double_click_ms;
     uint32_t scroll_lines;
+    int32_t wheel_accum_y;
     uint32_t last_click_ms;
     uint32_t multi_click_streak;
     bool alt_chord_consumed;
@@ -182,10 +183,11 @@ void im_input_router_set_handler(im_input_router *router, im_input_handler_fn fn
 /* Update router's double-click threshold and wheel scroll-lines preference from an im_appearance snapshot. */
 void im_input_router_apply_appearance(im_input_router *router, const im_appearance *app);
 
-/* Convert a raw wheel delta (120 per detent) into signed scroll lines using router->scroll_lines.
+/* Accumulate a raw wheel delta (120 per detent) on router and convert whole detents into signed scroll lines
+   using router->scroll_lines (preserving fractional remainders across high-resolution wheel messages).
    Sets *out_page_scroll=true and returns signed detents when scroll_lines == IM_APPEARANCE_SCROLL_PAGE;
-   returns 0 when scroll_lines == 0. */
-int32_t im_input_wheel_lines(const im_input_router *router, int32_t wheel_delta, bool *out_page_scroll);
+   returns 0 when scroll_lines == 0 or accumulated delta is under one detent. */
+int32_t im_input_wheel_lines(im_input_router *router, int32_t wheel_delta, bool *out_page_scroll);
 
 /* Route one portable input event through hit-testing, capture, bubbling, and focus rules. */
 im_input_result im_input_route(im_input_router *router, const im_input_event *ev);

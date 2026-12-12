@@ -79,3 +79,15 @@ bool im_appearance_equal(const im_appearance *a, const im_appearance *b) {
            a->double_click_ms == b->double_click_ms &&
            a->scroll_lines == b->scroll_lines;
 }
+
+im_fixed im_scale_text_size(im_fixed base_size, uint32_t text_scale_percent) {
+    if (base_size <= 0) return 0;
+    uint32_t pct = text_scale_percent;
+    if (pct < IM_APPEARANCE_TEXT_SCALE_MIN) pct = IM_APPEARANCE_TEXT_SCALE_MIN;
+    if (pct > IM_APPEARANCE_TEXT_SCALE_MAX) pct = IM_APPEARANCE_TEXT_SCALE_MAX;
+    if (pct == 100u) return base_size;
+    int64_t scaled = ((int64_t)base_size * (int64_t)pct + 50) / 100;
+    if (scaled > INT32_MAX) return INT32_MAX;
+    if (scaled < 1) return 1;
+    return (im_fixed)scaled;
+}

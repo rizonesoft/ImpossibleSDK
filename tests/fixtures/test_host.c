@@ -403,6 +403,7 @@ typedef struct mock_win_settings {
     DWORD apps_light;
     bool use_dwm_fallback;
     bool fail_accent;
+    bool fail_sys_color;
     uint8_t accent_bytes[28];
     DWORD dwm_abgr;
 } mock_win_settings;
@@ -444,6 +445,7 @@ static LONG mock_reg_get(void *u, HKEY key, LPCWSTR subkey, LPCWSTR val, DWORD f
         return 0;
     }
     if (mock_w_eq(subkey, L"Control Panel\\Colors")) {
+        if (m->fail_sys_color && mock_w_eq(val, L"WindowText")) return ERROR_ACCESS_DENIED;
         const wchar_t *s = mock_w_eq(val, L"Window") ? L"32 32 32" :
                            mock_w_eq(val, L"Hilight") ? L"142 227 240" : L"255 255 255";
         mock_w_copy(data, pcb, s);
@@ -1045,6 +1047,15 @@ int im_main(void) {
         ms.fail_scroll = true;
         if (im_win_read_appearance_with_ops(&ops, &snap, &accent_fb)) return 154;
         ms.fail_scroll = false;
+        /* Round 1 #1: failed system-colour read in Dark mode must fail instead of publishing zeroed slot. */
+        ms.hc_on = false;
+        ms.fail_sys_color = true;
+        if (im_win_read_appearance_with_ops(&ops, &snap, &accent_fb)) return 192;
+        ms.fail_sys_color = false;
+        /* Round 1 #2: open window with !has_palette must not fall through to independent uncached live reads. */
+        im_window_state unpub_st = {0};
+        im_window unpub_win = { .state = &unpub_st };
+        if (im_appearance_read_window(&unpub_win, &snap)) return 193;
 
         /* 6c. Live WM_SETTINGCHANGE / WM_SYSCOLORCHANGE / WM_DWMCOLORIZATIONCOLORCHANGED across two open windows. */
         ms.apps_light = 0u;
@@ -1206,13 +1217,31 @@ int im_main(void) {
         im_input_route(&router, &dn3); im_input_route(&router, &up3);
         if (router.multi_click_streak != 1u) return 177;
         bool is_page = false;
+        /* Round 1 #7: four +30 high-res wheel messages accumulate to one physical detent (3 lines or 1 page). */
+        iapp.scroll_lines = 3u;
+        im_input_router_apply_appearance(&router, &iapp);
+        if (im_input_wheel_lines(&router, 30, &is_page) != 0 ||
+            im_input_wheel_lines(&router, 30, &is_page) != 0 ||
+            im_input_wheel_lines(&router, 30, &is_page) != 0 ||
+            im_input_wheel_lines(&router, 30, &is_page) != 3 || is_page) return 194;
+        /* Direction reversal clears remainder. */
+        if (im_input_wheel_lines(&router, 60, &is_page) != 0 ||
+            im_input_wheel_lines(&router, -60, &is_page) != 0 ||
+            im_input_wheel_lines(&router, -60, &is_page) != -3) return 195;
+        iapp.scroll_lines = 5u;
+        im_input_router_apply_appearance(&router, &iapp);
         if (im_input_wheel_lines(&router, 120, &is_page) != 5 || is_page) return 178;
         iapp.scroll_lines = 0u;
         im_input_router_apply_appearance(&router, &iapp);
         if (im_input_wheel_lines(&router, 120, &is_page) != 0 || is_page) return 179;
         iapp.scroll_lines = IM_APPEARANCE_SCROLL_PAGE;
         im_input_router_apply_appearance(&router, &iapp);
-        if (im_input_wheel_lines(&router, -120, &is_page) != -1 || !is_page) return 180;
+        if (im_input_wheel_lines(&router, -30, &is_page) != 0 ||
+            im_input_wheel_lines(&router, -90, &is_page) != -1 || !is_page) return 180;
+        /* Round 1 #4: Windows pointer events translated via im_win_event_to_input preserve timestamp_ms. */
+        im_event wev1 = { .kind = IM_POINTER_UP, .x = 10, .y = 10, .timestamp_ms = 2000u };
+        im_input_event iev1 = {0};
+        if (!im_win_event_to_input(&wev1, &iev1) || iev1.timestamp_ms != 2000u) return 196;
         im_input_router_destroy(&router);
 
         /* 6e. Text scaling 100%..225% scales text only, honours opt-out, leaves padding/margins/icons untouched. */
@@ -1243,10 +1272,39 @@ int im_main(void) {
         im_text_style ts = { .font_size = 14 * IM_ONE, .line_height = 20 * IM_ONE };
         im_text_style ts225 = im_text_style_scaled(&ts, 225u);
         if (ts225.font_size != (31 * IM_ONE + IM_ONE / 2) || ts225.line_height != 45 * IM_ONE) return 190;
-        im_para_run pr = { .font_size = 14 * IM_ONE };
-        im_para_style ps = { .line_height = 20 * IM_ONE };
-        im_paragraph_apply_text_scale(&pr, 1u, &ps, 150u);
-        if (pr.font_size != 21 * IM_ONE || ps.line_height != 30 * IM_ONE) return 191;
+        /* Round 1 #3: im_text_style_for_node consumes node->effective_font_size. */
+        im_resources_apply_text_scale(&itree, iroot, 150u);
+        im_text_style ts_node = im_text_style_for_node(&ts, tn);
+        if (ts_node.font_size != 21 * IM_ONE || ts_node.line_height != 30 * IM_ONE) return 197;
+        /* Round 1 #6: non-compounding im_paragraph_apply_text_scale (150% -> 225% -> 100% yields 21, 31.5, 14). */
+        im_para_run base_pr = { .font_size = 14 * IM_ONE };
+        im_para_style base_ps = { .line_height = 20 * IM_ONE };
+        im_para_run out_pr = {0};
+        im_para_style out_ps = {0};
+        im_paragraph_apply_text_scale(&base_pr, &out_pr, 1u, &base_ps, &out_ps, 150u);
+        if (out_pr.font_size != 21 * IM_ONE || out_ps.line_height != 30 * IM_ONE) return 191;
+        im_paragraph_apply_text_scale(&base_pr, &out_pr, 1u, &base_ps, &out_ps, 225u);
+        if (out_pr.font_size != (31 * IM_ONE + IM_ONE / 2) || out_ps.line_height != 45 * IM_ONE) return 198;
+        im_paragraph_apply_text_scale(&base_pr, &out_pr, 1u, &base_ps, &out_ps, 100u);
+        if (out_pr.font_size != 14 * IM_ONE || out_ps.line_height != 20 * IM_ONE) return 199;
+        /* Round 1 #5 & #9: im_resources_apply_appearance_ex snaps controller transitions and counts each node once. */
+        im_transition_controller tctrl = {0};
+        if (!im_transition_controller_init(&tctrl, &itree, NULL, im_host_allocator(&wh_alloc))) return 200;
+        im_transition_decl tdecl = {
+            .kind = IM_ELEM_ENTRANCE_THEME_TRANSITION,
+            .from_h = 20 * IM_ONE,
+            .has_from_h = true,
+            .scope = IM_TRANS_SCOPE_SELF,
+        };
+        if (!im_node_add_transition_decl(tn, &tdecl)) return 201;
+        if (!im_transition_controller_enter_node(&tctrl, tn, 100u)) return 201;
+        im_appearance app_rm;
+        im_appearance_defaults(&app_rm);
+        app_rm.reduced_animation = true;
+        app_rm.text_scale_percent = 125u;
+        uint32_t upd = im_resources_apply_appearance_ex(&itree, iroot, &app_rm, &tctrl, NULL, 110u);
+        if (!tctrl.reduced_motion || im_transition_controller_step(&tctrl, NULL, IM_ONE, 110u) || upd != 1u) return 202;
+        im_transition_controller_destroy(&tctrl);
 
         im_tree_destroy(&itree);
     }

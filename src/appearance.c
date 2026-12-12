@@ -239,8 +239,8 @@ bool im_win_read_appearance_with_ops(const im_win_appearance_ops *explicit_ops,
     snap.palette.slot[IM_SLOT_COLOR_DISABLED_TEXT] = snap.palette.slot[IM_SLOT_COLOR_GRAY_TEXT];
 
     bool accent_fb = false;
+    if (!sys_ok) return false;
     if (hc_on) {
-        if (!sys_ok) return false;
         snap.palette.theme = IM_CONTRAST;
         if (!read_accent_slots(ops, &snap.palette, &accent_fb)) {
             fill_accent_uniform_fallback(&snap.palette, snap.palette.slot[IM_SLOT_COLOR_HIGHLIGHT]);
@@ -296,7 +296,9 @@ bool im_appearance_read(im_appearance *out) {
 
 bool im_appearance_read_window(const im_window *window, im_appearance *out) {
     if (!out) return false;
-    if (window && window->state && window->state->has_palette) {
+    im_appearance_defaults(out);
+    if (window && window->state) {
+        if (!window->state->has_palette) return false;
         *out = window->state->last_appearance;
         return true;
     }

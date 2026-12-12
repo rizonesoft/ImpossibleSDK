@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "theme.h"
+#include "transition.h"
 #include "tree.h"
 
 #ifdef __cplusplus
@@ -111,9 +112,16 @@ im_type_ramp_style im_resources_type_ramp_scaled(enum im_type_ramp_id id, uint32
    Returns the number of nodes whose effective_font_size changed. */
 uint32_t im_resources_apply_text_scale(im_tree *tree, im_node *root, uint32_t text_scale_percent);
 
-/* Apply a complete im_appearance snapshot in place: restyles theme/accent/contrast, propagates reduced_animation
-   to every attached state machine in the subtree, and applies text_scale_percent. Returns count of updated nodes. */
+/* Apply a complete im_appearance snapshot in place in a single subtree pass: restyles theme/accent/contrast,
+   propagates reduced_animation to attached state machines, and applies text_scale_percent.
+   Returns the exact count of distinct nodes updated. */
 uint32_t im_resources_apply_appearance(im_tree *tree, im_node *root, const im_appearance *app, uint32_t now_ms);
+
+/* Same as im_resources_apply_appearance, also snapping/governing an optional im_transition_controller
+   (and optional im_dirty_list) when reduced_animation changes. */
+uint32_t im_resources_apply_appearance_ex(im_tree *tree, im_node *root, const im_appearance *app,
+                                          im_transition_controller *trans_ctrl, im_dirty_list *dirty,
+                                          uint32_t now_ms);
 
 #ifdef __cplusplus
 }

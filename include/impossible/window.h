@@ -61,6 +61,7 @@ typedef struct im_event {
     uint32_t mods;       /* IM_MOD_* bitmask */
     int dpi;             /* new DPI (e.g. 96, 144, 192) for IM_DPI_CHANGED */
     float scale;         /* dpi / 96.0f for IM_DPI_CHANGED */
+    uint32_t timestamp_ms; /* monotonic event timestamp in ms (non-zero for pointer down/up) */
 } im_event;
 
 /* System backdrop material requested for a top-level window (Windows 11 DWMWA_SYSTEMBACKDROP_TYPE). */

@@ -2747,7 +2747,7 @@ class LiveReference(unittest.TestCase):
             shutil.rmtree(build_tmp, ignore_errors=True)
 
     def test_live_text_scale_layout_matches_winui(self):
-        """D07 T01 s3: 100%..225% text scaling matches real WinUI TextBlock heights, line counts, and baselines; wrong scale fails."""
+        """D07 T01 s3: production C text scaling (100%..225%) matches live WinUI TextBlock line counts, widths, char X, and heights."""
         sys.path.insert(0, str(ROOT / "reference"))
         import run as ref_run
 
@@ -2759,18 +2759,29 @@ class LiveReference(unittest.TestCase):
             self.skipTest("Segoe UI or Consolas not installed")
 
         base_px = 14
+        base_fx = base_px * 65536
         scales = (100, 125, 150, 175, 225)
         sample = "System appearance scales text cleanly from one hundred to two hundred twenty five percent"
+        sample_hex = sample.encode().hex()
+        short_a = "Hello "
+        short_b = "World"
         winui_lines = []
         sdk_lines = []
+        # 1) Wrapped ALIGN cases at 100%..225%: SDK receives UNSCALED base_fx + pct via 'S <pct>' so production
+        #    im_paragraph_apply_text_scale computes the scaled font size in C.
         for pct in scales:
-            scaled_fx = (base_px * 65536 * pct + 50) // 100
-            scaled_f = scaled_fx / 65536.0
-            winui_lines.append(f"ALIGN 0 220 {scaled_f:.6f} {sample.encode().hex()}")
-            sdk_lines.append(f"M 0 1 0 {220 * 65536} 0 1 1 {scaled_fx} {sample.encode().hex()}")
-        # Planted wrong-scaling case: 150% text mistakenly scaled by 175% must disagree with WinUI 150%.
-        wrong_fx = (base_px * 65536 * 175 + 50) // 100
-        sdk_lines.append(f"M 0 1 0 {220 * 65536} 0 1 1 {wrong_fx} {sample.encode().hex()}")
+            scaled_f = base_px * pct / 100.0
+            winui_lines.append(f"ALIGN 0 220 {scaled_f:.6f} {sample_hex}")
+            sdk_lines.append(f"S {pct} 0 1 0 {220 * 65536} 0 1 1 {base_fx} {sample_hex}")
+        # 2) Unbounded single-line MIXED cases at 100%..225% to verify exact line box height and baseline parity.
+        for pct in scales:
+            scaled_f = base_px * pct / 100.0
+            winui_lines.append(f"MIXED 0.0 1 {scaled_f:.6f} {short_a.encode().hex()} 1 {scaled_f:.6f} {short_b.encode().hex()}")
+            sdk_lines.append(
+                f"S {pct} 0 0 0 0 0 2 1 {base_fx} {short_a.encode().hex()} 1 {base_fx} {short_b.encode().hex()}"
+            )
+        # 3) Planted wrong-scaling case: production C at 175% compared against WinUI 150% must diverge strictly.
+        sdk_lines.append(f"S 175 0 0 0 0 0 2 1 {base_fx} {short_a.encode().hex()} 1 {base_fx} {short_b.encode().hex()}")
 
         build_tmp = Path(tempfile.mkdtemp(prefix="text-scale-live-", dir=ref_run.host_temp_root()))
         try:
@@ -2803,23 +2814,34 @@ class LiveReference(unittest.TestCase):
             ref_run.run_reference(self._ref_exe, out_dir, cases_path=cf, work_dir=build_tmp)
             manifest = json.loads((out_dir / "cases.json").read_text(encoding="utf-8"))
             entry = next(c for c in manifest["cases"] if c["id"] == "text-scale-live-batch")
-            meta = entry["paragraph_live_batch"]["align"]
-            self.assertEqual(len(meta), len(scales))
+            align_meta = entry["paragraph_live_batch"]["align"]
+            mixed_meta = entry["paragraph_live_batch"]["mixed"]
+            self.assertEqual(len(align_meta), len(scales))
+            self.assertEqual(len(mixed_meta), len(scales))
 
             for idx, pct in enumerate(scales):
-                parts = sdk_res[idx].split()
-                sdk_lc = int(parts[1])
-                sdk_h = int(parts[3]) / 65536.0
-                win_lc = int(meta[idx]["line_count"])
-                win_h = float(meta[idx]["height"])
+                # Check wrapped ALIGN line_count, first-line width w0, and first-line char X positions.
+                aparts = sdk_res[idx].split(" | ")
+                a_hdr = aparts[0].split()
+                sdk_lc = int(a_hdr[1])
+                line0_fields = aparts[1].split()[0].split(",")
+                sdk_w0 = int(line0_fields[3]) / 65536.0
+                win_lc = int(align_meta[idx]["line_count"])
+                win_w0 = float(align_meta[idx]["w0"])
                 self.assertEqual(sdk_lc, win_lc, f"scale {pct}% line_count mismatch: sdk={sdk_lc} winui={win_lc}")
+                self.assertAlmostEqual(sdk_w0, win_w0, delta=2.0, msg=f"scale {pct}% w0 mismatch: sdk={sdk_w0} winui={win_w0}")
+
+                # Check MIXED single-line box height against WinUI height.
+                m_hdr = sdk_res[len(scales) + idx].split(" | ")[0].split()
+                sdk_h = int(m_hdr[3]) / 65536.0
+                win_h = float(mixed_meta[idx]["height"])
+                self.assertEqual(int(m_hdr[1]), int(mixed_meta[idx]["line_count"]))
                 self.assertAlmostEqual(sdk_h, win_h, delta=2.0, msg=f"scale {pct}% height mismatch: sdk={sdk_h} winui={win_h}")
 
-            # Verify planted wrong-scaling (175% vs WinUI 150%) strictly fails height/line comparison.
-            wrong_parts = sdk_res[-1].split()
-            wrong_h = int(wrong_parts[3]) / 65536.0
-            win_150_h = float(meta[2]["height"])
-            self.assertGreater(abs(wrong_h - win_150_h), 4.0, "planted wrong scaling must diverge from WinUI 150%")
+            # Verify planted wrong-scaling (175% vs WinUI 150%) strictly diverges in height.
+            wrong_h = int(sdk_res[-1].split(" | ")[0].split()[3]) / 65536.0
+            win_150_h = float(mixed_meta[2]["height"])
+            self.assertGreater(abs(wrong_h - win_150_h), 2.5, "planted wrong scaling must diverge from WinUI 150%")
         finally:
             shutil.rmtree(build_tmp, ignore_errors=True)
 

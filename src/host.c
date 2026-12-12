@@ -317,6 +317,7 @@ bool im_win_event_to_input(const im_event *wev, im_input_event *out) {
     out->codepoint = wev->codepoint;
     out->pointer_id = wev->pointer_id;
     out->mods = wev->mods;
+    out->timestamp_ms = wev->timestamp_ms;
     switch (wev->kind) {
     case IM_POINTER_MOVE:
         out->kind = IM_INPUT_POINTER_MOVE;

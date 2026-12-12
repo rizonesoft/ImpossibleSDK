@@ -257,6 +257,16 @@ static void paint(im_window *window, HWND handle) {
     EndPaint(handle, &state);
 }
 
+static uint32_t win_event_now_ms(void) {
+    LARGE_INTEGER freq, count;
+    if (!QueryPerformanceFrequency(&freq) || freq.QuadPart <= 0) return 1u;
+    if (!QueryPerformanceCounter(&count) || count.QuadPart < 0) return 1u;
+    uint64_t c = (uint64_t)count.QuadPart;
+    uint64_t f = (uint64_t)freq.QuadPart;
+    uint32_t ms = (uint32_t)((c / f) * 1000ULL + ((c % f) * 1000ULL) / f);
+    return ms ? ms : 1u;
+}
+
 static uint32_t current_mods(void) {
     uint32_t mods = 0u;
     if ((GetKeyState(VK_SHIFT) & 0x8000) != 0) mods |= IM_MOD_SHIFT;
@@ -397,11 +407,13 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
         SetCapture(handle);
         event.kind = IM_POINTER_DOWN;
         event.mods = current_mods();
+        event.timestamp_ms = win_event_now_ms();
         send(window, handle, event);
         break;
     case WM_LBUTTONUP:
         event.kind = IM_POINTER_UP;
         event.mods = current_mods();
+        event.timestamp_ms = win_event_now_ms();
         send(window, handle, event);
         if (window->state && !window->state->close_pending) {
             window->state->releasing_capture = true;

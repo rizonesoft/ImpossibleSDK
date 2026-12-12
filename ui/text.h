@@ -99,6 +99,13 @@ bool im_text_layout_draw(im_surface *surface, im_allocator alloc,
 /* Return a copy of style with font_size (and explicit line_height > 0) scaled by text_scale_percent ([100, 225]). */
 im_text_style im_text_style_scaled(const im_text_style *base, uint32_t text_scale_percent);
 
+/* Forward declaration of the portable UI tree node defined in ui/tree.h. */
+struct im_node;
+
+/* Return a copy of style whose font_size (and proportionally scaled explicit line_height) comes from node's
+   effective_font_size (set by im_resources_apply_text_scale / im_resources_apply_appearance). */
+im_text_style im_text_style_for_node(const im_text_style *base, const struct im_node *node);
+
 #ifdef __cplusplus
 }
 #endif
