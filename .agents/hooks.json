@@ -7,5 +7,21 @@
         "timeout": 60
       }
     ]
+  },
+  "helio-inbox": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ../scripts/helio_agy_hook.py || python ../scripts/helio_agy_hook.py",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python3 ../scripts/helio_agy_hook.py || python ../scripts/helio_agy_hook.py",
+        "timeout": 5
+      }
+    ]
   }
 }
