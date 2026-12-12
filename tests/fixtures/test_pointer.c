@@ -369,6 +369,15 @@ static int run_probe_gestures(void) {
     return 0;
 }
 
+static LRESULT dispatch_msg(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    /* Invoke the window's registered WndProc directly: Windows rejects synthetic
+       WM_POINTER* through SendMessageW with ERROR_INVALID_PARAMETER (87) once
+       touch/pointer injection is active on the desktop session. */
+    WNDPROC proc = (WNDPROC)GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
+    if (proc) return proc(hwnd, msg, wp, lp);
+    return SendMessageW(hwnd, msg, wp, lp);
+}
+
 static int run_probe_two_finger(void) {
     /* Drive the exact two-finger touch script through BOTH a real im_window WndProc and a real
        im_popup WndProc, plus the two-finger cancel-surviving-contact script, printing normalized
@@ -402,13 +411,13 @@ static int run_probe_two_finger(void) {
     if (!im_window_open(&win, false)) { im_win_set_pointer_ops(NULL); return 1; }
     HWND hwnd = (HWND)win.state->native;
 
-    LRESULT w_rc = SendMessageW(hwnd, WM_POINTERDOWN_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    LRESULT w_rc = dispatch_msg(hwnd, WM_POINTERDOWN_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
     DWORD w_err = GetLastError();
-    SendMessageW(hwnd, WM_POINTERDOWN_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
-    SendMessageW(hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
-    SendMessageW(hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
-    SendMessageW(hwnd, WM_POINTERUP_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
-    SendMessageW(hwnd, WM_POINTERUP_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    dispatch_msg(hwnd, WM_POINTERDOWN_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    dispatch_msg(hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    dispatch_msg(hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    dispatch_msg(hwnd, WM_POINTERUP_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    dispatch_msg(hwnd, WM_POINTERUP_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
 
     put_s("WIN_SEQ");
     for (int i = 0; i < wrec.count; i++) {
@@ -426,11 +435,11 @@ static int run_probe_two_finger(void) {
     int first_wkind = wrec.count > 0 ? (int)wrec.events[0].kind : -1;
     wrec.count = 0;
     wrec.mouse_events = 0;
-    SendMessageW(hwnd, WM_POINTERDOWN_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
-    SendMessageW(hwnd, WM_POINTERDOWN_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
-    SendMessageW(hwnd, WM_POINTERUP_T, MAKEWPARAM(101, 0x8000u), MAKELPARAM(60, 70));
-    SendMessageW(hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
-    SendMessageW(hwnd, WM_POINTERUP_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    dispatch_msg(hwnd, WM_POINTERDOWN_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    dispatch_msg(hwnd, WM_POINTERDOWN_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    dispatch_msg(hwnd, WM_POINTERUP_T, MAKEWPARAM(101, 0x8000u), MAKELPARAM(60, 70));
+    dispatch_msg(hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    dispatch_msg(hwnd, WM_POINTERUP_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
     put_s("CANCEL_SEQ");
     for (int i = 0; i < wrec.count; i++) {
         const char *k = (wrec.events[i].kind == IM_TOUCH_DOWN) ? "DOWN"
@@ -458,13 +467,13 @@ static int run_probe_two_finger(void) {
     if (pop == 0u) { im_window_close(&win); im_win_set_pointer_ops(NULL); return 2; }
     HWND pop_hwnd = im_win_popup_hwnd(pop);
     if (!pop_hwnd) { im_popup_close(pop); im_window_close(&win); im_win_set_pointer_ops(NULL); return 3; }
-    LRESULT p_rc = SendMessageW(pop_hwnd, WM_POINTERDOWN_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    LRESULT p_rc = dispatch_msg(pop_hwnd, WM_POINTERDOWN_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
     DWORD p_err = GetLastError();
-    SendMessageW(pop_hwnd, WM_POINTERDOWN_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
-    SendMessageW(pop_hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
-    SendMessageW(pop_hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
-    SendMessageW(pop_hwnd, WM_POINTERUP_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
-    SendMessageW(pop_hwnd, WM_POINTERUP_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    dispatch_msg(pop_hwnd, WM_POINTERDOWN_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    dispatch_msg(pop_hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    dispatch_msg(pop_hwnd, WM_POINTERUPDATE_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
+    dispatch_msg(pop_hwnd, WM_POINTERUP_T, MAKEWPARAM(101, 0), MAKELPARAM(60, 70));
+    dispatch_msg(pop_hwnd, WM_POINTERUP_T, MAKEWPARAM(102, 0), MAKELPARAM(120, 70));
     put_s("POPUP_SEQ");
     for (int i = 0; i < prec.count; i++) {
         const char *k = (prec.events[i].kind == IM_TOUCH_DOWN) ? "DOWN"
@@ -664,15 +673,15 @@ int im_main(void) {
     if (!im_popup_is_open(pop)) { im_window_close(&win); im_win_set_pointer_ops(NULL); return 2; }
 
     /* Two-finger touch on top-level window. */
-    if (SendMessageW(win.state->native, WM_POINTERDOWN_T, MAKEWPARAM(101, 0), MAKELPARAM(40, 40)) != 0) return 3;
-    if (SendMessageW(win.state->native, WM_POINTERDOWN_T, MAKEWPARAM(102, 0), MAKELPARAM(80, 40)) != 0) return 4;
+    if (dispatch_msg(win.state->native, WM_POINTERDOWN_T, MAKEWPARAM(101, 0), MAKELPARAM(40, 40)) != 0) return 3;
+    if (dispatch_msg(win.state->native, WM_POINTERDOWN_T, MAKEWPARAM(102, 0), MAKELPARAM(80, 40)) != 0) return 4;
     if (wrec.count != 2 || wrec.mouse_events != 0) return 5;
     if (wrec.events[0].pointer_id != 101u || wrec.events[0].timestamp_ms != 1100u ||
         wrec.events[1].pointer_id != 102u || wrec.events[1].timestamp_ms != 1110u) return 6;
 
     /* Planted pen on top-level window + degraded pen (missing pressure/tilt). */
-    SendMessageW(win.state->native, WM_POINTERDOWN_T, MAKEWPARAM(201, 0), MAKELPARAM(50, 50));
-    SendMessageW(win.state->native, WM_POINTERDOWN_T, MAKEWPARAM(202, 0), MAKELPARAM(55, 55));
+    dispatch_msg(win.state->native, WM_POINTERDOWN_T, MAKEWPARAM(201, 0), MAKELPARAM(50, 50));
+    dispatch_msg(win.state->native, WM_POINTERDOWN_T, MAKEWPARAM(202, 0), MAKELPARAM(55, 55));
     if (wrec.count != 4) return 7;
     if (wrec.events[2].pointer_kind != IM_POINTER_KIND_PEN || wrec.events[2].pressure != 768u ||
         wrec.events[2].tilt_x != -35 || wrec.events[2].tilt_y != 42 ||
@@ -682,16 +691,16 @@ int im_main(void) {
         (wrec.events[3].pointer_valid_mask & (IM_POINTER_HAS_PRESSURE | IM_POINTER_HAS_TILT_X | IM_POINTER_HAS_TILT_Y)) != 0u) return 9;
 
     /* Cancelled update (POINTER_MESSAGE_FLAG_CANCELED on WM_POINTERUPDATE) and WM_POINTERCAPTURECHANGED. */
-    SendMessageW(win.state->native, WM_POINTERUPDATE_T, MAKEWPARAM(101, 0x8000u), MAKELPARAM(40, 40));
-    SendMessageW(win.state->native, WM_POINTERCAPTURECHANGED_T, MAKEWPARAM(102, 0), (LPARAM)win.state->native);
+    dispatch_msg(win.state->native, WM_POINTERUPDATE_T, MAKEWPARAM(101, 0x8000u), MAKELPARAM(40, 40));
+    dispatch_msg(win.state->native, WM_POINTERCAPTURECHANGED_T, MAKEWPARAM(102, 0), (LPARAM)win.state->native);
     if (wrec.count != 6 || wrec.events[4].kind != IM_TOUCH_CANCEL || wrec.events[4].pointer_id != 101u ||
         wrec.events[5].kind != IM_TOUCH_CANCEL || wrec.events[5].pointer_id != 102u) return 10;
 
     /* High-res sub-detent wheel + horizontal touchpad wheel + WM_POINTERWHEEL/HWHEEL on window. */
-    SendMessageW(win.state->native, WM_MOUSEWHEEL, MAKEWPARAM(0, 15), MAKELPARAM(60, 60));
-    SendMessageW(win.state->native, WM_MOUSEHWHEEL, MAKEWPARAM(0, (WORD)(SHORT)-15), MAKELPARAM(60, 60));
-    SendMessageW(win.state->native, WM_POINTERWHEEL_T, MAKEWPARAM(101, 30), MAKELPARAM(60, 60));
-    SendMessageW(win.state->native, WM_POINTERHWHEEL_T, MAKEWPARAM(101, (WORD)(SHORT)-30), MAKELPARAM(60, 60));
+    dispatch_msg(win.state->native, WM_MOUSEWHEEL, MAKEWPARAM(0, 15), MAKELPARAM(60, 60));
+    dispatch_msg(win.state->native, WM_MOUSEHWHEEL, MAKEWPARAM(0, (WORD)(SHORT)-15), MAKELPARAM(60, 60));
+    dispatch_msg(win.state->native, WM_POINTERWHEEL_T, MAKEWPARAM(101, 30), MAKELPARAM(60, 60));
+    dispatch_msg(win.state->native, WM_POINTERHWHEEL_T, MAKEWPARAM(101, (WORD)(SHORT)-30), MAKELPARAM(60, 60));
     if (wrec.count != 10 || !wrec.events[6].wheel_is_precise || wrec.events[6].dy != 15 ||
         !wrec.events[7].wheel_is_precise || wrec.events[7].dx != -15 ||
         !wrec.events[8].wheel_is_precise || wrec.events[8].dy != 30 ||
@@ -700,10 +709,10 @@ int im_main(void) {
     /* Real pop-up WndProc: send touch, pen, cancel, and high-res wheel directly to pop_hwnd. */
     HWND pop_hwnd = im_win_popup_hwnd(pop);
     if (!pop_hwnd) return 12;
-    if (SendMessageW(pop_hwnd, WM_POINTERDOWN_T, MAKEWPARAM(101, 0), MAKELPARAM(40, 40)) != 0) return 40;
-    if (SendMessageW(pop_hwnd, WM_POINTERDOWN_T, MAKEWPARAM(201, 0), MAKELPARAM(50, 50)) != 0) return 41;
-    if (SendMessageW(pop_hwnd, WM_POINTERCAPTURECHANGED_T, MAKEWPARAM(101, 0), (LPARAM)pop_hwnd) != 0) return 42;
-    if (SendMessageW(pop_hwnd, WM_POINTERWHEEL_T, MAKEWPARAM(101, 15), MAKELPARAM(40, 40)) != 0) return 43;
+    if (dispatch_msg(pop_hwnd, WM_POINTERDOWN_T, MAKEWPARAM(101, 0), MAKELPARAM(40, 40)) != 0) return 40;
+    if (dispatch_msg(pop_hwnd, WM_POINTERDOWN_T, MAKEWPARAM(201, 0), MAKELPARAM(50, 50)) != 0) return 41;
+    if (dispatch_msg(pop_hwnd, WM_POINTERCAPTURECHANGED_T, MAKEWPARAM(101, 0), (LPARAM)pop_hwnd) != 0) return 42;
+    if (dispatch_msg(pop_hwnd, WM_POINTERWHEEL_T, MAKEWPARAM(101, 15), MAKELPARAM(40, 40)) != 0) return 43;
     if (prec.count != 4 || prec.mouse_events != 0 ||
         prec.events[0].pointer_id != 101u || prec.events[0].kind != IM_TOUCH_DOWN ||
         prec.events[1].pointer_id != 201u || prec.events[1].pointer_kind != IM_POINTER_KIND_PEN || prec.events[1].pressure != 768u ||
