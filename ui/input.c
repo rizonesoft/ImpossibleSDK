@@ -309,39 +309,28 @@ static void input_tree_observer(im_tree *tree, im_node *node, im_tree_obs_kind k
         bool orig_hit = c->original_target && input_node_in_subtree(node, c->original_target);
         if (!cap_hit && !orig_hit) continue;
         if (gone || (c->captured && !im_node_is_effectively_hit_test_visible(c->captured))) {
+            uint32_t pid = c->pointer_id;
+            im_pointer_device dev = c->device;
             c->active = false;
             c->captured = NULL;
             c->original_target = NULL;
             c->pointer_over = false;
+            c->custom_consumed = false;
+            if (dev != IM_DEVICE_MOUSE && r->gesture_cancel_hook) {
+                r->gesture_cancel_hook(r->gesture_ctx, pid, 0u);
+            }
         }
     }
 }
 
 bool im_input_router_init(im_input_router *router, im_tree *tree, im_focus_manager *focus, im_fixed scale) {
     if (!router || !tree || scale <= 0) return false;
+    *router = (im_input_router){ 0 };
     router->tree = tree;
     router->focus = focus;
     router->scale = scale;
-    router->hovered = NULL;
-    router->handler = NULL;
-    router->handler_ctx = NULL;
-    router->click_count = 0;
-    router->last_clicked = NULL;
     router->double_click_ms = IM_APPEARANCE_DEFAULT_DOUBLE_CLICK_MS;
     router->scroll_lines = IM_APPEARANCE_DEFAULT_SCROLL_LINES;
-    router->wheel_accum_y = 0;
-    router->last_click_ms = 0u;
-    router->multi_click_streak = 0u;
-    router->alt_chord_consumed = false;
-    router->active_dispatch = NULL;
-    for (uint32_t i = 0; i < IM_INPUT_MAX_CONTACTS; i++) {
-        router->contacts[i].active = false;
-        router->contacts[i].device = IM_DEVICE_MOUSE;
-        router->contacts[i].pointer_id = 0;
-        router->contacts[i].captured = NULL;
-        router->contacts[i].original_target = NULL;
-        router->contacts[i].pointer_over = false;
-    }
     return im_tree_add_observer(tree, input_tree_observer, router);
 }
 
@@ -356,6 +345,13 @@ void im_input_router_destroy(im_input_router *router) {
     router->handler = NULL;
     router->handler_ctx = NULL;
     router->last_clicked = NULL;
+    router->wheel_accum_x = 0;
+    router->wheel_accum_y = 0;
+    router->scroll_rem_x = 0;
+    router->scroll_rem_y = 0;
+    router->gesture_hook = NULL;
+    router->gesture_cancel_hook = NULL;
+    router->gesture_ctx = NULL;
     router->alt_chord_consumed = false;
     router->active_dispatch = NULL;
     for (uint32_t i = 0; i < IM_INPUT_MAX_CONTACTS; i++) {
@@ -442,6 +438,16 @@ void im_input_router_set_gesture_hook(
     if (!router) return;
     router->gesture_hook = hook;
     router->gesture_ctx = gesture_ctx;
+    if (!hook) {
+        router->gesture_cancel_hook = NULL;
+    }
+}
+
+void im_input_router_set_gesture_cancel_hook(
+    im_input_router *router,
+    void (*cancel_hook)(IM_CONTEXT void *gesture_ctx, uint32_t pointer_id, uint32_t now_ms)) {
+    if (!router) return;
+    router->gesture_cancel_hook = cancel_hook;
 }
 
 void im_input_router_suppress_contact(im_input_router *router, uint32_t pointer_id) {
@@ -719,19 +725,22 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
                                 ? r->gesture_hook(r->gesture_ctx, ev, r->scale) : false;
         im_pointer_contact *c = find_contact(r, ev->pointer_id);
         if (c && c->captured) {
+            bool was_custom = c->custom_consumed;
             if (gesture_consumed) {
                 c->custom_consumed = true;
                 c->pointer_over = false;
             }
             im_fixed lx = 0, ly = 0;
-            bool inside = !c->custom_consumed && point_inside_node(c->captured, r->scale, ev->dev_x, ev->dev_y, &lx, &ly);
-            bool changed = (c->pointer_over != inside) || gesture_consumed;
+            bool hit_inside = point_inside_node(c->captured, r->scale, ev->dev_x, ev->dev_y, &lx, &ly);
+            bool inside = !c->custom_consumed && hit_inside;
+            bool changed = (c->pointer_over != inside) || (gesture_consumed && !was_custom);
             c->pointer_over = inside;
             res.original_target = c->original_target;
             res.target = c->captured;
-            res.handled = bubble_event_guarded(r, c->captured, ev, lx, ly, &res.target, &res.original_target) || gesture_consumed;
+            bool bubble_handled = bubble_event_guarded(r, c->captured, ev, lx, ly, &res.target, &res.original_target);
+            res.handled = bubble_handled || gesture_consumed;
             res.outcome = IM_INPUT_OUTCOME_HOVER;
-            res.needs_repaint = changed || res.handled;
+            res.needs_repaint = changed || bubble_handled;
             return res;
         }
         im_fixed lx = 0, ly = 0;
@@ -757,9 +766,9 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         bool gesture_consumed = (r->gesture_hook && ev->device != IM_DEVICE_MOUSE)
                                 ? r->gesture_hook(r->gesture_ctx, ev, r->scale) : false;
         if (gesture_consumed) {
-            /* Two-finger pinch consumes all active contacts so releasing inside a control never clicks. */
+            /* Two-finger pinch consumes active non-mouse contacts without disturbing an independent mouse press. */
             for (uint32_t i = 0u; i < IM_INPUT_MAX_CONTACTS; i++) {
-                if (r->contacts[i].active) {
+                if (r->contacts[i].active && r->contacts[i].device != IM_DEVICE_MOUSE) {
                     r->contacts[i].custom_consumed = true;
                     r->contacts[i].pointer_over = false;
                 }
@@ -831,15 +840,24 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
     case IM_INPUT_POINTER_UP: {
         im_pointer_contact *c = find_contact(r, ev->pointer_id);
         if (!c || !c->captured) {
-            /* No active default capture (e.g. a custom control consumed PointerDown): still hit-test
-               and bubble PointerUp so the custom control can finish its interaction. */
+            /* No active default capture (e.g. down over empty space/disabled control, or custom control):
+               still feed non-mouse up to gesture recognizer so contact tracking stays balanced, and
+               hit-test/bubble PointerUp so any custom control can finish its interaction. */
+            bool gesture_consumed = (r->gesture_hook && ev->device != IM_DEVICE_MOUSE)
+                                    ? r->gesture_hook(r->gesture_ctx, ev, r->scale) : false;
             im_fixed lx = 0, ly = 0;
             im_node *hit = im_input_hit_test(r->tree->root, r->scale, ev->dev_x, ev->dev_y, &lx, &ly);
-            if (!hit) return res;
+            if (!hit) {
+                if (gesture_consumed) {
+                    res.handled = true;
+                    res.outcome = IM_INPUT_OUTCOME_CANCEL;
+                }
+                return res;
+            }
             im_node *owner = resolve_actionable_owner(hit);
             res.original_target = hit;
             res.target = owner;
-            res.handled = bubble_event_guarded(r, hit, ev, lx, ly, &res.target, &res.original_target);
+            res.handled = bubble_event_guarded(r, hit, ev, lx, ly, &res.target, &res.original_target) || gesture_consumed;
             if (res.handled) {
                 res.outcome = IM_INPUT_OUTCOME_CANCEL;
                 res.needs_repaint = true;
@@ -859,12 +877,24 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         c->pointer_over = false;
         c->custom_consumed = false;
 
-        res.target = cap;
-        res.original_target = orig;
-        bool consumed = bubble_event_guarded(r, cap, ev, lx, ly, &res.target, &res.original_target);
-        im_node *live_cap = res.target;
+        /* Guard cap and orig across BOTH bubbling and the gesture hook so a tap callback that
+           destroys the control safely clears slots[0]/slots[1] before any dereference. */
+        im_node *slots[2] = { cap, orig };
+        im_input_dispatch_frame guard;
+        guard.original_target = orig;
+        guard.chain = slots;
+        guard.depth = 2u;
+        guard.prev = r->active_dispatch;
+        r->active_dispatch = &guard;
+
+        bool consumed = bubble_event(r, cap, ev, lx, ly);
         bool gesture_consumed = (r->gesture_hook && ev->device != IM_DEVICE_MOUSE)
                                 ? r->gesture_hook(r->gesture_ctx, ev, r->scale) : false;
+
+        r->active_dispatch = guard.prev;
+        im_node *live_cap = slots[0];
+        res.target = slots[0];
+        res.original_target = slots[1];
 
         if (consumed || was_custom || gesture_consumed) {
             res.handled = consumed || gesture_consumed;
@@ -905,6 +935,7 @@ im_input_result im_input_route(im_input_router *r, const im_input_event *ev) {
         c->captured = NULL;
         c->original_target = NULL;
         c->pointer_over = false;
+        c->custom_consumed = false;
         res.original_target = orig;
         res.target = cap;
         (void)bubble_event_guarded(r, cap, ev, 0, 0, &res.target, &res.original_target);

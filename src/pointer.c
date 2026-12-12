@@ -136,7 +136,9 @@ static bool query_windows_pointer(uint32_t pointer_id, im_win_pointer_sample *ou
             out->in_contact = (pi.pointerFlags & POINTER_FLAG_INCONTACT) != 0u;
             return true;
         }
-        return true;
+        /* Neither pen info nor base pointer info succeeded: return false so caller falls back to lParam
+           coordinates while keeping out->kind == IM_POINTER_KIND_PEN. */
+        return false;
     }
 
     if (ptype == PT_TOUCH) {
@@ -207,13 +209,13 @@ bool im_win_pointer_decode_message(void *hwnd, uint32_t message, uintptr_t wpara
 
     if (message == WM_POINTERCAPTURECHANGED) {
         uint32_t pid = (uint32_t)(wparam & 0xFFFFu);
-        im_win_pointer_sample sample = { 0 };
+        im_win_pointer_sample sample = { .kind = IM_POINTER_KIND_TOUCH };
         bool have = (g_pointer_ops && g_pointer_ops->query_pointer)
                     ? g_pointer_ops->query_pointer(g_pointer_ops->user, pid, &sample)
                     : query_windows_pointer(pid, &sample);
         out_event->kind = IM_TOUCH_CANCEL;
         out_event->pointer_id = pid;
-        out_event->pointer_kind = have ? sample.kind : IM_POINTER_KIND_TOUCH;
+        out_event->pointer_kind = sample.kind;
         out_event->mods = mods;
         out_event->timestamp_ms = (have && sample.timestamp_ms != 0u) ? sample.timestamp_ms : pointer_now_ms();
         return true;
@@ -222,7 +224,7 @@ bool im_win_pointer_decode_message(void *hwnd, uint32_t message, uintptr_t wpara
     if (message == WM_POINTERDOWN || message == WM_POINTERUPDATE || message == WM_POINTERUP) {
         uint32_t pid = (uint32_t)(wparam & 0xFFFFu);
         uint32_t wflags = (uint32_t)((wparam >> 16) & 0xFFFFu);
-        im_win_pointer_sample sample = { 0 };
+        im_win_pointer_sample sample = { .kind = IM_POINTER_KIND_TOUCH };
         bool have = (g_pointer_ops && g_pointer_ops->query_pointer)
                     ? g_pointer_ops->query_pointer(g_pointer_ops->user, pid, &sample)
                     : query_windows_pointer(pid, &sample);
@@ -248,7 +250,7 @@ bool im_win_pointer_decode_message(void *hwnd, uint32_t message, uintptr_t wpara
         out_event->x = (int)x;
         out_event->y = (int)y;
         out_event->pointer_id = pid;
-        out_event->pointer_kind = have ? sample.kind : IM_POINTER_KIND_TOUCH;
+        out_event->pointer_kind = sample.kind;
         out_event->mods = mods;
         out_event->timestamp_ms = (have && sample.timestamp_ms != 0u) ? sample.timestamp_ms : pointer_now_ms();
         if (have) {

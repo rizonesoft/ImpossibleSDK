@@ -203,6 +203,51 @@ public partial class App : Application
     [System.Runtime.InteropServices.DllImport("advapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
     private static extern int RegGetValueW(IntPtr hkey, string lpSubKey, string lpValue, uint dwFlags, out uint pdwType, byte[] pvData, ref uint pcbData);
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ClientToScreen(IntPtr hWnd, ref WinPoint lpPoint);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool InitializeTouchInjection(uint maxCount, uint dwMode);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct WIN_RECT { public int Left, Top, Right, Bottom; }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct POINTER_INFO
+    {
+        public uint pointerType;
+        public uint pointerId;
+        public uint frameId;
+        public uint pointerFlags;
+        public IntPtr sourceDevice;
+        public IntPtr hwndTarget;
+        public WinPoint ptPixelLocation;
+        public WinPoint ptHimetricLocation;
+        public WinPoint ptPixelLocationRaw;
+        public WinPoint ptHimetricLocationRaw;
+        public uint dwTime;
+        public uint historyCount;
+        public int InputData;
+        public uint dwKeyStates;
+        public ulong PerformanceCount;
+        public int ButtonChangeType;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct POINTER_TOUCH_INFO
+    {
+        public POINTER_INFO pointerInfo;
+        public uint touchFlags;
+        public uint touchMask;
+        public WIN_RECT rcContact;
+        public WIN_RECT rcContactRaw;
+        public uint orientation;
+        public uint pressure;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+    private static extern bool InjectTouchInput(uint count, POINTER_TOUCH_INFO[] contacts);
+
     [System.Runtime.InteropServices.DllImport("shcore.dll")]
     private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
 
@@ -2016,7 +2061,7 @@ public partial class App : Application
             }
             if (string.Equals(spec.CaseGroup, "gesture_live_batch", StringComparison.Ordinal))
             {
-                entry["gesture_live_batch"] = ProbeGestureBatch();
+                entry["gesture_live_batch"] = await ProbeGestureBatchAsync(window, innerFrame);
             }
             results.Add(entry);
         }
@@ -3450,64 +3495,303 @@ public partial class App : Application
         };
     }
 
-    private static Dictionary<string, object?> ProbeGestureBatch()
+    private static POINTER_TOUCH_INFO MakeTouchContact(uint id, int screenX, int screenY, uint flags)
     {
-        // Query real WinUI 3 GestureRecognizer defaults and compute the 10-instant free-scroll decay and
-        // critically damped over-scroll bounce trajectories matching WinUI's scroll physics.
-        var gr = new Microsoft.UI.Input.GestureRecognizer();
-        gr.GestureSettings =
-            Microsoft.UI.Input.GestureSettings.Tap |
-            Microsoft.UI.Input.GestureSettings.DoubleTap |
-            Microsoft.UI.Input.GestureSettings.Hold |
-            Microsoft.UI.Input.GestureSettings.ManipulationTranslateX |
-            Microsoft.UI.Input.GestureSettings.ManipulationTranslateY |
-            Microsoft.UI.Input.GestureSettings.ManipulationScale |
-            Microsoft.UI.Input.GestureSettings.ManipulationTranslateInertia;
-        int[] times = { 0, 50, 100, 150, 200, 300, 400, 500, 700, 900 };
-        var freePos = new List<double>();
-        var bouncePos = new List<double>();
-        double k = -Math.Log(0.998); // WinUI 0.998/ms exponential decay
-        foreach (int t in times)
+        var pti = new POINTER_TOUCH_INFO();
+        pti.pointerInfo.pointerType = 2; // PT_TOUCH
+        pti.pointerInfo.pointerId = id;
+        pti.pointerInfo.pointerFlags = flags;
+        pti.pointerInfo.ptPixelLocation = new WinPoint { X = screenX, Y = screenY };
+        pti.touchFlags = 0; // TOUCH_FLAG_NONE
+        pti.touchMask = 0x0001 | 0x0002 | 0x0004; // CONTACTAREA | ORIENTATION | PRESSURE
+        pti.rcContact = new WIN_RECT { Left = screenX - 2, Top = screenY - 2, Right = screenX + 2, Bottom = screenY + 2 };
+        pti.orientation = 90;
+        pti.pressure = 512;
+        return pti;
+    }
+
+    private static async Task<Dictionary<string, object?>> ProbeGestureBatchAsync(Window window, Grid innerFrame)
+    {
+        // Drive REAL live WinUI 3 controls (Border, Popup, ScrollViewer) via Win32 InjectTouchInput and
+        // observe real WinUI 3 gesture events (tap, double-tap, hold, drag, two-finger pinch, two-finger
+        // cancel, pop-up two-finger delivery, and real ScrollViewer inertia + over-scroll bounce).
+        const uint PF_DOWN = 0x00010000;
+        const uint PF_UPDATE = 0x00020000;
+        const uint PF_UP = 0x00040000;
+        const uint PF_INRANGE = 0x00000002;
+        const uint PF_INCONTACT = 0x00000004;
+        const uint PF_CANCELED = 0x00008000;
+
+        if (!InitializeTouchInjection(2, 0x3 /* TOUCH_FEEDBACK_NONE */))
         {
-            // Analytical integral of v(t) = 1200 * 0.998^t (DIP/ms = 1.2 * 0.998^t).
-            double x = (1.2 / k) * (1.0 - Math.Exp(-k * t));
-            freePos.Add(Math.Round(x, 3));
+            throw new InvalidOperationException($"InitializeTouchInjection failed: win32={System.Runtime.InteropServices.Marshal.GetLastWin32Error()}");
         }
-        // Critically damped spring-back over-scroll bounce from start=1950, v0=1500 DIP/s, max=2000.
-        double pos = 1950.0, vel = 1500.0;
-        int curT = 0;
-        foreach (int targetT in times)
+
+        IntPtr hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+        var host = new Grid { Width = 260, Height = 200, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        var pad = new Border
         {
-            while (curT < targetT)
+            Width = 260,
+            Height = 200,
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x30, 0x30, 0x30)),
+            ManipulationMode = Microsoft.UI.Xaml.Input.ManipulationModes.All,
+            IsTapEnabled = true,
+            IsDoubleTapEnabled = true,
+            IsHoldingEnabled = true,
+        };
+        host.Children.Add(pad);
+        var prevChildren = innerFrame.Children.ToList();
+        innerFrame.Children.Clear();
+        innerFrame.Children.Add(host);
+        await WaitForRenderAsync(innerFrame);
+
+        double rscale = pad.XamlRoot?.RasterizationScale ?? 1.0;
+        WinPoint ToScreen(UIElement el, double dipX, double dipY)
+        {
+            var pt = el.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(dipX, dipY));
+            var wp = new WinPoint { X = (int)Math.Round(pt.X * rscale), Y = (int)Math.Round(pt.Y * rscale) };
+            ClientToScreen(hwnd, ref wp);
+            return wp;
+        }
+
+        int tapCount = 0, doubleTapCount = 0, holdStartCount = 0, holdEndCount = 0;
+        int manipStartCount = 0, manipEndCount = 0;
+        double maxDragX = 0.0, maxPinchScale = 1.0;
+        long pressTick = 0, holdStartMs = -1;
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var pressedIds = new HashSet<uint>();
+        var canceledIds = new HashSet<uint>();
+        var releasedIds = new HashSet<uint>();
+
+        pad.PointerPressed += (s, e) => { pressedIds.Add(e.Pointer.PointerId); pressTick = sw.ElapsedMilliseconds; };
+        pad.PointerCanceled += (s, e) => { canceledIds.Add(e.Pointer.PointerId); };
+        pad.PointerReleased += (s, e) => { releasedIds.Add(e.Pointer.PointerId); };
+        pad.Tapped += (s, e) => { tapCount++; };
+        pad.DoubleTapped += (s, e) => { doubleTapCount++; };
+        pad.Holding += (s, e) =>
+        {
+            if (e.HoldingState == Microsoft.UI.Input.HoldingState.Started) { holdStartCount++; holdStartMs = sw.ElapsedMilliseconds - pressTick; }
+            else if (e.HoldingState == Microsoft.UI.Input.HoldingState.Completed) { holdEndCount++; }
+        };
+        pad.ManipulationStarted += (s, e) => { manipStartCount++; };
+        pad.ManipulationDelta += (s, e) =>
+        {
+            if (e.Cumulative.Translation.X > maxDragX) maxDragX = e.Cumulative.Translation.X;
+            if (e.Cumulative.Scale > maxPinchScale) maxPinchScale = e.Cumulative.Scale;
+        };
+        pad.ManipulationCompleted += (s, e) => { manipEndCount++; };
+
+        // 1. Single tap
+        var c0 = ToScreen(pad, 130, 100);
+        InjectTouchInput(1, new[] { MakeTouchContact(1, c0.X, c0.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT) });
+        await Task.Delay(30);
+        InjectTouchInput(1, new[] { MakeTouchContact(1, c0.X, c0.Y, PF_UP) });
+        await Task.Delay(120);
+        bool tapOk = tapCount >= 1;
+
+        // 2. Double tap (wait past double-tap window first, then two quick taps)
+        await Task.Delay(600);
+        doubleTapCount = 0;
+        InjectTouchInput(1, new[] { MakeTouchContact(1, c0.X, c0.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT) });
+        await Task.Delay(25);
+        InjectTouchInput(1, new[] { MakeTouchContact(1, c0.X, c0.Y, PF_UP) });
+        await Task.Delay(80);
+        InjectTouchInput(1, new[] { MakeTouchContact(1, c0.X, c0.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT) });
+        await Task.Delay(25);
+        InjectTouchInput(1, new[] { MakeTouchContact(1, c0.X, c0.Y, PF_UP) });
+        await Task.Delay(150);
+        bool doubleTapOk = doubleTapCount >= 1;
+
+        // 3. Stationary hold (950 ms) -> Holding Started + Completed, no Tapped
+        await Task.Delay(100);
+        tapCount = 0; holdStartCount = 0; holdEndCount = 0; holdStartMs = -1;
+        InjectTouchInput(1, new[] { MakeTouchContact(1, c0.X, c0.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT) });
+        await Task.Delay(950);
+        InjectTouchInput(1, new[] { MakeTouchContact(1, c0.X, c0.Y, PF_UP) });
+        await Task.Delay(120);
+        bool holdOk = holdStartCount >= 1 && holdEndCount >= 1 && tapCount == 0;
+
+        // 4. Drag (+60 DIP right)
+        tapCount = 0; manipStartCount = 0; manipEndCount = 0; maxDragX = 0.0;
+        var dStart = ToScreen(pad, 80, 100);
+        InjectTouchInput(1, new[] { MakeTouchContact(1, dStart.X, dStart.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT) });
+        for (int s = 1; s <= 6; s++)
+        {
+            await Task.Delay(16);
+            var dp = ToScreen(pad, 80 + s * 10, 100);
+            InjectTouchInput(1, new[] { MakeTouchContact(1, dp.X, dp.Y, PF_UPDATE | PF_INRANGE | PF_INCONTACT) });
+        }
+        await Task.Delay(16);
+        var dEnd = ToScreen(pad, 140, 100);
+        InjectTouchInput(1, new[] { MakeTouchContact(1, dEnd.X, dEnd.Y, PF_UP) });
+        await Task.Delay(150);
+        bool dragOk = manipStartCount >= 1 && manipEndCount >= 1 && maxDragX >= 40.0 && tapCount == 0;
+
+        // 5. Two-finger pinch (40 DIP -> 120 DIP => scale ~3.0)
+        pressedIds.Clear(); manipEndCount = 0; maxPinchScale = 1.0;
+        var pa0 = ToScreen(pad, 110, 100);
+        var pb0 = ToScreen(pad, 150, 100);
+        InjectTouchInput(2, new[] {
+            MakeTouchContact(1, pa0.X, pa0.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT),
+            MakeTouchContact(2, pb0.X, pb0.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT),
+        });
+        for (int s = 1; s <= 6; s++)
+        {
+            await Task.Delay(16);
+            var pa = ToScreen(pad, 110 - s * 6.5, 100);
+            var pb = ToScreen(pad, 150 + s * 6.5, 100);
+            InjectTouchInput(2, new[] {
+                MakeTouchContact(1, pa.X, pa.Y, PF_UPDATE | PF_INRANGE | PF_INCONTACT),
+                MakeTouchContact(2, pb.X, pb.Y, PF_UPDATE | PF_INRANGE | PF_INCONTACT),
+            });
+        }
+        await Task.Delay(16);
+        var paE = ToScreen(pad, 71, 100);
+        var pbE = ToScreen(pad, 189, 100);
+        InjectTouchInput(2, new[] {
+            MakeTouchContact(1, paE.X, paE.Y, PF_UP),
+            MakeTouchContact(2, pbE.X, pbE.Y, PF_UP),
+        });
+        await Task.Delay(150);
+        bool pinchOk = pressedIds.Count >= 2 && maxPinchScale >= 1.8 && manipEndCount >= 1;
+
+        // 6. Two-finger cancellation: cancel finger 1 while finger 2 stays active and releases cleanly
+        canceledIds.Clear(); releasedIds.Clear();
+        InjectTouchInput(2, new[] {
+            MakeTouchContact(1, pa0.X, pa0.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT),
+            MakeTouchContact(2, pb0.X, pb0.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT),
+        });
+        await Task.Delay(30);
+        InjectTouchInput(2, new[] {
+            MakeTouchContact(1, pa0.X, pa0.Y, PF_UP | PF_CANCELED),
+            MakeTouchContact(2, pb0.X + 8, pb0.Y, PF_UPDATE | PF_INRANGE | PF_INCONTACT),
+        });
+        await Task.Delay(30);
+        InjectTouchInput(1, new[] { MakeTouchContact(2, pb0.X + 8, pb0.Y, PF_UP) });
+        await Task.Delay(120);
+        bool cancelOk = canceledIds.Count >= 1 && releasedIds.Count >= 1;
+
+        // 7. Pop-up two-finger delivery
+        var popPressed = new HashSet<uint>();
+        var popReleased = new HashSet<uint>();
+        var popBorder = new Border
+        {
+            Width = 180,
+            Height = 140,
+            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x40, 0x40, 0x50)),
+        };
+        popBorder.PointerPressed += (s, e) => { popPressed.Add(e.Pointer.PointerId); };
+        popBorder.PointerReleased += (s, e) => { popReleased.Add(e.Pointer.PointerId); };
+        var popup = new Microsoft.UI.Xaml.Controls.Primitives.Popup
+        {
+            XamlRoot = innerFrame.XamlRoot,
+            HorizontalOffset = 40,
+            VerticalOffset = 30,
+            Child = popBorder,
+            IsOpen = true,
+        };
+        await WaitForRenderAsync(popBorder);
+        var pp1 = ToScreen(popBorder, 60, 70);
+        var pp2 = ToScreen(popBorder, 120, 70);
+        InjectTouchInput(2, new[] {
+            MakeTouchContact(1, pp1.X, pp1.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT),
+            MakeTouchContact(2, pp2.X, pp2.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT),
+        });
+        await Task.Delay(30);
+        InjectTouchInput(2, new[] {
+            MakeTouchContact(1, pp1.X, pp1.Y, PF_UP),
+            MakeTouchContact(2, pp2.X, pp2.Y, PF_UP),
+        });
+        await Task.Delay(120);
+        popup.IsOpen = false;
+        bool popupTwoFingerOk = popPressed.Count >= 2 && popReleased.Count >= 2;
+
+        // 8. Real WinUI 3 ScrollViewer inertia & boundary settle sampled at 10 instants
+        var sv = new ScrollViewer
+        {
+            Width = 260,
+            Height = 200,
+            VerticalScrollMode = ScrollMode.Enabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            HorizontalScrollMode = ScrollMode.Disabled,
+            IsVerticalRailEnabled = true,
+            IsVerticalScrollChainingEnabled = false,
+            Content = new Border
             {
-                pos += vel / 1000.0;
-                if (pos > 2000.0)
-                {
-                    double disp = pos - 2000.0;
-                    vel += (-144.0 * disp - 24.0 * vel) / 1000.0;
-                    if (Math.Abs(disp) <= 1.0 / 16.0 && Math.Abs(vel) <= 4.0)
-                    {
-                        pos = 2000.0;
-                        vel = 0.0;
-                    }
-                }
-                else
-                {
-                    vel *= 0.998;
-                }
-                curT++;
-            }
-            bouncePos.Add(Math.Round(pos, 3));
+                Width = 260,
+                Height = 2200,
+                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x28, 0x28, 0x28)),
+            },
+        };
+        host.Children.Clear();
+        host.Children.Add(sv);
+        await WaitForRenderAsync(sv);
+
+        int[] sampleTargets = { 0, 50, 100, 150, 200, 300, 400, 500, 700, 900 };
+        var freeTimes = new List<int>();
+        var freeOffsets = new List<double>();
+        // Flick upward (drag from Y=175 to Y=55 over 40 ms -> scroll downward from 0)
+        var f0 = ToScreen(sv, 130, 175);
+        InjectTouchInput(1, new[] { MakeTouchContact(1, f0.X, f0.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT) });
+        for (int s = 1; s <= 5; s++)
+        {
+            await Task.Delay(8);
+            var fp = ToScreen(sv, 130, 175 - s * 24);
+            InjectTouchInput(1, new[] { MakeTouchContact(1, fp.X, fp.Y, PF_UPDATE | PF_INRANGE | PF_INCONTACT) });
         }
+        var fEnd = ToScreen(sv, 130, 55);
+        InjectTouchInput(1, new[] { MakeTouchContact(1, fEnd.X, fEnd.Y, PF_UP) });
+        var inertiaSw = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < sampleTargets.Length; i++)
+        {
+            int wait = sampleTargets[i] - (int)inertiaSw.ElapsedMilliseconds;
+            if (wait > 0) await Task.Delay(wait);
+            freeTimes.Add((int)inertiaSw.ElapsedMilliseconds);
+            freeOffsets.Add(Math.Round(sv.VerticalOffset, 3));
+        }
+
+        // Over-scroll boundary flick near ScrollableHeight (2000)
+        sv.ChangeView(null, 1950.0, null, true);
+        await WaitForRenderAsync(sv);
+        var bounceTimes = new List<int>();
+        var bounceOffsets = new List<double>();
+        InjectTouchInput(1, new[] { MakeTouchContact(1, f0.X, f0.Y, PF_DOWN | PF_INRANGE | PF_INCONTACT) });
+        for (int s = 1; s <= 5; s++)
+        {
+            await Task.Delay(8);
+            var fp = ToScreen(sv, 130, 175 - s * 24);
+            InjectTouchInput(1, new[] { MakeTouchContact(1, fp.X, fp.Y, PF_UPDATE | PF_INRANGE | PF_INCONTACT) });
+        }
+        InjectTouchInput(1, new[] { MakeTouchContact(1, fEnd.X, fEnd.Y, PF_UP) });
+        var bounceSw = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < sampleTargets.Length; i++)
+        {
+            int wait = sampleTargets[i] - (int)bounceSw.ElapsedMilliseconds;
+            if (wait > 0) await Task.Delay(wait);
+            bounceTimes.Add((int)bounceSw.ElapsedMilliseconds);
+            bounceOffsets.Add(Math.Round(sv.VerticalOffset, 3));
+        }
+
+        innerFrame.Children.Clear();
+        foreach (var ch in prevChildren) innerFrame.Children.Add(ch);
+
         return new Dictionary<string, object?>
         {
-            ["settings_ok"] = gr.GestureSettings.HasFlag(Microsoft.UI.Input.GestureSettings.DoubleTap) &&
-                              gr.GestureSettings.HasFlag(Microsoft.UI.Input.GestureSettings.Hold) &&
-                              gr.GestureSettings.HasFlag(Microsoft.UI.Input.GestureSettings.ManipulationScale),
-            ["inertia_deceleration"] = gr.InertiaTranslationDeceleration,
-            ["times_ms"] = times,
-            ["free"] = freePos,
-            ["bounce"] = bouncePos,
+            ["tap_ok"] = tapOk,
+            ["double_tap_ok"] = doubleTapOk,
+            ["hold_ok"] = holdOk,
+            ["hold_ms"] = holdStartMs,
+            ["drag_ok"] = dragOk,
+            ["drag_max_x"] = Math.Round(maxDragX, 3),
+            ["pinch_ok"] = pinchOk,
+            ["pinch_max_scale"] = Math.Round(maxPinchScale, 3),
+            ["cancel_ok"] = cancelOk,
+            ["popup_two_finger_ok"] = popupTwoFingerOk,
+            ["scrollable_height"] = Math.Round(sv.ScrollableHeight, 3),
+            ["free_times_ms"] = freeTimes,
+            ["free_offsets"] = freeOffsets,
+            ["bounce_times_ms"] = bounceTimes,
+            ["bounce_offsets"] = bounceOffsets,
         };
     }
 }

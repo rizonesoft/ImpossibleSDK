@@ -2,6 +2,7 @@
 #include <impossible/appearance.h>
 #include <impossible/win_host.h>
 #include "accent.h"
+#include "gesture.h"
 #include "host.h"
 #include "input.h"
 #include "window_state.h"
@@ -306,6 +307,18 @@ static bool win_thread_uses_turkic_casing(void) {
     return primary == 0x1Fu /* LANG_TURKISH */ || primary == 0x2Cu /* LANG_AZERI */;
 }
 
+static bool win_gesture_request_frame(IM_CONTEXT void *ctx, uint32_t delay_ms) {
+    im_window *window = (im_window *)ctx;
+    if (!window) return false;
+    return im_window_request_frame(window, delay_ms);
+}
+
+void im_win_gesture_bind_window(im_gesture_recognizer *rec, im_window *window) {
+    if (!rec) return;
+    rec->request_frame = window ? win_gesture_request_frame : NULL;
+    rec->request_frame_ctx = window;
+}
+
 bool im_win_event_to_input(const im_event *wev, im_input_event *out) {
     if (!wev || !out) return false;
     memset(out, 0, sizeof(*out));
@@ -324,8 +337,9 @@ bool im_win_event_to_input(const im_event *wev, im_input_event *out) {
     out->tilt_y = wev->tilt_y;
     out->pen_flags = wev->pen_flags;
     out->wheel_is_precise = wev->wheel_is_precise;
-    im_pointer_device contact_dev = (wev->pointer_kind == IM_POINTER_KIND_PEN) ? IM_DEVICE_PEN
-                                  : ((wev->pointer_kind == IM_POINTER_KIND_MOUSE) ? IM_DEVICE_MOUSE : IM_DEVICE_TOUCH);
+    /* Zero-initialized IM_TOUCH_* events (pointer_kind == 0) remain IM_DEVICE_TOUCH for compatibility. */
+    im_pointer_device contact_dev = (wev->pointer_kind == IM_POINTER_KIND_PEN)
+                                  ? IM_DEVICE_PEN : IM_DEVICE_TOUCH;
     switch (wev->kind) {
     case IM_POINTER_MOVE:
         out->kind = IM_INPUT_POINTER_MOVE;

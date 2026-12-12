@@ -50,6 +50,13 @@ typedef struct im_gesture_event {
 /* Optional callback invoked for each recognised gesture event. */
 typedef void (*im_gesture_fn)(const im_gesture_event *ev, IM_CONTEXT void *ctx);
 
+/* Optional host frame-request callback (e.g. im_window_request_frame) invoked by the recognizer
+   to schedule stationary hold deadlines and scroll-inertia animation frames. */
+typedef bool (*im_gesture_request_frame_fn)(IM_CONTEXT void *ctx, uint32_t delay_ms);
+
+/* Forward declaration for scroll inertia bound to a gesture recognizer. */
+struct im_scroll_inertia;
+
 /* Per-contact tracking state inside im_gesture_recognizer. */
 typedef struct im_gesture_contact {
     bool active;
@@ -93,9 +100,13 @@ typedef struct im_gesture_recognizer {
     im_fixed drag_threshold;   /* default 8 DIPs */
     uint32_t hold_ms;          /* default 800 ms */
     uint32_t double_tap_ms;    /* default 500 ms */
-    /* Optional listener and attached router for timer-driven hold suppression. */
+    /* Optional listener, frame requester, bound inertia, and attached router for hold/cancel arbitration. */
     im_gesture_fn callback;
     IM_CONTEXT void *callback_ctx;
+    im_gesture_request_frame_fn request_frame;
+    IM_CONTEXT void *request_frame_ctx;
+    struct im_scroll_inertia *inertia_x;
+    struct im_scroll_inertia *inertia_y;
     im_input_router *attached_router;
     void (*suppress_contact_fn)(im_input_router *router, uint32_t pointer_id);
 } im_gesture_recognizer;
@@ -118,6 +129,14 @@ void im_gesture_init(im_gesture_recognizer *rec, uint32_t double_tap_ms);
 /* Install an optional gesture callback on rec. */
 void im_gesture_set_callback(im_gesture_recognizer *rec, im_gesture_fn cb, IM_CONTEXT void *ctx);
 
+/* Install an optional host frame requester (e.g. im_window_request_frame adapter) so stationary
+   hold deadlines and bound scroll-inertia animations schedule host frames automatically. */
+void im_gesture_set_frame_requester(im_gesture_recognizer *rec, im_gesture_request_frame_fn fn, IM_CONTEXT void *ctx);
+
+/* Bind optional horizontal and/or vertical scroll inertia states to rec so fresh pointer down or
+   cancel interrupts active inertia automatically and im_gesture_on_frame advances them. */
+void im_gesture_bind_inertia(im_gesture_recognizer *rec, im_scroll_inertia *inertia_x, im_scroll_inertia *inertia_y);
+
 /* Update the double-tap interval in milliseconds (e.g. from im_appearance.double_click_ms). */
 void im_gesture_set_double_tap_ms(im_gesture_recognizer *rec, uint32_t double_tap_ms);
 
@@ -131,7 +150,12 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
    Returns true if a hold gesture started. */
 bool im_gesture_tick(im_gesture_recognizer *rec, uint32_t now_ms, im_gesture_event *out_last);
 
-/* Query the next pending hold deadline relative to now_ms so the host can schedule im_host_request_frame.
+/* Handle one host frame callback at now_ms: advance pending hold timers, step any bound scroll
+   inertia animations, and reschedule the host frame requester while any hold or inertia remains active.
+   Returns true if a hold fired or any bound inertia animation stepped. */
+bool im_gesture_on_frame(im_gesture_recognizer *rec, uint32_t now_ms, im_gesture_event *out_last);
+
+/* Query the next pending hold deadline relative to now_ms so the host can schedule im_window_request_frame.
    Returns true and writes *out_delay_ms when a stationary contact is awaiting hold recognition. */
 bool im_gesture_next_deadline_ms(const im_gesture_recognizer *rec, uint32_t now_ms, uint32_t *out_delay_ms);
 

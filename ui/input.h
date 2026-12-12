@@ -38,6 +38,22 @@ typedef enum im_pointer_device {
     IM_DEVICE_PEN   = 2
 } im_pointer_device;
 
+/* Field validity bitmask carried on im_input_event.pointer_valid_mask and im_event.pointer_valid_mask. */
+#ifndef IM_POINTER_HAS_PRESSURE
+#define IM_POINTER_HAS_PRESSURE  0x01u
+#define IM_POINTER_HAS_TILT_X    0x02u
+#define IM_POINTER_HAS_TILT_Y    0x04u
+#define IM_POINTER_HAS_PEN_FLAGS 0x08u
+#endif
+
+/* Pen state flags carried on im_input_event.pen_flags and im_event.pen_flags. */
+#ifndef IM_PEN_FLAG_BARREL
+#define IM_PEN_FLAG_BARREL     0x01u
+#define IM_PEN_FLAG_INVERTED   0x02u
+#define IM_PEN_FLAG_ERASER     0x04u
+#define IM_PEN_FLAG_IN_CONTACT 0x08u
+#endif
+
 /* Portable input event kind routed through im_input_router. */
 typedef enum im_input_event_kind {
     IM_INPUT_POINTER_MOVE = 0,
@@ -147,6 +163,7 @@ typedef struct im_input_router {
     uint32_t multi_click_streak;
     bool alt_chord_consumed;
     bool (*gesture_hook)(IM_CONTEXT void *gesture_ctx, const im_input_event *ev, im_fixed dpi_scale);
+    void (*gesture_cancel_hook)(IM_CONTEXT void *gesture_ctx, uint32_t pointer_id, uint32_t now_ms);
     IM_CONTEXT void *gesture_ctx;
     struct im_input_dispatch_frame *active_dispatch;
 } im_input_router;
@@ -214,6 +231,12 @@ void im_input_router_set_gesture_hook(
     im_input_router *router,
     bool (*hook)(IM_CONTEXT void *gesture_ctx, const im_input_event *ev, im_fixed dpi_scale),
     IM_CONTEXT void *gesture_ctx);
+
+/* Register an optional decoupled gesture cancellation hook called when a captured contact is cleared
+   by tree teardown or invisibility so the gesture recognizer cancels that contact cleanly. */
+void im_input_router_set_gesture_cancel_hook(
+    im_input_router *router,
+    void (*cancel_hook)(IM_CONTEXT void *gesture_ctx, uint32_t pointer_id, uint32_t now_ms));
 
 /* Mark an active contact as consumed by a timer-driven gesture (such as stationary hold),
    clearing its pressed-over visual state so releasing inside the control does not click. */

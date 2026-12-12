@@ -39,16 +39,20 @@ typedef enum im_pointer_kind {
 } im_pointer_kind;
 
 /* Field validity bitmask carried on im_event.pointer_valid_mask. */
+#ifndef IM_POINTER_HAS_PRESSURE
 #define IM_POINTER_HAS_PRESSURE  0x01u
 #define IM_POINTER_HAS_TILT_X    0x02u
 #define IM_POINTER_HAS_TILT_Y    0x04u
 #define IM_POINTER_HAS_PEN_FLAGS 0x08u
+#endif
 
 /* Pen state flags carried on im_event.pen_flags. */
+#ifndef IM_PEN_FLAG_BARREL
 #define IM_PEN_FLAG_BARREL     0x01u
 #define IM_PEN_FLAG_INVERTED   0x02u
 #define IM_PEN_FLAG_ERASER     0x04u
 #define IM_PEN_FLAG_IN_CONTACT 0x08u
+#endif
 
 /* What the user or system did (existing enum values preserved at 0..4; new kinds appended). */
 typedef enum im_event_kind {

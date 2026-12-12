@@ -143,20 +143,124 @@ static bool pen_ctrl_handler(im_routed_event *ev, void *ctx) {
 }
 
 typedef struct gest_log {
-    im_gesture_event items[32];
+    im_gesture_event items[64];
     int count;
 } gest_log;
 
 static void on_gest(const im_gesture_event *ev, void *ctx) {
     gest_log *g = (gest_log *)ctx;
-    if (g->count < 32) g->items[g->count++] = *ev;
+    if (g->count < 64) g->items[g->count++] = *ev;
+}
+
+typedef struct destroy_on_tap_ctx {
+    im_tree *tree;
+    im_node *parent;
+    im_node *target;
+    int fired;
+} destroy_on_tap_ctx;
+
+static void on_gest_destroy_target(const im_gesture_event *ev, void *ctx) {
+    destroy_on_tap_ctx *dc = (destroy_on_tap_ctx *)ctx;
+    if (ev->kind == IM_GESTURE_TAP && dc->target) {
+        dc->fired++;
+        im_tree_remove_child(dc->tree, dc->parent, dc->target);
+        im_tree_destroy_subtree(dc->tree, dc->target);
+        dc->target = NULL;
+    }
+}
+
+typedef struct custom_drag_ctx {
+    int down_seen;
+    int move_seen;
+    im_fixed last_lx;
+    im_fixed last_ly;
+} custom_drag_ctx;
+
+static bool custom_drag_handler(im_routed_event *ev, void *ctx) {
+    custom_drag_ctx *cd = (custom_drag_ctx *)ctx;
+    if (ev->current_target != ev->original_target) return false;
+    if (ev->input.kind == IM_INPUT_POINTER_DOWN) {
+        cd->down_seen++;
+        return true; /* consume PointerDown like a slider or drawing canvas */
+    }
+    if (ev->input.kind == IM_INPUT_POINTER_MOVE) {
+        cd->move_seen++;
+        cd->last_lx = ev->local_x;
+        cd->last_ly = ev->local_y;
+        return true;
+    }
+    return false;
+}
+
+typedef struct mock_frame_sched {
+    int count;
+    uint32_t last_delay;
+} mock_frame_sched;
+
+static bool mock_req_frame(void *ctx, uint32_t delay_ms) {
+    mock_frame_sched *s = (mock_frame_sched *)ctx;
+    s->count++;
+    s->last_delay = delay_ms;
+    return true;
+}
+
+static bool fail_pen_query_ptr(void *user, uint32_t pointer_id, im_win_pointer_sample *out) {
+    (void)user;
+    (void)pointer_id;
+    out->kind = IM_POINTER_KIND_PEN;
+    return false;
+}
+
+static int parse_i64_w(const wchar_t **pp, int64_t *out) {
+    const wchar_t *p = *pp;
+    while (*p == L' ' || *p == L'\t') p++;
+    if (!*p) return 0;
+    int neg = 0;
+    if (*p == L'-') { neg = 1; p++; }
+    if (*p < L'0' || *p > L'9') return 0;
+    int64_t v = 0;
+    while (*p >= L'0' && *p <= L'9') {
+        v = v * 10 + (int64_t)(*p - L'0');
+        p++;
+    }
+    *out = neg ? -v : v;
+    *pp = p;
+    return 1;
 }
 
 static int run_probe_inertia(void) {
-    /* Print 10 instants (0..900 ms) of free-scroll inertia and over-scroll bounce for live WinUI comparison. */
-    const uint32_t times[10] = { 0u, 50u, 100u, 150u, 200u, 300u, 400u, 500u, 700u, 900u };
+    /* Print 10 instants of free-scroll inertia and over-scroll bounce for live WinUI comparison.
+       Optional args after --probe-inertia: <start_fixed> <vel_fixed> <min_fixed> <max_fixed> <t0..t9>. */
+    im_fixed start_pos = 0;
+    im_fixed vel = 1200 * IM_ONE;
+    im_fixed min_off = 0;
+    im_fixed max_off = 2000 * IM_ONE;
+    uint32_t times[10] = { 0u, 50u, 100u, 150u, 200u, 300u, 400u, 500u, 700u, 900u };
+
+    const wchar_t *cmd = GetCommandLineW();
+    const wchar_t *p = cmd;
+    while (*p) {
+        if (p[0] == L'-' && p[1] == L'-' && p[2] == L'p' && p[3] == L'r' && p[4] == L'o' &&
+            p[5] == L'b' && p[6] == L'e' && p[7] == L'-' && p[8] == L'i' && p[9] == L'n' &&
+            p[10] == L'e' && p[11] == L'r' && p[12] == L't' && p[13] == L'i' && p[14] == L'a') {
+            p += 15;
+            int64_t vals[14];
+            int n = 0;
+            while (n < 14 && parse_i64_w(&p, &vals[n])) n++;
+            if (n == 14) {
+                start_pos = (im_fixed)vals[0];
+                vel = (im_fixed)vals[1];
+                min_off = (im_fixed)vals[2];
+                max_off = (im_fixed)vals[3];
+                for (int i = 0; i < 10; i++) times[i] = (uint32_t)vals[4 + i];
+            }
+            break;
+        }
+        p++;
+    }
+
     im_scroll_inertia free_in;
-    im_scroll_inertia_start(&free_in, 0, 1200 * IM_ONE, 0, 2000 * IM_ONE, 0u);
+    im_scroll_inertia_start(&free_in, start_pos, vel, min_off, max_off, 0u);
     put_s("FREE");
     for (int i = 0; i < 10; i++) {
         put_s(" ");
@@ -175,9 +279,102 @@ static int run_probe_inertia(void) {
     return 0;
 }
 
+static int run_probe_gestures(void) {
+    /* Run the recorded gesture scripts through production ui/gesture.c for 1:1 comparison
+       with live WinUI 3 in tests/test_live.py. */
+    im_gesture_recognizer g;
+    im_gesture_init(&g, 500u);
+    gest_log gl = { 0 };
+    im_gesture_set_callback(&g, on_gest, &gl);
+
+    /* 1. Single tap */
+    im_input_event e = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 1u, .dev_x = 100 * IM_ONE, .dev_y = 100 * IM_ONE, .timestamp_ms = 1000u };
+    (void)im_gesture_process(&g, &e, IM_ONE, NULL);
+    e.kind = IM_INPUT_POINTER_UP; e.timestamp_ms = 1030u;
+    (void)im_gesture_process(&g, &e, IM_ONE, NULL);
+    put_s("TAP "); put_i64(gl.count > 0 && gl.items[gl.count - 1].kind == IM_GESTURE_TAP ? 1 : 0); put_s("\n");
+
+    /* 2. Double tap (second tap 120 ms later) */
+    e.kind = IM_INPUT_POINTER_DOWN; e.pointer_id = 2u; e.timestamp_ms = 1150u;
+    (void)im_gesture_process(&g, &e, IM_ONE, NULL);
+    e.kind = IM_INPUT_POINTER_UP; e.timestamp_ms = 1180u;
+    (void)im_gesture_process(&g, &e, IM_ONE, NULL);
+    put_s("DOUBLE_TAP "); put_i64(gl.count > 0 && gl.items[gl.count - 1].kind == IM_GESTURE_DOUBLE_TAP ? 1 : 0); put_s("\n");
+
+    /* 3. Hold (stationary 900 ms) */
+    gl.count = 0;
+    e.kind = IM_INPUT_POINTER_DOWN; e.pointer_id = 3u; e.timestamp_ms = 2000u;
+    (void)im_gesture_process(&g, &e, IM_ONE, NULL);
+    uint32_t delay = 0u;
+    bool has_dl = im_gesture_next_deadline_ms(&g, 2000u, &delay);
+    (void)im_gesture_tick(&g, 2900u, NULL);
+    e.kind = IM_INPUT_POINTER_UP; e.timestamp_ms = 2950u;
+    (void)im_gesture_process(&g, &e, IM_ONE, NULL);
+    int hold_ok = (has_dl && delay == 800u && gl.count == 2 &&
+                   gl.items[0].kind == IM_GESTURE_HOLD_START && gl.items[1].kind == IM_GESTURE_HOLD_END) ? 1 : 0;
+    put_s("HOLD "); put_i64(hold_ok); put_s(" "); put_i64(delay); put_s("\n");
+
+    /* 4. Drag (+60 DIP X) */
+    gl.count = 0;
+    e.kind = IM_INPUT_POINTER_DOWN; e.pointer_id = 4u; e.dev_x = 100 * IM_ONE; e.dev_y = 100 * IM_ONE; e.timestamp_ms = 4000u;
+    (void)im_gesture_process(&g, &e, IM_ONE, NULL);
+    for (int s = 1; s <= 6; s++) {
+        e.kind = IM_INPUT_POINTER_MOVE; e.dev_x = (100 + s * 10) * IM_ONE; e.timestamp_ms = 4000u + (uint32_t)(s * 16);
+        (void)im_gesture_process(&g, &e, IM_ONE, NULL);
+    }
+    e.kind = IM_INPUT_POINTER_UP; e.timestamp_ms = 4110u;
+    (void)im_gesture_process(&g, &e, IM_ONE, NULL);
+    int drag_ok = (gl.count >= 2 && gl.items[0].kind == IM_GESTURE_DRAG_START &&
+                   gl.items[gl.count - 1].kind == IM_GESTURE_DRAG_END &&
+                   gl.items[gl.count - 1].total_dx == 60 * IM_ONE) ? 1 : 0;
+    put_s("DRAG "); put_i64(drag_ok); put_s("\n");
+
+    /* 5. Two-finger pinch (40 DIP -> 120 DIP => scale 3.0) */
+    gl.count = 0;
+    im_input_event pa = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 5u, .dev_x = 80 * IM_ONE, .dev_y = 100 * IM_ONE, .timestamp_ms = 5000u };
+    im_input_event pb = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 6u, .dev_x = 120 * IM_ONE, .dev_y = 100 * IM_ONE, .timestamp_ms = 5000u };
+    (void)im_gesture_process(&g, &pa, IM_ONE, NULL);
+    (void)im_gesture_process(&g, &pb, IM_ONE, NULL);
+    pa.kind = IM_INPUT_POINTER_MOVE; pa.dev_x = 40 * IM_ONE; pa.timestamp_ms = 5040u;
+    pb.kind = IM_INPUT_POINTER_MOVE; pb.dev_x = 160 * IM_ONE; pb.timestamp_ms = 5040u;
+    (void)im_gesture_process(&g, &pa, IM_ONE, NULL);
+    (void)im_gesture_process(&g, &pb, IM_ONE, NULL);
+    im_fixed max_sc = 0;
+    for (int i = 0; i < gl.count; i++) {
+        if (gl.items[i].kind == IM_GESTURE_PINCH_DELTA && gl.items[i].scale > max_sc) max_sc = gl.items[i].scale;
+    }
+    pa.kind = IM_INPUT_POINTER_UP; pa.timestamp_ms = 5080u;
+    pb.kind = IM_INPUT_POINTER_UP; pb.timestamp_ms = 5080u;
+    (void)im_gesture_process(&g, &pa, IM_ONE, NULL);
+    (void)im_gesture_process(&g, &pb, IM_ONE, NULL);
+    int pinch_ok = (max_sc >= (3 * IM_ONE - 1024) && max_sc <= (3 * IM_ONE + 1024) &&
+                    gl.items[gl.count - 1].kind == IM_GESTURE_PINCH_END) ? 1 : 0;
+    put_s("PINCH "); put_i64(pinch_ok); put_s(" "); put_i64(max_sc); put_s("\n");
+
+    /* 6. Two-finger cancel: cancel finger 7, finger 8 remains active and releases cleanly */
+    gl.count = 0;
+    im_input_event c7 = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 7u, .dev_x = 80 * IM_ONE, .dev_y = 100 * IM_ONE, .timestamp_ms = 6000u };
+    im_input_event c8 = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 8u, .dev_x = 120 * IM_ONE, .dev_y = 100 * IM_ONE, .timestamp_ms = 6000u };
+    (void)im_gesture_process(&g, &c7, IM_ONE, NULL);
+    (void)im_gesture_process(&g, &c8, IM_ONE, NULL);
+    c7.kind = IM_INPUT_POINTER_CANCEL; c7.timestamp_ms = 6030u;
+    (void)im_gesture_process(&g, &c7, IM_ONE, NULL);
+    int saw_cancel = 0;
+    for (int i = 0; i < gl.count; i++) {
+        if (gl.items[i].kind == IM_GESTURE_CANCEL && gl.items[i].pointer_id == 7u) saw_cancel = 1;
+    }
+    c8.kind = IM_INPUT_POINTER_UP; c8.timestamp_ms = 6060u;
+    (void)im_gesture_process(&g, &c8, IM_ONE, NULL);
+    put_s("CANCEL "); put_i64(saw_cancel && g.active_count == 0u ? 1 : 0); put_s("\n");
+    return 0;
+}
+
 int im_main(void) {
     if (im_has_argument(L"--probe-inertia")) {
         return run_probe_inertia();
+    }
+    if (im_has_argument(L"--probe-gestures")) {
+        return run_probe_gestures();
     }
 
     im_allocator alloc = { .alloc = raw_alloc, .realloc = raw_realloc, .free = raw_free };
@@ -282,7 +479,26 @@ int im_main(void) {
     im_window_close(&win);
     im_win_set_pointer_ops(NULL);
 
-    /* 2. End-to-end pen delivery into portable im_input_router + receiving control handler. */
+    /* 1b. Pen query failure: preserves IM_POINTER_KIND_PEN while falling back to lParam coordinates. */
+    im_win_pointer_ops fail_pen_ops = {
+        .query_pointer = fail_pen_query_ptr,
+        .screen_to_client = mock_s2c,
+        .now_ms = mock_now,
+        .user = &tbl,
+    };
+    im_win_set_pointer_ops(&fail_pen_ops);
+    im_event pen_fb = { 0 };
+    if (!im_win_pointer_decode_message(NULL, WM_POINTERDOWN_T, (WPARAM)209u, (LPARAM)((77 << 16) | 66), 0u, &pen_fb)) return 51;
+    if (pen_fb.pointer_kind != IM_POINTER_KIND_PEN || pen_fb.x != 66 || pen_fb.y != 77) return 52;
+    im_win_set_pointer_ops(NULL);
+
+    /* 1c. Backward-compatible zero-initialized IM_TOUCH_* translates to IM_DEVICE_TOUCH (not MOUSE). */
+    im_event legacy_touch = { .kind = IM_TOUCH_DOWN, .pointer_id = 7u, .x = 30, .y = 30 };
+    im_input_event legacy_in = { 0 };
+    if (!im_win_event_to_input(&legacy_touch, &legacy_in) || legacy_in.device != IM_DEVICE_TOUCH) return 53;
+
+    /* 2. End-to-end pen delivery into portable im_input_router + receiving control handler.
+          Also prove im_input_router_init zeroes garbage stack storage (no uninitialized gesture_hook). */
     im_tree tree = { 0 };
     if (!im_tree_init(&tree, alloc)) return 13;
     im_node *root = im_tree_create_node(&tree, IM_ELEM_CANVAS, "Root");
@@ -297,12 +513,15 @@ int im_main(void) {
     im_tree_append_child(&tree, root, btn);
     im_tree_append_child(&tree, root, btn2);
     tree.root = root;
-    im_layout_run(&tree, root, 360 * IM_ONE, 180 * IM_ONE, IM_ONE);
+    im_layout_run(&tree, root, 360 * IM_ONE, 260 * IM_ONE, IM_ONE);
 
     im_focus_manager fm = { 0 };
     im_focus_init(&fm, &tree);
-    im_input_router router = { 0 };
+    im_input_router router;
+    memset(&router, 0xAA, sizeof(router));
     if (!im_input_router_init(&router, &tree, &fm, IM_ONE)) return 14;
+    if (router.gesture_hook != NULL || router.gesture_cancel_hook != NULL || router.wheel_accum_x != 0 ||
+        router.scroll_rem_x != 0 || router.scroll_rem_y != 0) return 54;
     pen_ctrl_ctx pc = { 0 };
     im_input_router_set_handler(&router, pen_ctrl_handler, &pc);
 
@@ -316,26 +535,27 @@ int im_main(void) {
     im_input_event pen_cancel = { .kind = IM_INPUT_POINTER_CANCEL, .device = IM_DEVICE_PEN, .pointer_id = 201u, .timestamp_ms = 1210u };
     (void)im_input_route(&router, &pen_cancel);
 
-    /* 3. High-res fractional wheel/touchpad accumulation on BOTH axes + direction reversal + 0/page modes. */
+    /* 3. High-res fractional wheel/touchpad accumulation on BOTH axes (including single-unit +1 steps with
+          nonzero fractional remainders 48/120), direction reversal, and 0/page modes. */
     im_appearance app;
     im_appearance_defaults(&app);
     app.scroll_lines = 3u;
     im_input_router_apply_appearance(&router, &app);
     im_fixed sum_x = 0, sum_y = 0;
     bool is_page = false;
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 120; i++) {
         im_fixed sdx = 0, sdy = 0;
-        im_input_wheel_scroll(&router, 15, 15, true, 16 * IM_ONE, 160 * IM_ONE, &sdx, &sdy, &is_page);
-        if (sdx <= 0 || sdy <= 0 || is_page) return 17; /* every small step moves smoothly */
+        im_input_wheel_scroll(&router, 1, 1, true, 16 * IM_ONE, 160 * IM_ONE, &sdx, &sdy, &is_page);
+        if (sdx <= 0 || sdy <= 0 || is_page) return 17;
         sum_x += sdx;
         sum_y += sdy;
     }
-    /* Sum of 8 x 15 must equal exact 1 detent (3 lines * 16 px = 48 px). */
+    /* Sum of 120 x 1 must equal exact 1 detent (3 lines * 16 px = 48 px = 3145728 subpixels). */
     if (sum_x != 48 * IM_ONE || sum_y != 48 * IM_ONE) return 18;
-    /* Direction reversal mid-detent: +15 then -15 nets 0. */
+    /* Direction reversal mid-detent: +1 then -1 nets 0. */
     im_fixed rdx1 = 0, rdy1 = 0, rdx2 = 0, rdy2 = 0;
-    im_input_wheel_scroll(&router, 15, 15, true, 16 * IM_ONE, 160 * IM_ONE, &rdx1, &rdy1, &is_page);
-    im_input_wheel_scroll(&router, -15, -15, true, 16 * IM_ONE, 160 * IM_ONE, &rdx2, &rdy2, &is_page);
+    im_input_wheel_scroll(&router, 1, 1, true, 16 * IM_ONE, 160 * IM_ONE, &rdx1, &rdy1, &is_page);
+    im_input_wheel_scroll(&router, -1, -1, true, 16 * IM_ONE, 160 * IM_ONE, &rdx2, &rdy2, &is_page);
     if (rdx1 + rdx2 != 0 || rdy1 + rdy2 != 0) return 19;
     /* scroll_lines == 0 produces 0; scroll_lines == PAGE produces page_step_px per detent. */
     app.scroll_lines = 0u;
@@ -368,15 +588,23 @@ int im_main(void) {
     (void)im_input_route(&router, &tu2);
     if (glog.count != 2 || glog.items[1].kind != IM_GESTURE_DOUBLE_TAP) return 23;
 
-    /* 4c. Stationary hold driven by deadline + im_gesture_tick (no extra pointer moves) -> suppresses click! */
+    /* 4c. Stationary hold driven by automatic frame scheduling + im_gesture_on_frame -> suppresses click! */
+    mock_frame_sched sched = { 0 };
+    im_gesture_set_frame_requester(&gest, mock_req_frame, &sched);
     im_input_event hd = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 12u, .dev_x = 60 * IM_ONE, .dev_y = 60 * IM_ONE, .timestamp_ms = 3000u };
     (void)im_input_route(&router, &hd);
+    if (sched.count != 1 || sched.last_delay != 800u) return 55;
     uint32_t delay_ms = 0u;
     if (!im_gesture_next_deadline_ms(&gest, 3000u, &delay_ms) || delay_ms != 800u) return 24;
-    if (im_gesture_tick(&gest, 3500u, NULL)) return 25; /* not yet 800 ms */
-    if (!im_gesture_tick(&gest, 3800u, NULL)) return 26; /* fires IM_GESTURE_HOLD_START */
+    if (im_gesture_on_frame(&gest, 3500u, NULL)) return 25; /* not yet 800 ms, reschedules 300 ms */
+    if (sched.last_delay != 300u) return 56;
+    if (!im_gesture_on_frame(&gest, 3800u, NULL)) return 26; /* fires IM_GESTURE_HOLD_START */
     if (glog.items[glog.count - 1].kind != IM_GESTURE_HOLD_START) return 27;
     if (im_input_is_pressed_inside(&router, 12u)) return 45; /* hold immediately clears pressed state */
+    /* Stationary move after hold does not spuriously request repaint. */
+    im_input_event hm_still = { .kind = IM_INPUT_POINTER_MOVE, .device = IM_DEVICE_TOUCH, .pointer_id = 12u, .dev_x = 60 * IM_ONE, .dev_y = 60 * IM_ONE, .timestamp_ms = 3850u };
+    im_input_result r_still = im_input_route(&router, &hm_still);
+    if (r_still.needs_repaint) return 57;
     im_input_event hu = { .kind = IM_INPUT_POINTER_UP, .device = IM_DEVICE_TOUCH, .pointer_id = 12u, .dev_x = 60 * IM_ONE, .dev_y = 60 * IM_ONE, .timestamp_ms = 3900u };
     im_input_result r_hold = im_input_route(&router, &hu);
     if (r_hold.outcome == IM_INPUT_OUTCOME_CLICK || glog.items[glog.count - 1].kind != IM_GESTURE_HOLD_END) return 28;
@@ -411,53 +639,130 @@ int im_main(void) {
     im_input_result r_pb = im_input_route(&router, &pb_u);
     if (r_pa.outcome == IM_INPUT_OUTCOME_CLICK || r_pb.outcome == IM_INPUT_OUTCOME_CLICK) return 31;
 
-    /* 4f. Clean cancellation of contact 301 on btn while 302 on btn2 stays active and completes cleanly.
-           First detach gesture recognizer to verify pure router multi-contact isolation without pinch pairing. */
-    im_gesture_attach_router(NULL, &router);
-    im_input_event c1_d = { .kind = IM_INPUT_POINTER_DOWN,   .device = IM_DEVICE_TOUCH, .pointer_id = 301u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6000u };
-    im_input_event c2_d = { .kind = IM_INPUT_POINTER_DOWN,   .device = IM_DEVICE_TOUCH, .pointer_id = 302u, .dev_x = 240 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6010u };
-    im_input_event c1_x = { .kind = IM_INPUT_POINTER_CANCEL, .device = IM_DEVICE_TOUCH, .pointer_id = 301u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6050u };
-    im_input_event c1_u = { .kind = IM_INPUT_POINTER_UP,     .device = IM_DEVICE_TOUCH, .pointer_id = 301u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6060u };
-    im_input_event c2_u = { .kind = IM_INPUT_POINTER_UP,     .device = IM_DEVICE_TOUCH, .pointer_id = 302u, .dev_x = 240 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6070u };
-    (void)im_input_route(&router, &c1_d);
-    (void)im_input_route(&router, &c2_d);
-    if (!im_input_is_pressed_inside(&router, 301u) || !im_input_is_pressed_inside(&router, 302u)) return 32;
-    (void)im_input_route(&router, &c1_x);
-    if (im_input_is_pressed_inside(&router, 301u) || im_input_captured_node(&router, 301u) != NULL) return 33;
-    if (!im_input_is_pressed_inside(&router, 302u) || im_input_captured_node(&router, 302u) != btn2) return 46;
-    im_input_result r_late = im_input_route(&router, &c1_u);
-    if (r_late.outcome == IM_INPUT_OUTCOME_CLICK) return 34;
-    im_input_result r_c2 = im_input_route(&router, &c2_u);
-    if (r_c2.outcome != IM_INPUT_OUTCOME_CLICK || r_c2.target != btn2) return 47;
-
-    /* 4g. Re-attach gesture recognizer: cancel one finger mid-pinch (401) -> ends pinch, leaves no stale capture, 402 up does not click. */
-    im_gesture_attach_router(&gest, &router);
+    /* 4f. Clean cancellation with recognizer ATTACHED: cancel finger 401 mid-pinch -> ends pinch,
+           leaves no stale capture on 401, and 402 stays active until released cleanly (no click). */
     im_input_event p2a_d = { .kind = IM_INPUT_POINTER_DOWN,   .device = IM_DEVICE_TOUCH, .pointer_id = 401u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6500u };
-    im_input_event p2b_d = { .kind = IM_INPUT_POINTER_DOWN,   .device = IM_DEVICE_TOUCH, .pointer_id = 402u, .dev_x = 90 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6510u };
+    im_input_event p2b_d = { .kind = IM_INPUT_POINTER_DOWN,   .device = IM_DEVICE_TOUCH, .pointer_id = 402u, .dev_x = 240 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6510u };
     im_input_event p2a_x = { .kind = IM_INPUT_POINTER_CANCEL, .device = IM_DEVICE_TOUCH, .pointer_id = 401u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6550u };
-    im_input_event p2b_u = { .kind = IM_INPUT_POINTER_UP,     .device = IM_DEVICE_TOUCH, .pointer_id = 402u, .dev_x = 90 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6570u };
+    im_input_event p2b_u = { .kind = IM_INPUT_POINTER_UP,     .device = IM_DEVICE_TOUCH, .pointer_id = 402u, .dev_x = 240 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6570u };
     (void)im_input_route(&router, &p2a_d);
     (void)im_input_route(&router, &p2b_d);
     if (!gest.pinch_active) return 48;
     (void)im_input_route(&router, &p2a_x);
     if (gest.pinch_active || im_input_captured_node(&router, 401u) != NULL) return 49;
+    if (im_input_captured_node(&router, 402u) != btn2) return 46;
     im_input_result r_p2b = im_input_route(&router, &p2b_u);
-    if (r_p2b.outcome == IM_INPUT_OUTCOME_CLICK) return 50;
+    if (r_p2b.outcome == IM_INPUT_OUTCOME_CLICK || gest.active_count != 0u) return 50;
+
+    /* 4g. Uncaptured empty-space tap balances recognizer so next tap on btn does NOT start a phantom pinch. */
+    im_input_event emp_d = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 501u, .dev_x = 5 * IM_ONE, .dev_y = 5 * IM_ONE, .timestamp_ms = 6700u };
+    im_input_event emp_u = { .kind = IM_INPUT_POINTER_UP,   .device = IM_DEVICE_TOUCH, .pointer_id = 501u, .dev_x = 5 * IM_ONE, .dev_y = 5 * IM_ONE, .timestamp_ms = 6730u };
+    (void)im_input_route(&router, &emp_d);
+    (void)im_input_route(&router, &emp_u);
+    if (gest.active_count != 0u) return 58;
+
+    /* 4h. Mouse press held while two-finger touch pinch occurs does NOT suppress the mouse click. */
+    im_input_event md0 = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_MOUSE, .pointer_id = 0u, .dev_x = 240 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6800u };
+    im_input_event tp1 = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 511u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6810u };
+    im_input_event tp2 = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 512u, .dev_x = 90 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6820u };
+    im_input_event tp1u = { .kind = IM_INPUT_POINTER_UP,  .device = IM_DEVICE_TOUCH, .pointer_id = 511u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6840u };
+    im_input_event tp2u = { .kind = IM_INPUT_POINTER_UP,  .device = IM_DEVICE_TOUCH, .pointer_id = 512u, .dev_x = 90 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6850u };
+    im_input_event mu0 = { .kind = IM_INPUT_POINTER_UP,   .device = IM_DEVICE_MOUSE, .pointer_id = 0u, .dev_x = 240 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 6860u };
+    (void)im_input_route(&router, &md0);
+    (void)im_input_route(&router, &tp1);
+    (void)im_input_route(&router, &tp2);
+    (void)im_input_route(&router, &tp1u);
+    (void)im_input_route(&router, &tp2u);
+    im_input_result r_mouse = im_input_route(&router, &mu0);
+    if (r_mouse.outcome != IM_INPUT_OUTCOME_CLICK || r_mouse.target != btn2) return 59;
+
+    /* 4i. Drag -> second finger emits IM_GESTURE_DRAG_END before IM_GESTURE_PINCH_START;
+           pause 1000 ms after dragging before lifting yields zero release velocity. */
+    glog.count = 0;
+    im_input_event dr1 = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 521u, .dev_x = 40 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 7100u };
+    im_input_event dr2 = { .kind = IM_INPUT_POINTER_MOVE, .device = IM_DEVICE_TOUCH, .pointer_id = 521u, .dev_x = 80 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 7120u };
+    im_input_event dr3 = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 522u, .dev_x = 120 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 7140u };
+    im_input_event dr1u = { .kind = IM_INPUT_POINTER_UP,  .device = IM_DEVICE_TOUCH, .pointer_id = 521u, .dev_x = 80 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 7160u };
+    im_input_event dr2u = { .kind = IM_INPUT_POINTER_UP,  .device = IM_DEVICE_TOUCH, .pointer_id = 522u, .dev_x = 120 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 7170u };
+    (void)im_input_route(&router, &dr1);
+    (void)im_input_route(&router, &dr2);
+    (void)im_input_route(&router, &dr3);
+    if (glog.count < 3 || glog.items[glog.count - 2].kind != IM_GESTURE_DRAG_END ||
+        glog.items[glog.count - 1].kind != IM_GESTURE_PINCH_START) return 60;
+    (void)im_input_route(&router, &dr1u);
+    (void)im_input_route(&router, &dr2u);
+
+    glog.count = 0;
+    im_input_event dp1 = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 523u, .dev_x = 40 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 7300u };
+    im_input_event dp2 = { .kind = IM_INPUT_POINTER_MOVE, .device = IM_DEVICE_TOUCH, .pointer_id = 523u, .dev_x = 100 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 7320u };
+    im_input_event dp3 = { .kind = IM_INPUT_POINTER_UP,   .device = IM_DEVICE_TOUCH, .pointer_id = 523u, .dev_x = 100 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 8320u };
+    (void)im_input_route(&router, &dp1);
+    (void)im_input_route(&router, &dp2);
+    (void)im_input_route(&router, &dp3);
+    if (glog.count < 2 || glog.items[glog.count - 1].kind != IM_GESTURE_DRAG_END ||
+        glog.items[glog.count - 1].velocity_x != 0 || glog.items[glog.count - 1].velocity_y != 0) return 61;
+
+    /* 4j. Custom control consuming PointerDown still gets accurate non-zero local coordinates on PointerMove. */
+    custom_drag_ctx cd = { 0 };
+    im_input_router_set_handler(&router, custom_drag_handler, &cd);
+    im_input_event cm_d = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_MOUSE, .pointer_id = 0u, .dev_x = 30 * IM_ONE, .dev_y = 30 * IM_ONE, .timestamp_ms = 8500u };
+    im_input_event cm_m = { .kind = IM_INPUT_POINTER_MOVE, .device = IM_DEVICE_MOUSE, .pointer_id = 0u, .dev_x = 75 * IM_ONE, .dev_y = 65 * IM_ONE, .timestamp_ms = 8520u };
+    im_input_event cm_u = { .kind = IM_INPUT_POINTER_UP,   .device = IM_DEVICE_MOUSE, .pointer_id = 0u, .dev_x = 75 * IM_ONE, .dev_y = 65 * IM_ONE, .timestamp_ms = 8540u };
+    (void)im_input_route(&router, &cm_d);
+    (void)im_input_route(&router, &cm_m);
+    (void)im_input_route(&router, &cm_u);
+    if (cd.down_seen != 1 || cd.move_seen != 1 || cd.last_lx != 55 * IM_ONE || cd.last_ly != 45 * IM_ONE) return 62;
+    im_input_router_set_handler(&router, NULL, NULL);
+
+    /* 4k. Removing a captured target cancels the recognizer contact (no late hold at +900 ms). */
+    im_node *temp_btn = im_tree_create_node(&tree, IM_ELEM_BUTTON, "TempBtn");
+    temp_btn->width = 60 * IM_ONE;
+    temp_btn->height = 60 * IM_ONE;
+    temp_btn->margin = (im_thickness){ 20 * IM_ONE, 160 * IM_ONE, 0, 0 };
+    im_tree_append_child(&tree, root, temp_btn);
+    im_layout_run(&tree, root, 360 * IM_ONE, 260 * IM_ONE, IM_ONE);
+    im_input_event rm_d = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 530u, .dev_x = 40 * IM_ONE, .dev_y = 180 * IM_ONE, .timestamp_ms = 9000u };
+    (void)im_input_route(&router, &rm_d);
+    im_tree_remove_child(&tree, root, temp_btn);
+    im_tree_destroy_subtree(&tree, temp_btn);
+    if (gest.active_count != 0u || im_gesture_tick(&gest, 9900u, NULL)) return 63;
+
+    /* 4l. Tap callback destroying the captured node during IM_INPUT_POINTER_UP does not UAF or crash. */
+    im_node *kill_btn = im_tree_create_node(&tree, IM_ELEM_BUTTON, "KillBtn");
+    kill_btn->width = 60 * IM_ONE;
+    kill_btn->height = 60 * IM_ONE;
+    kill_btn->margin = (im_thickness){ 20 * IM_ONE, 160 * IM_ONE, 0, 0 };
+    im_tree_append_child(&tree, root, kill_btn);
+    im_layout_run(&tree, root, 360 * IM_ONE, 260 * IM_ONE, IM_ONE);
+    destroy_on_tap_ctx dtc = { .tree = &tree, .parent = root, .target = kill_btn, .fired = 0 };
+    im_gesture_set_callback(&gest, on_gest_destroy_target, &dtc);
+    im_input_event kd = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 531u, .dev_x = 40 * IM_ONE, .dev_y = 180 * IM_ONE, .timestamp_ms = 10000u };
+    im_input_event ku = { .kind = IM_INPUT_POINTER_UP,   .device = IM_DEVICE_TOUCH, .pointer_id = 531u, .dev_x = 40 * IM_ONE, .dev_y = 180 * IM_ONE, .timestamp_ms = 10030u };
+    (void)im_input_route(&router, &kd);
+    im_input_result r_kill = im_input_route(&router, &ku);
+    if (dtc.fired != 1 || r_kill.target != NULL || r_kill.outcome == IM_INPUT_OUTCOME_CLICK) return 64;
+    im_gesture_set_callback(&gest, on_gest, &glog);
 
     /* Subsequent fresh tap on same pointer_id 301 works cleanly. */
-    im_input_event c1_d2 = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 301u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 7000u };
-    im_input_event c1_u2 = { .kind = IM_INPUT_POINTER_UP,   .device = IM_DEVICE_TOUCH, .pointer_id = 301u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 7040u };
+    im_input_event c1_d2 = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 301u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 11000u };
+    im_input_event c1_u2 = { .kind = IM_INPUT_POINTER_UP,   .device = IM_DEVICE_TOUCH, .pointer_id = 301u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 11040u };
     (void)im_input_route(&router, &c1_d2);
     im_input_result r_next = im_input_route(&router, &c1_u2);
     if (r_next.outcome != IM_INPUT_OUTCOME_CLICK) return 35;
 
-    /* 5. Scroll inertia & over-scroll bounce + fresh-input interruption. */
+    /* 5. Scroll inertia & over-scroll bounce + 32-bit rollover + fresh-input interruption via im_input_route. */
     im_scroll_inertia in;
     im_scroll_inertia_start(&in, 0, 1200 * IM_ONE, 0, 2000 * IM_ONE, 0u);
     im_fixed p100 = im_scroll_inertia_eval_at(&in, 100u);
     im_fixed p500 = im_scroll_inertia_eval_at(&in, 500u);
     im_fixed p3000 = im_scroll_inertia_eval_at(&in, 3000u);
     if (p100 <= 0 || p500 <= p100 || p3000 <= p500 || p3000 > 700 * IM_ONE) return 36;
+
+    /* 32-bit rollover across UINT32_MAX - 10 -> 20 ms advances inertia cleanly. */
+    im_scroll_inertia rin;
+    im_scroll_inertia_start(&rin, 0, 1200 * IM_ONE, 0, 2000 * IM_ONE, 0xFFFFFFF5u);
+    im_fixed rpos = 0;
+    if (!im_scroll_inertia_step(&rin, 20u, &rpos) || rpos <= 0) return 65;
 
     /* Over-scroll bounce: start near max_offset (1950) with +1500 DIP/s -> overshoots > 2000, springs back to 2000. */
     im_scroll_inertia bin;
@@ -470,14 +775,24 @@ int im_main(void) {
     }
     if (!bin.bounced || peak <= 2005 * IM_ONE || bin.active || bin.pos != 2000 * IM_ONE) return 37;
 
-    /* Interruption by fresh input freezes position immediately. */
+    /* Interruption by fresh input routed through im_input_route (bound via im_gesture_bind_inertia). */
     im_scroll_inertia iin;
-    im_scroll_inertia_start(&iin, 0, 1200 * IM_ONE, 0, 2000 * IM_ONE, 0u);
-    im_fixed mid = 0;
-    if (!im_scroll_inertia_step(&iin, 80u, &mid) || mid <= 0) return 38;
-    im_scroll_inertia_stop(&iin);
+    im_scroll_inertia_start(&iin, 0, 1200 * IM_ONE, 0, 2000 * IM_ONE, 12000u);
+    im_gesture_bind_inertia(&gest, NULL, &iin);
+    if (!im_gesture_on_frame(&gest, 12080u, NULL) || iin.pos <= 0 || !iin.active) return 38;
+    im_fixed mid = iin.pos;
+    im_input_event stop_ev = { .kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_TOUCH, .pointer_id = 600u, .dev_x = 50 * IM_ONE, .dev_y = 50 * IM_ONE, .timestamp_ms = 12090u };
+    (void)im_input_route(&router, &stop_ev);
+    if (iin.active) return 66;
     im_fixed after = 0;
-    if (im_scroll_inertia_step(&iin, 400u, &after) || after != mid) return 39;
+    if (im_scroll_inertia_step(&iin, 12400u, &after) || after != mid) return 39;
+    im_gesture_bind_inertia(&gest, NULL, NULL);
+
+    /* Negative client coordinate at 150% DPI through to_dip does not UB/fail. */
+    im_input_event neg_ev = { .kind = IM_INPUT_POINTER_MOVE, .device = IM_DEVICE_TOUCH, .pointer_id = 600u, .dev_x = -IM_ONE, .dev_y = -IM_ONE, .timestamp_ms = 12100u };
+    (void)im_gesture_process(&gest, &neg_ev, (3 * IM_ONE) / 2, NULL);
+    im_input_event neg_u = { .kind = IM_INPUT_POINTER_UP, .device = IM_DEVICE_TOUCH, .pointer_id = 600u, .dev_x = -IM_ONE, .dev_y = -IM_ONE, .timestamp_ms = 12110u };
+    (void)im_input_route(&router, &neg_u);
 
     im_input_router_destroy(&router);
     im_focus_destroy(&fm);

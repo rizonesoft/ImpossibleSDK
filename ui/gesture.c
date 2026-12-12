@@ -17,17 +17,42 @@ static uint64_t isqrt64(uint64_t n) {
     return x;
 }
 
+static im_fixed sat_sub(im_fixed a, im_fixed b) {
+    int64_t d = (int64_t)a - (int64_t)b;
+    if (d > INT32_MAX) return INT32_MAX;
+    if (d < INT32_MIN) return INT32_MIN;
+    return (im_fixed)d;
+}
+
+static bool ms_elapsed(uint32_t earlier, uint32_t later, uint32_t *out_dt) {
+    uint32_t diff = (uint32_t)(later - earlier);
+    if (diff >= 0x80000000u) {
+        if (out_dt) *out_dt = 0u;
+        return false;
+    }
+    if (out_dt) *out_dt = diff;
+    return true;
+}
+
 static im_fixed fixed_dist(im_fixed x0, im_fixed y0, im_fixed x1, im_fixed y1) {
     int64_t dx = (int64_t)x1 - (int64_t)x0;
     int64_t dy = (int64_t)y1 - (int64_t)y0;
-    uint64_t d2 = (uint64_t)(dx * dx) + (uint64_t)(dy * dy);
-    uint64_t r = isqrt64(d2);
+    uint64_t adx = (dx < 0) ? (uint64_t)(-dx) : (uint64_t)dx;
+    uint64_t ady = (dy < 0) ? (uint64_t)(-dy) : (uint64_t)dy;
+    unsigned shift = 0u;
+    if (adx > 0xB504F333ULL || ady > 0xB504F333ULL) {
+        adx >>= 1;
+        ady >>= 1;
+        shift = 1u;
+    }
+    uint64_t d2 = adx * adx + ady * ady;
+    uint64_t r = isqrt64(d2) << shift;
     return (r > (uint64_t)INT32_MAX) ? INT32_MAX : (im_fixed)r;
 }
 
 static im_fixed to_dip(im_fixed dev_px, im_fixed dpi_scale) {
     if (dpi_scale <= 0 || dpi_scale == IM_ONE) return dev_px;
-    int64_t num = (int64_t)dev_px << 16;
+    int64_t num = (int64_t)dev_px * (int64_t)IM_ONE;
     int64_t q = (num >= 0) ? ((num + dpi_scale / 2) / dpi_scale)
                            : ((num - dpi_scale / 2) / dpi_scale);
     if (q > INT32_MAX) return INT32_MAX;
@@ -102,6 +127,43 @@ void im_gesture_set_callback(im_gesture_recognizer *rec, im_gesture_fn cb, IM_CO
     rec->callback_ctx = ctx;
 }
 
+void im_gesture_set_frame_requester(im_gesture_recognizer *rec, im_gesture_request_frame_fn fn, IM_CONTEXT void *ctx) {
+    if (!rec) return;
+    rec->request_frame = fn;
+    rec->request_frame_ctx = ctx;
+}
+
+void im_gesture_bind_inertia(im_gesture_recognizer *rec, im_scroll_inertia *inertia_x, im_scroll_inertia *inertia_y) {
+    if (!rec) return;
+    rec->inertia_x = inertia_x;
+    rec->inertia_y = inertia_y;
+}
+
+static void gesture_stop_bound_inertia(im_gesture_recognizer *rec) {
+    if (!rec) return;
+    if (rec->inertia_x && rec->inertia_x->active) {
+        im_scroll_inertia_stop(rec->inertia_x);
+    }
+    if (rec->inertia_y && rec->inertia_y->active) {
+        im_scroll_inertia_stop(rec->inertia_y);
+    }
+}
+
+static void gesture_schedule_next_frame(const im_gesture_recognizer *rec, uint32_t now_ms) {
+    if (!rec || !rec->request_frame) return;
+    bool inertia_active = (rec->inertia_x && rec->inertia_x->active) ||
+                          (rec->inertia_y && rec->inertia_y->active);
+    uint32_t hold_delay = 0u;
+    bool has_hold = im_gesture_next_deadline_ms(rec, now_ms, &hold_delay);
+    if (inertia_active) {
+        uint32_t delay = 16u;
+        if (has_hold && hold_delay < delay) delay = hold_delay;
+        (void)rec->request_frame(rec->request_frame_ctx, delay);
+    } else if (has_hold) {
+        (void)rec->request_frame(rec->request_frame_ctx, hold_delay);
+    }
+}
+
 void im_gesture_set_double_tap_ms(im_gesture_recognizer *rec, uint32_t double_tap_ms) {
     if (!rec) return;
     rec->double_tap_ms = (double_tap_ms > 0u) ? double_tap_ms : 500u;
@@ -125,8 +187,8 @@ static void end_pinch(im_gesture_recognizer *rec, uint32_t now_ms, im_gesture_ev
         .secondary_id = rec->pinch_id_b,
         .x = rec->pinch_last_cx,
         .y = rec->pinch_last_cy,
-        .total_dx = rec->pinch_last_cx - rec->pinch_start_cx,
-        .total_dy = rec->pinch_last_cy - rec->pinch_start_cy,
+        .total_dx = sat_sub(rec->pinch_last_cx, rec->pinch_start_cx),
+        .total_dy = sat_sub(rec->pinch_last_cy, rec->pinch_start_cy),
         .scale = rec->pinch_scale,
         .delta_scale = IM_ONE,
         .timestamp_ms = now_ms,
@@ -182,7 +244,8 @@ bool im_gesture_next_deadline_ms(const im_gesture_recognizer *rec, uint32_t now_
     for (uint32_t i = 0u; i < IM_GESTURE_MAX_CONTACTS; i++) {
         const im_gesture_contact *c = &rec->contacts[i];
         if (!c->active || c->consumed || c->holding || c->dragging || c->down_ms == 0u) continue;
-        uint32_t elapsed = (now_ms >= c->down_ms) ? (now_ms - c->down_ms) : 0u;
+        uint32_t elapsed = 0u;
+        (void)ms_elapsed(c->down_ms, now_ms, &elapsed);
         uint32_t rem = (elapsed >= rec->hold_ms) ? 0u : (rec->hold_ms - elapsed);
         if (!found || rem < best) {
             best = rem;
@@ -200,7 +263,8 @@ bool im_gesture_tick(im_gesture_recognizer *rec, uint32_t now_ms, im_gesture_eve
     for (uint32_t i = 0u; i < IM_GESTURE_MAX_CONTACTS; i++) {
         im_gesture_contact *c = &rec->contacts[i];
         if (!c->active || c->consumed || c->holding || c->dragging || c->down_ms == 0u) continue;
-        if (now_ms >= c->down_ms && (uint32_t)(now_ms - c->down_ms) >= rec->hold_ms) {
+        uint32_t elapsed = 0u;
+        if (ms_elapsed(c->down_ms, now_ms, &elapsed) && elapsed >= rec->hold_ms) {
             c->holding = true;
             c->consumed = true;
             if (rec->attached_router && rec->suppress_contact_fn) {
@@ -222,6 +286,21 @@ bool im_gesture_tick(im_gesture_recognizer *rec, uint32_t now_ms, im_gesture_eve
     return fired;
 }
 
+bool im_gesture_on_frame(im_gesture_recognizer *rec, uint32_t now_ms, im_gesture_event *out_last) {
+    if (!rec) return false;
+    bool progressed = im_gesture_tick(rec, now_ms, out_last);
+    if (rec->inertia_x && rec->inertia_x->active) {
+        (void)im_scroll_inertia_step(rec->inertia_x, now_ms, NULL);
+        progressed = true;
+    }
+    if (rec->inertia_y && rec->inertia_y->active) {
+        (void)im_scroll_inertia_step(rec->inertia_y, now_ms, NULL);
+        progressed = true;
+    }
+    gesture_schedule_next_frame(rec, now_ms);
+    return progressed;
+}
+
 bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
                         im_fixed dpi_scale, im_gesture_event *out_last) {
     if (out_last) *out_last = (im_gesture_event){ 0 };
@@ -232,11 +311,13 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
     uint32_t t = ev->timestamp_ms;
 
     if (ev->kind == IM_INPUT_POINTER_CANCEL) {
+        gesture_stop_bound_inertia(rec);
         (void)im_gesture_cancel_contact(rec, ev->pointer_id, t, out_last);
         return false;
     }
 
     if (ev->kind == IM_INPUT_POINTER_DOWN) {
+        gesture_stop_bound_inertia(rec);
         im_gesture_contact *c = alloc_gcontact(rec, ev->pointer_id);
         if (!c) return false;
         c->device = ev->device;
@@ -263,7 +344,23 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
                     };
                     emit_gesture(rec, &hev, out_last);
                 }
-                other->dragging = false;
+                if (other->dragging) {
+                    other->dragging = false;
+                    im_gesture_event dev = {
+                        .kind = IM_GESTURE_DRAG_END,
+                        .pointer_id = other->pointer_id,
+                        .x = other->last_x,
+                        .y = other->last_y,
+                        .total_dx = sat_sub(other->last_x, other->start_x),
+                        .total_dy = sat_sub(other->last_y, other->start_y),
+                        .scale = IM_ONE,
+                        .delta_scale = IM_ONE,
+                        .velocity_x = other->vel_x,
+                        .velocity_y = other->vel_y,
+                        .timestamp_ms = t,
+                    };
+                    emit_gesture(rec, &dev, out_last);
+                }
                 other->consumed = true;
                 c->consumed = true;
                 im_fixed dist = fixed_dist(other->last_x, other->last_y, c->last_x, c->last_y);
@@ -292,15 +389,17 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
                 return true;
             }
         }
+        gesture_schedule_next_frame(rec, t);
         return c->consumed;
     }
 
     if (ev->kind == IM_INPUT_POINTER_MOVE) {
         im_gesture_contact *c = find_gcontact(rec, ev->pointer_id);
         if (!c) return false;
-        im_fixed dx = x - c->last_x;
-        im_fixed dy = y - c->last_y;
-        uint32_t dt = (t > c->last_ms) ? (t - c->last_ms) : 0u;
+        im_fixed dx = sat_sub(x, c->last_x);
+        im_fixed dy = sat_sub(y, c->last_y);
+        uint32_t dt = 0u;
+        (void)ms_elapsed(c->last_ms, t, &dt);
         if (dt > 0u) {
             int64_t vx = ((int64_t)dx * 1000) / (int64_t)dt;
             int64_t vy = ((int64_t)dy * 1000) / (int64_t)dt;
@@ -324,8 +423,8 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
                 if (dist < IM_ONE) dist = IM_ONE;
                 im_fixed cx = (im_fixed)(((int64_t)ca->last_x + (int64_t)cb->last_x) / 2);
                 im_fixed cy = (im_fixed)(((int64_t)ca->last_y + (int64_t)cb->last_y) / 2);
-                int64_t sc64 = ((int64_t)dist << 16) / (int64_t)rec->pinch_init_dist;
-                int64_t dsc64 = ((int64_t)dist << 16) / (int64_t)rec->pinch_last_dist;
+                int64_t sc64 = ((int64_t)dist * (int64_t)IM_ONE) / (int64_t)rec->pinch_init_dist;
+                int64_t dsc64 = ((int64_t)dist * (int64_t)IM_ONE) / (int64_t)rec->pinch_last_dist;
                 im_fixed sc = (sc64 > INT32_MAX) ? INT32_MAX : (im_fixed)sc64;
                 im_fixed dsc = (dsc64 > INT32_MAX) ? INT32_MAX : (im_fixed)dsc64;
                 im_gesture_event pev = {
@@ -334,10 +433,10 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
                     .secondary_id = rec->pinch_id_b,
                     .x = cx,
                     .y = cy,
-                    .dx = cx - rec->pinch_last_cx,
-                    .dy = cy - rec->pinch_last_cy,
-                    .total_dx = cx - rec->pinch_start_cx,
-                    .total_dy = cy - rec->pinch_start_cy,
+                    .dx = sat_sub(cx, rec->pinch_last_cx),
+                    .dy = sat_sub(cy, rec->pinch_last_cy),
+                    .total_dx = sat_sub(cx, rec->pinch_start_cx),
+                    .total_dy = sat_sub(cy, rec->pinch_start_cy),
                     .scale = sc,
                     .delta_scale = dsc,
                     .timestamp_ms = t,
@@ -351,40 +450,42 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
             }
         }
 
-        im_fixed moved = fixed_dist(c->start_x, c->start_y, x, y);
-        if (!c->dragging && moved >= rec->drag_threshold) {
-            if (c->holding) {
-                c->holding = false;
-                im_gesture_event hev = {
-                    .kind = IM_GESTURE_HOLD_CANCEL,
+        if (!c->dragging) {
+            im_fixed moved = fixed_dist(c->start_x, c->start_y, x, y);
+            if (moved >= rec->drag_threshold) {
+                if (c->holding) {
+                    c->holding = false;
+                    im_gesture_event hev = {
+                        .kind = IM_GESTURE_HOLD_CANCEL,
+                        .pointer_id = c->pointer_id,
+                        .x = x,
+                        .y = y,
+                        .scale = IM_ONE,
+                        .delta_scale = IM_ONE,
+                        .timestamp_ms = t,
+                    };
+                    emit_gesture(rec, &hev, out_last);
+                }
+                c->dragging = true;
+                c->consumed = true;
+                im_gesture_event dev = {
+                    .kind = IM_GESTURE_DRAG_START,
                     .pointer_id = c->pointer_id,
                     .x = x,
                     .y = y,
+                    .dx = sat_sub(x, c->start_x),
+                    .dy = sat_sub(y, c->start_y),
+                    .total_dx = sat_sub(x, c->start_x),
+                    .total_dy = sat_sub(y, c->start_y),
                     .scale = IM_ONE,
                     .delta_scale = IM_ONE,
+                    .velocity_x = c->vel_x,
+                    .velocity_y = c->vel_y,
                     .timestamp_ms = t,
                 };
-                emit_gesture(rec, &hev, out_last);
+                emit_gesture(rec, &dev, out_last);
+                return true;
             }
-            c->dragging = true;
-            c->consumed = true;
-            im_gesture_event dev = {
-                .kind = IM_GESTURE_DRAG_START,
-                .pointer_id = c->pointer_id,
-                .x = x,
-                .y = y,
-                .dx = x - c->start_x,
-                .dy = y - c->start_y,
-                .total_dx = x - c->start_x,
-                .total_dy = y - c->start_y,
-                .scale = IM_ONE,
-                .delta_scale = IM_ONE,
-                .velocity_x = c->vel_x,
-                .velocity_y = c->vel_y,
-                .timestamp_ms = t,
-            };
-            emit_gesture(rec, &dev, out_last);
-            return true;
         }
         if (c->dragging && (dx != 0 || dy != 0)) {
             im_gesture_event dev = {
@@ -394,8 +495,8 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
                 .y = y,
                 .dx = dx,
                 .dy = dy,
-                .total_dx = x - c->start_x,
-                .total_dy = y - c->start_y,
+                .total_dx = sat_sub(x, c->start_x),
+                .total_dy = sat_sub(y, c->start_y),
                 .scale = IM_ONE,
                 .delta_scale = IM_ONE,
                 .velocity_x = c->vel_x,
@@ -406,8 +507,9 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
             return true;
         }
         /* Check stationary hold on move too when caller didn't tick separately. */
+        uint32_t hold_elapsed = 0u;
         if (!c->consumed && !c->holding && !c->dragging && c->down_ms != 0u &&
-            t >= c->down_ms && (uint32_t)(t - c->down_ms) >= rec->hold_ms) {
+            ms_elapsed(c->down_ms, t, &hold_elapsed) && hold_elapsed >= rec->hold_ms) {
             c->holding = true;
             c->consumed = true;
             if (rec->attached_router && rec->suppress_contact_fn) {
@@ -437,6 +539,7 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
         im_fixed sx = c->start_x, sy = c->start_y;
         im_fixed vx = c->vel_x, vy = c->vel_y;
         uint32_t down_ms = c->down_ms;
+        uint32_t last_ms = c->last_ms;
 
         if (rec->pinch_active && (ev->pointer_id == rec->pinch_id_a || ev->pointer_id == rec->pinch_id_b)) {
             end_pinch(rec, t, out_last);
@@ -460,13 +563,19 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
             return true;
         }
         if (was_dragging) {
+            /* Zero release velocity if the contact paused stationary before lifting so it does not fling. */
+            uint32_t pause_dt = 0u;
+            if (last_ms != 0u && ms_elapsed(last_ms, t, &pause_dt) && pause_dt >= 100u) {
+                vx = 0;
+                vy = 0;
+            }
             im_gesture_event dev = {
                 .kind = IM_GESTURE_DRAG_END,
                 .pointer_id = ev->pointer_id,
                 .x = x,
                 .y = y,
-                .total_dx = x - sx,
-                .total_dy = y - sy,
+                .total_dx = sat_sub(x, sx),
+                .total_dy = sat_sub(y, sy),
                 .scale = IM_ONE,
                 .delta_scale = IM_ONE,
                 .velocity_x = vx,
@@ -474,6 +583,7 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
                 .timestamp_ms = t,
             };
             emit_gesture(rec, &dev, out_last);
+            gesture_schedule_next_frame(rec, t);
             return true;
         }
         if (was_consumed) {
@@ -481,11 +591,13 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
         }
 
         im_fixed dist = fixed_dist(sx, sy, x, y);
-        bool held_too_long = (down_ms != 0u && t >= down_ms && (uint32_t)(t - down_ms) >= rec->hold_ms);
+        uint32_t held_dt = 0u;
+        bool held_too_long = (down_ms != 0u && ms_elapsed(down_ms, t, &held_dt) && held_dt >= rec->hold_ms);
         if (dist <= rec->tap_max_distance && !held_too_long) {
+            uint32_t tap_dt = 0u;
             bool is_double = rec->has_last_tap &&
-                             t >= rec->last_tap_ms &&
-                             (uint32_t)(t - rec->last_tap_ms) <= rec->double_tap_ms &&
+                             ms_elapsed(rec->last_tap_ms, t, &tap_dt) &&
+                             tap_dt <= rec->double_tap_ms &&
                              fixed_dist(rec->last_tap_x, rec->last_tap_y, x, y) <= rec->tap_max_distance;
             im_gesture_event tev = {
                 .kind = is_double ? IM_GESTURE_DOUBLE_TAP : IM_GESTURE_TAP,
@@ -518,15 +630,36 @@ static bool gesture_router_hook(IM_CONTEXT void *gesture_ctx, const im_input_eve
     return im_gesture_process(rec, ev, dpi_scale, NULL);
 }
 
+static void gesture_router_cancel_hook(IM_CONTEXT void *gesture_ctx, uint32_t pointer_id, uint32_t now_ms) {
+    im_gesture_recognizer *rec = (im_gesture_recognizer *)gesture_ctx;
+    if (!rec) return;
+    (void)im_gesture_cancel_contact(rec, pointer_id, now_ms, NULL);
+}
+
+static void gesture_suppress_router_contact(im_input_router *router, uint32_t pointer_id) {
+    if (!router) return;
+    for (uint32_t i = 0u; i < IM_INPUT_MAX_CONTACTS; i++) {
+        if (router->contacts[i].active && router->contacts[i].pointer_id == pointer_id) {
+            router->contacts[i].custom_consumed = true;
+            router->contacts[i].pointer_over = false;
+            return;
+        }
+    }
+}
+
 void im_gesture_attach_router(im_gesture_recognizer *rec, im_input_router *router) {
     if (!router) return;
     if (!rec) {
-        im_input_router_set_gesture_hook(router, NULL, NULL);
+        router->gesture_hook = NULL;
+        router->gesture_cancel_hook = NULL;
+        router->gesture_ctx = NULL;
         return;
     }
     rec->attached_router = router;
-    rec->suppress_contact_fn = im_input_router_suppress_contact;
-    im_input_router_set_gesture_hook(router, gesture_router_hook, rec);
+    rec->suppress_contact_fn = gesture_suppress_router_contact;
+    router->gesture_hook = gesture_router_hook;
+    router->gesture_cancel_hook = gesture_router_cancel_hook;
+    router->gesture_ctx = rec;
 }
 
 /* Scroll inertia & over-scroll bounce in pure 64-bit integer fixed-point (zero floating point).
@@ -605,8 +738,8 @@ bool im_scroll_inertia_step(im_scroll_inertia *in, uint32_t now_ms, im_fixed *ou
         if (out_pos) *out_pos = 0;
         return false;
     }
-    if (in->active && now_ms > in->last_ms) {
-        uint32_t dt = now_ms - in->last_ms;
+    uint32_t dt = 0u;
+    if (in->active && ms_elapsed(in->last_ms, now_ms, &dt) && dt > 0u) {
         inertia_advance_ms(in, dt);
         in->last_ms = now_ms;
     }
