@@ -3724,7 +3724,7 @@ class LiveReference(unittest.TestCase):
             self.assertEqual(int(gb["popup_mouse_events"]), 0)
             # Both WinUI and SDK receive DOWN:0, DOWN:1, moves on both contacts, and UP:0, UP:1 on window and popup.
             win_pop_seq = collapse_moves(gb["popup_two_finger_seq"])
-            self.assertEqual(sdk_tf["POPUP_SEQ"], win_pop_seq, f"popup two-finger mismatch sdk={sdk_tf['POPUP_SEQ']} win={win_pop_seq}")
+            self.assertEqual(sdk_tf["POPUP_SEQ"], win_pop_seq, f"popup two-finger mismatch sdk={sdk_tf['POPUP_SEQ']} win={win_pop_seq}\n{tf.stdout}")
             self.assertEqual(sdk_tf["WIN_SEQ"][:2], gb["win_two_finger_seq"][:2], f"window down order mismatch: {sdk_tf['WIN_SEQ']} vs {gb['win_two_finger_seq']}")
             self.assertEqual(sdk_tf["WIN_SEQ"][-2:], gb["win_two_finger_seq"][-2:], f"window up order mismatch: {sdk_tf['WIN_SEQ']} vs {gb['win_two_finger_seq']}")
             self.assertEqual(sdk_tf["CANCEL_SEQ"], collapse_moves(gb["cancel_seq"]), f"cancel sequence mismatch sdk={sdk_tf['CANCEL_SEQ']} win={gb['cancel_seq']}")

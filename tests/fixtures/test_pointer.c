@@ -399,7 +399,7 @@ static int run_probe_two_finger(void) {
     win.paint = dummy_paint;
     win.event = rec_win_event;
     win.user = &wrec;
-    if (!im_window_open(&win, true)) { im_win_set_pointer_ops(NULL); return 1; }
+    if (!im_window_open(&win, false)) { im_win_set_pointer_ops(NULL); return 1; }
     HWND hwnd = (HWND)win.state->native;
 
     SendMessageW(hwnd, WM_POINTERDOWN_T, (WPARAM)101u, 0);
@@ -639,7 +639,7 @@ int im_main(void) {
 
     win_rec wrec = { 0 }, prec = { 0 };
     im_window win = { .title = L"PtrWin", .width = 240, .height = 180, .user = &wrec, .paint = dummy_paint, .event = rec_win_event };
-    if (!im_window_open(&win, true)) { im_win_set_pointer_ops(NULL); return 1; }
+    if (!im_window_open(&win, false)) { im_win_set_pointer_ops(NULL); return 1; }
     im_popup_config pcfg = {
         .anchor = { 10, 10, 20, 20 }, .width_dip = 120, .height_dip = 90,
         .placement = IM_POPUP_EDGE_BELOW, .anchor_is_client_dip = true,
