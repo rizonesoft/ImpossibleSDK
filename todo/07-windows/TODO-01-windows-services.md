@@ -120,7 +120,11 @@ Text, file lists and private formats, safely. Pictures are §16.
 
 ## 3. System appearance and user settings
 
+> **Started:** 2026-12-12T00:43Z
+
 Theme, accent, contrast, text size, reduced animation, caret rate, double-click time and scroll lines, read at start and followed while running.
+
+**Corrected 2026-12-12:** Grounded against the codebase: `src/host.c` already reads theme, accent, contrast, and transparency via `im_win_read_system_settings` (`RegGetValueW`), and `src/window.c` already handles `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE`, and `WM_DWMCOLORIZATIONCOLORCHANGED` for palette/transparency only. This section introduces portable `im_appearance` (`ui/theme.h` / `ui/host.h`), bumps `im_host` to v5 (`appearance` callback) while wiring existing v2 `caret_blink_ms` in `src/host.c`, creates public Tier 1 `include/impossible/appearance.h` and `src/appearance.c` (moving/extending snapshot reads with an injectable `im_win_appearance_ops` seam), adds `GetCaretBlinkTime`, `GetDoubleClickTime`, and `SystemParametersInfoW` to Tier 1 `user32.dll` in `abi/tiers.json`, extends `src/window.c` to refresh and emit `IM_THEME_CHANGED` when any appearance or user setting changes while running, implements WinUI `TextScaleFactor` (100 to 225 percent, scaling text only and honouring `IsTextScaleFactorEnabled`) in `ui/resources.{h,c}` and `ui/tree.{h,c}`, and covers fixed-value test hosts and planted faults in `tests/fixtures/test_host.c`, `tests/test_seed.py`, and `tests/test_ui.py`.
 
 **Phase:** 2
 **Needs:** windows-host, display-session
@@ -128,8 +132,9 @@ Theme, accent, contrast, text size, reduced animation, caret rate, double-click 
 
 **Build order:**
 
-1. Write `src/appearance.c` with its first item. Done when: the first item below passes.
-2. Cover it in `tests/fixtures/test_host.c`. Done when: the checks fail on a planted fault.
+1. Add `GetCaretBlinkTime`, `GetDoubleClickTime`, and `SystemParametersInfoW` to Tier 1 `user32.dll` in `abi/tiers.json`. Define portable `im_appearance` (palette, transparency_enabled, text_scale_percent, reduced_animation, caret_blink_ms, double_click_ms, scroll_lines) and `im_appearance_defaults` / `im_appearance_equal` in `ui/theme.h`, bump `IM_HOST_VERSION` to `5u` with `IM_HOST_V5_SIZE`, `appearance` callback slot, and `im_host_appearance` wrapper in `ui/host.{h,c}`, and add `im_resources_scale_text_size`, `im_resources_type_ramp_scaled`, and `im_resources_apply_text_scale` in `ui/resources.{h,c}` plus `text_scale_disabled` / `effective_font_size` handling (including `IsTextScaleFactorEnabled`) in `ui/tree.{h,c}`. Done when: portable `ui/` builds with zero OS/float/libc calls and text scaling 100..225 percent scales text nodes only without altering padding, margins, borders, or icons.
+2. Create public Tier 1 `include/impossible/appearance.h` and `src/appearance.c` (registered in `cmake/ImpossibleSDK.cmake`, `parts.json` `windows_layer`, and `tests/fixtures/header_cxx.cpp`), wire `src/window_state.h` (`im_win_appearance_ops` seam and cached `im_appearance` on `im_window_state`), update `src/window.c` (`sync_window_palette` -> full appearance sync on open and on `WM_SETTINGCHANGE`/`WM_SYSCOLORCHANGE`/`WM_DWMCOLORIZATIONCOLORCHANGED`, emitting `IM_THEME_CHANGED` on any changed setting), wire `host->caret_blink_ms` and `host->appearance` in `src/host.c`, and update `docs/guide/drawing.md` (and `tests/test_parts.py` `want_hw` if `hello-window.exe` imports the new Tier 1 user32 functions). Done when: `tools/header_check.py`, `tools/check_parts.py`, and `tools/site/build.py --check` pass, and a Tier 0 program using any of the 3 new functions is refused while Tier 1 passes.
+3. Extend `tests/fixtures/test_host.c` with fixed-value host defaults (zero dependence on host OS settings), a table of changed appearance/user settings through `im_win_appearance_ops`, live-change restyling assertions (`WM_SETTINGCHANGE` / `WM_SYSCOLORCHANGE` / `WM_DWMCOLORIZATIONCOLORCHANGED`), and 100..225 percent text-scale layout checks, plus wire Tier 0 refusal / Tier 1 acceptance and targeted tests in `tests/test_seed.py` and `tests/test_ui.py`. Done when: targeted tests, mutation check, `bosun run -- python3 tools/build.py`, and CI `build.yml` exit 0.
 
 - [ ] Read each value in `src/appearance.c`. Done when: a table of changed settings reads back equal. Cheaper substitute: defaults.
 - [ ] Follow changes while running in `src/appearance.c`. Done when: switching theme, accent, contrast and scale in Windows restyles the sample without a restart. Cheaper substitute: at start only.
