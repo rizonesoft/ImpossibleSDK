@@ -13,7 +13,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
-from frames import compare_frames_with_layout_mask, extract_mask_rects, validate_script_log
+from frames import compare_frames_with_layout_mask, dump_visual_case, extract_mask_rects, validate_script_log
 
 
 def _test_binary(name, root=ROOT, env=None):
@@ -1457,6 +1457,17 @@ class LiveReference(unittest.TestCase):
                         else:
                             if d > worst_straight:
                                 worst_straight = d
+                dump_visual_case(
+                    "test_live_clip_and_opacity_matches_sdk",
+                    f"clip-opacity-{tag}",
+                    sdk,
+                    winui,
+                    dim,
+                    dim,
+                    passed=(worst_straight <= 2 and worst_corner <= 40),
+                    detail=f"straight={worst_straight}/2 corner={worst_corner}/40",
+                    limit=2,
+                )
                 self.assertLessEqual(worst_straight, 2, f"{tag} straight/group-opacity diff={worst_straight}")
                 self.assertLessEqual(worst_corner, 40, f"{tag} rounded-corner diff={worst_corner}")
 
@@ -1624,6 +1635,17 @@ class LiveReference(unittest.TestCase):
                             worst_edge = d
                     if dist < 1.5 and s_path[idx] > 0xE0 and w_path[idx] > 0xE0:
                         fg_count += 1
+            dump_visual_case(
+                "test_live_paths_and_gradients_match_sdk",
+                "path-stroke-joins",
+                s_path,
+                w_path,
+                64,
+                64,
+                passed=(fg_count > 80 and worst_solid <= 2 and worst_edge <= 40),
+                detail=f"solid={worst_solid}/2 edge={worst_edge}/40 fg={fg_count}",
+                limit=2,
+            )
             self.assertGreater(fg_count, 80, "stroked path must have substantial matching solid interior pixels")
             self.assertLessEqual(worst_solid, 2, f"stroked path solid interior/bg diff={worst_solid} > 2")
             self.assertLessEqual(worst_edge, 40, f"stroked path edge/cap/join diff={worst_edge} > corner limit 40")
@@ -1647,6 +1669,17 @@ class LiveReference(unittest.TestCase):
                             worst = d
                             wx, wy = x, y
                 wi = (wy * 64 + wx) * 4
+                dump_visual_case(
+                    "test_live_paths_and_gradients_match_sdk",
+                    cid,
+                    sg,
+                    wg,
+                    64,
+                    64,
+                    passed=(worst <= 2),
+                    detail=f"worst={worst}/2 at ({wx},{wy})",
+                    limit=2,
+                )
                 self.assertLessEqual(
                     worst, 2,
                     f"{cid} worst pixel diff={worst} > 2 at ({wx},{wy}) "
@@ -1667,6 +1700,17 @@ class LiveReference(unittest.TestCase):
                     else:
                         if d > worst_non_ramp:
                             worst_non_ramp = d
+            dump_visual_case(
+                "test_live_paths_and_gradients_match_sdk",
+                "path-theme-stroke-gradient",
+                sg,
+                wg,
+                64,
+                64,
+                passed=(worst_non_ramp <= 2 and worst_ramp <= 6),
+                detail=f"non_ramp={worst_non_ramp}/2 ramp_y43={worst_ramp}/6",
+                limit=2,
+            )
             self.assertLessEqual(worst_non_ramp, 2, f"path-theme-stroke-gradient non-ramp diff={worst_non_ramp} > 2")
             self.assertLessEqual(worst_ramp, 6, f"path-theme-stroke-gradient ramp-row y=43 diff={worst_ramp} > 6")
             for cid, top_y, bot_y in (("path-theme-fill-gradient", 20, 47), ("path-theme-stroke-gradient", 19, 47)):

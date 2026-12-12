@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap
 
 sys.path.insert(0, str(ROOT / "tests"))
-from frames import compare_frames_with_layout_mask, extract_mask_rects, validate_script_log
+from frames import compare_frames_with_layout_mask, dump_visual_case, extract_mask_rects, validate_script_log, visual_dump_index_path
 
 LLVM = next(bootstrap.home(p) for p in bootstrap.components() if p["name"] == "llvm-mingw") / "bin"
 EXE = ".exe" if os.name == "nt" else ""
@@ -3128,6 +3128,17 @@ class Drawing(unittest.TestCase):
                     d = abs(mine[idx + c] - real[idx + c])
                     if d > worst:
                         worst = d
+            dump_visual_case(
+                "test_rounded_clips_and_group_opacity_100_to_300",
+                f"probe-r8-s{str(sc).replace('.', '_')}",
+                mine,
+                real,
+                dim,
+                dim,
+                passed=(worst <= 40),
+                detail=f"worst={worst} limit=40 scale={sc}",
+                limit=40,
+            )
             self.assertLessEqual(worst, 40, f"rounded clip at scale {sc} exceeded probe limit: worst={worst}")
         # At 300% (192x192): outside clip (0,0) and rounded corner (24,24) are black, center (96,96) is white, symmetric.
         p300 = clipped_probes[3.0]
@@ -3231,6 +3242,17 @@ class Drawing(unittest.TestCase):
                     off = max(abs(mine[p * 4 + k] - real[p * 4 + k]) for k in range(3))
                     if off > worst:
                         worst = off
+                dump_visual_case(
+                    "test_buttons_match_real_winui",
+                    case.get("id") or case["name"],
+                    mine,
+                    real,
+                    w,
+                    h,
+                    passed=(worst <= PROBE_LIMIT),
+                    detail=f"worst={worst} limit={PROBE_LIMIT}",
+                    limit=PROBE_LIMIT,
+                )
                 self.assertLessEqual(worst, PROBE_LIMIT, case["name"])
             else:
                 edge = corner = 0
@@ -3242,12 +3264,81 @@ class Drawing(unittest.TestCase):
                     else:
                         edge = max(edge, off)
                 name = f"{case['control']} {case['state']} {case['theme']}"
-                self.assertLessEqual(edge, EDGE_LIMIT, name)
                 if case["control"] == "accent":
                     limit = ACCENT_CORNER_LIMIT
                 else:
                     limit = STANDARD_DARK_CORNER_LIMIT if case["theme"] == "Dark" else STANDARD_LIGHT_CORNER_LIMIT
+                dump_visual_case(
+                    "test_buttons_match_real_winui",
+                    case.get("id") or name,
+                    mine,
+                    real,
+                    w,
+                    h,
+                    passed=(edge <= EDGE_LIMIT and corner <= limit),
+                    detail=f"edge={edge}/{EDGE_LIMIT} corner={corner}/{limit}",
+                    limit=EDGE_LIMIT,
+                )
+                self.assertLessEqual(edge, EDGE_LIMIT, name)
                 self.assertLessEqual(corner, limit, name)
+
+    def test_visual_dump_opt_in_writes_three_pngs_and_index_and_nothing_when_off(self):
+        """Opt-in IMPOSSIBLE_VISUAL_DUMP=1 writes ours.png, reference.png, diff.png and index.html; off writes nothing."""
+        with tempfile.TemporaryDirectory(prefix="visual_dump_test_") as td:
+            bdir = Path(td)
+            w, h = 8, 4
+            ref = bytes([32, 64, 96, 255] * (w * h))
+            mine = bytearray(ref)
+            # Plant a differing pixel inside the masked rect (0..2, 0..2) and one outside at (6, 2).
+            mine[(1 * w + 1) * 4: (1 * w + 1) * 4 + 4] = bytes([255, 255, 255, 255])
+            mine[(2 * w + 6) * 4: (2 * w + 6) * 4 + 4] = bytes([200, 10, 10, 255])
+            rect = [("Label", 0.0, 0.0, 2.0, 2.0)]
+
+            # 1. Off by default: writes nothing (no visual/ directory).
+            env_off = {"IMPOSSIBLE_BUILD": str(bdir)}
+            with self.assertRaises(ValueError):
+                compare_frames_with_layout_mask(
+                    bytes(mine), ref, w, h, 1.0, rect, rect, limit=0,
+                    test_name="demo_test", case_name="case_a", build_dir=bdir, env=env_off,
+                )
+            self.assertFalse((bdir / "visual").exists())
+
+            # 2. On with IMPOSSIBLE_VISUAL_DUMP=1: writes ours.png, reference.png, diff.png, and index.html.
+            env_on = {"IMPOSSIBLE_BUILD": str(bdir), "IMPOSSIBLE_VISUAL_DUMP": "1"}
+            with self.assertRaises(ValueError):
+                compare_frames_with_layout_mask(
+                    bytes(mine), ref, w, h, 1.0, rect, rect, limit=0,
+                    test_name="demo_test", case_name="case_fail", build_dir=bdir, env=env_on,
+                )
+            # Also dump a passing case with only masked pixel differing.
+            mine_pass = bytearray(ref)
+            mine_pass[(1 * w + 1) * 4: (1 * w + 1) * 4 + 4] = bytes([255, 255, 255, 255])
+            compare_frames_with_layout_mask(
+                bytes(mine_pass), ref, w, h, 1.0, rect, rect, limit=0,
+                test_name="demo_test", case_name="case_pass", build_dir=bdir, env=env_on,
+            )
+
+            for cname in ("case_fail", "case_pass"):
+                cdir = bdir / "visual" / "demo_test" / cname
+                for fn in ("ours.png", "reference.png", "diff.png"):
+                    p = cdir / fn
+                    self.assertTrue(p.is_file(), f"missing {p}")
+                    self.assertEqual(p.read_bytes()[:8], b"\x89PNG\r\n\x1a\n", f"invalid PNG header in {p}")
+
+            idx_path = visual_dump_index_path(build_dir=bdir, env=env_on)
+            self.assertEqual(idx_path, bdir / "visual" / "index.html")
+            self.assertTrue(idx_path.is_file())
+            html_text = idx_path.read_text(encoding="utf-8")
+            self.assertIn("demo_test/case_fail/ours.png", html_text)
+            self.assertIn("demo_test/case_fail/reference.png", html_text)
+            self.assertIn("demo_test/case_fail/diff.png", html_text)
+            self.assertIn("FAIL", html_text)
+            self.assertIn("PASS", html_text)
+
+            # 3. tools/build.py exposes --visual-dump.
+            hlp = subprocess.run([sys.executable, str(ROOT / "tools" / "build.py"), "--help"], capture_output=True, text=True, timeout=15)
+            self.assertEqual(hlp.returncode, 0)
+            self.assertIn("--visual-dump", hlp.stdout)
 
     @staticmethod
     def _exact_bezier(x1: float, y1: float, x2: float, y2: float, t: float) -> float:

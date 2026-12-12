@@ -37,7 +37,7 @@ def _shard_modules(tests_dir, shard):
     return [m for i, m in enumerate(modules) if (i % total) == (idx - 1)]
 
 
-def build(source, out, test=True, definitions=None, check_headers=None, shard=None):
+def build(source, out, test=True, definitions=None, check_headers=None, shard=None, visual_dump=False):
     """Configure, build and test one source folder with the pinned toolchain."""
     src_path = Path(source).resolve()
     is_sdk = src_path == ROOT.resolve()
@@ -87,6 +87,8 @@ def build(source, out, test=True, definitions=None, check_headers=None, shard=No
     subprocess.run([exe["cmake"], "--build", str(out)], check=True)
     if test:
         test_env = {**os.environ, "IMPOSSIBLE_BUILD": str(out), "IMPOSSIBLE_SDK_DIR": str(ROOT)}
+        if visual_dump:
+            test_env["IMPOSSIBLE_VISUAL_DUMP"] = "1"
         if shard:
             mods = _shard_modules(source / "tests", shard)
             print(f"shard {shard}: {', '.join(mods)}", flush=True)
@@ -96,6 +98,10 @@ def build(source, out, test=True, definitions=None, check_headers=None, shard=No
         else:
             subprocess.run([sys.executable, "-B", "-m", "unittest", "discover", "-s", str(source / "tests"), "-v"],
                            check=True, env=test_env)
+        if visual_dump or str(test_env.get("IMPOSSIBLE_VISUAL_DUMP", "")).strip().lower() in ("1", "true", "yes", "on"):
+            index_path = Path(out) / "visual" / "index.html"
+            if index_path.is_file():
+                print(f"visual dump index: {index_path}", flush=True)
 
 
 def main():
@@ -103,8 +109,15 @@ def main():
     parser.add_argument("--no-test", action="store_true")
     parser.add_argument("--out", type=Path, help="build folder (default build/<host>)")
     parser.add_argument("--shard", help="run 1-based test shard K/N (e.g. 1/2)")
+    parser.add_argument("--visual-dump", action="store_true", help="dump compared visual-test PNGs and index.html into <out>/visual/")
     args = parser.parse_args()
-    build(ROOT, (args.out or ROOT / "build" / bootstrap.host()).resolve(), test=not args.no_test, shard=args.shard)
+    build(
+        ROOT,
+        (args.out or ROOT / "build" / bootstrap.host()).resolve(),
+        test=not args.no_test,
+        shard=args.shard,
+        visual_dump=args.visual_dump,
+    )
     return 0
 
 
