@@ -986,13 +986,23 @@ static int test_max_size(void) {
           GetWindowRect(h, &outer) && outer.right - outer.left <= width && outer.bottom - outer.top <= height &&
           im_window_set_state(&w, IM_WINDOW_NORMAL) && GetWindowRect(h, &outer) && outer.right - outer.left == width &&
           outer.bottom - outer.top == height, "maximizing stops at the limit");
-    if (im_window_set_caption(&w, 32, caption_all_client)) {
-        CHECK(GetClientRect(h, &client) && client.right == dip_px(400, dpi) && client.bottom == dip_px(305, dpi),
+    {
+        im_win_test_set_dpi_fit_faults(0, 0, 1, 0); /* The shrink itself fails. */
+        RECT held, back;
+        CHECK(GetWindowRect(h, &held) && !im_window_set_caption(&w, 32, caption_all_client) && !w.state->caption_test &&
+              GetWindowRect(h, &back) && same_rect(&held, &back) && GetClientRect(h, &client) &&
+              client.bottom == dip_px(305, dpi), "a caption that cannot fit is taken back");
+        im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+        CHECK(im_window_set_caption(&w, 32, caption_all_client) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) && client.bottom == dip_px(305, dpi),
               "an extended caption keeps the client at the limit");
         CHECK(im_window_set_caption_fullscreen(&w, true) && GetClientRect(h, &client) && client.right > dip_px(400, dpi) &&
-              !im_window_set_max_size(&w, 300, 305) && !im_window_set_topmost(&w, true) &&
+              !im_window_set_max_size(&w, 300, 305) && !im_window_set_topmost(&w, true), "full screen refuses both changes");
+        RECT full = client, bounds;
+        CHECK(GetWindowRect(h, &bounds), "full screen bounds");
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&bounds);
+        CHECK(GetClientRect(h, &client) && client.right > dip_px(400, dpi) && client.bottom > dip_px(305, dpi) && full.right &&
               im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
-              client.bottom == dip_px(305, dpi), "full screen ignores the limit and refuses both changes");
+              client.bottom == dip_px(305, dpi), "full screen ignores the limit and it returns afterwards");
         CHECK(im_window_set_caption(&w, 0, NULL) && im_window_set_client_size(&w, 400, 305), "standard caption again");
     }
     CHECK(!im_window_set_client_size(&w, 401, 305) && !im_window_set_client_size(&w, 400, 306) &&
@@ -1001,6 +1011,12 @@ static int test_max_size(void) {
     CHECK(im_window_set_client_size(&w, 248, 305) && im_window_set_state(&w, IM_WINDOW_MINIMIZED) &&
           !im_window_set_max_size(&w, 300, 305) && im_window_set_max_size(&w, 0, 0) &&
           im_window_set_state(&w, IM_WINDOW_NORMAL) && im_window_set_client_size(&w, 500, 400), "a cleared limit is gone");
+    CHECK(GetWindowRect(h, &outer) && GetClientRect(h, &client) &&
+          SetWindowPos(h, NULL, 0, 0, outer.right - outer.left, outer.bottom - outer.top - client.bottom + dip_px(400, dpi) - 1,
+                       SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) && im_window_set_max_size(&w, 400, 0) &&
+          GetClientRect(h, &client) && client.right == dip_px(400, dpi) && client.bottom == dip_px(400, dpi) - 1,
+          "an axis without a limit keeps its pixels");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "back to the first size");
     CHECK(im_window_set_max_size(&w, 500, 400) && im_window_close(&w) && im_window_open(&w, false) &&
           im_window_set_client_size(&w, 520, 420) && im_window_close(&w), "a limit ends with the window");
     return 0;

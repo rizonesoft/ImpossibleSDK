@@ -23,7 +23,7 @@ typedef struct im_window_host_ops {
 
 /* Single-UI-thread window bookkeeping (plain statics avoid emitting a native TLS directory). */
 static int g_open_windows = 0;
-static DWORD g_ui_thread_id = 0u;
+static _Atomic DWORD g_ui_thread_id = 0u; /* Read from other threads to turn them away. */
 static bool g_in_run_loop = false;
 static uint64_t g_next_instance_id = 1u;
 static im_window *g_run_window = NULL;
@@ -652,8 +652,9 @@ static bool fit_client_for_dpi(im_window *window, HWND handle, int logical_w, in
         int min_ch = dip_to_px(window->min_height, dpi);
         if (target_ch < min_ch) target_ch = min_ch;
     }
-    if (st->max_width && target_cw > dip_to_px(st->max_width, dpi)) target_cw = dip_to_px(st->max_width, dpi);
-    if (st->max_height && target_ch > dip_to_px(st->max_height, dpi)) target_ch = dip_to_px(st->max_height, dpi);
+    bool limited = !st->caption_fullscreen;
+    if (limited && st->max_width && target_cw > dip_to_px(st->max_width, dpi)) target_cw = dip_to_px(st->max_width, dpi);
+    if (limited && st->max_height && target_ch > dip_to_px(st->max_height, dpi)) target_ch = dip_to_px(st->max_height, dpi);
     if (target_cw < 1) target_cw = 1;
     if (target_ch < 1) target_ch = 1;
 
@@ -1869,16 +1870,14 @@ dispatch:
                 if (cap_h > 0 && mh > cap_h) mh = cap_h;
                 mmi->ptMinTrackSize.y = mh;
             }
-            /* The least size wins on a work area too small for both. */
+            /* The least size wins on a work area too small for both. Windows holds a maximized window to these as well. */
             if (max_width) {
                 int mw = dip_to_px(max_width, dpi) + frame.cx;
                 mmi->ptMaxTrackSize.x = mw > mmi->ptMinTrackSize.x ? mw : mmi->ptMinTrackSize.x;
-                if (mmi->ptMaxSize.x > mmi->ptMaxTrackSize.x) mmi->ptMaxSize.x = mmi->ptMaxTrackSize.x;
             }
             if (max_height) {
                 int mh = dip_to_px(max_height, dpi) + frame.cy;
                 mmi->ptMaxTrackSize.y = mh > mmi->ptMinTrackSize.y ? mh : mmi->ptMinTrackSize.y;
-                if (mmi->ptMaxSize.y > mmi->ptMaxTrackSize.y) mmi->ptMaxSize.y = mmi->ptMaxTrackSize.y;
             }
         }
         break;
@@ -3190,6 +3189,55 @@ bool im_window_set_topmost(im_window *window, bool topmost) {
     return window->last_error == IM_WINDOW_OK;
 }
 
+/* Bring a client that is over a limit down to it, to the pixel, and leave an axis alone that is not over.
+ * On failure the old size is back. */
+static bool shrink_client(im_window *window, int max_width_dip, int max_height_dip) {
+    im_window_state *st = window->state;
+    uint64_t sid = st->instance_id;
+    HWND handle = st->native;
+    int dpi = effective_window_dpi(window, handle);
+    int max_width = dip_to_px(max_width_dip, dpi), max_height = dip_to_px(max_height_dip, dpi);
+    RECT outer, client;
+    if (!GetWindowRect(handle, &outer) || !GetClientRect(handle, &client)) {
+        window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
+        return false;
+    }
+    int width = max_width && client.right > max_width ? max_width : client.right;
+    int height = max_height && client.bottom > max_height ? max_height : client.bottom;
+    if (width == client.right && height == client.bottom) return true;
+    uint32_t failures = st->invalidate_fail_seq;
+    st->dpi_change_depth++; /* The logical size is taken below, once the change holds. */
+    BOOL moved = consume_dpi_fit_fault(&g_dpi_fit_fail_set_window_pos)
+        ? FALSE
+        : SetWindowPos(handle, NULL, 0, 0, outer.right - outer.left - (client.right - width),
+                       outer.bottom - outer.top - (client.bottom - height),
+                       SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) {
+        window->last_error = IM_WINDOW_ERR_NOT_OPEN;
+        return false;
+    }
+    if (st->dpi_change_depth > 0) st->dpi_change_depth--;
+    RECT now;
+    if (!moved || !GetClientRect(handle, &now) || now.right != width || now.bottom != height ||
+        !window_invalidate_full(window, handle) || st->invalidate_fail_seq != failures) {
+        if (window->state == st && st->instance_id == sid) {
+            /* The limit would cut the size that comes back, so it steps aside meanwhile. */
+            int limit_width = st->max_width, limit_height = st->max_height;
+            st->max_width = st->max_height = 0;
+            (void)rollback_outer_size(window, handle, st, sid, &outer);
+            if (window->state == st && st->instance_id == sid) {
+                st->max_width = limit_width;
+                st->max_height = limit_height;
+            }
+            window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
+        }
+        return false;
+    }
+    sync_logical_size_from_client(window, handle, dpi);
+    record_normal_rect_if_normal(window, handle);
+    return true;
+}
+
 bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height_dip) {
     if (!top_level_change(window)) return false;
     im_window_state *st = window->state;
@@ -3200,19 +3248,9 @@ bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
     }
-    RECT client;
-    if (!GetClientRect(st->native, &client)) {
-        window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
-        return false;
-    }
-    int dpi = effective_window_dpi(window, st->native);
-    int width = px_to_dip(client.right, dpi), height = px_to_dip(client.bottom, dpi);
-    bool over = (max_width_dip && client.right > dip_to_px(max_width_dip, dpi)) ||
-                (max_height_dip && client.bottom > dip_to_px(max_height_dip, dpi));
-    if (max_width_dip && width > max_width_dip) width = max_width_dip;
-    if (max_height_dip && height > max_height_dip) height = max_height_dip;
     /* Shrink first: a failed resize puts the old size back, which the new limit would not let through. */
-    if (over && !im_window_set_client_size(window, width, height)) return false;
+    if (im_window_get_state(window) == IM_WINDOW_NORMAL && !shrink_client(window, max_width_dip, max_height_dip))
+        return false;
     st->max_width = max_width_dip;
     st->max_height = max_height_dip;
     window->last_error = IM_WINDOW_OK;
@@ -3464,6 +3502,11 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     bool ok = SetWindowPos(handle, NULL, 0, 0, 0, 0, flags) != 0 && !(faults & IM_FAIL_FRAME);
     if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
     ok = ok && seq == st->invalidate_fail_seq && window_invalidate_full(window, handle);
+    /* The client takes the title bar's height as well, which can pass its limit. */
+    if (ok && im_window_get_state(window) == IM_WINDOW_NORMAL) {
+        ok = shrink_client(window, st->max_width, st->max_height);
+        if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
+    }
     st->caption_repair = false;
     if (!ok) {
         /* A frame change can already have sent WM_NCCALCSIZE. Recalculate
@@ -3479,13 +3522,6 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
         st->caption_repair = !restored || !resized || !repainted;
     }
     st->changing_caption = false;
-    /* The client takes the title bar's height as well, which can pass its limit. */
-    RECT client;
-    if (ok && st->max_height && im_window_get_state(window) == IM_WINDOW_NORMAL && GetClientRect(handle, &client)) {
-        int dpi = effective_window_dpi(window, handle);
-        if (client.bottom > dip_to_px(st->max_height, dpi))
-            return im_window_set_client_size(window, px_to_dip(client.right, dpi), st->max_height);
-    }
     window->last_error = ok ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
     return ok;
 }
