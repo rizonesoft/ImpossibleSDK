@@ -477,7 +477,9 @@ COLR glyphs from the installed emoji font, with an open font as fallback.
 
 ## 15. Impossible Symbols Phase B (full Segoe coverage)
 
-> **Started:** 2026-12-21T22:32Z
+> **Started:** 2026-12-21T22:43Z
+
+**Corrected 2026-12-22:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-21T22:32Z; its review chain is kept as `docs/reviews/01-interface/D01-T02-s15-chain1.md`.
 
 Full Segoe Fluent Icons coverage (1,574 code points) drawn in `icons/` as the canonical source for Impossible UI (`ui/icon_data.{h,c}`) and Impossible Fonts' `Iodine` font. Moved out of `§6` so Phase 1 controls and `D05 T02 §2` are not blocked on 1,330 individual glyph reviews.
 
