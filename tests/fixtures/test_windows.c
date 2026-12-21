@@ -872,6 +872,8 @@ static int test_caption_restore(void) {
     return 0;
 }
 
+static int dip_px(int dip, int dpi) { return (dip * dpi + 48) / 96; }
+
 static bool in_front(HWND window, HWND of) {
     for (HWND h = GetWindow(window, GW_HWNDNEXT); h; h = GetWindow(h, GW_HWNDNEXT))
         if (h == of) return true;
@@ -882,7 +884,7 @@ typedef struct { im_window *window; bool changed; } topmost_try;
 
 static DWORD WINAPI topmost_worker(void *arg) {
     topmost_try *attempt = arg;
-    attempt->changed = im_window_set_topmost(attempt->window, true);
+    attempt->changed = im_window_set_topmost(attempt->window, true) || im_window_set_max_size(attempt->window, 300, 0);
     return 0;
 }
 
@@ -903,6 +905,20 @@ static int test_topmost(void) {
     CHECK(thread && WaitForSingleObject(thread, 5000) == WAIT_OBJECT_0 && !attempt.changed &&
           !(GetWindowLongPtrW(ha, GWL_EXSTYLE) & WS_EX_TOPMOST), "topmost refuses another thread");
     CloseHandle(thread);
+    /* State the UI thread is freeing must not be read: this address would fault. */
+    im_window torn = {.state = (struct im_window_state *)(uintptr_t)16, .last_error = IM_WINDOW_ERR_LOOP_ACTIVE};
+    attempt = (topmost_try){&torn, true};
+    thread = CreateThread(NULL, 0, topmost_worker, &attempt, 0, NULL);
+    CHECK(thread && WaitForSingleObject(thread, 5000) == WAIT_OBJECT_0 && !attempt.changed &&
+          torn.last_error == IM_WINDOW_ERR_LOOP_ACTIVE, "another thread touches neither state nor error");
+    CloseHandle(thread);
+    im_window child = {.title = L"Child", .width = 60, .height = 40, .paint = simple_paint};
+    im_window owned = {.title = L"Owned", .width = 120, .height = 90, .paint = simple_paint};
+    CHECK(im_window_open_child(&child, (uintptr_t)hb) && !im_window_set_topmost(&child, false) &&
+          !im_window_set_max_size(&child, 80, 80) && im_window_close(&child), "a child window is refused");
+    CHECK(im_window_set_topmost(&b, true) && im_window_open_owned(&owned, (uintptr_t)hb) &&
+          !im_window_set_topmost(&owned, false) && (GetWindowLongPtrW(hb, GWL_EXSTYLE) & WS_EX_TOPMOST) &&
+          im_window_close(&owned) && im_window_set_topmost(&b, false), "an owned window cannot demote its owner");
     RECT before, after;
     HWND active = GetActiveWindow();
     CHECK(GetWindowRect(ha, &before) && SetWindowPos(hb, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) &&
@@ -914,7 +930,10 @@ static int test_topmost(void) {
     CHECK(SetWindowPos(hb, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE) && in_front(ha, hb), "a raised window stays behind");
     im_window c = {.title = L"Later", .width = 200, .height = 150, .paint = simple_paint};
     CHECK(im_window_open(&c, true) && in_front(ha, c.state->native), "a window opened later is behind it");
-    CHECK(im_window_set_state(&a, IM_WINDOW_MINIMIZED) && im_window_set_state(&a, IM_WINDOW_NORMAL) && in_front(ha, hb) &&
+    CHECK(im_window_set_topmost(&b, true) && in_front(hb, ha) && im_window_set_topmost(&a, true) && in_front(ha, hb) &&
+          im_window_set_topmost(&b, false), "goes in front of another topmost window");
+    CHECK(im_window_set_state(&a, IM_WINDOW_MINIMIZED) && im_window_set_topmost(&a, false) && im_window_set_topmost(&a, true) &&
+          im_window_get_state(&a) == IM_WINDOW_MINIMIZED && im_window_set_state(&a, IM_WINDOW_NORMAL) && in_front(ha, hb) &&
           GetWindowRect(ha, &after) && same_rect(&before, &after), "stays in front after minimize and restore");
     CHECK(im_window_set_topmost(&a, false) && SetWindowPos(hb, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE) &&
           in_front(hb, ha), "ordinary again");
@@ -923,8 +942,42 @@ static int test_topmost(void) {
     return 0;
 }
 
+static int test_max_size(void) {
+    im_window w = {.title = L"Largest", .width = 500, .height = 400, .min_width = 248, .min_height = 305, .paint = simple_paint};
+    CHECK(!im_window_set_max_size(NULL, 1, 1) && !im_window_set_max_size(&w, 400, 305) &&
+          im_window_last_error(&w) == IM_WINDOW_ERR_NOT_OPEN, "largest size needs an open window");
+    CHECK(im_window_open(&w, false), "open Largest");
+    HWND h = w.state->native;
+    int dpi = (int)GetDpiForWindow(h);
+    RECT client, outer;
+    CHECK(!im_window_set_max_size(&w, 247, 305) && !im_window_set_max_size(&w, 400, 304) && !im_window_set_max_size(&w, -1, 0) &&
+          !im_window_set_max_size(&w, 0, 32768) && im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE &&
+          GetClientRect(h, &client) && client.right == dip_px(500, dpi), "bad limits change nothing");
+    CHECK(im_window_set_max_size(&w, 400, 305) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
+          client.bottom == dip_px(305, dpi) && w.width == 400 && w.height == 305, "a larger client shrinks at once");
+    CHECK(GetWindowRect(h, &outer), "outer at the limit");
+    int width = outer.right - outer.left, height = outer.bottom - outer.top;
+    CHECK(SetWindowPos(h, NULL, 0, 0, width + 90, height + 70, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) &&
+          GetWindowRect(h, &outer) && outer.right - outer.left == width && outer.bottom - outer.top == height,
+          "dragging stops at the limit");
+    im_window_placement placed;
+    CHECK(im_window_get_placement(&w, &placed), "placement at the limit");
+    placed.width += 60;
+    CHECK(im_window_set_placement(&w, &placed) && GetWindowRect(h, &outer) && outer.right - outer.left == width,
+          "placement stops at the limit");
+    CHECK(!im_window_set_client_size(&w, 401, 305) && !im_window_set_client_size(&w, 400, 306) &&
+          !im_window_set_min_size(&w, 401, 0) && im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE && w.min_width == 248,
+          "sizes above the limit are refused");
+    CHECK(im_window_set_client_size(&w, 248, 305) && im_window_set_state(&w, IM_WINDOW_MINIMIZED) &&
+          !im_window_set_max_size(&w, 300, 305) && im_window_set_max_size(&w, 0, 0) &&
+          im_window_set_state(&w, IM_WINDOW_NORMAL) && im_window_set_client_size(&w, 500, 400), "a cleared limit is gone");
+    CHECK(im_window_set_max_size(&w, 500, 400) && im_window_close(&w) && im_window_open(&w, false) &&
+          im_window_set_client_size(&w, 520, 420) && im_window_close(&w), "a limit ends with the window");
+    return 0;
+}
+
 static int test_frame_and_icons(void) {
-    if (test_caption_restore() || test_topmost()) return 1;
+    if (test_caption_restore() || test_topmost() || test_max_size()) return 1;
     im_window wa = { .title = L"FrameA", .width = 300, .height = 240, .min_width = 240, .min_height = 180, .title_bar_height = 32, .paint = simple_paint };
     im_window wb = { .title = L"FrameB", .width = 200, .height = 150, .min_width = 0, .min_height = 0, .title_bar_height = 0, .paint = simple_paint };
     CHECK(im_window_open(&wa, false) && im_window_open(&wb, false), "open FrameA and FrameB");

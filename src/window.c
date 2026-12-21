@@ -652,6 +652,8 @@ static bool fit_client_for_dpi(im_window *window, HWND handle, int logical_w, in
         int min_ch = dip_to_px(window->min_height, dpi);
         if (target_ch < min_ch) target_ch = min_ch;
     }
+    if (st->max_width && target_cw > dip_to_px(st->max_width, dpi)) target_cw = dip_to_px(st->max_width, dpi);
+    if (st->max_height && target_ch > dip_to_px(st->max_height, dpi)) target_ch = dip_to_px(st->max_height, dpi);
     if (target_cw < 1) target_cw = 1;
     if (target_ch < 1) target_ch = 1;
 
@@ -1837,7 +1839,9 @@ dispatch:
     }
     case WM_GETMINMAXINFO: {
         MINMAXINFO *mmi = (MINMAXINFO *)longer;
-        if (mmi && (window->min_width > 0 || window->min_height > 0)) {
+        int max_width = window->state ? window->state->max_width : 0;
+        int max_height = window->state ? window->state->max_height : 0;
+        if (mmi && (window->min_width > 0 || window->min_height > 0 || max_width || max_height)) {
             int dpi = effective_window_dpi(window, handle);
             /* Windows owns the physical frame even during a logical DPI transition. */
             int frame_dpi = (int)GetDpiForWindow(handle);
@@ -1863,6 +1867,15 @@ dispatch:
                 int mh = dip_to_px(window->min_height, dpi) + frame.cy;
                 if (cap_h > 0 && mh > cap_h) mh = cap_h;
                 mmi->ptMinTrackSize.y = mh;
+            }
+            /* The least size wins on a work area too small for both. */
+            if (max_width) {
+                int mw = dip_to_px(max_width, dpi) + frame.cx;
+                mmi->ptMaxTrackSize.x = mw > mmi->ptMinTrackSize.x ? mw : mmi->ptMinTrackSize.x;
+            }
+            if (max_height) {
+                int mh = dip_to_px(max_height, dpi) + frame.cy;
+                mmi->ptMaxTrackSize.y = mh > mmi->ptMinTrackSize.y ? mh : mmi->ptMinTrackSize.y;
             }
         }
         break;
@@ -2973,6 +2986,11 @@ bool im_window_set_min_size(im_window *window, int min_width_dip, int min_height
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
     }
+    if (window->state && ((window->state->max_width && min_width_dip > window->state->max_width) ||
+                          (window->state->max_height && min_height_dip > window->state->max_height))) {
+        window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
+        return false;
+    }
     window->min_width = min_width_dip;
     window->min_height = min_height_dip;
     window->last_error = IM_WINDOW_OK;
@@ -3030,7 +3048,9 @@ bool im_window_set_client_size(im_window *window, int width_dip, int height_dip)
         return false;
     }
     if ((window->min_width > 0 && width_dip < window->min_width) ||
-        (window->min_height > 0 && height_dip < window->min_height)) {
+        (window->min_height > 0 && height_dip < window->min_height) ||
+        (window->state->max_width && width_dip > window->state->max_width) ||
+        (window->state->max_height && height_dip > window->state->max_height)) {
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
     }
@@ -3127,15 +3147,31 @@ bool im_window_set_client_size(im_window *window, int width_dip, int height_dip)
     return true;
 }
 
-bool im_window_set_topmost(im_window *window, bool topmost) {
-    if (!window) return false;
-    if (!window_is_live(window) || (g_ui_thread_id != 0u && GetCurrentThreadId() != g_ui_thread_id)) {
+/* The checks in front of a change to a top-level window's order or limits. The thread comes first and nothing is
+ * read or written for a foreign one: the UI thread can be freeing this state. */
+static bool top_level_change(im_window *window) {
+    if (!window || (g_ui_thread_id != 0u && GetCurrentThreadId() != g_ui_thread_id)) return false;
+    if (!window_is_live(window)) {
         window->last_error = IM_WINDOW_ERR_NOT_OPEN;
         return false;
     }
+    if (window->state->preview || window->state->fullscreen) {
+        window->last_error = IM_WINDOW_ERR_CREATE_FAILED;
+        return false;
+    }
+    return true;
+}
+
+bool im_window_set_topmost(im_window *window, bool topmost) {
+    if (!top_level_change(window)) return false;
     im_window_state *st = window->state;
     uint64_t sid = st->instance_id;
     HWND handle = st->native;
+    /* Windows moves an owner out of the topmost windows together with a window it owns. */
+    if (GetWindow(handle, GW_OWNER)) {
+        window->last_error = IM_WINDOW_ERR_CREATE_FAILED;
+        return false;
+    }
     BOOL placed = SetWindowPos(handle, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
                                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) {
@@ -3144,8 +3180,46 @@ bool im_window_set_topmost(im_window *window, bool topmost) {
     }
     /* Windows can report success and leave the order alone, so the result is read back. */
     bool now = (GetWindowLongPtrW(handle, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-    window->last_error = placed && now == topmost ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
+    /* No top-level window here has an empty style, so an empty one means that Windows could not read it. */
+    bool known = GetWindowLongPtrW(handle, GWL_STYLE) != 0;
+    window->last_error = placed && known && now == topmost ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
     return window->last_error == IM_WINDOW_OK;
+}
+
+bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height_dip) {
+    if (!top_level_change(window)) return false;
+    im_window_state *st = window->state;
+    if (max_width_dip < 0 || max_height_dip < 0 || max_width_dip > 32767 || max_height_dip > 32767 ||
+        (max_width_dip && max_width_dip < window->min_width) ||
+        (max_height_dip && max_height_dip < window->min_height) ||
+        ((max_width_dip || max_height_dip) && im_window_get_state(window) != IM_WINDOW_NORMAL)) {
+        window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
+        return false;
+    }
+    RECT client;
+    if (!GetClientRect(st->native, &client)) {
+        window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
+        return false;
+    }
+    int old_width = st->max_width, old_height = st->max_height;
+    uint64_t sid = st->instance_id;
+    int dpi = effective_window_dpi(window, st->native);
+    int width = px_to_dip(client.right, dpi), height = px_to_dip(client.bottom, dpi);
+    bool over = (max_width_dip && client.right > dip_to_px(max_width_dip, dpi)) ||
+                (max_height_dip && client.bottom > dip_to_px(max_height_dip, dpi));
+    st->max_width = max_width_dip;
+    st->max_height = max_height_dip;
+    if (max_width_dip && width > max_width_dip) width = max_width_dip;
+    if (max_height_dip && height > max_height_dip) height = max_height_dip;
+    if (over && !im_window_set_client_size(window, width, height)) {
+        if (window->state == st && st->instance_id == sid) {
+            st->max_width = old_width;
+            st->max_height = old_height;
+        }
+        return false;
+    }
+    window->last_error = IM_WINDOW_OK;
+    return true;
 }
 
 bool im_window_set_state(im_window *window, im_window_state_kind state) {
