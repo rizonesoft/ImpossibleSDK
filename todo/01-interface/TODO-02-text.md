@@ -40,14 +40,14 @@ title: "TODO-02 -- Text Engine"
 | 6 | §6 | Icon set | T01 §13 | [x] |
 | 7 | §7 | Variable fonts | §1 | [x] |
 | 8 | §8 | Font fallback | §1, D06 T01 §5 | [x] |
-| 9 | §9 | Right-to-left and mixed direction text | §4, §5, D06 T01 §5 | [ ] |
-| 10 | §10 | Glyph substitution | §4 | [x] |
-| 11 | §11 | Glyph positioning | §10 | [x] |
-| 12 | §12 | Joining scripts | §9, §10, §11 | [ ] |
-| 13 | §13 | Indic and Southeast Asian scripts | §10, §11 | [ ] |
-| 14 | §14 | Colour glyphs and emoji | §8, T01 §11, T01 §13 | [ ] |
-| 15 | §15 | Impossible Symbols Phase B (full Segoe coverage) | §6 | [ ] |
-| 16 | §16 | Impossible Symbols Phase C (Fluent breadth) | §15 | [ ] |
+| 9 | §15 | Impossible Symbols Phase B (full Segoe coverage) | §6 | [ ] |
+| 10 | §16 | Impossible Symbols Phase C (Fluent breadth) | §15 | [ ] |
+| 11 | §9 | Right-to-left and mixed direction text | §4, §5, D06 T01 §5 | [ ] |
+| 12 | §10 | Glyph substitution | §4 | [x] |
+| 13 | §11 | Glyph positioning | §10 | [x] |
+| 14 | §12 | Joining scripts | §9, §10, §11 | [ ] |
+| 15 | §13 | Indic and Southeast Asian scripts | §10, §11 | [ ] |
+| 16 | §14 | Colour glyphs and emoji | §8, T01 §11, T01 §13 | [ ] |
 | 17 | §17 | Authored optical grid selection for im_icon_draw | §6 | [x] |
 
 ## 1. Bundled fonts and font lookup
@@ -480,6 +480,8 @@ COLR glyphs from the installed emoji font, with an open font as fallback.
 Full Segoe Fluent Icons coverage (1,533 codepoints) drawn in `icons/` as the canonical source for Impossible UI (`ui/icon_data.{h,c}`) and Impossible Fonts' `Iodine` font. Moved out of `§6` so Phase 1 controls and `D05 T02 §2` are not blocked on 1,330 individual glyph reviews.
 
 **Corrected 2026-12-15 (operator decision + Impossible Fonts coordination):** (1) **Artist reservation:** Claude Opus draws every remaining symbol in `§15` and `§16`; Gemini (Neon) and Codex runners must skip both sections and take the next ready row, enforced by the `claude-opus` Need (`todo/plan.json` probe `tools/claude_opus_host.py`). (2) **Installed font decision:** The SDK will NOT build or install a separate system `Impossible Symbols` TTF font. `Iodine` in Impossible Fonts carries the SDK's `icons/` drawings under the same Segoe Fluent Icons and Segoe MDL2 Assets code points for all Windows programs, so installing a second system font would duplicate glyphs and create font-resolution conflicts. The SDK keeps its embedded portable vector data (`ui/icon_data.{h,c}`, built by `tools/winui/icons.py` for Regular, Filled, and Accent paths) for Impossible UI programs and maintains `icons/` as the canonical source that `Iodine` imports at pinned commits. (3) **Provenance and cadence:** The first 203 Phase A symbols (v2 on 2026-12-09 in `b363761` and v3 on 2026-12-15 in `a73fa7a`) were drawn by Claude Opus in `impossible/main` and reviewed individually by Codex/Astra. Every symbol records its artist (`"artist"` in `icons/manifest.json` or `icons/review/`) so Impossible Fonts can assign a different-family judge. Draw the symbols Windows programs use most first, land them in batches of 50 to 100, notify `impossible/fonts` via Heliograph after each batch, keep Codex/Astra individual review for every symbol, and redraw any symbol Impossible Fonts returns as a finding. (4) **Format stability:** Keep `icons/manifest.json` (`name`, `codepoint`, `styles`, `mirror`), `icons/legacy-aliases.json`, and the 20 px SVG files in their present format; notify `impossible/fonts` before any format change.
+
+**Corrected 2026-12-22 (operator decision):** The unattended Claude run draws `§15` and then `§16`, before every other ready row. The separate glyph design session is retired and its drawing rules are in `icons/README.md` ("Drawing a new symbol"). The run decides each shape itself under the pixel gates and the Astra review. The operator already chose the approved `CalculatorBackspace` drawing for `E750`, `E925`, `E926` and `EB96` too, so those code points use it.
 
 **Phase:** 3
 **Needs:** windows-host, claude-opus

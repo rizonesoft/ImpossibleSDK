@@ -67,14 +67,14 @@ Sections: 125 | Checklist items: 1184
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
 | [x]    | D01 T02 §7  | Variable fonts                                        | windows-host                  | 5     |
 | [x]    | D01 T02 §8  | Font fallback                                         | windows-host                  | 5     |
+| [ ]    | D01 T02 §15 | Impossible Symbols Phase B (full Segoe coverage)      | windows-host, claude-opus     | 4     |
+| [ ]    | D01 T02 §16 | Impossible Symbols Phase C (Fluent breadth)           | windows-host, claude-opus     | 2     |
 | [ ]    | D01 T02 §9  | Right-to-left and mixed direction text                | windows-host, display-session | 6     |
 | [x]    | D01 T02 §10 | Glyph substitution                                    | windows-host                  | 6     |
 | [x]    | D01 T02 §11 | Glyph positioning                                     | windows-host                  | 5     |
 | [ ]    | D01 T02 §12 | Joining scripts                                       | windows-host                  | 5     |
 | [ ]    | D01 T02 §13 | Indic and Southeast Asian scripts                     | windows-host                  | 5     |
 | [ ]    | D01 T02 §14 | Colour glyphs and emoji                               | windows-host                  | 6     |
-| [ ]    | D01 T02 §15 | Impossible Symbols Phase B (full Segoe coverage)      | windows-host, claude-opus     | 4     |
-| [ ]    | D01 T02 §16 | Impossible Symbols Phase C (Fluent breadth)           | windows-host, claude-opus     | 2     |
 | [x]    | D01 T02 §17 | Authored optical grid selection for im_icon_draw      | windows-host                  | 3     |
 | [x]    | D05 T01 §1  | Inventory, coverage and authoring contract            | none                          | 10    |
 | [ ]    | D05 T01 §4  | Commands and data lists                               | none                          | 9     |
