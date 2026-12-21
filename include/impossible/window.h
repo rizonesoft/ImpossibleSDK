@@ -309,7 +309,7 @@ bool im_window_set_client_size(im_window *window, int width_dip, int height_dip)
 
 /* Set the largest client size of an open window at 96 DPI (0 clears that axis). A larger client shrinks to it at once,
    and it limits dragging, placement and maximizing until it is changed or the window closes. A limit needs the normal
-   state and must not be below the least size. Returns false and changes nothing for a window that is not open, for
+   state and must not be below the least size. An event callback of the shrink cannot change it. Returns false and changes nothing for a window that is not open, for
    child and full-screen windows, and from a non-UI thread. While no window is open there is no UI thread, and then
    last_error stays as it was too. */
 bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height_dip);
@@ -353,7 +353,9 @@ typedef struct im_caption_metrics {
 } im_caption_metrics;
 
 /* Extend the top-level frame into the client, retaining native caption buttons. Pass zero and NULL to restore it.
-   On failure the previous hit test remains installed. Retry even with the previous arguments to repair the frame. */
+   On failure the previous hit test remains installed. Retry even with the previous arguments to repair the frame.
+   The client gains the title bar's height, and a window at im_window_set_max_size shrinks to stay within it. A maximized
+   one cannot, and refuses. */
 bool im_window_set_caption(im_window *window, int height_dip, im_caption_test test);
 
 /* Present a normal captioned window across its monitor. Pass false to restore its frame and bounds. */

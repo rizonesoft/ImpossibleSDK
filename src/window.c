@@ -3205,7 +3205,12 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
     int width = max_width && client.right > max_width ? max_width : client.right;
     int height = max_height && client.bottom > max_height ? max_height : client.bottom;
     if (width == client.right && height == client.bottom) return true;
+    if (im_window_get_state(window) != IM_WINDOW_NORMAL) { /* Windows sizes a maximized window itself. */
+        window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
+        return false;
+    }
     uint32_t failures = st->invalidate_fail_seq;
+    st->shrinking = true;
     st->dpi_change_depth++; /* The logical size is taken below, once the change holds. */
     BOOL moved = consume_dpi_fit_fault(&g_dpi_fit_fail_set_window_pos)
         ? FALSE
@@ -3217,6 +3222,7 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
         return false;
     }
     if (st->dpi_change_depth > 0) st->dpi_change_depth--;
+    st->shrinking = false;
     RECT now;
     if (!moved || !GetClientRect(handle, &now) || now.right != width || now.bottom != height ||
         !window_invalidate_full(window, handle) || st->invalidate_fail_seq != failures) {
@@ -3241,7 +3247,8 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
 bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height_dip) {
     if (!top_level_change(window)) return false;
     im_window_state *st = window->state;
-    if (max_width_dip < 0 || max_height_dip < 0 || max_width_dip > 32767 || max_height_dip > 32767 ||
+    /* A callback of the shrink under way must not change the limit it works to. */
+    if (st->shrinking || max_width_dip < 0 || max_height_dip < 0 || max_width_dip > 32767 || max_height_dip > 32767 ||
         (max_width_dip && max_width_dip < window->min_width) ||
         (max_height_dip && max_height_dip < window->min_height) ||
         ((max_width_dip || max_height_dip) && im_window_get_state(window) != IM_WINDOW_NORMAL)) {
@@ -3503,7 +3510,7 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
     ok = ok && seq == st->invalidate_fail_seq && window_invalidate_full(window, handle);
     /* The client takes the title bar's height as well, which can pass its limit. */
-    if (ok && im_window_get_state(window) == IM_WINDOW_NORMAL) {
+    if (ok && im_window_get_state(window) != IM_WINDOW_MINIMIZED) {
         ok = shrink_client(window, st->max_width, st->max_height);
         if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
     }

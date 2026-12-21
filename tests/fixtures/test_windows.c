@@ -956,6 +956,15 @@ static im_caption_hit caption_all_client(const im_window *window, int x, int y, 
     return IM_CAPTION_CLIENT;
 }
 
+typedef struct { im_window *window; bool called, changed; } nested_limit;
+
+static void limit_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    nested_limit *nested = user;
+    nested->called = true;
+    nested->changed = im_window_set_max_size(nested->window, 300, 305);
+}
+
 static int test_max_size(void) {
     im_window w = {.title = L"Largest", .width = 500, .height = 400, .min_width = 248, .min_height = 305, .paint = simple_paint};
     CHECK(!im_window_set_max_size(NULL, 1, 1) && !im_window_set_max_size(&w, 400, 305), "largest size needs an open window");
@@ -970,7 +979,11 @@ static int test_max_size(void) {
     CHECK(!im_window_set_max_size(&w, 400, 305) && GetClientRect(h, &client) && client.right == dip_px(500, dpi) &&
           client.bottom == dip_px(400, dpi) && im_window_set_client_size(&w, 510, 400) && im_window_set_client_size(&w, 500, 400),
           "a failed shrink leaves size and limit as they were");
-    CHECK(im_window_set_max_size(&w, 400, 305) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
+    nested_limit nested = {.window = &w};
+    im_popup_config menu = {.anchor = {0, 0, 40, 20}, .width_dip = 60, .height_dip = 40, .anchor_is_client_dip = true,
+                            .on_dismiss = limit_on_dismiss, .user = &nested};
+    CHECK(im_popup_open(&w, &menu), "open a menu over the shrink");
+    CHECK(im_window_set_max_size(&w, 400, 305) && nested.called && !nested.changed && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
           client.bottom == dip_px(305, dpi) && w.width == 400 && w.height == 305, "a larger client shrinks at once");
     CHECK(GetWindowRect(h, &outer), "outer at the limit");
     int width = outer.right - outer.left, height = outer.bottom - outer.top;
@@ -1000,11 +1013,17 @@ static int test_max_size(void) {
         RECT full = client, bounds;
         CHECK(GetWindowRect(h, &bounds), "full screen bounds");
         SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&bounds);
-        CHECK(GetClientRect(h, &client) && client.right > dip_px(400, dpi) && client.bottom > dip_px(305, dpi) && full.right &&
+        CHECK(GetClientRect(h, &client) && client.right == full.right && client.bottom == full.bottom &&
               im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
               client.bottom == dip_px(305, dpi), "full screen ignores the limit and it returns afterwards");
         CHECK(im_window_set_caption(&w, 0, NULL) && im_window_set_client_size(&w, 400, 305), "standard caption again");
     }
+    RECT zoomed;
+    CHECK(im_window_set_state(&w, IM_WINDOW_MAXIMIZED) && GetClientRect(h, &zoomed) &&
+          !im_window_set_caption(&w, 32, caption_all_client) && !w.state->caption_test && GetClientRect(h, &client) &&
+          same_rect(&client, &zoomed), "a caption that passes the limit while maximized is refused");
+    CHECK(im_window_set_state(&w, IM_WINDOW_NORMAL) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
+          client.bottom == dip_px(305, dpi), "and the window comes back at the limit");
     CHECK(!im_window_set_client_size(&w, 401, 305) && !im_window_set_client_size(&w, 400, 306) &&
           !im_window_set_min_size(&w, 401, 0) && im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE && w.min_width == 248,
           "sizes above the limit are refused");

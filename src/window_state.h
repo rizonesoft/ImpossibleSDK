@@ -36,6 +36,7 @@ typedef struct im_window_state {
     bool mouse_leave_armed;
     int drain_mouse_leave_depth;
     int max_width, max_height; /* Client DIPs, 0 without a limit. */
+    bool shrinking;
     int logical_width;
     int logical_height;
     int current_dpi;
