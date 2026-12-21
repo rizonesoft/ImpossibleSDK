@@ -1839,8 +1839,9 @@ dispatch:
     }
     case WM_GETMINMAXINFO: {
         MINMAXINFO *mmi = (MINMAXINFO *)longer;
-        int max_width = window->state ? window->state->max_width : 0;
-        int max_height = window->state ? window->state->max_height : 0;
+        bool limited = window->state && !window->state->caption_fullscreen;
+        int max_width = limited ? window->state->max_width : 0;
+        int max_height = limited ? window->state->max_height : 0;
         if (mmi && (window->min_width > 0 || window->min_height > 0 || max_width || max_height)) {
             int dpi = effective_window_dpi(window, handle);
             /* Windows owns the physical frame even during a logical DPI transition. */
@@ -1872,10 +1873,12 @@ dispatch:
             if (max_width) {
                 int mw = dip_to_px(max_width, dpi) + frame.cx;
                 mmi->ptMaxTrackSize.x = mw > mmi->ptMinTrackSize.x ? mw : mmi->ptMinTrackSize.x;
+                if (mmi->ptMaxSize.x > mmi->ptMaxTrackSize.x) mmi->ptMaxSize.x = mmi->ptMaxTrackSize.x;
             }
             if (max_height) {
                 int mh = dip_to_px(max_height, dpi) + frame.cy;
                 mmi->ptMaxTrackSize.y = mh > mmi->ptMinTrackSize.y ? mh : mmi->ptMinTrackSize.y;
+                if (mmi->ptMaxSize.y > mmi->ptMaxTrackSize.y) mmi->ptMaxSize.y = mmi->ptMaxTrackSize.y;
             }
         }
         break;
@@ -3148,14 +3151,15 @@ bool im_window_set_client_size(im_window *window, int width_dip, int height_dip)
 }
 
 /* The checks in front of a change to a top-level window's order or limits. The thread comes first and nothing is
- * read or written for a foreign one: the UI thread can be freeing this state. */
+ * read or written for a foreign one: the UI thread can be freeing this state. It has no number before the first
+ * window opens and from the moment the last one starts to go, so then every thread is a foreign one. */
 static bool top_level_change(im_window *window) {
-    if (!window || (g_ui_thread_id != 0u && GetCurrentThreadId() != g_ui_thread_id)) return false;
+    if (!window || GetCurrentThreadId() != g_ui_thread_id) return false;
     if (!window_is_live(window)) {
         window->last_error = IM_WINDOW_ERR_NOT_OPEN;
         return false;
     }
-    if (window->state->preview || window->state->fullscreen) {
+    if (window->state->preview || window->state->fullscreen || window->state->caption_fullscreen) {
         window->last_error = IM_WINDOW_ERR_CREATE_FAILED;
         return false;
     }
@@ -3201,23 +3205,16 @@ bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height
         window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
         return false;
     }
-    int old_width = st->max_width, old_height = st->max_height;
-    uint64_t sid = st->instance_id;
     int dpi = effective_window_dpi(window, st->native);
     int width = px_to_dip(client.right, dpi), height = px_to_dip(client.bottom, dpi);
     bool over = (max_width_dip && client.right > dip_to_px(max_width_dip, dpi)) ||
                 (max_height_dip && client.bottom > dip_to_px(max_height_dip, dpi));
-    st->max_width = max_width_dip;
-    st->max_height = max_height_dip;
     if (max_width_dip && width > max_width_dip) width = max_width_dip;
     if (max_height_dip && height > max_height_dip) height = max_height_dip;
-    if (over && !im_window_set_client_size(window, width, height)) {
-        if (window->state == st && st->instance_id == sid) {
-            st->max_width = old_width;
-            st->max_height = old_height;
-        }
-        return false;
-    }
+    /* Shrink first: a failed resize puts the old size back, which the new limit would not let through. */
+    if (over && !im_window_set_client_size(window, width, height)) return false;
+    st->max_width = max_width_dip;
+    st->max_height = max_height_dip;
     window->last_error = IM_WINDOW_OK;
     return true;
 }
@@ -3482,6 +3479,13 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
         st->caption_repair = !restored || !resized || !repainted;
     }
     st->changing_caption = false;
+    /* The client takes the title bar's height as well, which can pass its limit. */
+    RECT client;
+    if (ok && st->max_height && im_window_get_state(window) == IM_WINDOW_NORMAL && GetClientRect(handle, &client)) {
+        int dpi = effective_window_dpi(window, handle);
+        if (client.bottom > dip_to_px(st->max_height, dpi))
+            return im_window_set_client_size(window, px_to_dip(client.right, dpi), st->max_height);
+    }
     window->last_error = ok ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
     return ok;
 }

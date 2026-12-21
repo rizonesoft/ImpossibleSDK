@@ -896,9 +896,10 @@ static int test_topmost(void) {
     im_window a = {.title = L"Topmost", .width = 248, .height = 305, .paint = simple_paint};
     im_window b = {.title = L"Ordinary", .width = 320, .height = 240, .paint = simple_paint};
     CHECK(!im_window_set_topmost(NULL, true), "topmost refuses NULL");
-    CHECK(!im_window_set_topmost(&a, true) && im_window_last_error(&a) == IM_WINDOW_ERR_NOT_OPEN,
-          "topmost refuses a window that is not open");
-    CHECK(im_window_open(&a, true) && im_window_open(&b, true), "open topmost pair");
+    CHECK(!im_window_set_topmost(&a, true), "topmost refuses while no window is open");
+    CHECK(im_window_open(&b, true) && !im_window_set_topmost(&a, true) &&
+          im_window_last_error(&a) == IM_WINDOW_ERR_NOT_OPEN, "topmost refuses a window that is not open");
+    CHECK(im_window_open(&a, true), "open topmost pair");
     HWND ha = a.state->native, hb = b.state->native;
     topmost_try attempt = {&a, true};
     HANDLE thread = CreateThread(NULL, 0, topmost_worker, &attempt, 0, NULL);
@@ -912,6 +913,14 @@ static int test_topmost(void) {
     CHECK(thread && WaitForSingleObject(thread, 5000) == WAIT_OBJECT_0 && !attempt.changed &&
           torn.last_error == IM_WINDOW_ERR_LOOP_ACTIVE, "another thread touches neither state nor error");
     CloseHandle(thread);
+    /* The UI thread has no number while its last window goes. */
+    CHECK(im_window_close(&a) && im_window_close(&b), "close the pair");
+    thread = CreateThread(NULL, 0, topmost_worker, &attempt, 0, NULL);
+    CHECK(thread && WaitForSingleObject(thread, 5000) == WAIT_OBJECT_0 && !attempt.changed &&
+          torn.last_error == IM_WINDOW_ERR_LOOP_ACTIVE, "nor while no window is open");
+    CloseHandle(thread);
+    CHECK(im_window_open(&b, true) && im_window_open(&a, true), "open the pair again");
+    ha = a.state->native, hb = b.state->native;
     im_window child = {.title = L"Child", .width = 60, .height = 40, .paint = simple_paint};
     im_window owned = {.title = L"Owned", .width = 120, .height = 90, .paint = simple_paint};
     CHECK(im_window_open_child(&child, (uintptr_t)hb) && !im_window_set_topmost(&child, false) &&
@@ -938,14 +947,18 @@ static int test_topmost(void) {
     CHECK(im_window_set_topmost(&a, false) && SetWindowPos(hb, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE) &&
           in_front(hb, ha), "ordinary again");
     CHECK(im_window_close(&c) && im_window_close(&b) && im_window_close(&a), "close topmost windows");
-    CHECK(!im_window_set_topmost(&a, true) && im_window_last_error(&a) == IM_WINDOW_ERR_NOT_OPEN, "topmost refuses a closed window");
+    CHECK(!im_window_set_topmost(&a, true), "topmost refuses a closed window");
     return 0;
+}
+
+static im_caption_hit caption_all_client(const im_window *window, int x, int y, unsigned dpi) {
+    (void)window, (void)x, (void)y, (void)dpi;
+    return IM_CAPTION_CLIENT;
 }
 
 static int test_max_size(void) {
     im_window w = {.title = L"Largest", .width = 500, .height = 400, .min_width = 248, .min_height = 305, .paint = simple_paint};
-    CHECK(!im_window_set_max_size(NULL, 1, 1) && !im_window_set_max_size(&w, 400, 305) &&
-          im_window_last_error(&w) == IM_WINDOW_ERR_NOT_OPEN, "largest size needs an open window");
+    CHECK(!im_window_set_max_size(NULL, 1, 1) && !im_window_set_max_size(&w, 400, 305), "largest size needs an open window");
     CHECK(im_window_open(&w, false), "open Largest");
     HWND h = w.state->native;
     int dpi = (int)GetDpiForWindow(h);
@@ -953,18 +966,35 @@ static int test_max_size(void) {
     CHECK(!im_window_set_max_size(&w, 247, 305) && !im_window_set_max_size(&w, 400, 304) && !im_window_set_max_size(&w, -1, 0) &&
           !im_window_set_max_size(&w, 0, 32768) && im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE &&
           GetClientRect(h, &client) && client.right == dip_px(500, dpi), "bad limits change nothing");
+    im_win_test_fail_next_invalidate(1);
+    CHECK(!im_window_set_max_size(&w, 400, 305) && GetClientRect(h, &client) && client.right == dip_px(500, dpi) &&
+          client.bottom == dip_px(400, dpi) && im_window_set_client_size(&w, 510, 400) && im_window_set_client_size(&w, 500, 400),
+          "a failed shrink leaves size and limit as they were");
     CHECK(im_window_set_max_size(&w, 400, 305) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
           client.bottom == dip_px(305, dpi) && w.width == 400 && w.height == 305, "a larger client shrinks at once");
     CHECK(GetWindowRect(h, &outer), "outer at the limit");
     int width = outer.right - outer.left, height = outer.bottom - outer.top;
     CHECK(SetWindowPos(h, NULL, 0, 0, width + 90, height + 70, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) &&
           GetWindowRect(h, &outer) && outer.right - outer.left == width && outer.bottom - outer.top == height,
-          "dragging stops at the limit");
+          "a native resize stops at the limit");
     im_window_placement placed;
     CHECK(im_window_get_placement(&w, &placed), "placement at the limit");
     placed.width += 60;
     CHECK(im_window_set_placement(&w, &placed) && GetWindowRect(h, &outer) && outer.right - outer.left == width,
           "placement stops at the limit");
+    CHECK(im_window_set_state(&w, IM_WINDOW_MAXIMIZED) && im_window_get_state(&w) == IM_WINDOW_MAXIMIZED &&
+          GetWindowRect(h, &outer) && outer.right - outer.left <= width && outer.bottom - outer.top <= height &&
+          im_window_set_state(&w, IM_WINDOW_NORMAL) && GetWindowRect(h, &outer) && outer.right - outer.left == width &&
+          outer.bottom - outer.top == height, "maximizing stops at the limit");
+    if (im_window_set_caption(&w, 32, caption_all_client)) {
+        CHECK(GetClientRect(h, &client) && client.right == dip_px(400, dpi) && client.bottom == dip_px(305, dpi),
+              "an extended caption keeps the client at the limit");
+        CHECK(im_window_set_caption_fullscreen(&w, true) && GetClientRect(h, &client) && client.right > dip_px(400, dpi) &&
+              !im_window_set_max_size(&w, 300, 305) && !im_window_set_topmost(&w, true) &&
+              im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
+              client.bottom == dip_px(305, dpi), "full screen ignores the limit and refuses both changes");
+        CHECK(im_window_set_caption(&w, 0, NULL) && im_window_set_client_size(&w, 400, 305), "standard caption again");
+    }
     CHECK(!im_window_set_client_size(&w, 401, 305) && !im_window_set_client_size(&w, 400, 306) &&
           !im_window_set_min_size(&w, 401, 0) && im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE && w.min_width == 248,
           "sizes above the limit are refused");

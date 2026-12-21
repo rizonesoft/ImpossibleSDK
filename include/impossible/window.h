@@ -304,20 +304,21 @@ bool im_window_set_min_size(im_window *window, int min_width_dip, int min_height
 
 /* Resize an open normal top-level window's client area to logical 96-DPI DIP dimensions (1..32767) at its current DPI.
    Returns false and leaves the window unchanged (setting window->last_error) if window is NULL, not open,
-   minimized or maximized, dimensions are out of range or below min_width/min_height, or native sizing/redraw fails. */
+   minimized or maximized, dimensions are out of range, below min_width/min_height or above im_window_set_max_size, or native sizing/redraw fails. */
 bool im_window_set_client_size(im_window *window, int width_dip, int height_dip);
 
 /* Set the largest client size of an open window at 96 DPI (0 clears that axis). A larger client shrinks to it at once,
    and it limits dragging, placement and maximizing until it is changed or the window closes. A limit needs the normal
    state and must not be below the least size. Returns false and changes nothing for a window that is not open, for
-   child and full-screen windows, and from a non-UI thread (where last_error stays as it was too). */
+   child and full-screen windows, and from a non-UI thread. While no window is open there is no UI thread, and then
+   last_error stays as it was too. */
 bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height_dip);
 
 /* Keep an open top-level window in front of ordinary windows, or return it to the ordinary order together with the
    windows it owns. Size, place, state and activation do not change, and it lasts until it is changed or the window
    closes. Returns false and changes nothing for a window that is not open, for child, owned and full-screen windows
-   (an owned window follows its owner), and from a non-UI thread (where last_error stays as it was too).
-   Returns false when Windows refuses. */
+   (an owned window follows its owner), from a non-UI thread, and when Windows refuses. While no window is open there
+   is no UI thread, and then last_error stays as it was too. */
 bool im_window_set_topmost(im_window *window, bool topmost);
 
 /* Request normal, minimized, or maximized state on an open window. Returns false if not open or invalid. */
