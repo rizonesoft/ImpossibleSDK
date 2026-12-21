@@ -307,6 +307,12 @@ bool im_window_set_min_size(im_window *window, int min_width_dip, int min_height
    minimized or maximized, dimensions are out of range or below min_width/min_height, or native sizing/redraw fails. */
 bool im_window_set_client_size(im_window *window, int width_dip, int height_dip);
 
+/* Keep an open top-level window in front of ordinary windows, or return it to the ordinary order.
+   Size, place, state and activation do not change, and it lasts until it is changed or the window closes.
+   Returns false and changes nothing (setting window->last_error) if window is NULL or not open, when called from a
+   non-UI thread, or when Windows refuses. */
+bool im_window_set_topmost(im_window *window, bool topmost);
+
 /* Request normal, minimized, or maximized state on an open window. Returns false if not open or invalid. */
 bool im_window_set_state(im_window *window, im_window_state_kind state);
 

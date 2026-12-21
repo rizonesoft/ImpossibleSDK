@@ -872,8 +872,59 @@ static int test_caption_restore(void) {
     return 0;
 }
 
+static bool in_front(HWND window, HWND of) {
+    for (HWND h = GetWindow(window, GW_HWNDNEXT); h; h = GetWindow(h, GW_HWNDNEXT))
+        if (h == of) return true;
+    return false;
+}
+
+typedef struct { im_window *window; bool changed; } topmost_try;
+
+static DWORD WINAPI topmost_worker(void *arg) {
+    topmost_try *attempt = arg;
+    attempt->changed = im_window_set_topmost(attempt->window, true);
+    return 0;
+}
+
+static bool same_rect(const RECT *a, const RECT *b) {
+    return a->left == b->left && a->top == b->top && a->right == b->right && a->bottom == b->bottom;
+}
+
+static int test_topmost(void) {
+    im_window a = {.title = L"Topmost", .width = 248, .height = 305, .paint = simple_paint};
+    im_window b = {.title = L"Ordinary", .width = 320, .height = 240, .paint = simple_paint};
+    CHECK(!im_window_set_topmost(NULL, true), "topmost refuses NULL");
+    CHECK(!im_window_set_topmost(&a, true) && im_window_last_error(&a) == IM_WINDOW_ERR_NOT_OPEN,
+          "topmost refuses a window that is not open");
+    CHECK(im_window_open(&a, true) && im_window_open(&b, true), "open topmost pair");
+    HWND ha = a.state->native, hb = b.state->native;
+    topmost_try attempt = {&a, true};
+    HANDLE thread = CreateThread(NULL, 0, topmost_worker, &attempt, 0, NULL);
+    CHECK(thread && WaitForSingleObject(thread, 5000) == WAIT_OBJECT_0 && !attempt.changed &&
+          !(GetWindowLongPtrW(ha, GWL_EXSTYLE) & WS_EX_TOPMOST), "topmost refuses another thread");
+    CloseHandle(thread);
+    RECT before, after;
+    HWND active = GetActiveWindow();
+    CHECK(GetWindowRect(ha, &before) && SetWindowPos(hb, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) &&
+          in_front(hb, ha), "ordinary order before");
+    for (int again = 0; again < 2; ++again)
+        CHECK(im_window_set_topmost(&a, true) && im_window_last_error(&a) == IM_WINDOW_OK && in_front(ha, hb), "goes in front");
+    CHECK(GetActiveWindow() == active && GetWindowRect(ha, &after) && same_rect(&before, &after),
+          "topmost keeps activation, size and place");
+    CHECK(SetWindowPos(hb, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE) && in_front(ha, hb), "a raised window stays behind");
+    im_window c = {.title = L"Later", .width = 200, .height = 150, .paint = simple_paint};
+    CHECK(im_window_open(&c, true) && in_front(ha, c.state->native), "a window opened later is behind it");
+    CHECK(im_window_set_state(&a, IM_WINDOW_MINIMIZED) && im_window_set_state(&a, IM_WINDOW_NORMAL) && in_front(ha, hb) &&
+          GetWindowRect(ha, &after) && same_rect(&before, &after), "stays in front after minimize and restore");
+    CHECK(im_window_set_topmost(&a, false) && SetWindowPos(hb, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE) &&
+          in_front(hb, ha), "ordinary again");
+    CHECK(im_window_close(&c) && im_window_close(&b) && im_window_close(&a), "close topmost windows");
+    CHECK(!im_window_set_topmost(&a, true) && im_window_last_error(&a) == IM_WINDOW_ERR_NOT_OPEN, "topmost refuses a closed window");
+    return 0;
+}
+
 static int test_frame_and_icons(void) {
-    if (test_caption_restore()) return 1;
+    if (test_caption_restore() || test_topmost()) return 1;
     im_window wa = { .title = L"FrameA", .width = 300, .height = 240, .min_width = 240, .min_height = 180, .title_bar_height = 32, .paint = simple_paint };
     im_window wb = { .title = L"FrameB", .width = 200, .height = 150, .min_width = 0, .min_height = 0, .title_bar_height = 0, .paint = simple_paint };
     CHECK(im_window_open(&wa, false) && im_window_open(&wb, false), "open FrameA and FrameB");

@@ -3127,6 +3127,27 @@ bool im_window_set_client_size(im_window *window, int width_dip, int height_dip)
     return true;
 }
 
+bool im_window_set_topmost(im_window *window, bool topmost) {
+    if (!window) return false;
+    if (!window_is_live(window) || (g_ui_thread_id != 0u && GetCurrentThreadId() != g_ui_thread_id)) {
+        window->last_error = IM_WINDOW_ERR_NOT_OPEN;
+        return false;
+    }
+    im_window_state *st = window->state;
+    uint64_t sid = st->instance_id;
+    HWND handle = st->native;
+    BOOL placed = SetWindowPos(handle, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) {
+        window->last_error = IM_WINDOW_ERR_NOT_OPEN;
+        return false;
+    }
+    /* Windows can report success and leave the order alone, so the result is read back. */
+    bool now = (GetWindowLongPtrW(handle, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    window->last_error = placed && now == topmost ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
+    return window->last_error == IM_WINDOW_OK;
+}
+
 bool im_window_set_state(im_window *window, im_window_state_kind state) {
     if (!window) return false;
     if (!window_is_live(window)) {
