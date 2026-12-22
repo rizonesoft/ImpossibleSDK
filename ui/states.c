@@ -1231,7 +1231,7 @@ void im_states_apply_to_tree(const im_state_machine *sm, im_node *root, uint32_t
                 cur_a = (uint32_t)dval.a;
                 cur_b = (uint32_t)dval.b;
                 cur_c = (uint8_t)dval.c;
-            } else if (dval.kind == IM_TVAL_ICON && dval.a > IM_ICON_NONE && dval.a < IM_ICON_COUNT) {
+            } else if (dval.kind == IM_TVAL_ICON && im_icon_is_known((im_icon_id)dval.a)) {
                 im_fixed sz = im_icon_intrinsic_size((im_icon_id)dval.a);
                 if (root->path_eff_has_stroke && root->path_eff_stroke_thickness > 0) {
                     int64_t half_st = (int64_t)root->path_eff_stroke_thickness / 2;
@@ -1256,7 +1256,7 @@ void im_states_apply_to_tree(const im_state_machine *sm, im_node *root, uint32_t
             cur_a = root->path_seg_start;
             cur_b = root->path_seg_count;
             cur_c = root->path_fill_rule;
-        } else if (root->path_icon_id > IM_ICON_NONE && root->path_icon_id < IM_ICON_COUNT) {
+        } else if (im_icon_is_known(root->path_icon_id)) {
             im_fixed sz = im_icon_intrinsic_size(root->path_icon_id);
             if (root->path_eff_has_stroke && root->path_eff_stroke_thickness > 0) {
                 int64_t half_st = (int64_t)root->path_eff_stroke_thickness / 2;

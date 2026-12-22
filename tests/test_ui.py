@@ -8885,7 +8885,7 @@ class IconSet(unittest.TestCase):
         self.assertIn("SelectedGlyph", tpl_mod.PINNED_ICON_PATH_SLOTS)
         self.assertIn("Path.Data", tpl_mod.PINNED_ICON_PATH_SLOTS)
 
-        # Planted icon-table drift test: mutating a copy of ui/icon_data.h must make icons.py --check fail non-zero.
+        # The drift of each generated file is named in tests/test_icons.py. Planted icon-table drift test: mutating a copy of ui/icon_data.h must make icons.py --check fail non-zero.
         with tempfile.TemporaryDirectory() as td_drift:
             mut_h = Path(td_drift) / "icon_data.h"
             mut_h.write_text((ROOT / "ui" / "icon_data.h").read_text(encoding="utf-8") + "\n/* drift */\n", encoding="utf-8")
@@ -8968,7 +8968,17 @@ class IconSet(unittest.TestCase):
         spec.loader.exec_module(icon_gen)
         manifest = json.loads((ROOT / "icons" / "manifest.json").read_text(encoding="utf-8"))
         ordered, _, _ = icon_gen.build_icon_mapping(manifest)
-        id_to_entry = {idx: item[-1] for idx, item in enumerate(ordered, 1)}
+        id_to_entry = {idx: {**item[-1], "folder": "icons"} for idx, item in enumerate(ordered, 1)}
+        # The second part by the SVG files themselves, numbered by the generated header.
+        header = (ROOT / "ui" / "icon_more_data.h").read_text(encoding="utf-8")
+        number = {ident: len(ordered) + 1 + int(k) for ident, k in re.findall(r"#define (IM_ICON_\w+) \(\(im_icon_id\)\(IM_ICON_COUNT \+ (\d+)\)\)", header)}
+        end = number.pop("IM_ICON_MORE_END")
+        for p in sorted((ROOT / "icons" / "more" / "regular").glob("*.svg")):
+            if not p.name.endswith(".20.svg"):
+                styles = [st for st in ("regular", "filled", "accent") if (ROOT / "icons" / "more" / st / p.name).is_file()]
+                id_to_entry[number.pop(icon_gen.enum_name(p.stem))] = {"name": p.stem, "styles": styles, "folder": "icons/more"}
+        self.assertEqual(number, {}, "identifiers without a file in icons/more/regular")
+        self.assertEqual(sorted(id_to_entry), list(range(1, end)))
 
         style_names = ("regular", "filled", "accent")
         bg_rgb = (0x24, 0x30, 0x40)
@@ -8990,7 +9000,15 @@ class IconSet(unittest.TestCase):
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=240,
             )
             self.assertEqual(dr.returncode, 0, dr.stdout + dr.stderr)
+            first_part = dump_path.read_bytes()
+            # The same with the second part added: what stood there stays as it was, and the new pictures follow.
+            dr = private_desktop.run(
+                [str(exe), "--dump-both", win_path(dump_path)],
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=240,
+            )
+            self.assertEqual(dr.returncode, 0, dr.stdout + dr.stderr)
             data = dump_path.read_bytes()
+            self.assertTrue(data.startswith(first_part), "adding the second part changed a picture of the first")
 
             # Independently verify every manifest and alias codepoint via im_icon_from_codepoint.
             cp_path = Path(td) / "icons_cp.bin"
@@ -9052,6 +9070,7 @@ class IconSet(unittest.TestCase):
         planted_accent_sample = None
         planted_hole_sample = None
         planted_shift_sample = None
+        seen, new_samples = [], {}
 
         def render_svg_rgb(svg_str, sz):
             # Eight times the size, averaged down: resvg draws a line of one pixel or less by an approximation, which is
@@ -9071,7 +9090,8 @@ class IconSet(unittest.TestCase):
 
             entry = id_to_entry[icon_id]
             suffix = ".20.svg" if grid == 20 else ".svg"
-            svg_path = ROOT / "icons" / style_names[st] / f"{entry['name']}{suffix}"
+            seen.append((entry["name"], style_names[st], grid))
+            svg_path = ROOT / entry["folder"] / style_names[st] / f"{entry['name']}{suffix}"
             svg_text = svg_path.read_text(encoding="utf-8").replace("currentColor", fg_hex)
             if st == 2:
                 svg_text = re.sub(
@@ -9122,15 +9142,23 @@ class IconSet(unittest.TestCase):
                     if planted_hole_sample is None and len(cutout_indices) >= 4:
                         planted_hole_sample = (unmasked_rgb, cutout_indices)
 
+            if entry["folder"] == "icons/more":
+                new_samples[seen[-1]] = (px, ref_rgb)
             if entry["name"] == "Settings" and st == 0 and grid == 16:
                 planted_shift_sample = (px, ref_rgb, grid)
 
             compared += 1
 
-        self.assertEqual(compared, sum(len(e["styles"]) * 2 for e in manifest))
+        both = list(id_to_entry.values())
+        self.assertEqual(sorted(seen), sorted((e["name"], st, grid) for e in both for st in e["styles"] for grid in (16, 20)))
         self.assertGreaterEqual(compared, 820)
-        self.assertEqual(accent_checked, sum("accent" in e["styles"] for e in manifest) * 2)
+        self.assertEqual(accent_checked, sum("accent" in e["styles"] for e in both) * 2)
         self.assertGreaterEqual(knockout_checked, 164)
+
+        # Planted in the second part: another symbol's outline, and another style of the same one.
+        px, _ = new_samples["Table", "regular", 20]
+        self.assertGreater(compare_pixels(px, new_samples["Cube", "regular", 20][1]), 3.0, "a wrong outline must fail MAE gate")
+        self.assertGreater(compare_pixels(px, new_samples["Table", "filled", 20][1]), 3.0, "a wrong style must fail MAE gate")
 
         # Planted-fault 1: 1-pixel horizontal shift must fail the 3.0 MAE gate.
         self.assertIsNotNone(planted_shift_sample)
@@ -9160,6 +9188,81 @@ class IconSet(unittest.TestCase):
             any(((p & 0xFF) > ((p >> 16) & 0xFF) + 40) and (p != bg_u32) for p in mono_px),
             "planted monochrome render must fail accent-pixel gate",
         )
+
+    def test_only_the_icon_code_compares_an_icon_with_the_count(self):
+        """D01 T02 s16: every reader asks im_icon_is_known, so that a symbol of the second part is taken once it was added."""
+        def wrong(files):
+            return [name for name, text in files if re.search(r"(?<![\w])IM_ICON_COUNT(?![\w])", re.sub(r"/\*.*?\*/|//[^\n]*", "", text, flags=re.S))]
+        files = [(p.relative_to(ROOT).as_posix(), p.read_text(encoding="utf-8")) for p in sorted((ROOT / "ui").rglob("*.[ch]"))
+                 if p.name not in ("icon.c", "icon_data.c", "icon_data.h", "icon_more_data.c", "icon_more_data.h")]
+        self.assertGreater(len(files), 100)
+        self.assertEqual(wrong(files), [])
+        self.assertEqual(wrong([("planted.c", "if (item->icon >= IM_ICON_COUNT) return false;")]), ["planted.c"])
+
+    def test_the_second_part_without_windows(self):
+        """D01 T02 s16: its first, last and unknown identifiers before and after it is added twice, with the address and
+        undefined behaviour checks where the host has them."""
+        native = os.name != "nt" and shutil.which("clang")
+        cc = native or str(next(c for c in (LLVM / f"x86_64-w64-mingw32-clang{EXE}", LLVM / f"clang{EXE}") if c.is_file()))
+        if not native and not (os.name == "nt" or "microsoft" in platform.release().lower()):
+            self.skipTest("needs clang on the host, or Windows")
+        flags = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"] if native else []
+        fixtures = ROOT / "tests" / "fixtures"
+        with tempfile.TemporaryDirectory() as td:
+            exe = Path(td) / ("more" if native else "more.exe")
+            res = subprocess.run(
+                [cc, "-std=gnu23", "-O1", "-g", "-Wall", "-Wextra", "-Werror", *flags, "-I", str(ROOT / "ui"), "-I", str(ROOT / "parts" / "unicode"),
+                 str(fixtures / "icons_more_host.c"), str(fixtures / "test_icons_more.c"),
+                 *(str(ROOT / "ui" / f"{n}.c") for n in ("icon", "icon_data", "icon_more_data", "draw", "path", "layer", "transform", "gradient", "clip", "theme", "theme_data")),
+                 "-o", str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+            self.assertEqual(res.returncode, 0, res.stderr[-3000:])
+            start = subprocess.run if native else private_desktop.run
+            run = start([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+
+    @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
+    def test_a_program_pays_for_the_second_part_only_when_it_asks(self):
+        """D01 T02 s16: no byte of ui/icon_more_data.c is in a program that never calls im_icon_add_more, the guide names what
+        the call costs, and the identifiers hold in C and in C++."""
+        cc = next(c for c in (LLVM / f"x86_64-w64-mingw32-clang{EXE}", LLVM / f"clang{EXE}") if c.is_file())
+        cxx = next(c for c in (LLVM / f"x86_64-w64-mingw32-clang++{EXE}", LLVM / f"clang++{EXE}") if c.is_file())
+        source = (
+            '#include <impossible/base.h>\n#include <windows.h>\n#include "icon.h"\n#include "icon_more_data.h"\n'
+            'static void *pa(void *c, size_t n){return HeapAlloc((HANDLE)c,0,n?n:1);}\n'
+            'static void *pr(void *c, void *p, size_t o, size_t n){(void)o;return p?HeapReAlloc((HANDLE)c,0,p,n?n:1):HeapAlloc((HANDLE)c,0,n?n:1);}\n'
+            'static void pf(void *c, void *p, size_t n){(void)n;if(p)HeapFree((HANDLE)c,0,p);}\n'
+            'static int drawn(im_icon_id id){\n'
+            '  static uint32_t buf[400]; for(int i=0;i<400;i++) buf[i]=0x00222222u;\n'
+            '  im_surface s={}; s.pixels=buf; s.width=20; s.height=20; s.stride=20; s.palette.theme=IM_DARK; s.scale=IM_ONE;\n'
+            '  im_allocator a={pa,pr,pf,GetProcessHeap()}; im_rect r={0,0,20*IM_ONE,20*IM_ONE};\n'
+            '  if(!im_icon_draw_ex(&s,a,id,IM_ICON_REGULAR,r,0xFFFF00FFu,0xFF0078D4u,NULL,NULL,IM_ONE,IM_ONE,false,false)) return -1;\n'
+            '  int ch=0; for(int i=0;i<400;i++) ch+=buf[i]!=0x00222222u;\n  return ch;\n}\n'
+            'int main(void){\n  im_icon_id first=IM_ICON_TABLE, last=(im_icon_id)(IM_ICON_MORE_END-1);\n'
+            '  if((int)first!=(int)IM_ICON_COUNT || (int)last<(int)first || (int)IM_ICON_ID_LIMIT!=65535) return 2;\n'
+            '  if(drawn(IM_ICON_SETTINGS)<=0) return 3;\n'
+            '#ifdef ADD\n  im_icon_add_more();\n  if(drawn(first)<=0 || drawn(last)<=0) return 4;\n'
+            '#else\n  if(drawn(first)!=0 || drawn(last)!=0) return 5;\n#endif\n  return 0;\n}\n')
+        size, maps = {}, {}
+        with tempfile.TemporaryDirectory() as td:
+            for lang, tool, std in (("c", cc, "gnu23"), ("cpp", cxx, "gnu++23")):
+                (Path(td) / f"p.{lang}").write_text(source, encoding="utf-8")
+                for add in (False, True):
+                    exe, link_map = Path(td) / f"{lang}{add}.exe", Path(td) / f"{lang}{add}.map"
+                    res = subprocess.run(
+                        [str(tool), f"-std={std}", "-O2", *(["-DADD"] if add else []), "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
+                         str(Path(td) / f"p.{lang}"), str(BUILD / "libImpossibleUI.a"), "-Wl,--gc-sections", "-s", f"-Wl,-Map,{link_map}", "-o", str(exe)],
+                        capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    run = private_desktop.run([str(exe)], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
+                    self.assertEqual(run.returncode, 0, f"{lang} add={add}")
+                    size[lang, add], maps[lang, add] = exe.stat().st_size, link_map.read_text(encoding="utf-8", errors="replace")
+        for lang in ("c", "cpp"):
+            self.assertNotIn("icon_more_data", maps[lang, False])
+            self.assertIn("icon_more_data", maps[lang, True])
+        cost = size["c", True] - size["c", False]
+        said = re.search(r"one that does grows by about ([\d,]+) KB", (ROOT / "docs" / "guide" / "drawing.md").read_text(encoding="utf-8"))
+        self.assertIsNotNone(said, f"docs/guide/drawing.md must name the cost, about {round(cost / 1024)} KB")
+        self.assertAlmostEqual(int(said[1].replace(",", "")), cost / 1024, delta=max(4, cost / 1024 / 20))
 
     @unittest.skipUnless(os.name == "nt" or "microsoft" in platform.release().lower(), "needs Windows, directly or through WSL")
     def test_icon_optical_grid_selection(self):

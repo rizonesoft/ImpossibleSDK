@@ -1,0 +1,404 @@
+{
+ "Text": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "52dfc2277811a706",
+  "reviewed": "2026-12-22"
+ },
+ "Table": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "373cff761560804a",
+  "reviewed": "2026-12-22"
+ },
+ "WindowPlain": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d579341b7bb85ce0",
+  "reviewed": "2026-12-22"
+ },
+ "TabPage": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f005faa44e6620a9",
+  "reviewed": "2026-12-22"
+ },
+ "Database": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0ab8851d42f4275d",
+  "reviewed": "2026-12-22"
+ },
+ "Clipboard": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fb13051b03729f78",
+  "reviewed": "2026-12-22"
+ },
+ "Archive": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "84555b0baccc389d",
+  "reviewed": "2026-12-22"
+ },
+ "Notebook": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b657bd13b1eeb8ec",
+  "reviewed": "2026-12-22"
+ },
+ "Branch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9a00a746094e356f",
+  "reviewed": "2026-12-22"
+ },
+ "Column": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b838e4d5d2149c0c",
+  "reviewed": "2026-12-22"
+ },
+ "Building": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "919c79a1ac985ea1",
+  "reviewed": "2026-12-22"
+ },
+ "Shapes": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "22284044bbe3355d",
+  "reviewed": "2026-12-22"
+ },
+ "Cube": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "85ebf28732349b85",
+  "reviewed": "2026-12-22"
+ },
+ "Money": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "898e0b2d93756dac",
+  "reviewed": "2026-12-22"
+ },
+ "Wallet": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1bb996855a96d8d9",
+  "reviewed": "2026-12-22"
+ },
+ "Receipt": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8439ed13b4d0d2b8",
+  "reviewed": "2026-12-22"
+ },
+ "Food": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2f89896b64a6e066",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f26efd071b8ce4f5",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cbe23829a9305d45",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "54b49c6e40ff1a9a",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "63f60005cbebf8c4",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "111b3f33696ea151",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c1f217e1c494caeb",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentHeart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e4064867e2dd898e",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "03e992da82129388",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentLightning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8648f903a6ccf4db",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d6138d84bb63d527",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentCopy": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fd0fcfc9763e3987",
+  "reviewed": "2026-12-22"
+ },
+ "FolderDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3199cefd590d6aeb",
+  "reviewed": "2026-12-22"
+ },
+ "FolderLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fee75b380ee7bd31",
+  "reviewed": "2026-12-22"
+ },
+ "FolderPeople": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "014108afcd92b35c",
+  "reviewed": "2026-12-22"
+ },
+ "FolderLightning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7b1990ecb40b1aa0",
+  "reviewed": "2026-12-22"
+ },
+ "FolderWarning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "33eda6332ec06897",
+  "reviewed": "2026-12-22"
+ },
+ "FolderArrowLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c1d65af352f642af",
+  "reviewed": "2026-12-22"
+ },
+ "FolderArrowUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1799c1bd384c4757",
+  "reviewed": "2026-12-22"
+ },
+ "MailAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "279bd08ddf5ec1c1",
+  "reviewed": "2026-12-22"
+ },
+ "MailEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e4ca909894d6d59e",
+  "reviewed": "2026-12-22"
+ },
+ "MailCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f71062f3533370cf",
+  "reviewed": "2026-12-22"
+ },
+ "MailDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "36f54228743a4a89",
+  "reviewed": "2026-12-22"
+ },
+ "MailLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "63ccff0b2fdcfce6",
+  "reviewed": "2026-12-22"
+ },
+ "MailSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "30f9c38a0495a259",
+  "reviewed": "2026-12-22"
+ },
+ "MailError": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b88e8ded325c4183",
+  "reviewed": "2026-12-22"
+ },
+ "MailClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5afdd3560ebd274b",
+  "reviewed": "2026-12-22"
+ },
+ "MailProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "90567d9bfc9967e1",
+  "reviewed": "2026-12-22"
+ },
+ "MailWarning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6840b672df39c7bb",
+  "reviewed": "2026-12-22"
+ },
+ "MailCopy": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "79e4dd9cbcae7eb9",
+  "reviewed": "2026-12-22"
+ },
+ "MailPause": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7ce18f21aecb39a6",
+  "reviewed": "2026-12-22"
+ },
+ "MailShield": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "888311062640932d",
+  "reviewed": "2026-12-22"
+ },
+ "MailArrowDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0d4861a799c9f78c",
+  "reviewed": "2026-12-22"
+ },
+ "MailArrowForward": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "40d5c882da6d3077",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ea2b6079b5441979",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "59089c9373508cad",
+  "reviewed": "2026-12-22"
+ },
+ "MailArrowUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ba7231feb9a5c9f2",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fa59321df348c7b4",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarLock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "57f083565ea0bf13",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "10a007650a8517b8",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2e4dc797b7f32394",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e49c8dfcab28834e",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5d5b11d3b5611802",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "344712c02fc6543b",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "afc0f51812960aaf",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarError": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "60c133413ff45abf",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarStar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "99d40bbc0e01a1eb",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarInfo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "14a6e76b2d106c30",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarShield": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ec2704e8e14aa849",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarCancel": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "543fc8e3f347a4bb",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarPlay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "44c1c430bdb320d0",
+  "reviewed": "2026-12-22"
+ }
+}

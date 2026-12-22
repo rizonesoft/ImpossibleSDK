@@ -290,12 +290,23 @@ def _small(d):
     return d.rstrip().endswith("Z") and max(max(xs) - min(xs), max(ys) - min(ys)) <= 5
 
 
-def cut_back(parts, marks, scrap=3.0, curve=CURVE):
+def _middle(p):
+    pts = _points(p.d)
+    return (sum(q[i] for q in pts) / len(pts) for i in (0, 1))
+
+
+def cut_back(parts, marks, scrap=3.0, curve=CURVE, tidy=False):
     """The symbol made of `parts`, cut back beside `marks`, and then the marks themselves. A part that the marks do not
-    touch stays whole."""
+    touch stays whole. tidy: nothing of the ground is left in the corner beyond a mark that is cut along its outline, up to
+    the edge of a pixel; a mark may then have several outlines."""
     ink = Ink(marks)
-    ring = next((m for m in marks if m.name in ("disc", "shield", "face", "lens")), None)      # cut round
+    ring = next((m for m in marks if m.name in ("disc", "shield", "face", "lens", "cut round")), None)      # cut along its outline
     line = next((m for m in marks if m.name == "slash"), None)                                 # cut along the line
+    if tidy and ring and ring.name == "cut round" and not ring.corner:
+        x, y = _middle(ring)
+        ring.corner = rrect(math.floor(x), math.floor(y), 29, 29, 0)
+    if tidy and ring and ring.corner:                                # what stood beyond the mark goes in the outline as well
+        ink = Ink([*marks, Part(ring.corner, role="solid")])
     edge = ink if ring or line else Box(ink)                         # anything else is cut square
     under, over, clear, grounds, solids = [], [], [], [], False
     last = under                                                # where the ground of an inner part stands
@@ -341,9 +352,14 @@ def cut_back(parts, marks, scrap=3.0, curve=CURVE):
         grounds = [Part(line.d, w=w, knock_w=w, hole=True, name="ground", only=only)]
     elif ring:
         w = 2 * GAP + (ring.w if ring.role == "stroke" else 0)
-        grounds = [Part(ring.d, w=w, knock_w=w, hole=True, knock_solid=True, closed=True, name="ground", only=only)]
-        x, y = (sum(q[i] for q in _points(ring.d)) / len(_points(ring.d)) for i in (0, 1))
-        if x > 8 and y > 8:                                     # no sliver of ground in the corner beyond a round mark
+        rings = [m for m in marks if m.name == ring.name] if tidy else [ring]
+        grounds = [Part(r.d, w=w, knock_w=w, hole=True, knock_solid=True, closed=True, name="ground", only=only) for r in rings]
+        x, y = _middle(ring)
+        if tidy and ring.corner:
+            grounds.append(Part(ring.corner, role="solid", hole=True, name="corner", only=only))
+        elif tidy:
+            grounds.append(Part(rrect(math.floor(x), math.floor(y), 29, 29, 0), role="solid", hole=True, name="corner", only=only))
+        elif x > 8 and y > 8:                                   # no sliver of ground in the corner beyond a round mark
             grounds.append(Part(rrect(x, y, 29, 29, 0), role="solid", hole=True, name="corner", only=only))
     elif solids or not grounds:
         grounds.append(Part(edge.ground(), role="solid", hole=True, name="ground", only=only))

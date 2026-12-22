@@ -1,6 +1,8 @@
-"""export.py [out]: write the SVG files and the manifest of every glyph into icons/ (or out).
+"""export.py [out]: write the SVG files, the manifest and the index of every symbol into icons/ (or out).
 
-Names and code points come from segoe-codepoints.csv. Everything is drawn and checked before the first file changes."""
+The symbols of glyphs2.py have a documented name and code point (segoe-codepoints.csv) and stand in regular/, filled/,
+accent/ and manifest.json, which Impossible Fonts reads. The symbols of more.py have a name only (more-symbols.csv) and
+stand in more/. index.json lists both. Everything is drawn and checked before the first file changes."""
 import functools
 import hashlib
 import json
@@ -10,8 +12,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import fluent
 import segoe
 from glyphs2 import GLYPHS
+from more import MORE
 from publish import PublishError, publish
 from render import svg
 
@@ -123,10 +127,43 @@ def build(glyphs, aliases):
     return files
 
 
+def build_more(glyphs, more):
+    """{relative path: text} of the second part, and the index of both. Refuses lists and drawings that disagree."""
+    names_of, new, old = fluent.load()
+    documented = segoe.load()
+    wrong = fluent.disagreements(names_of, new, old, documented, more)
+    if wrong:
+        raise fluent.NameListError("; ".join(wrong))
+    files, index, lead = {}, [], fluent.leading_to(names_of)
+    for part, roles in ((glyphs, old), (more, new)):
+        for name in (n for n in roles if n in part) if part is more else part:
+            g = part[name]
+            index.append({"name": name, "role": roles[name], "meaning": g["meaning"], "styles": list(g["styles"]), "sizes": [16, 20],
+                          "mirror": g["mirror"] if part is more else mirrors(name),
+                          "codepoint": None if part is more else documented[name][0], "fluent": lead.get(name, [])})
+            if part is more:
+                files.update({f"more/{rel}": text for rel, text in svg_files(name, g).items()})
+    files["index.json"] = json.dumps(index, indent=1) + "\n"
+    return files
+
+
 def strays(out, files):
-    """SVG files in the three style folders that no glyph has."""
-    return [p for st in STYLES for p in sorted((Path(out) / st).glob("*.svg"))
+    """SVG files in the style folders of either part that no symbol has."""
+    return [p for st in (*STYLES, *(f"more/{st}" for st in STYLES)) for p in sorted((Path(out) / st).glob("*.svg"))
             if re.fullmatch(r"[A-Za-z]\w*(\.20)?\.svg", p.name) and f"{st}/{p.name}" not in files]
+
+
+FIRST_PART = HERE / "first-part.sha256"
+
+
+def first_part_digest(out):
+    """SHA-256 over the names and bytes of everything Impossible Fonts reads, as it stands on disk."""
+    h, out = hashlib.sha256(), Path(out)
+    for p in [out / "manifest.json", out / "legacy-aliases.json", out / "review" / "artists.json",
+              *(p for st in STYLES for p in sorted((out / st).glob("*.svg")))]:
+        data = p.read_bytes()
+        h.update(f"{p.relative_to(out).as_posix()} {len(data)}\n".encode() + data)
+    return h.hexdigest()
 
 
 def main(argv=None):
@@ -137,11 +174,12 @@ def main(argv=None):
     out = Path(argv[0]) if argv else HERE.parent
     try:
         files = build(GLYPHS, segoe.load_aliases(HERE.parent / "legacy-aliases.json"))
+        files.update(build_more(GLYPHS, MORE))
         changed = publish({out / rel: text for rel, text in files.items()}, remove=strays(out, files))
-    except (segoe.ListError, PublishError) as e:
+    except (segoe.ListError, fluent.NameListError, PublishError) as e:
         print(f"export: {e}", file=sys.stderr)
         return 1
-    print(f"{len(GLYPHS)} glyphs; {len(files) - 1} SVGs; {len(changed)} files changed")
+    print(f"{len(GLYPHS)} + {len(MORE)} symbols; {sum(rel.endswith('.svg') for rel in files)} SVGs; {len(changed)} files changed")
     return 0
 
 

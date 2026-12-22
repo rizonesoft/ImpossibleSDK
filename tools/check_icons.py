@@ -5,8 +5,10 @@
 2. Every symbol has a PASS in icons/review/astra-verdicts.json for its present drawing, or a row in the table of final
    calls in icons/README.md for its present drawing and the FIX it answers.
 3. The published SVG files, manifest, sheets and counts are those of the drawings in icons/source/glyphs2.py.
+   The second part, in icons/more/ (icons/source/more.py), is held to its own lists, artists, verdicts, files, sheets and
+   index the same way, and the files of the first part to the digest in icons/source/first-part.sha256.
 4. Unless --verdicts-only is passed, every drawing passes the pixel gates (icons/source/checks.py) at 16 and 20 px.
---complete also requires every name in the list.
+--complete also requires every name in the lists of both parts.
 """
 
 from __future__ import annotations
@@ -24,10 +26,12 @@ ICONS = ROOT / "icons"
 sys.path.insert(0, str(ICONS / "source"))
 
 import export
+import fluent
 import segoe
 import sheets
 from checks import gate, workers
 from glyphs2 import GLYPHS
+from more import MORE
 
 ARTIST = "Claude Opus"
 
@@ -50,7 +54,7 @@ def check_verdicts(manifest: list[dict], verdicts: dict, calls: dict, digests: d
     for name in (e["name"] for e in manifest):
         v, now = verdicts.get(name), digests.get(name)
         if v is None:
-            errors.append(f"{name}: no review in icons/review/astra-verdicts.json")
+            errors.append(f"{name}: no review in astra-verdicts.json")
         elif v.get("drawing") != now:
             errors.append(f"{name}: the review judged drawing {v.get('drawing')}, not the present {now}")
         elif v.get("verdict") == "PASS":
@@ -66,9 +70,24 @@ def check_verdicts(manifest: list[dict], verdicts: dict, calls: dict, digests: d
 
 
 def check_names(manifest: list[dict], aliases: dict, artists: dict, complete: bool = False) -> list[str]:
-    errors = segoe.disagreements(manifest, aliases, segoe.load(), complete)
-    return errors + [f"{e['name']}: artist is {artists.get(e['name'])!r}, not {ARTIST!r}"
-                     for e in manifest if artists.get(e["name"]) != ARTIST]
+    return segoe.disagreements(manifest, aliases, segoe.load(), complete) + check_artists([e["name"] for e in manifest], artists)
+
+
+def check_artists(names, artists: dict) -> list[str]:
+    return [f"{n}: artist is {artists.get(n)!r}, not {ARTIST!r}" for n in names if artists.get(n) != ARTIST]
+
+
+def check_more(more: dict, artists: dict, complete: bool = False) -> list[str]:
+    """The lists, drawings and artists of the second part against each other."""
+    names, new, old = fluent.load()
+    return (fluent.disagreements(names, new, old, segoe.load(), more, complete) + check_artists(more, artists)
+            + [f"{n}: has an artist, and no drawing in icons/source/more.py" for n in artists if n not in more])
+
+
+def check_first_part(icons_dir: Path) -> list[str]:
+    want, got = export.FIRST_PART.read_text(encoding="ascii").strip(), export.first_part_digest(icons_dir)
+    return [] if got == want else [f"the files that Impossible Fonts reads have SHA-256 {got}, not the recorded {want}: a drawing or "
+                                   f"entry of the first part changed. If that was meant, record it in {export.FIRST_PART.name}"]
 
 
 def check_published(icons_dir: Path, files: dict[str, str]) -> list[str]:
@@ -83,26 +102,26 @@ def check_published(icons_dir: Path, files: dict[str, str]) -> list[str]:
     return errors + [f"{p.relative_to(icons_dir).as_posix()}: no such symbol or style" for p in export.strays(icons_dir, files)]
 
 
-def check_catalogue(icons_dir: Path, glyphs: dict) -> list[str]:
-    """The three sheets and the counts in icons/README.md."""
+def check_catalogue(icons_dir: Path, glyphs: dict, where: str = "") -> list[str]:
+    """The three sheets of one part, and its counts in icons/README.md."""
     from PIL import Image
     errors = []
     for st in export.STYLES:
-        p = icons_dir / f"final-{st}.png"
+        p = icons_dir / where / f"final-{st}.png"
         shown = None
         if p.is_file():
             with Image.open(p) as im:
                 shown = im.info.get("drawings")
         if shown != sheets.sheet_digest(st, glyphs):
-            errors.append(f"final-{st}.png: not the present symbols; run python3 icons/source/sheets.py")
-    want = f"{len(glyphs):,} glyphs, {sum(len(g['styles']) * 2 for g in glyphs.values()):,} SVGs"
+            errors.append(f"{p.relative_to(icons_dir).as_posix()}: not the present symbols; run python3 icons/source/sheets.py")
+    want = f"{len(glyphs):,} {'symbols' if where else 'glyphs'}, {sum(len(g['styles']) * 2 for g in glyphs.values()):,} SVGs"
     if want not in (icons_dir / "README.md").read_text(encoding="utf-8"):
         errors.append(f"icons/README.md: does not say {want!r}")
     return errors
 
 
 def _gate(name: str) -> list[str]:
-    return [f"{name} {d}" for d in gate(name, GLYPHS)]
+    return [f"{name} {d}" for d in gate(name, {**GLYPHS, **MORE})]
 
 
 def check_gates(names) -> list[str]:
@@ -121,22 +140,23 @@ def main(argv: list[str] | None = None) -> int:
     try:
         manifest, aliases = read("manifest.json"), segoe.load_aliases(ICONS / "legacy-aliases.json")
         errors = check_names(manifest, aliases, read("review/artists.json"), args.complete)
-        files = export.build(GLYPHS, aliases)
-    except segoe.ListError as e:
+        errors += check_more(MORE, read("more/artists.json"), args.complete) + check_first_part(ICONS)
+        files = {**export.build(GLYPHS, aliases), **export.build_more(GLYPHS, MORE)}
+    except (segoe.ListError, fluent.NameListError) as e:
         print(f"icons: FAIL: {e}", file=sys.stderr)
         return 1
-    digests = {n: export.drawing_digest(n, g) for n, g in GLYPHS.items()}
-    errors += check_verdicts(manifest, read("review/astra-verdicts.json"),
-                             final_calls((ICONS / "README.md").read_text(encoding="utf-8")), digests)
-    errors += check_published(ICONS, files) + check_catalogue(ICONS, GLYPHS)
+    calls = final_calls((ICONS / "README.md").read_text(encoding="utf-8"))
+    for names, part, where in ((manifest, GLYPHS, "review"), ([{"name": n} for n in MORE], MORE, "more")):
+        errors += check_verdicts(names, read(f"{where}/astra-verdicts.json"), calls, {n: export.drawing_digest(n, g) for n, g in part.items()})
+    errors += check_published(ICONS, files) + check_catalogue(ICONS, GLYPHS) + check_catalogue(ICONS, MORE, "more")
     if not args.verdicts_only:
-        errors += check_gates(list(GLYPHS))
+        errors += check_gates([*GLYPHS, *MORE])
 
     for err in errors:
         print(f"icons: FAIL: {err}", file=sys.stderr)
     if errors:
         return 1
-    print(f"icons: {len(manifest)} glyphs ok ({'all but the pixel gates' if args.verdicts_only else 'every check'})")
+    print(f"icons: {len(manifest)} + {len(MORE)} symbols ok ({'all but the pixel gates' if args.verdicts_only else 'every check'})")
     return 0
 
 

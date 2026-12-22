@@ -16,6 +16,18 @@ im_icon_id im_icon_from_codepoint(uint32_t codepoint);
 /* Alias for im_icon_from_codepoint: look up an im_icon_id by Segoe Fluent Icons or legacy alias codepoint. */
 im_icon_id im_icon_lookup_codepoint(uint32_t codepoint);
 
+/* Add the second part of Impossible Symbols (the identifiers in icon_more_data.h: symbols with a name and no codepoint).
+   Only a program that calls this links their drawings. Call it on the interface thread before the first of them is used;
+   calling it again changes nothing. Until then each of those identifiers is an unknown one. */
+void im_icon_add_more(void);
+
+/* Return true if id names a symbol that can be drawn: one of the first part, or of the second once it was added.
+   IM_ICON_NONE is no symbol. */
+bool im_icon_is_known(im_icon_id id);
+
+/* Make a further table of symbols known (im_icon_add_more does this); its first identifier must be IM_ICON_COUNT. */
+void im_icon_set_more(const im_icon_table *table);
+
 /* Return true if the given icon has authored artwork for style (IM_ICON_REGULAR is always true for valid icons). */
 bool im_icon_has_style(im_icon_id id, im_icon_style style);
 
@@ -52,7 +64,7 @@ int im_icon_resolve_grid(im_icon_grid grid, im_rect bounds, const im_transform *
    Selects the 16 px grid when round(min(dev_w, dev_h)) <= 18 px (measured by Euclidean transformed axis length)
    and the 20 px grid otherwise, preserving the full authored viewBox centered uniformly inside bounds.
    Falls back to IM_ICON_REGULAR if style is unauthored. Mirrors horizontally when rtl && im_icon_should_mirror(id).
-   For missing/invalid icon IDs, draws a visible box in debug builds (!defined(NDEBUG)) and nothing in release builds.
+   For missing/invalid icon IDs (im_icon_is_known is false), draws a visible box in debug builds (!defined(NDEBUG)) and nothing in release builds.
    Returns false on allocation failure with surface untouched. */
 bool im_icon_draw(im_surface *surface, im_allocator alloc, im_icon_id id, im_icon_style style,
                   im_rect bounds, uint32_t fg_argb, uint32_t accent_argb, bool rtl);

@@ -63,6 +63,7 @@
         "ui/host.c",
         "ui/icon.c",
         "ui/icon_data.c",
+        "ui/icon_more_data.c",
         "ui/input.c",
         "ui/gesture.c",
         "ui/layer.c",

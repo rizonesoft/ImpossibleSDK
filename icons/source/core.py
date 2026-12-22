@@ -220,6 +220,7 @@ class Part:
         self.knock_w = knock_w or w      # Filled: the width of that cut
         self.only = only                 # 'outline' (Regular and Accent) or 'filled': the part exists only there
         self.gap_w = gap_w               # the clearance a gap part keeps, in units
+        self.corner = None               # a mark: the ground beyond it that goes as well (cutback.py), where that is not a square
 
 
 class Path:

@@ -1,4 +1,4 @@
-"""sheets.py [out]: the three sheets of every glyph (final-regular.png, final-filled.png, final-accent.png).
+"""sheets.py [out]: three sheets for each part of the set (final-regular.png, final-filled.png and final-accent.png, and the same in more/).
 
 Each sheet stores the digest of the drawings it shows, so tools/check_icons.py can tell an old one."""
 import hashlib
@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw
 from PIL.PngImagePlugin import PngInfo
 from export import STYLES, drawing_digest
 from glyphs2 import GLYPHS
+from more import MORE
 from publish import PublishError, publish
 from render import DARK, LIGHT, raster, svg
 
@@ -55,11 +56,11 @@ def main(argv=None):
         return 2
     out = Path(argv[0]) if argv else HERE.parent
     try:
-        publish({out / f"final-{st}.png": sheet(st, GLYPHS) for st in STYLES})
+        publish({out / where / f"final-{st}.png": sheet(st, part) for where, part in (("", GLYPHS), ("more", MORE)) for st in STYLES})
     except PublishError as e:
         print(f"sheets: {e}", file=sys.stderr)
         return 1
-    print("sheets: " + ", ".join(f"{len(names_of(st, GLYPHS))} {st}" for st in STYLES))
+    print("sheets: " + ", ".join(f"{len(names_of(st, GLYPHS))} + {len(names_of(st, MORE))} {st}" for st in STYLES))
     return 0
 
 

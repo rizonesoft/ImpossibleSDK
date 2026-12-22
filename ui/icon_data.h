@@ -1590,6 +1590,7 @@ typedef enum im_icon_id {
     IM_ICON_CHROME_MAXIMIZE = IM_ICON_WINDOW_MAXIMIZE,
     IM_ICON_CHROME_RESTORE = IM_ICON_WINDOW_RESTORE,
     IM_ICON_CLEAR = IM_ICON_DISMISS,
+    IM_ICON_ID_LIMIT = 65535 /* no symbol: it makes the type wide enough, in C++ too, for the numbers of icon_more_data.h */
 } im_icon_id;
 
 /* Icon visual styles authored in Impossible Symbols (Regular is always present). */
@@ -1646,6 +1647,18 @@ typedef struct im_icon_desc {
     uint8_t style_mask;
     im_icon_variant variants[6]; /* [style * 2 + grid_idx], grid_idx: 0=16px, 1=20px */
 } im_icon_desc;
+
+/* A set of compiled icons and what it is made of. descs[0] is the icon with the identifier first. */
+typedef struct im_icon_table {
+    const im_icon_desc *descs;
+    const im_icon_cmd *cmds;
+    const im_icon_path *paths;
+    const uint8_t *ops;
+    const uint16_t *refs;
+    const im_fixed *coords;
+    uint32_t first;
+    uint32_t count;
+} im_icon_table;
 
 /* Sorted Segoe Fluent / legacy alias codepoint lookup entry. */
 typedef struct im_icon_codepoint_entry {

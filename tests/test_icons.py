@@ -26,6 +26,7 @@ sys.path.insert(0, str(ROOT / "tools" / "winui"))
 import checks
 import core
 import export
+import fluent
 import glyphs2
 import icons as compiler
 import publish
@@ -35,6 +36,7 @@ import sheets
 from core import Part
 from cutback import GAP, SLACK, Ink, cut_back
 from glyphs2 import GLYPHS
+from more import MORE
 
 ICONS = ROOT / "icons"
 
@@ -47,6 +49,11 @@ def _alpha(name, n):
     from render import raster, svg
     parts = GLYPHS[name]["fn"](n)
     return raster(svg(parts, n, "regular", {"fg": "#000000", "acc": "#000000", "bg": "#fff"}), n).split()[3]
+
+
+def _drawn(part, name, n, style):
+    from render import raster, svg
+    return raster(svg(part[name]["fn"](n), n, style, {"fg": "#000000", "acc": "#000000", "bg": "#fff"}), n).split()[3]
 
 
 def _files(d):
@@ -64,8 +71,9 @@ class ModuleTests(unittest.TestCase):
 
     def test_no_drawing_helper_is_defined_twice(self):
         """A symbol calls its helpers when it is drawn, so a second helper of the same name changes symbols far above it."""
-        names = [x.name for x in ast.parse((ICONS / "source" / "glyphs2.py").read_text(encoding="utf-8")).body if isinstance(x, ast.FunctionDef)]
-        self.assertEqual(sorted({name for name in names if names.count(name) > 1}), [])
+        for module in ("glyphs2.py", "more.py"):
+            names = [x.name for x in ast.parse((ICONS / "source" / module).read_text(encoding="utf-8")).body if isinstance(x, ast.FunctionDef)]
+            self.assertEqual(sorted({name for name in names if names.count(name) > 1}), [], module)
 
 
 class NameTests(unittest.TestCase):
@@ -157,16 +165,16 @@ class CompilerTests(unittest.TestCase):
             for f in ("manifest.json", "legacy-aliases.json"):
                 shutil.copy(ICONS / f, d / f)
             change(d)
-            outs = [d / "x.h", d / "x.c"]
+            outs = [d / "x.h", d / "x.c", d / "y.h", d / "y.c"]
             for o in outs:
                 o.write_text("old", encoding="utf-8")
             err = io.StringIO()
-            argv = ["icons.py", "--icons", str(d), "--h", str(outs[0]), "--c", str(outs[1])]
+            argv = ["icons.py", "--icons", str(d), "--h", str(outs[0]), "--c", str(outs[1]), "--more-h", str(outs[2]), "--more-c", str(outs[3])]
             with mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(err):
                 self.assertEqual(compiler.main(), 1)
             for text in expect:
                 self.assertIn(text, err.getvalue())
-            self.assertEqual([o.read_text(encoding="utf-8") for o in outs], ["old", "old"])
+            self.assertEqual([o.read_text(encoding="utf-8") for o in outs], ["old"] * 4)
 
     @staticmethod
     def edit(d, file, old, new):
@@ -195,6 +203,46 @@ class CompilerTests(unittest.TestCase):
                 self.compile(lambda d: None, ["Save regular 16 px: ", said])
         with mock.patch.object(compiler, "MAX_INDEX", 40):
             self.compile(lambda d: None, ["more than 40 different"])
+
+    def test_bad_drawings_of_the_second_part_are_refused_by_name(self):
+        with mock.patch.dict(MORE, Zed=MORE["Table"]):
+            self.compile(lambda d: None, ["Zed: not in icons/source/more-symbols.csv"])
+        with mock.patch.dict(MORE, Table={**MORE["Table"], "fn": lambda n: [core.Part("M1 1 X2 2")]}):
+            self.compile(lambda d: None, ["Table regular 16 px: ", "unknown path command 'X'"])
+        with mock.patch.object(compiler, "ID_LIMIT", len(GLYPHS) + 3), self.assertRaisesRegex(RuntimeError, r"^\w+: identifier \d+ is the end of"):
+            compiler.generate_more(len(GLYPHS) + 1)
+
+    def test_drift_in_each_of_the_four_files_is_named(self):
+        real = {"--h": "icon_data.h", "--c": "icon_data.c", "--more-h": "icon_more_data.h", "--more-c": "icon_more_data.c"}
+        made = [(ROOT / "ui" / n).read_text(encoding="utf-8") for n in real.values()]
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(compiler, "generate", return_value=tuple(made[:2])), \
+                mock.patch.object(compiler, "generate_more", return_value=tuple(made[2:])):
+            for option, name in real.items():
+                changed, err = Path(td) / name, io.StringIO()
+                changed.write_text((ROOT / "ui" / name).read_text(encoding="utf-8") + "/* drift */\n", encoding="utf-8")
+                for argv, code in (([option, str(changed)], 1), ([], 0)):
+                    with mock.patch.object(sys, "argv", ["icons.py", "--check", *argv]), contextlib.redirect_stderr(err), \
+                            contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(compiler.main(), code)
+                self.assertEqual(err.getvalue(), f"{name} has drifted; run python3 tools/winui/icons.py\n")
+
+    def test_a_failed_replacement_of_the_second_table_is_named_and_a_second_run_completes_the_set(self):
+        real = os.replace
+
+        def busy(a, b):
+            if Path(b).name == "y.c":
+                raise PermissionError(13, "in use")
+            real(a, b)
+        with tempfile.TemporaryDirectory() as td, mock.patch.object(compiler, "generate", return_value=("    IM_ICON_COUNT = 2,", "c")), \
+                mock.patch.object(compiler, "generate_more", return_value=("mh", "mc")):
+            d, err = Path(td), io.StringIO()
+            argv = ["icons.py", *(x for o, n in (("--h", "x.h"), ("--c", "x.c"), ("--more-h", "y.h"), ("--more-c", "y.c")) for x in (o, str(d / n)))]
+            with mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                with mock.patch.object(publish.os, "replace", busy):
+                    self.assertEqual(compiler.main(), 1)
+                self.assertRegex(err.getvalue(), "in use; already replaced: .*/x.h, .*/x.c, .*/y.h; run the same command again")
+                self.assertEqual(compiler.main(), 0)
+            self.assertEqual(_files(d), {"x.h": b"    IM_ICON_COUNT = 2,", "x.c": b"c", "y.h": b"mh", "y.c": b"mc"})
 
     def test_the_compiler_starts_whatever_the_repository_holds(self):
         """Its helpers must not read icons/ before its own checks can name the entry that is wrong."""
@@ -325,7 +373,7 @@ class PublishTests(unittest.TestCase):
             publish.publish(out)
 
     def small(self):
-        return mock.patch.object(export, "GLYPHS", {n: GLYPHS[n] for n in ("Save", *dict.fromkeys(segoe.LEGACY.values()))})
+        return mock.patch.multiple(export, GLYPHS={n: GLYPHS[n] for n in ("Save", *dict.fromkeys(segoe.LEGACY.values()))}, MORE={})
 
     def test_export_builds_everything_before_the_first_file_changes(self):
         out, err = self.d / "icons", io.StringIO()
@@ -542,6 +590,121 @@ class IconGateTests(unittest.TestCase):
             for st in more["Copy"]["styles"]:
                 self.assertIn(f"final-{st}.png: not the present symbols", got)
             self.assertIn(f"README.md: does not say '{len(more)} glyphs", got)
+
+
+class SecondPartTests(unittest.TestCase):
+    """icons/more/: the names of Fluent, the symbols without a code point, and what the checks refuse."""
+
+    def setUp(self):
+        self.names, self.new, self.old = fluent.load()
+
+    def wrong(self, complete=False, drawn=MORE):
+        return " | ".join(fluent.disagreements(self.names, self.new, self.old, segoe.load(), drawn, complete))
+
+    def row(self, name):
+        return next(r for r in self.names if r["fluent"] == name)
+
+    def test_every_fluent_name_leads_somewhere_or_says_why_not(self):
+        self.assertEqual(len(self.names), 3041)
+        self.assertEqual(self.wrong(), "")
+        self.assertEqual({**self.old, **self.new}[self.row("Table")["symbol"]], self.new["Table"])
+
+    def test_wrong_rows_are_refused_by_name(self):
+        for change, said in (
+                (lambda: self.names.remove(self.row("Table")), "not the recorded"),
+                (lambda: self.row("Table").update(fluent="Tablet"), "not the recorded"),
+                (lambda: self.names[0].update(fluent=self.names[1]["fluent"]), "not the recorded"),
+                (lambda: self.row("Table").update(symbol="Nowhere"), "Table: leads to Nowhere, which is in neither part"),
+                (lambda: self.row("Table").update(symbol=""), "Table: leads to no symbol and has no reason"),
+                (lambda: self.row("Table").update(symbol="", left_out="too hard"), "Table: left out for 'too hard'"),
+                (lambda: self.row("Table").update(left_out="size"), "Table: leads to Table and is left out as well"),
+                (lambda: self.new.update(SAVE="edit"), "SAVE: differs from Save by the case of its letters at most"),
+                (lambda: self.new.update({"3D": "things"}), "3D: not a name for a C identifier"),
+                (lambda: self.new.update(Spare="things"), "Spare: no Fluent name leads to it"),
+                (lambda: self.new.update(Table="stuff"), "Table: role 'stuff' is not one of"),
+                (lambda: self.old.pop("Save"), "Save: no role in roles.csv")):
+            self.setUp()
+            change()
+            self.assertIn(said, self.wrong(), said)
+
+    def test_a_planned_symbol_is_only_wrong_when_the_set_must_be_complete(self):
+        few = {n: MORE[n] for n in MORE if n != "Table"}
+        self.assertEqual(self.wrong(drawn=few), "")
+        self.assertIn("Table: not drawn", self.wrong(True, few))
+        self.assertIn("Zed: drawn, and not in more-symbols.csv", self.wrong(drawn={**few, "Zed": MORE["Table"]}))
+
+    def test_the_repository_passes(self):
+        self.assertEqual(check_icons.check_more(MORE, _json("more/artists.json")) + check_icons.check_first_part(ICONS), [])
+
+    def test_published_files_artists_verdicts_and_index_are_held_to_the_drawings(self):
+        few = {n: MORE[n] for n in ("Table", "DocumentAdd" if "DocumentAdd" in MORE else "MailAdd")}
+        other = [*few][1]
+        with tempfile.TemporaryDirectory() as td:
+            d, files = Path(td), export.build_more({"Save": GLYPHS["Save"]}, few)
+            publish.publish({d / rel: text for rel, text in files.items()})
+            publish.publish({d / "more" / f"final-{st}.png": sheets.sheet(st, few) for st in export.STYLES})
+            svgs = len(files) - 1
+            (d / "README.md").write_text(f"2 symbols, {svgs} SVGs.", encoding="utf-8")
+            self.assertEqual(check_icons.check_published(d, files) + check_icons.check_catalogue(d, few, "more"), [])
+            index = json.loads((d / "index.json").read_text(encoding="utf-8"))
+            self.assertEqual([e["name"] for e in index], ["Save", *sorted(few, key=[*self.new].index)])
+            self.assertEqual(index[0]["codepoint"], "U+E74E")
+            table = next(e for e in index if e["name"] == "Table")
+            self.assertEqual((table["codepoint"], table["sizes"], table["mirror"]), (None, [16, 20], False))
+            self.assertIn("Table", table["fluent"])
+            (d / "more" / "regular" / "Table.svg").write_text("<svg/>", encoding="utf-8")
+            (d / "more" / "filled" / "Table.20.svg").unlink()
+            (d / "more" / "accent" / "Ghost.svg").write_text("<svg/>", encoding="utf-8")
+            (d / "index.json").write_text("[]", encoding="utf-8")
+            got = " | ".join(check_icons.check_published(d, files))
+            for said in ("more/regular/Table.svg: not the present drawing", "more/filled/Table.20.svg: missing",
+                         "more/accent/Ghost.svg: no such symbol or style", "index.json: not the present"):
+                self.assertIn(said, got)
+            self.assertIn("more/final-filled.png: not the present symbols", " | ".join(check_icons.check_catalogue(d, {"Table": few["Table"]}, "more")))
+        self.assertIn(f"{other}: artist is None", " | ".join(check_icons.check_more(few, {"Table": check_icons.ARTIST})))
+        self.assertIn("Zed: has an artist, and no drawing", " | ".join(check_icons.check_more(few, {**dict.fromkeys(few, check_icons.ARTIST), "Zed": "x"})))
+        stale = {n: {**v, "drawing": "b" * 16} if n == "Table" else v for n, v in _json("more/astra-verdicts.json").items()}
+        self.assertIn("Table: the review judged drawing bbbb", " | ".join(check_icons.check_verdicts(
+            [{"name": n} for n in few], stale, {}, {n: export.drawing_digest(n, g) for n, g in few.items()})))
+
+    def test_one_changed_byte_in_a_file_of_the_first_part_is_refused(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            for rel in ("manifest.json", "legacy-aliases.json", "review/artists.json", "regular/Save.svg", "accent/Save.svg"):
+                (d / rel).parent.mkdir(exist_ok=True)
+                shutil.copy(ICONS / rel, d / rel)
+            with mock.patch.object(export, "FIRST_PART", d / "digest"):
+                export.FIRST_PART.write_text(export.first_part_digest(d) + "\n", encoding="ascii")
+                self.assertEqual(check_icons.check_first_part(d), [])
+                for rel in ("manifest.json", "review/artists.json", "regular/Save.svg"):
+                    kept = (d / rel).read_bytes()
+                    (d / rel).write_bytes(kept + b" ")
+                    self.assertIn("the first part changed", " | ".join(check_icons.check_first_part(d)), rel)
+                    (d / rel).write_bytes(kept)
+
+    def test_an_arrow_along_the_line_flips_and_a_tick_does_not(self):
+        flags = {n: g["mirror"] for n, g in MORE.items()}
+        ways = [n for n in flags if re.search(r"Arrow(Left|Right|Forward|Reply|Back)", n)]
+        self.assertGreaterEqual(len(ways), 2)
+        self.assertEqual([n for n in ways if not flags[n]], [])
+        self.assertEqual([n for n in flags if flags[n] and re.search(r"(Checkmark|Clock|Edit|Search|Sync|ArrowUp|ArrowDown)$", n)], [])
+
+
+class TidyCutTests(unittest.TestCase):
+    """cut_back(tidy=True): a mark is cut along its outline, and nothing of the ground stays in the corner beyond it."""
+
+    def test_no_scrap_of_the_ground_stands_beyond_the_pencil(self):
+        for name in ("DocumentEdit", "MailEdit", "CalendarEdit"):
+            for n in (16, 20):
+                for style in ("regular", "filled"):
+                    a = _drawn(MORE, name, n, style)
+                    beyond = [(x, y) for x in range(n) for y in range(n) if x + y > 2 * n - 6 and a.getpixel((x, y)) > 40]
+                    self.assertEqual(beyond, [], f"{name} {style} {n}")
+
+    def test_the_first_part_is_cut_as_before(self):
+        """The corner of the older symbols starts at the middle of the mark, on a half pixel or not."""
+        _, *grounds = [p.d for p in GLYPHS["DateTime"]["fn"](16) if p.hole and p.only == "filled"]
+        self.assertIn("M11.5 11.5H29V29H11.5Z", grounds)
 
 
 # Written by meaning, not read from the exporter: symbols without a Mirrored partner that follow the reading order, and

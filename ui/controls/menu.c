@@ -40,7 +40,7 @@ static bool valid_tree(const im_menu_item *items, size_t count, const im_menu_it
         const im_menu_item *item = &items[i];
         char key[4];
         if ((item->access_key && !access_key_utf8(item->access_key,key)) || !valid_text(item->access_sequence) ||
-            (unsigned)item->kind > IM_MENU_SEPARATOR || (unsigned)item->icon >= IM_ICON_COUNT ||
+            (unsigned)item->kind > IM_MENU_SEPARATOR || (item->icon != IM_ICON_NONE && !im_icon_is_known(item->icon)) ||
             !valid_text(item->label) || !valid_text(item->hint) ||
             (item->kind != IM_MENU_SEPARATOR && (!item->label || !*item->label))) return false;
         if (item->kind == IM_MENU_SPLIT || item->kind == IM_MENU_SUBMENU) {

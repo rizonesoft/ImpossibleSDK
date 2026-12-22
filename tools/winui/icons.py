@@ -3,7 +3,7 @@
 into freestanding portable C tables ui/icon_data.h and ui/icon_data.c.
 
 Usage:
-  python3 tools/winui/icons.py          # regenerate ui/icon_data.h and ui/icon_data.c
+  python3 tools/winui/icons.py          # regenerate ui/icon_data.{h,c}, and ui/icon_more_data.{h,c} from icons/source/more.py
   python3 tools/winui/icons.py --check  # exit non-zero if ui/icon_data.{h,c} or manifest mirror flags drifted
 """
 from __future__ import annotations
@@ -19,12 +19,16 @@ ICONS_DIR = ROOT / "icons"
 ICONS_SRC = ICONS_DIR / "source"
 OUT_H = ROOT / "ui" / "icon_data.h"
 OUT_C = ROOT / "ui" / "icon_data.c"
+OUT_MORE_H = ROOT / "ui" / "icon_more_data.h"
+OUT_MORE_C = ROOT / "ui" / "icon_more_data.c"
 
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ICONS_SRC))
 
 import export as icon_export
+import fluent as icon_fluent
 import glyphs2 as icon_glyphs
+import more as icon_more
 import segoe
 import templates as tpl_mod
 from icon_names import PINNED_ENUM_SLOTS, enum_name, upper_snake
@@ -48,6 +52,7 @@ FLAG_CLOSED = 2
 SEG_FIELDS = {0: ("x1", "y1"), 1: ("x1", "y1"), 2: ("x1", "y1", "x2", "y2"),
               3: ("x1", "y1", "x2", "y2", "x3", "y3"), 5: ()}
 MAX_INDEX = 0x10000
+ID_LIMIT = 0xFFFF       # IM_ICON_ID_LIMIT, which no symbol has
 
 
 class PathPool:
@@ -225,7 +230,7 @@ def _compile_part_ops(parts, style: str, pool: PathPool, where: str) -> list[tup
 
     def emit_path(d_str: str) -> int:
         try:
-            parsed = tpl_mod.parse_path_markup(d_str, "icons/source/glyphs2.py", 1)
+            parsed = tpl_mod.parse_path_markup(d_str, "icons/source", 1)
         except tpl_mod.TemplateError as e:
             raise RuntimeError(f"{where}: {e}") from e
         segs_out: list[dict] = []
@@ -315,6 +320,83 @@ def _compile_part_ops(parts, style: str, pool: PathPool, where: str) -> list[tup
     return cmds
 
 
+def compile_set(ordered, glyphs, source: str):
+    """The paths, commands and entries of a list of (name, identifier, size, entry), drawn from the glyphs."""
+    pool = PathPool()
+    all_cmds: list[tuple[int, int, int, int]] = []
+    descs: list[dict] = []
+    authored_variants = 0
+    for gname, ename, intrinsic_dip, entry in ordered:
+        if gname not in glyphs:
+            raise RuntimeError(f"glyph {gname!r} in manifest.json not found in icons/source/{source}")
+        gdef = glyphs[gname]
+        styles_set = set(entry["styles"])
+        style_mask = 0
+        variants = []  # 3 styles x 2 grids = 6 entries
+        for si, st in enumerate(STYLE_ORDER):
+            if st in styles_set:
+                style_mask |= (1 << si)
+            for grid in GRID_ORDER:
+                if st in styles_set:
+                    cmds = _compile_part_ops(gdef["fn"](grid), st, pool, f"{gname} {st} {grid} px")
+                    variants.append((len(all_cmds), len(cmds)))
+                    all_cmds.extend(cmds)
+                    authored_variants += 1
+                else:
+                    variants.append((0, 0))
+        codepoint = entry["codepoint"]
+        descs.append({"name": gname, "enum": ename, "codepoint": int(codepoint[2:], 16) if codepoint else 0,
+                      "intrinsic_dip": intrinsic_dip, "mirror": bool(entry["mirror"]), "style_mask": style_mask, "variants": variants})
+    return pool, all_cmds, descs, authored_variants
+
+
+def table_lines(pool, all_cmds, descs, prefix: str, storage: str) -> list[str]:
+    """The arrays of a compiled set, named with the prefix."""
+    out = [f"{storage}im_fixed {prefix}_coords[] = {{", *_rows(pool.coords, 12), "};", "",
+           f"{storage}uint16_t {prefix}_path_refs[] = {{", *_rows(pool.refs, 20), "};", "",
+           f"{storage}uint8_t {prefix}_path_ops[] = {{", *_rows(pool.ops, 32), "};", "",
+           f"{storage}im_icon_path {prefix}_paths[] = {{", *(f"    {{{op}u, {ref}u, {count}u}}," for op, ref, count in pool.paths), "};", ""]
+    return out
+
+
+def cmd_lines(all_cmds) -> list[str]:
+    return [f"    {{{op}u, {fl}u, {path}u, {sw_fx}}}," for op, fl, sw_fx, path in all_cmds]
+
+
+def desc_line(d) -> str:
+    vstr = ", ".join(f"{{{cs}u, {cc}u}}" for cs, cc in d["variants"])
+    return (f"    {{\"{d['name']}\", 0x{d['codepoint']:04X}u, {d['intrinsic_dip']}u, {1 if d['mirror'] else 0}u, "
+            f"{d['style_mask']}u, {{{vstr}}}}},")
+
+
+def generate_more(first: int) -> tuple[str, str]:
+    """ui/icon_more_data.{h,c}: the symbols of icons/source/more.py, numbered from first on in the order of the list."""
+    _, listed, _ = icon_fluent.load()
+    undrawn = [n for n in icon_more.MORE if n not in listed]
+    if undrawn:
+        raise RuntimeError(f"{', '.join(undrawn)}: not in icons/source/more-symbols.csv")
+    entries = [{"name": n, "styles": icon_more.MORE[n]["styles"], "mirror": icon_more.MORE[n]["mirror"], "codepoint": None}
+               for n in listed if n in icon_more.MORE]
+    if first + len(entries) > ID_LIMIT:
+        raise RuntimeError(f"{entries[ID_LIMIT - first]['name']}: identifier {ID_LIMIT} is the end of im_icon_id")
+    pool, all_cmds, descs, variants = compile_set([(e["name"], enum_name(e["name"]), 16, e) for e in entries], icon_more.MORE, "more.py")
+    note = "/* Generated by tools/winui/icons.py from icons/source/more.py and icons/source/more-symbols.csv. Do not edit by hand. */"
+    h = [note, "#pragma once", "#include \"icon.h\"", "",
+         "/* The second part of Impossible Symbols: symbols that have a name and no codepoint. A program that uses one calls",
+         "   im_icon_add_more() first (icon.h). The numbers follow those of im_icon_id in the order of the list; a program that",
+         "   is compiled with this header is linked with the table of the same SDK, so they need not stay the same. */"]
+    h += [f"#define {d['enum']} ((im_icon_id)(IM_ICON_COUNT + {i}))" for i, d in enumerate(descs)]
+    h += ["", "/* One past the last identifier of the second part. */", f"#define IM_ICON_MORE_END ((im_icon_id)(IM_ICON_COUNT + {len(descs)}))", ""]
+    c = [note, f"/* {len(descs)} symbols, {variants} authored (symbol, style, grid) variants. */", "#include \"icon_more_data.h\"", "",
+         *table_lines(pool, all_cmds, descs, "more", "static const "),
+         "static const im_icon_cmd more_cmds[] = {", *cmd_lines(all_cmds), "};", "",
+         "static const im_icon_desc more_descs[] = {", *(desc_line(d) for d in descs), "};", "",
+         "static const im_icon_table more_table = {",
+         f"    more_descs, more_cmds, more_paths, more_path_ops, more_path_refs, more_coords, (uint32_t)IM_ICON_COUNT, {len(descs)}u", "};", "",
+         "void im_icon_add_more(void) {", "    im_icon_set_more(&more_table);", "}", ""]
+    return "\n".join(h), "\n".join(c)
+
+
 def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
     manifest, aliases = segoe.load_repository(icons_dir)
     # Verify manifest mirror flags match icons/source/export.py.
@@ -330,40 +412,7 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
 
     ordered, name_to_enum, aliases_c = build_icon_mapping(manifest)
 
-    pool = PathPool()
-    all_cmds: list[tuple[int, int, int, int]] = []
-    descs: list[dict] = []
-    authored_variants = 0
-
-    for gname, ename, intrinsic_dip, entry in ordered:
-        if gname not in icon_glyphs.GLYPHS:
-            raise RuntimeError(f"glyph {gname!r} in manifest.json not found in icons/source/glyphs2.py")
-        gdef = icon_glyphs.GLYPHS[gname]
-        styles_set = set(entry["styles"])
-        style_mask = 0
-        variants = []  # 3 styles x 2 grids = 6 entries
-        for si, st in enumerate(STYLE_ORDER):
-            if st in styles_set:
-                style_mask |= (1 << si)
-            for grid in GRID_ORDER:
-                if st in styles_set:
-                    parts = gdef["fn"](grid)
-                    cmd_start = len(all_cmds)
-                    cmds = _compile_part_ops(parts, st, pool, f"{gname} {st} {grid} px")
-                    all_cmds.extend(cmds)
-                    variants.append((cmd_start, len(cmds)))
-                    authored_variants += 1
-                else:
-                    variants.append((0, 0))
-        descs.append({
-            "name": gname,
-            "enum": ename,
-            "codepoint": int(entry["codepoint"][2:], 16),
-            "intrinsic_dip": intrinsic_dip,
-            "mirror": bool(entry["mirror"]),
-            "style_mask": style_mask,
-            "variants": variants,
-        })
+    pool, all_cmds, descs, authored_variants = compile_set(ordered, icon_glyphs.GLYPHS, "glyphs2.py")
 
     # Sorted code point -> im_icon_id table: the manifest and the aliases, which segoe.load_repository() checked.
     cp_map = {d["codepoint"]: d["enum"] for d in descs}
@@ -396,6 +445,7 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
     for alias_name, target_enum in sorted(aliases_c.items()):
         h_lines.append(f"    {alias_name} = {target_enum},")
     h_lines += [
+        f"    IM_ICON_ID_LIMIT = {ID_LIMIT} /* no symbol: it makes the type wide enough, in C++ too, for the numbers of icon_more_data.h */",
         "} im_icon_id;",
         "",
         "/* Icon visual styles authored in Impossible Symbols (Regular is always present). */",
@@ -453,6 +503,18 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
         "    im_icon_variant variants[6]; /* [style * 2 + grid_idx], grid_idx: 0=16px, 1=20px */",
         "} im_icon_desc;",
         "",
+        "/* A set of compiled icons and what it is made of. descs[0] is the icon with the identifier first. */",
+        "typedef struct im_icon_table {",
+        "    const im_icon_desc *descs;",
+        "    const im_icon_cmd *cmds;",
+        "    const im_icon_path *paths;",
+        "    const uint8_t *ops;",
+        "    const uint16_t *refs;",
+        "    const im_fixed *coords;",
+        "    uint32_t first;",
+        "    uint32_t count;",
+        "} im_icon_table;",
+        "",
         "/* Sorted Segoe Fluent / legacy alias codepoint lookup entry. */",
         "typedef struct im_icon_codepoint_entry {",
         "    uint32_t codepoint;",
@@ -493,38 +555,18 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
         f"/* {len(descs)} glyphs, {authored_variants} authored (glyph, style, grid) variants, {len(cp_entries)} codepoints. */",
         "#include \"icon.h\"",
         "",
-        "const im_fixed im_icon_coords[] = {",
-        *_rows(pool.coords, 12),
-        "};",
-        "",
-        "const uint16_t im_icon_path_refs[] = {",
-        *_rows(pool.refs, 20),
-        "};",
-        "",
-        "const uint8_t im_icon_path_ops[] = {",
-        *_rows(pool.ops, 32),
-        "};",
-        "",
-        "const im_icon_path im_icon_paths[] = {",
-        *(f"    {{{op}u, {ref}u, {count}u}}," for op, ref, count in pool.paths),
-        "};",
-        "",
+        *table_lines(pool, all_cmds, descs, "im_icon", "const "),
         f"const uint32_t im_icon_cmd_count = {len(all_cmds)}u;",
         "const im_icon_cmd im_icon_cmds[] = {",
     ]
-    for op, fl, sw_fx, path in all_cmds:
-        c_lines.append(f"    {{{op}u, {fl}u, {path}u, {sw_fx}}},")
+    c_lines += cmd_lines(all_cmds)
     c_lines += [
         "};",
         "",
         "const im_icon_desc im_icon_descs[IM_ICON_COUNT] = {",
         "    {\"None\", 0u, 16u, 0u, 0u, {{0u, 0u}, {0u, 0u}, {0u, 0u}, {0u, 0u}, {0u, 0u}, {0u, 0u}}},",
     ]
-    for d in descs:
-        vstr = ", ".join(f"{{{cs}u, {cc}u}}" for cs, cc in d["variants"])
-        c_lines.append(
-            f"    {{\"{d['name']}\", 0x{d['codepoint']:04X}u, {d['intrinsic_dip']}u, {1 if d['mirror'] else 0}u, {d['style_mask']}u, {{{vstr}}}}},"
-        )
+    c_lines += [desc_line(d) for d in descs]
     c_lines += [
         "};",
         "",
@@ -543,38 +585,35 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
 
 def main() -> int:
     args = sys.argv[1:]
-    check_mode = "--check" in args
-    out_h = OUT_H
-    out_c = OUT_C
+    outs = {"--h": OUT_H, "--c": OUT_C, "--more-h": OUT_MORE_H, "--more-c": OUT_MORE_C}
     icons_dir = ICONS_DIR
-    for i, a in enumerate(args):
-        if a == "--h" and i + 1 < len(args):
-            out_h = Path(args[i + 1])
-        elif a == "--c" and i + 1 < len(args):
-            out_c = Path(args[i + 1])
-        elif a == "--icons" and i + 1 < len(args):
+    for i, a in enumerate(args[:-1]):
+        if a in outs:
+            outs[a] = Path(args[i + 1])
+        elif a == "--icons":
             icons_dir = Path(args[i + 1])       # another manifest and alias file, for tests
     try:
         h_text, c_text = generate(icons_dir)
-    except RuntimeError as e:
+        texts = (h_text, c_text, *generate_more(int(re.search(r"IM_ICON_COUNT = (\d+),", h_text)[1])))
+    except (RuntimeError, segoe.ListError, icon_fluent.NameListError) as e:
         print(f"icons: {e}", file=sys.stderr)
         return 1
-    if check_mode:
-        if not out_h.exists() or out_h.read_text(encoding="utf-8") != h_text:
-            print("icon_data.h has drifted; run python3 tools/winui/icons.py", file=sys.stderr)
+    if "--check" in args:
+        drifted = [(want.name, path) for want, path, text in zip((OUT_H, OUT_C, OUT_MORE_H, OUT_MORE_C), outs.values(), texts)
+                   if not path.exists() or path.read_text(encoding="utf-8") != text]
+        for name, _ in drifted:
+            print(f"{name} has drifted; run python3 tools/winui/icons.py", file=sys.stderr)
+        if drifted:
             return 1
-        if not out_c.exists() or out_c.read_text(encoding="utf-8") != c_text:
-            print("icon_data.c has drifted; run python3 tools/winui/icons.py", file=sys.stderr)
-            return 1
-        print("icons: ui/icon_data.{h,c} up to date")
+        print("icons: ui/icon_data.{h,c} and ui/icon_more_data.{h,c} up to date")
         return 0
 
     try:
-        publish({out_h: h_text, out_c: c_text})
+        publish(dict(zip(outs.values(), texts)))
     except PublishError as e:
         print(f"icons: {e}", file=sys.stderr)
         return 1
-    print(f"wrote {out_h.relative_to(ROOT) if out_h.is_relative_to(ROOT) else out_h} and {out_c.relative_to(ROOT) if out_c.is_relative_to(ROOT) else out_c}")
+    print("wrote " + ", ".join(str(p.relative_to(ROOT) if p.is_relative_to(ROOT) else p) for p in outs.values()))
     return 0
 
 

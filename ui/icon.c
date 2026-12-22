@@ -3,6 +3,28 @@
 #include "layer.h"
 #include "transform.h"
 
+static const im_icon_table first_part = {
+    im_icon_descs, im_icon_cmds, im_icon_paths, im_icon_path_ops, im_icon_path_refs, im_icon_coords, 0u, (uint32_t)IM_ICON_COUNT
+};
+/* The second part, once im_icon_add_more was called. Only that call names its data, so the linker drops it otherwise. */
+static const im_icon_table *second_part;
+
+void im_icon_set_more(const im_icon_table *table) {
+    if (table && table->first == (uint32_t)IM_ICON_COUNT) second_part = table;
+}
+
+/* The table that holds an identifier, or NULL. */
+static const im_icon_table *table_of(im_icon_id id) {
+    uint32_t v = (uint32_t)id;
+    if (v == (uint32_t)IM_ICON_NONE) return NULL;
+    if (v < (uint32_t)IM_ICON_COUNT) return &first_part;
+    return second_part && v - second_part->first < second_part->count ? second_part : NULL;
+}
+
+bool im_icon_is_known(im_icon_id id) {
+    return table_of(id) != NULL;
+}
+
 im_icon_id im_icon_from_codepoint(uint32_t codepoint) {
     uint32_t lo = 0u;
     uint32_t hi = (uint32_t)IM_ICON_CODEPOINT_COUNT;
@@ -26,16 +48,17 @@ im_icon_id im_icon_lookup_codepoint(uint32_t codepoint) {
 }
 
 bool im_icon_has_style(im_icon_id id, im_icon_style style) {
-    if (id <= IM_ICON_NONE || id >= IM_ICON_COUNT) return false;
+    const im_icon_table *t = table_of(id);
+    if (!t) return false;
     if ((int)style < 0 || (int)style >= 3) return false;
-    const im_icon_desc *d = &im_icon_descs[id];
+    const im_icon_desc *d = &t->descs[(uint32_t)id - t->first];
     int idx = (int)style * 2;
     return d->variants[idx].cmd_count > 0u || d->variants[idx + 1].cmd_count > 0u;
 }
 
 bool im_icon_should_mirror(im_icon_id id) {
-    if (id <= IM_ICON_NONE || id >= IM_ICON_COUNT) return false;
-    return im_icon_descs[id].mirror != 0u;
+    const im_icon_table *t = table_of(id);
+    return t && t->descs[(uint32_t)id - t->first].mirror != 0u;
 }
 
 im_fixed im_icon_intrinsic_size(im_icon_id id) {
@@ -65,13 +88,13 @@ static inline im_fixed map_scale64(im_fixed v, int64_t side, int grid) {
     return clamp_i64_to_fx(scaled);
 }
 
-/* Decodes one compiled path into dst (im_icon_paths[path].seg_count segments), mapped to the icon's box. The generator
+/* Decodes one compiled path into dst (t->paths[path].seg_count segments), mapped to the icon's box. The generator
    refuses any other operation, and arcs are compiled to cubics. */
-static void load_icon_path(uint16_t path, im_path_seg *dst,
+static void load_icon_path(const im_icon_table *t, uint16_t path, im_path_seg *dst,
                            int64_t ox, int64_t oy, int64_t side, int grid, bool mirror) {
-    const im_icon_path *p = &im_icon_paths[path];
-    const uint8_t *ops = &im_icon_path_ops[p->op_start];
-    const uint16_t *ref = &im_icon_path_refs[p->ref_start];
+    const im_icon_path *p = &t->paths[path];
+    const uint8_t *ops = &t->ops[p->op_start];
+    const uint16_t *ref = &t->refs[p->ref_start];
     for (uint16_t i = 0; i < p->seg_count; i++) {
         im_path_seg s = { .cmd = (im_path_cmd)ops[i] };
         im_fixed *const xy[6] = { &s.x1, &s.y1, &s.x2, &s.y2, &s.x3, &s.y3 };
@@ -91,8 +114,8 @@ static void load_icon_path(uint16_t path, im_path_seg *dst,
                 break;
         }
         for (int k = 0; k < n; k += 2) {
-            *xy[k] = map_coord64(im_icon_coords[ref[k]], ox, side, grid, mirror);
-            *xy[k + 1] = map_coord64(im_icon_coords[ref[k + 1]], oy, side, grid, false);
+            *xy[k] = map_coord64(t->coords[ref[k]], ox, side, grid, mirror);
+            *xy[k + 1] = map_coord64(t->coords[ref[k + 1]], oy, side, grid, false);
         }
         ref += n;
         dst[i] = s;
@@ -296,7 +319,8 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
     int64_t bh = (int64_t)bounds.bottom - (int64_t)bounds.top;
     if (bw <= 0 || bh <= 0) return true;
 
-    if (id <= IM_ICON_NONE || id >= IM_ICON_COUNT) {
+    const im_icon_table *t = table_of(id);
+    if (!t) {
         if (!debug_missing) return true;
         uint32_t col = fg_argb ? fg_argb : 0xFFFF00FFu;
         if (opacity < IM_ONE) {
@@ -315,7 +339,7 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
     int grid = im_icon_resolve_grid(grid_mode, bounds, surface->transform, sc);
     int grid_idx = (grid == 20) ? 1 : 0;
 
-    const im_icon_desc *desc = &im_icon_descs[id];
+    const im_icon_desc *desc = &t->descs[(uint32_t)id - t->first];
     im_icon_variant var = desc->variants[(int)style * 2 + grid_idx];
     if (var.cmd_count == 0u) {
         int alt_idx = 1 - grid_idx;
@@ -354,7 +378,7 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
 
     uint16_t max_segs = 0u;
     for (uint16_t ci = 0; ci < var.cmd_count; ci++) {
-        uint16_t scnt = im_icon_paths[im_icon_cmds[var.cmd_start + ci].path].seg_count;
+        uint16_t scnt = t->paths[t->cmds[var.cmd_start + ci].path].seg_count;
         if (scnt > max_segs) max_segs = scnt;
     }
     if (max_segs == 0u) return true;
@@ -401,10 +425,10 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
 
     bool ok = true;
     for (uint16_t ci = 0; ci < var.cmd_count && ok; ci++) {
-        const im_icon_cmd *cmd = &im_icon_cmds[var.cmd_start + ci];
-        uint16_t seg_count = im_icon_paths[cmd->path].seg_count;
+        const im_icon_cmd *cmd = &t->cmds[var.cmd_start + ci];
+        uint16_t seg_count = t->paths[cmd->path].seg_count;
         if (seg_count == 0u) continue;
-        load_icon_path(cmd->path, tmp_segs, ox, oy, side, grid, mirror);
+        load_icon_path(t, cmd->path, tmp_segs, ox, oy, side, grid, mirror);
         im_path_data pd = { tmp_segs, seg_count, IM_FILL_NON_ZERO };
 
         zero_u32(part_buf, px_count);
@@ -482,14 +506,14 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
            so any OOM during outline rasterization leaves destination pixels byte-for-byte untouched. */
         bool use_oshader = (outline_shader != NULL) && have_inv;
         for (uint16_t ci = 0; ci < var.cmd_count && ok; ci++) {
-            const im_icon_cmd *cmd = &im_icon_cmds[var.cmd_start + ci];
-            uint16_t seg_count = im_icon_paths[cmd->path].seg_count;
+            const im_icon_cmd *cmd = &t->cmds[var.cmd_start + ci];
+            uint16_t seg_count = t->paths[cmd->path].seg_count;
             if (seg_count == 0u) continue;
             bool is_cut = (cmd->op == IM_ICON_OP_CUT_FILL ||
                            cmd->op == IM_ICON_OP_CUT_STROKE ||
                            cmd->op == IM_ICON_OP_CUT_FILL_STROKE);
             if (is_cut) continue;
-            load_icon_path(cmd->path, tmp_segs, ox, oy, side, grid, mirror);
+            load_icon_path(t, cmd->path, tmp_segs, ox, oy, side, grid, mirror);
             im_path_data pd = { tmp_segs, seg_count, IM_FILL_NON_ZERO };
             zero_u32(part_buf, px_count);
             bool closed = (cmd->flags & IM_ICON_F_CLOSED) != 0u;

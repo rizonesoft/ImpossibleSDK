@@ -20,13 +20,17 @@ from card import card
 from checks import gate, workers
 from export import drawing_digest
 from glyphs2 import GLYPHS
+from more import MORE
 from publish import PublishError, publish
+
+
+ALL = {**GLYPHS, **MORE}
 
 
 def gate_one(name, card_path=None):
     if card_path:
-        card(name, GLYPHS[name]["fn"], GLYPHS[name]["styles"], card_path)
-    return gate(name, GLYPHS)
+        card(name, ALL[name]["fn"], ALL[name]["styles"], card_path)
+    return gate(name, ALL)
 
 
 def stop_tree(proc):
@@ -63,7 +67,7 @@ def ask(name, reviewer, out_dir, timeout):
     try:
         reply.unlink(missing_ok=True)                           # never read the answer to an earlier drawing
         kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
-        proc = subprocess.Popen([*reviewer, name, str(out_dir / f"{name}.png"), str(reply), GLYPHS[name]["meaning"]],
+        proc = subprocess.Popen([*reviewer, name, str(out_dir / f"{name}.png"), str(reply), ALL[name]["meaning"]],
                                 stdin=subprocess.DEVNULL, **kw)
         try:
             code = proc.wait(timeout)
@@ -82,7 +86,7 @@ def review(name, reviewer, out_dir, timeout):
     res = ask(name, reviewer, out_dir, timeout)
     if res["verdict"] == "ERROR":
         res = ask(name, reviewer, out_dir, timeout)
-    return {**res, "drawing": drawing_digest(name, GLYPHS[name]),
+    return {**res, "drawing": drawing_digest(name, ALL[name]),
             "reviewed": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")}
 
 
@@ -94,10 +98,10 @@ def main(argv=None):
     p.add_argument("--reviewer", type=Path, help="a Python program to ask in place of review.sh")
     p.add_argument("--timeout", type=float, default=900)
     p.add_argument("--out", type=Path, default=HERE / "out")
-    p.add_argument("--verdicts", type=Path, default=HERE.parent / "review" / "astra-verdicts.json")
+    p.add_argument("--verdicts", type=Path, help="one file for every verdict, in place of the file of each part")
     a = p.parse_args(argv)
-    names = list(GLYPHS) if a.names in ([], ["all"]) else a.names
-    unknown = [n for n in names if n not in GLYPHS]
+    names = list(ALL) if a.names in ([], ["all"]) else a.names
+    unknown = [n for n in names if n not in ALL]
     if unknown:
         p.error("no such glyph: " + ", ".join(unknown))
     a.out.mkdir(parents=True, exist_ok=True)
@@ -113,18 +117,19 @@ def main(argv=None):
 
     if a.mode == "review":
         reviewer = [sys.executable, str(a.reviewer)] if a.reviewer else ["bash", str(HERE / "review.sh")]
-        store = json.loads(a.verdicts.read_text(encoding="utf-8")) if a.verdicts.exists() else {}
+        where = {n: a.verdicts or HERE.parent / ("more" if n in MORE else "review") / "astra-verdicts.json" for n in names}
+        stores = {p: json.loads(p.read_text(encoding="utf-8")) if p.exists() else {} for p in set(where.values())}
         lock = threading.Lock()
 
         def one(name):
             res = review(name, reviewer, a.out, a.timeout)
             with lock:
-                store[name] = res
+                stores[where[name]][name] = res
                 print(f"{name:16} Astra: {res['verdict']}" + "".join(f"\n    - {d}" for d in res["defects"]), flush=True)
                 if res["verdict"] != "PASS":
                     failed.append(name)
                 try:
-                    publish({a.verdicts: json.dumps(store, indent=1, ensure_ascii=False) + "\n"})
+                    publish({where[name]: json.dumps(stores[where[name]], indent=1, ensure_ascii=False) + "\n"})
                 except PublishError as e:
                     failed.append(name)
                     print(f"{name:16} verdict not stored: {e}", file=sys.stderr, flush=True)

@@ -17,16 +17,17 @@ from core import _cmds, fmt, Part, Path, Grid, circle, rrect, arc, poly, finish,
 GLYPHS = {}
 
 
-def glyph(name, meaning, small=False, offcentre=False, styles=("regular", "filled"), approved=""):
-    """approved: who approved this exact drawing and when. Its geometry is the specification (source/approved/),
-    so finish() leaves it alone."""
+def glyph(name, meaning, small=False, offcentre=False, styles=("regular", "filled"), approved="", into=GLYPHS, mirror=False):
+    """approved: who approved this exact drawing and when. Its geometry is the specification (source/approved/), so
+    finish() leaves it alone. into: the part of the set it belongs to, GLYPHS here or MORE in more.py. mirror: whether a
+    symbol of MORE flips right to left (export.mirrors() says it for GLYPHS)."""
     def deco(fn):
         kept = functools.cache(fn if approved else (lambda n: finish(fn(n), n)))    # drawn once per grid
 
         def draw(n):
             return [copy_part(p) for p in kept(n)]
-        GLYPHS[name] = {"fn": draw, "raw": fn, "meaning": meaning, "small": small, "offcentre": offcentre, "styles": styles,
-                        "approved": approved}
+        into[name] = {"fn": draw, "raw": fn, "meaning": meaning, "small": small, "offcentre": offcentre, "styles": styles,
+                      "approved": approved, "mirror": mirror}
         return fn
     return deco
 

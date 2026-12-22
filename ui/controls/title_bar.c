@@ -144,7 +144,7 @@ static bool expanded_height(const im_title_bar_options *o) {
 static bool arrange(const im_title_bar_options *o, im_title_layout *layout) {
     if (o->width < 0 || o->left_inset < 0 || o->right_inset < 0 ||
         o->left_inset > o->width - o->right_inset || (unsigned)o->palette.theme > IM_CONTRAST ||
-        (unsigned)o->icon >= IM_ICON_COUNT || (unsigned)o->density > 1 ||
+        (o->icon != IM_ICON_NONE && !im_icon_is_known(o->icon)) || (unsigned)o->density > 1 ||
         o->text_scale < 100 || o->text_scale > 300 || o->caption.font_size < 0 ||
         o->caption.font_size > INT32_MAX / 3 || o->caption.line_height < 0 ||
         o->caption.line_height > INT32_MAX / 3 || !valid_slot(o->left) ||

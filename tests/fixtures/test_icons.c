@@ -2,7 +2,10 @@
 #include <impossible/base.h>
 #include <windows.h>
 #include "accent.h"
+#include "controls/menu.h"
+#include "controls/title_bar.h"
 #include "icon.h"
+#include "icon_more_data.h"
 #include "layout.h"
 #include "resources.h"
 #include "states.h"
@@ -1011,9 +1014,82 @@ static void test_optical_grid_selection(im_allocator alloc) {
     }
 }
 
+void add_more_icons_elsewhere(void);    /* test_icons_more.c */
+
+/* What every reader of an icon makes of one identifier: a menu item, a title bar, an element and a template state. */
+static void check_readers(im_allocator alloc, im_icon_id id, bool known) {
+    static im_font font;                                /* no text is measured: the item is a separator */
+    im_menu_options mo = { .palette = {IM_DARK, {0}}, .font = &font, .alloc = alloc, .text_scale = 100, .max_width = FX(400), .max_height = FX(400) };
+    im_menu_item item = { .kind = IM_MENU_SEPARATOR, .icon = IM_ICON_NONE };
+    im_menu_layout ml;
+    im_menu_row row;
+    CHECK(im_menu_measure(&mo, &item, 1, &ml, &row), "a menu item without an icon is taken");
+    item.icon = id;
+    CHECK(im_menu_measure(&mo, &item, 1, &ml, &row) == known, "a menu takes an icon only when it is known");
+
+    im_title_bar_options to = { .width = FX(800), .text_scale = 100, .alloc = alloc, .icon = IM_ICON_NONE };
+    im_title_layout tl;
+    CHECK(im_title_bar_measure(&to, &tl), "a title bar without an icon is taken");
+    to.icon = id;
+    CHECK(im_title_bar_measure(&to, &tl) == known, "a title bar takes an icon only when it is known");
+
+    im_palette pal = { .theme = IM_DARK };
+    const im_template_value v = { IM_TVAL_ICON, (int32_t)id, 0, 0, 0, NULL, NULL };
+    const im_template_element elems[5] = {
+        { IM_ELEM_GRID, "Root", -1, 0, 0 }, { IM_ELEM_FONT_ICON, "Glyph", 0, 0, 1 }, { IM_ELEM_TEXT_BLOCK, "Text", 0, 1, 1 },
+        { IM_ELEM_PATH, "Data", 0, 2, 1 }, { IM_ELEM_PATH, "Bound", 0, 3, 1 }
+    };
+    const im_template_prop props[4] = {
+        { "Glyph", v }, { "Text", v }, { "Data", v }, { "Data", { IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Content", NULL } }
+    };
+    const im_template tpl = { "IconReaders", "Control", 0, 0, 0, 5, 0, 0 };
+    const im_template_tables tables = { NULL, elems, props, NULL, NULL, NULL, NULL, NULL, NULL, 0u, NULL, 0u };
+    im_tree tree;
+    CHECK(im_tree_init(&tree, alloc), "tree init");
+    im_node *root = im_tree_instantiate_custom_template(&tree, &pal, &tpl, NULL, elems, props, "root");
+    CHECK(root != NULL, "instantiate the readers of an icon");
+    if (root) {
+        for (int i = 1; i < 4; i++) {
+            im_node *n = im_tree_find_by_name(root, elems[i].name);
+            CHECK(n && (n->path_icon_id == id) == known, "an element takes an icon only when it is known");
+        }
+        im_state_machine sm;
+        im_states_init_custom(&sm, &tpl, &tables, &pal);
+        im_states_set_binding(&sm, "Content", v);
+        im_states_apply_to_tree(&sm, root, 0);
+        im_node *bound = im_tree_find_by_name(root, "Bound");
+        CHECK(bound && (bound->intrinsic_width == im_icon_intrinsic_size(id)) == known, "a template state takes an icon only when it is known");
+    }
+    im_tree_destroy(&tree);
+}
+
+static void test_second_part(im_allocator alloc) {
+    const im_icon_id first = (im_icon_id)IM_ICON_COUNT, last = (im_icon_id)(IM_ICON_MORE_END - 1), past = IM_ICON_MORE_END;
+    const uint32_t bg = 0x00222222u;
+    uint32_t buf[20 * 20];
+    im_surface s = { buf, 20, 20, 20, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL, false };
+    const im_rect r = {0, 0, FX(20), FX(20)};
+    check_readers(alloc, IM_ICON_SETTINGS, true);
+    for (int added = 0; added < 2; added++) {
+        const im_icon_id ids[3] = { first, last, past };
+        for (int i = 0; i < 3; i++) {
+            bool known = added && i < 2;
+            CHECK(im_icon_is_known(ids[i]) == known, "a new icon is known only once the second part was added");
+            CHECK(im_icon_has_style(ids[i], IM_ICON_REGULAR) == known, "has_style of a new icon");
+            fill_buf(buf, 20 * 20, bg);
+            CHECK(im_icon_draw_ex(&s, alloc, ids[i], IM_ICON_REGULAR, r, 0xFFFF00FFu, 0xFF0078D4u, NULL, NULL, IM_ONE, IM_ONE, false, false),
+                  "draw a new icon");
+            CHECK((count_changed(buf, 20 * 20, bg) > 0) == known, "a new icon draws only once the second part was added");
+            check_readers(alloc, ids[i], known);
+        }
+        im_icon_add_more();
+        add_more_icons_elsewhere();
+    }
+}
+
 /* Batch dump all authored (id, style, grid) variants to a binary file for Python resvg_py comparison.
    Record layout: uint16_t id, uint8_t style, uint8_t grid, uint32_t pixels[grid * grid] (0x00RRGGBB). */
-static int dump_all_authored(im_allocator alloc, const wchar_t *out_path) {
+static int dump_authored(im_allocator alloc, const wchar_t *out_path, uint32_t from, uint32_t end) {
     HANDLE f = CreateFileW(out_path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (f == INVALID_HANDLE_VALUE) {
         write_str(STD_ERROR_HANDLE, "FAIL: cannot open dump output file\n");
@@ -1024,7 +1100,7 @@ static int dump_all_authored(im_allocator alloc, const wchar_t *out_path) {
     const uint32_t acc = 0xFF0078D4u;
     uint32_t pixels[20 * 20];
 
-    for (uint16_t id = 1; id < (uint16_t)IM_ICON_COUNT; id++) {
+    for (uint32_t id = from; id < end; id++) {
         for (uint8_t st = 0; st < 3; st++) {
             if (!im_icon_has_style((im_icon_id)id, (im_icon_style)st)) continue;
             for (int gi = 0; gi < 2; gi++) {
@@ -1143,7 +1219,11 @@ int im_main(void) {
 
     wchar_t dump_path[1024];
     if (find_flag_path(GetCommandLineW(), L"--dump-all", dump_path, 1024)) {
-        return dump_all_authored(alloc, dump_path);
+        return dump_authored(alloc, dump_path, 1u, IM_ICON_COUNT);
+    }
+    if (find_flag_path(GetCommandLineW(), L"--dump-both", dump_path, 1024)) {
+        im_icon_add_more();
+        return dump_authored(alloc, dump_path, 1u, IM_ICON_MORE_END);
     }
     if (find_flag_path(GetCommandLineW(), L"--dump-codepoints", dump_path, 1024)) {
         return dump_codepoints(dump_path);
@@ -1162,6 +1242,7 @@ int im_main(void) {
     test_oom_atomic(heap);
     test_template_consumers_and_inherited_rtl(alloc);
     test_optical_grid_selection(alloc);
+    test_second_part(alloc);                 /* last: it adds the second part */
 
     if (g_failures > 0) {
         write_str(STD_ERROR_HANDLE, "test-icons FAILED: ");

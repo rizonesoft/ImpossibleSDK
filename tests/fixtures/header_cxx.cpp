@@ -62,6 +62,7 @@
 #include "host.h"
 #include "icon.h"
 #include "icon_data.h"
+#include "icon_more_data.h"
 #include "input.h"
 #include "layer.h"
 #include "layout.h"

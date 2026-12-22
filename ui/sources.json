@@ -36,6 +36,7 @@
     "host.c",
     "icon.c",
     "icon_data.c",
+    "icon_more_data.c",
     "input.c",
     "layer.c",
     "layout.c",
