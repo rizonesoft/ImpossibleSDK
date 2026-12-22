@@ -1918,6 +1918,8 @@ dispatch:
             }
             if (max_height) {
                 int mh = dip_to_px(max_height, dpi) + frame.cy;
+                /* Maximized with a caption of the app, the edge that lies off the screen at the top is no client either. */
+                if (window->state->caption_test && (GetWindowLongPtrW(handle, GWL_STYLE) & WS_MAXIMIZE)) mh += frame.cx / 2;
                 mmi->ptMaxTrackSize.y = mh;
                 if (mmi->ptMinTrackSize.y > mh) mmi->ptMinTrackSize.y = mh;
             }
@@ -3353,9 +3355,10 @@ static bool settle(im_window *window, bool ok) {
         int dpi = effective_window_dpi(window, st->native);
         window->pending_count = 0;
         window->pending_overflow = true;
+        int repaints = st->full_invalidate_count;
         send(window, st->native, (im_event){.kind = IM_DPI_CHANGED, .dpi = dpi, .scale = (float)dpi / 96.0f});
         /* A callback can have painted the old layout since the resize. */
-        if (window_is_live(window) && window->state == st && st->instance_id == sid)
+        if (window_is_live(window) && window->state == st && st->instance_id == sid && st->full_invalidate_count == repaints)
             (void)window_invalidate_full(window, st->native);
     }
     /* A window that a callback opened in the same place has its own errors. */

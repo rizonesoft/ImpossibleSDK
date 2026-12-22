@@ -983,9 +983,9 @@ static bool client_is(const RECT *client, int width_dip, int height_dip, int dpi
 
 /* The next resize takes the window to a monitor of another scale, as it does when most of what is left lies there. */
 static WNDPROC crossing_original;
-static int crossing_dpi, crossing_back, crossed_width, crossed_max, crossings;
+static int crossing_dpi, crossing_back, crossed_width, crossed_max, crossed_paints, crossings;
 static im_popup_handle crossed_old, crossed_new;
-static bool crossed_open;
+static bool crossed_open, crossing_handled;
 
 static LRESULT CALLBACK cross_on_resize(HWND h, UINT message, WPARAM wide, LPARAM longer) {
     LRESULT result = crossing_original(h, message, wide, longer);
@@ -1007,7 +1007,8 @@ static LRESULT CALLBACK cross_on_resize(HWND h, UINT message, WPARAM wide, LPARA
 static bool see_dpi_change(im_window *w, const im_event *event) {
     if (event->kind != IM_DPI_CHANGED) return false;
     crossings++;
-    im_win_test_reset_full_invalidates(w);
+    crossed_paints = im_win_test_full_invalidates(w);
+    if (crossing_handled) return true;
     crossed_width = w->width;
     crossed_max = w->state->max_width;
     crossed_open = im_popup_is_open(crossed_old);
@@ -1119,6 +1120,9 @@ static int test_max_size(void) {
         im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
         CHECK(im_window_set_caption(&w, 32, caption_all_client) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) && client.bottom == dip_px(305, dpi),
               "an extended caption keeps the client at the limit");
+        CHECK(im_window_set_state(&w, IM_WINDOW_MAXIMIZED) && GetClientRect(h, &client) && client.bottom == dip_px(305, dpi) &&
+              im_window_set_state(&w, IM_WINDOW_NORMAL) && GetClientRect(h, &client) && client_is(&client, 400, 305, dpi),
+              "also while it is maximized");
         CHECK(im_window_set_caption_fullscreen(&w, true) && GetClientRect(h, &client) && client.right > dip_px(400, dpi) &&
               !im_window_set_max_size(&w, 300, 305) && !im_window_set_topmost(&w, true), "full screen refuses both changes");
         RECT full = client, bounds;
@@ -1205,9 +1209,16 @@ static int test_max_size(void) {
     CHECK(im_window_set_max_size(&w, 400, 0) && w.state->current_dpi == other && GetClientRect(h, &client) &&
           client.right == dip_px(400, dpi) && w.width < 400 && w.width >= 248 && w.height >= 305 && w.state->logical_width == w.width,
           "and otherwise ends within the limits");
-    CHECK(im_win_test_full_invalidates(&w) == 1, "and is painted after the app heard of the scale");
+    CHECK(im_win_test_full_invalidates(&w) == crossed_paints + 1, "and is painted after the app heard of the scale");
     crossing_dpi = crossing_back = 0;
     im_popup_close(crossed_new);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    im_popup_close(crossed_new);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger before an app that handles it");
+    crossing_dpi = other;
+    crossing_handled = true;
+    CHECK(im_window_set_max_size(&w, 400, 305) && im_win_test_full_invalidates(&w) == crossed_paints + 1, "an app that handles it is painted once");
+    crossing_handled = false;
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
     im_popup_close(crossed_new);
     im_popup_config limits = menu;
