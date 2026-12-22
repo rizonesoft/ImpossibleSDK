@@ -16,6 +16,7 @@ Flags:
   join    names parts it may touch (the overlap gate skips those pairs)
 """
 import copy
+import functools
 import math
 import re
 
@@ -165,11 +166,18 @@ def crisp_ends(d, free=lambda x, y: True):
     return "".join(out) + "".join(dabs)
 
 
+@functools.lru_cache(maxsize=256)
+def ink_of(text, size):
+    """The coverage of a drawing. Both ends of a line, and the same ground under many marks, ask for the same one."""
+    from render import raster
+    return raster(text, size).split()[3]
+
+
 def finish(parts, n):
     """Pixel-finish a glyph's parts for grid n: every free end of a 1-unit open stroke inks its pixel fully.
     An end that lands on other ink (another part, or another stroke of the same part) is a join, not a free
     end, and is left exactly where it is. A Filled knockout path drawn 1 unit wide is finished the same way."""
-    from render import svg, raster
+    from render import svg
     pal = {"fg": "#000000", "acc": "#000000", "bg": "#fff"}
     S = 8
     subs = lambda d: [x for x in re.split(r"(?=M)", d) if x]
@@ -190,15 +198,12 @@ def finish(parts, n):
         done = []
         for k, piece in enumerate(pieces):
             rest = others + [Part("".join(pieces[:k] + pieces[k + 1:]), w=p.w)] if len(pieces) > 1 else others
-            mask = raster(svg(rest, n, "regular", pal), n * S).split()[3] if rest else None
 
-            def free(x, y, mask=mask):
-                if mask is None:
-                    return True
+            def free(x, y, rest=rest):
                 px, py = int(x * S), int(y * S)
-                if not (0 <= px < n * S and 0 <= py < n * S):
+                if not rest or not (0 <= px < n * S and 0 <= py < n * S):
                     return True
-                return mask.getpixel((px, py)) < 128
+                return ink_of(svg(rest, n, "regular", pal), n * S).getpixel((px, py)) < 128
             done.append(crisp_ends(piece, free))
         p.d = "".join(done)
         if p.knock_d and p.knock_w == 1 and not p.knock_solid and not p.knock_d.rstrip().endswith("Z"):

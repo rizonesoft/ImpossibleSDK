@@ -3260,5 +3260,1798 @@
   "defects": [],
   "drawing": "abcce435527eaa44",
   "reviewed": "2026-12-22"
+ },
+ "TriangleUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "27dc7e6ab9b4082e",
+  "reviewed": "2026-12-22"
+ },
+ "TriangleDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "339767b5ceae2b8d",
+  "reviewed": "2026-12-22"
+ },
+ "TriangleLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2361e150b68f8e39",
+  "reviewed": "2026-12-22"
+ },
+ "TriangleRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7dc2507468fc6dde",
+  "reviewed": "2026-12-22"
+ },
+ "Hexagon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7059091c7a7f0f89",
+  "reviewed": "2026-12-22"
+ },
+ "Pentagon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e9ffb7f55f8eb794",
+  "reviewed": "2026-12-22"
+ },
+ "Rhombus": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1f29ee7ab3fce600",
+  "reviewed": "2026-12-22"
+ },
+ "RectangleLandscape": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "02d41584471b332c",
+  "reviewed": "2026-12-22"
+ },
+ "RectanglePortrait": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6477a7ed99defd10",
+  "reviewed": "2026-12-22"
+ },
+ "Oval": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5e96f667e904d36c",
+  "reviewed": "2026-12-22"
+ },
+ "Diamond": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "832ac0ac192a871b",
+  "reviewed": "2026-12-22"
+ },
+ "Line": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6b39302ff632c371",
+  "reviewed": "2026-12-22"
+ },
+ "LineHorizontal1": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f4376a248fc1ca90",
+  "reviewed": "2026-12-22"
+ },
+ "LineHorizontal1Dashes": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0d5155453e6bd5e4",
+  "reviewed": "2026-12-22"
+ },
+ "LineHorizontal1Dot": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "04a7a18d2efed3a0",
+  "reviewed": "2026-12-22"
+ },
+ "LineHorizontal1DashDotDash": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b61ca70e782bf8ba",
+  "reviewed": "2026-12-22"
+ },
+ "LineHorizontal2DashesSolid": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "649725dc8b5a4ac0",
+  "reviewed": "2026-12-22"
+ },
+ "LineHorizontal5": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5d27e63e208a750a",
+  "reviewed": "2026-12-22"
+ },
+ "LineStyle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ba933ebe716460d3",
+  "reviewed": "2026-12-22"
+ },
+ "LineThickness": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fd6a55a9411594b9",
+  "reviewed": "2026-12-22"
+ },
+ "DividerTall": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6848519739999a14",
+  "reviewed": "2026-12-22"
+ },
+ "DividerShort": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "214648c09d2975e8",
+  "reviewed": "2026-12-22"
+ },
+ "MoreVertical": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "45432b0783e1e1c6",
+  "reviewed": "2026-12-22"
+ },
+ "ReOrderDotsVertical": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2ec0516b64f1d443",
+  "reviewed": "2026-12-22"
+ },
+ "ReOrderDotsHorizontal": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bd9a3918fc5b597e",
+  "reviewed": "2026-12-22"
+ },
+ "AddCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4b8d201890f1f5f5",
+  "reviewed": "2026-12-22"
+ },
+ "SubtractCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ddae37ece29a0bec",
+  "reviewed": "2026-12-22"
+ },
+ "EqualCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "03264c1d508627c3",
+  "reviewed": "2026-12-22"
+ },
+ "MoreCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "473187347f2a8705",
+  "reviewed": "2026-12-22"
+ },
+ "PlayCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2a2c63add29023b6",
+  "reviewed": "2026-12-22"
+ },
+ "AddSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "57a86dbf4c1e001c",
+  "reviewed": "2026-12-22"
+ },
+ "SubtractSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "61f5aacbce296a57",
+  "reviewed": "2026-12-22"
+ },
+ "DismissSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5a55b5b27cb29a22",
+  "reviewed": "2026-12-22"
+ },
+ "NumberCircle0": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px and 20 px in all three styles, the zero sits 0.5 px above the ring\u2019s centre, leaving 1 px more clearance below than above. Extend the zero\u2019s bottom edge by 1 px at each size to centre it while preserving crisp edges and 1 px stroke weight."
+  ],
+  "drawing": "1ca60e4fbf522dac",
+  "reviewed": "2026-12-22"
+ },
+ "NumberCircle1": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a65c51c028b8a083",
+  "reviewed": "2026-12-22"
+ },
+ "NumberCircle2": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3e18bc8f56bb0e98",
+  "reviewed": "2026-12-22"
+ },
+ "NumberCircle3": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e334f51c06bb3da8",
+  "reviewed": "2026-12-22"
+ },
+ "NumberCircle4": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9beeb83e059afa9d",
+  "reviewed": "2026-12-22"
+ },
+ "NumberCircle5": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c143c19969e46c2b",
+  "reviewed": "2026-12-22"
+ },
+ "NumberCircle6": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8c8e02bf480dbfc7",
+  "reviewed": "2026-12-22"
+ },
+ "NumberCircle7": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6f5dae2222719281",
+  "reviewed": "2026-12-22"
+ },
+ "NumberCircle8": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "db47664b15270544",
+  "reviewed": "2026-12-22"
+ },
+ "NumberCircle9": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bfa9cec5be67195c",
+  "reviewed": "2026-12-22"
+ },
+ "DataBarVertical": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2dd57d6d6c7c369c",
+  "reviewed": "2026-12-22"
+ },
+ "DataBarVerticalAscending": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a1ad7b0eb558d9bc",
+  "reviewed": "2026-12-22"
+ },
+ "DataBarHorizontal": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f8c6043f0a8d572c",
+  "reviewed": "2026-12-22"
+ },
+ "DataBarHorizontalDescending": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4bbfd9e93944072e",
+  "reviewed": "2026-12-22"
+ },
+ "DataFunnel": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9c8c5a71a4bb1f93",
+  "reviewed": "2026-12-22"
+ },
+ "GanttChart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "429d5b7072fd4c72",
+  "reviewed": "2026-12-22"
+ },
+ "DataHistogram": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3d29c1a58f274c70",
+  "reviewed": "2026-12-22"
+ },
+ "DataWaterfall": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e9da405f128720b3",
+  "reviewed": "2026-12-22"
+ },
+ "DataLine": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0edd51e40c4771cd",
+  "reviewed": "2026-12-22"
+ },
+ "DataScatter": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1242f3985f0ba442",
+  "reviewed": "2026-12-22"
+ },
+ "PaddingTop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "698c7e35a3cf09ec",
+  "reviewed": "2026-12-22"
+ },
+ "PaddingDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "503e931b1565ead4",
+  "reviewed": "2026-12-22"
+ },
+ "PaddingLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ae902fb622c62075",
+  "reviewed": "2026-12-22"
+ },
+ "PaddingRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "39f58968c40f80bb",
+  "reviewed": "2026-12-22"
+ },
+ "CenterHorizontal": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "16430fba6aba5dde",
+  "reviewed": "2026-12-22"
+ },
+ "CenterVertical": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a09035be26066822",
+  "reviewed": "2026-12-22"
+ },
+ "FlipHorizontal": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5fe233ad6e2c0377",
+  "reviewed": "2026-12-22"
+ },
+ "FlipVertical": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "75666e5ad1fd3502",
+  "reviewed": "2026-12-22"
+ },
+ "ShapeUnion": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "46cd36233dac2068",
+  "reviewed": "2026-12-22"
+ },
+ "ShapeIntersect": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "735e47b0f0724d19",
+  "reviewed": "2026-12-22"
+ },
+ "ShapeExclude": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "093361f7d8b0adbe",
+  "reviewed": "2026-12-22"
+ },
+ "ShapeSubtract": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7d1047b24a282f75",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bd2b3a4825b5ee98",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentQuestionMark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e013205181692a7b",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentBriefcase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ee84314a2e6875d0",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentGlobe": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px in all three styles, the globe\u2019s four outer counters narrow to approximately 1 px and become muddy. Rebalance the globe and meridians to provide at least 2 px of clear space in each counter while retaining the circular silhouette and 1 px strokes."
+  ],
+  "drawing": "74b3a8668e4e7783",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentImage": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "79139df142828ebf",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentDatabase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4183064c0bea6cd3",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentKey": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bb5e665a9b72ee4f",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentPercent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b081695b08777533",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentTable": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3ec7742e74ee9dcd",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentTarget": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a02b45a45bbdc2f8",
+  "reviewed": "2026-12-22"
+ },
+ "FolderBriefcase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "694aafd21728ddcb",
+  "reviewed": "2026-12-22"
+ },
+ "FolderGlobe": {
+  "verdict": "FIX",
+  "defects": [
+   "All styles, 16 px and 20 px: The globe's four outer counters are too narrow, falling below the 2 px minimum and pinching into grey slivers at true size. Narrow the inner meridian or simplify the globe construction to open these counters while preserving the circular silhouette and 1 px strokes."
+  ],
+  "drawing": "b72cbcb88471835c",
+  "reviewed": "2026-12-22"
+ },
+ "FolderMail": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8b0fb52f05134815",
+  "reviewed": "2026-12-22"
+ },
+ "FolderSwap": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1623771d82c6d7b6",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f1515edb4cc5300d",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarQuestionMark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a38db92b999bbc38",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarChat": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "96bbad41ccd2f02c",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarNote": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4f5eccf24843e454",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarPhone": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f3ed7654052669b0",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarMail": {
+  "verdict": "FIX",
+  "defects": [
+   "Envelope flap, all three styles, 16 px and 20 px: the flat bottom of the V renders partially grey, weakening the fold. Align its horizontal edges to whole pixels and make the joins to both diagonals fully inked."
+  ],
+  "drawing": "e32cf7951215ab61",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarVideo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c55be93418a69692",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarRecord": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9ae24b2c89c3f435",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarEye": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2794fe360251b10b",
+  "reviewed": "2026-12-22"
+ },
+ "ImageSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5b1f6c7a293cef25",
+  "reviewed": "2026-12-22"
+ },
+ "ImageDesktop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e686de9599c1dd69",
+  "reviewed": "2026-12-22"
+ },
+ "ImageTable": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a3145cedeaf1c2d4",
+  "reviewed": "2026-12-22"
+ },
+ "TableSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "19b6d7695551f402",
+  "reviewed": "2026-12-22"
+ },
+ "TableCursor": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ea18ce4d625c55cf",
+  "reviewed": "2026-12-22"
+ },
+ "CircleSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "30040dea62948599",
+  "reviewed": "2026-12-22"
+ },
+ "CircleImage": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e9bec7de19c763d4",
+  "reviewed": "2026-12-22"
+ },
+ "MicSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0eeb84f040c16252",
+  "reviewed": "2026-12-22"
+ },
+ "PersonQuestionMark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f10e169d93942300",
+  "reviewed": "2026-12-22"
+ },
+ "PersonBriefcase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "726390271190a054",
+  "reviewed": "2026-12-22"
+ },
+ "PersonDesktop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b0430cf55dd64b36",
+  "reviewed": "2026-12-22"
+ },
+ "PersonChat": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b859f7a43e816b56",
+  "reviewed": "2026-12-22"
+ },
+ "PersonKey": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3d2ec36516f40498",
+  "reviewed": "2026-12-22"
+ },
+ "PersonNote": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "893f827f0d6b3960",
+  "reviewed": "2026-12-22"
+ },
+ "PersonMoney": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9bb6506a3f346fe7",
+  "reviewed": "2026-12-22"
+ },
+ "PersonAlert": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1ed219c3dd70cffe",
+  "reviewed": "2026-12-22"
+ },
+ "PersonPhone": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8b488f6abeee6b1e",
+  "reviewed": "2026-12-22"
+ },
+ "PersonTag": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a32ff83529b5c050",
+  "reviewed": "2026-12-22"
+ },
+ "PersonHome": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4b48e3b0aa3a55a2",
+  "reviewed": "2026-12-22"
+ },
+ "NotebookQuestionMark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "967338ce2cdbbe47",
+  "reviewed": "2026-12-22"
+ },
+ "NotebookEye": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e0f744f2b8e3178e",
+  "reviewed": "2026-12-22"
+ },
+ "BookQuestionMark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "be710f115f7f52f6",
+  "reviewed": "2026-12-22"
+ },
+ "BookToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c33fe7a1ed99e33e",
+  "reviewed": "2026-12-22"
+ },
+ "BookGlobe": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px in all three styles, the globe\u2019s outer counters between the meridian and rim are only 1 px wide at their widest point and nearly disappear at true size. Rework the globe geometry to give each outer counter at least 2 px of clear width while preserving the circular silhouette and 1 px strokes."
+  ],
+  "drawing": "7d5d4083f9c12309",
+  "reviewed": "2026-12-22"
+ },
+ "BookDatabase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ea67b74884a84fce",
+  "reviewed": "2026-12-22"
+ },
+ "TagQuestionMark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c7fddc3da0b36e2a",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleChat": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2478591b665bdf50",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleMoney": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dca85461413ed3cf",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleHome": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4856ab88ddd77930",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleEye": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "195fa9eb4c4a0d15",
+  "reviewed": "2026-12-22"
+ },
+ "WindowToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "50eb340239eb1c17",
+  "reviewed": "2026-12-22"
+ },
+ "WindowDatabase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "671d84fa40e599e2",
+  "reviewed": "2026-12-22"
+ },
+ "WindowText": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "df5197813741bddf",
+  "reviewed": "2026-12-22"
+ },
+ "DesktopCursor": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bf90319c724a1f66",
+  "reviewed": "2026-12-22"
+ },
+ "DesktopTag": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f4d84696cdb9b760",
+  "reviewed": "2026-12-22"
+ },
+ "PhoneBriefcase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4ac15a3bc3da83a6",
+  "reviewed": "2026-12-22"
+ },
+ "PhoneChat": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d75ef1f7cc9348b8",
+  "reviewed": "2026-12-22"
+ },
+ "LaptopBriefcase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "34ffdad1233d1154",
+  "reviewed": "2026-12-22"
+ },
+ "ShieldGlobe": {
+  "verdict": "FIX",
+  "defects": [
+   "All styles, 16 px and 20 px: The globe\u2019s outer counters are too narrow, approximately 1 px at 16 px and 1.5 px at 20 px even at their widest. Simplify the meridians or enlarge the globe to give the counters at least 2 px of clear space.",
+   "Regular and accent, 16 px: The shield\u2019s upper-right edge ends at the roof, losing the descending side visible at 20 px and in Filled. Restore a short vertical return with a rounded end while maintaining the 1 px clearance from the globe."
+  ],
+  "drawing": "5572935378f0c1e3",
+  "reviewed": "2026-12-22"
+ },
+ "ShieldQuestion": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "72615aa79c0be371",
+  "reviewed": "2026-12-22"
+ },
+ "TabDesktop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "62414a47a4bc2995",
+  "reviewed": "2026-12-22"
+ },
+ "CloudDesktop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "32ad935748e75df4",
+  "reviewed": "2026-12-22"
+ },
+ "CloudDatabase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "416e2912a1983c6b",
+  "reviewed": "2026-12-22"
+ },
+ "CloudSwap": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9b3b7d82096b2e91",
+  "reviewed": "2026-12-22"
+ },
+ "BuildingDesktop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6db591d18862cae8",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardImage": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4536e683d324dae1",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardMore": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2bbe4cbbe6cc62c1",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardNote": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9ba92de0a17486a2",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardText": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f53cbe146cb184f0",
+  "reviewed": "2026-12-22"
+ },
+ "TextMore": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "469bc21341b349e8",
+  "reviewed": "2026-12-22"
+ },
+ "ChatCursor": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3ac76ad7b0ec9959",
+  "reviewed": "2026-12-22"
+ },
+ "ChatMail": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b38f0fd7b962dda4",
+  "reviewed": "2026-12-22"
+ },
+ "ChatVideo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1921e344682022ca",
+  "reviewed": "2026-12-22"
+ },
+ "HomeMore": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2a5282bee14bead6",
+  "reviewed": "2026-12-22"
+ },
+ "HomeMoney": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "369d96825b0d73ca",
+  "reviewed": "2026-12-22"
+ },
+ "CommentNote": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d4b624e200dc2c05",
+  "reviewed": "2026-12-22"
+ },
+ "CommentText": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ee14e779916eae21",
+  "reviewed": "2026-12-22"
+ },
+ "CheckmarkNote": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f88023104cf7ed89",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c600760a90db99c2",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentBulletListMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "617dfd43b40048ce",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentOnePageMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6b937f07a0b97edc",
+  "reviewed": "2026-12-22"
+ },
+ "MailMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a4cfa131f4e9cf79",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5ab70c62855ba793",
+  "reviewed": "2026-12-22"
+ },
+ "TableSimpleMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2aba700899a83f4a",
+  "reviewed": "2026-12-22"
+ },
+ "TableMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "df80fff70fe1d17d",
+  "reviewed": "2026-12-22"
+ },
+ "TabDesktopMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "10e1a631298e71b0",
+  "reviewed": "2026-12-22"
+ },
+ "CalculatorMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "757f0f8525e2120a",
+  "reviewed": "2026-12-22"
+ },
+ "FormMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "aa0178b0510243fd",
+  "reviewed": "2026-12-22"
+ },
+ "ChartMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3973008d3897c47f",
+  "reviewed": "2026-12-22"
+ },
+ "SlideMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4c2038eb85758ac8",
+  "reviewed": "2026-12-22"
+ },
+ "SlideTextMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6ebe4775b925ba98",
+  "reviewed": "2026-12-22"
+ },
+ "VideoClipMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "466f8e71ecd1067f",
+  "reviewed": "2026-12-22"
+ },
+ "GiftCardMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a26e23a644feb398",
+  "reviewed": "2026-12-22"
+ },
+ "RectanglePortraitSlashMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c853cbe419fe5c29",
+  "reviewed": "2026-12-22"
+ },
+ "AddSquareMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dc6ef02b75f7d010",
+  "reviewed": "2026-12-22"
+ },
+ "SubtractSquareMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c09fc50f8672b94a",
+  "reviewed": "2026-12-22"
+ },
+ "DismissSquareMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f4fde6f81ac34b60",
+  "reviewed": "2026-12-22"
+ },
+ "FolderMultiple": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 and 20 px in all styles, the rear folder is a plain inverted L with no tab, so it reads as a generic stacking mark. Give it a stepped folder tab and retain a 1 px clear gap behind the front folder."
+  ],
+  "drawing": "30c4932d3ee2a89b",
+  "reviewed": "2026-12-22"
+ },
+ "ArchiveMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "99ff4c31bbb73df3",
+  "reviewed": "2026-12-22"
+ },
+ "CommentMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "77a11e89c846f559",
+  "reviewed": "2026-12-22"
+ },
+ "PhoneMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "10f4bed40b647508",
+  "reviewed": "2026-12-22"
+ },
+ "BookmarkMultiple": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 and 20 px in Regular and Accent, the front bookmark\u2019s V-shaped notch has a grey apex pixel. Make it a single fully inked pixel while preserving the symmetric 45-degree diagonals.",
+   "At 16 and 20 px in all three styles, both lower tips of the front bookmark terminate in grey pixels. Align the tips to fully ink their final pixels without changing the silhouette."
+  ],
+  "drawing": "50eab609b8bd59bc",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardMultiple": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px and 20 px in all three styles, the rear clipboard has a 2 px gap above and to the left of the front clipboard. Reduce both gaps to 1 px by moving the rear outline one pixel right and down."
+  ],
+  "drawing": "15fc9c80c4d6dba7",
+  "reviewed": "2026-12-22"
+ },
+ "RadarRectangleMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "52bb34675f447446",
+  "reviewed": "2026-12-22"
+ },
+ "CoinMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "154947518acca8ad",
+  "reviewed": "2026-12-22"
+ },
+ "EmojiMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "049d6ab5c2559ec4",
+  "reviewed": "2026-12-22"
+ },
+ "ProhibitedMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d5d5adfff632ecfa",
+  "reviewed": "2026-12-22"
+ },
+ "PlayMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "affa664246474e9e",
+  "reviewed": "2026-12-22"
+ },
+ "DatabaseMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7f4d2b3c59af3704",
+  "reviewed": "2026-12-22"
+ },
+ "LaptopMultiple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d20ec3d5a14d5854",
+  "reviewed": "2026-12-22"
+ },
+ "CubeMultiple": {
+  "verdict": "FIX",
+  "defects": [
+   "All styles, 16 and 20 px: The rear cube reads as a detached angle rather than a second cube. Add its descending upper-right edge and enough of its internal junction to establish the cube, cutting both back 1 px from the foreground cube.",
+   "Filled, 16 and 20 px: The two diagonal ends of the knocked-out Y terminate in partially cleared pixels. Adjust their endpoints so both finish on fully clear pixels with symmetrical ends."
+  ],
+  "drawing": "9d3d7665bf6faa4d",
+  "reviewed": "2026-12-22"
+ },
+ "SlideText": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6a09c91f7209a03f",
+  "reviewed": "2026-12-22"
+ },
+ "SlideTextTitle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a29a8185122e7bef",
+  "reviewed": "2026-12-22"
+ },
+ "Channel": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "71531a8a894e1a31",
+  "reviewed": "2026-12-22"
+ },
+ "Drawer": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "48f8c4c081ab072e",
+  "reviewed": "2026-12-22"
+ },
+ "Door": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a4f9014b5e0ca91d",
+  "reviewed": "2026-12-22"
+ },
+ "Voicemail": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "756709b552c20db2",
+  "reviewed": "2026-12-22"
+ },
+ "GiftCard": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a4b6c1ad4693c1b3",
+  "reviewed": "2026-12-22"
+ },
+ "TaskListSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "13503bda1f8d1a28",
+  "reviewed": "2026-12-22"
+ },
+ "MailInbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "392d4ffef92afab9",
+  "reviewed": "2026-12-22"
+ },
+ "Square": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c971c987c79617e9",
+  "reviewed": "2026-12-22"
+ },
+ "Stack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c668bf1c32ba098c",
+  "reviewed": "2026-12-22"
+ },
+ "Shifts": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "be2ae68d5ab86c38",
+  "reviewed": "2026-12-22"
+ },
+ "Braces": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "28cfeb5a4ac05250",
+  "reviewed": "2026-12-22"
+ },
+ "Album": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6d34c358674faf91",
+  "reviewed": "2026-12-22"
+ },
+ "Crown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bfc4337480aa1792",
+  "reviewed": "2026-12-22"
+ },
+ "Organization": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "baee92085de36143",
+  "reviewed": "2026-12-22"
+ },
+ "Form": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 px and 20 px: The left edges of the knocked-out input fields spill grey pixels into the surrounding fill, making them heavier and softer than the right edges. Align the left contours to whole pixels and keep the knockout exactly 1 px wide, with antialiasing confined to the rounded corners."
+  ],
+  "drawing": "83b3268816056bde",
+  "reviewed": "2026-12-22"
+ },
+ "PersonSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2b8da2ad17a26e2c",
+  "reviewed": "2026-12-22"
+ },
+ "SoundWaveCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "71df00d8cd4df27c",
+  "reviewed": "2026-12-22"
+ },
+ "CodeBlock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9ab8adfc25ad12de",
+  "reviewed": "2026-12-22"
+ },
+ "ProjectionScreen": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b290114b38484f62",
+  "reviewed": "2026-12-22"
+ },
+ "LayerDiagonal": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2911a4be0b884a39",
+  "reviewed": "2026-12-22"
+ },
+ "Trophy": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "67ffa9012272e1b0",
+  "reviewed": "2026-12-22"
+ },
+ "SlideAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "180c76efa45be55a",
+  "reviewed": "2026-12-22"
+ },
+ "SlideSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cb9e136d52c1e4e0",
+  "reviewed": "2026-12-22"
+ },
+ "SlideSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5b1a58635d07dacb",
+  "reviewed": "2026-12-22"
+ },
+ "SlideLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "458b12d12696f42e",
+  "reviewed": "2026-12-22"
+ },
+ "SlideRecord": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d5afedeb4ffaa6ad",
+  "reviewed": "2026-12-22"
+ },
+ "SlideArrowForward": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "60f4a4628f889ea4",
+  "reviewed": "2026-12-22"
+ },
+ "SlideTextEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "02b9569d2955eec0",
+  "reviewed": "2026-12-22"
+ },
+ "SlideTextPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3cba5ec86e646d9f",
+  "reviewed": "2026-12-22"
+ },
+ "SlideTextSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2e323c46733a99e2",
+  "reviewed": "2026-12-22"
+ },
+ "SlideTextTitleAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "14648cb73127f4c9",
+  "reviewed": "2026-12-22"
+ },
+ "SlideTextTitleCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fd50062c865aa023",
+  "reviewed": "2026-12-22"
+ },
+ "ChannelAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a03d39447d93d538",
+  "reviewed": "2026-12-22"
+ },
+ "ChannelDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "81d39345bd4ce114",
+  "reviewed": "2026-12-22"
+ },
+ "ChannelSubtract": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "588710c454f7a90f",
+  "reviewed": "2026-12-22"
+ },
+ "ChannelAlert": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "95f06f5ac27b8668",
+  "reviewed": "2026-12-22"
+ },
+ "ChannelArrowLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6018d8551b61a80f",
+  "reviewed": "2026-12-22"
+ },
+ "ChannelArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7d9564ef297d9037",
+  "reviewed": "2026-12-22"
+ },
+ "DrawerAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1c8da60b5cd608bc",
+  "reviewed": "2026-12-22"
+ },
+ "DrawerDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3a6d32c51bd3dbba",
+  "reviewed": "2026-12-22"
+ },
+ "DrawerSubtract": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e347ea679519fa8b",
+  "reviewed": "2026-12-22"
+ },
+ "DrawerPlay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "192d1c30ea0394d4",
+  "reviewed": "2026-12-22"
+ },
+ "DoorAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "42299037c65442cf",
+  "reviewed": "2026-12-22"
+ },
+ "DoorSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "86fe327692e8ef7c",
+  "reviewed": "2026-12-22"
+ },
+ "DoorTag": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "27c315ed959f761e",
+  "reviewed": "2026-12-22"
+ },
+ "DoorArrowLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0f221d59fe33dec8",
+  "reviewed": "2026-12-22"
+ },
+ "DoorArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "619edcb2f5ab2e7b",
+  "reviewed": "2026-12-22"
+ },
+ "VoicemailSubtract": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c59e3389aedb77c3",
+  "reviewed": "2026-12-22"
+ },
+ "GiftCardAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c033b9cd1db49c8b",
+  "reviewed": "2026-12-22"
+ },
+ "GiftCardArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3f1f96e31693db98",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3b8370c17bb037f9",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxMore": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "24ecdf505d3a057b",
+  "reviewed": "2026-12-22"
+ },
+ "TaskListSquareAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f72f190c34baabb0",
+  "reviewed": "2026-12-22"
+ },
+ "TaskListSquarePerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0f6112d6d54ad612",
+  "reviewed": "2026-12-22"
+ },
+ "TaskListSquareSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "525b54016d3a238e",
+  "reviewed": "2026-12-22"
+ },
+ "TaskListSquareSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f0128df23d6770e9",
+  "reviewed": "2026-12-22"
+ },
+ "TextBulletListSquareClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "34440042fe0123c6",
+  "reviewed": "2026-12-22"
+ },
+ "TextBulletListSquareSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "42bc5f6f2a12e8d8",
+  "reviewed": "2026-12-22"
+ },
+ "TextBulletListSquareShield": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4378e05751730b4d",
+  "reviewed": "2026-12-22"
+ },
+ "TextBulletListSquareWarning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "65091eebab41c646",
+  "reviewed": "2026-12-22"
+ },
+ "TextBulletListSquareToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9b17a138636850c9",
+  "reviewed": "2026-12-22"
+ },
+ "MailInboxAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ecb8f82918979b81",
+  "reviewed": "2026-12-22"
+ },
+ "MailInboxCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cdbb39625b22cfe8",
+  "reviewed": "2026-12-22"
+ },
+ "MailInboxDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3b989b7965f04b55",
+  "reviewed": "2026-12-22"
+ },
+ "MailInboxPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8d7b491ddab97a1f",
+  "reviewed": "2026-12-22"
+ },
+ "MailInboxArrowDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9076acdb9c05dcc3",
+  "reviewed": "2026-12-22"
+ },
+ "FlashAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4eb92ce1f78397f2",
+  "reviewed": "2026-12-22"
+ },
+ "FlashCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c1bcce18a0caedef",
+  "reviewed": "2026-12-22"
+ },
+ "FlashPlay": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 px and 20 px: the lightning bolt\u2019s upper horizontal open end and lower diagonal open end both finish in partially inked pixels. Adjust the endpoint positions and cap geometry so each terminal pixel is fully inked at both sizes."
+  ],
+  "drawing": "90a5f675f5db1a35",
+  "reviewed": "2026-12-22"
+ },
+ "SquareAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "01cf634ed7146e16",
+  "reviewed": "2026-12-22"
+ },
+ "SquareDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d15841d488cf8bcb",
+  "reviewed": "2026-12-22"
+ },
+ "SquareArrowForward": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5841321d05a66b32",
+  "reviewed": "2026-12-22"
+ },
+ "StackAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f94375078ed6ad4e",
+  "reviewed": "2026-12-22"
+ },
+ "StackArrowForward": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a7ad4ec94732700e",
+  "reviewed": "2026-12-22"
+ },
+ "DualScreenAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a757b80c35a7f01c",
+  "reviewed": "2026-12-22"
+ },
+ "DualScreenDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8c3e1cee46dc408c",
+  "reviewed": "2026-12-22"
+ },
+ "DualScreenClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "80dbc5dd498539e3",
+  "reviewed": "2026-12-22"
+ },
+ "DualScreenSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "63522ecd79beabd7",
+  "reviewed": "2026-12-22"
+ },
+ "DualScreenArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1f458ed5f644da33",
+  "reviewed": "2026-12-22"
+ },
+ "DualScreenArrowUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e84c9e2bdfb74441",
+  "reviewed": "2026-12-22"
+ },
+ "ShiftsAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "34fe04f3adb51fbb",
+  "reviewed": "2026-12-22"
+ },
+ "ShiftsCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0f8a65b250121a53",
+  "reviewed": "2026-12-22"
+ },
+ "BracesCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2ec9d0aede108533",
+  "reviewed": "2026-12-22"
+ },
+ "BracesDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2d02ace711399f2a",
+  "reviewed": "2026-12-22"
+ },
+ "AlbumSubtract": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9ec8827636fcc9c8",
+  "reviewed": "2026-12-22"
+ },
+ "OrganizationAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ec8f45ff95b4ba36",
+  "reviewed": "2026-12-22"
+ },
+ "PersonSquareAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "20d7534f0e958eb1",
+  "reviewed": "2026-12-22"
+ },
+ "PersonSquareCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "811358da0b7695af",
+  "reviewed": "2026-12-22"
+ },
+ "SoundWaveCircleSubtract": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f2db8797d48e43f4",
+  "reviewed": "2026-12-22"
+ },
+ "CodeBlockEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "424fa260f9e9d0a5",
+  "reviewed": "2026-12-22"
+ },
+ "ProjectionScreenDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2ebcc2bbb692cf24",
+  "reviewed": "2026-12-22"
+ },
+ "TabDesktopClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4541ab4591f253ef",
+  "reviewed": "2026-12-22"
+ },
+ "TabDesktopCopy": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3ce4e1c5b1767446",
+  "reviewed": "2026-12-22"
+ },
+ "TabDesktopImage": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f716017fb00d6280",
+  "reviewed": "2026-12-22"
+ },
+ "TabDesktopLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3ad8d13bb85fbc84",
+  "reviewed": "2026-12-22"
+ },
+ "TabDesktopSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4b6fd30d3453c3da",
+  "reviewed": "2026-12-22"
+ },
+ "RectangleLandscapeClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2286905be0bb63bd",
+  "reviewed": "2026-12-22"
+ },
+ "RectangleLandscapeSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2031b5e1bef25b46",
+  "reviewed": "2026-12-22"
+ },
+ "RectangleLandscapeSparkle": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled at 16 and 20 px: the oversized rectangular knockout makes the landscape rectangle read as a heavy L. Contour the knockout around the sparkle with 1 px clearance, restoring the rectangle\u2019s body and preserving the regular silhouette."
+  ],
+  "drawing": "32ed06e0e4825fff",
+  "reviewed": "2026-12-22"
+ },
+ "ShoppingBagAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2476950da7fe5d91",
+  "reviewed": "2026-12-22"
+ },
+ "ShoppingBagCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "31bc02f214f06cee",
+  "reviewed": "2026-12-22"
+ },
+ "ShoppingBagDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1dcbd4c0768a4a73",
+  "reviewed": "2026-12-22"
+ },
+ "ShoppingBagPause": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1b7ea498934960f7",
+  "reviewed": "2026-12-22"
+ },
+ "ShoppingBagPlay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "69f9764b150665af",
+  "reviewed": "2026-12-22"
+ },
+ "ShoppingBagPercent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "da073e376a46d6ac",
+  "reviewed": "2026-12-22"
+ },
+ "ShoppingBagTag": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1f1d28b23ac165ed",
+  "reviewed": "2026-12-22"
+ },
+ "ShoppingBagArrowLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9f83657d2c9c8cee",
+  "reviewed": "2026-12-22"
+ },
+ "CreditCardClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0d5c02c5b93cf860",
+  "reviewed": "2026-12-22"
+ },
+ "CreditCardPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5737169a5b40219f",
+  "reviewed": "2026-12-22"
+ },
+ "BuildingRetailMoney": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ca24dd4e73848abd",
+  "reviewed": "2026-12-22"
+ },
+ "BuildingRetailMore": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b9327c3d55b4d0c0",
+  "reviewed": "2026-12-22"
+ },
+ "BuildingRetailShield": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5088f8a0e1ec0e4c",
+  "reviewed": "2026-12-22"
+ },
+ "BuildingRetailToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9da921ea6db8e3cd",
+  "reviewed": "2026-12-22"
  }
 }

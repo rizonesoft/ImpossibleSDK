@@ -72,10 +72,13 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual({name: others[name] for name in mine & others.keys()}, {})
 
     def test_no_drawing_helper_is_defined_twice(self):
-        """A symbol calls its helpers when it is drawn, so a second helper of the same name changes symbols far above it."""
+        """A symbol calls its helpers when it is drawn, so a second helper of the same name changes symbols far above it.
+        A drawing that only its decorator keeps is named `_`, which no code calls."""
         for module in ("glyphs2.py", *sorted(p.name for p in (ICONS / "source").glob("more*.py"))):
-            names = [x.name for x in ast.parse((ICONS / "source" / module).read_text(encoding="utf-8")).body if isinstance(x, ast.FunctionDef)]
-            self.assertEqual(sorted({name for name in names if names.count(name) > 1}), [], module)
+            tree = ast.parse((ICONS / "source" / module).read_text(encoding="utf-8"))
+            names = [x.name for x in tree.body if isinstance(x, ast.FunctionDef)]
+            self.assertEqual(sorted({name for name in names if names.count(name) > 1} - {"_"}), [], module)
+            self.assertEqual([x.lineno for x in ast.walk(tree) if isinstance(x, ast.Call) and isinstance(x.func, ast.Name) and x.func.id == "_"], [], module)
 
 
 class NameTests(unittest.TestCase):
@@ -716,6 +719,12 @@ class TidyCutTests(unittest.TestCase):
         for n in (16, 20):
             ends = [max(y for y in range(n // 2 + 2) if _drawn(MORE, "NotePeople", n, style).getpixel((n - 2, y)) > 200) for style in ("regular", "filled")]
             self.assertEqual(ends[0], ends[1], n)
+
+    def test_the_distance_to_the_ink_is_that_of_the_nearest_dot(self):
+        """away() measures only the groups of dots that can hold the nearest one."""
+        ink = cutback.Ink([cutback.Part("M10 10H16V16"), cutback.Part("M3 4L7 8", w=2), cutback.Part("M12 3A2 2 0 0 1 14 5")])
+        for x, y in ((i * 0.7, j * 0.9) for i in range(25) for j in range(20)):
+            self.assertAlmostEqual(ink.away(x, y), min(math.dist((x, y), d[:2]) - d[2] for d in ink.dots), 9)
 
     def test_a_cog_is_cut_in_a_circle(self):
         """The ground reaches into the corner of the square around the cog, and stays 1 px clear of the teeth."""

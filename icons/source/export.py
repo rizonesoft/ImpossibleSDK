@@ -100,7 +100,8 @@ def mirrors(name):
 
 def svg_files(name, g):
     """{relative path: text} of one glyph: every style it has, at both grids."""
-    return {f"{st}/{name}{'' if n == 16 else '.20'}.svg": svg(g["fn"](n), n, st, ident=re.sub(r"\W", "", name)) + "\n"
+    drawn = {n: g["fn"](n) for n in (16, 20)}
+    return {f"{st}/{name}{'' if n == 16 else '.20'}.svg": svg(drawn[n], n, st, ident=re.sub(r"\W", "", name)) + "\n"
             for st in g["styles"] for n in (16, 20)}
 
 
@@ -160,7 +161,7 @@ def first_part_digest(out):
     """SHA-256 over the names and bytes of everything Impossible Fonts reads, as it stands on disk."""
     h, out = hashlib.sha256(), Path(out)
     for p in [out / "manifest.json", out / "legacy-aliases.json", out / "review" / "artists.json",
-              *(p for st in STYLES for p in sorted((out / st).glob("*.svg")))]:
+              *(p for st in STYLES for p in sorted((out / st).glob("*.svg"), key=lambda p: p.name))]:      # by name: Windows sorts paths without regard to case
         data = p.read_bytes()
         h.update(f"{p.relative_to(out).as_posix()} {len(data)}\n".encode() + data)
     return h.hexdigest()

@@ -1406,14 +1406,14 @@ SwitchApps,navigation
 LockscreenDesktop,security
 LockScreenGlance,security
 CopyTo,file
-GotoToday,time
 ProjectToDevice,devices
 DeviceDiscovery,devices
 PowerButtonUpdate,devices
-PowerButtonUpdate2,devices
 RestartUpdate2,devices
 SetHistoryStatus,status
 SetHistoryStatus2,status
+PowerButtonUpdate2,devices
+GotoToday,time
 ProjectToDeviceSettings,devices
 CompanionDeviceFramework,devices
 WindowsUpdate,devices

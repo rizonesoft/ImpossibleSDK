@@ -13,6 +13,7 @@ from cutback import _points, cut_back
 from glyphs2 import S, badge, bx, gear_badge, il, post, px, raw, rule, sq
 
 MORE = {}
+MARKS = {}                 # the marks of the later batches: how to draw each, by its kind
 glyph = functools.partial(glyphs2.glyph, into=MORE)
 R, RF, RA, RFA = ("regular",), ("regular", "filled"), ("regular", "accent"), ("regular", "filled", "accent")
 
@@ -82,6 +83,8 @@ def mark(n, kind, small=False):
         return [line(rrect(b - 0.5 - k, b - 0.5 - k, b - 0.5, b - 0.5, 0), "front", "back", closed=True), line(poly([(a - 0.5 + S(n, 0, 0), b - 2.5), (a - 0.5, a - 0.5), (b - 2.5, a - 0.5)]), "back", "front")]
     if kind == "list":
         return [line(Path().M(a + S(n, 0.5, 0.5), y).H(b - 0.5), f"l{i}") for i, y in enumerate(S(n, (a + 0.5, a + 2.5, a + 4.5), (a + 0.5, a + 3.5, a + 6.5)))]
+    if kind in MARKS:
+        return MARKS[kind](n)
     return badge(n, kind)
 
 
@@ -380,7 +383,7 @@ def marks(rows, say, put=with_mark):
     for head, tails in rows:
         for tail in tails.split():
             kind, text = KINDS2[tail]
-            styles = RFA if "filled" in {**glyphs2.GLYPHS, **MORE}[say[head][0]]["styles"] else RA      # a ground of lines alone cannot be filled
+            styles = RFA if "filled" in {**glyphs2.GLYPHS, **MORE}.get(say[head][0], {"styles": RFA})["styles"] else RA      # a ground of lines alone cannot be filled
             glyph(head + tail, text.format(say[head][1]), styles=styles, offcentre=True, mirror=kind in ("left", "right"))(put(say[head][0], kind))
 
 
@@ -594,3 +597,7 @@ import more_layout  # noqa: E402,F401  the symbols of the later batches, which u
 import more_struck  # noqa: E402,F401
 import more_arrows  # noqa: E402,F401
 import more_text  # noqa: E402,F401
+import more_shapes  # noqa: E402,F401
+import more_marks  # noqa: E402,F401
+import more_multiple  # noqa: E402,F401
+import more_grounds  # noqa: E402,F401

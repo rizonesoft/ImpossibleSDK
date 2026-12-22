@@ -9244,12 +9244,12 @@ class IconSet(unittest.TestCase):
             '#else\n  if(drawn(first)!=0 || drawn(last)!=0) return 5;\n#endif\n  return 0;\n}\n')
         size, maps = {}, {}
         with tempfile.TemporaryDirectory() as td:
-            for lang, tool, std in (("c", cc, "gnu23"), ("cpp", cxx, "gnu++23")):
+            for lang, clang, std in (("c", cc, "gnu23"), ("cpp", cxx, "gnu++23")):
                 (Path(td) / f"p.{lang}").write_text(source, encoding="utf-8")
                 for add in (False, True):
                     exe, link_map = Path(td) / f"{lang}{add}.exe", Path(td) / f"{lang}{add}.map"
                     res = subprocess.run(
-                        [str(tool), f"-std={std}", "-O2", *(["-DADD"] if add else []), "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
+                        [str(clang), f"-std={std}", "-O2", *(["-DADD"] if add else []), "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"),
                          str(Path(td) / f"p.{lang}"), str(BUILD / "libImpossibleUI.a"), "-Wl,--gc-sections", "-s", f"-Wl,-Map,{link_map}", "-o", str(exe)],
                         capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
                     self.assertEqual(res.returncode, 0, res.stderr)

@@ -410,7 +410,7 @@ ChatCheckmark,communication
 ChatSettings,communication
 ChatLock,communication
 ChatWarning,communication
-ChatOff,communication
+CommentOff,communication
 ChatCursor,communication
 ChatEmpty,communication
 ChatHelp,communication
@@ -425,7 +425,6 @@ CommentCheckmark,communication
 CommentLink,communication
 CommentError,communication
 CommentMultiple,communication
-CommentOff,communication
 CommentBadge,communication
 CommentLightning,communication
 CommentMention,communication
@@ -575,7 +574,6 @@ LaptopBriefcase,devices
 TabletSpeaker,devices
 Keyboard123,devices
 CubeAdd,data
-CubeCheckmark,data
 CubeSync,data
 CubeLink,data
 CubeMultiple,data
@@ -583,7 +581,7 @@ CubeQuick,data
 CubeRotate,data
 CubeTree,data
 BoxEdit,file
-BoxCheckmark,file
+CubeCheckmark,file
 BoxSearch,file
 BoxMultiple,file
 BoxToolbox,file
@@ -1254,7 +1252,6 @@ SquareAdd,edit
 SquareDismiss,edit
 SquareEraser,edit
 SquareHint,edit
-SquareMultiple,edit
 SquareShadow,edit
 SquaresNested,things
 StackAdd,data
@@ -1634,7 +1631,6 @@ WindowRectanglePortrait,navigation
 TabArrowLeft,navigation
 TabShieldDismiss,navigation
 TabDesktopArrowClockwise,navigation
-TabDesktopArrowLeft,navigation
 TabDesktopBottom,navigation
 TabDesktopClock,navigation
 TabDesktopCopy,navigation
@@ -1858,7 +1854,6 @@ ArrowWrapUpToDown,navigation
 PanelBottomContract,navigation
 PanelBottomExpand,navigation
 PanelLeftAdd,navigation
-PanelLeftExpand,navigation
 PanelLeftFocusRight,navigation
 PanelLeftHeader,navigation
 PanelLeftHeaderAdd,navigation
@@ -1879,7 +1874,6 @@ PanelTopExpand,navigation
 PanelTopGallery,navigation
 LayoutAddAbove,layout
 LayoutAddBelow,layout
-LayoutCellFour,layout
 LayoutCellFourFocusBottomLeft,layout
 LayoutCellFourFocusBottomRight,layout
 LayoutCellFourFocusTopLeft,layout

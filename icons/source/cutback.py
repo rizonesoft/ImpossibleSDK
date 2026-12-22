@@ -128,6 +128,11 @@ class Ink:
                 self.dots += [(x, y, half) for x, y in pts]
                 if p.role == "solid":
                     self.solid.append(pts)
+        self.groups = []                            # neighbouring dots with the circle round them, so that away() measures only the near ones
+        for i in range(0, len(self.dots), 12):
+            dots = self.dots[i:i + 12]
+            cx, cy = sum(d[0] for d in dots) / len(dots), sum(d[1] for d in dots) / len(dots)
+            self.groups.append((cx, cy, max(math.hypot(px - cx, py - cy) + h for px, py, h in dots), dots))
 
     def away(self, x, y):
         for pts in self.solid:
@@ -137,7 +142,12 @@ class Ink:
                     inside = not inside
             if inside:
                 return -1.0
-        return min(math.hypot(px - x, py - y) - h for px, py, h in self.dots)
+        best = math.inf
+        for bound, dots in sorted((math.hypot(cx - x, cy - y) - reach, dots) for cx, cy, reach, dots in self.groups):
+            if bound > best:
+                break
+            best = min(best, min(math.hypot(px - x, py - y) - h for px, py, h in dots))
+        return best
 
 
 class Box:

@@ -332,13 +332,14 @@ def compile_set(ordered, glyphs, source: str):
         gdef = glyphs[gname]
         styles_set = set(entry["styles"])
         style_mask = 0
+        drawn = {grid: gdef["fn"](grid) for grid in GRID_ORDER}
         variants = []  # 3 styles x 2 grids = 6 entries
         for si, st in enumerate(STYLE_ORDER):
             if st in styles_set:
                 style_mask |= (1 << si)
             for grid in GRID_ORDER:
                 if st in styles_set:
-                    cmds = _compile_part_ops(gdef["fn"](grid), st, pool, f"{gname} {st} {grid} px")
+                    cmds = _compile_part_ops(drawn[grid], st, pool, f"{gname} {st} {grid} px")
                     variants.append((len(all_cmds), len(cmds)))
                     all_cmds.extend(cmds)
                     authored_variants += 1
