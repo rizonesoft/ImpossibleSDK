@@ -482,6 +482,28 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                 with self.assertRaises(FileNotFoundError):
                     windows_capture.find_windows_python({"WINDOWS_PYTHON": str(fake)})
 
+    def test_a_failed_start_does_not_condemn_the_interpreter(self):
+        good = subprocess.CompletedProcess([], 0, "IMPOSSIBLE_WIN_PY_OK\n", "")
+        bad = subprocess.CompletedProcess([], 2, "IMPOSSIBLE_WIN_PY_BAD\n", "")
+        silent = subprocess.CompletedProcess([], 1, "", "UtilAcceptVsock: accept4 failed")
+        slow = subprocess.TimeoutExpired("python.exe", 15)
+
+        def probe(*answers):
+            with mock.patch.object(private_desktop.subprocess, "run", side_effect=list(answers)) as run:
+                return private_desktop._probe_windows_python(["probe.exe"]), run.call_count
+
+        with mock.patch.dict(private_desktop._VERIFIED_WIN_PY, clear=True), \
+                mock.patch.object(private_desktop.time, "sleep"):
+            # No answer is tried again, and is not remembered once the tries are used up.
+            self.assertEqual(probe(silent, slow, OSError("busy")), (False, 3))
+            self.assertEqual(probe(silent, good), (True, 2))
+            self.assertEqual(probe(), (True, 0))
+            # The interpreter's own refusal and a missing file are final at once.
+            private_desktop._VERIFIED_WIN_PY.clear()
+            self.assertEqual(probe(FileNotFoundError("probe.exe")), (False, 1))
+            self.assertEqual(probe(bad), (False, 1))
+            self.assertEqual(probe(), (False, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

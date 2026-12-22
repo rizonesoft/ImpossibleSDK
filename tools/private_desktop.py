@@ -812,20 +812,30 @@ def _probe_windows_python(candidate: list[str]) -> bool:
         "print('IMPOSSIBLE_WIN_PY_OK' if ok else 'IMPOSSIBLE_WIN_PY_BAD'); "
         "raise SystemExit(0 if ok else 2)"
     )
-    try:
-        r = subprocess.run(
-            [*candidate, "-c", probe_code],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-        ok = (r.returncode == 0 and "IMPOSSIBLE_WIN_PY_OK" in (r.stdout or ""))
-    except OSError:
-        ok = False
-    _VERIFIED_WIN_PY[key] = ok
-    return ok
+    # Only an interpreter's own answer is kept. On a loaded machine WSL can fail to
+    # start a Windows program once, and keeping that would fail every later capture.
+    for attempt in range(3):
+        if attempt:
+            time.sleep(attempt)
+        try:
+            r = subprocess.run(
+                [*candidate, "-c", probe_code],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+        except FileNotFoundError:
+            return False
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        out = r.stdout or ""
+        if "IMPOSSIBLE_WIN_PY_OK" in out or "IMPOSSIBLE_WIN_PY_BAD" in out:
+            ok = r.returncode == 0 and "IMPOSSIBLE_WIN_PY_OK" in out
+            _VERIFIED_WIN_PY[key] = ok
+            return ok
+    return False
 
 
 def find_windows_python(env: dict[str, str] | None = None, *, validate: bool = True) -> list[str]:
