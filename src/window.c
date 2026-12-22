@@ -1449,13 +1449,16 @@ static void paint(im_window *window, HWND handle) {
             /* DWM reads alpha in the glass strip. Ordinary canvases supply
                BGRX, while backdrop canvases already supply premultiplied BGRA. */
             if (!st->caption_fullscreen && st->caption_test) {
-                int glass = dip_to_px(st->caption_height, GetDpiForWindow(handle));
+                /* A control of the app keeps the pixels that it shares with a native button, as it keeps their hits. */
+                unsigned caption_dpi = GetDpiForWindow(handle);
+                int glass = dip_to_px(st->caption_height, (int)caption_dpi);
                 RECT strip;
                 bool native = caption_strip(handle, &strip);
                 for (int y = single_rect.top; y < single_rect.bottom && y < glass; ++y) {
                     uint32_t *row = canvas.pixels + (size_t)y * canvas.width;
                     for (int x = single_rect.left; x < single_rect.right; ++x) {
-                        if (native && y >= strip.top && y < strip.bottom && x >= strip.left && x < strip.right)
+                        if (native && y >= strip.top && y < strip.bottom && x >= strip.left && x < strip.right &&
+                            st->caption_test(window, x, y, caption_dpi) != IM_CAPTION_CONTROL)
                             row[x] = 0;
                         else if (!window->backdrop_active) row[x] |= 0xff000000u;
                     }

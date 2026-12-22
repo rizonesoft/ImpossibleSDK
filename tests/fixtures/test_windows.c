@@ -1459,7 +1459,13 @@ static int test_frame_and_icons(void) {
           "a control of the app keeps what it shares with a native button");
     CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(caption_top.x + own_right + 2, cy)) == HTMINBUTTON,
           "the rest of the button stays native");
+    CHECK(InvalidateRect(ha, NULL, FALSE) && !SendMessageW(ha, WM_PAINT, 0, 0), "paint with a control inside the native buttons");
+    const uint32_t *shared_row = wa.buffer + (size_t)(cy - caption_top.y) * (size_t)caption_client.right;
+    CHECK(shared_row[own_left + 1] >> 24 == 0xff && shared_row[own_right - 2] >> 24 == 0xff && !shared_row[own_right + 2],
+          "and is seen there, over the native button");
     own_left = own_right = 0;
+    CHECK(InvalidateRect(ha, NULL, FALSE) && !SendMessageW(ha, WM_PAINT, 0, 0) && !shared_row[caption_client.right - metrics.right_inset + 1],
+          "without it the native button is seen whole");
     CHECK(SendMessageW(ha, WM_NCHITTEST, 0, shared) == HTMINBUTTON, "and without it so does all");
     RECT restored_client, full_client;
     MONITORINFO display = {.cbSize = sizeof(display)};
