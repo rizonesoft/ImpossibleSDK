@@ -2529,7 +2529,7 @@ dispatch:
         if (window->state == st && st && st->instance_id == sid) {
             st->current_dpi = dpi;
             change = ++st->dpi_change_gen;
-            st->dpi_changed_at = window_snapped(handle) ? 0u : win_event_now_ms() | 1u;
+            st->dpi_changed_at = st->caption_fullscreen || window_snapped(handle) ? 0u : win_event_now_ms() | 1u;
             if (!st->caption_fullscreen && st->caption_test && !window->backdrop_active && g_dwm_extend) {
                 dwm_margins margins = {0, 0, dip_to_px(st->caption_height, dpi), 0};
                 (void)g_dwm_extend(handle, &margins);
@@ -2547,13 +2547,8 @@ dispatch:
         DWORD style = (DWORD)GetWindowLongPtrW(handle, GWL_STYLE);
         if ((style & (WS_MAXIMIZE | WS_MINIMIZE)) != 0) {
             if (window->state == st && st && st->instance_id == sid) {
-                st->pending_dpi_fit_on_restore = !st->caption_fullscreen;
+                st->pending_dpi_fit_on_restore = true;
             }
-        } else if (window->state == st && st && st->instance_id == sid && st->caption_fullscreen) {
-            MONITORINFO monitor = {.cbSize = sizeof(monitor)};
-            RECT *r = &monitor.rcMonitor;
-            if (GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor))
-                (void)SetWindowPos(handle, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
         } else if (window->state == st && st && st->instance_id == sid && !st->closing && !st->close_pending) {
             bool fitted = fit_client_for_dpi(window, handle, st->logical_width, st->logical_height, dpi, best, my_gen);
             if (window->state == st && st->instance_id == sid && !st->closing && !st->close_pending &&
@@ -3852,15 +3847,12 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         MONITORINFO monitor = {.cbSize = sizeof(monitor)};
         if (!GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor)) return false;
         st->caption_restore_bounds = before;
-        st->caption_restore_client = (SIZE){st->logical_width, st->logical_height};
-        st->caption_restore_dpi = st->current_dpi;
         st->caption_restore_style = style;
         target = monitor.rcMonitor;
         next = (style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP;
     }
     st->changing_caption = true;
     bool ok = false;
-    uint32_t commits = st->dpi_commit_gen;
     for (int attempt = 0; attempt < 2; ++attempt) {
         bool full = attempt ? !enabled : enabled;
         RECT r = attempt ? before : target;
@@ -3879,22 +3871,6 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         }
     }
     st->changing_caption = false;
-    /* The bounds are those of the scale before, unless a callback chose a size since. */
-    if (ok && !enabled && st->caption_restore_dpi != st->current_dpi && st->dpi_commit_gen == commits) {
-        int cx = st->caption_restore_client.cx, cy = st->caption_restore_client.cy;
-        if (cx < window->min_width) cx = window->min_width;
-        if (cy < window->min_height) cy = window->min_height;
-        if (!im_window_set_client_size(window, cx, cy)) {
-            if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
-            if (st->dpi_commit_gen == commits) {
-                st->logical_width = cx;
-                st->logical_height = cy;
-                st->pending_dpi_fit_on_restore = true; /* The next change of size tries again. */
-                window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
-                return false;
-            }
-        }
-    }
     window->last_error = ok ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
     return ok;
 }
