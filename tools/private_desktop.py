@@ -805,9 +805,11 @@ _PROBE_SECONDS = 15
 
 
 def _run_probe(cmd: list[str]) -> subprocess.CompletedProcess:
-    """Run a probe so that what it started never outlives it, also when it takes too long.
+    """Run a probe and end what it started when it takes too long.
 
-    Windows ends what it started for WSL once the group that holds its relay is killed."""
+    From WSL that is the program itself, and the interpreter that py.exe started. What an
+    interpreter starts in turn would live on: only a job object holds it, and making one
+    takes the interpreter that this looks for. The probe's own code starts nothing."""
     if os.name == "nt":
         return _run_windows_job(cmd, use_private_desktop=False, timeout=_PROBE_SECONDS, capture_output=True)
     return _run_direct_kill_tree_linux(cmd, timeout=_PROBE_SECONDS, capture_output=True)

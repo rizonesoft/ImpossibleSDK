@@ -338,3 +338,57 @@ OVERALL: needs-attention
 ## Writer note: Windows descendants of a stopped probe
 
 The finding that a timed-out probe from WSL leaves its Windows processes running was tried on Windows: `py.exe` and its interpreter are both gone as soon as the process group with their relay is killed. `test_a_probe_that_takes_too_long_leaves_nothing_running_in_windows` holds it, and first sees both alive with the same check. The needless mock of `time.sleep` is gone.
+
+## Round 10: astra (`gpt-6.3-astra` via `codex`)
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-22T03:58:05Z
+- Candidate: e83e32e3f2a7d13101406010120aee731248cc4c
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 38
+- Digest: 36a02941b6f43f95
+
+## Adversarial: approve
+
+## Integration: approve
+
+## Source-defect: approve
+
+## Consistency: approve
+
+## Quality: needs-attention
+
+1. **P2.** The Windows timeout regression mistakes a failed liveness check for a dead process. `tests/test_windows_capture.py:579-582` relies on `_win_pid_alive`, which treats exit code 1 as proof of termination without verifying that the checking interpreter ran. The candidate itself identifies exit code 1 as a transient WSL launch failure.
+
+   Path: A loaded WSL machine fails to launch the checking interpreter during successive post-timeout checks.
+
+   Evidence: ran `PYTHONPATH=tools:tests python3 -B` with `subprocess.run` mocked to return `CompletedProcess([], 1, '', 'UtilAcceptVsock: accept4 failed')`. `_win_pid_alive(['py.exe'], 123)` returned `False`. Require an explicit liveness answer before accepting termination.
+
+2. **P2.** The native regression assumes the interpreter's parent belongs to the probe. `tests/test_windows_capture.py:554-558,576-582` records `os.getppid()` and requires that process to die, even when discovery returns `python.exe` directly.
+
+   Path: A WSL installation with `python.exe` on PATH ahead of `py.exe`, or a directly configured Windows interpreter.
+
+   Evidence: traced `tools/private_desktop.py:858-870,877-879`. Direct interpreter discovery creates no Python launcher whose lifetime the test owns. Reproduce with `WINDOWS_PYTHON` pointing directly to `python.exe`. The test can inspect an unrelated Windows parent and cannot establish descendant containment. Have the interpreter spawn a known child and record its PID.
+
+## Optimization: needs-attention
+
+3. **P3.** The retry regression still busy-polls real subprocesses. `tests/test_windows_capture.py:496,521-522` patches the shared `time.sleep` throughout the test, including the real subprocess timeout implementation.
+
+   Evidence: ran the same code-page probe under `mock.patch.object(private_desktop.time, 'sleep')`. It returned `False` after **53,640 mocked sleep calls**. Restrict the mock to simulated probes or isolate the retry delay.
+
+The read-only sandbox prevented the temporary-directory timeout test from running. Windows process termination was assessed by tracing the candidate.
+
+LENS adversarial: clean
+LENS integration: clean
+LENS source-defect: clean
+LENS consistency: clean
+LENS quality: findings
+LENS optimization: findings
+HIGHEST: P2
+OVERALL: needs-attention
+
+## Writer note: correction to the note on Windows descendants
+
+The note above says too much. What was tried and holds is `py.exe` with the interpreter that it starts: both end with the killed group, and `test_a_probe_that_takes_too_long_ends_launcher_and_interpreter_in_windows` checks that. A process that the interpreter itself starts was tried after round 10 and does live on. The probe starts none, but a launcher of another make that holds its interpreter in no job could leave it running. That was so before this change, is written at `_run_probe`, and is limited to one process for each try, since a stalled probe is not started again.

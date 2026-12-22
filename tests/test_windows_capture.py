@@ -51,24 +51,26 @@ def _win_pid_alive(win_python: list[str], pid: int) -> bool:
         "h = k.OpenProcess(0x1000, False, int(sys.argv[1]))\n"
         "if not h:\n"
         "    err = ctypes.get_last_error()\n"
-        "    sys.exit(1 if err == 87 else 2)\n"
+        "    sys.exit(41 if err == 87 else 2)\n"
         "ec = ctypes.c_ulong(0)\n"
         "ok = bool(k.GetExitCodeProcess(h, ctypes.byref(ec)))\n"
         "k.CloseHandle(h)\n"
         "if not ok:\n"
         "    sys.exit(2)\n"
-        "sys.exit(0 if ec.value == 259 else 1)\n"
+        "sys.exit(40 if ec.value == 259 else 41)\n"
     )
-    res = subprocess.run(
-        [*win_python, "-c", code, str(pid)],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    if res.returncode not in (0, 1):
-        raise AssertionError(f"_win_pid_alive probe failed rc={res.returncode}: {res.stderr}")
-    return res.returncode == 0
+    # Its own codes, so that a failed start of the interpreter is no answer.
+    for attempt in range(4):
+        time.sleep(attempt)
+        res = subprocess.run(
+            [*win_python, "-c", code, str(pid)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=30,
+        )
+        if res.returncode in (40, 41):
+            return res.returncode == 40
+    raise RuntimeError(f"no answer about process {pid}: {res.returncode} {res.stderr!r}")
 
 
 def _win_kill_pid(win_python: list[str], pid: int) -> None:
@@ -493,7 +495,7 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                 return private_desktop._probe_windows_python(["probe.exe"]), run.call_count
 
         with mock.patch.dict(private_desktop._VERIFIED_WIN_PY, clear=True), \
-                mock.patch.object(private_desktop.time, "sleep"):
+                mock.patch.object(private_desktop, "time", mock.Mock(wraps=time, sleep=mock.Mock())):
             # No answer is tried again, and is not remembered once the tries are used up.
             self.assertEqual(probe(silent, RuntimeError("can't start new thread"), OSError("busy")), (False, 3))
             # One that stalls is not started again, nor remembered.
@@ -550,12 +552,14 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
             self.assertTrue(_wait_pid_dead_posix(started[0]), f"{started[0]} outlived its probe")
 
     @unittest.skipUnless(private_desktop._is_wsl(), "the path from WSL")
-    def test_a_probe_that_takes_too_long_leaves_nothing_running_in_windows(self):
+    def test_a_probe_that_takes_too_long_ends_launcher_and_interpreter_in_windows(self):
         win_python = windows_capture.find_windows_python()
         with tempfile.TemporaryDirectory(prefix="im-probe-") as td:
             seen = Path(td) / "pids"
-            code = ("import os, sys, time; "
-                    f"open({private_desktop._wsl_to_win(seen)!r}, 'w').write(f'{{os.getpid()}} {{os.getppid()}}'); time.sleep(60)")
+            # Only py.exe is a parent of its own. A direct interpreter's belongs to somebody else.
+            parent = "os.getppid()" if win_python[0].endswith("py.exe") else "os.getpid()"
+            code = ("import os, time; "
+                    f"open({private_desktop._wsl_to_win(seen)!r}, 'w').write(f'{{os.getpid()}} {{{parent}}}'); time.sleep(60)")
             alive = []
 
             def wait(proc, timeout=None):
@@ -573,7 +577,7 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
             with mock.patch.object(private_desktop.subprocess.Popen, "wait", wait):
                 with self.assertRaises(subprocess.TimeoutExpired):
                     private_desktop._run_probe([*win_python, "-c", code])
-            self.assertIn(True, alive, "the check sees no process that runs")
+            self.assertEqual(alive, [True, True])
             for pid in seen.read_text(encoding="utf-8").split():
                 for _ in range(20):
                     if not _win_pid_alive(win_python, int(pid)):
