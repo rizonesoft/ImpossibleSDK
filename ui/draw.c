@@ -27,7 +27,7 @@ enum { WANG_A = 29341, WANG_B = 6853 };
 static const im_draw_simd_ops *g_simd_ops = NULL;
 static bool g_force_plain = false;
 static bool g_stats_enabled = false;
-static im_draw_stats g_draw_stats = {0};
+static im_draw_stats g_draw_stats;
 
 static int64_t root(int64_t value) {
     if (value <= 0) return 0;
@@ -122,7 +122,11 @@ static fitted_radii fit(im_rect shape, im_radii radii) {
     int64_t tr = larger64(0, radii.top_right);
     int64_t br = larger64(0, radii.bottom_right);
     int64_t bl = larger64(0, radii.bottom_left);
-    fitted_radii out = {.tl_x = tl, .tl_y = tl, .tr_x = tr, .tr_y = tr, .br_x = br, .br_y = br, .bl_x = bl, .bl_y = bl};
+    fitted_radii out;
+    out.tl_x = out.tl_y = tl;
+    out.tr_x = out.tr_y = tr;
+    out.br_x = out.br_y = br;
+    out.bl_x = out.bl_y = bl;
     if (out.tl_x + out.tr_x > w) {
         out.tl_x = clamp_pair(out.tl_x, out.tr_x, w);
         out.tr_x = w - out.tl_x;
@@ -577,11 +581,14 @@ uint32_t im_shape_row_coverage(const im_shape_row *row, int x) {
 
 bool im_shape_contains(im_rect shape, im_radii radii, im_fixed x, im_fixed y) {
     if (shape.left >= shape.right || shape.top >= shape.bottom) return false;
-    if (x < shape.left || x >= shape.right || y < shape.top || y >= shape.bottom) return false;
-    fitted_radii f = fit(shape, radii);
-    int64_t l = 0, r = 0;
-    if (!extent(shape, &f, (int64_t)y, &l, &r)) return false;
-    return (int64_t)x >= l && (int64_t)x < r;
+    im_shape_edges edges;
+    im_shape_edges_of(&edges, shape, radii);
+    return im_shape_edges_contain(&edges, x, y);
+}
+
+bool im_shape_edges_contain(const im_shape_edges *edges, im_fixed x, im_fixed y) {
+    int64_t left = 0, right = 0;
+    return x >= edges->shape.left && x < edges->shape.right && extent(edges->shape, &edges->radii, y, &left, &right) && x >= left && x < right;
 }
 
 static im_fixed grown(im_fixed radius, im_fixed by) {

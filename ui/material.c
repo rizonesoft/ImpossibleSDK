@@ -114,6 +114,8 @@ static void clear_region(im_surface *surface, im_rect device_bounds, im_rect bou
     if (b > cb) b = cb;
     im_transform inv;
     bool xf = surface->transform && im_transform_invert(surface->transform, &inv);
+    im_shape_edges edges;
+    im_shape_edges_of(&edges, bounds, radii);
     for (int y = t; y < b; y++) {
         for (int x = l; x < r; x++) {
             bool inside;
@@ -121,7 +123,7 @@ static void clear_region(im_surface *surface, im_rect device_bounds, im_rect bou
                 im_fixed lx, ly;
                 im_transform_point(&inv, (im_fixed)((int64_t)x * IM_ONE + IM_ONE / 2),
                                    (im_fixed)((int64_t)y * IM_ONE + IM_ONE / 2), &lx, &ly);
-                inside = im_shape_contains(bounds, radii, lx, ly);
+                inside = im_shape_edges_contain(&edges, lx, ly);
             } else {
                 inside = im_shape_coverage(bounds, radii, x, y) >= IM_ONE / 2;
             }

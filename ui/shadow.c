@@ -421,7 +421,7 @@ bool im_shadow_draw(im_surface *surface, im_shadow_cache *cache, im_rect caster_
                 lx_q16 = (int64_t)lx - ox * (int64_t)IM_ONE;
                 ly_q16 = (int64_t)ly - oy * (int64_t)IM_ONE;
                 if (lx_q16 < 0 || ly_q16 < 0 || lx_q16 >= (int64_t)dw * (int64_t)IM_ONE || ly_q16 >= (int64_t)dh * (int64_t)IM_ONE) continue;
-                if (hole.right > hole.left && hole.bottom > hole.top && im_shape_contains(hole, hole_r, lx, ly)) continue;
+                if (im_shape_edges_contain(&hole_edges, lx, ly)) continue;
             } else {
                 lx_q16 = (int64_t)(px - ox) * (int64_t)IM_ONE + (IM_ONE / 2);
                 ly_q16 = (int64_t)(py - oy) * (int64_t)IM_ONE + (IM_ONE / 2);

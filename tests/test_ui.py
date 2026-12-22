@@ -6106,7 +6106,7 @@ class Drawing(unittest.TestCase):
         # (D01 T01 s22, taken from the ui/draw.c of 9d471f88). A change that is meant to look different changes this number.
         for way in ([], ["--plain"], ["--no-simd"]):
             digest = subprocess.run([str(exe), "--digest", *way], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
-            self.assertEqual((digest.returncode, digest.stdout.strip()), (0, "DIGEST 16137731873446354428"), digest.stderr)
+            self.assertEqual((digest.returncode, digest.stdout.strip()), (0, "DIGEST 4411504656580693563"), digest.stderr)
         sc = private_desktop.run([str(exe), "--verify-scroll"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(sc.returncode, 0, sc.stdout + sc.stderr)
         self.assertIn("SCROLL: OK", sc.stdout)

@@ -403,7 +403,7 @@ static void fill_rect_gradient_impl(im_surface *surface, im_rect rect, im_radii 
                             sly >= im_fixed_to_q30(rect.top) && sly < im_fixed_to_q30(rect.bottom)) {
                             im_fixed fx = (im_fixed)(slx >> (IM_TR_SHIFT - 16));
                             im_fixed fy = (im_fixed)(sly >> (IM_TR_SHIFT - 16));
-                            if (im_shape_contains(rect, radii, fx, fy)) {
+                            if (im_shape_edges_contain(&edges, fx, fy)) {
                                 hits++;
                             }
                         }

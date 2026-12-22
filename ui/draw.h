@@ -69,26 +69,40 @@ typedef struct im_surface {
    using WinUI's proportional corner clamping and Wang-formula Bezier flattening. */
 uint32_t im_shape_coverage(im_rect shape, im_radii radii, int x, int y);
 
-/* The same coverage for every pixel of a row, with the corners worked out once per shape and once per row:
-   im_shape_edges_of for the shape, im_shape_row_at for each row, im_shape_row_coverage for each pixel. */
+/* Subscanlines in a row of pixels. */
 enum { IM_SHAPE_ROWS = 16 };
+
+/* The corners of a shape after adjacent ones have shared their edge. */
 typedef struct im_fitted_radii {
     int64_t tl_x, tl_y, tr_x, tr_y, br_x, br_y, bl_x, bl_y;
     uint32_t tl_n, tr_n, br_n, bl_n; /* chords of each corner */
     bool top_alike, bottom_alike;    /* the two corners there have one size */
 } im_fitted_radii;
+
+/* A rounded rectangle whose corners are worked out, for many questions about one shape. */
 typedef struct im_shape_edges {
     im_rect shape;
     im_fitted_radii radii;
 } im_shape_edges;
+
+/* Where the edges of a shape cross the subscanlines of one row of pixels. */
 typedef struct im_shape_row {
     int64_t left[IM_SHAPE_ROWS], right[IM_SHAPE_ROWS];
     int64_t full_left, full_right; /* between these every subscanline that meets the shape covers it */
     int active;                    /* subscanlines that meet the shape */
 } im_shape_row;
+
+/* Work out the corners of a shape. im_shape_row_at then serves each row and im_shape_row_coverage each pixel. */
 void im_shape_edges_of(im_shape_edges *edges, im_rect shape, im_radii radii);
+
+/* Work out one row of pixels of the shape. */
 void im_shape_row_at(const im_shape_edges *edges, int y, im_shape_row *row);
+
+/* Pixel coverage (0 to IM_ONE) at column x of the row, equal to im_shape_coverage. */
 uint32_t im_shape_row_coverage(const im_shape_row *row, int x);
+
+/* Return true when the 16.16 point (x, y) lies inside the shape, equal to im_shape_contains. */
+bool im_shape_edges_contain(const im_shape_edges *edges, im_fixed x, im_fixed y);
 
 /* Return true when the 16.16 point (x, y) lies inside the rounded rectangle (shape, radii). */
 bool im_shape_contains(im_rect shape, im_radii radii, im_fixed x, im_fixed y);

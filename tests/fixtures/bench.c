@@ -157,7 +157,8 @@ static void verbatim_fill_span_opaque(uint32_t *dst, int count, uint32_t rgb24) 
     for (int i = 0; i < count; i++) dst[i] = rgb24;
 }
 
-/* Verify plain == fast_scalar == sse2 on known-answer edge cases + 120 random scenes + dispatch counters. */
+static const im_gradient_stop k_stops[2] = {{0, 0xFF3366CCu}, {IM_ONE, 0x80CC8833u}};
+
 /* The work that a picture may not need: corners once per shape, no look into the middle of a stroke, and rows of one
    coverage in one span on a surface with alpha. The pictures alone cannot show it (D01 T01 s22). */
 static bool work_is(const char *what, bool ok) {
@@ -196,10 +197,27 @@ static bool verify_work(void) {
         im_draw_get_stats(&st);
         if (!work_is("a row on a surface with alpha was drawn pixel by pixel", st.opaque_spans + st.const_spans == 1u && (st.opaque_spans == 1u) == (i == 0) && st.visited_pixels == 0u)) return false;
     }
+    s.premul_alpha = false;
+    im_transform same = im_transform_identity();
+    s.transform = &same;
+    im_linear_gradient g = {0, 0, 0, IM_ONE, IM_MAPPING_RELATIVE, IM_SPREAD_PAD, IM_GRAD_SPACE_SRGB, k_stops, 2u};
+    im_draw_reset_stats();
+    im_gradient_fill_rect_linear(&s, (im_rect){FX(10), FX(10), FX(82), FX(58)}, alike, &g);
+    im_draw_get_stats(&st);
+    if (!work_is("a turned gradient worked its corners out for each point", st.corner_chords == 1u)) return false;
+    im_shadow_cache shadows;
+    heap_ctx heap = {GetProcessHeap(), 0u};
+    im_shadow_cache_init(&shadows, (im_allocator){h_alloc, h_realloc, h_free, &heap}, 1024u * 1024u);
+    im_draw_reset_stats();
+    bool drawn = im_shadow_draw(&s, &shadows, (im_rect){FX(40), FX(40), FX(112), FX(88)}, alike, FX(16));
+    im_draw_get_stats(&st);
+    im_shadow_cache_destroy(&shadows);
+    if (!work_is("a turned shadow worked its corners out for each point", drawn && st.corner_chords >= 1u && st.corner_chords <= 4u)) return false;
     im_draw_set_stats_enabled(false);
     return true;
 }
 
+/* Verify plain == fast_scalar == sse2 on known-answer edge cases + 120 random scenes + dispatch counters. */
 static int verify_parity(void) {
     if (!verify_work()) return 1;
     im_draw_set_stats_enabled(true);
@@ -627,28 +645,38 @@ static im_fixed made_up(int whole) {
     return (im_fixed)(next_rng() % (uint32_t)FX(whole));
 }
 
-static const im_gradient_stop k_stops[2] = {{0, 0xFF3366CCu}, {IM_ONE, 0x80CC8833u}};
-
 /* One made-up shape: a fill, a stroke, a stroke with four edges, or a gradient. Some lie partly off the surface,
    some have radii larger than themselves, and some lines are thicker than the shape. */
 static void draw_made_up(im_surface *s) {
-    im_fixed x = made_up(110) - FX(12), y = made_up(80) - FX(12);
+    /* one number in each statement: C leaves the order open inside a call or an initializer */
+    im_fixed x = made_up(110) - FX(12);
+    im_fixed y = made_up(80) - FX(12);
     uint32_t kind = next_rng() % 6u;
     if (next_rng() & 1u) { x &= ~0xFFFF; y &= ~0xFFFF; }
-    im_rect r = {x, y, x + made_up(70), y + made_up(50)};
+    im_fixed w = made_up(70);
+    im_fixed h = made_up(50);
+    im_rect r = {x, y, x + w, y + h};
     if (next_rng() % 12u == 0u) { /* wider or higher than 32,767 px, so that its size is past an im_fixed */
-        if (next_rng() & 1u) { r.left = FX(-20000) + made_up(60); r.right = FX(20000) + made_up(60); }
-        else { r.top = FX(-32000) + made_up(60); r.bottom = FX(1000) + made_up(60); }
+        bool wide = (next_rng() & 1u) != 0u;
+        im_fixed from = made_up(60);
+        im_fixed to = made_up(60);
+        if (wide) { r.left = FX(-20000) + from; r.right = FX(20000) + to; }
+        else { r.top = FX(-32000) + from; r.bottom = FX(1000) + to; }
     }
     im_radii c = {0, 0, 0, 0};
     uint32_t corners = next_rng() % 4u;
     im_fixed one = made_up((corners & 1u) ? 9 : 40);
     if (corners < 3u) c = (im_radii){one, one, one, one};
-    if (corners == 2u) c = (im_radii){made_up(20), made_up(20), 0, made_up(60)};
-    uint32_t color = ((next_rng() & 3u) ? next_rng() | 0xFF000000u : next_rng());
+    im_fixed edge[4];
+    for (int i = 0; i < 4; i++) edge[i] = made_up(i == 3 ? 60 : 20);
+    if (corners == 2u) c = (im_radii){edge[0], edge[1], 0, edge[3]};
+    for (int i = 0; i < 4; i++) edge[i] = made_up(4);
+    bool thin = (next_rng() & 1u) != 0u;
+    uint32_t color = next_rng();
+    if (next_rng() & 3u) color |= 0xFF000000u;
     if (kind < 2u) im_fill_argb(s, r, c, color);
-    else if (kind < 4u) im_stroke_argb(s, r, c, (next_rng() & 1u) ? IM_ONE : made_up(8), color);
-    else if (kind == 4u) im_stroke_edges_argb(s, r, c, made_up(4), made_up(3), made_up(4), (next_rng() & 1u) ? 0 : FX(1), color);
+    else if (kind < 4u) im_stroke_argb(s, r, c, thin ? IM_ONE : edge[0] * 2, color);
+    else if (kind == 4u) im_stroke_edges_argb(s, r, c, edge[0], edge[1], edge[2], thin ? 0 : FX(1), color);
     else {
         im_linear_gradient g = {0, 0, 0, IM_ONE, IM_MAPPING_RELATIVE, IM_SPREAD_PAD, IM_GRAD_SPACE_SRGB, k_stops, 2u};
         im_gradient_fill_rect_linear(s, r, c, &g);
