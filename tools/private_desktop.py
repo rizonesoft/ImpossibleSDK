@@ -829,11 +829,12 @@ def _probe_windows_python(candidate: list[str]) -> bool:
             return False
         except (OSError, subprocess.TimeoutExpired):
             continue
-        # The whole last line and its own exit code: a program that prints its arguments is no
-        # answer, and a notice before the answer does not hide it. In bytes, since a launcher's
-        # own messages come in any code page.
-        answer = (r.stdout or b"").strip().rpartition(b"\n")[2], r.returncode
-        if answer in ((b"IMPOSSIBLE_WIN_PY_OK", 0), (b"IMPOSSIBLE_WIN_PY_BAD", 2)):
+        # One whole line and its own exit code: a program that prints its arguments is no answer,
+        # and notices around the answer do not hide it. In bytes, since a launcher's own messages
+        # come in any code page.
+        lines = {line.strip() for line in (r.stdout or b"").splitlines()}
+        answer = lines & {b"IMPOSSIBLE_WIN_PY_OK", b"IMPOSSIBLE_WIN_PY_BAD"}, r.returncode
+        if answer in (({b"IMPOSSIBLE_WIN_PY_OK"}, 0), ({b"IMPOSSIBLE_WIN_PY_BAD"}, 2)):
             _VERIFIED_WIN_PY[key] = r.returncode == 0
             return _VERIFIED_WIN_PY[key]
     return False

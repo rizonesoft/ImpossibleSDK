@@ -503,8 +503,13 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
             self.assertEqual(private_desktop._VERIFIED_WIN_PY, {})
             self.assertEqual(probe(silent, good), (True, 2))
             private_desktop._VERIFIED_WIN_PY.clear()
-            notice = subprocess.CompletedProcess([], 0, b"launcher ready\r\nIMPOSSIBLE_WIN_PY_OK\r\n", b"")
-            self.assertEqual(probe(notice), (True, 1))
+            for around in (b"launcher ready\r\n%s\r\n", b"%s\r\nlauncher finished\r\n", b"ready\r\n%s\r\nfinished"):
+                private_desktop._VERIFIED_WIN_PY.clear()
+                notice = subprocess.CompletedProcess([], 0, around % b"IMPOSSIBLE_WIN_PY_OK", b"")
+                self.assertEqual(probe(notice), (True, 1))
+            private_desktop._VERIFIED_WIN_PY.clear()
+            both = subprocess.CompletedProcess([], 0, b"IMPOSSIBLE_WIN_PY_BAD\nIMPOSSIBLE_WIN_PY_OK\n", b"")
+            self.assertEqual(probe(both, both, both), (False, 3))
             self.assertEqual(probe(), (True, 0))
             # A launcher's message in a Windows code page is no answer either, and no error.
             private_desktop._VERIFIED_WIN_PY.clear()

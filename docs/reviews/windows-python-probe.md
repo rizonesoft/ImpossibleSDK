@@ -163,3 +163,44 @@ LENS quality: findings
 LENS optimization: findings
 HIGHEST: P2
 OVERALL: needs-attention
+
+## Round 6: astra (`gpt-6.3-astra` via `codex`)
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-22T03:34:10Z
+- Candidate: 29c9663a0a97155680428821766e0f3af5b5312d
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 29
+- Digest: 249c7035c020774c
+
+### Adversarial: approve
+
+### Integration: needs-attention
+
+1. **P2.** A valid interpreter is rejected when a launcher prints a completion message. `tools/private_desktop.py:835` examines only the final stdout line, discarding a genuine interpreter answer followed by diagnostics.
+
+   **Path:** A configured `WINDOWS_PYTHON` launcher prints a completion notice after Python exits successfully, or a Python startup extension registers an `atexit` handler that writes to stdout.
+
+   **Evidence:** ran `python3 -B -c 'from tools import private_desktop as p; from unittest.mock import patch; import subprocess as s; r=s.CompletedProcess([],0,b"IMPOSSIBLE_WIN_PY_OK\r\nlauncher finished\r\n"); run=patch.object(s,"run",return_value=r).start(); print(p._probe_windows_python(["py.exe"]),run.call_count,p._VERIFIED_WIN_PY)'`. Observed `False 3 {}`. All three attempts reject the valid answer, and configured discovery raises `FileNotFoundError`.
+
+### Source-defect: approve
+
+### Consistency: approve
+
+### Quality: needs-attention
+
+2. **P3.** The regression covers preceding diagnostics only. `tests/test_windows_capture.py:506-509` verifies a notice before the marker. Reverse those two output lines and the assertion fails, exposing finding 1. Both targeted regression tests currently pass.
+
+### Optimization: approve
+
+LENS adversarial: clean
+LENS integration: findings
+LENS source-defect: clean
+LENS consistency: clean
+LENS quality: findings
+LENS optimization: clean
+
+HIGHEST: P2
+OVERALL: needs-attention
