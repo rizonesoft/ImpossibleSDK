@@ -1592,6 +1592,17 @@ static void track_host_parent(im_window *window, HWND handle, im_window_state *s
     }
 }
 
+/* Tell the app of a new place, unless the change that moved the window is still under way. */
+static void notify_moved(im_window *window, HWND handle, const RECT *outer) {
+    im_window_state *st = window->state;
+    if (st->in_size_move || st->opening || st->settling || st->programmatic_move_depth != 0 || st->dpi_change_depth != 0) return;
+    bool moved = st->has_notified_pos && ((int)outer->left != st->last_notified_left || (int)outer->top != st->last_notified_top);
+    st->has_notified_pos = true;
+    st->last_notified_left = (int)outer->left;
+    st->last_notified_top = (int)outer->top;
+    if (moved) send(window, handle, (im_event){.kind = IM_WINDOW_MOVED, .x = (int)outer->left, .y = (int)outer->top});
+}
+
 static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM longer) {
     if (message == WM_NCCREATE) {
         im_window *created = ((CREATESTRUCTW *)longer)->lpCreateParams;
@@ -1709,18 +1720,7 @@ dispatch:
                 st->normal_rect = rc;
                 st->has_normal_rect = true;
                 st->normal_dpi = effective_window_dpi(window, handle);
-                if (!st->in_size_move && !st->opening && st->programmatic_move_depth == 0 && st->dpi_change_depth == 0) {
-                    if (st->has_notified_pos &&
-                        ((int)rc.left != st->last_notified_left || (int)rc.top != st->last_notified_top)) {
-                        st->last_notified_left = (int)rc.left;
-                        st->last_notified_top = (int)rc.top;
-                        send(window, handle, (im_event){.kind = IM_WINDOW_MOVED, .x = (int)rc.left, .y = (int)rc.top});
-                    } else if (!st->has_notified_pos) {
-                        st->has_notified_pos = true;
-                        st->last_notified_left = (int)rc.left;
-                        st->last_notified_top = (int)rc.top;
-                    }
-                }
+                notify_moved(window, handle, &rc);
             }
         }
         break;
@@ -3361,6 +3361,10 @@ static bool settle(im_window *window, bool ok) {
         if (window_is_live(window) && window->state == st && st->instance_id == sid && st->full_invalidate_count == repaints)
             (void)window_invalidate_full(window, st->native);
     }
+    RECT outer;
+    if (st->has_dpi_origin && window_is_live(window) && window->state == st && st->instance_id == sid &&
+        im_window_get_state(window) == IM_WINDOW_NORMAL && GetWindowRect(st->native, &outer))
+        notify_moved(window, st->native, &outer);
     /* A window that a callback opened in the same place has its own errors. */
     if (!window->state || (window->state == st && st->instance_id == sid)) window->last_error = error;
     return ok;
