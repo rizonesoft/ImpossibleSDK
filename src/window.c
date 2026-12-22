@@ -1465,12 +1465,17 @@ static void paint(im_window *window, HWND handle) {
                 unsigned caption_dpi = GetDpiForWindow(handle);
                 int glass = dip_to_px(st->caption_height, (int)caption_dpi);
                 RECT strip;
-                bool native = caption_strip(handle, &strip);
+                bool native = caption_strip(handle, &strip), shares = false;
+                /* Most apps have no such control. A look at every fourth DIP tells, before each pixel is asked for. */
+                int step = dip_to_px(4, (int)caption_dpi);
+                for (int y = strip.top; native && !shares && y < strip.bottom; y += step)
+                    for (int x = strip.left; !shares && x < strip.right; x += step)
+                        shares = st->caption_test(window, x, y, caption_dpi) == IM_CAPTION_CONTROL;
                 for (int y = single_rect.top; y < single_rect.bottom && y < glass; ++y) {
                     uint32_t *row = canvas.pixels + (size_t)y * canvas.width;
                     for (int x = single_rect.left; x < single_rect.right; ++x) {
                         if (native && y >= strip.top && y < strip.bottom && x >= strip.left && x < strip.right &&
-                            st->caption_test(window, x, y, caption_dpi) != IM_CAPTION_CONTROL)
+                            !(shares && st->caption_test(window, x, y, caption_dpi) == IM_CAPTION_CONTROL))
                             row[x] = 0;
                         else if (!window->backdrop_active) row[x] |= 0xff000000u;
                     }
@@ -3091,6 +3096,14 @@ bool im_window_set_min_size(im_window *window, int min_width_dip, int min_height
     return true;
 }
 
+/* Whether a limit explains that a window went back to another outer size than it had: a callback set it meanwhile. */
+static bool limit_decided(const im_window *window, const RECT *outer, int width, int height) {
+    const im_window_state *st = window->state;
+    int w = outer->right - outer->left, h = outer->bottom - outer->top;
+    return (w != width || h != height) && (w == width || (w < width ? st->max_width : window->min_width)) &&
+           (h == height || (h < height ? st->max_height : window->min_height));
+}
+
 static bool rollback_outer_size(im_window *window, HWND handle, im_window_state *st, uint64_t sid,
                                 const RECT *prev_outer) {
     if (!window || !handle || !st || !prev_outer) return false;
@@ -3113,8 +3126,7 @@ static bool rollback_outer_size(im_window *window, HWND handle, im_window_state 
     int aw = after.right - after.left, ah = after.bottom - after.top;
     bool back = aw == pw && ah == ph;
     /* A limit that a callback set meanwhile changes the old size, and what it leaves is then the size. */
-    if (!back && (aw == pw || (aw < pw ? st->max_width : window->min_width)) &&
-        (ah == ph || (ah < ph ? st->max_height : window->min_height))) {
+    if (limit_decided(window, &after, pw, ph)) {
         sync_logical_size_from_client(window, handle, effective_window_dpi(window, handle));
         back = true;
     }
@@ -3583,6 +3595,17 @@ bool im_window_set_placement(im_window *window, const im_window_placement *place
             (void)SetWindowPos(handle, NULL, prev.left, prev.top, prev.width, prev.height,
                                SWP_NOACTIVATE | SWP_NOZORDER);
             if (window->state == st && st->instance_id == sid && !st->closing && !st->close_pending) {
+                RECT after;
+                if (GetWindowRect(handle, &after) && limit_decided(window, &after, prev.width, prev.height)) {
+                    /* What a new limit leaves is then the size, here as in rollback_outer_size. */
+                    sync_logical_size_from_client(window, handle, effective_window_dpi(window, handle));
+                    record_normal_rect_if_normal(window, handle);
+                    prev_normal_rect = st->normal_rect;
+                    prev_logical_w = st->logical_width;
+                    prev_logical_h = st->logical_height;
+                    prev_win_w = window->width;
+                    prev_win_h = window->height;
+                }
                 if (prev_state == IM_WINDOW_MAXIMIZED) ShowWindow(handle, SW_MAXIMIZE);
                 else if (prev_state == IM_WINDOW_MINIMIZED) ShowWindow(handle, SW_MINIMIZE);
             }

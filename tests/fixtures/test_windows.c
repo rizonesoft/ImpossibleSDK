@@ -809,10 +809,12 @@ static void paint_caption_control(im_window *window, im_canvas *canvas) {
 static int own_left, own_right; /* A control of the app inside the native buttons, in client pixels. */
 
 static im_caption_hit probe_rest = IM_CAPTION_DRAG;
+static int probes;
 
 static im_caption_hit probe_caption(const im_window *w, int x, int y, unsigned dpi) {
     (void)w;
     (void)y;
+    probes++;
     if (x >= own_left && x < own_right) return IM_CAPTION_CONTROL;
     if (x < (int)dpi / 4) return IM_CAPTION_ICON;
     if (x < (int)dpi / 2) return IM_CAPTION_CLIENT;
@@ -1354,6 +1356,17 @@ static int test_max_size(void) {
           w.height == 450 && w.state->logical_height == 450 && !w.state->pending_dpi_fit_on_restore,
           "or within a least size that it set");
     CHECK(im_window_set_min_size(&w, 248, 305) && im_window_set_client_size(&w, 500, 400), "and to the first size once more");
+    im_window_placement elsewhere;
+    nested.on_dismiss = limit_on_dismiss;
+    CHECK(im_popup_open(&w, &nested) && im_window_get_placement(&w, &elsewhere), "a pop-up before a placement that fails");
+    elsewhere.left += 30;
+    im_win_test_fail_next_placement_pos(-1);
+    CHECK(!im_window_set_placement(&w, &elsewhere) && w.state->max_width == 400 && GetClientRect(h, &client) &&
+          client_is(&client, 400, 400, dpi) && w.width == 400 && w.state->logical_width == 400 && GetWindowRect(h, &outer) &&
+          im_window_get_placement(&w, &elsewhere) && elsewhere.width == outer.right - outer.left,
+          "a placement that fails comes back within a limit that a callback set");
+    im_win_test_fail_next_placement_pos(0);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "the first size after the placement");
     im_window gone = {.title = L"Gone", .width = 500, .height = 400, .min_width = 248, .min_height = 305, .paint = simple_paint};
     CHECK(im_window_open(&gone, false), "open Gone");
     crossing_original = (WNDPROC)SetWindowLongPtrW(gone.state->native, GWLP_WNDPROC, (LONG_PTR)cross_on_resize);
@@ -1520,8 +1533,10 @@ static int test_frame_and_icons(void) {
         CHECK(!wa.state->mouse_captured && wa.state->mouse_inside == (own == 1), "a drag that ends on a native button has left the client");
     }
     probe_rest = IM_CAPTION_DRAG;
+    probes = 0;
     CHECK(InvalidateRect(ha, NULL, FALSE) && !SendMessageW(ha, WM_PAINT, 0, 0) && !shared_row[caption_client.right - metrics.right_inset + 1],
           "without it the native button is left whole");
+    CHECK(probes < 600, "and the app is not asked for each of its pixels");
     wa.paint = plain;
     CHECK(SendMessageW(ha, WM_NCHITTEST, 0, shared) == HTMINBUTTON, "and without it so does all");
     RECT restored_client, full_client;
