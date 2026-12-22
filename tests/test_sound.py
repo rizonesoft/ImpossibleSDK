@@ -179,7 +179,7 @@ class Windows(unittest.TestCase):
         flags = ["-std=gnu23", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00",
                  f"-I{ROOT / 'include'}"]
         part, core, exe = (Path(folder) / f"{name}{end}" for end in (".o", "_core.o", ".exe"))
-        for command in ([*flags, *(f"-D{f}=fake_{f}" for f in RENAMED), "-D_WINMM_", "-c", win, "-o", part],
+        for command in ([*flags, *(f"-D{f}=fake_{f}" for f in RENAMED), "-Dim_sound_out_open_on=test_open_on", "-D_WINMM_", "-c", win, "-o", part],
                         [*flags, "-Dim_thread_join=test_join", "-c", CORE, "-o", core],
                         [*flags, FIXTURE, part, core, THREAD, "-o", exe]):
             built = run([self.compiler(), *command])
@@ -194,6 +194,7 @@ class Windows(unittest.TestCase):
             ("the device stays open", "            done(d);\n            return result;", "            im_free(d);\n            return result;", "named"),
             ("bytes are taken for frames", "unit == TIME_BYTES ? d->played/d->bytes : unit", "unit", "followed"),
             ("the counter wraps", "        d->played += more;", "        d->played = raw;", "counted"),
+            ("milliseconds are counted in frames of 32 bits", "d->played*d->rate/1000", "(DWORD)d->played*d->rate/1000", "counted"),
             ("a reset does not count from 0", "    d->raw = 0;\n    d->played = 0;\n", "", "states"),
             ("milliseconds are taken for frames", "unit == TIME_MS ? d->played*d->rate/1000 : d->played", "d->played", "followed"),
             ("what the device keeps is freed", "if (waveOutClose(d->out) != WAVERR_STILLPLAYING && back) im_free(d);", "(void)back; waveOutClose(d->out); im_free(d);", "removed"),

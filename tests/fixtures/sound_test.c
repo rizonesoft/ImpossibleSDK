@@ -304,6 +304,13 @@ MMRESULT WINAPI fake_waveOutClose(HWAVEOUT out) {
     do_close();
     return plays ? WAVERR_STILLPLAYING : 0;
 }
+/* What src/sound_win.c is to the core. */
+static const im_sound_device *winmm;
+im_sound_out_result test_open_on(im_sound_out **player, uint32_t rate, uint32_t channels, im_sound_out_fill fill,
+                                 void *context, const im_sound_device *device) {
+    winmm = device;
+    return im_sound_out_open_on(player,rate,channels,fill,context,device);
+}
 #define open_player im_sound_out_open
 #else
 /* The least that src/sound_win.c does, without Windows. */
@@ -736,6 +743,25 @@ static int counted(void) {
         CHECK(settled() && advance(100));
         CASE(llabs(look().position-19200) <= 1920,unit,look().position,0);
         CHECK(!finish());
+    }
+    /* In milliseconds that takes 49 days, so the device is asked without the core. */
+    for (int unit = 0; unit < UNITS; unit++) for (int channels = 1; channels <= 2; channels++) {
+        CHECK(!start(48000,(uint32_t)channels,960));
+        CHECK(!finish());
+        void *device, *signal = winmm->signal_make();
+        CHECK(winmm->open(&device,48000,(uint32_t)channels,960,signal) == IM_SOUND_OUT_OK);
+        lock(); d.unit = unit; d.played = 0; unlock();
+        int64_t step = (1LL<<29)*(unit == MILLISECONDS ? 48 : 1), frames = -1;
+        for (int again = 0; again < 2; again++) {
+            for (int64_t at = 0; at <= 20*step; at += unit == BYTES ? step/channels : step) {
+                lock(); d.played = at; unlock();
+                CASE(winmm->position(device,&frames) && frames == at,unit,frames,at);
+            }
+            CHECK(winmm->empty(device) && winmm->position(device,&frames));
+            CASE(!frames,unit,frames,again);
+        }
+        winmm->close(device);
+        winmm->signal_free(signal);
     }
     return 0;
 }
