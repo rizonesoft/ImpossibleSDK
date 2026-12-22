@@ -985,7 +985,7 @@ static bool client_is(const RECT *client, int width_dip, int height_dip, int dpi
 static WNDPROC crossing_original;
 static int crossing_dpi, crossing_back, crossed_width, crossed_max, crossed_paints, crossed_moves, crossed_x, crossings;
 static im_popup_handle crossed_old, crossed_new;
-static bool crossed_open, crossed_early, crossing_handled;
+static bool crossed_open, crossed_early, crossing_handled, crossing_smaller;
 
 static LRESULT CALLBACK cross_on_resize(HWND h, UINT message, WPARAM wide, LPARAM longer) {
     LRESULT result = crossing_original(h, message, wide, longer);
@@ -1014,6 +1014,10 @@ static bool see_dpi_change(im_window *w, const im_event *event) {
     crossings++;
     crossed_paints = im_win_test_full_invalidates(w);
     if (crossing_handled) return true;
+    if (crossing_smaller) {
+        crossing_smaller = false;
+        im_window_set_max_size(w, 350, 305);
+    }
     crossed_width = w->width;
     crossed_max = w->state->max_width;
     crossed_open = im_popup_is_open(crossed_old);
@@ -1030,6 +1034,11 @@ static void cross_on_dismiss(im_popup_handle handle, void *user) {
     GetWindowRect(w->state->native, &outer);
     int dpi = crossed_max;
     SendMessageW(w->state->native, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
+}
+
+static void close_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window_close(user);
 }
 
 static void reopen_on_dismiss(im_popup_handle handle, void *user) {
@@ -1224,6 +1233,15 @@ static int test_max_size(void) {
     im_popup_close(crossed_new);
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
     im_popup_close(crossed_new);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger before an app that shrinks it more");
+    crossing_dpi = other;
+    crossing_smaller = true;
+    crossed_moves = 0;
+    CHECK(im_window_set_max_size(&w, 400, 305) && w.width == 350 && GetWindowRect(h, &outer) && crossed_moves == 1 &&
+          crossed_x == outer.left, "a smaller limit from the callback leaves the notice of the place");
+    im_popup_close(crossed_new);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    im_popup_close(crossed_new);
     CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger before an app that handles it");
     crossing_dpi = other;
     crossing_handled = true;
@@ -1280,6 +1298,13 @@ static int test_max_size(void) {
     im_popup_config reopen = menu;
     reopen.on_dismiss = reopen_on_dismiss;
     reopen.user = &again;
+    reopen.on_dismiss = close_on_dismiss;
+    CHECK(im_window_open(&again, false) && im_popup_open(&again, &reopen), "open one that closes");
+    im_window_set_max_size(&again, 400, 305);
+    CHECK(!again.state, "a callback can close the window that is told");
+    reopen.on_dismiss = reopen_on_dismiss;
+    again.width = 500;
+    again.height = 400;
     CHECK(im_window_open(&again, false) && im_popup_open(&again, &reopen), "open Again");
     im_window_set_max_size(&again, 400, 305);
     CHECK(again.state && im_window_last_error(&again) == IM_WINDOW_ERR_INVALID_SIZE && !again.state->max_width &&

@@ -3345,8 +3345,9 @@ static bool settle(im_window *window, bool ok) {
     im_window_state *st = window->state;
     uint64_t sid = st->instance_id;
     im_window_error error = window->last_error;
-    bool dismiss = st->owes_dismiss, dpi_changed = st->owes_dpi;
-    st->settling = st->owes_dismiss = st->owes_dpi = false;
+    /* All that is owed is read before the first callback, which can free the state or start another change. */
+    bool dismiss = st->owes_dismiss, dpi_changed = st->owes_dpi, moved = st->has_dpi_origin;
+    st->settling = st->owes_dismiss = st->owes_dpi = st->has_dpi_origin = false;
     /* The pop-ups first: those that the app opens for the new scale stay. */
     uint32_t change = st->dpi_change_gen;
     if (dismiss) im_win_popup_dismiss_for_owner(window);
@@ -3362,7 +3363,7 @@ static bool settle(im_window *window, bool ok) {
             (void)window_invalidate_full(window, st->native);
     }
     RECT outer;
-    if (st->has_dpi_origin && window_is_live(window) && window->state == st && st->instance_id == sid &&
+    if (moved && window_is_live(window) && window->state == st && st->instance_id == sid &&
         im_window_get_state(window) == IM_WINDOW_NORMAL && GetWindowRect(st->native, &outer))
         notify_moved(window, st->native, &outer);
     /* A window that a callback opened in the same place has its own errors. */
