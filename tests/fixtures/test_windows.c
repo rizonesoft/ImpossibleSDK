@@ -1193,7 +1193,10 @@ static int test_max_size(void) {
           w.state->current_dpi == dpi && GetClientRect(h, &client) && client_is(&client, 500, 400, dpi) && !w.state->max_width,
           "a window that changes monitors with each size does not go below its least size");
     RECT back;
-    CHECK(GetWindowRect(h, &back) && back.left == outer.left && back.top == outer.top, "and goes back to its place");
+    CHECK(GetWindowRect(h, &back) && same_rect(&back, &outer), "and goes back to its place");
+    CHECK(im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_get_placement(&w, &place) &&
+          place.left == outer.left && place.top == outer.top && place.width == outer.right - outer.left &&
+          place.height == outer.bottom - outer.top && im_window_set_state(&w, IM_WINDOW_NORMAL), "which is also what it saves");
     im_popup_close(crossed_new);
     crossing_dpi = 0;
     CHECK(im_window_set_client_size(&w, 500, 480), "tall enough for either scale");
@@ -1247,7 +1250,8 @@ static int test_max_size(void) {
     nested.on_dismiss = limit_on_dismiss;
     nested.user = &w;
     CHECK(im_window_set_min_size(&w, 0, 0) && im_popup_open(&w, &nested) && !im_window_set_client_size(&w, 60, 400) &&
-          w.state->max_width == 400 && GetClientRect(h, &client) && client.right <= dip_px(400, dpi),
+          im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE && w.state->max_width == 400 && GetClientRect(h, &client) &&
+          client_is(&client, 400, 400, dpi) && w.width == 400 && w.state->logical_width == 400 && !w.state->pending_dpi_fit_on_restore,
           "a resize that fails comes back within a limit that a callback set");
     CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400) && im_window_set_min_size(&w, 248, 305),
           "back to the first size again");

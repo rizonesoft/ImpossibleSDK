@@ -3093,7 +3093,15 @@ static bool rollback_outer_size(im_window *window, HWND handle, im_window_state 
     if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) return false;
     RECT after = {0, 0, 0, 0};
     if (!GetWindowRect(handle, &after)) return false;
-    return (after.right - after.left) == pw && (after.bottom - after.top) == ph;
+    int aw = after.right - after.left, ah = after.bottom - after.top;
+    bool back = aw == pw && ah == ph;
+    /* A largest size that a callback set meanwhile cuts the old size, and what it leaves is then the size. */
+    if (!back && (st->max_width || st->max_height) && aw <= pw && ah <= ph) {
+        sync_logical_size_from_client(window, handle, effective_window_dpi(window, handle));
+        back = true;
+    }
+    if (back) record_normal_rect_if_normal(window, handle);
+    return back;
 }
 
 bool im_window_set_client_size(im_window *window, int width_dip, int height_dip) {
