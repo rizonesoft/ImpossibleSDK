@@ -74,8 +74,10 @@ class Portable(unittest.TestCase):
             ("a lost device ends the sound", "            if (f.again) settle(", "            settle(", "removed"),
             ("a device that fails is opened for ever", "            f.again = true;", "", "removed"),
             ("a still device is waited for", "    return now-f->moved_at < SECOND;", "    return true;", "removed"),
-            ("a command without the lock", "    im_mutex_lock(&p->mutex);\n    go(p,IM_SOUND_OUT_IDLE,0);\n    im_mutex_unlock(&p->mutex);",
-             "    go(p,IM_SOUND_OUT_IDLE,0);", "threads"),
+            ("a player is freed under a call", "    p->device->wake(p->signal);\n    im_mutex_unlock(&p->mutex);",
+             "    im_mutex_unlock(&p->mutex);\n    p->device->wake(p->signal);", "threads"),
+            ("a command without the lock", "    im_mutex_lock(&p->mutex);\n    go(p,IM_SOUND_OUT_IDLE,0);\n    done(p);",
+             "    go(p,IM_SOUND_OUT_IDLE,0);\n    p->device->wake(p->signal);", "threads"),
         )
         with tempfile.TemporaryDirectory() as td:
             for i, (name, old, new, parts) in enumerate(faults):

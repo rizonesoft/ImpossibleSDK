@@ -250,6 +250,12 @@ im_sound_out_result im_sound_out_open_on(im_sound_out **player, uint32_t rate, u
     return IM_SOUND_OUT_OK;
 }
 
+/* Wakes the feeder before the lock is free, so that a player that is closed meanwhile outlives the call. */
+static void done(im_sound_out *p) {
+    p->device->wake(p->signal);
+    im_mutex_unlock(&p->mutex);
+}
+
 im_sound_out_result im_sound_out_play(im_sound_out *p) {
     if (!p) return IM_SOUND_OUT_INVALID;
     im_mutex_lock(&p->mutex);
@@ -259,8 +265,7 @@ im_sound_out_result im_sound_out_play(im_sound_out *p) {
     } else if (p->state != IM_SOUND_OUT_PLAYING) {
         go(p,IM_SOUND_OUT_PLAYING,p->state == IM_SOUND_OUT_ENDED ? 0 : p->place);
     }
-    im_mutex_unlock(&p->mutex);
-    p->device->wake(p->signal);
+    done(p);
     return IM_SOUND_OUT_OK;
 }
 
@@ -271,8 +276,7 @@ im_sound_out_result im_sound_out_pause(im_sound_out *p) {
         p->place = position(p);
         p->state = IM_SOUND_OUT_PAUSED;
     }
-    im_mutex_unlock(&p->mutex);
-    p->device->wake(p->signal);
+    done(p);
     return IM_SOUND_OUT_OK;
 }
 
@@ -282,8 +286,7 @@ im_sound_out_result im_sound_out_seek(im_sound_out *p, int64_t frame) {
     im_sound_out_result lost = p->result;
     go(p,p->state == IM_SOUND_OUT_ENDED ? IM_SOUND_OUT_IDLE : p->state,frame);
     p->result = lost;
-    im_mutex_unlock(&p->mutex);
-    p->device->wake(p->signal);
+    done(p);
     return IM_SOUND_OUT_OK;
 }
 
@@ -291,8 +294,7 @@ im_sound_out_result im_sound_out_stop(im_sound_out *p) {
     if (!p) return IM_SOUND_OUT_INVALID;
     im_mutex_lock(&p->mutex);
     go(p,IM_SOUND_OUT_IDLE,0);
-    im_mutex_unlock(&p->mutex);
-    p->device->wake(p->signal);
+    done(p);
     return IM_SOUND_OUT_OK;
 }
 
@@ -310,8 +312,7 @@ im_sound_out_result im_sound_out_close(im_sound_out **player) {
     if (im_thread_handle_id(p->thread) == im_thread_id()) return IM_SOUND_OUT_IN_FILL;
     im_mutex_lock(&p->mutex);
     p->quit = true;
-    im_mutex_unlock(&p->mutex);
-    p->device->wake(p->signal);
+    done(p);
     im_thread_join(&p->thread);
     release(p);
     *player = NULL;
