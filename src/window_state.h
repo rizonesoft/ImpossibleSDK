@@ -19,6 +19,8 @@ typedef struct im_window_state {
     bool changing_caption, caption_repair, caption_fullscreen;
     RECT caption_restore_bounds;
     LONG_PTR caption_restore_style;
+    SIZE caption_restore_client; /* In DIP, for a scale that changes in full screen. */
+    int caption_restore_dpi;
     unsigned caption_faults; /* Per-window test injection. */
     HWND host_parent;
     const struct im_window_host_ops *host_ops;

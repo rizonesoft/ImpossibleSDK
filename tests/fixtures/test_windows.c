@@ -1078,12 +1078,13 @@ static void limit_on_dismiss(im_popup_handle handle, void *user) {
     im_window_set_max_size(user, 400, 0);
 }
 
-/* Whether a window keeps its size when Windows itself sets one that differs by so much. Logged after a change of scale: flags 0x14. */
+/* Whether a window keeps its size when Windows itself sets one that differs by so much. LATE is what was logged. */
+#define LATE 0x01080014u
 static bool kept(HWND h, int wider, int higher, UINT flags) {
     RECT outer;
     if (!GetWindowRect(h, &outer)) return false;
     int cx = outer.right - outer.left, cy = outer.bottom - outer.top;
-    WINDOWPOS pos = {.hwnd = h, .x = outer.left, .y = outer.top, .cx = cx + wider, .cy = cy + higher, .flags = 0x01080000 | flags};
+    WINDOWPOS pos = {.hwnd = h, .x = outer.left, .y = outer.top, .cx = cx + wider, .cy = cy + higher, .flags = flags};
     SendMessageW(h, WM_WINDOWPOSCHANGING, 0, (LPARAM)&pos);
     return pos.cx == cx && pos.cy == cy;
 }
@@ -1099,46 +1100,47 @@ static int test_size_after_scale_change(void) {
     HWND h = w.state->native;
     int dpi = (int)GetDpiForWindow(h), other = dpi == 144 ? 96 : 144;
     RECT outer, client;
-    CHECK(GetWindowRect(h, &outer) && !kept(h, 2, 1, 0x14), "without a new scale Windows' size counts");
+    CHECK(GetWindowRect(h, &outer) && !kept(h, 2, 1, LATE), "without a new scale Windows' size counts");
     for (int turn = 0; turn < 2; turn++) {
         int now = turn ? dpi : other;
         SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(now, now), (LPARAM)&outer);
         CHECK(GetWindowRect(h, &outer) && GetClientRect(h, &client) && client_is(&client, 320, 241, now), "fitted to the new scale");
-        CHECK(kept(h, -4, 4, 0x14) && kept(h, 4, -4, 0x14) && kept(h, 160, 120, 0x14),
+        CHECK(kept(h, -4, 4, LATE) && kept(h, 4, -4, LATE) && kept(h, 160, 120, LATE),
               "the exact size stays, however often and for whichever scale Windows sets its own");
-        CHECK(!kept(h, 2, 2, 0) && !kept(h, 2, 2, SWP_SHOWWINDOW) && !kept(h, 2, 2, SWP_NOZORDER), "a snap is no such size");
+        static const UINT others[] = {0x14, 0x20, 0x40, 0x204, 0x8020, 0x80014, 0x180040, 0x1000000, 0x1080000, 0x1080040};
+        for (int i = 0; i < 10; i++) CHECK(!kept(h, 2, 2, others[i]), "a program's size, a snap and a maximize are no such size");
         for (int more = 1; more <= 2; more++)
             CHECK(SetWindowPos(h, NULL, outer.left, outer.top, outer.right - outer.left + more, outer.bottom - outer.top, SWP_NOZORDER | SWP_NOACTIVATE) &&
                   GetClientRect(h, &client) && client.right == dip_px(320, now) + more, "a program can set a size close to it, and again");
         CHECK(im_window_set_client_size(&w, 320, 241), "back to the exact size");
         SendMessageW(h, WM_ENTERSIZEMOVE, 0, 0);
-        CHECK(!kept(h, 2, 2, 0x14), "the user's own hand counts");
+        CHECK(!kept(h, 2, 2, LATE), "the user's own hand counts");
         SendMessageW(h, WM_EXITSIZEMOVE, 0, 0);
-        CHECK(kept(h, 2, 2, 0x14), "until it lets go");
+        CHECK(kept(h, 2, 2, LATE), "until it lets go");
     }
     im_win_test_set_snapped(true);
-    CHECK(!kept(h, 2, 2, 0x14), "Windows sizes a window that was snapped since");
+    CHECK(!kept(h, 2, 2, LATE), "Windows sizes a window that was snapped since");
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&outer);
     im_win_test_set_snapped(false);
-    CHECK(!kept(h, 2, 2, 0x14), "and one that was snapped as the scale changed");
+    CHECK(!kept(h, 2, 2, LATE), "and one that was snapped as the scale changed");
     im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
     im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
-    CHECK(w.state->pending_dpi_fit_on_restore && !kept(h, 2, 2, 0x14), "a window that could not be fitted takes what Windows sets");
+    CHECK(w.state->pending_dpi_fit_on_restore && !kept(h, 2, 2, LATE), "a window that could not be fitted takes what Windows sets");
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
     CHECK(GetClientRect(h, &client) && client_is(&client, 320, 241, dpi) && im_window_set_state(&w, IM_WINDOW_MINIMIZED), "fitted again");
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&outer);
-    CHECK(im_window_set_state(&w, IM_WINDOW_NORMAL) && GetClientRect(h, &client) && client_is(&client, 320, 241, other) && kept(h, 2, 0, 0x14),
+    CHECK(im_window_set_state(&w, IM_WINDOW_NORMAL) && GetClientRect(h, &client) && client_is(&client, 320, 241, other) && kept(h, 2, 0, LATE),
           "a new scale while minimized is fitted on the way back, and that size stays too");
     w.event = wider_on_scale;
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
     w.event = NULL;
-    CHECK(GetClientRect(h, &client) && client_is(&client, 400, 241, dpi) && kept(h, 2 - dip_px(80, dpi), -2, 0x14),
+    CHECK(GetClientRect(h, &client) && client_is(&client, 400, 241, dpi) && kept(h, 2 - dip_px(80, dpi), -2, LATE),
           "the app chooses a size for the new scale, and Windows' late one does not replace that");
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&outer);
-    CHECK(kept(h, 2 - dip_px(80, dpi), 40, 0x14), "nor does it after yet another scale");
+    CHECK(kept(h, 2 - dip_px(80, dpi), 40, LATE), "nor does it after yet another scale");
     w.state->dpi_changed_at -= 5000u;
-    CHECK(!kept(h, 2, 2, 0x14) && w.state->dpi_changed_at == 0, "after five seconds Windows' size counts again, for good");
+    CHECK(!kept(h, 2, 2, LATE) && w.state->dpi_changed_at == 0, "after five seconds Windows' size counts again, for good");
     im_window_close(&w);
     return 0;
 }
@@ -1242,6 +1244,13 @@ static int test_max_size(void) {
         CHECK(GetClientRect(h, &client) && client.right == full.right && client.bottom == full.bottom &&
               im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
               client.bottom == dip_px(305, dpi), "full screen ignores the limit and it returns afterwards");
+        int other = dpi == 144 ? 96 : 144;
+        CHECK(im_window_set_caption_fullscreen(&w, true), "full screen again");
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&(RECT){bounds.left, bounds.top, bounds.left + 700, bounds.top + 500});
+        CHECK(GetWindowRect(h, &held) && same_rect(&held, &bounds) && !w.state->pending_dpi_fit_on_restore, "full screen covers the display at a new scale");
+        CHECK(im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client_is(&client, 400, 305, other) &&
+              w.state->logical_width == 400 && w.state->logical_height == 305, "and its size in DIP is as before afterwards");
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&back);
         CHECK(im_window_set_caption(&w, 0, NULL) && im_window_set_client_size(&w, 400, 305), "standard caption again");
         seen = (settled_shrink){.window = &w};
         popup = im_popup_open(&w, &menu);

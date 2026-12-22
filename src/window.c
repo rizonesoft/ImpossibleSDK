@@ -2547,8 +2547,13 @@ dispatch:
         DWORD style = (DWORD)GetWindowLongPtrW(handle, GWL_STYLE);
         if ((style & (WS_MAXIMIZE | WS_MINIMIZE)) != 0) {
             if (window->state == st && st && st->instance_id == sid) {
-                st->pending_dpi_fit_on_restore = true;
+                st->pending_dpi_fit_on_restore = !st->caption_fullscreen;
             }
+        } else if (window->state == st && st && st->instance_id == sid && st->caption_fullscreen) {
+            MONITORINFO monitor = {.cbSize = sizeof(monitor)};
+            RECT *r = &monitor.rcMonitor;
+            if (GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor))
+                (void)SetWindowPos(handle, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
         } else if (window->state == st && st && st->instance_id == sid && !st->closing && !st->close_pending) {
             bool fitted = fit_client_for_dpi(window, handle, st->logical_width, st->logical_height, dpi, best, my_gen);
             if (window->state == st && st->instance_id == sid && !st->closing && !st->close_pending &&
@@ -3847,6 +3852,8 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         MONITORINFO monitor = {.cbSize = sizeof(monitor)};
         if (!GetMonitorInfoW(MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST), &monitor)) return false;
         st->caption_restore_bounds = before;
+        st->caption_restore_client = (SIZE){st->logical_width, st->logical_height};
+        st->caption_restore_dpi = st->current_dpi;
         st->caption_restore_style = style;
         target = monitor.rcMonitor;
         next = (style & ~WS_OVERLAPPEDWINDOW) | WS_POPUP;
@@ -3871,6 +3878,14 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         }
     }
     st->changing_caption = false;
+    if (ok && !enabled && st->caption_restore_dpi != st->current_dpi) {
+        st->logical_width = st->caption_restore_client.cx;
+        st->logical_height = st->caption_restore_client.cy;
+        bool fitted = fit_client_for_dpi(window, handle, st->logical_width, st->logical_height, st->current_dpi, NULL, 0u);
+        if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
+        if (!fitted) st->pending_dpi_fit_on_restore = true;
+        ok = window_invalidate_full(window, handle);
+    }
     window->last_error = ok ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
     return ok;
 }

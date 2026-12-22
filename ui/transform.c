@@ -34,7 +34,8 @@ static __int128 round_shift_right_128(__int128 v, int shift) {
     return -(((-v) + half) >> shift);
 }
 
-/* Knuth's algorithm D in base 2^32: the quotient takes two 64-bit divisions, each corrected at most twice. A gradient
+/* Knuth's algorithm D in base 2^32: the lower half of the quotient takes two 64-bit divisions, each corrected at
+   most twice, and an upper half one more. A gradient
    divides once for each pixel, so this must not go through the quotient bit by bit. */
 void im_udiv128_u64(unsigned __int128 num, uint64_t den, unsigned __int128 *quotient) {
     uint64_t hi = (uint64_t)(num >> 64), lo = (uint64_t)num;
