@@ -205,6 +205,8 @@ static dwm_get_attr_fn g_dwm_get_attr;
 static bool g_dwm_probed = false;
 static dwm_set_attr_fn g_dwm_set_attr = NULL;
 static dwm_extend_fn g_dwm_extend = NULL;
+typedef BOOL (WINAPI *window_arranged_fn)(HWND);
+static bool g_test_snapped = false;
 
 #define IM_WM_WTSSESSION_CHANGE 0x02B1u
 #define IM_WTS_SESSION_LOCK 0x7u
@@ -465,6 +467,21 @@ static SIZE restored_frame(const im_window *window, HWND handle, int dpi) {
     return (SIZE){frame.right - frame.left, frame.bottom - frame.top};
 }
 
+/* Whether Windows holds the window against an edge of the screen. Windows before 10 1903 cannot tell. */
+static bool window_snapped(HWND handle) {
+    static window_arranged_fn arranged = NULL;
+    static bool probed = false;
+    if (g_test_snapped) return true;
+    if (!probed) {
+        probed = true;
+        HMODULE user32 = LoadLibraryW(L"user32.dll");
+        if (user32) {
+            arranged = (window_arranged_fn)(void *)GetProcAddress(user32, "IsWindowArranged");
+        }
+    }
+    return arranged && arranged(handle);
+}
+
 static int window_min_outer_px(int min_dip, int dpi, int frame) {
     if (min_dip <= 0) return 0;
     int min_client = dip_to_px(min_dip, dpi);
@@ -585,6 +602,10 @@ void im_win_test_fail_next_client_rect(int fail_count) {
 
 void im_win_test_set_frame_drift(int px) {
     g_frame_drift = px;
+}
+
+void im_win_test_set_snapped(bool snapped) {
+    g_test_snapped = snapped;
 }
 
 void im_win_test_set_dpi_override(int dpi) {
@@ -1965,6 +1986,22 @@ dispatch:
         use_default = true;
         break;
     }
+    case WM_WINDOWPOSCHANGING: {
+        /* WORKAROUND: after a display changed its scale, Windows 11 sets a size of its own that it scaled in proportion, up to
+           a second after WM_DPICHANGED was answered. No message asks the window about it, and it misses the exact size by a
+           few pixels or undoes the one that the app chose. Its flags tell it from other sizes: SetWindowPos refuses the two
+           undocumented ones, and a snap comes without the two documented ones. The user's own hand always counts. */
+        WINDOWPOS *pos = (WINDOWPOS *)longer;
+        RECT outer;
+        use_default = true;
+        if (st && st->dpi_changed_at && (win_event_now_ms() | 1u) - st->dpi_changed_at >= 5000u) st->dpi_changed_at = 0;
+        if (st && pos && pos->flags == (0x01080000 | SWP_NOZORDER | SWP_NOACTIVATE) && st->dpi_changed_at && st->drawn_normal && !st->in_size_move &&
+            !st->caption_fullscreen && !st->pending_dpi_fit_on_restore && !window_snapped(handle) && GetWindowRect(handle, &outer)) {
+            pos->cx = outer.right - outer.left;
+            pos->cy = outer.bottom - outer.top;
+        }
+        break;
+    }
     case WM_GETMINMAXINFO: {
         MINMAXINFO *mmi = (MINMAXINFO *)longer;
         bool limited = window->state && !window->state->caption_fullscreen;
@@ -2512,6 +2549,7 @@ dispatch:
         if (window->state == st && st && st->instance_id == sid) {
             st->current_dpi = dpi;
             change = ++st->dpi_change_gen;
+            st->dpi_changed_at = window_snapped(handle) ? 0u : win_event_now_ms() | 1u;
             if (!st->caption_fullscreen && st->caption_test && !window->backdrop_active && g_dwm_extend) {
                 dwm_margins margins = {0, 0, dip_to_px(st->caption_height, dpi), 0};
                 (void)g_dwm_extend(handle, &margins);

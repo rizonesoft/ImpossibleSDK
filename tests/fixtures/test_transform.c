@@ -1119,7 +1119,54 @@ static void test_shared_transform_and_input(void) {
     heap_free_ptr(pix_full);
 }
 
+/* The quotient is the one number whose product with the divisor leaves a rest below the divisor. */
+static void test_wide_division(void) {
+    static const uint64_t edges[] = {1u, 2u, 3u, UINT32_MAX - 1u, UINT32_MAX, 1ull << 32, (1ull << 32) + 1u, 0x7FFFFFFFFFFFFFFFull,
+                                     1ull << 63, (1ull << 63) + 1u, 0x80000000FFFFFFFFull, 0xFFFFFFFF00000000ull,
+                                     0xFFFFFFFF00000001ull, UINT64_MAX - 1u, UINT64_MAX};
+    enum { EDGES = sizeof(edges) / sizeof(edges[0]) };
+    uint64_t seed = 0x9E3779B97F4A7C15ull;
+    bool exact = true, by_sign = true;
+    for (int i = 0; i < 200000 + EDGES * EDGES * EDGES; i++) {
+        uint64_t v[3];
+        int at = i - 200000;
+        for (int j = 0; j < 3; j++) {
+            seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17;
+            v[j] = at < 0 ? seed >> (seed & 63u) : edges[at % EDGES];
+            if (at >= 0) at /= EDGES;
+        }
+        if (v[2] == 0u) continue;
+        unsigned __int128 num = ((unsigned __int128)v[0] << 64) | v[1];
+        unsigned __int128 q;
+        im_udiv128_u64(num, v[2], &q);
+        /* A quotient over 64 bits is checked in halves, so that no product wraps. */
+        uint64_t q_hi = (uint64_t)(q >> 64);
+        unsigned __int128 rest = num - (((unsigned __int128)q_hi * v[2]) << 64);
+        exact = exact && q_hi == v[0] / v[2] && (unsigned __int128)(uint64_t)q * v[2] <= rest &&
+                rest - (unsigned __int128)(uint64_t)q * v[2] < v[2];
+        if (q_hi == 0u && (uint64_t)q <= INT64_MAX && v[2] <= INT64_MAX && v[0] <= INT64_MAX) {
+            int64_t want = (int64_t)q, den = (int64_t)v[2];
+            by_sign = by_sign && im_sdiv128_i64((__int128)num, den) == want && im_sdiv128_i64(-(__int128)num, den) == -want &&
+                      im_sdiv128_i64((__int128)num, -den) == -want && im_sdiv128_i64(-(__int128)num, -den) == want;
+        }
+    }
+    CHECK(exact, "the wide quotient leaves a rest below the divisor");
+    CHECK(by_sign, "the signed quotient rounds toward zero");
+    CHECK(im_sdiv128_i64(INT64_MIN, 1) == INT64_MIN && im_sdiv128_i64((__int128)INT64_MIN * 3, 3) == INT64_MIN, "the least quotient fits");
+    const unsigned __int128 least = (unsigned __int128)1 << 127; /* The least dividend. */
+    CHECK(im_sdiv128_i64(INT64_MIN, INT64_MIN) == 1 && im_sdiv128_i64(INT64_MAX, INT64_MIN) == 0 && im_sdiv128_i64((__int128)INT64_MIN * -7, INT64_MIN) == -7 &&
+          im_sdiv128_i64((__int128)INT64_MIN * INT64_MAX - 1, INT64_MIN) == INT64_MAX && im_sdiv128_i64((__int128)INT64_MIN * INT64_MIN, INT64_MIN) == INT64_MIN,
+          "the least divisor");
+    unsigned __int128 whole;
+    im_udiv128_u64(least, 1ull << 63, &whole);
+    CHECK(whole == (unsigned __int128)1 << 64, "the least dividend by the least divisor is above 64 bits");
+    unsigned __int128 none = 1u;
+    im_udiv128_u64((unsigned __int128)5u << 64, 0u, &none);
+    CHECK(none == 0u && im_sdiv128_i64(5, 0) == 0, "a division by zero gives zero");
+}
+
 int im_main(void) {
+    test_wide_division();
     test_transforms();
     test_transformed_drawing();
     test_pictures_and_compositor();
