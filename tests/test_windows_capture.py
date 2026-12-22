@@ -612,8 +612,8 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
     @unittest.skipIf(os.name == "nt", "the path from WSL")
     def test_owner_server_starts_after_the_interpreter_is_found(self):
         order = []
-        child = mock.Mock(pid=1)
-        # A made-up pid stays out of prove.py's pipe, which kills each group written there: on 2026-12-22 this 1 was kill(-1).
+        child = mock.Mock(pid=2**31 - 1)  # above every pid_max, so no process or group ever has it
+        # A made-up pid stays out of prove.py's pipe, which kills each group written there: on 2026-12-22 a 1 here was kill(-1).
         self.enterContext(mock.patch.dict(os.environ))
         os.environ.pop("IMPOSSIBLE_TREE_PGID_FD", None)
         with mock.patch.object(private_desktop, "is_windows_exe", return_value=True), \
