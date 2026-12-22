@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=6 sources=tools/contribute.py reviewed=2026-11-24 -->
+<!-- page: group="Guide" order=6 sources=tools/contribute.py reviewed=2026-12-22 -->
 # Adding to the SDK from a program
 
 What if your program needs something a second program could use? Build it in the SDK, then move your program's pin.
@@ -12,7 +12,9 @@ python3 ../SDK/tools/contribute.py start
 python3 ../SDK/tools/contribute.py finish <folder>
 ```
 
-Make and commit the change in the folder that `start` prints. `finish` brings it onto the newest main, builds and tests that very commit, pushes it and pins your program to it.
+Make and commit the change in the folder that `start` prints. `finish` brings it onto the newest main and pushes it to a branch of its own, where GitHub builds it and runs the whole suite. That takes about an hour and a half, so let it wait in the background. If a job fails, `finish` stops and names what failed. When all is green, it puts the commit on main and pins your program to it.
+
+If other code reached main in the meantime, both are built together and the quick tests that either touches run first. A `finish` that was stopped goes on where it was when you run it again.
 
 ## What does a change need?
 

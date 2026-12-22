@@ -76,7 +76,7 @@ def _shard_modules(tests_dir, shard):
     return sorted(bins[idx - 1])
 
 
-def build(source, out, test=True, definitions=None, check_headers=None, shard=None, visual_dump=False, targets=None):
+def build(source, out, test=True, definitions=None, check_headers=None, shard=None, visual_dump=False, targets=None, modules=None):
     """Configure, build and test one source folder with the pinned toolchain."""
     src_path = Path(source).resolve()
     is_sdk = src_path == ROOT.resolve()
@@ -146,9 +146,9 @@ def build(source, out, test=True, definitions=None, check_headers=None, shard=No
                 vdefault.is_symlink() or (vdefault / ".impossible-visual-published").is_file()
             ):
                 test_env["IMPOSSIBLE_VISUAL_DIR"] = str(Path(out) / "visual-manual")
-        if shard:
-            mods = _shard_modules(source / "tests", shard)
-            print(f"shard {shard}: {', '.join(mods)}", flush=True)
+        if shard or modules:
+            mods = modules or _shard_modules(source / "tests", shard)
+            print(f"{'shard ' + shard if shard else 'modules'}: {', '.join(mods)}", flush=True)
             if mods:
                 ut_cmd = [sys.executable, "-B", "-m", "unittest", "-v", *mods]
                 if os.name == "nt" and private_desktop.should_use_private_desktop(test_env):
@@ -172,7 +172,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--no-test", action="store_true")
     parser.add_argument("--out", type=Path, help="build folder (default build/<host>)")
-    parser.add_argument("--shard", help="run 1-based test shard K/N (e.g. 1/2)")
+    some = parser.add_mutually_exclusive_group()
+    some.add_argument("--shard", help="run 1-based test shard K/N (e.g. 1/2)")
+    some.add_argument("--modules", nargs="+", help="run only these test modules (e.g. test_text test_ui)")
     parser.add_argument("--visual-dump", action="store_true", help="dump compared visual-test PNGs and index.html into <out>/visual/")
     args = parser.parse_args()
     build(
@@ -181,6 +183,7 @@ def main():
         test=not args.no_test,
         shard=args.shard,
         visual_dump=args.visual_dump,
+        modules=args.modules,
     )
     return 0
 

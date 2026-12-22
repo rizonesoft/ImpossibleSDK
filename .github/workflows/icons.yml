@@ -2,7 +2,7 @@ name: Icons
 
 on:
   push:
-    branches: [main]
+    branches: [main, "contribute/**"]  # a program's contribution is proven before tools/contribute.py puts it on main
     paths:
       - "icons/**"
       - "tools/check_icons.py"

@@ -16,7 +16,7 @@ class BuildScope(unittest.TestCase):
     def test_every_push_has_a_build_and_only_records_reuse_proof(self):
         build = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
         self.assertNotIn("paths-ignore", build)
-        self.assertIn("  push:\n    branches: [main]\n  pull_request:", build)
+        self.assertIn("  push:\n    branches: [main, \"contribute/**\"]  # a program's contribution is proven before tools/contribute.py puts it on main\n  pull_request:", build)
         self.assertIn("actions: read", build)
         self.assertIn("python3 scripts/build_scope.py", build)
         for job in ("build", "live"):
