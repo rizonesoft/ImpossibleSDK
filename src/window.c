@@ -1604,6 +1604,11 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
         retry_pending_full_redraw(window, handle);
     }
 
+    /* A press on the caption icon ends with a release anywhere else in the window. One outside it activates another. */
+    if (st && (message == WM_LBUTTONUP || message == WM_LBUTTONDOWN || message == WM_CANCELMODE ||
+               (message == WM_ACTIVATE && LOWORD(wide) == WA_INACTIVE)))
+        st->caption_icon_down = false;
+
     LRESULT result = 0;
     bool use_default = false;
     im_event event = {.x = GET_X_LPARAM(longer), .y = GET_Y_LPARAM(longer)};
@@ -3299,13 +3304,15 @@ static bool settle(im_window *window, bool ok) {
     /* The pop-ups first: those that the app opens for the new scale stay. */
     uint32_t change = st->dpi_change_gen;
     if (dismiss) im_win_popup_dismiss_for_owner(window);
-    if (dpi_changed && window->state == st && st->dpi_change_gen == change && st->instance_id == sid && !st->closing && !st->close_pending) {
+    if (dpi_changed && window->state == st && st->instance_id == sid && !st->closing && !st->close_pending &&
+        st->dpi_change_gen == change) {
         int dpi = effective_window_dpi(window, st->native);
         window->pending_count = 0;
         window->pending_overflow = true;
         send(window, st->native, (im_event){.kind = IM_DPI_CHANGED, .dpi = dpi, .scale = (float)dpi / 96.0f});
     }
-    window->last_error = error;
+    /* A window that a callback opened in the same place has its own errors. */
+    if (!window->state || (window->state == st && st->instance_id == sid)) window->last_error = error;
     return ok;
 }
 

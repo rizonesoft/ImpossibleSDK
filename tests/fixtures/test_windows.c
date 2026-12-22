@@ -1020,6 +1020,13 @@ static void cross_on_dismiss(im_popup_handle handle, void *user) {
     SendMessageW(w->state->native, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
 }
 
+static void reopen_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window *w = user;
+    im_window_close(w);
+    if (im_window_open(w, false)) im_window_set_client_size(w, -1, 0);
+}
+
 static void limit_on_dismiss(im_popup_handle handle, void *user) {
     (void)handle;
     im_window_set_max_size(user, 400, 0);
@@ -1194,6 +1201,14 @@ static int test_max_size(void) {
           client_is(&client, 400, 400, dpi) && w.width == 400 && w.state->logical_width == 400,
           "a limit set by a callback of a resize has the last word");
     CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "back to the first size");
+    im_window again = {.title = L"Again", .width = 500, .height = 400, .paint = simple_paint};
+    im_popup_config reopen = menu;
+    reopen.on_dismiss = reopen_on_dismiss;
+    reopen.user = &again;
+    CHECK(im_window_open(&again, false) && im_popup_open(&again, &reopen), "open Again");
+    im_window_set_max_size(&again, 400, 305);
+    CHECK(again.state && im_window_last_error(&again) == IM_WINDOW_ERR_INVALID_SIZE && !again.state->max_width &&
+          im_window_close(&again), "a window that a callback opens in its place keeps its own error");
     /* Windows keeps a captioned window about 118 client DIPs wide, whatever the tracking size says. */
     CHECK(im_window_set_min_size(&w, 60, 60) && !im_window_set_max_size(&w, 60, 60) && GetClientRect(h, &client) &&
           client.right == dip_px(500, dpi) && client.bottom == dip_px(400, dpi), "a limit Windows does not allow is refused");
@@ -1367,6 +1382,13 @@ static int test_frame_and_icons(void) {
             CHECK(PeekMessageW(&press, ha, WM_NCLBUTTONDOWN, WM_NCLBUTTONDOWN, PM_REMOVE), "read icon press");
             DispatchMessageW(&press);
             CHECK(caption_opened == route, "a pressed icon waits for the release, which would close the menu");
+            const UINT ends[] = {WM_LBUTTONUP, WM_CANCELMODE, WM_ACTIVATE, WM_NCLBUTTONUP};
+            for (int end = 0; end < 4; end++) { /* The last one is a release on the drag region. */
+                SendMessageW(ha, ends[end], end == 3 ? HTCAPTION : WA_INACTIVE, end == 3 ? at : 0);
+                SendMessageW(ha, WM_NCLBUTTONUP, HTSYSMENU, at);
+                CHECK(caption_opened == route, "a press that ended elsewhere leaves the menu closed");
+                SendMessageW(ha, WM_NCLBUTTONDOWN, HTSYSMENU, at);
+            }
             SendMessageW(ha, WM_NCLBUTTONUP, HTSYSMENU, at);
         } else SendMessageW(ha, WM_SYSCOMMAND, SC_KEYMENU, VK_SPACE);
         KillTimer(ha, timer);
