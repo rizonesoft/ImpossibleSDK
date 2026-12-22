@@ -380,7 +380,8 @@ static bool keypad_round(win_rec *r, bool num) {
         rec_reset(r);
         r->last_pad_down = r->last_pad_up = (im_event){0};
         if (!send_key('K', false) || !send_key('K', true) || !wait_until(pred_pad, r, 3000) ||
-            r->last_pad_down.key != 'K' || r->last_pad_up.key != 'K' || r->last_pad_down.physical_shift || r->last_pad_down.mods) return keypad_failed("K after it", num, shift, 18, &r->last_pad_down);
+            r->last_pad_down.key != 'K' || r->last_pad_up.key != 'K' || r->last_pad_down.physical_shift || r->last_pad_down.mods ||
+            r->last_pad_up.physical_shift || r->last_pad_up.mods) return keypad_failed("K after it", num, shift, 18, &r->last_pad_down);
     }
     return true;
 }

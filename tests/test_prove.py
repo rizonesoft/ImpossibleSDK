@@ -1,6 +1,8 @@
 """A proof is of a commit."""
+import contextlib
 import errno
 import importlib.util
+import io
 import os
 import re
 import signal
@@ -283,6 +285,29 @@ class NothingOutlivesTheLimit(unittest.TestCase):
         self.assertGreater(found[-4], 0)  # after the last find, three looks in a row
         self.assertEqual(found[-3:], [0, 0, 0])
 
+    def end(self, pid, told):
+        """Kill the process that has told in its command line. The number alone can be another run's by now."""
+        try:
+            handle = os.pidfd_open(pid)
+        except ProcessLookupError:
+            return
+        try:
+            if told.encode() in Path(f"/proc/{pid}/cmdline").read_bytes():
+                signal.pidfd_send_signal(handle, signal.SIGKILL)
+        except (FileNotFoundError, ProcessLookupError):
+            pass
+        finally:
+            os.close(handle)
+
+    def test_the_end_of_a_test_spares_a_number_that_is_another_ones(self):
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.end(child.pid, "<not told>")
+        self.assertIsNone(child.poll())
+        self.end(child.pid, "sleep(120)")
+        self.assertEqual(child.wait(timeout=10), -9)
+
     def test_a_look_that_fails_is_not_an_empty_one(self):
         with mock.patch.object(os, "pidfd_open", side_effect=OSError(errno.ENFILE, "no handle is left")), self.assertRaises(RuntimeError) as told:
             prove._kill_marked_linux(f"<{uuid.uuid4().hex}>", limit=0.1)
@@ -320,9 +345,26 @@ class NothingOutlivesTheLimit(unittest.TestCase):
         self.assertEqual(child.wait(timeout=10), -9)
 
     def test_without_a_list_of_processes_the_groups_are_enough(self):
-        """The tree's own groups are killed before the marks are looked for, and nothing more can be found."""
-        with mock.patch.object(os, "listdir", side_effect=OSError(errno.ENFILE, "no handle is left")):
-            prove._kill_marked_linux(f"<{uuid.uuid4().hex}>", limit=2)
+        """The tree's own groups are killed before the marks are looked for, and it is told that this was all."""
+        told = io.StringIO()
+        with mock.patch.object(os, "listdir", side_effect=OSError(errno.ENFILE, "no handle is left")), contextlib.redirect_stderr(told):
+            prove._kill_marked_linux(f"<{uuid.uuid4().hex}>", unlisted=0.1)
+        self.assertIn("only the groups", told.getvalue())
+
+    def test_a_list_that_fails_a_few_times_is_asked_for_again(self):
+        mark, names, fails = f"<{uuid.uuid4().hex}>", os.listdir, iter(range(5))
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], env={**os.environ, "MARKS": mark})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+
+        def listdir(path):
+            if next(fails, None) is not None:
+                raise OSError(errno.ENFILE, "no handle is left")
+            return names(path)
+
+        with mock.patch.object(os, "listdir", listdir):
+            prove._kill_marked_linux(mark)
+        self.assertEqual(child.wait(timeout=10), -9)
 
     def test_a_helper_in_a_session_of_its_own_goes_too(self):
         """Also one that starts while its parent is being stopped."""
@@ -350,8 +392,8 @@ class NothingOutlivesTheLimit(unittest.TestCase):
                             time.sleep(0.05)
                     finally:  # whatever failed, the helper does not outlive its test
                         pid = pid or (int(mark.read_text()) if mark.exists() else None)
-                        if pid and self.lives(pid):
-                            os.kill(pid, signal.SIGKILL)
+                        if pid:
+                            self.end(pid, str(mark))
 
 
 if __name__ == "__main__":

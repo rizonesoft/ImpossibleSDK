@@ -163,14 +163,14 @@ def _descendants_linux(root_pid):
 
 def _kill_marked_once_linux(mark):
     """Kill every live process started under mark, whoever its parent is now, and return how many there were.
-    One that cannot be looked at does not spare the others: the look goes on, and fails at its end. Without a list
-    of processes there is none to find, and the groups that the tree named itself were killed before this."""
+    One that cannot be looked at does not spare the others: the look goes on, and fails at its end. None says that
+    there was no list of processes to look through."""
     count = 0
     failed = None
     try:
         names = os.listdir("/proc")
     except OSError:
-        return 0
+        return None
     for name in names:
         if not name.isdigit() or int(name) == os.getpid():
             continue
@@ -196,14 +196,22 @@ def _kill_marked_once_linux(mark):
     return count
 
 
-def _kill_marked_linux(mark, limit=10):
-    """Kill what was started under mark until three looks in a row find nothing: one can start another and go."""
+def _kill_marked_linux(mark, limit=10, unlisted=2):
+    """Kill what was started under mark until three looks in a row find nothing: one can start another and go. Where
+    there is no list of processes for `unlisted` seconds, the groups that were killed before this have to do."""
     deadline = time.monotonic() + limit
+    listed = time.monotonic()
     empty = 0
     while empty < 3:
         failed = None
         try:
-            empty = 0 if _kill_marked_once_linux(mark) else empty + 1
+            count = _kill_marked_once_linux(mark)
+            if count is not None:
+                listed = time.monotonic()
+            elif time.monotonic() - listed > unlisted:
+                print("prove: no list of processes, so only the groups of the tree were killed", file=sys.stderr)
+                return
+            empty = empty + 1 if count == 0 else 0
         except OSError as exc:
             empty, failed = 0, exc
         if time.monotonic() > deadline:
