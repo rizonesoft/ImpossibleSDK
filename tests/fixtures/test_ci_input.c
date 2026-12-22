@@ -348,6 +348,14 @@ static bool pred_pad(void *p) { return ((win_rec *)p)->last_pad_down.key != 0 &&
 
 static const WORD pad[9] = {0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49};
 
+/* Which step of the keypad failed, and the last key message that came. */
+static bool keypad_failed(const char *what, bool num, int shift, int i, const im_event *e) {
+    print_str("keypad: "); print_str(what); print_str(" num="); print_u64(num); print_str(" shift="); print_u64((uint64_t)shift);
+    print_str(" key="); print_u64((uint64_t)i); print_str(" vk="); print_u64((uint64_t)e->key);
+    print_str(" digit="); print_u64(e->keypad_digit); print_str(" physical="); print_u64(e->physical_shift);
+    print_str(" mods="); print_u64(e->mods); print_str("\n");
+    return false;
+}
 /* Every keypad digit as Windows translates it, with and without each Shift key, and the separate navigation keys. */
 static bool keypad_round(win_rec *r, bool num) {
     static const int navigation[9] = {VK_END, VK_DOWN, VK_NEXT, VK_LEFT, VK_CLEAR, VK_RIGHT, VK_HOME, VK_UP, VK_PRIOR};
@@ -359,26 +367,20 @@ static bool keypad_round(win_rec *r, bool num) {
             rec_reset(r);
             r->last_pad_down = r->last_pad_up = (im_event){0};
             if ((shift && !send_scan(side, false, false)) || !send_scan(pad[i % 9], wide, false) ||
-                !send_scan(pad[i % 9], wide, true) || !wait_until(pred_pad, r, 3000)) return false;
+                !send_scan(pad[i % 9], wide, true)) return keypad_failed("not sent", num, shift, i, &r->last_pad_down);
+            if (!wait_until(pred_pad, r, 3000)) return keypad_failed("not received", num, shift, i, &r->last_pad_down);
             const im_event *e[2] = {&r->last_pad_down, &r->last_pad_up};
             for (int k = 0; k < 2; ++k) {
                 int key = !wide && num && !shift ? VK_NUMPAD1 + i : navigation[i % 9];
-                if (e[k]->keypad_digit != (wide ? 0 : i + 1) || e[k]->physical_shift != (shift != 0) ||
-                    e[k]->key != key) {
-                    print_str("keypad: num="); print_u64(num); print_str(" shift="); print_u64((uint64_t)shift);
-                    print_str(" key="); print_u64((uint64_t)i); print_str(" up="); print_u64((uint64_t)k);
-                    print_str(" vk="); print_u64((uint64_t)e[k]->key); print_str(" digit="); print_u64(e[k]->keypad_digit);
-                    print_str(" physical="); print_u64(e[k]->physical_shift); print_str(" mods="); print_u64(e[k]->mods);
-                    print_str("\n");
-                    return false;
-                }
+                if (e[k]->keypad_digit != (wide ? 0 : i + 1) || e[k]->physical_shift != (shift != 0) || e[k]->key != key)
+                    return keypad_failed(k ? "wrong up" : "wrong down", num, shift, i, e[k]);
             }
-            if (shift && !send_scan(side, false, true)) return false;
+            if (shift && !send_scan(side, false, true)) return keypad_failed("Shift not released", num, shift, i, e[1]);
         }
         rec_reset(r);
         r->last_pad_down = r->last_pad_up = (im_event){0};
         if (!send_key('K', false) || !send_key('K', true) || !wait_until(pred_pad, r, 3000) ||
-            r->last_pad_down.physical_shift || r->last_pad_down.mods) return false;
+            r->last_pad_down.physical_shift || r->last_pad_down.mods) return keypad_failed("K after it", num, shift, 18, &r->last_pad_down);
     }
     return true;
 }
@@ -388,7 +390,9 @@ static bool num_lock(bool on) {
     if (pred_num_on(NULL) == on) return true;
     bool sent = send_scan(0x45, true, false), up = send_scan(0x45, true, true);
     for (int i = 0; i < 3 && !up; ++i) up = send_scan(0x45, true, true); /* never leave it down */
-    return up && sent && wait_until(on ? pred_num_on : pred_num_off, NULL, 3000);
+    if (up && sent && wait_until(on ? pred_num_on : pred_num_off, NULL, 3000)) return true;
+    print_str(on ? "keypad: Num Lock stays off\n" : "keypad: Num Lock stays on\n");
+    return false;
 }
 /* Both Num Lock settings. Whatever happens, every key goes up and Num Lock returns to what it was. */
 static bool keypad_rounds(win_rec *r) {
