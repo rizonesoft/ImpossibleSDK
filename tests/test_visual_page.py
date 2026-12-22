@@ -1001,12 +1001,20 @@ class VisualPageTests(unittest.TestCase):
                     env={"IMPOSSIBLE_VISUAL_DUMP": "1", "IMPOSSIBLE_VISUAL_DIR": str(page), "IMPOSSIBLE_VISUAL_DUMP_RUN_ID": "rel-1"})
                 frames.render_visual_index(page, meta={"commit": commit, "commit_short": commit[:7], "overall_status": "PASS", "ci_run_id": 7, **meta})
 
-            def prove(sha=commit, cases=case):
-                return visual_page.prove_publication(sha, ROOT, build_dir=td, expected_cases=cases, windows=False)
+            def prove(sha=commit, cases=case, build=7):
+                return visual_page.prove_publication(sha, ROOT, build_dir=td, expected_cases=cases, windows=False, build=build)
 
             publish()
             proof = prove()
             self.assertEqual((proof["commit"], proof["ci_run_id"], proof["cases"], proof["pictures"]), (commit, 7, 1, 3))
+            # A newer green Build of the same commit: the page still names the older one until the next refresh.
+            green = lambda n: {"event": "push", "headBranch": "main", "status": "completed", "conclusion": "success", "headSha": commit, "databaseId": n}
+            for runs, message in (([green(7), green(9)], "names Build 7, and the newest green Build of aaaaaaa is 9"), ([], "has no green Build")):
+                with self.subTest(runs=len(runs)), mock.patch.object(visual_page, "fetch_green_runs", return_value=runs), \
+                        self.assertRaisesRegex(visual_page.VisualPageError, message):
+                    prove(build=None)
+            with mock.patch.object(visual_page, "fetch_green_runs", return_value=[green(7), green(5)]):
+                self.assertEqual(prove(build=None)["ci_run_id"], 7)
             for sha in ("b" * 40, commit[:7]):
                 with self.subTest(sha=sha), self.assertRaisesRegex(visual_page.VisualPageError, "not " + sha):
                     prove(sha)

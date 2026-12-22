@@ -57,12 +57,24 @@ static void list_compact_listeners(im_data_list *list) {
     list->listener_count = w;
 }
 
-static void list_free_storage(im_data_list *list) {
-    if (list->item_cleanup_fn) {
-        for (uint32_t i = 0u; i < list->count; i++) {
-            list->item_cleanup_fn(list->entries[i].item, list->item_cleanup_ctx);
-        }
+/* Fill a slot with an item that enters the list now: it belongs to the source that is set now. */
+static void list_set_entry(im_data_list *list, im_list_entry *e, im_list_item_id id, void *item) {
+    e->id = id;
+    e->item = item;
+    e->cleanup_fn = list->item_cleanup_fn;
+    e->cleanup_ctx = list->item_cleanup_ctx;
+}
+
+/* Give every item back to the source it came from. */
+static void list_release_items(im_data_list *list) {
+    for (uint32_t i = 0u; i < list->count; i++) {
+        im_list_entry *e = &list->entries[i];
+        if (e->cleanup_fn) e->cleanup_fn(e->item, e->cleanup_ctx);
     }
+}
+
+static void list_free_storage(im_data_list *list) {
+    list_release_items(list);
     if (list->entries && list->alloc.free) {
         list->alloc.free(list->alloc.ctx, list->entries, (size_t)list->cap * sizeof(im_list_entry));
     }
@@ -171,8 +183,7 @@ bool im_list_insert(im_data_list *list, uint32_t index, void *item, im_list_item
     }
     im_list_item_id id = list->next_item_id++;
     if (id == 0u) id = list->next_item_id++;
-    list->entries[index].id = id;
-    list->entries[index].item = item;
+    list_set_entry(list, &list->entries[index], id, item);
     list->count++;
     if (out_id) *out_id = id;
 
@@ -251,8 +262,7 @@ bool im_list_replace(im_data_list *list, uint32_t index, void *new_item, void **
     im_list_entry prev = list->entries[index];
     im_list_item_id new_id = list->next_item_id++;
     if (new_id == 0u) new_id = list->next_item_id++;
-    list->entries[index].id = new_id;
-    list->entries[index].item = new_item;
+    list_set_entry(list, &list->entries[index], new_id, new_item);
     if (out_old_item) *out_old_item = prev.item;
     if (out_new_id) *out_new_id = new_id;
 
@@ -286,16 +296,11 @@ bool im_list_reset(im_data_list *list, void *const *items, uint32_t count) {
         for (uint32_t i = 0u; i < count; i++) {
             im_list_item_id id = list->next_item_id++;
             if (id == 0u) id = list->next_item_id++;
-            next[i].id = id;
-            next[i].item = items[i];
+            list_set_entry(list, &next[i], id, items[i]);
         }
     }
 
-    if (list->item_cleanup_fn) {
-        for (uint32_t i = 0u; i < list->count; i++) {
-            list->item_cleanup_fn(list->entries[i].item, list->item_cleanup_ctx);
-        }
-    }
+    list_release_items(list);
     if (list->entries && list->alloc.free) {
         list->alloc.free(list->alloc.ctx, list->entries, (size_t)list->cap * sizeof(im_list_entry));
     }
@@ -416,13 +421,6 @@ bool im_list_request_more_near_end(im_data_list *list, uint32_t visible_end_inde
     return true;
 }
 
-static void list_cleanup_rejected(im_data_list *list, void *const *items, uint32_t item_count) {
-    if (!list || !list->item_cleanup_fn || !items) return;
-    for (uint32_t i = 0u; i < item_count; i++) {
-        list->item_cleanup_fn(items[i], list->item_cleanup_ctx);
-    }
-}
-
 bool im_list_complete_load(im_data_list *list,
                            uint64_t request_generation,
                            void *const *items,
@@ -449,17 +447,21 @@ bool im_list_complete_load(im_data_list *list,
 
     /* Hold dispatch_depth across the whole page append loop so re-entrant destroy defers freeing
        until after the loop and remaining unappended items are cleaned up without NULL dereference. */
+    /* The whole page belongs to the source that made it, even when a listener sets another source halfway. */
+    im_list_item_cleanup_fn page_cleanup_fn = list->item_cleanup_fn;
+    void *page_cleanup_ctx = list->item_cleanup_ctx;
     list->dispatch_depth++;
     for (uint32_t i = 0u; i < item_count; i++) {
         if (list->destroy_pending) {
-            list_cleanup_rejected(list, &items[i], item_count - i);
+            for (uint32_t k = i; page_cleanup_fn && k < item_count; k++) page_cleanup_fn(items[k], page_cleanup_ctx);
             break;
         }
         uint32_t idx = list->count;
         im_list_item_id id = list->next_item_id++;
         if (id == 0u) id = list->next_item_id++;
-        list->entries[idx].id = id;
-        list->entries[idx].item = items[i];
+        list_set_entry(list, &list->entries[idx], id, items[i]);
+        list->entries[idx].cleanup_fn = page_cleanup_fn;
+        list->entries[idx].cleanup_ctx = page_cleanup_ctx;
         list->count++;
 
         im_list_change ch;

@@ -35,14 +35,20 @@ typedef struct im_list_change {
     IM_CONTEXT void *new_item;
 } im_list_change;
 
-/* One stored list slot pairing a stable ID with a caller item pointer. */
+/* Optional cleanup callback of an incremental source. The list calls it once for each item that entered the list while
+   that source was set, when a reset or destroy drops the item, and for the rest of a page whose list a listener destroys
+   halfway. An item that im_list_remove or im_list_replace hands back, and a page that im_list_complete_load refuses,
+   belong to the caller: the list never calls it for those. */
+typedef void (*im_list_item_cleanup_fn)(IM_CONTEXT void *item, IM_CONTEXT void *ctx);
+
+/* One stored list slot pairing a stable ID with a caller item pointer, and the cleanup of the source that was set when
+   the item entered: a later source never releases the items of an earlier one. */
 typedef struct im_list_entry {
     im_list_item_id id;
     IM_CONTEXT void *item;
+    im_list_item_cleanup_fn cleanup_fn;
+    IM_CONTEXT void *cleanup_ctx;
 } im_list_entry;
-
-/* Optional cleanup callback for caller-owned items on reset, destroy, or stale-load rejection. */
-typedef void (*im_list_item_cleanup_fn)(IM_CONTEXT void *item, IM_CONTEXT void *ctx);
 
 /* Portable observable data list with incremental loading support. */
 typedef struct im_data_list {

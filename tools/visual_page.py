@@ -1394,9 +1394,10 @@ def get_status(repo_root=ROOT, *, store=None, build_dir=None, backend=None, read
     }
 
 
-def prove_publication(commit, repo_root=ROOT, *, build_dir=None, expected_cases=None, windows=None):
-    """Refuse unless the published page is the one of exactly this commit, every case passed, and Windows itself can read
-    the page and decode every picture at the size of its case. Returns what was proved."""
+def prove_publication(commit, repo_root=ROOT, *, build_dir=None, expected_cases=None, windows=None, build=None):
+    """Refuse unless the published page is the one of exactly this commit and names its newest green Build (asked from
+    GitHub, or `build` when the caller has asked), every case passed, and Windows itself can read the page and decode
+    every picture at the size of its case. Returns what was proved."""
     repo_root = Path(repo_root)
     page = (Path(build_dir) if build_dir is not None else repo_root / "build" / _host_platform()) / "visual"
     try:
@@ -1411,10 +1412,17 @@ def prove_publication(commit, repo_root=ROOT, *, build_dir=None, expected_cases=
         raise VisualPageError(f"index.html does not name {commit[:7]}")
     if not meta.get("ci_run_id"):
         raise VisualPageError("the page names no Build")
+    if build is None:
+        slug = parse_github_slug(_git_output(repo_root, ["remote", "get-url", "origin"]))
+        build = select_newest_green_commit(fetch_green_runs(slug), [commit])[1]
+    if not build:
+        raise VisualPageError(f"{commit[:7]} has no green Build on main")
+    if int(meta["ci_run_id"]) != int(build):
+        raise VisualPageError(f"the page names Build {meta['ci_run_id']}, and the newest green Build of {commit[:7]} is {build}")
     if is_wsl_with_windows_interop() if windows is None else windows:
         unc = [subprocess.check_output(["wslpath", "-w", str(p)], text=True).strip()
                for p in (Path(__file__).resolve(), repo_root.resolve(), page.parent.resolve())]
-        cp = _run_tree_kill(["python.exe", unc[0], "prove", "--commit", commit, "--repo", unc[1], "--build-dir", unc[2]], timeout=300)
+        cp = _run_tree_kill(["python.exe", unc[0], "prove", "--commit", commit, "--build", str(build), "--repo", unc[1], "--build-dir", unc[2]], timeout=300)
         if cp.returncode != 0:
             raise VisualPageError(f"Windows cannot read the page: {(cp.stderr or cp.stdout or '').strip()[-400:]}")
         return json.loads(cp.stdout)
@@ -1444,6 +1452,7 @@ def main(argv=None):
             sp.add_argument("--json", action="store_true", help="emit JSON status")
         elif name == "prove":
             sp.add_argument("--commit", required=True, help="full SHA the published page must show")
+            sp.add_argument("--build", type=int, default=None, help="its newest green Build, when already asked from GitHub")
         elif name == "install-schedule":
             sp.add_argument("--interval", type=int, default=2, help="poll interval in minutes (default 2)")
 
@@ -1478,7 +1487,7 @@ def main(argv=None):
                     print(f"last_error: {st['state']['last_error']}")
             return 0 if st["healthy"] else 1
         if args.command == "prove":
-            print(json.dumps(prove_publication(args.commit, args.repo, build_dir=args.build_dir)))
+            print(json.dumps(prove_publication(args.commit, args.repo, build_dir=args.build_dir, build=args.build)))
             return 0
         if args.command == "restore-link":
             st_root = resolve_configured_store(args.repo, store=args.store)

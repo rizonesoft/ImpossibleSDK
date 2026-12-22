@@ -233,7 +233,7 @@ One command behind a button, menu item, key and access key; and lists that tell 
 - [x] Sort, filter and group a list through a view in `ui/list_view_model.c`. Done when: random edits equal a fresh sort. Cheaper substitute: once.
 - [x] Keep selection and current item through edits in `ui/selection_model.c`. Done when: 10,000 random edits keep the same items selected. Cheaper substitute: indexes.
 - [x] Load more rows near the end in `ui/list.c`. Done when: a slow source is asked once per page. Cheaper substitute: all rows.
-- [x] Commit: `controls: commands and data lists`
+- [ ] Commit: `controls: commands and data lists`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
 

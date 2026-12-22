@@ -13778,6 +13778,15 @@ class CommandsAndListsTests(unittest.TestCase):
             fc = self._link_and_run(cc, td, "test_cmd_fc", base_objs, {"access_key.c": mut_ak})
             self.assertNotEqual(fc.returncode, 0, "planted fault C (access-key visual order) must fail")
 
+            # A row released through the source that is set now, instead of the one that made it.
+            own_src = (ROOT / "ui" / "list.c").read_text(encoding="utf-8")
+            t_own = "if (e->cleanup_fn) e->cleanup_fn(e->item, e->cleanup_ctx);"
+            self.assertIn(t_own, own_src)
+            mut_own = td / "list_wrong_owner.c"
+            mut_own.write_text(own_src.replace(t_own, "if (list->item_cleanup_fn) list->item_cleanup_fn(e->item, list->item_cleanup_ctx);", 1), encoding="utf-8")
+            f_own = self._link_and_run(cc, td, "test_cmd_own", base_objs, {"list.c": mut_own})
+            self.assertNotEqual(f_own.returncode, 0, "a planted wrong owner must fail")
+
             # 4. Fault D: list move emits IM_LIST_RESET instead of IM_LIST_MOVE in ui/list.c.
             list_src = (ROOT / "ui" / "list.c").read_text(encoding="utf-8")
             mut_list = td / "list_resetonly.c"

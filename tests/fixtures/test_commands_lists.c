@@ -751,6 +751,60 @@ static void inc_cleanup_cb(void *item, void *ctx) {
     ((inc_fetch_ctx *)ctx)->cleaned_items++;
 }
 
+typedef struct {
+    im_data_list *list;
+    inc_fetch_ctx *next;
+} swap_source_ctx;
+
+static void swap_source_cb(im_data_list *list, const im_list_change *change, void *ctx) {
+    swap_source_ctx *sc = (swap_source_ctx *)ctx;
+    if (change->action != IM_LIST_INSERT || !sc->next) return;
+    inc_fetch_ctx *next = sc->next;
+    sc->next = NULL;
+    im_list_set_incremental_source(list, inc_fetch_cb, next, 3u, 1u, true, inc_cleanup_cb, next);
+}
+
+/* Every item goes back once, to the source that made it, over a new source, reset, replace, remove and destroy. */
+static bool test_list_item_ownership(void) {
+    track_alloc_ctx tc;
+    im_allocator alloc = make_track_alloc(&tc);
+    void *own[1] = { (void *)9u }, *page[3] = { (void *)1u, (void *)2u, (void *)3u }, *back = NULL;
+    for (uint32_t by_reset = 0u; by_reset < 2u; by_reset++) {
+        im_data_list list;
+        im_list_init(&list, alloc);
+        inc_fetch_ctx a = {0}, b = {0};
+        CHECK(im_list_reset(&list, own, 1u), "a row of the caller, before any source");
+        im_list_set_incremental_source(&list, inc_fetch_cb, &a, 3u, 1u, true, inc_cleanup_cb, &a);
+        CHECK(im_list_request_more_near_end(&list, 1u) && im_list_complete_load(&list, a.last_gen, page, 3u, true), "page of source a");
+        im_list_set_incremental_source(&list, inc_fetch_cb, &b, 3u, 1u, true, inc_cleanup_cb, &b);
+        CHECK(a.cleaned_items == 0u, "a new source keeps the rows of the old one");
+        CHECK(im_list_request_more_near_end(&list, 4u) && im_list_complete_load(&list, b.last_gen, page, 2u, true), "page of source b");
+        CHECK(im_list_move(&list, 1u, 5u), "a row of a moves among those of b");
+        CHECK(im_list_remove(&list, 1u, &back) && im_list_replace(&list, 1u, (void *)8u, &back, NULL), "two rows of a go back to the caller");
+        if (by_reset) {
+            CHECK(im_list_reset(&list, NULL, 0u), "reset");
+        } else {
+            im_list_destroy(&list);
+        }
+        CHECK(a.cleaned_items == 1u, "source a releases its one row that is left, once");
+        CHECK(b.cleaned_items == 3u, "source b releases its two rows and the one that came in under it, once each");
+        if (by_reset) im_list_destroy(&list);
+        CHECK(a.cleaned_items == 1u && b.cleaned_items == 3u, "nothing is released twice");
+    }
+    /* A listener that sets another source halfway through a page: the rest of the page still belongs to the first. */
+    im_data_list list;
+    im_list_init(&list, alloc);
+    inc_fetch_ctx a = {0}, b = {0};
+    swap_source_ctx sc = { &list, &b };
+    im_list_set_incremental_source(&list, inc_fetch_cb, &a, 3u, 1u, true, inc_cleanup_cb, &a);
+    CHECK(im_list_add_listener(&list, swap_source_cb, &sc) != 0u, "listener that swaps the source");
+    CHECK(im_list_request_more_near_end(&list, 0u) && im_list_complete_load(&list, a.last_gen, page, 3u, true), "page under a swap");
+    im_list_destroy(&list);
+    CHECK(a.cleaned_items == 3u && b.cleaned_items == 0u, "the page went back to the source that made it");
+    CHECK(tc.live_allocs == 0u, "ownership zero leaks");
+    return true;
+}
+
 static bool test_lists_and_incremental(void) {
     track_alloc_ctx tc;
     im_allocator alloc = make_track_alloc(&tc);
@@ -1157,6 +1211,7 @@ static bool test_selection_model(void) {
 
     /* 10,000 random edits across all 4 modes verifying exact identity retention against oracle! */
     im_selection_mode modes[4] = { IM_SELECT_NONE, IM_SELECT_SINGLE, IM_SELECT_MULTIPLE, IM_SELECT_EXTENDED };
+    uint32_t all_edits = 0u;
     for (uint32_t m_idx = 0u; m_idx < 4u; m_idx++) {
         im_list_reset(&list, NULL, 0u);
         for (uint32_t i = 0u; i < 20u; i++) {
@@ -1186,16 +1241,21 @@ static bool test_selection_model(void) {
             }
         }
 
-        for (uint32_t step = 0u; step < 2500u; step++) {
+        /* 2,500 edits that changed the list in each of the four modes: selection steps and skipped steps do not count. */
+        uint32_t edits = 0u;
+        for (uint32_t step = 0u; edits < 2500u; step++) {
+            CHECK(step < 10000u, "10k edits within the bound");
             uint32_t n = im_list_count(&list);
             uint32_t op = rng_next() % 13u;
             if (op < 3u && n < 60u) {
                 uint32_t idx = rng_next() % (n + 1u);
                 CHECK(im_list_insert(&list, idx, (void *)(uintptr_t)(step + 1u), NULL), "10k insert");
+                edits++;
             } else if (op < 5u && n > 4u) {
                 uint32_t idx = rng_next() % n;
                 im_list_item_id gone = im_list_id_at(&list, idx);
                 CHECK(im_list_remove(&list, idx, NULL), "10k remove");
+                edits++;
                 sel_oracle_remove(&ora, gone);
                 uint32_t nn = im_list_count(&list);
                 if (ora.current_id == gone) {
@@ -1207,11 +1267,13 @@ static bool test_selection_model(void) {
             } else if (op < 8u && n > 1u) {
                 uint32_t a = rng_next() % n, b = rng_next() % n;
                 CHECK(im_list_move(&list, a, b), "10k move");
+                if (a != b) edits++;
             } else if (op < 10u && n > 0u) {
                 uint32_t idx = rng_next() % n;
                 im_list_item_id gone = im_list_id_at(&list, idx);
                 im_list_item_id fresh_id = 0u;
                 CHECK(im_list_replace(&list, idx, (void *)(uintptr_t)(step + 50000u), NULL, &fresh_id), "10k replace");
+                edits++;
                 sel_oracle_remove(&ora, gone);
                 if (ora.current_id == gone) ora.current_id = fresh_id;
                 if (ora.anchor_id == gone) ora.anchor_id = fresh_id;
@@ -1239,13 +1301,16 @@ static bool test_selection_model(void) {
                 /* Populated reset inside the 10k loop: old IDs are pruned and current/anchor fall back to index 0. */
                 void *rseed[6] = { (void *)11u, (void *)12u, (void *)13u, (void *)14u, (void *)15u, (void *)16u };
                 CHECK(im_list_reset(&list, rseed, 6u), "10k populated reset");
+                edits++;
                 ora.count = 0u;
                 if (ora.current_id != 0u) ora.current_id = im_list_id_at(&list, 0u);
                 if (ora.anchor_id != 0u) ora.anchor_id = ora.current_id;
             }
             CHECK(sel_matches_oracle(&sm, &ora), "10k selection+current+anchor oracle match");
         }
+        all_edits += edits;
     }
+    CHECK(all_edits >= 10000u, "10,000 edits of the list, counted");
 
     /* Transactional OOM on selection growth leaves previous selection unchanged. */
     im_selection_model_destroy(&sm);
@@ -1778,6 +1843,7 @@ static int run_entry(int argc, char **argv) {
               test_accelerators() &&
               test_access_keys() &&
               test_lists_and_incremental() &&
+              test_list_item_ownership() &&
               test_list_view_model() &&
               test_selection_model() &&
               test_round1_regressions();
