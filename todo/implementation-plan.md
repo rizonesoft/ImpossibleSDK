@@ -8,7 +8,7 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 26 | Checklist items: 142
+Sections: 28 | Checklist items: 152
 
 | Status | Reference   | Deliverable                                      | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------------ | ----------------------------- | ----- |
@@ -30,6 +30,8 @@ Sections: 26 | Checklist items: 142
 | [x]    | D01 T01 §16 | Remaining panels                                 | windows-host                  | 6     |
 | [x]    | D01 T01 §18 | Drawing speed budgets                            | windows-host                  | 6     |
 | [x]    | D01 T01 §19 | Corner smoothing doc polish                      | none                          | 2     |
+| [ ]    | D01 T01 §22 | Corner worked out once per row                   | windows-host                  | 5     |
+| [ ]    | D01 T01 §23 | Time from input to picture                       | windows-host, display-session | 5     |
 | [x]    | D01 T02 §1  | Bundled fonts and font lookup                    | windows-host                  | 6     |
 | [x]    | D01 T02 §2  | Glyph cache                                      | none                          | 5     |
 | [x]    | D01 T02 §6  | Icon set                                         | windows-host, display-session | 7     |
@@ -343,6 +345,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                            | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                                    | 5     |
 
-Progress: 104/281 verified sections, 61 ready to run now.
+Progress: 104/283 verified sections, 62 ready to run now.
 
-Checklist: 624/2031 items completed (includes Commit items).
+Checklist: 624/2041 items completed (includes Commit items).

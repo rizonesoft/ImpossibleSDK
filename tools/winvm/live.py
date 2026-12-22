@@ -3,6 +3,7 @@
 
     python3 tools/winvm/live.py            run a pass: 0 passed, 1 failed, 75 not now
     python3 tools/winvm/live.py --wait     the same, trying again every 2 minutes while the answer is not now
+    python3 tools/winvm/live.py --native-dpi FILE   the cases of reference/native-dpi.json at 100 % and 150 %, written to FILE
 
 Nothing owes a pass here: the `live` job of .github/workflows/build.yml is the proof, and this reproduces a red one. Not now
 means the machine is busy, another machine is running or memory is short. The design is
@@ -38,6 +39,8 @@ FLOOR_SECONDS = 1800    # of waiting; after that Hyper-V alone decides
 HARD_SECONDS = 270      # the guest turns itself off; with start and stop the turn stays within 300
 TURN_SECONDS = 340      # the last resort, below the 360 inventory waits
 RETRY_SECONDS = 120
+LIVE_JOB = r"python\python.exe repo\reference\live_job.py"
+NATIVE_DPI = r"python\python.exe repo\reference\native_dpi.py --display vm --out ..\out\native-dpi.json"
 
 
 def files(root):
@@ -55,6 +58,12 @@ def reference_sources(names):
             "icons/regular/Search.svg", "icons/regular/Search.20.svg",
         }:
             yield name
+
+
+def packed(names):
+    """What the job takes along: the tree without its symbols, more than 11,000 files, of which the program shows a few."""
+    shown = set(reference_sources(names))
+    return [name for name in names if name in shown or not (name.startswith("icons/") and name.endswith((".svg", ".png")))]
 
 
 def copy_reference_sources(root, dest, names):
@@ -170,7 +179,7 @@ def pack(root):
     job = work / "in"
     for part in ("repo", "python", "fonts"):
         shutil.rmtree(job / part, ignore_errors=True)
-    names = files(root)
+    names = packed(files(root))
     for name in names:
         target = job / "repo" / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -218,10 +227,10 @@ def pack(root):
     return work
 
 
-def command_for(settings, work, out, floor, bosun):
+def command_for(settings, work, out, floor, bosun, job=LIVE_JOB):
     machine = ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", there(HERE / "vm.ps1"), "-Run",
                "-Name", settings["name"], "-VmPath", settings["path"], "-In", there(work) + "\\in", "-Out", there(work) + "\\" + out,
-               "-Command", r"python\python.exe repo\reference\live_job.py", "-HardSec", str(HARD_SECONDS)]
+               "-Command", job, "-HardSec", str(HARD_SECONDS)]
     if settings.get("avoid"):
         machine += ["-Avoid", ",".join(settings["avoid"])]
     if not bosun:
@@ -238,14 +247,14 @@ def run_machine(command, out):
     return code, read(out / "result.json")
 
 
-def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, now=time.time):
+def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, now=time.time, native_dpi=None):
     if not settings.get("name"):
         print("not now: .conclave/local.toml names no machine ([winvm])")
         return NOT_NOW
     work = packer(root)
     out = work / f"out-{os.getpid()}-{int(now() * 1000)}"
     try:
-        code, result = machine(command_for(settings, work, out.name, floor, bool(shutil.which("bosun"))), out)
+        code, result = machine(command_for(settings, work, out.name, floor, bool(shutil.which("bosun")), NATIVE_DPI if native_dpi else LIVE_JOB), out)
         if (code == NOT_NOW and result.get("outcome") != "ran") or result.get("outcome") == "not-now" or (code == 4 and not result):
             print(f"not now: {result.get('reason', 'the machine is in use, or memory is short')}")
             return NOT_NOW
@@ -257,6 +266,8 @@ def attempt(root, settings, floor=FLOOR_MB, machine=run_machine, packer=pack, no
         if not passed:
             print(f"FAILED: exit {code}, {result or 'no result'}")
             return 1
+        if native_dpi:
+            shutil.copyfile(out / "native-dpi.json", native_dpi)
         print(f"passed in {result.get('seconds')} s")
         return 0
     finally:
@@ -273,12 +284,13 @@ def settings_of(root):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--wait", action="store_true")
+    parser.add_argument("--native-dpi", type=Path, metavar="FILE")
     given = parser.parse_args(argv)
     start = time.monotonic()
     while True:
         with alone(ROOT) as mine:
             if mine:
-                code = attempt(ROOT, settings_of(ROOT), floor_mb(time.monotonic() - start))
+                code = attempt(ROOT, settings_of(ROOT), floor_mb(time.monotonic() - start), native_dpi=given.native_dpi)
             else:
                 print("not now: another pass of this checkout is under way")
                 code = NOT_NOW

@@ -1,0 +1,196 @@
+#!/usr/bin/env python3
+"""Captures the cases of native-dpi.json on a display set to 100 % and then to 150 %, and puts the scale back (Windows only).
+
+    python reference/native_dpi.py --display vm|desktop --out FILE [--until HH:MM]
+
+WinUI rounds its layout to the pixels of the display it stands on, so this is the only capture that needs a display with another
+scale. It runs beside a packed Reference.exe, in the test machine (tools/winvm/live.py --native-dpi) or, only when the operator
+says so, on their desktop. The scale goes back when the capture ends in any way: a second process waits for the end of this one, and
+puts it back at --until at the latest. native-dpi.json is no part of the reference store, whose cases all stand at 100 %.
+"""
+import argparse
+import ctypes
+import datetime
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+STEPS = (100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500)
+SCALES = (100, 150)
+
+
+class Luid(ctypes.Structure):
+    _fields_ = [("low", ctypes.c_uint32), ("high", ctypes.c_int32)]
+
+
+class Header(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int32), ("size", ctypes.c_uint32), ("adapter", Luid), ("id", ctypes.c_uint32)]
+
+
+class SourceName(ctypes.Structure):
+    _fields_ = [("header", Header), ("name", ctypes.c_wchar * 32)]
+
+
+class GetScale(ctypes.Structure):
+    _fields_ = [("header", Header), ("least", ctypes.c_int32), ("now", ctypes.c_int32), ("most", ctypes.c_int32)]
+
+
+class SetScale(ctypes.Structure):
+    _fields_ = [("header", Header), ("step", ctypes.c_int32)]
+
+
+class MonitorInfo(ctypes.Structure):
+    _fields_ = [("size", ctypes.c_uint32), ("monitor", ctypes.c_int32 * 4), ("work", ctypes.c_int32 * 4), ("flags", ctypes.c_uint32), ("name", ctypes.c_wchar * 32)]
+
+
+def percent(scale):
+    """The scale in per cent. Windows counts its steps from the one it recommends, which is 0: least is that far below."""
+    return STEPS[scale.now - scale.least]
+
+
+def step_for(scale, wanted):
+    """The step to set for a scale in per cent. ValueError when the display does not offer it."""
+    step = STEPS.index(wanted) + scale.least
+    if step > scale.most:
+        raise ValueError(f"this display offers up to {STEPS[scale.most - scale.least]} %")
+    return step
+
+
+def primary_source():
+    """The adapter and number of the source that shows the primary display."""
+    user = ctypes.windll.user32
+    user.MonitorFromPoint.restype = ctypes.c_void_p
+    user.MonitorFromPoint.argtypes = [ctypes.c_int64, ctypes.c_uint32]
+    user.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    info = MonitorInfo(size=ctypes.sizeof(MonitorInfo))
+    if not user.GetMonitorInfoW(user.MonitorFromPoint(0, 1), ctypes.byref(info)):
+        raise OSError("no primary display")
+    paths, modes = ctypes.c_uint32(), ctypes.c_uint32()
+    if user.GetDisplayConfigBufferSizes(2, ctypes.byref(paths), ctypes.byref(modes)):
+        raise OSError("the display paths cannot be read")
+    path_bytes, mode_bytes = (ctypes.c_ubyte * (72 * paths.value))(), (ctypes.c_ubyte * (64 * modes.value))()
+    if user.QueryDisplayConfig(2, ctypes.byref(paths), path_bytes, ctypes.byref(modes), mode_bytes, None):
+        raise OSError("the display paths cannot be read")
+    for at in range(0, 72 * paths.value, 72):   # a path starts with its source: the adapter and the number on it
+        adapter, number = Luid.from_buffer(path_bytes, at), ctypes.c_uint32.from_buffer(path_bytes, at + 8).value
+        name = SourceName(Header(1, ctypes.sizeof(SourceName), adapter, number))
+        if user.DisplayConfigGetDeviceInfo(ctypes.byref(name)) == 0 and name.name == info.name:
+            return adapter, number
+    raise OSError("the primary display has no active path")
+
+
+def read_scale():
+    asked = GetScale(Header(-3, ctypes.sizeof(GetScale), *primary_source()))
+    code = ctypes.windll.user32.DisplayConfigGetDeviceInfo(ctypes.byref(asked))
+    if code:
+        raise OSError(f"the scale cannot be read ({code})")
+    return asked
+
+
+def set_scale(wanted):
+    """Sets the primary display to a scale in per cent, and returns when the display has it."""
+    now = read_scale()
+    if percent(now) != wanted:
+        given = SetScale(Header(-4, ctypes.sizeof(SetScale), *primary_source()), step_for(now, wanted))
+        code = ctypes.windll.user32.DisplayConfigSetDeviceInfo(ctypes.byref(given))
+        if code:
+            raise OSError(f"the scale cannot be set to {wanted} % ({code})")
+    for _ in range(50):
+        if percent(read_scale()) == wanted:
+            return
+        time.sleep(0.2)
+    raise OSError(f"the display did not take {wanted} %")
+
+
+def seconds_until(clock, now):
+    """From now to the next time the clock shows HH:MM."""
+    hour, minute = map(int, clock.split(":"))
+    end = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    return ((end if end > now else end + datetime.timedelta(days=1)) - now).total_seconds()
+
+
+def guard(pid, wanted, seconds):
+    """Waits for the end of the capture, not longer than the seconds given, and leaves the display with the scale it had."""
+    kernel = ctypes.windll.kernel32
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    handle = kernel.OpenProcess(0x100000, False, pid)
+    if handle:
+        kernel.WaitForSingleObject(handle, int(seconds * 1000))
+    set_scale(wanted)
+
+
+def larger_screen():
+    """The test machine starts with a small screen, for which Windows offers no 150 %."""
+    class Mode(ctypes.Structure):
+        _fields_ = [("name", ctypes.c_wchar * 32), ("versions", ctypes.c_uint16 * 2), ("size", ctypes.c_uint16), ("extra", ctypes.c_uint16), ("fields", ctypes.c_uint32),
+                    ("place", ctypes.c_int32 * 4), ("print", ctypes.c_int16 * 5), ("form", ctypes.c_wchar * 32), ("pixels", ctypes.c_uint16), ("bits", ctypes.c_uint32),
+                    ("width", ctypes.c_uint32), ("height", ctypes.c_uint32), ("rest", ctypes.c_uint32 * 10)]
+    mode = Mode(size=ctypes.sizeof(Mode), fields=0x180000, width=1920, height=1080)
+    code = ctypes.windll.user32.ChangeDisplaySettingsW(ctypes.byref(mode), 0)
+    if code:
+        raise OSError(f"the test machine did not take 1920 by 1080 ({code})")
+
+
+def capture(run, program, scale, folder):
+    """The cases at a scale, as cases of their own names."""
+    specs = json.loads((ROOT / "reference/native-dpi.json").read_text(encoding="utf-8"))["cases"]
+    for spec in specs:
+        spec.update(id=spec["id"].replace("-s150", f"-s{scale}"), scale=scale / 100)
+    cases = folder / f"cases-{scale}.json"
+    cases.write_text(json.dumps({"cases": specs}), encoding="utf-8")
+    out = folder / f"frames-{scale}"
+    run.run_reference(program, out, cases_path=cases)
+    kept = ("id", "scale", "host_rasterization_scale", "effective_rasterization_scale", "scale_mode", "layout")
+    return [{key: case[key] for key in kept} for case in json.loads((out / "cases.json").read_text(encoding="utf-8"))["cases"]]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--display", choices=("vm", "desktop"), help="whose display this is")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--until", help="the scale is back at this time at the latest, HH:MM")
+    parser.add_argument("--guard", nargs=3, metavar=("PID", "PERCENT", "SECONDS"), help=argparse.SUPPRESS)
+    given = parser.parse_args(argv)
+    if given.guard:
+        guard(int(given.guard[0]), int(given.guard[1]), float(given.guard[2]))
+        return 0
+    program = ROOT.parent / "exe/Reference.exe"
+    if not given.display or not given.out or not program.is_file() or os.name != "nt":
+        print("a capture changes the scale of a display: it needs --display, --out and a packed Reference.exe (tools/winvm/live.py)")
+        return 2
+    sys.path[:0] = [str(ROOT / "reference")]
+    import run
+    os.environ.update(IMPOSSIBLE_DISPLAY=given.display, IMPOSSIBLE_REFERENCE_MONITOR="primary")
+    if given.display == "vm":
+        larger_screen()
+    before = percent(read_scale())
+    print(f"scale before: {before} %", flush=True)
+    seconds = seconds_until(given.until, datetime.datetime.now()) if given.until else 900
+    subprocess.Popen([sys.executable, __file__, "--guard", str(os.getpid()), str(before), str(seconds)], creationflags=subprocess.CREATE_NO_WINDOW,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    found = []
+    try:
+        with tempfile.TemporaryDirectory(prefix="impossible-native-dpi-") as folder:
+            for scale in SCALES:
+                set_scale(scale)
+                time.sleep(3)   # the shell and its bars settle
+                found += capture(run, program, scale, Path(folder))
+    finally:
+        set_scale(before)
+        print(f"scale after: {percent(read_scale())} %", flush=True)
+    given.out.parent.mkdir(parents=True, exist_ok=True)
+    part = given.out.with_suffix(".part")
+    part.write_text(json.dumps({"cases": found}, indent=1) + "\n", encoding="utf-8", newline="\n")
+    os.replace(part, given.out)
+    print(f"{len(found)} cases in {given.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

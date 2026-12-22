@@ -262,6 +262,23 @@ class LivePass(unittest.TestCase):
                     time.sleep(0.02)
                 self.assertTrue(gone, f"grandchild pid {child_pid} still alive after process-group kill")
 
+    def test_the_pack_leaves_the_symbols_out_that_the_program_does_not_show(self):
+        """Copied one by one to a Windows disk, they kept a pass from starting for minutes (2026-12-22)."""
+        names = ["icons/regular/Calculator.svg", "icons/regular/Search.20.svg", "icons/more/Cube.svg", "icons/final-filled.png", "icons/source/core.py",
+                 "reference/run.py", "docs/a.svg"]
+        self.assertEqual(live.packed(names), ["icons/regular/Calculator.svg", "icons/regular/Search.20.svg", "icons/source/core.py", "reference/run.py", "docs/a.svg"])
+
+    def test_the_other_job_brings_its_file_back(self):
+        def ran(command, out):
+            self.commands.append(command)
+            out.mkdir(parents=True)
+            (out / "native-dpi.json").write_text("{}")
+            return 0, {"outcome": "ran", "exit": 0}
+        wanted = self.root / "got.json"
+        self.assertEqual(live.attempt(self.root, SETTINGS, machine=ran, packer=lambda root: self.work, native_dpi=wanted), 0)
+        self.assertIn(live.NATIVE_DPI, self.commands[-1])
+        self.assertEqual(wanted.read_text(), "{}")
+
     def test_pack_carries_every_binary_the_live_tests_ask_for(self):
         """A live test that asks for a binary the pack leaves out fails on the machine (2026-12-09: test-text.exe and
         test-input-focus.exe were missing), so the pack list is read from tests/test_live.py, not kept by hand."""

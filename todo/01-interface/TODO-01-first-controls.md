@@ -54,6 +54,8 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 19 | §19 | Corner smoothing doc polish | §1 | [x] |
 | 20 | §20 | Native 150% DPI fractional layout | §17 | [ ] |
 | 21 | §21 | Transition and bench P3 polish | §15, §18 | [x] |
+| 22 | §22 | Corner worked out once per row | §18 | [ ] |
+| 23 | §23 | Time from input to picture | §18, §22 | [ ] |
 
 ## 1. Exact corner smoothing
 
@@ -696,6 +698,56 @@ Non-blocking P3 follow-ups filed from `D01 T01 §15` (`docs/reviews/01-interface
 
 > **Verified:** 2026-12-13 | §21 | 8e76ece7f1fe1359ae7f7a8450a6ba1a5373d0d6
 > **Review:** `docs/reviews/d01-t01-s21.json`
+
+## 22. Corner worked out once per row
+
+The operator found Calculator slow on 2026-12-22 at 20:39, and the Watcher measured it on their screen: of the time of the window thread in the program, `shade_plain_span` took 28 to 33 percent and `inset` 24 to 25 percent, both in `ui/draw.c`. `inset` finds the number of chords of a corner again, with two square roots, for each of the subscanlines of each row and for each corner. A stroke looks at every pixel of its empty middle. A surface with premultiplied alpha takes the slow path for every pixel. The third cost, the division of 128 bits of a gradient, is repaired by the contribution `382d9e02`.
+
+**Requested-by:** impossible/watcher, operator report of 2026-12-22 20:39 (`operator-report-2026-12-22-slow-programs.md` of the Watcher)
+
+**Phase:** 1
+**Needs:** windows-host
+**Surface:** no
+
+**Threat model:** Portable C11, C23 and C++23 with no floating point and no system call. Shapes come from any program: empty, partly off the surface, wider than 32,767 px, with radii of 0 or larger than the shape, and with a hole larger than the shape. Several threads may draw on different surfaces, so nothing is kept in shared memory. No files.
+
+**Build order:**
+
+1. Record the pictures of the present code for made-up scenes. Done when: a check in the fixture compares the new path with the reference path, pixel by pixel.
+2. Take the repeated work out, one cause at a time, each with its cycles before and after. Done when: every scene has the same bytes and the budget of the new scenes holds.
+
+- [ ] Find the chords of a corner once per shape and the curve once per row for corners of one size, in `fit` and `extent` of `ui/draw.c`. Done when: the bytes are equal to the reference path for 2,000 made-up shapes, strokes and strokes with unequal edges, also under a transform and in a layer. Cheaper substitute: a cache in static memory, which two threads would share.
+- [ ] Leave the empty middle of a stroke out, in `shade_color` of `ui/draw.c`. Done when: the counters of `im_draw_get_stats` show no pixel drawn or looked at between the inner edges of a stroke of 200 by 40 px, and the bytes are equal. Cheaper substitute: a fast path for square corners only.
+- [ ] Give premultiplied surfaces the fast rows, in `shade_color` and `dispatch_const_span` of `ui/draw.c`. Done when: the bytes, alpha included, are equal to `blend_premul` for every pixel over made-up pictures below. Cheaper substitute: opaque colours alone.
+- [ ] Add the scenes `strokes_100` and `premul_100` to `tests/fixtures/bench.c` with their budgets in `tests/budgets.json`. Done when: `python3 tools/bench.py --check` passes, and fails with the old code put back. Cheaper substitute: one measurement by hand.
+- [ ] Commit: `ui: a corner is worked out once per row, and the middle of a stroke is left out`
+
+**Test checkpoint:** `python3 -m unittest tests.test_ui -k budgets -k corner` exits 0, and fails with the old `ui/draw.c`.
+
+## 23. Time from input to picture
+
+Nothing fails when a program is slow: the budgets of `§18` count cycles per pixel of single scenes, and no program has a limit from input to picture. On 2026-12-22 one full redraw of Calculator took 57 to 79 ms on the operator's screen, and they saw a hover half a second late. Every program gets one shared check on its real window.
+
+**Requested-by:** impossible/watcher, operator report of 2026-12-22 20:39 (`operator-report-2026-12-22-slow-programs.md` of the Watcher)
+
+**Phase:** 1
+**Needs:** windows-host, display-session
+**Surface:** no
+
+**Threat model:** Windows 11 x64. The check starts the program that was just built on a private desktop, so it takes no input from the operator and shows no window on their screen; it stops the whole process tree at the end and at a time limit. The machine may be busy: a slow machine is told apart from a slow program by a measure taken in the same minute, never by a higher limit. No network and no writes outside the build folder.
+
+**Build order:**
+
+1. Measure one hover and one click in a fixture window, from the message to the picture that is on the surface. Done when: a planted wait of 60 ms in the paint of the fixture is found.
+2. Give the check to every program through `tools/app_build.py`. Done when: the program that `tools/new_app.py` writes passes, and the same program with the planted wait fails.
+
+- [ ] Write `tools/input_time.py`, which moves the pointer over the window of a program and clicks, and times each until the window has drawn. Done when: it prints the median and the slowest of 40 hovers and 40 clicks for a fixture window. Cheaper substitute: the time of one paint call without its message.
+- [ ] Fail above 50 ms in the median for hover or click, in `tools/input_time.py`. Done when: a fixture that waits 60 ms in its paint fails, one that waits 20 ms passes, and a program without a window is left out by name. Cheaper substitute: a printed number.
+- [ ] Run it after the tests of every window program in `tools/app_build.py`, at the SDK the program pins. Done when: `tests/test_apps.py` shows that a slow program fails its build with the time in the message. Cheaper substitute: a page that asks programs to run it.
+- [ ] Say it in `docs/guide/own-program.md` and ask `impossible/calculator`, `impossible/minesweeper` and `impossible/sudoku` to adopt it. Done when: the page has the limit and the command, and the three requests are sent with the commit. Cheaper substitute: the page alone.
+- [ ] Commit: `tools: every window program shows its answer to input within 50 ms`
+
+**Test checkpoint:** `python3 -m unittest tests.test_apps -k input_time` exits 0 on Windows, and the planted wait fails.
 
 ## Verification
 
