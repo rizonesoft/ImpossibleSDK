@@ -6,12 +6,14 @@
 
 `start` gives a folder of your own with the SDK's newest main: make, commit and
 have Codex review the change there, and never in the SDK's own folder, where its
-run may be working. `finish` brings it onto the newest main and pushes that very
+run may be working. `finish` brings it onto the newest main, builds it, makes the
+generated parts of README.md again and runs the checks that take a moment, so that
+nothing waits an hour on GitHub to be told of those. It pushes that very
 commit to a branch of its own, `contribute/...`, where GitHub's Build runs the
 whole suite, split over its machines. Any number wait for theirs side by side. The
 first job that fails ends the wait and is told here. When all is green, one at a time
-goes to main; if other code reached main meanwhile, both are built together first and
-the quick test modules that either touches run (main's own Build runs all of them
+goes to main; if other code reached main meanwhile, both are built together first,
+README.md's parts are made again and the quick test modules that either touches run (main's own Build runs all of them
 again). Then the program in this folder is pinned to the commit and the folder is
 removed. What does not pass or does not fit is not pushed to main. A finish that was
 stopped goes on where it was when it is run again.
@@ -20,6 +22,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -37,13 +40,13 @@ STARTED, PROVED, LANDED = (f"refs/worktree/{name}" for name in ("started", "prov
 PROGRAM = "contribute-program"  # beside them: the folder that start was run from
 RUNS = {"Build", "pre-commit commits"}  # GitHub runs both for every commit
 PROOF_LIMIT = 6 * 60 * 60  # seconds: a Build takes about an hour and a half, after its wait for machines
-CHECK_LIMIT = 30 * 60  # seconds, with everybody else waiting
+CHECK_LIMIT = 30 * 60  # seconds for each step, with everybody else waiting at the landing
 QUICK = 60  # seconds of a test module on a GitHub machine: a longer one is left to main's Build
 
 
-def git(folder, *arguments):
+def git(folder, *arguments, config=()):
     clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    done = subprocess.run(["git", "-C", str(folder), *arguments], capture_output=True, text=True, timeout=600, env=clean)
+    done = subprocess.run(["git", "-C", str(folder), *(f for value in config for f in ("-c", value)), *arguments], capture_output=True, text=True, timeout=600, env=clean)
     if done.returncode:
         raise SystemExit(f"contribute: git {arguments[0]}: {(done.stderr or done.stdout).strip()}")
     return done.stdout.strip()
@@ -116,17 +119,40 @@ def proven(commit, branch, every=60):
         time.sleep(every)
 
 
-def checked(folder, modules):
-    """Build a commit and run some of its test modules."""
+def stage(folder, *command, cwd=None):
+    """One step of a check of this folder and its own build, whatever build the caller works with. It is stopped with all that it
+    started when it takes too long."""
+    import bootstrap
     import prove
-    prove._run_tree([sys.executable, "tools/build.py", *(["--modules", *modules] if modules else ["--no-test"])], cwd=folder, check=True, timeout=CHECK_LIMIT)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(IMPOSSIBLE_BUILD=str(Path(folder, "build", bootstrap.host())), IMPOSSIBLE_SDK_DIR=str(folder))
+    prove._run_tree(list(command), cwd=cwd or folder, env=env, check=True, timeout=CHECK_LIMIT)
 
 
-def changed(ours, theirs):
-    """The names of the files that either commit changed since they parted, or None if theirs has only new records."""
+def refreshed(folder, main):
+    """Build the commit in folder, commit the generated parts of README.md if they changed, and run the checks that take a moment.
+
+    The samples' size stands in README.md, so nearly every change of the library changes it: whoever adds one need not know."""
+    stage(folder, sys.executable, "tools/build.py", "--no-test")
+    stage(folder, sys.executable, "tools/site/build.py", "--sync")
+    if git(folder, "status", "--porcelain", "--untracked-files=no"):
+        git(folder, "commit", "-q", "-m", "site: the generated parts of README.md", "--", "README.md")
+    stage(folder, sys.executable, "tools/site/build.py", "--check", "--no-run", "--no-examples")
+    stage(folder, "sh", "scripts/hooks/pre-commit", "--commit-range", main, "HEAD")
+
+
+def checked(folder, modules):
+    """Run some test modules of a commit that is built."""
+    if modules:
+        stage(folder, sys.executable, "-B", "-m", "unittest", *modules, cwd=Path(folder, "tests"))
+
+
+def changed(ours, theirs, records=False):
+    """The names of the files that either commit changed since they parted, or None if theirs has only new records and those do not
+    count. They count for one that changes the plan or the site itself: README.md's table of what works is made from both."""
     base = git(SDK, "merge-base", ours, theirs)
     mine, new = (git(SDK, "diff", "--name-only", "--no-renames", base, side).splitlines() for side in (ours, theirs))
-    if all(name.startswith(("todo/", "docs/reviews/")) for name in new):
+    if not records and not any(name.startswith(("todo/", "site/")) for name in mine) and all(name.startswith(("todo/", "docs/reviews/")) for name in new):
         return None
     return {Path(name).name for name in mine + new}
 
@@ -144,19 +170,22 @@ def quick(folder, names):
 
 
 def placed(commit, main, check=None):
-    """The commit on top of main, made in a folder of its own: the program's folder stays as it is."""
+    """The commit on top of main, with README.md's generated parts made again, in a folder of its own: the program's folder
+    stays as it is. No check: main has only new records, and the commit is as good as it was."""
     with tempfile.TemporaryDirectory(dir=WORK, prefix="test-") as temp:
         tested = Path(temp, "sdk")
         git(SDK, "worktree", "add", "-q", "--detach", str(tested), commit)
         try:
             try:
-                git(tested, "rebase", "-q", main)
+                Path(temp, "attributes").write_text("/README.md merge=generated\n", encoding="utf-8")
+                merge = shlex.join([sys.executable, str(Path(__file__).resolve().parent / "readme_merge.py")])
+                git(tested, "rebase", "-q", main, config=("rebase.updateRefs=false", f"core.attributesFile={temp}/attributes", f"merge.generated.driver={merge} %O %A %B"))
             except SystemExit as error:
                 raise SystemExit(f"{error}\ncontribute: it does not fit on the newest main. In your folder: git fetch origin, git rebase origin/main, solve it, and run finish again")
-            result = git(tested, "rev-parse", "HEAD")
-            if check:
-                check(tested)
-            return result
+            if check and git(tested, "rev-parse", "HEAD") != main:
+                refreshed(tested, main)
+                check(tested, quick(tested, changed(git(tested, "rev-parse", "HEAD"), main, records=True) | changed(commit, main, records=True)))
+            return git(tested, "rev-parse", "HEAD")
         finally:
             git(SDK, "worktree", "remove", "--force", str(tested))
 
@@ -170,8 +199,7 @@ def land(folder, head, commit, check):
             git(SDK, "fetch", "-q", "origin", "main")
             main, result = git(SDK, "rev-parse", "origin/main"), commit
             if git(SDK, "merge-base", commit, main) != main:
-                names = changed(commit, main)
-                result = placed(commit, main, None if names is None else lambda tested: check(tested, quick(tested, names)))
+                result = placed(commit, main, None if changed(commit, main) is None else check)
             if result == main:
                 raise SystemExit("contribute: main holds all of it already")
             git(folder, "update-ref", f"{LANDED}/{head}", result)  # a receipt first: it counts once main holds it
@@ -228,7 +256,7 @@ def finish(folder, program, prove=proven, check=checked):
         tested = ref(folder, f"{PROVED}/{head}")
         branch = tested and f"contribute/{folder.name}/{tested[:12]}"
         if branch not in branches(folder):  # otherwise an earlier finish waited for this one
-            tested = placed(head, git(SDK, "rev-parse", "origin/main"))
+            tested = placed(head, git(SDK, "rev-parse", "origin/main"), check)
             if tested == git(SDK, "rev-parse", "origin/main"):
                 raise SystemExit("contribute: main holds all of it already")
             branch = f"contribute/{folder.name}/{tested[:12]}"
@@ -269,6 +297,6 @@ if __name__ == "__main__":
     try:
         main()
     except subprocess.CalledProcessError as error:
-        raise SystemExit(f"contribute: together with the newest main the build or a test failed ({error.returncode}); nothing was pushed to main")
+        raise SystemExit(f"contribute: on the newest main this failed ({error.returncode}), and nothing was pushed to main: {' '.join(map(str, error.cmd))}")
     except subprocess.TimeoutExpired as error:
         raise SystemExit(f"contribute: the check with the newest main took over {error.timeout:.0f} s and was stopped; nothing was pushed to main")

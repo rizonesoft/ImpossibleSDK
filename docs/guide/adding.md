@@ -12,7 +12,7 @@ python3 ../SDK/tools/contribute.py start
 python3 ../SDK/tools/contribute.py finish <folder>
 ```
 
-Make and commit the change in the folder that `start` prints. `finish` brings it onto the newest main and pushes it to a branch of its own, where GitHub builds it and runs the whole suite. That takes about an hour and a half, so let it wait in the background. If a job fails, `finish` stops and names what failed. When all is green, it puts the commit on main and pins your program to it.
+Make and commit the change in the folder that `start` prints. `finish` brings it onto the newest main, builds it, brings the sizes in `README.md` up to date and runs the checks that take a moment. Then it pushes the result to a branch of its own, where GitHub builds it and runs the whole suite. That takes about an hour and a half, so let it wait in the background. If a job fails, `finish` stops and names what failed. When all is green, it puts the commit on main and pins your program to it.
 
 If other code reached main in the meantime, both are built together and the quick tests that either touches run first. Your folder stays as you left it. A `finish` that was stopped goes on where it was when you run it again.
 
