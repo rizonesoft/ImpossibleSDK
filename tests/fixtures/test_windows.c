@@ -1078,31 +1078,50 @@ static void limit_on_dismiss(im_popup_handle handle, void *user) {
     im_window_set_max_size(user, 400, 0);
 }
 
-/* Windows 11 sizes a window once more after it has answered a new scale, a few pixels off. */
+/* The size that a window makes of what Windows 11 sets on its own after a change of scale. */
+static SIZE own_size(HWND h, int cx, int cy) {
+    WINDOWPOS pos = {.hwnd = h, .cx = cx, .cy = cy, .flags = 0x01080000 | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE};
+    SendMessageW(h, WM_WINDOWPOSCHANGING, 0, (LPARAM)&pos);
+    return (SIZE){pos.cx, pos.cy};
+}
+
+static bool wider_on_scale(im_window *window, const im_event *event) {
+    if (event->kind == IM_DPI_CHANGED) im_window_set_client_size(window, 400, 241);
+    return false;
+}
+
 static int test_size_after_scale_change(void) {
     im_window w = {.title = L"New scale", .width = 320, .height = 241, .min_width = 200, .min_height = 100, .paint = simple_paint};
     CHECK(im_window_open(&w, false), "open New scale");
     HWND h = w.state->native;
-    int dpi = (int)GetDpiForWindow(h);
+    int dpi = (int)GetDpiForWindow(h), other = dpi == 144 ? 96 : 144;
     RECT outer, client;
-    GetWindowRect(h, &outer);
-    int cx = outer.right - outer.left, cy = outer.bottom - outer.top;
-    CHECK(SetWindowPos(h, NULL, 0, 0, cx + 3, cy + 2, SWP_NOMOVE | SWP_NOZORDER) && GetClientRect(h, &client) &&
-          client.right == dip_px(320, dpi) + 3 && client.bottom == dip_px(241, dpi) + 2, "without a new scale a small difference counts");
-    CHECK(im_window_set_client_size(&w, 320, 241), "back to the exact size");
-    for (int off = -3; off <= 3; off += 6) {
-        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
-        CHECK(SetWindowPos(h, NULL, outer.left + 5, outer.top, cx + off, cy + off, SWP_NOZORDER) && GetClientRect(h, &client) &&
-              client_is(&client, 320, 241, dpi) && w.state->logical_width == 320 && w.state->logical_height == 241 &&
-              GetWindowRect(h, &client) && client.left == outer.left + 5, "the exact size stays, and the move counts");
+    SIZE size;
+    CHECK(GetWindowRect(h, &outer) && (size = own_size(h, 700, 600)).cx == 700 && size.cy == 600, "without a new scale Windows' size counts");
+    for (int turn = 0; turn < 2; turn++) {
+        int now = turn ? dpi : other;
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(now, now), (LPARAM)&outer);
+        CHECK(GetWindowRect(h, &outer) && GetClientRect(h, &client) && client_is(&client, 320, 241, now), "fitted to the new scale");
+        int cx = outer.right - outer.left, cy = outer.bottom - outer.top;
+        for (int off = -4; off <= 4; off += 4) {
+            size = own_size(h, cx + off, cy - off);
+            CHECK(size.cx == cx && size.cy == cy, "the exact size stays, however often Windows sets its own");
+        }
+        size = own_size(h, cx + 60, cy);
+        CHECK(size.cx == cx + 60 && size.cy == cy, "a size that is no near miss is one that Windows means");
+        for (int more = 1; more <= 2; more++)
+            CHECK(SetWindowPos(h, NULL, 0, 0, cx + more, cy, SWP_NOMOVE | SWP_NOZORDER) && GetClientRect(h, &client) &&
+                  client.right == dip_px(320, now) + more, "a program can set a size close to it, and again");
+        CHECK(im_window_set_client_size(&w, 320, 241), "back to the exact size");
     }
-    CHECK(im_window_set_client_size(&w, 322, 241) && GetClientRect(h, &client) && client_is(&client, 322, 241, dpi),
-          "the app still sets a size close to it");
-    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
-    CHECK(SetWindowPos(h, NULL, 0, 0, cx + 60, cy, SWP_NOMOVE | SWP_NOZORDER) && GetClientRect(h, &client) &&
-          client.right == dip_px(320, dpi) + 60, "a larger difference is another size");
-    CHECK(SetWindowPos(h, NULL, 0, 0, cx + 62, cy, SWP_NOMOVE | SWP_NOZORDER) && GetClientRect(h, &client) &&
-          client.right == dip_px(320, dpi) + 62, "and after it a small one counts again");
+    CHECK(im_window_set_state(&w, IM_WINDOW_MAXIMIZED) && im_window_set_state(&w, IM_WINDOW_NORMAL) && GetWindowRect(h, &outer), "maximized and back");
+    size = own_size(h, outer.right - outer.left + 2, outer.bottom - outer.top);
+    CHECK(size.cx == outer.right - outer.left + 2, "which ends the wait for it");
+    w.event = wider_on_scale;
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&outer);
+    CHECK(GetWindowRect(h, &outer) && GetClientRect(h, &client) && client_is(&client, 400, 241, other), "the app chooses a size for the new scale");
+    size = own_size(h, outer.right - outer.left - dip_px(80, other) + 2, outer.bottom - outer.top - 2);
+    CHECK(size.cx == outer.right - outer.left && size.cy == outer.bottom - outer.top, "and Windows' late one does not replace that");
     im_window_close(&w);
     return 0;
 }

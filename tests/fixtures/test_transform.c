@@ -1152,6 +1152,7 @@ static void test_wide_division(void) {
     }
     CHECK(exact, "the wide quotient leaves a rest below the divisor");
     CHECK(by_sign, "the signed quotient rounds toward zero");
+    CHECK(im_sdiv128_i64(INT64_MIN, 1) == INT64_MIN && im_sdiv128_i64((__int128)INT64_MIN * 3, 3) == INT64_MIN, "the least quotient fits");
     unsigned __int128 none = 1u;
     im_udiv128_u64((unsigned __int128)5u << 64, 0u, &none);
     CHECK(none == 0u && im_sdiv128_i64(5, 0) == 0, "a division by zero gives zero");

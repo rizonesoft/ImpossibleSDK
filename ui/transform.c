@@ -67,6 +67,7 @@ static unsigned __int128 udiv128(unsigned __int128 num, unsigned __int128 den) {
         im_udiv128_u64(num, (uint64_t)den, &num);
         return num;
     }
+    if (num < den) return 0;
     unsigned __int128 q = 0, r = 0;
     for (int i = 127; i >= 0; i--) {
         r = (r << 1) | ((num >> i) & 1u);
@@ -85,7 +86,7 @@ int64_t im_sdiv128_i64(__int128 num, int64_t den) {
     if (num < 0) { un = (unsigned __int128)(-(num + 1)) + 1u; neg = !neg; } else { un = (unsigned __int128)num; }
     if (den < 0) { ud = (unsigned __int128)(-(den + 1)) + 1u; neg = !neg; } else { ud = (unsigned __int128)den; }
     unsigned __int128 q = udiv128(un, ud);
-    return neg ? -(int64_t)q : (int64_t)q;
+    return (int64_t)(neg ? 0u - (uint64_t)q : (uint64_t)q);
 }
 
 static __int128 round_div_128(__int128 num, __int128 den) {

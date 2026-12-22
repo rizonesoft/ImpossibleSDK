@@ -1955,22 +1955,21 @@ dispatch:
         break;
     }
     case WM_WINDOWPOSCHANGING: {
-        /* WORKAROUND: after a display changed its scale, Windows 11 puts each window at its old size times the new scale, up
-           to a second after WM_DPICHANGED was answered. No message asks the window about it. That size misses the exact one
-           by a few pixels, as frames do not grow in proportion. The next difference that is no larger is dropped. */
+        /* WORKAROUND: after a display changed its scale, Windows 11 sets a size of its own that it scaled in proportion, up to
+           a second after WM_DPICHANGED was answered. No message asks the window about it, and it misses the exact size by a
+           few pixels. Its two undocumented flags tell it from a program's call, as SetWindowPos refuses them. */
         WINDOWPOS *pos = (WINDOWPOS *)longer;
+        const UINT internal = 0x01080000;
         RECT outer;
         use_default = true;
-        if (!st || !pos || !st->dpi_fitted_at || (pos->flags & SWP_NOSIZE) || st->dpi_change_depth || st->programmatic_move_depth ||
-            !GetWindowRect(handle, &outer)) break;
-        int cx = outer.right - outer.left, cy = outer.bottom - outer.top, slack = dip_to_px(5, st->current_dpi);
-        if (pos->cx == cx && pos->cy == cy) break;
-        if (!st->in_size_move && !(GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MAXIMIZE | WS_MINIMIZE)) &&
-            (win_event_now_ms() | 1u) - st->dpi_fitted_at < 5000u && pos->cx - cx < slack && cx - pos->cx < slack && pos->cy - cy < slack &&
-            cy - pos->cy < slack) {
-            pos->cx = cx;
-            pos->cy = cy;
-        } else st->dpi_fitted_at = 0;
+        if (st && pos && st->dpi_fitted_at && (pos->flags & (internal | SWP_NOSIZE)) == internal &&
+            (win_event_now_ms() | 1u) - st->dpi_fitted_at < 5000u && GetWindowRect(handle, &outer)) {
+            int slack = dip_to_px(5, st->current_dpi), dx = pos->cx - st->dpi_fitted.cx, dy = pos->cy - st->dpi_fitted.cy;
+            if (dx < slack && -dx < slack && dy < slack && -dy < slack) {
+                pos->cx = outer.right - outer.left;
+                pos->cy = outer.bottom - outer.top;
+            }
+        }
         break;
     }
     case WM_GETMINMAXINFO: {
@@ -2541,7 +2540,9 @@ dispatch:
                     st->pending_dpi_fit_on_restore = true;
                 } else if ((GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MAXIMIZE | WS_MINIMIZE)) == 0) {
                     st->pending_dpi_fit_on_restore = false;
-                    st->dpi_fitted_at = win_event_now_ms() | 1u;
+                    RECT outer;
+                    st->dpi_fitted_at = GetWindowRect(handle, &outer) ? win_event_now_ms() | 1u : 0u;
+                    if (st->dpi_fitted_at) st->dpi_fitted = (SIZE){outer.right - outer.left, outer.bottom - outer.top};
                 }
             }
         }
