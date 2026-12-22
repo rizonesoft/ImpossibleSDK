@@ -65,44 +65,36 @@ static inline im_fixed map_scale64(im_fixed v, int64_t side, int grid) {
     return clamp_i64_to_fx(scaled);
 }
 
-static void transform_icon_segs(const im_path_seg *src, uint16_t count, im_path_seg *dst,
-                                int64_t ox, int64_t oy, int64_t side, int grid, bool mirror) {
-    for (uint16_t i = 0; i < count; i++) {
-        im_path_seg s = src[i];
+/* Decodes one compiled path into dst (im_icon_paths[path].seg_count segments), mapped to the icon's box. The generator
+   refuses any other operation, and arcs are compiled to cubics. */
+static void load_icon_path(uint16_t path, im_path_seg *dst,
+                           int64_t ox, int64_t oy, int64_t side, int grid, bool mirror) {
+    const im_icon_path *p = &im_icon_paths[path];
+    const uint8_t *ops = &im_icon_path_ops[p->op_start];
+    const uint16_t *ref = &im_icon_path_refs[p->ref_start];
+    for (uint16_t i = 0; i < p->seg_count; i++) {
+        im_path_seg s = { .cmd = (im_path_cmd)ops[i] };
+        im_fixed *const xy[6] = { &s.x1, &s.y1, &s.x2, &s.y2, &s.x3, &s.y3 };
+        int n = 0;
         switch (s.cmd) {
             case IM_PATH_MOVE:
             case IM_PATH_LINE:
-                s.x1 = map_coord64(s.x1, ox, side, grid, mirror);
-                s.y1 = map_coord64(s.y1, oy, side, grid, false);
+                n = 2;
                 break;
             case IM_PATH_QUAD:
-                s.x1 = map_coord64(s.x1, ox, side, grid, mirror);
-                s.y1 = map_coord64(s.y1, oy, side, grid, false);
-                s.x2 = map_coord64(s.x2, ox, side, grid, mirror);
-                s.y2 = map_coord64(s.y2, oy, side, grid, false);
+                n = 4;
                 break;
             case IM_PATH_CUBIC:
-                s.x1 = map_coord64(s.x1, ox, side, grid, mirror);
-                s.y1 = map_coord64(s.y1, oy, side, grid, false);
-                s.x2 = map_coord64(s.x2, ox, side, grid, mirror);
-                s.y2 = map_coord64(s.y2, oy, side, grid, false);
-                s.x3 = map_coord64(s.x3, ox, side, grid, mirror);
-                s.y3 = map_coord64(s.y3, oy, side, grid, false);
+                n = 6;
                 break;
-            case IM_PATH_ARC:
-                s.x1 = map_scale64(s.x1, side, grid);
-                s.y1 = map_scale64(s.y1, side, grid);
-                s.x2 = map_coord64(s.x2, ox, side, grid, mirror);
-                s.y2 = map_coord64(s.y2, oy, side, grid, false);
-                if (mirror) {
-                    s.angle_deg = -s.angle_deg;
-                    s.sweep = !s.sweep;
-                }
-                break;
-            case IM_PATH_CLOSE:
             default:
                 break;
         }
+        for (int k = 0; k < n; k += 2) {
+            *xy[k] = map_coord64(im_icon_coords[ref[k]], ox, side, grid, mirror);
+            *xy[k + 1] = map_coord64(im_icon_coords[ref[k + 1]], oy, side, grid, false);
+        }
+        ref += n;
         dst[i] = s;
     }
 }
@@ -362,7 +354,7 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
 
     uint16_t max_segs = 0u;
     for (uint16_t ci = 0; ci < var.cmd_count; ci++) {
-        uint16_t scnt = im_icon_cmds[var.cmd_start + ci].seg_count;
+        uint16_t scnt = im_icon_paths[im_icon_cmds[var.cmd_start + ci].path].seg_count;
         if (scnt > max_segs) max_segs = scnt;
     }
     if (max_segs == 0u) return true;
@@ -410,10 +402,10 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
     bool ok = true;
     for (uint16_t ci = 0; ci < var.cmd_count && ok; ci++) {
         const im_icon_cmd *cmd = &im_icon_cmds[var.cmd_start + ci];
-        if (cmd->seg_count == 0u) continue;
-        transform_icon_segs(&im_icon_path_segs[cmd->seg_start], cmd->seg_count, tmp_segs,
-                            ox, oy, side, grid, mirror);
-        im_path_data pd = { tmp_segs, cmd->seg_count, IM_FILL_NON_ZERO };
+        uint16_t seg_count = im_icon_paths[cmd->path].seg_count;
+        if (seg_count == 0u) continue;
+        load_icon_path(cmd->path, tmp_segs, ox, oy, side, grid, mirror);
+        im_path_data pd = { tmp_segs, seg_count, IM_FILL_NON_ZERO };
 
         zero_u32(part_buf, px_count);
 
@@ -491,14 +483,14 @@ static bool icon_draw_internal(im_surface *surface, im_allocator alloc, im_icon_
         bool use_oshader = (outline_shader != NULL) && have_inv;
         for (uint16_t ci = 0; ci < var.cmd_count && ok; ci++) {
             const im_icon_cmd *cmd = &im_icon_cmds[var.cmd_start + ci];
-            if (cmd->seg_count == 0u) continue;
+            uint16_t seg_count = im_icon_paths[cmd->path].seg_count;
+            if (seg_count == 0u) continue;
             bool is_cut = (cmd->op == IM_ICON_OP_CUT_FILL ||
                            cmd->op == IM_ICON_OP_CUT_STROKE ||
                            cmd->op == IM_ICON_OP_CUT_FILL_STROKE);
             if (is_cut) continue;
-            transform_icon_segs(&im_icon_path_segs[cmd->seg_start], cmd->seg_count, tmp_segs,
-                                ox, oy, side, grid, mirror);
-            im_path_data pd = { tmp_segs, cmd->seg_count, IM_FILL_NON_ZERO };
+            load_icon_path(cmd->path, tmp_segs, ox, oy, side, grid, mirror);
+            im_path_data pd = { tmp_segs, seg_count, IM_FILL_NON_ZERO };
             zero_u32(part_buf, px_count);
             bool closed = (cmd->flags & IM_ICON_F_CLOSED) != 0u;
             im_stroke_style st = {

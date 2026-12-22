@@ -1394,11 +1394,42 @@ def get_status(repo_root=ROOT, *, store=None, build_dir=None, backend=None, read
     }
 
 
+def prove_publication(commit, repo_root=ROOT, *, build_dir=None, expected_cases=None, windows=None):
+    """Refuse unless the published page is the one of exactly this commit, every case passed, and Windows itself can read
+    the page and decode every picture at the size of its case. Returns what was proved."""
+    repo_root = Path(repo_root)
+    page = (Path(build_dir) if build_dir is not None else repo_root / "build" / _host_platform()) / "visual"
+    try:
+        manifest = json.loads((page / "manifest.json").read_text(encoding="utf-8"))
+        html = (page / "index.html").read_text(encoding="utf-8")
+        meta, run_id = manifest["meta"], manifest["run_id"]
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        raise VisualPageError(f"no readable published page at {page}: {exc}") from exc
+    if len(commit) != 40 or meta.get("commit") != commit:
+        raise VisualPageError(f"the page shows {meta.get('commit')}, not {commit}")
+    if commit[:7] not in html:
+        raise VisualPageError(f"index.html does not name {commit[:7]}")
+    if not meta.get("ci_run_id"):
+        raise VisualPageError("the page names no Build")
+    if is_wsl_with_windows_interop() if windows is None else windows:
+        unc = [subprocess.check_output(["wslpath", "-w", str(p)], text=True).strip()
+               for p in (Path(__file__).resolve(), repo_root.resolve(), page.parent.resolve())]
+        cp = _run_tree_kill(["python.exe", unc[0], "prove", "--commit", commit, "--repo", unc[1], "--build-dir", unc[2]], timeout=300)
+        if cp.returncode != 0:
+            raise VisualPageError(f"Windows cannot read the page: {(cp.stderr or cp.stdout or '').strip()[-400:]}")
+        return json.loads(cp.stdout)
+    loaded, failed = validate_staged_visual_dump(page, run_id, expected_cases or expected_visual_cases(repo_root))
+    if failed or meta.get("overall_status") != "PASS":
+        raise VisualPageError(f"the page does not pass: {meta.get('overall_status')}, failed cases {failed[:3]}")
+    return {"commit": commit, "ci_run_id": meta["ci_run_id"], "cases": len(loaded["entries"]),
+            "pictures": 3 * len(loaded["entries"]), "read_on": "Windows" if os.name == "nt" else "this host", "page": str(page)}
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    for name in ("update", "status", "restore-link", "install-schedule", "uninstall-schedule"):
+    for name in ("update", "status", "prove", "restore-link", "install-schedule", "uninstall-schedule"):
         sp = sub.add_parser(name)
         sp.add_argument("--repo", type=Path, default=ROOT, help="SDK repository path")
         sp.add_argument("--store", type=Path, default=None, help="persistent visual store outside repo and caches")
@@ -1411,6 +1442,8 @@ def main(argv=None):
             sp.add_argument("--strict-exit", action="store_true", help="exit 2 when published visual status is FAIL")
         elif name == "status":
             sp.add_argument("--json", action="store_true", help="emit JSON status")
+        elif name == "prove":
+            sp.add_argument("--commit", required=True, help="full SHA the published page must show")
         elif name == "install-schedule":
             sp.add_argument("--interval", type=int, default=2, help="poll interval in minutes (default 2)")
 
@@ -1444,6 +1477,9 @@ def main(argv=None):
                 if st["state"].get("last_error"):
                     print(f"last_error: {st['state']['last_error']}")
             return 0 if st["healthy"] else 1
+        if args.command == "prove":
+            print(json.dumps(prove_publication(args.commit, args.repo, build_dir=args.build_dir)))
+            return 0
         if args.command == "restore-link":
             st_root = resolve_configured_store(args.repo, store=args.store)
             ok = ensure_visual_link(st_root, args.repo, build_dir=args.build_dir)

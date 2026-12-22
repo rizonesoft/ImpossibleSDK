@@ -376,7 +376,7 @@
    "regular",
    "filled"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "AspectRatio",
@@ -448,7 +448,7 @@
    "regular",
    "filled"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "FastForward",
@@ -776,7 +776,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "Save",
@@ -1072,7 +1072,7 @@
    "regular",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "Lock",
@@ -1125,7 +1125,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "Warning",
@@ -1238,7 +1238,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "TimeLanguage",
@@ -1303,10 +1303,9 @@
  {
   "name": "Battery10",
   "codepoint": "U+E83F",
-  "meaning": "battery, nearly full",
+  "meaning": "battery, full (level 10 of 10)",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ],
   "mirror": false
@@ -1314,10 +1313,9 @@
  {
   "name": "BatteryCharging9",
   "codepoint": "U+E83E",
-  "meaning": "battery, charging",
+  "meaning": "battery, charging (level 9 of 10)",
   "styles": [
    "regular",
-   "filled",
    "accent"
   ],
   "mirror": false
@@ -1513,7 +1511,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "Feedback",
@@ -1670,7 +1668,7 @@
    "regular",
    "filled"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "OpenFolderHorizontal",
@@ -2038,6 +2036,4027 @@
   "meaning": "backspace, delete the last digit",
   "styles": [
    "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Checkbox",
+  "codepoint": "U+E739",
+  "meaning": "an empty check box",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CheckboxComposite",
+  "codepoint": "U+E73A",
+  "meaning": "a checked box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CheckboxFill",
+  "codepoint": "U+E73B",
+  "meaning": "the filled square behind a check mark",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CheckboxCompositeReversed",
+  "codepoint": "U+E73D",
+  "meaning": "a filled check box with its check mark cut out; its symbol is 2 px like the status glyphs",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RadioBtnOff",
+  "codepoint": "U+ECCA",
+  "meaning": "a radio button that is not chosen",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RadioBtnOn",
+  "codepoint": "U+ECCB",
+  "meaning": "a chosen radio button",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ToggleLeft",
+  "codepoint": "U+F19E",
+  "meaning": "a switch with its knob at the left",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ToggleRight",
+  "codepoint": "U+F19F",
+  "meaning": "a switch with its knob at the right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Phone",
+  "codepoint": "U+E717",
+  "meaning": "a phone handset: call",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Comment",
+  "codepoint": "U+E90A",
+  "meaning": "a comment (an empty speech bubble)",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Message",
+  "codepoint": "U+E8BD",
+  "meaning": "a message being written (a speech bubble with three dots)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MailReply",
+  "codepoint": "U+E8CA",
+  "meaning": "reply to the sender",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "Reply",
+  "codepoint": "U+E97A",
+  "meaning": "reply",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "MailReplyAll",
+  "codepoint": "U+E8C2",
+  "meaning": "reply to everyone",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "MailForward",
+  "codepoint": "U+E89C",
+  "meaning": "forward a message",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "Dislike",
+  "codepoint": "U+E8E0",
+  "meaning": "dislike (thumb down)",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SendFill",
+  "codepoint": "U+E725",
+  "meaning": "send, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "MailFill",
+  "codepoint": "U+E8A8",
+  "meaning": "mail, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FolderFill",
+  "codepoint": "U+E8D5",
+  "meaning": "a folder, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PinFill",
+  "codepoint": "U+E841",
+  "meaning": "pin, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Read",
+  "codepoint": "U+E8C3",
+  "meaning": "a message that was read (an open envelope)",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AddFriend",
+  "codepoint": "U+E8FA",
+  "meaning": "add a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CommandPrompt",
+  "codepoint": "U+E756",
+  "meaning": "a command prompt: a window with a title bar and a prompt",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ClosePane",
+  "codepoint": "U+E89F",
+  "meaning": "close the side pane",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "OpenPane",
+  "codepoint": "U+E8A0",
+  "meaning": "open the side pane",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "DockLeft",
+  "codepoint": "U+E90C",
+  "meaning": "dock a panel to the left",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "DockRight",
+  "codepoint": "U+E90D",
+  "meaning": "dock a panel to the right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "DockBottom",
+  "codepoint": "U+E90E",
+  "meaning": "dock a panel to the bottom",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Slideshow",
+  "codepoint": "U+E786",
+  "meaning": "play a slide show",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ToolTip",
+  "codepoint": "U+E82F",
+  "meaning": "a tip (a label that points down)",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Bookmarks",
+  "codepoint": "U+E8A4",
+  "meaning": "a bookmark",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "Dictionary",
+  "codepoint": "U+E82D",
+  "meaning": "a dictionary, a book",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalendarDay",
+  "codepoint": "U+E8BF",
+  "meaning": "one day in a calendar",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalendarWeek",
+  "codepoint": "U+E8C0",
+  "meaning": "one week in a calendar",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Work",
+  "codepoint": "U+E821",
+  "meaning": "work (a briefcase)",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Bank",
+  "codepoint": "U+E825",
+  "meaning": "a bank",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Package",
+  "codepoint": "U+E7B8",
+  "meaning": "a package (a box). Its middle edge is one pixel column, so it follows the above-left centring rule",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Education",
+  "codepoint": "U+E7BE",
+  "meaning": "education (a graduation cap)",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ShoppingCart",
+  "codepoint": "U+E7BF",
+  "meaning": "a shopping cart",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Megaphone",
+  "codepoint": "U+E789",
+  "meaning": "an announcement (a megaphone)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LightningBolt",
+  "codepoint": "U+E945",
+  "meaning": "power, quick (a lightning bolt)",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Ethernet",
+  "codepoint": "U+E839",
+  "meaning": "a wired network (a network socket)",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Audio",
+  "codepoint": "U+E8D6",
+  "meaning": "audio (a single note)",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Blocked",
+  "codepoint": "U+E733",
+  "meaning": "blocked, not allowed",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ReturnKey",
+  "codepoint": "U+E751",
+  "meaning": "the Enter key",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dialpad",
+  "codepoint": "U+E75F",
+  "meaning": "a dial pad",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MultiSelect",
+  "codepoint": "U+E762",
+  "meaning": "choose several items (a list with ticks)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "Contrast",
+  "codepoint": "U+E7A1",
+  "meaning": "contrast",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Crop",
+  "codepoint": "U+E7A8",
+  "meaning": "crop a picture",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Rotate",
+  "codepoint": "U+E7AD",
+  "meaning": "turn a picture to the right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Move",
+  "codepoint": "U+E7C2",
+  "meaning": "move in any direction. Its arms meet on one pixel row and column, so it follows the above-left centring rule",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Location",
+  "codepoint": "U+E81D",
+  "meaning": "my location (a sight). It is built on one pixel row and column, so it follows the above-left centring rule",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Switch",
+  "codepoint": "U+E8AB",
+  "meaning": "swap two things",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Go",
+  "codepoint": "U+E8AD",
+  "meaning": "go (an arrow in a circle). The arrow lies on one pixel row, so it follows the above-left centring rule",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "Scan",
+  "codepoint": "U+E8FE",
+  "meaning": "scan. The scan line lies on one pixel row",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Stopwatch",
+  "codepoint": "U+E916",
+  "meaning": "a stopwatch. Its button and hand share one pixel column, so it follows the above-left centring rule",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Code",
+  "codepoint": "U+E943",
+  "meaning": "code",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RepeatOne",
+  "codepoint": "U+E8ED",
+  "meaning": "repeat this one",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalculatorAddition",
+  "codepoint": "U+E948",
+  "meaning": "add (a calculator key). The family is built on one pixel row and column, so it follows the above-left centring rule",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalculatorSubtract",
+  "codepoint": "U+E949",
+  "meaning": "subtract (a calculator key). The family is built on one pixel row and column, so it follows the above-left centring rule",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalculatorMultiply",
+  "codepoint": "U+E947",
+  "meaning": "multiply (a calculator key). The family is built on one pixel row and column, so it follows the above-left centring rule. Its diagonals look longer than straight strokes, so it is a little smaller than the plus",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalculatorDivide",
+  "codepoint": "U+E94A",
+  "meaning": "divide (a calculator key). The family is built on one pixel row and column, so it follows the above-left centring rule",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalculatorEqualTo",
+  "codepoint": "U+E94E",
+  "meaning": "equals (a calculator key). The family is built on one pixel row and column, so it follows the above-left centring rule",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalculatorPercentage",
+  "codepoint": "U+E94C",
+  "meaning": "percent (a calculator key). The family is built on one pixel row and column, so it follows the above-left centring rule",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalculatorNegate",
+  "codepoint": "U+E94D",
+  "meaning": "change the sign (a calculator key). The family is built on one pixel row and column, so it follows the above-left centring rule",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalculatorSquareroot",
+  "codepoint": "U+E94B",
+  "meaning": "square root (a calculator key)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BackSpaceQWERTY",
+  "codepoint": "U+E750",
+  "meaning": "the Backspace key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BackSpaceQWERTYSm",
+  "codepoint": "U+E925",
+  "meaning": "the Backspace key on a small keyboard",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BackSpaceQWERTYMd",
+  "codepoint": "U+E926",
+  "meaning": "the Backspace key on a medium keyboard",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BackSpaceQWERTYLg",
+  "codepoint": "U+EB96",
+  "meaning": "the Backspace key on a large keyboard",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AllAppsMirrored",
+  "codepoint": "U+EA40",
+  "meaning": "the right-to-left form of AllApps (all apps): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BookmarksMirrored",
+  "codepoint": "U+EA41",
+  "meaning": "the right-to-left form of Bookmarks (a bookmark): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BulletedListMirrored",
+  "codepoint": "U+EA42",
+  "meaning": "the right-to-left form of BulletedList (a bulleted list): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeBackMirrored",
+  "codepoint": "U+EA47",
+  "meaning": "the right-to-left form of ChromeBack (go back (caption bar)): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ClearSelectionMirrored",
+  "codepoint": "U+EA48",
+  "meaning": "the right-to-left form of ClearSelection (clear the selection): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ClosePaneMirrored",
+  "codepoint": "U+EA49",
+  "meaning": "the right-to-left form of ClosePane (close the side pane): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DockRightMirrored",
+  "codepoint": "U+EA4B",
+  "meaning": "the right-to-left form of DockRight (dock a panel to the right): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DockLeftMirrored",
+  "codepoint": "U+EA4C",
+  "meaning": "the right-to-left form of DockLeft (dock a panel to the left): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GoMirrored",
+  "codepoint": "U+EA4F",
+  "meaning": "the right-to-left form of Go (go (an arrow in a circle). The arrow lies on one pixel row, so it follows the above-left centring rule): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HelpMirrored",
+  "codepoint": "U+EA51",
+  "meaning": "the right-to-left form of Help (help (a question in a circle)): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ListMirrored",
+  "codepoint": "U+EA55",
+  "meaning": "the right-to-left form of List (a list): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MailForwardMirrored",
+  "codepoint": "U+EA56",
+  "meaning": "the right-to-left form of MailForward (forward a message): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MailReplyMirrored",
+  "codepoint": "U+EA57",
+  "meaning": "the right-to-left form of MailReply (reply to the sender): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MailReplyAllMirrored",
+  "codepoint": "U+EA58",
+  "meaning": "the right-to-left form of MailReplyAll (reply to everyone): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OpenPaneMirrored",
+  "codepoint": "U+EA5B",
+  "meaning": "the right-to-left form of OpenPane (open the side pane): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OpenWithMirrored",
+  "codepoint": "U+EA5C",
+  "meaning": "the right-to-left form of OpenWith (open with another app): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SendMirrored",
+  "codepoint": "U+EA63",
+  "meaning": "the right-to-left form of Send (send (a paper plane)): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SendFillMirrored",
+  "codepoint": "U+EA64",
+  "meaning": "the right-to-left form of SendFill (send, solid): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MultiSelectMirrored",
+  "codepoint": "U+EA98",
+  "meaning": "the right-to-left form of MultiSelect (choose several items (a list with ticks)): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EditMirrored",
+  "codepoint": "U+EB7E",
+  "meaning": "the right-to-left form of Edit (edit (a pencil)): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ActionCenterMirrored",
+  "codepoint": "U+ED0D",
+  "meaning": "the right-to-left form of ActionCenter (the action centre (a message)): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalendarMirrored",
+  "codepoint": "U+ED28",
+  "meaning": "the right-to-left form of Calendar (a calendar, a date): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ReplyMirrored",
+  "codepoint": "U+EE35",
+  "meaning": "the right-to-left form of Reply (reply): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BackMirrored",
+  "codepoint": "U+F0D2",
+  "meaning": "the right-to-left form of Back (go back): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ForwardMirrored",
+  "codepoint": "U+F0D3",
+  "meaning": "the right-to-left form of Forward (go forward): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "UnknownMirrored",
+  "codepoint": "U+F22E",
+  "meaning": "the right-to-left form of Unknown (unknown, a question): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PageMirrored",
+  "codepoint": "U+F56E",
+  "meaning": "the right-to-left form of Page (a page): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Battery0",
+  "codepoint": "U+E850",
+  "meaning": "battery (level 0 of 10, empty)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatteryCharging0",
+  "codepoint": "U+E85A",
+  "meaning": "battery, charging (level 0 of 10, empty)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatterySaver0",
+  "codepoint": "U+E863",
+  "meaning": "battery, saving power (level 0 of 10, empty); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Battery1",
+  "codepoint": "U+E851",
+  "meaning": "battery (level 1 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatteryCharging1",
+  "codepoint": "U+E85B",
+  "meaning": "battery, charging (level 1 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatterySaver1",
+  "codepoint": "U+E864",
+  "meaning": "battery, saving power (level 1 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Battery2",
+  "codepoint": "U+E852",
+  "meaning": "battery (level 2 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatteryCharging2",
+  "codepoint": "U+E85C",
+  "meaning": "battery, charging (level 2 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatterySaver2",
+  "codepoint": "U+E865",
+  "meaning": "battery, saving power (level 2 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Battery3",
+  "codepoint": "U+E853",
+  "meaning": "battery (level 3 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatteryCharging3",
+  "codepoint": "U+E85D",
+  "meaning": "battery, charging (level 3 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatterySaver3",
+  "codepoint": "U+E866",
+  "meaning": "battery, saving power (level 3 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Battery4",
+  "codepoint": "U+E854",
+  "meaning": "battery (level 4 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatteryCharging4",
+  "codepoint": "U+E85E",
+  "meaning": "battery, charging (level 4 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatterySaver4",
+  "codepoint": "U+E867",
+  "meaning": "battery, saving power (level 4 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Battery5",
+  "codepoint": "U+E855",
+  "meaning": "battery (level 5 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatteryCharging5",
+  "codepoint": "U+E85F",
+  "meaning": "battery, charging (level 5 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatterySaver5",
+  "codepoint": "U+E868",
+  "meaning": "battery, saving power (level 5 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Battery6",
+  "codepoint": "U+E856",
+  "meaning": "battery (level 6 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatteryCharging6",
+  "codepoint": "U+E860",
+  "meaning": "battery, charging (level 6 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatterySaver6",
+  "codepoint": "U+E869",
+  "meaning": "battery, saving power (level 6 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Battery7",
+  "codepoint": "U+E857",
+  "meaning": "battery (level 7 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatteryCharging7",
+  "codepoint": "U+E861",
+  "meaning": "battery, charging (level 7 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatterySaver7",
+  "codepoint": "U+E86A",
+  "meaning": "battery, saving power (level 7 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Battery8",
+  "codepoint": "U+E858",
+  "meaning": "battery (level 8 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatteryCharging8",
+  "codepoint": "U+E862",
+  "meaning": "battery, charging (level 8 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatterySaver8",
+  "codepoint": "U+E86B",
+  "meaning": "battery, saving power (level 8 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Battery9",
+  "codepoint": "U+E859",
+  "meaning": "battery (level 9 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatterySaver9",
+  "codepoint": "U+EA94",
+  "meaning": "battery, saving power (level 9 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatteryCharging10",
+  "codepoint": "U+EA93",
+  "meaning": "battery, charging (level 10 of 10, full)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatterySaver10",
+  "codepoint": "U+EA95",
+  "meaning": "battery, saving power (level 10 of 10, full); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatteryUnknown",
+  "codepoint": "U+E996",
+  "meaning": "battery, charge not known",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatteryUnknownCharging",
+  "codepoint": "U+EB1A",
+  "meaning": "battery, charging, charge not known",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBattery0",
+  "codepoint": "U+EBA0",
+  "meaning": "a phone's battery (level 0 of 10, empty)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatteryCharging0",
+  "codepoint": "U+EBAB",
+  "meaning": "a phone's battery, charging (level 0 of 10, empty)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatterySaver0",
+  "codepoint": "U+EBB6",
+  "meaning": "a phone's battery, saving power (level 0 of 10, empty); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBattery1",
+  "codepoint": "U+EBA1",
+  "meaning": "a phone's battery (level 1 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatteryCharging1",
+  "codepoint": "U+EBAC",
+  "meaning": "a phone's battery, charging (level 1 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatterySaver1",
+  "codepoint": "U+EBB7",
+  "meaning": "a phone's battery, saving power (level 1 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBattery2",
+  "codepoint": "U+EBA2",
+  "meaning": "a phone's battery (level 2 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatteryCharging2",
+  "codepoint": "U+EBAD",
+  "meaning": "a phone's battery, charging (level 2 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatterySaver2",
+  "codepoint": "U+EBB8",
+  "meaning": "a phone's battery, saving power (level 2 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBattery3",
+  "codepoint": "U+EBA3",
+  "meaning": "a phone's battery (level 3 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatteryCharging3",
+  "codepoint": "U+EBAE",
+  "meaning": "a phone's battery, charging (level 3 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatterySaver3",
+  "codepoint": "U+EBB9",
+  "meaning": "a phone's battery, saving power (level 3 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBattery4",
+  "codepoint": "U+EBA4",
+  "meaning": "a phone's battery (level 4 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatteryCharging4",
+  "codepoint": "U+EBAF",
+  "meaning": "a phone's battery, charging (level 4 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatterySaver4",
+  "codepoint": "U+EBBA",
+  "meaning": "a phone's battery, saving power (level 4 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBattery5",
+  "codepoint": "U+EBA5",
+  "meaning": "a phone's battery (level 5 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatteryCharging5",
+  "codepoint": "U+EBB0",
+  "meaning": "a phone's battery, charging (level 5 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatterySaver5",
+  "codepoint": "U+EBBB",
+  "meaning": "a phone's battery, saving power (level 5 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBattery6",
+  "codepoint": "U+EBA6",
+  "meaning": "a phone's battery (level 6 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatteryCharging6",
+  "codepoint": "U+EBB1",
+  "meaning": "a phone's battery, charging (level 6 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatterySaver6",
+  "codepoint": "U+EBBC",
+  "meaning": "a phone's battery, saving power (level 6 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBattery7",
+  "codepoint": "U+EBA7",
+  "meaning": "a phone's battery (level 7 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatteryCharging7",
+  "codepoint": "U+EBB2",
+  "meaning": "a phone's battery, charging (level 7 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatterySaver7",
+  "codepoint": "U+EBBD",
+  "meaning": "a phone's battery, saving power (level 7 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBattery8",
+  "codepoint": "U+EBA8",
+  "meaning": "a phone's battery (level 8 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatteryCharging8",
+  "codepoint": "U+EBB3",
+  "meaning": "a phone's battery, charging (level 8 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatterySaver8",
+  "codepoint": "U+EBBE",
+  "meaning": "a phone's battery, saving power (level 8 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBattery9",
+  "codepoint": "U+EBA9",
+  "meaning": "a phone's battery (level 9 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatteryCharging9",
+  "codepoint": "U+EBB4",
+  "meaning": "a phone's battery, charging (level 9 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatterySaver9",
+  "codepoint": "U+EBBF",
+  "meaning": "a phone's battery, saving power (level 9 of 10); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBattery10",
+  "codepoint": "U+EBAA",
+  "meaning": "a phone's battery (level 10 of 10, full)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatteryCharging10",
+  "codepoint": "U+EBB5",
+  "meaning": "a phone's battery, charging (level 10 of 10, full)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatterySaver10",
+  "codepoint": "U+EBC0",
+  "meaning": "a phone's battery, saving power (level 10 of 10, full); the charge is cut back around the leaf",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatteryUnknown",
+  "codepoint": "U+EC02",
+  "meaning": "a phone's battery, charge not known",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBatteryUnknownCharging",
+  "codepoint": "U+EB17",
+  "meaning": "a phone's battery, charging, charge not known",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBattery0",
+  "codepoint": "U+F5F2",
+  "meaning": "battery, standing (level 0 of 10, empty)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBatteryCharging0",
+  "codepoint": "U+F5FD",
+  "meaning": "battery, standing, charging (level 0 of 10, empty)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBattery1",
+  "codepoint": "U+F5F3",
+  "meaning": "battery, standing (level 1 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBatteryCharging1",
+  "codepoint": "U+F5FE",
+  "meaning": "battery, standing, charging (level 1 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBattery2",
+  "codepoint": "U+F5F4",
+  "meaning": "battery, standing (level 2 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBatteryCharging2",
+  "codepoint": "U+F5FF",
+  "meaning": "battery, standing, charging (level 2 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBattery3",
+  "codepoint": "U+F5F5",
+  "meaning": "battery, standing (level 3 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBatteryCharging3",
+  "codepoint": "U+F600",
+  "meaning": "battery, standing, charging (level 3 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBattery4",
+  "codepoint": "U+F5F6",
+  "meaning": "battery, standing (level 4 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBatteryCharging4",
+  "codepoint": "U+F601",
+  "meaning": "battery, standing, charging (level 4 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBattery5",
+  "codepoint": "U+F5F7",
+  "meaning": "battery, standing (level 5 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBatteryCharging5",
+  "codepoint": "U+F602",
+  "meaning": "battery, standing, charging (level 5 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBattery6",
+  "codepoint": "U+F5F8",
+  "meaning": "battery, standing (level 6 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBatteryCharging6",
+  "codepoint": "U+F603",
+  "meaning": "battery, standing, charging (level 6 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBattery7",
+  "codepoint": "U+F5F9",
+  "meaning": "battery, standing (level 7 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBatteryCharging7",
+  "codepoint": "U+F604",
+  "meaning": "battery, standing, charging (level 7 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBattery8",
+  "codepoint": "U+F5FA",
+  "meaning": "battery, standing (level 8 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBatteryCharging8",
+  "codepoint": "U+F605",
+  "meaning": "battery, standing, charging (level 8 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBattery9",
+  "codepoint": "U+F5FB",
+  "meaning": "battery, standing (level 9 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBatteryCharging9",
+  "codepoint": "U+F606",
+  "meaning": "battery, standing, charging (level 9 of 10)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBattery10",
+  "codepoint": "U+F5FC",
+  "meaning": "battery, standing (level 10 of 10, full)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBatteryCharging10",
+  "codepoint": "U+F607",
+  "meaning": "battery, standing, charging (level 10 of 10, full)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VerticalBatteryUnknown",
+  "codepoint": "U+F608",
+  "meaning": "battery, standing, charge not known",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BatterySaver",
+  "codepoint": "U+F432",
+  "meaning": "battery saver (a battery with a leaf)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBars1",
+  "codepoint": "U+E86C",
+  "meaning": "signal strength, 1 of 5 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobSignal1",
+  "codepoint": "U+EC37",
+  "meaning": "a phone's signal strength, 1 of 5 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBars2",
+  "codepoint": "U+E86D",
+  "meaning": "signal strength, 2 of 5 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobSignal2",
+  "codepoint": "U+EC38",
+  "meaning": "a phone's signal strength, 2 of 5 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBars3",
+  "codepoint": "U+E86E",
+  "meaning": "signal strength, 3 of 5 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobSignal3",
+  "codepoint": "U+EC39",
+  "meaning": "a phone's signal strength, 3 of 5 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBars4",
+  "codepoint": "U+E86F",
+  "meaning": "signal strength, 4 of 5 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobSignal4",
+  "codepoint": "U+EC3A",
+  "meaning": "a phone's signal strength, 4 of 5 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBars5",
+  "codepoint": "U+E870",
+  "meaning": "signal strength, 5 of 5 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobSignal5",
+  "codepoint": "U+EC3B",
+  "meaning": "a phone's signal strength, 5 of 5 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ZeroBars",
+  "codepoint": "U+E904",
+  "meaning": "signal strength, 0 of 4 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OneBar",
+  "codepoint": "U+E905",
+  "meaning": "signal strength, 1 of 4 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TwoBars",
+  "codepoint": "U+E906",
+  "meaning": "signal strength, 2 of 4 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ThreeBars",
+  "codepoint": "U+E907",
+  "meaning": "signal strength, 3 of 4 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FourBars",
+  "codepoint": "U+E908",
+  "meaning": "signal strength, 4 of 4 bars; an empty bar keeps a short stub",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBarsAni1",
+  "codepoint": "U+EAA1",
+  "meaning": "looking for a signal, step 1 of 3: one bar at a time",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBarsAni2",
+  "codepoint": "U+EAA2",
+  "meaning": "looking for a signal, step 2 of 3: one bar at a time",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBarsAni3",
+  "codepoint": "U+EAA3",
+  "meaning": "looking for a signal, step 3 of 3: one bar at a time",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VolumeBars",
+  "codepoint": "U+EBC5",
+  "meaning": "a level meter (four equal steps up)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalNotConnected",
+  "codepoint": "U+E871",
+  "meaning": "no signal (empty bars with a cross)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalError",
+  "codepoint": "U+ED2E",
+  "meaning": "a fault with the signal (bars with an exclamation mark)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalRoaming",
+  "codepoint": "U+EC1E",
+  "meaning": "roaming (bars with an R)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBarsVPN2",
+  "codepoint": "U+F8C5",
+  "meaning": "signal strength, 2 of 5 bars, over a VPN (a small solid shield)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBarsVPN3",
+  "codepoint": "U+F8C6",
+  "meaning": "signal strength, 3 of 5 bars, over a VPN (a small solid shield)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBarsVPN4",
+  "codepoint": "U+F8C7",
+  "meaning": "signal strength, 4 of 5 bars, over a VPN (a small solid shield)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBarsVPN5",
+  "codepoint": "U+F8C8",
+  "meaning": "signal strength, 5 of 5 bars, over a VPN (a small solid shield)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Wifi1",
+  "codepoint": "U+E872",
+  "meaning": "Wi-Fi strength, 1 of 4, drawn to lie on a dimmed full Wi-Fi symbol, so only the waves that are reached are here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiAni1",
+  "codepoint": "U+EAA5",
+  "meaning": "looking for Wi-Fi, step 1: the waves grow outwards",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifi1",
+  "codepoint": "U+EC3C",
+  "meaning": "a phone's Wi-Fi strength, 1 of 4, drawn to lie on a dimmed full Wi-Fi symbol, so only the waves that are reached are here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Wifi2",
+  "codepoint": "U+E873",
+  "meaning": "Wi-Fi strength, 2 of 4, drawn to lie on a dimmed full Wi-Fi symbol, so only the waves that are reached are here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiAni2",
+  "codepoint": "U+EAA8",
+  "meaning": "looking for Wi-Fi, step 2: the waves grow outwards",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifi2",
+  "codepoint": "U+EC3D",
+  "meaning": "a phone's Wi-Fi strength, 2 of 4, drawn to lie on a dimmed full Wi-Fi symbol, so only the waves that are reached are here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Wifi3",
+  "codepoint": "U+E874",
+  "meaning": "Wi-Fi strength, 3 of 4, drawn to lie on a dimmed full Wi-Fi symbol, so only the waves that are reached are here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifi3",
+  "codepoint": "U+EC3E",
+  "meaning": "a phone's Wi-Fi strength, 3 of 4, drawn to lie on a dimmed full Wi-Fi symbol, so only the waves that are reached are here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifi4",
+  "codepoint": "U+EC3F",
+  "meaning": "a phone's Wi-Fi strength, 4 of 4, drawn to lie on a dimmed full Wi-Fi symbol, so only the waves that are reached are here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiError0",
+  "codepoint": "U+EB5A",
+  "meaning": "Wi-Fi with a fault, strength 0 of 4 (a cross)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiWarning0",
+  "codepoint": "U+EB5F",
+  "meaning": "Wi-Fi without internet, strength 0 of 4 (an exclamation mark)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiError1",
+  "codepoint": "U+EB5B",
+  "meaning": "Wi-Fi with a fault, strength 1 of 4 (a cross)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiWarning1",
+  "codepoint": "U+EB60",
+  "meaning": "Wi-Fi without internet, strength 1 of 4 (an exclamation mark)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifiWarning1",
+  "codepoint": "U+F473",
+  "meaning": "a phone's Wi-Fi without internet, strength 1 of 4 (an exclamation mark)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiError2",
+  "codepoint": "U+EB5C",
+  "meaning": "Wi-Fi with a fault, strength 2 of 4 (a cross)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiWarning2",
+  "codepoint": "U+EB61",
+  "meaning": "Wi-Fi without internet, strength 2 of 4 (an exclamation mark)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifiWarning2",
+  "codepoint": "U+F474",
+  "meaning": "a phone's Wi-Fi without internet, strength 2 of 4 (an exclamation mark)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiVPN3",
+  "codepoint": "U+F8C2",
+  "meaning": "Wi-Fi over a VPN, strength 2 of 4 (a small solid shield)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiError3",
+  "codepoint": "U+EB5D",
+  "meaning": "Wi-Fi with a fault, strength 3 of 4 (a cross)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiWarning3",
+  "codepoint": "U+EB62",
+  "meaning": "Wi-Fi without internet, strength 3 of 4 (an exclamation mark)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifiWarning3",
+  "codepoint": "U+F475",
+  "meaning": "a phone's Wi-Fi without internet, strength 3 of 4 (an exclamation mark)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiVPN4",
+  "codepoint": "U+F8C3",
+  "meaning": "Wi-Fi over a VPN, strength 3 of 4 (a small solid shield)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiError4",
+  "codepoint": "U+EB5E",
+  "meaning": "Wi-Fi with a fault, strength 4 of 4 (a cross)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiWarning4",
+  "codepoint": "U+EB63",
+  "meaning": "Wi-Fi without internet, strength 4 of 4 (an exclamation mark)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifiWarning4",
+  "codepoint": "U+F476",
+  "meaning": "a phone's Wi-Fi without internet, strength 4 of 4 (an exclamation mark)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiVPN5",
+  "codepoint": "U+F8C4",
+  "meaning": "Wi-Fi over a VPN, strength 4 of 4 (a small solid shield)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiAttentionOverlay",
+  "codepoint": "U+E998",
+  "meaning": "the exclamation mark laid over a Wi-Fi symbol",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VPNOverlay",
+  "codepoint": "U+F8C0",
+  "meaning": "the small solid shield of WifiVPN3 to WifiVPN5 by itself, laid over a network symbol that runs over a VPN",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VPNRoamingOverly",
+  "codepoint": "U+F8C1",
+  "meaning": "the small R laid over a network symbol that is roaming over a VPN",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiHotspot",
+  "codepoint": "U+E88A",
+  "meaning": "a Wi-Fi hotspot (a point sending both ways)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifiHotspot",
+  "codepoint": "U+EC44",
+  "meaning": "a phone that shares its connection (a phone sending waves)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EthernetError",
+  "codepoint": "U+EB55",
+  "meaning": "a wired network with a fault (a cross)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EthernetWarning",
+  "codepoint": "U+EB56",
+  "meaning": "a wired network without internet (an exclamation mark)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EthernetVPN",
+  "codepoint": "U+F8CC",
+  "meaning": "a wired network over a VPN (a small solid shield)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NetworkOffline",
+  "codepoint": "U+F384",
+  "meaning": "no internet (a globe with a cross)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NetworkConnectedCheckmark",
+  "codepoint": "U+F386",
+  "meaning": "the internet is reached (a globe with a tick)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EthernetAni1",
+  "codepoint": "U+EAA4",
+  "meaning": "connecting to a wired network (a socket with moving points)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NetworkConnected",
+  "codepoint": "U+F385",
+  "meaning": "connected to a network (three computers on one line)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NetworkTower",
+  "codepoint": "U+EC05",
+  "meaning": "a mobile network (a mast)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiEthernet",
+  "codepoint": "U+EE77",
+  "meaning": "Wi-Fi and a wired network together",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VPN",
+  "codepoint": "U+E705",
+  "meaning": "a VPN (a shield with a key line through it)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusVPN",
+  "codepoint": "U+E889",
+  "meaning": "connected over a VPN (a shield with a key)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusSecured",
+  "codepoint": "U+F809",
+  "meaning": "the connection is secure (a closed lock)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusUnsecure",
+  "codepoint": "U+EB59",
+  "meaning": "the connection is not secure (an open lock)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusCircle",
+  "codepoint": "U+EA81",
+  "meaning": "the disc of a status mark. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusCircleInner",
+  "codepoint": "U+F137",
+  "meaning": "the inner disc of a status mark, 1 px inside the outer one. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusCircleRing",
+  "codepoint": "U+F138",
+  "meaning": "the ring of a status mark. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusTriangle",
+  "codepoint": "U+EA82",
+  "meaning": "the triangle of a status mark. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusTriangleOuter",
+  "codepoint": "U+F139",
+  "meaning": "the outer triangle of a warning mark. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusTriangleInner",
+  "codepoint": "U+F13A",
+  "meaning": "the inner triangle of a warning mark, 1 px inside the outer one. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusTriangleExclamation",
+  "codepoint": "U+F13B",
+  "meaning": "the exclamation mark that sits in the warning triangle. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusWarning",
+  "codepoint": "U+EA84",
+  "meaning": "the exclamation mark that sits in the status disc. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusError",
+  "codepoint": "U+EA83",
+  "meaning": "the cross that sits in the status disc. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusCheckmark",
+  "codepoint": "U+F1D8",
+  "meaning": "the tick that sits in the status disc. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusInfo",
+  "codepoint": "U+F3CC",
+  "meaning": "the letter i that sits in the status disc. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusErrorFull",
+  "codepoint": "U+EB90",
+  "meaning": "an error mark (a disc with a cross). Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusCircleBlock",
+  "codepoint": "U+F140",
+  "meaning": "status: not allowed (a disc with a bar). Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusCircleBlock2",
+  "codepoint": "U+F141",
+  "meaning": "status: blocked (a disc with a slanting bar). Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusCircleQuestionMark",
+  "codepoint": "U+F142",
+  "meaning": "status: a question (a disc with a question mark). Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusCircleSync",
+  "codepoint": "U+F143",
+  "meaning": "status: working on it (a disc with turning arrows). Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusCircleLeft",
+  "codepoint": "U+EBFD",
+  "meaning": "the disc of a status mark at the left edge, with room for text on its right. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusTriangleLeft",
+  "codepoint": "U+EBFE",
+  "meaning": "the triangle of a status mark at the left edge, with room for text on its right. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusErrorLeft",
+  "codepoint": "U+EBFF",
+  "meaning": "the cross laid over StatusCircleLeft: it stands in the middle of that disc, not at the edge. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusWarningLeft",
+  "codepoint": "U+EC00",
+  "meaning": "the exclamation mark laid over StatusCircleLeft: it stands in the middle of that disc, not at the edge. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusCheckmarkLeft",
+  "codepoint": "U+F1D9",
+  "meaning": "the tick laid over StatusCircleLeft: it stands in the middle of that disc, not at the edge. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusInfoLeft",
+  "codepoint": "U+F3CD",
+  "meaning": "the letter i laid over StatusCircleLeft: it stands in the middle of that disc, not at the edge. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusCircle7",
+  "codepoint": "U+F0B6",
+  "meaning": "a small status mark, half the usual size by design: a disc",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusCheckmark7",
+  "codepoint": "U+F0B7",
+  "meaning": "a small status mark, half the usual size by design: done (a tick)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusErrorCircle7",
+  "codepoint": "U+F0B8",
+  "meaning": "a small status mark, half the usual size by design: an error (a cross)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusExclamationCircle7",
+  "codepoint": "U+F12F",
+  "meaning": "a small status mark, half the usual size by design: a warning (an exclamation mark)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusPause7",
+  "codepoint": "U+F175",
+  "meaning": "a small status mark, half the usual size by design: paused (two bars)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusDiamondOuter",
+  "codepoint": "U+F178",
+  "meaning": "the diamond of a status mark. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusDiamondInner",
+  "codepoint": "U+F179",
+  "meaning": "the inner diamond of a status mark, inside the outer one. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusSquareOuter",
+  "codepoint": "U+EB33",
+  "meaning": "the square of a status mark. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusSquarePause",
+  "codepoint": "U+EB34",
+  "meaning": "the two pause bars that sit in the status square. Part of a status mark, laid over or under another; by Brand's rule status marks are solid shapes and their symbols may be 2 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PageSolid",
+  "codepoint": "U+E729",
+  "meaning": "a page, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PinnedFill",
+  "codepoint": "U+E842",
+  "meaning": "pinned, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VideoSolid",
+  "codepoint": "U+EA0C",
+  "meaning": "a video, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalendarSolid",
+  "codepoint": "U+EA89",
+  "meaning": "a calendar, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HomeSolid",
+  "codepoint": "U+EA8A",
+  "meaning": "home, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ContactSolid",
+  "codepoint": "U+EA8C",
+  "meaning": "a person, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AirplaneSolid",
+  "codepoint": "U+EB4C",
+  "meaning": "aeroplane mode, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WorkSolid",
+  "codepoint": "U+EB4E",
+  "meaning": "work, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CompletedSolid",
+  "codepoint": "U+EC61",
+  "meaning": "done, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SettingsSolid",
+  "codepoint": "U+F8B0",
+  "meaning": "settings, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LikeSolid",
+  "codepoint": "U+F3BF",
+  "meaning": "like, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DislikeSolid",
+  "codepoint": "U+F3C0",
+  "meaning": "do not like, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "InfoSolid",
+  "codepoint": "U+F167",
+  "meaning": "information, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WarningSolid",
+  "codepoint": "U+F736",
+  "meaning": "a warning, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ColorSolid",
+  "codepoint": "U+F354",
+  "meaning": "colour, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MicrophoneSolidBold",
+  "codepoint": "U+F8B1",
+  "meaning": "a microphone, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Pinned",
+  "codepoint": "U+E840",
+  "meaning": "pinned",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StopSolid",
+  "codepoint": "U+EE95",
+  "meaning": "stop, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CircleShapeSolid",
+  "codepoint": "U+F63C",
+  "meaning": "a circle, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Info2",
+  "codepoint": "U+EA1F",
+  "meaning": "information (in a square)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "QuarterStarLeft",
+  "codepoint": "U+F0CA",
+  "meaning": "the left quarter of a rating star, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "QuarterStarRight",
+  "codepoint": "U+F0CB",
+  "meaning": "the right quarter of a rating star, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HalfStarLeft",
+  "codepoint": "U+E7C6",
+  "meaning": "the left half of a rating star, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HalfStarRight",
+  "codepoint": "U+E7C7",
+  "meaning": "the right half of a rating star, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ThreeQuarterStarLeft",
+  "codepoint": "U+F0CC",
+  "meaning": "the left three quarters of a rating star, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ThreeQuarterStarRight",
+  "codepoint": "U+F0CD",
+  "meaning": "the right three quarters of a rating star, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OutlineQuarterStarLeft",
+  "codepoint": "U+F0E5",
+  "meaning": "the left quarter of a rating star in outline, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OutlineQuarterStarRight",
+  "codepoint": "U+F0E6",
+  "meaning": "the right quarter of a rating star in outline, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OutlineHalfStarLeft",
+  "codepoint": "U+F0E7",
+  "meaning": "the left half of a rating star in outline, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OutlineStarLeftHalf",
+  "codepoint": "U+F0F7",
+  "meaning": "the left half of a rating star in outline, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OutlineHalfStarRight",
+  "codepoint": "U+F0E8",
+  "meaning": "the right half of a rating star in outline, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OutlineStarRightHalf",
+  "codepoint": "U+F0F8",
+  "meaning": "the right half of a rating star in outline, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OutlineThreeQuarterStarLeft",
+  "codepoint": "U+F0E9",
+  "meaning": "the left three quarters of a rating star in outline, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OutlineThreeQuarterStarRight",
+  "codepoint": "U+F0EA",
+  "meaning": "the right three quarters of a rating star in outline, to lie on a whole star",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "UnfavoriteStarSolid",
+  "codepoint": "U+E8D9",
+  "meaning": "take away from the favourites (a solid star struck through)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MicOff",
+  "codepoint": "U+EC54",
+  "meaning": "the microphone is off (struck through)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MicOff2",
+  "codepoint": "U+F781",
+  "meaning": "the microphone is off (struck through)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RingerSilent",
+  "codepoint": "U+E7ED",
+  "meaning": "notifications are silent (struck through)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RepeatOff",
+  "codepoint": "U+F5E7",
+  "meaning": "repeat is off (struck through)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ColorOff",
+  "codepoint": "U+F570",
+  "meaning": "colour is off (struck through)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PhoneSoundOff",
+  "codepoint": "U+F240",
+  "meaning": "the phone's sound is off (struck through)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CloudNotSynced",
+  "codepoint": "U+EC9C",
+  "meaning": "not synced to the cloud (struck through)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DisableUpdates",
+  "codepoint": "U+E8D8",
+  "meaning": "updates are off (the two arrows of a sync, their heads clear of the line that strikes them through)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VolumeDisabled",
+  "codepoint": "U+EA85",
+  "meaning": "the sound is off (a loudspeaker struck through)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DictionaryAdd",
+  "codepoint": "U+E82E",
+  "meaning": "add to the dictionary (plus in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PageAdd",
+  "codepoint": "U+EA1A",
+  "meaning": "add a page (plus in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SubscriptionAdd",
+  "codepoint": "U+ED0E",
+  "meaning": "add a subscription (plus in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ChatAdd",
+  "codepoint": "U+F429",
+  "meaning": "a new conversation (plus in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SaveCopy",
+  "codepoint": "U+EA35",
+  "meaning": "save a copy (plus in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SaveLocal",
+  "codepoint": "U+E78C",
+  "meaning": "save on this device (down in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CloudDownload",
+  "codepoint": "U+EBD3",
+  "meaning": "download from the cloud (down in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CloudSearch",
+  "codepoint": "U+EDE4",
+  "meaning": "search the cloud (search in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FolderSearch",
+  "codepoint": "U+EE1A",
+  "meaning": "search in a folder (search in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FolderSelect",
+  "codepoint": "U+F89A",
+  "meaning": "choose a folder (check in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SyncFolder",
+  "codepoint": "U+E8F7",
+  "meaning": "keep a folder in sync (sync in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "UnsyncFolder",
+  "codepoint": "U+E8F6",
+  "meaning": "stop syncing a folder (a cross in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BlockContact",
+  "codepoint": "U+E8F8",
+  "meaning": "block a person (a cross in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "UserRemove",
+  "codepoint": "U+F69B",
+  "meaning": "remove a person (minus in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SyncError",
+  "codepoint": "U+EA6A",
+  "meaning": "syncing failed (an exclamation mark in the corner)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PrintDefault",
+  "codepoint": "U+F56D",
+  "meaning": "the default printer (check in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ShieldLock",
+  "codepoint": "U+F5B4",
+  "meaning": "protected and locked (lock in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ShieldTask",
+  "codepoint": "U+F760",
+  "meaning": "protection is on (check in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MicError",
+  "codepoint": "U+EC56",
+  "meaning": "the microphone has a fault (a cross in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MicSleep",
+  "codepoint": "U+EC55",
+  "meaning": "the microphone is asleep (a small z in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MicClipping",
+  "codepoint": "U+EC72",
+  "meaning": "the microphone is too loud (an exclamation mark in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MicOn",
+  "codepoint": "U+EC71",
+  "meaning": "the microphone is on (check in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DateTime",
+  "codepoint": "U+EC92",
+  "meaning": "date and time (clock in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "CalendarReply",
+  "codepoint": "U+E8F5",
+  "meaning": "answer an invitation (left in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AttachCamera",
+  "codepoint": "U+E8A2",
+  "meaning": "add a photo from the camera (plus in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CameraArrowUp",
+  "codepoint": "U+F2C1",
+  "meaning": "upload a photo (up in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DisconnectDrive",
+  "codepoint": "U+E8CD",
+  "meaning": "disconnect a network drive (a cross in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MapDrive",
+  "codepoint": "U+E8CE",
+  "meaning": "connect a network drive (plus in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ResetDrive",
+  "codepoint": "U+EBC4",
+  "meaning": "reset a drive (sync in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ReportDocument",
+  "codepoint": "U+E9F9",
+  "meaning": "report a document (an exclamation mark in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DocumentApproval",
+  "codepoint": "U+F28B",
+  "meaning": "approve a document (check in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ProtectedDocument",
+  "codepoint": "U+E8A6",
+  "meaning": "a protected document (lock in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OpenFile",
+  "codepoint": "U+E8E5",
+  "meaning": "open a file (right in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ImageExport",
+  "codepoint": "U+EE71",
+  "meaning": "export a picture (right in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NetworkPrinter",
+  "codepoint": "U+EDA5",
+  "meaning": "a network printer (net in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobileLocked",
+  "codepoint": "U+EC20",
+  "meaning": "the phone is locked (lock in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LaptopSecure",
+  "codepoint": "U+F552",
+  "meaning": "the computer is secure (shield in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OpenLocal",
+  "codepoint": "U+E8DA",
+  "meaning": "open on this device (right in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CloudPrinter",
+  "codepoint": "U+EDA6",
+  "meaning": "send to a printer in the cloud (left in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AlertUrgent",
+  "codepoint": "U+F6C5",
+  "meaning": "an urgent notification (an exclamation mark in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ActionCenterAsterisk",
+  "codepoint": "U+EA21",
+  "meaning": "new notifications (asterisk in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ActionCenterNotification",
+  "codepoint": "U+E7E7",
+  "meaning": "notifications are waiting (disc in the corner)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "Volume2",
+  "codepoint": "U+E994",
+  "meaning": "volume, step 2 of 3 (one wave and the start of the next); left-aligned like the rest of the volume family",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Volume3",
+  "codepoint": "U+E995",
+  "meaning": "volume, step 3 of 3; left-aligned like the rest of the volume family",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CaretSolidLeft",
+  "codepoint": "U+F08D",
+  "meaning": "a solid caret pointing left",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CaretLeft8",
+  "codepoint": "U+EDD5",
+  "meaning": "a small caret in outline pointing left",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ArrowLeft8",
+  "codepoint": "U+F0B0",
+  "meaning": "a small arrow pointing left",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CaretSolidRight",
+  "codepoint": "U+F08F",
+  "meaning": "a solid caret pointing right",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CaretRight8",
+  "codepoint": "U+EDD6",
+  "meaning": "a small caret in outline pointing right",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ArrowRight8",
+  "codepoint": "U+F0AF",
+  "meaning": "a small arrow pointing right",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CaretSolidUp",
+  "codepoint": "U+F090",
+  "meaning": "a solid caret pointing up",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CaretUp8",
+  "codepoint": "U+EDD7",
+  "meaning": "a small caret in outline pointing up",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ArrowUp8",
+  "codepoint": "U+F0AD",
+  "meaning": "a small arrow pointing up",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CaretSolidDown",
+  "codepoint": "U+F08E",
+  "meaning": "a solid caret pointing down",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CaretDown8",
+  "codepoint": "U+EDD8",
+  "meaning": "a small caret in outline pointing down",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ArrowDown8",
+  "codepoint": "U+F0AE",
+  "meaning": "a small arrow pointing down",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChevronLeft20",
+  "codepoint": "U+F743",
+  "meaning": "a chevron pointing left for 20 px places, the smaller of its two sizes",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChevronRight20",
+  "codepoint": "U+F745",
+  "meaning": "a chevron pointing right for 20 px places, the smaller of its two sizes",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChevronLeft32",
+  "codepoint": "U+F744",
+  "meaning": "a chevron pointing left for 32 px places, the larger of its two sizes",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChevronRight32",
+  "codepoint": "U+F746",
+  "meaning": "a chevron pointing right for 32 px places, the larger of its two sizes",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CancelMedium",
+  "codepoint": "U+F78A",
+  "meaning": "cancel, medium size",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AcceptMedium",
+  "codepoint": "U+F78C",
+  "meaning": "accept, medium size",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SearchMedium",
+  "codepoint": "U+F78B",
+  "meaning": "search, medium size",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeCloseContrast",
+  "codepoint": "U+EF2C",
+  "meaning": "close the window, for high contrast themes (2 px strokes by design)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeMinimizeContrast",
+  "codepoint": "U+EF2D",
+  "meaning": "minimise the window, for high contrast themes (2 px strokes by design)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeMaximizeContrast",
+  "codepoint": "U+EF2E",
+  "meaning": "maximise the window, for high contrast themes (2 px strokes by design)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeRestoreContrast",
+  "codepoint": "U+EF2F",
+  "meaning": "restore the window, for high contrast themes (2 px strokes by design)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeBackContrast",
+  "codepoint": "U+F0D5",
+  "meaning": "go back, for high contrast themes (2 px strokes by design)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ChromeBackContrastMirrored",
+  "codepoint": "U+F0D6",
+  "meaning": "the right-to-left form of ChromeBackContrast (go back, for high contrast themes (2 px strokes by design)): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeFullScreen",
+  "codepoint": "U+E92D",
+  "meaning": "full screen (caption button)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeBackToWindow",
+  "codepoint": "U+E92C",
+  "meaning": "leave full screen (caption button)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeFullScreenContrast",
+  "codepoint": "U+F0D8",
+  "meaning": "full screen, for high contrast themes (2 px strokes by design)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeBackToWindowContrast",
+  "codepoint": "U+F0D7",
+  "meaning": "leave full screen, for high contrast themes (2 px strokes by design)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RestartUpdate",
+  "codepoint": "U+F83E",
+  "meaning": "restart to update (a turning arrow with an arrow down in the corner)",
+  "styles": [
+   "regular",
+   "accent"
   ],
   "mirror": false
  }

@@ -10,9 +10,6 @@
 extern "C" {
 #endif
 
-/* Generated fixed-point vector segments backing im_icon_cmds (defined in ui/icon_data.c). */
-extern const im_path_seg im_icon_path_segs[];
-
 /* Look up an im_icon_id by Segoe Fluent Icons or legacy alias codepoint (returns IM_ICON_NONE if unmapped). */
 im_icon_id im_icon_from_codepoint(uint32_t codepoint);
 

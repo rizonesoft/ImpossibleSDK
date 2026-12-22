@@ -15,6 +15,7 @@ Flags:
   gap     clears a 1-unit gap around itself in everything drawn before it
   join    names parts it may touch (the overlap gate skips those pairs)
 """
+import copy
 import math
 import re
 
@@ -172,7 +173,16 @@ def finish(parts, n):
     for idx, p in enumerate(parts):
         if p.role != "stroke" or p.w != 1 or p.d.rstrip().endswith("Z") or p.only == "filled":
             continue
-        others = [q for j, q in enumerate(parts) if j != idx and q.only != "filled" and not q.hole and q.role != "cutout"]
+        others = []
+        for j, q in enumerate(parts):
+            if j == idx or q.only == "filled" or q.role == "cutout":
+                continue
+            if p.hole:                          # a cut-out line meets other cut-outs; the ink around it is its ground
+                if q.hole:
+                    others.append(copy.copy(q))
+                    others[-1].hole = False
+            elif not q.hole or j < idx:         # what an earlier hole cleared is no longer there to meet
+                others.append(q)
         pieces = subs(p.d)
         done = []
         for k, piece in enumerate(pieces):
@@ -345,3 +355,28 @@ class Grid:
     def at(self, v16):
         """A 16-grid coordinate mapped to this grid, unsnapped."""
         return self.c + (v16 - 8) * self.k
+
+
+def _reflect(d, n, rows):
+    out = []
+    for c, a in _cmds(d):
+        if c in "MLC":
+            a = [n - v if (i % 2 == 1) == rows else v for i, v in enumerate(a)]
+        elif c == ("V" if rows else "H"):
+            a = [n - a[0]]
+        elif c == "A":
+            x, y = (a[5], n - a[6]) if rows else (n - a[5], a[6])
+            a = [a[0], a[1], -a[2], a[3], 1 - a[4], x, y]
+        out.append(c + " ".join(fmt(v) for v in a))
+    return "".join(out)
+
+
+def flip(parts, n, rows=False):
+    """The same parts mirrored left to right, or top to bottom with rows, exactly."""
+    out = []
+    for p in parts:
+        q = copy.copy(p)
+        q.d = _reflect(p.d, n, rows)
+        q.knock_d = _reflect(p.knock_d, n, rows) if p.knock_d else p.knock_d
+        out.append(q)
+    return out

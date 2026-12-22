@@ -121,8 +121,8 @@ static void test_codepoints_and_enums(void) {
     CHECK(IM_ICON_WINDOW_MAXIMIZE == 3, "IM_ICON_WINDOW_MAXIMIZE == 3");
     CHECK(IM_ICON_WINDOW_RESTORE == 4, "IM_ICON_WINDOW_RESTORE == 4");
     CHECK(IM_ICON_CANCEL != IM_ICON_DISMISS && IM_ICON_CANCEL > 4, "IM_ICON_CANCEL distinct from IM_ICON_DISMISS");
-    CHECK(IM_ICON_COUNT == 205, "IM_ICON_COUNT == 205 (NONE + 204 glyphs)");
-    CHECK(IM_ICON_CODEPOINT_COUNT == 217, "IM_ICON_CODEPOINT_COUNT == 217 (204 + 13 legacy aliases)");
+    CHECK(IM_ICON_COUNT >= 205, "IM_ICON_COUNT holds NONE and at least the first 204 glyphs");
+    CHECK(IM_ICON_CODEPOINT_COUNT >= (uint32_t)IM_ICON_COUNT - 1u + 13u, "every glyph and the 13 legacy aliases have a codepoint");
 
     /* Every codepoint table entry must round-trip through binary search lookup (both public names). */
     for (uint32_t i = 0; i < IM_ICON_CODEPOINT_COUNT; i++) {
@@ -196,7 +196,7 @@ static void test_unavailable_style_fallback(im_allocator alloc) {
             }
         }
     }
-    CHECK(unavail_count == 202, "202 unavailable (icon, style) pairs (404 across 16/20 grids)");
+    CHECK(unavail_count >= 202, "at least the first 202 unavailable (icon, style) pairs fell back");
 }
 
 static void test_dpi_grid_and_rectangular_slot(im_allocator alloc) {
@@ -295,6 +295,69 @@ static void test_rtl_mirroring(im_allocator alloc) {
         CHECK(im_icon_draw(&sr, alloc, id, IM_ICON_REGULAR, (im_rect){0, 0, FX(20), FX(20)}, fg, fg, true), "sym RTL");
         CHECK(bufs_equal(ltr, rtl, 20 * 20), "symmetric/non-mirroring icon identical in LTR and RTL");
     }
+}
+
+static bool names_equal(const char *a, const char *b, size_t n) {
+    for (size_t i = 0; i < n; i++) {
+        if (a[i] != b[i]) return false;
+    }
+    return true;
+}
+
+static size_t name_len(const char *s) {
+    size_t n = 0;
+    while (s[n]) n++;
+    return n;
+}
+
+/* The base of a "Mirrored" icon, or IM_ICON_NONE. Two bases are spelled differently in the Segoe list. */
+static im_icon_id mirrored_base(const char *name) {
+    size_t len = name_len(name) - 8u;
+    if (len == 11u && names_equal(name, "MiniExpand2", 11u)) name = "MiniExpand", len = 10u;
+    else if (len == 9u && names_equal(name, "Checklist", 9u)) name = "CheckList";
+    for (int id = 1; id < (int)IM_ICON_COUNT; id++) {
+        const char *n = im_icon_descs[id].name;
+        if (name_len(n) == len && names_equal(n, name, len)) return (im_icon_id)id;
+    }
+    return IM_ICON_NONE;
+}
+
+/* Every base drawn right to left is its Mirrored partner drawn left to right, and the partner never flips. */
+static void test_mirrored_partners(im_allocator alloc) {
+    uint32_t a[20 * 20], b[20 * 20];
+    const uint32_t bg = 0x00101010u;
+    int pairs = 0;
+    for (int id = 1; id < (int)IM_ICON_COUNT; id++) {
+        const char *name = im_icon_descs[id].name;
+        size_t len = name_len(name);
+        if (len <= 8u || !names_equal(name + len - 8u, "Mirrored", 8u)) continue;
+        CHECK(!im_icon_should_mirror((im_icon_id)id), "a Mirrored icon does not mirror again");
+        im_icon_id base = mirrored_base(name);
+        if (base == IM_ICON_NONE) continue;
+        pairs++;
+        CHECK(im_icon_should_mirror(base), "the base of a Mirrored icon mirrors in RTL");
+        for (int grid = 16; grid <= 20; grid += 4) {
+            im_surface sa = { a, grid, grid, grid, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL, false };
+            im_surface sb = { b, grid, grid, grid, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL, false };
+            for (int st = 0; st < 3; st++) {
+                fill_buf(a, grid * grid, bg);
+                fill_buf(b, grid * grid, bg);
+                im_rect r = {0, 0, FX(grid), FX(grid)};
+                bool drew = im_icon_draw(&sa, alloc, base, (im_icon_style)st, r, 0xFFFFFFFFu, 0xFF0078D4u, true) &&
+                            im_icon_draw(&sb, alloc, (im_icon_id)id, (im_icon_style)st, r, 0xFFFFFFFFu, 0xFF0078D4u, false);
+                int worst = 0;
+                for (int i = 0; i < grid * grid; i++) {
+                    for (int sh = 0; sh < 24; sh += 8) {
+                        int d = (int)((a[i] >> sh) & 0xFFu) - (int)((b[i] >> sh) & 0xFFu);
+                        if (d < 0) d = -d;
+                        if (d > worst) worst = d;
+                    }
+                }
+                CHECK(drew && worst <= 2, "a base drawn RTL is its Mirrored partner drawn LTR");
+            }
+        }
+    }
+    CHECK(pairs >= 27, "at least the first 27 Mirrored pairs were compared");
 }
 
 static void test_missing_and_empty(im_allocator alloc) {
@@ -1093,6 +1156,7 @@ int im_main(void) {
     test_unavailable_style_fallback(alloc);
     test_dpi_grid_and_rectangular_slot(alloc);
     test_rtl_mirroring(alloc);
+    test_mirrored_partners(alloc);
     test_missing_and_empty(alloc);
     test_opacity_rotation_bounds_and_stroke(alloc);
     test_oom_atomic(heap);

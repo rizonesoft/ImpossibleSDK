@@ -1,55 +1,140 @@
-"""run.py check|review <names...|all>
-check: automated gates at 16 and 20 for each glyph, and its review card.
-review: the gates, the card, then one Astra review per glyph (4 at a time)."""
-import json, os, subprocess, sys, concurrent.futures as cf
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from glyphs2 import GLYPHS
-from checks import check
+"""run.py check|review <names...|all> [--cards] [--reviewer P] [--timeout S] [--out D] [--verdicts F]
+check: the automated gates at 16 and 20 for each glyph; --cards also draws its review card.
+review: the gates, the card, then one Astra review per glyph (4 at a time). Each verdict is stored as it arrives, with
+the digest of the drawing it judged. A review that fails, times out or answers anything but a verdict is ERROR, is tried
+once more, and never counts as a pass. The exit code is 0 only when every gate and every review passed."""
+import argparse
+import concurrent.futures as cf
+import datetime
+import json
+import os
+import signal
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
 from card import card
-
-HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "out")
-os.makedirs(OUT, exist_ok=True)
-mode, names = sys.argv[1], sys.argv[2:]
-if names == ["all"] or not names:
-    names = list(GLYPHS)
-status_path = os.path.join(OUT, "status.json")
-status = json.load(open(status_path)) if os.path.exists(status_path) else {}
+from checks import gate
+from export import drawing_digest
+from glyphs2 import GLYPHS
+from publish import PublishError, publish
 
 
-def gate(name):
-    g = GLYPHS[name]
-    d = []
-    for n in (16, 20):
-        d += [f"{n}px: {x}" for x in check(name, g["fn"](n), n, g["small"], g["offcentre"])]
-    card(name, g["fn"], g["styles"], os.path.join(OUT, f"{name}.png"))
-    return d
+def gate_one(name, card_path=None):
+    if card_path:
+        card(name, GLYPHS[name]["fn"], GLYPHS[name]["styles"], card_path)
+    return gate(name, GLYPHS)
 
 
-def review(name):
-    out = os.path.join(OUT, f"{name}.review.json")
-    subprocess.run(["bash", os.path.join(HERE, "review.sh"), name, os.path.join(OUT, f"{name}.png"), out,
-                    GLYPHS[name]["meaning"]], timeout=900)
+def stop_tree(proc):
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True,
+                       creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    proc.wait()
+
+
+def verdict_in(text):
+    """The verdict in a reply, or ValueError saying what is wrong with it."""
+    a, b = text.find("{"), text.rfind("}")
+    if a < 0 or b < a:
+        raise ValueError("the reply holds no verdict")
+    v = json.loads(text[a:b + 1])
+    verdict, defects = v.get("verdict"), v.get("defects")
+    if verdict not in ("PASS", "FIX"):
+        raise ValueError(f"the verdict is {verdict!r}")
+    if not isinstance(defects, list) or not all(isinstance(d, str) and d.strip() for d in defects):
+        raise ValueError("the defects are not a list of sentences")
+    if bool(defects) != (verdict == "FIX"):
+        raise ValueError(f"{verdict} with {len(defects)} defects")
+    return {"verdict": verdict, "defects": defects}
+
+
+def ask(name, reviewer, out_dir, timeout):
+    """One review call. Anything but a fresh, whole verdict is ERROR."""
+    reply = out_dir / f"{name}.review.json"
     try:
-        txt = open(out).read()
-        txt = txt[txt.find("{"): txt.rfind("}") + 1]
-        return json.loads(txt)
-    except Exception as e:  # fail-direction: an unreadable review is not a pass
-        return {"verdict": "ERROR", "defects": [f"review unreadable: {e}"]}
+        reply.unlink(missing_ok=True)                           # never read the answer to an earlier drawing
+        kw = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+        proc = subprocess.Popen([*reviewer, name, str(out_dir / f"{name}.png"), str(reply), GLYPHS[name]["meaning"]],
+                                stdin=subprocess.DEVNULL, **kw)
+        try:
+            code = proc.wait(timeout)
+        except subprocess.TimeoutExpired:
+            raise ValueError(f"no answer in {timeout:g} s")
+        finally:
+            stop_tree(proc)                                     # also what the reviewer left running
+        if code:
+            raise ValueError(f"the reviewer exited {code}")
+        return verdict_in(reply.read_text(encoding="utf-8"))
+    except (OSError, ValueError, AttributeError) as e:
+        return {"verdict": "ERROR", "defects": [f"no review: {e}"]}
 
 
-gated = {}
-for name in names:
-    gated[name] = gate(name)
-    print(f"{name:16} gates: {'OK' if not gated[name] else '; '.join(gated[name])}")
-if mode == "review":
-    todo = [n for n in names if not gated[n]]
-    with cf.ThreadPoolExecutor(max_workers=4) as ex:
-        for name, res in zip(todo, ex.map(review, todo)):
-            status[name] = res
-            print(f"{name:16} Astra: {res['verdict']}")
-            for d in res.get("defects", []):
-                print(f"    - {d}")
-    json.dump(status, open(status_path, "w"), indent=1)
-if any(gated.values()):
-    sys.exit(1)
+def review(name, reviewer, out_dir, timeout):
+    res = ask(name, reviewer, out_dir, timeout)
+    if res["verdict"] == "ERROR":
+        res = ask(name, reviewer, out_dir, timeout)
+    return {**res, "drawing": drawing_digest(name, GLYPHS[name]),
+            "reviewed": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")}
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("mode", choices=("check", "review"))
+    p.add_argument("names", nargs="*")
+    p.add_argument("--cards", action="store_true")
+    p.add_argument("--reviewer", type=Path, help="a Python program to ask in place of review.sh")
+    p.add_argument("--timeout", type=float, default=900)
+    p.add_argument("--out", type=Path, default=HERE / "out")
+    p.add_argument("--verdicts", type=Path, default=HERE.parent / "review" / "astra-verdicts.json")
+    a = p.parse_args(argv)
+    names = list(GLYPHS) if a.names in ([], ["all"]) else a.names
+    unknown = [n for n in names if n not in GLYPHS]
+    if unknown:
+        p.error("no such glyph: " + ", ".join(unknown))
+    a.out.mkdir(parents=True, exist_ok=True)
+    cards = a.cards or a.mode == "review"
+
+    failed = []
+    with cf.ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) - 2)) as ex:
+        paths = [str(a.out / f"{n}.png") if cards else None for n in names]
+        for name, defects in zip(names, ex.map(gate_one, names, paths, chunksize=4)):
+            if defects:
+                failed.append(name)
+            print(f"{name:16} gates: {'; '.join(defects) or 'OK'}")
+
+    if a.mode == "review":
+        reviewer = [sys.executable, str(a.reviewer)] if a.reviewer else ["bash", str(HERE / "review.sh")]
+        store = json.loads(a.verdicts.read_text(encoding="utf-8")) if a.verdicts.exists() else {}
+        lock = threading.Lock()
+
+        def one(name):
+            res = review(name, reviewer, a.out, a.timeout)
+            with lock:
+                store[name] = res
+                print(f"{name:16} Astra: {res['verdict']}" + "".join(f"\n    - {d}" for d in res["defects"]), flush=True)
+                if res["verdict"] != "PASS":
+                    failed.append(name)
+                try:
+                    publish({a.verdicts: json.dumps(store, indent=1, ensure_ascii=False) + "\n"})
+                except PublishError as e:
+                    failed.append(name)
+                    print(f"{name:16} verdict not stored: {e}", file=sys.stderr, flush=True)
+
+        with cf.ThreadPoolExecutor(max_workers=4) as ex:
+            list(ex.map(one, [n for n in names if n not in failed]))
+    if failed:
+        print("not passed: " + ", ".join(dict.fromkeys(failed)), file=sys.stderr)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

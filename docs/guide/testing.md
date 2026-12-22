@@ -44,7 +44,7 @@ Today the 16 100-percent button cases and 10 corner-radius probes have a matchin
 
 ## How does the local visual page refresh?
 
-`python3 tools/visual_page.py update` selects the newest successful Build push on main reachable through either parent of a merge. The build and comparisons share one Bosun slot. Their ten-minute limit starts when the slot opens. If the comparison misses a case, the previous page stays available. Run `python3 tools/visual_page.py status` to see the published commit and the last error.
+`python3 tools/visual_page.py update` selects the newest successful Build push on main reachable through either parent of a merge. The build and comparisons share one Bosun slot. Their ten-minute limit starts when the slot opens. If the comparison misses a case, the previous page stays available. Run `python3 tools/visual_page.py status` to see the published commit and the last error. `python3 tools/visual_page.py prove --commit <full SHA>` proves a publication: it exits 0 only when the page is the one of that commit, every case passed, and Windows itself decodes every picture at the size of its case.
 
 ## What is a proof?
 

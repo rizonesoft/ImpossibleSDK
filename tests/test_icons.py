@@ -1,51 +1,500 @@
-"""Unit tests for the Impossible Symbols CI gate (tools/check_icons.py)."""
+"""Unit tests for the Impossible Symbols drawings and tools: icons/source, tools/check_icons.py, tools/winui/icons.py."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import json
+import os
+import re
+import shutil
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import check_icons
 
 sys.path.insert(0, str(ROOT / "icons" / "source"))
+sys.path.insert(0, str(ROOT / "tools" / "winui"))
+import checks
+import core
+import export
+import glyphs2
+import icons as compiler
+import publish
+import run as icon_run
+import segoe
+import sheets
+from core import Part
+from cutback import GAP, SLACK, Ink, cut_back
+from glyphs2 import GLYPHS
+
+ICONS = ROOT / "icons"
+
+
+def _json(rel):
+    return json.loads((ICONS / rel).read_text(encoding="utf-8"))
 
 
 def _alpha(name, n):
-    from glyphs2 import GLYPHS
     from render import raster, svg
     parts = GLYPHS[name]["fn"](n)
     return raster(svg(parts, n, "regular", {"fg": "#000000", "acc": "#000000", "bg": "#fff"}), n).split()[3]
 
 
-class IconGateTests(unittest.TestCase):
-    def test_repo_manifest_verdicts_and_final_calls_pass(self):
-        self.assertEqual(check_icons.check_verdicts(ROOT / "icons"), [])
+def _files(d):
+    return {p.relative_to(d).as_posix(): p.read_bytes() for p in Path(d).rglob("*") if p.is_file()}
 
-    def test_unreviewed_glyph_is_refused(self):
+
+class NameTests(unittest.TestCase):
+    """The names and code points against the documented list."""
+
+    def setUp(self):
+        self.names = segoe.load()
+        self.manifest, self.aliases = _json("manifest.json"), segoe.load_aliases(ICONS / "legacy-aliases.json")
+
+    def wrong(self, complete=False):
+        return " | ".join(segoe.disagreements(self.manifest, self.aliases, self.names, complete))
+
+    def entry(self, name):
+        return next(e for e in self.manifest if e["name"] == name)
+
+    def test_the_list_and_the_repository_agree(self):
+        self.assertEqual((len(self.names), sum(map(len, self.names.values()))), (1573, 1574))
+        self.assertEqual(self.names["DefenderApp"], ["U+E83D", "U+F08A"])
+        self.assertFalse(set(segoe.LEGACY) & {cp for cps in self.names.values() for cp in cps})
+        self.assertGreaterEqual(len(self.manifest), 204)
+        self.assertEqual(self.wrong(), "")
+
+    def test_swapped_code_points_are_refused_by_name(self):
+        a, b = self.entry("Save"), self.entry("Delete")
+        a["codepoint"], b["codepoint"] = b["codepoint"], a["codepoint"]
+        self.assertIn("Save: U+E74D is documented as Delete", self.wrong())
+        self.assertIn("Delete: U+E74E is documented as Save", self.wrong())
+
+    def test_wrong_repeated_and_malformed_entries_are_refused_by_name(self):
+        self.manifest.append(dict(self.entry("Save")))
+        self.assertIn("Save: in the manifest twice", self.wrong())
+        self.manifest[-1] = {**self.entry("Save"), "name": "Sav"}
+        self.assertIn("Sav: not a documented name", self.wrong())
+        for bad in ("E74E", "U+74E", "U+e74e", "U+E74E ", 7):
+            self.manifest[-1] = {"name": "Broken", "codepoint": bad}
+            self.assertIn("Broken: malformed code point", self.wrong(), bad)
+
+    def test_aliases_are_exactly_the_documented_ones(self):
+        self.assertEqual({k: v for k, v in self.aliases.items() if k in segoe.LEGACY}, segoe.LEGACY)
+        self.aliases["U+E10A"] = "Clear"
+        self.assertIn("Clear: alias U+E10A belongs to Cancel", self.wrong())
+        del self.aliases["U+E10A"]
+        self.assertIn("Cancel: alias U+E10A is missing", self.wrong())
+        self.aliases["U+F08A"] = "Shield"
+        self.assertIn("Shield: alias U+F08A belongs to DefenderApp", self.wrong())
+        self.aliases["U+E700"] = "GlobalNavButton"
+        self.assertIn("GlobalNavButton: U+E700 is not a legacy code point", self.wrong())
+
+    def test_a_drawn_name_with_two_code_points_needs_its_alias(self):
+        if "DefenderApp" not in GLYPHS:
+            self.manifest.append({"name": "DefenderApp", "codepoint": "U+E83D"})
+        self.aliases.pop("U+F08A", None)
+        self.assertIn("DefenderApp: alias U+F08A is missing", self.wrong())
+
+    def test_complete_refuses_a_partial_set(self):
+        self.manifest = [e for e in self.manifest if e["name"] != "Save"]
+        self.assertEqual(self.wrong(), "")
+        self.assertIn("Save: U+E74E is not drawn", self.wrong(complete=True))
+
+    def test_a_changed_list_is_refused(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "list.csv"
+            p.write_bytes(segoe.LIST.read_bytes().replace(b"E74E,Save", b"E74E,Sale"))
+            with self.assertRaisesRegex(segoe.ListError, "is not the recorded"):
+                segoe.load(p)
+
+    def test_an_alias_given_twice_is_refused(self):
+        with tempfile.TemporaryDirectory() as td:
+            p = Path(td) / "a.json"
+            p.write_text('{"U+E10A": "Cancel", "U+E10A": "Clear"}', encoding="utf-8")
+            with self.assertRaisesRegex(segoe.ListError, "U\\+E10A is given twice"):
+                segoe.load_aliases(p)
+
+    def test_the_file_formats_stay_as_impossible_fonts_reads_them(self):
+        for e in self.manifest:
+            self.assertEqual(list(e), ["name", "codepoint", "meaning", "styles", "mirror"], e["name"])
+            self.assertIsInstance(e["mirror"], bool)
+            self.assertEqual(e["styles"][0], "regular", e["name"])
+        self.assertTrue(all(isinstance(v, str) for v in self.aliases.values()))
+
+
+class CompilerTests(unittest.TestCase):
+    """tools/winui/icons.py: the packed table, and what it refuses."""
+
+    def compile(self, change, expect):
+        """Run the compiler over a changed copy of the inputs; it must fail with every text and leave its outputs."""
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
-            (d / "review").mkdir()
-            (d / "manifest.json").write_text(json.dumps([
-                {"name": "GoodGlyph"},
-                {"name": "FinalCallGlyph"},
-                {"name": "UnreviewedGlyph"},
-            ]), encoding="utf-8")
-            (d / "review" / "astra-verdicts.json").write_text(json.dumps({
-                "GoodGlyph": {"verdict": "PASS", "defects": []},
-                "FinalCallGlyph": {"verdict": "FAIL", "defects": ["cap"]},
-            }), encoding="utf-8")
-            (d / "README.md").write_text(
-                "# Icons\n\n## Review record\n\n- **FinalCallGlyph:** kept.\n",
-                encoding="utf-8",
-            )
-            errors = check_icons.check_verdicts(d)
-            self.assertEqual(len(errors), 1)
-            self.assertIn("UnreviewedGlyph", errors[0])
+            for f in ("manifest.json", "legacy-aliases.json"):
+                shutil.copy(ICONS / f, d / f)
+            change(d)
+            outs = [d / "x.h", d / "x.c"]
+            for o in outs:
+                o.write_text("old", encoding="utf-8")
+            err = io.StringIO()
+            argv = ["icons.py", "--icons", str(d), "--h", str(outs[0]), "--c", str(outs[1])]
+            with mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(err):
+                self.assertEqual(compiler.main(), 1)
+            for text in expect:
+                self.assertIn(text, err.getvalue())
+            self.assertEqual([o.read_text(encoding="utf-8") for o in outs], ["old", "old"])
+
+    @staticmethod
+    def edit(d, file, old, new):
+        text = (d / file).read_text(encoding="utf-8")
+        assert old in text, old
+        (d / file).write_text(text.replace(old, new), encoding="utf-8")
+
+    def test_bad_inputs_are_refused_by_name(self):
+        def swap(d):
+            self.edit(d, "manifest.json", "U+E74E", "U+0000")
+            self.edit(d, "manifest.json", "U+E74D", "U+E74E")
+            self.edit(d, "manifest.json", "U+0000", "U+E74D")
+        self.compile(swap, ["Save: U+E74D is documented as Delete", "Delete: U+E74E is documented as Save"])
+        self.compile(lambda d: self.edit(d, "manifest.json", "U+E74E", "U+E74"), ["Save: malformed code point 'U+E74'"])
+        self.compile(lambda d: self.edit(d, "legacy-aliases.json", "U+E10C", "U+E10A"), ["U+E10A is given twice"])
+        with mock.patch.dict(GLYPHS):
+            del GLYPHS["Save"]
+            self.compile(lambda d: None, ["'Save'", "not found in icons/source/glyphs2.py"])
+
+    def test_an_unknown_path_operation_and_a_full_pool_are_refused(self):
+        pool = compiler.PathPool()
+        with self.assertRaisesRegex(RuntimeError, "Save regular 16 px: path operation 4 "):
+            pool.add([{"cmd": 4}], "Save regular 16 px")
+        real = compiler.tpl_mod.parse_path_markup
+        with mock.patch.object(compiler.tpl_mod, "parse_path_markup",
+                               lambda *a: {**real(*a), "segs": [*real(*a)["segs"], {"cmd": 9}]}):
+            self.compile(lambda d: None, ["path operation 9 is not one"])
+        with mock.patch.object(compiler, "MAX_INDEX", 40):
+            self.compile(lambda d: None, ["more than 40 different"])
+
+    def test_the_packed_table_holds_every_coordinate_exactly(self):
+        pools = []
+        real = compiler.PathPool
+
+        class Kept(real):
+            def __init__(self):
+                super().__init__()
+                self.given = {}
+                pools.append(self)
+
+            def add(self, segs, where):
+                i = super().add(segs, where)
+                self.given.setdefault(i, []).append([(s["cmd"], *(s[f] for f in compiler.SEG_FIELDS[s["cmd"]])) for s in segs])
+                return i
+        with mock.patch.object(compiler, "PathPool", Kept):
+            _, c_text = compiler.generate()
+        pool, = pools
+        self.assertEqual(c_text, (ROOT / "ui" / "icon_data.c").read_text(encoding="utf-8"))
+
+        # Read the table back from the C file itself.
+        def table(name):
+            body = c_text.split(f" {name}[] = {{", 1)[1].split("};", 1)[0]
+            return [int(v) for v in body.replace("{", "").replace("}", "").replace("u", "").replace("\n", " ").split(",") if v.strip()]
+        back = real()
+        back.coords, back.refs, back.ops = table("im_icon_coords"), table("im_icon_path_refs"), table("im_icon_path_ops")
+        flat = table("im_icon_paths")
+        back.paths = [tuple(flat[i:i + 3]) for i in range(0, len(flat), 3)]
+        self.assertEqual(sorted(pool.given), list(range(len(back.paths))))
+        for i, given in pool.given.items():
+            for segs in given:
+                self.assertEqual(back.decode(i), segs, f"path {i}")
+        self.assertLessEqual(set(back.ops), {0, 1, 2, 3, 5}, "arcs are compiled to cubics")
+        self.assertEqual(len(set(back.coords)), len(back.coords))
+        self.assertEqual(len({tuple(back.decode(i)) for i in range(len(back.paths))}), len(back.paths), "equal paths are shared")
+
+
+class PublishTests(unittest.TestCase):
+    """Whole outputs: nothing half done, and a second run completes the set."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+        self.d = Path(self.td.name)
+        for n in "abc":
+            (self.d / n).write_text("old " + n, encoding="utf-8")
+        self.new = {self.d / n: "new " + n for n in "abc"}
+
+    def test_an_option_is_never_taken_for_the_output_folder(self):
+        for tool in (export, sheets):
+            for argv in (["--help"], ["a", "b"]):
+                with self.subTest(tool=tool.__name__, argv=argv), contextlib.redirect_stderr(io.StringIO()) as err, \
+                        mock.patch.object(tool, "publish", side_effect=AssertionError("it wrote")):
+                    self.assertEqual(tool.main(argv), 2)
+                    self.assertIn("usage", err.getvalue())
+
+    def test_a_failed_write_changes_nothing(self):
+        real = Path.write_bytes
+
+        def full(path, data):
+            if path.name == "c.tmp":
+                raise OSError(28, "No space left on device")
+            return real(path, data)
+        before = _files(self.d)
+        with mock.patch.object(Path, "write_bytes", full), self.assertRaisesRegex(publish.PublishError, "no file was replaced"):
+            publish.publish(self.new)
+        self.assertEqual(_files(self.d), before)
+
+    def test_a_failed_second_replacement_is_named_and_repaired_by_a_second_run(self):
+        real = os.replace
+
+        def busy(a, b):
+            if Path(b).name == "b":
+                raise PermissionError(13, "in use")
+            real(a, b)
+        with mock.patch.object(publish.os, "replace", busy), self.assertRaisesRegex(publish.PublishError, "already replaced: a; "):
+            publish.publish(self.new)
+        self.assertEqual(_files(self.d), {"a": b"new a", "b": b"old b", "c": b"old c"})
+        (self.d / "b.tmp").write_text("left by a stopped run", encoding="utf-8")
+        publish.publish(self.new)
+        self.assertEqual(_files(self.d), {n: f"new {n}".encode() for n in "abc"})
+
+    def small(self):
+        return mock.patch.object(export, "GLYPHS", {n: GLYPHS[n] for n in ("Save", *dict.fromkeys(segoe.LEGACY.values()))})
+
+    def test_export_builds_everything_before_the_first_file_changes(self):
+        out, err = self.d / "icons", io.StringIO()
+        with self.small(), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(export.main([str(out)]), 0)
+        before = _files(out)
+        self.assertIn("filled/Save.20.svg", before)
+        for late, said in (({"Zed": GLYPHS["Save"]}, "Zed: "), ({"Copy": {**GLYPHS["Copy"], "fn": lambda n: 1 / 0}}, None)):
+            with self.small(), mock.patch.dict(export.GLYPHS, late), contextlib.redirect_stderr(err):
+                if said is None:
+                    self.assertRaises(ZeroDivisionError, export.main, [str(out)])
+                else:
+                    self.assertEqual(export.main([str(out)]), 1)
+                    self.assertIn(said, err.getvalue())
+            self.assertEqual(_files(out), before)
+
+    def test_export_retires_a_style_and_finishes_a_stopped_removal(self):
+        out = self.d / "icons"
+        quiet = contextlib.redirect_stdout(io.StringIO())
+        with self.small(), quiet:
+            self.assertEqual(export.main([str(out)]), 0)
+        (out / "regular" / "notes.txt").write_text("not ours", encoding="utf-8")
+        plain = {**GLYPHS["Save"], "styles": ("regular",)}
+        real, err = Path.unlink, io.StringIO()
+
+        def stuck(path, missing_ok=False):
+            if path.name == "Save.svg":
+                raise PermissionError(13, "in use")
+            real(path, missing_ok=missing_ok)
+        with self.small(), mock.patch.dict(export.GLYPHS, Save=plain), quiet:
+            with mock.patch.object(Path, "unlink", stuck), contextlib.redirect_stderr(err):
+                self.assertEqual(export.main([str(out)]), 1)
+            self.assertRegex(err.getvalue(), "already replaced: .*Save.20.svg; run the same command again")
+            self.assertEqual(export.main([str(out)]), 0)
+        got = {f for f in _files(out) if "Save" in f}
+        self.assertEqual(got, {"regular/Save.svg", "regular/Save.20.svg"})
+        self.assertIn("regular/notes.txt", _files(out))
+
+
+FAKE = """import json, subprocess, sys, time
+from pathlib import Path
+name, card, out, meaning = sys.argv[1:]
+d = Path(out).parent
+n = len(list(d.glob("call*")))
+(d / f"call{n}").touch()
+step = (d / "script").read_text().split()[n]
+if step == "hang":
+    kid = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    (d / "kid").write_text(str(kid.pid))
+    time.sleep(60)
+if step == "fail":
+    sys.exit(3)
+said = {"pass": '{"verdict": "PASS", "defects": []}', "fix": 'So: {"verdict": "FIX", "defects": ["the tail is grey"]}',
+        "text": "Looks good to me: PASS", "half": '{"verdict": "PASS", "def', "both": '{"verdict": "PASS", "defects": ["grey"]}',
+        "empty": '{"verdict": "FIX", "defects": []}', "bare": '{"verdict": "PASS"}'}
+if step != "silent":
+    Path(out).write_text(said[step], encoding="utf-8")
+"""
+
+
+class ReviewTests(unittest.TestCase):
+    """icons/source/run.py review against a fake reviewer."""
+
+    def setUp(self):
+        self.td = tempfile.TemporaryDirectory()
+        self.addCleanup(self.td.cleanup)
+        self.d = Path(self.td.name)
+        self.store = self.d / "verdicts.json"
+        (self.d / "fake.py").write_text(FAKE, encoding="utf-8")
+
+    def review(self, script, timeout=30):
+        for p in (self.d / "out").glob("call*"):
+            p.unlink()
+        (self.d / "out").mkdir(exist_ok=True)
+        (self.d / "out" / "script").write_text(script, encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            code = icon_run.main(["review", "Save", "--reviewer", str(self.d / "fake.py"), "--timeout", str(timeout),
+                                  "--out", str(self.d / "out"), "--verdicts", str(self.store)])
+        return code, json.loads(self.store.read_text(encoding="utf-8"))["Save"], len(list((self.d / "out").glob("call*")))
+
+    def test_a_pass_and_a_fix_are_stored_with_the_drawing_they_judged(self):
+        code, v, calls = self.review("pass")
+        self.assertEqual((code, v["verdict"], v["defects"], calls), (0, "PASS", [], 1))
+        self.assertEqual(v["drawing"], export.drawing_digest("Save", GLYPHS["Save"]))
+        self.assertRegex(v["reviewed"], r"^\d{4}-\d\d-\d\d$")
+        code, v, calls = self.review("fix")
+        self.assertEqual((code, v["verdict"], v["defects"], calls), (1, "FIX", ["the tail is grey"], 1))
+
+    def test_an_error_is_tried_once_more(self):
+        code, v, calls = self.review("fail pass")
+        self.assertEqual((code, v["verdict"], calls), (0, "PASS", 2))
+
+    def test_no_bad_answer_after_a_pass_counts_as_one(self):
+        for bad in ("fail", "text", "half", "silent", "both", "empty", "bare"):
+            with self.subTest(bad):
+                self.assertEqual(self.review("pass")[1]["verdict"], "PASS")
+                code, v, calls = self.review(f"{bad} {bad} pass")
+                self.assertEqual((code, v["verdict"], calls), (1, "ERROR", 2))
+
+    def test_a_hung_reviewer_is_stopped_with_its_children(self):
+        code, v, calls = self.review("hang hang", timeout=3)
+        self.assertEqual((code, v["verdict"], calls), (1, "ERROR", 2))
+        pid = int((self.d / "out" / "kid").read_text())
+        for _ in range(50):
+            if not self.alive(pid):
+                return
+            time.sleep(0.1)
+        self.fail("the reviewer's child is still running")
+
+    @staticmethod
+    def alive(pid):
+        if os.name == "nt":
+            out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True,
+                                 creationflags=subprocess.CREATE_NO_WINDOW).stdout
+            return str(pid) in out
+        try:
+            return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+        except OSError:
+            return False
+
+    def test_a_failed_save_keeps_the_earlier_verdicts(self):
+        self.assertEqual(self.review("pass")[0], 0)
+        before = self.store.read_bytes()
+        with mock.patch.object(publish.os, "replace", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.review("fix")[0], 1)
+        self.assertEqual(self.store.read_bytes(), before)
+        self.assertEqual(self.review("fix")[1]["verdict"], "FIX")
+
+
+class IconGateTests(unittest.TestCase):
+    """tools/check_icons.py: verdicts, final calls, artists, published files, sheets and counts."""
+
+    def test_repository_reviews_and_names_pass(self):
+        manifest = _json("manifest.json")
+        digests = {n: export.drawing_digest(n, g) for n, g in GLYPHS.items()}
+        calls = check_icons.final_calls((ICONS / "README.md").read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(calls), 19)
+        self.assertEqual(check_icons.check_verdicts(manifest, _json("review/astra-verdicts.json"), calls, digests), [])
+        self.assertEqual(check_icons.check_names(manifest, _json("legacy-aliases.json"), _json("review/artists.json")), [])
+
+    def test_only_a_current_pass_or_a_matching_final_call_is_accepted(self):
+        now, day = "a" * 16, "2026-12-22"
+        row = f"| `G` | the tip | `{now}` | {day} |\n"
+        fix = {"verdict": "FIX", "defects": ["x"], "drawing": now, "reviewed": day}
+
+        def errors(verdict, readme=""):
+            calls = check_icons.final_calls(f"# Icons\n\n## Review record\n\n- **G:** kept.\n\n### Final calls\n\n{readme}\n## Next\n")
+            return " | ".join(check_icons.check_verdicts([{"name": "G"}], {"G": verdict} if verdict else {}, calls, {"G": now}))
+        self.assertEqual(errors({**fix, "verdict": "PASS"}), "")
+        self.assertEqual(errors(fix, row), "")
+        self.assertIn("G: no review", errors(None, row))
+        self.assertIn("G: the review gave 'ERROR'", errors({**fix, "verdict": "ERROR"}, row))
+        self.assertIn("G: the review judged drawing bbbb", errors({**fix, "verdict": "PASS", "drawing": "b" * 16}))
+        self.assertIn("G: the review judged drawing bbbb", errors({**fix, "drawing": "b" * 16}, row.replace(now, "b" * 16)))
+        self.assertIn("G: FIX, and no row", errors(fix))                          # a bold name in the record is not enough
+        self.assertIn("G: FIX, and no row", errors(fix, row.replace("the tip", " ")))
+        self.assertIn("G: the final call answers", errors(fix, row.replace(now, "b" * 16)))
+        self.assertIn("G: the final call answers", errors({**fix, "reviewed": "2026-12-23"}, row))
+
+    def test_a_missing_or_other_artist_is_refused(self):
+        manifest, artists = _json("manifest.json"), _json("review/artists.json")
+        del artists["Save"]
+        artists["Copy"] = "Someone"
+        got = " | ".join(check_icons.check_names(manifest, _json("legacy-aliases.json"), artists))
+        self.assertIn("Save: artist is None", got)
+        self.assertIn("Copy: artist is 'Someone'", got)
+
+    def test_published_files_sheets_and_counts_are_held_to_the_drawings(self):
+        few = {n: GLYPHS[n] for n in ("Save", *dict.fromkeys(segoe.LEGACY.values()))}
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            files = export.build(few, segoe.LEGACY)
+            publish.publish({d / rel: text for rel, text in files.items()})
+            publish.publish({d / f"final-{st}.png": sheets.sheet(st, few) for st in export.STYLES})
+            svgs = len(files) - 1
+            (d / "README.md").write_text(f"{len(few)} glyphs, {svgs} SVGs.", encoding="utf-8")
+            self.assertEqual(check_icons.check_published(d, files) + check_icons.check_catalogue(d, few), [])
+            (d / "regular" / "Save.svg").write_text("<svg/>", encoding="utf-8")
+            (d / "filled" / "Save.20.svg").unlink()
+            (d / "accent" / "Ghost.svg").write_text("<svg/>", encoding="utf-8")
+            got = " | ".join(check_icons.check_published(d, files))
+            self.assertIn("regular/Save.svg: not the present drawing", got)
+            self.assertIn("filled/Save.20.svg: missing", got)
+            self.assertIn("accent/Ghost.svg: no such symbol or style", got)
+            more = {**few, "Copy": GLYPHS["Copy"]}
+            got = " | ".join(check_icons.check_catalogue(d, more))
+            for st in more["Copy"]["styles"]:
+                self.assertIn(f"final-{st}.png: not the present symbols", got)
+            self.assertIn(f"README.md: does not say '{len(more)} glyphs", got)
+
+
+# Written by meaning, not read from the exporter: symbols without a Mirrored partner that follow the reading order, and
+# symbols that never flip.
+FLIPS = "ChevronLeft ChevronRight Undo Redo Share SignOut AlignLeft AlignRight Volume OpenInNewWindow MoveToFolder".split()
+STAYS = ("Clock History Play FastForward Rewind Previous Next SkipBack10 SkipForward30 CheckMark Accept Bold Italic Font "
+         "Add Cancel Home Settings Pause Stop AlignCenter").split()
+
+
+class DirectionTests(unittest.TestCase):
+    def test_direction_follows_the_meaning(self):
+        flags = {e["name"]: e["mirror"] for e in _json("manifest.json")}
+        self.assertEqual([n for n in FLIPS if not flags[n]], [])
+        self.assertEqual([n for n in STAYS if flags[n]], [])
+        for name, flag in flags.items():
+            self.assertEqual(flag, export.mirrors(name), name)
+            if name.endswith("Mirrored"):
+                self.assertFalse(flag, f"{name} is drawn flipped already")
+                base = export.MIRRORED_OF.get(name, name.removesuffix("Mirrored"))
+                if base in flags:
+                    self.assertTrue(flags[base], f"{base} has a Mirrored partner")
+                    self.assertEqual(GLYPHS[name].get("mirror_of"), base)
+                    self.assertEqual(checks.gate(name, GLYPHS), [])
+
+    def test_an_unflipped_partner_fails_the_gate(self):
+        with mock.patch.dict(GLYPHS):
+            glyphs2.mirrored("SendMirrored", "Send")
+            self.assertEqual(checks.gate("SendMirrored", GLYPHS), [])
+            GLYPHS["SendMirrored"]["fn"] = GLYPHS["Send"]["fn"]
+            self.assertIn("16px: regular is not Send flipped", checks.gate("SendMirrored", GLYPHS))
+
+    def test_a_flip_is_the_mirror_image_in_pixels(self):
+        from PIL import ImageChops, ImageOps
+        from render import raster, svg
+        for name in ("Volume", "Sync", "Globe", "Cut", "Lightbulb"):
+            for rows, turned in ((False, ImageOps.mirror), (True, ImageOps.flip)):
+                parts = GLYPHS[name]["fn"](20)
+                want = turned(raster(svg(parts, 20, "regular"), 20).split()[3])
+                got = raster(svg(core.flip(parts, 20, rows), 20, "regular"), 20).split()[3]
+                self.assertLessEqual(ImageChops.difference(want, got).getextrema()[1], 24, f"{name} rows={rows}")
+                if (name, rows) == ("Volume", False):
+                    self.assertGreater(ImageChops.difference(raster(svg(parts, 20, "regular"), 20).split()[3], got).getextrema()[1], 100)
 
 
 class DiagonalEndTests(unittest.TestCase):
@@ -80,11 +529,151 @@ class ArrowheadGateTests(unittest.TestCase):
 
     def test_every_curved_arrow_head_passes(self):
         from checks import check
-        from glyphs2 import GLYPHS
         for name in ("Refresh", "Sync", "History", "UpdateRestore", "SkipBack10", "SkipForward30"):
             for n in (16, 20):
                 g = GLYPHS[name]
                 self.assertEqual(check(name, g["fn"](n), n, g["small"], g["offcentre"]), [], f"{name} {n}px")
+
+
+
+class ClearedOverlapTests(unittest.TestCase):
+    """A mark laid over a drawing passes only where a hole has cleared the ground under it."""
+
+    def test_only_a_cleared_overlap_passes(self):
+        from checks import check
+        from core import Part, Path, rrect
+        frame = lambda: Part(rrect(1.5, 1.5, 14.5, 14.5, 0.5), name="frame", closed=True)
+        mark = lambda: Part(Path().M(10.5, 10.5).L(14.5, 14.5).s(), name="mark")
+        clear = lambda x: Part(rrect(x, 9, x + 7, 16, 0), role="solid", hole=True, name="clear")
+        said = lambda *parts: [d for d in check("t", list(parts), 16, offcentre=True) if "overlap" in d]
+        self.assertEqual(said(frame(), clear(9), mark()), [])
+        self.assertEqual(len(said(frame(), mark())), 1)
+        self.assertEqual(len(said(frame(), clear(1), mark())), 1)                # a hole somewhere else
+        self.assertEqual(len(said(clear(9), frame(), mark())), 1)                # a hole made too early
+
+
+class CutBackTests(unittest.TestCase):
+    """A symbol beside a mark: round ends 1 px clear of it, whole details, no scraps."""
+
+    MARK = [Part("M12.5 10.5V14.5M10.5 12.5H14.5", name="plus")]
+
+    def cut(self, part):
+        """The one part, after the cut."""
+        return next(p for p in cut_back([part], self.MARK) if p.name == part.name)
+
+    def test_a_straight_end_stops_on_a_pixel_centre_clear_of_the_mark(self):
+        frame = Part("M1.5 1.5H14.5V14.5H1.5Z", name="frame", closed=True)
+        out = self.cut(frame)
+        self.assertFalse(out.closed)
+        ends = re.findall(r"-?[\d.]+ -?[\d.]+", out.d)
+        for x, y in (map(float, ends[0].split()), map(float, ends[-1].split())):
+            self.assertEqual((x % 1, y % 1), (0.5, 0.5))
+            self.assertGreaterEqual(Ink(self.MARK).away(x, y) - 0.5, GAP - SLACK - 1e-6)
+
+    def test_a_path_clear_of_the_mark_is_left_exactly_as_it_was(self):
+        far = Part("M1.5 1.5H6.5A1.5 1.5 0 0 1 8 3V5.5", name="far")
+        self.assertEqual(self.cut(far).d, far.d)
+
+    def test_a_curve_keeps_its_centre_and_radius(self):
+        out = self.cut(Part("M1.5 8A6.5 6.5 0 0 1 14.5 8A6.5 6.5 0 0 1 1.5 8Z", name="ring", closed=True))
+        self.assertNotIn("Z", out.d)
+        self.assertEqual({r for r in re.findall(r"A([\d.]+) ([\d.]+)", out.d)}, {("6.5", "6.5")})
+
+    def test_a_dot_is_whole_or_gone_and_a_scrap_goes(self):
+        near = Part("M9 9H11V11H9Z", role="solid", inner=True, name="near")
+        kept = Part("M3 3H5V5H3Z", role="solid", inner=True, name="kept")
+        scrap = Part("M14.5 8.5V14.5", name="scrap")
+        names = [p.name for p in cut_back([near, kept, scrap], self.MARK)]
+        self.assertEqual(names, ["kept", "ground", "plus"])
+
+    def test_a_ledge_under_two_pixels_goes_and_an_untouched_part_stays_whole(self):
+        body = Part("M1.5 8.5H14.5V14.5H1.5Z", name="body", closed=True, fill=True)
+        head = Part("M10.5 2.5H13.5V5.5H10.5Z", name="head", closed=True, fill=True)
+        parts = {(p.name, p.only): p for p in cut_back([body, head], self.MARK)}
+        self.assertEqual(parts["head", None].d, head.d)
+        self.assertTrue(parts["ground", "filled"].d.startswith("M9 -10"))       # not from 9: one row of the body would stay
+        xs = [float(x) for x in re.findall(r"[ML](-?[\d.]+) ", parts["body", "outline"].d)]
+        self.assertLess(max(xs), 9)
+
+    def test_a_solid_ground_is_cut_only_in_the_filled_style(self):
+        out = cut_back([Part("M1.5 1.5H14.5V14.5H1.5Z", name="frame", closed=True, fill=True)], self.MARK)
+        self.assertEqual([(p.name, p.only) for p in out], [("frame", "filled"), ("ground", "filled"), ("frame", "outline"), ("plus", None)])
+
+
+class JoinGateTests(unittest.TestCase):
+    """Faults the operator found by eye on 2026-12-22: each now fails a gate, and the finished symbols pass."""
+
+    def said(self, word, *parts):
+        from checks import check
+        return [d for d in check("t", list(parts), 20, small=True, offcentre=True) if word in d]
+
+    def test_a_handle_never_pokes_into_the_lens(self):
+        from core import Part, Path, circle
+        lens = lambda: Part(circle(8, 8, 5.5), name="lens", closed=True, join=("handle",))
+        handle = lambda at: Part(Path().M(at, at).L(16.5, 16.5).s(), name="handle", join=("lens",))
+        self.assertEqual(len(self.said("pokes", lens(), handle(11.5))), 1)              # SearchMedium as it was
+        self.assertEqual(self.said("pokes", lens(), handle(8 + 5.5 * 0.5 ** 0.5)), [])
+
+    def test_a_head_points_the_way_its_shaft_runs(self):
+        from core import Part, Path, poly
+        turn = lambda: Part(Path().M(5.5, 8.5).A(4.5, 14.5, 8.5).s(), name="turn", join=("h1",))
+        head = lambda *pts: Part(poly(list(pts)), name="h1", join=("turn",))
+        self.assertEqual(len(self.said("point the way", turn(), head((11.5, 8.5), (14.5, 8.5), (14.5, 5.5)))), 1)     # StatusCircleSync as it was
+        self.assertEqual(self.said("point the way", turn(), head((11.5, 5.5), (14.5, 8.5), (17.5, 5.5))), [])
+
+    def test_a_loose_speck_fails(self):
+        from core import Part, rrect
+        block = Part(rrect(2, 2, 18, 18, 0), role="solid", name="block")
+        cut = lambda y: Part(rrect(2, 10, 18, y, 0), role="solid", hole=True, name="cut")
+        side = Part(rrect(2.3, 9, 18, 19, 0), role="solid", hole=True, name="side")
+        self.assertEqual(len(self.said("speck", block, cut(17), side)), 1)
+        self.assertEqual(self.said("speck", block, cut(18)), [])
+
+    def test_the_symbols_pass(self):
+        from checks import gate
+        for name in ("Search", "SearchMedium", "ZoomIn", "ZoomOut", "StatusCircleSync", "RestartUpdate", "RingerSilent", "EthernetVPN"):
+            self.assertEqual(gate(name, GLYPHS), [], name)
+
+
+class BatteryLevelTests(unittest.TestCase):
+    def test_each_level_is_its_own_picture(self):
+        from render import LIGHT, raster, svg
+        import itertools
+        for kind, n in itertools.product(("Battery", "BatteryCharging", "BatterySaver"), (16, 20)):
+            seen = {}
+            for level in range(11):
+                parts = GLYPHS[f"{kind}{level}"]["fn"](n)
+                seen.setdefault(raster(svg(parts, n, "regular", LIGHT), n * 2).tobytes(), []).append(level)
+            same = [v for v in seen.values() if len(v) > 1]
+            # the case is nine pixels long inside at 16 px, for ten levels: 5 and 6 share a length there
+            self.assertEqual(same, [[5, 6]] if n == 16 else [], (kind, n))
+
+
+class BackspaceTests(unittest.TestCase):
+    """CalculatorBackspace and the four Backspace keys are one approved drawing, Regular only."""
+
+    NAMES = ("CalculatorBackspace", "BackSpaceQWERTY", "BackSpaceQWERTYSm", "BackSpaceQWERTYMd", "BackSpaceQWERTYLg")
+
+    def test_the_five_draw_the_approved_geometry(self):
+        from PIL import ImageChops
+        from render import raster, svg
+        entries = {e["name"]: e for e in _json("manifest.json")}
+        self.assertEqual([entries[n]["codepoint"] for n in self.NAMES], ["U+E94F", "U+E750", "U+E925", "U+E926", "U+EB96"])
+        for grid in (16, 20):
+            want = [(p.d, p.w, p.role) for p in GLYPHS[self.NAMES[0]]["fn"](grid)]
+            tail = ".20.svg" if grid == 20 else ".svg"
+            approved = (ICONS / "source" / "approved" / f"CalculatorBackspace{tail}").read_text(encoding="utf-8")
+            for name in self.NAMES:
+                self.assertEqual(entries[name]["styles"], ["regular"])
+                self.assertEqual([p.relative_to(ICONS).as_posix() for st in export.STYLES
+                                  for p in (ICONS / st).glob(f"{name}{tail}")], [f"regular/{name}{tail}"])
+                self.assertEqual([(p.d, p.w, p.role) for p in GLYPHS[name]["fn"](grid)], want, name)
+                ours = svg(GLYPHS[name]["fn"](grid), grid, "regular")
+                for scale, limit in ((1, 48), (2, 0), (64, 16)):
+                    a, b = (raster(re.sub(r"<svg[^>]*>", f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {grid} {grid}" width="1" height="1">',
+                                          s, count=1), grid * scale).split()[3] for s in (ours, approved))
+                    self.assertEqual(a.size, (grid * scale, grid * scale))
+                    self.assertLessEqual(ImageChops.difference(a, b).getextrema()[1], limit, f"{name} {grid}px {scale}x")
 
 
 if __name__ == "__main__":

@@ -26,16 +26,11 @@ sys.path.insert(0, str(ICONS_SRC))
 
 import export as icon_export
 import glyphs2 as icon_glyphs
+import segoe
 import templates as tpl_mod
+from icon_names import PINNED_ENUM_SLOTS, enum_name, upper_snake
+from publish import PublishError, publish
 
-
-# Preserve existing public im_icon_id ABI values at the front of the enum.
-PINNED_ENUM_SLOTS = [
-    ("Clear", "IM_ICON_DISMISS", 16),
-    ("CheckMark", "IM_ICON_CHECKMARK", 16),
-    ("ChromeMaximize", "IM_ICON_WINDOW_MAXIMIZE", 10),
-    ("ChromeRestore", "IM_ICON_WINDOW_RESTORE", 10),
-]
 
 STYLE_ORDER = ("regular", "filled", "accent")
 GRID_ORDER = (16, 20)
@@ -50,28 +45,80 @@ OP_CUT_FILL_STROKE = 5
 FLAG_ACCENT = 1
 FLAG_CLOSED = 2
 
-
-def _to_upper_snake(name: str) -> str:
-    s1 = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
-    s2 = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", s1)
-    s3 = re.sub(r"([A-Za-z])([0-9])", r"\1_\2", s2)
-    return "IM_ICON_" + s3.upper()
+# Path operations the decoder in ui/icon.c knows (im_path_cmd values), and the coordinates each one stores.
+SEG_FIELDS = {0: ("x1", "y1"), 1: ("x1", "y1"), 2: ("x1", "y1", "x2", "y2"),
+              3: ("x1", "y1", "x2", "y2", "x3", "y3"), 5: ()}
+MAX_INDEX = 0x10000
 
 
-def _parse_codepoint(cp_str: str) -> int:
-    if not cp_str.startswith("U+"):
-        raise ValueError(f"bad codepoint {cp_str!r}")
-    return int(cp_str[2:], 16)
+class PathPool:
+    """The compiled paths, stored once each: one byte per operation and one 16-bit index per coordinate into a pool
+    of exact 16.16 values. Nothing is rounded, so decode() returns the segments that went in."""
+
+    def __init__(self) -> None:
+        self.ops: list[int] = []
+        self.refs: list[int] = []
+        self.coords: list[int] = []
+        self.paths: list[tuple[int, int, int]] = []     # op_start, ref_start, seg_count
+        self._coord_index: dict[int, int] = {}
+        self._path_index: dict[tuple, int] = {}
+
+    def _coord(self, value: int, where: str) -> int:
+        i = self._coord_index.get(value)
+        if i is None:
+            i = len(self.coords)
+            if i >= MAX_INDEX:
+                raise RuntimeError(f"{where}: more than {MAX_INDEX} different coordinates; a 16-bit index cannot name them")
+            self.coords.append(value)
+            self._coord_index[value] = i
+        return i
+
+    def add(self, segs: list[dict], where: str) -> int:
+        ops, values = [], []
+        for seg in segs:
+            if seg["cmd"] not in SEG_FIELDS:
+                raise RuntimeError(f"{where}: path operation {seg['cmd']} is not one ui/icon.c can decode")
+            ops.append(seg["cmd"])
+            values.extend(seg[f] for f in SEG_FIELDS[seg["cmd"]])
+        key = (tuple(ops), tuple(values))
+        i = self._path_index.get(key)
+        if i is None:
+            i = len(self.paths)
+            if i >= MAX_INDEX:
+                raise RuntimeError(f"{where}: more than {MAX_INDEX} different paths; a 16-bit index cannot name them")
+            if len(ops) >= MAX_INDEX:
+                raise RuntimeError(f"{where}: a path of {len(ops)} segments is too long")
+            self.paths.append((len(self.ops), len(self.refs), len(ops)))
+            self.ops.extend(ops)
+            self.refs.extend(self._coord(v, where) for v in values)
+            self._path_index[key] = i
+        return i
+
+    def decode(self, i: int) -> list[tuple]:
+        """The segments of one path as (operation, coordinate, ...), read as ui/icon.c reads them."""
+        op, ref, count = self.paths[i]
+        out = []
+        for cmd in self.ops[op:op + count]:
+            k = len(SEG_FIELDS[cmd])
+            out.append((cmd, *(self.coords[r] for r in self.refs[ref:ref + k])))
+            ref += k
+        return out
+
+
+def _rows(values, per_line: int = 16) -> list[str]:
+    return ["    " + ", ".join(str(v) for v in values[i:i + per_line]) + "," for i in range(0, len(values), per_line)]
 
 
 def _fx16(val: float) -> int:
     return int(round(val * 65536.0))
 
 
-def load_manifest_and_aliases() -> tuple[list[dict], dict[int, str]]:
-    manifest = json.loads((ICONS_DIR / "manifest.json").read_text(encoding="utf-8"))
-    aliases_raw = json.loads((ICONS_DIR / "legacy-aliases.json").read_text(encoding="utf-8"))
-    aliases = {_parse_codepoint(k): v for k, v in aliases_raw.items()}
+def load_manifest_and_aliases(icons_dir: Path = ICONS_DIR) -> tuple[list[dict], dict[str, str]]:
+    manifest = json.loads((icons_dir / "manifest.json").read_text(encoding="utf-8"))
+    aliases = segoe.load_aliases(icons_dir / "legacy-aliases.json")
+    wrong = segoe.disagreements(manifest, aliases, segoe.load())
+    if wrong:
+        raise segoe.ListError("; ".join(wrong))
     return manifest, aliases
 
 
@@ -86,7 +133,7 @@ def build_icon_mapping(manifest: list[dict]) -> tuple[list[tuple[str, str, int, 
             raise RuntimeError(f"pinned glyph {glyph_name!r} missing from icons/manifest.json")
         ordered.append((glyph_name, primary_enum, intrinsic_dip, by_name[glyph_name]))
         seen.add(glyph_name)
-        canonical_alias = _to_upper_snake(glyph_name)
+        canonical_alias = upper_snake(glyph_name)
         if canonical_alias != primary_enum:
             aliases_c[canonical_alias] = primary_enum
 
@@ -94,8 +141,7 @@ def build_icon_mapping(manifest: list[dict]) -> tuple[list[tuple[str, str, int, 
         name = entry["name"]
         if name in seen:
             continue
-        enum_name = _to_upper_snake(name)
-        ordered.append((name, enum_name, 16, entry))
+        ordered.append((name, enum_name(name), 16, entry))
         seen.add(name)
 
     name_to_enum = {gname: ename for gname, ename, _, _ in ordered}
@@ -181,15 +227,15 @@ def _arc_to_cubics(x0: float, y0: float, rx: float, ry: float, angle_deg: float,
     return out
 
 
-def _compile_part_ops(parts, style: str, segs_out: list[tuple]) -> list[tuple[int, int, int, int, int]]:
-    """Convert icons/source/core.py Parts into flat (op, flags, stroke_w_fx, seg_start, seg_count) commands,
+def _compile_part_ops(parts, style: str, pool: PathPool, where: str) -> list[tuple[int, int, int, int]]:
+    """Convert icons/source/core.py Parts into flat (op, flags, stroke_w_fx, path) commands,
     matching icons/source/render.py semantics 1:1. Elliptical arcs are lowered to cubics at generation time."""
-    cmds: list[tuple[int, int, int, int, int]] = []
+    cmds: list[tuple[int, int, int, int]] = []
     has_drawn = False
 
-    def emit_path(d_str: str) -> tuple[int, int]:
+    def emit_path(d_str: str) -> int:
         parsed = tpl_mod.parse_path_markup(d_str, "icons/source/glyphs2.py", 1)
-        start = len(segs_out)
+        segs_out: list[dict] = []
         cur_x, cur_y = 0.0, 0.0
         sub_x, sub_y = 0.0, 0.0
         for seg in parsed["segs"]:
@@ -218,10 +264,12 @@ def _compile_part_ops(parts, style: str, segs_out: list[tuple]) -> list[tuple[in
                 )
                 segs_out.extend(cubics)
                 cur_x, cur_y = ex, ey
-            else:
+            elif cmd == 5:
                 cur_x, cur_y = sub_x, sub_y
                 segs_out.append(seg)
-        return start, len(segs_out) - start
+            else:
+                raise RuntimeError(f"{where}: path operation {cmd} is not one ui/icon.c can decode")
+        return pool.add(segs_out, where)
 
     for p in parts:
         if p.role == "cutout" and style != "filled":
@@ -234,53 +282,53 @@ def _compile_part_ops(parts, style: str, segs_out: list[tuple]) -> list[tuple[in
             if has_drawn:
                 if knock:
                     if p.role == "solid":
-                        s0, sc = emit_path(p.d)
-                        cmds.append((OP_CUT_FILL, 0, 0, s0, sc))
+                        path = emit_path(p.d)
+                        cmds.append((OP_CUT_FILL, 0, 0, path))
                     elif p.knock_solid or p.role == "cutout":
                         kd = p.knock_d or p.d
                         sw = 0.0 if (p.role == "cutout" or p.knock_d) else float(p.w)
-                        s0, sc = emit_path(kd)
+                        path = emit_path(kd)
                         if sw > 0.0:
-                            cmds.append((OP_CUT_FILL_STROKE, FLAG_CLOSED if kd.rstrip().endswith("Z") else 0, _fx16(sw), s0, sc))
+                            cmds.append((OP_CUT_FILL_STROKE, FLAG_CLOSED if kd.rstrip().endswith("Z") else 0, _fx16(sw), path))
                         else:
-                            cmds.append((OP_CUT_FILL, 0, 0, s0, sc))
+                            cmds.append((OP_CUT_FILL, 0, 0, path))
                     else:
                         kd = p.knock_d if (p.knock_d and not p.hole) else p.d
                         sw = float(p.knock_w if style == "filled" else p.w)
-                        s0, sc = emit_path(kd)
-                        cmds.append((OP_CUT_STROKE, 0, _fx16(sw), s0, sc))
+                        path = emit_path(kd)
+                        cmds.append((OP_CUT_STROKE, 0, _fx16(sw), path))
                 else:
                     sw = float(p.w + 2.0 * p.gap_w)
-                    s0, sc = emit_path(p.d)
+                    path = emit_path(p.d)
                     if p.closed or p.role == "solid":
-                        cmds.append((OP_CUT_FILL_STROKE, 0, _fx16(sw), s0, sc))
+                        cmds.append((OP_CUT_FILL_STROKE, 0, _fx16(sw), path))
                     else:
-                        cmds.append((OP_CUT_STROKE, 0, _fx16(sw), s0, sc))
+                        cmds.append((OP_CUT_STROKE, 0, _fx16(sw), path))
             if knock:
                 continue
 
         flags = FLAG_ACCENT if (style == "accent" and p.acc) else 0
-        s0, sc = emit_path(p.d)
+        path = emit_path(p.d)
         if p.role == "solid":
-            cmds.append((OP_FILL, flags, 0, s0, sc))
+            cmds.append((OP_FILL, flags, 0, path))
         elif style == "filled" and p.fill:
-            cmds.append((OP_FILL_STROKE, flags | FLAG_CLOSED, _fx16(float(p.w)), s0, sc))
+            cmds.append((OP_FILL_STROKE, flags | FLAG_CLOSED, _fx16(float(p.w)), path))
         else:
             if p.d.rstrip().endswith("Z"):
                 flags |= FLAG_CLOSED
-            cmds.append((OP_STROKE, flags, _fx16(float(p.w)), s0, sc))
+            cmds.append((OP_STROKE, flags, _fx16(float(p.w)), path))
         has_drawn = True
 
     return cmds
 
 
-def generate() -> tuple[str, str]:
-    manifest, aliases = load_manifest_and_aliases()
-    # Verify manifest mirror flags match icons/source/export.py MIRROR_GLYPHS.
+def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
+    manifest, aliases = load_manifest_and_aliases(icons_dir)
+    # Verify manifest mirror flags match icons/source/export.py.
     for entry in manifest:
         if "mirror" not in entry or not isinstance(entry["mirror"], bool):
             raise RuntimeError(f"icons/manifest.json entry {entry['name']!r} missing boolean 'mirror'")
-        expected_mirror = entry["name"] in icon_export.MIRROR_GLYPHS
+        expected_mirror = icon_export.mirrors(entry["name"])
         if entry["mirror"] != expected_mirror:
             raise RuntimeError(
                 f"icons/manifest.json mirror mismatch for {entry['name']!r}: "
@@ -289,8 +337,8 @@ def generate() -> tuple[str, str]:
 
     ordered, name_to_enum, aliases_c = build_icon_mapping(manifest)
 
-    all_segs: list[tuple] = []
-    all_cmds: list[tuple[int, int, int, int, int]] = []
+    pool = PathPool()
+    all_cmds: list[tuple[int, int, int, int]] = []
     descs: list[dict] = []
     authored_variants = 0
 
@@ -308,7 +356,7 @@ def generate() -> tuple[str, str]:
                 if st in styles_set:
                     parts = gdef["fn"](grid)
                     cmd_start = len(all_cmds)
-                    cmds = _compile_part_ops(parts, st, all_segs)
+                    cmds = _compile_part_ops(parts, st, pool, f"{gname} {st} {grid} px")
                     all_cmds.extend(cmds)
                     variants.append((cmd_start, len(cmds)))
                     authored_variants += 1
@@ -317,26 +365,19 @@ def generate() -> tuple[str, str]:
         descs.append({
             "name": gname,
             "enum": ename,
-            "codepoint": _parse_codepoint(entry["codepoint"]),
+            "codepoint": int(entry["codepoint"][2:], 16),
             "intrinsic_dip": intrinsic_dip,
             "mirror": bool(entry["mirror"]),
             "style_mask": style_mask,
             "variants": variants,
         })
 
-    # Build sorted codepoint -> im_icon_id table (manifest codepoints + legacy aliases).
-    cp_map: dict[int, str] = {}
-    for d in descs:
-        cp = d["codepoint"]
-        if cp in cp_map:
-            raise RuntimeError(f"duplicate codepoint U+{cp:04X}")
-        cp_map[cp] = d["enum"]
-    for cp, target_name in sorted(aliases.items()):
+    # Sorted code point -> im_icon_id table: the manifest and the aliases, which load_manifest_and_aliases() checked.
+    cp_map = {d["codepoint"]: d["enum"] for d in descs}
+    for cp, target_name in aliases.items():
         if target_name not in name_to_enum:
-            raise RuntimeError(f"legacy alias U+{cp:04X} -> unknown glyph {target_name!r}")
-        if cp in cp_map:
-            raise RuntimeError(f"legacy alias U+{cp:04X} collides with manifest codepoint")
-        cp_map[cp] = name_to_enum[target_name]
+            raise RuntimeError(f"alias {cp}: {target_name} is not in the manifest")
+        cp_map[int(cp[2:], 16)] = name_to_enum[target_name]
     cp_entries = sorted(cp_map.items())
 
     # Emit ui/icon_data.h
@@ -387,13 +428,20 @@ def generate() -> tuple[str, str]:
         "/* Icon command flag: path is closed (uses flat caps instead of round caps when stroked). */",
         "#define IM_ICON_F_CLOSED 2u",
         "",
-        "/* One compiled icon draw/mask command referencing im_icon_path_segs. */",
+        "/* One compiled path: seg_count operations in im_icon_path_ops from op_start, and their coordinates as indexes in",
+        "   im_icon_path_refs from ref_start (move and line 2, quadratic 4, cubic 6, close 0). Equal paths are stored once. */",
+        "typedef struct im_icon_path {",
+        "    uint32_t op_start;",
+        "    uint32_t ref_start;",
+        "    uint16_t seg_count;",
+        "} im_icon_path;",
+        "",
+        "/* One compiled icon draw/mask command drawing im_icon_paths[path]. */",
         "typedef struct im_icon_cmd {",
         "    uint8_t op;",
         "    uint8_t flags;",
+        "    uint16_t path;",
         "    im_fixed stroke_width;",
-        "    uint32_t seg_start;",
-        "    uint16_t seg_count;",
         "} im_icon_cmd;",
         "",
         "/* Command slice for one (style, grid) variant of an icon. */",
@@ -421,8 +469,14 @@ def generate() -> tuple[str, str]:
         "/* Total number of Segoe Fluent and legacy alias codepoints in im_icon_codepoints. */",
         f"#define IM_ICON_CODEPOINT_COUNT {len(cp_entries)}u",
         "",
-        "/* Number of compiled path segments in im_icon_path_segs. */",
-        f"extern const uint32_t im_icon_path_seg_count;",
+        "/* Every different coordinate of the drawings, in exact 16.16 units. */",
+        f"extern const im_fixed im_icon_coords[];",
+        "/* Coordinate indexes of every path, into im_icon_coords. */",
+        f"extern const uint16_t im_icon_path_refs[];",
+        "/* Operations of every path (im_path_cmd values; arcs are compiled to cubics). */",
+        f"extern const uint8_t im_icon_path_ops[];",
+        "/* Compiled paths indexed by im_icon_cmd. */",
+        f"extern const im_icon_path im_icon_paths[];",
         "/* Number of compiled draw/mask commands in im_icon_cmds. */",
         f"extern const uint32_t im_icon_cmd_count;",
         "/* Compiled draw and mask commands indexed by im_icon_variant. */",
@@ -446,21 +500,27 @@ def generate() -> tuple[str, str]:
         f"/* {len(descs)} glyphs, {authored_variants} authored (glyph, style, grid) variants, {len(cp_entries)} codepoints. */",
         "#include \"icon.h\"",
         "",
-        f"const uint32_t im_icon_path_seg_count = {len(all_segs)}u;",
-        "const im_path_seg im_icon_path_segs[] = {",
-    ]
-    for seg in all_segs:
-        c_lines.append(
-            f"    {{{seg['cmd']}, {seg['x1']}, {seg['y1']}, {seg['x2']}, {seg['y2']}, {seg['x3']}, {seg['y3']}, {seg['angle_deg']}, {'true' if seg['large_arc'] else 'false'}, {'true' if seg['sweep'] else 'false'}}},"
-        )
-    c_lines += [
+        "const im_fixed im_icon_coords[] = {",
+        *_rows(pool.coords, 12),
+        "};",
+        "",
+        "const uint16_t im_icon_path_refs[] = {",
+        *_rows(pool.refs, 20),
+        "};",
+        "",
+        "const uint8_t im_icon_path_ops[] = {",
+        *_rows(pool.ops, 32),
+        "};",
+        "",
+        "const im_icon_path im_icon_paths[] = {",
+        *(f"    {{{op}u, {ref}u, {count}u}}," for op, ref, count in pool.paths),
         "};",
         "",
         f"const uint32_t im_icon_cmd_count = {len(all_cmds)}u;",
         "const im_icon_cmd im_icon_cmds[] = {",
     ]
-    for op, fl, sw_fx, s0, sc in all_cmds:
-        c_lines.append(f"    {{{op}u, {fl}u, {sw_fx}, {s0}u, {sc}u}},")
+    for op, fl, sw_fx, path in all_cmds:
+        c_lines.append(f"    {{{op}u, {fl}u, {path}u, {sw_fx}}},")
     c_lines += [
         "};",
         "",
@@ -493,12 +553,19 @@ def main() -> int:
     check_mode = "--check" in args
     out_h = OUT_H
     out_c = OUT_C
+    icons_dir = ICONS_DIR
     for i, a in enumerate(args):
         if a == "--h" and i + 1 < len(args):
             out_h = Path(args[i + 1])
         elif a == "--c" and i + 1 < len(args):
             out_c = Path(args[i + 1])
-    h_text, c_text = generate()
+        elif a == "--icons" and i + 1 < len(args):
+            icons_dir = Path(args[i + 1])       # another manifest and alias file, for tests
+    try:
+        h_text, c_text = generate(icons_dir)
+    except RuntimeError as e:
+        print(f"icons: {e}", file=sys.stderr)
+        return 1
     if check_mode:
         if not out_h.exists() or out_h.read_text(encoding="utf-8") != h_text:
             print("icon_data.h has drifted; run python3 tools/winui/icons.py", file=sys.stderr)
@@ -509,8 +576,11 @@ def main() -> int:
         print("icons: ui/icon_data.{h,c} up to date")
         return 0
 
-    out_h.write_text(h_text, encoding="utf-8")
-    out_c.write_text(c_text, encoding="utf-8")
+    try:
+        publish({out_h: h_text, out_c: c_text})
+    except PublishError as e:
+        print(f"icons: {e}", file=sys.stderr)
+        return 1
     print(f"wrote {out_h.relative_to(ROOT) if out_h.is_relative_to(ROOT) else out_h} and {out_c.relative_to(ROOT) if out_c.is_relative_to(ROOT) else out_c}")
     return 0
 

@@ -986,6 +986,43 @@ class VisualPageTests(unittest.TestCase):
                 self.assertEqual(cp.returncode, 0, f"Windows interop failed on {win_index}: {cp.stdout}\n{cp.stderr}")
                 self.assertIn("OK ", cp.stdout)
 
+    def test_proof_refuses_any_page_but_the_one_of_the_commit(self):
+        """D07 T01 s39: the publication proof is bound to one commit, reads every picture, and refuses everything else."""
+        commit, case = "a" * 40, {("test_buttons_match_real_winui", "btn_ok"): (2, 2)}
+        with tempfile.TemporaryDirectory(prefix="vp_proof_") as td:
+            page = Path(td) / "visual"
+            page.mkdir()
+
+            def publish(**meta):
+                shutil.rmtree(page)
+                page.mkdir()
+                frames.dump_visual_case(
+                    "test_buttons_match_real_winui", "btn_ok", bytes([10, 20, 30, 255] * 4), bytes([10, 20, 30, 255] * 4), 2, 2, passed=True,
+                    env={"IMPOSSIBLE_VISUAL_DUMP": "1", "IMPOSSIBLE_VISUAL_DIR": str(page), "IMPOSSIBLE_VISUAL_DUMP_RUN_ID": "rel-1"})
+                frames.render_visual_index(page, meta={"commit": commit, "commit_short": commit[:7], "overall_status": "PASS", "ci_run_id": 7, **meta})
+
+            def prove(sha=commit, cases=case):
+                return visual_page.prove_publication(sha, ROOT, build_dir=td, expected_cases=cases, windows=False)
+
+            publish()
+            proof = prove()
+            self.assertEqual((proof["commit"], proof["ci_run_id"], proof["cases"], proof["pictures"]), (commit, 7, 1, 3))
+            for sha in ("b" * 40, commit[:7]):
+                with self.subTest(sha=sha), self.assertRaisesRegex(visual_page.VisualPageError, "not " + sha):
+                    prove(sha)
+            with self.assertRaisesRegex(visual_page.VisualPageError, "missing 1 expected"):
+                prove(cases={**case, ("t", "lost"): (2, 2)})
+            with self.assertRaisesRegex(visual_page.VisualPageError, "dimension mismatch"):
+                prove(cases={key: (3, 2) for key in case})
+            picture = next(page.rglob("ours.png"))
+            picture.write_bytes(picture.read_bytes()[:-20])
+            with self.assertRaises(visual_page.VisualPageError):
+                prove()
+            for meta, message in (({"overall_status": "FAIL"}, "does not pass"), ({"ci_run_id": None}, "names no Build")):
+                publish(**meta)
+                with self.subTest(meta=meta), self.assertRaisesRegex(visual_page.VisualPageError, message):
+                    prove()
+
     def test_pending_control_assets_are_eligible_for_publication(self):
         with mock.patch.object(sys, "path", [str(ROOT / "reference"), *sys.path]):
             import run as ref

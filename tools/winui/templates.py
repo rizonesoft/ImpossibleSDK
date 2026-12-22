@@ -23,6 +23,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
+import icon_names
 import resources as res_mod
 
 PIN = res_mod.PIN
@@ -33,22 +34,9 @@ def _load_icon_glyphs():
     import json as _json
     manifest_p = ROOT / "icons" / "manifest.json"
     aliases_p = ROOT / "icons" / "legacy-aliases.json"
-    pinned = {
-        "Clear": "IM_ICON_DISMISS",
-        "CheckMark": "IM_ICON_CHECKMARK",
-        "ChromeMaximize": "IM_ICON_WINDOW_MAXIMIZE",
-        "ChromeRestore": "IM_ICON_WINDOW_RESTORE",
-    }
-    def to_enum(name):
-        if name in pinned:
-            return pinned[name]
-        s1 = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
-        s2 = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", s1)
-        s3 = re.sub(r"([A-Za-z])([0-9])", r"\1_\2", s2)
-        return "IM_ICON_" + s3.upper()
     manifest = _json.loads(manifest_p.read_text(encoding="utf-8"))
     aliases = _json.loads(aliases_p.read_text(encoding="utf-8"))
-    name_to_enum = {g["name"]: to_enum(g["name"]) for g in manifest}
+    name_to_enum = {g["name"]: icon_names.enum_name(g["name"]) for g in manifest}
     out = {}
     for g in manifest:
         cp = int(g["codepoint"][2:], 16)
