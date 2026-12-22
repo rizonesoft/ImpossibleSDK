@@ -889,6 +889,12 @@ static int native_button_at(HWND handle, POINT point) {
     return HTNOWHERE;
 }
 
+static int64_t counter_now(void) {
+    LARGE_INTEGER now = {0};
+    QueryPerformanceCounter(&now);
+    return now.QuadPart;
+}
+
 static LRESULT caption_hit(const im_window *window, HWND handle, int x, int y) {
     if (x < 0 || y < 0) return HTCLIENT;
     im_window_state *st = window->state;
@@ -1480,6 +1486,12 @@ static void paint(im_window *window, HWND handle) {
             if (!ok) {
                 fail(window);
             } else if (!is_nested) {
+                st->last_frame = counter_now();
+                if (!st->frames++) st->first_frame = st->last_frame;
+                for (int i = 0; i < canvas.dirty_count; i++) {
+                    im_dirty_rect r = canvas.dirty_rects[i];
+                    if (r.right > r.left && r.bottom > r.top) st->frame_pixels += (uint64_t)(r.right - r.left) * (uint64_t)(r.bottom - r.top);
+                }
                 window->last_width = canvas.width;
                 window->last_height = canvas.height;
                 window->last_scale = scale;
@@ -1708,6 +1720,8 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
                (message == WM_ACTIVATE && LOWORD(wide) == WA_INACTIVE)))
         st->caption_icon_down = false;
 
+    if (st && ((message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) || (message >= WM_KEYFIRST && message <= WM_KEYLAST)))
+        st->last_input = counter_now();
     if (st && message == WM_SIZE) st->drawn_normal = wide == SIZE_RESTORED;
 
     LRESULT result = 0;
@@ -2135,6 +2149,12 @@ dispatch:
         }
         break;
     case WM_GETOBJECT:
+        if (window_is_live(window) && longer >= IM_ASK_FRAMES && longer <= IM_ASK_LAST_INPUT) {
+            result = longer == IM_ASK_FRAMES ? (LRESULT)((st->frames & 0x7FFFFFu) << 40 | (st->frame_pixels & 0xFFFFFFFFFFu))
+                   : longer == IM_ASK_LAST_FRAME ? (LRESULT)st->last_frame
+                   : longer == IM_ASK_FIRST_FRAME ? (LRESULT)st->first_frame : (LRESULT)st->last_input;
+            break;
+        }
         if (window_is_live(window) && st->uia_getobject_fn && st->uia_ctx) {
             LRESULT (*fn)(void *, HWND, WPARAM, LPARAM, bool *) = st->uia_getobject_fn;
             void *ctx = st->uia_ctx;

@@ -11,8 +11,16 @@
 #define IM_MSG_WORKER_RESULT (WM_APP + 4)
 #define IM_WORKER_RETRY_TIMER_ID ((UINT_PTR)0x100000002ULL)
 
+/* What tools/program_limits.py asks a window with WM_GETOBJECT, whose positive numbers are free for such questions:
+   the frames that reached the screen (23 bits above) with the pixels they were asked to draw (the low 40 bits), and the
+   time of the performance counter at the end of the last and of the first frame, and when the last pointer or key message
+   began to be handled. A frame that ends after that began after it, because one thread does both. */
+enum { IM_ASK_FRAMES = 0x494D4601, IM_ASK_LAST_FRAME = 0x494D4602, IM_ASK_FIRST_FRAME = 0x494D4603, IM_ASK_LAST_INPUT = 0x494D4604 };
+
 typedef struct im_window_state {
     HWND native;
+    uint64_t frames, frame_pixels;
+    int64_t first_frame, last_frame, last_input;
     HCURSOR cursor;
     im_caption_test caption_test;
     int caption_height;
