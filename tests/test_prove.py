@@ -3,6 +3,7 @@ import errno
 import importlib.util
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -283,8 +284,25 @@ class NothingOutlivesTheLimit(unittest.TestCase):
         self.assertEqual(found[-3:], [0, 0, 0])
 
     def test_a_look_that_fails_is_not_an_empty_one(self):
-        with mock.patch.object(os, "pidfd_open", side_effect=OSError(errno.ENFILE, "no handle is left")), self.assertRaises(OSError):
-            prove._kill_marked_linux(f"<{uuid.uuid4().hex}>")
+        with mock.patch.object(os, "pidfd_open", side_effect=OSError(errno.ENFILE, "no handle is left")), self.assertRaises(RuntimeError) as told:
+            prove._kill_marked_linux(f"<{uuid.uuid4().hex}>", limit=0.1)
+        self.assertEqual(told.exception.__cause__.errno, errno.ENFILE)
+
+    def test_a_process_that_cannot_be_looked_at_spares_no_other(self):
+        """Every process but the marked one refuses: it goes all the same, and the failure is told."""
+        mark, look = f"<{uuid.uuid4().hex}>", os.pidfd_open
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], env={**os.environ, "MARKS": mark})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+
+        def refuse(pid):
+            if pid != child.pid:
+                raise OSError(errno.EMFILE, "no handle is left")
+            return look(pid)
+
+        with mock.patch.object(os, "pidfd_open", refuse), self.assertRaises(RuntimeError):
+            prove._kill_marked_linux(mark, limit=2)
+        self.assertEqual(child.wait(timeout=10), -9)
 
     def test_a_helper_in_a_session_of_its_own_goes_too(self):
         """Also one that starts while its parent is being stopped."""
@@ -297,17 +315,23 @@ class NothingOutlivesTheLimit(unittest.TestCase):
             late = f"\ndef stop(*_):\n    {start}{wait.replace(chr(10), chr(10) + '    ')}\n    os._exit(1)\nsignal.signal(signal.SIGTERM, stop)"
             for name, child in (("early", "\n" + start), ("late", late)):
                 with self.subTest(name):
-                    for limit in (1, 5, 25):  # a busy machine can take longer to start it
-                        with self.assertRaises(subprocess.TimeoutExpired):
-                            prove._run_tree([sys.executable, "-c", f"import os, signal, subprocess, sys, time{child}\ntime.sleep(120)"], timeout=limit)
-                        if mark.exists():
-                            break
-                    pid = int(mark.read_text())
-                    mark.unlink()
-                    deadline = time.monotonic() + 10
-                    while self.lives(pid):
-                        self.assertLess(time.monotonic(), deadline, "the helper outlives the limit")
-                        time.sleep(0.05)
+                    pid = None
+                    try:
+                        for limit in (1, 5, 25):  # a busy machine can take longer to start it
+                            with self.assertRaises(subprocess.TimeoutExpired):
+                                prove._run_tree([sys.executable, "-c", f"import os, signal, subprocess, sys, time{child}\ntime.sleep(120)"], timeout=limit)
+                            if mark.exists():
+                                break
+                        pid = int(mark.read_text())
+                        mark.unlink()
+                        deadline = time.monotonic() + 10
+                        while self.lives(pid):
+                            self.assertLess(time.monotonic(), deadline, "the helper outlives the limit")
+                            time.sleep(0.05)
+                    finally:  # whatever failed, the helper does not outlive its test
+                        pid = pid or (int(mark.read_text()) if mark.exists() else None)
+                        if pid and self.lives(pid):
+                            os.kill(pid, signal.SIGKILL)
 
 
 if __name__ == "__main__":

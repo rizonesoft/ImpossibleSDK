@@ -162,14 +162,19 @@ def _descendants_linux(root_pid):
 
 
 def _kill_marked_once_linux(mark):
-    """Kill every live process started under mark, whoever its parent is now, and return how many there were."""
+    """Kill every live process started under mark, whoever its parent is now, and return how many there were.
+    One that cannot be looked at does not spare the others: the look goes on, and fails at its end."""
     count = 0
+    failed = None
     for name in os.listdir("/proc"):
         if not name.isdigit() or int(name) == os.getpid():
             continue
         try:
             handle = os.pidfd_open(int(name))  # the process itself: its number can pass to another run's
         except ProcessLookupError:
+            continue
+        except OSError as exc:
+            failed = failed or exc
             continue
         try:
             if mark.encode("ascii") in Path(f"/proc/{name}/environ").read_bytes():
@@ -179,6 +184,8 @@ def _kill_marked_once_linux(mark):
             pass  # it has gone, or it is another user's
         finally:
             os.close(handle)
+    if failed:
+        raise failed
     return count
 
 
@@ -187,9 +194,13 @@ def _kill_marked_linux(mark, limit=10):
     deadline = time.monotonic() + limit
     empty = 0
     while empty < 3:
-        empty = 0 if _kill_marked_once_linux(mark) else empty + 1
+        failed = None
+        try:
+            empty = 0 if _kill_marked_once_linux(mark) else empty + 1
+        except OSError as exc:
+            empty, failed = 0, exc
         if time.monotonic() > deadline:
-            raise RuntimeError("processes outlive the kill")
+            raise RuntimeError("processes outlive the kill") from failed
         time.sleep(0.01)
 
 
