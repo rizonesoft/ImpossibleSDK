@@ -6194,6 +6194,10 @@ static int test_keypad_and_shift(void) {
         {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false},
         /* A Shift that was down before this window had the keyboard, then lost focus while feigned. */
         {VK_NEXT, 0x51, NUM, 3, true}, {0, 0, LOST | NUM, 0, false}, {VK_NEXT, 0x51, NUM | UP, 3, false},
+        /* The keyboard comes here while a digit repeats, with and without Shift. */
+        {0, 0, LOST | NUM, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, true}, {VK_END, 0x4F, NUM | REPEAT, 1, true},
+        {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false}, {0, 0, LOST | NUM, 0, false},
+        {VK_NUMPAD1, 0x4F, NUM | REPEAT, 1, false}, {VK_NUMPAD1, 0x4F, NUM | UP, 1, false},
         /* Num Lock off: navigation with and without Shift. */
         {VK_LEFT, 0x4B, 0, 4, false}, {VK_LEFT, 0x4B, UP, 4, false}, {VK_SHIFT, L, SHIFT, 0, true},
         {VK_LEFT, 0x4B, SHIFT, 4, true}, {VK_LEFT, 0x4B, SHIFT | UP, 4, true}, {VK_SHIFT, L, UP, 0, false},

@@ -236,10 +236,18 @@ def _run_tree(cmd, *, timeout, cwd=None, env=None, stdin=None, check=False):
         os.close(w_fd)
         raise
     os.close(w_fd)
+    groups = set()
     try:
         try:
             rc = proc.wait(timeout=timeout)
         except BaseException:
+            # A child in a session of its own is out of reach once its parent has gone, so note every group first.
+            for pid in _descendants_linux(proc.pid):
+                try:
+                    groups.add(os.getpgid(pid))
+                except OSError as exc:
+                    if exc.errno != errno.ESRCH:
+                        raise
             # First send SIGTERM to the root group so cooperative helpers can clean up cleanly.
             try:
                 private_desktop.kill_group(proc.pid, signal.SIGTERM)
@@ -256,7 +264,7 @@ def _run_tree(cmd, *, timeout, cwd=None, env=None, stdin=None, check=False):
         # nested session PGIDs on every exit path (including abrupt SIGKILL rc=-9).
         try:
             nested_pgids = _drain_pgid_pipe(r_fd)
-            _kill_tree_linux(proc.pid, extra_pgids=nested_pgids)
+            _kill_tree_linux(proc.pid, extra_pgids=nested_pgids | groups)
             if proc.poll() is None:
                 proc.wait(timeout=10)
         finally:

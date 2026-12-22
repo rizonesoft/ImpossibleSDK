@@ -386,8 +386,9 @@ static bool pred_num_on(void *p) { (void)p; return (GetKeyState(VK_NUMLOCK) & 1)
 static bool pred_num_off(void *p) { return !pred_num_on(p); }
 static bool num_lock(bool on) {
     if (pred_num_on(NULL) == on) return true;
-    bool sent = send_scan(0x45, true, false);
-    return send_scan(0x45, true, true) && sent && wait_until(on ? pred_num_on : pred_num_off, NULL, 3000);
+    bool sent = send_scan(0x45, true, false), up = send_scan(0x45, true, true);
+    for (int i = 0; i < 3 && !up; ++i) up = send_scan(0x45, true, true); /* never leave it down */
+    return up && sent && wait_until(on ? pred_num_on : pred_num_off, NULL, 3000);
 }
 /* Both Num Lock settings. Whatever happens, every key goes up and Num Lock returns to what it was. */
 static bool keypad_rounds(win_rec *r) {

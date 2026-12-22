@@ -107,6 +107,7 @@ typedef struct im_window_state {
     uint8_t shift_held;
     uint8_t shift_released; /* released since the last other key, so perhaps feigned */
     bool shift_feigned;
+    bool shift_known; /* a key has arrived since this window took the keyboard */
     bool has_palette;
     bool has_frame_system_theme;
     bool palette_retry_pending;
