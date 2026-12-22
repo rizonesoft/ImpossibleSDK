@@ -13,6 +13,42 @@ import build as sdk_build
 import prove
 
 
+@unittest.skipIf(os.name == "nt", "process groups are POSIX")
+class KillTree(unittest.TestCase):
+    """On 2026-12-22 a test's made-up pid 1 reached the pipe, and killpg(1) ended every process of the user."""
+
+    def setUp(self):
+        # Both are replaced in every test here: a failing one must not signal anything real.
+        self.sent = []
+        for name in ("kill", "killpg"):
+            patch = mock.patch.object(prove.os, name, side_effect=lambda target, sig: self.sent.append(target))
+            patch.start()
+            self.addCleanup(patch.stop)
+        patch = mock.patch.object(prove, "_descendants_linux", return_value=[])
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_a_made_up_pid_in_the_pipe_is_dropped(self):
+        r_fd, w_fd = os.pipe()
+        self.addCleanup(os.close, r_fd)
+        os.set_blocking(r_fd, False)
+        os.write(w_fd, b"1\n0\n-1\n4242\n")
+        os.close(w_fd)
+        self.assertEqual(prove._drain_pgid_pipe(r_fd), {4242})
+
+    def test_no_group_that_means_everybody_is_signalled(self):
+        with mock.patch.object(prove.os, "getpgid", return_value=1):
+            prove._kill_tree_linux(999999999, extra_pgids={-1, 0, 1, 4242})
+        self.assertIn(4242, self.sent)
+        self.assertEqual([target for target in self.sent if target <= 1], [])
+
+    def test_a_root_that_is_not_ours_is_refused(self):
+        for root in (-1, 0, 1):
+            with self.assertRaises(ValueError):
+                prove._kill_tree_linux(root)
+        self.assertEqual(self.sent, [])
+
+
 class Committed(unittest.TestCase):
     def test_uncommitted_work_is_refused(self):
         clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}

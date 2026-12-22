@@ -161,6 +161,8 @@ def _descendants_linux(root_pid):
 
 def _kill_tree_linux(root_pid, extra_pgids=()):
     """Stop and kill root_pid, its original process group, extra_pgids, and every /proc descendant."""
+    if root_pid <= 1:
+        raise ValueError(f"{root_pid} is not a process that this started")
     pids = set()
     pgids = {root_pid, *extra_pgids}
     # Freeze the tree before killing so children are not reparented to init mid-walk.
@@ -180,7 +182,8 @@ def _kill_tree_linux(root_pid, extra_pgids=()):
         if current <= pids:
             break
         pids |= current
-    for pgid in pgids:
+    # killpg(1) is kill(-1), every process this user owns, and 0 is the caller's own group.
+    for pgid in (group for group in pgids if group > 1):
         try:
             os.killpg(pgid, signal.SIGKILL)
         except OSError as exc:
@@ -215,7 +218,7 @@ def _drain_pgid_pipe(r_fd):
             val = int(token)
         except ValueError:
             continue
-        if val > 0:
+        if val > 1:  # nothing here can start group 1: a test with a made-up pid wrote it
             pgids.add(val)
     return pgids
 
