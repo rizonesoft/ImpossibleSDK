@@ -1284,6 +1284,19 @@ static int test_max_size(void) {
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
     im_popup_close(crossed_new);
     CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger before an app that handles it");
+    im_popup_config inner = menu;
+    inner.on_dismiss = limit_on_dismiss;
+    inner.user = &w;
+    crossed_moves = 0;
+    w.state->last_notified_left = moved.left; /* The way back above was not told. */
+    w.state->last_notified_top = moved.top;
+    crossing_dpi = other;
+    CHECK(im_popup_open(&w, &inner) && !im_window_set_client_size(&w, 480, 400) && w.state->max_width == 400 &&
+          GetWindowRect(h, &outer) && crossed_moves == 1 && crossed_x == outer.left, "a move by a shrink inside another resize is told");
+    im_popup_close(crossed_new);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    im_popup_close(crossed_new);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger after a shrink inside a resize");
     crossing_dpi = other;
     crossing_handled = true;
     CHECK(im_window_set_max_size(&w, 400, 305) && im_win_test_full_invalidates(&w) == crossed_paints + 1, "an app that handles it is painted once");

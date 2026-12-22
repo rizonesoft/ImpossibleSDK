@@ -639,6 +639,8 @@ static bool consume_dpi_fit_fault(int *counter) {
     return false;
 }
 
+static void notify_moved(im_window *window, HWND handle, const RECT *outer);
+
 static bool fit_client_for_dpi(im_window *window, HWND handle, int logical_w, int logical_h,
                                int dpi, const RECT *anchor_outer, uint32_t expected_gen) {
     if (!window || !handle || !window->state) return false;
@@ -713,6 +715,11 @@ static bool fit_client_for_dpi(im_window *window, HWND handle, int logical_w, in
     }
     if (window->state == st && st->instance_id == sid && st->dpi_change_depth > 0) {
         st->dpi_change_depth--;
+        RECT outer;
+        if (st->owes_move && st->dpi_change_depth == 0 && !st->closing && !st->close_pending && GetWindowRect(handle, &outer)) {
+            st->owes_move = false;
+            notify_moved(window, handle, &outer);
+        }
     }
     return ok;
 }
@@ -3391,8 +3398,10 @@ static bool settle(im_window *window, bool ok) {
     }
     RECT outer;
     if (moved && window_is_live(window) && window->state == st && st->instance_id == sid &&
-        im_window_get_state(window) == IM_WINDOW_NORMAL && GetWindowRect(st->native, &outer))
+        im_window_get_state(window) == IM_WINDOW_NORMAL && GetWindowRect(st->native, &outer)) {
+        st->owes_move = st->dpi_change_depth != 0;
         notify_moved(window, st->native, &outer);
+    }
     /* A window that a callback opened in the same place has its own errors. */
     if (!window->state || (window->state == st && st->instance_id == sid)) window->last_error = error;
     return ok;
