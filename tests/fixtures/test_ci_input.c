@@ -386,10 +386,11 @@ static bool keypad_round(win_rec *r, bool num) {
 }
 static bool pred_num_on(void *p) { (void)p; return (GetKeyState(VK_NUMLOCK) & 1) != 0; }
 static bool pred_num_off(void *p) { return !pred_num_on(p); }
+/* Its place has no prefix: Windows itself marks the key as an extended one, and 0x45 after one is no key. */
 static bool num_lock(bool on) {
     if (pred_num_on(NULL) == on) return true;
-    bool sent = send_scan(0x45, true, false), up = send_scan(0x45, true, true);
-    for (int i = 0; i < 3 && !up; ++i) up = send_scan(0x45, true, true); /* never leave it down */
+    bool sent = send_scan(0x45, false, false), up = send_scan(0x45, false, true);
+    for (int i = 0; i < 3 && !up; ++i) up = send_scan(0x45, false, true); /* never leave it down */
     if (up && sent && wait_until(on ? pred_num_on : pred_num_off, NULL, 3000)) return true;
     print_str(on ? "keypad: Num Lock stays off\n" : "keypad: Num Lock stays on\n");
     return false;
@@ -402,7 +403,7 @@ static bool keypad_rounds(win_rec *r) {
         for (int i = 0; i < 18; ++i) (void)send_scan(pad[i % 9], i >= 9, true);
         (void)send_scan(0x2A, false, true);
         (void)send_scan(0x36, false, true);
-        (void)send_scan(0x45, true, true);
+        (void)send_scan(0x45, false, true);
         pump_bounded(g_api.GetTickCount64() + 100u);
     }
     return num_lock(first) && ok;
