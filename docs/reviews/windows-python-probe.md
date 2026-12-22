@@ -103,3 +103,63 @@ LENS quality: findings
 LENS optimization: clean
 HIGHEST: P2
 OVERALL: needs-attention
+
+## Round 4: none
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-22T03:24:24Z
+- Candidate: df4067bd6da715a3e14e9c9738d56540a7f7931f
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Skipped: astra (exited 1)
+- Lines: 1
+- Digest: 0555d87060386853
+
+No reviewer returned a review. This round is not an approval.
+
+## Round 5: astra (`gpt-6.3-astra` via `codex`)
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-22T03:30:08Z
+- Candidate: df4067bd6da715a3e14e9c9738d56540a7f7931f
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 34
+- Digest: e23c46de731c9924
+
+### Adversarial: approve
+
+### Integration: needs-attention
+
+1. **P2.** A valid interpreter that prints a startup message fails discovery. `tools/private_desktop.py:834-835` compares the entire stripped stdout with the marker, despite the comment specifying a whole line.
+
+   Path: A configured Windows Python installation loads a `sitecustomize.py` that prints a startup notice before executing the probe. The interpreter returns the correct marker and exit code, but discovery rejects it after three attempts.
+
+   Evidence: ran `PYTHONPATH=tools python3 -B -c 'import private_desktop as p,sys; print(p._probe_windows_python([sys.executable,"-c","print(\"launcher ready\"); print(\"IMPOSSIBLE_WIN_PY_OK\")"]))'` with sleep mocked. The result was `False`. Compare individual complete lines and require an unambiguous answer matching the exit code.
+
+### Source-defect: approve
+
+### Consistency: approve
+
+### Quality: needs-attention
+
+2. **P3.** The probe regression at `tests/test_windows_capture.py:485-514` misses valid marker lines accompanied by other stdout. Reproduce by adding a successful response containing `b"launcher ready\r\nIMPOSSIBLE_WIN_PY_OK\r\n"`. The current test passes while that response fails discovery.
+
+### Optimization: needs-attention
+
+3. **P3.** Duplicate launcher candidates double the retry budget. `tools/private_desktop.py:863-870` can append `/mnt/c/Windows/py.exe -3` twice, once through PATH and once through the fallback. Uncached failures now exhaust both retry loops.
+
+   Path: WSL includes the Windows system directory on PATH and the launcher repeatedly fails to start.
+
+   Evidence: ran a Python mock of `shutil.which` returning the fallback path, `Path.is_file` returning true and `subprocess.run` raising `OSError`. Observed six launches and backoffs of `[1, 2, 1, 2]` seconds. Three consecutive timeouts per occurrence could consume 96 seconds for the same launcher. Deduplicate candidates within each discovery call.
+
+LENS adversarial: clean
+LENS integration: findings
+LENS source-defect: clean
+LENS consistency: clean
+LENS quality: findings
+LENS optimization: findings
+HIGHEST: P2
+OVERALL: needs-attention

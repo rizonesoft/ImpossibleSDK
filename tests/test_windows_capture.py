@@ -502,11 +502,24 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
             self.assertEqual(probe(echo, echo, echo), (False, 3))
             self.assertEqual(private_desktop._VERIFIED_WIN_PY, {})
             self.assertEqual(probe(silent, good), (True, 2))
+            private_desktop._VERIFIED_WIN_PY.clear()
+            notice = subprocess.CompletedProcess([], 0, b"launcher ready\r\nIMPOSSIBLE_WIN_PY_OK\r\n", b"")
+            self.assertEqual(probe(notice), (True, 1))
             self.assertEqual(probe(), (True, 0))
             # A launcher's message in a Windows code page is no answer either, and no error.
             private_desktop._VERIFIED_WIN_PY.clear()
             self.assertFalse(private_desktop._probe_windows_python(
                 [sys.executable, "-c", "import sys; sys.stderr.buffer.write(bytes([233])); sys.exit(1)"]))
+            # A launcher that PATH and the fallback both name is tried once.
+            if os.name != "nt":
+                with mock.patch.object(private_desktop.shutil, "which",
+                                       side_effect=lambda n: "/mnt/c/Windows/py.exe" if n == "py.exe" else None), \
+                        mock.patch.object(private_desktop.Path, "is_file", return_value=True), \
+                        mock.patch.object(private_desktop, "_is_wsl", return_value=True), \
+                        mock.patch.object(private_desktop.subprocess, "run", side_effect=OSError("busy")) as run:
+                    with self.assertRaises(FileNotFoundError):
+                        private_desktop.find_windows_python({})
+                    self.assertEqual(run.call_count, 3)
             # The interpreter's own refusal and a missing file are final at once.
             private_desktop._VERIFIED_WIN_PY.clear()
             self.assertEqual(probe(FileNotFoundError("probe.exe")), (False, 1))
