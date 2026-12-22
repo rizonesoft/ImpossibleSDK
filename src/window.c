@@ -1903,15 +1903,20 @@ dispatch:
         break;
     }
     case WM_NCLBUTTONDOWN:
+    case WM_NCLBUTTONUP:
     case WM_NCRBUTTONUP: {
         /* DefWindowProc sees the extended frame as client area. Recheck the
-           current icon or drag slot before opening the native system menu. */
-        int target = message == WM_NCLBUTTONDOWN ? HTSYSMENU : HTCAPTION;
+           current icon or drag slot before opening the native system menu.
+           The icon opens it on release: a menu that opens while the button is
+           down takes the release for a click beside it and closes. */
+        int target = message == WM_NCRBUTTONUP ? HTCAPTION : HTSYSMENU;
         POINT pt = {GET_X_LPARAM(longer), GET_Y_LPARAM(longer)};
-        if (st && !st->caption_fullscreen && st->caption_test && wide == (WPARAM)target &&
-            ScreenToClient(handle, &pt) && caption_hit(window, handle, pt.x, pt.y) == target)
-            result = DefWindowProcW(handle, WM_SYSCOMMAND, SC_KEYMENU, VK_SPACE);
-        else use_default = true;
+        bool on = st && !st->caption_fullscreen && st->caption_test && wide == (WPARAM)target &&
+                  ScreenToClient(handle, &pt) && caption_hit(window, handle, pt.x, pt.y) == target;
+        bool open = on && (message == WM_NCRBUTTONUP || (message == WM_NCLBUTTONUP && st->caption_icon_down));
+        if (st && message != WM_NCRBUTTONUP) st->caption_icon_down = on && message == WM_NCLBUTTONDOWN;
+        if (open) result = DefWindowProcW(handle, WM_SYSCOMMAND, SC_KEYMENU, VK_SPACE);
+        else use_default = !on;
         break;
     }
     case WM_NCHITTEST: {
@@ -2370,9 +2375,10 @@ dispatch:
         int dpi = (int)LOWORD(wide);
         if (dpi <= 0) dpi = (int)GetDpiForWindow(handle);
         if (dpi <= 0) dpi = 96;
-        uint32_t my_gen = 0u;
+        uint32_t my_gen = 0u, change = 0u;
         if (window->state == st && st && st->instance_id == sid) {
             st->current_dpi = dpi;
+            change = ++st->dpi_change_gen;
             if (!st->caption_fullscreen && st->caption_test && !window->backdrop_active && g_dwm_extend) {
                 dwm_margins margins = {0, 0, dip_to_px(st->caption_height, dpi), 0};
                 (void)g_dwm_extend(handle, &margins);
@@ -2401,8 +2407,9 @@ dispatch:
                 }
             }
         }
+        /* A resize by a callback changes the size that was fitted, but not that the scale is new. */
         if (window->state != st || !st || st->instance_id != sid || st->closing || st->close_pending ||
-            st->dpi_fit_gen != my_gen) break;
+            st->dpi_change_gen != change) break;
         window->pending_count = 0;
         window->pending_overflow = true;
         send(window, handle, (im_event){.kind = IM_DPI_CHANGED, .dpi = dpi, .scale = (float)dpi / 96.0f});
@@ -3290,8 +3297,9 @@ static bool settle(im_window *window, bool ok) {
     bool dismiss = st->owes_dismiss, dpi_changed = st->owes_dpi;
     st->settling = st->owes_dismiss = st->owes_dpi = false;
     /* The pop-ups first: those that the app opens for the new scale stay. */
+    uint32_t change = st->dpi_change_gen;
     if (dismiss) im_win_popup_dismiss_for_owner(window);
-    if (dpi_changed && window->state == st && st->instance_id == sid && !st->closing && !st->close_pending) {
+    if (dpi_changed && window->state == st && st->dpi_change_gen == change && st->instance_id == sid && !st->closing && !st->close_pending) {
         int dpi = effective_window_dpi(window, st->native);
         window->pending_count = 0;
         window->pending_overflow = true;
@@ -3571,7 +3579,7 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     ok = ok && seq == st->invalidate_fail_seq && window_invalidate_full(window, handle);
     /* The client takes the title bar's height as well, which can pass its limit. Windows applies the limit itself to a
        minimized window when it returns. */
-    if (ok && im_window_get_state(window) != IM_WINDOW_MINIMIZED) {
+    if (ok && (st->max_width || st->max_height) && im_window_get_state(window) != IM_WINDOW_MINIMIZED) {
         ok = shrink_client(window, st->max_width, st->max_height);
         if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
     }

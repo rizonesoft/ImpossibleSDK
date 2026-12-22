@@ -983,7 +983,7 @@ static bool client_is(const RECT *client, int width_dip, int height_dip, int dpi
 
 /* The next resize takes the window to a monitor of another scale, as it does when most of what is left lies there. */
 static WNDPROC crossing_original;
-static int crossing_dpi, crossed_width, crossed_max;
+static int crossing_dpi, crossed_width, crossed_max, crossings;
 static im_popup_handle crossed_old, crossed_new;
 static bool crossed_open;
 
@@ -1001,12 +1001,23 @@ static LRESULT CALLBACK cross_on_resize(HWND h, UINT message, WPARAM wide, LPARA
 
 static bool see_dpi_change(im_window *w, const im_event *event) {
     if (event->kind != IM_DPI_CHANGED) return false;
+    crossings++;
     crossed_width = w->width;
     crossed_max = w->state->max_width;
     crossed_open = im_popup_is_open(crossed_old);
     crossed_new = im_popup_open(w, &(im_popup_config){.anchor = {0, 0, 40, 20}, .width_dip = 60, .height_dip = 40,
                                                       .anchor_is_client_dip = true});
     return true;
+}
+
+/* While the shrink is told to the app, the window goes on to a third scale. */
+static void cross_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window *w = user;
+    RECT outer;
+    GetWindowRect(w->state->native, &outer);
+    int dpi = crossed_max;
+    SendMessageW(w->state->native, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
 }
 
 static void limit_on_dismiss(im_popup_handle handle, void *user) {
@@ -1125,13 +1136,43 @@ static int test_max_size(void) {
     crossing_dpi = other;
     seen = (settled_shrink){.window = &w};
     crossed_old = im_popup_open(&w, &menu);
+    crossings = 0;
     CHECK(crossed_old && im_window_set_max_size(&w, 400, 305) && GetClientRect(h, &client) && client_is(&client, 400, 305, other) &&
           w.width == 400 && w.height == 305, "a shrink that ends on another scale holds the limit there");
-    CHECK(crossed_width == 400 && crossed_max == 400, "and the app hears of the scale once it does");
+    CHECK(crossings == 1 && crossed_width == 400 && crossed_max == 400, "and the app hears of the scale once it does");
     CHECK(seen.called && !crossed_open && im_popup_is_open(crossed_new), "after its pop-ups closed, so a new one stays");
+    im_popup_close(crossed_new);
+    im_popup_config travel = menu;
+    travel.on_dismiss = cross_on_dismiss;
+    travel.user = &w;
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    im_popup_close(crossed_new);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400) && im_popup_open(&w, &travel),
+          "larger before two more scales");
+    crossings = 0;
+    crossing_dpi = other;
+    crossed_max = other + 24;
+    crossed_old = 0;
+    CHECK(im_window_set_max_size(&w, 400, 305) && w.state->current_dpi == other + 24 && crossings == 1,
+          "a callback that changes the scale again leaves one notice");
+    im_popup_close(crossed_new);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    im_popup_close(crossed_new);
+    im_popup_config limits = menu;
+    limits.on_dismiss = limit_on_dismiss;
+    limits.user = &w;
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400) && im_popup_open(&w, &limits),
+          "larger before a limit in the middle of a new scale");
+    crossings = 0;
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&moved);
+    CHECK(crossings == 1 && w.width == 400 && GetClientRect(h, &client) && client.right == dip_px(400, other),
+          "a callback that limits the size leaves the notice of the scale");
     im_popup_close(crossed_new);
     SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)crossing_original);
     w.event = NULL;
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 400, 305) && im_window_set_max_size(&w, 400, 305),
+          "at the limit after the crossings");
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
     CHECK(GetClientRect(h, &client) && client_is(&client, 400, 305, dpi), "back from the crossing");
     CHECK(!im_window_set_client_size(&w, 401, 305) && !im_window_set_client_size(&w, 400, 306) &&
@@ -1325,6 +1366,8 @@ static int test_frame_and_icons(void) {
             MSG press;
             CHECK(PeekMessageW(&press, ha, WM_NCLBUTTONDOWN, WM_NCLBUTTONDOWN, PM_REMOVE), "read icon press");
             DispatchMessageW(&press);
+            CHECK(caption_opened == route, "a pressed icon waits for the release, which would close the menu");
+            SendMessageW(ha, WM_NCLBUTTONUP, HTSYSMENU, at);
         } else SendMessageW(ha, WM_SYSCOMMAND, SC_KEYMENU, VK_SPACE);
         KillTimer(ha, timer);
         CHECK(!caption_timeout, "caption menu responded to the posted keys");

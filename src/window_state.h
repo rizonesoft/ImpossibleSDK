@@ -38,6 +38,8 @@ typedef struct im_window_state {
     int max_width, max_height; /* Client DIPs, 0 without a limit. */
     bool settling; /* A change of size is under way: what it owes the app waits for settle(). */
     bool owes_dismiss, owes_dpi;
+    uint32_t dpi_change_gen; /* Counts the changes of scale, of which the app hears the last. */
+    bool caption_icon_down;
     int logical_width;
     int logical_height;
     int current_dpi;
