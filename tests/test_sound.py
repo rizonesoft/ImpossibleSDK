@@ -44,10 +44,11 @@ def planted(source, old, new):
 @unittest.skipUnless(sys.platform.startswith("linux"), "ThreadSanitizer runs on Linux (tools/prove.py)")
 class Portable(unittest.TestCase):
     def build(self, folder, name, core=CORE, sanitizer="thread"):
-        exe = Path(folder) / name
-        built = run([shutil.which("clang") or "clang", "-std=gnu23", "-O1", "-g", f"-fsanitize={sanitizer}", "-pthread", "-Wall",
-                     "-Wextra", "-Werror", f"-I{ROOT / 'include'}", FIXTURE, core, THREAD, "-o", exe])
-        self.assertEqual(built.returncode, 0, built.stderr[-3000:])
+        flags = ["-std=gnu23", "-O1", "-g", f"-fsanitize={sanitizer}", "-pthread", "-Wall", "-Wextra", "-Werror", f"-I{ROOT / 'include'}"]
+        part, exe = Path(folder) / f"{name}.o", Path(folder) / name
+        for command in ([*flags, "-Dim_thread_join=test_join", "-c", core, "-o", part], [*flags, FIXTURE, part, THREAD, "-o", exe]):
+            built = run([shutil.which("clang") or "clang", *command])
+            self.assertEqual(built.returncode, 0, built.stderr[-3000:])
         return exe
 
     def test_feeder(self):
@@ -74,16 +75,20 @@ class Portable(unittest.TestCase):
             ("a lost device ends the sound", "            if (f.again) settle(", "            settle(", "removed"),
             ("a device that fails is opened for ever", "            f.again = true;", "", "removed"),
             ("a still device is waited for", "    return now-f->moved_at < SECOND;", "    return true;", "removed"),
+            ("a closed player is touched", "    while (p && p != player) p = p->other;", "    p = player;", "threads"),
+            ("a buffer after the command", "        if (changed(p,f)) return true; /* it filled what is no longer wanted */\n", "", "threads"),
+            ("the position waits for a slow program", "        if (!look(p,f)) return false;\n        if (frames", "        if (frames", "slow"),
+            ("a thread that runs on loses its player", "    if (im_thread_join(&p->thread) != IM_STATUS_OK) return IM_SOUND_OUT_FAILED;", "    im_thread_join(&p->thread);", "threads"),
             ("a player is freed under a call", "    p->device->wake(p->signal);\n    im_mutex_unlock(&p->mutex);",
              "    im_mutex_unlock(&p->mutex);\n    p->device->wake(p->signal);", "threads"),
-            ("a command without the lock", "    im_mutex_lock(&p->mutex);\n    go(p,IM_SOUND_OUT_IDLE,0);\n    done(p);",
-             "    go(p,IM_SOUND_OUT_IDLE,0);\n    p->device->wake(p->signal);", "threads"),
+            ("a command without the lock", "    im_mutex_unlock(&all_mutex);\n    return p != NULL;", "    if (p) im_mutex_unlock(&p->mutex);\n    im_mutex_unlock(&all_mutex);\n"
+             "    return p != NULL;", "threads"),
         )
         with tempfile.TemporaryDirectory() as td:
             for i, (name, old, new, parts) in enumerate(faults):
                 core = Path(td) / f"fault{i}.c"
                 core.write_text(planted(CORE, old, new), encoding="utf-8")
-                code, out, err = run_with_watchdog([str(self.build(td, f"fault{i}", core)), *parts.split()], timeout=90)
+                code, out, err = run_with_watchdog([str(self.build(td, f"fault{i}", core)), *parts.split()], timeout=60)
                 with self.subTest(name):
                     self.assertTrue(code not in (0, None) and ("FAIL:" in out or "ThreadSanitizer" in err), f"{code} {out[-500:]}")
 
@@ -173,9 +178,10 @@ class Windows(unittest.TestCase):
     def build(self, folder, name, win=WIN):
         flags = ["-std=gnu23", "-O1", "-g", "-Wall", "-Wextra", "-Werror", "-DWIN32_LEAN_AND_MEAN", "-D_WIN32_WINNT=0x0A00",
                  f"-I{ROOT / 'include'}"]
-        part, exe = Path(folder) / f"{name}.o", Path(folder) / f"{name}.exe"
+        part, core, exe = (Path(folder) / f"{name}{end}" for end in (".o", "_core.o", ".exe"))
         for command in ([*flags, *(f"-D{f}=fake_{f}" for f in RENAMED), "-D_WINMM_", "-c", win, "-o", part],
-                        [*flags, FIXTURE, part, CORE, THREAD, "-o", exe]):
+                        [*flags, "-Dim_thread_join=test_join", "-c", CORE, "-o", core],
+                        [*flags, FIXTURE, part, core, THREAD, "-o", exe]):
             built = run([self.compiler(), *command])
             self.assertEqual(built.returncode, 0, built.stderr[-3000:])
         return exe
@@ -186,10 +192,12 @@ class Windows(unittest.TestCase):
         faults = (
             ("each refusal has one name", "    case MMSYSERR_ALLOCATED: return IM_SOUND_OUT_IN_USE;\n", "", "named"),
             ("the device stays open", "            done(d);\n            return result;", "            im_free(d);\n            return result;", "named"),
-            ("bytes are taken for frames", "d->unit == TIME_BYTES ? d->played/d->bytes : d->played", "d->played", "followed"),
+            ("bytes are taken for frames", "unit == TIME_BYTES ? d->played/d->bytes : unit", "unit", "followed"),
             ("the counter wraps", "        d->played += more;", "        d->played = raw;", "counted"),
             ("a reset does not count from 0", "    d->raw = 0;\n    d->played = 0;\n", "", "states"),
-            ("what the device keeps is freed", " && back && !queued(d)) im_free(d);", ") im_free(d); else im_free(d);", "removed"),
+            ("milliseconds are taken for frames", "unit == TIME_MS ? d->played*d->rate/1000 : d->played", "d->played", "followed"),
+            ("what the device keeps is freed", "if (waveOutClose(d->out) != WAVERR_STILLPLAYING && back) im_free(d);", "(void)back; waveOutClose(d->out); im_free(d);", "removed"),
+            ("what is still prepared is freed", "sizeof d->head[i]) != MMSYSERR_NOERROR)) back = false;", "sizeof d->head[i]) == 12345)) back = false;", "removed"),
         )
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as td:
             code, out, err = run_with_watchdog([str(self.build(td, "whole"))], timeout=150)
@@ -199,7 +207,7 @@ class Windows(unittest.TestCase):
             for i, (name, old, new, part) in enumerate(faults):
                 win = Path(td) / f"fault{i}.c"
                 win.write_text(planted(WIN, old, new), encoding="utf-8")
-                code, out, err = run_with_watchdog([str(self.build(td, f"fault{i}", win)), part], timeout=90)
+                code, out, err = run_with_watchdog([str(self.build(td, f"fault{i}", win)), part], timeout=60)
                 with self.subTest(name):
                     self.assertTrue(code not in (0, None) and "FAIL:" in out, f"{code} {out[-500:]}")
 

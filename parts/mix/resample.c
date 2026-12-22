@@ -27,11 +27,16 @@ bool im_resample(int16_t *out, uint32_t out_frames, uint32_t out_rate, uint64_t 
     /* The kernel spans zeros of the slower rate, so that nothing above its half is left. */
     uint32_t most = in_rate > out_rate ? in_rate : out_rate;
     uint64_t step = (((uint64_t)out_rate*IM_RESAMPLE_STEPS)<<32)/most;
+    uint64_t end = im_resample_frames(in_frames,in_rate,out_rate);
     for (uint32_t n = 0; n < out_frames; n++) {
+        if (first+n >= end) {
+            for (uint64_t k = (uint64_t)n*channels; k < (uint64_t)out_frames*channels; k++) out[k] = 0;
+            break;
+        }
         uint64_t place = (first+n)*in_rate, middle = place/out_rate, rest = place%out_rate;
         int64_t sum[2] = {0,0};
         if (in_rate == out_rate) {
-            if (middle < in_frames) for (uint32_t c = 0; c < channels; c++) sum[c] = in[middle*channels+c];
+            for (uint32_t c = 0; c < channels; c++) sum[c] = in[middle*channels+c];
         } else {
             /* Back from the frame at or before this place, and on from the one after it. */
             uint64_t back = ((rest*IM_RESAMPLE_STEPS)<<32)/most, on = step-back;

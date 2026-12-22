@@ -16,11 +16,11 @@ static int mix(void) {
         for (int i = 0; i < count; i++) {
             if (scanf("%u %u %u %u",&s[i].frames,&s[i].channels,&s[i].left,&s[i].right) != 4) return 1;
             int samples = (int)(s[i].frames*s[i].channels);
-            int16_t *data = malloc((size_t)samples*2+2); /* exactly as long, for the address sanitizer */
+            int16_t *data = malloc((size_t)samples*2); /* exactly as long, for the address sanitizer */
             for (int k = 0; k < samples; k++) { int v; if (scanf("%d",&v) != 1) return 1; data[k] = (int16_t)v; }
             s[i].samples = data;
         }
-        int16_t *out = malloc((size_t)(frames*channels)*2+2);
+        int16_t *out = malloc((size_t)(frames*channels)*2);
         if (!im_mix(out,(uint32_t)frames,(uint32_t)channels,s,(uint32_t)count)) return 1;
         for (int k = 0; k < frames*channels; k++) printf("%d ",out[k]);
         printf("\n");
@@ -132,7 +132,7 @@ static int pieces(void) {
         uint32_t from = rates[any(8)], to = rates[any(8)], channels = 1+any(2), frames = any(3000);
         for (uint32_t k = 0; k < frames*channels; k++) in[k] = (int16_t)any(65536);
         uint32_t more = (uint32_t)im_resample_frames(frames,from,to)+200;
-        int16_t *exact = malloc(frames*channels*2+1); /* exactly as long, for the address sanitizer */
+        int16_t *exact = malloc(frames*channels*2); /* exactly as long, for the address sanitizer */
         memcpy(exact,in,frames*channels*2);
         CHECK(more <= 80000 && im_resample(whole,more,to,0,exact,frames,from,channels));
         for (int k = 0; k < 5; k++) {
@@ -143,10 +143,13 @@ static int pieces(void) {
         }
         free(exact);
     }
-    /* After its end it dies away within the kernel, and is silent. */
-    for (int k = 0; k < 3000; k++) in[k] = 20000;
-    CHECK(im_resample(part,400,48000,3264,in,3000,44100,1));
-    CHECK(part[0] != 0 && !part[399]);
+    /* It ends with the last frame that begins before its end, at any rate. */
+    for (int k = 0; k < 3000; k++) in[k] = INT16_MAX;
+    for (int i = 0; i < 64; i++) for (uint32_t frames = 1; frames < 3000; frames += 1499) {
+        uint32_t from = rates[i/8], to = rates[i%8], end = (uint32_t)im_resample_frames(frames,from,to);
+        CHECK(im_resample(part,200,to,end-1,in,frames,from,1) && part[0]);
+        for (int k = 1; k < 200; k++) CHECK(!part[k]);
+    }
     free(in);
     free(whole);
     free(part);

@@ -70,4 +70,4 @@ It may give commands and look, but not close its own player: that call answers `
 
 ## What happens without a sound device?
 
-`im_sound_out_open` says why: no device, one that another program holds, or a format it does not play. When a device is pulled out while it plays, the player goes on with the next one and repeats at most 40 ms. When there is none the state is `IM_SOUND_OUT_LOST`, and `im_sound_out_play` tries again from the same place.
+`im_sound_out_open` says why: no device, one that another program holds, or a format it does not play. When a device is pulled out while it plays, the player goes on with the next one and repeats at most 40 ms, plus the time of a fill function that was running just then. When there is none the state is `IM_SOUND_OUT_LOST`, and `im_sound_out_play` tries again from the same place.

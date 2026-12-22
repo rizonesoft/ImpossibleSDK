@@ -15,6 +15,7 @@
     (long long)(a),(long long)(b),(long long)(c)); return 1; } } while (0)
 
 enum { OPEN = 1, WRITE, HOLD, POSITION, EMPTY, MAKE_READY, OPS };
+enum { SAMPLES, BYTES, MILLISECONDS, UNITS };
 #define RUNS 4096
 
 typedef struct { int16_t *data; uint32_t frames, played; volatile uint32_t *flags; } Queued;
@@ -25,6 +26,7 @@ static struct {
     int64_t now, until;        /* and when a wait ends */
     int64_t part;              /* of a frame, in 1/1000000000 */
     bool automatic, signal, waiting;
+    bool shared;               /* two players have the one signal, so it stays */
     int slow, waking;          /* milliseconds that the next wake takes; how many run */
     /* the device */
     bool open, held, still, keeps, mute;
@@ -41,9 +43,12 @@ static struct {
     bool gone;                 /* it goes on failing, and no other opens */
     bool broken;               /* with gone: it still opens */
     int refuse;                /* what an open answers */
-    bool deaf;                 /* it gives no position while it fails */
+    bool deaf, blind;          /* it gives no position while it fails; and none at the next question */
+    int64_t never;             /* this frame must not be written, unless it is 0 */
+    bool stuck;                /* its buffers cannot be unprepared */
+    int no_join;               /* so many joins fail */
     int calls, opens, closes;
-    bool bytes;                /* counts in bytes */
+    int unit;                  /* what it counts in */
 } d;
 
 /* Locks of the test host are made with im_alloc, so this uses none. */
@@ -111,6 +116,7 @@ static bool works(int call) {
     d.calls++;
     if (d.fail != call) return true;
     if (d.after) { d.after--; return true; }
+    d.blind = d.deaf;
     if (!d.gone) d.fail = 0;
     else if (call != OPEN && !d.broken) d.refuse = IM_SOUND_OUT_NO_DEVICE;
     return false;
@@ -153,7 +159,7 @@ static void do_wait(uint32_t milliseconds) {
         while (!d.signal && d.now < d.until) im_cond_wait(&d.c,&d.m);
         d.waiting = false;
     }
-    d.signal = false;
+    d.signal = d.shared;
     unlock();
 }
 
@@ -171,7 +177,7 @@ static int do_open(uint32_t rate, uint32_t channels) {
         if (d.open) { printf("FAIL: two devices at once\n"); exit(1); }
         d.opens++;
         d.open = true;
-        d.held = d.still = false;
+        d.held = d.still = d.blind = false;
         d.rate = rate;
         d.channels = channels;
         d.count = 0;
@@ -185,6 +191,10 @@ static int do_open(uint32_t rate, uint32_t channels) {
 static bool do_write(int16_t *data, uint32_t frames, volatile uint32_t *flags) {
     lock();
     bool ok = works(WRITE) && d.open && d.count < 8;
+    if (d.never && d.channels == 2 && (int64_t)((uint16_t)data[0]|(uint32_t)(uint16_t)data[1]<<16) == d.never) {
+        printf("FAIL: a buffer was queued after the command that threw it away\n");
+        exit(1);
+    }
     if (ok) d.q[d.count++] = (Queued){data,frames,0,flags};
     unlock();
     return ok;
@@ -207,7 +217,8 @@ static bool do_hold(bool held) {
 
 static bool do_position(int64_t *frames) {
     lock();
-    bool ok = works(POSITION) && !(d.deaf && d.refuse);
+    bool ok = !d.blind && works(POSITION) && !(d.deaf && d.refuse);
+    d.blind = false;
     *frames = d.played;
     unlock();
     return ok;
@@ -265,6 +276,7 @@ MMRESULT WINAPI fake_waveOutPrepareHeader(HWAVEOUT out, LPWAVEHDR head, UINT siz
 }
 MMRESULT WINAPI fake_waveOutUnprepareHeader(HWAVEOUT out, LPWAVEHDR head, UINT size) {
     (void)out; (void)size;
+    if (d.stuck) return MMSYSERR_NODRIVER;
     head->dwFlags &= ~(DWORD)WHDR_PREPARED;
     return 0;
 }
@@ -281,7 +293,8 @@ MMRESULT WINAPI fake_waveOutGetPosition(HWAVEOUT out, LPMMTIME time, UINT size) 
     int64_t frames;
     (void)out;
     if (size != sizeof *time || time->wType != TIME_SAMPLES || !do_position(&frames)) return MMSYSERR_NODRIVER;
-    if (d.bytes) { time->wType = TIME_BYTES; time->u.cb = (DWORD)(frames*d.channels*2); }
+    if (d.unit == BYTES) { time->wType = TIME_BYTES; time->u.cb = (DWORD)(frames*d.channels*2); }
+    else if (d.unit == MILLISECONDS) { time->wType = TIME_MS; time->u.ms = (DWORD)(frames*1000/d.rate); }
     else time->u.sample = (DWORD)frames;
     return 0;
 }
@@ -345,6 +358,15 @@ static im_sound_out_result open_player(im_sound_out **p, uint32_t rate, uint32_t
 }
 #endif
 
+/* src/sound_out.c joins with this one. */
+im_status test_join(im_thread **thread) {
+    lock();
+    bool fails = d.no_join > 0;
+    if (fails) d.no_join--;
+    unlock();
+    return fails ? IM_ERR_NO_RESOURCES : im_thread_join(thread);
+}
+
 /* The sound: each frame has its number. */
 typedef struct Sound {
     int64_t length;
@@ -355,6 +377,8 @@ typedef struct Sound {
     int does;              /* what the fill function calls */
     im_sound_out_result refused;
     bool closed, late;
+    int64_t lag;           /* how far the position was behind when a fill began */
+    int at;                /* the fill that gives a command */
 } Sound;
 
 static uint32_t numbers(void *context, int64_t first, int16_t *samples, uint32_t frames) {
@@ -362,8 +386,18 @@ static uint32_t numbers(void *context, int64_t first, int16_t *samples, uint32_t
     if (__atomic_load_n(&s->closed,__ATOMIC_ACQUIRE)) s->late = true;
     int64_t takes = s->second && s->fills%50 == 49 ? s->second : s->each;
     s->fills++;
-    if (takes) { lock(); pass(takes); unlock(); }
     im_sound_out_info info;
+    if (s->does == 3) {
+        im_sound_out_look(*s->player,&info);
+        lock(); int64_t behind = d.total-info.position; unlock();
+        if (behind > s->lag) s->lag = behind;
+    }
+    if (takes) { lock(); pass(takes); unlock(); }
+    if (s->does == 4 && s->fills == s->at) {
+        lock(); pass(200*MS); d.never = first; unlock(); /* nothing is queued any more */
+        if (s->at%2) im_sound_out_stop(*s->player);
+        else im_sound_out_seek(*s->player,500000);
+    }
     if (s->does == 1) s->refused = im_sound_out_close(s->player);
     if (s->does == 2) {
         im_sound_out_look(*s->player,&info);
@@ -513,13 +547,13 @@ static int named(void) {
 /* Every frame once, in order, for ten minutes, with a fill of 50 ms each second. */
 static int steady(void) {
     static const uint32_t kinds[][3] = {{48000,2,600},{44100,2,20},{8000,2,20},{192000,2,10},{11025,2,20}};
-    for (int i = 0; i < 5; i++) for (int bytes = 0; bytes < 2; bytes++) {
+    for (int i = 0; i < 5; i++) for (int unit = 0; unit < UNITS; unit++) {
         int64_t length = (int64_t)kinds[i][0]*kinds[i][2]-7;
-        if (!i && bytes) continue;
+        if (!i && unit) continue;
         CHECK(!start(kinds[i][0],kinds[i][1],length));
         s.each = 5*MS;
         s.second = 50*MS;
-        lock(); d.automatic = true; d.bytes = bytes; unlock();
+        lock(); d.automatic = true; d.unit = unit; unlock();
         im_sound_out_play(p);
         CASE(becomes(IM_SOUND_OUT_ENDED),i,look().position,look().state);
         CASE(d.runs == 1 && !d.from[0] && d.to[0] == length && d.total == length,i,d.runs,d.total);
@@ -533,12 +567,27 @@ static int steady(void) {
 static int slow(void) {
     CHECK(!start(48000,2,48000*10));
     s.each = 30*MS;
+    s.does = 3;
     lock(); d.automatic = true; unlock();
     im_sound_out_play(p);
     CHECK(becomes(IM_SOUND_OUT_ENDED));
     CASE(look().dry > 300 && look().dry <= 500,look().dry,0,0);
     CASE(d.runs == 1 && !d.from[0] && d.to[0] == s.length,d.runs,d.to[0],0);
+    CASE(s.lag <= 480,s.lag,0,0);
     CHECK(!finish());
+    /* A device that goes while a fill runs or soon after, without a last position. */
+    for (int kind = 0; kind < 3; kind++) for (int call = WRITE; call <= POSITION; call += POSITION-WRITE)
+    for (int after = 140; after < 180; after++) {
+        CHECK(!start(48000,2,48000*8));
+        s.each = kind == 0 ? 5*MS : kind == 1 ? 30*MS : 50*MS;
+        s.second = 50*MS;
+        lock(); d.automatic = d.deaf = true; d.fail = call; d.after = after; unlock();
+        im_sound_out_play(p);
+        CHECK(becomes(IM_SOUND_OUT_ENDED));
+        CASE(d.opens == 2 && d.runs <= 2 && d.to[d.runs-1] == s.length,d.opens,d.runs,d.to[1]);
+        if (d.runs == 2) CASE(d.from[1] < d.to[0] && d.to[0]-d.from[1] <= 1920+50*48,kind*1000+after,d.to[0],d.from[1]);
+        CHECK(!finish());
+    }
     CHECK(!start(48000,2,INT64_MAX));
     s.each = 30*MS;
     lock(); d.automatic = true; unlock();
@@ -641,9 +690,9 @@ static uint32_t any(uint32_t below) {
 
 /* The position against what the device plays. */
 static int followed(void) {
-    for (int bytes = 0; bytes < 2; bytes++) {
+    for (int unit = 0; unit < UNITS; unit++) {
     CHECK(!start(48000,2,INT64_MAX));
-    lock(); d.bytes = bytes; unlock();
+    lock(); d.unit = unit; unlock();
     int64_t want = 0;
     for (int i = 0; i < 1000; i++) {
         int64_t before = d.total;
@@ -675,17 +724,17 @@ static int followed(void) {
 #ifdef _WIN32
 /* The counter of a device has 32 bits. */
 static int counted(void) {
-    for (int bytes = 0; bytes < 2; bytes++) for (int channels = 1; channels <= 2; channels++) {
-        int64_t length = (1LL<<32)/(bytes ? channels*2 : 1)+1000000;
+    for (int unit = 0; unit < MILLISECONDS; unit++) for (int channels = 1; channels <= 2; channels++) {
+        int64_t length = (1LL<<32)/(unit == BYTES ? channels*2 : 1)+1000000;
         CHECK(!start(192000,(uint32_t)channels,length));
-        lock(); d.mute = d.automatic = true; d.bytes = bytes; unlock();
+        lock(); d.mute = d.automatic = true; d.unit = unit; unlock();
         im_sound_out_play(p);
         CHECK(becomes(IM_SOUND_OUT_ENDED));
-        CASE(look().position == length && d.total == length && d.opens == 1,bytes,look().position,length);
+        CASE(look().position == length && d.total == length && d.opens == 1,unit,look().position,length);
         lock(); d.automatic = false; unlock();
         im_sound_out_play(p);
         CHECK(settled() && advance(100));
-        CASE(llabs(look().position-19200) <= 1920,bytes,look().position,0);
+        CASE(llabs(look().position-19200) <= 1920,unit,look().position,0);
         CHECK(!finish());
     }
     return 0;
@@ -702,7 +751,7 @@ static int removed(void) {
         lock();
         d.fail = call;
         d.gone = gone;
-        d.deaf = deaf && gone;
+        d.deaf = deaf;
         unlock();
         int64_t next = -1;
         if (call == EMPTY) im_sound_out_seek(p,next = 500000);
@@ -739,6 +788,15 @@ static int removed(void) {
     CASE(look().state == IM_SOUND_OUT_LOST && look().lost == IM_SOUND_OUT_FAILED && d.opens == 2,look().state,d.opens,look().lost);
     lock(); d.fail = 0; d.gone = d.broken = false; unlock();
     CHECK(!finish());
+#ifdef _WIN32
+    /* One that does not unprepare its buffers keeps them. */
+    CHECK(!start(48000,2,1000000));
+    im_sound_out_play(p);
+    CHECK(settled() && advance(100));
+    d.stuck = true;
+    CHECK(im_sound_out_close(&p) == IM_SOUND_OUT_OK && allocated == 1 && d.closes == 1);
+    allocated = 0;
+#endif
     /* One that stands still with buffers queued. */
     for (int keeps = 0; keeps < 2; keeps++) {
         CHECK(!start(48000,2,1000000));
@@ -794,11 +852,44 @@ static int closing(void) {
     }
     CHECK(im_sound_out_close(&player) == IM_SOUND_OUT_OK && !player);
     CHECK(im_thread_join(&thread) == IM_STATUS_OK && d.opens == d.closes && !allocated);
+    /* One that comes later is refused. */
+    im_sound_out_info info;
+    CHECK(im_sound_out_play(p) == IM_SOUND_OUT_INVALID && im_sound_out_look(p,&info) == IM_SOUND_OUT_INVALID);
+    CHECK(im_sound_out_seek(p,0) == IM_SOUND_OUT_INVALID && im_sound_out_close(&p) == IM_SOUND_OUT_INVALID);
+    /* Of two players each has its own. */
+    im_sound_out *two;
+    Sound other = {.length = 960,.channels = 2,.player = &two};
+    CHECK(!start(48000,2,960));
+    lock(); d.open = false; d.shared = true; unlock(); /* the fixture has one device */
+    CHECK(open_player(&two,48000,2,numbers,&other) == IM_SOUND_OUT_OK);
+    im_sound_out_seek(p,5);
+    CHECK(im_sound_out_look(two,&info) == IM_SOUND_OUT_OK && !info.position && look().position == 5);
+    CHECK(im_sound_out_close(&p) == IM_SOUND_OUT_OK && im_sound_out_seek(two,7) == IM_SOUND_OUT_OK);
+    CHECK(im_sound_out_close(&two) == IM_SOUND_OUT_OK && !allocated);
+    /* A thread that cannot be waited for keeps its player, to be closed again. */
+    CHECK(!start(48000,2,960));
+    d.no_join = 1;
+    player = p;
+    CHECK(im_sound_out_close(&p) == IM_SOUND_OUT_FAILED && p == player && allocated);
+    CHECK(im_sound_out_look(p,&info) == IM_SOUND_OUT_OK && !finish());
     return 0;
 }
 
 static int threads(void) {
     CHECK(!closing());
+    /* The fill function throws away what it is about to give. */
+    for (int at = 8; at < 10; at++) {
+        CHECK(!start(48000,2,1000000));
+        s.does = 4;
+        s.at = at;
+        im_sound_out_play(p);
+        CHECK(settled() && advance(120) && s.fills >= at);
+        lock(); d.never = 0; unlock();
+        if (at%2) im_sound_out_play(p);
+        CHECK(settled() && advance(120));
+        CASE(d.runs == 2 && d.from[1] == (at%2 ? 0 : 500000),at,d.runs,d.from[1]);
+        CHECK(!finish());
+    }
     CHECK(!start(48000,2,INT64_MAX));
     s.does = 2;
     lock(); d.automatic = true; unlock();
@@ -844,6 +935,7 @@ int main(int count, char **names) {
     lock(); /* makes both */
     im_cond_wait_ms(&d.c,&d.m,1);
     unlock();
+    im_sound_out_play((im_sound_out *)&d); /* and the lock of all players */
     allocated = 0;
     for (size_t i = 0; i < sizeof parts/sizeof *parts; i++) {
         bool wanted = count < 2;

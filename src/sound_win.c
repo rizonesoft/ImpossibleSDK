@@ -11,7 +11,7 @@ typedef struct Device {
     WAVEHDR head[IM_SOUND_BUFFERS];
     bool given[IM_SOUND_BUFFERS]; /* and not taken back */
     uint32_t next;                /* the one after the last given */
-    uint32_t bytes;               /* in a frame */
+    uint32_t rate, bytes;         /* bytes in a frame */
     UINT unit;                    /* what the position is counted in, once it is known */
     DWORD raw;
     uint64_t played;              /* in that unit */
@@ -37,14 +37,14 @@ static uint32_t queued(void *device) {
 
 static void done(void *device) {
     Device *d = (Device *)device;
-    bool back = waveOutReset(d->out) == MMSYSERR_NOERROR;
+    waveOutReset(d->out);
     for (int tries = 0; tries < 50 && queued(d); tries++) im_thread_sleep_ms(10);
-    back = back || !queued(d);
+    bool back = true;
     for (uint32_t i = 0; i < IM_SOUND_BUFFERS; i++)
-        if ((d->head[i].dwFlags & WHDR_PREPARED) && !playing(d,i))
-            waveOutUnprepareHeader(d->out,&d->head[i],sizeof d->head[i]);
+        if (playing(d,i) || ((d->head[i].dwFlags & WHDR_PREPARED) &&
+            waveOutUnprepareHeader(d->out,&d->head[i],sizeof d->head[i]) != MMSYSERR_NOERROR)) back = false;
     /* What it did not give back it may still read. */
-    if (waveOutClose(d->out) != WAVERR_STILLPLAYING && back && !queued(d)) im_free(d);
+    if (waveOutClose(d->out) != WAVERR_STILLPLAYING && back) im_free(d);
 }
 
 static im_sound_out_result named(MMRESULT result) {
@@ -64,6 +64,7 @@ static im_sound_out_result make(void **device, uint32_t rate, uint32_t channels,
     Device *d = (Device *)im_alloc(sizeof *d+(size_t)size*IM_SOUND_BUFFERS);
     if (!d) return IM_SOUND_OUT_NO_MEMORY;
     memset(d,0,sizeof *d);
+    d->rate = rate;
     d->bytes = bytes;
     WAVEFORMATEX format = {WAVE_FORMAT_PCM,(WORD)channels,rate,rate*bytes,(WORD)bytes,16,0};
     im_sound_out_result result = named(waveOutOpen(&d->out,WAVE_MAPPER,&format,(DWORD_PTR)signal,0,CALLBACK_EVENT));
@@ -108,20 +109,21 @@ static bool hold(void *device, bool held) {
     return (held ? waveOutPause(out) : waveOutRestart(out)) == MMSYSERR_NOERROR;
 }
 
-/* A device may answer in bytes though it was asked for samples, and counts in 32 bits. */
+/* A device may answer in bytes or milliseconds though it was asked for samples, and counts in 32 bits. */
 static bool position(void *device, int64_t *frames) {
     Device *d = (Device *)device;
     MMTIME time = {0};
     time.wType = TIME_SAMPLES;
     if (waveOutGetPosition(d->out,&time,sizeof time) != MMSYSERR_NOERROR) return false;
-    if ((time.wType != TIME_SAMPLES && time.wType != TIME_BYTES) || (d->unit && d->unit != time.wType)) return false;
-    d->unit = time.wType;
-    DWORD raw = time.wType == TIME_SAMPLES ? time.u.sample : time.u.cb, more = raw-d->raw;
+    UINT unit = time.wType;
+    if ((unit != TIME_SAMPLES && unit != TIME_BYTES && unit != TIME_MS) || (d->unit && d->unit != unit)) return false;
+    d->unit = unit;
+    DWORD raw = unit == TIME_SAMPLES ? time.u.sample : unit == TIME_BYTES ? time.u.cb : time.u.ms, more = raw-d->raw;
     if (more <= INT32_MAX) {
         d->played += more;
         d->raw = raw;
     }
-    *frames = (int64_t)(d->unit == TIME_BYTES ? d->played/d->bytes : d->played);
+    *frames = (int64_t)(unit == TIME_BYTES ? d->played/d->bytes : unit == TIME_MS ? d->played*d->rate/1000 : d->played);
     return true;
 }
 
