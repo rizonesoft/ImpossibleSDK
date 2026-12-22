@@ -830,11 +830,11 @@ def _probe_windows_python(candidate: list[str]) -> bool:
             return False
         except (OSError, subprocess.TimeoutExpired):
             continue
-        out = r.stdout or ""
-        if "IMPOSSIBLE_WIN_PY_OK" in out or "IMPOSSIBLE_WIN_PY_BAD" in out:
-            ok = r.returncode == 0 and "IMPOSSIBLE_WIN_PY_OK" in out
-            _VERIFIED_WIN_PY[key] = ok
-            return ok
+        # A whole line and its own exit code, so that a program which prints its arguments is no answer.
+        answer = (r.stdout or "").strip(), r.returncode
+        if answer in (("IMPOSSIBLE_WIN_PY_OK", 0), ("IMPOSSIBLE_WIN_PY_BAD", 2)):
+            _VERIFIED_WIN_PY[key] = r.returncode == 0
+            return _VERIFIED_WIN_PY[key]
     return False
 
 
@@ -1534,12 +1534,14 @@ def popen(
 
     if is_windows_exe(str_cmd[0]) and _is_wsl():
         use_private = should_use_private_desktop(env, force_private=force_private)
-        owner_port, owner_token, held_socks = _start_owner_liveness_server()
         win_script = _wsl_to_win(SCRIPT_PATH)
         exe_str = str_cmd[0]
         win_exe = _wsl_to_win(exe_str) if ("/" in exe_str and not _is_windows_path(exe_str)) else exe_str
         win_args = [win_exe, *str_cmd[1:]]
         win_python = find_windows_python(env)
+        win_cwd = None if cwd is None else _wsl_to_win(cwd)
+        # Its ten seconds run from here, so nothing that can wait for Windows comes between it and the child.
+        owner_port, owner_token, held_socks = _start_owner_liveness_server()
         wrapper_cmd = [*win_python, "-B", win_script]
         if force_private:
             wrapper_cmd.append("--force-private")
@@ -1549,7 +1551,7 @@ def popen(
             wrapper_cmd.append("--passthrough-stdin")
         wrapper_cmd.extend(["--owner-port", str(owner_port), "--owner-token", owner_token])
         if cwd is not None:
-            wrapper_cmd.extend(["--cwd", _wsl_to_win(cwd)])
+            wrapper_cmd.extend(["--cwd", win_cwd])
         wrapper_cmd.append("--")
         wrapper_cmd.extend(win_args)
 

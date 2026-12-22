@@ -496,6 +496,11 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                 mock.patch.object(private_desktop.time, "sleep"):
             # No answer is tried again, and is not remembered once the tries are used up.
             self.assertEqual(probe(silent, slow, OSError("busy")), (False, 3))
+            # A program that prints its arguments, both answers among them, has given none.
+            code = "print('IMPOSSIBLE_WIN_PY_OK' if ok else 'IMPOSSIBLE_WIN_PY_BAD')"
+            echo = subprocess.CompletedProcess([], 0, f"-c {code}\n", "")
+            self.assertEqual(probe(echo, echo, echo), (False, 3))
+            self.assertEqual(private_desktop._VERIFIED_WIN_PY, {})
             self.assertEqual(probe(silent, good), (True, 2))
             self.assertEqual(probe(), (True, 0))
             # The interpreter's own refusal and a missing file are final at once.
@@ -503,6 +508,23 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
             self.assertEqual(probe(FileNotFoundError("probe.exe")), (False, 1))
             self.assertEqual(probe(bad), (False, 1))
             self.assertEqual(probe(), (False, 0))
+
+    @unittest.skipIf(os.name == "nt", "the path from WSL")
+    def test_owner_server_starts_after_the_interpreter_is_found(self):
+        order = []
+        child = mock.Mock(pid=1)
+        with mock.patch.object(private_desktop, "is_windows_exe", return_value=True), \
+                mock.patch.object(private_desktop, "_is_wsl", return_value=True), \
+                mock.patch.object(private_desktop, "_wsl_to_win", side_effect=lambda p: order.append("path") or str(p)), \
+                mock.patch.object(private_desktop, "find_windows_python",
+                                  side_effect=lambda env: order.append("python") or ["py.exe"]), \
+                mock.patch.object(private_desktop, "_start_owner_liveness_server",
+                                  side_effect=lambda: order.append("server") or (1, "token", [])), \
+                mock.patch.object(private_desktop.subprocess, "Popen",
+                                  side_effect=lambda *a, **k: order.append("child") or child):
+            private_desktop.popen(["/mnt/c/program.exe"], cwd="/tmp")
+        self.assertEqual(order[-2:], ["server", "child"])
+        self.assertIn("python", order[:-2])
 
 
 if __name__ == "__main__":
