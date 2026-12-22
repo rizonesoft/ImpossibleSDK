@@ -829,9 +829,10 @@ def _probe_windows_python(candidate: list[str]) -> bool:
             time.sleep(attempt)
         try:
             r = _run_probe([*candidate, "-c", probe_code])
-        except FileNotFoundError:
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            # A stalled one is not started again: from WSL its Windows process can live on.
             return False
-        except (OSError, subprocess.TimeoutExpired):
+        except (OSError, RuntimeError):
             continue
         # One whole line and its own exit code: a program that prints its arguments is no answer,
         # and notices around the answer do not hide it. In bytes, since a launcher's own messages

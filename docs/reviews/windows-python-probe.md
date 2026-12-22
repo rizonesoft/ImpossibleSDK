@@ -247,3 +247,49 @@ LENS optimization: clean
 
 HIGHEST: P2
 OVERALL: needs-attention
+
+## Round 8: astra (`gpt-6.3-astra` via `codex`)
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-22T03:49:23Z
+- Candidate: 4db3208470ce2a4fa74971b23aaf390c918b2cdd
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 34
+- Digest: 3e31f8f2d1e343c9
+
+## Adversarial: needs-attention
+
+1. **P2.** Thread exhaustion bypasses the retry loop. `tools/private_desktop.py:834` catches `OSError` and `TimeoutExpired`, but the new probe runner starts two reader threads at `tools/private_desktop.py:1094-1095`. Failure to start either raises `RuntimeError` and aborts discovery immediately.
+
+   Path: A loaded WSL machine transiently reaches its thread or process limit while starting the probe.
+
+   Evidence: ran `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tools python3` with `threading.Thread.start` mocked to raise `RuntimeError("can't start new thread")`, then called `find_windows_python` with a configured executable. Observed `RuntimeError can't start new thread 1`. Only one attempt occurred.
+
+## Integration: needs-attention
+
+2. **P2.** The WSL probe cannot guarantee termination of Windows descendants. `tools/private_desktop.py:811` selects the Linux process-group supervisor when probing Windows executables from WSL. Its cleanup at `tools/private_desktop.py:976` and `tools/private_desktop.py:1120` targets Linux process groups. The Windows Job Object used on native Windows is absent from this path.
+
+   Path: WSL discovers `py.exe -3`, which starts a Windows Python interpreter that stalls during startup. A timeout can leave the Windows descendant running while another probe starts.
+
+   Evidence: traced `tools/private_desktop.py:871` through lines 831, 811, 1003 and 976. The supervisor establishes Linux process ownership without establishing Windows descendant ownership. The regression uses a POSIX shell and `sleep`, so it cannot establish Windows cleanup.
+
+## Source-defect: approve
+
+## Consistency: approve
+
+## Quality: needs-attention
+
+3. **P3.** The timeout regression does not verify that every retry actually launches. `tests/test_windows_capture.py:546-557` accepts any nonempty PID list. A runner that starts one launcher and fails before launching either subsequent attempt still passes. Reproduce by making the second and third `_run_probe` calls raise `OSError` before spawning. Assert that three launcher PIDs were recorded before checking their termination.
+
+## Optimization: approve
+
+LENS adversarial: findings
+LENS integration: findings
+LENS source-defect: clean
+LENS consistency: clean
+LENS quality: findings
+LENS optimization: clean
+HIGHEST: P2
+OVERALL: needs-attention

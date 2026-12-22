@@ -495,7 +495,9 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
         with mock.patch.dict(private_desktop._VERIFIED_WIN_PY, clear=True), \
                 mock.patch.object(private_desktop.time, "sleep"):
             # No answer is tried again, and is not remembered once the tries are used up.
-            self.assertEqual(probe(silent, slow, OSError("busy")), (False, 3))
+            self.assertEqual(probe(silent, RuntimeError("can't start new thread"), OSError("busy")), (False, 3))
+            # One that stalls is not started again, nor remembered.
+            self.assertEqual(probe(slow), (False, 1))
             # A program that prints its arguments, both answers among them, has given none.
             code = "print('IMPOSSIBLE_WIN_PY_OK' if ok else 'IMPOSSIBLE_WIN_PY_BAD')"
             echo = subprocess.CompletedProcess([], 0, f"-c {code}\n".encode(), b"")
@@ -545,9 +547,8 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                     mock.patch.object(private_desktop.time, "sleep"):
                 self.assertFalse(private_desktop._probe_windows_python([str(launcher)]))
             started = [int(line) for line in pids.read_text(encoding="utf-8").split()]
-            self.assertTrue(started)
-            for pid in started:
-                self.assertTrue(_wait_pid_dead_posix(pid), f"{pid} outlived its probe")
+            self.assertEqual(len(started), 1)
+            self.assertTrue(_wait_pid_dead_posix(started[0]), f"{started[0]} outlived its probe")
 
     @unittest.skipIf(os.name == "nt", "the path from WSL")
     def test_owner_server_starts_after_the_interpreter_is_found(self):
