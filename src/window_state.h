@@ -106,6 +106,7 @@ typedef struct im_window_state {
     /* Shift keys as the person holds them, IM_SHIFT_* bits. Windows feigns a release around keypad keys. */
     uint8_t shift_held;
     uint8_t shift_released; /* released since the last other key, so perhaps feigned */
+    uint8_t shift_digit; /* the last keypad digit that told of a held Shift */
     bool shift_feigned;
     bool shift_known; /* Shift or a keypad digit has arrived since this window took the keyboard */
     bool has_palette;

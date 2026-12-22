@@ -161,32 +161,35 @@ def _descendants_linux(root_pid):
     return found
 
 
-def _marked_linux(mark):
-    """Return every live process started under mark, whoever its parent is now and whatever its session."""
-    found = []
+def _kill_marked_once_linux(mark):
+    """Kill every live process started under mark, whoever its parent is now, and return how many there were."""
+    count = 0
     for name in os.listdir("/proc"):
         if not name.isdigit() or int(name) == os.getpid():
             continue
         try:
-            environ = Path(f"/proc/{name}/environ").read_bytes()
+            handle = os.pidfd_open(int(name))  # the process itself: its number can pass to another run's
         except OSError:
-            continue  # it has gone, or it is another user's
-        if mark.encode("ascii") in environ:
-            found.append(int(name))
-    return found
+            continue
+        try:
+            if mark.encode("ascii") in Path(f"/proc/{name}/environ").read_bytes():
+                count += 1
+                signal.pidfd_send_signal(handle, signal.SIGKILL)
+        except OSError:
+            pass  # it has gone, or it is another user's
+        finally:
+            os.close(handle)
+    return count
 
 
 def _kill_marked_linux(mark, limit=10):
-    """Kill what was started under mark until nothing of it is left: a process can start another while we look."""
+    """Kill what was started under mark until three looks in a row find nothing: one can start another and go."""
     deadline = time.monotonic() + limit
-    while pids := _marked_linux(mark):
-        for pid in pids:
-            try:
-                os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+    empty = 0
+    while empty < 3:
+        empty = 0 if _kill_marked_once_linux(mark) else empty + 1
         if time.monotonic() > deadline:
-            raise RuntimeError(f"processes outlive the kill: {pids}")
+            raise RuntimeError("processes outlive the kill")
         time.sleep(0.01)
 
 

@@ -1542,7 +1542,8 @@ enum { IM_SHIFT_LEFT = 1, IM_SHIFT_RIGHT = 2, IM_SHIFT_UNSEEN = 4 };
 /* With Num Lock on, Shift and a keypad digit arrive as Shift up, the navigation key down and up, Shift down.
    Only a held Shift turns the digit into navigation then, so that key proves the release before it feigned.
    A further release while Windows keeps Shift up is the person's own, which a repeat of the digit does not undo.
-   A Shift this window never saw go down counts for that one digit only. */
+   A Shift this window never saw go down counts until that digit goes up, a Shift speaks or another key goes down.
+   Another key that goes up tells nothing of Shift. */
 static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool down, uint8_t digit, uint32_t mods) {
     bool repeat = down && (info & (1L << 30)) != 0;
     bool logical = (mods & IM_MOD_SHIFT) != 0;
@@ -1566,19 +1567,21 @@ static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool do
         st->shift_feigned = false;
     } else if (down && digit && !repeat) {
         st->shift_feigned = key < VK_NUMPAD0 && (GetKeyState(VK_NUMLOCK) & 1) != 0;
-        if (st->shift_feigned && !st->shift_held)
-            st->shift_held = st->shift_released ? st->shift_released : IM_SHIFT_UNSEEN;
+        if (st->shift_feigned) {
+            if (!st->shift_held) st->shift_held = st->shift_released ? st->shift_released : IM_SHIFT_UNSEEN;
+            st->shift_digit = digit;
+        }
     }
     st->shift_released = 0;
-    if (!digit) st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
+    if (down && !digit) st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
     if (!logical && !st->shift_feigned) st->shift_held = 0;
     bool held = logical || st->shift_held != 0;
-    if (!down) st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
+    if (!down && digit && digit == st->shift_digit) st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
     return held;
 }
 
 static void forget_shift(im_window_state *st) {
-    st->shift_held = st->shift_released = 0;
+    st->shift_held = st->shift_released = st->shift_digit = 0;
     st->shift_feigned = st->shift_known = false;
 }
 
