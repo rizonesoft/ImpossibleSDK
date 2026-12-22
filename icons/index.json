@@ -4144,7 +4144,7 @@
  {
   "name": "Dictionary",
   "role": "file",
-  "meaning": "a dictionary, a book",
+  "meaning": "a dictionary: a book with a letter A on its cover",
   "styles": [
    "regular",
    "filled",
@@ -8592,7 +8592,7 @@
  {
   "name": "MicrophoneSolidBold",
   "role": "text",
-  "meaning": "a microphone, solid in every state",
+  "meaning": "a microphone, solid in every state, with a stroke of 2 px",
   "styles": [
    "regular"
   ],
@@ -23434,25 +23434,6 @@
   "fluent": []
  },
  {
-  "name": "GotoToday",
-  "role": "time",
-  "meaning": "go to today",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ],
-  "sizes": [
-   16,
-   20
-  ],
-  "mirror": false,
-  "codepoint": "U+E8D1",
-  "fluent": [
-   "Calendar Today"
-  ]
- },
- {
   "name": "ProjectToDevice",
   "role": "devices",
   "meaning": "send the picture to another screen",
@@ -23503,22 +23484,6 @@
   "fluent": []
  },
  {
-  "name": "PowerButtonUpdate2",
-  "role": "devices",
-  "meaning": "shut down: an update is waiting",
-  "styles": [
-   "regular",
-   "accent"
-  ],
-  "sizes": [
-   16,
-   20
-  ],
-  "mirror": false,
-  "codepoint": "U+F1B1",
-  "fluent": []
- },
- {
   "name": "RestartUpdate2",
   "role": "devices",
   "meaning": "restart, and update first",
@@ -23565,6 +23530,41 @@
   "mirror": false,
   "codepoint": "U+F739",
   "fluent": []
+ },
+ {
+  "name": "PowerButtonUpdate2",
+  "role": "devices",
+  "meaning": "shut down: an update is waiting",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": "U+F1B1",
+  "fluent": []
+ },
+ {
+  "name": "GotoToday",
+  "role": "time",
+  "meaning": "go to today: a calendar with one day marked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": "U+E8D1",
+  "fluent": [
+   "Calendar Today"
+  ]
  },
  {
   "name": "ProjectToDeviceSettings",
@@ -24317,7 +24317,7 @@
  {
   "name": "Component",
   "role": "things",
-  "meaning": "a part that others plug into",
+  "meaning": "a part that others plug into: a piece of a puzzle",
   "styles": [
    "regular"
   ],
@@ -27067,6 +27067,25 @@
   ]
  },
  {
+  "name": "MailList",
+  "role": "communication",
+  "meaning": "mail as a list",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Mail List"
+  ]
+ },
+ {
   "name": "MailPause",
   "role": "communication",
   "meaning": "mail is held back",
@@ -27272,6 +27291,7 @@
   "mirror": false,
   "codepoint": null,
   "fluent": [
+   "Calendar People",
    "Calendar Person"
   ]
  },
@@ -27390,6 +27410,2852 @@
   ]
  },
  {
+  "name": "PersonEdit",
+  "role": "people",
+  "meaning": "change a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Person Edit"
+  ]
+ },
+ {
+  "name": "PersonSearch",
+  "role": "people",
+  "meaning": "search in a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Person Search"
+  ]
+ },
+ {
+  "name": "PersonSettings",
+  "role": "people",
+  "meaning": "the settings of a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Person Settings"
+  ]
+ },
+ {
+  "name": "PersonLock",
+  "role": "people",
+  "meaning": "a person, locked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Person Lock"
+  ]
+ },
+ {
+  "name": "PersonSync",
+  "role": "people",
+  "meaning": "a person, kept in sync",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Person Sync"
+  ]
+ },
+ {
+  "name": "PersonLink",
+  "role": "people",
+  "meaning": "a link to a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Person Link"
+  ]
+ },
+ {
+  "name": "PersonClock",
+  "role": "people",
+  "meaning": "a person, for later",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Person Clock"
+  ]
+ },
+ {
+  "name": "PersonError",
+  "role": "people",
+  "meaning": "a person: something is wrong",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Person Error"
+  ]
+ },
+ {
+  "name": "PersonWarning",
+  "role": "people",
+  "meaning": "a person: needs attention",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Person Warning"
+  ]
+ },
+ {
+  "name": "PersonHeart",
+  "role": "people",
+  "meaning": "a person, a favourite",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Person Heart"
+  ]
+ },
+ {
+  "name": "PersonSubtract",
+  "role": "people",
+  "meaning": "remove a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Person Subtract"
+  ]
+ },
+ {
+  "name": "PersonInfo",
+  "role": "people",
+  "meaning": "about a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Person Info"
+  ]
+ },
+ {
+  "name": "PersonLightning",
+  "role": "people",
+  "meaning": "a person, made at once",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Person Lightning"
+  ]
+ },
+ {
+  "name": "PeopleAdd",
+  "role": "people",
+  "meaning": "add a group",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "People Add"
+  ]
+ },
+ {
+  "name": "PeopleEdit",
+  "role": "people",
+  "meaning": "change a group",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "People Edit"
+  ]
+ },
+ {
+  "name": "PeopleCheckmark",
+  "role": "people",
+  "meaning": "a group, checked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "People Checkmark"
+  ]
+ },
+ {
+  "name": "PeopleSearch",
+  "role": "people",
+  "meaning": "search in a group",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "People Search"
+  ]
+ },
+ {
+  "name": "PeopleSettings",
+  "role": "people",
+  "meaning": "the settings of a group",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "People Settings"
+  ]
+ },
+ {
+  "name": "PeopleLock",
+  "role": "people",
+  "meaning": "a group, locked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "People Lock"
+  ]
+ },
+ {
+  "name": "PeopleSync",
+  "role": "people",
+  "meaning": "a group, kept in sync",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "People Sync"
+  ]
+ },
+ {
+  "name": "PeopleLink",
+  "role": "people",
+  "meaning": "a link to a group",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "People Link"
+  ]
+ },
+ {
+  "name": "PeopleError",
+  "role": "people",
+  "meaning": "a group: something is wrong",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "People Error"
+  ]
+ },
+ {
+  "name": "PeopleStar",
+  "role": "people",
+  "meaning": "a group, marked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "People Star"
+  ]
+ },
+ {
+  "name": "PeopleProhibited",
+  "role": "people",
+  "meaning": "a group may not be used",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "People Prohibited"
+  ]
+ },
+ {
+  "name": "PeopleSubtract",
+  "role": "people",
+  "meaning": "remove a group",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "People Subtract"
+  ]
+ },
+ {
+  "name": "PeopleList",
+  "role": "people",
+  "meaning": "a group as a list",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "People List"
+  ]
+ },
+ {
+  "name": "ImageAdd",
+  "role": "media",
+  "meaning": "add a picture",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Image Add"
+  ]
+ },
+ {
+  "name": "ImageEdit",
+  "role": "media",
+  "meaning": "change a picture",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Image Edit"
+  ]
+ },
+ {
+  "name": "ImageDismiss",
+  "role": "media",
+  "meaning": "take a picture away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Image Dismiss"
+  ]
+ },
+ {
+  "name": "ImageSearch",
+  "role": "media",
+  "meaning": "search in a picture",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Image Search"
+  ]
+ },
+ {
+  "name": "ImageProhibited",
+  "role": "media",
+  "meaning": "a picture may not be used",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Image Prohibited"
+  ]
+ },
+ {
+  "name": "ImageCopy",
+  "role": "media",
+  "meaning": "copy a picture",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Image Copy"
+  ]
+ },
+ {
+  "name": "TableAdd",
+  "role": "layout",
+  "meaning": "add a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Add"
+  ]
+ },
+ {
+  "name": "TableEdit",
+  "role": "layout",
+  "meaning": "change a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Edit"
+  ]
+ },
+ {
+  "name": "TableDismiss",
+  "role": "layout",
+  "meaning": "take a table away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Dismiss"
+  ]
+ },
+ {
+  "name": "TableSearch",
+  "role": "layout",
+  "meaning": "search in a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Search"
+  ]
+ },
+ {
+  "name": "TableSettings",
+  "role": "layout",
+  "meaning": "the settings of a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Settings"
+  ]
+ },
+ {
+  "name": "TableLock",
+  "role": "layout",
+  "meaning": "a table, locked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Lock"
+  ]
+ },
+ {
+  "name": "TableLink",
+  "role": "layout",
+  "meaning": "a link to a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Link"
+  ]
+ },
+ {
+  "name": "TableCopy",
+  "role": "layout",
+  "meaning": "copy a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Copy"
+  ]
+ },
+ {
+  "name": "TableLightning",
+  "role": "layout",
+  "meaning": "a table, made at once",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Lightning"
+  ]
+ },
+ {
+  "name": "WindowEdit",
+  "role": "navigation",
+  "meaning": "change a window",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Window Edit"
+  ]
+ },
+ {
+  "name": "WindowSettings",
+  "role": "navigation",
+  "meaning": "the settings of a window",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Window Settings"
+  ]
+ },
+ {
+  "name": "WindowPlay",
+  "role": "navigation",
+  "meaning": "run a window",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Window Play"
+  ]
+ },
+ {
+  "name": "TabAdd",
+  "role": "navigation",
+  "meaning": "add a tab",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Tab Add"
+  ]
+ },
+ {
+  "name": "TabProhibited",
+  "role": "navigation",
+  "meaning": "a tab may not be used",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Tab Prohibited"
+  ]
+ },
+ {
+  "name": "DatabaseCheckmark",
+  "role": "data",
+  "meaning": "a database, checked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Database Checkmark"
+  ]
+ },
+ {
+  "name": "DatabaseSearch",
+  "role": "data",
+  "meaning": "search in a database",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Database Search"
+  ]
+ },
+ {
+  "name": "DatabaseSettings",
+  "role": "data",
+  "meaning": "the settings of a database",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Database Settings"
+  ]
+ },
+ {
+  "name": "DatabaseLink",
+  "role": "data",
+  "meaning": "a link to a database",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Database Link"
+  ]
+ },
+ {
+  "name": "DatabasePerson",
+  "role": "data",
+  "meaning": "a database of a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Database Person"
+  ]
+ },
+ {
+  "name": "DatabaseWarning",
+  "role": "data",
+  "meaning": "a database: needs attention",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Database Warning"
+  ]
+ },
+ {
+  "name": "DatabaseLightning",
+  "role": "data",
+  "meaning": "a database, made at once",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Database Lightning"
+  ]
+ },
+ {
+  "name": "ServerLink",
+  "role": "devices",
+  "meaning": "a link to a server",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Server Link"
+  ]
+ },
+ {
+  "name": "ServerPlay",
+  "role": "devices",
+  "meaning": "run a server",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Server Play"
+  ]
+ },
+ {
+  "name": "CloudAdd",
+  "role": "things",
+  "meaning": "add the cloud",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Cloud Add"
+  ]
+ },
+ {
+  "name": "CloudEdit",
+  "role": "things",
+  "meaning": "change the cloud",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Cloud Edit"
+  ]
+ },
+ {
+  "name": "CloudDismiss",
+  "role": "things",
+  "meaning": "take the cloud away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Cloud Dismiss"
+  ]
+ },
+ {
+  "name": "CloudCheckmark",
+  "role": "things",
+  "meaning": "the cloud, checked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Cloud Checkmark"
+  ]
+ },
+ {
+  "name": "CloudSync",
+  "role": "things",
+  "meaning": "the cloud, kept in sync",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Cloud Sync"
+  ]
+ },
+ {
+  "name": "CloudLink",
+  "role": "things",
+  "meaning": "a link to the cloud",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Cloud Link"
+  ]
+ },
+ {
+  "name": "CloudError",
+  "role": "things",
+  "meaning": "the cloud: something is wrong",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Cloud Error"
+  ]
+ },
+ {
+  "name": "SettingsSync",
+  "role": "navigation",
+  "meaning": "settings, kept in sync",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Settings Sync"
+  ]
+ },
+ {
+  "name": "SearchSettings",
+  "role": "navigation",
+  "meaning": "the settings of a search",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Search Settings"
+  ]
+ },
+ {
+  "name": "SearchInfo",
+  "role": "navigation",
+  "meaning": "about a search",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Search Info"
+  ]
+ },
+ {
+  "name": "SearchShield",
+  "role": "navigation",
+  "meaning": "a search, protected",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Search Shield"
+  ]
+ },
+ {
+  "name": "ShieldAdd",
+  "role": "security",
+  "meaning": "add protection",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Shield Add"
+  ]
+ },
+ {
+  "name": "ShieldDismiss",
+  "role": "security",
+  "meaning": "take protection away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Shield Dismiss"
+  ]
+ },
+ {
+  "name": "ShieldSettings",
+  "role": "security",
+  "meaning": "the settings of protection",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Shield Settings"
+  ]
+ },
+ {
+  "name": "ShieldPerson",
+  "role": "security",
+  "meaning": "protection of a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Shield Person"
+  ]
+ },
+ {
+  "name": "ShieldError",
+  "role": "security",
+  "meaning": "protection: something is wrong",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Shield Error"
+  ]
+ },
+ {
+  "name": "ShieldProhibited",
+  "role": "security",
+  "meaning": "protection may not be used",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Shield Prohibited"
+  ]
+ },
+ {
+  "name": "ArchiveSettings",
+  "role": "file",
+  "meaning": "the settings of an archive",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Archive Settings"
+  ]
+ },
+ {
+  "name": "ArchiveClock",
+  "role": "file",
+  "meaning": "an archive, for later",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Archive Clock"
+  ]
+ },
+ {
+  "name": "ClipboardEdit",
+  "role": "file",
+  "meaning": "change the clipboard",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Clipboard Edit"
+  ]
+ },
+ {
+  "name": "ClipboardCheckmark",
+  "role": "file",
+  "meaning": "the clipboard, checked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Clipboard Checkmark"
+  ]
+ },
+ {
+  "name": "ClipboardSearch",
+  "role": "file",
+  "meaning": "search in the clipboard",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Clipboard Search"
+  ]
+ },
+ {
+  "name": "ClipboardSettings",
+  "role": "file",
+  "meaning": "the settings of the clipboard",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Clipboard Settings"
+  ]
+ },
+ {
+  "name": "ClipboardLink",
+  "role": "file",
+  "meaning": "a link to the clipboard",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Clipboard Link"
+  ]
+ },
+ {
+  "name": "ClipboardClock",
+  "role": "file",
+  "meaning": "the clipboard, for later",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Clipboard Clock"
+  ]
+ },
+ {
+  "name": "ClipboardPeople",
+  "role": "file",
+  "meaning": "the clipboard for other people",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Clipboard People"
+  ]
+ },
+ {
+  "name": "ClipboardError",
+  "role": "file",
+  "meaning": "the clipboard: something is wrong",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Clipboard Error"
+  ]
+ },
+ {
+  "name": "ClipboardHeart",
+  "role": "file",
+  "meaning": "the clipboard, a favourite",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Clipboard Heart"
+  ]
+ },
+ {
+  "name": "NoteAdd",
+  "role": "file",
+  "meaning": "add a note",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Note Add"
+  ]
+ },
+ {
+  "name": "NoteEdit",
+  "role": "file",
+  "meaning": "change a note",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Note Edit"
+  ]
+ },
+ {
+  "name": "NotePeople",
+  "role": "file",
+  "meaning": "a note for other people",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Note People"
+  ]
+ },
+ {
+  "name": "NotebookAdd",
+  "role": "file",
+  "meaning": "add a notebook",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Notebook Add"
+  ]
+ },
+ {
+  "name": "NotebookSync",
+  "role": "file",
+  "meaning": "a notebook, kept in sync",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Notebook Sync"
+  ]
+ },
+ {
+  "name": "NotebookPeople",
+  "role": "file",
+  "meaning": "a notebook for other people",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Notebook People"
+  ]
+ },
+ {
+  "name": "NotebookError",
+  "role": "file",
+  "meaning": "a notebook: something is wrong",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Notebook Error"
+  ]
+ },
+ {
+  "name": "NotebookLightning",
+  "role": "file",
+  "meaning": "a notebook, made at once",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Notebook Lightning"
+  ]
+ },
+ {
+  "name": "BookDismiss",
+  "role": "file",
+  "meaning": "take a book away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Book Dismiss"
+  ]
+ },
+ {
+  "name": "BookSearch",
+  "role": "file",
+  "meaning": "search in a book",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Book Search"
+  ]
+ },
+ {
+  "name": "BookClock",
+  "role": "file",
+  "meaning": "a book, for later",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Book Clock"
+  ]
+ },
+ {
+  "name": "BookStar",
+  "role": "file",
+  "meaning": "a book, marked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Book Star"
+  ]
+ },
+ {
+  "name": "BookInformation",
+  "role": "file",
+  "meaning": "about a book",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Book Information"
+  ]
+ },
+ {
+  "name": "BookmarkAdd",
+  "role": "file",
+  "meaning": "add a bookmark",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Bookmark Add"
+  ]
+ },
+ {
+  "name": "BookmarkSearch",
+  "role": "file",
+  "meaning": "search in a bookmark",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Bookmark Search"
+  ]
+ },
+ {
+  "name": "TagAdd",
+  "role": "things",
+  "meaning": "add a tag",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Tag Add"
+  ]
+ },
+ {
+  "name": "TagEdit",
+  "role": "things",
+  "meaning": "change a tag",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Tag Edit"
+  ]
+ },
+ {
+  "name": "TagDismiss",
+  "role": "things",
+  "meaning": "take a tag away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Tag Dismiss"
+  ]
+ },
+ {
+  "name": "TagSearch",
+  "role": "things",
+  "meaning": "search in a tag",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Tag Search"
+  ]
+ },
+ {
+  "name": "TagLock",
+  "role": "things",
+  "meaning": "a tag, locked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Tag Lock"
+  ]
+ },
+ {
+  "name": "TagError",
+  "role": "things",
+  "meaning": "a tag: something is wrong",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Tag Error"
+  ]
+ },
+ {
+  "name": "LinkAdd",
+  "role": "navigation",
+  "meaning": "add a link",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Link Add"
+  ]
+ },
+ {
+  "name": "LinkEdit",
+  "role": "navigation",
+  "meaning": "change a link",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Link Edit"
+  ]
+ },
+ {
+  "name": "LinkSettings",
+  "role": "navigation",
+  "meaning": "the settings of a link",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Link Settings"
+  ]
+ },
+ {
+  "name": "LinkPerson",
+  "role": "navigation",
+  "meaning": "a link of a person",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Link Person"
+  ]
+ },
+ {
+  "name": "ChatCheckmark",
+  "role": "communication",
+  "meaning": "a chat, checked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Chat Checkmark"
+  ]
+ },
+ {
+  "name": "ChatSettings",
+  "role": "communication",
+  "meaning": "the settings of a chat",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Chat Settings"
+  ]
+ },
+ {
+  "name": "ChatLock",
+  "role": "communication",
+  "meaning": "a chat, locked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Chat Lock"
+  ]
+ },
+ {
+  "name": "ChatWarning",
+  "role": "communication",
+  "meaning": "a chat: needs attention",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Chat Warning"
+  ]
+ },
+ {
+  "name": "CommentAdd",
+  "role": "communication",
+  "meaning": "add a comment",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Comment Add"
+  ]
+ },
+ {
+  "name": "CommentEdit",
+  "role": "communication",
+  "meaning": "change a comment",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Comment Edit"
+  ]
+ },
+ {
+  "name": "CommentDismiss",
+  "role": "communication",
+  "meaning": "take a comment away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Comment Dismiss"
+  ]
+ },
+ {
+  "name": "CommentCheckmark",
+  "role": "communication",
+  "meaning": "a comment, checked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Comment Checkmark"
+  ]
+ },
+ {
+  "name": "CommentLink",
+  "role": "communication",
+  "meaning": "a link to a comment",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Comment Link"
+  ]
+ },
+ {
+  "name": "CommentError",
+  "role": "communication",
+  "meaning": "a comment: something is wrong",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Comment Error"
+  ]
+ },
+ {
+  "name": "CommentLightning",
+  "role": "communication",
+  "meaning": "a comment, made at once",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Comment Lightning"
+  ]
+ },
+ {
+  "name": "CallAdd",
+  "role": "communication",
+  "meaning": "add a call",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Call Add"
+  ]
+ },
+ {
+  "name": "CallDismiss",
+  "role": "communication",
+  "meaning": "take a call away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Call Dismiss"
+  ]
+ },
+ {
+  "name": "CallCheckmark",
+  "role": "communication",
+  "meaning": "a call, checked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Call Checkmark"
+  ]
+ },
+ {
+  "name": "CallWarning",
+  "role": "communication",
+  "meaning": "a call: needs attention",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Call Warning"
+  ]
+ },
+ {
+  "name": "CallPause",
+  "role": "communication",
+  "meaning": "a call, on hold",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Call Pause"
+  ]
+ },
+ {
+  "name": "PhoneAdd",
+  "role": "communication",
+  "meaning": "add a phone",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Phone Add"
+  ]
+ },
+ {
+  "name": "PhoneEdit",
+  "role": "communication",
+  "meaning": "change a phone",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Phone Edit"
+  ]
+ },
+ {
+  "name": "PhoneDismiss",
+  "role": "communication",
+  "meaning": "take a phone away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Phone Dismiss"
+  ]
+ },
+ {
+  "name": "PhonePerson",
+  "role": "communication",
+  "meaning": "a phone of a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Phone Person"
+  ]
+ },
+ {
+  "name": "PhoneSubtract",
+  "role": "communication",
+  "meaning": "remove a phone",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Phone Subtract"
+  ]
+ },
+ {
+  "name": "GlobeAdd",
+  "role": "places",
+  "meaning": "add the web",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Globe Add"
+  ]
+ },
+ {
+  "name": "GlobeSync",
+  "role": "places",
+  "meaning": "the web, kept in sync",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Globe Sync"
+  ]
+ },
+ {
+  "name": "GlobePerson",
+  "role": "places",
+  "meaning": "the web of a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Globe Person"
+  ]
+ },
+ {
+  "name": "GlobeError",
+  "role": "places",
+  "meaning": "the web: something is wrong",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Globe Error"
+  ]
+ },
+ {
+  "name": "GlobeWarning",
+  "role": "places",
+  "meaning": "the web: needs attention",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Globe Warning"
+  ]
+ },
+ {
+  "name": "GlobeStar",
+  "role": "places",
+  "meaning": "the web, marked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Globe Star"
+  ]
+ },
+ {
+  "name": "GlobeProhibited",
+  "role": "places",
+  "meaning": "the web may not be used",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Globe Prohibited"
+  ]
+ },
+ {
+  "name": "GlobeShield",
+  "role": "places",
+  "meaning": "the web, protected",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Globe Shield"
+  ]
+ },
+ {
+  "name": "LocationAdd",
+  "role": "navigation",
+  "meaning": "add a place",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Location Add"
+  ]
+ },
+ {
+  "name": "LocationDismiss",
+  "role": "navigation",
+  "meaning": "take a place away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Location Dismiss"
+  ]
+ },
+ {
+  "name": "LocationSettings",
+  "role": "navigation",
+  "meaning": "the settings of a place",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Location Settings"
+  ]
+ },
+ {
+  "name": "HomeAdd",
+  "role": "navigation",
+  "meaning": "add home",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Home Add"
+  ]
+ },
+ {
+  "name": "HomeCheckmark",
+  "role": "navigation",
+  "meaning": "home, checked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Home Checkmark"
+  ]
+ },
+ {
+  "name": "HomePerson",
+  "role": "navigation",
+  "meaning": "home of a person",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Home Person"
+  ]
+ },
+ {
+  "name": "HomeHeart",
+  "role": "navigation",
+  "meaning": "home, a favourite",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Home Heart"
+  ]
+ },
+ {
+  "name": "StarAdd",
+  "role": "status",
+  "meaning": "add a favourite",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Star Add"
+  ]
+ },
+ {
+  "name": "StarEdit",
+  "role": "status",
+  "meaning": "change a favourite",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Star Edit"
+  ]
+ },
+ {
+  "name": "StarDismiss",
+  "role": "status",
+  "meaning": "take a favourite away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Star Dismiss"
+  ]
+ },
+ {
+  "name": "StarCheckmark",
+  "role": "status",
+  "meaning": "a favourite, checked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Star Checkmark"
+  ]
+ },
+ {
+  "name": "StarSettings",
+  "role": "status",
+  "meaning": "the settings of a favourite",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Star Settings"
+  ]
+ },
+ {
+  "name": "StarProhibited",
+  "role": "status",
+  "meaning": "a favourite may not be used",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Star Prohibited"
+  ]
+ },
+ {
   "name": "FolderArrowLeft",
   "role": "file",
   "meaning": "move out of a folder",
@@ -27482,6 +30348,462 @@
   "codepoint": null,
   "fluent": [
    "Mail Arrow Up"
+  ]
+ },
+ {
+  "name": "CalendarArrowDown",
+  "role": "time",
+  "meaning": "fetch the calendar",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Calendar Arrow Down"
+  ]
+ },
+ {
+  "name": "CalendarArrowRight",
+  "role": "time",
+  "meaning": "move the calendar on",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Calendar Arrow Right"
+  ]
+ },
+ {
+  "name": "PersonArrowLeft",
+  "role": "people",
+  "meaning": "move a person back",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Person Arrow Left"
+  ]
+ },
+ {
+  "name": "PersonArrowRight",
+  "role": "people",
+  "meaning": "move a person on",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Person Arrow Right"
+  ]
+ },
+ {
+  "name": "ImageArrowForward",
+  "role": "media",
+  "meaning": "pass a picture on",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Image Arrow Forward"
+  ]
+ },
+ {
+  "name": "TableArrowUp",
+  "role": "layout",
+  "meaning": "send a table up",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Arrow Up"
+  ]
+ },
+ {
+  "name": "WindowArrowUp",
+  "role": "navigation",
+  "meaning": "send a window up",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Window Arrow Up"
+  ]
+ },
+ {
+  "name": "TabArrowLeft",
+  "role": "navigation",
+  "meaning": "move a tab back",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Tab Arrow Left"
+  ]
+ },
+ {
+  "name": "DatabaseArrowDown",
+  "role": "data",
+  "meaning": "fetch a database",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Database Arrow Down"
+  ]
+ },
+ {
+  "name": "DatabaseArrowRight",
+  "role": "data",
+  "meaning": "move a database on",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Database Arrow Right"
+  ]
+ },
+ {
+  "name": "DatabaseArrowUp",
+  "role": "data",
+  "meaning": "send a database up",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Database Arrow Up"
+  ]
+ },
+ {
+  "name": "CloudArrowRight",
+  "role": "things",
+  "meaning": "move the cloud on",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Cloud Arrow Right"
+  ]
+ },
+ {
+  "name": "CloudArrowUp",
+  "role": "things",
+  "meaning": "send the cloud up",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Cloud Arrow Up"
+  ]
+ },
+ {
+  "name": "ShieldArrowRight",
+  "role": "security",
+  "meaning": "move protection on",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Shield Arrow Right"
+  ]
+ },
+ {
+  "name": "ClipboardArrowRight",
+  "role": "file",
+  "meaning": "move the clipboard on",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Clipboard Arrow Right"
+  ]
+ },
+ {
+  "name": "CommentArrowLeft",
+  "role": "communication",
+  "meaning": "move a comment back",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Comment Arrow Left"
+  ]
+ },
+ {
+  "name": "CommentArrowRight",
+  "role": "communication",
+  "meaning": "move a comment on",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Comment Arrow Right"
+  ]
+ },
+ {
+  "name": "PhoneArrowRight",
+  "role": "communication",
+  "meaning": "move a phone on",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Phone Arrow Right"
+  ]
+ },
+ {
+  "name": "GlobeArrowForward",
+  "role": "places",
+  "meaning": "pass the web on",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Globe Arrow Forward"
+  ]
+ },
+ {
+  "name": "GlobeArrowUp",
+  "role": "places",
+  "meaning": "send the web up",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Globe Arrow Up"
+  ]
+ },
+ {
+  "name": "LocationArrowLeft",
+  "role": "navigation",
+  "meaning": "move a place back",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Location Arrow Left"
+  ]
+ },
+ {
+  "name": "LocationArrowRight",
+  "role": "navigation",
+  "meaning": "move a place on",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Location Arrow Right"
+  ]
+ },
+ {
+  "name": "LocationArrowUp",
+  "role": "navigation",
+  "meaning": "send a place up",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Location Arrow Up"
+  ]
+ },
+ {
+  "name": "StarArrowRight",
+  "role": "status",
+  "meaning": "move a favourite on",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Star Arrow Right"
   ]
  }
 ]

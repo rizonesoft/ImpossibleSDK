@@ -6,6 +6,7 @@ import ast
 import contextlib
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -25,6 +26,7 @@ sys.path.insert(0, str(ROOT / "icons" / "source"))
 sys.path.insert(0, str(ROOT / "tools" / "winui"))
 import checks
 import core
+import cutback
 import export
 import fluent
 import glyphs2
@@ -544,7 +546,7 @@ class IconGateTests(unittest.TestCase):
         self.assertIn("G: FIX, and no row", errors(fix, row.replace(check_icons.review_id(fix), day)))    # a day names no review
 
     def test_a_row_stands_only_for_a_symbol_that_needs_one(self):
-        verdicts = _json("review/astra-verdicts.json")
+        verdicts = {**_json("review/astra-verdicts.json"), **_json("more/astra-verdicts.json")}
         calls = check_icons.final_calls((ICONS / "README.md").read_text(encoding="utf-8"))
         self.assertEqual([n for n in calls if verdicts[n]["verdict"] == "PASS"], [])
 
@@ -700,6 +702,63 @@ class TidyCutTests(unittest.TestCase):
                     a = _drawn(MORE, name, n, style)
                     beyond = [(x, y) for x in range(n) for y in range(n) if x + y > 2 * n - 6 and a.getpixel((x, y)) > 40]
                     self.assertEqual(beyond, [], f"{name} {style} {n}")
+
+    def test_a_line_stops_a_whole_pixel_away_from_the_mark(self):
+        for name, own in (("DatabaseWarning", "drum"), ("PersonClock", "body"), ("ClipboardPeople", "board")):
+            for n in (16, 20):
+                parts = [p for p in MORE[name]["raw"](n) if p.only != "filled" and not p.hole]
+                ink = cutback.Ink([p for p in parts if p.acc])
+                near = [ink.away(x, y) - p.w / 2 for p in parts if p.name == own for x, y in cutback._points(p.d)]
+                self.assertGreaterEqual(min(near), 1 - 1e-6, f"{name} {n}")
+
+    def test_the_styles_stop_at_the_same_place_beside_a_round_mark(self):
+        """The right edge of the sheet above the person ends in the same row, outlined or filled."""
+        for n in (16, 20):
+            ends = [max(y for y in range(n // 2 + 2) if _drawn(MORE, "NotePeople", n, style).getpixel((n - 2, y)) > 200) for style in ("regular", "filled")]
+            self.assertEqual(ends[0], ends[1], n)
+
+    def test_a_cog_is_cut_in_a_circle(self):
+        """The ground reaches into the corner of the square around the cog, and stays 1 px clear of the teeth."""
+        for n, corner in ((16, (7, 7)), (20, (9, 9))):
+            self.assertGreater(_drawn(MORE, "DatabaseSettings", n, "filled").getpixel(corner), 200, n)
+
+    def test_an_end_on_an_ellipse_runs_on_along_it(self):
+        """The round end of a cut meridian is lengthened along the ellipse, not along a circle of the same width."""
+        a = (2.5, 6.5, 0, 0, 0, 5.6459, 10.188)
+        x, y = core._arc_tangent(8, 1.5, a, True)
+        near = 8 - 2.5 * math.sqrt(1 - ((10.178 - 8) / 6.5) ** 2)              # the ellipse a little before its end
+        want = ((5.6459 - near) / math.hypot(5.6459 - near, 0.01), 0.01 / math.hypot(5.6459 - near, 0.01))
+        self.assertAlmostEqual(x, want[0], 2)
+        self.assertAlmostEqual(y, want[1], 2)
+        self.assertEqual(tuple(round(v, 6) for v in core._arc_tangent(1, 0, (1, 1, 0, 0, 1, 0, 1), True)), (-1, 0))
+
+    def test_every_tooth_of_a_cog_stands_clear_of_the_ground(self):
+        parts = MORE["ShieldSettings"]["raw"](20)
+        ring, = [p for p in parts if p.name == "ground" and p.hole]
+        (cx, cy), reach = cutback._middle(ring), ring.knock_w / 2 + max(x for x, _ in cutback._points(ring.d))
+        for p in parts:
+            if p.name.startswith("tooth"):
+                self.assertGreaterEqual(reach - cx - max(math.dist((cx, cy), q) for q in cutback._points(p.d)), 0.94, p.name)
+
+    def test_no_stump_of_the_next_line_is_left_after_a_slanting_one(self):
+        for name in ("StarAdd", "StarDismiss", "StarSettings"):
+            for n in (16, 20):
+                star, = [p for p in MORE[name]["raw"](n) if p.name == "star" and p.only == "outline"]
+                for _, run in cutback._prims(star.d):
+                    for end in (run, run[::-1]):
+                        self.assertGreaterEqual(cutback._length(end[0]), 1.5, f"{name} {n}")
+
+    def test_the_hill_ends_before_the_cut_around_a_mark(self):
+        for name in ("ImageDismiss", "ImageAdd"):
+            for n in (16, 20):
+                parts = MORE[name]["raw"](n)
+                hill, = [p for p in parts if p.name == "hill"]
+                box = cutback.Box(cutback.Ink([p for p in parts if p.acc]))
+                self.assertGreaterEqual(min(box.away(x, y) for x, y in cutback._points(hill.knock_d)) - hill.knock_w / 2, 2 - 1e-6, f"{name} {n}")
+
+    def test_a_ground_of_lines_alone_has_no_filled_style(self):
+        for name in ("LinkAdd", "LinkEdit", "LinkSettings", "LinkPerson"):
+            self.assertEqual(MORE[name]["styles"], ("regular", "accent"), name)
 
     def test_the_first_part_is_cut_as_before(self):
         """The corner of the older symbols starts at the middle of the mark, on a half pixel or not."""

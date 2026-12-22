@@ -2356,7 +2356,7 @@
  {
   "name": "Dictionary",
   "codepoint": "U+E82D",
-  "meaning": "a dictionary, a book",
+  "meaning": "a dictionary: a book with a letter A on its cover",
   "styles": [
    "regular",
    "filled",
@@ -5027,7 +5027,7 @@
  {
   "name": "MicrophoneSolidBold",
   "codepoint": "U+F8B1",
-  "meaning": "a microphone, solid in every state",
+  "meaning": "a microphone, solid in every state, with a stroke of 2 px",
   "styles": [
    "regular"
   ],
@@ -13964,17 +13964,6 @@
   "mirror": false
  },
  {
-  "name": "GotoToday",
-  "codepoint": "U+E8D1",
-  "meaning": "go to today",
-  "styles": [
-   "regular",
-   "filled",
-   "accent"
-  ],
-  "mirror": false
- },
- {
   "name": "ProjectToDevice",
   "codepoint": "U+F117",
   "meaning": "send the picture to another screen",
@@ -14007,16 +13996,6 @@
   "mirror": false
  },
  {
-  "name": "PowerButtonUpdate2",
-  "codepoint": "U+F1B1",
-  "meaning": "shut down: an update is waiting",
-  "styles": [
-   "regular",
-   "accent"
-  ],
-  "mirror": false
- },
- {
   "name": "RestartUpdate2",
   "codepoint": "U+ED21",
   "meaning": "restart, and update first",
@@ -14042,6 +14021,27 @@
   "meaning": "the history is not kept",
   "styles": [
    "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PowerButtonUpdate2",
+  "codepoint": "U+F1B1",
+  "meaning": "shut down: an update is waiting",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GotoToday",
+  "codepoint": "U+E8D1",
+  "meaning": "go to today: a calendar with one day marked",
+  "styles": [
+   "regular",
+   "filled",
    "accent"
   ],
   "mirror": false
@@ -14501,7 +14501,7 @@
  {
   "name": "Component",
   "codepoint": "U+E950",
-  "meaning": "a part that others plug into",
+  "meaning": "a part that others plug into: a piece of a puzzle",
   "styles": [
    "regular"
   ],

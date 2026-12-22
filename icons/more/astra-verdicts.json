@@ -104,13 +104,13 @@
  "DocumentEdit": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "f26efd071b8ce4f5",
+  "drawing": "eae0515524bd26ef",
   "reviewed": "2026-12-22"
  },
  "DocumentSearch": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "cbe23829a9305d45",
+  "drawing": "62ea6f1983073512",
   "reviewed": "2026-12-22"
  },
  "DocumentDismiss": {
@@ -122,7 +122,7 @@
  "DocumentSettings": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "63f60005cbebf8c4",
+  "drawing": "438bd7085f14e4c4",
   "reviewed": "2026-12-22"
  },
  "DocumentSync": {
@@ -140,13 +140,13 @@
  "DocumentHeart": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "e4064867e2dd898e",
+  "drawing": "001688ebec3b18b2",
   "reviewed": "2026-12-22"
  },
  "DocumentPerson": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "03e992da82129388",
+  "drawing": "10276e85081add6c",
   "reviewed": "2026-12-22"
  },
  "DocumentLightning": {
@@ -158,7 +158,7 @@
  "DocumentProhibited": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "d6138d84bb63d527",
+  "drawing": "c1645ae20a97a687",
   "reviewed": "2026-12-22"
  },
  "DocumentCopy": {
@@ -182,7 +182,7 @@
  "FolderPeople": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "014108afcd92b35c",
+  "drawing": "e21812f2b396cb92",
   "reviewed": "2026-12-22"
  },
  "FolderLightning": {
@@ -194,7 +194,7 @@
  "FolderWarning": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "33eda6332ec06897",
+  "drawing": "aafcd0fa52e5cf25",
   "reviewed": "2026-12-22"
  },
  "FolderArrowLeft": {
@@ -216,9 +216,11 @@
   "reviewed": "2026-12-22"
  },
  "MailEdit": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "e4ca909894d6d59e",
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 px: the envelope’s bottom stroke ends less than 1 px from the pencil’s diagonal edge. Shorten the stroke by one pixel to restore a clear gap while retaining a fully inked end pixel."
+  ],
+  "drawing": "235e24a07312afd5",
   "reviewed": "2026-12-22"
  },
  "MailCheckmark": {
@@ -242,7 +244,7 @@
  "MailSettings": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "30f9c38a0495a259",
+  "drawing": "ac4bc0705d64ff7c",
   "reviewed": "2026-12-22"
  },
  "MailError": {
@@ -254,19 +256,19 @@
  "MailClock": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "5afdd3560ebd274b",
+  "drawing": "c604046a1f442988",
   "reviewed": "2026-12-22"
  },
  "MailProhibited": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "90567d9bfc9967e1",
+  "drawing": "cd1c833c4d12146d",
   "reviewed": "2026-12-22"
  },
  "MailWarning": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "6840b672df39c7bb",
+  "drawing": "02efab7a9d7e4e71",
   "reviewed": "2026-12-22"
  },
  "MailCopy": {
@@ -284,7 +286,7 @@
  "MailShield": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "888311062640932d",
+  "drawing": "b2f147cbf4eeba5d",
   "reviewed": "2026-12-22"
  },
  "MailArrowDown": {
@@ -308,7 +310,7 @@
  "CalendarEdit": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "59089c9373508cad",
+  "drawing": "01286776867f89ba",
   "reviewed": "2026-12-22"
  },
  "MailArrowUp": {
@@ -332,19 +334,22 @@
  "CalendarSearch": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "10a007650a8517b8",
+  "drawing": "fa5c847c5fa3cdfa",
   "reviewed": "2026-12-22"
  },
  "CalendarSettings": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "2e4dc797b7f32394",
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 20 px: The calendar cutout comes within roughly half a pixel of the gear’s upper-left diagonal tooth. Enlarge the cutout locally to maintain a full 1 px clearance around the teeth.",
+   "All styles, 20 px: The four diagonal gear teeth barely touch the circular rim, making them look detached. Extend their inner corners into the rim while preserving the outer silhouette and circular counter."
+  ],
+  "drawing": "4748ec34d1bc8f2f",
   "reviewed": "2026-12-22"
  },
  "CalendarClock": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "e49c8dfcab28834e",
+  "drawing": "8926d5158762472a",
   "reviewed": "2026-12-22"
  },
  "CalendarLink": {
@@ -362,7 +367,7 @@
  "CalendarPerson": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "afc0f51812960aaf",
+  "drawing": "5bfddc813887cdd6",
   "reviewed": "2026-12-22"
  },
  "CalendarError": {
@@ -386,7 +391,7 @@
  "CalendarShield": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "ec2704e8e14aa849",
+  "drawing": "6b813d72edbd7b58",
   "reviewed": "2026-12-22"
  },
  "CalendarCancel": {
@@ -399,6 +404,1097 @@
   "verdict": "PASS",
   "defects": [],
   "drawing": "44c1c430bdb320d0",
+  "reviewed": "2026-12-22"
+ },
+ "PersonSettings": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled at 16 px and 20 px: the torso extends farther right than the regular silhouette at both the shoulder and the baseline. Align the cutout endpoints with the regular stroke ends while preserving the 1 px clearance around the gear."
+  ],
+  "drawing": "f1e6b43efaa43c51",
+  "reviewed": "2026-12-22"
+ },
+ "PersonLock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "22d089ce88e950c4",
+  "reviewed": "2026-12-22"
+ },
+ "PersonEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7937f14e8dcd14c9",
+  "reviewed": "2026-12-22"
+ },
+ "PersonSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "872871848e4bc631",
+  "reviewed": "2026-12-22"
+ },
+ "PersonError": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1f71deb8aa8733e4",
+  "reviewed": "2026-12-22"
+ },
+ "PersonSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3d0a7030346fe6ae",
+  "reviewed": "2026-12-22"
+ },
+ "PersonLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7e2f711911333a8e",
+  "reviewed": "2026-12-22"
+ },
+ "PersonClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7544344f097845b3",
+  "reviewed": "2026-12-22"
+ },
+ "PersonSubtract": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bdf45fbf61a6c5ad",
+  "reviewed": "2026-12-22"
+ },
+ "PersonWarning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "10b6502dfb2976cf",
+  "reviewed": "2026-12-22"
+ },
+ "PersonHeart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "24286ed8df7cae56",
+  "reviewed": "2026-12-22"
+ },
+ "PersonLightning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c8381465c204c3dd",
+  "reviewed": "2026-12-22"
+ },
+ "PersonArrowLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8be66e21494e54ce",
+  "reviewed": "2026-12-22"
+ },
+ "PersonInfo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d0cb336f259ed9ce",
+  "reviewed": "2026-12-22"
+ },
+ "PersonArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "905a24e6b72a6ff1",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8b023a02fc4e1640",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "408373cf4aac274c",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f93b286969dfd4a5",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleLock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ffdf19e29c689af3",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleSettings": {
+  "verdict": "FIX",
+  "defects": [
+   "Gear, all styles at 16 and 20 px: the four cardinal teeth meet the circular rim tangentially, leaving visibly pinched joins. Extend their roots into the rim and unite the outlines so each tooth has a solid, full-width connection without changing the outer silhouette or counter."
+  ],
+  "drawing": "b87169497c4fa2ee",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "67128cdf01e29663",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c9db9f25a10cd2df",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleError": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b1e7ce47c5848c36",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3b070bde8593c717",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleStar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e25dde345fda1aee",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0ad88dc1dded27ad",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleSubtract": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "505e5ede94f988de",
+  "reviewed": "2026-12-22"
+ },
+ "PeopleList": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6eea4b986b005743",
+  "reviewed": "2026-12-22"
+ },
+ "ImageEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "532c3fb2a2e44e8d",
+  "reviewed": "2026-12-22"
+ },
+ "ImageAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1a589e216aa0e1d5",
+  "reviewed": "2026-12-22"
+ },
+ "ImageDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "68376d8578bbaf6c",
+  "reviewed": "2026-12-22"
+ },
+ "ImageSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a05728951e5bc6c5",
+  "reviewed": "2026-12-22"
+ },
+ "ImageProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6a94a024e7615d98",
+  "reviewed": "2026-12-22"
+ },
+ "ImageCopy": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "30dc0a69a78f35fb",
+  "reviewed": "2026-12-22"
+ },
+ "TableAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0870775b5c4122c7",
+  "reviewed": "2026-12-22"
+ },
+ "ImageArrowForward": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "25ce2690012ae978",
+  "reviewed": "2026-12-22"
+ },
+ "TableDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "86476017bfa50193",
+  "reviewed": "2026-12-22"
+ },
+ "TableEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "18360e6714b46e9f",
+  "reviewed": "2026-12-22"
+ },
+ "TableSettings": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent at 20 px: The two internal grid junctions nearest the gear meet only diagonally, leaving the cell corners disconnected. Extend each vertical divider down one pixel to form a solid, continuous corner while preserving the gear clearance."
+  ],
+  "drawing": "89ba56f2e29f78be",
+  "reviewed": "2026-12-22"
+ },
+ "TableSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6889b6a8bf497c5d",
+  "reviewed": "2026-12-22"
+ },
+ "TableLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "04203bac19458a37",
+  "reviewed": "2026-12-22"
+ },
+ "TableCopy": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3312b6857906eff7",
+  "reviewed": "2026-12-22"
+ },
+ "TableLightning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b88045292fe0763c",
+  "reviewed": "2026-12-22"
+ },
+ "TableLock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "53b4f62f261d8c24",
+  "reviewed": "2026-12-22"
+ },
+ "TableArrowUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "05dacc08eacc3cde",
+  "reviewed": "2026-12-22"
+ },
+ "DatabaseCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8960cbac052890df",
+  "reviewed": "2026-12-22"
+ },
+ "DatabaseSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "58095c98b6e45b32",
+  "reviewed": "2026-12-22"
+ },
+ "DatabaseLink": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 and 20 px: The database has a large square cutout behind the chain, leaving excessive empty space around its curved left end and a sharp internal corner. Contour the knockout to the chain with a consistent 1 px clearance, preserving the cylinder’s rounded base."
+  ],
+  "drawing": "cee8d926a8e31b8b",
+  "reviewed": "2026-12-22"
+ },
+ "DatabaseSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "edbaf826b2dc8635",
+  "reviewed": "2026-12-22"
+ },
+ "DatabasePerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "372f0667210698b4",
+  "reviewed": "2026-12-22"
+ },
+ "DatabaseLightning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5882734868f58048",
+  "reviewed": "2026-12-22"
+ },
+ "DatabaseArrowDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "336457063877683e",
+  "reviewed": "2026-12-22"
+ },
+ "DatabaseArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b91ab795b7171b65",
+  "reviewed": "2026-12-22"
+ },
+ "DatabaseWarning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8073c912a91977ae",
+  "reviewed": "2026-12-22"
+ },
+ "CloudAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "34310ad8330941a8",
+  "reviewed": "2026-12-22"
+ },
+ "CloudEdit": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 and 20 px: The cloud’s upper-right shoulder ends in an abrupt corner and a long straight sloping edge, making the cloud look clipped. Continue the smooth outer curve into the pencil knockout while preserving the 1 px clearance and the Regular silhouette."
+  ],
+  "drawing": "89b262f75c1932e6",
+  "reviewed": "2026-12-22"
+ },
+ "DatabaseArrowUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6517b2dd74052fee",
+  "reviewed": "2026-12-22"
+ },
+ "CloudDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f4b915ee8980a35e",
+  "reviewed": "2026-12-22"
+ },
+ "CloudCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6995f322b04c8087",
+  "reviewed": "2026-12-22"
+ },
+ "CloudLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b0cb489b302ed635",
+  "reviewed": "2026-12-22"
+ },
+ "CloudError": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c1e8fc165767ebc0",
+  "reviewed": "2026-12-22"
+ },
+ "CloudSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7ed55227e468661c",
+  "reviewed": "2026-12-22"
+ },
+ "CloudArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "70e8ce86ba6d826f",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1ab63e50ad3a0467",
+  "reviewed": "2026-12-22"
+ },
+ "CloudArrowUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "63b1d36f42497d1c",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bc8270b5dc1d4b5e",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d0605b502373a41e",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5517ef3e72ab3e2e",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2d95db4a3e74a549",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9727e6e4336805be",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardError": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2170a8b93b17faae",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardHeart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4aa72c6111ec6023",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardPeople": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0793e3c60328a364",
+  "reviewed": "2026-12-22"
+ },
+ "ClipboardArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "889ed7f9e158e27f",
+  "reviewed": "2026-12-22"
+ },
+ "WindowEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7607fdfb7d47bbf6",
+  "reviewed": "2026-12-22"
+ },
+ "WindowPlay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "107b4ada9613c2a5",
+  "reviewed": "2026-12-22"
+ },
+ "WindowArrowUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "38134453f70f156e",
+  "reviewed": "2026-12-22"
+ },
+ "WindowSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4128ec772ccdaee8",
+  "reviewed": "2026-12-22"
+ },
+ "ArchiveSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5121566ad864dda0",
+  "reviewed": "2026-12-22"
+ },
+ "ArchiveClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dddd8f30383c9267",
+  "reviewed": "2026-12-22"
+ },
+ "NotebookAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "59a100475a4b379a",
+  "reviewed": "2026-12-22"
+ },
+ "NotebookPeople": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a16c88143545bf68",
+  "reviewed": "2026-12-22"
+ },
+ "NotebookSync": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px in Regular and Accent, the enclosed space between the notebook’s left edge and spine is only 1 px wide. Widen it to at least 2 px.",
+   "At 16 px in Filled, the knocked-out spine is only 1 px wide. Widen it to at least 2 px while preserving the notebook silhouette."
+  ],
+  "drawing": "95d96068e613b097",
+  "reviewed": "2026-12-22"
+ },
+ "NotebookError": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e08be431ba2d4592",
+  "reviewed": "2026-12-22"
+ },
+ "NotebookLightning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e69b49f3d6ae0d72",
+  "reviewed": "2026-12-22"
+ },
+ "TabAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9851d17ca2990b8f",
+  "reviewed": "2026-12-22"
+ },
+ "TabProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cd5fe8d51c3ec2bd",
+  "reviewed": "2026-12-22"
+ },
+ "TabArrowLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "49b4f0612ba0a72c",
+  "reviewed": "2026-12-22"
+ },
+ "ServerPlay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3826a1d81560379b",
+  "reviewed": "2026-12-22"
+ },
+ "ServerLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "83722d54dbc1cc43",
+  "reviewed": "2026-12-22"
+ },
+ "SearchSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b93ac0499d898668",
+  "reviewed": "2026-12-22"
+ },
+ "SettingsSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "25b22a1c65793439",
+  "reviewed": "2026-12-22"
+ },
+ "SearchInfo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "aeb45cea8c1ed607",
+  "reviewed": "2026-12-22"
+ },
+ "SearchShield": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6cf291ef8186659e",
+  "reviewed": "2026-12-22"
+ },
+ "ShieldAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "37acd395bae0a382",
+  "reviewed": "2026-12-22"
+ },
+ "ShieldDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b63705127fe1a87d",
+  "reviewed": "2026-12-22"
+ },
+ "ShieldPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f88425e29d9370a5",
+  "reviewed": "2026-12-22"
+ },
+ "ShieldSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "83389f592ccb598a",
+  "reviewed": "2026-12-22"
+ },
+ "ShieldError": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eb7aa3960c44b7ad",
+  "reviewed": "2026-12-22"
+ },
+ "ShieldProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7aff328df87cad5c",
+  "reviewed": "2026-12-22"
+ },
+ "NoteAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "38836a7b1cb79439",
+  "reviewed": "2026-12-22"
+ },
+ "ShieldArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b13fa2da91ba633e",
+  "reviewed": "2026-12-22"
+ },
+ "NoteEdit": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 and 20 px in all three styles, the pencil’s blunt upper-right end has partially inked terminal pixels, leaving a soft, frayed cap. Pixel-fit the 45-degree end so both corners finish with solid pixels while preserving the shaft’s width and angle."
+  ],
+  "drawing": "f38b023b22717d73",
+  "reviewed": "2026-12-22"
+ },
+ "BookDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4251b411986db0e0",
+  "reviewed": "2026-12-22"
+ },
+ "NotePeople": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3a163a7a7730a90f",
+  "reviewed": "2026-12-22"
+ },
+ "BookClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8fa61348f4f46d24",
+  "reviewed": "2026-12-22"
+ },
+ "BookStar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0031de9861571374",
+  "reviewed": "2026-12-22"
+ },
+ "BookSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fde7b3fb0d5231c1",
+  "reviewed": "2026-12-22"
+ },
+ "BookInformation": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0f028f0da4b8450a",
+  "reviewed": "2026-12-22"
+ },
+ "BookmarkAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d15506eb13eb078e",
+  "reviewed": "2026-12-22"
+ },
+ "BookmarkSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a2fe84a55b463c1f",
+  "reviewed": "2026-12-22"
+ },
+ "TagAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "44d31fe1cb32d051",
+  "reviewed": "2026-12-22"
+ },
+ "TagEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "691a9da6a128c60f",
+  "reviewed": "2026-12-22"
+ },
+ "TagDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bb91fd31d25fdc2a",
+  "reviewed": "2026-12-22"
+ },
+ "TagSearch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f4eda8ec97d406e2",
+  "reviewed": "2026-12-22"
+ },
+ "TagLock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4d5a59b0f00bc229",
+  "reviewed": "2026-12-22"
+ },
+ "TagError": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4ad91ffef2e6414d",
+  "reviewed": "2026-12-22"
+ },
+ "LinkAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "96b75385d8bbcf0c",
+  "reviewed": "2026-12-22"
+ },
+ "LinkEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4770c8173e6a0dc5",
+  "reviewed": "2026-12-22"
+ },
+ "LinkSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "76ba0b1b66ee98d4",
+  "reviewed": "2026-12-22"
+ },
+ "ChatCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "05959e99ddb9de3d",
+  "reviewed": "2026-12-22"
+ },
+ "LinkPerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fd5662bf67d46da8",
+  "reviewed": "2026-12-22"
+ },
+ "ChatLock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3e755068612cc2fe",
+  "reviewed": "2026-12-22"
+ },
+ "ChatSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0e52645ed5ec439a",
+  "reviewed": "2026-12-22"
+ },
+ "CommentAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "234820fe60465799",
+  "reviewed": "2026-12-22"
+ },
+ "ChatWarning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "945429099630a05d",
+  "reviewed": "2026-12-22"
+ },
+ "CommentCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4001ca747f925b24",
+  "reviewed": "2026-12-22"
+ },
+ "CommentDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d426748aa0706292",
+  "reviewed": "2026-12-22"
+ },
+ "CommentLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ed6be123360d41af",
+  "reviewed": "2026-12-22"
+ },
+ "CommentEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a83284e3c8ea767e",
+  "reviewed": "2026-12-22"
+ },
+ "CommentError": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "40d81373210f152a",
+  "reviewed": "2026-12-22"
+ },
+ "CommentArrowLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3c1823c711cb00ce",
+  "reviewed": "2026-12-22"
+ },
+ "CommentArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "68f7f0483eed6b13",
+  "reviewed": "2026-12-22"
+ },
+ "CommentLightning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5fc649ad6ed8fe79",
+  "reviewed": "2026-12-22"
+ },
+ "PhoneAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0575a4ec978cd4ce",
+  "reviewed": "2026-12-22"
+ },
+ "PhonePerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0ecb9861c303674e",
+  "reviewed": "2026-12-22"
+ },
+ "PhoneDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1f89e0e5b8e97647",
+  "reviewed": "2026-12-22"
+ },
+ "PhoneEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "39b4ce58404bfe0a",
+  "reviewed": "2026-12-22"
+ },
+ "PhoneSubtract": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "eb2b04dbbb09a23a",
+  "reviewed": "2026-12-22"
+ },
+ "GlobeAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "53a37fbee9bf5ae4",
+  "reviewed": "2026-12-22"
+ },
+ "GlobeSync": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7eb5d59176453685",
+  "reviewed": "2026-12-22"
+ },
+ "PhoneArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "239ff1ddd780126e",
+  "reviewed": "2026-12-22"
+ },
+ "GlobeError": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 and 20 px: The lower-right cutout removes too much of the globe above the exclamation mark, leaving a conspicuous square bite and shortening the right rim relative to Regular. Extend the filled globe down to within 1 px of the mark and shape the knockout around it, preserving the Regular silhouette."
+  ],
+  "drawing": "03e4323b56bc0a38",
+  "reviewed": "2026-12-22"
+ },
+ "GlobePerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7dd43f7b4acf210a",
+  "reviewed": "2026-12-22"
+ },
+ "GlobeStar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8d1e1000595c3cb2",
+  "reviewed": "2026-12-22"
+ },
+ "GlobeWarning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5d052daab10e3926",
+  "reviewed": "2026-12-22"
+ },
+ "GlobeShield": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cde751d2615ad645",
+  "reviewed": "2026-12-22"
+ },
+ "GlobeProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a28a33c3441dafe1",
+  "reviewed": "2026-12-22"
+ },
+ "GlobeArrowUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6b0d0f07c3370a42",
+  "reviewed": "2026-12-22"
+ },
+ "LocationAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "11a87e01aeb00915",
+  "reviewed": "2026-12-22"
+ },
+ "GlobeArrowForward": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "87572ee633abffc6",
+  "reviewed": "2026-12-22"
+ },
+ "LocationArrowLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "64ee06a54fc4f6c1",
+  "reviewed": "2026-12-22"
+ },
+ "LocationDismiss": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px in Regular and Accent, the pin's lower diagonal ends in two grey pixels, leaving the tip blunt and frayed. Align the endpoint to a pixel centre and fully ink its terminal pixel."
+  ],
+  "drawing": "a2522ec269383b33",
+  "reviewed": "2026-12-22"
+ },
+ "LocationSettings": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 and 20 px: The pin’s missing lower-right flank leaves an oversized opening and weakens the location silhouette. Extend the flank towards the tip, cutting it back only where needed to maintain 1 px clearance from the gear.",
+   "Regular and Accent, 16 px: The pin’s lower straight stroke ends in two grey pixels. Reposition the tip so the terminal pixel is fully inked.",
+   "Regular and Accent, 20 px: The pin’s tip hooks upwards into a short, disconnected-looking return. Redraw the taper so both flanks meet in a clean, rounded point consistent with Filled."
+  ],
+  "drawing": "501be40fa806a030",
+  "reviewed": "2026-12-22"
+ },
+ "LocationArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "81a48a35f801eaba",
+  "reviewed": "2026-12-22"
+ },
+ "LocationArrowUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "69c55a590d366512",
+  "reviewed": "2026-12-22"
+ },
+ "HomeAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "922810313b396ed1",
+  "reviewed": "2026-12-22"
+ },
+ "HomeCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c50a1dae61a55dd8",
+  "reviewed": "2026-12-22"
+ },
+ "HomePerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "191019d3639624b4",
+  "reviewed": "2026-12-22"
+ },
+ "StarAdd": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent at 16 px: both open star ends terminate in grey pixels. Adjust the diagonal endpoints so each finishes on a fully inked pixel while retaining round caps.",
+   "Regular and Accent at 20 px: the lower open star end has a grey terminal pixel. Align its endpoint to a pixel centre and ensure the final pixel is solid."
+  ],
+  "drawing": "541f2d9a6d569e15",
+  "reviewed": "2026-12-22"
+ },
+ "StarEdit": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 and 20 px: the star’s upper-right stroke ends in grey, spreading its terminal across adjacent pixels. Adjust the endpoint at each size so the final pixel is fully inked.",
+   "Regular and Accent, 20 px: the star’s lower inward-facing stroke has a soft, split terminal. Align its endpoint to a pixel centre for a solid finish.",
+   "Filled, 16 and 20 px: the diagonal cutback leaves small projecting hooks at both ends of the star’s edge facing the pencil. Trim these projections into a clean, continuous cutback while retaining the 1 px clearance."
+  ],
+  "drawing": "f3ff915b1256b2ce",
+  "reviewed": "2026-12-22"
+ },
+ "StarDismiss": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 px and 20 px: Both exposed ends of the star outline are grey and frayed. Adjust the right-hand and lower diagonal terminals to fully ink their final pixels while maintaining the 1 px clearance from the X."
+  ],
+  "drawing": "648c3c3e6f061140",
+  "reviewed": "2026-12-22"
+ },
+ "HomeHeart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3205e725c09513a6",
+  "reviewed": "2026-12-22"
+ },
+ "StarCheckmark": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 px and 20 px: both exposed ends of the star outline terminate in grey pixels. Adjust the straight segments and cap placement so each ends in a fully inked pixel while preserving clearance from the tick.",
+   "Filled, 16 px and 20 px: the rectangular cutback leaves a conspicuous squared-off notch and a dangling corner on the star’s lower-right edge. Shape the knockout around the tick with a consistent 1 px gap."
+  ],
+  "drawing": "14f966ad5bacadcf",
+  "reviewed": "2026-12-22"
+ },
+ "StarSettings": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 px and 20 px: the star’s right-hand and lower-left straight strokes terminate in grey, partially inked pixels. Adjust both endpoints independently at each size so their round caps land on pixel centres and fully ink the terminal pixels."
+  ],
+  "drawing": "e327b2b4485b6648",
+  "reviewed": "2026-12-22"
+ },
+ "StarProhibited": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 px and 20 px: the star’s right arm and lower-left leg terminate in grey, partially inked pixels. Adjust both straight stroke endpoints at each size so their terminal pixels are fully inked, retaining round caps and the clearance around the prohibition badge."
+  ],
+  "drawing": "25df68b76c1b1123",
+  "reviewed": "2026-12-22"
+ },
+ "StarArrowRight": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 px and 20 px: the star’s two open stroke ends beside the arrow finish with grey, partially inked pixels. Adjust both straight stroke endpoints to land on pixel centres and fully ink their terminal pixels while preserving the clear gap around the arrow."
+  ],
+  "drawing": "591418f8beeb6ff5",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5966abc7b3e203a9",
+  "reviewed": "2026-12-22"
+ },
+ "CalendarArrowDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "82637361512220a5",
+  "reviewed": "2026-12-22"
+ },
+ "CallAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "746d76d877ed3287",
+  "reviewed": "2026-12-22"
+ },
+ "MailList": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "29133cc47088cdac",
+  "reviewed": "2026-12-22"
+ },
+ "CallDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "23b2a317c10fa172",
+  "reviewed": "2026-12-22"
+ },
+ "CallCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "048e57b3fca20a4a",
+  "reviewed": "2026-12-22"
+ },
+ "CallPause": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0b8df5cfd053b666",
+  "reviewed": "2026-12-22"
+ },
+ "CallWarning": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ad8b6e414a2d0c8f",
   "reviewed": "2026-12-22"
  }
 }

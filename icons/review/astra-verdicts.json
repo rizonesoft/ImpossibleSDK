@@ -340,15 +340,16 @@
  "SkipBack10": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "e1933dd4067c829a",
+  "drawing": "46a12505890c84b7",
   "reviewed": "2026-12-22"
  },
  "SkipForward30": {
   "verdict": "FIX",
   "defects": [
-   "Regular and Accent, 16 px: The zero has a 1 px wide enclosed counter. Widen it to at least 2 px, repositioning the numerals to preserve the 1 px clearances between them and the surrounding arrow."
+   "Regular and Accent, 16 px: The 0 has only a 1 px-wide counter. Widen it to at least 2 px while retaining 1 px strokes.",
+   "Regular and Accent, 16 px: The lower-right edge of the 0 crowds the circular arrow, leaving no clear pixel between them. Rebalance the numeral placement and arc to maintain a full 1 px gap."
   ],
-  "drawing": "146ee27a6d46d578",
+  "drawing": "c750843eba7f7855",
   "reviewed": "2026-12-22"
  },
  "StatusCircleOuter": {
@@ -1462,8 +1463,8 @@
  "Dictionary": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "18b03d999d8f35fa",
-  "reviewed": "2026-12-21"
+  "drawing": "d36646c4552b4c81",
+  "reviewed": "2026-12-22"
  },
  "Work": {
   "verdict": "PASS",
@@ -2092,11 +2093,9 @@
   "reviewed": "2026-12-22"
  },
  "NetworkOffline": {
-  "verdict": "FIX",
-  "defects": [
-   "Regular and Accent, 16 px and 20 px: the lower end of the globe’s meridian nearly touches the outer arc, leaving a pinched gap that closes visually at 16 px. Shorten the meridian to leave a full pixel of clear space between its round cap and the outer arc."
-  ],
-  "drawing": "2979da0a94c574f0",
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "749d71f343469567",
   "reviewed": "2026-12-22"
  },
  "BatteryCharging8": {
@@ -2786,7 +2785,7 @@
  "NetworkConnectedCheckmark": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "4f2b0da44e1d4f0f",
+  "drawing": "5d05ef4e4c861f7e",
   "reviewed": "2026-12-22"
  },
  "EthernetAni1": {
@@ -2928,9 +2927,12 @@
   "reviewed": "2026-12-22"
  },
  "StatusCircleSync": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "91f6d8dcf33455b1",
+  "verdict": "FIX",
+  "defects": [
+   "Regular, 16 and 20 px: Both arrowheads are solid triangular wedges instead of open 90-degree chevrons. Redraw them with equal 45-degree arms, centred squarely on the straight shaft runs.",
+   "Regular, 16 and 20 px: Both arrow tips fall between pixel rows, producing blunt, partially inked tips. Align each apex to a single fully inked pixel and preserve rotational symmetry."
+  ],
+  "drawing": "f81041c1addcae42",
   "reviewed": "2026-12-22"
  },
  "StatusTriangleLeft": {
@@ -3110,7 +3112,7 @@
  "MicrophoneSolidBold": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "546c9ff80422cf5f",
+  "drawing": "dd15ef996b37e0b5",
   "reviewed": "2026-12-22"
  },
  "Pinned": {
@@ -4061,13 +4063,13 @@
  "DuplexPortraitTwoSidedShortEdgeMirrored": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "2468d91a28ff4736",
+  "drawing": "dad7d842a49d8b81",
   "reviewed": "2026-12-22"
  },
  "DuplexPortraitTwoSidedShortEdge": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "829ea69c89e033c7",
+  "drawing": "237bf806bad04afe",
   "reviewed": "2026-12-22"
  },
  "CollateLandscape": {
@@ -4121,13 +4123,13 @@
  "Dial3": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "203dac2ef0f89fdf",
+  "drawing": "9f7daa72f315e7a3",
   "reviewed": "2026-12-22"
  },
  "Dial4": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "7e6cb0946fa0724c",
+  "drawing": "7174ba868491a8b9",
   "reviewed": "2026-12-22"
  },
  "Dial5": {
@@ -4151,13 +4153,13 @@
  "Dial8": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "9164482a3dc15541",
+  "drawing": "863953cf77e9b771",
   "reviewed": "2026-12-22"
  },
  "Dial9": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "d879133ddd145516",
+  "drawing": "53c503cacce54aa9",
   "reviewed": "2026-12-22"
  },
  "Dial10": {
@@ -4181,13 +4183,13 @@
  "Dial14": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "209f0cba3bed5dda",
+  "drawing": "7fe5b7bb622b4e5e",
   "reviewed": "2026-12-22"
  },
  "Dial13": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "28e492c633fc9bbe",
+  "drawing": "cacc3623ef193aed",
   "reviewed": "2026-12-22"
  },
  "Dial15": {
@@ -5019,9 +5021,11 @@
   "reviewed": "2026-12-22"
  },
  "OverwriteWordsFill": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "289990fb03fecc8f",
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 px and 20 px: the solid word container has four square corners. Give all four outer corners a 1-unit radius, preserving the current bounds and letter knockouts."
+  ],
+  "drawing": "1415e6a4f3061035",
   "reviewed": "2026-12-22"
  },
  "JoinWordsFill": {
@@ -5069,9 +5073,9 @@
  "HWPScratchOut": {
   "verdict": "FIX",
   "defects": [
-   "Regular and accent, 16 px and 20 px: the central zigzag sits between two disconnected dashes, reading as a waveform rather than handwriting scratched out. Extend the text line beneath the scratch, cutting it back by 1 px at each crossing, so the stroke visibly crosses out a word."
+   "Regular and accent, 16 px and 20 px: the central zigzag reads as a rising line chart between two dashes. The word being scratched out disappears entirely. Retain visible horizontal word fragments beneath the zigzag, with 1 px clearance around the crossing strokes, so the pen mark visibly strikes through text."
   ],
-  "drawing": "2c49de6b15ff0cf4",
+  "drawing": "f4675fcbde8beadf",
   "reviewed": "2026-12-22"
  },
  "HWPInsert": {
@@ -5471,9 +5475,11 @@
   "reviewed": "2026-12-22"
  },
  "SpatialVolume0": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "2c7973b2c0078c1a",
+  "verdict": "FIX",
+  "defects": [
+   "Regular, 16 px and 20 px: all six surrounding arcs are approximately 2 units thick, giving the glyph a bold weight. Reduce them to 1-unit strokes with round ends while preserving the outer live-area bounds."
+  ],
+  "drawing": "878d003c2108e119",
   "reviewed": "2026-12-22"
  },
  "SpatialVolume2": {
@@ -5573,9 +5579,11 @@
   "reviewed": "2026-12-22"
  },
  "SpeedHigh2": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "81a3b6fba015ecd9",
+  "verdict": "FIX",
+  "defects": [
+   "At 20 px in Regular and Accent, the gauge sits 1 px too high, leaving 2 px above and 4 px below. Move the entire glyph down 1 px to centre it vertically while preserving the needle alignment."
+  ],
+  "drawing": "25a9c16e374b3e22",
   "reviewed": "2026-12-22"
  },
  "FontIncrease": {
@@ -7400,9 +7408,11 @@
   "reviewed": "2026-12-22"
  },
  "Lexicon": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "59c40180f525daf1",
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Filled, 16 px and 20 px: the A’s enclosed counter is pinched to a single clear pixel row above the crossbar, with only one clear pixel across at 20 px. Widen the upper legs and lower the crossbar enough to preserve a clear 2 × 2 px counter at both sizes."
+  ],
+  "drawing": "e83a039f31395885",
   "reviewed": "2026-12-22"
  },
  "ComposeMode": {
@@ -7438,7 +7448,7 @@
  "PDF": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "31985efa473b86be",
+  "drawing": "2b009af517d81501",
   "reviewed": "2026-12-22"
  },
  "RTTLogo": {
@@ -7517,9 +7527,11 @@
   "reviewed": "2026-12-22"
  },
  "TextEdit": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "bcce6389be179797",
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 px and 20 px: the A's enclosed counter is too small. It fills with grey at 16 px and leaves only one clear pixel at 20 px. Widen the upper bowl and lower the crossbar enough to preserve a clear 2 px counter at both sizes."
+  ],
+  "drawing": "a1dbaab3bdcfc2bd",
   "reviewed": "2026-12-22"
  },
  "RememberedDevice": {
@@ -7573,12 +7585,9 @@
   "reviewed": "2026-12-22"
  },
  "RoamingInternational": {
-  "verdict": "FIX",
-  "defects": [
-   "Regular and Accent, 16 px: the equator’s right tip touches the descending meridian diagonally, closing the intended opening. Shorten the equator by 1 px to leave a clear gap.",
-   "Regular and Accent, 20 px: the equator extends across the entire globe and joins the right meridian and outer rim, unlike the open construction at 16 px. Shorten it to preserve the same opening and 1 px clearance."
-  ],
-  "drawing": "3e14aa019b7f6f48",
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "af6de6ffb33728d0",
   "reviewed": "2026-12-22"
  },
  "SettingsBattery": {
@@ -7887,9 +7896,12 @@
   "reviewed": "2026-12-22"
  },
  "WebSearch": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "139922548f5d726a",
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent at 16 px: the equator and meridians stop too early, making the globe read as an open C with a hook. Extend the globe grid towards the magnifier, retaining the 1 px clearance, so the web metaphor reads as clearly as at 20 px.",
+   "Filled at 16 px: the globe has conspicuous square-cut ends beside and below the magnifier. Cut the globe back along the magnifier’s contour with a consistent 1 px gap and preserve the Regular silhouette."
+  ],
+  "drawing": "a1b08ffd94e896ef",
   "reviewed": "2026-12-22"
  },
  "DevUpdate": {
@@ -7911,11 +7923,9 @@
   "reviewed": "2026-12-22"
  },
  "MyNetwork": {
-  "verdict": "FIX",
-  "defects": [
-   "All styles, 16-unit vector: the upper stem and both descending branches have pinched joins where rounded ends meet adjoining geometry. Merge the connected strokes into continuous 1-unit-wide junctions, retaining round caps only at free ends. Preserve the existing crisp 16 px and 20 px alignment."
-  ],
-  "drawing": "fff383e776170b34",
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a279f06fda1afc65",
   "reviewed": "2026-12-22"
  },
  "DocumentManagement": {
@@ -8558,7 +8568,7 @@
  "GotoToday": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "f255a288ede499dc",
+  "drawing": "31fdb79b12fe5e0f",
   "reviewed": "2026-12-22"
  },
  "ProjectToDevice": {
@@ -8590,7 +8600,7 @@
  "PowerButtonUpdate2": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "524900744ddeeedd",
+  "drawing": "4a09dac833d4231f",
   "reviewed": "2026-12-22"
  },
  "RestartUpdate2": {
@@ -8630,9 +8640,11 @@
   "reviewed": "2026-12-22"
  },
  "ConnectApp": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "88b28a4254cff70b",
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 px and 20 px: the enclosed horizontal knockout in the app window is only 1 px high. Increase it to 2 px, expanding upward to preserve the lower edge and the clearance around the connection symbol."
+  ],
+  "drawing": "29147012fbd81cc3",
   "reviewed": "2026-12-22"
  },
  "PhoneScreen": {
@@ -8885,7 +8897,7 @@
  "Component": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "9bbef00a1edc37a3",
+  "drawing": "40dddf08348dbc6b",
   "reviewed": "2026-12-22"
  },
  "MultimediaDVR": {
@@ -9240,12 +9252,9 @@
   "reviewed": "2026-12-22"
  },
  "PLAP": {
-  "verdict": "FIX",
-  "defects": [
-   "All styles, 16 and 20 px: The globe reads as a circled plus, making the glyph look like Add Person. Give the globe a curved meridian and a horizontal equator so the network metaphor is unmistakable.",
-   "All styles, 16 px: The globe's four counters are too cramped to resolve cleanly. Enlarge the globe and rebalance the person silhouette to preserve the 1 px separation and achieve clear 2 px counters."
-  ],
-  "drawing": "c30019c4e799a74d",
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7b6f4dfbb91e344b",
   "reviewed": "2026-12-22"
  },
  "LowerBrightness": {
@@ -9569,7 +9578,7 @@
  "CopilotVoice": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "25f1eebe79c84e1e",
+  "drawing": "58fd692de7044e3b",
   "reviewed": "2026-12-22"
  },
  "SignalBarsVPNRoaming3": {

@@ -8,8 +8,8 @@ from pathlib import Path as FilePath
 
 sys.path.insert(0, str(FilePath(__file__).resolve().parent))
 import glyphs2
-from core import Part, Path, circle, poly, rrect
-from cutback import cut_back
+from core import Part, Path, _cmds, circle, fmt, poly, rrect
+from cutback import _points, cut_back
 from glyphs2 import S, badge, bx, gear_badge, il, post, px, raw, rule, sq
 
 MORE = {}
@@ -18,7 +18,7 @@ R, RF, RA, RFA = ("regular",), ("regular", "filled"), ("regular", "accent"), ("r
 
 
 # ---- marks
-def mark(n, kind):
+def mark(n, kind, small=False):
     """A small mark for the lower right corner, on whole pixels: the kinds of glyphs2.badge, and more."""
     m = S(n, 5, 7)
     a = n - 1 - m                                       # the first pixel of the box; b is the edge after its last one
@@ -32,8 +32,8 @@ def mark(n, kind):
     if kind == "gear":
         return gear_badge(n)
     if kind == "heart":                                 # two round tops on one point
-        w = 8
-        x0, y0, r = b - w, b - S(n, 7, 8), w / 4
+        w = S(n, 8, 10)
+        x0, y0, r = b - w, b - S(n, 7, 9), w / 4
         return [block(Path().M(x0, y0 + r).A(r, x0 + 2 * r, y0 + r).A(r, b, y0 + r).C(b, y0 + 2.2 * r, b - r, y0 + 2.6 * r, x0 + 2 * r, b)
                       .C(x0 + r, y0 + 2.6 * r, x0, y0 + 2.2 * r, x0, y0 + r).Z(), "cut round")]
     if kind == "star":
@@ -44,7 +44,7 @@ def mark(n, kind):
     if kind == "pencil":                                # solid, at 45 degrees, its point at the lower left
         k = S(n, 7, 9)
         shape = block(poly([(b - k, b), (b - k, b - 1), (b - k + 1, b - 3), (b - 2, b - k), (b, b - k + 2), (b - k + 3, b - 1), (b - k + 1, b)], closed=True), "cut round")
-        shape.corner = poly([(b - k, b), (b, b - k), (29, b - k), (29, 29), (b - k, 29)], closed=True)
+        shape.corner = poly([(b - k, b), (b - k, b - 1), (b - k + 1, b - 3), (b - 2, b - k), (29, b - k), (29, 29), (b - k, 29)], closed=True)
         return [shape]
     if kind == "ban":
         w = S(n, 7, 9)
@@ -63,7 +63,7 @@ def mark(n, kind):
                 line(Path().M(q + d, y0).H(b - 0.5 - r).A(r, b - 0.5, y0 + r).A(r, b - 0.5 - r, y1).H(q + d), "right"),
                 line(Path().M(q - 2, b - 2.5).H(q + 2), "bar")]
     if kind == "warn":                                  # a triangle with an exclamation mark cut out of it
-        w, h, k = S(n, (9, 7, 2), (11, 10, 3))
+        w, h, k = S(n, (7, 7, 2), (9, 9, 3)) if small else S(n, (9, 7, 2), (11, 10, 3))
         q = b - w / 2
         return [block(poly([(q, b - h), (b, b), (b - w, b)], closed=True), "cut round"),
                 Part(rrect(q - 0.5, b - 3 - k, q + 0.5, b - 3, 0) + rrect(q - 0.5, b - 2, q + 0.5, b - 1, 0), role="solid", hole=True, name="bang")]
@@ -98,7 +98,25 @@ GROUNDS = {"Mail": mail_high}
 
 def with_mark(base, kind):
     """A symbol of the set, or the ground made for marks, with a mark at the lower right."""
-    return lambda n: cut_back(GROUNDS[base](n) if base in GROUNDS else raw(base, n), mark(n, kind), tidy=True)
+    def draw(n):
+        m = mark(n, kind)
+        if (base, kind) == ("Cloud", "pencil"):         # the round shoulder of the cloud would end in a point above the pencil
+            b, k = n - 1, S(n, 7, 9)
+            m[0].corner = poly([(b - k, b), (b - k, b - 1), (b - k + 1, b - 3), (b - 2, b - k), (b - 0.5, 0), (29, 0), (29, 29), (b - k, 29)], closed=True)
+        return cut_back(ground(base + "/" + kind if base + "/" + kind in GROUNDS else base, n), m, tidy=True)
+    return draw
+
+
+def ground(base, n):
+    """The parts of a symbol of either part, without its accent, unless it has a drawing of its own for marks."""
+    if base in GROUNDS:
+        return GROUNDS[base](n)
+    if base not in MORE:
+        return raw(base, n)
+    parts = [glyphs2.copy_part(p) for p in MORE[base]["raw"](n)]
+    for p in parts:
+        p.acc = False
+    return parts
 
 
 # ---------------------------------------------------------------- batch 1: tables, windows, data, documents, folders, mail
@@ -270,3 +288,189 @@ for _name, _base, _kind, _say in (
         ("CalendarPlay", "Calendar", "play", "start at a set time")):
     # An arrow along the line of text flips. A tick, a clock or a pencil turned over would be wrong, so nothing else does.
     glyph(_name, _say, styles=RFA, offcentre=True, mirror=_kind in ("left", "right"))(with_mark(_base, _kind))
+
+
+# ---------------------------------------------------------------- batch 2: marks on people, pictures, tables, data, clouds, boards and windows
+def picture_high(n, round_mark=False):
+    """The picture for a mark: the hill stands to the left, so its top is whole, and the sun is above the mark. round_mark: beside
+    a lens or a ring, which reach further to the left."""
+    sun = S(n, rrect(9, 4, 11, 6, 0), rrect(11, 5, 14, 8, 0))
+    hill = S(n, [(1.5, 8.5), (3.5, 6.5), (9.5, 12.5)] if round_mark else [(1.5, 9.5), (4.5, 6.5), (10.5, 12.5)], [(1.5, 13.5), (6.5, 8.5), (13.5, 15.5)])
+    (x, y), *rest = hill
+    line = Part(poly(hill), name="hill", inner=True, join=("frame",), knock_d=poly([(x + 1, y - 1), *rest]))      # Filled keeps its edge
+    line.short = True
+    return [bx((1.5, 2.5, n - 1.5, S(n, 12.5, 15.5)), "frame"), Part(sun, role="solid", inner=True, name="sun"), line]
+
+
+def person_left(n, slim=False):
+    """The person for a mark: to the left, so that the head stays whole. slim: beside the pencil, whose slope would end a wide shoulder in its curve."""
+    head, b = S(n, ((6, 4, 2.5), (1.5, 9.5, 10.5, 14.5, 3.0)), ((8, 5, 3.5), (1.5, 11.5, 14.5, 18.5, 3.0 if slim else 4.0)))
+    return [Part(circle(*head), name="head", fill=True, closed=True), Part(glyphs2.body(*b), name="body", fill=True, closed=True)]
+
+
+def people_left(n, slim=False, high=False):
+    """The group for a mark: one person whole at the left, and the head and shoulders of another above the mark. slim: clear of a wide mark."""
+    h, b, h2, (x, y, x1, r) = S(n, ((4.5, 4.5, 2), (1.5, 8.5, 7.5, 14.5, 2.0), (11, 3, 1.5), (9.5, 6.5, 14.5, 2)), ((6, 5, 2.5), (1.5, 10.5, 10.5, 18.5, 3.0), (13.5, 4.5, 2), (11.5, 8.5, 18.5, 3)))
+    if slim:                                            # the head stays above the middle of the body
+        h, b = (h[0] - 1, *h[1:]), (b[0], b[1], b[2] - 2, *b[3:])
+    if high and n == 20:                                # the other person stands clear of the cog
+        h2, y, x1, r = (h2[0], h2[1] - 1, h2[2]), y - 1, 15.5, 0
+    return [Part(circle(*h), name="head", fill=True, closed=True), Part(glyphs2.body(*b), name="body", fill=True, closed=True), Part(circle(*h2), name="head2", fill=True, closed=True),
+            Part((Path().M(x, y).H(x1 - r).A(r, x1, y + r) if r else Path().M(x, y).H(x1)).s(), name="shoulders")]
+
+
+def drum_low(n):
+    """The drum for a mark: a flatter lid, whole above the mark."""
+    x0, x1, t, b, r = S(n, (2.5, 13.5, 3, 13, 1.5), (3.5, 16.5, 3.5, 16.5, 2))
+    w = (x1 - x0) / 2
+    return [Part(Path().M(x0, t).A(w, x1, t, ry=r).V(b).A(w, x0, b, ry=r).Z().s(), name="drum", fill=True, closed=True, join=("lid",)),
+            Part(Path().M(x0, t).A(w, x1, t, sweep=0, ry=r).s(), name="lid", inner=True, join=("drum",))]
+
+
+def notebook_high(n, wide=False, narrow=False):
+    """The notebook for a mark: only the tab above the mark. wide: beside the arrows, which leave room for the spine but not
+    for a tab; narrow: clear of the exclamation mark, which would stand in its edge."""
+    parts = [glyphs2.copy_part(q) for q in MORE["Notebook"]["raw"](n) if q.name in ("cover", "spine") + (() if wide else ("tab0",))]
+    if wide and n == 16:
+        parts[0].d = rrect(1.5, 1.5, 11.5, 14.5, 0.5)
+        parts[1].d, parts[1].knock_d = Path().M(3.5, 1.5).V(14.5).s(), Path().M(3.5, 3).V(13).s()
+        parts[1].knock_w = 1
+    if narrow and n == 20:
+        parts[0].d = rrect(2.5, 1.5, 13.5, 18.5, 0.5)
+        glyphs2.moved(parts[2:], -1)
+    return parts
+
+
+GROUNDS.update(Picture=picture_high, Contact=person_left, People=people_left, Database=drum_low, Notebook=notebook_high)
+GROUNDS.update({f"Picture/{_kind}": lambda n: picture_high(n, True) for _kind in ("search", "ban")})
+GROUNDS.update({"Contact/pencil": lambda n: person_left(n, True), "Contact/info": lambda n: glyphs2.moved(person_left(n), 1), "People/lock": lambda n: people_left(n, True),
+                "People/search": lambda n: people_left(n, True), "People/gear": lambda n: people_left(n, high=True), "Notebook/sync": lambda n: notebook_high(n, wide=True), "Notebook/bang": lambda n: notebook_high(n, narrow=True)})
+SAY2 = {"Person": ("Contact", "a person"), "People": ("People", "a group"), "Image": ("Picture", "a picture"), "Table": ("Table", "a table"), "Database": ("Database", "a database"),
+        "Cloud": ("Cloud", "the cloud"), "Clipboard": ("Clipboard", "the clipboard"), "Window": ("WindowPlain", "a window"), "Archive": ("Archive", "an archive"),
+        "Notebook": ("Notebook", "a notebook"), "Tab": ("TabPage", "a tab"), "Shield": ("Shield", "protection")}
+KINDS2 = {"Add": ("plus", "add {}"), "Edit": ("pencil", "change {}"), "Dismiss": ("x", "take {} away"), "Checkmark": ("check", "{}, checked"), "Search": ("search", "search in {}"),
+          "Settings": ("gear", "the settings of {}"), "Lock": ("lock", "{}, locked"), "Sync": ("sync", "{}, kept in sync"), "Link": ("link", "a link to {}"), "Clock": ("clock", "{}, for later"),
+          "Error": ("bang", "{}: something is wrong"), "Warning": ("warn", "{}: needs attention"), "Heart": ("heart", "{}, a favourite"), "Star": ("star", "{}, marked"),
+          "Subtract": ("minus", "remove {}"), "Info": ("info", "about {}"), "Person": ("person", "{} of a person"), "People": ("person", "{} for other people"),
+          "Prohibited": ("ban", "{} may not be used"), "Play": ("play", "run {}"), "Lightning": ("bolt", "{}, made at once"), "Copy": ("copy", "copy {}"), "List": ("list", "{} as a list"),
+          "ArrowUp": ("up", "send {} up"), "ArrowDown": ("down", "fetch {}"), "ArrowRight": ("right", "move {} on"), "ArrowLeft": ("left", "move {} back"), "ArrowForward": ("right", "pass {} on")}
+for _head, _tails in (
+        ("Person", "Edit Search Settings Lock Sync Link Clock Error Warning Heart Subtract Info Lightning ArrowLeft ArrowRight"),
+        ("People", "Add Edit Checkmark Search Settings Lock Sync Link Error Star Prohibited Subtract List"),
+        ("Image", "Add Edit Dismiss Search Prohibited Copy ArrowForward"),
+        ("Table", "Add Edit Dismiss Search Settings Lock Link Copy Lightning ArrowUp"),
+        ("Database", "Checkmark Search Settings Link Person Warning Lightning ArrowDown ArrowRight ArrowUp"),
+        ("Cloud", "Add Edit Dismiss Checkmark Sync Link Error ArrowRight ArrowUp"),
+        ("Clipboard", "Edit Checkmark Search Settings Link Clock People Error Heart ArrowRight"),
+        ("Window", "Edit Settings Play ArrowUp"), ("Archive", "Settings Clock"), ("Notebook", "Add Sync People Error Lightning"), ("Tab", "Add Prohibited ArrowLeft")):
+    for _tail in _tails.split():
+        _kind, _say = KINDS2[_tail]
+        glyph(_head + _tail, _say.format(SAY2[_head][1]), styles=RFA, offcentre=True, mirror=_kind in ("left", "right"))(with_mark(SAY2[_head][0], _kind))
+
+
+# ---------------------------------------------------------------- batch 3: marks on symbols of the first part
+SAY3 = {"Server": ("MediaStorageTower", "a server"), "Settings": ("Settings", "settings"), "Search": ("Search", "a search"), "Shield": ("Shield", "protection"), "Note": ("QuickNote", "a note"),
+        "Book": ("Dictionary", "a book"), "Bookmark": ("Bookmarks", "a bookmark"), "Tag": ("Tag", "a tag"), "Link": ("Link", "a link"), "Chat": ("Message", "a chat"), "Comment": ("Comment", "a comment"),
+        "Call": ("Phone", "a call"), "Phone": ("CellPhone", "a phone"), "Globe": ("Globe", "the web"), "Location": ("MapPin", "a place"), "Home": ("Home", "home"), "Star": ("FavoriteStar", "a favourite"),
+        "Calendar": ("Calendar", "the calendar"), "Mail": ("Mail", "mail")}
+KINDS2.update(Information=KINDS2["Info"], Pause=("pause", "{}, on hold"), Shield=("shield", "{}, protected"))
+
+
+def marks(rows, say, put=with_mark):
+    for head, tails in rows:
+        for tail in tails.split():
+            kind, text = KINDS2[tail]
+            styles = RFA if "filled" in glyphs2.GLYPHS[say[head][0]]["styles"] else RA      # a ground of lines alone cannot be filled
+            glyph(head + tail, text.format(say[head][1]), styles=styles, offcentre=True, mirror=kind in ("left", "right"))(put(say[head][0], kind))
+
+
+def lens_high(n, small=False):
+    """The search for a mark: the glass above the mark and its grip to the lower left, so that both stay whole. small: beside the gear, which stands higher."""
+    (x, y, q), e = S(n, ((8, 4, 2.5), 1.5), ((10, 5, 3.5), 1.5)) if small else S(n, ((8.5, 4.5, 3), 1.5), ((10.5, 5.5, 4), 1.5))
+    g = q * math.sqrt(0.5)
+    return [Part(circle(x, y, q), name="lens", fill=True, closed=True, join=("grip",)), Part(poly([(x - g, y + g), (e, y + x - e)]), name="grip", join=("lens",))]
+
+
+def pin_left(n, small=False):
+    """The pin for a mark: to the left, with its opening whole. small: beside the gear."""
+    (cx, cy), r, tip, hole = S(n, ((5, 5), 3.5, 13.5, 1.5), ((6.5, 6.5), 5.0, 17.5, 2.0)) if small else S(n, ((6, 6), 4.5, 14.5, 1.5), ((7.5, 7.5), 6.0, 18.5, 2.0))
+    lt, rt = glyphs2.tangent_pts((cx, tip), (cx, cy), r)
+    return [Part(Path().M(cx, tip).L(*rt).A(r, *lt, large=1, sweep=0).Z().s(), name="pin", fill=True, closed=True),
+            Part(circle(cx, cy, hole), name="hole", inner=True, closed=True, knock_solid=True)]
+
+
+def globe_high(n, kind=""):
+    """The globe for a mark: its meridians are two lines, so that what a mark leaves of one is not a hook on the other."""
+    c, r, y, rx = S(n, (8, 6.5, 7.5, 3.5 if kind == "star" else 2.5), (10, 8.5, 9.5, 3.5))
+    end = c + r if kind != "sync" or n == 20 else 3.5    # beside the arrows only the start of the equator has room
+    xs, ys = zip(*(q for m in mark(n, kind) for q in _points(m.d))) if kind else ((0,), (0,))
+    left, top = math.floor(min(xs)), math.floor(min(ys))
+    out = [Part(circle(c, c, r), name="globe", fill=True, closed=True, join=("equator", "west", "east")),
+           Part(Path().M(c - r, y).H(end).s(), name="equator", inner=True, join=("globe", "west", "east"), knock_d=Path().M(c - r + 1, y).H(c + r - 1).s())]
+    half = lambda q, way: Path().M(c, c - q).A(rx, c, c + q, sweep=way, ry=q).s()
+    if kind and y < top <= y + 3:                         # no thin strip of the ground between the equator and the cut
+        out.append(Part(rrect(left - 1, y, 29, top, 0), role="solid", hole=True, name="strip", only="filled"))
+    return out + [Part(half(r, way), name=name, inner=True, join=("globe", "equator", *{"west", "east"} - {name}), knock_d=half(r - 1.5, way)) for name, way in (("west", 0), ("east", 1))]
+
+
+def star_high(n):
+    """The star for a mark: a little smaller and higher, so that its right point stays."""
+    q, x, y = S(n, (6.4, 7.6, 7.9), (8.6, 9.6, 10.1))
+    pts = [(x + k * math.sin(i * math.pi / 5), y - k * math.cos(i * math.pi / 5)) for i in range(10) for k in [q * (0.47 if i % 2 else 1)]]
+    return [Part(poly(pts, closed=True, r=0.3), name="star", fill=True, closed=True)]
+
+
+def handset_low(n):
+    """The handset for the warning triangle: a little smaller, so that its lower end stays whole below the mark."""
+    kx, ky, b = S(n, 0.9, 1), S(n, 0.9, 0.92), n - 1.5
+    parts = raw("Phone", n)
+    parts[0].d = "".join(c + " ".join(fmt(1.5 + (v - 1.5) * kx if i % 2 == 0 else b - (b - v) * ky) for i, v in enumerate(a)) for c, a in _cmds(parts[0].d))
+    return parts
+
+
+def house(n):
+    """The house for a mark: without its door, which a mark would cut."""
+    x, top, a, y0, b = S(n, (1.5, 7.5, 3.5, 5.5, 14.5), (1.5, 9.5, 4.5, 6.5, 18.5))
+    c = 2 * top - x if n == 16 else 17.5
+    m = (x + c) / 2
+    z = 2 * m - a
+    return [Part(poly([(x, top), (m, 1.5), (c, top)]), name="roof", join=("body", "house")),
+            Part(poly([(a, y0), (a, b), (z, b), (z, y0)], r={1: 0.5, 2: 0.5}), name="body", join=("roof", "house"), only="outline"),
+            Part(poly([(m, 1.5), (z, y0), (z, b), (a, b), (a, y0)], closed=True, r={2: 0.5, 3: 0.5}), name="house", fill=True, closed=True, join=("roof", "body"), only="filled")]
+
+
+def raised(base, dy, *names):
+    """A symbol of the first part whose named parts, or all of them, stand dy pixels higher."""
+    def draw(n):
+        parts = raw(base, n)
+        glyphs2.moved([q for q in parts if not names or q.name.startswith(names)], 0, -S(n, *dy))
+        return parts
+    return draw
+
+
+def with_mark_above(base, kind):
+    """A symbol whose room is at the upper right, such as the handset, with its mark there."""
+    def draw(n):
+        m = mark(n, kind, small=True)
+        h = {"warn": S(n, 7, 9)}.get(kind, S(n, 5, 7))
+        glyphs2.moved(m, 0, h + 2 - n)
+        for q in m:
+            if q.name == "cut round":
+                q.corner = rrect(S(n, 12, 15), -9, 29, h, 0)
+        return cut_back(ground(f"{base}/{kind}" if f"{base}/{kind}" in GROUNDS else base, n), m, tidy=True, **({"curve": 0} if kind == "warn" else {}))
+    return draw
+
+
+GROUNDS.update(Search=lens_high, MapPin=pin_left, Home=house, Message=raised("Message", (2, 2), "d"), Link=raised("Link", (2, 3)))
+GROUNDS.update({"Globe": globe_high, "FavoriteStar": star_high, "Phone/warn": handset_low})
+GROUNDS.update({f"Globe/{_kind}": functools.partial(globe_high, kind=_kind) for _kind in ("plus", "bang", "star", "sync", "right", "up")})
+GROUNDS["Link/plus"] = raised("Link", (3, 3))
+GROUNDS["Message/warn"] = raised("Message", (2, 3), "d")
+GROUNDS.update({"Search/gear": lambda n: lens_high(n, True), "MapPin/gear": lambda n: pin_left(n, True)})
+marks((("Server", "Link Play"), ("Settings", "Sync"), ("Search", "Settings Info Shield"), ("Shield", "Add Dismiss Settings Person Error Prohibited ArrowRight"), ("Note", "Add Edit People"),
+       ("Book", "Dismiss Search Clock Star Information"), ("Bookmark", "Add Search"), ("Tag", "Add Edit Dismiss Search Lock Error"), ("Link", "Add Edit Settings Person"),
+       ("Chat", "Checkmark Settings Lock Warning"), ("Comment", "Add Edit Dismiss Checkmark Link Error Lightning ArrowLeft ArrowRight"), 
+       ("Phone", "Add Edit Dismiss Person Subtract ArrowRight"), ("Globe", "Add Sync Person Error Warning Star Prohibited Shield ArrowForward ArrowUp"),
+       ("Location", "Add Dismiss Settings ArrowLeft ArrowRight ArrowUp"), ("Home", "Add Checkmark Person Heart"), ("Star", "Add Edit Dismiss Checkmark Settings Prohibited ArrowRight"),
+       ("Calendar", "ArrowDown ArrowRight"), ("Mail", "List")), SAY3)
+marks((("Call", "Add Dismiss Checkmark Warning Pause"),), SAY3, with_mark_above)

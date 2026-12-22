@@ -7,7 +7,7 @@ ground, so that in the Filled style none opens into the cut. What would be left 
 import copy
 import math
 
-from core import Part, _cmds, fmt, rrect
+from core import Part, _cmds, circle, fmt, rrect
 
 GAP = 1.0          # clear space between the ink of the symbol and the ink of the mark
 CURVE = 0.4        # a curve ends this much further off: its last pixels are grey, and a whole pixel stays clear all the same
@@ -177,7 +177,7 @@ def _on_pixels(prim):
     return abs(abs(x - u) - abs(y - v)) < 1e-6 and abs((x - y) % 1) < 1e-6 or abs(abs(x - u) - abs(y - v)) < 1e-6 and abs((x + y) % 1) < 1e-6
 
 
-def _kept(prim, ink, need, curve=CURVE):
+def _kept(prim, ink, need, curve=CURVE, slack=SLACK):
     """The stretches of a primitive that stand at least `need` from the ink, as parameter pairs."""
     n = max(2, math.ceil(_length(prim) / STEP))
     if _on_pixels(prim):
@@ -186,7 +186,7 @@ def _kept(prim, ink, need, curve=CURVE):
         a, b = (x, u) if axis == 0 else (y, v)
         lo, hi = min(a, b), max(a, b)
         stops = sorted({a, b} | {i + 0.5 for i in range(math.floor(lo) - 1, math.ceil(hi) + 1) if lo < i + 0.5 < hi}, reverse=a > b)
-        ts, need = [(s - a) / (b - a) for s in stops], need - SLACK
+        ts, need = [(s - a) / (b - a) for s in stops], need - slack
     else:
         ts, need = [i / n for i in range(n + 1)], need + curve
     ok = [ink.away(*_at(prim, t)) >= need - 1e-6 for t in ts]
@@ -254,13 +254,24 @@ def _back(prim):
     return "C", prim[2], prim[1], prim[3][::-1]
 
 
-def trim(d, ink, need, scrap, curve=CURVE):
+def _no_stump(run, ends):
+    """A run without what is left of a turn at either end: after a slanting line, the start of the next one reads as a hook.
+    `ends` are the path's own ends, which stay."""
+    for _ in (0, 1):
+        last = max((i for i, q in enumerate(run) if q[0] == "L" and not _on_pixels(q) and _length(q) >= 2), default=len(run) - 1)
+        if sum(map(_length, run[last + 1:])) < 2 and all(math.dist(run[-1][2], e) > 1e-6 for e in ends):
+            run = run[:last + 1]
+        run = [_back(p) for p in run[::-1]]
+    return run
+
+
+def trim(d, ink, need, scrap, curve=CURVE, slack=SLACK, tidy=False):
     """The path without what stands nearer than `need` to the ink. Runs shorter than `scrap` go; an untouched one stays as it was."""
     out, touched = [], False
     for closed, prims in _prims(d):
         runs, whole = [], True
         for prim in prims:
-            kept = _kept(prim, ink, need, curve)
+            kept = _kept(prim, ink, need, curve, slack)
             if kept != [(0.0, 1.0)]:
                 whole = False
             for a, b in kept:
@@ -275,7 +286,9 @@ def trim(d, ink, need, scrap, curve=CURVE):
         touched = True
         if closed and len(runs) > 1 and math.dist(runs[-1][-1][2], runs[0][0][1]) < 1e-6:
             runs[0] = runs.pop() + runs[0]
-        runs = [_square_off(r, () if closed else (prims[0][1], prims[-1][2])) for r in runs]
+        ends = () if closed else (prims[0][1], prims[-1][2])
+        runs = [_square_off(r, ends) for r in runs]
+        runs = [_no_stump(r, ends) for r in runs] if tidy else runs
         out += [_path(r) for r in runs if sum(map(_length, r)) >= scrap - 1e-6]
     return "".join(out) if touched else d
 
@@ -298,15 +311,22 @@ def _middle(p):
 def cut_back(parts, marks, scrap=3.0, curve=CURVE, tidy=False):
     """The symbol made of `parts`, cut back beside `marks`, and then the marks themselves. A part that the marks do not
     touch stays whole. tidy: nothing of the ground is left in the corner beyond a mark that is cut along its outline, up to
-    the edge of a pixel; a mark may then have several outlines."""
-    ink = Ink(marks)
+    the edge of a pixel, in every style alike; a mark may then have several outlines, a cog is cut in a circle, and a line
+    stops the whole gap away from the mark."""
+    ink, slack = Ink(marks), 0.0 if tidy else SLACK
     ring = next((m for m in marks if m.name in ("disc", "shield", "face", "lens", "cut round")), None)      # cut along its outline
     line = next((m for m in marks if m.name == "slash"), None)                                 # cut along the line
-    if tidy and ring and ring.name == "cut round" and not ring.corner:
+    cog = next((m for m in marks if m.name == "cog"), None) if tidy else None
+    if cog:                                                          # the circle that its teeth reach, the slanting ones too
+        x, y = _middle(cog)
+        ring = Part(circle(x, y, max(math.dist((x, y), q) for m in marks if m is not cog for q in _points(m.d)) - 0.05), role="solid", name="cog")
+        ink = Ink([ring])
+    if tidy and ring and not ring.corner:
         x, y = _middle(ring)
-        ring.corner = rrect(math.floor(x), math.floor(y), 29, 29, 0)
+        k = 0 if ring.name == "cut round" else 1                     # a round mark keeps the ground up to its middle
+        ring.corner = rrect(math.floor(x) + k, math.floor(y) + k, 29, 29, 0)
     if tidy and ring and ring.corner:                                # what stood beyond the mark goes in the outline as well
-        ink = Ink([*marks, Part(ring.corner, role="solid")])
+        ink = Ink([*([ring] if cog else marks), Part(ring.corner, role="solid")])
     edge = ink if ring or line else Box(ink)                         # anything else is cut square
     under, over, clear, grounds, solids = [], [], [], [], False
     last = under                                                # where the ground of an inner part stands
@@ -321,16 +341,18 @@ def cut_back(parts, marks, scrap=3.0, curve=CURVE, tidy=False):
         elif p.inner and p.knock_solid:                         # an opening in the Filled ground stays whole
             whole = copy.copy(p)
             whole.only, p.only, p.inner = "filled", "outline", False
-            p.d = trim(p.d, edge, GAP + p.w / 2, scrap, curve)
+            p.d = trim(p.d, edge, GAP + p.w / 2, scrap, curve, slack, tidy)
             last += [whole] + ([p] if p.d else [])
         elif p.inner:
-            p.d = trim(p.d, edge, 2 * GAP + p.w / 2, scrap, curve)
+            if p.short:                                         # its cut in the Filled ground ends as early
+                p.knock_d = trim(p.knock_d, edge, 2 * GAP + p.knock_w / 2, 0, curve, slack, tidy)
+            p.d = trim(p.d, edge, 2 * GAP + p.w / 2, scrap, curve, slack, tidy)
             last += [p] if p.d else []
         elif p.role == "solid":
             near = min(ink.away(x, y) for x, y in _points(p.d)) < GAP - 1e-6
             solids, last = solids or near, under if near else clear
             last.append(p)
-        elif trim(p.d, ink, GAP + p.w / 2, scrap, curve) == p.d:
+        elif trim(p.d, ink, GAP + p.w / 2, scrap, curve, slack, tidy) == p.d:
             last = clear
             last.append(p)
         else:
@@ -344,7 +366,7 @@ def cut_back(parts, marks, scrap=3.0, curve=CURVE, tidy=False):
                 ground.only = "filled"
                 under.append(ground)
                 p.only, p.fill = "outline", False
-            p.d, p.closed = trim(p.d, own, GAP + p.w / 2, scrap, curve), False
+            p.d, p.closed = trim(p.d, own, GAP + p.w / 2, scrap, curve, slack, tidy), False
             over += [p] if p.d else []
     only = None if solids else "filled"
     if line:
@@ -352,13 +374,11 @@ def cut_back(parts, marks, scrap=3.0, curve=CURVE, tidy=False):
         grounds = [Part(line.d, w=w, knock_w=w, hole=True, name="ground", only=only)]
     elif ring:
         w = 2 * GAP + (ring.w if ring.role == "stroke" else 0)
-        rings = [m for m in marks if m.name == ring.name] if tidy else [ring]
+        rings = [m for m in marks if m.name == ring.name] if tidy and not cog else [ring]
         grounds = [Part(r.d, w=w, knock_w=w, hole=True, knock_solid=True, closed=True, name="ground", only=only) for r in rings]
         x, y = _middle(ring)
-        if tidy and ring.corner:
-            grounds.append(Part(ring.corner, role="solid", hole=True, name="corner", only=only))
-        elif tidy:
-            grounds.append(Part(rrect(math.floor(x), math.floor(y), 29, 29, 0), role="solid", hole=True, name="corner", only=only))
+        if tidy:                                                # a gap wider than the corner, as the outline stops there
+            grounds.append(Part(ring.corner, w=2 * GAP, knock_w=2 * GAP, hole=True, knock_solid=True, closed=True, name="corner", only=only))
         elif x > 8 and y > 8:                                   # no sliver of ground in the corner beyond a round mark
             grounds.append(Part(rrect(x, y, 29, 29, 0), role="solid", hole=True, name="corner", only=only))
     elif solids or not grounds:

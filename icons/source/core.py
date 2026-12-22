@@ -63,8 +63,10 @@ def _ext_for(dx, dy, x1, y1):
 
 
 def _arc_tangent(x0, y0, a, at_end):
-    """Unit travel direction of an SVG circular arc command at its start or end."""
-    r, _, _, large, sweep, x1, y1 = a
+    """Unit travel direction of an upright SVG arc command at its start or end."""
+    r, ry, _, large, sweep, x1, y1 = a
+    flat = ry / r                                 # an ellipse is a circle whose heights are scaled
+    y0, y1 = y0 / flat, y1 / flat
     mx, my = (x0 + x1) / 2, (y0 + y1) / 2
     dx, dy = (x1 - x0) / 2, (y1 - y0) / 2
     h2 = max(dx * dx + dy * dy, 1e-12)
@@ -75,6 +77,7 @@ def _arc_tangent(x0, y0, a, at_end):
     cx, cy = mx - k * dy, my + k * dx            # centre
     px, py = (x1, y1) if at_end else (x0, y0)
     t = (-(py - cy), px - cx) if int(sweep) == 1 else (py - cy, -(px - cx))
+    t = (t[0], t[1] * flat)
     ln = math.hypot(*t)
     return t[0] / ln, t[1] / ln
 
@@ -220,6 +223,7 @@ class Part:
         self.knock_w = knock_w or w      # Filled: the width of that cut
         self.only = only                 # 'outline' (Regular and Accent) or 'filled': the part exists only there
         self.gap_w = gap_w               # the clearance a gap part keeps, in units
+        self.short = False               # beside a mark, the cut of this line in the Filled ground stops where its outline does
         self.corner = None               # a mark: the ground beyond it that goes as well (cutback.py), where that is not a square
 
 
