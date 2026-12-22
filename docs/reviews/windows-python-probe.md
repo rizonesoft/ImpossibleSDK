@@ -293,3 +293,48 @@ LENS quality: findings
 LENS optimization: clean
 HIGHEST: P2
 OVERALL: needs-attention
+
+## Round 9: astra (`gpt-6.3-astra` via `codex`)
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-22T03:52:11Z
+- Candidate: b05a2f5174933a28d4119eafc6385dab4c8e33fc
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 29
+- Digest: 1f12a450869b8d9d
+
+## Adversarial: needs-attention
+
+1. **P2.** A timed-out WSL probe can still leave Windows descendants running. `tools/private_desktop.py:811-812` selects the Linux process-group supervisor for Windows executables launched from WSL. Returning immediately on timeout prevents another attempt against that candidate but leaves the original Windows process tree outside the supervisor's control.
+   - Path: WSL launches `py.exe -3` and its Windows interpreter stalls during startup.
+   - Evidence: traced `tools/private_desktop.py:832-834,973-979,1114-1124`. Both termination paths target Linux process groups. Reproduce with a Windows launcher that starts a long-running Windows child and exceeds the probe deadline. Check the Windows child after discovery returns.
+
+## Integration: approve
+
+## Source-defect: approve
+
+## Consistency: approve
+
+## Quality: needs-attention
+
+2. **P3.** The timeout regression claims broader coverage than it provides. `tests/test_windows_capture.py:539-551` uses a POSIX shell and `sleep` exclusively. It cannot detect finding 1 because both processes belong to the Linux process group. Reproduce by running the test under WSL with Windows descendant containment absent. The test still passes.
+
+## Optimization: needs-attention
+
+3. **P3.** The timeout regression turns subprocess waiting into busy polling. `tests/test_windows_capture.py:546-547` mocks the shared `time.sleep` function, including the sleep used by Python's subprocess timeout implementation. The timeout path no longer retries, so this mock is unnecessary.
+   - Evidence: ran `PYTHONDONTWRITEBYTECODE=1 python3 -B` with the same sleep patch, a 350 ms probe deadline and a shell running `sleep 2`. The mock recorded 8,324 calls during one timed-out probe.
+
+LENS adversarial: findings
+LENS integration: clean
+LENS source-defect: clean
+LENS consistency: clean
+LENS quality: findings
+LENS optimization: findings
+HIGHEST: P2
+OVERALL: needs-attention
+
+## Writer note: Windows descendants of a stopped probe
+
+The finding that a timed-out probe from WSL leaves its Windows processes running was tried on Windows: `py.exe` and its interpreter are both gone as soon as the process group with their relay is killed. `test_a_probe_that_takes_too_long_leaves_nothing_running_in_windows` holds it, and first sees both alive with the same check. The needless mock of `time.sleep` is gone.

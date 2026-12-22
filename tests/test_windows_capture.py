@@ -543,12 +543,43 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
             launcher = Path(td) / "python.exe"
             launcher.write_text(f'#!/bin/sh\nsleep 60 &\necho $! >> "{pids}"\nwait\n', encoding="utf-8")
             launcher.chmod(0o755)
-            with mock.patch.object(private_desktop, "_PROBE_SECONDS", 2), \
-                    mock.patch.object(private_desktop.time, "sleep"):
+            with mock.patch.object(private_desktop, "_PROBE_SECONDS", 2):
                 self.assertFalse(private_desktop._probe_windows_python([str(launcher)]))
             started = [int(line) for line in pids.read_text(encoding="utf-8").split()]
             self.assertEqual(len(started), 1)
             self.assertTrue(_wait_pid_dead_posix(started[0]), f"{started[0]} outlived its probe")
+
+    @unittest.skipUnless(private_desktop._is_wsl(), "the path from WSL")
+    def test_a_probe_that_takes_too_long_leaves_nothing_running_in_windows(self):
+        win_python = windows_capture.find_windows_python()
+        with tempfile.TemporaryDirectory(prefix="im-probe-") as td:
+            seen = Path(td) / "pids"
+            code = ("import os, sys, time; "
+                    f"open({private_desktop._wsl_to_win(seen)!r}, 'w').write(f'{{os.getpid()}} {{os.getppid()}}'); time.sleep(60)")
+            alive = []
+
+            def wait(proc, timeout=None):
+                """The deadline passes once Windows runs the interpreter, however long that takes."""
+                if timeout == private_desktop._PROBE_SECONDS:
+                    for _ in range(300):
+                        if seen.exists() and len(seen.read_text(encoding="utf-8").split()) == 2:
+                            break
+                        time.sleep(0.1)
+                    alive.extend(_win_pid_alive(win_python, int(pid)) for pid in seen.read_text(encoding="utf-8").split())
+                    raise subprocess.TimeoutExpired("probe", timeout)
+                return real(proc, timeout)
+
+            real = subprocess.Popen.wait
+            with mock.patch.object(private_desktop.subprocess.Popen, "wait", wait):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    private_desktop._run_probe([*win_python, "-c", code])
+            self.assertIn(True, alive, "the check sees no process that runs")
+            for pid in seen.read_text(encoding="utf-8").split():
+                for _ in range(20):
+                    if not _win_pid_alive(win_python, int(pid)):
+                        break
+                    time.sleep(0.25)
+                self.assertFalse(_win_pid_alive(win_python, int(pid)), f"{pid} outlived its probe in Windows")
 
     @unittest.skipIf(os.name == "nt", "the path from WSL")
     def test_owner_server_starts_after_the_interpreter_is_found(self):

@@ -805,7 +805,9 @@ _PROBE_SECONDS = 15
 
 
 def _run_probe(cmd: list[str]) -> subprocess.CompletedProcess:
-    """Run a probe so that what it started never outlives it, also when it takes too long."""
+    """Run a probe so that what it started never outlives it, also when it takes too long.
+
+    Windows ends what it started for WSL once the group that holds its relay is killed."""
     if os.name == "nt":
         return _run_windows_job(cmd, use_private_desktop=False, timeout=_PROBE_SECONDS, capture_output=True)
     return _run_direct_kill_tree_linux(cmd, timeout=_PROBE_SECONDS, capture_output=True)
@@ -830,8 +832,7 @@ def _probe_windows_python(candidate: list[str]) -> bool:
         try:
             r = _run_probe([*candidate, "-c", probe_code])
         except (FileNotFoundError, subprocess.TimeoutExpired):
-            # A stalled one is not started again: from WSL its Windows process can live on.
-            return False
+            return False  # one that stalls would stall again
         except (OSError, RuntimeError):
             continue
         # One whole line and its own exit code: a program that prints its arguments is no answer,
