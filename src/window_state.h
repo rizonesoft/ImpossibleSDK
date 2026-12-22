@@ -103,6 +103,10 @@ typedef struct im_window_state {
     uint32_t invalidate_fail_seq;
     int full_invalidate_count;
     uint16_t pending_high_surrogate;
+    /* Shift keys as the person holds them, IM_SHIFT_* bits. Windows feigns a release around keypad keys. */
+    uint8_t shift_held;
+    uint8_t shift_released; /* released since the last other key, so perhaps feigned */
+    bool shift_feigned;
     bool has_palette;
     bool has_frame_system_theme;
     bool palette_retry_pending;

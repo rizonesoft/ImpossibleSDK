@@ -1522,6 +1522,59 @@ static uint32_t current_mods(void) {
     return mods;
 }
 
+/* The digit printed on a keypad key. The scan code names the key and the virtual key must be one that
+   Windows gives it, so an odd message, the number row and the separate navigation keys never pass. */
+static uint8_t keypad_digit(WPARAM key, LPARAM info) {
+    static const struct { uint8_t scan, navigation; } pad[9] = {
+        {0x4F, VK_END}, {0x50, VK_DOWN}, {0x51, VK_NEXT}, {0x4B, VK_LEFT}, {0x4C, VK_CLEAR},
+        {0x4D, VK_RIGHT}, {0x47, VK_HOME}, {0x48, VK_UP}, {0x49, VK_PRIOR}
+    };
+    unsigned scan = (unsigned)(info >> 16) & 0xFFu;
+    if ((info & (1L << 24)) != 0) return 0;
+    for (unsigned i = 0; i < 9; ++i) {
+        bool number = key == VK_NUMPAD1 + i;
+        if ((scan == pad[i].scan && (number || key == pad[i].navigation)) || (scan == 0 && number)) return (uint8_t)(i + 1);
+    }
+    return 0;
+}
+
+enum { IM_SHIFT_LEFT = 1, IM_SHIFT_RIGHT = 2, IM_SHIFT_UNSEEN = 4 };
+
+/* With Num Lock on, Shift and a keypad digit arrive as Shift up, the navigation key down and up, Shift down.
+   Only a held Shift turns the digit into navigation then, so that key proves the release before it feigned.
+   A further release while Windows keeps Shift up is the person's own. */
+static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool down, uint8_t digit, uint32_t mods) {
+    bool logical = (mods & IM_MOD_SHIFT) != 0;
+    if (!st) return logical;
+    if (key == VK_SHIFT || key == VK_LSHIFT || key == VK_RSHIFT) {
+        bool right = key == VK_RSHIFT || (((unsigned)(info >> 16) & 0xFFu) == 0x36u);
+        uint8_t side = right ? IM_SHIFT_RIGHT : IM_SHIFT_LEFT;
+        if (down) {
+            st->shift_held |= side;
+            st->shift_feigned = false;
+        } else {
+            st->shift_released |= side;
+            st->shift_held &= (uint8_t)~(side | IM_SHIFT_UNSEEN);
+        }
+        return logical || st->shift_held != 0;
+    }
+    if (logical) {
+        st->shift_feigned = false;
+    } else if (down && digit) {
+        st->shift_feigned = key < VK_NUMPAD0 && (GetKeyState(VK_NUMLOCK) & 1) != 0;
+        if (st->shift_feigned && !st->shift_held)
+            st->shift_held = st->shift_released ? st->shift_released : IM_SHIFT_UNSEEN;
+    }
+    st->shift_released = 0;
+    if (!logical && !st->shift_feigned) st->shift_held = 0;
+    return logical || st->shift_held != 0;
+}
+
+static void forget_shift(im_window_state *st) {
+    st->shift_held = st->shift_released = 0;
+    st->shift_feigned = false;
+}
+
 static bool send(im_window *window, HWND handle, im_event event) {
     if (!window_is_live(window) || window->state->opening) return false;
     im_window_state *st = window->state;
@@ -2349,7 +2402,10 @@ dispatch:
         uint32_t mods = current_mods();
         if ((longer & (1L << 29)) != 0) mods |= IM_MOD_ALT;
         bool key_repeat = (((uint64_t)(uintptr_t)longer) & (1ULL << 30)) != 0u;
-        bool handled = send(window, handle, (im_event){.kind = IM_KEY_DOWN, .key = (int)wide, .mods = mods, .key_repeat = key_repeat});
+        uint8_t digit = keypad_digit(wide, longer);
+        bool handled = send(window, handle, (im_event){.kind = IM_KEY_DOWN, .key = (int)wide, .mods = mods, .key_repeat = key_repeat,
+                                                       .keypad_digit = digit,
+                                                       .physical_shift = physical_shift(st, wide, longer, true, digit, mods)});
         if (message == WM_SYSKEYDOWN && !handled) use_default = true;
         break;
     }
@@ -2357,7 +2413,9 @@ dispatch:
     case WM_SYSKEYUP: {
         uint32_t mods = current_mods();
         if ((longer & (1L << 29)) != 0) mods |= IM_MOD_ALT;
-        bool handled = send(window, handle, (im_event){.kind = IM_KEY_UP, .key = (int)wide, .mods = mods});
+        uint8_t digit = keypad_digit(wide, longer);
+        bool handled = send(window, handle, (im_event){.kind = IM_KEY_UP, .key = (int)wide, .mods = mods, .keypad_digit = digit,
+                                                       .physical_shift = physical_shift(st, wide, longer, false, digit, mods)});
         if (message == WM_SYSKEYUP && !handled) use_default = true;
         break;
     }
@@ -2403,7 +2461,10 @@ dispatch:
         break;
     }
     case WM_KILLFOCUS:
-        if (window->state) window->state->pending_high_surrogate = 0u;
+        if (window->state) {
+            window->state->pending_high_surrogate = 0u;
+            forget_shift(window->state);
+        }
         send(window, handle, (im_event){.kind = IM_WINDOW_FOCUS_LOST});
         break;
     case WM_DPICHANGED: {

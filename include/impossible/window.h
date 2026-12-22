@@ -128,6 +128,10 @@ typedef struct im_event {
     bool key_repeat;              /* true on IM_KEY_DOWN when the key was already down before the message (Windows lParam bit 30) */
     bool minimized;               /* true when minimized on IM_WINDOW_MINIMIZED_CHANGED; false when restored/unminimized */
     bool session_locked;          /* true when locked on IM_SESSION_LOCK_CHANGED; false when unlocked */
+    uint8_t keypad_digit;         /* 1..9 on IM_KEY_DOWN / IM_KEY_UP of that key of the numeric keypad, also when Num Lock or
+                                     Shift makes `key` a navigation key; 0 for every other key, keypad 0 included */
+    bool physical_shift;          /* true on IM_KEY_DOWN / IM_KEY_UP while a Shift key is held. With Num Lock on, Windows
+                                     releases Shift around a keypad key, so `mods` lacks IM_MOD_SHIFT there */
 } im_event;
 
 /* System backdrop material requested for a top-level window (Windows 11 DWMWA_SYSTEMBACKDROP_TYPE). */

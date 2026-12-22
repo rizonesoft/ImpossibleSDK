@@ -51,7 +51,7 @@ _Static_assert(offsetof(im_event, active) == 73, "im_event.active == 73");
 _Static_assert(offsetof(im_event, mouse_button) == 76, "im_event.mouse_button == 76");
 _Static_assert(offsetof(im_event, mouse_buttons) == 80, "im_event.mouse_buttons == 80");
 _Static_assert(offsetof(im_event, is_double_click) == 84, "im_event.is_double_click == 84");
-_Static_assert(sizeof(im_event) == 88, "sizeof(im_event) == 88");
+_Static_assert(sizeof(im_event) == 92, "sizeof(im_event) == 92");
 _Static_assert(_Alignof(im_event) == 4, "alignof(im_event) == 4");
 _Static_assert(offsetof(im_window, title) == 0, "im_window.title == 0");
 _Static_assert(offsetof(im_window, last_error) > offsetof(im_window, title_bar_height), "im_window.last_error");
@@ -6167,6 +6167,90 @@ static int test_key_repeat_delivery(void) {
     return 0;
 }
 
+/* What Windows posts for keypad keys and Shift, with the keyboard state it leaves beside each message. */
+static int test_keypad_and_shift(void) {
+    enum { UP = 1, NUM = 2, SHIFT = 4, WIDE = 8, LOST = 16, REPEAT = 32 };
+    enum { L = 0x2A, R = 0x36 };
+    static const uint8_t scan[9] = {0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49};
+    static const uint8_t navigation[9] = {VK_END, VK_DOWN, VK_NEXT, VK_LEFT, VK_CLEAR, VK_RIGHT, VK_HOME, VK_UP, VK_PRIOR};
+    static const struct { uint8_t key, scan, flags, digit; bool shift; } steps[] = {
+        /* Num Lock and Shift: a feigned release, the digit as navigation with a repeat, then Shift again. */
+        {VK_SHIFT, L, NUM | SHIFT, 0, true}, {VK_SHIFT, L, NUM | UP, 0, false},
+        {VK_END, 0x4F, NUM, 1, true}, {VK_END, 0x4F, NUM | REPEAT, 1, true}, {VK_END, 0x4F, NUM | UP, 1, true},
+        {VK_SHIFT, L, NUM | SHIFT, 0, true}, {'5', 0x06, NUM | SHIFT, 0, true}, {'5', 0x06, NUM | SHIFT | UP, 0, true},
+        /* A genuine release, then the bare digit. */
+        {VK_SHIFT, L, NUM | UP, 0, false}, {VK_NUMPAD1, 0x4F, NUM, 1, false}, {VK_NUMPAD1, 0x4F, NUM | UP, 1, false},
+        /* A genuine release while the digit is still down. */
+        {VK_SHIFT, R, NUM | SHIFT, 0, true}, {VK_SHIFT, R, NUM | UP, 0, false}, {VK_UP, 0x48, NUM, 8, true},
+        {VK_SHIFT, R, NUM | UP, 0, false}, {VK_UP, 0x48, NUM | UP, 8, false}, {'A', 0x1E, NUM, 0, false},
+        /* Both Shift keys: one goes while the digit is down, the other still counts. */
+        {VK_SHIFT, L, NUM | SHIFT, 0, true}, {VK_SHIFT, R, NUM | SHIFT, 0, true},
+        {VK_SHIFT, L, NUM | UP, 0, true}, {VK_SHIFT, R, NUM | UP, 0, false}, {VK_HOME, 0x47, NUM, 7, true},
+        {VK_SHIFT, L, NUM | UP, 0, true}, {VK_HOME, 0x47, NUM | UP, 7, true}, {VK_SHIFT, R, NUM | UP, 0, false},
+        {'A', 0x1E, NUM, 0, false},
+        /* A Shift that was down before this window had the keyboard, then lost focus while feigned. */
+        {VK_NEXT, 0x51, NUM, 3, true}, {0, 0, LOST | NUM, 0, false}, {VK_NEXT, 0x51, NUM | UP, 3, false},
+        /* Num Lock off: navigation with and without Shift. */
+        {VK_LEFT, 0x4B, 0, 4, false}, {VK_LEFT, 0x4B, UP, 4, false}, {VK_SHIFT, L, SHIFT, 0, true},
+        {VK_LEFT, 0x4B, SHIFT, 4, true}, {VK_LEFT, 0x4B, SHIFT | UP, 4, true}, {VK_SHIFT, L, UP, 0, false},
+        {VK_CLEAR, 0x4C, 0, 5, false},
+        /* The separate navigation keys, keypad 0, Enter and decimal, the number row and odd messages. */
+        {VK_END, 0x4F, WIDE | NUM, 0, false}, {VK_UP, 0x48, WIDE, 0, false}, {VK_NUMPAD0, 0x52, NUM, 0, false},
+        {VK_INSERT, 0x52, 0, 0, false}, {VK_RETURN, 0x1C, WIDE, 0, false}, {VK_DECIMAL, 0x53, NUM, 0, false},
+        {'1', 0x02, NUM, 0, false}, {'A', 0x4F, NUM, 0, false}, {VK_END, 0, NUM, 0, false},
+        {VK_NUMPAD6, 0, NUM, 6, false}, {VK_NUMPAD6, 0x4F, NUM, 0, false}
+    };
+    kr_rec rec = {0};
+    im_window w = {.title = L"Keypad", .width = 200, .height = 120, .paint = tm_paint, .event = kr_on_event, .user = &rec};
+    BYTE saved[256], state[256];
+    typedef BOOL (WINAPI *get_keys_fn)(PBYTE);
+    typedef BOOL (WINAPI *set_keys_fn)(LPBYTE);
+    HMODULE user = GetModuleHandleW(L"user32.dll");
+    get_keys_fn get_keys = user ? (get_keys_fn)(void *)GetProcAddress(user, "GetKeyboardState") : NULL;
+    set_keys_fn set_keys = user ? (set_keys_fn)(void *)GetProcAddress(user, "SetKeyboardState") : NULL;
+    if (!get_keys || !set_keys || !get_keys(saved) || !im_window_open(&w, false)) {
+        write_str("keypad: open failed\n");
+        return 1;
+    }
+    for (int i = 0; i < 256; ++i) state[i] = saved[i];
+    HWND h = w.state->native;
+    int bad = 0;
+    int count = (int)(sizeof(steps) / sizeof(steps[0]));
+    for (int i = 0; i < count + 36 && !bad; ++i) {
+        /* After the steps, every digit down and up under both Num Lock settings. */
+        int n = i - count, pad = n / 4;
+        bool all = n >= 0, num = all ? (n & 2) != 0 : (steps[i].flags & NUM) != 0;
+        bool up = all ? (n & 1) != 0 : (steps[i].flags & UP) != 0, held = !all && (steps[i].flags & SHIFT) != 0;
+        bool repeat = !all && (steps[i].flags & REPEAT) != 0, wide = !all && (steps[i].flags & WIDE) != 0;
+        WPARAM key = all ? (WPARAM)(num ? VK_NUMPAD1 + pad : navigation[pad]) : steps[i].key;
+        LPARAM info = (LPARAM)(1u | (uint32_t)(all ? scan[pad] : steps[i].scan) << 16 | (wide ? 1u << 24 : 0u) |
+                               (up || repeat ? 1u << 30 : 0u) | (up ? 1u << 31 : 0u));
+        state[VK_SHIFT] = held ? 0x80 : 0;
+        state[VK_CONTROL] = state[VK_MENU] = 0;
+        state[VK_NUMLOCK] = num ? 1 : 0;
+        set_keys(state);
+        rec.count = 0;
+        if (!all && (steps[i].flags & LOST)) {
+            SendMessageW(h, WM_KILLFOCUS, 0, 0);
+            continue;
+        }
+        SendMessageW(h, up ? WM_KEYUP : WM_KEYDOWN, key, info);
+        const im_event *e = &rec.events[0];
+        bad = rec.count != 1 || e->key != (int)key || e->keypad_digit != (all ? pad + 1 : steps[i].digit) ||
+              e->physical_shift != (!all && steps[i].shift) || e->mods != (held ? IM_MOD_SHIFT : 0u) ||
+              e->key_repeat != repeat;
+        if (bad) {
+            char line[] = "keypad: step 00 mismatch\n";
+            line[13] = (char)('0' + i / 10 % 10);
+            line[14] = (char)('0' + i % 10);
+            write_str(line);
+        }
+    }
+    set_keys(saved);
+    im_window_close(&w);
+    return bad;
+}
+
 typedef struct ms_rec {
     im_event events[64];
     int count;
@@ -7223,6 +7307,7 @@ int im_main(void) {
     if (wcs_contains(cmdline, L"--only-caption")) return test_frame_and_icons() != 0 ? 4 : 0;
     if (wcs_contains(cmdline, L"--only-mouse-buttons")) return test_mouse_buttons_and_double_click() != 0 ? 14 : 0;
     if (wcs_contains(cmdline, L"--only-key-repeat")) return test_key_repeat_delivery() != 0 ? 15 : 0;
+    if (wcs_contains(cmdline, L"--only-keypad")) return test_keypad_and_shift() != 0 ? 23 : 0;
     if (wcs_contains(cmdline, L"--only-minimize-session")) return test_minimize_and_session_lock_events() != 0 ? 16 : 0;
     if (wcs_contains(cmdline, L"--only-placement")) return test_window_placement_and_moved() != 0 ? 17 : 0;
 
@@ -7241,6 +7326,7 @@ int im_main(void) {
     if (test_native_frame_theme_mode() != 0) return 13;
     if (test_mouse_buttons_and_double_click() != 0) return 14;
     if (test_key_repeat_delivery() != 0) return 15;
+    if (test_keypad_and_shift() != 0) return 23;
     if (test_minimize_and_session_lock_events() != 0) return 16;
     if (test_window_placement_and_moved() != 0) return 17;
     write_str("test-windows OK\n");

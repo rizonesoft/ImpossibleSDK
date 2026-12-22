@@ -861,7 +861,7 @@ class OpaqueWindowBoundary(unittest.TestCase):
                 '_Static_assert(sizeof(im_window_placement) == 24, "sizeof im_window_placement");\n'
                 '_Static_assert(sizeof(im_window) == 440, "sizeof im_window");\n'
                 '_Static_assert(IM_WINDOW_MOVED == 19, "IM_WINDOW_MOVED");\n'
-                '_Static_assert(sizeof(im_event) == 88, "sizeof im_event");\n'
+                '_Static_assert(sizeof(im_event) == 92, "sizeof im_event");\n'
                 '_Static_assert(IM_WINDOW_THEME_AUTO == 0, "auto");\n'
                 '_Static_assert(IM_WINDOW_THEME_LIGHT == 1, "light");\n'
                 '_Static_assert(IM_WINDOW_THEME_DARK == 2, "dark");\n'
@@ -964,7 +964,9 @@ class OpaqueWindowBoundary(unittest.TestCase):
                 'static_assert(offsetof(im_event, key_repeat) == 85);\n'
                 'static_assert(offsetof(im_event, minimized) == 86);\n'
                 'static_assert(offsetof(im_event, session_locked) == 87);\n'
-                'static_assert(sizeof(im_event) == 88);\n'
+                'static_assert(offsetof(im_event, keypad_digit) == 88);\n'
+                'static_assert(offsetof(im_event, physical_shift) == 89);\n'
+                'static_assert(sizeof(im_event) == 92);\n'
                 'static_assert(alignof(im_event) == 4);\n'
                 'static_assert(IM_MOUSE_BUTTON_NONE == 0);\n'
                 'static_assert(IM_MOUSE_BUTTON_PRIMARY == 1);\n'
@@ -1042,7 +1044,9 @@ class OpaqueWindowBoundary(unittest.TestCase):
                 'static_assert(offsetof(im_event, key_repeat) == 85);\n'
                 'static_assert(offsetof(im_event, minimized) == 86);\n'
                 'static_assert(offsetof(im_event, session_locked) == 87);\n'
-                'static_assert(sizeof(im_event) == 88);\n',
+                'static_assert(offsetof(im_event, keypad_digit) == 88);\n'
+                'static_assert(offsetof(im_event, physical_shift) == 89);\n'
+                'static_assert(sizeof(im_event) == 92);\n',
                 encoding="utf-8",
             )
             r_abi_ok = _run_kill_tree([cxx, "-std=c++23", f"-I{ROOT / 'include'}", "-fsyntax-only", str(abi_cpp)], timeout=30)
