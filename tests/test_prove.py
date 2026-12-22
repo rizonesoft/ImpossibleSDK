@@ -69,7 +69,7 @@ class KillTree(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     private_desktop._run_wsl_windows(["x.exe"], timeout=1)
                 with self.assertRaises(ValueError), mock.patch.object(private_desktop.signal, "signal"), \
-                        mock.patch.object(private_desktop.ctypes, "CDLL"):
+                        mock.patch.object(private_desktop.signal, "pthread_sigmask"), mock.patch.object(private_desktop.ctypes, "CDLL"):
                     private_desktop._run_linux_pgid_exec(os.getppid(), -1, ["x"])
                 if before is not None:
                     self.assertEqual(len(os.listdir("/proc/self/fd")), before, "a refused child leaves a pipe open")
