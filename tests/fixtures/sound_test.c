@@ -870,7 +870,8 @@ static int closing(void) {
     CHECK(!start(48000,2,960));
     d.no_join = 1;
     player = p;
-    CHECK(im_sound_out_close(&p) == IM_SOUND_OUT_FAILED && p == player && allocated);
+    /* Its thread runs on and gives back what is its own. */
+    CHECK(im_sound_out_close(&p) == IM_SOUND_OUT_FAILED && p == player && __atomic_load_n(&allocated,__ATOMIC_RELAXED));
     CHECK(im_sound_out_look(p,&info) == IM_SOUND_OUT_OK && !finish());
     return 0;
 }
