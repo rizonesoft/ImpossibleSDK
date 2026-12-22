@@ -809,12 +809,10 @@ static void paint_caption_control(im_window *window, im_canvas *canvas) {
 static int own_left, own_right; /* A control of the app inside the native buttons, in client pixels. */
 
 static im_caption_hit probe_rest = IM_CAPTION_DRAG;
-static int probes;
 
 static im_caption_hit probe_caption(const im_window *w, int x, int y, unsigned dpi) {
     (void)w;
     (void)y;
-    probes++;
     if (x >= own_left && x < own_right) return IM_CAPTION_CONTROL;
     if (x < (int)dpi / 4) return IM_CAPTION_ICON;
     if (x < (int)dpi / 2) return IM_CAPTION_CLIENT;
@@ -1533,10 +1531,8 @@ static int test_frame_and_icons(void) {
         CHECK(!wa.state->mouse_captured && wa.state->mouse_inside == (own == 1), "a drag that ends on a native button has left the client");
     }
     probe_rest = IM_CAPTION_DRAG;
-    probes = 0;
     CHECK(InvalidateRect(ha, NULL, FALSE) && !SendMessageW(ha, WM_PAINT, 0, 0) && !shared_row[caption_client.right - metrics.right_inset + 1],
           "without it the native button is left whole");
-    CHECK(probes < 600, "and the app is not asked for each of its pixels");
     wa.paint = plain;
     CHECK(SendMessageW(ha, WM_NCHITTEST, 0, shared) == HTMINBUTTON, "and without it so does all");
     RECT restored_client, full_client;

@@ -1465,17 +1465,12 @@ static void paint(im_window *window, HWND handle) {
                 unsigned caption_dpi = GetDpiForWindow(handle);
                 int glass = dip_to_px(st->caption_height, (int)caption_dpi);
                 RECT strip;
-                bool native = caption_strip(handle, &strip), shares = false;
-                /* Most apps have no such control. A look at every fourth DIP tells, before each pixel is asked for. */
-                int step = dip_to_px(4, (int)caption_dpi);
-                for (int y = strip.top; native && !shares && y < strip.bottom; y += step)
-                    for (int x = strip.left; !shares && x < strip.right; x += step)
-                        shares = st->caption_test(window, x, y, caption_dpi) == IM_CAPTION_CONTROL;
+                bool native = caption_strip(handle, &strip);
                 for (int y = single_rect.top; y < single_rect.bottom && y < glass; ++y) {
                     uint32_t *row = canvas.pixels + (size_t)y * canvas.width;
                     for (int x = single_rect.left; x < single_rect.right; ++x) {
                         if (native && y >= strip.top && y < strip.bottom && x >= strip.left && x < strip.right &&
-                            !(shares && st->caption_test(window, x, y, caption_dpi) == IM_CAPTION_CONTROL))
+                            st->caption_test(window, x, y, caption_dpi) != IM_CAPTION_CONTROL)
                             row[x] = 0;
                         else if (!window->backdrop_active) row[x] |= 0xff000000u;
                     }
