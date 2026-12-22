@@ -12,7 +12,7 @@ Version 2 replaced the Phase A set the operator rejected on 2026-12-09: parts ov
   - A style is present only where the glyph has it: Accent only where one part names the action, Filled only where there is a selected state.
 - `manifest.json`: each glyph's Segoe name, codepoint, meaning and styles. `legacy-aliases.json`: the 13 old Segoe UI Symbol codepoints the WinUI templates still use, and the second codepoint of a documented name that has two.
 - `final-regular.png`, `final-filled.png`, `final-accent.png`: every glyph magnified, then at true 16 and 20 px on light and dark.
-- `more/`: the second part, 392 symbols, 2,180 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
+- `more/`: the second part, 525 symbols, 2,734 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
 - `index.json`: every symbol of both parts with its role, meaning, styles, sizes, whether it flips right to left, its code point or `null`, and the names in Fluent UI System Icons that lead to it. To find a symbol from a Fluent name, look for that name there.
 - `source/`: the generator.
   - `core.py`: exact geometry (true arcs, exact corner fillets, pixel-grid helpers).
@@ -181,6 +181,18 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `LayoutColumnThree` | 18 px hold three columns of one width only with gaps of 3 px, which the review of LayoutColumnThreeFocusRight sent back as too wide; the outer two are 1 px wider, alike on both sides | `5cef3a490a4d5267` | 2026-12-22 0f0f6f93 |
 | `BorderRight` | a grid with a middle line on whole pixels needs an odd width, 13 and 17 px; the other borders have the same grid | `10d8d565b67c6c64` | 2026-12-22 3c689598 |
 | `BorderTopBottomThick` | a grid with a middle line on whole pixels needs an odd width, 13 and 17 px; the other borders have the same grid | `7b6b9f0f3e7d5eef` | 2026-12-22 ff7cbe38 |
+| `BeakerOff` | the lines run at an angle that is neither 45 degrees nor on an axis, so no end on them lands on a pixel centre; each stops at the best inked pixel before the line | `77a27747af323f6b` | 2026-12-22 8918be2b |
+| `EyedropperOff` | the edge of a cut along the line at 45 degrees crosses pixels through their middle, as in every approved symbol that is struck through | `3c947999e5daf8b3` | 2026-12-22 c74f85e8 |
+| `ArrowCircleUpRight` | two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel | `5e6f809201e43a89` | 2026-12-22 a6c43eb1 |
+| `ArrowSquareUpRight` | two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel | `43fcad0f67a04e55` | 2026-12-22 d60c6b88 |
+| `ArrowMinimizeTopLeftBottomRight` | two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel | `a144c7e709460036` | 2026-12-22 be955657 |
+| `DocumentPageTopLeft` | two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel | `e19c2463a45ccb53` | 2026-12-22 0adedfa3 |
+| `DocumentPageTopCenter` | two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel | `a1e3a351a5a0a4c8` | 2026-12-22 88eb3db9 |
+| `DocumentPageBottomLeft` | two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel | `74f49885343bd0e6` | 2026-12-22 9288ec04 |
+| `DocumentPageBottomRight` | two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel | `6e9df3b5c4eadc63` | 2026-12-22 8be1708f |
+| `TextAlignJustify90` | the lines stand on the rows of the approved AlignLeft and its family, 4 px apart at 16 px and 5 px at 20 px, so that the symbols line up beside each other | `a5e6062de2b80fe2` | 2026-12-22 536adccf |
+| `TextColumnOneNarrow` | the lines stand on the rows of the approved AlignLeft and its family, 4 px apart at 16 px and 5 px at 20 px, so that the symbols line up beside each other | `d78cbd6fa6b297a1` | 2026-12-22 443cac84 |
+| `TextPositionSquare` | the lines stand on the rows of the approved AlignLeft and its family, 4 px apart at 16 px and 5 px at 20 px, so that the symbols line up beside each other | `87175519697d209b` | 2026-12-22 c8048e14 |
 
 ## Artist and font handoff (2026-12-15)
 

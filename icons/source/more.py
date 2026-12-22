@@ -591,3 +591,6 @@ marks((("Text", "Add"), ("Flag", "Clock"), ("Alert", "Settings"), ("Checkbox", "
 
 
 import more_layout  # noqa: E402,F401  the symbols of the later batches, which use what stands above
+import more_struck  # noqa: E402,F401
+import more_arrows  # noqa: E402,F401
+import more_text  # noqa: E402,F401

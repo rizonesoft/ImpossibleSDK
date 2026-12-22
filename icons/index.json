@@ -29404,6 +29404,25 @@
   ]
  },
  {
+  "name": "TagOff",
+  "role": "things",
+  "meaning": "tags: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Tag Off"
+  ]
+ },
+ {
   "name": "LinkAdd",
   "role": "navigation",
   "meaning": "add a link",
@@ -29437,6 +29456,25 @@
   "codepoint": null,
   "fluent": [
    "Link Edit"
+  ]
+ },
+ {
+  "name": "LinkOff",
+  "role": "navigation",
+  "meaning": "links: off",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Link Dismiss",
+   "Link Off"
   ]
  },
  {
@@ -29663,6 +29701,25 @@
   "codepoint": null,
   "fluent": [
    "Comment Error"
+  ]
+ },
+ {
+  "name": "CommentOff",
+  "role": "communication",
+  "meaning": "comments: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Comment Off"
   ]
  },
  {
@@ -30084,6 +30141,25 @@
   ]
  },
  {
+  "name": "LocationOff",
+  "role": "navigation",
+  "meaning": "the location: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Location Off"
+  ]
+ },
+ {
   "name": "HomeAdd",
   "role": "navigation",
   "meaning": "add home",
@@ -30274,6 +30350,25 @@
   ]
  },
  {
+  "name": "HeartOff",
+  "role": "status",
+  "meaning": "the favourite mark: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Heart Off"
+  ]
+ },
+ {
   "name": "FlagClock",
   "role": "status",
   "meaning": "a flag, for later",
@@ -30290,6 +30385,25 @@
   "codepoint": null,
   "fluent": [
    "Flag Clock"
+  ]
+ },
+ {
+  "name": "FlagOff",
+  "role": "status",
+  "meaning": "the flag: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Flag Off"
   ]
  },
  {
@@ -30384,6 +30498,24 @@
   ]
  },
  {
+  "name": "CircleOff",
+  "role": "edit",
+  "meaning": "the circle: off",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Circle Off"
+  ]
+ },
+ {
   "name": "DesktopEdit",
   "role": "devices",
   "meaning": "change the computer",
@@ -30400,6 +30532,25 @@
   "codepoint": null,
   "fluent": [
    "Desktop Edit"
+  ]
+ },
+ {
+  "name": "DesktopOff",
+  "role": "devices",
+  "meaning": "the computer: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Desktop Off"
   ]
  },
  {
@@ -30457,6 +30608,25 @@
   "codepoint": null,
   "fluent": [
    "Laptop Person"
+  ]
+ },
+ {
+  "name": "LaptopOff",
+  "role": "devices",
+  "meaning": "the laptop: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Laptop Off"
   ]
  },
  {
@@ -30631,6 +30801,25 @@
   ]
  },
  {
+  "name": "TimerOff",
+  "role": "time",
+  "meaning": "the timer: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Timer Off"
+  ]
+ },
+ {
   "name": "VideoAdd",
   "role": "media",
   "meaning": "add a video",
@@ -30723,6 +30912,25 @@
   "codepoint": null,
   "fluent": [
    "Video People"
+  ]
+ },
+ {
+  "name": "VideoOff",
+  "role": "media",
+  "meaning": "video: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Video Off"
   ]
  },
  {
@@ -30840,6 +31048,25 @@
   ]
  },
  {
+  "name": "PauseOff",
+  "role": "media",
+  "meaning": "the pause: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Pause Off"
+  ]
+ },
+ {
   "name": "SaveSearch",
   "role": "file",
   "meaning": "search in a saved file",
@@ -30894,6 +31121,25 @@
   "codepoint": null,
   "fluent": [
    "Print Add"
+  ]
+ },
+ {
+  "name": "EditOff",
+  "role": "edit",
+  "meaning": "editing: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Edit Off"
   ]
  },
  {
@@ -31286,6 +31532,25 @@
   ]
  },
  {
+  "name": "BeakerOff",
+  "role": "data",
+  "meaning": "experiments: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Beaker Off"
+  ]
+ },
+ {
   "name": "BeakerSettings",
   "role": "data",
   "meaning": "the settings of an experiment",
@@ -31340,6 +31605,25 @@
   "codepoint": null,
   "fluent": [
    "Bot Add"
+  ]
+ },
+ {
+  "name": "BriefcaseOff",
+  "role": "file",
+  "meaning": "work: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Briefcase Off"
   ]
  },
  {
@@ -31416,6 +31700,62 @@
   "codepoint": null,
   "fluent": [
    "Delete Dismiss"
+  ]
+ },
+ {
+  "name": "DialpadOff",
+  "role": "things",
+  "meaning": "the keypad: off",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Dialpad Off"
+  ]
+ },
+ {
+  "name": "EyedropperOff",
+  "role": "edit",
+  "meaning": "the colour picker: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Eyedropper Off"
+  ]
+ },
+ {
+  "name": "FilmstripOff",
+  "role": "media",
+  "meaning": "film: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Filmstrip Off"
   ]
  },
  {
@@ -31605,6 +31945,25 @@
   ]
  },
  {
+  "name": "RouterOff",
+  "role": "devices",
+  "meaning": "the router: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Router Off"
+  ]
+ },
+ {
   "name": "SendClock",
   "role": "communication",
   "meaning": "a message to send, for later",
@@ -31719,6 +32078,25 @@
   ]
  },
  {
+  "name": "USBOff",
+  "role": "devices",
+  "meaning": "USB: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "USB Off"
+  ]
+ },
+ {
   "name": "WarningShield",
   "role": "status",
   "meaning": "a warning, protected",
@@ -31811,6 +32189,120 @@
   "codepoint": null,
   "fluent": [
    "Document Arrow Up"
+  ]
+ },
+ {
+  "name": "DocumentPageBottomCenter",
+  "role": "file",
+  "meaning": "the number of the page at the bottom center",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Page Bottom Center"
+  ]
+ },
+ {
+  "name": "DocumentPageBottomLeft",
+  "role": "file",
+  "meaning": "the number of the page at the bottom left",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Document Page Bottom Left"
+  ]
+ },
+ {
+  "name": "DocumentPageBottomRight",
+  "role": "file",
+  "meaning": "the number of the page at the bottom right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Document Page Bottom Right"
+  ]
+ },
+ {
+  "name": "DocumentPageTopCenter",
+  "role": "file",
+  "meaning": "the number of the page at the top center",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Page Top Center"
+  ]
+ },
+ {
+  "name": "DocumentPageTopLeft",
+  "role": "file",
+  "meaning": "the number of the page at the top left",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Document Page Top Left"
+  ]
+ },
+ {
+  "name": "DocumentPageTopRight",
+  "role": "file",
+  "meaning": "the number of the page at the top right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Document Page Top Right"
   ]
  },
  {
@@ -32023,6 +32515,640 @@
   ]
  },
  {
+  "name": "TableBottomRow",
+  "role": "layout",
+  "meaning": "the bottom row of a table",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Bottom Row"
+  ]
+ },
+ {
+  "name": "TableFreezeColumn",
+  "role": "layout",
+  "meaning": "keep the first column in sight",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Table Freeze Column"
+  ]
+ },
+ {
+  "name": "TableFreezeColumnAndRow",
+  "role": "layout",
+  "meaning": "keep the top row and the first column in sight",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Table Freeze Column And Row"
+  ]
+ },
+ {
+  "name": "TableFreezeRow",
+  "role": "layout",
+  "meaning": "keep the top row in sight",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Freeze Row"
+  ]
+ },
+ {
+  "name": "TextAlignCenter270",
+  "role": "text",
+  "meaning": "align text to the middle, turned a quarter to the left",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Align Center Rotate 270"
+  ]
+ },
+ {
+  "name": "TextAlignCenter90",
+  "role": "text",
+  "meaning": "align text to the middle, turned a quarter to the right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Align Center Rotate 90"
+  ]
+ },
+ {
+  "name": "TextAlignJustify",
+  "role": "text",
+  "meaning": "align text to both sides",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Align Justify"
+  ]
+ },
+ {
+  "name": "TextAlignJustify270",
+  "role": "text",
+  "meaning": "align text to both sides, turned a quarter to the left",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Align Justify Rotate 270"
+  ]
+ },
+ {
+  "name": "TextAlignJustify90",
+  "role": "text",
+  "meaning": "align text to both sides, turned a quarter to the right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Align Justify Rotate 90"
+  ]
+ },
+ {
+  "name": "TextAlignJustifyLow",
+  "role": "text",
+  "meaning": "align text to both sides, but for the last line",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Text Align Justify Low"
+  ]
+ },
+ {
+  "name": "TextAlignJustifyLow270",
+  "role": "text",
+  "meaning": "align text to both sides, but for the last line, turned a quarter to the left",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Align Justify Low Rotate 270"
+  ]
+ },
+ {
+  "name": "TextAlignJustifyLow90",
+  "role": "text",
+  "meaning": "align text to both sides, but for the last line, turned a quarter to the right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Align Justify Low 90",
+   "Text Align Justify Low Rotate 90"
+  ]
+ },
+ {
+  "name": "TextAlignLeft270",
+  "role": "text",
+  "meaning": "align text to the left, turned a quarter to the left",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Align Left Rotate 270"
+  ]
+ },
+ {
+  "name": "TextAlignLeft90",
+  "role": "text",
+  "meaning": "align text to the left, turned a quarter to the right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Align Left Rotate 90"
+  ]
+ },
+ {
+  "name": "TextAlignRight270",
+  "role": "text",
+  "meaning": "align text to the right, turned a quarter to the left",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Align Right Rotate 270"
+  ]
+ },
+ {
+  "name": "TextAlignRight90",
+  "role": "text",
+  "meaning": "align text to the right, turned a quarter to the right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Align Right Rotate 90"
+  ]
+ },
+ {
+  "name": "TextBulletList270",
+  "role": "text",
+  "meaning": "a list with points, turned a quarter to the left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Bullet List 270",
+   "Text Bullet List LTR Rotate 270"
+  ]
+ },
+ {
+  "name": "TextBulletList90",
+  "role": "text",
+  "meaning": "a list with points, turned a quarter to the right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Bullet List 90",
+   "Text Bullet List LTR 90",
+   "Text Bullet List RTL 90"
+  ]
+ },
+ {
+  "name": "TextColumnOneNarrow",
+  "role": "text",
+  "meaning": "text in one narrow column",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Column One Narrow"
+  ]
+ },
+ {
+  "name": "TextColumnThree",
+  "role": "text",
+  "meaning": "text in three columns",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Column Three"
+  ]
+ },
+ {
+  "name": "TextColumnTwo",
+  "role": "text",
+  "meaning": "text in two columns",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Column Two"
+  ]
+ },
+ {
+  "name": "TextColumnTwoLeft",
+  "role": "text",
+  "meaning": "text in two columns, the left one narrow",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Text Column Two Left"
+  ]
+ },
+ {
+  "name": "TextColumnTwoRight",
+  "role": "text",
+  "meaning": "text in two columns, the right one narrow",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Text Column Two Right"
+  ]
+ },
+ {
+  "name": "TextIndentDecrease",
+  "role": "text",
+  "meaning": "less room before the text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Text Indent Decrease LTR",
+   "Text Indent Decrease RTL",
+   "Text Indent Decrease"
+  ]
+ },
+ {
+  "name": "TextIndentDecrease270",
+  "role": "text",
+  "meaning": "less room before the text, turned a quarter to the left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Indent Decrease LTR Rotate 270",
+   "Text Indent Decrease RTL Rotate 270",
+   "Text Indent Decrease Rotate 270"
+  ]
+ },
+ {
+  "name": "TextIndentDecrease90",
+  "role": "text",
+  "meaning": "less room before the text, turned a quarter to the right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Indent Decrease LTR 90",
+   "Text Indent Decrease RTL 90",
+   "Text Indent Decrease Rotate 90"
+  ]
+ },
+ {
+  "name": "TextIndentIncrease",
+  "role": "text",
+  "meaning": "more room before the text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Text Indent Increase LTR",
+   "Text Indent Increase RTL",
+   "Text Indent Increase"
+  ]
+ },
+ {
+  "name": "TextIndentIncrease270",
+  "role": "text",
+  "meaning": "more room before the text, turned a quarter to the left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Indent Increase LTR Rotate 270",
+   "Text Indent Increase RTL Rotate 270",
+   "Text Indent Increase Rotate 270"
+  ]
+ },
+ {
+  "name": "TextIndentIncrease90",
+  "role": "text",
+  "meaning": "more room before the text, turned a quarter to the right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Indent Increase LTR 90",
+   "Text Indent Increase RTL 90",
+   "Text Indent Increase Rotate 90"
+  ]
+ },
+ {
+  "name": "TextPositionFront",
+  "role": "text",
+  "meaning": "an object in front of the text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Position Front"
+  ]
+ },
+ {
+  "name": "TextPositionLine",
+  "role": "text",
+  "meaning": "an object in a line of text",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Position Line"
+  ]
+ },
+ {
+  "name": "TextPositionSquare",
+  "role": "text",
+  "meaning": "text on both sides of an object",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Position Square"
+  ]
+ },
+ {
+  "name": "TextPositionSquareLeft",
+  "role": "text",
+  "meaning": "text to the right of an object",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Text Position Square Left"
+  ]
+ },
+ {
+  "name": "TextPositionSquareRight",
+  "role": "text",
+  "meaning": "text to the left of an object",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Text Position Square Right"
+  ]
+ },
+ {
+  "name": "TextPositionTopBottom",
+  "role": "text",
+  "meaning": "text above and below an object",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Position Top Bottom"
+  ]
+ },
+ {
   "name": "WindowArrowUp",
   "role": "navigation",
   "meaning": "send a window up",
@@ -32039,6 +33165,24 @@
   "codepoint": null,
   "fluent": [
    "Window Arrow Up"
+  ]
+ },
+ {
+  "name": "WindowMultipleOff",
+  "role": "navigation",
+  "meaning": "more windows: off",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Window Multiple Off"
   ]
  },
  {
@@ -32380,6 +33524,822 @@
   "codepoint": null,
   "fluent": [
    "Checkbox Arrow Right"
+  ]
+ },
+ {
+  "name": "ArrowAutofitHeight",
+  "role": "navigation",
+  "meaning": "as high as the room",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Autofit Height",
+   "Auto Fit Height"
+  ]
+ },
+ {
+  "name": "ArrowAutofitWidth",
+  "role": "navigation",
+  "meaning": "as wide as the room",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Autofit Width",
+   "Auto Fit Width"
+  ]
+ },
+ {
+  "name": "ArrowBidirectionalLeftRight",
+  "role": "navigation",
+  "meaning": "to the left and the right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Bidirectional Left Right",
+   "Arrows Bidirectional"
+  ]
+ },
+ {
+  "name": "ArrowBidirectionalUpDown",
+  "role": "navigation",
+  "meaning": "up and down",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Bidirectional Up Down"
+  ]
+ },
+ {
+  "name": "ArrowCircleDown",
+  "role": "navigation",
+  "meaning": "an arrow down in a ring",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Circle Down"
+  ]
+ },
+ {
+  "name": "ArrowCircleDownRight",
+  "role": "navigation",
+  "meaning": "an arrow to the lower right in a ring",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Circle Down Right"
+  ]
+ },
+ {
+  "name": "ArrowCircleLeft",
+  "role": "navigation",
+  "meaning": "an arrow to the left in a ring",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Circle Left"
+  ]
+ },
+ {
+  "name": "ArrowCircleRight",
+  "role": "navigation",
+  "meaning": "an arrow to the right in a ring",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Circle Right"
+  ]
+ },
+ {
+  "name": "ArrowCircleUp",
+  "role": "navigation",
+  "meaning": "an arrow up in a ring",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Circle Up"
+  ]
+ },
+ {
+  "name": "ArrowCircleUpLeft",
+  "role": "navigation",
+  "meaning": "an arrow to the upper left in a ring",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Circle Up Left"
+  ]
+ },
+ {
+  "name": "ArrowCircleUpRight",
+  "role": "navigation",
+  "meaning": "an arrow to the upper right in a ring",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Circle Up Right"
+  ]
+ },
+ {
+  "name": "ArrowCurveDownLeft",
+  "role": "navigation",
+  "meaning": "go down and round to the left",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Curve Down Left"
+  ]
+ },
+ {
+  "name": "ArrowCurveDownRight",
+  "role": "navigation",
+  "meaning": "go down and round to the right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Curve Down Right"
+  ]
+ },
+ {
+  "name": "ArrowCurveUpLeft",
+  "role": "navigation",
+  "meaning": "go up and round to the left",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Curve Up Left"
+  ]
+ },
+ {
+  "name": "ArrowCurveUpRight",
+  "role": "navigation",
+  "meaning": "go up and round to the right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Curve Up Right"
+  ]
+ },
+ {
+  "name": "ArrowDownExclamation",
+  "role": "navigation",
+  "meaning": "down, with a warning",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Down Exclamation"
+  ]
+ },
+ {
+  "name": "ArrowDownLeft",
+  "role": "navigation",
+  "meaning": "an arrow to the lower left",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Down Left"
+  ]
+ },
+ {
+  "name": "ArrowDownRight",
+  "role": "navigation",
+  "meaning": "an arrow to the lower right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Down Right"
+  ]
+ },
+ {
+  "name": "ArrowMaximizeTopLeftBottomRight",
+  "role": "navigation",
+  "meaning": "make it larger, from corner to corner",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Maximize Top Left Bottom Right"
+  ]
+ },
+ {
+  "name": "ArrowMinimizeTopLeftBottomRight",
+  "role": "navigation",
+  "meaning": "make it smaller, from corner to corner",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Minimize Top Left Bottom Right"
+  ]
+ },
+ {
+  "name": "ArrowSortDownLines",
+  "role": "navigation",
+  "meaning": "sort lines downwards",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Sort Down Lines"
+  ]
+ },
+ {
+  "name": "ArrowSortUpLines",
+  "role": "navigation",
+  "meaning": "sort lines upwards",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Sort Up Lines"
+  ]
+ },
+ {
+  "name": "ArrowSquareDown",
+  "role": "navigation",
+  "meaning": "an arrow down in a square",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Square Down"
+  ]
+ },
+ {
+  "name": "ArrowSquareUpRight",
+  "role": "navigation",
+  "meaning": "an arrow to the upper right in a square",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Square Up Right"
+  ]
+ },
+ {
+  "name": "ArrowStepBack",
+  "role": "navigation",
+  "meaning": "step back",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Step Back"
+  ]
+ },
+ {
+  "name": "ArrowStepIn",
+  "role": "navigation",
+  "meaning": "step in",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Step In"
+  ]
+ },
+ {
+  "name": "ArrowStepInDiagonalDownLeft",
+  "role": "navigation",
+  "meaning": "step in to the lower left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Step In Diagonal Down Left"
+  ]
+ },
+ {
+  "name": "ArrowStepInLeft",
+  "role": "navigation",
+  "meaning": "step in from the right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Step In Left"
+  ]
+ },
+ {
+  "name": "ArrowStepInRight",
+  "role": "navigation",
+  "meaning": "step in from the left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Step In Right"
+  ]
+ },
+ {
+  "name": "ArrowStepOut",
+  "role": "navigation",
+  "meaning": "step out",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Step Out"
+  ]
+ },
+ {
+  "name": "ArrowStepOver",
+  "role": "navigation",
+  "meaning": "step over",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Step Over"
+  ]
+ },
+ {
+  "name": "ArrowTurnBidirectionalDownRight",
+  "role": "navigation",
+  "meaning": "up from here, or on to the right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Turn Bidirectional Down Right"
+  ]
+ },
+ {
+  "name": "ArrowTurnDownLeft",
+  "role": "navigation",
+  "meaning": "go down, then turn left",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Turn Down Left"
+  ]
+ },
+ {
+  "name": "ArrowTurnDownRight",
+  "role": "navigation",
+  "meaning": "go down, then turn right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Turn Down Right"
+  ]
+ },
+ {
+  "name": "ArrowTurnDownUp",
+  "role": "navigation",
+  "meaning": "go down, then turn back up",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Turn Down Up"
+  ]
+ },
+ {
+  "name": "ArrowTurnLeftDown",
+  "role": "navigation",
+  "meaning": "go left, then turn down",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Turn Left Down"
+  ]
+ },
+ {
+  "name": "ArrowTurnLeftRight",
+  "role": "navigation",
+  "meaning": "go left, then turn back right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Turn Left Right"
+  ]
+ },
+ {
+  "name": "ArrowTurnLeftUp",
+  "role": "navigation",
+  "meaning": "go left, then turn up",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Turn Left Up"
+  ]
+ },
+ {
+  "name": "ArrowTurnRightDown",
+  "role": "navigation",
+  "meaning": "go right, then turn down",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Turn Right Down"
+  ]
+ },
+ {
+  "name": "ArrowTurnRightLeft",
+  "role": "navigation",
+  "meaning": "go right, then turn back left",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Turn Right Left"
+  ]
+ },
+ {
+  "name": "ArrowTurnRightUp",
+  "role": "navigation",
+  "meaning": "go right, then turn up",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Turn Right Up"
+  ]
+ },
+ {
+  "name": "ArrowTurnUpDown",
+  "role": "navigation",
+  "meaning": "go up, then turn back down",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Turn Up Down"
+  ]
+ },
+ {
+  "name": "ArrowTurnUpLeft",
+  "role": "navigation",
+  "meaning": "go up, then turn left",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Turn Up Left"
+  ]
+ },
+ {
+  "name": "ArrowUpExclamation",
+  "role": "navigation",
+  "meaning": "up, with a warning",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Up Exclamation"
+  ]
+ },
+ {
+  "name": "ArrowUpLeft",
+  "role": "navigation",
+  "meaning": "an arrow to the upper left",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Up Left"
+  ]
+ },
+ {
+  "name": "ArrowUpRight",
+  "role": "navigation",
+  "meaning": "an arrow to the upper right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Arrow Up Right"
   ]
  },
  {
@@ -33591,6 +35551,471 @@
   "codepoint": null,
   "fluent": [
    "TV Arrow Right"
+  ]
+ },
+ {
+  "name": "CaretDownRight",
+  "role": "navigation",
+  "meaning": "open to the lower right (a small corner)",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Caret Down Right"
+  ]
+ },
+ {
+  "name": "ChevronCircleDown",
+  "role": "navigation",
+  "meaning": "a chevron down in a ring",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Chevron Circle Down"
+  ]
+ },
+ {
+  "name": "ChevronCircleLeft",
+  "role": "navigation",
+  "meaning": "a chevron left in a ring",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Chevron Circle Left"
+  ]
+ },
+ {
+  "name": "ChevronCircleRight",
+  "role": "navigation",
+  "meaning": "a chevron right in a ring",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Chevron Circle Right"
+  ]
+ },
+ {
+  "name": "ChevronCircleUp",
+  "role": "navigation",
+  "meaning": "a chevron up in a ring",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Chevron Circle Up"
+  ]
+ },
+ {
+  "name": "ChevronDoubleDown",
+  "role": "navigation",
+  "meaning": "two chevrons down",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Chevron Double Down"
+  ]
+ },
+ {
+  "name": "ChevronDoubleLeft",
+  "role": "navigation",
+  "meaning": "two chevrons left",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Chevron Double Left"
+  ]
+ },
+ {
+  "name": "ChevronDoubleRight",
+  "role": "navigation",
+  "meaning": "two chevrons right",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Chevron Double Right"
+  ]
+ },
+ {
+  "name": "ChevronDoubleUp",
+  "role": "navigation",
+  "meaning": "two chevrons up",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Chevron Double Up"
+  ]
+ },
+ {
+  "name": "TextBoxAlignBottom",
+  "role": "text",
+  "meaning": "text at the bottom of a box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Bottom"
+  ]
+ },
+ {
+  "name": "TextBoxAlignBottom90",
+  "role": "text",
+  "meaning": "text at the bottom of a box, turned a quarter to the right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Bottom Rotate 90"
+  ]
+ },
+ {
+  "name": "TextBoxAlignBottomCenter",
+  "role": "text",
+  "meaning": "text at the bottom center of a box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Bottom Center"
+  ]
+ },
+ {
+  "name": "TextBoxAlignBottomLeft",
+  "role": "text",
+  "meaning": "text at the bottom left of a box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Bottom Left"
+  ]
+ },
+ {
+  "name": "TextBoxAlignBottomRight",
+  "role": "text",
+  "meaning": "text at the bottom right of a box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Bottom Right"
+  ]
+ },
+ {
+  "name": "TextBoxAlignCenter",
+  "role": "text",
+  "meaning": "text in the middle of a box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Center"
+  ]
+ },
+ {
+  "name": "TextBoxAlignMiddle",
+  "role": "text",
+  "meaning": "text at the middle of a box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Middle"
+  ]
+ },
+ {
+  "name": "TextBoxAlignMiddle90",
+  "role": "text",
+  "meaning": "text at the middle of a box, turned a quarter to the right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Middle Rotate 90"
+  ]
+ },
+ {
+  "name": "TextBoxAlignMiddleLeft",
+  "role": "text",
+  "meaning": "text at the middle left of a box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Middle Left"
+  ]
+ },
+ {
+  "name": "TextBoxAlignMiddleRight",
+  "role": "text",
+  "meaning": "text at the middle right of a box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Middle Right"
+  ]
+ },
+ {
+  "name": "TextBoxAlignTop",
+  "role": "text",
+  "meaning": "text at the top of a box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Top"
+  ]
+ },
+ {
+  "name": "TextBoxAlignTop90",
+  "role": "text",
+  "meaning": "text at the top of a box, turned a quarter to the right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Top Rotate 90"
+  ]
+ },
+ {
+  "name": "TextBoxAlignTopCenter",
+  "role": "text",
+  "meaning": "text at the top center of a box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Top Center"
+  ]
+ },
+ {
+  "name": "TextBoxAlignTopLeft",
+  "role": "text",
+  "meaning": "text at the top left of a box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Top Left"
+  ]
+ },
+ {
+  "name": "TextBoxAlignTopRight",
+  "role": "text",
+  "meaning": "text at the top right of a box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "TextBox Align Top Right"
+  ]
+ },
+ {
+  "name": "TooltipQuoteOff",
+  "role": "status",
+  "meaning": "the tip: off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Tooltip Quote Off"
   ]
  }
 ]

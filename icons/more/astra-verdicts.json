@@ -2433,5 +2433,832 @@
   "defects": [],
   "drawing": "9d96b7f7122074d7",
   "reviewed": "2026-12-22"
+ },
+ "TagOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0edb5b24d83429c6",
+  "reviewed": "2026-12-22"
+ },
+ "LinkOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1320de08f21e2a12",
+  "reviewed": "2026-12-22"
+ },
+ "CommentOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e3f12e89d9906a38",
+  "reviewed": "2026-12-22"
+ },
+ "LocationOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "32bc38b601763408",
+  "reviewed": "2026-12-22"
+ },
+ "HeartOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4c75eaafc0076123",
+  "reviewed": "2026-12-22"
+ },
+ "FlagOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f26219e942f4f20f",
+  "reviewed": "2026-12-22"
+ },
+ "CircleOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "47ca3e4b229a49dd",
+  "reviewed": "2026-12-22"
+ },
+ "DesktopOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b7951e8ad277e9fd",
+  "reviewed": "2026-12-22"
+ },
+ "LaptopOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c2f0d10caa5fa022",
+  "reviewed": "2026-12-22"
+ },
+ "TimerOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d6ac12c561dafc3f",
+  "reviewed": "2026-12-22"
+ },
+ "VideoOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0e3fd3f33b1d8015",
+  "reviewed": "2026-12-22"
+ },
+ "PauseOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0321672bab6a1cbd",
+  "reviewed": "2026-12-22"
+ },
+ "EditOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5571349672e7c621",
+  "reviewed": "2026-12-22"
+ },
+ "BeakerOff": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 and 20 px: the lower-left sloping shoulder ends in a partially inked, frayed pixel. Align its free end to a pixel centre and give it a solid terminal pixel while preserving the clearance from the slash.",
+   "Regular and accent, 20 px: the right neck ends in a short, blurred outward kink that is absent at 16 px. Terminate the vertical neck cleanly on a solid pixel, matching the 16 px silhouette."
+  ],
+  "drawing": "77a27747af323f6b",
+  "reviewed": "2026-12-22"
+ },
+ "BriefcaseOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9a841c09d08dd0b5",
+  "reviewed": "2026-12-22"
+ },
+ "DialpadOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8065fbb11a1175f8",
+  "reviewed": "2026-12-22"
+ },
+ "EyedropperOff": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 px and 20 px: the barrel and handle have grey fringe pixels along both sides of the off slash, compromising the 1 px knockout. Cut both shapes back to leave a clean, fully clear pixel gap along the entire slash.",
+   "Filled, 16 px and 20 px: the barrel's lower-left outline has partially inked corner pixels where Regular has solid pixels. Match Regular's outer pixel silhouette and fill inward."
+  ],
+  "drawing": "3c947999e5daf8b3",
+  "reviewed": "2026-12-22"
+ },
+ "FilmstripOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "43c3b16cb50cd95a",
+  "reviewed": "2026-12-22"
+ },
+ "RouterOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9fdf382bcafc9d75",
+  "reviewed": "2026-12-22"
+ },
+ "USBOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "79a687a1470770b3",
+  "reviewed": "2026-12-22"
+ },
+ "WindowMultipleOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "003cdac943d763cd",
+  "reviewed": "2026-12-22"
+ },
+ "TooltipQuoteOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4449637a40519b26",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowUpRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b9b27a8cbdff9ef7",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowUpLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6606d06ce3230ddc",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowDownRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "77aff8ca70c9fc31",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowDownLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "11ff41272afe0cc7",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowTurnDownLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "372b58bd63e80d89",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowTurnDownRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a36243f7c2b41bc5",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowTurnUpLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0f9e85acc63d659c",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowTurnRightUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a9450554b230a22a",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowTurnRightDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fb1a1b4b58fe15a9",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowTurnLeftUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "56bcc73ef9f091b3",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowTurnLeftDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "558d13a82abf3564",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowTurnDownUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2bd2d0650e6e6133",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowTurnUpDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3dbd4af7b67f21ff",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowTurnRightLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e00e8f9b720ac2c4",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowTurnLeftRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "90cc1ca77e888f04",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowBidirectionalLeftRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ae1332ccb9df5451",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowBidirectionalUpDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6af974cb2e1c54d8",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowTurnBidirectionalDownRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "509d2adceba36eca",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowMaximizeTopLeftBottomRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6424a01b8cf73672",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowCurveDownLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cf0410f89f43f15f",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowCurveDownRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "57d04b6290b40dfe",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowCurveUpLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2ad41262752ffca3",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowCurveUpRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fc80cebf7c4d5bc8",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowCircleDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "823afd6bf6f9c26c",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowCircleUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "36d0dcc1fdd3eada",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowCircleRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6fa59668305e481d",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowCircleLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "392152ded18cde51",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowCircleUpRight": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px and 20 px in Regular, Filled and Accent, the arrowhead\u2019s outer tip pixel is partially inked. Square the outer corner at the pixel level so both arms meet in one fully solid pixel, with a fully knocked-out tip in Filled."
+  ],
+  "drawing": "5e6f809201e43a89",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowCircleUpLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4d24441a02f97e03",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowCircleDownRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "70f6e05e47ed467e",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowSquareDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9cab2eca9cc10161",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowSquareUpRight": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px and 20 px in Regular, Filled and Accent, the arrowhead's upper-right tip is partially inked. Make the two arms meet in one fully solid pixel.",
+   "At 16 px and 20 px in all three styles, the diagonal shaft's lower-left end is partially inked. Adjust the endpoint so its final pixel has full coverage."
+  ],
+  "drawing": "43fcad0f67a04e55",
+  "reviewed": "2026-12-22"
+ },
+ "ChevronCircleDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5d989d1f30a4a7a0",
+  "reviewed": "2026-12-22"
+ },
+ "ChevronDoubleDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ef3b9685b7485873",
+  "reviewed": "2026-12-22"
+ },
+ "ChevronCircleUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b82ebf3d2ed50e6b",
+  "reviewed": "2026-12-22"
+ },
+ "ChevronDoubleUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "938be5d266c6d870",
+  "reviewed": "2026-12-22"
+ },
+ "ChevronCircleRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5352c718222bd209",
+  "reviewed": "2026-12-22"
+ },
+ "ChevronDoubleRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c57718b69ecee7d2",
+  "reviewed": "2026-12-22"
+ },
+ "ChevronCircleLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dfdb4236143d22dc",
+  "reviewed": "2026-12-22"
+ },
+ "ChevronDoubleLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0991dca6a77376ab",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowStepIn": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3d40bbf93245bf9a",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowStepOut": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bb34b0a4334a4586",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowStepInRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "468acbb2fbdd1bb8",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowStepInLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ac539e834fcffa0e",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowStepInDiagonalDownLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8f2039f8cb0defc0",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowStepOver": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9d0bc54290fda6a1",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowStepBack": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "36e9246361f858fb",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowSortDownLines": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4695936f5d0f524d",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowSortUpLines": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bd974ab7dd9fe591",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowUpExclamation": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5d38828cb1b0282d",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowDownExclamation": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c724f8fb1329860c",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowAutofitWidth": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dcace18a3bbfa177",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowAutofitHeight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7ec3162d31e53c43",
+  "reviewed": "2026-12-22"
+ },
+ "ArrowMinimizeTopLeftBottomRight": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular, 16 px and 20 px: Both inward-facing arrowhead tips are slightly grey. Fully ink each corner pixel so the two arms meet in a single solid tip matching the shaft and arm weight."
+  ],
+  "drawing": "a144c7e709460036",
+  "reviewed": "2026-12-22"
+ },
+ "CaretDownRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c473fd57b5046e44",
+  "reviewed": "2026-12-22"
+ },
+ "TextAlignJustify": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "53feedaa903fb6ab",
+  "reviewed": "2026-12-22"
+ },
+ "TextAlignJustifyLow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "01ba2c1bf96f9595",
+  "reviewed": "2026-12-22"
+ },
+ "TextIndentIncrease": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "34e2b8e4f0ef388a",
+  "reviewed": "2026-12-22"
+ },
+ "TextIndentDecrease": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cf86b4e55e93f42f",
+  "reviewed": "2026-12-22"
+ },
+ "TextAlignLeft90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fa39ff376eaebe92",
+  "reviewed": "2026-12-22"
+ },
+ "TextAlignRight90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8e74392bce6aed02",
+  "reviewed": "2026-12-22"
+ },
+ "TextAlignCenter90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1a90601d94297724",
+  "reviewed": "2026-12-22"
+ },
+ "TextAlignJustify90": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular, 16 px: The four strokes sit half a pixel left of centre, leaving 1 px on the left and 2 px on the right. Move the two right-hand strokes 1 px right to give equal margins and symmetric 3/4/3 px gaps. Keep the centred 20 px version unchanged."
+  ],
+  "drawing": "a5e6062de2b80fe2",
+  "reviewed": "2026-12-22"
+ },
+ "TextAlignJustifyLow90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "18f52ba3fff139d2",
+  "reviewed": "2026-12-22"
+ },
+ "TextIndentIncrease90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2533e80fecb91494",
+  "reviewed": "2026-12-22"
+ },
+ "TextIndentDecrease90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "08cabc175211d828",
+  "reviewed": "2026-12-22"
+ },
+ "TextBulletList90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "23c8a9802fba7cb8",
+  "reviewed": "2026-12-22"
+ },
+ "TextAlignLeft270": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "40ae9eb39de08743",
+  "reviewed": "2026-12-22"
+ },
+ "TextAlignRight270": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f1fb98544949a7e9",
+  "reviewed": "2026-12-22"
+ },
+ "TextAlignCenter270": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e838cf3dff3df098",
+  "reviewed": "2026-12-22"
+ },
+ "TextAlignJustify270": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "44211025a15e7423",
+  "reviewed": "2026-12-22"
+ },
+ "TextAlignJustifyLow270": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "24c9d3594b9c2bc0",
+  "reviewed": "2026-12-22"
+ },
+ "TextIndentIncrease270": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b722de6979cf55d8",
+  "reviewed": "2026-12-22"
+ },
+ "TextIndentDecrease270": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cf8fc8763b17b12a",
+  "reviewed": "2026-12-22"
+ },
+ "TextBulletList270": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "54f1ac5d369f47e7",
+  "reviewed": "2026-12-22"
+ },
+ "TextColumnTwo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "82fea3682303196c",
+  "reviewed": "2026-12-22"
+ },
+ "TextColumnThree": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "734161283d8a14f0",
+  "reviewed": "2026-12-22"
+ },
+ "TextColumnTwoLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1a0ba2918e9757eb",
+  "reviewed": "2026-12-22"
+ },
+ "TextColumnTwoRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f2f7cbe452dbd867",
+  "reviewed": "2026-12-22"
+ },
+ "TextColumnOneNarrow": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular, 16 px: the four lines span only 13 px vertically, leaving an extra pixel below. Place them on rows 1, 5, 10 and 14 to fill the live area symmetrically.",
+   "Regular, 20 px: the column spans only 16 px vertically. Place the lines on rows 1, 7, 12 and 18 to fill the 18 px live area symmetrically.",
+   "Regular, 16 and 20 px: the rightmost pixel of each horizontal stroke is slightly under-inked. Adjust the round-cap endpoints so every terminal pixel is fully opaque."
+  ],
+  "drawing": "d78cbd6fa6b297a1",
+  "reviewed": "2026-12-22"
+ },
+ "TextPositionSquareLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d6b2c92232551877",
+  "reviewed": "2026-12-22"
+ },
+ "TextPositionSquareRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e487b9db720ad75a",
+  "reviewed": "2026-12-22"
+ },
+ "TextPositionSquare": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px in all three styles, the entire glyph sits half a pixel too high, leaving 1 px above and 2 px below. Centre it vertically by extending the object down one pixel and moving the lower pair of side strokes and bottom line down one pixel. Preserve the current 20 px geometry."
+  ],
+  "drawing": "87175519697d209b",
+  "reviewed": "2026-12-22"
+ },
+ "TextPositionTopBottom": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "04ef6d86d67700f5",
+  "reviewed": "2026-12-22"
+ },
+ "TextPositionFront": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fc739c612391380b",
+  "reviewed": "2026-12-22"
+ },
+ "TextPositionLine": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7364f046cff498e8",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignTopLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e30d7eb81ed468c4",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignTopCenter": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9192b1e9246e6a18",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignTopRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "57783cd1a16764c0",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignTop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "10c5a326eb3fd404",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignTop90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dcb759247f8e0fc0",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignMiddleLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "54ea1dffacd43f6a",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignCenter": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "161af81a428098dc",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignMiddleRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dcbc2edb937da509",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignMiddle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "30e76c7b1d37c7ec",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignMiddle90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ca318de6093cad5b",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignBottomLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9c63f38fb31e70a1",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignBottomCenter": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "17311459a7ff1106",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignBottomRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "06c97f5ca3cb2ab4",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignBottom": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0699dea102c987d8",
+  "reviewed": "2026-12-22"
+ },
+ "TextBoxAlignBottom90": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "62d4f9e2460b90ee",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentPageTopLeft": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 and 20 px in all three styles, the top of the numeral 1 has a partially inked apex. Align the diagonal and vertical strokes to meet at a single solid pixel, with a fully clear knockout in Filled."
+  ],
+  "drawing": "e19c2463a45ccb53",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentPageTopCenter": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px and 20 px in all three styles, the top pixel of the numeral 1 is partially inked where the diagonal meets the stem. Adjust the join so the apex is fully solid in Regular and Accent and fully knocked out in Filled."
+  ],
+  "drawing": "a1e3a351a5a0a4c8",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentPageTopRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ec525e8b32bc8ac3",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentPageBottomLeft": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px and 20 px in all three styles, the top of the numeral 1 has a partially inked pixel where the diagonal meets the stem. Adjust the apex geometry so the top pixel is fully inked in Regular and Accent and fully knocked out in Filled."
+  ],
+  "drawing": "74f49885343bd0e6",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentPageBottomCenter": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e55d7a3944ad5542",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentPageBottomRight": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px and 20 px in all three styles, the top of the numeral 1 has a partially inked apex. Align the diagonal and vertical stem to meet in one fully inked pixel, with a fully cleared equivalent in Filled."
+  ],
+  "drawing": "6e9df3b5c4eadc63",
+  "reviewed": "2026-12-22"
+ },
+ "TableFreezeRow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c6cf572dc3a5298b",
+  "reviewed": "2026-12-22"
+ },
+ "TableFreezeColumn": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "125f8f0c7ea019ca",
+  "reviewed": "2026-12-22"
+ },
+ "TableFreezeColumnAndRow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "55377e040e4e02a2",
+  "reviewed": "2026-12-22"
+ },
+ "TableBottomRow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "abcce435527eaa44",
+  "reviewed": "2026-12-22"
  }
 }
