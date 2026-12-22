@@ -3235,6 +3235,7 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
     }
     uint32_t failures = st->invalidate_fail_seq;
     int repaints = st->full_invalidate_count;
+    st->dpi_fit_gen++; /* A resize whose callback asked for this one leaves the size to it. */
     st->dpi_change_depth++; /* The logical size is taken below, once the change holds. */
     RECT frame = outer, now = client;
     bool moved = false;
@@ -3275,6 +3276,7 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
         return false;
     }
     sync_logical_size_from_client(window, handle, dpi);
+    st->dpi_commit_gen++;
     record_normal_rect_if_normal(window, handle);
     return true;
 }
@@ -3287,14 +3289,14 @@ static bool settle(im_window *window, bool ok) {
     im_window_error error = window->last_error;
     bool dismiss = st->owes_dismiss, dpi_changed = st->owes_dpi;
     st->settling = st->owes_dismiss = st->owes_dpi = false;
-    if (dpi_changed) {
+    /* The pop-ups first: those that the app opens for the new scale stay. */
+    if (dismiss) im_win_popup_dismiss_for_owner(window);
+    if (dpi_changed && window->state == st && st->instance_id == sid && !st->closing && !st->close_pending) {
         int dpi = effective_window_dpi(window, st->native);
         window->pending_count = 0;
         window->pending_overflow = true;
         send(window, st->native, (im_event){.kind = IM_DPI_CHANGED, .dpi = dpi, .scale = (float)dpi / 96.0f});
     }
-    if (dismiss && window->state == st && st->instance_id == sid && !st->closing && !st->close_pending)
-        im_win_popup_dismiss_for_owner(window);
     window->last_error = error;
     return ok;
 }

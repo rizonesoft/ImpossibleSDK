@@ -984,6 +984,8 @@ static bool client_is(const RECT *client, int width_dip, int height_dip, int dpi
 /* The next resize takes the window to a monitor of another scale, as it does when most of what is left lies there. */
 static WNDPROC crossing_original;
 static int crossing_dpi, crossed_width, crossed_max;
+static im_popup_handle crossed_old, crossed_new;
+static bool crossed_open;
 
 static LRESULT CALLBACK cross_on_resize(HWND h, UINT message, WPARAM wide, LPARAM longer) {
     LRESULT result = crossing_original(h, message, wide, longer);
@@ -1001,7 +1003,15 @@ static bool see_dpi_change(im_window *w, const im_event *event) {
     if (event->kind != IM_DPI_CHANGED) return false;
     crossed_width = w->width;
     crossed_max = w->state->max_width;
+    crossed_open = im_popup_is_open(crossed_old);
+    crossed_new = im_popup_open(w, &(im_popup_config){.anchor = {0, 0, 40, 20}, .width_dip = 60, .height_dip = 40,
+                                                      .anchor_is_client_dip = true});
     return true;
+}
+
+static void limit_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window_set_max_size(user, 400, 0);
 }
 
 static int test_max_size(void) {
@@ -1113,9 +1123,13 @@ static int test_max_size(void) {
     crossing_original = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)cross_on_resize);
     w.event = see_dpi_change;
     crossing_dpi = other;
-    CHECK(im_window_set_max_size(&w, 400, 305) && GetClientRect(h, &client) && client_is(&client, 400, 305, other) &&
+    seen = (settled_shrink){.window = &w};
+    crossed_old = im_popup_open(&w, &menu);
+    CHECK(crossed_old && im_window_set_max_size(&w, 400, 305) && GetClientRect(h, &client) && client_is(&client, 400, 305, other) &&
           w.width == 400 && w.height == 305, "a shrink that ends on another scale holds the limit there");
     CHECK(crossed_width == 400 && crossed_max == 400, "and the app hears of the scale once it does");
+    CHECK(seen.called && !crossed_open && im_popup_is_open(crossed_new), "after its pop-ups closed, so a new one stays");
+    im_popup_close(crossed_new);
     SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)crossing_original);
     w.event = NULL;
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
@@ -1131,6 +1145,13 @@ static int test_max_size(void) {
                        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) && im_window_set_max_size(&w, 400, 0) &&
           GetClientRect(h, &client) && client.right == dip_px(400, dpi) && client.bottom == dip_px(400, dpi) - 1,
           "an axis without a limit keeps its pixels");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 300, 400), "smaller, without a limit");
+    im_popup_config limiter = menu;
+    limiter.on_dismiss = limit_on_dismiss;
+    limiter.user = &w;
+    CHECK(im_popup_open(&w, &limiter) && !im_window_set_client_size(&w, 500, 400) && GetClientRect(h, &client) &&
+          client_is(&client, 400, 400, dpi) && w.width == 400 && w.state->logical_width == 400,
+          "a limit set by a callback of a resize has the last word");
     CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "back to the first size");
     /* Windows keeps a captioned window about 118 client DIPs wide, whatever the tracking size says. */
     CHECK(im_window_set_min_size(&w, 60, 60) && !im_window_set_max_size(&w, 60, 60) && GetClientRect(h, &client) &&
