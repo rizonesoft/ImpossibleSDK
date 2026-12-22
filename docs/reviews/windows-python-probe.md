@@ -573,4 +573,4 @@ OVERALL: needs-attention
 
 ## Writer note: round 15, and the end of the review
 
-All three findings are about the cleanup and the choice of launcher in one native test, and are repaired: only a program named `py.exe` counts as a launcher, it is looked for on PATH first, and each process is ended on its own with four tries. Nothing new was found in `tools/private_desktop.py` since round 11, so no further round was asked for.
+All three findings are about the cleanup and the choice of launcher in one native test, and are repaired: only a program named `py.exe` counts as a launcher, it is looked for on PATH first, and each process is ended on its own with four tries. Since round 11 the only finding in `tools/private_desktop.py` is the P3 about a stale descriptor, answered under round 13, so no further round was asked for.
