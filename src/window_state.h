@@ -44,7 +44,7 @@ typedef struct im_window_state {
     bool has_dpi_origin; /* Where Windows wants the window on the monitor that it came to. */
     POINT dpi_origin;
     uint32_t dpi_change_gen; /* Counts the changes of scale, of which the app hears the last. */
-    uint32_t dpi_changed_at; /* When the scale of a window neither snapped nor in full screen last changed, or 0. */
+    uint32_t dpi_changed_at; /* When the scale of a window that was not snapped last changed, or 0. */
     bool caption_icon_down;
     int logical_width;
     int logical_height;

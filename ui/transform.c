@@ -40,7 +40,7 @@ static __int128 round_shift_right_128(__int128 v, int shift) {
 void im_udiv128_u64(unsigned __int128 num, uint64_t den, unsigned __int128 *quotient) {
     uint64_t hi = (uint64_t)(num >> 64), lo = (uint64_t)num;
     if (den == 0u || hi == 0u) {
-        *quotient = den == 0u ? 0u : lo / den;
+        *quotient = den == 0u || lo < den ? 0u : lo / den;
         return;
     }
     uint64_t q_hi = 0u;

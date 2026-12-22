@@ -1982,7 +1982,7 @@ dispatch:
         use_default = true;
         if (st && st->dpi_changed_at && (win_event_now_ms() | 1u) - st->dpi_changed_at >= 5000u) st->dpi_changed_at = 0;
         if (st && pos && pos->flags == (0x01080000 | SWP_NOZORDER | SWP_NOACTIVATE) && st->dpi_changed_at && st->drawn_normal && !st->in_size_move &&
-            !st->pending_dpi_fit_on_restore && !window_snapped(handle) && GetWindowRect(handle, &outer)) {
+            !st->caption_fullscreen && !st->pending_dpi_fit_on_restore && !window_snapped(handle) && GetWindowRect(handle, &outer)) {
             pos->cx = outer.right - outer.left;
             pos->cy = outer.bottom - outer.top;
         }
@@ -2529,7 +2529,7 @@ dispatch:
         if (window->state == st && st && st->instance_id == sid) {
             st->current_dpi = dpi;
             change = ++st->dpi_change_gen;
-            st->dpi_changed_at = st->caption_fullscreen || window_snapped(handle) ? 0u : win_event_now_ms() | 1u;
+            st->dpi_changed_at = window_snapped(handle) ? 0u : win_event_now_ms() | 1u;
             if (!st->caption_fullscreen && st->caption_test && !window->backdrop_active && g_dwm_extend) {
                 dwm_margins margins = {0, 0, dip_to_px(st->caption_height, dpi), 0};
                 (void)g_dwm_extend(handle, &margins);
