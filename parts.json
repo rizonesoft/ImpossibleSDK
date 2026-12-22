@@ -19,6 +19,8 @@
     "src/thread.c",
     "src/worker.c",
     "src/worker_win.c",
+    "src/sound_out.c",
+    "src/sound_win.c",
     "src/gpu/gpu_win.c"
   ],
   "parts": [
@@ -155,6 +157,16 @@
       ],
       "sources": [
         "parts/inflate/inflate.c"
+      ]
+    },
+    {
+      "name": "mix",
+      "folder": "parts/mix",
+      "depends": [],
+      "sources": [
+        "parts/mix/mix.c",
+        "parts/mix/resample.c",
+        "parts/mix/resample_data.c"
       ]
     },
     {

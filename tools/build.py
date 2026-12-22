@@ -46,6 +46,7 @@ _MODULE_WEIGHTS = {
     "test_file_reader": 2,
     "test_thread": 2,
     "test_worker": 2,
+    "test_sound": 30,
     "test_winvm": 1,
     "test_program_limits": 500,
     "test_new_app": 200,
