@@ -60,7 +60,6 @@ MAX_HEARTBEAT_STILLS = 6
 # Maximum consecutive heartbeats a live background task or bosun job may suppress stillness without a tree change:
 # 36 heartbeats at 5 minutes (3 hours) covers a combined build+prove run while ensuring a hung process still trips.
 MAX_LIVE_WORK_HEARTBEATS = 36
-SHELLS = frozenset({"bash", "sh", "dash", "zsh", "fish", "pwsh", "powershell", "cmd"})  # what an agent runs its work through
 SCOPES = ("plan", "phase")
 # Claude Code stops a Stop hook at the timeout .claude/settings.json gives it (60 seconds) and treats that as a
 # non-blocking error, so the hook keeps its own deadline well inside it and still has time to record a failure.
@@ -924,23 +923,28 @@ def _agent_pid(root: str, launch_tag: str) -> int | None:
     return pid if type(pid) is int and pid > 1 else None
 
 
+def _speaks_to_its_parent(proc_root: str, pid: int) -> bool:
+    """Whether a process both reads from and writes to a pipe or a socket, as a helper that answers its agent does (an MCP
+    server). A command an agent runs has its output in a file or on a terminal, or reads nothing."""
+    try:
+        ends = [os.readlink(os.path.join(proc_root, str(pid), "fd", end)) for end in ("0", "1")]
+    except OSError:
+        return False
+    return all(end.startswith(("pipe:", "socket:")) for end in ends)
+
+
 def _is_agent_or_helper(proc_root: str, pid: int, agent: int) -> bool:
-    """Whether a process is the run's agent or belongs to a helper the agent keeps (an MCP server), which lives as long as
-    the agent and says nothing about work. An agent runs its work through a shell and starts its helpers directly, so the
-    agent's own child on the way down to `pid` tells which it is. Work whose parent has exited no longer leads to the
-    agent and counts as work."""
+    """Whether a process is the run's agent or belongs to a helper the agent keeps, which lives as long as the agent and
+    says nothing about work. The agent's own child on the way down to `pid` tells which it is, by what it reads and
+    writes and not by its name, because a shell can replace itself with the command it runs. Work whose parent has
+    exited no longer leads to the agent and counts as work."""
     child, seen = pid, set()
     while child != agent:
         parent = _parent_pid(proc_root, child)
         if parent <= 1 or parent in seen:
             return False
         if parent == agent:
-            try:
-                with open(os.path.join(proc_root, str(child), "cmdline"), "rb") as fh:
-                    program = os.path.basename(fh.read().split(b"\0")[0].decode("utf-8", "replace"))
-            except OSError:
-                return False
-            return program.lstrip("-").removesuffix(".exe") not in SHELLS
+            return _speaks_to_its_parent(proc_root, child)
         seen.add(parent)
         child = parent
     return True

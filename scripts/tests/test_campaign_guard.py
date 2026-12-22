@@ -19,7 +19,8 @@ def _git(root: Path, *args: str) -> None:
 
 
 def _write_proc_entry(proc_root: Path, pid: int, *, state: str = "S", ppid: int = 1,
-                      cmdline: list[str], environ: dict[str, str] | None = None) -> None:
+                      cmdline: list[str], environ: dict[str, str] | None = None,
+                      stdio: tuple[str, str] = ("/dev/null", "/tmp/output")) -> None:
     entry = proc_root / str(pid)
     entry.mkdir(parents=True, exist_ok=True)
     (entry / "stat").write_text(f"{pid} (proc) {state} {ppid} 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 0 0 0\n",
@@ -27,6 +28,10 @@ def _write_proc_entry(proc_root: Path, pid: int, *, state: str = "S", ppid: int 
     (entry / "cmdline").write_bytes(b"\0".join(a.encode("utf-8") for a in cmdline) + b"\0")
     env_items = [f"{k}={v}".encode("utf-8") for k, v in (environ or {}).items()]
     (entry / "environ").write_bytes(b"\0".join(env_items) + (b"\0" if env_items else b""))
+    (entry / "fd").mkdir(exist_ok=True)
+    for end, target in enumerate(stdio):
+        (entry / "fd" / str(end)).unlink(missing_ok=True)
+        (entry / "fd" / str(end)).symlink_to(target)
 
 
 class HeartbeatStillLiveWorkTests(unittest.TestCase):
@@ -79,7 +84,8 @@ class HeartbeatStillLiveWorkTests(unittest.TestCase):
         (self.root / "build" / "unattended-run.json").write_text(
             json.dumps({"session": "tag-1", "pgid": 43001, **marker}), encoding="utf-8")
         _write_proc_entry(self.proc, 43001, cmdline=["claude"], environ=self.TAG)
-        _write_proc_entry(self.proc, 43002, ppid=43001, cmdline=["/usr/bin/node.exe", "server.mjs"], environ=self.TAG)
+        _write_proc_entry(self.proc, 43002, ppid=43001, cmdline=["/usr/bin/node.exe", "server.mjs"], environ=self.TAG,
+                          stdio=("socket:[11]", "socket:[12]"))
         _write_proc_entry(self.proc, 43003, ppid=43002, cmdline=["bash", "-c", "watch"], environ=self.TAG)
 
     def _live(self) -> str:
@@ -105,6 +111,14 @@ class HeartbeatStillLiveWorkTests(unittest.TestCase):
         self.assertIn("43004", self._live())
         self.assertIn("live background task", self._beat())
 
+    def test_a_command_that_replaced_its_shell_counts_as_live(self) -> None:
+        self._launched()
+        for stdio in (("/dev/null", "/tmp/output"), ("socket:[13]", "/tmp/output"), ("/dev/null", "pipe:[14]")):
+            with self.subTest(stdio=stdio):
+                _write_proc_entry(self.proc, 43007, ppid=43001, cmdline=["python3", "tools/prove.py"],
+                                  environ=self.TAG, stdio=stdio)
+                self.assertIn("43007", self._live())
+
     def test_work_whose_parent_has_exited_counts_as_live(self) -> None:
         self._launched()
         _write_proc_entry(self.proc, 43005, ppid=1, cmdline=["python3", "tools/prove.py"], environ=self.TAG)
@@ -120,7 +134,7 @@ class HeartbeatStillLiveWorkTests(unittest.TestCase):
         for pgid in (float("inf"), "43001", None, True, 0):
             with self.subTest(pgid=pgid):
                 self._launched(pgid=pgid)
-                self.assertIn("43001", self._live())
+                self.assertIn("background task", self._live())
 
     def test_heartbeat_still_counts_live_bosun_job_for_repo_as_progress(self) -> None:
         _write_proc_entry(
