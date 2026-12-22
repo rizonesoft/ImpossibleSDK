@@ -3218,3 +3218,1152 @@ glyph("ChromeFullScreenContrast", "full screen" + HC, styles=R)(lambda n: corner
 glyph("ChromeBackToWindowContrast", "leave full screen" + HC, styles=R)(lambda n: corners2(n, True))
 glyph("RestartUpdate", "restart to update (a turning arrow with an arrow down in the corner)", styles=RA, offcentre=True)(
     lambda n: cut_back(raw("Refresh", n), badge(n, "down")))
+
+
+
+
+# ---------------------------------------------------------------- batch: print layouts, hole punching and stapling
+# One sheet serves them all: a plain page, standing (Portrait) or lying (Landscape). What the printer does to it is the accent.
+def sheet_box(n, wide):
+    """The inside of the sheet, in whole pixels."""
+    x0, y0, x1, y1 = S(n, (3, 2, 13, 14), (4, 2, 16, 18))
+    return (y0, x0, y1, x1) if wide else (x0, y0, x1, y1)
+
+
+def sheet(n, wide):
+    x0, y0, x1, y1 = sheet_box(n, wide)
+    return Part(rrect(x0 - 0.5, y0 - 0.5, x1 + 0.5, y1 + 0.5, 0.5), name="sheet", closed=True)
+
+
+def text_lines(x0, y0, x1, y1, short=0, acc=True):
+    """Lines of text in a box of whole pixels, one every second row; the last is shorter by `short`."""
+    out = []
+    for i, y in enumerate(range(y0, y1, 2)):
+        end = x1 - (short if y + 2 >= y1 and x1 - x0 > short else 0)
+        dot = end - x0 == 1                                      # a line of one pixel is that pixel, not a round cap
+        out.append(Part(rrect(x0, y, end, y + 1, 0) if dot else Path().M(x0 + 0.5, y + 0.5).H(end - 0.5).s(), role="solid" if dot else "stroke", acc=acc, name=f"text{i}"))
+    return out
+
+
+def page_margin(n, wide, side, top):
+    x0, y0, x1, y1 = sheet_box(n, wide)
+    return [sheet(n, wide)] + text_lines(x0 + side, y0 + top, x1 - side, y1 - top)
+
+
+for _way in ("Portrait", "Landscape"):
+    for _kind, _say, _in in (("Narrow", "narrow", ((1, 1), (1, 1))), ("Normal", "normal", ((2, 2), (3, 3))), ("Moderate", "moderate", ((2, 3), (2, 4))), ("Wide", "wide", ((3, 3), (4, 4)))):
+        glyph(f"PageMargin{_way}{_kind}", f"{_say} page margins on a {_way.lower()} page: the lines of text show how much of it is left", styles=RA, offcentre=True)(
+            lambda n, w=_way == "Landscape", m=_in: page_margin(n, w, *S(n, *m)))
+
+
+def pages_per_sheet(n, wide, count):
+    x0, y0, x1, y1 = sheet_box(n, wide)
+    split = lambda a, b, two: [(a + 1, (a + b) // 2 - 1), ((a + b) // 2 + 1, b - 1)] if two else [(a + 1, b - 1)]
+    cols, rows = split(x0, x1, count == 4 or (count == 2 and wide)), split(y0, y1, count == 4 or (count == 2 and not wide))
+    return [sheet(n, wide)] + [Part(rrect(a, c, b, d, 0), role="solid", acc=True, name=f"page{a}{c}") for a, b in cols for c, d in rows]
+
+
+for _name, _count in (("One", 1), ("Two", 2), ("Four", 4)):
+    for _way in ("Portrait", "Landscape"):
+        glyph(f"PPS{_name}{_way}", f"{_name.lower()} page{'s' if _count > 1 else ''} on each {_way.lower()} sheet", styles=RA, offcentre=True)(
+            lambda n, w=_way == "Landscape", c=_count: pages_per_sheet(n, w, c))
+
+
+def along(n, wide, edge, inset):
+    """Two points along an edge of the sheet, `inset` in from it, a quarter and three quarters of the way."""
+    x0, y0, x1, y1 = sheet_box(n, wide)
+    if edge in ("Left", "Right"):
+        x, q = (x0 + inset if edge == "Left" else x1 - inset), S(n, 3, 4)
+        return [(x, y0 + q), (x, y1 - q)]
+    y, q = (y0 + inset if edge == "Top" else y1 - inset), S(n, 3, 4)
+    return [(x0 + q, y), (x1 - q, y)]
+
+
+def punched(n, wide, edge):
+    return [sheet(n, wide)] + [Part(circle(x, y, 1), role="solid", acc=True, name=f"hole{i}") for i, (x, y) in enumerate(along(n, wide, edge, 2))]
+
+
+def stapled(n, wide, where):
+    """where: a corner (one slanted staple), an edge (two staples along it) or BookBinding (two staples on the fold)."""
+    x0, y0, x1, y1 = sheet_box(n, wide)
+    if where == "BookBinding":
+        x, q = (x0 + x1) // 2 - 0.5, S(n, 3, 4)
+        return [sheet(n, wide), Part(Path().M(x, y0 - 0.5).V(y1 + 0.5).s(), name="fold", join=("sheet",))] + [
+            y for i, v in enumerate((y0 + q + 0.5, y1 - q - 0.5)) for y in (
+                Part(rrect(x - 2.5, v - 1.5, x + 2.5, v + 1.5, 0), role="solid", hole=True, name=f"room{i}"),
+                Part(rrect(x - 1.5, v - 0.5, x + 1.5, v + 0.5, 0), role="solid", acc=True, name=f"staple{i}"))]
+    if where in ("Left", "Right", "Top", "Bottom"):
+        stands = where in ("Left", "Right")
+        (a, b), at = ((y0, y1), x0 + 1.5 if where == "Left" else x1 - 1.5) if stands else ((x0, x1), y0 + 1.5 if where == "Top" else y1 - 1.5)
+        q = {10: 1, 12: 2, 16: 3}[b - a]                       # each staple is 3 px long
+        out = [Part((Path().M(at, u + 0.5).V(u + 2.5) if stands else Path().M(u + 0.5, at).H(u + 2.5)).s(), acc=True, name=f"staple{i}")
+               for i, u in enumerate((a + q, b - q - 3))]
+        return [sheet(n, wide)] + out
+    k = S(n, 3.5, 4.5)
+    x, sx = (x0, 1) if "Left" in where else (x1, -1)
+    y, sy = (y0, 1) if "Top" in where else (y1, -1)
+    return [sheet(n, wide), Part(Path().M(x + sx * 1.5, y + sy * k).L(x + sx * k, y + sy * 1.5).s(), acc=True, name="staple")]
+
+
+for _way in ("Portrait", "Landscape"):
+    for _edge in ("Left", "Right", "Top", "Bottom"):
+        glyph(f"HolePunch{_way}{_edge}", f"punch holes along the {_edge.lower()} of a {_way.lower()} page", styles=RA, offcentre=True)(
+            lambda n, w=_way == "Landscape", e=_edge: punched(n, w, e))
+        glyph(f"Stapling{_way}Two{_edge}", f"two staples along the {_edge.lower()} of a {_way.lower()} page", styles=RA, offcentre=True)(
+            lambda n, w=_way == "Landscape", e=_edge: stapled(n, w, e))
+    for _corner in ("TopLeft", "TopRight", "BottomLeft", "BottomRight"):
+        glyph(f"Stapling{_way}{_corner}", f"one staple in the {'top' if 'Top' in _corner else 'bottom'} {'left' if 'Left' in _corner else 'right'} corner of a {_way.lower()} page", styles=RA, offcentre=True)(
+            lambda n, w=_way == "Landscape", c=_corner: stapled(n, w, c))
+    glyph(f"Stapling{_way}BookBinding", f"staple a {_way.lower()} sheet on its fold, as a booklet", styles=RA, offcentre=True)(
+        lambda n, w=_way == "Landscape": stapled(n, w, "BookBinding"))
+glyph("HolePunchOff", "do not punch holes", styles=RA, offcentre=True)(
+    lambda n: struck([sheet(n, False)] + [Part(circle(*p, 1), role="solid", name=f"hole{i}") for i, p in enumerate(S(n, ((5, 9), (5, 12)), ((6, 12), (6, 16))))], n))
+glyph("StaplingOff", "do not staple", styles=RA, offcentre=True)(lambda n: struck([Part(p.d, name=p.name, closed=p.closed) for p in stapled(n, False, "BottomLeft")], n))
+
+
+def one_sided(n, wide):
+    x0, y0, x1, y1 = sheet_box(n, wide)
+    k = S(n, 2, 3)
+    return [sheet(n, wide)] + text_lines(x0 + 2, y0 + k, x1 - 2, y1 - k, short=S(n, 3, 4))
+
+
+def two_sided(n, wide, side_by_side):
+    """The front and the back of a sheet, open along the edge it turns on: the edge is the accent."""
+    m, e = mid(n) - 0.5, n - 1
+    lo, hi = {(False, True): S(n, (2, 14), (3, 17)), (False, False): S(n, (5, 11), (7, 13)),
+              (True, True): S(n, (5, 11), (6, 14)), (True, False): (1, e)}[wide, side_by_side]
+    m = int(m)
+    turn = (lambda u, v: (u, v)) if side_by_side else (lambda u, v: (v, u))
+    box = lambda a, b, c, d, r: rrect(*turn(a, b), *turn(c, d), r)
+    out = [Part(box(1.5, lo + 0.5, e - 0.5, hi - 0.5, 0.5), name="sheets", closed=True, join=("edge",)),
+           Part(box(m, lo + 1, m + 1, hi - 1, 0), role="solid", acc=True, name="edge", join=("sheets",))]
+    for name, a, b in (("front", 3, m - 1), ("back", m + 2, e - 2)):
+        (x0, y0), (x1, y1) = turn(a, lo + 2), turn(b, hi - 2)
+        out += [Part(p.d, role=p.role, name=f"{name}{p.name}") for p in text_lines(x0, y0, x1, y1, short=1, acc=False)]
+    return out
+
+
+for _way, _wide in (("Landscape", True), ("Portrait", False)):
+    glyph(f"Duplex{_way}OneSided", f"print one side of each {_way.lower()} page", styles=RA, offcentre=True)(lambda n, w=_wide: one_sided(n, w))
+    mirrored(f"Duplex{_way}OneSidedMirrored", f"Duplex{_way}OneSided")
+    for _edge in ("Long", "Short"):
+        glyph(f"Duplex{_way}TwoSided{_edge}Edge", f"print both sides of a {_way.lower()} page, turned on its {_edge.lower()} edge: the front and the back lie open along that edge", styles=RA, offcentre=True)(
+            lambda n, w=_wide, s=(_edge == "Long") != _wide: two_sided(n, w, s))
+        mirrored(f"Duplex{_way}TwoSided{_edge}EdgeMirrored", f"Duplex{_way}TwoSided{_edge}Edge")
+
+
+def collated(n, wide):
+    """Three sheets in order, the first in front."""
+    x0, y0, x1, y1 = S(n, (2.5, 5.5, 9.5, 14.5), (3.5, 5.5, 12.5, 18.5)) if not wide else S(n, (1.5, 6.5, 10.5, 13.5), (1.5, 7.5, 14.5, 16.5))
+    return [Part(rrect(x0, y0, x1, y1, 0.5), name="front", closed=True, acc=True)] + [
+        Part(poly([(x0 + 2 * i, y0 - 2 * i), (x1 + 2 * i, y0 - 2 * i), (x1 + 2 * i, y1 - 2 * i)]), name=f"back{i}") for i in (1, 2)]
+
+
+def separated(n, wide):
+    """Two sets of sheets, side by side or one above the other."""
+    out = []
+    for i in (0, 1):
+        if wide:
+            x0, y0, x1, y1 = S(n, (1.5, 3.5, 12.5, 6.5), (1.5, 3.5, 16.5, 8.5))
+            y0, y1 = y0 + n // 2 * i, y1 + n // 2 * i
+        else:
+            x0, y0, x1, y1 = S(n, (1.5, 4.5, 4.5, 13.5), (1.5, 4.5, 6.5, 17.5))
+            x0, x1 = x0 + n // 2 * i, x1 + n // 2 * i
+        out += [Part(rrect(x0, y0, x1, y1, 0.5), name=f"front{i}", closed=True, acc=True),
+                Part(poly([(x0 + 2, y0 - 2), (x1 + 2, y0 - 2), (x1 + 2, y1 - 2)]), name=f"back{i}")]
+    return out
+
+
+for _way, _wide in (("Landscape", True), ("Portrait", False)):
+    glyph(f"Collate{_way}", f"print {_way.lower()} pages in order, one full set after another", styles=RA, offcentre=True)(lambda n, w=_wide: collated(n, w))
+    glyph(f"Collate{_way}Separated", f"print the copies of each {_way.lower()} page together, in separate sets", styles=RA, offcentre=True)(lambda n, w=_wide: separated(n, w))
+
+
+def page_row(n, printed):
+    """Three pages in a row, a pixel apart; the ones that are printed are solid."""
+    y0, y1 = S(n, (5, 11), (6, 14))
+    out = []
+    for i, (a, b) in enumerate(S(n, ((1, 5), (6, 10), (11, 15)), ((1, 6), (7, 12), (13, 18)) if len(printed) == 3 else ((1, 6), (7, 13), (14, 19)))):
+        out.append(Part(rrect(a, y0, b, y1, 1), role="solid", acc=True, name=f"page{i}") if i in printed
+                   else Part(rrect(a + 0.5, y0 + 0.5, b - 0.5, y1 - 0.5, 0.5), name=f"page{i}", closed=True))
+    return out
+
+
+glyph("PrintAllPages", "print all pages (three pages, each of them solid)", styles=RA, offcentre=True)(lambda n: page_row(n, (0, 1, 2)))
+glyph("PrintCustomRange", "print some of the pages (three pages, the middle one solid)", styles=RA, offcentre=True)(lambda n: page_row(n, (1,)))
+
+
+
+
+# ---------------------------------------------------------------- batch: dials, snapped windows, keyboards, game controller, Wi-Fi calling
+def dial(n, step):
+    """A knob whose pointer goes round from the lower left (1) to the lower right (16) over the top."""
+    c = n / 2
+    # both ends of the pointer lie on pixel centres, and a clear pixel stays between its tip and the rim; the 16 steps are
+    # 18 degrees apart, so each is one of three directions, turned by quarters and mirrored
+    far, near = S(n, ((2.5, 2.5), (3.5, 1.5), (3.5, 0.5)), ((4.5, 4.5), (5.5, 2.5), (5.5, 0.5))), 0.5
+    a = 135 + 270 * (step - 1) / 15
+    u, v = math.cos(math.radians(a)), math.sin(math.radians(a))
+    p, q = min(far, key=lambda k: abs(math.atan2(min(abs(u), abs(v)), max(abs(u), abs(v))) - math.atan2(k[1], k[0])))
+    x, y = (p, q) if abs(u) >= abs(v) else (q, p)
+    sx, sy = math.copysign(1, u), math.copysign(1, v)
+    return [Part(circle(c, c, c - 1.5), name="knob", closed=True), Part(poly([(c + sx * near, c + sy * near), (c + sx * x, c + sy * y)]), acc=True, name="pointer")]
+
+
+for _i in range(1, 17):
+    glyph(f"Dial{_i}", f"a dial, set to position {_i} of 16 (from the lower left round over the top)", styles=RA, offcentre=True)(lambda n, i=_i: dial(n, i))
+
+
+def dial_shape(n, k):
+    c, e = n / 2, n - 1.5
+    q = S(n, 4, 5)
+    if k == 1:
+        rim = circle(c, c, c - 1.5)
+    elif k == 2:
+        rim = rrect(1.5, 1.5, e, e, S(n, 3, 4))
+    elif k == 3:
+        rim = poly([(1.5 + q, 1.5), (e - q, 1.5), (e, 1.5 + q), (e, e - q), (e - q, e), (1.5 + q, e), (1.5, e - q), (1.5, 1.5 + q)], closed=True)
+    else:
+        rim = poly([(c - 0.5, 1.5), (c + 0.5, 1.5), (e, c - 0.5), (e, c + 0.5), (c + 0.5, e), (c - 0.5, e), (1.5, c + 0.5), (1.5, c - 0.5)], closed=True)
+    return [Part(rim, name="rim", closed=True, fill=True), Part(rrect(c - 1, c - 1, c + 1, c + 1, 0), role="solid", acc=True, inner=True, name="axis")]
+
+
+for _i, _say in enumerate(("round", "square with round corners", "eight-sided", "diamond"), 1):
+    glyph(f"DialShape{_i}", f"a dial with a {_say} rim (shape {_i} of 4)", styles=RA, offcentre=True)(lambda n, k=_i: dial_shape(n, k))
+
+
+def snapped(n, x=(0, 2), y=(0, 2), panes=()):
+    """A screen with a window snapped to some of its halves; panes: the dividing lines of a layout."""
+    x0, y0, x1, y1 = S(n, (2, 3, 14, 13), (2, 4, 18, 16))
+    k = 1 if panes else 0                                       # room for the dividing line; without one a half reaches the middle
+    cut = lambda a, b, s: ((a + 1) if s[0] == 0 else (a + b) // 2 + k, (b - 1) if s[1] == 2 else (a + b) // 2 - k)
+    (l, r), (t, b) = cut(x0, x1, x), cut(y0, y1, y)
+    cx, cy = (x0 + x1) // 2 - 0.5, (y0 + y1) // 2 - 0.5
+    out = [Part(rrect(x0 - 0.5, y0 - 0.5, x1 + 0.5, y1 + 0.5, 0.5), name="screen", closed=True, join=("v", "h"))]
+    if "v" in panes:
+        out.append(Part(Path().M(cx, y0 - 0.5).V(y1 + 0.5).s(), name="v", join=("screen", "h")))
+        r -= 1
+    if panes:
+        out.append(Part(Path().M(x0 - 0.5 if "h" in panes else cx, cy).H(x1 + 0.5).s(), name="h", join=("screen", "v")))
+        b -= 1 if y == (0, 1) else 0
+    return out + [Part(rrect(l, t, r, b, 0), role="solid", acc=True, name="window")]
+
+
+for _name, _say, _x, _y in (("left", "left half", (0, 1), (0, 2)), ("right", "right half", (1, 2), (0, 2)), ("top", "top half", (0, 2), (0, 1)), ("bottom", "bottom half", (0, 2), (1, 2)),
+                            ("topleft", "top left quarter", (0, 1), (0, 1)), ("topright", "top right quarter", (1, 2), (0, 1)),
+                            ("bottomleft", "bottom left quarter", (0, 1), (1, 2)), ("bottomright", "bottom right quarter", (1, 2), (1, 2))):
+    glyph(f"Snap{_name}", f"snap the window to the {_say} of the screen", styles=RA, offcentre=True)(lambda n, x=_x, y=_y: snapped(n, x, y))
+glyph("Snap3Left", "a snap layout of three windows, the large one on the left", styles=RA, offcentre=True)(lambda n: snapped(n, (0, 1), (0, 2), ("v", "r")))
+glyph("Snap4", "a snap layout of four windows", styles=RA, offcentre=True)(lambda n: snapped(n, (0, 1), (0, 1), ("v", "h")))
+
+
+def key_cells(a, b, size):
+    """The starts of a row of keys of `size` px that fills a to b exactly, both margins alike, and None when none does."""
+    for gap in (1, 2) if size == 1 else (1,):
+        count, rest = divmod(b - a + gap, size + gap)
+        if rest == 0 and count > 1:
+            return [a + i * (size + gap) for i in range(count)]
+    return None
+
+
+def keys_in(n, x0, y0, x1, y1, acc=True, name="case", small=False):
+    """The keys of a keyboard in a box of whole pixels: rows of keys from the top, and the space bar at the bottom."""
+    size, cells = next((s, key_cells(x0, x1, s)) for s in ((1, 2) if small or n == 16 else (2, 1)) if key_cells(x0, x1, s))
+    out, y = [], y0
+    while y + size < y1 - 1:
+        out += [Part(rrect(x, y, x + size, y + size, 0), role="solid", name=f"{name}key{x}{y}") for x in cells]
+        y += size + 1
+    k = (x1 - x0) // 7
+    return out + [Part(rrect(x0 + k, y1 - 1, x1 - k, y1, 0), role="solid", acc=acc, name=f"{name}space")]
+
+
+def kb(n, x0=None, x1=None, y0=None, y1=None, acc=True, name="case"):
+    """A keyboard in whole pixels: its case, rows of keys and the space bar."""
+    dx0, dy0, dx1, dy1 = S(n, (1, 4, 15, 13), (1, 5, 19, 16))
+    x0, x1, y0, y1 = dx0 if x0 is None else x0, dx1 if x1 is None else x1, dy0 if y0 is None else y0, dy1 if y1 is None else y1
+    return [Part(rrect(x0 + 0.5, y0 + 0.5, x1 - 0.5, y1 - 0.5, 0.5), name=name, closed=True)] + keys_in(n, x0 + 2, y0 + 2, x1 - 2, y1 - 2, acc, name)
+
+
+def kb_one_hand(n):
+    """A narrow keyboard at the left, and the arrow that sends it to the other side."""
+    k, m = S(n, 10, 12), mid(n)
+    q = S(n, 2, 3)
+    x = n - 1.5
+    return kb(n, x1=k, y0=S(n, 3, 4), y1=S(n, 12, 15), acc=False) + [Part(poly([(x - q, m - q), (x, m), (x - q, m + q)]), acc=True, name="head"), px(x, m, acc=True, name="tip", join=("head",))]
+
+
+def kb_screen(n, where):
+    """A keyboard on the screen: docked along the bottom or in a corner, or floating."""
+    a, b, c, d = S(n, (1, 1, 15, 14), (1, 1, 19, 18))
+    screen = Part(rrect(a + 0.5, b + 0.5, c - 0.5, d - 0.5, 0.5), name="screen", closed=True, join=("line",))
+    if where == "bottom":
+        y = S(n, 7, 9)
+        keys = keys_in(n, a + 2, y + 2, c - 2, d - 2, name="board", small=True)
+        for key in keys:
+            key.acc = True
+        return [screen, Part(rrect(a + 1, y, c - 1, y + 1, 0), role="solid", acc=True, name="line", join=("screen",))] + keys
+    w, h = S(n, (9, 7), (11, 9))
+    x, y = {"left": (a, d - h), "float": S(n, (3, 4), (4, 5))}[where]
+    board = kb(n, x0=x, y0=y, x1=x + w, y1=y + h, name="board")
+    for part in board:
+        part.acc = True
+    return [screen] + board if where == "float" else cut_back([screen], board)
+
+
+def kb_split(n):
+    """The two halves of a keyboard, open to the gap between them."""
+    y0, y1, w = S(n, (3.5, 11.5, 7), (4.5, 14.5, 9))
+    half = [Part(poly([(w - 0.5, y0), (1.5, y0), (1.5, y1), (w - 0.5, y1)], r={1: 0.5, 2: 0.5}), name="case")]
+    half += keys_in(n, 3, int(y0) + 2, S(n, 6, 8), int(y1) - 1, name="case")
+    return half + [Part(p.d, role=p.role, acc=p.acc, name=f"right{p.name}") for p in flip(half, n)]
+
+
+def kb_full(n):
+    """The whole keyboard: the letters, and the number pad apart from them."""
+    x0, y0, x1, y1 = S(n, (1, 4, 15, 13), (1, 5, 19, 16))
+    pad = x1 - 5
+    out = [Part(rrect(x0 + 0.5, y0 + 0.5, x1 - 0.5, y1 - 0.5, 0.5), name="case", closed=True)]
+    out += keys_in(n, x0 + 2, y0 + 2, pad - 2, y1 - 2, acc=False, small=True)
+    return out + [Part(rrect(x, y, x + 1, y + 1, 0), role="solid", acc=True, name=f"pad{x}{y}") for x in (pad, pad + 2) for y in range(y0 + 2, y1 - 2, 2)]
+
+
+def kb_12(n):
+    x0, y0, x1, y1 = S(n, (3.5, 1.5, 12.5, 14.5), (4.5, 1.5, 15.5, 18.5))
+    w = S(n, 1, 2)
+    xs, ys = S(n, ((5, 7.5, 10), (3, 6, 9, 12)), ((6, 9, 12), (4, 7, 10, 13)))
+    if n == 16:
+        x0, x1, xs = 2.5, 12.5, (4, 7, 10)
+    return [Part(rrect(x0, y0, x1, y1, 0.5), name="case", closed=True)] + [
+        Part(rrect(x, y, x + w, y + w, 0), role="solid", acc=y == ys[-1] and x == xs[1], name=f"key{x}{y}") for x in xs for y in ys]
+
+
+def kb_light(n, high):
+    """Light above the keys: long rays when it is bright, dots when it is dim."""
+    y, h = S(n, 6, 8) if high else S(n, 5, 6), S(n, 9, 11)
+    out = kb(n, y0=y, y1=y + h, acc=False)
+    m, q, top = mid(n), S(n, 3, 4), 1.5
+    low = y - 1.5
+    if high:
+        k = low - top - S(n, 0, 1)                             # the slanted rays stay on the grid
+        return out + [Part(Path().M(m, top).V(low).s(), acc=True, name="ray1"), Part(Path().M(m - q - k, low - k).L(m - q, low).s(), acc=True, name="ray0"),
+                      Part(Path().M(m + q + k, low - k).L(m + q, low).s(), acc=True, name="ray2")]
+    return out + [px(m + d, low, acc=True, name=f"ray{i}") for i, d in enumerate((-q, 0, q))]
+
+
+def gear_badge(n):
+    """A small cog in the lower right corner: a round ring with eight teeth, on whole pixels."""
+    m = S(n, 7, 9)
+    x, y = n - 1 - m, n - 1 - m
+    c, k = m / 2, S(n, 0.5, 1.5)
+    out = [Part(circle(x + c, y + c, c - 1.5), acc=True, name="cog", closed=True)]
+    teeth = [(c - k, 0, c + k, 1), (c - k, m - 1, c + k, m), (0, c - k, 1, c + k), (m - 1, c - k, m, c + k), (1, 1, 2, 2), (m - 2, 1, m - 1, 2), (1, m - 2, 2, m - 1), (m - 2, m - 2, m - 1, m - 1)]
+    return out + [Part(rrect(x + a, y + b, x + d, y + e, 0), role="solid", acc=True, name=f"tooth{i}", join=("cog",)) for i, (a, b, d, e) in enumerate(teeth)]
+
+
+def kb_aligned(n):
+    y0, y1 = S(n, (2.5, 14.5), (3.5, 17.5))
+    return [Part(Path().M(1.5, y0).V(y1).s(), acc=True, name="edge")] + kb(n, x0=4, x1=n - 1, acc=False)
+
+
+def flipped(fn):
+    return lambda n: flip(fn(n), n)
+
+
+glyph("KeyboardStandard", "the standard on-screen keyboard", styles=RA, offcentre=True)(lambda n: kb(n, y0=S(n, 3, 4)))
+glyph("KeyboardDismiss", "put the on-screen keyboard away (a keyboard over an arrow down)", styles=RA, offcentre=True)(
+    lambda n: kb(n, y0=1, y1=S(n, 10, 12), acc=False) + [Part(poly([(mid(n) - k, S(n, 11.5, 14.5)), (mid(n), S(n, 11.5, 14.5) + k), (mid(n) + k, S(n, 11.5, 14.5))]), acc=True, name="head") for k in S(n, (3,), (4,))])
+glyph("KeyboardSplit", "the split on-screen keyboard: a half for each thumb", styles=RA, offcentre=True)(kb_split)
+glyph("KeyboardLeftHanded", "the keyboard for the left hand: a narrow keyboard at the left", styles=RA, offcentre=True)(kb_one_hand)
+glyph("KeyboardRightHanded", "the keyboard for the right hand: a narrow keyboard at the right", styles=RA, offcentre=True)(flipped(kb_one_hand))
+glyph("KeyboardOneHanded", "the one-handed keyboard: a narrow keyboard, and a line for the side it leaves free", styles=RA, offcentre=True)(
+    lambda n: kb(n, x1=S(n, 10, 13), acc=False) + [Part(Path().M(n - 1.5, S(n, 4.5, 5.5)).V(S(n, 11.5, 14.5)).s(), acc=True, name="edge")])
+glyph("KeyboardFull", "the full keyboard, with its number pad", styles=RA, offcentre=True)(kb_full)
+glyph("KeyboardNarrow", "the narrow keyboard", styles=RA, offcentre=True)(lambda n: kb(n, x0=S(n, 3, 4), x1=S(n, 12, 15), y0=1, y1=n - 1))
+glyph("Keyboard12Key", "the 12-key keyboard (three columns of four keys)", styles=RA, offcentre=True)(kb_12)
+glyph("KeyboardDock", "dock the keyboard to the bottom of the screen", styles=RA, offcentre=True)(lambda n: kb_screen(n, "bottom"))
+glyph("KeyboardUndock", "let the keyboard float on the screen", styles=RA, offcentre=True)(lambda n: kb_screen(n, "float"))
+glyph("KeyboardLeftDock", "dock the keyboard at the lower left of the screen", styles=RA, offcentre=True)(lambda n: kb_screen(n, "left"))
+glyph("KeyboardRightDock", "dock the keyboard at the lower right of the screen", styles=RA, offcentre=True)(flipped(lambda n: kb_screen(n, "left")))
+glyph("KeyboardLeftAligned", "align the keyboard to the left", styles=RA, offcentre=True)(kb_aligned)
+glyph("KeyboardRightAligned", "align the keyboard to the right", styles=RA, offcentre=True)(flipped(kb_aligned))
+glyph("KeyboardSettings", "keyboard settings", styles=RA, offcentre=True)(lambda n: cut_back(kb(n, y0=S(n, 2, 2), y1=S(n, 11, 13), acc=False), gear_badge(n)))
+glyph("KeyboardShortcut", "a keyboard shortcut (a keyboard with an arrow)", styles=RA, offcentre=True)(lambda n: cut_back(kb(n, y0=S(n, 2, 2), y1=S(n, 11, 13), acc=False), badge(n, "right")))
+glyph("KeyboardBrightnessHigh", "the light of the keyboard, bright", styles=RA, offcentre=True)(lambda n: kb_light(n, True))
+glyph("KeyboardBrightnessLow", "the light of the keyboard, dim", styles=RA, offcentre=True)(lambda n: kb_light(n, False))
+for _name, _base, _say in (("Keyboardsettings20", "KeyboardSettings", "keyboard settings"), ("OneHandedRight20", "KeyboardRightHanded", "the keyboard for the right hand"),
+                           ("OneHandedLeft20", "KeyboardLeftHanded", "the keyboard for the left hand"), ("Split20", "KeyboardSplit", "the split keyboard"), ("Full20", "KeyboardFull", "the full keyboard")):
+    glyph(_name, f"{_say}, on the keyboard's own toolbar", styles=RA, offcentre=True)(lambda n, b=_base: raw(b, n, acc=True))
+
+
+def letter(n, ch, x, y, h, **kw):
+    """A capital 4 px wide and h + 1 px high, by the pixel centre of its top left corner."""
+    w = 2 if h < 4 else 3
+    s = {"L": lambda: [poly([(x, y), (x, y + h), (x + w, y + h)])],
+         "R": lambda: [poly([(x, y + h), (x, y), (x + w, y), (x + w, y + 3), (x + 0.5, y + 3)], r={2: 0.5, 3: 0 if h == 4 else 0.5}),
+                      poly([(x + w, y + 3), (x + w + 1, y + 4)] if h == 4 else [(x + w - 2, y + h - 2), (x + w, y + h)])]}[ch]()      # with one row for the leg, it steps out
+    return [Part(d, name=f"{ch}{i}", join=(f"{ch}0", f"{ch}1"), **kw) for i, d in enumerate(s)]
+
+
+def pad_button(n, ch):
+    c, k, h = n / 2, S(n, 2.5, 3.5), S(n, 3, 4)                # an even box, so that the letter stands in the middle of the ring
+    l, rr, t, b = c - k, c + k, c - h - 0.5, c + h - 0.5
+    s = {"A": [poly([(l, b), (l, t + k - 0.5), (c - 0.5, t), (c + 0.5, t), (rr, t + k - 0.5), (rr, b)]), poly([(l, c + 0.5), (rr, c + 0.5)])],
+         "B": [poly([(l, t), (rr - 1, t), (rr - 1, c - 0.5), (l, c - 0.5)], closed=True, r={1: S(n, 0.5, 1), 2: S(n, 0.5, 1)}), poly([(l, c - 0.5), (rr, c - 0.5), (rr, b), (l, b)], closed=True, r={1: S(n, 0.5, 1), 2: S(n, 0.5, 1)})],
+         "X": [poly([(c - k, c - k), (c + k, c + k)]), poly([(c + k, c - k), (c - k, c + k)])],
+         "Y": [poly([(c - 0.5 - S(n, 2, 3), t), (c - 0.5, t + S(n, 2, 3)), (c - 0.5 + S(n, 2, 3), t)]), poly([(c - 0.5, t + S(n, 2, 3)), (c - 0.5, b)])]}[ch]
+    return [Part(circle(c, c, c - 1.5), name="button", closed=True)] + [Part(d, acc=True, name=f"{ch}{i}", join=(f"{ch}0", f"{ch}1")) for i, d in enumerate(s)]
+
+
+for _ch in "ABXY":
+    glyph(f"Button{_ch}", f"the {_ch} button of a game controller", styles=RA, offcentre=True)(lambda n, ch=_ch: pad_button(n, ch))
+
+
+def stick(n, ch):
+    c, r, h, e = n / 2, S(n, 4.5, 6.5), S(n, *((5, 6) if ch == "R" else (3, 5))), n - 1
+    ways = ((c - 1, 1, c + 1, 2), (e - 1, c - 1, e, c + 1), (c - 1, e - 1, c + 1, e), (1, c - 1, 2, c + 1))
+    return [Part(circle(c, c, r), name="stick", closed=True)] + letter(n, ch, c - 1.5, c - h // 2 - 0.5, h, acc=True) + [
+        Part(rrect(*box, 0), role="solid", name=f"way{i}") for i, box in enumerate(ways)]
+
+
+def shoulder(n, ch, tall):
+    x0, y0, x1, y1, r = S(n, (3.5, 1.5, 12.5, 14.5, 5), (4.5, 1.5, 15.5, 18.5, 7)) if tall else S(n, (1.5, 3.5, 14.5, 12.5, 5), (1.5, 4.5, 18.5, 15.5, 7))
+    left = ch == "L"
+    pts = [(x0, y1), (x0, y0), (x1, y0), (x1, y1)]
+    h = S(n, 5 if ch == "R" else 4, 6)
+    x = math.floor((x0 + x1) / 2) - 1.5 + (1 if left else 0)
+    y = y1 - h - S(n, 3, 5) if tall else math.floor((y0 + y1) / 2) - (h + 1) // 2 + 0.5
+    return [Part(poly(pts, closed=True, r={0: 0.5, 1: r if left else 1, 2: 1 if left else r, 3: 0.5}), name="key", closed=True)] + letter(n, ch, x, y, h, acc=True)
+
+
+for _side, _ch in (("Left", "L"), ("Right", "R")):
+    glyph(f"{_side}Stick", f"the {_side.lower()} stick of a game controller", styles=RA, offcentre=True)(lambda n, ch=_ch: stick(n, ch))
+    glyph(f"Trigger{_side}", f"the {_side.lower()} trigger of a game controller", styles=RA, offcentre=True)(lambda n, ch=_ch: shoulder(n, ch, True))
+    glyph(f"Bumper{_side}", f"the {_side.lower()} bumper of a game controller", styles=RA, offcentre=True)(lambda n, ch=_ch: shoulder(n, ch, False))
+
+
+@glyph("Dpad", "the direction pad of a game controller", styles=("regular", "filled", "accent"), offcentre=True)
+def dpad(n):
+    a, b, c, d = S(n, (1.5, 5.5, 10.5, 14.5), (1.5, 6.5, 13.5, 18.5))
+    pts = [(b, a), (c, a), (c, b), (d, b), (d, c), (c, c), (c, d), (b, d), (b, c), (a, c), (a, b), (b, b)]
+    m, k = n / 2, 1
+    return [Part(poly(pts, closed=True, r={i: 0.5 for i in (0, 1, 3, 4, 6, 7, 9, 10)}), name="pad", fill=True, closed=True),
+            Part(rrect(m - k, m - k, m + k, m + k, 0), role="solid", inner=True, acc=True, name="centre")]
+
+
+def receiver(x0, y0, m, room=True):
+    """A telephone receiver in a box of m px, open to the upper right: a grip whose two ends turn inwards."""
+    e, s = {6: (3, 3), 8: (3, 3), 10: (4, 4)}[m]               # the size of an end, and where the back of the grip leaves it
+    q = e - 1.5
+    p = Path().M(x0, y0 + s).V(y0 + 1).A(1, x0 + 1, y0).H(x0 + e - 1).A(1, x0 + e, y0 + 1).V(y0 + q).A(1.5, x0 + q, y0 + e).L(x0 + m - e, y0 + m - q)
+    p.A(1.5, x0 + m - q, y0 + m - e).H(x0 + m - 1).A(1, x0 + m, y0 + m - e + 1).V(y0 + m - 1).A(1, x0 + m - 1, y0 + m).H(x0 + m - s).Z()
+    clear = [Part(rrect(x0 - 1, y0 - 1, x0 + m + 1, y0 + m + 1, 0), role="solid", hole=True, name="clear")] if room else []
+    return clear + [Part(p.s(), role="solid", acc=True, name="receiver")]
+
+
+def wifi_call(n, level):
+    """A receiver at the lower left and the waves of a Wi-Fi signal that go out from it, one for each step of the signal."""
+    m, x, y, waves = S(n, (8, 7, 9, (3.5, 5.5, 7.5)), (10, 10, 10, (4.5, 6.5, 8.5)))
+    out = receiver(1, n - 1 - m, m, room=False)
+    source = rrect(x - 1, y - 1, x + 1, y, 0) if level == 0 else circle(x, y, 1)      # the middle of the waves; a dash at level 0, as in the Wi-Fi symbols
+    return out + [Part(source, role="solid", name="source")] + [Part(Path().M(x, y - w).A(w, x + w, y).s(), name=f"wave{i}") for i, w in enumerate(waves[:max(level - 1, 0)])]
+
+
+for _mob in ("", "Mob"):
+    _where = ", on a phone" if _mob else ""
+    if _mob:
+        glyph("MobWifiCallBars", "the signal of the network that Wi-Fi calls use, as bars, with a telephone receiver, on a phone", styles=RA, offcentre=True)(lambda n: raw("WifiCallBars", n, acc=True))
+    else:
+        glyph("WifiCallBars", "the signal of the network that Wi-Fi calls use, as bars, with a telephone receiver", styles=RA, offcentre=True)(lambda n: receiver(1, 1, S(n, 6, 8), room=False) + [
+            Part(rrect(1 + i * S(n, 3, 4), n - 1 - h, 3 + i * S(n, 3, 4), n - 1, 0), role="solid", name=f"bar{i}") for i, h in enumerate(S(n, (3, 5, 7, 11, 14), (4, 6, 9, 14, 18)))])
+    for _i in range(5):
+        if _mob:
+            glyph(f"MobWifiCall{_i}", f"calls over Wi-Fi, signal {_i} of 4: a receiver and only the waves that are reached, in register with level 4, a dash at level 0 (the same drawing in the status area of a phone)", styles=RA, offcentre=True, small=_i < 4)(lambda n, i=_i: raw(f"WifiCall{i}", n, acc=True))
+        else:
+            glyph(f"WifiCall{_i}", f"calls over Wi-Fi, signal {_i} of 4: a receiver and only the waves that are reached, in register with level 4, a dash at level 0", styles=RA, offcentre=True, small=_i < 4)(lambda n, i=_i: wifi_call(n, i))
+
+
+
+
+# ---------------------------------------------------------------- batch: 12 px badges, resizing, SIM cards, calls, word editing
+def small_mark(n, kind):
+    """A mark for a badge of 12 px, in the middle of the grid."""
+    m = mid(n)
+    k = S(n, 3, 4)
+    if kind == "sync":
+        return [Part(poly([(m - k - 1, m - 1), (m - k - 1, m - 3), (m + k, m - 3)]), name="over", join=("h1",)), Part(poly([(m + k - 2, m - 5), (m + k, m - 3), (m + k - 2, m - 1)]), name="h1", join=("over",)),
+                Part(poly([(m + k + 1, m + 1), (m + k + 1, m + 3), (m - k, m + 3)]), name="under", join=("h2",)), Part(poly([(m - k + 2, m + 1), (m - k, m + 3), (m - k + 2, m + 5)]), name="h2", join=("under",))]
+    if kind == "bell":
+        return [Part(Path().M(m - k, m + k - 1).V(m - 1).A(k, m + k, m - 1).V(m + k - 1).s(), name="bell", join=("rim",)),
+                Part(Path().M(m - k - 1, m + k - 1).H(m + k + 1).s(), name="rim", join=("bell",)), Part(rrect(m - 1.5, m + k + 0.5, m + 1.5, m + k + 1.5, 0.5), role="solid", name="clapper")]
+    if kind == "asterisk":
+        return [Part(Path().M(m, m - k - 1).V(m + k + 1).s(), name="v", join=("d1", "d2")), Part(poly([(m - k, m - S(n, 2, 2)), (m + k, m + S(n, 2, 2))]), name="d1", join=("v", "d2")),
+                Part(poly([(m + k, m - S(n, 2, 2)), (m - k, m + S(n, 2, 2))]), name="d2", join=("v", "d1"))]
+    if kind == "x":
+        return [Part(poly([(m - k, m - k), (m + k, m + k)]), name="d1", join=("d2",)), Part(poly([(m + k, m - k), (m - k, m + k)]), name="d2", join=("d1",))]
+    c, q = n / 2, S(n, 5, 6)
+    if kind == "ring":
+        return [Part(circle(c, c, q - 0.5), name="ring", closed=True)]
+    if kind == "disc":
+        return [Part(circle(c, c, q), role="solid", name="disc")]
+    if kind == "bang":
+        return [Part(Path().M(m, c - q + 0.5).V(c + q - 2.5).s(), name="bang"), px(m, c + q - 0.5, name="point")]
+    if kind == "mail":
+        h = q - 1.5
+        return [Part(rrect(m - q, c - h, m + q, c + h, 0.5), name="body", closed=True, join=("flap",)),
+                Part(poly([(m - q + 1, c - h + 1), (m, c - h + q), (m + q - 1, c - h + 1)]), name="flap", join=("body",))]
+    if kind == "pause":
+        return [Part(rrect(c - S(n, 4, 5), c - q, c - S(n, 1, 1), c + q, 0), role="solid", name="p0"), Part(rrect(c + S(n, 1, 1), c - q, c + S(n, 4, 5), c + q, 0), role="solid", name="p1")]
+    if kind == "play":
+        return [Part(poly([(c - q + 2, c - q), (c + q - 0.5, c), (c - q + 2, c + q)], closed=True), role="solid", name="play")]
+    if kind == "minus":
+        return [Part(circle(c, c, q), role="solid", name="disc"), Part(rrect(c - S(n, 3, 4), c - 1, c + S(n, 3, 4), c + 1, 0), role="solid", hole=True, name="bar")]
+    x0, x1, y0, y1 = c - q + 0.5, c + q - 0.5, c - q + 0.5, c + q - 0.5      # shield
+    return [Part(Path().M(x0, y0).H(x1).V(c + 0.5).C(x1, c + q * 0.6, c + q * 0.45, c + q * 0.85, c, y1).C(c - q * 0.45, c + q * 0.85, x0, c + q * 0.6, x0, c + 0.5).Z().s(), name="shield", closed=True)]
+
+
+for _name, _kind, _say in (("SyncBadge12", "sync", "syncing"), ("RingerBadge12", "bell", "an alarm"), ("AsteriskBadge12", "asterisk", "something new"), ("ErrorBadge12", "x", "an error"),
+                           ("CircleRingBadge12", "ring", "a ring"), ("CircleFillBadge12", "disc", "a disc"), ("ImportantBadge12", "bang", "important"), ("MailBadge12", "mail", "new mail"),
+                           ("PauseBadge12", "pause", "paused"), ("PlayBadge12", "play", "playing"), ("QuietHoursBadge12", "minus", "do not disturb"), ("DefenderBadge12", "shield", "protected")):
+    glyph(_name, f"a badge of 12 px: {_say}", styles=R, small=True, offcentre=True)(lambda n, k=_kind: small_mark(n, k))
+
+
+# ---- resizing. A tile in the frame of the largest size, and the arrow of the finger that resizes it.
+def tile_size(n, w, h):
+    a, b = S(n, (3, 13), (3, 17))
+    span = S(n, {1: 3, 2: 5, 3: 10}, {1: 4, 2: 7, 3: 14})
+    return [Part(rrect(a - 1.5, a - 1.5, b + 1.5, b + 1.5, 0.5), name="frame", closed=True), Part(rrect(a, a, a + span[w], a + span[h], 0), role="solid", acc=True, name="tile")]
+
+
+for _name, _w, _h in (("Small", 1, 1), ("Medium", 2, 2), ("Wide", 3, 2), ("Tall", 2, 3), ("Large", 3, 3)):
+    glyph(f"ResizeMouse{_name}", f"make the tile {_name.lower()}", styles=RA, offcentre=True)(lambda n, w=_w, h=_h: tile_size(n, w, h))
+
+
+def pointer(ax, ay, bx, by, k, i=0):
+    """An arrow from a to b along an axis or a 45-degree line; its head has arms of k."""
+    dx, dy = (bx > ax) - (bx < ax), (by > ay) - (by < ay)
+    if dx and dy:
+        pts = [(bx - dx * k, by), (bx, by), (bx, by - dy * k)]
+    elif dx:
+        pts = [(bx - dx * k, by - k), (bx, by), (bx - dx * k, by + k)]
+    else:
+        pts = [(bx - k, by - dy * k), (bx, by), (bx + k, by - dy * k)]
+    s, h = f"arrow{i}", f"head{i}"
+    return [Part(poly([(ax, ay), (bx, by)]), acc=True, name=s, join=(h,)), Part(poly(pts), acc=True, name=h, join=(s,))]
+
+
+def touch_size(n, kind):
+    e, k = n - 1.5, S(n, 3, 4)
+    if kind == "larger":
+        q = S(n, 6.5, 8.5)
+        return [Part(rrect(1.5, 1.5, q, q, 0.5), name="tile", closed=True)] + pointer(q + 2, q + 2, e, e, k) + [px(e, e, acc=True, name="tip", join=("arrow0", "head0"))]
+    if kind == "smaller":
+        q = S(n, 6.5, 8.5)
+        return [Part(rrect(1.5, 1.5, q, q, 0.5), name="tile", closed=True)] + pointer(e, e, q + 2, q + 2, k)
+    q = S(n, 5.5, 7.5)
+    if kind == "narrower":
+        return [Part(rrect(1.5, 1.5, q, e, 0.5), name="tile", closed=True)] + pointer(e, mid(n), q + 2, mid(n), k)
+    return [Part(rrect(1.5, 1.5, e, q, 0.5), name="tile", closed=True)] + pointer(mid(n), e, mid(n), q + 2, k)
+
+
+for _name, _say in (("Larger", "make the tile larger with a finger"), ("Smaller", "make the tile smaller with a finger"), ("Narrower", "make the tile narrower with a finger"), ("Shorter", "make the tile shorter with a finger")):
+    glyph(f"ResizeTouch{_name}", _say, styles=RA, offcentre=True)(lambda n, k=_name.lower(): touch_size(n, k))
+
+
+def dots(pts, w=2):
+    return [Part(rrect(x, y, x + w, y + w, 0), role="solid", name=f"dot{i}") for i, (x, y) in enumerate(pts)]
+
+
+glyph("GripperTool", "a grip to drag a toolbar by (two columns of dots)", styles=R, offcentre=True)(
+    lambda n: dots([(x, y) for x in S(n, (5, 9), (6, 12)) for y in S(n, (1, 5, 9, 13), (1, 6, 12, 17))]))
+glyph("GripperBarHorizontal", "a grip between two panes, one over the other", styles=R, offcentre=True)(lambda n: [Part(Path().M(1.5, y).H(n - 1.5).s(), name=f"bar{y}") for y in S(n, (6.5, 9.5), (8.5, 11.5))])
+glyph("GripperBarVertical", "a grip between two panes, side by side", styles=R, offcentre=True)(lambda n: [Part(Path().M(x, 1.5).V(n - 1.5).s(), name=f"bar{x}") for x in S(n, (6.5, 9.5), (8.5, 11.5))])
+glyph("GripperResize", "the grip in the corner of a window", styles=R, offcentre=True)(
+    lambda n: dots([(x, y) for i, x in enumerate(S(n, (1, 5, 9, 13), (1, 6, 11, 16))) for j, y in enumerate(S(n, (1, 5, 9, 13), (1, 6, 11, 16))) if i + j >= 3], S(n, 2, 3)))
+for _base in ("GripperResize", "ResizeMouseMedium", "ResizeMouseSmall", "ResizeMouseTall", "ResizeTouchNarrower"):
+    mirrored(f"{_base}Mirrored", _base)
+
+
+# ---- SIM cards
+def sim(n, inside="chip", dx=0, dy=0):
+    x0, y0, x1, y1, q = S(n, (3.5, 1.5, 12.5, 14.5, 3), (4.5, 1.5, 15.5, 18.5, 4))
+    x0, x1, y0, y1 = x0 + dx, x1 + dx, y0 + dy, y1 + dy
+    out = [Part(poly([(x0, y0), (x1 - q, y0), (x1, y0 + q), (x1, y1), (x0, y1)], closed=True, r={0: 0.5, 3: 0.5, 4: 0.5}), name="card", fill=True, closed=True)]
+    if inside == "chip":
+        a, b, c, d = S(n, (6, 8, 10, 12), (7, 10, 13, 16))
+        return out + [Part(rrect(a + dx, b + dy, c + dx, d + dy, 0), role="solid", inner=True, acc=True, name="chip")]
+    cx = (x0 + x1) / 2
+    if inside == "e":                                         # a square letter, so that its opening stays clear
+        (a, b), w, h, k = S(n, ((6.5, 6.5), 3, 5, 3), ((7.5, 7.5), 5, 6, 3))
+        a, b = a + dx, b + dy
+        return out + [Part(poly([(a, b), (a + w, b), (a + w, b + k), (a, b + k)], closed=True, r={0: 0.5, 1: 0.5}), inner=True, acc=True, name="e", closed=True, join=("lip",)),
+                      Part(poly([(a, b + k), (a, b + h), (a + w, b + h)], r={1: 0.5}), inner=True, acc=True, name="lip", join=("e",))]
+    x, y, h = math.floor(cx) - 0.5, S(n, 5.5, 6.5) + dy, S(n, 6, 8)
+    if inside == "1":
+        return out + [Part(poly([(x - 1, y + 2), (x + 1, y), (x + 1, y + h)]), acc=True, name="one", join=("tip",)), px(x + 1, y, acc=True, name="tip", join=("one",))]
+    return out + [Part(poly([(x - 1, y), (x + 2, y), (x + 2, y + h // 2), (x - 1, y + h // 2), (x - 1, y + h), (x + 2, y + h)]), acc=True, name="two")]
+
+
+def plain(parts):
+    """The same parts off the accent layer: the mark that is added to them carries the colour."""
+    for p in parts:
+        p.acc = False
+    return parts
+
+
+def dual_sim(n, which):
+    """The card in use in front, with its number, and the other one behind it."""
+    q = S(n, 2, 2)
+    x0, y0, x1, y1 = S(n, (3.5, 1.5, 12.5, 14.5), (4.5, 1.5, 15.5, 18.5))
+    front = sim(n, str(which), dx=-q)
+    k = S(n, 3, 4)
+    return front + [Part(poly([(x1 - k + 1, y0), (x1 + 1, y0 + k), (x1 + 1, y1)]), name="behind")]
+
+
+for _head in ("SIM", "MobSIM"):
+    _where = " in the phone" if _head != "SIM" else ""
+    if _where:
+        for _k in ("Error", "Missing", "Lock"):
+            glyph(f"MobSIM{_k}", {"Error": "a fault of the SIM card in the phone", "Missing": "no SIM card in the phone", "Lock": "the SIM card in the phone is locked"}[_k], styles=RA, offcentre=True)(
+                lambda n, k=_k: raw(f"SIM{k}", n, acc=True))
+    else:
+        glyph("SIMError", "a fault of the SIM card", styles=RA, offcentre=True)(lambda n: cut_back(plain(sim(n)), badge(n, "bang")))
+        glyph("SIMMissing", "no SIM card", styles=RA, offcentre=True)(lambda n: struck(sim(n, "none")[:1], n))
+        glyph("SIMLock", "the SIM card is locked", styles=RA, offcentre=True)(lambda n: cut_back(sim(n), badge(n, "lock")))
+glyph("eSIM", "an eSIM (a SIM card with the letter e)", styles=RA, offcentre=True)(lambda n: sim(n, "e"))
+glyph("eSIMNoProfile", "an eSIM with no profile", styles=RA, offcentre=True)(lambda n: cut_back(sim(n, "e")[:1] + [Part(p.d, name="dash" + p.name) for p in e_dashes(n)], badge(n, "x")))
+glyph("eSIMLocked", "an eSIM that is locked", styles=RA, offcentre=True)(lambda n: cut_back(e_small(n), badge(n, "lock")))
+glyph("eSIMBusy", "an eSIM that is at work", styles=RA, offcentre=True)(lambda n: cut_back(e_small(n), badge(n, "clock")))
+
+
+def e_small(n):
+    """The eSIM with its letter higher, clear of a badge."""
+    return sim(n, "none")[:1] + [Part(p.d, name=p.name, closed=p.closed, join=p.join) for p in sim(n, "e", dx=-1, dy=-3)[1:]]
+
+
+def e_dashes(n):
+    return [Part(Path().M(S(n, 6.5, 7.5), S(n, 6.5, 7.5)).H(S(n, 9.5, 12.5)).s(), name="line")]
+
+
+for _k, _say in (("", "an eSIM"), ("NoProfile", "an eSIM with no profile"), ("Locked", "an eSIM that is locked"), ("Busy", "an eSIM that is at work")):
+    glyph(f"MobeSIM{_k}", f"{_say}, in the phone", styles=RA, offcentre=True)(lambda n, k=_k: raw(f"eSIM{k}", n, acc=True))
+for _i in (1, 2):
+    glyph(f"StatusDualSIM{_i}", f"two SIM cards, card {_i} in use", styles=RA, offcentre=True)(lambda n, i=_i: dual_sim(n, i))
+    glyph(f"StatusDualSIM{_i}VPN", f"two SIM cards, card {_i} in use, with a virtual private network", styles=RA, offcentre=True)(
+        lambda n, i=_i: cut_back(plain(dual_sim(n, i)), badge(n, "shield")))
+
+
+# ---- calls: the receiver at the lower left, what happens to the call at the upper right
+def call(n, *more, m=0):
+    m = m or S(n, 8, 10)
+    p = receiver(1, n - 1 - m, m, room=False)
+    for part in p:
+        part.acc = False
+    return p + [q for part in more for q in part]
+
+
+def call_arrow(n, way):
+    a, b, k = S(n, (9.5, 14.5, 3), (11.5, 18.5, 4))
+    t = 1.5
+    lo = t + (b - a)
+    m = S(n, 4.5, 5.5)
+    tip = lambda x, y: [px(x, y, acc=True, name="tip", join=("arrow0", "head0"))]
+    return {"in": pointer(b, t, a, lo, k) + tip(a, lo), "out": pointer(a, lo, b, t, k) + tip(b, t), "right": pointer(S(n, 5.5, 7.5), m, n - 1.5, m, S(n, 3, 4)), "left": pointer(n - 1.5, m, S(n, 5.5, 7.5), m, S(n, 3, 4))}[way]
+
+
+def globe_badge(n):
+    """A globe: a ring, its equator and one meridian, each on whole pixels."""
+    m = S(n, 7, 9)
+    a, b = n - 1 - m, n - 1
+    c = (a + b) / 2
+    return [Part(circle(c, c, m / 2 - 0.5), name="globe", closed=True, join=("lines",)), Part(Path().M(a + 0.5, c).H(b - 0.5).M(c, a + 0.5).V(b - 0.5).s(), name="lines", join=("globe",))]
+
+
+def roaming_mark(n):
+    """The triangle that a phone shows while it roams; it is its own mirror image, as a letter is not."""
+    m = S(n, 5, 7)
+    a, b = n - 1 - m, n - 1
+    return [Part(poly([((a + b) / 2, a), (b, b), (a, b)], closed=True), role="solid", name="roaming")]
+
+
+def resting(n, y, acc=True):
+    """The receiver lying down: a call that has ended."""
+    x0, x1 = 1, n - 1
+    q, h = S(n, 4, 5), S(n, 5, 6)
+    t = S(n, 2, 2)
+    return [Part(Path().M(x0, y + h).V(y + 2).C(x0 + q, y - t + 1, x1 - q, y - t + 1, x1, y + 2).V(y + h).H(x1 - q).V(y + h - 2).C(x1 - q - 1, y + h - 3, x0 + q + 1, y + h - 3, x0 + q, y + h - 2).V(y + h).Z().s(), role="solid", acc=acc, name="receiver")]
+
+
+glyph("HangUp", "end the call (the receiver laid down)", styles=RA, offcentre=True)(
+    lambda n: [Part(S(n, Path().M(1.5, 11).V(8.5).A(8.54, 14.5, 8.5).V(11).A(0.5, 14, 11.5).H(11.5).A(1, 10.5, 10.5).V(9.5).H(5.5).V(10.5).A(1, 4.5, 11.5).H(2).A(0.5, 1.5, 11).Z().s(),
+                      Path().M(1.5, 14).V(10.5).A(11.03, 18.5, 10.5).V(14).A(0.5, 18, 14.5).H(14.5).A(1, 13.5, 13.5).V(11.5).H(6.5).V(13.5).A(1, 5.5, 14.5).H(2).A(0.5, 1.5, 14).Z().s()), acc=True, name="receiver", closed=True)])
+glyph("DeclineCall", "decline the call (the receiver laid down, under a cross)", styles=RA, offcentre=True)(
+    lambda n: resting(n, S(n, 10, 13), acc=False) + [Part(Path().M(a, 1.5).L(b, 1.5 + b - a).M(b, 1.5).L(a, 1.5 + b - a).s(), acc=True, name="x") for a, b in [S(n, (5.5, 10.5), (6.5, 13.5))]])
+glyph("IncomingCall", "a call that comes in", styles=RA, offcentre=True)(lambda n: call(n, call_arrow(n, "in")))
+glyph("ForwardCall", "pass the call on", styles=RA, offcentre=True)(lambda n: call(n, call_arrow(n, "out")))
+glyph("CallForwarding", "calls are passed on", styles=RA, offcentre=True)(lambda n: call(n, call_arrow(n, "right")))
+glyph("CallForwardInternational", "calls are passed on abroad", styles=RA, offcentre=True)(lambda n: call(n, pointer(S(n, 5.5, 7.5), S(n, 3.5, 4.5), n - 1.5, S(n, 3.5, 4.5), S(n, 2, 3)), globe_badge(n), m=S(n, 6, 8)))
+glyph("CallForwardRoaming", "calls are passed on while roaming", styles=RA, offcentre=True)(lambda n: cut_back(call(n, call_arrow(n, "right")), roaming_mark(n)))
+glyph("MobCallForwarding", "calls to the phone are passed on", styles=RA, offcentre=True)(lambda n: raw("CallForwarding", n, acc=True))
+for _base in ("CallForwarding", "CallForwardInternational", "CallForwardRoaming", "MobCallForwarding"):
+    mirrored(f"{_base}Mirrored", _base)
+glyph("ReturnToCall", "go back to the call", styles=RA, offcentre=True)(lambda n: call(n, call_arrow(n, "left")))
+glyph("VoiceCall", "a voice call (a receiver and sound)", styles=RA, offcentre=True)(
+    lambda n: call(n, [Part(Path().M(x, a).V(b).s(), acc=True, name=f"sound{x}") for x, a, b in S(n, ((8.5, 4.5, 5.5), (10.5, 2.5, 7.5), (12.5, 1.5, 8.5), (14.5, 3.5, 6.5)), ((12.5, 5.5, 7.5), (14.5, 2.5, 10.5), (16.5, 1.5, 11.5), (18.5, 4.5, 8.5)))]))
+glyph("PrivateCall", "a private call", styles=RA, offcentre=True)(lambda n: call(n, lock_at(n)))
+glyph("CallControl", "the controls of a call (a receiver and keys)", styles=RA, offcentre=True)(
+    lambda n: call(n, [Part(rrect(x, y, x + S(n, 1, 2), y + S(n, 1, 2), 0), role="solid", acc=True, name=f"key{x}{y}") for x in S(n, (10, 12, 14), (11, 14, 17)) for y in S(n, (1, 3, 5), (1, 4, 7))]))
+
+
+def lock_at(n):
+    x0, y0, x1, y1 = S(n, (9.5, 4.5, 14.5, 8.5), (12.5, 5.5, 18.5, 10.5))
+    c, w = (x0 + x1) / 2, S(n, 1.5, 2)
+    return [Part(rrect(x0, y0, x1, y1, 0.5), acc=True, name="case", closed=True, join=("bow",)), Part(Path().M(c - w, y0).V(1.5 + w).A(w, c + w, 1.5 + w).V(y0).s(), acc=True, name="bow", join=("case",))]
+
+
+@glyph("MergeCall", "join two calls into one", styles=RA, offcentre=True)
+def merge_call(n):
+    a, c, d, k = S(n, (1.5, 7.5, 13.5, 3), (1.5, 9.5, 17.5, 4))
+    y = S(n, 8.5, 10.5)
+    q = c - a
+    return [Part(poly([(a, y + q), (c, y), (c, 1.5)]), acc=True, name="one", join=("two", "head")), Part(poly([(d, y + q), (c, y)]), acc=False, name="two", join=("one",)),
+            Part(poly([(c - k, 1.5 + k), (c, 1.5), (c + k, 1.5 + k)]), acc=True, name="head", join=("one",))]
+
+
+glyph("PhoneBook", "the phone book (a book with a receiver)", styles=RA, offcentre=True)(
+    lambda n: [Part(rrect(*S(n, (2.5, 1.5, 13.5, 14.5), (3.5, 1.5, 16.5, 18.5)), 0.5), name="book", closed=True)] + receiver(*S(n, (5, 5, 6), (6, 6, 8)), room=False)
+    + [Part(rrect(S(n, 1, 2), y, S(n, 2, 3), y + 1, 0), role="solid", name=f"ring{y}", join=("book",)) for y in S(n, (4, 8, 11), (5, 10, 14))])
+glyph("VideoChat", "a video chat (a camera in a speech bubble)", styles=RA, offcentre=True)(
+    lambda n: raw("Comment", n) + [Part(rrect(*S(n, (4, 5, 9, 9), (5, 6, 11, 11)), 0), role="solid", acc=True, name="camera"),
+                                   Part(poly(S(n, [(10, 7), (12, 5), (12, 9)], [(12, 8.5), (15, 5.5), (15, 11.5)]), closed=True), role="solid", acc=True, name="lens")])
+
+
+# ---- words. A word is a box, solid in the Fill symbols; what is done to it is the accent.
+def word(x0, y0, x1, y1, full, name="word"):
+    return Part(rrect(x0, y0, x1, y1, 0), role="solid", name=name) if full else Part(rrect(x0 + 0.5, y0 + 0.5, x1 - 0.5, y1 - 0.5, 0.5), name=name, closed=True)
+
+
+def ab(n, x, base):
+    """The letters a and b, small, on a base line: a word."""
+    q, up = S(n, 1.5, 2), S(n, 6.5, 7.5)
+    w, cy = 2 * q + 1, base - q - 0.5
+    b = x + w + 1
+    return [Part(rrect(x + 0.5, cy - q, x + w - 0.5, cy + q, 0.5), name="a", closed=True, join=("astem",)), Part(rrect(x + w - 1, base - w, x + w, base, 0), role="solid", name="astem", join=("a",)),
+            Part(rrect(b + 0.5, cy - q, b + w - 0.5, cy + q, 0.5), name="b", closed=True, join=("bstem",)), Part(rrect(b, base - up - 0.5, b + 1, base, 0), role="solid", name="bstem", join=("b",))]
+
+
+def cross(a, b, c, d):
+    return [Part(Path().M(a, b).L(c, d).M(c, b).L(a, d).s(), acc=True, name="x")]
+
+
+def words(n, what, full):
+    k = S(n, 2, 3)
+    m = mid(n)
+    if what == "delete" and not full:
+        return ab(n, *S(n, (1, 11), (1, 13))) + cross(*S(n, (11.5, 7.5, 14.5, 10.5), (14.5, 8.5, 18.5, 12.5)))
+    if what == "delete":
+        return [word(*S(n, (1, 6, 8, 9), (1, 8, 12, 12)), full)] + cross(*S(n, (10.5, 5.5, 14.5, 9.5), (14.5, 7.5, 18.5, 11.5)))
+    if what == "over" and not full:                            # the arrow passes over the word and comes down on its place
+        a, b, y, h, k = S(n, (2.5, 12.5, 1.5, 6.5, 2), (1.5, 16.5, 1.5, 7.5, 2))
+        return ab(n, *S(n, (3, 15), (4, 18))) + [Part(poly([(a, h), (a, y), (b, y), (b, h)], r={1: 1, 2: 1}), acc=True, name="over", join=("head",)), Part(poly([(b - k, h - k), (b, h), (b + k, h - k)]), acc=True, name="head", join=("over",))]
+    if what == "lines":
+        return [word(1, y, S(n, 8, 10), y + S(n, 4, 5), full, f"line{y}") for y in S(n, (1, 6, 11), (1, 7, 14))] + cross(*S(n, (10.5, 5.5, 14.5, 9.5), (12.5, 6.5, 18.5, 12.5)))
+    if what == "insert":
+        a, b = S(n, (6, 9), (8, 11))
+        y0, y1 = S(n, (2, 8), (2, 9))
+        return [word(1, y0, a, y1, full, "w0"), word(b, y0, n - 1, y1, full, "w1")] + pointer(m, n - 1.5, m, y1 + 1.5, S(n, 2, 3))
+    if what == "join":
+        a, b, y0, y1 = S(n, (6, 10, 3, 7 - full), (8, 12, 3, 7))
+        y, k = S(n, 10.5, 12.5), S(n, 2, 3)                    # the two words, and an arrow from each to the other
+        return [word(1, y0, a, y1, full, "w0"), word(b, y0, n - 1, y1, full, "w1")] + pointer(1.5, y, a + 0.5, y, k, 0) + pointer(n - 1.5, y, b - 0.5, y, k, 1)
+    if what in ("over", "korean"):
+        y0, y1 = S(n, (9, 15), (12, 19))
+        out = [word(1, y0, n - 1, y1, full)]
+        if what == "over":
+            return out + pointer(m, 1.5, m, y0 - 1.5, S(n, 3, 4))
+        r = S(n, 1.5, 2.5)                                      # a round Korean letter and its upright, coming down on the word
+        return out + pointer(S(n, 4.5, 5.5), 1.5, S(n, 4.5, 5.5), y0 - 1.5, S(n, 2, 3)) + [Part(circle(12, 4, r) if n == 20 else rrect(8.5, 2.5, 11.5, 5.5, 1), name="ieung", closed=True),
+                                                                                    Part(Path().M(S(n, 13.5, 17.5), 1.5).V(S(n, 7.5, 9.5)).s(), name="i")]
+    y = S(n, 11.5, 14.5)                                      # a new line under the word
+    return [word(1, 1, n - 1, S(n, 6, 7), full), Part(poly([(n - 1.5, S(n, 8.5, 9.5)), (n - 1.5, y), (S(n, 3.5, 4.5), y)]), acc=True, name="turn", join=("head",)),
+            Part(poly([(S(n, 6.5, 8.5), y - S(n, 3, 4)), (S(n, 3.5, 4.5), y), (S(n, 6.5, 8.5), y + S(n, 3, 4))]), acc=True, name="head", join=("turn",))]
+
+
+for _name, _what, _say in (("DeleteWord", "delete", "delete the word"), ("DeleteLines", "lines", "delete the lines"), ("InstertWords", "insert", "put words in between"), ("JoinWords", "join", "join the words"),
+                           ("OverwriteWords", "over", "write over the word"), ("AddNewLine", "new", "start a new line"), ("OverwriteWordsKorean", "korean", "write over the word, in Korean")):
+    glyph(_name, _say, styles=RA, offcentre=True)(lambda n, w=_what: words(n, w, False))
+    glyph("OverwriteWordsFillKorean" if _what == "korean" else f"{_name}Fill", f"{_say}, solid", styles=RA, offcentre=True)(lambda n, w=_what: words(n, w, True))
+
+
+# ---- handwriting: the stroke of the pen over a line of text
+def gesture(n, what):
+    y = {"join": S(n, 10.5, 12.5), "insert": S(n, 6.5, 7.5), "split": S(n, 7.5, 9.5)}.get(what, S(n, 8.5, 10.5))
+    m, e = mid(n), n - 1.5
+    a, b = S(n, (5.5, 9.5), (7.5, 11.5))
+    line = lambda u, v, i=0: Part(Path().M(u, y).H(v).s(), name=f"text{i}")
+    if what == "join":
+        return [line(1.5, a - 1), line(b + 1, e, 1), Part(arc(m, y - S(n, 1, 1), S(n, 4, 5), 180, 360), acc=True, name="pen")]
+    if what == "insert":
+        k = S(n, 4, 5)
+        return [line(1.5, a - 2), line(b + 2, e, 1), Part(poly([(m - k + 1, y + k), (m, y + 1), (m + k - 1, y + k)]), acc=True, name="pen")]
+    if what == "strike":
+        a, k, v = S(n, (4.5, 3, 3), (4.5, 5, 5))               # a letter, open where the stroke goes through it
+        hi, lo = m - 2, m + 2
+        return [Part(poly([(a, hi), (a, hi - v), (a + k, hi - v + k), (a + 2 * k, hi - v), (a + 2 * k, hi)]), name="top", join=("c0", "c1")), px(a, hi - v, name="c0", join=("top",)), px(a + 2 * k, hi - v, name="c1", join=("top",)),
+                Part(Path().M(a, lo).V(lo + v).M(a + 2 * k, lo).V(lo + v).s(), name="legs"), Part(Path().M(1.5, m).H(e).s(), acc=True, name="pen")]
+    if what == "scratch":
+        x, y, k, ends = S(n, (4.5, 8.5, 2, ((1, 3), (12, 15))), (5.5, 10.5, 3, ((1, 4), (16, 19))))      # to and fro over the text
+        return [Part(Path().M(u + 0.5, m).H(v - 0.5).s(), name=f"text{u}") for u, v in ends] + [Part(poly([(x + k * i, y - k * (i % 2)) for i in range(4)]), acc=True, name="pen")]
+    if what == "split":
+        return [line(1.5, m - 3), line(m + 3, 2 * m - 1.5, 1), Part(Path().M(m, S(n, 2.5, 3.5)).V(S(n, 12.5, 15.5)).s(), acc=True, name="pen")]
+    if what == "newline":
+        q = S(n, 5.5, 7.5)
+        return [Part(Path().M(1.5, 2.5).H(e).s(), name="text"), Part(poly([(e - 1, S(n, 5.5, 6.5)), (e - 1, S(n, 10.5, 13.5)), (S(n, 2.5, 3.5), S(n, 10.5, 13.5))]), acc=True, name="turn", join=("head",)),
+                Part(poly([(S(n, 5.5, 7.5), S(n, 7.5, 9.5)), (S(n, 2.5, 3.5), S(n, 10.5, 13.5)), (S(n, 5.5, 7.5), S(n, 13.5, 17.5))]), acc=True, name="head", join=("turn",))]
+    a, b = S(n, (4.5, 11.5), (5.5, 14.5))                      # overwrite: the pen goes over a letter
+    k, u, v = S(n, (5, 6, 11), (6, 8, 13))
+    return [Part(Path().M(m - k, 1.5).H(m + k).s(), name="top", join=("s0",)), Part(Path().M(m, 1.5).V(u - 0.5).s(), name="s0", join=("top",)), Part(Path().M(m, v + 0.5).V(e).s(), name="s1"),
+            *pointer(b, a, a - 1, b + 1, S(n, 2, 3)), px(a - 1, b + 1, acc=True, name="tip", join=("arrow0", "head0"))]
+
+
+for _name, _what, _say in (("Join", "join", "join two words"), ("Insert", "insert", "put a word in"), ("StrikeThrough", "strike", "strike a word through"), ("ScratchOut", "scratch", "scratch a word out"),
+                           ("Split", "split", "split a word"), ("NewLine", "newline", "start a new line"), ("Overwrite", "overwrite", "write over a letter")):
+    glyph(f"HWP{_name}", f"handwriting: {_say} (the pen stroke over the text)", styles=RA, offcentre=True)(lambda n, w=_what: gesture(n, w))
+
+
+
+
+# ---------------------------------------------------------------- batch: keys, punctuation, toggles and marks, media, text
+def bar_h(x0, x1, y, name, acc=False, **kw):
+    return Part(Path().M(x0, y).H(x1).s(), name=name, acc=acc, **kw)
+
+
+def bar_v(x, y0, y1, name, acc=False, **kw):
+    return Part(Path().M(x, y0).V(y1).s(), name=name, acc=acc, **kw)
+
+
+def arrow_time(n, step):
+    """The arrow key held down: the arrow, and a dot under it for each step."""
+    m, k = S(n, 5.5, 7.5) if step else mid(n), S(n, 4, 5)
+    out = pointer(1.5, m, n - 1.5, m, k)
+    y, w = S(n, 12, 15), 2
+    return out + [Part(rrect(x, y, x + w, y + w, 0), role="solid", name=f"step{i}") for i, x in enumerate(S(n, (1, 5, 9, 13), (1, 6, 12, 17))[:step])]
+
+
+for _i in range(5):
+    glyph(f"RightArrowKeyTime{_i}", f"the right arrow key, held for step {_i} of 4", styles=RA, offcentre=True)(lambda n, i=_i: arrow_time(n, i))
+glyph("LeftArrowKeyTime0", "the left arrow key, held for step 0 of 4", styles=RA, offcentre=True)(flipped(lambda n: arrow_time(n, 0)))
+
+
+def shift_arrow(n, bar=False, down=False):
+    """The outlined arrow of a shift key."""
+    m, a = mid(n), 1.5
+    s, h, e = S(n, (2, 6, 13.5), (3, 8, 17.5))
+    e += down - S(n, 3, 3) * bar
+    f = (lambda x, y: (x, n - y)) if down else (lambda x, y: (x, y))
+    pts = [f(*p) for p in ((m, a), (m + h, a + h), (m + s, a + h), (m + s, e), (m - s, e), (m - s, a + h), (m - h, a + h))]
+    out = [Part(poly(pts, closed=True), name="arrow", closed=True, fill=True)] + [px(*pts[i], name=f"tip{i}", join=("arrow",)) for i in (0, 1, 6)]
+    return out + ([Part(poly([f(m - s, e + 3), f(m + s, e + 3)]), acc=True, name="lock")] if bar else [])
+
+
+glyph("UpShiftKey", "the shift key", styles=("regular", "filled"), offcentre=True)(lambda n: shift_arrow(n))
+glyph("DownShiftKey", "the shift key, pointing down", styles=("regular", "filled"), offcentre=True)(lambda n: shift_arrow(n, down=True))
+glyph("UpArrowShiftKey", "the shift key, locked (caps lock)", styles=RFA, offcentre=True)(lambda n: shift_arrow(n, bar=True))
+glyph("HorizontalTabKey", "the tab key (two arrows, each to a stop)", styles=RA, offcentre=True)(
+    lambda n: [bar_v(1.5, 1.5, S(n, 7.5, 9.5), "stop0")] + pointer(n - 1.5, S(n, 4.5, 5.5), 3.5, S(n, 4.5, 5.5), S(n, 2, 3), 0)
+    + [bar_v(n - 1.5, S(n, 8.5, 10.5), n - 1.5, "stop1")] + pointer(1.5, S(n, 11.5, 14.5), n - 3.5, S(n, 11.5, 14.5), S(n, 2, 3), 1))
+glyph("RevToggleKey", "the key that turns the last letter round (an arrow that turns over a line)", styles=RA, offcentre=True)(
+    lambda n: [Part(poly([(1.5, S(n, 8.5, 10.5)), (1.5, S(n, 4.5, 5.5)), (n - 2.5, S(n, 4.5, 5.5))], r={1: 1}), name="over", join=("h1",)),
+               Part(poly([(n - 2.5 - S(n, 3, 4), S(n, 1.5, 1.5)), (n - 2.5, S(n, 4.5, 5.5)), (n - 2.5 - S(n, 3, 4), S(n, 7.5, 9.5))]), acc=True, name="h1", join=("over",)), bar_h(S(n, 4.5, 5.5), n - 1.5, S(n, 12.5, 15.5), "letter")])
+
+
+def enter_key(n, size):
+    y, x0, x1, top, k = {"sm": S(n, (9.5, 3.5, 12.5, 5.5, 3), (11.5, 4.5, 15.5, 6.5, 4)), "lg": S(n, (9.5, 1.5, 14.5, 2.5, 5), (11.5, 1.5, 18.5, 2.5, 6))}[size]
+    return [Part(poly([(x1, top), (x1, y), (x0, y)]), name="turn", join=("head",)), Part(poly([(x0 + k, y - k), (x0, y), (x0 + k, y + k)]), acc=True, name="head", join=("turn",))]
+
+
+glyph("ReturnKeySm", "the enter key, small", styles=RA, small=True, offcentre=True)(lambda n: enter_key(n, "sm"))
+glyph("ReturnKeyLg", "the enter key, large", styles=RA, offcentre=True)(lambda n: enter_key(n, "lg"))
+glyph("ForwardSm", "forward, small", styles=RA, small=True, offcentre=True)(lambda n: pointer(S(n, 3.5, 4.5), mid(n), S(n, 11.5, 14.5), mid(n), S(n, 3, 4)))
+glyph("UnderscoreSpace", "the space key", styles=R, offcentre=True)(lambda n: [Part(poly([(1.5, S(n, 6.5, 7.5)), (1.5, S(n, 9.5, 12.5)), (n - 1.5, S(n, 9.5, 12.5)), (n - 1.5, S(n, 6.5, 7.5))]), name="space")])
+
+
+# ---- punctuation, drawn on a line of text: the capitals of the text stand from y 2 to 13 of 16, or 3 to 16 of 20
+def pdot(n, x, y, name="dot"):
+    return Part(rrect(x - 1, y - 1, x + 1, y + 1, 0), role="solid", name=name)
+
+
+def pcomma(n, x, y, name="comma"):
+    return [Part(poly([(x - 1, y - 1), (x + 1, y - 1), (x + 1, y + 1), (x - 1, y + 3), (x - 1, y + 1)], closed=True), role="solid", name=name, join=("tip",)), px(x - 0.5, y + 2.5, name="tip", join=(name,))]
+
+
+def punct(n, k):
+    c, t, b = n / 2, S(n, 2, 3), S(n, 13, 16)
+    m = c - 0.5
+    dot = pdot(n, c, b - 1)
+    if k == ".":
+        return [dot]
+    if k == ",":
+        return pcomma(n, c, b - 1)
+    if k == ":":
+        return [pdot(n, c, t + 4), pdot(n, c, b - 3)]
+    if k == ";":
+        return [pdot(n, c, t + 5)] + pcomma(n, c, b - 1)
+    if k == "!":
+        return [bar_v(m, t + 0.5, b - 3.5, "stem"), px(m, b - 0.5, name="dot")]
+    if k == "?":
+        r, t, b = S(n, (3, 1, 15), (4, 1, 19))
+        return [Part(Path().M(m - r, t + 0.5 + r).A(r, m + r, t + 0.5 + r).C(m + r, t + 2.5 + 1.6 * r, m, t + 1.5 + 1.7 * r, m, b - 3.5).s(), name="hook"), px(m, b - 0.5, name="dot")]
+    if k == "-":
+        return [bar_h(m - S(n, 3, 4), m + S(n, 3, 4), c - 0.5, "dash")]
+    if k == "/":
+        q = S(n, 5, 6)
+        return [Part(poly([(m - q, m + q), (m + q, m - q)]), name="slash")]
+    if k == "\\":
+        q = S(n, 5, 6)
+        return [Part(poly([(m - q, m - q), (m + q, m + q)]), name="slash")]
+    if k == "()":
+        r, d = S(n, 5.5, 7.5), S(n, 3, 4)
+        return [Part(arc(m + 0.5 + S(n, 1, 1.5), c, r, 135, 225), name="open"), Part(arc(m + 0.5 - S(n, 1, 1.5), c, r, 315, 45), name="close")]
+    if k == "[]":
+        q, w = S(n, 5, 6), S(n, 2, 3)
+        return [Part(poly([(m - 1, t + 0.5), (m - 1 - w, t + 0.5), (m - 1 - w, b + 0.5), (m - 1, b + 0.5)]), name="open"), Part(poly([(m + 2, t + 0.5), (m + 2 + w, t + 0.5), (m + 2 + w, b + 0.5), (m + 2, b + 0.5)]), name="close")]
+    if k == "@":
+        r = S(n, 5.5, 7.5)
+        q = S(n, 2, 3)
+        return [Part(arc(c, c, r + 1, 60, 0), name="outer", join=("tail",)), Part(circle(c, c, q + 0.5), name="inner", closed=True, join=("tail",)),
+                Part(Path().M(c + q + 0.5, c).A((r + 0.5 - q) / 2, c + r + 1, c, sweep=0).s(), name="tail", join=("outer", "inner"))]
+    if k == "'":
+        return [Part(rrect(c - 1, t, c + 1, t + S(n, 4, 5), 0), role="solid", name="mark")]
+    if k == "...":
+        return [pdot(n, x, b - 1, f"dot{x}") for x in S(n, (3, 8, 13), (4, 10, 16))]
+    raise ValueError(k)
+
+
+for _name, _k, _say in (("PeriodKey", ".", "the full stop key"), ("CommaKey", ",", "the comma key"), ("PuncKey", "...", "the punctuation key (three dots)"), ("PuncKey0", ":", "the colon key"), ("PuncKey1", ";", "the semicolon key"),
+                        ("PuncKey2", "!", "the exclamation mark key"), ("PuncKey3", "?", "the question mark key"), ("PuncKey4", "-", "the hyphen key"), ("PuncKey5", "/", "the slash key"), ("PuncKey6", "\\", "the backslash key"),
+                        ("PuncKey7", "()", "the brackets key"), ("PuncKey8", "[]", "the square brackets key"), ("PuncKey9", "'", "the apostrophe key")):
+    glyph(_name, _say, styles=R, small=True, offcentre=True)(lambda n, k=_k: punct(n, k))
+glyph("PuncKeyLeftBottom", "the punctuation key at the lower left (a comma in the corner of a key)", styles=RA, offcentre=True)(
+    lambda n: [Part(rrect(1.5, 1.5, n - 1.5, n - 1.5, 0.5), name="key", closed=True)] + [acc_(p) for p in pcomma(n, S(n, 5, 6), S(n, 10, 13))])
+glyph("PuncKeyRightBottom", "the punctuation key at the lower right (a full stop in the corner of a key)", styles=RA, offcentre=True)(
+    lambda n: [Part(rrect(1.5, 1.5, n - 1.5, n - 1.5, 0.5), name="key", closed=True)] + [acc_(pdot(n, S(n, 11, 14), S(n, 11, 14)))])
+
+
+def acc_(p):
+    p.acc = True
+    return p
+
+
+def quote(n, left, double):
+    """Curly quotation marks: a dot with a tail, the left one turned round."""
+    w, h = S(n, 4, 5), S(n, 8, 10)
+    xs = S(n, (2, 9), (3, 12)) if double else ((n - w) // 2,)
+    y = S(n, 3, 4) + (double and not left)
+    f = (lambda x, v: (x, v)) if not left else (lambda x, v: (n - x, 2 * y + h - v))
+    return [Part(poly([f(x, y), f(x + w, y), f(x + w, y + h - w), f(x, y + h), f(x, y + h - 2), f(x + 2, y + w), f(x, y + w)], closed=True), role="solid", name=f"mark{x}", join=(f"tip{x}",)) for x in xs] + [px(*f(x + 0.5, y + h - 0.5), name=f"tip{x}", join=(f"mark{x}",)) for x in xs]
+
+
+for _side in ("Left", "Right"):
+    glyph(f"{_side}Quote", f"a {_side.lower()} quotation mark", styles=R, small=True, offcentre=True)(lambda n, l=_side == "Left": quote(n, l, False))
+    glyph(f"{_side}DoubleQuote", f"a {_side.lower()} double quotation mark", styles=R, small=True, offcentre=True)(lambda n, l=_side == "Left": quote(n, l, True))
+
+
+def dakuten(n, half):
+    """The two strokes that make a Japanese sound dull, or the ring that makes it half dull."""
+    if half:
+        c = S(n, 8, 10)
+        r = S(n, 2.5, 3.5)
+        return [Part(circle(c, c, r), name="ring", closed=True)]
+    a, b, k, g = S(n, (3.5, 5.5, 4, 5), (4.5, 7.5, 5, 6))
+    return [Part(poly([(x, b), (x + k, b + k)]), name=f"stroke{i}") for i, x in enumerate((a, a + g))]
+
+
+glyph("DullSound", "the dull sound mark of Japanese (two short strokes)", styles=R, small=True, offcentre=True)(lambda n: dakuten(n, False))
+glyph("HalfDullSound", "the half dull sound mark of Japanese (a small ring)", styles=R, small=True, offcentre=True)(lambda n: dakuten(n, True))
+glyph("DullSoundKey", "the key for the dull and the half dull sound marks", styles=RA, offcentre=True)(
+    lambda n: [Part(poly([(x, S(n, 4.5, 5.5)), (x + S(n, 2, 3), S(n, 6.5, 8.5))]), name=f"stroke{i}") for i, x in enumerate(S(n, (1.5, 5.5), (1.5, 6.5)))] + [Part(circle(*S(n, (12, 9), (15, 12)), S(n, 2.5, 3.5)), acc=True, name="ring", closed=True)])
+
+
+def punct_mode(n, chinese):
+    """A full stop and a comma: small and solid in English, a ring and a slanting stroke in Chinese."""
+    if not chinese:
+        return [pdot(n, *S(n, (5, 11), (6, 14)))] + [acc_(p) for p in pcomma(n, *S(n, (11, 11), (14, 14)))]
+    return [Part(circle(*S(n, (4, 10), (5, 13)), S(n, 2.5, 3.5)), name="stop", closed=True), Part(poly(S(n, [(10.5, 8.5), (14.5, 12.5)], [(13.5, 11.5), (18.5, 16.5)])), acc=True, name="comma")]
+
+
+glyph("EnglishPunctuation", "English punctuation (a full stop and a comma)", styles=RA, small=True, offcentre=True)(lambda n: punct_mode(n, False))
+glyph("ChinesePunctuation", "Chinese punctuation (a round full stop and a slanting comma)", styles=RA, small=True, offcentre=True)(lambda n: punct_mode(n, True))
+
+
+# ---- the battery of a fitness band: 0 to 5 bars, and 6 while it charges
+def band_battery(n, k):
+    x0, y0, x1, y1 = S(n, (1.5, 4.5, 13.5, 11.5), (1.5, 5.5, 17.5, 14.5))
+    out = [Part(rrect(x0, y0, x1, y1, 1), name="band", closed=True, join=("terminal",)), Part(rrect(x1 + 0.5, n / 2 - S(n, 1, 2), x1 + 1.5, n / 2 + S(n, 1, 2), 0), role="solid", name="terminal", join=("band",))]
+    w, step, a = S(n, (1, 2, 3), (1, 3, 3))
+    if k == 6:
+        return out + [Part(rrect(*S(n, (3, 6, 12, 10), (3, 7, 16, 13)), 0), role="solid", acc=True, name="full")]
+    return out + [Part(rrect(a + step * i, y0 + 1.5, a + step * i + w, y1 - 1.5, 0), role="solid", acc=True, name=f"bar{i}") for i in range(k)]
+
+
+for _i in range(7):
+    glyph(f"BandBattery{_i}", f"the battery of a fitness band, {'full' if _i == 6 else f'{_i} of 5 bars'}", styles=RA if _i else R, offcentre=True)(lambda n, i=_i: band_battery(n, i))
+
+
+# ---- the pieces of controls
+def pill(n, solid_):
+    a, b, c, d = S(n, (1, 4, 15, 12), (1, 5, 19, 15))
+    return [Part(rrect(a, b, c, d, (d - b) / 2), role="solid", name="track")] if solid_ else [Part(rrect(a + 0.5, b + 0.5, c - 0.5, d - 0.5, (d - b - 1) / 2), name="track", closed=True)]
+
+
+glyph("ToggleFilled", "the track of a switch that is on", styles=R)(lambda n: pill(n, True))
+glyph("ToggleBorder", "the track of a switch that is off", styles=R)(lambda n: pill(n, False))
+glyph("ToggleThumb", "the thumb of a switch", styles=R, small=True)(lambda n: [Part(circle(n / 2, n / 2, S(n, 3, 4)), role="solid", name="thumb")])
+glyph("SliderThumb", "the thumb of a slider (a disc in a ring)", styles=RA)(
+    lambda n: [Part(circle(n / 2, n / 2, n / 2 - 1.5), name="ring", closed=True), Part(circle(n / 2, n / 2, S(n, 3, 4)), role="solid", acc=True, name="thumb")])
+glyph("RadioBullet2", "the mark of a chosen option", styles=R, small=True)(lambda n: [Part(circle(n / 2, n / 2, S(n, 4, 5)), role="solid", name="bullet")])
+glyph("CircleRing", "a ring", styles=R)(lambda n: [Part(circle(n / 2, n / 2, n / 2 - 1.5), name="ring", closed=True)])
+glyph("PaginationDotOutline10", "a page that is not shown (a small ring)", styles=R, small=True)(lambda n: [Part(circle(n / 2, n / 2, S(n, 2.5, 3.5)), name="ring", closed=True)])
+glyph("PaginationDotSolid10", "the page that is shown (a small disc)", styles=R, small=True)(lambda n: [Part(circle(n / 2, n / 2, S(n, 3, 4)), role="solid", name="disc")])
+glyph("UpdateStatusDot", "an update is ready (a dot at the upper right)", styles=R, small=True, offcentre=True)(lambda n: [Part(circle(n - S(n, 4, 5), S(n, 4, 5), S(n, 3, 4)), role="solid", name="dot")])
+glyph("UpdateStatusDot2", "an update needs you (a ring at the upper right)", styles=R, small=True, offcentre=True)(lambda n: [Part(circle(n - S(n, 4, 5), S(n, 4, 5), S(n, 2.5, 3.5)), name="ring", closed=True)])
+glyph("ErrorBadge", "a fault (a solid disc with a cross)", styles=R)(
+    lambda n: [Part(circle(n / 2, n / 2, n / 2 - 1), role="solid", name="disc")] + [Part(poly(p), hole=True, name=f"x{i}") for i, p in enumerate(([(n / 2 - 2.5, n / 2 - 2.5), (n / 2 + 2.5, n / 2 + 2.5)], [(n / 2 + 2.5, n / 2 - 2.5), (n / 2 - 2.5, n / 2 + 2.5)]))])
+
+
+def check14(n, what):
+    a = S(n, 2.5, 3.5) if what.endswith("14") else 1.5
+    out = [Part(rrect(a, a, n - a, n - a, 0.5), name="box", closed=True)]
+    if "Composite" in what:
+        out.append(Part(poly(S(n, [(4.5, 7.5), (6.5, 9.5), (11.5, 4.5)], [(6.5, 9.5), (8.5, 11.5), (13.5, 6.5)])), acc=True, name="check"))
+    elif "Combo" in what:
+        q = a + S(n, 2.5, 3.5) if a > 1.5 else S(n, 5, 6)
+        out.append(Part(rrect(q, q, n - q, n - q, 0), role="solid", acc=True, name="some"))
+    return out
+
+
+for _name, _say, _st in (("Checkbox14", "an empty check box, 14 px", R), ("CheckboxComposite14", "a ticked check box, 14 px", RA), ("CheckboxIndeterminateCombo14", "a check box that stands for some, 14 px", RA), ("CheckboxIndeterminateCombo", "a check box that stands for some", RA)):
+    glyph(_name, _say, styles=_st, small=True)(lambda n, w=_name: check14(n, w))
+
+
+def ring_dots(n):
+    """Eight dots round a ring, clockwise from the top left, each a little larger than the last."""
+    c, sizes, out = n / 2, S(n, (1, 1, 1, 2, 2, 2, 3, 3), (1, 1, 2, 2, 3, 3, 4, 4)), []
+    for i, w in enumerate(sizes):
+        a = math.radians(i * 45 + 225)
+        x, y = (round(c + (c - 1 - w / 2) * f(a) - w / 2 + 1e-6) for f in (math.cos, math.sin))
+        y -= i == 7 and n == 16                                # clear of its neighbour
+        out.append(Part(rrect(x, y, x + w, y + w, 0), role="solid", name=f"dot{i}"))
+    return out
+
+
+glyph("ProgressRingDots", "work goes on (dots in a ring, growing)", styles=R, offcentre=True)(ring_dots)
+glyph("CaretBottomRightSolidCenter8", "a small solid corner at the lower right", styles=R, small=True, offcentre=True)(lambda n: [Part(poly([(n / 2 + k, n / 2 - k), (n / 2 + k, n / 2 + k), (n / 2 - k, n / 2 + k)], closed=True), role="solid", name="corner") for k in S(n, (4,), (5,))])
+
+
+# ---- sound and media
+def spatial(n, k):
+    """A listener in the middle and the sound around: 0 to 3 waves on each side."""
+    c = n / 2
+    out = [Part(circle(c, c, S(n, 1, 2) if k else 1), role="solid", name="head")]
+    for i in range(3):
+        r = S(n, (2.5, 4.5, 6.5), (3.5, 5.5, 8.5))[i]
+        if i < k:
+            out += [Part(arc(c, c, r, 320, 40), acc=True, name=f"r{i}"), Part(arc(c, c, r, 140, 220), acc=True, name=f"l{i}")]
+        elif k == 0 and i == 2:                                # silent: the outer waves, only dotted
+            out += [px(c + s * (math.floor(math.sqrt(r * r - v * v)) + 0.5), c + v, name=f"off{s}{v}") for s in (-1, 1) for v in S(n, (-4.5, -2.5, 2.5, 4.5), (-5.5, -3.5, 3.5, 5.5))]
+            out += [Part(rrect(c + s * r - 0.5, c - S(n, 1, 2), c + s * r + 0.5, c + S(n, 1, 2), 0), role="solid", name=f"mid{s}") for s in (-1, 1)]
+    return out
+
+
+for _i in range(4):
+    glyph(f"SpatialVolume{_i}", f"sound from all sides, volume {_i} of 3", styles=RA if _i else R, small=_i < 3)(lambda n, i=_i: spatial(n, i))
+
+
+def headphone_level(n, k):
+    """Headphones, and the volume as bars between the cups."""
+    y, e = S(n, 7.5, 9.5), n - 1.5
+    out = [Part(Path().M(1.5, S(n, 10.5, 13.5)).V(S(n, 8, 10)).A(n / 2 - 1.5, e, S(n, 8, 10)).V(S(n, 10.5, 13.5)).s(), name="band", join=("l", "r")),
+           Part(rrect(1, S(n, 10, 13), S(n, 4, 5), n - 1, 0), role="solid", name="l", join=("band",)), Part(rrect(n - S(n, 4, 5), S(n, 10, 13), n - 1, n - 1, 0), role="solid", name="r", join=("band",))]
+    b = n - 1
+    return out + [Part(rrect(x, b - h, x + 1, b, 0), role="solid", acc=True, name=f"bar{x}") for x, h in S(n, ((5, 3), (7, 5), (9, 7)), ((6, 4), (9, 6), (12, 9)))[:k]]
+
+
+for _i in range(4):
+    glyph(f"Headphone{_i}", f"headphones, volume {_i} of 3", styles=RA if _i else R, offcentre=True)(lambda n, i=_i: headphone_level(n, i))
+glyph("Eject", "eject", styles=RFA, offcentre=True)(lambda n: [Part(poly([(n / 2 - 0.5, S(n, 3.5, 4.5)), (n / 2 + 0.5, S(n, 3.5, 4.5)), (n - 1.5, S(n, 9.5, 12.5)), (1.5, S(n, 9.5, 12.5))], closed=True), name="up", fill=True, closed=True), Part(Path().M(1.5, S(n, 12.5, 15.5)).H(n - 1.5).s(), acc=True, name="bar")])
+glyph("Record", "record (a ring round a disc)", styles=RA)(lambda n: [Part(circle(n / 2, n / 2, n / 2 - 1.5), name="ring", closed=True), Part(circle(n / 2, n / 2, S(n, 4, 5)), role="solid", acc=True, name="disc")])
+glyph("Record2", "record (a solid disc)", styles=R)(lambda n: [Part(circle(n / 2, n / 2, S(n, 7, 9)), role="solid", name="disc")])
+glyph("RecordStop", "stop the recording (a ring round a square)", styles=RA)(lambda n: [Part(circle(n / 2, n / 2, n / 2 - 1.5), name="ring", closed=True), Part(rrect(*S(n, (5, 5, 11, 11), (6, 6, 14, 14)), 0), role="solid", acc=True, name="stop")])
+glyph("CirclePause", "pause (two bars in a ring)", styles=RA)(lambda n: [Part(circle(n / 2, n / 2, n / 2 - 1.5), name="ring", closed=True)] + [Part(rrect(x, *S(n, (5,), (6,)), x + 2, *S(n, (11,), (14,)), 0), role="solid", acc=True, name=f"bar{x}") for x in S(n, (5, 9), (7, 11))])
+glyph("Play36", "play, large", styles=("regular", "filled"), offcentre=True)(lambda n: [Part(poly(S(n, [(2.5, 1.15), (14, 8), (2.5, 14.85)], [(3.5, 1.5), (18, 10), (3.5, 18.5)]), closed=True, r=0.5), name="play", fill=True, closed=True)])
+
+
+def dial_speed(n, k):
+    """A speedometer: 0 is off (struck through), then slow, medium, high and highest."""
+    c, r = n / 2, n / 2 - 1.5
+    cy = S(n, 9, 11)
+    out = [Part(arc(c, cy, r, 150, 30), name="gauge")]
+    if k == 0:
+        return struck(out, n)
+    dx, dy = {1: (-1, -1), 2: (0, -1), 3: (1, -1), 4: (1, 0)}[k]
+    m = c - 0.5
+    y = cy - 0.5
+    if k == 2:                                                 # an upright needle stands on the middle of a round hub
+        return out + [Part(circle(m, y, 1.5), role="solid", acc=True, name="hub", join=("needle",)), Part(poly([(m, y), (m, y - S(n, 4, 5))]), acc=True, name="needle", join=("hub",))]
+    q = S(n, 2 if dy else 3, 4)
+    return out + [Part(rrect(c - 1, cy - 1, c + 1, cy + 1, 0), role="solid", acc=True, name="hub", join=("needle",)),
+                  Part(poly([(m, y), (m + dx * q, y + dy * q)]) if dx <= 0 else poly([(m + 1, y + (0 if dy else 1)), (m + 1 + dx * q, y + (0 if dy else 1) + dy * q)]), acc=True, name="needle", join=("hub",))]
+
+
+for _name, _k, _say in (("SpeedOff", 0, "off"), ("SpeedMedium", 2, "medium"), ("SpeedHigh", 3, "high"), ("SpeedHigh2", 4, "highest"), ("PlaybackRateOther", 1, "a speed of your own")):
+    glyph(_name, f"speed: {_say} (a gauge)", styles=RA, offcentre=True)(lambda n, k=_k: dial_speed(n, k))
+
+
+# ---- text
+def slant_a(pts, *bar):
+    """A capital A: its two slanting legs, and the bar between them."""
+    return [Part(poly(pts), name="a", join=("bar",)), bar_h(*bar, "bar", join=("a",))]
+
+
+glyph("FontIncrease", "make the text larger (an A and an arrow up)", styles=RA, offcentre=True)(
+    lambda n: slant_a(S(n, [(1.5, 13.5), (5.5, 3.5), (9.5, 13.5)], [(1.5, 16.5), (6.5, 3.5), (11.5, 16.5)]), *S(n, (3, 8, 10.5), (3.5, 9.5, 12.5))) + [Part(poly(S(n, [(10.5, 5.5), (12.5, 3.5), (14.5, 5.5)], [(12.5, 6.5), (15.5, 3.5), (18.5, 6.5)])), acc=True, name="head")])
+glyph("FontDecrease", "make the text smaller (an A and an arrow down)", styles=RA, offcentre=True)(
+    lambda n: slant_a(S(n, [(1.5, 13.5), (5.5, 3.5), (9.5, 13.5)], [(1.5, 16.5), (6.5, 3.5), (11.5, 16.5)]), *S(n, (3, 8, 10.5), (3.5, 9.5, 12.5))) + [Part(poly(S(n, [(10.5, 3.5), (12.5, 5.5), (14.5, 3.5)], [(12.5, 3.5), (15.5, 6.5), (18.5, 3.5)])), acc=True, name="head")])
+glyph("FontColor", "the colour of the text (an A over a bar of colour)", styles=RA, offcentre=True)(
+    lambda n: slant_a(S(n, [(3.5, 9.5), (7.5, 1.5), (11.5, 9.5)], [(4.5, 12.5), (9.5, 2.5), (14.5, 12.5)]), *S(n, (5, 10, 6.5), (6.5, 12.5, 8.5))) + [Part(rrect(1, n - S(n, 4, 5), n - 1, n - 1, 0), role="solid", acc=True, name="colour")])
+glyph("Strikethrough", "strike the text through", styles=RA, offcentre=True)(
+    lambda n: [Part(S(n, Path().M(11.5, 4.5).A(3, 8.5, 1.5, sweep=0).H(6.5).A(2, 4.5, 3.5, sweep=0).A(2, 6.5, 5.5, sweep=0).H(7.5).s(),
+                      Path().M(14.5, 5.5).A(4, 10.5, 1.5, sweep=0).H(8.5).A(3, 5.5, 4.5, sweep=0).A(3, 8.5, 7.5, sweep=0).H(9.5).s()), name="over"),
+               Part(S(n, Path().M(8.5, 9.5).H(9.5).A(2, 11.5, 11.5).A(3, 8.5, 14.5).H(7.5).A(3, 4.5, 11.5).s(), Path().M(10.5, 11.5).H(11.5).A(3, 14.5, 14.5).A(4, 10.5, 18.5).H(9.5).A(4, 5.5, 14.5).s()), name="under"),
+               bar_h(1.5, n - 1.5, mid(n), "line", acc=True)])
+glyph("AddBold", "add, bold", styles=R)(lambda n: 
+    [Part(poly([(n / 2 - 1, 1), (n / 2 + 1, 1), (n / 2 + 1, n / 2 - 1), (n - 1, n / 2 - 1), (n - 1, n / 2 + 1), (n / 2 + 1, n / 2 + 1), (n / 2 + 1, n - 1), (n / 2 - 1, n - 1), (n / 2 - 1, n / 2 + 1), (1, n / 2 + 1), (1, n / 2 - 1), (n / 2 - 1, n / 2 - 1)], closed=True), role="solid", name="plus")])
+glyph("SubtractBold", "take away, bold", styles=R)(lambda n: [Part(rrect(1, n / 2 - 1, n - 1, n / 2 + 1, 0), role="solid", name="minus")])
+
+
+def bidi(n):
+    """The text of a paragraph with the direction it runs in."""
+    ys = S(n, (2.5, 5.5), (2.5, 6.5))
+    return [bar_h(1.5, n - 1.5, ys[0], "t0"), bar_h(1.5, S(n, 9.5, 12.5), ys[1], "t1")] + pointer(1.5, S(n, 11.5, 14.5), n - 1.5, S(n, 11.5, 14.5), S(n, 3, 4))
+
+
+glyph("BidiLtr", "text that runs from left to right", styles=RA, offcentre=True)(bidi)
+glyph("BidiRtl", "text that runs from right to left", styles=RA, offcentre=True)(flipped(bidi))
+glyph("TextBulletListSquare", "a list in a box", styles=RFA, offcentre=True)(
+    lambda n: [Part(rrect(1.5, 1.5, n - 1.5, n - 1.5, 0.5), name="box", closed=True, fill=True)] + [Part(rrect(S(n, 4, 5), y - 1, S(n, 6, 7), y + 1, 0), role="solid", inner=True, acc=True, name=f"b{y}") for y in S(n, (6, 10), (7, 13))]
+    + [Part(rrect(S(n, 7, 9), y, n - S(n, 4, 5), y + 1, 0), role="solid", inner=True, name=f"t{y}") for y in S(n, (6, 10), (7, 13))])
+
+
+def checklist(n):
+    k = S(n, 2, 3)
+    out = []
+    for i, y in enumerate(S(n, (4.5, 11.5), (6.5, 15.5))):
+        out += [Part(poly([(1.5, y), (2.5, y + 1), (2.5 + S(n, 3, 4), y + 1 - S(n, 3, 4))]), acc=True, name=f"tick{i}"), bar_h(S(n, 8.5, 10.5), n - 1.5, y, f"line{i}")]
+    return out
+
+
+glyph("CheckList", "a list to tick off", styles=RA, offcentre=True)(checklist)
+mirrored("ChecklistMirrored", "CheckList")
+glyph("BulletedList2", "a list with round points", styles=RA, offcentre=True)(
+    lambda n: [Part(circle(2.5, y + 0.5, 1.5), role="solid", acc=True, name=f"b{y}") for y in S(n, (3, 7, 11), (3, 9, 15))] + [Part(rrect(S(n, 5, 6), y, n - 1, y + 1, 0), role="solid", name=f"l{y}") for y in S(n, (3, 7, 11), (3, 9, 15))])
+mirrored("BulletedList2Mirrored", "BulletedList2")

@@ -6,7 +6,7 @@ Version 2 replaced the Phase A set the operator rejected on 2026-12-09: parts ov
 
 ## What is here
 
-- `regular/`, `filled/`, `accent/`: 612 glyphs, 2,330 SVGs.
+- `regular/`, `filled/`, `accent/`: 932 glyphs, 3,506 SVGs.
   - `Name.svg` is the 16 px drawing and `Name.20.svg` is the 20 px drawing. Each is drawn for its own grid, not scaled.
   - Accent paths carry `data-layer="accent"` (COLR palette entry 1).
   - A style is present only where the glyph has it: Accent only where one part names the action, Filled only where there is a selected state.
@@ -97,6 +97,7 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `FolderSearch` | the ground is cut in a circle round the lens, and a circle leaves a part-inked pixel on a straight edge; the handle ends on the same pixel as in the approved `CloudSearch` | `c937672bca432382` | 2026-12-22 |
 | `ChromeRestoreContrast` | a high contrast caption symbol keeps the size of its family, `ChromeMaximizeContrast` included, and its 2 px strokes end square so that every pixel is solid | `b16e162eb73c7ddd` | 2026-12-22 |
 | `ChromeBackContrast` | a high contrast caption symbol ends its 2 px strokes square so that every pixel is solid; a round cap of that width inks none of its corner pixels | `75de29d4d263d9d7` | 2026-12-22 |
+| `HWPScratchOut` | the review wants the text line under the scribble, 1 px clear at each crossing; at 16 px the runs of a 45-degree scribble stand 4 px apart, so only single dots of the line would be left. Text dashes on both sides, which an earlier review asked for, stay | `2c49de6b15ff0cf4` | 2026-12-22 |
 
 ## Artist and font handoff (2026-12-15)
 

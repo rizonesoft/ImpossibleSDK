@@ -6059,5 +6059,3153 @@
    "accent"
   ],
   "mirror": false
+ },
+ {
+  "name": "PageMarginPortraitNarrow",
+  "codepoint": "U+F573",
+  "meaning": "narrow page margins on a portrait page: the lines of text show how much of it is left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PageMarginPortraitNormal",
+  "codepoint": "U+F574",
+  "meaning": "normal page margins on a portrait page: the lines of text show how much of it is left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PageMarginPortraitModerate",
+  "codepoint": "U+F575",
+  "meaning": "moderate page margins on a portrait page: the lines of text show how much of it is left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PageMarginPortraitWide",
+  "codepoint": "U+F576",
+  "meaning": "wide page margins on a portrait page: the lines of text show how much of it is left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PageMarginLandscapeNarrow",
+  "codepoint": "U+F577",
+  "meaning": "narrow page margins on a landscape page: the lines of text show how much of it is left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PageMarginLandscapeNormal",
+  "codepoint": "U+F578",
+  "meaning": "normal page margins on a landscape page: the lines of text show how much of it is left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PageMarginLandscapeModerate",
+  "codepoint": "U+F579",
+  "meaning": "moderate page margins on a landscape page: the lines of text show how much of it is left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PageMarginLandscapeWide",
+  "codepoint": "U+F57A",
+  "meaning": "wide page margins on a landscape page: the lines of text show how much of it is left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PPSOnePortrait",
+  "codepoint": "U+F5AD",
+  "meaning": "one page on each portrait sheet",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PPSOneLandscape",
+  "codepoint": "U+F58A",
+  "meaning": "one page on each landscape sheet",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PPSTwoPortrait",
+  "codepoint": "U+F58C",
+  "meaning": "two pages on each portrait sheet",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PPSTwoLandscape",
+  "codepoint": "U+F58B",
+  "meaning": "two pages on each landscape sheet",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PPSFourPortrait",
+  "codepoint": "U+F58E",
+  "meaning": "four pages on each portrait sheet",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PPSFourLandscape",
+  "codepoint": "U+F58D",
+  "meaning": "four pages on each landscape sheet",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HolePunchPortraitLeft",
+  "codepoint": "U+F590",
+  "meaning": "punch holes along the left of a portrait page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingPortraitTwoLeft",
+  "codepoint": "U+F59C",
+  "meaning": "two staples along the left of a portrait page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HolePunchPortraitRight",
+  "codepoint": "U+F591",
+  "meaning": "punch holes along the right of a portrait page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingPortraitTwoRight",
+  "codepoint": "U+F59D",
+  "meaning": "two staples along the right of a portrait page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HolePunchPortraitTop",
+  "codepoint": "U+F592",
+  "meaning": "punch holes along the top of a portrait page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingPortraitTwoTop",
+  "codepoint": "U+F59E",
+  "meaning": "two staples along the top of a portrait page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HolePunchPortraitBottom",
+  "codepoint": "U+F593",
+  "meaning": "punch holes along the bottom of a portrait page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingPortraitTwoBottom",
+  "codepoint": "U+F59F",
+  "meaning": "two staples along the bottom of a portrait page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingPortraitTopLeft",
+  "codepoint": "U+F599",
+  "meaning": "one staple in the top left corner of a portrait page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingPortraitTopRight",
+  "codepoint": "U+F59A",
+  "meaning": "one staple in the top right corner of a portrait page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingPortraitBottomLeft",
+  "codepoint": "U+F5AE",
+  "meaning": "one staple in the bottom left corner of a portrait page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingPortraitBottomRight",
+  "codepoint": "U+F59B",
+  "meaning": "one staple in the bottom right corner of a portrait page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingPortraitBookBinding",
+  "codepoint": "U+F5A0",
+  "meaning": "staple a portrait sheet on its fold, as a booklet",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HolePunchLandscapeLeft",
+  "codepoint": "U+F594",
+  "meaning": "punch holes along the left of a landscape page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingLandscapeTwoLeft",
+  "codepoint": "U+F5A5",
+  "meaning": "two staples along the left of a landscape page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HolePunchLandscapeRight",
+  "codepoint": "U+F595",
+  "meaning": "punch holes along the right of a landscape page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingLandscapeTwoRight",
+  "codepoint": "U+F5A6",
+  "meaning": "two staples along the right of a landscape page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HolePunchLandscapeTop",
+  "codepoint": "U+F596",
+  "meaning": "punch holes along the top of a landscape page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingLandscapeTwoTop",
+  "codepoint": "U+F5A7",
+  "meaning": "two staples along the top of a landscape page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HolePunchLandscapeBottom",
+  "codepoint": "U+F597",
+  "meaning": "punch holes along the bottom of a landscape page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingLandscapeTwoBottom",
+  "codepoint": "U+F5A8",
+  "meaning": "two staples along the bottom of a landscape page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingLandscapeTopLeft",
+  "codepoint": "U+F5A1",
+  "meaning": "one staple in the top left corner of a landscape page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingLandscapeTopRight",
+  "codepoint": "U+F5A2",
+  "meaning": "one staple in the top right corner of a landscape page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingLandscapeBottomLeft",
+  "codepoint": "U+F5A3",
+  "meaning": "one staple in the bottom left corner of a landscape page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingLandscapeBottomRight",
+  "codepoint": "U+F5A4",
+  "meaning": "one staple in the bottom right corner of a landscape page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingLandscapeBookBinding",
+  "codepoint": "U+F5A9",
+  "meaning": "staple a landscape sheet on its fold, as a booklet",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HolePunchOff",
+  "codepoint": "U+F58F",
+  "meaning": "do not punch holes",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StaplingOff",
+  "codepoint": "U+F598",
+  "meaning": "do not staple",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DuplexLandscapeOneSided",
+  "codepoint": "U+F57E",
+  "meaning": "print one side of each landscape page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "DuplexLandscapeOneSidedMirrored",
+  "codepoint": "U+F57F",
+  "meaning": "the right-to-left form of DuplexLandscapeOneSided (print one side of each landscape page): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DuplexLandscapeTwoSidedLongEdge",
+  "codepoint": "U+F580",
+  "meaning": "print both sides of a landscape page, turned on its long edge: the front and the back lie open along that edge",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "DuplexLandscapeTwoSidedLongEdgeMirrored",
+  "codepoint": "U+F581",
+  "meaning": "the right-to-left form of DuplexLandscapeTwoSidedLongEdge (print both sides of a landscape page, turned on its long edge: the front and the back lie open along that edge): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DuplexLandscapeTwoSidedShortEdge",
+  "codepoint": "U+F582",
+  "meaning": "print both sides of a landscape page, turned on its short edge: the front and the back lie open along that edge",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "DuplexLandscapeTwoSidedShortEdgeMirrored",
+  "codepoint": "U+F583",
+  "meaning": "the right-to-left form of DuplexLandscapeTwoSidedShortEdge (print both sides of a landscape page, turned on its short edge: the front and the back lie open along that edge): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DuplexPortraitOneSided",
+  "codepoint": "U+F584",
+  "meaning": "print one side of each portrait page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "DuplexPortraitOneSidedMirrored",
+  "codepoint": "U+F585",
+  "meaning": "the right-to-left form of DuplexPortraitOneSided (print one side of each portrait page): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DuplexPortraitTwoSidedLongEdge",
+  "codepoint": "U+F586",
+  "meaning": "print both sides of a portrait page, turned on its long edge: the front and the back lie open along that edge",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "DuplexPortraitTwoSidedLongEdgeMirrored",
+  "codepoint": "U+F587",
+  "meaning": "the right-to-left form of DuplexPortraitTwoSidedLongEdge (print both sides of a portrait page, turned on its long edge: the front and the back lie open along that edge): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DuplexPortraitTwoSidedShortEdge",
+  "codepoint": "U+F588",
+  "meaning": "print both sides of a portrait page, turned on its short edge: the front and the back lie open along that edge",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "DuplexPortraitTwoSidedShortEdgeMirrored",
+  "codepoint": "U+F589",
+  "meaning": "the right-to-left form of DuplexPortraitTwoSidedShortEdge (print both sides of a portrait page, turned on its short edge: the front and the back lie open along that edge): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CollateLandscape",
+  "codepoint": "U+F57B",
+  "meaning": "print landscape pages in order, one full set after another",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CollateLandscapeSeparated",
+  "codepoint": "U+F5AC",
+  "meaning": "print the copies of each landscape page together, in separate sets",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CollatePortrait",
+  "codepoint": "U+F57C",
+  "meaning": "print portrait pages in order, one full set after another",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CollatePortraitSeparated",
+  "codepoint": "U+F57D",
+  "meaning": "print the copies of each portrait page together, in separate sets",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PrintAllPages",
+  "codepoint": "U+F571",
+  "meaning": "print all pages (three pages, each of them solid)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PrintCustomRange",
+  "codepoint": "U+F572",
+  "meaning": "print some of the pages (three pages, the middle one solid)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial1",
+  "codepoint": "U+F146",
+  "meaning": "a dial, set to position 1 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial2",
+  "codepoint": "U+F147",
+  "meaning": "a dial, set to position 2 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial3",
+  "codepoint": "U+F148",
+  "meaning": "a dial, set to position 3 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial4",
+  "codepoint": "U+F149",
+  "meaning": "a dial, set to position 4 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial5",
+  "codepoint": "U+F14A",
+  "meaning": "a dial, set to position 5 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial6",
+  "codepoint": "U+F14B",
+  "meaning": "a dial, set to position 6 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial7",
+  "codepoint": "U+F14C",
+  "meaning": "a dial, set to position 7 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial8",
+  "codepoint": "U+F14D",
+  "meaning": "a dial, set to position 8 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial9",
+  "codepoint": "U+F14E",
+  "meaning": "a dial, set to position 9 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial10",
+  "codepoint": "U+F14F",
+  "meaning": "a dial, set to position 10 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial11",
+  "codepoint": "U+F150",
+  "meaning": "a dial, set to position 11 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial12",
+  "codepoint": "U+F151",
+  "meaning": "a dial, set to position 12 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial13",
+  "codepoint": "U+F152",
+  "meaning": "a dial, set to position 13 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial14",
+  "codepoint": "U+F153",
+  "meaning": "a dial, set to position 14 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial15",
+  "codepoint": "U+F154",
+  "meaning": "a dial, set to position 15 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dial16",
+  "codepoint": "U+F155",
+  "meaning": "a dial, set to position 16 of 16 (from the lower left round over the top)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DialShape1",
+  "codepoint": "U+F156",
+  "meaning": "a dial with a round rim (shape 1 of 4)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DialShape2",
+  "codepoint": "U+F157",
+  "meaning": "a dial with a square with round corners rim (shape 2 of 4)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DialShape3",
+  "codepoint": "U+F158",
+  "meaning": "a dial with a eight-sided rim (shape 3 of 4)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DialShape4",
+  "codepoint": "U+F159",
+  "meaning": "a dial with a diamond rim (shape 4 of 4)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Snapleft",
+  "codepoint": "U+ED71",
+  "meaning": "snap the window to the left half of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Snapright",
+  "codepoint": "U+ED72",
+  "meaning": "snap the window to the right half of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Snaptop",
+  "codepoint": "U+ED6E",
+  "meaning": "snap the window to the top half of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Snapbottom",
+  "codepoint": "U+ED6D",
+  "meaning": "snap the window to the bottom half of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Snaptopleft",
+  "codepoint": "U+ED70",
+  "meaning": "snap the window to the top left quarter of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Snaptopright",
+  "codepoint": "U+ED6F",
+  "meaning": "snap the window to the top right quarter of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Snapbottomleft",
+  "codepoint": "U+ED74",
+  "meaning": "snap the window to the bottom left quarter of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Snapbottomright",
+  "codepoint": "U+ED73",
+  "meaning": "snap the window to the bottom right quarter of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Snap3Left",
+  "codepoint": "U+EE4E",
+  "meaning": "a snap layout of three windows, the large one on the left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Snap4",
+  "codepoint": "U+EE4F",
+  "meaning": "a snap layout of four windows",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardStandard",
+  "codepoint": "U+E92E",
+  "meaning": "the standard on-screen keyboard",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardDismiss",
+  "codepoint": "U+E92F",
+  "meaning": "put the on-screen keyboard away (a keyboard over an arrow down)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardSplit",
+  "codepoint": "U+E766",
+  "meaning": "the split on-screen keyboard: a half for each thumb",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardLeftHanded",
+  "codepoint": "U+E763",
+  "meaning": "the keyboard for the left hand: a narrow keyboard at the left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardRightHanded",
+  "codepoint": "U+E764",
+  "meaning": "the keyboard for the right hand: a narrow keyboard at the right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardOneHanded",
+  "codepoint": "U+ED4C",
+  "meaning": "the one-handed keyboard: a narrow keyboard, and a line for the side it leaves free",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardFull",
+  "codepoint": "U+EC31",
+  "meaning": "the full keyboard, with its number pad",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardNarrow",
+  "codepoint": "U+F260",
+  "meaning": "the narrow keyboard",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Keyboard12Key",
+  "codepoint": "U+F261",
+  "meaning": "the 12-key keyboard (three columns of four keys)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardDock",
+  "codepoint": "U+F26B",
+  "meaning": "dock the keyboard to the bottom of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardUndock",
+  "codepoint": "U+F26C",
+  "meaning": "let the keyboard float on the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardLeftDock",
+  "codepoint": "U+F26D",
+  "meaning": "dock the keyboard at the lower left of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardRightDock",
+  "codepoint": "U+F26E",
+  "meaning": "dock the keyboard at the lower right of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardLeftAligned",
+  "codepoint": "U+F20C",
+  "meaning": "align the keyboard to the left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardRightAligned",
+  "codepoint": "U+F20D",
+  "meaning": "align the keyboard to the right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardSettings",
+  "codepoint": "U+F210",
+  "meaning": "keyboard settings",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardShortcut",
+  "codepoint": "U+EDA7",
+  "meaning": "a keyboard shortcut (a keyboard with an arrow)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardBrightnessHigh",
+  "codepoint": "U+ED39",
+  "meaning": "the light of the keyboard, bright",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KeyboardBrightnessLow",
+  "codepoint": "U+ED3A",
+  "meaning": "the light of the keyboard, dim",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Keyboardsettings20",
+  "codepoint": "U+F73D",
+  "meaning": "keyboard settings, on the keyboard's own toolbar",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OneHandedRight20",
+  "codepoint": "U+F73E",
+  "meaning": "the keyboard for the right hand, on the keyboard's own toolbar",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OneHandedLeft20",
+  "codepoint": "U+F73F",
+  "meaning": "the keyboard for the left hand, on the keyboard's own toolbar",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Split20",
+  "codepoint": "U+F740",
+  "meaning": "the split keyboard, on the keyboard's own toolbar",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Full20",
+  "codepoint": "U+F741",
+  "meaning": "the full keyboard, on the keyboard's own toolbar",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ButtonA",
+  "codepoint": "U+F093",
+  "meaning": "the A button of a game controller",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ButtonB",
+  "codepoint": "U+F094",
+  "meaning": "the B button of a game controller",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ButtonX",
+  "codepoint": "U+F096",
+  "meaning": "the X button of a game controller",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ButtonY",
+  "codepoint": "U+F095",
+  "meaning": "the Y button of a game controller",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LeftStick",
+  "codepoint": "U+F108",
+  "meaning": "the left stick of a game controller",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TriggerLeft",
+  "codepoint": "U+F10A",
+  "meaning": "the left trigger of a game controller",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BumperLeft",
+  "codepoint": "U+F10C",
+  "meaning": "the left bumper of a game controller",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RightStick",
+  "codepoint": "U+F109",
+  "meaning": "the right stick of a game controller",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TriggerRight",
+  "codepoint": "U+F10B",
+  "meaning": "the right trigger of a game controller",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BumperRight",
+  "codepoint": "U+F10D",
+  "meaning": "the right bumper of a game controller",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dpad",
+  "codepoint": "U+F10E",
+  "meaning": "the direction pad of a game controller",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiCallBars",
+  "codepoint": "U+F657",
+  "meaning": "the signal of the network that Wi-Fi calls use, as bars, with a telephone receiver",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiCall0",
+  "codepoint": "U+F658",
+  "meaning": "calls over Wi-Fi, signal 0 of 4: a receiver and only the waves that are reached, in register with level 4, a dash at level 0",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiCall1",
+  "codepoint": "U+F659",
+  "meaning": "calls over Wi-Fi, signal 1 of 4: a receiver and only the waves that are reached, in register with level 4, a dash at level 0",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiCall2",
+  "codepoint": "U+F65A",
+  "meaning": "calls over Wi-Fi, signal 2 of 4: a receiver and only the waves that are reached, in register with level 4, a dash at level 0",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiCall3",
+  "codepoint": "U+F65B",
+  "meaning": "calls over Wi-Fi, signal 3 of 4: a receiver and only the waves that are reached, in register with level 4, a dash at level 0",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WifiCall4",
+  "codepoint": "U+F65C",
+  "meaning": "calls over Wi-Fi, signal 4 of 4: a receiver and only the waves that are reached, in register with level 4, a dash at level 0",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifiCallBars",
+  "codepoint": "U+EBD4",
+  "meaning": "the signal of the network that Wi-Fi calls use, as bars, with a telephone receiver, on a phone",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifiCall0",
+  "codepoint": "U+EBD5",
+  "meaning": "calls over Wi-Fi, signal 0 of 4: a receiver and only the waves that are reached, in register with level 4, a dash at level 0 (the same drawing in the status area of a phone)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifiCall1",
+  "codepoint": "U+EBD6",
+  "meaning": "calls over Wi-Fi, signal 1 of 4: a receiver and only the waves that are reached, in register with level 4, a dash at level 0 (the same drawing in the status area of a phone)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifiCall2",
+  "codepoint": "U+EBD7",
+  "meaning": "calls over Wi-Fi, signal 2 of 4: a receiver and only the waves that are reached, in register with level 4, a dash at level 0 (the same drawing in the status area of a phone)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifiCall3",
+  "codepoint": "U+EBD8",
+  "meaning": "calls over Wi-Fi, signal 3 of 4: a receiver and only the waves that are reached, in register with level 4, a dash at level 0 (the same drawing in the status area of a phone)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobWifiCall4",
+  "codepoint": "U+EBD9",
+  "meaning": "calls over Wi-Fi, signal 4 of 4: a receiver and only the waves that are reached, in register with level 4, a dash at level 0 (the same drawing in the status area of a phone)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SyncBadge12",
+  "codepoint": "U+EDAB",
+  "meaning": "a badge of 12 px: syncing",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RingerBadge12",
+  "codepoint": "U+EDAC",
+  "meaning": "a badge of 12 px: an alarm",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AsteriskBadge12",
+  "codepoint": "U+EDAD",
+  "meaning": "a badge of 12 px: something new",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ErrorBadge12",
+  "codepoint": "U+EDAE",
+  "meaning": "a badge of 12 px: an error",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CircleRingBadge12",
+  "codepoint": "U+EDAF",
+  "meaning": "a badge of 12 px: a ring",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CircleFillBadge12",
+  "codepoint": "U+EDB0",
+  "meaning": "a badge of 12 px: a disc",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ImportantBadge12",
+  "codepoint": "U+EDB1",
+  "meaning": "a badge of 12 px: important",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MailBadge12",
+  "codepoint": "U+EDB3",
+  "meaning": "a badge of 12 px: new mail",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PauseBadge12",
+  "codepoint": "U+EDB4",
+  "meaning": "a badge of 12 px: paused",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PlayBadge12",
+  "codepoint": "U+EDB5",
+  "meaning": "a badge of 12 px: playing",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "QuietHoursBadge12",
+  "codepoint": "U+F0CE",
+  "meaning": "a badge of 12 px: do not disturb",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DefenderBadge12",
+  "codepoint": "U+F0FB",
+  "meaning": "a badge of 12 px: protected",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ResizeMouseSmall",
+  "codepoint": "U+E743",
+  "meaning": "make the tile small",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ResizeMouseMedium",
+  "codepoint": "U+E744",
+  "meaning": "make the tile medium",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ResizeMouseWide",
+  "codepoint": "U+E745",
+  "meaning": "make the tile wide",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ResizeMouseTall",
+  "codepoint": "U+E746",
+  "meaning": "make the tile tall",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ResizeMouseLarge",
+  "codepoint": "U+E747",
+  "meaning": "make the tile large",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ResizeTouchLarger",
+  "codepoint": "U+E741",
+  "meaning": "make the tile larger with a finger",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ResizeTouchSmaller",
+  "codepoint": "U+E742",
+  "meaning": "make the tile smaller with a finger",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ResizeTouchNarrower",
+  "codepoint": "U+E7EA",
+  "meaning": "make the tile narrower with a finger",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ResizeTouchShorter",
+  "codepoint": "U+E7EB",
+  "meaning": "make the tile shorter with a finger",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GripperTool",
+  "codepoint": "U+E75E",
+  "meaning": "a grip to drag a toolbar by (two columns of dots)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GripperBarHorizontal",
+  "codepoint": "U+E76F",
+  "meaning": "a grip between two panes, one over the other",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GripperBarVertical",
+  "codepoint": "U+E784",
+  "meaning": "a grip between two panes, side by side",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GripperResize",
+  "codepoint": "U+E788",
+  "meaning": "the grip in the corner of a window",
+  "styles": [
+   "regular"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "GripperResizeMirrored",
+  "codepoint": "U+EA50",
+  "meaning": "the right-to-left form of GripperResize (the grip in the corner of a window): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ResizeMouseMediumMirrored",
+  "codepoint": "U+EA5F",
+  "meaning": "the right-to-left form of ResizeMouseMedium (make the tile medium): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ResizeMouseSmallMirrored",
+  "codepoint": "U+EA60",
+  "meaning": "the right-to-left form of ResizeMouseSmall (make the tile small): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ResizeMouseTallMirrored",
+  "codepoint": "U+EA61",
+  "meaning": "the right-to-left form of ResizeMouseTall (make the tile tall): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ResizeTouchNarrowerMirrored",
+  "codepoint": "U+EA62",
+  "meaning": "the right-to-left form of ResizeTouchNarrower (make the tile narrower with a finger): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SIMError",
+  "codepoint": "U+F618",
+  "meaning": "a fault of the SIM card",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SIMMissing",
+  "codepoint": "U+F619",
+  "meaning": "no SIM card",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SIMLock",
+  "codepoint": "U+F61A",
+  "meaning": "the SIM card is locked",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobSIMError",
+  "codepoint": "U+F5AB",
+  "meaning": "a fault of the SIM card in the phone",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobSIMMissing",
+  "codepoint": "U+E876",
+  "meaning": "no SIM card in the phone",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobSIMLock",
+  "codepoint": "U+E875",
+  "meaning": "the SIM card in the phone is locked",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "eSIM",
+  "codepoint": "U+F61B",
+  "meaning": "an eSIM (a SIM card with the letter e)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "eSIMNoProfile",
+  "codepoint": "U+F61C",
+  "meaning": "an eSIM with no profile",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "eSIMLocked",
+  "codepoint": "U+F61D",
+  "meaning": "an eSIM that is locked",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "eSIMBusy",
+  "codepoint": "U+F61E",
+  "meaning": "an eSIM that is at work",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobeSIM",
+  "codepoint": "U+ED2A",
+  "meaning": "an eSIM, in the phone",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobeSIMNoProfile",
+  "codepoint": "U+ED2B",
+  "meaning": "an eSIM with no profile, in the phone",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobeSIMLocked",
+  "codepoint": "U+ED2C",
+  "meaning": "an eSIM that is locked, in the phone",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobeSIMBusy",
+  "codepoint": "U+ED2D",
+  "meaning": "an eSIM that is at work, in the phone",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusDualSIM1",
+  "codepoint": "U+E884",
+  "meaning": "two SIM cards, card 1 in use",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusDualSIM1VPN",
+  "codepoint": "U+E885",
+  "meaning": "two SIM cards, card 1 in use, with a virtual private network",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusDualSIM2",
+  "codepoint": "U+E882",
+  "meaning": "two SIM cards, card 2 in use",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusDualSIM2VPN",
+  "codepoint": "U+E883",
+  "meaning": "two SIM cards, card 2 in use, with a virtual private network",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HangUp",
+  "codepoint": "U+E778",
+  "meaning": "end the call (the receiver laid down)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DeclineCall",
+  "codepoint": "U+F405",
+  "meaning": "decline the call (the receiver laid down, under a cross)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "IncomingCall",
+  "codepoint": "U+E77E",
+  "meaning": "a call that comes in",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ForwardCall",
+  "codepoint": "U+EAC2",
+  "meaning": "pass the call on",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CallForwarding",
+  "codepoint": "U+E7F2",
+  "meaning": "calls are passed on",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "CallForwardInternational",
+  "codepoint": "U+E87A",
+  "meaning": "calls are passed on abroad",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "CallForwardRoaming",
+  "codepoint": "U+E87B",
+  "meaning": "calls are passed on while roaming",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "MobCallForwarding",
+  "codepoint": "U+EC7E",
+  "meaning": "calls to the phone are passed on",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "CallForwardingMirrored",
+  "codepoint": "U+EA97",
+  "meaning": "the right-to-left form of CallForwarding (calls are passed on): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CallForwardInternationalMirrored",
+  "codepoint": "U+EA43",
+  "meaning": "the right-to-left form of CallForwardInternational (calls are passed on abroad): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CallForwardRoamingMirrored",
+  "codepoint": "U+EA44",
+  "meaning": "the right-to-left form of CallForwardRoaming (calls are passed on while roaming): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobCallForwardingMirrored",
+  "codepoint": "U+EC7F",
+  "meaning": "the right-to-left form of MobCallForwarding (calls to the phone are passed on): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ReturnToCall",
+  "codepoint": "U+F71A",
+  "meaning": "go back to the call",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VoiceCall",
+  "codepoint": "U+F715",
+  "meaning": "a voice call (a receiver and sound)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PrivateCall",
+  "codepoint": "U+EA3D",
+  "meaning": "a private call",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CallControl",
+  "codepoint": "U+E80B",
+  "meaning": "the controls of a call (a receiver and keys)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MergeCall",
+  "codepoint": "U+EA3C",
+  "meaning": "join two calls into one",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PhoneBook",
+  "codepoint": "U+E780",
+  "meaning": "the phone book (a book with a receiver)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VideoChat",
+  "codepoint": "U+E8AA",
+  "meaning": "a video chat (a camera in a speech bubble)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DeleteWord",
+  "codepoint": "U+F7AD",
+  "meaning": "delete the word",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DeleteWordFill",
+  "codepoint": "U+F7AE",
+  "meaning": "delete the word, solid",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DeleteLines",
+  "codepoint": "U+F7AF",
+  "meaning": "delete the lines",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DeleteLinesFill",
+  "codepoint": "U+F7B0",
+  "meaning": "delete the lines, solid",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "InstertWords",
+  "codepoint": "U+F7B1",
+  "meaning": "put words in between",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "InstertWordsFill",
+  "codepoint": "U+F7B2",
+  "meaning": "put words in between, solid",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "JoinWords",
+  "codepoint": "U+F7B3",
+  "meaning": "join the words",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "JoinWordsFill",
+  "codepoint": "U+F7B4",
+  "meaning": "join the words, solid",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OverwriteWords",
+  "codepoint": "U+F7B5",
+  "meaning": "write over the word",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OverwriteWordsFill",
+  "codepoint": "U+F7B6",
+  "meaning": "write over the word, solid",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AddNewLine",
+  "codepoint": "U+F7B7",
+  "meaning": "start a new line",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AddNewLineFill",
+  "codepoint": "U+F7B8",
+  "meaning": "start a new line, solid",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OverwriteWordsKorean",
+  "codepoint": "U+F7B9",
+  "meaning": "write over the word, in Korean",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OverwriteWordsFillKorean",
+  "codepoint": "U+F7BA",
+  "meaning": "write over the word, in Korean, solid",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HWPJoin",
+  "codepoint": "U+F460",
+  "meaning": "handwriting: join two words (the pen stroke over the text)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HWPInsert",
+  "codepoint": "U+F461",
+  "meaning": "handwriting: put a word in (the pen stroke over the text)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HWPStrikeThrough",
+  "codepoint": "U+F462",
+  "meaning": "handwriting: strike a word through (the pen stroke over the text)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HWPScratchOut",
+  "codepoint": "U+F463",
+  "meaning": "handwriting: scratch a word out (the pen stroke over the text)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HWPSplit",
+  "codepoint": "U+F464",
+  "meaning": "handwriting: split a word (the pen stroke over the text)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HWPNewLine",
+  "codepoint": "U+F465",
+  "meaning": "handwriting: start a new line (the pen stroke over the text)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HWPOverwrite",
+  "codepoint": "U+F466",
+  "meaning": "handwriting: write over a letter (the pen stroke over the text)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RightArrowKeyTime0",
+  "codepoint": "U+EBE7",
+  "meaning": "the right arrow key, held for step 0 of 4",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RightArrowKeyTime1",
+  "codepoint": "U+E846",
+  "meaning": "the right arrow key, held for step 1 of 4",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RightArrowKeyTime2",
+  "codepoint": "U+E847",
+  "meaning": "the right arrow key, held for step 2 of 4",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RightArrowKeyTime3",
+  "codepoint": "U+E84E",
+  "meaning": "the right arrow key, held for step 3 of 4",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RightArrowKeyTime4",
+  "codepoint": "U+E84F",
+  "meaning": "the right arrow key, held for step 4 of 4",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LeftArrowKeyTime0",
+  "codepoint": "U+EC52",
+  "meaning": "the left arrow key, held for step 0 of 4",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "UpShiftKey",
+  "codepoint": "U+E84B",
+  "meaning": "the shift key",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DownShiftKey",
+  "codepoint": "U+E84A",
+  "meaning": "the shift key, pointing down",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "UpArrowShiftKey",
+  "codepoint": "U+E752",
+  "meaning": "the shift key, locked (caps lock)",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HorizontalTabKey",
+  "codepoint": "U+E7FD",
+  "meaning": "the tab key (two arrows, each to a stop)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RevToggleKey",
+  "codepoint": "U+E845",
+  "meaning": "the key that turns the last letter round (an arrow that turns over a line)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ReturnKeySm",
+  "codepoint": "U+E966",
+  "meaning": "the enter key, small",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ReturnKeyLg",
+  "codepoint": "U+EB97",
+  "meaning": "the enter key, large",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ForwardSm",
+  "codepoint": "U+E9AC",
+  "meaning": "forward, small",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "UnderscoreSpace",
+  "codepoint": "U+E75D",
+  "meaning": "the space key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PeriodKey",
+  "codepoint": "U+E843",
+  "meaning": "the full stop key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CommaKey",
+  "codepoint": "U+E9AD",
+  "meaning": "the comma key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PuncKey",
+  "codepoint": "U+E844",
+  "meaning": "the punctuation key (three dots)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PuncKey0",
+  "codepoint": "U+E84C",
+  "meaning": "the colon key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PuncKey1",
+  "codepoint": "U+E9B4",
+  "meaning": "the semicolon key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PuncKey2",
+  "codepoint": "U+E9B5",
+  "meaning": "the exclamation mark key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PuncKey3",
+  "codepoint": "U+E9B6",
+  "meaning": "the question mark key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PuncKey4",
+  "codepoint": "U+E9B7",
+  "meaning": "the hyphen key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PuncKey5",
+  "codepoint": "U+E9B8",
+  "meaning": "the slash key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PuncKey6",
+  "codepoint": "U+E9B9",
+  "meaning": "the backslash key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PuncKey7",
+  "codepoint": "U+E9BB",
+  "meaning": "the brackets key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PuncKey8",
+  "codepoint": "U+E9BC",
+  "meaning": "the square brackets key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PuncKey9",
+  "codepoint": "U+E9BA",
+  "meaning": "the apostrophe key",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PuncKeyLeftBottom",
+  "codepoint": "U+E84D",
+  "meaning": "the punctuation key at the lower left (a comma in the corner of a key)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PuncKeyRightBottom",
+  "codepoint": "U+E9B3",
+  "meaning": "the punctuation key at the lower right (a full stop in the corner of a key)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LeftQuote",
+  "codepoint": "U+E848",
+  "meaning": "a left quotation mark",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LeftDoubleQuote",
+  "codepoint": "U+E9B2",
+  "meaning": "a left double quotation mark",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RightQuote",
+  "codepoint": "U+E849",
+  "meaning": "a right quotation mark",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RightDoubleQuote",
+  "codepoint": "U+E9B1",
+  "meaning": "a right double quotation mark",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DullSound",
+  "codepoint": "U+E911",
+  "meaning": "the dull sound mark of Japanese (two short strokes)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HalfDullSound",
+  "codepoint": "U+E9B0",
+  "meaning": "the half dull sound mark of Japanese (a small ring)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DullSoundKey",
+  "codepoint": "U+E9AF",
+  "meaning": "the key for the dull and the half dull sound marks",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EnglishPunctuation",
+  "codepoint": "U+F110",
+  "meaning": "English punctuation (a full stop and a comma)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChinesePunctuation",
+  "codepoint": "U+F111",
+  "meaning": "Chinese punctuation (a round full stop and a slanting comma)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BandBattery0",
+  "codepoint": "U+ECB9",
+  "meaning": "the battery of a fitness band, 0 of 5 bars",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BandBattery1",
+  "codepoint": "U+ECBA",
+  "meaning": "the battery of a fitness band, 1 of 5 bars",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BandBattery2",
+  "codepoint": "U+ECBB",
+  "meaning": "the battery of a fitness band, 2 of 5 bars",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BandBattery3",
+  "codepoint": "U+ECBC",
+  "meaning": "the battery of a fitness band, 3 of 5 bars",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BandBattery4",
+  "codepoint": "U+ECBD",
+  "meaning": "the battery of a fitness band, 4 of 5 bars",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BandBattery5",
+  "codepoint": "U+ECBE",
+  "meaning": "the battery of a fitness band, 5 of 5 bars",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BandBattery6",
+  "codepoint": "U+ECBF",
+  "meaning": "the battery of a fitness band, full",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ToggleFilled",
+  "codepoint": "U+EC11",
+  "meaning": "the track of a switch that is on",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ToggleBorder",
+  "codepoint": "U+EC12",
+  "meaning": "the track of a switch that is off",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ToggleThumb",
+  "codepoint": "U+EC14",
+  "meaning": "the thumb of a switch",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SliderThumb",
+  "codepoint": "U+EC13",
+  "meaning": "the thumb of a slider (a disc in a ring)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RadioBullet2",
+  "codepoint": "U+ECCC",
+  "meaning": "the mark of a chosen option",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CircleRing",
+  "codepoint": "U+EA3A",
+  "meaning": "a ring",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PaginationDotOutline10",
+  "codepoint": "U+F126",
+  "meaning": "a page that is not shown (a small ring)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PaginationDotSolid10",
+  "codepoint": "U+F127",
+  "meaning": "the page that is shown (a small disc)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "UpdateStatusDot",
+  "codepoint": "U+F83F",
+  "meaning": "an update is ready (a dot at the upper right)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "UpdateStatusDot2",
+  "codepoint": "U+EC83",
+  "meaning": "an update needs you (a ring at the upper right)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ErrorBadge",
+  "codepoint": "U+EA39",
+  "meaning": "a fault (a solid disc with a cross)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Checkbox14",
+  "codepoint": "U+F16B",
+  "meaning": "an empty check box, 14 px",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CheckboxComposite14",
+  "codepoint": "U+F16C",
+  "meaning": "a ticked check box, 14 px",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CheckboxIndeterminateCombo14",
+  "codepoint": "U+F16D",
+  "meaning": "a check box that stands for some, 14 px",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CheckboxIndeterminateCombo",
+  "codepoint": "U+F16E",
+  "meaning": "a check box that stands for some",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ProgressRingDots",
+  "codepoint": "U+F16A",
+  "meaning": "work goes on (dots in a ring, growing)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CaretBottomRightSolidCenter8",
+  "codepoint": "U+F169",
+  "meaning": "a small solid corner at the lower right",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpatialVolume0",
+  "codepoint": "U+F0EB",
+  "meaning": "sound from all sides, volume 0 of 3",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpatialVolume1",
+  "codepoint": "U+F0EC",
+  "meaning": "sound from all sides, volume 1 of 3",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpatialVolume2",
+  "codepoint": "U+F0ED",
+  "meaning": "sound from all sides, volume 2 of 3",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpatialVolume3",
+  "codepoint": "U+F0EE",
+  "meaning": "sound from all sides, volume 3 of 3",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Headphone0",
+  "codepoint": "U+ED30",
+  "meaning": "headphones, volume 0 of 3",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Headphone1",
+  "codepoint": "U+ED31",
+  "meaning": "headphones, volume 1 of 3",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Headphone2",
+  "codepoint": "U+ED32",
+  "meaning": "headphones, volume 2 of 3",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Headphone3",
+  "codepoint": "U+ED33",
+  "meaning": "headphones, volume 3 of 3",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Eject",
+  "codepoint": "U+F847",
+  "meaning": "eject",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Record",
+  "codepoint": "U+E7C8",
+  "meaning": "record (a ring round a disc)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Record2",
+  "codepoint": "U+EA3F",
+  "meaning": "record (a solid disc)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RecordStop",
+  "codepoint": "U+EE1B",
+  "meaning": "stop the recording (a ring round a square)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CirclePause",
+  "codepoint": "U+F2D9",
+  "meaning": "pause (two bars in a ring)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Play36",
+  "codepoint": "U+EE4A",
+  "meaning": "play, large",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpeedOff",
+  "codepoint": "U+EC48",
+  "meaning": "speed: off (a gauge)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpeedMedium",
+  "codepoint": "U+EC49",
+  "meaning": "speed: medium (a gauge)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpeedHigh",
+  "codepoint": "U+EC4A",
+  "meaning": "speed: high (a gauge)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpeedHigh2",
+  "codepoint": "U+F42F",
+  "meaning": "speed: highest (a gauge)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PlaybackRateOther",
+  "codepoint": "U+EC58",
+  "meaning": "speed: a speed of your own (a gauge)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FontIncrease",
+  "codepoint": "U+E8E8",
+  "meaning": "make the text larger (an A and an arrow up)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FontDecrease",
+  "codepoint": "U+E8E7",
+  "meaning": "make the text smaller (an A and an arrow down)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FontColor",
+  "codepoint": "U+E8D3",
+  "meaning": "the colour of the text (an A over a bar of colour)",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Strikethrough",
+  "codepoint": "U+EDE0",
+  "meaning": "strike the text through",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AddBold",
+  "codepoint": "U+F8AA",
+  "meaning": "add, bold",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SubtractBold",
+  "codepoint": "U+F8AB",
+  "meaning": "take away, bold",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BidiLtr",
+  "codepoint": "U+E9AA",
+  "meaning": "text that runs from left to right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BidiRtl",
+  "codepoint": "U+E9AB",
+  "meaning": "text that runs from right to left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TextBulletListSquare",
+  "codepoint": "U+E9A4",
+  "meaning": "a list in a box",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CheckList",
+  "codepoint": "U+E9D5",
+  "meaning": "a list to tick off",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ChecklistMirrored",
+  "codepoint": "U+F0B5",
+  "meaning": "the right-to-left form of CheckList (a list to tick off): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BulletedList2",
+  "codepoint": "U+F2C7",
+  "meaning": "a list with round points",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "BulletedList2Mirrored",
+  "codepoint": "U+F2C8",
+  "meaning": "the right-to-left form of BulletedList2 (a list with round points): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
  }
 ]
