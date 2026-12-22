@@ -205,7 +205,7 @@ Sections: 126 | Checklist items: 1208
 
 ### Phase 4: Formats and services
 
-Sections: 41 | Checklist items: 219
+Sections: 41 | Checklist items: 223
 
 | Status | Reference   | Deliverable                            | Needs                         | Items |
 | ------ | ----------- | -------------------------------------- | ----------------------------- | ----- |
@@ -243,7 +243,7 @@ Sections: 41 | Checklist items: 219
 | [ ]    | D06 T01 §13 | Numbers, units and dates by locale     | none                          | 8     |
 | [ ]    | D06 T01 §14 | Collation by locale                    | none                          | 5     |
 | [ ]    | D06 T01 §15 | Plural and gender message selection    | none                          | 4     |
-| [ ]    | D07 T01 §12 | Sound playback                         | windows-host                  | 8     |
+| [ ]    | D07 T01 §12 | Sound playback                         | windows-host                  | 12    |
 | [ ]    | D07 T01 §13 | Sound recording                        | windows-host, display-session | 5     |
 | [ ]    | D07 T01 §14 | Program settings                       | windows-host                  | 7     |
 | [ ]    | D07 T01 §15 | Starting programs and opening links    | windows-host                  | 7     |
@@ -356,4 +356,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 104/292 verified sections, 63 ready to run now.
 
-Checklist: 624/2084 items completed (includes Commit items).
+Checklist: 624/2088 items completed (includes Commit items).
