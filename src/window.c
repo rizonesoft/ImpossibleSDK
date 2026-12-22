@@ -1686,7 +1686,8 @@ dispatch:
         }
         break;
     case WM_MOVE:
-        im_win_popup_dismiss_for_owner(window);
+        if (st && st->settling) st->owes_dismiss = true;
+        else im_win_popup_dismiss_for_owner(window);
         if (window->state != st || !st || st->instance_id != sid || st->closing || st->close_pending) break;
         if ((GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MINIMIZE | WS_MAXIMIZE)) == 0) {
             RECT rc = {0};
@@ -1775,7 +1776,8 @@ dispatch:
                 }
                 record_normal_rect_if_normal(window, handle);
             }
-            if (st->shrinking) { /* shrink_settled closes the pop-ups. */
+            if (st->settling) {
+                st->owes_dismiss = true;
                 (void)window_invalidate_full(window, handle);
                 break;
             }
@@ -2378,6 +2380,10 @@ dispatch:
             }
             my_gen = ++st->dpi_fit_gen;
             st->dpi_commit_gen++;
+            if (st->settling) { /* shrink_client sizes the client for the new DPI. */
+                st->owes_dpi = true;
+                break;
+            }
         }
         DWORD style = (DWORD)GetWindowLongPtrW(handle, GWL_STYLE);
         if ((style & (WS_MAXIMIZE | WS_MINIMIZE)) != 0) {
@@ -3213,7 +3219,7 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
     im_window_state *st = window->state;
     uint64_t sid = st->instance_id;
     HWND handle = st->native;
-    int dpi = effective_window_dpi(window, handle);
+    int dpi = effective_window_dpi(window, handle), old_dpi = dpi;
     int max_width = dip_to_px(max_width_dip, dpi), max_height = dip_to_px(max_height_dip, dpi);
     RECT outer, client;
     if (!GetWindowRect(handle, &outer) || !GetClientRect(handle, &client)) {
@@ -3229,20 +3235,28 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
     }
     uint32_t failures = st->invalidate_fail_seq;
     int repaints = st->full_invalidate_count;
-    st->shrinking = true;
     st->dpi_change_depth++; /* The logical size is taken below, once the change holds. */
-    BOOL moved = consume_dpi_fit_fault(&g_dpi_fit_fail_set_window_pos)
-        ? FALSE
-        : SetWindowPos(handle, NULL, 0, 0, outer.right - outer.left - (client.right - width),
-                       outer.bottom - outer.top - (client.bottom - height),
-                       SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) {
-        window->last_error = IM_WINDOW_ERR_NOT_OPEN;
-        return false;
+    RECT frame = outer, now = client;
+    bool moved = false;
+    /* A smaller window can belong to the next monitor. Then it is sized once more, for the DPI of that one. */
+    for (int pass = 0; pass < 3; pass++) {
+        moved = !consume_dpi_fit_fault(&g_dpi_fit_fail_set_window_pos) &&
+                SetWindowPos(handle, NULL, 0, 0, frame.right - frame.left - (now.right - width),
+                             frame.bottom - frame.top - (now.bottom - height),
+                             SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) {
+            window->last_error = IM_WINDOW_ERR_NOT_OPEN;
+            return false;
+        }
+        int next = effective_window_dpi(window, handle);
+        moved = moved && GetClientRect(handle, &now) && GetWindowRect(handle, &frame);
+        if (!moved || (next == dpi && now.right == width && now.bottom == height)) break;
+        width = dip_to_px(px_to_dip(width, dpi), next);
+        height = dip_to_px(px_to_dip(height, dpi), next);
+        dpi = next;
     }
     if (st->dpi_change_depth > 0) st->dpi_change_depth--;
-    RECT now;
-    if (!moved || !GetClientRect(handle, &now) || now.right != width || now.bottom != height ||
+    if (!moved || now.right != width || now.bottom != height ||
         st->invalidate_fail_seq != failures ||
         (st->full_invalidate_count == repaints && !window_invalidate_full(window, handle))) {
         if (window->state == st && st->instance_id == sid) {
@@ -3251,6 +3265,7 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
             st->max_width = st->max_height = 0;
             bool back = rollback_outer_size(window, handle, st, sid, &outer);
             if (window->state == st && st->instance_id == sid) {
+                back = back && effective_window_dpi(window, handle) == old_dpi;
                 if (!back) st->pending_dpi_fit_on_restore = true; /* The next resize goes to the old logical size. */
                 st->max_width = limit_width;
                 st->max_height = limit_height;
@@ -3264,12 +3279,24 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
     return true;
 }
 
-/* Close the pop-ups of a window that shrank, or tried to. Their callbacks can do anything to it, so this comes last. */
-static void shrink_settled(im_window *window) {
+/* The end of a change of size, which held or was undone. Only now does the app hear of it: its callbacks can do
+ * anything to the window, and what they do has its own error. */
+static bool settle(im_window *window, bool ok) {
     im_window_state *st = window->state;
-    if (!st || !st->shrinking) return;
-    st->shrinking = false;
-    im_win_popup_dismiss_for_owner(window);
+    uint64_t sid = st->instance_id;
+    im_window_error error = window->last_error;
+    bool dismiss = st->owes_dismiss, dpi_changed = st->owes_dpi;
+    st->settling = st->owes_dismiss = st->owes_dpi = false;
+    if (dpi_changed) {
+        int dpi = effective_window_dpi(window, st->native);
+        window->pending_count = 0;
+        window->pending_overflow = true;
+        send(window, st->native, (im_event){.kind = IM_DPI_CHANGED, .dpi = dpi, .scale = (float)dpi / 96.0f});
+    }
+    if (dismiss && window->state == st && st->instance_id == sid && !st->closing && !st->close_pending)
+        im_win_popup_dismiss_for_owner(window);
+    window->last_error = error;
+    return ok;
 }
 
 bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height_dip) {
@@ -3283,14 +3310,15 @@ bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height
         return false;
     }
     /* Shrink first: a failed resize puts the old size back, which the new limit would not let through. */
+    st->settling = true;
     bool ok = im_window_get_state(window) != IM_WINDOW_NORMAL || shrink_client(window, max_width_dip, max_height_dip);
+    if (window->state != st || st->closing || st->close_pending) return false;
     if (ok) {
         st->max_width = max_width_dip;
         st->max_height = max_height_dip;
         window->last_error = IM_WINDOW_OK;
     }
-    shrink_settled(window);
-    return ok;
+    return settle(window, ok);
 }
 
 bool im_window_set_state(im_window *window, im_window_state_kind state) {
@@ -3522,6 +3550,7 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     im_caption_test old_test = st->caption_test;
     dwm_margins margins = caption_margins(handle, height_dip, window->backdrop_active);
     st->changing_caption = true;
+    st->settling = true;
     unsigned faults = st->caption_faults;
     st->caption_faults = 0;
     bool extended = !(faults & IM_FAIL_EXTEND) && SUCCEEDED(g_dwm_extend(handle, &margins));
@@ -3529,7 +3558,7 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     if (!extended) {
         st->changing_caption = false;
         window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
-        return false;
+        return settle(window, false);
     }
     st->caption_test = test;
     st->caption_height = height_dip;
@@ -3560,8 +3589,7 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     }
     st->changing_caption = false;
     window->last_error = ok ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
-    shrink_settled(window);
-    return ok;
+    return settle(window, ok);
 }
 
 bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {

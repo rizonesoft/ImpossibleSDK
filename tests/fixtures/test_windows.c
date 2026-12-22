@@ -959,7 +959,7 @@ static im_caption_hit caption_all_client(const im_window *window, int x, int y, 
     return IM_CAPTION_CLIENT;
 }
 
-typedef struct { im_window *window; bool called, placed; int width, height, max_width; } settled_shrink;
+typedef struct { im_window *window; bool called, place, placed; int width, height, max_width; RECT client; } settled_shrink;
 
 /* What a pop-up's callback finds: the finished change, which it may change again. */
 static void look_on_dismiss(im_popup_handle handle, void *user) {
@@ -971,9 +971,37 @@ static void look_on_dismiss(im_popup_handle handle, void *user) {
     seen->width = w->width;
     seen->height = w->height;
     seen->max_width = w->state->max_width;
-    if (!im_window_get_placement(w, &place)) return;
+    GetClientRect(w->state->native, &seen->client);
+    if (!seen->place || !im_window_get_placement(w, &place)) return;
     place.width -= 30;
     seen->placed = im_window_set_placement(w, &place);
+}
+
+static bool client_is(const RECT *client, int width_dip, int height_dip, int dpi) {
+    return client->right == dip_px(width_dip, dpi) && client->bottom == dip_px(height_dip, dpi);
+}
+
+/* The next resize takes the window to a monitor of another scale, as it does when most of what is left lies there. */
+static WNDPROC crossing_original;
+static int crossing_dpi, crossed_width, crossed_max;
+
+static LRESULT CALLBACK cross_on_resize(HWND h, UINT message, WPARAM wide, LPARAM longer) {
+    LRESULT result = crossing_original(h, message, wide, longer);
+    if (message == WM_WINDOWPOSCHANGED && crossing_dpi) {
+        int dpi = crossing_dpi;
+        RECT outer;
+        crossing_dpi = 0;
+        GetWindowRect(h, &outer);
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
+    }
+    return result;
+}
+
+static bool see_dpi_change(im_window *w, const im_event *event) {
+    if (event->kind != IM_DPI_CHANGED) return false;
+    crossed_width = w->width;
+    crossed_max = w->state->max_width;
+    return true;
 }
 
 static int test_max_size(void) {
@@ -998,7 +1026,7 @@ static int test_max_size(void) {
     CHECK(im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_set_state(&w, IM_WINDOW_NORMAL) &&
           GetClientRect(h, &client) && client.right == dip_px(500, dpi) && client.bottom == dip_px(400, dpi) &&
           !w.state->pending_dpi_fit_on_restore, "and comes back with the next restore");
-    settled_shrink seen = {.window = &w};
+    settled_shrink seen = {.window = &w, .place = true};
     im_popup_config menu = {.anchor = {0, 0, 40, 20}, .width_dip = 60, .height_dip = 40, .anchor_is_client_dip = true,
                             .on_dismiss = look_on_dismiss, .user = &seen};
     im_window_placement place;
@@ -1009,12 +1037,12 @@ static int test_max_size(void) {
           place.width == outer.right - outer.left && client.right < dip_px(400, dpi) && client.right > dip_px(360, dpi),
           "and its callback can place the window");
     CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger again");
-    seen = (settled_shrink){.window = &w};
+    seen = (settled_shrink){.window = &w, .place = true};
     popup = im_popup_open(&w, &menu);
-    im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
+    im_win_test_fail_next_invalidate(1); /* The resize works, its repaint does not. */
     CHECK(popup && !im_window_set_max_size(&w, 400, 305) && seen.called && seen.width == 500 && seen.height == 400 &&
-          !seen.max_width, "a pop-up closes after a failed shrink is undone");
-    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+          !seen.max_width && client_is(&seen.client, 500, 400, dpi), "a pop-up closes after a failed shrink is undone");
+    CHECK(seen.placed && im_window_last_error(&w) == IM_WINDOW_ERR_DRAW_FAILED, "and the error is that of the shrink");
     CHECK(im_window_set_client_size(&w, 500, 400), "larger once more");
     im_win_test_reset_full_invalidates(&w);
     CHECK(im_window_set_max_size(&w, 400, 305) && im_win_test_full_invalidates(&w) == 1 && GetClientRect(h, &client) &&
@@ -1052,6 +1080,11 @@ static int test_max_size(void) {
               im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
               client.bottom == dip_px(305, dpi), "full screen ignores the limit and it returns afterwards");
         CHECK(im_window_set_caption(&w, 0, NULL) && im_window_set_client_size(&w, 400, 305), "standard caption again");
+        seen = (settled_shrink){.window = &w};
+        popup = im_popup_open(&w, &menu);
+        CHECK(popup && im_window_set_caption(&w, 32, caption_all_client) && seen.called && seen.height == 305 &&
+              client_is(&seen.client, 400, 305, dpi), "a pop-up closes after the caption is within the limit");
+        CHECK(im_window_set_caption(&w, 0, NULL) && im_window_set_client_size(&w, 400, 305), "standard caption once more");
     }
     CHECK(im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_set_caption(&w, 32, caption_all_client) &&
           im_window_set_state(&w, IM_WINDOW_NORMAL) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
@@ -1075,6 +1108,18 @@ static int test_max_size(void) {
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
     CHECK(GetClientRect(h, &client) && client.right == dip_px(400, dpi) && client.bottom == dip_px(305, dpi),
           "and back");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400) && GetWindowRect(h, &moved),
+          "larger before it crosses");
+    crossing_original = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)cross_on_resize);
+    w.event = see_dpi_change;
+    crossing_dpi = other;
+    CHECK(im_window_set_max_size(&w, 400, 305) && GetClientRect(h, &client) && client_is(&client, 400, 305, other) &&
+          w.width == 400 && w.height == 305, "a shrink that ends on another scale holds the limit there");
+    CHECK(crossed_width == 400 && crossed_max == 400, "and the app hears of the scale once it does");
+    SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)crossing_original);
+    w.event = NULL;
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    CHECK(GetClientRect(h, &client) && client_is(&client, 400, 305, dpi), "back from the crossing");
     CHECK(!im_window_set_client_size(&w, 401, 305) && !im_window_set_client_size(&w, 400, 306) &&
           !im_window_set_min_size(&w, 401, 0) && im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE && w.min_width == 248,
           "sizes above the limit are refused");

@@ -36,7 +36,8 @@ typedef struct im_window_state {
     bool mouse_leave_armed;
     int drain_mouse_leave_depth;
     int max_width, max_height; /* Client DIPs, 0 without a limit. */
-    bool shrinking; /* No callback of the app runs until the shrink is settled. */
+    bool settling; /* A change of size is under way: what it owes the app waits for settle(). */
+    bool owes_dismiss, owes_dpi;
     int logical_width;
     int logical_height;
     int current_dpi;
