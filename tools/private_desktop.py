@@ -936,20 +936,26 @@ def kill_group(pgid: int, sig: int) -> None:
 
 
 def is_child(pid: int) -> bool:
-    """Whether pid is a child of this process that nobody has waited for yet, as the kernel says. A pid that a test made up may be
-    that of a process of somebody else. The child stays to be waited for."""
+    """Whether pid is a child of this process that leads a group of its own and that nobody has waited for yet, as the kernel says.
+    A pid that a test made up may be that of a process of somebody else. The child stays to be waited for."""
     if type(pid) is not int or pid <= 1:
         return False
     try:
         os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-    except ChildProcessError:
+        return os.getpgid(pid) == pid
+    except (ChildProcessError, ProcessLookupError):
         return False
-    return True
 
 
 def own_child(proc):
-    """proc, just started, or ValueError when it is not a child of this process: what is refused here is never signalled."""
-    if not is_child(proc.pid):
+    """proc, just started in a group of its own, or ValueError when it is not: what is refused here is never signalled."""
+    try:
+        known = is_child(proc.pid)
+    except BaseException:  # an interrupt here: the caller does not have it yet, so nobody else would end it
+        proc.kill()
+        proc.wait()
+        raise
+    if not known:
         raise ValueError(f"{proc.pid!r} is not a process that this started")
     return proc
 
@@ -1011,7 +1017,7 @@ def _run_linux_pgid_exec(parent_pid: int, status_fd: int, cmd: list[str]) -> int
     signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGTERM})
     try:
         try:
-            child = subprocess.Popen(cmd, **child_kw)
+            child = own_child(subprocess.Popen(cmd, **child_kw))
         except OSError as exc:
             fname = exc.filename
             if isinstance(fname, str) and len(fname) > 512:

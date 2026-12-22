@@ -61,6 +61,9 @@ class KillTree(unittest.TestCase):
                     prove._run_tree(["x"], timeout=1)
                 with self.assertRaises(ValueError):
                     private_desktop._run_direct_kill_tree_linux(["x"], timeout=1)
+                with self.assertRaises(ValueError), mock.patch.object(private_desktop.signal, "signal"), \
+                        mock.patch.object(private_desktop.ctypes, "CDLL"):
+                    private_desktop._run_linux_pgid_exec(os.getppid(), -1, ["x"])
                 if before is not None:
                     self.assertEqual(len(os.listdir("/proc/self/fd")), before, "a refused child leaves a pipe open")
         for made_up in (-1, 0, 1, mock.MagicMock()):
@@ -70,7 +73,7 @@ class KillTree(unittest.TestCase):
 
     def test_a_child_is_known_until_it_is_waited_for(self):
         import private_desktop
-        child = subprocess.Popen([sys.executable, "-c", ""], stdin=subprocess.DEVNULL)
+        child = subprocess.Popen([sys.executable, "-c", ""], stdin=subprocess.DEVNULL, start_new_session=True)
         try:
             self.assertTrue(private_desktop.is_child(child.pid))
             os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
@@ -78,6 +81,22 @@ class KillTree(unittest.TestCase):
         finally:
             self.assertEqual(child.wait(timeout=30), 0)
         self.assertFalse(private_desktop.is_child(child.pid))
+
+    def test_a_child_in_the_group_of_its_parent_is_refused(self):
+        import private_desktop
+        child = subprocess.Popen([sys.executable, "-c", ""], stdin=subprocess.DEVNULL)
+        try:
+            self.assertFalse(private_desktop.is_child(child.pid), "its group is that of this very test run")
+        finally:
+            child.wait(timeout=30)
+
+    def test_an_interrupted_check_ends_the_child(self):
+        import private_desktop
+        child = mock.Mock(pid=4242)
+        with mock.patch.object(private_desktop, "is_child", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            private_desktop.own_child(child)
+        child.kill.assert_called_once_with()
+        child.wait.assert_called_once_with()
 
 
 class Committed(unittest.TestCase):
