@@ -1775,6 +1775,10 @@ dispatch:
                 }
                 record_normal_rect_if_normal(window, handle);
             }
+            if (st->shrinking) { /* shrink_settled closes the pop-ups. */
+                (void)window_invalidate_full(window, handle);
+                break;
+            }
             im_win_popup_dismiss_for_owner(window);
             if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) break;
             int inv_before = st->full_invalidate_count;
@@ -3002,7 +3006,7 @@ bool im_window_set_min_size(im_window *window, int min_width_dip, int min_height
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
     }
-    if (window->state && (window->state->shrinking || (window->state->max_width && min_width_dip > window->state->max_width) ||
+    if (window->state && ((window->state->max_width && min_width_dip > window->state->max_width) ||
                           (window->state->max_height && min_height_dip > window->state->max_height))) {
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
@@ -3063,7 +3067,7 @@ bool im_window_set_client_size(im_window *window, int width_dip, int height_dip)
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
     }
-    if (window->state->shrinking || (window->min_width > 0 && width_dip < window->min_width) ||
+    if ((window->min_width > 0 && width_dip < window->min_width) ||
         (window->min_height > 0 && height_dip < window->min_height) ||
         (window->state->max_width && width_dip > window->state->max_width) ||
         (window->state->max_height && height_dip > window->state->max_height)) {
@@ -3225,7 +3229,6 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
     }
     uint32_t failures = st->invalidate_fail_seq;
     int repaints = st->full_invalidate_count;
-    int logical_width = st->logical_width, logical_height = st->logical_height;
     st->shrinking = true;
     st->dpi_change_depth++; /* The logical size is taken below, once the change holds. */
     BOOL moved = consume_dpi_fit_fault(&g_dpi_fit_fail_set_window_pos)
@@ -3238,7 +3241,6 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
         return false;
     }
     if (st->dpi_change_depth > 0) st->dpi_change_depth--;
-    st->shrinking = false;
     RECT now;
     if (!moved || !GetClientRect(handle, &now) || now.right != width || now.bottom != height ||
         st->invalidate_fail_seq != failures ||
@@ -3249,10 +3251,7 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
             st->max_width = st->max_height = 0;
             bool back = rollback_outer_size(window, handle, st, sid, &outer);
             if (window->state == st && st->instance_id == sid) {
-                /* A callback may have placed the window, so the logical size comes back with the native one. */
-                window->width = st->logical_width = logical_width;
-                window->height = st->logical_height = logical_height;
-                if (!back) st->pending_dpi_fit_on_restore = true; /* The next resize goes there. */
+                if (!back) st->pending_dpi_fit_on_restore = true; /* The next resize goes to the old logical size. */
                 st->max_width = limit_width;
                 st->max_height = limit_height;
             }
@@ -3265,11 +3264,18 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
     return true;
 }
 
+/* Close the pop-ups of a window that shrank, or tried to. Their callbacks can do anything to it, so this comes last. */
+static void shrink_settled(im_window *window) {
+    im_window_state *st = window->state;
+    if (!st || !st->shrinking) return;
+    st->shrinking = false;
+    im_win_popup_dismiss_for_owner(window);
+}
+
 bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height_dip) {
     if (!top_level_change(window)) return false;
     im_window_state *st = window->state;
-    /* A callback of the shrink under way must not change the size it works to, nor may the two setters above. */
-    if (st->shrinking || max_width_dip < 0 || max_height_dip < 0 || max_width_dip > 32767 || max_height_dip > 32767 ||
+    if (max_width_dip < 0 || max_height_dip < 0 || max_width_dip > 32767 || max_height_dip > 32767 ||
         (max_width_dip && max_width_dip < window->min_width) ||
         (max_height_dip && max_height_dip < window->min_height) ||
         ((max_width_dip || max_height_dip) && im_window_get_state(window) != IM_WINDOW_NORMAL)) {
@@ -3277,12 +3283,14 @@ bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height
         return false;
     }
     /* Shrink first: a failed resize puts the old size back, which the new limit would not let through. */
-    if (im_window_get_state(window) == IM_WINDOW_NORMAL && !shrink_client(window, max_width_dip, max_height_dip))
-        return false;
-    st->max_width = max_width_dip;
-    st->max_height = max_height_dip;
-    window->last_error = IM_WINDOW_OK;
-    return true;
+    bool ok = im_window_get_state(window) != IM_WINDOW_NORMAL || shrink_client(window, max_width_dip, max_height_dip);
+    if (ok) {
+        st->max_width = max_width_dip;
+        st->max_height = max_height_dip;
+        window->last_error = IM_WINDOW_OK;
+    }
+    shrink_settled(window);
+    return ok;
 }
 
 bool im_window_set_state(im_window *window, im_window_state_kind state) {
@@ -3552,6 +3560,7 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     }
     st->changing_caption = false;
     window->last_error = ok ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
+    shrink_settled(window);
     return ok;
 }
 

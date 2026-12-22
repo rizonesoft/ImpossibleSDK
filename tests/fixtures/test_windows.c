@@ -959,18 +959,21 @@ static im_caption_hit caption_all_client(const im_window *window, int x, int y, 
     return IM_CAPTION_CLIENT;
 }
 
-typedef struct { im_window *window; const im_window_placement *place; bool called, changed; } nested_limit; /* What a callback of the shrink could change. */
+typedef struct { im_window *window; bool called, placed; int width, height, max_width; } settled_shrink;
 
-static void limit_on_dismiss(im_popup_handle handle, void *user) {
+/* What a pop-up's callback finds: the finished change, which it may change again. */
+static void look_on_dismiss(im_popup_handle handle, void *user) {
     (void)handle;
-    nested_limit *nested = user;
-    nested->called = true;
-    if (nested->place) {
-        nested->changed = im_window_set_placement(nested->window, nested->place);
-        return;
-    }
-    nested->changed = im_window_set_max_size(nested->window, 300, 305) || im_window_set_client_size(nested->window, 350, 305) ||
-                      im_window_set_min_size(nested->window, 450, 0);
+    settled_shrink *seen = user;
+    im_window *w = seen->window;
+    im_window_placement place;
+    seen->called = true;
+    seen->width = w->width;
+    seen->height = w->height;
+    seen->max_width = w->state->max_width;
+    if (!im_window_get_placement(w, &place)) return;
+    place.width -= 30;
+    seen->placed = im_window_set_placement(w, &place);
 }
 
 static int test_max_size(void) {
@@ -992,24 +995,31 @@ static int test_max_size(void) {
     CHECK(!im_window_set_max_size(&w, 400, 305) && w.state->pending_dpi_fit_on_restore && w.state->logical_width == 500 &&
           w.state->logical_height == 400, "a size that could not be put back is owed");
     im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
-    CHECK(im_window_set_client_size(&w, 500, 400) && !w.state->pending_dpi_fit_on_restore, "and is settled by the next one");
-    nested_limit nested = {.window = &w};
+    CHECK(im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_set_state(&w, IM_WINDOW_NORMAL) &&
+          GetClientRect(h, &client) && client.right == dip_px(500, dpi) && client.bottom == dip_px(400, dpi) &&
+          !w.state->pending_dpi_fit_on_restore, "and comes back with the next restore");
+    settled_shrink seen = {.window = &w};
     im_popup_config menu = {.anchor = {0, 0, 40, 20}, .width_dip = 60, .height_dip = 40, .anchor_is_client_dip = true,
-                            .on_dismiss = limit_on_dismiss, .user = &nested};
-    im_window_placement elsewhere;
-    CHECK(im_window_get_placement(&w, &elsewhere) && im_popup_open(&w, &menu), "open a menu over the placement");
-    elsewhere.width -= 60;
-    nested.place = &elsewhere;
-    CHECK(!im_window_set_max_size(&w, 400, 305) && nested.called && nested.changed && GetClientRect(h, &client) &&
-          client.right == dip_px(500, dpi) && client.bottom == dip_px(400, dpi) && w.width == 500 && w.height == 400 &&
-          w.state->logical_width == 500 && w.state->logical_height == 400,
-          "a callback that places the window leaves one size");
-    nested = (nested_limit){.window = &w};
-    CHECK(im_popup_open(&w, &menu), "open a menu over the shrink");
+                            .on_dismiss = look_on_dismiss, .user = &seen};
+    im_window_placement place;
+    im_popup_handle popup = im_popup_open(&w, &menu);
+    CHECK(popup && im_window_set_max_size(&w, 400, 305) && seen.called && !im_popup_is_open(popup) && seen.width == 400 &&
+          seen.height == 305 && seen.max_width == 400, "a pop-up closes after the shrink and its limit are done");
+    CHECK(seen.placed && im_window_get_placement(&w, &place) && GetWindowRect(h, &outer) && GetClientRect(h, &client) &&
+          place.width == outer.right - outer.left && client.right < dip_px(400, dpi) && client.right > dip_px(360, dpi),
+          "and its callback can place the window");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger again");
+    seen = (settled_shrink){.window = &w};
+    popup = im_popup_open(&w, &menu);
+    im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
+    CHECK(popup && !im_window_set_max_size(&w, 400, 305) && seen.called && seen.width == 500 && seen.height == 400 &&
+          !seen.max_width, "a pop-up closes after a failed shrink is undone");
+    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+    CHECK(im_window_set_client_size(&w, 500, 400), "larger once more");
     im_win_test_reset_full_invalidates(&w);
-    CHECK(im_window_set_max_size(&w, 400, 305) && nested.called && !nested.changed && w.min_width == 248 &&
-          im_win_test_full_invalidates(&w) == 1 && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
-          client.bottom == dip_px(305, dpi) && w.width == 400 && w.height == 305, "a larger client shrinks at once");
+    CHECK(im_window_set_max_size(&w, 400, 305) && im_win_test_full_invalidates(&w) == 1 && GetClientRect(h, &client) &&
+          client.right == dip_px(400, dpi) && client.bottom == dip_px(305, dpi) && w.width == 400 && w.height == 305,
+          "a larger client shrinks at once");
     CHECK(GetWindowRect(h, &outer), "outer at the limit");
     int width = outer.right - outer.left, height = outer.bottom - outer.top;
     CHECK(SetWindowPos(h, NULL, 0, 0, width + 90, height + 70, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) &&
