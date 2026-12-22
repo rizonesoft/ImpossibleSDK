@@ -3086,12 +3086,10 @@ static bool rollback_outer_size(im_window *window, HWND handle, im_window_state 
     int ph = prev_outer->bottom - prev_outer->top;
     if (pw <= 0 || ph <= 0) return false;
     st->dpi_change_depth++;
-    st->rolling_back = true;
     BOOL moved = consume_dpi_fit_fault(&g_dpi_fit_fail_set_window_pos)
         ? FALSE
         : SetWindowPos(handle, NULL, 0, 0, pw, ph, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
     if (window->state == st && st->instance_id == sid) {
-        st->rolling_back = false;
         if (st->dpi_change_depth > 0) st->dpi_change_depth--;
     }
     if (!moved) return false;
@@ -3100,8 +3098,9 @@ static bool rollback_outer_size(im_window *window, HWND handle, im_window_state 
     if (!GetWindowRect(handle, &after)) return false;
     int aw = after.right - after.left, ah = after.bottom - after.top;
     bool back = aw == pw && ah == ph;
-    /* A largest size that a callback set meanwhile cuts the old size, and what it leaves is then the size. */
-    if (!back && (aw == pw || (st->max_width && aw < pw)) && (ah == ph || (st->max_height && ah < ph))) {
+    /* A limit that a callback set meanwhile changes the old size, and what it leaves is then the size. */
+    if (!back && (aw == pw || (aw < pw ? st->max_width : window->min_width)) &&
+        (ah == ph || (ah < ph ? st->max_height : window->min_height))) {
         sync_logical_size_from_client(window, handle, effective_window_dpi(window, handle));
         back = true;
     }
@@ -3331,11 +3330,14 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
         if (window->state == st && st->instance_id == sid) {
             if (st->has_dpi_origin)
                 SetWindowPos(handle, NULL, outer.left, outer.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            /* The limit would cut the size that comes back, so it steps aside meanwhile. */
+            /* The limits would change the size that comes back, so they step aside meanwhile: the least size can be
+               that of the other monitor's scale. No callback runs in here that could set another. */
+            st->rolling_back = true;
             int limit_width = st->max_width, limit_height = st->max_height;
             st->max_width = st->max_height = 0;
             bool back = rollback_outer_size(window, handle, st, sid, &outer);
             if (window->state == st && st->instance_id == sid) {
+                st->rolling_back = false;
                 st->max_width = limit_width;
                 st->max_height = limit_height;
                 back = back && effective_window_dpi(window, handle) == old_dpi && GetWindowRect(handle, &frame) &&

@@ -801,6 +801,11 @@ static int test_native_popups(void) {
 
 /* ---------- 4. Per-window min size, state, title-bar strip, and icon ownership ---------- */
 
+static void paint_caption_control(im_window *window, im_canvas *canvas) {
+    (void)window;
+    for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = 0x336699u;
+}
+
 static int own_left, own_right; /* A control of the app inside the native buttons, in client pixels. */
 
 static im_caption_hit probe_caption(const im_window *w, int x, int y, unsigned dpi) {
@@ -1054,6 +1059,11 @@ static void reopen_on_dismiss(im_popup_handle handle, void *user) {
     im_window *w = user;
     im_window_close(w);
     if (im_window_open(w, false)) im_window_set_client_size(w, -1, 0);
+}
+
+static void raise_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window_set_min_size(user, 0, 450);
 }
 
 static void limit_on_dismiss(im_popup_handle handle, void *user) {
@@ -1318,6 +1328,12 @@ static int test_max_size(void) {
           "a resize that fails comes back within a limit that a callback set");
     CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400) && im_window_set_min_size(&w, 248, 305),
           "back to the first size again");
+    nested.on_dismiss = raise_on_dismiss;
+    CHECK(im_window_set_min_size(&w, 0, 0) && im_popup_open(&w, &nested) && !im_window_set_client_size(&w, 60, 480) &&
+          im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE && GetClientRect(h, &client) && client_is(&client, 500, 450, dpi) &&
+          w.height == 450 && w.state->logical_height == 450 && !w.state->pending_dpi_fit_on_restore,
+          "or within a least size that it set");
+    CHECK(im_window_set_min_size(&w, 248, 305) && im_window_set_client_size(&w, 500, 400), "and to the first size once more");
     im_window again = {.title = L"Again", .width = 500, .height = 400, .paint = simple_paint};
     im_popup_config reopen = menu;
     reopen.user = &again;
@@ -1459,13 +1475,16 @@ static int test_frame_and_icons(void) {
           "a control of the app keeps what it shares with a native button");
     CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(caption_top.x + own_right + 2, cy)) == HTMINBUTTON,
           "the rest of the button stays native");
+    void (*plain)(im_window *, im_canvas *) = wa.paint;
+    wa.paint = paint_caption_control;
     CHECK(InvalidateRect(ha, NULL, FALSE) && !SendMessageW(ha, WM_PAINT, 0, 0), "paint with a control inside the native buttons");
     const uint32_t *shared_row = wa.buffer + (size_t)(cy - caption_top.y) * (size_t)caption_client.right;
-    CHECK(shared_row[own_left + 1] >> 24 == 0xff && shared_row[own_right - 2] >> 24 == 0xff && !shared_row[own_right + 2],
+    CHECK(shared_row[own_left + 1] == 0xff336699u && shared_row[own_right - 2] == 0xff336699u && !shared_row[own_right + 2],
           "and is seen there, over the native button");
     own_left = own_right = 0;
     CHECK(InvalidateRect(ha, NULL, FALSE) && !SendMessageW(ha, WM_PAINT, 0, 0) && !shared_row[caption_client.right - metrics.right_inset + 1],
           "without it the native button is seen whole");
+    wa.paint = plain;
     CHECK(SendMessageW(ha, WM_NCHITTEST, 0, shared) == HTMINBUTTON, "and without it so does all");
     RECT restored_client, full_client;
     MONITORINFO display = {.cbSize = sizeof(display)};
