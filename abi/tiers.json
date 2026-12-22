@@ -307,6 +307,9 @@
         "kernel32.dll": [
           "GetThreadUILanguage"
         ],
+        "user32.dll": [
+          "IsWindowArranged"
+        ],
         "wtsapi32.dll": [
           "WTSRegisterSessionNotification",
           "WTSUnRegisterSessionNotification"

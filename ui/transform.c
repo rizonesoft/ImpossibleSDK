@@ -34,9 +34,45 @@ static __int128 round_shift_right_128(__int128 v, int shift) {
     return -(((-v) + half) >> shift);
 }
 
+/* Knuth's algorithm D in base 2^32: the lower half of the quotient takes two 64-bit divisions, each corrected at
+   most twice, and an upper half one more. A gradient
+   divides once for each pixel, so this must not go through the quotient bit by bit. */
+void im_udiv128_u64(unsigned __int128 num, uint64_t den, unsigned __int128 *quotient) {
+    uint64_t hi = (uint64_t)(num >> 64), lo = (uint64_t)num;
+    if (den == 0u || hi == 0u) {
+        *quotient = den == 0u || lo < den ? 0u : lo / den;
+        return;
+    }
+    uint64_t q_hi = 0u;
+    if (hi >= den) {
+        q_hi = hi / den;
+        hi %= den;
+    }
+    int shift = __builtin_clzll(den);
+    unsigned __int128 rest = (((unsigned __int128)hi << 64) | lo) << shift;
+    den <<= shift;
+    uint64_t d1 = den >> 32, d0 = (uint32_t)den, q_lo = 0u;
+    for (int half = 32; half >= 0; half -= 32) {
+        uint64_t top = (uint64_t)(rest >> (half + 32));
+        uint64_t next = (uint32_t)(rest >> half);
+        uint64_t q = top / d1, r = top % d1;
+        while (q > UINT32_MAX || q * d0 > ((r << 32) | next)) {
+            q--;
+            r += d1;
+            if (r > UINT32_MAX) break;
+        }
+        rest -= ((unsigned __int128)q * den) << half;
+        q_lo = (q_lo << 32) | q;
+    }
+    *quotient = ((unsigned __int128)q_hi << 64) | q_lo;
+}
+
 static unsigned __int128 udiv128(unsigned __int128 num, unsigned __int128 den) {
-    if (den == 0 || num < den) return 0;
-    if (den <= UINT64_MAX && num <= UINT64_MAX) return (uint64_t)num / (uint64_t)den;
+    if (den <= UINT64_MAX) {
+        im_udiv128_u64(num, (uint64_t)den, &num);
+        return num;
+    }
+    if (num < den) return 0;
     unsigned __int128 q = 0, r = 0;
     for (int i = 127; i >= 0; i--) {
         r = (r << 1) | ((num >> i) & 1u);
@@ -55,7 +91,7 @@ int64_t im_sdiv128_i64(__int128 num, int64_t den) {
     if (num < 0) { un = (unsigned __int128)(-(num + 1)) + 1u; neg = !neg; } else { un = (unsigned __int128)num; }
     if (den < 0) { ud = (unsigned __int128)(-(den + 1)) + 1u; neg = !neg; } else { ud = (unsigned __int128)den; }
     unsigned __int128 q = udiv128(un, ud);
-    return neg ? -(int64_t)q : (int64_t)q;
+    return (int64_t)(neg ? 0u - (uint64_t)q : (uint64_t)q);
 }
 
 static __int128 round_div_128(__int128 num, __int128 den) {

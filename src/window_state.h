@@ -44,6 +44,7 @@ typedef struct im_window_state {
     bool has_dpi_origin; /* Where Windows wants the window on the monitor that it came to. */
     POINT dpi_origin;
     uint32_t dpi_change_gen; /* Counts the changes of scale, of which the app hears the last. */
+    uint32_t dpi_changed_at; /* When the scale of a window that was not snapped last changed, or 0. */
     bool caption_icon_down;
     int logical_width;
     int logical_height;
@@ -232,6 +233,8 @@ void im_win_test_fail_next_client_rect(int fail_count);
 void im_win_test_set_dpi_override(int dpi);
 /* Windows reports a frame this much larger than the one it draws, as it does during a change of scale. */
 void im_win_test_set_frame_drift(int px);
+/* Every window counts as held against an edge of the screen. */
+void im_win_test_set_snapped(bool snapped);
 void im_win_test_set_dpi_fit_faults(int fail_window_rect, int fail_client_rect,
                                     int fail_set_window_pos, int frame_delta_pass0);
 void im_win_test_set_cancel_capture_faults(bool fail_release, bool fail_cursor);
