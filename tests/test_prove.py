@@ -304,6 +304,26 @@ class NothingOutlivesTheLimit(unittest.TestCase):
             prove._kill_marked_linux(mark, limit=2)
         self.assertEqual(child.wait(timeout=10), -9)
 
+    def test_an_environment_that_cannot_be_read_spares_no_other(self):
+        mark, read = f"<{uuid.uuid4().hex}>", Path.read_bytes
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], env={**os.environ, "MARKS": mark})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+
+        def refuse(path):
+            if path != Path(f"/proc/{child.pid}/environ"):
+                raise OSError(errno.EMFILE, "no handle is left")
+            return read(path)
+
+        with mock.patch.object(Path, "read_bytes", refuse), self.assertRaises(RuntimeError):
+            prove._kill_marked_linux(mark, limit=2)
+        self.assertEqual(child.wait(timeout=10), -9)
+
+    def test_without_a_list_of_processes_the_groups_are_enough(self):
+        """The tree's own groups are killed before the marks are looked for, and nothing more can be found."""
+        with mock.patch.object(os, "listdir", side_effect=OSError(errno.ENFILE, "no handle is left")):
+            prove._kill_marked_linux(f"<{uuid.uuid4().hex}>", limit=2)
+
     def test_a_helper_in_a_session_of_its_own_goes_too(self):
         """Also one that starts while its parent is being stopped."""
         with tempfile.TemporaryDirectory() as folder:

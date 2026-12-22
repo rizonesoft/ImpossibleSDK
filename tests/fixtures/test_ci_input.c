@@ -320,7 +320,7 @@ static bool release_all_injected_inputs(void) {
     mup.type = INPUT_MOUSE;
     mup.mi.dwFlags = MOUSEEVENTF_LEFTUP;
     if (g_api.SendInput(1, &mup, sizeof(mup)) != 1u) all_ok = false;
-    const WORD keys[] = {VK_LSHIFT, VK_RSHIFT, VK_CONTROL, VK_MENU, VK_TAB, 'A', 'H', 'I', 'K', 'X', 'Y', 'Z'};
+    const WORD keys[] = {VK_LSHIFT, VK_RSHIFT, VK_CONTROL, VK_MENU, VK_TAB, VK_NUMLOCK, 'A', 'H', 'I', 'K', 'X', 'Y', 'Z'};
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
         if (!send_key(keys[i], true)) all_ok = false;
     }
@@ -380,7 +380,7 @@ static bool keypad_round(win_rec *r, bool num) {
         rec_reset(r);
         r->last_pad_down = r->last_pad_up = (im_event){0};
         if (!send_key('K', false) || !send_key('K', true) || !wait_until(pred_pad, r, 3000) ||
-            r->last_pad_down.physical_shift || r->last_pad_down.mods) return keypad_failed("K after it", num, shift, 18, &r->last_pad_down);
+            r->last_pad_down.key != 'K' || r->last_pad_up.key != 'K' || r->last_pad_down.physical_shift || r->last_pad_down.mods) return keypad_failed("K after it", num, shift, 18, &r->last_pad_down);
     }
     return true;
 }

@@ -163,10 +163,15 @@ def _descendants_linux(root_pid):
 
 def _kill_marked_once_linux(mark):
     """Kill every live process started under mark, whoever its parent is now, and return how many there were.
-    One that cannot be looked at does not spare the others: the look goes on, and fails at its end."""
+    One that cannot be looked at does not spare the others: the look goes on, and fails at its end. Without a list
+    of processes there is none to find, and the groups that the tree named itself were killed before this."""
     count = 0
     failed = None
-    for name in os.listdir("/proc"):
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return 0
+    for name in names:
         if not name.isdigit() or int(name) == os.getpid():
             continue
         try:
@@ -182,6 +187,8 @@ def _kill_marked_once_linux(mark):
                 signal.pidfd_send_signal(handle, signal.SIGKILL)
         except (FileNotFoundError, ProcessLookupError, PermissionError):
             pass  # it has gone, or it is another user's
+        except OSError as exc:
+            failed = failed or exc
         finally:
             os.close(handle)
     if failed:
