@@ -21,7 +21,8 @@ def svg(parts, n, style, pal=None, ident="g", size=None):
             mid = f"{ident}{n}{style[0]}{m}"
             if knock:
                 if p.role == "solid":
-                    cut = f'<path d="{p.d}" fill="#000"/>'
+                    kd = p.knock_d if (p.knock_d and not p.hole) else p.d
+                    cut = f'<path d="{kd}" fill="#000"/>'
                 elif p.knock_solid or p.role == "cutout":
                     kd = p.knock_d or p.d
                     # a supplied cut shape is exact; only a part's own outline is widened by its stroke

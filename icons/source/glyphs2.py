@@ -2655,11 +2655,11 @@ def badge(n, kind, at="br"):
     if kind == "roam":
         if n == 16:                                     # one row more, so the opening of the R is 2 px high
             y0, y1 = (y0, y1 + 1) if at == "tl" else (y0 - 1, y1)
-        r = 1.5
         x, xr = S(n, (cx - 1, cx + 2), (cx - 2, cx + 2))
-        h = (y0 + 0.5, y0 + 0.5 + 2 * r)
-        return [line_(Path().M(x, y1 - 0.5).V(h[0]).H(xr - r).A(r, xr - r, h[1]).H(x + 0.4), "r", "leg"),
-                line_(poly([(xr - (y1 - 0.5 - h[1]), h[1]), (xr, y1 - 0.5)]), "leg", "r")]
+        t, f = y0 + 0.5, y1 - 0.5
+        dots_ = [(x, f), (xr, f)]
+        return [line_(poly([(x, f), (x, t), (xr, t), (xr, t + 3), (x + 0.4, t + 3)], r={2: 1.0, 3: 1.0}), "r", "leg", "ends"),
+                line_(poly([(xr - (f - t - 3), t + 3), (xr, f)]), "leg", "r", "ends"), solid_("".join(rrect(a - 0.5, b - 0.5, a + 0.5, b + 0.5, 0) for a, b in dots_), "ends", "r", "leg")]
     if kind in ("up", "down", "left", "right"):
         k, ends = S(n, 2, 3), ((x0 + 0.5, cy), (x1 - 0.5, cy)) if kind in ("left", "right") else ((cx, y0 + 0.5), (cx, y1 - 0.5))
         (ax, ay), (bx, by) = ends if kind in ("right", "down") else ends[::-1]
@@ -2702,10 +2702,10 @@ def raw(name, n, acc=False):
 
 
 def moved(parts, dx, dy=0):
-    """The same parts, dx and dy further along."""
-    for p in parts:
+    """The same parts, dx and dy further along, with what each cuts out in Filled."""
+    def shifted(d):
         out = []
-        for c, a in _cmds(p.d):
+        for c, a in _cmds(d):
             a = list(a)
             if c == "H":
                 a[0] += dx
@@ -2716,7 +2716,11 @@ def moved(parts, dx, dy=0):
             else:
                 a = [v + (dy if i % 2 else dx) for i, v in enumerate(a)]
             out.append(c + " ".join(fmt(v) for v in a))
-        p.d = "".join(out)
+        return "".join(out)
+    for p in parts:
+        p.d = shifted(p.d)
+        if p.knock_d:
+            p.knock_d = shifted(p.knock_d)
     return parts
 
 
@@ -2889,7 +2893,7 @@ def ethernet_ani(n):
 
 
 @glyph("NetworkConnected", "connected to a network (three computers on one line)", styles=RFA)
-def network(n):
+def network_tree(n):
     top, l, r, my, m = S(n, ((5.5, 1.5, 9.5, 5.5), (1.5, 10.5, 5.5, 14.5), (9.5, 10.5, 13.5, 14.5), 8.5, 7.5),
                          ((7.5, 1.5, 11.5, 5.5), (1.5, 14.5, 5.5, 18.5), (13.5, 14.5, 17.5, 18.5), 10.5, 9.5))
     a, b = (l[0] + l[2]) / 2, (r[0] + r[2]) / 2
@@ -3554,9 +3558,10 @@ def gear_badge(n):
     """A small cog in the lower right corner: a round ring with eight teeth, on whole pixels."""
     m = S(n, 7, 9)
     x, y = n - 1 - m, n - 1 - m
-    c, k = m / 2, S(n, 0.5, 1.5)
+    c, k = m / 2, 0.5
     out = [Part(circle(x + c, y + c, c - 1.5), acc=True, name="cog", closed=True)]
-    teeth = [(c - k, 0, c + k, 1), (c - k, m - 1, c + k, m), (0, c - k, 1, c + k), (m - 1, c - k, m, c + k), (1, 1, 2, 2), (m - 2, 1, m - 1, 2), (1, m - 2, 2, m - 1), (m - 2, m - 2, m - 1, m - 1)]
+    e = S(n, 2, 2.8)                                      # the slanting teeth reach into the ring
+    teeth = [(c - k, 0, c + k, 1), (c - k, m - 1, c + k, m), (0, c - k, 1, c + k), (m - 1, c - k, m, c + k), (1, 1, e, e), (m - e, 1, m - 1, e), (1, m - e, e, m - 1), (m - e, m - e, m - 1, m - 1)]
     return out + [Part(rrect(x + a, y + b, x + d, y + e, 0), role="solid", acc=True, name=f"tooth{i}", join=("cog",)) for i, (a, b, d, e) in enumerate(teeth)]
 
 
@@ -4367,3 +4372,3165 @@ mirrored("ChecklistMirrored", "CheckList")
 glyph("BulletedList2", "a list with round points", styles=RA, offcentre=True)(
     lambda n: [Part(circle(2.5, y + 0.5, 1.5), role="solid", acc=True, name=f"b{y}") for y in S(n, (3, 7, 11), (3, 9, 15))] + [Part(rrect(S(n, 5, 6), y, n - 1, y + 1, 0), role="solid", name=f"l{y}") for y in S(n, (3, 7, 11), (3, 9, 15))])
 mirrored("BulletedList2Mirrored", "BulletedList2")
+
+
+# ---------------------------------------------------------------- batch: devices, travel, files, people, everyday things
+RF = ("regular", "filled")
+RO = ("regular",)
+
+
+def bx(b, name, r=0.5, **kw):
+    """An outlined box by its stroke centres, filled in the Filled style."""
+    return Part(rrect(*b, r), name=name, closed=True, fill=kw.pop("fill", True), **kw)
+
+
+def sq(b, name, inner=True, r=0, **kw):
+    """A solid box by its pixel edges; inside a filled shape it is cut out."""
+    return Part(rrect(*b, r), role="solid", name=name, inner=inner, **kw)
+
+
+def rule(x0, x1, y, name, frame, k=1):
+    """A line from side to side of a frame. In Filled its cut leaves a rim of 1 px."""
+    return Part(Path().M(x0, y).H(x1).s(), name=name, inner=True, join=(frame,), knock_d=Path().M(x0 + k, y).H(x1 - k).s())
+
+
+def post(x, y0, y1, name, frame, k0=1, k1=1):
+    """The same from top to bottom."""
+    return Part(Path().M(x, y0).V(y1).s(), name=name, inner=True, join=(frame,), knock_d=Path().M(x, y0 + k0).V(y1 - k1).s())
+
+
+def il(x0, x1, y, name):
+    return bar_h(x0, x1, y, name, inner=True)
+
+
+def iv(x, y0, y1, name):
+    return bar_v(x, y0, y1, name, inner=True)
+
+
+@glyph("Tablet", "a tablet", styles=RF)
+def tablet(n):
+    b, y, x0, x1 = S(n, ((1.5, 2.5, 14.5, 13.5), 11.5, 6.5, 9.5), ((1.5, 3.5, 18.5, 16.5), 14.5, 8.5, 11.5))
+    return [bx(b, "body", 1.0), il(x0, x1, y, "bar")]
+
+
+@glyph("MobileTablet", "a tablet and a phone", styles=RF)
+def mobile_tablet(n):
+    a, b = S(n, ((1.5, 1.5, 10.5, 13.5), (9.5, 6.5, 14.5, 14.5)), ((1.5, 1.5, 12.5, 16.5), (11.5, 8.5, 17.5, 18.5)))
+    return [bx(a, "tablet"), bx(b, "phone", gap=True)]
+
+
+def laptop(n, picture=False):
+    b, y = S(n, ((3.5, 3.5, 12.5, 10.5), 12.5), ((3.5, 4.5, 16.5, 13.5), 15.5))
+    p = [bx(b, "screen", join=("hill",)), bar_h(1.5, n - 1.5, y, "base")]
+    if picture:
+        hill, cut, sun = S(n, ([(3.5, 9.5), (5.5, 7.5), (8.5, 10.5)], [(4.5, 8.5), (5.5, 7.5), (7.5, 9.5)], (9, 5, 11, 7)),
+                           ([(3.5, 11.5), (6.5, 8.5), (11.5, 13.5)], [(4.5, 10.5), (6.5, 8.5), (10.5, 12.5)], (12, 6, 14, 8)))
+        p += [Part(poly(hill), name="hill", inner=True, join=("screen",), knock_d=poly(cut)), sq(sun, "sun")]
+    return p
+
+
+glyph("DeviceLaptopNoPic", "a laptop", styles=RF)(lambda n: laptop(n))
+glyph("DeviceLaptopPic", "a laptop that shows a picture", styles=RF)(lambda n: laptop(n, True))
+
+
+def desk_monitor(n, side=0):
+    """A monitor on its foot. side -1 or 1: the picture is on that half of the screen."""
+    b, foot, neck = S(n, ((1.5, 1.5, 14.5, 10.5), (4.5, 11.5, 14.5), (7, 11, 9, 14)), ((1.5, 2.5, 18.5, 13.5), (5.5, 14.5, 17.5), (9, 14, 11, 17)))
+    p = [bx(b, "screen"), bar_h(foot[0], foot[1], foot[2], "foot", join=("neck",)), sq(neck, "neck", inner=False, join=("foot", "screen"))]
+    if side:
+        a, w = S(n, ((3, 3, 7, 9), 6), ((3, 4, 9, 12), 8))
+        p.append(sq(a if side < 0 else (n - a[2], a[1], n - a[0], a[3]), "picture"))
+    return p
+
+
+glyph("DeviceMonitorNoPic", "a monitor on its foot", styles=RF)(lambda n: desk_monitor(n))
+glyph("DeviceMonitorLeftPic", "a monitor with the picture on its left half", styles=RF)(lambda n: desk_monitor(n, -1))
+glyph("DeviceMonitorRightPic", "a monitor with the picture on its right half", styles=RF)(lambda n: desk_monitor(n, 1))
+
+
+@glyph("ThisPC", "this computer: an all-in-one with its keyboard", styles=RF)
+def this_pc(n):
+    b, y, k = S(n, ((1.5, 1.5, 14.5, 9.5), 6.5, (3.5, 11.5, 12.5, 14.5)), ((1.5, 1.5, 18.5, 13.5), 10.5, (4.5, 15.5, 15.5, 18.5)))
+    return [bx(b, "screen", join=("chin",)), rule(b[0], b[2], y, "chin", "screen"), bx(k, "keyboard")]
+
+
+@glyph("PC1", "a computer: a tower and its screen", styles=RF)
+def pc1(n):
+    t, s, y, x0, x1, hi, lo = S(n, ((1.5, 1.5, 6.5, 14.5), (8.5, 4.5, 14.5, 9.5), 11.5, 10.5, 12.5, 4, 10), ((1.5, 1.5, 8.5, 18.5), (10.5, 5.5, 18.5, 12.5), 14.5, 12.5, 16.5, 4, 14))
+    return [bx(t, "tower"), sq((S(n, 3, 4), hi, S(n, 5, 6), hi + 2), "drive"), sq((S(n, 3, 4), lo, S(n, 5, 6), lo + 2), "lamp"), bx(s, "screen"), bar_h(x0, x1, y, "foot")]
+
+
+@glyph("Webcam", "a webcam on its foot", styles=RF)
+def webcam(n):
+    c, r, i, foot, y = S(n, ((8, 6), 4.5, 1.5, (4.5, 11.5), 14.5), ((10, 7), 5.5, 2.5, (5.5, 14.5), 18.5))
+    neck = S(n, (7, 11, 9, 14), (9, 13, 11, 18))
+    return [Part(circle(*c, r), name="body", fill=True, closed=True, join=("neck",)), Part(circle(*c, i), name="lens", inner=True, closed=True),
+            sq(neck, "neck", inner=False, join=("body", "foot")), bar_h(*foot, y, "foot", join=("neck",))]
+
+
+@glyph("Webcam2", "a webcam clipped to the top of a screen", styles=RF)
+def webcam2(n):
+    b, c, clip, y = S(n, ((1.5, 1.5, 14.5, 8.5), (8, 5), [(5.5, 8.5), (5.5, 11.5), (10.5, 11.5), (10.5, 8.5)], 14.5), ((1.5, 2.5, 18.5, 11.5), (10, 7), [(6.5, 11.5), (6.5, 14.5), (13.5, 14.5), (13.5, 11.5)], 17.5))
+    return [bx(b, "body", join=("clip",)), Part(circle(*c, 2), role="solid", name="lens", inner=True), Part(poly(clip, r=0.5), name="clip", join=("body",)), bar_h(1.5, n - 1.5, y, "screen")]
+
+
+@glyph("Projector", "a projector", styles=RF)
+def projector(n):
+    b, c, r, f0, f1, y = S(n, ((1.5, 3.5, 14.5, 10.5), (10, 7), 1.5, (3.5, 4.5), (11.5, 12.5), 12.5), ((1.5, 4.5, 18.5, 13.5), (13, 9), 2.5, (4.5, 5.5), (14.5, 15.5), 15.5))
+    return [bx(b, "body"), Part(rrect(c[0] - r, c[1] - r, c[0] + r, c[1] + r, S(n, 1.0, r)), name="lens", inner=True, closed=True), il(S(n, 3.5, 4.5), S(n, 5.5, 7.5), S(n, 5.5, 7.5), "vent0"), il(S(n, 3.5, 4.5), S(n, 5.5, 7.5), S(n, 8.5, 10.5), "vent1"),
+            bar_h(*f0, y, "foot0"), bar_h(*f1, y, "foot1")]
+
+
+@glyph("Printer3D", "a 3D printer: a nozzle builds a block", styles=RF)
+def printer3d(n):
+    x1, y1, a, b, y, tip, blk = S(n, (13.5, 14.5, 5.5, 9.5, 4.5, 6.5, (4.5, 9.5, 10.5, 12.5)), (17.5, 18.5, 6.5, 12.5, 5.5, 8.5, (5.5, 12.5, 13.5, 16.5)))
+    m = (a + b) / 2
+    return [Part(rrect(1.5, 1.5, x1, y1, 0.5), name="frame", closed=True, join=("nozzle",)),
+            Part(poly([(a, 1.5), (a, y), (m, tip), (b, y), (b, 1.5)], closed=True), name="nozzle", fill=True, closed=True, join=("frame", "thread")),
+            sq((m - 0.5, tip - 0.5, m + 0.5, tip + 1.5), "thread", inner=False, join=("nozzle",)), bx(blk, "block", 0)]
+
+
+@glyph("Headset", "a headset with a microphone", styles=RF)
+def headset(n):
+    if n == 16:
+        c, r, cups, boom = (8, 7.0), 5.5, ((1.5, 7.5, 4.5, 11.5), (11.5, 7.5, 14.5, 11.5)), [(13.5, 11.5), (13.5, 14.5), (8.5, 14.5)]
+    else:
+        c, r, cups, boom = (10, 9.0), 7.5, ((1.5, 9.5, 5.5, 14.5), (14.5, 9.5, 18.5, 14.5)), [(16.5, 14.5), (16.5, 18.5), (10.5, 18.5)]
+    return [Part(Path().M(c[0] - r, cups[0][1]).V(c[1]).A(r, c[0] + r, c[1]).V(cups[1][1]).s(), name="band", join=("l", "r")),
+            bx(cups[0], "l", join=("band",)), bx(cups[1], "r", join=("band", "boom")), Part(poly(boom, r=0.5), name="boom", join=("r",))]
+
+
+@glyph("Flashlight", "a flashlight", styles=RF)
+def flashlight(n):
+    p, y, s = S(n, ([(3.5, 1.5), (12.5, 1.5), (12.5, 5.5), (10.5, 7.5), (10.5, 14.5), (5.5, 14.5), (5.5, 7.5), (3.5, 5.5)], 4.5, (7, 9, 9, 11)),
+                ([(4.5, 1.5), (15.5, 1.5), (15.5, 6.5), (12.5, 9.5), (12.5, 18.5), (7.5, 18.5), (7.5, 9.5), (4.5, 6.5)], 5.5, (9, 11, 11, 14)))
+    return [Part(poly(p, closed=True, r={0: 0.5, 1: 0.5, 4: 0.5, 5: 0.5}), name="case", fill=True, closed=True, join=("ring",)),
+            Part(Path().M(p[0][0], y).H(p[1][0]).s(), name="ring", inner=True, join=("case",), knock_d=Path().M(p[0][0] + 2.5, y - 0.5).H(p[1][0] - 2.5).s(), knock_w=2), sq(s, "switch")]
+
+
+@glyph("SDCard", "a memory card", styles=RF)
+def sd_card(n):
+    p, xs, y0, y1 = S(n, ([(6.5, 1.5), (13.5, 1.5), (13.5, 14.5), (2.5, 14.5), (2.5, 5.5)], (4, 7, 10), 6, 9),
+                      ([(7.5, 1.5), (16.5, 1.5), (16.5, 18.5), (3.5, 18.5), (3.5, 5.5)], (6, 9, 12), 5, 9))
+    return [Part(poly(p, closed=True, r={1: 0.5, 2: 0.5, 3: 0.5}), name="card", fill=True, closed=True)] + [sq((x, y0, x + 2, y1), f"pin{i}") for i, x in enumerate(xs)]
+
+
+def card_box(n):
+    return S(n, (1.5, 3.5, 14.5, 12.5), (1.5, 4.5, 18.5, 15.5))
+
+
+@glyph("Smartcard", "a smart card, with its chip", styles=RF)
+def smartcard(n):
+    return [bx(card_box(n), "card"), sq(S(n, (4, 6, 7, 9), (4, 7, 8, 11)), "chip"), il(S(n, 9.5, 10.5), S(n, 11.5, 15.5), S(n, 9.5, 12.5), "name")]
+
+
+@glyph("SmartcardVirtual", "a virtual smart card: the card is only dashes", styles=RO)
+def smartcard_virtual(n):
+    x0, y0, x1, y1 = card_box(n)
+    k, h = S(n, (2, 2), (3, 3))
+    out = [Part(poly([(x, y + sy * h), (x, y), (x + sx * k, y)], r=0.5), name=f"c{x:g}{y:g}") for x, y, sx, sy in ((x0, y0, 1, 1), (x1, y0, -1, 1), (x0, y1, 1, -1), (x1, y1, -1, -1))]
+    a, b = S(n, (6.5, 9.5), (7.5, 12.5))
+    return out + [bar_h(a, b, y0, "top"), bar_h(a, b, y1, "bottom"), sq(S(n, (4, 6, 7, 9), (4, 7, 8, 11)), "chip", inner=False)]
+
+
+@glyph("PaymentCard", "a payment card, with its stripe", styles=RF)
+def payment_card(n):
+    b = card_box(n)
+    y0, y1 = S(n, (6, 8), (7, 9))
+    return [bx(b, "card", join=("stripe",)), Part(rrect(b[0], y0, b[2], y1, 0), role="solid", name="stripe", inner=True, join=("card",), knock_d=rrect(b[0] + 0.5, y0, b[2] - 0.5, y1, 0), knock_solid=True),
+            il(S(n, 3.5, 4.5), S(n, 6.5, 8.5), S(n, 10.5, 12.5), "number")]
+
+
+@glyph("StorageOptical", "a disc", styles=RF)
+def storage_optical(n):
+    c, r, h, s = S(n, (8, 6.5, 1.5, 4), (10, 8.5, 1.5, 5))
+    return [Part(circle(c, c, r), name="disc", fill=True, closed=True), Part(circle(c, c, h), name="hub", inner=True, closed=True, knock_solid=True),
+            Part(arc(c, c, s, 180, 270), name="shine", inner=True)]
+
+
+@glyph("GameConsole", "a handheld game console", styles=RF)
+def game_console(n):
+    b, scr, (px_, py), k, d = S(n, ((3.5, 1.5, 12.5, 14.5), (5.5, 3.5, 10.5, 7.5), (6.5, 11.5), 1, (9, 11, 11, 13)), ((3.5, 1.5, 16.5, 18.5), (5.5, 3.5, 14.5, 9.5), (7.5, 14.5), 2, (12, 14, 14, 16)))
+    return [bx(b, "case"), Part(rrect(*scr, 0), name="screen", inner=True, closed=True, knock_solid=True), sq((px_ - 0.5, py - k - 0.5, px_ + 0.5, py + k + 0.5), "up", join=("across",)),
+            sq((px_ - k - 0.5, py - 0.5, px_ + k + 0.5, py + 0.5), "across", join=("up",)), sq(d, "button")]
+
+
+@glyph("CPU", "a processor", styles=RF)
+def cpu(n):
+    a, b, i, j, xs = S(n, (3.5, 12.5, 6, 10, (6.5, 9.5)), (4.5, 15.5, 8, 12, (7.5, 12.5)))
+    out = [bx((a, a, b, b), "chip", join=tuple(f"p{k}" for k in range(8))), sq((i, i, j, j), "core")]
+    k = 0
+    for x in xs:
+        for d in (Path().M(x, 1.5).V(a), Path().M(x, b).V(n - 1.5), Path().M(1.5, x).H(a), Path().M(b, x).H(n - 1.5)):
+            out.append(Part(d.s(), name=f"p{k}", join=("chip",)))
+            k += 1
+    return out
+
+
+@glyph("RAM", "memory", styles=RF)
+def ram(n):
+    b, chips, pins, y = S(n, ((1.5, 3.5, 14.5, 10.5), ((4, 6, 6, 8), (7, 6, 9, 8), (10, 6, 12, 8)), (3.5, 6.5, 9.5, 12.5), 12.5),
+                          ((1.5, 4.5, 18.5, 13.5), ((5, 8, 7, 10), (9, 8, 11, 10), (13, 8, 15, 10)), (3.5, 7.5, 12.5, 16.5), 16.5))
+    return [bx(b, "stick", join=tuple(f"pin{i}" for i in range(4)))] + [sq(c, f"chip{i}") for i, c in enumerate(chips)] + \
+           [bar_v(x, b[3], y, f"pin{i}", join=("stick",)) for i, x in enumerate(pins)]
+
+
+@glyph("MediaStorageTower", "a storage tower", styles=RF)
+def storage_tower(n):
+    b, a, ys, lamp = S(n, ((3.5, 1.5, 12.5, 14.5), (5.5, 10.5), (4.5, 6.5), (7, 10, 9, 12)), ((4.5, 1.5, 15.5, 18.5), (6.5, 13.5), (4.5, 7.5), (9, 13, 11, 15)))
+    return [bx(b, "tower")] + [il(*a, y, f"bay{i}") for i, y in enumerate(ys)] + [sq(lamp, "lamp")]
+
+
+@glyph("Touchpad", "a touchpad with its two buttons", styles=RF)
+def touchpad(n):
+    b, y, x = S(n, ((1.5, 2.5, 13.5, 12.5), 9.5, 7.5), ((1.5, 3.5, 17.5, 15.5), 11.5, 9.5))
+    return [bx(b, "pad", join=("buttons", "split")), Part(Path().M(b[0], y).H(b[2]).s(), name="buttons", inner=True, join=("pad", "split"), knock_d=Path().M(b[0] + 1, y).H(b[2] - 1).s()),
+            Part(Path().M(x, y).V(b[3]).s(), name="split", inner=True, join=("pad", "buttons"), knock_d=Path().M(x, y + 0.5).V(b[3] - 1).s())]
+
+
+@glyph("DualScreen2", "a device with two screens on a hinge", styles=RF)
+def dual_screen2(n):
+    a, b, h = S(n, ((1.5, 2.5, 6.5, 13.5), (9.5, 2.5, 14.5, 13.5), (4.5, 11.5)), ((1.5, 2.5, 8.5, 17.5), (11.5, 2.5, 18.5, 17.5), (5.5, 14.5)))
+    return [bx(a, "left"), bx(b, "right")] + [sq((a[2] + 0.5, y - 0.5, b[0] - 0.5, y + 0.5), f"hinge{i}", inner=False, join=("left", "right")) for i, y in enumerate(h)]
+
+
+@glyph("Dock", "a device in its dock", styles=("regular", "filled", "accent"))
+def dock_device(n):
+    d, c = S(n, ((4.5, 1.5, 11.5, 9.5), [(1.5, 8.5), (1.5, 14.5), (14.5, 14.5), (14.5, 8.5)]), ((5.5, 1.5, 14.5, 12.5), [(1.5, 11.5), (1.5, 18.5), (18.5, 18.5), (18.5, 11.5)]))
+    y = S(n, 12, 15.5)
+    return [bx(d, "device", acc=True), Part(poly(c, r=0.5), name="dock"), bar_h(d[0], d[2], S(n, 11.5, 15.5), "slot")]
+
+
+@glyph("Robot", "a robot", styles=RF)
+def robot(n):
+    b, e0, e1, m, top, ear = S(n, ((3.5, 5.5, 12.5, 13.5), (5, 7, 7, 9), (9, 7, 11, 9), (6.5, 9.5, 11.5), (7, 1, 9, 3), (8.5, 10.5)),
+                               ((4.5, 6.5, 15.5, 17.5), (7, 9, 9, 11), (11, 9, 13, 11), (8.5, 11.5, 14.5), (9, 1, 11, 3), (10.5, 13.5)))
+    neck = S(n, (7, 3, 9, 5), (9, 3, 11, 6))
+    return [bx(b, "head", 1.0, join=("mast",)), sq(e0, "eye0"), sq(e1, "eye1"), il(*m, "mouth"), sq((top[0], top[1], top[2], neck[3]), "mast", inner=False, join=("head",)),
+            bar_v(1.5, *ear, "ear0"), bar_v(n - 1.5, *ear, "ear1")]
+
+
+# ---- travel
+def wheels(n, xs, y, r):
+    return [Part(circle(x, y, r), name=f"wheel{i}", closed=True, fill=True, gap=True) for i, x in enumerate(xs)]
+
+
+@glyph("Car", "a car, driving", styles=RF)
+def car(n):
+    p, y, x, w = S(n, ([(1.5, 11.5), (1.5, 7.5), (5.5, 3.5), (10.5, 3.5), (14.5, 7.5), (14.5, 11.5)], 7.5, 7.5, ((4, 12), 12, 1.5)),
+                   ([(1.5, 14.5), (1.5, 9.5), (6.5, 4.5), (13.5, 4.5), (18.5, 9.5), (18.5, 14.5)], 9.5, 9.5, ((5, 15), 15, 1.5)))
+    return [Part(poly(p, closed=True, r={0: 0.5, 5: 0.5}), name="body", fill=True, closed=True, join=("belt", "pillar")), rule(p[1][0], p[4][0], y, "belt", "body", 2),
+            Part(Path().M(x, p[2][1]).V(y).s(), name="pillar", inner=True, join=("body", "belt"), knock_d=Path().M(x, p[2][1] + 1).V(y - 0.5).s())] + wheels(n, *w)
+
+
+def front(n, b, r, belt, lamps):
+    """The front of a bus or a train: its windscreen above the belt, two lamps below."""
+    return [bx(b, "body", r, join=("belt",)), rule(b[0], b[2], belt, "belt", "body")] + [sq(q, f"lamp{i}") for i, q in enumerate(lamps)]
+
+
+def bus(n, full=False):
+    """full: the solid bus, whose windscreen is cut out."""
+    b, belt, lamps, xs, y0, y1, sign = S(n, ((2.5, 1.5, 13.5, 12.5), 8.5, ((4, 10, 6, 11), (10, 10, 12, 11)), (4.5, 11.5), 12.5, 14.5, (6.5, 9.5, 3.5)),
+                                         ((2.5, 1.5, 17.5, 15.5), 10.5, ((5, 12, 7, 14), (13, 12, 15, 14)), (5.5, 14.5), 15.5, 18.5, (7.5, 12.5, 4.5)))
+    feet = [bar_v(x, y0, y1, f"wheel{i}", join=("body",)) for i, x in enumerate(xs)]
+    if full:
+        holes = S(n, ((6, 3, 10, 5), (3, 6, 13, 9), (4, 10, 6, 12), (10, 10, 12, 12)), ((7, 3, 13, 5), (4, 6, 16, 11), (5, 12, 7, 14), (13, 12, 15, 14)))
+        return [bx(b, "body")] + [sq(q, f"hole{i}") for i, q in enumerate(holes)] + feet
+    return front(n, b, 0.5, belt, lamps) + [il(sign[0], sign[1], sign[2], "sign")] + feet
+
+
+def train(n, full=False):
+    b, belt, lamps, rails = S(n, ((3.5, 1.5, 12.5, 11.5), 6.5, ((5, 8, 7, 10), (9, 8, 11, 10)), (((3.5, 13.5), (2.5, 14.5)), ((12.5, 13.5), (13.5, 14.5)))),
+                              ((4.5, 1.5, 15.5, 14.5), 8.5, ((6, 11, 8, 13), (12, 11, 14, 13)), (((5.5, 16.5), (3.5, 18.5)), ((14.5, 16.5), (16.5, 18.5)))))
+    way = [Part(poly(list(q)), name=f"rail{i}") for i, q in enumerate(rails)] + [bar_h(*S(n, (6.5, 9.5, 13.5), (7.5, 12.5, 17.5)), "sleeper")]
+    if full:
+        return [bx(b, "body", 1.5), sq(S(n, (5, 3, 11, 6), (6, 4, 14, 9)), "window", r=0.5)] + [sq(q, f"lamp{i}") for i, q in enumerate(lamps)] + way
+    return front(n, b, 1.5, belt, lamps) + way
+
+
+def ferry(n):
+    hull, cab, mast, w = S(n, ([(1.5, 7.5), (14.5, 7.5), (11.5, 11.5), (4.5, 11.5)], (4.5, 4.5, 11.5, 7.5), (7, 1, 9, 4), ((1.5, 3.5), (6.5, 9.5), (12.5, 14.5), 14.5)),
+                           ([(1.5, 9.5), (18.5, 9.5), (14.5, 14.5), (5.5, 14.5)], (5.5, 5.5, 14.5, 9.5), (9, 1, 11, 5), ((1.5, 4.5), (8.5, 11.5), (15.5, 18.5), 17.5)))
+    k = hull[1][0] - hull[2][0]
+    hull = [hull[0], hull[1], (hull[1][0], hull[1][1] + 0), (hull[1][0] - (hull[2][1] - hull[1][1]), hull[2][1]), (hull[0][0] + (hull[2][1] - hull[0][1]), hull[2][1])]
+    hull = [hull[0], hull[1], hull[3], hull[4]]
+    return [Part(poly(hull, closed=True), name="hull", fill=True, closed=True, join=("cabin",)), bx(cab, "cabin", 0.5, join=("hull", "funnel")), sq(mast, "funnel", inner=False, join=("cabin",))] + \
+           [bar_h(*w[i], w[3], f"wave{i}") for i in range(3)]
+
+
+def walker(n, bold=False):
+    """Bold: strokes of 2 px, which stand on pixel edges."""
+    if bold:
+        head, limbs = S(n, ((10, 3, 2), ([(10, 7), (8, 9), (8, 10), (4, 14)], [(8, 9), (11, 12), (11, 14), (13, 14)], [(13, 10), (10, 7), (7, 7), (5, 9)])),
+                        ((13, 4, 3), ([(12, 9), (10, 11), (10, 13), (5, 18)], [(10, 11), (13, 14), (13, 18), (15, 18)], [(16, 13), (12, 9), (8, 9), (5, 12)])))
+    else:
+        head, limbs = S(n, ((10, 3, 1.5), ([(9.5, 6.5), (7.5, 8.5), (7.5, 10.5), (3.5, 14.5)], [(7.5, 8.5), (10.5, 11.5), (10.5, 14.5)], [(12.5, 9.5), (9.5, 6.5), (6.5, 6.5), (4.5, 8.5)])),
+                        ((13, 4, 2.5), ([(12.5, 8.5), (9.5, 11.5), (9.5, 13.5), (4.5, 18.5)], [(9.5, 11.5), (12.5, 14.5), (12.5, 18.5)], [(16.5, 12.5), (12.5, 8.5), (8.5, 8.5), (5.5, 11.5)])))
+    names = ("back", "front", "arms")
+    top = Part(circle(*head), role="solid" if bold else "stroke", name="head", closed=True)
+    if n == 16 and not bold:
+        top.d = rrect(8.5, 1.5, 11.5, 4.5, 1.0)                          # a ring this small is clear only with whole pixels
+    return [top] + [Part(poly(q), name=m, w=2.0 if bold else 1.0, join=names) for m, q in zip(names, limbs)]
+
+
+glyph("Bus", "a bus", styles=RO)(bus)
+glyph("BusSolid", "a bus, solid", styles=RO)(lambda n: solid(bus(n, True)))
+glyph("Train", "a train", styles=RO)(train)
+glyph("TrainSolid", "a train, solid", styles=RO)(lambda n: solid(train(n, True)))
+glyph("Ferry", "a ferry", styles=RO)(ferry)
+glyph("FerrySolid", "a ferry, solid", styles=RO)(lambda n: solid(ferry(n)))
+glyph("Walk", "walking", styles=RO, offcentre=True)(lambda n: walker(n))
+glyph("WalkSolid", "walking, in heavy strokes", styles=RO, offcentre=True)(lambda n: walker(n, True))
+
+
+@glyph("TrafficLight", "a traffic light", styles=RF)
+def traffic_light(n):
+    b, d, f, ys = S(n, ((4.5, 1.5, 11.5, 14.5), 7, (1.5, 2.5), (3, 7, 11)), ((5.5, 1.5, 14.5, 18.5), 9, (1.5, 3.5), (4, 9, 14)))
+    out = [bx(b, "case")] + [sq((d, y, d + 2, y + 2), f"lamp{i}") for i, y in enumerate(ys)]
+    for i, y in enumerate(ys):
+        out += [bar_h(f[0], f[1], y + 0.5, f"l{i}"), bar_h(n - f[1], n - f[0], y + 0.5, f"r{i}")]
+    return out
+
+
+# ---- files
+@glyph("FolderOpen", "an open folder: a sheet stands out of its pocket", styles=RF)
+def folder_open(n):
+    pocket, sheet_, l0 = S(n, ([(1.5, 6.5), (5.5, 6.5), (7.5, 8.5), (14.5, 8.5), (14.5, 14.5), (1.5, 14.5)], [(3.5, 4.5), (3.5, 1.5), (12.5, 1.5), (12.5, 6.5)], (5.5, 10.5, 4.5)),
+                           ([(1.5, 8.5), (7.5, 8.5), (9.5, 10.5), (18.5, 10.5), (18.5, 18.5), (1.5, 18.5)], [(4.5, 6.5), (4.5, 1.5), (15.5, 1.5), (15.5, 8.5)], (7.5, 12.5, 5.5)))
+    return [Part(poly(pocket, closed=True, r={0: 0.5, 3: 0.5, 4: 0.5, 5: 0.5}), name="pocket", fill=True, closed=True), Part(poly(sheet_, r=0.5), name="sheet"), bar_h(*l0, "text")]
+
+
+@glyph("PersonalFolder", "a folder of your own: a person on it", styles=RF)
+def personal_folder(n):
+    c, r, b = S(n, ((8, 7), 1, (5, 9, 11, 12, 2.0)), ((10, 9), 1, (6, 11, 14, 15, 2.5)))
+    return [folder_part()(n), sq((c[0] - 1, c[1] - 1, c[0] + 1, c[1] + 1), "head", r=0.5), Part(body(*b), role="solid", name="person", inner=True)]
+
+
+@glyph("FolderHorizontal", "a folder with its front flap", styles=RF)
+def folder_horizontal(n):
+    y = S(n, 7.5, 8.5)
+    return [folder_part()(n), rule(1.5, n - 1.5, y, "flap", "folder")]
+
+
+@glyph("FolderList", "a folder with a list", styles=RF)
+def folder_list(n):
+    ys, a, b, c = S(n, ((7.5, 10.5), 4, 7.5, 11.5), ((9.5, 12.5), 5, 8.5, 14.5))
+    out = [folder_part()(n)]
+    for i, y in enumerate(ys):
+        out += [sq((a, y - 0.5, a + 1, y + 0.5), f"dot{i}"), il(b, c, y, f"line{i}")]
+    return out
+
+
+def tray(n, double=False):
+    """A box, open on the left, and the arrow or the two arrows that go into it."""
+    if double:
+        x0, x1, y1, rows, tip = S(n, (11.5, 14.5, 13.5, (4.5, 10.5), 11.5), (14.5, 18.5, 17.5, (6.5, 12.5), 14.5))
+        return [Part(poly([(x0, 1.5), (x1, 1.5), (x1, y1), (x0, y1)], r=0.5), name="box")] + [p for i, y in enumerate(rows) for p in pointer(1.5, y, tip, y, 2, i)]
+    x0, x1, y1, k, tip = S(n, (5.5, 14.5, 13.5, 3, 10.5), (7.5, 18.5, 17.5, 4, 14.5))
+    m = (1.5 + y1) / 2
+    return [Part(poly([(x0, m - k), (x0, 1.5), (x1, 1.5), (x1, y1), (x0, y1), (x0, m + k)], r=0.5), name="box")] + pointer(1.5, m, tip, m, k)
+
+
+glyph("Import", "import: an arrow into a box", styles=("regular", "accent"))(lambda n: tray(n))
+glyph("ImportAll", "import everything: two arrows into a box", styles=("regular", "accent"))(lambda n: tray(n, double=True))
+mirrored("ImportMirrored", "Import")
+mirrored("ImportAllMirrored", "ImportAll")
+
+
+@glyph("Export", "export: an arrow out of a page", styles=("regular", "accent"))
+def export_(n):
+    m, x1, hi, f, k, a, tip = S(n, (9.5, 9.5, 14.5, 3, 3, 5.5, 14.5), (11.5, 12.5, 18.5, 4, 4, 6.5, 18.5))
+    page = Path().M(x1, m + 2).V(hi - 0.5).A(0.5, x1 - 0.5, hi).H(2).A(0.5, 1.5, hi - 0.5).V(2).A(0.5, 2, 1.5).H(x1 - f).L(x1, 1.5 + f).V(m - 2).s()
+    return [Part(page, name="page")] + pointer(a, m, tip, m, k)
+
+
+mirrored("ExportMirrored", "Export")
+
+
+def page_turn(n, right):
+    b, m, k = S(n, ((5.5, 1.5, 14.5, 13.5), 7.5, 2), ((6.5, 1.5, 18.5, 17.5), 9.5, 3))
+    parts = [bx(b, "page"), Part(poly([(1.5 + k, m - k), (1.5, m), (1.5 + k, m + k)]), name="arrow", acc=True)] + [il(b[0] + S(n, 2, 3), b[2] - S(n, 2, 3), y, f"text{i}") for i, y in enumerate(S(n, (4.5, 7.5, 10.5), (5.5, 9.5, 13.5)))]
+    return flip(parts, n) if right else parts
+
+
+glyph("PageLeft", "the page before", styles=("regular", "filled", "accent"))(lambda n: page_turn(n, False))
+glyph("PageRight", "the page after", styles=("regular", "filled", "accent"))(lambda n: page_turn(n, True))
+
+
+@glyph("TwoPage", "two pages side by side", styles=RF)
+def two_page(n):
+    b, x, ys, a0, a1, b0, b1 = S(n, ((1.5, 2.5, 13.5, 13.5), 7.5, (5.5, 8.5), 3.5, 5.5, 9.5, 11.5), ((1.5, 3.5, 17.5, 16.5), 9.5, (6.5, 9.5, 12.5), 3.5, 7.5, 11.5, 15.5))
+    out = [bx(b, "pages", join=("spine",)), post(x, b[1], b[3], "spine", "pages")]
+    for i, y in enumerate(ys):
+        out += [il(a0, a1, y, f"l{i}"), il(b0, b1, y, f"r{i}")]
+    return out
+
+
+@glyph("Preview", "a preview: an eye looks at the page", styles=RF)
+def preview_page(n):
+    c, w, s = S(n, ((8, 10), 3.5, 2.5), ((10, 12), 4.5, 2.5))
+    R = (w * w + s * s) / (2 * s)
+    lid = Path().M(c[0] - w, c[1]).A(R, c[0] + w, c[1]).A(R, c[0] - w, c[1]).Z().s()
+    return page_parts(n) + [Part(lid, name="lid", inner=True, closed=True), sq((c[0] - 1, c[1] - 1, c[0] + 1, c[1] + 1), "pupil")]
+
+
+@glyph("QuickNote", "a quick note: a sheet with a turned corner", styles=RF)
+def quick_note(n):
+    a, b, f, l = S(n, (1.5, 14.5, 9.5, ((4.5, 11.5, 5.5), (4.5, 7.5, 8.5))), (1.5, 18.5, 12.5, ((5.5, 14.5, 6.5), (5.5, 10.5, 10.5))))
+    return [Part(poly([(a, a), (b, a), (b, f), (f, b), (a, b)], closed=True, r={0: 0.5, 1: 0.5, 4: 0.5}), name="note", fill=True, closed=True, join=("fold",)),
+            Part(poly([(b, f), (f, f), (f, b)]), name="fold", inner=True, join=("note",), knock_d=poly([(b - 1, f), (f, f), (f, b - 1)]))] + [il(*q, f"text{i}") for i, q in enumerate(l)]
+
+
+@glyph("Memo", "a memo pad, bound at the top", styles=RF)
+def memo(n):
+    b, h, l = S(n, ((2.5, 1.5, 13.5, 14.5), 4, ((4.5, 11.5, 7.5), (4.5, 8.5, 10.5))), ((2.5, 1.5, 17.5, 18.5), 5, ((5.5, 14.5, 8.5), (5.5, 14.5, 11.5), (5.5, 10.5, 14.5))))
+    return [bx(b, "pad", join=("band",)), Part(rrect(b[0] - 0.5, b[1] - 0.5, b[2] + 0.5, h, 1), role="solid", name="band", join=("pad",)),
+            Part(Path().M(b[0] - 1, h + 0.5).H(b[2] + 1).s(), name="tear", inner=True, only="filled", join=("pad", "band"))] + [il(*q, f"text{i}") for i, q in enumerate(l)]
+
+
+@glyph("ClipboardList", "a list on a clipboard", styles=RF)
+def clipboard_list(n):
+    board, clip, ys, d, x0, x1 = S(n, ((2.5, 3.5, 13.5, 14.5), (5.5, 1.5, 10.5, 4.5), (7.5, 10.5), 5, 8.5, 11.5), ((2.5, 3.5, 17.5, 18.5), (6.5, 1.5, 13.5, 5.5), (9.5, 12.5, 15.5), 5, 9.5, 14.5))
+    out = [bx(board, "board"), bx(clip, "clip", gap=True)]
+    for i, y in enumerate(ys):
+        out += [sq((d, y - 0.5, d + S(n, 1, 2), y + 0.5), f"dot{i}"), il(x0, x1, y, f"line{i}")]
+    return out
+
+
+mirrored("ClipboardListMirrored", "ClipboardList")
+
+
+@glyph("QRCode", "a code for the camera", styles=RO)
+def qr_code(n):
+    k, dot, blocks = S(n, (4, (3, 4), ((10, 10, 12, 12), (13, 13, 15, 15), (13, 10, 15, 12))),
+                       (6, (3, 6), ((12, 12, 15, 15), (16, 16, 19, 19), (16, 12, 19, 15))))
+    far, out = n - 1.5 - k, []
+    for i, (x, y) in enumerate(((1.5, 1.5), (far, 1.5), (1.5, far))):
+        out += [bx((x, y, x + k, y + k), f"eye{i}", 0, fill=False), sq((x + dot[0] - 1.5, y + dot[0] - 1.5, x + dot[1] - 1.5, y + dot[1] - 1.5), f"dot{i}", inner=False)]
+    return out + [sq(q, f"m{i}", inner=False, join=tuple(f"m{j}" for j in range(len(blocks)))) for i, q in enumerate(blocks)]
+
+
+# ---- people
+def small_person(c, r, b, name="", **kw):
+    return [Part(circle(*c, r), name=f"head{name}", closed=True, **kw), Part(body(*b), name=f"body{name}", closed=True, **kw)]
+
+
+@glyph("Admin", "an administrator: a person with a shield", styles=RF, offcentre=True)
+def admin(n):
+    return cut_back(raw("Contact", n), badge(n, "shield"))
+
+
+@glyph("GuestUser", "a guest: a person for a limited time", styles=RF, offcentre=True)
+def guest_user(n):
+    parts = cut_back(raw("Contact", n), badge(n, "clock"))
+    for p in parts:
+        p.d = p.d.replace("M7.6 14.5", "M7.5 14.5")                     # the foot of the body ends on a pixel, a full pixel from the clock
+    return parts
+
+
+@glyph("SwitchUser", "switch to another user", styles=RF)
+def switch_user(n):
+    a, b, y0, y1, k = S(n, (10.5, 14.5, 3.5, 9.5, 2), (13.5, 18.5, 4.5, 9.5, 2))
+    return [p for p in raw("AddFriend", n) if p.fill] + pointer(a, y0, b, y0, k, 0) + pointer(b, y1, a, y1, k, 1)
+
+
+@glyph("OtherUser", "another user: one person behind another", styles=RF)
+def other_user(n):
+    c, r, b, x, b2 = S(n, ((6, 5), 2.5, (1.5, 9.5, 10.5, 14.5, 3.0), 10, [(11.5, 9.5), (14.5, 9.5), (14.5, 14.5), (12.5, 14.5)]), ((7, 6), 3.5, (1.5, 11.5, 12.5, 18.5, 4.0), 12, [(14.5, 11.5), (18.5, 11.5), (18.5, 18.5), (14.5, 18.5)]))
+    return small_person(c, r, b, fill=True) + [Part(arc(x, c[1], r, 270, 90), name="head2"), Part(poly(b2, r={1: S(n, 2.5, 3.5), 2: 0.5}), name="body2")]
+
+
+@glyph("Contact2", "an account picture: a person in a ring", styles=RF)
+def contact2(n):
+    c, r, h, hr, b = S(n, (8, 6.5, (8, 6), 1.5, (4.5, 9.5, 11.5, 2.0)), (10, 8.5, (10, 7), 2.5, (5.5, 12.5, 14.5, 3.0)))
+    x0, y, x1, R = b
+    foot = c + math.sqrt(r * r - (c - x0) ** 2)
+    chest = Path().M(x0, foot).V(y + R).A(R, x0 + R, y).H(x1 - R).A(R, x1, y + R).V(foot).s()
+    return [Part(circle(c, c, r), name="ring", fill=True, closed=True, join=("chest",)), Part(circle(*h, hr), name="head", inner=True, closed=True, knock_solid=True),
+            Part(chest, name="chest", inner=True, join=("ring",), knock_solid=True, knock_d=Path().M(x0 - 0.5, math.floor(foot - 0.5)).V(y + R).A(R + 0.5, x0 + R, y - 0.5).H(x1 - R).A(R + 0.5, x1 + 0.5, y + R).V(math.floor(foot - 0.5)).Z().s())]
+
+
+def id_card(n, upright=False):
+    if upright:
+        b, slot, c, r, p = S(n, ((3.5, 2.5, 12.5, 14.5), (6.5, 9.5, 4.5), (8, 8), 1, (5, 10, 11, 13, 2.0)), ((3.5, 2.5, 16.5, 18.5), (8.5, 11.5, 4.5), (10, 9), 2, (6, 12, 14, 17, 2.5)))
+        head_ = [sq((c[0] - 1, c[1] - 1, c[0] + 1, c[1] + 1), "head", r=0.5)] if n == 16 else [Part(circle(*c, r), role="solid", name="head", inner=True)]
+        band = S(n, (7, 0.0, 9, 2), (9, 0.0, 11, 2))
+        return [bx(b, "card", join=("band",)), il(*slot, "slot")] + head_ + [Part(body(*p), role="solid", name="person", inner=True), sq((band[0], 1, band[2], 2), "band", inner=False, join=("card",))]
+    b, h, p, l = S(n, ((1.5, 3.5, 14.5, 12.5), (4, 5, 6, 7), (3, 8, 7, 11, 1.5), ((9.5, 12.5, 6.5), (9.5, 12.5, 9.5))), ((1.5, 4.5, 18.5, 15.5), (5, 7, 7, 9), (3, 10, 9, 13, 2.0), ((11.5, 15.5, 8.5), (11.5, 15.5, 11.5))))
+    return [bx(b, "card"), sq(h, "head", r=0.5), Part(body(*p), role="solid", name="person", inner=True)] + [il(*q, f"text{i}") for i, q in enumerate(l)]
+
+
+glyph("ContactInfo", "a contact card", styles=RF)(lambda n: id_card(n))
+glyph("IDBadge", "an identity badge", styles=RF)(lambda n: id_card(n, True))
+mirrored("ContactInfoMirrored", "ContactInfo")
+
+
+@glyph("Group", "a group of three people", styles=RF)
+def group(n):
+    c, r, b, h, side = S(n, ((8, 4), 1.5, (5.5, 8.5, 10.5, 14.5, 2.0), (3, 5, 1.5), [(3.5, 13.5), (1.5, 13.5), (1.5, 9.5), (3.5, 9.5)]), ((10, 4), 2.5, (6.5, 9.5, 13.5, 18.5, 3.0), (3.5, 7.5, 2), [(4.5, 16.5), (1.5, 16.5), (1.5, 11.5), (4.5, 11.5)]))
+    left_ = [Part(circle(*h), name="h", closed=True, fill=True), Part(poly(side, r={1: 0.5, 2: S(n, 1.5, 2)}), name="b")]
+    right_ = [copy_part(p) for p in flip(left_, n)]
+    for p in right_:
+        p.name += "r"
+    return small_person(c, r, b, fill=True) + left_ + right_
+
+
+@glyph("Accounts", "accounts: an at sign", styles=RO)
+def accounts(n):
+    c, r, i, x = S(n, (8, 6.5, 2.5, 10.5), (10, 8.5, 3.5, 13.5))
+    t = S(n, 2, 2.5)
+    end = (c + r * math.cos(math.radians(50)), c + r * math.sin(math.radians(50)))
+    ring = Path().M(*end).A(r, c + r, c, large=1).V(c + S(n, 0.5, 1)).A(t, x, c + S(n, 0.5, 1)).V(c - i).s()
+    return [Part(ring, name="ring", join=("a",)), Part(circle(c, c, i), name="a", closed=True, join=("ring",))]
+
+
+# ---- everyday things
+@glyph("Leaf", "a leaf: saves energy", styles=RF)
+def leaf_glyph(n):
+    a, b, r, v = S(n, (3.5, 1.5, 7, ((1.5, 14.5), (9.5, 6.5))), (4.5, 1.5, 9, ((1.5, 18.5), (12.5, 7.5))))
+    x1 = n - 1.5
+    y1 = S(n, 12.5, 15.5)
+    return [Part(leaf(a, b, x1, y1, r), name="leaf", fill=True, closed=True, join=("vein",)),
+            Part(poly([(a, y1), v[1]]), name="vein", inner=True, join=("leaf", "stalk"), knock_d=poly([(a + 1, y1 - 1), v[1]])),
+            Part(poly([v[0], (a, y1)]), name="stalk", join=("leaf", "vein"))]
+
+
+@glyph("LeafTwo", "two leaves on a stem: saves more energy", styles=RF)
+def leaf_two(n):
+    big, small, stem, y = S(n, ((8.5, 1.5, 14.5, 7.5, 4), (1.5, 5.5, 5.5, 9.5, 3), 7.5, 14.5), ((10.5, 1.5, 18.5, 9.5, 5), (1.5, 6.5, 7.5, 12.5, 4), 9.5, 18.5))
+    left_ = leaf(n - small[2], small[1], n - small[0], small[3], small[4])
+    p = Part(left_, name="small", fill=True, closed=True, join=("twig",))
+    p = flip([p], n)[0]
+    return [Part(leaf(*big), name="big", fill=True, closed=True, join=("stem",)), p,
+            Part(poly([(big[0], big[3]), (stem, big[3] + 1), (stem, y)]), name="stem", join=("big", "twig")), Part(poly([(small[2], small[3]), (stem, small[3] + stem - small[2])]), name="twig", join=("small", "stem"))]
+
+
+@glyph("Cafe", "a cafe: a hot cup", styles=RF)
+def cafe(n):
+    x0, x1, y0, y1, r, ear, steam, s0, s1, y = S(n, (2.5, 10.5, 5.5, 11.5, 3, (13.5, 6.5, 9.5), (4.5, 6.5, 8.5), 1.5, 3.5, 14.5), (2.5, 13.5, 6.5, 14.5, 4, (17.5, 8.5, 12.5), (5.5, 8, 10.5), 1.5, 4.5, 18.5))
+    cup = Path().M(x0, y0).H(x1).V(y1 - r).A(r, x1 - r, y1).H(x0 + r).A(r, x0, y1 - r).Z().s()
+    k = (ear[2] - ear[1]) / 2
+    handle = Path().M(x1, ear[1]).H(ear[0] - k).A(k, ear[0] - k, ear[2]).H(x1).s()
+    return [Part(cup, name="cup", fill=True, closed=True, join=("handle",)), Part(handle, name="handle", join=("cup",)), bar_h(x0, x1, y, "saucer")] + \
+           [bar_v(x, s0, s1, f"steam{i}") for i, x in enumerate((steam[0], steam[2]))]
+
+
+@glyph("Bug", "a fault in a program: a beetle", styles=RF)
+def bug(n):
+    b, r, h, ys, k, ant = S(n, ((4.5, 4.5, 11.5, 14.5), 3.5, 7.5, (7.5, 10.5, 13.5), 3, 2), ((5.5, 5.5, 14.5, 18.5), 4.5, 9.5, (9.5, 12.5, 16.5), 4, 3))
+    c = n / 2
+    out = [bx(b, "body", r, join=("neck", "wings") + tuple(f"{s}{i}" for s in "lr" for i in range(4))), Part(Path().M(b[0], h).H(b[2]).s(), name="neck", inner=True, join=("body", "l0", "r0"), knock_d=Path().M(b[0] + 1.5, h + 0.5).H(b[2] - 1.5).s(), knock_w=2)]
+    a = b[0]
+    low = b[0] - 2.5
+    legs = [[(1.5, h - S(n, 1, 2)), (1.5 + S(n, 1, 2), h), (b[0], h)], [(1.5, ys[1]), (b[0], ys[1])], [(2.5, n - 1.5), (b[0], n - 1.5 - low)], [(a, 1.5), (a + ant + 0.5, 2 + ant)]]
+    left_ = [Part(poly(q), name=f"l{i}", join=("body", "neck", "lb")) for i, q in enumerate(legs)] + [px(*legs[0][1], name="lb", join=("l0", "r0"))]
+    right_ = [copy_part(p) for p in flip(left_, n)]
+    for p in right_:
+        p.name = "r" + p.name[1:]
+    return out + [sq((c - 1, h + S(n, 2.5, 3.5), c + 1, h + S(n, 4.5, 5.5)), "spot")] + left_ + right_
+
+
+@glyph("Puzzle", "a piece of a puzzle: an add-in", styles=RF)
+def puzzle(n):
+    x0, y0, x1, y1, r = S(n, (1.5, 4.5, 11.5, 14.5, 2), (1.5, 5.5, 14.5, 18.5, 2.5))
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    p = Path().M(x0, y0).H(cx - r).V(y0 - 1).A(r, cx + r, y0 - 1).V(y0).H(x1).V(cy - r).H(x1 + 1).A(r, x1 + 1, cy + r).H(x1).V(y1).H(x0).V(cy + r).H(x0 + 1).A(r, x0 + 1, cy - r, sweep=0).H(x0).Z().s()
+    return [Part(p, name="piece", fill=True, closed=True)]
+
+
+@glyph("HeartBroken", "a broken heart: no longer liked", styles=RF)
+def heart_broken(n):
+    crack = S(n, [(7.5, 5.5), (6.5, 6.5), (9.5, 9.5), (8.5, 10.5)], [(9.5, 6.5), (7.5, 8.5), (11.5, 12.5), (10.5, 13.5)])
+    return [Part(heart_path(n), name="heart", fill=True, closed=True), Part(poly(crack), name="crack", inner=True)]
+
+
+@glyph("Health", "health: a heart with a cross", styles=RF)
+def health(n):
+    a, b = S(n, ((7, 5, 9, 11), (5, 7, 11, 9)), ((9, 6, 11, 14), (6, 9, 14, 11)))
+    return [Part(heart_path(n), name="heart", fill=True, closed=True), sq(a, "up", join=("across",)), sq(b, "across", join=("up",))]
+
+
+@glyph("PieSingle", "a pie chart with one slice set apart", styles=RF)
+def pie_single(n):
+    c, d, r = S(n, ((7.5, 8.5), (9.5, 6.5), 6), ((9.5, 10.5), (11.5, 8.5), 8))
+    r2 = S(n, 5, 7)
+    pie = Path().M(*c).H(c[0] + r).A(r, c[0], c[1] - r, large=1).Z().s()
+    cut = Path().M(*d).V(d[1] - r2).A(r2, d[0] + r2, d[1]).Z().s()
+    return [Part(pie, name="pie", fill=True, closed=True), Part(cut, name="slice", fill=True, closed=True)]
+
+
+@glyph("AreaChart", "an area chart", styles=RF)
+def area_chart(n):
+    ax, a = S(n, ([(1.5, 1.5), (1.5, 14.5), (14.5, 14.5)], [(4.5, 11.5), (4.5, 8.5), (7.5, 5.5), (9.5, 7.5), (14.5, 2.5), (14.5, 11.5)]),
+              ([(1.5, 1.5), (1.5, 18.5), (18.5, 18.5)], [(4.5, 15.5), (4.5, 10.5), (8.5, 6.5), (11.5, 9.5), (18.5, 2.5), (18.5, 15.5)]))
+    return [Part(poly(ax, r=0.5), name="axes"), Part(poly(a, closed=True), name="area", fill=True, closed=True)]
+
+
+def stock(n):
+    line_, (x, y), k = S(n, ([(1.5, 11.5), (5.5, 7.5), (8.5, 10.5)], (14.5, 4.5), 4), ([(1.5, 14.5), (6.5, 9.5), (10.5, 13.5)], (18.5, 5.5), 5))
+    hd = [(x - k, y), (x, y), (x, y + k)]
+    ends = [px(*line_[0], name="start", join=("line",))] + [px(*q, name=f"end{i}", acc=True, join=("head", "line")) for i, q in enumerate(hd)]
+    return [Part(poly(line_ + [(x - 1, y + 1)]), name="line", join=("head", "start", "end1")), Part(poly(hd), name="head", acc=True, join=("line", "end0", "end1", "end2"))] + ends
+
+
+glyph("StockUp", "the price goes up", styles=("regular", "accent"))(stock)
+glyph("StockDown", "the price goes down", styles=("regular", "accent"))(lambda n: flip(stock(n), n, rows=True))
+
+
+@glyph("Bullseye", "a target", styles=RF)
+def bullseye(n):
+    c, r, i = S(n, (8, 6.5, 3.5), (10, 8.5, 4.5))
+    return [Part(circle(c, c, r), name="ring", fill=True, closed=True), Part(circle(c, c, i), name="inner", inner=True, closed=True), Part(circle(c, c, S(n, 1, 2)), role="solid", name="centre", inner=True)]
+
+
+@glyph("Equalizer", "an equalizer: three sliders", styles=("regular", "accent"))
+def equalizer(n):
+    xs, ys = S(n, ((2.5, 7.5, 12.5), (9, 4, 7)), ((2.5, 9.5, 16.5), (12, 5, 9)))
+    out = []
+    for i, (x, y) in enumerate(zip(xs, ys)):
+        out += [sq((x - 1.5, y, x + 1.5, y + 3), f"knob{i}", inner=False, acc=True, r=0.5), bar_v(x, 1.5, y - 1.5, f"up{i}"), bar_v(x, y + 4.5, n - 1.5, f"down{i}")]
+    return out
+
+
+@glyph("Drop", "a drop of liquid", styles=RF)
+def drop(n):
+    c, r, tip = S(n, ((7.5, 9.5), 5.0, 1.5), ((9.5, 12.5), 6.0, 1.5))
+    a, b = tangent_pts((c[0], tip), c, r)
+    lo, hi = sorted((a, b))
+    return [Part(Path().M(c[0], tip).L(*hi).A(r, *lo, large=1).Z().s(), name="drop", fill=True, closed=True),
+            Part(arc(c[0], c[1], S(n, 2, 3), 90, 180), name="shine", inner=True)]
+
+
+@glyph("Safe", "a safe", styles=RF)
+def safe(n):
+    b, c, r, f, hinge = S(n, ((1.5, 1.5, 14.5, 12.5), (8, 7), 2.5, (13.5, 14.5), (3.5, 12.5)), ((1.5, 1.5, 18.5, 16.5), (10, 9), 3.5, (17.5, 18.5), (4.5, 15.5)))
+    return [bx(b, "body"), Part(circle(*c, r), name="dial", inner=True, closed=True), sq((c[0] - 1, c[1] - 1, c[0] + 1, c[1] + 1), "knob")] + \
+           [bar_v(x, b[3], f[1], f"foot{i}", join=("body",)) for i, x in enumerate(hinge)]
+
+
+def alarm(n):
+    c, r, hands, bell, foot = S(n, ((8, 8), 5.5, [(7.5, 5.5), (7.5, 8.5), (9.5, 8.5)], [(1.5, 3.5), (3.5, 1.5)], [(3.5, 12.5), (1.5, 14.5)]), ((10, 10), 7.5, [(9.5, 5.5), (9.5, 10.5), (12.5, 10.5)], [(1.5, 4.5), (4.5, 1.5)], [(4.5, 15.5), (2.5, 17.5)]))
+    left_ = [Part(poly(bell), name="bell0"), Part(poly(foot), name="foot0", join=("face",))]
+    right_ = [copy_part(p) for p in flip(left_, n)]
+    for p in right_:
+        p.name = p.name[:-1] + "1"
+    return [Part(circle(*c, r), name="face", fill=True, closed=True, join=("foot0", "foot1")), Part(poly(hands), name="hands", inner=True)] + left_ + right_
+
+
+glyph("Reminder", "a reminder: an alarm clock", styles=RO)(alarm)
+glyph("ReminderFill", "a reminder, solid", styles=RO)(lambda n: solid(alarm(n)))
+
+
+# ---------------------------------------------------------------- batch: ink, emoji, clipping, sparkles
+def corner_ink(x, y, name):
+    """The outer point of a corner whose two sides run diagonally: it inks the pixel that a round join leaves grey, and does not stand out."""
+    return Part(poly([(x, y - 0.7), (x + 0.7, y), (x, y + 0.7), (x - 0.7, y)], closed=True, r=0.15), role="solid", name=name, join=("barrel", "nib"))
+
+
+def pen_shape(x, y, w, h, tip=True):
+    """A pen that points down and to the left: its nib in the pixel (x, y), its barrel w across and h long (45 degrees)."""
+    a, b = (x + 2, y - 2 - w), (x + 2 + w, y - 2)
+    out = [Part(poly([a, (a[0] + h, a[1] - h), (b[0] + h, b[1] - h), b], closed=True), name="barrel", fill=True, closed=True, join=("nib", "end0", "end1", "end2", "end3"))] + [corner_ink(*q, f"end{i}") for i, q in enumerate(((a[0] + h, a[1] - h), (b[0] + h, b[1] - h), a, b))]
+    if tip:
+        out.append(Part(poly([a, b, (x + 1, y + 0.5), (x - 0.5, y + 0.5), (x - 0.5, y - 1)], closed=True), role="solid", name="nib", acc=True, join=("barrel", "end2", "end3")))
+    return out
+
+
+def wide_rule(x0, x1, y, name, frame, up=False, k=2):
+    """A line across a frame, whose cut in Filled is k px high, below its upper edge or (up) above its lower one."""
+    return Part(Path().M(x0, y).H(x1).s(), name=name, inner=True, join=(frame,), knock_d=rrect(x0 + 0.5, y + 0.5 - k if up else y - 0.5, x1 - 0.5, y + 0.5 if up else y - 0.5 + k, 0), knock_solid=True)
+
+
+def upright(n, kind):
+    """A writing tool that stands on its tip."""
+    m = mid(n)
+    if kind == "nib":
+        p, hole, slit = S(n, ([(5.5, 1.5), (9.5, 1.5), (9.5, 4.5), (12.5, 7.5), (12.5, 9.5), (7.5, 14.5), (2.5, 9.5), (2.5, 7.5), (5.5, 4.5)], (6, 7, 9, 9), 13.5),
+                          ([(6.5, 1.5), (12.5, 1.5), (12.5, 5.5), (16.5, 9.5), (16.5, 11.5), (9.5, 18.5), (2.5, 11.5), (2.5, 9.5), (6.5, 5.5)], (8, 9, 11, 12), 17.5))
+        return [Part(poly(p, closed=True), name="nib", fill=True, closed=True, join=("slit", "collar", "point")), sq(hole, "hole", r=0.5, join=("slit",)),
+                Part(Path().M(m, hole[3]).V(slit).s(), name="slit", inner=True, join=("nib", "hole", "point"), knock_d=Path().M(m, hole[3]).V(slit - 1).s()), px(m, p[5][1], name="point", join=("nib", "slit"))]
+    if kind == "marker":
+        p, cap, tip = S(n, ([(4.5, 1.5), (10.5, 1.5), (10.5, 7.5), (8.5, 9.5), (6.5, 9.5), (4.5, 7.5)], 4.5, [(6, 11), (9, 11), (9, 13), (6, 15)]),
+                        ([(5.5, 1.5), (13.5, 1.5), (13.5, 9.5), (11.5, 11.5), (7.5, 11.5), (5.5, 9.5)], 5.5, [(7, 13), (12, 13), (12, 16), (7, 19)]))
+        return [Part(poly(p, closed=True, r={0: 0.5, 1: 0.5}), name="body", fill=True, closed=True, join=("cap",)), wide_rule(p[0][0], p[1][0], cap, "cap", "body"), Part(poly(tip, closed=True), role="solid", name="tip", acc=True)]
+    h, y0, y1, d = {"pencil": S(n, (3, 4.5, 9.5, 4), (4, 5.5, 12.5, 5)), "pen": S(n, (2, 7.5, 11.5, 2), (3, 9.5, 14.5, 3))}[kind]
+    x0, x1, a = m - h, m + h, y1 + d
+    out = [Part(poly([(x0, 1.5), (x1, 1.5), (x1, y1), (m, a), (x0, y1)], closed=True, r={0: 0.5} if kind == "pen" else {0: 0.5, 1: 0.5}), name="body", fill=True, closed=True, join=("point", "band", "wood", "clip")),
+           sq((m - 0.5, a - 0.5, m + 0.5, n - 1), "point", inner=False, acc=True, join=("body",)), wide_rule(x0, x1, y0, "band", "body", k=S(n, 2, 3) if kind == "pencil" else 2)]
+    if kind == "pencil":
+        return out + [wide_rule(x0, x1, y1, "wood", "body", up=True, k=S(n, 2, 3))]
+    return out + [bar_v(x1 + 2, 1.5, S(n, 6.5, 8.5), "clip"), sq((x1, 1, x1 + 2, 2), "hook", inner=False, join=("clip", "body"))]
+
+
+glyph("Pencil", "a pencil, to write with ink", styles=("regular", "accent"))(lambda n: upright(n, "pencil"))
+glyph("PencilFill", "a pencil, solid", styles=RO)(lambda n: solid(upright(n, "pencil")))
+glyph("Pen", "a pen with a clip", styles=("regular", "filled", "accent"), offcentre=True)(lambda n: upright(n, "pen"))
+glyph("Marker", "a marker", styles=("regular", "filled", "accent"))(lambda n: upright(n, "marker"))
+glyph("CalligraphyPen", "a calligraphy pen: its nib", styles=RO)(lambda n: upright(n, "nib"))
+glyph("CalligraphyFill", "a calligraphy pen, solid", styles=RO)(lambda n: solid(upright(n, "nib")))
+
+
+def squiggle(n, x1=None):
+    y, k = S(n, (14.5, 2), (18.5, 3))
+    pts = [(1.5, y), (1.5 + k, y - k), (1.5 + 2 * k, y), (1.5 + 3 * k, y - k), (1.5 + 4 * k, y)]
+    return Part(poly(pts + ([(x1, y)] if x1 else [])), name="ink", acc=True, join=("knee",))
+
+
+def written(n):
+    """The squiggle and the line it runs out in; the pixel where they meet is inked whole."""
+    y, k = S(n, (14.5, 2), (18.5, 3))
+    return [squiggle(n, n - 1.5), px(1.5 + 4 * k, y, name="knee", acc=True, join=("ink",))]
+
+
+def ink_pen(n):
+    return plain(pen_shape(*S(n, (4.5, 10.5, 3, 4), (5.5, 13.5, 4, 6)))) + written(n)
+
+
+def takes_colour(parts, *names):
+    """Only the parts that take the colour of the ink, where they stand in the whole symbol."""
+    keep = [p for p in parts if p.name in names]
+    for p in keep:
+        p.join, p.acc, p.inner = tuple(q for q in p.join if q in names), False, False
+    return keep
+
+
+glyph("InkingTool", "write with a pen", styles=("regular", "accent"))(ink_pen)
+glyph("InkingToolFill", "write with a pen, solid", styles=RO)(lambda n: solid(ink_pen(n)))
+glyph("InkingToolFill2", "the part of the pen that takes the ink colour", styles=RO, offcentre=True, small=True)(lambda n: takes_colour(ink_pen(n), "nib", "ink", "knee"))
+glyph("HighlightFill", "highlight, solid", styles=RO)(lambda n: solid(raw("Highlight", n)))
+glyph("HighlightFill2", "the part of the highlighter that takes the ink colour", styles=RO, offcentre=True, small=True)(lambda n: solid([p for p in raw("Highlight", n) if p.name in ("tip", "ink")]))
+
+
+def eraser(n, big=False):
+    """An eraser that lies on its corner, its sleeve above the seam."""
+    p, seam = S(n, ([(1.5, 8.5), (8.5, 1.5), (13.5, 6.5), (6.5, 13.5)], ((4.5, 5.5), (9.5, 10.5))), ([(1.5, 11.5), (11.5, 1.5), (17.5, 7.5), (7.5, 17.5)], ((5.5, 7.5), (11.5, 13.5)))) if big else \
+        S(n, ([(3.5, 6.5), (8.5, 1.5), (12.5, 5.5), (7.5, 10.5)], ((5.5, 4.5), (9.5, 8.5))), ([(4.5, 8.5), (11.5, 1.5), (16.5, 6.5), (9.5, 13.5)], ((7.5, 5.5), (12.5, 10.5))))
+    k = [(seam[0][0] + 1, seam[0][1] + 1), (seam[1][0] - 1, seam[1][1] - 1)]
+    return [Part(poly(p, closed=True), name="eraser", fill=True, closed=True, join=("seam",)), Part(poly(list(seam)), name="seam", inner=True, join=("eraser",), knock_d=poly(k))]
+
+
+def erase_tool(n):
+    return eraser(n, True) + [bar_h(*S(n, (10.5, 14.5, 14.5), (12.5, 18.5, 18.5)), "floor")]
+
+
+def rubber(n):
+    """The part of the eraser below its seam."""
+    (e, s, _), _ = (erase_tool(n), 0)
+    p = S(n, [(1.5, 8.5), (4.5, 5.5), (9.5, 10.5), (6.5, 13.5)], [(1.5, 11.5), (5.5, 7.5), (11.5, 13.5), (7.5, 17.5)])
+    return [Part(poly(p, closed=True), name="rubber", role="solid", join=("edge",)), Part(poly(p, closed=True), name="edge", closed=True, join=("rubber",))]
+
+
+glyph("EraseTool", "erase", styles=RO)(erase_tool)
+glyph("EraseToolFill", "erase, solid", styles=RO)(lambda n: solid(erase_tool(n)))
+glyph("EraseToolFill2", "the part of the eraser that takes the colour", styles=RO, offcentre=True, small=True)(rubber)
+
+_FLOOR = (14.5, 18.5)
+for _name, _say, _what in (
+        ("StrokeErase", "erase whole strokes: the line under the eraser goes", lambda n, y: [bar_h(1.5, S(n, 4.5, 6.5), y, "ink")] + [px(x, y, name=f"gone{i}") for i, x in enumerate(S(n, (7.5, 10.5, 13.5), (9.5, 13.5, 17.5)))]),
+        ("StrokeErase2", "erase a stroke: a wave under the eraser", lambda n, y: written(n)),
+        ("PointErase", "erase a point: a gap in the line under the eraser", lambda n, y: [bar_h(1.5, S(n, 4.5, 6.5), y, "ink0"), bar_h(S(n, 10.5, 13.5), n - 1.5, y, "ink1")]),
+        ("SmallErase", "a small eraser", lambda n, y: [sq(S(n, (1, 13, 3, 15), (1, 17, 3, 19)), "size", inner=False)]),
+        ("LargeErase", "a large eraser", lambda n, y: [Part(circle(*S(n, (3, 13, 2), (4, 16, 3))), role="solid", name="size")]),
+        ("ClearAllInk", "erase everything: a cross under the eraser", lambda n, y: [Part(poly(list(q)), name=f"x{i}", join=("x0", "x1")) for i, q in enumerate(S(n, (((1.5, 11.5), (4.5, 14.5)), ((4.5, 11.5), (1.5, 14.5))), (((1.5, 14.5), (5.5, 18.5)), ((5.5, 14.5), (1.5, 18.5)))))] + [bar_h(S(n, 7.5, 9.5), n - 1.5, y, "floor")])):
+    glyph(_name, _say, styles=RF, offcentre=True)(lambda n, w=_what: [p for q in (moved(eraser(n), *S(n, (2, 0), (2, 0))), w(n, S(n, *_FLOOR))) for p in q])
+for _name in ("StrokeErase", "PointErase", "ClearAllInk"):
+    mirrored(f"{_name}Mirrored", _name)
+
+
+@glyph("PenWorkspace", "the ink workspace: a pen on the screen", styles=("regular", "accent"), offcentre=True)
+def pen_workspace(n):
+    s, pen = S(n, ([(4.5, 11.5), (1.5, 11.5), (1.5, 1.5), (14.5, 1.5), (14.5, 3.5)], (6.5, 14.5, 2, 4)), ([(5.5, 14.5), (1.5, 14.5), (1.5, 1.5), (18.5, 1.5), (18.5, 4.5)], (8.5, 18.5, 3, 5)))
+    return [Part(poly(s, r=0.5), name="screen")] + pen_shape(*pen)
+
+
+@glyph("PenPalette", "a pen and its colours", styles=("regular", "filled", "accent"))
+def pen_palette(n):
+    b, ds, x0, x1, y = S(n, ((1.5, 1.5, 6.5, 14.5), (3, 7, 11), 9.5, 13.5, 11.5), ((1.5, 1.5, 7.5, 18.5), (4, 9, 14), 11.5, 17.5, 14.5))
+    m, h = (x0 + x1) / 2, (x1 - x0) / 2
+    d = S(n, 3, 4)
+    return [bx(b, "palette")] + [sq((d, v, d + S(n, 2, 1), v + S(n, 2, 2)) if n == 16 else (3, v, 6, v + 3), f"dot{i}") for i, v in enumerate(S(n, (3, 7, 11), (3, 8, 14)))] + \
+           [Part(poly([(x0, 1.5), (x1, 1.5), (x1, y), (m, y + h), (x0, y)], closed=True, r={0: 0.5, 1: 0.5}), name="pen", fill=True, closed=True, join=("point",)), sq((m - 0.5, y + h - 0.5, m + 0.5, n - 1), "point", inner=False, acc=True, join=("pen",))]
+
+
+@glyph("PenTips", "pen tips, from fine to broad: a pen and the lines it writes", styles=RFA)
+def pen_tips(n):
+    (x0, x1, y, a), rows = S(n, ((1.5, 5.5, 11.5, 13.5), ((8, 2, 15, 3), (8, 6, 15, 8), (8, 11, 15, 14))), ((1.5, 7.5, 14.5, 17.5), ((10, 2, 19, 3), (10, 7, 19, 9), (10, 13, 19, 17))))
+    m = (x0 + x1) / 2
+    return [Part(poly([(x0, 1.5), (x1, 1.5), (x1, y), (m, a), (x0, y)], closed=True, r={0: 0.5, 1: 0.5}), name="pen", fill=True, closed=True, join=("point",)), sq((m - 0.5, a - 0.5, m + 0.5, n - 1), "point", inner=False, join=("pen",))] + \
+           [sq(q, f"line{i}", inner=False, acc=True, r=(q[3] - q[1]) / 2 if q[3] - q[1] > 1 else 0) for i, q in enumerate(rows)]
+
+
+mirrored("PenWorkspaceMirrored", "PenWorkspace")
+mirrored("PenPaletteMirrored", "PenPalette")
+mirrored("PenTipsMirrored", "PenTips")
+
+
+@glyph("Ruler", "a ruler", styles=RF)
+def ruler(n):
+    b, marks = S(n, ((1.5, 3.5, 14.5, 11.5), ((4.5, 5.5), (7.5, 7.5), (10.5, 5.5))), ((1.5, 5.5, 18.5, 14.5), ((5.5, 8.5), (9.5, 10.5), (13.5, 8.5))))
+    return [bx(b, "ruler", join=("t0", "t1", "t2"))] + [Part(Path().M(x, b[1]).V(y).s(), name=f"t{i}", inner=True, join=("ruler",), knock_d=Path().M(x, b[1] - 1).V(y).s()) for i, (x, y) in enumerate(marks)]
+
+
+@glyph("Protractor", "a protractor", styles=RF)
+def protractor(n):
+    c, y, R, k, up, diag = S(n, (8, 11.5, 6.5, 1.5, (4.5, 6.5), 1), (10, 14.5, 8.5, 2.5, (5.5, 8.5), 1))
+    y0 = y - 1
+    w0 = y - S(n, 1.5, 1)
+    a, m = S(n, (3.5, 6.5), (4.5, 8.5)), mid(n)
+    marks = [((m, up[0]), (m, up[1])), (a, (a[0] + diag, a[1] + diag)), ((n - a[0], a[1]), (n - a[0] - diag, a[1] + diag))]
+    return [Part(Path().M(c - R, y).V(y0).A(R, c + R, y0).V(y).Z().s(), name="body", fill=True, closed=True, join=("window", "m0", "m1", "m2")),
+            Part(Path().M(c - k, y).V(w0).A(k, c + k, w0).V(y).s(), name="window", inner=True, join=("body",), knock_solid=True, knock_d=Path().M(c - k - 0.5, y - 0.5).V(w0 + S(n, 1, 0.5)).A(k + 0.5, c + k + 0.5, w0 + S(n, 1, 0.5)).V(y - 0.5).Z().s())] + \
+           [Part(poly(list(q)), name=f"m{i}", inner=True, join=("body",), knock_solid=i > 0, knock_d=poly([(q[0][0], q[0][1] + 1), q[1]]) if i == 0 else "".join(rrect(x - 0.5, y - 0.5, x + 0.5, y + 0.5, 0) for x, y in (q[1], (2 * q[1][0] - q[0][0], 2 * q[1][1] - q[0][1])))) for i, q in enumerate(marks)]
+
+
+def low_hand(n):
+    """The same hand lower down, with room above its fingertip."""
+    if n == 16:
+        d = Path().M(5.5, 11.5).V(6).A(1.5, 8.5, 6).V(9.5).H(11.5).A(2, 13.5, 11.5).V(14.5).H(4.5).L(1.5, 11.5).L(3.5, 9.5).Z()
+    else:
+        d = Path().M(7.5, 14.5).V(7.5).A(2, 11.5, 7.5).V(11.5).H(14.5).A(3, 17.5, 14.5).V(18.5).H(7.5).L(2.5, 13.5).L(4.5, 11.5).Z()
+    return Part(d.s(), name="hand", fill=True, closed=True)
+
+
+def turned(p, n):
+    """The same part upside down."""
+    out = []
+    for c, a in _cmds(p.d):
+        a = list(a)
+        if c == "V":
+            a = [n - a[0]]
+        elif c == "A":
+            a[4], a[6] = 1 - a[4], n - a[6]
+        elif c != "H":
+            a = [n - v if i % 2 else v for i, v in enumerate(a)]
+        out.append(c + " ".join(fmt(v) for v in a))
+    p.d = "".join(out)
+    return p
+
+
+@glyph("FingerInking", "write with a finger", styles=("regular", "accent"))
+def finger_inking(n):
+    return [turned(low_hand(n), n), bar_h(1.5, n - 1.5, n - 1.5, "ink", acc=True)]
+
+
+@glyph("InkingCaret", "write at the caret", styles=("regular", "accent"), offcentre=True)
+def inking_caret(n):
+    x, k, pen = S(n, (3.5, 2, (7.5, 14.5, 2, 3)), (4.5, 3, (9.5, 18.5, 3, 4)))
+    return [bar_h(x - k, x + k, 1.5, "top", join=("stem",)), bar_v(x, 1.5, n - 1.5, "stem", join=("top", "foot")), bar_h(x - k, x + k, n - 1.5, "foot", join=("stem",))] + pen_shape(*pen)
+
+
+def ribbon(n):
+    top, h = S(n, ([(1.5, 5.5), (5.5, 1.5), (10.5, 6.5), (14.5, 2.5)], 8), ([(1.5, 6.5), (6.5, 1.5), (13.5, 8.5), (18.5, 3.5)], 10))
+    pts = top + [(x, y + h) for x, y in reversed(top)]
+    return [Part(poly(pts, closed=True), name="ribbon", fill=True, closed=True, join=tuple(f"v{i}" for i in range(8)))] + [px(*q, name=f"v{i}", join=("ribbon",)) for i, q in enumerate(pts)]
+
+
+glyph("InkingColorOutline", "the colour of the ink: a band of ink, its edge", styles=RO)(ribbon)
+glyph("InkingColorFill", "the colour of the ink: a band of ink, its fill", styles=RO)(lambda n: solid(ribbon(n)))
+
+
+@glyph("BrushSize", "the size of the brush: three dots that grow", styles=RO)
+def brush_size(n):
+    return [Part(circle(x, n / 2, k), role="solid", name=f"dot{i}") for i, (x, k) in enumerate(S(n, ((2, 1), (6, 2), (12, 3)), ((2, 1), (7, 2), (15, 4))))]
+
+
+@glyph("Eyedropper", "pick a colour", styles=("regular", "filled", "accent"))
+def eyedropper(n):
+    tube, collar, grip, tip = S(n, ([(3.5, 8.5), (7.5, 4.5), (11.5, 8.5), (7.5, 12.5)], ((6.5, 3.5), (12.5, 9.5)), [(8.5, 5.5), (12.5, 1.5), (14.5, 3.5), (10.5, 7.5)], [(2.5, 11.5), (4.5, 13.5), (3.5, 14.5), (1.5, 14.5), (1.5, 12.5)]),
+                                ([(5.5, 10.5), (10.5, 5.5), (14.5, 9.5), (9.5, 14.5)], ((8.5, 3.5), (16.5, 11.5)), [(11.5, 6.5), (16.5, 1.5), (18.5, 3.5), (13.5, 8.5)], [(4.5, 13.5), (6.5, 15.5), (3.5, 18.5), (1.5, 18.5), (1.5, 16.5)]))
+    ink = lambda pts, name, acc, *join: [Part(poly(pts, closed=True), role="solid", name=name, acc=acc, join=(name + "o",) + join), Part(poly(pts, closed=True), name=name + "o", acc=acc, closed=True, join=(name,) + join)]
+    return [Part(poly(tube, closed=True), name="tube", fill=True, closed=True, join=("collar", "grip", "gripo")), Part(poly(list(collar)), name="collar", join=("tube", "grip", "gripo"))] + ink(grip, "grip", False, "tube", "collar") + ink(tip, "tip", True)
+
+
+@glyph("Lasso", "select with a lasso", styles=RO)
+def lasso(n):
+    from core import ellipse
+    c, y, rx, ry, x, r, x1 = S(n, (8, 6, 6.5, 4.5, 4.5, 3, 10.5), (10, 7, 8.5, 5.5, 5.5, 4, 13.5))
+    at = y + ry * math.sqrt(1 - ((x - c) / rx) ** 2)
+    return [Part(ellipse(c, y, rx, ry), name="loop", closed=True, join=("rope",)), Part(Path().M(x, at).V(n - 1.5 - r).A(r, x + r, n - 1.5, sweep=0).H(x1).s(), name="rope", join=("loop",))]
+
+
+def draw_line(n):
+    return raw("Edit", n) + [bar_h(*S(n, (8.5, 14.5, 14.5), (10.5, 18.5, 18.5)), "ink", acc=True)]
+
+
+glyph("Draw", "draw", styles=RO)(draw_line)
+glyph("DrawSolid", "draw, solid", styles=RO)(lambda n: solid(draw_line(n)))
+
+
+def humps(n, x, y, k, r, name="script"):
+    p = Path().M(x, y)
+    for i in range(k):
+        p.V(y - S(n, 1, 2)).A(r, x + 2 * r * (i + 1), y - S(n, 1, 2)).V(y)
+    return Part(p.s(), name=name, join=("foot",))
+
+
+@glyph("Handwriting", "handwriting: a pen writes a word", styles=("regular", "accent"), offcentre=True)
+def handwriting(n):
+    pen, k, y = S(n, (8.5, 9.5, 2, 2), (10.5, 11.5, 3, 3)), S(n, 2, 2.5), n - 1.5
+    return [humps(n, 1.5, y, 2, k), px(1.5 + 2 * k, y, name="foot", join=("script",))] + pen_shape(*pen)
+
+
+@glyph("Handwriting20", "handwriting on a line", styles=("regular", "accent"))
+def handwriting20(n):
+    """A tall loop and a low one, in one stroke, as in joined-up writing."""
+    if n == 16:
+        p = Path().M(1.5, 10.5).C(7, 10.5, 11, 1.5, 7, 1.5).C(3, 1.5, 3, 11.5, 7, 10.5).C(9.5, 9.8, 9, 6.5, 10.5, 6.5).C(12.5, 6.5, 9.5, 10.5, 14.5, 10.5)
+    else:
+        p = Path().M(1.5, 13.5).C(8, 13.5, 12.5, 1.5, 8, 1.5).C(3.5, 1.5, 3.5, 14.5, 8.5, 13.5).C(11.5, 12.5, 11, 8.5, 13, 8.5).C(16, 8.5, 12.5, 13.5, 18.5, 13.5)
+    return [Part(p.s(), name="script", acc=True), bar_h(1.5, n - 1.5, S(n, 13.5, 17.5), "line")]
+
+
+@glyph("SignatureCapture", "sign on a pad", styles=RF)
+def signature_capture(n):
+    b, w, y = S(n, ((1.5, 2.5, 14.5, 13.5), [(3.5, 8.5), (6.5, 5.5), (6.5, 8.5), (9.5, 5.5), (9.5, 8.5), (12.5, 8.5)], 10.5), ((1.5, 3.5, 18.5, 16.5), [(3.5, 10.5), (7.5, 6.5), (7.5, 10.5), (11.5, 6.5), (11.5, 10.5), (16.5, 10.5)], 13.5))
+    return [bx(b, "pad"), Part(poly(w), name="signature", inner=True), il(w[0][0], w[-1][0], y + S(n, 0, 0), "line")]
+
+
+@glyph("Annotation", "a note in the text", styles=("regular", "accent"), offcentre=True)
+def annotation(n):
+    l, pen = S(n, ((1.5, 14.5, 2.5), (1.5, 6.5, 6.5), (1.5, 3.5, 10.5)), ((1.5, 18.5, 2.5), (1.5, 8.5, 7.5), (1.5, 5.5, 12.5))), S(n, (6.5, 14.5, 2, 4), (8.5, 18.5, 3, 5))
+    return [bar_h(*q, f"text{i}") for i, q in enumerate(l)] + pen_shape(*pen)
+
+
+glyph("ChromeAnnotate", "write on the page (caption button)", small=True, styles=RO)(lambda n: pen_shape(*S(n, (3.5, 12.5, 3, 4), (4.5, 15.5, 4, 5))))
+glyph("ChromeAnnotateContrast", "write on the page (caption button), for high contrast", small=True, styles=RO)(lambda n: solid(pen_shape(*S(n, (3.5, 12.5, 3, 4), (4.5, 15.5, 4, 5)))) + [Part(poly(S(n, [(4.5, 6.5), (9.5, 11.5)], [(5.5, 8.5), (11.5, 14.5)])), name="seam", hole=True, w=1.5)])
+
+
+@glyph("FormatText", "format the text", styles=("regular", "accent"))
+def format_text(n):
+    a, y, k, x, ys = S(n, ([(1.5, 12.5), (4.5, 3.5), (7.5, 12.5)], 9.5, 2.5, 10.5, (3.5, 6.5, 9.5, 12.5)), ([(1.5, 15.5), (5.5, 4.5), (9.5, 15.5)], 11.5, 2.95, 12.5, (5.5, 8.5, 11.5, 14.5)))
+    return [Part(poly(a), name="a", join=("bar",)), bar_h(k, 2 * a[1][0] - k, y, "bar", join=("a",))] + [bar_h(x, n - 1.5, v, f"text{i}", acc=True) for i, v in enumerate(ys)]
+
+
+@glyph("Trim", "trim a clip: a handle at each end", styles=("regular", "accent"))
+def trim(n):
+    y0, y1, x0, x1 = S(n, (4.5, 11.5, 3, 13), (5.5, 14.5, 3, 17))
+    ends = ("top", "bottom")
+    return [sq((x0 - 2, 2, x0, n - 2), "grip0", inner=False, acc=True, join=ends), sq((x1, 2, x1 + 2, n - 2), "grip1", inner=False, acc=True, join=ends)] + \
+           [sq((x0, y - 0.5, x1, y + 0.5), m, inner=False, join=("grip0", "grip1")) for m, y in zip(ends, (y0, y1))]
+
+
+@glyph("Design", "design: a pair of compasses", styles=RO)
+def design(n):
+    c, r, left_, right_, tip, brace = S(n, ((8, 3), 1.5, ((7.4, 4.4), (3.5, 14.5)), ((8.6, 4.4), (11.7, 12.5)), (11, 12, 13, 15), (7.5, 62, 118)), ((10, 4), 2.5, ((9.1, 6.4), (4.5, 18.5)), ((10.9, 6.4), (14.6, 16)), (14, 15, 16, 19), (10, 64, 116)))
+    legs = ("leg0", "leg1")
+    return [Part(circle(*c, r), name="joint", closed=True, join=legs), Part(poly(list(left_)), name="leg0", join=("joint", "brace")), Part(poly(list(right_)), name="leg1", join=("joint", "brace", "tip")),
+            sq(tip, "tip", inner=False, join=("leg1", "brace")), Part(arc(*c, *brace), name="brace", join=legs + ("tip",))]
+
+
+# ---- emoji
+def face_ring(n):
+    return Part(circle(n / 2, n / 2, n / 2 - 1.5), name="face", fill=True, closed=True)
+
+
+def eyes(n, left_="dot", right_="dot"):
+    """Two eyes: a dot, a wink or a laughing arch each."""
+    (a, b), y, w = S(n, ((5, 9), 5, 2), ((6, 12), 6, 2))
+    out = []
+    for i, (x, k) in enumerate(((a, left_), (b, right_))):
+        if k == "dot":
+            out.append(sq((x, y, x + w, y + w), f"eye{i}"))
+        elif k == "wink":
+            out.append(il(x + S(n, -0.5, 0.5) + (0 if i == 0 else 0), x + S(n, 1.5, 2.5), y + 1.5, f"eye{i}"))
+        else:
+            x0 = x - S(n, 0.5, 0.5) if i == 0 else x + 0.5
+            out.append(Part(poly([(x0, y + 1.5), (x0 + 1, y + 0.5), (x0 + 2, y + 1.5)]), name=f"eye{i}", inner=True))
+    return out
+
+
+def open_mouth(n):
+    c, y, r = S(n, (8, 9, 3), (10, 11, 4))
+    return Part(Path().M(c - r, y).H(c + r).A(r, c - r, y).Z().s(), role="solid", name="mouth", inner=True)
+
+
+def smile(n):
+    return Part(arc(n / 2, n / 2, S(n, 3.5, 4.5), 30, 150), name="smile", inner=True)
+
+
+glyph("Emoji2", "emoji: an open smile", styles=RF)(lambda n: [face_ring(n)] + eyes(n) + [open_mouth(n)])
+glyph("Emoji3", "emoji: a wink", styles=RF)(lambda n: [face_ring(n)] + eyes(n, "dot", "wink") + [smile(n)])
+glyph("Emoji4", "emoji: laughing with closed eyes", styles=RF)(lambda n: [face_ring(n)] + eyes(n, "arch", "arch") + [open_mouth(n)])
+
+
+def face_with(n, mark):
+    """A smaller face in the upper left, whole, with its tool at the lower right."""
+    c, r, e, m = S(n, ((6, 6), 4.5, ((4, 4, 5, 6), (7, 4, 8, 6)), None), ((8, 8), 6.5, ((5, 5, 7, 8), (9, 5, 11, 8)), [(5.5, 9.5), (6.5, 10.5), (9.5, 10.5), (10.5, 9.5)]))
+    face = [Part(circle(*c, r), name="face", fill=True, closed=True), sq(e[0], "eye0"), sq(e[1], "eye1"), Part(poly(m) if m else poly([(4.5, 7.5), (5.5, 8.5), (6.5, 8.5), (7.5, 7.5)], r=0.4), name="smile", inner=True)]
+    return cut_back(face[:1], mark) + face[1:]
+
+
+def edit_mark(n):
+    """A small solid pencil: its point is one whole pixel, its cap a stroke through pixel centres."""
+    body_, a, b, tip_ = S(n, ([(9, 15), (9.8, 12.1), (11.4, 10.5), (13.5, 12.6), (11.9, 14.2)], (12.5, 9.5), (14.5, 11.5), (9.5, 14.5)), ([(12, 19), (13, 15.6), (15.2, 13.4), (17.6, 15.8), (15.4, 18)], (16.5, 12.5), (18.5, 14.5), (12.5, 18.5)))
+    return [Part(poly(body_, closed=True), role="solid", name="pencil", join=("point",)), px(*tip_, name="point", join=("pencil",)), Part(poly([a, b]), name="cap", join=("cap0", "cap1")), px(*a, name="cap0", join=("cap",)), px(*b, name="cap1", join=("cap",))]
+
+
+glyph("EmojiEdit", "edit an emoji", styles=RF, offcentre=True)(lambda n: face_with(n, edit_mark(n)))
+glyph("Emojiplay", "an emoji that moves", styles=RF, offcentre=True)(lambda n: face_with(n, [Part(poly(S(n, [(10, 9), (15, 12), (10, 15)], [(12, 12), (19, 15.5), (12, 19)]), closed=True), role="solid", name="play")]))
+
+
+@glyph("EmojiSwatch", "the skin tones of an emoji", styles=RF)
+def emoji_swatch(n):
+    c, rad, e, y = S(n, ((8, 5), 3.5, ((6, 3, 7, 5), (9, 3, 10, 5)), 10), ((10, 7), 5.5, ((8, 5, 9, 8), (11, 5, 12, 8)), 14))
+    smile = il(*S(n, (6.5, 9.5, 6.5), (7.5, 12.5, 9.5)), "smile")
+    tones = [bx((x + 0.5, y + 0.5, x + 3.5, y + 4.5), f"tone{i}", fill=False, join=("half", "full")) for i, x in enumerate(S(n, (1, 6, 11), (1, 8, 15)))]
+    xs = S(n, (6, 11), (8, 15))
+    return [Part(circle(*c, rad), name="face", fill=True, closed=True), sq(e[0], "eye0"), sq(e[1], "eye1"), smile] + tones + \
+           [sq((xs[0] + 1, y + 3, xs[0] + 3, y + 4), "half", inner=False, join=("tone1",)), sq((xs[1] + 1, y + 1, xs[1] + 3, y + 4), "full", inner=False, join=("tone2",))]
+
+
+@glyph("EmojiBrush", "paint an emoji", styles=RF, offcentre=True)
+def emoji_brush(n):
+    h, b = S(n, (((14.5, 9.5), (12.5, 11.5)), [(9, 15), (9.5, 12.5), (11, 11.5), (12.5, 13), (11.5, 14.5)]), (((18.5, 10.5), (15.5, 13.5)), [(11, 19), (12, 15.5), (14, 14), (16, 16), (14.5, 18)]))
+    return face_with(n, [Part(poly(list(h)), name="handle", join=("bristles",)), Part(poly(b, closed=True), role="solid", name="bristles", join=("handle",))])
+
+
+@glyph("EmojiTabPeople", "emoji of people: a person who waves", styles=RF, offcentre=True)
+def emoji_people(n):
+    c, r, b, arm = S(n, ((6, 5), 2.5, (1.5, 9.5, 10.5, 14.5, 3.0), [(11.5, 8.5), (13.5, 6.5), (13.5, 2.5)]), ((8, 6), 3.5, (1.5, 11.5, 14.5, 18.5, 4.0), [(14.5, 9.5), (17.5, 6.5), (17.5, 2.5)]))
+    return small_person(c, r, b, fill=True) + [Part(poly(arm), name="arm")]
+
+
+@glyph("EmojiTabSmilesAnimals", "emoji of smiles and animals: a cat", styles=RF)
+def emoji_cat(n):
+    x0, x1, y0, k, y, r, e, nose = S(n, (1.5, 14.5, 1.5, 3, 8, 6.0, ((5, 6, 7, 8), (9, 6, 11, 8)), (7, 10, 9, 12)), (1.5, 18.5, 1.5, 4, 10.5, 8.0, ((6, 8, 8, 10), (12, 8, 14, 10)), (9, 12, 11, 14)))
+    p = Path().M(x0, y0).L(x0 + k, y0 + k).H(x1 - k).L(x1, y0).V(n - 1.5 - S(n, 5, 7)).A(S(n, 5, 7), x1 - S(n, 5, 7), n - 1.5).H(x0 + S(n, 5, 7)).A(S(n, 5, 7), x0, n - 1.5 - S(n, 5, 7)).Z().s()
+    return [Part(p, name="face", fill=True, closed=True), sq(e[0], "eye0"), sq(e[1], "eye1"), sq(nose, "nose")]
+
+
+@glyph("EmojiTabCelebrationObjects", "emoji of parties and things: a present", styles=RF)
+def emoji_present(n):
+    lid, box, m, loop = S(n, ((1.5, 4.5, 14.5, 7.5), (2.5, 7.5, 13.5, 14.5), (7, 9), (3.5, 1.5, 7.5, 4.5)), ((1.5, 5.5, 18.5, 9.5), (2.5, 9.5, 17.5, 18.5), (9, 11), (4.5, 1.5, 9.5, 5.5)))
+    y, loops = lid[1], ("bow0", "bow1")
+    return [bx(lid, "lid", join=("box", "ribbon", "knot") + loops), bx(box, "box", join=("lid", "ribbon")),
+            Part(rrect(m[0], y, m[1], box[3], 0), role="solid", name="ribbon", inner=True, join=("lid", "box") + loops, knock_d=rrect(m[0], y + 0.5, m[1], box[3] - 0.5, 0))] + \
+           [sq((m[0], y - S(n, 2, 2.5), m[1], y), "knot", inner=False, join=("lid", "ribbon") + loops)] + \
+           [Part(rrect(*b, 1.5), name=k, closed=True, join=("lid", "ribbon", "knot") + loops) for k, b in zip(loops, (loop, (n - loop[2], loop[1], n - loop[0], loop[3])))]
+
+
+@glyph("EmojiTabFoodPlants", "emoji of food and plants: cherries", styles=RF)
+def emoji_food(n):
+    a, b, r, top = S(n, ((4, 12), (12, 11), 2.5, (9.5, 1.5)), ((5, 15), (15, 14), 3.5, (11.5, 1.5)))
+    x, y = top
+    return [Part(circle(*a, r), name="c0", fill=True, closed=True, join=("s0",)), Part(circle(*b, r), name="c1", fill=True, closed=True, join=("s1",)),
+            Part(poly([(a[0] + 0.5, a[1] - r), (a[0] + 0.5, y + (x - a[0] - 0.5)), (x, y)]), name="s0", join=("c0", "s1", "leaf")), Part(poly([(x, y), (b[0] - 0.5, y + (b[0] - 0.5 - x)), (b[0] - 0.5, b[1] - r)]), name="s1", join=("c1", "s0", "leaf")),
+            Part(leaf(x, y - 0.5, n - 1, y + S(n, 2.5, 3.5), S(n, 2, 3)), role="solid", name="leaf", join=("s0", "s1"))][:4]
+
+
+@glyph("EmojiTabTransitPlaces", "emoji of travel and places: a city", styles=RF)
+def emoji_places(n):
+    a, b, wa, wb = S(n, ((1.5, 5.5, 7.5, 14.5), (8.5, 1.5, 14.5, 14.5), ((4, 8, 6, 9), (4, 11, 6, 12)), ((11, 4, 13, 5), (11, 7, 13, 8), (11, 10, 13, 11))), ((1.5, 6.5, 8.5, 18.5), (10.5, 1.5, 18.5, 18.5), ((4, 9, 6, 11), (4, 14, 6, 16)), ((13, 4, 16, 6), (13, 9, 16, 11), (13, 14, 16, 16))))
+    if n == 16:
+        a, b = (1.5, 5.5, 6.5, 14.5), (8.5, 1.5, 14.5, 14.5)
+        wa, wb = ((3, 7, 5, 9), (3, 11, 5, 13)), ((10, 3, 13, 5), (10, 7, 13, 9), (10, 11, 13, 13))
+    return [bx(a, "low"), bx(b, "high")] + [sq(q, f"a{i}") for i, q in enumerate(wa)] + [sq(q, f"b{i}") for i, q in enumerate(wb)]
+
+
+@glyph("EmojiTabSymbols", "emoji of symbols: a cross, a ring, a triangle and a square", styles=RF)
+def emoji_symbols(n):
+    k, lo, hi = S(n, (5, 1.5, 9.5), (6, 1.5, 12.5))
+    c = hi + k / 2
+    return [Part(poly([(lo, lo), (lo + k, lo + k)]), name="x0", join=("x1",)), Part(poly([(lo + k, lo), (lo, lo + k)]), name="x1", join=("x0",)),
+            Part(circle(c, lo + k / 2, k / 2), name="ring", fill=True, closed=True), bx((lo, hi, lo + k, hi + k), "square"),
+            Part(poly([(c, hi), (hi + k, hi + k), (hi, hi + k)], closed=True), name="triangle", fill=True, closed=True)]
+
+
+@glyph("EmojiTabTextSmiles", "smiles made of text", styles=RO)
+def emoji_text(n):
+    d, dash, m, r = S(n, (((1, 5, 3, 7), (1, 9, 3, 11)), (5.5, 7.5), (10.5, 8), 5.5), (((1, 6, 3, 8), (1, 12, 3, 14)), (6.5, 9.5), (12.5, 10), 7.5))
+    y = S(n, (2.5, 13.5), (2.5, 17.5))
+    h = (y[1] - y[0]) / 2
+    x = S(n, 10.5, 12.5)
+    k = S(n, 4, 6)
+    p = Path().M(x, y[0]).A((h * h + (k - 0) ** 2) / (2 * k), x, y[1]).s()
+    return [sq(d[0], "eye0", inner=False), sq(d[1], "eye1", inner=False), sq((dash[0] - 0.5, m[1] - 1, dash[1] + 0.5, m[1] + 1) if False else (dash[0] - 0.5, m[1] - 1, dash[1] + 0.5, m[1]), "nose", inner=False), Part(p, name="mouth")]
+
+
+@glyph("EmojiTabFavorites", "favourite emoji: a heart that smiles", styles=RF)
+def emoji_favorites(n):
+    e, c, r = S(n, (((5, 5, 7, 7), (9, 5, 11, 7)), (8, 8), 2.5), (((6, 6, 8, 8), (12, 6, 14, 8)), (10, 9), 3.5))
+    return [Part(heart_path(n), name="heart", fill=True, closed=True), sq(e[0], "eye0"), sq(e[1], "eye1"), Part(arc(*c, r, S(n, 38, 20), S(n, 142, 160)), name="smile", inner=True)]
+
+
+@glyph("EmojiTabMoreSymbols", "more symbols: plus, minus, times and divide", styles=RO)
+def emoji_more(n):
+    a, b, k = S(n, (3.5, 11.5, 2), (4.5, 14.5, 3))
+    return [bar_h(a - k, a + k, a, "ph", join=("pv",)), bar_v(a, a - k, a + k, "pv", join=("ph",)), bar_h(b - k, b + k, a, "minus"),
+            Part(poly([(a - k, b - k), (a + k, b + k)]), name="t0", join=("t1",)), Part(poly([(a + k, b - k), (a - k, b + k)]), name="t1", join=("t0",)),
+            bar_h(b - k, b + k, b, "divide"), sq((b - 0.5, b - k - 0.5, b + 0.5, b - k + 0.5), "d0", inner=False), sq((b - 0.5, b + k - 0.5, b + 0.5, b + k + 0.5), "d1", inner=False)]
+
+
+# ---- clipping
+def cross_mark(n):
+    c, k = S(n, (12.5, 2), (15.5, 3))
+    return [bar_h(c - k, c + k, c, "ch", acc=True, join=("cv",)), bar_v(c, c - k, c + k, "cv", acc=True, join=("ch",))]
+
+
+@glyph("RectangularClipping", "clip a rectangle of the screen", styles=("regular", "accent"))
+def rectangular_clipping(n):
+    lo, hi, k, a, b = S(n, (1.5, 12.5, 2, 5.5, 8.5), (1.5, 15.5, 3, 7.5, 9.5))
+    return [Part(poly(q, r=0.5), name=f"c{i}") for i, q in enumerate(([(lo, lo + k), (lo, lo), (lo + k, lo)], [(hi - k, lo), (hi, lo), (hi, lo + k)], [(lo + k, hi), (lo, hi), (lo, hi - k)]))] + \
+           [bar_h(a, b, lo, "top"), bar_h(a, b, hi, "bottom"), bar_v(lo, a, b, "left"), bar_v(hi, a, b, "right")] + cross_mark(n)
+
+
+@glyph("FreeFormClipping", "clip a free shape of the screen", styles=("regular", "accent"))
+def free_form(n):
+    if n == 16:
+        p = Path().M(8.5, 12.5).C(4.5, 13.5, 1.5, 11.5, 1.5, 8.5).C(1.5, 6.5, 4, 6.5, 4, 4.5).C(4, 2.5, 6, 1.5, 8.5, 1.5).C(11.5, 1.5, 12.5, 3, 12.5, 5.5).V(8.5)
+    else:
+        p = Path().M(10.5, 15.5).C(5, 17, 1.5, 14.5, 1.5, 10.5).C(1.5, 7.5, 5, 8, 5, 5.5).C(5, 3, 7.5, 1.5, 10.5, 1.5).C(14.5, 1.5, 15.5, 4, 15.5, 7).V(10.5)
+    return [Part(p.s(), name="contour")] + cross_mark(n)
+
+
+@glyph("WindowSnipping", "clip a window", styles=("regular", "accent"))
+def window_snipping(n):
+    lo, hi, y, e, cut = S(n, (1.5, 14.5, 5.5, 7.5, ([(9.5, 11.5), (9.5, 9.5), (11.5, 9.5)], [(14.5, 12.5), (14.5, 14.5), (12.5, 14.5)])), (1.5, 18.5, 5.5, 9.5, ([(11.5, 14.5), (11.5, 11.5), (14.5, 11.5)], [(18.5, 15.5), (18.5, 18.5), (15.5, 18.5)])))
+    return [Part(Path().M(e, hi - 1).H(lo + 0.5).A(0.5, lo, hi - 1.5).V(lo + 1.5).A(0.5, lo + 0.5, lo + 1).H(hi - 0.5).A(0.5, hi, lo + 1.5).V(e).s(), name="window", join=("title",)), bar_h(lo, hi, y, "title", join=("window",))] + \
+           [Part(poly(q), name=f"cut{i}", acc=True) for i, q in enumerate(cut)]
+
+
+def in_corners(n, parts):
+    return corners(n, False) + parts
+
+
+@glyph("VideoCapture", "record the screen as a video", styles=("regular", "accent"))
+def video_capture(n):
+    b, l = S(n, ((4.5, 5.5, 8.5, 10.5), [(10, 7), (12, 5), (12, 11), (10, 9)]), ((4.5, 6.5, 10.5, 13.5), [(12, 9), (15, 6), (15, 14), (12, 11)]))
+    return in_corners(n, [bx(b, "camera", fill=False, acc=True), Part(poly(l, closed=True), role="solid", name="lens", acc=True)])
+
+
+@glyph("CaptureRecord", "record what is on the screen", styles=("regular", "accent"))
+def capture_record(n):
+    return in_corners(n, [Part(circle(n / 2, n / 2, S(n, 3, 4)), role="solid", name="dot", acc=True)])
+
+
+# ---- sparkles: something made or found by an assistant
+def sparkle(cx, cy, r, name="sparkle", waist=None, **kw):
+    """A star with four points; each point is one whole pixel wide."""
+    k, w = r + 0.5, 0.5
+    q = waist or {2: 1.25, 3: 1.25}.get(r, r * 0.34)    # a small star keeps some body, or it reads as a plus sign
+    p = Path().M(cx - w, cy - k).H(cx + w)
+    p.C(cx + w, cy - q, cx + q, cy - w, cx + k, cy - w).V(cy + w).C(cx + q, cy + w, cx + w, cy + q, cx + w, cy + k)
+    p.H(cx - w).C(cx - w, cy + q, cx - q, cy + w, cx - k, cy + w).V(cy - w).C(cx - q, cy - w, cx - w, cy - q, cx - w, cy - k).Z()
+    return Part(p.s(), role="solid", name=name, acc=True, **kw)
+
+
+SPARK = ("regular", "accent")
+
+
+@glyph("SearchSparkle", "search with the assistant", styles=SPARK)
+def search_sparkle(n):
+    c, r, k = S(n, (6.5, 5, 3), (7.5, 6, 4))
+    s = c + r * math.sqrt(0.5)
+    return [Part(circle(c, c, r), name="lens", closed=True, join=("handle",)), Part(poly([(s, s), (n - 1.5, n - 1.5)]), name="handle", join=("lens",)), sparkle(c, c, k, waist=S(n, 0.9, None))]
+
+
+@glyph("PasteSparkle", "paste, and let the assistant change it", styles=SPARK)
+def paste_sparkle(n):
+    return [p for p in raw("Paste", n)][:1] + [Part(rrect(*S(n, (5.5, 1.5, 10.5, 4.5), (6.5, 1.5, 13.5, 5.5)), 0.5), name="clip", closed=True, gap=True), sparkle(*S(n, (7.5, 9.5, 3), (9.5, 12.5, 4)))]
+
+
+glyph("ChatSparkle", "chat with the assistant", styles=SPARK)(lambda n: [bubble(n, n == 20), sparkle(*S(n, (7.5, 6.5, 3), (9.5, 8.5, 4)), waist=S(n, 0.9, None))])
+glyph("SquareSparkle", "made by the assistant", styles=SPARK)(lambda n: [bx((1.5, 1.5, n - 1.5, n - 1.5), "box", fill=False), sparkle(mid(n), mid(n), S(n, 4, 5))])
+glyph("PenSparkle", "write with the assistant", styles=SPARK, offcentre=True)(lambda n: plain(pen_shape(*S(n, (1.5, 14.5, 3, 8), (1.5, 18.5, 4, 11)))) + [sparkle(*S(n, (12.5, 12.5, 2), (15.5, 15.5, 3)))])
+
+
+@glyph("LassoSparkle", "select, and let the assistant look", styles=SPARK)
+def lasso_sparkle(n):
+    return raw("Lasso", n) + [sparkle(*S(n, (7.5, 5.5, 2), (9.5, 6.5, 3)))]
+
+
+def text_spark(n, *rows):
+    """Lines of text around a star in the upper right corner."""
+    return [bar_h(*q, f"text{i}") for i, q in enumerate(rows)] + [sparkle(*S(n, (11.5, 4.5, 3), (14.5, 5.5, 4)))]
+
+
+glyph("RefineSparkle", "let the assistant improve the text", styles=SPARK)(lambda n: text_spark(n, *S(n, ((1.5, 5.5, 2.5), (1.5, 5.5, 6.5), (1.5, 14.5, 10.5), (1.5, 9.5, 14.5)), ((1.5, 7.5, 2.5), (1.5, 7.5, 7.5), (1.5, 18.5, 12.5), (1.5, 12.5, 17.5)))))
+glyph("ReformatSparkle", "let the assistant lay out the text again", styles=SPARK)(lambda n: text_spark(n, *S(n, ((1.5, 5.5, 2.5), (3.5, 5.5, 6.5), (3.5, 14.5, 10.5), (1.5, 14.5, 14.5)), ((1.5, 7.5, 2.5), (4.5, 7.5, 7.5), (4.5, 18.5, 12.5), (1.5, 18.5, 17.5)))))
+
+
+@glyph("SummarizeSparkle", "let the assistant sum up a page", styles=SPARK)
+def summarize_sparkle(n):
+    p, rows = S(n, ([(7.5, 1.5), (1.5, 1.5), (1.5, 14.5), (12.5, 14.5), (12.5, 9.5)], ((4.5, 6.5, 8.5), (4.5, 9.5, 11.5))), ([(8.5, 1.5), (1.5, 1.5), (1.5, 18.5), (15.5, 18.5), (15.5, 11.5)], ((4.5, 7.5, 6.5), (4.5, 12.5, 10.5), (4.5, 12.5, 14.5))))
+    if n == 16:
+        p = [(6.5, 1.5)] + p[1:]
+    return [Part(poly(p, r=0.5), name="page")] + text_spark(n, *rows)
+
+
+@glyph("TranslateSparkle", "let the assistant translate", styles=SPARK)
+def translate_sparkle(n):
+    a, y, k, low = S(n, ([(6.5, 14.5), (10.5, 7.5), (14.5, 14.5)], 12.5, 7.6, ((1.5, 7.5, 3.5), (4, 1.5))), ([(9.5, 18.5), (13.5, 10.5), (17.5, 18.5)], 15.5, 11.0, ((1.5, 9.5, 4.5), (5, 1.5))))
+    x0, x1, ly = low[0]
+    m = (x0 + x1) / 2
+    m = math.floor(m) + 0.5
+    d = S(n, 3, 4)
+    return [Part(poly(a), name="a", join=("bar",)), bar_h(k, 2 * a[1][0] - k, y, "bar", join=("a",)), bar_h(x0, x1, ly, "roof", join=("mast",)), bar_v(m, low[1][1], ly, "mast", join=("roof",)),
+            Part(poly([(m + d - 1, ly + 2), (m + d - 1 - d - 1, ly + 2 + d + 1)]), name="foot0", join=("foot1",)), Part(poly([(m - d + 1, ly + 2), (m + 2, ly + 2 + d + 1)]), name="foot1", join=("foot0",)), sparkle(*S(n, (12.5, 3.5, 2), (15.5, 4.5, 3)))]
+
+
+@glyph("TextBulletListSquareSparkle", "let the assistant make a list", styles=SPARK, offcentre=True)
+def list_sparkle(n):
+    star, low = S(n, ((12.5, 12.5, 2), ((7.5, 11.5, 6.5), (7.5, 8.5, 10.5))), ((15.5, 15.5, 3), ((9.5, 14.5, 7.5), (9.5, 10.5, 13.5))))
+    parts = raw("TextBulletListSquare", n)
+    return cut_back(parts[:1], [sparkle(*star)]) + parts[1:3] + [il(*q, f"line{i}") for i, q in enumerate(low)]
+
+
+@glyph("LiveCaptionsSparkle", "captions that the assistant writes as people speak", styles=SPARK, offcentre=True)
+def captions_sparkle(n):
+    return cut_back(raw("Subtitles", n), [sparkle(*S(n, (11.5, 4.5, 3), (14.5, 5.5, 4)))])
+
+
+# ---------------------------------------------------------------- batch: maps, places, touch
+def pin(n, *inside):
+    """A map pin with something in it."""
+    (cx, cy), r, tip = S(n, ((7.5, 6.5), 5.0, 14.5), ((9.5, 8.5), 7.0, 18.5))
+    lt, rt = tangent_pts((cx, tip), (cx, cy), r)
+    return [Part(Path().M(cx, tip).L(*rt).A(r, *lt, large=1, sweep=0).Z().s(), name="pin", fill=True, closed=True)] + list(inside)
+
+
+def in_pin(n, kind):
+    c, y = S(n, (7.5, 6.5), (9.5, 8.5))
+    if kind == "play":
+        return Part(poly(S(n, [(6, 4), (10, 6.5), (6, 9)], [(8, 5), (13, 8.5), (8, 12)]), closed=True), role="solid", name="mark", inner=True)
+    if kind == "stop":
+        k = S(n, 1.5, 2.5)
+        return sq((c - k, y - k, c + k, y + k), "mark")
+    k = S(n, 2.5, 3.5)
+    return Part(poly([(c, y - k), (c + k, y), (c, y + k), (c - k, y)], closed=True), role="solid", name="mark", inner=True)
+
+
+for _name, _kind, _say in (("StartPoint", "play", "where the route starts"), ("StopPoint", "stop", "a stop on the route"), ("EndPoint", "end", "where the route ends")):
+    glyph(_name, f"{_say} (a pin)", styles=RO)(lambda n, k=_kind: pin(n, in_pin(n, k)))
+    glyph(f"{_name}Solid", f"{_say} (a pin), solid", styles=RO)(lambda n, k=_kind: solid(pin(n, in_pin(n, k))))
+
+
+@glyph("MapPin2", "a place on the map: a pin and the ground under it", styles=RF)
+def map_pin2(n):
+    (cx, cy), r, tip, g = S(n, ((7.5, 5.5), 4.0, 12.5, [(4.5, 11.5), (2.5, 11.5), (2.5, 14.5)]), ((9.5, 6.5), 5.0, 15.5, [(5.5, 14.5), (2.5, 14.5), (2.5, 18.5)]))
+    lt, rt = tangent_pts((cx, tip), (cx, cy), r)
+    far = 2 * cx
+    return [Part(Path().M(cx, tip).L(*rt).A(r, *lt, large=1, sweep=0).Z().s(), name="pin", fill=True, closed=True), sq((cx - 1.5, cy - 1.5, cx + 1.5, cy + 1.5), "hole", r=1),
+            Part(poly(g + [(far - x, y) for x, y in reversed(g)]), name="ground")]
+
+
+def fold_map(n):
+    p, a, b = S(n, ([(1.5, 3.5), (5.5, 1.5), (10.5, 1.5), (14.5, 3.5), (14.5, 14.5), (10.5, 12.5), (5.5, 12.5), (1.5, 14.5)], 5.5, 10.5), ([(1.5, 4.5), (6.5, 2.5), (13.5, 2.5), (18.5, 4.5), (18.5, 17.5), (13.5, 15.5), (6.5, 15.5), (1.5, 17.5)], 6.5, 13.5))
+    return [Part(poly(p, closed=True), name="map", fill=True, closed=True, join=("f0", "f1")), post(a, p[1][1], p[6][1], "f0", "map"), post(b, p[2][1], p[5][1], "f1", "map")]
+
+
+glyph("DownloadMap", "keep a map for use offline", styles=RFA, offcentre=True)(lambda n: cut_back(fold_map(n), badge(n, "down")))
+def place(n):
+    (cx, cy), k, tip = S(n, ((5.5, 5.5), 4, 13.5), ((6.5, 6.5), 5, 16.5))
+    lt, rt = tangent_pts((cx, tip), (cx, cy), k)
+    return [Part(Path().M(cx, tip).L(*rt).A(k, *lt, large=1, sweep=0).Z().s(), name="pin", fill=True, closed=True), sq((cx - 1.5, cy - 1.5, cx + 1.5, cy + 1.5), "hole", r=1)]
+
+
+def small_pin(n):
+    (cx, cy), k, tip = S(n, ((12, 10), 3, 15), ((15, 13), 4, 19))
+    lt, rt = tangent_pts((cx, tip), (cx, cy), k)
+    return [Part(Path().M(cx, tip).L(*rt).A(k, *lt, large=1, sweep=0).Z().s(), role="solid", name="mark", acc=True), sq((cx - 1, cy - 1, cx + 1, cy + 1), "eye", inner=False, hole=True)]
+
+
+glyph("POI", "a point of interest on the map", styles=RFA, offcentre=True)(lambda n: cut_back(fold_map(n), small_pin(n)))
+glyph("POILocationFound", "the place was found", styles=RFA, offcentre=True)(lambda n: cut_back(place(n), badge(n, "check")))
+
+
+@glyph("MapLayers", "the layers of a map", styles=RF)
+def map_layers(n):
+    m, a, x, y, h, k = S(n, (7.5, 1.5, 6, 3, 3, 3), (9.5, 1.5, 8, 4, 4, 4))
+    top = [(m, a), (m + x, a + y), (m, a + 2 * y), (m - x, a + y)]
+    return [Part(poly(top, closed=True), name="top", fill=True, closed=True)] + [Part(poly([(m - x, a + y + k * i), (m, a + 2 * y + k * i), (m + x, a + y + k * i)]), name=f"layer{i}") for i in (1, 2)] + ([bar_h(m - 2, m + 2, 18.5, "ground")] if False else [])
+
+
+@glyph("MapDirections", "the way on the map, from a start to a pin", styles=RF)
+def map_directions(n):
+    (cx, cy), r, tip, start, way = S(n, ((11.5, 4.5), 3.0, 9.5, (3.5, 12.5, 2), [(5.5, 12.5), (11.5, 12.5)]), ((14.5, 5.5), 4.0, 12.5, (4.5, 15.5, 3), [(7.5, 15.5), (14.5, 15.5)]))
+    lt, rt = tangent_pts((cx, tip), (cx, cy), r)
+    return [Part(Path().M(cx, tip).L(*rt).A(r, *lt, large=1, sweep=0).Z().s(), name="pin", fill=True, closed=True), sq((cx - 1.5, cy - 1.5, cx + 1.5, cy + 1.5), "hole", r=1),
+            Part(circle(*start), name="start", fill=True, closed=True, join=("way",)), Part(poly(way), name="way", join=("start",))]
+
+
+@glyph("Directions", "directions: a road sign with a turn", styles=("regular", "filled", "accent"))
+def directions(n):
+    m, k, p, hd = S(n, (7.5, 6, [(6.5, 9.5), (6.5, 7.5), (10.5, 7.5)], [(8.5, 5.5), (10.5, 7.5), (8.5, 9.5)]), (9.5, 8, [(7.5, 12.5), (7.5, 8.5), (13.5, 8.5)], [(10.5, 5.5), (13.5, 8.5), (10.5, 11.5)]))
+    return [Part(poly([(m, m - k), (m + k, m), (m, m + k), (m - k, m)], closed=True, r=0.5), name="sign", fill=True, closed=True),
+            Part(poly(p), name="way", inner=True, acc=True, join=("head",)), Part(poly(hd), name="head", inner=True, acc=True, join=("way",))]
+
+
+@glyph("Nav2DMapView", "the map from straight above", styles=RF)
+def nav_2d(n):
+    return [bx((1.5, 1.5, n - 1.5, n - 1.5), "map"), Part(poly(S(n, [(8, 3.5), (12, 12), (8, 10.5), (4, 12)], [(10, 4), (15, 15), (10, 13), (5, 15)]), closed=True), role="solid", name="needle", inner=True)]
+
+
+for _name, _say, _dir in (("TiltUp", "tilt the map up", "up"), ("TiltDown", "tilt the map down", "down")):
+    glyph(_name, _say, styles=RFA)(lambda n, d=_dir: (
+        [Part(poly(S(n, [(3.5, 9.5), (11.5, 9.5), (13.5, 14.5), (1.5, 14.5)], [(4.5, 12.5), (14.5, 12.5), (17.5, 18.5), (1.5, 18.5)]), closed=True, r=0.5), name="map", fill=True, closed=True)] +
+        pointer(*(S(n, (7.5, 7.5, 7.5, 1.5), (9.5, 10.5, 9.5, 1.5)) if d == "up" else S(n, (7.5, 1.5, 7.5, 7.5), (9.5, 1.5, 9.5, 10.5))), S(n, 3, 4))))
+
+
+@glyph("RotateMapRight", "turn the map to the right", styles=RA)
+def rotate_map(n):
+    r, c, k = S(n, (5.5, (8, 9), 2), (7, (9.5, 11.5), 3))
+    nd = S(n, [(8, 7.5), (10, 12), (8, 11), (6, 12)], [(9.5, 9.5), (12.5, 16.5), (9.5, 15), (6.5, 16.5)])
+    return ring_arrow(*c, r, 3, True, k, run=S(n, 2.5, 3), acc=True, hacc=True) + [Part(poly(nd, closed=True), role="solid", name="needle")]
+
+
+mirrored("RotateMapLeft", "RotateMapRight")
+GLYPHS["RotateMapLeft"]["meaning"] = "turn the map to the left"
+GLYPHS["RotateMapLeft"].pop("mirror_of")
+
+
+glyph("MapCompassTop", "the half of the map's compass needle that points north", small=True, styles=RO, offcentre=True)(lambda n: [Part(poly(S(n, [(8, 1), (12, 8), (4, 8)], [(10, 1), (15, 10), (5, 10)]), closed=True), role="solid", name="north")])
+glyph("MapCompassBottom", "the half of the map's compass needle that points south", small=True, styles=RO, offcentre=True)(lambda n: [Part(poly(S(n, [(4.5, 8.5), (11.5, 8.5), (8, 14.5)], [(5.5, 10.5), (14.5, 10.5), (10, 18.5)]), closed=True), name="south", closed=True)])
+
+
+def split_view(n, up):
+    b, y, a, c = S(n, ((1.5, 1.5, 14.5, 14.5), 5.5 if up else 9.5, 12.5, 7.5), ((1.5, 1.5, 18.5, 18.5), 6.5 if up else 12.5, 15.5, 9.5))
+    lo, hi = S(n, (7.5, 12.5), (8.5, 16.5)) if up else S(n, (3.5, 7.5), (3.5, 10.5))
+    m, k = mid(n), S(n, 2, 3)
+    p = pointer(m, hi, m, lo, k) if up else pointer(m, lo, m, hi, k)
+    for q in p:
+        q.inner = True
+    return [bx(b, "view"), rule(b[0], b[2], y, "split", "view")] + p
+
+
+glyph("StreetsideSplitMinimize", "make the street view smaller", styles=RFA)(lambda n: split_view(n, False))
+glyph("StreetsideSplitExpand", "make the street view larger", styles=RFA)(lambda n: split_view(n, True))
+
+
+def parking(n, corner=1.0, bowl=0):
+    x, y0, y1, w, h, r = S(n, (6.5, 4.5, 11.5, 3, 3, 1.0), (7.5, 5.5, 14.5, 5, 4, 2.0))
+    r = bowl or r
+    return [bx((1.5, 1.5, n - 1.5, n - 1.5), "sign", corner), iv(x, y0, y1, "stem"), Part(Path().M(x, y0).H(x + w - r).A(r, x + w, y0 + r).V(y0 + h - r).A(r, x + w - r, y0 + h).H(x).s(), name="bowl", inner=True, join=("stem",))]
+
+
+glyph("ParkingLocation", "a place to park", styles=RF)(lambda n: [p for p in parking(n) if not (p.join and False)])
+glyph("ParkingLocationSolid", "a place to park, solid", styles=RO)(lambda n: solid(parking(n, 0.5, S(n, 0.5, 1.0))))
+mirrored("ParkingLocationMirrored", "ParkingLocation")
+
+
+@glyph("IncidentTriangle", "something happened on the road: a warning triangle", styles=RO)
+def incident_triangle(n):
+    p, q = S(n, ([(8, 1.5), (14.8, 14.5), (1.2, 14.5)], [(8, 6), (11, 12), (5, 12)]), ([(10, 1.5), (18.5, 18.5), (1.5, 18.5)], [(10, 7), (14, 15), (6, 15)]))
+    return [Part(poly(p, closed=True, r=0.5), name="triangle", closed=True), Part(poly(q, closed=True), role="solid", name="core")]
+
+
+def crashed(n):
+    p, wheels = S(n, ([(1.5, 12.5), (1.5, 9.5), (6.5, 9.5), (9.5, 6.5), (13.5, 6.5), (14.5, 7.5), (14.5, 12.5)], ((3, 13, 6, 15), (10, 13, 13, 15))),
+                  ([(1.5, 15.5), (1.5, 11.5), (7.5, 11.5), (11.5, 7.5), (16.5, 7.5), (18.5, 9.5), (18.5, 15.5)], ((4, 16, 7, 19), (13, 16, 16, 19))))
+    return [Part(poly(p, closed=True), name="car", fill=True, closed=True, join=("wheel0", "wheel1"))] + [Part(circle((q[0] + q[2]) / 2, q[3] - 1.5, 1.5), role="solid", name=f"wheel{i}", join=("car",)) for i, q in enumerate(wheels)]
+
+
+def windscreen(n):
+    return sq(S(n, (11, 8, 13, 10), (13, 9, 17, 12)), "glass", inner=False, hole=True)
+
+
+glyph("Accident", "an accident on the road: a car and a cross", styles=RO, offcentre=True)(lambda n: crashed(n) + badge(n, "x", at="tl"))
+glyph("AccidentSolid", "an accident on the road: a car and a cross, solid", styles=RO, offcentre=True)(lambda n: solid(crashed(n)) + [windscreen(n)] + badge(n, "x", at="tl"))
+
+
+def barrier(n, low=0):
+    b, bars_, legs, foot = S(n, ((1.5, 3.5, 14.5, 9.5), (((4.5, 8.5), (8.5, 4.5)), ((7.5, 8.5), (11.5, 4.5))), (4.5, 11.5), (9.5, 14.5)), ((1.5, 3.5, 18.5, 11.5), (((4.5, 10.5), (10.5, 4.5)), ((9.5, 10.5), (15.5, 4.5))), (5.5, 14.5), (11.5, 18.5)))
+    return [bx(b, "board", join=("leg0", "leg1", "stripe0", "stripe1"))] + [Part(poly([(q[0][0] - 1, q[0][1] + 1), (q[1][0] + 1, q[1][1] - 1)]), name=f"stripe{i}", inner=True, join=("board",), knock_d=poly(list(q))) for i, q in enumerate(bars_)] + \
+           [bar_v(x, foot[0], foot[1], f"leg{i}", join=("board",)) if not low else sq((x - 0.5, b[3], x + 0.5, foot[1] + 0.5), f"leg{i}", inner=False, join=("board",)) for i, x in enumerate(legs)] + \
+           [bar_v(x, 1.5, b[1], f"lamp{i}", join=("board",)) if not low else sq((x - 0.5, 1, x + 0.5, b[1]), f"lamp{i}", inner=False, join=("board",)) for i, x in enumerate(legs)]
+
+
+glyph("Construction", "work on the road: a barrier", styles=RO)(barrier)
+glyph("ConstructionSolid", "work on the road: a barrier, solid", styles=RO)(lambda n: solid(barrier(n, 1)))
+
+
+@glyph("ConstructionCone", "work in progress: a traffic cone", styles=RF)
+def cone(n):
+    c, (y0, y1), t, w, ys, base = S(n, (8, (1.5, 14), 1.5, 4.5, (6.5, 9.5), (1.5, 14.5, 14.5)), (10, (1.5, 18), 1.5, 6.0, (8.5, 11.5), (1.5, 18.5, 18.5)))
+    k = (w - t) / (y1 - y0)
+    side = lambda y: t + k * (y - y0)
+    end = base[2]
+    p = [(c - t, y0), (c + t, y0), (c + side(end), end), (c - side(end), end)]
+    top, low = ys[0] + 0.5, ys[1] - 0.5    # solid: one band that follows the taper, 2 px high, with a rim of 1 px
+    band = poly([(c - side(top) + 0.5, top), (c + side(top) - 0.5, top), (c + side(low) - 0.5, low), (c - side(low) + 0.5, low)], closed=True)
+    return [Part(poly(p, closed=True), name="cone", fill=True, closed=True, join=("base", "s0", "s1"))] + \
+           [Part(Path().M(c - side(y), y).H(c + side(y)).s(), name=f"s{i}", inner=True, join=("cone",), only="outline" if i else None, knock_solid=not i, knock_d=band) for i, y in enumerate(ys)] + [bar_h(*base, "base", join=("cone",))]
+
+
+@glyph("TollSolid", "a toll road: a gate with its arm up", styles=RO)
+def toll(n):
+    b, arm, foot = S(n, ((1, 7, 6, 14), [(6, 8), (13, 1), (15, 3), (8, 10), (6, 10)], (1.5, 14.5, 14.5)), ((2, 9, 8, 18), [(8, 10), (17, 1), (19, 3), (10, 12), (8, 12)], (1.5, 18.5, 18.5)))
+    return [sq(b, "booth", inner=False, r=1.0, join=("arm", "road")), sq(S(n, (3, 9, 5, 11), (4, 11, 6, 13)), "window", inner=False, hole=True), Part(poly(arm, closed=True), role="solid", name="arm", join=("booth",)), bar_h(*foot, "road", join=("booth",))]
+
+
+@glyph("TrafficCongestionSolid", "a traffic jam: cars in a row, solid", styles=RO)
+def congestion(n):
+    """Two lanes, a car in each, from the side."""
+    body, wheels, glass, lanes = S(n, ([(1, 3.5), (3.5, 3), (5.5, 1), (11, 1), (13, 3), (15, 3.5), (15, 6), (1, 6)], (4.5, 11.5), ((6, 2, 8, 4), (9, 2, 11, 4)), (0, 8)),
+                                   ([(1, 4.5), (4.5, 4), (7, 1), (14, 1), (16.5, 4), (19, 4.5), (19, 8), (1, 8)], (5.5, 14.5), ((7, 2, 10, 5), (11, 2, 14, 5)), (0, 10)))
+    foot = S(n, 5.5, 7.5)
+    return [p for i, y in enumerate(lanes) for p in [Part(poly([(a, b + y) for a, b in body], closed=True), role="solid", name=f"car{i}", join=(f"w{i}0", f"w{i}1"))] +
+            [Part(circle(x, foot + y, 1.5), role="solid", name=f"w{i}{k}", join=(f"car{i}",)) for k, x in enumerate(wheels)] + [sq((g[0], g[1] + y, g[2], g[3] + y), f"glass{i}{k}", hole=True, inner=False) for k, g in enumerate(glass)]]
+
+
+glyph("PoliceCar", "a police car: a car with a light on its roof", styles=RF)(lambda n: moved(raw("Car", n), 0, 1) + [sq(S(n, (6, 1, 9, 3), (8, 2, 11, 4)), "light", inner=False)])
+
+
+def steering_wheel(n):
+    c, r, h, y = S(n, (8, 6.5, 1.5, 8), (10, 8.5, 2.5, 10))
+    q = math.sqrt(r * r - 0.25)
+    return [Part(circle(c, c, r), name="rim", closed=True, join=("l", "r", "d")), Part(circle(c, c, h), name="hub", closed=True, join=("l", "r", "d")),
+            Part(Path().M(1.5, c - 0.5).H(c - h).s(), name="l", join=("rim", "hub")), Part(Path().M(c + h, c - 0.5).H(n - 1.5).s(), name="r", join=("rim", "hub")), Part(Path().M(c - 0.5, c + h).V(n - 1.5).s(), name="d", join=("rim", "hub"))]
+
+
+glyph("DrivingMode", "driving: a steering wheel", styles=RO)(steering_wheel)
+
+
+@glyph("WindDirection", "the direction of the wind", styles=("regular", "accent"))
+def wind(n):
+    a, r, rows, tip = S(n, ((1.5, 8.5, 5.5), 2, (9.5, 13.5), 14.5), ((1.5, 11.5, 6.5), 2.5, (11.5, 17.5), 18.5))
+    x0, x1, y = a
+    return [Part(Path().M(x0, y).H(x1).A(r, x1, y - 2 * r, sweep=0).H(x1 - 1).s(), name="gust")] + pointer(x0, rows[0], tip, rows[0], S(n, 2, 3)) + [bar_h(x0, S(n, 7.5, 9.5), rows[1], "breeze")]
+
+
+@glyph("CityNext", "a city", styles=RF)
+def city(n):
+    a, b, c, w = S(n, ((1.5, 7.5, 5.5, 14.5), (5.5, 1.5, 10.5, 14.5), (10.5, 5.5, 14.5, 14.5), ((7, 4, 9, 6), (7, 8, 9, 10))), ((1.5, 9.5, 6.5, 18.5), (6.5, 1.5, 13.5, 18.5), (13.5, 6.5, 18.5, 18.5), ((9, 5, 11, 7), (9, 9, 11, 11))))
+    k = S(n, 1, 1)
+    low, high = Path().M(b[0], a[3]).H(a[0] + 0.5).A(0.5, a[0], a[3] - 0.5).V(a[1] + 0.5).A(0.5, a[0] + 0.5, a[1]).H(b[0]).s(), Path().M(b[2], c[3]).H(c[2] - 0.5).A(0.5, c[2], c[3] - 0.5, sweep=0).V(c[1] + 0.5).A(0.5, c[2] - 0.5, c[1], sweep=0).H(b[2]).s()
+    return [Part(poly([(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])], closed=True, r={0: 0.5, 1: 0.5}), name="tower", fill=True, closed=True, join=("low", "high")), Part(low, name="low", join=("tower",)), Part(high, name="high", join=("tower",))] + [sq(q, f"w{i}") for i, q in enumerate(w)]
+
+
+@glyph("CityNext2", "a city, with its towers side by side", styles=RF)
+def city2(n):
+    a, b, y, w = S(n, ([(1.5, 12.5), (1.5, 6.5), (6.5, 1.5), (6.5, 12.5)], (9.5, 4.5, 14.5, 12.5), 14.5, ((3, 8, 5, 10), (11, 7, 13, 9))), ([(1.5, 15.5), (1.5, 8.5), (8.5, 1.5), (8.5, 15.5)], (11.5, 5.5, 18.5, 15.5), 18.5, ((4, 10, 6, 12), (14, 9, 16, 11))))
+    return [Part(poly(a, closed=True, r={0: 0.5, 3: 0.5}), name="spire", fill=True, closed=True), bx(b, "block"), bar_h(1.5, n - 1.5, y, "street")] + [sq(q, f"w{i}") for i, q in enumerate(w)]
+
+
+@glyph("Courthouse", "a courthouse: a dome on columns", styles=RF)
+def courthouse(n):
+    c, r, y, xs, y1, base = S(n, (8, 4.5, 6.5, (3.5, 6.5, 9.5, 12.5), (8.5, 11.5), 14.5), (10, 5.5, 8.5, (4.5, 7.5, 12.5, 15.5), (10.5, 15.5), 18.5))
+    return [Part(Path().M(c - r, y).A(r, c + r, y).s() + "Z", name="dome", fill=True, closed=True, join=("beam",)), bar_h(1.5, n - 1.5, y, "beam", join=("dome",))] + [bar_v(x, *y1, f"col{i}") for i, x in enumerate(xs)] + [bar_h(1.5, n - 1.5, base, "base")]
+
+
+@glyph("Groceries", "groceries: a basket", styles=RF)
+def basket(n):
+    p, h, xs, ys = S(n, ([(1.5, 6.5), (14.5, 6.5), (12.5, 14.5), (3.5, 14.5)], ((4.5, 6.5), (8, 0.76), (11.5, 6.5)), (6, 9), (9, 12)), ([(1.5, 8.5), (18.5, 8.5), (15.5, 18.5), (4.5, 18.5)], ((5.5, 8.5), (10, 0.65), (14.5, 8.5)), (7, 9, 12), (11, 16)))
+    slots = S(n, ((5, 9, 7, 12), (9, 9, 11, 12)), ((6, 11, 8, 16), (12, 11, 14, 16)))
+    return [Part(poly(p, closed=True, r=0.5), name="basket", fill=True, closed=True, join=("handle",)), Part(poly(list(h), r={1: 1.0}), name="handle", join=("basket",))] + [sq(q, f"slot{i}") for i, q in enumerate(slots)]
+
+
+@glyph("Sustainable", "sustainable: a leaf in a ring that goes round", styles=RO)
+def sustainable(n):
+    c, r, k, lf = S(n, ((8, 9), 5.5, 2, (6, 7, 10, 11, 2)), ((9.5, 11.5), 7, 3, (7, 9, 13, 15, 4)))
+    return ring_arrow(*c, r, 3, True, k, run=S(n, 2.5, 3)) + [Part(leaf(*lf), role="solid", name="leaf")]
+
+
+@glyph("BuildingEnergy", "the energy that a building uses", styles=("regular", "filled", "accent"))
+def building_energy(n):
+    b, w, bolt = S(n, ((1.5, 1.5, 6.5, 14.5), ((3, 4, 5, 6), (3, 7, 5, 9), (3, 10, 5, 12)), [(12, 3), (10, 9), (12, 9), (11, 13), (11, 14), (12, 14), (15, 7), (13, 7), (14, 3)]),
+                   ((1.5, 1.5, 9.5, 18.5), ((4, 5, 7, 7), (4, 9, 7, 11), (4, 13, 7, 15)), [(14, 4), (12, 11), (14, 11), (13, 16), (13, 17), (14, 17), (19, 8), (16, 8), (18, 4)]))
+    return [bx(b, "building")] + [sq(q, f"w{i}") for i, q in enumerate(w)] + [Part(poly(bolt, closed=True), role="solid", name="bolt", acc=True)]
+
+
+@glyph("Radar", "radar: a sweep that finds something", styles=("regular", "accent"))
+def radar(n):
+    c, r, r2, dot, a, b = S(n, (8, 6.5, 3.5, (10, 9, 12, 11), (8.5, 7.5), (12.6, 3.4)), (10, 8.5, 4.5, (12, 12, 14, 14), (10.5, 9.5), (16, 4)))
+    return [Part(circle(c, c, r), name="ring", closed=True, join=("sweep",)), Part(poly([a, b]), name="sweep", join=("ring",)), Part(arc(c, c, r2, 100, 275), name="inner"), sq(dot, "found", inner=False, acc=True, r=0.5)]
+
+
+@glyph("World", "the world: a globe on its stand", styles=RF)
+def world(n):
+    c, r, R, foot = S(n, ((7.5, 5.5), 4, 6, (4.5, 10.5, 14.5)), ((9.5, 7.5), 6, 8, (5.5, 13.5, 18.5)))
+    return [Part(circle(*c, r), name="globe", fill=True, closed=True), Part(arc(*c, R, S(n, 321, 315), 90), name="arm", join=("stem",)), bar_v(c[0], c[1] + R, foot[2], "stem", join=("arm", "foot")), bar_h(*foot, "foot", join=("stem",))]
+
+
+@glyph("Globe2", "a globe with its circles of latitude", styles=RF)
+def globe2(n):
+    c, r, m, ys = S(n, (8, 6.5, 7.5, (5.5, 10.5)), (10, 8.5, 9.5, (6.5, 13.5)))
+    x = lambda y: c - math.sqrt(r * r - (c - y) ** 2)
+    return [Part(circle(c, c, r), name="globe", fill=True, closed=True, join=("lat0", "lat1", "meridian"))] + \
+           [Part(Path().M(x(y), y).H(2 * c - x(y)).s(), name=f"lat{i}", inner=True, join=("globe", "meridian"), knock_d=Path().M(math.ceil(x(y)) + 1.5, y).H(2 * c - math.ceil(x(y)) - 1.5).s()) for i, y in enumerate(ys)] + \
+           [Part(Path().M(m, 1.5).V(n - 1.5).s(), name="meridian", inner=True, join=("globe", "lat0", "lat1"), knock_d=Path().M(m, 3.5).V(n - 3.5).s())]
+
+
+# ---- the phone's own symbols, as the desktop draws them
+for _name, _base, _say in (("MobAirplane", "Airplane", "flight mode on the phone"), ("MobActionCenter", "ActionCenter", "the notifications of the phone"), ("MobLocation", "Location", "the phone's location is in use"),
+                           ("MobQuietHours", "QuietHours", "the phone does not disturb"), ("MobNotificationBell", "Ringer", "the phone notifies")):
+    glyph(_name, _say, styles=RF)(lambda n, b=_base: raw(b, n))
+
+
+@glyph("MobBluetooth", "Bluetooth on the phone", styles=RO, offcentre=True)
+def mob_bluetooth(n):
+    p = S(n, [(4.5, 4.5), (10.5, 10.5), (7.5, 13.5), (7.5, 1.5), (10.5, 4.5), (4.5, 10.5)], [(5.5, 5.5), (13.5, 13.5), (9.5, 17.5), (9.5, 1.5), (13.5, 5.5), (5.5, 13.5)])
+    return [Part(poly(p), name="rune", join=("top", "foot"))] + [px(*q, name=m, join=("rune",)) for q, m in ((p[3], "top"), (p[2], "foot"))]
+
+
+
+glyph("MobDrivingMode", "the phone is in driving mode", styles=RO)(steering_wheel)
+glyph("MobQuietHoursSolid", "the phone does not disturb, solid", styles=RO)(lambda n: solid(raw("QuietHours", n)))
+glyph("MobNotificationBellFilled", "the phone notifies, solid", styles=RO)(lambda n: solid(raw("Ringer", n)))
+
+
+def snooze(n):
+    c, r, z = S(n, (8, 6.5, [(5.5, 5.5), (10.5, 5.5), (5.5, 10.5), (10.5, 10.5)]), (10, 8.5, [(6.5, 6.5), (13.5, 6.5), (6.5, 13.5), (13.5, 13.5)]))
+    return [Part(circle(c, c, r), name="clock", fill=True, closed=True), Part(poly(z), name="z", inner=True, join=("z1", "z2"))] + [sq((x - 0.5, y - 0.5, x + 0.5, y + 0.5), f"z{i}", join=("z",)) for i, (x, y) in enumerate(z[1:3], 1)]
+
+
+glyph("Snooze", "remind me again later", styles=RF)(snooze)
+glyph("MobSnooze", "the phone reminds again later", styles=RF)(snooze)
+glyph("MobSnoozeFilled", "the phone reminds again later, solid", styles=RO)(lambda n: solid(snooze(n)))
+
+
+# ---- hands and gestures
+def hand(n):
+    """A hand that points up with one finger."""
+    if n == 16:
+        d = Path().M(5.5, 9.5).V(3).A(1.5, 8.5, 3).V(6.5).H(11.5).A(2, 13.5, 8.5).V(11.5).A(3, 10.5, 14.5).H(6.5).L(1.5, 9.5).L(3.5, 7.5).Z()
+    else:
+        d = Path().M(7.5, 13.5).V(3.5).A(2, 11.5, 3.5).V(8.5).H(15).A(2.5, 17.5, 11).V(14.5).A(4, 13.5, 18.5).H(8.5).L(2.5, 12.5).L(4.5, 10.5).Z()
+    return Part(d.s(), name="hand", fill=True, closed=True)
+
+
+glyph("PointerHand", "the pointer over a link: a hand", styles=RF)(lambda n: [hand(n)])
+glyph("Touch", "touch the screen", styles=RFA)(lambda n: [low_hand(n), Part(arc(*S(n, (7, 6, 4.5), (9.5, 7.5, 6)), 180, 0), name="wave", acc=True)])
+glyph("Swipe", "swipe across the screen", styles=RFA)(lambda n: [low_hand(n)] + pointer(*S(n, (9.5, 3.5, 14.5, 3.5), (12.5, 4.5, 18.5, 4.5)), S(n, 2, 3)))
+for _name, _say, _ends in (("FlickDown", "flick down", (0, 1)), ("FlickUp", "flick up", (0, -1)), ("FlickLeft", "flick left", (-1, 0)), ("FlickRight", "flick right", (1, 0))):
+    def _flick(n, e=_ends):
+        c, k, h, m = S(n, (3.5, 2, 3, 7.5), (4.5, 3, 4, 9.5))
+        far = n - 1.5
+        place = lambda v: v if e[0] + e[1] > 0 else n - v
+        a, r0, t = place(c), place(c + k + 2), place(far)
+        return [Part(circle(a, m, k) if e[0] else circle(m, a, k), name="finger", fill=True, closed=True)] + (pointer(r0, m, t, m, h) if e[0] else pointer(m, r0, m, t, h))
+    glyph(_name, f"{_say} with one finger", styles=RFA)(_flick)
+
+
+@glyph("TouchPointer", "the pointer that shows where the finger is", styles=RA)
+def touch_pointer(n):
+    c, r, k = S(n, (8, 6.5, 2), (10, 8.5, 3))
+    return [Part(arc(c, c, r, a + 18, a + 72), name=f"ring{a}") for a in (0, 90, 180, 270)] + [Part(circle(c, c, k + 1), role="solid", name="touch", acc=True)]
+
+
+def arrow_cursor(n):
+    p = S(n, [(6.5, 6.5), (14.5, 9.5), (10.5, 10.5), (9.5, 14.5)], [(8.5, 8.5), (18.5, 12.5), (13.5, 13.5), (12.5, 18.5)])
+    return Part(poly(p, closed=True), name="cursor", fill=True, closed=True)
+
+
+def rays(n):
+    q = S(n, (((6.5, 1.5), (6.5, 3.5)), ((1.5, 6.5), (3.5, 6.5)), ((2.5, 2.5), (3.5, 3.5)), ((10.5, 2.5), (9.5, 3.5)), ((2.5, 10.5), (3.5, 9.5))), (((8.5, 1.5), (8.5, 4.5)), ((1.5, 8.5), (4.5, 8.5)), ((3.5, 3.5), (5.5, 5.5)), ((13.5, 3.5), (11.5, 5.5)), ((3.5, 13.5), (5.5, 11.5))))
+    return [Part(poly(list(s)), name=f"ray{i}", acc=True) for i, s in enumerate(q)]
+
+
+glyph("Click", "click with the pointer", styles=RFA)(lambda n: [arrow_cursor(n)] + rays(n))
+glyph("ClickSolid", "click with the pointer, solid", styles=RO)(lambda n: solid([arrow_cursor(n)] + rays(n)))
+
+
+@glyph("ClickedOutLoudSolidBold", "what is clicked is read aloud, solid", styles=RO)
+def clicked_out_loud(n):
+    p, c, rs = S(n, ([(1, 1), (9, 6), (5.5, 7), (4, 11)], (8, 8), (3, 6)), ([(1, 1), (12, 7), (7, 9), (5, 14)], (10, 10), (4, 8)))
+    return [Part(poly(p, closed=True), role="solid", name="cursor")] + [Part(arc(*c, r, 0, 90), w=2, name=f"wave{i}") for i, r in enumerate(rs)]
+
+
+@glyph("SwipeRevealArt", "swipe the picture aside to see what is behind it", styles=RFA)
+def swipe_reveal(n):
+    b, hill, cut, sun, a = S(n, ((1.5, 1.5, 14.5, 8.5), [(3.5, 8.5), (6.5, 5.5), (9.5, 8.5)], [(4.5, 7.5), (6.5, 5.5), (8.5, 7.5)], (10, 3, 12, 5), (13.5, 12.5, 2.5, 12.5)),
+                             ((1.5, 1.5, 18.5, 10.5), [(3.5, 10.5), (7.5, 6.5), (11.5, 10.5)], [(4.5, 9.5), (7.5, 6.5), (10.5, 9.5)], (13, 4, 15, 6), (17.5, 15.5, 2.5, 15.5)))
+    return [bx(b, "picture", join=("hill",)), Part(poly(hill), name="hill", inner=True, join=("picture",), knock_d=poly(cut)), sq(sun, "sun")] + pointer(*a, S(n, 2, 3))
+
+
+def mini_hand(n):
+    """A small solid hand for the lower right corner: a finger, the thumb and the knuckles."""
+    p = S(n, [(10, 6), (12, 6), (12, 9), (14, 9), (15, 10), (15, 13), (13, 15), (10, 15), (7, 12), (8, 11), (10, 12)], [(13, 7), (15, 7), (15, 12), (18, 12), (19, 13), (19, 17), (17, 19), (13, 19), (9, 15), (10, 14), (13, 15)])
+    return [Part(poly(p, closed=True, r=0.4), role="solid", name="hand", acc=True)]
+
+
+def touch_screen(n):
+    frame = raw("Tablet", n)[:1]
+    whole = [Part(p.d, role="stroke", name="screen", fill=True, closed=True, only="filled") for p in frame]
+    lines = [setattr(p, "only", "outline") or p for p in cut_back(frame, mini_hand(n)) if p.name != "hand" and p.only != "filled"]
+    return lines + whole + [setattr(p, "gap", True) or p for p in mini_hand(n)]
+
+
+glyph("Touchscreen", "a screen that takes touch", styles=RFA, offcentre=True)(touch_screen)
+
+
+def finger_and(n, ways):
+    c, k, h = mid(n), S(n, 1.5, 2.5), S(n, 2, 2)
+    e = n - 1.5 if False else n - 2.5
+    out = [sq((c - k, c - k, c + k, c + k), "finger", inner=False, r=S(n, 1, 2))]
+    for i, (dx, dy) in enumerate(ways):
+        tip = (c + dx * (c - 1.5), c + dy * (c - 1.5))
+        a = S(n, 2, 3)
+        out.append(Part(poly([(tip[0] - dx * a - dy * a, tip[1] - dy * a - dx * a), tip, (tip[0] - dx * a + dy * a, tip[1] - dy * a + dx * a)]), name=f"way{i}", acc=True))
+    return out
+
+
+glyph("PanMode", "move the page in every direction with a finger", styles=RA)(lambda n: finger_and(n, ((1, 0), (-1, 0), (0, 1), (0, -1))))
+glyph("ScrollMode", "scroll the page with a finger", styles=RA)(lambda n: finger_and(n, ((0, 1), (0, -1))))
+
+
+@glyph("ZoomMode", "zoom with two fingers", styles=RA)
+def zoom_mode(n):
+    (a, b), k = S(n, ((4.5, 9.5), 4), ((5.5, 12.5), 5))
+    lo, hi = 1.5, n - 1.5
+    out = []
+    for i, (c, s) in enumerate((((lo, hi), 1), ((hi, lo), -1))):
+        x, y = c
+        out += [Part(poly([(x, y - s * k), (x, y), (x + s * k, y)]), name=f"head{i}", acc=True, join=(f"shaft{i}",)), Part(poly([(x, y), (x + s * S(n, 5, 7), y - s * S(n, 5, 7))]), name=f"shaft{i}", acc=True, join=(f"head{i}",))]
+    return out
+
+
+@glyph("Zoom", "zoom in and out", styles=RF)
+def zoom_both(n):
+    c, r, m, k, (y, y2) = S(n, (6.5, 5.0, 6.5, 1, (4.5, 8.5)), (8.0, 6.5, 7.5, 2, (5.5, 10.5)))
+    s = c + r * math.sqrt(0.5)
+    return [Part(circle(c, c, r), name="lens", fill=True, closed=True, join=("handle",)), Part(poly([(s, s), (n - 1.5, n - 1.5)]), name="handle", join=("lens",)),
+            Part(Path().M(m - k, y).H(m + k).s(), name="ph", inner=True, join=("pv",)), Part(Path().M(m, y - k).V(y + k).s(), name="pv", inner=True, join=("ph",)), il(m - k, m + k, y2, "minus")]
+
+
+@glyph("SemanticZoom", "zoom out from the items to their groups", styles=RFA)
+def semantic_zoom(n):
+    b, small_, a = S(n, ((1.5, 1.5, 8.5, 8.5), ((11, 1, 13, 3), (11, 5, 13, 7), (1, 11, 3, 13), (5, 11, 7, 13)), (10.5, 10.5, 14.5, 14.5)), ((1.5, 1.5, 10.5, 10.5), ((13, 1, 16, 4), (13, 7, 16, 10), (1, 13, 4, 16), (7, 13, 10, 16)), (12.5, 12.5, 18.5, 18.5)))
+    return [bx(b, "group")] + [sq(q, f"item{i}", inner=False) for i, q in enumerate(small_)] + pointer(*a, S(n, 3, 4)) + [px(n - 1.5, n - 1.5, name="tip", acc=True, join=("arrow0", "head0"))]
+
+
+# ---- folders of a tree
+def tree_folder(n, open_=False):
+    p, o = S(n, ([(1.5, 2.5), (6.5, 2.5), (8.5, 4.5), (14.5, 4.5), (14.5, 13.5), (1.5, 13.5)], [(1.5, 13.5), (3.5, 7.5), (14.5, 7.5), (12.5, 13.5)]), ([(1.5, 3.5), (7.5, 3.5), (9.5, 5.5), (18.5, 5.5), (18.5, 16.5), (1.5, 16.5)], [(1.5, 16.5), (4.5, 9.5), (18.5, 9.5), (15.5, 16.5)]))
+    if not open_:
+        return [Part(poly(p, closed=True, r={0: 0.5, 3: 0.5, 4: 0.5, 5: 0.5}), name="folder", fill=True, closed=True)]
+    back = [(p[5][0], p[5][1]), p[0], p[1], p[2], (p[3][0] - 1, p[3][1]), (p[3][0] - 1, o[1][1])]
+    return [Part(poly(back, r={1: 0.5, 4: 0.5}), name="back", join=("front",)), Part(poly(o, closed=True, r={0: 0.5, 2: 0.7, 3: 0.7}), name="front", fill=True, closed=True, join=("back",))]
+
+
+def solid_folder(n, open_):
+    """The solid folder of a tree. Open, its flap stands clear of the folder behind it."""
+    parts = solid(tree_folder(n, open_))
+    if open_:
+        parts[0] = Part(poly(S(n, [(1.5, 5.5), (1.5, 2.5), (6.5, 2.5), (8.5, 4.5), (13.5, 4.5), (13.5, 5.5)], [(1.5, 7.5), (1.5, 3.5), (7.5, 3.5), (9.5, 5.5), (17.5, 5.5), (17.5, 7.5)]), r={1: 0.5, 4: 0.5}), name="back")
+    return parts
+
+
+for _name, _say, _open in (("TreeFolderFolder", "a folder in a tree", False), ("TreeFolderFolderOpen", "an open folder in a tree", True)):
+    glyph(_name, _say, small=True, styles=RO, offcentre=_open)(lambda n, o=_open: tree_folder(n, o))
+    glyph(f"{_name}Fill", f"{_say}, solid", small=True, styles=RO, offcentre=_open)(lambda n, o=_open: solid_folder(n, o))
+
+
+# ---------------------------------------------------------------- batch: writing, languages, text
+def script(ch, x0, y0, x1, y1, inner=True, **kw):
+    """One written character in a box of pixel centres. Its joints land on pixel centres."""
+    def p(*uv):
+        return [(math.floor(x0 + u * (x1 - x0) - 1e-6) + 0.5, math.floor(y0 + v * (y1 - y0) - 1e-6) + 0.5) for u, v in uv]
+    free = lambda u, v: (x0 + u * (x1 - x0), y0 + v * (y1 - y0))
+    left, right, top, foot = (math.floor(v) + 0.5 for v in (x0, x1, y0, y1))
+    if ch == "A" and right - left < 7:                    # too narrow for legs that lean: its counter would close
+        ch = "narrow"
+    full = lambda *q: "".join(rrect(x - 0.5, y - 0.5, x + 0.5, y + 0.5, 0) for x, y in q)           # joints in whole pixels
+    side = lambda a, b, c, d: rrect(a - 0.5, b - 0.5, c + 0.5, d + 0.5, 0)
+    ring = lambda a, b, c, d: side(a, b, c, b) + side(a, d, c, d) + side(a, b, a, d) + side(c, b, c, d)   # a box of straight strokes
+    whole = ()                                            # the strokes that are drawn as whole pixels
+    if ch == "no":                                        # the Japanese no: one stroke, open enough for a small cell
+        c = [free(*q) for q in ((0.56, 0.06), (0.52, 0.5), (0.38, 0.94), (0.2, 0.94), (-0.1, 0.94), (-0.08, 0.0), (0.56, 0.0), (1.16, 0.0), (1.14, 0.94), (0.62, 1.0))]
+        ds = [Path().M(*c[0]).C(*c[1], *c[2], *c[3]).C(*c[4], *c[5], *c[6]).C(*c[7], *c[8], *c[9]).s()]
+    elif ch == "ka":                                      # its long stroke runs at 45 degrees
+        m, k = p((0.45, 0))[0][0], 2 if x1 - x0 > 8 else 1
+        bar_ = p((0, 0.28))[0][1]
+        ds = [poly([(left, bar_), (right, bar_), (right, foot - k), (right - k, foot)]), poly([(m, top), (m, foot - (m - left)), (left, foot)]), full((right, bar_), (right, foot - k), (right - k, foot), (m, foot - (m - left)), (left, foot))]
+        whole = (2,)
+    elif ch == "ga":
+        (m, bar_), (_, end) = p((0.45, 0.12), (0, 0.95))
+        ds = [poly([(left, bar_), (m, bar_), (m, end - (m - left)), (left, end)])] + [poly(p(*q)) for q in (((0.75, 0), (0.75, 1)), ((0.75, 0.5), (1, 0.5)))] + [full((m, bar_), (m, end - (m - left)), (left, end))]
+        whole = (3,)
+    elif ch == "bo":
+        (a, mid_), (b, _) = p((0.05, 0.42), (0.95, 0))
+        ds = [poly([(a + mid_ - top, top), (a, mid_), (b, mid_), (b, foot - 2), (b - 2, foot)])]
+    elif ch == "narrow":                                  # shoulders at 45 degrees, an apex of one or two pixels
+        k = 2 if right - left < 6 else 3
+        bar_ = top + max(k + 1, math.floor((foot - top) * 0.6))
+        ds = [poly([(left, foot), (left, top + k), (left + k, top), (right - k, top), (right, top + k), (right, foot)]), poly([(left, bar_), (right, bar_)]), full((left, top + k), (left + k, top), (right - k, top), (right, top + k), (left, foot), (right, foot))]
+        whole = (2,)
+    elif ch == "A":                                       # an even letter has a top of two pixels, so that both legs lean alike
+        c, y = (left + right) / 2, p((0, 0.65))[0][1]
+        t = 0.5 if (right - left) % 2 else 0
+        k = t + (c - t - left) * (y - top) / (foot - top) - 0.3      # the bar ends inside the legs
+        ds = [poly([(left, foot), (c - t, top), (c + t, top), (right, foot)] if t else [(left, foot), (c, top), (right, foot)]), poly([(c - k, y), (c + k, y)])] + ([] if t else [full((c, top))])
+        whole = (2,)
+    elif ch == "men":                                     # the traditional sign for a gate: two doors
+        k = round((right - left) / 3)
+        ds = [ring(a, top, a + k, top + k) + side(leg, top, leg, foot) for a, leg in ((left, left), (right - k, right))]
+        whole = (0, 1)
+    elif ch == "a_":                                        # the Japanese a
+        c = [free(*q) for q in ((0.82, 0.38), (0.72, 0.82), (0.24, 1.06), (0.1, 0.84), (0.0, 0.6), (0.42, 0.44), (0.7, 0.46), (1.08, 0.5), (1.1, 0.96), (0.62, 1.0))]
+        loop = Path().M(*c[0]).C(*c[1], *c[2], *c[3]).C(*c[4], *c[5], *c[6]).C(*c[7], *c[8], *c[9]).s()
+        ds = [poly(p((0.05, 0.2), (0.95, 0.2))), poly(p((0.45, 0), (0.45, 0.8))), loop]
+    else:
+        lines, shut = {
+            "zhong": ([((0.5, 0), (0.5, 1))], [((0, 0.25), (1, 0.25), (1, 0.75), (0, 0.75))]),
+            "ri": ([((0.13, 0.5), (0.87, 0.5))], [((0.13, 0), (0.87, 0), (0.87, 1), (0.13, 1))]),
+            "zhe": ([((0.5, 0), (0.5, 1)), ((0, 0), (1, 1)), ((1, 0), (0, 1))], []),
+            "T": ([((0, 0.15), (0, 0), (1, 0), (1, 0.15)), ((0.5, 0), (0.5, 1))], []),
+        }[ch]
+        ds = [poly(p(*q)) for q in lines] + [ring(*p(q[0])[0], *p(q[2])[0]) for q in shut]
+        whole = range(len(lines), len(ds))
+    names = tuple(f"{ch}{i}" for i in range(len(ds)))
+    return [Part(d, role="solid" if i in whole else "stroke", name=m, inner=inner, join=names, **kw) for i, (m, d) in enumerate(zip(names, ds))]
+
+
+def toned(n, x, y, k, tone="bar"):
+    """A small a with its tone above it: Pinyin. x is its left edge, y its foot, k its width."""
+    r = k / 2
+    out = [Part(circle(x + r, y - r, r), name=f"ring{x}", closed=True, inner=True, join=(f"stem{x}",)), iv(x + k, y - k, y, f"stem{x}")]
+    out[1].join = (f"ring{x}",)
+    return out + [il(x, x + k, y - k - 2, f"tone{x}")]
+
+
+def cell(n, half=False):
+    return bx(S(n, (3.5, 1.5, 12.5, 14.5), (5.5, 1.5, 14.5, 18.5)) if half else (1.5, 1.5, n - 1.5, n - 1.5), "cell")
+
+
+def in_cell(n, ch, half):
+    return [cell(n, half)] + script(ch, *(S(n, (5.5, 4.5, 10.5, 11.5), (7.5, 5.5, 12.5, 14.5)) if half else S(n, (3.5, 3.5, 12.5, 12.5), (4.5, 4.5, 15.5, 15.5))))
+
+
+for _name, _ch, _half, _say in (("FullHiragana", "no", False, "full-width Hiragana"), ("FullKatakana", "ka", False, "full-width Katakana"), ("HalfKatakana", "ka", True, "half-width Katakana"),
+                                ("FullAlpha", "A", False, "full-width Latin letters"), ("HalfAlpha", "A", True, "half-width Latin letters")):
+    glyph(_name, f"write in {_say}: the letter in its cell", styles=RO)(lambda n, c=_ch, h=_half: in_cell(n, c, h))
+    glyph(f"{_name}PrivateMode", f"write in {_say}, and learn nothing from it: the cell is solid", styles=RO)(lambda n, c=_ch, h=_half: solid(in_cell(n, c, h)))
+
+
+def big(n, ch):
+    return script(ch, *S(n, (1.5, 1.5, 14.5, 14.5), (1.5, 1.5, 18.5, 18.5)), inner=False)
+
+
+for _name, _ch, _say in (("Japanese", "a_", "write in Japanese"), ("Korean", "ga", "write in Korean"), ("ChineseChangjie", "ri", "write Chinese with Changjie"), ("ChineseBoPoMoFo", "bo", "write Chinese with Bopomofo")):
+    glyph(_name, _say, styles=RO)(lambda n, c=_ch: big(n, c))
+
+
+def in_bubble(n, ch):
+    return [bubble(n), px(*S(n, (3.5, 14.5), (4.5, 18.5)), name="tip", join=("bubble",))] + script(ch, *(S(n, (3.5, 4.5, 12.5, 9.5), (4.5, 4.5, 15.5, 12.5)) if ch == "men" else S(n, (4.5, 4.5, 10.5, 9.5), (6.5, 4.5, 12.5, 12.5)) if ch == "zhong" else S(n, (4.5, 4.5, 11.5, 9.5), (6.5, 4.5, 13.5, 12.5))))
+
+
+for _name, _ch, _say in (("LanguageJpn", "ka", "Japanese"), ("LanguageKor", "ga", "Korean"), ("LanguageChs", "zhong", "Chinese, in simplified characters"), ("LanguageCht", "men", "Chinese, in traditional characters")):
+    glyph(_name, f"the language: {_say}", styles=RF)(lambda n, c=_ch: in_bubble(n, c))
+
+
+@glyph("LangJPN", "the input language is Japanese", styles=RA)
+def lang_jpn(n):
+    return script("no", *S(n, (3.5, 1.5, 12.5, 10.5), (4.5, 1.5, 15.5, 13.5)), inner=False) + [bar_h(1.5, n - 1.5, n - 1.5, "line", acc=True)]
+
+
+@glyph("CHTLanguageBar", "the bar for writing Chinese", styles=RFA)
+def cht_bar(n):
+    b, c, xs, y = S(n, ((1.5, 1.5, 14.5, 10.5), (4.5, 3.5, 11.5, 8.5), (1, 5, 9, 13), 13), ((1.5, 1.5, 18.5, 13.5), (5.5, 3.5, 14.5, 11.5), (1, 6, 12, 17), 16))
+    return [bx(b, "case")] + script("zhong", *S(n, (4.5, 3.5, 10.5, 8.5), (5.5, 3.5, 13.5, 11.5))) + [sq((x, y, x + 2, y + 2), f"key{i}", inner=False, acc=True) for i, x in enumerate(xs)]
+
+
+@glyph("ChineseQuick", "write Chinese with Quick", styles=RA)
+def chinese_quick(n):
+    return script("ri", *S(n, (5.5, 1.5, 15.5, 14.5), (7.5, 1.5, 19.5, 18.5)), inner=False) + [bar_h(a, b, y, f"dash{i}", acc=True) for i, (a, b, y) in enumerate(S(n, ((2.5, 4.5, 3.5), (1.5, 4.5, 7.5), (2.5, 4.5, 11.5)), ((2.5, 6.5, 4.5), (1.5, 6.5, 9.5), (2.5, 6.5, 14.5))))]
+
+
+glyph("ChinesePinyin", "write Chinese with Pinyin", styles=RO, small=True)(lambda n: [p for p in toned(n, *S(n, (2.5, 14.5, 11), (2.5, 18.5, 15)))])
+glyph("DoublePinyin", "write Pinyin with two keys for each syllable", styles=RO)(lambda n: toned(n, *S(n, (1.5, 11.5, 5), (1.5, 14.5, 7))) + toned(n, *S(n, (9.5, 11.5, 5), (11.5, 14.5, 7))))
+glyph("PinyinIMELogo", "the Pinyin keyboard", styles=RO)(lambda n: [cell(n)] + toned(n, *S(n, (5.5, 11.5, 5), (6.5, 14.5, 7))))
+glyph("PinyinIMELogo2", "the Pinyin keyboard, solid", styles=RO)(lambda n: solid([cell(n)] + toned(n, *S(n, (5.5, 11.5, 5), (6.5, 14.5, 7)))))
+glyph("FuzzyReading", "accept a syllable that sounds alike", styles=RA)(lambda n: [q for q in toned(n, *S(n, (3.5, 9.5, 7), (4.5, 11.5, 9))) if not q.name.startswith("tone")] + [
+    Part(poly(S(n, [(1.5, 14.5), (4.5, 11.5), (7.5, 14.5), (8.5, 14.5), (11.5, 11.5), (14.5, 14.5)], [(1.5, 18.5), (5.5, 14.5), (9.5, 18.5), (10.5, 18.5), (14.5, 14.5), (18.5, 18.5)])), name="wave", acc=True, join=("trough",)), sq(S(n, (7, 14, 9, 15), (9, 18, 11, 19)), "trough", inner=False, acc=True, join=("wave",))])
+
+
+# ---- Romanji: the letter R, then what the key does
+def big_r(n):
+    x, y0, y1, w, h = S(n, (1.5, 1.5, 14.5, 5, 6), (1.5, 1.5, 18.5, 7, 8))
+    r = h / 2
+    return [Part(Path().M(x, y1).V(y0).H(x + w - r).A(r, x + w - r, y0 + h).H(x + 0.4).s(), name="r0", join=("r1",)), Part(poly([(x + w - r - S(n, 0.5, 0.5), y0 + h), (x + w, y1)]), name="r1", join=("r0",))]
+
+
+def romanji(n, kind):
+    c = S(n, 12.5, 15.5)
+    k = S(n, 2, 3)
+    lock = badge(n, "lock")
+    up = pointer(c, n - 1.5 if kind == "shift" else n - 4.5, c, S(n, 5.5, 6.5), S(n, 2, 3))
+    if kind == "o":
+        return big_r(n) + [Part(circle(c, S(n, 12.5, 15.5), k), name="o", closed=True, acc=True), bar_h(c - k, c + k, S(n, 7.5, 9.5), "tone", acc=True)]
+    if kind == "lock":
+        return big_r(n) + lock
+    if kind == "shift":
+        return big_r(n) + up
+    return big_r(n) + up + [bar_h(c - k, c + k, n - 1.5, "bar", acc=True)]
+
+
+for _name, _kind, _say in (("JpnRomanji", "o", "write Japanese in Latin letters"), ("JpnRomanjiLock", "lock", "Latin letters stay on"), ("JpnRomanjiShift", "shift", "Latin letters while Shift is held"), ("JpnRomanjiShiftLock", "both", "Latin capital letters stay on")):
+    glyph(_name, _say, styles=RA, offcentre=True)(lambda n, k=_kind: romanji(n, k))
+
+
+def small_keys(n, kind):
+    """A keyboard with a mark: the space bar is as long as the mark leaves room for."""
+    return cut_back([p for p in raw("KeyboardClassic", n) if p.name != "space"], badge(n, kind)) + [Part(rrect(*S(n, (4, 9, 7, 11), (3, 11, 8, 13)), 0), role="solid", inner=True, name="space")]
+
+
+glyph("QWERTYOn", "the letter keyboard is on", styles=RA, offcentre=True)(lambda n: small_keys(n, "check"))
+glyph("QWERTYOff", "the letter keyboard is off", styles=RA, offcentre=True)(lambda n: small_keys(n, "x"))
+glyph("Key12On", "the keyboard with twelve keys is on", styles=RA, offcentre=True)(lambda n: cut_back([bx((1.5, 1.5, S(n, 10.5, 13.5), n - 1.5), "case")], badge(n, "check")) +
+    [sq((x, y, x + S(n, 1, 2), y + S(n, 1, 2)), f"key{i}{j}") for i, x in enumerate(S(n, (3, 5, 7), (3, 6, 9))) for j, y in enumerate(S(n, (3, 5, 7, 9), (3, 6, 9, 12)))])
+
+
+# ---- spelling: a letter of the language and a check mark
+def spelt(n, ch):
+    a, t = S(n, ((1.5, 1.5, 9.5, 8.5), [(5.5, 11.5), (8.5, 14.5), (14.5, 8.5)]), ((1.5, 1.5, 11.5, 11.5), [(7.5, 14.5), (11.5, 18.5), (18.5, 11.5)]))
+    if ch == "zhe" and n == 16:
+        a = (1.5, 1.5, 9.5, 9.5)                          # its diagonals run at 45 degrees
+    return script(ch, *a, inner=False) + [Part(poly(t), name="tick", acc=True)]
+
+
+for _name, _ch, _say in (("Spelling", "A", "check the spelling"), ("SpellingKorean", "ga", "check the spelling of Korean"), ("SpellingSerbian", "zhe", "check the spelling of Serbian"), ("SpellingChinese", "zhong", "check the spelling of Chinese")):
+    glyph(_name, _say, styles=RA)(lambda n, c=_ch: spelt(n, c))
+
+
+# ---- the text cursor
+def ibeam(x, y0, y1, k, name="beam", **kw):
+    return [bar_v(x, y0, y1, name, join=(f"{name}t", f"{name}b"), **kw), bar_h(x - k, x + k, y0, f"{name}t", join=(name,), **kw), bar_h(x - k, x + k, y1, f"{name}b", join=(name,), **kw)]
+
+
+glyph("IBeam", "the pointer over text", styles=RO)(lambda n: ibeam(mid(n), 1.5, n - 1.5, S(n, 2, 3)))
+
+
+@glyph("IBeamOutline", "the pointer over text, its outline", styles=RO)
+def ibeam_outline(n):
+    a, b, k = S(n, (6.5, 9.5, 4.5), (8.5, 11.5, 5.5))
+    lo, hi, t = 1.5, n - 1.5, S(n, 3, 3)
+    x0, x1 = n / 2 - k, n / 2 + k
+    return [Part(poly([(x0, lo), (x1, lo), (x1, lo + t), (b, lo + t), (b, hi - t), (x1, hi - t), (x1, hi), (x0, hi), (x0, hi - t), (a, hi - t), (a, lo + t), (x0, lo + t)], closed=True, r=0.5), name="beam", closed=True)]
+
+
+@glyph("Type", "type text", styles=RA)
+def type_(n):
+    return script("T", *S(n, (1.5, 2.5, 8.5, 13.5), (1.5, 3.5, 11.5, 16.5)), inner=False) + ibeam(*S(n, (12.5, 1.5, 14.5, 2), (15.5, 1.5, 18.5, 3)), acc=True)
+
+
+@glyph("TextCursor2", "where the text goes on", styles=RA)
+def text_cursor2(n):
+    return [bar_h(*q, f"text{i}") for i, q in enumerate(S(n, ((1.5, 14.5, 1.5), (1.5, 7.5, 5.5), (1.5, 7.5, 9.5), (1.5, 7.5, 13.5)), ((1.5, 18.5, 1.5), (1.5, 10.5, 6.5), (1.5, 10.5, 11.5), (1.5, 10.5, 16.5))))] + ibeam(*S(n, (12.5, 4.5, 14.5, 2), (15.5, 5.5, 18.5, 3)), acc=True)
+
+
+@glyph("TextSelect", "select text", styles=RFA)
+def text_select(n):
+    b, rows, x = S(n, ((1.5, 3.5, 9.5, 12.5), ((3.5, 7.5, 6.5), (3.5, 6.5, 9.5)), 12.5), ((1.5, 4.5, 12.5, 15.5), ((4.5, 9.5, 8.5), (4.5, 7.5, 11.5)), 15.5))
+    return [bx(b, "selection")] + [il(*q, f"text{i}") for i, q in enumerate(rows)] + ibeam(*S(n, (12.5, 1.5, 14.5, 2), (16.5, 1.5, 18.5, 2)), acc=True)
+
+
+@glyph("TextNavigate", "move through text", styles=RA)
+def text_navigate(n):
+    m, k, a = mid(n), S(n, 2, 3), S(n, 4.5, 5.5)
+    hi = n - S(n, 2.5, 2.5)
+    return ibeam(m, 1.5, n - 1.5, S(n, 1, 2)) + [Part(poly([(1.5 + k, m - k), (1.5, m), (1.5 + k, m + k)]), name="left", acc=True), Part(poly([(hi + 1 - k - 1, m - k), (hi, m), (hi - k, m + k)]), name="right", acc=True)]
+
+
+@glyph("TextEdit", "edit a field of text", styles=RA)
+def text_edit(n):
+    f, x, t = S(n, ([(8.5, 3.5), (1.5, 3.5), (1.5, 12.5), (8.5, 12.5)], 12.5, (4.5, 5.5, 8.5, 10.5)), ([(11.5, 4.5), (1.5, 4.5), (1.5, 15.5), (11.5, 15.5)], 15.5, (4.5, 7.5, 10.5, 12.5)))
+    return [Part(poly(f, r=0.5), name="field")] + script("A", *S(n, (3.5, 5.5, 8.5, 10.5), (4.5, 6.5, 10.5, 13.5)), inner=False) + ibeam(*S(n, (12.5, 1.5, 14.5, 2), (15.5, 1.5, 18.5, 3)), acc=True)
+
+
+glyph("GrammarOptions", "the settings of the grammar check", styles=RA, offcentre=True)(lambda n: (script("A", *S(n, (1.5, 1.5, 7.5, 8.5), (1.5, 1.5, 9.5, 10.5)), inner=False) if n == 20 else
+    [Part(poly([(1.5, 8.5), (4.5, 1.5), (7.5, 8.5)]), name="legs", join=("bar",)), Part(poly([(2.4, 6.5), (6.6, 6.5)]), name="bar", join=("legs",))]) + gear_badge(n))
+
+
+@glyph("Lexicon", "a word list", styles=RF)
+def lexicon(n):
+    b, x, ch = S(n, ((2.5, 1.5, 13.5, 14.5), 4.5, (6.5, 4.5, 11.5, 10.5)), ((3.5, 1.5, 16.5, 18.5), 6.5, (8.5, 5.5, 14.5, 13.5)))
+    return [bx(b, "book", join=("spine",)), post(x, b[1], b[3], "spine", "book")] + script("A", *ch)
+
+
+@glyph("ComposeMode", "the word that is being composed: it is underlined", styles=RA)
+def compose_mode(n):
+    a, x, ys, ds = S(n, ((1.5, 2.5, 9.5, 10.5), 13.5, (1.5, 11.5), ((1, 4), (6, 9), (11, 15))), ((1.5, 2.5, 11.5, 13.5), 16.5, (1.5, 14.5), ((1, 5), (7, 12), (14, 19))))
+    return script("A", *a, inner=False) + [bar_v(x, *ys, "caret")] + [sq((p, n - 2, q, n - 1), f"dash{i}", inner=False, acc=True) for i, (p, q) in enumerate(ds)]
+
+
+@glyph("ExpressiveInputEntry", "put in emoji, pictures and symbols", styles=RFA)
+def expressive(n):
+    c, r, e, s, x = S(n, ((6, 8), 4.5, ((4, 6, 5, 8), (7, 6, 8, 8)), (3, 55, 125), 13.5), ((7, 10), 5.5, ((4, 7, 6, 10), (8, 7, 10, 10)), (3.5, 40, 140), 16.5))
+    return [Part(circle(*c, r), name="face", fill=True, closed=True), sq(e[0], "eye0"), sq(e[1], "eye1"), Part(arc(c[0], c[1] + S(n, -0.5, 0), *s), name="smile", inner=True)] + ibeam(x, 1.5, n - 1.5, S(n, 1, 2), acc=True)
+
+
+@glyph("CharacterAppearance", "how the letters of captions look", styles=RFA)
+def character_appearance(n):
+    b, a, xs, y = S(n, ((1.5, 1.5, 14.5, 10.5), (5.5, 3.5, 10.5, 8.5), (3, 7, 11), 13), ((1.5, 1.5, 18.5, 13.5), (6.5, 3.5, 13.5, 11.5), (4, 9, 14), 17))
+    return [bx(b, "case")] + script("A", *a, acc=True) + [sq((x, y, x + 2, y + 2), f"dot{i}", inner=False) for i, x in enumerate(xs)]
+
+
+# ---- short words, in letters
+def spell_out(word, x, y, w=2, h=4, m=2, gap=1, wide=None, inner=True):
+    """Capitals w + 1 pixels wide and h + 1 high, whose middle stroke is m below the top; wide gives a letter another width."""
+    out = []
+    for i, ch in enumerate(word):
+        k = 0 if ch == "I" else (wide or {}).get(ch, w)
+        shapes = {"P": [[(0, h), (0, 0), (k, 0), (k, m), (0.4, m)]], "D": [[(0, m), (0, 0), (k, 0), (k, h), (0, h), (0, m)]], "F": [[(k, 0), (0, 0), (0, h)], [(0.4, m), (k - 1, m)]],
+                  "G": [[(k, 0), (0, 0), (0, h), (k, h), (k, m), (k - 1, m)]], "I": [[(0, 0), (0, h)]], "C": [[(k, 0), (0, 0), (0, h), (k, h)]], "T": [[(0, 0), (k, 0)], [(k / 2, 0.4), (k / 2, h)]],
+                  "R": [[(0, h), (0, 0), (k, 0), (k, m), (0.4, m)], [(k - h + m, m), (k, h)]]}[ch]
+        names = tuple(f"{ch}{i}{j}" for j in range(len(shapes)))
+        out += [Part(poly([(x + a, y + b) for a, b in q], r={2: 1.0, 3: 1.0} if ch == "D" else 0), name=m_, inner=inner, join=names) for m_, q in zip(names, shapes)]
+        x += k + 1 + gap
+    return out
+
+
+glyph("CC", "closed captions", styles=RF)(lambda n: [bx(S(n, (1.5, 2.5, 14.5, 13.5), (1.5, 3.5, 18.5, 16.5)), "case")] + spell_out("CC", *S(n, (4.5, 5.5), (5.5, 6.5)), w=S(n, 2, 3), h=S(n, 5, 7), gap=2))
+glyph("GIF", "a moving picture (GIF)", styles=RF)(lambda n: [bx(S(n, (1.5, 2.5, 14.5, 13.5), (1.5, 3.5, 18.5, 16.5)), "case")] + spell_out("GIF", *S(n, (3.5, 5.5), (4.5, 6.5)), w=S(n, 2, 3), h=S(n, 4, 6), m=S(n, 2, 3), wide={"G": S(n, 3, 4)}))
+
+
+@glyph("PDF", "a PDF document", styles=RO)
+def pdf(n):
+    b = S(n, [(3.5, 7.5), (3.5, 1.5), (9.5, 1.5), (12.5, 4.5), (12.5, 7.5)], [(3.5, 10.5), (3.5, 1.5), (12.5, 1.5), (16.5, 5.5), (16.5, 10.5)])
+    return [Part(poly(b, r={1: 0.5}), name="page")] + spell_out("PDF", *S(n, (1.5, 9.5), (1.5, 12.5)), w=S(n, 3, 4), h=S(n, 5, 6), m=3, inner=False)
+
+
+@glyph("RTTLogo", "text while you talk on the phone", styles=RA)
+def rtt(n):
+    return spell_out("RTT", 1.5, 1.5, w=S(n, 2, 4), h=S(n, 5, 7), m=S(n, 3, 4), wide={"R": S(n, 4, 5)}, inner=False) + [bar_h(1.5, b, y, f"text{i}", acc=True) for i, (b, y) in enumerate(S(n, ((14.5, 10.5), (9.5, 13.5)), ((18.5, 13.5), (11.5, 17.5))))]
+
+
+@glyph("Beta", "a trial version (beta)", styles=RO)
+def beta(n):
+    x, y0, y1, w1, w2, h1 = S(n, (4.5, 1.5, 14.5, 5, 6, 4), (5.5, 1.5, 18.5, 7, 8, 6))
+    ym, yb = y0 + h1, y0 + h1 + S(n, 6, 8)
+    r1, r2 = h1 / 2, (yb - ym) / 2
+    return [Part(Path().M(x, y1).V(y0 + r1).A(r1, x + r1, y0).H(x + w1 - r1).A(r1, x + w1 - r1, ym).H(x + 2).s(), name="top", join=("low",)), Part(Path().M(x + w1 - r1, ym).H(x + w2 - r2).A(r2, x + w2 - r2, yb).H(x).s(), name="low", join=("top",))]
+
+
+@glyph("Unit", "the unit of measure", styles=RA)
+def unit(n):
+    y, k, h, r, xs = S(n, (4.5, 2, 3, (9.5, 14.5), (1.5, 4.5, 7.5, 10.5, 13.5)), (5.5, 3, 4, (12.5, 18.5), (1.5, 5.5, 9.5, 13.5, 17.5)))
+    lo, hi = xs[0], xs[-1]
+    out = [Part(poly([(lo, y), (hi, y)]), name="shaft", acc=True, join=("h0", "h1")), Part(poly([(lo + k, y - k), (lo, y), (lo + k, y + k)]), name="h0", acc=True, join=("shaft",)), Part(poly([(hi - k, y - k), (hi, y), (hi - k, y + k)]), name="h1", acc=True, join=("shaft",))]
+    return out + [bar_h(lo, hi, r[1], "rule", join=tuple(f"t{i}" for i in range(5)))] + [bar_v(x, r[0] if i % 2 == 0 else r[0] + 2, r[1], f"t{i}", join=("rule",)) for i, x in enumerate(xs)]
+
+
+@glyph("Caption", "a picture with a line of text", styles=RF)
+def caption(n):
+    b, hill, cut, sun, ls = S(n, ((1.5, 1.5, 14.5, 9.5), [(3.5, 9.5), (6.5, 6.5), (9.5, 9.5)], [(4.5, 8.5), (6.5, 6.5), (8.5, 8.5)], (10, 3, 12, 5), ((1.5, 14.5, 12.5), (1.5, 8.5, 14.5))),
+                              ((1.5, 1.5, 18.5, 12.5), [(3.5, 12.5), (7.5, 8.5), (11.5, 12.5)], [(4.5, 11.5), (7.5, 8.5), (10.5, 11.5)], (13, 4, 15, 6), ((1.5, 18.5, 15.5), (1.5, 11.5, 18.5))))
+    return [bx(b, "picture", join=("hill",)), Part(poly(hill), name="hill", inner=True, join=("picture",), knock_d=poly(cut)), sq(sun, "sun")] + [bar_h(*q, f"text{i}") for i, q in enumerate(ls)]
+
+
+def spoken(n):
+    xs = S(n, ((4, 6, 6, 8), (7, 4, 9, 10), (10, 5, 12, 9)), ((5, 7, 7, 10), (9, 5, 11, 12), (13, 6, 15, 11)))
+    return [bubble(n)] + [sq(q, f"wave{i}") for i, q in enumerate(xs)]
+
+
+glyph("Speech", "speech", styles=RF)(spoken)
+glyph("SpeechSolidBold", "speech, solid", styles=RO)(lambda n: solid(spoken(n)))
+@glyph("ClosedCaptionsInternational", "captions in another language: a globe and its captions", styles=RFA)
+def captions_abroad(n):
+    c, y, q, k, rows = S(n, (7.5, 6.5, 5, 2, ((1.5, 9.5, 14.5), (12.5, 14.5, 14.5))), (9.5, 8.5, 7, 3, ((1.5, 12.5, 18.5), (15.5, 18.5, 18.5))))
+    oval = lambda v: Path().M(c - k, y).A(k, c + k, y, ry=v).A(k, c - k, y, ry=v).Z().s()
+    names = ("globe", "equator", "meridians")
+    return [Part(circle(c, y, q), name="globe", fill=True, closed=True, join=names), Part(poly([(c - q, y), (c + q, y)]), name="equator", inner=True, join=names, knock_d=poly([(c - q + 1, y), (c + q - 1, y)])),
+            Part(oval(q), name="meridians", inner=True, closed=True, join=names, knock_d=oval(q - 1.5))] + \
+           [bar_h(*w, f"line{i}", acc=True) for i, w in enumerate(rows)]
+
+
+
+@glyph("Label", "a label", styles=RF)
+def label(n):
+    p, hole, ls = S(n, ([(1.5, 8), (4.5, 3.5), (14.5, 3.5), (14.5, 12.5), (4.5, 12.5)], (4, 7, 6, 9), ((8.5, 12.5, 6.5), (8.5, 11.5, 9.5))), ([(1.5, 10), (5.5, 4.5), (18.5, 4.5), (18.5, 15.5), (5.5, 15.5)], (5, 9, 7, 11), ((9.5, 15.5, 8.5), (9.5, 13.5, 11.5))))
+    return [Part(poly(p, closed=True, r=0.5), name="label", fill=True, closed=True), sq(hole, "hole")] + [il(*q, f"text{i}") for i, q in enumerate(ls)]
+
+
+glyph("AdvancedPaste", "paste in another form", styles=RFA, offcentre=True)(lambda n: cut_back(raw("Paste", n), [
+    Part(poly(S(n, [(8.5, 10.5), (8.5, 8.5), (14.5, 8.5), (14.5, 10.5)], [(10.5, 12.5), (10.5, 10.5), (18.5, 10.5), (18.5, 12.5)])), name="cap", acc=True, join=("stem",)), bar_v(*S(n, (11.5, 8.5, 14.5), (14.5, 10.5, 18.5)), "stem", acc=True, join=("cap",))]))
+
+
+def access_point(n):
+    """A mast that sends to both sides, in the upper left."""
+    x, y, rs, k = S(n, (6.5, 5.5, (3, 5), 1), (7.5, 6.5, (3, 6), 2))
+    return [bar_v(x, y, n - 1.5, "mast", join=("foot", "top")), bar_h(x - k, x + k, n - 1.5, "foot", join=("mast",)), sq((x - 1.5, y - 1.5, x + 1.5, y + 1.5), "top", inner=False, r=1.5, join=("mast",))] + \
+           [Part(arc(x, y, q, *a), name=f"wave{i}{j}") for i, q in enumerate(rs) for j, a in enumerate(((328, 32), (148, 212)) if i == 0 else ((328, 32), (148, 212)))]
+
+
+glyph("DefaultAPN", "the access point that the phone uses by itself", styles=RA, offcentre=True)(lambda n: cut_back(access_point(n), badge(n, "check")))
+glyph("UserAPN", "an access point that the user added", styles=RA, offcentre=True)(lambda n: cut_back([p for p in access_point(n) if p.name != "wave10"], [
+    sq(S(n, (11, 8, 13, 10), (14, 10, 17, 13)), "head", inner=False, acc=True, r=0.5), Part(Path().M(*S(n, (9, 15), (12, 19))).V(S(n, 13, 17)).A(S(n, 2, 3), *S(n, (11, 11), (15, 14))).H(S(n, 13, 16)).A(S(n, 2, 3), *S(n, (15, 13), (19, 17))).V(S(n, 15, 19)).Z().s(), role="solid", name="body", acc=True)]))
+
+
+# ---------------------------------------------------------------- batch: devices, status, sharing
+def frame_(n, name="frame", **kw):
+    return bx((1.5, 1.5, n - 1.5, n - 1.5), name, **kw)
+
+
+def with_badge(base, kind, at="br"):
+    return lambda n: cut_back(raw(base, n), badge(n, kind, at))
+
+
+for _name, _base, _kind, _say in (("RememberedDevice", "CellPhone", "check", "a device that is remembered"), 
+                                  ("Uninstall", "Package", "x", "remove a program"), ("DisconnectDisplay", "DeviceMonitorNoPic", "x", "disconnect a display"),
+                                  
+                                  ("DirectAccess", "Work", "net", "a direct link to the network of the workplace"), 
+                                  
+                                  ("USBSafeConnect", "USB", "shield", "a USB connection that is safe"),
+                                  ("ClearClipboard", "Paste", "x", "empty the clipboard"), ("ResetDevice", "CellPhone", "sync", "set the device back to new"),
+                                  ("QuarentinedItems", "Folder", "shield", "items that are held in quarantine"), ("PhoneResumeAlert", "CellPhone", "bang", "go on from the phone: something needs you"),
+                                  ("GiftboxOpen", "EmojiTabCelebrationObjects", "check", "a gift that was opened"))[:6]:
+    glyph(_name, _say, styles=RFA, offcentre=True)(with_badge(_base, _kind))
+def house(n):
+    """A plain house that fills the grid."""
+    return Part(poly(S(n, [(1.5, 7.5), (7.5, 1.5), (8.5, 1.5), (14.5, 7.5), (14.5, 14.5), (1.5, 14.5)], [(1.5, 9.5), (9.5, 1.5), (10.5, 1.5), (18.5, 9.5), (18.5, 18.5), (1.5, 18.5)]), closed=True, r={4: 0.5, 5: 0.5}), name="house", fill=True, closed=True)
+
+
+glyph("RoamingDomestic", "roaming in the home country", styles=RFA, offcentre=True)(lambda n: cut_back([house(n)], badge(n, "roam")))
+glyph("HomeGroup", "the network at home", styles=RFA, offcentre=True)(lambda n: cut_back([house(n)], badge(n, "net")))
+glyph("AddRemoteDevice", "add a device that is elsewhere: the remote sign on its screen", styles=RFA, offcentre=True)(lambda n: cut_back(raw("DeviceMonitorNoPic", n) +
+    [Part(poly(q), name=f"way{i}", inner=True) for i, q in enumerate(S(n, ([(4.5, 3.5), (6.5, 5.5), (4.5, 7.5)], [(11.5, 3.5), (9.5, 5.5), (11.5, 7.5)]), ([(5.5, 5.5), (7.5, 7.5), (5.5, 9.5)], [(14.5, 5.5), (12.5, 7.5), (14.5, 9.5)])))], badge(n, "plus")))
+glyph("ReportHacked", "report that an account was taken over", styles=RFA, offcentre=True)(lambda n: cut_back(raw("Contact", n), badge(n, "bang"), curve=0.1))
+glyph("RoamingInternational", "roaming in another country", styles=RFA, offcentre=True)(lambda n: cut_back(raw("Globe", n), badge(n, "roam")) + ([Part(rrect(11, 10, 20, 12, 0), role="solid", hole=True, name="corner", only="filled")] if n == 20 else []))
+glyph("StreamingEnterprise", "streaming inside the workplace", styles=RFA, offcentre=True)(lambda n: cut_back(raw("Work", n), sent_out(n, True)))
+glyph("SettingsBattery", "the settings of the battery", styles=RA, offcentre=True)(lambda n: cut_back(raw("Battery6", n), gear_badge(n)))
+
+
+@glyph("BrowsePhotos", "look through the pictures", styles=RFA, offcentre=True)
+def browse_photos(n):
+    parts = cut_back(raw("Picture", n), badge(n, "search"))
+    if n == 20:
+        return parts
+    hill = Part(poly([(1.5, 11.5), (4.5, 8.5), (5.5, 9.5)]), name="hill", inner=True, join=("frame",), knock_d=poly([(3.5, 9.5), (4.5, 8.5), (5.5, 9.5)]))      # the whole peak, beside the glass
+    return [p for p in parts if p.name not in ("mtn", "sun")] + [hill, sq((10, 4, 12, 6), "sun")]
+
+
+glyph("PostUpdate", "post an update", styles=RFA, offcentre=True)(lambda n: cut_back(raw("ActionCenter", n), badge(n, "up")) + [px(*q, name=f"tail{i}", join=("bubble",)) for i, q in enumerate(S(n, ((3.5, 14.5), (6.5, 11.5)), ((4.5, 18.5), (8.5, 14.5))))])
+glyph("DictionaryCloud", "the word list that is kept in the cloud", styles=RFA, offcentre=True)(lambda n: cut_back(raw("Dictionary", n), small_cloud(n)))
+glyph("ProvisioningPackage", "a package that sets a device up", styles=RFA, offcentre=True)(lambda n: cut_back([frame_(n, "parcel", join=("lid",)), rule(1.5, n - 1.5, S(n, 5.5, 6.5), "lid", "parcel"), sq(S(n, (7, 3, 9, 5), (9, 3, 11, 6)), "tape")], gear_badge(n)))
+def sent_out(n, two=False):
+    """A dot in the corner and a wave or two that leave it."""
+    c, w = S(n, ((8.5, 14.5), (3, 6)), ((10.5, 18.5), (4, 8))) if two else S(n, ((10.5, 14.5), (4,)), ((12.5, 18.5), (6,)))
+    return [sq((c[0] - 0.5, c[1] - 0.5 - S(n, 0, 1), c[0] + S(n, 0.5, 1.5), c[1] + 0.5), "dot", inner=False, acc=True)] + [Part(arc(*c, q, 270, 360), name=f"wave{i}", acc=True) for i, q in enumerate(w)]
+
+
+def small_cloud(n):
+    """A solid cloud for the lower right corner."""
+    x, y = S(n, (8, 15), (10, 19))
+    return [Part(S(n, rrect(x, y - 3, x + 7, y, 1.5) + circle(x + 4.25, y - 3.25, 1.75) + circle(x + 2.25, y - 2.75, 1.25), rrect(x, y - 4, x + 9, y, 2) + circle(x + 5.5, y - 4.5, 2.5) + circle(x + 2.75, y - 3.75, 1.75)), role="solid", name="cloud", acc=True)]
+
+
+def padlock(n, x0, y0, x1, y1, w, top, **kw):
+    """A lock with an open body: its case and its bow, w either side of the middle."""
+    c = (x0 + x1) / 2
+    return [bx((x0, y0, x1, y1), "case", acc=True, join=("bow",), **kw), Part(Path().M(c - w, y0 - 0.5).V(top + w).A(w, c + w, top + w).V(y0 - 0.5).s(), name="bow", acc=True, join=("case",), **kw)]
+
+
+glyph("InternetSharing", "share the internet connection", styles=RA, offcentre=True)(lambda n: cut_back(raw("Globe", n), sent_out(n)))
+
+
+@glyph("Connect", "connect: a plug in front of its socket", styles=RFA)
+def connect(n):
+    a, b, m, pins, w = S(n, ((3.5, 4.5, 6.5, 11.5), (10.5, 4.5, 13.5, 11.5), 7.5, (6, 9), 1.5), ((4.5, 5.5, 8.5, 13.5), (12.5, 5.5, 15.5, 13.5), 9.5, (7, 11), 1.5))
+    return [Part(Path().M(a[2], a[1]).H(a[0] + 1).A(1, a[0], a[1] + 1, sweep=0).V(a[3] - 1).A(1, a[0] + 1, a[3], sweep=0).H(a[2]).Z().s(), name="plug", fill=True, closed=True, join=("cord", "p0", "p1")), bar_h(1.5, a[0], m, "cord", join=("plug",))] + \
+           [bar_h(a[2], a[2] + 2, y + 0.5, f"p{i}", join=("plug",)) for i, y in enumerate(pins)] + \
+           [Part(poly([(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])], closed=True, r=0.5), name="socket", fill=True, closed=True, acc=True, join=("wire",)), bar_h(b[2], n - 1.5, m, "wire", acc=True, join=("socket",))]
+
+
+@glyph("InPrivate", "browse in private: a mask", styles=RF)
+def in_private(n):
+    d, e = S(n, (Path().M(1.5, 4.5).H(14.5).V(8).A(3.5, 11, 11.5).C(9.5, 11.5, 9.5, 9.5, 8, 9.5).C(6.5, 9.5, 6.5, 11.5, 5, 11.5).A(3.5, 1.5, 8).Z(), ((4, 6, 6, 8), (10, 6, 12, 8))),
+             (Path().M(1.5, 5.5).H(18.5).V(10).A(4.5, 14, 14.5).C(12, 14.5, 12, 11.5, 10, 11.5).C(8, 11.5, 8, 14.5, 6, 14.5).A(4.5, 1.5, 10).Z(), ((5, 8, 8, 10), (12, 8, 15, 10))))
+    return [Part(d.s(), name="mask", fill=True, closed=True)] + [sq(q, f"eye{i}") for i, q in enumerate(e)]
+
+
+def private_window(n):
+    y, d, e = S(n, (4.5, Path().M(4, 7).H(12).V(9).A(2, 10, 11).C(9, 11, 9, 10, 8, 10).C(7, 10, 7, 11, 6, 11).A(2, 4, 9).Z(), ()), (5.5, Path().M(5, 8).H(15).V(11.5).A(2.5, 12.5, 14).C(11, 14, 11, 12.5, 10, 12.5).C(9, 12.5, 9, 14, 7.5, 14).A(2.5, 5, 11.5).Z(), ()))
+    mask = moved([Part(d.s(), role="solid", name="mask", inner=True)] + [Part(rrect(*q, 0), role="solid", hole=True, name=f"eye{i}") for i, q in enumerate(S(n, ((5, 8, 7, 10), (9, 8, 11, 10)), ((6, 9, 9, 12), (11, 9, 14, 12))))], 0, S(n, 0, 1))
+    return [bx((1.5, 1.5, n - 1.5, n - 1.5), "window"), rule(1.5, n - 1.5, y, "title", "window")] + mask
+
+
+glyph("SystemInPrivate", "a window that browses in private", styles=RO)(private_window)
+glyph("SystemInPrivateFilled", "a window that browses in private, solid", styles=RO)(lambda n: solid(private_window(n)))
+
+
+@glyph("FavoriteList", "a list of favourites", styles=RA)
+def favorite_list(n):
+    rows, c, r = S(n, ((1.5, 14.5, 2.5), (1.5, 6.5, 6.5), (1.5, 6.5, 10.5)), None, None) if False else (S(n, ((1.5, 14.5, 2.5), (1.5, 6.5, 6.5), (1.5, 5.5, 10.5)), ((1.5, 18.5, 2.5), (1.5, 8.5, 7.5), (1.5, 6.5, 12.5))), S(n, (11, 11.3), (13.5, 14)), S(n, 4.4, 5.6))
+    p = [(c[0] + (r if i % 2 == 0 else r * 0.45) * math.cos(math.radians(-90 + 36 * i)), c[1] + (r if i % 2 == 0 else r * 0.45) * math.sin(math.radians(-90 + 36 * i))) for i in range(10)]
+    return [bar_h(*q, f"row{i}") for i, q in enumerate(rows)] + [Part(poly(p, closed=True), role="solid", name="star", acc=True)]
+
+
+@glyph("EMI", "electromagnetic waves", styles=RA)
+def emi(n):
+    m, q, xs, k = S(n, (7.5, 1.5, (3.5, 6.5, 9.5, 12.5), 4.5), (9.5, 2.5, (2.5, 7.5, 12.5, 17.5), 5.5))
+    p = Path().M(1.5, m).H(xs[0])
+    for i, x in enumerate(xs[1:]):
+        s = 1 if i % 2 else -1
+        e = m + s * (k - (s > 0))                             # the trough keeps clear of the axis
+        p = p.V(e).A(q, x, e, sweep=1 if s < 0 else 0)
+    return [Part(p.V(m).H(n - 1.5).s(), name="wave", acc=True)] + [bar_h(1.5, n - 1.5, n - 1.5, "axis")]
+
+
+
+def open_book(n):
+    b, m = S(n, ((1.5, 3.5, 14.5, 12.5), 8), ((1.5, 4.5, 18.5, 15.5), 10))
+    d = Path().M(b[0], b[1]).H(m - 1.5).L(m, b[1] + 1.5).L(m + 1.5, b[1]).H(b[2]).V(b[3]).H(m + 1.5).L(m, b[3] + 1.5).L(m - 1.5, b[3]).H(b[0]).Z()
+    return b, m, Part(d.s(), name="book", fill=True, closed=True)
+
+
+@glyph("ReadingMode", "read without distraction: an open book", styles=RF)
+def reading_mode(n):
+    b, m, book = open_book(n)
+    ys, k = S(n, ((7, 9), 2), ((8, 10, 12), 4)) if False else S(n, ((6.5, 9.5), 2), ((8.5, 11.5), 3))
+    return [book] + [il(b[0] + 2, b[0] + 2 + k, y, f"l{i}") for i, y in enumerate(ys)] + [il(b[2] - 2 - k, b[2] - 2, y, f"r{i}") for i, y in enumerate(ys)]
+
+
+@glyph("ReadingList", "things to read later: an open book and its list", styles=RFA)
+def reading_list(n):
+    d, rows = S(n, (Path().M(1.5, 1.5).H(6).L(8, 3).L(10, 1.5).H(14.5).V(8.5).H(10).L(8, 10).L(6, 8.5).H(1.5).Z(), ((1.5, 14.5, 12.5), (1.5, 9.5, 14.5))), (Path().M(1.5, 1.5).H(7.5).L(10, 3.5).L(12.5, 1.5).H(18.5).V(11.5).H(12.5).L(10, 13.5).L(7.5, 11.5).H(1.5).Z(), ((1.5, 18.5, 15.5), (1.5, 11.5, 18.5))))
+    return [Part(d.s(), name="book", fill=True, closed=True)] + [bar_h(*q, f"row{i}", acc=True) for i, q in enumerate(rows)]
+
+
+def tab_of(n):
+    """A tab of a browser, wide and low, on the edge of the page below it."""
+    d = S(n, Path().M(1.5, 11.5).A(1, 2.5, 10.5, sweep=0).V(5.5).A(1, 3.5, 4.5).H(12.5).A(1, 13.5, 5.5).V(10.5).A(1, 14.5, 11.5, sweep=0).Z(), Path().M(1.5, 14.5).A(1, 2.5, 13.5, sweep=0).V(6.5).A(1, 3.5, 5.5).H(16.5).A(1, 17.5, 6.5).V(13.5).A(1, 18.5, 14.5, sweep=0).Z())
+    return [Part(d.s(), name="tab", fill=True, closed=True, join=("foot0", "foot1")), px(1.5, S(n, 11.5, 14.5), name="foot0", join=("tab",)), px(n - 1.5, S(n, 11.5, 14.5), name="foot1", join=("tab",)), il(*S(n, (9.5, 11.5, 7.5), (11.5, 14.5, 9.5)), "title")]
+
+
+glyph("Favicon", "the small picture of a page: a tab with its mark", styles=RFA)(lambda n: tab_of(n) + [Part(circle(*S(n, (6, 8, 2), (7, 10, 2))), role="solid", name="mark", inner=True, acc=True)])
+glyph("Favicon2", "the small picture of a page: a tab with a square mark", styles=RF)(lambda n: tab_of(n) + [sq(S(n, (4, 6, 8, 10), (5, 8, 9, 12)), "mark")])
+
+
+@glyph("OEM", "the maker of the device: a factory", styles=RF)
+def oem(n):
+    p, w = S(n, ([(1.5, 13.5), (1.5, 1.5), (4.5, 1.5), (4.5, 7.5), (8.5, 4.5), (8.5, 7.5), (12.5, 4.5), (14.5, 4.5), (14.5, 13.5)], ((4, 9, 6, 11), (7, 9, 9, 11), (10, 9, 12, 11))), ([(1.5, 17.5), (1.5, 2.5), (5.5, 2.5), (5.5, 9.5), (10.5, 5.5), (10.5, 9.5), (15.5, 5.5), (18.5, 5.5), (18.5, 17.5)], ((5, 12, 7, 15), (9, 12, 11, 15), (13, 12, 15, 15))))
+    return [Part(poly(p, closed=True, r={0: 0.5, 8: 0.5}), name="factory", fill=True, closed=True)] + [sq(q, f"w{i}") for i, q in enumerate(w)]
+
+
+glyph("RotationLock", "the screen does not turn: a turning arrow and a lock", styles=RA, offcentre=True)(lambda n: cut_back(raw("Refresh", n), padlock(n, *S(n, (9.5, 11.5, 14.5, 14.5, 1.5, 8.5), (11.5, 14.5, 18.5, 18.5, 2.5, 10.5)))))
+
+
+
+def key_panel(n, y0, y1):
+    """A small keyboard in whole pixels: a case with one row of keys and the space bar."""
+    xs = S(n, (4, 7, 10), (5, 9, 13))
+    return [bx((1.5, y0, n - 1.5, y1), "panel")] + [sq((x, y0 + 1.5, x + 2, y0 + 3.5), f"key{i}") for i, x in enumerate(xs)]
+
+
+glyph("SIPMove", "move the keyboard on the screen", styles=RFA)(lambda n: key_panel(n, *S(n, (8.5, 13.5), (11.5, 16.5))) + [
+    Part(poly(S(n, [(3.5, 1.5), (1.5, 3.5), (3.5, 5.5)], [(4.5, 2.5), (1.5, 5.5), (4.5, 8.5)])), name="l", acc=True, join=("bar",)), Part(poly(S(n, [(12.5, 1.5), (14.5, 3.5), (12.5, 5.5)], [(15.5, 2.5), (18.5, 5.5), (15.5, 8.5)])), name="r", acc=True, join=("bar",)), bar_h(1.5, n - 1.5, S(n, 3.5, 5.5), "bar", acc=True, join=("l", "r"))])
+glyph("SIPUndock", "take the keyboard off the edge of the screen", styles=RFA)(lambda n: key_panel(n, *S(n, (9.5, 14.5), (13.5, 18.5))) + pointer(*S(n, (7.5, 7.5, 7.5, 1.5), (9.5, 11.5, 9.5, 1.5)), S(n, 3, 4)))
+glyph("SIPRedock", "put the keyboard back on the edge of the screen", styles=RFA)(lambda n: key_panel(n, *S(n, (9.5, 14.5), (13.5, 18.5))) + pointer(*S(n, (7.5, 1.5, 7.5, 7.5), (9.5, 1.5, 9.5, 11.5)), S(n, 3, 4)))
+
+
+@glyph("SearchAndApps", "search the programs", styles=RFA, offcentre=True)
+def search_and_apps(n):
+    a, k = S(n, (((1, 1, 6, 6), (8, 1, 13, 6), (1, 8, 6, 13)), 0.5), (((1, 1, 8, 8), (10, 1, 17, 8), (1, 10, 8, 17)), 0.5))
+    lens, r, end = S(n, ((10.5, 10.5), 2, 14.5), ((13.5, 13.5), 3, 18.5))
+    s = lens[0] + r * math.sqrt(0.5)
+    return [bx((q[0] + 0.5, q[1] + 0.5, q[2] - 0.5, q[3] - 0.5), f"tile{i}") for i, q in enumerate(a)] + [Part(circle(*lens, r), name="lens", closed=True, acc=True, join=("grip",)), Part(poly([(s, s), (end, end)]), name="grip", acc=True, join=("lens",))]
+
+
+@glyph("LEDLight", "a light (LED) on the device", styles=RFA)
+def led_light(n):
+    d, y, legs, r = S(n, (Path().M(5.5, 9.5).V(6.5).A(2.5, 10.5, 6.5).V(9.5), (3.5, 12.5, 9.5), ((6, 11, 7, 15), (9, 11, 10, 15)), (((8, 1.5), None),)), (Path().M(6.5, 12.5).V(8.5).A(3.5, 13.5, 8.5).V(12.5), (4.5, 15.5, 12.5), ((7, 14, 8, 19), (12, 14, 13, 19)), ()))
+    q = S(n, (((2.5, 6.5), (1.5, 6.5)), ((13.5, 6.5), (14.5, 6.5)), ((4.5, 2.5), (3.5, 1.5)), ((11.5, 2.5), (12.5, 1.5))), (((3.5, 8.5), (1.5, 8.5)), ((16.5, 8.5), (18.5, 8.5)), ((5.5, 3.5), (3.5, 1.5)), ((14.5, 3.5), (16.5, 1.5))))
+    return [Part(d.s() + "Z", name="dome", fill=True, closed=True, join=("rim",)), bar_h(*y, "rim", join=("dome",))] + [sq(p, f"leg{i}", inner=False) for i, p in enumerate(legs)] + [Part(poly(list(p)), name=f"ray{i}", acc=True) for i, p in enumerate(q)]
+
+
+@glyph("DataSense", "how much data was used", styles=RA)
+def data_sense(n):
+    c, r = S(n, (8, 6.5), (10, 8.5))
+    return [Part(arc(c, c, r, 5, 265), name="rest"), Part(Path().M(c + 1, c - 1).V(1).A(r - 0.5, n - 1, c - 1).Z().s(), role="solid", name="used", acc=True)]
+
+
+@glyph("DataSenseBar", "how much data was used, as a bar", styles=RFA)
+def data_sense_bar(n):
+    b, f = S(n, ((1.5, 5.5, 14.5, 10.5), (3, 7, 9, 9)), ((1.5, 6.5, 18.5, 13.5), (3, 8, 11, 12)))
+    return [bx(b, "bar"), sq(f, "used", acc=True)]
+
+
+@glyph("Light", "light: a lamp that shines down", styles=RFA)
+def light(n):
+    m, d, base, q = S(n, (8, [(5.5, 4.5), (9.5, 4.5), (13.5, 8.5), (1.5, 8.5)], 1.5, (((8, 11), (8, 14.5)), ((4.5, 11.5), (3.5, 13.5)), ((11.5, 11.5), (12.5, 13.5)))), (10, [(6.5, 5.5), (12.5, 5.5), (17.5, 11.5), (1.5, 11.5)], 1.5, (((10, 14), (10, 18.5)), ((5.5, 14.5), (4.5, 17.5)), ((14.5, 14.5), (15.5, 17.5)))))
+    rays_ = S(n, ((7.5, 10.5, 14.5), (3.5, 10.5, 12.5), (11.5, 10.5, 12.5)), ((9.5, 13.5, 18.5), (4.5, 13.5, 16.5), (14.5, 13.5, 16.5)))
+    return [Part(poly(d, closed=True, r=0.5), name="shade", fill=True, closed=True, join=("cord",)), bar_v(math.floor(m) - 0.5, base, d[0][1], "cord", join=("shade",))] + [bar_v(*p, f"ray{i}", acc=True) for i, p in enumerate(rays_)]
+
+
+@glyph("Effects", "effects: three sparkles", styles=RO)
+def effects(n):
+    return [Part(sparkle(*q), role="solid", name=f"s{i}") if isinstance(sparkle(*q), str) else sparkle(*q, name=f"s{i}") for i, q in enumerate(S(n, ((6.5, 8.5, 5), (12.5, 3.5, 2), (12.5, 12.5, 2)), ((7.5, 11.5, 6), (15.5, 4.5, 3), (15.5, 15.5, 3))))]
+
+
+@glyph("PhotoCollection", "a collection of pictures", styles=RF)
+def photo_collection(n):
+    b, back, hill, cut, sun = S(n, ((1.5, 4.5, 11.5, 14.5), [(4.5, 1.5), (14.5, 1.5), (14.5, 11.5)], [(1.5, 12.5), (5.5, 8.5), (10.5, 13.5)], [(2.5, 11.5), (5.5, 8.5), (10.5, 13.5)], (8, 6, 10, 8)), ((1.5, 5.5, 14.5, 18.5), [(5.5, 1.5), (18.5, 1.5), (18.5, 14.5)], [(1.5, 15.5), (6.5, 10.5), (13.5, 17.5)], [(2.5, 14.5), (6.5, 10.5), (13.5, 17.5)], (10, 8, 12, 10)))
+    return [Part(poly(back, r={1: 0.5}), name="back"), bx(b, "front", join=("hill",)), Part(poly(hill), name="hill", inner=True, join=("front",), knock_d=poly(cut)), sq(sun, "sun")]
+
+
+glyph("RedEye", "take the red out of an eye", styles=RFA, offcentre=True)(lambda n: cut_back(small_eye(n, *S(n, (6, 1.5, 14.5, 4.5, 2), (7, 1.5, 18.5, 5.5, 3))), badge(n, "x")))
+
+
+def screen_foot(n, *inside):
+    return desk_monitor(n) + list(inside)
+
+
+@glyph("SetlockScreen", "choose the picture of the lock screen", styles=RF)
+def setlock_screen(n):
+    case, w, top = S(n, ((5, 6, 11, 9), 1.5, 5.5), ((7, 8, 13, 12), 1.5, 6.5))
+    c = n / 2
+    return desk_monitor(n) + [sq(case, "case", join=("bow",)), Part(Path().M(c - w, case[1] + 0.5).V(top - 0.5).A(w, c + w, top - 0.5).V(case[1] + 0.5).s(), name="bow", inner=True, join=("case",))]
+
+
+@glyph("SettingsDisplaySound", "the settings of the display and the sound", styles=RFA, offcentre=True)
+def settings_display_sound(n):
+    p, wv = S(n, ([(7, 11), (9, 11), (11, 9), (11, 15), (9, 13), (7, 13)], (12, 12, 2)), ([(9, 14), (11, 14), (14, 11), (14, 19), (11, 16), (9, 16)], (15, 15, 3)))
+    m = [Part(poly(p, closed=True), role="solid", name="speaker", acc=True), Part(arc(p[2][0], (p[2][1] + p[3][1]) / 2, S(n, 3.0, 4.0), 315, 45), name="wave", acc=True)]
+    return cut_back([bx((1.5, 1.5, n - 1.5, S(n, 11.5, 14.5)), "screen")], m)
+
+
+@glyph("ShareBroadband", "share the mobile connection", styles=RO, offcentre=True)
+def share_broadband(n):
+    hs, xs, w = S(n, ((3, 6, 9), (1, 4, 7), 2), ((4, 8, 12), (1, 5, 9), 3))
+    top = n - 1
+    r = S(n, (3.5, 6.5), (4.5, 8.5))
+    c = S(n, (8.5, 7.5), (10.5, 9.5))
+    return [Part(rrect(x, top - h, x + w, top, 0), role="solid", name=f"bar{i}") for i, (x, h) in enumerate(zip(xs, hs))] + pointer(*S(n, (9.5, 2.5, 14.5, 2.5), (12.5, 3.5, 18.5, 3.5)), S(n, 1, 2)) if False else \
+           [Part(rrect(x, top - h, x + w, top, 0), role="solid", name=f"bar{i}") for i, (x, h) in enumerate(zip(xs, hs))] + [Part(arc(S(n, 9.5, 12.5), S(n, 5.5, 7.5), q, 270, 360), name=f"wave{i}") for i, q in enumerate(S(n, (2, 4), (3, 6)))]
+
+
+@glyph("DialUp", "a connection over the telephone line", styles=RFA)
+def dial_up(n):
+    b, leds, r = S(n, ((1.5, 9.5, 14.5, 14.5), ((4, 11, 6, 13), (8, 11, 12, 13)), None), ((1.5, 12.5, 18.5, 18.5), ((4, 14, 6, 17), (9, 14, 15, 17)), None))
+    k = S(n, 7.5, 9.5)
+    a = S(n, Path().M(2.5, 6.5).V(5.5).A(3, 5.5, 2.5).H(10.5).A(3, 13.5, 5.5).V(6.5), Path().M(3.5, 8.5).V(6.5).A(4, 7.5, 2.5).H(12.5).A(4, 16.5, 6.5).V(8.5))
+    ends = S(n, ((2, 5, 5, 7), (11, 5, 14, 7)), ((2, 7, 6, 10), (14, 7, 18, 10)))
+    return [bx(b, "modem")] + [sq(q, f"led{i}") for i, q in enumerate(leds)] + [Part(a.s(), name="grip", acc=True, join=("e0", "e1"))] + [sq(q, f"e{i}", inner=False, acc=True, r=0.5, join=("grip",)) for i, q in enumerate(ends)]
+
+
+@glyph("Vibrate", "the phone vibrates", styles=RFA)
+def vibrate(n):
+    b, foot, l_, r_ = S(n, ((5.5, 1.5, 10.5, 14.5), (7, 11, 9, 12), [(3.5, 4.5), (1.5, 6.5), (3.5, 8.5), (1.5, 10.5)], None), ((6.5, 1.5, 13.5, 18.5), (9, 15, 11, 16), [(4.5, 5.5), (1.5, 8.5), (4.5, 11.5), (1.5, 14.5)], None))
+    return [bx(b, "phone"), sq(S(n, (7, 11, 9, 13), (9, 14, 11, 16)), "button"), Part(poly(l_), name="left", acc=True), Part(poly([(n - x, y) for x, y in l_]), name="right", acc=True)]
+
+
+# ---- what the status row of a phone shows
+def transfer(n, x=None):
+    """An arrow up and an arrow down, side by side."""
+    a, b, k = S(n, (4.5, 11.5, 3), (5.5, 14.5, 4))
+    return [q for i, (x, y0, y1) in enumerate(((a, n - 1.5, 1.5), (b, 1.5, n - 1.5))) for q in pointer(x, y0, x, y1, k, i)]
+
+
+def small_transfer(n):
+    return badge(n, "sync")
+
+
+glyph("StatusDataTransfer", "data goes to and fro", styles=RO)(lambda n: transfer(n))
+glyph("StatusDataTransferVPN", "data goes to and fro through a VPN", styles=RO, offcentre=True)(lambda n: moved_up(n) + shield_low(n))
+
+
+def moved_up(n):
+    a, b, y, k = S(n, (3.5, 8.5, (1.5, 9.5), 2), (4.5, 11.5, (1.5, 9.5), 3))
+    return [q for i, (x, y0, y1) in enumerate(((a, y[1], y[0]), (b, y[0], y[1]))) for q in pointer(x, y0, x, y1, k, i)]
+
+
+def shield_low(n):
+    return badge(n, "shield")
+
+
+glyph("StatusDataTransferRoaming", "data goes to and fro while roaming", styles=RO, offcentre=True)(lambda n: moved_up(n) + roaming_mark(n))
+
+
+def sglte(n, *more):
+    """Two networks at once: two sets of bars, one above the other."""
+    xs, hs, w, y = S(n, ((1, 4, 7), (2, 4, 6), 2, (7, 15)), ((1, 5, 9), (3, 5, 8), 3, (9, 19)))
+    return [Part(rrect(x, base - h, x + w, base, 0), role="solid", name=f"bar{j}{i}") for j, base in enumerate(y) for i, (x, h) in enumerate(zip(xs, hs))] + list(more)
+
+
+glyph("StatusSGLTE", "two mobile networks at once", styles=RO, offcentre=True)(lambda n: moved(sglte(n), 3))
+glyph("StatusSGLTECell", "two mobile networks at once, with the cell tower", styles=RO, offcentre=True)(lambda n: sglte(n, Part(poly(S(n, [(10.5, 1.5), (12.5, 3.5), (14.5, 1.5)], [(14.5, 1.5), (16.5, 3.5), (18.5, 1.5)])), name="arms", join=("mast", "a0", "a1")), bar_v(S(n, 12.5, 16.5), S(n, 3.5, 3.5), S(n, 6.5, 8.5), "mast", join=("arms",)), px(S(n, 10.5, 14.5), 1.5, name="a0", join=("arms",)), px(S(n, 14.5, 18.5), 1.5, name="a1", join=("arms",))))
+glyph("StatusSGLTEDataVPN", "two mobile networks at once, through a VPN", styles=RO, offcentre=True)(lambda n: sglte(n) + small_shield(n))
+
+
+def small_shield(n):
+    x, y, m, h = S(n, (10, 1, 5, 5), (13, 1, 6, 7))
+    c = x + m / 2
+    return [Part(Path().M(x, y).H(x + m).V(y + h / 2).C(x + m, y + h * 0.78, c + m * 0.2, y + h * 0.92, c, y + h).C(c - m * 0.2, y + h * 0.92, x, y + h * 0.78, x, y + h / 2).Z().s(), role="solid", name="shield")]
+
+
+# ---------------------------------------------------------------- batch: devices at the counter, on the head and in the ear
+for _name, _base, _kind, _say in (("PhoneResumeAlert", "CellPhone", "bang", "go on from the phone: something needs you"), 
+                                  ("FindMyPhone", "CellPhone", "search", "find the phone"), ("WebSearch", "Globe", "search", "search the web"), ("LeaveChat", "Comment", "right", "leave the chat"),
+                                  ("DevUpdate", "Code", "down", "an update for developers"),
+                                  ("NetworkSharing", "Network", "up", "share on the network")):
+    glyph(_name, _say, styles=RFA, offcentre=True)(with_badge(_base, _kind))
+@glyph("ResetDevice", "set the device back to new", styles=RFA)
+def reset_device(n):
+    c, q, k = S(n, ((8, 9), 3.5, 2), ((10, 11), 4.5, 3))
+    return [frame_(n, "device")] + [setattr(p, "inner", True) or p for p in ring_arrow(*c, q, 3, True, k, run=S(n, 2.5, 2.5), hacc=True, acc=True)]
+
+
+
+glyph("LockFeedback", "feedback that is locked", styles=RFA)(lambda n: [bubble(n, wide=False), sq(S(n, (4, 6, 11, 10), (6, 8, 13, 13)), "case", acc=True, r=0.5, join=("bow",)),
+    Part(S(n, Path().M(5.5, 6.5).V(5.5).A(2, 9.5, 5.5).V(6.5), Path().M(7.5, 8.5).V(6.5).A(2, 11.5, 6.5).V(8.5)).s(), name="bow", inner=True, acc=True, join=("case",))])
+
+
+@glyph("DynamicLock", "lock when the phone goes away", styles=RFA, offcentre=True)
+def dynamic_lock(n):
+    q = S(n, [(1.5, 4.5), (7.5, 10.5), (4.5, 13.5), (4.5, 1.5), (7.5, 4.5), (1.5, 10.5)], [(1.5, 5.5), (9.5, 13.5), (5.5, 17.5), (5.5, 1.5), (9.5, 5.5), (1.5, 13.5)])
+    return [Part(poly(q), name="rune", join=("top", "foot")), px(*q[3], name="top", join=("rune",)), px(*q[2], name="foot", join=("rune",))] + padlock(n, *S(n, (9.5, 11.5, 14.5, 14.5, 1.5, 7.5), (11.5, 14.5, 18.5, 18.5, 2.5, 9.5)))
+
+
+@glyph("MyNetwork", "my network", styles=RFA, offcentre=True)
+def my_network(n):
+    own = moved(badge(n, "net"), -1)
+    for p in own:
+        p.join = tuple(p.join) + ("wires",)
+    return [p for p in raw("Network", n) if p.name != "right"] + own
+
+
+def quarantine(n):
+    mark = badge(n, "shield")
+    mark[0].name = "guard"                                # the folder is cut square, so no bridge is left under the shield
+    return cut_back(raw("Folder", n), mark)
+
+
+glyph("QuarentinedItems", "items that are held in quarantine", styles=RFA, offcentre=True)(quarantine)
+glyph("GoToMessage", "go to the message", styles=RFA, offcentre=True)(lambda n: cut_back(moved(raw("Mail", n), 0, -2), badge(n, "right")))
+glyph("DocumentManagement", "manage documents", styles=RFA, offcentre=True)(lambda n: cut_back(raw("Document", n), gear_badge(n)))
+mirrored("QuarentinedItemsMirrored", "QuarentinedItems")
+mirrored("LeaveChatMirrored", "LeaveChat")
+mirrored("SubscriptionAddMirrored", "SubscriptionAdd")
+mirrored("DateTimeMirrored", "DateTime")
+mirrored("ActionCenterNotificationMirrored", "ActionCenterNotification")
+
+
+def tick_in(n, x, y, big_=False):
+    """A check mark inside a body, its lowest pixel at (x, y)."""
+    k, m = S(n, *big_) if isinstance(big_, tuple) else (S(n, 2, 3), S(n, 4, 5)) if big_ else (1, S(n, 2, 3))
+    return Part(poly([(x - k, y - k), (x, y), (x + m, y - m)]), name="tick", inner=True)
+
+
+for _name, _base, _at, _big in (("TabletSelected", "Tablet", ((6.5, 9.5), (8.5, 11.5)), True), ("MobileSelected", "CellPhone", ((7.5, 8.5), (8.5, 10.5)), False), ("LaptopSelected", "DeviceLaptopNoPic", ((6.5, 8.5), (9.5, 10.5)), ((1, 3), (3, 4))), ("TVMonitorSelected", "DeviceMonitorNoPic", ((6.5, 7.5), (8.5, 9.5)), True)):
+    glyph(_name, "the device that was chosen", styles=RF)(lambda n, b=_base, q=_at, g=_big: raw(b, n) + [tick_in(n, *S(n, *q), g)])
+
+
+def wall_screen(n):
+    b, y, legs = S(n, ((1.5, 1.5, 14.5, 9.5), 10, ((5.5, 3.5), (10.5, 12.5))), ((1.5, 1.5, 18.5, 12.5), 13, ((6.5, 3.5), (13.5, 16.5))))
+    return [bx(b, "screen", join=("leg0", "leg1"))] + [Part(poly([(a, b[3]), (c, n - 1.5)]), name=f"leg{i}", join=("screen",)) for i, (a, c) in enumerate(legs)]
+
+
+glyph("SurfaceHub", "a large touch screen for a room, on its stand", styles=RF)(lambda n: wall_screen(n) + [Part(poly(S(n, [(4.5, 6.5), (6.5, 4.5), (8.5, 6.5), (10.5, 4.5)], [(5.5, 8.5), (8.5, 5.5), (11.5, 8.5), (14.5, 5.5)])), name="ink", inner=True)])
+glyph("SurfaceHubSelected", "the room's touch screen, chosen", styles=RF)(lambda n: wall_screen(n) + [tick_in(n, *S(n, (6.5, 7.5), (8.5, 9.5)), True)])
+glyph("AddSurfaceHub", "add a large touch screen", styles=RFA, offcentre=True)(lambda n: cut_back(wall_screen(n), badge(n, "plus")))
+
+
+@glyph("HMD", "a headset for mixed reality: goggles with their strap", styles=RF)
+def hmd(n):
+    d, s = S(n, (Path().M(3, 7.5).H(13).A(1.5, 14.5, 9).V(12).A(1.5, 13, 13.5).H(10.5).L(9.5, 11.5).H(6.5).L(5.5, 13.5).H(3).A(1.5, 1.5, 12).V(9).A(1.5, 3, 7.5).Z(), Path().M(3.5, 5.5).A(3, 6.5, 2.5).H(9.5).A(3, 12.5, 5.5)),
+             (Path().M(3.5, 9.5).H(16.5).A(2, 18.5, 11.5).V(15.5).A(2, 16.5, 17.5).H(13.5).L(11.5, 14.5).H(8.5).L(6.5, 17.5).H(3.5).A(2, 1.5, 15.5).V(11.5).A(2, 3.5, 9.5).Z(), Path().M(4.5, 7.5).A(5, 9.5, 2.5).H(10.5).A(5, 15.5, 7.5)))
+    return [Part(d.s(), name="goggles", fill=True, closed=True, join=("strap",)), Part(s.s(), name="strap", join=("goggles",))]
+
+
+def visor(n):
+    """A wide visor with room for the nose, and a low band that stands clear behind it."""
+    band, glass = S(n, (Path().M(1.5, 5.5).A(2, 3.5, 3.5).H(12.5).A(2, 14.5, 5.5), Path().M(3, 7.5).H(13).A(1.5, 14.5, 9).V(11).A(2.5, 12, 13.5).H(10).A(2, 6, 13.5, sweep=0).H(4).A(2.5, 1.5, 11).V(9).A(1.5, 3, 7.5).Z()),
+                    (Path().M(1.5, 7.5).A(3, 4.5, 4.5).H(15.5).A(3, 18.5, 7.5), Path().M(3.5, 9.5).H(16.5).A(2, 18.5, 11.5).V(14.5).A(3, 15.5, 17.5).H(12.5).A(2.5, 7.5, 17.5, sweep=0).H(4.5).A(3, 1.5, 14.5).V(11.5).A(2, 3.5, 9.5).Z()))
+    return moved([Part(band.s(), name="band"), Part(glass.s(), name="glass", fill=True, closed=True)], 0, -S(n, 0, 1))
+
+
+
+glyph("HoloLens", "a holographic headset: a visor on a band", styles=RF)(visor)
+glyph("HoloLensSelected", "the holographic headset, chosen", styles=RO, offcentre=True)(lambda n: cut_back(solid(visor(n)), badge(n, "check")))
+
+
+@glyph("Glasses2", "glasses", styles=RF)
+def glasses2(n):
+    r, xs, y, br, arms = S(n, (2.5, (4, 12), 10, (6.5, 9.5, 9.5), (((1.5, 9.5), (1.5, 5.5), (3.5, 3.5)), ((14.5, 9.5), (14.5, 5.5), (12.5, 3.5)))), (3.5, (5, 15), 12, (8.5, 11.5, 11.5), (((1.5, 11.5), (1.5, 6.5), (4.5, 3.5)), ((18.5, 11.5), (18.5, 6.5), (15.5, 3.5)))))
+    return [Part(circle(x, y, r), name=f"lens{i}", fill=True, closed=True, join=("bridge", f"arm{i}")) for i, x in enumerate(xs)] + [bar_h(*br, "bridge", join=("lens0", "lens1"))] + [Part(poly(list(q)), name=f"arm{i}", join=(f"lens{i}",)) for i, q in enumerate(arms)]
+
+
+def with_small(base, box_, foot=None):
+    """A device with a smaller one in front of it, at the lower right."""
+    def draw(n):
+        x0, y0 = S(n, *box_)
+        e = n - 1.5
+        front = [Part(rrect(x0, y0, e, e, 0.5), name="front", fill=True, closed=True), Part(rrect((x0 + e) / 2 - 1, e - 3.5, (x0 + e) / 2 + 1, e - 1.5, 0) if (e - x0) % 2 else rrect((x0 + e) / 2 - 0.5, e - 2.5, (x0 + e) / 2 + 0.5, e - 1.5, 0), role="solid", name="key", inner=True)]
+        return cut_back(raw(base, n), front[:1]) + front[1:]
+    return draw
+
+
+glyph("Devices2", "a computer and a phone", styles=RF, offcentre=True)(lambda n: moved(with_small("DeviceLaptopNoPic", ((9.5, 6.5), (13.5, 8.5)))(n), 0, -1))
+glyph("Devices3", "a display and a tablet", styles=RF, offcentre=True)(lambda n: [p for p in with_small("DeviceMonitorNoPic", ((8.5, 6.5), (10.5, 8.5)))(n) if p.name not in ("foot", "neck")])
+glyph("PhoneDesktop", "a phone beside a display", styles=RF, offcentre=True)(with_small("DeviceMonitorNoPic", ((9.5, 6.5), (13.5, 8.5))))
+
+
+@glyph("Devices4", "a tablet and a watch", styles=RF, offcentre=True)
+def devices4(n):
+    a, w, s = S(n, ((1.5, 1.5, 9.5, 14.5), (11.5, 6.5, 14.5, 10.5), ((12, 3, 14, 5), (12, 12, 14, 14))), ((1.5, 1.5, 11.5, 18.5), (13.5, 7.5, 18.5, 12.5), ((14, 4, 18, 6), (14, 14, 18, 16))))
+    return [bx(a, "tablet"), il(*S(n, (4.5, 6.5, 12.5), (5.5, 7.5, 15.5)), "key"), bx(w, "watch")] + [sq(q, f"strap{i}", inner=False) for i, q in enumerate(s)]
+
+
+@glyph("GatewayRouter", "a router: a box with two aerials", styles=RF)
+def gateway_router(n):
+    b, xs, y, led = S(n, ((1.5, 8.5, 14.5, 13.5), (3.5, 12.5), 1.5, ((4, 10, 6, 12), (8, 10, 12, 12))), ((1.5, 11.5, 18.5, 17.5), (4.5, 15.5), 2.5, ((4, 13, 7, 16), (10, 13, 16, 16))))
+    return [bx(b, "box", join=("a0", "a1"))] + [bar_v(x, y, b[1], f"a{i}", join=("box",)) for i, x in enumerate(xs)] + [sq(q, f"led{i}") for i, q in enumerate(led)]
+
+
+@glyph("NetworkAdapter", "a network adapter: a card with its plug", styles=RF)
+def network_adapter(n):
+    b, pins, port, br = S(n, ((3.5, 3.5, 14.5, 10.5), ((6, 11, 8, 14), (10, 11, 12, 14)), (7, 5, 11, 9), (1.5, 1.5, 14.5)), ((4.5, 4.5, 18.5, 14.5), ((7, 15, 10, 18), (13, 15, 16, 18)), (9, 7, 14, 12), (1.5, 1.5, 18.5)))
+    return [Part(poly([(br[0], br[1]), (b[0], br[1]), (b[0], br[2])]), name="bracket", join=("card",)), bx(b, "card", join=("bracket", "pin0", "pin1")), sq(port, "chip")] + [sq(q, f"pin{i}", inner=False, join=("card",)) for i, q in enumerate(pins)]
+
+
+@glyph("NetworkPhysical", "a network of machines", styles=RF)
+def network_physical(n):
+    t, k, y, m = S(n, ((5.5, 1.5, 9.5, 5.5), ((1.5, 10.5, 5.5, 14.5), (9.5, 10.5, 13.5, 14.5)), 8.5, 7.5), ((7.5, 1.5, 12.5, 6.5), ((1.5, 13.5, 6.5, 18.5), (13.5, 13.5, 18.5, 18.5)), 10.5, 10.5))
+    xs = [math.ceil((q[0] + q[2]) / 2) - 0.5 for q in k]
+    m = math.ceil((t[0] + t[2]) / 2) - 0.5
+    return [bx(t, "top", join=("tree",))] + [bx(q, f"m{i}", join=("tree",)) for i, q in enumerate(k)] + [Part(Path().M(m, t[3]).V(y).M(xs[0], k[0][1]).V(y).H(xs[1]).V(k[1][1]).s(), name="tree", join=("top", "m0", "m1"))]
+
+
+@glyph("IOT", "connected things: a chip and what it reaches", styles=RFA)
+def iot(n):
+    a, b, d = S(n, (5.5, 9.5, ((7, 1, 8, 1),)), (6.5, 12.5, None))
+    m = mid(n)
+    ends = S(n, ((6, 1, 9, 3), (6, 12, 9, 14), (1, 6, 3, 9), (12, 6, 14, 9)), ((8, 1, 11, 4), (8, 15, 11, 18), (1, 8, 4, 11), (15, 8, 18, 11)))
+    links = ((m, ends[0][3], a), (m, b, ends[1][1]))
+    out = [bx((a, a, b, b), "chip", join=("v0", "v1", "x0", "x1"))]
+    out += [bar_v(m, math.floor(p) + 0.5, q, f"v{i}", join=("chip", f"e{i}")) for i, (p, q) in enumerate(((ends[0][3] - 1, a), (b, ends[1][1] + 1)))]
+    out += [bar_h(math.floor(p) + 0.5, q, m, f"x{i}", join=("chip", f"e{i + 2}")) for i, (p, q) in enumerate(((ends[2][2] - 1, a), (b, ends[3][0] + 1)))]
+    return out + [sq(q, f"e{i}", inner=False, acc=True, r=0.5, join=(("v0", "v1", "x0", "x1")[i],)) for i, q in enumerate(ends)]
+
+
+@glyph("StorageTape", "tape storage: a cassette", styles=RF)
+def storage_tape(n):
+    b, reels, q, foot, kf = S(n, ((1.5, 2.5, 14.5, 13.5), ((5, 7), (11, 7)), 1.5, [(3.5, 13.5), (5.5, 11.5), (10.5, 11.5), (12.5, 13.5)], [(4.5, 12.5), (5.5, 11.5), (10.5, 11.5), (11.5, 12.5)]),
+                              ((1.5, 3.5, 18.5, 16.5), ((6, 9), (14, 9)), 2.5, [(4.5, 16.5), (6.5, 14.5), (13.5, 14.5), (15.5, 16.5)], [(5.5, 15.5), (6.5, 14.5), (13.5, 14.5), (14.5, 15.5)]))
+    return [bx(b, "case", join=("foot",))] + [Part(circle(*c, q), name=f"reel{i}", inner=True, closed=True) for i, c in enumerate(reels)] + [Part(poly(foot), name="foot", inner=True, join=("case",), knock_d=poly(kf))]
+
+
+glyph("StorageNetworkWireless", "storage on the wireless network", styles=RFA)(lambda n: [bx(S(n, (1.5, 9.5, 14.5, 14.5), (1.5, 12.5, 18.5, 18.5)), "drive"), sq(S(n, (10, 11, 12, 13), (13, 14, 16, 17)), "led"), il(*S(n, (4.5, 6.5, 12.5), (4.5, 8.5, 15.5)), "slot")] +
+                                                                                       [Part(arc(n / 2, S(n, 8, 10), q, 225, 315), name=f"wave{i}", acc=True) for i, q in enumerate(S(n, (3, 6.5), (4, 8.5)))])
+
+
+@glyph("Sensor", "a sensor that feels what comes near", styles=RA)
+def sensor(n):
+    c, rs = n / 2, S(n, (3.5, 6.5), (4.5, 8.5))
+    return [Part(circle(c, c, 2), name="point", role="solid")] + [Part(arc(c, c, r, a, b), name=f"w{i}{k}", acc=True) for i, r in enumerate(rs) for k, (a, b) in enumerate(((294, 336), (24, 66), (114, 156), (204, 246)))][:4] + \
+           [Part(arc(c, c, rs[1], a, b), name=f"f{k}", acc=True) for k, (a, b) in enumerate(((282, 348), (12, 78), (102, 168), (192, 258)))]
+
+
+@glyph("WiredUSB", "a USB cable", styles=RF)
+def wired_usb(n):
+    plug, body_, m, pins = S(n, ((4.5, 1.5, 10.5, 5.5), (3.5, 5.5, 11.5, 10.5), 7.5, ((6, 3, 7, 4), (8, 3, 9, 4))), ((5.5, 1.5, 13.5, 6.5), (4.5, 6.5, 14.5, 13.5), 9.5, ((7, 3, 9, 5), (10, 3, 12, 5))))
+    return [Part(poly([(plug[0], plug[3]), (plug[0], plug[1]), (plug[2], plug[1]), (plug[2], plug[3])]), name="plug", join=("body",)), bx(body_, "body", r=1, join=("plug", "cord")), bar_v(m, body_[3], n - 1.5, "cord", join=("body",))] + [sq(q, f"pin{i}", inner=False) for i, q in enumerate(pins)]
+
+
+
+glyph("WirelessUSB", "USB without a cable", styles=RFA, offcentre=True)(lambda n: moved([p for p in raw("WiredUSB", n) if p.name != "cord"], -S(n, 2, 3), 2) + [Part(arc(*S(n, (8.5, 10), (9.5, 12)), q, *(S(n, (338, 22), (328, 32)) if i == 0 else (320, 40))), name=f"wave{i}", acc=True) for i, q in enumerate(S(n, (4, 6), (5, 9)))])
+
+
+
+@glyph("ReceiptPrinter", "a printer for receipts", styles=RF)
+def receipt_printer(n):
+    b, pap, rows = S(n, ((1.5, 1.5, 14.5, 6.5), [(3.5, 4.5), (3.5, 14.5), (5.5, 12.5), (7.5, 14.5), (8.5, 14.5), (10.5, 12.5), (12.5, 14.5), (12.5, 4.5)], ((6.5, 9.5, 8.5), (6.5, 9.5, 10.5))),
+                     ((1.5, 1.5, 18.5, 7.5), [(4.5, 5.5), (4.5, 18.5), (7.5, 15.5), (9.5, 17.5), (10.5, 17.5), (12.5, 15.5), (15.5, 18.5), (15.5, 5.5)], ((7.5, 12.5, 10.5), (7.5, 12.5, 12.5))))
+    return [Part(poly([(b[0], b[3]), (b[0], b[1]), (b[2], b[1]), (b[2], b[3])], r={1: 0.5, 2: 0.5}), name="printer"), Part(poly(pap, closed=True), name="paper", fill=True, closed=True)] + [il(*q, f"row{i}") for i, q in enumerate(rows)]
+
+
+@glyph("PrintfaxPrinterFile", "print to a file", styles=RFA, offcentre=True)
+def print_to_file(n):
+    return cut_back(raw("Print", n), pointer(*S(n, (12.5, 8.5, 12.5, 14.5), (15.5, 10.5, 15.5, 18.5)), S(n, 2, 3)))
+
+
+@glyph("MagStripeReader", "a reader for the stripe of a card", styles=RFA)
+def mag_stripe(n):
+    card, stripe, base, slot = S(n, ((1.5, 1.5, 14.5, 8.5), (2, 4, 14, 6), (3.5, 8.5, 12.5, 14.5), (6.5, 11.5, 9.5)), ((1.5, 1.5, 18.5, 10.5), (2, 4, 18, 6), (4.5, 10.5, 15.5, 18.5), (7.5, 14.5, 12.5)))
+    return [Part(poly([(card[0], card[3] - 2), (card[0], card[1]), (card[2], card[1]), (card[2], card[3] - 2)], r={1: 0.5, 2: 0.5}), name="card", acc=True, join=("stripe",)), sq(stripe, "stripe", inner=False, acc=True, join=("card",)), bx(base, "reader"), il(slot[0], slot[2], slot[1], "slot")]
+
+
+@glyph("ChipCardCreditCardReader", "a reader for the chip of a card", styles=RFA)
+def chip_reader(n):
+    card, chip, base, keys = S(n, ((2.5, 1.5, 13.5, 7.5), (4, 3, 7, 5), (1.5, 7.5, 14.5, 14.5), ((4, 10, 6, 12), (7, 10, 9, 12), (10, 10, 12, 12))), ((3.5, 1.5, 16.5, 9.5), (5, 3, 9, 6), (1.5, 9.5, 18.5, 18.5), ((4, 13, 6, 15), (9, 13, 11, 15), (14, 13, 16, 15))))
+    return [Part(poly([(card[0], card[3] - 2), (card[0], card[1]), (card[2], card[1]), (card[2], card[3] - 2)], r={1: 0.5, 2: 0.5}), name="card", acc=True), sq(chip, "chip", inner=False, acc=True), bx(base, "reader")] + [sq(q, f"key{i}") for i, q in enumerate(keys)]
+
+
+@glyph("BarcodeScanner", "scan a bar code", styles=RA)
+def barcode_scanner(n):
+    xs, y = S(n, (((4, 5), (6, 8), (9, 10), (11, 12)), (4, 12)), (((5, 6), (7, 9), (11, 12), (13, 15)), (5, 15)))
+    return [setattr(p, "acc", True) or p for p in corners(n, False)] + [sq((a, y[0], b, y[1]), f"bar{i}", inner=False) for i, (a, b) in enumerate(xs)]
+
+
+@glyph("CashDrawer", "a cash drawer", styles=RF)
+def cash_drawer(n):
+    top, d, h = S(n, ([(3.5, 6.5), (3.5, 2.5), (12.5, 2.5), (12.5, 6.5)], (1.5, 8.5, 14.5, 13.5), (6.5, 9.5, 11.5)), ([(4.5, 8.5), (4.5, 3.5), (15.5, 3.5), (15.5, 8.5)], (1.5, 10.5, 18.5, 16.5), (7.5, 12.5, 13.5)))
+    return [Part(poly(top, r={1: 0.5, 2: 0.5}), name="case"), Part(S(n, rrect(7, 4, 9, 6, 0.5), rrect(9, 6, 11, 8, 0.5)), role="solid", name="coin"), bx(d, "drawer"), il(*h, "handle")]
+
+
+@glyph("PINPad", "a pad to type a PIN", styles=RF)
+def pin_pad(n):
+    b, s, xs, ys = S(n, ((2.5, 1.5, 13.5, 14.5), (4, 3, 12, 5), (4, 7, 10), (7, 11)), ((3.5, 1.5, 16.5, 18.5), (6, 4, 14, 7), (6, 9, 12), (9, 13)))
+    return [bx(b, "pad"), sq(s, "screen")] + [sq((x, y, x + 2, y + 2), f"key{j}{i}") for j, y in enumerate(ys) for i, x in enumerate(xs)]
+
+
+@glyph("LineDisplay", "the display that faces the customer", styles=RF)
+def line_display(n):
+    b, m, t = S(n, ((1.5, 1.5, 14.5, 7.5), 8, (4.5, 11.5, 4.5)), ((1.5, 1.5, 18.5, 9.5), 10, (4.5, 15.5, 5.5)))
+    return [bx(b, "display", join=("pole",)), il(*t, "text"), sq((m - 1, b[3] + 0.5, m + 1, n - 2), "pole", inner=False, join=("display", "foot")), bar_h(m - S(n, 3.5, 4.5), m + S(n, 3.5, 4.5), n - 1.5, "foot", join=("pole",))]
+
+
+@glyph("GenericScan", "scan", styles=RA)
+def generic_scan(n):
+    return corners(n, False) + [bar_h(1.5, n - 1.5, mid(n), "line", acc=True)]
+
+
+@glyph("Kiosk", "a stand with a screen for visitors", styles=RF)
+def kiosk(n):
+    p, b, k = S(n, ((3.5, 1.5, 12.5, 9.5), (6, 10, 10, 14), (3.5, 12.5)), ((4.5, 1.5, 15.5, 12.5), (8, 13, 12, 18), (4.5, 15.5)))
+    return [bx(p, "screen", join=("post",)), sq(b, "post", inner=False, join=("screen", "foot")), bar_h(*k, n - 1.5, "foot", join=("post",)), il(*S(n, (6.5, 9.5, 4.5), (7.5, 12.5, 5.5)), "l0"), il(*S(n, (6.5, 9.5, 6.5), (7.5, 12.5, 8.5)), "l1")]
+
+
+@glyph("BodyCam", "a camera that is worn", styles=RF)
+def body_cam(n):
+    b, c, r, clip, led = S(n, ((3.5, 3.5, 12.5, 14.5), (8, 10), 2.5, (6, 1, 10, 3), (5, 5, 7, 6)), ((3.5, 3.5, 16.5, 18.5), (10, 12), 3.5, (7, 1, 13, 3), (6, 6, 8, 7)))
+    return [bx(b, "case", join=("clip",)), Part(circle(*c, r), name="lens", inner=True, closed=True), sq(clip, "clip", inner=False, join=("case",)), sq(led, "led")]
+
+
+def ear_piece(n):
+    """An earphone from the side: its nozzle, its round head and its narrow stem."""
+    return Part(S(n, Path().M(5.5, 3.5).A(2, 7.5, 1.5).H(9.5).A(2, 11.5, 3.5).V(13.5).A(1, 10.5, 14.5).H(9.5).A(1, 8.5, 13.5).V(8.5).H(7.5).A(2, 5.5, 6.5).H(3.5).A(1, 2.5, 5.5).V(4.5).A(1, 3.5, 3.5).Z(),
+                  Path().M(6.5, 4.5).A(3, 9.5, 1.5).H(12.5).A(3, 15.5, 4.5).V(17.5).A(1, 14.5, 18.5).H(12.5).A(1, 11.5, 17.5).V(10.5).H(9.5).A(3, 6.5, 7.5).H(3.5).A(1, 2.5, 6.5).V(5.5).A(1, 3.5, 4.5).Z()).s(), name="bud", fill=True, closed=True)
+
+
+glyph("Earbudsingle", "one earphone", styles=RF, offcentre=True)(lambda n: [ear_piece(n)])
+
+
+@glyph("Earbud", "a pair of earphones", styles=RF)
+def earbuds(n):
+    a = S(n, Path().M(1.5, 6.5).V(4.5).A(2.5, 6.5, 4.5).V(13.5).A(1, 5.5, 14.5).H(4.5).A(1, 3.5, 13.5).V(7.5).H(2.5).A(1, 1.5, 6.5).Z(), Path().M(1.5, 8.5).V(5.5).A(3.5, 8.5, 5.5).V(17.5).A(1, 7.5, 18.5).H(6.5).A(1, 5.5, 17.5).V(9.5).H(2.5).A(1, 1.5, 8.5).Z())
+    b = S(n, Path().M(14.5, 6.5).V(4.5).A(2.5, 9.5, 4.5, sweep=0).V(13.5).A(1, 10.5, 14.5, sweep=0).H(11.5).A(1, 12.5, 13.5, sweep=0).V(7.5).H(13.5).A(1, 14.5, 6.5, sweep=0).Z(), Path().M(18.5, 8.5).V(5.5).A(3.5, 11.5, 5.5, sweep=0).V(17.5).A(1, 12.5, 18.5, sweep=0).H(13.5).A(1, 14.5, 17.5, sweep=0).V(9.5).H(17.5).A(1, 18.5, 8.5, sweep=0).Z())
+    return [Part(a.s(), name="left", fill=True, closed=True), Part(b.s(), name="right", fill=True, closed=True)]
+
+
+@glyph("Ear", "an ear", styles=RF)
+def ear(n):
+    d, i = S(n, (Path().M(3.5, 6).A(4.5, 12.5, 6).C(12.5, 9, 9.5, 9, 9.5, 12).A(2.5, 5, 13.5), Path().M(6.5, 6.5).A(1.5, 9.5, 6.5).C(9.5, 8.5, 7, 8.5, 7, 10.5)), (Path().M(3.5, 7.5).A(6, 15.5, 7.5).C(15.5, 11.5, 11.5, 11.5, 11.5, 15).A(3.5, 5, 17), Path().M(6.5, 7.5).A(3, 12.5, 7.5).C(12.5, 10.5, 8.5, 10, 8.5, 13.5)))
+    whole = S(n, Path().M(3.5, 6).A(4.5, 12.5, 6).C(12.5, 9, 9.5, 9, 9.5, 12).A(2.5, 5, 13.5).C(4, 12.5, 3.5, 9, 3.5, 6).Z(), Path().M(3.5, 7.5).A(6, 15.5, 7.5).C(15.5, 11.5, 11.5, 11.5, 11.5, 15).A(3.5, 5, 17).C(4, 15.5, 3.5, 11, 3.5, 7.5).Z())
+    return [Part(d.s(), name="shell", only="outline"), Part(whole.s(), name="whole", fill=True, closed=True, only="filled"), Part(i.s(), name="canal", inner=True)]
+
+
+@glyph("HearingAid", "a hearing aid", styles=RF, offcentre=True)
+def hearing_aid(n):
+    d, t, tip = S(n, (Path().M(8.5, 1.5).H(10).A(4.5, 14.5, 6).V(11.5).A(3, 8.5, 11.5).Z(), Path().M(8.5, 2.5).H(7).A(3.5, 3.5, 6).V(10.5), (2, 10, 5, 14)), (Path().M(10.5, 1.5).H(12.5).A(6, 18.5, 7.5).V(14.5).A(4, 10.5, 14.5).Z(), Path().M(10.5, 3.5).H(8.5).A(4, 4.5, 7.5).V(12.5), (3, 12, 6, 17)))
+    return [Part(d.s(), name="case", fill=True, closed=True, join=("tube",)), Part(t.s(), name="tube", join=("case", "tip")), sq(tip, "tip", inner=False, r=1, join=("tube",)), sq(S(n, (10, 8, 13, 11), (13, 11, 16, 14)), "switch")]
+
+
+@glyph("Wheel", "a wheel", styles=RF)
+def wheel(n):
+    """Tyre, hub and four spokes at 45 degrees, through pixel centres. Filled keeps them and opens what lies between."""
+    c, q, hub, a, b, rim = S(n, (8, 6.5, 2.5, 5.5, 3.5, 5), (10, 8.5, 2.5, 7.5, 4.5, 7))
+    ends = [((c - (c - a) * s, c - (c - a) * t), (c - (c - b) * s, c - (c - b) * t)) for s in (1, -1) for t in (1, -1)]
+    at = lambda ang, d: (c + d * math.cos(math.radians(ang)), c + d * math.sin(math.radians(ang)))
+    holes = []
+    for k in range(4):
+        w, v = (math.degrees(math.asin(1.0 / d)) for d in (rim, hub + 0.5))
+        lo, hi = 90 * k - 45, 90 * k + 45
+        holes.append(Part(Path().M(*at(lo + v, hub + 0.5)).L(*at(lo + w, rim)).A(rim, *at(hi - w, rim)).L(*at(hi - v, hub + 0.5)).A(hub + 0.5, *at(lo + v, hub + 0.5), sweep=0).Z().s(), role="solid", name=f"hole{k}", hole=True, only="filled"))
+    return [Part(circle(c, c, q), name="tyre", fill=True, closed=True, join=tuple(f"spoke{i}" for i in range(4)))] + holes + \
+           [Part(circle(c, c, hub), name="hub", closed=True, only="outline", join=tuple(f"spoke{i}" for i in range(4)))] + [Part(poly(e), name=f"spoke{i}", only="outline", join=("tyre", "hub")) for i, e in enumerate(ends)]
+
+
+@glyph("XboxOneConsole", "a game console: a flat box with a slot for discs", styles=RF)
+def flat_console(n):
+    b, slot, led, feet, y = S(n, ((1.5, 5.5, 14.5, 10.5), (4.5, 8.5, 7.5), (11, 7, 13, 9), (3.5, 12.5), 12.5), ((1.5, 6.5, 18.5, 13.5), (4.5, 11.5, 9.5), (14, 9, 16, 11), (4.5, 15.5), 15.5))
+    return moved([bx(b, "box")] + [Part(poly([(slot[0], slot[2]), (slot[1], slot[2])]), name="slot", inner=True, knock_d=rrect(slot[0] - 0.5, led[1], slot[1] + 0.5, led[3], 1), knock_solid=True), sq(led, "power")] + [bar_h(1.5, n - 1.5, y, "shelf")], 0, -1)
+
+
+@glyph("Remote", "a remote control", styles=RF)
+def remote(n):
+    b, c, ys = S(n, ((4.5, 1.5, 11.5, 14.5), ((8, 5), 2.0), ((7, 8, 9, 10), (7, 11, 9, 13))), ((5.5, 1.5, 14.5, 18.5), ((10, 6), 2.0), ((8, 10, 9, 12), (8, 14, 9, 16))))
+    x = S(n, (7, 9), (9, 11))
+    return [bx(b, "case", r=0.5), Part(circle(c[0][0], c[0][1], c[1]), role="solid", name="wheel", inner=True)] + [sq((x[0], q[1], x[1], q[3]), f"key{i}") for i, q in enumerate(ys)]
+
+
+@glyph("Movies", "films: a strip of film", styles=RF)
+def movies(n):
+    b, xs, ys, k = S(n, ((1.5, 2.5, 14.5, 13.5), (4.5, 11.5), (5.5, 10.5), 8), ((1.5, 3.5, 18.5, 16.5), (5.5, 14.5), (7.5, 12.5), 10))
+    return [bx(b, "film", join=("v0", "v1", "x0", "x1", "x2", "x3"))] + [Part(Path().M(x, b[1]).V(b[3]).s(), name=f"v{i}", inner=True, join=("film", "x0", "x1", "x2", "x3"), knock_d=Path().M(x, b[1] + 1).V(b[3] - 1).s()) for i, x in enumerate(xs)] + \
+           [Part(Path().M(p, y).H(q).s(), name=f"x{j * 2 + i}", inner=True, join=("film", f"v{i}"), knock_d=Path().M(min(p, q) + (1 if i == 0 else 0.4), y).H(max(p, q) - (1 if i else 0.4)).s()) for j, y in enumerate(ys) for i, (p, q) in enumerate(((b[0], xs[0]), (xs[1], b[2])))]
+
+
+glyph("TapAndSend", "hold two devices together to send", styles=RFA)(lambda n: [bx(q, f"phone{i}") for i, q in enumerate(S(n, ((1.5, 1.5, 6.5, 14.5), (11.5, 1.5, 14.5, 14.5)), ((1.5, 1.5, 7.5, 18.5), (14.5, 1.5, 18.5, 18.5))))] + [Part(arc(S(n, 4, 5), mid(n), S(n, 5.5, 6.5), 330, 30), name="wave", acc=True)])
+glyph("NFCBadge", "touch to connect (a mark on another symbol)", small=True, styles=RO)(lambda n: [Part(arc(S(n, 2.5, 2.5), n / 2, q, 318, 42), name=f"wave{i}") for i, q in enumerate(S(n, (3.5, 6.5, 9.5), (4.5, 8.5, 12.5)))])
+glyph("SpeakerShare", "share the sound of the computer", styles=RFA, offcentre=True)(lambda n: cut_back(raw("Volume1", n), badge(n, "up") if n == 16 else pointer(16.5, 18.5, 16.5, 12.5, 2), scrap=1.0))
+glyph("MicrophoneListening", "the microphone listens", styles=RFA)(lambda n: raw("Microphone", n) + [Part(arc(n / 2 - 0.5, S(n, 6.5, 7.5), S(n, 6, 8), *q), name=f"wave{i}", acc=True) for i, q in enumerate(S(n, ((317, 350), (190, 223)), ((315, 3), (177, 225))))])
+
+
+# ---------------------------------------------------------------- batch: windows, tiles, presenting and updates
+def window(n):
+    return [frame_(n, "window", join=("title",)), rule(1.5, n - 1.5, S(n, 4.5, 5.5), "title", "window")]
+
+
+def corner_window(n):
+    return bx(S(n, (1.5, 7.5, 8.5, 14.5), (1.5, 9.5, 10.5, 18.5)), "window")
+
+
+glyph("MiniExpand", "make the small window large", styles=RFA)(lambda n: [corner_window(n)] + pointer(*S(n, (10.5, 5.5, 14.5, 1.5), (12.5, 7.5, 18.5, 1.5)), S(n, 3, 4)))
+glyph("ReturnToWindow", "go back to the window", styles=RFA)(lambda n: [corner_window(n)] + pointer(*S(n, (14.5, 1.5, 10.5, 5.5), (18.5, 1.5, 12.5, 7.5)), S(n, 3, 4)))
+glyph("ArrowExpand", "larger: two arrows that part", styles=RO)(lambda n: pointer(*S(n, (9.5, 6.5, 14.5, 1.5), (11.5, 8.5, 18.5, 1.5)), S(n, 4, 5)) + pointer(*S(n, (6.5, 9.5, 1.5, 14.5), (8.5, 11.5, 1.5, 18.5)), S(n, 4, 5), 1))
+mirrored("MiniExpand2Mirrored", "MiniExpand")
+mirrored("MiniContract2Mirrored", "ReturnToWindow")
+glyph("ExpandTile", "make the tile larger", styles=RA)(lambda n: [frame_(n, "tile", fill=False)] + pointer(*S(n, (4.5, 11.5, 11.5, 4.5), (5.5, 14.5, 14.5, 5.5)), S(n, 4, 5)))
+mirrored("ExpandTileMirrored", "ExpandTile")
+TILES = lambda n: S(n, ((1.5, 1.5, 6.5, 6.5), (9.5, 1.5, 14.5, 6.5), (1.5, 9.5, 6.5, 14.5)), ((1.5, 1.5, 8.5, 8.5), (11.5, 1.5, 18.5, 8.5), (1.5, 11.5, 8.5, 18.5)))
+glyph("SetTile", "put a tile in its place", styles=RFA)(lambda n: [bx(q, f"tile{i}") for i, q in enumerate(TILES(n))] + [bar_h(*S(n, (9.5, 13.5, 11.5), (11.5, 17.5, 14.5)), "h", acc=True, join=("v",)), bar_v(*S(n, (11.5, 9.5, 13.5), (14.5, 11.5, 17.5)), "v", acc=True, join=("h",))])
+
+
+def widgets(n, *last):
+    t = TILES(n)
+    q = t[1]
+    return [bx(t[0], "w0"), Part(circle((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, (q[2] - q[0]) / 2), name="w1", fill=True, closed=True), bx(t[2], "w2")] + list(last)
+
+
+glyph("Widget", "widgets: small programs on a board", styles=RF)(lambda n: widgets(n, bx(S(n, (9.5, 9.5, 14.5, 14.5), (11.5, 11.5, 18.5, 18.5)), "w3")))
+glyph("WidgetAdd", "add a widget", styles=RFA)(lambda n: widgets(n, *[bar_h(*S(n, (9.5, 13.5, 11.5), (11.5, 17.5, 14.5)), "h", acc=True, join=("v",)), bar_v(*S(n, (11.5, 9.5, 13.5), (14.5, 11.5, 17.5)), "v", acc=True, join=("h",))]))
+glyph("WidgetGear", "the settings of the widgets", styles=RFA, offcentre=True)(lambda n: widgets(n) + gear_badge(n))
+glyph("SidePanelOpen", "open the panel at the side", styles=RFA)(lambda n: [frame_(n, "window"), sq(S(n, (10, 3, 13, 13), (13, 3, 17, 17)), "panel", acc=True), Part(poly(S(n, [(7.5, 5.5), (5.5, 7.5), (7.5, 9.5)], [(9.5, 6.5), (6.5, 9.5), (9.5, 12.5)])), name="way", inner=True)])
+def fit_page(n):
+    x, y0, y1, k = S(n, (7.5, 4.5, 11.5, 2), (9.5, 4.5, 15.5, 3))
+    return [bx(S(n, (2.5, 1.5, 13.5, 14.5), (3.5, 1.5, 16.5, 18.5)), "page"), bar_v(x, y0, y1, "shaft", inner=True, acc=True, join=("head0", "head1"))] + \
+           [Part(poly([(x - k, y + s * k), (x, y), (x + k, y + s * k)]), name=f"head{i}", inner=True, acc=True, join=("shaft",)) for i, (y, s) in enumerate(((y0, 1), (y1, -1)))]
+
+
+glyph("FitPage", "show the whole page", styles=RFA)(fit_page)
+glyph("TaskViewExpanded", "every open window, and those of before", styles=RFA)(lambda n: [bx(S(n, (1.5, 1.5, 14.5, 8.5), (1.5, 1.5, 18.5, 11.5)), "now")] + [sq(q, f"then{i}", inner=False, acc=True) for i, q in enumerate(S(n, ((1, 11, 5, 15), (6, 11, 10, 15), (11, 11, 15, 15)), ((1, 14, 6, 19), (7.0, 14, 13, 19), (14, 14, 19, 19))))])
+glyph("Taskview2", "every open window, side by side", styles=RF)(lambda n: [bx(q, f"w{i}") for i, q in enumerate(S(n, ((1.5, 3.5, 9.5, 12.5),), ((1.5, 4.5, 12.5, 15.5),)))] + [Part(poly(q, r=0.5), name=f"behind{i}") for i, q in enumerate(S(n, ([(11.5, 4.5), (12.5, 4.5), (12.5, 11.5), (11.5, 11.5)], [(14.5, 5.5), (14.5, 10.5)]), ([(14.5, 5.5), (16.5, 5.5), (16.5, 14.5), (14.5, 14.5)], [(18.5, 7.5), (18.5, 12.5)])))])
+glyph("TaskViewSettings", "the settings of the task view", styles=RFA, offcentre=True)(lambda n: cut_back([Part(poly(S(n, [(4.5, 1.5), (14.5, 1.5), (14.5, 6.5)], [(5.5, 1.5), (18.5, 1.5), (18.5, 7.5)]), r={1: 0.5}), name="back"), bx(S(n, (1.5, 4.5, 11.5, 14.5), (1.5, 5.5, 14.5, 18.5)), "front")], gear_badge(n)))
+glyph("MaximizeForeground", "make the window large (the coloured part)", small=True, styles=RO)(lambda n: raw("ChromeMaximize", n))
+glyph("MinimizeForeground", "put the window away (the coloured part)", small=True, styles=RO)(lambda n: raw("ChromeMinimize", n))
+glyph("CloseForeground", "close the window (the coloured part)", small=True, styles=RO)(lambda n: raw("ChromeClose", n))
+glyph("ButtonMenu", "the menu button of a game controller", styles=RF)(lambda n: [Part(circle(n / 2, n / 2, n / 2 - 1.5), name="button", fill=True, closed=True)] + [il(*q, f"line{i}") for i, q in enumerate(S(n, ((5.5, 10.5, 5.5), (5.5, 10.5, 7.5), (5.5, 10.5, 9.5)), ((6.5, 13.5, 6.5), (6.5, 13.5, 9.5), (6.5, 13.5, 12.5))))])
+glyph("ButtonView2", "the view button of a game controller", styles=RF)(lambda n: [Part(circle(n / 2, n / 2, n / 2 - 1.5), name="button", fill=True, closed=True), Part(poly(S(n, [(4.5, 8.5), (4.5, 5.5), (8.5, 5.5)], [(5.5, 10.5), (5.5, 6.5), (10.5, 6.5)])), name="back", inner=True), sq(S(n, (6, 7, 11, 11), (8, 9, 14, 14)), "front", r=1)])
+glyph("BackgroundToggle", "a switch, only its ground", styles=RO, small=True)(lambda n: [Part(rrect(*S(n, (1, 4, 15, 12, 4), (1, 5, 19, 15, 5))), role="solid", name="ground")])
+glyph("GridviewGroup", "a grid in groups", styles=RF, offcentre=True)(lambda n: [bar_h(1.5, S(n, 7.5, 9.5), y, f"head{i}") for i, y in enumerate(S(n, (1.5, 9.5), (1.5, 12.5)))] + [bx((x + 0.5, y + 0.5, x + w - 0.5, y + 3.5), f"t{i}{j}", r=0) for i, y in enumerate(S(n, (3, 11), (4, 15))) for j, (x, w) in enumerate(S(n, ((1, 4), (6, 4), (11, 4)), ((1, 4), (8, 4), (15, 4))))])
+glyph("GridViewSmall", "a grid of small tiles", styles=RO)(lambda n: [sq((x, y, x + S(n, 2, 3), y + S(n, 2, 3)), f"t{i}{j}", inner=False) for i, y in enumerate(S(n, (1, 5, 9, 13), (1, 6, 11, 16))) for j, x in enumerate(S(n, (1, 5, 9, 13), (1, 6, 11, 16)))])
+glyph("ViewDashboard", "a dashboard", styles=RF)(lambda n: [bx(q, f"p{i}") for i, q in enumerate(S(n, ((1.5, 1.5, 6.5, 8.5), (9.5, 1.5, 14.5, 4.5), (1.5, 11.5, 6.5, 14.5), (9.5, 7.5, 14.5, 14.5)), ((1.5, 1.5, 8.5, 10.5), (11.5, 1.5, 18.5, 6.5), (1.5, 13.5, 8.5, 18.5), (11.5, 9.5, 18.5, 18.5))))])
+
+
+@glyph("InteractiveDashboard", "a dashboard that answers to the pointer", styles=RFA, offcentre=True)
+def interactive_dashboard(n):
+    arrow = Part(poly(S(n, [(8, 7), (15, 10), (12, 11.5), (10.5, 15)], [(10, 9), (19, 13), (15, 14.5), (13.5, 19)]), closed=True), role="solid", name="arrow", acc=True)
+    return [bx(q, f"p{i}") for i, q in enumerate(S(n, ((1.5, 1.5, 5.5, 8.5), (8.5, 1.5, 14.5, 4.5), (1.5, 11.5, 5.5, 14.5)), ((1.5, 1.5, 7.5, 10.5), (10.5, 1.5, 18.5, 5.5), (1.5, 13.5, 7.5, 18.5))))] + [arrow]
+
+
+glyph("GroupList", "a list in groups", styles=RO)(lambda n: [bar_h(a, b, y, f"row{i}") for i, (a, b, y) in enumerate(S(n, ((1.5, 9.5, 1.5), (4.5, 14.5, 4.5), (1.5, 9.5, 8.5), (4.5, 14.5, 11.5), (4.5, 14.5, 14.5)), ((1.5, 11.5, 1.5), (5.5, 18.5, 4.5), (5.5, 18.5, 7.5), (1.5, 11.5, 12.5), (5.5, 18.5, 15.5), (5.5, 18.5, 18.5))))])
+glyph("PageList", "a list of pages", styles=RF)(lambda n: [bx(q, f"page{i}") for i, q in enumerate(S(n, ((1.5, 1.5, 5.5, 6.5), (1.5, 9.5, 5.5, 14.5)), ((1.5, 1.5, 7.5, 8.5), (1.5, 11.5, 7.5, 18.5))))] + [bar_h(*q, f"row{i}") for i, q in enumerate(S(n, ((8.5, 14.5, 2.5), (8.5, 11.5, 5.5), (8.5, 14.5, 10.5), (8.5, 11.5, 13.5)), ((10.5, 18.5, 3.5), (10.5, 14.5, 6.5), (10.5, 18.5, 13.5), (10.5, 14.5, 16.5))))])
+glyph("FullView", "show it over the whole screen", styles=RF)(lambda n: [bx(S(n, (1.5, 2.5, 14.5, 13.5), (1.5, 3.5, 18.5, 16.5)), "screen")] + [Part(poly([(a + t * S(n, 2, 3), y0), (a, y0), (a, y1), (a + t * S(n, 2, 3), y1)]), name=f"mark{i}", inner=True) for i, (a, y0, y1, t) in enumerate(S(n, ((4.5, 5.5, 10.5, 1), (11.5, 5.5, 10.5, -1)), ((4.5, 6.5, 13.5, 1), (15.5, 6.5, 13.5, -1))))])
+
+
+@glyph("Orientation", "turn the page upright or on its side", styles=RF)
+def orientation(n):
+    a, b = S(n, ((1.5, 1.5, 8.5, 11.5), [(10.5, 7.5), (14.5, 7.5), (14.5, 14.5), (4.5, 14.5), (4.5, 13.5)]), ((1.5, 1.5, 10.5, 14.5), [(12.5, 9.5), (18.5, 9.5), (18.5, 18.5), (5.5, 18.5), (5.5, 16.5)]))
+    return [bx(a, "upright"), Part(poly(b, r={1: 0.5, 2: 0.5, 3: 0.5}), name="side")]
+
+
+@glyph("LandscapeOrientation", "a page on its side", styles=RF)
+def landscape_orientation(n):
+    p, f, ls = S(n, ([(1.5, 3.5), (10.5, 3.5), (14.5, 7.5), (14.5, 12.5), (1.5, 12.5)], [(10.5, 3.5), (10.5, 7.5), (14.5, 7.5)], ((3.5, 7.5, 7.5), (3.5, 11.5, 9.5 + 0.0))), ([(1.5, 3.5), (13.5, 3.5), (18.5, 8.5), (18.5, 16.5), (1.5, 16.5)], [(13.5, 3.5), (13.5, 8.5), (18.5, 8.5)], ((4.5, 10.5, 9.5), (4.5, 15.5, 12.5))))
+    return [Part(poly(p, closed=True, r={0: 0.5, 3: 0.5, 4: 0.5}), name="page", fill=True, closed=True, join=("fold",)), Part(poly(f), name="fold", inner=True, join=("page",))] + [il(*q, f"text{i}") for i, q in enumerate(ls)]
+
+
+mirrored("LandscapeOrientationMirrored", "LandscapeOrientation")
+
+
+def apart(n, out, one=False):
+    """Arrows that part from a line, or meet at it."""
+    m, k = mid(n), S(n, 2, 3)
+    e = n - 1.5 - (0 if out else 0)
+    up = (m, m - 2, m, 1.5) if out else (m, 1.5, m, m - 2)
+    dn = (m, m + 2, m, 2 * m - 1.5) if out else (m, 2 * m - 1.5, m, m + 2)
+    return [bar_h(1.5, n - 1.5, m, "line")] + [setattr(p, "acc", True) or p for i, q in enumerate((dn,) if one else (up, dn)) for p in pointer(*q, k, i)]
+
+
+glyph("ExploreContent", "show more, above and below", styles=RA, offcentre=True)(lambda n: apart(n, True))
+glyph("CollapseContent", "show less, above and below", styles=RA, offcentre=True)(lambda n: apart(n, False))
+glyph("ExploreContentSingle", "show more below", styles=RA)(lambda n: moved(apart(n, True, True), 0, -S(n, 3, 4)))
+glyph("CollapseContentSingle", "show less below", styles=RA)(lambda n: moved(apart(n, False, True), 0, -S(n, 3, 4)))
+glyph("ShowResults", "show the results", styles=RA)(lambda n: [bar_h(*q, f"row{i}") for i, q in enumerate(S(n, ((1.5, 14.5, 2.5), (1.5, 6.5, 6.5), (1.5, 6.5, 9.5), (1.5, 14.5, 13.5)), ((1.5, 18.5, 2.5), (1.5, 8.5, 7.5), (1.5, 8.5, 12.5), (1.5, 18.5, 17.5))))] + pointer(*S(n, (9.5, 8.0 - 0.5, 14.5, 7.5), (11.5, 9.5, 18.5, 9.5)), S(n, 2, 3)))
+mirrored("ShowResultsMirrored", "ShowResults")
+
+
+def bcc(n, plus):
+    """The line of a message that names who gets it, and below it the hidden one, dashed. Its mark stands beside its middle."""
+    b, ys, dashes, m = S(n, ((1.5, 1.5, 14.5, 5.5), (8.5, 14.5), ((1.5, 2.5), (4.5, 7.5)), (10.5, 14.5, 11.5)), ((1.5, 1.5, 18.5, 6.5), (10.5, 18.5), ((1.5, 3.5), (6.5, 9.5)), (12.5, 18.5, 14.5)))
+    hidden = [bar_h(*x, y, f"dash{i}{j}") for i, y in enumerate(ys) for j, x in enumerate(dashes)] + [bar_v(1.5, S(n, 10.5, 12.5), S(n, 12.5, 16.5), "side")]
+    mark = [bar_h(*m, "minus", acc=True, join=("stem",))] + ([bar_v((m[0] + m[1]) / 2, m[2] - (m[1] - m[0]) / 2, m[2] + (m[1] - m[0]) / 2, "stem", acc=True, join=("minus",))] if plus else [])
+    return [bx(b, "to"), il(*S(n, (3.5, 8.5, 3.5), (4.5, 10.5, 4.5)), "name")] + hidden + mark
+
+
+glyph("ShowBcc", "show the line for blind copies", styles=RFA, offcentre=True)(lambda n: bcc(n, True))
+glyph("HideBcc", "hide the line for blind copies", styles=RFA, offcentre=True)(lambda n: bcc(n, False))
+glyph("GenericApp", "a program", styles=RF)(lambda n: window(n) + [sq(S(n, (6, 7, 10, 11), (7, 9, 13, 15)), "app")])
+glyph("Apps", "programs, in a window", styles=RF)(lambda n: window(n) + [sq((x, y, x + S(n, 2, 3), y + S(n, 2, 3)), f"app{i}{j}") for i, y in enumerate(S(n, (7, 10), (8, 13))) for j, x in enumerate(S(n, (5, 9), (6, 11)))])
+glyph("AppIconDefault", "a program without a symbol of its own", styles=RF)(lambda n: [frame_(n, "tile", r=1), Part(poly(S(n, [(8, 4), (12, 8), (8, 12), (4, 8)], [(10, 5), (15, 10), (10, 15), (5, 10)]), closed=True), role="solid", inner=True, name="mark")])
+def web_globe(n):
+    """A small globe in the corner: a ring, its equator and two curved meridians."""
+    m = S(n, 8, 10)
+    a, b = n - 1 - m, n - 1
+    c, q, y = (a + b) / 2, m / 2 - 0.5, S(n, 10.5, 13.5)
+    side = lambda s: Path().M(c, a + 0.5).A(m, c, b - 0.5, sweep=s).s()
+    names = ("globe", "equator", "west", "east")
+    return [Part(circle(c, c, q), name="globe", closed=True, acc=True, join=names)] + [Part(d, name=k, acc=True, join=names) for k, d in zip(names[1:], (poly([(a + 0.5, y), (b - 0.5, y)]), side(0), side(1)))]
+
+
+glyph("Website", "a web site: a window and a globe", styles=RFA, offcentre=True)(lambda n: cut_back(window(n), [with_acc(p) for p in globe_badge(n)]))
+
+
+def tab_set(n):
+    y, x, d = S(n, (5.5, 7.5, 3), (6.5, 9.5, 4))
+    return [Part(poly([(1.5, 1.5), (x, 1.5), (x, y), (n - 1.5, y), (n - 1.5, n - 1.5), (1.5, n - 1.5)], closed=True, r={0: 0.5, 1: 0.5, 3: 0.5, 4: 0.5, 5: 0.5}), name="set", fill=True, closed=True, join=("tab",)), Part(poly([(x + 2, 1.5), (n - 1.5, 1.5), (n - 1.5, y - 2)], r={1: 0.5}), name="tab")]
+
+
+glyph("Set", "a window with tabs", styles=RO)(tab_set)
+glyph("SetSolid", "a window with tabs, solid", styles=RO)(lambda n: solid(tab_set(n)))
+glyph("SwitchApps", "go to another program", styles=RFA)(lambda n: [bx(q, f"app{i}") for i, q in enumerate(S(n, ((1.5, 1.5, 6.5, 6.5), (9.5, 9.5, 14.5, 14.5)), ((1.5, 1.5, 8.5, 8.5), (11.5, 11.5, 18.5, 18.5))))] + [Part(poly(q), name=f"head{i}", acc=True, join=(f"way{i}",)) for i, q in enumerate(S(n, ([(9.5, 4.5), (11.5, 6.5), (13.5, 4.5)], [(6.5, 11.5), (4.5, 9.5), (2.5, 11.5)]), ([(11.5, 5.5), (14.5, 8.5), (17.5, 5.5)], [(8.5, 14.5), (5.5, 11.5), (2.5, 14.5)])))] +
+                                                                    [Part(poly(q), name=f"way{i}", acc=True, join=(f"head{i}",)) for i, q in enumerate(S(n, ([(8.5, 1.5), (11.5, 1.5), (11.5, 6.5)], [(7.5, 14.5), (4.5, 14.5), (4.5, 9.5)]), ([(10.5, 1.5), (14.5, 1.5), (14.5, 8.5)], [(9.5, 18.5), (5.5, 18.5), (5.5, 11.5)])))])
+for _name, _base, _kind, _say in (("LockscreenDesktop", "DeviceMonitorNoPic", "lock", "the lock screen of the desktop"), ("LockScreenGlance", "CellPhone", "clock", "the time on the locked screen"), ("CopyTo", "Copy", "right", "copy to another place"), ("GotoToday", "Calendar", "right", "go to today"),
+                                  ("ProjectToDevice", "DeviceMonitorNoPic", "right", "send the picture to another screen"), ("DeviceDiscovery", "DeviceMonitorNoPic", "search", "look for devices"), 
+                                  ("PowerButtonUpdate", "PowerButton", "disc", "shut down, and update first"), ("PowerButtonUpdate2", "PowerButton", "bang", "shut down: an update is waiting"), ("RestartUpdate2", "Refresh", "disc", "restart, and update first"),
+                                  ("SetHistoryStatus", "History", "check", "the history is kept"), ("SetHistoryStatus2", "History", "x", "the history is not kept")):
+    glyph(_name, _say, styles=RFA if "filled" in GLYPHS[_base]["styles"] else RA, offcentre=True)(with_badge(_base, _kind))
+glyph("ProjectToDeviceSettings", "the settings for sending the picture to another screen", styles=RFA, offcentre=True)(lambda n: cut_back([p for p in raw("DeviceMonitorNoPic", n) if p.name not in ("foot", "neck")], gear_badge(n)))
+glyph("CompanionDeviceFramework", "devices that belong together: a phone and a watch", styles=RFA, offcentre=True)(lambda n: cut_back(raw("CellPhone", n), [bx(S(n, (9.5, 9.5, 14.5, 12.5), (12.5, 11.5, 18.5, 15.5)), "watch", acc=True, join=("strap0", "strap1"))] + [sq(q, f"strap{i}", inner=False, acc=True, join=("watch",)) for i, q in enumerate(S(n, ((11, 7, 13, 9), (11, 13, 13, 15)), ((14, 9, 17, 11), (14, 16, 17, 19))))]))
+glyph("WindowsUpdate", "updates of the system: a window and two arrows", styles=RFA, offcentre=True)(lambda n: cut_back(window(n), badge(n, "sync")))
+glyph("ConnectApp", "a program that connects", styles=RFA, offcentre=True)(lambda n: cut_back(window(n), badge(n, "net")))
+glyph("TaskbarPhone", "the bar at the foot of a phone", styles=RFA)(lambda n: [bx(S(n, (3.5, 1.5, 12.5, 14.5), (4.5, 1.5, 15.5, 18.5)), "phone"), sq(S(n, (5, 11, 11, 13), (6, 14, 14, 17)), "bar", acc=True)])
+glyph("PhoneScreen", "the screen of a phone", styles=RFA)(lambda n: [bx(S(n, (3.5, 1.5, 12.5, 14.5), (4.5, 1.5, 15.5, 18.5)), "phone"), sq(S(n, (5, 3, 11, 10), (6, 3, 14, 13)), "screen", acc=True), il(*S(n, (6.5, 9.5, 12.5), (8.5, 11.5, 15.5)), "key")])
+glyph("TabletMode", "use the computer as a tablet", styles=RF)(lambda n: [bx(S(n, (1.5, 2.5, 14.5, 13.5), (1.5, 3.5, 18.5, 16.5)), "tablet")] + [sq((x, y, x + S(n, 3, 5), y + S(n, 2, 3)), f"tile{i}{j}") for i, y in enumerate(S(n, (5, 9), (6, 11))) for j, x in enumerate(S(n, (4, 9), (4, 11)))])
+glyph("Marquee", "select an area: a dashed frame", styles=RO)(lambda n: corners(n, False) + [Part(poly([a, b]), name=f"dash{i}") for i, (a, b) in enumerate(((p, e), (q, e)) if h else ((e, p), (e, q)) for p, q in [S(n, (7.5, 8.5), (9.5, 10.5))] for e in (1.5, n - 1.5) for h in (0, 1))])
+
+
+def on_tray(n, plus):
+    d = S(n, [(1.5, 9.5), (1.5, 14.5), (14.5, 14.5), (14.5, 9.5)], [(1.5, 12.5), (1.5, 18.5), (18.5, 18.5), (18.5, 12.5)])
+    if not plus:
+        d = [(x, y - S(n, 2, 3)) for x, y in d]
+    m, y, k = S(n, (7.5, 6.5, 4), (9.5, 7.5, 5))
+    y -= 0 if plus else S(n, 2, 3)
+    return [Part(poly(d, r={1: 0.5, 2: 0.5}), name="tray"), bar_h(m - k, m + k + (0 if plus else 1), y, "h", acc=True, join=("v",))] + ([bar_v(m, y - k, y + k, "v", acc=True, join=("h",))] if plus else [])
+
+
+glyph("AddTo", "add to the collection", styles=RA)(lambda n: on_tray(n, True))
+glyph("RemoveFrom", "take from the collection", styles=RA, offcentre=True)(lambda n: on_tray(n, False))
+glyph("GoToStart", "go to the start", styles=RO)(lambda n: [bar_v(1.5, 1.5, n - 1.5, "start")] + pointer(*S(n, (14.5, 7.5, 4.5, 7.5), (18.5, 9.5, 4.5, 9.5)), S(n, 4, 5)))
+
+
+@glyph("Event12", "a calendar that opens at the twelfth", styles=RF)
+def event12(n):
+    x, y, k = S(n, (5.5, 6.5, 2), (7.5, 7.5, 3))
+    two = [(x + 2, y), (x + 2 + k, y), (x + 2 + k, y + S(n, 2, 4)), (x + 2, y + S(n, 2, 4)), (x + 2, y + S(n, 5, 8)), (x + 2 + k, y + S(n, 5, 8))]
+    return [frame_(n, "sheet", join=("top",)), rule(1.5, n - 1.5, S(n, 4.5, 5.5), "top", "sheet"), iv(x - 1, y, y + S(n, 5, 8), "one"), Part(poly([(a + 1, b) for a, b in two]), name="two", inner=True)]
+
+
+glyph("Task", "a task: a tick on a sheet", styles=RFA)(lambda n: [bx(S(n, (2.5, 1.5, 13.5, 14.5), (3.5, 1.5, 16.5, 18.5)), "sheet"), Part(poly(S(n, [(4.5, 7.5), (6.5, 9.5), (11.5, 4.5)], [(6.5, 9.5), (8.5, 11.5), (13.5, 6.5)])), name="tick", inner=True, acc=True), il(*S(n, (5.5, 10.5, 12.5), (6.5, 13.5, 15.5)), "line")])
+glyph("ProductivityMode", "work without interruption: a rising chart on the screen", styles=RFA)(lambda n: desk_monitor(n) + [sq(q, f"bar{i}", acc=True) for i, q in enumerate(S(n, ((4, 7, 6, 9), (7, 5, 9, 9), (10, 4, 12, 9)), ((5, 9, 7, 12), (9, 7, 11, 12), (13, 5, 15, 12))))])
+glyph("StartPresenting", "start to present", styles=RFA)(lambda n: desk_monitor(n) + [Part(poly(S(n, [(6, 4), (11, 6.5), (6, 9)], [(7, 5), (14, 8.5), (7, 12)]), closed=True), role="solid", inner=True, acc=True, name="go")])
+glyph("StopPresenting", "stop presenting", styles=RFA)(lambda n: desk_monitor(n) + [sq(S(n, (6, 4, 10, 8), (7, 5, 13, 11)), "stop", acc=True)])
+glyph("CompanionApp", "a program that goes with one on the phone", styles=RF, offcentre=True)(lambda n: (lambda f: cut_back(window(n), f))([bx(S(n, (9.5, 6.5, 14.5, 14.5), (12.5, 8.5, 18.5, 18.5)), "phone")]))
+glyph("DetachablePC", "a computer whose screen comes off", styles=RF)(lambda n: [bx(S(n, (2.5, 1.5, 13.5, 8.5), (3.5, 1.5, 16.5, 10.5)), "screen"), Part(poly(S(n, [(1.5, 14.5), (3.5, 11.5), (12.5, 11.5), (14.5, 14.5)], [(1.5, 18.5), (4.5, 13.5), (15.5, 13.5), (18.5, 18.5)]), closed=True), name="keys", fill=True, closed=True)])
+glyph("HeadlessDevice", "a device without a screen", styles=RF)(lambda n: [bx(S(n, (1.5, 5.5, 14.5, 10.5), (1.5, 6.5, 18.5, 13.5)), "box"), Part(poly(S(n, [(4, 8), (8, 8)], [(4.5, 10), (10.5, 10)])), name="slot", w=2, inner=True), sq(S(n, (10, 7, 12, 9), (14, 9, 16, 11)), "led")])
+glyph("MiracastLogoLarge", "send the picture without a cable", styles=RA)(lambda n: [Part(poly(S(n, [(1.5, 5.5), (1.5, 2.5), (14.5, 2.5), (14.5, 13.5), (9.5, 13.5)], [(1.5, 6.5), (1.5, 3.5), (18.5, 3.5), (18.5, 16.5), (12.5, 16.5)]), r={1: 0.5, 2: 0.5, 3: 0.5}), name="screen"), sq(S(n, (1, 12, 3, 14), (1, 15, 3, 17)), "dot", inner=False, acc=True)] + [Part(arc(S(n, 1.5, 1.5), S(n, 13.5, 16.5), q, 270, 360), name=f"wave{i}", acc=True) for i, q in enumerate(S(n, (3, 5), (4, 7)))])
+
+
+def drawer_folder(n):
+    p, y = folder_pts(n), S(n, 9.5, 11.5)
+    return [folder_part()(n), rule(1.5, n - 1.5, y, "strip", "folder"), il(*S(n, (5.5, 10.5, 11.5), (6.5, 13.5, 14.5)), "handle")]
+
+
+glyph("FileExplorer", "look through files: a folder with its drawer", styles=RO)(drawer_folder)
+glyph("FileExplorerApp", "look through files, solid", styles=RO)(lambda n: solid(drawer_folder(n)))
+glyph("WindowsInsider", "try the system before others do: a person in a window", styles=RF)(lambda n: [frame_(n, "window")] + [Part(circle(n / 2, S(n, 6, 7), S(n, 2, 2)), role="solid", inner=True, name="head"), Part(Path().M(*S(n, (4, 13), (5, 16))).V(S(n, 11.5, 14)).A(S(n, 2.5, 3), *S(n, (6.5, 9), (8, 11))).H(S(n, 9.5, 12)).A(S(n, 2.5, 3), *S(n, (12, 11.5), (15, 14))).V(S(n, 13, 16)).Z().s(), role="solid", inner=True, name="body")])
+glyph("InsiderHubApp", "what those who try the system say", styles=RF)(lambda n: [bubble(n), Part(S(n, "M8 10L5 7V5.5A1.5 1.5 0 0 1 8 5.5A1.5 1.5 0 0 1 11 5.5V7Z", "M10 13L5 8V6.5A2.5 2.5 0 0 1 10 6.5A2.5 2.5 0 0 1 15 6.5V8Z"), role="solid", inner=True, name="heart")])
+glyph("Restart3", "restart", styles=RO)(lambda n: ring_arrow(*S(n, (8, 9), (9.5, 11.5)), S(n, 5.5, 7), 3, True, S(n, 2, 3), run=S(n, 2.5, 3)) + [bar_v(S(n, 7.5, 9.5), *S(n, (7.5, 10.5), (10.5, 13.5)), "power")])
+
+
+def two_windows(n, w):
+    a, b = S(n, ((4.5, 1.5, 11.5), (1.5, 4.5, 11.5, 14.5)), ((5.5, 1.5, 14.5), (1.5, 5.5, 14.5, 18.5)))
+    e = n - 1.5
+    return [Part(poly([(a[0], a[1]), (e, a[1]), (e, a[2])]), w=w, name="back"), Part(poly([(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])], closed=True), w=w, name="front", closed=True)]
+
+
+glyph("ChromeSwitch", "go to the other window (caption button)", styles=RO)(lambda n: two_windows(n, 1))
+glyph("ChromeSwitchContast", "go to the other window (caption button), for high contrast", styles=RO)(lambda n: [thick(S(n, [(6, 2), (14, 2), (14, 10)], [(7, 2), (18, 2), (18, 13)]), "back"), frame2(*S(n, (1, 5, 11, 15), (1, 6, 14, 19)), "front")])
+glyph("SurfaceTypecover", "a tablet and the keyboard that covers it", styles=RF)(lambda n: [bx(S(n, (2.5, 1.5, 13.5, 7.5), (2.5, 1.5, 17.5, 11.5)), "tablet"), bx(S(n, (1.5, 9.5, 14.5, 14.5), (1.5, 13.5, 18.5, 18.5)), "cover")] + [sq((x, S(n, 11, 15), x + 2, S(n, 13, 17)), f"key{i}") for i, x in enumerate(S(n, (3, 7, 11), (3, 6, 9, 12, 15)))])
+
+
+# batch 16: media, people, eyes and signs of work
+
+def with_acc(p):
+    """The same part, in the accent colour."""
+    p.acc = True
+    return p
+
+
+@glyph("DefenderApp", "the protection of the system: a shield, half of it solid", styles=RF)
+def defender_app(n):
+    half = S(n, Path().M(8, 3.5).L(12, 5).V(8).C(12, 10.5, 10.5, 12, 8, 13).Z(), Path().M(10, 3.5).L(16, 6).V(10).C(16, 13.5, 13.5, 15.8, 10, 17).Z())
+    return raw("Shield", n) + [Part(half.s(), role="solid", inner=True, name="half")]
+
+
+glyph("RotateCamera", "turn to the other camera: its lens is an arrow that turns", styles=RFA)(lambda n: [raw("Camera", n)[0]] + [setattr(p, "inner", True) or p for p in ring_arrow(*S(n, (8, 9, 2.5), (10, 11, 3.5)), 3, True, 2, run=S(n, 2.5, 3.5), name="turn", hname="tip", acc=True, hacc=True)])
+glyph("ContactPresence", "a person who is there", styles=RFA, offcentre=True)(with_badge("Contact", "disc"))
+glyph("Priority", "how urgent it is: up, with an exclamation mark", styles=RA)(lambda n: [setattr(p, "acc", False) or p for p in pointer(*S(n, (5.5, 14.5, 5.5, 1.5, 3), (7.5, 18.5, 7.5, 1.5, 4)), 0)] + [bar_v(*S(n, (12.5, 1.5, 11.5), (15.5, 1.5, 15.5)), "mark", acc=True, join=("dot",)), sq(S(n, (12, 14, 13, 15), (15, 18, 16, 19)), "dot", inner=False, acc=True, join=("mark",))])
+
+
+@glyph("LikeDislike", "like it or not", styles=RO)
+def like_dislike(n):
+    cuff, palm = S(n, ((1, 4, 2, 8), [(3, 4), (5, 1), (6, 1), (6, 3), (8, 3), (8, 5), (7, 8), (3, 8)]), ((1, 5, 2, 11), [(3, 5), (5, 1), (7, 1), (7, 4), (9, 4), (9, 7), (8, 11), (3, 11)]))
+    turn = lambda p: (n - p[0], n - p[1])
+    return [sq(cuff, "cuff0", inner=False), Part(poly(palm, closed=True, r=0.5), role="solid", name="palm0"),
+            sq((n - cuff[2], n - cuff[3], n - cuff[0], n - cuff[1]), "cuff1", inner=False), Part(poly([turn(p) for p in palm], closed=True, r=0.5), role="solid", name="palm1")]
+
+
+@glyph("Reshare", "share again: it goes round", styles=RO)
+def reshare(n):
+    a, k = S(n, ([(9.5, 12.5), (3.5, 12.5), (3.5, 3.5)], 2), ([(11.5, 15.5), (4.5, 15.5), (4.5, 4.5)], 3))
+    turn = lambda pts: [(n - x, n - y) for x, y in pts]
+    tip = a[2]
+    h = [(tip[0] - k, tip[1] + k), tip, (tip[0] + k, tip[1] + k)]
+    return [Part(poly(a, r={1: 0.5}), name="way0", join=("head0",)), Part(poly(h), name="head0", join=("way0",)), Part(poly(turn(a), r={1: 0.5}), name="way1", join=("head1",)), Part(poly(turn(h)), name="head1", join=("way1",))]
+
+
+@glyph("ChatBubbles", "a conversation: two bubbles", styles=RF, offcentre=True)
+def chat_bubbles(n):
+    back, front = S(n, ([(1.5, 1.5), (10.5, 1.5), (10.5, 8.5), (5.5, 8.5), (3.5, 10.5), (3.5, 8.5), (1.5, 8.5)], [(6.5, 5.5), (14.5, 5.5), (14.5, 12.5), (12.5, 12.5), (12.5, 14.5), (10.5, 12.5), (6.5, 12.5)]),
+                    ([(1.5, 1.5), (13.5, 1.5), (13.5, 10.5), (6.5, 10.5), (3.5, 13.5), (3.5, 10.5), (1.5, 10.5)], [(8.5, 6.5), (18.5, 6.5), (18.5, 15.5), (16.5, 15.5), (16.5, 18.5), (13.5, 15.5), (8.5, 15.5)]))
+    a = Part(poly(back, closed=True, r={0: 0.5, 1: 0.5, 2: 0.5, 6: 0.5}), name="back", fill=True, closed=True)
+    b = Part(poly(front, closed=True, r={0: 0.5, 1: 0.5, 2: 0.5, 6: 0.5}), name="front", fill=True, closed=True)
+    return cut_back([a], [b])
+
+
+glyph("MusicInfo", "about this music", styles=RA)(lambda n: [Part(circle(*S(n, (4, 13, 2), (5, 15, 3))), role="solid", name="note", join=("stem",)), Part(poly(S(n, [(5.5, 13), (5.5, 1.5), (8.5, 4.5)], [(7.5, 15), (7.5, 1.5), (11.5, 5.5)])), name="stem", join=("note", "tip")), sq(S(n, (5, 1, 6, 2), (7, 1, 8, 2)), "tip", inner=False, join=("stem",)),
+    sq(S(n, (12, 6, 14, 8), (15, 8, 17, 10)), "dot", inner=False, acc=True), sq(S(n, (12, 9, 14, 15), (15, 11, 17, 19)), "info", inner=False, acc=True)])
+glyph("Manage", "set up what is on the list", styles=RA)(lambda n: [bar_h(1.5, b, y, f"row{i}") for i, (y, b) in enumerate(S(n, ((1.5, 14.5), (5.5, 14.5), (9.5, 5.5), (13.5, 5.5)), ((2.5, 18.5), (7.5, 18.5), (12.5, 7.5), (17.5, 7.5))))] + gear_badge(n))
+glyph("Street", "a street that runs away from you", styles=RF)(lambda n: [Part(poly(S(n, [(5.5, 1.5), (10.5, 1.5), (14.5, 14.5), (1.5, 14.5)], [(7.5, 1.5), (12.5, 1.5), (18.5, 18.5), (1.5, 18.5)]), closed=True, r=0.5), name="road", fill=True, closed=True)] +
+    [sq(q, f"dash{i}") for i, q in enumerate(S(n, ((7, 3, 9, 5), (7, 6, 9, 9), (7, 10, 9, 13)), ((9, 3, 11, 6), (9, 8, 11, 11), (9, 13, 11, 17))))])
+glyph("Photo", "a printed photo with a white edge", styles=RF)(lambda n: [bx(S(n, (2.5, 1.5, 13.5, 14.5), (2.5, 1.5, 17.5, 18.5)), "print"), Part(poly(S(n, [(5, 4), (11, 4), (11, 10), (5, 10)], [(5, 4), (15, 4), (15, 14), (5, 14)]), closed=True), role="solid", inner=True, name="picture")])
+glyph("Photo2", "a photo: two hills and the sun", styles=RFA)(lambda n: [bx(S(n, (1.5, 2.5, 14.5, 13.5), (1.5, 3.5, 18.5, 16.5)), "frame", join=("hills",)), sq(S(n, (7, 4, 9, 6), (9, 6, 11, 8)), "sun", acc=True),
+    Part(poly(S(n, [(1.5, 11.5), (4.5, 8.5), (7.5, 11.5), (10.5, 8.5), (14.5, 12.5)], [(1.5, 14.5), (5.5, 10.5), (9.5, 14.5), (13.5, 10.5), (18.5, 15.5)])), name="hills", inner=True, join=("frame",), knock_d=poly(S(n, [(2.5, 10.5), (4.5, 8.5), (7.5, 11.5), (10.5, 8.5), (13.5, 11.5)], [(2.5, 13.5), (5.5, 10.5), (9.5, 14.5), (13.5, 10.5), (17.5, 14.5)])))])
+glyph("FullCircleMask", "a mask that shows a full circle", styles=RO)(lambda n: [Part(rrect(1, 1, n - 1, n - 1, 1), role="solid", name="mask"), Part(circle(n / 2, n / 2, S(n, 5, 7)), role="solid", hole=True, name="opening")])
+
+
+@glyph("Fingerprint", "a fingerprint", styles=RO, offcentre=True)
+def fingerprint(n):
+    if n == 16:
+        return [Part(Path().M(1.5, 10.5).V(7.5).A(6, 13.5, 7.5).V(12.5).s(), name="ridge0"), Part(Path().M(4.5, 13.5).V(7.5).A(3, 10.5, 7.5).V(14.5).s(), name="ridge1"), bar_v(7.5, 7.5, 14.5, "ridge2")]
+    return [Part(Path().M(1.5, 13.5).V(9.5).A(8, 17.5, 9.5).V(15.5).s(), name="ridge0"), Part(Path().M(4.5, 16.5).V(9.5).A(5, 14.5, 9.5).V(17.5).s(), name="ridge1"), Part(Path().M(7.5, 18.5).V(9.5).A(2, 11.5, 9.5).V(18.5).s(), name="ridge2")]
+
+
+glyph("FeedbackApp", "say what you think of a program", styles=RF)(lambda n: [bubble(n)] + [sq(q, f"eye{i}") for i, q in enumerate(S(n, ((4, 4, 6, 6), (10, 4, 12, 6)), ((6, 4, 8, 6), (12, 4, 14, 6))))] +
+    [Part(poly(S(n, [(4.5, 7.5), (5.5, 8.5), (10.5, 8.5), (11.5, 7.5)], [(5.5, 9.5), (7.5, 11.5), (12.5, 11.5), (14.5, 9.5)])), name="smile", inner=True)])
+glyph("MusicAlbum", "a music album: a note on its cover", styles=RF)(lambda n: [frame_(n, "cover"), Part(circle(*S(n, (6, 11, 2), (7.5, 13.5, 2.5))), role="solid", inner=True, name="note", join=("stem",)), Part(poly(S(n, [(7.5, 10.5), (7.5, 4.5), (10.5, 4.5)], [(9.5, 13.5), (9.5, 5.5), (13.5, 5.5)])), name="stem", inner=True, join=("note",))])
+glyph("Streaming", "it plays while it arrives", styles=RA)(lambda n: [Part(poly(S(n, [(6, 4), (11, 8), (6, 12)], [(7, 5), (14, 10), (7, 15)]), closed=True, r=0.4), role="solid", name="play")] + [Part(arc(n / 2, n / 2, S(n, 6.5, 8.5), a, b), name=f"wave{i}", acc=True) for i, (a, b) in enumerate(((322, 38), (142, 218)))])
+glyph("Component", "a part that others plug into", styles=RO)(lambda n: [Part(poly(S(n, [(4.5, 3.5), (4.5, 1.5), (14.5, 1.5), (14.5, 14.5), (4.5, 14.5), (4.5, 12.5)], [(5.5, 4.5), (5.5, 1.5), (18.5, 1.5), (18.5, 18.5), (5.5, 18.5), (5.5, 15.5)]), r={1: 0.5, 2: 0.5, 3: 0.5, 4: 0.5}), name="part")] + [bar_h(1.5, S(n, 7.5, 9.5), y, f"tab{i}") for i, y in enumerate(S(n, (5.5, 10.5), (6.5, 13.5)))])
+play_ = lambda pts, **kw: Part(poly(pts, closed=True), role="solid", inner=True, name="play", **kw)
+glyph("DMC", "control what plays on another device", styles=RFA)(lambda n: [bx(S(n, (2.5, 1.5, 8.5, 14.5), (2.5, 1.5, 10.5, 18.5)), "phone"), play_(S(n, [(4, 5), (7, 8), (4, 11)], [(5, 6), (9, 10), (5, 14)]))] + [Part(arc(*S(n, (7.5, 7.5), (8.5, 9.5)), q, *(S(n, (325, 35), (322, 38)) if i == 0 else (315, 45))), name=f"wave{i}", acc=True) for i, q in enumerate(S(n, (4, 7), (5, 9)))])
+glyph("MultimediaDMS", "a server that shares media", styles=RF)(lambda n: [bx(S(n, (3.5, 1.5, 12.5, 14.5), (3.5, 1.5, 16.5, 18.5)), "tower", join=("bay",)), play_(S(n, [(6, 3), (9, 5.5), (6, 8)], [(8, 4), (12, 7), (8, 10)])), Part(poly(S(n, [(3.5, 9.5), (12.5, 9.5)], [(3.5, 12.5), (16.5, 12.5)])), name="bay", inner=True, join=("tower",), knock_d=poly(S(n, [(4.5, 9.5), (11.5, 9.5)], [(4.5, 12.5), (15.5, 12.5)]))), sq(S(n, (9, 11, 11, 13), (13, 14, 15, 16)), "lamp")])
+glyph("MultimediaDVR", "a recorder for television", styles=RFA)(lambda n: raw("TVMonitor", n) + [Part(circle(*S(n, (8, 7, 2), (10, 8, 3))), role="solid", inner=True, acc=True, name="record")])
+glyph("MultimediaPMP", "a player for the pocket", styles=RF)(lambda n: [bx(S(n, (3.5, 1.5, 12.5, 14.5), (3.5, 1.5, 16.5, 18.5)), "body"), sq(S(n, (5, 3, 11, 6), (5, 3, 15, 8)), "screen"), Part(circle(*S(n, (8, 11, 1.5), (10, 14, 2.5))), inner=True, closed=True, name="wheel")])
+glyph("MultimediaDMP", "a player for the television", styles=RF, offcentre=True)(lambda n: [bx(S(n, (1.5, 3.5, 14.5, 10.5), (1.5, 4.5, 18.5, 14.5)), "box", join=("foot0", "foot1")), play_(S(n, [(4, 5), (7, 7), (4, 9)], [(4, 6), (8, 9.5), (4, 13)])), sq(S(n, (10, 6, 12, 8), (13, 8, 16, 11)), "light")] +
+    [bar_v(x, *S(n, (10.5, 12.5), (14.5, 16.5)), f"foot{i}", join=("box",)) for i, x in enumerate(S(n, (3.5, 12.5), (4.5, 15.5)))])
+
+
+@glyph("Communications", "mail and messages", styles=RF, offcentre=True)
+def communications(n):
+    b, flap, k, mail = S(n, ([(1.5, 1.5), (11.5, 1.5), (11.5, 7.5), (6.5, 7.5), (3.5, 10.5), (3.5, 7.5), (1.5, 7.5)], [(6.5, 7.5), (10.5, 11.5), (14.5, 7.5)], [(7.5, 8.5), (10.5, 11.5), (13.5, 8.5)], (6.5, 6.5, 14.5, 14.5)),
+                             ([(1.5, 1.5), (14.5, 1.5), (14.5, 10.5), (6.5, 10.5), (3.5, 13.5), (3.5, 10.5), (1.5, 10.5)], [(7.5, 9.5), (12.5, 14.5), (17.5, 9.5)], [(8.5, 10.5), (12.5, 14.5), (16.5, 10.5)], (7.5, 8.5, 17.5, 18.5)))
+    return cut_back([Part(poly(b, closed=True, r={0: 0.5, 1: 0.5, 2: 0.5, 6: 0.5}), name="talk", fill=True, closed=True)], [bx(mail, "mail", join=("flap",)), Part(poly(flap), name="flap", inner=True, join=("mail",), knock_d=poly(k))])
+
+
+glyph("Wire", "a cable with a plug at each end", styles=RO, offcentre=True)(lambda n: [sq(S(n, (1, 1, 4, 5), (2, 1, 5, 6)), "plug0", inner=False, join=("wire",)), sq(S(n, (11, 11, 14, 15), (14, 14, 17, 19)), "plug1", inner=False, join=("wire",)),
+    Part(S(n, Path().M(2.5, 5).V(12).A(2.5, 7.5, 12, sweep=0).V(4).A(2.5, 12.5, 4).V(11), Path().M(3.5, 6).V(15.5).A(3, 9.5, 15.5, sweep=0).V(4.5).A(3, 15.5, 4.5).V(14)).s(), name="wire", join=("plug0", "plug1"))])
+glyph("Input", "a keyboard and a mouse", styles=RF)(lambda n: cut_back([bx(S(n, (1.5, 2.5, 14.5, 10.5), (1.5, 2.5, 18.5, 12.5)), "keyboard")] + [sq((x, y, x + 2, y + 2), f"key{i}") for i, (x, y) in enumerate(S(n, ((3, 4), (6, 4), (9, 4)), ((3, 4), (6, 4), (9, 4), (12, 4))))] + [sq(S(n, (3, 7, 8, 9), (4, 8, 10, 10)), "space")],
+    [Part(rrect(*S(n, (10.5, 7.5, 14.5, 14.5), (13.5, 8.5, 18.5, 17.5)), S(n, 2, 2.5)), name="mouse", fill=True, closed=True), sq(S(n, (12, 9, 13, 11), (15, 10, 17, 13)), "wheel")]))
+tile_ = lambda n: Part(rrect(1.5, 1.5, n - 1.5, n - 1.5, 0.5), name="tile", fill=True, closed=True)
+glyph("PresenceChicklet", "a tile with a light: is the person there", styles=RFA)(lambda n: [tile_(n), Part(circle(n / 2, n / 2, S(n, 3, 4)), role="solid", inner=True, acc=True, name="light")])
+glyph("PresenceChickletVideo", "a tile with a camera: the person is on video", styles=RFA)(lambda n: [tile_(n), sq(S(n, (4, 6, 9, 10), (4, 7, 11, 13)), "camera", acc=True), Part(poly(S(n, [(10, 8), (12, 6), (12, 10)], [(12, 10), (15, 7), (15, 13)]), closed=True), role="solid", inner=True, acc=True, name="lens")])
+
+
+def password_dots(n):
+    return [sq(q, f"dot{i}", inner=False) for i, q in enumerate(S(n, ((2, 13, 4, 15), (7, 13, 9, 15), (12, 13, 14, 15)), ((3, 17, 5, 19), (9, 17, 11, 19), (15, 17, 17, 19))))]
+
+
+@glyph("PasswordKeyShow", "show the password", styles=RFA, offcentre=True)
+def password_show(n):
+    cy, sag, pr = S(n, (6, 4.5, 2), (8, 5.5, 3))
+    half = n / 2 - 1.5
+    R = (half ** 2 + sag ** 2) / (2 * sag)
+    return [Part(Path().M(1.5, cy).A(R, n - 1.5, cy).A(R, 1.5, cy).Z().s(), name="lid", fill=True, closed=True), Part(circle(n / 2, cy, pr), role="solid", name="pupil", inner=True, acc=True)] + password_dots(n)
+
+
+@glyph("PasswordKeyHide", "hide the password", styles=RA, offcentre=True)
+def password_hide(n):
+    y, sag, lashes = S(n, (4.5, 4, (((3.5, 7.5), (2.5, 8.5)), ((12.5, 7.5), (13.5, 8.5)))), (5.5, 5, (((4.5, 9.5), (3.5, 10.5)), ((15.5, 9.5), (16.5, 10.5)))))
+    half = n / 2 - 1.5
+    R = (half ** 2 + sag ** 2) / (2 * sag)
+    mid_ = S(n, (7.5, 8.5, 10.5), (9.5, 10.5, 13.5))
+    return moved([Part(Path().M(1.5, y).A(R, n - 1.5, y, sweep=0).s(), name="lid", acc=True, join=("lash0", "lash1", "lash2"))] + [Part(poly(list(q)), name=f"lash{i}", acc=True, join=("lid",)) for i, q in enumerate(lashes)] + [bar_v(*mid_, "lash2", acc=True, join=("lid",))] + password_dots(n), 0, -S(n, 1, 2))
+
+
+@glyph("Frigid", "very cold: a snow crystal", styles=RO, offcentre=True)
+def frigid(n):
+    c, e, k, d = S(n, (7.5, 6, 2, 3), (9.5, 8, 3, 4))
+    out = [Part(Path().M(c, c - e).V(c + e).M(c - e, c).H(c + e).s(), name="cross", join=("slant", "t0", "t1", "t2", "t3")), Part(Path().M(c - d, c - d).L(c + d, c + d).M(c + d, c - d).L(c - d, c + d).s(), name="slant", join=("cross",))]
+    for i, (x, y) in enumerate(((0, -1), (1, 0), (0, 1), (-1, 0))):
+        far, near = e, e - k
+        out.append(Part(poly([(c + x * far - y * k, c + y * far + x * k), (c + x * near, c + y * near), (c + x * far + y * k, c + y * far - x * k)]), name=f"t{i}", join=("cross",)))
+    return out
+
+
+glyph("Process", "one step after the other", styles=RFA)(lambda n: [Part(poly(S(n, [(1.5, 3.5), (4.5, 3.5), (8.5, 7.5), (4.5, 11.5), (1.5, 11.5)], [(1.5, 4.5), (6.5, 4.5), (11.5, 9.5), (6.5, 14.5), (1.5, 14.5)]), closed=True), name="step0", fill=True, closed=True),
+    Part(poly(S(n, [(10.5, 3.5), (14.5, 7.5), (10.5, 11.5)], [(13.5, 4.5), (18.5, 9.5), (13.5, 14.5)])), name="step1", acc=True)])
+glyph("Processing", "it is being worked on: two arrows go round the work", styles=RA)(lambda n: [setattr(p, "acc", False) or p for p in raw("Sync", n)] + [sq(S(n, (7, 7, 9, 9), (9, 9, 11, 11)), "work", inner=False, acc=True)])
+
+
+def tiny_person(n, x, y, **kw):
+    """A solid person: the head and shoulders, on whole pixels. (x, y): the middle of the top of the head."""
+    q, w, h = S(n, (2, 3, 3), (3, 4, 4))
+    return [Part(circle(x, y + q, q), role="solid", name="person", **kw), Part(Path().M(x - w, y + 2 * q + 1 + h).V(y + 2 * q + 3).A(2, x - w + 2, y + 2 * q + 1).H(x + w - 2).A(2, x + w, y + 2 * q + 3).V(y + 2 * q + 1 + h).Z().s(), role="solid", name="chest", **kw)]
+
+
+glyph("CinematicFraming", "the camera keeps you in the picture", styles=RA)(lambda n: [with_acc(p) for p in corners(n, False)] + tiny_person(n, n / 2, S(n, 4, 5)))
+glyph("MixedMediaBadge", "a picture that also plays", styles=RFA, offcentre=True)(lambda n: cut_back(raw("Picture", n), [Part(poly(S(n, [(10, 8), (15, 11.5), (10, 15)], [(12, 10), (19, 14.5), (12, 19)]), closed=True), role="solid", name="go", acc=True)]))
+glyph("Media", "things to watch and hear", styles=RFA)(lambda n: [bx(S(n, (1.5, 5.5, 14.5, 14.5), (1.5, 6.5, 18.5, 18.5)), "front"), bar_h(*S(n, (2.5, 13.5, 3.5), (3.5, 16.5, 4.5)), "back0"), bar_h(*S(n, (4.5, 11.5, 1.5), (5.5, 14.5, 2.5)), "back1"), play_(S(n, [(6, 7), (11, 10), (6, 13)], [(8, 9), (13, 12.5), (8, 16)]), acc=True)])
+glyph("GetHelpApp", "ask for help", styles=RFA)(lambda n: [bubble(n)] + [Part(S(n, Path().M(6.5, 4.5).H(9.5).V(6.5).H(7.5).V(7.5), Path().M(7.5, 4.5).H(12.5).V(7.5).H(9.5).V(9.5)).s(), name="ask", inner=True, acc=True), sq(S(n, (7, 9, 8, 10), (9, 11, 10, 12)), "point", acc=True)])
+glyph("SlowMotionOn", "slow motion", styles=RA)(lambda n: [Part(arc(n / 2, n / 2, S(n, 6.5, 8.5), 45 * i + 8, 45 * i + S(n, 27, 30)), name=f"tick{i}") for i in range(8)] + [Part(poly(S(n, [(6, 5), (11, 8), (6, 11)], [(8, 6), (14, 10), (8, 14)]), closed=True, r=0.4), role="solid", name="play", acc=True)])
+glyph("ThoughtBubble", "a thought", styles=RF)(lambda n: [Part(rrect(*S(n, (1.5, 1.5, 14.5, 9.5, 4), (1.5, 1.5, 18.5, 12.5, 5.5))), name="cloud", fill=True, closed=True), Part(circle(*S(n, (5, 12, 1), (6, 16, 2))), role="solid", name="puff0"), sq(S(n, (2, 14, 3, 15), (2, 18, 3, 19)), "puff1", inner=False)])
+
+
+@glyph("Broom", "sweep clean", styles=RF)
+def broom(n):
+    h, b = S(n, ([(14.5, 1.5), (8.5, 7.5)], [(6.5, 5.5), (10.5, 9.5), (8.5, 14.5), (1.5, 7.5)]), ([(18.5, 1.5), (10.5, 9.5)], [(8.5, 7.5), (12.5, 11.5), (10.5, 18.5), (1.5, 9.5)]))
+    return [Part(poly(b, closed=True, r=0.5), name="brush", fill=True, closed=True, join=("stick",)), Part(poly(h), name="stick", join=("brush",))]
+
+
+glyph("CellFlowVertical", "fill the cells from top to bottom", styles=RFA)(lambda n: [bx(q, f"cell{i}") for i, q in enumerate(S(n, ((1.5, 1.5, 8.5, 4.5), (1.5, 6.5, 8.5, 9.5), (1.5, 11.5, 8.5, 14.5)), ((1.5, 1.5, 10.5, 5.5), (1.5, 7.5, 10.5, 11.5), (1.5, 13.5, 10.5, 17.5))))] + pointer(*S(n, (12.5, 1.5, 12.5, 14.5, 2), (15.5, 1.5, 15.5, 17.5, 3))))
+glyph("WindowsStudioEffects", "effects for the camera: a person in the picture, and a sparkle", styles=RFA, offcentre=True)(lambda n: cut_back([frame_(n, "picture")] + [setattr(p, "inner", True) or p for p in tiny_person(n, *S(n, (6, 4), (7, 6)))], [sparkle(*S(n, (12.5, 3.5, 2), (15.5, 4.5, 3)))]))
+glyph("PortraitBlur", "blur what is behind the person", styles=RA)(lambda n: tiny_person(n, n / 2, S(n, 6, 8)) + [sq((x, y, x + 1, y + 1), f"dot{i}{j}", inner=False, acc=True) for i, (y, a) in enumerate(
+    S(n, ((1, (1, 5)), (3, (3, 7)), (5, (1,)), (7, (3,)), (9, (1,)), (11, (3,)), (13, (1,))), ((1, (1, 6)), (3, (4, 8)), (5, (1, 6)), (7, (4,)), (9, (1,)), (11, (4,)), (13, (1,)), (15, (4,)), (17, (1,))))) for j, x in enumerate([q for q in a if q != 7] + [n - 1 - q for q in a if q != 7])])
+glyph("DesktopLeafTwo", "a computer that saves energy", styles=RFA)(lambda n: desk_monitor(n) + [Part(leaf(*S(n, (8, 4, 12, 8, 2.5), (10, 5, 15, 10, 3.5))), role="solid", inner=True, acc=True, name="leaf0"), flip([Part(leaf(*S(n, (9, 5, 12, 8, 2), (11, 7, 14, 10, 2.5))), role="solid", inner=True, acc=True, name="leaf1")], n)[0]])
+
+
+def short_corners(n):
+    """Four corner marks with arms of 2 or 3 pixels, for a frame around something."""
+    a, b, k = 1.5, n - 1.5, S(n, 2, 3)
+    return [Part(poly([(x, y + t * k), (x, y), (x + s * k, y)]), name=f"c{i}") for i, (x, y, s, t) in enumerate(((a, a, 1, 1), (b, a, -1, 1), (b, b, -1, -1), (a, b, 1, -1)))]
+
+
+def small_eye(n, cy, x0, x1, sag, pr):
+    half = (x1 - x0) / 2
+    R = (half ** 2 + sag ** 2) / (2 * sag)
+    return [Part(Path().M(x0, cy).A(R, x1, cy).A(R, x0, cy).Z().s(), name="lid", fill=True, closed=True), Part(circle((x0 + x1) / 2, cy, pr), role="solid", name="pupil", inner=True)]
+
+
+glyph("EyeTracking", "follow where you look", styles=RFA)(lambda n: [with_acc(p) for p in short_corners(n)] + small_eye(n, *S(n, (8, 3.5, 12.5, 3.5, 2), (10, 3.5, 16.5, 4.5, 2))))
+glyph("EyeTrackingText", "read with your eyes", styles=RFA)(lambda n: small_eye(n, *S(n, (5, 1.5, 14.5, 3.5, 2), (6, 1.5, 18.5, 4.5, 2))) + [bar_h(1.5, b, y, f"line{i}", acc=True) for i, (y, b) in enumerate(S(n, ((11.5, 14.5), (14.5, 9.5)), ((14.5, 18.5), (18.5, 11.5))))])
+glyph("Trackers", "how far each of them is", styles=RO)(lambda n: [bar_v(1.5, 1.5, n - 1.5, "start")] + [sq((4, y, x, y + h), f"bar{i}", inner=False) for i, (x, y, h) in enumerate(S(n, ((12, 1, 3), (15, 6, 3), (9, 11, 3)), ((14, 2, 4), (19, 8, 4), (10, 14, 4))))])
+mirrored("TrackersMirrored", "Trackers")
+
+
+def market(n, up):
+    bars, line, hd = S(n, (((1, 12, 4, 15), (6, 9, 9, 15), (11, 6, 14, 15)), ((1.5, 8.5), (8.5, 1.5)), 3), (((1, 15, 5, 19), (7, 11, 11, 19), (13, 7, 17, 19)), ((1.5, 10.5), (10.5, 1.5)), 4))
+    e = bars[2][2]
+    if not up:
+        bars, line = [(e + S(n, 1, 2) - b[2], b[1], e + S(n, 1, 2) - b[0], b[3]) for b in bars], S(n, ((7.5, 1.5), (13.5, 7.5)), ((9.5, 1.5), (17.5, 9.5)))
+    (ax, ay), (bx_, by) = line
+    s = -1 if up else 1
+    return [sq(b, f"bar{i}", inner=False) for i, b in enumerate(bars)] + [Part(poly([(ax, ay), (bx_, by)]), name="trend", acc=True, join=("tip",)), Part(poly([(bx_ - hd, by), (bx_, by), (bx_, by - s * hd)]), name="tip", acc=True, join=("trend",))]
+
+
+glyph("Market", "the market goes up", styles=RA, offcentre=True)(lambda n: market(n, True))
+glyph("MarketDown", "the market goes down", styles=RA, offcentre=True)(lambda n: market(n, False))
+glyph("ClicktoDo", "point at something and act on it", styles=RFA)(lambda n: [arrow_cursor(n), sparkle(*S(n, (3.5, 3.5, 2), (5.5, 5.5, 4)))])
+glyph("ClicktoDoOff", "pointing at something does nothing", styles=RFA)(lambda n: [arrow_cursor(n), Part(poly(S(n, [(1.5, 1.5), (4.5, 4.5)], [(1.5, 1.5), (6.5, 6.5)])), name="x0", acc=True, join=("x1",)), Part(poly(S(n, [(4.5, 1.5), (1.5, 4.5)], [(6.5, 1.5), (1.5, 6.5)])), name="x1", acc=True, join=("x0",))])
+
+
+def three_dots(n, on):
+    """Three dots in a row: the first ones are large, the others wait."""
+    y = n // 2
+    return [Part(circle(x, y, 2), role="solid", name=f"dot{i}") if i < on else sq((x - 1, y - 1, x + 1, y + 1), f"dot{i}", inner=False) for i, x in enumerate(S(n, (3, 8, 13), (3, 10, 17)))]
+
+
+glyph("StatusConnecting1", "making the connection, first step", styles=RO)(lambda n: three_dots(n, 1))
+glyph("StatusConnecting2", "making the connection, second step", styles=RO)(lambda n: three_dots(n, 2))
+
+
+# The last names of the set: recognition, Narrator, sharing and the tools of the system
+
+def flags(parts, **kw):
+    """The same parts with these fields set."""
+    for p in parts:
+        for k, v in kw.items():
+            setattr(p, k, v)
+    return parts
+
+
+glyph("NUIIris", "know a person by the iris of the eye", styles=RFA)(lambda n: [p for p in small_eye(n, *S(n, (8, 1.5, 14.5, 5.5, 1), (10, 1.5, 18.5, 6.5, 2))) if p.name == "lid"] + [Part(circle(n / 2, n / 2, S(n, 2.5, 3.5)), name="iris", inner=True, closed=True, acc=True), Part(circle(n / 2, n / 2, S(n, 1, 2)), role="solid", inner=True, name="pupil")])
+glyph("NUIFace", "know a person by the face", styles=RA)(lambda n: [with_acc(p) for p in short_corners(n)] + [sq(q, f"eye{i}", inner=False) for i, q in enumerate(S(n, ((4, 5, 6, 7), (10, 5, 12, 7)), ((5, 6, 7, 8), (13, 6, 15, 8))))] +
+    [Part(poly(S(n, [(4.5, 9.5), (6.5, 11.5), (9.5, 11.5), (11.5, 9.5)], [(5.5, 11.5), (8.5, 14.5), (11.5, 14.5), (14.5, 11.5)])), name="mouth")])
+
+
+def finger(n, y, up=True):
+    """A finger with its nail, cut off by the edge of the picture. y: the middle of the line at its tip."""
+    x, w, k, h = n / 2, *S(n, (3.5, 2, 2), (4.5, 3, 2))
+    turn, s, tip = (lambda v: v) if up else (lambda v: n - v), int(up), y if up else n - y
+    skin = lambda foot, o: Path().M(x - w - o, turn(foot)).V(turn(tip + w)).A(w + o, x + w + o, turn(tip + w), sweep=s).V(turn(foot))
+    nail = Path().M(x - k, turn(tip + 1.5 + k + h)).V(turn(tip + 1.5 + k)).A(k, x + k, turn(tip + 1.5 + k), sweep=s).V(turn(tip + 1.5 + k + h)).Z()
+    return [Part(skin(n - 1.5, 0).s(), name="finger", only="outline"), Part(skin(n - 1, 0.5).Z().s(), role="solid", name="finger", only="filled"), Part(nail.s(), role="solid", name="nail", inner=True)]
+
+
+def lying(n):
+    """A finger that comes from the lower left and rolls over."""
+    skin, whole, nail = S(n, ("M1.5 8.5L6.5 3.5A4.2426 4.2426 0 0 1 12.5 9.5L7.5 14.5", "M1 8.29L6.15 3.15A4.7426 4.7426 0 0 1 12.85 9.85L7.71 15H7L1 9Z", "M7 6L8 5A2.1213 2.1213 0 0 1 11 8L10 9Z"),
+                             ("M1.5 11.5L9.5 3.5A4.9497 4.9497 0 0 1 16.5 10.5L8.5 18.5", "M1 11.29L9.15 3.15A5.4497 5.4497 0 0 1 16.85 10.85L8.71 19H8L1 12Z", "M9 7L11 5A2.8284 2.8284 0 0 1 15 9L13 11Z"))
+    return [Part(skin, name="finger", only="outline"), Part(whole, role="solid", name="finger", only="filled"), Part(nail, role="solid", name="nail", inner=True)]
+
+
+_reader = lambda n, y: bar_h(1.5, n - 1.5, y, "reader")
+glyph("NUIFPStartSlideHand", "put a finger below the reader, to slide it over", styles=RF)(lambda n: [_reader(n, 1.5)] + finger(n, S(n, 4.5, 5.5)))
+glyph("NUIFPContinueSlideHand", "slide the finger on, over the reader", styles=RF)(lambda n: finger(n, 1.5) + [bar_h(*q, S(n, 8.5, 10.5), f"reader{i}") for i, q in enumerate(S(n, ((1.5, 2.5), (13.5, 14.5)), ((1.5, 3.5), (16.5, 18.5))))])
+glyph("NUIFPRollRightHand", "roll the finger to the right", styles=RF, offcentre=True)(lying)
+glyph("NUIFPRollLeftHand", "roll the finger to the left", styles=RF, offcentre=True)(lambda n: flip(lying(n), n))
+glyph("NUIFPPressHand", "press a finger on the reader", styles=RF)(lambda n: finger(n, S(n, 12.5, 16.5), up=False) + [_reader(n, n - 1.5)])
+glyph("NUIFPPressRepeatHand", "lift the finger and press it again", styles=RF)(lambda n: finger(n, S(n, 9.5, 12.5), up=False) + [_reader(n, n - 1.5)] + [bar_v(x, *S(n, (8.5, 11.5), (11.5, 15.5)), f"lift{i}") for i, x in enumerate((2.5, n - 2.5))])
+glyph("NUIFPStartSlideAction", "slide from here: up from a point", styles=RA)(lambda n: flags(pointer(*S(n, (7.5, 9.5, 7.5, 1.5, 4), (9.5, 12.5, 9.5, 1.5, 5)), 0), acc=False) + [sq(S(n, (6, 12, 9, 15), (8, 16, 11, 19)), "start", inner=False, acc=True)])
+glyph("NUIFPContinueSlideAction", "slide on: up, and further up", styles=RA)(lambda n: [Part(poly([(1.5, y + k), (n / 2 - 0.5, y), (n - 2.5, y + k)]), name=f"up{i}", acc=not i) for i, (y, k) in enumerate((y, S(n, 6, 8)) for y in S(n, (1.5, 8.5), (1.5, 10.5)))])
+glyph("NUIFPRollRightHandAction", "roll to the right", styles=RA, offcentre=True)(lambda n: [Part(S(n, Path().M(1.5, 12.5).V(10).A(5.5, 12.5, 10).V(12.5), Path().M(1.5, 15.5).V(12).A(7, 15.5, 12).V(15.5)).s(), name="arc", join=("tip",)),
+    Part(poly(S(n, [(10.5, 10.5), (12.5, 12.5), (14.5, 10.5)], [(12.5, 12.5), (15.5, 15.5), (18.5, 12.5)])), name="tip", acc=True, join=("arc",))])
+mirrored("NUIFPRollLeftAction", "NUIFPRollRightHandAction")
+glyph("NUIFPPressAction", "press here", styles=RA)(lambda n: [Part(arc(n / 2, n / 2, n / 2 - 1.5, a + 20, a + 70), name=f"ring{a}") for a in (0, 90, 180, 270)] + [Part(circle(n / 2, n / 2, S(n, 3, 4)), role="solid", name="spot", acc=True)])
+glyph("NUIFPPressRepeatAction", "press here again", styles=RA)(lambda n: ring_arrow(*S(n, (8, 9, 5.5), (10, 11, 7.5)), 3, True, S(n, 2, 2), run=S(n, 2.5, 3.5)) + [Part(circle(*S(n, (8, 9, 2), (10, 11, 3))), role="solid", name="spot", acc=True)])
+
+glyph("Certificate", "a certificate: a paper with a seal", styles=RFA, offcentre=True)(lambda n: cut_back([bx(S(n, (1.5, 2.5, 14.5, 12.5), (1.5, 2.5, 18.5, 15.5)), "paper"), il(*S(n, (4.5, 11.5, 5.5), (4.5, 15.5, 6.5)), "line0"), il(*S(n, (4.5, 6.5, 8.5), (4.5, 8.5, 10.5)), "line1")],
+    [Part(circle(*S(n, (12, 10, 2), (15, 12, 3))), role="solid", name="seal", acc=True, join=("tail0", "tail1")), *(sq(q, f"tail{i}", inner=False, acc=True, join=("seal",)) for i, q in enumerate(S(n, ((10, 11, 11, 15), (13, 11, 14, 15)), ((13, 14, 14, 19), (16, 14, 17, 19)))))]))
+
+
+def cube(x, y, a, d, **kw):
+    """A cube seen from the front, above and the right. (x, y): the top left corner of its front, a: its side, d: its depth."""
+    names = ("front", "back", "edge")
+    return [Part(poly([(x, y), (x + a, y), (x + a, y + a), (x, y + a)], closed=True), name="front", fill=True, closed=True, join=names, **kw),
+            Part(poly([(x, y), (x + d, y - d), (x + a + d, y - d), (x + a + d, y + a - d), (x + a, y + a)]), name="back", join=names, **kw), Part(poly([(x + a, y), (x + a + d, y - d)]), name="edge", join=names, **kw)]
+
+
+glyph("AdjustHologram", "change a hologram: a cube and its handles", styles=RFA)(lambda n: cube(*S(n, (3.5, 6.5, 6, 3), (4.5, 8.5, 7, 4))) + [sq(q, f"handle{i}", inner=False, acc=True) for i, q in enumerate(S(n, ((1, 1, 3, 3), (13, 13, 15, 15)), ((1, 1, 4, 4), (16, 16, 19, 19))))])
+glyph("CubeWithDashedOutline", "a cube in the place that was kept for it", styles=RFA)(lambda n: cube(*S(n, (3.5, 6.5, 6, 3), (4.5, 8.5, 7, 4)), acc=True) + [sq(q, f"dash{i}", inner=False, join=tuple(f"dash{j}" for j in range(16))) for i, q in enumerate(
+    b for a in S(n, ((1, 3), (5, 7), (9, 11), (13, 15)), ((1, 4), (6, 9), (11, 14), (16, 19))) for b in ((a[0], 1, a[1], 2), (a[0], n - 2, a[1], n - 1), (1, a[0], 2, a[1]), (n - 2, a[0], n - 1, a[1])))])
+glyph("Family", "a family: two adults and a child", styles=RA)(lambda n: [Part(circle(*q), role="solid", name=f"head{i}") for i, q in enumerate(S(n, ((4, 3, 2), (12, 3, 2)), ((5, 4, 3), (15, 4, 3))))] +
+    [Part(d.s(), role="solid", name=f"adult{i}") for i, d in enumerate(S(n, (Path().M(1, 13).V(8).A(2, 3, 6).H(4).V(13).Z(), Path().M(15, 13).V(8).A(2, 13, 6, sweep=0).H(12).V(13).Z()), (Path().M(1, 16).V(11).A(3, 4, 8).H(5).V(16).Z(), Path().M(19, 16).V(11).A(3, 16, 8, sweep=0).H(15).V(16).Z())))] +
+    [Part(circle(*S(n, (8, 8, 2), (10, 10, 2))), role="solid", name="child", acc=True), Part(S(n, Path().M(5, 15).V(13).A(2, 7, 11).H(9).A(2, 11, 13).V(15).Z(), Path().M(6, 19).V(16).A(3, 9, 13).H(11).A(3, 14, 16).V(19).Z()).s(), role="solid", name="small", acc=True)])
+glyph("PLAP", "join the network before you sign in", styles=RFA, offcentre=True)(lambda n: cut_back(raw("Contact", n), [with_acc(p) for p in globe_badge(n)]))
+glyph("Badge", "a badge that was earned", styles=RFA)(lambda n: [Part(circle(*S(n, (8, 5, 3.5), (10, 6, 4.5))), name="medal", fill=True, closed=True), sq(S(n, (7, 4, 9, 6), (9, 5, 11, 7)), "mark"),
+    Part(poly(S(n, [(4, 10), (4, 15), (8, 11), (12, 15), (12, 10)], [(5, 12), (5, 19), (10, 14), (15, 19), (15, 12)]), closed=True), role="solid", name="ribbon", acc=True)])
+glyph("LowerBrightness", "less light: a sun with short rays", styles=RF)(lambda n: [Part(circle(n / 2, n / 2, S(n, 2.5, 3.5)), name="sun", fill=True, closed=True)] +
+    [sq((x, y, x + 2, y + 2), f"ray{i}", inner=False) for i, (x, y) in enumerate(S(n, ((7, 1), (7, 13), (1, 7), (13, 7), (3, 3), (11, 3), (3, 11), (11, 11)), ((9, 1), (9, 17), (1, 9), (17, 9), (3, 3), (15, 3), (3, 15), (15, 15))))])
+glyph("PartyLeader", "who leads the party: a person with a crown", styles=RFA)(lambda n: [Part(poly(S(n, [(4, 1), (6, 3), (8, 1), (10, 3), (12, 1), (12, 5), (4, 5)], [(5, 1), (7, 3), (10, 1), (13, 3), (15, 1), (15, 5), (5, 5)]), closed=True), role="solid", name="crown", acc=True),
+    Part(circle(*S(n, (8, 8, 1.5), (10, 9, 2.5))), name="head", fill=True, closed=True), Part(S(n, Path().M(2.5, 14.5).A(3, 5.5, 11.5).H(10.5).A(3, 13.5, 14.5).Z(), Path().M(2.5, 18.5).V(17.5).A(4, 6.5, 13.5).H(13.5).A(4, 17.5, 17.5).V(18.5).Z()).s(), name="body", fill=True, closed=True)])
+glyph("Calories", "calories: a flame", styles=RFA)(lambda n: [Part(S(n, "M8.5 1.5C8.5 4.5 13.5 5.5 13.5 9.5A5 5 0 0 1 8.5 14.5H7.5A5 5 0 0 1 2.5 9.5C2.5 7.5 3.5 6.5 4.5 5.5C4.5 7 5.5 7.5 6.5 7.5C7.5 5.5 6.5 3.5 8.5 1.5Z", "M10.5 1.5C10.5 5.5 16.5 7.5 16.5 12.5A6 6 0 0 1 10.5 18.5H9.5A6 6 0 0 1 3.5 12.5C3.5 10 4.5 8.5 5.5 7.5C5.5 9 6.5 9.5 7.5 9.5C8.5 7 7.5 4 10.5 1.5Z"), name="flame", fill=True, closed=True),
+    Part(S(n, "M8 9L10 11A2 2 0 0 1 8 13A2 2 0 0 1 6 11Z", "M10 11L13 14A3 3 0 0 1 7 14Z"), role="solid", inner=True, acc=True, name="core")])
+glyph("Blocked2", "it is stopped: an eight-sided sign", styles=RF)(lambda n: [Part(poly(S(n, [(5.5, 1.5), (10.5, 1.5), (14.5, 5.5), (14.5, 10.5), (10.5, 14.5), (5.5, 14.5), (1.5, 10.5), (1.5, 5.5)], [(6.5, 1.5), (13.5, 1.5), (18.5, 6.5), (18.5, 13.5), (13.5, 18.5), (6.5, 18.5), (1.5, 13.5), (1.5, 6.5)]), closed=True), name="sign", fill=True, closed=True), sq(S(n, (4, 7, 12, 9), (5, 9, 15, 11)), "bar")])
+
+
+def voice(n, xs, hs, **kw):
+    """The bars of a voice: xs, and how far each goes to both sides of the middle."""
+    return [bar_v(x, n / 2 - h, n / 2 + h, f"voice{i}", **kw) for i, (x, h) in enumerate(zip(xs, hs))]
+
+
+def narrator(n, tall=1):
+    """A screen that speaks: the picture on it is a voice. tall: how much more room the voice has at 20 px."""
+    b, m, xs, hs = S(n, ((1.5, 1.5, 14.5, 10.5), 6, (4.5, 6.5, 9.5, 11.5), (1, 2, 2, 1)), ((1.5, 1.5, 18.5, 13.5), 7.5, (5.5, 8.5, 11.5, 14.5), (1.5 + tall, 2.5 + tall, 2.5 + tall, 1.5 + tall)))
+    return [bx(b, "screen", join=("stem",)), sq((n / 2 - 1, b[3], n / 2 + 1, n - 2), "stem", inner=False, join=("screen", "foot")), bar_h(*S(n, (4.5, 11.5), (5.5, 14.5)), n - 1.5, "foot", join=("stem",))] + \
+           [Part(Path().M(x, m - h + 0.5).V(m + h - 0.5).s(), name=f"voice{i}", inner=True, acc=True) for i, (x, h) in enumerate(zip(xs, hs))]
+
+
+glyph("Narrator", "the screen is read aloud", styles=RFA)(narrator)
+glyph("NarratorForward", "read on", styles=RFA, offcentre=True)(lambda n: cut_back([p for p in flags(narrator(n, 0), acc=False) if p.name not in ("stem", "foot")], badge(n, "right")))
+mirrored("NarratorForwardMirrored", "NarratorForward")
+glyph("NarratorApp", "the program that reads the screen aloud", styles=RFA)(lambda n: [frame_(n, "tile")] + flags(voice(n, *S(n, ((4.5, 6.5, 9.5, 11.5), (1.5, 3.5, 3.5, 1.5)), ((5.5, 8.5, 11.5, 14.5), (2.5, 4.5, 4.5, 2.5)))), inner=True, acc=True))
+glyph("ActionCenterQuiet", "messages do not disturb", styles=RFA, offcentre=True)(with_badge("ActionCenter", "z"))
+glyph("ActionCenterQuietNotification", "a message came, and did not disturb", styles=RFA, offcentre=True)(lambda n: cut_back(flags([bubble(n)], acc=False) + [sq(S(n, (4, 5, 6, 7), (5, 6, 8, 9)), "new")], badge(n, "z")))
+glyph("FIDOPasskey", "a passkey: a person and a key", styles=RA, offcentre=True)(lambda n: tiny_person(n, *S(n, (4, 4), (5, 5))) + [Part(circle(*S(n, (12, 5, 2.5), (15, 6, 3.5))), name="bow", closed=True, acc=True, join=("shaft",)), sq(S(n, (11, 7, 13, 15), (14, 9, 16, 19)), "shaft", inner=False, acc=True, join=("bow", "bit0", "bit1"))] +
+    [sq(q, f"bit{i}", inner=False, acc=True, join=("shaft",)) for i, q in enumerate(S(n, ((13, 10, 15, 11), (13, 13, 15, 14)), ((16, 12, 19, 13), (16, 16, 19, 17))))])
+glyph("VirtualMachineGroup", "a group of virtual computers", styles=RFA)(lambda n: cut_back([bx(S(n, (5.5, 1.5, 14.5, 9.5), (6.5, 1.5, 18.5, 11.5)), "back")], [bx(S(n, (1.5, 5.5, 10.5, 12.5), (1.5, 6.5, 13.5, 15.5)), "front"), play_(S(n, [(5, 7), (8, 9), (5, 11)], [(6, 8), (10, 11), (6, 14)]), acc=True)]) + [bar_h(*S(n, (3.5, 8.5), (4.5, 10.5)), n - 1.5, "foot")])
+glyph("Replay", "play it again", styles=RA)(lambda n: ring_arrow(*S(n, (8, 9, 5.5), (10, 11, 7.5)), 3, False, S(n, 2, 2), run=S(n, 2.5, 3.5)) + [flags([play_(S(n, [(7, 7), (10, 9.5), (7, 12)], [(8, 8), (12, 12), (8, 16)]), acc=True)], inner=False)[0]])
+glyph("PlayerSettings", "the settings of a player: a controller and a gear", styles=RFA, offcentre=True)(lambda n: cut_back([q for p in raw("Game", n) for q in moved([p], 0, -(2 if p.inner else S(n, 1, 2)))], gear_badge(n)))
+glyph("Flow", "work goes from one to the other and back", styles=RFA)(lambda n: [bx(S(n, (1.5, 1.5, 6.5, 6.5), (1.5, 1.5, 7.5, 7.5)), "first", join=("on",)), bx(S(n, (9.5, 9.5, 14.5, 14.5), (12.5, 12.5, 18.5, 18.5)), "second", join=("back",))] +
+    [Part(poly(q), name=k, acc=True, join=j) for k, j, q in zip(("on", "back", "head_on", "head_back"), (("first", "head_on"), ("second", "head_back"), ("on",), ("back",)),
+        S(n, ([(6.5, 3.5), (12.5, 3.5), (12.5, 7.5)], [(9.5, 12.5), (3.5, 12.5), (3.5, 8.5)], [(10.5, 5.5), (12.5, 7.5), (14.5, 5.5)], [(1.5, 10.5), (3.5, 8.5), (5.5, 10.5)]),
+          ([(7.5, 4.5), (15.5, 4.5), (15.5, 10.5)], [(12.5, 15.5), (4.5, 15.5), (4.5, 9.5)], [(12.5, 7.5), (15.5, 10.5), (18.5, 7.5)], [(1.5, 12.5), (4.5, 9.5), (7.5, 12.5)])))])
+glyph("PauseDurationVoice", "how long the voice pauses", styles=RA)(lambda n: [bar_v(x, S(n, 7.5, 9.5) - h, S(n, 7.5, 9.5) + h, f"voice{i}") for i, (x, h) in enumerate(S(n, ((1.5, 2), (3.5, 6), (12.5, 6), (14.5, 2)), ((1.5, 3), (4.5, 8), (15.5, 8), (18.5, 3))))] + [bar_h(*S(n, (6.5, 9.5, 7.5), (7.5, 12.5, 9.5)), "rest", acc=True)])
+glyph("CRMScheduleReports", "make the reports at a set time", styles=RFA, offcentre=True)(with_badge("AreaChart", "clock"))
+glyph("KnowledgeArticle", "an article that explains: a page with a light bulb", styles=RFA)(lambda n: page_parts(n) + [Part(S(n, "M7 11V9.73A2 2 0 1 1 9 9.73V11Z", "M9 14V12.83A3 3 0 1 1 11 12.83V14Z"), role="solid", inner=True, acc=True, name="bulb"), sq(S(n, (7, 12, 9, 13), (9, 15, 11, 16)), "base", acc=True)])
+glyph("Relationship", "how two people belong together", styles=RA)(lambda n: flags(tiny_person(n, *S(n, (4, 1), (5, 1))), name="one") + flags(tiny_person(n, *S(n, (12, 1), (15, 1))), name="other") + [Part(poly(S(n, [(3.5, 11.5), (3.5, 14.5), (12.5, 14.5), (12.5, 11.5)], [(4.5, 14.5), (4.5, 18.5), (15.5, 18.5), (15.5, 14.5)]), r={1: 0.5, 2: 0.5}), name="bond", acc=True)])
+glyph("PortraitLight", "light on the person in the picture", styles=RA, offcentre=True)(lambda n: tiny_person(n, *S(n, (11, 6), (14, 8))) + [Part(circle(*S(n, (3, 3, 2), (4, 4, 3))), role="solid", name="lamp", acc=True)] +
+    [Part(poly(q), name=f"ray{i}", acc=True) for i, q in enumerate(S(n, ([(7.5, 2.5), (9.5, 2.5)], [(2.5, 7.5), (2.5, 9.5)], [(6.5, 6.5), (7.5, 7.5)]), ([(9.5, 3.5), (12.5, 3.5)], [(3.5, 9.5), (3.5, 12.5)], [(7.5, 7.5), (9.5, 9.5)])))])
+glyph("BlueLight", "less blue light at night: a sun, half of it dark", styles=RA, offcentre=True)(lambda n: flags(raw("Brightness", n), acc=False) + [Part(S(n, "M8 5.051V9.949A2.5 2.5 0 0 0 8 5.051Z", "M10 6.036V12.964A3.5 3.5 0 0 0 10 6.036Z"), role="solid", name="dark", acc=True, join=("sun",))])
+glyph("Connected", "the two are connected: a plug in its socket", styles=RFA, offcentre=True)(lambda n: [bx(S(n, (3.5, 4.5, 7.5, 10.5), (4.5, 5.5, 9.5, 13.5)), "plug", 1.0, join=("cord", "socket")), bx(S(n, (7.5, 2.5, 11.5, 12.5), (9.5, 3.5, 14.5, 15.5)), "socket", acc=True, join=("wire", "plug")), bar_h(1.5, S(n, 3.5, 4.5), S(n, 7.5, 9.5), "cord", join=("plug",)), bar_h(S(n, 11.5, 14.5), n - 1.5, S(n, 7.5, 9.5), "wire", acc=True, join=("socket",)), Part(S(n, "M7.5 4.5V10.5", "M9.5 5.5V13.5"), name="seam", inner=True, join=("plug", "socket"), knock_d=S(n, "M7.5 3.5V11.5", "M9.5 4.5V14.5"))])
+glyph("ApplicationGuard", "a program that runs behind a shield", styles=RFA, offcentre=True)(lambda n: cut_back(window(n), badge(n, "shield")))
+glyph("ReadOutLoud", "read the text aloud", styles=RA, offcentre=True)(lambda n: [Part(poly(S(n, [(1.5, 14.5), (4.5, 6.5), (7.5, 14.5)], [(1.5, 18.5), (5.5, 7.5), (9.5, 18.5)])), name="legs", join=("bar",)), bar_h(*S(n, (2.6, 6.4, 11.5), (2.9, 8.1, 14.5)), "bar", join=("legs",))] +
+    [Part(arc(*S(n, (7.5, 6.5), (9.5, 7.5)), q, -45, 30), name=f"wave{i}", acc=True) for i, q in enumerate(S(n, (3, 6), (4, 8)))])
+glyph("CtrlSpatialRight", "the control key and to the right", styles=RFA)(lambda n: [frame_(n, "key"), Part(poly(S(n, [(4.5, 5.5), (6.5, 3.5), (8.5, 5.5)], [(5.5, 6.5), (7.5, 4.5), (9.5, 6.5)])), name="ctrl", inner=True)] + flags(pointer(*S(n, (4.5, 10.5, 11.5, 10.5, 2), (5.5, 13.5, 14.5, 13.5, 3)), 0), inner=True))
+glyph("CtrlSpatialLeft", "the control key and to the left", styles=RFA)(lambda n: [frame_(n, "key"), Part(poly(S(n, [(7.5, 5.5), (9.5, 3.5), (11.5, 5.5)], [(10.5, 6.5), (12.5, 4.5), (14.5, 6.5)])), name="ctrl", inner=True)] + flags(pointer(*S(n, (11.5, 10.5, 4.5, 10.5, 2), (14.5, 13.5, 5.5, 13.5, 3)), 0), inner=True))
+glyph("TaskManagerApp", "the task manager: how busy the computer is", styles=RFA)(lambda n: window(n) + [Part(poly(S(n, [(3.5, 11.5), (6.5, 8.5), (8.5, 10.5), (12.5, 6.5)], [(4.5, 14.5), (8.5, 10.5), (11.5, 13.5), (15.5, 9.5)])), name="load", inner=True, acc=True)])
+@glyph("Video360", "a video that looks all around", styles=RA)
+def video360(n):
+    a, m, b, y, k = S(n, (1.5, 4.5, 7.5, 12.5, 2), (1.5, 5.5, 9.5, 15.5, 3))
+    x = S(n, (1.5, 4.5, 6.5, 9.5, 11.5, 14.5), (1.5, 5.5, 7.5, 12.5, 14.5, 18.5))
+    e = x[5]
+    return [Part(poly([(x[0], a), (x[1], a), (x[1], b), (x[0], b)]), name="three", join=("middle",)), bar_h(x[0] + 1, x[1], m, "middle", join=("three",)), Part(poly([(x[3], a), (x[2], a), (x[2], b), (x[3], b), (x[3], m), (x[2] + 0.5, m)]), name="six"),
+            bx((x[4], a, e, b), "nought", fill=False), bar_h(1.5, e, y, "around", acc=True, join=("left", "right"))] + \
+           [Part(poly([(p + s * k, y - k), (p, y), (p + s * k, y + k)]), name=q, acc=True, join=("around",)) for q, p, s in (("left", 1.5, 1), ("right", e, -1))]
+
+
+glyph("GiftboxOpen", "a present that is opened", styles=RFA)(lambda n: [bx(S(n, (2.5, 9.5, 13.5, 14.5), (2.5, 11.5, 17.5, 18.5)), "box"), sq(S(n, (1, 6, 15, 8), (1, 8, 19, 10)), "lid", inner=False, r=0.5, acc=True), sq(S(n, (7, 10, 9, 14), (9, 12, 11, 18)), "ribbon")] +
+    [Part(d, role="solid", name=f"bow{i}", join=("bow0", "bow1", "knot")) for i, d in enumerate(S(n, ("M7 2L6 1H4A1 1 0 0 0 3 2V4A1 1 0 0 0 4 5H6L7 4Z", "M9 2L10 1H12A1 1 0 0 1 13 2V4A1 1 0 0 1 12 5H10L9 4Z"), ("M9 3L7 1H5A1 1 0 0 0 4 2V6A1 1 0 0 0 5 7H7L9 5Z", "M11 3L13 1H15A1 1 0 0 1 16 2V6A1 1 0 0 1 15 7H13L11 5Z")))] +
+    [sq(S(n, (7, 2, 9, 4), (9, 3, 11, 5)), "knot", inner=False, join=("bow0", "bow1"))])
+glyph("ScreenTime", "how long the screen is used: an hourglass on it", styles=RFA)(lambda n: narrator(n)[:3] + [Part(poly(S(n, [(6, 3), (10, 3), (8, 6), (10, 9), (6, 9), (8, 6)], [(7, 4), (13, 4), (10, 7.5), (13, 11), (7, 11), (10, 7.5)]), closed=True), role="solid", inner=True, acc=True, name="glass")])
+glyph("Beaker", "a flask: an experiment", styles=RFA)(lambda n: [Part(poly(S(n, [(6.5, 1.5), (6.5, 5.5), (2.5, 12.5), (2.5, 14.5), (13.5, 14.5), (13.5, 12.5), (9.5, 5.5), (9.5, 1.5)], [(7.5, 1.5), (7.5, 7.5), (2.5, 16.5), (2.5, 18.5), (17.5, 18.5), (17.5, 16.5), (12.5, 7.5), (12.5, 1.5)]), r={2: 1, 3: 0.5, 4: 0.5, 5: 1}), name="flask", fill=True, join=("rim",)), bar_h(*S(n, (5.5, 10.5), (6.5, 13.5)), 1.5, "rim", join=("flask",)),
+    Part(poly(S(n, [(6, 10), (10, 10), (12, 13), (4, 13)], [(7, 12), (13, 12), (16, 17), (4, 17)]), closed=True), role="solid", inner=True, acc=True, name="liquid")])
+glyph("EyeGaze", "point with your eyes: an eye and the pointer", styles=RFA, offcentre=True)(lambda n: cut_back(small_eye(n, *S(n, (6, 1.5, 14.5, 4.5, 2), (7, 1.5, 18.5, 5.5, 3))), [Part(poly(S(n, [(10, 10), (15, 12), (13, 13), (12, 15)], [(12, 12), (19, 14), (16, 16), (14, 19)]), closed=True), role="solid", name="cursor", acc=True)]))
+glyph("ExploitProtection", "keep a fault from being used against you", styles=RFA, offcentre=True)(lambda n: cut_back([p for p in flags(raw("Bug", n), acc=False) if p.name != "neck"], badge(n, "shield")))
+glyph("ExploitProtectionSettings", "the settings that keep a fault from being used", styles=RFA, offcentre=True)(lambda n: cut_back(raw("Shield", n), gear_badge(n)))
+glyph("ActionFramework", "what programs can do for each other: an action in its frame", styles=RA)(lambda n: short_corners(n) + [Part(poly(S(n, [(9, 3), (4, 9), (7, 9), (7, 13), (12, 7), (9, 7)], [(11, 4), (5, 11), (9, 11), (9, 16), (15, 9), (11, 9)]), closed=True), role="solid", name="bolt", acc=True)])
+glyph("PassiveAuthentication", "you are known without doing anything", styles=RA, offcentre=True)(lambda n: tiny_person(n, *S(n, (4, 4), (5, 5))) + [Part(arc(*S(n, (5.5, 8), (6.5, 10)), q, -40, 40), name=f"wave{i}", acc=True) for i, q in enumerate(S(n, (6, 9), (6, 9, 12)))])
+glyph("NearbySharing", "share with a device that is near", styles=RA)(lambda n: flags(pointer(*S(n, (7.5, 14.5, 7.5, 1.5, 2), (9.5, 18.5, 9.5, 1.5, 2)), 0), acc=False) + [Part(arc(n / 2 - 0.5, S(n, 8, 9.5), q, *a), name=f"wave{i}{j}", acc=True) for i, q in enumerate(S(n, (6,), (5, 8))) for j, a in enumerate(((140, 220), (-40, 40)))])
+glyph("ClippingTool", "cut a piece out of the screen", styles=RA)(lambda n: [p for p in short_corners(n) if p.name != "c2"] + [bar_h(*S(n, (6.5, 9.5), (7.5, 12.5)), 1.5, "top"), bar_v(1.5, *S(n, (6.5, 9.5), (7.5, 12.5)), "side")] +
+    [bar_h(*S(n, (6.5, 14.5, 10.5), (6.5, 18.5, 12.5)), "across", acc=True, join=("down",)), bar_v(*S(n, (10.5, 6.5, 14.5), (12.5, 6.5, 18.5)), "down", acc=True, join=("across",))])
+glyph("MicLocationCombo", "the microphone and your location are in use", styles=RFA, offcentre=True)(lambda n: [bx(S(n, (3.5, 1.5, 6.5, 6.5), (4.5, 1.5, 8.5, 9.5)), "capsule", S(n, 1.5, 2)), Part(S(n, Path().M(1.5, 5.5).A(3.5, 8.5, 5.5, sweep=0), Path().M(2, 8.5).A(4.5, 11, 8.5, sweep=0)).s(), name="cradle", join=("stand",))] + [S(n, sq((4, 9, 6, 15), "stand", inner=False, join=("cradle",)), bar_v(6.5, 13.5, 18.5, "stand", join=("cradle",)))] +
+    [Part(S(n, "M12 15L9.6 11.8A3 3 0 1 1 14.4 11.8Z", "M15.5 19L12.7 14.6A3.5 3.5 0 1 1 18.3 14.6Z"), role="solid", name="place", acc=True), Part(circle(*S(n, (12, 10, 1), (15.5, 12.5, 1.5))), role="solid", hole=True, name="hole")])
+glyph("SpecialEffectSize", "how large the effect is", styles=RA)(lambda n: [flags([sparkle(*S(n, (5.5, 7.5, 4), (6.5, 9.5, 5)))], acc=False)[0]] + [bar_v(S(n, 12.5, 15.5), 1.5, n - 2.5, "size", acc=True, join=("top", "low"))] +
+    [Part(poly([(S(n, 12.5, 15.5) - k, y + s * k), (S(n, 12.5, 15.5), y), (S(n, 12.5, 15.5) + k, y + s * k)]), name=m, acc=True, join=("size",)) for m, y, s, k in (("top", 1.5, 1, S(n, 2, 3)), ("low", n - 2.5, -1, S(n, 2, 3)))])
+glyph("Sticker2", "a sticker: its corner comes off", styles=RFA)(lambda n: [Part(poly(S(n, [(1.5, 1.5), (14.5, 1.5), (14.5, 9.5), (9.5, 14.5), (1.5, 14.5)], [(1.5, 1.5), (18.5, 1.5), (18.5, 12.5), (12.5, 18.5), (1.5, 18.5)]), closed=True, r={0: 0.5, 1: 0.5, 4: 0.5}), name="paper", fill=True, closed=True, join=("peel",)),
+    Part(poly(S(n, [(14.5, 9.5), (9.5, 9.5), (9.5, 14.5)], [(18.5, 12.5), (12.5, 12.5), (12.5, 18.5)])), name="peel", inner=True, acc=True, join=("paper",), knock_d=poly(S(n, [(13.5, 9.5), (9.5, 9.5), (9.5, 13.5)], [(17.5, 12.5), (12.5, 12.5), (12.5, 17.5)])))] + [sq(q, f"eye{i}") for i, q in enumerate(S(n, ((4, 4, 6, 6), (10, 4, 12, 6)), ((5, 5, 7, 7), (13, 5, 15, 7))))])
+glyph("MixVolumes", "how loud each program is", styles=RA, offcentre=True)(lambda n: flags(raw("Volume0", n), acc=False) + [bar_v(*S(n, (12.5, 2.5, 13.5), (15.5, 2.5, 17.5)), "way", join=("knob",)), sq(S(n, (11, 5, 14, 7), (14, 6, 17, 9)), "knob", inner=False, acc=True, join=("way",))])
+glyph("Agents", "agents that work for you", styles=RFA, offcentre=True)(lambda n: [bx(S(n, (1.5, 7.5, 13.5, 14.5), (1.5, 9.5, 17.5, 18.5)), "head", 1.0), sparkle(*S(n, (7.5, 3.5, 2), (9.5, 4.5, 3)))] + [sq(q, f"eye{i}") for i, q in enumerate(S(n, ((4, 10, 6, 12), (9, 10, 11, 12)), ((4, 12, 7, 15), (12, 12, 15, 15))))])
+glyph("Chess", "chess: a rook", styles=RF)(lambda n: [Part(poly(S(n, [(3.5, 1.5), (5.5, 1.5), (5.5, 3.5), (7.5, 3.5), (7.5, 1.5), (8.5, 1.5), (8.5, 3.5), (10.5, 3.5), (10.5, 1.5), (12.5, 1.5), (12.5, 5.5), (10.5, 7.5), (10.5, 11.5), (5.5, 11.5), (5.5, 7.5), (3.5, 5.5)],
+    [(3.5, 1.5), (6.5, 1.5), (6.5, 4.5), (8.5, 4.5), (8.5, 1.5), (11.5, 1.5), (11.5, 4.5), (13.5, 4.5), (13.5, 1.5), (16.5, 1.5), (16.5, 6.5), (13.5, 9.5), (13.5, 14.5), (6.5, 14.5), (6.5, 9.5), (3.5, 6.5)]), closed=True), name="rook", fill=True, closed=True, join=("foot",)), Part(poly(S(n, [(3.5, 11.5), (12.5, 11.5), (12.5, 14.5), (3.5, 14.5)], [(3.5, 14.5), (16.5, 14.5), (16.5, 18.5), (3.5, 18.5)]), closed=True, r={2: 0.5, 3: 0.5}), name="foot", fill=True, closed=True, join=("rook",))])
+glyph("NoiseCancelation", "noise is taken out: a loud wave becomes a quiet line", styles=RA)(lambda n: [bar_v(x, S(n, 7.5, 9.5) - h, S(n, 7.5, 9.5) + h, f"voice{i}") for i, (x, h) in enumerate(S(n, ((1.5, 2), (3.5, 6), (5.5, 3)), ((1.5, 3), (4.5, 8), (7.5, 4))))] + [bar_h(*S(n, (7.5, 14.5, 7.5), (9.5, 18.5, 9.5)), "quiet", acc=True)])
+glyph("NoiseCancelationOff", "noise is not taken out", styles=RA, offcentre=True)(lambda n: cut_back(voice(n, *S(n, ((1.5, 3.5, 5.5, 7.5), (2.5, 6.5, 3.5, 5.5)), ((1.5, 4.5, 7.5, 10.5), (3.5, 8.5, 4.5, 6.5)))), badge(n, "x")))
+
+
+def one_note(n):
+    """One note at the left, solid."""
+    return [Part(circle(*S(n, (4, 13, 2), (5, 15, 3))), role="solid", name="note", join=("stem",)), Part(poly(S(n, [(5.5, 13), (5.5, 1.5), (8.5, 4.5)], [(7.5, 15), (7.5, 1.5), (11.5, 5.5)])), name="stem", join=("note", "tip")), sq(S(n, (5, 1, 6, 2), (7, 1, 8, 2)), "tip", inner=False, join=("stem",))]
+
+
+def note_waves(n):
+    return [Part(arc(*S(n, (5.5, 9.5), (7.5, 11.5)), q, -32, 32), name=f"wave{i}", acc=True) for i, q in enumerate(S(n, (5, 8), (6, 10)))]
+
+
+glyph("MusicSharing", "hear the music together", styles=RA, offcentre=True)(lambda n: one_note(n) + note_waves(n))
+glyph("MusicSharingOff", "the music is not shared", styles=RA, offcentre=True)(lambda n: cut_back(one_note(n) + [Part(arc(*S(n, (5.5, 8, 9), (7.5, 10, 11)), -40, 0), name="wave")], badge(n, "x")))
+glyph("DeliveryOptimization", "updates also come from computers near you", styles=RFA)(lambda n: [setattr(p, "acc", True) or p for p in pointer(*S(n, (7.5, 1.5, 7.5, 8.5, 3), (9.5, 1.5, 9.5, 11.5, 4)), 0)] + [bx(q, f"pc{i}", join=("net",)) for i, q in enumerate(S(n, ((1.5, 11.5, 4.5, 14.5), (11.5, 11.5, 14.5, 14.5)), ((1.5, 13.5, 6.5, 18.5), (13.5, 13.5, 18.5, 18.5))))] + [bar_h(*S(n, (4.5, 11.5, 12.5), (6.5, 13.5, 15.5)), "net", join=("pc0", "pc1"))])
+glyph("EducationIcon", "education, solid in every state", styles=RO)(lambda n: solid(raw("Education", n)))
+glyph("LearningTools", "tools that help you read: a book that speaks", styles=RFA)(lambda n: [bx(S(n, (1.5, 2.5, 14.5, 13.5), (1.5, 3.5, 18.5, 16.5)), "book", join=("spine",)), sq(S(n, (7, 3, 9, 13), (9, 4, 11, 16)), "spine", join=("book",))] + [il(*S(n, (3.5, 5.5, y), (4.5, 7.5, y)), f"line{i}") for i, y in enumerate(S(n, (5.5, 7.5, 9.5), (6.5, 9.5, 12.5)))] +
+    [Part(Path().M(x, a).V(b).s(), name=f"voice{i}", inner=True, acc=True) for i, (x, a, b) in enumerate(S(n, ((10.5, 6.5, 8.5), (12.5, 5.5, 9.5)), ((13.5, 8.5, 10.5), (15.5, 6.5, 12.5))))])
+glyph("SmartScreen", "SmartScreen: the screen is guarded", styles=RFA)(lambda n: narrator(n)[:3] + [Part(S(n, "M5 3H11V6C11 7.5 9.8 8.3 8 9C6.2 8.3 5 7.5 5 6Z", "M6 4H14V7.5C14 9.9 12.4 11.2 10 12C7.6 11.2 6 9.9 6 7.5Z"), role="solid", inner=True, acc=True, name="shield")])
+glyph("CopilotVoice", "talk with Copilot", styles=RA, offcentre=True)(lambda n: voice(n, *S(n, ((1.5, 13.5), (2.5, 2.5)), ((1.5, 17.5), (3.5, 3.5)))) + [sparkle(n / 2 - 0.5, n / 2 - 0.5, S(n, 4, 5))])
+
+
+def vpn_roaming(n, k):
+    """The shield of a VPN and the R of roaming, over five bars that stay below them."""
+    xs, hs, stub = S(n, ((1, 4, 7, 10, 13), (2, 3, 4, 5, 6), 1), ((1, 5, 9, 13, 17), (2, 4, 5, 7, 8), 1))
+    return [sq((x, n - 1 - (h if i < k else stub), x + 2, n - 1), f"bar{i}", inner=False) for i, (x, h) in enumerate(zip(xs, hs))] + badge(n, "shield", "tl") + flags(moved(badge(n, "roam", "tl"), S(n, 6, 8)), acc=False)
+
+
+for _k in range(3, 6):
+    glyph(f"SignalBarsVPNRoaming{_k}", f"signal strength, {_k} of 5 bars, roaming, over a VPN", styles=RA, offcentre=True)(lambda n, k=_k: vpn_roaming(n, k))

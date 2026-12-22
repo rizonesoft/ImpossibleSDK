@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import json
@@ -60,6 +61,11 @@ class ModuleTests(unittest.TestCase):
         self.assertIn("icon_run", mine)
         others = {p.stem: p.relative_to(ROOT).as_posix() for d in ("reference", "tests", "tools", "tools/winui", "tools/winvm", "scripts") for p in (ROOT / d).glob("*.py")}
         self.assertEqual({name: others[name] for name in mine & others.keys()}, {})
+
+    def test_no_drawing_helper_is_defined_twice(self):
+        """A symbol calls its helpers when it is drawn, so a second helper of the same name changes symbols far above it."""
+        names = [x.name for x in ast.parse((ICONS / "source" / "glyphs2.py").read_text(encoding="utf-8")).body if isinstance(x, ast.FunctionDef)]
+        self.assertEqual(sorted({name for name in names if names.count(name) > 1}), [])
 
 
 class NameTests(unittest.TestCase):
@@ -482,10 +488,10 @@ class DirectionTests(unittest.TestCase):
             if name.endswith("Mirrored"):
                 self.assertFalse(flag, f"{name} is drawn flipped already")
                 base = export.MIRRORED_OF.get(name, name.removesuffix("Mirrored"))
-                if base in flags:
-                    self.assertTrue(flags[base], f"{base} has a Mirrored partner")
-                    self.assertEqual(GLYPHS[name].get("mirror_of"), base)
-                    self.assertEqual(checks.gate(name, GLYPHS), [])
+                self.assertIn(base, flags, f"{name} names no base")
+                self.assertTrue(flags[base], f"{base} has a Mirrored partner")
+                self.assertEqual(GLYPHS[name].get("mirror_of"), base)
+                self.assertEqual(checks.gate(name, GLYPHS), [])
 
     def test_an_unflipped_partner_fails_the_gate(self):
         with mock.patch.dict(GLYPHS):
@@ -562,6 +568,17 @@ class ClearedOverlapTests(unittest.TestCase):
         self.assertEqual(len(said(clear(9), frame(), mark())), 1)                # a hole made too early
 
 
+class KnockTests(unittest.TestCase):
+    def test_a_solid_part_is_cut_out_of_filled_by_the_path_it_names_for_that(self):
+        from render import svg
+        body = Part("M1.5 1.5H14.5V14.5H1.5Z", name="body", closed=True, fill=True)
+        mark = Part("M4 4H12V12H4Z", role="solid", inner=True, name="mark", knock_d="M5 5H11V11H5Z")
+        filled = svg([body, mark], 16, "filled")
+        self.assertIn("M5 5H11V11H5Z", filled)
+        self.assertNotIn(mark.d, filled)
+        self.assertIn(mark.d, svg([body, mark], 16, "regular"))
+
+
 class CutBackTests(unittest.TestCase):
     """A symbol beside a mark: round ends 1 px clear of it, whole details, no scraps."""
 
@@ -579,6 +596,12 @@ class CutBackTests(unittest.TestCase):
         for x, y in (map(float, ends[0].split()), map(float, ends[-1].split())):
             self.assertEqual((x % 1, y % 1), (0.5, 0.5))
             self.assertGreaterEqual(Ink(self.MARK).away(x, y) - 0.5, GAP - SLACK - 1e-6)
+
+    def test_a_cut_slanting_line_ends_where_it_runs_through_a_pixel_centre(self):
+        out = self.cut(Part("M1.5 6.5L14.5 13", name="slant"))
+        x, y = map(float, re.findall(r"-?[\d.]+ -?[\d.]+", out.d)[-1].split())
+        self.assertAlmostEqual(x % 1, 0.5)
+        self.assertAlmostEqual(y % 1, 0.5)
 
     def test_a_path_clear_of_the_mark_is_left_exactly_as_it_was(self):
         far = Part("M1.5 1.5H6.5A1.5 1.5 0 0 1 8 3V5.5", name="far")

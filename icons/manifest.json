@@ -9207,5 +9207,6469 @@
    "accent"
   ],
   "mirror": false
+ },
+ {
+  "name": "Tablet",
+  "codepoint": "U+E70A",
+  "meaning": "a tablet",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobileTablet",
+  "codepoint": "U+E8CC",
+  "meaning": "a tablet and a phone",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DeviceLaptopNoPic",
+  "codepoint": "U+E7F8",
+  "meaning": "a laptop",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DeviceLaptopPic",
+  "codepoint": "U+E7F7",
+  "meaning": "a laptop that shows a picture",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DeviceMonitorNoPic",
+  "codepoint": "U+E7FB",
+  "meaning": "a monitor on its foot",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DeviceMonitorLeftPic",
+  "codepoint": "U+E7FA",
+  "meaning": "a monitor with the picture on its left half",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DeviceMonitorRightPic",
+  "codepoint": "U+E7F9",
+  "meaning": "a monitor with the picture on its right half",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ThisPC",
+  "codepoint": "U+EC4E",
+  "meaning": "this computer: an all-in-one with its keyboard",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PC1",
+  "codepoint": "U+E977",
+  "meaning": "a computer: a tower and its screen",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Webcam",
+  "codepoint": "U+E8B8",
+  "meaning": "a webcam on its foot",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Webcam2",
+  "codepoint": "U+E960",
+  "meaning": "a webcam clipped to the top of a screen",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Projector",
+  "codepoint": "U+E95D",
+  "meaning": "a projector",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Printer3D",
+  "codepoint": "U+E914",
+  "meaning": "a 3D printer: a nozzle builds a block",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Headset",
+  "codepoint": "U+E95B",
+  "meaning": "a headset with a microphone",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Flashlight",
+  "codepoint": "U+E754",
+  "meaning": "a flashlight",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SDCard",
+  "codepoint": "U+E7F1",
+  "meaning": "a memory card",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Smartcard",
+  "codepoint": "U+E963",
+  "meaning": "a smart card, with its chip",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SmartcardVirtual",
+  "codepoint": "U+E964",
+  "meaning": "a virtual smart card: the card is only dashes",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PaymentCard",
+  "codepoint": "U+E8C7",
+  "meaning": "a payment card, with its stripe",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StorageOptical",
+  "codepoint": "U+E958",
+  "meaning": "a disc",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GameConsole",
+  "codepoint": "U+E967",
+  "meaning": "a handheld game console",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CPU",
+  "codepoint": "U+EEA1",
+  "meaning": "a processor",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RAM",
+  "codepoint": "U+EEA0",
+  "meaning": "memory",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MediaStorageTower",
+  "codepoint": "U+E965",
+  "meaning": "a storage tower",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Touchpad",
+  "codepoint": "U+EFA5",
+  "meaning": "a touchpad with its two buttons",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DualScreen2",
+  "codepoint": "U+EE4D",
+  "meaning": "a device with two screens on a hinge",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Dock",
+  "codepoint": "U+E952",
+  "meaning": "a device in its dock",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Robot",
+  "codepoint": "U+E99A",
+  "meaning": "a robot",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Car",
+  "codepoint": "U+E804",
+  "meaning": "a car, driving",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Bus",
+  "codepoint": "U+E806",
+  "meaning": "a bus",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BusSolid",
+  "codepoint": "U+EB47",
+  "meaning": "a bus, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Train",
+  "codepoint": "U+E7C0",
+  "meaning": "a train",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TrainSolid",
+  "codepoint": "U+EB4D",
+  "meaning": "a train, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Ferry",
+  "codepoint": "U+E7E3",
+  "meaning": "a ferry",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FerrySolid",
+  "codepoint": "U+EB48",
+  "meaning": "a ferry, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Walk",
+  "codepoint": "U+E805",
+  "meaning": "walking",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WalkSolid",
+  "codepoint": "U+E726",
+  "meaning": "walking, in heavy strokes",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TrafficLight",
+  "codepoint": "U+EF31",
+  "meaning": "a traffic light",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FolderOpen",
+  "codepoint": "U+E838",
+  "meaning": "an open folder: a sheet stands out of its pocket",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PersonalFolder",
+  "codepoint": "U+EC25",
+  "meaning": "a folder of your own: a person on it",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FolderHorizontal",
+  "codepoint": "U+F12B",
+  "meaning": "a folder with its front flap",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FolderList",
+  "codepoint": "U+F2CE",
+  "meaning": "a folder with a list",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Import",
+  "codepoint": "U+E8B5",
+  "meaning": "import: an arrow into a box",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ImportAll",
+  "codepoint": "U+E8B6",
+  "meaning": "import everything: two arrows into a box",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ImportMirrored",
+  "codepoint": "U+EA52",
+  "meaning": "the right-to-left form of Import (import: an arrow into a box): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ImportAllMirrored",
+  "codepoint": "U+EA53",
+  "meaning": "the right-to-left form of ImportAll (import everything: two arrows into a box): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Export",
+  "codepoint": "U+EDE1",
+  "meaning": "export: an arrow out of a page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ExportMirrored",
+  "codepoint": "U+EDE2",
+  "meaning": "the right-to-left form of Export (export: an arrow out of a page): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PageLeft",
+  "codepoint": "U+E760",
+  "meaning": "the page before",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PageRight",
+  "codepoint": "U+E761",
+  "meaning": "the page after",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TwoPage",
+  "codepoint": "U+E89A",
+  "meaning": "two pages side by side",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Preview",
+  "codepoint": "U+E8FF",
+  "meaning": "a preview: an eye looks at the page",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "QuickNote",
+  "codepoint": "U+E70B",
+  "meaning": "a quick note: a sheet with a turned corner",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Memo",
+  "codepoint": "U+E77C",
+  "meaning": "a memo pad, bound at the top",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ClipboardList",
+  "codepoint": "U+F0E3",
+  "meaning": "a list on a clipboard",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ClipboardListMirrored",
+  "codepoint": "U+F0E4",
+  "meaning": "the right-to-left form of ClipboardList (a list on a clipboard): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "QRCode",
+  "codepoint": "U+ED14",
+  "meaning": "a code for the camera",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Admin",
+  "codepoint": "U+E7EF",
+  "meaning": "an administrator: a person with a shield",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GuestUser",
+  "codepoint": "U+EE57",
+  "meaning": "a guest: a person for a limited time",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SwitchUser",
+  "codepoint": "U+E748",
+  "meaning": "switch to another user",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OtherUser",
+  "codepoint": "U+E7EE",
+  "meaning": "another user: one person behind another",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Contact2",
+  "codepoint": "U+E8D4",
+  "meaning": "an account picture: a person in a ring",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ContactInfo",
+  "codepoint": "U+E779",
+  "meaning": "a contact card",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "IDBadge",
+  "codepoint": "U+F427",
+  "meaning": "an identity badge",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ContactInfoMirrored",
+  "codepoint": "U+EA4A",
+  "meaning": "the right-to-left form of ContactInfo (a contact card): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Group",
+  "codepoint": "U+E902",
+  "meaning": "a group of three people",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Accounts",
+  "codepoint": "U+E910",
+  "meaning": "accounts: an at sign",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Leaf",
+  "codepoint": "U+E8BE",
+  "meaning": "a leaf: saves energy",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LeafTwo",
+  "codepoint": "U+F1E8",
+  "meaning": "two leaves on a stem: saves more energy",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Cafe",
+  "codepoint": "U+EC32",
+  "meaning": "a cafe: a hot cup",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Bug",
+  "codepoint": "U+EBE8",
+  "meaning": "a fault in a program: a beetle",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Puzzle",
+  "codepoint": "U+EA86",
+  "meaning": "a piece of a puzzle: an add-in",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HeartBroken",
+  "codepoint": "U+EA92",
+  "meaning": "a broken heart: no longer liked",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Health",
+  "codepoint": "U+E95E",
+  "meaning": "health: a heart with a cross",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PieSingle",
+  "codepoint": "U+EB05",
+  "meaning": "a pie chart with one slice set apart",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AreaChart",
+  "codepoint": "U+E9D2",
+  "meaning": "an area chart",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StockUp",
+  "codepoint": "U+EB11",
+  "meaning": "the price goes up",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StockDown",
+  "codepoint": "U+EB0F",
+  "meaning": "the price goes down",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Bullseye",
+  "codepoint": "U+F272",
+  "meaning": "a target",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Equalizer",
+  "codepoint": "U+E9E9",
+  "meaning": "an equalizer: three sliders",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Drop",
+  "codepoint": "U+EB42",
+  "meaning": "a drop of liquid",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Safe",
+  "codepoint": "U+F540",
+  "meaning": "a safe",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Reminder",
+  "codepoint": "U+EB50",
+  "meaning": "a reminder: an alarm clock",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ReminderFill",
+  "codepoint": "U+EB4F",
+  "meaning": "a reminder, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Pencil",
+  "codepoint": "U+ED63",
+  "meaning": "a pencil, to write with ink",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PencilFill",
+  "codepoint": "U+F0C6",
+  "meaning": "a pencil, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Pen",
+  "codepoint": "U+F67B",
+  "meaning": "a pen with a clip",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Marker",
+  "codepoint": "U+ED64",
+  "meaning": "a marker",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalligraphyPen",
+  "codepoint": "U+EDFB",
+  "meaning": "a calligraphy pen: its nib",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CalligraphyFill",
+  "codepoint": "U+F0C7",
+  "meaning": "a calligraphy pen, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "InkingTool",
+  "codepoint": "U+E76D",
+  "meaning": "write with a pen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "InkingToolFill",
+  "codepoint": "U+E88F",
+  "meaning": "write with a pen, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "InkingToolFill2",
+  "codepoint": "U+E829",
+  "meaning": "the part of the pen that takes the ink colour",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HighlightFill",
+  "codepoint": "U+E891",
+  "meaning": "highlight, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HighlightFill2",
+  "codepoint": "U+E82A",
+  "meaning": "the part of the highlighter that takes the ink colour",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EraseTool",
+  "codepoint": "U+E75C",
+  "meaning": "erase",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EraseToolFill",
+  "codepoint": "U+E82B",
+  "meaning": "erase, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EraseToolFill2",
+  "codepoint": "U+E82C",
+  "meaning": "the part of the eraser that takes the colour",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StrokeErase",
+  "codepoint": "U+ED60",
+  "meaning": "erase whole strokes: the line under the eraser goes",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "StrokeErase2",
+  "codepoint": "U+F128",
+  "meaning": "erase a stroke: a wave under the eraser",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PointErase",
+  "codepoint": "U+ED61",
+  "meaning": "erase a point: a gap in the line under the eraser",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "SmallErase",
+  "codepoint": "U+F129",
+  "meaning": "a small eraser",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LargeErase",
+  "codepoint": "U+F12A",
+  "meaning": "a large eraser",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ClearAllInk",
+  "codepoint": "U+ED62",
+  "meaning": "erase everything: a cross under the eraser",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "StrokeEraseMirrored",
+  "codepoint": "U+EF17",
+  "meaning": "the right-to-left form of StrokeErase (erase whole strokes: the line under the eraser goes): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PointEraseMirrored",
+  "codepoint": "U+EF18",
+  "meaning": "the right-to-left form of PointErase (erase a point: a gap in the line under the eraser): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ClearAllInkMirrored",
+  "codepoint": "U+EF19",
+  "meaning": "the right-to-left form of ClearAllInk (erase everything: a cross under the eraser): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PenWorkspace",
+  "codepoint": "U+EDC6",
+  "meaning": "the ink workspace: a pen on the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "PenPalette",
+  "codepoint": "U+EE56",
+  "meaning": "a pen and its colours",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "PenTips",
+  "codepoint": "U+F45E",
+  "meaning": "pen tips, from fine to broad: a pen and the lines it writes",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "PenWorkspaceMirrored",
+  "codepoint": "U+EF15",
+  "meaning": "the right-to-left form of PenWorkspace (the ink workspace: a pen on the screen): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PenPaletteMirrored",
+  "codepoint": "U+EF16",
+  "meaning": "the right-to-left form of PenPalette (a pen and its colours): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PenTipsMirrored",
+  "codepoint": "U+F45F",
+  "meaning": "the right-to-left form of PenTips (pen tips, from fine to broad: a pen and the lines it writes): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Ruler",
+  "codepoint": "U+ED5E",
+  "meaning": "a ruler",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Protractor",
+  "codepoint": "U+F0B4",
+  "meaning": "a protractor",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FingerInking",
+  "codepoint": "U+ED5F",
+  "meaning": "write with a finger",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "InkingCaret",
+  "codepoint": "U+ED65",
+  "meaning": "write at the caret",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "InkingColorOutline",
+  "codepoint": "U+ED66",
+  "meaning": "the colour of the ink: a band of ink, its edge",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "InkingColorFill",
+  "codepoint": "U+ED67",
+  "meaning": "the colour of the ink: a band of ink, its fill",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BrushSize",
+  "codepoint": "U+EDA8",
+  "meaning": "the size of the brush: three dots that grow",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Eyedropper",
+  "codepoint": "U+EF3C",
+  "meaning": "pick a colour",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Lasso",
+  "codepoint": "U+F1BE",
+  "meaning": "select with a lasso",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Draw",
+  "codepoint": "U+EC87",
+  "meaning": "draw",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DrawSolid",
+  "codepoint": "U+EC88",
+  "meaning": "draw, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Handwriting",
+  "codepoint": "U+E929",
+  "meaning": "handwriting: a pen writes a word",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Handwriting20",
+  "codepoint": "U+F742",
+  "meaning": "handwriting on a line",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignatureCapture",
+  "codepoint": "U+EF3F",
+  "meaning": "sign on a pad",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Annotation",
+  "codepoint": "U+E924",
+  "meaning": "a note in the text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeAnnotate",
+  "codepoint": "U+E931",
+  "meaning": "write on the page (caption button)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeAnnotateContrast",
+  "codepoint": "U+F0F9",
+  "meaning": "write on the page (caption button), for high contrast",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FormatText",
+  "codepoint": "U+EC34",
+  "meaning": "format the text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Trim",
+  "codepoint": "U+E78A",
+  "meaning": "trim a clip: a handle at each end",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Design",
+  "codepoint": "U+EB3C",
+  "meaning": "design: a pair of compasses",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Emoji2",
+  "codepoint": "U+E76E",
+  "meaning": "emoji: an open smile",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Emoji3",
+  "codepoint": "U+F160",
+  "meaning": "emoji: a wink",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Emoji4",
+  "codepoint": "U+F353",
+  "meaning": "emoji: laughing with closed eyes",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EmojiEdit",
+  "codepoint": "U+EAAA",
+  "meaning": "edit an emoji",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Emojiplay",
+  "codepoint": "U+EAD4",
+  "meaning": "an emoji that moves",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EmojiSwatch",
+  "codepoint": "U+ED5B",
+  "meaning": "the skin tones of an emoji",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EmojiBrush",
+  "codepoint": "U+EAD5",
+  "meaning": "paint an emoji",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EmojiTabPeople",
+  "codepoint": "U+ED53",
+  "meaning": "emoji of people: a person who waves",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EmojiTabSmilesAnimals",
+  "codepoint": "U+ED54",
+  "meaning": "emoji of smiles and animals: a cat",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EmojiTabCelebrationObjects",
+  "codepoint": "U+ED55",
+  "meaning": "emoji of parties and things: a present",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EmojiTabFoodPlants",
+  "codepoint": "U+ED56",
+  "meaning": "emoji of food and plants: cherries",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EmojiTabTransitPlaces",
+  "codepoint": "U+ED57",
+  "meaning": "emoji of travel and places: a city",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EmojiTabSymbols",
+  "codepoint": "U+ED58",
+  "meaning": "emoji of symbols: a cross, a ring, a triangle and a square",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EmojiTabTextSmiles",
+  "codepoint": "U+ED59",
+  "meaning": "smiles made of text",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EmojiTabFavorites",
+  "codepoint": "U+ED5A",
+  "meaning": "favourite emoji: a heart that smiles",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EmojiTabMoreSymbols",
+  "codepoint": "U+F6BA",
+  "meaning": "more symbols: plus, minus, times and divide",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RectangularClipping",
+  "codepoint": "U+F407",
+  "meaning": "clip a rectangle of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FreeFormClipping",
+  "codepoint": "U+F408",
+  "meaning": "clip a free shape of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WindowSnipping",
+  "codepoint": "U+F7ED",
+  "meaning": "clip a window",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VideoCapture",
+  "codepoint": "U+F7EE",
+  "meaning": "record the screen as a video",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CaptureRecord",
+  "codepoint": "U+EE51",
+  "meaning": "record what is on the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SearchSparkle",
+  "codepoint": "U+ED37",
+  "meaning": "search with the assistant",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PasteSparkle",
+  "codepoint": "U+F03D",
+  "meaning": "paste, and let the assistant change it",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChatSparkle",
+  "codepoint": "U+EAB7",
+  "meaning": "chat with the assistant",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SquareSparkle",
+  "codepoint": "U+F1BA",
+  "meaning": "made by the assistant",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PenSparkle",
+  "codepoint": "U+F6C7",
+  "meaning": "write with the assistant",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LassoSparkle",
+  "codepoint": "U+F1B9",
+  "meaning": "select, and let the assistant look",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RefineSparkle",
+  "codepoint": "U+F1D5",
+  "meaning": "let the assistant improve the text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ReformatSparkle",
+  "codepoint": "U+F1D6",
+  "meaning": "let the assistant lay out the text again",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SummarizeSparkle",
+  "codepoint": "U+EB78",
+  "meaning": "let the assistant sum up a page",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TranslateSparkle",
+  "codepoint": "U+F1D4",
+  "meaning": "let the assistant translate",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TextBulletListSquareSparkle",
+  "codepoint": "U+E9A3",
+  "meaning": "let the assistant make a list",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LiveCaptionsSparkle",
+  "codepoint": "U+EAD8",
+  "meaning": "captions that the assistant writes as people speak",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StartPoint",
+  "codepoint": "U+E819",
+  "meaning": "where the route starts (a pin)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StartPointSolid",
+  "codepoint": "U+EB49",
+  "meaning": "where the route starts (a pin), solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StopPoint",
+  "codepoint": "U+E81A",
+  "meaning": "a stop on the route (a pin)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StopPointSolid",
+  "codepoint": "U+EB4A",
+  "meaning": "a stop on the route (a pin), solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EndPoint",
+  "codepoint": "U+E81B",
+  "meaning": "where the route ends (a pin)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EndPointSolid",
+  "codepoint": "U+EB4B",
+  "meaning": "where the route ends (a pin), solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MapPin2",
+  "codepoint": "U+E7B7",
+  "meaning": "a place on the map: a pin and the ground under it",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DownloadMap",
+  "codepoint": "U+E826",
+  "meaning": "keep a map for use offline",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "POI",
+  "codepoint": "U+ECAF",
+  "meaning": "a point of interest on the map",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "POILocationFound",
+  "codepoint": "U+F5CA",
+  "meaning": "the place was found",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MapLayers",
+  "codepoint": "U+E81E",
+  "meaning": "the layers of a map",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MapDirections",
+  "codepoint": "U+E816",
+  "meaning": "the way on the map, from a start to a pin",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Directions",
+  "codepoint": "U+E8F0",
+  "meaning": "directions: a road sign with a turn",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Nav2DMapView",
+  "codepoint": "U+E800",
+  "meaning": "the map from straight above",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TiltUp",
+  "codepoint": "U+E809",
+  "meaning": "tilt the map up",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TiltDown",
+  "codepoint": "U+E80A",
+  "meaning": "tilt the map down",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RotateMapRight",
+  "codepoint": "U+E80C",
+  "meaning": "turn the map to the right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RotateMapLeft",
+  "codepoint": "U+E80D",
+  "meaning": "turn the map to the left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MapCompassTop",
+  "codepoint": "U+E812",
+  "meaning": "the half of the map's compass needle that points north",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MapCompassBottom",
+  "codepoint": "U+E813",
+  "meaning": "the half of the map's compass needle that points south",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StreetsideSplitMinimize",
+  "codepoint": "U+E802",
+  "meaning": "make the street view smaller",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StreetsideSplitExpand",
+  "codepoint": "U+E803",
+  "meaning": "make the street view larger",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ParkingLocation",
+  "codepoint": "U+E811",
+  "meaning": "a place to park",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ParkingLocationSolid",
+  "codepoint": "U+EA8B",
+  "meaning": "a place to park, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ParkingLocationMirrored",
+  "codepoint": "U+EA5E",
+  "meaning": "the right-to-left form of ParkingLocation (a place to park): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "IncidentTriangle",
+  "codepoint": "U+E814",
+  "meaning": "something happened on the road: a warning triangle",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Accident",
+  "codepoint": "U+E81F",
+  "meaning": "an accident on the road: a car and a cross",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AccidentSolid",
+  "codepoint": "U+EA8E",
+  "meaning": "an accident on the road: a car and a cross, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Construction",
+  "codepoint": "U+E822",
+  "meaning": "work on the road: a barrier",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ConstructionSolid",
+  "codepoint": "U+EA8D",
+  "meaning": "work on the road: a barrier, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ConstructionCone",
+  "codepoint": "U+E98F",
+  "meaning": "work in progress: a traffic cone",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TollSolid",
+  "codepoint": "U+F161",
+  "meaning": "a toll road: a gate with its arm up",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TrafficCongestionSolid",
+  "codepoint": "U+F163",
+  "meaning": "a traffic jam: cars in a row, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PoliceCar",
+  "codepoint": "U+EC81",
+  "meaning": "a police car: a car with a light on its roof",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DrivingMode",
+  "codepoint": "U+E7EC",
+  "meaning": "driving: a steering wheel",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WindDirection",
+  "codepoint": "U+EBE6",
+  "meaning": "the direction of the wind",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CityNext",
+  "codepoint": "U+EC06",
+  "meaning": "a city",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CityNext2",
+  "codepoint": "U+EC07",
+  "meaning": "a city, with its towers side by side",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Courthouse",
+  "codepoint": "U+EC08",
+  "meaning": "a courthouse: a dome on columns",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Groceries",
+  "codepoint": "U+EC09",
+  "meaning": "groceries: a basket",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Sustainable",
+  "codepoint": "U+EC0A",
+  "meaning": "sustainable: a leaf in a ring that goes round",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BuildingEnergy",
+  "codepoint": "U+EC0B",
+  "meaning": "the energy that a building uses",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Radar",
+  "codepoint": "U+EB44",
+  "meaning": "radar: a sweep that finds something",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "World",
+  "codepoint": "U+E909",
+  "meaning": "the world: a globe on its stand",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Globe2",
+  "codepoint": "U+F49A",
+  "meaning": "a globe with its circles of latitude",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobAirplane",
+  "codepoint": "U+EC40",
+  "meaning": "flight mode on the phone",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobActionCenter",
+  "codepoint": "U+EC42",
+  "meaning": "the notifications of the phone",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobLocation",
+  "codepoint": "U+EC43",
+  "meaning": "the phone's location is in use",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobQuietHours",
+  "codepoint": "U+EC46",
+  "meaning": "the phone does not disturb",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobNotificationBell",
+  "codepoint": "U+F2A3",
+  "meaning": "the phone notifies",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobBluetooth",
+  "codepoint": "U+EC41",
+  "meaning": "Bluetooth on the phone",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobDrivingMode",
+  "codepoint": "U+EC47",
+  "meaning": "the phone is in driving mode",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobQuietHoursSolid",
+  "codepoint": "U+F1DB",
+  "meaning": "the phone does not disturb, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobNotificationBellFilled",
+  "codepoint": "U+F2A5",
+  "meaning": "the phone notifies, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Snooze",
+  "codepoint": "U+F4BD",
+  "meaning": "remind me again later",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobSnooze",
+  "codepoint": "U+F285",
+  "meaning": "the phone reminds again later",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobSnoozeFilled",
+  "codepoint": "U+F2A8",
+  "meaning": "the phone reminds again later, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PointerHand",
+  "codepoint": "U+F271",
+  "meaning": "the pointer over a link: a hand",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Touch",
+  "codepoint": "U+E815",
+  "meaning": "touch the screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Swipe",
+  "codepoint": "U+E927",
+  "meaning": "swipe across the screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FlickDown",
+  "codepoint": "U+E935",
+  "meaning": "flick down with one finger",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FlickUp",
+  "codepoint": "U+E936",
+  "meaning": "flick up with one finger",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FlickLeft",
+  "codepoint": "U+E937",
+  "meaning": "flick left with one finger",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FlickRight",
+  "codepoint": "U+E938",
+  "meaning": "flick right with one finger",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TouchPointer",
+  "codepoint": "U+E7C9",
+  "meaning": "the pointer that shows where the finger is",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Click",
+  "codepoint": "U+E8B0",
+  "meaning": "click with the pointer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ClickSolid",
+  "codepoint": "U+F8AF",
+  "meaning": "click with the pointer, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ClickedOutLoudSolidBold",
+  "codepoint": "U+F8B3",
+  "meaning": "what is clicked is read aloud, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SwipeRevealArt",
+  "codepoint": "U+EC6D",
+  "meaning": "swipe the picture aside to see what is behind it",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Touchscreen",
+  "codepoint": "U+EDA4",
+  "meaning": "a screen that takes touch",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PanMode",
+  "codepoint": "U+ECE9",
+  "meaning": "move the page in every direction with a finger",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ScrollMode",
+  "codepoint": "U+ECE7",
+  "meaning": "scroll the page with a finger",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ZoomMode",
+  "codepoint": "U+ECE8",
+  "meaning": "zoom with two fingers",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Zoom",
+  "codepoint": "U+E71E",
+  "meaning": "zoom in and out",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SemanticZoom",
+  "codepoint": "U+E833",
+  "meaning": "zoom out from the items to their groups",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TreeFolderFolder",
+  "codepoint": "U+ED41",
+  "meaning": "a folder in a tree",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TreeFolderFolderFill",
+  "codepoint": "U+ED42",
+  "meaning": "a folder in a tree, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TreeFolderFolderOpen",
+  "codepoint": "U+ED43",
+  "meaning": "an open folder in a tree",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TreeFolderFolderOpenFill",
+  "codepoint": "U+ED44",
+  "meaning": "an open folder in a tree, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FullHiragana",
+  "codepoint": "U+E986",
+  "meaning": "write in full-width Hiragana: the letter in its cell",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FullHiraganaPrivateMode",
+  "codepoint": "U+EE41",
+  "meaning": "write in full-width Hiragana, and learn nothing from it: the cell is solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FullKatakana",
+  "codepoint": "U+E987",
+  "meaning": "write in full-width Katakana: the letter in its cell",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FullKatakanaPrivateMode",
+  "codepoint": "U+EE42",
+  "meaning": "write in full-width Katakana, and learn nothing from it: the cell is solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HalfKatakana",
+  "codepoint": "U+E988",
+  "meaning": "write in half-width Katakana: the letter in its cell",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HalfKatakanaPrivateMode",
+  "codepoint": "U+EE44",
+  "meaning": "write in half-width Katakana, and learn nothing from it: the cell is solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FullAlpha",
+  "codepoint": "U+E97F",
+  "meaning": "write in full-width Latin letters: the letter in its cell",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FullAlphaPrivateMode",
+  "codepoint": "U+EE45",
+  "meaning": "write in full-width Latin letters, and learn nothing from it: the cell is solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HalfAlpha",
+  "codepoint": "U+E97E",
+  "meaning": "write in half-width Latin letters: the letter in its cell",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HalfAlphaPrivateMode",
+  "codepoint": "U+EE43",
+  "meaning": "write in half-width Latin letters, and learn nothing from it: the cell is solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Japanese",
+  "codepoint": "U+E985",
+  "meaning": "write in Japanese",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Korean",
+  "codepoint": "U+E97D",
+  "meaning": "write in Korean",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChineseChangjie",
+  "codepoint": "U+E981",
+  "meaning": "write Chinese with Changjie",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChineseBoPoMoFo",
+  "codepoint": "U+E989",
+  "meaning": "write Chinese with Bopomofo",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LanguageJpn",
+  "codepoint": "U+EC45",
+  "meaning": "the language: Japanese",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LanguageKor",
+  "codepoint": "U+E88B",
+  "meaning": "the language: Korean",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LanguageChs",
+  "codepoint": "U+E88D",
+  "meaning": "the language: Chinese, in simplified characters",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LanguageCht",
+  "codepoint": "U+E88C",
+  "meaning": "the language: Chinese, in traditional characters",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LangJPN",
+  "codepoint": "U+E7DE",
+  "meaning": "the input language is Japanese",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CHTLanguageBar",
+  "codepoint": "U+F69E",
+  "meaning": "the bar for writing Chinese",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChineseQuick",
+  "codepoint": "U+E984",
+  "meaning": "write Chinese with Quick",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChinesePinyin",
+  "codepoint": "U+E98A",
+  "meaning": "write Chinese with Pinyin",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DoublePinyin",
+  "codepoint": "U+F085",
+  "meaning": "write Pinyin with two keys for each syllable",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PinyinIMELogo",
+  "codepoint": "U+EDE5",
+  "meaning": "the Pinyin keyboard",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PinyinIMELogo2",
+  "codepoint": "U+F698",
+  "meaning": "the Pinyin keyboard, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FuzzyReading",
+  "codepoint": "U+F5EF",
+  "meaning": "accept a syllable that sounds alike",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "JpnRomanji",
+  "codepoint": "U+E87C",
+  "meaning": "write Japanese in Latin letters",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "JpnRomanjiLock",
+  "codepoint": "U+E87D",
+  "meaning": "Latin letters stay on",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "JpnRomanjiShift",
+  "codepoint": "U+E87E",
+  "meaning": "Latin letters while Shift is held",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "JpnRomanjiShiftLock",
+  "codepoint": "U+E87F",
+  "meaning": "Latin capital letters stay on",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "QWERTYOn",
+  "codepoint": "U+E982",
+  "meaning": "the letter keyboard is on",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "QWERTYOff",
+  "codepoint": "U+E983",
+  "meaning": "the letter keyboard is off",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Key12On",
+  "codepoint": "U+E980",
+  "meaning": "the keyboard with twelve keys is on",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Spelling",
+  "codepoint": "U+F87B",
+  "meaning": "check the spelling",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpellingKorean",
+  "codepoint": "U+F87C",
+  "meaning": "check the spelling of Korean",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpellingSerbian",
+  "codepoint": "U+F87D",
+  "meaning": "check the spelling of Serbian",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpellingChinese",
+  "codepoint": "U+F87E",
+  "meaning": "check the spelling of Chinese",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "IBeam",
+  "codepoint": "U+E933",
+  "meaning": "the pointer over text",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "IBeamOutline",
+  "codepoint": "U+E934",
+  "meaning": "the pointer over text, its outline",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Type",
+  "codepoint": "U+E97C",
+  "meaning": "type text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TextCursor2",
+  "codepoint": "U+F1BB",
+  "meaning": "where the text goes on",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TextSelect",
+  "codepoint": "U+F683",
+  "meaning": "select text",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TextNavigate",
+  "codepoint": "U+F684",
+  "meaning": "move through text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TextEdit",
+  "codepoint": "U+EF60",
+  "meaning": "edit a field of text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GrammarOptions",
+  "codepoint": "U+F53F",
+  "meaning": "the settings of the grammar check",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Lexicon",
+  "codepoint": "U+F180",
+  "meaning": "a word list",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ComposeMode",
+  "codepoint": "U+F6A9",
+  "meaning": "the word that is being composed: it is underlined",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ExpressiveInputEntry",
+  "codepoint": "U+F6B8",
+  "meaning": "put in emoji, pictures and symbols",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CharacterAppearance",
+  "codepoint": "U+F17F",
+  "meaning": "how the letters of captions look",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CC",
+  "codepoint": "U+E7F0",
+  "meaning": "closed captions",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GIF",
+  "codepoint": "U+F4A9",
+  "meaning": "a moving picture (GIF)",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PDF",
+  "codepoint": "U+EA90",
+  "meaning": "a PDF document",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RTTLogo",
+  "codepoint": "U+F714",
+  "meaning": "text while you talk on the phone",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Beta",
+  "codepoint": "U+EA24",
+  "meaning": "a trial version (beta)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Unit",
+  "codepoint": "U+ECC6",
+  "meaning": "the unit of measure",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Caption",
+  "codepoint": "U+E8BA",
+  "meaning": "a picture with a line of text",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Speech",
+  "codepoint": "U+EFA9",
+  "meaning": "speech",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpeechSolidBold",
+  "codepoint": "U+F8B2",
+  "meaning": "speech, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ClosedCaptionsInternational",
+  "codepoint": "U+F15F",
+  "meaning": "captions in another language: a globe and its captions",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Label",
+  "codepoint": "U+E932",
+  "meaning": "a label",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AdvancedPaste",
+  "codepoint": "U+F03E",
+  "meaning": "paste in another form",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DefaultAPN",
+  "codepoint": "U+F080",
+  "meaning": "the access point that the phone uses by itself",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "UserAPN",
+  "codepoint": "U+F081",
+  "meaning": "an access point that the user added",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RememberedDevice",
+  "codepoint": "U+E70C",
+  "meaning": "a device that is remembered",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Uninstall",
+  "codepoint": "U+EC91",
+  "meaning": "remove a program",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DisconnectDisplay",
+  "codepoint": "U+EA14",
+  "meaning": "disconnect a display",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DirectAccess",
+  "codepoint": "U+E83B",
+  "meaning": "a direct link to the network of the workplace",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "USBSafeConnect",
+  "codepoint": "U+ECF3",
+  "meaning": "a USB connection that is safe",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ClearClipboard",
+  "codepoint": "U+ECF6",
+  "meaning": "empty the clipboard",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RoamingDomestic",
+  "codepoint": "U+E879",
+  "meaning": "roaming in the home country",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HomeGroup",
+  "codepoint": "U+EC26",
+  "meaning": "the network at home",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AddRemoteDevice",
+  "codepoint": "U+E836",
+  "meaning": "add a device that is elsewhere: the remote sign on its screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ReportHacked",
+  "codepoint": "U+E730",
+  "meaning": "report that an account was taken over",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RoamingInternational",
+  "codepoint": "U+E878",
+  "meaning": "roaming in another country",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StreamingEnterprise",
+  "codepoint": "U+ED2F",
+  "meaning": "streaming inside the workplace",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SettingsBattery",
+  "codepoint": "U+EE63",
+  "meaning": "the settings of the battery",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BrowsePhotos",
+  "codepoint": "U+E7C5",
+  "meaning": "look through the pictures",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PostUpdate",
+  "codepoint": "U+E8F3",
+  "meaning": "post an update",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DictionaryCloud",
+  "codepoint": "U+EBC3",
+  "meaning": "the word list that is kept in the cloud",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ProvisioningPackage",
+  "codepoint": "U+E835",
+  "meaning": "a package that sets a device up",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "InternetSharing",
+  "codepoint": "U+E704",
+  "meaning": "share the internet connection",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Connect",
+  "codepoint": "U+E703",
+  "meaning": "connect: a plug in front of its socket",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "InPrivate",
+  "codepoint": "U+E727",
+  "meaning": "browse in private: a mask",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SystemInPrivate",
+  "codepoint": "U+EBC8",
+  "meaning": "a window that browses in private",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SystemInPrivateFilled",
+  "codepoint": "U+EBC9",
+  "meaning": "a window that browses in private, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FavoriteList",
+  "codepoint": "U+E728",
+  "meaning": "a list of favourites",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EMI",
+  "codepoint": "U+E731",
+  "meaning": "electromagnetic waves",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ReadingMode",
+  "codepoint": "U+E736",
+  "meaning": "read without distraction: an open book",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ReadingList",
+  "codepoint": "U+E7BC",
+  "meaning": "things to read later: an open book and its list",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Favicon",
+  "codepoint": "U+E737",
+  "meaning": "the small picture of a page: a tab with its mark",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Favicon2",
+  "codepoint": "U+EC6C",
+  "meaning": "the small picture of a page: a tab with a square mark",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "OEM",
+  "codepoint": "U+E74C",
+  "meaning": "the maker of the device: a factory",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RotationLock",
+  "codepoint": "U+E755",
+  "meaning": "the screen does not turn: a turning arrow and a lock",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SIPMove",
+  "codepoint": "U+E759",
+  "meaning": "move the keyboard on the screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SIPUndock",
+  "codepoint": "U+E75A",
+  "meaning": "take the keyboard off the edge of the screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SIPRedock",
+  "codepoint": "U+E75B",
+  "meaning": "put the keyboard back on the edge of the screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SearchAndApps",
+  "codepoint": "U+E773",
+  "meaning": "search the programs",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LEDLight",
+  "codepoint": "U+E781",
+  "meaning": "a light (LED) on the device",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DataSense",
+  "codepoint": "U+E791",
+  "meaning": "how much data was used",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DataSenseBar",
+  "codepoint": "U+E7A5",
+  "meaning": "how much data was used, as a bar",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Light",
+  "codepoint": "U+E793",
+  "meaning": "light: a lamp that shines down",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Effects",
+  "codepoint": "U+E794",
+  "meaning": "effects: three sparkles",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PhotoCollection",
+  "codepoint": "U+E7AA",
+  "meaning": "a collection of pictures",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RedEye",
+  "codepoint": "U+E7B3",
+  "meaning": "take the red out of an eye",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SetlockScreen",
+  "codepoint": "U+E7B5",
+  "meaning": "choose the picture of the lock screen",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SettingsDisplaySound",
+  "codepoint": "U+E7F3",
+  "meaning": "the settings of the display and the sound",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ShareBroadband",
+  "codepoint": "U+E83A",
+  "meaning": "share the mobile connection",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DialUp",
+  "codepoint": "U+E83C",
+  "meaning": "a connection over the telephone line",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Vibrate",
+  "codepoint": "U+E877",
+  "meaning": "the phone vibrates",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusDataTransfer",
+  "codepoint": "U+E880",
+  "meaning": "data goes to and fro",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusDataTransferVPN",
+  "codepoint": "U+E881",
+  "meaning": "data goes to and fro through a VPN",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusDataTransferRoaming",
+  "codepoint": "U+F5AA",
+  "meaning": "data goes to and fro while roaming",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusSGLTE",
+  "codepoint": "U+E886",
+  "meaning": "two mobile networks at once",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusSGLTECell",
+  "codepoint": "U+E887",
+  "meaning": "two mobile networks at once, with the cell tower",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusSGLTEDataVPN",
+  "codepoint": "U+E888",
+  "meaning": "two mobile networks at once, through a VPN",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PhoneResumeAlert",
+  "codepoint": "U+F470",
+  "meaning": "go on from the phone: something needs you",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FindMyPhone",
+  "codepoint": "U+F40B",
+  "meaning": "find the phone",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WebSearch",
+  "codepoint": "U+F6FA",
+  "meaning": "search the web",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LeaveChat",
+  "codepoint": "U+E89B",
+  "meaning": "leave the chat",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "DevUpdate",
+  "codepoint": "U+ECC5",
+  "meaning": "an update for developers",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NetworkSharing",
+  "codepoint": "U+F193",
+  "meaning": "share on the network",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ResetDevice",
+  "codepoint": "U+ED10",
+  "meaning": "set the device back to new",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LockFeedback",
+  "codepoint": "U+EBDB",
+  "meaning": "feedback that is locked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DynamicLock",
+  "codepoint": "U+F439",
+  "meaning": "lock when the phone goes away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MyNetwork",
+  "codepoint": "U+EC27",
+  "meaning": "my network",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "QuarentinedItems",
+  "codepoint": "U+F0B2",
+  "meaning": "items that are held in quarantine",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "GoToMessage",
+  "codepoint": "U+F716",
+  "meaning": "go to the message",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DocumentManagement",
+  "codepoint": "U+EFDA",
+  "meaning": "manage documents",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "QuarentinedItemsMirrored",
+  "codepoint": "U+F0B3",
+  "meaning": "the right-to-left form of QuarentinedItems (items that are held in quarantine): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LeaveChatMirrored",
+  "codepoint": "U+EA54",
+  "meaning": "the right-to-left form of LeaveChat (leave the chat): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SubscriptionAddMirrored",
+  "codepoint": "U+ED11",
+  "meaning": "the right-to-left form of SubscriptionAdd (add a subscription (plus in the corner)): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DateTimeMirrored",
+  "codepoint": "U+EE93",
+  "meaning": "the right-to-left form of DateTime (date and time (clock in the corner)): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ActionCenterNotificationMirrored",
+  "codepoint": "U+ED0C",
+  "meaning": "the right-to-left form of ActionCenterNotification (notifications are waiting (disc in the corner)): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TabletSelected",
+  "codepoint": "U+EC74",
+  "meaning": "the device that was chosen",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MobileSelected",
+  "codepoint": "U+EC75",
+  "meaning": "the device that was chosen",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LaptopSelected",
+  "codepoint": "U+EC76",
+  "meaning": "the device that was chosen",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TVMonitorSelected",
+  "codepoint": "U+EC77",
+  "meaning": "the device that was chosen",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SurfaceHub",
+  "codepoint": "U+E8AE",
+  "meaning": "a large touch screen for a room, on its stand",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SurfaceHubSelected",
+  "codepoint": "U+F4BE",
+  "meaning": "the room's touch screen, chosen",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AddSurfaceHub",
+  "codepoint": "U+ECC4",
+  "meaning": "add a large touch screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HMD",
+  "codepoint": "U+F119",
+  "meaning": "a headset for mixed reality: goggles with their strap",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HoloLens",
+  "codepoint": "U+EC94",
+  "meaning": "a holographic headset: a visor on a band",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HoloLensSelected",
+  "codepoint": "U+F4BF",
+  "meaning": "the holographic headset, chosen",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Glasses2",
+  "codepoint": "U+EB25",
+  "meaning": "glasses",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Devices2",
+  "codepoint": "U+E975",
+  "meaning": "a computer and a phone",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Devices3",
+  "codepoint": "U+EA6C",
+  "meaning": "a display and a tablet",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PhoneDesktop",
+  "codepoint": "U+F6C6",
+  "meaning": "a phone beside a display",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Devices4",
+  "codepoint": "U+EB66",
+  "meaning": "a tablet and a watch",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GatewayRouter",
+  "codepoint": "U+EB77",
+  "meaning": "a router: a box with two aerials",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NetworkAdapter",
+  "codepoint": "U+EDA3",
+  "meaning": "a network adapter: a card with its plug",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NetworkPhysical",
+  "codepoint": "U+F211",
+  "meaning": "a network of machines",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "IOT",
+  "codepoint": "U+F22C",
+  "meaning": "connected things: a chip and what it reaches",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StorageTape",
+  "codepoint": "U+E96A",
+  "meaning": "tape storage: a cassette",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StorageNetworkWireless",
+  "codepoint": "U+E969",
+  "meaning": "storage on the wireless network",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Sensor",
+  "codepoint": "U+E957",
+  "meaning": "a sensor that feels what comes near",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WiredUSB",
+  "codepoint": "U+ECF0",
+  "meaning": "a USB cable",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WirelessUSB",
+  "codepoint": "U+ECF1",
+  "meaning": "USB without a cable",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ReceiptPrinter",
+  "codepoint": "U+EC5B",
+  "meaning": "a printer for receipts",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PrintfaxPrinterFile",
+  "codepoint": "U+E956",
+  "meaning": "print to a file",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MagStripeReader",
+  "codepoint": "U+EC5C",
+  "meaning": "a reader for the stripe of a card",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChipCardCreditCardReader",
+  "codepoint": "U+EF40",
+  "meaning": "a reader for the chip of a card",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BarcodeScanner",
+  "codepoint": "U+EC5A",
+  "meaning": "scan a bar code",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CashDrawer",
+  "codepoint": "U+EC59",
+  "meaning": "a cash drawer",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PINPad",
+  "codepoint": "U+EF3E",
+  "meaning": "a pad to type a PIN",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LineDisplay",
+  "codepoint": "U+EF3D",
+  "meaning": "the display that faces the customer",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GenericScan",
+  "codepoint": "U+EE6F",
+  "meaning": "scan",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Kiosk",
+  "codepoint": "U+F712",
+  "meaning": "a stand with a screen for visitors",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BodyCam",
+  "codepoint": "U+EC80",
+  "meaning": "a camera that is worn",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Earbudsingle",
+  "codepoint": "U+F27C",
+  "meaning": "one earphone",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Earbud",
+  "codepoint": "U+F4C0",
+  "meaning": "a pair of earphones",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Ear",
+  "codepoint": "U+F270",
+  "meaning": "an ear",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HearingAid",
+  "codepoint": "U+F27F",
+  "meaning": "a hearing aid",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Wheel",
+  "codepoint": "U+EE94",
+  "meaning": "a wheel",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "XboxOneConsole",
+  "codepoint": "U+E990",
+  "meaning": "a game console: a flat box with a slot for discs",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Remote",
+  "codepoint": "U+E8AF",
+  "meaning": "a remote control",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Movies",
+  "codepoint": "U+E8B2",
+  "meaning": "films: a strip of film",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TapAndSend",
+  "codepoint": "U+E9A1",
+  "meaning": "hold two devices together to send",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NFCBadge",
+  "codepoint": "U+F39B",
+  "meaning": "touch to connect (a mark on another symbol)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpeakerShare",
+  "codepoint": "U+F539",
+  "meaning": "share the sound of the computer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MicrophoneListening",
+  "codepoint": "U+F12E",
+  "meaning": "the microphone listens",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MiniExpand",
+  "codepoint": "U+E93A",
+  "meaning": "make the small window large",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ReturnToWindow",
+  "codepoint": "U+E944",
+  "meaning": "go back to the window",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ArrowExpand",
+  "codepoint": "U+E9E3",
+  "meaning": "larger: two arrows that part",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MiniExpand2Mirrored",
+  "codepoint": "U+EE47",
+  "meaning": "the right-to-left form of MiniExpand (make the small window large): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MiniContract2Mirrored",
+  "codepoint": "U+EE49",
+  "meaning": "the right-to-left form of ReturnToWindow (go back to the window): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ExpandTile",
+  "codepoint": "U+E976",
+  "meaning": "make the tile larger",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ExpandTileMirrored",
+  "codepoint": "U+EA4E",
+  "meaning": "the right-to-left form of ExpandTile (make the tile larger): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SetTile",
+  "codepoint": "U+E97B",
+  "meaning": "put a tile in its place",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Widget",
+  "codepoint": "U+F034",
+  "meaning": "widgets: small programs on a board",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WidgetAdd",
+  "codepoint": "U+F036",
+  "meaning": "add a widget",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WidgetGear",
+  "codepoint": "U+F035",
+  "meaning": "the settings of the widgets",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SidePanelOpen",
+  "codepoint": "U+E99C",
+  "meaning": "open the panel at the side",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FitPage",
+  "codepoint": "U+E9A6",
+  "meaning": "show the whole page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TaskViewExpanded",
+  "codepoint": "U+EB91",
+  "meaning": "every open window, and those of before",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Taskview2",
+  "codepoint": "U+EE50",
+  "meaning": "every open window, side by side",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TaskViewSettings",
+  "codepoint": "U+EE40",
+  "meaning": "the settings of the task view",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MaximizeForeground",
+  "codepoint": "U+ED6B",
+  "meaning": "make the window large (the coloured part)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MinimizeForeground",
+  "codepoint": "U+ED6C",
+  "meaning": "put the window away (the coloured part)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CloseForeground",
+  "codepoint": "U+ED6A",
+  "meaning": "close the window (the coloured part)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ButtonMenu",
+  "codepoint": "U+EDE3",
+  "meaning": "the menu button of a game controller",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ButtonView2",
+  "codepoint": "U+EECA",
+  "meaning": "the view button of a game controller",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BackgroundToggle",
+  "codepoint": "U+EF1F",
+  "meaning": "a switch, only its ground",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GridviewGroup",
+  "codepoint": "U+F207",
+  "meaning": "a grid in groups",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GridViewSmall",
+  "codepoint": "U+F232",
+  "meaning": "a grid of small tiles",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ViewDashboard",
+  "codepoint": "U+F246",
+  "meaning": "a dashboard",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "InteractiveDashboard",
+  "codepoint": "U+F404",
+  "meaning": "a dashboard that answers to the pointer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GroupList",
+  "codepoint": "U+F168",
+  "meaning": "a list in groups",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PageList",
+  "codepoint": "U+F106",
+  "meaning": "a list of pages",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FullView",
+  "codepoint": "U+F1A2",
+  "meaning": "show it over the whole screen",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Orientation",
+  "codepoint": "U+E8B4",
+  "meaning": "turn the page upright or on its side",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LandscapeOrientation",
+  "codepoint": "U+EF6B",
+  "meaning": "a page on its side",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "LandscapeOrientationMirrored",
+  "codepoint": "U+F56F",
+  "meaning": "the right-to-left form of LandscapeOrientation (a page on its side): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ExploreContent",
+  "codepoint": "U+ECCD",
+  "meaning": "show more, above and below",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CollapseContent",
+  "codepoint": "U+F165",
+  "meaning": "show less, above and below",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ExploreContentSingle",
+  "codepoint": "U+F164",
+  "meaning": "show more below",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CollapseContentSingle",
+  "codepoint": "U+F166",
+  "meaning": "show less below",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ShowResults",
+  "codepoint": "U+E8BC",
+  "meaning": "show the results",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "ShowResultsMirrored",
+  "codepoint": "U+EA65",
+  "meaning": "the right-to-left form of ShowResults (show the results): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ShowBcc",
+  "codepoint": "U+E8C4",
+  "meaning": "show the line for blind copies",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HideBcc",
+  "codepoint": "U+E8C5",
+  "meaning": "hide the line for blind copies",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GenericApp",
+  "codepoint": "U+EB3B",
+  "meaning": "a program",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Apps",
+  "codepoint": "U+ED35",
+  "meaning": "programs, in a window",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AppIconDefault",
+  "codepoint": "U+ECAA",
+  "meaning": "a program without a symbol of its own",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Website",
+  "codepoint": "U+EB41",
+  "meaning": "a web site: a window and a globe",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Set",
+  "codepoint": "U+F5ED",
+  "meaning": "a window with tabs",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SetSolid",
+  "codepoint": "U+F5EE",
+  "meaning": "a window with tabs, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SwitchApps",
+  "codepoint": "U+E8F9",
+  "meaning": "go to another program",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LockscreenDesktop",
+  "codepoint": "U+EE3F",
+  "meaning": "the lock screen of the desktop",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LockScreenGlance",
+  "codepoint": "U+EE65",
+  "meaning": "the time on the locked screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CopyTo",
+  "codepoint": "U+F413",
+  "meaning": "copy to another place",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GotoToday",
+  "codepoint": "U+E8D1",
+  "meaning": "go to today",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ProjectToDevice",
+  "codepoint": "U+F117",
+  "meaning": "send the picture to another screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DeviceDiscovery",
+  "codepoint": "U+EBDE",
+  "meaning": "look for devices",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PowerButtonUpdate",
+  "codepoint": "U+F83D",
+  "meaning": "shut down, and update first",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PowerButtonUpdate2",
+  "codepoint": "U+F1B1",
+  "meaning": "shut down: an update is waiting",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RestartUpdate2",
+  "codepoint": "U+ED21",
+  "meaning": "restart, and update first",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SetHistoryStatus",
+  "codepoint": "U+F738",
+  "meaning": "the history is kept",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SetHistoryStatus2",
+  "codepoint": "U+F739",
+  "meaning": "the history is not kept",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ProjectToDeviceSettings",
+  "codepoint": "U+F0F6",
+  "meaning": "the settings for sending the picture to another screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CompanionDeviceFramework",
+  "codepoint": "U+ED5D",
+  "meaning": "devices that belong together: a phone and a watch",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WindowsUpdate",
+  "codepoint": "U+F0C5",
+  "meaning": "updates of the system: a window and two arrows",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ConnectApp",
+  "codepoint": "U+ED5C",
+  "meaning": "a program that connects",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TaskbarPhone",
+  "codepoint": "U+EE64",
+  "meaning": "the bar at the foot of a phone",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PhoneScreen",
+  "codepoint": "U+F6C4",
+  "meaning": "the screen of a phone",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TabletMode",
+  "codepoint": "U+EBFC",
+  "meaning": "use the computer as a tablet",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Marquee",
+  "codepoint": "U+EF20",
+  "meaning": "select an area: a dashed frame",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AddTo",
+  "codepoint": "U+ECC8",
+  "meaning": "add to the collection",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RemoveFrom",
+  "codepoint": "U+ECC9",
+  "meaning": "take from the collection",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GoToStart",
+  "codepoint": "U+E8FC",
+  "meaning": "go to the start",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Event12",
+  "codepoint": "U+F763",
+  "meaning": "a calendar that opens at the twelfth",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Task",
+  "codepoint": "U+F7EC",
+  "meaning": "a task: a tick on a sheet",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ProductivityMode",
+  "codepoint": "U+F71E",
+  "meaning": "work without interruption: a rising chart on the screen",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StartPresenting",
+  "codepoint": "U+F71C",
+  "meaning": "start to present",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StopPresenting",
+  "codepoint": "U+F71D",
+  "meaning": "stop presenting",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CompanionApp",
+  "codepoint": "U+EC64",
+  "meaning": "a program that goes with one on the phone",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DetachablePC",
+  "codepoint": "U+F103",
+  "meaning": "a computer whose screen comes off",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "HeadlessDevice",
+  "codepoint": "U+F191",
+  "meaning": "a device without a screen",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MiracastLogoLarge",
+  "codepoint": "U+EC16",
+  "meaning": "send the picture without a cable",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FileExplorer",
+  "codepoint": "U+EC50",
+  "meaning": "look through files: a folder with its drawer",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FileExplorerApp",
+  "codepoint": "U+EC51",
+  "meaning": "look through files, solid",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WindowsInsider",
+  "codepoint": "U+F1AD",
+  "meaning": "try the system before others do: a person in a window",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "InsiderHubApp",
+  "codepoint": "U+EC24",
+  "meaning": "what those who try the system say",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Restart3",
+  "codepoint": "U+F305",
+  "meaning": "restart",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeSwitch",
+  "codepoint": "U+F1CB",
+  "meaning": "go to the other window (caption button)",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChromeSwitchContast",
+  "codepoint": "U+F1CC",
+  "meaning": "go to the other window (caption button), for high contrast",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SurfaceTypecover",
+  "codepoint": "U+EAAE",
+  "meaning": "a tablet and the keyboard that covers it",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DefenderApp",
+  "codepoint": "U+E83D",
+  "meaning": "the protection of the system: a shield, half of it solid",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "RotateCamera",
+  "codepoint": "U+E89E",
+  "meaning": "turn to the other camera: its lens is an arrow that turns",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ContactPresence",
+  "codepoint": "U+E8CF",
+  "meaning": "a person who is there",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Priority",
+  "codepoint": "U+E8D0",
+  "meaning": "how urgent it is: up, with an exclamation mark",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LikeDislike",
+  "codepoint": "U+E8DF",
+  "meaning": "like it or not",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Reshare",
+  "codepoint": "U+E8EB",
+  "meaning": "share again: it goes round",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ChatBubbles",
+  "codepoint": "U+E8F2",
+  "meaning": "a conversation: two bubbles",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MusicInfo",
+  "codepoint": "U+E90B",
+  "meaning": "about this music",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Manage",
+  "codepoint": "U+E912",
+  "meaning": "set up what is on the list",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Street",
+  "codepoint": "U+E913",
+  "meaning": "a street that runs away from you",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Photo",
+  "codepoint": "U+E91B",
+  "meaning": "a printed photo with a white edge",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Photo2",
+  "codepoint": "U+EB9F",
+  "meaning": "a photo: two hills and the sun",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FullCircleMask",
+  "codepoint": "U+E91F",
+  "meaning": "a mask that shows a full circle",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Fingerprint",
+  "codepoint": "U+E928",
+  "meaning": "a fingerprint",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FeedbackApp",
+  "codepoint": "U+E939",
+  "meaning": "say what you think of a program",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MusicAlbum",
+  "codepoint": "U+E93C",
+  "meaning": "a music album: a note on its cover",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Streaming",
+  "codepoint": "U+E93E",
+  "meaning": "it plays while it arrives",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Component",
+  "codepoint": "U+E950",
+  "meaning": "a part that others plug into",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DMC",
+  "codepoint": "U+E951",
+  "meaning": "control what plays on another device",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MultimediaDMS",
+  "codepoint": "U+E953",
+  "meaning": "a server that shares media",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MultimediaDVR",
+  "codepoint": "U+E954",
+  "meaning": "a recorder for television",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MultimediaPMP",
+  "codepoint": "U+E955",
+  "meaning": "a player for the pocket",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MultimediaDMP",
+  "codepoint": "U+ED47",
+  "meaning": "a player for the television",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Communications",
+  "codepoint": "U+E95A",
+  "meaning": "mail and messages",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Wire",
+  "codepoint": "U+E95F",
+  "meaning": "a cable with a plug at each end",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Input",
+  "codepoint": "U+E961",
+  "meaning": "a keyboard and a mouse",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PresenceChicklet",
+  "codepoint": "U+E978",
+  "meaning": "a tile with a light: is the person there",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PresenceChickletVideo",
+  "codepoint": "U+E979",
+  "meaning": "a tile with a camera: the person is on video",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PasswordKeyShow",
+  "codepoint": "U+E9A8",
+  "meaning": "show the password",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PasswordKeyHide",
+  "codepoint": "U+E9A9",
+  "meaning": "hide the password",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Frigid",
+  "codepoint": "U+E9CA",
+  "meaning": "very cold: a snow crystal",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Process",
+  "codepoint": "U+E9F3",
+  "meaning": "one step after the other",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Processing",
+  "codepoint": "U+E9F5",
+  "meaning": "it is being worked on: two arrows go round the work",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CinematicFraming",
+  "codepoint": "U+EA07",
+  "meaning": "the camera keeps you in the picture",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MixedMediaBadge",
+  "codepoint": "U+EA0D",
+  "meaning": "a picture that also plays",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Media",
+  "codepoint": "U+EA69",
+  "meaning": "things to watch and hear",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GetHelpApp",
+  "codepoint": "U+EA6B",
+  "meaning": "ask for help",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SlowMotionOn",
+  "codepoint": "U+EA79",
+  "meaning": "slow motion",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ThoughtBubble",
+  "codepoint": "U+EA91",
+  "meaning": "a thought",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Broom",
+  "codepoint": "U+EA99",
+  "meaning": "sweep clean",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CellFlowVertical",
+  "codepoint": "U+EABB",
+  "meaning": "fill the cells from top to bottom",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "WindowsStudioEffects",
+  "codepoint": "U+EABC",
+  "meaning": "effects for the camera: a person in the picture, and a sparkle",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PortraitBlur",
+  "codepoint": "U+EABE",
+  "meaning": "blur what is behind the person",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DesktopLeafTwo",
+  "codepoint": "U+EAC7",
+  "meaning": "a computer that saves energy",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EyeTracking",
+  "codepoint": "U+EAD6",
+  "meaning": "follow where you look",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EyeTrackingText",
+  "codepoint": "U+EAD7",
+  "meaning": "read with your eyes",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Trackers",
+  "codepoint": "U+EADF",
+  "meaning": "how far each of them is",
+  "styles": [
+   "regular"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "TrackersMirrored",
+  "codepoint": "U+EE92",
+  "meaning": "the right-to-left form of Trackers (how far each of them is): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Market",
+  "codepoint": "U+EAFC",
+  "meaning": "the market goes up",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MarketDown",
+  "codepoint": "U+EF42",
+  "meaning": "the market goes down",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ClicktoDo",
+  "codepoint": "U+EB1D",
+  "meaning": "point at something and act on it",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ClicktoDoOff",
+  "codepoint": "U+EB19",
+  "meaning": "pointing at something does nothing",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusConnecting1",
+  "codepoint": "U+EB57",
+  "meaning": "making the connection, first step",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "StatusConnecting2",
+  "codepoint": "U+EB58",
+  "meaning": "making the connection, second step",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIIris",
+  "codepoint": "U+EB67",
+  "meaning": "know a person by the iris of the eye",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIFace",
+  "codepoint": "U+EB68",
+  "meaning": "know a person by the face",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIFPStartSlideHand",
+  "codepoint": "U+EB82",
+  "meaning": "put a finger below the reader, to slide it over",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIFPContinueSlideHand",
+  "codepoint": "U+EB84",
+  "meaning": "slide the finger on, over the reader",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIFPRollRightHand",
+  "codepoint": "U+EB86",
+  "meaning": "roll the finger to the right",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIFPRollLeftHand",
+  "codepoint": "U+EB88",
+  "meaning": "roll the finger to the left",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIFPPressHand",
+  "codepoint": "U+EB8A",
+  "meaning": "press a finger on the reader",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIFPPressRepeatHand",
+  "codepoint": "U+EB8C",
+  "meaning": "lift the finger and press it again",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIFPStartSlideAction",
+  "codepoint": "U+EB83",
+  "meaning": "slide from here: up from a point",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIFPContinueSlideAction",
+  "codepoint": "U+EB85",
+  "meaning": "slide on: up, and further up",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIFPRollRightHandAction",
+  "codepoint": "U+EB87",
+  "meaning": "roll to the right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIFPRollLeftAction",
+  "codepoint": "U+EB89",
+  "meaning": "the right-to-left form of NUIFPRollRightHandAction (roll to the right): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIFPPressAction",
+  "codepoint": "U+EB8B",
+  "meaning": "press here",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NUIFPPressRepeatAction",
+  "codepoint": "U+EB8D",
+  "meaning": "press here again",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Certificate",
+  "codepoint": "U+EB95",
+  "meaning": "a certificate: a paper with a seal",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "AdjustHologram",
+  "codepoint": "U+EBD2",
+  "meaning": "change a hologram: a cube and its handles",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CubeWithDashedOutline",
+  "codepoint": "U+F2AE",
+  "meaning": "a cube in the place that was kept for it",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Family",
+  "codepoint": "U+EBDA",
+  "meaning": "a family: two adults and a child",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PLAP",
+  "codepoint": "U+EC19",
+  "meaning": "join the network before you sign in",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Badge",
+  "codepoint": "U+EC1B",
+  "meaning": "a badge that was earned",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LowerBrightness",
+  "codepoint": "U+EC8A",
+  "meaning": "less light: a sun with short rays",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PartyLeader",
+  "codepoint": "U+ECA7",
+  "meaning": "who leads the party: a person with a crown",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Calories",
+  "codepoint": "U+ECAD",
+  "meaning": "calories: a flame",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Blocked2",
+  "codepoint": "U+ECE4",
+  "meaning": "it is stopped: an eight-sided sign",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Narrator",
+  "codepoint": "U+ED4D",
+  "meaning": "the screen is read aloud",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NarratorForward",
+  "codepoint": "U+EDA9",
+  "meaning": "read on",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": true
+ },
+ {
+  "name": "NarratorForwardMirrored",
+  "codepoint": "U+EDAA",
+  "meaning": "the right-to-left form of NarratorForward (read on): its exact mirror image, so what sits left of centre there sits right of centre here",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NarratorApp",
+  "codepoint": "U+F83B",
+  "meaning": "the program that reads the screen aloud",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ActionCenterQuiet",
+  "codepoint": "U+EE79",
+  "meaning": "messages do not disturb",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ActionCenterQuietNotification",
+  "codepoint": "U+EE7A",
+  "meaning": "a message came, and did not disturb",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "FIDOPasskey",
+  "codepoint": "U+EE7E",
+  "meaning": "a passkey: a person and a key",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "VirtualMachineGroup",
+  "codepoint": "U+EEA3",
+  "meaning": "a group of virtual computers",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Replay",
+  "codepoint": "U+EF3B",
+  "meaning": "play it again",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PlayerSettings",
+  "codepoint": "U+EF58",
+  "meaning": "the settings of a player: a controller and a gear",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Flow",
+  "codepoint": "U+EF90",
+  "meaning": "work goes from one to the other and back",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PauseDurationVoice",
+  "codepoint": "U+EF91",
+  "meaning": "how long the voice pauses",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CRMScheduleReports",
+  "codepoint": "U+EFFF",
+  "meaning": "make the reports at a set time",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "KnowledgeArticle",
+  "codepoint": "U+F000",
+  "meaning": "an article that explains: a page with a light bulb",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Relationship",
+  "codepoint": "U+F003",
+  "meaning": "how two people belong together",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PortraitLight",
+  "codepoint": "U+F06C",
+  "meaning": "light on the person in the picture",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "BlueLight",
+  "codepoint": "U+F08C",
+  "meaning": "less blue light at night: a sun, half of it dark",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Connected",
+  "codepoint": "U+F0B9",
+  "meaning": "the two are connected: a plug in its socket",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ApplicationGuard",
+  "codepoint": "U+F0EF",
+  "meaning": "a program that runs behind a shield",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ReadOutLoud",
+  "codepoint": "U+F112",
+  "meaning": "read the text aloud",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CtrlSpatialRight",
+  "codepoint": "U+F11B",
+  "meaning": "the control key and to the right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CtrlSpatialLeft",
+  "codepoint": "U+F3E7",
+  "meaning": "the control key and to the left",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "TaskManagerApp",
+  "codepoint": "U+F120",
+  "meaning": "the task manager: how busy the computer is",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Video360",
+  "codepoint": "U+F131",
+  "meaning": "a video that looks all around",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "GiftboxOpen",
+  "codepoint": "U+F133",
+  "meaning": "a present that is opened",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ScreenTime",
+  "codepoint": "U+F182",
+  "meaning": "how long the screen is used: an hourglass on it",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Beaker",
+  "codepoint": "U+F196",
+  "meaning": "a flask: an experiment",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EyeGaze",
+  "codepoint": "U+F19D",
+  "meaning": "point with your eyes: an eye and the pointer",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ExploitProtection",
+  "codepoint": "U+F8A6",
+  "meaning": "keep a fault from being used against you",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ExploitProtectionSettings",
+  "codepoint": "U+F259",
+  "meaning": "the settings that keep a fault from being used",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ActionFramework",
+  "codepoint": "U+F277",
+  "meaning": "what programs can do for each other: an action in its frame",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "PassiveAuthentication",
+  "codepoint": "U+F32A",
+  "meaning": "you are known without doing anything",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NearbySharing",
+  "codepoint": "U+F3E2",
+  "meaning": "share with a device that is near",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "ClippingTool",
+  "codepoint": "U+F406",
+  "meaning": "cut a piece out of the screen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MicLocationCombo",
+  "codepoint": "U+F47F",
+  "meaning": "the microphone and your location are in use",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SpecialEffectSize",
+  "codepoint": "U+F4A5",
+  "meaning": "how large the effect is",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Sticker2",
+  "codepoint": "U+F4AA",
+  "meaning": "a sticker: its corner comes off",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MixVolumes",
+  "codepoint": "U+F4C3",
+  "meaning": "how loud each program is",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Agents",
+  "codepoint": "U+F54C",
+  "meaning": "agents that work for you",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "Chess",
+  "codepoint": "U+F5B5",
+  "meaning": "chess: a rook",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NoiseCancelation",
+  "codepoint": "U+F61F",
+  "meaning": "noise is taken out: a loud wave becomes a quiet line",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "NoiseCancelationOff",
+  "codepoint": "U+F620",
+  "meaning": "noise is not taken out",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MusicSharing",
+  "codepoint": "U+F623",
+  "meaning": "hear the music together",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "MusicSharingOff",
+  "codepoint": "U+F624",
+  "meaning": "the music is not shared",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DeliveryOptimization",
+  "codepoint": "U+F785",
+  "meaning": "updates also come from computers near you",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "EducationIcon",
+  "codepoint": "U+F7BB",
+  "meaning": "education, solid in every state",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "LearningTools",
+  "codepoint": "U+F7DB",
+  "meaning": "tools that help you read: a book that speaks",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SmartScreen",
+  "codepoint": "U+F8A5",
+  "meaning": "SmartScreen: the screen is guarded",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "CopilotVoice",
+  "codepoint": "U+F8B4",
+  "meaning": "talk with Copilot",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBarsVPNRoaming3",
+  "codepoint": "U+F8C9",
+  "meaning": "signal strength, 3 of 5 bars, roaming, over a VPN",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBarsVPNRoaming4",
+  "codepoint": "U+F8CA",
+  "meaning": "signal strength, 4 of 5 bars, roaming, over a VPN",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SignalBarsVPNRoaming5",
+  "codepoint": "U+F8CB",
+  "meaning": "signal strength, 5 of 5 bars, roaming, over a VPN",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "mirror": false
  }
 ]

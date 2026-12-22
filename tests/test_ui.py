@@ -9054,9 +9054,12 @@ class IconSet(unittest.TestCase):
         planted_shift_sample = None
 
         def render_svg_rgb(svg_str, sz):
-            png = bytes(resvg_py.svg_to_bytes(svg_string=svg_str))
-            im = Image.open(io.BytesIO(png)).convert("RGBA")
-            comp = Image.alpha_composite(Image.new("RGBA", (sz, sz), bg_rgb + (255,)), im).convert("RGB")
+            # Eight times the size, averaged down: resvg draws a line of one pixel or less by an approximation, which is
+            # up to 12.7 off what the line covers.
+            large = re.sub(r'width="\d+" height="\d+"', f'width="{sz * 8}" height="{sz * 8}"', svg_str, count=1)
+            im = Image.open(io.BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=large)))).convert("RGBA")
+            self.assertEqual(im.size, (sz * 8, sz * 8))
+            comp = Image.alpha_composite(Image.new("RGBA", im.size, bg_rgb + (255,)), im).convert("RGB").reduce(8)
             return list(comp.get_flattened_data()) if hasattr(comp, "get_flattened_data") else list(comp.getdata())
 
         while off < len(data):
@@ -9080,8 +9083,8 @@ class IconSet(unittest.TestCase):
 
             mae = compare_pixels(px, ref_rgb)
             self.assertLessEqual(
-                mae, 12.0,
-                f"{entry['name']} ({style_names[st]} {grid}px) MAE={mae:.2f} > 12.0",
+                mae, 3.0,
+                f"{entry['name']} ({style_names[st]} {grid}px) MAE={mae:.2f} > 3.0",
             )
 
             # Accent variants must paint visible blue-channel-dominant accent pixels.
@@ -9129,11 +9132,11 @@ class IconSet(unittest.TestCase):
         self.assertEqual(accent_checked, sum("accent" in e["styles"] for e in manifest) * 2)
         self.assertGreaterEqual(knockout_checked, 164)
 
-        # Planted-fault 1: 1-pixel horizontal shift must fail the 12.0 MAE gate.
+        # Planted-fault 1: 1-pixel horizontal shift must fail the 3.0 MAE gate.
         self.assertIsNotNone(planted_shift_sample)
         s_px, s_ref, s_grid = planted_shift_sample
         shifted_px = [bg_u32 if (i % s_grid == 0) else s_px[i - 1] for i in range(s_grid * s_grid)]
-        self.assertGreater(compare_pixels(shifted_px, s_ref), 12.0, "planted 1-px shift must fail MAE gate")
+        self.assertGreater(compare_pixels(shifted_px, s_ref), 3.0, "planted 1-px shift must fail MAE gate")
 
         # Planted-fault 2: filled-in knockout hole (unmasked render) must fail the cutout hole error gate.
         self.assertIsNotNone(planted_hole_sample)

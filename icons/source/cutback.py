@@ -207,15 +207,35 @@ def _kept(prim, ink, need, curve=CURVE):
                         m = (good + bad) / 2
                         good, bad = (m, bad) if ink.away(*_at(prim, m)) >= need else (good, m)
                     a, b = (good, b) if side == 0 else (a, good)
+            if prim[0] == "L":
+                a, b = _solid_end(prim, a, b) if j + 1 < len(ts) else b, a
+                a, b = (_solid_end(prim, b, a), a) if i else (b, a)
         if b > a:
             out.append((a, b))
         i = j + 1
     return out
 
 
-def _square_off(run):
-    """A run without the stump of a corner at either end, where a straight stretch follows that can stop on a pixel centre."""
+def _solid_end(prim, a, b):
+    """The end `b` of a cut slanting line drawn from `a`, moved back by two pixels at most to where its last pixel is inked
+    best: where the line runs through a pixel centre, or closest to one."""
+    (x, y), (u, v) = prim[1:3]
+    axis = 0 if abs(u - x) >= abs(v - y) else 1
+    p, q, s = _at(prim, a)[axis], _at(prim, b)[axis], prim[1][axis]
+    way, run = (1 if q > p else -1), prim[2][axis] - prim[1][axis]
+    first = (math.floor(q - 0.5) if way > 0 else math.ceil(q - 0.5)) + 0.5
+    best = [(round(abs(_at(prim, t)[1 - axis] % 1 - 0.5), 2), i, t) for i in range(3) for t in [(first - way * i - s) / run] if (t - a) * (b - a) > 0]
+    return min(best)[2] if best else b
+
+
+def _square_off(run, ends=()):
+    """A run without the stump of a corner at either end, where a straight stretch follows that can stop on a pixel centre.
+    A straight stretch whose corner is gone altogether stops on one too; `ends` are the path's own ends, which stay."""
     for _ in (0, 1):
+        if run[-1][0] == "L" and _length(run[-1]) > 1 and _on_pixels(run[-1]) and all(math.dist(run[-1][2], e) > 1e-6 for e in ends):
+            (x, y), (u, v) = run[-1][1:3]
+            back = lambda a, b: b if a == b else (math.floor(b - 0.5 + 1e-6) + 0.5 if b > a else math.ceil(b - 0.5 - 1e-6) + 0.5)
+            run = run[:-1] + [("L", (x, y), (back(x, u), back(y, v)))]
         while len(run) > 1 and run[-1][0] != "L" and _length(run[-1]) < 1.5 and _on_pixels(run[-2]):
             (x, y), (u, v) = run[-2][1:3]
             snap = lambda a, b: b if a == b else (math.floor(b - 0.5) + 0.5 if b > a else math.ceil(b - 0.5) + 0.5)
@@ -255,7 +275,7 @@ def trim(d, ink, need, scrap, curve=CURVE):
         touched = True
         if closed and len(runs) > 1 and math.dist(runs[-1][-1][2], runs[0][0][1]) < 1e-6:
             runs[0] = runs.pop() + runs[0]
-        runs = [_square_off(r) for r in runs]
+        runs = [_square_off(r, () if closed else (prims[0][1], prims[-1][2])) for r in runs]
         out += [_path(r) for r in runs if sum(map(_length, r)) >= scrap - 1e-6]
     return "".join(out) if touched else d
 

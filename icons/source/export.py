@@ -20,7 +20,7 @@ STYLES = ("regular", "filled", "accent")
 # Glyphs without a "Mirrored" partner whose reading-order direction flips in RTL layouts (navigation arrows, chevrons,
 # carets, undo/redo, share/open-in-new/sign-out, text alignment, and the speaker family). A glyph with a partner in the
 # list flips too (mirrors() below). Clocks, media transport, checkmarks, letters, and symmetric symbols never mirror.
-MIRRORED_OF = {"MiniExpand2Mirrored": "MiniExpand", "ChecklistMirrored": "CheckList"}   # other spellings in the list
+MIRRORED_OF = {"MiniExpand2Mirrored": "MiniExpand", "MiniContract2Mirrored": "ReturnToWindow", "ChecklistMirrored": "CheckList"}   # other spellings in the list
 MIRROR_GLYPHS = frozenset({
     "AlignLeft",
     "AlignRight",

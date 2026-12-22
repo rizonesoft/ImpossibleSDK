@@ -6,7 +6,7 @@ Version 2 replaced the Phase A set the operator rejected on 2026-12-09: parts ov
 
 ## What is here
 
-- `regular/`, `filled/`, `accent/`: 932 glyphs, 3,506 SVGs.
+- `regular/`, `filled/`, `accent/`: 1,573 glyphs, 6,178 SVGs.
   - `Name.svg` is the 16 px drawing and `Name.20.svg` is the 20 px drawing. Each is drawn for its own grid, not scaled.
   - Accent paths carry `data-layer="accent"` (COLR palette entry 1).
   - A style is present only where the glyph has it: Accent only where one part names the action, Filled only where there is a selected state.
@@ -98,6 +98,45 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `ChromeRestoreContrast` | a high contrast caption symbol keeps the size of its family, `ChromeMaximizeContrast` included, and its 2 px strokes end square so that every pixel is solid | `b16e162eb73c7ddd` | 2026-12-22 |
 | `ChromeBackContrast` | a high contrast caption symbol ends its 2 px strokes square so that every pixel is solid; a round cap of that width inks none of its corner pixels | `75de29d4d263d9d7` | 2026-12-22 |
 | `HWPScratchOut` | the review wants the text line under the scribble, 1 px clear at each crossing; at 16 px the runs of a 45-degree scribble stand 4 px apart, so only single dots of the line would be left. Text dashes on both sides, which an earlier review asked for, stay | `2c49de6b15ff0cf4` | 2026-12-22 |
+| `ColorOff` | the return at the tip of the droplet is what the line through it leaves, 1 px clear; a longer one would touch the line | `da6b1d10d47903eb` | 2026-12-22 |
+| `LanguageKor` | the end of the letter is cut along the grid, where a round end would grey its last pixel; the tail of the bubble is the one of the approved `Message` | `72e0f0d08e4c514a` | 2026-12-22 |
+| `RoamingDomestic` | the last pixel of the roof is the wall below it, which must be there for a house; the letter is the badge that the approved roaming symbols share | `63464ccfe6821d55` | 2026-12-22 |
+| `ReportHacked` | both the outline and the ground end at x 14 at 20 px, 1 px from the mark at 15; the 2 px that the review sees are not there | `5dc69c98d47f5420` | 2026-12-22 |
+| `RoamingInternational` | the equator is cut where the letter needs its room and nowhere else; cut further it would leave a loose piece of the rim | `3e14aa019b7f6f48` | 2026-12-22 |
+| `SettingsBattery` | the stroke ends where the square cut beside the gear begins, 1 px from its nearest tooth along the line; their end pixels only meet at a corner | `5d48100e65b71984` | 2026-12-22 |
+| `ProvisioningPackage` | both the outline and the ground end at x 9 at 20 px, 1 px from the gear at 10; the 2 px that the review sees are not there | `6b21104dc5c564dd` | 2026-12-22 |
+| `Favicon` | the base line ends in whole pixels at both sides of the live area; a round end there would grey the last pixel of the longest line | `8d65674b03e51e89` | 2026-12-22 |
+| `MyNetwork` | the wires and their joins are those of the approved `Network`, whose right node the badge takes the place of | `fff383e776170b34` | 2026-12-22 |
+| `GoToMessage` | the envelope is the one of `Mail`: part-inked pixels on strokes that are neither at 45 degrees nor on an axis; no end on such a line lands on a pixel centre | `dce76f8f2c7788e5` | 2026-12-22 |
+| `ActionCenterNotificationMirrored` | it is the exact mirror image of the approved `ActionCenterNotification`; a tip where two lines meet at an angle; its corner pixel is part inked in every approved symbol with such a tip, and a square laid over it would stand out as a step | `30e8963c8fdbc6f4` | 2026-12-22 |
+| `PhoneDesktop` | the stand is the one of the approved `DeviceMonitorNoPic`, two pixels wide at 20 px | `5b55d27198a934dc` | 2026-12-22 |
+| `MiniExpand` | a tip where two lines meet at an angle; its corner pixel is part inked in every approved symbol with such a tip, and a square laid over it would stand out as a step | `2ff28e438ad463c4` | 2026-12-22 |
+| `ShowBcc` | the dashed line is the hidden recipient line below the open one; `HideBcc`, the same picture with a minus, passed | `a45f42283d339e66` | 2026-12-22 |
+| `Website` | the small globe is the badge that the approved network symbols share; two curved meridians at 7 px leave slits, which an earlier review refused | `6fb505a8ca46a5b2` | 2026-12-22 |
+| `DeviceDiscovery` | the ground is cut in a circle round the lens, and a circle leaves a part-inked pixel on a straight edge | `d021d72e8a0c6785` | 2026-12-22 |
+| `ChromeSwitchContast` | a high contrast caption symbol keeps the 2 px strokes of its family, `ChromeRestoreContrast` included, and the 2 px between its windows | `c8d9b2bd9ee7b849` | 2026-12-22 |
+| `LikeDislike` | two hands side by side are 7 px wide each; an outline leaves counters under 2 px, so both are solid in every state | `fda8110ba2e4616c` | 2026-12-22 |
+| `Communications` | a tip where two lines meet at an angle; its corner pixel is part inked in every approved symbol with such a tip, and a square laid over it would stand out as a step | `67f4038f74e42b58` | 2026-12-22 |
+| `Input` | the mouse is 5 px wide at 16 px, an odd number, so its wheel is one pixel wide or stands beside the middle | `7176c9c11d2efb87` | 2026-12-22 |
+| `Process` | a tip where two lines meet at an angle; its corner pixel is part inked in every approved symbol with such a tip, and a square laid over it would stand out as a step | `8f49983d34120792` | 2026-12-22 |
+| `Market` | a tip where two lines meet at an angle; its corner pixel is part inked in every approved symbol with such a tip, and a square laid over it would stand out as a step | `eb5257168b3281ce` | 2026-12-22 |
+| `NUIFPStartSlideHand` | the hand is one half of a pair: its Action symbol, shown with it, carries the motion; an arrow in the hand itself would say it twice | `573072986313d08e` | 2026-12-22 |
+| `NUIFPRollRightHand` | the hand is one half of a pair: its Action symbol, shown with it, carries the motion; an arrow in the hand itself would say it twice | `2d05712775fa0d07` | 2026-12-22 |
+| `NUIFPRollLeftHand` | the hand is one half of a pair: its Action symbol, shown with it, carries the motion; an arrow in the hand itself would say it twice | `3e79dcbfed52f12c` | 2026-12-22 |
+| `NUIFPPressRepeatHand` | the hand is one half of a pair: its Action symbol, shown with it, carries the motion; an arrow in the hand itself would say it twice | `291fe8c0fd7c4dd5` | 2026-12-22 |
+| `Family` | the small person is solid in every state, as in the approved symbols that show one beside something else; an outline that small has counters under 2 px | `f1f5c931f29ce689` | 2026-12-22 |
+| `PLAP` | the small globe is the badge that the approved network symbols share; two curved meridians at 7 px leave slits, which an earlier review refused | `c30019c4e799a74d` | 2026-12-22 |
+| `Badge` | a tip where two lines meet at an angle; its corner pixel is part inked in every approved symbol with such a tip, and a square laid over it would stand out as a step | `0549963a0774b365` | 2026-12-22 |
+| `PlayerSettings` | the ground is cut square beside a gear, as in every approved symbol with that badge; Filled differs from Regular there by the same rule everywhere | `d5d48607acfb7a61` | 2026-12-22 |
+| `KnowledgeArticle` | the bulb stands 0.8 px from the corner of the fold at its nearest and 1 px everywhere else; the fold is the one that every page symbol shares | `66c4c702249db276` | 2026-12-22 |
+| `Relationship` | the small person is solid in every state, as in the approved symbols that show one beside something else; an outline that small has counters under 2 px | `fd1b04e32fe80110` | 2026-12-22 |
+| `ExploitProtectionSettings` | the ground is cut square beside a gear, as in every approved symbol with that badge; Filled differs from Regular there by the same rule everywhere | `3788e722eafaca52` | 2026-12-22 |
+| `PassiveAuthentication` | the small person is solid in every state, as in the approved symbols that show one beside something else; an outline that small has counters under 2 px | `006d55c34972dd15` | 2026-12-22 |
+| `MicLocationCombo` | the microphone stands about the line between two pixel columns, so its stem is two pixels wide or stands beside the middle | `57273e9208c827f3` | 2026-12-22 |
+| `SignalBarsVPNRoaming5` | the gaps are 2 px each: the bars start at 1, 5, 9, 13 and 17 and are 2 px wide | `baecdfb8eb99aee2` | 2026-12-22 |
+| `UserAPN` | the outer arc on the right would touch the head of the person; the two on the left share one centre and stand 1 px apart all the way | `0654dbff7c8c5a39` | 2026-12-22 |
+| `MusicInfo` | the i is the bold one of the approved `Info`, 2 px wide; a 1 px stem beside the stem of the note would read as a second note | `54999adb1d4ee175` | 2026-12-22 |
+| `MiniContract2Mirrored` | a tip where two lines meet at an angle; its corner pixel is part inked in every approved symbol with such a tip, and a square laid over it would stand out as a step | `1135518742686c13` | 2026-12-22 |
 
 ## Artist and font handoff (2026-12-15)
 
