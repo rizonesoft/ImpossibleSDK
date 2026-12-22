@@ -4,6 +4,10 @@
 Desktop visibility isolation keeps local test windows off the operator's screen
 and prevents them from stealing keyboard focus (it is NOT a security sandbox).
 
+One thing gets out: when a window starts Windows' own move or size loop (SC_MOVE, SC_SIZE, or Move in the system menu),
+Windows puts the one real pointer of the computer on it. A run that does so is ended with exit code 126 and a message, and
+the pointer is put back. tools/pointer_rules.py finds such a line before the run.
+
 Usage (CLI, from Windows or WSL):
     python3 tools/private_desktop.py [--timeout SEC] [--cwd DIR] [--force-private] -- <cmd> [args...]
 
@@ -20,6 +24,7 @@ Importable API:
 from __future__ import annotations
 
 import argparse
+import collections
 import ctypes
 import errno
 import json
@@ -218,6 +223,23 @@ if os.name == "nt":
             ("PeakJobMemoryUsed", ctypes.c_size_t),
         ]
 
+    _WINEVENTPROC = ctypes.WINFUNCTYPE(None, wintypes.HANDLE, wintypes.DWORD, wintypes.HWND, wintypes.LONG, wintypes.LONG,
+                                       wintypes.DWORD, wintypes.DWORD)
+    _user32.SetWinEventHook.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.HMODULE, _WINEVENTPROC, wintypes.DWORD,
+                                        wintypes.DWORD, wintypes.DWORD]
+    _user32.SetWinEventHook.restype = wintypes.HANDLE
+    _user32.UnhookWinEvent.argtypes = [wintypes.HANDLE]
+    _user32.SetThreadDesktop.argtypes = [wintypes.HANDLE]
+    _user32.SetThreadDesktop.restype = wintypes.BOOL
+    _user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    _user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+    _user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+    _user32.PeekMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT]
+    _user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
+    _user32.DispatchMessageW.restype = ctypes.c_ssize_t
+    _user32.MsgWaitForMultipleObjects.argtypes = [wintypes.DWORD, ctypes.c_void_p, wintypes.BOOL, wintypes.DWORD, wintypes.DWORD]
+    _kernel32.GetTickCount.argtypes = []
+    _kernel32.GetTickCount.restype = wintypes.DWORD
     _user32.GetProcessWindowStation.argtypes = []
     _user32.GetProcessWindowStation.restype = wintypes.HANDLE
     _user32.GetThreadDesktop.argtypes = [wintypes.DWORD]
@@ -420,6 +442,71 @@ def _read_pipe_all(
                 live_stream = None
 
 
+MOVE_LOOP_EXIT = 126
+
+
+class _PointerGuard:
+    """End the job when a window of the private desktop starts the move or size loop, and put the real pointer back."""
+
+    def __init__(self, hdesk, hjob):
+        self.refused = None
+        self._stop = threading.Event()
+        self._ready = threading.Event()
+        self._failed = None
+        self._places = collections.deque(maxlen=64)  # (tick, x, y) of the real pointer
+        self._threads = [threading.Thread(target=self._follow, daemon=True),
+                         threading.Thread(target=self._listen, args=(hdesk, hjob), daemon=True)]
+        for thread in self._threads:
+            thread.start()
+        if not self._ready.wait(10) or self._failed:
+            self.stop()
+            raise OSError(f"the guard of the real pointer did not start: {self._failed or 'no answer in 10 s'}")
+
+    def stop(self):
+        self._stop.set()
+        for thread in self._threads:
+            thread.join(5)
+
+    def _follow(self):
+        at = wintypes.POINT()
+        while not self._stop.is_set():
+            if _user32.GetCursorPos(ctypes.byref(at)):
+                self._places.append((_kernel32.GetTickCount(), at.x, at.y))
+            self._stop.wait(0.02)
+
+    def _listen(self, hdesk, hjob):
+        def started(_hook, _event, window, _object, _child, _thread, when):
+            if self.refused:
+                return
+            title = ctypes.create_unicode_buffer(80)
+            _user32.GetWindowTextW(window, title, len(title))
+            self.refused = (f"refused: the window {title.value!r} started to be moved or sized on the private desktop, and "
+                            "Windows moves the real pointer of this computer for that. Do it on a hosted runner or in the "
+                            "test machine only (SC_MOVE, SC_SIZE, or Move and Size in the system menu)")
+            _kernel32.TerminateJobObject(hjob, MOVE_LOOP_EXIT)
+            before = [place for place in list(self._places) if ctypes.c_int32(place[0] - when).value < 0]
+            if before:
+                _user32.SetCursorPos(before[-1][1], before[-1][2])
+
+        if not _user32.SetThreadDesktop(hdesk):
+            self._failed = ctypes.WinError(ctypes.get_last_error())
+            self._ready.set()
+            return
+        call = _WINEVENTPROC(started)
+        hook = _user32.SetWinEventHook(0x000A, 0x000A, None, call, 0, 0, 0)  # EVENT_SYSTEM_MOVESIZESTART, out of context
+        if not hook:
+            self._failed = "SetWinEventHook refused"
+            self._ready.set()
+            return
+        self._ready.set()
+        message = wintypes.MSG()
+        while not self._stop.is_set():
+            _user32.MsgWaitForMultipleObjects(0, None, False, 50, 0x04FF)
+            while _user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 1):
+                _user32.DispatchMessageW(ctypes.byref(message))
+        _user32.UnhookWinEvent(hook)
+
+
 def _run_windows_job(
     cmd: list[str],
     *,
@@ -475,6 +562,7 @@ def _run_windows_job(
     owner_sock = None
     owner_lost = threading.Event()
     stop_watcher = threading.Event()
+    guard = None
 
     try:
         hjob = _kernel32.CreateJobObjectW(None, None)
@@ -655,6 +743,8 @@ def _run_windows_job(
 
                 threading.Thread(target=_watch_owner_sock, daemon=True).start()
 
+        if hdesk:
+            guard = _PointerGuard(hdesk, hjob)
         if not owner_lost.is_set():
             if _kernel32.ResumeThread(pi.hThread) == 0xFFFFFFFF:
                 err = ctypes.get_last_error()
@@ -740,6 +830,13 @@ def _run_windows_job(
         t_out.join(timeout=10)
         t_err.join(timeout=10)
 
+        if guard is not None and guard.refused:
+            rc = MOVE_LOOP_EXIT
+            said = f"\nprivate_desktop: {guard.refused}\n".encode("utf-8", "replace")
+            err_chunks.append(said)
+            if live_err is not None:
+                live_err.write(said)
+                live_err.flush()
         out_b = b"".join(out_chunks)
         err_b = b"".join(err_chunks)
         if not capture_output:
@@ -770,6 +867,8 @@ def _run_windows_job(
         raise
     finally:
         stop_watcher.set()
+        if guard is not None:
+            guard.stop()
         if owner_sock is not None:
             try:
                 owner_sock.close()

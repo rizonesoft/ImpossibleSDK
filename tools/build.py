@@ -147,6 +147,10 @@ def build(source, out, test=True, definitions=None, check_headers=None, shard=No
                 vdefault.is_symlink() or (vdefault / ".impossible-visual-published").is_file()
             ):
                 test_env["IMPOSSIBLE_VISUAL_DIR"] = str(Path(out) / "visual-manual")
+        import pointer_rules
+        moves = pointer_rules.check(source)
+        if moves:
+            raise SystemExit("\n".join(f"error: {line}" for line in moves))
         if shard or modules:
             mods = modules or _shard_modules(source / "tests", shard)
             print(f"{'shard ' + shard if shard else 'modules'}: {', '.join(mods)}", flush=True)

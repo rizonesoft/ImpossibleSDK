@@ -335,6 +335,10 @@ def main():
     parser.add_argument("folder", type=Path)
     folder = parser.parse_args().folder.resolve()
     commit = committed(folder)
+    import pointer_rules
+    moves = pointer_rules.check(folder)
+    if moves:
+        raise SystemExit("\n".join(f"error: {line}" for line in moves))
     builder = [str(SDK / "tools/build.py")] if folder == SDK else [str(SDK / "tools/app_build.py"), str(folder)]
     _run_tree([sys.executable, *builder, "--no-test"], check=True, timeout=1800)
     if folder == SDK:  # what needs the pinned compiler or Linux TSan runs where it is
@@ -395,6 +399,8 @@ def main():
                            cwd="/mnt/c/Windows/Temp", env=env, timeout=7200, stdin=subprocess.DEVNULL)
     finally:
         cleanup_stage(stage)
+    if folder != SDK and rc == 0 and (sdk / "tools/program_limits.py").is_file():  # an older pin has no limits
+        rc = _run_tree([sys.executable, str(sdk / "tools/app_build.py"), str(folder), "--any-sdk", "--only-limits"], timeout=1800)
     if committed(folder) != commit:
         raise SystemExit("error: the repository moved on during the proof")
     print(f"{'proved' if rc == 0 else 'NOT proved'} on Windows: {folder.name} {commit}")

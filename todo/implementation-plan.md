@@ -8,44 +8,47 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 34 | Checklist items: 181
+Sections: 37 | Checklist items: 195
 
-| Status | Reference   | Deliverable                                      | Needs                         | Items |
-| ------ | ----------- | ------------------------------------------------ | ----------------------------- | ----- |
-| [x]    | D01 T01 §1  | Exact corner smoothing                           | windows-host, display-session | 5     |
-| [x]    | D01 T01 §2  | Template compiler                                | none                          | 4     |
-| [x]    | D01 T01 §17 | Reference program for any control                | windows-host, display-session | 10    |
-| [x]    | D01 T01 §3  | Element tree and layout                          | windows-host                  | 4     |
-| [x]    | D01 T01 §4  | Visual states and animation                      | none                          | 4     |
-| [x]    | D01 T01 §5  | Text in fixed point                              | windows-host                  | 4     |
-| [x]    | D01 T01 §6  | Input, focus and the Windows layer               | windows-host                  | 4     |
-| [x]    | D01 T01 §8  | Host callback table                              | none                          | 6     |
-| [x]    | D01 T01 §9  | Dirty rectangles and frame timing                | windows-host                  | 6     |
-| [x]    | D01 T01 §10 | Clips, opacity and layers                        | windows-host                  | 5     |
-| [x]    | D01 T01 §11 | Transforms and pictures                          | windows-host                  | 6     |
-| [x]    | D01 T01 §12 | Shadows and materials                            | windows-host, display-session | 6     |
-| [x]    | D01 T01 §13 | Paths, arcs and gradients                        | windows-host                  | 6     |
-| [x]    | D01 T01 §14 | Theme, accent and contrast changes while running | windows-host, display-session | 6     |
-| [x]    | D01 T01 §15 | Theme transitions                                | windows-host, display-session | 5     |
-| [x]    | D01 T01 §16 | Remaining panels                                 | windows-host                  | 6     |
-| [x]    | D01 T01 §18 | Drawing speed budgets                            | windows-host                  | 6     |
-| [x]    | D01 T01 §19 | Corner smoothing doc polish                      | none                          | 2     |
-| [ ]    | D01 T01 §22 | Corner worked out once per row                   | windows-host                  | 5     |
-| [ ]    | D01 T01 §23 | Time from input to picture                       | windows-host, display-session | 4     |
-| [ ]    | D01 T01 §24 | Resource use of a running program                | windows-host, display-session | 4     |
-| [ ]    | D01 T01 §25 | Speed and resource limits in every program       | windows-host, display-session | 6     |
-| [ ]    | D01 T01 §26 | Facts, family list and README of a program       | none                          | 6     |
-| [ ]    | D01 T01 §27 | Real screenshots of a program                    | windows-host, display-session | 4     |
-| [ ]    | D01 T01 §28 | Website of a program                             | none                          | 5     |
-| [ ]    | D01 T01 §29 | Drift check and repair of program pages          | none                          | 5     |
-| [x]    | D01 T02 §1  | Bundled fonts and font lookup                    | windows-host                  | 6     |
-| [x]    | D01 T02 §2  | Glyph cache                                      | none                          | 5     |
-| [x]    | D01 T02 §6  | Icon set                                         | windows-host, display-session | 7     |
-| [x]    | D02 T01 §1  | Part layout and image type                       | none                          | 4     |
-| [x]    | D06 T01 §5  | Unicode data                                     | none                          | 7     |
-| [x]    | D01 T02 §3  | Line, word and grapheme breaking                 | windows-host                  | 5     |
-| [x]    | D01 T02 §4  | Paragraph layout                                 | windows-host                  | 7     |
-| [x]    | D01 T02 §5  | Caret, hit testing and selection                 | windows-host, display-session | 6     |
+| Status | Reference   | Deliverable                                       | Needs                         | Items |
+| ------ | ----------- | ------------------------------------------------- | ----------------------------- | ----- |
+| [x]    | D01 T01 §1  | Exact corner smoothing                            | windows-host, display-session | 5     |
+| [x]    | D01 T01 §2  | Template compiler                                 | none                          | 4     |
+| [x]    | D01 T01 §17 | Reference program for any control                 | windows-host, display-session | 10    |
+| [x]    | D01 T01 §3  | Element tree and layout                           | windows-host                  | 4     |
+| [x]    | D01 T01 §4  | Visual states and animation                       | none                          | 4     |
+| [x]    | D01 T01 §5  | Text in fixed point                               | windows-host                  | 4     |
+| [x]    | D01 T01 §6  | Input, focus and the Windows layer                | windows-host                  | 4     |
+| [x]    | D01 T01 §8  | Host callback table                               | none                          | 6     |
+| [x]    | D01 T01 §9  | Dirty rectangles and frame timing                 | windows-host                  | 6     |
+| [x]    | D01 T01 §10 | Clips, opacity and layers                         | windows-host                  | 5     |
+| [x]    | D01 T01 §11 | Transforms and pictures                           | windows-host                  | 6     |
+| [x]    | D01 T01 §12 | Shadows and materials                             | windows-host, display-session | 6     |
+| [x]    | D01 T01 §13 | Paths, arcs and gradients                         | windows-host                  | 6     |
+| [x]    | D01 T01 §14 | Theme, accent and contrast changes while running  | windows-host, display-session | 6     |
+| [x]    | D01 T01 §15 | Theme transitions                                 | windows-host, display-session | 5     |
+| [x]    | D01 T01 §16 | Remaining panels                                  | windows-host                  | 6     |
+| [x]    | D01 T01 §18 | Drawing speed budgets                             | windows-host                  | 6     |
+| [x]    | D01 T01 §19 | Corner smoothing doc polish                       | none                          | 2     |
+| [ ]    | D01 T01 §22 | Corner worked out once per row                    | windows-host                  | 5     |
+| [ ]    | D01 T01 §23 | Time from input to picture                        | windows-host, display-session | 4     |
+| [ ]    | D01 T01 §24 | Resource use of a running program                 | windows-host, display-session | 4     |
+| [ ]    | D01 T01 §25 | Speed and resource limits in every program        | windows-host, display-session | 6     |
+| [ ]    | D01 T01 §26 | Facts, family list and README of a program        | none                          | 6     |
+| [ ]    | D01 T01 §27 | Real screenshots of a program                     | windows-host, display-session | 4     |
+| [ ]    | D01 T01 §28 | Website of a program                              | none                          | 5     |
+| [ ]    | D01 T01 §29 | Drift check and repair of program pages           | none                          | 5     |
+| [ ]    | D01 T01 §30 | One map of what repositories take from each other | none                          | 5     |
+| [ ]    | D01 T01 §31 | Docs that name their sources and go stale         | none                          | 4     |
+| [ ]    | D01 T01 §32 | Repair of what is behind, and one status page     | none                          | 5     |
+| [x]    | D01 T02 §1  | Bundled fonts and font lookup                     | windows-host                  | 6     |
+| [x]    | D01 T02 §2  | Glyph cache                                       | none                          | 5     |
+| [x]    | D01 T02 §6  | Icon set                                          | windows-host, display-session | 7     |
+| [x]    | D02 T01 §1  | Part layout and image type                        | none                          | 4     |
+| [x]    | D06 T01 §5  | Unicode data                                      | none                          | 7     |
+| [x]    | D01 T02 §3  | Line, word and grapheme breaking                  | windows-host                  | 5     |
+| [x]    | D01 T02 §4  | Paragraph layout                                  | windows-host                  | 7     |
+| [x]    | D01 T02 §5  | Caret, hit testing and selection                  | windows-host, display-session | 6     |
 
 ### Phase 2: First controls
 
@@ -351,6 +354,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                            | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                                    | 5     |
 
-Progress: 104/289 verified sections, 63 ready to run now.
+Progress: 104/292 verified sections, 63 ready to run now.
 
-Checklist: 624/2070 items completed (includes Commit items).
+Checklist: 624/2084 items completed (includes Commit items).

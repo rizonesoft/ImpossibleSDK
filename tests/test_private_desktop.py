@@ -3,6 +3,7 @@ atomic creation-time Job Object tree teardown, selection precedence, and capture
 import ast
 import concurrent.futures
 import ctypes
+import ctypes.wintypes
 import os
 import platform
 import signal
@@ -20,6 +21,7 @@ TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
+import pointer_rules
 import private_desktop
 
 ON_WINDOWS_OR_WSL = os.name == "nt" or "microsoft" in platform.release().lower()
@@ -214,6 +216,35 @@ class PrivateDesktopPrecedenceTests(unittest.TestCase):
         self.assertEqual(violations, [], "Direct subprocess launches of built test executables bypass private_desktop:\n" + "\n".join(violations))
 
 
+class PointerRules(unittest.TestCase):
+    """No test may move the real pointer of the person at the computer."""
+
+    def test_the_move_and_size_loop_is_refused_in_each_spelling_unless_the_line_is_marked(self):
+        send = "user.PostMessageW(window, 0x112, %s, 0)"
+        for code in ("0xf010", "0xF012", "0xf000", "0xF008", "61456", "win32con.SC" + "_MOVE", "SC" + "_SIZE"):  # real pointer: hosted
+            line = send % code
+            self.assertEqual(pointer_rules.faults(line), [1], code)
+            for place in ("hosted", "guest"):
+                self.assertEqual(pointer_rules.faults(f"{line}  # real pointer: {place}"), [], code)
+                self.assertEqual(pointer_rules.faults(f"# real pointer: {place}\n{line}"), [], code)
+            self.assertEqual(pointer_rules.faults(f"# real pointer: hosted\n\n{line}"), [3], code)
+            self.assertEqual(pointer_rules.faults(f"{line}  # real pointer: here"), [1], code)
+        self.assertEqual(pointer_rules.faults("def choose(code):\n    GetSystemMenu(w)\nchoose(0xf010)"), [3])  # real pointer: hosted
+        for harmless in (send % "0xf020", send % "0xf060", send % "0xf120", "mask = value & 0xf000", "SC_MOVED = 1", "0x112, 0xf0100"):  # real pointer: hosted
+            self.assertEqual(pointer_rules.faults(harmless), [], harmless)
+
+    def test_a_build_and_a_proof_stop_at_such_a_line_and_this_repository_has_none(self):
+        self.assertEqual(pointer_rules.check(ROOT), [])
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "tests").mkdir()
+            Path(folder, "tests/test_it.py").write_text("post(0x112, 0xf010)\n", encoding="utf-8")  # real pointer: hosted
+            found = pointer_rules.check(folder)
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith("tests/test_it.py:1: "), found)
+        for tool in ("build.py", "prove.py"):
+            self.assertIn("pointer_rules.check(", (TOOLS / tool).read_text(encoding="utf-8"), tool)
+
+
 @unittest.skipUnless(_win_python_available(), "needs Windows or WSL with python.exe")
 class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
     """Real Windows execution proving private desktop identity, Job Object teardown,
@@ -261,6 +292,43 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
         self.assertNotEqual(parts["D1"].lower(), "default")
         if parts["INP"] != "None":
             self.assertNotEqual(parts["D1"].lower(), parts["INP"].lower())
+
+    # A window that waits, then either says itself that the move loop started, or starts it.
+    MOVER = (
+        "import ctypes as c, sys, time; from ctypes import wintypes as w; u = c.WinDLL('user32'); "
+        "u.CreateWindowExW.restype = w.HWND; u.CreateWindowExW.argtypes = [w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD] + [c.c_int] * 4 + [c.c_void_p] * 4; "
+        "h = w.HWND(u.CreateWindowExW(0, 'STATIC', 'Moved', 0x10CF0000, 50, 50, 300, 200, None, None, None, None)); "
+        "print('window', bool(h), flush=True); time.sleep(0.5); "
+        "u.NotifyWinEvent(10, h, 0, 0) if sys.argv[1] == 'say' else u.PostMessageW(h, 0x112, 0xf010, 0) if sys.argv[1] == 'move' else None; "  # real pointer: hosted
+        "m = w.MSG(); end = time.time() + (20 if sys.argv[1] != 'rest' else 1)\n"
+        "while time.time() < end:\n"
+        "    while u.PeekMessageW(c.byref(m), None, 0, 0, 1): u.DispatchMessageW(c.byref(m))\n"
+        "    time.sleep(0.01)\n"
+        "print('unharmed', flush=True)"
+    )
+
+    def _mover(self, what):
+        return private_desktop.run([self._win_py(), "-c", self.MOVER, what], capture_output=True, text=True, timeout=60, force_private=True)
+
+    def test_a_window_that_starts_to_move_ends_the_run_with_the_reason(self):
+        ended = self._mover("say")  # Windows' event alone: the real pointer is not touched
+        self.assertEqual(ended.returncode, private_desktop.MOVE_LOOP_EXIT, ended.stdout + ended.stderr)
+        self.assertIn("refused: the window 'Moved' started to be moved or sized", ended.stderr)
+        self.assertNotIn("unharmed", ended.stdout)
+        rests = self._mover("rest")
+        self.assertEqual((rests.returncode, rests.stderr), (0, ""), rests.stdout)
+        self.assertIn("unharmed", rests.stdout)
+
+    @unittest.skipUnless(os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and os.name == "nt",
+                         "moves the real pointer: a hosted runner only")
+    def test_the_real_move_loop_is_ended_and_the_pointer_is_put_back(self):
+        place = ctypes.wintypes.POINT()
+        user32 = ctypes.WinDLL("user32")
+        self.assertTrue(user32.SetCursorPos(640, 410))
+        ended = self._mover("move")
+        self.assertEqual(ended.returncode, private_desktop.MOVE_LOOP_EXIT, ended.stdout + ended.stderr)
+        user32.GetCursorPos(ctypes.byref(place))
+        self.assertEqual((place.x, place.y), (640, 410))
 
     def test_quoting_exit_code_and_large_binary_streams(self):
         code = (

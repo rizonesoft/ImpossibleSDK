@@ -62,6 +62,9 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 27 | §27 | Real screenshots of a program | §26 | [ ] |
 | 28 | §28 | Website of a program | §26, §27 | [ ] |
 | 29 | §29 | Drift check and repair of program pages | §26, §27, §28 | [ ] |
+| 30 | §30 | One map of what repositories take from each other | §26 | [ ] |
+| 31 | §31 | Docs that name their sources and go stale | §30 | [ ] |
+| 32 | §32 | Repair of what is behind, and one status page | §29, §30, §31 | [ ] |
 
 ## 1. Exact corner smoothing
 
@@ -742,16 +745,18 @@ Nothing fails when a program is slow: the budgets of `§18` count cycles per pix
 **Needs:** windows-host, display-session
 **Surface:** no
 
-**Threat model:** Windows 11 x64. The check starts the program that was just built on a private desktop, so it takes no input from the operator and shows no window on their screen; it stops the whole process tree at the end and at a time limit. The machine may be busy: a slow machine is told apart from a slow program by a measure taken in the same minute and by counts of work, never by a higher limit. No network and no writes outside the build folder.
+**Corrected 2026-12-22 (plan review):** The ten findings of `docs/reviews/01-interface/D01-T01-s23.md` are taken as its disposition says. A picture answers an input only when it ended after the window began to handle that input. A time counts as too long when three rounds of 40 in a row have a median above the limit: no measure of the computer is needed, because the least of three rounds hides a busy moment and never a slow program. The window gets the pixels that it has at 150 percent, since a private desktop keeps the scale of the computer. The share is of the pixels that the window is asked to draw. The driver runs on a private desktop everywhere, hosted computers too.
+
+**Threat model:** Windows 11 x64. The check starts the program that was just built on a private desktop, so it takes no input from the operator and shows no window on their screen; it stops the whole process tree at the end and at a time limit. The machine may be busy: a slow machine is told apart from a slow program by three rounds and by the pixels asked for, never by a higher limit. Windows may refuse a desktop, a process or a number, and the program may end or hang: each is a failure with its name, never a pass. No network and no writes outside the build folder.
 
 **Build order:**
 
 1. Measure a hover, a press and a key in a fixture window, from the message to the picture on the surface, and the start of the program to its first picture. Done when: a planted wait of 60 ms in the paint of the fixture is found.
-2. Add the counts of work and the measure of the machine. Done when: the verdict on the fixture is the same on an idle and on a loaded machine.
+2. Add the counts of work and the three rounds. Done when: the verdict on the fixture is the same on an idle and on a loaded machine.
 
-- [ ] Write `tools/program_limits.py`, which moves the pointer over the window of a program, presses, and types, and times each until the window has drawn. Done when: it prints the median and the slowest of 40 hovers, presses and keys for a fixture window at 150 percent. Cheaper substitute: the time of one paint call without its message.
+- [ ] Write `tools/program_limits.py`, which moves the pointer over the window of a program, presses, and types, and times each until the window has drawn. Done when: it prints the median and the slowest of 40 hovers, presses and keys for a fixture window with the pixels it has at 150 percent. Cheaper substitute: the time of one paint call without its message.
 - [ ] Time the start of the process to its first picture in `tools/program_limits.py`. Done when: a fixture that waits 600 ms before its window is over 500 ms, and the plain one is under. Cheaper substitute: the time until the process exists.
-- [ ] Count the pixels drawn for one hover, with a counter that `src/window.c` gives to a test. Done when: a fixture that redraws its whole window for one hover is told apart from one that redraws a button, also with six busy processes beside it. Cheaper substitute: the time alone, which a busy computer blurs.
+- [ ] Count the pixels that one hover asks to draw, with a counter that `src/window.c` gives to a test. Done when: a fixture that redraws its whole window for one hover is told apart from one that redraws a button, also with six busy processes beside it. Cheaper substitute: the time alone, which a busy computer blurs.
 - [ ] Commit: `tools: time from input to picture on the real window of a program`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_limits -k time` exits 0 on Windows, and each planted wait fails.
@@ -766,6 +771,8 @@ A program that leaks or works while nothing happens is not seen by any test of i
 **Needs:** windows-host, display-session
 **Surface:** no
 
+**Corrected 2026-12-22 (plan review):** The seven findings of `docs/reviews/01-interface/D01-T01-s24.md` are taken. A number that Windows does not give is a failure with its name and never zero. An action is a hover, a press with its release and a key, each sent so that it returns only when the window has dealt with it; both samples are taken after the window has settled. Processor time is counted in cycles of the process over ten seconds that begin when no picture has come for half a second. Private memory at the start is read when the first picture has settled and before any input. Fixtures are added for a lost window object, a program that ends or hangs, work without a timer, use that stops after the start, and a loss that begins late.
+
 **Threat model:** As `§23`. The numbers are read from outside the process, so a program cannot report a good number for itself. A program may stop or hang during the measure: that is a failure with its name, never a pass.
 
 **Build order:**
@@ -774,7 +781,7 @@ A program that leaks or works while nothing happens is not seen by any test of i
 2. Take them while idle and after 100 and 1,000 actions. Done when: each planted fault fails alone.
 
 - [ ] Measure processor time over 10 idle seconds after the window has settled, in `tools/program_limits.py`. Done when: a fixture with a timer of 15 ms fails and the plain one uses none. Cheaper substitute: one second.
-- [ ] Compare private memory, handles, and GDI and USER objects after 1,000 actions with those after 100, in `tools/program_limits.py`. Done when: fixtures that lose 4 KB, one handle, or one brush for each action fail one by one, and the plain one passes. Cheaper substitute: the memory alone.
+- [ ] Compare private memory, handles, and GDI and USER objects after 1,000 actions with those after 100, in `tools/program_limits.py`. Done when: fixtures that lose 4 KB, one handle, one bitmap, or one window object for each action fail one by one, and the plain one passes. Cheaper substitute: the memory alone.
 - [ ] Read the size of the program file and its private memory after the first picture, in `tools/program_limits.py`. Done when: both are in the result and equal what Windows says. Cheaper substitute: the working set, which other programs change.
 - [ ] Commit: `tools: idle processor time, memory, handles and size of a running program`
 
@@ -790,6 +797,8 @@ The measures of `§23` and `§24` become limits that every build of a program ho
 **Needs:** windows-host, display-session
 **Surface:** no
 
+**Corrected 2026-12-22 (plan review):** The nine findings of `docs/reviews/01-interface/D01-T01-s25.md` are taken as its disposition says. The limits stand in `app.json` for each program of a package and are only read by the build, so growth past the written number fails. A window program that is built without an `app.json` is refused; one that the file does not name is a test aid and is printed as not measured. The median is held, and the slowest is printed. `tools/prove.py` builds without tests and so measures after its Windows tests. The samples are held in the Windows jobs of the Build, which run `tests/`, and not in the `live` job, which runs only `tests/test_live.py`.
+
 **Threat model:** `app.json` is written by hand in another repository: a limit may be missing, of the wrong type, zero, negative, or far too high. Programs pin an SDK, so an older pin keeps its older rules. As `§23` for what is started.
 
 **Build order:**
@@ -801,7 +810,7 @@ The measures of `§23` and `§24` become limits that every build of a program ho
 - [ ] Add `limits` to `docs/app-json.md` and `tools/app_json.py`: input to picture 50 ms, first picture 500 ms, no idle processor time, no growth, and the size and private memory as measured plus a tenth. Done when: a window program without one of them is refused by name, and a time above the shared limit needs its reason beside it. Cheaper substitute: limits in the tool that a program cannot see.
 - [ ] Run `tools/program_limits.py` after the tests of every program in `tools/app_build.py`. Done when: `tests/test_apps.py` shows that one planted fault of each kind fails the build with its number and its limit in the message. Cheaper substitute: a page that asks programs to run it.
 - [ ] Write the limits into each new program in `tools/new_app.py`. Done when: a program it writes passes its first build with the check on. Cheaper substitute: a comment in the file.
-- [ ] Hold the samples and the gallery of the SDK to it in `tests/test_apps.py`. Done when: each window sample has its limits and passes in the `live` job. Cheaper substitute: one sample.
+- [ ] Hold the samples and the gallery of the SDK to it in `tests/test_apps.py`. Done when: each window sample has its limits and passes in the Windows jobs of the Build. Cheaper substitute: one sample.
 - [ ] Say it in `docs/guide/own-program.md`, and ask every program to adopt it. Done when: the page has the limits and the command, and the requests are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
 - [ ] Commit: `tools: every program is held to its limits of speed and resources`
 
@@ -916,6 +925,81 @@ What the pages say and what the program is may part ways. A check in every build
 - [ ] Commit: `tools: the pages of a program are checked in each build and repaired on a schedule`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages` exits 0, and each planted difference fails the check.
+
+## 30. One map of what repositories take from each other
+
+Each pair of repositories has its own check today: `os_sync.py` of Fonts, `consumers.py` of Brand, `sync.py` of Iodine, `imports.py` of the OS, `brand.py` here. No one sees them all. On 2026-12-22 the pins of 33 programs were 744 commits behind and copies of icons had no row anywhere.
+
+**Requested-by:** impossible/watcher, operator request of 2026-12-22 22:03: "between the repos, like Fonts, Brand, SDK, Iodine, Apps, etc., everything should be kept in sync, and there should be no drift ... We also need to implement mechanisms for doc and GitHub pages drift." (`operator-request-2026-12-22-family-sync.md` of the Watcher; the design in it is the Watcher's proposal)
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+
+**Threat model:** Rows and files come from other repositories and over the network: a row may be missing, doubled, hold a path outside its repository, or name a commit that is gone. The owner is read at its `origin/main` or its release, never at its working tree, where unreleased work stands. A fetch may fail or stop half way: the last good copy stays, and no answer is reported and is never a pass. The check writes nothing. Python 3.13 and only its library, on Windows and Linux.
+
+**Build order:**
+
+1. Write the map with a row for each thing taken: owner, path, consumer, path there, and kind. Done when: a row that breaks a rule is refused by name.
+2. Compare each row with its owner. Done when: every planted difference is found and named by its row.
+
+- [ ] Give `family.json` of `§26` its rows and their check in `tools/family_sync.py`, with the kinds copy, pin, made, live and docs. Done when: a missing owner, an unsafe path, a doubled row and an unknown kind are each refused by name. Cheaper substitute: a page that lists the pairs.
+- [ ] Compare copies by digest and made parts by making them again, in `tools/family_sync.py`. Done when: one changed byte in a copy and in a made part is each named, and unreleased work in the owner's folder changes nothing. Cheaper substitute: the date of the file.
+- [ ] Compare pins with the newest commit whose Build is green, in `tools/family_sync.py`. Done when: a pin of 8 days or two releases is behind, one of 6 days is in step, and a commit that is gone has its own word. Cheaper substitute: the count of commits.
+- [ ] Find a taken file that has no row, in `tools/family_sync.py`. Done when: a copy of a symbol or an icon that is planted in a repository without its row fails the check. Cheaper substitute: trust in the map.
+- [ ] Commit: `tools: one map of what the repositories take from each other, and its check`
+
+**Test checkpoint:** `python3 -m unittest tests.test_family_sync -k rows` exits 0, and each planted difference is named.
+
+## 31. Docs that name their sources and go stale
+
+A page of this site names the files it speaks of and the day it was read against them. Other repositories have no such rule, so a guide goes on naming a command that has changed.
+
+**Requested-by:** impossible/watcher, operator request of 2026-12-22 22:03: "between the repos, like Fonts, Brand, SDK, Iodine, Apps, etc., everything should be kept in sync, and there should be no drift ... We also need to implement mechanisms for doc and GitHub pages drift." (`operator-request-2026-12-22-family-sync.md` of the Watcher; the design in it is the Watcher's proposal)
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+
+**Threat model:** Pages are prose of another repository: a source may be missing, renamed or outside it, a date may lie in the future, and a link may answer slowly or never. A page is never rewritten by the check. A network that is down is reported and is neither a pass nor a dead link. As `§30` for the rest.
+
+**Build order:**
+
+1. Take the rule of `tools/site/build.py` out into the kit. Done when: this site and a made-up repository are judged by the same code.
+2. Add the live copy and the links. Done when: each planted difference is found.
+
+- [ ] Compare a page with the sources it names since its review, in `tools/family_sync.py`, by the rule that `tools/site/build.py` holds. Done when: a source that changed after the review, one that is gone and a guide that names none are each a finding with the page and the source. Cheaper substitute: the age of the page.
+- [ ] Hold the commands, settings, paths, versions and numbers of a guide against their source where it can be read, in `tools/family_sync.py`. Done when: a planted option that the tool does not have and a wrong version are each named. Cheaper substitute: a reminder to look.
+- [ ] Compare the live website and its links with what was built, in `tools/family_sync.py`, as `tools/site/live.py` does here. Done when: a changed page, a page that is missing and a dead link are each named, and no answer has its own word. Cheaper substitute: the status code of the first page.
+- [ ] Commit: `tools: a guide that no longer fits its sources is found in every repository`
+
+**Test checkpoint:** `python3 -m unittest tests.test_family_sync -k docs` exits 0, and each planted stale fact is named.
+
+## 32. Repair of what is behind, and one status page
+
+What a machine can put right is put right by the repository that is behind, and one page shows the whole family.
+
+**Requested-by:** impossible/watcher, operator request of 2026-12-22 22:03: "between the repos, like Fonts, Brand, SDK, Iodine, Apps, etc., everything should be kept in sync, and there should be no drift ... We also need to implement mechanisms for doc and GitHub pages drift." (`operator-request-2026-12-22-family-sync.md` of the Watcher; the design in it is the Watcher's proposal)
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+
+**Threat model:** The repair runs without a person. Each repository repairs only itself with its own token, and no token writes to a second one. It never touches files that a live session has not committed, never takes a change that its own build and tests refuse, and never rewrites prose. Two runs may overlap: the later one starts again from the new main. A repository without a running project is listed and is not built. The public page shows no private repository.
+
+**Build order:**
+
+1. Repair copies, made parts and pins in a repository. Done when: a planted difference is gone after one run, or is one finding that names the first failing test.
+2. Show every row on one page. Done when: the page takes under a minute.
+3. Ask the owners and the programs to adopt it. Done when: the requests are sent.
+
+- [ ] Take copies and made parts again with `tools/family_sync.py --repair`, and move a pin only when the consumer's own build and tests pass there. Done when: a planted old copy is replaced, a pin that fails a test stays and leaves one finding, and uncommitted files keep their bytes. Cheaper substitute: a list for a person.
+- [ ] Run it on a schedule with the reusable workflow of `§29`. Done when: one run repairs a planted copy with the repository's own token, and a stale guide opens one issue and not a second. Cheaper substitute: a run by hand.
+- [ ] Print every row as in step, behind, changed or unreachable with `tools/family_sync.py status`, and show the public part beside the family list of `§26`. Done when: all repositories take under a minute and a repository that is not public is not on the page. Cheaper substitute: one repository at a time.
+- [ ] Say it in `docs/guide/own-program.md`, and ask Fonts, Brand, Iodine, the OS and every program to give their rows and read them in the checks they have. Done when: the requests are sent with the commit and listed in the run file. Cheaper substitute: a second list in each repository.
+- [ ] Commit: `tools: each repository repairs what it is behind in, and one page shows the family`
+
+**Test checkpoint:** `python3 -m unittest tests.test_family_sync` exits 0, and each kind of drift is planted, found and repaired.
 
 ## Verification
 
