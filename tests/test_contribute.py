@@ -70,34 +70,21 @@ class Contribute(unittest.TestCase):
         (self.root / "sdk/edited").write_text("the SDK's own run is working here")
         first, second = self.started("a", "a"), self.started("b", "b")
         for name, folder in (("A", first), ("B", second)):
-            contribute.finish(folder, self.root / name, PASS, check=lambda *_: None)
+            contribute.finish(folder, self.root / name, PASS)
             self.assertEqual(json.loads((self.root / name / "sdk.json").read_text()), {"sdk": "ImpossibleSDK", "commit": self.main()})
             self.assertFalse(folder.exists())
         self.assertEqual(self.git(self.root / "remote.git", "ls-tree", "--name-only", "main").split(), ["a", "b", "one"])
         self.assertEqual(self.git(self.root / "sdk", "status", "--porcelain"), "?? edited")
         self.git(self.root / "sdk", "cat-file", "-e", self.main())  # the pin can be built at once
 
-    def test_two_at_once_take_turns(self):
-        """Both are proven side by side; then the check with a newer main, which both need, is one at a time."""
-        folders = [self.started("a", "a"), self.started("b", "b")]
-        both, inside, most, faults = threading.Barrier(2, timeout=60), [], [], []
-
-        def proves(commit, branch):
-            if both.wait() == 0:
-                self.moved("newer.c")
-            both.wait()
-
-        def check(folder, modules):
-            if not (folder / "newer.c").exists():
-                return  # before GitHub is asked: nobody waits for that one
-            inside.append(1)
-            most.append(len(inside))
-            time.sleep(1)
-            inside.pop()
+    def test_two_at_once_both_arrive(self):
+        """Both are proven and built side by side: only the push takes turns, and whoever comes second builds once more."""
+        folders = [self.started("a", "x"), self.started("b", "y")]
+        both, faults = threading.Barrier(2, timeout=60), []
 
         def run(folder, name):
             try:
-                contribute.finish(folder, self.root / name, proves, check)
+                contribute.finish(folder, self.root / name, lambda *_: both.wait())
             except BaseException as error:
                 faults.append(error)
 
@@ -107,8 +94,32 @@ class Contribute(unittest.TestCase):
         for thread in threads:
             thread.join(60)
         self.assertEqual(faults, [])
-        self.assertEqual(most, [1, 1])
-        self.assertEqual(self.git(self.root / "remote.git", "ls-tree", "--name-only", "main").split(), ["a", "b", "newer.c", "one"])
+        self.assertEqual(self.git(self.root / "remote.git", "ls-tree", "--name-only", "main").split(), ["a", "b", "one"])
+
+    def test_no_test_runs_on_this_machine_and_a_slow_step_holds_nobody_up(self):
+        """Two healthy contributions were stopped by a limit of 30 minutes while the machine was busy with a third."""
+        import fcntl
+        self.with_size()
+        (self.root / "sdk/tests").mkdir()
+        (self.root / "sdk/tests/test_text.py").write_text(f"open({str(self.root / 'ran')!r}, 'w')  # mine.c, theirs.d, README.md")
+        self.git(self.root / "sdk", "add", "-A")
+        self.git(self.root / "sdk", "commit", "-qm", "test")
+        self.git(self.root / "sdk", "push", "-q", "origin", "HEAD:main")
+        import prove
+        real, steps, held = prove._run_tree, [], []
+
+        def step(command, **more):
+            steps.append(command)
+            self.assertGreaterEqual(more["timeout"], 6 * 60 * 60)
+            with open(self.root / "sdk/.git/contribute.lock", "w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)  # refused if this step ran at the landing's turn
+            return real(command, **more)
+
+        with mock.patch.object(prove, "_run_tree", step):
+            contribute.finish(self.started("mine.c", "1"), self.root / "A", lambda *_: held or held.append(self.moved("theirs.c")))
+        self.assertFalse((self.root / "ran").exists())
+        self.assertEqual([c for c in steps if "unittest" in c or "tests" in " ".join(c)], [])
+        self.assertEqual(len([c for c in steps if "--no-test" in c]), 2)  # before GitHub is asked, and with the newer code
 
     def test_a_finish_that_stopped_after_the_push_goes_on(self):
         folder = self.started("a", "a")
@@ -290,29 +301,23 @@ elif text != want or pathlib.Path("drifted.c").exists():
         def proves(commit, branch):
             asked.append(self.size_is_right(commit))
             if len(asked) == 1:
-                contribute.finish(first, self.root / "A", lambda commit, _: self.size_is_right(commit), lambda *_: None)
+                contribute.finish(first, self.root / "A", lambda commit, _: self.size_is_right(commit))
                 self.assertIn("is 7 KB", self.size_is_right("main"))
 
-        contribute.finish(second, self.root / "B", proves, lambda *_: None)
+        contribute.finish(second, self.root / "B", proves)
         self.assertIn("is 5 KB", asked[0])
         text = self.size_is_right("main")
         self.assertIn("is 12 KB", text)
         self.assertIn("By hand, and more.", text)
 
     def test_what_a_quick_check_refuses_is_not_sent_to_github(self):
-        """The hook, the site's check and a quick test each stop it."""
+        """The hook and the site's check each stop it."""
         self.with_size()
-
-        (self.root / "sdk/tests").mkdir()
-        (self.root / "sdk/tests/test_text.py").write_text("import unittest\n\n\nclass T(unittest.TestCase):\n    def test(self):\n        self.fail('wrong.c')\n")
-        self.git(self.root / "sdk", "add", "-A")
-        self.git(self.root / "sdk", "commit", "-qm", "test")
-        self.git(self.root / "sdk", "push", "-q", "origin", "HEAD:main")
-        for name, check in (("refused.c", lambda *_: None), ("drifted.c", lambda *_: None), ("wrong.c", contribute.checked)):
+        for name in ("refused.c", "drifted.c"):
             with self.subTest(name):
                 folder = self.started(name, "1")
                 with self.assertRaises(subprocess.CalledProcessError):
-                    contribute.finish(folder, self.root / "A", lambda *_: self.fail("GitHub was asked"), check)
+                    contribute.finish(folder, self.root / "A", lambda *_: self.fail("GitHub was asked"))
                 self.assertEqual(self.git(self.root / "remote.git", "branch", "--list", "contribute/*"), "")
 
     def test_no_branch_of_the_author_moves(self):
@@ -325,7 +330,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
         self.git(folder, "commit", "-qm", "b")
         before = self.git(folder, "rev-parse", "keep")
         self.moved("newer.c")
-        contribute.finish(folder, self.root / "A", PASS, lambda *_: None)
+        contribute.finish(folder, self.root / "A", PASS)
         self.assertEqual(self.git(self.root / "sdk", "rev-parse", "keep"), before)
 
     def test_the_figure_is_of_its_own_build(self):
@@ -336,18 +341,7 @@ elif text != want or pathlib.Path("drifted.c").exists():
         self.git(self.root / "sdk", "commit", "-qam", "which build")
         self.git(self.root / "sdk", "push", "-q", "origin", "HEAD:main")
         with mock.patch.dict(os.environ, {"IMPOSSIBLE_BUILD": str(self.root)}):
-            contribute.finish(self.started("a.c", "1"), self.root / "A", PASS, lambda *_: None)
-
-    def test_a_generated_figure_brings_the_tests_that_name_it(self):
-        self.with_size()
-        (self.root / "sdk/tests").mkdir()
-        (self.root / "sdk/tests/test_text.py").write_text("README.md")
-        self.git(self.root / "sdk", "add", "-A")
-        self.git(self.root / "sdk", "commit", "-qm", "test")
-        self.git(self.root / "sdk", "push", "-q", "origin", "HEAD:main")
-        seen = []
-        contribute.finish(self.started("a.c", "1"), self.root / "A", PASS, lambda folder, modules: seen.append(modules))
-        self.assertEqual(seen, [["test_text"]])
+            contribute.finish(self.started("a.c", "1"), self.root / "A", PASS)
 
     def test_new_records_count_for_a_change_of_the_plan_or_the_site(self):
         for name, times in (("a.c", 1), ("site/status.json", 2)):
@@ -361,7 +355,8 @@ elif text != want or pathlib.Path("drifted.c").exists():
                 (folder / name).write_text(name)
                 self.git(folder, "add", "-A")
                 self.git(folder, "commit", "-qm", name)
-                contribute.finish(folder, self.root / "A", lambda *_: self.moved("todo/T.md", name), lambda *_: seen.append(1))
+                with mock.patch.object(contribute, "refreshed", lambda *_: seen.append(1)):
+                    contribute.finish(folder, self.root / "A", lambda *_: self.moved("todo/T.md", name))
                 self.assertEqual(len(seen), times)
 
     def test_only_generated_parts_of_the_readme_are_merged_that_way(self):
@@ -388,30 +383,87 @@ elif text != want or pathlib.Path("drifted.c").exists():
 
         self.refused(self.started("a", "a"), proves, "Build failed")
 
-    def test_code_that_reached_main_meanwhile_is_checked_with_it(self):
-        (self.root / "sdk/tests").mkdir()
-        for module, names in {"test_text": "text.c", "test_thread": "thread.c", "test_apps": "text.c thread.c"}.items():
-            (self.root / f"sdk/tests/{module}.py").write_text(names)
+    def test_what_has_to_do_with_code_that_reached_main_is_proven_with_it(self):
+        """The same file, a file that names one of this, one that this names: GitHub sees both together. Other code is built with it here."""
+        for ours, theirs, proofs in ((("a.c", "1"), ("b.c", "2"), 1), (("a.c", "1"), ("tests/test_a.py", "reads a.c"), 2), (("user.c", "#include <list.h>"), ("list.h", "2"), 2), (("user.c", "#include <café.h>"), ("café.h", "2"), 2), ((" user.c", "#include <list.h>"), ("list.h", "2"), 2),
+                                     (("a.c", "1"), ("README.md", "a.c"), 1), (("a.c", "1"), ("todo/T.md", "a.c"), 1)):
+            with self.subTest(ours=ours, theirs=theirs):
+                folder, seen = self.started(*ours), []
+
+                def proves(commit, branch):
+                    seen.append(self.git(self.root / "remote.git", "ls-tree", "-rz", "--name-only", branch).split("\0"))
+                    if len(seen) == 1:
+                        self.moved(theirs[0], theirs[1] + str(time.monotonic_ns()))
+
+                contribute.finish(folder, self.root / "A", proves)
+                self.assertEqual(len(seen), proofs)
+                self.assertIn(theirs[0], self.git(self.root / "remote.git", "ls-tree", "-rz", "--name-only", "main").split("\0"))
+                if proofs == 2:
+                    self.assertIn(theirs[0], seen[1])
+                self.git(self.root / "other-run", "pull", "-q", "origin", "main")
+                self.git(self.root / "other-run", "rm", "-q", ours[0], theirs[0])
+                self.git(self.root / "other-run", "commit", "-qm", "clear")
+                self.git(self.root / "other-run", "push", "-q", "origin", "HEAD:main")
+
+    def test_a_file_that_both_changed_is_proven_again(self):
+        (self.root / "sdk/both").write_text("".join(f"{i}\n" for i in range(30)))
         self.git(self.root / "sdk", "add", "-A")
-        self.git(self.root / "sdk", "commit", "-qm", "tests")
+        self.git(self.root / "sdk", "commit", "-qm", "both")
         self.git(self.root / "sdk", "push", "-q", "origin", "HEAD:main")
-        seen = []
+        text, seen = (self.root / "sdk/both").read_text(), []
 
-        def check(folder, modules):
-            seen.append((sorted(p.name for p in folder.iterdir() if p.suffix == ".c"), modules))
+        def proves(commit, branch):
+            seen.append(self.git(self.root / "remote.git", "show", f"{branch}:both"))
+            if len(seen) == 1:
+                self.moved("both", text + "theirs\n")
+
+        contribute.finish(self.started("both", "mine\n" + text), self.root / "A", proves)
+        self.assertEqual([("mine" in s, "theirs" in s) for s in seen], [(True, False), (True, True)])
+        self.assertEqual(self.git(self.root / "remote.git", "branch", "--format=%(refname:short)"), "main")  # no branch is left
+
+    def test_a_search_that_was_killed_is_no_answer(self):
+        folder, real = self.started("a.c", "1"), subprocess.run
+
+        def killed(command, **more):
+            return subprocess.CompletedProcess(command, -9, "", "") if "grep" in command else real(command, **more)
+
+        with mock.patch.object(subprocess, "run", killed), self.assertRaisesRegex(SystemExit, "git grep: -9"):
+            contribute.finish(folder, self.root / "A", lambda *_: self.moved("b.c"))
+        self.assertNotIn("a.c", self.git(self.root / "remote.git", "ls-tree", "--name-only", "main").split())
+
+    def test_the_last_build_gets_its_turn_too(self):
+        builds = []
+        for moves, lands in ((5, True), (6, False)):
+            with self.subTest(moves):
+                builds.clear()
+
+                def built(*_):
+                    builds.append(1)
+                    if 1 < len(builds) <= moves:  # the first is before GitHub is asked
+                        self.moved(f"z{moves}{len(builds)}", "new")
+
+                with mock.patch.object(contribute, "refreshed", built):
+                    folder = self.started(f"own{moves}", "own")
+                    proves = lambda *_: self.moved(f"first{moves}", "new")
+                    if lands:
+                        contribute.finish(folder, self.root / "A", proves)
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "main moves faster"):
+                            contribute.finish(folder, self.root / "A", proves)
+                self.assertEqual(len(builds), 6)
+
+    def test_what_fails_together_stays_off_main(self):
+        folder, seen = self.started("a.c", "1"), []
+
+        def proves(commit, branch):
+            seen.append(commit)
             if len(seen) == 2:
-                self.moved("worker.c")  # main moves during the check too: both are looked at again
-            if len(seen) == 5:
-                raise subprocess.CalledProcessError(1, "build")
+                raise SystemExit("contribute: Build failed")
+            self.moved("tests/test_a.py", "a.c")
 
-        folder = self.started("text.c", "a")
-        contribute.finish(folder, self.root / "A", lambda *_: (self.moved("thread.c"), self.moved("tests/test_worker.py", "text.c")), check)
-        self.assertEqual(seen, [(["text.c"], ["test_text"]), (["text.c", "thread.c"], ["test_text", "test_thread", "test_worker"]), (["text.c", "thread.c", "worker.c"], ["test_text", "test_thread", "test_worker"])])
-        folder, before = self.started("b.c", "b"), []
-        with self.assertRaises(subprocess.CalledProcessError):
-            contribute.finish(folder, self.root / "B", lambda *_: (self.moved("thread.c", "newer"), before.append(self.main())), check)
-        self.assertEqual(self.main(), before[0])
-        contribute.finish(self.started("d.c", "d"), self.root / "B", lambda *_: self.moved("todo/T.md"), None)  # only a record is new: nothing to check
+        with self.assertRaisesRegex(SystemExit, "Build failed"):
+            contribute.finish(folder, self.root / "A", proves)
+        self.assertNotIn("a.c", self.git(self.root / "remote.git", "ls-tree", "--name-only", "main").split())
 
     ALL = ["live", *(f"build ({system}, ~/x, {i}/{count})" for system, count in (("ubuntu-latest", 2), ("windows-latest", 4)) for i in range(1, count + 1))]
 
