@@ -21,8 +21,10 @@ TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
+import build
 import pointer_rules
 import private_desktop
+import prove
 
 ON_WINDOWS_OR_WSL = os.name == "nt" or "microsoft" in platform.release().lower()
 
@@ -40,15 +42,8 @@ def _win_python_available() -> bool:
     if not ON_WINDOWS_OR_WSL:
         return False
     try:
-        r = subprocess.run(
-            ["python.exe", "-c", "print('ok')"],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=15,
-        )
-        return r.returncode == 0 and "ok" in r.stdout
-    except OSError:
+        return bool(private_desktop.find_windows_python())  # the one that run() itself takes: PATH may not name it
+    except FileNotFoundError:
         return False
 
 
@@ -221,7 +216,7 @@ class PointerRules(unittest.TestCase):
 
     def test_the_move_and_size_loop_is_refused_in_each_spelling_unless_the_line_is_marked(self):
         send = "user.PostMessageW(window, 0x112, %s, 0)"
-        for code in ("0xf010", "0xF012", "0xf000", "0xF008", "61456", "win32con.SC" + "_MOVE", "SC" + "_SIZE"):  # real pointer: hosted
+        for code in ("0xf010", "0xF012", "0xf000", "0xF008", "61456", "61460", "61471", "0xF010u", "0XF010UL", "win32con.SC" + "_MOVE", "SC" + "_SIZE"):  # real pointer: hosted
             line = send % code
             self.assertEqual(pointer_rules.faults(line), [1], code)
             for place in ("hosted", "guest"):
@@ -230,6 +225,11 @@ class PointerRules(unittest.TestCase):
             self.assertEqual(pointer_rules.faults(f"# real pointer: hosted\n\n{line}"), [3], code)
             self.assertEqual(pointer_rules.faults(f"{line}  # real pointer: here"), [1], code)
         self.assertEqual(pointer_rules.faults("def choose(code):\n    GetSystemMenu(w)\nchoose(0xf010)"), [3])  # real pointer: hosted
+        for sends in ("274, 61456, 0", "0x0112, 61447, 0", "WM_SYSCOMMAND, 0xF010, 0"):  # real pointer: hosted
+            self.assertEqual(pointer_rules.faults(f"PostMessageW(h, {sends})"), [1], sends)
+        # A mark behind another statement is that statement's own, and a number that no message gets is only a number.
+        self.assertEqual(pointer_rules.faults(f"{send % '0xf010'}  # real pointer: hosted\n{send % '0xf010'}"), [2])
+        self.assertEqual(pointer_rules.faults(f"{send % '0xf020'}\nmask = x & 0xf000"), [])
         for harmless in (send % "0xf020", send % "0xf060", send % "0xf120", "mask = value & 0xf000", "SC_MOVED = 1", "0x112, 0xf0100"):  # real pointer: hosted
             self.assertEqual(pointer_rules.faults(harmless), [], harmless)
 
@@ -239,10 +239,23 @@ class PointerRules(unittest.TestCase):
             Path(folder, "tests").mkdir()
             Path(folder, "tests/test_it.py").write_text("post(0x112, 0xf010)\n", encoding="utf-8")  # real pointer: hosted
             found = pointer_rules.check(folder)
-        self.assertEqual(len(found), 1)
-        self.assertTrue(found[0].startswith("tests/test_it.py:1: "), found)
-        for tool in ("build.py", "prove.py"):
-            self.assertIn("pointer_rules.check(", (TOOLS / tool).read_text(encoding="utf-8"), tool)
+            self.assertEqual(len(found), 1)
+            self.assertTrue(found[0].startswith("tests/test_it.py:1: "), found)
+            with mock.patch.object(build.subprocess, "run") as ran, self.assertRaisesRegex(SystemExit, "error: tests/test_it.py:1: "):
+                build.build(Path(folder), Path(folder, "out"))
+            ran.assert_not_called()
+            with mock.patch.object(prove, "committed", return_value="0"), mock.patch.object(prove, "_run_tree") as ran, \
+                    mock.patch.object(sys, "argv", ["prove.py", folder]), self.assertRaisesRegex(SystemExit, "error: tests/test_it.py:1: "):
+                prove.main()
+            ran.assert_not_called()
+
+    def test_the_pointer_goes_back_only_from_the_window_that_took_it(self):
+        places = [(100, 5, 6), (120, 7, 8), (140, 60, 60)]
+        box = (50, 50, 350, 250)
+        self.assertEqual(private_desktop._place_before(places, 140, (200, 60), box), (7, 8))
+        self.assertIsNone(private_desktop._place_before(places, 140, (900, 60), box), "the person has moved it since")
+        self.assertIsNone(private_desktop._place_before(places, 100, (200, 60), box), "no place from before is known")
+        self.assertEqual(private_desktop._place_before([(0xFFFFFFF0, 1, 2)], 5, (200, 60), box), (1, 2))  # the tick count starts again
 
 
 @unittest.skipUnless(_win_python_available(), "needs Windows or WSL with python.exe")
@@ -299,7 +312,8 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
         "u.CreateWindowExW.restype = w.HWND; u.CreateWindowExW.argtypes = [w.DWORD, w.LPCWSTR, w.LPCWSTR, w.DWORD] + [c.c_int] * 4 + [c.c_void_p] * 4; "
         "h = w.HWND(u.CreateWindowExW(0, 'STATIC', 'Moved', 0x10CF0000, 50, 50, 300, 200, None, None, None, None)); "
         "print('window', bool(h), flush=True); time.sleep(0.5); "
-        "u.NotifyWinEvent(10, h, 0, 0) if sys.argv[1] == 'say' else u.PostMessageW(h, 0x112, 0xf010, 0) if sys.argv[1] == 'move' else None; "  # real pointer: hosted
+        "u.NotifyWinEvent(10, h, 0, 0) if sys.argv[1] in ('say', 'end') else u.PostMessageW(h, 0x112, 0xf010, 0) if sys.argv[1] == 'move' else None; "  # real pointer: hosted
+        "c.WinDLL('kernel32').TerminateProcess(w.HANDLE(-1), 0) if sys.argv[1] == 'end' else None; "
         "m = w.MSG(); end = time.time() + (20 if sys.argv[1] != 'rest' else 1)\n"
         "while time.time() < end:\n"
         "    while u.PeekMessageW(c.byref(m), None, 0, 0, 1): u.DispatchMessageW(c.byref(m))\n"
@@ -315,6 +329,9 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
         self.assertEqual(ended.returncode, private_desktop.MOVE_LOOP_EXIT, ended.stdout + ended.stderr)
         self.assertIn("refused: the window 'Moved' started to be moved or sized", ended.stderr)
         self.assertNotIn("unharmed", ended.stdout)
+        for _ in range(5):  # a program that ends well at that very moment does not get away with it
+            ended = self._mover("end")
+            self.assertEqual(ended.returncode, private_desktop.MOVE_LOOP_EXIT, ended.stdout + ended.stderr)
         rests = self._mover("rest")
         self.assertEqual((rests.returncode, rests.stderr), (0, ""), rests.stdout)
         self.assertIn("unharmed", rests.stdout)
@@ -408,7 +425,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
             "h and ctypes.windll.kernel32.CloseHandle(h); "
             "print('ALIVE' if alive else 'DEAD')"
         )
-        chk = subprocess.run([self._win_py(), "-c", check_code], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
+        chk = subprocess.run([*private_desktop.find_windows_python(), "-c", check_code], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=15)
         self.assertEqual(chk.stdout.strip(), "DEAD", f"grandchild PID {gc_pid} survived private_desktop exit")
 
         # Timeout test with sleeping grandchild: must raise TimeoutExpired (even via WSL wrapper),
@@ -430,7 +447,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
         self.assertTrue(to_out and to_out[0].strip().isdigit(), f"timeout proof must capture grandchild PID, got: {ctx.exception.output!r}")
         to_gc_pid = int(to_out[0].strip())
         chk_to = subprocess.run(
-            [self._win_py(), "-c",
+            [*private_desktop.find_windows_python(), "-c",
              f"import ctypes; h = ctypes.windll.kernel32.OpenProcess(0x1000, False, {to_gc_pid}); "
              "ec = ctypes.c_ulong(0); "
              "alive = bool(h) and bool(ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(ec))) and ec.value == 259; "
@@ -460,7 +477,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
         self.assertTrue(vis_out and vis_out[0].strip().isdigit(), f"visible-mode timeout must capture grandchild PID, got: {ctx_vis.exception.output!r}")
         vis_gc_pid = int(vis_out[0].strip())
         chk_vis = subprocess.run(
-            [self._win_py(), "-c",
+            [*private_desktop.find_windows_python(), "-c",
              f"import ctypes; h = ctypes.windll.kernel32.OpenProcess(0x1000, False, {vis_gc_pid}); "
              "ec = ctypes.c_ulong(0); "
              "alive = bool(h) and bool(ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(ec))) and ec.value == 259; "
@@ -503,7 +520,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
                 self.assertTrue(pid_file.is_file(), "Ctrl-C test must record grandchild PID before interrupt")
                 gc_pid_ctrl = int(pid_file.read_text(encoding="utf-8").strip())
                 chk_ctrl = subprocess.run(
-                    [self._win_py(), "-c",
+                    [*private_desktop.find_windows_python(), "-c",
                      f"import ctypes; h = ctypes.windll.kernel32.OpenProcess(0x1000, False, {gc_pid_ctrl}); "
                      "ec = ctypes.c_ulong(0); "
                      "alive = bool(h) and bool(ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(ec))) and ec.value == 259; "
@@ -534,7 +551,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
                 ctrl_proc.wait(timeout=15)
                 self.assertLess(time.monotonic() - t_ctrl, 10.0, "Ctrl-C cancellation must terminate launcher promptly")
                 chk_ctrl = subprocess.run(
-                    [self._win_py(), "-c",
+                    [*private_desktop.find_windows_python(), "-c",
                      f"import ctypes; h = ctypes.windll.kernel32.OpenProcess(0x1000, False, {gc_pid_ctrl}); "
                      "ec = ctypes.c_ulong(0); "
                      "alive = bool(h) and bool(ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(ec))) and ec.value == 259; "
@@ -574,7 +591,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
             aproc.kill()
             aproc.wait(timeout=15)
             chk_pop = subprocess.run(
-                [self._win_py(), "-c",
+                [*private_desktop.find_windows_python(), "-c",
                  f"import ctypes; h = ctypes.windll.kernel32.OpenProcess(0x1000, False, {int(parts[0])}); "
                  "ec = ctypes.c_ulong(0); "
                  "alive = bool(h) and bool(ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(ec))) and ec.value == 259; "
@@ -648,7 +665,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
         _threading.Thread(target=_dummy_accept, daemon=True).start()
         try:
             bad_tok = subprocess.run(
-                [self._win_py(), "-B", self._win_script_path(), "--force-private",
+                [*private_desktop.find_windows_python(), "-B", self._win_script_path(), "--force-private",
                  "--owner-port", str(dummy_port), "--owner-token", "expected-secret-token",
                  "--timeout", "15", "--", self._win_py(), "-c", "print('SHOULD_NOT_RUN', flush=True)"],
                 stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=20,
@@ -679,7 +696,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
             both_dead = False
             while time.monotonic() < deadline_pub:
                 chk_pub = subprocess.run(
-                    [self._win_py(), "-c",
+                    [*private_desktop.find_windows_python(), "-c",
                      f"import ctypes; "
                      f"pids = [{child_pid}, {gc_pid_pub}]; "
                      "alive = []\n"
@@ -709,7 +726,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
 
         # Abrupt owner-loss test: close wrapper stdin pipe while child+grandchild sleep -> job terminates promptly.
         owner_proc = subprocess.Popen(
-            [self._win_py(), "-B", self._win_script_path(), "--force-private", "--watch-stdin-eof", "--timeout", "60",
+            [*private_desktop.find_windows_python(), "-B", self._win_script_path(), "--force-private", "--watch-stdin-eof", "--timeout", "60",
              "--", self._win_py(), "-c",
              "import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
              "print(p.pid, flush=True); time.sleep(60)"],
@@ -725,7 +742,7 @@ class PrivateDesktopWindowsExecutionTests(unittest.TestCase):
             owner_proc.wait(timeout=15)
             self.assertLess(time.monotonic() - t2, 10.0, "owner-loss stdin EOF must terminate job promptly")
             chk2 = subprocess.run(
-                [self._win_py(), "-c",
+                [*private_desktop.find_windows_python(), "-c",
                  f"import ctypes; h = ctypes.windll.kernel32.OpenProcess(0x1000, False, {gc_pid2}); "
                  "ec = ctypes.c_ulong(0); "
                  "alive = bool(h) and bool(ctypes.windll.kernel32.GetExitCodeProcess(h, ctypes.byref(ec))) and ec.value == 259; "

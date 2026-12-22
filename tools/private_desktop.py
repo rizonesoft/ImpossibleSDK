@@ -5,8 +5,9 @@ Desktop visibility isolation keeps local test windows off the operator's screen
 and prevents them from stealing keyboard focus (it is NOT a security sandbox).
 
 One thing gets out: when a window starts Windows' own move or size loop (SC_MOVE, SC_SIZE, or Move in the system menu),
-Windows puts the one real pointer of the computer on it. A run that does so is ended with exit code 126 and a message, and
-the pointer is put back. tools/pointer_rules.py finds such a line before the run.
+Windows puts the one real pointer of the computer on it. Nothing outside the program can forbid that, so a run that does it
+is ended at once with exit code 126 and a message, and the pointer is put back: it may be seen to jump for a moment.
+tools/pointer_rules.py finds such a line before the run.
 
 Usage (CLI, from Windows or WSL):
     python3 tools/private_desktop.py [--timeout SEC] [--cwd DIR] [--force-private] -- <cmd> [args...]
@@ -233,6 +234,7 @@ if os.name == "nt":
     _user32.SetThreadDesktop.restype = wintypes.BOOL
     _user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
     _user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+    _user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
     _user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
     _user32.PeekMessageW.argtypes = [ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT, wintypes.UINT]
     _user32.DispatchMessageW.argtypes = [ctypes.POINTER(wintypes.MSG)]
@@ -445,6 +447,13 @@ def _read_pipe_all(
 MOVE_LOOP_EXIT = 126
 
 
+def _place_before(places, when, at, box):
+    """Where the pointer goes back to: its last place before the loop began, or None when the person has it elsewhere since."""
+    before = [place for place in places if ctypes.c_int32(place[0] - when).value < 0]
+    taken = box[0] <= at[0] < box[2] and box[1] <= at[1] < box[3]  # Windows puts it on the window that moves
+    return before[-1][1:] if before and taken else None
+
+
 class _PointerGuard:
     """End the job when a window of the private desktop starts the move or size loop, and put the real pointer back."""
 
@@ -454,6 +463,7 @@ class _PointerGuard:
         self._ready = threading.Event()
         self._failed = None
         self._places = collections.deque(maxlen=64)  # (tick, x, y) of the real pointer
+        self._taken = None  # when the loop began, and the rectangle of its window
         self._threads = [threading.Thread(target=self._follow, daemon=True),
                          threading.Thread(target=self._listen, args=(hdesk, hjob), daemon=True)]
         for thread in self._threads:
@@ -464,14 +474,26 @@ class _PointerGuard:
 
     def stop(self):
         self._stop.set()
-        for thread in self._threads:
+        for thread in reversed(self._threads):
             thread.join(5)
+        if self._taken:  # seen in the last look of the listener
+            self._follow()
 
     def _follow(self):
+        """Know where the person has the pointer. Only a thread of the person's own desktop may read and put it."""
         at = wintypes.POINT()
-        while not self._stop.is_set():
+        while True:
+            last = self._stop.is_set()
+            taken, self._taken = self._taken, None
             if _user32.GetCursorPos(ctypes.byref(at)):
-                self._places.append((_kernel32.GetTickCount(), at.x, at.y))
+                if taken:
+                    back = _place_before(self._places, taken[0], (at.x, at.y), taken[1])
+                    if back:
+                        _user32.SetCursorPos(*back)
+                else:
+                    self._places.append((_kernel32.GetTickCount(), at.x, at.y))
+            if last:
+                return
             self._stop.wait(0.02)
 
     def _listen(self, hdesk, hjob):
@@ -483,10 +505,10 @@ class _PointerGuard:
             self.refused = (f"refused: the window {title.value!r} started to be moved or sized on the private desktop, and "
                             "Windows moves the real pointer of this computer for that. Do it on a hosted runner or in the "
                             "test machine only (SC_MOVE, SC_SIZE, or Move and Size in the system menu)")
+            box = wintypes.RECT()
+            _user32.GetWindowRect(window, ctypes.byref(box))
             _kernel32.TerminateJobObject(hjob, MOVE_LOOP_EXIT)
-            before = [place for place in list(self._places) if ctypes.c_int32(place[0] - when).value < 0]
-            if before:
-                _user32.SetCursorPos(before[-1][1], before[-1][2])
+            self._taken = (when, (box.left, box.top, box.right, box.bottom))
 
         if not _user32.SetThreadDesktop(hdesk):
             self._failed = ctypes.WinError(ctypes.get_last_error())
@@ -500,7 +522,9 @@ class _PointerGuard:
             return
         self._ready.set()
         message = wintypes.MSG()
-        while not self._stop.is_set():
+        last = False
+        while not last:
+            last = self._stop.is_set()  # what the program did just before it ended is still read
             _user32.MsgWaitForMultipleObjects(0, None, False, 50, 0x04FF)
             while _user32.PeekMessageW(ctypes.byref(message), None, 0, 0, 1):
                 _user32.DispatchMessageW(ctypes.byref(message))
@@ -830,6 +854,8 @@ def _run_windows_job(
         t_out.join(timeout=10)
         t_err.join(timeout=10)
 
+        if guard is not None:
+            guard.stop()
         if guard is not None and guard.refused:
             rc = MOVE_LOOP_EXIT
             said = f"\nprivate_desktop: {guard.refused}\n".encode("utf-8", "replace")

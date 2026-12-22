@@ -18,19 +18,35 @@ import sys
 from pathlib import Path
 
 NAMES = re.compile(r"\bSC_(?:MOVE|SIZE)\b")
-NUMBERS = re.compile(r"\b(?:0x[fF]0[01][0-9a-fA-F]|614(?:4\d|5\d))\b")  # SC_SIZE and SC_MOVE with their low four bits
-SYSCOMMAND = re.compile(r"\bWM_SYSCOMMAND\b|\b0x0*112\b|GetSystemMenu|GetMenuString")  # else 0xF000 is any number
+NUMBER = re.compile(r"(?<![\w.])(0[xX][0-9a-fA-F]+|\d+)(?:[uUlL]{0,3})(?![\w.])")
+COMMANDS = range(0xF000, 0xF020)  # SC_SIZE and SC_MOVE with their low four bits
+SYSCOMMAND = re.compile(r"\bWM_SYSCOMMAND\b|(?<!\w)0[xX]0*112(?![0-9a-fA-F])|(?<![\w.])274(?![\w.])")
+MENU = re.compile(r"GetSystemMenu|GetMenuString")
 MARK = re.compile(r"real pointer: (?:hosted|guest)\b")
+COMMENT = re.compile(r"\s*(?:#|//|/\*)")
 KINDS = {".py", ".c", ".h", ".cc", ".cpp", ".cxx", ".ps1", ".cs"}
+
+
+def _commands(line, sends):
+    """Whether a number of the line is a move or size command: beside its message, or passed on or named in a file that sends it."""
+    for number in NUMBER.finditer(line):
+        if int(number[1], 0 if number[1][:2] in ("0x", "0X") else 10) not in COMMANDS:
+            continue
+        before, after = line[:number.start()].rstrip(), line[number.end():].lstrip()
+        passed = before.endswith(("(", ",")) and after.startswith((",", ")"))
+        named = before.endswith("=") and not before.endswith(("==", "!=", "&=", "|=")) and int(number[1], 0) >= 0xF010
+        if SYSCOMMAND.search(line) or (sends and (passed or named)):
+            return True
+    return False
 
 
 def faults(text):
     """Line numbers of a test file that start the move or size loop without a mark."""
     lines = text.splitlines()
-    commands = SYSCOMMAND.search(text)
+    sends = bool(SYSCOMMAND.search(text) or MENU.search(text))
     return [n for n, line in enumerate(lines, 1)
-            if (NAMES.search(line) or (commands and NUMBERS.search(line)))
-            and not MARK.search(line) and not (n > 1 and MARK.search(lines[n - 2]))]
+            if (NAMES.search(line) or _commands(line, sends)) and not MARK.search(line)
+            and not (n > 1 and COMMENT.match(lines[n - 2]) and MARK.search(lines[n - 2]))]
 
 
 def check(folder):
