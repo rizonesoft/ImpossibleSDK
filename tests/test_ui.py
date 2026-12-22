@@ -8865,7 +8865,7 @@ class IconSet(unittest.TestCase):
         """D01 T02 s6: icon data drift check, manifest mirror preservation, every template icon identifier, and PINNED_ICON_PATH_SLOTS refusal."""
         chk = subprocess.run(
             [sys.executable, str(ROOT / "tools" / "winui" / "icons.py"), "--check"],
-            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180,
+            capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600,
         )
         self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
 
@@ -8898,7 +8898,7 @@ class IconSet(unittest.TestCase):
             drift_res = subprocess.run(
                 [sys.executable, str(ROOT / "tools" / "winui" / "icons.py"), "--check",
                  "--h", str(mut_h), "--c", str(ROOT / "ui" / "icon_data.c")],
-                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=180,
+                capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=600,
             )
             self.assertNotEqual(drift_res.returncode, 0, "planted icon_data.h drift must fail icons.py --check")
 

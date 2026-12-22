@@ -1987,17 +1987,17 @@ def recent(n):
 
 
 def house(n, door=False):
-    """The one house of the set: wider than high, with short eaves. A mark would cut its door, so only Home has one."""
-    (x, eaves), (a, wall), b, (d, lintel) = S(n, ((1.5, 7.5), (2.5, 6.5), 13.5, (6.5, 9.5)), ((1.5, 10.5), (3.5, 8.5), 17.5, (7.5, 12.5)))
-    m = n / 2 - 0.5
-    ridge = [(m, eaves - m + x), (m + 1, eaves - m + x)]
-    way = [(n - d, b), (n - d, lintel), (d, lintel), (d, b)] if door else []      # round the door, from the right
+    """The one house of the set: wider than high, with short eaves. A mark would cut its door, so only Home has one.
+    Its width is odd, because only then the roof ends in a point: one whole pixel in the middle of the house."""
+    (x, eaves), (a, wall), b, (d, lintel), m = S(n, ((1.5, 7.5), (2.5, 6.5), 13.5, (5.5, 9.5), 7.5), ((1.5, 10.5), (3.5, 8.5), 17.5, (7.5, 12.5), 9.5))
+    peak, w = (m, eaves - m + x), 2 * m
+    way = [(w - d, b), (w - d, lintel), (d, lintel), (d, b)] if door else []      # round the door, from the right
     k = len(way)
-    return [Part(poly([(x, eaves), *ridge, (n - x, eaves)]), name="roof", join=("body", "house")),
-            Part(poly([(n - a, wall), (n - a, b), *way, (a, b), (a, wall)], r={1: 0.5, 2 + k: 0.5}), name="body", join=("roof", "house"), only="outline"),
-            Part(poly([*ridge, (n - a, wall), (n - a, b), *way, (a, b), (a, wall)], closed=True, r={3: 0.5, 4 + k: 0.5}),
-                 name="house", fill=True, closed=True, join=("roof", "body"), only="filled"),
-            *(px(x0, y0, name=f"ridge{k}", join=("roof", "body", "house")) for k, (x0, y0) in enumerate(ridge))]      # two whole pixels, not two cut corners
+    return [Part(poly([peak, (w - a, wall), (w - a, b), *way, (a, b), (a, wall)], closed=True, r={2: 0.5, 3 + k: 0.5}),
+                 name="house", fill=True, closed=True, join=("left", "right")),
+            Part(poly([(a, wall), (x, eaves)]), name="left", join=("house",)), Part(poly([(w - a, wall), (w - x, eaves)]), name="right", join=("house",)),
+            # A round join would blunt the point: this is the corner of the two lines, sharp at every size.
+            Part(poly([(m, peak[1] - 0.7), (m + 0.7, peak[1]), (m, peak[1] + 0.7), (m - 0.7, peak[1])], closed=True), role="solid", name="peak", join=("house",))]
 
 
 glyph("Home", "home")(lambda n: house(n, door=True))

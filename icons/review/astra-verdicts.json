@@ -1174,7 +1174,7 @@
  "Home": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "4f42107e4b63de9f",
+  "drawing": "2b184b94edaf770e",
   "reviewed": "2026-12-22"
  },
  "Play": {
@@ -3043,9 +3043,12 @@
   "reviewed": "2026-12-22"
  },
  "HomeSolid": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "7cba26ab9edd1c37",
+  "verdict": "FIX",
+  "defects": [
+   "Regular, 20 px: Both roof tips hang off the eaves as isolated, diagonally touching pixels. Extend the solid roof fill beneath the slopes so each tip connects edge-to-edge with the roof, preserving the symmetrical 45-degree pitch.",
+   "Regular, 20 px: The roof apex starts at row 2 instead of row 1. Raise the apex and extend both slopes evenly to restore the intended live-area coverage and roof proportions."
+  ],
+  "drawing": "66bb339ea6b5fc7b",
   "reviewed": "2026-12-22"
  },
  "ContactSolid": {
@@ -7618,9 +7621,9 @@
  "RoamingDomestic": {
   "verdict": "FIX",
   "defects": [
-   "Regular, Filled and Accent, 16 px and 20 px: the right side of the R’s bowl renders grey and noticeably lighter than its stem. Snap the straight right edge to whole pixels and give it a fully inked 1 px vertical run, preserving smooth transitions into both corners."
+   "At 20 px in all three styles, the glyph occupies only 17 × 17 px of the 18 × 18 px live area, leaving an extra pixel above and to the right. Expand the composition to fill the live area on its longer axis while preserving the roof's 45-degree slopes and the 1 px clearance around the R."
   ],
-  "drawing": "c1dd4f67a1be2efb",
+  "drawing": "967455912a01ce88",
   "reviewed": "2026-12-22"
  },
  "USBSafeConnect": {
@@ -8252,7 +8255,7 @@
  "HomeGroup": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "89290d1c59adba73",
+  "drawing": "7ad456937e5ed8d7",
   "reviewed": "2026-12-22"
  },
  "ReturnToWindow": {

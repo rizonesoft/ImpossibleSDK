@@ -1370,19 +1370,19 @@
  "HomeAdd": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "0fac08254110fcad",
+  "drawing": "fa6fc3a503797987",
   "reviewed": "2026-12-22"
  },
  "HomeCheckmark": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "2ad8ad4ebbffeabf",
+  "drawing": "b58f6519b8888987",
   "reviewed": "2026-12-22"
  },
  "HomePerson": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "d8fba1e0f5e170da",
+  "drawing": "3f5338fa4812e08d",
   "reviewed": "2026-12-22"
  },
  "StarAdd": {
@@ -1415,7 +1415,7 @@
  "HomeHeart": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "0f43e66649b41302",
+  "drawing": "5953b42ca786098f",
   "reviewed": "2026-12-22"
  },
  "StarCheckmark": {
@@ -4125,13 +4125,16 @@
  "HomeMore": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "d3da22ae22370001",
+  "drawing": "68ef8d710275bcee",
   "reviewed": "2026-12-22"
  },
  "HomeMoney": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "d7844589f3b32f70",
+  "verdict": "FIX",
+  "defects": [
+   "Filled at 20 px: both roof overhangs end in isolated pixels, leaving a gap between each tip and the solid roof. Extend the roof fill to connect both tips and preserve the continuous eaves of the 16 px silhouette.",
+   "All styles at 20 px: the banknote’s central mark becomes a 3 × 3 square, losing the horizontal proportions of the 16 px mark. Keep it a centred horizontal rectangle."
+  ],
+  "drawing": "d235bd15d15eb6c7",
   "reviewed": "2026-12-22"
  },
  "CommentNote": {

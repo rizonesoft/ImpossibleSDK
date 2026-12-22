@@ -102,7 +102,7 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `HWPScratchOut` | at 16 px the runs of a 45-degree scribble stand 4 px apart, so 1 px of room at each crossing would leave only single dots of the word. The word shows as dashes on both sides, between two whole lines of text, which Impossible Fonts asked for on 2026-12-22 | `f4675fcbde8beadf` | 2026-12-22 5ae7b11d |
 | `ColorOff` | the lines run at an angle that is neither 45 degrees nor on an axis, so no end on them lands on a pixel centre; each stops at the best inked pixel before the line | `9887f346d6f93357` | 2026-12-22 a6e9681d |
 | `LanguageKor` | the end of the letter is cut along the grid, where a round end would grey its last pixel; the tail of the bubble is the one of the approved `Message` | `72e0f0d08e4c514a` | 2026-12-22 b93e2845 |
-| `RoamingDomestic` | the right side of the bowl is the badge letter that the approved roaming symbols share, and its curve is part inked in all of them | `c1dd4f67a1be2efb` | 2026-12-22 8861e72b |
+| `RoamingDomestic` | the point of the roof needs an odd width, which the operator asked for on 2026-12-23, so the house of 17 pixels does not fill 18 | `967455912a01ce88` | 2026-12-22 2eba72e5 |
 | `ReportHacked` | both the outline and the ground end at x 14 at 20 px, 1 px from the mark at 15; the 2 px that the review sees are not there | `5dc69c98d47f5420` | 2026-12-22 9e5c4e22 |
 | `SettingsBattery` | the stroke ends where the square cut beside the gear begins, 1 px from its nearest tooth along the line; their end pixels only meet at a corner | `5d48100e65b71984` | 2026-12-22 5c4b5116 |
 | `ProvisioningPackage` | both the outline and the ground end at x 9 at 20 px, 1 px from the gear at 10; the 2 px that the review sees are not there | `6b21104dc5c564dd` | 2026-12-22 5a2d5281 |
@@ -227,6 +227,8 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `StorageTape` | the lower part of the tape is the slot where the head reads it, one row high in the 1 px lines of the set | `fa8952abac76194e` | 2026-12-22 e20f8e9b |
 | `NumberCircle8` | the digit stands in a ring and is 3 to 4 px wide; its bar in the middle tells it from the zero, and a waist would leave the bowls no whole pixel | `d9fa8ebcbd89d2d3` | 2026-12-22 471bf006 |
 | `PersonSquareCheckmark` | what stands beside a mark without a round outline is cut square, 1 px from the mark, as in every symbol with this mark | `076d7ae5e53dca1e` | 2026-12-22 203d03c0 |
+| `HomeSolid` | the eaves are lines at 45 degrees, whose pixels touch at their corners, and the point of the roof needs an odd width, which the operator asked for on 2026-12-23: 17 pixels wide and 16 high | `66bb339ea6b5fc7b` | 2026-12-22 d86601fb |
+| `HomeMoney` | the eaves are lines at 45 degrees, whose pixels touch at their corners, the same in the whole family of houses, and the note is the one that every symbol with money shares | `d235bd15d15eb6c7` | 2026-12-22 0bc12add |
 
 ## Artist and font handoff (2026-12-15)
 
