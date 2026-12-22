@@ -34,6 +34,9 @@ class OnCall(unittest.TestCase):
                     done = subprocess.run(["bash", "-c", command], cwd=folder, env=env, capture_output=True, text=True, timeout=30)
                     self.assertEqual(done.stdout.strip(), answer, done.stderr)
 
+    def test_the_brief_of_this_repository_has_the_same_section(self):
+        self.assertTrue((ROOT / "docs/unattended-prompt.md").read_text(encoding="utf-8").endswith(new_app.ON_CALL))
+
 
 class Refused(unittest.TestCase):
     def test_nothing_is_created(self):
