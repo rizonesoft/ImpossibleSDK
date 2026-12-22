@@ -60,7 +60,7 @@ MAX_HEARTBEAT_STILLS = 6
 # Maximum consecutive heartbeats a live background task or bosun job may suppress stillness without a tree change:
 # 36 heartbeats at 5 minutes (3 hours) covers a combined build+prove run while ensuring a hung process still trips.
 MAX_LIVE_WORK_HEARTBEATS = 36
-LAUNCH_SECONDS = 60  # what starts this soon after the run's agent is a helper of its launch, not work
+SHELLS = frozenset({"bash", "sh", "dash", "zsh", "fish", "pwsh", "powershell", "cmd"})  # what an agent runs its work through
 SCOPES = ("plan", "phase")
 # Claude Code stops a Stop hook at the timeout .claude/settings.json gives it (60 seconds) and treats that as a
 # non-blocking error, so the hook keeps its own deadline well inside it and still has time to record a failure.
@@ -899,37 +899,57 @@ def _ancestor_pids(proc_root: str) -> set[int]:
     return ancestors
 
 
-def _start_ticks(proc_root: str, pid: int) -> int | None:
-    """When a process started, in clock ticks since boot (field 22 of its stat), or None when it cannot be read."""
+def _parent_pid(proc_root: str, pid: int) -> int:
+    """The parent of a process, or 0 when it cannot be read."""
     try:
         with open(os.path.join(proc_root, str(pid), "stat"), encoding="utf-8", errors="replace") as fh:
             text = fh.read()
-        return int(text[text.rfind(")") + 2:].split()[19])
+        return int(text[text.rfind(")") + 2:].split()[1])
     except (OSError, ValueError, IndexError):
-        return None
+        return 0
 
 
-def _launch_ticks(root: str, launch_tag: str, proc_root: str) -> int | None:
-    """The last tick at which a process of this run still belongs to its launch, or None when no launcher's marker
-    names a live agent for this tag. The agent and the helpers it starts with (its MCP servers) carry the run's tag and
-    live as long as the run, so they say nothing about work."""
+def _agent_pid(root: str, launch_tag: str) -> int | None:
+    """The process of this run's agent, from the launcher's marker, or None when no marker names this tag."""
     if not launch_tag:
         return None
     try:
         with open(os.path.join(root, "build", "unattended-run.json"), encoding="utf-8") as fh:
             marker = json.load(fh)
-        if not isinstance(marker, dict) or marker.get("session") != launch_tag:
-            return None
-        started = _start_ticks(proc_root, int(marker["pgid"]))
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError):
         return None
-    return None if started is None else started + LAUNCH_SECONDS * os.sysconf("SC_CLK_TCK")
+    if not isinstance(marker, dict) or marker.get("session") != launch_tag:
+        return None
+    pid = marker.get("pgid")
+    return pid if type(pid) is int and pid > 1 else None
+
+
+def _is_agent_or_helper(proc_root: str, pid: int, agent: int) -> bool:
+    """Whether a process is the run's agent or belongs to a helper the agent keeps (an MCP server), which lives as long as
+    the agent and says nothing about work. An agent runs its work through a shell and starts its helpers directly, so the
+    agent's own child on the way down to `pid` tells which it is. Work whose parent has exited no longer leads to the
+    agent and counts as work."""
+    child, seen = pid, set()
+    while child != agent:
+        parent = _parent_pid(proc_root, child)
+        if parent <= 1 or parent in seen:
+            return False
+        if parent == agent:
+            try:
+                with open(os.path.join(proc_root, str(child), "cmdline"), "rb") as fh:
+                    program = os.path.basename(fh.read().split(b"\0")[0].decode("utf-8", "replace"))
+            except OSError:
+                return False
+            return program.lstrip("-").removesuffix(".exe") not in SHELLS
+        seen.add(parent)
+        child = parent
+    return True
 
 
 def _live_background_work(root: str, session: str, *, proc_root: str = "/proc", launch_tag: str = "") -> str | None:
     """Return a short label when this run has a live long-running check (a non-ancestor process in this session or a
     live bosun acquire job for this repository owned by this session/launch_tag), so heartbeat-still does not end a
-    run during a long proof. The run's own agent and the helpers of its launch are not work (_launch_ticks)."""
+    run during a long proof. The run's own agent and its helpers are not work (_is_agent_or_helper)."""
     if not os.path.isdir(proc_root):
         return None
     ancestors = _ancestor_pids(proc_root)
@@ -937,7 +957,7 @@ def _live_background_work(root: str, session: str, *, proc_root: str = "/proc", 
     root_real = os.path.realpath(root)
     session_entry = f"ANTIGRAVITY_CONVERSATION_ID={session}".encode("utf-8") if session else b""
     tag_entry = f"CONCLAVE_UNATTENDED_TAG={launch_tag}".encode("utf-8") if launch_tag else b""
-    launch = _launch_ticks(root, launch_tag, proc_root) if os.name == "posix" else None
+    agent = _agent_pid(root, launch_tag)
     try:
         entries = os.listdir(proc_root)
     except OSError:
@@ -984,10 +1004,8 @@ def _live_background_work(root: str, session: str, *, proc_root: str = "/proc", 
                 if os.path.normpath(repo_arg) in (root_norm, root_real) or os.path.realpath(repo_arg) == root_real:
                     return f"bosun job (pid {pid})"
                 continue
-        if launch is not None:
-            started = _start_ticks(proc_root, pid)
-            if started is not None and started <= launch:
-                continue
+        if agent is not None and _is_agent_or_helper(proc_root, pid, agent):
+            continue
         # Live background task belonging to this run.
         return f"background task (pid {pid})"
     return None
