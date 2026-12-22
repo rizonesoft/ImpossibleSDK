@@ -392,3 +392,77 @@ OVERALL: needs-attention
 ## Writer note: correction to the note on Windows descendants
 
 The note above says too much. What was tried and holds is `py.exe` with the interpreter that it starts: both end with the killed group, and `test_a_probe_that_takes_too_long_ends_launcher_and_interpreter_in_windows` checks that. A process that the interpreter itself starts was tried after round 10 and does live on. The probe starts none, but a launcher of another make that holds its interpreter in no job could leave it running. That was so before this change, is written at `_run_probe`, and is limited to one process for each try, since a stalled probe is not started again.
+
+## Round 11: none
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-22T04:03:27Z
+- Candidate: e83e32e3f2a7d13101406010120aee731248cc4c
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Skipped: astra (exited 1)
+- Lines: 1
+- Digest: 0555d87060386853
+
+No reviewer returned a review. This round is not an approval.
+
+## Round 12: none
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-22T04:05:20Z
+- Candidate: 128a963df4d9325d648c29e59a7e3087c1f4231e
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Skipped: astra (exited 1)
+- Lines: 1
+- Digest: 0555d87060386853
+
+No reviewer returned a review. This round is not an approval.
+
+## Round 13: astra (`gpt-6.3-astra` via `codex`)
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-22T04:09:20Z
+- Candidate: 128a963df4d9325d648c29e59a7e3087c1f4231e
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 30
+- Digest: 837c666266c74ca0
+
+## adversarial: needs-attention
+
+1. **P3.** A stale process-group descriptor corrupts the probe status. `tools/private_desktop.py:815,1049,1069-1073,1146` routes discovery through a supervisor that trusts `IMPOSSIBLE_TREE_PGID_FD`. If that descriptor has closed and the status pipe reuses its number, the supervisor mixes a PID with its JSON response. Reproduced with `python3 -B` by allocating and closing an `os.pipe()`, setting the environment variable to its former write descriptor and calling `_run_probe(["/bin/true"])`. The result was `JSONDecodeError: Extra data`, which escapes the retry loop. I could not establish a current caller that produces this stale descriptor.
+
+## integration: approve
+
+## source-defect: approve
+
+## consistency: approve
+
+## quality: needs-attention
+
+2. **P2.** The Windows timeout regression can pass when termination is broken. `tests/test_windows_capture.py:562,580-586` gives the interpreter a 60-second natural lifetime and accepts its eventual disappearance without enforcing a cleanup deadline.
+
+   **Path:** A loaded WSL machine takes several seconds per Windows Python launch, the condition this change explicitly addresses.
+
+   **Evidence:** Traced `tests/test_windows_capture.py:63-73,562,572,581-586`. Each liveness check launches another interpreter and can retry four times. With three seconds per successful check, twenty polling iterations exceed the fixture's lifetime. Disable termination while preserving the timeout exception and delay each liveness check by three seconds. The sleeping interpreter exits naturally and the final assertion passes.
+
+3. **P3.** The launcher regression can check the interpreter twice. `tests/test_windows_capture.py:560` uses a case-sensitive `endswith("py.exe")` to decide whether to record the parent. Configure `WINDOWS_PYTHON` with a valid Windows launcher path ending in `PY.EXE`. Both recorded PIDs then identify the interpreter, leaving launcher termination untested.
+
+## optimization: approve
+
+LENS adversarial: findings
+LENS integration: clean
+LENS source-defect: clean
+LENS consistency: clean
+LENS quality: findings
+LENS optimization: clean
+HIGHEST: P2
+OVERALL: needs-attention
+
+## Writer note: round 13
+
+The test's process now sleeps for an hour and is ended by the test if it lives on, and the launcher's name is compared without case. The stale `IMPOSSIBLE_TREE_PGID_FD` descriptor (P3) is as it was before this change, in the shared supervisor, and no caller makes one: left as it is.

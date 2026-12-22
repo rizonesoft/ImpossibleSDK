@@ -557,9 +557,9 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="im-probe-") as td:
             seen = Path(td) / "pids"
             # Only py.exe is a parent of its own. A direct interpreter's belongs to somebody else.
-            parent = "os.getppid()" if win_python[0].endswith("py.exe") else "os.getpid()"
+            parent = "os.getppid()" if win_python[0].lower().endswith("py.exe") else "os.getpid()"
             code = ("import os, time; "
-                    f"open({private_desktop._wsl_to_win(seen)!r}, 'w').write(f'{{os.getpid()}} {{{parent}}}'); time.sleep(60)")
+                    f"open({private_desktop._wsl_to_win(seen)!r}, 'w').write(f'{{os.getpid()}} {{{parent}}}'); time.sleep(3600)")
             alive = []
 
             def wait(proc, timeout=None):
@@ -578,12 +578,18 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                 with self.assertRaises(subprocess.TimeoutExpired):
                     private_desktop._run_probe([*win_python, "-c", code])
             self.assertEqual(alive, [True, True])
-            for pid in seen.read_text(encoding="utf-8").split():
+            # It would sleep for an hour, so an end within these checks is the probe's doing.
+            left = []
+            for pid in map(int, seen.read_text(encoding="utf-8").split()):
                 for _ in range(20):
-                    if not _win_pid_alive(win_python, int(pid)):
+                    if not _win_pid_alive(win_python, pid):
                         break
                     time.sleep(0.25)
-                self.assertFalse(_win_pid_alive(win_python, int(pid)), f"{pid} outlived its probe in Windows")
+                else:
+                    left.append(pid)
+            if left:
+                _win_kill_pid(win_python, int(seen.read_text(encoding="utf-8").split()[0]))
+            self.assertEqual(left, [], "outlived its probe in Windows")
 
     @unittest.skipIf(os.name == "nt", "the path from WSL")
     def test_owner_server_starts_after_the_interpreter_is_found(self):
