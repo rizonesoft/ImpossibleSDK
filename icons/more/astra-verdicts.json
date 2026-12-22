@@ -80,7 +80,7 @@
  "Money": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "898e0b2d93756dac",
+  "drawing": "9e1fb350b35a98ec",
   "reviewed": "2026-12-22"
  },
  "Wallet": {
@@ -218,7 +218,7 @@
  "MailEdit": {
   "verdict": "FIX",
   "defects": [
-   "Regular and accent, 16 px: the envelope\u2019s bottom stroke ends less than 1 px from the pencil\u2019s diagonal edge. Shorten the stroke by one pixel to restore a clear gap while retaining a fully inked end pixel."
+   "Regular and accent, 16 px: the envelope’s bottom stroke ends less than 1 px from the pencil’s diagonal edge. Shorten the stroke by one pixel to restore a clear gap while retaining a fully inked end pixel."
   ],
   "drawing": "235e24a07312afd5",
   "reviewed": "2026-12-22"
@@ -340,7 +340,7 @@
  "CalendarSettings": {
   "verdict": "FIX",
   "defects": [
-   "Filled, 20 px: The calendar cutout comes within roughly half a pixel of the gear\u2019s upper-left diagonal tooth. Enlarge the cutout locally to maintain a full 1 px clearance around the teeth.",
+   "Filled, 20 px: The calendar cutout comes within roughly half a pixel of the gear’s upper-left diagonal tooth. Enlarge the cutout locally to maintain a full 1 px clearance around the teeth.",
    "All styles, 20 px: The four diagonal gear teeth barely touch the circular rim, making them look detached. Extend their inner corners into the rim while preserving the outer silhouette and circular counter."
   ],
   "drawing": "4748ec34d1bc8f2f",
@@ -697,7 +697,7 @@
  "DatabaseLink": {
   "verdict": "FIX",
   "defects": [
-   "Filled, 16 and 20 px: The database has a large square cutout behind the chain, leaving excessive empty space around its curved left end and a sharp internal corner. Contour the knockout to the chain with a consistent 1 px clearance, preserving the cylinder\u2019s rounded base."
+   "Filled, 16 and 20 px: The database has a large square cutout behind the chain, leaving excessive empty space around its curved left end and a sharp internal corner. Contour the knockout to the chain with a consistent 1 px clearance, preserving the cylinder’s rounded base."
   ],
   "drawing": "cee8d926a8e31b8b",
   "reviewed": "2026-12-22"
@@ -747,7 +747,7 @@
  "CloudEdit": {
   "verdict": "FIX",
   "defects": [
-   "Filled, 16 and 20 px: The cloud\u2019s upper-right shoulder ends in an abrupt corner and a long straight sloping edge, making the cloud look clipped. Continue the smooth outer curve into the pencil knockout while preserving the 1 px clearance and the Regular silhouette."
+   "Filled, 16 and 20 px: The cloud’s upper-right shoulder ends in an abrupt corner and a long straight sloping edge, making the cloud look clipped. Continue the smooth outer curve into the pencil knockout while preserving the 1 px clearance and the Regular silhouette."
   ],
   "drawing": "89b262f75c1932e6",
   "reviewed": "2026-12-22"
@@ -911,7 +911,7 @@
  "NotebookSync": {
   "verdict": "FIX",
   "defects": [
-   "At 16 px in Regular and Accent, the enclosed space between the notebook\u2019s left edge and spine is only 1 px wide. Widen it to at least 2 px.",
+   "At 16 px in Regular and Accent, the enclosed space between the notebook’s left edge and spine is only 1 px wide. Widen it to at least 2 px.",
    "At 16 px in Filled, the knocked-out spine is only 1 px wide. Widen it to at least 2 px while preserving the notebook silhouette."
   ],
   "drawing": "95d96068e613b097",
@@ -1034,7 +1034,7 @@
  "NoteEdit": {
   "verdict": "FIX",
   "defects": [
-   "At 16 and 20 px in all three styles, the pencil\u2019s blunt upper-right end has partially inked terminal pixels, leaving a soft, frayed cap. Pixel-fit the 45-degree end so both corners finish with solid pixels while preserving the shaft\u2019s width and angle."
+   "At 16 and 20 px in all three styles, the pencil’s blunt upper-right end has partially inked terminal pixels, leaving a soft, frayed cap. Pixel-fit the 45-degree end so both corners finish with solid pixels while preserving the shaft’s width and angle."
   ],
   "drawing": "f38b023b22717d73",
   "reviewed": "2026-12-22"
@@ -1348,9 +1348,9 @@
  "LocationSettings": {
   "verdict": "FIX",
   "defects": [
-   "Regular and Accent, 16 and 20 px: The pin\u2019s missing lower-right flank leaves an oversized opening and weakens the location silhouette. Extend the flank towards the tip, cutting it back only where needed to maintain 1 px clearance from the gear.",
-   "Regular and Accent, 16 px: The pin\u2019s lower straight stroke ends in two grey pixels. Reposition the tip so the terminal pixel is fully inked.",
-   "Regular and Accent, 20 px: The pin\u2019s tip hooks upwards into a short, disconnected-looking return. Redraw the taper so both flanks meet in a clean, rounded point consistent with Filled."
+   "Regular and Accent, 16 and 20 px: The pin’s missing lower-right flank leaves an oversized opening and weakens the location silhouette. Extend the flank towards the tip, cutting it back only where needed to maintain 1 px clearance from the gear.",
+   "Regular and Accent, 16 px: The pin’s lower straight stroke ends in two grey pixels. Reposition the tip so the terminal pixel is fully inked.",
+   "Regular and Accent, 20 px: The pin’s tip hooks upwards into a short, disconnected-looking return. Redraw the taper so both flanks meet in a clean, rounded point consistent with Filled."
   ],
   "drawing": "501be40fa806a030",
   "reviewed": "2026-12-22"
@@ -1397,9 +1397,9 @@
  "StarEdit": {
   "verdict": "FIX",
   "defects": [
-   "Regular and Accent, 16 and 20 px: the star\u2019s upper-right stroke ends in grey, spreading its terminal across adjacent pixels. Adjust the endpoint at each size so the final pixel is fully inked.",
-   "Regular and Accent, 20 px: the star\u2019s lower inward-facing stroke has a soft, split terminal. Align its endpoint to a pixel centre for a solid finish.",
-   "Filled, 16 and 20 px: the diagonal cutback leaves small projecting hooks at both ends of the star\u2019s edge facing the pencil. Trim these projections into a clean, continuous cutback while retaining the 1 px clearance."
+   "Regular and Accent, 16 and 20 px: the star’s upper-right stroke ends in grey, spreading its terminal across adjacent pixels. Adjust the endpoint at each size so the final pixel is fully inked.",
+   "Regular and Accent, 20 px: the star’s lower inward-facing stroke has a soft, split terminal. Align its endpoint to a pixel centre for a solid finish.",
+   "Filled, 16 and 20 px: the diagonal cutback leaves small projecting hooks at both ends of the star’s edge facing the pencil. Trim these projections into a clean, continuous cutback while retaining the 1 px clearance."
   ],
   "drawing": "f3ff915b1256b2ce",
   "reviewed": "2026-12-22"
@@ -1422,7 +1422,7 @@
   "verdict": "FIX",
   "defects": [
    "Regular and Accent, 16 px and 20 px: both exposed ends of the star outline terminate in grey pixels. Adjust the straight segments and cap placement so each ends in a fully inked pixel while preserving clearance from the tick.",
-   "Filled, 16 px and 20 px: the rectangular cutback leaves a conspicuous squared-off notch and a dangling corner on the star\u2019s lower-right edge. Shape the knockout around the tick with a consistent 1 px gap."
+   "Filled, 16 px and 20 px: the rectangular cutback leaves a conspicuous squared-off notch and a dangling corner on the star’s lower-right edge. Shape the knockout around the tick with a consistent 1 px gap."
   ],
   "drawing": "14f966ad5bacadcf",
   "reviewed": "2026-12-22"
@@ -1430,7 +1430,7 @@
  "StarSettings": {
   "verdict": "FIX",
   "defects": [
-   "Regular and accent, 16 px and 20 px: the star\u2019s right-hand and lower-left straight strokes terminate in grey, partially inked pixels. Adjust both endpoints independently at each size so their round caps land on pixel centres and fully ink the terminal pixels."
+   "Regular and accent, 16 px and 20 px: the star’s right-hand and lower-left straight strokes terminate in grey, partially inked pixels. Adjust both endpoints independently at each size so their round caps land on pixel centres and fully ink the terminal pixels."
   ],
   "drawing": "e327b2b4485b6648",
   "reviewed": "2026-12-22"
@@ -1438,7 +1438,7 @@
  "StarProhibited": {
   "verdict": "FIX",
   "defects": [
-   "Regular and Accent, 16 px and 20 px: the star\u2019s right arm and lower-left leg terminate in grey, partially inked pixels. Adjust both straight stroke endpoints at each size so their terminal pixels are fully inked, retaining round caps and the clearance around the prohibition badge."
+   "Regular and Accent, 16 px and 20 px: the star’s right arm and lower-left leg terminate in grey, partially inked pixels. Adjust both straight stroke endpoints at each size so their terminal pixels are fully inked, retaining round caps and the clearance around the prohibition badge."
   ],
   "drawing": "25df68b76c1b1123",
   "reviewed": "2026-12-22"
@@ -1446,7 +1446,7 @@
  "StarArrowRight": {
   "verdict": "FIX",
   "defects": [
-   "Regular and Accent, 16 px and 20 px: the star\u2019s two open stroke ends beside the arrow finish with grey, partially inked pixels. Adjust both straight stroke endpoints to land on pixel centres and fully ink their terminal pixels while preserving the clear gap around the arrow."
+   "Regular and Accent, 16 px and 20 px: the star’s two open stroke ends beside the arrow finish with grey, partially inked pixels. Adjust both straight stroke endpoints to land on pixel centres and fully ink their terminal pixels while preserving the clear gap around the arrow."
   ],
   "drawing": "591418f8beeb6ff5",
   "reviewed": "2026-12-22"
@@ -1604,7 +1604,7 @@
  "BoxEdit": {
   "verdict": "FIX",
   "defects": [
-   "At 16 px, Regular and Accent omit the box\u2019s central vertical edge, leaving the top diamond and left wall reading like a graduation cap. Restore a short, crisp 1 px vertical edge beneath the front corner, matching the 20 px construction and maintaining the pencil clearance.",
+   "At 16 px, Regular and Accent omit the box’s central vertical edge, leaving the top diamond and left wall reading like a graduation cap. Restore a short, crisp 1 px vertical edge beneath the front corner, matching the 20 px construction and maintaining the pencil clearance.",
    "At 16 px, Filled lacks the corresponding vertical knockout between the box faces. Restore it to preserve the three-dimensional box metaphor and consistency with the 20 px selected state."
   ],
   "drawing": "799cd3d2e78d7cb7",
@@ -1717,7 +1717,7 @@
  "CameraEdit": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "e84e95b6c198d445",
+  "drawing": "4cc507b6f329dddc",
   "reviewed": "2026-12-22"
  },
  "PrintAdd": {
@@ -1777,7 +1777,7 @@
  "BeakerDismiss": {
   "verdict": "FIX",
   "defects": [
-   "Filled, 16 and 20 px: The beaker\u2019s right shoulder extends beyond the Regular silhouette and ends in a small horizontal spur above the vertical cutout. Trim the shoulder to match Regular and remove the spur, keeping a clean 1 px clearance around the dismiss cross."
+   "Filled, 16 and 20 px: The beaker’s right shoulder extends beyond the Regular silhouette and ends in a small horizontal spur above the vertical cutout. Trim the shoulder to match Regular and remove the spur, keeping a clean 1 px clearance around the dismiss cross."
   ],
   "drawing": "c9d39617c2159b3d",
   "reviewed": "2026-12-22"
@@ -1791,7 +1791,7 @@
  "BeakerAdd": {
   "verdict": "FIX",
   "defects": [
-   "Filled, 16 and 20 px: The flask\u2019s right shoulder projects past the vertical cutback, creating a pointed overhang and a stray partial pixel. Bring the shoulder directly into the cutback and preserve the 1 px clearance around the plus.",
+   "Filled, 16 and 20 px: The flask’s right shoulder projects past the vertical cutback, creating a pointed overhang and a stray partial pixel. Bring the shoulder directly into the cutback and preserve the 1 px clearance around the plus.",
    "Regular and accent, 16 and 20 px: The right diagonal shoulder ends in a partially inked pixel. Adjust the endpoint so its final pixel is fully solid at both sizes."
   ],
   "drawing": "b4c803b415ab0794",
@@ -1800,7 +1800,7 @@
  "BeakerEdit": {
   "verdict": "FIX",
   "defects": [
-   "Regular and Accent, 16 px and 20 px: the free end of the beaker\u2019s right sloping shoulder is partially inked. Adjust the endpoint at each size so the terminal pixel is fully solid while preserving the slope."
+   "Regular and Accent, 16 px and 20 px: the free end of the beaker’s right sloping shoulder is partially inked. Adjust the endpoint at each size so the terminal pixel is fully solid while preserving the slope."
   ],
   "drawing": "3a4378b9b4a757b6",
   "reviewed": "2026-12-22"
@@ -1814,7 +1814,7 @@
  "BeakerSettings": {
   "verdict": "FIX",
   "defects": [
-   "Regular and Accent, 16 px: the flask\u2019s right neck ends abruptly without the sloping shoulder visible in Filled and at 20 px. Extend it diagonally towards the gear, preserving the 1 px clearance, so the flask silhouette remains consistent and recognisable."
+   "Regular and Accent, 16 px: the flask’s right neck ends abruptly without the sloping shoulder visible in Filled and at 20 px. Extend it diagonally towards the gear, preserving the 1 px clearance, so the flask silhouette remains consistent and recognisable."
   ],
   "drawing": "3b4a5e10505f77f7",
   "reviewed": "2026-12-22"
@@ -1918,7 +1918,7 @@
   "verdict": "FIX",
   "defects": [
    "Regular and accent, 16 and 20 px: the upper diagonal of the paper plane ends in a grey pixel. Adjust its endpoint so the final pixel is fully inked at both sizes.",
-   "Filled, 16 and 20 px: the plane\u2019s nose has a blunt horizontal underside and a partially inked tip. Refine the nose and copy cutout to preserve the regular silhouette and give the tip a solid final pixel."
+   "Filled, 16 and 20 px: the plane’s nose has a blunt horizontal underside and a partially inked tip. Refine the nose and copy cutout to preserve the regular silhouette and give the tip a solid final pixel."
   ],
   "drawing": "d0768aed258bc344",
   "reviewed": "2026-12-22"
@@ -1932,8 +1932,8 @@
  "SendPerson": {
   "verdict": "FIX",
   "defects": [
-   "Regular and Accent, 16 and 20 px: The plane\u2019s upper diagonal ends in a grey, frayed pixel, especially at 20 px. Adjust the endpoint so the last pixel is fully inked.",
-   "Filled, 16 and 20 px: The plane extends much farther right than in Regular, creating a blunt horizontal ledge above the person\u2019s head. Match the Regular silhouette and cut the plane back around the person with a consistent 1 px clearance."
+   "Regular and Accent, 16 and 20 px: The plane’s upper diagonal ends in a grey, frayed pixel, especially at 20 px. Adjust the endpoint so the last pixel is fully inked.",
+   "Filled, 16 and 20 px: The plane extends much farther right than in Regular, creating a blunt horizontal ledge above the person’s head. Match the Regular silhouette and cut the plane back around the person with a consistent 1 px clearance."
   ],
   "drawing": "8c7e9e4e1e786fd4",
   "reviewed": "2026-12-22"
@@ -2015,7 +2015,7 @@
  "WarningShield": {
   "verdict": "FIX",
   "defects": [
-   "Regular and Accent, 16 px and 20 px: the triangle\u2019s right stroke ends too far above the shield, leaving 3 px and 4 px of clearance respectively. Extend it along the existing slope to leave a 1 px gap, matching the Filled silhouette and keeping the terminal pixel solid."
+   "Regular and Accent, 16 px and 20 px: the triangle’s right stroke ends too far above the shield, leaving 3 px and 4 px of clearance respectively. Extend it along the existing slope to leave a 1 px gap, matching the Filled silhouette and keeping the terminal pixel solid."
   ],
   "drawing": "399a03a928ba2df6",
   "reviewed": "2026-12-22"
@@ -2277,7 +2277,7 @@
  "BorderRight": {
   "verdict": "FIX",
   "defects": [
-   "Regular and accent, both sizes: the grid occupies 13 \u00d7 13 px at 16 px and 17 \u00d7 17 px at 20 px, leaving an extra pixel of whitespace on the right and bottom. Extend the right border and bottom grid edge to the live-area limits, preserving crisp 1 px strokes and clear dot spacing."
+   "Regular and accent, both sizes: the grid occupies 13 × 13 px at 16 px and 17 × 17 px at 20 px, leaving an extra pixel of whitespace on the right and bottom. Extend the right border and bottom grid edge to the live-area limits, preserving crisp 1 px strokes and clear dot spacing."
   ],
   "drawing": "10d8d565b67c6c64",
   "reviewed": "2026-12-22"
@@ -2327,7 +2327,7 @@
  "BorderTopBottomThick": {
   "verdict": "FIX",
   "defects": [
-   "Regular and accent, 16 px and 20 px: the border grid occupies 13\u00d713 and 17\u00d717 px respectively, leaving an extra pixel of whitespace on the right and bottom. Extend the grid to the full 14\u00d714 and 18\u00d718 px live areas and redistribute the dotted guides to preserve balanced spacing."
+   "Regular and accent, 16 px and 20 px: the border grid occupies 13×13 and 17×17 px respectively, leaving an extra pixel of whitespace on the right and bottom. Extend the grid to the full 14×14 and 18×18 px live areas and redistribute the dotted guides to preserve balanced spacing."
   ],
   "drawing": "7b6b9f0f3e7d5eef",
   "reviewed": "2026-12-22"
@@ -2737,7 +2737,7 @@
  "ArrowCircleUpRight": {
   "verdict": "FIX",
   "defects": [
-   "At 16 px and 20 px in Regular, Filled and Accent, the arrowhead\u2019s outer tip pixel is partially inked. Square the outer corner at the pixel level so both arms meet in one fully solid pixel, with a fully knocked-out tip in Filled."
+   "At 16 px and 20 px in Regular, Filled and Accent, the arrowhead’s outer tip pixel is partially inked. Square the outer corner at the pixel level so both arms meet in one fully solid pixel, with a fully knocked-out tip in Filled."
   ],
   "drawing": "5e6f809201e43a89",
   "reviewed": "2026-12-22"
@@ -3462,9 +3462,9 @@
  "NumberCircle0": {
   "verdict": "FIX",
   "defects": [
-   "At 16 px and 20 px in all three styles, the zero sits 0.5 px above the ring\u2019s centre, leaving 1 px more clearance below than above. Extend the zero\u2019s bottom edge by 1 px at each size to centre it while preserving crisp edges and 1 px stroke weight."
+   "The zero sits 0.5 px above the ring centre at both 16 px and 20 px in all three styles. Extend its bottom edge by 1 px, preserving the stroke weight and corner radii, to equalise the top and bottom clearances."
   ],
-  "drawing": "1ca60e4fbf522dac",
+  "drawing": "fa0a76b9d001b448",
   "reviewed": "2026-12-22"
  },
  "NumberCircle1": {
@@ -3510,9 +3510,11 @@
   "reviewed": "2026-12-22"
  },
  "NumberCircle8": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "db47664b15270544",
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px and 20 px in all three styles, the numeral has uninterrupted vertical sides and a straight crossbar, making it resemble a divided zero rather than an eight. Give the two bowls a distinct inward waist on both sides, widening the numeral as needed to preserve 2 px counters and crisp 1 px strokes."
+  ],
+  "drawing": "d9fa8ebcbd89d2d3",
   "reviewed": "2026-12-22"
  },
  "NumberCircle9": {
@@ -3674,7 +3676,7 @@
  "DocumentGlobe": {
   "verdict": "FIX",
   "defects": [
-   "At 16 px in all three styles, the globe\u2019s four outer counters narrow to approximately 1 px and become muddy. Rebalance the globe and meridians to provide at least 2 px of clear space in each counter while retaining the circular silhouette and 1 px strokes."
+   "At 16 px in all three styles, the globe’s four outer counters narrow to approximately 1 px and become muddy. Rebalance the globe and meridians to provide at least 2 px of clear space in each counter while retaining the circular silhouette and 1 px strokes."
   ],
   "drawing": "74b3a8668e4e7783",
   "reviewed": "2026-12-22"
@@ -3938,7 +3940,7 @@
  "BookGlobe": {
   "verdict": "FIX",
   "defects": [
-   "At 16 px in all three styles, the globe\u2019s outer counters between the meridian and rim are only 1 px wide at their widest point and nearly disappear at true size. Rework the globe geometry to give each outer counter at least 2 px of clear width while preserving the circular silhouette and 1 px strokes."
+   "At 16 px in all three styles, the globe’s outer counters between the meridian and rim are only 1 px wide at their widest point and nearly disappear at true size. Rework the globe geometry to give each outer counter at least 2 px of clear width while preserving the circular silhouette and 1 px strokes."
   ],
   "drawing": "7d5d4083f9c12309",
   "reviewed": "2026-12-22"
@@ -4030,8 +4032,8 @@
  "ShieldGlobe": {
   "verdict": "FIX",
   "defects": [
-   "All styles, 16 px and 20 px: The globe\u2019s outer counters are too narrow, approximately 1 px at 16 px and 1.5 px at 20 px even at their widest. Simplify the meridians or enlarge the globe to give the counters at least 2 px of clear space.",
-   "Regular and accent, 16 px: The shield\u2019s upper-right edge ends at the roof, losing the descending side visible at 20 px and in Filled. Restore a short vertical return with a rounded end while maintaining the 1 px clearance from the globe."
+   "All styles, 16 px and 20 px: The globe’s outer counters are too narrow, approximately 1 px at 16 px and 1.5 px at 20 px even at their widest. Simplify the meridians or enlarge the globe to give the counters at least 2 px of clear space.",
+   "Regular and accent, 16 px: The shield’s upper-right edge ends at the roof, losing the descending side visible at 20 px and in Filled. Restore a short vertical return with a rounded end while maintaining the 1 px clearance from the globe."
   ],
   "drawing": "5572935378f0c1e3",
   "reviewed": "2026-12-22"
@@ -4207,7 +4209,7 @@
  "FormMultiple": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "aa0178b0510243fd",
+  "drawing": "ec7852567b574a8a",
   "reviewed": "2026-12-22"
  },
  "ChartMultiple": {
@@ -4293,7 +4295,7 @@
  "BookmarkMultiple": {
   "verdict": "FIX",
   "defects": [
-   "At 16 and 20 px in Regular and Accent, the front bookmark\u2019s V-shaped notch has a grey apex pixel. Make it a single fully inked pixel while preserving the symmetric 45-degree diagonals.",
+   "At 16 and 20 px in Regular and Accent, the front bookmark’s V-shaped notch has a grey apex pixel. Make it a single fully inked pixel while preserving the symmetric 45-degree diagonals.",
    "At 16 and 20 px in all three styles, both lower tips of the front bookmark terminate in grey pixels. Align the tips to fully ink their final pixels without changing the silhouette."
   ],
   "drawing": "50eab609b8bd59bc",
@@ -4455,17 +4457,15 @@
   "reviewed": "2026-12-22"
  },
  "Form": {
-  "verdict": "FIX",
-  "defects": [
-   "Filled, 16 px and 20 px: The left edges of the knocked-out input fields spill grey pixels into the surrounding fill, making them heavier and softer than the right edges. Align the left contours to whole pixels and keep the knockout exactly 1 px wide, with antialiasing confined to the rounded corners."
-  ],
-  "drawing": "83b3268816056bde",
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "12347dbcf582c39e",
   "reviewed": "2026-12-22"
  },
  "PersonSquare": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "2b8da2ad17a26e2c",
+  "drawing": "109092a36717c27a",
   "reviewed": "2026-12-22"
  },
  "SoundWaveCircle": {
@@ -4783,7 +4783,7 @@
  "FlashPlay": {
   "verdict": "FIX",
   "defects": [
-   "Regular and Accent, 16 px and 20 px: the lightning bolt\u2019s upper horizontal open end and lower diagonal open end both finish in partially inked pixels. Adjust the endpoint positions and cap geometry so each terminal pixel is fully inked at both sizes."
+   "Regular and Accent, 16 px and 20 px: the lightning bolt’s upper horizontal open end and lower diagonal open end both finish in partially inked pixels. Adjust the endpoint positions and cap geometry so each terminal pixel is fully inked at both sizes."
   ],
   "drawing": "90a5f675f5db1a35",
   "reviewed": "2026-12-22"
@@ -4893,13 +4893,15 @@
  "PersonSquareAdd": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "20d7534f0e958eb1",
+  "drawing": "b335a524ce8d051c",
   "reviewed": "2026-12-22"
  },
  "PersonSquareCheckmark": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "811358da0b7695af",
+  "verdict": "FIX",
+  "defects": [
+   "At 16 and 20 px in all three styles, the torso is cut off at the head’s centreline, leaving a C-shaped fragment that weakens the person metaphor. Extend the shoulder contour to the right beneath the head and cut it back locally around the checkmark, preserving 1 px clearance."
+  ],
+  "drawing": "076d7ae5e53dca1e",
   "reviewed": "2026-12-22"
  },
  "SoundWaveCircleSubtract": {
@@ -4965,7 +4967,7 @@
  "RectangleLandscapeSparkle": {
   "verdict": "FIX",
   "defects": [
-   "Filled at 16 and 20 px: the oversized rectangular knockout makes the landscape rectangle read as a heavy L. Contour the knockout around the sparkle with 1 px clearance, restoring the rectangle\u2019s body and preserving the regular silhouette."
+   "Filled at 16 and 20 px: the oversized rectangular knockout makes the landscape rectangle read as a heavy L. Contour the knockout around the sparkle with 1 px clearance, restoring the rectangle’s body and preserving the regular silhouette."
   ],
   "drawing": "32ed06e0e4825fff",
   "reviewed": "2026-12-22"
@@ -5052,6 +5054,994 @@
   "verdict": "PASS",
   "defects": [],
   "drawing": "9da921ea6db8e3cd",
+  "reviewed": "2026-12-22"
+ },
+ "TableSelectRange": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c51687a71b226084",
+  "reviewed": "2026-12-22"
+ },
+ "TableCellCenter": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c7f7afc89b8b00da",
+  "reviewed": "2026-12-22"
+ },
+ "TableColumnTopBottom": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9adfa10a62fdca3a",
+  "reviewed": "2026-12-22"
+ },
+ "TableChecker": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3fd7d0618bee1036",
+  "reviewed": "2026-12-22"
+ },
+ "TableSimple": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9ffdfe6e8dd51ee0",
+  "reviewed": "2026-12-22"
+ },
+ "TableOffset": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Filled at 16 px and 20 px: the outer frame stops one pixel short on the right and bottom, leaving the table undersized and shifted up and left. Extend the frame to the full 1..15 and 1..19 live areas respectively, and redistribute the internal dividers on whole pixels while preserving the staggered rows."
+  ],
+  "drawing": "5069a37f511dcf3b",
+  "reviewed": "2026-12-22"
+ },
+ "TableInsertRow": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 px and 20 px: Both enclosed vertical knockouts are only 1 px wide. Widen them to at least 2 px while preserving the outer silhouette and balanced column widths."
+  ],
+  "drawing": "07845c49144523fe",
+  "reviewed": "2026-12-22"
+ },
+ "TableInsertColumn": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7f6fa64540b139f7",
+  "reviewed": "2026-12-22"
+ },
+ "TableDeleteRow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d26c2e914f22bfc7",
+  "reviewed": "2026-12-22"
+ },
+ "TableDeleteColumn": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a1c77f81d7b14d12",
+  "reviewed": "2026-12-22"
+ },
+ "TableMoveBelow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "71ca230afb99f691",
+  "reviewed": "2026-12-22"
+ },
+ "TableMoveAbove": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "43047109ef2b2237",
+  "reviewed": "2026-12-22"
+ },
+ "TableMoveRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b6fe2cbf837cdf49",
+  "reviewed": "2026-12-22"
+ },
+ "TableMoveLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d2b6b194367dd861",
+  "reviewed": "2026-12-22"
+ },
+ "TableStackAbove": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 px and 20 px: the enclosed vertical knockout in the lower table is only 1 px wide. Widen it to 2 px, centred on the table, while preserving the outer silhouette."
+  ],
+  "drawing": "d781400512ecb127",
+  "reviewed": "2026-12-22"
+ },
+ "TableStackBelow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e75bd693b3d55b3c",
+  "reviewed": "2026-12-22"
+ },
+ "TableStackLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a6d8f863aeecc51c",
+  "reviewed": "2026-12-22"
+ },
+ "TableStackRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "119a9f44d27f2829",
+  "reviewed": "2026-12-22"
+ },
+ "TableResizeColumn": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 px and 20 px: Both enclosed column-divider knockouts are only 1 px wide. Widen them to 2 px while preserving the outer silhouette and symmetric column spacing."
+  ],
+  "drawing": "fe3818249f7b708d",
+  "reviewed": "2026-12-22"
+ },
+ "TableResizeRow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7d94f25c91438dc6",
+  "reviewed": "2026-12-22"
+ },
+ "TableCellsMerge": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dd16f2a64d01db00",
+  "reviewed": "2026-12-22"
+ },
+ "TableCellsSplit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c8d54b33d3878479",
+  "reviewed": "2026-12-22"
+ },
+ "TableSplit": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Filled, 16 and 20 px: both tables sit half a pixel left of centre, with a 1 px left margin and 2 px right margin. Extend the right edge to x=15 and x=19 respectively, and redistribute the column dividers symmetrically.",
+   "Filled, 16 and 20 px: the enclosed vertical cutouts are only 1 px wide. Widen them to at least 2 px while preserving the outer silhouette and balanced column widths."
+  ],
+  "drawing": "a6a731e0ba2177fb",
+  "reviewed": "2026-12-22"
+ },
+ "TableFreezeRowDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "16ddafec93fbcfaa",
+  "reviewed": "2026-12-22"
+ },
+ "TableFreezeColumnDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a7901cfc5a9f27f8",
+  "reviewed": "2026-12-22"
+ },
+ "TableFreezeColumnAndRowDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d186071fbe7acb46",
+  "reviewed": "2026-12-22"
+ },
+ "TableCellAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "97330a4f68e2f7e9",
+  "reviewed": "2026-12-22"
+ },
+ "TableCellEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ab63bfdfaf2f5a0d",
+  "reviewed": "2026-12-22"
+ },
+ "TableColumnAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "73ed75c50c77a672",
+  "reviewed": "2026-12-22"
+ },
+ "TableSimpleCheckmark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9e1473b890c1b2ba",
+  "reviewed": "2026-12-22"
+ },
+ "TableOffsetAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3b19a8b32e6d9091",
+  "reviewed": "2026-12-22"
+ },
+ "TableOffsetSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8f2ba7682b316730",
+  "reviewed": "2026-12-22"
+ },
+ "LayoutColumnFour": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled at 16 px and 20 px: all three enclosed vertical cutouts are only 1 px wide. Widen them to at least 2 px and redistribute the four solid columns evenly while preserving the outer silhouette."
+  ],
+  "drawing": "f7dc15675e978d9f",
+  "reviewed": "2026-12-22"
+ },
+ "LayoutColumnFourFocusLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "877916993f939ebd",
+  "reviewed": "2026-12-22"
+ },
+ "LayoutColumnFourFocusCenterLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dda08d24c252c372",
+  "reviewed": "2026-12-22"
+ },
+ "LayoutColumnFourFocusCenterRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "060358191c419aba",
+  "reviewed": "2026-12-22"
+ },
+ "LayoutColumnFourFocusRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fd73224f27533a21",
+  "reviewed": "2026-12-22"
+ },
+ "LayoutRowFour": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a4dbd7638ff16df1",
+  "reviewed": "2026-12-22"
+ },
+ "LayoutRowFourFocusTop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "62e75a74a08bc092",
+  "reviewed": "2026-12-22"
+ },
+ "LayoutRowFourFocusCenterTop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "951024b0726bc1ab",
+  "reviewed": "2026-12-22"
+ },
+ "LayoutRowFourFocusCenterBottom": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "69fda979ba6940aa",
+  "reviewed": "2026-12-22"
+ },
+ "LayoutRowFourFocusBottom": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "17755580ce84b0c2",
+  "reviewed": "2026-12-22"
+ },
+ "LayoutAddBelow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b006c846817efdb2",
+  "reviewed": "2026-12-22"
+ },
+ "LayoutAddAbove": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "975d61ca898d813b",
+  "reviewed": "2026-12-22"
+ },
+ "PanelLeftText": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8afa01f3d46790c0",
+  "reviewed": "2026-12-22"
+ },
+ "PanelLeftHeader": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cbae4413be70b93b",
+  "reviewed": "2026-12-22"
+ },
+ "PanelLeftFocusRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "17b007efec3c0d17",
+  "reviewed": "2026-12-22"
+ },
+ "PanelRightGallery": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "69e591899a6b5b39",
+  "reviewed": "2026-12-22"
+ },
+ "PanelTopGallery": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "72baaf5649592c11",
+  "reviewed": "2026-12-22"
+ },
+ "PanelLeftAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "959ed18bbe7731e2",
+  "reviewed": "2026-12-22"
+ },
+ "PanelRightAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fc112194d327b04e",
+  "reviewed": "2026-12-22"
+ },
+ "PanelRightCursor": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c93564fbfcb2cc49",
+  "reviewed": "2026-12-22"
+ },
+ "PanelLeftTextAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d9af7e33cabd3c42",
+  "reviewed": "2026-12-22"
+ },
+ "PanelLeftTextDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "22c553924fe9134d",
+  "reviewed": "2026-12-22"
+ },
+ "PanelLeftHeaderAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "14d65782be546c9d",
+  "reviewed": "2026-12-22"
+ },
+ "AlignDistributeLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a07a9f4f8a9de5f5",
+  "reviewed": "2026-12-22"
+ },
+ "AlignDistributeRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0d8eecbd433f8808",
+  "reviewed": "2026-12-22"
+ },
+ "AlignDistributeTop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5e945a22f6a3aad8",
+  "reviewed": "2026-12-22"
+ },
+ "AlignDistributeBottom": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a385e6a94671e60d",
+  "reviewed": "2026-12-22"
+ },
+ "AlignSpaceEvenlyHorizontal": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1759c15eb8e79752",
+  "reviewed": "2026-12-22"
+ },
+ "AlignSpaceEvenlyVertical": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3fba418bd58072fe",
+  "reviewed": "2026-12-22"
+ },
+ "TextFirstLine": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3c02cbec1c2d75d1",
+  "reviewed": "2026-12-22"
+ },
+ "TextHanging": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "6e8f3b4b04a1fe15",
+  "reviewed": "2026-12-22"
+ },
+ "TextLineSpacing": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b97e949cf58e873b",
+  "reviewed": "2026-12-22"
+ },
+ "TextAddSpaceAfter": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8d9427c500f62830",
+  "reviewed": "2026-12-22"
+ },
+ "TextAddSpaceBefore": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "285d7d65459f4a33",
+  "reviewed": "2026-12-22"
+ },
+ "CodeCS": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "99088d8ec5049ae4",
+  "reviewed": "2026-12-22"
+ },
+ "CodeCSRectangle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2261b4d51d3234bd",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentCS": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4c105cc6fc533a88",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentCSS": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "99d88d1337eeacf1",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentCSV": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9dc728680c4f9638",
+  "reviewed": "2026-12-22"
+ },
+ "CodeFS": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "344ca0e9d8646b13",
+  "reviewed": "2026-12-22"
+ },
+ "CodeFSRectangle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ca73a59789e051ab",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentFS": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e44751065df5e330",
+  "reviewed": "2026-12-22"
+ },
+ "CodeJS": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "452d445135129dab",
+  "reviewed": "2026-12-22"
+ },
+ "CodeJSRectangle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d62e2a21622adc88",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentJS": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "001b906411382317",
+  "reviewed": "2026-12-22"
+ },
+ "CodePY": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "46b8677baaedaf02",
+  "reviewed": "2026-12-22"
+ },
+ "CodePYRectangle": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Filled, 16 px and 20 px: the P counter is only 1 px high. Extend the bowl downward by 1 px to give the counter at least 2 px of clear height while retaining the 1 px stroke."
+  ],
+  "drawing": "87df19b3482ac483",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentPY": {
+  "verdict": "FIX",
+  "defects": [
+   "The P counter is only 1 px high at 16 px in Regular, Filled and Accent. Increase its clear height to at least 2 px while preserving the 1 px strokes and separation from the document."
+  ],
+  "drawing": "272e48f2b0f8c117",
+  "reviewed": "2026-12-22"
+ },
+ "CodeRB": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a23fc41f91eb4825",
+  "reviewed": "2026-12-22"
+ },
+ "CodeRBRectangle": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px in both Regular and Filled, the R counter and both B counters are only 1 px high, and the upper B counter is only 1 px wide. Redraw the lettering with counters at least 2 × 2 px, enlarging the rectangle vertically as needed while preserving the 1 px clearances."
+  ],
+  "drawing": "a2f827ffb8ea791a",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentRB": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px in all three styles, the R counter and both B counters are only 1 px high. Increase the lettering from 5 to 7 px high and shorten the document body accordingly, preserving the 1 px separation, so every counter has at least 2 px of clear height."
+  ],
+  "drawing": "547f2a6b3dfc90fe",
+  "reviewed": "2026-12-22"
+ },
+ "CodeTS": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f2b3de99b80cec56",
+  "reviewed": "2026-12-22"
+ },
+ "CodeTSRectangle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "485fb2d56238b56f",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentTS": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5a2dcf384387c1f4",
+  "reviewed": "2026-12-22"
+ },
+ "CodeVB": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "95d714e69fa5b5b8",
+  "reviewed": "2026-12-22"
+ },
+ "CodeVBRectangle": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px in both Regular and Filled, the B's upper counter is only 1×1 px and its lower counter is 2×1 px. Redraw the B to give both counters at least 2×2 px of clear space, preserving the 1 px strokes and separation from the frame."
+  ],
+  "drawing": "711627cc49ab57bc",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentVB": {
+  "verdict": "FIX",
+  "defects": [
+   "At 16 px in Regular, Filled and Accent, both counters of the B are only 1 px high. Redraw the VB lettering to give each counter at least 2 px of clear height while retaining the 1 px strokes and document gap."
+  ],
+  "drawing": "74ca39895d4af701",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentYML": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "723c24050bd4ba4c",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentCode": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "da571a1a3a5ed569",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentHeader": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8dc06d72dd478593",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentFooter": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "da22b171054d8081",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentHeaderFooter": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5321ea9306c6a077",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentBorder": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0bb4de1dd9f135a3",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentMargins": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "47cd1518a126220c",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentWidth": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f8ea1d91ab44de95",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentOnePageColumns": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1f0a1e82ac09cc8d",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentPageBreak": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7c250a91107a55d3",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentBulletList": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1070b38d3fff4589",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentHeaderDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f3ae15986edbe268",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentHeaderArrowDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "58dd193c9c6e1037",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentOnePageAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "97a66e3769e8bdc0",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentOnePageArrowDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fd147e5a5b8bf459",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentOnePageLink": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "297598157daa4293",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentOnePageSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e483579a2aa5cd5f",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentBulletListClock": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fc174f53290c0c96",
+  "reviewed": "2026-12-22"
+ },
+ "DocumentBulletListArrowLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "82e3e94ef7c35534",
+  "reviewed": "2026-12-22"
+ },
+ "WeatherRain": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2d154c4979bd0d50",
+  "reviewed": "2026-12-22"
+ },
+ "WeatherDrizzle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "205199d9ac8b688b",
+  "reviewed": "2026-12-22"
+ },
+ "WeatherSnow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7ba7add8f267a362",
+  "reviewed": "2026-12-22"
+ },
+ "WeatherRainSnow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "30c55556243fcd94",
+  "reviewed": "2026-12-22"
+ },
+ "WeatherFog": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8f494da855e6f5b2",
+  "reviewed": "2026-12-22"
+ },
+ "WeatherThunderstorm": {
+  "verdict": "FIX",
+  "defects": [
+   "All styles, 16 and 20 px: both corners of the lightning bolt's horizontal run terminate in grey pixels, softening the zigzag. Align both vertices to pixel centres and fully ink the corner pixels while retaining the 45-degree diagonals.",
+   "Filled, 16 and 20 px: the cloud knockout leaves a small angular spur beside the bolt's upper diagonal. Reshape the cutback to maintain a clean, continuous 1 px gap around the bolt."
+  ],
+  "drawing": "740bae31d9b7c99b",
+  "reviewed": "2026-12-22"
+ },
+ "WeatherCloudy": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "75670ec012d91128",
+  "reviewed": "2026-12-22"
+ },
+ "WeatherPartlyCloudyDay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8befd913cf4a66f1",
+  "reviewed": "2026-12-22"
+ },
+ "WeatherSunnyHigh": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "43bcb1d989632036",
+  "reviewed": "2026-12-22"
+ },
+ "WeatherSunnyLow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9a31ce88a2318cd2",
+  "reviewed": "2026-12-22"
+ },
+ "WeatherSqualls": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d9b0c2d4b2f4a87a",
+  "reviewed": "2026-12-22"
+ },
+ "EmojiSad": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3c58f396186c5c02",
+  "reviewed": "2026-12-22"
+ },
+ "EmojiSadSlight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3a6a9fd9276b2da3",
+  "reviewed": "2026-12-22"
+ },
+ "EmojiSmileSlight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8c8f516335cd7089",
+  "reviewed": "2026-12-22"
+ },
+ "EmojiMeh": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cfdba768c44b84f7",
+  "reviewed": "2026-12-22"
+ },
+ "EmojiSurprise": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c04a04f65a789596",
+  "reviewed": "2026-12-22"
+ },
+ "EmojiAngry": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0b69ae13c36d09fe",
+  "reviewed": "2026-12-22"
+ },
+ "FoodEgg": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "bb3a5bb21a0b9bf2",
+  "reviewed": "2026-12-22"
+ },
+ "FoodToast": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cd5c8f7590bb49c1",
+  "reviewed": "2026-12-22"
+ },
+ "FoodCake": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e87eb82a117178d8",
+  "reviewed": "2026-12-22"
+ },
+ "FoodFish": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled at 16 px: the eye knockout is only 1 × 1 px, below the 2 px minimum for enclosed counters. Enlarge it to a crisp 2 × 2 px knockout, matching the 20 px treatment."
+  ],
+  "drawing": "544ecb0429c55d5b",
+  "reviewed": "2026-12-22"
+ },
+ "DrinkWine": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "51363a3643ad316d",
+  "reviewed": "2026-12-22"
+ },
+ "DrinkMargarita": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Filled, 16 px and 20 px: both ends of the horizontal rim have grey terminal pixels. Snap the rim ends to pixel centres so both outermost pixels are fully inked.",
+   "Filled, 16 px and 20 px: the enclosed liquid-line knockout is only 1 px high and has partially inked ends. Make it at least 2 px high with clean, pixel-aligned boundaries."
+  ],
+  "drawing": "2b133f36b712f84f",
+  "reviewed": "2026-12-22"
+ },
+ "DrinkBeer": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d64cc0cba0e7bb60",
+  "reviewed": "2026-12-22"
+ },
+ "DrinkToGo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "46455f5a1a95f14d",
+  "reviewed": "2026-12-22"
+ },
+ "DrinkBottle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5aeee903ff5bb4ac",
+  "reviewed": "2026-12-22"
+ },
+ "SportBasketball": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c51ced4d8ef20df8",
+  "reviewed": "2026-12-22"
+ },
+ "SportBaseball": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "81b4fcbfec0783d0",
+  "reviewed": "2026-12-22"
+ },
+ "Dumbbell": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "78394c2383691be3",
+  "reviewed": "2026-12-22"
+ },
+ "Refrigerator": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "01eaa7f4b364e966",
+  "reviewed": "2026-12-22"
+ },
+ "Oven": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "624b8954ffaa3f93",
+  "reviewed": "2026-12-22"
+ },
+ "Microwave": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3a0b766daad14474",
+  "reviewed": "2026-12-22"
+ },
+ "Washer": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b66e945906b7c5dd",
+  "reviewed": "2026-12-22"
+ },
+ "Couch": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4f2fbf93ff3364ce",
+  "reviewed": "2026-12-22"
+ },
+ "Bed": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "60385ccca3bd3790",
+  "reviewed": "2026-12-22"
+ },
+ "Desk": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 px and 20 px: The enclosed drawer cutout is only 1 px high. Increase it to 2 px high while keeping it centred in the drawer unit and preserving the outer silhouette."
+  ],
+  "drawing": "d261a37320efca2e",
+  "reviewed": "2026-12-22"
+ },
+ "Hourglass": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular, 16 and 20 px: All four vertical shoulders have a grey pixel where they meet the diagonals. Snap these junctions to pixel centres so each shoulder ends in a fully inked pixel and flows cleanly into the 45-degree diagonal.",
+   "Regular and Filled, 16 and 20 px: The bottom rail falls one pixel short of the live-area boundary, leaving the hourglass visibly high. Extend the silhouette to fill the prescribed height and centre it vertically.",
+   "Filled, 16-unit vector: The diagonal shoulders begin half a unit closer to the rails than in Regular. Match the Regular outer contour exactly so selecting the glyph does not change its silhouette."
+  ],
+  "drawing": "be59c6066ac13f1c",
+  "reviewed": "2026-12-22"
+ },
+ "HourglassOneQuarter": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 px and 20 px: The vertical walls at all four shoulders have partially inked pixels where they meet the diagonals. Snap the junctions to the pixel grid so each wall ends in a solid pixel and transitions cleanly into the 45-degree stroke.",
+   "Regular and Accent, 16 px and 20 px: The lower sand pile has a faint apex and unevenly shaded sides. Redraw it as a crisp, symmetric triangle with a solid central apex and equally inked base pixels.",
+   "Regular and Accent, 16 px and 20 px: The hourglass spans only 13 and 17 pixels vertically, respectively. Extend the silhouette to fill the required 14 and 18 pixel live areas while preserving the proportions."
+  ],
+  "drawing": "5f01a72e02686d27",
+  "reviewed": "2026-12-22"
+ },
+ "HourglassThreeQuarter": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 and 20 px: the hourglass is undersized. Its longest side spans 13 px and 17 px respectively. Extend the top and bottom rails to fill the 14 px and 18 px live areas, keeping the waist centred.",
+   "Regular and Accent, 16 and 20 px: the four outer shoulders have conspicuous grey pixels where the vertical walls meet the diagonals. Snap these transitions to fully inked pixels for a crisp, continuous outline."
+  ],
+  "drawing": "c7ffd27c57fe4a93",
+  "reviewed": "2026-12-22"
+ },
+ "Umbrella": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4fafa25daba4ceca",
+  "reviewed": "2026-12-22"
+ },
+ "Balloon": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b8803b04e985975a",
+  "reviewed": "2026-12-22"
+ },
+ "Tent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "04c34fd3771d503b",
+  "reviewed": "2026-12-22"
+ },
+ "Shirt": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1caceefd0eeda789",
+  "reviewed": "2026-12-22"
+ },
+ "BowTie": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "49c76fb6b6b68c57",
+  "reviewed": "2026-12-22"
+ },
+ "TreeEvergreen": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3365a037d0dab7ee",
+  "reviewed": "2026-12-22"
+ },
+ "TreeDeciduous": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2171842692f956eb",
+  "reviewed": "2026-12-22"
+ },
+ "Luggage": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c047a6552d24ac2c",
+  "reviewed": "2026-12-22"
+ },
+ "Elevator": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d3cfab0633350dfc",
+  "reviewed": "2026-12-22"
+ },
+ "Pill": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "952bead089755c60",
   "reviewed": "2026-12-22"
  }
 }

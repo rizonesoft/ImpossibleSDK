@@ -409,8 +409,8 @@
  "RevealPasswordMedium": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "5e8d15ebe6af3320",
-  "reviewed": "2026-12-15"
+  "drawing": "9d11f115dce4fa63",
+  "reviewed": "2026-12-22"
  },
  "ChromeClose": {
   "verdict": "PASS",
@@ -510,18 +510,17 @@
  "Save": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "c8f9220d3b4e125e",
-  "reviewed": "2026-12-15"
+  "drawing": "f5ae333ffc4e6c49",
+  "reviewed": "2026-12-22"
  },
  "SaveAs": {
   "verdict": "FIX",
   "defects": [
-   "Regular and Accent, 16 and 20 px: The lower label's horizontal strokes end in grey pixels beside the pencil. Snap the cutbacks to whole pixels so both strokes finish solidly while retaining the 1 px clearance.",
-   "Regular and Accent, 16 and 20 px: The disk's right edge above the pencil and the detached lower-right corner have partially inked stroke ends. Adjust the cutback geometry so their terminal pixels are fully inked.",
-   "Filled, 16 px: The pencil's diagonal knockout collapses into a grey, uneven seam between the tip and barrel. Align the knockout to the pixel centres so it reads as a continuous, clean separation."
+   "Regular and Accent, 16 and 20 px: The upper and lower horizontal strokes of the disk’s lower label and the right outer vertical stroke end in partially inked pixels beside the pencil. Snap these cutbacks to whole pixels so each stroke ends solidly while retaining the 1 px clearance.",
+   "Filled, 16 and 20 px: The diagonal knockout separating the pencil tip from its body becomes pinched and uneven, especially at 16 px. Align it to the pixel grid and preserve a continuous, clearly open 1 px separation."
   ],
-  "drawing": "97eb650e53708f6c",
-  "reviewed": "2026-12-15"
+  "drawing": "6c4cad66b6da35ed",
+  "reviewed": "2026-12-22"
  },
  "Cut": {
   "verdict": "FIX",
@@ -666,8 +665,8 @@
  "View": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "074fe667de69181c",
-  "reviewed": "2026-12-15"
+  "drawing": "a2f3a5b1dc19532e",
+  "reviewed": "2026-12-22"
  },
  "Hide": {
   "verdict": "PASS",
@@ -788,8 +787,8 @@
  "TimeLanguage": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "918bc9343185aeee",
-  "reviewed": "2026-12-15"
+  "drawing": "e0962e053fe04a23",
+  "reviewed": "2026-12-22"
  },
  "Game": {
   "verdict": "PASS",
@@ -899,14 +898,14 @@
  "Camera": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "b6f68f4b59d82d9c",
-  "reviewed": "2026-12-15"
+  "drawing": "bfde1e8748574f16",
+  "reviewed": "2026-12-22"
  },
  "Speakers": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "5255ebcaf585d715",
-  "reviewed": "2026-12-15"
+  "drawing": "8e6e3bada1d07cc3",
+  "reviewed": "2026-12-22"
  },
  "Headphone": {
   "verdict": "PASS",
@@ -987,8 +986,8 @@
  "Globe": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "c658ec031248ac57",
-  "reviewed": "2026-12-15"
+  "drawing": "1fc5f230cab89b53",
+  "reviewed": "2026-12-22"
  },
  "DeveloperTools": {
   "verdict": "FIX",
@@ -1065,8 +1064,8 @@
  "ZipFolder": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "7da41749314f7737",
-  "reviewed": "2026-12-15"
+  "drawing": "107aa59548e8ae64",
+  "reviewed": "2026-12-22"
  },
  "Video": {
   "verdict": "PASS",
@@ -2095,7 +2094,7 @@
  "NetworkOffline": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "749d71f343469567",
+  "drawing": "e188a9dab805217b",
   "reviewed": "2026-12-22"
  },
  "BatteryCharging8": {
@@ -2785,7 +2784,7 @@
  "NetworkConnectedCheckmark": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "5d05ef4e4c861f7e",
+  "drawing": "57dde556e62815ff",
   "reviewed": "2026-12-22"
  },
  "EthernetAni1": {
@@ -2809,13 +2808,13 @@
  "StatusVPN": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "52349da249949e4a",
+  "drawing": "53aed2599147e8dc",
   "reviewed": "2026-12-22"
  },
  "VPN": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "fec18f292f32a5cc",
+  "drawing": "ce85e9100b1d91fe",
   "reviewed": "2026-12-22"
  },
  "StatusSecured": {
@@ -3435,7 +3434,7 @@
  "AttachCamera": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "f7d8a01960e3da4e",
+  "drawing": "5f841048dc653b57",
   "reviewed": "2026-12-22"
  },
  "DisconnectDrive": {
@@ -3447,7 +3446,7 @@
  "CameraArrowUp": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "54d2ada9c337a425",
+  "drawing": "672b097e629defb6",
   "reviewed": "2026-12-22"
  },
  "MapDrive": {
@@ -5023,9 +5022,9 @@
  "OverwriteWordsFill": {
   "verdict": "FIX",
   "defects": [
-   "Regular and accent, 16 px and 20 px: the solid word container has four square corners. Give all four outer corners a 1-unit radius, preserving the current bounds and letter knockouts."
+   "Regular and accent, 16 px and 20 px: the solid word container has four square corners. Apply a 1-unit radius to all four outer corners while preserving the pixel-aligned straight edges."
   ],
-  "drawing": "1415e6a4f3061035",
+  "drawing": "4379c75e51c6a4a6",
   "reviewed": "2026-12-22"
  },
  "JoinWordsFill": {
@@ -5733,7 +5732,7 @@
  "Webcam": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "85cd6bd16607e476",
+  "drawing": "1bcd82204f30d2e3",
   "reviewed": "2026-12-22"
  },
  "Webcam2": {
@@ -5751,7 +5750,7 @@
  "Projector": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "7d1ea3a6b0249879",
+  "drawing": "e1694cd6c1125346",
   "reviewed": "2026-12-22"
  },
  "Headset": {
@@ -5997,7 +5996,7 @@
  "Preview": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "6f1aeecc2d11f209",
+  "drawing": "cacebb5f3a670b51",
   "reviewed": "2026-12-22"
  },
  "ClipboardList": {
@@ -6141,7 +6140,7 @@
  "Bullseye": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "371bfc395484523d",
+  "drawing": "ebd897e25b0eba30",
   "reviewed": "2026-12-22"
  },
  "Equalizer": {
@@ -6159,7 +6158,7 @@
  "Safe": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "c66c91c710dd6b46",
+  "drawing": "42fd5454364e9204",
   "reviewed": "2026-12-22"
  },
  "Reminder": {
@@ -7290,7 +7289,7 @@
  "PinyinIMELogo2": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "081cd625841390e0",
+  "drawing": "e1198cc59593492e",
   "reviewed": "2026-12-22"
  },
  "JpnRomanji": {
@@ -7496,7 +7495,7 @@
  "ClosedCaptionsInternational": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "ee33c6c61e712ad5",
+  "drawing": "e87f73f5bf3c2a6e",
   "reviewed": "2026-12-22"
  },
  "Label": {
@@ -7587,7 +7586,7 @@
  "RoamingInternational": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "af6de6ffb33728d0",
+  "drawing": "aac3e71648cde054",
   "reviewed": "2026-12-22"
  },
  "SettingsBattery": {
@@ -7898,10 +7897,9 @@
  "WebSearch": {
   "verdict": "FIX",
   "defects": [
-   "Regular and Accent at 16 px: the equator and meridians stop too early, making the globe read as an open C with a hook. Extend the globe grid towards the magnifier, retaining the 1 px clearance, so the web metaphor reads as clearly as at 20 px.",
-   "Filled at 16 px: the globe has conspicuous square-cut ends beside and below the magnifier. Cut the globe back along the magnifier’s contour with a consistent 1 px gap and preserve the Regular silhouette."
+   "Regular and Accent at 16 px: the globe’s equator stops just past the left meridian, and the meridian ends in a short dangling stub. The globe reads like a clock. Extend the equator across the globe and continue the lower meridian, matching the 20 px construction while preserving the 1 px clearance around the magnifier."
   ],
-  "drawing": "a1b08ffd94e896ef",
+  "drawing": "bde1955be2860aef",
   "reviewed": "2026-12-22"
  },
  "DevUpdate": {
@@ -8083,9 +8081,11 @@
   "reviewed": "2026-12-22"
  },
  "StorageTape": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "c0a4d73d20943aaa",
+  "verdict": "FIX",
+  "defects": [
+   "Regular, 16 and 20 px: the lower trapezoidal counter is only 1 px high. Raise its horizontal stroke by 1 px and extend both 45-degree sides to give the counter 2 px of clear height. Match the revised detail in Filled."
+  ],
+  "drawing": "fa8952abac76194e",
   "reviewed": "2026-12-22"
  },
  "StorageNetworkWireless": {
@@ -8175,7 +8175,7 @@
  "BodyCam": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "48870d3e4d60eeb0",
+  "drawing": "ef592afe35d941c9",
   "reviewed": "2026-12-22"
  },
  "Earbud": {
@@ -8921,7 +8921,7 @@
  "MultimediaPMP": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "36273d15cf1321bd",
+  "drawing": "20939423cf873224",
   "reviewed": "2026-12-22"
  },
  "MultimediaDMP": {
@@ -9147,7 +9147,7 @@
  "NUIIris": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "89946c8b7913b75b",
+  "drawing": "72528ac653361c73",
   "reviewed": "2026-12-22"
  },
  "NUIFPRollRightHand": {

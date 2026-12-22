@@ -9237,8 +9237,8 @@ class IconSet(unittest.TestCase):
             '  im_allocator a={pa,pr,pf,GetProcessHeap()}; im_rect r={0,0,20*IM_ONE,20*IM_ONE};\n'
             '  if(!im_icon_draw_ex(&s,a,id,IM_ICON_REGULAR,r,0xFFFF00FFu,0xFF0078D4u,NULL,NULL,IM_ONE,IM_ONE,false,false)) return -1;\n'
             '  int ch=0; for(int i=0;i<400;i++) ch+=buf[i]!=0x00222222u;\n  return ch;\n}\n'
-            'int main(void){\n  im_icon_id first=IM_ICON_TABLE, last=(im_icon_id)(IM_ICON_MORE_END-1);\n'
-            '  if((int)first!=(int)IM_ICON_COUNT || (int)last<(int)first || (int)IM_ICON_ID_LIMIT!=65535) return 2;\n'
+            'int main(void){\n  im_icon_id first=(im_icon_id)IM_ICON_COUNT, last=(im_icon_id)(IM_ICON_MORE_END-1);\n'
+            '  if((int)IM_ICON_TABLE<(int)first || (int)IM_ICON_TABLE>(int)last || (int)IM_ICON_ID_LIMIT!=65535) return 2;\n'
             '  if(drawn(IM_ICON_SETTINGS)<=0) return 3;\n'
             '#ifdef ADD\n  im_icon_add_more();\n  if(drawn(first)<=0 || drawn(last)<=0) return 4;\n'
             '#else\n  if(drawn(first)!=0 || drawn(last)!=0) return 5;\n#endif\n  return 0;\n}\n')

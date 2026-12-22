@@ -17762,7 +17762,9 @@
   ],
   "mirror": false,
   "codepoint": "U+E76E",
-  "fluent": []
+  "fluent": [
+   "Emoji Laugh"
+  ]
  },
  {
   "name": "Emoji3",
@@ -26234,24 +26236,6 @@
   "fluent": []
  },
  {
-  "name": "Table",
-  "role": "layout",
-  "meaning": "a table: three rows and three columns",
-  "styles": [
-   "regular",
-   "filled"
-  ],
-  "sizes": [
-   16,
-   20
-  ],
-  "mirror": false,
-  "codepoint": null,
-  "fluent": [
-   "Table"
-  ]
- },
- {
   "name": "Text",
   "role": "text",
   "meaning": "text: a capital T",
@@ -26728,6 +26712,25 @@
   ]
  },
  {
+  "name": "DocumentBorder",
+  "role": "file",
+  "meaning": "a border round a page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Border"
+  ]
+ },
+ {
   "name": "DocumentBriefcase",
   "role": "file",
   "meaning": "a document for work",
@@ -26744,6 +26747,24 @@
   "codepoint": null,
   "fluent": [
    "Document Briefcase"
+  ]
+ },
+ {
+  "name": "DocumentCode",
+  "role": "file",
+  "meaning": "a document with code",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Code"
   ]
  },
  {
@@ -26766,6 +26787,63 @@
   ]
  },
  {
+  "name": "DocumentCS",
+  "role": "file",
+  "meaning": "a document in C sharp",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document CS"
+  ]
+ },
+ {
+  "name": "DocumentCSS",
+  "role": "file",
+  "meaning": "a document in CSS",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document CSS"
+  ]
+ },
+ {
+  "name": "DocumentCSV",
+  "role": "file",
+  "meaning": "a document in CSV",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document CSV"
+  ]
+ },
+ {
   "name": "DocumentDatabase",
   "role": "file",
   "meaning": "a document with a database",
@@ -26782,6 +26860,44 @@
   "codepoint": null,
   "fluent": [
    "Document Database"
+  ]
+ },
+ {
+  "name": "DocumentFooter",
+  "role": "file",
+  "meaning": "the foot of a page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Footer"
+  ]
+ },
+ {
+  "name": "DocumentFS",
+  "role": "file",
+  "meaning": "a document in F sharp",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document FS"
   ]
  },
  {
@@ -26804,6 +26920,25 @@
   ]
  },
  {
+  "name": "DocumentHeader",
+  "role": "file",
+  "meaning": "the head of a page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Header"
+  ]
+ },
+ {
   "name": "DocumentImage",
   "role": "file",
   "meaning": "a document with a picture",
@@ -26820,6 +26955,25 @@
   "codepoint": null,
   "fluent": [
    "Document Image"
+  ]
+ },
+ {
+  "name": "DocumentJS",
+  "role": "file",
+  "meaning": "a document in JavaScript",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document JS"
   ]
  },
  {
@@ -26861,6 +27015,25 @@
   ]
  },
  {
+  "name": "DocumentMargins",
+  "role": "file",
+  "meaning": "the margins of a page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Margins"
+  ]
+ },
+ {
   "name": "DocumentPercent",
   "role": "file",
   "meaning": "a share of a document",
@@ -26877,6 +27050,44 @@
   "codepoint": null,
   "fluent": [
    "Document Percent"
+  ]
+ },
+ {
+  "name": "DocumentPY",
+  "role": "file",
+  "meaning": "a document in Python",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document PY"
+  ]
+ },
+ {
+  "name": "DocumentRB",
+  "role": "file",
+  "meaning": "a document in Ruby",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document RB"
   ]
  },
  {
@@ -26934,6 +27145,82 @@
   "codepoint": null,
   "fluent": [
    "Document Target"
+  ]
+ },
+ {
+  "name": "DocumentTS",
+  "role": "file",
+  "meaning": "a document in TypeScript",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document TS"
+  ]
+ },
+ {
+  "name": "DocumentVB",
+  "role": "file",
+  "meaning": "a document in Visual Basic",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document VB"
+  ]
+ },
+ {
+  "name": "DocumentWidth",
+  "role": "file",
+  "meaning": "as wide as the page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Width"
+  ]
+ },
+ {
+  "name": "DocumentYML",
+  "role": "file",
+  "meaning": "a document in YAML",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document YML"
   ]
  },
  {
@@ -29007,6 +29294,43 @@
   ]
  },
  {
+  "name": "Table",
+  "role": "layout",
+  "meaning": "a table: three rows and three columns",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Default",
+   "Table"
+  ]
+ },
+ {
+  "name": "TableChecker",
+  "role": "layout",
+  "meaning": "a table with every other cell shaded",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Checker"
+  ]
+ },
+ {
   "name": "TableCopy",
   "role": "layout",
   "meaning": "copy a table",
@@ -29064,6 +29388,42 @@
   ]
  },
  {
+  "name": "TableOffset",
+  "role": "layout",
+  "meaning": "a table whose rows are shifted",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Offset"
+  ]
+ },
+ {
+  "name": "TableSimple",
+  "role": "layout",
+  "meaning": "a table of two by two",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Simple"
+  ]
+ },
+ {
   "name": "TableSparkle",
   "role": "layout",
   "meaning": "a table, made by an assistant",
@@ -29083,6 +29443,24 @@
   ]
  },
  {
+  "name": "TableSplit",
+  "role": "layout",
+  "meaning": "one table made into two",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Split"
+  ]
+ },
+ {
   "name": "TextAdd",
   "role": "text",
   "meaning": "add text",
@@ -29098,6 +29476,23 @@
   "codepoint": null,
   "fluent": [
    "Text Add"
+  ]
+ },
+ {
+  "name": "TextHanging",
+  "role": "text",
+  "meaning": "every line but the first starts further in",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Text Hanging"
   ]
  },
  {
@@ -32200,6 +32595,132 @@
   ]
  },
  {
+  "name": "CodeCS",
+  "role": "text",
+  "meaning": "code in C sharp",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code CS"
+  ]
+ },
+ {
+  "name": "CodeFS",
+  "role": "text",
+  "meaning": "code in F sharp",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code FS"
+  ]
+ },
+ {
+  "name": "CodeJS",
+  "role": "text",
+  "meaning": "code in JavaScript",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code JS"
+  ]
+ },
+ {
+  "name": "CodePY",
+  "role": "text",
+  "meaning": "code in Python",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code PY"
+  ]
+ },
+ {
+  "name": "CodeRB",
+  "role": "text",
+  "meaning": "code in Ruby",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code RB"
+  ]
+ },
+ {
+  "name": "CodeTS",
+  "role": "text",
+  "meaning": "code in TypeScript",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code TS"
+  ]
+ },
+ {
+  "name": "CodeVB",
+  "role": "text",
+  "meaning": "code in Visual Basic",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code VB"
+  ]
+ },
+ {
   "name": "DesktopEdit",
   "role": "devices",
   "meaning": "change the computer",
@@ -33498,6 +34019,208 @@
   ]
  },
  {
+  "name": "WeatherCloudy",
+  "role": "time",
+  "meaning": "clouds",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Weather Cloudy"
+  ]
+ },
+ {
+  "name": "WeatherDrizzle",
+  "role": "time",
+  "meaning": "light rain",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Weather Drizzle"
+  ]
+ },
+ {
+  "name": "WeatherFog",
+  "role": "time",
+  "meaning": "fog",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Weather Fog"
+  ]
+ },
+ {
+  "name": "WeatherRain",
+  "role": "time",
+  "meaning": "rain",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Weather Rain"
+  ]
+ },
+ {
+  "name": "WeatherSnow",
+  "role": "time",
+  "meaning": "snow",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Weather Snow"
+  ]
+ },
+ {
+  "name": "WeatherSqualls",
+  "role": "time",
+  "meaning": "strong wind",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Weather Squalls"
+  ]
+ },
+ {
+  "name": "WeatherThunderstorm",
+  "role": "time",
+  "meaning": "a thunderstorm",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Weather Thunderstorm"
+  ]
+ },
+ {
+  "name": "FoodCake",
+  "role": "things",
+  "meaning": "a cake with candles",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Food Cake"
+  ]
+ },
+ {
+  "name": "FoodEgg",
+  "role": "things",
+  "meaning": "an egg",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Food Egg"
+  ]
+ },
+ {
+  "name": "FoodFish",
+  "role": "things",
+  "meaning": "a fish",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Food Fish"
+  ]
+ },
+ {
+  "name": "FoodToast",
+  "role": "things",
+  "meaning": "a slice of bread",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Food Toast"
+  ]
+ },
+ {
   "name": "EmojiAdd",
   "role": "communication",
   "meaning": "add an emoji",
@@ -33536,6 +34259,78 @@
   ]
  },
  {
+  "name": "EmojiAngry",
+  "role": "communication",
+  "meaning": "an angry face",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Emoji Angry"
+  ]
+ },
+ {
+  "name": "EmojiMeh",
+  "role": "communication",
+  "meaning": "a face that does not care",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Emoji Meh"
+  ]
+ },
+ {
+  "name": "EmojiSad",
+  "role": "communication",
+  "meaning": "a sad face",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Emoji Sad"
+  ]
+ },
+ {
+  "name": "EmojiSurprise",
+  "role": "communication",
+  "meaning": "a surprised face",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Emoji Surprise"
+  ]
+ },
+ {
   "name": "Album",
   "role": "media",
   "meaning": "an album: a cover with a picture",
@@ -33551,6 +34346,41 @@
   "codepoint": null,
   "fluent": [
    "Album"
+  ]
+ },
+ {
+  "name": "Balloon",
+  "role": "things",
+  "meaning": "a balloon",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Balloon"
+  ]
+ },
+ {
+  "name": "Bed",
+  "role": "places",
+  "meaning": "a bed",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Bed"
   ]
  },
  {
@@ -33589,6 +34419,23 @@
   ]
  },
  {
+  "name": "Couch",
+  "role": "places",
+  "meaning": "a couch",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Couch"
+  ]
+ },
+ {
   "name": "Crown",
   "role": "things",
   "meaning": "a crown",
@@ -33604,6 +34451,24 @@
   "codepoint": null,
   "fluent": [
    "Crown"
+  ]
+ },
+ {
+  "name": "Desk",
+  "role": "places",
+  "meaning": "a desk",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Desk"
   ]
  },
  {
@@ -33661,6 +34526,42 @@
   ]
  },
  {
+  "name": "Dumbbell",
+  "role": "things",
+  "meaning": "a dumbbell",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Dumbbell"
+  ]
+ },
+ {
+  "name": "Elevator",
+  "role": "places",
+  "meaning": "an elevator",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Elevator"
+  ]
+ },
+ {
   "name": "Form",
   "role": "file",
   "meaning": "a form to fill in",
@@ -33697,6 +34598,24 @@
   ]
  },
  {
+  "name": "Hourglass",
+  "role": "status",
+  "meaning": "time that passes",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Hourglass"
+  ]
+ },
+ {
   "name": "Line",
   "role": "edit",
   "meaning": "a line",
@@ -33711,6 +34630,42 @@
   "codepoint": null,
   "fluent": [
    "Line"
+  ]
+ },
+ {
+  "name": "Luggage",
+  "role": "places",
+  "meaning": "a suitcase on wheels",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Luggage"
+  ]
+ },
+ {
+  "name": "Microwave",
+  "role": "places",
+  "meaning": "a microwave oven",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Microwave"
   ]
  },
  {
@@ -33750,6 +34705,24 @@
   ]
  },
  {
+  "name": "Oven",
+  "role": "places",
+  "meaning": "an oven",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Oven"
+  ]
+ },
+ {
   "name": "Pentagon",
   "role": "edit",
   "meaning": "a pentagon",
@@ -33765,6 +34738,42 @@
   "codepoint": null,
   "fluent": [
    "Pentagon"
+  ]
+ },
+ {
+  "name": "Pill",
+  "role": "things",
+  "meaning": "a pill",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Pill"
+  ]
+ },
+ {
+  "name": "Refrigerator",
+  "role": "places",
+  "meaning": "a refrigerator",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Refrigerator"
   ]
  },
  {
@@ -33804,6 +34813,24 @@
   ]
  },
  {
+  "name": "Shirt",
+  "role": "things",
+  "meaning": "a shirt",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Shirt"
+  ]
+ },
+ {
   "name": "Square",
   "role": "edit",
   "meaning": "a square",
@@ -33840,6 +34867,24 @@
   ]
  },
  {
+  "name": "Tent",
+  "role": "places",
+  "meaning": "a tent",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Tent"
+  ]
+ },
+ {
   "name": "Trophy",
   "role": "status",
   "meaning": "a trophy",
@@ -33858,6 +34903,24 @@
   ]
  },
  {
+  "name": "Umbrella",
+  "role": "time",
+  "meaning": "an umbrella",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Umbrella"
+  ]
+ },
+ {
   "name": "Voicemail",
   "role": "media",
   "meaning": "voice mail: a tape with two reels",
@@ -33873,6 +34936,24 @@
   "codepoint": null,
   "fluent": [
    "Voicemail"
+  ]
+ },
+ {
+  "name": "Washer",
+  "role": "places",
+  "meaning": "a washing machine",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Washer"
   ]
  },
  {
@@ -34101,6 +35182,24 @@
   "codepoint": null,
   "fluent": [
    "Bot Add"
+  ]
+ },
+ {
+  "name": "BowTie",
+  "role": "things",
+  "meaning": "a bow tie",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Bow Tie"
   ]
  },
  {
@@ -34588,6 +35687,78 @@
   "codepoint": null,
   "fluent": [
    "Drawer Subtract"
+  ]
+ },
+ {
+  "name": "DrinkBeer",
+  "role": "things",
+  "meaning": "a mug of beer",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Drink Beer"
+  ]
+ },
+ {
+  "name": "DrinkBottle",
+  "role": "things",
+  "meaning": "a bottle",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Drink Bottle"
+  ]
+ },
+ {
+  "name": "DrinkMargarita",
+  "role": "things",
+  "meaning": "a cocktail",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Drink Margarita"
+  ]
+ },
+ {
+  "name": "DrinkWine",
+  "role": "things",
+  "meaning": "a glass of wine",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Drink Wine"
   ]
  },
  {
@@ -35336,6 +36507,42 @@
   ]
  },
  {
+  "name": "SportBaseball",
+  "role": "things",
+  "meaning": "a baseball",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Sport Baseball"
+  ]
+ },
+ {
+  "name": "SportBasketball",
+  "role": "things",
+  "meaning": "a basketball",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Sport Basketball"
+  ]
+ },
+ {
   "name": "SquareAdd",
   "role": "edit",
   "meaning": "add a square",
@@ -35523,6 +36730,42 @@
   "codepoint": null,
   "fluent": [
    "TextBox More"
+  ]
+ },
+ {
+  "name": "TreeDeciduous",
+  "role": "data",
+  "meaning": "a tree with leaves",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Tree Deciduous"
+  ]
+ },
+ {
+  "name": "TreeEvergreen",
+  "role": "data",
+  "meaning": "a fir tree",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Tree Evergreen"
   ]
  },
  {
@@ -35750,6 +36993,62 @@
   ]
  },
  {
+  "name": "DocumentBulletList",
+  "role": "file",
+  "meaning": "a document with a list",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Bullet List"
+  ]
+ },
+ {
+  "name": "DocumentBulletListArrowLeft",
+  "role": "file",
+  "meaning": "move a document with a list back",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Document Bullet List Arrow Left"
+  ]
+ },
+ {
+  "name": "DocumentBulletListClock",
+  "role": "file",
+  "meaning": "a document with a list, for later",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Bullet List Clock"
+  ]
+ },
+ {
   "name": "DocumentBulletListMultiple",
   "role": "file",
   "meaning": "more documents with lists",
@@ -35769,6 +37068,138 @@
   ]
  },
  {
+  "name": "DocumentHeaderArrowDown",
+  "role": "file",
+  "meaning": "fetch the head of a page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Header Arrow Down"
+  ]
+ },
+ {
+  "name": "DocumentHeaderDismiss",
+  "role": "file",
+  "meaning": "take the head of a page away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Header Dismiss"
+  ]
+ },
+ {
+  "name": "DocumentHeaderFooter",
+  "role": "file",
+  "meaning": "the head and the foot of a page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Header Footer"
+  ]
+ },
+ {
+  "name": "DocumentOnePageAdd",
+  "role": "file",
+  "meaning": "add one page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document One Page Add"
+  ]
+ },
+ {
+  "name": "DocumentOnePageArrowDown",
+  "role": "file",
+  "meaning": "fetch one page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document One Page Arrow Down"
+  ]
+ },
+ {
+  "name": "DocumentOnePageColumns",
+  "role": "file",
+  "meaning": "a page in two columns",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document One Page Columns"
+  ]
+ },
+ {
+  "name": "DocumentOnePageLink",
+  "role": "file",
+  "meaning": "a link to one page",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document One Page Link"
+  ]
+ },
+ {
   "name": "DocumentOnePageMultiple",
   "role": "file",
   "meaning": "more pages",
@@ -35785,6 +37216,25 @@
   "codepoint": null,
   "fluent": [
    "Document One Page Multiple"
+  ]
+ },
+ {
+  "name": "DocumentOnePageSparkle",
+  "role": "file",
+  "meaning": "one page, made by an assistant",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document One Page Sparkle"
   ]
  },
  {
@@ -35842,6 +37292,25 @@
   "codepoint": null,
   "fluent": [
    "Document Page Bottom Right"
+  ]
+ },
+ {
+  "name": "DocumentPageBreak",
+  "role": "file",
+  "meaning": "where a page ends and the next begins",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Document Page Break"
   ]
  },
  {
@@ -36300,6 +37769,172 @@
   ]
  },
  {
+  "name": "TableCellAdd",
+  "role": "layout",
+  "meaning": "add a cell of a table",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Cell Add"
+  ]
+ },
+ {
+  "name": "TableCellCenter",
+  "role": "layout",
+  "meaning": "the cell in the middle of a table",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Cell Center"
+  ]
+ },
+ {
+  "name": "TableCellEdit",
+  "role": "layout",
+  "meaning": "change a cell of a table",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Cell Edit"
+  ]
+ },
+ {
+  "name": "TableCellsMerge",
+  "role": "layout",
+  "meaning": "make one cell of two",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Cells Merge"
+  ]
+ },
+ {
+  "name": "TableCellsSplit",
+  "role": "layout",
+  "meaning": "make two cells of one",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Cells Split"
+  ]
+ },
+ {
+  "name": "TableColumnAdd",
+  "role": "layout",
+  "meaning": "add a column of a table",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Column Add"
+  ]
+ },
+ {
+  "name": "TableColumnTopBottom",
+  "role": "layout",
+  "meaning": "the top and the bottom row of a table",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Column Top Bottom"
+  ]
+ },
+ {
+  "name": "TableDeleteColumn",
+  "role": "layout",
+  "meaning": "take a column out of a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Table Delete Column"
+  ]
+ },
+ {
+  "name": "TableDeleteRow",
+  "role": "layout",
+  "meaning": "take a row out of a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Delete Row"
+  ]
+ },
+ {
   "name": "TableFreezeColumn",
   "role": "layout",
   "meaning": "keep the first column in sight",
@@ -36336,6 +37971,42 @@
   ]
  },
  {
+  "name": "TableFreezeColumnAndRowDismiss",
+  "role": "layout",
+  "meaning": "take the row and the column that stay in sight away",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Freeze Column And Row Dismiss"
+  ]
+ },
+ {
+  "name": "TableFreezeColumnDismiss",
+  "role": "layout",
+  "meaning": "take the first column that stays in sight away",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Freeze Column Dismiss"
+  ]
+ },
+ {
   "name": "TableFreezeRow",
   "role": "layout",
   "meaning": "keep the top row in sight",
@@ -36351,6 +38022,251 @@
   "codepoint": null,
   "fluent": [
    "Table Freeze Row"
+  ]
+ },
+ {
+  "name": "TableFreezeRowDismiss",
+  "role": "layout",
+  "meaning": "take the top row that stays in sight away",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Freeze Row Dismiss"
+  ]
+ },
+ {
+  "name": "TableInsertColumn",
+  "role": "layout",
+  "meaning": "a new column in a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Table Insert Column"
+  ]
+ },
+ {
+  "name": "TableInsertRow",
+  "role": "layout",
+  "meaning": "a new row in a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Insert Row"
+  ]
+ },
+ {
+  "name": "TableMoveAbove",
+  "role": "layout",
+  "meaning": "move a row up",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Move Above"
+  ]
+ },
+ {
+  "name": "TableMoveBelow",
+  "role": "layout",
+  "meaning": "move a row down",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Move Below"
+  ]
+ },
+ {
+  "name": "TableMoveLeft",
+  "role": "layout",
+  "meaning": "move a column to the left",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Table Move Left"
+  ]
+ },
+ {
+  "name": "TableMoveRight",
+  "role": "layout",
+  "meaning": "move a column to the right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Table Move Right"
+  ]
+ },
+ {
+  "name": "TableOffsetAdd",
+  "role": "layout",
+  "meaning": "add a table with shifted rows",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Offset Add"
+  ]
+ },
+ {
+  "name": "TableOffsetSettings",
+  "role": "layout",
+  "meaning": "the settings of a table with shifted rows",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Offset Settings"
+  ]
+ },
+ {
+  "name": "TableResizeColumn",
+  "role": "layout",
+  "meaning": "make a column of a table wider",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Resize Column"
+  ]
+ },
+ {
+  "name": "TableResizeRow",
+  "role": "layout",
+  "meaning": "make a row of a table higher",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Resize Row"
+  ]
+ },
+ {
+  "name": "TableSelectRange",
+  "role": "layout",
+  "meaning": "cells of a table that are chosen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Table Select Range"
+  ]
+ },
+ {
+  "name": "TableSimpleCheckmark",
+  "role": "layout",
+  "meaning": "a table, checked",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Simple Checkmark"
   ]
  },
  {
@@ -36370,6 +38286,118 @@
   "codepoint": null,
   "fluent": [
    "Table Simple Multiple"
+  ]
+ },
+ {
+  "name": "TableStackAbove",
+  "role": "layout",
+  "meaning": "put rows above a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Stack Above"
+  ]
+ },
+ {
+  "name": "TableStackBelow",
+  "role": "layout",
+  "meaning": "put rows below a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Table Stack Below"
+  ]
+ },
+ {
+  "name": "TableStackLeft",
+  "role": "layout",
+  "meaning": "put columns to the left of a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Table Stack Left"
+  ]
+ },
+ {
+  "name": "TableStackRight",
+  "role": "layout",
+  "meaning": "put columns to the right of a table",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Table Stack Right"
+  ]
+ },
+ {
+  "name": "TextAddSpaceAfter",
+  "role": "text",
+  "meaning": "more room after the text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Add Space After"
+  ]
+ },
+ {
+  "name": "TextAddSpaceBefore",
+  "role": "text",
+  "meaning": "more room before the text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Text Add Space Before"
   ]
  },
  {
@@ -36797,6 +38825,23 @@
   ]
  },
  {
+  "name": "TextFirstLine",
+  "role": "text",
+  "meaning": "the first line starts further in",
+  "styles": [
+   "regular"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Text First Line"
+  ]
+ },
+ {
   "name": "TextIndentDecrease",
   "role": "text",
   "meaning": "less room before the text",
@@ -36914,6 +38959,24 @@
    "Text Indent Increase LTR 90",
    "Text Indent Increase RTL 90",
    "Text Indent Increase Rotate 90"
+  ]
+ },
+ {
+  "name": "TextLineSpacing",
+  "role": "text",
+  "meaning": "the room between lines of text",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Text Line Spacing"
   ]
  },
  {
@@ -38456,6 +40519,155 @@
   ]
  },
  {
+  "name": "PanelLeftAdd",
+  "role": "navigation",
+  "meaning": "add a pane on the left",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Panel Left Add"
+  ]
+ },
+ {
+  "name": "PanelLeftFocusRight",
+  "role": "navigation",
+  "meaning": "a pane on the left, the rest chosen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Panel Left Focus Right"
+  ]
+ },
+ {
+  "name": "PanelLeftHeader",
+  "role": "navigation",
+  "meaning": "a pane on the left and a head beside it",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Panel Left Header"
+  ]
+ },
+ {
+  "name": "PanelLeftHeaderAdd",
+  "role": "navigation",
+  "meaning": "add a pane and a head",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Panel Left Header Add"
+  ]
+ },
+ {
+  "name": "PanelLeftText",
+  "role": "navigation",
+  "meaning": "a pane with text on the left",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Panel Left Text"
+  ]
+ },
+ {
+  "name": "PanelLeftTextAdd",
+  "role": "navigation",
+  "meaning": "add a pane with text",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Panel Left Text Add"
+  ]
+ },
+ {
+  "name": "PanelLeftTextDismiss",
+  "role": "navigation",
+  "meaning": "take a pane with text away",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Panel Left Text Dismiss"
+  ]
+ },
+ {
+  "name": "PanelRightAdd",
+  "role": "navigation",
+  "meaning": "add a pane on the right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Panel Right Add"
+  ]
+ },
+ {
   "name": "PanelRightContract",
   "role": "navigation",
   "meaning": "close the right pane",
@@ -38472,6 +40684,43 @@
   "codepoint": null,
   "fluent": [
    "Panel Right Contract"
+  ]
+ },
+ {
+  "name": "PanelRightCursor",
+  "role": "navigation",
+  "meaning": "the pointer on a pane on the right",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Panel Right Cursor"
+  ]
+ },
+ {
+  "name": "PanelRightGallery",
+  "role": "navigation",
+  "meaning": "pictures in a pane on the right",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Panel Right Gallery"
   ]
  },
  {
@@ -38510,6 +40759,62 @@
   "codepoint": null,
   "fluent": [
    "Panel Top Expand"
+  ]
+ },
+ {
+  "name": "PanelTopGallery",
+  "role": "navigation",
+  "meaning": "pictures in a pane at the top",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Panel Top Gallery"
+  ]
+ },
+ {
+  "name": "LayoutAddAbove",
+  "role": "layout",
+  "meaning": "add a part above",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Layout Add Above"
+  ]
+ },
+ {
+  "name": "LayoutAddBelow",
+  "role": "layout",
+  "meaning": "add a part below",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Layout Add Below"
   ]
  },
  {
@@ -38582,6 +40887,96 @@
   "codepoint": null,
   "fluent": [
    "Layout Cell Four Focus Top Right"
+  ]
+ },
+ {
+  "name": "LayoutColumnFour",
+  "role": "layout",
+  "meaning": "a page in four columns",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Layout Column Four"
+  ]
+ },
+ {
+  "name": "LayoutColumnFourFocusCenterLeft",
+  "role": "layout",
+  "meaning": "a page in four columns, the second one chosen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Layout Column Four Focus Center Left"
+  ]
+ },
+ {
+  "name": "LayoutColumnFourFocusCenterRight",
+  "role": "layout",
+  "meaning": "a page in four columns, the third one chosen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Layout Column Four Focus Center Right"
+  ]
+ },
+ {
+  "name": "LayoutColumnFourFocusLeft",
+  "role": "layout",
+  "meaning": "a page in four columns, the first one chosen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Layout Column Four Focus Left"
+  ]
+ },
+ {
+  "name": "LayoutColumnFourFocusRight",
+  "role": "layout",
+  "meaning": "a page in four columns, the fourth one chosen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Layout Column Four Focus Right"
   ]
  },
  {
@@ -38888,6 +41283,96 @@
   "codepoint": null,
   "fluent": [
    "Layout Column Two Split Right Focus Top Right"
+  ]
+ },
+ {
+  "name": "LayoutRowFour",
+  "role": "layout",
+  "meaning": "a page in four rows",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Layout Row Four"
+  ]
+ },
+ {
+  "name": "LayoutRowFourFocusBottom",
+  "role": "layout",
+  "meaning": "a page in four rows, the fourth one chosen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Layout Row Four Focus Bottom"
+  ]
+ },
+ {
+  "name": "LayoutRowFourFocusCenterBottom",
+  "role": "layout",
+  "meaning": "a page in four rows, the third one chosen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Layout Row Four Focus Center Bottom"
+  ]
+ },
+ {
+  "name": "LayoutRowFourFocusCenterTop",
+  "role": "layout",
+  "meaning": "a page in four rows, the second one chosen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Layout Row Four Focus Center Top"
+  ]
+ },
+ {
+  "name": "LayoutRowFourFocusTop",
+  "role": "layout",
+  "meaning": "a page in four rows, the first one chosen",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Layout Row Four Focus Top"
   ]
  },
  {
@@ -39249,6 +41734,132 @@
   "codepoint": null,
   "fluent": [
    "Code Block Edit"
+  ]
+ },
+ {
+  "name": "CodeCSRectangle",
+  "role": "text",
+  "meaning": "a file with code in C sharp",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code CS Rectangle"
+  ]
+ },
+ {
+  "name": "CodeFSRectangle",
+  "role": "text",
+  "meaning": "a file with code in F sharp",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code FS Rectangle"
+  ]
+ },
+ {
+  "name": "CodeJSRectangle",
+  "role": "text",
+  "meaning": "a file with code in JavaScript",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code JS Rectangle"
+  ]
+ },
+ {
+  "name": "CodePYRectangle",
+  "role": "text",
+  "meaning": "a file with code in Python",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code PY Rectangle"
+  ]
+ },
+ {
+  "name": "CodeRBRectangle",
+  "role": "text",
+  "meaning": "a file with code in Ruby",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code RB Rectangle"
+  ]
+ },
+ {
+  "name": "CodeTSRectangle",
+  "role": "text",
+  "meaning": "a file with code in TypeScript",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code TS Rectangle"
+  ]
+ },
+ {
+  "name": "CodeVBRectangle",
+  "role": "text",
+  "meaning": "a file with code in Visual Basic",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Code VB Rectangle"
   ]
  },
  {
@@ -39853,6 +42464,82 @@
   ]
  },
  {
+  "name": "AlignDistributeBottom",
+  "role": "edit",
+  "meaning": "the same room between bottom edges",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Align Distribute Bottom"
+  ]
+ },
+ {
+  "name": "AlignDistributeLeft",
+  "role": "edit",
+  "meaning": "the same room between left edges",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Align Distribute Left"
+  ]
+ },
+ {
+  "name": "AlignDistributeRight",
+  "role": "edit",
+  "meaning": "the same room between right edges",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": true,
+  "codepoint": null,
+  "fluent": [
+   "Align Distribute Right"
+  ]
+ },
+ {
+  "name": "AlignDistributeTop",
+  "role": "edit",
+  "meaning": "the same room between top edges",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Align Distribute Top"
+  ]
+ },
+ {
   "name": "AlignEndHorizontal",
   "role": "edit",
   "meaning": "objects packed at the right",
@@ -39926,6 +42613,42 @@
   "codepoint": null,
   "fluent": [
    "Align Space Between Vertical"
+  ]
+ },
+ {
+  "name": "AlignSpaceEvenlyHorizontal",
+  "role": "edit",
+  "meaning": "objects with the same room round each, from left to right",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Align Space Evenly Horizontal"
+  ]
+ },
+ {
+  "name": "AlignSpaceEvenlyVertical",
+  "role": "edit",
+  "meaning": "objects with the same room round each, from top to bottom",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Align Space Evenly Vertical"
   ]
  },
  {
@@ -40404,6 +43127,118 @@
   ]
  },
  {
+  "name": "WeatherPartlyCloudyDay",
+  "role": "time",
+  "meaning": "sun and clouds",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Weather Partly Cloudy Day"
+  ]
+ },
+ {
+  "name": "WeatherRainSnow",
+  "role": "time",
+  "meaning": "rain and snow",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Weather Rain Snow"
+  ]
+ },
+ {
+  "name": "WeatherSunnyHigh",
+  "role": "time",
+  "meaning": "the sun high in the sky",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Weather Sunny High"
+  ]
+ },
+ {
+  "name": "WeatherSunnyLow",
+  "role": "time",
+  "meaning": "the sun low in the sky",
+  "styles": [
+   "regular",
+   "filled",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Weather Sunny Low"
+  ]
+ },
+ {
+  "name": "EmojiSadSlight",
+  "role": "communication",
+  "meaning": "a face that is a little sad",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Emoji Sad Slight"
+  ]
+ },
+ {
+  "name": "EmojiSmileSlight",
+  "role": "communication",
+  "meaning": "a face with a small smile",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Emoji Smile Slight"
+  ]
+ },
+ {
   "name": "ChannelArrowLeft",
   "role": "communication",
   "meaning": "move a channel back",
@@ -40812,6 +43647,24 @@
   ]
  },
  {
+  "name": "DrinkToGo",
+  "role": "things",
+  "meaning": "a drink to take away",
+  "styles": [
+   "regular",
+   "filled"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Drink To Go"
+  ]
+ },
+ {
   "name": "DualScreenAdd",
   "role": "devices",
   "meaning": "add a device with two screens",
@@ -40923,6 +43776,42 @@
   "codepoint": null,
   "fluent": [
    "Dual Screen Settings"
+  ]
+ },
+ {
+  "name": "HourglassOneQuarter",
+  "role": "status",
+  "meaning": "most of the time is left",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Hourglass One Quarter"
+  ]
+ },
+ {
+  "name": "HourglassThreeQuarter",
+  "role": "status",
+  "meaning": "most of the time has passed",
+  "styles": [
+   "regular",
+   "accent"
+  ],
+  "sizes": [
+   16,
+   20
+  ],
+  "mirror": false,
+  "codepoint": null,
+  "fluent": [
+   "Hourglass Three Quarter"
   ]
  },
  {

@@ -1,5 +1,4 @@
 name,role
-Table,layout
 Text,text
 WindowPlain,navigation
 TabPage,navigation
@@ -232,11 +231,11 @@ TableSettings,layout
 TableLock,layout
 TableLink,layout
 TableMultiple,layout
+Table,layout
 TableCalculator,layout
 TableChecker,layout
 TableCopy,layout
 TableCursor,layout
-TableDefault,layout
 TableImage,layout
 TableLightning,layout
 TableOffset,layout
@@ -746,7 +745,6 @@ EmojiMultiple,communication
 EmojiAngry,communication
 EmojiHand,communication
 EmojiHint,communication
-EmojiLaugh,communication
 EmojiMeh,communication
 EmojiMeme,communication
 EmojiSad,communication

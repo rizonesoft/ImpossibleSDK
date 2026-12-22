@@ -12,7 +12,7 @@ Version 2 replaced the Phase A set the operator rejected on 2026-12-09: parts ov
   - A style is present only where the glyph has it: Accent only where one part names the action, Filled only where there is a selected state.
 - `manifest.json`: each glyph's Segoe name, codepoint, meaning and styles. `legacy-aliases.json`: the 13 old Segoe UI Symbol codepoints the WinUI templates still use, and the second codepoint of a documented name that has two.
 - `final-regular.png`, `final-filled.png`, `final-accent.png`: every glyph magnified, then at true 16 and 20 px on light and dark.
-- `more/`: the second part, 819 symbols, 4,336 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
+- `more/`: the second part, 976 symbols, 5,084 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
 - `index.json`: every symbol of both parts with its role, meaning, styles, sizes, whether it flips right to left, its code point or `null`, and the names in Fluent UI System Icons that lead to it. To find a symbol from a Fluent name, look for that name there.
 - `source/`: the generator.
   - `core.py`: exact geometry (true arcs, exact corner fillets, pixel-grid helpers).
@@ -83,7 +83,7 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `Rewind` | the flat or tapered end a gap cut leaves where one part passes behind another; a round end would close the 1 px gap | `70b749fe8ece2e43` | 2026-12-15 0e69c298 |
 | `Shuffle` | the flat or tapered end a gap cut leaves where one part passes behind another; a round end would close the 1 px gap | `943f40ea52dd4511` | 2026-12-15 17d27f87 |
 | `Unpin` | the flat or tapered end a gap cut leaves where one part passes behind another; a round end would close the 1 px gap | `3187285e3c8f58e2` | 2026-12-15 cb067673 |
-| `SaveAs` | the flat or tapered end a gap cut leaves where one part passes behind another; a round end would close the 1 px gap; the seam in the pencil is a 1 px cut at 45 degrees, which greys the pixels on both sides | `97eb650e53708f6c` | 2026-12-15 fc916cb2 |
+| `SaveAs` | the flat or tapered end a gap cut leaves where one part passes behind another; a round end would close the 1 px gap; the seam in the pencil is a 1 px cut at 45 degrees, which greys the pixels on both sides | `6c4cad66b6da35ed` | 2026-12-22 788c28ea |
 | `OpenFolderHorizontal` | the flat or tapered end a gap cut leaves where one part passes behind another; a round end would close the 1 px gap | `0c0b3348879553d1` | 2026-12-15 0800a28b |
 | `Info` | its 2 px stem has a 0.25 corner; a square stem would read as a bar, not an i | `36734df36346893b` | 2026-12-15 f7736c33 |
 | `ActionCenter` | the bubble's tail tip is a closed outline's acute corner, which resvg never inks fully | `bd55435dfdef53a2` | 2026-12-15 70ab9066 |
@@ -140,7 +140,7 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `Important` | 2 px wide on purpose, as in `Warning`: Impossible Fonts returned the 1 px drawing on 2026-12-17, because its dot was lost beside other marks | `a6c0c302b605153a` | 2026-12-22 a33f8302 |
 | `ResetDrive` | the two arrows are the set's sync mark, the same as in `SyncFolder` and `ResetDevice`, which passed; another mark here would part it from them | `8ba86eadf995562d` | 2026-12-22 b96dd9f7 |
 | `StatusCircleSync` | Impossible Fonts returned the thin arrows with open heads on 2026-12-22, because they broke up at 16 px; 2 px strokes with solid heads are the answer to that, and an open head of 2 px strokes does not fit in half of a 14 px disc | `f81041c1addcae42` | 2026-12-22 832bd0ba |
-| `OverwriteWordsFill` | a solid word is a square block in every symbol of this family (`DeleteWordFill`, `JoinWordsFill` and the rest); round corners here alone would part it from them | `1415e6a4f3061035` | 2026-12-22 4c632bd2 |
+| `OverwriteWordsFill` | a solid word is a square block in every symbol of this family (`DeleteWordFill`, `JoinWordsFill` and the rest); round corners here alone would part it from them | `4379c75e51c6a4a6` | 2026-12-22 598035ee |
 | `SpatialVolume0` | Impossible Fonts returned the 1 px marks on 2026-12-22 as too faint for the silent state; the 2 px marks are the answer to that | `878d003c2108e119` | 2026-12-22 552d9986 |
 | `SpeedHigh2` | the gauge stands where it stands in the rest of its family (`SpeedOff`, `SpeedMedium`, `SpeedHigh`), so the group does not jump | `25a9c16e374b3e22` | 2026-12-22 2a9cc288 |
 | `TextEdit` | Impossible Fonts returned the A with upright legs on 2026-12-22 as a house; legs that lean leave 1 px above the bar in a letter of 6 px | `a1dbaab3bdcfc2bd` | 2026-12-22 5ddafb2f |
@@ -165,7 +165,7 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `StarSettings` | part-inked pixels on strokes that are neither at 45 degrees nor on an axis; no end on such a line lands on a pixel centre | `e327b2b4485b6648` | 2026-12-22 7d3831e9 |
 | `StarProhibited` | part-inked pixels on strokes that are neither at 45 degrees nor on an axis; no end on such a line lands on a pixel centre | `25df68b76c1b1123` | 2026-12-22 343c9329 |
 | `StarArrowRight` | part-inked pixels on strokes that are neither at 45 degrees nor on an axis; no end on such a line lands on a pixel centre | `591418f8beeb6ff5` | 2026-12-22 24977bdf |
-| `WebSearch` | at 16 px the lens takes 7 of the 14 px, and an inner line keeps 2 px to it, so that it does not open into the cut of the Filled globe; the 20 px drawing shows the whole grid | `a1b08ffd94e896ef` | 2026-12-22 2f864585 |
+| `WebSearch` | at 16 px the lens takes 7 of the 14 px, and an inner line keeps 2 px to it, so that it does not open into the cut of the Filled globe; the 20 px drawing shows the whole grid | `bde1955be2860aef` | 2026-12-22 16fee370 |
 | `BoxEdit` | the pencil leaves 2 px under the front corner at 16 px, too little for the middle edge; a stump there reads as dirt. 20 px has the room and shows it | `799cd3d2e78d7cb7` | 2026-12-22 154c2a57 |
 | `ClockWarning` | the clock is cut square above the warning, as in every approved symbol with that mark | `99e563dd88dc30eb` | 2026-12-22 2255b245 |
 | `BeakerAdd` | the lines run at an angle that is neither 45 degrees nor on an axis, so no end on them lands on a pixel centre; each stops at the best inked pixel before the mark. The ground is cut square beside a mark without a round outline, as in every approved symbol with that mark | `b4c803b415ab0794` | 2026-12-22 93ab3a66 |
@@ -193,7 +193,7 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `TextAlignJustify90` | the lines stand on the rows of the approved AlignLeft and its family, 4 px apart at 16 px and 5 px at 20 px, so that the symbols line up beside each other | `a5e6062de2b80fe2` | 2026-12-22 536adccf |
 | `TextColumnOneNarrow` | the lines stand on the rows of the approved AlignLeft and its family, 4 px apart at 16 px and 5 px at 20 px, so that the symbols line up beside each other | `d78cbd6fa6b297a1` | 2026-12-22 443cac84 |
 | `TextPositionSquare` | the lines stand on the rows of the approved AlignLeft and its family, 4 px apart at 16 px and 5 px at 20 px, so that the symbols line up beside each other | `87175519697d209b` | 2026-12-22 c8048e14 |
-| `NumberCircle0` | the ten digits have one height and one base line, so that a row of numbered rings reads level; the zero alone cannot be a pixel taller | `1ca60e4fbf522dac` | 2026-12-22 e0b3d54a |
+| `NumberCircle0` | the ten digits have one height and one base line, so that a row of numbered rings reads level; the zero alone cannot be a pixel taller | `fa0a76b9d001b448` | 2026-12-22 b2f5b7a8 |
 | `DocumentGlobe` | a globe of 9 px has room for one clear pixel between its rim and its meridian; without the meridian it reads as a crosshair | `74b3a8668e4e7783` | 2026-12-22 1e895be9 |
 | `FolderGlobe` | a globe of 9 px has room for one clear pixel between its rim and its meridian; without the meridian it reads as a crosshair | `b72cbcb88471835c` | 2026-12-22 91bbe1fe |
 | `BookGlobe` | a globe of 9 px has room for one clear pixel between its rim and its meridian; without the meridian it reads as a crosshair | `7d5d4083f9c12309` | 2026-12-22 4cc0ec78 |
@@ -203,9 +203,30 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `ClipboardMultiple` | what stands behind shows as an edge 2 px away, as in the approved Copy and WindowMultipleOff, so that every symbol for more than one reads alike | `15fc9c80c4d6dba7` | 2026-12-22 caa66857 |
 | `BookmarkMultiple` | two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel | `50eab609b8bd59bc` | 2026-12-22 45519c90 |
 | `CubeMultiple` | the edges of a cube run at an angle that is neither 45 degrees nor on an axis, so no end on them lands on a pixel centre, as in the approved Cube; what stands behind shows as an edge | `9d3d7665bf6faa4d` | 2026-12-22 61faf826 |
-| `Form` | the fields stand on whole pixels; the grey at their left edge comes from how the review card draws a mask | `83b3268816056bde` | 2026-12-22 a948e794 |
 | `FlashPlay` | the lines run at an angle that is neither 45 degrees nor on an axis, so no end on them lands on a pixel centre; each stops at the best inked pixel before the mark | `90a5f675f5db1a35` | 2026-12-22 6c79790c |
 | `RectangleLandscapeSparkle` | the ground is cut square beside a mark that has no round outline, as in every approved symbol with a mark | `32ed06e0e4825fff` | 2026-12-22 61abe09d |
+| `TableOffset` | the middle line of the grid needs an odd width: 13 px at 16 and 17 px at 20, as in the approved `Table` | `5069a37f511dcf3b` | 2026-12-22 50531526 |
+| `TableSplit` | the middle line of each half needs an odd width; the lines between the cells are cut 1 px wide in Filled, as in the approved `Table` | `a6a731e0ba2177fb` | 2026-12-22 28b5334b |
+| `TableInsertRow` | the lines between the cells are cut 1 px wide in Filled, as in the approved `Table` | `07845c49144523fe` | 2026-12-22 e78b7575 |
+| `TableStackAbove` | the line between the cells is cut 1 px wide in Filled, as in the approved `Table` | `d781400512ecb127` | 2026-12-22 b4c0ab94 |
+| `TableResizeColumn` | the lines between the cells are cut 1 px wide in Filled, as in the approved `Table` | `fe3818249f7b708d` | 2026-12-22 152928cb |
+| `LayoutColumnFour` | the lines between the columns are cut 1 px wide in Filled, as in the approved `Table` | `f7dc15675e978d9f` | 2026-12-22 048e34c1 |
+| `CodePYRectangle` | a letter five rows high has one row between its bars; the 20 px drawing has two | `87df19b3482ac483` | 2026-12-22 97fe22e8 |
+| `DocumentPY` | a letter five rows high has one row between its bars; the 20 px drawing has two | `272e48f2b0f8c117` | 2026-12-22 07497af9 |
+| `CodeRBRectangle` | a letter five rows high has one row between its bars; the 20 px drawing has two | `a2f827ffb8ea791a` | 2026-12-22 f3aba60f |
+| `DocumentRB` | a letter five rows high has one row between its bars; the 20 px drawing has two | `547f2a6b3dfc90fe` | 2026-12-22 01cd1d6e |
+| `CodeVBRectangle` | a letter five rows high has one row between its bars; the 20 px drawing has two | `711627cc49ab57bc` | 2026-12-22 1e0a07ff |
+| `DocumentVB` | a letter five rows high has one row between its bars; the 20 px drawing has two | `74ca39895d4af701` | 2026-12-22 3be20173 |
+| `WeatherThunderstorm` | two lines meet in each corner of the bolt with the round join of the set, and the cloud is cut 1 px from its outline, which greys the pixels along a slanting edge | `740bae31d9b7c99b` | 2026-12-22 f7e705f3 |
+| `FoodFish` | the head of the fish is 5 px high at 16 px, so an eye of 1 px is what keeps clear of its outline; the 20 px drawing has one of 2 px | `544ecb0429c55d5b` | 2026-12-22 89778555 |
+| `DrinkMargarita` | the rim meets the sides in a point with the round join of the set, and the level of the drink is a line of 1 px like every line in Filled | `2b133f36b712f84f` | 2026-12-22 b192df00 |
+| `Desk` | the line between the two drawers is cut 1 px wide in Filled, as in the approved `Table` | `d261a37320efca2e` | 2026-12-22 4f39ab55 |
+| `Hourglass` | the waist is one pixel in the middle, so the height is odd; two lines meet in each shoulder with the round join of the set | `be59c6066ac13f1c` | 2026-12-22 45e8c12d |
+| `HourglassOneQuarter` | the waist is one pixel in the middle, so the height is odd; two lines meet in each shoulder with the round join of the set; the sand lies in a heap with sides at 45 degrees, which cover half of each pixel | `5f01a72e02686d27` | 2026-12-22 b3114b4c |
+| `HourglassThreeQuarter` | the waist is one pixel in the middle, so the height is odd; two lines meet in each shoulder with the round join of the set | `c7ffd27c57fe4a93` | 2026-12-22 9525fe40 |
+| `StorageTape` | the lower part of the tape is the slot where the head reads it, one row high in the 1 px lines of the set | `fa8952abac76194e` | 2026-12-22 e20f8e9b |
+| `NumberCircle8` | the digit stands in a ring and is 3 to 4 px wide; its bar in the middle tells it from the zero, and a waist would leave the bowls no whole pixel | `d9fa8ebcbd89d2d3` | 2026-12-22 471bf006 |
+| `PersonSquareCheckmark` | what stands beside a mark without a round outline is cut square, 1 px from the mark, as in every symbol with this mark | `076d7ae5e53dca1e` | 2026-12-22 203d03c0 |
 
 ## Artist and font handoff (2026-12-15)
 

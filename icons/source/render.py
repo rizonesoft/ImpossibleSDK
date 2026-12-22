@@ -6,6 +6,12 @@ LIGHT = {"fg": "#1B1B1B", "acc": "#005FB8", "bg": "#F3F3F3"}
 DARK = {"fg": "#FFFFFF", "acc": "#60CDFF", "bg": "#202020"}
 
 
+def cap(d):
+    """A cap belongs only on an open path: on a closed one some renderers draw a stray cap at the close,
+    which shows on a line of one pixel as a grey row beside it."""
+    return "" if d.rstrip().endswith("Z") else ' stroke-linecap="round"'
+
+
 def svg(parts, n, style, pal=None, ident="g", size=None):
     fg = pal["fg"] if pal else "currentColor"
     ac = pal["acc"] if pal else "currentColor"
@@ -30,8 +36,8 @@ def svg(parts, n, style, pal=None, ident="g", size=None):
                     cut = f'<path d="{kd}" fill="#000" stroke="#000" stroke-width="{sw}"/>'
                 else:
                     kd = p.knock_d if (p.knock_d and not p.hole) else p.d
-                    cut = (f'<path d="{kd}" fill="none" stroke="#000" stroke-width="{p.knock_w if style == "filled" else p.w}" '
-                           f'stroke-linecap="round" stroke-linejoin="round"/>')
+                    cut = (f'<path d="{kd}" fill="none" stroke="#000" stroke-width="{p.knock_w if style == "filled" else p.w}"'
+                           f'{cap(kd)} stroke-linejoin="round"/>')
             else:
                 f = "#000" if (p.closed or p.role == "solid") else "none"
                 cut = (f'<path d="{p.d}" fill="{f}" stroke="#000" stroke-width="{p.w + 2 * p.gap_w}" '
@@ -51,10 +57,8 @@ def svg(parts, n, style, pal=None, ident="g", size=None):
             group.append(f'<path{layer} d="{p.d}" fill="{col}" stroke="{col}" stroke-width="{p.w}" '
                          f'stroke-linejoin="round"/>')
         else:
-            # a cap belongs only on an open path: on a closed one some renderers draw a stray cap at the close
-            cap = '' if p.d.rstrip().endswith("Z") else ' stroke-linecap="round"'
             group.append(f'<path{layer} d="{p.d}" fill="none" stroke="{col}" stroke-width="{p.w}"'
-                         f'{cap} stroke-linejoin="round"/>')
+                         f'{cap(p.d)} stroke-linejoin="round"/>')
     d = f"<defs>{''.join(defs)}</defs>" if defs else ""
     w = size or n
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" width="{w}" height="{w}">'

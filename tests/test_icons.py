@@ -726,6 +726,13 @@ class TidyCutTests(unittest.TestCase):
         for x, y in ((i * 0.7, j * 0.9) for i in range(25) for j in range(20)):
             self.assertAlmostEqual(ink.away(x, y), min(math.dist((x, y), d[:2]) - d[2] for d in ink.dots), 9)
 
+    def test_a_closed_line_is_cut_whole_out_of_filled(self):
+        """A round cap on a closed path left a grey row beside the cut."""
+        from render import raster, svg
+        parts = [core.Part(core.rrect(1.5, 1.5, 14.5, 14.5, 1), fill=True, closed=True), core.Part("M5.5 4.5H10.5V11.5H5.5Z", inner=True, closed=True)]
+        ink = raster(svg(parts, 16, "filled", {"fg": "#000000", "acc": "#000000", "bg": "#fff"}), 16).split()[3]
+        self.assertEqual([ink.getpixel((x, 8)) for x in range(3, 13)], [255, 255, 0, 255, 255, 255, 255, 0, 255, 255])
+
     def test_a_cog_is_cut_in_a_circle(self):
         """The ground reaches into the corner of the square around the cog, and stays 1 px clear of the teeth."""
         for n, corner in ((16, (7, 7)), (20, (9, 9))):

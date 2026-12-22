@@ -601,3 +601,6 @@ import more_shapes  # noqa: E402,F401
 import more_marks  # noqa: E402,F401
 import more_multiple  # noqa: E402,F401
 import more_grounds  # noqa: E402,F401
+import more_tables  # noqa: E402,F401
+import more_code  # noqa: E402,F401
+import more_things  # noqa: E402,F401
