@@ -11,10 +11,11 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+sys.path[:0] = [str(HERE), str(HERE.parents[1] / "tools" / "winui")]
 import fluent
 import segoe
 from glyphs2 import GLYPHS
+from icon_names import enum_name
 from more import MORE
 from publish import PublishError, publish
 from render import svg
@@ -141,7 +142,7 @@ def build_more(glyphs, more):
             g = part[name]
             index.append({"name": name, "role": roles[name], "meaning": g["meaning"], "styles": list(g["styles"]), "sizes": [16, 20],
                           "mirror": g["mirror"] if part is more else mirrors(name),
-                          "codepoint": None if part is more else documented[name][0], "fluent": lead.get(name, [])})
+                          "codepoint": None if part is more else documented[name][0], "c": enum_name(name), "fluent": lead.get(name, [])})
             if part is more:
                 files.update({f"more/{rel}": text for rel, text in svg_files(name, g).items()})
     files["index.json"] = json.dumps(index, indent=1) + "\n"

@@ -1571,5 +1571,9 @@
  "CopilotVoice": "Claude Opus",
  "SignalBarsVPNRoaming3": "Claude Opus",
  "SignalBarsVPNRoaming4": "Claude Opus",
- "SignalBarsVPNRoaming5": "Claude Opus"
+ "SignalBarsVPNRoaming5": "Claude Opus",
+ "SinglePortrait": "Claude Opus",
+ "SingleLandscape": "Claude Opus",
+ "DoublePortrait": "Claude Opus",
+ "DoubleLandscape": "Claude Opus"
 }

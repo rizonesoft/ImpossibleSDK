@@ -13759,6 +13759,42 @@
   "mirror": false
  },
  {
+  "name": "SinglePortrait",
+  "codepoint": "U+F616",
+  "meaning": "one page, upright",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "SingleLandscape",
+  "codepoint": "U+F617",
+  "meaning": "one page, on the side",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DoublePortrait",
+  "codepoint": "U+F614",
+  "meaning": "two pages, upright",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
+  "name": "DoubleLandscape",
+  "codepoint": "U+F615",
+  "meaning": "two pages, on the side",
+  "styles": [
+   "regular"
+  ],
+  "mirror": false
+ },
+ {
   "name": "LandscapeOrientation",
   "codepoint": "U+EF6B",
   "meaning": "a page on its side",

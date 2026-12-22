@@ -1986,17 +1986,21 @@ def recent(n):
     return clock(n)
 
 
-@glyph("Home", "home")
-def home(n):
-    if n == 16:
-        roof, body, solid = [(1.5, 7.5), (7.5, 1.5), (13.5, 7.5)], [(3.5, 5.5), (3.5, 14.5), (5.5, 14.5), (5.5, 10.5), (9.5, 10.5), (9.5, 14.5), (11.5, 14.5), (11.5, 5.5)], \
-            [(7.5, 1.5), (11.5, 5.5), (11.5, 14.5), (9.5, 14.5), (9.5, 10.5), (5.5, 10.5), (5.5, 14.5), (3.5, 14.5), (3.5, 5.5)]
-    else:
-        roof, body, solid = [(1.5, 9.5), (9.5, 1.5), (17.5, 9.5)], [(4.5, 6.5), (4.5, 18.5), (7.5, 18.5), (7.5, 13.5), (11.5, 13.5), (11.5, 18.5), (14.5, 18.5), (14.5, 6.5)], \
-            [(9.5, 1.5), (14.5, 6.5), (14.5, 18.5), (11.5, 18.5), (11.5, 13.5), (7.5, 13.5), (7.5, 18.5), (4.5, 18.5), (4.5, 6.5)]
-    return [Part(poly(roof), name="roof", join=("body", "house")),
-            Part(poly(body, r={1: 0.5, 6: 0.5}), name="body", join=("roof",), only="outline"),
-            Part(poly(solid, closed=True, r={2: 0.5, 7: 0.5}), name="house", fill=True, closed=True, only="filled")]
+def house(n, door=False):
+    """The one house of the set: wider than high, with short eaves. A mark would cut its door, so only Home has one."""
+    (x, eaves), (a, wall), b, (d, lintel) = S(n, ((1.5, 7.5), (2.5, 6.5), 13.5, (6.5, 9.5)), ((1.5, 10.5), (3.5, 8.5), 17.5, (7.5, 12.5)))
+    m = n / 2 - 0.5
+    ridge = [(m, eaves - m + x), (m + 1, eaves - m + x)]
+    way = [(n - d, b), (n - d, lintel), (d, lintel), (d, b)] if door else []      # round the door, from the right
+    k = len(way)
+    return [Part(poly([(x, eaves), *ridge, (n - x, eaves)]), name="roof", join=("body", "house")),
+            Part(poly([(n - a, wall), (n - a, b), *way, (a, b), (a, wall)], r={1: 0.5, 2 + k: 0.5}), name="body", join=("roof", "house"), only="outline"),
+            Part(poly([*ridge, (n - a, wall), (n - a, b), *way, (a, b), (a, wall)], closed=True, r={3: 0.5, 4 + k: 0.5}),
+                 name="house", fill=True, closed=True, join=("roof", "body"), only="filled"),
+            *(px(x0, y0, name=f"ridge{k}", join=("roof", "body", "house")) for k, (x0, y0) in enumerate(ridge))]      # two whole pixels, not two cut corners
+
+
+glyph("Home", "home")(lambda n: house(n, door=True))
 
 
 @glyph("Play", "play")
@@ -6413,13 +6417,8 @@ for _name, _base, _kind, _say in (("RememberedDevice", "CellPhone", "check", "a 
                                   ("QuarentinedItems", "Folder", "shield", "items that are held in quarantine"), ("PhoneResumeAlert", "CellPhone", "bang", "go on from the phone: something needs you"),
                                   ("GiftboxOpen", "EmojiTabCelebrationObjects", "check", "a gift that was opened"))[:6]:
     glyph(_name, _say, styles=RFA, offcentre=True)(with_badge(_base, _kind))
-def house(n):
-    """A plain house that fills the grid."""
-    return Part(poly(S(n, [(1.5, 7.5), (7.5, 1.5), (8.5, 1.5), (14.5, 7.5), (14.5, 14.5), (1.5, 14.5)], [(1.5, 9.5), (9.5, 1.5), (10.5, 1.5), (18.5, 9.5), (18.5, 18.5), (1.5, 18.5)]), closed=True, r={4: 0.5, 5: 0.5}), name="house", fill=True, closed=True)
-
-
-glyph("RoamingDomestic", "roaming in the home country", styles=RFA, offcentre=True)(lambda n: cut_back([house(n)], badge(n, "roam")))
-glyph("HomeGroup", "the network at home", styles=RFA, offcentre=True)(lambda n: cut_back([house(n)], badge(n, "net")))
+glyph("RoamingDomestic", "roaming in the home country", styles=RFA, offcentre=True)(lambda n: cut_back(house(n), badge(n, "roam")))
+glyph("HomeGroup", "the network at home", styles=RFA, offcentre=True)(lambda n: cut_back(house(n), badge(n, "net")))
 glyph("AddRemoteDevice", "add a device that is elsewhere: the remote sign on its screen", styles=RFA, offcentre=True)(lambda n: cut_back(raw("DeviceMonitorNoPic", n) +
     [Part(poly(q), name=f"way{i}", inner=True) for i, q in enumerate(S(n, ([(4.5, 3.5), (6.5, 5.5), (4.5, 7.5)], [(11.5, 3.5), (9.5, 5.5), (11.5, 7.5)]), ([(5.5, 5.5), (7.5, 7.5), (5.5, 9.5)], [(14.5, 5.5), (12.5, 7.5), (14.5, 9.5)])))], badge(n, "plus")))
 glyph("ReportHacked", "report that an account was taken over", styles=RFA, offcentre=True)(lambda n: cut_back(raw("Contact", n), badge(n, "bang"), curve=0.1))
@@ -7068,6 +7067,18 @@ glyph("FullView", "show it over the whole screen", styles=RF)(lambda n: [bx(S(n,
 def orientation(n):
     a, b = S(n, ((1.5, 1.5, 8.5, 11.5), [(10.5, 7.5), (14.5, 7.5), (14.5, 14.5), (4.5, 14.5), (4.5, 13.5)]), ((1.5, 1.5, 10.5, 14.5), [(12.5, 9.5), (18.5, 9.5), (18.5, 18.5), (5.5, 18.5), (5.5, 16.5)]))
     return [bx(a, "upright"), Part(poly(b, r={1: 0.5, 2: 0.5, 3: 0.5}), name="side")]
+
+
+def sheets(n, count, upright):
+    """One blank sheet, or two side by side: turned by a quarter, the upright drawing is the wide one."""
+    boxes = {1: S(n, [(3.5, 1.5, 12.5, 14.5)], [(4.5, 1.5, 15.5, 18.5)]),
+             2: S(n, [(1.5, 3.5, 6.5, 12.5), (9.5, 3.5, 14.5, 12.5)], [(1.5, 4.5, 8.5, 15.5), (11.5, 4.5, 18.5, 15.5)])}[count]
+    return [Part(rrect(*(b if upright else (b[1], b[0], b[3], b[2])), 0.5), name=f"sheet{i}", fill=True, closed=True) for i, b in enumerate(boxes)]
+
+
+for _count, _what in ((1, "one page"), (2, "two pages")):
+    for _way, _how in (("Portrait", "upright"), ("Landscape", "on the side")):
+        glyph(("", "Single", "Double")[_count] + _way, f"{_what}, {_how}", styles=("regular",))(lambda n, count=_count, upright=_way == "Portrait": sheets(n, count, upright))
 
 
 @glyph("LandscapeOrientation", "a page on its side", styles=RF)

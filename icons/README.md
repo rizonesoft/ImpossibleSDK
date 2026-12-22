@@ -6,14 +6,14 @@ Version 2 replaced the Phase A set the operator rejected on 2026-12-09: parts ov
 
 ## What is here
 
-- `regular/`, `filled/`, `accent/`: 1,573 glyphs, 6,178 SVGs.
+- `regular/`, `filled/`, `accent/`: 1,577 glyphs, 6,186 SVGs.
   - `Name.svg` is the 16 px drawing and `Name.20.svg` is the 20 px drawing. Each is drawn for its own grid, not scaled.
   - Accent paths carry `data-layer="accent"` (COLR palette entry 1).
   - A style is present only where the glyph has it: Accent only where one part names the action, Filled only where there is a selected state.
 - `manifest.json`: each glyph's Segoe name, codepoint, meaning and styles. `legacy-aliases.json`: the 13 old Segoe UI Symbol codepoints the WinUI templates still use, and the second codepoint of a documented name that has two.
 - `final-regular.png`, `final-filled.png`, `final-accent.png`: every glyph magnified, then at true 16 and 20 px on light and dark.
 - `more/`: the second part, 976 symbols, 5,084 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
-- `index.json`: every symbol of both parts with its role, meaning, styles, sizes, whether it flips right to left, its code point or `null`, and the names in Fluent UI System Icons that lead to it. To find a symbol from a Fluent name, look for that name there.
+- `index.json`: every symbol of both parts with its role, meaning, styles, sizes, whether it flips right to left, its code point or `null`, its identifier in C (`c`), and the names in Fluent UI System Icons that lead to it. To find a symbol from a Fluent name, look for that name there.
 - `source/`: the generator.
   - `core.py`: exact geometry (true arcs, exact corner fillets, pixel-grid helpers).
   - `glyphs2.py`: one definition per glyph and grid. `more.py`: the same for the second part, with the later batches in a `more_*.py` each, which it loads at its end.
@@ -102,7 +102,7 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `HWPScratchOut` | at 16 px the runs of a 45-degree scribble stand 4 px apart, so 1 px of room at each crossing would leave only single dots of the word. The word shows as dashes on both sides, between two whole lines of text, which Impossible Fonts asked for on 2026-12-22 | `f4675fcbde8beadf` | 2026-12-22 5ae7b11d |
 | `ColorOff` | the lines run at an angle that is neither 45 degrees nor on an axis, so no end on them lands on a pixel centre; each stops at the best inked pixel before the line | `9887f346d6f93357` | 2026-12-22 a6e9681d |
 | `LanguageKor` | the end of the letter is cut along the grid, where a round end would grey its last pixel; the tail of the bubble is the one of the approved `Message` | `72e0f0d08e4c514a` | 2026-12-22 b93e2845 |
-| `RoamingDomestic` | the last pixel of the roof is the wall below it, which must be there for a house; the letter is the badge that the approved roaming symbols share | `63464ccfe6821d55` | 2026-12-22 0399cdf2 |
+| `RoamingDomestic` | the right side of the bowl is the badge letter that the approved roaming symbols share, and its curve is part inked in all of them | `c1dd4f67a1be2efb` | 2026-12-22 8861e72b |
 | `ReportHacked` | both the outline and the ground end at x 14 at 20 px, 1 px from the mark at 15; the 2 px that the review sees are not there | `5dc69c98d47f5420` | 2026-12-22 9e5c4e22 |
 | `SettingsBattery` | the stroke ends where the square cut beside the gear begins, 1 px from its nearest tooth along the line; their end pixels only meet at a corner | `5d48100e65b71984` | 2026-12-22 5c4b5116 |
 | `ProvisioningPackage` | both the outline and the ground end at x 9 at 20 px, 1 px from the gear at 10; the 2 px that the review sees are not there | `6b21104dc5c564dd` | 2026-12-22 5a2d5281 |
@@ -233,7 +233,7 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 - **Artist of the first 203 symbols:** Claude Opus (`impossible/main` lane: Phase A v2 on 2026-12-09 in `b363761` and v3 on 2026-12-15 in `a73fa7a`), reviewed individually by Codex/Astra.
 - **Artist for Phases B and C:** Claude Opus draws every remaining symbol (`D01 T02 §15` and `§16`, enforced by `claude-opus` in `todo/plan.json`); record `"artist"` for each symbol so Impossible Fonts can assign a different-family judge.
 - **No separate installed SDK font:** `Iodine` in Impossible Fonts carries these `icons/` drawings under the Segoe Fluent Icons and Segoe MDL2 Assets code points for Windows programs, so the SDK does not publish a separate installed `Impossible Symbols` TTF font. The SDK embeds portable vector data in `ui/icon_data.{h,c}` (`tools/winui/icons.py`).
-- **Format stability:** Keep the paths and fields of `icons/manifest.json` (`name`, `codepoint`, `meaning`, `styles`, `mirror`), `icons/index.json` (`name`, `role`, `meaning`, `styles`, `sizes`, `mirror`, `codepoint`, `fluent`) and `icons/legacy-aliases.json`, and the format of the SVG files. Tell `impossible/fonts` and `impossible/iodine` before one must change: Iodine, the public home of the symbols, copies each batch from the newest commit on main with green Build and Icons runs. Land new glyphs in batches of 50 to 100 (most-used Windows program symbols first), notify `impossible/fonts` after each batch, and redraw any symbol Impossible Fonts returns as a finding.
+- **Format stability:** Keep the paths and fields of `icons/manifest.json` (`name`, `codepoint`, `meaning`, `styles`, `mirror`), `icons/index.json` (`name`, `role`, `meaning`, `styles`, `sizes`, `mirror`, `codepoint`, `c`, `fluent`) and `icons/legacy-aliases.json`, and the format of the SVG files. Tell `impossible/fonts` and `impossible/iodine` before one must change: Iodine, the public home of the symbols, copies each batch from the newest commit on main with green Build and Icons runs. Land new glyphs in batches of 50 to 100 (most-used Windows program symbols first), notify `impossible/fonts` after each batch, and redraw any symbol Impossible Fonts returns as a finding.
 
 ## Still owed (SDK)
 

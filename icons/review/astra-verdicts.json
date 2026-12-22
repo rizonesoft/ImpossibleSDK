@@ -1174,8 +1174,8 @@
  "Home": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "42d35d1bc3bed935",
-  "reviewed": "2026-12-15"
+  "drawing": "4f42107e4b63de9f",
+  "reviewed": "2026-12-22"
  },
  "Play": {
   "verdict": "PASS",
@@ -3045,7 +3045,7 @@
  "HomeSolid": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "670543b4ac49def9",
+  "drawing": "7cba26ab9edd1c37",
   "reviewed": "2026-12-22"
  },
  "ContactSolid": {
@@ -7618,10 +7618,9 @@
  "RoamingDomestic": {
   "verdict": "FIX",
   "defects": [
-   "At 20 px in Regular and Accent, the right roof slope ends with an extra vertical pixel, creating a downward hook. End the 45-degree run on a single fully inked pixel, matching the 16 px silhouette.",
-   "At 16 and 20 px in all styles, the R's bowl has a visibly grey, underweight right edge. Align its straight section to whole pixels and retain smooth rounded transitions into the horizontal strokes."
+   "Regular, Filled and Accent, 16 px and 20 px: the right side of the R’s bowl renders grey and noticeably lighter than its stem. Snap the straight right edge to whole pixels and give it a fully inked 1 px vertical run, preserving smooth transitions into both corners."
   ],
-  "drawing": "63464ccfe6821d55",
+  "drawing": "c1dd4f67a1be2efb",
   "reviewed": "2026-12-22"
  },
  "USBSafeConnect": {
@@ -8253,7 +8252,7 @@
  "HomeGroup": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "8b6db3d38a79870d",
+  "drawing": "89290d1c59adba73",
   "reviewed": "2026-12-22"
  },
  "ReturnToWindow": {
@@ -9605,6 +9604,30 @@
   "verdict": "PASS",
   "defects": [],
   "drawing": "237524ddb597121b",
+  "reviewed": "2026-12-22"
+ },
+ "DoublePortrait": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b610df9382e03114",
+  "reviewed": "2026-12-22"
+ },
+ "DoubleLandscape": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "50692c100fd239d2",
+  "reviewed": "2026-12-22"
+ },
+ "SinglePortrait": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "68e01a7bf6e41274",
+  "reviewed": "2026-12-22"
+ },
+ "SingleLandscape": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "aab6b49823c09eb2",
   "reviewed": "2026-12-22"
  }
 }

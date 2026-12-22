@@ -1456,6 +1456,10 @@ F605,VerticalBatteryCharging8
 F606,VerticalBatteryCharging9
 F607,VerticalBatteryCharging10
 F608,VerticalBatteryUnknown
+F614,DoublePortrait
+F615,DoubleLandscape
+F616,SinglePortrait
+F617,SingleLandscape
 F618,SIMError
 F619,SIMMissing
 F61A,SIMLock

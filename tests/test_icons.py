@@ -95,7 +95,7 @@ class NameTests(unittest.TestCase):
         return next(e for e in self.manifest if e["name"] == name)
 
     def test_the_list_and_the_repository_agree(self):
-        self.assertEqual((len(self.names), sum(map(len, self.names.values()))), (1573, 1574))
+        self.assertEqual((len(self.names), sum(map(len, self.names.values()))), (1577, 1578))
         self.assertEqual(self.names["DefenderApp"], ["U+E83D", "U+F08A"])
         self.assertFalse(set(segoe.LEGACY) & {cp for cps in self.names.values() for cp in cps})
         self.assertGreaterEqual(len(self.manifest), 204)
@@ -641,6 +641,13 @@ class SecondPartTests(unittest.TestCase):
     def test_the_repository_passes(self):
         self.assertEqual(check_icons.check_more(MORE, _json("more/artists.json")) + check_icons.check_first_part(ICONS), [])
 
+    def test_every_identifier_of_the_index_is_one_of_the_headers(self):
+        heads = [set(re.findall(r"\bIM_ICON_\w+", (ROOT / "ui" / name).read_text(encoding="utf-8")))
+                 for name in ("icon_data.h", "icon_more_data.h")]
+        index = _json("index.json")
+        self.assertEqual([e["c"] for e in index if e["c"] not in heads[e["codepoint"] is None]], [])
+        self.assertEqual(len({e["c"] for e in index}), len(index))
+
     def test_published_files_artists_verdicts_and_index_are_held_to_the_drawings(self):
         few = {n: MORE[n] for n in ("Table", "DocumentAdd" if "DocumentAdd" in MORE else "MailAdd")}
         other = [*few][1]
@@ -657,6 +664,7 @@ class SecondPartTests(unittest.TestCase):
             table = next(e for e in index if e["name"] == "Table")
             self.assertEqual((table["codepoint"], table["sizes"], table["mirror"]), (None, [16, 20], False))
             self.assertIn("Table", table["fluent"])
+            self.assertEqual((index[0]["c"], table["c"]), ("IM_ICON_SAVE", "IM_ICON_TABLE"))
             (d / "more" / "regular" / "Table.svg").write_text("<svg/>", encoding="utf-8")
             (d / "more" / "filled" / "Table.20.svg").unlink()
             (d / "more" / "accent" / "Ghost.svg").write_text("<svg/>", encoding="utf-8")

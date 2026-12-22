@@ -1,6 +1,7 @@
 """The documented Segoe Fluent Icons code points (segoe-codepoints.csv), and what icons/ must agree with.
 
-The list is the one impossible/fonts builds Iodine from (families/iodine/source/data/segoe-fluent-icons.csv)."""
+The list is the one impossible/fonts builds Iodine from (families/iodine/source/data/segoe-fluent-icons.csv), with
+U+F614 to U+F617, which only the older list of the Segoe MDL2 Assets names (segoe-mdl2-assets.csv there)."""
 import csv
 import hashlib
 import json
@@ -8,7 +9,7 @@ import re
 from pathlib import Path
 
 LIST = Path(__file__).resolve().parent / "segoe-codepoints.csv"
-LIST_SHA256 = "f11b6e5231beb7814333b2f5da60e2fb86b3beca9f9a06a58fc8718995e3363c"
+LIST_SHA256 = "aaa7bbfced3f004167f3f82fb68312d70b0af1b91c20c2ebd748c844cc85a8a5"
 
 # The old Segoe UI Symbol code points the WinUI templates still use. None of them is in the list.
 LEGACY = {

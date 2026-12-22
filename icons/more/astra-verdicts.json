@@ -1370,19 +1370,19 @@
  "HomeAdd": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "922810313b396ed1",
+  "drawing": "0fac08254110fcad",
   "reviewed": "2026-12-22"
  },
  "HomeCheckmark": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "c50a1dae61a55dd8",
+  "drawing": "2ad8ad4ebbffeabf",
   "reviewed": "2026-12-22"
  },
  "HomePerson": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "191019d3639624b4",
+  "drawing": "d8fba1e0f5e170da",
   "reviewed": "2026-12-22"
  },
  "StarAdd": {
@@ -1415,7 +1415,7 @@
  "HomeHeart": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "3205e725c09513a6",
+  "drawing": "0f43e66649b41302",
   "reviewed": "2026-12-22"
  },
  "StarCheckmark": {
@@ -4125,13 +4125,13 @@
  "HomeMore": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "2a5282bee14bead6",
+  "drawing": "d3da22ae22370001",
   "reviewed": "2026-12-22"
  },
  "HomeMoney": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "369d96825b0d73ca",
+  "drawing": "d7844589f3b32f70",
   "reviewed": "2026-12-22"
  },
  "CommentNote": {

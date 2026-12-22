@@ -431,17 +431,6 @@ def handset_low(n):
     return parts
 
 
-def house(n):
-    """The house for a mark: without its door, which a mark would cut."""
-    x, top, a, y0, b = S(n, (1.5, 7.5, 3.5, 5.5, 14.5), (1.5, 9.5, 4.5, 6.5, 18.5))
-    c = 2 * top - x if n == 16 else 17.5
-    m = (x + c) / 2
-    z = 2 * m - a
-    return [Part(poly([(x, top), (m, 1.5), (c, top)]), name="roof", join=("body", "house")),
-            Part(poly([(a, y0), (a, b), (z, b), (z, y0)], r={1: 0.5, 2: 0.5}), name="body", join=("roof", "house"), only="outline"),
-            Part(poly([(m, 1.5), (z, y0), (z, b), (a, b), (a, y0)], closed=True, r={2: 0.5, 3: 0.5}), name="house", fill=True, closed=True, join=("roof", "body"), only="filled")]
-
-
 def raised(base, dy, *names):
     """A symbol of the first part whose named parts, or all of them, stand dy pixels higher."""
     def draw(n):
@@ -464,7 +453,7 @@ def with_mark_above(base, kind):
     return draw
 
 
-GROUNDS.update(Search=lens_high, MapPin=pin_left, Home=house, Message=raised("Message", (2, 2), "d"), Link=raised("Link", (2, 3)))
+GROUNDS.update(Search=lens_high, MapPin=pin_left, Home=glyphs2.house, Message=raised("Message", (2, 2), "d"), Link=raised("Link", (2, 3)))
 GROUNDS.update({"Globe": globe_high, "FavoriteStar": star_high, "Phone/warn": handset_low})
 GROUNDS.update({f"Globe/{_kind}": functools.partial(globe_high, kind=_kind) for _kind in ("plus", "bang", "star", "sync", "right", "up")})
 GROUNDS["Link/plus"] = raised("Link", (3, 3))
