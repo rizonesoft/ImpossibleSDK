@@ -2,6 +2,10 @@
 #pragma once
 #include "icon.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /* The second part of Impossible Symbols: symbols that have a name and no codepoint. A program that uses one calls
    im_icon_add_more() first (icon.h). The numbers follow those of im_icon_id in the order of the list; a program that
    is compiled with this header is linked with the table of the same SDK, so they need not stay the same. */
@@ -533,3 +537,7 @@
 
 /* One past the last identifier of the second part. */
 #define IM_ICON_MORE_END ((im_icon_id)(IM_ICON_COUNT + 525))
+
+#ifdef __cplusplus
+}
+#endif
