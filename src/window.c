@@ -652,9 +652,6 @@ static bool fit_client_for_dpi(im_window *window, HWND handle, int logical_w, in
         int min_ch = dip_to_px(window->min_height, dpi);
         if (target_ch < min_ch) target_ch = min_ch;
     }
-    bool limited = !st->caption_fullscreen;
-    if (limited && st->max_width && target_cw > dip_to_px(st->max_width, dpi)) target_cw = dip_to_px(st->max_width, dpi);
-    if (limited && st->max_height && target_ch > dip_to_px(st->max_height, dpi)) target_ch = dip_to_px(st->max_height, dpi);
     if (target_cw < 1) target_cw = 1;
     if (target_ch < 1) target_ch = 1;
 
@@ -1870,14 +1867,16 @@ dispatch:
                 if (cap_h > 0 && mh > cap_h) mh = cap_h;
                 mmi->ptMinTrackSize.y = mh;
             }
-            /* The least size wins on a work area too small for both. Windows holds a maximized window to these as well. */
+            /* Windows' own least size gives way to a limit below it. A maximized window is held to these too. */
             if (max_width) {
                 int mw = dip_to_px(max_width, dpi) + frame.cx;
-                mmi->ptMaxTrackSize.x = mw > mmi->ptMinTrackSize.x ? mw : mmi->ptMinTrackSize.x;
+                mmi->ptMaxTrackSize.x = mw;
+                if (mmi->ptMinTrackSize.x > mw) mmi->ptMinTrackSize.x = mw;
             }
             if (max_height) {
                 int mh = dip_to_px(max_height, dpi) + frame.cy;
-                mmi->ptMaxTrackSize.y = mh > mmi->ptMinTrackSize.y ? mh : mmi->ptMinTrackSize.y;
+                mmi->ptMaxTrackSize.y = mh;
+                if (mmi->ptMinTrackSize.y > mh) mmi->ptMinTrackSize.y = mh;
             }
         }
         break;
@@ -2988,7 +2987,7 @@ bool im_window_set_min_size(im_window *window, int min_width_dip, int min_height
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
     }
-    if (window->state && ((window->state->max_width && min_width_dip > window->state->max_width) ||
+    if (window->state && (window->state->shrinking || (window->state->max_width && min_width_dip > window->state->max_width) ||
                           (window->state->max_height && min_height_dip > window->state->max_height))) {
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
@@ -3049,7 +3048,7 @@ bool im_window_set_client_size(im_window *window, int width_dip, int height_dip)
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
     }
-    if ((window->min_width > 0 && width_dip < window->min_width) ||
+    if (window->state->shrinking || (window->min_width > 0 && width_dip < window->min_width) ||
         (window->min_height > 0 && height_dip < window->min_height) ||
         (window->state->max_width && width_dip > window->state->max_width) ||
         (window->state->max_height && height_dip > window->state->max_height)) {
@@ -3210,6 +3209,7 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
         return false;
     }
     uint32_t failures = st->invalidate_fail_seq;
+    int repaints = st->full_invalidate_count;
     st->shrinking = true;
     st->dpi_change_depth++; /* The logical size is taken below, once the change holds. */
     BOOL moved = consume_dpi_fit_fault(&g_dpi_fit_fail_set_window_pos)
@@ -3225,13 +3225,15 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
     st->shrinking = false;
     RECT now;
     if (!moved || !GetClientRect(handle, &now) || now.right != width || now.bottom != height ||
-        !window_invalidate_full(window, handle) || st->invalidate_fail_seq != failures) {
+        st->invalidate_fail_seq != failures ||
+        (st->full_invalidate_count == repaints && !window_invalidate_full(window, handle))) {
         if (window->state == st && st->instance_id == sid) {
             /* The limit would cut the size that comes back, so it steps aside meanwhile. */
             int limit_width = st->max_width, limit_height = st->max_height;
             st->max_width = st->max_height = 0;
-            (void)rollback_outer_size(window, handle, st, sid, &outer);
+            bool back = rollback_outer_size(window, handle, st, sid, &outer);
             if (window->state == st && st->instance_id == sid) {
+                if (!back) st->pending_dpi_fit_on_restore = true; /* The next resize goes to the old logical size. */
                 st->max_width = limit_width;
                 st->max_height = limit_height;
             }
@@ -3247,7 +3249,7 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
 bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height_dip) {
     if (!top_level_change(window)) return false;
     im_window_state *st = window->state;
-    /* A callback of the shrink under way must not change the limit it works to. */
+    /* A callback of the shrink under way must not change the size it works to, nor may the two setters above. */
     if (st->shrinking || max_width_dip < 0 || max_height_dip < 0 || max_width_dip > 32767 || max_height_dip > 32767 ||
         (max_width_dip && max_width_dip < window->min_width) ||
         (max_height_dip && max_height_dip < window->min_height) ||
