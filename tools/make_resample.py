@@ -42,8 +42,12 @@ def files():
     lines = [", ".join(map(str, values[i:i + 10])) for i in range(0, len(values), 10)]
     return {
         "resample_data.h": head + "#pragma once\n#include \"mix.h\"\n\n"
-        f"#define IM_RESAMPLE_STEPS {STEPS}u\n#define IM_RESAMPLE_SIZE {ZEROS * STEPS}u\n\n"
-        "extern const int32_t im_resample_table[IM_RESAMPLE_SIZE+1];\n",
+        f"/* The places between two zeros of the kernel. */\n#define IM_RESAMPLE_STEPS {STEPS}u\n\n"
+        f"/* The places from its middle to its end, where it is 0. */\n#define IM_RESAMPLE_SIZE {ZEROS * STEPS}u\n\n"
+        "#ifdef __cplusplus\nextern \"C\" {\n#endif\n\n"
+        "/* One side of the kernel in 2.30 fixed point, from its middle on. */\n"
+        "extern const int32_t im_resample_table[IM_RESAMPLE_SIZE+1];\n\n"
+        "#ifdef __cplusplus\n}\n#endif\n",
         "resample_data.c": head + "#include \"resample_data.h\"\n\n"
         "const int32_t im_resample_table[IM_RESAMPLE_SIZE+1] = {\n    " + ",\n    ".join(lines) + "\n};\n",
     }
