@@ -959,12 +959,16 @@ static im_caption_hit caption_all_client(const im_window *window, int x, int y, 
     return IM_CAPTION_CLIENT;
 }
 
-typedef struct { im_window *window; bool called, changed; } nested_limit; /* What a callback of the shrink could change. */
+typedef struct { im_window *window; const im_window_placement *place; bool called, changed; } nested_limit; /* What a callback of the shrink could change. */
 
 static void limit_on_dismiss(im_popup_handle handle, void *user) {
     (void)handle;
     nested_limit *nested = user;
     nested->called = true;
+    if (nested->place) {
+        nested->changed = im_window_set_placement(nested->window, nested->place);
+        return;
+    }
     nested->changed = im_window_set_max_size(nested->window, 300, 305) || im_window_set_client_size(nested->window, 350, 305) ||
                       im_window_set_min_size(nested->window, 450, 0);
 }
@@ -992,6 +996,15 @@ static int test_max_size(void) {
     nested_limit nested = {.window = &w};
     im_popup_config menu = {.anchor = {0, 0, 40, 20}, .width_dip = 60, .height_dip = 40, .anchor_is_client_dip = true,
                             .on_dismiss = limit_on_dismiss, .user = &nested};
+    im_window_placement elsewhere;
+    CHECK(im_window_get_placement(&w, &elsewhere) && im_popup_open(&w, &menu), "open a menu over the placement");
+    elsewhere.width -= 60;
+    nested.place = &elsewhere;
+    CHECK(!im_window_set_max_size(&w, 400, 305) && nested.called && nested.changed && GetClientRect(h, &client) &&
+          client.right == dip_px(500, dpi) && client.bottom == dip_px(400, dpi) && w.width == 500 && w.height == 400 &&
+          w.state->logical_width == 500 && w.state->logical_height == 400,
+          "a callback that places the window leaves one size");
+    nested = (nested_limit){.window = &w};
     CHECK(im_popup_open(&w, &menu), "open a menu over the shrink");
     im_win_test_reset_full_invalidates(&w);
     CHECK(im_window_set_max_size(&w, 400, 305) && nested.called && !nested.changed && w.min_width == 248 &&
@@ -1030,6 +1043,10 @@ static int test_max_size(void) {
               client.bottom == dip_px(305, dpi), "full screen ignores the limit and it returns afterwards");
         CHECK(im_window_set_caption(&w, 0, NULL) && im_window_set_client_size(&w, 400, 305), "standard caption again");
     }
+    CHECK(im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_set_caption(&w, 32, caption_all_client) &&
+          im_window_set_state(&w, IM_WINDOW_NORMAL) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
+          client.bottom == dip_px(305, dpi), "a caption set while minimized keeps the limit");
+    CHECK(im_window_set_caption(&w, 0, NULL) && im_window_set_client_size(&w, 400, 305), "standard caption before maximizing");
     RECT zoomed;
     CHECK(im_window_set_state(&w, IM_WINDOW_MAXIMIZED) && GetClientRect(h, &zoomed) &&
           !im_window_set_caption(&w, 32, caption_all_client) && !w.state->caption_test && GetClientRect(h, &client) &&
@@ -1041,6 +1058,10 @@ static int test_max_size(void) {
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&moved);
     CHECK(GetClientRect(h, &client) && client.right == dip_px(400, other) && client.bottom == dip_px(305, other),
           "another scale takes the limit along");
+    CHECK(GetWindowRect(h, &moved) &&
+          SetWindowPos(h, NULL, 0, 0, moved.right - moved.left + 90, moved.bottom - moved.top + 70,
+                       SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) && GetClientRect(h, &client) &&
+          client.right == dip_px(400, other) && client.bottom == dip_px(305, other), "and it stops a resize there");
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
     CHECK(GetClientRect(h, &client) && client.right == dip_px(400, dpi) && client.bottom == dip_px(305, dpi),
           "and back");

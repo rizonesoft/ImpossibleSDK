@@ -3225,6 +3225,7 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
     }
     uint32_t failures = st->invalidate_fail_seq;
     int repaints = st->full_invalidate_count;
+    int logical_width = st->logical_width, logical_height = st->logical_height;
     st->shrinking = true;
     st->dpi_change_depth++; /* The logical size is taken below, once the change holds. */
     BOOL moved = consume_dpi_fit_fault(&g_dpi_fit_fail_set_window_pos)
@@ -3248,7 +3249,10 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
             st->max_width = st->max_height = 0;
             bool back = rollback_outer_size(window, handle, st, sid, &outer);
             if (window->state == st && st->instance_id == sid) {
-                if (!back) st->pending_dpi_fit_on_restore = true; /* The next resize goes to the old logical size. */
+                /* A callback may have placed the window, so the logical size comes back with the native one. */
+                window->width = st->logical_width = logical_width;
+                window->height = st->logical_height = logical_height;
+                if (!back) st->pending_dpi_fit_on_restore = true; /* The next resize goes there. */
                 st->max_width = limit_width;
                 st->max_height = limit_height;
             }
@@ -3526,7 +3530,8 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     bool ok = SetWindowPos(handle, NULL, 0, 0, 0, 0, flags) != 0 && !(faults & IM_FAIL_FRAME);
     if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
     ok = ok && seq == st->invalidate_fail_seq && window_invalidate_full(window, handle);
-    /* The client takes the title bar's height as well, which can pass its limit. */
+    /* The client takes the title bar's height as well, which can pass its limit. Windows applies the limit itself to a
+       minimized window when it returns. */
     if (ok && im_window_get_state(window) != IM_WINDOW_MINIMIZED) {
         ok = shrink_client(window, st->max_width, st->max_height);
         if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
