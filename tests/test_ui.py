@@ -10599,9 +10599,9 @@ class ControlsContractTests(unittest.TestCase):
                 shutil.copytree(ROOT / "reference" / "templates", tr / "reference" / "templates")
             if (ROOT / "tools" / "winui").is_dir():
                 shutil.copytree(ROOT / "tools" / "winui", tr / "tools" / "winui")
-            (tr / "icons").mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ROOT / "icons" / "manifest.json", tr / "icons" / "manifest.json")
-            shutil.copy2(ROOT / "icons" / "legacy-aliases.json", tr / "icons" / "legacy-aliases.json")
+            (tr / "icons" / "source").mkdir(parents=True, exist_ok=True)
+            for rel in ("manifest.json", "legacy-aliases.json", "source/segoe.py", "source/segoe-codepoints.csv"):
+                shutil.copy2(ROOT / "icons" / rel, tr / "icons" / rel)
             (tr / "ui").mkdir(parents=True, exist_ok=True)
             for ui_hdr in (ROOT / "ui").glob("*.h"):
                 shutil.copy2(ui_hdr, tr / "ui" / ui_hdr.name)

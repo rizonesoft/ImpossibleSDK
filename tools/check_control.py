@@ -354,6 +354,8 @@ def _stage_mutation_root(root: pathlib.Path, dst: pathlib.Path, name: str, mutat
         f"reference/template_cases/{name}.json",
         "icons/manifest.json",
         "icons/legacy-aliases.json",
+        "icons/source/segoe.py",
+        "icons/source/segoe-codepoints.csv",
         "fonts/selawk.ttf",
         "fonts/selawksb.ttf",
     ):
