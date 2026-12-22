@@ -1073,6 +1073,11 @@ static void raise_on_dismiss(im_popup_handle handle, void *user) {
     im_window_set_min_size(user, 0, 450);
 }
 
+static void size_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window_set_client_size(user, 390, 300);
+}
+
 static void limit_on_dismiss(im_popup_handle handle, void *user) {
     (void)handle;
     im_window_set_max_size(user, 400, 0);
@@ -1245,12 +1250,33 @@ static int test_max_size(void) {
               im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
               client.bottom == dip_px(305, dpi), "full screen ignores the limit and it returns afterwards");
         int other = dpi == 144 ? 96 : 144;
-        CHECK(im_window_set_caption_fullscreen(&w, true), "full screen again");
-        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&(RECT){bounds.left, bounds.top, bounds.left + 700, bounds.top + 500});
-        CHECK(GetWindowRect(h, &held) && same_rect(&held, &bounds) && !w.state->pending_dpi_fit_on_restore, "full screen covers the display at a new scale");
-        CHECK(im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client_is(&client, 400, 305, other) &&
-              w.state->logical_width == 400 && w.state->logical_height == 305, "and its size in DIP is as before afterwards");
+        im_popup_config shrinks = menu;
+        shrinks.on_dismiss = size_on_dismiss;
+        shrinks.user = &w;
+        CHECK(im_window_set_min_size(&w, 248, 200), "a least size below what the pop-up chooses");
+        for (int turn = 0; turn < 3; turn++) { /* It works, the way back fails, and a pop-up's end chooses a size. */
+            int now = turn % 2 ? dpi : other;
+            CHECK(im_window_set_caption_fullscreen(&w, true), "full screen again");
+            CHECK(SetWindowPos(h, NULL, bounds.left + 9, bounds.top + 9, 700, 500, SWP_NOZORDER | SWP_NOACTIVATE), "off its display");
+            SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(now, now), (LPARAM)&(RECT){bounds.left, bounds.top, bounds.left + 700, bounds.top + 500});
+            CHECK(GetWindowRect(h, &held) && same_rect(&held, &bounds) && !w.state->pending_dpi_fit_on_restore, "full screen covers the display at a new scale");
+            if (turn == 1) {
+                im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
+                CHECK(!im_window_set_caption_fullscreen(&w, false) && w.state->pending_dpi_fit_on_restore && w.state->logical_width == 400,
+                      "a size that could not be put back is told and owed");
+                im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+                CHECK(im_window_set_client_size(&w, 400, 305), "and can be set");
+                continue;
+            }
+            popup = turn ? im_popup_open(&w, &shrinks) : (im_popup_handle){0};
+            CHECK(im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client_is(&client, turn ? 390 : 400, turn ? 300 : 305, now) &&
+                  w.state->logical_width == (turn ? 390 : 400), "its size in DIP is as before afterwards, or the one chosen since");
+            CHECK(GetWindowRect(h, &held) && im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_get_placement(&w, &place) &&
+                  im_window_set_state(&w, IM_WINDOW_NORMAL), "minimized after that");
+            CHECK(place.width == held.right - held.left && place.height == held.bottom - held.top, "and its placement is the size it got");
+        }
         SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&back);
+        CHECK(im_window_set_client_size(&w, 400, 305) && im_window_set_min_size(&w, 248, 305), "the size of before");
         CHECK(im_window_set_caption(&w, 0, NULL) && im_window_set_client_size(&w, 400, 305), "standard caption again");
         seen = (settled_shrink){.window = &w};
         popup = im_popup_open(&w, &menu);

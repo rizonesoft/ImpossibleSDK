@@ -3860,6 +3860,7 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
     }
     st->changing_caption = true;
     bool ok = false;
+    uint32_t commits = st->dpi_commit_gen;
     for (int attempt = 0; attempt < 2; ++attempt) {
         bool full = attempt ? !enabled : enabled;
         RECT r = attempt ? before : target;
@@ -3878,13 +3879,21 @@ bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {
         }
     }
     st->changing_caption = false;
-    if (ok && !enabled && st->caption_restore_dpi != st->current_dpi) {
-        st->logical_width = st->caption_restore_client.cx;
-        st->logical_height = st->caption_restore_client.cy;
-        bool fitted = fit_client_for_dpi(window, handle, st->logical_width, st->logical_height, st->current_dpi, NULL, 0u);
-        if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
-        if (!fitted) st->pending_dpi_fit_on_restore = true;
-        ok = window_invalidate_full(window, handle);
+    /* The bounds are those of the scale before, unless a callback chose a size since. */
+    if (ok && !enabled && st->caption_restore_dpi != st->current_dpi && st->dpi_commit_gen == commits) {
+        int cx = st->caption_restore_client.cx, cy = st->caption_restore_client.cy;
+        if (cx < window->min_width) cx = window->min_width;
+        if (cy < window->min_height) cy = window->min_height;
+        if (!im_window_set_client_size(window, cx, cy)) {
+            if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
+            if (st->dpi_commit_gen == commits) {
+                st->logical_width = cx;
+                st->logical_height = cy;
+                st->pending_dpi_fit_on_restore = true; /* The next change of size tries again. */
+                window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
+                return false;
+            }
+        }
     }
     window->last_error = ok ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
     return ok;
