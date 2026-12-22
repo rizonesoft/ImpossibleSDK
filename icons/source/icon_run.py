@@ -1,4 +1,4 @@
-"""run.py check|review <names...|all> [--cards] [--reviewer P] [--timeout S] [--out D] [--verdicts F]
+"""icon_run.py check|review <names...|all> [--cards] [--reviewer P] [--timeout S] [--out D] [--verdicts F]
 check: the automated gates at 16 and 20 for each glyph; --cards also draws its review card.
 review: the gates, the card, then one Astra review per glyph (4 at a time). Each verdict is stored as it arrives, with
 the digest of the drawing it judged. A review that fails, times out or answers anything but a verdict is ERROR, is tried

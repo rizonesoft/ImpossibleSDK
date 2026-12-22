@@ -28,7 +28,7 @@ import export
 import glyphs2
 import icons as compiler
 import publish
-import run as icon_run
+import icon_run
 import segoe
 import sheets
 from core import Part
@@ -50,6 +50,16 @@ def _alpha(name, n):
 
 def _files(d):
     return {p.relative_to(d).as_posix(): p.read_bytes() for p in Path(d).rglob("*") if p.is_file()}
+
+
+class ModuleTests(unittest.TestCase):
+    """One test process loads the symbol tools and the tools of the other folders, each by its bare name."""
+
+    def test_no_symbol_module_shares_its_name_with_another_tool(self):
+        mine = {p.stem for p in (ICONS / "source").glob("*.py")}
+        self.assertIn("icon_run", mine)
+        others = {p.stem: p.relative_to(ROOT).as_posix() for d in ("reference", "tests", "tools", "tools/winui", "tools/winvm", "scripts") for p in (ROOT / d).glob("*.py")}
+        self.assertEqual({name: others[name] for name in mine & others.keys()}, {})
 
 
 class NameTests(unittest.TestCase):
@@ -325,7 +335,7 @@ if step != "silent":
 
 
 class ReviewTests(unittest.TestCase):
-    """icons/source/run.py review against a fake reviewer."""
+    """icons/source/icon_run.py review against a fake reviewer."""
 
     def setUp(self):
         self.td = tempfile.TemporaryDirectory()

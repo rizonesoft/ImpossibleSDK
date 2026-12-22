@@ -178,6 +178,12 @@ class PrivateDesktopPrecedenceTests(unittest.TestCase):
                 self.assertEqual(m_wsl.call_args.kwargs["use_private"], want_private, f"env={env} force={force}")
                 m_lin.assert_not_called()
 
+    def test_a_sidecar_that_ends_without_a_status_says_why(self):
+        for err, want in (("Traceback\nOSError: no memory\n", "OSError: no memory"), (b"OSError: no memory", "OSError: no memory"), (None, "it said nothing"), ("x" * 9000, "x" * 2000)):
+            message = private_desktop._sidecar_failure(1, err)
+            self.assertTrue(message.endswith(want), message[-80:])
+            self.assertLess(len(message), 2200)
+
     def test_raw_child_refuses_unverified_driver(self):
         with mock.patch.dict(os.environ, {"IMPOSSIBLE_PRIVATE_DESKTOP_ACTIVE": "0"}), \
                 mock.patch.object(subprocess, "Popen") as start:

@@ -18,7 +18,7 @@ Version 2 replaced the Phase A set the operator rejected on 2026-12-09: parts ov
   - `checks.py`: the gates. `card.py`: review cards. `review.sh`: the Astra review.
   - `approved/`: the exact SVGs the operator approved, for symbols designed with the operator. `glyph(..., approved=...)` skips `core.finish`.
   - `segoe-codepoints.csv` and `segoe.py`: the documented names and code points, which the manifest, the aliases and the compiled table must agree with.
-  - `run.py check|review <names|all>`, `export.py`, `sheets.py`. Each builds its output whole and replaces files last (`publish.py`), so a failed run is repaired by running it again.
+  - `icon_run.py check|review <names|all>`, `export.py`, `sheets.py`. Each builds its output whole and replaces files last (`publish.py`), so a failed run is repaired by running it again.
   - Needs `resvg-py` and `pillow`.
 - `review/`: every review round's verdicts (version 2: `round*.txt`; version 3: `2026-12-15-round1.txt` to `round5.txt`), the latest verdict per glyph (`astra-verdicts.json`), who drew each glyph (`artists.json`) and the gate run over the final set (`gates.txt`: 204 of 204 pass).
 
@@ -43,7 +43,7 @@ The Claude run draws the symbols (operator, 2026-12-22). It decides each shape i
 3. Regular always. Filled only where the symbol has a selected state, Accent only where one part names the action.
 4. Drawings are original. Never trace or copy Microsoft's font or another icon set.
 5. Add it to `source/glyphs2.py` at both sizes and to the manifest, and record its artist in `review/artists.json`. The readers know only the path letters `M L H V A C Z`: convert other curves to `C` exactly.
-6. Look at the drawing enlarged (100 px or more) as well as at true size: a handle inside a lens, a crooked arrowhead or a scrap beside a mark shows there first. Run `python3 icons/source/run.py check <name>`, then `review <name>` (Astra), and fix every real fault. Never loosen a gate for the whole set.
+6. Look at the drawing enlarged (100 px or more) as well as at true size: a handle inside a lens, a crooked arrowhead or a scrap beside a mark shows there first. Run `python3 icons/source/icon_run.py check <name>`, then `review <name>` (Astra), and fix every real fault. Never loosen a gate for the whole set.
 7. A drawing in `source/approved/` is the specification: its geometry stays exactly as approved. Compare the export with it at 1x, 2x and 64x. A finding that asks for another shape is answered "kept, approved by the operator on <date>", by name, in the review record below.
 8. Per batch: `python3 icons/source/export.py`, `python3 icons/source/sheets.py`, `python3 tools/winui/icons.py`, then `python3 tools/check_icons.py` and `python3 tools/winui/icons.py --check`, and update the symbol counts here and in `docs/guide/drawing.md`. Push once per batch, not per symbol. When the build is green, send `impossible/fonts` and any program that asked `helio --as impossible/apps ask <lane> 'adopt <commit>: <what is new>'`: a request wakes a stopped session, `tell` does not.
 
@@ -64,7 +64,7 @@ The Claude run draws the symbols (operator, 2026-12-22). It decides each shape i
 
 ### Final calls
 
-A symbol whose review ended in `FIX` is accepted only by a row here, for the drawing and the review the row names. A changed drawing needs a new review, whatever its row says. `python3 icons/source/run.py review <name>` stores the drawing's digest and the date.
+A symbol whose review ended in `FIX` is accepted only by a row here, for the drawing and the review the row names. A changed drawing needs a new review, whatever its row says. `python3 icons/source/icon_run.py review <name>` stores the drawing's digest and the date.
 
 | Symbol | Kept because | Drawing | Review |
 | ------ | ------------ | ------- | ------ |
@@ -107,5 +107,5 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 
 ## Still owed (SDK)
 
-1. Phases B and C (`D01 T02 §15` and `§16`, Claude Opus): extend `source/glyphs2.py` in batches of 50 to 100, run `source/run.py check` and `source/run.py review` on every new glyph, regenerate `ui/icon_data.{h,c}`, and notify `impossible/fonts`.
+1. Phases B and C (`D01 T02 §15` and `§16`, Claude Opus): extend `source/glyphs2.py` in batches of 50 to 100, run `source/icon_run.py check` and `source/icon_run.py review` on every new glyph, regenerate `ui/icon_data.{h,c}`, and notify `impossible/fonts`.
 2. Wire any new template codepoints and legacy aliases into `tools/winui/templates.py` `ICON_GLYPHS` as needed.

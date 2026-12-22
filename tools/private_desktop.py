@@ -1135,6 +1135,12 @@ def _run_direct_kill_tree_linux(
     return subprocess.CompletedProcess(cmd, rc, out, err)
 
 
+def _sidecar_failure(code: int, err: str | bytes | None) -> str:
+    """What to say when the Windows side ended with no exit status: its own last words are the only cause on record."""
+    said = err.decode("utf-8", "replace") if isinstance(err, bytes) else err or ""
+    return f"Windows sidecar exited ({code}) without writing exit status transport file: {said.strip()[-2000:] or 'it said nothing'}"
+
+
 def _run_wsl_windows(
     cmd: list[str],
     *,
@@ -1270,9 +1276,7 @@ def _run_wsl_windows(
             if timeout_marker_wsl and os.path.isfile(timeout_marker_wsl):
                 raise subprocess.TimeoutExpired(cmd, timeout, output=out_val, stderr=err_val)
             if not exit_code_wsl or not os.path.isfile(exit_code_wsl):
-                raise RuntimeError(
-                    f"Windows sidecar exited ({proc.returncode}) without writing exit status transport file"
-                )
+                raise RuntimeError(_sidecar_failure(proc.returncode, err_val))
             try:
                 returncode = int(Path(exit_code_wsl).read_text(encoding="utf-8").strip())
             except (OSError, ValueError) as exc:

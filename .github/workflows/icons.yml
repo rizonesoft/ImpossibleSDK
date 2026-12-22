@@ -33,5 +33,5 @@ jobs:
         run: python3 -m pip install --disable-pip-version-check resvg-py pillow
       - name: Check Impossible Symbols pixel gates and review verdicts
         run: |
-          python3 icons/source/run.py check all
+          python3 icons/source/icon_run.py check all
           python3 tools/check_icons.py
