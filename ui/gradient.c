@@ -376,15 +376,19 @@ static void fill_rect_gradient_impl(im_surface *surface, im_rect rect, im_radii 
     }
 
     im_fixed sc = (surface->scale > 0) ? surface->scale : IM_ONE;
+    im_shape_edges edges;
+    im_shape_edges_of(&edges, rect, radii);
     for (int y = top; y < bottom; y++) {
         uint32_t *line = surface->pixels + (size_t)y * (size_t)surface->stride;
         int64_t py_c = (int64_t)y * IM_TR_ONE + (IM_TR_ONE >> 1);
+        im_shape_row row;
+        if (!has_tr) im_shape_row_at(&edges, y, &row);
         for (int x = from; x < to; x++) {
             int64_t px_c = (int64_t)x * IM_TR_ONE + (IM_TR_ONE >> 1);
             uint32_t cov = 0u;
             int64_t lx = px_c, ly = py_c;
             if (!has_tr) {
-                cov = im_shape_coverage(rect, radii, x, y);
+                cov = im_shape_row_coverage(&row, x);
             } else {
                 if (!im_transform_point_q30(&inv, px_c, py_c, &lx, &ly)) continue;
                 /* 4x4 supersampled coverage under transform. */

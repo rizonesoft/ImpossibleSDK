@@ -69,6 +69,27 @@ typedef struct im_surface {
    using WinUI's proportional corner clamping and Wang-formula Bezier flattening. */
 uint32_t im_shape_coverage(im_rect shape, im_radii radii, int x, int y);
 
+/* The same coverage for every pixel of a row, with the corners worked out once per shape and once per row:
+   im_shape_edges_of for the shape, im_shape_row_at for each row, im_shape_row_coverage for each pixel. */
+enum { IM_SHAPE_ROWS = 16 };
+typedef struct im_fitted_radii {
+    int64_t tl_x, tl_y, tr_x, tr_y, br_x, br_y, bl_x, bl_y;
+    uint32_t tl_n, tr_n, br_n, bl_n; /* chords of each corner */
+    bool top_alike, bottom_alike;    /* the two corners there have one size */
+} im_fitted_radii;
+typedef struct im_shape_edges {
+    im_rect shape;
+    im_fitted_radii radii;
+} im_shape_edges;
+typedef struct im_shape_row {
+    int64_t left[IM_SHAPE_ROWS], right[IM_SHAPE_ROWS];
+    int64_t full_left, full_right; /* between these every subscanline that meets the shape covers it */
+    int active;                    /* subscanlines that meet the shape */
+} im_shape_row;
+void im_shape_edges_of(im_shape_edges *edges, im_rect shape, im_radii radii);
+void im_shape_row_at(const im_shape_edges *edges, int y, im_shape_row *row);
+uint32_t im_shape_row_coverage(const im_shape_row *row, int x);
+
 /* Return true when the 16.16 point (x, y) lies inside the rounded rectangle (shape, radii). */
 bool im_shape_contains(im_rect shape, im_radii radii, im_fixed x, im_fixed y);
 
@@ -125,6 +146,9 @@ typedef struct im_draw_stats {
     uint64_t const_spans;
     uint64_t simd_spans;
     uint64_t plain_pixels;
+    uint64_t visited_pixels; /* pixels whose coverage was worked out one by one, covered or not */
+    uint64_t corner_chords;  /* times the chords of a rounded corner were counted */
+    uint64_t corner_rows;    /* times the curve of a corner was solved for a subscanline */
 } im_draw_stats;
 
 /* Install optional host SIMD row kernels (pass NULL to revert to portable scalar kernels).

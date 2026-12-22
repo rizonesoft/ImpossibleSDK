@@ -183,9 +183,13 @@ static void blur_gaussian(uint8_t *buf, uint8_t *tmp, int w, int h, int64_t sigm
 
 /* Anti-aliased coverage of a rounded rectangle given in 16.16 plane pixels. */
 static void rasterize_shape(uint8_t *mask, int mw, int mh, im_rect r, im_radii rad) {
+    im_shape_edges edges;
+    im_shape_edges_of(&edges, r, rad);
     for (int y = 0; y < mh; y++) {
+        im_shape_row row;
+        im_shape_row_at(&edges, y, &row);
         for (int x = 0; x < mw; x++) {
-            uint32_t cov = im_shape_coverage(r, rad, x, y);
+            uint32_t cov = im_shape_row_coverage(&row, x);
             mask[(size_t)y * (size_t)mw + (size_t)x] = (uint8_t)((cov * 255u + (IM_ONE / 2)) / IM_ONE);
         }
     }
@@ -403,7 +407,11 @@ bool im_shadow_draw(im_surface *surface, im_shadow_cache *cache, im_rect caster_
                     caster_bounds.right - IM_ONE, caster_bounds.bottom - IM_ONE};
     /* WinUI HWCompNodeWinRT.cpp:1417,1750 uses the maximum corner radius uniformly for both source and cutout. */
     im_radii hole_r = cr4;
+    im_shape_edges hole_edges;
+    im_shape_edges_of(&hole_edges, hole, hole_r);
     for (int32_t py = vy0; py < vy1; py++) {
+        im_shape_row hole_row;
+        if (!has_xform) im_shape_row_at(&hole_edges, py, &hole_row);
         for (int32_t px = vx0; px < vx1; px++) {
             int64_t lx_q16, ly_q16;
             uint32_t outside = IM_ONE;
@@ -418,7 +426,7 @@ bool im_shadow_draw(im_surface *surface, im_shadow_cache *cache, im_rect caster_
                 lx_q16 = (int64_t)(px - ox) * (int64_t)IM_ONE + (IM_ONE / 2);
                 ly_q16 = (int64_t)(py - oy) * (int64_t)IM_ONE + (IM_ONE / 2);
                 if (hole.right > hole.left && hole.bottom > hole.top) {
-                    uint32_t cov = im_shape_coverage(hole, hole_r, px, py);
+                    uint32_t cov = im_shape_row_coverage(&hole_row, px);
                     if (cov >= IM_ONE) continue;
                     outside = IM_ONE - cov;
                 }

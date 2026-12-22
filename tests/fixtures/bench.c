@@ -5,9 +5,11 @@
 #include "button.h"
 #include "dirty.h"
 #include "draw.h"
+#include "gradient.h"
 #include "layer.h"
 #include "shadow.h"
 #include "simd/simd.h"
+#include "transform.h"
 #include "tree.h"
 
 #define FX(n) ((im_fixed)((int64_t)(n) * IM_ONE))
@@ -17,6 +19,9 @@
 static uint32_t g_pix[BENCH_W * BENCH_H];
 static uint32_t g_ref[BENCH_W * BENCH_H];
 static uint32_t g_alt[BENCH_W * BENCH_H];
+
+enum { SCENES = 8 };
+static const char *const k_scenes[SCENES] = { "fill", "rounded", "shadow", "layers", "buttons_100", "strokes_100", "premul_100", "gradients_3" };
 
 static void write_str(DWORD hid, const char *s) {
     HANDLE h = GetStdHandle(hid);
@@ -153,7 +158,50 @@ static void verbatim_fill_span_opaque(uint32_t *dst, int count, uint32_t rgb24) 
 }
 
 /* Verify plain == fast_scalar == sse2 on known-answer edge cases + 120 random scenes + dispatch counters. */
+/* The work that a picture may not need: corners once per shape, no look into the middle of a stroke, and rows of one
+   coverage in one span on a surface with alpha. The pictures alone cannot show it (D01 T01 s22). */
+static bool work_is(const char *what, bool ok) {
+    if (ok) return true;
+    write_str(STD_ERROR_HANDLE, "FAIL: ");
+    write_str(STD_ERROR_HANDLE, what);
+    write_str(STD_ERROR_HANDLE, "\n");
+    return false;
+}
+
+static bool verify_work(void) {
+    im_palette pal = { .theme = IM_DARK };
+    im_surface s = { g_pix, BENCH_W, BENCH_H, BENCH_W, pal, IM_ONE, NULL, NULL, NULL, false };
+    im_rect r = {FX(10), FX(10), FX(210), FX(50)};
+    im_radii alike = {FX(6), FX(6), FX(6), FX(6)}, unlike = {FX(3), FX(5), FX(7), FX(9)}, none = {0, 0, 0, 0};
+    im_draw_stats st;
+    im_draw_set_stats_enabled(true);
+    im_draw_reset_stats();
+    im_fill_argb(&s, r, alike, 0xFF4080C0u);
+    im_draw_get_stats(&st);
+    /* 6 rows of 16 subscanlines at the top and at the bottom, one corner solved for both sides */
+    if (!work_is("corners that are alike were worked out more than once", st.corner_chords == 1u && st.corner_rows == 192u)) return false;
+    im_draw_reset_stats();
+    im_fill_argb(&s, r, unlike, 0xFF4080C0u);
+    im_draw_get_stats(&st);
+    if (!work_is("four corners took more than four counts of chords", st.corner_chords == 4u && st.corner_rows == (3u + 5u + 7u + 9u) * 16u)) return false;
+    im_draw_reset_stats();
+    im_stroke_argb(&s, r, alike, FX(2), 0xFF4080C0u);
+    im_draw_get_stats(&st);
+    if (!work_is("the middle of a stroke was looked at", st.visited_pixels > 0u && st.visited_pixels < 1000u)) return false;
+    s.premul_alpha = true;
+    static const struct { uint32_t color; im_fixed top; } k_rows[3] = {{0xFF4080C0u, 0}, {0x904080C0u, 0}, {0xFF4080C0u, IM_ONE / 2}};
+    for (int i = 0; i < 3; i++) {
+        im_draw_reset_stats();
+        im_fill_argb(&s, (im_rect){FX(10), FX(10) + k_rows[i].top, FX(210), FX(11)}, none, k_rows[i].color);
+        im_draw_get_stats(&st);
+        if (!work_is("a row on a surface with alpha was drawn pixel by pixel", st.opaque_spans + st.const_spans == 1u && (st.opaque_spans == 1u) == (i == 0) && st.visited_pixels == 0u)) return false;
+    }
+    im_draw_set_stats_enabled(false);
+    return true;
+}
+
 static int verify_parity(void) {
+    if (!verify_work()) return 1;
     im_draw_set_stats_enabled(true);
     im_palette pal = { .theme = IM_DARK };
     im_accent_fill_palette(&pal, 0xFF0078D7u);
@@ -575,6 +623,74 @@ static int verify_scroll(im_allocator alloc) {
     return 0;
 }
 
+static im_fixed made_up(int whole) {
+    return (im_fixed)(next_rng() % (uint32_t)FX(whole));
+}
+
+static const im_gradient_stop k_stops[2] = {{0, 0xFF3366CCu}, {IM_ONE, 0x80CC8833u}};
+
+/* One made-up shape: a fill, a stroke, a stroke with four edges, or a gradient. Some lie partly off the surface,
+   some have radii larger than themselves, and some lines are thicker than the shape. */
+static void draw_made_up(im_surface *s) {
+    im_fixed x = made_up(110) - FX(12), y = made_up(80) - FX(12);
+    uint32_t kind = next_rng() % 6u;
+    if (next_rng() & 1u) { x &= ~0xFFFF; y &= ~0xFFFF; }
+    im_rect r = {x, y, x + made_up(70), y + made_up(50)};
+    if (next_rng() % 12u == 0u) { /* wider or higher than 32,767 px, so that its size is past an im_fixed */
+        if (next_rng() & 1u) { r.left = FX(-20000) + made_up(60); r.right = FX(20000) + made_up(60); }
+        else { r.top = FX(-32000) + made_up(60); r.bottom = FX(1000) + made_up(60); }
+    }
+    im_radii c = {0, 0, 0, 0};
+    uint32_t corners = next_rng() % 4u;
+    im_fixed one = made_up((corners & 1u) ? 9 : 40);
+    if (corners < 3u) c = (im_radii){one, one, one, one};
+    if (corners == 2u) c = (im_radii){made_up(20), made_up(20), 0, made_up(60)};
+    uint32_t color = ((next_rng() & 3u) ? next_rng() | 0xFF000000u : next_rng());
+    if (kind < 2u) im_fill_argb(s, r, c, color);
+    else if (kind < 4u) im_stroke_argb(s, r, c, (next_rng() & 1u) ? IM_ONE : made_up(8), color);
+    else if (kind == 4u) im_stroke_edges_argb(s, r, c, made_up(4), made_up(3), made_up(4), (next_rng() & 1u) ? 0 : FX(1), color);
+    else {
+        im_linear_gradient g = {0, 0, 0, IM_ONE, IM_MAPPING_RELATIVE, IM_SPREAD_PAD, IM_GRAD_SPACE_SRGB, k_stops, 2u};
+        im_gradient_fill_rect_linear(s, r, c, &g);
+    }
+}
+
+/* The pictures of 2,000 made-up shapes as one number: 500 each on a plain surface, on one with alpha, in a layer
+   with a rounded clip, and turned. tests/test_ui.py holds the number that the first slow code gave. */
+static int print_digest(im_allocator alloc) {
+    enum { W = 96, H = 64 };
+    uint64_t hash = 14695981039346656037ull;
+    im_palette pal = { .theme = IM_DARK };
+    im_accent_fill_palette(&pal, 0xFF0078D7u);
+    g_rng = 0x2468ACE1u;
+    for (int way = 0; way < 4; way++) {
+        im_surface s = { g_pix, W, H, W, pal, IM_ONE, NULL, NULL, NULL, way == 1 };
+        im_transform turn = im_transform_rotate_at(FX(17), FX(48), FX(32));
+        if (way == 3) s.transform = &turn;
+        for (int i = 0; i < 500; i++) {
+            if (i % 25 == 0) for (int p = 0; p < W * H; p++) g_pix[p] = way == 1 ? (next_rng() & 0x7F7F7F7Fu) | 0x7F000000u : next_rng() & 0xFFFFFFu;
+            im_layer_ctx lctx;
+            if (way == 2) {
+                im_layer_init(&lctx, &s, alloc, 1024u * 1024u);
+                s.layers = &lctx;
+                im_radii clip = {FX(9), FX(9), FX(9), FX(9)};
+                if (im_layer_push(&lctx, (im_rect){FX(4), FX(3), FX(90), FX(60)}, (i & 1) ? 255u : 153u, true, clip) != IM_LAYER_OK) return 1;
+            }
+            draw_made_up(&s);
+            if (way == 2) {
+                im_layer_pop(&lctx);
+                s.layers = NULL;
+                im_layer_destroy(&lctx);
+            }
+            for (int p = 0; p < W * H; p++) hash = (hash ^ g_pix[p]) * 1099511628211ull;
+        }
+    }
+    write_str(STD_OUTPUT_HANDLE, "DIGEST ");
+    write_u64(STD_OUTPUT_HANDLE, hash);
+    write_str(STD_OUTPUT_HANDLE, "\n");
+    return 0;
+}
+
 static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
     im_palette pal = { .theme = IM_DARK };
     im_accent_fill_palette(&pal, 0xFF0078D7u);
@@ -594,6 +710,13 @@ static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
         pixels = 200u * 140u * 2u;
     } else if (str_eq(name, "buttons_100")) {
         pixels = 100u * 28u * 20u * 1u; /* exact 28 x 20 button bounds */
+    } else if (str_eq(name, "strokes_100")) {
+        pixels = 100u * 200u * 40u;
+    } else if (str_eq(name, "premul_100")) {
+        pixels = 100u * 200u * 40u;
+        s.premul_alpha = true;
+    } else if (str_eq(name, "gradients_3")) {
+        pixels = 3u * 72u * 48u;
     }
 
     /* 5 warm-up passes (stabilize turbo clock & caches) + 21 sub-quantum measured trials. */
@@ -644,6 +767,22 @@ static void run_scene(const char *name, im_allocator alloc, bool plant_slow) {
                         im_draw_button(&s, b, (im_button_style)((row + col) % 3), (im_button_state)(col % 4));
                     }
                 }
+            } else if (str_eq(name, "strokes_100")) {
+                for (int i = 0; i < 100; i++) {
+                    im_rect b = { FX(10 + i), FX(10 + i), FX(210 + i), FX(50 + i) };
+                    im_stroke_argb(&s, b, (im_radii){FX(6), FX(6), FX(6), FX(6)}, FX(2), 0xFF4080C0u);
+                }
+            } else if (str_eq(name, "premul_100")) {
+                for (int i = 0; i < 100; i++) {
+                    im_rect b = { FX(10 + i), FX(10 + i), FX(210 + i), FX(50 + i) };
+                    im_fill_argb(&s, b, (im_radii){FX(6), FX(6), FX(6), FX(6)}, (i & 1) ? 0xFF4080C0u : 0x90305070u);
+                }
+            } else if (str_eq(name, "gradients_3")) {
+                im_linear_gradient g = {0, 0, 0, IM_ONE, IM_MAPPING_RELATIVE, IM_SPREAD_PAD, IM_GRAD_SPACE_SRGB, k_stops, 2u};
+                for (int i = 0; i < 3; i++) {
+                    im_rect b = { FX(4 + i * 9), FX(4 + i * 9), FX(76 + i * 9), FX(52 + i * 9) };
+                    im_gradient_fill_rect_linear(&s, b, (im_radii){FX(6), FX(6), FX(6), FX(6)}, &g);
+                }
             }
         }
         if (!read_cycles(&t1) || t1 < t0) {
@@ -676,11 +815,17 @@ static bool wtoken_eq(const wchar_t *start, const wchar_t *end, const char *asci
     return start == end && *ascii == 0;
 }
 
+static const char *scene_named(const wchar_t *start, const wchar_t *end) {
+    for (int i = 0; i < SCENES; i++)
+        if (wtoken_eq(start, end, k_scenes[i])) return k_scenes[i];
+    return NULL;
+}
+
 int im_main(void) {
     heap_ctx hctx = { GetProcessHeap(), 0u };
     im_allocator alloc = { h_alloc, h_realloc, h_free, &hctx };
 
-    bool do_parity = false, do_scroll = false, no_simd = false, force_plain = false;
+    bool do_parity = false, do_scroll = false, do_digest = false, no_simd = false, force_plain = false;
     const char *plant_slow_scene = NULL;
     const char *only_scene = NULL;
 
@@ -706,23 +851,17 @@ int im_main(void) {
         }
         if (tok_idx > 0) {
             if (expect_slow_name) {
-                if (wtoken_eq(start, end, "fill")) plant_slow_scene = "fill";
-                else if (wtoken_eq(start, end, "rounded")) plant_slow_scene = "rounded";
-                else if (wtoken_eq(start, end, "shadow")) plant_slow_scene = "shadow";
-                else if (wtoken_eq(start, end, "layers")) plant_slow_scene = "layers";
-                else if (wtoken_eq(start, end, "buttons_100")) plant_slow_scene = "buttons_100";
+                plant_slow_scene = scene_named(start, end);
                 expect_slow_name = false;
             } else if (expect_scene_name) {
-                if (wtoken_eq(start, end, "fill")) only_scene = "fill";
-                else if (wtoken_eq(start, end, "rounded")) only_scene = "rounded";
-                else if (wtoken_eq(start, end, "shadow")) only_scene = "shadow";
-                else if (wtoken_eq(start, end, "layers")) only_scene = "layers";
-                else if (wtoken_eq(start, end, "buttons_100")) only_scene = "buttons_100";
+                only_scene = scene_named(start, end);
                 expect_scene_name = false;
             } else if (wtoken_eq(start, end, "--verify-parity")) {
                 do_parity = true;
             } else if (wtoken_eq(start, end, "--verify-scroll")) {
                 do_scroll = true;
+            } else if (wtoken_eq(start, end, "--digest")) {
+                do_digest = true;
             } else if (wtoken_eq(start, end, "--no-simd")) {
                 no_simd = true;
             } else if (wtoken_eq(start, end, "--plain")) {
@@ -757,6 +896,7 @@ int im_main(void) {
         im_draw_set_simd_ops(im_simd_sse2_ops());
         im_draw_set_force_plain(false);
     }
+    if (do_digest) return print_digest(alloc) != 0 || hctx.used != 0u;
 
     /* Pin to one non-CPU0 core FIRST, then warm up that exact core's turbo clock and caches
        before measuring the first scene so trial 0..4 never migrates or ramps mid-measurement. */
@@ -773,8 +913,7 @@ int im_main(void) {
         }
     }
 
-    static const char *k_scenes[5] = { "fill", "rounded", "shadow", "layers", "buttons_100" };
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < SCENES; i++) {
         if (only_scene && !str_eq(only_scene, k_scenes[i])) continue;
         run_scene(k_scenes[i], alloc, plant_slow_scene && str_eq(plant_slow_scene, k_scenes[i]));
     }

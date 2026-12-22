@@ -17,12 +17,17 @@
    coverage over those flattened chords, preserving 4-way (left-right and top-bottom
    reflection) symmetry without reproducing GPU per-primitive AA triangle asymmetry
    across corners. */
-enum { ROWS = 16 };
+enum { ROWS = IM_SHAPE_ROWS };
 
 /* Quarter-circle cubic Bezier handle length: round(4*(sqrt(2)-1)/3 * 65536). */
 enum { BEZ_KAPPA = 36195 };
 /* Control-polygon second-difference weights: (1 - kappa) and (2*kappa - 1) in Q16. */
 enum { WANG_A = 29341, WANG_B = 6853 };
+
+static const im_draw_simd_ops *g_simd_ops = NULL;
+static bool g_force_plain = false;
+static bool g_stats_enabled = false;
+static im_draw_stats g_draw_stats = {0};
 
 static int64_t root(int64_t value) {
     if (value <= 0) return 0;
@@ -53,12 +58,7 @@ static im_fixed held(int64_t value) {
     return (im_fixed)larger64(INT32_MIN, smaller64(INT32_MAX, value));
 }
 
-typedef struct fitted_radii {
-    int64_t tl_x, tl_y;
-    int64_t tr_x, tr_y;
-    int64_t br_x, br_y;
-    int64_t bl_x, bl_y;
-} fitted_radii;
+typedef im_fitted_radii fitted_radii;
 
 static int64_t clamp_pair(int64_t a, int64_t b, int64_t edge) {
     int64_t total = a + b;
@@ -69,33 +69,6 @@ static int64_t clamp_pair(int64_t a, int64_t b, int64_t edge) {
     }
     if (total <= 0) return edge / 2;
     return (int64_t)(((uint64_t)a * (uint64_t)edge) / (uint64_t)total);
-}
-
-static fitted_radii fit(im_rect shape, im_radii radii) {
-    int64_t w = larger64(0, (int64_t)shape.right - shape.left);
-    int64_t h = larger64(0, (int64_t)shape.bottom - shape.top);
-    int64_t tl = larger64(0, radii.top_left);
-    int64_t tr = larger64(0, radii.top_right);
-    int64_t br = larger64(0, radii.bottom_right);
-    int64_t bl = larger64(0, radii.bottom_left);
-    fitted_radii out = {tl, tl, tr, tr, br, br, bl, bl};
-    if (out.tl_x + out.tr_x > w) {
-        out.tl_x = clamp_pair(out.tl_x, out.tr_x, w);
-        out.tr_x = w - out.tl_x;
-    }
-    if (out.tr_y + out.br_y > h) {
-        out.tr_y = clamp_pair(out.tr_y, out.br_y, h);
-        out.br_y = h - out.tr_y;
-    }
-    if (out.bl_x + out.br_x > w) {
-        out.bl_x = clamp_pair(out.bl_x, out.br_x, w);
-        out.br_x = w - out.bl_x;
-    }
-    if (out.tl_y + out.bl_y > h) {
-        out.tl_y = clamp_pair(out.tl_y, out.bl_y, h);
-        out.bl_y = h - out.tl_y;
-    }
-    return out;
 }
 
 /* Normalized cubic Bezier y(t) for quarter-circle from (1,0) to (0,1), t in [0..IM_ONE]. */
@@ -135,16 +108,56 @@ static uint32_t wang_segments(int64_t rx, int64_t ry) {
     return n;
 }
 
-/* How far a corner pushes the edge in on this row, using Wang-formula cubic Bezier flattening. */
-static int64_t inset(int64_t rx, int64_t ry, int64_t distance) {
+/* The chords of a corner; none for a square one. */
+static uint32_t chords(int64_t rx, int64_t ry) {
+    if (rx <= 0 || ry <= 0) return 0;
+    if (__atomic_load_n(&g_stats_enabled, __ATOMIC_RELAXED)) __atomic_fetch_add(&g_draw_stats.corner_chords, 1u, __ATOMIC_RELAXED);
+    return wang_segments(rx, ry);
+}
+
+static fitted_radii fit(im_rect shape, im_radii radii) {
+    int64_t w = larger64(0, (int64_t)shape.right - shape.left);
+    int64_t h = larger64(0, (int64_t)shape.bottom - shape.top);
+    int64_t tl = larger64(0, radii.top_left);
+    int64_t tr = larger64(0, radii.top_right);
+    int64_t br = larger64(0, radii.bottom_right);
+    int64_t bl = larger64(0, radii.bottom_left);
+    fitted_radii out = {.tl_x = tl, .tl_y = tl, .tr_x = tr, .tr_y = tr, .br_x = br, .br_y = br, .bl_x = bl, .bl_y = bl};
+    if (out.tl_x + out.tr_x > w) {
+        out.tl_x = clamp_pair(out.tl_x, out.tr_x, w);
+        out.tr_x = w - out.tl_x;
+    }
+    if (out.tr_y + out.br_y > h) {
+        out.tr_y = clamp_pair(out.tr_y, out.br_y, h);
+        out.br_y = h - out.tr_y;
+    }
+    if (out.bl_x + out.br_x > w) {
+        out.bl_x = clamp_pair(out.bl_x, out.br_x, w);
+        out.br_x = w - out.bl_x;
+    }
+    if (out.tl_y + out.bl_y > h) {
+        out.tl_y = clamp_pair(out.tl_y, out.bl_y, h);
+        out.bl_y = h - out.tl_y;
+    }
+    out.top_alike = out.tl_x == out.tr_x && out.tl_y == out.tr_y;
+    out.bottom_alike = out.bl_x == out.br_x && out.bl_y == out.br_y;
+    out.tl_n = chords(out.tl_x, out.tl_y);
+    out.tr_n = out.top_alike ? out.tl_n : chords(out.tr_x, out.tr_y);
+    out.bl_n = out.bl_x == out.tl_x && out.bl_y == out.tl_y ? out.tl_n : chords(out.bl_x, out.bl_y);
+    out.br_n = out.bottom_alike ? out.bl_n : chords(out.br_x, out.br_y);
+    return out;
+}
+
+/* How far a corner of n chords pushes the edge in on this row, using Wang-formula cubic Bezier flattening. */
+static int64_t inset(int64_t rx, int64_t ry, uint32_t n, int64_t distance) {
     if (rx <= 0 || ry <= 0 || distance >= ry) return 0;
+    if (__atomic_load_n(&g_stats_enabled, __ATOMIC_RELAXED)) __atomic_fetch_add(&g_draw_stats.corner_rows, 1u, __ATOMIC_RELAXED);
     int64_t up = ry - distance;
     uint64_t u = (uint64_t)up, d = (uint64_t)ry;
     while (u > 0xFFFFFFFFULL || d > 0xFFFFFFFFULL) { u >>= 1; d >>= 1; }
     uint32_t v = d ? (uint32_t)((u * IM_ONE) / d) : IM_ONE;
     if (v > IM_ONE) v = IM_ONE;
 
-    uint32_t n = wang_segments(rx, ry);
     uint32_t lo = 0, hi = n;
     while (lo + 1 < hi) {
         uint32_t mid = (lo + hi) >> 1;
@@ -165,8 +178,11 @@ static int64_t inset(int64_t rx, int64_t ry, int64_t distance) {
 static bool extent(im_rect shape, const fitted_radii *radii, int64_t y, int64_t *left, int64_t *right) {
     if (y < shape.top || y >= shape.bottom) return false;
     int64_t above = y - shape.top, below = shape.bottom - y;
-    *left = (int64_t)shape.left + larger64(inset(radii->tl_x, radii->tl_y, above), inset(radii->bl_x, radii->bl_y, below));
-    *right = (int64_t)shape.right - larger64(inset(radii->tr_x, radii->tr_y, above), inset(radii->br_x, radii->br_y, below));
+    int64_t tl = inset(radii->tl_x, radii->tl_y, radii->tl_n, above), bl = inset(radii->bl_x, radii->bl_y, radii->bl_n, below);
+    int64_t tr = radii->top_alike ? tl : inset(radii->tr_x, radii->tr_y, radii->tr_n, above);
+    int64_t br = radii->bottom_alike ? bl : inset(radii->br_x, radii->br_y, radii->br_n, below);
+    *left = (int64_t)shape.left + larger64(tl, bl);
+    *right = (int64_t)shape.right - larger64(tr, br);
     return *left < *right;
 }
 
@@ -175,11 +191,6 @@ static int64_t overlap(int x, int64_t left, int64_t right) {
     int64_t from = larger64(left, (int64_t)x * IM_ONE), to = smaller64(right, ((int64_t)x + 1) * IM_ONE);
     return to > from ? to - from : 0;
 }
-
-static const im_draw_simd_ops *g_simd_ops = NULL;
-static bool g_force_plain = false;
-static bool g_stats_enabled = false;
-static im_draw_stats g_draw_stats = {0, 0, 0, 0};
 
 void im_draw_set_simd_ops(const im_draw_simd_ops *ops) {
     g_simd_ops = ops;
@@ -202,6 +213,9 @@ void im_draw_reset_stats(void) {
     __atomic_store_n(&g_draw_stats.const_spans, 0u, __ATOMIC_RELAXED);
     __atomic_store_n(&g_draw_stats.simd_spans, 0u, __ATOMIC_RELAXED);
     __atomic_store_n(&g_draw_stats.plain_pixels, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_draw_stats.visited_pixels, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_draw_stats.corner_chords, 0u, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_draw_stats.corner_rows, 0u, __ATOMIC_RELAXED);
 }
 
 void im_draw_get_stats(im_draw_stats *out) {
@@ -210,6 +224,9 @@ void im_draw_get_stats(im_draw_stats *out) {
     out->const_spans = __atomic_load_n(&g_draw_stats.const_spans, __ATOMIC_RELAXED);
     out->simd_spans = __atomic_load_n(&g_draw_stats.simd_spans, __ATOMIC_RELAXED);
     out->plain_pixels = __atomic_load_n(&g_draw_stats.plain_pixels, __ATOMIC_RELAXED);
+    out->visited_pixels = __atomic_load_n(&g_draw_stats.visited_pixels, __ATOMIC_RELAXED);
+    out->corner_chords = __atomic_load_n(&g_draw_stats.corner_chords, __ATOMIC_RELAXED);
+    out->corner_rows = __atomic_load_n(&g_draw_stats.corner_rows, __ATOMIC_RELAXED);
 }
 
 static void scalar_fill_span_opaque(uint32_t *dst, int count, uint32_t rgb24) {
@@ -261,25 +278,6 @@ static void dispatch_const_span(uint32_t *line, int x0, int x1, uint32_t color, 
 static uint32_t blend(uint32_t below, uint32_t color, uint32_t coverage);
 static uint32_t blend_premul(uint32_t below, uint32_t color, uint32_t coverage);
 
-static void shade_plain_span(uint32_t *line, int x0, int x1, uint32_t color,
-                             const int64_t left[ROWS], const int64_t right[ROWS],
-                             const int64_t hole_left[ROWS], const int64_t hole_right[ROWS],
-                             bool premul_alpha) {
-    bool rec = __atomic_load_n(&g_stats_enabled, __ATOMIC_RELAXED);
-    uint64_t drawn = 0u;
-    for (int x = x0; x < x1; x++) {
-        int64_t covered = 0;
-        for (int row = 0; row < ROWS; row++)
-            covered += overlap(x, left[row], right[row]) - overlap(x, larger64(left[row], hole_left[row]), smaller64(right[row], hole_right[row]));
-        if (covered > 0) {
-            uint32_t cov = (uint32_t)(covered / ROWS);
-            line[x] = premul_alpha ? blend_premul(line[x], color, cov) : blend(line[x], color, cov);
-            drawn++;
-        }
-    }
-    if (rec && drawn) __atomic_fetch_add(&g_draw_stats.plain_pixels, drawn, __ATOMIC_RELAXED);
-}
-
 /* Source over, with the colour multiplied by its alpha and rounded to 8 bits
    first, which is how WinUI's surfaces are composed. */
 static uint32_t blend(uint32_t below, uint32_t color, uint32_t coverage) {
@@ -314,6 +312,74 @@ static uint32_t blend_premul(uint32_t below, uint32_t color, uint32_t coverage) 
     if (og > 255u) og = 255u;
     if (ob > 255u) ob = 255u;
     return (oa << 24) | (or_ << 16) | (og << 8) | ob;
+}
+
+/* blend_premul for a run of pixels that all have the same coverage. */
+static void premul_const_span(uint32_t *dst, int count, uint32_t color, uint32_t coverage) {
+    uint32_t sa = (uint32_t)(((uint64_t)(color >> 24) * coverage + IM_ONE / 2) >> 16);
+    if (__atomic_load_n(&g_stats_enabled, __ATOMIC_RELAXED))
+        __atomic_fetch_add(sa == 255u ? &g_draw_stats.opaque_spans : &g_draw_stats.const_spans, 1u, __ATOMIC_RELAXED);
+    if (sa == 0u) return;
+    uint32_t over = sa << 24;
+    for (int shift = 0; shift < 24; shift += 8) over |= (((color >> shift & 255u) * sa + 127u) / 255u) << shift;
+    if (sa == 255u) {
+        for (int i = 0; i < count; i++) dst[i] = over;
+        return;
+    }
+    uint32_t inv = 255u - sa;
+    for (int i = 0; i < count; i++) {
+        uint32_t below = dst[i], out = 0;
+        for (int shift = 0; shift < 32; shift += 8) {
+            uint32_t sum = (over >> shift & 255u) + ((below >> shift & 255u) * inv + 127u) / 255u;
+            out |= (sum > 255u ? 255u : sum) << shift;
+        }
+        dst[i] = out;
+    }
+}
+
+/* Where the edges of a shape, and of the hole in it, cross the subscanlines of one row of pixels. */
+typedef struct row_edges {
+    int64_t left[ROWS], right[ROWS], hole_left[ROWS], hole_right[ROWS];
+} row_edges;
+
+/* The pixels x0 to x1 of a row one by one, each with the part of it that is covered. */
+static void shade_plain_span(im_surface *surface, int y, int x0, int x1, uint32_t color, const row_edges *row) {
+    if (x0 >= x1) return;
+    uint32_t *line = surface->pixels + (size_t)y * (size_t)surface->stride;
+    uint64_t drawn = 0u;
+    for (int x = x0; x < x1; x++) {
+        int64_t covered = 0;
+        for (int i = 0; i < ROWS; i++)
+            covered += overlap(x, row->left[i], row->right[i]) - overlap(x, larger64(row->left[i], row->hole_left[i]), smaller64(row->right[i], row->hole_right[i]));
+        if (covered > 0) {
+            uint32_t cov = (uint32_t)(covered / ROWS);
+            if (surface->layers) im_layer_blend_pixel(surface->layers, x, y, color, cov);
+            else line[x] = surface->premul_alpha ? blend_premul(line[x], color, cov) : blend(line[x], color, cov);
+            drawn++;
+        }
+    }
+    if (__atomic_load_n(&g_stats_enabled, __ATOMIC_RELAXED)) {
+        __atomic_fetch_add(&g_draw_stats.plain_pixels, drawn, __ATOMIC_RELAXED);
+        __atomic_fetch_add(&g_draw_stats.visited_pixels, (uint64_t)(x1 - x0), __ATOMIC_RELAXED);
+    }
+}
+
+/* The pixels x0 to x1 of a row, which all have the same coverage. */
+static void shade_even_span(im_surface *surface, int y, int x0, int x1, uint32_t color, uint32_t coverage) {
+    if (x0 >= x1) return;
+    uint32_t *line = surface->pixels + (size_t)y * (size_t)surface->stride;
+    if (surface->layers) {
+        for (int x = x0; x < x1; x++) im_layer_blend_pixel(surface->layers, x, y, color, coverage);
+    } else if (surface->premul_alpha) {
+        premul_const_span(line + x0, x1 - x0, color, coverage);
+    } else {
+        dispatch_const_span(line, x0, x1, color, coverage);
+    }
+}
+
+/* A column held between two others. */
+static int within(int64_t x, int from, int to) {
+    return (int)larger64(from, smaller64(to, x));
 }
 
 /* The whole pixel at or above a coordinate, within 0 and the limit. */
@@ -408,71 +474,52 @@ static void shade_color(im_surface *surface, im_rect outer, im_radii outer_radii
 
     int64_t height = (int64_t)outer.bottom - outer.top;
     for (int y = top; y < bottom; y++) {
-        int64_t left[ROWS], right[ROWS], hole_left[ROWS], hole_right[ROWS];
-        for (int row = 0; row < ROWS; row++) {
-            int64_t at = (int64_t)y * IM_ONE + row * (IM_ONE / ROWS) + IM_ONE / ROWS / 2;
-            if (!extent(outer, &outer_fit, at, &left[row], &right[row])) left[row] = right[row] = 0;
-            if (!hole || !extent(*hole, &hole_fit, at, &hole_left[row], &hole_right[row])) hole_left[row] = hole_right[row] = 0;
-        }
         uint32_t color = use_argb ? solid_argb : im_brush_over(&surface->palette, brush, (int64_t)y * IM_ONE + IM_ONE / 2 - outer.top, height, surface->scale);
         if (!(color >> 24)) continue;
-        if (surface->layers) {
-            for (int x = from; x < to; x++) {
-                int64_t covered = 0;
-                for (int row = 0; row < ROWS; row++)
-                    covered += overlap(x, left[row], right[row]) - overlap(x, larger64(left[row], hole_left[row]), smaller64(right[row], hole_right[row]));
-                if (covered > 0) im_layer_blend_pixel(surface->layers, x, y, color, (uint32_t)(covered / ROWS));
-            }
-        } else {
-            uint32_t *line = surface->pixels + (size_t)y * (size_t)surface->stride;
-            if (g_force_plain || surface->premul_alpha) {
-                shade_plain_span(line, from, to, color, left, right, hole_left, hole_right, surface->premul_alpha);
-                continue;
-            }
-            /* Find horizontal span(s) where every active subscanline covers the full pixel width
-               and is strictly outside any hole, enabling constant-coverage (full or partial) fast rows. */
-            int active_rows = 0;
-            int64_t max_l = INT64_MIN, min_r = INT64_MAX;
-            bool any_hole = false;
-            int64_t min_hl = INT64_MAX, max_hr = INT64_MIN;
-            for (int row = 0; row < ROWS; row++) {
-                if (left[row] < right[row]) {
-                    active_rows++;
-                    if (left[row] > max_l) max_l = left[row];
-                    if (right[row] < min_r) min_r = right[row];
-                }
-                if (hole && hole_left[row] < hole_right[row]) {
-                    any_hole = true;
-                    if (hole_left[row] < min_hl) min_hl = hole_left[row];
-                    if (hole_right[row] > max_hr) max_hr = hole_right[row];
-                }
-            }
-            if (active_rows == 0) continue;
-            uint32_t row_cov = (uint32_t)(((uint64_t)active_rows * (uint64_t)IM_ONE) / ROWS);
-            int inner_l = (int)((max_l + IM_ONE - 1) >> 16);
-            int inner_r = (int)(min_r >> 16);
-            if (inner_l < from) inner_l = from;
-            if (inner_r > to) inner_r = to;
-            if (inner_l >= inner_r) {
-                shade_plain_span(line, from, to, color, left, right, hole_left, hole_right, false);
-            } else if (!any_hole) {
-                shade_plain_span(line, from, inner_l, color, left, right, hole_left, hole_right, false);
-                dispatch_const_span(line, inner_l, inner_r, color, row_cov);
-                shade_plain_span(line, inner_r, to, color, left, right, hole_left, hole_right, false);
-            } else {
-                int h_l = (int)(min_hl >> 16);
-                int h_r = (int)((max_hr + IM_ONE - 1) >> 16);
-                if (h_l < inner_l) h_l = inner_l;
-                if (h_l > inner_r) h_l = inner_r;
-                if (h_r < inner_l) h_r = inner_l;
-                if (h_r > inner_r) h_r = inner_r;
-                shade_plain_span(line, from, inner_l, color, left, right, hole_left, hole_right, false);
-                if (h_l > inner_l) dispatch_const_span(line, inner_l, h_l, color, row_cov);
-                if (h_r > h_l) shade_plain_span(line, h_l, h_r, color, left, right, hole_left, hole_right, false);
-                if (inner_r > h_r) dispatch_const_span(line, h_r, inner_r, color, row_cov);
-                shade_plain_span(line, inner_r, to, color, left, right, hole_left, hole_right, false);
-            }
+        row_edges row;
+        /* Columns from inner_l to inner_r are covered by every subscanline that meets the shape. Of these, every
+           subscanline has a hole from empty_l to empty_r, and none has one left of hole_l or right of hole_r. */
+        int active = 0, holes = 0;
+        int64_t max_l = INT64_MIN, min_r = INT64_MAX, min_hl = INT64_MAX, max_hl = INT64_MIN, min_hr = INT64_MAX, max_hr = INT64_MIN;
+        for (int i = 0; i < ROWS; i++) {
+            int64_t at = (int64_t)y * IM_ONE + i * (IM_ONE / ROWS) + IM_ONE / ROWS / 2;
+            if (!extent(outer, &outer_fit, at, &row.left[i], &row.right[i])) row.left[i] = row.right[i] = 0;
+            if (!hole || !extent(*hole, &hole_fit, at, &row.hole_left[i], &row.hole_right[i])) row.hole_left[i] = row.hole_right[i] = 0;
+            if (row.left[i] >= row.right[i]) continue;
+            active++;
+            max_l = larger64(max_l, row.left[i]);
+            min_r = smaller64(min_r, row.right[i]);
+            if (row.hole_left[i] >= row.hole_right[i]) continue;
+            holes++;
+            min_hl = smaller64(min_hl, row.hole_left[i]);
+            max_hl = larger64(max_hl, row.hole_left[i]);
+            min_hr = smaller64(min_hr, row.hole_right[i]);
+            max_hr = larger64(max_hr, row.hole_right[i]);
         }
+        if (active == 0) continue;
+        if (g_force_plain) {
+            shade_plain_span(surface, y, from, to, color, &row);
+            continue;
+        }
+        uint32_t row_cov = (uint32_t)(((uint64_t)active * (uint64_t)IM_ONE) / ROWS);
+        int inner_l = within((max_l + IM_ONE - 1) >> 16, from, to);
+        int inner_r = within(min_r >> 16, inner_l, to);
+        shade_plain_span(surface, y, from, inner_l, color, &row);
+        if (holes == 0) {
+            shade_even_span(surface, y, inner_l, inner_r, color, row_cov);
+        } else {
+            int hole_l = within(min_hl >> 16, inner_l, inner_r), hole_r = within((max_hr + IM_ONE - 1) >> 16, hole_l, inner_r);
+            int empty_l = hole_r, empty_r = hole_r;
+            if (holes == active) {
+                empty_l = within((max_hl + IM_ONE - 1) >> 16, hole_l, hole_r);
+                empty_r = within(min_hr >> 16, empty_l, hole_r);
+            }
+            shade_even_span(surface, y, inner_l, hole_l, color, row_cov);
+            shade_plain_span(surface, y, hole_l, empty_l, color, &row);
+            shade_plain_span(surface, y, empty_r, hole_r, color, &row);
+            shade_even_span(surface, y, hole_r, inner_r, color, row_cov);
+        }
+        shade_plain_span(surface, y, inner_r, to, color, &row);
     }
 }
 
@@ -491,13 +538,40 @@ uint32_t im_shape_coverage(im_rect shape, im_radii radii, int x, int y) {
             return IM_ONE;
         }
     }
-    fitted_radii f = fit(shape, radii);
-    int64_t covered = 0;
-    for (int row = 0; row < ROWS; row++) {
-        int64_t at = py0 + row * (IM_ONE / ROWS) + IM_ONE / ROWS / 2;
-        int64_t l = 0, r = 0;
-        if (extent(shape, &f, at, &l, &r)) covered += overlap(x, l, r);
+    im_shape_row row;
+    im_shape_edges edges;
+    im_shape_edges_of(&edges, shape, radii);
+    im_shape_row_at(&edges, y, &row);
+    return im_shape_row_coverage(&row, x);
+}
+
+void im_shape_edges_of(im_shape_edges *edges, im_rect shape, im_radii radii) {
+    edges->shape = shape;
+    edges->radii = fit(shape, radii);
+}
+
+void im_shape_row_at(const im_shape_edges *edges, int y, im_shape_row *row) {
+    row->active = 0;
+    row->full_left = INT64_MIN;
+    row->full_right = INT64_MAX;
+    for (int i = 0; i < ROWS; i++) {
+        int64_t at = (int64_t)y * IM_ONE + i * (IM_ONE / ROWS) + IM_ONE / ROWS / 2;
+        if (!extent(edges->shape, &edges->radii, at, &row->left[i], &row->right[i])) {
+            row->left[i] = row->right[i] = 0;
+            continue;
+        }
+        row->active++;
+        row->full_left = larger64(row->full_left, row->left[i]);
+        row->full_right = smaller64(row->full_right, row->right[i]);
     }
+}
+
+uint32_t im_shape_row_coverage(const im_shape_row *row, int x) {
+    if (row->active == 0) return 0;
+    if ((int64_t)x * IM_ONE >= row->full_left && ((int64_t)x + 1) * IM_ONE <= row->full_right)
+        return (uint32_t)row->active * (IM_ONE / ROWS);
+    int64_t covered = 0;
+    for (int i = 0; i < ROWS; i++) covered += overlap(x, row->left[i], row->right[i]);
     return (uint32_t)(covered / ROWS);
 }
 

@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-EXPECTED_SCENES = ("fill", "rounded", "shadow", "layers", "buttons_100")
+EXPECTED_SCENES = ("fill", "rounded", "shadow", "layers", "buttons_100", "strokes_100", "premul_100", "gradients_3")
 
 
 def find_bench_exe(explicit: str | None) -> Path:

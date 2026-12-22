@@ -8,7 +8,7 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 28 | Checklist items: 152
+Sections: 34 | Checklist items: 181
 
 | Status | Reference   | Deliverable                                      | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------------ | ----------------------------- | ----- |
@@ -31,7 +31,13 @@ Sections: 28 | Checklist items: 152
 | [x]    | D01 T01 §18 | Drawing speed budgets                            | windows-host                  | 6     |
 | [x]    | D01 T01 §19 | Corner smoothing doc polish                      | none                          | 2     |
 | [ ]    | D01 T01 §22 | Corner worked out once per row                   | windows-host                  | 5     |
-| [ ]    | D01 T01 §23 | Time from input to picture                       | windows-host, display-session | 5     |
+| [ ]    | D01 T01 §23 | Time from input to picture                       | windows-host, display-session | 4     |
+| [ ]    | D01 T01 §24 | Resource use of a running program                | windows-host, display-session | 4     |
+| [ ]    | D01 T01 §25 | Speed and resource limits in every program       | windows-host, display-session | 6     |
+| [ ]    | D01 T01 §26 | Facts, family list and README of a program       | none                          | 6     |
+| [ ]    | D01 T01 §27 | Real screenshots of a program                    | windows-host, display-session | 4     |
+| [ ]    | D01 T01 §28 | Website of a program                             | none                          | 5     |
+| [ ]    | D01 T01 §29 | Drift check and repair of program pages          | none                          | 5     |
 | [x]    | D01 T02 §1  | Bundled fonts and font lookup                    | windows-host                  | 6     |
 | [x]    | D01 T02 §2  | Glyph cache                                      | none                          | 5     |
 | [x]    | D01 T02 §6  | Icon set                                         | windows-host, display-session | 7     |
@@ -345,6 +351,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                            | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                                    | 5     |
 
-Progress: 104/283 verified sections, 62 ready to run now.
+Progress: 104/289 verified sections, 63 ready to run now.
 
-Checklist: 624/2041 items completed (includes Commit items).
+Checklist: 624/2070 items completed (includes Commit items).

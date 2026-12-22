@@ -56,6 +56,12 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 21 | §21 | Transition and bench P3 polish | §15, §18 | [x] |
 | 22 | §22 | Corner worked out once per row | §18 | [ ] |
 | 23 | §23 | Time from input to picture | §18, §22 | [ ] |
+| 24 | §24 | Resource use of a running program | §23 | [ ] |
+| 25 | §25 | Speed and resource limits in every program | §23, §24 | [ ] |
+| 26 | §26 | Facts, family list and README of a program | -- | [ ] |
+| 27 | §27 | Real screenshots of a program | §26 | [ ] |
+| 28 | §28 | Website of a program | §26, §27 | [ ] |
+| 29 | §29 | Drift check and repair of program pages | §26, §27, §28 | [ ] |
 
 ## 1. Exact corner smoothing
 
@@ -709,6 +715,8 @@ The operator found Calculator slow on 2026-12-22 at 20:39, and the Watcher measu
 **Needs:** windows-host
 **Surface:** no
 
+**Corrected 2026-12-22 (plan review):** The six findings of `docs/reviews/01-interface/D01-T01-s22.md` are taken: counters for the pixels looked at and for the work of the corners, a proof that each kind of row took its fast path, shapes past 32,767 px, a budget for every scene, and a checkpoint that builds first. The pixel loops of `ui/gradient.c` and `ui/shadow.c` ask for a corner once per pixel, so they take the rows of `ui/draw.c` too.
+
 **Threat model:** Portable C11, C23 and C++23 with no floating point and no system call. Shapes come from any program: empty, partly off the surface, wider than 32,767 px, with radii of 0 or larger than the shape, and with a hole larger than the shape. Several threads may draw on different surfaces, so nothing is kept in shared memory. No files.
 
 **Build order:**
@@ -716,38 +724,198 @@ The operator found Calculator slow on 2026-12-22 at 20:39, and the Watcher measu
 1. Record the pictures of the present code for made-up scenes. Done when: a check in the fixture compares the new path with the reference path, pixel by pixel.
 2. Take the repeated work out, one cause at a time, each with its cycles before and after. Done when: every scene has the same bytes and the budget of the new scenes holds.
 
-- [ ] Find the chords of a corner once per shape and the curve once per row for corners of one size, in `fit` and `extent` of `ui/draw.c`. Done when: the bytes are equal to the reference path for 2,000 made-up shapes, strokes and strokes with unequal edges, also under a transform and in a layer. Cheaper substitute: a cache in static memory, which two threads would share.
-- [ ] Leave the empty middle of a stroke out, in `shade_color` of `ui/draw.c`. Done when: the counters of `im_draw_get_stats` show no pixel drawn or looked at between the inner edges of a stroke of 200 by 40 px, and the bytes are equal. Cheaper substitute: a fast path for square corners only.
-- [ ] Give premultiplied surfaces the fast rows, in `shade_color` and `dispatch_const_span` of `ui/draw.c`. Done when: the bytes, alpha included, are equal to `blend_premul` for every pixel over made-up pictures below. Cheaper substitute: opaque colours alone.
-- [ ] Add the scenes `strokes_100` and `premul_100` to `tests/fixtures/bench.c` with their budgets in `tests/budgets.json`. Done when: `python3 tools/bench.py --check` passes, and fails with the old code put back. Cheaper substitute: one measurement by hand.
+- [ ] Find the chords of a corner once per shape and the curve once per row for corners of one size, in `fit` and `extent` of `ui/draw.c`. Done when: the bytes are equal to the reference path for 2,000 made-up shapes, strokes and strokes with unequal edges, also under a transform and in a layer, some of them past 32,767 px, and `corner_chords` is 1 for a shape whose corners are alike. Cheaper substitute: a cache in static memory, which two threads would share.
+- [ ] Leave the empty middle of a stroke out, in `shade_color` of `ui/draw.c`. Done when: `visited_pixels` of `im_draw_get_stats` is under 1,000 for a stroke of 200 by 40 px, where the old code looked at more than 7,000, and the bytes are equal. Cheaper substitute: a fast path for square corners only.
+- [ ] Give premultiplied surfaces the fast rows, in `shade_color` and `dispatch_const_span` of `ui/draw.c`. Done when: the bytes, alpha included, are equal to `blend_premul` for every pixel over made-up pictures below, and the counters show a span for opaque, translucent and partly covered rows. Cheaper substitute: opaque colours alone.
+- [ ] Add the scenes `strokes_100`, `premul_100` and `gradients_3` to `tests/fixtures/bench.c` with their budgets in `tests/budgets.json`. Done when: `python3 tools/bench.py --check` passes, and fails with the old code put back. Cheaper substitute: one measurement by hand.
 - [ ] Commit: `ui: a corner is worked out once per row, and the middle of a stroke is left out`
 
-**Test checkpoint:** `python3 -m unittest tests.test_ui -k budgets -k corner` exits 0, and fails with the old `ui/draw.c`.
+**Test checkpoint:** `python3 tools/build.py --no-test && python3 -m unittest tests.test_ui -k test_drawing_speed_budgets_parity_and_scroll` exits 0, and fails with the old `ui/draw.c`.
 
 ## 23. Time from input to picture
 
-Nothing fails when a program is slow: the budgets of `§18` count cycles per pixel of single scenes, and no program has a limit from input to picture. On 2026-12-22 one full redraw of Calculator took 57 to 79 ms on the operator's screen, and they saw a hover half a second late. Every program gets one shared check on its real window.
+Nothing fails when a program is slow: the budgets of `§18` count cycles per pixel of single scenes, and no program has a limit from input to picture. On 2026-12-22 one full redraw of Calculator took 57 to 79 ms on the operator's screen, and they saw a hover half a second late. This section measures the times on a real window; `§25` makes them limits of every program.
 
-**Requested-by:** impossible/watcher, operator report of 2026-12-22 20:39 (`operator-report-2026-12-22-slow-programs.md` of the Watcher)
+**Requested-by:** impossible/watcher, operator decision of 2026-12-22 20:44: "Speed tests and low resource usage tests should be build into all Impossible repos." (scope and first limits in `operator-report-2026-12-22-slow-programs.md` of the Watcher)
 
 **Phase:** 1
 **Needs:** windows-host, display-session
 **Surface:** no
 
-**Threat model:** Windows 11 x64. The check starts the program that was just built on a private desktop, so it takes no input from the operator and shows no window on their screen; it stops the whole process tree at the end and at a time limit. The machine may be busy: a slow machine is told apart from a slow program by a measure taken in the same minute, never by a higher limit. No network and no writes outside the build folder.
+**Threat model:** Windows 11 x64. The check starts the program that was just built on a private desktop, so it takes no input from the operator and shows no window on their screen; it stops the whole process tree at the end and at a time limit. The machine may be busy: a slow machine is told apart from a slow program by a measure taken in the same minute and by counts of work, never by a higher limit. No network and no writes outside the build folder.
 
 **Build order:**
 
-1. Measure one hover and one click in a fixture window, from the message to the picture that is on the surface. Done when: a planted wait of 60 ms in the paint of the fixture is found.
-2. Give the check to every program through `tools/app_build.py`. Done when: the program that `tools/new_app.py` writes passes, and the same program with the planted wait fails.
+1. Measure a hover, a press and a key in a fixture window, from the message to the picture on the surface, and the start of the program to its first picture. Done when: a planted wait of 60 ms in the paint of the fixture is found.
+2. Add the counts of work and the measure of the machine. Done when: the verdict on the fixture is the same on an idle and on a loaded machine.
 
-- [ ] Write `tools/input_time.py`, which moves the pointer over the window of a program and clicks, and times each until the window has drawn. Done when: it prints the median and the slowest of 40 hovers and 40 clicks for a fixture window. Cheaper substitute: the time of one paint call without its message.
-- [ ] Fail above 50 ms in the median for hover or click, in `tools/input_time.py`. Done when: a fixture that waits 60 ms in its paint fails, one that waits 20 ms passes, and a program without a window is left out by name. Cheaper substitute: a printed number.
-- [ ] Run it after the tests of every window program in `tools/app_build.py`, at the SDK the program pins. Done when: `tests/test_apps.py` shows that a slow program fails its build with the time in the message. Cheaper substitute: a page that asks programs to run it.
-- [ ] Say it in `docs/guide/own-program.md` and ask `impossible/calculator`, `impossible/minesweeper` and `impossible/sudoku` to adopt it. Done when: the page has the limit and the command, and the three requests are sent with the commit. Cheaper substitute: the page alone.
-- [ ] Commit: `tools: every window program shows its answer to input within 50 ms`
+- [ ] Write `tools/program_limits.py`, which moves the pointer over the window of a program, presses, and types, and times each until the window has drawn. Done when: it prints the median and the slowest of 40 hovers, presses and keys for a fixture window at 150 percent. Cheaper substitute: the time of one paint call without its message.
+- [ ] Time the start of the process to its first picture in `tools/program_limits.py`. Done when: a fixture that waits 600 ms before its window is over 500 ms, and the plain one is under. Cheaper substitute: the time until the process exists.
+- [ ] Count the pixels drawn for one hover, with a counter that `src/window.c` gives to a test. Done when: a fixture that redraws its whole window for one hover is told apart from one that redraws a button, also with six busy processes beside it. Cheaper substitute: the time alone, which a busy computer blurs.
+- [ ] Commit: `tools: time from input to picture on the real window of a program`
 
-**Test checkpoint:** `python3 -m unittest tests.test_apps -k input_time` exits 0 on Windows, and the planted wait fails.
+**Test checkpoint:** `python3 -m unittest tests.test_program_limits -k time` exits 0 on Windows, and each planted wait fails.
+
+## 24. Resource use of a running program
+
+A program that leaks or works while nothing happens is not seen by any test of its own. This section measures it with the same driver as `§23`.
+
+**Requested-by:** impossible/watcher, operator decision of 2026-12-22 20:44 (as `§23`)
+
+**Phase:** 1
+**Needs:** windows-host, display-session
+**Surface:** no
+
+**Threat model:** As `§23`. The numbers are read from outside the process, so a program cannot report a good number for itself. A program may stop or hang during the measure: that is a failure with its name, never a pass.
+
+**Build order:**
+
+1. Read the numbers of a process that runs, in `tools/program_limits.py`. Done when: each is equal to what a fixture with known use has taken.
+2. Take them while idle and after 100 and 1,000 actions. Done when: each planted fault fails alone.
+
+- [ ] Measure processor time over 10 idle seconds after the window has settled, in `tools/program_limits.py`. Done when: a fixture with a timer of 15 ms fails and the plain one uses none. Cheaper substitute: one second.
+- [ ] Compare private memory, handles, and GDI and USER objects after 1,000 actions with those after 100, in `tools/program_limits.py`. Done when: fixtures that lose 4 KB, one handle, or one brush for each action fail one by one, and the plain one passes. Cheaper substitute: the memory alone.
+- [ ] Read the size of the program file and its private memory after the first picture, in `tools/program_limits.py`. Done when: both are in the result and equal what Windows says. Cheaper substitute: the working set, which other programs change.
+- [ ] Commit: `tools: idle processor time, memory, handles and size of a running program`
+
+**Test checkpoint:** `python3 -m unittest tests.test_program_limits -k resources` exits 0 on Windows, and each planted fault fails.
+
+## 25. Speed and resource limits in every program
+
+The measures of `§23` and `§24` become limits that every build of a program holds. 34 plans of programs wait for this.
+
+**Requested-by:** impossible/watcher, operator decision of 2026-12-22 20:44 (as `§23`)
+
+**Phase:** 1
+**Needs:** windows-host, display-session
+**Surface:** no
+
+**Threat model:** `app.json` is written by hand in another repository: a limit may be missing, of the wrong type, zero, negative, or far too high. Programs pin an SDK, so an older pin keeps its older rules. As `§23` for what is started.
+
+**Build order:**
+
+1. Take the limits into `app.json` and its check. Done when: a missing limit is refused by name.
+2. Run the check in `tools/app_build.py` and give it to new programs and to the SDK's own. Done when: a planted slow program fails its build.
+3. Ask the programs to adopt it. Done when: every program that has a lane has a request with the commit.
+
+- [ ] Add `limits` to `docs/app-json.md` and `tools/app_json.py`: input to picture 50 ms, first picture 500 ms, no idle processor time, no growth, and the size and private memory as measured plus a tenth. Done when: a window program without one of them is refused by name, and a time above the shared limit needs its reason beside it. Cheaper substitute: limits in the tool that a program cannot see.
+- [ ] Run `tools/program_limits.py` after the tests of every program in `tools/app_build.py`. Done when: `tests/test_apps.py` shows that one planted fault of each kind fails the build with its number and its limit in the message. Cheaper substitute: a page that asks programs to run it.
+- [ ] Write the limits into each new program in `tools/new_app.py`. Done when: a program it writes passes its first build with the check on. Cheaper substitute: a comment in the file.
+- [ ] Hold the samples and the gallery of the SDK to it in `tests/test_apps.py`. Done when: each window sample has its limits and passes in the `live` job. Cheaper substitute: one sample.
+- [ ] Say it in `docs/guide/own-program.md`, and ask every program to adopt it. Done when: the page has the limits and the command, and the requests are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
+- [ ] Commit: `tools: every program is held to its limits of speed and resources`
+
+**Test checkpoint:** `python3 -m unittest tests.test_apps tests.test_program_limits` exits 0 on Windows, and each planted fault fails the build.
+
+## 26. Facts, family list and README of a program
+
+Each program's page starts from one source of facts. `app.json` holds what a page needs, one published list names the family, and one tool writes the generated parts of the README; the prose stays the program's own.
+
+**Requested-by:** impossible/watcher, operator request of 2026-12-22 20:53: "give their repos the premium treatment like SDK, Fonts, Brand, and OS", with websites, links and "drift detection and automatic repair" (`operator-request-2026-12-22-program-pages.md` of the Watcher)
+
+**Phase:** 1
+**Needs:** none
+**Surface:** yes
+**Fidelity:** exact, to the pages of the SDK: its README for the parts and `site/home.html` with `tools/site/build.py` for the site; the hero of a program is its own
+**Job:** the reader sees in a minute what the program is, how it looks and whether it can be used today.
+**Treatment:** the README of the SDK, part by part, in both themes of GitHub.
+**Chrome:** the page of GitHub; no control of our own.
+
+**Threat model:** `app.json`, the README and the family list come from repositories this tool does not own: a field may be missing, too long, or hold HTML, a marker, or a path outside the repository. The family list comes over the network and may be missing, cut short or changed: the last good copy stays. Files are written beside the old one and then replaced. Python 3.13 and only its library, on Windows and Linux.
+
+**Build order:**
+
+1. Take the facts into `app.json` and publish the family list. Done when: a missing fact is refused by name and the list is served by the site of the SDK.
+2. Write the parts of the README between markers. Done when: a second run changes nothing and the prose outside the markers keeps its bytes.
+
+- [ ] Add `page` to `docs/app-json.md` and `tools/app_json.py`: one line of description, topics, address, highlights, and screenshots with their alt text. Done when: each missing or unsafe value is refused by name, and counts, version, status and commit are refused because they are computed. Cheaper substitute: free text.
+- [ ] Publish the family list as one file of `site/`, read by the site and README of the SDK. Done when: a program without a public repository is not linked, and a test compares the list with what the pages show. Cheaper substitute: the same names typed in each repository.
+- [ ] Write the generated parts in `tools/program_pages.py`: banner for light and dark, badges, links of the family, status, screenshots, download or build, and licence. Done when: the README of a made-up program is written, a second run changes no byte, and a program without a release says so. Cheaper substitute: a template to copy.
+- [ ] Give the parts to each new program in `tools/new_app.py`. Done when: the README it writes passes the check of `tools/program_pages.py`. Cheaper substitute: a note in the guide.
+- [ ] Point the links to Brand in `README.md`, `site/header.html` and `site/home.html` at `https://brand.impossibleos.co/`. Done when: the address answers with its own certificate and each link opens it. Cheaper substitute: the old address, which redirects.
+- [ ] Commit: `tools: facts, family list and README parts of a program`
+
+**Test checkpoint:** `python3 -m unittest tests.test_program_pages -k readme` exits 0, and each unsafe value fails.
+
+## 27. Real screenshots of a program
+
+A page shows the real program. The pictures come from the program that was built, at one pinned scale, in both themes, and never from the frames of a design.
+
+**Requested-by:** impossible/watcher, operator request of 2026-12-22 20:53: "give their repos the premium treatment like SDK, Fonts, Brand, and OS", with websites, links and "drift detection and automatic repair" (`operator-request-2026-12-22-program-pages.md` of the Watcher)
+
+**Phase:** 1
+**Needs:** windows-host, display-session
+**Surface:** no
+
+**Threat model:** Windows 11 x64. The program runs on a private desktop with a time limit, and its whole process tree is stopped. The picture must hold nothing of the computer it was taken on: no user name, path, or wallpaper. Files are written beside the old one and then replaced.
+
+**Build order:**
+
+1. Take a picture of a named state of a program through its capture build. Done when: two runs give the same bytes.
+2. Store each with what it was made from. Done when: an old picture is found by its hash.
+
+- [ ] Take each screenshot that `app.json` names in `tools/program_pages.py`, at 200 percent, in the light and the dark theme. Done when: two runs of a sample give the same bytes, and a state the program does not have is refused by name. Cheaper substitute: a picture taken by hand.
+- [ ] Record the hash of the program and of the state beside each picture. Done when: a changed program makes its pictures old, and an unchanged one does not. Cheaper substitute: the date.
+- [ ] Refuse a picture that is empty, of one colour, or cut at its edge. Done when: each planted picture is refused by name. Cheaper substitute: a look at it.
+- [ ] Commit: `tools: screenshots of a program from the program itself`
+
+**Test checkpoint:** `python3 -m unittest tests.test_program_pages -k screenshot` exits 0 on Windows, and each planted picture fails.
+
+## 28. Website of a program
+
+A program gets a home page and its documentation at its own address, from one template with the look of the family and a hero of its own.
+
+**Requested-by:** impossible/watcher, operator request of 2026-12-22 20:53: "give their repos the premium treatment like SDK, Fonts, Brand, and OS", with websites, links and "drift detection and automatic repair" (`operator-request-2026-12-22-program-pages.md` of the Watcher)
+
+**Phase:** 1
+**Needs:** none
+**Surface:** yes
+**Fidelity:** exact, to the pages of the SDK: its README for the parts and `site/home.html` with `tools/site/build.py` for the site; the hero of a program is its own
+**Job:** the reader learns what the program does, sees it, and finds its documentation and download.
+**Treatment:** the site of the SDK, with colour, picture and words of the program in the hero.
+**Chrome:** the header and footer of the family with its links and the choice of theme.
+
+**Threat model:** The docs of a program are text from another repository: they may hold HTML, scripts and links out of the folder, which are shown as text or refused. The pages load nothing from another host. GitHub Pages serves them, so response headers cannot be set. The workflow may write to Pages and to nothing else.
+
+**Build order:**
+
+1. Take what `tools/site/build.py` shares into a module that both use. Done when: the site of the SDK keeps its bytes.
+2. Build the home page and the docs of a made-up program. Done when: every page passes the checks of the SDK's own site.
+3. Publish through one reusable workflow. Done when: a program needs only the workflow file that calls it.
+
+- [ ] Build a home page and the pages of `docs/` in `tools/program_pages.py`, with the header of the family, a sitemap, a social card and a page for 404. Done when: a made-up program has all of them and no link is dead. Cheaper substitute: the README as a page.
+- [ ] Give each program its own hero from its identity and screenshots. Done when: the pages of two made-up programs differ in colour, picture and words, with one template. Cheaper substitute: one picture for all.
+- [ ] Hold the pages to the checks of `tools/site/a11y`: light, dark, high contrast, 320 px wide, keyboard and screen reader. Done when: no finding is open for the made-up program. Cheaper substitute: the check of colours alone.
+- [ ] Publish it with a reusable workflow in `.github/workflows/`, and let `tools/new_app.py` write the file that calls it. Done when: a run of the workflow in this repository builds the site of a sample. Cheaper substitute: a workflow copied to each program.
+- [ ] Commit: `tools: the website of a program from one template`
+
+**Test checkpoint:** `python3 -m unittest tests.test_program_pages -k site` exits 0, and a dead link, a missing picture and a script in a page each fail.
+
+## 29. Drift check and repair of program pages
+
+What the pages say and what the program is may part ways. A check in every build finds it, and a scheduled workflow repairs what a machine can repair.
+
+**Requested-by:** impossible/watcher, operator request of 2026-12-22 20:53: "give their repos the premium treatment like SDK, Fonts, Brand, and OS", with websites, links and "drift detection and automatic repair" (`operator-request-2026-12-22-program-pages.md` of the Watcher)
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+
+**Threat model:** The repair runs without a person: it may commit only the generated parts, only on main, only after the check passes, and never what a pull request brings. Two runs may overlap; the later one starts again from the new main. The live site and the family list may not answer: that is reported and is never a pass or a reason to delete. The token has the least rights the job needs, and the text about a repository is changed only where the token may do so.
+
+**Build order:**
+
+1. Compare every generated part, picture, link, the About box and the live copy with its source. Done when: each planted difference is named.
+2. Repair them, publish, and compare the live copy byte for byte. Done when: a planted difference is gone after one run and nothing else has changed.
+3. Ask the programs to adopt it. Done when: the requests are sent.
+
+- [ ] Add `--check` to `tools/program_pages.py` and run it in `tools/app_build.py`. Done when: a changed part, an old screenshot, a dead link and a program missing from the family list each fail by name. Cheaper substitute: a check of the README alone.
+- [ ] Compare the About box and the live site with their sources, as `tools/site/live.py` does. Done when: a changed description and a changed page are each named, and no answer is reported as no answer. Cheaper substitute: the status code.
+- [ ] Repair on a schedule with a reusable workflow in `.github/workflows/`. Done when: a planted change of a generated part is committed back and published, and a change of the prose stays and opens one issue. Cheaper substitute: a message to a person.
+- [ ] Say it in `docs/guide/own-program.md`, and ask every program with a public repository to adopt it. Done when: the requests to Calculator, Minesweeper, Sudoku, Screensavers, Fonts, Brand and OS are sent with the commit and listed in the run file. Cheaper substitute: the page alone.
+- [ ] Commit: `tools: the pages of a program are checked in each build and repaired on a schedule`
+
+**Test checkpoint:** `python3 -m unittest tests.test_program_pages` exits 0, and each planted difference fails the check.
 
 ## Verification
 
