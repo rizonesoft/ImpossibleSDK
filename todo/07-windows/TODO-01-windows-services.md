@@ -76,6 +76,7 @@ title: "TODO-01 -- Windows Services"
 | 42 | §42 | Windows host services for screensavers | §1, §4, §34, §36, §41 | [x] |
 | 43 | §43 | Physical keypad digits and held Shift | §1, §35 | [ ] |
 | 44 | §44 | Clipboard publication loss and isolated contention | §2 | [ ] |
+| 45 | §45 | Caption full screen across a change of scale | §24 | [ ] |
 
 ## 1. Several windows and pop-up windows
 
@@ -1304,6 +1305,28 @@ Calculator D01 T02 §13 needs to distinguish a failed copy that left the previou
 - [ ] Commit: `win: report clipboard publication loss and isolate contention tests`
 
 **Test checkpoint:** Run `python3 -m unittest tests.test_ui.ClipboardTests -v` on Windows and verify both processes use the isolated station.
+
+## 45. Caption full screen across a change of scale
+
+A window with its own caption that fills its display is treated as an ordinary window when the scale changes: `WM_DPICHANGED` in `src/window.c` leaves out only `fullscreen` and `preview`, so `fit_client_for_dpi` gives it its size in DIP. At a change from 150 % to 100 % a display 1920 pixels wide gets a window of 1280, and leaving full screen puts back the pixels of the old scale. Found while the contribution on the change of scale was repaired (Heliograph 1797960482485017-e339c7); a first try with its test is commit `d0a967cd` in the history of that branch.
+
+**Phase:** 3
+**Needs:** windows-host, display-session
+**Surface:** no
+
+**Threat model:** Windows 11 x64, C11, C23 and C++23. A change of scale may arrive while the window is minimized, being changed, or being closed from a callback. No shared files or persistent writes.
+
+**Build order:**
+
+1. Show the defect in the window fixture. Done when: a change of scale in caption full screen fails the test by the size of the window.
+2. Keep the window on its display and scale what is put back. Done when: the test passes for every case below.
+
+- [ ] Cover the display after a change of scale in caption full screen, in the `WM_DPICHANGED` case of `src/window.c`. Done when: the window has the bounds of its monitor at 100, 150 and 200 % after each change. Cheaper substitute: ignoring the message leaves the scale of the content old.
+- [ ] Put back the logical size on leaving, in `im_window_set_caption_fullscreen` of `src/window.c`. Done when: a window of 800 by 600 DIP has that size in DIP after it entered at 150 % and left at 100 %. Cheaper substitute: the pixels of the old scale.
+- [ ] Hold the three cases of the first try in `src/window.c`. Done when: tests pass for a window minimized while the scale changes, a size that cannot be put back (the mode and the result agree), and a limit or size that the end of a pop-up sets on leaving. Cheaper substitute: the plain change alone.
+- [ ] Commit: `win: keep caption full screen on its display when the scale changes`
+
+**Test checkpoint:** Run `python3 -m unittest tests.test_ui -v -k caption` on Windows and see the window tests of the hosted Build pass.
 
 ## Verification
 
