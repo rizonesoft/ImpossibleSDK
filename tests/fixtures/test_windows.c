@@ -808,13 +808,15 @@ static void paint_caption_control(im_window *window, im_canvas *canvas) {
 
 static int own_left, own_right; /* A control of the app inside the native buttons, in client pixels. */
 
+static im_caption_hit probe_rest = IM_CAPTION_DRAG;
+
 static im_caption_hit probe_caption(const im_window *w, int x, int y, unsigned dpi) {
     (void)w;
     (void)y;
     if (x >= own_left && x < own_right) return IM_CAPTION_CONTROL;
     if (x < (int)dpi / 4) return IM_CAPTION_ICON;
     if (x < (int)dpi / 2) return IM_CAPTION_CLIENT;
-    return IM_CAPTION_DRAG;
+    return probe_rest;
 }
 
 /* Keep menu input on this HWND, including on a private desktop. */
@@ -1494,10 +1496,19 @@ static int test_frame_and_icons(void) {
     CHECK(InvalidateRect(ha, NULL, FALSE) && !SendMessageW(ha, WM_PAINT, 0, 0), "paint with a control inside the native buttons");
     const uint32_t *shared_row = wa.buffer + (size_t)(cy - caption_top.y) * (size_t)caption_client.right;
     CHECK(shared_row[own_left + 1] == 0xff336699u && shared_row[own_right - 2] == 0xff336699u && !shared_row[own_right + 2],
-          "and is seen there, over the native button");
-    own_left = own_right = 0;
+          "and is painted there, over the native button");
+    probe_rest = IM_CAPTION_CLIENT; /* As an app that gives a native point to Windows answers. */
+    for (int own = 1; own >= 0; own--) {
+        if (!own) own_left = own_right = 0;
+        SendMessageW(ha, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(dip_px(30, dpi_a), dip_px(60, dpi_a)));
+        CHECK(wa.state->mouse_captured, "a press before a drag to the native buttons");
+        wa.state->mouse_inside = true;
+        SendMessageW(ha, WM_LBUTTONUP, 0, MAKELPARAM(caption_client.right - metrics.right_inset + dip_px(20, dpi_a) - 2, cy - caption_top.y));
+        CHECK(!wa.state->mouse_captured && wa.state->mouse_inside == (own == 1), "a drag that ends on a native button has left the client");
+    }
+    probe_rest = IM_CAPTION_DRAG;
     CHECK(InvalidateRect(ha, NULL, FALSE) && !SendMessageW(ha, WM_PAINT, 0, 0) && !shared_row[caption_client.right - metrics.right_inset + 1],
-          "without it the native button is seen whole");
+          "without it the native button is left whole");
     wa.paint = plain;
     CHECK(SendMessageW(ha, WM_NCHITTEST, 0, shared) == HTMINBUTTON, "and without it so does all");
     RECT restored_client, full_client;
@@ -1545,9 +1556,9 @@ static int test_frame_and_icons(void) {
             CHECK(PeekMessageW(&press, ha, WM_NCLBUTTONDOWN, WM_NCLBUTTONDOWN, PM_REMOVE), "read icon press");
             DispatchMessageW(&press);
             CHECK(caption_opened == route, "a pressed icon waits for the release, which would close the menu");
-            const UINT ends[] = {WM_LBUTTONUP, WM_CANCELMODE, WM_ACTIVATE, WM_NCLBUTTONUP};
-            for (int end = 0; end < 4; end++) { /* The last one is a release on the drag region. */
-                SendMessageW(ha, ends[end], end == 3 ? HTCAPTION : WA_INACTIVE, end == 3 ? at : 0);
+            const UINT ends[] = {WM_LBUTTONUP, WM_CANCELMODE, WM_ACTIVATE, WM_NCMOUSEMOVE, WM_NCLBUTTONUP};
+            for (int end = 0; end < 5; end++) { /* The last two are the pointer that comes back and a release on the drag region. */
+                SendMessageW(ha, ends[end], end >= 3 ? HTCAPTION : WA_INACTIVE, end >= 3 ? at : 0);
                 SendMessageW(ha, WM_NCLBUTTONUP, HTSYSMENU, at);
                 CHECK(caption_opened == route, "a press that ended elsewhere leaves the menu closed");
                 SendMessageW(ha, WM_NCLBUTTONDOWN, HTSYSMENU, at);

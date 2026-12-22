@@ -917,7 +917,12 @@ static bool point_in_interactive_client(const im_window *window, HWND handle, in
     }
     RECT rc = {0};
     if (!GetClientRect(handle, &rc) || rc.right <= 0 || rc.bottom <= 0) return false;
-    return x >= 0 && x < rc.right && y >= 0 && y < rc.bottom && caption_hit(window, handle, x, y) == HTCLIENT;
+    if (x < 0 || x >= rc.right || y < 0 || y >= rc.bottom || caption_hit(window, handle, x, y) != HTCLIENT) return false;
+    im_window_state *st = window->state;
+    POINT pt = {x, y};
+    if (!st || !st->caption_test || st->caption_fullscreen || !ClientToScreen(handle, &pt)) return true;
+    int native = native_button_at(handle, pt); /* As WM_NCHITTEST decides it. */
+    return native == HTNOWHERE || shared_hit(window, handle, native, MAKELPARAM(pt.x, pt.y)) == HTCLIENT;
 }
 
 static bool native_is_active_for_hwnd(const im_window *window, HWND handle, HWND active_hwnd) {
@@ -1625,8 +1630,10 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
         retry_pending_full_redraw(window, handle);
     }
 
-    /* A press on the caption icon ends with a release anywhere else in the window. One outside it activates another. */
-    if (st && (message == WM_LBUTTONUP || message == WM_LBUTTONDOWN || message == WM_CANCELMODE ||
+    /* A press on the caption icon ends with a release anywhere else. One outside the window shows when the pointer comes
+       back with the button up. */
+    if (st && (((message == WM_MOUSEMOVE || message == WM_NCMOUSEMOVE) && GetKeyState(VK_LBUTTON) >= 0) ||
+               message == WM_LBUTTONUP || message == WM_LBUTTONDOWN || message == WM_CANCELMODE ||
                (message == WM_ACTIVATE && LOWORD(wide) == WA_INACTIVE)))
         st->caption_icon_down = false;
 
