@@ -6182,12 +6182,16 @@ static int test_keypad_and_shift(void) {
         {VK_SHIFT, L, NUM | UP, 0, false}, {VK_NUMPAD1, 0x4F, NUM, 1, false}, {VK_NUMPAD1, 0x4F, NUM | UP, 1, false},
         /* A genuine release while the digit is still down. */
         {VK_SHIFT, R, NUM | SHIFT, 0, true}, {VK_SHIFT, R, NUM | UP, 0, false}, {VK_UP, 0x48, NUM, 8, true},
-        {VK_SHIFT, R, NUM | UP, 0, false}, {VK_UP, 0x48, NUM | UP, 8, false}, {'A', 0x1E, NUM, 0, false},
+        {VK_SHIFT, R, NUM | UP, 0, false}, {VK_UP, 0x48, NUM | REPEAT, 8, false}, {VK_UP, 0x48, NUM | UP, 8, false},
+        {'A', 0x1E, NUM, 0, false},
         /* Both Shift keys: one goes while the digit is down, the other still counts. */
         {VK_SHIFT, L, NUM | SHIFT, 0, true}, {VK_SHIFT, R, NUM | SHIFT, 0, true},
         {VK_SHIFT, L, NUM | UP, 0, true}, {VK_SHIFT, R, NUM | UP, 0, false}, {VK_HOME, 0x47, NUM, 7, true},
         {VK_SHIFT, L, NUM | UP, 0, true}, {VK_HOME, 0x47, NUM | UP, 7, true}, {VK_SHIFT, R, NUM | UP, 0, false},
         {'A', 0x1E, NUM, 0, false},
+        /* Navigation from the keypad without any Shift message, as an injected key can be, then a letter. */
+        {VK_END, 0x4F, NUM, 1, true}, {'A', 0x1E, NUM, 0, false}, {VK_END, 0x4F, NUM, 1, true},
+        {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false},
         /* A Shift that was down before this window had the keyboard, then lost focus while feigned. */
         {VK_NEXT, 0x51, NUM, 3, true}, {0, 0, LOST | NUM, 0, false}, {VK_NEXT, 0x51, NUM | UP, 3, false},
         /* Num Lock off: navigation with and without Shift. */
@@ -6198,7 +6202,7 @@ static int test_keypad_and_shift(void) {
         {VK_END, 0x4F, WIDE | NUM, 0, false}, {VK_UP, 0x48, WIDE, 0, false}, {VK_NUMPAD0, 0x52, NUM, 0, false},
         {VK_INSERT, 0x52, 0, 0, false}, {VK_RETURN, 0x1C, WIDE, 0, false}, {VK_DECIMAL, 0x53, NUM, 0, false},
         {'1', 0x02, NUM, 0, false}, {'A', 0x4F, NUM, 0, false}, {VK_END, 0, NUM, 0, false},
-        {VK_NUMPAD6, 0, NUM, 6, false}, {VK_NUMPAD6, 0x4F, NUM, 0, false}
+        {VK_NUMPAD6, 0, NUM, 0, false}, {VK_NUMPAD6, 0x4F, NUM, 0, false}
     };
     kr_rec rec = {0};
     im_window w = {.title = L"Keypad", .width = 200, .height = 120, .paint = tm_paint, .event = kr_on_event, .user = &rec};

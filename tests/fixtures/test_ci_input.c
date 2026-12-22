@@ -346,9 +346,11 @@ static bool pred_key_a(void *p) {
 }
 static bool pred_pad(void *p) { return ((win_rec *)p)->last_pad_down.key != 0 && ((win_rec *)p)->last_pad_up.key != 0; }
 
+static const WORD pad[9] = {0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49};
+
 /* Every keypad digit as Windows translates it, with and without each Shift key, and the separate navigation keys. */
 static bool keypad_round(win_rec *r, bool num) {
-    static const WORD pad[9] = {0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49};
+    static const int navigation[9] = {VK_END, VK_DOWN, VK_NEXT, VK_LEFT, VK_CLEAR, VK_RIGHT, VK_HOME, VK_UP, VK_PRIOR};
     for (int shift = 0; shift < 3; ++shift) {
         WORD side = shift == 2 ? 0x36 : 0x2A;
         for (int i = 0; i < 18; ++i) {
@@ -360,15 +362,14 @@ static bool keypad_round(win_rec *r, bool num) {
                 !send_scan(pad[i % 9], wide, true) || !wait_until(pred_pad, r, 3000)) return false;
             const im_event *e[2] = {&r->last_pad_down, &r->last_pad_up};
             for (int k = 0; k < 2; ++k) {
-                bool number = !wide && num && !shift;
+                int key = !wide && num && !shift ? VK_NUMPAD1 + i : navigation[i % 9];
                 if (e[k]->keypad_digit != (wide ? 0 : i + 1) || e[k]->physical_shift != (shift != 0) ||
-                    (e[k]->key >= VK_NUMPAD0) != number) {
+                    e[k]->key != key) {
                     print_str("keypad: num="); print_u64(num); print_str(" shift="); print_u64((uint64_t)shift);
                     print_str(" key="); print_u64((uint64_t)i); print_str(" up="); print_u64((uint64_t)k);
                     print_str(" vk="); print_u64((uint64_t)e[k]->key); print_str(" digit="); print_u64(e[k]->keypad_digit);
                     print_str(" physical="); print_u64(e[k]->physical_shift); print_str(" mods="); print_u64(e[k]->mods);
                     print_str("\n");
-                    if (shift) (void)send_scan(side, false, true);
                     return false;
                 }
             }
@@ -383,16 +384,23 @@ static bool keypad_round(win_rec *r, bool num) {
 }
 static bool pred_num_on(void *p) { (void)p; return (GetKeyState(VK_NUMLOCK) & 1) != 0; }
 static bool pred_num_off(void *p) { return !pred_num_on(p); }
-/* Both Num Lock settings, leaving Num Lock as it was. */
+static bool num_lock(bool on) {
+    if (pred_num_on(NULL) == on) return true;
+    bool sent = send_scan(0x45, true, false);
+    return send_scan(0x45, true, true) && sent && wait_until(on ? pred_num_on : pred_num_off, NULL, 3000);
+}
+/* Both Num Lock settings. Whatever happens, every key goes up and Num Lock returns to what it was. */
 static bool keypad_rounds(win_rec *r) {
-    bool first = pred_num_on(NULL), ok = true;
-    for (int pass = 0; pass < 2; ++pass) {
-        bool num = pass ? !first : first;
-        ok = ok && keypad_round(r, num);
-        if (!send_scan(0x45, true, false) || !send_scan(0x45, true, true) ||
-            !wait_until(num ? pred_num_off : pred_num_on, NULL, 3000)) return false;
+    bool first = pred_num_on(NULL);
+    bool ok = keypad_round(r, first) && num_lock(!first) && keypad_round(r, !first);
+    if (!ok) {
+        for (int i = 0; i < 18; ++i) (void)send_scan(pad[i % 9], i >= 9, true);
+        (void)send_scan(0x2A, false, true);
+        (void)send_scan(0x36, false, true);
+        (void)send_scan(0x45, true, true);
+        pump_bounded(g_api.GetTickCount64() + 100u);
     }
-    return ok && pred_num_on(NULL) == first;
+    return num_lock(first) && ok;
 }
 static bool pred_key_down(void *p) { return ((win_rec *)p)->key_down_count > 0 && ((win_rec *)p)->key_up_count > 0; }
 static bool pred_hi(void *p) { return ((win_rec *)p)->text_len >= 2; }

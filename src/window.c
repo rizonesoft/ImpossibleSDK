@@ -1523,7 +1523,7 @@ static uint32_t current_mods(void) {
 }
 
 /* The digit printed on a keypad key. The scan code names the key and the virtual key must be one that
-   Windows gives it, so an odd message, the number row and the separate navigation keys never pass. */
+   Windows gives it, so a message without a place, the number row and the separate navigation keys never pass. */
 static uint8_t keypad_digit(WPARAM key, LPARAM info) {
     static const struct { uint8_t scan, navigation; } pad[9] = {
         {0x4F, VK_END}, {0x50, VK_DOWN}, {0x51, VK_NEXT}, {0x4B, VK_LEFT}, {0x4C, VK_CLEAR},
@@ -1532,8 +1532,7 @@ static uint8_t keypad_digit(WPARAM key, LPARAM info) {
     unsigned scan = (unsigned)(info >> 16) & 0xFFu;
     if ((info & (1L << 24)) != 0) return 0;
     for (unsigned i = 0; i < 9; ++i) {
-        bool number = key == VK_NUMPAD1 + i;
-        if ((scan == pad[i].scan && (number || key == pad[i].navigation)) || (scan == 0 && number)) return (uint8_t)(i + 1);
+        if (scan == pad[i].scan && (key == VK_NUMPAD1 + i || key == pad[i].navigation)) return (uint8_t)(i + 1);
     }
     return 0;
 }
@@ -1542,8 +1541,10 @@ enum { IM_SHIFT_LEFT = 1, IM_SHIFT_RIGHT = 2, IM_SHIFT_UNSEEN = 4 };
 
 /* With Num Lock on, Shift and a keypad digit arrive as Shift up, the navigation key down and up, Shift down.
    Only a held Shift turns the digit into navigation then, so that key proves the release before it feigned.
-   A further release while Windows keeps Shift up is the person's own. */
+   A further release while Windows keeps Shift up is the person's own, which a repeat of the digit does not undo.
+   A Shift this window never saw go down counts for that one digit only. */
 static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool down, uint8_t digit, uint32_t mods) {
+    bool repeat = down && (info & (1L << 30)) != 0;
     bool logical = (mods & IM_MOD_SHIFT) != 0;
     if (!st) return logical;
     if (key == VK_SHIFT || key == VK_LSHIFT || key == VK_RSHIFT) {
@@ -1560,14 +1561,17 @@ static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool do
     }
     if (logical) {
         st->shift_feigned = false;
-    } else if (down && digit) {
+    } else if (down && digit && !repeat) {
         st->shift_feigned = key < VK_NUMPAD0 && (GetKeyState(VK_NUMLOCK) & 1) != 0;
         if (st->shift_feigned && !st->shift_held)
             st->shift_held = st->shift_released ? st->shift_released : IM_SHIFT_UNSEEN;
     }
     st->shift_released = 0;
+    if (!digit) st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
     if (!logical && !st->shift_feigned) st->shift_held = 0;
-    return logical || st->shift_held != 0;
+    bool held = logical || st->shift_held != 0;
+    if (!down) st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
+    return held;
 }
 
 static void forget_shift(im_window_state *st) {
