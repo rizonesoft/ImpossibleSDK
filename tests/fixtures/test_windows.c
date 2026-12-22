@@ -1121,10 +1121,15 @@ static int test_size_after_scale_change(void) {
     }
     size = own_size(h, INT32_MIN, INT32_MIN);
     CHECK(size.cx == least.cx && size.cy == least.cy, "a senseless size is Windows' to judge");
+    CHECK(GetWindowRect(h, &outer), "its size before the late ones of other scales");
+    static const int before[] = {96, 120, 144, 192, 288};
+    for (int i = 0; i < 5; i++) {
+        RECT frame = {0};
+        AdjustWindowRectExForDpi(&frame, (DWORD)GetWindowLongPtrW(h, GWL_STYLE), FALSE, (DWORD)GetWindowLongPtrW(h, GWL_EXSTYLE), (UINT)before[i]);
+        size = own_size(h, dip_px(320, before[i]) + frame.right - frame.left + 1, dip_px(241, before[i]) + frame.bottom - frame.top + 1);
+        CHECK(size.cx == outer.right - outer.left && size.cy == outer.bottom - outer.top, "one that is late by whole changes counts for nothing");
+    }
     int slow = outer.right - outer.left + dip_px(320, other) - dip_px(320, dpi), high = outer.bottom - outer.top + dip_px(241, other) - dip_px(241, dpi);
-    CHECK(GetWindowRect(h, &outer), "its size before the late one of the scale before");
-    size = own_size(h, slow + 1, high + 1);
-    CHECK(size.cx == outer.right - outer.left && size.cy == outer.bottom - outer.top, "one that is late by a whole change counts for nothing");
     im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&outer);
     im_win_test_set_dpi_fit_faults(0, 0, 0, 0);

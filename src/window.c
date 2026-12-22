@@ -465,6 +465,20 @@ static SIZE restored_frame(const im_window *window, HWND handle, int dpi) {
     return (SIZE){frame.right - frame.left, frame.bottom - frame.top};
 }
 
+/* Whether a size is, but for a few pixels, the one that the last change of scale had to keep: at the scale of now with the
+   frame that is drawn, or at another one that Windows offers, as several changes can follow each other. */
+static bool size_at_a_scale(const im_window *window, HWND handle, const WINDOWPOS *pos, SIZE drawn) {
+    const im_window_state *st = window->state;
+    for (int dpi = st->current_dpi, next = 96; dpi <= 480; dpi = next, next += 24) {
+        SIZE frame = dpi == st->current_dpi ? drawn : restored_frame(window, handle, dpi);
+        int64_t dx = (int64_t)pos->cx - frame.cx - dip_to_px(st->dpi_logical.cx, dpi);
+        int64_t dy = (int64_t)pos->cy - frame.cy - dip_to_px(st->dpi_logical.cy, dpi);
+        int slack = dip_to_px(5, dpi);
+        if (dx < slack && -dx < slack && dy < slack && -dy < slack) return true;
+    }
+    return false;
+}
+
 static int window_min_outer_px(int min_dip, int dpi, int frame) {
     if (min_dip <= 0) return 0;
     int min_client = dip_to_px(min_dip, dpi);
@@ -1961,15 +1975,10 @@ dispatch:
         use_default = true;
         if (st && pos && st->dpi_changed_at && st->drawn_normal && !st->pending_dpi_fit_on_restore && (pos->flags & (internal | SWP_NOSIZE)) == internal &&
             (win_event_now_ms() | 1u) - st->dpi_changed_at < 5000u && GetWindowRect(handle, &outer) && GetClientRect(handle, &inner)) {
-            int cx = outer.right - outer.left, cy = outer.bottom - outer.top, slack = dip_to_px(5, st->current_dpi);
-            int64_t width = (int64_t)pos->cx - (cx - inner.right), height = (int64_t)pos->cy - (cy - inner.bottom);
-            for (int i = 0; i < 2; i++) {
-                int64_t dx = width - st->dpi_client[i].cx, dy = height - st->dpi_client[i].cy;
-                if (dx < slack && -dx < slack && dy < slack && -dy < slack) {
-                    pos->cx = cx;
-                    pos->cy = cy;
-                    break;
-                }
+            int cx = outer.right - outer.left, cy = outer.bottom - outer.top;
+            if (size_at_a_scale(window, handle, pos, (SIZE){cx - inner.right, cy - inner.bottom})) {
+                pos->cx = cx;
+                pos->cy = cy;
             }
         }
         break;
@@ -2516,8 +2525,7 @@ dispatch:
             st->current_dpi = dpi;
             change = ++st->dpi_change_gen;
             st->dpi_changed_at = win_event_now_ms() | 1u;
-            st->dpi_client[1] = st->dpi_client[0];
-            st->dpi_client[0] = (SIZE){dip_to_px(st->logical_width, dpi), dip_to_px(st->logical_height, dpi)};
+            st->dpi_logical = (SIZE){st->logical_width, st->logical_height};
             if (!st->caption_fullscreen && st->caption_test && !window->backdrop_active && g_dwm_extend) {
                 dwm_margins margins = {0, 0, dip_to_px(st->caption_height, dpi), 0};
                 (void)g_dwm_extend(handle, &margins);
