@@ -295,7 +295,9 @@ class Site(unittest.TestCase):
 
     def test_a_page_left_behind_is_listed_and_published(self):
         out = Path(self.folder.name, "behind")
+        """A page may be behind: that is told, not refused. Here one page is, and one was just written, whatever the pages of this commit are."""
         self.change("tools/contribute.py", "import argparse", "import argparse  # changed")
+        self.change("docs/guide/drawing.md", "\n# ", "\n\n# ")
         self.assertEqual(self.build("--out", str(out)).returncode, 0)
         page = (out / "docs/adding.html").read_text(encoding="utf-8")
         self.assertIn("Review needed", page)
