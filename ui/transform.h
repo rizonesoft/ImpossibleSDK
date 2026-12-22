@@ -34,9 +34,11 @@ static inline int64_t im_fixed_to_q30(im_fixed v) {
     return (int64_t)v * ((int64_t)1 << (IM_TR_SHIFT - 16));
 }
 
-/* 128-bit by 64-bit integer division helpers (freestanding, no __divti3/__udivti3). A division by 0 gives 0.
-   The wide quotient goes through a pointer: Windows returns 128 bits in an SSE register, and some of these files are built without SSE. */
+/* Unsigned 128-bit by 64-bit integer division helper (freestanding, no __udivti3). A division by 0 gives 0. The quotient goes
+   through a pointer: Windows returns 128 bits in an SSE register, and some of these files are built without SSE. */
 void im_udiv128_u64(unsigned __int128 num, uint64_t den, unsigned __int128 *quotient);
+
+/* Signed 128-bit by 64-bit integer division helper (freestanding, no __divti3). A division by 0 gives 0. */
 int64_t im_sdiv128_i64(__int128 num, int64_t den);
 
 /* Sine of angle_deg (16.16 degrees) in Q30 fixed point ([-IM_TR_ONE, IM_TR_ONE]). */
