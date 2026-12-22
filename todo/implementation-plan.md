@@ -77,7 +77,7 @@ Sections: 125 | Checklist items: 1195
 | [ ]    | D01 T02 §14 | Colour glyphs and emoji                               | windows-host                  | 6     |
 | [x]    | D01 T02 §17 | Authored optical grid selection for im_icon_draw      | windows-host                  | 3     |
 | [x]    | D05 T01 §1  | Inventory, coverage and authoring contract            | none                          | 10    |
-| [ ]    | D05 T01 §4  | Commands and data lists                               | none                          | 9     |
+| [x]    | D05 T01 §4  | Commands and data lists                               | none                          | 9     |
 | [x]    | D05 T01 §5  | Automation peers and inventory ids                    | none                          | 8     |
 | [ ]    | D05 T01 §2  | Scroll view                                           | windows-host, display-session | 14    |
 | [x]    | D05 T01 §3  | Pop-ups, flyouts and light dismissal                  | windows-host, display-session | 12    |
@@ -342,6 +342,6 @@ Sections: 4 | Checklist items: 12
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                            | 4     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 103/280 verified sections, 58 ready to run now.
+Progress: 104/280 verified sections, 60 ready to run now.
 
-Checklist: 618/2016 items completed (includes Commit items).
+Checklist: 619/2016 items completed (includes Commit items).

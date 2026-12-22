@@ -35,7 +35,7 @@ title: "TODO-01 -- Controls"
 | 1 | §1 | Inventory, coverage and authoring contract | D01 T01 §7, D01 T01 §17, D06 T01 §1 | [x] |
 | 2 | §2 | Scroll view | §1, §5, D01 T01 §9, D07 T01 §4 | [ ] |
 | 3 | §3 | Pop-ups, flyouts and light dismissal | §1, §5, D01 T01 §12, D01 T01 §15, D07 T01 §1 | [x] |
-| 4 | §4 | Commands and data lists | §1 | [ ] |
+| 4 | §4 | Commands and data lists | §1 | [x] |
 | 5 | §5 | Automation peers and inventory ids | §1 | [x] |
 | 6 | §6 | Repeat, toggle and hyperlink buttons | §4, §5 | [ ] |
 | 7 | §7 | Check box | §5, D01 T01 §13 | [ ] |
@@ -233,9 +233,12 @@ One command behind a button, menu item, key and access key; and lists that tell 
 - [x] Sort, filter and group a list through a view in `ui/list_view_model.c`. Done when: random edits equal a fresh sort. Cheaper substitute: once.
 - [x] Keep selection and current item through edits in `ui/selection_model.c`. Done when: 10,000 random edits keep the same items selected. Cheaper substitute: indexes.
 - [x] Load more rows near the end in `ui/list.c`. Done when: a slow source is asked once per page. Cheaper substitute: all rows.
-- [ ] Commit: `controls: commands and data lists`
+- [x] Commit: `controls: commands and data lists`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-22 | §4 | 7b26e41d32fd0b543bade9949c1a5f4f07a54660
+> **Review:** `docs/reviews/d05-t01-s4.json`
 
 ## 5. Automation peers and inventory ids
 
