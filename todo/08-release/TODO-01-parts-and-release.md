@@ -325,10 +325,10 @@ Everything a release needs, built by one command.
 
 ## 13. First public release
 
-Publishing is the owner's step.
+The run publishes this release itself: "Yes, publish it" (operator, 2026-12-22 20:40, through the Watcher), on the condition they were shown, that every section before it is done and all checks pass. It stays the last row of the plan. Until that day publishing was the owner's step (2026-11-23).
 
 **Phase:** 99
-**Needs:** operator
+**Needs:** none
 **Surface:** no
 
 **Build order:**
@@ -336,8 +336,10 @@ Publishing is the owner's step.
 1. Write `tools/release.py` with its first item. Done when: the first item below passes.
 2. Cover it in `tests/test_ui.py`. Done when: the checks fail on a planted fault.
 
+- [ ] Hold the condition of 2026-12-22 before publishing, with `python3 scripts/todo-graph.py query stats` and the Build of the released commit. Done when: every other row of the plan is verified or withdrawn, and all jobs of that Build are green, `live` included. Cheaper substitute: the rows of phases 1 to 6 alone.
 - [ ] Publish the archive of `tools/release.py` with its notes on GitHub. Done when: the download's hash equals the archive's. Cheaper substitute: a draft.
 - [ ] Build `samples/notes/` from the published archive on a clean machine. Done when: it runs, and `README.md` names the version. Cheaper substitute: trusting the upload.
+- [ ] Tell the Watcher that the release is out, with its address, version and hash, in Heliograph. Done when: the message is sent. Cheaper substitute: a line in the run file.
 - [ ] Commit: `release: first public release`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted.
