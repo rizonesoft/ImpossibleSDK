@@ -169,13 +169,13 @@ def _kill_marked_once_linux(mark):
             continue
         try:
             handle = os.pidfd_open(int(name))  # the process itself: its number can pass to another run's
-        except OSError:
+        except ProcessLookupError:
             continue
         try:
             if mark.encode("ascii") in Path(f"/proc/{name}/environ").read_bytes():
                 count += 1
                 signal.pidfd_send_signal(handle, signal.SIGKILL)
-        except OSError:
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
             pass  # it has gone, or it is another user's
         finally:
             os.close(handle)

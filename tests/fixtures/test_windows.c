@@ -6206,6 +6206,9 @@ static int test_keypad_and_shift(void) {
         {0, 0, LOST | NUM, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, true}, {'A', 0x1E, NUM | UP, 0, true},
         {VK_END, 0x4F, NUM | REPEAT, 1, true}, {VK_DOWN, 0x50, NUM, 2, true}, {VK_END, 0x4F, NUM | UP, 1, true},
         {VK_DOWN, 0x50, NUM | REPEAT, 2, true}, {VK_DOWN, 0x50, NUM | UP, 2, true}, {'A', 0x1E, NUM | UP, 0, false},
+        /* What one digit told does not pass to the repeats of another. */
+        {0, 0, LOST | NUM, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, true}, {VK_NUMPAD2, 0x50, NUM | REPEAT, 2, false},
+        {VK_NUMPAD2, 0x50, NUM | UP, 2, false},
         /* Num Lock off: navigation with and without Shift. */
         {VK_LEFT, 0x4B, 0, 4, false}, {VK_LEFT, 0x4B, UP, 4, false}, {VK_SHIFT, L, SHIFT, 0, true},
         {VK_LEFT, 0x4B, SHIFT, 4, true}, {VK_LEFT, 0x4B, SHIFT | UP, 4, true}, {VK_SHIFT, L, UP, 0, false},
