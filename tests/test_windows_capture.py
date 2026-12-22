@@ -51,24 +51,26 @@ def _win_pid_alive(win_python: list[str], pid: int) -> bool:
         "h = k.OpenProcess(0x1000, False, int(sys.argv[1]))\n"
         "if not h:\n"
         "    err = ctypes.get_last_error()\n"
-        "    sys.exit(1 if err == 87 else 2)\n"
+        "    sys.exit(41 if err == 87 else 2)\n"
         "ec = ctypes.c_ulong(0)\n"
         "ok = bool(k.GetExitCodeProcess(h, ctypes.byref(ec)))\n"
         "k.CloseHandle(h)\n"
         "if not ok:\n"
         "    sys.exit(2)\n"
-        "sys.exit(0 if ec.value == 259 else 1)\n"
+        "sys.exit(40 if ec.value == 259 else 41)\n"
     )
-    res = subprocess.run(
-        [*win_python, "-c", code, str(pid)],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    if res.returncode not in (0, 1):
-        raise AssertionError(f"_win_pid_alive probe failed rc={res.returncode}: {res.stderr}")
-    return res.returncode == 0
+    # Its own codes, so that a failed start of the interpreter is no answer.
+    for attempt in range(4):
+        time.sleep(attempt)
+        res = subprocess.run(
+            [*win_python, "-c", code, str(pid)],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=30,
+        )
+        if res.returncode in (40, 41):
+            return res.returncode == 40
+    raise RuntimeError(f"no answer about process {pid}: {res.returncode} {res.stderr!r}")
 
 
 def _win_kill_pid(win_python: list[str], pid: int) -> None:
@@ -168,7 +170,7 @@ class PosixRunTreeTests(unittest.TestCase):
                 "time.sleep(60)\n"
             )
             with self.assertRaises(subprocess.TimeoutExpired):
-                windows_capture.run_tree([sys.executable, "-c", timeout_script, str(pid_file2)], timeout=0.6)
+                windows_capture.run_tree([sys.executable, "-c", timeout_script, str(pid_file2)], timeout=4.0)
             gc_pid2 = int(pid_file2.read_text(encoding="utf-8").strip())
             self.assertTrue(_wait_pid_dead_posix(gc_pid2), f"grandchild {gc_pid2} survived timeout")
 
@@ -481,6 +483,153 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                 fake.chmod(0o755)
                 with self.assertRaises(FileNotFoundError):
                     windows_capture.find_windows_python({"WINDOWS_PYTHON": str(fake)})
+
+    def test_a_failed_start_does_not_condemn_the_interpreter(self):
+        good = subprocess.CompletedProcess([], 0, b"IMPOSSIBLE_WIN_PY_OK\r\n", b"")
+        bad = subprocess.CompletedProcess([], 2, b"IMPOSSIBLE_WIN_PY_BAD\r\n", b"")
+        silent = subprocess.CompletedProcess([], 1, b"", b"UtilAcceptVsock: accept4 failed")
+        slow = subprocess.TimeoutExpired("python.exe", 15)
+
+        def probe(*answers):
+            with mock.patch.object(private_desktop, "_run_probe", side_effect=list(answers)) as run:
+                return private_desktop._probe_windows_python(["probe.exe"]), run.call_count
+
+        with mock.patch.dict(private_desktop._VERIFIED_WIN_PY, clear=True), \
+                mock.patch.object(private_desktop, "time", mock.Mock(wraps=time, sleep=mock.Mock())):
+            # No answer is tried again, and is not remembered once the tries are used up.
+            self.assertEqual(probe(silent, RuntimeError("can't start new thread"), OSError("busy")), (False, 3))
+            # One that stalls is not started again, nor remembered.
+            self.assertEqual(probe(slow), (False, 1))
+            # A program that prints its arguments, both answers among them, has given none.
+            code = "print('IMPOSSIBLE_WIN_PY_OK' if ok else 'IMPOSSIBLE_WIN_PY_BAD')"
+            echo = subprocess.CompletedProcess([], 0, f"-c {code}\n".encode(), b"")
+            self.assertEqual(probe(echo, echo, echo), (False, 3))
+            self.assertEqual(private_desktop._VERIFIED_WIN_PY, {})
+            self.assertEqual(probe(silent, good), (True, 2))
+            self.assertEqual(probe(), (True, 0))
+            for around in (b"launcher ready\r\n%s\r\n", b"%s\r\nlauncher finished\r\n", b"ready\r\n%s\r\nfinished"):
+                private_desktop._VERIFIED_WIN_PY.clear()
+                notice = subprocess.CompletedProcess([], 0, around % b"IMPOSSIBLE_WIN_PY_OK", b"")
+                self.assertEqual(probe(notice), (True, 1))
+            private_desktop._VERIFIED_WIN_PY.clear()
+            for code, line in ((1, b"IMPOSSIBLE_WIN_PY_OK\n"), (2, b"IMPOSSIBLE_WIN_PY_OK\n"), (0, b"IMPOSSIBLE_WIN_PY_BAD\n")):
+                wrong = subprocess.CompletedProcess([], code, line, b"")
+                self.assertEqual(probe(wrong, wrong, wrong), (False, 3))
+                self.assertEqual(private_desktop._VERIFIED_WIN_PY, {})
+            both = subprocess.CompletedProcess([], 0, b"IMPOSSIBLE_WIN_PY_BAD\nIMPOSSIBLE_WIN_PY_OK\n", b"")
+            self.assertEqual(probe(both, both, both), (False, 3))
+            # A launcher's message in a Windows code page is no answer either, and no error.
+            private_desktop._VERIFIED_WIN_PY.clear()
+            self.assertFalse(private_desktop._probe_windows_python(
+                [sys.executable, "-c", "import sys; sys.stderr.buffer.write(bytes([233])); sys.exit(1)"]))
+            # A launcher that PATH and the fallback both name is tried once.
+            if os.name != "nt":
+                with mock.patch.object(private_desktop.shutil, "which",
+                                       side_effect=lambda n: "/mnt/c/Windows/py.exe" if n == "py.exe" else None), \
+                        mock.patch.object(private_desktop.Path, "is_file", return_value=True), \
+                        mock.patch.object(private_desktop, "_is_wsl", return_value=True), \
+                        mock.patch.object(private_desktop, "_run_probe", side_effect=OSError("busy")) as run:
+                    with self.assertRaises(FileNotFoundError):
+                        private_desktop.find_windows_python({})
+                    self.assertEqual(run.call_count, 3)
+            # The interpreter's own refusal and a missing file are final at once.
+            private_desktop._VERIFIED_WIN_PY.clear()
+            self.assertEqual(probe(FileNotFoundError("probe.exe")), (False, 1))
+            self.assertEqual(probe(bad), (False, 1))
+            self.assertEqual(probe(), (False, 0))
+
+    @unittest.skipIf(os.name == "nt", "a job object holds the tree there")
+    def test_a_probe_that_takes_too_long_leaves_nothing_running(self):
+        with tempfile.TemporaryDirectory(prefix="im-probe-") as td:
+            pids = Path(td) / "pids"
+            launcher = Path(td) / "python.exe"
+            launcher.write_text(f'#!/bin/sh\nsleep 60 &\necho $! >> "{pids}"\nwait\n', encoding="utf-8")
+            launcher.chmod(0o755)
+            with mock.patch.object(private_desktop, "_PROBE_SECONDS", 2):
+                self.assertFalse(private_desktop._probe_windows_python([str(launcher)]))
+            started = [int(line) for line in pids.read_text(encoding="utf-8").split()]
+            self.assertEqual(len(started), 1)
+            self.assertTrue(_wait_pid_dead_posix(started[0]), f"{started[0]} outlived its probe")
+
+    @unittest.skipUnless(private_desktop._is_wsl(), "the path from WSL")
+    def test_a_probe_that_takes_too_long_ends_launcher_and_interpreter_in_windows(self):
+        win_python = windows_capture.find_windows_python()
+        fallback = Path("/mnt/c/Windows/py.exe")
+        launcher = private_desktop.shutil.which("py.exe") or (str(fallback) if fallback.is_file() else None)
+        started = [[launcher, "-3"]] if launcher else []
+        if Path(win_python[0].replace("\\", "/")).name.lower() != "py.exe":
+            started.append(win_python)
+        for candidate in started or [win_python]:
+            with self.subTest(candidate=candidate), tempfile.TemporaryDirectory(prefix="im-probe-") as td:
+                self._stopped_probe(win_python, candidate, Path(td) / "pids")
+
+    def _stopped_probe(self, win_python, candidate, seen):
+        # Only py.exe is a parent of its own. A direct interpreter's belongs to somebody else.
+        parent = ", os.getppid()" if Path(candidate[0].replace("\\", "/")).name.lower() == "py.exe" else ""
+        # It ends itself, so nothing is left if this test is stopped, but not before the checks do.
+        code = ("import os, time; "
+                f"open({private_desktop._wsl_to_win(seen)!r}, 'w').write(repr([os.getpid(){parent}])); time.sleep(600)")
+        pids, alive = [], []
+
+        def wait(proc, timeout=None):
+            """The deadline passes once Windows runs the interpreter, however long that takes."""
+            if timeout == private_desktop._PROBE_SECONDS:
+                for _ in range(300):
+                    text = seen.read_text(encoding="utf-8") if seen.exists() else ""
+                    if text.endswith("]"):
+                        pids.extend(json.loads(text))
+                        break
+                    time.sleep(0.1)
+                alive.extend(_win_pid_alive(win_python, pid) for pid in pids)
+                raise subprocess.TimeoutExpired("probe", timeout)
+            return real(proc, timeout)
+
+        real = subprocess.Popen.wait
+        begun = time.monotonic()
+        try:
+            with mock.patch.object(private_desktop.subprocess.Popen, "wait", wait):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    private_desktop._run_probe([*candidate, "-c", code])
+            self.assertEqual(alive, [True]*(2 if parent else 1))
+            for pid in pids:
+                for _ in range(20):
+                    if not _win_pid_alive(win_python, pid):
+                        break
+                    time.sleep(0.25)
+                else:
+                    self.fail(f"{pid} outlived its probe in Windows")
+            self.assertLess(time.monotonic() - begun, 500, "too slow to tell its end from the probe's")
+        except BaseException:
+            for pid in pids:
+                for _ in range(4):
+                    try:
+                        _win_kill_pid(win_python, pid)
+                        break
+                    except (AssertionError, OSError, subprocess.TimeoutExpired):
+                        time.sleep(1)
+            raise
+
+    @unittest.skipIf(os.name == "nt", "the path from WSL")
+    def test_owner_server_starts_after_the_interpreter_is_found(self):
+        order = []
+        child = mock.Mock(pid=2**31 - 1)  # above every pid_max, so no process or group ever has it
+        # A made-up pid stays out of prove.py's pipe, which kills each group written there: on 2026-12-22 a 1 here was kill(-1).
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop("IMPOSSIBLE_TREE_PGID_FD", None)
+        with mock.patch.object(private_desktop, "is_windows_exe", return_value=True), \
+                mock.patch.object(private_desktop, "_is_wsl", return_value=True), \
+                mock.patch.object(private_desktop, "_wsl_to_win", side_effect=lambda p: order.append("path") or str(p)), \
+                mock.patch.object(private_desktop.Path, "is_dir",
+                                  side_effect=lambda *a: order.append("folder") or True), \
+                mock.patch.object(private_desktop, "find_windows_python",
+                                  side_effect=lambda env: order.append("python") or ["py.exe"]), \
+                mock.patch.object(private_desktop, "_start_owner_liveness_server",
+                                  side_effect=lambda: order.append("server") or (1, "token", [])), \
+                mock.patch.object(private_desktop.subprocess, "Popen",
+                                  side_effect=lambda *a, **k: order.append("child") or child):
+            private_desktop.popen(["/mnt/c/program.exe"], cwd="/tmp")
+        self.assertEqual(order[-2:], ["server", "child"])
+        self.assertLessEqual({"path", "python", "folder"}, set(order[:-2]))
 
 
 if __name__ == "__main__":

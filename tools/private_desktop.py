@@ -801,6 +801,20 @@ def _run_windows_private(cmd: list[str], **kwargs) -> subprocess.CompletedProces
 _VERIFIED_WIN_PY: dict[tuple[str, ...], bool] = {}
 
 
+_PROBE_SECONDS = 15
+
+
+def _run_probe(cmd: list[str]) -> subprocess.CompletedProcess:
+    """Run a probe and end what it started when it takes too long.
+
+    From WSL that is the program itself, and the interpreter that py.exe started. What an
+    interpreter starts in turn would live on: only a job object holds it, and making one
+    takes the interpreter that this looks for. The probe's own code starts nothing."""
+    if os.name == "nt":
+        return _run_windows_job(cmd, use_private_desktop=False, timeout=_PROBE_SECONDS, capture_output=True)
+    return _run_direct_kill_tree_linux(cmd, timeout=_PROBE_SECONDS, capture_output=True)
+
+
 def _probe_windows_python(candidate: list[str]) -> bool:
     key = tuple(candidate)
     cached = _VERIFIED_WIN_PY.get(key)
@@ -812,20 +826,26 @@ def _probe_windows_python(candidate: list[str]) -> bool:
         "print('IMPOSSIBLE_WIN_PY_OK' if ok else 'IMPOSSIBLE_WIN_PY_BAD'); "
         "raise SystemExit(0 if ok else 2)"
     )
-    try:
-        r = subprocess.run(
-            [*candidate, "-c", probe_code],
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-        ok = (r.returncode == 0 and "IMPOSSIBLE_WIN_PY_OK" in (r.stdout or ""))
-    except OSError:
-        ok = False
-    _VERIFIED_WIN_PY[key] = ok
-    return ok
+    # Only an interpreter's own answer is kept. On a loaded machine WSL can fail to
+    # start a Windows program once, and keeping that would fail every later capture.
+    for attempt in range(3):
+        if attempt:
+            time.sleep(attempt)
+        try:
+            r = _run_probe([*candidate, "-c", probe_code])
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            return False  # one that stalls would stall again
+        except (OSError, RuntimeError):
+            continue
+        # One whole line and its own exit code: a program that prints its arguments is no answer,
+        # and notices around the answer do not hide it. In bytes, since a launcher's own messages
+        # come in any code page.
+        lines = {line.strip() for line in (r.stdout or b"").splitlines()}
+        answer = lines & {b"IMPOSSIBLE_WIN_PY_OK", b"IMPOSSIBLE_WIN_PY_BAD"}, r.returncode
+        if answer in (({b"IMPOSSIBLE_WIN_PY_OK"}, 0), ({b"IMPOSSIBLE_WIN_PY_BAD"}, 2)):
+            _VERIFIED_WIN_PY[key] = r.returncode == 0
+            return _VERIFIED_WIN_PY[key]
+    return False
 
 
 def find_windows_python(env: dict[str, str] | None = None, *, validate: bool = True) -> list[str]:
@@ -854,7 +874,7 @@ def find_windows_python(env: dict[str, str] | None = None, *, validate: bool = T
     if py_launcher:
         candidates.append([py_launcher, "-3"])
     fallback = Path("/mnt/c/Windows/py.exe")
-    if fallback.is_file():
+    if [str(fallback), "-3"] not in candidates and fallback.is_file():
         candidates.append([str(fallback), "-3"])
     for cand in candidates:
         if not validate or _probe_windows_python(cand):
@@ -1524,7 +1544,6 @@ def popen(
 
     if is_windows_exe(str_cmd[0]) and _is_wsl():
         use_private = should_use_private_desktop(env, force_private=force_private)
-        owner_port, owner_token, held_socks = _start_owner_liveness_server()
         win_script = _wsl_to_win(SCRIPT_PATH)
         exe_str = str_cmd[0]
         win_exe = _wsl_to_win(exe_str) if ("/" in exe_str and not _is_windows_path(exe_str)) else exe_str
@@ -1537,11 +1556,8 @@ def popen(
             wrapper_cmd.append("--visible")
         if stdin == subprocess.PIPE:
             wrapper_cmd.append("--passthrough-stdin")
-        wrapper_cmd.extend(["--owner-port", str(owner_port), "--owner-token", owner_token])
         if cwd is not None:
             wrapper_cmd.extend(["--cwd", _wsl_to_win(cwd)])
-        wrapper_cmd.append("--")
-        wrapper_cmd.extend(win_args)
 
         child_env = dict(os.environ if env is None else env)
         bridge_keys = [
@@ -1565,9 +1581,14 @@ def popen(
         if bridge_keys:
             child_env["WSLENV"] = _merge_wslenv(child_env.get("WSLENV"), bridge_keys)
 
+        launch_dir = "/mnt/c/Windows/Temp" if Path("/mnt/c/Windows/Temp").is_dir() else None
+        # The last step before the child: the server waits ten seconds for it, and
+        # everything above can wait for Windows longer than that.
+        owner_port, owner_token, held_socks = _start_owner_liveness_server()
+        wrapper_cmd += ["--owner-port", str(owner_port), "--owner-token", owner_token, "--", *win_args]
         proc = subprocess.Popen(
             wrapper_cmd,
-            cwd="/mnt/c/Windows/Temp" if Path("/mnt/c/Windows/Temp").is_dir() else None,
+            cwd=launch_dir,
             env=child_env,
             stdin=stdin,
             stdout=stdout,
