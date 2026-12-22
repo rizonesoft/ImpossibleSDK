@@ -7,6 +7,7 @@
 #define SECOND 1000000000LL
 
 struct im_sound_out {
+    struct im_sound_out *other; /* the next open player */
     const im_sound_device *device;
     void *signal;
     im_thread *thread;
@@ -27,6 +28,20 @@ struct im_sound_out {
     bool moving;
     int64_t heard, heard_at, queued_to, told;
 };
+
+/* Every open player. A call finds its player here and has the player's mutex before it lets go of this one, so
+   a player that is closed and freed meanwhile is either still held or no longer found. */
+static im_mutex all_mutex;
+static im_sound_out *all;
+
+static bool enter(im_sound_out *player) {
+    im_mutex_lock(&all_mutex);
+    im_sound_out *p = all;
+    while (p && p != player) p = p->other;
+    if (p) im_mutex_lock(&p->mutex);
+    im_mutex_unlock(&all_mutex);
+    return p != NULL;
+}
 
 /* What only the feeder has. */
 typedef struct Feed {
@@ -92,7 +107,7 @@ static bool look(im_sound_out *p, Feed *f) {
     int64_t heard = f->begin+frames, now = p->device->now_ns();
     if (heard > f->next) heard = f->next;
     uint32_t queued = p->device->queued(f->device);
-    if (heard > f->sure || !queued || f->held) f->moved_at = now;
+    if (heard > f->sure || !queued || f->held || !f->running) f->moved_at = now;
     if (heard > f->sure) f->sure = heard;
     if (f->sure-f->begin >= p->frames) f->again = false;
     im_mutex_lock(&p->mutex);
@@ -128,6 +143,8 @@ static bool feed(im_sound_out *p, Feed *f) {
         int16_t *samples = d->room(f->device);
         if (!samples) break;
         uint32_t frames = p->fill(p->context,f->next,samples,p->frames);
+        if (changed(p,f)) return true; /* it filled what is no longer wanted */
+        if (!look(p,f)) return false;
         if (frames < p->frames) f->last = true;
         else frames = p->frames;
         if (!frames) break;
@@ -209,11 +226,14 @@ static void run(IM_CONTEXT void *context) {
     if (f.device) d->close(f.device);
 }
 
-static void release(im_sound_out *p) {
+/* A feeder that cannot be waited for may still run, and what it uses stays. */
+static bool release(im_sound_out *p) {
+    if (p->thread && im_thread_join(&p->thread) != IM_STATUS_OK) return false;
     if (p->signal) p->device->signal_free(p->signal);
     im_cond_destroy(&p->opened);
     im_mutex_destroy(&p->mutex);
     im_free(p);
+    return true;
 }
 
 im_sound_out_result im_sound_out_open_on(im_sound_out **player, uint32_t rate, uint32_t channels,
@@ -242,10 +262,13 @@ im_sound_out_result im_sound_out_open_on(im_sound_out **player, uint32_t rate, u
     im_sound_out_result result = p->result;
     im_mutex_unlock(&p->mutex);
     if (result != IM_SOUND_OUT_OK) {
-        im_thread_join(&p->thread);
         release(p);
         return result;
     }
+    im_mutex_lock(&all_mutex);
+    p->other = all;
+    all = p;
+    im_mutex_unlock(&all_mutex);
     *player = p;
     return IM_SOUND_OUT_OK;
 }
@@ -257,8 +280,7 @@ static void done(im_sound_out *p) {
 }
 
 im_sound_out_result im_sound_out_play(im_sound_out *p) {
-    if (!p) return IM_SOUND_OUT_INVALID;
-    im_mutex_lock(&p->mutex);
+    if (!enter(p)) return IM_SOUND_OUT_INVALID;
     if (p->state == IM_SOUND_OUT_PAUSED) {
         p->moving = false;
         p->state = IM_SOUND_OUT_PLAYING;
@@ -270,8 +292,7 @@ im_sound_out_result im_sound_out_play(im_sound_out *p) {
 }
 
 im_sound_out_result im_sound_out_pause(im_sound_out *p) {
-    if (!p) return IM_SOUND_OUT_INVALID;
-    im_mutex_lock(&p->mutex);
+    if (!enter(p)) return IM_SOUND_OUT_INVALID;
     if (p->state == IM_SOUND_OUT_PLAYING) {
         p->place = position(p);
         p->state = IM_SOUND_OUT_PAUSED;
@@ -281,8 +302,7 @@ im_sound_out_result im_sound_out_pause(im_sound_out *p) {
 }
 
 im_sound_out_result im_sound_out_seek(im_sound_out *p, int64_t frame) {
-    if (!p || frame < 0 || frame > IM_SOUND_OUT_FRAME_MAX) return IM_SOUND_OUT_INVALID;
-    im_mutex_lock(&p->mutex);
+    if (frame < 0 || frame > IM_SOUND_OUT_FRAME_MAX || !enter(p)) return IM_SOUND_OUT_INVALID;
     im_sound_out_result lost = p->result;
     go(p,p->state == IM_SOUND_OUT_ENDED ? IM_SOUND_OUT_IDLE : p->state,frame);
     p->result = lost;
@@ -291,29 +311,36 @@ im_sound_out_result im_sound_out_seek(im_sound_out *p, int64_t frame) {
 }
 
 im_sound_out_result im_sound_out_stop(im_sound_out *p) {
-    if (!p) return IM_SOUND_OUT_INVALID;
-    im_mutex_lock(&p->mutex);
+    if (!enter(p)) return IM_SOUND_OUT_INVALID;
     go(p,IM_SOUND_OUT_IDLE,0);
     done(p);
     return IM_SOUND_OUT_OK;
 }
 
 im_sound_out_result im_sound_out_look(im_sound_out *p, im_sound_out_info *info) {
-    if (!p || !info) return IM_SOUND_OUT_INVALID;
-    im_mutex_lock(&p->mutex);
+    if (!info || !enter(p)) return IM_SOUND_OUT_INVALID;
     *info = (im_sound_out_info){p->state,p->result,position(p),p->dry};
     im_mutex_unlock(&p->mutex);
     return IM_SOUND_OUT_OK;
 }
 
 im_sound_out_result im_sound_out_close(im_sound_out **player) {
-    if (!player || !*player) return IM_SOUND_OUT_INVALID;
+    if (!player || !enter(*player)) return IM_SOUND_OUT_INVALID;
     im_sound_out *p = *player;
-    if (im_thread_handle_id(p->thread) == im_thread_id()) return IM_SOUND_OUT_IN_FILL;
-    im_mutex_lock(&p->mutex);
+    if (im_thread_handle_id(p->thread) == im_thread_id()) {
+        im_mutex_unlock(&p->mutex);
+        return IM_SOUND_OUT_IN_FILL;
+    }
     p->quit = true;
     done(p);
-    im_thread_join(&p->thread);
+    if (im_thread_join(&p->thread) != IM_STATUS_OK) return IM_SOUND_OUT_FAILED;
+    im_mutex_lock(&all_mutex);
+    im_sound_out **at = &all;
+    while (*at != p) at = &(*at)->other;
+    *at = p->other;
+    im_mutex_unlock(&all_mutex);
+    im_mutex_lock(&p->mutex); /* the last call that found it is over */
+    im_mutex_unlock(&p->mutex);
     release(p);
     *player = NULL;
     return IM_SOUND_OUT_OK;

@@ -4,8 +4,8 @@
     python3 tests/sound_loop.py [seconds]    600 unless given
 
 It needs Windows, or WSL on it, with a sound device. The sweep is too quiet to hear. A short sound of another program
-does not spoil the run: see tests/fixtures/sound_loop.c. The check itself is proved on the recording: silence, 10 ms left out and 10 ms played twice, each
-planted in it, must be refused. Exits 0 when the recording passes and all three are refused.
+does not spoil the run: see tests/fixtures/sound_loop.c. The check itself is proved on the recording: silence, 10 ms left out, 10 ms played twice and an
+early end, each planted in it, must be refused. Exits 0 when the recording passes and all four are refused.
 """
 import os
 import shutil
@@ -30,18 +30,19 @@ def main():
                         f"-I{ROOT / 'include'}", str(ROOT / "tests/fixtures/sound_loop.c"), str(ROOT / "src/sound_out.c"),
                         str(ROOT / "src/sound_win.c"), str(ROOT / "src/thread.c"), "-lwinmm", "-lole32", "-o", str(exe)], check=True)
         played = subprocess.run([str(exe), "play", "sweep.raw", str(seconds)], cwd=folder, timeout=seconds + 60).returncode
-        right = subprocess.run([str(exe), "check", "sweep.raw"], cwd=folder, timeout=300).returncode
+        right = subprocess.run([str(exe), "check", "sweep.raw", str(seconds)], cwd=folder, timeout=300).returncode
         whole = (folder / "sweep.raw").read_bytes()
         rate = int.from_bytes(whole[:4], "little")
         middle, part = 4 + 4 * (len(whole) // 8), 4 * (rate // 100)
         wrong = {"silence": whole[:4] + bytes(len(whole) - 4),
                  "10 ms left out": whole[:middle] + whole[middle + part:],
-                 "10 ms played twice": whole[:middle] + whole[middle - part:]}
+                 "10 ms played twice": whole[:middle] + whole[middle - part:],
+                 "ended after 30 s" if seconds > 31 else "ended early": whole[:4 + 4 * rate * min(30, seconds - 2)]}
         missed = []
         for name, data in wrong.items():
             (folder / "wrong.raw").write_bytes(data)
             print(f"planted, {name}:", flush=True)
-            if subprocess.run([str(exe), "check", "wrong.raw"], cwd=folder, timeout=300).returncode != 1:
+            if subprocess.run([str(exe), "check", "wrong.raw", str(seconds)], cwd=folder, timeout=300).returncode != 1:
                 missed.append(name)
         print("sound_loop: " + ("OK" if not (played or right or missed) else f"play {played}, check {right}, not refused: {missed}"))
         return 1 if played or right or missed else 0

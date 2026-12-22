@@ -1,6 +1,6 @@
 /* A real device, recorded through its loopback, which has the clock of the device (D07 T01 §12). tests/sound_loop.py builds and runs it.
      sound_loop play <file> <seconds>   plays a slow sweep at minus 66 dB through im_sound_out and records it
-     sound_loop check <file>            0 when each 100 ms of the recording is the sweep, at one offset
+     sound_loop check <file> <seconds>  0 when it is that long and each 100 ms of the recording is the sweep, at one offset
    Another program may make a sound meanwhile. That adds power to a block, which a frame left out, a frame played
    twice and silence never do, and those move every block after them. So a block with more power than the sweep has
    does not count, when it is one in a hundred at most: the blocks after it show whether anything was lost there.
@@ -25,7 +25,7 @@ static double sweep(double t) {
     return sin(2*PI*(cycles+x));
 }
 
-static int check(const char *name) {
+static int check(const char *name, long seconds) {
     FILE *f = fopen(name,"rb");
     uint32_t rate;
     if (!f || fread(&rate,4,1,f) != 1) return 2;
@@ -36,7 +36,7 @@ static int check(const char *name) {
     if (!in || fread(in,4,(size_t)count,f) != (size_t)count) return 2;
     fclose(f);
     long block = rate/10, blocks = count/block;
-    if (blocks < 40) { printf("too short: %ld\n",count); return 1; }
+    if (blocks < 40 || blocks < seconds*10-5) { printf("too short: %ld\n",count); return 1; }
     /* The recorder can begin up to a second before or after the sweep: the best of all such places for one block. */
     double *want = malloc((size_t)(4*(long)rate+block)*8);
     for (long n = 0; n < 4*(long)rate+block; n++) want[n] = sweep((double)n/rate);
@@ -155,12 +155,12 @@ static int play(const char *name, int seconds) {
            rate,info.state,(long long)info.position,(long long)length,(unsigned long long)info.dry,(long long)broken,
            off*1000.0/rate,(double)last_at/rate);
     im_sound_out_close(&player);
-    return info.state == IM_SOUND_OUT_ENDED && !info.dry ? 0 : 1;
+    return info.state == IM_SOUND_OUT_ENDED && info.position == length && !info.dry ? 0 : 1;
 }
 #endif
 
 int main(int count, char **names) {
-    if (count == 3 && !strcmp(names[1],"check")) return check(names[2]);
+    if (count == 4 && !strcmp(names[1],"check")) return check(names[2],atol(names[3]));
 #ifdef _WIN32
     if (count == 4 && !strcmp(names[1],"play")) return play(names[2],atoi(names[3]));
 #endif

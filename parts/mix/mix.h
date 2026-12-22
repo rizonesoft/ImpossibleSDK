@@ -38,8 +38,8 @@ bool im_mix(int16_t *out, uint32_t frames, uint32_t channels, const im_mix_sourc
 uint64_t im_resample_frames(uint64_t frames, uint32_t in_rate, uint32_t out_rate);
 
 /* Writes `out_frames` frames at out_rate, beginning with frame `first`, of the whole sound `in`, which has
-   in_frames frames at in_rate. Any division into pieces gives the same samples. The sound is silent before its
-   first and after its last frame. False, and `out` is untouched, when a number is outside its limits or a
+   in_frames frames at in_rate. Any division into pieces gives the same samples. Before its
+   first frame there is silence, and from frame im_resample_frames on every sample is 0. False, and `out` is untouched, when a number is outside its limits or a
    pointer is missing. */
 bool im_resample(int16_t *out, uint32_t out_frames, uint32_t out_rate, uint64_t first,
                  const int16_t *in, uint64_t in_frames, uint32_t in_rate, uint32_t channels);

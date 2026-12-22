@@ -50,10 +50,13 @@ typedef struct im_sound_out_info {
 /* Writes `frames` frames of 16 bit samples, those of all channels of a frame together, beginning with frame
    `first` of the sound, and returns how many it wrote. Fewer than asked for end the sound. It runs on a thread
    of the player, about 80 ms before the frames are heard, and has 20 ms for each 20 ms of sound; once in a
-   while it may take 50. It may call every function here for its own player except im_sound_out_close. */
+   while it may take 50. It is asked for the same frames again when a command or a lost device threw them away.
+   It may call every function here for its own player except im_sound_out_close. */
 typedef uint32_t (*im_sound_out_fill)(IM_CONTEXT void *context, int64_t first, int16_t *samples, uint32_t frames);
 
-/* An opened player. */
+/* An opened player. A function that gets another pointer, or a player that was closed, gives
+   IM_SOUND_OUT_INVALID. When a device goes while it plays, the default one takes over: nothing is left out, and at
+   most 40 ms are heard twice, or 40 ms and the time that a fill function was running just then. */
 typedef struct im_sound_out im_sound_out;
 
 /* Opens the default device for `rate` frames a second and one or two channels, silent at frame 0. It waits for
@@ -80,7 +83,8 @@ im_sound_out_result im_sound_out_stop(im_sound_out *player);
 im_sound_out_result im_sound_out_look(im_sound_out *player, im_sound_out_info *info);
 
 /* Ends the sound, waits for a running fill function, closes the device and frees the player; *player becomes
-   NULL. A call for this player that runs on another thread still returns; make none after this one began. */
+   NULL. A call for this player that runs on another thread still returns. IM_SOUND_OUT_FAILED means that
+   the system could not wait for the thread: *player stays, silent, and can be closed again. */
 im_sound_out_result im_sound_out_close(im_sound_out **player);
 
 #ifdef __cplusplus
