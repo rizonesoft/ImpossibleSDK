@@ -199,7 +199,7 @@ static void run(IM_CONTEXT void *context) {
         if (!plays || !look(p,&f)) {
             leave(p,&f);
             if (f.again) settle(p,&f,IM_SOUND_OUT_LOST,f.sure,IM_SOUND_OUT_FAILED);
-            f.again = !f.again;
+            f.again = true;
         } else if (f.last && !d->queued(f.device)) {
             settle(p,&f,IM_SOUND_OUT_ENDED,f.next,IM_SOUND_OUT_OK);
         } else {

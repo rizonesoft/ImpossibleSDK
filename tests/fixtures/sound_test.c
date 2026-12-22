@@ -33,11 +33,12 @@ static struct {
     int64_t played, total;     /* since emptied; ever */
     int64_t from[RUNS], to[RUNS];
     int runs;
-    int least;                 /* the fewest buffers a run began with, unless the sound had ended */
+    int least;                 /* the fewest buffers a run began with, unless the sound had ended; -1: one was heard before */
     bool fresh;
     /* faults */
     int fail, after;           /* the call that fails, after so many that do not */
     bool gone;                 /* it goes on failing, and no other opens */
+    bool broken;               /* with gone: it still opens */
     int refuse;                /* what an open answers */
     bool deaf;                 /* it gives no position while it fails */
     int calls, opens, closes;
@@ -110,7 +111,7 @@ static bool works(int call) {
     if (d.fail != call) return true;
     if (d.after) { d.after--; return true; }
     if (!d.gone) d.fail = 0;
-    else if (call != OPEN) d.refuse = IM_SOUND_OUT_NO_DEVICE;
+    else if (call != OPEN && !d.broken) d.refuse = IM_SOUND_OUT_NO_DEVICE;
     return false;
 }
 
@@ -180,7 +181,8 @@ static bool do_hold(bool held) {
     bool ok = works(HOLD);
     if (ok) {
         if (!held && d.fresh) {
-            if (d.count < d.least && d.count && d.q[d.count-1].frames == d.rate/50) d.least = d.count;
+            if (d.played) d.least = -1;
+            else if (d.count < d.least && d.count && d.q[d.count-1].frames == d.rate/50) d.least = d.count;
             d.fresh = false;
         }
         d.held = held;
@@ -316,10 +318,12 @@ static bool t_write(void *v, uint32_t frames) {
 static bool t_hold(void *v, bool held) { (void)v; return do_hold(held); }
 static bool t_position(void *v, int64_t *frames) { (void)v; return do_position(frames); }
 static bool t_empty(void *v) { return do_empty() && !t_queued(v); }
+static void *kept; /* by a device that does not give it back */
 static void t_close(void *v) {
     do_empty();
     do_close();
     if (!t_queued(v)) im_free(v);
+    else kept = v;
 }
 static const im_sound_device table = {t_make,t_free,t_wake,t_wait,do_now,t_open,t_room,t_write,t_queued,t_hold,t_position,t_empty,t_close};
 static im_sound_out_result open_player(im_sound_out **p, uint32_t rate, uint32_t channels, im_sound_out_fill fill, void *context) {
@@ -623,7 +627,9 @@ static uint32_t any(uint32_t below) {
 
 /* The position against what the device plays. */
 static int followed(void) {
+    for (int bytes = 0; bytes < 2; bytes++) {
     CHECK(!start(48000,2,INT64_MAX));
+    lock(); d.bytes = bytes; unlock();
     int64_t want = 0;
     for (int i = 0; i < 1000; i++) {
         int64_t before = d.total;
@@ -648,6 +654,7 @@ static int followed(void) {
         CASE((look().state == IM_SOUND_OUT_PLAYING) == (d.count > 0 && !d.held),i,d.count,d.held);
     }
     CHECK(!finish());
+    }
     return 0;
 }
 
@@ -713,12 +720,10 @@ static int removed(void) {
     CHECK(!start(48000,2,1000000));
     im_sound_out_play(p);
     CHECK(settled() && advance(100));
-    d.fail = WRITE;
-    CHECK(advance(1));
-    lock(); d.fail = WRITE; d.gone = true; unlock();
-    for (int i = 0; i < 100 && look().state == IM_SOUND_OUT_PLAYING; i++) { d.refuse = 0; CHECK(advance(1)); }
-    CASE(look().state == IM_SOUND_OUT_LOST && d.opens <= 3,look().state,d.opens,look().lost);
-    d.fail = d.refuse = 0;
+    lock(); d.fail = WRITE; d.gone = d.broken = true; unlock();
+    CHECK(advance(100));
+    CASE(look().state == IM_SOUND_OUT_LOST && look().lost == IM_SOUND_OUT_FAILED && d.opens == 2,look().state,d.opens,look().lost);
+    lock(); d.fail = 0; d.gone = d.broken = false; unlock();
     CHECK(!finish());
     /* One that stands still with buffers queued. */
     for (int keeps = 0; keeps < 2; keeps++) {
@@ -734,6 +739,10 @@ static int removed(void) {
         CASE(d.runs == 1 || (d.runs == 2 && d.from[1] <= d.to[0] && d.to[0]-d.from[1] <= 1920),d.runs,d.from[1],d.to[0]);
         CHECK(im_sound_out_close(&p) == IM_SOUND_OUT_OK);
         CASE(d.opens == d.closes && allocated == keeps,keeps,allocated,d.closes);
+#ifndef _WIN32
+        im_free(kept);
+        kept = NULL;
+#endif
         allocated = 0;
     }
     return 0;
