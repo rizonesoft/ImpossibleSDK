@@ -886,9 +886,21 @@ static LRESULT caption_hit(const im_window *window, HWND handle, int x, int y) {
     switch (st->caption_test(window, x, y, (unsigned)dpi)) {
     case IM_CAPTION_ICON: return HTSYSMENU;
     case IM_CAPTION_CLIENT: return HTCLIENT;
+    case IM_CAPTION_CONTROL: return HTCLIENT;
     case IM_CAPTION_DRAG: return HTCAPTION;
     default: return HTCLIENT;
     }
+}
+
+/* A native button gives way where the app has a control of its own. */
+static LRESULT shared_hit(const im_window *window, HWND handle, LRESULT hit, LPARAM screen) {
+    im_window_state *st = window->state;
+    POINT pt = {GET_X_LPARAM(screen), GET_Y_LPARAM(screen)};
+    int dpi = (int)GetDpiForWindow(handle);
+    if ((hit != HTMINBUTTON && hit != HTMAXBUTTON && hit != HTCLOSE) || !ScreenToClient(handle, &pt) || pt.x < 0 ||
+        pt.y < 0 || pt.y >= dip_to_px(st->caption_height, dpi))
+        return hit;
+    return st->caption_test(window, pt.x, pt.y, (unsigned)dpi) == IM_CAPTION_CONTROL ? HTCLIENT : hit;
 }
 
 static bool point_in_interactive_client(const im_window *window, HWND handle, int x, int y) {
@@ -1608,7 +1620,10 @@ dispatch:
     if (st && !st->caption_fullscreen && st->caption_test && g_dwm_proc &&
         (message == WM_NCHITTEST || message == WM_NCMOUSELEAVE ||
          (message >= WM_NCMOUSEMOVE && message <= WM_NCXBUTTONDBLCLK)) &&
-        g_dwm_proc(handle, message, wide, longer, &result)) goto done;
+        g_dwm_proc(handle, message, wide, longer, &result)) {
+        if (message == WM_NCHITTEST) result = shared_hit(window, handle, result, longer);
+        goto done;
+    }
     switch (message) {
     case WM_NCCALCSIZE: {
         if (!st || st->caption_fullscreen || !st->caption_test || !wide || !longer) {
@@ -1898,7 +1913,7 @@ dispatch:
         if (hit == HTCLIENT && !(st && st->caption_fullscreen) && ((st && st->caption_test) || window->title_bar_height > 0)) {
             POINT pt = {GET_X_LPARAM(longer), GET_Y_LPARAM(longer)};
             int native = st && st->caption_test ? native_button_at(handle, pt) : HTNOWHERE;
-            if (native != HTNOWHERE) hit = native;
+            if (native != HTNOWHERE) hit = shared_hit(window, handle, native, longer);
             else if (ScreenToClient(handle, &pt)) {
                 RECT outer;
                 POINT origin = {0};

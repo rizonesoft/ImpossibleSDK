@@ -801,9 +801,12 @@ static int test_native_popups(void) {
 
 /* ---------- 4. Per-window min size, state, title-bar strip, and icon ownership ---------- */
 
+static int own_left, own_right; /* A control of the app inside the native buttons, in client pixels. */
+
 static im_caption_hit probe_caption(const im_window *w, int x, int y, unsigned dpi) {
     (void)w;
     (void)y;
+    if (x >= own_left && x < own_right) return IM_CAPTION_CONTROL;
     if (x < (int)dpi / 4) return IM_CAPTION_ICON;
     if (x < (int)dpi / 2) return IM_CAPTION_CLIENT;
     return IM_CAPTION_DRAG;
@@ -1172,6 +1175,15 @@ static int test_frame_and_icons(void) {
     CHECK(saw_min, "native minimise button");
     CHECK(saw_max, "native maximise button for snap layouts");
     CHECK(saw_close, "native close button");
+    own_left = caption_client.right - metrics.right_inset;
+    own_right = own_left + dip_px(20, dpi_a);
+    CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(caption_top.x + own_right - 2, cy)) == HTCLIENT,
+          "a control of the app keeps what it shares with a native button");
+    CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(caption_top.x + own_right + 2, cy)) == HTMINBUTTON,
+          "the rest of the button stays native");
+    own_left = own_right = 0;
+    CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(caption_top.x + caption_client.right - metrics.right_inset +
+                                                        dip_px(18, dpi_a), cy)) == HTMINBUTTON, "and without it so does all");
     RECT restored_client, full_client;
     MONITORINFO display = {.cbSize = sizeof(display)};
     CHECK(GetMonitorInfoW(MonitorFromWindow(ha, MONITOR_DEFAULTTONEAREST), &display), "caption monitor");

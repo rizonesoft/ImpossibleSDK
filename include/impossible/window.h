@@ -339,9 +339,10 @@ bool im_window_get_placement(const im_window *window, im_window_placement *out);
    Returns false without mutating prior configuration or live state on invalid arguments, wrong thread, or native failure. */
 bool im_window_set_placement(im_window *window, const im_window_placement *placement);
 
-/* The app classifies the client portion of an extended caption. Native buttons and resize borders take priority. */
+/* The app classifies the client portion of an extended caption. Native buttons and resize borders take priority, but a
+   control of the app keeps the points it shares with a native button, as in a window too narrow for both. */
 typedef enum im_caption_hit {
-    IM_CAPTION_DRAG, IM_CAPTION_CLIENT, IM_CAPTION_ICON
+    IM_CAPTION_DRAG, IM_CAPTION_CLIENT, IM_CAPTION_ICON, IM_CAPTION_CONTROL
 } im_caption_hit;
 
 /* Read-only hit test on the UI thread. Coordinates are client device pixels. Do not dispatch messages or mutate window. */
