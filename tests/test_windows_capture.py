@@ -613,6 +613,9 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
     def test_owner_server_starts_after_the_interpreter_is_found(self):
         order = []
         child = mock.Mock(pid=1)
+        # A made-up pid stays out of prove.py's pipe, which kills each group written there: on 2026-12-22 this 1 was kill(-1).
+        self.enterContext(mock.patch.dict(os.environ))
+        os.environ.pop("IMPOSSIBLE_TREE_PGID_FD", None)
         with mock.patch.object(private_desktop, "is_windows_exe", return_value=True), \
                 mock.patch.object(private_desktop, "_is_wsl", return_value=True), \
                 mock.patch.object(private_desktop, "_wsl_to_win", side_effect=lambda p: order.append("path") or str(p)), \
