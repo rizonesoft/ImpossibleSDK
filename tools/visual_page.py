@@ -11,6 +11,7 @@ publishing.
 import argparse
 import contextlib
 import datetime
+import functools
 import hashlib
 import json
 import os
@@ -38,6 +39,7 @@ if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
 import frames
+import private_desktop
 
 STORE_MARKER = ".impossible-visual-store"
 COMPLETE_MARKER = ".complete"
@@ -236,15 +238,24 @@ def store_lock(store, *, nonblocking=True):
         fp.close()
 
 
+@functools.lru_cache(maxsize=None)
+def windows_python():
+    """The command that starts Windows' Python from WSL, or None. It need not be on PATH: a session can start with a short one."""
+    try:
+        return private_desktop.find_windows_python()
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
 def is_wsl_with_windows_interop():
-    """Return True on WSL when wslpath and Windows python.exe interop are available."""
+    """Return True on WSL when wslpath and a Windows Python are available."""
     if os.name == "nt":
         return False
     try:
         proc_ver = Path("/proc/version").read_text(encoding="utf-8", errors="ignore").lower()
     except OSError:
         return False
-    return "microsoft" in proc_ver and bool(shutil.which("wslpath")) and bool(shutil.which("python.exe"))
+    return "microsoft" in proc_ver and bool(shutil.which("wslpath")) and windows_python() is not None
 
 
 def ensure_supported_host():
@@ -1419,10 +1430,13 @@ def prove_publication(commit, repo_root=ROOT, *, build_dir=None, expected_cases=
         raise VisualPageError(f"{commit[:7]} has no green Build on main")
     if int(meta["ci_run_id"]) != int(build):
         raise VisualPageError(f"the page names Build {meta['ci_run_id']}, and the newest green Build of {commit[:7]} is {build}")
-    if is_wsl_with_windows_interop() if windows is None else windows:
+    if windows is None:
+        ensure_supported_host()  # a page that only Linux has read is no proof
+        windows = os.name != "nt"
+    if windows:
         unc = [subprocess.check_output(["wslpath", "-w", str(p)], text=True).strip()
                for p in (Path(__file__).resolve(), repo_root.resolve(), page.parent.resolve())]
-        cp = _run_tree_kill(["python.exe", unc[0], "prove", "--commit", commit, "--build", str(build), "--repo", unc[1], "--build-dir", unc[2]], timeout=300)
+        cp = _run_tree_kill([*windows_python(), unc[0], "prove", "--commit", commit, "--build", str(build), "--repo", unc[1], "--build-dir", unc[2]], timeout=300)
         if cp.returncode != 0:
             raise VisualPageError(f"Windows cannot read the page: {(cp.stderr or cp.stdout or '').strip()[-400:]}")
         return json.loads(cp.stdout)

@@ -879,7 +879,7 @@ class VisualPageTests(unittest.TestCase):
             if visual_page.resolve_bosun():
                 self.assertTrue(bool(visual_page.resolve_bosun({"HOME": min_env["HOME"], "PATH": cron_path})))
             if visual_page.is_wsl_with_windows_interop():
-                self.assertTrue(bool(shutil.which("python.exe", path=cron_path)))
+                self.assertTrue(any(shutil.which(name, path=cron_path) for name in ("python.exe", "py.exe")))
             with tempfile.TemporaryDirectory(prefix="vp_cron_min_") as ctd:
                 ctd_p = Path(ctd)
                 cron_store = ctd_p / "store"
@@ -977,7 +977,7 @@ class VisualPageTests(unittest.TestCase):
                     "print(f'OK {len(imgs)} images')"
                 )
                 cp = subprocess.run(
-                    ["python.exe", "-c", py_check, win_index],
+                    [*visual_page.windows_python(), "-c", py_check, win_index],
                     stdin=subprocess.DEVNULL,
                     capture_output=True,
                     text=True,
@@ -1029,6 +1029,33 @@ class VisualPageTests(unittest.TestCase):
             for meta, message in (({"overall_status": "FAIL"}, "does not pass"), ({"ci_run_id": None}, "names no Build")):
                 publish(**meta)
                 with self.subTest(meta=meta), self.assertRaisesRegex(visual_page.VisualPageError, message):
+                    prove()
+
+    @unittest.skipIf(os.name == "nt", "asks Windows from WSL")
+    def test_proof_never_falls_back_to_linux(self):
+        """On 2026-12-22 a session with a short PATH had no python.exe on it, and the page was proved from Linux alone."""
+        commit = "a" * 40
+        with tempfile.TemporaryDirectory(prefix="vp_proof_") as td:
+            page = Path(td) / "visual"
+            page.mkdir()
+            frames.render_visual_index(page, meta={"commit": commit, "commit_short": commit[:7], "overall_status": "PASS", "ci_run_id": 7})
+            (page / "manifest.json").write_text(json.dumps({**json.loads((page / "manifest.json").read_text()), "run_id": "rel-1"}))
+            asked = []
+
+            def on_windows(command, **_):
+                asked.append(command[:2])
+                return subprocess.CompletedProcess(command, 0, '{"read_on": "Windows"}', "")
+
+            prove = lambda: visual_page.prove_publication(commit, ROOT, build_dir=td, expected_cases={}, build=7)
+            kernel, real = "Linux version 6 (Microsoft)", Path.read_text
+            with mock.patch.object(Path, "read_text", lambda path, *a, **k: kernel if str(path) == "/proc/version" else real(path, *a, **k)), \
+                    mock.patch.object(visual_page.shutil, "which", lambda name, **_: "/usr/bin/wslpath" if name == "wslpath" else None), \
+                    mock.patch.object(visual_page.subprocess, "check_output", lambda command, **_: command[-1]), \
+                    mock.patch.object(visual_page, "_run_tree_kill", on_windows):
+                with mock.patch.object(visual_page, "windows_python", return_value=["py.exe", "-3"]):
+                    self.assertEqual(prove(), {"read_on": "Windows"})
+                self.assertEqual(asked, [["py.exe", "-3"]])
+                with mock.patch.object(visual_page, "windows_python", return_value=None), self.assertRaises(visual_page.UnsupportedHostError):
                     prove()
 
     def test_pending_control_assets_are_eligible_for_publication(self):
