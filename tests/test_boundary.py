@@ -1172,8 +1172,8 @@ class OpaqueWindowBoundary(unittest.TestCase):
                  "bool fitted = fit_client_for_dpi(window, handle, width_dip, height_dip, dpi, NULL, my_gen);",
                  "bool fitted = fit_client_for_dpi(window, handle, width_dip, height_dip, 96, NULL, my_gen);"),
                 ("resize_skip_min_refusal",
-                 "    if ((window->min_width > 0 && width_dip < window->min_width) ||\n        (window->min_height > 0 && height_dip < window->min_height)) {",
-                 "    if (false && ((window->min_width > 0 && width_dip < window->min_width) ||\n        (window->min_height > 0 && height_dip < window->min_height))) {"),
+                 "    if ((window->min_width > 0 && width_dip < window->min_width) ||\n        (window->min_height > 0 && height_dip < window->min_height) ||\n",
+                 "    if (false && ((window->min_width > 0 && width_dip < window->min_width) ||\n        (window->min_height > 0 && height_dip < window->min_height)) ||\n"),
                 ("resize_skip_max_refusal",
                  "    if ((GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MAXIMIZE | WS_MINIMIZE)) != 0) {\n        window->last_error = IM_WINDOW_ERR_INVALID_SIZE;",
                  "    if (false && (GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MAXIMIZE | WS_MINIMIZE)) != 0) {\n        window->last_error = IM_WINDOW_ERR_INVALID_SIZE;"),
@@ -1941,8 +1941,8 @@ class UntypedPointerMarkers(unittest.TestCase):
                 ),
                 (
                     "drop_drag_suppression",
-                    "                if (!st->in_size_move && !st->opening && st->programmatic_move_depth == 0 && st->dpi_change_depth == 0) {",
-                    "                if (!st->opening && st->programmatic_move_depth == 0 && st->dpi_change_depth == 0) {",
+                    "    if (st->in_size_move || st->opening || st->settling ||",
+                    "    if (st->opening || st->settling ||",
                 ),
                 (
                     "drop_minimized_state_normalize",

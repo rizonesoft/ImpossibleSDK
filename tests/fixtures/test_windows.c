@@ -1508,7 +1508,10 @@ static int test_frame_and_icons(void) {
     CHECK(saw_min, "native minimise button");
     CHECK(saw_max, "native maximise button for snap layouts");
     CHECK(saw_close, "native close button");
-    own_left = caption_client.right - metrics.right_inset;
+    int button = caption_client.right - metrics.right_inset;
+    while (button < caption_client.right && SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(caption_top.x + button, cy)) != HTMINBUTTON)
+        button++;
+    own_left = button;
     own_right = own_left + dip_px(20, dpi_a);
     LPARAM shared = MAKELPARAM(caption_top.x + own_right - 2, cy);
     CHECK(SendMessageW(ha, WM_NCHITTEST, 0, shared) == HTCLIENT,
@@ -1527,11 +1530,11 @@ static int test_frame_and_icons(void) {
         SendMessageW(ha, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(dip_px(30, dpi_a), dip_px(60, dpi_a)));
         CHECK(wa.state->mouse_captured, "a press before a drag to the native buttons");
         wa.state->mouse_inside = true;
-        SendMessageW(ha, WM_LBUTTONUP, 0, MAKELPARAM(caption_client.right - metrics.right_inset + dip_px(20, dpi_a) - 2, cy - caption_top.y));
+        SendMessageW(ha, WM_LBUTTONUP, 0, MAKELPARAM(button + dip_px(20, dpi_a) - 2, cy - caption_top.y));
         CHECK(!wa.state->mouse_captured && wa.state->mouse_inside == (own == 1), "a drag that ends on a native button has left the client");
     }
     probe_rest = IM_CAPTION_DRAG;
-    CHECK(InvalidateRect(ha, NULL, FALSE) && !SendMessageW(ha, WM_PAINT, 0, 0) && !shared_row[caption_client.right - metrics.right_inset + 1],
+    CHECK(InvalidateRect(ha, NULL, FALSE) && !SendMessageW(ha, WM_PAINT, 0, 0) && !shared_row[button + 1],
           "without it the native button is left whole");
     wa.paint = plain;
     CHECK(SendMessageW(ha, WM_NCHITTEST, 0, shared) == HTMINBUTTON, "and without it so does all");
