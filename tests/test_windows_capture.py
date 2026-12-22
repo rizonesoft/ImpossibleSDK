@@ -489,7 +489,7 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
         slow = subprocess.TimeoutExpired("python.exe", 15)
 
         def probe(*answers):
-            with mock.patch.object(private_desktop.subprocess, "run", side_effect=list(answers)) as run:
+            with mock.patch.object(private_desktop, "_run_probe", side_effect=list(answers)) as run:
                 return private_desktop._probe_windows_python(["probe.exe"]), run.call_count
 
         with mock.patch.dict(private_desktop._VERIFIED_WIN_PY, clear=True), \
@@ -508,6 +508,10 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                 notice = subprocess.CompletedProcess([], 0, around % b"IMPOSSIBLE_WIN_PY_OK", b"")
                 self.assertEqual(probe(notice), (True, 1))
             private_desktop._VERIFIED_WIN_PY.clear()
+            for code, line in ((1, b"IMPOSSIBLE_WIN_PY_OK\n"), (2, b"IMPOSSIBLE_WIN_PY_OK\n"), (0, b"IMPOSSIBLE_WIN_PY_BAD\n")):
+                wrong = subprocess.CompletedProcess([], code, line, b"")
+                self.assertEqual(probe(wrong, wrong, wrong), (False, 3))
+                self.assertEqual(private_desktop._VERIFIED_WIN_PY, {})
             both = subprocess.CompletedProcess([], 0, b"IMPOSSIBLE_WIN_PY_BAD\nIMPOSSIBLE_WIN_PY_OK\n", b"")
             self.assertEqual(probe(both, both, both), (False, 3))
             # A launcher's message in a Windows code page is no answer either, and no error.
@@ -520,7 +524,7 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                                        side_effect=lambda n: "/mnt/c/Windows/py.exe" if n == "py.exe" else None), \
                         mock.patch.object(private_desktop.Path, "is_file", return_value=True), \
                         mock.patch.object(private_desktop, "_is_wsl", return_value=True), \
-                        mock.patch.object(private_desktop.subprocess, "run", side_effect=OSError("busy")) as run:
+                        mock.patch.object(private_desktop, "_run_probe", side_effect=OSError("busy")) as run:
                     with self.assertRaises(FileNotFoundError):
                         private_desktop.find_windows_python({})
                     self.assertEqual(run.call_count, 3)
@@ -529,6 +533,21 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
             self.assertEqual(probe(FileNotFoundError("probe.exe")), (False, 1))
             self.assertEqual(probe(bad), (False, 1))
             self.assertEqual(probe(), (False, 0))
+
+    @unittest.skipIf(os.name == "nt", "a job object holds the tree there")
+    def test_a_probe_that_takes_too_long_leaves_nothing_running(self):
+        with tempfile.TemporaryDirectory(prefix="im-probe-") as td:
+            pids = Path(td) / "pids"
+            launcher = Path(td) / "python.exe"
+            launcher.write_text(f'#!/bin/sh\nsleep 60 &\necho $! >> "{pids}"\nwait\n', encoding="utf-8")
+            launcher.chmod(0o755)
+            with mock.patch.object(private_desktop, "_PROBE_SECONDS", 2), \
+                    mock.patch.object(private_desktop.time, "sleep"):
+                self.assertFalse(private_desktop._probe_windows_python([str(launcher)]))
+            started = [int(line) for line in pids.read_text(encoding="utf-8").split()]
+            self.assertTrue(started)
+            for pid in started:
+                self.assertTrue(_wait_pid_dead_posix(pid), f"{pid} outlived its probe")
 
     @unittest.skipIf(os.name == "nt", "the path from WSL")
     def test_owner_server_starts_after_the_interpreter_is_found(self):

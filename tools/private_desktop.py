@@ -801,6 +801,16 @@ def _run_windows_private(cmd: list[str], **kwargs) -> subprocess.CompletedProces
 _VERIFIED_WIN_PY: dict[tuple[str, ...], bool] = {}
 
 
+_PROBE_SECONDS = 15
+
+
+def _run_probe(cmd: list[str]) -> subprocess.CompletedProcess:
+    """Run a probe so that what it started never outlives it, also when it takes too long."""
+    if os.name == "nt":
+        return _run_windows_job(cmd, use_private_desktop=False, timeout=_PROBE_SECONDS, capture_output=True)
+    return _run_direct_kill_tree_linux(cmd, timeout=_PROBE_SECONDS, capture_output=True)
+
+
 def _probe_windows_python(candidate: list[str]) -> bool:
     key = tuple(candidate)
     cached = _VERIFIED_WIN_PY.get(key)
@@ -818,13 +828,7 @@ def _probe_windows_python(candidate: list[str]) -> bool:
         if attempt:
             time.sleep(attempt)
         try:
-            r = subprocess.run(
-                [*candidate, "-c", probe_code],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                timeout=15,
-                check=False,
-            )
+            r = _run_probe([*candidate, "-c", probe_code])
         except FileNotFoundError:
             return False
         except (OSError, subprocess.TimeoutExpired):

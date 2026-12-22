@@ -204,3 +204,46 @@ LENS optimization: clean
 
 HIGHEST: P2
 OVERALL: needs-attention
+
+## Round 7: astra (`gpt-6.3-astra` via `codex`)
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-22T03:43:00Z
+- Candidate: 8285ac426bea2e58982478a1b28891766e159726
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 31
+- Digest: 7e70435cb8170c31
+
+## Adversarial: needs-attention
+
+1. **P2.** Timed-out probes can leave descendants running across retries. `tools/private_desktop.py:821-831` uses `subprocess.run(timeout=15)`, which kills only the immediate process. The retry loop can start another launcher while its predecessor's interpreter remains alive, contrary to the governing process-tree cleanup rule.
+
+   Path: A configured `WINDOWS_PYTHON` launcher starts an interpreter that stalls during startup.
+
+   Evidence: Traced `tools/private_desktop.py:851-854` through `821-831`. Inspected `subprocess.run` with `python3 -B -c 'import subprocess, inspect; print(inspect.getsource(subprocess.run))'`. Its timeout handler calls `process.kill()` without terminating descendants. Reproduce with a launcher that spawns a sleeping child and waits for it, then inspect surviving children after the first timeout.
+
+## Integration: approve
+
+## Source-defect: approve
+
+## Consistency: approve
+
+## Quality: needs-attention
+
+2. **P3.** The regression does not enforce matching exit codes and interpreter answers. `tests/test_windows_capture.py:485-531` supplies matching codes for every unambiguous marker. A broken implementation accepting `OK` with exit code 1 or `BAD` with exit code 0 passes.
+
+   Evidence: Ran an in-memory mutation using `python3 -B` that derived the expected exit code entirely from the marker and ignored the actual return code. `test_a_failed_start_does_not_condemn_the_interpreter` still reported `Ran 1 test ... OK`. Add mismatched responses followed by a valid answer and verify retry and cache behavior.
+
+## Optimization: approve
+
+LENS adversarial: findings
+LENS integration: clean
+LENS source-defect: clean
+LENS consistency: clean
+LENS quality: findings
+LENS optimization: clean
+
+HIGHEST: P2
+OVERALL: needs-attention
