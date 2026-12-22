@@ -25,6 +25,7 @@ static struct {
     int64_t now, until;        /* and when a wait ends */
     int64_t part;              /* of a frame, in 1/1000000000 */
     bool automatic, signal, waiting;
+    int slow, waking;          /* milliseconds that the next wake takes; how many run */
     /* the device */
     bool open, held, still, keeps, mute;
     uint32_t rate, channels;
@@ -120,8 +121,21 @@ static void unlock(void) { im_mutex_unlock(&d.m); }
 
 static void do_wake(void) {
     lock();
+    d.waking++;
+    int slow = d.slow;
+    d.slow = 0;
+    unlock();
+    if (slow) im_thread_sleep_ms((uint32_t)slow);
+    lock();
+    d.waking--;
     d.signal = true;
     im_cond_broadcast(&d.c);
+    unlock();
+}
+
+static void unused_signal(void) {
+    lock();
+    if (d.waking) { printf("FAIL: the signal is freed while a call uses it\n"); exit(1); }
     unlock();
 }
 
@@ -226,7 +240,7 @@ HANDLE WINAPI fake_CreateEventW(LPSECURITY_ATTRIBUTES a, BOOL b, BOOL c, LPCWSTR
     void *signal = im_alloc(1);
     return signal;
 }
-BOOL WINAPI fake_CloseHandle(HANDLE handle) { im_free(handle); return TRUE; }
+BOOL WINAPI fake_CloseHandle(HANDLE handle) { unused_signal(); im_free(handle); return TRUE; }
 BOOL WINAPI fake_SetEvent(HANDLE handle) { (void)handle; do_wake(); return TRUE; }
 DWORD WINAPI fake_WaitForSingleObject(HANDLE handle, DWORD ms) { (void)handle; do_wait(ms); return 0; }
 int64_t fake_im_clock_monotonic_ns(void) { return do_now(); }
@@ -283,7 +297,7 @@ MMRESULT WINAPI fake_waveOutClose(HWAVEOUT out) {
 typedef struct { uint32_t flags[IM_SOUND_BUFFERS], next, size; bool given[IM_SOUND_BUFFERS]; int16_t samples[]; } Table;
 
 static void *t_make(void) { return im_alloc(1); }
-static void t_free(void *signal) { im_free(signal); }
+static void t_free(void *signal) { unused_signal(); im_free(signal); }
 static void t_wake(void *signal) { (void)signal; do_wake(); }
 static void t_wait(void *signal, uint32_t ms) { (void)signal; do_wait(ms); }
 static bool t_plays(Table *t, uint32_t i) { return t->given[i] && !(__atomic_load_n(&t->flags[i],__ATOMIC_ACQUIRE) & 1u); }
@@ -764,7 +778,27 @@ static void commands(void *context) {
     }
 }
 
+static void one_play(void *context) { (void)context; im_sound_out_play(p); }
+
+/* Close waits for a call that began before it. */
+static int closing(void) {
+    CHECK(!start(48000,2,INT64_MAX) && settled());
+    lock(); d.slow = 100; unlock();
+    im_sound_out *player = p;
+    im_thread *thread;
+    CHECK(im_thread_start(&thread,one_play,NULL) == IM_STATUS_OK);
+    for (;;) {
+        lock(); bool in = d.waking; unlock();
+        if (in) break;
+        im_thread_yield();
+    }
+    CHECK(im_sound_out_close(&player) == IM_SOUND_OUT_OK && !player);
+    CHECK(im_thread_join(&thread) == IM_STATUS_OK && d.opens == d.closes && !allocated);
+    return 0;
+}
+
 static int threads(void) {
+    CHECK(!closing());
     CHECK(!start(48000,2,INT64_MAX));
     s.does = 2;
     lock(); d.automatic = true; unlock();

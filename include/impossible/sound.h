@@ -80,7 +80,7 @@ im_sound_out_result im_sound_out_stop(im_sound_out *player);
 im_sound_out_result im_sound_out_look(im_sound_out *player, im_sound_out_info *info);
 
 /* Ends the sound, waits for a running fill function, closes the device and frees the player; *player becomes
-   NULL. Let every other call for this player return first and make none after. */
+   NULL. A call for this player that runs on another thread still returns; make none after this one began. */
 im_sound_out_result im_sound_out_close(im_sound_out **player);
 
 #ifdef __cplusplus

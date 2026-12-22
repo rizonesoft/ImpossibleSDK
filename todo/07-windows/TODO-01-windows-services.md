@@ -391,7 +391,7 @@ Sound out through tier 3 with steady buffers.
 **Needs:** windows-host
 **Surface:** no
 **Requested-by:** `impossible/watcher` `1797724608047555-3a1203` (1 open section in Minesweeper)
-**Threat model:** Windows 11 on x64 through winmm, called from C11, C23 and C++23 programs; the core also runs on Linux under ThreadSanitizer with a fake device. One feeder thread owns the device; any thread may call the functions at any time, except that a program lets its other calls on a player return before it closes it, and makes none after. The device can be absent, held by another program, refuse a format, fail or vanish at any call. Samples and rates come from the program; a source's lengths, rates, volumes and counts are checked, its pointers are trusted. No file, link, credential or network is touched.
+**Threat model:** Windows 11 on x64 through winmm, called from C11, C23 and C++23 programs; the core also runs on Linux under ThreadSanitizer with a fake device. One feeder thread owns the device; any thread may call the functions at any time, except that nothing is called on a player after `im_sound_close` began. The device can be absent, held by another program, refuse a format, fail or vanish at any call. Samples and rates come from the program; a source's lengths, rates, volumes and counts are checked, its pointers are trusted. No file, link, credential or network is touched.
 
 **Corrected 2026-12-22:** The section named files and results but no interface, no owner of the device, no way to prove ten minutes on a machine without a loudspeaker, and `tests/test_ui.py`, which holds the tests of controls. The plan review of the same day asked for exact states, limits, bounds after a lost device and a public mixer. This is what it builds:
 
