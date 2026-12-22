@@ -193,7 +193,7 @@ Sections: 125 | Checklist items: 1204
 
 ### Phase 4: Formats and services
 
-Sections: 41 | Checklist items: 223
+Sections: 42 | Checklist items: 230
 
 | Status | Reference   | Deliverable                            | Needs                         | Items |
 | ------ | ----------- | -------------------------------------- | ----------------------------- | ----- |
@@ -231,13 +231,14 @@ Sections: 41 | Checklist items: 223
 | [ ]    | D06 T01 §13 | Numbers, units and dates by locale     | none                          | 8     |
 | [ ]    | D06 T01 §14 | Collation by locale                    | none                          | 5     |
 | [ ]    | D06 T01 §15 | Plural and gender message selection    | none                          | 4     |
-| [ ]    | D07 T01 §12 | Sound playback                         | windows-host                  | 12    |
+| [ ]    | D07 T01 §12 | Sound playback                         | windows-host                  | 14    |
 | [ ]    | D07 T01 §13 | Sound recording                        | windows-host, display-session | 5     |
 | [ ]    | D07 T01 §14 | Program settings                       | windows-host                  | 7     |
 | [ ]    | D07 T01 §15 | Starting programs and opening links    | windows-host                  | 7     |
 | [ ]    | D07 T01 §16 | Pictures on the clipboard and in drags | windows-host, display-session | 6     |
 | [ ]    | D07 T01 §18 | Durable document saving                | windows-host                  | 10    |
 | [ ]    | D07 T01 §19 | Services sample program                | windows-host                  | 3     |
+| [ ]    | D07 T01 §45 | Interface sounds of the Windows host   | windows-host                  | 5     |
 
 ### Phase 5: Printing
 
@@ -342,6 +343,6 @@ Sections: 4 | Checklist items: 12
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                            | 4     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 104/280 verified sections, 60 ready to run now.
+Progress: 104/281 verified sections, 60 ready to run now.
 
-Checklist: 624/2029 items completed (includes Commit items).
+Checklist: 624/2036 items completed (includes Commit items).

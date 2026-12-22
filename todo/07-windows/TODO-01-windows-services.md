@@ -76,6 +76,7 @@ title: "TODO-01 -- Windows Services"
 | 42 | §42 | Windows host services for screensavers | §1, §4, §34, §36, §41 | [x] |
 | 43 | §43 | Physical keypad digits and held Shift | §1, §35 | [ ] |
 | 44 | §44 | Clipboard publication loss and isolated contention | §2 | [ ] |
+| 45 | §45 | Interface sounds of the Windows host | §12 | [ ] |
 
 ## 1. Several windows and pop-up windows
 
@@ -390,34 +391,39 @@ Sound out through tier 3 with steady buffers.
 **Needs:** windows-host
 **Surface:** no
 **Requested-by:** `impossible/watcher` `1797724608047555-3a1203` (1 open section in Minesweeper)
-**Threat model:** Windows 11 on x64 through winmm, called from C11, C23 and C++23 programs; the core also runs on Linux under ThreadSanitizer with a fake device. One feeder thread owns the device; any thread may call the functions at any time, except that nothing is called on a player after `im_sound_close` began. The device can be absent, held by another program, refuse a format, fail or vanish at any call. Samples and rates come from the program; a source's lengths, rates, volumes and counts are checked, its pointers are trusted. No file, link, credential or network is touched.
+**Threat model:** Windows 11 on x64 through winmm, called from C11, C23 and C++23 programs; the core also runs on Linux under ThreadSanitizer with a fake device. One feeder thread owns the device; any thread may call the functions at any time, except that a program lets its other calls on a player return before it closes it, and makes none after. The device can be absent, held by another program, refuse a format, fail or vanish at any call. Samples and rates come from the program; a source's lengths, rates, volumes and counts are checked, its pointers are trusted. No file, link, credential or network is touched.
 
-**Corrected 2026-12-22:** The section named files and results but no interface, no owner of the device, no way to prove ten minutes on a machine without a loudspeaker, and `tests/test_ui.py`, which holds the tests of controls. This is what it builds:
+**Corrected 2026-12-22:** The section named files and results but no interface, no owner of the device, no way to prove ten minutes on a machine without a loudspeaker, and `tests/test_ui.py`, which holds the tests of controls. The plan review of the same day asked for exact states, limits, bounds after a lost device and a public mixer. This is what it builds:
 
-- `include/impossible/sound.h` (tier 3): `im_sound_open`, `im_sound_play`, `im_sound_pause`, `im_sound_seek`, `im_sound_stop`, `im_sound_position`, `im_sound_state_of` and `im_sound_close`. Samples are 16 bit, one or two channels, 8,000 to 192,000 a second. A program gives a function that fills frames from a given frame on; it is called on the feeder thread, and fewer frames than asked for end the sound.
-- `src/sound_out.c` holds the feeder: one thread, four buffers of 20 ms, one mutex, and a table of device functions (`src/sound_internal.h`). `src/sound_win.c` fills that table with winmm. Only the feeder calls the device, so no two calls meet in it. Commands leave a wish under the mutex and wake the feeder; they never wait for the device, so a window can call them. `im_sound_open` waits until the device answered and `im_sound_close` until the thread ended; both say so in the header.
-- Closing from the fill function would wait for itself, so it is refused.
-- The position is that of the device, counted on over its 32 bit wrap, from the last start or seek.
-- A device that fails while playing is closed and the default one opened again at the first frame that was not heard; when there is none, or it fails too, the player is `IM_SOUND_LOST`, silent and still closable, and `im_sound_play` tries again.
+- `include/impossible/sound.h` (tier 3): `im_sound_out_open`, `_play`, `_pause`, `_seek`, `_stop`, `_look` and `_close`. Samples are 16 bit, one or two channels, 8,000 to 192,000 a second. `_look` gives state, position, why sound was lost and how often the buffers ran dry, all of one moment.
+- A program gives a fill function. It is called on the feeder thread without a lock, with the frame to begin at, room and a number of frames, and returns how many it wrote. Fewer end the sound; more than asked count as those asked for. It may call every function for its player except `_close`, which refuses there and changes nothing. It must return: `_close` waits for it, and returns within 1 s after that.
+- States: `IDLE` after open and stop, at frame 0 and silent; `PLAYING`; `PAUSED`; `ENDED` after the last frame was heard; `LOST`. Play starts from the position in `IDLE`, goes on in `PAUSED`, starts at 0 in `ENDED`, tries the device again at the position in `LOST`, and changes nothing in `PLAYING`. Pause acts in `PLAYING` alone. Seek takes 0 to 2^48 and keeps `PLAYING`, `PAUSED` and `LOST`; from `ENDED` it goes to `IDLE`. Stop goes to `IDLE` at 0. Each command changes the state and the position that `_look` gives before it returns, in the order the calls took the mutex, and what was queued before a seek or stop is thrown away.
+- `src/sound_out.c` holds the feeder: one thread, four buffers of 20 ms, one mutex, and a table of device functions (`src/sound_internal.h`). `src/sound_win.c` fills that table with winmm. Only the feeder calls the device. Commands never wait for it, so a window can call them. `_open` waits until the device answered.
+- All four buffers are filled before the first is heard. So one fill of up to 50 ms is absorbed when those after it take under 10 ms each. A program that is slower than the sound for longer runs dry: that is counted, the position stands still meanwhile, and nothing is skipped.
+- The position is that of the device in frames, whatever unit it answers in, counted on over the wrap of its 32 bit counter by `src/sound_win.c`, and between two answers by the monotonic clock, never past what was queued and never backwards without a command.
+- A device that fails while playing, or plays nothing for 1 s with buffers queued, is closed and the default one opened again, once until that one has played a buffer. It goes on at the last confirmed position, so nothing is left out and at most 40 ms are heard twice. When none opens, or it fails at once, the state is `LOST` with its reason. Buffers that a device does not give back within 500 ms stay allocated, because it may still read them.
+- `parts/mix/mix.h`: `im_mix` adds sources of one or two channels, each with a left and a right volume in 16.16 from 0 to 16, into one or two channels: one channel goes to both sides, two into one are halved. The sum is exact, rounded once, half up, and saturated; a source that is over is silent. Up to 65,535 sources. `im_resample` gives any frames of a source at another rate, from 8,000 to 192,000, with silence before and after it, and `im_resample_frames` how many there are. All refuse what is outside with false or 0 and leave the output as it was. The program owns all memory. A fill function calls them directly.
 
 **Build order:**
 
-1. Extend tier 3 in `abi/tiers.json`. Done when: the first item below passes.
+1. Extend tier 3 in `abi/tiers.json`. Done when: `tools/check_imports.py` accepts a program that imports the three functions at tier 3 and refuses it at tier 2.
 2. Write the feeder in `src/sound_out.c` against a fake device. Done when: the sound tests pass on Linux.
-3. Add winmm in `src/sound_win.c`. Done when: the same tests pass on Windows through a fake winmm, and a real device plays.
+3. Add winmm in `src/sound_win.c` and register the sources. Done when: the same tests pass on Windows through a fake winmm, a program of every function links at tier 3, and a real device plays.
 4. Write `parts/mix/`. Done when: its tests pass against exact arithmetic.
 
-- [ ] Add `waveOutGetPosition`, `waveOutPause` and `waveOutRestart` to tier 3 in `abi/tiers.json`, with an `about` that says what the OS must give for sound out. Done when: a program that calls every function of `sound.h` passes the import check at tier 3 and is refused at tier 2, in `tests/test_sound.py`. Cheaper substitute: an unchecked call.
-- [ ] Declare the interface in `include/impossible/sound.h`. Done when: C11, C23 and C++23 programs that call every function build and link, and null, zero, a third channel and rates outside the limits are refused without a device call. Cheaper substitute: types of winmm in the header.
-- [ ] Open a device and format, or name why not, in `src/sound_win.c`. Done when: no device, a busy one, a bad format and no memory each give their own status through a fake winmm, and what was opened before the failure is closed. Cheaper substitute: one error.
-- [ ] Feed buffers from a callback in `src/sound_out.c`. Done when: a fake device that plays 10 minutes of a sine by its own clock receives every frame once, in order, and never runs dry, also when a fill takes 50 ms; and 10 minutes at an inaudible level recorded through the loopback of a real device have no gap (a run by hand, quoted in the commit). Cheaper substitute: blocking writes.
-- [ ] End a sound in `src/sound_out.c`. Done when: a fill that gives fewer frames is heard to its last frame, the state is `IM_SOUND_ENDED` only then, and `im_sound_play` starts again from 0. Cheaper substitute: cutting the last buffers.
-- [ ] Pause, resume, stop and seek in `src/sound_out.c`. Done when: against the clock of the fake device the position stays within 10 ms over 1,000 random commands and over the wrap of its 32 bit counter, and after a seek the next frame heard is the one asked for. Cheaper substitute: restarting.
-- [ ] Call from any thread in `src/sound_out.c`. Done when: four threads give commands while it plays, and close, under ThreadSanitizer without a report, and close from the fill function is refused. Cheaper substitute: one thread only.
-- [ ] Mix several sources with volume in fixed point in `parts/mix/mix.c`. Done when: 10,000 random mixes of up to 32 sources, one and two channels, equal Python's exact sum, rounded once and saturated. Cheaper substitute: one source.
-- [ ] Change rate in `parts/mix/resample.c`, from any frame on and with the same bytes for any division into blocks. Done when: for sweeps between 8,000, 44,100, 48,000 and 96,000 noise stays under minus 90 dB to 0.8 of the lower half rate, tones above the lower half rate stay under minus 90 dB, and `tools/make_resample.py --check` finds the table as made. Cheaper substitute: nearest sample.
-- [ ] Follow a device that is removed in `src/sound_out.c`. Done when: a fake device that fails at each of its calls in turn is followed by the next one at the first frame not heard, or the state is `IM_SOUND_LOST`, every opened device is closed, and `im_sound_close` returns within 1 s. Cheaper substitute: a hang.
-- [ ] Register the files in `parts.json` and `cmake/ImpossibleSDK.cmake` and say how a program plays a sound in `docs/guide/sound.md`. Done when: `tests/test_parts.py`, `tests/test_boundary.py` and `python3 tools/site/build.py --check` pass. Cheaper substitute: sources that no program gets.
+- [ ] Add `waveOutGetPosition`, `waveOutPause` and `waveOutRestart` to tier 3 in `abi/tiers.json`, with an `about` that says what the OS must give for sound out. Done when: an object that imports them passes at tier 3 and is refused at tier 2, in `tests/test_sound.py`. Cheaper substitute: an unchecked call.
+- [ ] Declare the interface in `include/impossible/sound.h`. Done when: C11, C23 and C++23 programs that call every function link against the archives at tier 3 and run, and null, zero, a third channel, rates and frames outside the limits are refused by each function without a device call. Cheaper substitute: types of winmm in the header.
+- [ ] Open a device and format, or name why not, in `src/sound_win.c`. Done when: no device, a busy one, a bad format, no memory and any other error each give their own result through a fake winmm, `*out` is NULL, and what was opened before the failure is closed. Cheaper substitute: one error.
+- [ ] Feed buffers from a callback in `src/sound_out.c`. Done when: a fake device that plays 10 minutes of a numbered signal by its own clock receives every frame once, in order, and is never dry, also with a fill of 50 ms each second; and fills that are always too slow are counted as dry, lose no frame and still close. Cheaper substitute: blocking writes.
+- [ ] Prove it on a real device with `tests/sound_loop.py`, run by hand. Done when: 10 minutes of a slow sweep at about minus 66 dB, recorded through the loopback, correlate over 0.9 with the sweep in each 100 ms at one and the same offset, and the same check refuses silence, 10 ms left out and 10 ms played twice, planted in the recording. Cheaper substitute: listening.
+- [ ] End a sound in `src/sound_out.c`. Done when: a fill that gives fewer frames, none, or more than asked is heard to its last frame, the state is `ENDED` only then, and play starts again from 0. Cheaper substitute: cutting the last buffers.
+- [ ] Pause, resume, stop and seek in `src/sound_out.c`. Done when: each command in each state gives the state, the position and the frames that are written above, with silence in `PAUSED` and `IDLE` and nothing heard that was queued before a seek or stop; and over 1,000 random commands the position stays within 10 ms of the fake device's. Cheaper substitute: restarting.
+- [ ] Count the position on in `src/sound_win.c`. Done when: samples and bytes, one and two channels, give the same frames through a fake winmm over the wrap of the counter and after a reset. Cheaper substitute: samples only.
+- [ ] Call from any thread in `src/sound_out.c`. Done when: under ThreadSanitizer four threads give commands and look while it plays, the fill function gives commands and looks too, all within 10 s without a report; close from the fill function is refused and plays on; and after close no fill is called. Cheaper substitute: one thread only.
+- [ ] Follow a device that is removed in `src/sound_out.c`. Done when: a fake device fails at each of its calls in turn, in the middle of a buffer, with and without a last position, or stands still: with a next device the sound goes on in `PLAYING` with no frame left out and at most 40 ms twice; without one it is `LOST` with the reason, and play goes on at the position once a device is back; every device that opened is closed, except that memory it keeps is not freed; and close returns within 1 s. Cheaper substitute: a hang.
+- [ ] Mix several sources with volume in fixed point in `parts/mix/mix.c`. Done when: 10,000 random mixes of up to 32 sources, all pairs of channels, sources of unequal length and the largest volumes equal Python's exact sum, and each limit is refused with the output untouched. Cheaper substitute: one source.
+- [ ] Change rate in `parts/mix/resample.c`. Done when: for sweeps between 8,000, 44,100, 48,000, 96,000 and 192,000 and for 11,025 to 44,101 noise stays under minus 90 dB to 0.8 of the lower half rate and tones above the lower half rate stay under minus 90 dB; 1,000 random pieces from any frame on equal the bytes of the whole, before, across and after its end; and `tools/make_resample.py --check` finds the table as made. Cheaper substitute: nearest sample.
+- [ ] Register the files in `parts.json` and `cmake/ImpossibleSDK.cmake` and say how a program plays a sound in `docs/guide/sound.md`, with a program that mixes two sources of different rates. Done when: that program builds from the distributed archives, and `tests/test_parts.py`, `tests/test_boundary.py` and `python3 tools/site/build.py --check` pass. Cheaper substitute: sources that no program gets.
 - [ ] Commit: `windows: sound playback`
 
 **Test checkpoint:** `python3 -m unittest tests.test_sound tests.test_boundary tests.test_parts` passes against rebuilt archives, the Build of the commit is green, and the new tests fail when their production change is reverted.
@@ -1321,6 +1327,28 @@ Calculator D01 T02 §13 needs to distinguish a failed copy that left the previou
 - [ ] Commit: `win: report clipboard publication loss and isolate contention tests`
 
 **Test checkpoint:** Run `python3 -m unittest tests.test_ui.ClipboardTests -v` on Windows and verify both processes use the isolated station.
+
+## 45. Interface sounds of the Windows host
+
+Controls ask their host for a sound at an invoke, a focus move, a show, a hide and a way back (`im_host_play_sound` in `ui/host.h`). The Windows host answers `IM_HOST_UNSUPPORTED`. The plan review of §12 found this on 2026-12-22; it is a section of its own because the five sounds have to be made, never Microsoft's, and because a program chooses whether it has them.
+
+**Phase:** 4
+**Needs:** windows-host
+**Surface:** no
+**Threat model:** Windows 11 on x64, C11, C23 and C++23 programs at tier 3; requests from the thread of the window in any number; the device absent, busy or removed as in §12. No file, link or network is touched.
+
+**Build order:**
+
+1. Make the five sounds. Done when: two runs of the script give the same bytes.
+2. Attach a player to a host. Done when: a control's request is heard through the fake device of §12.
+
+- [ ] Make five short sounds of our own with `tools/make_interface_sounds.py`. Done when: two runs give the same bytes, each lasts at most 200 ms and none is louder than minus 18 dB. Cheaper substitute: recordings of Windows.
+- [ ] Fill `play_sound` through a function that a tier 3 program calls, in `src/sound_host.c`. Done when: each of the five requests plays its own samples, none plays nothing, and an unknown one is `IM_HOST_INVALID`. Cheaper substitute: one sound for all.
+- [ ] Leave programs below tier 3 as they are in `src/host.c`. Done when: a tier 1 program with a window imports nothing of winmm and still gets `IM_HOST_UNSUPPORTED`. Cheaper substitute: winmm in every window.
+- [ ] Follow a program's switch and a missing device in `src/sound_host.c`. Done when: off, no device and a lost device answer at once without holding up the window, and on again is heard. Cheaper substitute: waiting for the device.
+- [ ] Commit: `windows: interface sounds`
+
+**Test checkpoint:** `python3 -m unittest tests.test_sound tests.test_boundary` passes and the new tests fail when their production change is reverted.
 
 ## Verification
 
