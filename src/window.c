@@ -3330,6 +3330,10 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
         if (window->state == st && st->instance_id == sid) {
             if (st->has_dpi_origin)
                 SetWindowPos(handle, NULL, outer.left, outer.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) {
+                window->last_error = IM_WINDOW_ERR_NOT_OPEN;
+                return false;
+            }
             /* The limits would change the size that comes back, so they step aside meanwhile: the least size can be
                that of the other monitor's scale. No callback runs in here that could set another. */
             st->rolling_back = true;
@@ -3399,8 +3403,9 @@ bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height
     }
     /* Shrink first: a failed resize puts the old size back, which the new limit would not let through. */
     st->settling = true;
+    uint64_t sid = st->instance_id;
     bool ok = im_window_get_state(window) != IM_WINDOW_NORMAL || shrink_client(window, max_width_dip, max_height_dip);
-    if (window->state != st || st->closing || st->close_pending) return false;
+    if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) return false;
     if (ok) {
         st->max_width = max_width_dip;
         st->max_height = max_height_dip;

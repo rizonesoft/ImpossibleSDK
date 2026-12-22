@@ -993,12 +993,17 @@ static bool client_is(const RECT *client, int width_dip, int height_dip, int dpi
 static WNDPROC crossing_original;
 static int crossing_dpi, crossing_back, crossed_width, crossed_max, crossed_paints, crossed_moves, crossed_x, crossings;
 static im_popup_handle crossed_old, crossed_new;
-static bool crossed_open, crossed_early, crossing_handled, crossing_smaller, crossing_held;
+static bool crossed_open, crossed_early, crossing_handled, crossing_smaller, crossing_held, crossing_closes;
 
 static LRESULT CALLBACK cross_on_resize(HWND h, UINT message, WPARAM wide, LPARAM longer) {
     if (message == WM_WINDOWPOSCHANGING && crossing_held) { /* Something else holds the window where it is. */
         WINDOWPOS *pos = (WINDOWPOS *)longer;
         if ((pos->flags & SWP_NOSIZE) && !(pos->flags & SWP_NOMOVE)) pos->flags |= SWP_NOMOVE;
+        return 0;
+    }
+    if (message == WM_WINDOWPOSCHANGED && crossing_closes && (((const WINDOWPOS *)longer)->flags & SWP_NOSIZE)) {
+        crossing_closes = false;
+        DestroyWindow(h);
         return 0;
     }
     LRESULT result = crossing_original(h, message, wide, longer);
@@ -1334,6 +1339,15 @@ static int test_max_size(void) {
           w.height == 450 && w.state->logical_height == 450 && !w.state->pending_dpi_fit_on_restore,
           "or within a least size that it set");
     CHECK(im_window_set_min_size(&w, 248, 305) && im_window_set_client_size(&w, 500, 400), "and to the first size once more");
+    im_window gone = {.title = L"Gone", .width = 500, .height = 400, .min_width = 248, .min_height = 305, .paint = simple_paint};
+    CHECK(im_window_open(&gone, false), "open Gone");
+    crossing_original = (WNDPROC)SetWindowLongPtrW(gone.state->native, GWLP_WNDPROC, (LONG_PTR)cross_on_resize);
+    crossing_dpi = other;
+    crossing_back = dpi;
+    crossing_closes = true;
+    CHECK(!im_window_set_max_size(&gone, 400, 305) && !crossing_closes && im_window_last_error(&gone) == IM_WINDOW_ERR_NOT_OPEN,
+          "a window that closes on its way back is left alone");
+    crossing_dpi = crossing_back = 0;
     im_window again = {.title = L"Again", .width = 500, .height = 400, .paint = simple_paint};
     im_popup_config reopen = menu;
     reopen.user = &again;
