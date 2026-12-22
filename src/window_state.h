@@ -45,7 +45,7 @@ typedef struct im_window_state {
     POINT dpi_origin;
     uint32_t dpi_change_gen; /* Counts the changes of scale, of which the app hears the last. */
     uint32_t dpi_changed_at; /* When the scale last changed, or 0. */
-    SIZE dpi_client; /* The client that the window had to get then, whatever its app chose after that. */
+    SIZE dpi_client[2]; /* The client that the window had to get then, whatever its app chose after that, and for the scale before. */
     bool caption_icon_down;
     int logical_width;
     int logical_height;

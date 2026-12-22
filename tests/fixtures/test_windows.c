@@ -1099,7 +1099,10 @@ static int test_size_after_scale_change(void) {
     int dpi = (int)GetDpiForWindow(h), other = dpi == 144 ? 96 : 144;
     RECT outer, client;
     SIZE size;
-    CHECK(GetWindowRect(h, &outer) && (size = own_size(h, 700, 600)).cx == 700 && size.cy == 600, "without a new scale Windows' size counts");
+    CHECK(GetWindowRect(h, &outer), "its size");
+    size = own_size(h, outer.right - outer.left + 2, outer.bottom - outer.top + 1);
+    CHECK(size.cx == outer.right - outer.left + 2 && size.cy == outer.bottom - outer.top + 1, "without a new scale Windows' size counts");
+    SIZE least = own_size(h, INT32_MIN, INT32_MIN);
     for (int turn = 0; turn < 2; turn++) {
         int now = turn ? dpi : other;
         SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(now, now), (LPARAM)&outer);
@@ -1116,7 +1119,19 @@ static int test_size_after_scale_change(void) {
                   client.right == dip_px(320, now) + more, "a program can set a size close to it, and again");
         CHECK(im_window_set_client_size(&w, 320, 241), "back to the exact size");
     }
-    CHECK((size = own_size(h, INT32_MIN, INT32_MIN)).cx < 700 && im_window_set_state(&w, IM_WINDOW_MINIMIZED), "a senseless size is Windows' to judge");
+    size = own_size(h, INT32_MIN, INT32_MIN);
+    CHECK(size.cx == least.cx && size.cy == least.cy, "a senseless size is Windows' to judge");
+    int slow = outer.right - outer.left + dip_px(320, other) - dip_px(320, dpi), high = outer.bottom - outer.top + dip_px(241, other) - dip_px(241, dpi);
+    CHECK(GetWindowRect(h, &outer), "its size before the late one of the scale before");
+    size = own_size(h, slow + 1, high + 1);
+    CHECK(size.cx == outer.right - outer.left && size.cy == outer.bottom - outer.top, "one that is late by a whole change counts for nothing");
+    im_win_test_set_dpi_fit_faults(0, 0, 1, 0);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&outer);
+    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+    size = own_size(h, slow + 2, high);
+    CHECK(size.cx == slow + 2 && size.cy == high, "a window that could not be fitted takes what Windows sets");
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
+    CHECK(GetClientRect(h, &client) && client_is(&client, 320, 241, dpi) && im_window_set_state(&w, IM_WINDOW_MINIMIZED), "fitted again");
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&outer);
     CHECK(im_window_set_state(&w, IM_WINDOW_NORMAL) && GetWindowRect(h, &outer) && GetClientRect(h, &client) &&
           client_is(&client, 320, 241, other), "a new scale while minimized is fitted on the way back");

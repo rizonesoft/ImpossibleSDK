@@ -1959,14 +1959,17 @@ dispatch:
         const UINT internal = 0x01080000;
         RECT outer, inner;
         use_default = true;
-        if (st && pos && st->dpi_changed_at && st->drawn_normal && (pos->flags & (internal | SWP_NOSIZE)) == internal &&
+        if (st && pos && st->dpi_changed_at && st->drawn_normal && !st->pending_dpi_fit_on_restore && (pos->flags & (internal | SWP_NOSIZE)) == internal &&
             (win_event_now_ms() | 1u) - st->dpi_changed_at < 5000u && GetWindowRect(handle, &outer) && GetClientRect(handle, &inner)) {
             int cx = outer.right - outer.left, cy = outer.bottom - outer.top, slack = dip_to_px(5, st->current_dpi);
-            int64_t dx = (int64_t)pos->cx - (cx - inner.right) - st->dpi_client.cx;
-            int64_t dy = (int64_t)pos->cy - (cy - inner.bottom) - st->dpi_client.cy;
-            if (dx < slack && -dx < slack && dy < slack && -dy < slack) {
-                pos->cx = cx;
-                pos->cy = cy;
+            int64_t width = (int64_t)pos->cx - (cx - inner.right), height = (int64_t)pos->cy - (cy - inner.bottom);
+            for (int i = 0; i < 2; i++) {
+                int64_t dx = width - st->dpi_client[i].cx, dy = height - st->dpi_client[i].cy;
+                if (dx < slack && -dx < slack && dy < slack && -dy < slack) {
+                    pos->cx = cx;
+                    pos->cy = cy;
+                    break;
+                }
             }
         }
         break;
@@ -2513,7 +2516,8 @@ dispatch:
             st->current_dpi = dpi;
             change = ++st->dpi_change_gen;
             st->dpi_changed_at = win_event_now_ms() | 1u;
-            st->dpi_client = (SIZE){dip_to_px(st->logical_width, dpi), dip_to_px(st->logical_height, dpi)};
+            st->dpi_client[1] = st->dpi_client[0];
+            st->dpi_client[0] = (SIZE){dip_to_px(st->logical_width, dpi), dip_to_px(st->logical_height, dpi)};
             if (!st->caption_fullscreen && st->caption_test && !window->backdrop_active && g_dwm_extend) {
                 dwm_margins margins = {0, 0, dip_to_px(st->caption_height, dpi), 0};
                 (void)g_dwm_extend(handle, &margins);
