@@ -10,8 +10,10 @@ window, so no button is ever carried out. Then come 10 seconds without input, an
 program whose times are too long is not measured further: the rest would take many minutes and it has failed already.
 
 A computer that is busy makes every time longer, so a time counts as too long only when three rounds in a row have a
-median above the limit. The share of the window that one hover asks to draw does not depend on the computer at all. A
-kind of input that the program does not answer with a picture is printed with 0 answers and is not a fault.
+median above the limit, the first picture only when twelve starts are, and growth only when it goes on for 2,700
+actions. The share of the window that one hover asks to draw does not depend on the computer at all. A kind of input
+that the program does not answer with a picture is printed with 0 answers and is not a fault. A program that draws
+without end while nothing happens is one: its times are measured, and it never rests.
 
 Exit code: 0 when every number is within its limit, 1 when one is not, 2 when the program could not be measured.
 """
@@ -38,7 +40,9 @@ SAID = {
     "gdi_growth": "drawing objects kept between 100 and 1,000 actions", "user_growth": "window objects kept between 100 and 1,000 actions",
     "file_kb": "size of the program file", "private_kb": "private memory after the first picture",
 }
-ROUNDS, EACH = 3, 40
+ROUNDS, EACH, STARTS = 3, 40, 12
+PATIENCE = 5  # so many inputs without a picture get a whole second, in case the program draws later on its own
+ROOM = {"file_kb": 512, "private_kb": 8192}  # how far a limit may be above twice what the program takes
 ASK_FRAMES, ASK_LAST_FRAME, ASK_FIRST_FRAME, ASK_LAST_INPUT = 0x494D4601, 0x494D4602, 0x494D4603, 0x494D4604  # src/window_state.h
 KEYS = (0x09, 0x27, 0x28, 0x25, 0x26)  # Tab and the arrows: they move the focus and write nothing.
 
@@ -58,7 +62,20 @@ def judge(result, limits=None):
         elif value > limit:
             unit = "ms" if name.endswith("_ms") else "KB" if name.endswith("_kb") else ""
             faults.append(f"{SAID.get(name, name)}: {value} {unit}, the limit is {limit} {unit}".replace(" ,", ",").rstrip())
+        elif name in ROOM and limit > 2 * value + ROOM[name]:
+            faults.append(f"{SAID[name]}: {value} KB, and the limit of {limit} KB is far above it: write {-(-value * 11 // 10)}")
+        elif name == "idle_ms" and result.get("restless"):
+            faults.append("it draws without end while nothing happens")
     return faults
+
+
+def said(result, name):
+    """A number for the line of a build, with the slowest time, or that this input got no picture."""
+    kind = name.removesuffix("_ms")
+    if result.get(f"{kind}_answers") == 0:
+        return f"{name}: never answered with a picture"
+    slowest = result.get(f"{kind}_slowest_ms")
+    return f"{name} {result[name]:g}" + (f" (slowest {slowest:g})" if slowest is not None else "")
 
 
 def hold(program, limits, arguments=()):
@@ -84,7 +101,7 @@ def best_round(measure, limit, rounds=ROUNDS):
     return best
 
 
-def measure(program, arguments=(), only=None, timeout=300, limits=None):
+def measure(program, arguments=(), only=None, timeout=600, limits=None):
     """The numbers of a program, from Windows or WSL. Raises NotMeasured."""
     import private_desktop
     windows = os.name == "nt"
@@ -131,6 +148,12 @@ class Program:
 
     def ms(self, ticks):
         return ticks * 1000 / self.frequency
+
+    def sample(self):
+        """What it uses, from a program that still answers afterwards: one that hangs or ended keeps its last numbers."""
+        used = self.uses()
+        self.frames()
+        return used
 
     def close(self):
         self.child.kill()
@@ -210,8 +233,8 @@ class Program:
         start = self.now()
         if not self.user.PostMessageW(self.window, message, wide, longer):
             raise NotMeasured("the window is gone")
-        idle = 0.0
-        while idle < 100:  # milliseconds in which it answered at once and had drawn nothing
+        idle, patience = 0.0, 1000 if self.unanswered < PATIENCE else 100
+        while idle < patience:  # milliseconds in which it answered at once and had drawn nothing
             asked = self.now()
             after = self.frames()
             waited = self.ms(self.now() - asked)
@@ -221,11 +244,12 @@ class Program:
             time.sleep(0.001)
             if waited < 5:
                 idle += min(5.0, self.ms(self.now() - asked))
+        self.unanswered += 1
         return None
 
     def times(self, kind):
         """The times of one round, and the largest share that was drawn. Nothing drawn at all gives no times."""
-        times, shares = [], []
+        times, shares, self.unanswered = [], [], 0
         for i in range(EACH * 3):
             if len(times) == EACH:
                 break
@@ -280,11 +304,12 @@ class Program:
         thread, a, b = self.w.HANDLE(self.kernel.GetCurrentThread()), self.c.c_uint64(), self.c.c_uint64()
         best = 0.0
         for _ in range(5):
-            self.kernel.QueryThreadCycleTime(thread, self.c.byref(a))
+            read = self.kernel.QueryThreadCycleTime(thread, self.c.byref(a))
             start = time.perf_counter()
             while time.perf_counter() - start < 0.02:
                 pass
-            self.kernel.QueryThreadCycleTime(thread, self.c.byref(b))
+            if not read or not self.kernel.QueryThreadCycleTime(thread, self.c.byref(b)):
+                raise NotMeasured("Windows gave no processor time")
             best = max(best, (b.value - a.value) / ((time.perf_counter() - start) * 1000))
         return best
 
@@ -308,8 +333,26 @@ class Program:
         return memory.private, handles.value, *objects
 
 
+def growth(program, limits):
+    """What the program keeps over 900 actions. The heap of Windows and a cache that fills grow too, and then stop, so
+    growth above a limit counts only when the next 900 actions, and the 900 after those, bring as much again."""
+    names, kept, first = ("memory_growth_kb", "handle_growth", "gdi_growth", "user_growth"), {}, program.sample()
+    for _ in range(ROUNDS):
+        program.act(900)
+        last = program.sample()
+        for i, name in enumerate(names):
+            more = max(0, last[i] - first[i]) // (1 if i else 1024)
+            kept[name] = min(kept.get(name, more), more)
+        if all(kept[name] <= limits[name] for name in names):
+            break
+        first = last
+    return kept
+
+
 def inside(command, only, limits):
     import ctypes
+    import private_desktop
+    private_desktop.require_private_job()
     ctypes.WinDLL("winmm").timeBeginPeriod(1)
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
     program = None
@@ -319,11 +362,12 @@ def inside(command, only, limits):
             program = Program(command)
             program.turn = 0
             starts.append(program.open())
-            if only == "resources" or starts[-1] <= limits["first_picture_ms"] or len(starts) == ROUNDS:
+            if only == "resources" or starts[-1] <= limits["first_picture_ms"] or len(starts) == STARTS:
                 break
             program.close()
+            time.sleep(1)  # one start is one number, so a busy moment gets time to pass
         program.settle(0.3)
-        result["private_kb"] = -(-program.uses()[0] // 1024)
+        result["private_kb"] = -(-program.sample()[0] // 1024)
         program.enlarge()
         result["window"] = [program.width, program.height]
         if only != "resources":
@@ -347,15 +391,11 @@ def inside(command, only, limits):
             each = program.cycles_per_ms()
             before = program.cycles()
             time.sleep(10)
-            program.frames()  # one that ended or hangs has used no time either, and is not measured
             result["idle_ms"] = round((program.cycles() - before) / each, 1)
+            program.frames()  # one that ended or hangs has used no time either, and is not measured
+            result["restless"] = program.restless
             program.act(100)
-            first = program.uses()
-            program.act(900)
-            last = program.uses()
-            result["memory_growth_kb"] = max(0, last[0] - first[0]) // 1024
-            for i, name in enumerate(("handle_growth", "gdi_growth", "user_growth"), 1):
-                result[name] = max(0, last[i] - first[i])
+            result |= growth(program, limits)
     except NotMeasured as why:
         print(f"{Path(command[0]).name}: {why}", file=sys.stderr)
         return 2

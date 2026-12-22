@@ -2,16 +2,17 @@
    --wait N, --first-wait N, --event-wait N and --start-wait N sleep in each paint, in the first one, before an event is
    handled and before the window, --full paints the whole window for every hover,
    --timer wakes without end, --work keeps a second thread busy a fifth of the time without a timer,
-   --lose-memory, --lose-handle, --lose-bitmap and --lose-window keep something for each event, --warm keeps memory and
-   handles only for the first 50 events, --late loses handles from event 1,000 on, --still reacts to nothing,
-   --hang stops answering at the tenth event, --end leaves there. */
+   --defer N draws the answer to an input only N ms after it, --lose-memory, --lose-handle, --lose-bitmap and
+   --lose-window keep one thing for each key, and so for each action of the tool, --warm keeps memory and handles only
+   for the first 50 keys, --late loses handles from key 601 on, --still reacts to nothing, --hang N stops answering a
+   moment after key N, --end N leaves there. */
 #include <impossible/base.h>
 #include <impossible/thread.h>
 #include <impossible/window.h>
 #include <windows.h>
 
-static int g_wait, g_first_wait, g_event_wait, g_start_wait, g_hover = -1, g_pressed = -1, g_keys, g_events;
-static bool g_full, g_timer, g_memory, g_handle, g_bitmap, g_window, g_warm, g_late, g_work, g_still, g_hang, g_end;
+static int g_wait, g_first_wait, g_event_wait, g_start_wait, g_defer, g_hang, g_end, g_hover = -1, g_pressed = -1, g_keys;
+static bool g_full, g_timer, g_memory, g_handle, g_bitmap, g_window, g_warm, g_late, g_work, g_still, g_asked;
 
 static im_dirty_rect button(const im_window *window, int index) {
     int w = window->last_width / 4, h = window->last_height / 2;
@@ -34,14 +35,30 @@ static void draw(im_window *window, im_canvas *canvas) {
 }
 
 static void tick(im_window *window) {
-    im_window_invalidate(window, 0, 0, 8, 8);
+    if (g_hang && g_keys >= g_hang) Sleep(INFINITE);
+    if (g_end && g_keys >= g_end) ExitProcess(7);
+    if (g_asked) im_window_invalidate(window, 0, 0, window->last_width, window->last_height);
+    else if (g_timer) im_window_invalidate(window, 0, 0, 8, 8);
+    g_asked = false;
 }
 
 static void show(im_window *window, int index) {
     if (index < 0) return;
+    if (g_defer) {
+        g_asked = true;
+        im_window_request_frame(window, g_defer);
+        return;
+    }
     im_dirty_rect r = button(window, index);
     if (g_full) r = (im_dirty_rect){0, 0, window->last_width, window->last_height};
     im_window_invalidate(window, r.left, r.top, r.right, r.bottom);
+}
+
+static void keep(void) {
+    if (g_memory || (g_warm && g_keys <= 50)) *(volatile char *)VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) = 1;
+    if (g_handle || (g_warm && g_keys <= 50) || (g_late && g_keys > 600)) (void)CreateEventW(NULL, FALSE, FALSE, NULL);
+    if (g_bitmap) (void)CreateBitmap(8, 8, 1, 1, NULL);
+    if (g_window) (void)CreateWindowExW(0, L"STATIC", NULL, 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
 }
 
 static bool receive(im_window *window, const im_event *event) {
@@ -59,15 +76,10 @@ static bool receive(im_window *window, const im_event *event) {
     } else if (event->kind == IM_KEY_DOWN) {
         show(window, g_keys % 8);
         before = ++g_keys % 8;
+        if ((g_hang && g_keys == g_hang) || (g_end && g_keys == g_end)) im_window_request_frame(window, 1);
+        keep();
     }
     if (before == -2) return false;
-    g_events++;
-    if (g_hang && g_events == 10) Sleep(INFINITE);
-    if (g_end && g_events == 10) ExitProcess(7);
-    if (g_memory || (g_warm && g_events <= 50)) *(volatile char *)VirtualAlloc(NULL, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) = 1;
-    if (g_handle || (g_warm && g_events <= 50) || (g_late && g_events >= 1000)) (void)CreateEventW(NULL, FALSE, FALSE, NULL);
-    if (g_bitmap) (void)CreateBitmap(8, 8, 1, 1, NULL);
-    if (g_window && g_events % 4 == 0) (void)CreateWindowExW(0, L"STATIC", NULL, 0, 0, 0, 0, 0, HWND_MESSAGE, NULL, NULL, NULL);
     show(window, before);
     show(window, g_hover);
     return false;
@@ -103,8 +115,8 @@ int im_main(void) {
         {L"--wait", &g_wait, NULL}, {L"--start-wait", &g_start_wait, NULL},
         {L"--first-wait", &g_first_wait, NULL}, {L"--event-wait", &g_event_wait, NULL}, {L"--full", NULL, &g_full}, {L"--timer", NULL, &g_timer},
         {L"--lose-memory", NULL, &g_memory}, {L"--lose-handle", NULL, &g_handle}, {L"--lose-bitmap", NULL, &g_bitmap},
-        {L"--lose-window", NULL, &g_window}, {L"--warm", NULL, &g_warm}, {L"--late", NULL, &g_late}, {L"--work", NULL, &g_work}, {L"--end", NULL, &g_end},
-        {L"--still", NULL, &g_still}, {L"--hang", NULL, &g_hang}};
+        {L"--lose-window", NULL, &g_window}, {L"--warm", NULL, &g_warm}, {L"--late", NULL, &g_late}, {L"--work", NULL, &g_work}, {L"--end", &g_end, NULL}, {L"--defer", &g_defer, NULL},
+        {L"--still", NULL, &g_still}, {L"--hang", &g_hang, NULL}};
     for (const wchar_t *at = im_command_line(); *at;) {
         size_t i = 0;
         for (; *at == L'-' && i < sizeof known / sizeof *known; i++) {

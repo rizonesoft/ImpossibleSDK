@@ -51,7 +51,7 @@ The commit the program is built with. `app_build.py` uses exactly that one: when
 
 ## What is app.json?
 
-What the program says about itself: its `name`, `label`, `version`, `tier`, the file types in `opens`, what it declares in `needs` (each with `id`, `what`, and an optional `fallback`), and optional `entry`, `icon`, and `publisher`. A package that ships more than one executable (such as a GUI and a CLI) declares a `programs` array instead of a top-level `tier`, giving each executable its own `name`, `entry`, `tier`, and `opens`. `tools/app_json.py` checks one manifest or every immediate program folder under a directory (`--all <folder>`), and `tools/app_build.py` validates `app.json` under the selected SDK pin and checks that each built executable's effective tier (`tools/tiers.py` `effective_tier(imports, parts)`: the highest of its static PE imports and its linked parts' declared tiers in `parts.json`) equals its declared `tier` (`docs/app-json.md`). `new_app.py` writes `TIER <n>` to `CMakeLists.txt` as the build ceiling and `"tier": 0` to `app.json` so a freshly generated starter passes `app_build.py` immediately.
+What the program says about itself: its `name`, `label`, `version`, `tier`, the file types in `opens`, what it declares in `needs` (each with `id`, `what`, and an optional `fallback`), and optional `entry`, `icon`, and `publisher`. A package that ships more than one executable (such as a GUI and a CLI) declares a `programs` array instead of a top-level `tier`, giving each executable its own `name`, `entry`, `tier`, and `opens`. `tools/app_json.py` checks one manifest or every immediate program folder under a directory (`--all <folder>`), and `tools/app_build.py` validates `app.json` under the selected SDK pin and checks that each built executable's effective tier (`tools/tiers.py` `effective_tier(imports, parts)`: the highest of its static PE imports and its linked parts' declared tiers in `parts.json`) equals its declared `tier` (`docs/app-json.md`). `new_app.py` writes `TIER <n>` to `CMakeLists.txt` as the build ceiling and the tier that the starter itself reaches to `app.json`, 0 for a console and 1 for a window, so a freshly generated starter passes `app_build.py` immediately.
 
 ```json
 {
@@ -70,11 +70,11 @@ From a hover, a press or a key to the picture takes at most 50 ms, and from the 
 
 The limits are in `app.json` under `limits`, with the size of the file and its memory beside them. This prints them for a program that was just built:
 
-```
+```text
 python tools/program_limits.py ../Hello/build/windows/Hello.exe --suggest
 ```
 
-A program with a good reason may take longer: it writes the limit with its reason, `{"limit": 900, "why": "..."}`.
+A program with a good reason may take longer: it writes the limit with its reason, `{"limit": 900, "why": "reads the whole font collection first"}`.
 
 ## What is different from an ordinary C program?
 

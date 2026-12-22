@@ -399,7 +399,7 @@ def main():
                            cwd="/mnt/c/Windows/Temp", env=env, timeout=7200, stdin=subprocess.DEVNULL)
     finally:
         cleanup_stage(stage)
-    if folder != SDK and rc == 0 and (sdk / "tools/program_limits.py").is_file():  # an older pin has no limits
+    if folder != SDK and rc == 0 and "--only-limits" in (sdk / "tools/app_build.py").read_text(encoding="utf-8"):  # an older pin has no limits
         rc = _run_tree([sys.executable, str(sdk / "tools/app_build.py"), str(folder), "--any-sdk", "--only-limits"], timeout=1800)
     if committed(folder) != commit:
         raise SystemExit("error: the repository moved on during the proof")

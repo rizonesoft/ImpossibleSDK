@@ -1,0 +1,4 @@
+[
+ {"entry": "gallery.exe", "limits": {"file_kb": 1990, "private_kb": 9000}},
+ {"entry": "hello-window.exe", "limits": {"file_kb": 710, "private_kb": 9200}}
+]

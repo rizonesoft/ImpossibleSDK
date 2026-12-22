@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import app_build
 import app_json
 import check_imports
+import private_desktop
 
 
 def git(folder, *arguments):
@@ -1350,8 +1351,10 @@ class AppBuildTierMeasurement(unittest.TestCase):
             self.assertIn("measured tier 1 is above declared tier 0", any_res.stderr)
 
 
-FIXTURE = ROOT / "build" / ("windows" if os.name == "nt" else "linux") / "test" / "test-input-time.exe"
-LIMITS = {**app_json.SHARED_LIMITS, "file_kb": 4096, "private_kb": 65536}
+BUILT = Path(os.environ.get("IMPOSSIBLE_BUILD") or ROOT / "build" / ("windows" if os.name == "nt" else "linux"))
+FIXTURE = BUILT / "test" / "test-input-time.exe"
+RUNS_WINDOWS = os.name == "nt" or private_desktop._is_wsl()
+LIMITS = {**app_json.SHARED_LIMITS, "file_kb": 512, "private_kb": 8192}
 WINDOW = b"MZ" + bytes(58) + b"\x40\0\0\0" + bytes(92) + b"\2\0" + b"\0CreateWindowExW\0"  # a PE header with a window subsystem
 
 
@@ -1376,7 +1379,8 @@ class ProgramLimits(unittest.TestCase):
     def test_a_window_program_without_an_app_json_is_refused_and_an_aid_of_the_tests_is_named(self):
         with tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()) as said:
             app_build.hold_limits([], out)
-            Path(out, "Aid.exe").write_bytes(WINDOW)
+            Path(out, "bin").mkdir()
+            Path(out, "bin/Aid.exe").write_bytes(WINDOW)
             with self.assertRaisesRegex(SystemExit, "Aid.exe: a program with a window needs an app.json"):
                 app_build.hold_limits([], out)
             app_build.hold_limits([({"name": "cli"}, Path(out, "cli.exe"), b"")], out)
@@ -1399,7 +1403,25 @@ class ProgramLimits(unittest.TestCase):
         self.assertTrue(app_build.opens_window(FIXTURE.read_bytes()))
         self.assertFalse(app_build.opens_window(FIXTURE.with_name("bench.exe").read_bytes()))
 
-    @unittest.skipUnless(FIXTURE.exists(), "needs the built fixture")
+    def test_the_line_of_a_build_says_the_slowest_time_and_what_was_never_answered(self):
+        import program_limits
+        numbers = {name: 0 for name in LIMITS} | {"file_kb": 1, "hover_answers": 0, "press_ms": 2.5, "press_answers": 40, "press_slowest_ms": 200}
+        with mock.patch("program_limits.hold", return_value=([], numbers)), mock.patch("private_desktop._is_wsl", return_value=True), \
+                tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()) as said:
+            app_build.hold_limits([({"name": "Demo", "limits": LIMITS}, Path("Demo.exe"), WINDOW)], out)
+        self.assertIn("hover_ms: never answered with a picture, press_ms 2.5 (slowest 200)", said.getvalue())
+        self.assertEqual(program_limits.said({"idle_ms": 3}, "idle_ms"), "idle_ms 3")
+
+    @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built samples and Windows")
+    def test_every_window_sample_of_the_sdk_holds_its_limits(self):
+        held = {entry["entry"]: {**app_json.SHARED_LIMITS, **entry["limits"]}
+                for entry in json.loads((ROOT / "tests/program-limits.json").read_text(encoding="utf-8"))}
+        built = {path.name for path in BUILT.glob("*.exe") if app_build.opens_window(path.read_bytes())} - {"reopen.exe"}  # a fixture that closes itself
+        self.assertEqual(built, set(held), "each window sample has its limits in tests/program-limits.json, and only those")
+        app_build.hold_limits([({"name": name, "limits": limits}, BUILT / name, (BUILT / name).read_bytes()) for name, limits in held.items()],
+                              BUILT / "test/none")
+
+    @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built fixture and Windows")
     def test_each_planted_fault_stops_the_build_with_its_number_and_its_limit(self):
         self.assertIsNone(self.hold(LIMITS))
         for arguments, said in ((("--wait", "60"), "from a hover to the picture: [0-9.]+ ms, the limit is 50 ms"),
@@ -1408,7 +1430,7 @@ class ProgramLimits(unittest.TestCase):
                                 (("--lose-memory",), "memory kept .*: [0-9]+ KB, the limit is 256 KB"),
                                 (("--lose-handle",), "handles kept .*: [0-9]+, the limit is 4"),
                                 (("--lose-bitmap",), "drawing objects kept .*: [0-9]+, the limit is 0"),
-                                (("--hang",), "Demo: not measured: ")):
+                                (("--hang", "10"), "Demo: not measured: ")):
             with self.subTest(arguments), self.assertRaisesRegex(SystemExit, said):
                 self.hold(LIMITS, *arguments)
         with self.assertRaisesRegex(SystemExit, "size of the program file: [0-9]+ KB, the limit is 10 KB"):

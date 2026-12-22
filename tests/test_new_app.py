@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools/new_app.py"
 sys.path.insert(0, str(ROOT / "tools"))
 import new_app
+import private_desktop
 import tiers as tiers_mod
 
 
@@ -135,7 +136,18 @@ class Refused(unittest.TestCase):
             )
             self.assertEqual(brc, 0, berr + bout)
             self.assertTrue((out / "HelloStarter.exe").is_file())
-            self.assertIn("HelloStarter: hover_ms ", bout)  # its window was measured against the limits it starts with
+            if os.name == "nt" or private_desktop._is_wsl():
+                self.assertIn("HelloStarter: hover_ms ", bout)  # its window was measured against the limits it starts with
+                facts = json.loads((dest / "app.json").read_text(encoding="utf-8"))
+                facts["limits"]["file_kb"] = 1
+                (dest / "app.json").write_text(json.dumps(facts), encoding="utf-8")
+                for more in ([], ["--only-limits"]):  # a build, and the last step of tools/prove.py
+                    brc, bout, berr = run_kill_tree(
+                        [sys.executable, str(ROOT / "tools/app_build.py"), str(dest), "--out", str(out), *more], timeout=1800, env=env)
+                    self.assertNotEqual(brc, 0, more)
+                    self.assertRegex(berr, "HelloStarter: size of the program file: [0-9]+ KB, the limit is 1 KB")
+            else:
+                self.assertIn("not measured, this computer runs no Windows programs", bout)
 
 
 if __name__ == "__main__":

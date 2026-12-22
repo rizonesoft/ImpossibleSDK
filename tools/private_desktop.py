@@ -1599,22 +1599,27 @@ def _attach_owner_sockets(proc: subprocess.Popen, held: list) -> None:
     _weakref.finalize(proc, _close_owner_sockets, held)
 
 
+def require_private_job() -> None:
+    """Refuse to go on unless this process runs on a private desktop that run() made, in the job that ends with it."""
+    desktop = current_desktop_name()
+    active = input_desktop_name()
+    if (os.name != "nt" or os.environ.get("IMPOSSIBLE_PRIVATE_DESKTOP_ACTIVE") != "1"
+            or not desktop or not desktop.startswith("im-test-")
+            or desktop != os.environ.get("IMPOSSIBLE_PRIVATE_DESKTOP_NAME")
+            or (active and active.casefold() == desktop.casefold())):  # none is known while the screen is locked
+        raise RuntimeError("a verified private Windows desktop is required")
+    in_job = wintypes.BOOL()
+    if not _kernel32.IsProcessInJob(_kernel32.GetCurrentProcess(), None, ctypes.byref(in_job)) or not in_job.value:
+        raise RuntimeError("the private desktop driver must be in a Windows job")
+
+
 def popen_private_child(executable: str | Path, raw_tail: str) -> subprocess.Popen:
     """Launch a sibling on the driver's private Windows desktop in its existing bounded job.
 
     Preserve the exact separators and argument tail for command-line translation tests.
     The driver must run under run(..., force_private=True) and reap each child.
     """
-    desktop = current_desktop_name()
-    active = input_desktop_name()
-    if (os.name != "nt" or os.environ.get("IMPOSSIBLE_PRIVATE_DESKTOP_ACTIVE") != "1"
-            or not desktop or not desktop.startswith("im-test-")
-            or desktop != os.environ.get("IMPOSSIBLE_PRIVATE_DESKTOP_NAME")
-            or not active or active.casefold() == desktop.casefold()):
-        raise RuntimeError("a verified private Windows desktop is required")
-    in_job = wintypes.BOOL()
-    if not _kernel32.IsProcessInJob(_kernel32.GetCurrentProcess(), None, ctypes.byref(in_job)) or not in_job.value:
-        raise RuntimeError("the private desktop driver must be in a Windows job")
+    require_private_job()
     return subprocess.Popen(f'"{executable}"{raw_tail}', executable=str(executable), stdin=subprocess.DEVNULL,
                             stdout=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
 

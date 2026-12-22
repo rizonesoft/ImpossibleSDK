@@ -356,7 +356,8 @@ def hold_limits(built, out):
     import program_limits
     errors = []
     named = {exe for _, exe, _ in built}
-    others = sorted(path for path in Path(out).resolve().glob("*.exe") if path not in named and opens_window(path.read_bytes()))
+    others = sorted(path for path in Path(out).resolve().rglob("*.exe")
+                    if "CMakeFiles" not in path.parts and path not in named and opens_window(path.read_bytes()))
     if others and not built:
         raise SystemExit(f"error: {', '.join(path.name for path in others)}: a program with a window needs an app.json with its limits")
     for path in others:  # an aid of the tests; one that ships belongs in app.json
@@ -376,7 +377,7 @@ def hold_limits(built, out):
         except program_limits.NotMeasured as why:
             errors.append(f"{prog['name']}: not measured: {why}")
             continue
-        print(f"{prog['name']}: " + ", ".join(f"{name} {result[name]:g}" for name in prog["limits"] if name in result), flush=True)
+        print(f"{prog['name']}: " + ", ".join(program_limits.said(result, name) for name in prog["limits"] if name in result), flush=True)
         errors += [f"{prog['name']}: {fault}" for fault in faults]
     if errors:
         raise SystemExit("\n".join(f"error: {msg}" for msg in errors))
