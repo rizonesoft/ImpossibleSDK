@@ -1108,7 +1108,7 @@ static int test_size_after_scale_change(void) {
               "the exact size stays, however often and for whichever scale Windows sets its own");
         CHECK(!kept(h, 2, 2, 0) && !kept(h, 2, 2, SWP_SHOWWINDOW) && !kept(h, 2, 2, SWP_NOZORDER), "a snap is no such size");
         for (int more = 1; more <= 2; more++)
-            CHECK(SetWindowPos(h, NULL, 0, 0, outer.right - outer.left + more, outer.bottom - outer.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) &&
+            CHECK(SetWindowPos(h, NULL, outer.left, outer.top, outer.right - outer.left + more, outer.bottom - outer.top, SWP_NOZORDER | SWP_NOACTIVATE) &&
                   GetClientRect(h, &client) && client.right == dip_px(320, now) + more, "a program can set a size close to it, and again");
         CHECK(im_window_set_client_size(&w, 320, 241), "back to the exact size");
         SendMessageW(h, WM_ENTERSIZEMOVE, 0, 0);
@@ -1138,7 +1138,7 @@ static int test_size_after_scale_change(void) {
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&outer);
     CHECK(kept(h, 2 - dip_px(80, dpi), 40, 0x14), "nor does it after yet another scale");
     w.state->dpi_changed_at -= 5000u;
-    CHECK(!kept(h, 2, 2, 0x14), "after five seconds Windows' size counts again");
+    CHECK(!kept(h, 2, 2, 0x14) && w.state->dpi_changed_at == 0, "after five seconds Windows' size counts again, for good");
     im_window_close(&w);
     return 0;
 }

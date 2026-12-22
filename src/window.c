@@ -205,6 +205,7 @@ static dwm_get_attr_fn g_dwm_get_attr;
 static bool g_dwm_probed = false;
 static dwm_set_attr_fn g_dwm_set_attr = NULL;
 static dwm_extend_fn g_dwm_extend = NULL;
+typedef BOOL (WINAPI *window_arranged_fn)(HWND);
 static bool g_test_snapped = false;
 
 #define IM_WM_WTSSESSION_CHANGE 0x02B1u
@@ -468,13 +469,15 @@ static SIZE restored_frame(const im_window *window, HWND handle, int dpi) {
 
 /* Whether Windows holds the window against an edge of the screen. Windows before 10 1903 cannot tell. */
 static bool window_snapped(HWND handle) {
-    static BOOL(WINAPI *arranged)(HWND);
-    static bool probed;
+    static window_arranged_fn arranged = NULL;
+    static bool probed = false;
     if (g_test_snapped) return true;
     if (!probed) {
-        HMODULE user = LoadLibraryW(L"user32.dll");
-        if (user) arranged = (BOOL(WINAPI *)(HWND))(void *)GetProcAddress(user, "IsWindowArranged");
         probed = true;
+        HMODULE user32 = LoadLibraryW(L"user32.dll");
+        if (user32) {
+            arranged = (window_arranged_fn)(void *)GetProcAddress(user32, "IsWindowArranged");
+        }
     }
     return arranged && arranged(handle);
 }
@@ -1977,8 +1980,8 @@ dispatch:
         WINDOWPOS *pos = (WINDOWPOS *)longer;
         RECT outer;
         use_default = true;
-        if (st && pos && pos->flags == (0x01080000 | SWP_NOZORDER | SWP_NOACTIVATE) && st->dpi_changed_at &&
-            (win_event_now_ms() | 1u) - st->dpi_changed_at < 5000u && st->drawn_normal && !st->in_size_move &&
+        if (st && st->dpi_changed_at && (win_event_now_ms() | 1u) - st->dpi_changed_at >= 5000u) st->dpi_changed_at = 0;
+        if (st && pos && pos->flags == (0x01080000 | SWP_NOZORDER | SWP_NOACTIVATE) && st->dpi_changed_at && st->drawn_normal && !st->in_size_move &&
             !st->pending_dpi_fit_on_restore && !window_snapped(handle) && GetWindowRect(handle, &outer)) {
             pos->cx = outer.right - outer.left;
             pos->cy = outer.bottom - outer.top;
