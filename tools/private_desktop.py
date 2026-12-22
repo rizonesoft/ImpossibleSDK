@@ -927,6 +927,14 @@ def _make_linux_pgid_preexec(pgid_fd: int | None):
     return _preexec
 
 
+def kill_group(pgid: int, sig: int) -> None:
+    """killpg for a group that this started. killpg(1) is kill(-1), every process of the user, and 0 is the caller's own group:
+    only a test's made-up pid gives those, and on 2026-12-22 one did."""
+    if pgid <= 1:
+        raise ValueError(f"{pgid} is not a process group that this started")
+    os.killpg(pgid, sig)
+
+
 def _read_pgid_fd() -> int | None:
     pgid_fd_str = os.environ.get("IMPOSSIBLE_TREE_PGID_FD")
     if not pgid_fd_str:
@@ -955,9 +963,9 @@ def _run_linux_pgid_exec(parent_pid: int, status_fd: int, cmd: list[str]) -> int
 
     def _kill_child_tree() -> None:
         pgid = child_pgid[0]
-        if pgid > 0:
+        if pgid > 1:  # 0 until the child runs, and this must not raise in a signal handler
             try:
-                os.killpg(pgid, signal.SIGKILL)
+                kill_group(pgid, signal.SIGKILL)
             except OSError:
                 pass
 
@@ -1101,7 +1109,7 @@ def _run_direct_kill_tree_linux(
             except (OSError, subprocess.TimeoutExpired):
                 pass
         try:
-            os.killpg(proc.pid, signal.SIGKILL)
+            kill_group(proc.pid, signal.SIGKILL)
         except OSError as exc:
             if exc.errno != errno.ESRCH:
                 raise
@@ -1296,7 +1304,7 @@ def _run_wsl_windows(
             except subprocess.TimeoutExpired:
                 pass
             try:
-                os.killpg(proc.pid, signal.SIGKILL)
+                kill_group(proc.pid, signal.SIGKILL)
             except OSError as exc:
                 if exc.errno != errno.ESRCH:
                     raise

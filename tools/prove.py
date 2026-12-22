@@ -185,7 +185,7 @@ def _kill_tree_linux(root_pid, extra_pgids=()):
     # killpg(1) is kill(-1), every process this user owns, and 0 is the caller's own group.
     for pgid in (group for group in pgids if group > 1):
         try:
-            os.killpg(pgid, signal.SIGKILL)
+            private_desktop.kill_group(pgid, signal.SIGKILL)
         except OSError as exc:
             if exc.errno != errno.ESRCH:
                 raise
@@ -242,7 +242,7 @@ def _run_tree(cmd, *, timeout, cwd=None, env=None, stdin=None, check=False):
         except BaseException:
             # First send SIGTERM to the root group so cooperative helpers can clean up cleanly.
             try:
-                os.killpg(proc.pid, signal.SIGTERM)
+                private_desktop.kill_group(proc.pid, signal.SIGTERM)
             except OSError as exc:
                 if exc.errno != errno.ESRCH:
                     raise

@@ -48,6 +48,21 @@ class KillTree(unittest.TestCase):
                 prove._kill_tree_linux(root)
         self.assertEqual(self.sent, [])
 
+    def test_a_made_up_child_is_never_signalled(self):
+        import private_desktop
+        for made_up in (-1, 0, 1):
+            child = mock.Mock(pid=made_up, stdin=None, stdout=None, stderr=None)
+            child.wait.side_effect = subprocess.TimeoutExpired("x", 1)
+            child.poll.return_value = None
+            with mock.patch.object(prove.subprocess, "Popen", return_value=child):
+                with self.assertRaises(ValueError):
+                    prove._run_tree(["x"], timeout=1)
+            with self.assertRaises(ValueError):
+                private_desktop.kill_group(made_up, 9)
+        self.assertEqual(self.sent, [])
+        private_desktop.kill_group(4242, 9)
+        self.assertEqual(self.sent, [4242])
+
 
 class Committed(unittest.TestCase):
     def test_uncommitted_work_is_refused(self):
