@@ -930,7 +930,10 @@ static int test_topmost(void) {
           !im_window_set_max_size(&child, 80, 80) && im_window_close(&child), "a child window is refused");
     CHECK(im_window_set_topmost(&b, true) && im_window_open_owned(&owned, (uintptr_t)hb) &&
           !im_window_set_topmost(&owned, false) && (GetWindowLongPtrW(hb, GWL_EXSTYLE) & WS_EX_TOPMOST) &&
-          im_window_close(&owned) && im_window_set_topmost(&b, false), "an owned window cannot demote its owner");
+          (GetWindowLongPtrW(owned.state->native, GWL_EXSTYLE) & WS_EX_TOPMOST), "an owned window cannot demote its owner");
+    CHECK(im_window_set_topmost(&b, false) && !(GetWindowLongPtrW(hb, GWL_EXSTYLE) & WS_EX_TOPMOST) &&
+          !(GetWindowLongPtrW(owned.state->native, GWL_EXSTYLE) & WS_EX_TOPMOST) && im_window_close(&owned),
+          "and goes back to the ordinary order with it");
     RECT before, after;
     HWND active = GetActiveWindow();
     CHECK(GetWindowRect(ha, &before) && SetWindowPos(hb, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) &&
@@ -985,9 +988,14 @@ static bool client_is(const RECT *client, int width_dip, int height_dip, int dpi
 static WNDPROC crossing_original;
 static int crossing_dpi, crossing_back, crossed_width, crossed_max, crossed_paints, crossed_moves, crossed_x, crossings;
 static im_popup_handle crossed_old, crossed_new;
-static bool crossed_open, crossed_early, crossing_handled, crossing_smaller;
+static bool crossed_open, crossed_early, crossing_handled, crossing_smaller, crossing_held;
 
 static LRESULT CALLBACK cross_on_resize(HWND h, UINT message, WPARAM wide, LPARAM longer) {
+    if (message == WM_WINDOWPOSCHANGING && crossing_held) { /* Something else holds the window where it is. */
+        WINDOWPOS *pos = (WINDOWPOS *)longer;
+        if ((pos->flags & SWP_NOSIZE) && !(pos->flags & SWP_NOMOVE)) pos->flags |= SWP_NOMOVE;
+        return 0;
+    }
     LRESULT result = crossing_original(h, message, wide, longer);
     if (message == WM_WINDOWPOSCHANGED && crossing_dpi && !(((const WINDOWPOS *)longer)->flags & SWP_NOSIZE)) {
         int dpi = crossing_dpi;
@@ -1230,6 +1238,15 @@ static int test_max_size(void) {
     im_popup_close(crossed_new);
     crossing_dpi = 0;
     CHECK(im_window_set_client_size(&w, 500, 480), "tall enough for either scale");
+    crossing_dpi = other;
+    crossing_back = dpi;
+    crossing_held = true;
+    CHECK(!im_window_set_max_size(&w, 400, 305) && im_window_last_error(&w) == IM_WINDOW_ERR_DRAW_FAILED,
+          "a place that does not come back is no way back");
+    crossing_held = false;
+    im_popup_close(crossed_new);
+    crossing_dpi = crossing_back = 0;
+    CHECK(im_window_set_client_size(&w, 500, 480), "the size again after it was held");
     crossing_dpi = other;
     crossing_back = dpi;
     CHECK(im_window_set_max_size(&w, 400, 0) && w.state->current_dpi == other && GetClientRect(h, &client) &&

@@ -3098,7 +3098,7 @@ static bool rollback_outer_size(im_window *window, HWND handle, im_window_state 
     int aw = after.right - after.left, ah = after.bottom - after.top;
     bool back = aw == pw && ah == ph;
     /* A largest size that a callback set meanwhile cuts the old size, and what it leaves is then the size. */
-    if (!back && (st->max_width || st->max_height) && aw <= pw && ah <= ph) {
+    if (!back && (aw == pw || (st->max_width && aw < pw)) && (ah == ph || (st->max_height && ah < ph))) {
         sync_logical_size_from_client(window, handle, effective_window_dpi(window, handle));
         back = true;
     }
@@ -3243,7 +3243,7 @@ bool im_window_set_topmost(im_window *window, bool topmost) {
         return false;
     }
     BOOL placed = SetWindowPos(handle, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
-                               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+                               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) {
         window->last_error = IM_WINDOW_ERR_NOT_OPEN;
         return false;
@@ -3335,7 +3335,8 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
             if (window->state == st && st->instance_id == sid) {
                 st->max_width = limit_width;
                 st->max_height = limit_height;
-                back = back && effective_window_dpi(window, handle) == old_dpi;
+                back = back && effective_window_dpi(window, handle) == old_dpi && GetWindowRect(handle, &frame) &&
+                       frame.left == outer.left && frame.top == outer.top;
                 if (!back) st->pending_dpi_fit_on_restore = true; /* The next resize goes to the old logical size. */
             }
             window->last_error = refused && back ? IM_WINDOW_ERR_INVALID_SIZE : IM_WINDOW_ERR_DRAW_FAILED;
