@@ -1,0 +1,123 @@
+{
+  "ref": "D07 T01 \u00a739",
+  "title": "All stored-reference controls on the visual test page",
+  "implementation_sha": "154cc06b772d4f89b9559564f41b42b5aa5b110a",
+  "date": "2026-12-22",
+  "reviews": [
+    {
+      "round": 1,
+      "report": "docs/reviews/07-windows/D07-T01-s39.md",
+      "verdict": "fixed",
+      "writer_model": "gemini-4-neon-medium"
+    }
+  ],
+  "checks": [
+    "GitHub Build https://github.com/rizonesoft/ImpossibleSDK/actions/runs/51004397958 on 154cc06b772d4f89b9559564f41b42b5aa5b110a -> success, 8 of 8 jobs, live included",
+    "python3 tools/visual_page.py prove --commit 154cc06b772d4f89b9559564f41b42b5aa5b110a -> passed, 39 cases, 117 pictures, read on Windows"
+  ],
+  "completion": {
+    "report": "docs/reviews/07-windows/D07-T01-s39.md",
+    "verdict": "capped",
+    "candidate": "b614b3d16c2626feb6a11210626424e39088cd37",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "filed": [],
+    "writer_model": "gemini-4-neon-medium"
+  },
+  "rounds_spent": 1,
+  "round_cap": 33,
+  "plan": {
+    "report": "docs/reviews/07-windows/D07-T01-s39.md",
+    "candidate": "c9dffa33917dc47d10cf97d270e69f8aff955e70",
+    "reviewer": "astra",
+    "model": "gpt-6.3-astra",
+    "effort": "medium",
+    "lenses": [
+      "plan"
+    ],
+    "writer_model": "gemini-4-neon-medium"
+  },
+  "schedule_sha": "c9dffa33917dc47d10cf97d270e69f8aff955e70",
+  "schedule": {
+    "policy": "three-pass",
+    "pass_cap": 33,
+    "blocking": [
+      "P1",
+      "P2"
+    ],
+    "finding_classes": true,
+    "recurrence_cap": 3,
+    "replan_cap": 2,
+    "threat_model": true,
+    "plan": {
+      "effort": "medium",
+      "lenses": [
+        "plan"
+      ]
+    },
+    "rounds": [
+      {
+        "effort": "medium",
+        "lenses": [
+          "adversarial",
+          "integration",
+          "source-defect",
+          "consistency",
+          "quality",
+          "optimization",
+          "design"
+        ]
+      }
+    ],
+    "completion": {
+      "effort": "low",
+      "lenses": [
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "reconciliation": {
+      "effort": "low",
+      "lenses": [
+        "adversarial",
+        "integration",
+        "plan-delivery",
+        "record"
+      ]
+    },
+    "lenses": {
+      "thread-safety": "Which state is reached from two threads (UI, worker, callback, timer) without one lock or atomic owning it, and which lock order, wait, cancellation or teardown can deadlock or run after its owner is gone?",
+      "memory-safety": "Which pointer, reference, view, handle or iterator can outlive what it refers to, and which size, index or cast is trusted unchecked?"
+    }
+  },
+  "passes_spent": 8,
+  "pass_cap": 33,
+  "writer_model": "claude-opus-5-6",
+  "reconciliations": [
+    {
+      "run": "2026-12-20T15:08:32Z",
+      "candidate": "f95bb4371140c2112c810f08b4da7b6355f88319",
+      "writer_model": "gpt-6"
+    },
+    {
+      "run": "2026-12-20T16:57:36Z",
+      "candidate": "116601bfaade94295637993b32a1b03054674eee",
+      "writer_model": "gpt-6"
+    },
+    {
+      "run": "2026-12-21T22:29:01Z",
+      "candidate": "ad0950400af1c36b5f15a549668ce846a26ca830",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-22T01:21:46Z",
+      "candidate": "caa80f7e1f4e481ab33ae32afb1e85c339516963",
+      "writer_model": "claude-opus-5-6"
+    },
+    {
+      "run": "2026-12-22T06:23:42Z",
+      "candidate": "b614b3d16c2626feb6a11210626424e39088cd37",
+      "writer_model": "claude-opus-5-6"
+    }
+  ]
+}

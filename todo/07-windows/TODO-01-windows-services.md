@@ -70,7 +70,7 @@ title: "TODO-01 -- Windows Services"
 | 36 | §36 | Window minimize and session lock events | §1, §22 | [x] |
 | 37 | §37 | Top-level window placement save and restore | §1, §24, §25 | [x] |
 | 38 | §38 | Visual page cron publish polish | §33 | [ ] |
-| 39 | §39 | All stored-reference controls on the visual test page | §33 | [ ] |
+| 39 | §39 | All stored-reference controls on the visual test page | §33 | [x] |
 | 40 | §40 | System regional number settings on the Windows host | §3 | [x] |
 | 41 | §41 | Host local calendar date | -- | [x] |
 | 42 | §42 | Windows host services for screensavers | §1, §4, §34, §36, §41 | [x] |
@@ -1144,9 +1144,12 @@ Expand the local private visual test page (`tools/visual_page.py`, `build/linux/
 
 - [x] Include every raster stored-reference case in `tests/reference/cases.json` (all 36 stored cases plus 3 rounded clips now, and ToolTip/Popup/CheckBox/ToggleSwitch/TextBox/ListView automatically once captured) in `tools/visual_page.py` and `tests/test_ui.py` (`Drawing.test_all_stored_controls_match_winui`), with real `--control` SDK dispatch across all six control families, non-raster entry handling, and full PNG decode validation. Done when: `Drawing.test_all_stored_controls_match_winui` dumps all 10 extra stored cases with `IMPOSSIBLE_VISUAL_DUMP=1`, `tests/test_visual_page.py` passes all coverage/corruption/failure/pending-transition tests, and live `build/linux/visual/index.html` opens from Windows with all 39 cases (117 PNGs). Cheaper substitute: keeping only the 29 legacy cases or checking only 8-byte PNG headers.
 - [x] Add `reference/cases/controls.json` (`"pending_store_capture": true`) alongside `reference/cases/tooltip.json` and test both sides of the pending-to-captured store validation transition on isolated temp stores. Done when: `tests/test_visual_page.py` and `tests/test_ui.py` store validation pass. Cheaper substitute: omitting pending control specs or modifying the real store without operator capture.
-- [ ] Commit: `tools: include all stored-reference controls on the visual test page`
+- [x] Commit: `tools: include all stored-reference controls on the visual test page`
 
 **Test checkpoint:** `python3 -m unittest tests.test_visual_page tests.test_ui.Drawing.test_all_stored_controls_match_winui -v` exits 0, `build.yml` CI is green, and live `build/linux/visual/index.html` opens from Windows over `\\wsl.localhost` matching the candidate commit SHA.
+
+> **Verified:** 2026-12-22 | §39 | 154cc06b772d4f89b9559564f41b42b5aa5b110a
+> **Review:** `docs/reviews/d07-t01-s39.json`
 
 ## 40. System regional number settings on the Windows host
 

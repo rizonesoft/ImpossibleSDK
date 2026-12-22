@@ -184,7 +184,7 @@ Sections: 125 | Checklist items: 1195
 | [x]    | D07 T01 §36 | Window minimize and session lock events               | windows-host, display-session | 3     |
 | [x]    | D07 T01 §37 | Top-level window placement save and restore           | windows-host, display-session | 3     |
 | [ ]    | D07 T01 §38 | Visual page cron publish polish                       | windows-host, display-session | 2     |
-| [ ]    | D07 T01 §39 | All stored-reference controls on the visual test page | windows-host, display-session | 3     |
+| [x]    | D07 T01 §39 | All stored-reference controls on the visual test page | windows-host, display-session | 3     |
 | [x]    | D07 T01 §40 | System regional number settings on the Windows host   | windows-host, display-session | 3     |
 | [x]    | D07 T01 §41 | Host local calendar date                              | windows-host                  | 5     |
 | [x]    | D07 T01 §42 | Windows host services for screensavers                | windows-host, display-session | 13    |
@@ -342,6 +342,6 @@ Sections: 4 | Checklist items: 12
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                            | 4     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 102/280 verified sections, 59 ready to run now.
+Progress: 103/280 verified sections, 58 ready to run now.
 
-Checklist: 604/2016 items completed (includes Commit items).
+Checklist: 605/2016 items completed (includes Commit items).
