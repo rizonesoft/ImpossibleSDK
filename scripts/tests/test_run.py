@@ -54,10 +54,12 @@ child = subprocess.Popen([sys.executable, "-c",
                          env={"PATH": os.environ.get("PATH", "")})
 open(os.environ["STUB_CHILD"], "w").write(str(child.pid))
 # A second child in its own session, as the review dispatcher detaches its reviewers: outside the agent's group.
-detached = subprocess.Popen([sys.executable, "-c",
-                             "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(300)"],
-                            start_new_session=True)
-open(os.environ["STUB_CHILD"] + ".detached", "w").write(str(detached.pid))
+# STUB_IDLE leaves it out: it is work, and an agent that has it is not idle.
+if not os.environ.get("STUB_IDLE"):
+    detached = subprocess.Popen([sys.executable, "-c",
+                                 "import signal, time; signal.signal(signal.SIGHUP, signal.SIG_IGN); time.sleep(300)"],
+                                start_new_session=True)
+    open(os.environ["STUB_CHILD"] + ".detached", "w").write(str(detached.pid))
 signal.signal(signal.SIGHUP, signal.SIG_IGN)
 if os.environ.get("STUB_ECHO"):
     for line in sys.stdin:
@@ -1247,8 +1249,8 @@ class RunTest(unittest.TestCase):
 
     def test_an_idle_run_that_never_progresses_ends_as_a_stall(self):
         # The guard's stall breaker counts each nudge (heartbeat-still); with no change to the tree its second trip
-        # ends the run as a stall, and the heartbeat then stops the run and itself.
-        self.assertEqual(self.launcher("start").returncode, 0)
+        # ends the run as a stall, and the heartbeat then stops the run and itself. The agent runs nothing here.
+        self.assertEqual(self.launcher("start", env={**self.env, "STUB_IDLE": "1"}).returncode, 0)
         marker = self.marker()
         self.calls(1)
         self.acquire(marker["session"], tag=marker["session"])
