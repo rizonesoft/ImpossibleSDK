@@ -8,7 +8,6 @@ Usage:
 """
 from __future__ import annotations
 
-import json
 import math
 import re
 import sys
@@ -111,15 +110,6 @@ def _rows(values, per_line: int = 16) -> list[str]:
 
 def _fx16(val: float) -> int:
     return int(round(val * 65536.0))
-
-
-def load_manifest_and_aliases(icons_dir: Path = ICONS_DIR) -> tuple[list[dict], dict[str, str]]:
-    manifest = json.loads((icons_dir / "manifest.json").read_text(encoding="utf-8"))
-    aliases = segoe.load_aliases(icons_dir / "legacy-aliases.json")
-    wrong = segoe.disagreements(manifest, aliases, segoe.load())
-    if wrong:
-        raise segoe.ListError("; ".join(wrong))
-    return manifest, aliases
 
 
 def build_icon_mapping(manifest: list[dict]) -> tuple[list[tuple[str, str, int, dict]], dict[str, str], dict[str, str]]:
@@ -234,7 +224,10 @@ def _compile_part_ops(parts, style: str, pool: PathPool, where: str) -> list[tup
     has_drawn = False
 
     def emit_path(d_str: str) -> int:
-        parsed = tpl_mod.parse_path_markup(d_str, "icons/source/glyphs2.py", 1)
+        try:
+            parsed = tpl_mod.parse_path_markup(d_str, "icons/source/glyphs2.py", 1)
+        except tpl_mod.TemplateError as e:
+            raise RuntimeError(f"{where}: {e}") from e
         segs_out: list[dict] = []
         cur_x, cur_y = 0.0, 0.0
         sub_x, sub_y = 0.0, 0.0
@@ -323,7 +316,7 @@ def _compile_part_ops(parts, style: str, pool: PathPool, where: str) -> list[tup
 
 
 def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
-    manifest, aliases = load_manifest_and_aliases(icons_dir)
+    manifest, aliases = segoe.load_repository(icons_dir)
     # Verify manifest mirror flags match icons/source/export.py.
     for entry in manifest:
         if "mirror" not in entry or not isinstance(entry["mirror"], bool):
@@ -372,7 +365,7 @@ def generate(icons_dir: Path = ICONS_DIR) -> tuple[str, str]:
             "variants": variants,
         })
 
-    # Sorted code point -> im_icon_id table: the manifest and the aliases, which load_manifest_and_aliases() checked.
+    # Sorted code point -> im_icon_id table: the manifest and the aliases, which segoe.load_repository() checked.
     cp_map = {d["codepoint"]: d["enum"] for d in descs}
     for cp, target_name in aliases.items():
         if target_name not in name_to_enum:

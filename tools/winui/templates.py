@@ -8,8 +8,8 @@
 """
 import argparse
 import bisect
+import functools
 import io
-import json
 import math
 import re
 import subprocess
@@ -23,31 +23,21 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(ROOT / "icons" / "source"))
 import icon_names
 import resources as res_mod
+import segoe
 
 PIN = res_mod.PIN
 
-# Portable SDK icon map for WinUI SymbolThemeFontFamily private-use glyphs,
-# loaded dynamically from icons/manifest.json and icons/legacy-aliases.json.
-def _load_icon_glyphs():
-    import json as _json
-    manifest_p = ROOT / "icons" / "manifest.json"
-    aliases_p = ROOT / "icons" / "legacy-aliases.json"
-    manifest = _json.loads(manifest_p.read_text(encoding="utf-8"))
-    aliases = _json.loads(aliases_p.read_text(encoding="utf-8"))
-    name_to_enum = {g["name"]: icon_names.enum_name(g["name"]) for g in manifest}
-    out = {}
-    for g in manifest:
-        cp = int(g["codepoint"][2:], 16)
-        out[cp] = name_to_enum[g["name"]]
-    for cp_s, target_name in aliases.items():
-        cp = int(cp_s[2:], 16)
-        out[cp] = name_to_enum[target_name]
+@functools.cache
+def icon_glyphs():
+    """{code point: C name} of every symbol and alias, for the private-use glyphs in the WinUI templates. Read when the
+    first one is met, so a tool that only borrows the path parser never depends on icons/."""
+    manifest, aliases = segoe.load_repository(ROOT / "icons")
+    out = {int(g["codepoint"][2:], 16): icon_names.enum_name(g["name"]) for g in manifest}
+    out.update({int(cp[2:], 16): icon_names.enum_name(name) for cp, name in aliases.items()})
     return out
-
-
-ICON_GLYPHS = _load_icon_glyphs()
 
 # Pinned WinUI icon-bearing Path slots whose Data literals must always map through PINNED_MICROSOFT_PATH_ICONS
 # (never silently falling through to emit upstream Microsoft path segments).
@@ -1561,7 +1551,7 @@ class Compiler:
         # Private-use Unicode glyph check (e.g. SymbolThemeFontFamily glyphs on TextBlock/FontIcon)
         if prop_name in ("Text", "Glyph") and len(text) == 1 and 0xE000 <= ord(text) <= 0xF8FF:
             cp = ord(text)
-            icon_id = ICON_GLYPHS.get(cp)
+            icon_id = icon_glyphs().get(cp)
             if icon_id is None:
                 raise TemplateError(f"{file}:{line}: unmapped private-use icon glyph U+{cp:04X}")
             return {"kind": "IM_TVAL_ICON", "a": 0, "b": 0, "c": 0, "d": 0, "text": icon_id, "fallback": None}

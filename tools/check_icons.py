@@ -13,8 +13,8 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures as cf
+import hashlib
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -26,17 +26,23 @@ sys.path.insert(0, str(ICONS / "source"))
 import export
 import segoe
 import sheets
-from checks import gate
+from checks import gate, workers
 from glyphs2 import GLYPHS
 
 ARTIST = "Claude Opus"
 
 
+def review_id(verdict: dict) -> str:
+    """The date of a review and a digest of what it found, so a later review never passes on an answer to another one."""
+    found = json.dumps(verdict.get("defects"), ensure_ascii=False)
+    return f"{verdict.get('reviewed')} {hashlib.sha256(found.encode('utf-8')).hexdigest()[:8]}"
+
+
 def final_calls(readme_text: str) -> dict[str, tuple[str, str]]:
-    """{symbol: (drawing, date of the review it answers)} from the table under '### Final calls' in icons/README.md."""
+    """{symbol: (drawing, the review it answers)} from the table under '### Final calls' in icons/README.md."""
     m = re.search(r"^### Final calls\n(.*?)(?=^#|\Z)", readme_text, flags=re.M | re.S)
-    rows = re.findall(r"^\| `(\w+)` \| ([^|]+) \| `([0-9a-f]{16})` \| (\d{4}-\d\d-\d\d) \|$", m.group(1) if m else "", flags=re.M)
-    return {name: (drawing, date) for name, reason, drawing, date in rows if reason.strip()}
+    rows = re.findall(r"^\| `(\w+)` \| ([^|]+) \| `([0-9a-f]{16})` \| (\d{4}-\d\d-\d\d [0-9a-f]{8}) \|$", m.group(1) if m else "", flags=re.M)
+    return {name: (drawing, review) for name, reason, drawing, review in rows if reason.strip()}
 
 
 def check_verdicts(manifest: list[dict], verdicts: dict, calls: dict, digests: dict[str, str]) -> list[str]:
@@ -53,9 +59,9 @@ def check_verdicts(manifest: list[dict], verdicts: dict, calls: dict, digests: d
             errors.append(f"{name}: the review gave {v.get('verdict')!r}, which is no verdict")
         elif name not in calls:
             errors.append(f"{name}: FIX, and no row under '### Final calls' in icons/README.md")
-        elif calls[name] != (now, v.get("reviewed")):
-            errors.append(f"{name}: the final call answers drawing {calls[name][0]} of {calls[name][1]}, "
-                          f"not {now} of {v.get('reviewed')}")
+        elif calls[name] != (now, review_id(v)):
+            errors.append(f"{name}: the final call answers drawing {calls[name][0]}, review {calls[name][1]}, "
+                          f"not {now}, review {review_id(v)}")
     return errors
 
 
@@ -100,7 +106,7 @@ def _gate(name: str) -> list[str]:
 
 
 def check_gates(names) -> list[str]:
-    with cf.ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) - 2)) as ex:
+    with cf.ProcessPoolExecutor(max_workers=workers()) as ex:
         return [d for defects in ex.map(_gate, names, chunksize=8) for d in defects]
 
 

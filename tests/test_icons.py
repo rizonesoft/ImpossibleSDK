@@ -190,12 +190,30 @@ class CompilerTests(unittest.TestCase):
         pool = compiler.PathPool()
         with self.assertRaisesRegex(RuntimeError, "Save regular 16 px: path operation 4 "):
             pool.add([{"cmd": 4}], "Save regular 16 px")
-        real = compiler.tpl_mod.parse_path_markup
-        with mock.patch.object(compiler.tpl_mod, "parse_path_markup",
-                               lambda *a: {**real(*a), "segs": [*real(*a)["segs"], {"cmd": 9}]}):
-            self.compile(lambda d: None, ["path operation 9 is not one"])
+        for d, said in (("M1 1 X2 2", "unknown path command 'X'"), ("M1 1 L2", "")):
+            with self.subTest(d), mock.patch.dict(GLYPHS, Save={**GLYPHS["Save"], "fn": lambda n, d=d: [core.Part(d)]}):
+                self.compile(lambda d: None, ["Save regular 16 px: ", said])
         with mock.patch.object(compiler, "MAX_INDEX", 40):
             self.compile(lambda d: None, ["more than 40 different"])
+
+    def test_the_compiler_starts_whatever_the_repository_holds(self):
+        """Its helpers must not read icons/ before its own checks can name the entry that is wrong."""
+        code = """
+import pathlib, sys
+real = pathlib.Path.read_text
+def read(self, *a, **k):
+    text = real(self, *a, **k)
+    return text.replace("U+E74E", "U+XXYY") if self.name == "manifest.json" else text
+pathlib.Path.read_text = read
+sys.path.insert(0, "tools/winui")
+import icons
+sys.exit(icons.main())
+"""
+        got = subprocess.run([sys.executable, "-c", code, "--check"], cwd=ROOT, capture_output=True, text=True, timeout=120,
+                             **({"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}))
+        self.assertEqual(got.returncode, 1, got.stderr)
+        self.assertIn("icons: Save: malformed code point 'U+XXYY'", got.stderr)
+        self.assertNotIn("Traceback", got.stderr)
 
     def test_the_packed_table_holds_every_coordinate_exactly(self):
         pools = []
@@ -253,14 +271,14 @@ class PublishTests(unittest.TestCase):
                     self.assertIn("usage", err.getvalue())
 
     def test_a_failed_write_changes_nothing(self):
-        real = Path.write_bytes
+        real = Path.open
 
-        def full(path, data):
-            if path.name == "c.tmp":
+        def full(path, *a, **k):
+            if path.name.startswith(".c."):
                 raise OSError(28, "No space left on device")
-            return real(path, data)
+            return real(path, *a, **k)
         before = _files(self.d)
-        with mock.patch.object(Path, "write_bytes", full), self.assertRaisesRegex(publish.PublishError, "no file was replaced"):
+        with mock.patch.object(Path, "open", full), self.assertRaisesRegex(publish.PublishError, "no file was replaced"):
             publish.publish(self.new)
         self.assertEqual(_files(self.d), before)
 
@@ -271,12 +289,40 @@ class PublishTests(unittest.TestCase):
             if Path(b).name == "b":
                 raise PermissionError(13, "in use")
             real(a, b)
-        with mock.patch.object(publish.os, "replace", busy), self.assertRaisesRegex(publish.PublishError, "already replaced: a; "):
+        with mock.patch.object(publish.os, "replace", busy), self.assertRaisesRegex(publish.PublishError, "already replaced: .*/a; "):
             publish.publish(self.new)
         self.assertEqual(_files(self.d), {"a": b"new a", "b": b"old b", "c": b"old c"})
-        (self.d / "b.tmp").write_text("left by a stopped run", encoding="utf-8")
+        (self.d / f".b.0123{publish.LEFTOVER}").write_text("left by a stopped run", encoding="utf-8")
         publish.publish(self.new)
         self.assertEqual(_files(self.d), {n: f"new {n}".encode() for n in "abc"})
+
+    def test_a_temporary_file_never_takes_the_name_of_an_output_or_of_another_file(self):
+        out = {self.d / "a": "new a", self.d / "a.tmp": "new a.tmp"}
+        (self.d / "a.tmp").write_text("old a.tmp", encoding="utf-8")
+        (self.d / "b.tmp").write_text("the user's own", encoding="utf-8")
+        before, real = _files(self.d), Path.open
+
+        def full(path, *a, **k):
+            if path.name.startswith(".a.tmp."):
+                raise OSError(28, "No space left on device")
+            return real(path, *a, **k)
+        with mock.patch.object(Path, "open", full), self.assertRaisesRegex(publish.PublishError, "no file was replaced"):
+            publish.publish(out)
+        self.assertEqual(_files(self.d), before)
+        publish.publish({**out, self.d / "b": "new b"})
+        self.assertEqual(_files(self.d), {**before, "a": b"new a", "a.tmp": b"new a.tmp", "b": b"new b"})
+
+    def test_a_half_done_set_names_each_file_with_its_folder(self):
+        out = {self.d / st / "Save.svg": st for st in ("accent", "filled", "regular")}
+        real = os.replace
+
+        def busy(a, b):
+            if Path(b).parent.name == "regular":
+                raise PermissionError(13, "in use")
+            real(a, b)
+        with mock.patch.object(publish.os, "replace", busy), \
+                self.assertRaisesRegex(publish.PublishError, "already replaced: .*/accent/Save.svg, .*/filled/Save.svg; "):
+            publish.publish(out)
 
     def small(self):
         return mock.patch.object(export, "GLYPHS", {n: GLYPHS[n] for n in ("Save", *dict.fromkeys(segoe.LEGACY.values()))})
@@ -332,7 +378,7 @@ if step == "hang":
     time.sleep(60)
 if step == "fail":
     sys.exit(3)
-said = {"pass": '{"verdict": "PASS", "defects": []}', "fix": 'So: {"verdict": "FIX", "defects": ["the tail is grey"]}',
+said = {"pass": '{"verdict": "PASS", "defects": []}', "fix": '{"verdict": "FIX", "defects": ["the tail is grey"]}',
         "text": "Looks good to me: PASS", "half": '{"verdict": "PASS", "def', "both": '{"verdict": "PASS", "defects": ["grey"]}',
         "empty": '{"verdict": "FIX", "defects": []}', "bare": '{"verdict": "PASS"}'}
 if step != "silent":
@@ -379,6 +425,14 @@ class ReviewTests(unittest.TestCase):
                 code, v, calls = self.review(f"{bad} {bad} pass")
                 self.assertEqual((code, v["verdict"], calls), (1, "ERROR", 2))
 
+    def test_only_a_reply_that_is_the_verdict_and_nothing_else_counts(self):
+        good = '{"verdict":"PASS","defects":[]}'
+        self.assertEqual(icon_run.verdict_in(f" {good}\n"), {"verdict": "PASS", "defects": []})
+        for bad in (f"[{good}", f"[{good}]", f"Cannot review. Example: {good}", f"{good}\nThe card was not readable.", f"{good}{good}",
+                    '{"reply":' + good, '{"reply":' + good + "}", '{"verdict":"PASS"}', '{"verdict":"PASS","defects":[],"note":"cut"}', "", "null"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                icon_run.verdict_in(bad)
+
     def test_a_hung_reviewer_is_stopped_with_its_children(self):
         code, v, calls = self.review("hang hang", timeout=3)
         self.assertEqual((code, v["verdict"], calls), (1, "ERROR", 2))
@@ -422,8 +476,8 @@ class IconGateTests(unittest.TestCase):
 
     def test_only_a_current_pass_or_a_matching_final_call_is_accepted(self):
         now, day = "a" * 16, "2026-12-22"
-        row = f"| `G` | the tip | `{now}` | {day} |\n"
         fix = {"verdict": "FIX", "defects": ["x"], "drawing": now, "reviewed": day}
+        row = f"| `G` | the tip | `{now}` | {check_icons.review_id(fix)} |\n"
 
         def errors(verdict, readme=""):
             calls = check_icons.final_calls(f"# Icons\n\n## Review record\n\n- **G:** kept.\n\n### Final calls\n\n{readme}\n## Next\n")
@@ -438,6 +492,25 @@ class IconGateTests(unittest.TestCase):
         self.assertIn("G: FIX, and no row", errors(fix, row.replace("the tip", " ")))
         self.assertIn("G: the final call answers", errors(fix, row.replace(now, "b" * 16)))
         self.assertIn("G: the final call answers", errors({**fix, "reviewed": "2026-12-23"}, row))
+        self.assertIn("G: the final call answers", errors({**fix, "defects": ["another fault"]}, row))    # found on the same day
+        self.assertIn("G: FIX, and no row", errors(fix, row.replace(check_icons.review_id(fix), day)))    # a day names no review
+
+    def test_a_row_stands_only_for_a_symbol_that_needs_one(self):
+        verdicts = _json("review/astra-verdicts.json")
+        calls = check_icons.final_calls((ICONS / "README.md").read_text(encoding="utf-8"))
+        self.assertEqual([n for n in calls if verdicts[n]["verdict"] == "PASS"], [])
+
+    def test_the_gates_never_ask_for_more_processes_than_windows_can_wait_on(self):
+        for cpus, want in ((None, 1), (1, 1), (6, 4), (64, 61), (256, 61)):
+            with mock.patch.object(checks.os, "cpu_count", return_value=cpus):
+                self.assertEqual(checks.workers(), max(1, want) if cpus else checks.workers())
+        used = []
+        with mock.patch.object(checks.os, "cpu_count", return_value=256):
+            for module, run in ((check_icons, lambda: check_icons.check_gates([])), (icon_run, lambda: icon_run.main(["check", "Save"]))):
+                with mock.patch.object(module.cf, "ProcessPoolExecutor", side_effect=lambda max_workers: used.append(max_workers) or 1 / 0), \
+                        self.assertRaises(ZeroDivisionError):
+                    run()
+        self.assertEqual(used, [61, 61])
 
     def test_a_missing_or_other_artist_is_refused(self):
         manifest, artists = _json("manifest.json"), _json("review/artists.json")
@@ -492,6 +565,18 @@ class DirectionTests(unittest.TestCase):
                 self.assertTrue(flags[base], f"{base} has a Mirrored partner")
                 self.assertEqual(GLYPHS[name].get("mirror_of"), base)
                 self.assertEqual(checks.gate(name, GLYPHS), [])
+
+    def test_a_family_flips_as_one(self):
+        """Every symbol whose main drawing is the speaker, and every way to the left or the right in the text's own order."""
+        flags, drawn = {e["name"]: e["mirror"] for e in _json("manifest.json")}, []
+        real = glyphs2.speaker_parts
+        with mock.patch.object(glyphs2, "speaker_parts", side_effect=lambda *a, **k: drawn.append(1) or real(*a, **k)):
+            speakers = [n for n in GLYPHS if not drawn.clear() and GLYPHS[n]["raw"](16) and drawn]
+        self.assertGreaterEqual(len(speakers), 8)
+        ways = [n for n in GLYPHS if re.match(r"(Chevron|Caret|CaretSolid|Arrow|Page)(Left|Right)(?!.*Key)|(Forward|Back|Reply|GoTo)(?!.*(Mirrored|SpaceQ|ToWindow|light|ground))", n)]
+        self.assertGreaterEqual(len(ways), 20)
+        lists = [n for n in GLYPHS if re.search(r"List(?!ening)", n) and not n.endswith("Mirrored")]
+        self.assertEqual([n for n in speakers + ways + lists if not flags[n]], [])
 
     def test_an_unflipped_partner_fails_the_gate(self):
         with mock.patch.dict(GLYPHS):

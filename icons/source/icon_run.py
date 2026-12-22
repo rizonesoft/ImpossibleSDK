@@ -17,7 +17,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from card import card
-from checks import gate
+from checks import gate, workers
 from export import drawing_digest
 from glyphs2 import GLYPHS
 from publish import PublishError, publish
@@ -42,12 +42,12 @@ def stop_tree(proc):
 
 
 def verdict_in(text):
-    """The verdict in a reply, or ValueError saying what is wrong with it."""
-    a, b = text.find("{"), text.rfind("}")
-    if a < 0 or b < a:
-        raise ValueError("the reply holds no verdict")
-    v = json.loads(text[a:b + 1])
-    verdict, defects = v.get("verdict"), v.get("defects")
+    """The verdict in a reply, or ValueError saying what is wrong with it. The whole reply is the verdict: words around
+    it may be the reason why there is none, and a piece of a longer answer is a reply that was cut off."""
+    v = json.loads(text)
+    if not isinstance(v, dict) or set(v) != {"verdict", "defects"}:
+        raise ValueError("the reply is not one verdict with its defects")
+    verdict, defects = v["verdict"], v["defects"]
     if verdict not in ("PASS", "FIX"):
         raise ValueError(f"the verdict is {verdict!r}")
     if not isinstance(defects, list) or not all(isinstance(d, str) and d.strip() for d in defects):
@@ -104,7 +104,7 @@ def main(argv=None):
     cards = a.cards or a.mode == "review"
 
     failed = []
-    with cf.ProcessPoolExecutor(max_workers=max(1, (os.cpu_count() or 2) - 2)) as ex:
+    with cf.ProcessPoolExecutor(max_workers=workers()) as ex:
         paths = [str(a.out / f"{n}.png") if cards else None for n in names]
         for name, defects in zip(names, ex.map(gate_one, names, paths, chunksize=4)):
             if defects:

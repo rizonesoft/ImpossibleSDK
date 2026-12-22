@@ -45,6 +45,16 @@ def load_aliases(path):
     return json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=once)
 
 
+def load_repository(icons_dir):
+    """The manifest and the aliases in a folder like icons/, refused by name where they differ from the list."""
+    manifest = json.loads((Path(icons_dir) / "manifest.json").read_text(encoding="utf-8"))
+    aliases = load_aliases(Path(icons_dir) / "legacy-aliases.json")
+    wrong = disagreements(manifest, aliases, load())
+    if wrong:
+        raise ListError("; ".join(wrong))
+    return manifest, aliases
+
+
 def disagreements(manifest, aliases, names, complete=False):
     """Every way the manifest and the aliases differ from the list, each with its symbol and code point. A name with
     two code points has the first in the manifest and the other as an alias."""

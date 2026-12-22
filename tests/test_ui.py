@@ -8876,7 +8876,7 @@ class IconSet(unittest.TestCase):
         tpl_mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(tpl_mod)
         compiled = dict(re.findall(r"\{0x([0-9A-F]{4})u, \(uint16_t\)(IM_ICON_\w+)\}", (ROOT / "ui" / "icon_data.c").read_text(encoding="utf-8")))
-        self.assertEqual({f"{cp:04X}": ident for cp, ident in tpl_mod.ICON_GLYPHS.items()}, compiled)
+        self.assertEqual({f"{cp:04X}": ident for cp, ident in tpl_mod.icon_glyphs().items()}, compiled)
         self.assertEqual(len(compiled), len(manifest) + len(aliases))
         newest = manifest[-1]
         made = tpl_mod.Compiler(ROOT / "ui" / "theme_data.c").parse_value(chr(int(newest["codepoint"][2:], 16)), "Glyph", "new.xaml", 1)

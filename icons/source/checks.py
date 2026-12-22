@@ -1,6 +1,7 @@
 """Automated gates for a glyph at one grid size. Each returns a list of defect strings."""
 import copy
 import math
+import os
 import re
 
 from PIL import ImageChops
@@ -10,6 +11,11 @@ from render import svg, raster
 
 HEAD = re.compile(r"^(head|tiphead|dhead|h\d|uh|lh|ah|bh|up|dn|rh)$")
 TOK = re.compile(r"[MLHVACZ]|-?\d*\.?\d+(?:e-?\d+)?")
+
+
+def workers():
+    """How many processes to spread the gates over. Windows waits on at most 61."""
+    return min(61, max(1, (os.cpu_count() or 2) - 2))
 
 
 def segments(d):

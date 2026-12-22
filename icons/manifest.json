@@ -5303,7 +5303,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "DictionaryAdd",
@@ -5566,7 +5566,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "AttachCamera",
@@ -5665,7 +5665,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "ImageExport",
@@ -5676,7 +5676,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "NetworkPrinter",
@@ -5720,7 +5720,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "CloudPrinter",
@@ -5775,7 +5775,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "Volume3",
@@ -5786,7 +5786,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "CaretSolidLeft",
@@ -5795,7 +5795,7 @@
   "styles": [
    "regular"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "CaretLeft8",
@@ -5804,7 +5804,7 @@
   "styles": [
    "regular"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "ArrowLeft8",
@@ -5813,7 +5813,7 @@
   "styles": [
    "regular"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "CaretSolidRight",
@@ -5822,7 +5822,7 @@
   "styles": [
    "regular"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "CaretRight8",
@@ -5831,7 +5831,7 @@
   "styles": [
    "regular"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "ArrowRight8",
@@ -5840,7 +5840,7 @@
   "styles": [
    "regular"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "CaretSolidUp",
@@ -5903,7 +5903,7 @@
   "styles": [
    "regular"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "ChevronRight20",
@@ -5912,7 +5912,7 @@
   "styles": [
    "regular"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "ChevronLeft32",
@@ -5921,7 +5921,7 @@
   "styles": [
    "regular"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "ChevronRight32",
@@ -5930,7 +5930,7 @@
   "styles": [
    "regular"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "CancelMedium",
@@ -7932,7 +7932,7 @@
    "regular",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "CallForwarding",
@@ -8022,7 +8022,7 @@
    "regular",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "VoiceCall",
@@ -8433,7 +8433,7 @@
    "regular",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "UnderscoreSpace",
@@ -9166,7 +9166,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "CheckList",
@@ -9618,7 +9618,7 @@
    "regular",
    "filled"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "Import",
@@ -9689,7 +9689,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "PageRight",
@@ -9700,7 +9700,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "TwoPage",
@@ -10832,7 +10832,7 @@
    "regular",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "LiveCaptionsSparkle",
@@ -12480,7 +12480,7 @@
    "regular",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "EMI",
@@ -12511,7 +12511,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "Favicon",
@@ -12907,7 +12907,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "DocumentManagement",
@@ -13440,7 +13440,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "MicrophoneListening",
@@ -13578,7 +13578,7 @@
    "filled",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "FitPage",
@@ -13726,7 +13726,7 @@
   "styles": [
    "regular"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "PageList",
@@ -13736,7 +13736,7 @@
    "regular",
    "filled"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "FullView",
@@ -14158,7 +14158,7 @@
   "styles": [
    "regular"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "Event12",
@@ -15527,7 +15527,7 @@
    "regular",
    "accent"
   ],
-  "mirror": false
+  "mirror": true
  },
  {
   "name": "Agents",
