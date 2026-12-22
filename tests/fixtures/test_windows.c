@@ -983,7 +983,7 @@ static bool client_is(const RECT *client, int width_dip, int height_dip, int dpi
 
 /* The next resize takes the window to a monitor of another scale, as it does when most of what is left lies there. */
 static WNDPROC crossing_original;
-static int crossing_dpi, crossed_width, crossed_max, crossings;
+static int crossing_dpi, crossing_back, crossed_width, crossed_max, crossings;
 static im_popup_handle crossed_old, crossed_new;
 static bool crossed_open;
 
@@ -992,7 +992,8 @@ static LRESULT CALLBACK cross_on_resize(HWND h, UINT message, WPARAM wide, LPARA
     if (message == WM_WINDOWPOSCHANGED && crossing_dpi) {
         int dpi = crossing_dpi;
         RECT outer;
-        crossing_dpi = 0;
+        crossing_dpi = crossing_back; /* The next resize goes to and fro. */
+        if (crossing_back) crossing_back = dpi;
         GetWindowRect(h, &outer);
         SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
     }
@@ -1002,12 +1003,13 @@ static LRESULT CALLBACK cross_on_resize(HWND h, UINT message, WPARAM wide, LPARA
 static bool see_dpi_change(im_window *w, const im_event *event) {
     if (event->kind != IM_DPI_CHANGED) return false;
     crossings++;
+    im_win_test_reset_full_invalidates(w);
     crossed_width = w->width;
     crossed_max = w->state->max_width;
     crossed_open = im_popup_is_open(crossed_old);
     crossed_new = im_popup_open(w, &(im_popup_config){.anchor = {0, 0, 40, 20}, .width_dip = 60, .height_dip = 40,
                                                       .anchor_is_client_dip = true});
-    return true;
+    return false;
 }
 
 /* While the shrink is told to the app, the window goes on to a third scale. */
@@ -1162,6 +1164,17 @@ static int test_max_size(void) {
     crossed_old = 0;
     CHECK(im_window_set_max_size(&w, 400, 305) && w.state->current_dpi == other + 24 && crossings == 1,
           "a callback that changes the scale again leaves one notice");
+    im_popup_close(crossed_new);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    im_popup_close(crossed_new);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger before it goes to and fro");
+    crossing_dpi = other;
+    crossing_back = dpi;
+    CHECK(im_window_set_max_size(&w, 400, 305) && w.state->current_dpi == other && GetClientRect(h, &client) &&
+          client.right == dip_px(400, dpi) && w.width < 400 && w.height < 305 && w.state->logical_width == w.width,
+          "a window that changes monitors with each size ends within the limit");
+    CHECK(im_win_test_full_invalidates(&w) == 1, "and is painted after the app heard of the scale");
+    crossing_dpi = crossing_back = 0;
     im_popup_close(crossed_new);
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
     im_popup_close(crossed_new);
@@ -1330,13 +1343,13 @@ static int test_frame_and_icons(void) {
     CHECK(saw_close, "native close button");
     own_left = caption_client.right - metrics.right_inset;
     own_right = own_left + dip_px(20, dpi_a);
-    CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(caption_top.x + own_right - 2, cy)) == HTCLIENT,
+    LPARAM shared = MAKELPARAM(caption_top.x + own_right - 2, cy);
+    CHECK(SendMessageW(ha, WM_NCHITTEST, 0, shared) == HTCLIENT,
           "a control of the app keeps what it shares with a native button");
     CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(caption_top.x + own_right + 2, cy)) == HTMINBUTTON,
           "the rest of the button stays native");
     own_left = own_right = 0;
-    CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(caption_top.x + caption_client.right - metrics.right_inset +
-                                                        dip_px(18, dpi_a), cy)) == HTMINBUTTON, "and without it so does all");
+    CHECK(SendMessageW(ha, WM_NCHITTEST, 0, shared) == HTMINBUTTON, "and without it so does all");
     RECT restored_client, full_client;
     MONITORINFO display = {.cbSize = sizeof(display)};
     CHECK(GetMonitorInfoW(MonitorFromWindow(ha, MONITOR_DEFAULTTONEAREST), &display), "caption monitor");

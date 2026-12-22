@@ -3251,7 +3251,8 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
     st->dpi_change_depth++; /* The logical size is taken below, once the change holds. */
     RECT frame = outer, now = client;
     bool moved = false;
-    /* A smaller window can belong to the next monitor. Then it is sized once more, for the DPI of that one. */
+    /* A smaller window can belong to the next monitor. Then it is sized once more, for the DPI of that one. That size can
+       belong to the first monitor again, so in the end any size within the limits will do. */
     for (int pass = 0; pass < 3; pass++) {
         moved = !consume_dpi_fit_fault(&g_dpi_fit_fail_set_window_pos) &&
                 SetWindowPos(handle, NULL, 0, 0, frame.right - frame.left - (now.right - width),
@@ -3264,6 +3265,13 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
         int next = effective_window_dpi(window, handle);
         moved = moved && GetClientRect(handle, &now) && GetWindowRect(handle, &frame);
         if (!moved || (next == dpi && now.right == width && now.bottom == height)) break;
+        if (pass && (!max_width || now.right <= dip_to_px(max_width_dip, next)) &&
+            (!max_height || now.bottom <= dip_to_px(max_height_dip, next))) {
+            width = now.right;
+            height = now.bottom;
+            dpi = next;
+            break;
+        }
         width = dip_to_px(px_to_dip(width, dpi), next);
         height = dip_to_px(px_to_dip(height, dpi), next);
         dpi = next;
@@ -3310,6 +3318,9 @@ static bool settle(im_window *window, bool ok) {
         window->pending_count = 0;
         window->pending_overflow = true;
         send(window, st->native, (im_event){.kind = IM_DPI_CHANGED, .dpi = dpi, .scale = (float)dpi / 96.0f});
+        /* A callback can have painted the old layout since the resize. */
+        if (window_is_live(window) && window->state == st && st->instance_id == sid)
+            (void)window_invalidate_full(window, st->native);
     }
     /* A window that a callback opened in the same place has its own errors. */
     if (!window->state || (window->state == st && st->instance_id == sid)) window->last_error = error;
