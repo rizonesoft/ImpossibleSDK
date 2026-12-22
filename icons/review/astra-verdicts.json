@@ -340,14 +340,16 @@
  "SkipBack10": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "b156b1db4b123eb0",
-  "reviewed": "2026-12-15"
+  "drawing": "e1933dd4067c829a",
+  "reviewed": "2026-12-22"
  },
  "SkipForward30": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "14b0d884a78c9780",
-  "reviewed": "2026-12-15"
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 px: The zero has a 1 px wide enclosed counter. Widen it to at least 2 px, repositioning the numerals to preserve the 1 px clearances between them and the surrounding arrow."
+  ],
+  "drawing": "146ee27a6d46d578",
+  "reviewed": "2026-12-22"
  },
  "StatusCircleOuter": {
   "verdict": "PASS",
@@ -733,10 +735,12 @@
   "reviewed": "2026-12-15"
  },
  "Important": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "9770c64422369fe7",
-  "reviewed": "2026-12-15"
+  "verdict": "FIX",
+  "defects": [
+   "Regular, 16 px and 20 px: the stem is 2 px wide, twice the prescribed stroke weight. Reduce it to 1 px with round caps, centred at x=7.5 and x=9.5 respectively, and align the dot to the same axis."
+  ],
+  "drawing": "a6c0c302b605153a",
+  "reviewed": "2026-12-22"
  },
  "Clock": {
   "verdict": "PASS",
@@ -956,8 +960,8 @@
  "Color": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "7fd78663740952a1",
-  "reviewed": "2026-12-15"
+  "drawing": "215d3dc8c81f2479",
+  "reviewed": "2026-12-22"
  },
  "Font": {
   "verdict": "FIX",
@@ -1084,8 +1088,8 @@
  "HardDrive": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "6b9228c976aec20d",
-  "reviewed": "2026-12-15"
+  "drawing": "c0dac05cf41c5c17",
+  "reviewed": "2026-12-22"
  },
  "USB": {
   "verdict": "PASS",
@@ -3100,7 +3104,7 @@
  "ColorSolid": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "0ead0c5a30c53860",
+  "drawing": "0e4a2fcfc0530ba1",
   "reviewed": "2026-12-22"
  },
  "MicrophoneSolidBold": {
@@ -3435,7 +3439,7 @@
  "DisconnectDrive": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "5b404a5eb871e467",
+  "drawing": "10bdcea3548634b3",
   "reviewed": "2026-12-22"
  },
  "CameraArrowUp": {
@@ -3447,13 +3451,15 @@
  "MapDrive": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "a5cff9296f8cdd86",
+  "drawing": "ca33788a5e603506",
   "reviewed": "2026-12-22"
  },
  "ResetDrive": {
-  "verdict": "PASS",
-  "defects": [],
-  "drawing": "a784aeadb5f65fce",
+  "verdict": "FIX",
+  "defects": [
+   "At 16 and 20 px in all styles, the two straight opposing arrows read as upload/download or data transfer, not reset or sync. Replace them with a compact pair of turning sync arrows in the lower-right corner, keeping both chevrons square on straight terminal runs and preserving the 1 px clearance from the drive."
+  ],
+  "drawing": "8ba86eadf995562d",
   "reviewed": "2026-12-22"
  },
  "ReportDocument": {

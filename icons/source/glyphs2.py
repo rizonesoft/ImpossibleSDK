@@ -541,18 +541,18 @@ def digits_10(n):
     if n == 16:
         return [Part(Path().M(5.5, 7.5).V(11.5).s(), name="one"),
                 Part(rrect(7.5, 7.5, 10.5, 11.5, 1.5), name="zero", closed=True)]
-    return [Part(Path().M(6.5, 10.5).V(14.5).s(), name="one"),
-            Part(rrect(8.5, 10.5, 12.5, 14.5, 1.5), name="zero", closed=True)]
+    return [Part(Path().M(6.5, 9.5).V(14.5).s(), name="one"),
+            Part(rrect(8.5, 9.5, 12.5, 14.5, 1.5), name="zero", closed=True)]
 
 
 def digits_30(n):
     if n == 16:
-        three = Path().M(4.5, 7.5).H(6.5).L(5.5, 9.5).A(1, 5.5, 11.5).H(4.5).s()
+        three = Path().M(5.5, 7.5).H(7.5).L(6.5, 9.5).A(1, 6.5, 11.5).H(5.5).s()
         return [Part(three, name="three"),
-                Part(rrect(8.5, 7.5, 10.5, 11.5, 1.0), name="zero", closed=True)]
-    three = Path().M(5.5, 10.5).H(8.5).L(7, 12).A(1.25, 7, 14.5).H(5.5).s()
+                Part(rrect(9.5, 7.5, 11.5, 11.5, 1.0), name="zero", closed=True)]
+    three = Path().M(5.5, 9.5).H(8.5).L(7, 11.5).A(1.5, 7, 14.5).H(5.5).s()
     return [Part(three, name="three"),
-            Part(rrect(10.5, 10.5, 13.5, 14.5, 1.5), name="zero", closed=True)]
+            Part(rrect(10.5, 9.5, 13.5, 14.5, 1.5), name="zero", closed=True)]
 
 glyph("SkipBack10", "skip back 10 seconds; it has no selected state, so no Filled style", styles=("regular", "accent"))(lambda n: skip(n, False, digits_10))
 glyph("SkipForward30", "skip forward 30 seconds; it has no selected state, so no Filled style", styles=("regular", "accent"))(lambda n: skip(n, True, digits_30))
@@ -1173,9 +1173,9 @@ def completed(n):
 
 @glyph("Important", "important (exclamation)", styles=("regular",))
 def important(n):
-    if n == 16:
-        return [Part(Path().M(7.5, 1.5).V(11.5).s(), name="stem"), Part(rrect(7, 14, 8, 15, 0), role="solid", name="dot")]
-    return [Part(Path().M(9.5, 1.5).V(14.5).s(), name="stem"), Part(rrect(9, 18, 10, 19, 0), role="solid", name="dot")]
+    # two pixels wide, as in Warning: a dot of one pixel is lost beside other marks (Impossible Fonts, 2026-12-17)
+    stem, dot = S(n, ((7, 1, 9, 11), (7, 13, 9, 15)), ((9, 1, 11, 14), (9, 17, 11, 19)))
+    return [Part(rrect(*stem, 0), role="solid", name="stem"), Part(rrect(*dot, 0), role="solid", name="dot")]
 
 
 @glyph("Clock", "a clock, time", styles=("regular", "filled", "accent"))
@@ -1612,7 +1612,9 @@ def color(n):
     top, (cx, cy), r = S(n, (1.5, (8, 10.0), 4.5), (1.5, (10, 12.5), 6.0))
     lt, rt = tangent_pts((cx, top), (cx, cy), r)
     drop = Path().M(cx, top).L(*rt).A(r, *lt, large=1, sweep=0).Z().s()
-    return [Part(drop, name="drop", fill=True, closed=True, acc=True)]
+    y, w = S(n, (10, 2.5), (12, 4))                                        # the paint in it: an empty drop is water (Impossible Fonts, 2026-12-17)
+    paint = Path().M(cx - w, y).H(cx + w).A(w, cx - w, y, sweep=1).Z().s()
+    return [Part(drop, name="drop", fill=True, closed=True), Part(paint, role="solid", inner=True, acc=True, name="paint")]
 
 
 @glyph("Font", "fonts (a letter A)", styles=("regular", "accent"))
@@ -1852,8 +1854,11 @@ def library(n):
 
 @glyph("HardDrive", "a drive", styles=("regular", "filled", "accent"))
 def drive(n):
-    frame, slot, led = S(n, ((1.5, 4.5, 14.5, 11.5), (4, 7, 9, 9), (11, 7, 13, 9)), ((1.5, 5.5, 18.5, 14.5), (4, 9, 11, 11), (14, 9, 16, 11)))
-    return [Part(rrect(*frame, 0.5), name="frame", fill=True, closed=True),
+    # seen from above the front: the top plane is what tells a drive from a socket (Impossible Fonts, 2026-12-17)
+    (l, back, top, edge, r, bottom), slot, led = S(n, ((1.5, 3.5, 2.5, 6.5, 14.5, 13.5), (3, 9, 9, 11), (11, 9, 13, 11)),
+                                                   ((1.5, 4.5, 3.5, 9.5, 18.5, 16.5), (4, 12, 11, 14), (14, 12, 16, 14)))
+    return [Part(Path().M(l, edge).L(back, top).H(l + r - back).L(r, edge).V(bottom - 1).A(1, r - 1, bottom).H(l + 1).A(1, l, bottom - 1).Z().s(), name="frame", fill=True, closed=True),
+            Part(Path().M(l, edge).H(r).s(), inner=True, name="edge", join=("frame",)),
             Part(rrect(*slot, 0), role="solid", inner=True, name="slot"),
             Part(rrect(*led, 0), role="solid", inner=True, acc=True, name="led")]
 
@@ -2730,7 +2735,8 @@ def marked_base(b, k, n):
     if b == "Camera":                                                   # the lens stands to the left, whole
         return [p for p in parts if p.name != "lens"] + [Part(circle(*S(n, (5, 8, 1.5), (7, 10, 2.5))), inner=True, name="lens", closed=True)]
     if b == "HardDrive":
-        return [parts[0], Part(rrect(*S(n, (3, 7, 5, 9), (4, 9, 6, 11)), 0), role="solid", inner=True, name="led")]
+        # higher, so that the edge of its front runs whole above the mark
+        return moved(parts[:2] + [Part(rrect(*S(n, (4, 9, 6, 11), (4, 12, 6, 14)), 0), role="solid", inner=True, name="led")], 0, S(n, -1, -2))
     if b == "Calendar":
         return parts[:2] + moved(parts[2:], 0, -1)
     if b == "Microphone":

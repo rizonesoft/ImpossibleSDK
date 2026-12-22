@@ -137,6 +137,9 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `UserAPN` | the outer arc on the right would touch the head of the person; the two on the left share one centre and stand 1 px apart all the way | `0654dbff7c8c5a39` | 2026-12-22 |
 | `MusicInfo` | the i is the bold one of the approved `Info`, 2 px wide; a 1 px stem beside the stem of the note would read as a second note | `54999adb1d4ee175` | 2026-12-22 |
 | `MiniContract2Mirrored` | a tip where two lines meet at an angle; its corner pixel is part inked in every approved symbol with such a tip, and a square laid over it would stand out as a step | `1135518742686c13` | 2026-12-22 |
+| `SkipForward30` | two digits, the gap between them and 1 px to the ring on each side leave the zero 3 px in all at 16 px, so its counter is 1 px | `146ee27a6d46d578` | 2026-12-22 |
+| `Important` | 2 px wide on purpose, as in `Warning`: Impossible Fonts returned the 1 px drawing on 2026-12-17, because its dot was lost beside other marks | `a6c0c302b605153a` | 2026-12-22 |
+| `ResetDrive` | the two arrows are the set's sync mark, the same as in `SyncFolder` and `ResetDevice`, which passed; another mark here would part it from them | `8ba86eadf995562d` | 2026-12-22 |
 
 ## Artist and font handoff (2026-12-15)
 
