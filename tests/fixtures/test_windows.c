@@ -1143,7 +1143,11 @@ static int test_size_after_scale_change(void) {
     CHECK(GetClientRect(h, &client) && client_is(&client, 400, 241, dpi) && kept(h, 2 - dip_px(80, dpi), -2, LATE),
           "the app chooses a size for the new scale, and Windows' late one does not replace that");
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&outer);
-    CHECK(kept(h, 2 - dip_px(80, dpi), 40, LATE), "nor does it after yet another scale");
+    CHECK(GetClientRect(h, &client) && client_is(&client, 400, 241, other) && kept(h, 2 - dip_px(80, dpi), 40, LATE), "nor does it after yet another scale");
+    uint32_t changed = w.state->dpi_changed_at;
+    w.state->dpi_changed_at = changed - 3000u;
+    CHECK(kept(h, 2, 2, LATE), "three seconds later it still does not count");
+    w.state->dpi_changed_at = changed;
     CHECK(im_window_set_caption(&w, 32, caption_all_client) && kept(h, 2, 2, LATE) && im_window_set_caption_fullscreen(&w, true) &&
           taken(h, -2, -2, LATE) && im_window_set_caption_fullscreen(&w, false) && kept(h, 2, 2, LATE) && im_window_set_caption(&w, 0, NULL),
           "in full screen Windows' size counts, also right after a new scale");
