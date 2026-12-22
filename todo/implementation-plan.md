@@ -61,14 +61,14 @@ Sections: 13 | Checklist items: 68
 
 ### Phase 3: All controls
 
-Sections: 125 | Checklist items: 1195
+Sections: 125 | Checklist items: 1202
 
 | Status | Reference   | Deliverable                                           | Needs                         | Items |
 | ------ | ----------- | ----------------------------------------------------- | ----------------------------- | ----- |
 | [x]    | D01 T02 §7  | Variable fonts                                        | windows-host                  | 5     |
 | [x]    | D01 T02 §8  | Font fallback                                         | windows-host                  | 5     |
 | [ ]    | D01 T02 §15 | Impossible Symbols Phase B (full Segoe coverage)      | windows-host, claude-opus     | 15    |
-| [ ]    | D01 T02 §16 | Impossible Symbols Phase C (Fluent breadth)           | windows-host, claude-opus     | 2     |
+| [ ]    | D01 T02 §16 | Impossible Symbols Phase C (Fluent breadth)           | windows-host, claude-opus     | 9     |
 | [ ]    | D01 T02 §9  | Right-to-left and mixed direction text                | windows-host, display-session | 6     |
 | [x]    | D01 T02 §10 | Glyph substitution                                    | windows-host                  | 6     |
 | [x]    | D01 T02 §11 | Glyph positioning                                     | windows-host                  | 5     |
@@ -344,4 +344,4 @@ Sections: 4 | Checklist items: 12
 
 Progress: 104/280 verified sections, 60 ready to run now.
 
-Checklist: 619/2016 items completed (includes Commit items).
+Checklist: 619/2023 items completed (includes Commit items).
