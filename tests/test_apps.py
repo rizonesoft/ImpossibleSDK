@@ -1,4 +1,6 @@
 """A program in its own folder is built only with the SDK it pins."""
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -6,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -1345,6 +1348,71 @@ class AppBuildTierMeasurement(unittest.TestCase):
             any_res = self._run_app_build(app_dir, Path(tmp, "out_any"), any_sdk=True, sdk_root=sdk_copy)
             self.assertNotEqual(any_res.returncode, 0)
             self.assertIn("measured tier 1 is above declared tier 0", any_res.stderr)
+
+
+FIXTURE = ROOT / "build" / ("windows" if os.name == "nt" else "linux") / "test" / "test-input-time.exe"
+LIMITS = {**app_json.SHARED_LIMITS, "file_kb": 4096, "private_kb": 65536}
+WINDOW = b"MZ" + bytes(58) + b"\x40\0\0\0" + bytes(92) + b"\2\0" + b"\0CreateWindowExW\0"  # a PE header with a window subsystem
+
+
+class ProgramLimits(unittest.TestCase):
+    """D01 T01 s25: the build of a program stops when it is above a limit of its app.json."""
+
+    def hold(self, limits, *arguments, data=WINDOW):
+        import program_limits
+        real = program_limits.hold
+        with mock.patch("program_limits.hold", side_effect=lambda exe, limits: real(exe, limits, arguments)):
+            with tempfile.TemporaryDirectory() as out:
+                app_build.hold_limits([({"name": "Demo", **({"limits": limits} if limits else {})}, FIXTURE, data)], out)
+
+    def test_a_window_without_limits_is_refused_by_name_and_a_console_needs_none(self):
+        with self.assertRaisesRegex(SystemExit, "Demo: app.json: limits: missing hover_ms.*file_kb.*--suggest"):
+            self.hold(None)
+        with self.assertRaisesRegex(SystemExit, "missing key_ms\\."):
+            self.hold({name: value for name, value in LIMITS.items() if name != "key_ms"})
+        self.assertIsNone(self.hold(None, data=WINDOW.replace(b"\2\0", b"\3\0")))
+        self.assertIsNone(self.hold(None, data=WINDOW.replace(b"CreateWindowExW", b"MessageBoxW")))
+
+    def test_a_window_program_without_an_app_json_is_refused_and_an_aid_of_the_tests_is_named(self):
+        with tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()) as said:
+            app_build.hold_limits([], out)
+            Path(out, "Aid.exe").write_bytes(WINDOW)
+            with self.assertRaisesRegex(SystemExit, "Aid.exe: a program with a window needs an app.json"):
+                app_build.hold_limits([], out)
+            app_build.hold_limits([({"name": "cli"}, Path(out, "cli.exe"), b"")], out)
+        self.assertEqual(said.getvalue(), "Aid.exe: not in app.json, so not measured\n")
+
+    def test_in_a_package_each_window_has_its_own_limits_and_the_configured_number_is_the_one_that_counts(self):
+        package = [({"name": name, **({"limits": limits} if limits else {})}, Path(f"{name}.exe"), data) for name, limits, data in (
+            ("First", LIMITS, WINDOW), ("Second", {**LIMITS, "file_kb": 90}, WINDOW), ("cli", None, b""))]
+        numbers = {name: 0 for name in LIMITS} | {"file_kb": 100}
+        with mock.patch("program_limits.measure", return_value=numbers), mock.patch("private_desktop._is_wsl", return_value=True), \
+                tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as stop:
+                app_build.hold_limits(package, out)
+            self.assertEqual(str(stop.exception), "error: Second: size of the program file: 100 KB, the limit is 90 KB")
+            package[1][0]["limits"]["file_kb"] = 110
+            app_build.hold_limits(package, out)
+
+    @unittest.skipUnless(FIXTURE.exists(), "needs the built fixture")
+    def test_a_real_window_program_is_known_by_its_file(self):
+        self.assertTrue(app_build.opens_window(FIXTURE.read_bytes()))
+        self.assertFalse(app_build.opens_window(FIXTURE.with_name("bench.exe").read_bytes()))
+
+    @unittest.skipUnless(FIXTURE.exists(), "needs the built fixture")
+    def test_each_planted_fault_stops_the_build_with_its_number_and_its_limit(self):
+        self.assertIsNone(self.hold(LIMITS))
+        for arguments, said in ((("--wait", "60"), "from a hover to the picture: [0-9.]+ ms, the limit is 50 ms"),
+                                (("--start-wait", "600"), "first picture: [0-9.]+ ms, the limit is 500 ms"),
+                                (("--timer",), "10 idle seconds: [0-9.]+ ms, the limit is 10 ms"),
+                                (("--lose-memory",), "memory kept .*: [0-9]+ KB, the limit is 256 KB"),
+                                (("--lose-handle",), "handles kept .*: [0-9]+, the limit is 4"),
+                                (("--lose-bitmap",), "drawing objects kept .*: [0-9]+, the limit is 0"),
+                                (("--hang",), "Demo: not measured: ")):
+            with self.subTest(arguments), self.assertRaisesRegex(SystemExit, said):
+                self.hold(LIMITS, *arguments)
+        with self.assertRaisesRegex(SystemExit, "size of the program file: [0-9]+ KB, the limit is 10 KB"):
+            self.hold({**LIMITS, "file_kb": 10})
 
 
 class EffectiveTier(unittest.TestCase):

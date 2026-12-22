@@ -23,6 +23,7 @@ Used when a repository ships one executable (default `<name>.exe`).
 | `entry` | no | string | Explicit Windows executable filename ending in `.exe` (defaults to `<name>.exe`). |
 | `icon` | no | string | Safe relative path to a `.ico`, `.png`, or `.bmp` icon file. |
 | `publisher` | no | string | Publisher name: 1 to 120 trimmed printable characters, no control characters. |
+| `limits` | with a window | object | What the program may take of time, memory and size (see `limits` below). |
 
 `programs` is forbidden in the single-program form.
 
@@ -53,6 +54,7 @@ Each object in `programs` has:
 | `label` | no | string | Optional display name for this executable (1 to 80 trimmed printable characters). |
 | `opens` | no | array | Optional list of file types owned by this executable (defaults to `[]`). |
 | `icon` | no | string | Optional icon path for this executable (`.ico`, `.png`, or `.bmp`). |
+| `limits` | with a window | object | What this executable may take of time, memory and size (see `limits` below). |
 
 ## Field Rules
 
@@ -74,6 +76,21 @@ Each item in `needs` is an object matching `tools/new_app.py` and Impossible OS'
 - `fallback` (optional): 4 to 200 trimmed printable UTF-8 characters containing no Unicode control/format/surrogate characters, pipe (`|`), or backtick (`` ` ``).
 
 Unknown keys in a `needs` item are rejected.
+
+### `limits` (speed and resources)
+
+Every program with a window states all of these. `tools/app_build.py` measures the program it built after the tests and stops the build when one is missing or exceeded; a console program needs none.
+
+| Limit | Every program holds | What is measured |
+| --- | --- | --- |
+| `hover_ms`, `press_ms`, `key_ms` | 50 | Milliseconds from the message to the picture, the median of 40, in a window of its size at 150 percent. |
+| `first_picture_ms` | 500 | Milliseconds from the start of the process to its first picture. |
+| `idle_ms` | 10 | Milliseconds of processor time in 10 seconds without input. |
+| `memory_growth_kb` | 256 | Private memory after 1,000 actions, above that after 100. |
+| `handle_growth`, `gdi_growth`, `user_growth` | 4, 0, 0 | Handles, drawing objects and window objects after 1,000 actions, above those after 100. |
+| `file_kb`, `private_kb` | its own | Size of the program file, and private memory after the first picture: as measured plus a tenth. |
+
+A limit is a whole number. One above what every program holds needs its reason beside it: `"first_picture_ms": {"limit": 900, "why": "reads the whole font collection first"}`. `python3 tools/program_limits.py <program.exe> --suggest` measures a program and prints its `limits`. The time limits are counted as exceeded only when three rounds in a row are above them, so a busy computer does not fail a fast program.
 
 ### Windows path rules (`entry` and `icon`)
 

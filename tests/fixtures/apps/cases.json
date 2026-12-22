@@ -981,5 +981,415 @@
       "opens": [],
       "needs": []
     }
+  },
+  {
+    "id": "good-limits",
+    "expect": "pass",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": 50,
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": 10,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 300,
+        "private_kb": 4000
+      }
+    }
+  },
+  {
+    "id": "good-limits-tighter",
+    "expect": "pass",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": 16,
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": 0,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 300,
+        "private_kb": 4000
+      }
+    }
+  },
+  {
+    "id": "good-limit-with-reason",
+    "expect": "pass",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": 50,
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": {
+          "limit": 900,
+          "why": "reads the whole font collection first"
+        },
+        "idle_ms": 10,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 300,
+        "private_kb": 4000
+      }
+    }
+  },
+  {
+    "id": "bad-limits-not-object",
+    "expect": "fail",
+    "expect_field": "limits",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": [
+        50
+      ]
+    }
+  },
+  {
+    "id": "bad-limit-missing",
+    "expect": "fail",
+    "expect_field": "limits.key_ms",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": 50,
+        "press_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": 10,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 300,
+        "private_kb": 4000
+      }
+    }
+  },
+  {
+    "id": "bad-limit-size-missing",
+    "expect": "fail",
+    "expect_field": "limits.file_kb",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": 50,
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": 10,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "private_kb": 4000
+      }
+    }
+  },
+  {
+    "id": "bad-limit-unknown",
+    "expect": "fail",
+    "expect_field": "limits.scroll_ms",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": 50,
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": 10,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 300,
+        "private_kb": 4000,
+        "scroll_ms": 50
+      }
+    }
+  },
+  {
+    "id": "bad-limit-above-shared-without-reason",
+    "expect": "fail",
+    "expect_field": "limits.hover_ms",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": 51,
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": 10,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 300,
+        "private_kb": 4000
+      }
+    }
+  },
+  {
+    "id": "bad-limit-reason-empty",
+    "expect": "fail",
+    "expect_field": "limits.hover_ms.why",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": {
+          "limit": 80,
+          "why": ""
+        },
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": 10,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 300,
+        "private_kb": 4000
+      }
+    }
+  },
+  {
+    "id": "bad-limit-reason-missing",
+    "expect": "fail",
+    "expect_field": "limits.hover_ms",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": {
+          "limit": 80
+        },
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": 10,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 300,
+        "private_kb": 4000
+      }
+    }
+  },
+  {
+    "id": "bad-limit-negative",
+    "expect": "fail",
+    "expect_field": "limits.idle_ms",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": 50,
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": -1,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 300,
+        "private_kb": 4000
+      }
+    }
+  },
+  {
+    "id": "bad-limit-zero-size",
+    "expect": "fail",
+    "expect_field": "limits.file_kb",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": 50,
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": 10,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 0,
+        "private_kb": 4000
+      }
+    }
+  },
+  {
+    "id": "bad-limit-true",
+    "expect": "fail",
+    "expect_field": "limits.hover_ms",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": true,
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": 10,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 300,
+        "private_kb": 4000
+      }
+    }
+  },
+  {
+    "id": "bad-limit-text",
+    "expect": "fail",
+    "expect_field": "limits.hover_ms",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": "50",
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": 10,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 300,
+        "private_kb": 4000
+      }
+    }
+  },
+  {
+    "id": "bad-limit-fraction",
+    "expect": "fail",
+    "expect_field": "limits.hover_ms",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": 49.5,
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": 10,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 300,
+        "private_kb": 4000
+      }
+    }
+  },
+  {
+    "id": "bad-limit-far-too-high",
+    "expect": "fail",
+    "expect_field": "limits.private_kb",
+    "data": {
+      "name": "Demo",
+      "label": "Demo",
+      "version": "0.1.0",
+      "tier": 1,
+      "opens": [],
+      "needs": [],
+      "limits": {
+        "hover_ms": 50,
+        "press_ms": 50,
+        "key_ms": 50,
+        "first_picture_ms": 500,
+        "idle_ms": 10,
+        "memory_growth_kb": 256,
+        "handle_growth": 4,
+        "gdi_growth": 0,
+        "user_growth": 0,
+        "file_kb": 300,
+        "private_kb": 1000000000
+      }
+    }
   }
 ]

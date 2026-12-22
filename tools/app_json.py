@@ -35,9 +35,9 @@ WIN_RESERVED = frozenset({
 })
 WIN_FORBIDDEN_CHARS = set('<>:"|?*\\/')
 
-_SINGLE_TOP_KEYS = frozenset({"name", "label", "version", "tier", "opens", "needs", "entry", "icon", "publisher"})
+_SINGLE_TOP_KEYS = frozenset({"name", "label", "version", "tier", "opens", "needs", "entry", "icon", "publisher", "limits"})
 _MULTI_TOP_KEYS = frozenset({"name", "label", "version", "programs", "opens", "needs", "icon", "publisher"})
-_PROGRAM_KEYS = frozenset({"name", "entry", "tier", "label", "opens", "icon"})
+_PROGRAM_KEYS = frozenset({"name", "entry", "tier", "label", "opens", "icon", "limits"})
 _OPEN_OBJ_KEYS = frozenset({"ext", "label", "icon"})
 _NEED_KEYS = frozenset({"id", "what", "fallback"})
 
@@ -206,6 +206,48 @@ def _check_needs_list(raw, field, *, package_prefix=None):
     return faults
 
 
+# What tools/program_limits.py measures. A number of SHARED_LIMITS is the most any program may take without saying why;
+# the size of the file and its private memory differ for each program: as measured plus a tenth.
+SHARED_LIMITS = {
+    "hover_ms": 50, "press_ms": 50, "key_ms": 50, "first_picture_ms": 500,
+    "idle_ms": 10, "memory_growth_kb": 256, "handle_growth": 4, "gdi_growth": 0, "user_growth": 0,
+}
+OWN_LIMITS = ("file_kb", "private_kb")
+_LIMIT_MAX = 10_000_000
+
+
+def limit_number(value):
+    """The number of a limit, which is written alone or as {"limit": 80, "why": "..."}."""
+    return value["limit"] if isinstance(value, dict) else value
+
+
+def missing_limits(limits):
+    """Names that a program with a window has to limit and does not."""
+    return [name for name in (*SHARED_LIMITS, *OWN_LIMITS) if name not in (limits or {})]
+
+
+def _check_limits(raw, field):
+    if not isinstance(raw, dict):
+        return [(field, "must be an object")]
+    faults = [(f"{field}.{key}", "unknown limit") for key in sorted(set(raw) - set(SHARED_LIMITS) - set(OWN_LIMITS))]
+    faults += [(f"{field}.{name}", "missing required limit") for name in missing_limits(raw)]
+    for name in (*SHARED_LIMITS, *OWN_LIMITS):
+        if name not in raw:
+            continue
+        value, where = raw[name], f"{field}.{name}"
+        if isinstance(value, dict):
+            if set(value) != {"limit", "why"}:
+                faults.append((where, "must be a number, or an object with 'limit' and 'why'"))
+                continue
+            faults += _check_clean_text(value["why"], f"{where}.why", 10, 200)
+        number, shared = limit_number(value), SHARED_LIMITS.get(name)
+        if not _is_int(number) or not (1 if name in OWN_LIMITS else 0) <= number <= _LIMIT_MAX:
+            faults.append((where, f"must be a whole number up to {_LIMIT_MAX} (got {number!r})"))
+        elif shared is not None and number > shared and not isinstance(value, dict):
+            faults.append((where, f'{number} is above the {shared} that every program holds; write {{"limit": {number}, "why": "<reason>"}}'))
+    return faults
+
+
 def _resolve_tiers(tiers=None, tiers_path=tiers_mod.DEFAULT_PATH):
     if tiers is not None:
         return sorted(tiers)
@@ -279,6 +321,8 @@ def validate_data(data, tiers=None, tiers_path=tiers_mod.DEFAULT_PATH):
             faults.append(("opens", "missing required field"))
         else:
             faults.extend(_check_opens_list(data["opens"], "opens", seen_exts))
+        if "limits" in data:
+            faults.extend(_check_limits(data["limits"], "limits"))
     else:
         # Multi-program form
         if "opens" in data:
@@ -332,6 +376,8 @@ def validate_data(data, tiers=None, tiers_path=tiers_mod.DEFAULT_PATH):
                     faults.extend(_check_icon_path(prog["icon"], f"{p_field}.icon"))
                 if "opens" in prog:
                     faults.extend(_check_opens_list(prog["opens"], f"{p_field}.opens", seen_exts))
+                if "limits" in prog:
+                    faults.extend(_check_limits(prog["limits"], f"{p_field}.limits"))
 
     return faults
 
@@ -388,7 +434,7 @@ def load_file(path, tiers=None, tiers_path=tiers_mod.DEFAULT_PATH):
 
 
 def program_entries(manifest):
-    """Return a normalized list of {name, entry, tier, label, opens, icon} dicts from a valid manifest."""
+    """Return a normalized list of {name, entry, tier, label, opens, icon, limits} dicts from a valid manifest."""
     if "programs" in manifest:
         out = []
         for prog in manifest["programs"]:
@@ -403,6 +449,8 @@ def program_entries(manifest):
                 entry["icon"] = prog["icon"]
             elif "icon" in manifest:
                 entry["icon"] = manifest["icon"]
+            if "limits" in prog:
+                entry["limits"] = {name: limit_number(value) for name, value in prog["limits"].items()}
             out.append(entry)
         return out
     entry = {
@@ -414,6 +462,8 @@ def program_entries(manifest):
     }
     if "icon" in manifest:
         entry["icon"] = manifest["icon"]
+    if "limits" in manifest:
+        entry["limits"] = {name: limit_number(value) for name, value in manifest["limits"].items()}
     return [entry]
 
 

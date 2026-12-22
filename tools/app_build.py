@@ -256,10 +256,11 @@ def _load_target_parts(out, out_root, target_name, *, required):
 
 
 def verify_app_manifest(program, out, sdk=SDK):
-    """Validate <program>/app.json and verify every declared executable's measured tier equals its declared tier."""
+    """Validate <program>/app.json and verify every declared executable's measured tier equals its declared tier.
+    Returns each program with its executable and the bytes of it."""
     manifest_path = Path(program) / "app.json"
     if not manifest_path.exists() and not manifest_path.is_symlink():
-        return
+        return []
     tiers_path = Path(sdk) / "abi" / "tiers.json"
     parts_path = Path(sdk) / "parts.json"
     try:
@@ -268,7 +269,7 @@ def verify_app_manifest(program, out, sdk=SDK):
         raise SystemExit(f"error: {err}") from None
 
     artifacts, out_root, has_sdk = _current_build_executables(out)
-    errors = []
+    errors, built = [], []
     for prog in app_json.program_entries(manifest):
         name = prog["name"]
         entry = prog["entry"]
@@ -317,6 +318,7 @@ def verify_app_manifest(program, out, sdk=SDK):
         except (OSError, ValueError, struct.error) as err:
             errors.append(f"{name}: {entry}: cannot measure tier ({err})")
             continue
+        built.append((prog, resolved, data))
         if measured is None:
             detail = "; ".join(reasons)
             errors.append(f"{name}: {entry}: executable is not measurable ({detail})")
@@ -339,12 +341,52 @@ def verify_app_manifest(program, out, sdk=SDK):
             )
     if errors:
         raise SystemExit("\n".join(f"error: {msg}" for msg in errors))
+    return built
+
+
+def opens_window(data):
+    """True for a program without a console (PE subsystem 2) that calls CreateWindowExW."""
+    subsystem = int.from_bytes(data[0x3C:0x40], "little") + 24 + 68
+    return data[subsystem:subsystem + 2] == b"\2\0" and b"\0CreateWindowExW\0" in data
+
+
+def hold_limits(built, out):
+    """Measure every program with a window and stop the build when one is above a limit of its app.json."""
+    import private_desktop
+    import program_limits
+    errors = []
+    named = {exe for _, exe, _ in built}
+    others = sorted(path for path in Path(out).resolve().glob("*.exe") if path not in named and opens_window(path.read_bytes()))
+    if others and not built:
+        raise SystemExit(f"error: {', '.join(path.name for path in others)}: a program with a window needs an app.json with its limits")
+    for path in others:  # an aid of the tests; one that ships belongs in app.json
+        print(f"{path.name}: not in app.json, so not measured", flush=True)
+    windows = [(prog, exe) for prog, exe, data in built if opens_window(data)]
+    for prog, exe in windows:
+        missing = app_json.missing_limits(prog.get("limits"))
+        if missing:
+            errors.append(f"{prog['name']}: app.json: limits: missing {', '.join(missing)}. "
+                          f"python {Path(program_limits.__file__).name} {exe.name} --suggest prints them all")
+    if windows and not errors and not (os.name == "nt" or private_desktop._is_wsl()):
+        print("limits of speed and resources: not measured, this computer runs no Windows programs", flush=True)
+        return
+    for prog, exe in windows if not errors else ():
+        try:
+            faults, result = program_limits.hold(exe, prog["limits"])
+        except program_limits.NotMeasured as why:
+            errors.append(f"{prog['name']}: not measured: {why}")
+            continue
+        print(f"{prog['name']}: " + ", ".join(f"{name} {result[name]:g}" for name in prog["limits"] if name in result), flush=True)
+        errors += [f"{prog['name']}: {fault}" for fault in faults]
+    if errors:
+        raise SystemExit("\n".join(f"error: {msg}" for msg in errors))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("program", type=Path)
     parser.add_argument("--no-test", action="store_true")
+    parser.add_argument("--only-limits", action="store_true", help="measure the programs that are built already")
     parser.add_argument("--any-sdk", action="store_true")
     parser.add_argument("--out", type=Path, help="build folder (default <program>/build/<host>)")
     args = parser.parse_args()
@@ -354,17 +396,21 @@ def main():
     if sdk != SDK:
         print(f"Impossible SDK {sdk.name}", flush=True)
         del_cmd = [sys.executable, "-B", str(sdk / "tools/app_build.py"), str(program), "--any-sdk", "--out", str(out),
-                   *(["--no-test"] if args.no_test else [])]
+                   *(["--no-test"] if args.no_test else []), *(["--only-limits"] if args.only_limits else [])]
         del_env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
         import private_desktop
         if not args.no_test and os.name == "nt" and private_desktop.should_use_private_desktop(del_env):
             private_desktop.run(del_cmd, check=True, env=del_env, timeout=None)
         else:
             subprocess.run(del_cmd, check=True, env=del_env)
+    elif args.only_limits:
+        hold_limits(verify_app_manifest(program, out, sdk=SDK), out)
     else:
         _prepare_cmake_file_api(out)
         build(program, out, test=not args.no_test, definitions={"IMPOSSIBLE_SDK_DIR": SDK})
-        verify_app_manifest(program, out, sdk=SDK)
+        built = verify_app_manifest(program, out, sdk=SDK)
+        if not args.no_test:
+            hold_limits(built, out)
     refuse_test_builds(out)
 
 

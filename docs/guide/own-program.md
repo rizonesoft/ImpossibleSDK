@@ -64,6 +64,18 @@ What the program says about itself: its `name`, `label`, `version`, `tier`, the 
 }
 ```
 
+## How fast and how small must it be?
+
+From a hover, a press or a key to the picture takes at most 50 ms, and from the start to the first picture 500 ms. A program that waits uses no processor time, and it keeps no more memory, handles or drawing objects after 1,000 actions than after 100. `app_build.py` measures that on the real window after the tests, on a private desktop that you do not see, and stops the build with the number and its limit.
+
+The limits are in `app.json` under `limits`, with the size of the file and its memory beside them. This prints them for a program that was just built:
+
+```
+python tools/program_limits.py ../Hello/build/windows/Hello.exe --suggest
+```
+
+A program with a good reason may take longer: it writes the limit with its reason, `{"limit": 900, "why": "..."}`.
+
 ## What is different from an ordinary C program?
 
 There is no C runtime: no `printf`, no `malloc`, no `main`. Use [base.h](site:api-base.html), [text.h](site:api-text.html), [file.h](site:api-file.html), and any portable part header exported by `ImpossibleParts` (such as `deflate.h`, `inflate.h`, `png.h`, `bmp.h`, and `ico.h`). The compiler may still call `memcpy`, `memmove`, `memset` and `memcmp`; the kit supplies them alongside the on-demand static `ImpossibleCxx` C++23 runtime (`ImpossibleCxxThreading` with emulated TLS, PE `.pdata`/`.xdata` unwind validation, and `atexit`/`__cxa_atexit` teardown, plus `ImpossibleCxxLibc`, built with flags single-sourced from `parts/cxx/runtime_sources.json`), and builds every translation unit with function and data sections so `--gc-sections` drops unused SDK helpers. Every shipping executable runs `tools/link_check.py prepare-link` before linking (clearing any prior link receipt and checking `CMakeFiles/rules.ninja` so a deferred launcher override fails before the linker starts), stages only inputs recorded in `objects.json` (with versioned compile receipts and pinned SHA-256 verification of LLVM runtime `windows_sources`), scans every input with `llvm-nm -u` so private `im$` Windows import names appear only in files listed in `parts.json`'s `windows_layer` (or `parts/cxx/runtime_sources.json`'s `windows_sources`), and runs `tools/link_check.py verify-link` post-build against its `.objects/.link-verified/` receipt. Tier 6 GPU programs opt into the `gpu` part via `impossible_add_program(... GPU TIER 6 ...)` (linking `ImpossibleGpu` so `include/impossible/gpu.h` loads `d3d11.dll` and `dxgi.dll` from System32 at run time without static imports) and compile `.hlsl` shaders at build time via `impossible_add_shader(<target> SOURCE ... PROFILE <vs_5_0|ps_5_0> SYMBOL ... [ENTRY ...])`, which invokes `tools/shaders.py` to emit validated DXBC Shader Model 5.0 C byte arrays (only rewriting the output on byte change so Ninja `restat` catches shadowing includes and retargeted symlinks without unnecessary relinks) and records them in `objects.json`.

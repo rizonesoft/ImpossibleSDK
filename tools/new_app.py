@@ -24,6 +24,27 @@ set(ENGINE engine/engine.c)
 impossible_add_program({name} {kind} TIER {tier} SOURCES src/main.c ${{ENGINE}})
 impossible_add_program(engine-tests CONSOLE TIER 0 SOURCES tests/engine_tests.c ${{ENGINE}})
 """
+CONSOLE_MAIN = """#include <impossible/base.h>
+#include "engine.h"
+
+int im_main(void) {
+    return engine_version();
+}
+"""
+WINDOW_MAIN = """#include <impossible/base.h>
+#include <impossible/window.h>
+#include "engine.h"
+
+static void paint(im_window *window, im_canvas *canvas) {
+    (void)window;
+    for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = 0xFF202020u;
+}
+
+int im_main(void) {
+    im_window window = {.title = L"%s", .width = 640, .height = 480, .paint = paint};
+    return im_window_run(&window, false) ? engine_version() : 1;
+}
+"""
 TESTS = '''"""The engine's own tests run as a Windows console program."""
 import os
 import platform
@@ -174,7 +195,11 @@ def main():
     name = root.name
     if not re.fullmatch(r"[A-Z][A-Za-z0-9]{1,39}", name):
         raise SystemExit(f"error: {name} is not a program name (letters and digits, capital first)")
-    manifest = {"name": name, "label": args.label, "version": "0.0.0", "tier": 0, "opens": [], "needs": []}
+    manifest = {"name": name, "label": args.label, "version": "0.0.0", "tier": int(args.window), "opens": [], "needs": []}
+    if args.window and args.tier < 1:
+        parser.error("a window needs --tier 1 or higher")
+    if args.window:  # size and memory of a small window of the kit; the first build that is above them says by how much
+        manifest["limits"] = {**app_json_mod.SHARED_LIMITS, "file_kb": 512, "private_kb": 8192}
     manifest_faults = app_json_mod.validate_data(manifest, tiers=tiers)
     if manifest_faults:
         detail = "; ".join(f"{field}: {msg}" for field, msg in manifest_faults)
@@ -191,7 +216,8 @@ def main():
     write(root / "app.json", json.dumps(manifest, indent=2) + "\n")
     write(root / "engine/engine.h", "#pragma once\n#include <stdint.h>\n\n/* Replace this with the program's engine. */\nint32_t engine_version(void);\n")
     write(root / "engine/engine.c", '#include "engine.h"\n\nint32_t engine_version(void) {\n    return 0;\n}\n')
-    write(root / "src/main.c", '#include <impossible/base.h>\n#include "engine.h"\n\nint im_main(void) {\n    return engine_version();\n}\n')
+    title = "".join(ch if ch.isascii() else "\\u%04X" % ord(ch) if ord(ch) < 0x10000 else "\\U%08X" % ord(ch) for ch in args.label.replace("\\", "\\\\").replace('"', '\\"'))
+    write(root / "src/main.c", WINDOW_MAIN % title if args.window else CONSOLE_MAIN)
     write(root / "tests/engine_tests.c", '/* Exits 0, or with the number of the first check that failed. */\n#include <impossible/base.h>\n#include "engine.h"\n\nint im_main(void) {\n    return engine_version() == 0 ? 0 : 1;\n}\n')
     write(root / "tests/test_engine.py", TESTS)
     write(root / "README.md", README.format(label=args.label))
@@ -204,8 +230,8 @@ def main():
         kits(root, name, args.goal, args.kits.resolve())
         subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
         subprocess.run(["git", "-C", str(root), "commit", "-qm", "Conclave kits, messages and working rules"], check=True)
-    if args.tier != 0:
-        print(f"note: CMakeLists.txt allows up to tier {args.tier}; app.json starts at tier 0 to match the starter's imports")
+    if args.tier != manifest["tier"]:
+        print(f"note: CMakeLists.txt allows up to tier {args.tier}; app.json starts at tier {manifest['tier']} to match the starter's imports")
     print(f"{root} is ready")
 
 

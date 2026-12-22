@@ -135,6 +135,7 @@ class Refused(unittest.TestCase):
             )
             self.assertEqual(brc, 0, berr + bout)
             self.assertTrue((out / "HelloStarter.exe").is_file())
+            self.assertIn("HelloStarter: hover_ms ", bout)  # its window was measured against the limits it starts with
 
 
 if __name__ == "__main__":
