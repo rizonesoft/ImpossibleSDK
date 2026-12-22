@@ -25,6 +25,7 @@ REQUIRED_MARKERS = (
     "FOCUS_SWITCH_OK",
     "TYPED_TEXT_OK",
     "SHORTCUT_OK",
+    "KEYPAD_OK",
     "CAPTURE_DRAG_OK",
     "WHEEL_OK",
     "HOVER_OK",

@@ -51,7 +51,7 @@ _Static_assert(offsetof(im_event, active) == 73, "im_event.active == 73");
 _Static_assert(offsetof(im_event, mouse_button) == 76, "im_event.mouse_button == 76");
 _Static_assert(offsetof(im_event, mouse_buttons) == 80, "im_event.mouse_buttons == 80");
 _Static_assert(offsetof(im_event, is_double_click) == 84, "im_event.is_double_click == 84");
-_Static_assert(sizeof(im_event) == 88, "sizeof(im_event) == 88");
+_Static_assert(sizeof(im_event) == 92, "sizeof(im_event) == 92");
 _Static_assert(_Alignof(im_event) == 4, "alignof(im_event) == 4");
 _Static_assert(offsetof(im_window, title) == 0, "im_window.title == 0");
 _Static_assert(offsetof(im_window, last_error) > offsetof(im_window, title_bar_height), "im_window.last_error");
@@ -801,12 +801,22 @@ static int test_native_popups(void) {
 
 /* ---------- 4. Per-window min size, state, title-bar strip, and icon ownership ---------- */
 
+static void paint_caption_control(im_window *window, im_canvas *canvas) {
+    (void)window;
+    for (int i = 0; i < canvas->width * canvas->height; i++) canvas->pixels[i] = 0x336699u;
+}
+
+static int own_left, own_right; /* A control of the app inside the native buttons, in client pixels. */
+
+static im_caption_hit probe_rest = IM_CAPTION_DRAG;
+
 static im_caption_hit probe_caption(const im_window *w, int x, int y, unsigned dpi) {
     (void)w;
     (void)y;
+    if (x >= own_left && x < own_right) return IM_CAPTION_CONTROL;
     if (x < (int)dpi / 4) return IM_CAPTION_ICON;
     if (x < (int)dpi / 2) return IM_CAPTION_CLIENT;
-    return IM_CAPTION_DRAG;
+    return probe_rest;
 }
 
 /* Keep menu input on this HWND, including on a private desktop. */
@@ -872,8 +882,530 @@ static int test_caption_restore(void) {
     return 0;
 }
 
+static int dip_px(int dip, int dpi) { return (dip * dpi + 48) / 96; }
+
+static bool in_front(HWND window, HWND of) {
+    for (HWND h = GetWindow(window, GW_HWNDNEXT); h; h = GetWindow(h, GW_HWNDNEXT))
+        if (h == of) return true;
+    return false;
+}
+
+typedef struct { im_window *window; bool changed; } topmost_try;
+
+static DWORD WINAPI topmost_worker(void *arg) {
+    topmost_try *attempt = arg;
+    attempt->changed = im_window_set_topmost(attempt->window, true) || im_window_set_max_size(attempt->window, 300, 0);
+    return 0;
+}
+
+static bool same_rect(const RECT *a, const RECT *b) {
+    return a->left == b->left && a->top == b->top && a->right == b->right && a->bottom == b->bottom;
+}
+
+static int test_topmost(void) {
+    im_window a = {.title = L"Topmost", .width = 248, .height = 305, .paint = simple_paint};
+    im_window b = {.title = L"Ordinary", .width = 320, .height = 240, .paint = simple_paint};
+    CHECK(!im_window_set_topmost(NULL, true), "topmost refuses NULL");
+    CHECK(!im_window_set_topmost(&a, true), "topmost refuses while no window is open");
+    CHECK(im_window_open(&b, true) && !im_window_set_topmost(&a, true) &&
+          im_window_last_error(&a) == IM_WINDOW_ERR_NOT_OPEN, "topmost refuses a window that is not open");
+    CHECK(im_window_open(&a, true), "open topmost pair");
+    HWND ha = a.state->native, hb = b.state->native;
+    topmost_try attempt = {&a, true};
+    HANDLE thread = CreateThread(NULL, 0, topmost_worker, &attempt, 0, NULL);
+    CHECK(thread && WaitForSingleObject(thread, 5000) == WAIT_OBJECT_0 && !attempt.changed &&
+          !(GetWindowLongPtrW(ha, GWL_EXSTYLE) & WS_EX_TOPMOST), "topmost refuses another thread");
+    CloseHandle(thread);
+    /* State the UI thread is freeing must not be read: this address would fault. */
+    im_window torn = {.state = (struct im_window_state *)(uintptr_t)16, .last_error = IM_WINDOW_ERR_LOOP_ACTIVE};
+    attempt = (topmost_try){&torn, true};
+    thread = CreateThread(NULL, 0, topmost_worker, &attempt, 0, NULL);
+    CHECK(thread && WaitForSingleObject(thread, 5000) == WAIT_OBJECT_0 && !attempt.changed &&
+          torn.last_error == IM_WINDOW_ERR_LOOP_ACTIVE, "another thread touches neither state nor error");
+    CloseHandle(thread);
+    /* The UI thread has no number while its last window goes. */
+    CHECK(im_window_close(&a) && im_window_close(&b), "close the pair");
+    thread = CreateThread(NULL, 0, topmost_worker, &attempt, 0, NULL);
+    CHECK(thread && WaitForSingleObject(thread, 5000) == WAIT_OBJECT_0 && !attempt.changed &&
+          torn.last_error == IM_WINDOW_ERR_LOOP_ACTIVE, "nor while no window is open");
+    CloseHandle(thread);
+    CHECK(im_window_open(&b, true) && im_window_open(&a, true), "open the pair again");
+    ha = a.state->native, hb = b.state->native;
+    im_window child = {.title = L"Child", .width = 60, .height = 40, .paint = simple_paint};
+    im_window owned = {.title = L"Owned", .width = 120, .height = 90, .paint = simple_paint};
+    CHECK(im_window_open_child(&child, (uintptr_t)hb) && !im_window_set_topmost(&child, false) &&
+          !im_window_set_max_size(&child, 80, 80) && im_window_close(&child), "a child window is refused");
+    CHECK(im_window_set_topmost(&b, true) && im_window_open_owned(&owned, (uintptr_t)hb) &&
+          !im_window_set_topmost(&owned, false) && (GetWindowLongPtrW(hb, GWL_EXSTYLE) & WS_EX_TOPMOST) &&
+          (GetWindowLongPtrW(owned.state->native, GWL_EXSTYLE) & WS_EX_TOPMOST), "an owned window cannot demote its owner");
+    CHECK(im_window_set_topmost(&b, false) && !(GetWindowLongPtrW(hb, GWL_EXSTYLE) & WS_EX_TOPMOST) &&
+          !(GetWindowLongPtrW(owned.state->native, GWL_EXSTYLE) & WS_EX_TOPMOST) && im_window_close(&owned),
+          "and goes back to the ordinary order with it");
+    RECT before, after;
+    HWND active = GetActiveWindow();
+    CHECK(GetWindowRect(ha, &before) && SetWindowPos(hb, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) &&
+          in_front(hb, ha), "ordinary order before");
+    for (int again = 0; again < 2; ++again)
+        CHECK(im_window_set_topmost(&a, true) && im_window_last_error(&a) == IM_WINDOW_OK && in_front(ha, hb), "goes in front");
+    CHECK(GetActiveWindow() == active && GetWindowRect(ha, &after) && same_rect(&before, &after),
+          "topmost keeps activation, size and place");
+    CHECK(SetWindowPos(hb, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE) && in_front(ha, hb), "a raised window stays behind");
+    im_window c = {.title = L"Later", .width = 200, .height = 150, .paint = simple_paint};
+    CHECK(im_window_open(&c, true) && in_front(ha, c.state->native), "a window opened later is behind it");
+    CHECK(im_window_set_topmost(&b, true) && in_front(hb, ha) && im_window_set_topmost(&a, true) && in_front(ha, hb) &&
+          im_window_set_topmost(&b, false), "goes in front of another topmost window");
+    CHECK(im_window_set_state(&a, IM_WINDOW_MINIMIZED) && im_window_set_topmost(&a, false) && im_window_set_topmost(&a, true) &&
+          im_window_get_state(&a) == IM_WINDOW_MINIMIZED && im_window_set_state(&a, IM_WINDOW_NORMAL) && in_front(ha, hb) &&
+          GetWindowRect(ha, &after) && same_rect(&before, &after), "stays in front after minimize and restore");
+    CHECK(im_window_set_topmost(&a, false) && SetWindowPos(hb, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE) &&
+          in_front(hb, ha), "ordinary again");
+    CHECK(im_window_close(&c) && im_window_close(&b) && im_window_close(&a), "close topmost windows");
+    CHECK(!im_window_set_topmost(&a, true), "topmost refuses a closed window");
+    return 0;
+}
+
+static im_caption_hit caption_all_client(const im_window *window, int x, int y, unsigned dpi) {
+    (void)window, (void)x, (void)y, (void)dpi;
+    return IM_CAPTION_CLIENT;
+}
+
+typedef struct { im_window *window; bool called, place, placed; int width, height, max_width; RECT client; } settled_shrink;
+
+/* What a pop-up's callback finds: the finished change, which it may change again. */
+static void look_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    settled_shrink *seen = user;
+    im_window *w = seen->window;
+    im_window_placement place;
+    seen->called = true;
+    seen->width = w->width;
+    seen->height = w->height;
+    seen->max_width = w->state->max_width;
+    GetClientRect(w->state->native, &seen->client);
+    if (!seen->place || !im_window_get_placement(w, &place)) return;
+    place.width -= 30;
+    seen->placed = im_window_set_placement(w, &place);
+}
+
+static bool client_is(const RECT *client, int width_dip, int height_dip, int dpi) {
+    return client->right == dip_px(width_dip, dpi) && client->bottom == dip_px(height_dip, dpi);
+}
+
+/* The next resize takes the window to a monitor of another scale, as it does when most of what is left lies there. */
+static WNDPROC crossing_original;
+static int crossing_dpi, crossing_back, crossed_width, crossed_max, crossed_paints, crossed_moves, crossed_x, crossings;
+static im_popup_handle crossed_old, crossed_new;
+static bool crossed_open, crossed_early, crossing_handled, crossing_smaller, crossing_held, crossing_closes;
+
+static LRESULT CALLBACK cross_on_resize(HWND h, UINT message, WPARAM wide, LPARAM longer) {
+    if (message == WM_WINDOWPOSCHANGING && crossing_held) { /* Something else holds the window where it is. */
+        WINDOWPOS *pos = (WINDOWPOS *)longer;
+        if ((pos->flags & SWP_NOSIZE) && !(pos->flags & SWP_NOMOVE)) pos->flags |= SWP_NOMOVE;
+        return 0;
+    }
+    if (message == WM_WINDOWPOSCHANGED && crossing_closes && (((const WINDOWPOS *)longer)->flags & SWP_NOSIZE)) {
+        crossing_closes = false;
+        DestroyWindow(h);
+        return 0;
+    }
+    LRESULT result = crossing_original(h, message, wide, longer);
+    if (message == WM_WINDOWPOSCHANGED && crossing_dpi && !(((const WINDOWPOS *)longer)->flags & SWP_NOSIZE)) {
+        int dpi = crossing_dpi;
+        RECT outer;
+        crossing_dpi = crossing_back; /* The next resize goes to and fro. */
+        if (crossing_back) crossing_back = dpi;
+        GetWindowRect(h, &outer);
+        outer.left += 16; /* Further onto the monitor it came to. */
+        outer.right += 16;
+        outer.top += 8;
+        outer.bottom += 8;
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
+    }
+    return result;
+}
+
+static bool see_dpi_change(im_window *w, const im_event *event) {
+    if (event->kind == IM_WINDOW_MOVED) {
+        crossed_moves++;
+        crossed_x = event->x;
+        crossed_early = crossed_early || w->state->settling;
+    }
+    if (event->kind != IM_DPI_CHANGED) return false;
+    crossings++;
+    crossed_paints = im_win_test_full_invalidates(w);
+    if (crossing_handled) return true;
+    if (crossing_smaller) {
+        crossing_smaller = false;
+        im_window_set_max_size(w, 350, 305);
+    }
+    crossed_width = w->width;
+    crossed_max = w->state->max_width;
+    crossed_open = im_popup_is_open(crossed_old);
+    crossed_new = im_popup_open(w, &(im_popup_config){.anchor = {0, 0, 40, 20}, .width_dip = 60, .height_dip = 40,
+                                                      .anchor_is_client_dip = true});
+    return false;
+}
+
+/* While the shrink is told to the app, the window goes on to a third scale. */
+static void cross_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window *w = user;
+    RECT outer;
+    GetWindowRect(w->state->native, &outer);
+    int dpi = crossed_max;
+    SendMessageW(w->state->native, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
+}
+
+static void close_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window_close(user);
+}
+
+static void reopen_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window *w = user;
+    im_window_close(w);
+    if (im_window_open(w, false)) im_window_set_client_size(w, -1, 0);
+}
+
+static void raise_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window_set_min_size(user, 0, 450);
+}
+
+static void limit_on_dismiss(im_popup_handle handle, void *user) {
+    (void)handle;
+    im_window_set_max_size(user, 400, 0);
+}
+
+static int test_max_size(void) {
+    im_window w = {.title = L"Largest", .width = 500, .height = 400, .min_width = 248, .min_height = 305, .paint = simple_paint};
+    CHECK(!im_window_set_max_size(NULL, 1, 1) && !im_window_set_max_size(&w, 400, 305), "largest size needs an open window");
+    CHECK(im_window_open(&w, false), "open Largest");
+    HWND h = w.state->native;
+    int dpi = (int)GetDpiForWindow(h);
+    RECT client, outer;
+    CHECK(!im_window_set_max_size(&w, 247, 305) && !im_window_set_max_size(&w, 400, 304) && !im_window_set_max_size(&w, -1, 0) &&
+          !im_window_set_max_size(&w, 0, 32768) && im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE &&
+          GetClientRect(h, &client) && client.right == dip_px(500, dpi), "bad limits change nothing");
+    im_win_test_fail_next_invalidate(1);
+    CHECK(!im_window_set_max_size(&w, 400, 305) && GetClientRect(h, &client) && client.right == dip_px(500, dpi) &&
+          client.bottom == dip_px(400, dpi) && im_window_set_client_size(&w, 510, 400) && im_window_set_client_size(&w, 500, 400),
+          "a failed shrink leaves size and limit as they were");
+    im_win_test_fail_next_invalidate(1);
+    im_win_test_set_dpi_fit_faults(0, 0, -1, 0); /* The resize works, its repaint and the way back do not. */
+    CHECK(!im_window_set_max_size(&w, 400, 305) && w.state->pending_dpi_fit_on_restore && w.state->logical_width == 500 &&
+          w.state->logical_height == 400, "a size that could not be put back is owed");
+    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+    CHECK(im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_set_state(&w, IM_WINDOW_NORMAL) &&
+          GetClientRect(h, &client) && client.right == dip_px(500, dpi) && client.bottom == dip_px(400, dpi) &&
+          !w.state->pending_dpi_fit_on_restore, "and comes back with the next restore");
+    im_win_test_fail_next_invalidate(1);
+    im_win_test_set_dpi_fit_faults(0, 0, -1, 0);
+    CHECK(!im_window_set_max_size(&w, 400, 305) && w.state->pending_dpi_fit_on_restore, "a size is owed again");
+    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+    CHECK(im_window_set_max_size(&w, 400, 305) && !w.state->pending_dpi_fit_on_restore && w.width == 400 &&
+          w.state->logical_width == 400 && w.state->logical_height == 305, "but not over a limit that it already keeps");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger after the owed size");
+    w.state->pending_dpi_fit_on_restore = true; /* As a DPI fit that fails leaves it. */
+    CHECK(im_window_set_max_size(&w, 400, 0) && !w.state->pending_dpi_fit_on_restore && GetWindowRect(h, &outer) &&
+          SetWindowPos(h, NULL, 0, 0, outer.right - outer.left - 20, outer.bottom - outer.top, SWP_NOMOVE | SWP_NOZORDER) &&
+          GetClientRect(h, &client) && client.right == dip_px(400, dpi) - 20, "a shrink that holds owes no other size");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 248, 305) && GetWindowRect(h, &outer), "the least size");
+    CHECK(im_window_set_max_size(&w, 248, 305), "the only size");
+    for (int drift = -4; drift <= 4; drift += 8)
+        for (int more = -3; more <= 3; more += 3) {
+            im_win_test_set_frame_drift(drift);
+            CHECK(SetWindowPos(h, NULL, 0, 0, outer.right - outer.left + more, outer.bottom - outer.top + more,
+                               SWP_NOMOVE | SWP_NOZORDER) && GetClientRect(h, &client) && client_is(&client, 248, 305, dpi), "a frame that is not drawn moves neither limit");
+        }
+    im_win_test_set_frame_drift(0);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger after the frames");
+    settled_shrink seen = {.window = &w, .place = true};
+    im_popup_config menu = {.anchor = {0, 0, 40, 20}, .width_dip = 60, .height_dip = 40, .anchor_is_client_dip = true,
+                            .on_dismiss = look_on_dismiss, .user = &seen};
+    im_window_placement place;
+    im_popup_handle popup = im_popup_open(&w, &menu);
+    CHECK(popup && im_window_set_max_size(&w, 400, 305) && seen.called && !im_popup_is_open(popup) && seen.width == 400 &&
+          seen.height == 305 && seen.max_width == 400, "a pop-up closes after the shrink and its limit are done");
+    CHECK(seen.placed && im_window_get_placement(&w, &place) && GetWindowRect(h, &outer) && GetClientRect(h, &client) &&
+          place.width == outer.right - outer.left && client.right < dip_px(400, dpi) && client.right > dip_px(360, dpi),
+          "and its callback can place the window");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger again");
+    seen = (settled_shrink){.window = &w, .place = true};
+    popup = im_popup_open(&w, &menu);
+    im_win_test_fail_next_invalidate(1); /* The resize works, its repaint does not. */
+    CHECK(popup && !im_window_set_max_size(&w, 400, 305) && seen.called && seen.width == 500 && seen.height == 400 &&
+          !seen.max_width && client_is(&seen.client, 500, 400, dpi), "a pop-up closes after a failed shrink is undone");
+    CHECK(seen.placed && im_window_last_error(&w) == IM_WINDOW_ERR_DRAW_FAILED, "and the error is that of the shrink");
+    CHECK(im_window_set_client_size(&w, 500, 400), "larger once more");
+    im_win_test_reset_full_invalidates(&w);
+    CHECK(im_window_set_max_size(&w, 400, 305) && im_win_test_full_invalidates(&w) == 1 && GetClientRect(h, &client) &&
+          client.right == dip_px(400, dpi) && client.bottom == dip_px(305, dpi) && w.width == 400 && w.height == 305,
+          "a larger client shrinks at once");
+    CHECK(GetWindowRect(h, &outer), "outer at the limit");
+    int width = outer.right - outer.left, height = outer.bottom - outer.top;
+    CHECK(SetWindowPos(h, NULL, 0, 0, width + 90, height + 70, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) &&
+          GetWindowRect(h, &outer) && outer.right - outer.left == width && outer.bottom - outer.top == height,
+          "a native resize stops at the limit");
+    im_window_placement placed;
+    CHECK(im_window_get_placement(&w, &placed), "placement at the limit");
+    placed.width += 60;
+    CHECK(im_window_set_placement(&w, &placed) && GetWindowRect(h, &outer) && outer.right - outer.left == width,
+          "placement stops at the limit");
+    CHECK(im_window_set_state(&w, IM_WINDOW_MAXIMIZED) && im_window_get_state(&w) == IM_WINDOW_MAXIMIZED &&
+          GetWindowRect(h, &outer) && outer.right - outer.left <= width && outer.bottom - outer.top <= height &&
+          im_window_set_state(&w, IM_WINDOW_NORMAL) && GetWindowRect(h, &outer) && outer.right - outer.left == width &&
+          outer.bottom - outer.top == height, "maximizing stops at the limit");
+    {
+        im_win_test_set_dpi_fit_faults(0, 0, 1, 0); /* The shrink itself fails. */
+        RECT held, back;
+        CHECK(GetWindowRect(h, &held) && !im_window_set_caption(&w, 32, caption_all_client) && !w.state->caption_test &&
+              GetWindowRect(h, &back) && same_rect(&held, &back) && GetClientRect(h, &client) &&
+              client.bottom == dip_px(305, dpi), "a caption that cannot fit is taken back");
+        im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+        CHECK(im_window_set_caption(&w, 32, caption_all_client) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) && client.bottom == dip_px(305, dpi),
+              "an extended caption keeps the client at the limit");
+        CHECK(im_window_set_state(&w, IM_WINDOW_MAXIMIZED) && GetClientRect(h, &client) && client.bottom == dip_px(305, dpi) &&
+              im_window_set_state(&w, IM_WINDOW_NORMAL) && GetClientRect(h, &client) && client_is(&client, 400, 305, dpi),
+              "also while it is maximized");
+        CHECK(im_window_set_caption_fullscreen(&w, true) && GetClientRect(h, &client) && client.right > dip_px(400, dpi) &&
+              !im_window_set_max_size(&w, 300, 305) && !im_window_set_topmost(&w, true), "full screen refuses both changes");
+        RECT full = client, bounds;
+        CHECK(GetWindowRect(h, &bounds), "full screen bounds");
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&bounds);
+        CHECK(GetClientRect(h, &client) && client.right == full.right && client.bottom == full.bottom &&
+              im_window_set_caption_fullscreen(&w, false) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
+              client.bottom == dip_px(305, dpi), "full screen ignores the limit and it returns afterwards");
+        CHECK(im_window_set_caption(&w, 0, NULL) && im_window_set_client_size(&w, 400, 305), "standard caption again");
+        seen = (settled_shrink){.window = &w};
+        popup = im_popup_open(&w, &menu);
+        CHECK(popup && im_window_set_caption(&w, 32, caption_all_client) && seen.called && seen.height == 305 &&
+              client_is(&seen.client, 400, 305, dpi), "a pop-up closes after the caption is within the limit");
+        CHECK(im_window_set_caption(&w, 0, NULL) && im_window_set_client_size(&w, 400, 305), "standard caption once more");
+    }
+    CHECK(im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_set_caption(&w, 32, caption_all_client) &&
+          im_window_set_state(&w, IM_WINDOW_NORMAL) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
+          client.bottom == dip_px(305, dpi), "a caption set while minimized keeps the limit");
+    CHECK(im_window_set_caption(&w, 0, NULL) && im_window_set_client_size(&w, 400, 305), "standard caption before maximizing");
+    RECT zoomed;
+    CHECK(im_window_set_state(&w, IM_WINDOW_MAXIMIZED) && GetClientRect(h, &zoomed) &&
+          !im_window_set_caption(&w, 32, caption_all_client) && !w.state->caption_test && GetClientRect(h, &client) &&
+          same_rect(&client, &zoomed), "a caption that passes the limit while maximized is refused");
+    CHECK(im_window_set_state(&w, IM_WINDOW_NORMAL) && GetClientRect(h, &client) && client.right == dip_px(400, dpi) &&
+          client.bottom == dip_px(305, dpi), "and the window comes back at the limit");
+    int other = dpi + 48; /* A higher number, so that the frame reckoned for it is not below the real one. */
+    RECT moved = {outer.left, outer.top, outer.left + 700, outer.top + 700};
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&moved);
+    CHECK(GetClientRect(h, &client) && client.right == dip_px(400, other) && client.bottom == dip_px(305, other),
+          "another scale takes the limit along");
+    CHECK(GetWindowRect(h, &moved) &&
+          SetWindowPos(h, NULL, 0, 0, moved.right - moved.left + 90, moved.bottom - moved.top + 70,
+                       SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) && GetClientRect(h, &client) &&
+          client.right == dip_px(400, other) && client.bottom == dip_px(305, other), "and it stops a resize there");
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
+    CHECK(GetClientRect(h, &client) && client.right == dip_px(400, dpi) && client.bottom == dip_px(305, dpi),
+          "and back");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400) && GetWindowRect(h, &moved),
+          "larger before it crosses");
+    crossing_original = (WNDPROC)SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)cross_on_resize);
+    w.event = see_dpi_change;
+    crossing_dpi = other;
+    seen = (settled_shrink){.window = &w};
+    crossed_old = im_popup_open(&w, &menu);
+    crossings = crossed_moves = 0;
+    CHECK(crossed_old && im_window_set_max_size(&w, 400, 305) && GetClientRect(h, &client) && client_is(&client, 400, 305, other) &&
+          w.width == 400 && w.height == 305, "a shrink that ends on another scale holds the limit there");
+    CHECK(GetWindowRect(h, &outer) && outer.left == moved.left + 16 && outer.top == moved.top + 8, "where Windows wants it");
+    CHECK(crossed_moves == 1 && crossed_x == outer.left, "and the app hears of the place");
+    CHECK(crossings == 1 && crossed_width == 400 && crossed_max == 400, "and the app hears of the scale once it does");
+    CHECK(seen.called && !crossed_open && im_popup_is_open(crossed_new), "after its pop-ups closed, so a new one stays");
+    CHECK(SetWindowPos(h, NULL, moved.left, moved.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) && crossed_moves == 2 &&
+          crossed_x == moved.left, "and of the way back");
+    im_popup_close(crossed_new);
+    im_popup_config travel = menu;
+    travel.on_dismiss = cross_on_dismiss;
+    travel.user = &w;
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    im_popup_close(crossed_new);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400) && im_popup_open(&w, &travel),
+          "larger before two more scales");
+    crossings = 0;
+    crossing_dpi = other;
+    crossed_max = other + 24;
+    crossed_old = 0;
+    CHECK(im_window_set_max_size(&w, 400, 305) && w.state->current_dpi == other + 24 && crossings == 1,
+          "a callback that changes the scale again leaves one notice");
+    im_popup_close(crossed_new);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    im_popup_close(crossed_new);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger before it goes to and fro");
+    crossing_dpi = other;
+    crossing_back = dpi;
+    crossed_moves = 0;
+    w.state->last_notified_left--; /* The app knows another place, so it hears of this one, but not halfway. */
+    CHECK(GetWindowRect(h, &outer) && !im_window_set_max_size(&w, 400, 305) && crossed_moves == 1 && !crossed_early && im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE &&
+          w.state->current_dpi == dpi && GetClientRect(h, &client) && client_is(&client, 500, 400, dpi) && !w.state->max_width,
+          "a window that changes monitors with each size does not go below its least size");
+    RECT back;
+    CHECK(GetWindowRect(h, &back) && same_rect(&back, &outer), "and goes back to its place");
+    CHECK(im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_get_placement(&w, &place) &&
+          place.left == outer.left && place.top == outer.top && place.width == outer.right - outer.left &&
+          place.height == outer.bottom - outer.top && im_window_set_state(&w, IM_WINDOW_NORMAL), "which is also what it saves");
+    im_popup_close(crossed_new);
+    crossing_dpi = 0;
+    CHECK(im_window_set_client_size(&w, 500, 480), "tall enough for either scale");
+    crossing_dpi = other;
+    crossing_back = dpi;
+    crossing_held = true;
+    CHECK(!im_window_set_max_size(&w, 400, 305) && im_window_last_error(&w) == IM_WINDOW_ERR_DRAW_FAILED,
+          "a place that does not come back is no way back");
+    crossing_held = false;
+    im_popup_close(crossed_new);
+    crossing_dpi = crossing_back = 0;
+    CHECK(im_window_set_client_size(&w, 500, 480), "the size again after it was held");
+    crossing_dpi = other;
+    crossing_back = dpi;
+    CHECK(im_window_set_max_size(&w, 400, 0) && w.state->current_dpi == other && GetClientRect(h, &client) &&
+          client.right == dip_px(400, dpi) && w.width < 400 && w.width >= 248 && w.height >= 305 && w.state->logical_width == w.width,
+          "and otherwise ends within the limits");
+    CHECK(im_win_test_full_invalidates(&w) == crossed_paints + 1, "and is painted after the app heard of the scale");
+    crossing_dpi = crossing_back = 0;
+    im_popup_close(crossed_new);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    im_popup_close(crossed_new);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger before an app that shrinks it more");
+    crossing_dpi = other;
+    crossing_smaller = true;
+    crossed_moves = 0;
+    CHECK(im_window_set_max_size(&w, 400, 305) && w.width == 350 && GetWindowRect(h, &outer) && crossed_moves == 1 &&
+          crossed_x == outer.left, "a smaller limit from the callback leaves the notice of the place");
+    im_popup_close(crossed_new);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    im_popup_close(crossed_new);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger before an app that handles it");
+    im_popup_config inner = menu;
+    inner.on_dismiss = limit_on_dismiss;
+    inner.user = &w;
+    crossed_moves = 0;
+    w.state->last_notified_left = moved.left; /* The way back above was not told. */
+    w.state->last_notified_top = moved.top;
+    crossing_dpi = other;
+    CHECK(im_popup_open(&w, &inner) && !im_window_set_client_size(&w, 480, 400) && w.state->max_width == 400 &&
+          GetWindowRect(h, &outer) && crossed_moves == 1 && crossed_x == outer.left, "a move by a shrink inside another resize is told");
+    im_popup_close(crossed_new);
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    im_popup_close(crossed_new);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger after a shrink inside a resize");
+    crossing_dpi = other;
+    crossing_handled = true;
+    CHECK(im_window_set_max_size(&w, 400, 305) && im_win_test_full_invalidates(&w) == crossed_paints + 1, "an app that handles it is painted once");
+    crossing_handled = false;
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    im_popup_close(crossed_new);
+    im_popup_config limits = menu;
+    limits.on_dismiss = limit_on_dismiss;
+    limits.user = &w;
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400) && im_popup_open(&w, &limits),
+          "larger before a limit in the middle of a new scale");
+    crossings = 0;
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&moved);
+    CHECK(crossings == 1 && w.width == 400 && GetClientRect(h, &client) && client.right == dip_px(400, other),
+          "a callback that limits the size leaves the notice of the scale");
+    im_popup_close(crossed_new);
+    SetWindowLongPtrW(h, GWLP_WNDPROC, (LONG_PTR)crossing_original);
+    w.event = NULL;
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 400, 305) && im_window_set_max_size(&w, 400, 305),
+          "at the limit after the crossings");
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&moved);
+    CHECK(GetClientRect(h, &client) && client_is(&client, 400, 305, dpi), "back from the crossing");
+    CHECK(!im_window_set_client_size(&w, 401, 305) && !im_window_set_client_size(&w, 400, 306) &&
+          !im_window_set_min_size(&w, 401, 0) && im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE && w.min_width == 248,
+          "sizes above the limit are refused");
+    CHECK(im_window_set_client_size(&w, 248, 305) && im_window_set_state(&w, IM_WINDOW_MINIMIZED) &&
+          !im_window_set_max_size(&w, 300, 305) && im_window_set_max_size(&w, 0, 0) &&
+          im_window_set_state(&w, IM_WINDOW_NORMAL) && im_window_set_client_size(&w, 500, 400), "a cleared limit is gone");
+    CHECK(GetWindowRect(h, &outer) && GetClientRect(h, &client) &&
+          SetWindowPos(h, NULL, 0, 0, outer.right - outer.left, outer.bottom - outer.top - client.bottom + dip_px(400, dpi) - 1,
+                       SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) && im_window_set_max_size(&w, 400, 0) &&
+          GetClientRect(h, &client) && client.right == dip_px(400, dpi) && client.bottom == dip_px(400, dpi) - 1,
+          "an axis without a limit keeps its pixels");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 300, 400), "smaller, without a limit");
+    im_popup_config limiter = menu;
+    limiter.on_dismiss = limit_on_dismiss;
+    limiter.user = &w;
+    CHECK(im_popup_open(&w, &limiter) && !im_window_set_client_size(&w, 500, 400) && GetClientRect(h, &client) &&
+          client_is(&client, 400, 400, dpi) && w.width == 400 && w.state->logical_width == 400,
+          "a limit set by a callback of a resize has the last word");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "back to the first size");
+    im_popup_config nested = menu;
+    nested.on_dismiss = limit_on_dismiss;
+    nested.user = &w;
+    CHECK(im_window_set_min_size(&w, 0, 0) && im_popup_open(&w, &nested) && !im_window_set_client_size(&w, 60, 400) &&
+          im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE && w.state->max_width == 400 && GetClientRect(h, &client) &&
+          client_is(&client, 400, 400, dpi) && w.width == 400 && w.state->logical_width == 400 && !w.state->pending_dpi_fit_on_restore,
+          "a resize that fails comes back within a limit that a callback set");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400) && im_window_set_min_size(&w, 248, 305),
+          "back to the first size again");
+    nested.on_dismiss = raise_on_dismiss;
+    CHECK(im_window_set_min_size(&w, 0, 0) && im_popup_open(&w, &nested) && !im_window_set_client_size(&w, 60, 480) &&
+          im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE && GetClientRect(h, &client) && client_is(&client, 500, 450, dpi) &&
+          w.height == 450 && w.state->logical_height == 450 && !w.state->pending_dpi_fit_on_restore,
+          "or within a least size that it set");
+    CHECK(im_window_set_min_size(&w, 248, 305) && im_window_set_client_size(&w, 500, 400), "and to the first size once more");
+    im_window_placement elsewhere;
+    nested.on_dismiss = limit_on_dismiss;
+    CHECK(im_popup_open(&w, &nested) && im_window_get_placement(&w, &elsewhere), "a pop-up before a placement that fails");
+    elsewhere.left += 30;
+    im_win_test_fail_next_placement_pos(-1);
+    CHECK(!im_window_set_placement(&w, &elsewhere) && w.state->max_width == 400 && GetClientRect(h, &client) &&
+          client_is(&client, 400, 400, dpi) && w.width == 400 && w.state->logical_width == 400 && GetWindowRect(h, &outer) &&
+          im_window_get_placement(&w, &elsewhere) && elsewhere.width == outer.right - outer.left,
+          "a placement that fails comes back within a limit that a callback set");
+    im_win_test_fail_next_placement_pos(0);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "the first size after the placement");
+    im_window gone = {.title = L"Gone", .width = 500, .height = 400, .min_width = 248, .min_height = 305, .paint = simple_paint};
+    CHECK(im_window_open(&gone, false), "open Gone");
+    crossing_original = (WNDPROC)SetWindowLongPtrW(gone.state->native, GWLP_WNDPROC, (LONG_PTR)cross_on_resize);
+    crossing_dpi = other;
+    crossing_back = dpi;
+    crossing_closes = true;
+    CHECK(!im_window_set_max_size(&gone, 400, 305) && !crossing_closes && im_window_last_error(&gone) == IM_WINDOW_ERR_NOT_OPEN,
+          "a window that closes on its way back is left alone");
+    crossing_dpi = crossing_back = 0;
+    im_window again = {.title = L"Again", .width = 500, .height = 400, .paint = simple_paint};
+    im_popup_config reopen = menu;
+    reopen.user = &again;
+    reopen.on_dismiss = close_on_dismiss;
+    CHECK(im_window_open(&again, false) && im_popup_open(&again, &reopen), "open one that closes");
+    im_window_set_max_size(&again, 400, 305);
+    CHECK(!again.state, "a callback can close the window that is told");
+    reopen.on_dismiss = reopen_on_dismiss;
+    again.width = 500;
+    again.height = 400;
+    CHECK(im_window_open(&again, false) && im_popup_open(&again, &reopen), "open Again");
+    im_window_set_max_size(&again, 400, 305);
+    CHECK(again.state && im_window_last_error(&again) == IM_WINDOW_ERR_INVALID_SIZE && !again.state->max_width &&
+          im_window_close(&again), "a window that a callback opens in its place keeps its own error");
+    /* Windows keeps a captioned window about 118 client DIPs wide, whatever the tracking size says. */
+    CHECK(im_window_set_min_size(&w, 60, 60) && !im_window_set_max_size(&w, 60, 60) &&
+          im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE && GetClientRect(h, &client) &&
+          client.right == dip_px(500, dpi) && client.bottom == dip_px(400, dpi), "a limit Windows does not allow is refused");
+    CHECK(im_window_set_max_size(&w, 160, 60) && im_window_set_min_size(&w, 0, 0) && GetWindowRect(h, &outer) &&
+          SetWindowPos(h, NULL, 0, 0, outer.right - outer.left + 50, outer.bottom - outer.top + 50,
+                       SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) &&
+          GetClientRect(h, &client) && client.right == dip_px(160, dpi) && client.bottom == dip_px(60, dpi),
+          "a small limit holds without a least size");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_min_size(&w, 248, 305) &&
+          im_window_set_client_size(&w, 500, 400), "back to the first size again");
+    CHECK(im_window_set_max_size(&w, 500, 400) && im_window_close(&w) && im_window_open(&w, false) &&
+          im_window_set_client_size(&w, 520, 420) && im_window_close(&w), "a limit ends with the window");
+    return 0;
+}
+
 static int test_frame_and_icons(void) {
-    if (test_caption_restore()) return 1;
+    if (test_caption_restore() || test_topmost() || test_max_size()) return 1;
     im_window wa = { .title = L"FrameA", .width = 300, .height = 240, .min_width = 240, .min_height = 180, .title_bar_height = 32, .paint = simple_paint };
     im_window wb = { .title = L"FrameB", .width = 200, .height = 150, .min_width = 0, .min_height = 0, .title_bar_height = 0, .paint = simple_paint };
     CHECK(im_window_open(&wa, false) && im_window_open(&wb, false), "open FrameA and FrameB");
@@ -976,6 +1508,36 @@ static int test_frame_and_icons(void) {
     CHECK(saw_min, "native minimise button");
     CHECK(saw_max, "native maximise button for snap layouts");
     CHECK(saw_close, "native close button");
+    int button = caption_client.right - metrics.right_inset;
+    while (button < caption_client.right && SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(caption_top.x + button, cy)) != HTMINBUTTON)
+        button++;
+    own_left = button;
+    own_right = own_left + dip_px(20, dpi_a);
+    LPARAM shared = MAKELPARAM(caption_top.x + own_right - 2, cy);
+    CHECK(SendMessageW(ha, WM_NCHITTEST, 0, shared) == HTCLIENT,
+          "a control of the app keeps what it shares with a native button");
+    CHECK(SendMessageW(ha, WM_NCHITTEST, 0, MAKELPARAM(caption_top.x + own_right + 2, cy)) == HTMINBUTTON,
+          "the rest of the button stays native");
+    void (*plain)(im_window *, im_canvas *) = wa.paint;
+    wa.paint = paint_caption_control;
+    CHECK(InvalidateRect(ha, NULL, FALSE) && !SendMessageW(ha, WM_PAINT, 0, 0), "paint with a control inside the native buttons");
+    const uint32_t *shared_row = wa.buffer + (size_t)(cy - caption_top.y) * (size_t)caption_client.right;
+    CHECK(shared_row[own_left + 1] == 0xff336699u && shared_row[own_right - 2] == 0xff336699u && !shared_row[own_right + 2],
+          "and is painted there, over the native button");
+    probe_rest = IM_CAPTION_CLIENT; /* As an app that gives a native point to Windows answers. */
+    for (int own = 1; own >= 0; own--) {
+        if (!own) own_left = own_right = 0;
+        SendMessageW(ha, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(dip_px(30, dpi_a), dip_px(60, dpi_a)));
+        CHECK(wa.state->mouse_captured, "a press before a drag to the native buttons");
+        wa.state->mouse_inside = true;
+        SendMessageW(ha, WM_LBUTTONUP, 0, MAKELPARAM(button + dip_px(20, dpi_a) - 2, cy - caption_top.y));
+        CHECK(!wa.state->mouse_captured && wa.state->mouse_inside == (own == 1), "a drag that ends on a native button has left the client");
+    }
+    probe_rest = IM_CAPTION_DRAG;
+    CHECK(InvalidateRect(ha, NULL, FALSE) && !SendMessageW(ha, WM_PAINT, 0, 0) && !shared_row[button + 1],
+          "without it the native button is left whole");
+    wa.paint = plain;
+    CHECK(SendMessageW(ha, WM_NCHITTEST, 0, shared) == HTMINBUTTON, "and without it so does all");
     RECT restored_client, full_client;
     MONITORINFO display = {.cbSize = sizeof(display)};
     CHECK(GetMonitorInfoW(MonitorFromWindow(ha, MONITOR_DEFAULTTONEAREST), &display), "caption monitor");
@@ -1020,6 +1582,15 @@ static int test_frame_and_icons(void) {
             MSG press;
             CHECK(PeekMessageW(&press, ha, WM_NCLBUTTONDOWN, WM_NCLBUTTONDOWN, PM_REMOVE), "read icon press");
             DispatchMessageW(&press);
+            CHECK(caption_opened == route, "a pressed icon waits for the release, which would close the menu");
+            const UINT ends[] = {WM_LBUTTONUP, WM_CANCELMODE, WM_ACTIVATE, WM_NCMOUSEMOVE, WM_NCLBUTTONUP};
+            for (int end = 0; end < 5; end++) { /* The last two are the pointer that comes back and a release on the drag region. */
+                SendMessageW(ha, ends[end], end >= 3 ? HTCAPTION : WA_INACTIVE, end >= 3 ? at : 0);
+                SendMessageW(ha, WM_NCLBUTTONUP, HTSYSMENU, at);
+                CHECK(caption_opened == route, "a press that ended elsewhere leaves the menu closed");
+                SendMessageW(ha, WM_NCLBUTTONDOWN, HTSYSMENU, at);
+            }
+            SendMessageW(ha, WM_NCLBUTTONUP, HTSYSMENU, at);
         } else SendMessageW(ha, WM_SYSCOMMAND, SC_KEYMENU, VK_SPACE);
         KillTimer(ha, timer);
         CHECK(!caption_timeout, "caption menu responded to the posted keys");
@@ -5596,6 +6167,109 @@ static int test_key_repeat_delivery(void) {
     return 0;
 }
 
+/* What Windows posts for keypad keys and Shift, with the keyboard state it leaves beside each message. */
+static int test_keypad_and_shift(void) {
+    enum { UP = 1, NUM = 2, SHIFT = 4, WIDE = 8, LOST = 16, REPEAT = 32 };
+    enum { L = 0x2A, R = 0x36 };
+    static const uint8_t scan[9] = {0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49};
+    static const uint8_t navigation[9] = {VK_END, VK_DOWN, VK_NEXT, VK_LEFT, VK_CLEAR, VK_RIGHT, VK_HOME, VK_UP, VK_PRIOR};
+    static const struct { uint8_t key, scan, flags, digit; bool shift; } steps[] = {
+        /* Num Lock and Shift: a feigned release, the digit as navigation with a repeat, then Shift again. */
+        {VK_SHIFT, L, NUM | SHIFT, 0, true}, {VK_SHIFT, L, NUM | UP, 0, false},
+        {VK_END, 0x4F, NUM, 1, true}, {VK_END, 0x4F, NUM | REPEAT, 1, true}, {VK_END, 0x4F, NUM | UP, 1, true},
+        {VK_SHIFT, L, NUM | SHIFT, 0, true}, {'5', 0x06, NUM | SHIFT, 0, true}, {'5', 0x06, NUM | SHIFT | UP, 0, true},
+        /* A genuine release, then the bare digit. */
+        {VK_SHIFT, L, NUM | UP, 0, false}, {VK_NUMPAD1, 0x4F, NUM, 1, false}, {VK_NUMPAD1, 0x4F, NUM | UP, 1, false},
+        /* A genuine release while the digit is still down. */
+        {VK_SHIFT, R, NUM | SHIFT, 0, true}, {VK_SHIFT, R, NUM | UP, 0, false}, {VK_UP, 0x48, NUM, 8, true},
+        {VK_SHIFT, R, NUM | UP, 0, false}, {VK_UP, 0x48, NUM | REPEAT, 8, false}, {VK_UP, 0x48, NUM | UP, 8, false},
+        {'A', 0x1E, NUM, 0, false},
+        /* Both Shift keys: one goes while the digit is down, the other still counts. */
+        {VK_SHIFT, L, NUM | SHIFT, 0, true}, {VK_SHIFT, R, NUM | SHIFT, 0, true},
+        {VK_SHIFT, L, NUM | UP, 0, true}, {VK_SHIFT, R, NUM | UP, 0, false}, {VK_HOME, 0x47, NUM, 7, true},
+        {VK_SHIFT, L, NUM | UP, 0, true}, {VK_HOME, 0x47, NUM | UP, 7, true}, {VK_SHIFT, R, NUM | UP, 0, false},
+        {'A', 0x1E, NUM, 0, false},
+        /* Navigation from the keypad without any Shift message, as an injected key can be, then a letter. */
+        {VK_END, 0x4F, NUM, 1, true}, {'A', 0x1E, NUM, 0, false}, {VK_END, 0x4F, NUM, 1, true},
+        {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false},
+        /* A Shift that was down before this window had the keyboard, then lost focus while feigned. */
+        {VK_NEXT, 0x51, NUM, 3, true}, {0, 0, LOST | NUM, 0, false}, {VK_NEXT, 0x51, NUM | UP, 3, false},
+        /* The keyboard comes here while a digit repeats, with and without Shift. */
+        {0, 0, LOST | NUM, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, true}, {VK_END, 0x4F, NUM | REPEAT, 1, true},
+        {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false}, {0, 0, LOST | NUM, 0, false},
+        {VK_NUMPAD1, 0x4F, NUM | REPEAT, 1, false}, {VK_NUMPAD1, 0x4F, NUM | UP, 1, false},
+        /* The same, but another key is let go first, and then the same with Shift let go first. */
+        {0, 0, LOST | NUM, 0, false}, {'A', 0x1E, NUM | UP, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, true},
+        {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false}, {0, 0, LOST | NUM, 0, false},
+        {VK_SHIFT, L, NUM | UP, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, false}, {VK_END, 0x4F, NUM | UP, 1, false},
+        /* Another key let go between two repeats, and the first of two digits let go, tell nothing of Shift. */
+        {0, 0, LOST | NUM, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, true}, {'A', 0x1E, NUM | UP, 0, true},
+        {VK_END, 0x4F, NUM | REPEAT, 1, true}, {VK_DOWN, 0x50, NUM, 2, true}, {VK_END, 0x4F, NUM | UP, 1, true},
+        {VK_DOWN, 0x50, NUM | REPEAT, 2, true}, {VK_DOWN, 0x50, NUM | UP, 2, true}, {'A', 0x1E, NUM | UP, 0, false},
+        /* What one digit told does not pass to the repeats of another. */
+        {0, 0, LOST | NUM, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, true}, {VK_NUMPAD2, 0x50, NUM | REPEAT, 2, false},
+        {VK_NUMPAD2, 0x50, NUM | UP, 2, false},
+        /* Num Lock off: navigation with and without Shift. */
+        {VK_LEFT, 0x4B, 0, 4, false}, {VK_LEFT, 0x4B, UP, 4, false}, {VK_SHIFT, L, SHIFT, 0, true},
+        {VK_LEFT, 0x4B, SHIFT, 4, true}, {VK_LEFT, 0x4B, SHIFT | UP, 4, true}, {VK_SHIFT, L, UP, 0, false},
+        {VK_CLEAR, 0x4C, 0, 5, false},
+        /* The separate navigation keys, keypad 0, Enter and decimal, the number row and odd messages. */
+        {VK_END, 0x4F, WIDE | NUM, 0, false}, {VK_UP, 0x48, WIDE, 0, false}, {VK_NUMPAD0, 0x52, NUM, 0, false},
+        {VK_INSERT, 0x52, 0, 0, false}, {VK_RETURN, 0x1C, WIDE, 0, false}, {VK_DECIMAL, 0x53, NUM, 0, false},
+        {'1', 0x02, NUM, 0, false}, {'A', 0x4F, NUM, 0, false}, {VK_END, 0, NUM, 0, false},
+        {VK_NUMPAD6, 0, NUM, 0, false}, {VK_NUMPAD6, 0x4F, NUM, 0, false}
+    };
+    kr_rec rec = {0};
+    im_window w = {.title = L"Keypad", .width = 200, .height = 120, .paint = tm_paint, .event = kr_on_event, .user = &rec};
+    BYTE saved[256], state[256];
+    typedef BOOL (WINAPI *get_keys_fn)(PBYTE);
+    typedef BOOL (WINAPI *set_keys_fn)(LPBYTE);
+    HMODULE user = GetModuleHandleW(L"user32.dll");
+    get_keys_fn get_keys = user ? (get_keys_fn)(void *)GetProcAddress(user, "GetKeyboardState") : NULL;
+    set_keys_fn set_keys = user ? (set_keys_fn)(void *)GetProcAddress(user, "SetKeyboardState") : NULL;
+    if (!get_keys || !set_keys || !get_keys(saved) || !im_window_open(&w, false)) {
+        write_str("keypad: open failed\n");
+        return 1;
+    }
+    for (int i = 0; i < 256; ++i) state[i] = saved[i];
+    HWND h = w.state->native;
+    int bad = 0;
+    int count = (int)(sizeof(steps) / sizeof(steps[0]));
+    for (int i = 0; i < count + 36 && !bad; ++i) {
+        /* After the steps, every digit down and up under both Num Lock settings. */
+        int n = i - count, pad = n / 4;
+        bool all = n >= 0, num = all ? (n & 2) != 0 : (steps[i].flags & NUM) != 0;
+        bool up = all ? (n & 1) != 0 : (steps[i].flags & UP) != 0, held = !all && (steps[i].flags & SHIFT) != 0;
+        bool repeat = !all && (steps[i].flags & REPEAT) != 0, wide = !all && (steps[i].flags & WIDE) != 0;
+        WPARAM key = all ? (WPARAM)(num ? VK_NUMPAD1 + pad : navigation[pad]) : steps[i].key;
+        LPARAM info = (LPARAM)(1u | (uint32_t)(all ? scan[pad] : steps[i].scan) << 16 | (wide ? 1u << 24 : 0u) |
+                               (up || repeat ? 1u << 30 : 0u) | (up ? 1u << 31 : 0u));
+        state[VK_SHIFT] = held ? 0x80 : 0;
+        state[VK_CONTROL] = state[VK_MENU] = 0;
+        state[VK_NUMLOCK] = num ? 1 : 0;
+        set_keys(state);
+        rec.count = 0;
+        if (!all && (steps[i].flags & LOST)) {
+            SendMessageW(h, WM_KILLFOCUS, 0, 0);
+            continue;
+        }
+        SendMessageW(h, up ? WM_KEYUP : WM_KEYDOWN, key, info);
+        const im_event *e = &rec.events[0];
+        bad = rec.count != 1 || e->key != (int)key || e->keypad_digit != (all ? pad + 1 : steps[i].digit) ||
+              e->physical_shift != (!all && steps[i].shift) || e->mods != (held ? IM_MOD_SHIFT : 0u) ||
+              e->key_repeat != repeat;
+        if (bad) {
+            char line[] = "keypad: step 00 mismatch\n";
+            line[13] = (char)('0' + i / 10 % 10);
+            line[14] = (char)('0' + i % 10);
+            write_str(line);
+        }
+    }
+    set_keys(saved);
+    im_window_close(&w);
+    return bad;
+}
+
 typedef struct ms_rec {
     im_event events[64];
     int count;
@@ -6652,6 +7326,7 @@ int im_main(void) {
     if (wcs_contains(cmdline, L"--only-caption")) return test_frame_and_icons() != 0 ? 4 : 0;
     if (wcs_contains(cmdline, L"--only-mouse-buttons")) return test_mouse_buttons_and_double_click() != 0 ? 14 : 0;
     if (wcs_contains(cmdline, L"--only-key-repeat")) return test_key_repeat_delivery() != 0 ? 15 : 0;
+    if (wcs_contains(cmdline, L"--only-keypad")) return test_keypad_and_shift() != 0 ? 23 : 0;
     if (wcs_contains(cmdline, L"--only-minimize-session")) return test_minimize_and_session_lock_events() != 0 ? 16 : 0;
     if (wcs_contains(cmdline, L"--only-placement")) return test_window_placement_and_moved() != 0 ? 17 : 0;
 
@@ -6670,6 +7345,7 @@ int im_main(void) {
     if (test_native_frame_theme_mode() != 0) return 13;
     if (test_mouse_buttons_and_double_click() != 0) return 14;
     if (test_key_repeat_delivery() != 0) return 15;
+    if (test_keypad_and_shift() != 0) return 23;
     if (test_minimize_and_session_lock_events() != 0) return 16;
     if (test_window_placement_and_moved() != 0) return 17;
     write_str("test-windows OK\n");

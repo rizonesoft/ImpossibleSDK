@@ -128,6 +128,10 @@ typedef struct im_event {
     bool key_repeat;              /* true on IM_KEY_DOWN when the key was already down before the message (Windows lParam bit 30) */
     bool minimized;               /* true when minimized on IM_WINDOW_MINIMIZED_CHANGED; false when restored/unminimized */
     bool session_locked;          /* true when locked on IM_SESSION_LOCK_CHANGED; false when unlocked */
+    uint8_t keypad_digit;         /* 1..9 on IM_KEY_DOWN / IM_KEY_UP of that key of the numeric keypad, also when Num Lock or
+                                     Shift makes `key` a navigation key; 0 for every other key, keypad 0 included */
+    bool physical_shift;          /* true on IM_KEY_DOWN / IM_KEY_UP while a Shift key is held. With Num Lock on, Windows
+                                     releases Shift around a keypad key, so `mods` lacks IM_MOD_SHIFT there */
 } im_event;
 
 /* System backdrop material requested for a top-level window (Windows 11 DWMWA_SYSTEMBACKDROP_TYPE). */
@@ -304,8 +308,24 @@ bool im_window_set_min_size(im_window *window, int min_width_dip, int min_height
 
 /* Resize an open normal top-level window's client area to logical 96-DPI DIP dimensions (1..32767) at its current DPI.
    Returns false and leaves the window unchanged (setting window->last_error) if window is NULL, not open,
-   minimized or maximized, dimensions are out of range or below min_width/min_height, or native sizing/redraw fails. */
+   minimized or maximized, dimensions are out of range, below min_width/min_height or above im_window_set_max_size, or native sizing/redraw fails.
+   A change that a pop-up's on_dismiss makes in between stays: a largest size set there also cuts the size that comes back. */
 bool im_window_set_client_size(im_window *window, int width_dip, int height_dip);
+
+/* Set the largest client size of an open window at 96 DPI (1..32767, 0 clears that axis). A larger client shrinks to it at once,
+   and it limits dragging, placement and maximizing until it is changed or the window closes. A limit needs the normal
+   state and must not be below the least size, nor below what Windows allows: about 118 wide with a title bar. Pop-ups of
+   a window that shrinks close after the change, and only then does it hear of a new scale. Returns false and changes nothing for a window that is not open, for
+   child and full-screen windows, and from a non-UI thread. While no window is open there is no UI thread, and then
+   last_error stays as it was too. */
+bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height_dip);
+
+/* Keep an open top-level window in front of ordinary windows, or return it to the ordinary order together with the
+   windows it owns. Size, place, state and activation do not change, and it lasts until it is changed or the window
+   closes. Returns false and changes nothing for a window that is not open, for child, owned and full-screen windows
+   (an owned window follows its owner), from a non-UI thread, and when Windows refuses. While no window is open there
+   is no UI thread, and then last_error stays as it was too. */
+bool im_window_set_topmost(im_window *window, bool topmost);
 
 /* Request normal, minimized, or maximized state on an open window. Returns false if not open or invalid. */
 bool im_window_set_state(im_window *window, im_window_state_kind state);
@@ -324,9 +344,10 @@ bool im_window_get_placement(const im_window *window, im_window_placement *out);
    Returns false without mutating prior configuration or live state on invalid arguments, wrong thread, or native failure. */
 bool im_window_set_placement(im_window *window, const im_window_placement *placement);
 
-/* The app classifies the client portion of an extended caption. Native buttons and resize borders take priority. */
+/* The app classifies the client portion of an extended caption. Native buttons and resize borders take priority, but a
+   control of the app keeps the points it shares with a native button, as in a window too narrow for both. */
 typedef enum im_caption_hit {
-    IM_CAPTION_DRAG, IM_CAPTION_CLIENT, IM_CAPTION_ICON
+    IM_CAPTION_DRAG, IM_CAPTION_CLIENT, IM_CAPTION_ICON, IM_CAPTION_CONTROL
 } im_caption_hit;
 
 /* Read-only hit test on the UI thread. Coordinates are client device pixels. Do not dispatch messages or mutate window. */
@@ -339,7 +360,9 @@ typedef struct im_caption_metrics {
 } im_caption_metrics;
 
 /* Extend the top-level frame into the client, retaining native caption buttons. Pass zero and NULL to restore it.
-   On failure the previous hit test remains installed. Retry even with the previous arguments to repair the frame. */
+   On failure the previous hit test remains installed. Retry even with the previous arguments to repair the frame.
+   The client gains the title bar's height, and a window at im_window_set_max_size shrinks to stay within it. A maximized
+   one cannot, and refuses. */
 bool im_window_set_caption(im_window *window, int height_dip, im_caption_test test);
 
 /* Present a normal captioned window across its monitor. Pass false to restore its frame and bounds. */

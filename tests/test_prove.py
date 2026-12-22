@@ -1,11 +1,17 @@
 """A proof is of a commit."""
+import contextlib
+import errno
 import importlib.util
+import io
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
+import uuid
 from pathlib import Path
 from unittest import mock
 
@@ -252,6 +258,142 @@ class CiSharding(unittest.TestCase):
         for bad in ("0/4", "5/4", "1/0", "bad", "1/2/3"):
             with self.assertRaises(ValueError):
                 sdk_build._shard_modules(tests_dir, bad)
+
+
+@unittest.skipIf(os.name == "nt", "the marks are read from /proc")
+class NothingOutlivesTheLimit(unittest.TestCase):
+    @staticmethod
+    def lives(pid):
+        try:
+            return ") Z" not in Path(f"/proc/{pid}/stat").read_text()
+        except OSError:  # reaped, perhaps just now
+            return False
+
+    def test_a_process_that_two_looks_miss_is_killed(self):
+        look, found, mark = prove._kill_marked_once_linux, [], f"<{uuid.uuid4().hex}>"
+
+        def blind_at_first(mark):
+            found.append(0 if len(found) < 2 else look(mark))
+            return found[-1]
+
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], env={**os.environ, "MARKS": mark})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        with mock.patch.object(prove, "_kill_marked_once_linux", blind_at_first):
+            prove._kill_marked_linux(mark)
+        self.assertEqual(child.wait(timeout=10), -9)
+        self.assertGreater(found[-4], 0)  # after the last find, three looks in a row
+        self.assertEqual(found[-3:], [0, 0, 0])
+
+    def end(self, pid, told):
+        """Kill the process that has told in its command line. The number alone can be another run's by now."""
+        try:
+            handle = os.pidfd_open(pid)
+        except ProcessLookupError:
+            return
+        try:
+            if told.encode() in Path(f"/proc/{pid}/cmdline").read_bytes():
+                signal.pidfd_send_signal(handle, signal.SIGKILL)
+        except (FileNotFoundError, ProcessLookupError):
+            pass
+        finally:
+            os.close(handle)
+
+    def test_the_end_of_a_test_spares_a_number_that_is_another_ones(self):
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.end(child.pid, "<not told>")
+        self.assertIsNone(child.poll())
+        self.end(child.pid, "sleep(120)")
+        self.assertEqual(child.wait(timeout=10), -9)
+
+    def test_a_look_that_fails_is_not_an_empty_one(self):
+        with mock.patch.object(os, "pidfd_open", side_effect=OSError(errno.ENFILE, "no handle is left")), self.assertRaises(RuntimeError) as told:
+            prove._kill_marked_linux(f"<{uuid.uuid4().hex}>", limit=0.1)
+        self.assertEqual(told.exception.__cause__.errno, errno.ENFILE)
+
+    def test_a_process_that_cannot_be_looked_at_spares_no_other(self):
+        """Every process but the marked one refuses: it goes all the same, and the failure is told."""
+        mark, look = f"<{uuid.uuid4().hex}>", os.pidfd_open
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], env={**os.environ, "MARKS": mark})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+
+        def refuse(pid):
+            if pid != child.pid:
+                raise OSError(errno.EMFILE, "no handle is left")
+            return look(pid)
+
+        with mock.patch.object(os, "pidfd_open", refuse), self.assertRaises(RuntimeError):
+            prove._kill_marked_linux(mark, limit=2)
+        self.assertEqual(child.wait(timeout=10), -9)
+
+    def test_an_environment_that_cannot_be_read_spares_no_other(self):
+        mark, read = f"<{uuid.uuid4().hex}>", Path.read_bytes
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], env={**os.environ, "MARKS": mark})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+
+        def refuse(path):
+            if path != Path(f"/proc/{child.pid}/environ"):
+                raise OSError(errno.EMFILE, "no handle is left")
+            return read(path)
+
+        with mock.patch.object(Path, "read_bytes", refuse), self.assertRaises(RuntimeError):
+            prove._kill_marked_linux(mark, limit=2)
+        self.assertEqual(child.wait(timeout=10), -9)
+
+    def test_without_a_list_of_processes_the_groups_are_enough(self):
+        """The tree's own groups are killed before the marks are looked for, and it is told that this was all."""
+        told = io.StringIO()
+        with mock.patch.object(os, "listdir", side_effect=OSError(errno.ENFILE, "no handle is left")), contextlib.redirect_stderr(told):
+            prove._kill_marked_linux(f"<{uuid.uuid4().hex}>", unlisted=0.1)
+        self.assertIn("only the groups", told.getvalue())
+
+    def test_a_list_that_fails_a_few_times_is_asked_for_again(self):
+        mark, names, fails = f"<{uuid.uuid4().hex}>", os.listdir, iter(range(5))
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], env={**os.environ, "MARKS": mark})
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+
+        def listdir(path):
+            if next(fails, None) is not None:
+                raise OSError(errno.ENFILE, "no handle is left")
+            return names(path)
+
+        with mock.patch.object(os, "listdir", listdir):
+            prove._kill_marked_linux(mark)
+        self.assertEqual(child.wait(timeout=10), -9)
+
+    def test_a_helper_in_a_session_of_its_own_goes_too(self):
+        """Also one that starts while its parent is being stopped."""
+        with tempfile.TemporaryDirectory() as folder:
+            mark = Path(folder) / "mark"
+            ready = f"open({str(mark) + '.new'!r}, 'w').write(str(os.getpid())); os.replace({str(mark) + '.new'!r}, {str(mark)!r})"
+            helper = f"import os, time; {ready}; time.sleep(120)"
+            start = f"subprocess.Popen([sys.executable, '-c', {helper!r}], start_new_session=True)"
+            wait = f"\nwhile not os.path.exists({str(mark)!r}): time.sleep(0.01)"
+            late = f"\ndef stop(*_):\n    {start}{wait.replace(chr(10), chr(10) + '    ')}\n    os._exit(1)\nsignal.signal(signal.SIGTERM, stop)"
+            for name, child in (("early", "\n" + start), ("late", late)):
+                with self.subTest(name):
+                    pid = None
+                    try:
+                        for limit in (1, 5, 25):  # a busy machine can take longer to start it
+                            with self.assertRaises(subprocess.TimeoutExpired):
+                                prove._run_tree([sys.executable, "-c", f"import os, signal, subprocess, sys, time{child}\ntime.sleep(120)"], timeout=limit)
+                            if mark.exists():
+                                break
+                        pid = int(mark.read_text())
+                        mark.unlink()
+                        deadline = time.monotonic() + 10
+                        while self.lives(pid):
+                            self.assertLess(time.monotonic(), deadline, "the helper outlives the limit")
+                            time.sleep(0.05)
+                    finally:  # whatever failed, the helper does not outlive its test
+                        pid = pid or (int(mark.read_text()) if mark.exists() else None)
+                        if pid:
+                            self.end(pid, str(mark))
 
 
 if __name__ == "__main__":

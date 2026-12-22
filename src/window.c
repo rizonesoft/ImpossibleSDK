@@ -23,7 +23,7 @@ typedef struct im_window_host_ops {
 
 /* Single-UI-thread window bookkeeping (plain statics avoid emitting a native TLS directory). */
 static int g_open_windows = 0;
-static DWORD g_ui_thread_id = 0u;
+static _Atomic DWORD g_ui_thread_id = 0u; /* Read from other threads to turn them away. */
 static bool g_in_run_loop = false;
 static uint64_t g_next_instance_id = 1u;
 static im_window *g_run_window = NULL;
@@ -55,6 +55,7 @@ static void (*g_drain_hook)(HWND hwnd, int phase, void *user) = NULL;
 static void *g_drain_user = NULL;
 static int g_fail_next_client_rect = 0;
 static int g_dpi_override = 0;
+static int g_frame_drift = 0;
 static int g_dpi_fit_fail_window_rect = 0;
 static int g_dpi_fit_fail_client_rect = 0;
 static int g_dpi_fit_fail_set_window_pos = 0;
@@ -458,6 +459,8 @@ static SIZE restored_frame(const im_window *window, HWND handle, int dpi) {
     DWORD ex = (DWORD)GetWindowLongPtrW(handle, GWL_EXSTYLE);
     RECT frame = {0};
     if (!AdjustWindowRectExForDpi(&frame, style, FALSE, ex, (UINT)dpi)) return (SIZE){0};
+    frame.right += g_frame_drift;
+    frame.bottom += g_frame_drift;
     if (window->state && window->state->caption_test && !window->state->caption_fullscreen) frame.top = 0;
     return (SIZE){frame.right - frame.left, frame.bottom - frame.top};
 }
@@ -580,6 +583,10 @@ void im_win_test_fail_next_client_rect(int fail_count) {
     g_fail_next_client_rect = fail_count;
 }
 
+void im_win_test_set_frame_drift(int px) {
+    g_frame_drift = px;
+}
+
 void im_win_test_set_dpi_override(int dpi) {
     g_dpi_override = dpi;
 }
@@ -631,6 +638,8 @@ static bool consume_dpi_fit_fault(int *counter) {
     }
     return false;
 }
+
+static void notify_moved(im_window *window, HWND handle, const RECT *outer);
 
 static bool fit_client_for_dpi(im_window *window, HWND handle, int logical_w, int logical_h,
                                int dpi, const RECT *anchor_outer, uint32_t expected_gen) {
@@ -706,6 +715,11 @@ static bool fit_client_for_dpi(im_window *window, HWND handle, int logical_w, in
     }
     if (window->state == st && st->instance_id == sid && st->dpi_change_depth > 0) {
         st->dpi_change_depth--;
+        RECT outer;
+        if (st->owes_move && st->dpi_change_depth == 0 && !st->closing && !st->close_pending && GetWindowRect(handle, &outer)) {
+            st->owes_move = false;
+            notify_moved(window, handle, &outer);
+        }
     }
     return ok;
 }
@@ -886,9 +900,21 @@ static LRESULT caption_hit(const im_window *window, HWND handle, int x, int y) {
     switch (st->caption_test(window, x, y, (unsigned)dpi)) {
     case IM_CAPTION_ICON: return HTSYSMENU;
     case IM_CAPTION_CLIENT: return HTCLIENT;
+    case IM_CAPTION_CONTROL: return HTCLIENT;
     case IM_CAPTION_DRAG: return HTCAPTION;
     default: return HTCLIENT;
     }
+}
+
+/* A native button gives way where the app has a control of its own. */
+static LRESULT shared_hit(const im_window *window, HWND handle, LRESULT hit, LPARAM screen) {
+    im_window_state *st = window->state;
+    POINT pt = {GET_X_LPARAM(screen), GET_Y_LPARAM(screen)};
+    int dpi = (int)GetDpiForWindow(handle);
+    if ((hit != HTMINBUTTON && hit != HTMAXBUTTON && hit != HTCLOSE) || !ScreenToClient(handle, &pt) || pt.x < 0 ||
+        pt.y < 0 || pt.y >= dip_to_px(st->caption_height, dpi))
+        return hit;
+    return st->caption_test(window, pt.x, pt.y, (unsigned)dpi) == IM_CAPTION_CONTROL ? HTCLIENT : hit;
 }
 
 static bool point_in_interactive_client(const im_window *window, HWND handle, int x, int y) {
@@ -898,7 +924,12 @@ static bool point_in_interactive_client(const im_window *window, HWND handle, in
     }
     RECT rc = {0};
     if (!GetClientRect(handle, &rc) || rc.right <= 0 || rc.bottom <= 0) return false;
-    return x >= 0 && x < rc.right && y >= 0 && y < rc.bottom && caption_hit(window, handle, x, y) == HTCLIENT;
+    if (x < 0 || x >= rc.right || y < 0 || y >= rc.bottom || caption_hit(window, handle, x, y) != HTCLIENT) return false;
+    im_window_state *st = window->state;
+    POINT pt = {x, y};
+    if (!st || !st->caption_test || st->caption_fullscreen || !ClientToScreen(handle, &pt)) return true;
+    int native = native_button_at(handle, pt); /* As WM_NCHITTEST decides it. */
+    return native == HTNOWHERE || shared_hit(window, handle, native, MAKELPARAM(pt.x, pt.y)) == HTCLIENT;
 }
 
 static bool native_is_active_for_hwnd(const im_window *window, HWND handle, HWND active_hwnd) {
@@ -1430,13 +1461,16 @@ static void paint(im_window *window, HWND handle) {
             /* DWM reads alpha in the glass strip. Ordinary canvases supply
                BGRX, while backdrop canvases already supply premultiplied BGRA. */
             if (!st->caption_fullscreen && st->caption_test) {
-                int glass = dip_to_px(st->caption_height, GetDpiForWindow(handle));
+                /* A control of the app keeps the pixels that it shares with a native button, as it keeps their hits. */
+                unsigned caption_dpi = GetDpiForWindow(handle);
+                int glass = dip_to_px(st->caption_height, (int)caption_dpi);
                 RECT strip;
                 bool native = caption_strip(handle, &strip);
                 for (int y = single_rect.top; y < single_rect.bottom && y < glass; ++y) {
                     uint32_t *row = canvas.pixels + (size_t)y * canvas.width;
                     for (int x = single_rect.left; x < single_rect.right; ++x) {
-                        if (native && y >= strip.top && y < strip.bottom && x >= strip.left && x < strip.right)
+                        if (native && y >= strip.top && y < strip.bottom && x >= strip.left && x < strip.right &&
+                            st->caption_test(window, x, y, caption_dpi) != IM_CAPTION_CONTROL)
                             row[x] = 0;
                         else if (!window->backdrop_active) row[x] |= 0xff000000u;
                     }
@@ -1486,6 +1520,70 @@ static uint32_t current_mods(void) {
     if ((GetKeyState(VK_CONTROL) & 0x8000) != 0) mods |= IM_MOD_CTRL;
     if ((GetKeyState(VK_MENU) & 0x8000) != 0) mods |= IM_MOD_ALT;
     return mods;
+}
+
+/* The digit printed on a keypad key. The scan code names the key and the virtual key must be one that
+   Windows gives it, so a message without a place, the number row and the separate navigation keys never pass. */
+static uint8_t keypad_digit(WPARAM key, LPARAM info) {
+    static const struct { uint8_t scan, navigation; } pad[9] = {
+        {0x4F, VK_END}, {0x50, VK_DOWN}, {0x51, VK_NEXT}, {0x4B, VK_LEFT}, {0x4C, VK_CLEAR},
+        {0x4D, VK_RIGHT}, {0x47, VK_HOME}, {0x48, VK_UP}, {0x49, VK_PRIOR}
+    };
+    unsigned scan = (unsigned)(info >> 16) & 0xFFu;
+    if ((info & (1L << 24)) != 0) return 0;
+    for (unsigned i = 0; i < 9; ++i) {
+        if (scan == pad[i].scan && (key == VK_NUMPAD1 + i || key == pad[i].navigation)) return (uint8_t)(i + 1);
+    }
+    return 0;
+}
+
+enum { IM_SHIFT_LEFT = 1, IM_SHIFT_RIGHT = 2, IM_SHIFT_UNSEEN = 4 };
+
+/* With Num Lock on, Shift and a keypad digit arrive as Shift up, the navigation key down and up, Shift down.
+   Only a held Shift turns the digit into navigation then, so that key proves the release before it feigned.
+   A further release while Windows keeps Shift up is the person's own, which a repeat of the digit does not undo.
+   A Shift this window never saw go down counts until that digit goes up, a Shift speaks or another key goes down.
+   Another key that goes up tells nothing of Shift. */
+static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool down, uint8_t digit, uint32_t mods) {
+    bool repeat = down && (info & (1L << 30)) != 0;
+    bool logical = (mods & IM_MOD_SHIFT) != 0;
+    if (!st) return logical;
+    bool shift = key == VK_SHIFT || key == VK_LSHIFT || key == VK_RSHIFT;
+    /* The first message of a digit held while the keyboard came here is news, and so is a repeat of another digit. */
+    if (!st->shift_known || (st->shift_digit && digit != st->shift_digit)) repeat = false;
+    if (shift || (down && digit)) st->shift_known = true; /* no other key tells anything of Shift */
+    if (shift) {
+        bool right = key == VK_RSHIFT || (((unsigned)(info >> 16) & 0xFFu) == 0x36u);
+        uint8_t side = right ? IM_SHIFT_RIGHT : IM_SHIFT_LEFT;
+        if (down) {
+            st->shift_held |= side;
+            st->shift_feigned = false;
+        } else {
+            st->shift_released |= side;
+            st->shift_held &= (uint8_t)~(side | IM_SHIFT_UNSEEN);
+        }
+        return logical || st->shift_held != 0;
+    }
+    if (logical) {
+        st->shift_feigned = false;
+    } else if (down && digit && !repeat) {
+        st->shift_feigned = key < VK_NUMPAD0 && (GetKeyState(VK_NUMLOCK) & 1) != 0;
+        if (st->shift_feigned) {
+            if (!st->shift_held) st->shift_held = st->shift_released ? st->shift_released : IM_SHIFT_UNSEEN;
+            st->shift_digit = digit;
+        }
+    }
+    st->shift_released = 0;
+    if (down && !digit) st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
+    if (!logical && !st->shift_feigned) st->shift_held = 0;
+    bool held = logical || st->shift_held != 0;
+    if (!down && digit && digit == st->shift_digit) st->shift_held &= (uint8_t)~IM_SHIFT_UNSEEN;
+    return held;
+}
+
+static void forget_shift(im_window_state *st) {
+    st->shift_held = st->shift_released = st->shift_digit = 0;
+    st->shift_feigned = st->shift_known = false;
 }
 
 static bool send(im_window *window, HWND handle, im_event event) {
@@ -1573,6 +1671,17 @@ static void track_host_parent(im_window *window, HWND handle, im_window_state *s
     }
 }
 
+/* Tell the app of a new place, unless the change that moved the window is still under way. */
+static void notify_moved(im_window *window, HWND handle, const RECT *outer) {
+    im_window_state *st = window->state;
+    if (st->in_size_move || st->opening || st->settling || st->programmatic_move_depth != 0 || st->dpi_change_depth != 0) return;
+    bool moved = st->has_notified_pos && ((int)outer->left != st->last_notified_left || (int)outer->top != st->last_notified_top);
+    st->has_notified_pos = true;
+    st->last_notified_left = (int)outer->left;
+    st->last_notified_top = (int)outer->top;
+    if (moved) send(window, handle, (im_event){.kind = IM_WINDOW_MOVED, .x = (int)outer->left, .y = (int)outer->top});
+}
+
 static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM longer) {
     if (message == WM_NCCREATE) {
         im_window *created = ((CREATESTRUCTW *)longer)->lpCreateParams;
@@ -1592,6 +1701,15 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
         retry_pending_full_redraw(window, handle);
     }
 
+    /* A press on the caption icon ends with a release anywhere else. One outside the window shows when the pointer comes
+       back with the button up. */
+    if (st && (((message == WM_MOUSEMOVE || message == WM_NCMOUSEMOVE) && GetKeyState(VK_LBUTTON) >= 0) ||
+               message == WM_LBUTTONUP || message == WM_LBUTTONDOWN || message == WM_CANCELMODE ||
+               (message == WM_ACTIVATE && LOWORD(wide) == WA_INACTIVE)))
+        st->caption_icon_down = false;
+
+    if (st && message == WM_SIZE) st->drawn_normal = wide == SIZE_RESTORED;
+
     LRESULT result = 0;
     bool use_default = false;
     im_event event = {.x = GET_X_LPARAM(longer), .y = GET_Y_LPARAM(longer)};
@@ -1608,7 +1726,10 @@ dispatch:
     if (st && !st->caption_fullscreen && st->caption_test && g_dwm_proc &&
         (message == WM_NCHITTEST || message == WM_NCMOUSELEAVE ||
          (message >= WM_NCMOUSEMOVE && message <= WM_NCXBUTTONDBLCLK)) &&
-        g_dwm_proc(handle, message, wide, longer, &result)) goto done;
+        g_dwm_proc(handle, message, wide, longer, &result)) {
+        if (message == WM_NCHITTEST) result = shared_hit(window, handle, result, longer);
+        goto done;
+    }
     switch (message) {
     case WM_NCCALCSIZE: {
         if (!st || st->caption_fullscreen || !st->caption_test || !wide || !longer) {
@@ -1671,7 +1792,8 @@ dispatch:
         }
         break;
     case WM_MOVE:
-        im_win_popup_dismiss_for_owner(window);
+        if (st && st->settling) st->owes_dismiss = true;
+        else im_win_popup_dismiss_for_owner(window);
         if (window->state != st || !st || st->instance_id != sid || st->closing || st->close_pending) break;
         if ((GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MINIMIZE | WS_MAXIMIZE)) == 0) {
             RECT rc = {0};
@@ -1679,18 +1801,7 @@ dispatch:
                 st->normal_rect = rc;
                 st->has_normal_rect = true;
                 st->normal_dpi = effective_window_dpi(window, handle);
-                if (!st->in_size_move && !st->opening && st->programmatic_move_depth == 0 && st->dpi_change_depth == 0) {
-                    if (st->has_notified_pos &&
-                        ((int)rc.left != st->last_notified_left || (int)rc.top != st->last_notified_top)) {
-                        st->last_notified_left = (int)rc.left;
-                        st->last_notified_top = (int)rc.top;
-                        send(window, handle, (im_event){.kind = IM_WINDOW_MOVED, .x = (int)rc.left, .y = (int)rc.top});
-                    } else if (!st->has_notified_pos) {
-                        st->has_notified_pos = true;
-                        st->last_notified_left = (int)rc.left;
-                        st->last_notified_top = (int)rc.top;
-                    }
-                }
+                notify_moved(window, handle, &rc);
             }
         }
         break;
@@ -1759,6 +1870,11 @@ dispatch:
                     }
                 }
                 record_normal_rect_if_normal(window, handle);
+            }
+            if (st->settling) {
+                st->owes_dismiss = true;
+                (void)window_invalidate_full(window, handle);
+                break;
             }
             im_win_popup_dismiss_for_owner(window);
             if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) break;
@@ -1837,11 +1953,21 @@ dispatch:
     }
     case WM_GETMINMAXINFO: {
         MINMAXINFO *mmi = (MINMAXINFO *)longer;
-        if (mmi && (window->min_width > 0 || window->min_height > 0)) {
+        bool limited = window->state && !window->state->caption_fullscreen;
+        int max_width = limited ? window->state->max_width : 0;
+        int max_height = limited ? window->state->max_height : 0;
+        if (mmi && (window->min_width > 0 || window->min_height > 0 || max_width || max_height)) {
             int dpi = effective_window_dpi(window, handle);
             /* Windows owns the physical frame even during a logical DPI transition. */
             int frame_dpi = (int)GetDpiForWindow(handle);
             SIZE frame = restored_frame(window, handle, frame_dpi > 0 ? frame_dpi : dpi);
+            /* While Windows changes the scale, the frame it reports is not the one it draws. The drawn one counts, or a
+               window within its limits is pushed off its size and nothing brings it back. */
+            RECT outer, inner;
+            if (st && !st->changing_caption && st->drawn_normal && /* Until it is back, its client is not the normal one. */
+                !(GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MAXIMIZE | WS_MINIMIZE)) &&
+                GetWindowRect(handle, &outer) && GetClientRect(handle, &inner))
+                frame = (SIZE){outer.right - outer.left - inner.right, outer.bottom - outer.top - inner.bottom};
             int cap_w = 0, cap_h = 0;
             if (window->state && window->state->placement_work_active) {
                 cap_w = (int)(window->state->placement_active_work.right - window->state->placement_active_work.left);
@@ -1854,29 +1980,48 @@ dispatch:
                     cap_h = (int)(hmi.rcWork.bottom - hmi.rcWork.top);
                 }
             }
-            if (window->min_width > 0) {
+            bool least = !st || !st->rolling_back;
+            if (least && window->min_width > 0) {
                 int mw = dip_to_px(window->min_width, dpi) + frame.cx;
                 if (cap_w > 0 && mw > cap_w) mw = cap_w;
                 mmi->ptMinTrackSize.x = mw;
             }
-            if (window->min_height > 0) {
+            if (least && window->min_height > 0) {
                 int mh = dip_to_px(window->min_height, dpi) + frame.cy;
                 if (cap_h > 0 && mh > cap_h) mh = cap_h;
                 mmi->ptMinTrackSize.y = mh;
+            }
+            /* Windows' own least size gives way to a limit below it. A maximized window is held to these too. */
+            if (max_width) {
+                int mw = dip_to_px(max_width, dpi) + frame.cx;
+                mmi->ptMaxTrackSize.x = mw;
+                if (mmi->ptMinTrackSize.x > mw) mmi->ptMinTrackSize.x = mw;
+            }
+            if (max_height) {
+                int mh = dip_to_px(max_height, dpi) + frame.cy;
+                /* Maximized with a caption of the app, the edge that lies off the screen at the top is no client either. */
+                if (window->state->caption_test && (GetWindowLongPtrW(handle, GWL_STYLE) & WS_MAXIMIZE)) mh += frame.cx / 2;
+                mmi->ptMaxTrackSize.y = mh;
+                if (mmi->ptMinTrackSize.y > mh) mmi->ptMinTrackSize.y = mh;
             }
         }
         break;
     }
     case WM_NCLBUTTONDOWN:
+    case WM_NCLBUTTONUP:
     case WM_NCRBUTTONUP: {
         /* DefWindowProc sees the extended frame as client area. Recheck the
-           current icon or drag slot before opening the native system menu. */
-        int target = message == WM_NCLBUTTONDOWN ? HTSYSMENU : HTCAPTION;
+           current icon or drag slot before opening the native system menu.
+           The icon opens it on release: a menu that opens while the button is
+           down takes the release for a click beside it and closes. */
+        int target = message == WM_NCRBUTTONUP ? HTCAPTION : HTSYSMENU;
         POINT pt = {GET_X_LPARAM(longer), GET_Y_LPARAM(longer)};
-        if (st && !st->caption_fullscreen && st->caption_test && wide == (WPARAM)target &&
-            ScreenToClient(handle, &pt) && caption_hit(window, handle, pt.x, pt.y) == target)
-            result = DefWindowProcW(handle, WM_SYSCOMMAND, SC_KEYMENU, VK_SPACE);
-        else use_default = true;
+        bool on = st && !st->caption_fullscreen && st->caption_test && wide == (WPARAM)target &&
+                  ScreenToClient(handle, &pt) && caption_hit(window, handle, pt.x, pt.y) == target;
+        bool open = on && (message == WM_NCRBUTTONUP || (message == WM_NCLBUTTONUP && st->caption_icon_down));
+        if (st && message != WM_NCRBUTTONUP) st->caption_icon_down = on && message == WM_NCLBUTTONDOWN;
+        if (open) result = DefWindowProcW(handle, WM_SYSCOMMAND, SC_KEYMENU, VK_SPACE);
+        else use_default = !on;
         break;
     }
     case WM_NCHITTEST: {
@@ -1884,7 +2029,7 @@ dispatch:
         if (hit == HTCLIENT && !(st && st->caption_fullscreen) && ((st && st->caption_test) || window->title_bar_height > 0)) {
             POINT pt = {GET_X_LPARAM(longer), GET_Y_LPARAM(longer)};
             int native = st && st->caption_test ? native_button_at(handle, pt) : HTNOWHERE;
-            if (native != HTNOWHERE) hit = native;
+            if (native != HTNOWHERE) hit = shared_hit(window, handle, native, longer);
             else if (ScreenToClient(handle, &pt)) {
                 RECT outer;
                 POINT origin = {0};
@@ -2268,7 +2413,10 @@ dispatch:
         uint32_t mods = current_mods();
         if ((longer & (1L << 29)) != 0) mods |= IM_MOD_ALT;
         bool key_repeat = (((uint64_t)(uintptr_t)longer) & (1ULL << 30)) != 0u;
-        bool handled = send(window, handle, (im_event){.kind = IM_KEY_DOWN, .key = (int)wide, .mods = mods, .key_repeat = key_repeat});
+        uint8_t digit = keypad_digit(wide, longer);
+        bool handled = send(window, handle, (im_event){.kind = IM_KEY_DOWN, .key = (int)wide, .mods = mods, .key_repeat = key_repeat,
+                                                       .keypad_digit = digit,
+                                                       .physical_shift = physical_shift(st, wide, longer, true, digit, mods)});
         if (message == WM_SYSKEYDOWN && !handled) use_default = true;
         break;
     }
@@ -2276,7 +2424,9 @@ dispatch:
     case WM_SYSKEYUP: {
         uint32_t mods = current_mods();
         if ((longer & (1L << 29)) != 0) mods |= IM_MOD_ALT;
-        bool handled = send(window, handle, (im_event){.kind = IM_KEY_UP, .key = (int)wide, .mods = mods});
+        uint8_t digit = keypad_digit(wide, longer);
+        bool handled = send(window, handle, (im_event){.kind = IM_KEY_UP, .key = (int)wide, .mods = mods, .keypad_digit = digit,
+                                                       .physical_shift = physical_shift(st, wide, longer, false, digit, mods)});
         if (message == WM_SYSKEYUP && !handled) use_default = true;
         break;
     }
@@ -2322,7 +2472,10 @@ dispatch:
         break;
     }
     case WM_KILLFOCUS:
-        if (window->state) window->state->pending_high_surrogate = 0u;
+        if (window->state) {
+            window->state->pending_high_surrogate = 0u;
+            forget_shift(window->state);
+        }
         send(window, handle, (im_event){.kind = IM_WINDOW_FOCUS_LOST});
         break;
     case WM_DPICHANGED: {
@@ -2335,9 +2488,10 @@ dispatch:
         int dpi = (int)LOWORD(wide);
         if (dpi <= 0) dpi = (int)GetDpiForWindow(handle);
         if (dpi <= 0) dpi = 96;
-        uint32_t my_gen = 0u;
+        uint32_t my_gen = 0u, change = 0u;
         if (window->state == st && st && st->instance_id == sid) {
             st->current_dpi = dpi;
+            change = ++st->dpi_change_gen;
             if (!st->caption_fullscreen && st->caption_test && !window->backdrop_active && g_dwm_extend) {
                 dwm_margins margins = {0, 0, dip_to_px(st->caption_height, dpi), 0};
                 (void)g_dwm_extend(handle, &margins);
@@ -2345,6 +2499,12 @@ dispatch:
             }
             my_gen = ++st->dpi_fit_gen;
             st->dpi_commit_gen++;
+            if (st->settling) { /* shrink_client sizes the client for the new DPI. */
+                st->owes_dpi = true;
+                st->has_dpi_origin = best != NULL;
+                if (best) st->dpi_origin = (POINT){best->left, best->top};
+                break;
+            }
         }
         DWORD style = (DWORD)GetWindowLongPtrW(handle, GWL_STYLE);
         if ((style & (WS_MAXIMIZE | WS_MINIMIZE)) != 0) {
@@ -2362,8 +2522,9 @@ dispatch:
                 }
             }
         }
+        /* A resize by a callback changes the size that was fitted, but not that the scale is new. */
         if (window->state != st || !st || st->instance_id != sid || st->closing || st->close_pending ||
-            st->dpi_fit_gen != my_gen) break;
+            st->dpi_change_gen != change) break;
         window->pending_count = 0;
         window->pending_overflow = true;
         send(window, handle, (im_event){.kind = IM_DPI_CHANGED, .dpi = dpi, .scale = (float)dpi / 96.0f});
@@ -2973,6 +3134,11 @@ bool im_window_set_min_size(im_window *window, int min_width_dip, int min_height
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
     }
+    if (window->state && ((window->state->max_width && min_width_dip > window->state->max_width) ||
+                          (window->state->max_height && min_height_dip > window->state->max_height))) {
+        window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
+        return false;
+    }
     window->min_width = min_width_dip;
     window->min_height = min_height_dip;
     window->last_error = IM_WINDOW_OK;
@@ -2997,6 +3163,14 @@ bool im_window_set_min_size(im_window *window, int min_width_dip, int min_height
     return true;
 }
 
+/* Whether a limit explains that a window went back to another outer size than it had: a callback set it meanwhile. */
+static bool limit_decided(const im_window *window, const RECT *outer, int width, int height) {
+    const im_window_state *st = window->state;
+    int w = outer->right - outer->left, h = outer->bottom - outer->top;
+    return (w != width || h != height) && (w == width || (w < width ? st->max_width : window->min_width)) &&
+           (h == height || (h < height ? st->max_height : window->min_height));
+}
+
 static bool rollback_outer_size(im_window *window, HWND handle, im_window_state *st, uint64_t sid,
                                 const RECT *prev_outer) {
     if (!window || !handle || !st || !prev_outer) return false;
@@ -3009,14 +3183,22 @@ static bool rollback_outer_size(im_window *window, HWND handle, im_window_state 
     BOOL moved = consume_dpi_fit_fault(&g_dpi_fit_fail_set_window_pos)
         ? FALSE
         : SetWindowPos(handle, NULL, 0, 0, pw, ph, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-    if (window->state == st && st->instance_id == sid && st->dpi_change_depth > 0) {
-        st->dpi_change_depth--;
+    if (window->state == st && st->instance_id == sid) {
+        if (st->dpi_change_depth > 0) st->dpi_change_depth--;
     }
     if (!moved) return false;
     if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) return false;
     RECT after = {0, 0, 0, 0};
     if (!GetWindowRect(handle, &after)) return false;
-    return (after.right - after.left) == pw && (after.bottom - after.top) == ph;
+    int aw = after.right - after.left, ah = after.bottom - after.top;
+    bool back = aw == pw && ah == ph;
+    /* A limit that a callback set meanwhile changes the old size, and what it leaves is then the size. */
+    if (limit_decided(window, &after, pw, ph)) {
+        sync_logical_size_from_client(window, handle, effective_window_dpi(window, handle));
+        back = true;
+    }
+    if (back) record_normal_rect_if_normal(window, handle);
+    return back;
 }
 
 bool im_window_set_client_size(im_window *window, int width_dip, int height_dip) {
@@ -3030,7 +3212,9 @@ bool im_window_set_client_size(im_window *window, int width_dip, int height_dip)
         return false;
     }
     if ((window->min_width > 0 && width_dip < window->min_width) ||
-        (window->min_height > 0 && height_dip < window->min_height)) {
+        (window->min_height > 0 && height_dip < window->min_height) ||
+        (window->state->max_width && width_dip > window->state->max_width) ||
+        (window->state->max_height && height_dip > window->state->max_height)) {
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
     }
@@ -3125,6 +3309,204 @@ bool im_window_set_client_size(im_window *window, int width_dip, int height_dip)
     record_normal_rect_if_normal(window, handle);
     window->last_error = IM_WINDOW_OK;
     return true;
+}
+
+/* The checks in front of a change to a top-level window's order or limits. The thread comes first and nothing is
+ * read or written for a foreign one: the UI thread can be freeing this state. It has no number before the first
+ * window opens and from the moment the last one starts to go, so then every thread is a foreign one. */
+static bool top_level_change(im_window *window) {
+    if (!window || GetCurrentThreadId() != g_ui_thread_id) return false;
+    if (!window_is_live(window)) {
+        window->last_error = IM_WINDOW_ERR_NOT_OPEN;
+        return false;
+    }
+    if (window->state->preview || window->state->fullscreen || window->state->caption_fullscreen) {
+        window->last_error = IM_WINDOW_ERR_CREATE_FAILED;
+        return false;
+    }
+    return true;
+}
+
+bool im_window_set_topmost(im_window *window, bool topmost) {
+    if (!top_level_change(window)) return false;
+    im_window_state *st = window->state;
+    uint64_t sid = st->instance_id;
+    HWND handle = st->native;
+    /* Windows moves an owner out of the topmost windows together with a window it owns. */
+    if (GetWindow(handle, GW_OWNER)) {
+        window->last_error = IM_WINDOW_ERR_CREATE_FAILED;
+        return false;
+    }
+    BOOL placed = SetWindowPos(handle, topmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
+                               SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) {
+        window->last_error = IM_WINDOW_ERR_NOT_OPEN;
+        return false;
+    }
+    /* Windows can report success and leave the order alone, so the result is read back. */
+    LONG_PTR ex = GetWindowLongPtrW(handle, GWL_EXSTYLE);
+    bool now = (ex & WS_EX_TOPMOST) != 0;
+    bool known = ex != 0; /* A window with a title bar has WS_EX_WINDOWEDGE, so an empty style is a failed read. */
+    window->last_error = placed && known && now == topmost ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
+    return window->last_error == IM_WINDOW_OK;
+}
+
+/* Bring a client that is over a limit down to it, to the pixel, and leave an axis alone that is not over.
+ * On failure the old size is back, or owed to the next restore where Windows does not give it back. */
+static bool shrink_client(im_window *window, int max_width_dip, int max_height_dip) {
+    im_window_state *st = window->state;
+    uint64_t sid = st->instance_id;
+    HWND handle = st->native;
+    int dpi = effective_window_dpi(window, handle), old_dpi = dpi;
+    int max_width = dip_to_px(max_width_dip, dpi), max_height = dip_to_px(max_height_dip, dpi);
+    RECT outer, client;
+    if (!GetWindowRect(handle, &outer) || !GetClientRect(handle, &client)) {
+        window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
+        return false;
+    }
+    int width = max_width && client.right > max_width ? max_width : client.right;
+    int height = max_height && client.bottom > max_height ? max_height : client.bottom;
+    if (width == client.right && height == client.bottom) {
+        /* A larger size that an earlier failure owed is over the limit now, so the client that is there is the size. */
+        if (st->pending_dpi_fit_on_restore && im_window_get_state(window) == IM_WINDOW_NORMAL &&
+            ((max_width && dip_to_px(st->logical_width, dpi) > max_width) ||
+             (max_height && dip_to_px(st->logical_height, dpi) > max_height))) {
+            sync_logical_size_from_client(window, handle, dpi);
+            st->pending_dpi_fit_on_restore = false;
+        }
+        return true;
+    }
+    if (im_window_get_state(window) != IM_WINDOW_NORMAL) { /* Windows sizes a maximized window itself. */
+        window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
+        return false;
+    }
+    uint32_t failures = st->invalidate_fail_seq;
+    int repaints = st->full_invalidate_count;
+    st->dpi_fit_gen++; /* A resize whose callback asked for this one leaves the size to it. */
+    st->dpi_change_depth++; /* The logical size is taken below, once the change holds. */
+    RECT frame = outer, now = client;
+    bool moved = false;
+    /* A smaller window can belong to the next monitor. Then it is sized once more, for the DPI of that one and where
+       Windows wants it there, which keeps it on that monitor. Should it go back all the same, any size within the limits
+       will do. */
+    st->has_dpi_origin = false;
+    for (int pass = 0; pass < 3; pass++) {
+        moved = !consume_dpi_fit_fault(&g_dpi_fit_fail_set_window_pos) &&
+                SetWindowPos(handle, NULL, st->dpi_origin.x, st->dpi_origin.y,
+                             frame.right - frame.left - (now.right - width),
+                             frame.bottom - frame.top - (now.bottom - height),
+                             (st->has_dpi_origin ? 0 : SWP_NOMOVE) | SWP_NOZORDER | SWP_NOACTIVATE);
+        if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) {
+            window->last_error = IM_WINDOW_ERR_NOT_OPEN;
+            return false;
+        }
+        int next = effective_window_dpi(window, handle);
+        moved = moved && GetClientRect(handle, &now) && GetWindowRect(handle, &frame);
+        if (!moved || (next == dpi && now.right == width && now.bottom == height)) break;
+        if (pass && now.right >= dip_to_px(window->min_width, next) && now.bottom >= dip_to_px(window->min_height, next) &&
+            (!max_width || now.right <= dip_to_px(max_width_dip, next)) &&
+            (!max_height || now.bottom <= dip_to_px(max_height_dip, next))) {
+            width = now.right;
+            height = now.bottom;
+            dpi = next;
+            break;
+        }
+        width = dip_to_px(px_to_dip(width, dpi), next);
+        height = dip_to_px(px_to_dip(height, dpi), next);
+        dpi = next;
+    }
+    if (st->dpi_change_depth > 0) st->dpi_change_depth--;
+    bool refused = moved && (now.right != width || now.bottom != height);
+    if (!moved || now.right != width || now.bottom != height ||
+        st->invalidate_fail_seq != failures ||
+        (st->full_invalidate_count == repaints && !window_invalidate_full(window, handle))) {
+        if (window->state == st && st->instance_id == sid) {
+            if (st->has_dpi_origin)
+                SetWindowPos(handle, NULL, outer.left, outer.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) {
+                window->last_error = IM_WINDOW_ERR_NOT_OPEN;
+                return false;
+            }
+            /* The limits would change the size that comes back, so they step aside meanwhile: the least size can be
+               that of the other monitor's scale. No callback runs in here that could set another. */
+            st->rolling_back = true;
+            int limit_width = st->max_width, limit_height = st->max_height;
+            st->max_width = st->max_height = 0;
+            bool back = rollback_outer_size(window, handle, st, sid, &outer);
+            if (window->state == st && st->instance_id == sid) {
+                st->rolling_back = false;
+                st->max_width = limit_width;
+                st->max_height = limit_height;
+                back = back && effective_window_dpi(window, handle) == old_dpi && GetWindowRect(handle, &frame) &&
+                       frame.left == outer.left && frame.top == outer.top;
+                if (!back) st->pending_dpi_fit_on_restore = true; /* The next resize goes to the old logical size. */
+            }
+            window->last_error = refused && back ? IM_WINDOW_ERR_INVALID_SIZE : IM_WINDOW_ERR_DRAW_FAILED;
+        }
+        return false;
+    }
+    sync_logical_size_from_client(window, handle, dpi);
+    st->pending_dpi_fit_on_restore = false; /* This is the size now, not one that an earlier failure owed. */
+    st->dpi_commit_gen++;
+    record_normal_rect_if_normal(window, handle);
+    return true;
+}
+
+/* The end of a change of size, which held or was undone. Only now does the app hear of it: its callbacks can do
+ * anything to the window, and what they do has its own error. */
+static bool settle(im_window *window, bool ok) {
+    im_window_state *st = window->state;
+    uint64_t sid = st->instance_id;
+    im_window_error error = window->last_error;
+    /* All that is owed is read before the first callback, which can free the state or start another change. */
+    bool dismiss = st->owes_dismiss, dpi_changed = st->owes_dpi, moved = st->has_dpi_origin;
+    st->settling = st->owes_dismiss = st->owes_dpi = st->has_dpi_origin = false;
+    /* The pop-ups first: those that the app opens for the new scale stay. */
+    uint32_t change = st->dpi_change_gen;
+    if (dismiss) im_win_popup_dismiss_for_owner(window);
+    if (dpi_changed && window->state == st && st->instance_id == sid && !st->closing && !st->close_pending &&
+        st->dpi_change_gen == change) {
+        int dpi = effective_window_dpi(window, st->native);
+        window->pending_count = 0;
+        window->pending_overflow = true;
+        int repaints = st->full_invalidate_count;
+        send(window, st->native, (im_event){.kind = IM_DPI_CHANGED, .dpi = dpi, .scale = (float)dpi / 96.0f});
+        /* A callback can have painted the old layout since the resize. */
+        if (window_is_live(window) && window->state == st && st->instance_id == sid && st->full_invalidate_count == repaints)
+            (void)window_invalidate_full(window, st->native);
+    }
+    RECT outer;
+    if (moved && window_is_live(window) && window->state == st && st->instance_id == sid &&
+        im_window_get_state(window) == IM_WINDOW_NORMAL && GetWindowRect(st->native, &outer)) {
+        st->owes_move = st->dpi_change_depth != 0;
+        notify_moved(window, st->native, &outer);
+    }
+    /* A window that a callback opened in the same place has its own errors. */
+    if (!window->state || (window->state == st && st->instance_id == sid)) window->last_error = error;
+    return ok;
+}
+
+bool im_window_set_max_size(im_window *window, int max_width_dip, int max_height_dip) {
+    if (!top_level_change(window)) return false;
+    im_window_state *st = window->state;
+    if (max_width_dip < 0 || max_height_dip < 0 || max_width_dip > 32767 || max_height_dip > 32767 ||
+        (max_width_dip && max_width_dip < window->min_width) ||
+        (max_height_dip && max_height_dip < window->min_height) ||
+        ((max_width_dip || max_height_dip) && im_window_get_state(window) != IM_WINDOW_NORMAL)) {
+        window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
+        return false;
+    }
+    /* Shrink first: a failed resize puts the old size back, which the new limit would not let through. */
+    st->settling = true;
+    uint64_t sid = st->instance_id;
+    bool ok = im_window_get_state(window) != IM_WINDOW_NORMAL || shrink_client(window, max_width_dip, max_height_dip);
+    if (window->state != st || st->instance_id != sid || st->closing || st->close_pending) return false;
+    if (ok) {
+        st->max_width = max_width_dip;
+        st->max_height = max_height_dip;
+        window->last_error = IM_WINDOW_OK;
+    }
+    return settle(window, ok);
 }
 
 bool im_window_set_state(im_window *window, im_window_state_kind state) {
@@ -3280,6 +3662,17 @@ bool im_window_set_placement(im_window *window, const im_window_placement *place
             (void)SetWindowPos(handle, NULL, prev.left, prev.top, prev.width, prev.height,
                                SWP_NOACTIVATE | SWP_NOZORDER);
             if (window->state == st && st->instance_id == sid && !st->closing && !st->close_pending) {
+                RECT after;
+                if (GetWindowRect(handle, &after) && limit_decided(window, &after, prev.width, prev.height)) {
+                    /* What a new limit leaves is then the size, here as in rollback_outer_size. */
+                    sync_logical_size_from_client(window, handle, effective_window_dpi(window, handle));
+                    record_normal_rect_if_normal(window, handle);
+                    prev_normal_rect = st->normal_rect;
+                    prev_logical_w = st->logical_width;
+                    prev_logical_h = st->logical_height;
+                    prev_win_w = window->width;
+                    prev_win_h = window->height;
+                }
                 if (prev_state == IM_WINDOW_MAXIMIZED) ShowWindow(handle, SW_MAXIMIZE);
                 else if (prev_state == IM_WINDOW_MINIMIZED) ShowWindow(handle, SW_MINIMIZE);
             }
@@ -3356,6 +3749,7 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     im_caption_test old_test = st->caption_test;
     dwm_margins margins = caption_margins(handle, height_dip, window->backdrop_active);
     st->changing_caption = true;
+    st->settling = true;
     unsigned faults = st->caption_faults;
     st->caption_faults = 0;
     bool extended = !(faults & IM_FAIL_EXTEND) && SUCCEEDED(g_dwm_extend(handle, &margins));
@@ -3363,15 +3757,23 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     if (!extended) {
         st->changing_caption = false;
         window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
-        return false;
+        return settle(window, false);
     }
     st->caption_test = test;
     st->caption_height = height_dip;
     UINT flags = SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
     uint32_t seq = st->invalidate_fail_seq;
+    int repaints = st->full_invalidate_count;
     bool ok = SetWindowPos(handle, NULL, 0, 0, 0, 0, flags) != 0 && !(faults & IM_FAIL_FRAME);
     if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
-    ok = ok && seq == st->invalidate_fail_seq && window_invalidate_full(window, handle);
+    ok = ok && seq == st->invalidate_fail_seq &&
+         (st->full_invalidate_count != repaints || window_invalidate_full(window, handle));
+    /* The client takes the title bar's height as well, which can pass its limit. Windows applies the limit itself to a
+       minimized window when it returns. */
+    if (ok && (st->max_width || st->max_height) && im_window_get_state(window) != IM_WINDOW_MINIMIZED) {
+        ok = shrink_client(window, st->max_width, st->max_height);
+        if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
+    }
     st->caption_repair = false;
     if (!ok) {
         /* A frame change can already have sent WM_NCCALCSIZE. Recalculate
@@ -3388,7 +3790,7 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     }
     st->changing_caption = false;
     window->last_error = ok ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
-    return ok;
+    return settle(window, ok);
 }
 
 bool im_window_set_caption_fullscreen(im_window *window, bool enabled) {

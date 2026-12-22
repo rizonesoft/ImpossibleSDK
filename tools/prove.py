@@ -15,7 +15,9 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
+import uuid
 from pathlib import Path
 
 SDK = Path(__file__).resolve().parents[1]
@@ -159,6 +161,64 @@ def _descendants_linux(root_pid):
     return found
 
 
+def _kill_marked_once_linux(mark):
+    """Kill every live process started under mark, whoever its parent is now, and return how many there were.
+    One that cannot be looked at does not spare the others: the look goes on, and fails at its end. None says that
+    there was no list of processes to look through."""
+    count = 0
+    failed = None
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return None
+    for name in names:
+        if not name.isdigit() or int(name) == os.getpid():
+            continue
+        try:
+            handle = os.pidfd_open(int(name))  # the process itself: its number can pass to another run's
+        except ProcessLookupError:
+            continue
+        except OSError as exc:
+            failed = failed or exc
+            continue
+        try:
+            if mark.encode("ascii") in Path(f"/proc/{name}/environ").read_bytes():
+                count += 1
+                signal.pidfd_send_signal(handle, signal.SIGKILL)
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            pass  # it has gone, or it is another user's
+        except OSError as exc:
+            failed = failed or exc
+        finally:
+            os.close(handle)
+    if failed:
+        raise failed
+    return count
+
+
+def _kill_marked_linux(mark, limit=10, unlisted=2):
+    """Kill what was started under mark until three looks in a row find nothing: one can start another and go. Where
+    there is no list of processes for `unlisted` seconds, the groups that were killed before this have to do."""
+    deadline = time.monotonic() + limit
+    listed = time.monotonic()
+    empty = 0
+    while empty < 3:
+        failed = None
+        try:
+            count = _kill_marked_once_linux(mark)
+            if count is not None:
+                listed = time.monotonic()
+            elif time.monotonic() - listed > unlisted:
+                print("prove: no list of processes, so only the groups of the tree were killed", file=sys.stderr)
+                return
+            empty = empty + 1 if count == 0 else 0
+        except OSError as exc:
+            empty, failed = 0, exc
+        if time.monotonic() > deadline:
+            raise RuntimeError("processes outlive the kill") from failed
+        time.sleep(0.01)
+
+
 def _kill_tree_linux(root_pid, extra_pgids=()):
     """Stop and kill root_pid, its original process group, extra_pgids, and every /proc descendant."""
     if root_pid <= 1:
@@ -229,6 +289,9 @@ def _run_tree(cmd, *, timeout, cwd=None, env=None, stdin=None, check=False):
     os.set_blocking(r_fd, False)
     child_env = dict(os.environ if env is None else env)
     child_env["IMPOSSIBLE_TREE_PGID_FD"] = str(w_fd)
+    # Every process of this tree inherits the mark. A tree inside a tree keeps the outer marks too.
+    mark = f"<{uuid.uuid4().hex}>"
+    child_env["IMPOSSIBLE_TREE_MARKS"] = child_env.get("IMPOSSIBLE_TREE_MARKS", "") + mark
     try:
         proc = private_desktop.own_child(subprocess.Popen(cmd, cwd=cwd, env=child_env, stdin=stdin, start_new_session=True, pass_fds=(w_fd,)))
     except BaseException:
@@ -259,6 +322,7 @@ def _run_tree(cmd, *, timeout, cwd=None, env=None, stdin=None, check=False):
             _kill_tree_linux(proc.pid, extra_pgids=nested_pgids)
             if proc.poll() is None:
                 proc.wait(timeout=10)
+            _kill_marked_linux(mark)
         finally:
             os.close(r_fd)
     if check and rc != 0:

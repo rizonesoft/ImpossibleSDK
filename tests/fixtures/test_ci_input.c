@@ -140,6 +140,7 @@ typedef struct win_rec {
     int key_up_count;
     uint32_t last_key_down;
     uint32_t last_key_mods;
+    im_event last_pad_down, last_pad_up;
     uint32_t last_key_up;
     int text_len;
     uint32_t text_cps[32];
@@ -205,10 +206,12 @@ static bool on_event(im_window *w, const im_event *ev) {
         r->key_down_count++;
         r->last_key_down = ev->key;
         r->last_key_mods = ev->mods;
+        if (ev->key != VK_SHIFT) r->last_pad_down = *ev;
         return true;
     case IM_KEY_UP:
         r->key_up_count++;
         r->last_key_up = ev->key;
+        if (ev->key != VK_SHIFT) r->last_pad_up = *ev;
         return true;
     case IM_TEXT_INPUT:
         if (r->text_len < 32) r->text_cps[r->text_len++] = ev->codepoint;
@@ -299,6 +302,16 @@ static bool send_key(WORD vk, bool up) {
     return g_api.SendInput(1, &in, sizeof(in)) == 1u;
 }
 
+/* A key by its place on the keyboard, so that Windows itself applies Num Lock and Shift. */
+static bool send_scan(WORD scan, bool extended, bool up) {
+    INPUT in;
+    for (size_t i = 0; i < sizeof(in); ++i) ((unsigned char *)&in)[i] = 0;
+    in.type = INPUT_KEYBOARD;
+    in.ki.wScan = scan;
+    in.ki.dwFlags = KEYEVENTF_SCANCODE | (extended ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0);
+    return g_api.SendInput(1, &in, sizeof(in)) == 1u;
+}
+
 static bool release_all_injected_inputs(void) {
     if (!g_api.SendInput) return false;
     bool all_ok = true;
@@ -307,7 +320,7 @@ static bool release_all_injected_inputs(void) {
     mup.type = INPUT_MOUSE;
     mup.mi.dwFlags = MOUSEEVENTF_LEFTUP;
     if (g_api.SendInput(1, &mup, sizeof(mup)) != 1u) all_ok = false;
-    const WORD keys[] = {VK_CONTROL, VK_MENU, VK_TAB, 'A', 'H', 'I', 'K', 'X', 'Y', 'Z'};
+    const WORD keys[] = {VK_LSHIFT, VK_RSHIFT, VK_CONTROL, VK_MENU, VK_TAB, VK_NUMLOCK, 'A', 'H', 'I', 'K', 'X', 'Y', 'Z'};
     for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); ++i) {
         if (!send_key(keys[i], true)) all_ok = false;
     }
@@ -330,6 +343,71 @@ static bool pred_click(void *p) {
 static bool pred_key_a(void *p) {
     win_rec *r = (win_rec *)p;
     return r->down_count > 0 && r->up_count > 0 && r->key_down_count > 0 && r->key_up_count > 0 && r->text_len > 0;
+}
+static bool pred_pad(void *p) { return ((win_rec *)p)->last_pad_down.key != 0 && ((win_rec *)p)->last_pad_up.key != 0; }
+
+static const WORD pad[9] = {0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49};
+
+/* Which step of the keypad failed, and the last key message that came. */
+static bool keypad_failed(const char *what, bool num, int shift, int i, const im_event *e) {
+    print_str("keypad: "); print_str(what); print_str(" num="); print_u64(num); print_str(" shift="); print_u64((uint64_t)shift);
+    print_str(" key="); print_u64((uint64_t)i); print_str(" vk="); print_u64((uint64_t)e->key);
+    print_str(" digit="); print_u64(e->keypad_digit); print_str(" physical="); print_u64(e->physical_shift);
+    print_str(" mods="); print_u64(e->mods); print_str("\n");
+    return false;
+}
+/* Every keypad digit as Windows translates it, with and without each Shift key, and the separate navigation keys. */
+static bool keypad_round(win_rec *r, bool num) {
+    static const int navigation[9] = {VK_END, VK_DOWN, VK_NEXT, VK_LEFT, VK_CLEAR, VK_RIGHT, VK_HOME, VK_UP, VK_PRIOR};
+    for (int shift = 0; shift < 3; ++shift) {
+        WORD side = shift == 2 ? 0x36 : 0x2A;
+        for (int i = 0; i < 18; ++i) {
+            bool wide = i >= 9;
+            if (wide && i == 13) continue; /* 5 has no separate key */
+            rec_reset(r);
+            r->last_pad_down = r->last_pad_up = (im_event){0};
+            if ((shift && !send_scan(side, false, false)) || !send_scan(pad[i % 9], wide, false) ||
+                !send_scan(pad[i % 9], wide, true)) return keypad_failed("not sent", num, shift, i, &r->last_pad_down);
+            if (!wait_until(pred_pad, r, 3000)) return keypad_failed("not received", num, shift, i, &r->last_pad_down);
+            const im_event *e[2] = {&r->last_pad_down, &r->last_pad_up};
+            for (int k = 0; k < 2; ++k) {
+                int key = !wide && num && !shift ? VK_NUMPAD1 + i : navigation[i % 9];
+                if (e[k]->keypad_digit != (wide ? 0 : i + 1) || e[k]->physical_shift != (shift != 0) || e[k]->key != key)
+                    return keypad_failed(k ? "wrong up" : "wrong down", num, shift, i, e[k]);
+            }
+            if (shift && !send_scan(side, false, true)) return keypad_failed("Shift not released", num, shift, i, e[1]);
+        }
+        rec_reset(r);
+        r->last_pad_down = r->last_pad_up = (im_event){0};
+        if (!send_key('K', false) || !send_key('K', true) || !wait_until(pred_pad, r, 3000) ||
+            r->last_pad_down.key != 'K' || r->last_pad_up.key != 'K' || r->last_pad_down.physical_shift || r->last_pad_down.mods ||
+            r->last_pad_up.physical_shift || r->last_pad_up.mods) return keypad_failed("K after it", num, shift, 18, &r->last_pad_down);
+    }
+    return true;
+}
+static bool pred_num_on(void *p) { (void)p; return (GetKeyState(VK_NUMLOCK) & 1) != 0; }
+static bool pred_num_off(void *p) { return !pred_num_on(p); }
+/* Its place has no prefix: Windows itself marks the key as an extended one, and 0x45 after one is no key. */
+static bool num_lock(bool on) {
+    if (pred_num_on(NULL) == on) return true;
+    bool sent = send_scan(0x45, false, false), up = send_scan(0x45, false, true);
+    for (int i = 0; i < 3 && !up; ++i) up = send_scan(0x45, false, true); /* never leave it down */
+    if (up && sent && wait_until(on ? pred_num_on : pred_num_off, NULL, 3000)) return true;
+    print_str(on ? "keypad: Num Lock stays off\n" : "keypad: Num Lock stays on\n");
+    return false;
+}
+/* Both Num Lock settings. Whatever happens, every key goes up and Num Lock returns to what it was. */
+static bool keypad_rounds(win_rec *r) {
+    bool first = pred_num_on(NULL);
+    bool ok = keypad_round(r, first) && num_lock(!first) && keypad_round(r, !first);
+    if (!ok) {
+        for (int i = 0; i < 18; ++i) (void)send_scan(pad[i % 9], i >= 9, true);
+        (void)send_scan(0x2A, false, true);
+        (void)send_scan(0x36, false, true);
+        (void)send_scan(0x45, false, true);
+        pump_bounded(g_api.GetTickCount64() + 100u);
+    }
+    return num_lock(first) && ok;
 }
 static bool pred_key_down(void *p) { return ((win_rec *)p)->key_down_count > 0 && ((win_rec *)p)->key_up_count > 0; }
 static bool pred_hi(void *p) { return ((win_rec *)p)->text_len >= 2; }
@@ -659,6 +737,12 @@ int im_main(void) {
         goto cleanup;
     }
     print_str("SHORTCUT_OK\n");
+
+    if (!keypad_rounds(&ra)) {
+        print_str("FAIL: keypad digits or held Shift\n");
+        goto cleanup;
+    }
+    print_str("KEYPAD_OK\n");
 
     /* 5. Mouse-capture drag leaving A + release outside + prove capture released by clicking B (A gets 0, B gets 1). */
     rec_reset(&ra);
