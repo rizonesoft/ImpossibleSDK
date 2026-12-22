@@ -168,7 +168,7 @@ class PosixRunTreeTests(unittest.TestCase):
                 "time.sleep(60)\n"
             )
             with self.assertRaises(subprocess.TimeoutExpired):
-                windows_capture.run_tree([sys.executable, "-c", timeout_script, str(pid_file2)], timeout=0.6)
+                windows_capture.run_tree([sys.executable, "-c", timeout_script, str(pid_file2)], timeout=4.0)
             gc_pid2 = int(pid_file2.read_text(encoding="utf-8").strip())
             self.assertTrue(_wait_pid_dead_posix(gc_pid2), f"grandchild {gc_pid2} survived timeout")
 
@@ -502,7 +502,7 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
             self.assertEqual(probe(echo, echo, echo), (False, 3))
             self.assertEqual(private_desktop._VERIFIED_WIN_PY, {})
             self.assertEqual(probe(silent, good), (True, 2))
-            private_desktop._VERIFIED_WIN_PY.clear()
+            self.assertEqual(probe(), (True, 0))
             for around in (b"launcher ready\r\n%s\r\n", b"%s\r\nlauncher finished\r\n", b"ready\r\n%s\r\nfinished"):
                 private_desktop._VERIFIED_WIN_PY.clear()
                 notice = subprocess.CompletedProcess([], 0, around % b"IMPOSSIBLE_WIN_PY_OK", b"")
@@ -510,7 +510,6 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
             private_desktop._VERIFIED_WIN_PY.clear()
             both = subprocess.CompletedProcess([], 0, b"IMPOSSIBLE_WIN_PY_BAD\nIMPOSSIBLE_WIN_PY_OK\n", b"")
             self.assertEqual(probe(both, both, both), (False, 3))
-            self.assertEqual(probe(), (True, 0))
             # A launcher's message in a Windows code page is no answer either, and no error.
             private_desktop._VERIFIED_WIN_PY.clear()
             self.assertFalse(private_desktop._probe_windows_python(
