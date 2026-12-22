@@ -1,4 +1,5 @@
 """A proof is of a commit."""
+import importlib.util
 import os
 import re
 import subprocess
@@ -96,6 +97,21 @@ class KillTree(unittest.TestCase):
                 os.close(r_fd)
                 if w_fd is not None:
                     os.close(w_fd)
+
+    def test_a_started_child_is_known_when_the_module_was_imported_under_a_mock(self):
+        """Many tests import private_desktop inside a function, which may be the first import and run while Popen is replaced."""
+        child = subprocess.Popen([sys.executable, "-c", ""], stdin=subprocess.DEVNULL, start_new_session=True)
+        self.addCleanup(child.wait, 30)
+        for stand_in in (mock.MagicMock(), type("Popen", (), {})):
+            spec = importlib.util.spec_from_file_location("private_desktop_under_a_mock", private_desktop.__file__)
+            fresh = importlib.util.module_from_spec(spec)
+            with self.subTest(stand_in), mock.patch.object(subprocess, "Popen", stand_in), \
+                    mock.patch.dict(sys.modules, {spec.name: fresh}):
+                spec.loader.exec_module(fresh)
+                made_up = stand_in()
+            self.assertIs(fresh.own_child(child), child)
+            with self.assertRaises(ValueError):
+                fresh.own_child(made_up)
 
     def test_a_group_that_means_everybody_is_refused(self):
         for made_up in (-1, 0, 1, mock.MagicMock()):

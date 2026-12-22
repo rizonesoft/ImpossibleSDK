@@ -935,13 +935,11 @@ def kill_group(pgid: int, sig: int) -> None:
     os.killpg(pgid, sig)
 
 
-_POPEN = subprocess.Popen  # as it was before a test replaced it
-
-
 def is_started(proc) -> bool:
     """Whether proc came from the real Popen, whose pid is that of a child it started. A pid that a test made up may be that of
-    anybody's process. type() and not isinstance(): a mock can pass for the class it stands in for."""
-    return issubclass(type(proc), _POPEN)
+    anybody's process. By the class' own name and not through subprocess.Popen, which a test may have replaced, even while this
+    module was imported; and not isinstance(), because a mock can pass for the class it stands in for."""
+    return any((cls.__module__, cls.__qualname__) == ("subprocess", "Popen") for cls in type(proc).__mro__)
 
 
 def own_child(proc):
