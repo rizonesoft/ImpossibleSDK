@@ -205,6 +205,7 @@ static dwm_get_attr_fn g_dwm_get_attr;
 static bool g_dwm_probed = false;
 static dwm_set_attr_fn g_dwm_set_attr = NULL;
 static dwm_extend_fn g_dwm_extend = NULL;
+static bool g_test_snapped = false;
 
 #define IM_WM_WTSSESSION_CHANGE 0x02B1u
 #define IM_WTS_SESSION_LOCK 0x7u
@@ -465,18 +466,17 @@ static SIZE restored_frame(const im_window *window, HWND handle, int dpi) {
     return (SIZE){frame.right - frame.left, frame.bottom - frame.top};
 }
 
-/* Whether a size is, but for a few pixels, the one that the last change of scale had to keep: at the scale of now with the
-   frame that is drawn, or at another one that Windows offers, as several changes can follow each other. */
-static bool size_at_a_scale(const im_window *window, HWND handle, const WINDOWPOS *pos, SIZE drawn) {
-    const im_window_state *st = window->state;
-    for (int dpi = st->current_dpi, next = 96; dpi <= 480; dpi = next, next += 24) {
-        SIZE frame = dpi == st->current_dpi ? drawn : restored_frame(window, handle, dpi);
-        int64_t dx = (int64_t)pos->cx - frame.cx - dip_to_px(st->dpi_logical.cx, dpi);
-        int64_t dy = (int64_t)pos->cy - frame.cy - dip_to_px(st->dpi_logical.cy, dpi);
-        int slack = dip_to_px(5, dpi);
-        if (dx < slack && -dx < slack && dy < slack && -dy < slack) return true;
+/* Whether Windows holds the window against an edge of the screen. Windows before 10 1903 cannot tell. */
+static bool window_snapped(HWND handle) {
+    static BOOL(WINAPI *arranged)(HWND);
+    static bool probed;
+    if (g_test_snapped) return true;
+    if (!probed) {
+        HMODULE user = LoadLibraryW(L"user32.dll");
+        if (user) arranged = (BOOL(WINAPI *)(HWND))(void *)GetProcAddress(user, "IsWindowArranged");
+        probed = true;
     }
-    return false;
+    return arranged && arranged(handle);
 }
 
 static int window_min_outer_px(int min_dip, int dpi, int frame) {
@@ -599,6 +599,10 @@ void im_win_test_fail_next_client_rect(int fail_count) {
 
 void im_win_test_set_frame_drift(int px) {
     g_frame_drift = px;
+}
+
+void im_win_test_set_snapped(bool snapped) {
+    g_test_snapped = snapped;
 }
 
 void im_win_test_set_dpi_override(int dpi) {
@@ -1968,18 +1972,16 @@ dispatch:
     case WM_WINDOWPOSCHANGING: {
         /* WORKAROUND: after a display changed its scale, Windows 11 sets a size of its own that it scaled in proportion, up to
            a second after WM_DPICHANGED was answered. No message asks the window about it, and it misses the exact size by a
-           few pixels. Its two undocumented flags tell it from a program's call, as SetWindowPos refuses them. */
+           few pixels or undoes the one that the app chose. Its flags tell it from other sizes: SetWindowPos refuses the two
+           undocumented ones, and a snap comes without the two documented ones. The user's own hand always counts. */
         WINDOWPOS *pos = (WINDOWPOS *)longer;
-        const UINT internal = 0x01080000;
-        RECT outer, inner;
+        RECT outer;
         use_default = true;
-        if (st && pos && st->dpi_changed_at && st->drawn_normal && !st->pending_dpi_fit_on_restore && (pos->flags & (internal | SWP_NOSIZE)) == internal &&
-            (win_event_now_ms() | 1u) - st->dpi_changed_at < 5000u && GetWindowRect(handle, &outer) && GetClientRect(handle, &inner)) {
-            int cx = outer.right - outer.left, cy = outer.bottom - outer.top;
-            if (size_at_a_scale(window, handle, pos, (SIZE){cx - inner.right, cy - inner.bottom})) {
-                pos->cx = cx;
-                pos->cy = cy;
-            }
+        if (st && pos && pos->flags == (0x01080000 | SWP_NOZORDER | SWP_NOACTIVATE) && st->dpi_changed_at &&
+            (win_event_now_ms() | 1u) - st->dpi_changed_at < 5000u && st->drawn_normal && !st->in_size_move &&
+            !st->pending_dpi_fit_on_restore && !window_snapped(handle) && GetWindowRect(handle, &outer)) {
+            pos->cx = outer.right - outer.left;
+            pos->cy = outer.bottom - outer.top;
         }
         break;
     }
@@ -2524,8 +2526,7 @@ dispatch:
         if (window->state == st && st && st->instance_id == sid) {
             st->current_dpi = dpi;
             change = ++st->dpi_change_gen;
-            st->dpi_changed_at = win_event_now_ms() | 1u;
-            st->dpi_logical = (SIZE){st->logical_width, st->logical_height};
+            st->dpi_changed_at = window_snapped(handle) ? 0u : win_event_now_ms() | 1u;
             if (!st->caption_fullscreen && st->caption_test && !window->backdrop_active && g_dwm_extend) {
                 dwm_margins margins = {0, 0, dip_to_px(st->caption_height, dpi), 0};
                 (void)g_dwm_extend(handle, &margins);
