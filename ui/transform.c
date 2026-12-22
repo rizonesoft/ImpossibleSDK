@@ -42,9 +42,13 @@ void im_udiv128_u64(unsigned __int128 num, uint64_t den, unsigned __int128 *quot
         *quotient = den == 0u ? 0u : lo / den;
         return;
     }
-    uint64_t q_hi = hi / den;
+    uint64_t q_hi = 0u;
+    if (hi >= den) {
+        q_hi = hi / den;
+        hi %= den;
+    }
     int shift = __builtin_clzll(den);
-    unsigned __int128 rest = (((unsigned __int128)(hi % den) << 64) | lo) << shift;
+    unsigned __int128 rest = (((unsigned __int128)hi << 64) | lo) << shift;
     den <<= shift;
     uint64_t d1 = den >> 32, d0 = (uint32_t)den, q_lo = 0u;
     for (int half = 32; half >= 0; half -= 32) {

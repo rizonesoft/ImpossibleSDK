@@ -1080,7 +1080,9 @@ static void limit_on_dismiss(im_popup_handle handle, void *user) {
 
 /* The size that a window makes of what Windows 11 sets on its own after a change of scale. */
 static SIZE own_size(HWND h, int cx, int cy) {
-    WINDOWPOS pos = {.hwnd = h, .cx = cx, .cy = cy, .flags = 0x01080000 | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE};
+    RECT outer;
+    GetWindowRect(h, &outer);
+    WINDOWPOS pos = {.hwnd = h, .x = outer.left, .y = outer.top, .cx = cx, .cy = cy, .flags = 0x01080014}; /* As logged. */
     SendMessageW(h, WM_WINDOWPOSCHANGING, 0, (LPARAM)&pos);
     return (SIZE){pos.cx, pos.cy};
 }
@@ -1114,9 +1116,13 @@ static int test_size_after_scale_change(void) {
                   client.right == dip_px(320, now) + more, "a program can set a size close to it, and again");
         CHECK(im_window_set_client_size(&w, 320, 241), "back to the exact size");
     }
-    CHECK(im_window_set_state(&w, IM_WINDOW_MAXIMIZED) && im_window_set_state(&w, IM_WINDOW_NORMAL) && GetWindowRect(h, &outer), "maximized and back");
+    CHECK((size = own_size(h, INT32_MIN, INT32_MIN)).cx < 700 && im_window_set_state(&w, IM_WINDOW_MINIMIZED), "a senseless size is Windows' to judge");
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&outer);
+    CHECK(im_window_set_state(&w, IM_WINDOW_NORMAL) && GetWindowRect(h, &outer) && GetClientRect(h, &client) &&
+          client_is(&client, 320, 241, other), "a new scale while minimized is fitted on the way back");
     size = own_size(h, outer.right - outer.left + 2, outer.bottom - outer.top);
-    CHECK(size.cx == outer.right - outer.left + 2, "which ends the wait for it");
+    CHECK(size.cx == outer.right - outer.left, "and that size stays too");
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
     w.event = wider_on_scale;
     SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(other, other), (LPARAM)&outer);
     CHECK(GetWindowRect(h, &outer) && GetClientRect(h, &client) && client_is(&client, 400, 241, other), "the app chooses a size for the new scale");

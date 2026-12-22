@@ -1708,10 +1708,7 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
                (message == WM_ACTIVATE && LOWORD(wide) == WA_INACTIVE)))
         st->caption_icon_down = false;
 
-    if (st && message == WM_SIZE) {
-        st->drawn_normal = wide == SIZE_RESTORED;
-        if (!st->drawn_normal) st->dpi_fitted_at = 0;
-    }
+    if (st && message == WM_SIZE) st->drawn_normal = wide == SIZE_RESTORED;
 
     LRESULT result = 0;
     bool use_default = false;
@@ -1960,14 +1957,16 @@ dispatch:
            few pixels. Its two undocumented flags tell it from a program's call, as SetWindowPos refuses them. */
         WINDOWPOS *pos = (WINDOWPOS *)longer;
         const UINT internal = 0x01080000;
-        RECT outer;
+        RECT outer, inner;
         use_default = true;
-        if (st && pos && st->dpi_fitted_at && (pos->flags & (internal | SWP_NOSIZE)) == internal &&
-            (win_event_now_ms() | 1u) - st->dpi_fitted_at < 5000u && GetWindowRect(handle, &outer)) {
-            int slack = dip_to_px(5, st->current_dpi), dx = pos->cx - st->dpi_fitted.cx, dy = pos->cy - st->dpi_fitted.cy;
+        if (st && pos && st->dpi_changed_at && st->drawn_normal && (pos->flags & (internal | SWP_NOSIZE)) == internal &&
+            (win_event_now_ms() | 1u) - st->dpi_changed_at < 5000u && GetWindowRect(handle, &outer) && GetClientRect(handle, &inner)) {
+            int cx = outer.right - outer.left, cy = outer.bottom - outer.top, slack = dip_to_px(5, st->current_dpi);
+            int64_t dx = (int64_t)pos->cx - (cx - inner.right) - st->dpi_client.cx;
+            int64_t dy = (int64_t)pos->cy - (cy - inner.bottom) - st->dpi_client.cy;
             if (dx < slack && -dx < slack && dy < slack && -dy < slack) {
-                pos->cx = outer.right - outer.left;
-                pos->cy = outer.bottom - outer.top;
+                pos->cx = cx;
+                pos->cy = cy;
             }
         }
         break;
@@ -2513,6 +2512,8 @@ dispatch:
         if (window->state == st && st && st->instance_id == sid) {
             st->current_dpi = dpi;
             change = ++st->dpi_change_gen;
+            st->dpi_changed_at = win_event_now_ms() | 1u;
+            st->dpi_client = (SIZE){dip_to_px(st->logical_width, dpi), dip_to_px(st->logical_height, dpi)};
             if (!st->caption_fullscreen && st->caption_test && !window->backdrop_active && g_dwm_extend) {
                 dwm_margins margins = {0, 0, dip_to_px(st->caption_height, dpi), 0};
                 (void)g_dwm_extend(handle, &margins);
@@ -2540,9 +2541,6 @@ dispatch:
                     st->pending_dpi_fit_on_restore = true;
                 } else if ((GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MAXIMIZE | WS_MINIMIZE)) == 0) {
                     st->pending_dpi_fit_on_restore = false;
-                    RECT outer;
-                    st->dpi_fitted_at = GetWindowRect(handle, &outer) ? win_event_now_ms() | 1u : 0u;
-                    if (st->dpi_fitted_at) st->dpi_fitted = (SIZE){outer.right - outer.left, outer.bottom - outer.top};
                 }
             }
         }
