@@ -212,6 +212,10 @@ bool im_command_set_description(im_command *cmd, const char *utf8) {
     return true;
 }
 
+im_fixed im_command_icon_size(const im_command *cmd) {
+    return cmd && cmd->icon != IM_ICON_NONE ? (im_fixed)(20 * IM_ONE) : 0;
+}
+
 bool im_command_set_icon(im_command *cmd, im_icon_id icon) {
     if (!cmd || cmd->destroy_pending) return false;
     if (cmd->icon == icon) return true;

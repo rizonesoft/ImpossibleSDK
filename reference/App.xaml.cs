@@ -2462,6 +2462,10 @@ public partial class App : Application
             {
                 entry["standard_commands_probe"] = ProbeStandardCommands();
             }
+            if (string.Equals(spec.CaseGroup, "command_keys_probe", StringComparison.Ordinal))
+            {
+                entry["command_keys_probe"] = await ProbeCommandKeysAsync(window, innerFrame, spec);
+            }
             if (string.Equals(spec.CaseGroup, "gesture_live_batch", StringComparison.Ordinal))
             {
                 entry["gesture_live_batch"] = await ProbeGestureBatchAsync(window, innerFrame);
@@ -5100,6 +5104,121 @@ public partial class App : Application
             ["focus_moved_in"] = focusMovedIn,
             ["focus_returned"] = focusReturned,
         };
+    }
+
+    /// <summary>
+    /// Real key presses on a small panel, root { paneA { a, b }, paneB { d }, c, x, y }. The bindings, their numbers and the script
+    /// letters are those of the replay in tests/fixtures/test_commands_lists.c, which answers the same scripts without WinUI.
+    /// </summary>
+    private static async Task<Dictionary<string, object?>> ProbeCommandKeysAsync(Window window, Grid innerFrame, CaseSpec spec)
+    {
+        string keyScript = spec.Items![0];
+        string accessScript = spec.Items![1];
+        var prevChildren = innerFrame.Children.ToList();
+        innerFrame.Children.Clear();
+        var named = new Dictionary<char, FrameworkElement>();
+        Button Named(char name) { var b = new Button { Content = name.ToString() }; named[name] = b; return b; }
+        var root = new StackPanel();
+        var paneA = new StackPanel();
+        var paneB = new StackPanel();
+        named['r'] = root; named['p'] = paneA; named['q'] = paneB;
+        paneA.Children.Add(Named('a')); paneA.Children.Add(Named('b'));
+        paneB.Children.Add(Named('d'));
+        root.Children.Add(paneA); root.Children.Add(paneB); root.Children.Add(Named('c'));
+        root.Children.Add(Named('x')); root.Children.Add(Named('y'));
+
+        var hits = new List<int>();
+        var bindings = new (char Target, char Scope, Windows.System.VirtualKey Key, bool Enabled, bool Handled)[]
+        {
+            ('r', '0', Windows.System.VirtualKey.S, true, true), ('p', '0', Windows.System.VirtualKey.S, true, true),
+            ('a', '0', Windows.System.VirtualKey.S, true, true), ('q', '0', Windows.System.VirtualKey.S, true, true),
+            ('d', 'q', Windows.System.VirtualKey.D, true, true), ('p', '0', Windows.System.VirtualKey.K, true, true),
+            ('b', 'p', Windows.System.VirtualKey.K, true, true), ('d', '0', Windows.System.VirtualKey.E, false, true),
+            ('r', '0', Windows.System.VirtualKey.E, true, true), ('b', '0', Windows.System.VirtualKey.G, true, false),
+            ('r', '0', Windows.System.VirtualKey.G, true, true), ('p', '0', Windows.System.VirtualKey.J, true, true),
+            ('q', '0', Windows.System.VirtualKey.J, true, true), ('c', 'p', Windows.System.VirtualKey.M, true, true),
+            ('c', '0', Windows.System.VirtualKey.M, true, true), ('p', '0', Windows.System.VirtualKey.H, true, false),
+            ('r', '0', Windows.System.VirtualKey.H, true, true), ('q', '0', Windows.System.VirtualKey.N, true, true),
+            ('b', 'p', Windows.System.VirtualKey.N, true, true),
+        };
+        for (int i = 0; i < bindings.Length; i++)
+        {
+            var b = bindings[i];
+            int id = i + 1;
+            var accelerator = new Microsoft.UI.Xaml.Input.KeyboardAccelerator { Key = b.Key, Modifiers = Windows.System.VirtualKeyModifiers.Control, IsEnabled = b.Enabled };
+            if (b.Scope != '0') accelerator.ScopeOwner = named[b.Scope];
+            accelerator.Invoked += (_, args) => { hits.Add(id); args.Handled = b.Handled; };
+            named[b.Target].KeyboardAccelerators.Add(accelerator);
+        }
+
+        var tips = new SortedSet<char>();
+        var invoked = new List<char>();
+        foreach (var (name, key) in new[] { ('a', "A"), ('b', "AB"), ('c', "CE"), ('d', "CF"), ('x', "X"), ('y', "YZ") })
+        {
+            var element = named[name];
+            element.AccessKey = key;
+            element.AccessKeyDisplayRequested += (_, _) => tips.Add(name);
+            element.AccessKeyDisplayDismissed += (_, _) => tips.Remove(name);
+            element.AccessKeyInvoked += (_, args) => { invoked.Add(name); args.Handled = true; };
+        }
+        named['c'].IsAccessKeyScope = true;
+        named['c'].ExitDisplayModeOnAccessKeyInvoked = false;
+        named['x'].AccessKeyScopeOwner = named['c'];
+        named['y'].AccessKeyScopeOwner = named['c'];
+
+        TaskCompletionSource<bool>? released = null;
+        var releasedKey = Windows.System.VirtualKey.None;
+        root.AddHandler(UIElement.KeyUpEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, args) =>
+        {
+            if (args.Key == releasedKey) released?.TrySetResult(true);
+        }), true);
+        innerFrame.Children.Add(root);
+        innerFrame.UpdateLayout();
+        await Task.Delay(100);
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
+
+        var keyLog = new List<string>();
+        for (int i = 0; i + 1 < keyScript.Length; i += 2)
+        {
+            if (!((Button)named[keyScript[i]]).Focus(FocusState.Keyboard)) throw new InvalidOperationException($"Step {i / 2}: {keyScript[i]} took no focus");
+            hits.Clear();
+            var key = (Windows.System.VirtualKey)char.ToUpperInvariant(keyScript[i + 1]);
+            released = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            releasedKey = key;
+            Script.SendKeyChord(hwnd, (ushort)key, true, "command_keys");
+            await released.Task.WaitAsync(TimeSpan.FromSeconds(5));     // the key is up, so its press was routed
+            keyLog.Add(string.Join(" ", new[] { "KEY" }.Concat(hits.Select(h => h.ToString()))));
+        }
+
+        ((Button)named['a']).Focus(FocusState.Keyboard);
+        async Task Tips(bool shown)
+        {
+            for (int waited = 0; tips.Count > 0 != shown; waited += 20)
+            {
+                if (waited >= 5000) throw new InvalidOperationException($"The access key tips did not {(shown ? "show" : "close")}");
+                await Task.Delay(20);
+            }
+        }
+        // The first tips of a process arrive late: show them once and close them before the script counts them.
+        Script.SendKeyChord(hwnd, (ushort)Windows.System.VirtualKey.Menu, false, "access_keys");
+        await Tips(true);
+        Microsoft.UI.Xaml.Input.AccessKeyManager.ExitDisplayMode();
+        await Tips(false);
+        var accessLog = new List<string>();
+        foreach (char step in accessScript)
+        {
+            invoked.Clear();
+            if (step == '/') Microsoft.UI.Xaml.Input.AccessKeyManager.ExitDisplayMode();
+            else Script.SendKeyChord(hwnd, step == '!' ? (ushort)Windows.System.VirtualKey.Menu : step == '^' ? (ushort)Windows.System.VirtualKey.Escape : (ushort)step, false, "access_keys");
+            await Task.Delay(120);
+            bool on = Microsoft.UI.Xaml.Input.AccessKeyManager.IsDisplayModeEnabled;
+            accessLog.Add($"TIP {(on ? "on" : "off")} [{(on ? string.Concat(tips) : "")}] {string.Concat(invoked)}");
+        }
+        Microsoft.UI.Xaml.Input.AccessKeyManager.ExitDisplayMode();
+
+        innerFrame.Children.Clear();
+        foreach (var ch in prevChildren) innerFrame.Children.Add(ch);
+        return new Dictionary<string, object?> { ["keys"] = keyLog, ["access"] = accessLog };
     }
 
     private static List<Dictionary<string, object?>> ProbeStandardCommands()

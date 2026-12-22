@@ -74,7 +74,8 @@ void im_accelerator_table_destroy(im_accelerator_table *table);
 
 /* Register a keyboard accelerator entry.
    - target: optional element owning the accelerator (checked for effective visibility/enabled).
-   - scope_owner: optional ScopeOwner node; when non-NULL, active only when focus is at or inside scope_owner.
+   - scope_owner: optional ScopeOwner node; when non-NULL, active only when focus is at or inside scope_owner, or at
+     or inside target itself.
      When NULL and target is NULL, the accelerator is window/global.
      When NULL and target is non-NULL, it is active window-wide (WinUI KeyboardAccelerator default)
      but ranks at target's scope proximity when focus is inside target.

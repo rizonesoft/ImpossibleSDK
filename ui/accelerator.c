@@ -365,29 +365,17 @@ im_accelerator_result im_accelerator_resolve(im_accelerator_table *table,
         uint32_t tier = 2u;
         uint32_t dist = UINT32_MAX;
 
-        if (e->scope_owner != NULL) {
+        /* The focused element and its ancestors answer for their own accelerators whatever their ScopeOwner is; the
+           ScopeOwner only limits an accelerator whose target is elsewhere (measured in WinUI 3, tests/test_live.py). */
+        uint32_t target_dist = e->target ? accel_ancestor_distance(focused, e->target) : UINT32_MAX;
+        if (target_dist != UINT32_MAX) {
+            tier = 0u;
+            dist = target_dist;
+        } else if (e->scope_owner != NULL) {
             uint32_t scope_dist = accel_ancestor_distance(focused, e->scope_owner);
             if (scope_dist == UINT32_MAX) continue;
-            uint32_t target_dist = e->target ? accel_ancestor_distance(focused, e->target) : UINT32_MAX;
-            if (target_dist != UINT32_MAX && target_dist <= scope_dist) {
-                tier = 0u;
-                dist = target_dist;
-            } else {
-                tier = 1u;
-                dist = scope_dist;
-            }
-        } else if (e->target != NULL) {
-            uint32_t target_dist = accel_ancestor_distance(focused, e->target);
-            if (target_dist != UINT32_MAX) {
-                tier = 0u;
-                dist = target_dist;
-            } else {
-                tier = 2u;
-                dist = UINT32_MAX;
-            }
-        } else {
-            tier = 2u;
-            dist = UINT32_MAX;
+            tier = 1u;
+            dist = scope_dist;
         }
 
         if (cand_count == cand_cap) {

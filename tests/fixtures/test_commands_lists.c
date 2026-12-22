@@ -194,6 +194,7 @@ static bool test_commands(void) {
     for (int k = 0; k < (int)IM_STD_CMD_COUNT; k++) {
         im_command c;
         CHECK(im_command_init_standard(&c, alloc, (im_standard_command_kind)k), "init_standard valid");
+        CHECK(im_command_icon_size(&c) == (k == IM_STD_CMD_NONE ? 0 : 20 * IM_ONE), "icon takes 20 epx, as in WinUI");
         CHECK(c.standard_kind == (im_standard_command_kind)k, "standard_kind stored");
         if (k == IM_STD_CMD_NONE) {
             CHECK(c.label[0] == '\0' && c.icon == IM_ICON_NONE && c.key_count == 0u, "std None empty");
@@ -434,6 +435,17 @@ static bool test_accelerators(void) {
     /* Focused root -> global wins (pane_a/pane_b ScopeOwners do not contain root). */
     r = im_accelerator_resolve(&tbl, root, ctrl_s, false, false);
     CHECK(r.matched && r.handled && r.accelerator_id == id_g && ex_g.exec_count == 1u, "global wins at root");
+
+    /* A focused button answers its own accelerator although its ScopeOwner is elsewhere, as in WinUI 3. */
+    uint32_t id_away = im_accelerator_add(&tbl, ctrl_d, btn_b1, pane_a, &cmd_pane_b, NULL, NULL, NULL);
+    CHECK(id_away, "added Ctrl+D scoped to the other pane");
+    r = im_accelerator_resolve(&tbl, btn_b1, ctrl_d, false, false);
+    CHECK(r.matched && r.accelerator_id == id_away && ex_pb.exec_count == 2u, "own accelerator outside its scope owner");
+    r = im_accelerator_resolve(&tbl, btn_a2, ctrl_d, false, false);
+    CHECK(r.matched && r.accelerator_id == id_away && ex_pb.exec_count == 3u, "scope owner brings in another element's accelerator");
+    r = im_accelerator_resolve(&tbl, root, ctrl_d, false, false);
+    CHECK(!r.matched && ex_pb.exec_count == 3u, "neither the target nor its scope owner has the focus");
+    CHECK(im_accelerator_remove(&tbl, id_away), "removed the scoped Ctrl+D");
 
     /* Fallthrough when highest-precedence command cannot execute. */
     ex_ba1.allow = false;
@@ -1540,7 +1552,7 @@ static void dump_standard_commands(void) {
     for (int k = 0; k < (int)IM_STD_CMD_COUNT; k++) {
         im_command c;
         if (!im_command_init_standard(&c, alloc, (im_standard_command_kind)k)) continue;
-        im_fixed isz = (c.icon != IM_ICON_NONE) ? im_icon_intrinsic_size(c.icon) : 0;
+        im_fixed isz = im_command_icon_size(&c);
         test_print("STD ");
         print_u32((uint32_t)k);
         test_print(" icon=");
@@ -1559,6 +1571,195 @@ static void dump_standard_commands(void) {
     }
 }
 
+/* -------------------------------------------------------------------------
+ * Replays of the scripts that reference/App.xaml.cs (ProbeCommandKeysAsync) runs in real WinUI. The panel is the same:
+ * root { pane_a { a, b }, pane_b { d }, c }, and so are the bindings and their numbers.
+ * ------------------------------------------------------------------------- */
+
+typedef struct replay_binding {
+    char target, scope;            /* r root, p pane_a, q pane_b, or a button's letter; 0 is none */
+    char key;                      /* the chord letter of the script */
+    bool enabled, handled;
+} replay_binding;
+
+static const replay_binding REPLAY_KEYS[] = {
+    { 'r', 0, 's', true, true },  { 'p', 0, 's', true, true },  { 'a', 0, 's', true, true },  { 'q', 0, 's', true, true },
+    { 'd', 'q', 'd', true, true }, { 'p', 0, 'k', true, true },  { 'b', 'p', 'k', true, true },
+    { 'd', 0, 'e', false, true }, { 'r', 0, 'e', true, true },
+    { 'b', 0, 'g', true, false }, { 'r', 0, 'g', true, true },
+    { 'p', 0, 'j', true, true },  { 'q', 0, 'j', true, true },
+    { 'c', 'p', 'm', true, true }, { 'c', 0, 'm', true, true },
+    { 'p', 0, 'h', true, false }, { 'r', 0, 'h', true, true },
+    { 'q', 0, 'n', true, true },  { 'b', 'p', 'n', true, true },
+};
+
+typedef struct replay_log {
+    uint32_t hits[32];
+    uint32_t count;
+    bool handled;
+} replay_log;
+
+static replay_log replay_hits;
+
+static void replay_accel_cb(im_accelerator_invoked_args *args, void *ctx) {
+    const replay_binding *b = (const replay_binding *)ctx;
+    if (replay_hits.count < 32u) replay_hits.hits[replay_hits.count++] = (uint32_t)(b - REPLAY_KEYS) + 1u;
+    args->handled = b->handled;
+}
+
+static void replay_click(im_command *cmd, void *param, void *ctx) {
+    (void)cmd;
+    (void)param;
+    (void)ctx;
+}
+
+typedef struct replay_panel {
+    im_tree tree;
+    im_node *r, *p, *q, *a, *b, *c, *d;
+} replay_panel;
+
+static im_node *replay_node(replay_panel *w, char name) {
+    switch (name) {
+        case 'r': return w->r;
+        case 'p': return w->p;
+        case 'q': return w->q;
+        case 'a': return w->a;
+        case 'b': return w->b;
+        case 'c': return w->c;
+        case 'd': return w->d;
+        default: return NULL;
+    }
+}
+
+static bool replay_panel_init(replay_panel *w, im_allocator alloc) {
+    if (!im_tree_init(&w->tree, alloc)) return false;
+    w->r = im_tree_create_node(&w->tree, IM_ELEM_STACK_PANEL, "root");
+    w->p = im_tree_create_node(&w->tree, IM_ELEM_STACK_PANEL, "pane_a");
+    w->q = im_tree_create_node(&w->tree, IM_ELEM_STACK_PANEL, "pane_b");
+    w->a = im_tree_create_node(&w->tree, IM_ELEM_BUTTON, "a");
+    w->b = im_tree_create_node(&w->tree, IM_ELEM_BUTTON, "b");
+    w->c = im_tree_create_node(&w->tree, IM_ELEM_BUTTON, "c");
+    w->d = im_tree_create_node(&w->tree, IM_ELEM_BUTTON, "d");
+    if (!w->r || !w->p || !w->q || !w->a || !w->b || !w->c || !w->d) return false;
+    w->tree.root = w->r;
+    return im_tree_append_child(&w->tree, w->r, w->p) && im_tree_append_child(&w->tree, w->r, w->q) &&
+           im_tree_append_child(&w->tree, w->r, w->c) && im_tree_append_child(&w->tree, w->p, w->a) &&
+           im_tree_append_child(&w->tree, w->p, w->b) && im_tree_append_child(&w->tree, w->q, w->d);
+}
+
+/* The script is pairs: the focused button, then the letter pressed with Ctrl. */
+static int replay_keys(const char *script) {
+    track_alloc_ctx tc;
+    im_allocator alloc = make_track_alloc(&tc);
+    replay_panel w;
+    im_accelerator_table table;
+    if (!replay_panel_init(&w, alloc)) return 1;
+    im_accelerator_table_init(&table, alloc);
+    if (!im_accelerator_table_attach_tree(&table, &w.tree)) return 1;
+    im_command click;                /* a button answers an accelerator that nobody handled with its own click */
+    im_command_init(&click, alloc);
+    im_command_set_handlers(&click, replay_click, NULL, NULL, NULL);
+    for (uint32_t i = 0u; i < sizeof(REPLAY_KEYS) / sizeof(REPLAY_KEYS[0]); i++) {
+        const replay_binding *b = &REPLAY_KEYS[i];
+        im_key_chord chord = { (uint32_t)(b->key - 'a' + 'A'), IM_INPUT_MOD_CTRL };
+        uint32_t id = im_accelerator_add(&table, chord, replay_node(&w, b->target), replay_node(&w, b->scope),
+                                         b->target >= 'a' && b->target <= 'd' ? &click : NULL, NULL, replay_accel_cb, (void *)b);
+        if (!id || !im_accelerator_set_enabled(&table, id, b->enabled)) return 1;
+    }
+    for (const char *s = script; s[0] && s[1]; s += 2) {
+        replay_hits.count = 0u;
+        im_key_chord chord = { (uint32_t)(s[1] - 'a' + 'A'), IM_INPUT_MOD_CTRL };
+        (void)im_accelerator_resolve(&table, replay_node(&w, s[0]), chord, false, false);
+        test_print("KEY");
+        for (uint32_t i = 0u; i < replay_hits.count; i++) {
+            test_print(" ");
+            print_u32(replay_hits.hits[i]);
+        }
+        test_print("\n");
+    }
+    im_accelerator_table_destroy(&table);
+    im_command_destroy(&click);
+    im_tree_destroy(&w.tree);
+    return tc.live_allocs == 0u ? 0 : 1;
+}
+
+/* Access keys: a "A", b "AB", c "CE", pane_b's own button d "CF", and the scope of c: x "X" and y "YZ" (two more buttons). */
+typedef struct replay_tips {
+    char shown[8];
+    char hit[8];
+    uint32_t hits;
+} replay_tips;
+
+static replay_tips tips_now;
+
+static void replay_tip_cb(im_keytip_event_kind kind, const im_keytip_item *items, uint32_t count, const char *prefix, void *ctx) {
+    (void)prefix;
+    (void)ctx;
+    uint32_t n = 0u;
+    if (kind != IM_KEYTIP_HIDE) {
+        for (char want = 'a'; want <= 'y'; want++) {           /* in the order of the names, as the reference sorts them */
+            for (uint32_t i = 0u; i < count; i++) {
+                if (items[i].target->name && items[i].target->name[0] == want && n < 7u) tips_now.shown[n++] = want;
+            }
+        }
+    }
+    tips_now.shown[n] = '\0';
+}
+
+static void replay_access_cb(im_node *target, im_command *command, bool is_scope_owner, void *ctx) {
+    (void)command;
+    (void)is_scope_owner;
+    (void)ctx;
+    if (tips_now.hits < 7u) tips_now.hit[tips_now.hits++] = target->name[0];
+    tips_now.hit[tips_now.hits] = '\0';
+}
+
+/* The script is one character a step: ! is Alt pressed alone, ^ is Escape, / starts again, and a letter is that letter. */
+static int replay_access(const char *script) {
+    track_alloc_ctx tc;
+    im_allocator alloc = make_track_alloc(&tc);
+    replay_panel w;
+    im_access_key_manager keys;
+    if (!replay_panel_init(&w, alloc)) return 1;
+    im_node *x = im_tree_create_node(&w.tree, IM_ELEM_BUTTON, "x");
+    im_node *y = im_tree_create_node(&w.tree, IM_ELEM_BUTTON, "y");
+    if (!x || !y || !im_tree_append_child(&w.tree, w.r, x) || !im_tree_append_child(&w.tree, w.r, y)) return 1;
+    im_access_key_init(&keys, alloc);
+    if (!im_access_key_attach_tree(&keys, &w.tree)) return 1;
+    im_access_key_set_tip_callback(&keys, replay_tip_cb, NULL);
+    if (!im_access_key_register(&keys, w.a, NULL, "A", false, NULL, NULL, replay_access_cb, NULL) ||
+        !im_access_key_register(&keys, w.b, NULL, "AB", false, NULL, NULL, replay_access_cb, NULL) ||
+        !im_access_key_register(&keys, w.c, NULL, "CE", true, NULL, NULL, replay_access_cb, NULL) ||
+        !im_access_key_register(&keys, w.d, NULL, "CF", false, NULL, NULL, replay_access_cb, NULL) ||
+        !im_access_key_register(&keys, x, w.c, "X", false, NULL, NULL, replay_access_cb, NULL) ||
+        !im_access_key_register(&keys, y, w.c, "YZ", false, NULL, NULL, replay_access_cb, NULL)) return 1;
+    for (const char *s = script; *s; s++) {
+        tips_now.hits = 0u;
+        tips_now.hit[0] = '\0';
+        if (*s == '!') (void)im_access_key_on_alt(&keys);
+        else if (*s == '^') (void)im_access_key_on_escape(&keys);
+        else if (*s == '/') (void)im_access_key_exit(&keys);
+        else (void)im_access_key_on_char(&keys, (uint32_t)*s);
+        bool on = im_access_key_is_active(&keys);
+        test_print("TIP ");
+        test_print(on ? "on [" : "off [");
+        test_print(on ? tips_now.shown : "");
+        test_print("] ");
+        test_print(tips_now.hit);
+        test_print("\n");
+    }
+    im_access_key_destroy(&keys);
+    im_tree_destroy(&w.tree);
+    return tc.live_allocs == 0u ? 0 : 1;
+}
+
+static const char *cli_value(int argc, char **argv, const char *flag) {
+    for (int i = 1; i + 1 < argc; i++) {
+        if (str_eq(argv[i], flag)) return argv[i + 1];
+    }
+    return NULL;
+}
+
 static bool has_cli_flag(int argc, char **argv, const char *flag) {
     for (int i = 1; i < argc; i++) {
         if (str_eq(argv[i], flag)) return true;
@@ -1571,6 +1772,8 @@ static int run_entry(int argc, char **argv) {
         dump_standard_commands();
         return 0;
     }
+    if (cli_value(argc, argv, "--replay-keys")) return replay_keys(cli_value(argc, argv, "--replay-keys"));
+    if (cli_value(argc, argv, "--replay-access")) return replay_access(cli_value(argc, argv, "--replay-access"));
     bool ok = test_commands() &&
               test_accelerators() &&
               test_access_keys() &&

@@ -123,6 +123,10 @@ bool im_command_set_description(im_command *cmd, const char *utf8);
 /* Set the Impossible Symbols icon ID and notify observers if changed. */
 bool im_command_set_icon(im_command *cmd, im_icon_id icon);
 
+/* The side of the square that cmd's icon takes when nothing around it sets a size: 20 epx, as WinUI's icon element
+   does, and 0 without an icon. A menu item and a command bar set their own size. */
+im_fixed im_command_icon_size(const im_command *cmd);
+
 /* Set the UTF-8 access-key string and notify observers if changed. */
 bool im_command_set_access_key(im_command *cmd, const char *access_key);
 

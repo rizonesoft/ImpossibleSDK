@@ -5607,6 +5607,40 @@ int main(void) {{
                 first_px = bgra[:4]
                 self.assertTrue(any(bgra[i:i + 4] != first_px for i in range(4, len(bgra), 4)), f"{cid} captured blank frame")
 
+    def test_command_keys_live_parity(self):
+        """D05 T01 s4: 200 shortcut presses and an Alt script do in real WinUI what the portable resolvers answer."""
+        import random
+        sys.path.insert(0, str(ROOT / "reference"))
+        import run as ref_run
+        draw = random.Random(20261222)
+        steps = [focus + key for focus in "abcd" for key in "sdkegjmhn"]
+        steps += [draw.choice(steps) for _ in range(200 - len(steps))]
+        draw.shuffle(steps)
+        keys = "".join(steps)
+        access = "/".join(("!A", "!B", "!A^", "!CE", "!C^^^", "!CEX", "!CEYZ", "!CEY^^^", "!CF", "!CEA", "!!", "!Q", "!CEQX", "^")) + "/"
+        exe = _test_binary("test-commands-lists.exe")
+        ours = {}
+        for name, script in (("keys", keys), ("access", access)):
+            done = subprocess.run([str(exe), f"--replay-{name}", script], capture_output=True, text=True, timeout=30)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            ours[name] = [line.rstrip() for line in done.stdout.splitlines() if line]
+        self.assertEqual((len(ours["keys"]), len(ours["access"])), (200, len(access)))
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="im_live_cmdkeys_") as td:
+            cf = Path(td) / "cmdkeys.json"
+            cf.write_text(json.dumps({"cases": [{
+                "id": "command-keys-live-probe", "case_group": "command_keys_probe", "control": "ListView", "theme": "Dark", "scale": 1.0,
+                "frame": {"width": 240, "height": 320}, "items": [keys, access],
+            }]}), encoding="utf-8")
+            out = Path(td) / "out"
+            ref_run.run_reference(self._ref_exe, out, cases_path=cf, work_dir=td)
+            real = json.loads((out / "cases.json").read_text(encoding="utf-8"))["cases"][0]["command_keys_probe"]
+        for name, script in (("keys", steps), ("access", [access[:at + 1].rsplit("/", 1)[-1] or "/" for at in range(len(access))])):
+            with self.subTest(name):
+                theirs = [line.rstrip() for line in real[name]]
+                self.assertEqual(len(theirs), len(ours[name]))
+                wrong = [f"step {at} ({step}): WinUI {a!r}, ours {b!r}" for at, (step, a, b) in enumerate(zip(script, theirs, ours[name])) if a != b]
+                self.assertFalse(wrong, "\n".join(wrong[:80]))
+
     def test_standard_commands_live_parity(self):
         """D05 T01 s4: verify all 17 StandardUICommandKind key chords and icon presence match real live WinUI 3."""
         sys.path.insert(0, str(ROOT / "reference"))
@@ -5654,12 +5688,7 @@ int main(void) {{
                 sdk_icon, sdk_size, sdk_keys = sdk_map[kind]
                 self.assertEqual(sdk_icon != 0, bool(wc["has_icon"]), f"StandardUICommand({wc['name']}) icon presence mismatch")
                 if wc["has_icon"]:
-                    self.assertGreaterEqual(sdk_size, 16, f"StandardUICommand({wc['name']}) SDK icon size must be >=16")
-                    self.assertLessEqual(sdk_size, 24, f"StandardUICommand({wc['name']}) SDK icon size must be <=24")
-                    self.assertAlmostEqual(float(wc["icon_w"]), float(sdk_size), delta=4.0,
-                                           msg=f"StandardUICommand({wc['name']}) icon width vs WinUI")
-                    self.assertAlmostEqual(float(wc["icon_h"]), float(sdk_size), delta=4.0,
-                                           msg=f"StandardUICommand({wc['name']}) icon height vs WinUI")
+                    self.assertEqual((float(wc["icon_w"]), float(wc["icon_h"])), (float(sdk_size), float(sdk_size)), f"StandardUICommand({wc['name']}) icon rectangle")
                 # Map WinUI VirtualKeyModifiers (Control=1, Menu=2, Shift=4) -> SDK IM_INPUT_MOD_* (Shift=1, Ctrl=2, Alt=4).
                 win_keys = []
                 for kobj in wc["keys"]:
