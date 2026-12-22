@@ -466,3 +466,45 @@ OVERALL: needs-attention
 ## Writer note: round 13
 
 The test's process now sleeps for an hour and is ended by the test if it lives on, and the launcher's name is compared without case. The stale `IMPOSSIBLE_TREE_PGID_FD` descriptor (P3) is as it was before this change, in the shared supervisor, and no caller makes one: left as it is.
+
+## Round 14: astra (`gpt-6.3-astra` via `codex`)
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-22T04:24:45Z
+- Candidate: fe6f69a2593fa6d9f233df92bdbaad72cb50f891
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 30
+- Digest: d4eafa6c29468c5a
+
+## adversarial: needs-attention
+
+1. **P3.** A stale process-group descriptor corrupts probe status. `tools/private_desktop.py:815,1049,1069-1073,1146` allows the supervisor’s status pipe to reuse a closed `IMPOSSIBLE_TREE_PGID_FD`. The resulting PID and JSON mixture escapes the retry handler. Reproduced with `python3 -B` by closing an `os.pipe()`, setting the variable to its former write descriptor and calling `_probe_windows_python(['/bin/true'])`. Observed `JSONDecodeError: Extra data`. No current caller was established that produces this stale descriptor.
+
+## integration: approve
+
+## source-defect: approve
+
+## consistency: approve
+
+## quality: needs-attention
+
+2. **P2.** The Windows timeout regression can leave its hour-long fixture running. `tests/test_windows_capture.py:562,580-592` performs cleanup only after successful liveness polling and targets only the interpreter PID.
+
+   **Path:** A termination regression leaves the launcher or interpreter alive, and a subsequent Windows liveness probe fails under load.
+
+   **Evidence:** Traced `tests/test_windows_capture.py:63-73,583-591`. Make `_win_pid_alive` raise during post-timeout polling. The exception bypasses cleanup entirely. If only the launcher survives, cleanup instead targets the already-dead interpreter. Both violate the governing test-process cleanup rule.
+
+3. **P3.** The launcher regression can exercise only direct Python. `tests/test_windows_capture.py:556-560` uses the preferred discovered interpreter. With both `python.exe` and `py.exe` available, discovery selects `python.exe` and records its PID twice. Disable launcher-specific termination and run the test under that configuration. It can pass without exercising `py.exe`.
+
+## optimization: approve
+
+LENS adversarial: findings
+LENS integration: clean
+LENS source-defect: clean
+LENS consistency: clean
+LENS quality: findings
+LENS optimization: clean
+HIGHEST: P2
+OVERALL: needs-attention

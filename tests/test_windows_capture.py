@@ -554,42 +554,54 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
     @unittest.skipUnless(private_desktop._is_wsl(), "the path from WSL")
     def test_a_probe_that_takes_too_long_ends_launcher_and_interpreter_in_windows(self):
         win_python = windows_capture.find_windows_python()
-        with tempfile.TemporaryDirectory(prefix="im-probe-") as td:
-            seen = Path(td) / "pids"
-            # Only py.exe is a parent of its own. A direct interpreter's belongs to somebody else.
-            parent = "os.getppid()" if win_python[0].lower().endswith("py.exe") else "os.getpid()"
-            code = ("import os, time; "
-                    f"open({private_desktop._wsl_to_win(seen)!r}, 'w').write(f'{{os.getpid()}} {{{parent}}}'); time.sleep(3600)")
-            alive = []
+        launcher = Path("/mnt/c/Windows/py.exe")
+        started = [[str(launcher), "-3"]] if launcher.is_file() else []
+        if not win_python[0].lower().endswith("py.exe"):
+            started.append(win_python)
+        for candidate in started or [win_python]:
+            with self.subTest(candidate=candidate), tempfile.TemporaryDirectory(prefix="im-probe-") as td:
+                self._stopped_probe(win_python, candidate, Path(td) / "pids")
 
-            def wait(proc, timeout=None):
-                """The deadline passes once Windows runs the interpreter, however long that takes."""
-                if timeout == private_desktop._PROBE_SECONDS:
-                    for _ in range(300):
-                        if seen.exists() and len(seen.read_text(encoding="utf-8").split()) == 2:
-                            break
-                        time.sleep(0.1)
-                    alive.extend(_win_pid_alive(win_python, int(pid)) for pid in seen.read_text(encoding="utf-8").split())
-                    raise subprocess.TimeoutExpired("probe", timeout)
-                return real(proc, timeout)
+    def _stopped_probe(self, win_python, candidate, seen):
+        # Only py.exe is a parent of its own. A direct interpreter's belongs to somebody else.
+        parent = ", os.getppid()" if candidate[0].lower().endswith("py.exe") else ""
+        # It ends itself, so nothing is left if this test is stopped, but not before the checks do.
+        code = ("import os, time; "
+                f"open({private_desktop._wsl_to_win(seen)!r}, 'w').write(repr([os.getpid(){parent}])); time.sleep(600)")
+        pids, alive = [], []
 
-            real = subprocess.Popen.wait
+        def wait(proc, timeout=None):
+            """The deadline passes once Windows runs the interpreter, however long that takes."""
+            if timeout == private_desktop._PROBE_SECONDS:
+                for _ in range(300):
+                    text = seen.read_text(encoding="utf-8") if seen.exists() else ""
+                    if text.endswith("]"):
+                        pids.extend(json.loads(text))
+                        break
+                    time.sleep(0.1)
+                alive.extend(_win_pid_alive(win_python, pid) for pid in pids)
+                raise subprocess.TimeoutExpired("probe", timeout)
+            return real(proc, timeout)
+
+        real = subprocess.Popen.wait
+        begun = time.monotonic()
+        try:
             with mock.patch.object(private_desktop.subprocess.Popen, "wait", wait):
                 with self.assertRaises(subprocess.TimeoutExpired):
-                    private_desktop._run_probe([*win_python, "-c", code])
-            self.assertEqual(alive, [True, True])
-            # It would sleep for an hour, so an end within these checks is the probe's doing.
-            left = []
-            for pid in map(int, seen.read_text(encoding="utf-8").split()):
+                    private_desktop._run_probe([*candidate, "-c", code])
+            self.assertEqual(alive, [True]*(2 if parent else 1))
+            for pid in pids:
                 for _ in range(20):
                     if not _win_pid_alive(win_python, pid):
                         break
                     time.sleep(0.25)
                 else:
-                    left.append(pid)
-            if left:
-                _win_kill_pid(win_python, int(seen.read_text(encoding="utf-8").split()[0]))
-            self.assertEqual(left, [], "outlived its probe in Windows")
+                    self.fail(f"{pid} outlived its probe in Windows")
+            self.assertLess(time.monotonic() - begun, 500, "too slow to tell its end from the probe's")
+        except BaseException:
+            for pid in pids:
+                _win_kill_pid(win_python, pid)
+            raise
 
     @unittest.skipIf(os.name == "nt", "the path from WSL")
     def test_owner_server_starts_after_the_interpreter_is_found(self):
