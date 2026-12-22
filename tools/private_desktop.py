@@ -822,7 +822,6 @@ def _probe_windows_python(candidate: list[str]) -> bool:
                 [*candidate, "-c", probe_code],
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
-                text=True,
                 timeout=15,
                 check=False,
             )
@@ -831,8 +830,9 @@ def _probe_windows_python(candidate: list[str]) -> bool:
         except (OSError, subprocess.TimeoutExpired):
             continue
         # A whole line and its own exit code, so that a program which prints its arguments is no answer.
-        answer = (r.stdout or "").strip(), r.returncode
-        if answer in (("IMPOSSIBLE_WIN_PY_OK", 0), ("IMPOSSIBLE_WIN_PY_BAD", 2)):
+        # In bytes, since a launcher's own messages come in any code page.
+        answer = (r.stdout or b"").strip(), r.returncode
+        if answer in ((b"IMPOSSIBLE_WIN_PY_OK", 0), (b"IMPOSSIBLE_WIN_PY_BAD", 2)):
             _VERIFIED_WIN_PY[key] = r.returncode == 0
             return _VERIFIED_WIN_PY[key]
     return False
@@ -1539,9 +1539,6 @@ def popen(
         win_exe = _wsl_to_win(exe_str) if ("/" in exe_str and not _is_windows_path(exe_str)) else exe_str
         win_args = [win_exe, *str_cmd[1:]]
         win_python = find_windows_python(env)
-        win_cwd = None if cwd is None else _wsl_to_win(cwd)
-        # Its ten seconds run from here, so nothing that can wait for Windows comes between it and the child.
-        owner_port, owner_token, held_socks = _start_owner_liveness_server()
         wrapper_cmd = [*win_python, "-B", win_script]
         if force_private:
             wrapper_cmd.append("--force-private")
@@ -1549,11 +1546,8 @@ def popen(
             wrapper_cmd.append("--visible")
         if stdin == subprocess.PIPE:
             wrapper_cmd.append("--passthrough-stdin")
-        wrapper_cmd.extend(["--owner-port", str(owner_port), "--owner-token", owner_token])
         if cwd is not None:
-            wrapper_cmd.extend(["--cwd", win_cwd])
-        wrapper_cmd.append("--")
-        wrapper_cmd.extend(win_args)
+            wrapper_cmd.extend(["--cwd", _wsl_to_win(cwd)])
 
         child_env = dict(os.environ if env is None else env)
         bridge_keys = [
@@ -1577,9 +1571,14 @@ def popen(
         if bridge_keys:
             child_env["WSLENV"] = _merge_wslenv(child_env.get("WSLENV"), bridge_keys)
 
+        launch_dir = "/mnt/c/Windows/Temp" if Path("/mnt/c/Windows/Temp").is_dir() else None
+        # The last step before the child: the server waits ten seconds for it, and
+        # everything above can wait for Windows longer than that.
+        owner_port, owner_token, held_socks = _start_owner_liveness_server()
+        wrapper_cmd += ["--owner-port", str(owner_port), "--owner-token", owner_token, "--", *win_args]
         proc = subprocess.Popen(
             wrapper_cmd,
-            cwd="/mnt/c/Windows/Temp" if Path("/mnt/c/Windows/Temp").is_dir() else None,
+            cwd=launch_dir,
             env=child_env,
             stdin=stdin,
             stdout=stdout,

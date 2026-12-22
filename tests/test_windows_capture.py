@@ -483,9 +483,9 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                     windows_capture.find_windows_python({"WINDOWS_PYTHON": str(fake)})
 
     def test_a_failed_start_does_not_condemn_the_interpreter(self):
-        good = subprocess.CompletedProcess([], 0, "IMPOSSIBLE_WIN_PY_OK\n", "")
-        bad = subprocess.CompletedProcess([], 2, "IMPOSSIBLE_WIN_PY_BAD\n", "")
-        silent = subprocess.CompletedProcess([], 1, "", "UtilAcceptVsock: accept4 failed")
+        good = subprocess.CompletedProcess([], 0, b"IMPOSSIBLE_WIN_PY_OK\r\n", b"")
+        bad = subprocess.CompletedProcess([], 2, b"IMPOSSIBLE_WIN_PY_BAD\r\n", b"")
+        silent = subprocess.CompletedProcess([], 1, b"", b"UtilAcceptVsock: accept4 failed")
         slow = subprocess.TimeoutExpired("python.exe", 15)
 
         def probe(*answers):
@@ -498,11 +498,15 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
             self.assertEqual(probe(silent, slow, OSError("busy")), (False, 3))
             # A program that prints its arguments, both answers among them, has given none.
             code = "print('IMPOSSIBLE_WIN_PY_OK' if ok else 'IMPOSSIBLE_WIN_PY_BAD')"
-            echo = subprocess.CompletedProcess([], 0, f"-c {code}\n", "")
+            echo = subprocess.CompletedProcess([], 0, f"-c {code}\n".encode(), b"")
             self.assertEqual(probe(echo, echo, echo), (False, 3))
             self.assertEqual(private_desktop._VERIFIED_WIN_PY, {})
             self.assertEqual(probe(silent, good), (True, 2))
             self.assertEqual(probe(), (True, 0))
+            # A launcher's message in a Windows code page is no answer either, and no error.
+            private_desktop._VERIFIED_WIN_PY.clear()
+            self.assertFalse(private_desktop._probe_windows_python(
+                [sys.executable, "-c", "import sys; sys.stderr.buffer.write(bytes([233])); sys.exit(1)"]))
             # The interpreter's own refusal and a missing file are final at once.
             private_desktop._VERIFIED_WIN_PY.clear()
             self.assertEqual(probe(FileNotFoundError("probe.exe")), (False, 1))
@@ -516,6 +520,8 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
         with mock.patch.object(private_desktop, "is_windows_exe", return_value=True), \
                 mock.patch.object(private_desktop, "_is_wsl", return_value=True), \
                 mock.patch.object(private_desktop, "_wsl_to_win", side_effect=lambda p: order.append("path") or str(p)), \
+                mock.patch.object(private_desktop.Path, "is_dir",
+                                  side_effect=lambda *a: order.append("folder") or True), \
                 mock.patch.object(private_desktop, "find_windows_python",
                                   side_effect=lambda env: order.append("python") or ["py.exe"]), \
                 mock.patch.object(private_desktop, "_start_owner_liveness_server",
@@ -524,7 +530,7 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
                                   side_effect=lambda *a, **k: order.append("child") or child):
             private_desktop.popen(["/mnt/c/program.exe"], cwd="/tmp")
         self.assertEqual(order[-2:], ["server", "child"])
-        self.assertIn("python", order[:-2])
+        self.assertLessEqual({"path", "python", "folder"}, set(order[:-2]))
 
 
 if __name__ == "__main__":
