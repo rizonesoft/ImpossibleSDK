@@ -508,3 +508,69 @@ LENS quality: findings
 LENS optimization: clean
 HIGHEST: P2
 OVERALL: needs-attention
+
+## Round 15: none
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-22T04:32:34Z
+- Candidate: 5894876bdab06cab7064e4841b5a85b832606b33
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Skipped: astra (exited 1)
+- Lines: 1
+- Digest: 0555d87060386853
+
+No reviewer returned a review. This round is not an approval.
+
+## Round 16: astra (`gpt-6.3-astra` via `codex`)
+
+- Writer: claude
+- Writer model: claude-opus-5-6
+- Run: 2026-12-22T04:35:10Z
+- Candidate: 5894876bdab06cab7064e4841b5a85b832606b33
+- Effort: medium
+- Lenses: adversarial, integration, source-defect, consistency, quality, optimization
+- Lines: 36
+- Digest: 063c032ebaa9af40
+
+## adversarial: needs-attention
+
+1. **P2.** Timeout-test cleanup can terminate an unrelated Windows process. `tests/test_windows_capture.py:567,601-603` assumes any executable ending in `py.exe` owns the interpreter's parent.
+
+   Path: A configured Python 3.10+ interpreter named `pypy.exe` matches that suffix. Its parent can belong to the WSL launch infrastructure.
+
+   Evidence: Traced `tools/private_desktop.py:860-866` and `tests/test_windows_capture.py:567-570,601-603,76-83`. Configure `WINDOWS_PYTHON` to point to `pypy.exe` without the fallback launcher installed, then induce a liveness assertion failure. Cleanup calls `TerminateProcess` on the recorded parent without verifying ownership.
+
+## integration: approve
+
+## source-defect: approve
+
+## consistency: needs-attention
+
+2. **P2.** Cleanup stops after the first failed termination attempt. `tests/test_windows_capture.py:601-603` lets `_win_kill_pid` exceptions escape before processing the remaining PID.
+
+   Path: A surviving launcher and interpreter require cleanup while Windows Python starts intermittently under load, the condition this candidate addresses.
+
+   Evidence: Traced `tests/test_windows_capture.py:85-93,601-603`. Make the first cleanup invocation return exit code 1. Its `AssertionError` prevents the second invocation, violating the repository's process-tree cleanup rule.
+
+## quality: needs-attention
+
+3. **P3.** The launcher regression misses PATH-only launchers when direct Python is preferred. `tests/test_windows_capture.py:556-561` checks the fixed fallback path but never independently discovers `py.exe` on PATH. Install both executables on PATH with no `/mnt/c/Windows/py.exe`. Discovery selects direct Python, and the test can pass with launcher termination broken.
+
+## optimization: approve
+
+Verification was limited to read-only inspection and four targeted tests. The retry and owner-order tests passed. Windows interpreter discovery and unavailable writable temporary storage prevented the two timeout tests from completing.
+
+LENS adversarial: findings
+LENS integration: clean
+LENS source-defect: clean
+LENS consistency: findings
+LENS quality: findings
+LENS optimization: clean
+HIGHEST: P2
+OVERALL: needs-attention
+
+## Writer note: round 15, and the end of the review
+
+All three findings are about the cleanup and the choice of launcher in one native test, and are repaired: only a program named `py.exe` counts as a launcher, it is looked for on PATH first, and each process is ended on its own with four tries. Nothing new was found in `tools/private_desktop.py` since round 11, so no further round was asked for.

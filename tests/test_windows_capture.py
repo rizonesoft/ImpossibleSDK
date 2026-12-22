@@ -554,9 +554,10 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
     @unittest.skipUnless(private_desktop._is_wsl(), "the path from WSL")
     def test_a_probe_that_takes_too_long_ends_launcher_and_interpreter_in_windows(self):
         win_python = windows_capture.find_windows_python()
-        launcher = Path("/mnt/c/Windows/py.exe")
-        started = [[str(launcher), "-3"]] if launcher.is_file() else []
-        if not win_python[0].lower().endswith("py.exe"):
+        fallback = Path("/mnt/c/Windows/py.exe")
+        launcher = private_desktop.shutil.which("py.exe") or (str(fallback) if fallback.is_file() else None)
+        started = [[launcher, "-3"]] if launcher else []
+        if Path(win_python[0].replace("\\", "/")).name.lower() != "py.exe":
             started.append(win_python)
         for candidate in started or [win_python]:
             with self.subTest(candidate=candidate), tempfile.TemporaryDirectory(prefix="im-probe-") as td:
@@ -564,7 +565,7 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
 
     def _stopped_probe(self, win_python, candidate, seen):
         # Only py.exe is a parent of its own. A direct interpreter's belongs to somebody else.
-        parent = ", os.getppid()" if candidate[0].lower().endswith("py.exe") else ""
+        parent = ", os.getppid()" if Path(candidate[0].replace("\\", "/")).name.lower() == "py.exe" else ""
         # It ends itself, so nothing is left if this test is stopped, but not before the checks do.
         code = ("import os, time; "
                 f"open({private_desktop._wsl_to_win(seen)!r}, 'w').write(repr([os.getpid(){parent}])); time.sleep(600)")
@@ -600,7 +601,12 @@ class WindowsCaptureExecutionTests(unittest.TestCase):
             self.assertLess(time.monotonic() - begun, 500, "too slow to tell its end from the probe's")
         except BaseException:
             for pid in pids:
-                _win_kill_pid(win_python, pid)
+                for _ in range(4):
+                    try:
+                        _win_kill_pid(win_python, pid)
+                        break
+                    except (AssertionError, OSError, subprocess.TimeoutExpired):
+                        time.sleep(1)
             raise
 
     @unittest.skipIf(os.name == "nt", "the path from WSL")
