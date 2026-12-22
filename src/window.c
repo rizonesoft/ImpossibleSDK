@@ -1616,6 +1616,8 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
                (message == WM_ACTIVATE && LOWORD(wide) == WA_INACTIVE)))
         st->caption_icon_down = false;
 
+    if (st && message == WM_SIZE) st->drawn_normal = wide == SIZE_RESTORED;
+
     LRESULT result = 0;
     bool use_default = false;
     im_event event = {.x = GET_X_LPARAM(longer), .y = GET_Y_LPARAM(longer)};
@@ -1873,23 +1875,18 @@ dispatch:
         bool limited = window->state && !window->state->caption_fullscreen;
         int max_width = limited ? window->state->max_width : 0;
         int max_height = limited ? window->state->max_height : 0;
-        if (mmi && !(st && st->rolling_back) && (window->min_width > 0 || window->min_height > 0 || max_width || max_height)) {
+        if (mmi && (window->min_width > 0 || window->min_height > 0 || max_width || max_height)) {
             int dpi = effective_window_dpi(window, handle);
             /* Windows owns the physical frame even during a logical DPI transition. */
             int frame_dpi = (int)GetDpiForWindow(handle);
-            SIZE least = restored_frame(window, handle, frame_dpi > 0 ? frame_dpi : dpi), most = least;
-            /* While Windows changes the scale, the frame it reports is not yet the one it draws. Neither may push a
-               window that is within its limits, because nothing would bring it back. */
+            SIZE frame = restored_frame(window, handle, frame_dpi > 0 ? frame_dpi : dpi);
+            /* While Windows changes the scale, the frame it reports is not the one it draws. The drawn one counts, or a
+               window within its limits is pushed off its size and nothing brings it back. */
             RECT outer, inner;
-            if (st && !st->is_minimized && /* Until it is back, it has no client to measure. */
+            if (st && !st->changing_caption && st->drawn_normal && /* Until it is back, its client is not the normal one. */
                 !(GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MAXIMIZE | WS_MINIMIZE)) &&
-                GetWindowRect(handle, &outer) && GetClientRect(handle, &inner)) {
-                SIZE real = {outer.right - outer.left - inner.right, outer.bottom - outer.top - inner.bottom};
-                if (real.cx < least.cx) least.cx = real.cx;
-                if (real.cy < least.cy) least.cy = real.cy;
-                if (real.cx > most.cx) most.cx = real.cx;
-                if (real.cy > most.cy) most.cy = real.cy;
-            }
+                GetWindowRect(handle, &outer) && GetClientRect(handle, &inner))
+                frame = (SIZE){outer.right - outer.left - inner.right, outer.bottom - outer.top - inner.bottom};
             int cap_w = 0, cap_h = 0;
             if (window->state && window->state->placement_work_active) {
                 cap_w = (int)(window->state->placement_active_work.right - window->state->placement_active_work.left);
@@ -1902,24 +1899,25 @@ dispatch:
                     cap_h = (int)(hmi.rcWork.bottom - hmi.rcWork.top);
                 }
             }
-            if (window->min_width > 0) {
-                int mw = dip_to_px(window->min_width, dpi) + least.cx;
+            bool least = !st || !st->rolling_back;
+            if (least && window->min_width > 0) {
+                int mw = dip_to_px(window->min_width, dpi) + frame.cx;
                 if (cap_w > 0 && mw > cap_w) mw = cap_w;
                 mmi->ptMinTrackSize.x = mw;
             }
-            if (window->min_height > 0) {
-                int mh = dip_to_px(window->min_height, dpi) + least.cy;
+            if (least && window->min_height > 0) {
+                int mh = dip_to_px(window->min_height, dpi) + frame.cy;
                 if (cap_h > 0 && mh > cap_h) mh = cap_h;
                 mmi->ptMinTrackSize.y = mh;
             }
             /* Windows' own least size gives way to a limit below it. A maximized window is held to these too. */
             if (max_width) {
-                int mw = dip_to_px(max_width, dpi) + most.cx;
+                int mw = dip_to_px(max_width, dpi) + frame.cx;
                 mmi->ptMaxTrackSize.x = mw;
                 if (mmi->ptMinTrackSize.x > mw) mmi->ptMinTrackSize.x = mw;
             }
             if (max_height) {
-                int mh = dip_to_px(max_height, dpi) + most.cy;
+                int mh = dip_to_px(max_height, dpi) + frame.cy;
                 mmi->ptMaxTrackSize.y = mh;
                 if (mmi->ptMinTrackSize.y > mh) mmi->ptMinTrackSize.y = mh;
             }
@@ -3310,8 +3308,13 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
         if (window->state == st && st->instance_id == sid) {
             if (st->has_dpi_origin)
                 SetWindowPos(handle, NULL, outer.left, outer.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            /* The limit would cut the size that comes back, so it steps aside meanwhile. */
+            int limit_width = st->max_width, limit_height = st->max_height;
+            st->max_width = st->max_height = 0;
             bool back = rollback_outer_size(window, handle, st, sid, &outer);
             if (window->state == st && st->instance_id == sid) {
+                st->max_width = limit_width;
+                st->max_height = limit_height;
                 back = back && effective_window_dpi(window, handle) == old_dpi;
                 if (!back) st->pending_dpi_fit_on_restore = true; /* The next resize goes to the old logical size. */
             }

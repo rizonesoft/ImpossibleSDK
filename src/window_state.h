@@ -38,7 +38,8 @@ typedef struct im_window_state {
     int max_width, max_height; /* Client DIPs, 0 without a limit. */
     bool settling; /* A change of size is under way: what it owes the app waits for settle(). */
     bool owes_dismiss, owes_dpi;
-    bool rolling_back; /* The old size comes back whole: no limit cuts it. */
+    bool drawn_normal; /* The last WM_SIZE left the window neither minimized nor maximized. */
+    bool rolling_back; /* The least size of another scale does not hold back the old size. */
     bool has_dpi_origin; /* Where Windows wants the window on the monitor that it came to. */
     POINT dpi_origin;
     uint32_t dpi_change_gen; /* Counts the changes of scale, of which the app hears the last. */

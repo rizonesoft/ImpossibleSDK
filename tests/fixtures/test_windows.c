@@ -1065,13 +1065,13 @@ static int test_max_size(void) {
           SetWindowPos(h, NULL, 0, 0, outer.right - outer.left - 20, outer.bottom - outer.top, SWP_NOMOVE | SWP_NOZORDER) &&
           GetClientRect(h, &client) && client.right == dip_px(400, dpi) - 20, "a shrink that holds owes no other size");
     CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 248, 305) && GetWindowRect(h, &outer), "the least size");
-    im_win_test_set_frame_drift(4);
-    SetWindowPos(h, NULL, 0, 0, outer.right - outer.left, outer.bottom - outer.top, SWP_NOMOVE | SWP_NOZORDER);
-    CHECK(GetClientRect(h, &client) && client_is(&client, 248, 305, dpi), "a frame that is not drawn yet does not push it up");
     CHECK(im_window_set_max_size(&w, 248, 305), "the only size");
-    im_win_test_set_frame_drift(-4);
-    SetWindowPos(h, NULL, 0, 0, outer.right - outer.left, outer.bottom - outer.top, SWP_NOMOVE | SWP_NOZORDER);
-    CHECK(GetClientRect(h, &client) && client_is(&client, 248, 305, dpi), "or down");
+    for (int drift = -4; drift <= 4; drift += 8)
+        for (int more = -3; more <= 3; more += 3) {
+            im_win_test_set_frame_drift(drift);
+            SetWindowPos(h, NULL, 0, 0, outer.right - outer.left + more, outer.bottom - outer.top + more, SWP_NOMOVE | SWP_NOZORDER);
+            CHECK(GetClientRect(h, &client) && client_is(&client, 248, 305, dpi), "a frame that is not drawn moves neither limit");
+        }
     im_win_test_set_frame_drift(0);
     CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger after the frames");
     settled_shrink seen = {.window = &w, .place = true};
@@ -1243,6 +1243,14 @@ static int test_max_size(void) {
           client_is(&client, 400, 400, dpi) && w.width == 400 && w.state->logical_width == 400,
           "a limit set by a callback of a resize has the last word");
     CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "back to the first size");
+    im_popup_config nested = menu;
+    nested.on_dismiss = limit_on_dismiss;
+    nested.user = &w;
+    CHECK(im_window_set_min_size(&w, 0, 0) && im_popup_open(&w, &nested) && !im_window_set_client_size(&w, 60, 400) &&
+          w.state->max_width == 400 && GetClientRect(h, &client) && client.right <= dip_px(400, dpi),
+          "a resize that fails comes back within a limit that a callback set");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400) && im_window_set_min_size(&w, 248, 305),
+          "back to the first size again");
     im_window again = {.title = L"Again", .width = 500, .height = 400, .paint = simple_paint};
     im_popup_config reopen = menu;
     reopen.on_dismiss = reopen_on_dismiss;
