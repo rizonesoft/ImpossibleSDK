@@ -126,7 +126,7 @@ class HeartbeatStillLiveWorkTests(unittest.TestCase):
 
     def test_a_bosun_job_counts_wherever_it_hangs(self) -> None:
         self._launched()
-        _write_proc_entry(self.proc, 43006, ppid=43001, cmdline=["bosun", "acquire", "--repo", str(self.root)],
+        _write_proc_entry(self.proc, 43006, ppid=43002, cmdline=["bosun", "acquire", "--repo", str(self.root)],
                           environ=self.TAG)
         self.assertIn("bosun", self._live())
 
