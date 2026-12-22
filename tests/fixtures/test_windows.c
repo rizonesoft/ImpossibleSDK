@@ -989,12 +989,16 @@ static bool crossed_open;
 
 static LRESULT CALLBACK cross_on_resize(HWND h, UINT message, WPARAM wide, LPARAM longer) {
     LRESULT result = crossing_original(h, message, wide, longer);
-    if (message == WM_WINDOWPOSCHANGED && crossing_dpi) {
+    if (message == WM_WINDOWPOSCHANGED && crossing_dpi && !(((const WINDOWPOS *)longer)->flags & SWP_NOSIZE)) {
         int dpi = crossing_dpi;
         RECT outer;
         crossing_dpi = crossing_back; /* The next resize goes to and fro. */
         if (crossing_back) crossing_back = dpi;
         GetWindowRect(h, &outer);
+        outer.left += 16; /* Further onto the monitor it came to. */
+        outer.right += 16;
+        outer.top += 8;
+        outer.bottom += 8;
         SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
     }
     return result;
@@ -1056,6 +1060,20 @@ static int test_max_size(void) {
     CHECK(im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_set_state(&w, IM_WINDOW_NORMAL) &&
           GetClientRect(h, &client) && client.right == dip_px(500, dpi) && client.bottom == dip_px(400, dpi) &&
           !w.state->pending_dpi_fit_on_restore, "and comes back with the next restore");
+    w.state->pending_dpi_fit_on_restore = true; /* As a DPI fit that fails leaves it. */
+    CHECK(im_window_set_max_size(&w, 400, 0) && !w.state->pending_dpi_fit_on_restore && GetWindowRect(h, &outer) &&
+          SetWindowPos(h, NULL, 0, 0, outer.right - outer.left - 20, outer.bottom - outer.top, SWP_NOMOVE | SWP_NOZORDER) &&
+          GetClientRect(h, &client) && client.right == dip_px(400, dpi) - 20, "a shrink that holds owes no other size");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 248, 305) && GetWindowRect(h, &outer), "the least size");
+    im_win_test_set_frame_drift(4);
+    SetWindowPos(h, NULL, 0, 0, outer.right - outer.left, outer.bottom - outer.top, SWP_NOMOVE | SWP_NOZORDER);
+    CHECK(GetClientRect(h, &client) && client_is(&client, 248, 305, dpi), "a frame that is not drawn yet does not push it up");
+    CHECK(im_window_set_max_size(&w, 248, 305), "the only size");
+    im_win_test_set_frame_drift(-4);
+    SetWindowPos(h, NULL, 0, 0, outer.right - outer.left, outer.bottom - outer.top, SWP_NOMOVE | SWP_NOZORDER);
+    CHECK(GetClientRect(h, &client) && client_is(&client, 248, 305, dpi), "or down");
+    im_win_test_set_frame_drift(0);
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger after the frames");
     settled_shrink seen = {.window = &w, .place = true};
     im_popup_config menu = {.anchor = {0, 0, 40, 20}, .width_dip = 60, .height_dip = 40, .anchor_is_client_dip = true,
                             .on_dismiss = look_on_dismiss, .user = &seen};
@@ -1148,6 +1166,7 @@ static int test_max_size(void) {
     crossings = 0;
     CHECK(crossed_old && im_window_set_max_size(&w, 400, 305) && GetClientRect(h, &client) && client_is(&client, 400, 305, other) &&
           w.width == 400 && w.height == 305, "a shrink that ends on another scale holds the limit there");
+    CHECK(GetWindowRect(h, &outer) && outer.left == moved.left + 16 && outer.top == moved.top + 8, "where Windows wants it");
     CHECK(crossings == 1 && crossed_width == 400 && crossed_max == 400, "and the app hears of the scale once it does");
     CHECK(seen.called && !crossed_open && im_popup_is_open(crossed_new), "after its pop-ups closed, so a new one stays");
     im_popup_close(crossed_new);
@@ -1170,9 +1189,19 @@ static int test_max_size(void) {
     CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger before it goes to and fro");
     crossing_dpi = other;
     crossing_back = dpi;
-    CHECK(im_window_set_max_size(&w, 400, 305) && w.state->current_dpi == other && GetClientRect(h, &client) &&
-          client.right == dip_px(400, dpi) && w.width < 400 && w.height < 305 && w.state->logical_width == w.width,
-          "a window that changes monitors with each size ends within the limit");
+    CHECK(GetWindowRect(h, &outer) && !im_window_set_max_size(&w, 400, 305) && im_window_last_error(&w) == IM_WINDOW_ERR_DRAW_FAILED &&
+          w.state->current_dpi == dpi && GetClientRect(h, &client) && client_is(&client, 500, 400, dpi) && !w.state->max_width,
+          "a window that changes monitors with each size does not go below its least size");
+    RECT back;
+    CHECK(GetWindowRect(h, &back) && back.left == outer.left && back.top == outer.top, "and goes back to its place");
+    im_popup_close(crossed_new);
+    crossing_dpi = 0;
+    CHECK(im_window_set_client_size(&w, 500, 480), "tall enough for either scale");
+    crossing_dpi = other;
+    crossing_back = dpi;
+    CHECK(im_window_set_max_size(&w, 400, 0) && w.state->current_dpi == other && GetClientRect(h, &client) &&
+          client.right == dip_px(400, dpi) && w.width < 400 && w.width >= 248 && w.height >= 305 && w.state->logical_width == w.width,
+          "and otherwise ends within the limits");
     CHECK(im_win_test_full_invalidates(&w) == 1, "and is painted after the app heard of the scale");
     crossing_dpi = crossing_back = 0;
     im_popup_close(crossed_new);
