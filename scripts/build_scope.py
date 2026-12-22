@@ -30,10 +30,20 @@ def github(path):
     return json.loads(subprocess.check_output(["gh", "api", "repos/{owner}/{repo}/actions/" + path]))
 
 
-def proof(chain, api=github):
+def missing(jobs):
+    """What a full Build has to run and these green jobs do not hold."""
     required = {"live"}
     for system, count in (("ubuntu-latest", 2), ("windows-latest", 4)):
         required.update(f"{system} {i}/{count}" for i in range(1, count+1))
+    for job in jobs:
+        if job["conclusion"] != "success":
+            continue
+        match = re.fullmatch(r"build \(([^,]+), .+, (\d+/\d+)\)", job["name"])
+        required.discard(" ".join(match.groups()) if match else job["name"])
+    return sorted(required)
+
+
+def proof(chain, api=github):
     for sha in chain:
         runs = api("workflows/build.yml/runs?branch=main&event=push&head_sha=" + sha)["workflow_runs"]
         if not runs:
@@ -46,14 +56,8 @@ def proof(chain, api=github):
         for job in jobs:
             if job["conclusion"] != "success":
                 raise RuntimeError(f"{run['html_url']} did not pass {job['name']}")
-            name = job["name"]
-            match = re.fullmatch(r"build \(([^,]+), .+, (\d+/\d+)\)", name)
-            if match:
-                required.discard(" ".join(match.groups()))
-            elif name == "live":
-                required.discard(name)
-        if required:
-            raise RuntimeError(f"{run['html_url']} lacks {sorted(required)}")
+        if missing(jobs):
+            raise RuntimeError(f"{run['html_url']} lacks {missing(jobs)}")
         return run
     raise RuntimeError(f"No full main Build for {chain[0]}")
 

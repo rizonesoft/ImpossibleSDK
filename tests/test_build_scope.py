@@ -22,6 +22,24 @@ class BuildScope(unittest.TestCase):
         for job in ("build", "live"):
             self.assertIn(f"  {job}:\n    needs: scope\n    if: needs.scope.outputs.full != 'false'", build)
 
+    @unittest.skipIf(os.name == "nt", "the workflow runs on Linux")
+    def test_a_new_branch_is_checked_for_what_it_adds(self):
+        text = (ROOT / ".github/workflows/pre-commit-commits.yml").read_text(encoding="utf-8")
+        script = "set -eu\n" + "\n".join(line.strip() for line in text.split("set -euo pipefail")[-1].splitlines())
+        with tempfile.TemporaryDirectory() as temp:
+            def git(*args):
+                return subprocess.run(["git", "-c", "user.name=T", "-c", "user.email=t@example.invalid", *args], cwd=temp, check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q", "-b", "main")
+            for name in ("old", "base", "new"):
+                git("commit", "-q", "--allow-empty", "-m", name)
+            base, tip = git("rev-parse", "HEAD~1"), git("rev-parse", "HEAD")
+            git("update-ref", "refs/remotes/origin/main", base)
+            Path(temp, "hook").write_text('echo "$@"\n', encoding="utf-8")
+            for before, name, start in (("0" * 40, "refs/heads/contribute/x", base), (tip, "refs/heads/contribute/x", tip), ("0" * 40, "refs/heads/main", "0" * 40)):
+                env = {**os.environ, "HOOK": "hook", "EVENT_NAME": "push", "PUSH_BEFORE": before, "PUSH_AFTER": tip, "GITHUB_REF": name, "DEFAULT_BRANCH": "main"}
+                said = subprocess.run(["sh", "-c", script], cwd=temp, env=env, check=True, capture_output=True, text=True).stdout.split()
+                self.assertEqual(said, ["--commit-range", start, tip])
+
     def test_requires_green_full_build_on_the_exact_code(self):
         code = "a"*40
         tip = "b"*40

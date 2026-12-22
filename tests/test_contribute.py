@@ -74,16 +74,19 @@ class Contribute(unittest.TestCase):
         self.git(self.root / "sdk", "cat-file", "-e", self.main())  # the pin can be built at once
 
     def test_two_at_once_take_turns(self):
+        """Both are proven side by side; then the check with a newer main, which both need, is one at a time."""
         folders = [self.started("a", "a"), self.started("b", "b")]
-        both, inside, faults = threading.Barrier(2, timeout=60), [], []
+        both, inside, most, faults = threading.Barrier(2, timeout=60), [], [], []
 
         def proves(commit, branch):
-            both.wait()  # the long part is done side by side
+            if both.wait() == 0:
+                self.moved("newer.c")
+            both.wait()
 
         def check(folder, modules):
             inside.append(1)
-            time.sleep(0.5)
-            self.assertEqual(len(inside), 1)  # and the last one in turn
+            most.append(len(inside))
+            time.sleep(1)
             inside.pop()
 
         def run(folder, name):
@@ -98,7 +101,8 @@ class Contribute(unittest.TestCase):
         for thread in threads:
             thread.join(60)
         self.assertEqual(faults, [])
-        self.assertEqual(self.git(self.root / "remote.git", "ls-tree", "--name-only", "main").split(), ["a", "b", "one"])
+        self.assertEqual(most, [1, 1])
+        self.assertEqual(self.git(self.root / "remote.git", "ls-tree", "--name-only", "main").split(), ["a", "b", "newer.c", "one"])
 
     def test_a_finish_that_stopped_after_the_push_goes_on(self):
         folder = self.started("a", "a")
@@ -117,15 +121,36 @@ class Contribute(unittest.TestCase):
         self.assertEqual(json.loads((self.root / "A/sdk.json").read_text())["commit"], self.main())
 
     def test_a_commit_made_meanwhile_is_neither_pushed_nor_lost(self):
-        folder = self.started("a", "a")
+        for newer in (False, True):  # with a main that stands still, and with one that moved
+            folder = self.started(f"a{newer}", "a")
 
-        def late(commit, branch):
-            self.git(folder, "commit", "-q", "--allow-empty", "-m", "late")
+            def late(commit, branch):
+                if newer:
+                    self.moved("todo/T.md")
+                (folder / "late").write_text(str(newer))
+                self.git(folder, "add", "-A")
+                self.git(folder, "commit", "-q", "-m", "late")
 
-        with self.assertRaisesRegex(SystemExit, "has a newer commit"):
-            contribute.finish(folder, self.root / "A", late)
-        self.assertNotIn("late", self.git(self.root / "remote.git", "log", "--format=%s", "main"))
-        self.assertIn("late", self.git(folder, "log", "--format=%s"))
+            with self.assertRaisesRegex(SystemExit, "is pushed and pinned, and .* has newer work"):
+                contribute.finish(folder, self.root / "A", late)
+            self.assertEqual(json.loads((self.root / "A/sdk.json").read_text())["commit"], self.main())
+            self.assertNotIn("late", self.git(self.root / "remote.git", "log", "--format=%s", "main"))
+            self.assertIn("late", self.git(folder, "log", "--format=%s"))
+        contribute.finish(folder, self.root / "A", PASS)  # and it goes in on its own proof
+        self.assertEqual(self.git(self.root / "remote.git", "log", "-1", "--format=%s", "main"), "late")
+
+    def test_a_rebase_that_is_not_over_never_counts_as_landed(self):
+        folder = self.started("one", "mine")
+        self.moved("one", "theirs")
+        self.git(folder, "fetch", "-q", "origin")
+        subprocess.run(["git", "-C", str(folder), "rebase", "-q", "origin/main"], capture_output=True, timeout=60)
+        self.git(folder, "checkout", "-q", "--ours", "one")
+        self.git(folder, "add", "one")
+        self.assertEqual(self.git(folder, "rev-parse", "HEAD"), self.main())  # clean, and on main's own commit
+        self.assertEqual(self.git(folder, "status", "--porcelain"), "")
+        self.refused(folder, PASS, "is not over")
+        subprocess.run(["git", "-C", str(folder), "rebase", "--skip"], capture_output=True, timeout=60)
+        self.refused(folder, PASS, "main holds all of it already")  # nothing of its own is left: no pin to another's commit
 
     def test_a_merge_is_refused(self):
         folder = self.started("a", "a")
@@ -192,46 +217,64 @@ class Contribute(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, "build")
 
         folder = self.started("text.c", "a")
-        contribute.finish(folder, self.root / "A", lambda *_: self.moved("thread.c"), check)
-        self.assertEqual(seen, [(["text.c", "thread.c"], ["test_text", "test_thread"]), (["text.c", "thread.c", "worker.c"], ["test_text", "test_thread"])])
+        contribute.finish(folder, self.root / "A", lambda *_: (self.moved("thread.c"), self.moved("tests/test_worker.py", "text.c")), check)
+        self.assertEqual(seen, [(["text.c", "thread.c"], ["test_text", "test_thread", "test_worker"]), (["text.c", "thread.c", "worker.c"], ["test_text", "test_thread", "test_worker"])])
         folder, before = self.started("b.c", "b"), []
         with self.assertRaises(subprocess.CalledProcessError):
             contribute.finish(folder, self.root / "B", lambda *_: (self.moved("thread.c", "newer"), before.append(self.main())), check)
         self.assertEqual(self.main(), before[0])
-        contribute.finish(folder, self.root / "B", lambda *_: self.moved("todo/T.md"), None)  # only a record is new: nothing to check
+        contribute.finish(self.started("d.c", "d"), self.root / "B", lambda *_: self.moved("todo/T.md"), None)  # only a record is new: nothing to check
 
-    def answers(self, *rounds):
-        """GitHub's replies, one look after another: (run status, run conclusion, job name, status, conclusion)."""
-        looks = iter(rounds)
-        state = {}
+    ALL = ["live", *(f"build ({system}, ~/x, {i}/{count})" for system, count in (("ubuntu-latest", 2), ("windows-latest", 4)) for i in range(1, count + 1))]
+
+    def look(self, build=("completed", "success"), hook=("completed", "success"), jobs=(), names=None):
+        """One reply of GitHub: its two runs, and how those jobs of Build stand that are not green."""
+        runs = [{"id": i, "name": name, "status": at[0], "conclusion": at[1], "html_url": f"https://example.invalid/{i}"} for i, name, at in ((7, "Build", build), (8, "pre-commit commits", hook)) if at]
+        jobs = dict(jobs)
+        return runs, {7: [{"id": i, "name": name, "status": "completed" if jobs.get(name, "success") else "in_progress", "conclusion": jobs.get(name, "success")} for i, name in enumerate(names or self.ALL)],
+                      8: [{"id": 99, "name": "hooks", "status": hook[0], "conclusion": hook[1]}] if hook else []}
+
+    def proven(self, *looks):
+        left, state = iter(looks), {}
 
         def github(path, *options):
             if path.startswith("runs?"):
-                state["now"] = next(looks)
+                state["now"] = next(left)
                 if state["now"] is None:
                     raise subprocess.CalledProcessError(1, "gh")
-                status, conclusion, *_job = state["now"]
-                return json.dumps({"workflow_runs": [{"id": 7, "name": "Build", "status": status, "conclusion": conclusion, "html_url": "https://example.invalid/7"}]})
+                return json.dumps({"workflow_runs": state["now"][0]})
             if path.endswith("/logs"):
                 self.assertIn("--allow-escape-sequences", options)  # gh refuses a log with colours otherwise
                 return "2026-12-22T00:00:00.1Z test_a ... ok\n2026-12-22T00:00:00.1Z \x1b[31mFAIL: test_b (test_x.X)\n"
-            _status, _conclusion, name, status, conclusion = state["now"]
-            return json.dumps({"jobs": [{"id": 9, "name": name, "status": status, "conclusion": conclusion}]})
+            return json.dumps({"jobs": state["now"][1][int(path.split("/")[1])]})
 
-        return mock.patch.object(contribute, "github", github)
+        with mock.patch.object(contribute, "github", github), mock.patch("builtins.print"):
+            contribute.proven("c" * 40, "contribute/x", every=0)
+        self.assertEqual(list(left), [])  # it did not stop before the last look
 
-    def test_github_is_waited_for_until_all_is_green_or_one_job_fails(self):
-        going, green = ("in_progress", None, "live", "in_progress", None), ("completed", "success", "live", "completed", "success")
-        with mock.patch("builtins.print"):
-            with self.answers(None, going, None, green):
-                contribute.proven("c" * 40, "contribute/x", every=0)
-            with self.answers(going, ("in_progress", None, "live", "completed", "failure")):  # the others still run
-                with self.assertRaisesRegex(SystemExit, r"(?s)example.invalid/7.*live: failure.*FAIL: test_b \(test_x.X\)"):
-                    contribute.proven("c" * 40, "contribute/x", every=0)
-            with self.answers(("completed", "cancelled", "live", "completed", "success")), self.assertRaisesRegex(SystemExit, "Build failed"):
-                contribute.proven("c" * 40, "contribute/x", every=0)
-            with self.answers(going), mock.patch.object(contribute, "PROOF_LIMIT", -1), self.assertRaisesRegex(SystemExit, "finish again"):
-                contribute.proven("c" * 40, "contribute/x", every=0)
+    def test_github_is_waited_for_until_all_is_green(self):
+        going = ("in_progress", None)
+        self.proven(None, self.look(build=None), self.look(going, jobs={"live": None}), None,
+                    self.look(hook=None),  # one that is not listed yet
+                    self.look(hook=going), self.look())
+        with mock.patch.object(contribute, "PROOF_LIMIT", -1), self.assertRaisesRegex(SystemExit, "finish again"):
+            self.proven(self.look(going, jobs={"live": None}))
+
+    def test_the_first_job_that_fails_ends_the_wait_and_is_told(self):
+        going = ("in_progress", None)
+        with self.assertRaisesRegex(SystemExit, r"(?s)example.invalid/7.*live: failure.*FAIL: test_b \(test_x.X\)"):
+            self.proven(self.look(going, jobs={"live": None}), self.look(going, jobs={"live": "failure", self.ALL[1]: None}))
+        with self.assertRaisesRegex(SystemExit, "pre-commit commits failed"):
+            self.proven(self.look(going, ("completed", "failure"), jobs={"live": None}))
+        with self.assertRaisesRegex(SystemExit, "Build failed"):
+            self.proven(self.look(("completed", "cancelled")))
+
+    def test_a_green_build_that_left_something_out_proves_nothing(self):
+        for name in ("live", self.ALL[-1]):
+            with self.assertRaisesRegex(SystemExit, "did not run"):
+                self.proven(self.look(jobs={name: "skipped"}))
+            with self.assertRaisesRegex(SystemExit, "did not run"):
+                self.proven(self.look(names=[other for other in self.ALL if other != name]))
 
     def refused(self, folder, test, words, program="A"):
         before, pin = self.main(), (self.root / "A/sdk.json").read_text()
@@ -243,7 +286,10 @@ class Contribute(unittest.TestCase):
         self.refused(self.started("a", "a"), FAIL, "Build failed")
         first, second = self.started("one", "mine"), self.started("one", "theirs")
         contribute.finish(second, self.root / "B", PASS)
-        self.refused(first, PASS, "rebase")
+        head = self.git(first, "rev-parse", "HEAD")
+        self.refused(first, PASS, "does not fit on the newest main")
+        self.assertEqual(self.git(first, "rev-parse", "HEAD"), head)  # the program's folder is as it was
+        self.assertEqual(self.git(first, "status", "--porcelain"), "")
         third = self.started("c", "c")
         (third / "c").write_text("changed")
         self.refused(third, PASS, "not committed")
