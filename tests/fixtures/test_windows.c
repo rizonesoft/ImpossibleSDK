@@ -6198,6 +6198,10 @@ static int test_keypad_and_shift(void) {
         {0, 0, LOST | NUM, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, true}, {VK_END, 0x4F, NUM | REPEAT, 1, true},
         {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false}, {0, 0, LOST | NUM, 0, false},
         {VK_NUMPAD1, 0x4F, NUM | REPEAT, 1, false}, {VK_NUMPAD1, 0x4F, NUM | UP, 1, false},
+        /* The same, but another key is let go first, and then the same with Shift let go first. */
+        {0, 0, LOST | NUM, 0, false}, {'A', 0x1E, NUM | UP, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, true},
+        {VK_END, 0x4F, NUM | UP, 1, true}, {'A', 0x1E, NUM, 0, false}, {0, 0, LOST | NUM, 0, false},
+        {VK_SHIFT, L, NUM | UP, 0, false}, {VK_END, 0x4F, NUM | REPEAT, 1, false}, {VK_END, 0x4F, NUM | UP, 1, false},
         /* Num Lock off: navigation with and without Shift. */
         {VK_LEFT, 0x4B, 0, 4, false}, {VK_LEFT, 0x4B, UP, 4, false}, {VK_SHIFT, L, SHIFT, 0, true},
         {VK_LEFT, 0x4B, SHIFT, 4, true}, {VK_LEFT, 0x4B, SHIFT | UP, 4, true}, {VK_SHIFT, L, UP, 0, false},

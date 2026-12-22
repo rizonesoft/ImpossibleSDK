@@ -136,6 +136,7 @@ def build(source, out, test=True, definitions=None, check_headers=None, shard=No
             pass
     if test:
         test_env = {**os.environ, "IMPOSSIBLE_BUILD": str(out), "IMPOSSIBLE_SDK_DIR": str(ROOT)}
+        test_env.pop("IMPOSSIBLE_TREE_PGID_FD", None)  # the pipe does not reach the tests: the number would name another file
         if visual_dump:
             test_env["IMPOSSIBLE_VISUAL_DUMP"] = "1"
         want_visual = visual_dump or str(test_env.get("IMPOSSIBLE_VISUAL_DUMP", "")).strip().lower() in ("1", "true", "yes", "on")

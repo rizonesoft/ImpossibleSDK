@@ -1547,9 +1547,10 @@ static bool physical_shift(im_window_state *st, WPARAM key, LPARAM info, bool do
     bool repeat = down && (info & (1L << 30)) != 0;
     bool logical = (mods & IM_MOD_SHIFT) != 0;
     if (!st) return logical;
-    if (!st->shift_known) repeat = false; /* a key held while the keyboard came here: its first message is news */
-    st->shift_known = true;
-    if (key == VK_SHIFT || key == VK_LSHIFT || key == VK_RSHIFT) {
+    bool shift = key == VK_SHIFT || key == VK_LSHIFT || key == VK_RSHIFT;
+    if (!st->shift_known) repeat = false; /* a digit held while the keyboard came here: its first message is news */
+    if (shift || (down && digit)) st->shift_known = true; /* no other key tells anything of Shift */
+    if (shift) {
         bool right = key == VK_RSHIFT || (((unsigned)(info >> 16) & 0xFFu) == 0x36u);
         uint8_t side = right ? IM_SHIFT_RIGHT : IM_SHIFT_LEFT;
         if (down) {

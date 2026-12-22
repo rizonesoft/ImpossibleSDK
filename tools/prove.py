@@ -15,7 +15,9 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import tomllib
+import uuid
 from pathlib import Path
 
 SDK = Path(__file__).resolve().parents[1]
@@ -159,6 +161,35 @@ def _descendants_linux(root_pid):
     return found
 
 
+def _marked_linux(mark):
+    """Return every live process started under mark, whoever its parent is now and whatever its session."""
+    found = []
+    for name in os.listdir("/proc"):
+        if not name.isdigit() or int(name) == os.getpid():
+            continue
+        try:
+            environ = Path(f"/proc/{name}/environ").read_bytes()
+        except OSError:
+            continue  # it has gone, or it is another user's
+        if mark.encode("ascii") in environ:
+            found.append(int(name))
+    return found
+
+
+def _kill_marked_linux(mark, limit=10):
+    """Kill what was started under mark until nothing of it is left: a process can start another while we look."""
+    deadline = time.monotonic() + limit
+    while pids := _marked_linux(mark):
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        if time.monotonic() > deadline:
+            raise RuntimeError(f"processes outlive the kill: {pids}")
+        time.sleep(0.01)
+
+
 def _kill_tree_linux(root_pid, extra_pgids=()):
     """Stop and kill root_pid, its original process group, extra_pgids, and every /proc descendant."""
     if root_pid <= 1:
@@ -229,6 +260,9 @@ def _run_tree(cmd, *, timeout, cwd=None, env=None, stdin=None, check=False):
     os.set_blocking(r_fd, False)
     child_env = dict(os.environ if env is None else env)
     child_env["IMPOSSIBLE_TREE_PGID_FD"] = str(w_fd)
+    # Every process of this tree inherits the mark. A tree inside a tree keeps the outer marks too.
+    mark = f"<{uuid.uuid4().hex}>"
+    child_env["IMPOSSIBLE_TREE_MARKS"] = child_env.get("IMPOSSIBLE_TREE_MARKS", "") + mark
     try:
         proc = private_desktop.own_child(subprocess.Popen(cmd, cwd=cwd, env=child_env, stdin=stdin, start_new_session=True, pass_fds=(w_fd,)))
     except BaseException:
@@ -236,18 +270,10 @@ def _run_tree(cmd, *, timeout, cwd=None, env=None, stdin=None, check=False):
         os.close(w_fd)
         raise
     os.close(w_fd)
-    groups = set()
     try:
         try:
             rc = proc.wait(timeout=timeout)
         except BaseException:
-            # A child in a session of its own is out of reach once its parent has gone, so note every group first.
-            for pid in _descendants_linux(proc.pid):
-                try:
-                    groups.add(os.getpgid(pid))
-                except OSError as exc:
-                    if exc.errno != errno.ESRCH:
-                        raise
             # First send SIGTERM to the root group so cooperative helpers can clean up cleanly.
             try:
                 private_desktop.kill_group(proc.pid, signal.SIGTERM)
@@ -264,9 +290,10 @@ def _run_tree(cmd, *, timeout, cwd=None, env=None, stdin=None, check=False):
         # nested session PGIDs on every exit path (including abrupt SIGKILL rc=-9).
         try:
             nested_pgids = _drain_pgid_pipe(r_fd)
-            _kill_tree_linux(proc.pid, extra_pgids=nested_pgids | groups)
+            _kill_tree_linux(proc.pid, extra_pgids=nested_pgids)
             if proc.poll() is None:
                 proc.wait(timeout=10)
+            _kill_marked_linux(mark)
         finally:
             os.close(r_fd)
     if check and rc != 0:
