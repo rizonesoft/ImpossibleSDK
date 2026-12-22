@@ -198,6 +198,19 @@ static bool verify_work(void) {
         if (!work_is("a row on a surface with alpha was drawn pixel by pixel", st.opaque_spans + st.const_spans == 1u && (st.opaque_spans == 1u) == (i == 0) && st.visited_pixels == 0u)) return false;
     }
     s.premul_alpha = false;
+    for (int i = 0; i < 4; i++) { /* a shape without width or height leaves the picture alone, whatever draws it */
+        im_rect empty = {FX(20), FX(20), FX(20) + (i & 1) * FX(30), FX(20) + (i >> 1) * FX(30)};
+        if (i == 3) empty = (im_rect){FX(60), FX(60), FX(40), FX(40)}; /* its right side left of its left side */
+        for (int p = 0; p < BENCH_W * BENCH_H; p++) g_pix[p] = 0x00123456u;
+        im_linear_gradient e = {0, 0, 0, IM_ONE, IM_MAPPING_RELATIVE, IM_SPREAD_PAD, IM_GRAD_SPACE_SRGB, k_stops, 2u};
+        im_fill_argb(&s, empty, alike, 0xFF4080C0u);
+        im_stroke_argb(&s, empty, alike, IM_ONE, 0xFF4080C0u);
+        im_stroke_edges_argb(&s, empty, unlike, IM_ONE, IM_ONE, IM_ONE, IM_ONE, 0xFF4080C0u);
+        im_gradient_fill_rect_linear(&s, empty, alike, &e);
+        int touched = 0;
+        for (int p = 0; p < BENCH_W * BENCH_H; p++) touched += g_pix[p] != 0x00123456u;
+        if (!work_is("an empty shape was drawn", touched == 0)) return false;
+    }
     im_transform same = im_transform_identity();
     s.transform = &same;
     im_linear_gradient g = {0, 0, 0, IM_ONE, IM_MAPPING_RELATIVE, IM_SPREAD_PAD, IM_GRAD_SPACE_SRGB, k_stops, 2u};

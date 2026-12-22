@@ -6099,13 +6099,13 @@ class Drawing(unittest.TestCase):
     def test_drawing_speed_budgets_parity_and_scroll(self):
         exe = BUILD / "test" / "bench.exe"
         self.assertTrue(exe.exists(), f"missing {exe}; run tools/build.py first")
-        p = subprocess.run([str(exe), "--verify-parity"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        p = private_desktop.run([str(exe), "--verify-parity"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertIn("PARITY: OK", p.stdout)
         # 2,000 made-up shapes give the pictures that the code gave before its corners were worked out once per row
         # (D01 T01 s22, taken from the ui/draw.c of 9d471f88). A change that is meant to look different changes this number.
         for way in ([], ["--plain"], ["--no-simd"]):
-            digest = subprocess.run([str(exe), "--digest", *way], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+            digest = private_desktop.run([str(exe), "--digest", *way], capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
             self.assertEqual((digest.returncode, digest.stdout.strip()), (0, "DIGEST 4411504656580693563"), digest.stderr)
         sc = private_desktop.run([str(exe), "--verify-scroll"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
         self.assertEqual(sc.returncode, 0, sc.stdout + sc.stderr)
