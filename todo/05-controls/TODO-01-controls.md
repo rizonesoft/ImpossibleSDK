@@ -46,7 +46,7 @@ title: "TODO-01 -- Controls"
 | 12 | §12 | Menu flyout and context menu | §3, §5 | [x] |
 | 13 | §13 | Command bar and tool bar | §6, §12 | [ ] |
 | 14 | §14 | Tooltips | §3 | [x] |
-| 15 | §15 | Content dialog | §3, §5, D01 T01 §7 | [ ] |
+| 15 | §15 | Content dialog | §3, §5, D01 T01 §7 | [x] |
 | 16 | §16 | Info bar | §6 | [ ] |
 | 17 | §17 | Tab view | §6, §12, §20, D07 T01 §7 | [ ] |
 | 18 | §18 | Navigation view | §2, §12, §44 | [ ] |
@@ -667,9 +667,12 @@ The one dialog frame, modal to its window.
 - [x] Compare explicit accessible names, title fallback, titleless content, truncation, discoverable child actions and disabled invocation refusal with WinUI. Cheaper substitute is checking a role alone.
 - [x] Compile the pinned button spacing GridLength. Test invalid inputs, read and write errors, locks and interrupted generation without losing valid output. Cheaper substitute is valid XAML alone.
 - [x] Capture a real ShowAsync dialog and replay each case through the SDK executable. Compare the actual frames, bounds, ordered events, results, focus and automation in the live job. Plant a mismatch in each comparison. Cheaper substitute is comparing two stored records.
-- [ ] Commit: `controls: content dialog`
+- [x] Commit: `controls: content dialog`
 
 **Test checkpoint:** `python3 tools/build.py` exits 0 and the new tests fail when their production change is reverted. The pushed Build passes on Linux and Windows including every live comparison.
+
+> **Verified:** 2026-12-22 | §15 | ad0950400af1c36b5f15a549668ce846a26ca830
+> **Review:** `docs/reviews/d05-t01-s15.json`
 
 ## 16. Info bar
 

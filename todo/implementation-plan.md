@@ -90,7 +90,7 @@ Sections: 125 | Checklist items: 1195
 | [ ]    | D05 T01 §13 | Command bar and tool bar                              | windows-host, display-session | 13    |
 | [x]    | D05 T01 §14 | Tooltips                                              | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §8  | Slider                                                | windows-host, display-session | 12    |
-| [ ]    | D05 T01 §15 | Content dialog                                        | windows-host, display-session | 21    |
+| [x]    | D05 T01 §15 | Content dialog                                        | windows-host, display-session | 21    |
 | [ ]    | D05 T01 §16 | Info bar                                              | windows-host, display-session | 12    |
 | [ ]    | D05 T01 §19 | Expander                                              | windows-host, display-session | 11    |
 | [ ]    | D05 T01 §20 | Items repeater and items view                         | windows-host, display-session | 14    |
@@ -342,6 +342,6 @@ Sections: 4 | Checklist items: 12
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                            | 4     |
 | [ ]    | D08 T01 §13 | First public release              | operator                                | 3     |
 
-Progress: 101/280 verified sections, 59 ready to run now.
+Progress: 102/280 verified sections, 59 ready to run now.
 
-Checklist: 595/2016 items completed (includes Commit items).
+Checklist: 596/2016 items completed (includes Commit items).
