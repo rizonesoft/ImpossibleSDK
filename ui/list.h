@@ -38,11 +38,13 @@ typedef struct im_list_change {
 /* Optional cleanup callback of an incremental source. The list calls it once for each item that entered the list while
    that source was set, when a reset or destroy drops the item, and for the rest of a page whose list a listener destroys
    halfway. An item that im_list_remove or im_list_replace hands back, and a page that im_list_complete_load refuses,
-   belong to the caller: the list never calls it for those. */
+   belong to the caller: the list never calls it for those. A page belongs whole to the source that was set when
+   im_list_complete_load was called, also when a listener sets another source halfway. cleanup_ctx has to live until the
+   last item of its source is gone from the list, which can be long after the source was replaced. */
 typedef void (*im_list_item_cleanup_fn)(IM_CONTEXT void *item, IM_CONTEXT void *ctx);
 
 /* One stored list slot pairing a stable ID with a caller item pointer, and the cleanup of the source that was set when
-   the item entered: a later source never releases the items of an earlier one. */
+   the item entered, or when its page did: a later source never releases the items of an earlier one. */
 typedef struct im_list_entry {
     im_list_item_id id;
     IM_CONTEXT void *item;
