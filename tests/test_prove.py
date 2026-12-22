@@ -10,6 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import build as sdk_build
+import private_desktop
 import prove
 
 
@@ -49,54 +50,58 @@ class KillTree(unittest.TestCase):
         self.assertEqual(self.sent, [])
 
     def test_a_made_up_child_is_never_signalled(self):
-        """Not even one with the pid of a live process that somebody else started, here this process' own parent."""
-        import private_desktop
-        for made_up in (-1, 0, 1, os.getppid(), mock.MagicMock()):
-            child = mock.Mock(pid=made_up, stdin=None, stdout=None, stderr=None)
+        """Not even one with the pid of a live process: this process' parent, or another child that leads its own group."""
+        other = subprocess.Popen([sys.executable, "-c", ""], stdin=subprocess.DEVNULL, start_new_session=True)
+        self.addCleanup(other.wait, 30)
+        for made_up in (-1, 0, 1, os.getppid(), other.pid, mock.MagicMock()):
+            child = mock.Mock(spec=subprocess.Popen, pid=made_up, stdin=None, stdout=None, stderr=None)
             child.wait.side_effect = subprocess.TimeoutExpired("x", 1)
             child.poll.return_value = None
             before = len(os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else None
-            with self.subTest(made_up), mock.patch.object(subprocess, "Popen", return_value=child):
+            with self.subTest(made_up), mock.patch.object(subprocess, "Popen", return_value=child), \
+                    mock.patch.object(private_desktop, "_wsl_to_win", side_effect=str), \
+                    mock.patch.object(private_desktop, "find_windows_python", return_value=["py.exe"]):
                 with self.assertRaises(ValueError):
                     prove._run_tree(["x"], timeout=1)
                 with self.assertRaises(ValueError):
                     private_desktop._run_direct_kill_tree_linux(["x"], timeout=1)
+                with self.assertRaises(ValueError):
+                    private_desktop._run_wsl_windows(["x.exe"], timeout=1)
                 with self.assertRaises(ValueError), mock.patch.object(private_desktop.signal, "signal"), \
                         mock.patch.object(private_desktop.ctypes, "CDLL"):
                     private_desktop._run_linux_pgid_exec(os.getppid(), -1, ["x"])
                 if before is not None:
                     self.assertEqual(len(os.listdir("/proc/self/fd")), before, "a refused child leaves a pipe open")
+        self.assertEqual(self.sent, [])
+
+    def test_only_a_started_child_is_written_to_the_pipe(self):
+        """As it was on 2026-12-22: a test of popen with a made-up child, while prove.py runs the suite."""
+        real = subprocess.Popen([sys.executable, "-c", ""], stdin=subprocess.DEVNULL, start_new_session=True)
+        self.addCleanup(real.wait, 30)
+        for child, written in ((mock.Mock(pid=4242), b""), (real, f"{real.pid}\n".encode())):
+            r_fd, w_fd = os.pipe()
+            try:
+                with mock.patch.dict(os.environ, {"IMPOSSIBLE_TREE_PGID_FD": str(w_fd)}), \
+                        mock.patch.object(private_desktop, "is_windows_exe", return_value=True), \
+                        mock.patch.object(private_desktop, "_is_wsl", return_value=True), \
+                        mock.patch.object(private_desktop, "_wsl_to_win", side_effect=str), \
+                        mock.patch.object(private_desktop, "find_windows_python", return_value=["py.exe"]), \
+                        mock.patch.object(private_desktop, "_start_owner_liveness_server", return_value=(1, "token", [])), \
+                        mock.patch.object(subprocess, "Popen", return_value=child):
+                    private_desktop.popen(["/mnt/c/program.exe"])
+                os.close(w_fd)
+                w_fd = None
+                self.assertEqual(os.read(r_fd, 100), written)
+            finally:
+                os.close(r_fd)
+                if w_fd is not None:
+                    os.close(w_fd)
+
+    def test_a_group_that_means_everybody_is_refused(self):
         for made_up in (-1, 0, 1, mock.MagicMock()):
             with self.assertRaises(ValueError):
                 private_desktop.kill_group(made_up, 9)
         self.assertEqual(self.sent, [])
-
-    def test_a_child_is_known_until_it_is_waited_for(self):
-        import private_desktop
-        child = subprocess.Popen([sys.executable, "-c", ""], stdin=subprocess.DEVNULL, start_new_session=True)
-        try:
-            self.assertTrue(private_desktop.is_child(child.pid))
-            os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
-            self.assertTrue(private_desktop.is_child(child.pid), "one that ended still counts")
-        finally:
-            self.assertEqual(child.wait(timeout=30), 0)
-        self.assertFalse(private_desktop.is_child(child.pid))
-
-    def test_a_child_in_the_group_of_its_parent_is_refused(self):
-        import private_desktop
-        child = subprocess.Popen([sys.executable, "-c", ""], stdin=subprocess.DEVNULL)
-        try:
-            self.assertFalse(private_desktop.is_child(child.pid), "its group is that of this very test run")
-        finally:
-            child.wait(timeout=30)
-
-    def test_an_interrupted_check_ends_the_child(self):
-        import private_desktop
-        child = mock.Mock(pid=4242)
-        with mock.patch.object(private_desktop, "is_child", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
-            private_desktop.own_child(child)
-        child.kill.assert_called_once_with()
-        child.wait.assert_called_once_with()
 
 
 class Committed(unittest.TestCase):

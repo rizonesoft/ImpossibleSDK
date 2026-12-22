@@ -935,28 +935,19 @@ def kill_group(pgid: int, sig: int) -> None:
     os.killpg(pgid, sig)
 
 
-def is_child(pid: int) -> bool:
-    """Whether pid is a child of this process that leads a group of its own and that nobody has waited for yet, as the kernel says.
-    A pid that a test made up may be that of a process of somebody else. The child stays to be waited for."""
-    if type(pid) is not int or pid <= 1:
-        return False
-    try:
-        os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
-        return os.getpgid(pid) == pid
-    except (ChildProcessError, ProcessLookupError):
-        return False
+_POPEN = subprocess.Popen  # as it was before a test replaced it
+
+
+def is_started(proc) -> bool:
+    """Whether proc came from the real Popen, whose pid is that of a child it started. A pid that a test made up may be that of
+    anybody's process. type() and not isinstance(): a mock can pass for the class it stands in for."""
+    return issubclass(type(proc), _POPEN)
 
 
 def own_child(proc):
-    """proc, just started in a group of its own, or ValueError when it is not: what is refused here is never signalled."""
-    try:
-        known = is_child(proc.pid)
-    except BaseException:  # an interrupt here: the caller does not have it yet, so nobody else would end it
-        proc.kill()
-        proc.wait()
-        raise
-    if not known:
-        raise ValueError(f"{proc.pid!r} is not a process that this started")
+    """proc, or ValueError when nothing started it: what is refused here is never signalled."""
+    if not is_started(proc):
+        raise ValueError(f"{proc!r} is not a process that this started")
     return proc
 
 
@@ -1588,7 +1579,7 @@ def popen(
         )
         _attach_owner_sockets(proc, held_socks)
         pgid_fd_str = os.environ.get("IMPOSSIBLE_TREE_PGID_FD")
-        if pgid_fd_str and is_child(proc.pid):  # prove.py kills every group that is written here
+        if pgid_fd_str and is_started(proc):  # prove.py kills every group that is written here
             try:
                 os.write(int(pgid_fd_str), f"{proc.pid}\n".encode("ascii"))
             except OSError:
