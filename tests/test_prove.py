@@ -49,19 +49,35 @@ class KillTree(unittest.TestCase):
         self.assertEqual(self.sent, [])
 
     def test_a_made_up_child_is_never_signalled(self):
+        """Not even one with the pid of a live process that somebody else started, here this process' own parent."""
         import private_desktop
-        for made_up in (-1, 0, 1):
+        for made_up in (-1, 0, 1, os.getppid(), mock.MagicMock()):
             child = mock.Mock(pid=made_up, stdin=None, stdout=None, stderr=None)
             child.wait.side_effect = subprocess.TimeoutExpired("x", 1)
             child.poll.return_value = None
-            with mock.patch.object(prove.subprocess, "Popen", return_value=child):
+            before = len(os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else None
+            with self.subTest(made_up), mock.patch.object(subprocess, "Popen", return_value=child):
                 with self.assertRaises(ValueError):
                     prove._run_tree(["x"], timeout=1)
+                with self.assertRaises(ValueError):
+                    private_desktop._run_direct_kill_tree_linux(["x"], timeout=1)
+                if before is not None:
+                    self.assertEqual(len(os.listdir("/proc/self/fd")), before, "a refused child leaves a pipe open")
+        for made_up in (-1, 0, 1, mock.MagicMock()):
             with self.assertRaises(ValueError):
                 private_desktop.kill_group(made_up, 9)
         self.assertEqual(self.sent, [])
-        private_desktop.kill_group(4242, 9)
-        self.assertEqual(self.sent, [4242])
+
+    def test_a_child_is_known_until_it_is_waited_for(self):
+        import private_desktop
+        child = subprocess.Popen([sys.executable, "-c", ""], stdin=subprocess.DEVNULL)
+        try:
+            self.assertTrue(private_desktop.is_child(child.pid))
+            os.waitid(os.P_PID, child.pid, os.WEXITED | os.WNOWAIT)
+            self.assertTrue(private_desktop.is_child(child.pid), "one that ended still counts")
+        finally:
+            self.assertEqual(child.wait(timeout=30), 0)
+        self.assertFalse(private_desktop.is_child(child.pid))
 
 
 class Committed(unittest.TestCase):

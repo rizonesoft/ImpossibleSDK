@@ -930,9 +930,28 @@ def _make_linux_pgid_preexec(pgid_fd: int | None):
 def kill_group(pgid: int, sig: int) -> None:
     """killpg for a group that this started. killpg(1) is kill(-1), every process of the user, and 0 is the caller's own group:
     only a test's made-up pid gives those, and on 2026-12-22 one did."""
-    if pgid <= 1:
-        raise ValueError(f"{pgid} is not a process group that this started")
+    if type(pgid) is not int or pgid <= 1:
+        raise ValueError(f"{pgid!r} is not a process group that this started")
     os.killpg(pgid, sig)
+
+
+def is_child(pid: int) -> bool:
+    """Whether pid is a child of this process that nobody has waited for yet, as the kernel says. A pid that a test made up may be
+    that of a process of somebody else. The child stays to be waited for."""
+    if type(pid) is not int or pid <= 1:
+        return False
+    try:
+        os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+    except ChildProcessError:
+        return False
+    return True
+
+
+def own_child(proc):
+    """proc, just started, or ValueError when it is not a child of this process: what is refused here is never signalled."""
+    if not is_child(proc.pid):
+        raise ValueError(f"{proc.pid!r} is not a process that this started")
+    return proc
 
 
 def _read_pgid_fd() -> int | None:
@@ -1061,7 +1080,7 @@ def _run_direct_kill_tree_linux(
     kw["pass_fds"] = tuple(pass_fds)
 
     try:
-        proc = subprocess.Popen(sup_cmd, **kw)
+        proc = own_child(subprocess.Popen(sup_cmd, **kw))
     except BaseException:
         os.close(status_r)
         raise
@@ -1251,7 +1270,7 @@ def _run_wsl_windows(
             kw["pass_fds"] = (pgid_fd,)
         kw["preexec_fn"] = _make_linux_pgid_preexec(pgid_fd)
 
-        proc = subprocess.Popen(wrapper_cmd, **kw)
+        proc = own_child(subprocess.Popen(wrapper_cmd, **kw))
         try:
             out_chunks: list = []
             err_chunks: list = []
@@ -1563,7 +1582,7 @@ def popen(
         )
         _attach_owner_sockets(proc, held_socks)
         pgid_fd_str = os.environ.get("IMPOSSIBLE_TREE_PGID_FD")
-        if pgid_fd_str:
+        if pgid_fd_str and is_child(proc.pid):  # prove.py kills every group that is written here
             try:
                 os.write(int(pgid_fd_str), f"{proc.pid}\n".encode("ascii"))
             except OSError:

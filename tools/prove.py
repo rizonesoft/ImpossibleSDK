@@ -230,7 +230,7 @@ def _run_tree(cmd, *, timeout, cwd=None, env=None, stdin=None, check=False):
     child_env = dict(os.environ if env is None else env)
     child_env["IMPOSSIBLE_TREE_PGID_FD"] = str(w_fd)
     try:
-        proc = subprocess.Popen(cmd, cwd=cwd, env=child_env, stdin=stdin, start_new_session=True, pass_fds=(w_fd,))
+        proc = private_desktop.own_child(subprocess.Popen(cmd, cwd=cwd, env=child_env, stdin=stdin, start_new_session=True, pass_fds=(w_fd,)))
     except BaseException:
         os.close(r_fd)
         os.close(w_fd)
