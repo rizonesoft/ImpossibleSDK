@@ -128,7 +128,7 @@ class Refused(unittest.TestCase):
             out = Path(folder, "out")
             brc, bout, berr = run_kill_tree(
                 [sys.executable, str(ROOT / "tools/app_build.py"), str(dest), "--out", str(out)],
-                timeout=180, env=env,
+                timeout=1800, env=env,  # only against a hang: a first build has no fixed length on a busy machine
             )
             self.assertEqual(brc, 0, berr + bout)
             self.assertTrue((out / "HelloStarter.exe").is_file())

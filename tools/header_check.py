@@ -4,6 +4,7 @@
     python3 tools/header_check.py [--root DIR] [--manifest parts.json] [--list]
 """
 import argparse
+import concurrent.futures
 import functools
 import json
 import os
@@ -1591,13 +1592,21 @@ def check_exported_headers(root, manifest_path=None, *, list_decls=False):
     if not items:
         raise HeaderCheckError(f"{root}: no exported headers discovered")
     summary = []
-    for hp, inc_dirs, owner in items:
-        rel = hp.relative_to(root).as_posix()
-        decls, names = check_one_header(hp, root, inc_dirs, return_decls=True)
-        summary.append((rel, owner, decls))
-        if list_decls:
-            listed = ", ".join(names) if names else "(none)"
-            print(f"  {rel} ({owner}): {decls} declarations: {listed}")
+    _mingw_windows_inventory()  # read once, before the threads that share it
+    # Nearly all the time goes to waiting for clang, several starts for each header, so the headers are checked side by
+    # side. The results are taken in the order of the list: the same header is reported first however fast each one is.
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 1)
+    try:
+        for (hp, _dirs, owner), (decls, names) in zip(
+            items, pool.map(lambda item: check_one_header(item[0], root, item[1], return_decls=True), items)
+        ):
+            rel = hp.relative_to(root).as_posix()
+            summary.append((rel, owner, decls))
+            if list_decls:
+                listed = ", ".join(names) if names else "(none)"
+                print(f"  {rel} ({owner}): {decls} declarations: {listed}")
+    finally:
+        pool.shutdown(cancel_futures=True)
     return summary
 
 

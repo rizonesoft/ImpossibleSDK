@@ -6,8 +6,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / ("windows" if os.name == "nt" else "linux")))
@@ -4606,6 +4609,30 @@ class ExportedHeaderCheck(unittest.TestCase):
                     self.assertIn(expected_loc, msg, f"{name}: wrong location in {msg}")
                     self.assertNotIn("failed c header parse", msg, f"{name}: unexpected parse error: {msg}")
                     self.assertNotIn("failed c++ header parse", msg, f"{name}: unexpected parse error: {msg}")
+
+    def test_headers_are_checked_side_by_side_and_the_first_in_the_list_is_reported(self):
+        """One after the other, the check took most of a first program build: two and a half minutes on a GitHub machine."""
+        import header_check
+
+        together = threading.Barrier(2)
+        later_failed = threading.Event()
+        items = [(ROOT / name, [], "ui") for name in ("first.h", "second.h")]
+
+        def check(path, *_rest, **_more):
+            together.wait(timeout=60)  # broken when the second header waits for the first
+            if path.name == "first.h":
+                self.assertTrue(later_failed.wait(timeout=60))  # the later header fails sooner
+                time.sleep(0.2)
+            else:
+                later_failed.set()
+            raise header_check.HeaderCheckError(path.name)
+
+        with mock.patch.object(header_check.check_parts, "exported_headers", return_value=items), \
+                mock.patch.object(header_check, "_mingw_windows_inventory"), \
+                mock.patch.object(header_check.os, "cpu_count", return_value=2), \
+                mock.patch.object(header_check, "check_one_header", side_effect=check):
+            with self.assertRaisesRegex(header_check.HeaderCheckError, "^first.h$"):
+                header_check.check_exported_headers(ROOT)
 
     def test_manifest_exports_discovery_private_sibling_cxx_exemption_and_build_hook(self):
         import check_parts
