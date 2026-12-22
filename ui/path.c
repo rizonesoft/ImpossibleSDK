@@ -492,26 +492,6 @@ static bool transform_pt_opt(const im_transform *tr, int64_t lx, int64_t ly, int
     return im_transform_point_q30(tr, lx, ly, ox, oy);
 }
 
-/* Freestanding 128-bit unsigned divide by 64-bit unsigned divisor (zero __udivti3). */
-static unsigned __int128 udiv128_u64(unsigned __int128 num, uint64_t den) {
-    if (den == 0u) return 0u;
-    if (num <= (unsigned __int128)UINT64_MAX) return (unsigned __int128)((uint64_t)num / den);
-    uint64_t hi = (uint64_t)(num >> 64);
-    uint64_t lo = (uint64_t)num;
-    uint64_t q_hi = hi / den;
-    uint64_t rem = hi % den;
-    uint64_t q_lo = 0u;
-    for (int i = 63; i >= 0; i--) {
-        uint64_t top = rem >> 63;
-        rem = (rem << 1) | ((lo >> i) & 1u);
-        if (top || rem >= den) {
-            rem -= den;
-            q_lo |= ((uint64_t)1u << i);
-        }
-    }
-    return ((unsigned __int128)q_hi << 64) | (unsigned __int128)q_lo;
-}
-
 typedef struct svg_arc_cubic {
     int64_t c1x, c1y, c2x, c2y, ex, ey;
 } svg_arc_cubic;
@@ -579,7 +559,7 @@ static int svg_arc_to_cubics(int64_t x0, int64_t y0,
             den >>= 1;
             if (den == 0u) den = 1u;
         }
-        unsigned __int128 sq_q = udiv128_u64(num << extra, (uint64_t)den);
+        unsigned __int128 sq_q = im_udiv128_u64(num << extra, (uint64_t)den);
         uint64_t root = isqrt128(sq_q);
         int rem_sh = 30 - (extra / 2);
         int64_t c = (rem_sh >= 0) ? (int64_t)(root << rem_sh) : (int64_t)(root >> (-rem_sh));
@@ -1457,7 +1437,7 @@ static bool append_arc_pts(pt_buf *out, int64_t cx, int64_t cy, int64_t r,
        rad_q30 = abs_sw * (pi / 180) * 2^14; pi/180 * 2^30 = 18740331. */
     int64_t rad_q30 = (int64_t)(((unsigned __int128)abs_sw * 18740331u) >> 16);
     uint64_t denom = (uint64_t)(8 * tol);
-    unsigned __int128 ratio_q30 = udiv128_u64((unsigned __int128)(uint64_t)r << 30, denom > 0u ? denom : 1u);
+    unsigned __int128 ratio_q30 = im_udiv128_u64((unsigned __int128)(uint64_t)r << 30, denom > 0u ? denom : 1u);
     uint64_t sqrt_q15 = isqrt128(ratio_q30);
     int64_t steps = (int64_t)((((unsigned __int128)(uint64_t)rad_q30 * sqrt_q15) + (((unsigned __int128)1 << 45) - 1u)) >> 45);
     if (steps < 4) steps = 4;
