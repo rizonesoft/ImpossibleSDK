@@ -174,6 +174,52 @@ class Contribute(unittest.TestCase):
         self.assertEqual(seen[0], seen[1])
         self.assertEqual(self.git(self.root / "remote.git", "branch", "--format=%(refname:short)"), "main")  # its branch is gone
 
+    def test_a_receipt_counts_only_for_the_head_that_landed(self):
+        """The first head lands while a second is made; the proof of the second stops: the next finish still owes it."""
+        folder, seen = self.started("a", "a"), []
+
+        def proves(commit, branch):
+            seen.append(self.git(self.root / "remote.git", "log", "-1", "--format=%s", branch))
+            if len(seen) == 1:
+                (folder / "late").write_text("late")
+                self.git(folder, "add", "-A")
+                self.git(folder, "commit", "-qm", "late")
+            if len(seen) == 2:
+                raise SystemExit("contribute: stopped")
+
+        for words in ("has newer work", "stopped"):
+            with self.assertRaisesRegex(SystemExit, words):
+                contribute.finish(folder, self.root / "A", proves)
+        contribute.finish(folder, self.root / "A", proves)
+        self.assertEqual(seen, ["a", "late", "late"])
+        self.assertEqual(self.git(self.root / "remote.git", "ls-tree", "--name-only", "main").split(), ["a", "late", "one"])
+        self.assertEqual(json.loads((self.root / "A/sdk.json").read_text())["commit"], self.main())
+
+    def test_a_commit_made_during_the_cleanup_is_kept(self):
+        folder, real = self.started("a", "a"), contribute.git
+
+        def slow(where, *arguments):
+            if "--delete" in arguments:
+                self.git(folder, "commit", "-q", "--allow-empty", "-m", "late")
+            return real(where, *arguments)
+
+        with mock.patch.object(contribute, "git", slow), self.assertRaisesRegex(SystemExit, "has newer work"):
+            contribute.finish(folder, self.root / "A", PASS)
+        self.assertEqual(self.git(folder, "log", "-1", "--format=%s"), "late")
+
+    def test_only_the_program_that_started_it_gets_the_pin(self):
+        before = os.getcwd()
+        self.addCleanup(os.chdir, before)
+        os.chdir(self.root / "A")
+        folder = self.started("a", "a")
+        os.chdir(before)
+        with self.assertRaisesRegex(SystemExit, "belongs to .*/A"):
+            contribute.finish(folder, self.root / "B", PASS)
+        contribute.finish(folder, self.root / "A", PASS)
+        (self.root / "B/sdk.json").write_text(json.dumps({"sdk": "Other", "commit": "0"}))
+        with self.assertRaisesRegex(SystemExit, "pins another SDK"):
+            contribute.finish(self.started("b", "b"), self.root / "B", PASS)
+
     def refused_after_move(self, folder, proves):
         with self.assertRaisesRegex(SystemExit, "stopped"):
             contribute.finish(folder, self.root / "A", proves)
@@ -275,6 +321,10 @@ class Contribute(unittest.TestCase):
                 self.proven(self.look(jobs={name: "skipped"}))
             with self.assertRaisesRegex(SystemExit, "did not run"):
                 self.proven(self.look(names=[other for other in self.ALL if other != name]))
+        runs, jobs = self.look()
+        for hook in ([], [{**jobs[8][0], "conclusion": "skipped"}]):
+            with self.assertRaisesRegex(SystemExit, "did not run pre-commit commits"):
+                self.proven((runs, {**jobs, 8: hook}))
 
     def refused(self, folder, test, words, program="A"):
         before, pin = self.main(), (self.root / "A/sdk.json").read_text()
@@ -308,6 +358,10 @@ class Contribute(unittest.TestCase):
         self.git(self.root / "other", "worktree", "add", "-q", "--detach", str(other))
         self.refused(other, PASS, "not a folder that start made")
         self.refused(self.root / "sdk", PASS, "not a folder that start made")
+        by_hand = self.root / "work/by-hand"
+        self.git(self.root / "sdk", "worktree", "add", "-q", "--detach", str(by_hand))
+        self.git(by_hand, "commit", "-q", "--allow-empty", "-m", "x")
+        self.refused(by_hand, PASS, "not a folder that start made")
         self.refused(third, PASS, "is not a program's folder", program="home")
 
 

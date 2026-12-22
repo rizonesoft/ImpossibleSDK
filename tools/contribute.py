@@ -31,9 +31,10 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "scripts"))
 WORK = Path(os.environ.get("IMPOSSIBLE_TOOLS", Path.home() / ".cache/impossible-sdk")) / "work"
 
 
-# Git keeps these for each folder of its own: where it started, the head that finish took, that head on a newer main
-# (which GitHub proves), and what went to main.
-STARTED, SENT, PROVED, LANDED = (f"refs/worktree/{name}" for name in ("started", "sent", "proved", "landed"))
+# Git keeps these for each folder of its own. The last two end in the head they belong to: that head on a newer main,
+# which GitHub proves, and what went to main for it.
+STARTED, PROVED, LANDED = (f"refs/worktree/{name}" for name in ("started", "proved", "landed"))
+PROGRAM = "contribute-program"  # beside them: the folder that start was run from
 RUNS = {"Build", "pre-commit commits"}  # GitHub runs both for every commit
 PROOF_LIMIT = 6 * 60 * 60  # seconds: a Build takes about an hour and a half, after its wait for machines
 CHECK_LIMIT = 30 * 60  # seconds, with everybody else waiting
@@ -52,12 +53,19 @@ def common(folder):
     return Path(folder, git(folder, "rev-parse", "--git-common-dir")).resolve()
 
 
+def inside(folder, name):
+    """A path that git keeps for this one folder."""
+    return Path(folder, git(folder, "rev-parse", "--git-path", name))
+
+
 def start():
     git(SDK, "fetch", "-q", "origin", "main")
     WORK.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(dir=WORK, prefix="sdk-"))
     git(SDK, "worktree", "add", "-q", "--detach", str(folder), "origin/main")
     git(folder, "update-ref", STARTED, "HEAD")
+    if Path("sdk.json").is_file():
+        inside(folder, PROGRAM).write_text(str(Path.cwd()), encoding="utf-8")
     print(folder)
 
 
@@ -99,8 +107,9 @@ def proven(commit, branch, every=60):
             shown = True
         if RUNS <= set(named) and all(run["status"] == "completed" for run in runs):
             lacks = build_scope.missing(jobs[named["Build"]["id"]])
+            lacks += [name for name in sorted(RUNS) if not any(job["conclusion"] == "success" for job in jobs[named[name]["id"]])]
             if lacks:
-                raise SystemExit(f"contribute: this Build did not run {', '.join(lacks)}, and nothing was pushed to main: {named['Build']['html_url']}")
+                raise SystemExit(f"contribute: GitHub did not run {', '.join(lacks)} for {commit[:12]}, and nothing was pushed to main: {named['Build']['html_url']}")
             return
         if time.monotonic() > deadline:
             raise SystemExit(f"contribute: GitHub has no result for {commit[:12]} yet: run finish again to go on waiting")
@@ -127,7 +136,7 @@ def quick(folder, names):
     import build
     found = []
     for path in sorted(Path(folder, "tests").glob("test_*.py")):
-        if build._MODULE_WEIGHTS.get(path.stem, build._DEFAULT_MODULE_WEIGHT) <= QUICK:
+        if build._MODULE_WEIGHTS.get(path.stem, build._DEFAULT_MODULE_WEIGHT) < QUICK:
             text = path.read_text(encoding="utf-8")
             if path.name in names or any(name in text for name in names):
                 found.append(path.stem)
@@ -152,7 +161,7 @@ def placed(commit, main, check=None):
             git(SDK, "worktree", "remove", "--force", str(tested))
 
 
-def land(folder, commit, check):
+def land(folder, head, commit, check):
     """Put a proven commit on main, together with what reached main meanwhile, and return what main then holds."""
     import fcntl  # only where this runs, so that --help answers on Windows too
     for _ in range(5):
@@ -165,7 +174,7 @@ def land(folder, commit, check):
                 result = placed(commit, main, None if names is None else lambda tested: check(tested, quick(tested, names)))
             if result == main:
                 raise SystemExit("contribute: main holds all of it already")
-            git(folder, "update-ref", LANDED, result)  # a receipt first: it counts once main holds it
+            git(folder, "update-ref", f"{LANDED}/{head}", result)  # a receipt first: it counts once main holds it
             try:
                 git(SDK, "push", "-q", "origin", f"{result}:refs/heads/main")
                 return result
@@ -186,8 +195,8 @@ def branches(folder):
 
 def landed(folder, head):
     """What an earlier finish of this very head put on main, if it stopped after that."""
-    result = ref(folder, LANDED)
-    if result and ref(folder, SENT) == head and git(SDK, "merge-base", result, "origin/main") == result:
+    result = ref(folder, f"{LANDED}/{head}")
+    if result and git(SDK, "merge-base", result, "origin/main") == result:
         return result
     return None
 
@@ -196,10 +205,15 @@ def finish(folder, program, prove=proven, check=checked):
     pin = program / "sdk.json"
     if not pin.is_file():
         raise SystemExit(f"contribute: {program} is not a program's folder (it has no sdk.json)")
+    if json.loads(pin.read_text(encoding="utf-8")).get("sdk") != "ImpossibleSDK":
+        raise SystemExit(f"contribute: {pin} pins another SDK")
     own = folder.parent == WORK.resolve() and (folder / ".git").is_file()
-    if not own or common(folder) != common(SDK):
+    if not own or common(folder) != common(SDK) or not ref(folder, STARTED):
         raise SystemExit(f"contribute: {folder} is not a folder that start made")
-    if any(Path(folder, git(folder, "rev-parse", "--git-path", name)).exists() for name in ("rebase-merge", "rebase-apply")):
+    of = inside(folder, PROGRAM)
+    if of.is_file() and Path(of.read_text(encoding="utf-8")) != program:
+        raise SystemExit(f"contribute: {folder} belongs to {of.read_text(encoding='utf-8')}: run finish there")
+    if any(inside(folder, name).exists() for name in ("rebase-merge", "rebase-apply")):
         raise SystemExit(f"contribute: a rebase in {folder} is not over: git rebase --continue or --abort")
     if git(folder, "status", "--porcelain"):
         raise SystemExit(f"contribute: {folder} has changes that are not committed")
@@ -211,28 +225,29 @@ def finish(folder, program, prove=proven, check=checked):
     if not commit:
         if git(folder, "rev-list", "--merges", "origin/main..HEAD"):
             raise SystemExit("contribute: a merge can hold changes of its own that a rebase loses: make it plain commits")
-        tested = ref(folder, PROVED) if ref(folder, SENT) == head else None
+        tested = ref(folder, f"{PROVED}/{head}")
         branch = tested and f"contribute/{folder.name}/{tested[:12]}"
         if branch not in branches(folder):  # otherwise an earlier finish waited for this one
             tested = placed(head, git(SDK, "rev-parse", "origin/main"))
             if tested == git(SDK, "rev-parse", "origin/main"):
                 raise SystemExit("contribute: main holds all of it already")
             branch = f"contribute/{folder.name}/{tested[:12]}"
-            git(folder, "update-ref", PROVED, tested)
-            git(folder, "update-ref", SENT, head)
+            git(folder, "update-ref", f"{PROVED}/{head}", tested)
             git(SDK, "push", "-q", "origin", f"{tested}:refs/heads/{branch}")
         prove(tested, branch)
-        commit = land(folder, tested, check)
+        commit = land(folder, head, tested, check)
     git(SDK, "fetch", "-q", "origin", "main")
     wanted = json.loads(pin.read_text(encoding="utf-8"))
     wanted["commit"] = commit
-    new = pin.with_name("sdk.json.new")
-    new.write_text(json.dumps(wanted, indent=2) + "\n", encoding="utf-8")
-    os.replace(new, pin)
-    if git(folder, "rev-parse", "HEAD") != head or git(folder, "status", "--porcelain"):
-        raise SystemExit(f"contribute: {commit[:12]} is pushed and pinned, and {folder} has newer work: commit it and run finish again")
+    with tempfile.TemporaryDirectory(dir=program, prefix=".pin-") as temp:
+        new = Path(temp, "sdk.json")
+        new.write_text(json.dumps(wanted, indent=2) + "\n", encoding="utf-8")
+        os.replace(new, pin)
     for branch in branches(folder):
         git(SDK, "push", "-q", "origin", "--delete", f"refs/heads/{branch}")
+    # last, after all that takes time: git removes a clean folder with whatever was committed in it
+    if git(folder, "rev-parse", "HEAD") != head or git(folder, "status", "--porcelain"):
+        raise SystemExit(f"contribute: {commit[:12]} is pushed and pinned, and {folder} has newer work: commit it and run finish again")
     git(SDK, "worktree", "remove", str(folder))
     print(f"Impossible SDK {commit[:12]} is pushed and {program.name} is pinned to it")
 
