@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -17,11 +18,11 @@ def _git(root: Path, *args: str) -> None:
     subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True)
 
 
-def _write_proc_entry(proc_root: Path, pid: int, *, state: str = "S", ppid: int = 1,
+def _write_proc_entry(proc_root: Path, pid: int, *, state: str = "S", ppid: int = 1, start: int = 0,
                       cmdline: list[str], environ: dict[str, str] | None = None) -> None:
     entry = proc_root / str(pid)
     entry.mkdir(parents=True, exist_ok=True)
-    (entry / "stat").write_text(f"{pid} (proc) {state} {ppid} 1 1 0 -1 0 0 0 0 0 0 0 0 20 0 1 0 1 0 0\n",
+    (entry / "stat").write_text(f"{pid} (proc) {state} {ppid} 1 1 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 {start} 0 0\n",
                                 encoding="utf-8")
     (entry / "cmdline").write_bytes(b"\0".join(a.encode("utf-8") for a in cmdline) + b"\0")
     env_items = [f"{k}={v}".encode("utf-8") for k, v in (environ or {}).items()]
@@ -67,6 +68,48 @@ class HeartbeatStillLiveWorkTests(unittest.TestCase):
         state = cg._read_state(str(self.root))
         self.assertEqual(state.get("trips", 0), 0)
         self.assertEqual(state.get("hb_still", 0), 0)
+
+    def _launched(self) -> int:
+        """A run started by the launcher: its agent and one MCP server it started two seconds later. Returns the
+        agent's start tick."""
+        tick, tag = os.sysconf("SC_CLK_TCK"), {"CONCLAVE_UNATTENDED_TAG": "tag-1"}
+        guard_path = cg._paths(str(self.root))[0]
+        guard = json.loads(Path(guard_path).read_text(encoding="utf-8"))
+        Path(guard_path).write_text(json.dumps({**guard, "launch_tag": "tag-1"}), encoding="utf-8")
+        (self.root / "build" / "unattended-run.json").write_text(json.dumps({"session": "tag-1", "pgid": 43001}),
+                                                                 encoding="utf-8")
+        _write_proc_entry(self.proc, 43001, start=1000, cmdline=["claude"], environ=tag)
+        _write_proc_entry(self.proc, 43002, ppid=43001, start=1000 + 2 * tick, cmdline=["node.exe", "server.mjs"],
+                          environ=tag)
+        return 1000
+
+    def _live(self) -> str | None:
+        return cg._live_background_work(str(self.root), self.session, proc_root=str(self.proc), launch_tag="tag-1")
+
+    @unittest.skipUnless(os.name == "posix", "the scan reads /proc")
+    def test_an_idle_agent_and_the_helpers_of_its_launch_end_as_a_stall(self) -> None:
+        self._launched()
+        self.assertIsNone(self._live())
+        out = cg.heartbeat_still(str(self.root), self.session, proc_root=str(self.proc))   # the marker is new to the tree
+        for _ in range(cg.MAX_HEARTBEAT_STILLS * 2):
+            out = cg.heartbeat_still(str(self.root), self.session, proc_root=str(self.proc))
+        self.assertIn("second trip", out)
+        self.assertIsNone(cg.read_guard(str(self.root)))
+
+    @unittest.skipUnless(os.name == "posix", "the scan reads /proc")
+    def test_work_started_after_the_launch_still_counts_as_live(self) -> None:
+        later = self._launched() + (cg.LAUNCH_SECONDS + 1) * os.sysconf("SC_CLK_TCK")
+        tag = {"CONCLAVE_UNATTENDED_TAG": "tag-1"}
+        _write_proc_entry(self.proc, 43003, ppid=1, start=later, cmdline=["python3", "tools/prove.py"], environ=tag)
+        self.assertIn("43003", self._live() or "")      # its parent has exited: it counts all the same
+        self.assertIn("progress", cg.heartbeat_still(str(self.root), self.session, proc_root=str(self.proc)))
+
+    @unittest.skipUnless(os.name == "posix", "the scan reads /proc")
+    def test_a_bosun_job_counts_however_early_it_started(self) -> None:
+        self._launched()
+        _write_proc_entry(self.proc, 43004, start=1001, environ={"CONCLAVE_UNATTENDED_TAG": "tag-1"},
+                          cmdline=["bosun", "acquire", "--repo", str(self.root)])
+        self.assertIn("bosun", self._live() or "")
 
     def test_heartbeat_still_counts_live_bosun_job_for_repo_as_progress(self) -> None:
         _write_proc_entry(
