@@ -8,7 +8,7 @@ from pathlib import Path as FilePath
 
 sys.path.insert(0, str(FilePath(__file__).resolve().parent))
 import glyphs2
-from core import Part, Path, _cmds, circle, fmt, poly, rrect
+from core import Part, Path, _cmds, arc, circle, fmt, poly, rrect
 from cutback import _points, cut_back
 from glyphs2 import S, badge, bx, gear_badge, il, post, px, raw, rule, sq
 
@@ -380,7 +380,7 @@ def marks(rows, say, put=with_mark):
     for head, tails in rows:
         for tail in tails.split():
             kind, text = KINDS2[tail]
-            styles = RFA if "filled" in glyphs2.GLYPHS[say[head][0]]["styles"] else RA      # a ground of lines alone cannot be filled
+            styles = RFA if "filled" in {**glyphs2.GLYPHS, **MORE}[say[head][0]]["styles"] else RA      # a ground of lines alone cannot be filled
             glyph(head + tail, text.format(say[head][1]), styles=styles, offcentre=True, mirror=kind in ("left", "right"))(put(say[head][0], kind))
 
 
@@ -474,3 +474,120 @@ marks((("Server", "Link Play"), ("Settings", "Sync"), ("Search", "Settings Info 
        ("Location", "Add Dismiss Settings ArrowLeft ArrowRight ArrowUp"), ("Home", "Add Checkmark Person Heart"), ("Star", "Add Edit Dismiss Checkmark Settings Prohibited ArrowRight"),
        ("Calendar", "ArrowDown ArrowRight"), ("Mail", "List")), SAY3)
 marks((("Call", "Add Dismiss Checkmark Warning Pause"),), SAY3, with_mark_above)
+
+
+# ---------------------------------------------------------------- batch 4: marks on common objects
+def bell_high(n):
+    """The bell for a mark: above and to the left of it, so that the clapper stays whole."""
+    x0, x1, by, clap = S(n, (2.5, 9.5, 9.5, (5, 11, 7, 13)), (2.5, 11.5, 12.5, (6, 14, 8, 16)))
+    r = (x1 - x0) / 2
+    return [Part(Path().M(x0, by).V(1.5 + r).A(r, x1, 1.5 + r).V(by).s(), name="bell", fill=True, join=("base",)), glyphs2.bar_h(x0 - 1, x1 + 1, by, "base", join=("bell",)),
+            Part(rrect(*clap, 1), role="solid", name="clapper")]
+
+
+def screen_high(n):
+    """The monitor for a mark: its foot stands to the left, beside the mark."""
+    b, foot, neck = S(n, ((1.5, 1.5, 14.5, 9.5), (3.5, 6.5, 14.5), (4, 10, 6, 14)), ((1.5, 1.5, 18.5, 12.5), (3.5, 8.5, 18.5), (5, 13, 7, 18)))
+    return [bx(b, "screen", join=("neck",)), glyphs2.bar_h(*foot, "foot", join=("neck",)), sq(neck, "neck", inner=False, join=("foot", "screen"))]
+
+
+def video_high(n):
+    """The video camera for a mark: the lens stands above it."""
+    b, lens = S(n, ((1.5, 1.5, 9.5, 10.5), [(11.5, 2.5), (14.5, 1.5), (14.5, 6.5), (11.5, 5.5)]), ((1.5, 1.5, 11.5, 13.5), [(13.5, 3.5), (18.5, 1.5), (18.5, 8.5), (13.5, 6.5)]))
+    return [bx(b, "body"), Part(poly(lens, closed=True, r={1: 0.5, 2: 0.5}), name="lens", fill=True, closed=True)]
+
+
+def microphone_left(n):
+    cap, (cx, cy, r), stand, base = S(n, ((3.5, 1.5, 7.5, 8.5), (5.5, 6.5, 4), (10.5, 14.5), (3.5, 7.5)), ((4.5, 1.5, 8.5, 11.5), (6.5, 8.5, 5), (13.5, 18.5), (3.5, 9.5)))
+    return [bx(cap, "capsule", 2.0), Part(arc(cx, cy, r, 0, 180), name="cradle", join=("stand",)), glyphs2.bar_v(cx, *stand, "stand", join=("base", "cradle")), glyphs2.bar_h(*base, stand[1], "base", join=("stand",))]
+
+
+def funnel_left(n):
+    pts = S(n, [(1.5, 1.5), (10.5, 1.5), (7.5, 5.5), (7.5, 13.5), (4.5, 11.5), (4.5, 5.5)], [(1.5, 1.5), (16.5, 1.5), (10.5, 8.5), (10.5, 17.5), (7.5, 15.5), (7.5, 8.5)])
+    return [Part(poly(pts, closed=True, r={0: 0.5, 1: 0.5}), name="funnel", fill=True, closed=True)]
+
+
+def beaker_left(n):
+    """The beaker for a mark: a narrower one to the left, so that some of its right shoulder stays."""
+    (a, b), neck, (x0, x1), side, (r0, r1) = S(n, ((4.5, 7.5), 5.5, (1.5, 10.5), 12, (3.5, 8.5)), ((5.5, 9.5), 6.5, (1.5, 13.5), 15, (4.5, 10.5)))
+    e = n - 1.5
+    return [Part(poly([(a, 1.5), (a, neck), (x0, side), (x0, e), (x1, e), (x1, side), (b, neck), (b, 1.5)], r={2: 1, 3: 0.5, 4: 0.5, 5: 1}), name="flask", fill=True, join=("rim",)), glyphs2.bar_h(r0, r1, 1.5, "rim", join=("flask",))]
+
+
+def nine(n, small=False):
+    """The clock for a mark: at nine, so that both hands stand clear of the mark."""
+    r = (n - 3) / 2
+    return [Part(circle(n / 2, n / 2, r), name="face", fill=True, closed=True), Part(poly(S(n, [(7.5, 3.5), (7.5, 6.5 if small else 7.5), (4.5, 6.5 if small else 7.5)], [(9.5, 4.5), (9.5, 9.5), (5.5, 9.5)])), name="hands", inner=True)]
+
+
+def info_left(n):
+    r, stem, dot = (n - 3) / 2, *S(n, ((5, 7, 7, 12), (6, 5, 1)), ((7, 9, 9, 15), (8, 6, 1)))
+    return [Part(circle(n / 2, n / 2, r), name="ring", fill=True, closed=True), Part(rrect(*stem, 1), role="solid", inner=True, name="stem"), Part(circle(*dot), role="solid", inner=True, name="dot")]
+
+
+def warning_left(n):
+    tri, stem, dot = S(n, ([(6.5, 1.5), (11.5, 13.5), (1.5, 13.5)], (6, 7, 7, 9), (6, 11, 7, 12)), ([(8, 1.5), (14.5, 17.5), (1.5, 17.5)], (7, 8, 9, 12), (7, 14, 9, 16)))
+    return [Part(poly(tri, closed=True, r=0.5), name="tri", fill=True, closed=True), sq(stem, "stem"), sq(dot, "dot")]
+
+
+def robot_high(n):
+    """The robot for a mark: both eyes above it."""
+    b, e0, e1, m, mast, ear = S(n, ((3.5, 3.5, 12.5, 12.5), (5, 5, 7, 7), (9, 5, 11, 7), (5.5, 6.5, 9.5), (7, 1, 9, 3), (6.5, 9.5)), ((3.5, 4.5, 15.5, 16.5), (6, 7, 8, 9), (11, 7, 13, 9), (6.5, 8.5, 12.5), (9, 1, 10, 4), (8.5, 12.5)))
+    return [bx(b, "head", 1.0, join=("mast",)), sq(e0, "eye0"), sq(e1, "eye1"), glyphs2.il(*m, "mouth"), sq(mast, "mast", inner=False, join=("head",)), glyphs2.bar_v(1.5, *ear, "ear")]
+
+
+def target_high(n):
+    """The target for a mark: above and to the left of it, a disc in a ring."""
+    c, r = S(n, (5.5, 4), (7.5, 6))
+    middle = Part(circle(c, c, S(n, 1.5, 2.5)), role="solid", name="centre", inner=True)
+    return [Part(circle(c, c, r), name="ring", fill=True, closed=True), middle]
+
+
+def flag_high(n):
+    """The flag for a mark: the cloth above it."""
+    x, y, k, e = S(n, (13.5, 5.5, 11.5, 14.5), (17.5, 7.5, 14.5, 18.5))
+    return [Part(Path().M(2.5, y).V(e).s(), name="pole", join=("flag",)), Part(poly([(2.5, 1.5), (x, 1.5), (k, (1.5 + y) / 2), (x, y), (2.5, y)], closed=True), name="flag", fill=True, closed=True, join=("pole",))]
+
+
+def camera_left(n):
+    parts = ground("Camera", n)
+    parts[1].d = circle(*S(n, (6, 8, 1.5), (7.5, 10.5, 2)))
+    return parts
+
+
+def smile_left(n):
+    parts = [p for p in raw("Emoji", n) if p.name != "smile"]
+    return parts + [Part(arc(*S(n, (8, 8, 3.5), (10, 10, 4.5)), 110, 170), name="smile", inner=True)]
+
+
+def without(base, *names):
+    return lambda n: [p for p in raw(base, n) if p.name not in names]
+
+
+GROUNDS.update(Ringer=bell_high, DeviceMonitorNoPic=screen_high, Video=video_high, Microphone=microphone_left, Filter=funnel_left, Beaker=beaker_left, Clock=nine, Info=info_left, Warning=warning_left, Robot=robot_high,
+               Bullseye=target_high, Flag=flag_high, Emoji=smile_left, AllApps=without("AllApps", "t11"), ViewDashboard=without("ViewDashboard", "p3"))
+GROUNDS["AllApps/gear"] = lambda n: [bx(b, f"t{i}") for i, b in enumerate(S(n, ((1.5, 1.5, 6.5, 6.5), (9.5, 1.5, 14.5, 6.5), (1.5, 9.5, 6.5, 14.5)), ((1.5, 1.5, 7.5, 7.5), (12.5, 1.5, 18.5, 7.5), (1.5, 12.5, 7.5, 18.5))))]
+GROUNDS["Building/person"] = lambda n: [p for p in ground("Building", n) if p.name != "door"]
+GROUNDS["Pause/gear"] = lambda n: [bx(b, f"bar{i}") for i, b in enumerate(S(n, ((2.5, 1.5, 5.5, 14.5), (9.5, 1.5, 12.5, 14.5)), ((2.5, 1.5, 6.5, 18.5), (12.5, 1.5, 16.5, 18.5))))]
+GROUNDS["Play/gear"] = lambda n: [Part(poly(S(n, [(1.5, 1.5), (7.5, 7.5), (1.5, 13.5)], [(1.5, 1.5), (9.5, 9.5), (1.5, 17.5)]), closed=True, r=0.5), name="tri", fill=True, closed=True)]
+GROUNDS["Lightbulb/person"] = lambda n: glyphs2.moved(raw("Lightbulb", n), S(n, -2, 0))
+GROUNDS.update({"Camera/pencil": camera_left, "Clock/lock": lambda n: nine(n, True)})
+SAY4 = {_h: (_b, _s) for _h, _b, _s in (
+    ("Text", "Text", "text"), ("Flag", "Flag", "a flag"), ("Alert", "Ringer", "an alert"), ("Checkbox", "Checkbox", "a check box"), ("Checkmark", "CheckMark", "a tick"), ("Circle", "CircleRing", "a circle"),
+    ("Desktop", "DeviceMonitorNoPic", "the computer"), ("Laptop", "DeviceLaptopNoPic", "a laptop"), ("Cube", "Cube", "a cube"), ("Box", "Package", "a box"), ("Building", "Building", "a building"),
+    ("Clock", "Clock", "the clock"), ("Video", "Video", "a video"), ("Mic", "Microphone", "the microphone"), ("Camera", "Camera", "the camera"), ("Save", "Save", "a saved file"), ("Print", "Print", "a printer"),
+    ("Filter", "Filter", "a filter"), ("Money", "Money", "money"), ("Receipt", "Receipt", "a receipt"), ("Emoji", "Emoji", "an emoji"), ("Agents", "Agents", "an agent"),
+    ("Apps", "AllApps", "the apps"), ("Beaker", "Beaker", "an experiment"), ("Board", "ViewDashboard", "a board"), ("Bot", "Robot", "a bot"), ("Briefcase", "Work", "work"),
+    ("Copy", "Copy", "a copy"), ("Delete", "Delete", "the bin"), ("Filmstrip", "Movies", "a film"), ("Lightbulb", "Lightbulb", "an idea"), ("Notepad", "Memo", "a notepad"),
+    ("Navigation", "GlobalNavButton", "the menu"), ("Send", "Send", "a message to send"), ("Sticker", "Sticker2", "a sticker"), ("Target", "Bullseye", "a target"), ("Document", "Document", "a document"), ("TV", "TVMonitor", "the television"),
+    ("Play", "Play", "playing"), ("Pause", "Pause", "a pause"), ("Info", "Info", "information"), ("History", "History", "the history"), ("Radar", "Radar", "the radar"), ("Warning", "Warning", "a warning"))}
+marks((("Text", "Add"), ("Flag", "Clock"), ("Alert", "Settings"), ("Checkbox", "Person Warning ArrowRight"), ("Checkmark", "Lock"), ("Circle", "Edit"), ("Desktop", "Edit ArrowDown ArrowRight"),
+       ("Laptop", "Dismiss Settings Person"), ("Cube", "Add Checkmark"), ("Box", "Edit ArrowLeft ArrowUp"), ("Building", "Checkmark People"), ("Clock", "Dismiss Lock Warning Pause"),
+       ("Video", "Add Settings Sync Link People Prohibited"), ("Mic", "Settings Link"), ("Camera", "Edit"), ("Save", "Search Sync ArrowRight"), ("Print", "Add"), ("Filter", "Add Dismiss"),
+       ("Receipt", "Add Search Play"), ("Emoji", "Add"), ("Apps", "Settings Shield"), ("Beaker", "Add Dismiss Edit Settings"),
+       ("Board", "Heart"), ("Bot", "Add"), ("Briefcase", "Person Search"), ("Copy", "Add ArrowRight"), ("Delete", "Dismiss"), ("Filmstrip", "Play ArrowUp"), ("Lightbulb", "Checkmark Person"),
+       ("Notepad", "Edit Person"), ("Navigation", "Person Play"), ("Send", "Clock Copy Person"), ("Target", "Add Dismiss Edit"), ("Document", "ArrowDown ArrowLeft ArrowRight ArrowUp"), ("TV", "ArrowRight"),
+       ("Play", "Settings"), ("Pause", "Settings"), ("Info", "Shield"), ("History", "Dismiss"), ("Radar", "Checkmark"), ("Warning", "Shield")), SAY4)
+
+
+import more_layout  # noqa: E402,F401  the symbols of the later batches, which use what stands above

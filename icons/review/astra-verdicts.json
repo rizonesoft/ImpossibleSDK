@@ -3250,9 +3250,9 @@
  "ColorOff": {
   "verdict": "FIX",
   "defects": [
-   "Regular and Accent, 20 px: the short descending left stroke at the droplet tip ends in a grey pixel and loses its distinct return. Adjust its endpoint to ink a full pixel while retaining the round cap and clearance from the slash."
+   "Regular and Accent, 16 px and 20 px: the upper end of the droplet’s straight descending stroke splits into two grey pixels. Snap the tip to a pixel centre at each size so the terminal pixel is fully inked, preserving the smooth transition into the curve."
   ],
-  "drawing": "da6b1d10d47903eb",
+  "drawing": "9887f346d6f93357",
   "reviewed": "2026-12-22"
  },
  "RepeatOff": {
@@ -7563,7 +7563,7 @@
  "Uninstall": {
   "verdict": "PASS",
   "defects": [],
-  "drawing": "1fe9208f9c2c9280",
+  "drawing": "dd47c674ee17c268",
   "reviewed": "2026-12-22"
  },
  "DisconnectDisplay": {

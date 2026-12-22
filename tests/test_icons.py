@@ -73,7 +73,7 @@ class ModuleTests(unittest.TestCase):
 
     def test_no_drawing_helper_is_defined_twice(self):
         """A symbol calls its helpers when it is drawn, so a second helper of the same name changes symbols far above it."""
-        for module in ("glyphs2.py", "more.py"):
+        for module in ("glyphs2.py", *sorted(p.name for p in (ICONS / "source").glob("more*.py"))):
             names = [x.name for x in ast.parse((ICONS / "source" / module).read_text(encoding="utf-8")).body if isinstance(x, ast.FunctionDef)]
             self.assertEqual(sorted({name for name in names if names.count(name) > 1}), [], module)
 
@@ -721,6 +721,23 @@ class TidyCutTests(unittest.TestCase):
         """The ground reaches into the corner of the square around the cog, and stays 1 px clear of the teeth."""
         for n, corner in ((16, (7, 7)), (20, (9, 9))):
             self.assertGreater(_drawn(MORE, "DatabaseSettings", n, "filled").getpixel(corner), 200, n)
+
+    def test_a_slanting_line_cut_at_its_start_keeps_the_rest(self):
+        """The mark takes the start of a slanting line or its end, as the outline is drawn the one way round or the other."""
+        ink = cutback.Ink([cutback.Part("M10 10H16V16H10Z", role="solid")])
+        for d in ("M13 13L4 1", "M4 1L13 13"):
+            with self.subTest(d):
+                (_, run), = cutback._prims(cutback.trim(d, ink, 1.5, 0, tidy=True))
+                self.assertGreater(math.dist(run[0][1], run[-1][2]), 5)
+                self.assertGreaterEqual(min(ink.away(x, y) for x, y in cutback._points(cutback._path(run))), 1.5 - 1e-6)
+
+    def test_the_short_start_of_a_slanting_line_goes(self):
+        """What is left past a corner is no hook: under 1.5 px goes, a longer piece stays."""
+        ink = cutback.Ink([cutback.Part("M10 0H16V16H10Z", role="solid")])
+        for top, lines in ((6.5, 1), (4.5, 2)):
+            with self.subTest(top):
+                (_, run), = cutback._prims(cutback.trim(f"M{top} 14L{top} 4L14 1", ink, 0.5, 0, tidy=True))
+                self.assertEqual(len(run), lines)
 
     def test_an_end_on_an_ellipse_runs_on_along_it(self):
         """The round end of a cut meridian is lengthened along the ellipse, not along a circle of the same width."""

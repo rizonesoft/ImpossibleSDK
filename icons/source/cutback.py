@@ -208,8 +208,8 @@ def _kept(prim, ink, need, curve=CURVE, slack=SLACK):
                         good, bad = (m, bad) if ink.away(*_at(prim, m)) >= need else (good, m)
                     a, b = (good, b) if side == 0 else (a, good)
             if prim[0] == "L":
-                a, b = _solid_end(prim, a, b) if j + 1 < len(ts) else b, a
-                a, b = (_solid_end(prim, b, a), a) if i else (b, a)
+                b = _solid_end(prim, a, b) if j + 1 < len(ts) else b
+                a = _solid_end(prim, b, a) if i else a
         if b > a:
             out.append((a, b))
         i = j + 1
@@ -265,6 +265,19 @@ def _no_stump(run, ends):
     return run
 
 
+def _no_hook(run, ends):
+    """A run without the short start of a slanting line at either end: up to 1.5 px of it after a corner reads as a hook.
+    `ends` are the path's own ends, which stay."""
+    for _ in (0, 1):
+        q = run[-1]
+        last = max((i for i, p in enumerate(run[:-1]) if p[0] == "L"), default=None)
+        if q[0] == "L" and not _on_pixels(q) and _length(q) < 1.5 and last is not None and all(math.dist(q[2], e) > 1e-6 for e in ends):
+            if sum(map(_length, run[last + 1:-1])) < 2:              # a corner, not a round side
+                run = run[:last + 1]
+        run = [_back(p) for p in run[::-1]]
+    return run
+
+
 def trim(d, ink, need, scrap, curve=CURVE, slack=SLACK, tidy=False):
     """The path without what stands nearer than `need` to the ink. Runs shorter than `scrap` go; an untouched one stays as it was."""
     out, touched = [], False
@@ -289,6 +302,7 @@ def trim(d, ink, need, scrap, curve=CURVE, slack=SLACK, tidy=False):
         ends = () if closed else (prims[0][1], prims[-1][2])
         runs = [_square_off(r, ends) for r in runs]
         runs = [_no_stump(r, ends) for r in runs] if tidy else runs
+        runs = [_no_hook(r, ends) for r in runs]
         out += [_path(r) for r in runs if sum(map(_length, r)) >= scrap - 1e-6]
     return "".join(out) if touched else d
 
