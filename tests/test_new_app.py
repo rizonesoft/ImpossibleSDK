@@ -10,7 +10,29 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TOOL = ROOT / "tools/new_app.py"
 sys.path.insert(0, str(ROOT / "tools"))
+import new_app
 import tiers as tiers_mod
+
+
+@unittest.skipIf(os.name == "nt", "the run's shell is bash on Linux")
+class OnCall(unittest.TestCase):
+    """Only the window the on-call service opened takes the on-call brief."""
+
+    def test_the_command_in_the_brief_tells_the_service_window_from_its_neighbour(self):
+        command = new_app.ON_CALL.split("run `", 1)[1].split("`. Only", 1)[0]
+        with tempfile.TemporaryDirectory() as folder:
+            tmux = Path(folder, "tmux")
+            tmux.write_text("#!/bin/sh\necho '$7 1797900000'\n")
+            tmux.chmod(0o755)
+            Path(folder, ".git").mkdir()
+            env = {**os.environ, "PATH": folder + os.pathsep + os.environ["PATH"], "TMUX_PANE": "%1"}
+            for started, own, answer in ((False, None, "not on call"), (True, "$7 1797900000", "on call"), (True, "$8 1797900000", "not on call")):
+                with self.subTest(own=own):
+                    if started:
+                        Path(folder, ".git/on-call").write_text("")
+                        Path(folder, ".git/on-call-session").write_text(own + "\n")
+                    done = subprocess.run(["bash", "-c", command], cwd=folder, env=env, capture_output=True, text=True, timeout=30)
+                    self.assertEqual(done.stdout.strip(), answer, done.stderr)
 
 
 class Refused(unittest.TestCase):
