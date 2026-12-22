@@ -36,10 +36,12 @@ static __int128 round_shift_right_128(__int128 v, int shift) {
 
 /* Knuth's algorithm D in base 2^32: the quotient takes two 64-bit divisions, each corrected at most twice. A gradient
    divides once for each pixel, so this must not go through the quotient bit by bit. */
-unsigned __int128 im_udiv128_u64(unsigned __int128 num, uint64_t den) {
-    if (den == 0u) return 0u;
+void im_udiv128_u64(unsigned __int128 num, uint64_t den, unsigned __int128 *quotient) {
     uint64_t hi = (uint64_t)(num >> 64), lo = (uint64_t)num;
-    if (hi == 0u) return lo / den;
+    if (den == 0u || hi == 0u) {
+        *quotient = den == 0u ? 0u : lo / den;
+        return;
+    }
     uint64_t q_hi = hi / den;
     int shift = __builtin_clzll(den);
     unsigned __int128 rest = (((unsigned __int128)(hi % den) << 64) | lo) << shift;
@@ -57,11 +59,14 @@ unsigned __int128 im_udiv128_u64(unsigned __int128 num, uint64_t den) {
         rest -= ((unsigned __int128)q * den) << half;
         q_lo = (q_lo << 32) | q;
     }
-    return ((unsigned __int128)q_hi << 64) | q_lo;
+    *quotient = ((unsigned __int128)q_hi << 64) | q_lo;
 }
 
 static unsigned __int128 udiv128(unsigned __int128 num, unsigned __int128 den) {
-    if (den <= UINT64_MAX) return im_udiv128_u64(num, (uint64_t)den);
+    if (den <= UINT64_MAX) {
+        im_udiv128_u64(num, (uint64_t)den, &num);
+        return num;
+    }
     unsigned __int128 q = 0, r = 0;
     for (int i = 127; i >= 0; i--) {
         r = (r << 1) | ((num >> i) & 1u);

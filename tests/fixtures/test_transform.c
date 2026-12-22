@@ -1137,7 +1137,8 @@ static void test_wide_division(void) {
         }
         if (v[2] == 0u) continue;
         unsigned __int128 num = ((unsigned __int128)v[0] << 64) | v[1];
-        unsigned __int128 q = im_udiv128_u64(num, v[2]);
+        unsigned __int128 q;
+        im_udiv128_u64(num, v[2], &q);
         /* A quotient over 64 bits is checked in halves, so that no product wraps. */
         uint64_t q_hi = (uint64_t)(q >> 64);
         unsigned __int128 rest = num - (((unsigned __int128)q_hi * v[2]) << 64);
@@ -1151,7 +1152,9 @@ static void test_wide_division(void) {
     }
     CHECK(exact, "the wide quotient leaves a rest below the divisor");
     CHECK(by_sign, "the signed quotient rounds toward zero");
-    CHECK(im_udiv128_u64(5u, 0u) == 0u && im_sdiv128_i64(5, 0) == 0, "a division by zero gives zero");
+    unsigned __int128 none = 1u;
+    im_udiv128_u64((unsigned __int128)5u << 64, 0u, &none);
+    CHECK(none == 0u && im_sdiv128_i64(5, 0) == 0, "a division by zero gives zero");
 }
 
 int im_main(void) {

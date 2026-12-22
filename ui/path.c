@@ -559,7 +559,8 @@ static int svg_arc_to_cubics(int64_t x0, int64_t y0,
             den >>= 1;
             if (den == 0u) den = 1u;
         }
-        unsigned __int128 sq_q = im_udiv128_u64(num << extra, (uint64_t)den);
+        unsigned __int128 sq_q;
+        im_udiv128_u64(num << extra, (uint64_t)den, &sq_q);
         uint64_t root = isqrt128(sq_q);
         int rem_sh = 30 - (extra / 2);
         int64_t c = (rem_sh >= 0) ? (int64_t)(root << rem_sh) : (int64_t)(root >> (-rem_sh));
@@ -1437,7 +1438,8 @@ static bool append_arc_pts(pt_buf *out, int64_t cx, int64_t cy, int64_t r,
        rad_q30 = abs_sw * (pi / 180) * 2^14; pi/180 * 2^30 = 18740331. */
     int64_t rad_q30 = (int64_t)(((unsigned __int128)abs_sw * 18740331u) >> 16);
     uint64_t denom = (uint64_t)(8 * tol);
-    unsigned __int128 ratio_q30 = im_udiv128_u64((unsigned __int128)(uint64_t)r << 30, denom > 0u ? denom : 1u);
+    unsigned __int128 ratio_q30;
+    im_udiv128_u64((unsigned __int128)(uint64_t)r << 30, denom > 0u ? denom : 1u, &ratio_q30);
     uint64_t sqrt_q15 = isqrt128(ratio_q30);
     int64_t steps = (int64_t)((((unsigned __int128)(uint64_t)rad_q30 * sqrt_q15) + (((unsigned __int128)1 << 45) - 1u)) >> 45);
     if (steps < 4) steps = 4;

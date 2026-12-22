@@ -1708,7 +1708,10 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
                (message == WM_ACTIVATE && LOWORD(wide) == WA_INACTIVE)))
         st->caption_icon_down = false;
 
-    if (st && message == WM_SIZE) st->drawn_normal = wide == SIZE_RESTORED;
+    if (st && message == WM_SIZE) {
+        st->drawn_normal = wide == SIZE_RESTORED;
+        if (!st->drawn_normal) st->dpi_fitted_at = 0;
+    }
 
     LRESULT result = 0;
     bool use_default = false;
@@ -1949,6 +1952,25 @@ dispatch:
             publish_activation_change(window, handle, true, true);
         }
         use_default = true;
+        break;
+    }
+    case WM_WINDOWPOSCHANGING: {
+        /* WORKAROUND: after a display changed its scale, Windows 11 puts each window at its old size times the new scale, up
+           to a second after WM_DPICHANGED was answered. No message asks the window about it. That size misses the exact one
+           by a few pixels, as frames do not grow in proportion. The next difference that is no larger is dropped. */
+        WINDOWPOS *pos = (WINDOWPOS *)longer;
+        RECT outer;
+        use_default = true;
+        if (!st || !pos || !st->dpi_fitted_at || (pos->flags & SWP_NOSIZE) || st->dpi_change_depth || st->programmatic_move_depth ||
+            !GetWindowRect(handle, &outer)) break;
+        int cx = outer.right - outer.left, cy = outer.bottom - outer.top, slack = dip_to_px(5, st->current_dpi);
+        if (pos->cx == cx && pos->cy == cy) break;
+        if (!st->in_size_move && !(GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MAXIMIZE | WS_MINIMIZE)) &&
+            (win_event_now_ms() | 1u) - st->dpi_fitted_at < 5000u && pos->cx - cx < slack && cx - pos->cx < slack && pos->cy - cy < slack &&
+            cy - pos->cy < slack) {
+            pos->cx = cx;
+            pos->cy = cy;
+        } else st->dpi_fitted_at = 0;
         break;
     }
     case WM_GETMINMAXINFO: {
@@ -2519,6 +2541,7 @@ dispatch:
                     st->pending_dpi_fit_on_restore = true;
                 } else if ((GetWindowLongPtrW(handle, GWL_STYLE) & (WS_MAXIMIZE | WS_MINIMIZE)) == 0) {
                     st->pending_dpi_fit_on_restore = false;
+                    st->dpi_fitted_at = win_event_now_ms() | 1u;
                 }
             }
         }

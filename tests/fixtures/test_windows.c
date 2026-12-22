@@ -1078,6 +1078,35 @@ static void limit_on_dismiss(im_popup_handle handle, void *user) {
     im_window_set_max_size(user, 400, 0);
 }
 
+/* Windows 11 sizes a window once more after it has answered a new scale, a few pixels off. */
+static int test_size_after_scale_change(void) {
+    im_window w = {.title = L"New scale", .width = 320, .height = 241, .min_width = 200, .min_height = 100, .paint = simple_paint};
+    CHECK(im_window_open(&w, false), "open New scale");
+    HWND h = w.state->native;
+    int dpi = (int)GetDpiForWindow(h);
+    RECT outer, client;
+    GetWindowRect(h, &outer);
+    int cx = outer.right - outer.left, cy = outer.bottom - outer.top;
+    CHECK(SetWindowPos(h, NULL, 0, 0, cx + 3, cy + 2, SWP_NOMOVE | SWP_NOZORDER) && GetClientRect(h, &client) &&
+          client.right == dip_px(320, dpi) + 3 && client.bottom == dip_px(241, dpi) + 2, "without a new scale a small difference counts");
+    CHECK(im_window_set_client_size(&w, 320, 241), "back to the exact size");
+    for (int off = -3; off <= 3; off += 6) {
+        SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
+        CHECK(SetWindowPos(h, NULL, outer.left + 5, outer.top, cx + off, cy + off, SWP_NOZORDER) && GetClientRect(h, &client) &&
+              client_is(&client, 320, 241, dpi) && w.state->logical_width == 320 && w.state->logical_height == 241 &&
+              GetWindowRect(h, &client) && client.left == outer.left + 5, "the exact size stays, and the move counts");
+    }
+    CHECK(im_window_set_client_size(&w, 322, 241) && GetClientRect(h, &client) && client_is(&client, 322, 241, dpi),
+          "the app still sets a size close to it");
+    SendMessageW(h, WM_DPICHANGED, MAKEWPARAM(dpi, dpi), (LPARAM)&outer);
+    CHECK(SetWindowPos(h, NULL, 0, 0, cx + 60, cy, SWP_NOMOVE | SWP_NOZORDER) && GetClientRect(h, &client) &&
+          client.right == dip_px(320, dpi) + 60, "a larger difference is another size");
+    CHECK(SetWindowPos(h, NULL, 0, 0, cx + 62, cy, SWP_NOMOVE | SWP_NOZORDER) && GetClientRect(h, &client) &&
+          client.right == dip_px(320, dpi) + 62, "and after it a small one counts again");
+    im_window_close(&w);
+    return 0;
+}
+
 static int test_max_size(void) {
     im_window w = {.title = L"Largest", .width = 500, .height = 400, .min_width = 248, .min_height = 305, .paint = simple_paint};
     CHECK(!im_window_set_max_size(NULL, 1, 1) && !im_window_set_max_size(&w, 400, 305), "largest size needs an open window");
@@ -1405,7 +1434,7 @@ static int test_max_size(void) {
 }
 
 static int test_frame_and_icons(void) {
-    if (test_caption_restore() || test_topmost() || test_max_size()) return 1;
+    if (test_caption_restore() || test_topmost() || test_max_size() || test_size_after_scale_change()) return 1;
     im_window wa = { .title = L"FrameA", .width = 300, .height = 240, .min_width = 240, .min_height = 180, .title_bar_height = 32, .paint = simple_paint };
     im_window wb = { .title = L"FrameB", .width = 200, .height = 150, .min_width = 0, .min_height = 0, .title_bar_height = 0, .paint = simple_paint };
     CHECK(im_window_open(&wa, false) && im_window_open(&wb, false), "open FrameA and FrameB");
