@@ -304,7 +304,8 @@ bool im_window_set_min_size(im_window *window, int min_width_dip, int min_height
 
 /* Resize an open normal top-level window's client area to logical 96-DPI DIP dimensions (1..32767) at its current DPI.
    Returns false and leaves the window unchanged (setting window->last_error) if window is NULL, not open,
-   minimized or maximized, dimensions are out of range, below min_width/min_height or above im_window_set_max_size, or native sizing/redraw fails. */
+   minimized or maximized, dimensions are out of range, below min_width/min_height or above im_window_set_max_size, or native sizing/redraw fails.
+   A change that a pop-up's on_dismiss makes in between stays: a largest size set there also cuts the size that comes back. */
 bool im_window_set_client_size(im_window *window, int width_dip, int height_dip);
 
 /* Set the largest client size of an open window at 96 DPI (1..32767, 0 clears that axis). A larger client shrinks to it at once,

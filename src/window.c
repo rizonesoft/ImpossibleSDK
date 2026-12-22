@@ -3249,15 +3249,15 @@ bool im_window_set_topmost(im_window *window, bool topmost) {
         return false;
     }
     /* Windows can report success and leave the order alone, so the result is read back. */
-    bool now = (GetWindowLongPtrW(handle, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-    /* No top-level window here has an empty style, so an empty one means that Windows could not read it. */
-    bool known = GetWindowLongPtrW(handle, GWL_STYLE) != 0;
+    LONG_PTR ex = GetWindowLongPtrW(handle, GWL_EXSTYLE);
+    bool now = (ex & WS_EX_TOPMOST) != 0;
+    bool known = ex != 0; /* A window with a title bar has WS_EX_WINDOWEDGE, so an empty style is a failed read. */
     window->last_error = placed && known && now == topmost ? IM_WINDOW_OK : IM_WINDOW_ERR_DRAW_FAILED;
     return window->last_error == IM_WINDOW_OK;
 }
 
 /* Bring a client that is over a limit down to it, to the pixel, and leave an axis alone that is not over.
- * On failure the old size is back. */
+ * On failure the old size is back, or owed to the next restore where Windows does not give it back. */
 static bool shrink_client(im_window *window, int max_width_dip, int max_height_dip) {
     im_window_state *st = window->state;
     uint64_t sid = st->instance_id;
@@ -3271,7 +3271,16 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
     }
     int width = max_width && client.right > max_width ? max_width : client.right;
     int height = max_height && client.bottom > max_height ? max_height : client.bottom;
-    if (width == client.right && height == client.bottom) return true;
+    if (width == client.right && height == client.bottom) {
+        /* A larger size that an earlier failure owed is over the limit now, so the client that is there is the size. */
+        if (st->pending_dpi_fit_on_restore && im_window_get_state(window) == IM_WINDOW_NORMAL &&
+            ((max_width && dip_to_px(st->logical_width, dpi) > max_width) ||
+             (max_height && dip_to_px(st->logical_height, dpi) > max_height))) {
+            sync_logical_size_from_client(window, handle, dpi);
+            st->pending_dpi_fit_on_restore = false;
+        }
+        return true;
+    }
     if (im_window_get_state(window) != IM_WINDOW_NORMAL) { /* Windows sizes a maximized window itself. */
         window->last_error = IM_WINDOW_ERR_INVALID_SIZE;
         return false;
@@ -3312,6 +3321,7 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
         dpi = next;
     }
     if (st->dpi_change_depth > 0) st->dpi_change_depth--;
+    bool refused = moved && (now.right != width || now.bottom != height);
     if (!moved || now.right != width || now.bottom != height ||
         st->invalidate_fail_seq != failures ||
         (st->full_invalidate_count == repaints && !window_invalidate_full(window, handle))) {
@@ -3328,7 +3338,7 @@ static bool shrink_client(im_window *window, int max_width_dip, int max_height_d
                 back = back && effective_window_dpi(window, handle) == old_dpi;
                 if (!back) st->pending_dpi_fit_on_restore = true; /* The next resize goes to the old logical size. */
             }
-            window->last_error = IM_WINDOW_ERR_DRAW_FAILED;
+            window->last_error = refused && back ? IM_WINDOW_ERR_INVALID_SIZE : IM_WINDOW_ERR_DRAW_FAILED;
         }
         return false;
     }
@@ -3636,9 +3646,11 @@ bool im_window_set_caption(im_window *window, int height_dip, im_caption_test te
     st->caption_height = height_dip;
     UINT flags = SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
     uint32_t seq = st->invalidate_fail_seq;
+    int repaints = st->full_invalidate_count;
     bool ok = SetWindowPos(handle, NULL, 0, 0, 0, 0, flags) != 0 && !(faults & IM_FAIL_FRAME);
     if (!window_is_live(window) || window->state != st || st->instance_id != sid) return false;
-    ok = ok && seq == st->invalidate_fail_seq && window_invalidate_full(window, handle);
+    ok = ok && seq == st->invalidate_fail_seq &&
+         (st->full_invalidate_count != repaints || window_invalidate_full(window, handle));
     /* The client takes the title bar's height as well, which can pass its limit. Windows applies the limit itself to a
        minimized window when it returns. */
     if (ok && (st->max_width || st->max_height) && im_window_get_state(window) != IM_WINDOW_MINIMIZED) {

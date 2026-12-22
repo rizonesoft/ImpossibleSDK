@@ -1075,6 +1075,13 @@ static int test_max_size(void) {
     CHECK(im_window_set_state(&w, IM_WINDOW_MINIMIZED) && im_window_set_state(&w, IM_WINDOW_NORMAL) &&
           GetClientRect(h, &client) && client.right == dip_px(500, dpi) && client.bottom == dip_px(400, dpi) &&
           !w.state->pending_dpi_fit_on_restore, "and comes back with the next restore");
+    im_win_test_fail_next_invalidate(1);
+    im_win_test_set_dpi_fit_faults(0, 0, -1, 0);
+    CHECK(!im_window_set_max_size(&w, 400, 305) && w.state->pending_dpi_fit_on_restore, "a size is owed again");
+    im_win_test_set_dpi_fit_faults(0, 0, 0, 0);
+    CHECK(im_window_set_max_size(&w, 400, 305) && !w.state->pending_dpi_fit_on_restore && w.width == 400 &&
+          w.state->logical_width == 400 && w.state->logical_height == 305, "but not over a limit that it already keeps");
+    CHECK(im_window_set_max_size(&w, 0, 0) && im_window_set_client_size(&w, 500, 400), "larger after the owed size");
     w.state->pending_dpi_fit_on_restore = true; /* As a DPI fit that fails leaves it. */
     CHECK(im_window_set_max_size(&w, 400, 0) && !w.state->pending_dpi_fit_on_restore && GetWindowRect(h, &outer) &&
           SetWindowPos(h, NULL, 0, 0, outer.right - outer.left - 20, outer.bottom - outer.top, SWP_NOMOVE | SWP_NOZORDER) &&
@@ -1212,7 +1219,7 @@ static int test_max_size(void) {
     crossing_back = dpi;
     crossed_moves = 0;
     w.state->last_notified_left--; /* The app knows another place, so it hears of this one, but not halfway. */
-    CHECK(GetWindowRect(h, &outer) && !im_window_set_max_size(&w, 400, 305) && crossed_moves == 1 && !crossed_early && im_window_last_error(&w) == IM_WINDOW_ERR_DRAW_FAILED &&
+    CHECK(GetWindowRect(h, &outer) && !im_window_set_max_size(&w, 400, 305) && crossed_moves == 1 && !crossed_early && im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE &&
           w.state->current_dpi == dpi && GetClientRect(h, &client) && client_is(&client, 500, 400, dpi) && !w.state->max_width,
           "a window that changes monitors with each size does not go below its least size");
     RECT back;
@@ -1296,7 +1303,6 @@ static int test_max_size(void) {
           "back to the first size again");
     im_window again = {.title = L"Again", .width = 500, .height = 400, .paint = simple_paint};
     im_popup_config reopen = menu;
-    reopen.on_dismiss = reopen_on_dismiss;
     reopen.user = &again;
     reopen.on_dismiss = close_on_dismiss;
     CHECK(im_window_open(&again, false) && im_popup_open(&again, &reopen), "open one that closes");
@@ -1310,7 +1316,8 @@ static int test_max_size(void) {
     CHECK(again.state && im_window_last_error(&again) == IM_WINDOW_ERR_INVALID_SIZE && !again.state->max_width &&
           im_window_close(&again), "a window that a callback opens in its place keeps its own error");
     /* Windows keeps a captioned window about 118 client DIPs wide, whatever the tracking size says. */
-    CHECK(im_window_set_min_size(&w, 60, 60) && !im_window_set_max_size(&w, 60, 60) && GetClientRect(h, &client) &&
+    CHECK(im_window_set_min_size(&w, 60, 60) && !im_window_set_max_size(&w, 60, 60) &&
+          im_window_last_error(&w) == IM_WINDOW_ERR_INVALID_SIZE && GetClientRect(h, &client) &&
           client.right == dip_px(500, dpi) && client.bottom == dip_px(400, dpi), "a limit Windows does not allow is refused");
     CHECK(im_window_set_max_size(&w, 160, 60) && im_window_set_min_size(&w, 0, 0) && GetWindowRect(h, &outer) &&
           SetWindowPos(h, NULL, 0, 0, outer.right - outer.left + 50, outer.bottom - outer.top + 50,
