@@ -206,6 +206,7 @@
     {
       "tier": 3,
       "name": "Media",
+      "about": "Sound out: the default device takes 16 bit PCM of one or two channels at 8,000 to 192,000 frames a second. It plays queued buffers in order without a gap, marks each one done and sets the event given when it was opened, counts the frames played since the last reset, holds and goes on without losing a frame, and answers with an error once the device is gone.",
       "functions": {
         "winmm.dll": [
           "waveInAddBuffer",
@@ -216,9 +217,12 @@
           "waveInStart",
           "waveInUnprepareHeader",
           "waveOutClose",
+          "waveOutGetPosition",
           "waveOutOpen",
+          "waveOutPause",
           "waveOutPrepareHeader",
           "waveOutReset",
+          "waveOutRestart",
           "waveOutUnprepareHeader",
           "waveOutWrite"
         ]
