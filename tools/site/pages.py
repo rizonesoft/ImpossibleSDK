@@ -86,39 +86,52 @@ def changed_since(git, page, sources, at=None):
 
 
 def options_of(source):
-    """The options that a tool takes, from its code: what it declares with a call that adds one, what it looks up in its
-    arguments, and what it compares them with, unless it only refuses then. A word that stands anywhere else, such as in a set,
-    a text or the command of another program, is no option of it. A tool that is not Python has every one that it quotes."""
+    """The options that a tool takes, from its code: what it hands to add_argument, and what it compares its arguments with or
+    looks up in them, unless it stops with an error then. A word anywhere else is no option, however much it looks like one.
+    A tool that is not Python has every one that it quotes."""
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
         return set(re.findall(r"""["'](--[\w-]+)["']""", source))
+    nodes = list(ast.walk(tree))
+    named = lambda node: node.attr if isinstance(node, ast.Attribute) else getattr(node, "id", "")  # noqa: E731
+    adds, given = {"add_argument"}, {"argv"}  # what adds an option, and what holds the arguments, under every name it gets
+    given |= {a.arg for n in nodes if isinstance(n, ast.arguments) for a in [*n.args, *n.kwonlyargs, *filter(None, [n.vararg])] if a.arg in ("args", "arguments")}
+    of_given = lambda node: any(named(n) in given for n in ast.walk(node) if isinstance(n, (ast.Name, ast.Attribute)))  # noqa: E731
+    before = 0
+    while before != len(adds) + len(given):
+        before = len(adds) + len(given)
+        for node in nodes:
+            into = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, (ast.For, ast.comprehension, ast.NamedExpr)) else []
+            value = getattr(node, "value", getattr(node, "iter", None))
+            for name in (n.id for target in into for n in ast.walk(target) if isinstance(n, ast.Name)):
+                if isinstance(value, (ast.Name, ast.Attribute)) and named(value) in adds:
+                    adds.add(name)
+                elif not isinstance(value, ast.Call) or isinstance(value.func, ast.Name) and value.func.id in ("list", "iter", "enumerate", "next", "sorted", "set"):
+                    given |= {name} if of_given(value) else set()
+    words = lambda parts: {n.value for part in parts for n in ([part, *part.elts] if isinstance(part, (ast.Tuple, ast.List, ast.Set)) else [part])  # noqa: E731
+                           if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r"--[\w-]+", n.value)}
+
+    def stops(statement):
+        """With an error: a word or a number other than 0, as Python reads it."""
+        what = statement.exc if isinstance(statement, ast.Raise) else statement.value if isinstance(statement, (ast.Expr, ast.Return)) else None
+        if isinstance(what, ast.Call):
+            if named(what.func) in ("error", "fail"):
+                return True
+            if named(what.func) not in ("exit", "_exit", "SystemExit"):
+                return isinstance(statement, ast.Raise)
+            what = what.args[0] if what.args else None
+        elif not isinstance(statement, (ast.Raise, ast.Return)):
+            return False
+        return isinstance(what, ast.JoinedStr) or isinstance(what, ast.Constant) and bool(what.value) and not (isinstance(statement, ast.Return) and what.value is True)
+    refused = {id(n) for node in nodes if isinstance(node, ast.If) and any(map(stops, node.body)) for n in ast.walk(node.test)
+               if isinstance(n, ast.Compare) and not any(isinstance(op, (ast.NotIn, ast.NotEq)) for op in n.ops)}
     found = set()
-
-    def refuses(branch):
-        """The first thing that it does is to stop."""
-        first = branch[0].value if isinstance(branch[0], ast.Expr) else branch[0]
-        called = first.func if isinstance(first, ast.Call) else None
-        return isinstance(first, ast.Raise) or (getattr(called, "attr", "") or getattr(called, "id", "")) in ("exit", "_exit", "error", "fail")
-
-    def look(node, mine):
-        if isinstance(node, ast.If) and refuses(node.body):
-            for child in [*node.body, *node.orelse]:
-                look(child, False)
-            return
-        if isinstance(node, ast.Constant) and mine and isinstance(node.value, str) and re.fullmatch(r"--[\w-]+", node.value):
-            found.add(node.value)
-        if isinstance(node, ast.Call):
-            name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
-            look(node.func, False)
-            for part in node.args:
-                look(part, name.startswith("add") or name in ("count", "index"))
-            for part in node.keywords:
-                look(part, False)
-            return
-        for child in ast.iter_child_nodes(node):
-            look(child, mine or isinstance(node, ast.Compare))
-    look(tree, False)
+    for node in nodes:
+        if isinstance(node, ast.Call) and (named(node.func) in adds or isinstance(node.func, ast.Attribute) and node.func.attr in ("index", "count") and of_given(node.func.value)):
+            found |= words(node.args)
+        elif isinstance(node, ast.Compare) and id(node) not in refused and of_given(node):
+            found |= words([node.left, *node.comparators])
     return found
 
 

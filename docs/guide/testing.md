@@ -8,7 +8,7 @@ How do you prove a program works? Build it in WSL or on Windows, and let Windows
 | Check | When |
 | --- | --- |
 | Exported headers carry no Windows types or unmarked `void *` (`tools/header_check.py`) | Before every SDK build |
-| No file outside the Windows layer includes a header that the pinned toolchain has for Windows, and every name that is included leads to a file (`tools/source_check.py`) | Before every SDK build |
+| No file outside the Windows layer (`windows_layer` in `parts.json`, and `windows_layer_test` for what only test builds have) includes a header that the pinned toolchain has for Windows, and every name that is included leads to a file (`tools/source_check.py`) | Before every SDK build |
 | The program's effective tier (imports plus linked parts from `parts.json`) fits its tier (`tools/tiers.py`, `tools/check_imports.py`) | Every program, after linking |
 | Every `LoadLibrary*` and `GetProcAddress` call in `src/*.c` is in `resolved` | With the SDK's tests |
 | Warnings are errors | Every file |

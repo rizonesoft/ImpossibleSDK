@@ -373,6 +373,10 @@ class Pictures(unittest.TestCase):
         bottom, right = "is cut at its bottom edge", "is cut at its right edge"
         for stands, says in ((lambda x, y: 40 < x < 100 and y > 180, bottom), (lambda x, y: 40 < x < 121 and y > 180, bottom), (lambda x, y: 20 < x < 180 and y > 180, bottom),  # buttons
                              (lambda x, y: 40 < y < 121 and x > 150, right), (lambda x, y: y > 180, None),  # one at the side, and a status bar
+                             *((lambda x, y, deep=deep: 40 < y < 81 and x >= 200 - deep, right) for deep in (60, 89, 90, 120, 170)),  # one that is longer than half of the window
+                             *((lambda x, y, deep=deep: 40 < x < 121 and y >= 200 - deep, bottom) for deep in (90, 120, 170)),
+                             (lambda x, y: y < 30 or 60 < x < 120, None), (lambda x, y: y == 30 or 60 < x < 120 and y > 30, None),  # a pane up to a bar, and up to a line
+                             (lambda x, y: 40 < y < 81 and x >= 80 or 90 < x < 95 and 25 < y < 41, right),  # what stands beside it is no bar
                              (lambda x, y: x < 60, None), (lambda x, y: x < 60 or x > 150, None),  # a pane at one side, and at both
                              (lambda x, y: x < 60 or x > 150 or (80 < x < 130 and 20 < y < 60), None),  # and something in the middle one
                              (lambda x, y: x == 70 or (40 < x < 121 and y > 180), bottom), (lambda x, y: x == 70 or (40 < x < 100 and y > 180), bottom),  # a line that goes into a button
@@ -899,16 +903,19 @@ class Family(unittest.TestCase):
             page.members = members
             with mock.patch.object(Path, "stat", size), mock.patch.object(page, "state", lambda row: "Works"):
                 parts = page.regions()
-            # The whole place of the list on each page, from what stands before it to what stands after it: every link in it, in its order.
-            header = re.search(r'aria-label="Main">(.*?)<a href="[^"]+">GitHub</a></nav>', page.header(""), re.S)[1]
-            footer = re.search(r'<footer><div class="wrap"><span>(.*?)<a href="docs/">Docs</a>', page.home(), re.S)[1]
-            for where, text, kinds, test in (("header", header, ("family",), lambda m: m["header"]), ("home page", footer, ("family",), lambda m: True),
-                                             ("README", parts["family"] + parts["programs"], ("family", "program"), lambda m: True)):
+            # The whole text of the place of the list on each page, so nothing in it can be missing, wrong, moved or one too many.
+            listed = {kind: [(m, m["site"] or m["repository"]) for m in members if m["kind"] == kind and m["repository"] and m["repository"] != page.project["repo_url"]] for kind in ("family", "program")}
+            nav = '<a href="docs/">Docs</a><a href="docs/api-base.html">API</a><a href="docs/tiers.html">Tiers</a><a href="docs/status.html">Status</a>'
+            for where, text, want in (
+                    ("header", re.search(r'aria-label="Main">(.*?)<a href="[^"]+">GitHub</a></nav>', page.header(""), re.S)[1],
+                     nav + "".join(f'<a href="{a}" title="{m["name"]}">{m["short"]}</a>' for m, a in listed["family"] if m["header"])),
+                    ("home page", re.search(r'<footer><div class="wrap"><span>(.*?)<a href="docs/">Docs</a>', page.home(), re.S)[1], "".join(f'<a href="{a}">{m["name"]}</a>' for m, a in listed["family"])),
+                    ("README, family", parts["family"], " · ".join(f"[{m['name']}]({a})" for m, a in listed["family"]) + "\n"),
+                    ("README, programs", parts["programs"], "| Program | What it is |\n| --- | --- |\n" + "".join(f"| [{m['name']}]({a}) | {m['line']} |\n" for m, a in listed["program"]))):
                 with self.subTest(where, members=len(members)):
-                    want = [a for kind in kinds for m, a in program_pages.shown(members, kind) if test(m) and m["repository"] != page.project["repo_url"]]
-                    self.assertGreaterEqual(len(want), 2)
-                    self.assertEqual(re.findall(r'(?:href="|\]\()(https?:[^")]+)', text), want)
-                    self.assertEqual("https://impossibleos.co/" in want, any(m["name"] == "Impossible OS" for m in members))
+                    self.assertEqual(text, want)
+            self.assertGreaterEqual(min(len([m for m, _ in listed["family"] if m["header"]]), len(listed["program"])), 2)
+            self.assertEqual("https://impossibleos.co/" in [a for _, a in listed["family"]], any(m["name"] == "Impossible OS" for m in members))
 
     def test_readme_bad_list_is_refused_by_name(self):
         good = MEMBERS[0]

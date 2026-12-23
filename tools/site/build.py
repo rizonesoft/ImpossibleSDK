@@ -90,6 +90,8 @@ class Site:
         return (self.root / path).read_text(encoding="utf-8")
 
     def git(self, *command):
+        if not self.built:  # the names of the files alone are asked for, and no history changes one
+            return ""
         safe_dir = str(self.root.resolve()).replace("\\", "/")
         if safe_dir.startswith("//"):
             safe_dir = f"%(prefix)/{safe_dir}"
@@ -105,6 +107,10 @@ class Site:
 
     def fault(self, text):
         self.faults.append(text)
+
+    def weight(self, name):
+        """The bytes of a program that was built."""
+        return (self.built / name).stat().st_size if self.built else 0
 
     # What the code says
 
@@ -545,7 +551,7 @@ class Site:
         if build_examples:
             self.examples()
         self.picture()
-        sample = (self.built / "hello-window.exe").stat().st_size
+        sample = self.weight("hello-window.exe")
         hello = self.sizes.get("Hello", 0)
         if build_examples and not hello and not self.faults:
             raise Drift("the program of the first page was not built")
@@ -615,7 +621,7 @@ class Site:
         mark = {"Works": "✅", "Planned": "📋"}
         tiers = "| Tier | Name | Adds |\n| :-: | --- | --- |\n" + "".join(f"| {t['tier']} | {t['name']} | {a} |\n" for t, a in zip(self.tiers, self.project["tiers"]))
         status = "| Area | Status | What you get |\n| --- | :---: | --- |\n" + "".join(f"| {r['area']} | {mark.get(self.state(r), '🚧')} | {r['get']} |\n" for r in self.status)
-        size = {n: -(-(self.built / f"hello-{n}.exe").stat().st_size // 1024) for n in ("console", "window")}
+        size = {n: -(-self.weight(f"hello-{n}.exe") // 1024) for n in ("console", "window")}
         small = f"- **Small.** The console sample is {size['console']} KB and the window sample {size['window']} KB, with nothing beside them to install.\n"
         block = lambda path, language: f"```{language if language != 'sh' else ''}\n{self.part(path, language)}```\n"  # noqa: E731
         family = " · ".join(f"[{name}]({address})" for _, name, address in self.family()) + "\n"
@@ -674,13 +680,19 @@ def main():
     parser.add_argument("--prove", action="store_true")
     parser.add_argument("--no-run", action="store_true")
     parser.add_argument("--no-examples", action="store_true", help="for the tests of this tool")
+    parser.add_argument("--names", action="store_true", help="print the name of every file of the site, as a list in JSON; nothing has to be built for it")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--outward", type=Path, help="write the links that leave the site here")
     parser.add_argument("--root", type=Path, default=ROOT, help="for the tests of this tool")
     args = parser.parse_args()
-    if not (args.check or args.sync or args.out):
-        parser.error("say --check, --sync or --out")
+    if not (args.check or args.sync or args.out or args.names):
+        parser.error("say --check, --sync, --names or --out")
     root = args.root.resolve()
+    if args.names:
+        site = Site(root, None, run=False)
+        site.assemble(build_examples=False)
+        print(json.dumps(sorted(set(site.files) - {"site.json"})))
+        return 0
     if args.out and (args.no_run or args.no_examples) and root == ROOT:
         parser.error("--no-run and --no-examples leave parts out, so there is no site to write")
     built = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host())).resolve()
