@@ -18,7 +18,7 @@ static BOOL CALLBACK init_err_fls(PINIT_ONCE once, PVOID param, PVOID *ctx) {
     (void)param;
     (void)ctx;
     g_err_fls_idx = FlsAlloc(NULL);
-    return g_err_fls_idx != FLS_OUT_OF_INDEXES;
+    return TRUE; /* asked once: a slot that is free later would make the error of a refused copy look like none */
 }
 
 static bool set_last_err(im_clipboard_error err) {

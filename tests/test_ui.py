@@ -9635,15 +9635,20 @@ class ClipboardTests(unittest.TestCase):
         self.assertEqual(refused.returncode, 77, "without the launcher it does not start: " + refused.stdout)
 
     def test_clipboard_live_windows_roundtrips(self):
+        """All of it on a station of its own: this process starts itself again there, and what that one starts is there too."""
         import time
-        if os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true":
-            self.assertEqual(
-                os.environ.get("IMPOSSIBLE_LIVE_CLIPBOARD"), "1",
-                "hosted windows-latest CI must enable IMPOSSIBLE_LIVE_CLIPBOARD=1 and never skip live clipboard tests",
-            )
-        # Never on the computer of a person, whatever its environment says: this clears the clipboard of the screen.
-        if os.name != "nt" or os.environ.get("IMPOSSIBLE_LIVE_CLIPBOARD") != "1" or os.environ.get("GITHUB_ACTIONS") != "true":
-            self.skipTest("live clipboard tests run only on hosted windows-latest CI with IMPOSSIBLE_LIVE_CLIPBOARD=1")
+        if os.name != "nt":
+            self.skipTest("needs a Windows Python")
+        station = os.environ.get("IMPOSSIBLE_PRIVATE_STATION")
+        if not station:
+            here = [sys.executable, "-m", "unittest", self.id() if self.id().startswith("tests.") else f"tests.{self.id()}"]
+            done = private_station.run(here, cwd=ROOT, timeout=300, capture_output=True, text=True,
+                                       env={**os.environ, "IMPOSSIBLE_LIVE_CLIPBOARD": "1"})
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertRegex(done.stderr, r"Ran 1 test in .*\n\nOK\s*$", "it ran there, and was not skipped")
+            return
+        self.assertEqual(private_desktop.current_window_station_name(), station, "the launcher put this process there")
+        self.assertNotEqual(station.lower(), "winsta0")
         exe = self._build_dir() / "test" / "test-clipboard.exe"
         self.assertTrue(exe.is_file(), f"missing {exe}")
 

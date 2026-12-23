@@ -1,4 +1,5 @@
 """Tests for tools/private_station.py: a station with a clipboard that is not the person's, for a program and all it starts."""
+import concurrent.futures
 import os
 import subprocess
 import sys
@@ -30,13 +31,19 @@ class Station(unittest.TestCase):
         started.assert_not_called()
 
     def test_nothing_else_that_fails_before_the_start_is_a_crash(self):
-        for error in (OSError(5, "no desktop"), RuntimeError("no launcher"),
-                      subprocess.CalledProcessError(1, ["wslpath"])):
+        for error in (OSError(5, "no desktop"), RuntimeError("no launcher")):
             with (self.subTest(error), mock.patch.object(private_station, "make_station", return_value="station"),
                   mock.patch.object(private_desktop, "_run_windows_private", side_effect=error),
                   mock.patch.object(private_station, "run", side_effect=error), mock.patch.object(sys, "stderr")):
                 for inside in (["--inside"], []):
                     self.assertEqual(private_station.main([*inside, "--", "program.exe"]), private_station.FAILED)
+
+    def test_a_path_that_cannot_be_told_is_no_timeout_of_the_program(self):
+        for error in (subprocess.TimeoutExpired(["wslpath"], 30), subprocess.CalledProcessError(1, ["wslpath"])):
+            with (self.subTest(error), mock.patch.object(private_desktop, "_wsl_to_win", side_effect=error),
+                  mock.patch.object(private_desktop, "find_windows_python", return_value=["python"]),
+                  mock.patch.object(sys, "stderr")):
+                self.assertEqual(private_station.main(["--", "./program.exe"]), private_station.FAILED)
 
     def test_a_program_is_needed(self):
         with self.assertRaises(SystemExit), mock.patch.object(sys, "stderr"):
@@ -65,16 +72,21 @@ class Station(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "cba"), done.stderr)
 
     @unittest.skipUnless(ON_WINDOWS_OR_WSL, "needs Windows")
-    def test_each_run_has_a_station_of_its_own(self):
+    def test_two_runs_at_the_same_time_have_two_stations(self):
         python = private_desktop.find_windows_python()
-        runs = [private_station.run([*python, "-c", SAY], capture_output=True, text=True) for _ in range(2)]
+        meet = ("import pathlib,sys,time;a,b=map(pathlib.Path,sys.argv[1:]);a.touch();end=time.monotonic()+30\n"
+                "while not b.exists():\n assert time.monotonic()<end;time.sleep(.05)\n")
+        with tempfile.TemporaryDirectory() as folder, concurrent.futures.ThreadPoolExecutor() as both:
+            a, b = (private_desktop._wsl_to_win(Path(folder)) + os.sep.replace("/", "\\") + name for name in "ab")
+            runs = list(both.map(lambda files: private_station.run([*python, "-c", meet + SAY, *files], capture_output=True,
+                                                                   text=True), ((a, b), (b, a))))
         self.assertEqual([one.returncode for one in runs], [0, 0], runs)
         self.assertEqual(len({one.stdout for one in runs}), 2, runs)
 
     @unittest.skipUnless(ON_WINDOWS_OR_WSL, "needs Windows")
     def test_the_timeout_ends_all_that_was_started(self):
         python = private_desktop.find_windows_python()
-        with tempfile.TemporaryDirectory(dir=ROOT / "build" if (ROOT / "build").is_dir() else ROOT) as folder:
+        with tempfile.TemporaryDirectory() as folder:
             mark = Path(folder, "mark.txt")
             tick = "import sys,time\nfor i in range(200):\n open(sys.argv[1],'a').write('.');time.sleep(.1)"
             code = "import subprocess,sys;subprocess.run([sys.executable,'-c',sys.argv[1],sys.argv[2]])"

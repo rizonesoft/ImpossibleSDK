@@ -26,12 +26,19 @@ import private_desktop  # noqa: E402
 FAILED = 125
 
 
+def windows_path(path):
+    try:
+        return private_desktop._wsl_to_win(path)
+    except subprocess.SubprocessError as error:  # its own time limit is not the program's
+        raise OSError(f"no Windows path for {path}: {error}") from error
+
+
 def run(cmd, *, timeout=60, **options):
     """Run `cmd` on a station of its own."""
     program = str(cmd[0])
     if "/" in program:
-        program = private_desktop._wsl_to_win(program)
-    inside = [*private_desktop.find_windows_python(), private_desktop._wsl_to_win(Path(__file__).resolve()), "--inside",
+        program = windows_path(program)
+    inside = [*private_desktop.find_windows_python(), windows_path(Path(__file__).resolve()), "--inside",
               "--timeout", str(timeout), "--", program, *map(str, cmd[1:])]
     return private_desktop.run(inside, timeout=timeout + 30, **options)
 
@@ -93,7 +100,7 @@ def main(argv=None):
     except subprocess.TimeoutExpired:
         print(f"private_station: stopped after {args.timeout:g} seconds", file=sys.stderr)
         return 124
-    except (OSError, RuntimeError, subprocess.SubprocessError) as error:  # no station, desktop, program or path
+    except (OSError, RuntimeError) as error:  # no station, desktop, program or path
         print(f"private_station: {error}. The program was not started.", file=sys.stderr)
         return FAILED
 

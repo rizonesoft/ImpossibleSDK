@@ -265,14 +265,15 @@ static bool has_text(const char *text) {
 /* A program that took every slot for values of a thread cannot be told of a loss, so nothing is cleared at all. */
 static int without_slots(void) {
     CHECK(put_text("old"), "text of before, not by the SDK, which has no slot yet");
-    int taken = 0;
-    while (FlsAlloc(NULL) != FLS_OUT_OF_INDEXES) taken++;
-    CHECK(taken, "there were slots");
+    DWORD last = FLS_OUT_OF_INDEXES;
+    for (DWORD slot; (slot = FlsAlloc(NULL)) != FLS_OUT_OF_INDEXES;) last = slot;
+    CHECK(last != FLS_OUT_OF_INDEXES, "there were slots");
     for (int kind = 0; kind < 3; kind++) {
         CHECK(!copy_kind(NULL, kind, "new", 3), "no copy is made");
         CHECK(im_clipboard_last_error() == IM_CLIPBOARD_ERR_OUT_OF_MEMORY, "and the error says why");
         CHECK(!GetOpenClipboardWindow() && has_text("old"), "the text of before is still there");
     }
+    CHECK(FlsFree(last) && im_clipboard_last_error() == IM_CLIPBOARD_ERR_OUT_OF_MEMORY, "a slot that is free later changes nothing");
     im_print("clipboard without slots OK\n");
     return 0;
 }
