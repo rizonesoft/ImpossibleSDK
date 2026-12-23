@@ -1,0 +1,534 @@
+/* Impossible UI: where a scroll view stands and how it moves. Portable, see scroller.h.
+   Behaviour ported from pinned microsoft-ui-xaml (MIT), controls/dev/ScrollPresenter and controls/dev/ScrollView. */
+#include "scroller.h"
+#include "animate.h"
+
+/* ScrollView.cpp: arrows go on by 0.15 of the viewport. The velocity that dies away to a rest of 30 units a second loses
+   0.9995 of itself each second, so what is left of the way after a time is 0.0005 to its power. */
+#define ARROW_NUM 15
+#define ARROW_DEN 100
+#define LEFT_AFTER_1_MS UINT64_C(4262445423) /* 0.0005 ^ 0.001, 2^32 = 1 */
+#define REST_WAY ((int64_t)258664)           /* 30 / -ln(0.0005), 16.16: where the velocity is down to 30 */
+
+/* ScrollPresenter.cpp: 5 ms for each whole unit of way and 250 for each whole step of zoom, from 50 to 1000 ms. */
+#define GLIDE_MS_PER_UNIT 5
+#define GLIDE_MS_PER_ZOOM 250
+#define GLIDE_MIN_MS 50
+#define GLIDE_MAX_MS 1000
+
+/* Closer than this to the far edge counts as being there (ScrollPresenterAnchoring.cpp). */
+#define EDGE ((im_fixed)6554)
+
+static int64_t mul(int64_t a, int64_t b) {
+    int64_t p = a * b;
+    return p >= 0 ? (p + IM_ONE / 2) / IM_ONE : (p - IM_ONE / 2) / IM_ONE;
+}
+
+/* a * b / c, rounded to the nearest; a and b are 16.16 and below 2^31. */
+static int64_t ratio(int64_t a, int64_t b, int64_t c) {
+    if (c <= 0) return 0;
+    int64_t p = a * b;
+    return p >= 0 ? (p + c / 2) / c : (p - c / 2) / c;
+}
+
+static im_fixed keep(int64_t value, int64_t low, int64_t high) {
+    if (value > high) value = high;
+    return (im_fixed)(value < low ? low : value);
+}
+
+static int64_t magnitude(int64_t value) { return value < 0 ? -value : value; }
+
+void im_scroller_init(im_scroller *s) {
+    if (!s) return;
+    *s = (im_scroller){.zoom = IM_ONE, .min_zoom = IM_SCROLLER_MIN_ZOOM, .max_zoom = IM_SCROLLER_MAX_ZOOM, .rails = true, .rail = -1};
+    s->axis[0].enabled = s->axis[1].enabled = true;
+}
+
+im_fixed im_scroller_max(const im_scroller *s, int axis) {
+    if (!s || axis < 0 || axis > 1) return 0;
+    return keep(mul(s->axis[axis].extent, s->zoom) - s->axis[axis].viewport, 0, INT32_MAX);
+}
+
+im_fixed im_scroller_place(const im_scroller *s, int axis, bool centred) {
+    if (!s || axis < 0 || axis > 1) return 0;
+    int64_t room = s->axis[axis].viewport - mul(s->axis[axis].extent, s->zoom);
+    if (room > 0) return centred ? (im_fixed)(room / 2) : 0;
+    return -s->axis[axis].offset;
+}
+
+static void rest(im_scroller_axis *a) {
+    a->motion = IM_SCROLLER_REST;
+    a->inertia.active = false;
+}
+
+void im_scroller_stop(im_scroller *s) {
+    if (!s) return;
+    for (int i = 0; i < 2; i++) {
+        rest(&s->axis[i]);
+        s->axis[i].offset = keep(s->axis[i].offset, 0, im_scroller_max(s, i));
+    }
+    s->zooming = false;
+}
+
+/* Put an offset in place at once, and shift what is under way by as much. */
+static void shift(im_scroller *s, int i, int64_t by) {
+    im_scroller_axis *a = &s->axis[i];
+    im_fixed most = im_scroller_max(s, i);
+    a->offset = keep(a->offset + by, 0, most);
+    if (a->motion == IM_SCROLLER_GLIDE || a->motion == IM_SCROLLER_DECAY) {
+        a->from = keep(a->from + by, 0, most);
+        a->to = keep(a->to + by, 0, most);
+    } else if (a->motion == IM_SCROLLER_FLING) {
+        a->inertia.pos = keep(a->inertia.pos + by, INT32_MIN, INT32_MAX);
+        a->inertia.max_offset = most;
+    }
+}
+
+void im_scroller_resize(im_scroller *s, im_fixed viewport_w, im_fixed viewport_h, im_fixed extent_w, im_fixed extent_h) {
+    if (!s) return;
+    const im_fixed viewport[2] = {viewport_w, viewport_h}, extent[2] = {extent_w, extent_h};
+    for (int i = 0; i < 2; i++) {
+        im_scroller_axis *a = &s->axis[i];
+        im_fixed vp = viewport[i] < 0 ? 0 : viewport[i], ex = extent[i] < 0 ? 0 : extent[i];
+        bool far = a->anchor_ratio == IM_ONE && a->motion == IM_SCROLLER_REST && !s->dragging && im_scroller_max(s, i) - a->offset < EDGE;
+        int64_t by = 0;
+        if (far && ex > a->extent) by += mul((int64_t)ex - a->extent, s->zoom);
+        if (far && vp < a->viewport) by += (int64_t)a->viewport - vp;
+        a->viewport = vp;
+        a->extent = ex;
+        shift(s, i, by);
+    }
+}
+
+void im_scroller_set_snap(im_scroller *s, int axis, const im_scroller_snap *snap) {
+    if (!s || axis < 0 || axis > 1) return;
+    s->axis[axis].snap = snap ? *snap : (im_scroller_snap){0};
+}
+
+im_fixed im_scroller_snapped(const im_scroller *s, int axis, im_fixed offset) {
+    if (!s || axis < 0 || axis > 1) return offset;
+    const im_scroller_axis *a = &s->axis[axis];
+    const im_scroller_snap *snap = &a->snap;
+    int64_t lead = snap->align == IM_SCROLLER_ALIGN_CENTER ? a->viewport / 2 : snap->align == IM_SCROLLER_ALIGN_FAR ? a->viewport : 0;
+    int64_t best = 0, far = INT64_MAX;
+    /* The nearer one; of two as near, the one before. */
+    for (size_t i = 0; snap->values && i < snap->count; i++) {
+        int64_t point = mul(snap->values[i], s->zoom) - lead, away = magnitude(offset - point);
+        if (away < far) { best = point; far = away; }
+    }
+    if (snap->interval > 0 && snap->end >= snap->start) {
+        int64_t at = ratio((int64_t)offset + lead, IM_ONE, s->zoom); /* in the content without zoom */
+        int64_t in = at < snap->start ? snap->start : at > snap->end ? snap->end : at;
+        int64_t back = in - snap->first, k = back >= 0 ? back / snap->interval : -((-back + snap->interval - 1) / snap->interval);
+        for (int64_t n = k; n <= k + 1; n++) {
+            int64_t value = snap->first + n * snap->interval;
+            if (value < snap->start || value > snap->end) continue;
+            int64_t point = mul(value, s->zoom) - lead, away = magnitude(offset - point);
+            if (away < far) { best = point; far = away; }
+        }
+    }
+    return far == INT64_MAX ? offset : keep(best, 0, im_scroller_max(s, axis));
+}
+
+static uint32_t glide_ms(int64_t whole, int64_t each) {
+    int64_t ms = whole * each;
+    return (uint32_t)(ms < GLIDE_MIN_MS ? GLIDE_MIN_MS : ms > GLIDE_MAX_MS ? GLIDE_MAX_MS : ms);
+}
+
+static uint32_t root(uint64_t value) {
+    uint64_t r = 0;
+    for (uint64_t bit = UINT64_C(1) << 31; bit; bit >>= 1)
+        if ((r + bit) * (r + bit) <= value) r += bit;
+    return (uint32_t)r;
+}
+
+/* Send both directions to their targets. False when they are there already. */
+static bool go(im_scroller *s, const im_fixed target[2], bool animate, uint32_t now_ms) {
+    int64_t way[2];
+    bool moves = false;
+    for (int i = 0; i < 2; i++) {
+        way[i] = magnitude((int64_t)target[i] - s->axis[i].offset);
+        moves = moves || way[i] != 0 || s->axis[i].motion != IM_SCROLLER_REST;
+    }
+    if (!moves) return false;
+    s->zooming = false; /* one movement at a time: a zoom on its way would change the range of this one */
+    int64_t x = way[0] / IM_ONE, y = way[1] / IM_ONE;
+    uint32_t lasts = glide_ms(root((uint64_t)(x * x + y * y)), GLIDE_MS_PER_UNIT);
+    for (int i = 0; i < 2; i++) {
+        im_scroller_axis *a = &s->axis[i];
+        rest(a);
+        if (!animate || s->reduced_motion) a->offset = target[i];
+        else if (way[i]) {
+            a->motion = IM_SCROLLER_GLIDE;
+            a->from = a->offset;
+            a->to = target[i];
+            a->start_ms = now_ms;
+            a->duration_ms = lasts;
+        }
+    }
+    return true;
+}
+
+bool im_scroller_to(im_scroller *s, im_fixed x, im_fixed y, bool animate, uint32_t now_ms) {
+    if (!s) return false;
+    im_fixed target[2] = {x, y};
+    for (int i = 0; i < 2; i++) target[i] = im_scroller_snapped(s, i, keep(target[i], 0, im_scroller_max(s, i)));
+    return go(s, target, animate, now_ms);
+}
+
+/* Where a direction will come to rest. */
+static im_fixed heading(const im_scroller_axis *a) {
+    return a->motion == IM_SCROLLER_GLIDE || a->motion == IM_SCROLLER_DECAY ? a->to : a->offset;
+}
+
+bool im_scroller_by(im_scroller *s, im_fixed dx, im_fixed dy, bool animate, uint32_t now_ms) {
+    if (!s) return false;
+    im_scroller_step(s, now_ms);
+    int64_t x = (int64_t)heading(&s->axis[0]) + dx, y = (int64_t)heading(&s->axis[1]) + dy;
+    return im_scroller_to(s, keep(x, 0, INT32_MAX), keep(y, 0, INT32_MAX), animate, now_ms);
+}
+
+/* The rest of a way after a time, 2^32 = 1. */
+static uint64_t left_after(uint32_t ms) {
+    uint64_t left = UINT64_C(1) << 32, power = LEFT_AFTER_1_MS;
+    if (ms > 4000u) return 0;
+    for (; ms; ms >>= 1) {
+        if (ms & 1u) left = (left * power) >> 32;
+        power = (power * power) >> 32;
+    }
+    return left;
+}
+
+/* Add a distance to a velocity that dies away. False at the edge. */
+static bool push(im_scroller *s, int i, int64_t distance, uint32_t now_ms) {
+    im_scroller_axis *a = &s->axis[i];
+    im_fixed target = im_scroller_snapped(s, i, keep(heading(a) + distance, 0, im_scroller_max(s, i)));
+    if (target == heading(a)) return false;
+    s->zooming = false;
+    rest(a);
+    if (s->reduced_motion) { a->offset = target; return true; }
+    a->motion = IM_SCROLLER_DECAY;
+    a->from = a->offset;
+    a->to = target;
+    a->start_ms = now_ms;
+    return true;
+}
+
+bool im_scroller_take_key(im_scroller *s, im_scroller_key key, uint32_t now_ms) {
+    if (!s) return false;
+    im_scroller_step(s, now_ms);
+    bool back = key == IM_SCROLLER_UP || key == IM_SCROLLER_LEFT || key == IM_SCROLLER_PAGE_UP;
+    int i = key == IM_SCROLLER_LEFT || key == IM_SCROLLER_RIGHT ? IM_SCROLLER_X : IM_SCROLLER_Y;
+    if (key == IM_SCROLLER_HOME || key == IM_SCROLLER_END) {
+        im_fixed target[2] = {heading(&s->axis[0]), heading(&s->axis[1])};
+        bool end = key == IM_SCROLLER_END;
+        if (!s->axis[i].enabled) {
+            i = IM_SCROLLER_X;
+            if (s->rtl) end = !end;
+        }
+        im_fixed goal = im_scroller_snapped(s, i, end ? im_scroller_max(s, i) : 0);
+        if (!s->axis[i].enabled || goal == target[i]) return false;
+        target[i] = goal;
+        return go(s, target, true, now_ms);
+    }
+    if (!s->axis[i].enabled) return false;
+    if (i == IM_SCROLLER_X && s->rtl) back = !back;
+    bool page = key == IM_SCROLLER_PAGE_UP || key == IM_SCROLLER_PAGE_DOWN;
+    int64_t way = page ? s->axis[i].viewport : ratio(s->axis[i].viewport, ARROW_NUM, ARROW_DEN);
+    return push(s, i, back ? -way : way, now_ms);
+}
+
+/* The offset that keeps what is under `at` of the viewport in its place while the zoom goes from one value to another. */
+static im_fixed around(const im_scroller *s, int i, im_fixed offset, im_fixed at, im_fixed from, im_fixed to) {
+    int64_t most = mul(s->axis[i].extent, to) - s->axis[i].viewport;
+    return keep(ratio((int64_t)offset + at, to, from) - at, 0, most < 0 ? 0 : most);
+}
+
+static void zoom_now(im_scroller *s, im_fixed zoom) {
+    im_fixed x = around(s, 0, s->zoom_offset_x, s->zoom_x, s->zoom_from, zoom);
+    im_fixed y = around(s, 1, s->zoom_offset_y, s->zoom_y, s->zoom_from, zoom);
+    s->zoom = zoom;
+    s->axis[0].offset = x;
+    s->axis[1].offset = y;
+}
+
+bool im_scroller_zoom(im_scroller *s, im_fixed zoom, im_fixed x, im_fixed y, bool animate, uint32_t now_ms) {
+    if (!s) return false;
+    im_scroller_step(s, now_ms);
+    im_fixed to = keep(zoom, s->min_zoom, s->max_zoom);
+    if (to == s->zoom && !s->zooming) return false;
+    im_scroller_stop(s);
+    s->zoom_from = s->zoom;
+    s->zoom_to = to;
+    s->zoom_x = x;
+    s->zoom_y = y;
+    s->zoom_offset_x = s->axis[0].offset;
+    s->zoom_offset_y = s->axis[1].offset;
+    if (!animate || s->reduced_motion) {
+        zoom_now(s, to);
+        return true;
+    }
+    s->zooming = true;
+    s->zoom_start_ms = now_ms;
+    s->zoom_duration_ms = glide_ms(magnitude((int64_t)to - s->zoom_from) / IM_ONE, GLIDE_MS_PER_ZOOM);
+    return true;
+}
+
+bool im_scroller_take_wheel(im_scroller *s, int32_t dx, int32_t dy, bool precise, bool shift_key, bool ctrl,
+                            im_fixed x, im_fixed y, uint32_t now_ms) {
+    if (!s) return false;
+    im_scroller_step(s, now_ms);
+    if (ctrl && s->zoom_enabled && dy) {
+        int64_t times = IM_ONE + ratio((int64_t)magnitude(dy) * IM_ONE, IM_SCROLLER_WHEEL_ZOOM, 120 * (int64_t)IM_ONE);
+        im_fixed zoom = keep(dy > 0 ? mul(s->zoom, times) : ratio(s->zoom, IM_ONE, times), s->min_zoom, s->max_zoom);
+        return im_scroller_zoom(s, zoom, x, y, !precise, now_ms);
+    }
+    if (shift_key && !dx) {
+        dx = -dy;
+        dy = 0;
+    }
+    /* A wheel turned away from the user goes back; one tilted to the right goes on. */
+    const int64_t turned[2] = {dx, -(int64_t)dy};
+    int32_t left[2] = {0, 0};
+    bool moved = false;
+    for (int i = 0; i < 2; i++) {
+        im_scroller_axis *a = &s->axis[i];
+        if (!turned[i]) continue;
+        bool back = turned[i] < 0;
+        bool room = a->enabled && (back ? heading(a) > 0 : heading(a) < im_scroller_max(s, i));
+        if (!room) {
+            a->wheel_rest = 0;
+            if (a->chain != IM_SCROLLER_CHAIN_NEVER) left[i] = (int32_t)(i ? -turned[i] : turned[i]);
+            continue;
+        }
+        if ((a->wheel_rest < 0) != back) a->wheel_rest = 0;
+        int64_t sum = a->wheel_rest + turned[i] * IM_SCROLLER_WHEEL_NOTCH, way = sum / 120;
+        a->wheel_rest = sum % 120;
+        if (precise) {
+            im_fixed was = a->offset;
+            s->zooming = false;
+            rest(a);
+            a->offset = keep(was + way, 0, im_scroller_max(s, i));
+            moved = moved || a->offset != was;
+        } else if (push(s, i, way, now_ms)) moved = true;
+    }
+    if ((left[0] || left[1]) && s->outer) {
+        im_fixed at_x = keep(mul((int64_t)s->outer_x, s->outer->zoom) - s->outer->axis[0].offset + x, INT32_MIN, INT32_MAX);
+        im_fixed at_y = keep(mul((int64_t)s->outer_y, s->outer->zoom) - s->outer->axis[1].offset + y, INT32_MIN, INT32_MAX);
+        moved = im_scroller_take_wheel(s->outer, left[0], left[1], precise, false, false, at_x, at_y, now_ms) || moved;
+    }
+    return moved;
+}
+
+void im_scroller_drag_start(im_scroller *s, uint32_t now_ms) {
+    if (!s) return;
+    im_scroller_step(s, now_ms);
+    im_scroller_stop(s);
+    s->dragging = true;
+    s->rail = -1;
+    s->drag_x = s->drag_y = 0;
+}
+
+bool im_scroller_drag(im_scroller *s, im_fixed dx, im_fixed dy) {
+    if (!s || !s->dragging) return false;
+    im_fixed by[2] = {dx, dy};
+    if (s->rails && s->rail < 0 && !s->drag_x && !s->drag_y && (dx || dy)) {
+        /* It sets out straight when one direction is more than twice the other. */
+        if (magnitude(dx) > 2 * magnitude(dy)) s->rail = IM_SCROLLER_X;
+        else if (magnitude(dy) > 2 * magnitude(dx)) s->rail = IM_SCROLLER_Y;
+    }
+    s->drag_x = keep((int64_t)s->drag_x + dx, -INT32_MAX, INT32_MAX);
+    s->drag_y = keep((int64_t)s->drag_y + dy, -INT32_MAX, INT32_MAX);
+    im_fixed left[2] = {0, 0};
+    bool moved = false;
+    for (int i = 0; i < 2; i++) {
+        im_scroller_axis *a = &s->axis[i];
+        if (s->rail >= 0 && s->rail != i) continue;
+        im_fixed was = a->offset;
+        if (a->enabled) a->offset = keep((int64_t)was - by[i], 0, im_scroller_max(s, i));
+        if (a->chain != IM_SCROLLER_CHAIN_NEVER) left[i] = keep((int64_t)by[i] + a->offset - was, -INT32_MAX, INT32_MAX);
+        moved = moved || a->offset != was;
+    }
+    if (s->outer && (left[0] || left[1])) {
+        if (!s->outer->dragging) {
+            im_scroller_stop(s->outer);
+            s->outer->dragging = true;
+            s->outer->rail = -1;
+            s->outer->drag_x = s->outer->drag_y = 0;
+        }
+        moved = im_scroller_drag(s->outer, left[0], left[1]) || moved;
+    }
+    return moved;
+}
+
+void im_scroller_drag_end(im_scroller *s, im_fixed velocity_x, im_fixed velocity_y, uint32_t now_ms) {
+    if (!s || !s->dragging) return;
+    const im_fixed velocity[2] = {velocity_x, velocity_y};
+    im_fixed left[2] = {0, 0};
+    s->dragging = false;
+    for (int i = 0; i < 2; i++) {
+        im_scroller_axis *a = &s->axis[i];
+        if (!velocity[i] || (s->rail >= 0 && s->rail != i)) continue;
+        im_fixed most = im_scroller_max(s, i);
+        /* A finger that goes up takes the content on. */
+        bool room = a->enabled && (velocity[i] > 0 ? a->offset > 0 : a->offset < most);
+        if (!room) {
+            if (a->chain != IM_SCROLLER_CHAIN_NEVER) left[i] = velocity[i];
+            continue;
+        }
+        if (s->reduced_motion) continue;
+        im_scroll_inertia_start(&a->inertia, a->offset, velocity[i] == INT32_MIN ? INT32_MAX : -velocity[i], 0, most, now_ms);
+        a->motion = IM_SCROLLER_FLING;
+    }
+    s->rail = -1;
+    if (s->outer && s->outer->dragging) im_scroller_drag_end(s->outer, left[0], left[1], now_ms);
+}
+
+/* The offset with which an element is in view, after ComputeZoomedOffsetWithMinimalChange. */
+static im_fixed in_view(im_fixed offset, im_fixed viewport, int64_t from, int64_t to) {
+    int64_t end = (int64_t)offset + viewport;
+    bool above = from < offset && to < end, below = to > end && from > offset, larger = to - from > viewport;
+    int64_t goal = offset;
+    if ((above && !larger) || (below && larger)) goal = from;
+    else if (above || below) goal = to - viewport;
+    return keep(goal, INT32_MIN, INT32_MAX);
+}
+
+bool im_scroller_into_view(im_scroller *s, im_rect target, const im_scroller_view_options *options, uint32_t now_ms) {
+    im_scroller_view_options o = options ? *options : (im_scroller_view_options){IM_FIXED_AUTO, IM_FIXED_AUTO, 0, 0, true, true};
+    bool moved = false;
+    for (; s; s = s->outer) {
+        im_scroller_step(s, now_ms);
+        int64_t from[2] = {target.left, target.top}, to[2] = {target.right, target.bottom};
+        const im_fixed part[2] = {o.ratio_x, o.ratio_y};
+        im_fixed *off[2] = {&o.offset_x, &o.offset_y}, goal[2];
+        bool seen = true;
+        for (int i = 0; i < 2; i++) {
+            const im_scroller_axis *a = &s->axis[i];
+            im_fixed most = im_scroller_max(s, i);
+            if (part[i] != IM_FIXED_AUTO) {
+                int64_t room = ratio(a->viewport, IM_ONE, s->zoom);
+                from[i] += mul(to[i] - from[i] - room, keep(part[i], 0, IM_ONE));
+                to[i] = from[i] + room;
+            }
+            int64_t zoomed = mul(from[i], s->zoom), size = mul(to[i] - from[i], s->zoom);
+            int64_t place = keep(in_view(a->offset, a->viewport, zoomed, zoomed + size), 0, most);
+            int64_t used = *off[i] > 0 ? (place < *off[i] ? place : *off[i]) : (most - place < -(int64_t)*off[i] ? place - most : *off[i]);
+            goal[i] = keep(place - used, 0, most);
+            if (o.snap) goal[i] = im_scroller_snapped(s, i, goal[i]);
+            /* The outer view does not make up for the part of the shift that this one took. */
+            from[i] = zoomed - goal[i] - used;
+            to[i] = from[i] + (size < a->viewport ? size : a->viewport);
+            seen = seen && from[i] <= a->viewport && to[i] >= 0;
+            *off[i] = (im_fixed)(*off[i] - used);
+        }
+        if (goal[0] != s->axis[0].offset || goal[1] != s->axis[1].offset) moved = go(s, goal, o.animate, now_ms) || moved;
+        if (!seen) break;
+        target = (im_rect){keep(from[0] + s->outer_x, INT32_MIN, INT32_MAX), keep(from[1] + s->outer_y, INT32_MIN, INT32_MAX),
+                           keep(to[0] + s->outer_x, INT32_MIN, INT32_MAX), keep(to[1] + s->outer_y, INT32_MIN, INT32_MAX)};
+    }
+    return moved;
+}
+
+im_rect im_scroller_seen(const im_scroller *s, im_rect target) {
+    if (!s) return target;
+    im_fixed x = heading(&s->axis[0]), y = heading(&s->axis[1]);
+    return (im_rect){keep(mul(target.left, s->zoom) - x, INT32_MIN, INT32_MAX), keep(mul(target.top, s->zoom) - y, INT32_MIN, INT32_MAX),
+                     keep(mul(target.right, s->zoom) - x, INT32_MIN, INT32_MAX), keep(mul(target.bottom, s->zoom) - y, INT32_MIN, INT32_MAX)};
+}
+
+/* Whether a direction holds on to an element: not at the near edge with a ratio of 0, not at the far one with 1. */
+static bool holds(const im_scroller *s, int i) {
+    const im_scroller_axis *a = &s->axis[i];
+    if (a->anchor_ratio == IM_FIXED_AUTO || a->motion == IM_SCROLLER_GLIDE || s->zooming) return false;
+    if (a->anchor_ratio == 0) return a->offset >= EDGE;
+    return a->anchor_ratio != IM_ONE || im_scroller_max(s, i) - a->offset >= EDGE;
+}
+
+int im_scroller_pick_anchor(const im_scroller *s, const im_scroller_anchor *places, size_t count) {
+    if (!s || !places) return -1;
+    const bool held[2] = {holds(s, 0), holds(s, 1)};
+    if (!held[0] && !held[1]) return -1;
+    int64_t from[2], room[2];
+    for (int i = 0; i < 2; i++) {
+        from[i] = ratio(s->axis[i].offset, IM_ONE, s->zoom);
+        room[i] = ratio(s->axis[i].viewport, IM_ONE, s->zoom);
+    }
+    int best = -1;
+    uint64_t closest = UINT64_MAX;
+    for (size_t n = 0; n < count && n <= INT32_MAX; n++) {
+        const int64_t near[2] = {places[n].near_x, places[n].near_y}, far[2] = {places[n].far_x, places[n].far_y};
+        uint64_t sum = 0;
+        bool seen = true;
+        for (int i = 0; i < 2; i++) {
+            seen = seen && near[i] <= from[i] + room[i] && far[i] >= from[i];
+            if (!held[i]) continue;
+            int64_t point = from[i] + mul(room[i], s->axis[i].anchor_ratio);
+            /* In 1/16 of a unit, so that four squares fit. */
+            uint64_t a = (uint64_t)magnitude(point - near[i]) >> 12, b = (uint64_t)magnitude(point - far[i]) >> 12;
+            sum += a * a + b * b;
+        }
+        if (seen && sum <= closest) {
+            closest = sum;
+            best = (int)n;
+        }
+    }
+    return best;
+}
+
+void im_scroller_keep_anchor(im_scroller *s, const im_scroller_anchor *before, const im_scroller_anchor *after) {
+    if (!s || !before || !after) return;
+    const im_fixed was[2][2] = {{before->near_x, before->far_x}, {before->near_y, before->far_y}};
+    const im_fixed is[2][2] = {{after->near_x, after->far_x}, {after->near_y, after->far_y}};
+    for (int i = 0; i < 2; i++) {
+        if (!holds(s, i)) continue;
+        im_fixed part = s->axis[i].anchor_ratio;
+        int64_t old = was[i][0] + mul((int64_t)was[i][1] - was[i][0], part), now = is[i][0] + mul((int64_t)is[i][1] - is[i][0], part);
+        shift(s, i, mul(now - old, s->zoom));
+    }
+}
+
+bool im_scroller_step(im_scroller *s, uint32_t now_ms) {
+    if (!s) return false;
+    bool busy = false;
+    if (s->zooming) {
+        uint32_t ms = im_anim_elapsed_ms(s->zoom_start_ms, now_ms);
+        if (ms >= s->zoom_duration_ms) {
+            zoom_now(s, s->zoom_to);
+            s->zooming = false;
+        } else {
+            zoom_now(s, im_spline_lerp_fixed_ratio(s->zoom_from, s->zoom_to, IM_SCROLLER_GLIDE_X1, IM_SCROLLER_GLIDE_Y1,
+                                                   IM_SCROLLER_GLIDE_X2, IM_SCROLLER_GLIDE_Y2, ms, s->zoom_duration_ms));
+            busy = true;
+        }
+    }
+    for (int i = 0; i < 2; i++) {
+        im_scroller_axis *a = &s->axis[i];
+        uint32_t ms = im_anim_elapsed_ms(a->start_ms, now_ms);
+        if (a->motion == IM_SCROLLER_GLIDE) {
+            if (ms >= a->duration_ms) {
+                a->offset = a->to;
+                rest(a);
+            } else a->offset = im_spline_lerp_fixed_ratio(a->from, a->to, IM_SCROLLER_GLIDE_X1, IM_SCROLLER_GLIDE_Y1,
+                                                          IM_SCROLLER_GLIDE_X2, IM_SCROLLER_GLIDE_Y2, ms, a->duration_ms);
+        } else if (a->motion == IM_SCROLLER_DECAY) {
+            /* The way that the velocity would go, of which it has REST_WAY left where it is taken for standing still. */
+            int64_t way = magnitude((int64_t)a->to - a->from), whole = way + REST_WAY;
+            int64_t done = whole - (int64_t)(((uint64_t)whole * (left_after(ms) >> 2)) >> 30);
+            if (done >= way) {
+                a->offset = a->to;
+                rest(a);
+            } else a->offset = (im_fixed)(a->to > a->from ? a->from + done : a->from - done);
+        } else if (a->motion == IM_SCROLLER_FLING) {
+            im_fixed pos = a->offset;
+            if (!im_scroll_inertia_step(&a->inertia, now_ms, &pos)) {
+                rest(a);
+                im_fixed goal = im_scroller_snapped(s, i, keep(pos, 0, im_scroller_max(s, i)));
+                a->offset = keep(pos, 0, im_scroller_max(s, i));
+                if (goal != a->offset) push(s, i, (int64_t)goal - a->offset, now_ms);
+            } else a->offset = pos;
+        }
+        busy = busy || a->motion != IM_SCROLLER_REST;
+    }
+    return busy;
+}

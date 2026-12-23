@@ -97,6 +97,7 @@
         "ui/placement.c",
         "ui/popup.c",
         "ui/resources.c",
+        "ui/scroller.c",
         "ui/selection_model.c",
         "ui/shadow.c",
         "ui/states.c",
