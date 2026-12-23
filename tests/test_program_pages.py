@@ -38,6 +38,7 @@ MEMBERS = [
     {"name": "Sample", "short": "Sample", "header": False, "kind": "program", "line": "This program", "site": None, "repository": "https://github.com/rizonesoft/Sample"},
 ]
 
+OLD = png([[7] * 4 * 640])  # a picture that is there: a window 320 wide, taken at 200 percent
 YES = [sys.executable, "-c", ""]  # a proof that passes
 
 
@@ -56,7 +57,7 @@ class Program(unittest.TestCase):
         self.root = Path(folder.name) / "Sample"
         for name in ("identity/banner-dark.png", "identity/banner-light.png", "docs/screenshots/first-run-dark.png", "docs/screenshots/first-run-light.png"):
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
-            (self.root / name).write_bytes(b"a picture")
+            (self.root / name).write_bytes(OLD)
         (self.root / "LICENSE").write_bytes(sample_program.LICENSE)
         (self.root / "README.md").write_text(program_pages.new_readme("Sample", "## My own words\n\nThey stay, `<b>` and all.\n"), encoding="utf-8", newline="\n")
         self.manifest = copy.deepcopy(MANIFEST)
@@ -88,6 +89,8 @@ class Readme(Program):
         for theme in ("dark", "light"):  # both banners and both pictures, each for its own theme
             for path in (f"identity/banner-{theme}.png", f"docs/screenshots/first-run-{theme}.png"):
                 self.assertIn(f'<source media="(prefers-color-scheme: {theme})" srcset="{path}">', text)
+        self.assertIn('src="identity/banner-light.png" width="100%"', text)
+        self.assertIn('src="docs/screenshots/first-run-light.png" width="320"', text)  # as large as the window, and never blurred
         said = ("identity/banner-dark.png", "[Website](", "**Status: ", "- Starts in less", "first-run-light.png", "git clone ", "MIT. See ")
         self.assertEqual(sorted(said, key=text.index), list(said))  # in the order of the README of the SDK
         self.assertNotIn("Not Public", text)
@@ -154,6 +157,9 @@ class Readme(Program):
                 (self.root / name).unlink()
                 self.refused(says)
                 (self.root / name).write_bytes(kept)
+        (self.root / "docs/screenshots/first-run-light.png").write_bytes(b"a picture")
+        self.refused("first-run-light.png: the picture is not a PNG")
+        (self.root / "docs/screenshots/first-run-light.png").write_bytes(OLD)
         (self.root / "LICENSE").write_text("Do as you like\n", encoding="utf-8")
         self.refused("LICENSE: is none of")
 
@@ -228,7 +234,7 @@ class Screenshots(Program):
 
     def test_screenshot_is_taken_once_and_again_when_the_program_changed(self):
         self.assertEqual(program_pages.screenshots(self.root), ["first-run"])
-        self.assertEqual(self.files()["first-run-dark.png"], b"a picture")  # a check writes nothing
+        self.assertEqual(self.files()["first-run-dark.png"], OLD)  # a check writes nothing
         self.assertEqual(program_pages.screenshots(self.root, write=True), ["first-run"])
         first = self.files()
         self.assertEqual(sorted(first), ["first-run-dark.png", "first-run-light.png", "made-from.json"])

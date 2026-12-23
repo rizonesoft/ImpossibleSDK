@@ -137,9 +137,19 @@ def facts(program):
     banners = [name for name in ("banner-dark.png", "banner-light.png") if _file(root, f"identity/{name}")]
     if len(banners) == 1:
         faults.append(f"identity: has {banners[0]} and not the other of banner-dark.png and banner-light.png")
+    shots = []
     for shot in data["page"]["screenshots"]:
-        faults += [f"docs/screenshots/{shot['name']}-{theme}.png: missing, and app.json names it"
-                   for theme in ("light", "dark") if not _file(root, f"docs/screenshots/{shot['name']}-{theme}.png")]
+        for theme in ("light", "dark"):
+            name = f"docs/screenshots/{shot['name']}-{theme}.png"
+            if not _file(root, name):
+                faults.append(f"{name}: missing, and app.json names it")
+                continue
+            try:
+                width = png_look.size((root / name).read_bytes())[0] * 100 // SCALE
+            except png_look.PngError as error:
+                faults.append(f"{name}: the picture {error}")
+        if not faults:
+            shots.append({**shot, "width": width})  # as large as the window is; a narrower page makes it smaller itself
     held = None
     try:
         if not _file(root, "LICENSE"):
@@ -149,7 +159,7 @@ def facts(program):
         faults += error.faults
     if faults:
         raise PageError(faults)
-    return {**data["page"], "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
+    return {**data["page"], "screenshots": shots, "name": data["name"], "label": data["label"], "version": data["version"], "licence": held,
             "banner": bool(banners), "build": _file(root, ".github/workflows/build.yml"), "released": data["version"] != "0.0.0"}
 
 
@@ -199,7 +209,9 @@ def parts(fact, members):
         get = "There is no download yet. Build it on Windows or in WSL, with Python 3.12 or newer (in WSL the command is `python3`):\n"
     get += (f"\n```\n{_from_source(fact)}```\n"
             "\nThe two folders stand beside each other. The build uses the commit of Impossible SDK that `sdk.json` names.\n")
-    shots = "\n".join(_picture(*(f"docs/screenshots/{s['name']}-{theme}.png" for theme in ("dark", "light")), s["alt"], "100%") for s in fact["screenshots"])
+    shots = "\n".join(_picture(*(f"docs/screenshots/{s['name']}-{theme}.png" for theme in ("dark", "light")), s["alt"], s["width"]) for s in fact["screenshots"])
+    if shots:
+        shots = f'<div align="center">\n\n{shots}\n</div>\n'
     return {"head": head, "status": status, "what": "".join(f"- {_plain(text)}\n" for text in fact["highlights"]), "screenshots": shots, "get": get,
             "licence": f"{fact['licence']}. See [LICENSE](LICENSE).\n"}
 
