@@ -331,6 +331,7 @@ _TYPE_EQUIV = {
     "uint32_t": "UINT",
     "uint8_t": "UINT8",
     "ULONG": "UINT",
+    "DWORD": "UINT",
     "int32_t": "INT",
     "float": "FLOAT",
     "size_t": "SIZE_T",
@@ -598,7 +599,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
     def test_vtable_slots_struct_layouts_signatures_and_iids_match_pinned_headers(self):
         by_iface, resolved_pairs = gen_imports.collect_gpu_contract()
         total_methods = sum(len(v) for v in by_iface.values())
-        self.assertEqual(total_methods, 73)
+        self.assertEqual(total_methods, 75)
 
         # 1. Verify ALL COM method signatures and BOTH resolved prototypes against pinned llvm-mingw headers.
         llvm_root = _pinned_llvm()
@@ -1739,6 +1740,10 @@ class OpaqueWindowBoundary(unittest.TestCase):
         src = (ROOT / "src" / "window.c").read_text(encoding="utf-8")
         # Strip C block/line comments so comments mentioning InvalidateRect do not false-positive.
         stripped = re.sub(r"/\*.*?\*/|//[^\n]*", "", src, flags=re.S)
+        # The one that any thread may call knows only the handle: it cannot read the state that the owner's way checks.
+        away = re.search(r"^void im_window_look_again\([^)]*\) \{\n.*?^\}", stripped, re.S | re.M).group(0)
+        self.assertEqual(away.count("InvalidateRect("), 1)
+        stripped = stripped.replace(away, "")
         matches = list(re.finditer(r"\bInvalidateRect\s*\(", stripped))
         self.assertEqual(len(matches), 1, f"expected exactly 1 InvalidateRect( call in src/window.c, found {len(matches)}")
         fn = re.search(r"static\s+bool\s+window_invalidate_native\s*\([^)]*\)\s*\{", stripped)

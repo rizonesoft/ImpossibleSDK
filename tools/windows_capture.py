@@ -212,6 +212,7 @@ def run_windows_capture(
     text: bool = False,
     check: bool = True,
     max_output_bytes: int | None = DEFAULT_MAX_OUTPUT_BYTES,
+    normal_priority: bool = False,
 ) -> subprocess.CompletedProcess:
     """Run a trusted Windows capture/test executable from WSL or Windows with full tree teardown.
 
@@ -244,6 +245,7 @@ def run_windows_capture(
         check=check,
         force_private=force_private,
         max_output_bytes=max_output_bytes,
+        normal_priority=normal_priority,
     )
 
 
@@ -257,6 +259,7 @@ def run_tree(
     text: bool = False,
     check: bool = True,
     max_output_bytes: int | None = DEFAULT_MAX_OUTPUT_BYTES,
+    normal_priority: bool = False,
 ) -> subprocess.CompletedProcess:
     """Run a non-Windows command with bounded timeout and full descendant process-tree teardown.
 
@@ -281,6 +284,7 @@ def run_tree(
         check=check,
         force_private=False,
         max_output_bytes=max_output_bytes,
+        normal_priority=normal_priority,
     )
 
 
