@@ -140,6 +140,15 @@ class WindowsCaptureUnitTests(unittest.TestCase):
                 pass
             self.assertEqual(said.getvalue(), f"{held} is still in use, and is left there\n")
 
+    @unittest.skipIf(os.name == "nt", "every folder of Windows is on a drive of Windows")
+    def test_a_folder_of_wsl_is_on_no_drive_of_windows(self):
+        with tempfile.TemporaryDirectory() as place, mock.patch.object(windows_capture, "is_wsl", return_value=True):
+            for told, right in (("C:\\scratch", True), ("\\\\wsl.localhost\\Linux\\mnt\\r\\scratch", False), ("\\\\server\\share", False)):
+                with self.subTest(told), mock.patch.object(private_desktop, "_wsl_to_win", return_value=told):
+                    self.assertEqual(windows_capture._is_local_windows_drive_dir(Path(place)), right)
+            with mock.patch.object(private_desktop, "_wsl_to_win", return_value="C:\\scratch"):
+                self.assertFalse(windows_capture._is_local_windows_drive_dir(Path(place, "gone")))
+
     @unittest.skipIf(os.name == "nt", "Windows takes its own temporary folder")
     def test_the_first_scratch_place_on_a_disk_of_windows_is_taken_and_nothing_is_made_on_another(self):
         stalled = subprocess.TimeoutExpired("wslpath", 15)
