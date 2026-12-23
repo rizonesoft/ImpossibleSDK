@@ -77,6 +77,18 @@ static void on_menu(im_text_box *tb, im_fixed x, im_fixed y, const im_menu_item 
     for (size_t i = 0; i < count; i++) menus |= items[i].label ? 1u << commands[i] : 0u;
 }
 
+/* What a client of automation hears: a letter for each event. */
+static char heard[4096];
+static size_t heard_len;
+static void on_heard(im_peer_tree *tree, const im_peer_event *ev, void *ctx) {
+    (void)tree;
+    (void)ctx;
+    const char letter = ev->kind == IM_PEER_EVENT_TEXT_CHANGED ? 't' : ev->kind == IM_PEER_EVENT_TEXT_SELECTION_CHANGED ? 's' :
+        ev->kind == IM_PEER_EVENT_FOCUS_CHANGED ? 'f' : ev->kind == IM_PEER_EVENT_NOTIFICATION ? 'n' :
+        ev->kind != IM_PEER_EVENT_PROPERTY_CHANGED ? '?' : ev->property == IM_PEER_PROP_VALUE ? 'v' : 'p';
+    if (heard_len + 1u < sizeof heard) heard[heard_len++] = letter;
+}
+
 static bool no_digit(void *ctx, const char *utf8, size_t len) {
     (void)ctx;
     for (size_t i = 0; i < len; i++) if (utf8[i] >= '0' && utf8[i] <= '9') return false;
@@ -114,7 +126,12 @@ int main(int argc, char **argv) {
         if (other) fclose(other);
         if (!got || !im_font_init(&more[i - 3], others[i - 3], got) || !im_font_fallback_add(&chain, 0, "other", &more[i - 3])) return 4;
     }
-    const size_t before = held;
+    im_peer_tree tree;
+    im_peer_id peer = IM_PEER_NONE;
+    if (im_peer_tree_init(&tree, (im_allocator){take, again, drop, NULL}) != IM_PEER_OK) return 1;
+    uint64_t listener = 0;
+    if (im_peer_add_listener(&tree, on_heard, NULL, &listener) != IM_PEER_OK) return 1;
+    size_t before = held;
     if (!im_text_box_init(&tb, alloc, &host, &palette)) return 1;
     while (fgets(line, sizeof line, stdin)) {
         long a = 0, b = 0, c = 0;
@@ -149,7 +166,7 @@ int main(int argc, char **argv) {
         if (event) done = im_text_box_on_event(&tb, &ev, bounds, scale, NULL, now, &paint);
         else if (!strcmp(word, "new")) {
             im_text_box_destroy(&tb);
-            if (held != before) return 2;
+            if (before && held != before) return 2;
             if (!im_text_box_init(&tb, alloc, &host, &palette)) return 1;
             im_text_box_set_font(&tb, &font, 0);
             im_text_box_set_fallback(&tb, &chain);
@@ -183,7 +200,35 @@ int main(int argc, char **argv) {
         else if (!strcmp(word, "fail")) left = a - 1;
         else if (!strcmp(word, "end_it")) end_it = a;
         else if (!strcmp(word, "clip")) memcpy(clip, text, n), clip_len = n;
-        else if (!strcmp(word, "clipped")) {
+        else if (!strcmp(word, "peer")) {
+            /* Everything a client asks at once: role, name, whether it is off or read-only, value and selection, and what it heard. */
+            static char value[1 << 19];
+            if (peer == IM_PEER_NONE || !im_peer_is_alive(&tree, peer)) {
+                (void)im_text_box_create_peer(&tb, &tree, IM_PEER_NONE, &peer);
+                before = 0; /* the tree keeps room for more: the end counts it */
+            }
+            char name[128] = "";
+            size_t len = 0, name_len = 0;
+            uint32_t from = 0, to = 0;
+            bool fixed = false;
+            im_peer_info info;
+            memset(&info, 0, sizeof info);
+            const int result = a == 1 ? (int)im_peer_set_value(&tree, peer, text, n) : a == 2 ? (int)im_peer_text_set_selection(&tree, peer, (uint32_t)b, (uint32_t)c) : 0;
+            heard[heard_len] = '\0';
+            (void)im_peer_get_info(&tree, peer, &info);
+            (void)im_peer_get_value(&tree, peer, value, sizeof value, &len);
+            (void)im_peer_value_is_readonly(&tree, peer, &fixed);
+            (void)im_peer_text_get_selection(&tree, peer, &from, &to);
+            (void)im_peer_compute_name(&tree, peer, name, sizeof name, &name_len);
+            printf("%d %d %d %d %d %u %u [%s] [%s] ", result, info.role == IM_ROLE_EDIT, info.pattern_mask == (IM_PAT_VALUE | IM_PAT_TEXT),
+                   (info.state_flags & IM_PEER_STATE_ENABLED) != 0, fixed, from, to, name, heard);
+            for (size_t i = 0; i < len; i++) printf("%02x", (unsigned char)value[i]);
+            printf("\n");
+            fflush(stdout);
+            heard_len = 0;
+            free(text);
+            continue;
+        } else if (!strcmp(word, "clipped")) {
             for (size_t i = 0; i < clip_len; i++) printf("%02x", (unsigned char)clip[i]);
             printf("\n");
             fflush(stdout);
@@ -234,6 +279,7 @@ int main(int argc, char **argv) {
     }
     im_text_box_destroy(&tb);
     im_font_fallback_destroy(&chain);
+    im_peer_tree_destroy(&tree);
     for (int i = 0; i < 4; i++) free(others[i]);
     return held ? 2 : 0;
 }

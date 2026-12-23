@@ -467,6 +467,16 @@ static bool copy_out(im_text_box *tb) {
     return ok;
 }
 
+static bool valid_utf8(const char *s, size_t len) {
+    for (size_t at = 0; at < len;) {
+        uint32_t cp;
+        const size_t n = im_utf8_decode(s + at, len - at, &cp);
+        if (!cp || (cp == 0xFFFDu && !(n == 3 && (uint8_t)s[at] == 0xEFu && (uint8_t)s[at + 1] == 0xBFu && (uint8_t)s[at + 2] == 0xBDu))) return false;
+        at += n;
+    }
+    return true;
+}
+
 static bool paste_in(im_text_box *tb, uint32_t now_ms) {
     size_t need = 0, got = 0;
     if (tb->edit.read_only || !tb->host || im_engine_host_clipboard_get_utf8(tb->host, NULL, 0u, &need) != IM_HOST_OK || !need || need > MAX_CLIPBOARD_BYTES)
@@ -476,7 +486,8 @@ static bool paste_in(im_text_box *tb, uint32_t now_ms) {
     const before was = stand(tb);
     im_edit_result result = IM_EDIT_SAME;
     /* Another program may put something longer there between the two calls. */
-    if (im_engine_host_clipboard_get_utf8(tb->host, in, need + 1u, &got) == IM_HOST_OK && got <= need) result = im_edit_paste(&tb->edit, in, got);
+    if (im_engine_host_clipboard_get_utf8(tb->host, in, need + 1u, &got) == IM_HOST_OK && got <= need && valid_utf8(in, got)) result =
+        im_edit_paste(&tb->edit, in, got);
     tb->alloc.free(tb->alloc.ctx, in, need + 1u);
     say_full(tb);
     return edited(tb, was, result, now_ms);
@@ -1067,16 +1078,6 @@ bool im_text_box_on_event(im_text_box *tb, const im_input_event *ev, im_rect bou
 }
 
 /* ---- What an input method does. ---- */
-
-static bool valid_utf8(const char *s, size_t len) {
-    for (size_t at = 0; at < len;) {
-        uint32_t cp;
-        const size_t n = im_utf8_decode(s + at, len - at, &cp);
-        if (!cp || (cp == 0xFFFDu && !(n == 3 && (uint8_t)s[at] == 0xEFu && (uint8_t)s[at + 1] == 0xBFu && (uint8_t)s[at + 2] == 0xBDu))) return false;
-        at += n;
-    }
-    return true;
-}
 
 bool im_text_box_compose(im_text_box *tb, const char *utf8, size_t len, uint32_t caret, uint32_t target_start, uint32_t target_end, uint32_t now_ms) {
     if (!tb || !usable(tb) || tb->edit.read_only || (!utf8 && len) || len > MAX_CLIPBOARD_BYTES || !valid_utf8(utf8, len)) return false;
