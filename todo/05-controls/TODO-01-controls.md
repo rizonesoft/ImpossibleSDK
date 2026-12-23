@@ -128,6 +128,8 @@ One contract for every control, one list that names where each WinUI control is 
 
 ## 2. Scroll view
 
+> **Started:** 2026-12-23T16:26Z
+
 Content larger than its place, moved by wheel, touch, keys and code, as ScrollPresenter, ScrollView and ScrollViewer do.
 
 **Phase:** 3
