@@ -1386,6 +1386,7 @@ Controls ask their host for a sound at an invoke, a focus move, a show, a hide a
 ## 47. Paint a window at once
 
 > **Started:** 2026-12-23T03:40:15Z
+> **Duration:** 2 h 17 min
 
 A program that has slow work of its own to do after an input, such as saving, has no way to show the answer to that input first. Windows sends a paint only when the event has returned and no input waits, so the work holds up the picture, or a timer has to do the work and an input can overtake it. Minesweeper measured it on 2026-12-23: a flag takes 7 ms to paint and up to 56 ms to save, and the save comes first (Minesweeper D01 T01 §36 waits for this).
 
@@ -1425,9 +1426,7 @@ A program that has slow work of its own to do after an input, such as saving, ha
 - [x] Name §47 in the sample of §19. Done when: its item lists this function. Cheaper substitute: none.
 - [ ] Commit: `windows: a window can be painted at once`
 
-**Checkpoint run 2026-12-23** on the code of `f0d1327c`: `python3 -m unittest -v tests.test_boundary` ran 18 tests in 978 s, OK. A run before it had one error, for want of the console sample, which that build had left out. Before the function was written the test did not compile (`im_window_paint_now` undeclared). Each planted fault failed `test_paint_now` by name.
-
-**Test checkpoint:** `python3 -m unittest tests.test_boundary` passes on Windows, and fails with each of these planted: a return without a paint, always false, always true, a paint within a paint, a paint with nothing asked for, and an event during the call.
+**Test checkpoint:** `python3 -m unittest tests.test_boundary` passes on Windows, and fails with each of these planted: a return without a paint, always false, always true, a paint within a paint, a paint with nothing asked for, and an event during the call. **Corrected 2026-12-23:** it was run on the code of `f0d1327c`: `python3 -m unittest -v tests.test_boundary` ran 18 tests in 978 s, OK. A run before it had one error, for want of the console sample, which that build had left out. Before the function was written the test did not compile (`im_window_paint_now` undeclared). Each planted fault failed `test_paint_now` by name.
 
 ## Verification
 
