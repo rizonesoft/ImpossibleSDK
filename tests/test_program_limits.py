@@ -67,6 +67,11 @@ class Verdict(unittest.TestCase):
             self.assertEqual(len(faults), len(said))
             self.assertTrue(all(part in fault for part, fault in zip(said, faults)), faults)
 
+    @unittest.skipUnless(RUNS_WINDOWS, "needs Windows")
+    def test_what_the_program_writes_does_not_reach_the_result(self):
+        found = limits.measure(Path(os.environ.get("SystemRoot", "/mnt/c/Windows"), "System32/cmd.exe"), ["/c", "echo|set /p=ready"], only="start")
+        self.assertEqual((found["opened"], found["ended"] is None), (False, False))
+
     def test_only_a_build_asks_about_the_start(self):
         with mock.patch.object(limits, "measure") as measure, mock.patch("sys.stderr"), self.assertRaises(SystemExit) as stop:
             limits.main(["Demo.exe", "--only", "start", "--suggest"])

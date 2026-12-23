@@ -178,8 +178,10 @@ class Program:
         # It starts as from its own folder and with empty user folders: it reads and writes no settings of a person.
         own = {name: str(home) for name in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP")} if home else {}
         held = 0x00000004 if watch else 0  # CREATE_SUSPENDED, until the watch below is there
-        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, env={**os.environ, **own}, cwd=Path(command[0]).parent,
-                                      creationflags=held)
+        # What it writes is not read here, and would run into the line with the result.
+        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                      env={**os.environ, **own},
+                                      cwd=Path(command[0]).parent, creationflags=held)
         self.handle = w.HANDLE(int(self.child._handle))
         if watch:
             self.watch()

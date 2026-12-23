@@ -107,7 +107,7 @@ Every program with a window states all of these. `tools/app_build.py` measures t
 | `handle_growth`, `gdi_growth`, `user_growth` | 4, 0, 0 | Handles, drawing and window objects, the same way. |
 | `file_kb`, `private_kb` | its own | Size of the file, and memory after the first picture, plus a tenth. |
 
-A program that opens a window only with arguments, such as a screensaver that Windows starts with `/s`, has nothing to measure at a plain start. It writes `"limits": {"no_window": "Windows starts it with /s or /p", "file_kb": 300}`. The build then starts it once and stops when a window appears or when it does not end with 0, so the entry holds only as long as it is true.
+A program that opens a window only with arguments, such as a screensaver that Windows starts with `/s`, has nothing to measure at a plain start. It writes `"limits": {"no_window": "Windows starts it with /s or /p", "file_kb": 300}`. The build then starts it once and stops when a window appears or when it does not end with 0, so the entry holds only as long as it is true. Like every limit it is proved on Windows and in WSL: a Linux computer that runs no Windows programs says that nothing was measured.
 
 The window has its size at 150 percent. The small allowances above zero are what Windows itself moves in a quiet program: a program that loses 4 KB or one handle for each action is far above them. A program that draws without end while nothing happens fails too. A limit of size or memory that is more than twice what the program takes, and 512 KB or 8 MB above that, is refused with the number to write.
 
