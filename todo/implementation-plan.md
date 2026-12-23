@@ -230,7 +230,7 @@ Sections: 126 | Checklist items: 1208
 
 ### Phase 4: Formats and services
 
-Sections: 42 | Checklist items: 230
+Sections: 43 | Checklist items: 235
 
 | Status | Reference   | Deliverable                            | Needs                         | Items |
 | ------ | ----------- | -------------------------------------- | ----------------------------- | ----- |
@@ -276,6 +276,7 @@ Sections: 42 | Checklist items: 230
 | [ ]    | D07 T01 §18 | Durable document saving                | windows-host                  | 10    |
 | [ ]    | D07 T01 §19 | Services sample program                | windows-host                  | 3     |
 | [ ]    | D07 T01 §46 | Interface sounds of the Windows host   | windows-host                  | 5     |
+| [ ]    | D07 T01 §47 | Paint a window at once                 | windows-host                  | 5     |
 
 ### Phase 5: Printing
 
@@ -355,6 +356,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                            | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                                    | 5     |
 
-Progress: 105/293 verified sections, 64 ready to run now.
+Progress: 105/294 verified sections, 65 ready to run now.
 
-Checklist: 661/2095 items completed (includes Commit items).
+Checklist: 661/2100 items completed (includes Commit items).

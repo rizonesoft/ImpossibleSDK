@@ -80,6 +80,7 @@ title: "TODO-01 -- Windows Services"
 | 44 | §44 | Clipboard publication loss and isolated contention | §2 | [ ] |
 | 45 | §45 | Caption full screen across a change of scale | §24 | [ ] |
 | 46 | §46 | Interface sounds of the Windows host | §12 | [ ] |
+| 47 | §47 | Paint a window at once | §1, §36 | [ ] |
 
 ## 1. Several windows and pop-up windows
 
@@ -1381,6 +1382,30 @@ Controls ask their host for a sound at an invoke, a focus move, a show, a hide a
 - [ ] Commit: `windows: interface sounds`
 
 **Test checkpoint:** `python3 -m unittest tests.test_sound tests.test_boundary` passes and the new tests fail when their production change is reverted.
+
+## 47. Paint a window at once
+
+A program that has slow work of its own to do after an input, such as saving, has no way to show the answer to that input first. Windows sends a paint only when the event has returned and no input waits, so the work holds up the picture, or a timer has to do the work and an input can overtake it. Minesweeper measured it on 2026-12-23: a flag takes 7 ms to paint and up to 56 ms to save, and the save comes first (Minesweeper D01 T01 §36 waits for this).
+
+`bool im_window_paint_now(im_window *window)` in `include/impossible/window.h` carries out the paint that the program has asked for with `im_window_invalidate` or `im_window_invalidate_rects`, before it returns, through the same path as a paint that Windows sends. It returns true when that picture has reached the window. It returns false and calls nothing for a window that is not open or is closing, that is hidden or minimized, from within a paint of the same window, and when the program has asked for nothing since the last paint; what was asked for then stays asked for and Windows sends it as always. It also returns false when the paint failed or its callback closed the window, or when the picture was outdated by a resize, a scale or an activation during the paint, which is painted again as today. It handles no other message, so no input is overtaken and no event callback runs because of it. It belongs to the thread of the window, as every function there does. It uses `SendMessageW`, which tier 1 has already, so Impossible OS owes nothing new.
+
+**Phase:** 4
+**Needs:** windows-host
+**Surface:** no
+**Threat model:** Windows 11 on x64 and Impossible OS through the same tier 1 functions, C11, C23 and C++23 programs; calls from the thread of the window alone, from event, tick, close and paint callbacks, also while a paint fails, the window closes or its size changes. No file, link or network is touched and nothing comes from outside the program.
+
+**Build order:**
+
+1. Write the test against the missing function. Done when: it does not link.
+2. Add the function. Done when: the test passes and each planted fault below fails it.
+
+- [ ] Declare and write `im_window_paint_now` in `include/impossible/window.h` and `src/window.c`. Done when: a test that asks for a rectangle within an event callback finds the paint callback run once before the call returns, with that rectangle as `dirty`, and the new pixels in the window by `GetPixel`, while an input that was posted before is still unhandled. Cheaper substitute: a call of the paint callback without the window's own path.
+- [ ] Refuse where it cannot paint, in `src/window.c`. Done when: a window not yet opened, one closed, one hidden, one minimized, a call within its paint and a call with nothing asked for each return false without a paint callback, and what was asked for while hidden or minimized is painted when it is shown. Cheaper substitute: the open window alone.
+- [ ] Stay whole when the callback changes the window, in `src/window.c`. Done when: a paint callback that closes its window, one that resizes it and one whose drawing fails each make the call return false, nothing is read after the close, and the resized window is painted in its new size afterwards. Cheaper substitute: a callback that only draws.
+- [ ] Say in `docs/guide/first-window.md` when to use it, and that a paint by Windows is the rule. Done when: the guide's code is built by the check of the guides. Cheaper substitute: the comment in the header.
+- [ ] Commit: `windows: a window can be painted at once`
+
+**Test checkpoint:** `python3 -m unittest tests.test_boundary` passes on Windows, and fails when the function returns without painting, paints within a paint, or paints when nothing was asked for.
 
 ## Verification
 
