@@ -78,12 +78,10 @@ im_result im_file_read(im_file *file, IM_MEMORY void *buffer, size_t capacity, s
     if (!file || !got || (!buffer && capacity)) return IM_INVALID;
     DWORD done = 0;
     if (!capacity) return IM_OK;
-    do {
-        if (!ReadFile((HANDLE)file, buffer, capacity > MOST_AT_ONCE ? MOST_AT_ONCE : (DWORD)capacity, &done, NULL)) {
-            DWORD error = GetLastError();
-            return error == ERROR_BROKEN_PIPE ? IM_OK : reason(error);
-        }
-    } while (!done && GetFileType((HANDLE)file) == FILE_TYPE_PIPE); /* a write of nothing to a pipe is not its end */
+    if (!ReadFile((HANDLE)file, buffer, capacity > MOST_AT_ONCE ? MOST_AT_ONCE : (DWORD)capacity, &done, NULL)) {
+        DWORD error = GetLastError();
+        return error == ERROR_BROKEN_PIPE ? IM_END : reason(error);
+    }
     *got = done;
     return IM_OK;
 }

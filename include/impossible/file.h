@@ -20,7 +20,7 @@ typedef enum im_result {
     IM_INVALID = 9,
     IM_LOCKED = 10,      /* Another program locks this part of the file. */
     IM_UNSUPPORTED = 11, /* The place of the file has no such call, as a network share. */
-    IM_END = 12          /* A listing has no more entries. */
+    IM_END = 12          /* A listing has no more entries, or a pipe was closed. */
 } im_result;
 
 /* An open sequential file reader. Closed with im_file_reader_close. */
@@ -184,9 +184,9 @@ typedef enum im_open_flag {
    above it too) and IM_FAILED as they say. */
 im_result im_file_open(const char *path, uint32_t access, uint32_t share, im_open_how how, uint32_t flags, im_file **out);
 
-/* Reads up to capacity bytes (at most 1 GB in one call). IM_OK with *got 0 is the end of the file, or of a pipe that
-   was closed. A pipe whose other end is open is waited for until bytes come. IM_LOCKED: another program locks this
-   part; the same call may be made again. */
+/* Reads up to capacity bytes (at most 1 GB in one call). IM_OK with *got 0 is the end of the file. A pipe is waited
+   for while its other end is open: IM_END says that it was closed and all was read, and *got 0 only that a write of
+   nothing came. IM_LOCKED: another program locks this part; the same call may be made again. */
 im_result im_file_read(im_file *file, IM_MEMORY void *buffer, size_t capacity, size_t *got);
 
 /* Writes in one call to the system, which may take a part of the bytes: *wrote says how many. IM_OK takes at least one

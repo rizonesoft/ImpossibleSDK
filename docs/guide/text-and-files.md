@@ -132,10 +132,10 @@ An indexer, an antivirus or a rename in progress can hold a file for a moment, o
 | `IM_ACCESS_DENIED` | Permission was refused, or a reparse point blocked isolation |
 | `IM_NO_MEMORY` | Allocation failed (such as `im_read` path or buffer allocation) |
 | `IM_BUSY` | Exclusive file transaction guard stayed held past `timeout_ms` |
-| `IM_INVALID` | Invalid argument, reserved/alias filename, or relative app-data root |
+| `IM_INVALID` | Invalid argument, a path that is not whole UTF-8 or a name that UTF-8 cannot spell, reserved/alias filename, or relative app-data root |
 | `IM_LOCKED` | Another program locks this part of the file |
 | `IM_UNSUPPORTED` | The place of the file has no such call |
-| `IM_END` | A listing has no more names |
+| `IM_END` | A listing has no more names, or the other end of a pipe was closed and all was read |
 
 ## How do texts grow?
 

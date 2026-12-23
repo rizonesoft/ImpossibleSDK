@@ -142,7 +142,7 @@ static int pipes(void) {
     HANDLE from, to;
     char bytes[8];
     size_t n = 99;
-    /* nothing, then more: no end. A pipe of messages, for a plain one drops a queued write of nothing. */
+    /* nothing, then more: not the end. A pipe of messages, for a plain one drops a queued write of nothing. */
     im_text name = {0};
     im_add(&name, "\\\\.\\pipe\\im-file-open-test-"), im_add_number(&name, GetCurrentProcessId(), 0);
     wchar_t *wide = im_wide(name.data);
@@ -152,13 +152,14 @@ static int pipes(void) {
     DWORD none;
     CHECK(from != INVALID_HANDLE_VALUE && to != INVALID_HANDLE_VALUE);
     CHECK(WriteFile(to, "", 0, &none, NULL) && WriteFile(to, "cd", 2, &none, NULL));
+    CHECK(im_file_read((im_file *)from, bytes, 8, &n) == IM_OK && n == 0);
     CHECK(im_file_read((im_file *)from, bytes, 8, &n) == IM_OK && n == 2 && bytes[0] == 'c');
-    CHECK(CloseHandle(to) && im_file_read((im_file *)from, bytes, 8, &n) == IM_OK && n == 0 && CloseHandle(from));
+    CHECK(CloseHandle(to) && im_file_read((im_file *)from, bytes, 8, &n) == IM_END && n == 0 && CloseHandle(from));
     im_free(wide), im_text_free(&name);
     CHECK(CreatePipe(&from, &to, NULL, 0));
     CHECK(im_file_write((im_file *)to, "ab", 2, &n) == IM_OK && n == 2 && CloseHandle(to));
     CHECK(im_file_read((im_file *)from, bytes, 8, &n) == IM_OK && n == 2);
-    CHECK(im_file_read((im_file *)from, bytes, 8, &n) == IM_OK && n == 0); /* closed: the end, no failure */
+    CHECK(im_file_read((im_file *)from, bytes, 8, &n) == IM_END && n == 0); /* closed: the end, no failure */
     CHECK(CloseHandle(from) && im_file_read((im_file *)from, bytes, 8, &n) == IM_FAILED);
     return 0;
 }
@@ -255,9 +256,10 @@ static int unspelled(const char *folder) {
     char drive[] = {folder[0], ':', 0};
     bool own = false;
     CHECK(im_listing_open(drive, &listing) == IM_OK);
-    while (im_listing_next(listing, &entry) == IM_OK) own = own || im_equal(entry.name, "odd");
+    im_result last;
+    while ((last = im_listing_next(listing, &entry)) == IM_OK) own = own || im_equal(entry.name, "odd");
     im_listing_close(listing);
-    CHECK(own);
+    CHECK(own && last == IM_END);
     wchar_t half[] = {L'a', 0xDC00, L'b', 0}, pair[] = {0xD83D, 0xDE00, 0};
     CHECK(SetEnvironmentVariableW(L"IM_FILE_OPEN_TEST", half) && im_environment("IM_FILE_OPEN_TEST", &text) == IM_INVALID && !text);
     CHECK(SetEnvironmentVariableW(L"IM_FILE_OPEN_TEST", pair) && im_environment("IM_FILE_OPEN_TEST", &text) == IM_OK && im_equal(text, "\xF0\x9F\x98\x80"));
