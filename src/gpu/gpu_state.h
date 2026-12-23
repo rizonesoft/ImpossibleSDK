@@ -78,6 +78,7 @@ struct im_gpu_canvas {
     IM_ID3D11Texture2D *picture; /* NULL with target when Windows refused it. */
     IM_ID3D11RenderTargetView *target;
     int width, height;
+    bool asked;      /* The window was told to look again. */
     bool watched;    /* Windows tells the window when it may be seen again. */
     uint32_t cookie; /* The number that takes that back. */
 };

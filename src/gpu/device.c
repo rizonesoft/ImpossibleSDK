@@ -49,7 +49,7 @@ static im_gpu_status watch(im_gpu_canvas *canvas) {
 
 static void free_canvas(im_gpu_canvas *canvas) {
     if (canvas->watched) IM_IDXGIFactory2_UnregisterOcclusionStatus(canvas->gpu->factory, canvas->cookie); /* The factory lives on when the device is lost. */
-    else im_window_look_no_more(canvas->window, canvas);
+    if (canvas->asked) im_window_look_no_more(canvas->window, canvas);
     drop_picture(canvas);
     if (canvas->chain) {
         (void)IM_IDXGISwapChain1_Release(canvas->chain);
@@ -130,10 +130,17 @@ im_gpu_status im_gpu_canvas_present(im_gpu_canvas *canvas, bool wait) {
     IM_GPU_REACH(canvas->gpu, IM_GPU_REMOVED_AT_PRESENT, IDXGISwapChain1_Present);
     IM_D3D_HRESULT result = IM_IDXGISwapChain1_Present(canvas->chain, wait ? 1u : 0u, 0u);
     if (result == IM_DXGI_STATUS_OCCLUDED) {
-        if (!canvas->watched) im_window_look_again(canvas->window, canvas);
+        if (!canvas->watched) {
+            canvas->asked = true;
+            im_window_look_again(canvas->window, canvas);
+        }
         return IM_GPU_HIDDEN;
     }
     im_gpu_status status = im_gpu_result(canvas->gpu, result);
+    if (status == IM_GPU_OK && canvas->asked) {
+        canvas->asked = false;
+        im_window_look_no_more(canvas->window, canvas);
+    }
     return status == IM_GPU_INVALID ? IM_GPU_FAILED : status;
 }
 

@@ -18,6 +18,7 @@ __declspec(dllimport) farproc GetProcAddress(void *module, const char *name);
 
 void im_win_test_fail_next_post(int fail_count);
 void im_win_test_fail_next_canvas_timer(int fail_count);
+void im_win_test_fail_next_canvas_wait(int fail_count);
 
 extern const unsigned char vs_plain[], vs_many[], vs_high[], vs_deep[], vs_number[], ps_picture[], ps_color[];
 extern const unsigned int vs_plain_size, vs_many_size, vs_high_size, vs_deep_size, vs_number_size, ps_picture_size, ps_color_size;
@@ -1761,6 +1762,36 @@ static void hidden_and_seen(void) {
     if (turns < 3 || turns > 5) fault(__LINE__, "paints without a timer", turns, 4);
     im_win_test_fail_next_canvas_timer(0);
     HOLDS(paints_in(1200, 1000) >= 1);
+
+    /* A message that says nothing known stops no clock, not even one that names the canvas. */
+    for (int says = 3; says < 6; says++) post(native, HIDDEN_MESSAGE, (uintptr_t)g_seen.canvas, says);
+    turns = paints_in(1700, 1000);
+    if (turns < 2 || turns > 4) fault(__LINE__, "paints after unknown messages", turns, 3);
+
+    /* A frame that is seen for another reason ends the clock at once. */
+    g_seen.answer = SHOWN;
+    (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+    SAME(paints_in(1200, 1000), 1);
+
+    /* With neither a timer nor a thread the first message after the half second paints, and nothing waits or turns until then. */
+    g_seen.answer = NOT_SEEN;
+    im_win_test_fail_next_canvas_timer(1000);
+    im_win_test_fail_next_canvas_wait(1000);
+    (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+    HOLDS(paints_in(100, 1000) >= 1);
+    post(native, 0, 0, 0);
+    SAME(paints_in(200, 1000), 0);
+    int late = g_seen.paints;
+    g_seen.answer = SHOWN;
+    im_thread_sleep_ms(300);
+    post(native, 0, 0, 0);
+    (void)paints_in(200, 1000);
+    SAME(g_seen.paints - late, 1);
+    im_win_test_fail_next_canvas_timer(0);
+    im_win_test_fail_next_canvas_wait(0);
+    g_seen.answer = NOT_SEEN;
+    (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+    HOLDS(paints_in(100, 1000) >= 1);
 
     /* The clock ends with the canvas. */
     close_seen();

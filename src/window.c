@@ -15,7 +15,6 @@
 #define IM_MAX_REDRAW_RETRIES 4u
 #define IM_CANVAS_TIMER_ID ((UINT_PTR)0x100000004ULL)
 #define IM_CANVAS_TIMER_MS 500u
-#define IM_CANVAS_REFUSED_MS 100u
 #define IM_PARENT_TIMER_ID ((UINT_PTR)0x100000003ULL)
 
 /* Only the specialized open functions link these operations. A framed window
@@ -49,6 +48,7 @@ static int g_closing_invalidates = 0;
 static int g_fail_next_invalidate = 0;
 static int g_fail_next_post = 0;
 static int g_fail_next_canvas_timer = 0;
+static int g_fail_next_canvas_wait = 0;
 static void (*g_before_show_hook)(im_window *window, HWND hwnd, void *user) = NULL;
 static void *g_before_show_user = NULL;
 static void (*g_after_show_hook)(im_window *window, HWND hwnd, void *user) = NULL;
@@ -188,6 +188,10 @@ void im_win_test_fail_next_invalidate(int fail_count) {
 
 void im_win_test_fail_next_post(int fail_count) {
     g_fail_next_post = fail_count;
+}
+
+void im_win_test_fail_next_canvas_wait(int fail_count) {
+    g_fail_next_canvas_wait = fail_count;
 }
 
 void im_win_test_fail_next_canvas_timer(int fail_count) {
@@ -997,7 +1001,7 @@ static bool post_msg_checked(HWND handle, UINT msg, WPARAM w, LPARAM l) {
     return PostMessageW(handle, msg, w, l) != 0;
 }
 
-enum { CANVAS_ASKS, CANVAS_WAITED, CANVAS_CLOSED }; /* What IM_MSG_CANVAS_HIDDEN says, beside the canvas that says it. */
+enum { CANVAS_ASKS, CANVAS_WAITED, CANVAS_DONE }; /* What IM_MSG_CANVAS_HIDDEN says, beside the canvas that says it. */
 
 static bool canvas_timer_starts(HWND handle) {
     if (g_fail_next_canvas_timer > 0) {
@@ -1013,7 +1017,7 @@ void im_window_look_again(void *native, const void *canvas) {
 }
 
 void im_window_look_no_more(void *native, const void *canvas) {
-    (void)post_msg_checked(native, IM_MSG_CANVAS_HIDDEN, (WPARAM)canvas, CANVAS_CLOSED);
+    (void)post_msg_checked(native, IM_MSG_CANVAS_HIDDEN, (WPARAM)canvas, CANVAS_DONE);
 }
 
 static bool one_frame_is_settled(const im_window *window, const im_window_state *st) {
@@ -1580,7 +1584,7 @@ static uint32_t win_event_now_ms(void) {
 }
 
 static void canvas_looks(im_window *window, HWND handle) {
-    window->state->canvas_clock = false;
+    window->state->canvas_clock = window->state->canvas_late = false;
     (void)window_invalidate_native(window, handle, NULL);
 }
 
@@ -1599,6 +1603,10 @@ static DWORD WINAPI canvas_waits(void *context) {
 }
 
 static bool canvas_wait_starts(HWND handle, WPARAM canvas) {
+    if (g_fail_next_canvas_wait > 0) {
+        g_fail_next_canvas_wait--;
+        return false;
+    }
     canvas_wait *wait = im_alloc(sizeof *wait);
     if (!wait) return false;
     *wait = (canvas_wait){.handle = handle, .canvas = canvas};
@@ -1614,13 +1622,12 @@ static void canvas_is_hidden(im_window *window, HWND handle, WPARAM canvas, LPAR
     if (says == CANVAS_ASKS && !st->canvas_clock) {
         st->canvas_clock = true;
         st->canvas_asked = canvas;
-        if (canvas_timer_starts(handle) || canvas_wait_starts(handle, canvas)) return;
-        Sleep(IM_CANVAS_REFUSED_MS); /* Windows has neither a timer nor a thread to give: nobody sees the window, and it must not draw without end. */
-        canvas_looks(window, handle);
-    } else if (says != CANVAS_ASKS && st->canvas_clock && st->canvas_asked == canvas) {
+        st->canvas_since = win_event_now_ms();
+        st->canvas_late = !canvas_timer_starts(handle) && !canvas_wait_starts(handle, canvas);
+    } else if ((says == CANVAS_WAITED || says == CANVAS_DONE) && st->canvas_clock && st->canvas_asked == canvas) {
         KillTimer(handle, IM_CANVAS_TIMER_ID);
         if (says == CANVAS_WAITED) canvas_looks(window, handle);
-        else if (says == CANVAS_CLOSED) st->canvas_clock = false;
+        else st->canvas_clock = st->canvas_late = false;
     }
 }
 
@@ -1809,6 +1816,8 @@ static LRESULT CALLBACK procedure(HWND handle, UINT message, WPARAM wide, LPARAM
     if (st && st->dispatch_depth == 1 &&
         message != WM_PAINT && message != IM_MSG_REDRAW_RETRY && message != WM_DESTROY && message != WM_NCDESTROY) {
         retry_pending_full_redraw(window, handle);
+        /* Windows gave neither a timer nor a thread: any message after the half second is the clock. */
+        if (st->canvas_late && window_is_live(window) && win_event_now_ms() - st->canvas_since >= IM_CANVAS_TIMER_MS) canvas_looks(window, handle);
     }
 
     /* A press on the caption icon ends with a release anywhere else. One outside the window shows when the pointer comes

@@ -13,5 +13,5 @@ enum { IM_MSG_CANVAS_SEEN = 0x8008 };
    harmless when the window is gone. */
 void im_window_look_again(void *native, const void *canvas);
 
-/* The canvas that asked for it is closed. */
+/* The canvas that asked for it is seen, or closed. */
 void im_window_look_no_more(void *native, const void *canvas);
