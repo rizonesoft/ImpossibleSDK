@@ -313,6 +313,23 @@ class Scroller(unittest.TestCase):
         self.outer.say("read")
         self.assertEqual((s.y, self.outer.y), (1900, 20), "the rest goes to the outer view")
 
+    def test_a_finger_on_a_view_that_never_chains(self):
+        self.nested()
+        s = self.one
+        s.say("chain", 1, 2)
+        for reduced in (0, 1):
+            s.say("set", 0, reduced, 0, 1, 1)
+            s.to(0, 1890)
+            s.say("down", 0)
+            s.say("drag", 0, fixed(-30))
+            s.say("drag", 0, fixed(-30))
+            s.say("up", 0, fixed(-2000), 100)
+            for ms in range(116, 3000, 16):
+                s.say("step", ms)
+                self.outer.say("step", ms)
+            self.outer.say("read")
+            self.assertEqual((s.y, self.outer.y, self.outer.busy), (1900, 0, False))
+
     def test_snap_points(self):
         chance, s = random.Random(10), self.one
         points = sorted(chance.uniform(0, 1900) for _ in range(12))
