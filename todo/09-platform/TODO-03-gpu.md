@@ -258,7 +258,7 @@ Windows takes the device away when the driver is updated, hangs or the card goes
 
 ## 8. Test hook for removing the device
 
-> **Started:** 2026-12-23T07:45Z
+> **Started:** 2026-12-23T07:31Z
 
 The test build of the `gpu` part takes the device of one `im_gpu` away on demand: at its next present, at its next change of size, or at once.
 
