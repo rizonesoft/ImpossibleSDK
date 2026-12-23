@@ -45,7 +45,7 @@ title: "TODO-01 -- Windows Services"
 | 9 | §9 | Screen reader text | §8, D05 T01 §9 | [ ] |
 | 10 | §10 | Worker threads | D01 T01 §6, §17 | [x] |
 | 11 | §11 | Watching files | §10 | [ ] |
-| 12 | §12 | Sound playback | §10 | [ ] |
+| 12 | §12 | Sound playback | §10 | [x] |
 | 13 | §13 | Sound recording | §12 | [ ] |
 | 14 | §14 | Program settings | D03 T01 §5 | [ ] |
 | 15 | §15 | Starting programs and opening links | D01 T01 §8 | [ ] |
@@ -431,9 +431,12 @@ Sound out through tier 3 with steady buffers.
 - [x] Mix several sources with volume in fixed point in `parts/mix/mix.c`. Done when: 10,000 random mixes of up to 32 sources, all pairs of channels, sources of unequal length and the largest volumes equal Python's exact sum, and each limit is refused with the output untouched. Cheaper substitute: one source.
 - [x] Change rate in `parts/mix/resample.c`. Done when: for sweeps between 8,000, 44,100, 48,000, 96,000 and 192,000 and for 11,025 to 44,101 noise stays under minus 90 dB to 0.8 of the lower half rate and tones above the lower half rate stay under minus 90 dB; 1,000 random pieces from any frame on equal the bytes of the whole, and every sample from its end on is 0; and `tools/make_resample.py --check` finds the table as made. Cheaper substitute: nearest sample.
 - [x] Register the files in `parts.json` and `cmake/ImpossibleSDK.cmake` and say how a program plays a sound in `docs/guide/sound.md`, with a program that mixes two sources of different rates. Done when: that program builds from the distributed archives, and `tests/test_parts.py`, `tests/test_boundary.py` and `python3 tools/site/build.py --check` pass. Cheaper substitute: sources that no program gets.
-- [ ] Commit: `windows: sound playback`
+- [x] Commit: `windows: sound playback`
 
 **Test checkpoint:** `python3 -m unittest tests.test_sound tests.test_boundary tests.test_parts` passes against rebuilt archives, the Build of the commit is green, and the new tests fail when their production change is reverted.
+
+> **Verified:** 2026-12-23 | §12 | f5a1d7b58c6a20b1ea8b7dadd7b71ba87b913dc5
+> **Review:** `docs/reviews/d07-t01-s12.json`
 
 ## 13. Sound recording
 

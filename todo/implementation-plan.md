@@ -268,7 +268,7 @@ Sections: 42 | Checklist items: 230
 | [ ]    | D06 T01 §13 | Numbers, units and dates by locale     | none                          | 8     |
 | [ ]    | D06 T01 §14 | Collation by locale                    | none                          | 5     |
 | [ ]    | D06 T01 §15 | Plural and gender message selection    | none                          | 4     |
-| [ ]    | D07 T01 §12 | Sound playback                         | windows-host                  | 14    |
+| [x]    | D07 T01 §12 | Sound playback                         | windows-host                  | 14    |
 | [ ]    | D07 T01 §13 | Sound recording                        | windows-host, display-session | 5     |
 | [ ]    | D07 T01 §14 | Program settings                       | windows-host                  | 7     |
 | [ ]    | D07 T01 §15 | Starting programs and opening links    | windows-host                  | 7     |
@@ -355,6 +355,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                            | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                                    | 5     |
 
-Progress: 104/293 verified sections, 63 ready to run now.
+Progress: 105/293 verified sections, 64 ready to run now.
 
-Checklist: 660/2095 items completed (includes Commit items).
+Checklist: 661/2095 items completed (includes Commit items).
