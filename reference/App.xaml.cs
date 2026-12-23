@@ -139,6 +139,7 @@ public partial class App : Application
         bool nativeClipProbe = false;
         bool contrastFourProbe = false;
         int scrollTrace = 0;
+        int textTrace = 0;
         for (int i = 2; i < cli.Length; i++)
         {
             if (cli[i] == "--cases" && i + 1 < cli.Length)
@@ -152,6 +153,10 @@ public partial class App : Application
             else if (cli[i] == "--scroll-trace" && i + 1 < cli.Length)
             {
                 scrollTrace = int.Parse(cli[++i]);
+            }
+            else if (cli[i] == "--text-trace" && i + 1 < cli.Length)
+            {
+                textTrace = int.Parse(cli[++i]);
             }
             else if (cli[i] == "--contrast-four-controls")
             {
@@ -174,6 +179,10 @@ public partial class App : Application
             else if (scrollTrace > 0)
             {
                 await ScrollTrace.RunAsync(window, canvas, folder, scrollTrace);
+            }
+            else if (textTrace > 0)
+            {
+                await TextTrace.RunAsync(window, canvas, folder, textTrace);
             }
             else if (contrastFourProbe)
             {
