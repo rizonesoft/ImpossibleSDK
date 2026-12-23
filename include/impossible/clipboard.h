@@ -57,7 +57,7 @@ void im_clipboard_files_free(im_clipboard_files *files);
 
 /* Write UTF-8 text (0 to 10 million+ characters, no embedded NUL) to the clipboard as CF_UNICODETEXT.
    owner may be NULL (uses a lazy hidden message-only owner window). Retries a busy clipboard for under 1 second.
-   A copy that fails leaves the clipboard as it was, except with IM_CLIPBOARD_ERR_LOST. Trying again is safe. */
+   A copy that fails leaves the clipboard as it was, except with IM_CLIPBOARD_ERR_LOST and IM_CLIPBOARD_ERR_PARTIAL. Trying again is safe. */
 bool im_clipboard_set_text(im_window *owner, const char *utf8, size_t len);
 
 /* Read CF_UNICODETEXT from the clipboard into a newly allocated NUL-terminated UTF-8 buffer.

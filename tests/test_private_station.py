@@ -17,7 +17,8 @@ import private_station
 ON_WINDOWS_OR_WSL = os.name == "nt" or private_desktop._is_wsl()
 SAY = ("import ctypes,sys;u=ctypes.WinDLL('user32');u.GetProcessWindowStation.restype=ctypes.c_void_p;f=(ctypes.c_uint*3)();"
        "u.GetUserObjectInformationW.argtypes=[ctypes.c_void_p,ctypes.c_int,ctypes.c_void_p,ctypes.c_uint,ctypes.c_void_p];"
-       "ok=u.GetUserObjectInformationW(u.GetProcessWindowStation(),1,f,12,None);print('screen',f[2]&1 if ok else '?',flush=True);")
+       "h=u.GetProcessWindowStation();ok=u.GetUserObjectInformationW(h,1,f,12,None);n=ctypes.create_unicode_buffer(256);"
+       "u.GetUserObjectInformationW(h,2,n,512,None);print(f[2]&1 if ok else '?',n.value,flush=True);")
 
 
 class Station(unittest.TestCase):
@@ -43,7 +44,16 @@ class Station(unittest.TestCase):
         python = private_desktop.find_windows_python()
         code = SAY + "import subprocess;sys.exit(subprocess.run([sys.executable,'-c',sys.argv[1]]).returncode+1)"
         done = private_station.run([*python, "-c", code, SAY + "sys.exit(6)"], capture_output=True, text=True)
-        self.assertEqual((done.returncode, done.stdout.split()), (7, ["screen", "0", "screen", "0"]), done.stderr)
+        lines = done.stdout.splitlines()
+        self.assertEqual((done.returncode, len(lines), len(set(lines))), (7, 2, 1), done.stdout + done.stderr)
+        self.assertRegex(lines[0], r"^0 .")
+
+    @unittest.skipUnless(ON_WINDOWS_OR_WSL, "needs Windows")
+    def test_it_reads_what_it_is_given(self):
+        python = private_desktop.find_windows_python()
+        done = private_station.run([*python, "-c", "import sys;print(sys.stdin.read()[::-1])"], input=b"abc",
+                                   capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "cba"), done.stderr)
 
     @unittest.skipUnless(ON_WINDOWS_OR_WSL, "needs Windows")
     def test_the_timeout_ends_all_that_was_started(self):

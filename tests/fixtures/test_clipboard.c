@@ -61,12 +61,18 @@ static bool live_clipboard_opt_in(void) {
     return n == 1u && val[0] == L'1';
 }
 
-/* The station of this process has no screen, so its clipboard is not the person's (tools/private_station.py). */
+/* tools/private_station.py put this process on the station that it is on: it named that one, and it has no screen. */
 static bool on_private_station(void) {
     USEROBJECTFLAGS flags = {0};
+    WCHAR named[128] = {0}, name[128] = {0};
     HWINSTA station = GetProcessWindowStation();
-    return station && GetUserObjectInformationW(station, UOI_FLAGS, &flags, sizeof(flags), NULL) &&
-           !(flags.dwFlags & WSF_VISIBLE);
+    DWORD length = GetEnvironmentVariableW(L"IMPOSSIBLE_PRIVATE_STATION", named, 128);
+    if (!station || !length || length >= 128 ||
+        !GetUserObjectInformationW(station, UOI_FLAGS, &flags, sizeof(flags), NULL) || (flags.dwFlags & WSF_VISIBLE) ||
+        !GetUserObjectInformationW(station, UOI_NAME, name, sizeof(name), NULL)) return false;
+    for (DWORD i = 0; i <= length; i++)
+        if (name[i] != named[i]) return false;
+    return true;
 }
 
 #include "clipboard_pure_tests.inc"
@@ -456,23 +462,28 @@ static bool clipboard_is_empty(void) {
     return !got && im_clipboard_last_error() == IM_CLIPBOARD_ERR_NO_DATA && !CountClipboardFormats();
 }
 
-static size_t heap_bytes(void) {
+static size_t heap_blocks(void) {
     HANDLE heap = GetProcessHeap();
     PROCESS_HEAP_ENTRY entry = {0};
-    size_t bytes = 0;
+    size_t blocks = 0;
     HeapLock(heap);
     while (HeapWalk(heap, &entry))
-        if (entry.wFlags & PROCESS_HEAP_ENTRY_BUSY) bytes += entry.cbData;
+        if (entry.wFlags & PROCESS_HEAP_ENTRY_BUSY) blocks++;
     HeapUnlock(heap);
-    return bytes;
+    return blocks;
+}
+
+/* One way to copy: text, files, or a private format with text. */
+static bool copy_kind(im_window *owner, int kind, const char *text, size_t length) {
+    static const char *const files[] = {"C:\\one.txt"};
+    if (kind == 0) return im_clipboard_set_text(owner, text, length);
+    if (kind == 1) return im_clipboard_set_files(owner, files, 1);
+    return im_clipboard_set_private_with_text(owner, "ImpossibleSDK.Lost", (const uint8_t *)text, length, text, length);
 }
 
 /* What a failed copy leaves behind, and a clipboard that another program holds. Only on a station without a screen. */
 static int test_isolated(void) {
-    CHECK(on_private_station(), "this station has the person's clipboard");
     static const char spoken[] = "1\xE2\x81\x84" "3 \xE2\x88\x92" "2 \xF0\x9F\x98\x80";
-    static const char *const files[] = {"C:\\one.txt"};
-    static const uint8_t payload[3] = {1, 2, 3};
     /* The window stays open: one that is destroyed would give back a clipboard that was left locked. */
     im_window owner = {.title = L"Copies", .width = 80, .height = 80, .paint = dummy_paint};
     CHECK(im_window_open(&owner, false), "a window that copies");
@@ -480,10 +491,7 @@ static int test_isolated(void) {
         for (int stage = 4; stage >= 2; stage -= 2) { /* before the clearing, and after it */
             CHECK(im_clipboard_set_text(NULL, spoken, cstr_len(spoken)) && clipboard_is(spoken), "the old text");
             im_win_clipboard_test_fail_stage(stage);
-            bool wrote = kind == 0   ? im_clipboard_set_text(&owner, "new", 3)
-                         : kind == 1 ? im_clipboard_set_files(&owner, files, 1)
-                                     : im_clipboard_set_private_with_text(&owner, "ImpossibleSDK.Lost", payload, 3,
-                                                                          "new", 3);
+            bool wrote = copy_kind(&owner, kind, "new", 3);
             im_clipboard_error error = im_clipboard_last_error();
             CHECK(!wrote, "a planted failure is a failure");
             CHECK(!GetOpenClipboardWindow(), "a failed copy does not keep the clipboard locked");
@@ -500,24 +508,32 @@ static int test_isolated(void) {
         }
     }
     im_win_clipboard_test_fail_stage(3);
-    CHECK(!im_clipboard_set_private_with_text(&owner, "ImpossibleSDK.Lost", payload, 3, "new", 3) &&
-          im_clipboard_last_error() == IM_CLIPBOARD_ERR_PARTIAL, "the second of two formats fails: PARTIAL");
+    CHECK(!copy_kind(&owner, 2, "new", 3) && im_clipboard_last_error() == IM_CLIPBOARD_ERR_PARTIAL, "the second of two formats fails: PARTIAL");
     CHECK(!GetOpenClipboardWindow(), "a copy of one format out of two does not keep the clipboard locked");
     CHECK(im_window_close(&owner), "close the window that copies");
     CHECK(str_eq(im_clipboard_error_name(IM_CLIPBOARD_ERR_LOST), "lost"), "the error has a name");
 
-    /* A failed copy keeps neither its memory nor the clipboard. */
-    enum { LONG = 100000 };
+    /* A failed copy keeps none of its memory, whatever it copied and wherever it failed. Files are 40 blocks of one path. */
+    enum { LONG = 100000, TIMES = 40 };
     char *big = (char *)CLIP_ALLOC(LONG + 1);
     CHECK(big, "memory for a long text");
     for (size_t i = 0; i < LONG; i++) big[i] = 'a';
     big[LONG] = '\0';
-    size_t before = heap_bytes();
-    for (int i = 0; i < 40; i++) {
-        im_win_clipboard_test_fail_stage(i & 1 ? 2 : 4);
-        CHECK(!im_clipboard_set_text(NULL, big, LONG), "each planted failure is a failure");
+    for (int kind = 0; kind < 3; kind++) {
+        for (int stage = 2; stage <= 4; stage++) {
+            if (stage == 3 && kind != 2) continue; /* only a pair has a second format */
+            im_win_clipboard_test_fail_stage(stage);
+            CHECK(!copy_kind(NULL, kind, big, LONG), "the first failure, which may keep something for good");
+            CHECK(OpenClipboard(NULL) && EmptyClipboard() && CloseClipboard(), "clear what a partial copy put there");
+            size_t before = heap_blocks();
+            for (int i = 0; i < TIMES; i++) {
+                im_win_clipboard_test_fail_stage(stage);
+                CHECK(!copy_kind(NULL, kind, big, LONG), "each planted failure is a failure");
+            }
+            CHECK(OpenClipboard(NULL) && EmptyClipboard() && CloseClipboard(), "clear it again");
+            CHECK(heap_blocks() < before + TIMES / 2, "forty failed copies keep no memory");
+        }
     }
-    CHECK(heap_bytes() < before + LONG, "forty failed copies keep no memory");
     CHECK(CLIP_FREE(big), "free the long text");
 
     /* A holder of one second is there longer than one call waits, and a second call gets through. */
@@ -546,7 +562,7 @@ static int test_isolated(void) {
         CHECK(!(paste ? im_clipboard_get_text(NULL, &text, &length) : im_clipboard_set_text(NULL, "no", 2)),
               "no copy or paste gets through");
         CHECK(im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY && !text, "both say BUSY");
-        CHECK(now_ms() - start >= 400 && now_ms() - start < 5000, "both wait, and not for ever");
+        CHECK(now_ms() - start >= 400 && now_ms() - start < 1000, "both wait, for under a second");
     }
     CHECK(WaitForSingleObject(holder, 0) == WAIT_TIMEOUT, "it held to the end");
     CHECK(TerminateProcess(holder, 0) && WaitForSingleObject(holder, 10000) == WAIT_OBJECT_0, "end the holder");
@@ -563,9 +579,12 @@ int im_main(void) {
     int rc = 0;
 
     if (argc >= 2) {
-        /* Refuse EVERY mutating/live helper mode unless IMPOSSIBLE_LIVE_CLIPBOARD=1 is explicitly set. */
-        if (!live_clipboard_opt_in() && !on_private_station()) {
-            write_str("REFUSED: run it with tools/private_station.py, or set IMPOSSIBLE_LIVE_CLIPBOARD=1\n");
+        /* Refuse EVERY mutating/live helper mode unless IMPOSSIBLE_LIVE_CLIPBOARD=1 is explicitly set. The isolated run
+           and its holder need tools/private_station.py instead, and never run without it. */
+        bool isolated = str_eq(argv[1], "--isolated") || str_eq(argv[1], "--hold-event");
+        if (isolated ? !on_private_station() : !live_clipboard_opt_in()) {
+            write_str(isolated ? "REFUSED: run it with tools/private_station.py\n"
+                               : "REFUSED: set IMPOSSIBLE_LIVE_CLIPBOARD=1 to run mutating clipboard tests\n");
             if (argv) im_args_free(argv);
             return 77;
         }

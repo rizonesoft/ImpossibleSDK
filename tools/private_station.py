@@ -97,7 +97,7 @@ def main(argv=None):
         print(f"private_station: {error}. The program was not started.", file=sys.stderr)
         return FAILED
     try:
-        return private_desktop._run_windows_private(cmd, timeout=args.timeout,
+        return private_desktop._run_windows_private(cmd, timeout=args.timeout, passthrough_stdin=True,
                                                     env={**os.environ, "IMPOSSIBLE_PRIVATE_STATION": name}).returncode
     except subprocess.TimeoutExpired:
         print(f"private_station: stopped after {args.timeout:g} seconds", file=sys.stderr)
