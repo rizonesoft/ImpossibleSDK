@@ -375,6 +375,8 @@ With the first GPU consumer, a Desktop-tier app linking `gpu` must fail, and a c
 
 The site documents the tier, and the OS gets what it needs to implement.
 
+**Corrected 2026-12-23 (plan review):** `gen_imports.py --check` checks nothing yet, a generator that is compared with itself proves no whole list, and a recovery that is only compiled may be wrong. So the bare `--check` covers both generated files, a test reads the page back and compares it with the tier, the guide quotes the recovery from the tested sample, and its own program is a whole project that names the GPU part.
+
 **Phase:** 1
 **Needs:** none
 **Surface:** no
@@ -383,15 +385,15 @@ The site documents the tier, and the OS gets what it needs to implement.
 
 **Build order:**
 
-1. Write `docs/guide/gpu.md`. Done when: the site build compiles its programs.
-2. Write the OS need in `docs/impossible-os-gpu.md`. Done when: it lists functions, resolved names and methods from `abi/tiers.json`.
+1. Write `docs/guide/gpu.md`. Done when: the site build compiles its program, and its recovery is quoted from `samples/gpu/main.c`.
+2. Generate the OS need as `docs/impossible-os-gpu.md`. Done when: a test reads every function, resolved name and method of `abi/tiers.json` back from it, each under its library or interface.
 
-- [ ] Write `docs/guide/gpu.md` with the tier, its rule that every feature has a CPU path, the lost status and the sample. Done when: `tools/site/build.py --check` passes. Cheaper substitute: the design record.
-- [ ] Generate `docs/impossible-os-gpu.md` from `abi/tiers.json` in `tools/gen_imports.py`. Done when: it lists each function, resolved name and method under its interface and regeneration is clean. Cheaper substitute: a hand list.
+- [ ] Write `docs/guide/gpu.md` with the tier, its rule that every feature has a CPU path, the lost status and the sample. It has one whole C and CMake project with `GPU TIER 6`, and quotes the recovery after a loss, the move to a new window and the shader line with `from=`, so that they are the lines the tests of `D09 T03 §9` run. Done when: `python3 tools/site/build.py --check` builds the project and finds the quotes in their files, and `tests.test_boundary.GpuNeedOfImpossibleOS` fails when the project, its `GPU` or a step of the recovery is gone. Cheaper substitute: the design record, or recovery code of the page's own that nothing runs.
+- [ ] Generate `docs/impossible-os-gpu.md` from `abi/tiers.json` with `tools/gen_imports.py --os-need`, and let the bare `--check` compare it and `src/gpu/im_d3d.h`. Done when: the test reads the page back into (kind, library or interface, name) and finds the tier's own set, a page without one function, one resolved name, one method or one `Release` of several is told apart, a changed tier with the old page exits 1 with "is missing or out of date", a new run makes the check exit 0, and the test runs in the normal build. Cheaper substitute: a hand list, or a generator compared with itself.
 - [ ] State in it that reading `resolved` and `methods` is a change to the OS's `scripts/imports.py --needs`, made in the OS import section of the tier and reporting an unprovided method under its interface. Done when: the page says so and the SDK edits nothing in the OS repository. Cheaper substitute: editing the OS repository.
 - [ ] Commit: `docs: the GPU tier and the OS need`
 
-**Test checkpoint:** `python3 tools/site/build.py --check` exits 0 and `python3 tools/gen_imports.py --check` fails when `abi/tiers.json` changes without regeneration.
+**Test checkpoint:** `python3 tools/site/build.py --check` exits 0, `python3 tools/gen_imports.py --check` exits 0 on the kept files and 1 with the page named when `abi/tiers.json` changes without regeneration, and `python3 -m unittest tests.test_boundary.GpuNeedOfImpossibleOS` passes.
 
 ## 13. A hidden canvas asks nothing until it is seen
 

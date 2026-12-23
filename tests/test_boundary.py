@@ -444,19 +444,47 @@ def _layout_checks(im_d3d_text):
     return checks
 
 
+def _pairs_of_the_tier(tier):
+    return {(kind, owner, name) for kind in ("functions", "resolved", "methods") for owner, names in tier[kind].items() for name in names}
+
+
+def _page_of_the_tier(page):
+    """What the page says, read back: (kind, library or interface, name)."""
+    imported, looked_up, methods = re.split(r"^## (?:Functions|Names|Methods)[^\n]*\n", page, flags=re.M)[1:]
+    pairs = {(kind, dll, name) for kind, part in (("functions", imported), ("resolved", looked_up))
+             for dll, names in re.findall(r"^- `(\S+?)`: (.*)$", part, re.M) for name in re.findall(r"`(\w+)`", names)}
+    for part in re.split(r"^### ", methods.split("\n## ")[0], flags=re.M)[1:]:
+        pairs |= {("methods", part.split()[0], name) for name in re.findall(r"^- `(\w+)`$", part, re.M)}
+    return pairs
+
+
 class GpuNeedOfImpossibleOS(unittest.TestCase):
     def check(self, *more):
         return _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/gen_imports.py"), "--check", *map(str, more)])
 
-    def test_the_page_names_the_whole_tier(self):
-        self.assertEqual(self.check().returncode, 0, self.check().stderr)
-        gpu = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))["tiers"][6]
+    def test_the_kept_files_are_current(self):
+        told = self.check()
+        self.assertEqual(told.returncode, 0, told.stderr)
+
+    def test_nothing_can_be_left_out_of_the_page(self):
+        """Compared with the tier by itself, not with what the generator writes: one of each kind left out is missed."""
+        tier = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))["tiers"][6]
         page = (ROOT / "docs/impossible-os-gpu.md").read_text(encoding="utf-8")
-        for names in (*gpu["functions"].values(), *gpu["resolved"].values()):
-            for name in names:
-                self.assertIn(f"`{name}`", page)
-        parts = dict(re.findall(r"^### (\w+)\n\n((?:- `\w+`\n)+)", page, re.M))
-        self.assertEqual({iface: re.findall(r"`(\w+)`", part) for iface, part in parts.items()}, {iface: sorted(names) for iface, names in gpu["methods"].items()})
+        self.assertEqual(_page_of_the_tier(page), _pairs_of_the_tier(tier))
+        for left_out in ("`LoadLibraryW`", "`D3D11CreateDevice`", "- `Flush`\n", "### ID3D11Buffer\n\n- `Release`\n"):
+            self.assertEqual(page.count(left_out) > 0, True, left_out)
+            self.assertNotEqual(_page_of_the_tier(page.replace(left_out, "", 1) if left_out != "`LoadLibraryW`" else page.replace(", " + left_out, "", 1)), _pairs_of_the_tier(tier), left_out)
+
+    def test_the_guide_shows_a_whole_program_and_the_tested_recovery(self):
+        guide = (ROOT / "docs/guide/gpu.md").read_text(encoding="utf-8")
+        blocks = re.findall(r"^```(\w+) (\w+)=(\S+)\n(.*?)^```", guide, re.M | re.S)
+        project = {language: code for language, kind, _, code in blocks if kind == "project"}
+        self.assertRegex(project["cmake"], r"impossible_add_program\(\w+ \w+ GPU TIER 6 ")
+        self.assertIn("im_gpu_open(", project["c"])
+        quoted = "".join(code for _, kind, name, code in blocks if (kind, name) == ("from", "samples/gpu/main.c"))
+        for step in ("close_drawing(at);", "im_gpu_recreate(at->gpu)", "im_window_open(next,"):
+            self.assertIn(step, quoted)
+        self.assertIn("impossible_add_shader(", "".join(code for _, kind, _, code in blocks if kind == "from"))
 
     def test_a_changed_tier_or_page_is_refused(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -468,6 +496,10 @@ class GpuNeedOfImpossibleOS(unittest.TestCase):
             self.assertEqual(told.returncode, 1, told.stdout)
             self.assertIn("impossible-os-gpu.md is missing or out of date", told.stderr)
             self.assertEqual(self.check("--tiers", changed).returncode, 1)
+            made = Path(folder, "made.md")
+            self.assertEqual(_run_kill_tree([sys.executable, "-B", str(ROOT / "tools/gen_imports.py"), "--tiers", str(changed), "--os-need", str(made)]).returncode, 0)
+            self.assertEqual(self.check("--tiers", changed, "--os-need", made).returncode, 0)
+            self.assertNotIn("`Flush`", made.read_text(encoding="utf-8"))
             self.assertEqual(self.check("--os-need", Path(folder, "no-page.md")).returncode, 1)
             self.assertFalse(Path(folder, "no-page.md").exists())
 
