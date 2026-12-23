@@ -5,6 +5,7 @@ name: Program repair
 #
 # The README of a program is made from its app.json. The copies, made parts and pins are the rows that name the
 # repository in site/family.json of the SDK. In a program each of them is taken only where its build and tests pass with it.
+# What those tests need of Python stands in the program's own tools/ci-requirements.txt, with a browser for playwright.
 #
 # It works on main as it is at that moment and never on a pull request. The About box and the live website are compared,
 # not changed: this token may not change the first, and the website is published again by the job after this one.
@@ -105,6 +106,14 @@ jobs:
           ref: ${{ needs.repair.outputs.commit }}  # it says how the pages of this program are written
           path: pinned
           persist-credentials: false
+      - name: What the tests of the program need
+        run: |
+          $needs = "program/tools/ci-requirements.txt"
+          if (Test-Path $needs) {
+            python -m pip install --disable-pip-version-check -r $needs
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            if (Select-String -Quiet '^playwright\b' $needs) { python -m playwright install --with-deps chromium }
+          }
       - name: The pages of the program, once it passes with them
         env:
           GH_TOKEN: ${{ github.token }}

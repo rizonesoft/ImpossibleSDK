@@ -809,6 +809,18 @@ class Drift(Program):
             if faults:
                 self.assertTrue(all(line.startswith("    ") for line in issues[0]["body"].split("\n") if "@" in line or "#" in line))
 
+    def test_repair_brings_what_the_tests_of_the_program_need_before_it_proves(self):
+        text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")
+        steps = re.split(r"\n      - ", text.split("\n  pin:\n")[1])
+        needs = [i for i, step in enumerate(steps) if "-r $needs" in step]
+        proofs = [i for i, step in enumerate(steps) if "--proof python" in step]
+        self.assertEqual((len(needs), len(proofs)), (1, 3))
+        self.assertLess(needs[0], proofs[0])
+        step = steps[needs[0]]
+        self.assertIn('$needs = "program/tools/ci-requirements.txt"', step)
+        self.assertIn("if (Test-Path $needs)", step)  # most programs need nothing
+        self.assertNotIn("GH_TOKEN", step)
+
     def test_repair_workflow_has_the_least_rights(self):
         text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")
         self.assertEqual(set(re.findall(r"(\S+): write", text)), {"contents", "issues"})
