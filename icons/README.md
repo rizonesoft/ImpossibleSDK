@@ -12,7 +12,7 @@ Version 2 replaced the Phase A set the operator rejected on 2026-12-09: parts ov
   - A style is present only where the glyph has it: Accent only where one part names the action, Filled only where there is a selected state.
 - `manifest.json`: each glyph's Segoe name, codepoint, meaning and styles. `legacy-aliases.json`: the 13 old Segoe UI Symbol codepoints the WinUI templates still use, and the second codepoint of a documented name that has two.
 - `final-regular.png`, `final-filled.png`, `final-accent.png`: every glyph magnified, then at true 16 and 20 px on light and dark.
-- `more/`: the second part, 1,491 symbols, 7,586 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
+- `more/`: the second part, 1,543 symbols, 7,838 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
 - `index.json`: every symbol of both parts with its role, meaning, styles, sizes, whether it flips right to left, its code point or `null`, its identifier in C (`c`), and the names in Fluent UI System Icons that lead to it. To find a symbol from a Fluent name, look for that name there.
 - `source/`: the generator.
   - `core.py`: exact geometry (true arcs, exact corner fillets, pixel-grid helpers).
@@ -261,6 +261,12 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `ReadingModeMobile` | the mark is two whole pixels, and round ends would leave both of them grey | `c217a7c2cd2076de` | 2026-12-23 c3c1b8f4 |
 | `DoubleTapSwipeUp` | it is DoubleTapSwipeDown turned over, which passed, and a second ring leaves no room for the arrow at 16 px | `ce1e732c9c22bbdb` | 2026-12-23 f57acd62 |
 | `TextPositionThrough` | the lines run through the picture without a gap: that is what the name says, and what tells it from TextPositionBehind | `27f6bf39a70dd435` | 2026-12-23 1b76501f |
+| `ArrowFlowDiagonalUpRight` | two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel | `ddb2ec60716f0b85` | 2026-12-23 d9a6bb59 |
+| `BranchCompare` | both heads already have arms of 2 units, and the ink ends at 1 and at 15, as the gate for the live area measures | `a34c0037c493db63` | 2026-12-23 7422a8a7 |
+| `ArrowTrendingLines` | two lines meet in the tip at a right angle with the round join of the set, which covers 95 percent of its pixel | `b59be000cbdb7fe3` | 2026-12-23 bfadbe6a |
+| `ShieldBadge` | the upper edge is the one of Shield, which slopes, so its end beside the point falls between two pixels | `c43b855b130c6077` | 2026-12-23 39a81ce6 |
+| `MailUnread` | the flap is the one of Mail, whose slope is not 45 degrees, so its end beside the point falls between two pixels | `04699c3f39548bb1` | 2026-12-23 2906f710 |
+| `WeatherPartlyCloudyNight` | both styles have one outline: Filled is cut along the cloud, and the line of Regular ends in a round cap before it | `88dade25edcebd79` | 2026-12-23 8c34abb5 |
 
 ## Artist and font handoff (2026-12-15)
 
