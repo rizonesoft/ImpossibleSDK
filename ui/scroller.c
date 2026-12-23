@@ -306,8 +306,8 @@ static bool push(im_scroller *s, int i, int64_t distance, im_scroller_motion mot
     a->whole = keep(magnitude((int64_t)target - a->offset) + REST_WAY, 0, INT32_MAX);
     a->start_ms = now_ms;
     a->duration_ms = IM_SCROLLER_TURN_MS;
-    /* What the edge cuts off the way it cuts off the time as well. */
-    if (motion == IM_SCROLLER_TURN && goes != asked) {
+    /* What the edge cuts off the way of a view inside another one it cuts off the time as well. A view of its own keeps the whole time. */
+    if (s->outer && motion == IM_SCROLLER_TURN && goes != asked) {
         const int64_t part = ratio(IM_SCROLLER_TURN_MS, magnitude((int64_t)goes - a->from), magnitude(asked - a->from));
         a->duration_ms = part < 1 ? 1u : (uint32_t)part;
     }

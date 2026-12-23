@@ -292,6 +292,24 @@ class Scroller(unittest.TestCase):
             s.say("wheel", 0, -40, 0, 0, 0, 0, 0, 0)
         self.assertEqual(s.y, notch)
 
+    def test_the_time_of_a_wheel_at_the_edge(self):
+        """Inside another view the edge cuts off the time with the way; a view of its own takes the whole time for what is left."""
+        for nested in (False, True):
+            if nested:
+                self.nested()
+            for way, down in ((48, 1), (24, 1), (24, -1), (12, 1)):
+                with self.subTest(nested=nested, way=way, down=down):
+                    lasts = 250 * way // 48 if nested else 250
+                    s, end = self.one, 1900 if down > 0 else 0
+                    s.to(0, end - down * way)
+                    s.say("wheel", 0, -120 * down, 0, 0, 0, 0, 0, 1000)
+                    s.say("step", 1000 + lasts // 2)
+                    self.near(s.y, end - down * way * (1 - math.sin(math.pi / 4)), 0.4)
+                    s.say("step", 1000 + lasts - 2)
+                    self.assertTrue(s.busy)
+                    s.say("step", 1000 + lasts + 1)
+                    self.assertEqual((s.y, s.busy), (end, False))
+
     def test_a_finger(self):
         self.nested()
         s = self.one

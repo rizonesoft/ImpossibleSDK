@@ -12,6 +12,7 @@ SLIP = 8  # ms: half a frame
 # name: deltas of each notch, whether the wheel lies on its side, the keys held
 WHEEL = {"wheel_down": ([-120], 0, 0), "wheel_up": ([120], 0, 0), "wheel_half": ([-60], 0, 0), "wheel_small": ([-15], 0, 0),
          "wheel_three": ([-120] * 3, 0, 0), "wheel_eight": ([-120] * 8, 0, 0), "wheel_turns": ([-120, 120], 0, 0), "wheel_edge": ([120], 0, 0),
+         **{f"edge_{end}_{way}": ([delta], 0, 0) for end, delta in (("first", 120), ("last", -120)) for way in (10, 20, 40)}, "edge_last_two": ([-120] * 2, 0, 0),
          "wheel_sideways": ([120], 1, 0), "wheel_shift": ([-120], 0, SHIFT), "wheel_zoom_in": ([120], 0, CTRL),
          "wheel_zoom_out": ([-120], 0, CTRL), "wheel_zoom_three": ([120] * 3, 0, CTRL),
          "snap_wheel_two": ([-120] * 2, 0, 0)}
@@ -37,8 +38,8 @@ def steps(run):
     name, inputs = run["name"], run["inputs"]
     nested = name.startswith("nest_")
     act = name.split("_", 2)[2] if nested and name.split("_")[1] in CHAINS else name.removeprefix("nest_")
-    if nested and "wheel" in act:
-        return [(at, "wheel", (0, -120, 0, 150 * ONE, 100 * ONE)) for at in inputs]
+    if nested and ("wheel" in act or "edge" in act):
+        return [(at, "wheel", (0, 120 if "first" in act else -120, 0, 150 * ONE, 100 * ONE)) for at in inputs]
     if name == "touch_over_and_back":
         return [(at, "touch", (0 if n == 0 else 2 if n == len(inputs) - 1 else 1, 300 * ONE, y * ONE)) for n, (at, y) in enumerate(zip(inputs, over_and_back(len(inputs)), strict=True))]
     if nested or name in TOUCH:
