@@ -1418,14 +1418,14 @@ class SourceCheck(unittest.TestCase):
                          [("src/type.c:2", "windows.h"), ("src/ways.cpp:1", "Windows.h"), ("src/ways.cpp:2", "d3d11.h"), ("src/ways.cpp:4", "shlobj.h"),
                           ("src/ways.cpp:5", "objbase.h"), ("src/ways.cpp:6", "winsock2.h"), ("src/ways.cpp:8", "dxgi.h"), ("src/ways.cpp:10", "./unknwn.h"),
                           ("src/ways.cpp:11", ""), ("vendor/lib/deep.inl:2", "winuser.h")])
-        self.assertIn("4 files, 10 faults" if "4 files" in said else "3 files, 10 faults", said)
+        self.assertIn("3 files, 10 faults", said)
 
     def test_what_only_looks_like_one_passes(self):
         self.tree({"src/a.c": '// #include <windows.h>\n/*\n#include <windows.h>\n*/\nconst char *t = "\\\n#include <windows.h>";\n#include "reason.h"\n#include "../data.x"\n',
-                   "engine/reason.h": "#include <stdint.h>\n", "data.x": "1\n", "build/out.c": "#include <windows.h>\n"})
+                   "src/reason.h": "#include <stdint.h>\n", "data.x": "1\n", "build/out.c": "#include <windows.h>\n"})
         self.assertEqual(self.run_on(".")[0], 0, self.run_on("."))
         self.tree({"data.x": "#include <windows.h>\n"})  # read under any ending, once a file includes it
-        self.assertIn("data.x:1", self.run_on("src")[1])
+        self.assertIn("data.x:1", self.run_on(".")[1])
 
     def test_a_program_has_no_layer_of_its_own_and_an_empty_folder_is_no_pass(self):
         self.tree({"parts.json": '{"windows_layer": ["src/a.c"]}', "src/a.c": "#include <windows.h>\n", "empty/readme.txt": "", "bad/x.c": b"\xff\xfe"})
@@ -1443,8 +1443,10 @@ class SourceCheck(unittest.TestCase):
         else:
             self.assertIn("src/more:1: is a link, which is not followed", self.run_on("src")[1])
         self.assertIn("src/cut.c:2: '<windows.h' is worked out by the compiler", self.run_on("src")[1])
-        with mock.patch.object(source_check.os, "walk", lambda folder, onerror: onerror(PermissionError(13, "Permission denied", str(self.root / "shut"))) or iter(())):
-            faults, count = source_check.check([self.root])
+        headers = source_check.windows_headers()
+        with mock.patch.object(source_check, "other_headers", set), \
+                mock.patch.object(source_check.os, "walk", lambda folder, onerror: onerror(PermissionError(13, "Permission denied", str(self.root / "shut"))) or iter(())):
+            faults, count = source_check.check([self.root], read=[], headers=headers)
         self.assertEqual((count, faults), (0, [f"{(self.root / 'shut').as_posix()}:1: cannot be read: Permission denied"]))
 
     def test_the_build_of_a_program_reads_what_its_compiler_read(self):
@@ -1470,13 +1472,53 @@ class SourceCheck(unittest.TestCase):
         code, said = build()
         self.assertNotEqual(code, 0)
         self.assertIn("vendor/include/kind.h:1: <windows.h> is a header of Windows", said)
+        self.tree({"vendor/include/kind.h": "#ifdef __APPLE__\n#include <apple.h>\n#endif\ntypedef void *kind;\n"})
+        code, said = build()
+        self.assertEqual(code, 0, said[-3000:])  # the compiler never read apple.h, so nothing came of it
 
-    def test_a_header_belongs_to_the_layer_only_while_nothing_else_includes_it(self):
-        self.tree({"layer.c": '#include "inner.h"\n', "inner.h": '#include "deep.h"\n', "deep.h": "#include <windows.h>\n"})
+    def test_only_a_file_that_is_named_is_the_layer_and_nobody_else_takes_it_in(self):
+        self.tree({"layer.c": '#include "inner.h"\n', "inner.h": "#include <windows.h>\n"})
         layer = [self.root / "layer.c"]
+        self.assertIn("inner.h:1: <windows.h> is a header", "\n".join(source_check.check([self.root], layer)[0]))
+        layer.append(self.root / "inner.h")
         self.assertEqual(source_check.check([self.root], layer)[0], [])
-        self.tree({"other.c": '#include "deep.h"\n'})
-        self.assertEqual(len(source_check.check([self.root], layer)[0]), 1)
+        self.tree({"other.c": '#include "inner.h"\n'})
+        self.assertIn("other.c:1: 'inner.h' belongs to the Windows layer", "\n".join(source_check.check([self.root], layer)[0]))
+        self.tree({"other.c": "", "layer.c": b"int a;\n\n\xff\n"})  # the layer may name Windows, but it has to be readable
+        self.assertIn("layer.c:3: cannot be read", "\n".join(source_check.check([self.root], layer)[0]))
+
+    def test_a_name_that_leads_nowhere_or_out_of_the_folders_is_a_fault(self):
+        self.tree({"src/a.cpp": '#include "missing.h"\n#include <kind/away.h>\n#include "../out.h"\n#include <C:/sdk/include/windows.h>\n#include "/usr/include/x.h"\n'
+                                "import HEADER;\nimport\nimport <objbase.h\nimport std;\n#include <vector>\n#include <immintrin.h>\n#include <impossible/base.h>\n"
+                                "import own;\nimport :part;\n#include <../include/windows.h>\n",
+                   "src/own.cppm": "export module own;\n", "src/part.cppm": "module own:part;\n", "out.h": "", "unused/windows.h": "", "src/hidden.c": '#include "windows.h"\n'})
+        _, said, _ = self.run_on("src")
+        self.assertEqual(re.findall(r"^src/a.cpp:(\d+): ", said, re.M), ["1", "2", "3", "4", "5", "7", "8", "15", "6"])
+        self.assertIn("src/a.cpp:3: '../out.h' leads out of the folders", said)
+        self.assertIn("src/hidden.c:1: <windows.h> is a header", self.run_on("src", "unused")[1])  # a file of that name elsewhere proves nothing
+        self.assertEqual(source_check.check([self.root / "src/hidden.c"], read=[self.root / "unused/windows.h"])[0], [])  # the compiler took that one
+        self.tree({"src/a.cpp": "#include <sys/mman.h>\n"})
+        faults = source_check.check([self.root / "src/a.cpp"], absent=["sys/mman.h"])[0]
+        self.assertEqual(faults, [])
+
+    def test_each_folder_has_code_and_no_file_is_a_link_or_endless(self):
+        self.tree({"src/a.c": "int a;\n", "empty/readme.txt": "", "away.h": "int b;\n"})
+        code, said, _ = self.run_on("src", "empty")
+        self.assertEqual((code, "empty:1: has no C or C++ file" in said), (2, True))
+        with mock.patch.object(source_check, "LONGEST", 3):
+            self.assertIn("is longer than", source_check.check([self.root / "src"])[0][0])
+        try:
+            (self.root / "src/foreign.h").symlink_to(self.root / "away.h")
+        except OSError:
+            self.assertEqual(os.name, "nt")
+        else:
+            self.assertIn("src/foreign.h:1: is a link, which is not followed", self.run_on("src")[1])
+
+    def test_a_toolchain_that_cannot_be_read_whole_gives_no_list(self):
+        def shut(folder, onerror):
+            onerror(PermissionError(13, "Permission denied", str(folder)))
+        with mock.patch.object(source_check.os, "walk", shut), self.assertRaisesRegex(SystemExit, "cannot be read: Permission denied"):
+            source_check.windows_headers()
 
     def test_the_sdk_itself_holds_it_and_its_build_asks(self):
         code, said, _ = self.run_on()

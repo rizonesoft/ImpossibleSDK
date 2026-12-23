@@ -674,18 +674,18 @@ Operator-only follow-up deferred from `D01 T01 §17` (`docs/reviews/01-interface
 **Needs:** windows-host, display-session, operator
 **Surface:** no
 
-**Threat model:** The capture runs on the display of a person, who may come back, lock it or need it at a set time: it starts after five quiet minutes, ends at the first input, and changes no setting of a desktop. Windows may show the program at 100 % and enlarge the picture: such a capture is refused and never becomes the reference. Nothing of the person's files is read.
+**Threat model:** The capture runs on the display of a person, who may come back, lock it or need it at a set time: it starts after five quiet minutes, ends at the first input, and changes no setting of a desktop. Windows may show the program at 100 % and enlarge the picture: such a capture is refused and never becomes the reference, and so is one whose display changed meanwhile, that somebody disturbed or that could not be watched to its end. Nothing of the person's files or own fonts is read.
 
 **Build order:**
 
-1. On a Windows display session configured to 150% OS scaling, capture a fractional-DIP layout case (`scale: 1.5`) via `reference/run.py` confirming `scale_mode == "native-dpi"` and `effective_rasterization_scale == 1.5`. Done when: the captured case records a native 150%-rounded rectangle that differs from an enlarged 100% layout.
+1. On a Windows display session configured to 150% OS scaling, capture the fractional-DIP layout cases of `reference/native-dpi.json` (`scale: 1.5`) with the packed `reference/native_dpi.py --display desktop --out FILE --until HH:MM`, which waits for a quiet desktop, stops at the first input and keeps the old file then, confirming `scale_mode == "native-dpi"` and `effective_rasterization_scale == 1.5`. Done when: the captured case records a native 150%-rounded rectangle that differs from an enlarged 100% layout.
 2. Add a regression test in `tests/test_ui.py` asserting the committed native-DPI 150% rectangle passes while an enlarged 100% layout fails. Done when: `python3 tools/build.py` exits 0 and substituting the enlarged 100% width fails the test.
 
-- [x] Capture a live `native-dpi` 150% fractional-DIP layout case on a 150%-scaled Windows display session and verify `scale_mode == "native-dpi"` and `effective_rasterization_scale == 1.5`. Done when: the captured layout rectangle reflects native 150% WinUI rounding distinct from enlarged 100% geometry. Cheaper substitute: `viewbox-vector` capture on a 100% host.
+- [x] Capture a live `native-dpi` 150% fractional-DIP layout case on a 150%-scaled Windows display session with `reference/native_dpi.py` into `tests/fixtures/native_dpi.json` and verify `scale_mode == "native-dpi"` and `effective_rasterization_scale == 1.5`. Done when: the captured layout rectangle reflects native 150% WinUI rounding distinct from enlarged 100% geometry. Cheaper substitute: `viewbox-vector` capture on a 100% host.
 - [x] Add a `tests/test_ui.py` check verifying the native 150% rectangle passes and an enlarged 100% rectangle fails. Done when: `python3 tools/build.py` exits 0 and substituting the enlarged 100% rectangle fails. Cheaper substitute: checking scale metadata without geometry.
 - [x] Commit: `reference: native 150% DPI fractional-layout reference capture`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and substituting an enlarged 100% rectangle fails the new test.
+**Test checkpoint:** `python3 tools/build.py` exits 0, `python3 -m unittest tests.test_native_dpi` exits 0 with each refusal of the capture, and `layout-dump.exe` equals the capture; an enlarged 100% rectangle fails the new test, and so does a layout that rounds to whole DIPs.
 
 ## 21. Transition and bench P3 polish
 

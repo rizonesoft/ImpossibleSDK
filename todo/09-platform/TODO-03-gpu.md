@@ -192,19 +192,26 @@ What the workloads use, behind a small C interface in `include/impossible/gpu.h`
 **Needs:** windows-host, display-session
 **Surface:** no
 
+**Threat model:** Every number, size, pointer and shader comes from the program that calls: a size of 0, one that overflows, a level or slice that is not there, a texture that is target and source of one draw, a buffer shorter than what is drawn, or an object of another `im_gpu` is refused with `IM_GPU_INVALID` before the driver sees it, for a driver may take the whole computer down. Shader bytes are read only within the size given. A window may change its size at any moment, and another one may cover it. One thread uses an `im_gpu` with all that belongs to it; two of them on two threads share nothing. Without a graphics card the same calls run on the software device of Windows, and without that `im_gpu_open` says so and the program paints on the processor. Sensitive data plays no part; reading back returns only pixels the program drew.
+
 **Build order:**
 
-1. Write `src/gpu/device.c`. Done when: a device and swap chain are created on a window.
-2. Write `src/gpu/resources.c` and `src/gpu/draw.c`. Done when: a textured quad is drawn.
+1. List the methods of workload 3 in `docs/gpu-workloads.md`, `abi/tiers.json` and the catalogue of `tools/gen_imports.py`, and generate `src/gpu/im_d3d.h` again. Done when: `tests/test_gpu.py` finds each slot equal to that of the pinned toolchain's `d3d11.h`.
+2. Move `struct im_gpu` to `src/gpu/gpu_state.h`, and write `src/gpu/device.c` (`im_gpu_canvas_open`, `im_gpu_canvas_resize`, `im_gpu_canvas_present`, `im_gpu_canvas_close`). Done when: a swap chain is created on an `im_window` and its size follows it.
+3. Write `src/gpu/resources.c` (`im_gpu_buffer_*`, `im_gpu_texture_*`, `im_gpu_program_*`) and `src/gpu/draw.c` (`im_gpu_begin`, `im_gpu_draw`). Done when: a textured quad is drawn into a texture and into a window, and both read back equal.
 
-- [ ] Create the device and a swap chain for an `im_window` through its Windows half in `src/gpu/device.c`. Done when: a cleared window presents its colour, read back by pixels. Cheaper substitute: a hidden device.
-- [ ] Create vertex, index and constant buffers and 2D textures in `src/gpu/resources.c`. Done when: uploaded bytes read back equal. Cheaper substitute: one buffer kind.
-- [ ] Load compiled shaders from the bytes of §3 in `src/gpu/resources.c`. Done when: a shader of the wrong format is refused with a status. Cheaper substitute: running it.
-- [ ] Draw and present in `src/gpu/draw.c`. Done when: a textured quad equals its CPU rendering within the sample's tolerance. Cheaper substitute: a clear.
-- [ ] Resize the swap chain in `src/gpu/device.c`. Done when: resizing 1,000 times leaves no leaked resource. Cheaper substitute: recreating the window.
+- [ ] Add the methods of workload 3 to `abi/tiers.json`, `docs/gpu-workloads.md` and the catalogue in `tools/gen_imports.py`. Done when: a test reads the slot of every listed method out of the pinned `d3d11.h` and `dxgi1_2.h` and a wrong slot fails it. Cheaper substitute: numbers copied by hand.
+- [ ] Create the swap chain for an `im_window` through its Windows half in `src/gpu/device.c`. Done when: a cleared window presents its colour, read back by pixels from its picture before `Present` and on the private desktop after it. Cheaper substitute: a hidden device.
+- [ ] Create vertex, index, instance and constant buffers in `src/gpu/resources.c`. Done when: uploaded bytes of each kind read back equal, and a size of 0 or above 128 MB is refused. Cheaper substitute: one buffer kind.
+- [ ] Create textures in `src/gpu/resources.c`: 2D with one or all levels, 2D with four samples, 3D and depth, as `IM_GPU_BGRA8`, `IM_GPU_RGBA8`, `IM_GPU_R8`, `IM_GPU_RGBA16F` or `IM_GPU_DEPTH`. Done when: uploaded pixels of each read back equal, also from a pitch wider than the row. Cheaper substitute: one format.
+- [ ] Load compiled shaders from the bytes of §3 in `src/gpu/resources.c`. Done when: bytes that are cut short, of another format, or of the wrong profile are refused with `IM_GPU_INVALID` before the driver sees them. Cheaper substitute: running it.
+- [ ] Draw and present in `src/gpu/draw.c`, with the whole state in the call so that no draw depends on the one before. Done when: a textured quad equals its CPU rendering within 1 step of 255 per channel. Cheaper substitute: a clear.
+- [ ] Draw as workload 3 asks in `src/gpu/draw.c`: instances with their own buffer, a texture read in the vertex shader, one slice of a 3D texture as target, adding and alpha to coverage, depth, and four samples resolved to a texture, then all levels made on the card. Done when: each has a case in `tests/fixtures/gpu_draw_test.c` whose pixels are worked out by hand and change when the state is left out. Cheaper substitute: one picture of a scene.
+- [ ] Refuse what the threat model names in `src/gpu/draw.c` and `src/gpu/resources.c`. Done when: each refusal has a case that returns `IM_GPU_INVALID` with no call to the driver. Cheaper substitute: the driver's own error.
+- [ ] Resize the swap chain in `src/gpu/device.c`. Done when: resizing 1,000 times leaves no leaked resource by the count of `Release` and by the private memory of the process. Cheaper substitute: recreating the window.
 - [ ] Commit: `gpu: devices, resources and draw calls`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and the pixel-compare test fails when `src/gpu/draw.c` swaps two channels.
+**Test checkpoint:** `python3 tools/build.py` exits 0, `python3 -m unittest tests.test_gpu` exits 0 on the graphics card and on the software device, and the pixel-compare test fails when `src/gpu/draw.c` swaps two channels.
 
 ## 7. Lost status on every call that can see it
 

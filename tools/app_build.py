@@ -405,7 +405,11 @@ def hold_source(out, built):
     """Refuse a program that ships and was compiled from a file that names a Windows header."""
     import source_check
     targets = [Path(path).resolve().relative_to(Path(out).resolve()).as_posix() for _, path, _ in built]
-    faults, _ = source_check.check(source_check.compiled(out, targets)) if targets else ([], 0)
+    if not targets:
+        return
+    files, read = source_check.compiled(out, targets)
+    layer = [SDK / path for path in json.loads((SDK / "parts.json").read_text(encoding="utf-8"))["windows_layer"]]
+    faults, _ = source_check.check(files, layer, read=read)
     if faults:
         raise SystemExit("\n".join(f"error: {fault}" for fault in faults))
 

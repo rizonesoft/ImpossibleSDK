@@ -2512,7 +2512,9 @@ public partial class App : Application
         var fontFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string winFontsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Fonts");
         // Only scan font files registered in Windows Fonts registry keys (HKLM/HKCU); never trust unregistered stray files on disk.
-        foreach (var rootKey in new[] { Microsoft.Win32.Registry.LocalMachine, Microsoft.Win32.Registry.CurrentUser })
+        // "machine" leaves out the fonts of the person who is signed in (reference/native_dpi.py on their desktop).
+        bool machineOnly = Environment.GetEnvironmentVariable("IMPOSSIBLE_REFERENCE_FONTS") == "machine";
+        foreach (var rootKey in machineOnly ? new[] { Microsoft.Win32.Registry.LocalMachine } : new[] { Microsoft.Win32.Registry.LocalMachine, Microsoft.Win32.Registry.CurrentUser })
         {
             using var fk = rootKey.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts");
             if (fk == null) continue;

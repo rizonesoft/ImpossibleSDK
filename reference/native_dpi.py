@@ -10,7 +10,7 @@ says so, on their desktop.
 The test machine is set to 100 % and then to 150 %. Its scale goes back when the capture ends in any way: a second process waits for
 the end of this one. On a desktop no setting is changed: the primary display has to stand at 150 % already. The capture there begins
 after five minutes without input, and ends at once when a person moves the mouse, presses a key or locks the desktop, and at --until
-at the latest. native-dpi.json is no part of the reference store, whose cases all stand at 100 %.
+at the latest; then FILE stays as it was. native-dpi.json is no part of the reference store, whose cases all stand at 100 %.
 """
 import argparse
 import ctypes
@@ -181,35 +181,62 @@ def locked():
 
 
 def undisturbed(start, stop, until, clock=time.monotonic, sleep=time.sleep, seen=last_input, shut=locked):
-    """Runs start() once nobody has touched the desktop for QUIET seconds. What it returned, or None after stop() when somebody came
-    back, when the desktop is locked or when the time is up. start() returns a process."""
+    """Runs start() once nobody has touched the desktop for QUIET seconds. What it returned, or None when somebody came back, also in
+    the last moment, when the desktop is locked or when the time is up. start() returns a process, and it never outlives this."""
     end = clock() + until
-    while shut() or (lambda last, now: (now - last) % (1 << 32) < QUIET * 1000)(*seen()):
+    while True:
+        before, now = seen()
+        quiet = not shut() and (now - before) % (1 << 32) >= QUIET * 1000
         if clock() > end:
             return None
+        if quiet:
+            break
         sleep(1)
-    before, job = seen()[0], start()
-    while job.poll() is None:
-        if seen()[0] != before or shut() or clock() > end:
+    job = start()
+    try:
+        while True:
+            over = job.poll() is not None
+            if seen()[0] != before or shut() or clock() > end:
+                return None
+            if over:
+                return job.returncode
+            sleep(0.05)
+    finally:
+        if job.poll() is None:
             stop(job)
-            return None
-        sleep(0.05)
-    return job.returncode
 
 
-def on_desktop(argv, until):
-    """The capture as a child of this process, so that it can be ended with its window at any moment."""
+def end_tree(job):
+    """Ends the capture with its window. RuntimeError when it is still there afterwards."""
+    done = subprocess.run(["taskkill", "/T", "/F", "/PID", str(job.pid)], capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    try:
+        job.wait(10)
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"the capture could not be ended (process {job.pid}): {(done.stderr or done.stdout).strip()}") from None
+
+
+def on_desktop(out, until):
+    """The capture as a child of this process, so that it can be ended with its window at any moment. The child writes beside the
+    file that was asked for, and only a capture that nobody disturbed takes its place."""
     now = percent(read_scale())
     if now != 150:
         print(f"the primary display stands at {now} %, and no setting of a desktop is changed for this")
         return 2
-    code = undisturbed(lambda: subprocess.Popen([sys.executable, __file__, *argv, "--now"], creationflags=subprocess.CREATE_NO_WINDOW,
-                                                stdout=sys.stdout, stderr=sys.stderr),  # without a console of its own its words go nowhere
-                       lambda job: subprocess.run(["taskkill", "/T", "/F", "/PID", str(job.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW), until)
-    if code is None:
-        print("no capture: somebody uses the desktop, or the time is up")
-        return 75
-    return code
+    out = out.resolve()
+    beside = out.with_name(out.name + ".new")
+    try:
+        code = undisturbed(lambda: subprocess.Popen([sys.executable, __file__, "--display", "desktop", "--out", str(beside), "--now"], creationflags=subprocess.CREATE_NO_WINDOW,
+                                                    stdout=sys.stdout, stderr=sys.stderr),  # without a console of its own its words go nowhere
+                           end_tree, until)
+        if code is None:
+            print("no capture: somebody uses the desktop, or the time is up")
+            return 75
+        if code == 0:
+            os.replace(beside, out)
+            print(f"kept as {out}")
+        return code
+    finally:
+        beside.unlink(missing_ok=True)
 
 
 def main(argv=None):
@@ -229,21 +256,25 @@ def main(argv=None):
         return 2
     seconds = seconds_until(given.until, datetime.datetime.now()) if given.until else 900
     if given.display == "desktop" and not given.now:
-        return on_desktop(argv or sys.argv[1:], seconds)
+        return on_desktop(given.out, seconds)
     sys.path[:0] = [str(ROOT / "reference")]
     import run
-    os.environ.update(IMPOSSIBLE_DISPLAY=given.display, IMPOSSIBLE_REFERENCE_MONITOR="primary")
+    # no font of the person's own is read: no case here asks for one
+    os.environ.update(IMPOSSIBLE_DISPLAY=given.display, IMPOSSIBLE_REFERENCE_MONITOR="primary", IMPOSSIBLE_REFERENCE_FONTS="machine")
     if given.display == "vm":
         larger_screen()
     before = percent(read_scale())
     print(f"scale before: {before} %", flush=True)
+    if given.display == "desktop" and before != 150:
+        print("the primary display changed while the capture waited, and this is a capture of 150 %")
+        return 1
     if given.display == "vm":
         subprocess.Popen([sys.executable, __file__, "--guard", str(os.getpid()), str(before), str(seconds)], creationflags=subprocess.CREATE_NO_WINDOW,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     found = []
     try:
         with tempfile.TemporaryDirectory(prefix="impossible-native-dpi-") as folder:
-            for scale in SCALES if given.display == "vm" else (before,):
+            for scale in SCALES if given.display == "vm" else (150,):
                 if given.display == "vm":
                     set_scale(scale)
                     time.sleep(3)   # the shell and its bars settle
@@ -252,9 +283,9 @@ def main(argv=None):
         if given.display == "vm":
             set_scale(before)
         print(f"scale after: {percent(read_scale())} %", flush=True)
-    wrong = [case for case in found if case["scale"] != case["effective_rasterization_scale"]]
+    wrong = [case for case in found if case["scale_mode"] != "native-dpi" or not case["scale"] == case["host_rasterization_scale"] == case["effective_rasterization_scale"]]
     if wrong:   # Windows enlarged the picture, so nothing was rounded at this scale
-        print(f"{wrong[0]['id']}: WinUI worked at {wrong[0]['effective_rasterization_scale']}, not at {wrong[0]['scale']}")
+        print(f"{wrong[0]['id']}: WinUI worked at {wrong[0]['effective_rasterization_scale']} on a window at {wrong[0]['host_rasterization_scale']}, not at {wrong[0]['scale']}")
         return 1
     given.out.parent.mkdir(parents=True, exist_ok=True)
     part = given.out.with_suffix(".part")

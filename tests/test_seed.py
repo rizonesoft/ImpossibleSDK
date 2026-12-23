@@ -2157,7 +2157,7 @@ class TestBuildPathToolchain(unittest.TestCase):
                 ninja_text = ninja_path.read_text(encoding="utf-8")
                 blocks = ninja_text.split("\nbuild ")
                 win_expected = {
-                    *json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["windows_layer"],
+                    *(name for name in json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["windows_layer"] if name.endswith(".c")),
                     *json.loads((ROOT / "parts/cxx/runtime_sources.json").read_text(encoding="utf-8"))["windows_sources"],
                 }
                 seen_with_inc = set()

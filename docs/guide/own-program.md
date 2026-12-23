@@ -93,10 +93,10 @@ The workflow of a new program also runs once a day. It takes your copies again a
 No. Windows is reached through the headers of the SDK, so that the program also runs on Impossible OS. A type such as `HANDLE` leaves no trace in the finished file, so the source itself is checked:
 
 ```sh
-python tools/source_check.py ../Hello/src ../Hello/vendor
+python tools/source_check.py ../Hello/src ../Hello/vendor --absent sys/mman.h
 ```
 
-It names each line that includes a Windows, COM or DirectX header and ends with 1. `app_build.py` asks the same of every file that the compiler read for your programs, libraries of others included, and leaves out the programs that only your tests use. What you miss belongs in the SDK: see [Adding to the SDK](adding.md).
+It names each line that includes a Windows, COM or DirectX header and ends with 1. A name that leads to no file is named too, because nobody can say what it stands for: give the folder that holds it, or `--absent` for a header of another system. `app_build.py` asks the same of every file that the compiler read for your programs, libraries of others included, and leaves out the programs that only your tests use. What you miss belongs in the SDK: see [Adding to the SDK](adding.md).
 
 ## How fast and how small must it be?
 
