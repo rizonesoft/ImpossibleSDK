@@ -40,7 +40,12 @@ def run(cmd, *, timeout=60, **options):
         program = windows_path(program)
     inside = [*private_desktop.find_windows_python(), windows_path(Path(__file__).resolve()), "--inside",
               "--timeout", str(timeout), "--", program, *map(str, cmd[1:])]
-    return private_desktop.run(inside, timeout=timeout + 30, **options)
+    try:
+        return private_desktop.run(inside, timeout=timeout + 30, **options)
+    except subprocess.SubprocessError as error:
+        if error.cmd == inside:
+            raise
+        raise OSError(f"a step before the start failed: {error}") from error  # its time limit is not the program's
 
 
 def make_station():

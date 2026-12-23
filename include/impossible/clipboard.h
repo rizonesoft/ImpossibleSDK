@@ -46,8 +46,9 @@ typedef struct im_clipboard_files {
 /* Return a stable ASCII name for a clipboard error code. */
 const char *im_clipboard_error_name(im_clipboard_error err);
 
-/* Return the error code from the most recent clipboard call on the current thread. In a program that has taken every
-   slot of FlsAlloc it is always IM_CLIPBOARD_ERR_OUT_OF_MEMORY, and no copy or paste is made. */
+/* Return the error code from the most recent clipboard call on the current thread. Ask only after a call: until
+   one has kept an error, it is IM_CLIPBOARD_ERR_OUT_OF_MEMORY. That is also what stays when Windows has no room to keep one,
+   and then no copy or paste is made. */
 im_clipboard_error im_clipboard_last_error(void);
 
 /* Free a buffer returned by im_clipboard_get_text, im_clipboard_get_private, or im_clipboard_list_formats. */

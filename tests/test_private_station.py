@@ -45,6 +45,20 @@ class Station(unittest.TestCase):
                   mock.patch.object(sys, "stderr")):
                 self.assertEqual(private_station.main(["--", "./program.exe"]), private_station.FAILED)
 
+    def test_a_step_that_fails_later_is_no_timeout_of_the_program_either(self):
+        for error in (subprocess.TimeoutExpired(["wslpath"], 30), subprocess.CalledProcessError(1, ["wslpath"])):
+            with (self.subTest(error), mock.patch.object(private_desktop, "run", side_effect=error),
+                  mock.patch.object(private_desktop, "find_windows_python", return_value=["python"]),
+                  mock.patch.object(sys, "stderr")):
+                self.assertEqual(private_station.main(["--", "program.exe"]), private_station.FAILED)
+
+    def test_a_run_that_takes_too_long_is_124(self):
+        def slow(cmd, **_):
+            raise subprocess.TimeoutExpired(cmd, 1)
+        with (mock.patch.object(private_desktop, "run", slow), mock.patch.object(sys, "stderr"),
+              mock.patch.object(private_desktop, "find_windows_python", return_value=["python"])):
+            self.assertEqual(private_station.main(["--", "program.exe"]), 124)
+
     def test_a_program_is_needed(self):
         with self.assertRaises(SystemExit), mock.patch.object(sys, "stderr"):
             private_station.main([])

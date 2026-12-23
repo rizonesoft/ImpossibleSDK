@@ -9579,14 +9579,14 @@ class ClipboardTests(unittest.TestCase):
 
         if self._can_run_win_exe():
             # Default mode is strictly pure: zero desktop clipboard access.
-            clean_env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_LIVE_CLIPBOARD"}
+            clean_env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_PRIVATE_STATION"}
             r = private_desktop.run([str(exe)], env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
             self.assertEqual(r.returncode, 0, f"test-clipboard pure failed rc={r.returncode}: {r.stdout}{r.stderr}")
             self.assertIn("test-clipboard pure OK", r.stdout)
-            # Direct mutating invocations MUST be refused by the executable when IMPOSSIBLE_LIVE_CLIPBOARD != 1.
+            # Direct mutating invocations MUST be refused by the executable outside tools/private_station.py.
             for bad_args in (["--live-clipboard"], ["--try-set-text", "nope"]):
                 r_ref = subprocess.run([str(exe)] + bad_args, env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
-                self.assertEqual(r_ref.returncode, 77, f"{bad_args} must exit 77 without opt-in: {r_ref.stdout}{r_ref.stderr}")
+                self.assertEqual(r_ref.returncode, 77, f"{bad_args} must exit 77 on a person's station: {r_ref.stdout}{r_ref.stderr}")
                 self.assertIn("REFUSED:", r_ref.stdout)
         else:
             # Ordinary Ubuntu Linux: compile and run the shared pure test body against src/clipboard_parse.h.
@@ -9627,7 +9627,7 @@ class ClipboardTests(unittest.TestCase):
         if not self._can_run_win_exe():
             self.skipTest("needs Windows")
         exe = private_desktop._wsl_to_win(self._build_dir() / "test" / "test-clipboard-isolated.exe")
-        env = {k: v for k, v in os.environ.items() if k not in ("IMPOSSIBLE_LIVE_CLIPBOARD", "IMPOSSIBLE_PRIVATE_STATION")}
+        env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_PRIVATE_STATION"}
         for args, said in (([], "clipboard isolated OK"), (["--without-slots"], "clipboard without slots OK")):
             done = private_station.run([exe, *args], env=env, capture_output=True, text=True, timeout=90)
             self.assertEqual((done.returncode, done.stdout.strip()), (0, said), done.stdout + done.stderr)
@@ -9641,9 +9641,8 @@ class ClipboardTests(unittest.TestCase):
             self.skipTest("needs a Windows Python")
         station = os.environ.get("IMPOSSIBLE_PRIVATE_STATION")
         if not station:
-            here = [sys.executable, "-m", "unittest", self.id() if self.id().startswith("tests.") else f"tests.{self.id()}"]
-            done = private_station.run(here, cwd=ROOT, timeout=300, capture_output=True, text=True,
-                                       env={**os.environ, "IMPOSSIBLE_LIVE_CLIPBOARD": "1"})
+            here = [sys.executable, "-m", "unittest", f"tests.test_ui.{type(self).__name__}.{self._testMethodName}"]
+            done = private_station.run(here, cwd=ROOT, timeout=300, capture_output=True, text=True)
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
             self.assertRegex(done.stderr, r"Ran 1 test in .*\n\nOK\s*$", "it ran there, and was not skipped")
             return

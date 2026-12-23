@@ -1,5 +1,5 @@
 /* D07 T01 s2: clipboard pure codec/validator/40-bad-block tests (default, zero desktop clipboard access)
-   plus explicit --live-clipboard and cross-process helper modes gated on IMPOSSIBLE_LIVE_CLIPBOARD=1. */
+   plus --live-clipboard and cross-process helper modes, which write and so run only under tools/private_station.py. */
 #include <impossible/base.h>
 #include <impossible/clipboard.h>
 #include <impossible/text.h>
@@ -8,7 +8,7 @@
 #include "../../src/window_state.h"
 #include "../../src/clipboard_parse.h"
 #include "../../ui/host.h"
-#include <windows.h>
+#include "private_station.h"
 
 static void write_str(const char *s) {
     HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -53,12 +53,6 @@ static uint64_t now_ms(void) {
     QueryPerformanceFrequency(&f);
     QueryPerformanceCounter(&t);
     return f.QuadPart > 0 ? (uint64_t)((t.QuadPart * 1000LL) / f.QuadPart) : 0u;
-}
-
-static bool live_clipboard_opt_in(void) {
-    WCHAR val[8] = {0};
-    DWORD n = GetEnvironmentVariableW(L"IMPOSSIBLE_LIVE_CLIPBOARD", val, 8);
-    return n == 1u && val[0] == L'1';
 }
 
 #include "clipboard_pure_tests.inc"
@@ -397,9 +391,9 @@ int im_main(void) {
     int rc = 0;
 
     if (argc >= 2) {
-        /* Refuse EVERY mutating/live helper mode unless IMPOSSIBLE_LIVE_CLIPBOARD=1 is explicitly set. */
-        if (!live_clipboard_opt_in()) {
-            write_str("REFUSED: set IMPOSSIBLE_LIVE_CLIPBOARD=1 to run mutating clipboard tests\n");
+        /* Every one of these modes writes: refuse them all where the clipboard may be a person's. */
+        if (!on_private_station()) {
+            write_str("REFUSED: run it with tools/private_station.py\n");
             if (argv) im_args_free(argv);
             return 77;
         }

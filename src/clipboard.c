@@ -23,15 +23,16 @@ static BOOL CALLBACK init_err_fls(PINIT_ONCE once, PVOID param, PVOID *ctx) {
 
 static bool set_last_err(im_clipboard_error err) {
     return InitOnceExecuteOnce(&g_err_fls_once, init_err_fls, NULL, NULL) && g_err_fls_idx != FLS_OUT_OF_INDEXES &&
-           FlsSetValue(g_err_fls_idx, (PVOID)(uintptr_t)err);
+           FlsSetValue(g_err_fls_idx, (PVOID)((uintptr_t)err + 1u));
 }
 
 im_clipboard_error im_clipboard_last_error(void) {
     if (InitOnceExecuteOnce(&g_err_fls_once, init_err_fls, NULL, NULL) &&
         g_err_fls_idx != FLS_OUT_OF_INDEXES) {
-        return (im_clipboard_error)(uintptr_t)FlsGetValue(g_err_fls_idx);
+        uintptr_t kept = (uintptr_t)FlsGetValue(g_err_fls_idx);
+        if (kept) return (im_clipboard_error)(kept - 1u);
     }
-    return IM_CLIPBOARD_ERR_OUT_OF_MEMORY; /* no place for an error, so nothing was done: open_clipboard_bounded */
+    return IM_CLIPBOARD_ERR_OUT_OF_MEMORY; /* none was kept, so nothing was done: open_clipboard_bounded */
 }
 
 const char *im_clipboard_error_name(im_clipboard_error err) {
