@@ -326,6 +326,30 @@ class LandTests(unittest.TestCase):
             with self.assertRaises(land.LandError):
                 land.counted(text, r"[\d,]+ symbols", "3 symbols")
 
+    def test_a_landing_that_stops_leaves_whole_documents_and_the_next_one_finishes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            readme, guide = root / "icons/README.md", root / "docs/guide/drawing.md"
+            before = {readme: "It has 1,438 symbols, 6,000 SVGs, in the same shape.\n", guide: "A second part of the set, 1,438 symbols, grows a program by about 772 KB.\n"}
+            for path, text in before.items():
+                path.parent.mkdir(parents=True)
+                path.write_text(text, encoding="utf-8")
+            real, calls = os.replace, []
+
+            def stops(a, b):
+                calls.append(b)
+                if len(calls) == 2:
+                    raise OSError(28, "the disk is full")
+                real(a, b)
+            with mock.patch("os.replace", stops), self.assertRaisesRegex(publish.PublishError, 'already replaced'):
+                land.write_counts(root, 1491, 6200, 800)
+            after = {readme: before[readme].replace("1,438", "1,491").replace("6,000", "6,200"), guide: before[guide].replace("1,438", "1,491").replace("772", "800")}
+            for path in before:
+                self.assertIn(path.read_text(encoding="utf-8"), (before[path], after[path]), "half a document")
+            land.write_counts(root, 1491, 6200, 800)
+            self.assertEqual({path: path.read_text(encoding="utf-8") for path in after}, after)
+            self.assertEqual(sorted(p.name for p in root.rglob("*") if p.is_file()), ["README.md", "drawing.md"], "a temporary file is left")
+
 
 class PublishTests(unittest.TestCase):
     """Whole outputs: nothing half done, and a second run completes the set."""

@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "tools"))
+from publish import PublishError, publish  # noqa: E402
 
 MOST = 100
 
@@ -60,6 +61,18 @@ def data_kb():
     return round(int(said.splitlines()[1].split()[3]) / 1024)
 
 
+def write_counts(root, symbols, files, kb):
+    """The numbers of the set in the two documents. Both are made before either is replaced, and each is replaced whole, so
+    a landing that stops in between leaves documents that the next one can finish."""
+    texts = {}
+    for path, pattern, text in (
+            ("icons/README.md", r"[\d,]+ symbols, [\d,]+ SVGs, in the same", f"{symbols:,} symbols, {files:,} SVGs, in the same"),
+            ("docs/guide/drawing.md", r"A second part of the set, [\d,]+ symbols", f"A second part of the set, {symbols:,} symbols"),
+            ("docs/guide/drawing.md", r"by about \d+ KB", f"by about {kb} KB")):
+        texts[path] = counted(texts.get(path) or (root / path).read_text(encoding="utf-8"), pattern, text)
+    publish({root / path: text for path, text in texts.items()})
+
+
 def main():
     import json
     from glyphs2 import GLYPHS
@@ -71,12 +84,7 @@ def main():
     run("icons/source/sheets.py")
     run("tools/winui/icons.py")
     files = sum(1 for _ in (ROOT / "icons" / "more").rglob("*.svg"))
-    for path, pattern, text in (
-            ("icons/README.md", r"[\d,]+ symbols, [\d,]+ SVGs, in the same", f"{len(MORE):,} symbols, {files:,} SVGs, in the same"),
-            ("docs/guide/drawing.md", r"A second part of the set, [\d,]+ symbols", f"A second part of the set, {len(MORE):,} symbols"),
-            ("docs/guide/drawing.md", r"by about \d+ KB", f"by about {data_kb()} KB")):
-        document = ROOT / path
-        document.write_text(counted(document.read_text(encoding="utf-8"), pattern, text), encoding="utf-8", newline="\n")
+    write_counts(ROOT, len(MORE), files, data_kb())
     run("tools/check_icons.py")
     run("tools/winui/icons.py", "--check")
     run("tools/site/build.py", "--sync")
@@ -88,5 +96,5 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except LandError as e:
+    except (LandError, PublishError) as e:
         raise SystemExit(f"land: {e}") from None
