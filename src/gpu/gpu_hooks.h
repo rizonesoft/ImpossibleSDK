@@ -35,6 +35,7 @@ typedef struct im_test_gpu_stats {
     uint32_t factory_released;
     uint32_t calls; /* Of Direct3D and DXGI, a Release included. */
     uint32_t after_loss; /* Those but Release that a thread made after a loss was told to it and before it opened a device. */
+    uint32_t watched, unwatched, wrong_cookies; /* Windows that it was asked to watch, those taken back, and those taken back with a number that was not given or twice. */
     int32_t live;   /* Objects of them that were made and not released, without the device, its context and the factory. */
 } im_test_gpu_stats;
 
@@ -68,6 +69,9 @@ bool im_test_gpu_fails(const char *name);
 int32_t im_test_gpu_failure(void);
 int32_t im_test_gpu_made(const char *name, int32_t result);
 void im_test_gpu_seen(const char *name);
+
+/* Puts a method table of the test into the factory of gpu, so that both calls about a hidden window are counted with what Windows is really given. */
+void im_test_gpu_spy_watch(im_gpu *gpu);
 
 /* Arms one-shot fault injection at the specified loader/creation operation boundary. */
 void im_test_gpu_set_open_fault(im_test_gpu_fault fault);

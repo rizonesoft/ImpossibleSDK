@@ -12,7 +12,7 @@ Version 2 replaced the Phase A set the operator rejected on 2026-12-09: parts ov
   - A style is present only where the glyph has it: Accent only where one part names the action, Filled only where there is a selected state.
 - `manifest.json`: each glyph's Segoe name, codepoint, meaning and styles. `legacy-aliases.json`: the 13 old Segoe UI Symbol codepoints the WinUI templates still use, and the second codepoint of a documented name that has two.
 - `final-regular.png`, `final-filled.png`, `final-accent.png`: every glyph magnified, then at true 16 and 20 px on light and dark.
-- `more/`: the second part, 1,318 symbols, 6,730 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
+- `more/`: the second part, 1,438 symbols, 7,334 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
 - `index.json`: every symbol of both parts with its role, meaning, styles, sizes, whether it flips right to left, its code point or `null`, its identifier in C (`c`), and the names in Fluent UI System Icons that lead to it. To find a symbol from a Fluent name, look for that name there.
 - `source/`: the generator.
   - `core.py`: exact geometry (true arcs, exact corner fillets, pixel-grid helpers).
@@ -255,6 +255,9 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `AccessibilityError` | the leg is cut one pixel away from the mark, as every ground is; the slanted leg itself is that of `EaseOfAccess` | `58d256ceca5a9bdd` | 2026-12-23 c9480d17 |
 | `SmartwatchDot` | the case is that of `Smartwatch`, which passed; the two sizes have the straps of the same height | `fa5b235d1e1e4d3f` | 2026-12-23 38123f1c |
 | `Cursor` | the inner corner is a round join between a level line and one at 45 degrees; a full pixel there would make the corner thicker than the line | `3c6f03750e62bc22` | 2026-12-23 adccec2d |
+| `DualScreenStatusBar` | it is DualScreenHeader with the rule at the foot, and that one passed with the same rule from side to side | `f42fc5d3bd55d9de` | 2026-12-23 41e66ade |
+| `TextGrammarDismiss` | it stands on the grid and the wave of TextGrammarCheckmark and TextGrammarArrowLeft, which passed | `3187383adb930fc6` | 2026-12-23 7bb23303 |
+| `TextGrammarError` | its wave is the one of TextGrammarCheckmark and TextGrammarArrowLeft, which passed | `cd485138b0695e83` | 2026-12-23 2ea4ea6d |
 
 ## Artist and font handoff (2026-12-15)
 

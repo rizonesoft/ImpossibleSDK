@@ -143,7 +143,7 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None):
                *(["--only", only] if only else []),
                "--limits", json.dumps({**LIMITS, **(limits or {})}), "--", *arguments]
     try:
-        done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout, force_private=True)
+        done = private_desktop.run(command, capture_output=True, text=True, timeout=timeout, force_private=True, normal_priority=True)
     except subprocess.TimeoutExpired:
         raise NotMeasured(f"{Path(program).name}: no end within {timeout} s") from None
     lines = [line for line in done.stdout.splitlines() if line.startswith("RESULT ")]
