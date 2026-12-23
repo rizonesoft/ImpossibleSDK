@@ -529,6 +529,8 @@ im_peer_result im_peer_selection_item_remove(im_peer_tree *tree, im_peer_id id) 
 }
 
 /* 8 & 9. ScrollPattern & ScrollItemPattern */
+/* The provider decides about an element that is turned off: a ScrollView is moved then too, because what is in it can still be
+   read (reference/scroll_trace.json). */
 static im_peer_result im_peer_scroll_impl(im_peer_tree *tree, im_peer_id id,
                               im_peer_scroll_amount h_amt, im_peer_scroll_amount v_amt) {
     if (h_amt < IM_SCROLL_LARGE_DECREMENT || h_amt > IM_SCROLL_SMALL_INCREMENT ||
@@ -536,7 +538,7 @@ static im_peer_result im_peer_scroll_impl(im_peer_tree *tree, im_peer_id id,
         return IM_PEER_ERR_INVALID;
     }
     im_peer_slot *slot = NULL;
-    im_peer_result r = resolve_pattern(tree, id, IM_PAT_SCROLL, true, &slot);
+    im_peer_result r = resolve_pattern(tree, id, IM_PAT_SCROLL, false, &slot);
     if (r != IM_PEER_OK) return r;
     if (!slot->pattern_ops->scroll) return IM_PEER_ERR_UNSUPPORTED;
     return slot->pattern_ops->scroll(tree, id, slot->pattern_ctx, h_amt, v_amt);
@@ -558,7 +560,7 @@ static im_peer_result im_peer_scroll_set_percent_impl(im_peer_tree *tree, im_pee
         return IM_PEER_ERR_OUT_OF_RANGE;
     }
     im_peer_slot *slot = NULL;
-    im_peer_result r = resolve_pattern(tree, id, IM_PAT_SCROLL, true, &slot);
+    im_peer_result r = resolve_pattern(tree, id, IM_PAT_SCROLL, false, &slot);
     if (r != IM_PEER_OK) return r;
     if (!slot->pattern_ops->scroll_set_percent) return IM_PEER_ERR_UNSUPPORTED;
     return slot->pattern_ops->scroll_set_percent(tree, id, slot->pattern_ctx, h_pct, v_pct);

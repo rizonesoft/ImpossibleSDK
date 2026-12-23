@@ -960,6 +960,7 @@ static im_peer_result lv_peer_scroll(im_peer_tree *tree, im_peer_id peer, IM_CON
     (void)h_amt;
     im_listview *lv = (im_listview *)ctx;
     if (!lv) return IM_PEER_ERR_INVALID;
+    if (!lv_is_enabled(lv)) return IM_PEER_ERR_DISABLED; /* as the ScrollViewer in a ListView refuses it */
     int64_t step = (int64_t)lv->row_height;
     int64_t delta = 0;
     if (v_amt == IM_SCROLL_SMALL_INCREMENT) delta = step;
@@ -988,6 +989,7 @@ static im_peer_result lv_peer_scroll_set_pct(im_peer_tree *tree, im_peer_id peer
     (void)h_pct;
     im_listview *lv = (im_listview *)ctx;
     if (!lv) return IM_PEER_ERR_INVALID;
+    if (!lv_is_enabled(lv)) return IM_PEER_ERR_DISABLED;
     if (v_pct == IM_FIXED_AUTO) return IM_PEER_OK;
     int64_t total_h = (int64_t)lv->row_count * (int64_t)lv->row_height;
     im_peer_info lpi;

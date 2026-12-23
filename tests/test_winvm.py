@@ -333,7 +333,7 @@ class LivePass(unittest.TestCase):
             self.assertEqual(live.main(["--scroll-trace", "x.json"]), live.NOT_NOW)
             self.assertIn("--from-part 2", said.getvalue())
             self.assertEqual(live.main(["--scroll-trace", "x.json", "--from-part", "2"]), 0)
-        self.assertEqual([trace[:2] for trace in done], [("scroll", 1), ("scroll", 2), ("scroll", 2)])
+        self.assertEqual([trace[:2] for trace in done], [("scroll", 1), ("scroll", 2), ("scroll", 2), ("scroll", 3)])
 
     def test_pack_carries_every_binary_the_live_tests_ask_for(self):
         """A live test that asks for a binary the pack leaves out fails on the machine (2026-12-09: test-text.exe and
