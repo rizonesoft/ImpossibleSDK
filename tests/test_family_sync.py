@@ -447,6 +447,53 @@ class Repair(Case):
         self.assertIn("it changed meanwhile", " ".join(self.unknown))
         self.assertEqual((self.shown("identity/one.png"), self.shown("identity/two.png")), ("one", "newest"))
 
+    def test_repair_reads_the_taker_before_the_owner(self):
+        self.commit("Owner", {"art/a.svg": "newer"})
+        real, seen = family_sync.Family.repo, []
+
+        def repo(family, name):
+            """Whoever is read second is read after another run has brought the newest picture here."""
+            if name not in seen:
+                seen.append(name)
+                if len(seen) == 2:
+                    self.commit("Owner", {"art/a.svg": "newest"})
+                    self.commit("Taker", {"pictures/a.svg": "newest"})
+            return real(family, name)
+        with mock.patch.object(family_sync.Family, "repo", repo):
+            self.repair()
+        self.assertEqual((seen[0], self.shown("pictures/a.svg")), ("Taker", "newest"))
+
+    def test_repair_takes_nothing_from_an_old_copy_of_the_owner(self):
+        self.repair()
+        self.commit("Taker", {"pictures/a.svg": "newest"})
+        (self.root / "Owner.git").rename(self.root / "Away.git")
+        self.assertEqual(self.repair(), ([], []))
+        self.assertIn("pictures/a.svg", " ".join(self.unknown))
+        self.assertEqual(self.shown("pictures/a.svg"), "newest")
+
+    def test_repair_goes_on_after_a_text_that_nobody_can_read(self):
+        self.commit("Owner", {"art/a.svg": "newer", "art/one.png": "one"})
+        self.data["rows"].insert(0, {"kind": "copy", "owner": "Owner", "from": "art/one.png", "consumer": "Taker", "to": "identity/one.png"})
+        self.git(self.near, "pull", "-q", "origin", "main")
+        (self.near / "identity").mkdir()
+        (self.near / "identity/README.md").write_bytes(b"\xff\xfe")
+        (self.near / "identity/one.png").write_bytes(b"old")
+        self.git(self.near, "add", "-A")
+        self.git(self.near, "commit", "-qm", "another encoding")
+        self.git(self.near, "push", "-q", "origin", "HEAD:main")
+        done, left = self.repair()
+        self.assertEqual((len(done), len(left), self.shown("pictures/a.svg")), (1, 1, "newer"))
+
+    def test_repair_as_a_command_says_what_it_did(self):
+        import program_repair
+        for unknown, code in (([], 0), (["b"], 1)):
+            with mock.patch.object(sys, "argv", ["family_sync.py", "repair", str(self.near), "--repository", "rizonesoft/Taker"]), \
+                 mock.patch.object(family_sync, "repair", lambda *_: (["a"], ["c"], unknown)), \
+                 mock.patch.object(program_repair, "tell") as tell, contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(family_sync.main(), code)
+            self.assertIn("put right: a\n::warning::c\n", out.getvalue())
+            self.assertEqual((tell.call_args.args, tell.call_args.kwargs["sure"]), (("rizonesoft/Taker", ["c"]), not unknown))
+
     @unittest.skipIf(os.name == "nt", "a link needs a right on Windows")
     def test_repair_leaves_a_text_that_is_a_link(self):
         self.commit("Owner", {"art/one.png": "one"})

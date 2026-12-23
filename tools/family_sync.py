@@ -631,7 +631,7 @@ def together(family, row, root):
     for one in family.data["rows"]:
         file = Path(root) / one["to"]
         if one["kind"] == "copy" and not one.get("review") and (one["owner"], one["consumer"]) == (row["owner"], row["consumer"]) \
-                and Path(one["to"]).parent == Path(row["to"]).parent and file.is_file() and _sum(file) in text:
+                and Path(one["to"]).parent == Path(row["to"]).parent and file.is_file() and not file.is_symlink() and _sum(file) in text:
             found.append(one)
     return found if row in found else [row]
 
@@ -713,6 +713,7 @@ def repair(family, name, root, pins=False, proof=None):
     import program_repair
     program_repair.must_be_clean(root)  # before anything: a try that fails is undone by force
     left, done, unknown, settled = [], [], [], []
+    family.open([name])  # before any owner: what another run wrote here meanwhile is then never newer than what is taken now
     for row in [r for r in family.data["rows"] if r["consumer"] == name]:
         if (row["kind"] == "pin") != pins or row in settled:
             continue
@@ -723,7 +724,7 @@ def repair(family, name, root, pins=False, proof=None):
         if word == "in part":
             family.partly.append(f"{said}: {more}")
             continue
-        if word == "unreachable":
+        if word == "unreachable" or getattr(family.repos[row["owner"]], "note", None):  # the last copy may be older than what is here
             unknown.append(f"{said}: {more}")
             continue
         if row["kind"] in ("live", "docs") or word in ("gone", "missing") or row["kind"] == "pin" and word != "behind":
@@ -772,7 +773,7 @@ def repair(family, name, root, pins=False, proof=None):
                 done.append(said)
             else:  # doing it again changes nothing, so the difference has another cause
                 left.append(f"{said}: {word}: {more}")
-        except (RuntimeError, Unreachable, tarfile.TarError, subprocess.SubprocessError) as error:
+        except (RuntimeError, Unreachable, UnicodeDecodeError, tarfile.TarError, subprocess.SubprocessError) as error:
             program_repair._git(root, "clean", "-fdq", "--", row["to"])  # new files of the try: before it, there was nothing uncommitted
             (unknown if isinstance(error, Unreachable) else left).append(f"{said}: {error}")
     return done, left, unknown
@@ -815,7 +816,8 @@ def main():
         parser.error("repair needs a checkout and --repository, and the others need neither")
     if args.command == "repair":
         import program_repair
-        done, left, unknown = repair(Family(load(), beside=None), args.repository.partition("/")[2], args.checkout, args.pins, args.proof)
+        family = Family(load(), beside=None)
+        done, left, unknown = repair(family, args.repository.partition("/")[2], args.checkout, args.pins, args.proof)
         for text in done:
             print(f"put right: {text}")
         for text in left:
