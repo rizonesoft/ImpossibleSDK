@@ -826,17 +826,40 @@ static void closing_in_any_order(void) {
             if (i >= 3700 && now < late) late = now;
         }
     }
-    if (late > early + 1024 * 1024) fault(__LINE__, "KB kept", (int64_t)((late - early) / 1024), 1024);
+    if (late >= early + 1024 * 1024) fault(__LINE__, "KB kept", (int64_t)((late - early) / 1024), 1024);
     close_tools(&t);
-    t = (tools){0};
-    if (!open_tools(&t)) return;
-    im_gpu_texture *left = texture(&t, IM_GPU_RGBA8, 8, 8);
-    close_tools(&t);
-    static const uint32_t some[64];
-    OK(im_gpu_texture_write(left, 0, 0, some, sizeof some, 32)); /* It still works, because it holds the device. */
-    im_gpu_texture_close(left);
     im_test_gpu_get_stats(&after, false);
     SAME(after.live, before.live);
+    SAME(after.device_released, after.device_acquired);
+}
+
+/* 1,000 rounds in which the program is done with the im_gpu before anything that it made: the last one takes the device along.
+   A card takes a quarter of a second to open, so there it is 50: the counting is the same code. */
+static void closing_the_device_first(bool card) {
+    const int rounds = card ? 50 : 1000;
+    im_test_gpu_stats before, after;
+    im_test_gpu_get_stats(&before, true);
+    for (int i = 0; i < rounds && !g_faults; i++) {
+        tools t = {0};
+        if (!open_tools(&t)) return;
+        im_gpu_texture *from = texture(&t, IM_GPU_RGBA8, 4, 4), *to = texture(&t, IM_GPU_RGBA8, 4, 4);
+        im_gpu_draw_info draw = quad(&t, to, from);
+        OK(im_gpu_draw(t.gpu, &draw));
+        im_gpu_close(t.gpu);
+        t.gpu = NULL;
+        uint32_t want[16];
+        for (int k = 0; k < 16; k++) want[k] = rgba(i, i >> 8, k, 255);
+        OK(im_gpu_texture_write(from, 0, 0, want, sizeof want, 16)); /* All of it still works, because each holds the device. */
+        PIXELS(from, 0, 4, 4, want, 0);
+        im_test_gpu_get_stats(&after, false);
+        SAME(after.device_released, (uint32_t)i);
+        im_gpu_texture_close(i % 2 ? from : to);
+        im_gpu_texture_close(i % 2 ? to : from);
+        close_tools(&t);
+    }
+    im_test_gpu_get_stats(&after, false);
+    SAME(after.live, before.live);
+    SAME(after.device_released, (uint32_t)rounds);
     SAME(after.device_acquired, after.device_released);
     SAME(after.context_acquired, after.context_released);
     SAME(after.factory_acquired, after.factory_released);
@@ -992,7 +1015,7 @@ static void window_cases(const tools *t) {
         im_test_gpu_stats now, first;
         uint64_t start = 0;
         im_test_gpu_get_stats(&first, false);
-        for (int i = 0; i < 1000; i++) {
+        for (int i = 0; i < 1100; i++) { /* 1,000 after the first 100, in which the pictures of each size are made. */
             if (i == 100) start = private_bytes();
             place(native, NULL, 0, 0, 300 + i % 40 * 5, 250 + i % 30 * 4, 0x16);
             if (i % 50 == 0) turn_messages();
@@ -1009,7 +1032,7 @@ static void window_cases(const tools *t) {
         uint64_t end = private_bytes();
         im_test_gpu_get_stats(&now, false);
         SAME(now.live, first.live);
-        if (end > start + 1024 * 1024) fault(__LINE__, "KB kept", (int64_t)((end - start) / 1024), 1024);
+        if (end >= start + 1024 * 1024) fault(__LINE__, "KB kept", (int64_t)((end - start) / 1024), 1024);
         im_gpu_canvas_close(canvas);
     }
     static const char *const calls[] = { "IDXGIFactory2_CreateSwapChainForHwnd", "IDXGIFactory2_MakeWindowAssociation", "IDXGISwapChain1_GetBuffer", "ID3D11Device_CreateRenderTargetView" };
@@ -1120,6 +1143,7 @@ int im_main(void) {
     close_tools(&t);
     failures();
     closing_in_any_order();
+    closing_the_device_first(!software);
     two_threads();
     im_test_gpu_stats end;
     im_test_gpu_get_stats(&end, false);
