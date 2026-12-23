@@ -338,7 +338,7 @@ A header check fails when a header a shipping target exports declares a Windows 
 
 ## 12. Portable parts stay portable
 
-`draw`, `text`, `ui` and the other portable parts are built without the private header and pass the existing no-import, no-undefined-symbol check of Impossible UI, now extended to every portable part.
+Every part of `parts.json` but `cxx` is portable: `ui`, which holds the drawing and the text layout, and the parts of pictures, sound, compression, Unicode and the GPU interface. Each is built alone, for the operating system and for Windows, without the private header, and asks for nothing that it does not bring. The build of the library itself refuses one that reads the private header or names a private function.
 
 **Phase:** 1
 **Needs:** windows-host
@@ -350,15 +350,15 @@ A header check fails when a header a shipping target exports declares a Windows 
 
 **Build order:**
 
-1. Find the existing check in `tests/test_parts.py` (the freestanding allow-list). Done when: the code that applies it to `ui` is named in the commit.
-2. Apply it to every part. Done when: each portable part passes alone.
+1. Extend `compile_part_isolated` in `tests/test_parts.py`, which builds each portable part alone for the operating system. Done when: it builds each with the flags of the library for Windows too, and `cxx` is the only part left out.
+2. Refuse in `tools/link_check.py`, where the library is compiled and joined. Done when: the header and the name are each refused with the name of the part.
 
-- [ ] Build each portable part in `tests/test_parts.py` without `${CMAKE_BINARY_DIR}/generated/im_private.h` on its include path. Done when: a part that includes it fails to compile. Cheaper substitute: a review rule.
-- [ ] Apply the no-import, no-undefined-symbol check to every part in `parts.json` that is not in `windows_layer`. Done when: `llvm-nm -u` of each part's objects lists only allow-listed symbols. Cheaper substitute: checking `ui` only. **Corrected 2026-12-23: `cxx` says `"portable": false`, because it stands on the runtime and calls the public functions of `base`. Its list of names is held by `test_cxx_needs_inventory_and_planted_undef_refusal`, and this section holds that it is the only part that says so.**
-- [ ] Fail when a portable part has an undefined `im$` symbol in `tools/link_check.py`. Done when: a planted part that uses a private name fails with the portable-part diagnostic. Cheaper substitute: the generic one.
+- [x] Build each portable part in `tests/test_parts.py` without `${CMAKE_BINARY_DIR}/generated/im_private.h` on its include path. Done when: a part that includes it fails to compile, and in the build of the library `tools/link_check.py` refuses a part whose compiler read the header, by a flag, another header or a branch for Windows. Cheaper substitute: a review rule.
+- [x] Apply the no-import, no-undefined-symbol check to every part in `parts.json` that is not in `windows_layer`. Done when: what `llvm-nm` lists as undefined, less what the part and the parts it depends on define, is on the allow-list, for the operating system and for Windows, and a call behind `#ifdef _WIN32` fails with its name. Cheaper substitute: checking `ui` only. **Corrected 2026-12-23: `cxx` says `"portable": false`, because it stands on the runtime and calls the public functions of `base`. Its list of names is held by `test_cxx_needs_inventory_and_planted_undef_refusal`, and `tools/check_parts.py` refuses every other part that says so.**
+- [x] Fail when a portable part has an undefined `im$` symbol in `tools/link_check.py`. Done when: a planted part that uses a private name fails with the portable-part diagnostic, which names the part, the symbol and the file, when the library is made and at the last link. Cheaper substitute: the generic one.
 - [ ] Commit: `tests: every portable part is checked`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and a planted portable part that calls a private name fails.
+**Test checkpoint:** `python3 tools/build.py` exits 0, and `tests.test_parts.PortableParts` and `PrivateNameBoundary` pass with their planted parts.
 
 ## 13. One effective tier for build and packaging
 

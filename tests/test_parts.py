@@ -21,6 +21,7 @@ import private_desktop
 LLVM = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")) / "bin"
 EXE = ".exe" if os.name == "nt" else ""
 ALLOWED_SYMBOLS = {"memcpy", "memmove", "memset", "memcmp"}
+STACK_PROBE = "___chkstk_ms"  # the compiler itself calls it in a large frame for Windows, and src/chkstk.S has it
 OS_CFLAGS = [
     "--target=x86_64-elf",
     "-std=gnu23",
@@ -55,8 +56,16 @@ def _dependency_closure(parts, name):
     return order
 
 
-def compile_part_isolated(repo_root, parts, part_name):
-    """Copy only part_name and its declared dependency closure into a scratch tree, compile with OS flags, and check symbols."""
+def windows_flags():
+    """What the library itself is compiled with for Windows, without its folders and its outputs."""
+    ninja = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "ninja")) / f"ninja{EXE}"
+    done = subprocess.run([str(ninja), "-C", str(BUILD), "-t", "compdb", "-x"], capture_output=True, text=True, encoding="utf-8", check=True, timeout=120)
+    command = next(one["command"] for one in json.loads(done.stdout) if one["output"].replace("\\", "/").endswith("ImpossibleParts.dir/parts/mix/mix.c.obj"))
+    return ["--target=x86_64-w64-mingw32", *(word for word in command.split() if word.startswith(("-D", "-O", "-W", "-std=", "-ffree", "-fno", "-fdata", "-ffunction", "-mno")))]
+
+
+def compile_part_isolated(repo_root, parts, part_name, flags=OS_CFLAGS):
+    """Copy only part_name and its declared dependency closure into a scratch tree, compile with OS flags or others, and check symbols."""
     closure = _dependency_closure(parts, part_name)
     needs_base = any("base" in parts[name]["depends"] for name in closure)
     with tempfile.TemporaryDirectory() as tmp:
@@ -105,7 +114,7 @@ def compile_part_isolated(repo_root, parts, part_name):
             obj = obj_dir / f"{idx}_{owner}_{src_file.stem}.o"
             cmd = [
                 str(LLVM / f"clang{EXE}"),
-                *OS_CFLAGS,
+                *flags,
                 *(f"-I{d}" for d in include_dirs),
                 "-c",
                 str(src_file),
@@ -137,12 +146,12 @@ def compile_part_isolated(repo_root, parts, part_name):
                     wanted.add(words[1])
                 elif len(words) == 3 and words[1].isupper():
                     sym_type, sym_name = words[1], words[2]
-                    if sym_type in strong_types:
+                    if sym_type in strong_types and not sym_name.startswith(".refptr."):  # each object for Windows may have the same one
                         if sym_name in strong_defs:
                             return False, f"duplicate symbol definition: {sym_name} in {strong_defs[sym_name]} and {obj.name}"
                         strong_defs[sym_name] = obj.name
                     defined.add(sym_name)
-        forbidden = sorted(wanted - defined - ALLOWED_SYMBOLS)
+        forbidden = sorted(wanted - defined - ALLOWED_SYMBOLS - ({STACK_PROBE} if flags is not OS_CFLAGS else set()))
         if forbidden:
             return False, f"undefined symbols outside freestanding allowlist: {', '.join(forbidden)}"
         return True, ""
@@ -253,11 +262,44 @@ class PortableParts(unittest.TestCase):
     def test_every_part_compiles_alone_with_os_flags(self):
         data = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
         parts = {p["name"]: p for p in data["parts"]}
+        self.assertEqual([name for name, info in parts.items() if not info.get("portable", True)], ["cxx"])  # CxxLibc holds its names
         for name, info in parts.items():
-            if not info.get("portable", True):
-                continue
-            ok, msg = compile_part_isolated(ROOT, parts, name)
-            self.assertTrue(ok, f"part {name!r} failed standalone OS build: {msg}")
+            with self.subTest(name):
+                if info.get("portable", True):
+                    self.assertEqual(compile_part_isolated(ROOT, parts, name), (True, ""))
+                    self.assertEqual(compile_part_isolated(ROOT, parts, name, windows_flags()), (True, ""))  # and what #ifdef _WIN32 hides from the OS
+
+    def test_no_other_part_can_say_that_it_is_not_portable(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("a", "cxx"):
+                (root / "parts" / name).mkdir(parents=True)
+                (root / "parts" / name / "one.c").write_text("int one(void) { return 1; }\n", encoding="utf-8")
+                (root / "parts.json").write_text(json.dumps({"parts": [{"name": name, "folder": f"parts/{name}", "depends": [], "sources": [f"parts/{name}/one.c"], "portable": False}]}),
+                                                 encoding="utf-8")
+                done = _run_checker(root / "parts.json")
+                with self.subTest(name):
+                    self.assertEqual("part 'a' cannot be \"portable\": false: only cxx can" in done.stderr, name == "a", done.stderr)
+                    self.assertEqual("cannot be" in done.stderr, name == "a", done.stderr)
+
+    def test_a_part_with_the_private_header_or_a_name_of_it_fails_alone(self):
+        parts = {p["name"]: p for p in json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["parts"]}
+        windows = windows_flags()
+        for name, planted, says, flags in (("ui", '#include "im_private.h"\n', "'im_private.h' file not found", OS_CFLAGS),
+                                    ("png", '#include <im_private.h>\n', "'im_private.h' file not found", windows),
+                                    ("mix", 'extern unsigned long last(void) __asm__("im$GetLastError");\nunsigned long planted(void) { return last(); }\n', "im$GetLastError", OS_CFLAGS),
+                                    ("gpu", 'unsigned long GetTickCount(void);\nunsigned long planted(void) { return GetTickCount(); }\n', "GetTickCount", OS_CFLAGS),
+                                    ("checksum", '#ifdef _WIN32\nunsigned long GetTickCount(void);\nunsigned long planted(void) { return GetTickCount(); }\n#endif\n', "GetTickCount", windows)):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                shutil.copytree(ROOT / "include", root / "include")
+                for each in _dependency_closure(parts, name):
+                    shutil.copytree(ROOT / parts[each]["folder"], root / parts[each]["folder"], ignore=shutil.ignore_patterns("node_modules"))
+                with (root / parts[name]["sources"][0]).open("a", encoding="utf-8") as source:
+                    source.write("\n" + planted)
+                ok, said = compile_part_isolated(root, parts, name, flags)
+                self.assertFalse(ok)
+                self.assertIn(says, said)
 
     def test_windows_call_fails_standalone_os_check(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -4187,6 +4229,21 @@ class PrivateNameBoundary(unittest.TestCase):
             self.assertNotEqual(rc_b, 0, "withdrawing windows_layer exemption must fail incremental final link")
             _assert_priv_diag(o_b + e_b, "libmixed_wl.a(extra_win_probe.c.obj)", "im$GetLastError", "final_link_archive")
 
+            # A portable part that names a private function is told that it is a part.
+            image = mini_sdk / "parts/image/image.c"
+            before = image.read_bytes()
+            image.write_bytes(before + b'\nextern unsigned long last(void) __asm__("im$GetLastError");\nunsigned long planted(void) { return last(); }\n')
+            self.assertEqual(json.loads((mini_sdk / "parts.json").read_text(encoding="utf-8"))["parts"][1]["name"], "image")
+            rc_p, o_p, e_p = _run_cmd([cmake_exe, "--build", str(out_inc), "--target", "ImpossibleParts"], timeout=180)
+            self.assertNotEqual(rc_p, 0, "a portable part with a private name must fail")
+            self.assertIn("image.c.obj: portable part 'image' uses the private symbol im$GetLastError in parts/image/image.c", o_p + e_p)
+            # One that only reads the private header names nothing, and is told so by what the compiler read.
+            image.write_bytes(before + b'\n#ifdef _WIN32\n#include "../../../out_inc/generated/im_private.h"\n#endif\n')
+            rc_h, o_h, e_h = _run_cmd([cmake_exe, "--build", str(out_inc), "--target", "ImpossibleParts"], timeout=180)
+            self.assertNotEqual(rc_h, 0, "a portable part that reads the private header must fail")
+            self.assertIn("parts/image/image.c: portable part 'image' reads im_private.h", o_h + e_h)
+            image.write_bytes(before)
+
             # Restore exemption and incrementally rebuild -> succeeds.
             parts_doc["windows_layer"].append("src/extra_win_probe.c")
             (mini_sdk / "parts.json").write_text(json.dumps(parts_doc, indent=2) + "\n", encoding="utf-8")
@@ -4227,6 +4284,21 @@ class PrivateNameBoundary(unittest.TestCase):
             )
             self.assertNotEqual(rc_cf, 0)
             _assert_priv_diag(o_cf + e_cf, "custom_evil.foo", "im$GetLastError", "custom_suffix_obj")
+
+            # The final link tells an object of a portable part that it is one.
+            receipt = custom_bdir / ".objects" / f"{c_key}.json"
+            as_app = receipt.read_text(encoding="utf-8")
+            receipt.write_text(json.dumps(json.loads(as_app) | {"source_origin": "sdk", "source_rel": "parts/image/image.c"}), encoding="utf-8")
+            rc_pl, o_pl, e_pl = CxxExceptionsTlsRtti._run_kill_tree(
+                [sys.executable, "-B", link_check_py, "link",
+                 "--objects-dir", str(custom_bdir / ".objects"), "--db", str(custom_bdir / "objects.json"),
+                 "--build-dir", str(custom_bdir), "--sdk-dir", str(ROOT), "--nm", str(nm), "--",
+                 str(cc), "-nostdlib", str(custom_bdir / "custom_evil.foo"), "-o", str(work / "c.exe")],
+                timeout=60,
+            )
+            self.assertNotEqual(rc_pl, 0)
+            self.assertRegex(o_pl + e_pl, r"custom_evil\.foo: portable part 'image' uses the private symbol (__imp_)?im\$GetLastError in parts/image/image\.c")
+            receipt.write_text(as_app, encoding="utf-8")
 
             # Missing llvm-nm fails closed naming the input.
             rc_mn, o_mn, e_mn = CxxExceptionsTlsRtti._run_kill_tree(

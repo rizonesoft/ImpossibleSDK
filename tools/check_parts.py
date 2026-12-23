@@ -575,6 +575,8 @@ def load_manifest(manifest_path):
         portable = entry.get("portable", True)
         if not isinstance(portable, bool):
             raise PartsError(f"{manifest_path}: part {name!r} 'portable' must be a boolean")
+        if not portable and name != "cxx":  # it stands on the runtime of C++, and its own test holds the names that it needs
+            raise PartsError(f"{manifest_path}: part {name!r} cannot be \"portable\": false: only cxx can")
         tier = None
         if "tier" in entry:
             tier = entry["tier"]
