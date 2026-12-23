@@ -258,23 +258,30 @@ Windows takes the device away when the driver is updated, hangs or the card goes
 
 ## 8. Test hook for removing the device
 
-The Windows half of the `gpu` part carries a test hook that removes the device on demand, so loss can be tested at presentation and during a resize.
+> **Started:** 2026-12-23T07:45Z
+
+The test build of the `gpu` part takes the device of one `im_gpu` away on demand: at its next present, at its next change of size, or at once.
 
 **Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
+**Corrected 2026-12-23:** Direct3D 11 has no method that removes a device, so the hook gives `DXGI_ERROR_DEVICE_REMOVED` in place of the call of Direct3D, as the hooks of §7 do, and needs no method that `abi/tiers.json` does not list. Those work by the name of a call and by thread; this one belongs to one `im_gpu`, because §10 names the moment and not the call. The tests of the part stand in `tests/fixtures/gpu_draw_test.c`; there is no `tests/fixtures/test_gpu.c`.
+
+**Threat model:** The hook is in no program that ships: a shipping target that names it does not link, and the shipping library holds neither its file nor its mark in `struct im_gpu`. What was asked for one `im_gpu` never strikes another, on the same thread or not. It strikes once, at the call it was asked for: other calls of Direct3D before it work, a present or a change of size that Windows is not asked for (a hidden window, the same size) leaves it waiting, and `im_gpu_recreate` and `im_gpu_close` take it back. After it strikes, the `im_gpu` is lost by the rules of §7.
+
 **Build order:**
 
-1. Write `src/gpu/test_hook.c` compiled into test programs only. Done when: a shipping target referencing it fails to link.
-2. Use it in `tests/fixtures/test_gpu.c`. Done when: the device is removed on request.
+1. Write `src/gpu/test_hook.c` and add it to `ImpossibleGpuTest` in `cmake/ImpossibleSDK.cmake`. Done when: a shipping target that references it fails to link.
+2. Use it in `tests/fixtures/gpu_draw_test.c`. Done when: each moment loses the device there and nowhere else.
 
-- [ ] Add `im_test_gpu_remove_device(im_gpu *, when)` in `src/gpu/test_hook.c`, built only through `impossible_add_test_program` of `D09 T02 §1`. Done when: a shipping target using it fails to link. Cheaper substitute: an environment variable.
-- [ ] Choose `when` among next present, next resize and now, in `src/gpu/test_hook.c`. Done when: each fires its loss at that call and no other. Cheaper substitute: now only.
-- [ ] Use the supported removal call of the device, listed in `methods`, in `src/gpu/test_hook.c`. Done when: the hook adds no unlisted method. Cheaper substitute: killing the driver. **Corrected 2026-12-01:** Direct3D 11 has no `RemoveDevice` COM method on `ID3D11Device` (only `GetDeviceRemovedReason` to query removal after the fact); `src/gpu/test_hook.c` injects `DXGI_ERROR_DEVICE_REMOVED` at the `src/gpu/` D3D11 call boundary on next present, next resize, or now without adding any unlisted COM method.
+- [ ] Add `im_test_gpu_remove_device(im_gpu *, im_test_gpu_moment)` in `src/gpu/test_hook.c`, declared in `src/gpu/gpu_hooks.h` and compiled only into `ImpossibleGpuTest`. Done when: the shipping consumer in `tests/test_gpu.py` that names it fails to link with its name in the message, and `ImpossibleGpu` has no `test_hook.c`. Cheaper substitute: an environment variable.
+- [ ] Choose the moment among the next present, the next change of size and now, by one line before `Present` and one before `ResizeBuffers` in `src/gpu/device.c` that is empty in a shipping build. Done when: a table in `tests/fixtures/gpu_draw_test.c` arms each moment, makes the other calls first and sees them work, and only the chosen call answers `IM_GPU_LOST`. Cheaper substitute: now only.
+- [ ] Keep it to its `im_gpu` in `src/gpu/gpu_state.h`. Done when: with two of them on one thread and a window each, arming one leaves the present and the change of size of the other alone, and a recreated or closed one has nothing waiting. Cheaper substitute: the next call of the thread.
+- [ ] Add no method: `src/gpu/test_hook.c` calls only wrappers of `src/gpu/im_d3d.h`. Done when: `python3 tools/gen_imports.py --d3d-header src/gpu/im_d3d.h --check` exits 0 with that file unchanged. Cheaper substitute: killing the driver.
 - [ ] Commit: `gpu: a test hook to remove the device`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and a shipping target that references the hook fails to link.
+**Test checkpoint:** `python3 tools/build.py --no-test` and `python3 -m unittest tests.test_gpu` exit 0, and a shipping target that references the hook fails to link.
 
 ## 9. GPU proof sample and start-up failures
 
