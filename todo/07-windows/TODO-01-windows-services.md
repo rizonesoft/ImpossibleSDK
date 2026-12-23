@@ -620,7 +620,7 @@ Filed from `D07 T01 §17` completion review (`docs/reviews/07-windows/D07-T01-s1
 1. Build `samples/services/` exercising each Windows service through public SDK headers at its documented tier. Done when: `tools/check_imports.py` passes and the sample compiles cleanly.
 2. Run `samples/services/` on Windows and on the Linux POSIX fakes in `python3 tools/build.py`. Done when: both host runs exit 0.
 
-- [ ] Build a runnable services sample program in `samples/services/` exercising each Windows service (`§1` through `§18`, the local date query in `§41`, the host services in `§42` and the paint at once in `§47`) through the public SDK headers with no Windows import outside `src/`. Done when: `samples/services/` compiles and links at the documented tier and passes `tools/check_imports.py`. Cheaper substitute: header-only compile check.
+- [ ] Build a runnable services sample program in `samples/services/` exercising each Windows service (`§1` through `§18`, the local date query in `§41`, the host services in `§42` and the paint at once in `§47`, `im_window_paint_now`) through the public SDK headers with no Windows import outside `src/`. Done when: `samples/services/` compiles and links at the documented tier and passes `tools/check_imports.py`. Cheaper substitute: header-only compile check.
 - [ ] Run `samples/services/` on Windows and run the same service tests against the POSIX fakes on Linux. Done when: both Windows and fake-host runs pass in `python3 tools/build.py`. Cheaper substitute: fake-only run.
 - [ ] Commit: `samples: runnable Windows services sample`
 
@@ -1424,6 +1424,8 @@ A program that has slow work of its own to do after an input, such as saving, ha
 - [x] Say in `docs/guide/first-window.md` when to use it and when not. Done when: its example asks for a rectangle, paints at once, does slow work after and says what false means, and the check of the guides builds that example. Cheaper substitute: the comment in the header.
 - [x] Name §47 in the sample of §19. Done when: its item lists this function. Cheaper substitute: none.
 - [ ] Commit: `windows: a window can be painted at once`
+
+**Checkpoint run 2026-12-23** on the code of `f0d1327c`: `python3 -m unittest -v tests.test_boundary` ran 18 tests, 17 passed and `test_site_publishes_im_memory_and_im_context_headings_and_fresh_first_window` stopped for want of the console sample, which that build had left out; with it built, that test passed alone. Before the function was written the test did not compile (`im_window_paint_now` undeclared). Each planted fault failed `test_paint_now` by name.
 
 **Test checkpoint:** `python3 -m unittest tests.test_boundary` passes on Windows, and fails with each of these planted: a return without a paint, always false, always true, a paint within a paint, a paint with nothing asked for, and an event during the call.
 
