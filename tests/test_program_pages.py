@@ -816,7 +816,12 @@ class Drift(Program):
         proofs = [i for i, step in enumerate(steps) if "--proof python" in step]
         self.assertEqual((len(needs), len(proofs)), (1, 3))
         self.assertLess(needs[0], proofs[0])
+        for step in steps[proofs[0] + 1:]:  # they go on after a fault of another, but never without what they need
+            self.assertIn("if: ${{ !cancelled() && steps.needs.outcome == 'success' }}", step)
         step = steps[needs[0]]
+        self.assertIn("\n        id: needs\n", step)
+        self.assertIn("\n            python -m pip install --disable-pip-version-check -r $needs\n            if ($LASTEXITCODE) { exit $LASTEXITCODE }\n", step)
+        self.assertIn("\n            if (Select-String -Quiet '^playwright\\b' $needs) { python -m playwright install --with-deps chromium }\n", step)
         self.assertIn('$needs = "program/tools/ci-requirements.txt"', step)
         self.assertIn("if (Test-Path $needs)", step)  # most programs need nothing
         self.assertNotIn("GH_TOKEN", step)
