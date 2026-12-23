@@ -2180,8 +2180,10 @@ class TestBuildPathToolchain(unittest.TestCase):
             if ninja_path.is_file():
                 ninja_text = ninja_path.read_text(encoding="utf-8")
                 blocks = ninja_text.split("\nbuild ")
+                manifest = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
+                test_only = set(manifest["windows_layer_test"])  # of the layer too, and in the libraries of tests alone
                 win_expected = {
-                    *(name for name in json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["windows_layer"] if name.endswith(".c")),
+                    *(name for name in manifest["windows_layer"] if name.endswith(".c")), *test_only,
                     *json.loads((ROOT / "parts/cxx/runtime_sources.json").read_text(encoding="utf-8"))["windows_sources"],
                 }
                 seen_with_inc = set()
@@ -2198,6 +2200,8 @@ class TestBuildPathToolchain(unittest.TestCase):
                         )
                         if has_inc:
                             self.assertIsNotNone(matched, f"non-Windows-layer source received -include im_private.h: {first}")
+                            if matched in test_only:
+                                self.assertRegex(first, r"CMakeFiles/\w*Test\.dir/", f"{matched} is in a library that ships")
                             seen_with_inc.add(matched)
                         elif matched is not None:
                             self.fail(f"Windows-layer source missing -include im_private.h in FLAGS: {first}")
