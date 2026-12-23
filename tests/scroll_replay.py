@@ -98,6 +98,30 @@ def replay(exe, trace, run, lates):
     return {late: stood[n * count:(n + 1) * count] for n, late in enumerate(lates)}
 
 
+AMOUNT = {"LargeDecrement": 0, "SmallDecrement": 1, "NoAmount": 2, "LargeIncrement": 3, "SmallIncrement": 4}
+# What the recorder asked of the real view's provider: 1 is SetScrollPercent, 2 is Scroll, and between them what was set before it.
+ASKED = {
+    "read": (0, 0, 0), "percent 50 25": (1, 50, 25), "percent none 75": (1, -1, 75), "percent 101 10": (1, 101, 10), "percent -2 10": (1, -2, 10),
+    "scroll small down": (2, AMOUNT["NoAmount"], AMOUNT["SmallIncrement"]), "scroll large both": (2, AMOUNT["LargeIncrement"], AMOUNT["LargeDecrement"]),
+    "disabled percent 10 10": (1, 10, 10), "across off percent 10 10": (1, 10, 10),
+}
+
+
+def provider(exe, trace):
+    """For each question, what the real view answered 700 ms after it and what ours does: (refused, across, down, percents, sizes, offsets)."""
+    said = ["init", "size 0 " + " ".join(str(int(trace[k] * ONE)) for k in ("width", "height", "content_width", "content_height")), f"place 0 {500 * ONE} {1000 * ONE} 0"]
+    for n, one in enumerate(trace["provider"], 1):
+        how, across, down = ASKED[one["what"]]
+        off = one["what"].startswith("disabled")
+        said += [f"enable {n * 1000} {int(not off)}", f"set 0 0 {int(not one['what'].startswith('across off'))} 1 0 0 0"]
+        said += [f"ask {n * 1000} {how} {" ".join(str(x if how == 2 else -2**31 if x == -1 else x * ONE) for x in (across, down))}", f"at {n * 1000 + 700}", f"ask {n * 1000 + 700} 0 0 0"]
+    done = subprocess.run([str(exe)], input="\n".join(said) + "\n", capture_output=True, text=True, timeout=60, check=True)
+    answers = [[int(x) for x in line.split()[1:]] for line in done.stdout.splitlines() if line.startswith("ask")]
+    for one, asked, after in zip(trace["provider"], answers[::2], answers[1::2], strict=True):
+        real = bool(one["error"]), one["across"], one["down"], *one["percent"], *one["size"], *one["offset"]
+        yield one["what"], real, (asked[0] != 0, bool(after[2]), bool(after[3]), *(x / ONE for x in after[4:]))
+
+
 def bars(exe, trace):
     """([(time, change)] of the real view, the same of ours) from the pointer's first move on: which bars show, and the square between them."""
     real, does, last = [], [], None
@@ -107,11 +131,17 @@ def bars(exe, trace):
             stands = {"NoIndicator": 0, "TouchIndicator": 1, "MouseIndicator": 2}[now["ScrollingIndicatorStates"]], 0 if now["square"] == "gone" else float(now["square"])
             real.append((one["at"], stands))
             continue
+        if "told" in one:
+            continue
         at, what = one["at"], one["what"]
         if what == "finger drags":
             does += [(at + 16 * n, "touch", (min(n, 2) if n in (0, 1) else 2 if n == 16 else 1, 300 * ONE, (250 - 6 * min(n, 15)) * ONE)) for n in range(17)]
         elif what in ("off", "on"):
             does.append((at, "enable", (what == "on",)))
+        elif what.startswith("mouse out"):
+            does.append((at, "mouse", (460 * ONE, 120 * ONE)))
+        elif what.startswith("mouse along"):
+            does += [(at + 50 * n, "mouse", ((394 if "bar" in what else 100 + 4 * n) * ONE, (100 + 4 * n if "bar" in what else 120) * ONE)) for n in range(10)]
         elif what != "rest":
             x, y = {"mouse over the content": (100, 100), "mouse over the upright bar": (394, 120), "mouse over the content again": (100, 120)}[what]
             does += [(at, "mouse", (x * ONE, y * ONE))] + ([(at + 100, "mouse", (110 * ONE, y * ONE))] if y == 100 else [])
