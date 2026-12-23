@@ -270,16 +270,17 @@ def _digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def _take(capture, state, theme, scale=SCALE):
+def _take(capture, state, theme, scale=SCALE, repository=None):
     """The bytes of one picture. The program gets a new empty folder for its settings, so it shows nothing of this computer. In WSL
-    that folder is on a disk of Windows: over the file share between the two a program can hold no file lock."""
+    that folder is on a disk of Windows, the one that the program's repository names if it names one: over the file share between
+    the two a program can hold no file lock."""
     with contextlib.ExitStack() as stack:
         try:
-            folder = stack.enter_context(windows_capture.capture_temp_dir("impossible-page-"))
+            folder = stack.enter_context(windows_capture.capture_temp_dir("impossible-page-", repository))
+            out, home = folder / "out", folder / "home"
+            out.mkdir(), home.mkdir()
         except (OSError, RuntimeError) as error:
             raise PageError([f"{state}, {theme}: no folder for the picture: {error}"]) from None
-        out, home = folder / "out", folder / "home"
-        out.mkdir(), home.mkdir()
         env = {**os.environ, **{name: private_desktop._wsl_to_win(home) for name in ("LOCALAPPDATA", "APPDATA", "USERPROFILE")}, "USERNAME": "person", "COMPUTERNAME": "computer"}
         try:
             done = private_desktop.run([str(capture), "--design-state", state, "--theme", theme, "--scale", str(scale), "--out", private_desktop._wsl_to_win(out)],
@@ -292,7 +293,7 @@ def _take(capture, state, theme, scale=SCALE):
         return picture.read_bytes()
 
 
-def _obeyed(capture, taken, others):
+def _obeyed(capture, taken, others, root):
     """What shows that the program did not heed the state, the theme or the scale it was asked for."""
     faults, seen = [], dict(others)
     for (name, theme), picture in taken.items():
@@ -300,7 +301,7 @@ def _obeyed(capture, taken, others):
         if other != (name, theme):
             faults.append(f"{name}, {theme}: the picture is the same as that of {', '.join(other)}")
         try:
-            large, small = png_look.size(picture), png_look.size(_take(capture, name, theme, 100))
+            large, small = png_look.size(picture), png_look.size(_take(capture, name, theme, 100, root))
         except png_look.PngError as error:
             faults.append(f"{name}, {theme}: the picture at 100 percent {error}")
             continue
@@ -339,7 +340,7 @@ def screenshots(program, built=None, write=False, look=False):
             kept |= {digest: (name, theme) for theme, digest in has.items()}
             continue
         if look:
-            now = {(name, theme): _take(capture, name, theme) for theme in paths}
+            now = {(name, theme): _take(capture, name, theme, repository=root) for theme in paths}
             if all(path.is_file() and now[name, theme] == path.read_bytes() for theme, path in paths.items()):
                 bad = [f"{name}, {theme}: the picture {fault}" for (_, theme), picture in now.items() if (fault := png_look.fault(picture))]
                 faults += bad
@@ -350,14 +351,14 @@ def screenshots(program, built=None, write=False, look=False):
             continue
         for theme, path in paths.items():
             try:
-                taken[path] = asked[name, theme] = _take(capture, name, theme)
-                fault = png_look.fault(taken[path]) or (None if _take(capture, name, theme) == taken[path] else "is another one each time")
+                taken[path] = asked[name, theme] = _take(capture, name, theme, repository=root)
+                fault = png_look.fault(taken[path]) or (None if _take(capture, name, theme, repository=root) == taken[path] else "is another one each time")
                 if fault:
                     raise PageError([f"{name}, {theme}: the picture {fault}"])
             except PageError as error:
                 faults += error.faults
         new[name] = {"program": of, "scale": SCALE, **{theme: _digest(taken[path]) for theme, path in paths.items() if path in taken}}
-    faults = faults or _obeyed(capture, asked, kept)
+    faults = faults or _obeyed(capture, asked, kept, root)
     if faults:
         raise PageError(faults)
     if write and (taken or new != old):

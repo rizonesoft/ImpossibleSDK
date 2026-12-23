@@ -157,7 +157,7 @@ class WindowsCaptureUnitTests(unittest.TestCase):
             for folder in (sdk / ".conclave", app / ".conclave", linux, r, c):
                 folder.mkdir(parents=True)
 
-            def found(ours="", its="", drives=(c,), answer=None):
+            def found(ours="", its="", drives=(c,), answer=None, wsl=True):
                 """The place for these settings of the SDK and of the application, when Windows has these drives."""
                 (sdk / ".conclave/local.toml").write_text(ours, encoding="utf-8")
                 (app / ".conclave/local.toml").write_text(its, encoding="utf-8")
@@ -168,7 +168,7 @@ class WindowsCaptureUnitTests(unittest.TestCase):
                     if answer:
                         raise answer
                     return False
-                with mock.patch.object(windows_capture, "SDK_ROOT", sdk), mock.patch.object(windows_capture, "is_wsl", return_value=True), \
+                with mock.patch.object(windows_capture, "SDK_ROOT", sdk), mock.patch.object(windows_capture, "is_wsl", return_value=wsl), \
                         mock.patch.object(windows_capture, "SCRATCH", (str(r / "scratch"), str(c / "Temp"))), \
                         mock.patch.object(windows_capture.subprocess, "run", side_effect=answer or stalled), \
                         mock.patch.object(windows_capture, "_is_local_windows_drive_dir", side_effect=drive):
@@ -186,6 +186,11 @@ class WindowsCaptureUnitTests(unittest.TestCase):
             self.assertTrue((r / "scratch").is_dir())
             self.assertEqual(found(setting(c / "ours"), drives=(r, c)), c / "ours")
             self.assertEqual(found(setting(c / "ours"), setting(c / "its"), drives=(r, c)), c / "its")
+            before = [*c.iterdir()]
+            for ours in ("", setting(c / "none"), setting("R:/scratch")):
+                with self.subTest(linux=ours):
+                    self.assertIsNone(found(ours, wsl=False))
+            self.assertEqual([*c.iterdir()], before)  # a Linux without Windows makes no folder for it
 
     def test_find_windows_python_precedence_and_missing_error(self):
         # Explicit WINDOWS_PYTHON with spaces takes highest precedence (and is validated as Windows Python 3.10+).

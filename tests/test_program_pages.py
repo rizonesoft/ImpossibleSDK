@@ -289,12 +289,17 @@ class Screenshots(Program):
                 mock.patch.object(program_pages.windows_capture, "is_wsl", return_value=True), \
                 self.assertRaisesRegex(program_pages.PageError, "first-run, dark: no folder for the picture"):
             program_pages._take(self.capture, "first-run", "dark")
+        with mock.patch.object(Path, "mkdir", side_effect=OSError(28, "No space left on device")), \
+                mock.patch.object(program_pages.windows_capture, "_scratch_base_dir", return_value=self.root) as place, \
+                self.assertRaisesRegex(program_pages.PageError, "first-run, light: no folder for the picture: .*No space left"):
+            program_pages._obeyed(self.capture, {("first-run", "light"): png([[1, 2], [3, 4]])}, {}, self.root)
+        place.assert_called_once_with(self.root)  # the setting of the program's own repository goes first
 
     def test_screenshot_that_is_kept_is_held_to_the_same_rules(self):
         draw = lambda *square: png([[v for x in range(square[3]) for v in (square[:3] if 9 < x < 90 and 9 < y < 90 else (x % 256, y % 256, 9))] for y in range(square[3])], colour=2)  # noqa: E731
         good = {(n, t, s): draw(i * 40, j * 90, 7, s * 2 + 200) for i, n in enumerate(("one", "two")) for j, t in enumerate(program_pages.THEMES) for s in (200,)}
         good |= {(n, t, 100): draw(1, 2, 3, 300) for n in ("one", "two") for t in program_pages.THEMES}
-        with mock.patch.object(program_pages, "_take", lambda capture, name, theme, scale=200: good[name, theme, scale]):
+        with mock.patch.object(program_pages, "_take", lambda capture, name, theme, scale=200, repository=None: good[name, theme, scale]):
             self.name("one", "two")
             program_pages.screenshots(self.root, write=True)
             kept = dict(good)
