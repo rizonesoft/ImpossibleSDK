@@ -195,6 +195,21 @@ static void test_zoom_with_ctrl(void) {
     CHECK(at > U(99.9) && at < U(100.1));
 }
 
+static void test_other_theme_and_density(void) {
+    im_scroll_view *v = fresh(&one, 900, 900);
+    im_palette other = palette;
+    other.theme = IM_THEME_HIGH_CONTRAST;
+    CHECK(im_scroll_view_set_palette(v, &other, 0u));
+    im_palette now;
+    CHECK(im_engine_states_palette(&v->sm, &now) && now.theme == IM_THEME_HIGH_CONTRAST);
+    other.theme = (im_theme)(IM_THEME_HIGH_CONTRAST + 1);
+    CHECK(!im_scroll_view_set_palette(v, &other, 0u));
+    const im_rect place = im_scroll_view_viewport(v), bar = im_scroll_view_bar_rect(v, 1);
+    CHECK(im_scroll_view_set_density(v, 1) && v->density == 1 && !im_scroll_view_set_density(v, 2));
+    const im_rect place2 = im_scroll_view_viewport(v), bar2 = im_scroll_view_bar_rect(v, 1);
+    CHECK(!memcmp(&place, &place2, sizeof place) && !memcmp(&bar, &bar2, sizeof bar));
+}
+
 static void *heap_alloc(void *ctx, size_t n) { (void)ctx; return malloc(n); }
 static void *heap_realloc(void *ctx, void *p, size_t old, size_t n) { (void)ctx; (void)old; return realloc(p, n); }
 static void heap_free(void *ctx, void *p, size_t n) { (void)ctx; (void)n; free(p); }
@@ -293,6 +308,7 @@ int main(void) {
     test_a_finger();
     test_wheel_and_keys();
     test_zoom_with_ctrl();
+    test_other_theme_and_density();
     test_painting();
     test_peer();
     test_states_are_of_the_template();

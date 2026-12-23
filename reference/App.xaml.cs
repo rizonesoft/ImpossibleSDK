@@ -909,6 +909,12 @@ public partial class App : Application
                 if (string.IsNullOrEmpty(childSpec.Id)) childSpec.Id = $"{caseId}.child";
                 vb.Child = CreateElement(childSpec, scaleFactor, pendingStates, isChild: true);
             }
+            else if (el is ScrollView scroller && spec.Children.Count == 1)
+            {
+                var childSpec = spec.Children[0];
+                if (string.IsNullOrEmpty(childSpec.Id)) childSpec.Id = $"{caseId}.content";
+                scroller.Content = CreateElement(childSpec, scaleFactor, pendingStates, isChild: true);
+            }
             else if (el is ContentControl cc && spec.Children.Count == 1)
             {
                 var childSpec = spec.Children[0];
@@ -997,6 +1003,18 @@ public partial class App : Application
                 }
                 el.Shadow = new ThemeShadow();
                 break;
+            case "View" when el is ScrollView scrolled:
+            {
+                // [offset x, offset y, zoom] once the view has its presenter: before that a request is lost.
+                var view = val.EnumerateArray().Select(n => n.GetDouble()).ToArray();
+                scrolled.Loaded += (_, _) =>
+                {
+                    scrolled.ZoomTo((float)view[2], System.Numerics.Vector2.Zero, new ScrollingZoomOptions(ScrollingAnimationMode.Disabled));
+                    scrolled.ScrollTo(view[0] * scaleFactor, view[1] * scaleFactor,
+                        new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
+                };
+                break;
+            }
             case "Title" when el is TitleBar title:
                 title.Title = val.GetString() ?? "";
                 break;

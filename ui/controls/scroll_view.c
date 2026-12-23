@@ -111,7 +111,7 @@ void im_scroll_view_destroy(im_scroll_view *ctl) {
 }
 
 bool im_scroll_view_set_palette(im_scroll_view *ctl, const im_palette *palette, uint32_t now_ms) {
-    return ctl && palette && im_engine_states_refresh_theme(&ctl->sm, palette, now_ms);
+    return ctl && palette && (unsigned)palette->theme <= IM_THEME_HIGH_CONTRAST && im_engine_states_refresh_theme(&ctl->sm, palette, now_ms);
 }
 
 static uint32_t peer_flags(const im_scroll_view *ctl) {
@@ -133,6 +133,12 @@ void im_scroll_view_set_enabled(im_scroll_view *ctl, bool enabled, uint32_t now_
     if (has_peer(ctl)) (void)im_peer_set_state_flags(ctl->peer_tree, ctl->peer_id, peer_flags(ctl));
     if (!ctl->auto_hide) im_state_indicator(ctl, now_ms);
     im_state_separator(ctl, false, now_ms);
+}
+
+bool im_scroll_view_set_density(im_scroll_view *ctl, int density) {
+    if (!ctl || density < 0 || density > 1) return false;
+    ctl->density = density;
+    return true;
 }
 
 void im_scroll_view_set_rtl(im_scroll_view *ctl, bool rtl) {

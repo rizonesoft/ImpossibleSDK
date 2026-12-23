@@ -4588,6 +4588,37 @@ class LiveReference(unittest.TestCase):
                 with self.subTest(case=row["id"]):
                     self.compare_dialog(tmp, out, specs[row["id"]], row, palette)
 
+    def compare_scroll(self, tmp, out, spec, record, colors):
+        import run as ref_run
+        import test_ui
+        from scroll_window import DUMP, check_pixels, check_scroll_dump
+
+        width, height = (round(spec["frame"][k] * spec["scale"]) for k in ("width", "height"))
+        self.assertEqual((record["id"], record["flow_direction"], record["scale"], record["width"], record["height"]),
+                         (spec["id"], spec["flow_direction"], spec["scale"], width, height))
+        kv = test_ui.Drawing._spec_to_control_file_kv(spec, width, height, colors, [])
+        source = Path(tmp) / "scroll.txt"
+        source.write_text("\n".join([*kv, "scroll_dump=1", ""]), encoding="utf-8")
+        run = ref_run.run_cmd(str(_test_binary("control-shots.exe")), "--control-file", ref_run.to_win_path(source),
+                              capture_output=True, timeout=60)
+        check_scroll_dump(spec, run.stdout[:DUMP], record)
+        check_pixels(spec["id"], (out / record["file"]).read_bytes(), run.stdout[DUMP:])
+
+    def test_live_scroll_view(self):
+        import run as ref_run
+        from scroll_window import state_matrix
+        specs = {s["id"]: s for s in state_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_view.json"))
+                 if s["theme"] != "Contrast"}
+        self.assertEqual(len(specs), 15*8)
+        with tempfile.TemporaryDirectory(dir=ref_run.host_temp_root(), prefix="scroll-") as tmp:
+            out = Path(tmp) / "out"
+            ref_run.run_reference(self._ref_exe, out, snapshotted_specs=specs, work_dir=tmp)
+            rows = json.loads((out / "cases.json").read_text(encoding="utf-8"))["cases"]
+            self.assertCountEqual([row["id"] for row in rows], specs.keys())
+            for row in rows:
+                with self.subTest(case=row["id"]):
+                    self.compare_scroll(tmp, out, specs[row["id"]], row, ["FF000000"]*7)
+
     def compare_menu(self, tmp, out, spec, record, colors):
         import run as ref_run
         import test_ui
@@ -4921,6 +4952,11 @@ class LiveReference(unittest.TestCase):
                        if s["theme"] == "Contrast"}
             self.assertEqual(len(dialogs), 19*4)
             contrast.update(dialogs)
+            from scroll_window import state_matrix as scroll_matrix
+            scrolls = {s["id"]: s for s in scroll_matrix(ref_run.load_case_specs(ROOT / "reference/cases/scroll_view.json"))
+                       if s["theme"] == "Contrast"}
+            self.assertEqual(len(scrolls), 15*4)
+            contrast.update(scrolls)
             case_file = Path(tmp) / "caption-contrast.json"
             case_file.write_text(json.dumps({"cases": [{**s, "theme": "Default"} for s in contrast.values()]}),
                                  encoding="utf-8")
@@ -4996,6 +5032,10 @@ class LiveReference(unittest.TestCase):
                 if cid in menus:
                     with self.subTest(case=cid):
                         self.compare_menu(tmp, hc_dir, spec, item, colors)
+                    continue
+                if cid in scrolls:
+                    with self.subTest(case=cid):
+                        self.compare_scroll(tmp, hc_dir, spec, item, colors)
                     continue
                 self.assertEqual(item["state"], spec["state"], cid)
                 w, h = (round(spec["frame"][k]*spec["scale"]) for k in ("width", "height"))

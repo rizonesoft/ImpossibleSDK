@@ -4100,6 +4100,10 @@ class Drawing(unittest.TestCase):
                            f"menu_checked={int(bool(fields.get('IsChecked')))}",
                            f"menu_disabled={int(not fields.get('IsEnabled', True))}",
                            f"menu_hint={_esc(fields.get('KeyboardAcceleratorTextOverride', ''))}"])
+        if ctrl_kind == "ScrollView":
+            size, view = spec["children"][0]["properties"], props.get("View", [0, 0, 1])
+            kv.extend([f"scroll_w={size['Width']}", f"scroll_h={size['Height']}", f"scroll_x={view[0]}", f"scroll_y={view[1]}",
+                       f"scroll_zoom={round(view[2] * 100)}"])
         if ctrl_kind == "TitleBar":
             for field, key in (("back", "IsBackButtonVisible"), ("pane", "IsPaneToggleButtonVisible"),
                                ("left_header", "LeftHeader"), ("right_header", "RightHeader"), ("icon", "IconSource")):

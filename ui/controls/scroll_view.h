@@ -62,7 +62,7 @@ typedef struct im_scroll_view {
     bool auto_hide;            /* false: the user has Windows always show scroll bars */
     bool is_enabled;
     bool flow_rtl;
-    int density;
+    int density;               /* 0 standard, 1 compact */
     im_fixed text_scale;
     bool prefer_mouse;         /* the last pointer was a mouse or a pen */
     bool showing_mouse;
@@ -88,6 +88,10 @@ bool im_scroll_view_set_palette(im_scroll_view *ctl, const im_palette *palette, 
 
 /* Enable or disable the control: a disabled one takes no input. */
 void im_scroll_view_set_enabled(im_scroll_view *ctl, bool enabled, uint32_t now_ms);
+
+/* 0 for standard, 1 for compact. WinUI's compact sizes (DensityStyles/Compact.xaml) leave the view itself as it is, so this is
+   for the controls in it to read. False for any other number. */
+bool im_scroll_view_set_density(im_scroll_view *ctl, int density);
 
 /* Set RTL mirroring: Left and Right, Home and End change places, and the vertical bar stands on the left. */
 void im_scroll_view_set_rtl(im_scroll_view *ctl, bool rtl);

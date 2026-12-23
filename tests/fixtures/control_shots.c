@@ -8,6 +8,7 @@
 #include "controls/listview.h"
 #include "controls/textbox.h"
 #include "controls/toggle.h"
+#include "controls/scroll_view.h"
 #include "controls/tooltip.h"
 #include "controls/title_bar.h"
 #include "../../samples/gallery/caption_dump.h"
@@ -614,6 +615,28 @@ static bool inspect_hosted_caption(im_title_bar *bar) {
     return im_peer_set_focus(bar->tree,bar->peer)==IM_PEER_OK && inspect_caption(bar);
 }
 
+bool gallery_page_scroll_view(im_surface *s, im_rect bounds, im_fixed width, im_fixed height, const im_fixed view[3], uint32_t frame_argb,
+                              uint32_t board_argb, const char *state, bool rtl, bool (*inspect)(im_scroll_view *));
+
+/* 14 int32 in front of the pixels: the viewport, the origin of the content, its zoom, both percents and both view sizes of the
+   automation peer, its role, its patterns, and whether the view is enabled. */
+static bool inspect_scroll_view(im_scroll_view *view) {
+    im_allocator alloc = {sa_alloc, sa_realloc, sa_free, NULL};
+    im_peer_tree tree;
+    im_peer_id id;
+    im_peer_info info;
+    im_peer_scroll_info at;
+    if (im_peer_tree_init(&tree, alloc) != IM_PEER_OK || im_scroll_view_create_peer(view, &tree, IM_PEER_NONE, &id) != IM_PEER_OK ||
+        im_peer_get_info(&tree, id, &info) != IM_PEER_OK || im_peer_scroll_get(&tree, id, &at) != IM_PEER_OK) return false;
+    const im_rect place = im_scroll_view_viewport(view);
+    im_fixed x, y;
+    im_scroll_view_origin(view, &x, &y);
+    const int32_t dump[14] = {place.left, place.top, place.right, place.bottom, x, y, view->scroller.zoom, at.horizontal_percent, at.vertical_percent,
+                              at.horizontal_view_size, at.vertical_view_size, info.role, (int32_t)info.pattern_mask, view->is_enabled};
+    im_peer_tree_destroy(&tree);
+    return write_all(GetStdHandle(STD_OUTPUT_HANDLE), dump, sizeof dump);
+}
+
 bool gallery_page_menu(im_surface *surface, const im_menu_options *options, const im_menu_item *items,
                        size_t count, const im_input_event *events, size_t event_count, bool (*inspect)(im_menu *));
 
@@ -1037,7 +1060,8 @@ static int emit_control_file(HANDLE out) {
     char hints[16][128];
     unsigned menu_count = 0, key_count = 0;
     int menu_keys[32];
-    bool menu_dump = false;
+    bool menu_dump = false, scroll_dump = false;
+    int scroll_size[2] = {0}, scroll_view[3] = {0, 0, 100};
     lv_shot_items lv_items;
     lv_items.count = 0;
     uint32_t accents[7] = ACCENTS;
@@ -1097,6 +1121,12 @@ static int emit_control_file(HANDLE out) {
             if (dialog.count>=16 || !parse_int_c(v,&step) || step<=0 || step>=1536) return 3;
             dialog.steps[dialog.count++]=step;
         }
+        else if (str_eq_c(k, "scroll_dump")) { if (!str_eq_c(v, "1")) return 3; scroll_dump = true; }
+        else if (str_eq_c(k, "scroll_w")) { if (!parse_int_c(v, &scroll_size[0])) return 3; }
+        else if (str_eq_c(k, "scroll_h")) { if (!parse_int_c(v, &scroll_size[1])) return 3; }
+        else if (str_eq_c(k, "scroll_x")) { if (!parse_int_c(v, &scroll_view[0])) return 3; }
+        else if (str_eq_c(k, "scroll_y")) { if (!parse_int_c(v, &scroll_view[1])) return 3; }
+        else if (str_eq_c(k, "scroll_zoom")) { if (!parse_int_c(v, &scroll_view[2])) return 3; }
         else if (str_eq_c(k,"menu_dump")) { if (!str_eq_c(v,"1")) return 3; menu_dump=true; }
         else if (str_eq_c(k,"menu_click") || str_eq_c(k,"menu_access_n")) {
             if (key_count>=32 || !str_eq_c(v,"1")) return 3;
@@ -1325,6 +1355,18 @@ static int emit_control_file(HANDLE out) {
             }
             if (!matched) return 3;
         }
+    } else if (str_eq_c(kind, "ScrollView")) {
+        /* The colours of the two borders in reference/cases/scroll_view.json. */
+        const im_fixed view[3] = {scroll_view[0] * IM_ONE, scroll_view[1] * IM_ONE, (im_fixed)((int64_t)scroll_view[2] * IM_ONE / 100)};
+        const bool known = str_eq_c(state_s, "Normal");
+        im_layer_ctx layers;
+        if (!im_layer_init(&layers, &s, alloc, 0u)) return 1;
+        s.layers = &layers;
+        const bool drawn = gallery_page_scroll_view(&s, bounds_dip, scroll_size[0] * IM_ONE, scroll_size[1] * IM_ONE, view, 0xFFC04010u, 0xFF2060A0u,
+                                                    known ? "NoIndicator" : state_s, rtl, scroll_dump ? inspect_scroll_view : NULL);
+        im_layer_destroy(&layers);
+        s.layers = NULL;
+        if (!drawn) return 1;
     } else if (str_eq_c(kind, "ToolTip")) {
         im_tooltip_service svc;
         im_tooltip_service_init(&svc);
