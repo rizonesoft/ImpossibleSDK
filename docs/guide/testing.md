@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=4 sources=tools/visual_page.py,reference/run.py,.github/workflows/build.yml,scripts/build_scope.py,reference/live_job.py,tools/prove.py,tools/build.py,tools/check_imports.py,tools/header_check.py,tests/test_seed.py,tests/test_ui.py,tools/winvm/live.py reviewed=2026-12-23 -->
+<!-- page: group="Guide" order=4 sources=tools/visual_page.py,reference/run.py,.github/workflows/build.yml,scripts/build_scope.py,reference/live_job.py,tools/prove.py,tools/build.py,tools/check_imports.py,tools/header_check.py,tools/source_check.py,tests/test_seed.py,tests/test_ui.py,tools/winvm/live.py reviewed=2026-12-23 -->
 # Testing on Windows
 
 How do you prove a program works? Build it in WSL or on Windows, and let Windows itself run the tests against the same files.
@@ -8,6 +8,7 @@ How do you prove a program works? Build it in WSL or on Windows, and let Windows
 | Check | When |
 | --- | --- |
 | Exported headers carry no Windows types or unmarked `void *` (`tools/header_check.py`) | Before every SDK build |
+| No file outside the Windows layer includes a Windows header (`tools/source_check.py`) | Before every SDK build |
 | The program's effective tier (imports plus linked parts from `parts.json`) fits its tier (`tools/tiers.py`, `tools/check_imports.py`) | Every program, after linking |
 | Every `LoadLibrary*` and `GetProcAddress` call in `src/*.c` is in `resolved` | With the SDK's tests |
 | Warnings are errors | Every file |

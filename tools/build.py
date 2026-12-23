@@ -104,6 +104,8 @@ def build(source, out, test=True, definitions=None, check_headers=None, shard=No
             [sys.executable, str(ROOT / "tools/header_check.py"), "--root", str(hdr_root or src_path)],
             check=True,
         )
+    if is_sdk:
+        subprocess.run([sys.executable, str(ROOT / "tools/source_check.py")], check=True)
     part = {p["name"]: p for p in bootstrap.components()}
     src_part = {p["name"]: p for p in bootstrap.sources()}
     exe = {name: str(bootstrap.home(p) / p["probe"]) for name, p in part.items()}

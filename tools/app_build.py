@@ -385,15 +385,24 @@ def hold_limits(built, out):
         raise SystemExit("\n".join(f"error: {msg}" for msg in errors))
 
 
-def hold_pages(program, out):
+def hold_pages(program, out, pictures=True):
     """Refuse a program whose README, pictures or website say something else than app.json and the program do."""
     if "page" not in json.loads((program / "app.json").read_text(encoding="utf-8")):
         return
     import private_desktop
     import program_pages
-    old, _ = program_pages.check(program, built=out, pictures=os.name == "nt" or private_desktop._is_wsl())
+    old, _ = program_pages.check(program, built=out, pictures=pictures and (os.name == "nt" or private_desktop._is_wsl()))
     if old:
         raise SystemExit("\n".join(f"error: {fault}" for fault in old))
+
+
+def hold_source(out, built):
+    """Refuse a program that ships and was compiled from a file that names a Windows header."""
+    import source_check
+    targets = [Path(path).resolve().relative_to(Path(out).resolve()).as_posix() for _, path, _ in built]
+    faults, _ = source_check.check(source_check.compiled(out, targets)) if targets else ([], 0)
+    if faults:
+        raise SystemExit("\n".join(f"error: {fault}" for fault in faults))
 
 
 def main():
@@ -425,9 +434,10 @@ def main():
         _prepare_cmake_file_api(out)
         build(program, out, test=not args.no_test, definitions={"IMPOSSIBLE_SDK_DIR": SDK})
         built = verify_app_manifest(program, out, sdk=SDK)
+        hold_source(out, built)
         if not args.no_test:
             hold_limits(built, out)
-            hold_pages(program, out)
+        hold_pages(program, out, pictures=not args.no_test)
     refuse_test_builds(out)
 
 

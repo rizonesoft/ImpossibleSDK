@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -16,6 +17,7 @@ import app_build
 import app_json
 import check_imports
 import private_desktop
+import source_check
 
 
 def git(folder, *arguments):
@@ -1356,6 +1358,114 @@ FIXTURE = BUILT / "test" / "test-input-time.exe"
 RUNS_WINDOWS = os.name == "nt" or private_desktop._is_wsl()
 LIMITS = {**app_json.SHARED_LIMITS, "file_kb": 512, "private_kb": 8192}
 WINDOW = b"MZ" + bytes(58) + b"\x40\0\0\0" + bytes(92) + b"\2\0" + b"\0CreateWindowExW\0"  # a PE header with a window subsystem
+
+
+class SourceCheck(unittest.TestCase):
+    """No Windows header outside the Windows layer of the SDK, in the SDK, in a program and in what it takes from others."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+
+    def tree(self, files):
+        for name, text in files.items():
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(text if isinstance(text, bytes) else text.encode())
+
+    def run_on(self, *folders):
+        done = subprocess.run([sys.executable, "-B", str(ROOT / "tools/source_check.py"), *(str(self.root / f) for f in folders)],
+                              capture_output=True, text=True, encoding="utf-8", timeout=300)
+        return done.returncode, done.stdout.replace(self.root.as_posix() + "/", ""), done.stderr
+
+    def test_forty_headers_are_judged(self):
+        headers = source_check.windows_headers()
+        windows = """windows.h winsock2.h ws2tcpip.h d3d11.h d3d12.h dxgi.h dxgi1_2.h unknwn.h objbase.h shlobj.h commctrl.h winuser.h wingdi.h winnt.h
+            windowsx.h mmsystem.h oleauto.h uiautomation.h psdk_inc/_socket_types.h gdiplus/gdiplus.h"""
+        portable = """stdint.h stddef.h stdbool.h stdio.h stdlib.h string.h math.h time.h errno.h limits.h stdatomic.h threads.h uchar.h
+            complex.h tgmath.h fenv.h pthread.h unistd.h sys/types.h stdckdint.h"""
+        self.assertEqual((len(windows.split()), len(portable.split())), (20, 20))
+        self.assertEqual([name for name in windows.split() if name not in headers], [])
+        self.assertEqual([name for name in portable.split() if name in headers], [])
+
+    def test_each_way_to_name_a_windows_header_is_found_with_its_line(self):
+        self.tree({"src/type.c": "#include <stdint.h>\n#include <windows.h>\nHANDLE kept;\n",
+                   "src/ways.cpp": '#include <Windows.h>\n#  include\\\n <d3d11.h>\n#include "shlobj.h"\nimport <objbase.h>;\nexport import <winsock2.h>;\n'
+                                   "#if 0\n#include <dxgi.h>\n#endif\n#include <./unknwn.h>\n#include HEADER\n",
+                   "vendor/lib/deep.inl": "#ifdef _WIN32\n#include <winuser.h>\n#endif\n", "src/none.txt": "#include <windows.h>\n"})
+        code, said, _ = self.run_on("src", "vendor")
+        self.assertEqual(code, 1)
+        self.assertEqual(re.findall(r"^(\S+:\d+): (?:<(.+?)> is a header of Windows|'HEADER' is worked out)", said, re.M),
+                         [("src/type.c:2", "windows.h"), ("src/ways.cpp:1", "Windows.h"), ("src/ways.cpp:2", "d3d11.h"), ("src/ways.cpp:4", "shlobj.h"),
+                          ("src/ways.cpp:5", "objbase.h"), ("src/ways.cpp:6", "winsock2.h"), ("src/ways.cpp:8", "dxgi.h"), ("src/ways.cpp:10", "./unknwn.h"),
+                          ("src/ways.cpp:11", ""), ("vendor/lib/deep.inl:2", "winuser.h")])
+        self.assertIn("4 files, 10 faults" if "4 files" in said else "3 files, 10 faults", said)
+
+    def test_what_only_looks_like_one_passes(self):
+        self.tree({"src/a.c": '// #include <windows.h>\n/*\n#include <windows.h>\n*/\nconst char *t = "\\\n#include <windows.h>";\n#include "reason.h"\n#include "../data.x"\n',
+                   "engine/reason.h": "#include <stdint.h>\n", "data.x": "1\n", "build/out.c": "#include <windows.h>\n"})
+        self.assertEqual(self.run_on(".")[0], 0, self.run_on("."))
+        self.tree({"data.x": "#include <windows.h>\n"})  # read under any ending, once a file includes it
+        self.assertIn("data.x:1", self.run_on("src")[1])
+
+    def test_a_program_has_no_layer_of_its_own_and_an_empty_folder_is_no_pass(self):
+        self.tree({"parts.json": '{"windows_layer": ["src/a.c"]}', "src/a.c": "#include <windows.h>\n", "empty/readme.txt": "", "bad/x.c": b"\xff\xfe"})
+        self.assertEqual(self.run_on("src")[0], 1)
+        self.assertEqual(self.run_on("empty")[0], 2)
+        self.assertEqual(self.run_on("missing")[0], 2)
+        self.assertIn("bad/x.c:1: cannot be read", self.run_on("bad")[1])
+
+    def test_what_cannot_be_looked_into_is_a_fault(self):
+        self.tree({"src/ok.c": "int a;\n", "src/cut.c": "int a;\n#include <windows.h\n", "away/b.c": "#include <windows.h>\n"})
+        try:
+            (self.root / "src/more").symlink_to(self.root / "away", target_is_directory=True)
+        except OSError:
+            self.assertEqual(os.name, "nt")  # a link needs a right there
+        else:
+            self.assertIn("src/more:1: is a link, which is not followed", self.run_on("src")[1])
+        self.assertIn("src/cut.c:2: '<windows.h' is worked out by the compiler", self.run_on("src")[1])
+        with mock.patch.object(source_check.os, "walk", lambda folder, onerror: onerror(PermissionError(13, "Permission denied", str(self.root / "shut"))) or iter(())):
+            faults, count = source_check.check([self.root])
+        self.assertEqual((count, faults), (0, [f"{(self.root / 'shut').as_posix()}:1: cannot be read: Permission denied"]))
+
+    def test_the_build_of_a_program_reads_what_its_compiler_read(self):
+        self.tree({
+            "app/app.json": json.dumps({"name": "Peek", "label": "Peek", "version": "0.0.0", "tier": 0, "opens": [], "needs": []}),
+            "app/CMakeLists.txt": 'cmake_minimum_required(VERSION 4.0)\nproject(Peek LANGUAGES C)\ninclude("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
+                                  "impossible_add_program(Peek CONSOLE TIER 0 SOURCES src/main.c)\ntarget_include_directories(Peek PRIVATE ../vendor/include)\n"
+                                  "impossible_add_test_program(PeekTest CONSOLE TIER 0 SOURCES src/test.c)\n",
+            "app/src/main.c": '#include <impossible/base.h>\n#include <kind.h>\nint im_main(void) {\n    static const unsigned char data[] = {\n#embed "data.bin"\n    };\n    return data[0] + (int)sizeof(kind) * 0;\n}\n',
+            "app/src/data.bin": b"\0\1#include <windows.h>\n", "app/src/test.c": "#include <impossible/base.h>\n#include <windows.h>\nint im_main(void) { return 0; }\n",
+            "vendor/include/kind.h": "typedef void *kind;\n"})
+
+        def build():
+            code, out, err = CxxProgramBuild._run_kill_tree([sys.executable, str(ROOT / "tools/app_build.py"), str(self.root / "app"), "--no-test", "--any-sdk", "--out", str(self.root / "out")], timeout=600)
+            return code, out + err
+        code, said = build()
+        self.assertEqual(code, 0, said[-3000:])  # the program for tests may name one, and data is no code
+        self.tree({"vendor/include/kind.h": "#define WHICH <windows.h>\n#include WHICH\ntypedef HANDLE kind;\n"})
+        code, said = build()
+        self.assertNotEqual(code, 0)
+        self.assertIn("vendor/include/kind.h:2: 'WHICH' is worked out by the compiler", said)
+        self.tree({"vendor/include/kind.h": "#include <windows.h>\ntypedef HANDLE kind;\n"})
+        code, said = build()
+        self.assertNotEqual(code, 0)
+        self.assertIn("vendor/include/kind.h:1: <windows.h> is a header of Windows", said)
+
+    def test_a_header_belongs_to_the_layer_only_while_nothing_else_includes_it(self):
+        self.tree({"layer.c": '#include "inner.h"\n', "inner.h": '#include "deep.h"\n', "deep.h": "#include <windows.h>\n"})
+        layer = [self.root / "layer.c"]
+        self.assertEqual(source_check.check([self.root], layer)[0], [])
+        self.tree({"other.c": '#include "deep.h"\n'})
+        self.assertEqual(len(source_check.check([self.root], layer)[0]), 1)
+
+    def test_the_sdk_itself_holds_it_and_its_build_asks(self):
+        code, said, _ = self.run_on()
+        self.assertEqual(code, 0, said)
+        layer = [ROOT / path for path in json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["windows_layer"]]
+        self.assertGreater(len(source_check.check([ROOT / "src"], layer[1:])[0]), 0)  # and it does read the layer
+        self.assertIn('ROOT / "tools/source_check.py"', (ROOT / "tools/build.py").read_text(encoding="utf-8"))
 
 
 class ProgramLimits(unittest.TestCase):
