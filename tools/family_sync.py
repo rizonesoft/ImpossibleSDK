@@ -610,39 +610,58 @@ def _bytes(repo, blobs):
     return found
 
 
+def _beside(row, root):
+    """The README.md that Git keeps beside a copied file, and never one that is a link or behind one."""
+    root = Path(root).resolve()
+    at = root / Path(row["to"]).parent / "README.md"
+    return at if at.is_file() and at.resolve() == at and _said(root, "ls-files", "--", at.relative_to(root).as_posix()).strip() else None
+
+
+def _sum(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
 def together(family, row, root):
     """The rows that are taken in one commit with this one, itself among them. The README.md beside copied files may give the
     SHA-256 of each and the one commit of the owner that they are from, which is so only when all of them move at once."""
-    at = Path(root).resolve() / Path(row["to"]).parent / "README.md"
-    if row["kind"] != "copy" or not at.is_file() or at.is_symlink() or not at.resolve().is_relative_to(Path(root).resolve()):
+    at = _beside(row, root) if row["kind"] == "copy" else None
+    if not at:
         return [row]
     text, found = at.read_bytes().decode("utf-8"), []
     for one in family.data["rows"]:
         file = Path(root) / one["to"]
         if one["kind"] == "copy" and not one.get("review") and (one["owner"], one["consumer"]) == (row["owner"], row["consumer"]) \
-                and Path(one["to"]).parent == Path(row["to"]).parent and file.is_file() and hashlib.sha256(file.read_bytes()).hexdigest() in text:
+                and Path(one["to"]).parent == Path(row["to"]).parent and file.is_file() and _sum(file) in text:
             found.append(one)
     return found if row in found else [row]
 
 
 def take_together(family, rows, root):
     """Write the files of these rows, with their sums and their commit in the README.md beside them. The paths that may have changed."""
-    at = Path(root) / Path(rows[0]["to"]).parent / "README.md"
-    if not at.is_file() or not at.resolve().is_relative_to(Path(root).resolve()):
-        for row in rows:
-            take(family, row, root)
-        return [row["to"] for row in rows]
-    sums = {row["to"]: hashlib.sha256((Path(root) / row["to"]).read_bytes()).hexdigest() for row in rows if (Path(root) / row["to"]).is_file()}
-    before = at.read_bytes().decode("utf-8")
+    root, owner, at, paths = Path(root).resolve(), family.repo(rows[0]["owner"]), _beside(rows[0], root), [row["to"] for row in rows]
+    files = [row for row in rows if at and (root / row["to"]).is_file()]
+    was = {row["to"]: _sum(root / row["to"]) for row in files}
+    before = at.read_bytes().decode("utf-8") if at else ""
+    # Of the commits named there, the one that these very files are from, and not one that the text names for another reason.
+    source = {commit for commit in re.findall(r"\b[0-9a-f]{40}\b", before)
+              if files and all(owner.id(row["from"], commit) == _said(root, "hash-object", "--no-filters", "--", row["to"]).strip() for row in files)}
     for row in rows:
         take(family, row, root)
-    paths = [row["to"] for row in rows]
-    if not any(old in before for old in sums.values()):
+
+    def follow(line):
+        def new(old):
+            same = [to for to, one in was.items() if one == old[0]]
+            if len({_sum(root / to) for to in same}) > 1:  # the same picture before, and not any more
+                same = [to for to in same if Path(to).name in line]
+                if len(same) != 1:
+                    raise RuntimeError(f"{at.relative_to(root).as_posix()} does not say which file a sum is of")
+            return _sum(root / same[0])
+        return re.sub("|".join(was.values()), new, line) if was else line
+    text = "".join(map(follow, before.splitlines(keepends=True)))
+    if text == before:
         return paths
-    text = re.sub("|".join(sums.values()), lambda old: next(hashlib.sha256((Path(root) / to).read_bytes()).hexdigest() for to, was in sums.items() if was == old[0]), before)
-    commits = set(re.findall(r"\b[0-9a-f]{40}\b", text))
-    if len(commits) == 1:
-        text = text.replace(*commits, family.repo(rows[0]["owner"]).commit)
+    if len(source) == 1:
+        text = text.replace(*source, owner.commit)
     program_pages._replace(at, text.encode("utf-8"))
     return [*paths, at.relative_to(root).as_posix()]
 
@@ -739,12 +758,13 @@ def repair(family, name, root, pins=False, proof=None):
             else:
                 def change(root, row=row):
                     return move_pin(family, row, root, proof)
-            judged = family.repo(name).id(row["to"])
 
-            def still(root, row=row, change=change, judged=judged):
+            def still(root, row=row, change=change):
                 """Another run may have been faster: what it wrote is judged in the next run, and never made older here."""
-                now = _git(root, "rev-parse", "--verify", "-q", f"HEAD:{row['to']}").stdout.strip()
-                return change(root) if now == judged else ([], None, "moved")
+                for one in together(family, row, root):
+                    if _git(root, "rev-parse", "--verify", "-q", f"HEAD:{one['to']}").stdout.strip() != (family.repo(name).id(one["to"]) or ""):
+                        return [], None, "moved"
+                return change(root)
             answer = program_repair.publish(root, still)
             if answer == "moved":
                 unknown.append(f"{said}: it changed meanwhile")

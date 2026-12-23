@@ -418,6 +418,49 @@ class Repair(Case):
         self.commit("Owner", {"art/one.png": "3", "art/two.png": "3"})
         no = [sys.executable, "-c", "raise SystemExit(1)"]
         self.assertEqual((self.repair(proof=no)[0], self.shown("identity/one.png"), self.shown("identity/two.png")), ([], "11", "222"))
+        self.assertEqual(len(self.repair(proof=proof)[0]), 1)
+        self.commit("Owner", {"art/one.png": "4", "art/two.png": "5"})  # the same bytes before, and two pictures now
+        self.assertEqual((len(self.repair(proof=proof)[0]), self.left), (1, []))
+        self.commit("Owner", {"art/one.png": "5", "art/two.png": "4"})
+        self.assertEqual((len(self.repair(proof=proof)[0]), self.left), (1, []))
+        # A commit that the text names for another reason stays.
+        other = self.git(self.far, "rev-parse", "main").strip()
+        self.git(self.root / "beside/Taker", "pull", "-q", "--rebase", str(self.far), "main")
+        self.commit("Taker", {"identity/README.md": words(b"5", b"4", other)})
+        self.commit("Owner", {"art/one.png": "6"})
+        self.assertEqual((len(self.repair()[0]), self.left), (1, []))
+        self.assertEqual(self.shown("identity/README.md").strip(), words(b"6", b"4", other).strip())
+
+    def test_repair_of_pictures_that_go_together_makes_none_of_them_older(self):
+        sums = "".join(f"`{name}.png` `{hashlib.sha256(name.encode()).hexdigest()}`\n" for name in ("one", "two"))
+        self.commit("Owner", {"art/one.png": "one", "art/two.png": "two"})
+        self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": f"art/{name}.png", "consumer": "Taker", "to": f"identity/{name}.png"} for name in ("one", "two")]
+        self.commit("Taker", {"identity/one.png": "one", "identity/two.png": "two", "identity/README.md": sums})
+        self.commit("Owner", {"art/one.png": "newer"})
+        real = family_sync.prove
+
+        def prove(*arguments):  # while the first picture is proved, somebody writes a still newer second one
+            real(*arguments)
+            self.commit("Taker", {"identity/two.png": "newest", "identity/README.md": sums.replace(hashlib.sha256(b"two").hexdigest(), hashlib.sha256(b"newest").hexdigest())})
+        with mock.patch.object(family_sync, "prove", prove):
+            self.assertEqual(self.repair()[0], [])
+        self.assertIn("it changed meanwhile", " ".join(self.unknown))
+        self.assertEqual((self.shown("identity/one.png"), self.shown("identity/two.png")), ("one", "newest"))
+
+    @unittest.skipIf(os.name == "nt", "a link needs a right on Windows")
+    def test_repair_leaves_a_text_that_is_a_link(self):
+        self.commit("Owner", {"art/one.png": "one"})
+        self.data["rows"].append({"kind": "copy", "owner": "Owner", "from": "art/one.png", "consumer": "Taker", "to": "identity/one.png"})
+        text = f"`one.png` `{hashlib.sha256(b'one').hexdigest()}`\n"
+        self.commit("Taker", {"identity/one.png": "one", "shared.md": text})
+        self.git(self.near, "pull", "-q", "origin", "main")
+        (self.near / "identity/README.md").symlink_to("../shared.md")
+        self.git(self.near, "add", "-A")
+        self.git(self.near, "commit", "-qm", "a link")
+        self.git(self.near, "push", "-q", "origin", "HEAD:main")
+        self.commit("Owner", {"art/one.png": "newer"})
+        self.assertEqual(len(self.repair()[0]), 1)
+        self.assertEqual((self.shown("shared.md").strip(), self.shown("identity/README.md").strip()), (text.strip(), "../shared.md"))
 
     def test_repair_moves_a_pin_only_with_its_proof(self):
         new = self.commit("Owner", {"new.txt": "1"}, days=9)

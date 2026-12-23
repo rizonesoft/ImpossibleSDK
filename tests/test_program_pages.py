@@ -564,6 +564,30 @@ class Website(Program):
                 subprocess.run([sys.executable, "-c", script], cwd=folder, env={**os.environ, "PASSED": passed, "GITHUB_OUTPUT": str(out)}, check=True, capture_output=True)
                 self.assertEqual(out.read_text(encoding="utf-8"), f"address={address}\ncommit={'a' * 40}\n")
 
+    @unittest.skipIf(os.name == "nt", "the step runs in the shell of a Linux runner")
+    def test_site_workflow_publishes_nothing_once_main_has_moved_on(self):
+        deploy = (ROOT / ".github/workflows/program-site.yml").read_text(encoding="utf-8").split("\n  deploy:\n")[1]
+        ask, publish = deploy.split("      - id: deployment\n")
+        self.assertIn("        id: newest\n        env:\n          PASSED: ${{ inputs.commit }}\n", ask)
+        self.assertTrue(publish.startswith("        if: steps.newest.outputs.is == 'yes'\n        uses: actions/deploy-pages@"))
+        self.assertIn("    if: needs.deploy.outputs.published != ''\n", publish)
+        script = textwrap.dedent(ask.split("        run: |\n")[1])
+        with tempfile.TemporaryDirectory() as folder:
+            git = lambda *command: subprocess.run(["git", "-C", folder, "-c", "user.name=a", "-c", "user.email=a@b", *command], check=True, capture_output=True, text=True).stdout.strip()
+            git("init", "-q", "-b", "main")
+            git("commit", "-q", "--allow-empty", "-m", "passed")
+            passed, out = git("rev-parse", "HEAD"), Path(folder) / "out"
+
+            def step(commit, repository=folder):
+                out.write_text("", encoding="utf-8")
+                code = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env={**os.environ, "PASSED": commit, "REPOSITORY": repository, "GITHUB_OUTPUT": str(out)}, capture_output=True).returncode
+                return code, out.read_text(encoding="utf-8")
+            self.assertEqual((step(passed), step("")), ((0, "is=yes\n"), (0, "is=yes\n")))
+            git("commit", "-q", "--allow-empty", "-m", "newer")  # while the site of the first was built
+            self.assertEqual((step(passed), step("")), ((0, ""), (0, "is=yes\n")))
+            code, said = step(passed, folder + "/none")  # GitHub gave no answer
+            self.assertEqual((code != 0, said), (True, ""))
+
 
 class Drift(Program):
     """What the pages say and what the program is may part ways: each difference is named, and no answer is no pass."""

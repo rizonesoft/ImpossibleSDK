@@ -125,12 +125,31 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      published: ${{ steps.deployment.outputs.page_url }}
     steps:
+      # The build took minutes. A newer commit that came meanwhile publishes itself, and may have done so already.
+      - name: Main is still the commit that passed
+        id: newest
+        env:
+          PASSED: ${{ inputs.commit }}
+          REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
+        shell: bash
+        run: |
+          now="$(git ls-remote --exit-code "$REPOSITORY" refs/heads/main | cut -f1)"
+          test -n "$now"
+          if [ -z "$PASSED" ] || [ "$now" = "$PASSED" ]; then
+            echo "is=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::main has moved on since its checks passed, and the run of the newer commit publishes"
+          fi
       - id: deployment
+        if: steps.newest.outputs.is == 'yes'
         uses: actions/deploy-pages@v5
 
   verify:
     needs: [build, deploy]
+    if: needs.deploy.outputs.published != ''
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
