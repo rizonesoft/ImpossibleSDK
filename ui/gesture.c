@@ -1,5 +1,6 @@
 /* Impossible UI: portable touch/pen gesture recognizer and scroll inertia with bounce. Portable. */
 #include "gesture.h"
+#include "input.h"
 #include <stddef.h>
 
 static int64_t iabs64(int64_t v) {

@@ -42,6 +42,7 @@
 #include "controls/content_dialog.h"
 #include "controls/listview.h"
 #include "controls/menu.h"
+#include "controls/scroll_view.h"
 #include "controls/textbox.h"
 #include "controls/title_bar.h"
 #include "controls/toggle.h"

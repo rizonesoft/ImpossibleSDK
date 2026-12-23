@@ -1,0 +1,303 @@
+/* The ScrollView control on the kit's engine: states over time, input, painting and the automation peer. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "ui/controls/scroll_view.h"
+#include "ui/template.h"
+
+#define U(n) ((im_fixed)((n) * IM_ONE))
+
+static int bad;
+static void check(int ok, const char *what, int line) {
+    if (ok) return;
+    printf("line %d: %s\n", line, what);
+    bad++;
+}
+#define CHECK(x) check(!!(x), #x, __LINE__)
+
+static im_scroll_view one, two;
+static im_palette palette;
+
+static im_scroll_view *fresh(im_scroll_view *v, int w, int h) {
+    im_scroll_view_init(v, &palette);
+    im_scroll_view_layout(v, (im_rect){U(10), U(20), U(210), U(120)}, U(w), U(h), 0u);
+    return v;
+}
+
+static im_input_event event(im_input_event_kind kind, im_pointer_device device, int x, int y, uint32_t now) {
+    return (im_input_event){.kind = kind, .device = device, .pointer_id = device == IM_DEVICE_MOUSE ? 0u : 7u, .dev_x = U(x), .dev_y = U(y),
+                            .timestamp_ms = now};
+}
+
+static bool send(im_scroll_view *v, im_input_event_kind kind, im_pointer_device device, int x, int y, uint32_t now) {
+    im_input_event e = event(kind, device, x, y, now);
+    return im_scroll_view_on_event(v, &e, IM_ONE);
+}
+
+static bool key(im_scroll_view *v, int vk, uint32_t now) {
+    im_input_event e = {.kind = IM_INPUT_KEY_DOWN, .key = vk, .timestamp_ms = now};
+    return im_scroll_view_on_event(v, &e, IM_ONE);
+}
+
+static void settle(im_scroll_view *v, uint32_t from) {
+    for (uint32_t t = from; t < from + 6000u; t += 16u) (void)im_scroll_view_step(v, t);
+}
+
+static void test_bars_come_and_go(void) {
+    im_scroll_view *v = fresh(&one, 200, 1000);
+    CHECK(im_scroll_view_indicator(v, 0u) == IM_SCROLL_INDICATOR_NONE);
+    CHECK(!send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 50, 50, 1000u));
+    CHECK(im_scroll_view_indicator(v, 1000u) == IM_SCROLL_INDICATOR_MOUSE);
+    CHECK(im_scroll_view_step(v, 2900u));
+    CHECK(im_scroll_view_indicator(v, 2999u) == IM_SCROLL_INDICATOR_MOUSE);
+    CHECK(im_scroll_view_indicator(v, 3000u) == IM_SCROLL_INDICATOR_NONE);
+    CHECK(!im_scroll_view_step(v, 3100u));
+    /* A second move begins the two seconds again. */
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 50, 50, 5000u);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 51, 50, 6500u);
+    CHECK(im_scroll_view_indicator(v, 8400u) == IM_SCROLL_INDICATOR_MOUSE);
+    CHECK(im_scroll_view_indicator(v, 8500u) == IM_SCROLL_INDICATOR_NONE);
+    /* Over the bar they stay for good, and leave two seconds after the pointer did. */
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 205, 50, 10000u);
+    CHECK(im_scroll_view_indicator(v, 60000u) == IM_SCROLL_INDICATOR_MOUSE);
+    (void)send(v, IM_INPUT_POINTER_LEAVE, IM_DEVICE_MOUSE, 0, 0, 60000u);
+    CHECK(im_scroll_view_indicator(v, 61999u) == IM_SCROLL_INDICATOR_MOUSE);
+    CHECK(im_scroll_view_indicator(v, 62000u) == IM_SCROLL_INDICATOR_NONE);
+    /* A bar that is dragged keeps them, wherever the pointer goes. */
+    im_scroll_view_drag_bar(v, true, 70000u);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 50, 50, 70100u);
+    CHECK(im_scroll_view_indicator(v, 90000u) == IM_SCROLL_INDICATOR_MOUSE);
+    im_scroll_view_drag_bar(v, false, 90000u);
+    CHECK(im_scroll_view_indicator(v, 92000u) == IM_SCROLL_INDICATOR_NONE);
+}
+
+static void test_bars_of_a_user_who_has_other_settings(void) {
+    im_scroll_view *v = fresh(&one, 200, 1000);
+    im_scroll_view_set_auto_hide(v, false, 0u);
+    CHECK(im_scroll_view_indicator(v, 100000u) == IM_SCROLL_INDICATOR_MOUSE);
+    (void)send(v, IM_INPUT_POINTER_LEAVE, IM_DEVICE_MOUSE, 0, 0, 100000u);
+    CHECK(im_scroll_view_indicator(v, 200000u) == IM_SCROLL_INDICATOR_MOUSE);
+    im_scroll_view_set_auto_hide(v, true, 200000u);
+    CHECK(im_scroll_view_indicator(v, 202000u) == IM_SCROLL_INDICATOR_NONE);
+
+    v = fresh(&one, 200, 1000);
+    im_scroll_view_set_reduced_motion(v, true);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 50, 50, 1000u);
+    CHECK(im_scroll_view_step(v, 2999u));
+    CHECK(im_scroll_view_indicator(v, 2999u) == IM_SCROLL_INDICATOR_MOUSE);
+    CHECK(!im_scroll_view_step(v, 3000u));
+    CHECK(im_scroll_view_indicator(v, 3000u) == IM_SCROLL_INDICATOR_NONE);
+    CHECK(im_scroll_view_scroll_to(v, 0, U(300), true, 4000u));
+    CHECK(v->scroller.axis[1].offset == U(300));
+}
+
+static void test_no_bars_without_need(void) {
+    im_scroll_view *v = fresh(&one, 200, 100);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 50, 50, 1000u);
+    CHECK(im_scroll_view_indicator(v, 1000u) == IM_SCROLL_INDICATOR_NONE);
+    CHECK(im_scroll_view_bar_rect(v, 1).right == 0);
+    v->bar_visibility[1] = IM_SCROLL_BAR_VISIBLE;
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 50, 50, 1000u);
+    CHECK(im_scroll_view_indicator(v, 1000u) == IM_SCROLL_INDICATOR_MOUSE);
+    v = fresh(&one, 900, 900);
+    im_rect down = im_scroll_view_bar_rect(v, 1), across = im_scroll_view_bar_rect(v, 0);
+    CHECK(down.left == U(197) && down.top == U(21) && down.right == U(209) && down.bottom == U(105));
+    CHECK(across.left == U(11) && across.top == U(107) && across.right == U(195) && across.bottom == U(119));
+    im_scroll_view_set_rtl(v, true);
+    down = im_scroll_view_bar_rect(v, 1), across = im_scroll_view_bar_rect(v, 0);
+    CHECK(down.left == U(11) && down.right == U(23) && across.left == U(25) && across.right == U(209));
+    v->bar_visibility[0] = IM_SCROLL_BAR_HIDDEN;
+    CHECK(im_scroll_view_bar_rect(v, 1).bottom == U(119));
+    /* What a bar covers is not taken from the content. */
+    CHECK(im_scroll_view_viewport(v).right == U(210) && im_scroll_view_viewport(v).bottom == U(120));
+}
+
+static im_fixed square(im_scroll_view *v, uint32_t now) {
+    return im_engine_states_sample_fixed(&v->sm, "PART_ScrollBarsSeparator", "Opacity", now, 0);
+}
+
+static void test_the_square_between_the_bars(void) {
+    im_scroll_view *v = fresh(&one, 900, 900);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 50, 50, 1000u);
+    CHECK(square(v, 1900u) == 0);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 205, 50, 2000u);
+    CHECK(square(v, 2400u) == 0);
+    CHECK(square(v, 2450u) > U(0.4) && square(v, 2450u) < U(0.6));
+    CHECK(square(v, 2500u) == IM_ONE);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 50, 50, 5000u);
+    CHECK(square(v, 7000u) == IM_ONE);
+    CHECK(square(v, 7100u) == 0);
+}
+
+static void test_a_finger(void) {
+    im_scroll_view *v = fresh(&one, 200, 5000);
+    CHECK(!send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 5, 5, 900u));
+    (void)send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 100, 100, 1000u);
+    for (int i = 1; i <= 8; i++) (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_TOUCH, 100, 100 - i * 10, 1000u + (uint32_t)i * 16u);
+    CHECK(v->scroller.axis[1].offset == U(80));
+    CHECK(im_scroll_view_indicator(v, 1128u) == IM_SCROLL_INDICATOR_TOUCH);
+    CHECK(send(v, IM_INPUT_POINTER_UP, IM_DEVICE_TOUCH, 100, 20, 1140u));
+    CHECK(im_scroll_view_step(v, 1200u));
+    CHECK(v->scroller.axis[1].offset > U(90));
+    /* A finger on moving content holds it. */
+    (void)send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 100, 60, 1210u);
+    im_fixed held = v->scroller.axis[1].offset;
+    settle(v, 1220u);
+    CHECK(v->scroller.axis[1].offset == held);
+    CHECK(im_scroll_view_indicator(v, 7300u) == IM_SCROLL_INDICATOR_NONE);
+    /* A pen that touches does the same, and shows the bars of a mouse. */
+    v = fresh(&one, 200, 5000);
+    (void)send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_PEN, 100, 100, 1000u);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_PEN, 100, 60, 1016u);
+    CHECK(v->scroller.axis[1].offset == U(40));
+    CHECK(im_scroll_view_indicator(v, 1016u) == IM_SCROLL_INDICATOR_MOUSE);
+}
+
+static void test_wheel_and_keys(void) {
+    im_scroll_view *outer = fresh(&two, 200, 1000), *v = fresh(&one, 200, 300);
+    v->scroller.outer = &outer->scroller;
+    im_input_event e = event(IM_INPUT_POINTER_WHEEL, IM_DEVICE_MOUSE, 50, 50, 1000u);
+    e.wheel_dy = -120;
+    CHECK(im_scroll_view_on_event(v, &e, IM_ONE));
+    CHECK(im_scroll_view_indicator(v, 1000u) == IM_SCROLL_INDICATOR_MOUSE);
+    settle(v, 1000u);
+    CHECK(v->scroller.axis[1].offset == IM_SCROLLER_WHEEL_NOTCH && outer->scroller.axis[1].offset == 0);
+    e.dev_x = U(400);
+    CHECK(!im_scroll_view_on_event(v, &e, IM_ONE));
+    CHECK(im_scroll_view_on_event(v, &(im_input_event){.kind = IM_INPUT_POINTER_WHEEL, .dev_x = U(100), .dev_y = U(100), .wheel_dy = -120,
+                                                       .timestamp_ms = 9000u}, U(2)));
+    CHECK(key(v, 0x23, 20000u));
+    settle(v, 20000u);
+    CHECK(v->scroller.axis[1].offset == U(200));
+    CHECK(!key(v, 0x22, 30000u));
+    CHECK(!key(v, IM_VK_TAB, 30000u));
+    CHECK(key(v, 0x24, 30000u));
+    settle(v, 30000u);
+    CHECK(v->scroller.axis[1].offset == 0);
+    im_scroll_view_set_enabled(v, false, 40000u);
+    CHECK(!key(v, 0x23, 40000u));
+    im_scroll_view_set_enabled(v, true, 40000u);
+    CHECK(key(v, 0x23, 40000u));
+}
+
+static void test_zoom_with_ctrl(void) {
+    im_scroll_view *v = fresh(&one, 400, 400);
+    v->scroller.zoom_enabled = true;
+    im_input_event e = event(IM_INPUT_POINTER_WHEEL, IM_DEVICE_MOUSE, 110, 70, 1000u);
+    e.wheel_dy = 120;
+    e.mods = IM_INPUT_MOD_CTRL;
+    CHECK(im_scroll_view_on_event(v, &e, IM_ONE));
+    settle(v, 1000u);
+    const im_fixed zoom = v->scroller.zoom;
+    CHECK(zoom > IM_ONE);
+    /* The content under the pointer, (100, 50) of the viewport, stays there. */
+    int64_t at = ((int64_t)v->scroller.axis[0].offset + U(100)) * IM_ONE / zoom;
+    CHECK(at > U(99.9) && at < U(100.1));
+}
+
+static void *heap_alloc(void *ctx, size_t n) { (void)ctx; return malloc(n); }
+static void *heap_realloc(void *ctx, void *p, size_t old, size_t n) { (void)ctx; (void)old; return realloc(p, n); }
+static void heap_free(void *ctx, void *p, size_t n) { (void)ctx; (void)n; free(p); }
+
+static const im_allocator heap = {.alloc = heap_alloc, .realloc = heap_realloc, .free = heap_free};
+
+static uint32_t pixels[240 * 160];
+
+static void test_painting(void) {
+    im_scroll_view *v = fresh(&one, 900, 900);
+    im_surface s = {.pixels = pixels, .width = 240, .height = 160, .stride = 240, .palette = palette, .scale = IM_ONE};
+    im_layer_ctx layers;
+    CHECK(im_layer_init(&layers, &s, heap, 0u));
+    s.layers = &layers;
+    v->background_argb = 0xFF102030u;
+    (void)im_scroll_view_scroll_to(v, U(100), U(200), false, 0u);
+    im_fixed x, y;
+    im_scroll_view_origin(v, &x, &y);
+    CHECK(x == U(-90) && y == U(-180));
+    bool clipped = im_scroll_view_begin(v, &s);
+    CHECK(clipped);
+    CHECK((pixels[70 * 240 + 100] & 0xFFFFFFu) == 0x102030u);
+    im_fill_argb(&s, (im_rect){x, y, x + U(900), y + U(900)}, (im_radii){0}, 0xFFABCDEFu);
+    im_scroll_view_end(v, &s, clipped, 0u);
+    int inside = 0, outside = 0;
+    for (int py = 0; py < 160; py++)
+        for (int px = 0; px < 240; px++) {
+            bool in = px >= 10 && px < 210 && py >= 20 && py < 120;
+            if ((pixels[py * 240 + px] & 0xFFFFFFu) == 0xABCDEFu) in ? inside++ : outside++;
+        }
+    CHECK(outside == 0);
+    CHECK(inside > 200 * 100 - 40 && inside < 200 * 100); /* the corners are round */
+    CHECK((pixels[20 * 240 + 10] & 0xFFFFFFu) != 0xABCDEFu);
+    im_fill_argb(&s, (im_rect){0, 0, U(240), U(160)}, (im_radii){0}, 0xFF000001u);
+    CHECK((pixels[0] & 0xFFFFFFu) == 1u); /* the clip is gone again */
+    v->content_not_clipped = true;
+    CHECK(!im_scroll_view_begin(v, &s));
+    im_layer_destroy(&layers);
+}
+
+static void test_peer(void) {
+    im_scroll_view *v = fresh(&one, 200, 500);
+    im_peer_tree tree;
+    CHECK(im_peer_tree_init(&tree, heap) == IM_PEER_OK);
+    im_peer_id id = IM_PEER_NONE, again = IM_PEER_NONE;
+    CHECK(im_scroll_view_create_peer(v, &tree, IM_PEER_NONE, &id) == IM_PEER_OK);
+    CHECK(im_scroll_view_create_peer(v, &tree, IM_PEER_NONE, &again) == IM_PEER_OK && again == id);
+    im_peer_info info;
+    CHECK(im_peer_get_info(&tree, id, &info) == IM_PEER_OK);
+    CHECK(info.role == IM_ROLE_PANE && info.pattern_mask == IM_PAT_SCROLL && !strcmp(info.inventory_id, IM_SCROLL_VIEW_INVENTORY_ID));
+    im_peer_scroll_info at;
+    CHECK(im_peer_scroll_get(&tree, id, &at) == IM_PEER_OK);
+    CHECK(at.vertically_scrollable && !at.horizontally_scrollable && at.vertical_percent == 0 && at.horizontal_percent == IM_FIXED_AUTO);
+    CHECK(at.vertical_view_size == U(20) && at.horizontal_view_size == U(100));
+    CHECK(im_peer_scroll(&tree, id, IM_SCROLL_NO_AMOUNT, IM_SCROLL_LARGE_INCREMENT) == IM_PEER_OK);
+    CHECK(v->scroller.axis[1].offset == U(100));
+    CHECK(im_peer_scroll(&tree, id, IM_SCROLL_NO_AMOUNT, IM_SCROLL_SMALL_DECREMENT) == IM_PEER_OK);
+    CHECK(v->scroller.axis[1].offset == U(84));
+    CHECK(im_peer_scroll_set_percent(&tree, id, IM_FIXED_AUTO, U(50)) == IM_PEER_OK);
+    CHECK(v->scroller.axis[1].offset == U(200));
+    CHECK(im_peer_scroll_get(&tree, id, &at) == IM_PEER_OK && at.vertical_percent == U(50));
+    CHECK(im_peer_scroll_set_percent(&tree, id, U(10), IM_FIXED_AUTO) != IM_PEER_OK);
+    CHECK(im_peer_scroll(&tree, id, IM_SCROLL_SMALL_INCREMENT, IM_SCROLL_NO_AMOUNT) != IM_PEER_OK);
+    CHECK(v->scroller.axis[1].offset == U(200));
+    im_scroll_view_set_enabled(v, false, 0u);
+    CHECK(im_peer_scroll(&tree, id, IM_SCROLL_NO_AMOUNT, IM_SCROLL_LARGE_INCREMENT) == IM_PEER_ERR_DISABLED);
+    im_scroll_view_destroy(v);
+    CHECK(!im_peer_is_alive(&tree, id));
+    im_peer_tree_destroy(&tree);
+}
+
+static void test_states_are_of_the_template(void) {
+    const im_template *t = NULL;
+    for (int i = 0; i < IM_TEMPLATE_COUNT; i++)
+        if (im_templates[i].key && !strcmp(im_templates[i].key, im_template_scroll_view())) t = &im_templates[i];
+    CHECK(t != NULL);
+    char names[] = IM_SCROLL_VIEW_STATES;
+    for (char *name = strtok(names, ","); name; name = strtok(NULL, ",")) {
+        im_scroll_view *v = fresh(&one, 900, 900);
+
+        bool known = im_engine_states_go_to(&v->sm, name, 0u);
+        CHECK(known || !strcmp(name, "NoIndicator") || !strcmp(name, "ScrollBarsSeparatorCollapsed") || !strcmp(name, "ContentClipped"));
+
+    }
+    CHECK(!im_engine_states_go_to(&one.sm, "MouseIndicatorFull", 0u)); /* of ScrollViewer only */
+}
+
+int main(void) {
+    im_appearance look;
+    im_appearance_defaults(&look);
+    palette = look.palette;
+    test_bars_come_and_go();
+    test_bars_of_a_user_who_has_other_settings();
+    test_no_bars_without_need();
+    test_the_square_between_the_bars();
+    test_a_finger();
+    test_wheel_and_keys();
+    test_zoom_with_ctrl();
+    test_painting();
+    test_peer();
+    test_states_are_of_the_template();
+    fresh(&one, 200, 1000);
+    CHECK(im_scroll_view_activate(&one) == 1 && one.scroller.axis[1].offset == U(100));
+    puts(bad ? "FAIL" : "PASS");
+    return bad != 0;
+}

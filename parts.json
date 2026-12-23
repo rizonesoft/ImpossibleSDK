@@ -55,6 +55,7 @@
         "ui/controls/content_dialog.c",
         "ui/controls/listview.c",
         "ui/controls/menu.c",
+        "ui/controls/scroll_view.c",
         "ui/controls/textbox.c",
         "ui/controls/title_bar.c",
         "ui/controls/toggle.c",

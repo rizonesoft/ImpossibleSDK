@@ -412,6 +412,15 @@ uint32_t im_engine_states_sample_color(const im_engine_state *sm, const char *ta
     return fallback_argb;
 }
 
+const char *im_engine_states_sample_word(const im_engine_state *sm, const char *target,
+                                         const char *property, uint32_t now_ms, const char *fallback) {
+    (void)sm;
+    (void)target;
+    (void)property;
+    (void)now_ms;
+    return fallback; /* this engine draws no control that has a word in its states */
+}
+
 im_fixed im_engine_states_sample_fixed(const im_engine_state *sm, const char *target,
                                        const char *property, uint32_t now_ms, im_fixed fallback_val) {
     if (!sm || !target || !property) return fallback_val;

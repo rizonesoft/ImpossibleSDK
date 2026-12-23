@@ -33,6 +33,8 @@ _Static_assert((int)IM_ENGINE_TEMPLATE_MENU_SEPARATOR == (int)IM_TEMPLATE_MENU_S
 _Static_assert((int)IM_ENGINE_TEMPLATE_MENU_PRESENTER == (int)IM_TEMPLATE_MENU_PRESENTER, "template id mismatch: MENU_PRESENTER");
 _Static_assert((int)IM_ENGINE_TEMPLATE_MENU_RADIO == (int)IM_TEMPLATE_MENU_RADIO, "template id mismatch: MENU_RADIO");
 _Static_assert((int)IM_ENGINE_TEMPLATE_CONTENT_DIALOG == (int)IM_TEMPLATE_CONTENT_DIALOG, "template id mismatch: CONTENT_DIALOG");
+_Static_assert((int)IM_ENGINE_TEMPLATE_SCROLL_VIEW == (int)IM_TEMPLATE_SCROLL_VIEW, "template id mismatch: SCROLL_VIEW");
+_Static_assert((int)IM_ENGINE_TEMPLATE_SCROLL_VIEWER == (int)IM_TEMPLATE_SCROLL_VIEWER, "template id mismatch: SCROLL_VIEWER");
 
 static void kit_bytes_copy(void *dst, const void *src, size_t n) {
     unsigned char *d = (unsigned char *)dst;
@@ -182,6 +184,16 @@ im_fixed im_engine_states_sample_fixed(const im_engine_state *sm, const char *ta
     im_state_machine local;
     kit_sm_load(&local, sm);
     return im_states_sample_fixed(&local, target, property, now_ms, fallback_val);
+}
+
+const char *im_engine_states_sample_word(const im_engine_state *sm, const char *target,
+                                         const char *property, uint32_t now_ms, const char *fallback) {
+    if (!sm) return fallback;
+    im_state_machine local;
+    kit_sm_load(&local, sm);
+    im_template_value value;
+    if (!im_states_sample_value(&local, target, property, now_ms, &value)) return fallback;
+    return value.kind == IM_TVAL_ENUM_STR && value.text ? value.text : fallback;
 }
 
 bool im_engine_states_set_binding_fixed(im_engine_state *sm, const char *name, im_fixed value) {

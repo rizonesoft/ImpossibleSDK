@@ -8,10 +8,14 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "gesture.h"
-#include "tree.h"
 
 #ifdef __cplusplus
 extern "C" {
+#endif
+
+/* Sentinel matching IM_FIXED_AUTO of the tree, for "as little as needed" and "no anchoring". */
+#ifndef IM_FIXED_AUTO
+#define IM_FIXED_AUTO ((im_fixed)INT32_MIN)
 #endif
 
 /* The two directions, as indices of im_scroller.axis. */
