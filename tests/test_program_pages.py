@@ -348,6 +348,8 @@ class Pictures(unittest.TestCase):
     def test_each_kind_of_damage_has_its_words(self):
         good = png([[v for x in range(200) for v in (x, y, 9)] for y in range(200)], colour=2)
         self.assertIsNone(png_look.fault(good))
+        with mock.patch.object(png_look, "read", side_effect=AssertionError("looked at twice")):
+            self.assertIsNone(png_look.fault(bytes(bytearray(good))))
         for says, data in (("is not a PNG", b"GIF89a"), ("ends too early", good[:33]), ("is cut short or damaged", good[:-20]), ("is cut short or damaged", good.replace(b"IDAT", b"IDAX")),
                            ("is of a kind", png([[0] * 800] * 200, bits=16)), ("is only 199 by 200", png([[1, 2, 3] * 199] * 200, colour=2)), ("is empty", png([[9, 9, 9, 0] * 200] * 200))):
             with self.subTest(says):
