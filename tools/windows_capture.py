@@ -132,7 +132,7 @@ def _scratch_base_dir(repository: Path | None = None) -> Path | None:
     settings = dict.fromkeys(Path(root).resolve() for root in (repository, SDK_ROOT) if root)
     # Each place is found only when it is its turn, since any of them can be on a drive that is not there.
     for find in (*(functools.partial(_read_local_toml_scratch, root / ".conclave/local.toml") for root in settings),
-                 *(functools.partial(str, place) for place in SCRATCH)):
+                 *(functools.partial(str, place) for place in SCRATCH if is_wsl())):
         with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
             place = find()
             if place and is_wsl() and private_desktop._is_windows_path(place):

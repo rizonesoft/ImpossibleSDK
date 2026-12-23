@@ -284,6 +284,11 @@ class Screenshots(Program):
             program_pages._take(self.capture, "first-run", "dark")
         self.assertTrue(run.call_args.kwargs["force_private"])
         self.assertLessEqual(run.call_args.kwargs["max_output_bytes"], 1 << 20)
+        self.assertRegex(run.call_args.args[0][-1], r"^[A-Za-z]:\\")  # over the file share of WSL a program can hold no file lock
+        with mock.patch.object(program_pages.windows_capture, "_scratch_base_dir", return_value=None), \
+                mock.patch.object(program_pages.windows_capture, "is_wsl", return_value=True), \
+                self.assertRaisesRegex(program_pages.PageError, "first-run, dark: no folder for the picture"):
+            program_pages._take(self.capture, "first-run", "dark")
 
     def test_screenshot_that_is_kept_is_held_to_the_same_rules(self):
         draw = lambda *square: png([[v for x in range(square[3]) for v in (square[:3] if 9 < x < 90 and 9 < y < 90 else (x % 256, y % 256, 9))] for y in range(square[3])], colour=2)  # noqa: E731
