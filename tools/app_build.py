@@ -359,7 +359,7 @@ def opens_window(data):
     return data[subsystem:subsystem + 2] == b"\2\0" and b"CreateWindowEx" in data
 
 
-def hold_limits(built, out):
+def hold_limits(built, out, program=None):
     """Measure every program with a window and stop the build when one is above a limit of its app.json."""
     import private_desktop
     import program_limits
@@ -383,7 +383,7 @@ def hold_limits(built, out):
         return
     if windows and not errors:
         try:
-            with program_limits.on_windows({prog.get("entry", exe.name): exe for prog, exe, _ in built}) as package:
+            with program_limits.on_windows({prog.get("entry", exe.name): exe for prog, exe, _ in built}, program) as package:
                 for prog, exe in windows:
                     try:
                         faults, result = program_limits.hold(package[prog.get("entry", exe.name)], prog["limits"])
@@ -450,14 +450,14 @@ def main():
         else:
             subprocess.run(del_cmd, check=True, env=del_env)
     elif args.only_limits:
-        hold_limits(verify_app_manifest(program, out, sdk=SDK), out)
+        hold_limits(verify_app_manifest(program, out, sdk=SDK), out, program)
     else:
         _prepare_cmake_file_api(out)
         build(program, out, test=not args.no_test, definitions={"IMPOSSIBLE_SDK_DIR": SDK})
         built = verify_app_manifest(program, out, sdk=SDK)
         hold_source(out, built)
         if not args.no_test:
-            hold_limits(built, out)
+            hold_limits(built, out, program)
         hold_pages(program, out, pictures=not args.no_test)
     refuse_test_builds(out)
 

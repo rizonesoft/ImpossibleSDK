@@ -141,24 +141,42 @@ class WindowsCaptureUnitTests(unittest.TestCase):
             self.assertEqual(said.getvalue(), f"{held} is still in use, and is left there\n")
 
     @unittest.skipIf(os.name == "nt", "Windows takes its own temporary folder")
-    def test_a_scratch_place_that_cannot_be_asked_leaves_the_next_one(self):
-        stalled, last = subprocess.TimeoutExpired("wslpath", 15), Path("/mnt/c/Windows/Temp")
+    def test_the_first_scratch_place_on_a_disk_of_windows_is_taken_and_nothing_is_made_on_another(self):
+        stalled = subprocess.TimeoutExpired("wslpath", 15)
+        with tempfile.TemporaryDirectory() as temp:
+            sdk, app, linux, r, c = (Path(temp, name) for name in ("sdk", "app", "linux", "r", "c"))
+            for folder in (sdk / ".conclave", app / ".conclave", linux, r, c):
+                folder.mkdir(parents=True)
 
-        def drive(place):
-            if place != last:
-                raise stalled
-            return True
-        settings = ('[paths]\nscratch = "R:/scratch"\n', '[paths]\nscratch = "/mnt/q"\n', 'paths = "C:/Temp"\n', "[paths\n", "[paths]\nscratch = 3\n", None)
-        for setting in settings:
-            for fault in (stalled, subprocess.CalledProcessError(1, "wslpath"), FileNotFoundError("wslpath")):
-                with self.subTest(setting=setting, fault=fault), tempfile.TemporaryDirectory() as root, \
-                        mock.patch.object(windows_capture, "SDK_ROOT", Path(root)), mock.patch.object(windows_capture, "is_wsl", return_value=True), \
-                        mock.patch.object(windows_capture.subprocess, "run", side_effect=fault), \
+            def found(ours="", its="", drives=(c,), answer=None):
+                """The place for these settings of the SDK and of the application, when Windows has these drives."""
+                (sdk / ".conclave/local.toml").write_text(ours, encoding="utf-8")
+                (app / ".conclave/local.toml").write_text(its, encoding="utf-8")
+
+                def drive(place):
+                    if any(place.is_relative_to(each) for each in drives):
+                        return True
+                    if answer:
+                        raise answer
+                    return False
+                with mock.patch.object(windows_capture, "SDK_ROOT", sdk), mock.patch.object(windows_capture, "is_wsl", return_value=True), \
+                        mock.patch.object(windows_capture, "SCRATCH", (str(r / "scratch"), str(c / "Temp"))), \
+                        mock.patch.object(windows_capture.subprocess, "run", side_effect=answer or stalled), \
                         mock.patch.object(windows_capture, "_is_local_windows_drive_dir", side_effect=drive):
-                    Path(root, ".conclave").mkdir()
-                    if setting:
-                        Path(root, ".conclave/local.toml").write_text(setting, encoding="utf-8")
-                    self.assertEqual(windows_capture._scratch_base_dir(), last)
+                    return windows_capture._scratch_base_dir(app)
+
+            def setting(place):
+                return f'[paths]\nscratch = "{place}"\n'
+            for broken in ("", setting("R:/scratch"), setting(linux / "scratch"), 'paths = "C:/Temp"\n', "[paths\n", "[paths]\nscratch = 3\n"):
+                for answer in (None, stalled, subprocess.CalledProcessError(1, "wslpath"), FileNotFoundError("wslpath")):
+                    with self.subTest(broken=broken, answer=answer):
+                        self.assertEqual(found(broken, broken, answer=answer), c / "Temp")
+            self.assertIsNone(found(setting(linux / "scratch"), drives=()))
+            self.assertEqual(([*linux.iterdir()], [*r.iterdir()]), ([], []))  # a drive that is not mounted gets no folder
+            self.assertEqual(found(drives=(r, c)), r / "scratch")
+            self.assertTrue((r / "scratch").is_dir())
+            self.assertEqual(found(setting(c / "ours"), drives=(r, c)), c / "ours")
+            self.assertEqual(found(setting(c / "ours"), setting(c / "its"), drives=(r, c)), c / "its")
 
     def test_find_windows_python_precedence_and_missing_error(self):
         # Explicit WINDOWS_PYTHON with spaces takes highest precedence (and is validated as Windows Python 3.10+).

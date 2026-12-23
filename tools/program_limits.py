@@ -103,15 +103,15 @@ def hold(program, limits, arguments=()):
 
 
 @contextlib.contextmanager
-def on_windows(package):
-    """The files of a package by their names, for as long as they are measured: from a folder of WSL, in a copy on a disk of Windows. For
-    Windows that folder is on the network: each start reads the whole file through it, and none of that is the program's own time."""
+def on_windows(package, repository=None):
+    """The files of a package by their names, for as long as they are measured: from a folder of WSL, in a copy on a disk of Windows, the
+    one that the settings of the repository name or another. For Windows that folder is on the network: each start reads the whole file through it, and none of that is the program's own time."""
     import private_desktop
     import windows_capture
     with contextlib.ExitStack() as stack:
         try:
             if private_desktop._is_wsl() and any(private_desktop._wsl_to_win(file).startswith("\\\\") for file in package.values()):
-                folder = stack.enter_context(windows_capture.capture_temp_dir("impossible-limits-"))
+                folder = stack.enter_context(windows_capture.capture_temp_dir("impossible-limits-", repository))
                 package = {name: Path(shutil.copyfile(file, folder / name)) for name, file in package.items()}
         except (OSError, RuntimeError, subprocess.SubprocessError) as why:
             raise NotMeasured(f"no copy on a disk of Windows: {why}") from None

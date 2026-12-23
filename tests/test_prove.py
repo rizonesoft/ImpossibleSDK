@@ -174,21 +174,17 @@ class WindowsLocalStage(unittest.TestCase):
             self.assertFalse(stage.exists())
 
     @unittest.skipIf(os.name == "nt", "a proof starts in WSL")
-    def test_the_copy_goes_where_the_repository_says_or_to_another_disk_of_windows(self):
+    def test_the_copy_goes_where_the_repository_says_and_nowhere_when_no_disk_of_windows_is_there(self):
         with tempfile.TemporaryDirectory() as tmp:
-            repo, custom, last = Path(tmp, "repo"), Path(tmp, "custom-scratch"), Path("/mnt/c/Windows/Temp")
+            repo, custom = Path(tmp, "repo"), Path(tmp, "custom-scratch")
             (repo / ".conclave").mkdir(parents=True)
-            setting = repo / ".conclave/local.toml"
-            setting.write_text(f'[paths]\nscratch = "{custom.as_posix()}"\n', encoding="utf-8")
+            (repo / ".conclave/local.toml").write_text(f'[paths]\nscratch = "{custom.as_posix()}"\n', encoding="utf-8")
+            with mock.patch("windows_capture._is_local_windows_drive_dir", return_value=False), self.assertRaisesRegex(SystemExit, "no folder on a disk of Windows"):
+                prove.windows_scratch_root(repo)
+            self.assertFalse(custom.exists())
             with mock.patch("windows_capture._is_local_windows_drive_dir", return_value=True):
                 self.assertEqual(prove.windows_scratch_root(repo), custom)
             self.assertTrue(custom.is_dir())
-            with mock.patch("windows_capture._is_local_windows_drive_dir", side_effect=lambda place: place == last):
-                self.assertEqual(prove.windows_scratch_root(repo), last)  # the setting names a folder on no disk of Windows
-                setting.write_text("[paths\n", encoding="utf-8")
-                self.assertEqual(prove.windows_scratch_root(repo), last)
-            with mock.patch("windows_capture._is_local_windows_drive_dir", return_value=False), self.assertRaisesRegex(SystemExit, "no folder on a disk of Windows"):
-                prove.windows_scratch_root(repo)
 
     def test_git_safe_dir_prefixes_only_unc_paths(self):
         self.assertEqual(prove._git_safe_dir(r"R:\scratch\demo"), "R:/scratch/demo")

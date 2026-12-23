@@ -122,6 +122,9 @@ def _read_local_toml_scratch(local_toml: Path) -> str | None:
         return m.group(1).strip() if m and m.group(1).strip() else None
 
 
+SCRATCH = ("/mnt/r/scratch", "/mnt/c/Windows/Temp")  # where no setting says it
+
+
 def _scratch_base_dir(repository: Path | None = None) -> Path | None:
     """Return a Windows-local drive scratch directory accessible from WSL or Windows, or None. The setting of a repository goes first."""
     if os.name == "nt":
@@ -129,23 +132,25 @@ def _scratch_base_dir(repository: Path | None = None) -> Path | None:
     settings = dict.fromkeys(Path(root).resolve() for root in (repository, SDK_ROOT) if root)
     # Each place is found only when it is its turn, since any of them can be on a drive that is not there.
     for find in (*(functools.partial(_read_local_toml_scratch, root / ".conclave/local.toml") for root in settings),
-                 lambda: "/mnt/r/scratch", lambda: "/mnt/c/Windows/Temp"):
+                 *(functools.partial(str, place) for place in SCRATCH)):
         with contextlib.suppress(OSError, ValueError, subprocess.SubprocessError):
             place = find()
             if place and is_wsl() and private_desktop._is_windows_path(place):
                 place = subprocess.run(["wslpath", "-u", place], stdin=subprocess.DEVNULL, capture_output=True, text=True,
                                        timeout=15, check=True).stdout.strip()
-            if place and isinstance(find, functools.partial):
+            if not place:
+                continue
+            there = next(each for each in (Path(place), *Path(place).parents) if each.exists())
+            if _is_local_windows_drive_dir(there):
                 Path(place).mkdir(parents=True, exist_ok=True)
-            if place and _is_local_windows_drive_dir(Path(place)):
                 return Path(place)
     return None
 
 
 @contextlib.contextmanager
-def capture_temp_dir(prefix: str = "im-capture-") -> Iterator[Path]:
+def capture_temp_dir(prefix: str = "im-capture-", repository: Path | None = None) -> Iterator[Path]:
     """Create a temporary directory on a Windows-local drive (never a WSL UNC path) and remove it on exit."""
-    base = _scratch_base_dir()
+    base = _scratch_base_dir(repository)
     if base is None:
         if is_wsl():
             raise RuntimeError("no writable Windows-local scratch drive available (refusing WSL UNC /tmp)")

@@ -73,7 +73,7 @@ class Verdict(unittest.TestCase):
             def way(files=package, wsl=True, there="\\\\wsl.localhost\\Linux\\one.exe", root=disk):
                 with mock.patch("private_desktop._is_wsl", return_value=wsl), \
                         mock.patch("private_desktop._wsl_to_win", side_effect=there if isinstance(there, Exception) else lambda _: there), \
-                        mock.patch("windows_capture._scratch_base_dir", side_effect=root if isinstance(root, Exception) else lambda: root), \
+                        mock.patch("windows_capture._scratch_base_dir", side_effect=root if isinstance(root, Exception) else lambda _: root), \
                         limits.on_windows(files) as there:
                     yield there
             for end in (None, limits.NotMeasured("no end"), KeyboardInterrupt()):  # however a run ends, its folder goes
