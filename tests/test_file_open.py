@@ -25,7 +25,8 @@ class FileOpenHeader(unittest.TestCase):
             for compiler, std, name in (("clang", "c23", "a.c"), ("clang++", "c++23", "a.cpp")):
                 source = Path(folder) / name
                 source.write_text("#include <impossible/file.h>\nvoid *use(void) { return (void *)im_exit; }\n", encoding="utf-8")
-                r = subprocess.run([str(LLVM / f"x86_64-w64-mingw32-{compiler}{exe}"), f"-std={std}", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
+                cc = LLVM / f"x86_64-w64-mingw32-{compiler}{exe}"
+                r = subprocess.run([str(cc), f"-std={std}", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
                                     "-I", str(ROOT / "include"), str(source)], capture_output=True, text=True, timeout=60)
                 self.assertEqual(r.returncode, 0, r.stderr)
 
