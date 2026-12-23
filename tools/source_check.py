@@ -19,9 +19,11 @@ forgotten. A program for tests alone (impossible_add_test_program) may use Windo
 Exit code: 0 when no file does, 1 with each such line as path:line, 2 when a folder is not there or has no code.
 """
 import argparse
+import concurrent.futures
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 from collections import deque
@@ -32,6 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap  # noqa: E402
 import check_parts  # noqa: E402
+import workers  # noqa: E402
 
 OWN = ("src", "ui", "parts", "include", "samples")
 # What the SDK names and does not hold: a header of Linux, for its tests there, and one of the pinned source of the C++ library.
@@ -46,6 +49,8 @@ PORTABLE = set("""assert complex ctype errno fenv float inttypes iso646 limits l
 # In C++ a line that begins so takes in a header or a module, and the name may come out of a macro.
 IMPORT = re.compile(r"^\s*(?:export\s+)?import(?:\s*$|\s*([<\"].*)$|\s*(:(?!:).*)$|\s+([A-Za-z_].*)$)")
 DEFINE = re.compile(r"^\s*#\s*define\s+([A-Za-z_]\w*)")
+# A line for which a file without an ending is read as code: it takes something in, or gives a header another name.
+TAKES = re.compile(r"^\s*#\s*(?:(?:include|include_next|import|embed)\s*(?:[<\"]|\w+\s*$)|define\s+\w+\s+[<\"])")
 EMBED = re.compile(r"^\s*#\s*embed\s*(?:<([^>]+)>|\"([^\"]+)\")")
 MODULE = re.compile(r"^\s*(?:export\s+)?module\s+([\w.]+)\s*(:\s*[\w.]+)?")
 
@@ -112,11 +117,33 @@ def files_of(folder, faults):
 
 
 def bare_header(path):
-    """The headers of C++ have no ending, and one that only the library of the toolchain takes in is named by no file here."""
+    """Whether a file without an ending takes a header in, or names one in a macro, as the lines of it read. The headers of
+    C++ have none, and the library of the toolchain takes some in that no file here names. What is no text is a header only
+    when it has such a line all the same, and is a fault then."""
+    if path.suffix:
+        return False
     try:
-        return not path.suffix and re.search(rb"^[ \t]*(?:#|%:|\?\?=)[ \t]*(include|include_next|import|embed)\b[^\n]*[<\"]", path.read_bytes(), re.M) is not None
-    except OSError:
-        return True  # it is a fault when it is read
+        return any(TAKES.match(line) for _, line in _lines(path))
+    except ValueError:
+        return path.is_file() and path.stat().st_size <= LONGEST and re.search(rb"(?:#|%:)[ \t]*(?:include|import|embed)\w*[ \t]*[<\"]", path.read_bytes()) is not None
+
+
+def understood(entry, out):
+    """(the files that a command compiles or takes in before, the macros that it defines), as the compiler itself reads its options."""
+    command = entry["command"].rpartition(" -- ")[2]  # what stands before is tools/link_check.py
+    asked = subprocess.run(f"{command} -###" if os.name == "nt" else [*shlex.split(command), "-###"], cwd=out, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+    code, macros = {Path(entry["file"]).name}, set()
+    steps = [[re.sub(r"\\(.)", r"\1", word) for word in re.findall(r'"((?:[^"\\]|\\.)*)"', line)] for line in asked.stderr.splitlines() if re.search(r'^ .*"-cc1(as)?"', line)]
+    if asked.returncode or not steps:
+        raise SystemExit(f"error: what the compiler makes of its options is not known for {entry['output']}: {asked.stderr.strip()[-300:]}")
+    for words in steps:
+        for word, following in zip(words, [*words[1:], ""]):  # what -Xclang hands on may stand in one word with its option
+            if found := re.match(r"--?(?:include-pch|include(?!-)|imacros)=?(.*)", word, re.S):
+                code.add(Path((found[1] or following).replace("\\", "/")).name)
+            elif found := re.match(r"(?:-D|--define-macro=?)(.*)", word, re.S):
+                macros |= set(re.findall(r"^\s*([A-Za-z_]\w*)", found[1] or following))
+    return code, macros
+
 
 def compiled(out, targets):
     """(the files to check, the rest, what the commands say) of all that the compiler read for these targets of a build folder. The rest is the
@@ -131,9 +158,11 @@ def compiled(out, targets):
     ours = [path.resolve() for path in (*(ROOT / name for name in OWN), *(bootstrap.home(p) for p in [part["llvm-mingw"], *bootstrap.sources()]))]
     # A command compiles a file, or takes one in before it, whatever the name of the file ends in, and it defines macros.
     # A command that is too long stands in a file of its own, which only this tool of ninja writes out.
-    commands = "\n".join(entry["command"] for entry in json.loads(ask("compdb-targets", "-x", *targets)))
-    code = {Path(found[1] or found[2]).name for found in re.finditer(r'\s-(?:include|imacros|include-pch|c)[\s=]+(?:"([^"]+)"|(\S+))', commands.replace("\\", "/"))}
-    macros = set(re.findall(r'\s"?-D\s*"?([A-Za-z_]\w*)', commands))
+    commands = [entry for entry in json.loads(ask("compdb-targets", "-x", *targets))
+                if entry["output"] in objects and not any(Path(out, entry["file"]).resolve().is_relative_to(own) for own in ours)]
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers.count()) as pool:
+        said = list(pool.map(lambda entry: understood(entry, out), commands))
+    code, macros = (set().union(*(one[i] for one in said)) for i in (0, 1))
     files, read = set(), set()
     for block in re.split(r"\n(?=\S)", ask("deps")):
         first, *paths = block.split("\n")

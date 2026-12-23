@@ -348,16 +348,20 @@ With the window of the sample open, Windows takes the device away, once while a 
 
 ## 11. Effective tier and the GPU planted cases
 
+> **Started:** 2026-12-23
+
 With the first GPU consumer, a Desktop-tier app linking `gpu` must fail, and a correctly declared GPU program must pass through packaging.
 
 **Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
+**Threat model:** A slip of somebody who writes a program or a source of the `gpu` part, not an attack on the build. A program that links the part and says it is a Desktop program would be offered to a system that has no graphics card to give it. The rule stands in two places, the build and the packaging, and each is asked by itself: the packaging gets the program that the build refused. A source of the part that calls Windows by hand is refused like that of every other part. Nothing that is planted is run.
+
 **Build order:**
 
 1. Declare the GPU tier on the `gpu` part in `parts.json`. Done when: `tools/tiers.py` reports it.
-2. Add the two cases to `tests/test_boundary.py`. Done when: both are asserted.
+2. Add the cases to the class `Planted` of `tests/test_boundary.py`, which `D09 T02 §14` made. Done when: each is asserted with every rule on, and gets through when its rule is off.
 
 - [ ] Plant a Desktop-tier program that links `gpu` in `tests/fixtures/boundary/gpu_desktop.c`. Done when: the build and `tools/app_build.py` both fail with the effective tier and the part named. Cheaper substitute: checking imports only.
 - [ ] Add a correctly declared GPU program to `tests/fixtures/boundary/gpu_ok.c`. Done when: it builds, passes `tools/check_imports.py` at the GPU tier and passes packaging. Cheaper substitute: the sample alone.

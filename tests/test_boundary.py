@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
 
+import app_build
 import bootstrap
 import check_parts
 import gen_imports
@@ -144,9 +145,14 @@ class Planted(unittest.TestCase):
             shutil.copy2(ROOT / "toolchain.json", sdk / "toolchain.json")
             (sdk / "parts/planted").mkdir()
             shutil.copy2(self.CASES / "planted_part.c", sdk / "parts/planted/planted.c")
+            shutil.copy2(self.CASES / "gpu_part.c", sdk / "parts/gpu/planted.c")
             parts = json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))
             parts["parts"].append({"name": "planted", "folder": "parts/planted", "depends": [], "sources": ["parts/planted/planted.c"]})
+            gpu = next(one for one in parts["parts"] if one["name"] == "gpu")
+            gpu["optional"] = [*gpu.get("optional", []), "parts/gpu/planted.c"]
             (sdk / "parts.json").write_text(json.dumps(parts), encoding="utf-8")
+            out.mkdir()
+            app_build._prepare_cmake_file_api(out)
             done = _run_kill_tree([cmake, "-S", str(self.CASES), "-B", str(out), "-G", "Ninja", f"-DCMAKE_MAKE_PROGRAM={ninja}", f"-DCMAKE_TOOLCHAIN_FILE={sdk / 'cmake/toolchain.cmake'}",
                                    f"-DIMPOSSIBLE_LLVM={_pinned_llvm()}", f"-DIMPOSSIBLE_SDK_DIR={sdk}", f"-DPython3_EXECUTABLE={sys.executable}", "-DCMAKE_BUILD_TYPE=Release"], env=plain, timeout=300)
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
@@ -154,13 +160,13 @@ class Planted(unittest.TestCase):
             for command in ([str(_pinned_cc()), "-c", str(self.CASES / "vendor.c"), "-o", str(made)], [ar, "qc", str(out / "vendor.lib"), str(made)]):
                 done = _run_kill_tree(command, timeout=60)
                 self.assertEqual(done.returncode, 0, done.stderr)
-            check = sdk / "tools/link_check.py"
-            whole = check.read_text(encoding="utf-8")
 
-            def build(old="", new=""):
-                """Who refuses what, and the programs that are made, with one rule of the copy changed."""
-                self.assertEqual(whole.count(old), 1 if old else len(whole) + 1, old)
-                check.write_text(whole.replace(old, new) if old else whole, encoding="utf-8")
+            def build(of="tools/link_check.py", old=None, new=None):
+                """Who refuses what, and the programs that are accepted, with one rule of the copy changed."""
+                whole = (sdk / of).read_text(encoding="utf-8")
+                if old:
+                    self.assertEqual(whole.count(old), 1, old)
+                    (sdk / of).write_text(whole.replace(old, new), encoding="utf-8")
                 for made in out.glob("*.exe"):
                     made.unlink()
                 done = _run_kill_tree([cmake, "--build", str(out), "--", "-k", "0", "-j", str(workers.count())], env=plain, timeout=600)
@@ -169,25 +175,40 @@ class Planted(unittest.TestCase):
                     ("not built here", r"([\w.]+): link input is not recorded in objects\.json"),
                     ("undefined symbol", r"ld\.lld: error: undefined symbol: (\S+)"),
                     ("private name", r"([\w.]+)\.obj: private symbol im\$GetLastError is only allowed in the Windows layer"),
-                    ("portable part", r"portable part '(\w+)' uses the private symbol im\$GetLastError in parts/planted/planted\.c"))}
-                return {rule: names for rule, names in refused.items() if names}, sorted(path.stem for path in out.glob("*.exe")), said
+                    ("portable part", r"portable part '(\w+)' uses the private symbol im\$GetLastError in parts/\1/planted\.c"),
+                    ("tier", r"(\w+)\.exe: part 'gpu' requires tier 6, which is above tier 5"))}
+                (sdk / of).write_text(whole, encoding="utf-8")
+                failed = re.findall(r"^FAILED: .*?(\w+)\.exe", said, re.M)
+                return {rule: names for rule, names in refused.items() if names}, sorted(path.stem for path in out.glob("*.exe") if path.stem not in failed), said
 
-            all_of_them = {"not built here": ["vendor.lib"], "undefined symbol": ["CreateFileW", "GetProcAddress"], "private name": ["names_a_private_one.c"], "portable part": ["planted"]}
+            all_of_them = {"not built here": ["vendor.lib"], "undefined symbol": ["CreateFileW", "GetProcAddress"], "private name": ["names_a_private_one.c"], "portable part": ["gpu", "planted"], "tier": ["gpu_desktop"]}
             refused, built, said = build()
-            self.assertEqual((refused, built), (all_of_them, ["no_fault", "only_a_type"]), said)
+            self.assertEqual((refused, built), (all_of_them, ["gpu_ok", "no_fault", "only_a_type"]), said)
+            app = Path(tmp, "app")
+            app.mkdir()
+            for name, tier, says in (("gpu_ok", 6, None), ("gpu_desktop", 5, "gpu_desktop.exe: measured tier 6 is above declared tier 5(?s:.*)part 'gpu' requires tier 6, which is above tier 5")):
+                (app / "app.json").write_text(json.dumps({"name": "Planted", "label": "Planted", "version": "0.1.0", "opens": [], "needs": [],
+                                                          "programs": [{"name": "Planted", "entry": f"{name}.exe", "tier": tier}]}), encoding="utf-8")
+                with self.subTest(package=name):
+                    if says:
+                        self.assertRaisesRegex(SystemExit, says, app_build.verify_app_manifest, app, out, sdk=sdk)
+                    else:
+                        app_build.verify_app_manifest(app, out, sdk=sdk)
             # Without its rule each case gets through, and the others do not.
-            for rules, cases, old, new in (
-                    (["not built here"], ["vendor"], """    if real_rel is None or real_rel not in by_real:
+            for rules, cases, *change in (
+                    (["not built here"], ["vendor"], "tools/link_check.py", """    if real_rel is None or real_rel not in by_real:
         raise LinkCheckError(f"{file_arg}: link input is not recorded in objects.json")
     rec = by_real[real_rel]
     slot_dir""", """    rec = by_real.get(real_rel) or {"path": real_rel, "source": "", "sha256": _sha256_file(abs_path)}
     slot_dir"""),
-                    (["undefined symbol"], ["looks_up_a_function", "opens_a_file"], "        res = _run_with_optional_rsp(cmd[0], staged_argv, stage_dir)\n",
+                    (["undefined symbol"], ["looks_up_a_function", "opens_a_file"], "tools/link_check.py", "        res = _run_with_optional_rsp(cmd[0], staged_argv, stage_dir)\n",
                      "        res = _run_with_optional_rsp(cmd[0], [*staged_argv, '-Wl,-Xlink=-force:unresolved'], stage_dir)\n"),
-                    (["private name", "portable part"], ["names_a_private_one", "part"], "    if not hits:\n        return\n", "    return\n")):
+                    (["private name"], ["names_a_private_one"], "tools/link_check.py", '    raise LinkCheckError(f"{where}: private symbol {sym} is only allowed', '    str(f"{where}: private symbol {sym} is only allowed'),
+                    (["portable part"], ["gpu_part", "part"], "tools/link_check.py", "    if part:\n        raise LinkCheckError(f\"{where}: portable", "    if part:\n        return str(f\"{where}: portable"),
+                    (["tier"], ["gpu_desktop"], "parts.json", '"tier": 6', '"tier": 0')):
                 with self.subTest(off=rules):
-                    refused, built, said = build(old, new)
-                    self.assertEqual((refused, built), ({rule: names for rule, names in all_of_them.items() if rule not in rules}, sorted(["no_fault", "only_a_type", *cases])), said)
+                    refused, built, said = build(*change)
+                    self.assertEqual((refused, built), ({rule: names for rule, names in all_of_them.items() if rule not in rules}, sorted(["gpu_ok", "no_fault", "only_a_type", *cases])), said)
 
     def test_sources(self):
         """The one that takes a type builds and links, as the test above shows. Only the source tells, and without that rule nothing does."""
@@ -209,7 +230,7 @@ class Planted(unittest.TestCase):
                 shutil.copy2(self.CASES / name, path)
             for path in [path for path, _ in planted] + [root / "include/impossible/base.h", root / "ui/host.h", root / "parts/png/png.h"]:
                 whole = path.read_text(encoding="utf-8")
-                for fault, fixed in (("struct HWND__ *native", "struct im_native *native"), ("struct IUnknown", "struct im_made"), ("    void *native", "    IM_CONTEXT void *native")):
+                for fault, fixed in (("struct HWND__ *native", "struct im_native *native"), ("struct IUnknown *made", "struct im_made *made"), ("    void *native", "    IM_CONTEXT void *native")):
                     if path in dict(planted) and fault in whole:  # with that one word right, nothing else is the matter
                         path.write_text(whole.replace(fault, fixed), encoding="utf-8")
                         self.assertGreater(header_check.check_one_header(path, root, places), 0)
@@ -222,7 +243,7 @@ class Planted(unittest.TestCase):
         unmarked = "declaration 'native' exposes unmarked 'void *' in 'void *' (mark with IM_MEMORY or IM_CONTEXT)"
         self.assertEqual(said, {
             "include/impossible/handle_in_a_field.h": "include/impossible/handle_in_a_field.h:6: exported header must not declare Windows/COM type 'HWND__'",
-            "ui/interface_in_a_callback.h": "ui/interface_in_a_callback.h:3: exported header must not declare Windows/COM type 'IUnknown'",
+            "ui/interface_in_a_callback.h": "ui/interface_in_a_callback.h:5: exported header must not declare Windows/COM type 'IUnknown'",
             "include/impossible/unmarked_pointer.h": f"include/impossible/unmarked_pointer.h:7: {unmarked}",
             "parts/png/unmarked_pointer.h": f"parts/png/unmarked_pointer.h:7: {unmarked}",
             "include/impossible/base.h": "passes", "ui/host.h": "passes", "parts/png/png.h": "passes"})
@@ -238,7 +259,9 @@ class Planted(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="im_planted_") as tmp:
             copy = Path(tmp, "cxx")
             shutil.copytree(ROOT / "parts/cxx", copy)
-            self.assertEqual(source_check.check([copy, ROOT / "include"], absent=source_check.ELSEWHERE)[0], [])
+            with mock.patch.object(source_check, "_lines", wraps=source_check._lines) as read:
+                self.assertEqual(source_check.check([copy, ROOT / "include"], absent=source_check.ELSEWHERE)[0], [])
+            self.assertEqual(here - {f"parts/cxx/{Path(call.args[0]).relative_to(copy).as_posix()}" for call in read.call_args_list if Path(call.args[0]).is_relative_to(copy)}, set())  # as they are, before anything is planted
             for name in sorted(here):
                 path = copy / Path(name).relative_to("parts/cxx")
                 whole = path.read_bytes()

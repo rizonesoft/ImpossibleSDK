@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import app_build
 import app_json
+import bootstrap
 import check_imports
 import private_desktop
 import source_check
@@ -1398,11 +1399,12 @@ class SourceCheck(unittest.TestCase):
 
     def test_a_header_without_an_ending_is_code_and_another_file_without_one_is_not(self):
         self.tree({"include/__config_site": "#pragma once\n#include <windows.h>\n", "include/vector": " # include_next <vector>\n%:  include <objbase.h>\n",
+                   "include/masked": "/* a word */ #/**/include \\\n <windows.h>\n",
                    "LICENSE": "Copyright. #include <windows.h> is a line of C.\n", "Makefile": "# include the rules\nall:\n", "one.c": "int one;\n"})
         code, said, _ = self.run_on(".")
         self.assertEqual(code, 1)
         self.assertEqual([line.split(" is a header")[0] for line in said.splitlines() if "is a header of Windows" in line],
-                         ["include/__config_site:2: <windows.h>", "include/vector:2: <objbase.h>"], said)
+                         ["include/__config_site:2: <windows.h>", "include/masked:1: <windows.h>", "include/vector:2: <objbase.h>"], said)
         self.assertNotIn("LICENSE", said)
         self.assertNotIn("Makefile", said)
 
@@ -1477,7 +1479,7 @@ class SourceCheck(unittest.TestCase):
         self.tree({"app/src/first": b"// a header that the command takes in\n#include <windows.h>\n", "app/src/main.c":
                    '#include <impossible/base.h>\n#if 0\n#embed "first"\n#endif\nint im_main(void) { return 0; }\n'})
         listed = self.root / "app/CMakeLists.txt"
-        listed.write_text(listed.read_text(encoding="utf-8") + 'target_compile_options(Peek PRIVATE "SHELL:-include \\"${CMAKE_CURRENT_SOURCE_DIR}/src/first\\"")\n', encoding="utf-8")
+        listed.write_text(listed.read_text(encoding="utf-8") + 'target_compile_options(Peek PRIVATE "-include${CMAKE_CURRENT_SOURCE_DIR}/src/first")\n', encoding="utf-8")
         code, said = build()
         self.assertNotEqual(code, 0)
         self.assertIn("app/src/first:2: <windows.h> is a header of Windows", said)
@@ -1562,6 +1564,28 @@ class SourceCheck(unittest.TestCase):
         self.tree({"src/a.c": '#if 0\n#embed "forced"\n#endif\n#embed "picture"\n'})  # an #embed proves nothing for a file that a command takes in
         said = "\n".join(source_check.check([self.root / "src" / name for name in ("a.c", "picture", "forced")], read=[], said={"code": {"forced"}, "macros": ()})[0])
         self.assertEqual(re.findall(r"src/(\w+):1: ", said), ["forced"])
+
+    def test_a_file_without_an_ending_that_is_endless_or_too_long_stops_nothing(self):
+        self.tree({"src/a.c": "int a;\n"})
+        with (self.root / "src/data").open("wb") as data:
+            data.truncate(source_check.LONGEST + 1)
+        if hasattr(os, "mkfifo"):
+            os.mkfifo(self.root / "src/pipe")
+        code, said, _ = self.run_on("src")
+        self.assertEqual(code, 0, said)
+
+    def test_what_a_command_takes_in_and_defines_is_asked_of_the_compiler(self):
+        part = {one["name"]: one for one in bootstrap.components()}["llvm-mingw"]
+        clang = (bootstrap.home(part) / "bin/x86_64-w64-mingw32-clang").as_posix()
+        self.tree({"a.cpp": "", "first": "", "options": "-includefirst -Dstd=1"})
+        for options, taken in (("-includefirst", True), ("-include first", True), ("-Xclang -includefirst", True), ("-Xclang -include -Xclang first", True),
+                               ("--include=first", True), ("-imacros first", True), ('"-Wp,-Dstd=<windows.h>"', False), ("-D std=1", False), ("-Xclang -Dstd", False),
+                               ("-Xpreprocessor -Dstd", False), ("--define-macro=std=2", False), ('-D "std(x)=x"', False), ("@options", None)):
+            with self.subTest(options):
+                code, macros = source_check.understood({"command": f"python link_check.py compile -- {clang} {options} -o a.obj -c a.cpp", "file": "a.cpp", "output": "a.obj"}, self.root)
+                self.assertEqual((code, "std" in macros), ({"a.cpp"} if taken is False else {"a.cpp", "first"}, not taken))
+        with self.assertRaisesRegex(SystemExit, "what the compiler makes of its options is not known for a.obj"):
+            source_check.understood({"command": f"{clang} --no-such-option -c a.cpp", "file": "a.cpp", "output": "a.obj"}, self.root)
 
     def test_a_toolchain_that_cannot_be_read_whole_gives_no_list(self):
         def shut(folder, onerror):
