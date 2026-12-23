@@ -14,6 +14,8 @@ title: "TODO-01 -- Windows Services"
 
 ## Inputs
 
+§12 landed on 2026-12-22 as 9d46d0f0, after a rebase; the commits that its review saw, up to e77671df, are merged beside it.
+
 - `abi/tiers.json`: each function added here is a deliberate change, and work for Impossible OS.
 - `todo/01-interface/TODO-01-first-controls.md` §8: the callback table these services fill.
 - -> XREF: D09 T05 §2 -- the input method interface an outside toolkit uses, delivered by `src/ime.c`
