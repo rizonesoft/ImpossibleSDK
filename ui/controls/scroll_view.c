@@ -64,19 +64,27 @@ static void hide_later(im_scroll_view *ctl, uint32_t now_ms) {
     ctl->hide_ms = now_ms;
 }
 
-/* UpdateScrollControllersVisualState, and what the end of its storyboard does: bars that nobody is over leave again. */
-static void im_state_indicator(im_scroll_view *ctl, uint32_t now_ms) {
-    if (!has_bar(ctl, 0) && !has_bar(ctl, 1)) return;
-    ctl->hiding = false;
-    if (ctl->prefer_mouse || ctl->showing_mouse || !ctl->auto_hide) {
-        (void)im_engine_states_go_to(&ctl->sm, "MouseIndicator", now_ms);
-        ctl->showing_mouse = true;
-    } else {
-        (void)im_engine_states_go_to(&ctl->sm, "TouchIndicator", now_ms);
-    }
-    if (!ctl->auto_hide || ctl->dragging_bar || ctl->over_bar[0] || ctl->over_bar[1]) return;
+static void leave(im_scroll_view *ctl, uint32_t now_ms) {
     if (ctl->scroller.reduced_motion) hide_later(ctl, now_ms);
     else hide(ctl, now_ms);
+}
+
+/* UpdateScrollControllersVisualState, and what the end of its storyboard does: bars that nobody is over leave again.
+   A state that is entered already has no storyboard to end, so bars that somebody was over wait for the timer first. */
+static void im_state_indicator(im_scroll_view *ctl, uint32_t now_ms) {
+    if (!has_bar(ctl, 0) && !has_bar(ctl, 1)) return;
+    /* WinUI lets the timer run on over a bar; here a bar never leaves from under the pointer. */
+    if (ctl->over_bar[0] || ctl->over_bar[1] || !ctl->auto_hide) ctl->hiding = false;
+    else if (ctl->hiding) ctl->hide_ms = now_ms;
+    bool entered;
+    if (ctl->prefer_mouse || ctl->showing_mouse || !ctl->auto_hide) {
+        entered = im_engine_states_go_to(&ctl->sm, "MouseIndicator", now_ms);
+        ctl->showing_mouse = true;
+    } else {
+        entered = im_engine_states_go_to(&ctl->sm, "TouchIndicator", now_ms);
+    }
+    if (!entered || !ctl->auto_hide || ctl->dragging_bar || ctl->over_bar[0] || ctl->over_bar[1]) return;
+    leave(ctl, now_ms);
 }
 
 static void show(im_scroll_view *ctl, uint32_t now_ms) {
@@ -131,7 +139,8 @@ void im_scroll_view_set_enabled(im_scroll_view *ctl, bool enabled, uint32_t now_
         im_gesture_init(&ctl->gesture, 0u);
     }
     if (has_peer(ctl)) (void)im_peer_set_state_flags(ctl->peer_tree, ctl->peer_id, peer_flags(ctl));
-    if (!ctl->auto_hide) im_state_indicator(ctl, now_ms);
+    if (ctl->auto_hide) leave(ctl, now_ms);
+    else im_state_indicator(ctl, now_ms);
     im_state_separator(ctl, false, now_ms);
 }
 
@@ -154,7 +163,8 @@ void im_scroll_view_set_reduced_motion(im_scroll_view *ctl, bool reduced) {
 void im_scroll_view_set_auto_hide(im_scroll_view *ctl, bool auto_hide, uint32_t now_ms) {
     if (!ctl || ctl->auto_hide == auto_hide) return;
     ctl->auto_hide = auto_hide;
-    im_state_indicator(ctl, now_ms);
+    if (auto_hide) leave(ctl, now_ms);
+    else im_state_indicator(ctl, now_ms);
     im_state_separator(ctl, true, now_ms);
 }
 
@@ -232,7 +242,8 @@ void im_scroll_view_over_bar(im_scroll_view *ctl, int axis, bool over, uint32_t 
 void im_scroll_view_drag_bar(im_scroll_view *ctl, bool dragging, uint32_t now_ms) {
     if (!ctl || ctl->dragging_bar == dragging) return;
     ctl->dragging_bar = dragging;
-    im_state_indicator(ctl, now_ms);
+    if (dragging || !ctl->auto_hide) im_state_indicator(ctl, now_ms);
+    else leave(ctl, now_ms);
     im_state_separator(ctl, false, now_ms);
 }
 
@@ -328,14 +339,20 @@ static bool on_pointer(im_scroll_view *ctl, const im_input_event *ev, im_fixed d
     /* A mouse, or a pen above the view, only makes the bars appear, and they stay while it is over one. */
     if (!ctl->auto_hide) return false;
     if (ev->kind == IM_INPUT_POINTER_LEAVE || !contains(ctl->bounds, x, y)) {
-        if (ctl->over_bar[0] || ctl->over_bar[1]) {
-            ctl->over_bar[0] = ctl->over_bar[1] = false;
+        if (ctl->pointer_inside) {
+            ctl->pointer_inside = ctl->over_bar[0] = ctl->over_bar[1] = false;
+            ctl->prefer_mouse = true;
             show(ctl, now);
+            hide_later(ctl, now);
         }
         return false;
     }
-    ctl->prefer_mouse = true;
-    for (int i = 0; i < 2; i++) ctl->over_bar[i] = has_bar(ctl, i) && contains(im_scroll_view_bar_rect(ctl, i), x, y);
+    ctl->prefer_mouse = ctl->pointer_inside = true;
+    for (int i = 0; i < 2; i++) {
+        const bool over = has_bar(ctl, i) && contains(im_scroll_view_bar_rect(ctl, i), x, y);
+        if (ctl->over_bar[i] && !over) hide_later(ctl, now);
+        ctl->over_bar[i] = over;
+    }
     show(ctl, now);
     return false;
 }

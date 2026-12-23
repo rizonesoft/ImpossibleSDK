@@ -66,9 +66,10 @@ typedef struct im_scroll_view {
     im_fixed text_scale;
     bool prefer_mouse;         /* the last pointer was a mouse or a pen */
     bool showing_mouse;
+    bool pointer_inside;       /* a mouse or a pen is over the view */
     bool over_bar[2];
     bool dragging_bar;
-    bool hiding;               /* waits for hide_ms, with animations off */
+    bool hiding;               /* the bars begin to leave IM_SCROLL_VIEW_HIDE_MS after hide_ms */
     uint32_t hide_ms;
     im_peer_tree *peer_tree;
     im_peer_id peer_id;

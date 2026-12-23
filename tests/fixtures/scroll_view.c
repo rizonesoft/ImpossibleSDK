@@ -59,12 +59,39 @@ static void test_bars_come_and_go(void) {
     (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 51, 50, 6500u);
     CHECK(im_scroll_view_indicator(v, 8400u) == IM_SCROLL_INDICATOR_MOUSE);
     CHECK(im_scroll_view_indicator(v, 8500u) == IM_SCROLL_INDICATOR_NONE);
-    /* Over the bar they stay for good, and leave two seconds after the pointer did. */
+    /* Over the bar they stay for good. Two seconds after the last move beside it they begin to leave, which takes two more. */
     (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 205, 50, 10000u);
-    CHECK(im_scroll_view_indicator(v, 60000u) == IM_SCROLL_INDICATOR_MOUSE);
-    (void)send(v, IM_INPUT_POINTER_LEAVE, IM_DEVICE_MOUSE, 0, 0, 60000u);
+    CHECK(im_scroll_view_indicator(v, 58000u) == IM_SCROLL_INDICATOR_MOUSE);
+    (void)send(v, IM_INPUT_POINTER_LEAVE, IM_DEVICE_MOUSE, 0, 0, 58000u);
+    CHECK(im_scroll_view_step(v, 59999u) && v->hiding);
+    CHECK(im_scroll_view_step(v, 60000u) && !v->hiding);
     CHECK(im_scroll_view_indicator(v, 61999u) == IM_SCROLL_INDICATOR_MOUSE);
     CHECK(im_scroll_view_indicator(v, 62000u) == IM_SCROLL_INDICATOR_NONE);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 205, 50, 62100u);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 50, 50, 62200u);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 51, 50, 63000u);
+    CHECK(im_scroll_view_step(v, 64999u) && v->hiding);
+    CHECK(im_scroll_view_step(v, 65000u) && !v->hiding);
+    CHECK(im_scroll_view_indicator(v, 66999u) == IM_SCROLL_INDICATOR_MOUSE);
+    CHECK(im_scroll_view_indicator(v, 67000u) == IM_SCROLL_INDICATOR_NONE);
+    /* Back on the bar in time they stay again. */
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 205, 50, 67100u);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 50, 50, 67200u);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 205, 50, 68000u);
+    CHECK(!im_scroll_view_step(v, 69900u));
+    CHECK(im_scroll_view_indicator(v, 69900u) == IM_SCROLL_INDICATOR_MOUSE);
+    /* A view that is turned off lets them go, whoever is over one. */
+    im_scroll_view_set_enabled(v, false, 70000u);
+    CHECK(im_scroll_view_indicator(v, 71999u) == IM_SCROLL_INDICATOR_MOUSE);
+    CHECK(im_scroll_view_indicator(v, 72000u) == IM_SCROLL_INDICATOR_NONE);
+    /* A pointer that leaves the view begins the two seconds again, and one that was never there shows nothing. */
+    v = fresh(&one, 200, 1000);
+    (void)send(v, IM_INPUT_POINTER_LEAVE, IM_DEVICE_MOUSE, 0, 0, 500u);
+    CHECK(im_scroll_view_indicator(v, 500u) == IM_SCROLL_INDICATOR_NONE);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 50, 50, 1000u);
+    (void)send(v, IM_INPUT_POINTER_LEAVE, IM_DEVICE_MOUSE, 0, 0, 2000u);
+    CHECK(im_scroll_view_indicator(v, 3999u) == IM_SCROLL_INDICATOR_MOUSE);
+    CHECK(im_scroll_view_indicator(v, 4000u) == IM_SCROLL_INDICATOR_NONE);
     /* A bar that is dragged keeps them, wherever the pointer goes. */
     im_scroll_view_drag_bar(v, true, 70000u);
     (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 50, 50, 70100u);
