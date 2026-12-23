@@ -1,5 +1,5 @@
-/* Plays what a hand did on a real ScrollView to ui/controls/scroll_view.c and says where it stands: one command a line, one
-   answer a line. Numbers are 16.16, times milliseconds. View 0 is played; view 1 lies around it once "outer" was said. */
+/* Plays what a hand did on a real ScrollView to ui/controls/scroll_view.c and says where it stands: one command a line,
+   and an answer to each "at" and "key". Numbers are 16.16, times milliseconds. View 0 is played; view 1 lies around it once "outer" was said. */
 #include <stdio.h>
 #include <string.h>
 #include "ui/controls/scroll_view.h"
@@ -9,7 +9,6 @@ int main(void) {
     static im_palette palette;
     static im_fixed points[1];
     char line[512], word[16];
-    for (int i = 0; i < 2; i++) im_scroll_view_init(&views[i], &palette);
     im_scroll_view *v = &views[0];
     im_scroller *s = &v->scroller;
     while (fgets(line, sizeof line, stdin)) {
@@ -19,7 +18,9 @@ int main(void) {
         for (int n = 0; n < 8 && sscanf(line + at, "%lld%n", &a[n], &used) == 1; n++) at += used;
         int taken = 0;
         im_input_event e = {.pointer_id = 7u, .timestamp_ms = (uint32_t)a[0]};
-        if (!strcmp(word, "size") || !strcmp(word, "outer")) {
+        if (!strcmp(word, "init")) {
+            for (int i = 0; i < 2; i++) im_scroll_view_init(&views[i], &palette);
+        } else if (!strcmp(word, "size") || !strcmp(word, "outer")) {
             im_scroll_view *which = word[0] == 'o' ? &views[1] : v;
             im_scroll_view_layout(which, (im_rect){0, 0, (im_fixed)a[1], (im_fixed)a[2]}, (im_fixed)a[3], (im_fixed)a[4], (uint32_t)a[0]);
             if (which != v) { s->outer = &views[1].scroller; s->outer_y = (im_fixed)a[5]; }
@@ -55,8 +56,7 @@ int main(void) {
             (void)im_scroll_view_step(v, (uint32_t)a[0]);
             (void)im_scroll_view_step(&views[1], (uint32_t)a[0]);
         } else return 2;
-        printf("%d %d %d %d %d\n", taken, s->axis[0].offset, s->axis[1].offset, s->zoom, views[1].scroller.axis[1].offset);
-        fflush(stdout);
+        if (!strcmp(word, "at") || !strcmp(word, "key")) printf("%s %d %d %d %d %d\n", word, taken, s->axis[0].offset, s->axis[1].offset, s->zoom, views[1].scroller.axis[1].offset);
     }
     return 0;
 }

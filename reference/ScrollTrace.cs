@@ -92,6 +92,8 @@ public static class ScrollTrace
         double At() => clock.Elapsed.TotalMilliseconds;
         Func<List<double>, Task> Wheel(int count, int delta, int apart, bool sideways = false, VirtualKey held = VirtualKey.None) => async inputs =>
         {
+            Script.MoveMouse(window, view, 150, 100); // the first notch after a pen goes nowhere otherwise
+            await Task.Delay(200);
             for (int i = 0; i < count; i++)
             {
                 inputs.Add(At());
@@ -184,6 +186,21 @@ public static class ScrollTrace
             await Measure(name, 500, 1000, Drag(view, right, low, dx, dy, steps), 3000);
         await Measure("touch_over_the_top", 500, 20, Drag(view, right, 40, 0, 8, 20), 3000);
         await Measure("touch_to_the_end", 500, ContentHeight - Height - 200, Drag(view, right, low, 0, -14, 15), 3000);
+        await Measure("touch_over_and_back", 500, 20, async inputs =>
+        {
+            inputs.Add(At());
+            double y = 40;
+            Script.Contact(window, view, right, y, Script.Finger.Down, false);
+            for (int i = 0; i < 24; i++)
+            {
+                await Task.Delay(10);
+                y += i < 14 ? 8 : -8;
+                inputs.Add(At());
+                Script.Contact(window, view, right, y, Script.Finger.Move, false);
+            }
+            inputs.Add(At());
+            Script.Contact(window, view, right, y, Script.Finger.Up, false);
+        }, 3000);
         await Measure("pen_drag", 500, 1000, Drag(view, right, low, 0, -8, 20, true), 3000);
 
         // Rows of 100 units, on one of which the view has to come to rest.
@@ -204,9 +221,9 @@ public static class ScrollTrace
         view.ScrollPresenter.VerticalSnapPoints.Remove(rows);
 
         Save();
-        provider = Provider(view);
-        Save();
         states = await StatesAsync(window, view);
+        Save();
+        provider = Provider(view);
         Save();
         canvas.Children.Remove(view);
 
@@ -246,7 +263,7 @@ public static class ScrollTrace
     private static List<object> Provider(ScrollView view)
     {
         var said = new List<object>();
-        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(view);
+        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(view.ScrollPresenter); // ScrollView has no peer of its own
         var scroll = (IScrollProvider)peer.GetPattern(PatternInterface.Scroll);
         void Ask(string what, Action act)
         {

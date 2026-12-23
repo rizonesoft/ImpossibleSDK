@@ -307,8 +307,8 @@ static im_fixed speed(im_fixed from, im_fixed to, uint32_t ms) {
     return (im_fixed)(v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v);
 }
 
-/* Keep where the contact is, and take its velocity from where it was up to 100 ms ago: the time between two moves is known to a
-   millisecond only, so the last move alone says little. */
+/* Keep where the contact is, and take its velocity from where it was up to 80 ms ago: the time between two moves is known to a
+   millisecond only, so the last move alone says little. That window came nearest to real WinUI in 17 recorded throws. */
 static void follow(im_gesture_contact *c, im_fixed x, im_fixed y, uint32_t t) {
     const uint32_t room = (uint32_t)(sizeof c->path_ms / sizeof c->path_ms[0]);
     if (c->path_count == room) {
@@ -321,7 +321,7 @@ static void follow(im_gesture_contact *c, im_fixed x, im_fixed y, uint32_t t) {
     }
     for (uint32_t i = 0u; i < c->path_count; i++) {
         uint32_t ms = 0u;
-        if (!ms_elapsed(c->path_ms[i], t, &ms) || ms == 0u || ms > 100u) continue;
+        if (!ms_elapsed(c->path_ms[i], t, &ms) || ms == 0u || ms > 80u) continue;
         c->vel_x = speed(c->path_x[i], x, ms);
         c->vel_y = speed(c->path_y[i], y, ms);
         break;

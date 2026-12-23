@@ -220,7 +220,9 @@ static void test_any_number(void) {
         (void)im_scroll_view_step(v, now + NEXT() % 300u);
         for (int i = 0; i < 2; i++) {
             const im_scroller_axis *a = &v->scroller.axis[i];
-            if (a->offset < 0 || a->offset > im_scroller_max(&v->scroller, i)) { printf("turn %d, direction %d: %d of %d\n", turn, i, a->offset, im_scroller_max(&v->scroller, i)); bad++; return; }
+            const im_fixed most = im_scroller_max(&v->scroller, i);
+            const int64_t over = a->motion == IM_SCROLLER_BACK || a->motion == IM_SCROLLER_REST ? a->viewport : 0; /* of a finger and a throw */
+            if (a->offset < -over || a->offset > most + over) { printf("turn %d, direction %d: %d of %d\n", turn, i, a->offset, im_scroller_max(&v->scroller, i)); bad++; return; }
         }
         if (v->scroller.zoom < IM_SCROLLER_MIN_ZOOM || v->scroller.zoom > IM_SCROLLER_MAX_ZOOM) { printf("turn %d: zoom %d\n", turn, v->scroller.zoom); bad++; return; }
     }
@@ -283,6 +285,69 @@ static void test_other_theme_and_density(void) {
     CHECK(im_scroll_view_set_density(v, 1) && v->density == 1 && !im_scroll_view_set_density(v, 2));
     const im_rect place2 = im_scroll_view_viewport(v), bar2 = im_scroll_view_bar_rect(v, 1);
     CHECK(!memcmp(&place, &place2, sizeof place) && !memcmp(&bar, &bar2, sizeof bar));
+}
+
+/* What the size of text, the density and the scale of the display change of where the view answers: nothing, in units. */
+static void test_what_answers_at_each_scale(void) {
+    static const im_fixed scales[] = {IM_ONE, U(1.5), U(2), U(3)};
+    for (int d = 0; d < 4; d++)
+        for (int text = 0; text < 4; text++)
+            for (int density = 0; density < 2; density++) {
+                im_scroll_view *v = &one;
+                im_scroll_view_init(v, &palette);
+                (void)im_scroll_view_set_density(v, density);
+                v->text_scale = scales[text];
+                im_scroll_view_layout(v, (im_rect){U(10), U(20), U(50), U(60)}, U(40), U(400), 0u); /* 40 by 40, the least for a finger */
+                const im_rect place = im_scroll_view_viewport(v);
+                CHECK(place.right - place.left == U(40) && place.bottom - place.top == U(40));
+                static const int points[][3] = {{10, 20, 1}, {49, 59, 1}, {10, 59, 1}, {49, 20, 1}, {9, 30, 0}, {50, 30, 0}, {30, 19, 0}, {30, 60, 0}};
+                for (int p = 0; p < 8; p++) {
+                    (void)im_scroll_view_scroll_to(v, 0, 0, false, 0u);
+                    im_input_event e = event(IM_INPUT_POINTER_WHEEL, IM_DEVICE_MOUSE, 0, 0, 1000u);
+                    e.dev_x = (im_fixed)((int64_t)U(points[p][0]) * scales[d] / IM_ONE);
+                    e.dev_y = (im_fixed)((int64_t)U(points[p][1]) * scales[d] / IM_ONE);
+                    e.wheel_dy = -120;
+                    CHECK(im_scroll_view_on_event(v, &e, scales[d]) == (points[p][2] == 1));
+                    settle(v, 1000u);
+                    CHECK(v->scroller.axis[1].offset == (points[p][2] ? IM_SCROLLER_WHEEL_NOTCH : 0));
+                    /* A finger set down at the same place, taken 28 up: 20 beyond the way that makes it a movement. */
+                    (void)im_scroll_view_scroll_to(v, 0, 0, false, 8000u);
+                    e.kind = IM_INPUT_POINTER_DOWN; e.device = IM_DEVICE_TOUCH; e.wheel_dy = 0; e.timestamp_ms = 8000u;
+                    (void)im_scroll_view_on_event(v, &e, scales[d]);
+                    e.kind = IM_INPUT_POINTER_MOVE; e.dev_y -= (im_fixed)((int64_t)U(28) * scales[d] / IM_ONE); e.timestamp_ms = 8300u;
+                    (void)im_scroll_view_on_event(v, &e, scales[d]);
+                    im_fixed off = v->scroller.axis[1].offset - (points[p][2] ? U(20) : 0);
+                    CHECK(off > -64 && off < 64);
+                    e.kind = IM_INPUT_POINTER_CANCEL;
+                    (void)im_scroll_view_on_event(v, &e, scales[d]);
+                }
+            }
+}
+
+/* Right to left the offset still counts from the left edge of the content: a finger, a wheel and the arrows go as they do otherwise. */
+static void test_right_to_left(void) {
+    for (int rtl = 0; rtl < 2; rtl++) {
+        im_scroll_view *v = fresh(&one, 900, 900);
+        im_scroll_view_set_rtl(v, rtl == 1);
+        im_scroll_view_layout(v, (im_rect){U(10), U(20), U(210), U(120)}, U(900), U(900), 0u);
+        (void)im_scroll_view_scroll_to(v, U(300), U(300), false, 0u);
+        im_input_event e = event(IM_INPUT_POINTER_WHEEL, IM_DEVICE_MOUSE, 50, 50, 1000u);
+        e.wheel_dx = 120;
+        CHECK(im_scroll_view_on_event(v, &e, IM_ONE));
+        settle(v, 1000u);
+        CHECK(v->scroller.axis[0].offset == U(300) + IM_SCROLLER_WHEEL_NOTCH);
+        (void)im_scroll_view_scroll_to(v, U(300), U(300), false, 5000u);
+        CHECK(key(v, 0x27, 6000u));
+        settle(v, 6000u);
+        CHECK(v->scroller.axis[0].offset == U(330));
+        (void)im_scroll_view_scroll_to(v, U(300), U(300), false, 9000u);
+        (void)send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 100, 60, 9000u);
+        (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_TOUCH, 72, 60, 9200u);
+        CHECK(v->scroller.axis[0].offset == U(320));
+        (void)send(v, IM_INPUT_POINTER_CANCEL, IM_DEVICE_TOUCH, 72, 60, 9210u);
+        const im_rect bar = im_scroll_view_bar_rect(v, 1);
+        CHECK(rtl ? bar.left < U(30) : bar.right > U(190));
+    }
 }
 
 static void *heap_alloc(void *ctx, size_t n) { (void)ctx; return malloc(n); }
@@ -349,8 +414,30 @@ static void test_peer(void) {
     CHECK(im_peer_scroll_set_percent(&tree, id, U(10), IM_FIXED_AUTO) != IM_PEER_OK);
     CHECK(im_peer_scroll(&tree, id, IM_SCROLL_SMALL_INCREMENT, IM_SCROLL_NO_AMOUNT) != IM_PEER_OK);
     CHECK(v->scroller.axis[1].offset == U(200));
+    /* Both directions at once, and requests that are refused as a whole: nothing moves then. */
+    im_scroll_view_layout(v, v->bounds, U(600), U(500), 0u);
+    (void)im_scroll_view_scroll_to(v, U(100), U(100), false, 0u);
+    CHECK(im_peer_scroll_get(&tree, id, &at) == IM_PEER_OK);
+    CHECK(at.horizontally_scrollable && at.vertically_scrollable && at.horizontal_percent == U(25) && at.vertical_percent == U(25));
+    CHECK(at.horizontal_view_size == (im_fixed)2184533 /* a third */ && at.vertical_view_size == U(20));
+    CHECK(im_peer_scroll(&tree, id, IM_SCROLL_LARGE_INCREMENT, IM_SCROLL_SMALL_DECREMENT) == IM_PEER_OK);
+    CHECK(v->scroller.axis[0].offset == U(300) && v->scroller.axis[1].offset == U(84));
+    CHECK(im_peer_scroll_set_percent(&tree, id, U(100), 0) == IM_PEER_OK);
+    CHECK(v->scroller.axis[0].offset == U(400) && v->scroller.axis[1].offset == 0);
+    CHECK(im_peer_scroll(&tree, id, IM_SCROLL_LARGE_INCREMENT, IM_SCROLL_LARGE_DECREMENT) == IM_PEER_OK); /* at both ends already */
+    CHECK(v->scroller.axis[0].offset == U(400) && v->scroller.axis[1].offset == 0);
+    static const im_fixed wrong[][2] = {{U(50), U(101)}, {U(-1), U(50)}, {U(50), INT32_MAX}, {INT32_MIN + 1, IM_FIXED_AUTO}, {U(100) + 1, IM_FIXED_AUTO}};
+    for (int i = 0; i < 5; i++) {
+        CHECK(im_peer_scroll_set_percent(&tree, id, wrong[i][0], wrong[i][1]) != IM_PEER_OK);
+        CHECK(v->scroller.axis[0].offset == U(400) && v->scroller.axis[1].offset == 0);
+    }
+    im_scroll_view_layout(v, v->bounds, U(200), U(500), 0u); /* the content is no wider than the view now */
+    CHECK(im_peer_scroll(&tree, id, IM_SCROLL_SMALL_INCREMENT, IM_SCROLL_LARGE_INCREMENT) != IM_PEER_OK);
+    CHECK(im_peer_scroll_set_percent(&tree, id, U(50), U(50)) != IM_PEER_OK);
+    CHECK(v->scroller.axis[0].offset == 0 && v->scroller.axis[1].offset == 0);
     im_scroll_view_set_enabled(v, false, 0u);
     CHECK(im_peer_scroll(&tree, id, IM_SCROLL_NO_AMOUNT, IM_SCROLL_LARGE_INCREMENT) == IM_PEER_ERR_DISABLED);
+    CHECK(im_peer_scroll_set_percent(&tree, id, IM_FIXED_AUTO, U(50)) == IM_PEER_ERR_DISABLED && v->scroller.axis[1].offset == 0);
     im_scroll_view_destroy(v);
     CHECK(!im_peer_is_alive(&tree, id));
     im_peer_tree_destroy(&tree);
@@ -386,6 +473,8 @@ int main(void) {
     test_wheel_and_keys();
     test_zoom_with_ctrl();
     test_other_theme_and_density();
+    test_what_answers_at_each_scale();
+    test_right_to_left();
     test_painting();
     test_peer();
     test_states_are_of_the_template();

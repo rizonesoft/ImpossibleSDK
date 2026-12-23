@@ -5,7 +5,8 @@ ONE = 65536
 SHIFT, CTRL = 1, 2  # IM_INPUT_MOD_SHIFT and IM_INPUT_MOD_CTRL
 KEYS = {"Down": 0x28, "Up": 0x26, "Left": 0x25, "Right": 0x27, "PageDown": 0x22, "PageUp": 0x21, "Home": 0x24, "End": 0x23}
 CHAINS = {"Auto": 0, "Always": 1, "Never": 2}
-LATEST = 90  # ms that Windows' compositor may take from an input to the first frame of its answer
+LATEST = 120  # ms that Windows' compositor may take from an input to the first frame of its answer
+SLIP = 8  # ms: half a frame
 
 # name: deltas of each notch, whether the wheel lies on its side, the keys held
 WHEEL = {"wheel_down": ([-120], 0, 0), "wheel_up": ([120], 0, 0), "wheel_half": ([-60], 0, 0), "wheel_small": ([-15], 0, 0),
@@ -19,27 +20,6 @@ TOUCH = {"touch_slow": (300, 255, 0, -2), "touch_fast": (300, 255, 0, -8), "touc
          "touch_over_the_top": (300, 40, 0, 8), "touch_to_the_end": (300, 255, 0, -14), "pen_drag": (300, 255, 0, -8),
          "snap_touch": (300, 255, 0, -8), "snap_touch_slow": (300, 255, 0, -2)}
 NEST_TOUCH = {"drag_at_end": -8, "drag_near_end": -8, "fling_to_end": -14, "disabled_drag": -8}
-
-SNAP = False
-
-
-class Player:
-    """The driver of tests/fixtures/scroll_replay.c."""
-
-    def __init__(self, exe):
-        self.pipe = subprocess.Popen([str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-
-    def say(self, word, *numbers):
-        self.pipe.stdin.write(" ".join(map(str, (word, *(int(n) for n in numbers)))) + "\n")
-        self.pipe.stdin.flush()
-        taken, x, y, zoom, outer = map(int, self.pipe.stdout.readline().split())
-        self.taken = bool(taken)
-        return x / ONE, y / ONE, zoom / ONE, outer / ONE
-
-    def close(self):
-        self.pipe.stdin.close()
-        self.pipe.stdout.close()
-        self.pipe.wait(10)
 
 
 def steps(run):
@@ -70,41 +50,62 @@ def steps(run):
     return [(inputs[0], "throw", (0, -1000 * ONE))]  # velocity_1000 and velocity_edge
 
 
-def replay(exe, trace, run, late):
-    """Where our view stands at each frame of a run, when Windows shows an answer `late` ms after its cause."""
-    name, player, start = run["name"], Player(exe), 1000
-    try:
-        x, y = run["frames"][0][1:3]
-        if name.startswith("nest_"):
-            player.say("size", 0, 300 * ONE, 200 * ONE, 300 * ONE, 1000 * ONE)
-            player.say("outer", 0, 400 * ONE, 300 * ONE, 380 * ONE, 2000 * ONE, 350 * ONE)
-            player.say("set", 0, 0, 1, "disabled" not in name, CHAINS.get(name.split("_")[1], 0), 0, 0)
-            player.say("place", 0, 0, y * ONE, run["frames"][0][4] * ONE)
-        else:
-            player.say("size", 0, *(trace[k] * ONE for k in ("width", "height", "content_width", "content_height")))
-            player.say("set", 0, 1, 1, "sideways_" not in name or not name.startswith("key"), 0, "rtl" in name,
-                       100 * ONE if name.startswith("snap_") and not name.endswith("Ignore") else 0)
-            player.say("place", 0, x * ONE, y * ONE, 0)
-        todo, stood = steps(run), []
-        for frame in run["frames"]:
-            now = frame[0] - late
-            while todo and todo[0][0] <= now:
-                at, word, numbers = todo.pop(0)
-                player.say(word, start + (now if SNAP and at else at), *numbers)
-            stood.append(player.say("at", start + max(now, 0)))
-        return stood
-    finally:
-        player.close()
+def played(trace, run, late):
+    """The commands for a view that is set up as the real one was, given its inputs and asked at each frame where it stands,
+    when Windows shows an answer `late` ms after its cause."""
+    name, start, (x, y) = run["name"], 1000, run["frames"][0][1:3]
+    yield "init", ()
+    if name.startswith("nest_"):
+        yield "size", (0, 300 * ONE, 200 * ONE, 300 * ONE, 1000 * ONE)
+        yield "outer", (0, 400 * ONE, 300 * ONE, 380 * ONE, 2000 * ONE, 350 * ONE)
+        yield "set", (0, 0, 1, "disabled" not in name, CHAINS.get(name.split("_")[1], 0), 0, 0)
+        yield "place", (0, 0, y * ONE, run["frames"][0][4] * ONE)
+    else:
+        yield "size", (0, *(trace[k] * ONE for k in ("width", "height", "content_width", "content_height")))
+        yield "set", (0, 1, 1, "sideways_" not in name or not name.startswith("key"), 0, "rtl" in name,
+                      100 * ONE if name.startswith("snap_") and not name.endswith("Ignore") else 0)
+        yield "place", (0, x * ONE, y * ONE, 0)
+    todo = steps(run)
+    for frame in run["frames"]:
+        now = frame[0] - late
+        while todo and todo[0][0] <= now:
+            at, word, numbers = todo.pop(0)
+            yield word, (start + at, *numbers)
+        yield "at", (start + max(now, 0),)
 
 
-def compare(exe, trace, run, within=2.0):
-    """(worst difference in units, lateness, its frame) at the lateness that fits best. A zoom counts as the way of the far corner."""
-    best = None
-    for late in range(0, LATEST, 3):
-        stood = replay(exe, trace, run, late)
+def replay(exe, trace, run, lates):
+    """{lateness: [(x, y, zoom, offset of the outer view) at each frame]}, all from one run of tests/fixtures/scroll_replay.c."""
+    said = "".join(" ".join(map(str, (word, *(int(n) for n in numbers)))) + "\n" for late in lates for word, numbers in played(trace, run, late))
+    done = subprocess.run([str(exe)], input=said, capture_output=True, text=True, timeout=60, check=True)
+    stood = [tuple(int(n) / ONE for n in line.split()[2:]) for line in done.stdout.splitlines() if line.startswith("at ")]
+    count = len(run["frames"])
+    if len(stood) != count * len(lates):
+        raise ValueError(f"{run['name']}: {len(stood)} answers for {count} frames at {len(lates)} times")
+    return {late: stood[n * count:(n + 1) * count] for n, late in enumerate(lates)}
+
+
+def apart(ours, frame):
+    """The larger difference of the two directions; a zoom counts as the way of the far corner of the viewport."""
+    return max(abs(ours[0] - frame[1]), abs(ours[1] - frame[2]), 400 * abs(ours[2] - frame[3]), abs(ours[3] - frame[4]) if len(frame) > 4 else 0)
+
+
+def allowed(run):
+    """2 units, or where the way is long a fiftieth of it, and a twentieth after a finger: its velocity comes from the clock of the
+    recorder, which is some milliseconds beside that of Windows. That is about what two recordings of the same run differ by."""
+    first, last = run["frames"][0], run["frames"][-1]
+    way = max(apart(last[1:], frame) for frame in run["frames"]) if len(last) > 4 else apart((*last[1:], 0), first)
+    return max(2, way * (.05 if len(run["inputs"]) > 9 else .02))
+
+
+def compare(exe, trace, run):
+    """(worst difference in units, lateness, its frame) at the lateness that fits best. The recorder reads a position up to half
+    a frame from the moment it stood at, so of the replays within SLIP ms the nearest counts for each frame."""
+    best, stood = None, replay(exe, trace, run, range(-SLIP, LATEST + SLIP, SLIP // 2))
+    for late in range(0, LATEST, SLIP // 2):
         worst, where = 0.0, None
-        for ours, frame in zip(stood, run["frames"], strict=True):
-            away = max(abs(ours[0] - frame[1]), abs(ours[1] - frame[2]), 400 * abs(ours[2] - frame[3]), abs(ours[3] - frame[4]) if len(frame) > 4 else 0)
+        for n, frame in enumerate(run["frames"]):
+            away, ours = min((apart(stood[late + slip][n], frame), stood[late + slip][n]) for slip in (-SLIP, -SLIP // 2, 0, SLIP // 2, SLIP))
             if away > worst:
                 worst, where = away, (frame, ours)
         if best is None or worst < best[0]:

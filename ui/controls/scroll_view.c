@@ -269,10 +269,7 @@ static bool on_touch(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi
     const uint32_t now = ev->timestamp_ms;
     im_gesture_event g = {0};
     /* A finger on moving content stops it. */
-    if (ev->kind == IM_INPUT_POINTER_DOWN) {
-        im_scroller_step(s, now);
-        im_scroller_stop(s);
-    }
+    if (ev->kind == IM_INPUT_POINTER_DOWN) im_scroller_hold(s, now);
     if (ev->device == IM_DEVICE_TOUCH) ctl->prefer_mouse = false;
     bool used = im_gesture_process(&ctl->gesture, ev, dpi_scale, &g);
     switch (g.kind) {
@@ -302,6 +299,7 @@ static bool on_touch(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi
         im_scroller_drag_end(s, 0, 0, now);
         return true;
     default:
+        if (ev->kind == IM_INPUT_POINTER_UP || ev->kind == IM_INPUT_POINTER_CANCEL) im_scroller_let_go(s, now);
         return used;
     }
 }

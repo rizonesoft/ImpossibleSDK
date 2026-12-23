@@ -66,12 +66,14 @@ typedef enum im_scroller_motion {
     IM_SCROLLER_GLIDE, /* to an offset in a fixed time: ScrollTo, ScrollBy, Home, End, into view */
     IM_SCROLLER_DECAY, /* a velocity that dies away: arrows and pages */
     IM_SCROLLER_FLING, /* the same for a finger that let go, which goes on for longer */
+    IM_SCROLLER_SETTLE, /* drawn to a snap point */
+    IM_SCROLLER_BACK,  /* drawn back to the edge that it went beyond */
     IM_SCROLLER_TURN   /* the wheel */
 } im_scroller_motion;
 
 /* One direction. Read offset, extent and viewport; change them through the calls below. */
 typedef struct im_scroller_axis {
-    im_fixed offset;       /* of the zoomed content, 0 to im_scroller_max */
+    im_fixed offset;       /* of the zoomed content, 0 to im_scroller_max; a finger and a throw go beyond, and it comes back */
     im_fixed extent;       /* of the content without zoom */
     im_fixed viewport;
     im_fixed anchor_ratio; /* 0 to IM_ONE, or IM_FIXED_AUTO for no anchoring */
@@ -82,7 +84,9 @@ typedef struct im_scroller_axis {
     im_fixed from, to;
     im_fixed whole;        /* the way that a velocity would go if nothing stopped it */
     uint32_t start_ms, duration_ms;
+    int64_t pull;          /* the second part of what draws it to its place, in 16.16 units a second */
     int64_t wheel_rest;    /* what the wheel turned and no step has used yet */
+    im_fixed left_point;   /* the snap point that the wheel set out from, or IM_FIXED_AUTO */
 } im_scroller_axis;
 
 /* The state of one scroll view. Nested views are linked by `outer`. */
@@ -90,7 +94,7 @@ typedef struct im_scroller {
     im_scroller_axis axis[2];
     im_fixed zoom, min_zoom, max_zoom;
     bool zoom_enabled;
-    bool rtl;              /* Left and Right, Home and End change places */
+    bool rtl;              /* Home and End change places; Left and Right do not */
     bool reduced_motion;   /* jump instead of moving */
     bool rails;            /* a finger that sets out straight stays straight */
     struct im_scroller *outer;
@@ -166,6 +170,12 @@ bool im_scroller_take_key(im_scroller *s, im_scroller_key key, uint32_t now_ms);
    changes nothing, as in WinUI. A part of a notch, which is how Windows hands on a touchpad, moves as a notch does. What this
    view cannot use goes to the outer one as its chain says. False when no view moved. */
 bool im_scroller_take_wheel(im_scroller *s, int32_t dx, int32_t dy, bool ctrl, im_fixed x, im_fixed y, uint32_t now_ms);
+
+/* A finger is set down and has not moved yet: what is under way stops where it is, beyond the edge too. */
+void im_scroller_hold(im_scroller *s, uint32_t now_ms);
+
+/* It is lifted again without having moved: a view that stands beyond its edge goes back. */
+void im_scroller_let_go(im_scroller *s, uint32_t now_ms);
 
 /* A finger sets down, moves by a distance and lets go with a velocity in units a second. */
 void im_scroller_drag_start(im_scroller *s, uint32_t now_ms);

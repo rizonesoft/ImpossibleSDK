@@ -105,7 +105,7 @@ class Scroller(unittest.TestCase):
             s.to(chance.uniform(0, 800), chance.uniform(0, 1900))
             x, y, cx, cy, zoom = s.x, s.y, chance.uniform(0, 200), chance.uniform(0, 100), chance.uniform(0.1, 10)
             s.say("zoom", fixed(zoom), fixed(cx), fixed(cy), 0, 0)
-            zoom = s.zoom
+            self.near(s.zoom, zoom, 1 / ONE)
             self.near(s.x, clamp(zoom * (x + cx) - cx, 0, max(0, 1000 * zoom - 200)), 0.02)
             self.near(s.y, clamp(zoom * (y + cy) - cy, 0, max(0, 2000 * zoom - 100)), 0.02)
         s.say("zoom", ONE, 0, 0, 0, 0)
@@ -119,11 +119,74 @@ class Scroller(unittest.TestCase):
         self.assertEqual(s.say("step", 1500), 0)
         self.assertEqual(s.zoom, 3)
 
+    def test_zoom_ends_at_its_limits_and_at_the_edges(self):
+        """MinZoomFactor 0.1 and MaxZoomFactor 10 of ScrollView; where the content ends the point cannot stay in its place."""
+        s = self.one
+        for asked, given in ((0, 0.1), (-3, 0.1), (0.0999, 0.1), (10.001, 10), (32000, 10)):
+            s.say("zoom", ONE, 0, 0, 0, 0)
+            s.say("zoom", fixed(asked), fixed(100), fixed(50), 0, 0)
+            self.near(s.zoom, given, 1 / ONE, asked)
+        s.say("zoom", ONE, 0, 0, 0, 0)
+        s.to(800, 1900)  # the far corner: half the size leaves 500 by 1000, of which 200 by 100 is seen
+        s.say("zoom", fixed(0.5), 0, 0, 0, 0)
+        self.assertEqual((s.x, s.y), (300, 900))
+        s.say("zoom", fixed(0.1), fixed(100), fixed(50), 0, 0)
+        self.assertEqual((s.x, s.most_x), (0, 0), "100 by 200 of content in 200 by 100")
+        self.near(s.most_y, 100, 0.02)
+        # Ctrl and the wheel: a tenth more or less each notch, up to the same limits, the way back the same as the way there.
+        s.say("zoom", ONE, 0, 0, 0, 0)
+        s.say("set", 0, 1, 1, 1, 1)
+        for turn, notch in enumerate([120] * 3 + [-120] * 3 + [120] * 30 + [-120] * 60):
+            before = s.zoom
+            changed = s.say("wheel", 0, notch, 0, 0, 1, fixed(100), fixed(50), 0)
+            self.near(s.zoom, clamp(before * 1.1 if notch > 0 else before / 1.1, 0.1, 10), 0.0002, turn)
+            self.assertEqual(changed, before != s.zoom, turn)
+        self.near(s.zoom, 0.1, 1 / ONE)
+
+    def test_what_comes_between(self):
+        """A movement that another one ends goes on from where the content stands, without a jump."""
+        s = self.one
+        s.to(0, 0)
+        s.view(0, 1500, 50, 1520, animate=True, now=1000)
+        seen = [0]
+        for ms in range(16, 400, 16):
+            s.say("step", 1000 + ms)
+            seen.append(s.y)
+        self.assertEqual(seen, sorted(seen))
+        self.assertTrue(0 < seen[5] < seen[-1] < 1420 and s.busy, seen)
+        stands = s.y
+        s.view(0, 100, 50, 120, animate=True, now=1384)  # an element that lies above
+        self.near(s.y, stands, 0.01)
+        s.say("step", 1400)
+        self.assertTrue(100 < s.y <= stands)
+        s.say("step", 9000)
+        self.assertEqual((s.y, s.busy), (100, False))
+        s.say("zoom", 2 * ONE, 0, 0, 1, 10000)  # a zoom, ended by a wheel
+        s.say("step", 10100)
+        zoom = s.zoom
+        self.assertTrue(1 < zoom < 2)
+        s.say("wheel", 0, -120, 0, 0, 0, 0, 0, 10100)
+        s.say("step", 12000)
+        self.assertEqual((s.zoom, s.busy), (zoom, False), "the zoom stays where it was ended")
+        s.say("zoom", ONE, 0, 0, 0, 13000)
+        s.to(0, 0)
+        s.view(0, 1500, 50, 1520, animate=True, now=14000)
+        s.say("down", 14100)  # a finger holds it
+        held = s.y
+        s.say("step", 16000)
+        self.assertEqual((s.y, s.busy), (held, False))
+        s.say("up", 0, 0, 16000)
+        s.say("set", 0, 1, 0, 1, 1)
+        s.view(0, 1500, 50, 1520, animate=True, now=17000)
+        self.assertEqual((s.y, s.busy), (1420, False), "reduced animation is there at once")
+        s.say("zoom", 2 * ONE, 0, 0, 1, 18000)
+        self.assertEqual((s.zoom, s.busy), (2, False))
+
     def test_keys(self):
         for rtl in (0, 1):
             s = self.one
             s.say("set", rtl, 1, 0, 1, 1)
-            for key, x, y in ((DOWN, 0, 15), (UP, 0, -15), (PAGE_DOWN, 0, 100), (PAGE_UP, 0, -100), (RIGHT, -30 if rtl else 30, 0), (LEFT, 30 if rtl else -30, 0)):
+            for key, x, y in ((DOWN, 0, 15), (UP, 0, -15), (PAGE_DOWN, 0, 100), (PAGE_UP, 0, -100), (RIGHT, 30, 0), (LEFT, -30, 0)):
                 s.to(400, 900)
                 self.assertEqual(s.say("key", key, 0), 1)
                 self.near(s.x, 400 + x)
@@ -270,6 +333,79 @@ class Scroller(unittest.TestCase):
         self.assertEqual(s.y, 100, "of two as near, the one before")
         s.to(0, 151)
         self.assertEqual(s.y, 200)
+
+    def test_the_wheel_leaves_a_snap_point(self):
+        """One notch from a point goes on to the next one, though it lies nearer to the one it leaves (SnapPoint.cpp, impulse)."""
+        s = self.one
+        s.say("set", 0, 1, 0, 1, 1)
+        for name, how in (("repeated", (0, fixed(100), 0, fixed(1900))), ("single", (0, 0, 0, 0, *(fixed(100 * i) for i in range(20))))):
+            s.say("snap", 1, 0, *how)
+            for start, turned, ends in ((1000, -120, 1100), (1000, 120, 900), (1000, -240, 1100), (1000, -480, 1200), (1030, -120, 1100), (1030, 120, 1000), (1900, -120, 1900), (0, 120, 0)):
+                s.say("snap", 1, 0, 0, 0, 0, 0)
+                s.to(0, start)
+                s.say("snap", 1, 0, *how)
+                s.say("wheel", 0, turned, 0, 0, 0, 0, 0, 0)
+                self.assertEqual(s.y, ends, (name, start, turned))
+        s.say("set", 0, 0, 0, 1, 1)
+        s.to(0, 1000)
+        s.say("wheel", 0, -120, 0, 0, 0, 0, 0, 1000)
+        s.say("wheel", 0, -120, 0, 0, 0, 0, 0, 1060)  # 1148 is nearer to 1100, which it has not left yet
+        s.say("step", 5000)
+        self.assertEqual(s.y, 1100)
+
+    def test_a_throw_ends_at_a_snap_point(self):
+        s = self.one
+        for velocity, ends in ((-500, 1200), (-30, 1000), (0, 1000), (500, 800), (-9000, 1900), (9000, 0)):
+            s.say("snap", 1, 0, 0, fixed(100), 0, fixed(1900))
+            s.to(0, 1000)
+            s.say("down", 1000)
+            s.say("drag", 0, fixed(-20 if velocity < 0 else 20))
+            s.say("up", 0, fixed(velocity), 1100)
+            for ms in range(1100, 9000, 16):
+                s.say("step", ms)
+            self.assertEqual((s.y, s.busy), (ends, False), velocity)
+        s.to(0, 1900)  # at the last point, with nothing to go to
+        s.say("down", 10000)
+        self.assertEqual((s.say("up", 0, 0, 10010), s.y, s.busy), (0, 1900, False))
+
+    def test_beyond_the_edge(self):
+        s = self.one
+        for sign, edge in ((1, 0), (-1, 1900)):
+            s.to(0, edge + sign * 4)
+            s.say("down", 1000)
+            s.say("drag", 0, fixed(sign * 8))  # goes whole over the edge, and then a quarter of its way
+            self.near(s.y, edge - sign * 4)
+            s.say("drag", 0, fixed(sign * 40))
+            self.near(s.y, edge - sign * 14)
+            s.say("up", 0, fixed(sign * 900), 1100)  # let go there it only comes back
+            seen = []
+            for ms in range(1116, 3000, 16):
+                s.say("step", ms)
+                seen.append((edge - s.y) * sign)
+            self.assertEqual(seen, sorted(seen, reverse=True))
+            self.assertTrue(0 < seen[5] < 14, seen[:9])
+            self.assertEqual((s.y, s.busy), (edge, False))
+            s.to(0, edge + sign * 60)  # a throw over the edge
+            s.say("down", 5000)
+            s.say("drag", 0, 0)
+            s.say("up", 0, fixed(sign * 1000), 5000)
+            seen = []
+            for ms in range(5016, 8000, 16):
+                s.say("step", ms)
+                seen.append((edge - s.y) * sign)
+            self.assertTrue(20 < max(seen) < 36, max(seen))
+            self.assertEqual((s.y, s.busy), (edge, False))
+            s.to(0, edge + sign * 4)
+            s.say("down", 9000)
+            s.say("drag", 0, fixed(sign * 60))
+            s.say("set", 0, 1, 0, 1, 1)
+            s.say("up", 0, 0, 9100)
+            self.assertEqual((s.y, s.busy), (edge, False), "reduced animation is back at once")
+            s.say("set", 0, 0, 0, 1, 1)
+        s.size(200, 100, 200, 100)  # content that fits does not move
+        s.say("down", 0)
+        s.say("drag", fixed(50), fixed(50))
+        self.assertEqual((s.x, s.y), (0, 0))
 
     def test_a_chat_keeps_its_place(self):
         s = self.one

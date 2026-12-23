@@ -14,6 +14,20 @@
 #define FLING_AFTER_1_MS UINT64_C(4282119977) /* 0.05 ^ 0.001, 2^32 = 1 */
 #define FLING_REST_WAY ((int64_t)656294)      /* 30 / -ln(0.05), 16.16 */
 #define FLING_PER_VELOCITY INT64_C(1433695305) /* 1 / -ln(0.05), 2^32 = 1 */
+#define FLING_RATE ((int64_t)196329)          /* -ln(0.05), 16.16 */
+#define DECAY_RATE ((int64_t)498136)          /* -ln(0.0005), 16.16 */
+
+/* A spring that is just not allowed to swing, measured on real WinUI: x(t) = (x0 + (v0 + w x0) t) e^(-w t). It draws a movement
+   to a snap point with w = 12 a second, and back to the edge with 15. */
+#define SETTLE_RATE 12
+#define SETTLE_AFTER_1_MS UINT64_C(4243735693) /* e^-0.012, 2^32 = 1 */
+#define BACK_RATE 15
+#define BACK_AFTER_1_MS UINT64_C(4231023563) /* e^-0.015, 2^32 = 1 */
+#define SPRING_ENDS (IM_ONE / 16)
+/* A throw goes over the edge as if there were none for one picture, and never for longer than this. */
+#define OVER_MS 30
+/* Beyond the edge a finger moves the content by a quarter of its way. */
+#define BEYOND 4
 
 /* ScrollPresenter.cpp: 5 ms for each whole unit of way and 250 for each whole step of zoom, from 50 to 1000 ms. */
 #define GLIDE_MS_PER_UNIT 5
@@ -43,12 +57,15 @@ static im_fixed keep(int64_t value, int64_t low, int64_t high) {
     return (im_fixed)(value < low ? low : value);
 }
 
+static im_fixed nearest(const im_scroller *s, int axis, im_fixed offset, im_fixed leaves);
+
 static int64_t magnitude(int64_t value) { return value < 0 ? -value : value; }
 
 void im_scroller_init(im_scroller *s) {
     if (!s) return;
     *s = (im_scroller){.zoom = IM_ONE, .min_zoom = IM_SCROLLER_MIN_ZOOM, .max_zoom = IM_SCROLLER_MAX_ZOOM, .rails = true, .rail = -1};
     s->axis[0].enabled = s->axis[1].enabled = true;
+    s->axis[0].left_point = s->axis[1].left_point = IM_FIXED_AUTO;
 }
 
 im_fixed im_scroller_max(const im_scroller *s, int axis) {
@@ -74,6 +91,38 @@ void im_scroller_stop(im_scroller *s) {
         s->axis[i].offset = keep(s->axis[i].offset, 0, im_scroller_max(s, i));
     }
     s->zooming = false;
+}
+
+/* Let the spring draw a direction from where it is to `to`, `velocity` being its own. */
+static void draw_to(im_scroller_axis *a, im_scroller_motion motion, im_fixed to, int64_t velocity, uint32_t now_ms) {
+    a->motion = motion;
+    a->from = a->offset;
+    a->to = to;
+    a->pull = velocity + ((int64_t)a->from - to) * (motion == IM_SCROLLER_BACK ? BACK_RATE : SETTLE_RATE);
+    a->start_ms = now_ms;
+}
+
+/* From beyond the edge back to it. False when it is not beyond one. */
+static bool back(im_scroller *s, int i, int64_t velocity, uint32_t now_ms) {
+    im_scroller_axis *a = &s->axis[i];
+    const im_fixed most = im_scroller_max(s, i), edge = a->offset < 0 ? 0 : most;
+    if (a->offset >= 0 && a->offset <= most) return false;
+    if (s->reduced_motion) a->offset = edge;
+    else draw_to(a, IM_SCROLLER_BACK, edge, velocity, now_ms);
+    return true;
+}
+
+void im_scroller_hold(im_scroller *s, uint32_t now_ms) {
+    if (!s) return;
+    im_scroller_step(s, now_ms);
+    rest(&s->axis[0]);
+    rest(&s->axis[1]);
+    s->zooming = false;
+}
+
+void im_scroller_let_go(im_scroller *s, uint32_t now_ms) {
+    for (int i = 0; s && !s->dragging && i < 2; i++)
+        if (s->axis[i].motion == IM_SCROLLER_REST) (void)back(s, i, 0, now_ms);
 }
 
 /* Put an offset in place at once, and shift what is under way by as much. */
@@ -108,16 +157,24 @@ void im_scroller_set_snap(im_scroller *s, int axis, const im_scroller_snap *snap
     s->axis[axis].snap = snap ? *snap : (im_scroller_snap){0};
 }
 
-im_fixed im_scroller_snapped(const im_scroller *s, int axis, im_fixed offset) {
-    if (!s || axis < 0 || axis > 1) return offset;
+/* Whether a point is not one to go on to from `leaves`, on the way to `offset`. */
+static bool behind(im_fixed point, im_fixed offset, im_fixed leaves) {
+    if (leaves == IM_FIXED_AUTO) return false;
+    return offset >= leaves ? point <= leaves : point >= leaves;
+}
+
+/* The snap point for an offset. A wheel does not stay at the point that it set out from, `leaves`, but goes on to the next one in
+   its direction, as the rules for an impulse in SnapPoint.cpp have it. */
+static im_fixed nearest(const im_scroller *s, int axis, im_fixed offset, im_fixed leaves) {
     const im_scroller_axis *a = &s->axis[axis];
     const im_scroller_snap *snap = &a->snap;
     int64_t lead = snap->align == IM_SCROLLER_ALIGN_CENTER ? a->viewport / 2 : snap->align == IM_SCROLLER_ALIGN_FAR ? a->viewport : 0;
     int64_t best = 0, far = INT64_MAX;
+    const im_fixed most = im_scroller_max(s, axis);
     /* The nearer one; of two as near, the one before. */
     for (size_t i = 0; snap->values && i < snap->count; i++) {
         int64_t point = mul(snap->values[i], s->zoom) - lead, away = magnitude(offset - point);
-        if (away < far) { best = point; far = away; }
+        if (away < far && !behind(keep(point, 0, most), offset, leaves)) { best = point; far = away; }
     }
     if (snap->interval > 0 && snap->end >= snap->start) {
         int64_t at = ratio((int64_t)offset + lead, IM_ONE, s->zoom); /* in the content without zoom */
@@ -127,10 +184,15 @@ im_fixed im_scroller_snapped(const im_scroller *s, int axis, im_fixed offset) {
             int64_t value = snap->first + n * snap->interval;
             if (value < snap->start || value > snap->end) continue;
             int64_t point = mul(value, s->zoom) - lead, away = magnitude(offset - point);
-            if (away < far) { best = point; far = away; }
+            if (away < far && !behind(keep(point, 0, most), offset, leaves)) { best = point; far = away; }
         }
     }
-    return far == INT64_MAX ? offset : keep(best, 0, im_scroller_max(s, axis));
+    if (far == INT64_MAX) return leaves == IM_FIXED_AUTO ? offset : leaves;
+    return keep(best, 0, most);
+}
+
+im_fixed im_scroller_snapped(const im_scroller *s, int axis, im_fixed offset) {
+    return s && axis >= 0 && axis <= 1 ? nearest(s, axis, offset, IM_FIXED_AUTO) : offset;
 }
 
 static uint32_t glide_ms(int64_t whole, int64_t each) {
@@ -202,14 +264,41 @@ static uint64_t left_after(uint32_t ms, uint64_t power) {
     return left;
 }
 
+static bool has_points(const im_scroller_axis *a) {
+    return (a->snap.values && a->snap.count) || (a->snap.interval > 0 && a->snap.end >= a->snap.start);
+}
+
+/* A value times a part of 2^30, for values up to 2^46. */
+static int64_t part_of(int64_t value, int64_t part) {
+    const bool minus = value < 0;
+    const uint64_t v = (uint64_t)magnitude(value), p = (uint64_t)part;
+    const uint64_t r = ((v >> 16) * p + (((v & 0xFFFFu) * p) >> 16)) >> 14;
+    return minus ? -(int64_t)r : (int64_t)r;
+}
+
+/* No further beyond an edge than the viewport is long. */
+static im_fixed within(int64_t offset, const im_scroller_axis *a, im_fixed most) {
+    return keep(offset, -(int64_t)a->viewport, (int64_t)most + a->viewport);
+}
+
 /* Go on by a distance with the velocity of a key, or with the turn of the wheel. False at the edge. */
 static bool push(im_scroller *s, int i, int64_t distance, im_scroller_motion motion, uint32_t now_ms) {
     im_scroller_axis *a = &s->axis[i];
-    im_fixed target = im_scroller_snapped(s, i, keep(heading(a) + distance, 0, im_scroller_max(s, i)));
-    if (target == heading(a)) return false;
+    /* The point that a wheel sets out from counts until the view is at rest again. */
+    if (a->motion != IM_SCROLLER_TURN || !has_points(a))
+        a->left_point = has_points(a) && a->motion == IM_SCROLLER_REST && im_scroller_snapped(s, i, a->offset) == a->offset ? a->offset : IM_FIXED_AUTO;
+    im_fixed goes = keep(heading(a) + distance, 0, im_scroller_max(s, i));
+    im_fixed target = nearest(s, i, goes, motion == IM_SCROLLER_TURN ? a->left_point : IM_FIXED_AUTO);
+    /* Another notch on the way to the same snap point starts the turn again. */
+    if (target == heading(a) && (motion != IM_SCROLLER_TURN || a->motion != IM_SCROLLER_TURN)) return false;
     s->zooming = false;
     rest(a);
     if (s->reduced_motion) { a->offset = target; return true; }
+    if (motion == IM_SCROLLER_DECAY && has_points(a)) {
+        int64_t velocity = mul(magnitude((int64_t)goes - a->offset) + REST_WAY, DECAY_RATE);
+        draw_to(a, IM_SCROLLER_SETTLE, target, goes < a->offset ? -velocity : velocity, now_ms);
+        return true;
+    }
     a->motion = motion;
     a->from = a->offset;
     a->to = target;
@@ -237,7 +326,6 @@ bool im_scroller_take_key(im_scroller *s, im_scroller_key key, uint32_t now_ms) 
         return go(s, target, true, now_ms);
     }
     if (!s->axis[i].enabled) return false;
-    if (i == IM_SCROLLER_X && s->rtl) back = !back;
     bool page = key == IM_SCROLLER_PAGE_UP || key == IM_SCROLLER_PAGE_DOWN;
     int64_t way = page ? s->axis[i].viewport : ratio(s->axis[i].viewport, ARROW_NUM, ARROW_DEN);
     return push(s, i, back ? -way : way, IM_SCROLLER_DECAY, now_ms);
@@ -322,8 +410,7 @@ bool im_scroller_take_wheel(im_scroller *s, int32_t dx, int32_t dy, bool ctrl, i
 
 void im_scroller_drag_start(im_scroller *s, uint32_t now_ms) {
     if (!s) return;
-    im_scroller_step(s, now_ms);
-    im_scroller_stop(s);
+    im_scroller_hold(s, now_ms);
     s->dragging = true;
     s->rail = -1;
     s->set_out = false;
@@ -344,8 +431,11 @@ bool im_scroller_drag(im_scroller *s, im_fixed dx, im_fixed dy) {
         im_scroller_axis *a = &s->axis[i];
         if (s->rail >= 0 && s->rail != i) continue;
         im_fixed was = a->offset;
-        if (a->enabled) a->offset = keep((int64_t)was - by[i], 0, im_scroller_max(s, i));
-        if (a->chain != IM_SCROLLER_CHAIN_NEVER) left[i] = keep((int64_t)by[i] + a->offset - was, -INT32_MAX, INT32_MAX);
+        const im_fixed most = im_scroller_max(s, i);
+        const bool passes = s->outer && a->chain != IM_SCROLLER_CHAIN_NEVER;
+        if (a->enabled && (passes || !most)) a->offset = keep((int64_t)was - by[i], 0, most);
+        else if (a->enabled) a->offset = keep((int64_t)was - (was < 0 || was > most ? by[i] / BEYOND : by[i]), -(int64_t)a->viewport, (int64_t)most + a->viewport);
+        if (passes) left[i] = keep((int64_t)by[i] + a->offset - was, -INT32_MAX, INT32_MAX);
         moved = moved || a->offset != was;
     }
     if (s->outer && (left[0] || left[1])) {
@@ -367,7 +457,17 @@ void im_scroller_drag_end(im_scroller *s, im_fixed velocity_x, im_fixed velocity
     s->dragging = false;
     for (int i = 0; i < 2; i++) {
         im_scroller_axis *a = &s->axis[i];
-        if (!velocity[i] || (s->rail >= 0 && s->rail != i)) continue;
+        if (back(s, i, 0, now_ms)) continue; /* let go beyond the edge, whatever its velocity */
+        const bool held = s->rail >= 0 && s->rail != i;
+        if (has_points(a) && a->enabled) { /* however slowly it was let go, it comes to rest at a point */
+            const int64_t v = held ? 0 : velocity[i], way = (magnitude(v) * FLING_PER_VELOCITY) >> 32;
+            const im_fixed ends = im_scroller_snapped(s, i, keep(a->offset + (v > 0 ? -way : way), 0, im_scroller_max(s, i)));
+            if (ends == a->offset) continue;
+            if (s->reduced_motion) a->offset = ends;
+            else draw_to(a, IM_SCROLLER_SETTLE, ends, -v, now_ms);
+            continue;
+        }
+        if (!velocity[i] || held) continue;
         im_fixed most = im_scroller_max(s, i);
         /* A finger that goes up takes the content on. */
         bool room = a->enabled && (velocity[i] > 0 ? a->offset > 0 : a->offset < most);
@@ -378,9 +478,10 @@ void im_scroller_drag_end(im_scroller *s, im_fixed velocity_x, im_fixed velocity
         if (s->reduced_motion) continue;
         int64_t whole = (magnitude(velocity[i]) * FLING_PER_VELOCITY) >> 32, way = whole - FLING_REST_WAY;
         if (way <= 0) continue;
+        im_fixed goes = keep(a->offset + (velocity[i] > 0 ? -way : way), 0, most);
         a->motion = IM_SCROLLER_FLING;
         a->from = a->offset;
-        a->to = im_scroller_snapped(s, i, keep(a->offset + (velocity[i] > 0 ? -way : way), 0, most));
+        a->to = goes;
         a->whole = (im_fixed)whole;
         a->start_ms = now_ms;
     }
@@ -522,13 +623,28 @@ bool im_scroller_step(im_scroller *s, uint32_t now_ms) {
                 a->offset = a->to;
                 rest(a);
             } else a->offset = a->motion == IM_SCROLLER_TURN ? turned(a->from, a->to, ms) : glided(a->from, a->to, ms, a->duration_ms);
+        } else if (a->motion == IM_SCROLLER_SETTLE || a->motion == IM_SCROLLER_BACK) {
+            const int64_t left = (int64_t)(left_after(ms, a->motion == IM_SCROLLER_BACK ? BACK_AFTER_1_MS : SETTLE_AFTER_1_MS) >> 2);
+            const int64_t apart = (int64_t)a->from - a->to, drawn = ms > 16000u ? 0 : a->pull * ms / 1000;
+            /* Neither part is larger than 2^33 where anything is left of it, so each is taken in two steps. */
+            if (ms > 16000u || part_of(magnitude(apart), left) + part_of(magnitude(drawn), left) < SPRING_ENDS) {
+                a->offset = a->to;
+                rest(a);
+            } else a->offset = within(a->to + part_of(apart, left) + part_of(drawn, left), a, im_scroller_max(s, i));
         } else if (a->motion != IM_SCROLLER_REST) {
             /* The way that the velocity would go, of which a part is left where it is taken for standing still. */
             int64_t way = magnitude((int64_t)a->to - a->from), whole = a->whole;
             uint64_t left = left_after(ms, a->motion == IM_SCROLLER_DECAY ? LEFT_AFTER_1_MS : FLING_AFTER_1_MS);
             int64_t done = whole - (int64_t)(((uint64_t)whole * (left >> 2)) >> 30);
             int64_t end = whole - (a->motion == IM_SCROLLER_DECAY ? REST_WAY : FLING_REST_WAY);
-            if (done >= way || done >= end) {
+            if (a->motion == IM_SCROLLER_FLING && done > way && done < end) {
+                /* Over the edge, with the velocity that is left there. */
+                int64_t over = done - way, velocity = mul(whole - way, FLING_RATE), far = velocity * OVER_MS / 1000;
+                if (over > far) over = far;
+                const bool on = a->to > a->from || (a->to == a->from && a->to != 0);
+                a->offset = within((int64_t)a->to + (on ? over : -over), a, im_scroller_max(s, i));
+                draw_to(a, IM_SCROLLER_BACK, a->to, on ? velocity : -velocity, now_ms);
+            } else if (done >= way || done >= end) {
                 a->offset = a->to;
                 rest(a);
             } else a->offset = (im_fixed)(a->to > a->from ? a->from + done : a->from - done);
