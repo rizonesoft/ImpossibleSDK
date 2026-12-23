@@ -224,25 +224,31 @@ What the workloads use, behind a small C interface in `include/impossible/gpu.h`
 
 ## 7. Lost status on every call that can see it
 
-Any `gpu` call that can see the device lost (presenting, resizing the swap chain, creating a resource) returns a lost status on the calling thread; the device and everything made on it are then invalid.
+Windows takes the device away when the driver is updated, hangs or the card goes. Every `gpu` call that Windows tells about it returns `IM_GPU_LOST` on the calling thread; from then on the `im_gpu` and everything made with it answer the same without touching the dead device, until the program has closed what it made and calls `im_gpu_recreate`.
 
 **Requested-by:** impossible/screensavers 1797466157632118-df992e
 **Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
+**Corrected 2026-12-23:** Direct3D tells only calls that make something, read back, present or change a size; a draw, a clear and an upload return nothing, so before one of those four has seen the loss they still answer `IM_GPU_OK`. Any other refusal of Windows may hide a loss as well, so `GetDeviceRemovedReason` is asked after each. The device lives in `src/gpu/gpu_win.c`, where `im_gpu_recreate` goes. It works on the same `im_gpu`, because every pointer that the program keeps stays right then, and it is refused while anything made with the lost device is open, because a window takes no second canvas before the first is gone.
+
+**Threat model:** Windows may take the device at any moment, also between two calls of a frame and while something is being made: nothing half made stays, the output is NULL, and no call of Direct3D but `Release` follows on the dead device. A program that goes on drawing gets `IM_GPU_LOST` each time and never a picture that nobody drew. A refusal that is no loss stays `IM_GPU_FAILED`. Wrong arguments, objects of another `im_gpu` among them, are `IM_GPU_INVALID` as before, lost or not. When no new device is there, `im_gpu_recreate` says why and the program goes on with its CPU path or asks again later: the lost `im_gpu` stays lost, can be asked again and can be closed. Another `im_gpu` on another thread has a device of its own and notices its own loss.
+
 **Build order:**
 
-1. Define `IM_GPU_LOST` in `include/impossible/gpu.h`. Done when: it is documented with the recovery rule.
-2. Return it from each call. Done when: a table of calls and loss points is covered.
+1. Define `IM_GPU_LOST` and `im_gpu_recreate` in `include/impossible/gpu.h` with the rule for coming back. Done when: `python3 tools/header_check.py` exits 0.
+2. Map each result of Direct3D in `src/gpu/resources.c`, `src/gpu/device.c` and `src/gpu/draw.c`. Done when: the table of calls and loss points in `tests/fixtures/gpu_draw_test.c` passes.
+3. Open a new device in `src/gpu/gpu_win.c`. Done when: the scene drawn after `im_gpu_recreate` has the pixels of the one before the loss.
 
-- [ ] Map the device-removed and device-reset results to `IM_GPU_LOST` in `src/gpu/device.c`, `src/gpu/resources.c` and `src/gpu/draw.c`. Done when: each call that can see them returns it on the calling thread. Cheaper substitute: a flag read later.
-- [ ] Mark every `im_gpu` object invalid after a loss in `src/gpu/device.c`. Done when: using one after a loss returns `IM_GPU_LOST` and never touches the dead device. Cheaper substitute: undefined behaviour.
-- [ ] Add `im_gpu_recreate` in `src/gpu/device.c`. Done when: a new device and resources are made after a loss and the program draws again. Cheaper substitute: restarting the program.
-- [ ] Document that the program recreates or carries on with its CPU path, in `include/impossible/gpu.h`. Done when: the site build shows the rule above the function. Cheaper substitute: the design record.
+- [ ] Map `DXGI_ERROR_DEVICE_REMOVED`, `DXGI_ERROR_DEVICE_RESET`, `DXGI_ERROR_DEVICE_HUNG` and `DXGI_ERROR_DRIVER_INTERNAL_ERROR` to `IM_GPU_LOST` in `im_gpu_result` of `src/gpu/resources.c`, and ask `GetDeviceRemovedReason` after any other refusal. Done when: a table in `tests/fixtures/gpu_draw_test.c` loses the device at each call of Direct3D that returns a result, and the call of the program that made it returns `IM_GPU_LOST` with a NULL output on the calling thread. Cheaper substitute: a flag read later.
+- [ ] Mark the `im_gpu` lost in `src/gpu/resources.c`, and answer `IM_GPU_LOST` first in every call that takes it or an object made with it, in `src/gpu/resources.c`, `src/gpu/draw.c` and `src/gpu/device.c`. Done when: each public call that returns a status is made after a loss, returns `IM_GPU_LOST`, and the count of calls of Direct3D stays where it was; wrong arguments are `IM_GPU_INVALID` still. Cheaper substitute: undefined behaviour.
+- [ ] Close after a loss in `src/gpu/resources.c` and `src/gpu/device.c`. Done when: closing in any order calls nothing but `Release` and leaves no object by the count. Cheaper substitute: leaving them to the end of the program.
+- [ ] Add `im_gpu_recreate` in `src/gpu/gpu_win.c`. Done when: after a loss and the closing of what was made, the same `im_gpu` draws the same pixels into a texture and into the window whose canvas was lost; an `im_gpu` that is not lost is left as it is with `IM_GPU_OK`; one with open objects is `IM_GPU_INVALID`; and when no device opens, the answer says so, the `im_gpu` stays lost and a later call works. Cheaper substitute: restarting the program.
+- [ ] Document the rule in `include/impossible/gpu.h`: close everything, call `im_gpu_recreate`, make it again, or go on with the CPU path. Done when: the site build shows the rule above the function. Cheaper substitute: the design record.
 - [ ] Commit: `gpu: a lost status on every call`
 
-**Test checkpoint:** `python3 tools/build.py` exits 0 and the loss test fails when `src/gpu/draw.c` returns success after a removed device.
+**Test checkpoint:** `python3 tools/build.py --no-test` and `python3 -m unittest tests.test_gpu` exit 0, and `gpu-draw-test.exe` fails when `src/gpu/draw.c` returns success after a lost device.
 
 ## 8. Test hook for removing the device
 
