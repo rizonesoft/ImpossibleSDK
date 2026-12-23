@@ -173,6 +173,14 @@ def live_sample_binaries(root):
     return sorted(set(re.findall(r'_sample_binary\(\s*"([A-Za-z0-9_.-]+\.exe)"', text)))
 
 
+def publish(source, out, seconds=1200):
+    """Builds Reference.exe into out. The limit is the program's own, because the line for a slot may be longer than that."""
+    command = ["timeout", "--kill-after=10", str(seconds), "dotnet.exe", "publish", "-c", "Release", "-p:SelfContained=true", "-v", "q", "--nologo", "-o", out]
+    if shutil.which("bosun"):
+        command = ["bosun", "run", "--", *command]
+    _run_with_tree_kill(command, cwd=source, timeout=None, check=True)
+
+
 def pack(root):
     """The whole job in one folder on a Windows disk: the tree, the program, Python and a font. Its path."""
     work = windows_temp() / "impossible-live" / hashlib.sha256(str(root).encode()).hexdigest()[:12]
@@ -219,10 +227,7 @@ def pack(root):
         source = work / "source/reference"
         shutil.rmtree(work / "source", ignore_errors=True)
         copy_reference_sources(job / "repo", source.parent, names)
-        command = ["dotnet.exe", "publish", "-c", "Release", "-p:SelfContained=true", "-v", "q", "--nologo", "-o", there(job) + "\\exe"]
-        if shutil.which("bosun"):
-            command = ["bosun", "run", "--", *command]
-        _run_with_tree_kill(command, cwd=source, timeout=1200, check=True)
+        publish(source, there(job) + "\\exe")
         mark.write_text(built_from)
     return work
 
