@@ -394,6 +394,13 @@ class Scroller(unittest.TestCase):
             self.near(s.y, edge - sign * 4)
             s.say("drag", 0, fixed(sign * 40))
             self.near(s.y, edge - sign * 14)
+            s.say("drag", 0, fixed(-sign * 6))  # but back again it goes as far as the finger
+            self.near(s.y, edge - sign * 8)
+            s.say("drag", 0, fixed(-sign * 20))
+            self.near(s.y, edge + sign * 12)
+            s.say("drag", 0, fixed(sign * 16))
+            s.say("drag", 0, fixed(sign * 40))
+            self.near(s.y, edge - sign * 14)
             s.say("up", 0, fixed(sign * 900), 1100)  # let go there it only comes back
             seen = []
             for ms in range(1116, 3000, 16):

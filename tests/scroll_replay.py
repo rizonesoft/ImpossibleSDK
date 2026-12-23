@@ -13,7 +13,7 @@ WHEEL = {"wheel_down": ([-120], 0, 0), "wheel_up": ([120], 0, 0), "wheel_half": 
          "wheel_three": ([-120] * 3, 0, 0), "wheel_eight": ([-120] * 8, 0, 0), "wheel_turns": ([-120, 120], 0, 0), "wheel_edge": ([120], 0, 0),
          "wheel_sideways": ([120], 1, 0), "wheel_shift": ([-120], 0, SHIFT), "wheel_zoom_in": ([120], 0, CTRL),
          "wheel_zoom_out": ([-120], 0, CTRL), "wheel_zoom_three": ([120] * 3, 0, CTRL),
-         "snap_wheel": ([-120], 0, 0), "snap_wheel_two": ([-120] * 2, 0, 0)}
+         "snap_wheel_two": ([-120] * 2, 0, 0)}
 # name: the first place of the finger or pen and what each step adds
 TOUCH = {"touch_slow": (300, 255, 0, -2), "touch_fast": (300, 255, 0, -8), "touch_faster": (300, 255, 0, -14), "touch_rail_10": (300, 255, -1, -6),
          "touch_rail_20": (300, 255, -2, -6), "touch_rail_30": (300, 255, -3, -5), "touch_free_45": (300, 255, -4, -4), "touch_side": (300, 255, -6, -1),
@@ -56,6 +56,8 @@ def steps(run):
         return [(inputs[0], "to", (500 * ONE, (1000 + int(name.split("_")[1])) * ONE))]
     if name.startswith("snap_scroll"):
         return [(inputs[0], "to", (500 * ONE, 1130 * ONE))]
+    if name == "snap_wheel_after_rest":
+        return [(inputs[0], "to", (500 * ONE, 1090 * ONE)), (inputs[1], "wheel", (0, -120, 0, 150 * ONE, 100 * ONE))]
     if name == "zoom_2":
         return [(inputs[0], "zoom", (2 * ONE, 100 * ONE, 50 * ONE))]
     return [(inputs[0], "throw", (0, -1000 * ONE))]  # velocity_1000 and velocity_edge

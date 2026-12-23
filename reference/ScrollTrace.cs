@@ -208,7 +208,6 @@ public static class ScrollTrace
         // Rows of 100 units, on one of which the view has to come to rest.
         var rows = new RepeatedScrollSnapPoint(0, 100, 0, ContentHeight - Height, ScrollSnapPointsAlignment.Near);
         view.ScrollPresenter.VerticalSnapPoints.Add(rows);
-        await Measure("snap_wheel", 500, 1000, Wheel(1, -120, 0), 2000);
         await Measure("snap_wheel_two", 500, 1000, Wheel(2, -120, 60), 2000);
         await Measure("snap_touch", 500, 1000, Drag(view, right, low, 0, -8, 20), 3000);
         await Measure("snap_touch_slow", 500, 1000, Drag(view, right, low, 0, -2, 40), 3000);
@@ -225,6 +224,16 @@ public static class ScrollTrace
         Save();
         if (part == 1) return;
         now = 2;
+        // It has to come to a point by itself: only then it knows, for the next notch, that it stands on one (IdleStateEntered).
+        view.ScrollPresenter.VerticalSnapPoints.Add(rows);
+        await Measure("snap_wheel_after_rest", 500, 1000, async inputs =>
+        {
+            inputs.Add(At());
+            view.ScrollTo(500, 1090, new ScrollingScrollOptions(ScrollingAnimationMode.Enabled, ScrollingSnapPointsMode.Default));
+            await Task.Delay(1500);
+            await Wheel(1, -120, 0)(inputs);
+        }, 4000);
+        view.ScrollPresenter.VerticalSnapPoints.Remove(rows);
         states = await StatesAsync(window, view);
         Save();
         provider = await ProviderAsync(view);

@@ -434,7 +434,7 @@ bool im_scroller_drag(im_scroller *s, im_fixed dx, im_fixed dy) {
         const im_fixed most = im_scroller_max(s, i);
         const bool passes = s->outer && a->chain != IM_SCROLLER_CHAIN_NEVER;
         if (a->enabled && (passes || !most)) a->offset = keep((int64_t)was - by[i], 0, most);
-        else if (a->enabled) a->offset = keep((int64_t)was - (was < 0 || was > most ? by[i] / BEYOND : by[i]), -(int64_t)a->viewport, (int64_t)most + a->viewport);
+        else if (a->enabled) a->offset = keep((int64_t)was - ((was < 0 && by[i] > 0) || (was > most && by[i] < 0) ? by[i] / BEYOND : by[i]), -(int64_t)a->viewport, (int64_t)most + a->viewport);
         if (passes) left[i] = keep((int64_t)by[i] + a->offset - was, -INT32_MAX, INT32_MAX);
         moved = moved || a->offset != was;
     }
