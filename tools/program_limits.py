@@ -155,7 +155,11 @@ def measure(program, arguments=(), only=None, timeout=1800, limits=None):
     windows = os.name == "nt"
     name = str if windows else private_desktop._wsl_to_win
     python = [sys.executable] if windows else private_desktop.find_windows_python()
-    command = [*python, "-B", name(Path(__file__).resolve()), "--inside", name(Path(program).resolve()),
+    try:
+        script, place = name(Path(__file__).resolve()), name(Path(program).resolve())
+    except (OSError, subprocess.SubprocessError) as why:
+        raise NotMeasured(f"{Path(program).name}: no path of Windows: {why}") from None
+    command = [*python, "-B", script, "--inside", place,
                *(["--only", only] if only else []),
                "--limits", json.dumps({**LIMITS, **(limits or {})}), "--", *arguments]
     try:

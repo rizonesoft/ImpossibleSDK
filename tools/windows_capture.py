@@ -128,19 +128,20 @@ def _scratch_base_dir() -> Path | None:
     if local_toml.is_file():
         scratch = _read_local_toml_scratch(local_toml)
         if scratch:
-            if is_wsl() and private_desktop._is_windows_path(scratch):
-                done = subprocess.run(
-                    ["wslpath", "-u", scratch],
-                    stdin=subprocess.DEVNULL,
-                    capture_output=True,
-                    text=True,
-                    timeout=15,
-                    check=True,
-                )
-                scratch = done.stdout.strip()
-            cand = Path(scratch)
-            if _is_local_windows_drive_dir(cand):
-                return cand
+            with contextlib.suppress(OSError, subprocess.SubprocessError):  # a drive that is not there: another one may be
+                if is_wsl() and private_desktop._is_windows_path(scratch):
+                    done = subprocess.run(
+                        ["wslpath", "-u", scratch],
+                        stdin=subprocess.DEVNULL,
+                        capture_output=True,
+                        text=True,
+                        timeout=15,
+                        check=True,
+                    )
+                    scratch = done.stdout.strip()
+                cand = Path(scratch)
+                if _is_local_windows_drive_dir(cand):
+                    return cand
     for candidate in (Path("/mnt/r/scratch"), Path("/mnt/c/Windows/Temp")):
         if _is_local_windows_drive_dir(candidate):
             return candidate

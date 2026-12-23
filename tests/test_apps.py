@@ -1712,6 +1712,7 @@ class ProgramLimits(unittest.TestCase):
         import program_limits
         numbers = {name: 0 for name in LIMITS} | {"file_kb": 1, "hover_answers": 0, "press_ms": 2.5, "press_answers": 40, "press_slowest_ms": 200}
         with mock.patch("program_limits.hold", return_value=([], numbers)), mock.patch("private_desktop._is_wsl", return_value=True), \
+                mock.patch("program_limits.on_windows", side_effect=contextlib.nullcontext), \
                 tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()) as said:
             app_build.hold_limits([({"name": "Demo", "limits": LIMITS}, Path("Demo.exe"), WINDOW)], out)
         self.assertIn("hover_ms: never answered with a picture, press_ms 2.5 (slowest 200)", said.getvalue())

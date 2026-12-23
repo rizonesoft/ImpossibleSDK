@@ -77,11 +77,14 @@ class Verdict(unittest.TestCase):
                         limits.on_windows(files):
                     yield
             for end in (None, limits.NotMeasured("no end"), KeyboardInterrupt()):  # however a run ends, its folder goes
+                looked = 0
                 with contextlib.suppress(limits.NotMeasured, KeyboardInterrupt), way():
                     folder, = disk.iterdir()
                     self.assertEqual({file.name: file.read_text() for file in folder.iterdir()}, {"one.exe": "one.exe", "two.exe": "made.exe"})
+                    looked += 1
                     if end:
                         raise end
+                self.assertEqual(looked, 1)
                 self.assertEqual(list(disk.iterdir()), [])
             for elsewhere in ({"wsl": False}, {"there": "C:\\build\\one.exe"}):
                 with way(**elsewhere):
@@ -91,6 +94,13 @@ class Verdict(unittest.TestCase):
                 with self.subTest(fault), self.assertRaisesRegex(limits.NotMeasured, "no copy on a disk of Windows"), way(**fault):
                     self.fail("measured")
                 self.assertEqual(list(disk.iterdir()), [])
+
+    @unittest.skipIf(os.name == "nt", "Windows needs no other path")
+    def test_a_path_that_windows_cannot_be_told_is_no_measurement(self):
+        for fault in (subprocess.TimeoutExpired("wslpath", 30), subprocess.CalledProcessError(1, "wslpath"), FileNotFoundError("wslpath")):
+            with self.subTest(fault), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
+                    mock.patch("private_desktop._wsl_to_win", side_effect=fault), self.assertRaisesRegex(limits.NotMeasured, "no path of Windows"):
+                limits.measure(FIXTURE)
 
     def test_what_a_program_uses_counts_only_while_it_still_answers(self):
         program = limits.Program.__new__(limits.Program)
