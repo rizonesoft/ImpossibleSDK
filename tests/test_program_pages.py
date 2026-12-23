@@ -164,11 +164,16 @@ class Readme(Program):
                 (self.root / name).write_bytes(kept)
         (self.root / "docs/screenshots/first-run-light.png").write_bytes(b"a picture")
         self.refused("first-run-light.png: the picture is not a PNG")
-        (self.root / "docs/screenshots/first-run-light.png").write_bytes(png([[7] * 4 * 400]))
+        (self.root / "docs/screenshots/first-run-light.png").write_bytes(png([[7] * 4 * 641]))
         self.refused("first-run-dark.png: is not as wide as the light one")
         (self.root / "docs/screenshots/first-run-light.png").write_bytes(OLD)
         real = Path.open
-        with mock.patch.object(Path, "open", lambda path, *a, **k: exec("raise PermissionError('held')") if path.name == "first-run-dark.png" else real(path, *a, **k)):
+
+        def held(path, *arguments, **named):
+            if path.name == "first-run-dark.png":
+                raise PermissionError("held")
+            return real(path, *arguments, **named)
+        with mock.patch.object(Path, "open", held):
             self.refused("first-run-dark.png: the picture held")
         (self.root / "LICENSE").write_text("Do as you like\n", encoding="utf-8")
         self.refused("LICENSE: is none of")

@@ -147,12 +147,12 @@ def facts(program):
                 continue
             try:
                 with (root / name).open("rb") as picture:
-                    widths.add(png_look.size(picture.read(24))[0] * 100 // SCALE)  # whether it is whole, the check of the pictures says
+                    widths.add(png_look.size(picture.read(24))[0])  # whether it is whole, the check of the pictures says
             except (OSError, png_look.PngError) as error:
                 faults.append(f"{name}: the picture {error}")
         if len(widths) > 1:
             faults.append(f"docs/screenshots/{shot['name']}-dark.png: is not as wide as the light one, and a README gives both one width")
-        shots.append({**shot, "width": max(widths, default=0)})  # as large as the window is; a narrower page makes it smaller itself
+        shots.append({**shot, "width": max(widths, default=0) * 100 // SCALE})  # as large as the window is; a narrower page makes it smaller itself
     held = None
     try:
         if not _file(root, "LICENSE"):
