@@ -3008,6 +3008,11 @@ static bool clip_decor_to_fx(int64_t x, int64_t y, int64_t w, im_fixed h,
 
 bool im_paragraph_draw(im_surface *surface, im_allocator alloc,
                        const im_paragraph *para, int64_t origin_x, int64_t origin_y) {
+    return im_paragraph_draw_part(surface, alloc, para, origin_x, origin_y, 0u, 0u, 0u);
+}
+
+bool im_paragraph_draw_part(im_surface *surface, im_allocator alloc, const im_paragraph *para, int64_t origin_x, int64_t origin_y,
+                            uint32_t part_start, uint32_t part_end, uint32_t part_argb) {
     if (!surface || !para) return false;
     int64_t surf_w_fx = (int64_t)surface->width * (int64_t)IM_ONE;
     int64_t surf_h_fx = (int64_t)surface->height * (int64_t)IM_ONE;
@@ -3040,11 +3045,12 @@ bool im_paragraph_draw(im_surface *surface, im_allocator alloc,
             int64_t gx = g->x + (int64_t)g->x_offset + origin_x;
             int64_t gy = g->y - (int64_t)g->y_offset + origin_y;
             int64_t hmargin = (int64_t)r->font_size * 2;
+            const uint32_t argb = g->byte_offset >= part_start && g->byte_offset < part_end ? part_argb : r->color;
             if (identity_xf && (gx + (int64_t)g->advance + hmargin <= 0 || gx - hmargin >= surf_w_fx)) continue;
             if (!rect_in_fx_range(gx, gy, (int64_t)g->advance, r->font_size)) continue;
             if (g->missing_cp != 0u) {
                 if (!im_fallback_draw_missing_glyph(surface, (im_fixed)gx, (im_fixed)gy,
-                                                    r->font_size, r->color, g->missing_cp)) {
+                                                    r->font_size, argb, g->missing_cp)) {
                     return false;
                 }
                 continue;
@@ -3058,7 +3064,7 @@ bool im_paragraph_draw(im_surface *surface, im_allocator alloc,
                 }
             }
             if (!im_font_draw_glyph(surface, alloc, draw_cached_use, g->glyph_id,
-                                    (im_fixed)gx, (im_fixed)gy, r->font_size, r->color)) {
+                                    (im_fixed)gx, (im_fixed)gy, r->font_size, argb)) {
                 return false;
             }
         }

@@ -229,6 +229,10 @@ bool im_paragraph_measure(im_allocator alloc, const char *utf8, size_t utf8_len,
 bool im_paragraph_draw(im_surface *surface, im_allocator alloc,
                        const im_paragraph *para, int64_t origin_x, int64_t origin_y);
 
+/* The same, with the glyphs of the bytes [part_start, part_end) in another colour: the text of a selection. */
+bool im_paragraph_draw_part(im_surface *surface, im_allocator alloc, const im_paragraph *para, int64_t origin_x, int64_t origin_y,
+                            uint32_t part_start, uint32_t part_end, uint32_t part_argb);
+
 #ifdef __cplusplus
 }
 #endif

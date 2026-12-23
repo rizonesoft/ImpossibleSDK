@@ -1,0 +1,1688 @@
+/* Impossible UI: WinUI's TextBox. Portable, see text_box.h. */
+#include "text_box.h"
+#include "../icon.h"
+#include "../layer.h"
+#include "../peer_internal.h"
+#include "../text.h"
+#include "../theme.h"
+
+/* An untrusted length of the clipboard cannot make it take more. */
+#define MAX_CLIPBOARD_BYTES ((size_t)16 * 1024 * 1024)
+
+/* The longest piece of the text that the scroll view holds at once, in DIPs: a fixed-point number ends at 32767. */
+#define PIECE ((im_fixed)(24576 * IM_ONE))
+
+/* Windows' own times and distances: SM_CXDOUBLECLK is 4 pixels around the first click, GetDoubleClickTime 500 ms, a press that is
+   held 500 ms, and a drag beyond the edge scrolls every 50 ms (DD_DEFSCROLLINTERVAL). */
+#define CLICK_WAY ((im_fixed)(2 * IM_ONE))
+#define CLICK_MS 500u
+#define HOLD_MS 500u
+#define SCROLL_MS 50u
+#define TOUCH_WAY ((im_fixed)(8 * IM_ONE))
+
+/* RichEditGripperChild.cpp: c_rInternalDiameter, c_rPaddingDiameter, c_rPoleThickness, c_rStrokeThickness, c_rHitTargetWidthHeight. */
+#define GRIP_RING ((im_fixed)(14 * IM_ONE))
+#define GRIP_DISC ((im_fixed)(35 * IM_ONE / 2))
+#define GRIP_LINE ((im_fixed)(2 * IM_ONE))
+#define GRIP_HIT ((im_fixed)(72 * IM_ONE))
+
+/* DensityStyles/Compact.xaml: TextControlThemeMinHeight and TextControlThemePadding. */
+#define COMPACT_HEIGHT ((im_fixed)(24 * IM_ONE))
+static const im_fixed COMPACT_PADDING[4] = {2 * IM_ONE, 2 * IM_ONE, 6 * IM_ONE, IM_ONE};
+
+const char *im_template_text_box(void) {
+    return IM_TEXT_BOX_TEMPLATE_KEY;
+}
+
+static im_fixed fit(int64_t v) { return v > INT32_MAX ? INT32_MAX : v < INT32_MIN + 1 ? INT32_MIN + 1 : (im_fixed)v; }
+static im_fixed scaled(im_fixed v, im_fixed scale) { return fit(((int64_t)v * scale + IM_ONE / 2) >> 16); }
+static int64_t whole(int64_t v) { return (v + IM_ONE / 2) & ~(int64_t)(IM_ONE - 1); }
+static int64_t to_px(const im_text_box *tb, int64_t dip) { return (dip * tb->para_scale + IM_ONE / 2) >> 16; }
+static int64_t to_dip(const im_text_box *tb, int64_t px) { return px * IM_ONE / tb->para_scale; }
+static bool contains(im_rect r, im_fixed x, im_fixed y) { return x >= r.left && x < r.right && y >= r.top && y < r.bottom; }
+static im_fixed away(im_fixed a, im_fixed b) { return a > b ? fit((int64_t)a - b) : fit((int64_t)b - a); }
+static bool same_rect(im_rect a, im_rect b) { return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom; }
+
+static im_rect px_rect(im_rect r, im_fixed scale) {
+    return (im_rect){fit(whole(scaled(r.left, scale))), fit(whole(scaled(r.top, scale))),
+                     fit(whole(scaled(r.right, scale))), fit(whole(scaled(r.bottom, scale)))};
+}
+
+static size_t length(const char *s) {
+    size_t n = 0;
+    while (s && s[n]) n++;
+    return n;
+}
+
+static void copy(char *to, const char *from, size_t n) {
+    for (size_t i = 0; i < n; i++) to[i] = from[i];
+}
+
+static bool set_focus(im_text_box *tb, bool focused, uint32_t now_ms);
+
+static bool usable(const im_text_box *tb) {
+    return tb->is_enabled && (!tb->node || im_engine_node_is_effectively_enabled(tb->node));
+}
+
+static bool has_peer(const im_text_box *tb) {
+    return tb->peer_tree && tb->peer_id != IM_PEER_NONE && im_peer_is_alive(tb->peer_tree, tb->peer_id);
+}
+
+static im_palette own_palette(const im_text_box *tb) {
+    im_palette palette = {.theme = IM_DARK};
+    if (!im_engine_states_palette(&tb->sm, &palette) || (unsigned)palette.theme > IM_THEME_HIGH_CONTRAST) palette = (im_palette){.theme = IM_DARK};
+    return palette;
+}
+
+static const im_fixed *padding(const im_text_box *tb, const im_palette *palette) {
+    return tb->density ? COMPACT_PADDING : im_value(palette, IM_VALUE_TextControlThemePadding);
+}
+
+/* ---- The text as it is shown: with what an input method has not committed yet. ---- */
+
+/* The byte of the shown text for one of the edited text. */
+static uint32_t shown_at(const im_text_box *tb, uint32_t at) {
+    if (!tb->composed_len || at <= tb->composed_at) return at;
+    const uint32_t end = tb->composed_at + tb->composed_replaces;
+    return at >= end ? at - tb->composed_replaces + tb->composed_len : tb->composed_at;
+}
+
+static im_caret_pos caret_pos(const im_text_box *tb) {
+    if (tb->composed_len) return (im_caret_pos){tb->composed_at + tb->composed_caret, IM_CARET_LEADING};
+    return (im_caret_pos){tb->edit.active, tb->affinity};
+}
+
+/* *owned tells whether it has to be freed, with one byte more than *len. NULL without memory. */
+static char *shown_text(const im_text_box *tb, uint32_t *len, bool *owned) {
+    const im_edit *e = &tb->edit;
+    *owned = tb->composed_len > 0;
+    *len = e->len;
+    if (!*owned) return e->text;
+    const uint32_t end = tb->composed_at + tb->composed_replaces;
+    *len = e->len - tb->composed_replaces + tb->composed_len;
+    char *all = tb->alloc.alloc(tb->alloc.ctx, (size_t)*len + 1u);
+    if (!all) return NULL;
+    copy(all, e->text, tb->composed_at);
+    copy(all + tb->composed_at, tb->composed, tb->composed_len);
+    copy(all + tb->composed_at + tb->composed_len, e->text + end, e->len - end);
+    all[*len] = 0;
+    return all;
+}
+
+static bool inside_character(const char *s, uint32_t len, uint32_t at) {
+    return at < len && ((uint8_t)s[at] & 0xC0u) == 0x80u;
+}
+
+/* Bring the laid out text up to `now`, the lines that changed alone. */
+static bool edit_para(im_text_box *tb, const char *now, uint32_t len) {
+    const char *was = tb->para.text;
+    const uint32_t old = tb->para.text_len, least = old < len ? old : len;
+    uint32_t head = 0, tail = 0;
+    while (head < least && was[head] == now[head]) head++;
+    if (head == old && head == len) return true;
+    while (head && (inside_character(was, old, head) || inside_character(now, len, head))) head--;
+    while (tail < least - head && was[old - 1u - tail] == now[len - 1u - tail]) tail++;
+    while (tail && (inside_character(was, old, old - tail) || inside_character(now, len, len - tail))) tail--;
+    return im_paragraph_edit(&tb->para, head, old - tail, now + head, len - tail - head, NULL, 0u);
+}
+
+/* Lay the text out for a width in pixels, which only a text that wraps has. False without a font or memory: then nothing of it is current. */
+static bool lay_text(im_text_box *tb, im_fixed width) {
+    if (!tb->font || tb->para_scale <= 0) return false;
+    if (!tb->wrap) width = 0;
+    else if (width < IM_ONE) width = IM_ONE;
+    const im_fixed size = scaled(scaled(tb->font_size, tb->text_scale), tb->para_scale);
+    const im_para_align align = tb->flow_rtl ? IM_PARA_ALIGN_RIGHT : IM_PARA_ALIGN_LEFT;
+    const im_para_wrap wrap = tb->wrap ? IM_PARA_WRAP : IM_PARA_NO_WRAP;
+    const bool fits = tb->para_valid && tb->para_font == tb->font && tb->para_fallback == tb->fallback &&
+                      tb->para_size == size && tb->para_width == width &&
+                      tb->para.style.align == align && tb->para.style.wrap == wrap;
+    if (fits && !tb->para_stale) return true;
+    uint32_t len;
+    bool owned, ok;
+    char *text = shown_text(tb, &len, &owned);
+    if (!text) return false;
+    if (fits) {
+        ok = edit_para(tb, text, len);
+    } else {
+        const im_para_run run = {.byte_end = len, .font = tb->font, .font_size = size, .kerning = true, .fallback = tb->fallback};
+        const im_para_style style = {.max_width = width, .align = align, .wrap = wrap, .base_dir = IM_BIDI_BASE_AUTO};
+        im_paragraph next;
+        ok = im_paragraph_build(&next, tb->alloc, text, len, &run, 1u, &style);
+        if (ok) {
+            if (tb->para_valid) im_paragraph_destroy(&tb->para);
+            tb->para = next;
+            tb->para_valid = true;
+            tb->para_font = tb->font;
+            tb->para_fallback = tb->fallback;
+            tb->para_size = size;
+            tb->para_width = width;
+        }
+    }
+    if (owned) tb->alloc.free(tb->alloc.ctx, text, (size_t)len + 1u);
+    tb->para_stale = !ok;
+    return ok;
+}
+
+static bool current(const im_text_box *tb) { return tb->para_valid && !tb->para_stale && tb->para_scale > 0; }
+
+/* ---- Where it all stands. ---- */
+
+/* Strings above and below the box are laid out on their own, over the whole width. */
+static im_text_style label_style(const im_text_box *tb, im_fixed width, im_fixed scale, bool wraps, uint32_t argb) {
+    return (im_text_style){.font = tb->font, .font_size = scaled(scaled(tb->font_size, tb->text_scale), scale),
+        .max_width = wraps ? scaled(width, scale) : 0, .align = tb->flow_rtl ? IM_TEXT_ALIGN_RIGHT : IM_TEXT_ALIGN_LEFT,
+        .wrap = wraps ? IM_TEXT_WRAP : IM_TEXT_NO_WRAP, .color = argb, .kerning = true, .base_dir = IM_BIDI_BASE_AUTO, .fallback = tb->fallback};
+}
+
+static im_fixed label_height(const im_text_box *tb, const char *s, im_fixed width, im_fixed scale) {
+    if (!tb->font || !s || !s[0] || width <= 0) return 0;
+    const im_text_style style = label_style(tb, width, scale, true, 0u);
+    im_fixed w = 0, h = 0;
+    if (!im_text_layout_measure(tb->alloc, s, length(s), &style, &w, &h)) return 0;
+    return fit(whole(h + IM_ONE / 2 - 1) * IM_ONE / scale); /* whole pixels, so that the box begins at one */
+}
+
+/* CTextBox::ShouldShowDeleteButton: with the focus, over one line of text that can be changed, and with room for it. */
+static bool wants_clear(const im_text_box *tb) {
+    return usable(tb) && tb->focused && tb->edit.len > 0 && !tb->edit.read_only && !tb->edit.many_lines && !tb->wrap &&
+           tb->bounds.right - tb->bounds.left > 5 * (int64_t)tb->font_size;
+}
+
+/* The parts for the bounds, the text not among them. */
+static void place_parts(im_text_box *tb, const im_palette *palette) {
+    const im_rect b = tb->bounds;
+    im_text_box_parts p = {.box = b};
+    const im_fixed width = b.right - b.left, scale = tb->para_scale;
+    const im_fixed over = label_height(tb, tb->header, width, scale), under = label_height(tb, tb->description, width, scale);
+    if (over) {
+        const im_fixed *margin = im_value(palette, IM_VALUE_TextBoxTopHeaderMargin);
+        p.header = (im_rect){b.left, b.top + margin[1], b.right, b.top + margin[1] + over};
+        p.box.top = p.header.bottom + margin[3];
+    }
+    if (under) {
+        p.box.bottom = b.bottom - under;
+        p.description = (im_rect){b.left, p.box.bottom, b.right, b.bottom};
+    }
+    if (p.box.bottom < p.box.top) p.box.bottom = p.box.top;
+    p.content = p.box;
+    if (tb->clear_visible) {
+        /* TextBox_Partial.cpp, OnDeleteButtonSizeChanged: as wide as it is high. */
+        const im_fixed *margin = im_value(palette, IM_VALUE_TextBoxInnerButtonMargin);
+        const im_fixed high = p.box.bottom - p.box.top - margin[1] - margin[3], side = high > 0 ? high : 0;
+        p.clear = (im_rect){p.box.right - margin[2] - side, p.box.top + margin[1], p.box.right - margin[2], p.box.top + margin[1] + side};
+        p.content.right = p.clear.left - margin[0];
+        if (tb->flow_rtl) {
+            p.clear = (im_rect){p.box.left + margin[2], p.clear.top, p.box.left + margin[2] + side, p.clear.bottom};
+            p.content = (im_rect){p.clear.right + margin[0], p.box.top, p.box.right, p.box.bottom};
+        }
+    }
+    const im_fixed *edge = im_value(palette, IM_VALUE_TextControlBorderThemeThickness);
+    p.content = (im_rect){p.content.left + edge[0], p.content.top + edge[1], p.content.right - edge[2], p.content.bottom - edge[3]};
+    tb->parts = p;
+}
+
+static void measure_text(im_text_box *tb) {
+    tb->total[0] = tb->total[1] = 0;
+    if (!current(tb)) return;
+    int64_t far = 0;
+    /* The right edge that the lines of a text without a width stand at is that of the longest one. */
+    tb->right_edge = tb->wrap ? tb->para.effective_max_w : 0;
+    for (uint32_t i = 0; i < tb->para.line_count && !tb->wrap; i++) {
+        const im_para_line *l = &tb->para.lines[i];
+        if (l->x + l->width > tb->right_edge) tb->right_edge = l->x + l->width;
+    }
+    for (uint32_t i = 0; i < tb->para.line_count && !tb->wrap; i++) {
+        const im_para_line *l = &tb->para.lines[i];
+        const int64_t rest = l->full_width - l->width; /* spaces at the end, on the left of a line that is written from the right */
+        const int64_t way = tb->flow_rtl ? tb->right_edge - (l->x - (l->base_level & 1u ? rest : 0))
+                                         : l->x + (l->base_level & 1u ? l->width : l->full_width);
+        if (way > far) far = way;
+    }
+    tb->total[0] = far ? to_dip(tb, far) + IM_ONE : 0; /* the caret stands after the last character */
+    tb->total[1] = to_dip(tb, tb->para.height);
+}
+
+/* Give the scroll view the piece of the text around where it stands. */
+static void place_text(im_text_box *tb, uint32_t now_ms) {
+    im_scroller *s = &tb->view.scroller;
+    tb->view.bounds = tb->parts.content;
+    const im_rect seen = im_scroll_view_viewport(&tb->view);
+    const im_fixed place[2] = {seen.right - seen.left, seen.bottom - seen.top};
+    im_fixed extent[2];
+    for (int i = 0; i < 2; i++) {
+        const int64_t last = tb->total[i] > PIECE ? tb->total[i] - PIECE : 0;
+        const im_fixed offset = s->axis[i].offset;
+        int64_t base = tb->base[i];
+        if ((offset < PIECE / 4 && base > 0) || (offset > PIECE / 4 * 3 - place[i] && base < last)) base += offset - PIECE / 2;
+        base = base < 0 ? 0 : base > last ? last : base;
+        if (base != tb->base[i]) im_scroller_rebase(s, i, fit(tb->base[i] - base));
+        tb->base[i] = base;
+        extent[i] = fit(tb->total[i] - base < PIECE ? tb->total[i] - base : PIECE);
+    }
+    s->axis[IM_SCROLLER_X].enabled = !tb->wrap;
+    im_scroll_view_layout(&tb->view, tb->parts.content, extent[0], extent[1], now_ms);
+}
+
+static void place_all(im_text_box *tb, uint32_t now_ms) {
+    if (tb->para_scale <= 0) return;
+    const im_palette palette = own_palette(tb);
+    place_parts(tb, &palette);
+    copy((char *)tb->view.padding, (const char *)padding(tb, &palette), sizeof tb->view.padding);
+    if (tb->flow_rtl) {
+        const im_fixed left = tb->view.padding[0];
+        tb->view.padding[0] = tb->view.padding[2];
+        tb->view.padding[2] = left;
+    }
+    tb->view.bounds = tb->parts.content;
+    const im_rect seen = im_scroll_view_viewport(&tb->view);
+    (void)lay_text(tb, scaled(seen.right - seen.left, tb->para_scale));
+    measure_text(tb);
+    place_text(tb, now_ms);
+    if (has_peer(tb)) (void)im_peer_set_bounds(tb->peer_tree, tb->peer_id, tb->bounds);
+}
+
+/* Where the laid out text begins on the display, in pixels. */
+static void text_origin(const im_text_box *tb, int64_t *x, int64_t *y) {
+    const im_rect seen = im_scroll_view_viewport(&tb->view);
+    const int64_t over = whole(to_px(tb, tb->base[0] + tb->view.scroller.axis[0].offset));
+    *x = tb->flow_rtl ? whole(to_px(tb, seen.right)) + over - tb->right_edge : whole(to_px(tb, seen.left)) - over;
+    *y = whole(to_px(tb, seen.top)) - whole(to_px(tb, tb->base[1] + tb->view.scroller.axis[1].offset));
+}
+
+static im_fixed caret_width(const im_text_box *tb) {
+    const im_fixed w = fit(whole(tb->para_scale));
+    return w < IM_ONE ? IM_ONE : w;
+}
+
+/* A place between two characters, in pixels of the laid out text. */
+static bool caret_at(const im_text_box *tb, im_caret_pos pos, im_caret_rect *out) {
+    if (!current(tb) || !im_caret_rect_for_pos(&tb->para, pos, caret_width(tb), out)) return false;
+    /* At the right edge, where a text from the right begins, it stands inside. */
+    if (tb->flow_rtl && out->x + out->width > tb->right_edge) out->x = tb->right_edge - out->width;
+    return true;
+}
+
+/* Stand at a place of the text, in DIPs from where it begins. */
+static bool stand_at(im_text_box *tb, const int64_t to[2], uint32_t now_ms) {
+    im_scroller *s = &tb->view.scroller;
+    im_fixed offset[2];
+    bool did = false;
+    for (int i = 0; i < 2; i++) {
+        const int64_t most = tb->total[i] - s->axis[i].viewport, at = to[i] > most ? most > 0 ? most : 0 : to[i] < 0 ? 0 : to[i];
+        did = did || at != tb->base[i] + s->axis[i].offset;
+        const int64_t last = tb->total[i] > PIECE ? tb->total[i] - PIECE : 0;
+        if (at < tb->base[i] || at + s->axis[i].viewport > tb->base[i] + PIECE) {
+            tb->base[i] = at - PIECE / 2 < 0 ? 0 : at - PIECE / 2 > last ? last : at - PIECE / 2;
+        }
+        offset[i] = fit(at - tb->base[i]);
+    }
+    if (!did) return false;
+    im_scroller_stop(s);
+    im_scroll_view_layout(&tb->view, tb->parts.content, fit(tb->total[0] - tb->base[0] < PIECE ? tb->total[0] - tb->base[0] : PIECE),
+                          fit(tb->total[1] - tb->base[1] < PIECE ? tb->total[1] - tb->base[1] : PIECE), now_ms);
+    (void)im_scroll_view_scroll_to(&tb->view, offset[0], offset[1], IM_SCROLLER_PAST_POINTS, now_ms);
+    place_text(tb, now_ms);
+    return true;
+}
+
+/* Scroll as little as brings the caret into view. */
+static void reveal(im_text_box *tb, uint32_t now_ms) {
+    im_caret_rect r;
+    if (!caret_at(tb, caret_pos(tb), &r)) return;
+    const int64_t from[2] = {to_dip(tb, tb->flow_rtl ? tb->right_edge - r.x - r.width : r.x), to_dip(tb, r.y)};
+    const int64_t size[2] = {to_dip(tb, r.width + tb->para_scale - 1), to_dip(tb, r.height + tb->para_scale - 1)};
+    int64_t to[2];
+    for (int i = 0; i < 2; i++) {
+        const im_scroller_axis *a = &tb->view.scroller.axis[i];
+        const int64_t at = tb->base[i] + a->offset;
+        to[i] = from[i] + size[i] > at + a->viewport ? from[i] + size[i] - a->viewport : at;
+        if (from[i] < to[i]) to[i] = from[i];
+    }
+    (void)stand_at(tb, to, now_ms);
+}
+
+/* ---- What it tells, and how it looks. ---- */
+
+static bool im_state_common(im_text_box *tb, uint32_t now_ms) {
+    const bool clear = wants_clear(tb), moved = clear != tb->clear_visible;
+    tb->clear_visible = clear;
+    if (!clear) tb->clear_over = tb->clear_pressed = false;
+    bool did = im_engine_states_go_to(&tb->sm, !usable(tb) ? "Disabled" : tb->focused ? "Focused" : tb->pointer_over ? "PointerOver" : "Normal", now_ms);
+    did = im_engine_states_go_to(&tb->sm, clear ? "ButtonVisible" : "ButtonCollapsed", now_ms) || did;
+    did = im_engine_states_go_to(&tb->clear_sm, !usable(tb) ? "Disabled" : tb->clear_pressed ? "Pressed" : tb->clear_over ? "PointerOver" : "Normal", now_ms) || did;
+    if (moved) place_all(tb, now_ms);
+    return did || moved;
+}
+
+static void raise(im_text_box *tb, im_peer_event_kind kind, im_peer_property property) {
+    if (tb->quiet || !has_peer(tb)) return;
+    const im_peer_event ev = {.kind = kind, .peer = tb->peer_id, .property = property};
+    (void)im_peer_raise_event(tb->peer_tree, &ev);
+}
+
+/* Tell the program. False when it destroyed the box meanwhile. */
+static bool call(im_text_box *tb, im_text_box_fn fn) {
+    if (!fn) return true;
+    bool gone = false, *outer = tb->destroyed;
+    tb->destroyed = &gone;
+    fn(tb, tb->ctx);
+    if (gone) {
+        if (outer) *outer = true;
+        return false;
+    }
+    tb->destroyed = outer;
+    return true;
+}
+
+typedef struct before { uint32_t anchor, active; im_caret_affinity affinity; } before;
+static before stand(const im_text_box *tb) { return (before){tb->edit.anchor, tb->edit.active, tb->affinity}; }
+
+/* After every change of the text or the selection. True when something changed; *alive is false when the box is gone. */
+static bool settle(im_text_box *tb, before was, bool text, bool follow, uint32_t now_ms, bool *alive) {
+    const bool selection = was.anchor != tb->edit.anchor || was.active != tb->edit.active;
+    *alive = true;
+    if (text) {
+        tb->para_stale = true;
+        tb->grippers = false;
+        (void)im_state_common(tb, now_ms);
+        place_all(tb, now_ms);
+    }
+    im_caret_blink_notify_activity(&tb->blink, now_ms);
+    if (follow) reveal(tb, now_ms);
+    if (text) raise(tb, IM_PEER_EVENT_PROPERTY_CHANGED, IM_PEER_PROP_VALUE);
+    if (text) raise(tb, IM_PEER_EVENT_TEXT_CHANGED, IM_PEER_PROP_NONE);
+    if (selection) raise(tb, IM_PEER_EVENT_TEXT_SELECTION_CHANGED, IM_PEER_PROP_NONE);
+    if (text) *alive = call(tb, tb->on_text);
+    if (*alive && selection) *alive = call(tb, tb->on_selection);
+    return text || selection || was.affinity != tb->affinity;
+}
+
+static void no_composition(im_text_box *tb) {
+    if (tb->composed) tb->alloc.free(tb->alloc.ctx, tb->composed, (size_t)tb->composed_len + 1u);
+    if (tb->composed_len) tb->para_stale = true;
+    tb->composed = NULL;
+    tb->composed_len = tb->composed_at = tb->composed_replaces = tb->composed_caret = tb->target_start = tb->target_end = 0;
+}
+
+/* The user changed the text, or could not. */
+static bool edited(im_text_box *tb, before was, im_edit_result result, uint32_t now_ms) {
+    bool alive;
+    tb->affinity = IM_CARET_LEADING;
+    tb->has_preferred_x = false;
+    return settle(tb, was, result == IM_EDIT_CHANGED, true, now_ms, &alive);
+}
+
+/* OnMaxLengthReached: a screen reader hears why nothing more comes. */
+static void say_full(im_text_box *tb) {
+    if (!tb->edit.max_length || !has_peer(tb) || !tb->full_notice || im_edit_units(tb->edit.text, tb->edit.len) < tb->edit.max_length) return;
+    (void)im_peer_raise_notification(tb->peer_tree, tb->peer_id, IM_NOTIFY_ACTION_ABORTED, IM_NOTIFY_MOST_RECENT, tb->full_notice,
+                                     length(tb->full_notice), "MaxCharacterCountReached");
+}
+
+static bool select_to(im_text_box *tb, uint32_t anchor, uint32_t active, im_caret_affinity affinity, bool follow, uint32_t now_ms) {
+    const before was = stand(tb);
+    bool alive;
+    im_edit_move(&tb->edit, anchor, active);
+    tb->affinity = affinity;
+    return settle(tb, was, false, follow, now_ms, &alive);
+}
+
+/* ---- Commands. ---- */
+
+static bool clipboard_has_text(const im_text_box *tb) {
+    size_t need = 0;
+    return tb->host && im_engine_host_clipboard_get_utf8(tb->host, NULL, 0u, &need) == IM_HOST_OK && need > 0;
+}
+
+bool im_text_box_can(const im_text_box *tb, im_text_box_command command) {
+    if (!tb || !usable(tb)) return false;
+    const bool selected = tb->edit.anchor != tb->edit.active, writable = !tb->edit.read_only;
+    switch (command) {
+    case IM_TEXT_BOX_CUT: return selected && writable;
+    case IM_TEXT_BOX_COPY: return selected;
+    case IM_TEXT_BOX_PASTE: return writable && clipboard_has_text(tb);
+    case IM_TEXT_BOX_UNDO: return writable && im_edit_can_undo(&tb->edit);
+    case IM_TEXT_BOX_REDO: return writable && im_edit_can_redo(&tb->edit);
+    case IM_TEXT_BOX_SELECT_ALL: return tb->edit.len > 0;
+    default: return false;
+    }
+}
+
+/* Lines end with \r\n on the clipboard. */
+static bool copy_out(im_text_box *tb) {
+    const uint32_t start = im_edit_start(&tb->edit), end = im_edit_end(&tb->edit);
+    if (start == end || !tb->host) return false;
+    size_t len = end - start, at = 0;
+    for (uint32_t i = start; i < end; i++) len += tb->edit.text[i] == '\n';
+    char *out = tb->alloc.alloc(tb->alloc.ctx, len + 1u);
+    if (!out) return false;
+    for (uint32_t i = start; i < end; i++) {
+        if (tb->edit.text[i] == '\n') out[at++] = '\r';
+        out[at++] = tb->edit.text[i];
+    }
+    out[at] = 0;
+    const bool ok = im_engine_host_clipboard_set_utf8(tb->host, out, len) == IM_HOST_OK;
+    tb->alloc.free(tb->alloc.ctx, out, len + 1u);
+    return ok;
+}
+
+static bool paste_in(im_text_box *tb, uint32_t now_ms) {
+    size_t need = 0, got = 0;
+    if (tb->edit.read_only || !tb->host || im_engine_host_clipboard_get_utf8(tb->host, NULL, 0u, &need) != IM_HOST_OK || !need || need > MAX_CLIPBOARD_BYTES)
+        return false;
+    char *in = tb->alloc.alloc(tb->alloc.ctx, need + 1u);
+    if (!in) return false;
+    const before was = stand(tb);
+    im_edit_result result = IM_EDIT_SAME;
+    /* Another program may put something longer there between the two calls. */
+    if (im_engine_host_clipboard_get_utf8(tb->host, in, need + 1u, &got) == IM_HOST_OK && got <= need) result = im_edit_paste(&tb->edit, in, got);
+    tb->alloc.free(tb->alloc.ctx, in, need + 1u);
+    say_full(tb);
+    return edited(tb, was, result, now_ms);
+}
+
+bool im_text_box_do(im_text_box *tb, im_text_box_command command, uint32_t now_ms) {
+    if (!im_text_box_can(tb, command)) return false;
+    const before was = stand(tb);
+    switch (command) {
+    case IM_TEXT_BOX_CUT: return copy_out(tb) && edited(tb, was, im_edit_delete(&tb->edit, false), now_ms);
+    case IM_TEXT_BOX_COPY: return copy_out(tb);
+    case IM_TEXT_BOX_PASTE: return paste_in(tb, now_ms);
+    case IM_TEXT_BOX_UNDO: return edited(tb, was, im_edit_undo(&tb->edit), now_ms);
+    case IM_TEXT_BOX_REDO: return edited(tb, was, im_edit_redo(&tb->edit), now_ms);
+    default: return select_to(tb, 0u, tb->edit.len, IM_CARET_LEADING, false, now_ms);
+    }
+}
+
+size_t im_text_box_menu(im_text_box *tb) {
+    static const char *const hints[IM_TEXT_BOX_COMMANDS] = {"Ctrl+X", "Ctrl+C", "Ctrl+V", "Ctrl+Z", "Ctrl+Y", "Ctrl+A"};
+    static const im_icon_id icons[IM_TEXT_BOX_COMMANDS] = {IM_ICON_CUT, IM_ICON_COPY, IM_ICON_PASTE, IM_ICON_UNDO, IM_ICON_REDO, IM_ICON_SELECT_ALL};
+    size_t n = 0;
+    for (int c = 0; tb && c < IM_TEXT_BOX_COMMANDS; c++) {
+        if (!im_text_box_can(tb, (im_text_box_command)c)) continue; /* TextCommandBarFlyout.cpp leaves out what cannot be done */
+        tb->menu_items[n] = (im_menu_item){.kind = IM_MENU_COMMAND, .label = tb->command_labels[c], .hint = hints[c], .icon = icons[c]};
+        tb->menu_commands[n++] = (im_text_box_command)c;
+    }
+    return n;
+}
+
+static bool ask_menu(im_text_box *tb, im_fixed x, im_fixed y) {
+    const size_t n = im_text_box_menu(tb);
+    if (n && tb->on_menu) tb->on_menu(tb, x, y, tb->menu_items, tb->menu_commands, n, tb->ctx);
+    return n > 0;
+}
+
+/* ---- Keys. ---- */
+
+/* Without a laid out text (no font yet, or no memory) the caret still goes from character to character. */
+static uint32_t plain_move(const im_edit *e, uint32_t at, im_caret_move_kind kind) {
+    switch (kind) {
+    case IM_CARET_MOVE_LEFT: return (uint32_t)im_breaks_prev_grapheme(e->text, e->len, at);
+    case IM_CARET_MOVE_RIGHT: return (uint32_t)im_breaks_next_grapheme(e->text, e->len, at);
+    case IM_CARET_MOVE_WORD_LEFT: return (uint32_t)im_breaks_prev_word(e->text, e->len, at);
+    case IM_CARET_MOVE_WORD_RIGHT: return (uint32_t)im_breaks_next_word(e->text, e->len, at);
+    case IM_CARET_MOVE_LINE_HOME:
+    case IM_CARET_MOVE_PARA_UP:
+        while (at && e->text[at - 1u] != '\n') at--;
+        return at;
+    case IM_CARET_MOVE_LINE_END:
+    case IM_CARET_MOVE_PARA_DOWN:
+        while (at < e->len && e->text[at] != '\n') at++;
+        return at;
+    case IM_CARET_MOVE_DOC_HOME: return 0u;
+    case IM_CARET_MOVE_DOC_END: return e->len;
+    default: return at;
+    }
+}
+
+/* What the real one does with a selection: Left, and Up, go to its start and stay there; Right to its end; the others set out from the end
+   that they go towards. */
+static bool move(im_text_box *tb, im_caret_move_kind kind, bool extend, uint32_t now_ms) {
+    const im_edit *e = &tb->edit;
+    const bool selected = e->anchor != e->active;
+    const bool on = kind == IM_CARET_MOVE_RIGHT || kind == IM_CARET_MOVE_WORD_RIGHT || kind == IM_CARET_MOVE_DOWN || kind == IM_CARET_MOVE_PAGE_DOWN ||
+                    kind == IM_CARET_MOVE_LINE_END || kind == IM_CARET_MOVE_PARA_DOWN || kind == IM_CARET_MOVE_DOC_END;
+    im_caret_nav nav = {{e->anchor, IM_CARET_LEADING}, {e->active, tb->affinity}, tb->preferred_x, tb->has_preferred_x};
+    bool done = false;
+    if (selected && !extend) {
+        if (kind == IM_CARET_MOVE_WORD_LEFT) kind = IM_CARET_MOVE_LEFT;
+        if (kind != IM_CARET_MOVE_LEFT && kind != IM_CARET_MOVE_RIGHT) {
+            nav.active = nav.anchor = (im_caret_pos){on ? im_edit_end(e) : im_edit_start(e), IM_CARET_LEADING};
+            nav.has_preferred_x = false;
+            done = kind == IM_CARET_MOVE_UP;
+        }
+    }
+    if (!done && current(tb)) {
+        const uint32_t from = nav.active.byte_offset;
+        const im_rect seen = im_scroll_view_viewport(&tb->view);
+        im_caret_rect at;
+        /* Lines keep the column that the first arrow set out from; a page goes from where the caret stands. */
+        if (kind == IM_CARET_MOVE_PAGE_UP || kind == IM_CARET_MOVE_PAGE_DOWN) nav.has_preferred_x = false;
+        if (!im_caret_rect_for_pos(&tb->para, nav.active, IM_ONE, &at) || at.height <= 0) return false;
+        const int64_t lines = to_px(tb, seen.bottom - seen.top) / at.height; /* a page is the lines that fit whole */
+        if (!im_caret_move(&tb->para, &nav, kind, extend, (lines > 0 ? lines : 1) * at.height)) return false;
+        /* From the last line down is its end, and a selection that is drawn up from the first one takes all before it. */
+        if (nav.active.byte_offset == from && (kind == IM_CARET_MOVE_DOWN || kind == IM_CARET_MOVE_PAGE_DOWN)) nav.active = (im_caret_pos){e->len, IM_CARET_LEADING};
+        if (nav.active.byte_offset == from && extend && (kind == IM_CARET_MOVE_UP || kind == IM_CARET_MOVE_PAGE_UP)) nav.active = (im_caret_pos){0u, IM_CARET_LEADING};
+    } else if (!done) {
+        const uint32_t at = selected && !extend && (kind == IM_CARET_MOVE_LEFT || kind == IM_CARET_MOVE_RIGHT)
+            ? kind == IM_CARET_MOVE_LEFT ? im_edit_start(e) : im_edit_end(e) : plain_move(e, nav.active.byte_offset, kind);
+        nav.active = (im_caret_pos){at, IM_CARET_LEADING};
+    }
+    tb->grippers = false;
+    tb->preferred_x = nav.preferred_x;
+    tb->has_preferred_x = nav.has_preferred_x;
+    return select_to(tb, extend ? e->anchor : nav.active.byte_offset, nav.active.byte_offset, nav.active.affinity, true, now_ms);
+}
+
+/* Ctrl with a page key: the first or the last line of which something is seen. */
+static bool move_to_edge(im_text_box *tb, bool last, bool extend, uint32_t now_ms) {
+    if (!current(tb)) return false;
+    const im_rect seen = im_scroll_view_viewport(&tb->view);
+    int64_t x, y;
+    text_origin(tb, &x, &y);
+    const int64_t top = to_px(tb, seen.top) - y, bottom = to_px(tb, seen.bottom) - y;
+    const im_para_line *best = NULL;
+    for (uint32_t i = 0; i < tb->para.line_count; i++) {
+        const im_para_line *l = &tb->para.lines[i];
+        if (l->y + l->height <= top || l->y >= bottom) continue;
+        best = l;
+        if (!last) break;
+    }
+    if (!best) return false;
+    tb->has_preferred_x = false;
+    return select_to(tb, extend ? tb->edit.anchor : best->byte_start, best->byte_start, IM_CARET_LEADING, true, now_ms);
+}
+
+static bool type(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms) {
+    const before was = stand(tb);
+    im_edit *e = &tb->edit;
+    const bool over = tb->overtype && e->anchor == e->active && e->active < e->len && e->text[e->active] != '\n' && utf8[0] != '\n';
+    if (over) im_edit_move(e, e->active, (uint32_t)im_breaks_next_grapheme(e->text, e->len, e->active));
+    const im_edit_result result = im_edit_type(e, utf8, len);
+    if (over && result != IM_EDIT_CHANGED) im_edit_move(e, was.anchor, was.active);
+    if (result != IM_EDIT_CHANGED) say_full(tb);
+    return edited(tb, was, result, now_ms);
+}
+
+/* KeyboardUtility.cpp, and what the recording adds. */
+static bool on_key(im_text_box *tb, const im_input_event *ev, uint32_t now_ms, bool *repaint) {
+    const bool shift = ev->mods & IM_INPUT_MOD_SHIFT, ctrl = ev->mods & IM_INPUT_MOD_CTRL, alt = ev->mods & IM_INPUT_MOD_ALT;
+    const bool writable = !tb->edit.read_only;
+    if (tb->composed_len) return false; /* the input method has the keys */
+    if (im_menu_context_key(ev)) {
+        const im_rect at = im_text_box_caret(tb);
+        return ask_menu(tb, at.left, at.bottom);
+    }
+    if (alt) {
+        if (ev->key != IM_VK_BACK || ctrl || shift) return false;
+        *repaint = im_text_box_do(tb, IM_TEXT_BOX_UNDO, now_ms);
+        return true;
+    }
+    im_caret_move_kind kind;
+    im_text_box_command command = IM_TEXT_BOX_COMMANDS;
+    switch (ev->key) {
+    case IM_VK_LEFT: kind = ctrl ? IM_CARET_MOVE_WORD_LEFT : IM_CARET_MOVE_LEFT; break;
+    case IM_VK_RIGHT: kind = ctrl ? IM_CARET_MOVE_WORD_RIGHT : IM_CARET_MOVE_RIGHT; break;
+    case IM_VK_UP: kind = ctrl ? IM_CARET_MOVE_PARA_UP : IM_CARET_MOVE_UP; break;
+    case IM_VK_DOWN: kind = ctrl ? IM_CARET_MOVE_PARA_DOWN : IM_CARET_MOVE_DOWN; break;
+    case IM_VK_HOME: kind = ctrl ? IM_CARET_MOVE_DOC_HOME : IM_CARET_MOVE_LINE_HOME; break;
+    case IM_VK_END: kind = ctrl ? IM_CARET_MOVE_DOC_END : IM_CARET_MOVE_LINE_END; break;
+    case IM_VK_PRIOR:
+    case IM_VK_NEXT:
+        if (ctrl) {
+            *repaint = move_to_edge(tb, ev->key == IM_VK_NEXT, shift, now_ms);
+            return true;
+        }
+        kind = ev->key == IM_VK_PRIOR ? IM_CARET_MOVE_PAGE_UP : IM_CARET_MOVE_PAGE_DOWN;
+        break;
+    case IM_VK_BACK:
+    case IM_VK_DELETE: {
+        if (ev->key == IM_VK_DELETE && shift) {
+            if (!ctrl) *repaint = im_text_box_do(tb, IM_TEXT_BOX_CUT, now_ms);
+            return true;
+        }
+        const before was = stand(tb);
+        if (writable) *repaint = edited(tb, was, ev->key == IM_VK_BACK ? im_edit_back(&tb->edit, ctrl) : im_edit_delete(&tb->edit, ctrl), now_ms);
+        return true;
+    }
+    case IM_VK_RETURN:
+        if (!tb->edit.many_lines || !writable) return false;
+        *repaint = type(tb, "\n", 1u, now_ms);
+        return true;
+    case 'I':
+        if (!ctrl || shift || !tb->edit.many_lines || !writable) return false;
+        *repaint = type(tb, "\t", 1u, now_ms);
+        return true;
+    case IM_VK_INSERT:
+        if (!ctrl && !shift) tb->overtype = !tb->overtype;
+        if (ctrl == shift) return true;
+        command = ctrl ? IM_TEXT_BOX_COPY : IM_TEXT_BOX_PASTE;
+        break;
+    case 'A': command = IM_TEXT_BOX_SELECT_ALL; break;
+    case 'C': command = IM_TEXT_BOX_COPY; break;
+    case 'V': command = IM_TEXT_BOX_PASTE; break;
+    case 'X': command = IM_TEXT_BOX_CUT; break;
+    case 'Y': command = IM_TEXT_BOX_REDO; break;
+    case 'Z': command = IM_TEXT_BOX_UNDO; break;
+    default: return false;
+    }
+    if (command != IM_TEXT_BOX_COMMANDS) {
+        if (ev->key != IM_VK_INSERT && (!ctrl || (shift && command != IM_TEXT_BOX_PASTE))) return false;
+        *repaint = im_text_box_do(tb, command, now_ms) && command != IM_TEXT_BOX_COPY;
+        return true;
+    }
+    *repaint = move(tb, kind, shift, now_ms);
+    return true;
+}
+
+static size_t utf8_of(uint32_t cp, char out[4]) {
+    if (cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) return 0;
+    if (cp < 0x80u) {
+        out[0] = (char)cp;
+        return 1;
+    }
+    const size_t n = cp < 0x800u ? 2 : cp < 0x10000u ? 3 : 4;
+    for (size_t i = n - 1; i; i--, cp >>= 6) out[i] = (char)(0x80u | (cp & 0x3Fu));
+    out[0] = (char)((0xF0u << (4 - n)) | cp);
+    return n;
+}
+
+static bool on_text(im_text_box *tb, uint32_t cp, uint32_t now_ms, bool *repaint) {
+    char utf8[4];
+    if (tb->edit.read_only || tb->composed_len || cp < 0x20u || cp == 0x7Fu) return false;
+    const size_t n = utf8_of(cp, utf8);
+    if (!n) return false;
+    *repaint = type(tb, utf8, n, now_ms);
+    return true;
+}
+
+/* ---- Mouse, pen and finger. ---- */
+
+/* The place in the text under a point in DIPs of the window, and the character there: a click on the second half of one is still on it. */
+static bool hit(const im_text_box *tb, im_fixed x, im_fixed y, im_caret_pos *pos, uint32_t *character) {
+    im_caret_hit h;
+    int64_t left, top;
+    const im_edit *e = &tb->edit;
+    if (!current(tb)) return false;
+    text_origin(tb, &left, &top);
+    if (!im_caret_hit_test(&tb->para, to_px(tb, x) - left, to_px(tb, y) - top, &h)) return false;
+    *pos = h.pos;
+    if (pos->byte_offset > e->len) pos->byte_offset = e->len;
+    uint32_t at = pos->byte_offset;
+    const im_para_line *l = &tb->para.lines[h.line_index];
+    /* Behind the last character of a paragraph stands its line end; behind the last one of all nothing does. */
+    if (h.is_trailing && at > l->byte_start && (h.inside_line || at == e->len || e->text[at] != '\n')) at = (uint32_t)im_breaks_prev_grapheme(e->text, e->len, at);
+    *character = at;
+    return true;
+}
+
+/* The word around a character with the spaces after it, or its whole paragraph with the line end. */
+static void range_at(const im_text_box *tb, uint32_t character, bool paragraph, uint32_t *start, uint32_t *end) {
+    const im_edit *e = &tb->edit;
+    uint32_t s = character;
+    if (paragraph) {
+        while (s && e->text[s - 1u] != '\n') s--;
+        uint32_t t = character;
+        while (t < e->len && e->text[t] != '\n') t++;
+        *start = s;
+        *end = t < e->len ? t + 1u : t;
+        return;
+    }
+    if (s < e->len && e->text[s] == '\n') {
+        *start = s;
+        *end = s + 1u;
+        return;
+    }
+    const uint32_t after = (uint32_t)im_breaks_next_grapheme(e->text, e->len, s);
+    s = (uint32_t)im_breaks_prev_word(e->text, e->len, after);
+    *start = s;
+    *end = (uint32_t)im_breaks_next_word(e->text, e->len, s);
+}
+
+/* Go on with a selection up to a point: by characters, or by the words or paragraphs that it began with. */
+static bool drag_to(im_text_box *tb, im_fixed x, im_fixed y, uint32_t now_ms) {
+    im_caret_pos pos;
+    uint32_t character, start, end;
+    if (!hit(tb, x, y, &pos, &character)) return false;
+    if (tb->click_count < 2u) return select_to(tb, tb->edit.anchor, pos.byte_offset, pos.affinity, false, now_ms);
+    range_at(tb, character, tb->click_count == 3u, &start, &end);
+    if (start < tb->range_start) return select_to(tb, tb->range_end, start, IM_CARET_LEADING, false, now_ms);
+    return select_to(tb, tb->range_start, end > tb->range_end ? end : tb->range_end, IM_CARET_TRAILING, false, now_ms);
+}
+
+/* An input method that is interrupted leaves what it showed. False when the box is gone after it. */
+static bool keep_composition(im_text_box *tb, uint32_t now_ms) {
+    if (!tb->composed_len) return true;
+    bool gone = false, *outer = tb->destroyed;
+    tb->destroyed = &gone;
+    (void)im_text_box_commit(tb, tb->composed, tb->composed_len, now_ms);
+    if (gone) {
+        if (outer) *outer = true;
+        return false;
+    }
+    tb->destroyed = outer;
+    return true;
+}
+
+static uint32_t time_of(const im_input_event *ev, uint32_t now_ms) { return ev->timestamp_ms ? ev->timestamp_ms : now_ms; }
+
+/* Take the focus before anything else. False when the box is gone after it. */
+static bool take_focus(im_text_box *tb, im_focus_manager *focus, uint32_t now_ms) {
+    if (focus && tb->node) {
+        bool gone = false, *outer = tb->destroyed;
+        tb->destroyed = &gone;
+        (void)im_engine_focus_set(focus, tb->node, IM_FOCUS_POINTER);
+        if (gone) {
+            if (outer) *outer = true;
+            return false;
+        }
+        tb->destroyed = outer;
+    }
+    if (!tb->focused) im_text_box_set_focus(tb, true, now_ms);
+    return true;
+}
+
+/* How often it was clicked at one place: 1, 2 for a word, 3 for a paragraph, and then a word again. */
+static void count_click(im_text_box *tb, im_fixed x, im_fixed y, im_fixed way, uint32_t at_ms) {
+    const bool again = tb->click_count && at_ms - tb->click_ms <= CLICK_MS && away(x, tb->click_x) <= way && away(y, tb->click_y) <= way;
+    tb->click_count = again ? tb->click_count % 3u + 1u + (tb->click_count == 3u) : 1u;
+    tb->click_ms = at_ms;
+    tb->click_x = x;
+    tb->click_y = y;
+}
+
+static bool press(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixed y, uint32_t now_ms) {
+    im_caret_pos pos;
+    uint32_t character;
+    tb->selecting = true;
+    tb->pointer_id = ev->pointer_id;
+    tb->grippers = false;
+    tb->drag_x = x;
+    tb->drag_y = y;
+    tb->drag_ms = now_ms;
+    count_click(tb, x, y, CLICK_WAY, time_of(ev, now_ms));
+    tb->has_preferred_x = false;
+    if (!hit(tb, x, y, &pos, &character)) return false;
+    if (tb->click_count > 1u) {
+        range_at(tb, character, tb->click_count == 3u, &tb->range_start, &tb->range_end);
+        return select_to(tb, tb->range_start, tb->range_end, IM_CARET_TRAILING, false, now_ms);
+    }
+    return select_to(tb, ev->mods & IM_INPUT_MOD_SHIFT ? tb->edit.anchor : pos.byte_offset, pos.byte_offset, pos.affinity, true, now_ms);
+}
+
+static bool clear_all(im_text_box *tb, uint32_t now_ms) {
+    const before was = stand(tb);
+    im_edit_move(&tb->edit, 0u, tb->edit.len);
+    return edited(tb, was, im_edit_delete(&tb->edit, false), now_ms);
+}
+
+static bool on_pointer(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixed y, im_focus_manager *focus, uint32_t now_ms, bool *repaint) {
+    const bool inside = contains(tb->bounds, x, y), mine = ev->pointer_id == tb->pointer_id;
+    const bool over_clear = tb->clear_visible && contains(tb->parts.clear, x, y);
+    switch (ev->kind) {
+    case IM_INPUT_POINTER_LEAVE:
+    case IM_INPUT_POINTER_MOVE:
+        tb->pointer_over = inside && ev->kind == IM_INPUT_POINTER_MOVE;
+        tb->clear_over = tb->pointer_over && over_clear;
+        *repaint = im_state_common(tb, now_ms);
+        if (tb->selecting && mine && ev->kind == IM_INPUT_POINTER_MOVE) {
+            tb->drag_x = x;
+            tb->drag_y = y;
+            *repaint = drag_to(tb, x, y, now_ms) || *repaint;
+            return true;
+        }
+        return tb->clear_pressed && mine;
+    case IM_INPUT_POINTER_DOWN:
+        if (!inside || tb->selecting || tb->clear_pressed) return false;
+        *repaint = true;
+        if (!keep_composition(tb, now_ms) || !take_focus(tb, focus, now_ms)) return true;
+        if (tb->clear_visible && contains(tb->parts.clear, x, y)) {
+            tb->clear_pressed = tb->clear_over = true;
+            tb->pointer_id = ev->pointer_id;
+            (void)im_state_common(tb, now_ms);
+            return true;
+        }
+        (void)press(tb, ev, x, y, now_ms);
+        return true;
+    case IM_INPUT_POINTER_UP:
+        if (!mine || (!tb->selecting && !tb->clear_pressed)) return false;
+        *repaint = true;
+        tb->selecting = false;
+        if (tb->clear_pressed) {
+            tb->clear_pressed = false;
+            tb->clear_over = over_clear;
+            if (over_clear) (void)clear_all(tb, now_ms);
+            else (void)im_state_common(tb, now_ms);
+        }
+        return true;
+    case IM_INPUT_SECONDARY_DOWN: return inside;
+    case IM_INPUT_SECONDARY_UP: {
+        im_caret_pos pos;
+        uint32_t character;
+        if (!inside) return false;
+        *repaint = true;
+        if (!take_focus(tb, focus, now_ms)) return true;
+        /* Beside the selection the caret goes there first. */
+        if (hit(tb, x, y, &pos, &character) && (pos.byte_offset < im_edit_start(&tb->edit) || pos.byte_offset > im_edit_end(&tb->edit))) {
+            bool gone = false, *outer = tb->destroyed;
+            tb->destroyed = &gone;
+            (void)select_to(tb, pos.byte_offset, pos.byte_offset, pos.affinity, false, now_ms);
+            if (gone) {
+                if (outer) *outer = true;
+                return true;
+            }
+            tb->destroyed = outer;
+        }
+        (void)ask_menu(tb, x, y);
+        return true;
+    }
+    default: return false;
+    }
+}
+
+/* A pen writes and selects as a mouse does. */
+static bool on_pen(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixed y, im_focus_manager *focus, uint32_t now_ms, bool *repaint) {
+    return on_pointer(tb, ev, x, y, focus, now_ms, repaint);
+}
+
+/* The middle of the disc below an end of the selection. False when that end is not seen. */
+static bool grip_place(const im_text_box *tb, bool end, im_rect *line, im_fixed *x, im_fixed *y) {
+    im_caret_rect r;
+    int64_t left, top;
+    const im_edit *e = &tb->edit;
+    const uint32_t at = shown_at(tb, end ? im_edit_end(e) : im_edit_start(e));
+    if (!tb->grippers || !tb->focused || tb->composed_len || (!end && e->anchor == e->active)) return false;
+    if (!caret_at(tb, (im_caret_pos){at, end && e->anchor != e->active ? IM_CARET_TRAILING : IM_CARET_LEADING}, &r)) return false;
+    text_origin(tb, &left, &top);
+    *line = (im_rect){fit(to_dip(tb, r.x + left)), fit(to_dip(tb, r.y + top)), fit(to_dip(tb, r.x + left + r.width)), fit(to_dip(tb, r.y + top + r.height))};
+    const im_rect seen = im_scroll_view_viewport(&tb->view);
+    if (line->right < seen.left || line->left > seen.right || line->bottom <= seen.top || line->top >= seen.bottom) return false;
+    *x = line->left + (line->right - line->left) / 2;
+    *y = line->bottom + IM_ONE + GRIP_DISC / 2;
+    return true;
+}
+
+static int grip_under(const im_text_box *tb, im_fixed x, im_fixed y) {
+    int best = 0;
+    int64_t near = 0;
+    for (int i = 1; i <= 2; i++) {
+        im_rect line;
+        im_fixed cx, cy;
+        if (!grip_place(tb, i == 2, &line, &cx, &cy) || away(x, cx) > GRIP_HIT / 2 || away(y, cy) > GRIP_HIT / 2) continue;
+        const int64_t way = (int64_t)away(x, cx) + away(y, cy);
+        if (!best || way < near) near = way, best = i;
+    }
+    return best;
+}
+
+/* A finger that came and went at one place. */
+static void tap(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixed y, im_focus_manager *focus, uint32_t now_ms) {
+    im_caret_pos pos;
+    uint32_t character;
+    if (!keep_composition(tb, now_ms) || !take_focus(tb, focus, now_ms)) return;
+    count_click(tb, x, y, TOUCH_WAY * 3, time_of(ev, now_ms));
+    if (!hit(tb, x, y, &pos, &character)) return;
+    tb->grippers = true;
+    tb->has_preferred_x = false;
+    if (tb->click_count < 2u) {
+        (void)select_to(tb, pos.byte_offset, pos.byte_offset, pos.affinity, true, now_ms);
+        return;
+    }
+    range_at(tb, character, tb->click_count == 3u, &tb->range_start, &tb->range_end);
+    (void)select_to(tb, tb->range_start, tb->range_end, IM_CARET_TRAILING, true, now_ms);
+}
+
+/* The finger that holds an end of the selection. */
+static void drag_gripper(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixed y, im_focus_manager *focus, uint32_t now_ms) {
+    im_caret_pos pos;
+    uint32_t character;
+    const uint32_t start = im_edit_start(&tb->edit), end = im_edit_end(&tb->edit);
+    /* Its target lies over the text as well: a finger that only taps there, taps the text. */
+    const bool went = tb->held || away(x, tb->drag_x) > TOUCH_WAY || away(y, tb->drag_y) > TOUCH_WAY || now_ms - tb->drag_ms > CLICK_MS;
+    if (ev->kind == IM_INPUT_POINTER_UP) {
+        tb->gripper = 0;
+        tb->held = false;
+        if (went) (void)ask_menu(tb, x, y);
+        else tap(tb, ev, x, y, focus, now_ms);
+        return;
+    }
+    tb->held = went;
+    /* The finger is on the disc, and what it means is on the line above. */
+    if (!went || ev->kind != IM_INPUT_POINTER_MOVE || !hit(tb, x, fit((int64_t)y - tb->gripper_way), &pos, &character)) return;
+    if (start == end) (void)select_to(tb, pos.byte_offset, pos.byte_offset, pos.affinity, true, now_ms);
+    /* One end does not pass the other: a character stays selected. */
+    else if (tb->gripper == 1 && pos.byte_offset < end) (void)select_to(tb, end, pos.byte_offset, pos.affinity, true, now_ms);
+    else if (tb->gripper == 2 && pos.byte_offset > start) (void)select_to(tb, start, pos.byte_offset, pos.affinity, true, now_ms);
+}
+
+/* A finger sets the caret with a tap, selects a word when it taps twice or stays, drags the ends of a selection, and otherwise moves
+   the text. */
+static bool on_touch(im_text_box *tb, const im_input_event *ev, im_fixed x, im_fixed y, im_focus_manager *focus, uint32_t now_ms, bool *repaint) {
+    const bool mine = ev->pointer_id == tb->pointer_id;
+    if (tb->gripper) {
+        if (mine) {
+            *repaint = true;
+            drag_gripper(tb, ev, x, y, focus, now_ms);
+        }
+        return true;
+    }
+    if (ev->kind == IM_INPUT_POINTER_DOWN) {
+        tb->pointer_over = tb->clear_over = false;
+        const bool first = !tb->touching;
+        const int grip = first ? grip_under(tb, x, y) : 0;
+        if (!grip && !contains(tb->bounds, x, y)) return false;
+        if (!grip) *repaint = im_scroll_view_on_event(&tb->view, ev, tb->para_scale);
+        if (!first) return true;
+        im_rect line;
+        im_fixed cx, cy;
+        tb->pointer_id = ev->pointer_id;
+        tb->drag_x = x;
+        tb->drag_y = y;
+        tb->drag_ms = now_ms;
+        tb->held = false;
+        if (grip && grip_place(tb, grip == 2, &line, &cx, &cy)) {
+            tb->gripper = grip;
+            tb->gripper_way = cy - (line.top + (line.bottom - line.top) / 2);
+            return true;
+        }
+        tb->touching = true;
+        tb->clear_pressed = tb->clear_visible && contains(tb->parts.clear, x, y);
+        *repaint = im_state_common(tb, now_ms) || *repaint;
+        return true;
+    }
+    const bool touched = tb->touching && mine;
+    if (touched && (away(x, tb->drag_x) > TOUCH_WAY || away(y, tb->drag_y) > TOUCH_WAY) && !tb->held) {
+        tb->touching = tb->clear_pressed = false;
+        *repaint = im_state_common(tb, now_ms);
+    }
+    if (!tb->held) *repaint = im_scroll_view_on_event(&tb->view, ev, tb->para_scale) || *repaint;
+    if (ev->kind != IM_INPUT_POINTER_UP || !touched) return touched || *repaint;
+    const bool stayed = tb->touching, held = tb->held, clear = tb->clear_pressed;
+    tb->touching = tb->held = tb->clear_pressed = false;
+    *repaint = true;
+    if (held) (void)ask_menu(tb, x, y);
+    else if (stayed && clear) (void)clear_all(tb, now_ms);
+    else if (stayed) tap(tb, ev, x, y, focus, now_ms);
+    return true;
+}
+
+static void let_go(im_text_box *tb) {
+    tb->selecting = tb->clear_pressed = tb->clear_over = tb->touching = tb->held = false;
+    tb->gripper = 0;
+}
+
+bool im_text_box_on_event(im_text_box *tb, const im_input_event *ev, im_rect bounds, im_fixed scale, im_focus_manager *focus,
+                          uint32_t now_ms, bool *out_repaint) {
+    bool own = false, *repaint = out_repaint ? out_repaint : &own;
+    *repaint = false;
+    if (!tb || !ev) return false;
+    if (scale <= 0) scale = IM_ONE;
+    if (!same_rect(bounds, tb->bounds) || scale != tb->para_scale) im_text_box_layout(tb, bounds, scale, now_ms);
+    switch (ev->kind) {
+    case IM_INPUT_FOCUS_LOST:
+        tb->pointer_over = false;
+        *repaint = true;
+        if (!set_focus(tb, false, now_ms)) return false;
+        (void)im_state_common(tb, now_ms);
+        return false;
+    case IM_INPUT_APPEARANCE_CHANGED:
+        im_caret_blink_refresh_rate(&tb->blink, tb->host, now_ms);
+        return false;
+    case IM_INPUT_POINTER_CANCEL: {
+        const bool had = (tb->selecting || tb->clear_pressed || tb->touching || tb->gripper) && ev->pointer_id == tb->pointer_id;
+        if (had) let_go(tb);
+        if (ev->device == IM_DEVICE_TOUCH) (void)im_scroll_view_on_event(&tb->view, ev, scale);
+        *repaint = im_state_common(tb, now_ms) || had;
+        return had;
+    }
+    default: break;
+    }
+    if (!usable(tb)) return false;
+    const im_fixed x = fit((int64_t)ev->dev_x * IM_ONE / scale), y = fit((int64_t)ev->dev_y * IM_ONE / scale);
+    switch (ev->kind) {
+    case IM_INPUT_KEY_DOWN: return tb->focused && on_key(tb, ev, now_ms, repaint);
+    case IM_INPUT_TEXT: return tb->focused && on_text(tb, ev->codepoint, now_ms, repaint);
+    case IM_INPUT_POINTER_WHEEL: {
+        im_input_event here = *ev;
+        here.timestamp_ms = now_ms;
+        here.mods &= ~IM_INPUT_MOD_CTRL; /* the text does not zoom */
+        return *repaint = contains(tb->bounds, x, y) && im_scroll_view_on_event(&tb->view, &here, scale);
+    }
+    case IM_INPUT_POINTER_MOVE:
+    case IM_INPUT_POINTER_DOWN:
+    case IM_INPUT_POINTER_UP:
+    case IM_INPUT_POINTER_LEAVE:
+    case IM_INPUT_SECONDARY_DOWN:
+    case IM_INPUT_SECONDARY_UP:
+        if (ev->device == IM_DEVICE_TOUCH) {
+            im_input_event here = *ev;
+            here.timestamp_ms = now_ms;
+            return on_touch(tb, &here, x, y, focus, now_ms, repaint);
+        }
+        return ev->device == IM_DEVICE_PEN ? on_pen(tb, ev, x, y, focus, now_ms, repaint) : on_pointer(tb, ev, x, y, focus, now_ms, repaint);
+    default: return false;
+    }
+}
+
+/* ---- What an input method does. ---- */
+
+static bool valid_utf8(const char *s, size_t len) {
+    for (size_t at = 0; at < len;) {
+        uint32_t cp;
+        const size_t n = im_utf8_decode(s + at, len - at, &cp);
+        if (!cp || (cp == 0xFFFDu && !(n == 3 && (uint8_t)s[at] == 0xEFu && (uint8_t)s[at + 1] == 0xBFu && (uint8_t)s[at + 2] == 0xBDu))) return false;
+        at += n;
+    }
+    return true;
+}
+
+bool im_text_box_compose(im_text_box *tb, const char *utf8, size_t len, uint32_t caret, uint32_t target_start, uint32_t target_end, uint32_t now_ms) {
+    if (!tb || !usable(tb) || tb->edit.read_only || (!utf8 && len) || len > MAX_CLIPBOARD_BYTES || !valid_utf8(utf8, len)) return false;
+    char *own = NULL;
+    if (len) {
+        own = tb->alloc.alloc(tb->alloc.ctx, len + 1u);
+        if (!own) return false;
+        copy(own, utf8, len);
+        own[len] = 0;
+    }
+    no_composition(tb);
+    if (len) {
+        tb->composed = own;
+        tb->composed_len = (uint32_t)len;
+        tb->composed_at = im_edit_start(&tb->edit);
+        tb->composed_replaces = im_edit_end(&tb->edit) - tb->composed_at;
+        tb->composed_caret = caret > len ? (uint32_t)len : caret;
+        while (inside_character(own, (uint32_t)len, tb->composed_caret)) tb->composed_caret--;
+        tb->target_start = target_start > len ? (uint32_t)len : target_start;
+        tb->target_end = target_end > len ? (uint32_t)len : target_end < tb->target_start ? tb->target_start : target_end;
+    }
+    tb->para_stale = true;
+    tb->grippers = false;
+    place_all(tb, now_ms);
+    im_caret_blink_notify_activity(&tb->blink, now_ms);
+    reveal(tb, now_ms);
+    return true;
+}
+
+bool im_text_box_commit(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms) {
+    if (!tb || (!utf8 && len) || len > MAX_CLIPBOARD_BYTES || !valid_utf8(utf8, len)) return false;
+    /* What is committed may be the composition's own text. */
+    char *shown = tb->composed;
+    const size_t held = (size_t)tb->composed_len + 1u;
+    tb->composed = NULL;
+    no_composition(tb);
+    const before was = stand(tb);
+    im_edit_result result = IM_EDIT_SAME;
+    if (usable(tb) && len) result = im_edit_type(&tb->edit, utf8, len);
+    if (shown) tb->alloc.free(tb->alloc.ctx, shown, held);
+    if (result != IM_EDIT_CHANGED) place_all(tb, now_ms);
+    if (result == IM_EDIT_SAME && len) say_full(tb);
+    return edited(tb, was, result, now_ms);
+}
+
+im_rect im_text_box_caret(im_text_box *tb) {
+    im_caret_rect r;
+    int64_t left, top;
+    if (!tb) return (im_rect){0};
+    if (!caret_at(tb, caret_pos(tb), &r)) {
+        const im_rect seen = im_scroll_view_viewport(&tb->view);
+        const im_fixed x = tb->flow_rtl ? seen.right : seen.left;
+        return (im_rect){x, seen.top, x, seen.bottom};
+    }
+    text_origin(tb, &left, &top);
+    return (im_rect){fit(to_dip(tb, r.x + left)), fit(to_dip(tb, r.y + top)), fit(to_dip(tb, r.x + left + r.width)), fit(to_dip(tb, r.y + top + r.height))};
+}
+
+im_rect im_text_box_ink(im_text_box *tb) {
+    if (!tb) return (im_rect){0};
+    im_rect ink = tb->bounds;
+    for (int i = 1; i <= 2; i++) {
+        im_rect line;
+        im_fixed x, y;
+        if (!grip_place(tb, i == 2, &line, &x, &y)) continue;
+        const im_fixed half = GRIP_DISC / 2 + IM_ONE;
+        if (x - half < ink.left) ink.left = x - half;
+        if (x + half > ink.right) ink.right = x + half;
+        if (y + half > ink.bottom) ink.bottom = y + half;
+    }
+    return ink;
+}
+
+/* ---- Life and settings. ---- */
+
+bool im_text_box_init(im_text_box *tb, im_allocator alloc, const im_host *host, const im_palette *palette) {
+    if (!tb || !alloc.alloc || !alloc.free) return false;
+    *tb = (im_text_box){.alloc = alloc, .host = host, .font_size = 14 * IM_ONE, .text_scale = IM_ONE, .is_enabled = true,
+        .command_labels = {"Cut", "Copy", "Paste", "Undo", "Redo", "Select All"},
+        .full_notice = "not added because the maximum character count was reached.", .peer_id = IM_PEER_NONE};
+    if (!im_edit_init(&tb->edit, alloc)) return false;
+    im_engine_states_init(&tb->sm, IM_ENGINE_TEMPLATE_TEXT_BOX, palette);
+    im_engine_template_id clear = IM_ENGINE_TEMPLATE_BUTTON;
+    (void)im_engine_template_resolve_nested(IM_ENGINE_TEMPLATE_TEXT_BOX, "DeleteButton", "Style", &clear);
+    im_engine_states_init(&tb->clear_sm, clear, palette);
+    im_scroll_view_init(&tb->view, palette);
+    tb->view.bar_visibility[0] = tb->view.bar_visibility[1] = IM_SCROLL_BAR_HIDDEN;
+    tb->view.scroller.zoom_enabled = false;
+    im_caret_blink_init(&tb->blink, host, 0u);
+    (void)im_state_common(tb, 0u);
+    return true;
+}
+
+void im_text_box_destroy(im_text_box *tb) {
+    if (!tb || !tb->alloc.free) return;
+    if (tb->destroyed) *tb->destroyed = true;
+    no_composition(tb);
+    if (tb->para_valid) im_paragraph_destroy(&tb->para);
+    im_edit_destroy(&tb->edit);
+    im_scroll_view_destroy(&tb->view);
+    im_peer_tree *tree = tb->peer_tree;
+    const im_peer_id id = tb->peer_id;
+    *tb = (im_text_box){.peer_id = IM_PEER_NONE};
+    if (tree && id != IM_PEER_NONE && im_peer_is_alive(tree, id)) (void)im_peer_remove(tree, id);
+}
+
+void im_text_box_attach_node(im_text_box *tb, im_node *node, const im_palette *window_palette) {
+    if (!tb) return;
+    tb->node = node;
+    if (node) im_engine_node_configure_focusable(node, true, false); /* UseSystemFocusVisuals is off: its own border tells the focus */
+    im_engine_states_set_resource_context(&tb->sm, node, window_palette);
+    im_engine_states_set_resource_context(&tb->clear_sm, node, window_palette);
+}
+
+void im_text_box_set_font(im_text_box *tb, const im_font *font, im_fixed size) {
+    if (!tb) return;
+    tb->font = font;
+    tb->font_size = size > 0 ? size : 14 * IM_ONE;
+    if (!font && tb->para_valid) {
+        im_paragraph_destroy(&tb->para);
+        tb->para_valid = false;
+    }
+    place_all(tb, 0u);
+}
+
+void im_text_box_set_fallback(im_text_box *tb, const im_font_fallback *fallback) {
+    if (!tb) return;
+    tb->fallback = fallback;
+    place_all(tb, 0u);
+}
+
+static void tell_peer(im_text_box *tb) {
+    if (!has_peer(tb)) return;
+    im_peer_info info;
+    if (im_peer_get_info(tb->peer_tree, tb->peer_id, &info) != IM_PEER_OK) return;
+    uint32_t flags = info.state_flags & ~(uint32_t)(IM_PEER_STATE_ENABLED | IM_PEER_STATE_READONLY);
+    flags |= (tb->is_enabled ? IM_PEER_STATE_ENABLED : 0u) | (tb->edit.read_only ? IM_PEER_STATE_READONLY : 0u);
+    (void)im_peer_set_state_flags(tb->peer_tree, tb->peer_id, flags);
+    if (tb->focused) (void)im_peer_set_focus(tb->peer_tree, tb->peer_id);
+    else if (tb->peer_tree->focused_peer == tb->peer_id) (void)im_peer_set_focus(tb->peer_tree, IM_PEER_NONE);
+}
+
+void im_text_box_set_labels(im_text_box *tb, const char *header, const char *placeholder, const char *description) {
+    if (!tb) return;
+    tb->header = header;
+    tb->placeholder = placeholder;
+    tb->description = description;
+    place_all(tb, 0u);
+    if (!has_peer(tb)) return;
+    /* TextBoxAutomationPeer_Partial.cpp: a box without a header is named by its placeholder. */
+    const char *name = header && header[0] ? header : placeholder;
+    (void)im_peer_set_header(tb->peer_tree, tb->peer_id, name ? name : "", length(name));
+}
+
+bool im_text_box_set_text(im_text_box *tb, const char *utf8, size_t len, uint32_t now_ms) {
+    if (!tb || (!utf8 && len) || (len && !valid_utf8(utf8, len))) return false;
+    const before was = stand(tb);
+    no_composition(tb);
+    const im_edit_result result = im_edit_set_text(&tb->edit, utf8 ? utf8 : "", len);
+    if (result == IM_EDIT_NO_MEMORY) return false;
+    tb->affinity = IM_CARET_LEADING;
+    tb->has_preferred_x = false;
+    bool alive;
+    if (result == IM_EDIT_CHANGED) (void)settle(tb, was, true, true, now_ms, &alive);
+    else place_all(tb, now_ms);
+    return true;
+}
+
+void im_text_box_select(im_text_box *tb, uint32_t anchor, uint32_t active) {
+    if (!tb) return;
+    const before was = stand(tb);
+    bool alive;
+    im_edit_select(&tb->edit, anchor, active);
+    tb->affinity = IM_CARET_LEADING;
+    tb->has_preferred_x = false;
+    (void)settle(tb, was, false, true, tb->blink.last_activity_ms, &alive);
+}
+
+void im_text_box_selection_utf16(const im_text_box *tb, uint32_t *out_start, uint32_t *out_length) {
+    const uint32_t start = tb ? im_edit_units(tb->edit.text, im_edit_start(&tb->edit)) : 0u;
+    if (out_start) *out_start = start;
+    if (out_length) *out_length = tb ? im_edit_units(tb->edit.text, im_edit_end(&tb->edit)) - start : 0u;
+}
+
+void im_text_box_set_lines(im_text_box *tb, bool many_lines, bool wrap, uint32_t now_ms) {
+    if (!tb) return;
+    tb->edit.many_lines = many_lines;
+    tb->wrap = wrap;
+    (void)im_state_common(tb, now_ms);
+    place_all(tb, now_ms);
+}
+
+void im_text_box_set_enabled(im_text_box *tb, bool enabled, uint32_t now_ms) {
+    if (!tb) return;
+    tb->is_enabled = enabled;
+    if (tb->node) im_engine_node_set_enabled(tb->node, enabled);
+    im_scroll_view_set_enabled(&tb->view, enabled, now_ms);
+    if (!enabled) {
+        let_go(tb);
+        tb->pointer_over = false;
+        if (tb->focused && !set_focus(tb, false, now_ms)) return;
+    }
+    (void)im_state_common(tb, now_ms);
+    tell_peer(tb);
+}
+
+void im_text_box_set_read_only(im_text_box *tb, bool read_only, uint32_t now_ms) {
+    if (!tb) return;
+    tb->edit.read_only = read_only;
+    if (read_only) no_composition(tb);
+    (void)im_state_common(tb, now_ms);
+    place_all(tb, now_ms);
+    tell_peer(tb);
+}
+
+bool im_text_box_set_density(im_text_box *tb, int density) {
+    if (!tb || density < 0 || density > 1) return false;
+    tb->density = density;
+    place_all(tb, 0u);
+    return true;
+}
+
+void im_text_box_set_rtl(im_text_box *tb, bool rtl) {
+    if (!tb) return;
+    tb->flow_rtl = rtl;
+    im_scroll_view_set_rtl(&tb->view, rtl);
+    place_all(tb, 0u);
+}
+
+void im_text_box_set_text_scale(im_text_box *tb, im_fixed scale) {
+    if (!tb) return;
+    tb->text_scale = scale < IM_ONE ? IM_ONE : scale > IM_ONE * 9 / 4 ? IM_ONE * 9 / 4 : scale;
+    place_all(tb, 0u);
+}
+
+/* False when the box is gone after it. */
+static bool set_focus(im_text_box *tb, bool focused, uint32_t now_ms) {
+    tb->focused = focused && usable(tb);
+    if (!tb->focused) {
+        let_go(tb);
+        tb->grippers = false;
+        if (!keep_composition(tb, now_ms)) return false;
+    }
+    im_caret_blink_set_focus(&tb->blink, tb->host, tb->focused, now_ms);
+    (void)im_state_common(tb, now_ms);
+    tell_peer(tb);
+    return true;
+}
+
+void im_text_box_set_focus(im_text_box *tb, bool focused, uint32_t now_ms) {
+    if (tb) (void)set_focus(tb, focused, now_ms);
+}
+
+bool im_text_box_set_hover(im_text_box *tb, bool hovered, uint32_t now_ms) {
+    if (!tb) return false;
+    tb->pointer_over = hovered;
+    if (!hovered) tb->clear_over = false;
+    return im_state_common(tb, now_ms);
+}
+
+bool im_text_box_set_palette(im_text_box *tb, const im_palette *window_palette, uint32_t now_ms) {
+    if (!tb || !window_palette || (unsigned)window_palette->theme > IM_THEME_HIGH_CONTRAST) return false;
+    bool did = im_engine_states_refresh_theme(&tb->sm, window_palette, now_ms);
+    did = im_engine_states_refresh_theme(&tb->clear_sm, window_palette, now_ms) || did;
+    did = im_scroll_view_set_palette(&tb->view, window_palette, now_ms) || did;
+    im_caret_blink_refresh_rate(&tb->blink, tb->host, now_ms);
+    place_all(tb, now_ms);
+    return did;
+}
+
+im_fixed im_text_box_height(im_text_box *tb, im_fixed width) {
+    if (!tb) return 0;
+    if (tb->para_scale <= 0) tb->para_scale = IM_ONE;
+    const im_palette palette = own_palette(tb);
+    const im_fixed *pad = padding(tb, &palette), *edge = im_value(&palette, IM_VALUE_TextControlBorderThemeThickness);
+    const im_fixed *over = im_value(&palette, IM_VALUE_TextBoxTopHeaderMargin);
+    const im_fixed least = tb->density ? COMPACT_HEIGHT : im_value(&palette, IM_VALUE_TextControlThemeMinHeight)[0];
+    int64_t high = 0;
+    if (lay_text(tb, scaled(width - pad[0] - pad[2] - edge[0] - edge[2], tb->para_scale))) high = to_dip(tb, whole(tb->para.height + IM_ONE / 2 - 1));
+    high += pad[1] + pad[3] + edge[1] + edge[3];
+    if (high < least) high = least;
+    const im_fixed header = label_height(tb, tb->header, width, tb->para_scale);
+    if (header) high += (int64_t)header + over[1] + over[3];
+    return fit(high + label_height(tb, tb->description, width, tb->para_scale));
+}
+
+void im_text_box_layout(im_text_box *tb, im_rect bounds, im_fixed scale, uint32_t now_ms) {
+    if (!tb) return;
+    const bool again = tb->para_scale != scale || !same_rect(tb->bounds, bounds) || tb->para_stale || !tb->para_valid;
+    tb->bounds = bounds;
+    tb->para_scale = scale > 0 ? scale : IM_ONE;
+    if (im_state_common(tb, now_ms) || again) place_all(tb, now_ms);
+}
+
+/* ---- Time. ---- */
+
+/* A mouse that is held outside of the text draws it along, the faster the farther it is. */
+static bool drag_on(im_text_box *tb, uint32_t now_ms) {
+    const im_rect seen = im_scroll_view_viewport(&tb->view);
+    const im_scroller_axis *a = tb->view.scroller.axis;
+    if (!tb->selecting || now_ms - tb->drag_ms < SCROLL_MS) return false;
+    tb->drag_ms = now_ms;
+    int64_t by[2] = {tb->drag_x < seen.left ? tb->drag_x - seen.left : tb->drag_x > seen.right ? tb->drag_x - seen.right : 0,
+                     tb->drag_y < seen.top ? tb->drag_y - seen.top : tb->drag_y > seen.bottom ? tb->drag_y - seen.bottom : 0};
+    if (!by[0] && !by[1]) return false;
+    if (tb->flow_rtl) by[0] = -by[0];
+    const int64_t to[2] = {tb->base[0] + a[0].offset + by[0], tb->base[1] + a[1].offset + by[1]};
+    if (!stand_at(tb, to, now_ms)) return false;
+    (void)drag_to(tb, tb->drag_x, tb->drag_y, now_ms);
+    return true;
+}
+
+static bool beyond_edge(const im_text_box *tb) {
+    const im_rect seen = im_scroll_view_viewport(&tb->view);
+    return tb->selecting && (tb->drag_x < seen.left || tb->drag_x > seen.right || tb->drag_y < seen.top || tb->drag_y > seen.bottom);
+}
+
+bool im_text_box_step(im_text_box *tb, uint32_t now_ms) {
+    if (!tb) return false;
+    bool dirty = false, gone = false, *outer = tb->destroyed;
+    (void)im_caret_blink_step(&tb->blink, now_ms, &dirty, NULL, NULL, NULL);
+    const im_fixed x = tb->view.scroller.axis[0].offset, y = tb->view.scroller.axis[1].offset;
+    (void)im_scroll_view_step(&tb->view, now_ms);
+    if (x != tb->view.scroller.axis[0].offset || y != tb->view.scroller.axis[1].offset) {
+        place_text(tb, now_ms);
+        dirty = true;
+    }
+    dirty = dirty || im_engine_states_is_animating(&tb->sm, now_ms) || im_engine_states_is_animating(&tb->clear_sm, now_ms);
+    tb->destroyed = &gone;
+    dirty = drag_on(tb, now_ms) || dirty;
+    if (!gone && tb->touching && !tb->held && !tb->clear_pressed && now_ms - tb->drag_ms >= HOLD_MS) {
+        im_caret_pos pos;
+        uint32_t character;
+        tb->held = true;
+        if (tb->focused && hit(tb, tb->drag_x, tb->drag_y, &pos, &character)) {
+            tb->grippers = true;
+            range_at(tb, character, false, &tb->range_start, &tb->range_end);
+            (void)select_to(tb, tb->range_start, tb->range_end, IM_CARET_TRAILING, false, now_ms);
+            dirty = true;
+        }
+    }
+    if (gone) {
+        if (outer) *outer = true;
+        return true;
+    }
+    tb->destroyed = outer;
+    return dirty;
+}
+
+bool im_text_box_next_delay_ms(const im_text_box *tb, uint32_t now_ms, uint32_t *out_delay_ms) {
+    if (!tb || !out_delay_ms) return false;
+    uint32_t best = UINT32_MAX, ms = 0;
+    if (im_caret_blink_next_delay_ms(&tb->blink, now_ms, &ms)) best = ms;
+    const im_scroller *s = &tb->view.scroller;
+    const bool moves = s->axis[0].motion != IM_SCROLLER_REST || s->axis[1].motion != IM_SCROLLER_REST;
+    if ((moves || im_engine_states_is_animating(&tb->sm, now_ms) || im_engine_states_is_animating(&tb->clear_sm, now_ms)) && best > 16u) best = 16u;
+    const uint32_t waits = beyond_edge(tb) ? SCROLL_MS : tb->touching && !tb->held && !tb->clear_pressed ? HOLD_MS : 0u;
+    if (waits) {
+        const uint32_t past = now_ms - tb->drag_ms, left = past >= waits ? 0u : waits - past;
+        if (left < best) best = left;
+    }
+    if (best == UINT32_MAX) return false;
+    *out_delay_ms = best;
+    return true;
+}
+
+/* ---- Painting. ---- */
+
+static void draw_label(const im_text_box *tb, im_surface *surface, const char *s, im_rect at, bool wraps, uint32_t argb) {
+    if (!tb->font || !s || !s[0] || at.right <= at.left) return;
+    const im_fixed scale = surface->scale;
+    im_text_style style = label_style(tb, at.right - at.left, scale, wraps, argb);
+    style.max_width = scaled(at.right - at.left, scale); /* one line needs it too, to stand on the right */
+    im_text_layout layout;
+    if (!im_text_layout_build(&layout, tb->alloc, s, length(s), &style)) return;
+    (void)im_text_layout_draw(surface, tb->alloc, &layout, &style, fit(whole(scaled(at.left, scale))), fit(whole(scaled(at.top, scale))));
+    im_text_layout_destroy(&layout);
+}
+
+/* The lines below what is being composed, thicker below the part that is converted now. */
+static void draw_composition(const im_text_box *tb, im_surface *surface, int64_t x, int64_t y, uint32_t argb) {
+    const im_fixed line = caret_width(tb);
+    const uint32_t from = tb->composed_at, parts[2][2] = {{from, from + tb->composed_len}, {from + tb->target_start, from + tb->target_end}};
+    for (int i = 0; i < 2; i++) {
+        uint32_t n = 0;
+        const im_caret_pos a = {parts[i][0], IM_CARET_LEADING}, b = {parts[i][1], IM_CARET_TRAILING};
+        if (!im_caret_selection_rects(&tb->para, a, b, NULL, 0u, &n) || !n) continue;
+        im_caret_sel_rect *r = tb->alloc.alloc(tb->alloc.ctx, n * sizeof *r);
+        if (!r) return;
+        if (im_caret_selection_rects(&tb->para, a, b, r, n, &n)) {
+            for (uint32_t k = 0; k < n; k++) {
+                const im_fixed bottom = fit(whole(r[k].y + y + r[k].height)), high = i ? 2 * line : line;
+                im_fill_argb(surface, (im_rect){fit(r[k].x + x), bottom - high, fit(r[k].x + x + r[k].width), bottom}, (im_radii){0}, argb);
+            }
+        }
+        tb->alloc.free(tb->alloc.ctx, r, n * sizeof *r);
+    }
+}
+
+static void draw_text(im_text_box *tb, im_surface *surface, uint32_t now_ms) {
+    const im_edit *e = &tb->edit;
+    const im_palette *palette = &surface->palette;
+    const im_fixed scale = surface->scale;
+    const uint32_t ink = im_engine_states_sample_color(&tb->sm, "ContentElement", "Foreground", now_ms,
+                                                       im_brush_over(palette, IM_BRUSH_TextControlForeground, 0, IM_ONE, scale));
+    im_layer_ctx own;
+    const bool lent = !surface->layers && im_layer_init(&own, surface, tb->alloc, 0u);
+    const bool clipped = im_scroll_view_begin(&tb->view, surface);
+    if (!e->len && !tb->composed_len) {
+        const uint32_t faint = im_engine_states_sample_color(&tb->sm, "PlaceholderTextContentPresenter", "Foreground", now_ms,
+                                                             im_brush_over(palette, IM_BRUSH_TextControlPlaceholderForeground, 0, IM_ONE, scale));
+        draw_label(tb, surface, tb->placeholder, im_scroll_view_viewport(&tb->view), tb->wrap, faint);
+    }
+    if (current(tb)) {
+        int64_t x, y;
+        text_origin(tb, &x, &y);
+        const uint32_t start = im_edit_start(e), end = im_edit_end(e);
+        const bool selected = start != end && tb->focused && !tb->composed_len;
+        for (uint32_t i = 0; i < tb->para.run_count; i++) tb->para.runs[i].color = ink;
+        if (selected) {
+            const uint32_t fill = im_brush_over(palette, IM_BRUSH_TextControlSelectionHighlightColor, 0, IM_ONE, scale);
+            (void)im_caret_draw_selection(surface, &tb->para, (im_caret_pos){start, IM_CARET_LEADING}, (im_caret_pos){end, IM_CARET_TRAILING}, x, y, fill);
+        }
+        (void)im_paragraph_draw_part(surface, tb->alloc, &tb->para, x, y, selected ? start : 0u, selected ? end : 0u,
+                                     im_brush_over(palette, IM_BRUSH_TextOnAccentFillColorSelectedTextBrush, 0, IM_ONE, scale));
+        if (tb->composed_len) draw_composition(tb, surface, x, y, ink);
+        im_caret_rect r;
+        if (tb->focused && tb->blink.visible && !selected && caret_at(tb, caret_pos(tb), &r)) {
+            const im_fixed left = fit(whole(r.x + x)), top = fit(whole(r.y + y));
+            im_fill_argb(surface, (im_rect){left, top, left + r.width, top + r.height}, (im_radii){0}, ink);
+        }
+    }
+    im_scroll_view_end(&tb->view, surface, clipped, now_ms);
+    if (lent) im_layer_destroy(&own);
+}
+
+static void draw_clear(im_text_box *tb, im_surface *surface, uint32_t now_ms) {
+    const im_fixed scale = surface->scale;
+    const im_palette *palette = &surface->palette;
+    const im_rect at = px_rect(tb->parts.clear, scale);
+    const im_fixed *corner = im_value(palette, IM_VALUE_ControlCornerRadius);
+    const im_radii round = {scaled(corner[0], scale), scaled(corner[1], scale), scaled(corner[2], scale), scaled(corner[3], scale)};
+    const uint32_t fill = im_engine_states_sample_color(&tb->clear_sm, "ButtonLayoutGrid", "Background", now_ms,
+                                                        im_brush_over(palette, IM_BRUSH_TextControlButtonBackground, 0, IM_ONE, scale));
+    const uint32_t line = im_engine_states_sample_color(&tb->clear_sm, "ButtonLayoutGrid", "BorderBrush", now_ms,
+                                                        im_brush_over(palette, IM_BRUSH_TextControlButtonBorderBrush, 0, IM_ONE, scale));
+    const uint32_t ink = im_engine_states_sample_color(&tb->clear_sm, "GlyphElement", "Foreground", now_ms,
+                                                       im_brush_over(palette, IM_BRUSH_TextControlButtonForeground, 0, IM_ONE, scale));
+    if (fill >> 24) im_fill_argb(surface, at, round, fill);
+    if (line >> 24) im_stroke_argb(surface, at, round, scaled(im_value(palette, IM_VALUE_TextControlBorderThemeThickness)[0], scale), line);
+    const im_fixed size = im_value(palette, IM_VALUE_TextBoxIconFontSize)[0], x = tb->parts.clear.left + (tb->parts.clear.right - tb->parts.clear.left - size) / 2,
+                   y = tb->parts.clear.top + (tb->parts.clear.bottom - tb->parts.clear.top - size) / 2;
+    (void)im_icon_draw(surface, tb->alloc, IM_ICON_CANCEL, IM_ICON_REGULAR, (im_rect){x, y, x + size, y + size}, ink, ink, false);
+}
+
+static void disc(im_surface *surface, im_fixed x, im_fixed y, im_fixed size, uint32_t argb) {
+    const im_fixed half = size / 2;
+    im_fill_argb(surface, (im_rect){x - half, y - half, x + half, y + half}, (im_radii){half, half, half, half}, argb);
+}
+
+static void draw_grips(const im_text_box *tb, im_surface *surface) {
+    const im_fixed scale = surface->scale;
+    const uint32_t line = im_brush_over(&surface->palette, IM_BRUSH_TextControlSelectionHighlightColor, 0, IM_ONE, scale);
+    const uint32_t fill = im_brush_over(&surface->palette, IM_BRUSH_TextOnAccentFillColorSelectedTextBrush, 0, IM_ONE, scale);
+    for (int i = 1; i <= 2; i++) {
+        im_rect at;
+        im_fixed x, y;
+        if (!grip_place(tb, i == 2, &at, &x, &y)) continue;
+        x = scaled(x, scale), y = scaled(y, scale);
+        const im_fixed half = scaled(GRIP_LINE, scale) / 2;
+        im_fill_argb(surface, (im_rect){x - half, scaled(at.top, scale), x + half, y}, (im_radii){0}, line);
+        disc(surface, x, y, scaled(GRIP_DISC, scale), fill);
+        disc(surface, x, y, scaled(GRIP_RING, scale), line);
+        disc(surface, x, y, scaled(GRIP_RING - 2 * GRIP_LINE, scale), fill);
+    }
+}
+
+void im_text_box_draw(im_text_box *tb, im_surface *surface, uint32_t now_ms) {
+    if (!tb || !surface || !surface->pixels || surface->scale <= 0) return;
+    const im_palette *palette = &surface->palette;
+    const im_fixed scale = surface->scale;
+    if (scale != tb->para_scale) im_text_box_layout(tb, tb->bounds, scale, now_ms);
+    const bool on = usable(tb);
+    draw_label(tb, surface, tb->header, tb->parts.header, true, im_engine_states_sample_color(&tb->sm, "HeaderContentPresenter", "Foreground", now_ms,
+               im_brush_over(palette, IM_BRUSH_TextControlHeaderForeground, 0, IM_ONE, scale)));
+    draw_label(tb, surface, tb->description, tb->parts.description, true,
+               im_brush_over(palette, IM_BRUSH_SystemControlDescriptionTextForegroundBrush, 0, IM_ONE, scale));
+
+    const im_rect box = px_rect(tb->parts.box, scale);
+    const im_fixed *corner = im_value(palette, IM_VALUE_ControlCornerRadius);
+    const im_radii round = {scaled(corner[0], scale), scaled(corner[1], scale), scaled(corner[2], scale), scaled(corner[3], scale)};
+    const im_fixed *edge = im_value(palette, on && tb->focused ? IM_VALUE_TextControlBorderThemeThicknessFocused : IM_VALUE_TextControlBorderThemeThickness);
+    im_fixed e[4];
+    for (int i = 0; i < 4; i++) e[i] = edge[i] > 0 && whole(scaled(edge[i], scale)) < IM_ONE ? IM_ONE : fit(whole(scaled(edge[i], scale)));
+    const uint32_t fill = im_engine_states_sample_color(&tb->sm, "BorderElement", "Background", now_ms,
+                                                        im_brush_over(palette, IM_BRUSH_TextControlBackground, 0, IM_ONE, scale));
+    const im_fixed in = e[0] / 2;
+    im_fill_argb(surface, (im_rect){box.left + e[0], box.top + e[1], box.right - e[2], box.bottom - e[0]}, im_grow(round, -in), fill);
+    /* The line is a gradient, which the states name and only a brush can draw. */
+    im_stroke_edges(surface, box, round, e[0], e[1], e[2], e[3], !on ? IM_BRUSH_TextControlBorderBrushDisabled : tb->focused ? IM_BRUSH_TextControlBorderBrushFocused
+                    : tb->pointer_over ? IM_BRUSH_TextControlBorderBrushPointerOver : IM_BRUSH_TextControlBorderBrush);
+    draw_text(tb, surface, now_ms);
+    if (tb->clear_visible) draw_clear(tb, surface, now_ms);
+    draw_grips(tb, surface);
+}
+
+/* ---- Automation. ---- */
+
+static im_peer_result peer_value(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, char *buf, size_t cap, size_t *out_len) {
+    (void)tree;
+    (void)peer;
+    const im_text_box *tb = ctx;
+    if (!tb) return IM_PEER_ERR_INVALID;
+    (void)im_peer_copy_utf8(buf, cap, tb->edit.text, tb->edit.len, out_len);
+    for (size_t i = 0; buf && i < cap && buf[i]; i++)
+        if (buf[i] == '\n') buf[i] = '\r'; /* as WinUI ends a line */
+    return IM_PEER_OK;
+}
+
+static im_peer_result peer_read_only(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, bool *out) {
+    (void)tree;
+    (void)peer;
+    const im_text_box *tb = ctx;
+    if (!tb || !out) return IM_PEER_ERR_INVALID;
+    *out = tb->edit.read_only;
+    return IM_PEER_OK;
+}
+
+static im_peer_result peer_set_value(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, const char *utf8, size_t len) {
+    im_text_box *tb = ctx;
+    if (!tb || (!utf8 && len)) return IM_PEER_ERR_INVALID;
+    if (!usable(tb)) return IM_PEER_ERR_DISABLED;
+    if (tb->edit.read_only) return IM_PEER_ERR_READONLY;
+    if (len && !valid_utf8(utf8, len)) return IM_PEER_ERR_INVALID;
+    if (tb->edit.max_length && im_edit_units(utf8, len) > tb->edit.max_length) return IM_PEER_ERR_OUT_OF_RANGE;
+    const bool was = tb->quiet;
+    tb->quiet = true; /* the tree raises the change itself */
+    const bool ok = im_text_box_set_text(tb, utf8, len, tb->blink.last_activity_ms);
+    if (im_peer_is_alive(tree, peer)) tb->quiet = was;
+    return ok ? IM_PEER_OK : IM_PEER_ERR_NO_MEMORY;
+}
+
+static im_peer_result peer_selection(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, uint32_t *start, uint32_t *end) {
+    (void)tree;
+    (void)peer;
+    const im_text_box *tb = ctx;
+    if (!tb || !start || !end) return IM_PEER_ERR_INVALID;
+    *start = im_edit_start(&tb->edit);
+    *end = im_edit_end(&tb->edit);
+    return IM_PEER_OK;
+}
+
+static im_peer_result peer_select(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, uint32_t start, uint32_t end) {
+    im_text_box *tb = ctx;
+    if (!tb) return IM_PEER_ERR_INVALID;
+    if (start > tb->edit.len || end > tb->edit.len) return IM_PEER_ERR_OUT_OF_RANGE;
+    const bool was = tb->quiet;
+    tb->quiet = true;
+    im_text_box_select(tb, start, end);
+    if (im_peer_is_alive(tree, peer)) tb->quiet = was;
+    return IM_PEER_OK;
+}
+
+static void peer_removed(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx) {
+    im_text_box *tb = ctx;
+    if (!tb || tb->peer_tree != tree || tb->peer_id != peer) return;
+    tb->peer_tree = NULL;
+    tb->peer_id = IM_PEER_NONE;
+}
+
+static const im_peer_pattern_ops PEER_OPS = {
+    .get_value = peer_value, .set_value = peer_set_value, .value_is_readonly = peer_read_only,
+    .text_get_document = peer_value, .text_get_selection = peer_selection, .text_set_selection = peer_select,
+};
+
+im_peer_result im_text_box_create_peer(im_text_box *tb, im_peer_tree *tree, im_peer_id parent, im_peer_id *out_id) {
+    if (!tb || !tree || !out_id) return IM_PEER_ERR_INVALID;
+    *out_id = IM_PEER_NONE;
+    if (has_peer(tb) && tb->peer_tree == tree) {
+        *out_id = tb->peer_id;
+        return IM_PEER_OK;
+    }
+    const char *name = tb->header && tb->header[0] ? tb->header : tb->placeholder;
+    const im_peer_desc desc = {
+        .role = IM_ROLE_EDIT,
+        .state_flags = IM_PEER_STATE_CONTROL_ELEMENT | IM_PEER_STATE_CONTENT_ELEMENT | IM_PEER_STATE_KEYBOARD_FOCUSABLE |
+                       (tb->is_enabled ? IM_PEER_STATE_ENABLED : 0u) | (tb->edit.read_only ? IM_PEER_STATE_READONLY : 0u),
+        .bounds = tb->bounds, .ui_node = tb->node, .inventory_id = IM_TEXT_BOX_INVENTORY_ID, .class_name = "TextBox",
+        .header_text = name, .header_text_len = length(name), .help_text = tb->description,
+        .pattern_mask = IM_PAT_VALUE | IM_PAT_TEXT, .pattern_ops = &PEER_OPS, .pattern_ctx = tb, .on_removed = peer_removed,
+    };
+    im_peer_id id = IM_PEER_NONE;
+    const im_peer_result result = im_peer_create(tree, parent, &desc, &id);
+    if (result != IM_PEER_OK) return result;
+    im_peer_tree *old_tree = tb->peer_tree;
+    const im_peer_id old = tb->peer_id;
+    tb->peer_tree = tree;
+    tb->peer_id = id;
+    if (old_tree && old != IM_PEER_NONE && im_peer_is_alive(old_tree, old)) (void)im_peer_remove(old_tree, old);
+    if (!has_peer(tb)) return IM_PEER_ERR_REMOVED;
+    *out_id = id;
+    return IM_PEER_OK;
+}
+
+int im_text_box_activate(im_text_box *tb) {
+    if (!tb || !usable(tb)) return 0;
+    if (!tb->focused) im_text_box_set_focus(tb, true, tb->blink.last_activity_ms);
+    return tb->focused;
+}
