@@ -58,7 +58,7 @@ class Program(unittest.TestCase):
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).write_bytes(b"a picture")
         (self.root / "LICENSE").write_bytes(sample_program.LICENSE)
-        (self.root / "README.md").write_text(program_pages.new_readme("Sample", "## My own words\n\nThey stay, `<b>` and all.\n"), encoding="utf-8")
+        (self.root / "README.md").write_text(program_pages.new_readme("Sample", "## My own words\n\nThey stay, `<b>` and all.\n"), encoding="utf-8", newline="\n")
         self.manifest = copy.deepcopy(MANIFEST)
         self.save()
 
@@ -144,7 +144,7 @@ class Readme(Program):
         }.items():
             with self.subTest(name):
                 self.assertNotEqual(text, whole)
-                (self.root / "README.md").write_text(text, encoding="utf-8")
+                (self.root / "README.md").write_text(text, encoding="utf-8", newline="\n")
                 self.refused("README.md: ")
 
     def test_readme_needs_the_files_it_names(self):
@@ -565,17 +565,17 @@ class Drift(Program):
 
     def test_each_difference_is_named(self):
         text = self.text()
-        (self.root / "README.md").write_text(text.replace("- Starts in less", "- Starts in more"), encoding="utf-8")
+        (self.root / "README.md").write_text(text.replace("- Starts in less", "- Starts in more"), encoding="utf-8", newline="\n")
         self.assertRegex("\n".join(self.look()[0]), "README.md: the part what is old")
-        (self.root / "README.md").write_text(text, encoding="utf-8")
+        (self.root / "README.md").write_text(text, encoding="utf-8", newline="\n")
         (self.root / "docs/guide/start.md").write_text("# Start\n\nFirst.\n\n[x](gone.md)\n", encoding="utf-8")
         self.assertRegex("\n".join(self.look()[0]), "docs/guide/start.md: leads nowhere: gone.md")
         sample_program.make(self.root)
         readme = self.text()
         for more, says in (("[x](docs/gone.md)", "README.md: leads nowhere: docs/gone.md"), ("[x](../../secret)", "README.md: leads nowhere: ../../secret"), ("Sample 3.0.0 is out.", "README.md: says Sample 3.0.0, and app.json says 0.0.0")):
-            (self.root / "README.md").write_text(readme + more + "\n", encoding="utf-8")
+            (self.root / "README.md").write_text(readme + more + "\n", encoding="utf-8", newline="\n")
             self.assertEqual(self.look()[0], [says])
-        (self.root / "README.md").write_text(readme, encoding="utf-8")
+        (self.root / "README.md").write_text(readme, encoding="utf-8", newline="\n")
         self.members = MEMBERS[:2]
         self.assertRegex("\n".join(self.look()[0]), "https://github.com/rizonesoft/Sample is missing")
         self.members = MEMBERS
@@ -618,7 +618,7 @@ class Drift(Program):
 
     def test_repair_commits_the_generated_parts_and_nothing_else(self):
         program_pages.readme(self.root, write=True)  # the real family list, as the repair has it
-        (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more").replace("They stay", "Mine stay"), encoding="utf-8")
+        (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more").replace("They stay", "Mine stay"), encoding="utf-8", newline="\n")
         far, near = self.repository()
         self.assertEqual(program_repair.repair(near, YES), ["what"])
         self.assertEqual(self.git(far, "diff", "--name-only", "main~1", "main"), "README.md")
@@ -630,7 +630,7 @@ class Drift(Program):
 
     def test_repair_commits_only_what_the_build_of_the_program_passes(self):
         program_pages.readme(self.root, write=True)
-        (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more"), encoding="utf-8")
+        (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more"), encoding="utf-8", newline="\n")
         far, near = self.repository()
         for proof, says in ((None, "no proof to change it with: what"), ([sys.executable, "-c", "print('error: docs/screenshots: main is old'); raise SystemExit(1)"], "docs/screenshots: main is old")):
             with self.subTest(says), self.assertRaisesRegex(RuntimeError, says):
@@ -659,7 +659,7 @@ class Drift(Program):
     def test_repair_from_a_planted_change_to_the_published_site(self):
         """The whole way: a generated part is put right on main and published, and a person's words stay and make one issue."""
         planted = self.text().replace("- Starts in less", "- Starts in more")
-        (self.root / "README.md").write_text(planted, encoding="utf-8")
+        (self.root / "README.md").write_text(planted, encoding="utf-8", newline="\n")
         far, near = self.repository()
         issues, live = [], {}
 
@@ -676,7 +676,7 @@ class Drift(Program):
         self.assertEqual(program_pages.check(near, pictures=False, online=True, members=MEMBERS, get=self.get), ([], []))
         # Now the words of a person say what is not so.
         words = self.git(far, "show", "main:README.md") + "\n\nSample 3.0.0 is out.\n"
-        (self.root / "README.md").write_text(words, encoding="utf-8")
+        (self.root / "README.md").write_text(words, encoding="utf-8", newline="\n")
         self.git(self.root, "add", "-A")
         self.git(self.root, "commit", "-qm", "words")
         self.git(self.root, "push", "-qf", str(far), "main")
@@ -697,7 +697,7 @@ class Drift(Program):
 
     def test_repair_starts_again_from_a_main_that_moved(self):
         program_pages.readme(self.root, write=True)
-        (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more"), encoding="utf-8")
+        (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more"), encoding="utf-8", newline="\n")
         far, near = self.repository()
         real, pushed = program_repair._git, []
 
@@ -715,7 +715,7 @@ class Drift(Program):
 
     def test_repair_commits_nothing_that_the_check_refuses(self):
         program_pages.readme(self.root, write=True)
-        (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more") + "\n[x](gone.md)\n", encoding="utf-8")
+        (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more") + "\n[x](gone.md)\n", encoding="utf-8", newline="\n")
         far, near = self.repository()
         with self.assertRaisesRegex(program_pages.PageError, "leads nowhere: gone.md"):
             program_repair.repair(near, YES)
@@ -723,7 +723,7 @@ class Drift(Program):
 
     def test_repair_stops_when_the_sdk_moved_in_between(self):
         program_pages.readme(self.root, write=True)
-        (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more"), encoding="utf-8")
+        (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more"), encoding="utf-8", newline="\n")
         (self.root / "sdk.json").write_text("{}", encoding="utf-8")
         far, near = self.repository()
         real = program_repair._git

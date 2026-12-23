@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -71,6 +72,32 @@ class Queue(unittest.TestCase):
         self.assertEqual(json.loads(done.stdout), ["1", ["inner"]])
         done, asked = self.run_it(script, GO_ON="1", GITHUB_ACTIONS="true")
         self.assertEqual((done.returncode, asked, json.loads(done.stdout)), (5, [], [None, ["inner"]]))
+
+    def test_the_end_of_a_command_takes_its_request_back(self):
+        """As the real queue has it: the request waits in a session of its own, and the command that made it takes it back."""
+        self.queue.write_text('#!/bin/bash\nsetsid sleep 60 >/dev/null 2>&1 &\nasked=$!\necho $asked > "$LOG"\ntrap \'kill $asked; exit 143\' TERM\nwhile :; do read -t 1 < <(sleep 1); done\n', encoding="utf-8")
+        held = subprocess.Popen([str(self.queue)], env={**os.environ, "LOG": str(self.log)}, start_new_session=True)
+        try:
+            until = time.monotonic() + 20
+            request = None
+            while time.monotonic() < until and not (request and (request / "cmdline").read_text(encoding="utf-8").startswith("sleep")):
+                time.sleep(0.05)
+                asked = self.log.read_text(encoding="utf-8").strip() if self.log.exists() else ""
+                request = Path("/proc", asked) if asked else None
+            self.assertTrue((request / "cmdline").read_text(encoding="utf-8").startswith("sleep"))
+        finally:
+            workers.end(held)
+        until = time.monotonic() + 5
+        while time.monotonic() < until and request.exists():
+            time.sleep(0.05)
+        self.assertFalse(request.exists())
+
+    def test_the_end_of_a_command_that_does_not_listen(self):
+        deaf = subprocess.Popen(["/bin/bash", "-c", "trap '' TERM; echo; while :; do sleep 1; done"], stdout=subprocess.PIPE, start_new_session=True)
+        with deaf.stdout:
+            deaf.stdout.readline()
+            workers.end(deaf, patience=1)
+        self.assertEqual(deaf.returncode, -9)
 
 
 if __name__ == "__main__":

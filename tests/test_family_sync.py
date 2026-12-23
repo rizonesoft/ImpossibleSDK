@@ -170,6 +170,9 @@ class Rows(Case):
         self.commit("Owner", {"make.py": inside})
         self.commit("Taker", {"made.txt": "mine\n<!-- page:x -->\nWORDS\n<!-- /page:x -->\nmine too\n"})
         self.assertEqual(self.odd(), [])  # it writes only what differs, between its marks
+        for name in ("Owner", "Taker"):
+            self.git(self.root / "beside" / name, "config", "core.autocrlf", "true")
+        self.assertEqual(self.odd(), [])  # as Git for Windows is set up
         self.commit("Owner", {"make.py": "print('nothing to do')\n"})
         self.assertEqual(self.odd(), [("made.txt", "changed")])
 

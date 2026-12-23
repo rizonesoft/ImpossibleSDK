@@ -392,7 +392,8 @@ def hold_limits(built, out):
 
 def hold_pages(program, out, pictures=True):
     """Refuse a program whose README, pictures or website say something else than app.json and the program do."""
-    if "page" not in json.loads((program / "app.json").read_text(encoding="utf-8")):
+    described = program / "app.json"  # a program without one says nothing that could be old
+    if not described.exists() or "page" not in json.loads(described.read_text(encoding="utf-8")):
         return
     import private_desktop
     import program_pages

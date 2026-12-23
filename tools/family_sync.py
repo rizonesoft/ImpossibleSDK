@@ -214,9 +214,10 @@ class Repo:
         return done.stdout
 
     def export(self, out, commit=None):
-        """The files of that commit, or of an older one, in a new folder, without the history."""
+        """The files of that commit, or of an older one, in a new folder, without the history. Their bytes are those of the commit:
+        Git for Windows would write other line ends."""
         try:
-            done = subprocess.run(["git", "-C", str(self.folder), "archive", "--format=tar", commit or self.commit], capture_output=True, timeout=600)
+            done = subprocess.run(["git", "-C", str(self.folder), "-c", "core.autocrlf=false", "archive", "--format=tar", commit or self.commit], capture_output=True, timeout=600)
         except subprocess.TimeoutExpired:
             done = None
         if not done or done.returncode:

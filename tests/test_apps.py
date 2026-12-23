@@ -18,6 +18,7 @@ import app_json
 import check_imports
 import private_desktop
 import source_check
+import workers
 
 
 def git(folder, *arguments):
@@ -119,8 +120,6 @@ class Pin(unittest.TestCase):
         self.addCleanup(shutil.rmtree, snap, True)
         out = Path(self.temp.name, "app_out")
         def run_kill_tree(cmd, timeout):
-            import errno as _errno
-            import signal
             sys.path.insert(0, str(self.sdk / "tools"))
             import private_desktop as _pd
             if cmd and _pd._is_windows_exe(cmd[0]):
@@ -136,16 +135,7 @@ class Pin(unittest.TestCase):
                 out_s, err_s = proc.communicate(timeout=timeout)
                 return proc.returncode, out_s, err_s
             except BaseException:
-                if os.name == "nt":
-                    subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                else:
-                    try:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    except OSError as exc:
-                        if exc.errno != _errno.ESRCH:
-                            raise
-                proc.wait(timeout=10)
+                workers.end(proc)
                 if proc.stdout is not None:
                     proc.stdout.close()
                 if proc.stderr is not None:
@@ -184,8 +174,6 @@ class CxxProgramBuild(unittest.TestCase):
 
     @staticmethod
     def _run_kill_tree(cmd, timeout=180, env=None, cwd=None):
-        import errno as _errno
-        import signal
         tools_dir = str(Path(__file__).resolve().parents[1] / "tools")
         if tools_dir not in sys.path:
             sys.path.insert(0, tools_dir)
@@ -203,16 +191,7 @@ class CxxProgramBuild(unittest.TestCase):
             out_s, err_s = proc.communicate(timeout=timeout)
             return proc.returncode, out_s, err_s
         except BaseException:
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            else:
-                try:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                except OSError as exc:
-                    if exc.errno != _errno.ESRCH:
-                        raise
-            proc.wait(timeout=10)
+            workers.end(proc)
             if proc.stdout is not None:
                 proc.stdout.close()
             if proc.stderr is not None:
@@ -1454,7 +1433,7 @@ class SourceCheck(unittest.TestCase):
             "app/app.json": json.dumps({"name": "Peek", "label": "Peek", "version": "0.0.0", "tier": 0, "opens": [], "needs": []}),
             "app/CMakeLists.txt": 'cmake_minimum_required(VERSION 4.0)\nproject(Peek LANGUAGES C)\ninclude("${IMPOSSIBLE_SDK_DIR}/cmake/ImpossibleSDK.cmake")\n'
                                   "impossible_add_program(Peek CONSOLE TIER 0 SOURCES src/main.c)\ntarget_include_directories(Peek PRIVATE ../vendor/include)\n"
-                                  "impossible_add_test_program(PeekTest CONSOLE TIER 0 SOURCES src/test.c)\n",
+                                  "impossible_add_program(PeekTest CONSOLE NOT_SHIPPED TIER 0 SOURCES src/test.c)\n",
             "app/src/main.c": '#include <impossible/base.h>\n#include <kind.h>\nint im_main(void) {\n    static const unsigned char data[] = {\n#embed "data.bin"\n    };\n    return data[0] + (int)sizeof(kind) * 0;\n}\n',
             "app/src/data.bin": b"\0\1#include <windows.h>\n", "app/src/test.c": "#include <impossible/base.h>\n#include <windows.h>\nint im_main(void) { return 0; }\n",
             "vendor/include/kind.h": "typedef void *kind;\n"})
