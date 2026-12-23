@@ -80,7 +80,7 @@ title: "TODO-01 -- Windows Services"
 | 44 | §44 | Clipboard publication loss and isolated contention | §2 | [ ] |
 | 45 | §45 | Caption full screen across a change of scale | §24 | [ ] |
 | 46 | §46 | Interface sounds of the Windows host | §12 | [ ] |
-| 47 | §47 | Paint a window at once | §1, §36 | [ ] |
+| 47 | §47 | Paint a window at once | §1, §36 | [x] |
 
 ## 1. Several windows and pop-up windows
 
@@ -1424,9 +1424,12 @@ A program that has slow work of its own to do after an input, such as saving, ha
 - [x] Hold language and tier in `tests/test_boundary.py`. Done when: a program in C11, in C23 and in C++23 calls the function, links and passes the import check of tier 1. Cheaper substitute: the declaration compiled.
 - [x] Say in `docs/guide/first-window.md` when to use it and when not. Done when: its example asks for a rectangle, paints at once, does slow work after and says what false means, and the check of the guides builds that example. Cheaper substitute: the comment in the header.
 - [x] Name §47 in the sample of §19. Done when: its item lists this function. Cheaper substitute: none.
-- [ ] Commit: `windows: a window can be painted at once`
+- [x] Commit: `windows: a window can be painted at once`
 
 **Test checkpoint:** `python3 -m unittest tests.test_boundary` passes on Windows, and fails with each of these planted: a return without a paint, always false, always true, a paint within a paint, a paint with nothing asked for, and an event during the call. **Corrected 2026-12-23:** it was run on the code of `f0d1327c`: `python3 -m unittest -v tests.test_boundary` ran 18 tests in 978 s, OK. A run before it had one error, for want of the console sample, which that build had left out. Before the function was written the test did not compile (`im_window_paint_now` undeclared). Each planted fault failed `test_paint_now` by name.
+
+> **Verified:** 2026-12-23 | §47 | 0f40c5d02df5da2a79d16b1406c4ccd18e4fad56
+> **Review:** `docs/reviews/d07-t01-s47.json`
 
 ## Verification
 
