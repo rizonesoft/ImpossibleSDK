@@ -30,6 +30,8 @@ def _ask(request):
                     if size > MOST or late.is_set():
                         return
                     parts.append(piece)
+                if getattr(reply, "length", 0):  # what was promised and did not come: part of a page is no page
+                    return
                 answer.append((reply.status, b"".join(parts)))
         except urllib.error.URLError as error:
             if isinstance(error.reason, ssl.SSLCertVerificationError):
