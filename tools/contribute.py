@@ -135,24 +135,20 @@ def stage(folder, *command, cwd=None):
     prove._run_tree(list(command), cwd=cwd or folder, env=env, check=True, timeout=STEP_LIMIT)
 
 
-def subject(folder, commit="HEAD"):
-    return git(folder, "log", "-1", "--format=%s", commit)
-
-
-def keep(folder, name, message):
+def keep(folder, name, message, merged):
     """Commit a file that was made again, if it changed: as a part of the merge that made it old, or in a commit of its own."""
     if git(folder, "status", "--porcelain", "--", name):
         git(folder, "add", "--", name)
-        git(folder, "commit", "-q", *(("--amend", "--no-edit") if subject(folder) == KEPT else ("-m", message)))
+        git(folder, "commit", "-q", *(("--amend", "--no-edit") if merged else ("-m", message)))
 
 
-def refreshed(folder, main):
+def refreshed(folder, main, merged):
     """Build the commit in folder, make the generated parts of README.md again, and run the checks that take a moment.
 
     The samples' size stands in README.md, so nearly every change of the library changes it: whoever adds one need not know."""
     stage(folder, sys.executable, "tools/build.py", "--no-test")
     stage(folder, sys.executable, "tools/site/build.py", "--sync")
-    keep(folder, "README.md", "site: the generated parts of README.md")
+    keep(folder, "README.md", "site: the generated parts of README.md", merged)
     stage(folder, sys.executable, "tools/site/build.py", "--check", "--no-run", "--no-examples")
     stage(folder, "sh", "scripts/hooks/pre-commit", "--commit-range", main, "HEAD")
 
@@ -190,35 +186,45 @@ def related(ours, theirs):
 
 
 KEPT = "contribute: the commits as their review saw them, on the newest main"
-PLAN = "todo/implementation-plan.md"  # scripts/todo-graph.py makes it from the TODO files
 
 
-def placed(commit, main, fresh=True):
-    """The commit together with main, in a folder of its own: the program's folder stays as it is. Where main has moved it is a
-    merge, never a rebase: a stamp and a review name commits by their hash, and each commit was checked as it is. What is
-    generated is no conflict, main's stays and is made again. Not fresh: main has only new records, and README.md is as good as
-    it was."""
-    if subject(SDK, commit).startswith("contribute: the commits as their review saw them"):  # placed before, on an older main
-        commit = git(SDK, "rev-parse", f"{commit}^2")
-    if git(SDK, "merge-base", commit, main) == commit:
+def plan_of(folder):
+    """The generated plan, where todo/plan.json has it."""
+    said = Path(folder, "todo/plan.json")
+    layout = json.loads(said.read_text(encoding="utf-8")).get("layout", {}) if said.is_file() else {}
+    return layout.get("plan", "todo/implementation-plan.md")
+
+
+def placed(head, main, proven=None):
+    """The author's head together with main, in a folder of its own: the program's folder stays as it is. Where main has moved it
+    is a merge, never a rebase: a stamp and a review name commits by their hash, and each commit was checked as it is. What is
+    generated is no conflict, main's stays and is made again. With proven, which GitHub proved with an older main, main has only
+    new records since: README.md is that one's, and the plan is main's."""
+    if git(SDK, "merge-base", head, main) == head:
         return main
     with tempfile.TemporaryDirectory(dir=WORK, prefix="test-") as temp:
         tested = Path(temp, "sdk")
         git(SDK, "worktree", "add", "-q", "--detach", str(tested), main)
         try:
-            Path(temp, "attributes").write_text(f"/README.md merge=parts\n/{PLAN} merge=made\n", encoding="utf-8")
+            plan = plan_of(tested)
+            Path(temp, "attributes").write_text(f"/README.md merge=parts\n/{plan} merge=made\n", encoding="utf-8")
             parts = shlex.join([sys.executable, str(Path(__file__).resolve().parent / "readme_merge.py")])
             try:
-                git(tested, "merge", "-q", "--ff", "-m", KEPT, commit, config=(f"core.attributesFile={temp}/attributes", f"merge.parts.driver={parts} %O %A %B", "merge.made.driver=true"))
+                git(tested, "merge", "-q", "--ff", "-m", KEPT, head, config=(f"core.attributesFile={temp}/attributes", f"merge.parts.driver={parts} %O %A %B", "merge.made.driver=true"))
             except SystemExit as error:
                 raise SystemExit(f"{error}\ncontribute: it does not fit on the newest main. In your folder: git fetch origin, git merge origin/main, solve it, commit it, and run finish again")
+            merged = git(tested, "rev-parse", "HEAD") != head
             if git(tested, "rev-parse", "HEAD^{tree}") == git(tested, "rev-parse", f"{main}^{{tree}}"):
                 return main  # it is there already, in other commits
-            if (tested / PLAN).is_file():
-                stage(tested, sys.executable, "scripts/todo-graph.py", "plan", "--sync")
-                keep(tested, PLAN, "todo: the plan, made again")
-            if fresh:
-                refreshed(tested, main)
+            if proven:
+                if (tested / "README.md").is_file():
+                    git(tested, "checkout", proven, "--", "README.md")
+                    keep(tested, "README.md", "site: the generated parts of README.md", merged)
+            else:
+                if (tested / plan).is_file():
+                    stage(tested, sys.executable, "scripts/todo-graph.py", "plan", "--sync")
+                    keep(tested, plan, "todo: the plan, made again", merged)
+                refreshed(tested, main, merged)
             return git(tested, "rev-parse", "HEAD")
         finally:
             git(SDK, "worktree", "remove", "--force", str(tested))
@@ -237,7 +243,7 @@ def land(folder, head, commit):
             on_it = git(SDK, "merge-base", result, main) == main
             if on_it or only_records(result, main):
                 if not on_it:
-                    result = placed(result, main, fresh=False)
+                    result = placed(head, main, proven=result)
                 if result == main:
                     raise SystemExit("contribute: main holds all of it already")
                 git(folder, "update-ref", f"{LANDED}/{head}", result)  # a receipt first: it counts once main holds it
@@ -252,7 +258,7 @@ def land(folder, head, commit):
         if related(commit, main):
             return None
         if builds < 5:
-            result = placed(commit, main)
+            result = placed(head, main)
     raise SystemExit("contribute: main moves faster than this machine builds: run finish again")
 
 

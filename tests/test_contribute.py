@@ -231,8 +231,14 @@ elif plan.read_text() != "Progress\\n" + made:
 
     def test_a_stamped_section_lands_though_main_changed_the_plan_meanwhile(self):
         """The plan is generated: main and the contribution both changed it, and a stamp names a commit by its hash."""
+        self.lands_with_its_plan("todo/implementation-plan.md", {})
+
+    def test_the_plan_is_where_the_project_has_it(self):
+        self.lands_with_its_plan("todo/made/plan.md", {"todo/plan.json": '{"layout": {"plan": "todo/made/plan.md"}}'})
+
+    def lands_with_its_plan(self, plan, more):
         sdk = self.root / "sdk"
-        for name, text in {"scripts/todo-graph.py": self.PLAN, "todo/T1.md": "[ ]", "todo/implementation-plan.md": "Progress\nT1.md 0\n"}.items():
+        for name, text in {"scripts/todo-graph.py": self.PLAN.replace("todo/implementation-plan.md", plan), "todo/T1.md": "[ ]", plan: "Progress\nT1.md 0\n", **more}.items():
             (sdk / name).parent.mkdir(parents=True, exist_ok=True)
             (sdk / name).write_text(text)
         self.git(sdk, "add", "-A")
@@ -261,7 +267,7 @@ elif plan.read_text() != "Progress\\n" + made:
                 self.git(sdk, "push", "-q", "origin", "HEAD:main")
         contribute.finish(folder, self.root / "A", proves)
         remote = self.root / "remote.git"
-        self.assertEqual(self.git(remote, "show", "main:todo/implementation-plan.md"), "Progress\nT1.md 0\nT2.md 1\nT3.md 1\nT4.md 1")
+        self.assertEqual(self.git(remote, "show", f"main:{plan}"), "Progress\nT1.md 0\nT2.md 1\nT3.md 1\nT4.md 1")
         for commit in self.git(remote, "rev-list", "main", "--", "todo").split():  # as the hook asks of each commit
             with tempfile.TemporaryDirectory(dir=self.root) as temp:
                 self.git(self.root, "clone", "-q", "remote.git", temp)
@@ -450,12 +456,35 @@ elif text != want or pathlib.Path("drifted.c").exists():
                     contribute.finish(folder, self.root / "A", lambda *_: self.moved("todo/T.md", name))
                 self.assertEqual(len(seen), times)
 
+    def test_the_readme_that_github_proved_is_the_one_that_lands(self):
+        """main moves before the finish, so that it is a merge, and gets a record while GitHub proves: nothing is built again then."""
+        self.with_size()
+        folder = self.started("a.c", "1234567")
+        self.moved("b.c", "12")
+        contribute.finish(folder, self.root / "A", lambda *_: self.moved("docs/reviews/another.md"))
+        self.assertIn("is 9 KB", self.size_is_right("main"))
+        self.git(self.root / "remote.git", "show", "main:docs/reviews/another.md")
+
+    def test_a_merge_of_the_author_with_the_words_of_the_tool_keeps_what_it_holds(self):
+        folder = self.started("a", "a")
+        self.moved("b", "b")
+        self.git(folder, "fetch", "-q", "origin")
+        self.git(folder, "merge", "-q", "--no-commit", "origin/main")
+        (folder / "of-the-merge").write_text("mine")
+        self.git(folder, "add", "-A")
+        self.git(folder, "commit", "-qm", contribute.KEPT)
+        self.moved("c", "c")
+        contribute.finish(folder, self.root / "A", PASS)
+        self.assertEqual(self.git(self.root / "remote.git", "show", "main:of-the-merge"), "mine")
+
     def test_only_generated_parts_of_the_readme_are_merged_that_way(self):
         import readme_merge
         import re as regex
         source = (Path(__file__).resolve().parents[1] / "tools/site/build.py").read_text(encoding="utf-8")
         made = source[source.index("def regions(self)"):source.index("def readme(self")]
-        self.assertEqual(sorted(regex.findall(r'"([\w-]+)": (?:tiers|status|small|block)', made)), sorted(readme_merge.PARTS))
+        given = regex.findall(r'"([\w-]+)": ', made[made.rindex("return {"):])
+        self.assertIn("small", given)
+        self.assertEqual(sorted(given), sorted(readme_merge.PARTS))
         part = "<!-- site:{0} -->\n\n{{}}\n<!-- /site:{0} -->\n"
         page = part.format("small") + "\nbetween\n\n" + part.format("small") + "\nand\n\n" + part.format("example")
         paths = [self.root / name for name in ("base", "ours", "theirs")]

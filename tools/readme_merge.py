@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-PARTS = ("tiers", "status", "small", "start", "hello", "cmake")
+PARTS = ("family", "programs", "tiers", "status", "small", "start", "hello", "cmake")
 
 
 def part(name, text):
