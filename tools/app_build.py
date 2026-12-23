@@ -14,6 +14,7 @@ import json
 import os
 import posixpath
 import re
+import shutil
 import stat
 import struct
 import subprocess
@@ -72,6 +73,8 @@ def sdk_at(commit, sdk=SDK, cache=None):
                     raise
     with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
         files = {m.name: bundle.extractfile(m).read() for m in bundle if m.isfile()}
+    for made in target.rglob("__pycache__"):  # whoever imports a tool of the copy leaves these, and they are no part of the commit
+        shutil.rmtree(made, ignore_errors=True)
     there = {p.relative_to(target).as_posix(): p for p in target.rglob("*") if not p.is_dir()}
     if set(there) != set(files) or any(there[name].read_bytes() != data for name, data in files.items()):
         raise SystemExit(f"error: {target} is not the SDK at that commit: delete it and build again")

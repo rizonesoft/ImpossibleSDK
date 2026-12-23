@@ -64,6 +64,16 @@ class Pin(unittest.TestCase):
             self.assertRaisesRegex(SystemExit, "is not the SDK at that commit", self.sdk_used)
             (copy / name).write_text("one") if name == "file" else None
 
+    def test_what_python_keeps_beside_a_tool_that_was_imported_from_the_copy_is_taken_away(self):
+        copy = self.sdk_used()
+        for folder in (copy / "__pycache__", copy / "tools/__pycache__"):
+            folder.mkdir(parents=True)
+            (folder / "app_json.cpython-314.pyc").write_bytes(b"old")
+        self.assertEqual(self.sdk_used(), copy)
+        self.assertEqual([p for p in copy.rglob("*") if p.name == "__pycache__" or p.suffix == ".pyc"], [])
+        (copy / "tools/more.py").write_text("changed")  # and nothing else is
+        self.assertRaisesRegex(SystemExit, "is not the SDK at that commit", self.sdk_used)
+
     def test_a_git_that_does_not_answer_is_not_a_commit_that_is_missing(self):
         no = subprocess.CalledProcessError(128, "git", stderr=b"a hint\nfatal: detected dubious ownership in repository\n")
         for error, says in ((FileNotFoundError(2, "No such file or directory", "git"), "git could not be started, so the pinned commit"),
