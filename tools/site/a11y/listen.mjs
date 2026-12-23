@@ -41,25 +41,31 @@ const browser = await chromium.launch({channel: 'chromium', headless: false, arg
 try {
   const page = await browser.newPage();
   await page.goto(`${base}/docs/keys.html`);
-  await nvda.start();
+  await nvda.start({capture: true});  // all that is spoken after a key, not the first words of it
   await page.bringToFront();
   await page.locator('h1').click();
   await wait(1000);
   await nvda.press('Control+Home');
   // The way through a page of the docs: its parts, its title, its headings, its table.
-  await hear('next part', ['main', 'landmark'], () => nvda.perform(nvda.keyboardCommands.moveToNextLandmark), 8);
+  await hear('next part', ['main landmark'], () => nvda.perform(nvda.keyboardCommands.moveToNextLandmark), 8);
   await nvda.press('Control+Home');
   await hear('next heading', ['Keys', 'heading', 'level 1'], () => nvda.nextHeading(), 3);
   await hear('next heading', ['Save', 'heading', 'level 2'], () => nvda.nextHeading(), 2);
-  await hear('next line', ['Ctrl+S'], press('ArrowDown'), 12);
+  await hear('next line', ['Ctrl', 'S', 'column 1'], press('ArrowDown'), 12);
   // The search: it is found as a field with a name, each answer is spoken as it is chosen, and the chosen one opens.
   await nvda.press('Control+Home');
   await hear('next field', ['Search the docs'], () => nvda.perform(nvda.keyboardCommands.moveToNextFormField), 8);
   await nvda.press('Enter');
   await wait(500);
+  await nvda.type('s');
+  await page.waitForSelector('#results [role=option]', {timeout: 10000});
+  const answers = await page.$$eval('#results [role=option]', all => all.map(one => one.firstChild.data.split(' · ')[0]));
+  if (answers.length < 2) faults.push(`the search has ${answers.length} answers for "s"`);
+  for (const answer of answers) await hear(`down to ${answer}`, [answer], press('ArrowDown'));
+  await nvda.press('Control+a');
   await nvda.type('Open');
-  await page.waitForSelector('#results [role=option]', {timeout: 10000}).catch(() => faults.push('the search has no answer'));
-  await hear('down', ['Open it'], press('ArrowDown'), 3);
+  await page.waitForFunction(() => document.querySelector('#results [role=option]')?.textContent.startsWith('Open it'), null, {timeout: 10000});
+  await hear('down', ['Open it'], press('ArrowDown'));
   await nvda.press('Enter');
   await page.waitForURL(url => url.pathname === '/docs/start.html', {timeout: 10000}).catch(() => faults.push(`the chosen answer led to ${page.url()}`));
   await wait(1500);
