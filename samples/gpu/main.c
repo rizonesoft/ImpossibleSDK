@@ -4,7 +4,7 @@
 #include <impossible/window.h>
 
 /* What the canvas shows. Both painters read this and nothing else. */
-enum { LAYERS = 3, BACKGROUND = 0x1E2430, HIDDEN_WAIT_MS = 500 };
+enum { LAYERS = 3, BACKGROUND = 0x1E2430 };
 
 typedef struct layer {
     float x, y;        /* At 96 DPI, as is its size. */
@@ -199,7 +199,6 @@ static bool card_did_it(sample *at, im_window *window) {
         status = im_gpu_recreate(at->gpu);
         if (status == IM_GPU_OK) status = draw_on_card(at, window);
     }
-    if (status == IM_GPU_HIDDEN) (void)im_window_request_frame(window, HIDDEN_WAIT_MS); /* Perhaps somebody sees it later. */
     if (status == IM_GPU_OK || status == IM_GPU_HIDDEN) {
         say(at, "with Direct3D", "");
         return true;
