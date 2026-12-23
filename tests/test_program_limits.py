@@ -1,6 +1,7 @@
 """tools/program_limits.py finds a program that is slow, that works while nothing happens, or that keeps what it uses."""
 import concurrent.futures
 import os
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -73,6 +74,15 @@ class Verdict(unittest.TestCase):
             self.assertEqual(found, {"memory_growth_kb": kept, "handle_growth": 0, "gdi_growth": 0, "user_growth": 0})
             self.assertEqual(program.act.call_args_list, [mock.call(900)] * asked)
 
+    def test_growth_of_what_is_counted_by_the_piece_counts_after_three_spans_whatever_comes_then(self):
+        for which, name in enumerate(("handle_growth", "gdi_growth", "user_growth"), 1):
+            for counts, kept in (([0, 9, 18, 27, 27], 9), ([0, 9, 18, 18, 18], 0)):
+                program = mock.Mock(sample=mock.Mock(side_effect=[tuple(count if i == which else 7 for i in range(4)) for count in counts]))
+                with self.subTest(name, counts=counts):
+                    found = limits.growth(program, limits.LIMITS)
+                    self.assertEqual((found[name], found["from_100_to_1000"][name]), (kept, 9))
+                    self.assertEqual(program.act.call_args_list, [mock.call(900)] * 3)
+
     @unittest.skipUnless(RUNS_WINDOWS, "starts a Windows program")
     def test_the_inner_part_refuses_to_start_a_program_on_the_desktop_of_a_person(self):
         python = [sys.executable] if os.name == "nt" else private_desktop.find_windows_python()
@@ -91,10 +101,21 @@ class Verdict(unittest.TestCase):
         self.assertEqual(limits.best_round(lambda: [], 50), [])
         rounds = iter([[205] * 5, [10] * 40])  # a busy moment at the start, however bad, is no verdict
         self.assertEqual(limits.best_round(lambda: next(rounds), 50), [10] * 40)
-        rounds = iter([[205] * 5, [300] * 5, [204] * 5, [10] * 40])
-        self.assertEqual(limits.best_round(lambda: next(rounds), 50), [204] * 5)
-        self.assertTrue(limits.hopeless([205] * 5, 50))
-        self.assertFalse(limits.hopeless([190, *[205] * 9], 50) or limits.hopeless([205] * 4, 50))
+        rounds = iter([[205] * 21, [300] * 21, [204] * 21, [10] * 40])
+        self.assertEqual(limits.best_round(lambda: next(rounds), 50), [204] * 21)
+
+    def test_a_round_ends_early_only_when_no_later_answer_can_change_its_verdict(self):
+        for slow in range(41):  # so many slow answers first, however slow, and then quick ones up to 40
+            whole, taken = [10] * (40 - slow), [5000] * slow
+            times = next((taken[:i] for i in range(slow + 1) if limits.decided(taken[:i], 50)), taken + whole)
+            self.assertEqual(statistics.median(times) > 50, slow > 20 or statistics.median(taken + whole) > 50, slow)
+            self.assertEqual(len(times), 21 if slow > 20 else 40)
+        program = limits.Program.__new__(limits.Program)  # the first 15 of a round meet a busy moment, and so in every round
+        program.turn, answers = 0, iter(([205] * 15 + [10] * 25) * 3)
+        with mock.patch.multiple(limits.Program, spot=mock.Mock(return_value=0), settle=mock.Mock(), send=mock.Mock(), release=mock.Mock(),
+                                 answer=lambda *_: (next(answers), 0.1)):
+            times = limits.best_round(lambda: program.times("hover", 50)[0], 50)
+        self.assertEqual((len(times), statistics.median(times)), (40, 10))
 
     def test_a_time_above_its_limit_is_no_verdict_on_a_computer_that_is_too_busy(self):
         limits.too_busy([])
@@ -203,15 +224,39 @@ class RealWindow(unittest.TestCase):
         self.assertEqual(words(plain, names), [], plain)
         self.assertEqual(plain["file_kb"], -(-FIXTURE.stat().st_size // 1024))
         self.assertGreater(plain["private_kb"], 100)
+        self.assertEqual(plain["own_idle_ms"], 0, plain)  # none, not little: what is left of idle_ms is Windows' own
         faults = (("--timer", "idle_ms", 0), ("--work", "idle_ms", 0), ("--lose-memory", "memory_growth_kb", 3600),
                   ("--lose-handle", "handle_growth", 900), ("--lose-bitmap", "gdi_growth", 900),
-                  ("--lose-window", "user_growth", 900), ("--late", "handle_growth", 400))
+                  ("--lose-window", "user_growth", 900), ("--late", "handle_growth", 400), ("--stop", "handle_growth", 9))
         for (fault, name, each), found in zip(faults, together([fault] for fault, _, _ in faults)):
             with self.subTest(fault):
                 said = ["it draws without end while nothing happens" if line.startswith("it draws") else line.split(":")[0] for line in words(found, names)]
                 self.assertEqual(said, [limits.SAID[name]], found)
                 if each:  # one for each action from 101 to 1,000, and from 601 on for --late
                     self.assertAlmostEqual(found[name], each, delta=each * 0.05, msg=found)
+
+    def test_resources_a_little_work_while_nothing_happens_is_seen_below_the_limit_too(self):
+        found = limits.measure(FIXTURE, ["--murmur"], only="resources")  # 1 ms in each of the 10 seconds
+        self.assertGreater(found["own_idle_ms"], 1, found)
+
+    def test_resources_private_memory_after_the_first_picture_is_what_windows_says(self):
+        # The number of the result, taken as the tool takes it, between two readings of PowerShell that are the same.
+        code = ("import subprocess, sys; sys.path.insert(0, sys.argv[1]); import program_limits as limits, private_desktop\n"
+                "private_desktop.require_private_job(); program = limits.Program(sys.argv[2:]); program.open()\n"
+                "def windows(): return subprocess.run(['powershell', '-NoProfile', '-Command', f'(Get-Process -Id {program.child.pid}).PrivateMemorySize64'], "
+                "capture_output=True, text=True, timeout=60).stdout.strip()\n"
+                "for _ in range(20):\n"
+                "    before, mine, after = windows(), program.first_memory(), windows()\n"
+                "    if before == after: break\n"
+                "program.close(); print('SAID', before, mine, after)")
+        name = str if os.name == "nt" else private_desktop._wsl_to_win
+        python = [sys.executable] if os.name == "nt" else private_desktop.find_windows_python()
+        done = private_desktop.run([*python, "-B", "-c", code, name(ROOT / "tools"), name(FIXTURE)], capture_output=True, text=True, timeout=300, force_private=True)
+        said = [line.split()[1:] for line in done.stdout.splitlines() if line.startswith("SAID ")]
+        self.assertTrue(said and len(said[0]) == 3, done.stdout[-500:] + done.stderr[-1500:])
+        before, mine, after = map(int, said[0])
+        self.assertEqual(before, after)
+        self.assertEqual(mine, -(-before // 1024))
 
     def test_resources_kept_only_at_the_start_pass_and_do_not_change_the_memory_of_the_first_picture(self):
         warm, plain = together((["--warm"], []))

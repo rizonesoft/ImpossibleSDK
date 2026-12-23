@@ -408,9 +408,9 @@ def hold_source(out, built):
     targets = [Path(path).resolve().relative_to(Path(out).resolve()).as_posix() for _, path, _ in built]
     if not targets:
         return
-    files, read = source_check.compiled(out, targets)
+    files, read, said = source_check.compiled(out, targets)
     layer = [SDK / path for path in json.loads((SDK / "parts.json").read_text(encoding="utf-8"))["windows_layer"]]
-    faults, _ = source_check.check(files, layer, read=read)
+    faults, _ = source_check.check(files, layer, read=read, said=said)
     if faults:
         raise SystemExit("\n".join(f"error: {fault}" for fault in faults))
 

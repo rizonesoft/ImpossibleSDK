@@ -39,7 +39,7 @@ DAYS, RELEASES = 7, 2
 HOURS = 24  # a website that is older than this behind the newest commit is behind
 OWNER = "https://github.com/rizonesoft/"
 TAKEN = (".svg", ".png", ".ico", ".cur", ".ttf", ".otf", ".woff2")
-MORE = {"copy": {"part"}, "pin": {"key", "review"}, "made": {"args"}, "live": {"from", "args"}}  # what a row of the kind may have besides
+MORE = {"copy": {"part", "review"}, "pin": {"key", "review"}, "made": {"args"}, "live": {"from", "args"}}  # what a row of the kind may have besides
 _PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_. -]*(/[A-Za-z0-9_.][A-Za-z0-9_. -]*)*")
 _SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -82,7 +82,7 @@ def check_rows(data):
                 faults.append(f"{where}.{name}: must be a list of words")
         if kind == "live" and (("from" in row) != ("args" in row) or isinstance(row.get("args"), list) and "{out}" not in row["args"]):
             faults.append(f"{where}: names the tool that builds the site in from, and in args where {{out}} is its folder, or neither")
-        for name, means in (("part", "a folder that has only some of the owner's files"), ("review", "a pin that moves only with a review")):
+        for name, means in (("part", "a folder that has only some of the owner's files"), ("review", "a row that moves only with a review")):
             if row.get(name, True) is not True:
                 faults.append(f"{where}.{name}: is true, for {means}, or it is not there")
         # Two rows for one place would each be right and together say two things.
@@ -122,6 +122,10 @@ def _said(folder, *arguments, text=None):
     if done.returncode:
         raise Unreachable(f"git {arguments[0]}: {' '.join(done.stderr.split())[-160:] or 'failed'}")
     return done.stdout
+
+
+def _under(path, folder):
+    return path == folder or path.startswith(folder + "/")
 
 
 def _within(folder, commit, of):
@@ -224,6 +228,10 @@ class Repo:
             raise Unreachable(f"{self.name}: its files could not be fetched")
         with tarfile.open(fileobj=io.BytesIO(done.stdout)) as files:
             files.extractall(out, filter="data")
+
+    def has(self, path):
+        """Whether there is a file or a folder of that name."""
+        return _git(self.folder, "cat-file", "-e", f"{self.commit}:{path}").returncode == 0
 
     def files(self, path=None):
         """{path: name of its bytes} of every ordinary file."""
@@ -336,10 +344,15 @@ class Family:
                 files = {str(name): str(digest) for name, digest in built["files"].items()}
                 if built["commit"] != commit:
                     return "changed", f"names {commit[:8]}, and its site.json is of {str(built['commit'])[:8]}"
+                if "index.html" not in files:
+                    return "changed", "its site.json does not name the first page, so it is no list of the site"
             except (ValueError, KeyError, TypeError, AttributeError):
                 return "changed", "its site.json is none"
-            old, unknown = program_pages.published(files, row["to"], self.get, digests=True)
-            pages = {"index.html": text}  # the build looked at the links of every page, and these bytes are the ones it wrote
+            bodies = {}
+            old, unknown = program_pages.published(files, row["to"], self.get, digests=True, bodies=bodies)
+            # Each page is one that the build wrote. One that is linked and not in the list is found here, so a list that leaves
+            # some out is no pass.
+            pages = {"index.html": text} | {name: data.decode("utf-8", "replace") for name, data in bodies.items() if name.endswith(".html")}
         else:
             with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:
                 out = Path(folder) / "site"
@@ -352,12 +365,16 @@ class Family:
                 return "changed", f"{row['from']} built no site"
             old, unknown = program_pages.published(files, row["to"], self.get)
             pages = {name: data.decode("utf-8", "replace") for name, data in files.items() if name.endswith(".html")}
-        gone, asked = set(), set()
+        gone, asked, own = set(), set(), f"{OWNER}{consumer.name}/"
         for name, text in pages.items():
             for href in {urllib.parse.urljoin(row["to"] + name, h).split("#")[0] for h in Marks(text).hrefs}:
                 if href.startswith(row["to"]):  # a page of its own: it is in the site or it is not
-                    path = urllib.parse.unquote(href[len(row["to"]):].partition("?")[0]).rstrip("/")
-                    gone |= set() if {path, f"{path}.html", f"{path}/index.html".lstrip("/")} & set(files) else {href}
+                    path = urllib.parse.unquote(href[len(row["to"]):].partition("?")[0])
+                    # GitHub Pages gives a.html for a, and a/index.html for a/ and for a. It never gives a.html for a/.
+                    there = {f"{path}index.html"} if path.endswith("/") or not path else {path, f"{path}.html", f"{path}/index.html"}
+                    gone |= set() if there & set(files) else {href}
+                elif found := re.match(re.escape(own) + r"(?:blob|tree)/main/([^?]+)", href):  # hundreds of a site: they are known without a question
+                    gone |= set() if consumer.has(urllib.parse.unquote(found[1]).rstrip("/")) else {href}
                 elif href.startswith(("https://", "http://")):
                     asked.add(href)
         # A page to edit needs a signed-in reader, and a host of fonts has no first page.
@@ -508,10 +525,13 @@ class Family:
             if isinstance(self.repos[name], Exception):
                 continue
             rows = [r["to"] for r in self.data["rows"] if r["consumer"] == name and r["kind"] in ("copy", "made")]
-            rows += [r["from"] for r in self.data["rows"] if r["owner"] == name and r["consumer"] != name and r["kind"] == "copy"]  # others have it from here
-            for path, blob in self.repos[name].files().items():
-                of = [w for w in whose.get(blob, ()) if w[0] != name]
-                if of and path.lower().endswith(TAKEN) and not any(path == to or path.startswith(to + "/") for to in rows):
+            files = self.repos[name].files()
+            given = {(blob, r["consumer"]) for r in self.data["rows"] if r["owner"] == name and r["consumer"] != name and r["kind"] == "copy"
+                     for path, blob in files.items() if _under(path, r["from"])}
+            for path, blob in files.items():
+                # Where another has it from here, that one's copies say nothing about this one. What a third one owns still does.
+                of = [w for w in whose.get(blob, ()) if w[0] != name and (blob, w[0]) not in given]
+                if of and path.lower().endswith(TAKEN) and not any(_under(path, to) for to in rows):
                     found.append((name, path, *of[0]))
         folders = {}
         for name, path, owner, there in found:  # one line for a folder of them

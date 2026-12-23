@@ -86,28 +86,39 @@ def changed_since(git, page, sources, at=None):
 
 
 def options_of(source):
-    """The options that a tool takes, from its code: what it declares or compares its arguments with. An option that it takes
-    out, prints or gives to another program is none of its own. A tool that is not Python has every one that it quotes."""
+    """The options that a tool takes, from its code: what it declares with a call that adds one, what it looks up in its
+    arguments, and what it compares them with, unless it only refuses then. A word that stands anywhere else, such as in a set,
+    a text or the command of another program, is no option of it. A tool that is not Python has every one that it quotes."""
     try:
         tree = ast.parse(source)
     except (SyntaxError, ValueError):
         return set(re.findall(r"""["'](--[\w-]+)["']""", source))
     found = set()
 
+    def refuses(branch):
+        """The first thing that it does is to stop."""
+        first = branch[0].value if isinstance(branch[0], ast.Expr) else branch[0]
+        called = first.func if isinstance(first, ast.Call) else None
+        return isinstance(first, ast.Raise) or (getattr(called, "attr", "") or getattr(called, "id", "")) in ("exit", "_exit", "error", "fail")
+
     def look(node, mine):
-        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
-            return  # what a tool says about itself
+        if isinstance(node, ast.If) and refuses(node.body):
+            for child in [*node.body, *node.orelse]:
+                look(child, False)
+            return
         if isinstance(node, ast.Constant) and mine and isinstance(node.value, str) and re.fullmatch(r"--[\w-]+", node.value):
             found.add(node.value)
         if isinstance(node, ast.Call):
             name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
-            look(node.func, mine)
-            for part in [*node.args, *node.keywords]:
+            look(node.func, False)
+            for part in node.args:
                 look(part, name.startswith("add") or name in ("count", "index"))
+            for part in node.keywords:
+                look(part, False)
             return
         for child in ast.iter_child_nodes(node):
             look(child, mine or isinstance(node, ast.Compare))
-    look(tree, True)
+    look(tree, False)
     return found
 
 

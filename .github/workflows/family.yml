@@ -17,3 +17,22 @@ jobs:
     permissions:
       contents: write
       issues: write
+
+  # A push with the token of a workflow starts no other one, so what was put right is published from here.
+  publish:
+    needs: repair
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          main=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '.sha + " " + .author.login')
+          echo "main is $main, and this run began at $GITHUB_SHA"
+          if [ "${main#* }" = "github-actions[bot]" ] && [ "${main%% *}" != "$GITHUB_SHA" ]; then
+            gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
+          fi

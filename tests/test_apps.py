@@ -1454,6 +1454,13 @@ class SourceCheck(unittest.TestCase):
         self.tree({"vendor/include/kind.h": "#ifdef __APPLE__\n#include <apple.h>\n#endif\ntypedef void *kind;\n"})
         code, said = build()
         self.assertEqual(code, 0, said[-3000:])  # the compiler never read apple.h, so nothing came of it
+        self.tree({"app/src/first": b"// a header that the command takes in\n#include <windows.h>\n", "app/src/main.c":
+                   '#include <impossible/base.h>\n#if 0\n#embed "first"\n#endif\nint im_main(void) { return 0; }\n'})
+        listed = self.root / "app/CMakeLists.txt"
+        listed.write_text(listed.read_text(encoding="utf-8") + 'target_compile_options(Peek PRIVATE "SHELL:-include \\"${CMAKE_CURRENT_SOURCE_DIR}/src/first\\"")\n', encoding="utf-8")
+        code, said = build()
+        self.assertNotEqual(code, 0)
+        self.assertIn("app/src/first:2: <windows.h> is a header of Windows", said)
 
     def test_only_a_file_that_is_named_is_the_layer_and_nobody_else_takes_it_in(self):
         self.tree({"layer.c": '#include "inner.h"\n', "inner.h": "#include <windows.h>\n"})
@@ -1508,9 +1515,21 @@ class SourceCheck(unittest.TestCase):
         for name in ("std", "compat"):
             self.tree({"src/kind.h": f"#define {name} <windows.h>\n"})
             self.assertIn("a macro may stand for a header here", self.run_on("src")[1])
+        for ways in ("%:define std <windows.h>\nimport std;\n", "??=define std <windows.h>\nimport std;\n", "#def\\\nine std <windows.h>\nimport std;\n",
+                     "/* */ # /* */ define std <windows.h>\nimport std;\n"):
+            self.tree({"src/kind.h": "", "src/a.cpp": ways})
+            with self.subTest(ways):
+                self.assertEqual("a macro may stand for a header here" in self.run_on("src")[1], not ways.startswith("??"))  # C++23 has no trigraphs
+        self.tree({"src/a.cpp": "import std;\n"})
+        faults = source_check.check([self.root / "src/a.cpp"], read=[], said={"code": {"a.cpp"}, "macros": {"std"}})[0]
+        self.assertIn("a macro may stand for a header here", "".join(faults))  # the command may define it
+
+    def test_every_way_to_write_the_sign_of_a_directive_is_read(self):
+        self.tree({"src/a.cpp": '%:include <windows.h>\n  %: include <d3d11.h>\n%:include HEADER\n'})
+        self.assertEqual(re.findall(r"^src/a.cpp:(\d): ", self.run_on("src")[1], re.M), ["1", "2", "3"])
 
     def test_the_line_of_the_first_byte_that_is_wrong_is_named(self):
-        for wrong in (b"//ok\n\0", b"//ok\r\n//\0\n\0", b"\xef\xbb\xbf//ok\n\xff"):
+        for wrong in (b"//ok\n\0", b"//ok\r\n//\0\n\0", b"\xef\xbb\xbf//ok\n\xff", b"//ok\r\0", b"//ok\r//\xff\r\0", b"//ok\n//\0\n\xff", b"//ok\n//\xc3\0"):
             self.tree({"src/a.c": wrong})
             self.assertIn("src/a.c:2: cannot be read", self.run_on("src")[1])
 
@@ -1520,6 +1539,9 @@ class SourceCheck(unittest.TestCase):
         files = [self.root / "src" / name for name in ("a.c", "picture", "kind", "both", "forced", "text")]
         said = "\n".join(source_check.check(files, read=[ROOT / "x/include/windows.h"])[0]).replace(self.root.as_posix() + "/src/", "")
         self.assertEqual(re.findall(r"^(\w+(?:\.c)?:\d+): ", said, re.M), ["kind:2", "both:1", "forced:1", "text:1"])
+        self.tree({"src/a.c": '#if 0\n#embed "forced"\n#endif\n#embed "picture"\n'})  # an #embed proves nothing for a file that a command takes in
+        said = "\n".join(source_check.check([self.root / "src" / name for name in ("a.c", "picture", "forced")], read=[], said={"code": {"forced"}, "macros": ()})[0])
+        self.assertEqual(re.findall(r"src/(\w+):1: ", said), ["forced"])
 
     def test_a_toolchain_that_cannot_be_read_whole_gives_no_list(self):
         def shut(folder, onerror):

@@ -130,7 +130,9 @@ def fault(data):
               "left": (height, width, lambda at, deep: rows[at][deep]), "right": (height, width, lambda at, deep: rows[at][-1 - deep])}
     for side, (long, far, pixel) in inward.items():
         # A bar or a pane may end at the edge of a window. What stands on a ground there, with the same ground on both sides,
-        # is a control or text that is cut, unless it is a pane: a third of the edge wide, and half of the window deep.
+        # is a control or text that is cut, unless it is a pane or a line: both its borders go straight on for half of the window.
+        def straight(at):
+            return sum(_far(pixel(at - 1, deep), pixel(at, deep)) for deep in range(far // 2)) >= far // 2 * 0.9
         runs = [[pixel(0, 0), 0, pixel(0, 0), 0]]  # its first colour, its length, its last colour, where it begins
         for at in range(long):
             colour = pixel(at, 0)
@@ -139,7 +141,6 @@ def fault(data):
             runs[-1][1] += 1
             runs[-1][2] = colour
         for before, (_, size, _, start), after in zip(runs, runs[1:], runs[2:]):
-            pane = size * 3 >= long and any(not any(_far(pixel(at, deep), pixel(at, deep - 1)) for deep in range(1, far // 2)) for at in range(start, start + size))
-            if not _far(before[2], after[0]) and not pane:
+            if not _far(before[2], after[0]) and not (straight(start) and straight(start + size)):
                 return f"is cut at its {side} edge"
     return None

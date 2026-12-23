@@ -42,6 +42,10 @@ _LICENCES = ((r"GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007 ", "GPL-3.0-o
              (r"(?:The )?(?:MIT License )?(?:\(MIT\) )?(?:Copyright .{1,300}? )?Permission is hereby granted, free of charge, to any person obtaining a copy of this software ", "MIT"))
 
 
+class NotLooked(Exception):
+    """What is needed to look could not be read, so nothing is known."""
+
+
 class PageError(ValueError):
     """Everything that keeps the pages from being written, one line each."""
 
@@ -77,8 +81,12 @@ def check_family(data):
 
 def family(path=SDK / "site/family.json"):
     try:
-        data, twice = app_json._parse_json_no_dups(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
+        text = Path(path).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as error:  # this is of the SDK, so no fault of the program and nothing it can mend
+        raise NotLooked(f"the list of the family cannot be read: {error}") from None
+    try:
+        data, twice = app_json._parse_json_no_dups(text)
+    except ValueError as error:
         raise PageError([f"{Path(path).name}: {error}"]) from None
     faults = [message for _, message in twice] or check_family(data)
     if faults:
@@ -395,9 +403,10 @@ def about(fact, get=_get):
             for name in want if said[name] != want[name]], unknown
 
 
-def published(files, address, get=_get, digests=False):
+def published(files, address, get=_get, digests=False, bodies=None):
     """(the files of the live website that are not those of this program, what is not known). Every file is looked at; where
-    twenty get no answer, the others are not asked for either. With digests, files has the SHA-256 of each and not its bytes."""
+    twenty get no answer, the others are not asked for either. With digests, files has the SHA-256 of each and not its bytes.
+    What is live and right goes into bodies, when that is given."""
     address, mark = address.rstrip("/"), int(time.time())
     names = sorted(name for name in files if name != "CNAME")  # GitHub keeps it
 
@@ -409,9 +418,11 @@ def published(files, address, get=_get, digests=False):
         missing = name == "404.html"
         status, body = get(f"{address}/{f'nothing-is-here-{mark}' if missing else name.removesuffix('index.html')}?at={mark}")
         want = files[name] if isinstance(files[name], bytes) else files[name].encode("utf-8")
-        body = _digest(body).encode() if digests else body
+        right = (status == 404) == missing and (_digest(body).encode() if digests else body) == want
+        if right and bodies is not None:
+            bodies[name] = body
         if status in (200, 404):
-            return (None if (status == 404) == missing and body == want else f"{address}/{name}: is not what the program says ({status})"), None
+            return (None if right else f"{address}/{name}: is not what the program says ({status})"), None
         silent.append(name)
         return None, f"{address}/{name}: {status or 'no answer'}"
     with ThreadPoolExecutor(16) as pool:

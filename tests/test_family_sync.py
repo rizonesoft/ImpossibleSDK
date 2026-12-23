@@ -289,6 +289,17 @@ class Rows(Case):
         self.data["rows"].append({"kind": "copy", "owner": "Taker", "from": "mine/big.svg", "consumer": "Owner", "to": "art/BIG.SVG"})
         self.assertEqual(self.odd(), [])
 
+    def test_rows_that_give_a_file_on_do_not_say_where_it_came_from(self):
+        self.commit("Taker", {"from/else/taken.svg": "a"})  # the owner's art/a.svg or the like, without a row
+        before = self.odd()
+        self.assertEqual(before, [("from/else/taken.svg", "no row")])
+        self.data["rows"].append({"kind": "copy", "owner": "Taker", "from": "from/else/taken.svg", "consumer": "Third", "to": "here/taken.svg"})
+        self.assertIn(before[0], self.odd())
+        # The one that has it from here is no source of it, under whichever name the same bytes stand here.
+        self.data["owned"].append({"owner": "Third", "path": "here"})
+        self.data["rows"].append({"kind": "copy", "owner": "Owner", "from": "art/a.svg", "consumer": "Taker", "to": "from/else/taken.svg"})
+        self.assertNotIn(("from/else/taken.svg", "no row"), self.odd())
+
     def test_rows_that_nobody_could_look_for_are_said(self):
         self.said()
         self.family.repos["Taker"] = family_sync.Unreachable("Taker: nobody answered")
@@ -391,6 +402,12 @@ class Repair(Case):
         self.assertEqual(family_sync.check_rows(self.data), [])
         done, left = self.repair(pins=True, proof=YES)
         self.assertEqual(done, [])
+        self.assertIn("behind, and it moves only with a review", left[0])
+        self.commit("Owner", {"art/a.svg": "newest"}, days=9)
+        next(r for r in self.data["rows"] if r["to"] == "pictures/a.svg")["review"] = True  # such as a folder that the taker has to put together itself
+        self.assertEqual(family_sync.check_rows(self.data), [])
+        done, left = self.repair()
+        self.assertEqual((done, self.shown("pictures/a.svg")), ([], "newer"))
         self.assertIn("behind, and it moves only with a review", left[0])
 
     def test_repair_leaves_uncommitted_files_alone(self):
@@ -615,6 +632,18 @@ class Docs(Case):
         lost.clear()
         publish(head, b'<a href="docs/b.html">b</a>')
         self.assertEqual(look(), ("changed", "links that lead nowhere: https://taker.example/docs/b.html"))
+        # A page that the first one links has links of its own.
+        for link, says in (("https://gone.example/x", "https://gone.example/x"), ("b.html", "https://taker.example/docs/b.html"), ("a/", "https://taker.example/docs/a/"),
+                           ("https://github.com/rizonesoft/Taker/blob/main/away.c", "https://github.com/rizonesoft/Taker/blob/main/away.c"),
+                           ("https://github.com/rizonesoft/Taker/blob/main/new.txt#L1", ""), ("a", ""), ("../docs/a.html", ""), ("../", "")):
+            with self.subTest(link):
+                publish(head)
+                pages["docs/a.html"] = f'<a href="{link}">x</a>'.encode()
+                files = {name or "index.html": hashlib.sha256(data).hexdigest() for name, data in pages.items() if name != "site.json"}
+                pages["site.json"] = json.dumps({"commit": head, "files": files}).encode()
+                lost[:] = ["https://gone.example/x"]
+                self.assertEqual(look(), ("changed", f"links that lead nowhere: {says}") if says else ("in step", ""))
+        lost.clear()
         publish(head)
         for name in ("site.json", "docs/a.html"):
             for answer, word in (((404, b""), "changed"), ((0, b""), "unreachable"), ((503, b""), "unreachable")):
@@ -622,7 +651,8 @@ class Docs(Case):
                     answers[name] = answer
                     self.assertEqual(look()[0], word)
             answers.clear()
-        for bad in (b"no list", b"[]", b'{"commit": 1}', b'{"files": {}}', json.dumps({"commit": "f" * 40, "files": {}}).encode()):
+        for bad in (b"no list", b"[]", b'{"commit": 1}', b'{"files": {}}', json.dumps({"commit": "f" * 40, "files": {}}).encode(), json.dumps({"commit": head, "files": {}}).encode(),
+                    json.dumps({"commit": head, "files": {"index.html": hashlib.sha256(pages[""]).hexdigest()}}).encode()):  # none, and one that leaves a page out
             with self.subTest(bad):
                 answers["site.json"] = (200, bad)
                 self.assertEqual(look()[0], "changed")
@@ -653,7 +683,10 @@ class Docs(Case):
                 self.assertEqual(self.one(), ("changed", "docs/guide/a.md tools/run.py has no --gone"))
 
     def test_docs_option_is_one_that_the_tool_takes(self):
-        words = {'parser.add_argument("--slow")': True, 'if "--slow" in sys.argv: pass': True, 'add("-s", "--slow", help="x")': True, 'print("--slow was taken out")': False, 'print("--slow")': False,
+        words = {'GONE = {"--slow"}': False, 'GONE = ["--slow"]': False, 'if "--slow" in sys.argv: sys.exit(2)': False, 'if "--slow" in sys.argv:\n    raise SystemExit("gone")': False,
+                 'if "--slow" in sys.argv: parser.error("gone")': False, 'slow = "--slow" in sys.argv': True, 'for a in sys.argv:\n    if a == "--slow": slow = 1': True,
+                 'if a == "-h": sys.exit(0)\nelif a == "--slow": slow = 1': True, 'at = sys.argv.index("--slow")': True, 'parser.add_argument("--fast", choices=["--slow"])': False,
+                 'parser.add_argument("--slow")': True, 'if "--slow" in sys.argv: pass': True, 'add("-s", "--slow", help="x")': True, 'print("--slow was taken out")': False, 'print("--slow")': False,
                  'subprocess.run(["other", "--slow"])': False, 'parser.add_argument("--fast", help="not --slow")': False, '# "--slow"': False, '"""--slow"""': False}
         for source, takes in words.items():
             with self.subTest(source):
