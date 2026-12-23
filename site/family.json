@@ -61,6 +61,7 @@
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/iodine/icon/icon.svg", "consumer": "Iodine", "to": "identity/icon.svg"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/iodine/icon/icon-small.svg", "consumer": "Iodine", "to": "identity/icon-small.svg"},
     {"kind": "made", "owner": "Iodine", "from": "tools/readme.py", "consumer": "Iodine", "to": "README.md"},
+    {"kind": "docs", "owner": "Iodine", "consumer": "Iodine", "to": "docs/use.md"},
     {"kind": "pin", "owner": "ImpossibleSDK", "from": "CMakeLists.txt", "consumer": "impossible-os", "to": "todo/imports.json", "key": ["sources", "impossible-sdk", "commit"], "review": true},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "icons/color", "consumer": "impossible-os", "to": "resources/icons/color", "part": true},
     {"kind": "copy", "owner": "ImpossibleSDK", "from": "brand/icon/icon.svg", "consumer": "impossible-os", "to": "gh-pages/sdk.svg"},
