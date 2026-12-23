@@ -67,6 +67,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 31 | §31 | Docs that name their sources and go stale | §30 | [ ] |
 | 32 | §32 | Repair of what is behind, and one status page | §29, §30, §31 | [ ] |
 | 33 | §33 | Memory that a plain window keeps at first | §24 | [ ] |
+| 34 | §34 | Websites and programs name their source | §31, §32 | [ ] |
 
 ## 1. Exact corner smoothing
 
@@ -1033,6 +1034,32 @@ Private memory of a plain window of the kit grows by 1.3 MB in its first 2,800 a
 - [ ] Commit: `tools: memory that is lost is found after three spans too`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_limits` exits 0 on Windows, and a mutation back to eight spans fails.
+
+## 34. Websites and programs name their source
+
+Icons, cursors, wallpapers and sounds are products of their own since 2026-12-23, with their members, rows and websites in `site/family.json`. What is left stands in other repositories: four older websites that nobody can hold against their repository, and programs whose rules and plans still name Impossible Brand as the source of the icon.
+
+**Requested-by:** cadence/oliver-grant 1798054262631837-ccf8ea, points 4 and 5; points 1 to 3 are in the table.
+
+**Phase:** 1
+**Needs:** none
+**Surface:** no
+
+**Threat model:** Only `site/family.json`, the template of `tools/new_app.py` and the guide are written here. Another repository changes itself, in its own lane, and a message to it is a request and no order. A row that is added before the website can answer it would open an issue every day that nobody there can close.
+
+**Build order:**
+
+1. Name the source of the icon in the rules of a new program. Done when: a program made by `tools/new_app.py` says it.
+2. Ask the lanes, and take each row when its owner answers. Done when: every member with a website has a `live` row.
+
+- [ ] Name Impossible Icons, Cursors, Wallpapers and Sounds as the source of their files in the rules that `tools/new_app.py` writes. Done when: `tests/test_new_app.py` finds the four in a new program. Cheaper substitute: the guide alone.
+- [ ] Ask Impossible OS, Brand, Fonts and Iodine for a complete `site.json` and the commit on the first page, and add the `live` row of each to `site/family.json`. Done when: `python3 tools/family_sync.py status` judges the website of every member that has one. Cheaper substitute: the status code of the first page.
+- [ ] Ask Fonts to take its wallpapers from ImpossibleWallpapers, and move the pin in `site/family.json` with it. Done when: that row is in step with ImpossibleWallpapers as its owner. Cheaper substitute: a pin on the old commit of Brand.
+- [ ] Ask Calculator, Minesweeper, Sudoku and Screensavers to take the icon from ImpossibleIcons and to say so in their plans, and Screensavers for the row of its website. Done when: each has answered with a commit, listed in the run file. Cheaper substitute: the rows here alone.
+- [ ] Take the rows of Brand's own copies of the art out of `site/family.json` when Brand removes them. Done when: no row names a file that is gone. Cheaper substitute: rows that stay red.
+- [ ] Commit: `site: every website of the family is held against its repository`
+
+**Test checkpoint:** `python3 -m unittest tests.test_family_sync tests.test_new_app` exits 0, and a new program without the four names fails.
 
 ## Verification
 

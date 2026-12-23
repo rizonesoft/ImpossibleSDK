@@ -8,7 +8,7 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 64 | Checklist items: 354
+Sections: 65 | Checklist items: 360
 
 | Status | Reference   | Deliverable                                       | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------------- | ----------------------------- | ----- |
@@ -42,6 +42,7 @@ Sections: 64 | Checklist items: 354
 | [ ]    | D01 T01 §31 | Docs that name their sources and go stale         | none                          | 4     |
 | [ ]    | D01 T01 §32 | Repair of what is behind, and one status page     | none                          | 5     |
 | [ ]    | D01 T01 §33 | Memory that a plain window keeps at first         | windows-host, display-session | 4     |
+| [ ]    | D01 T01 §34 | Websites and programs name their source           | none                          | 6     |
 | [x]    | D01 T02 §1  | Bundled fonts and font lookup                     | windows-host                  | 6     |
 | [x]    | D01 T02 §2  | Glyph cache                                       | none                          | 5     |
 | [x]    | D01 T02 §6  | Icon set                                          | windows-host, display-session | 7     |
@@ -363,6 +364,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 106/301 verified sections, 66 ready to run now.
+Progress: 106/302 verified sections, 66 ready to run now.
 
-Checklist: 760/2150 items completed (includes Commit items).
+Checklist: 760/2156 items completed (includes Commit items).
