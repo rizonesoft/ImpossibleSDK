@@ -101,7 +101,10 @@ class Verdict(unittest.TestCase):
     def test_a_path_that_windows_cannot_be_told_is_no_measurement(self):
         for fault in (subprocess.TimeoutExpired("wslpath", 30), subprocess.CalledProcessError(1, "wslpath"), FileNotFoundError("wslpath")):
             with self.subTest(fault), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
-                    mock.patch("private_desktop._wsl_to_win", side_effect=fault), self.assertRaisesRegex(limits.NotMeasured, "no path of Windows"):
+                    mock.patch("private_desktop._wsl_to_win", side_effect=fault), self.assertRaisesRegex(limits.NotMeasured, "no way to Windows"):
+                limits.measure(FIXTURE)
+            with self.subTest(fault), mock.patch("private_desktop.find_windows_python", side_effect=fault), \
+                    self.assertRaisesRegex(limits.NotMeasured, "no way to Windows"):
                 limits.measure(FIXTURE)
             with self.subTest(fault), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
                     mock.patch("private_desktop._wsl_to_win", side_effect=str), mock.patch("private_desktop.run", side_effect=fault), \

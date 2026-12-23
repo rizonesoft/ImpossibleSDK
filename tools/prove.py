@@ -7,7 +7,6 @@ or on another disk of Windows), runs Windows' own Python tests there, and cleans
 afterwards. Kept for reproducing a red Windows CI job or when CI cannot answer.
 """
 import argparse
-import contextlib
 import errno
 import os
 import shutil
@@ -17,7 +16,6 @@ import subprocess
 import sys
 import tempfile
 import time
-import tomllib
 import uuid
 from pathlib import Path
 
@@ -47,40 +45,9 @@ def there(path):
     return subprocess.run(["wslpath", "-w", str(path)], capture_output=True, text=True, check=True, timeout=30).stdout.strip()
 
 
-def _from_windows_path(raw):
-    """Convert a Windows path to a WSL path when running on WSL, else return Path(raw)."""
-    text = str(raw).strip()
-    if os.name != "nt" and ((len(text) >= 2 and text[1] == ":") or text.startswith("\\\\")):
-        return Path(subprocess.run(["wslpath", "-u", text], capture_output=True, text=True, check=True, timeout=30).stdout.strip())
-    return Path(text)
-
-
-def _read_scratch_setting(folder):
-    """Return paths.scratch from .conclave/local.toml in folder or SDK, or None."""
-    candidates = [Path(folder) / ".conclave/local.toml"]
-    if Path(folder).resolve() != SDK:
-        candidates.append(SDK / ".conclave/local.toml")
-    for cfg in candidates:
-        if not cfg.is_file():
-            continue
-        data = tomllib.loads(cfg.read_text(encoding="utf-8"))
-        paths = data.get("paths")
-        if isinstance(paths, dict) and isinstance(paths.get("scratch"), str) and paths["scratch"].strip():
-            return paths["scratch"].strip()
-    return None
-
-
 def windows_scratch_root(folder):
-    """Resolve the Windows-local scratch folder for staging prove.py copies."""
-    configured = _read_scratch_setting(folder)
-    if configured:
-        with contextlib.suppress(OSError, subprocess.SubprocessError):  # a drive that is not there is one of the reasons
-            root = _from_windows_path(configured)
-            root.mkdir(parents=True, exist_ok=True)
-            if windows_capture._is_local_windows_drive_dir(root):
-                return root
-        print(f"{configured} is on no disk of Windows, so the copy goes elsewhere", flush=True)
-    root = windows_capture._scratch_base_dir()  # a drive that is not mounted is a folder of WSL, and Windows would run over the network
+    """The folder for the copies, on a disk of Windows: a drive that is not mounted is a folder of WSL, and Windows would run over the network."""
+    root = windows_capture._scratch_base_dir(Path(folder))
     if root is None:
         raise SystemExit("error: no folder on a disk of Windows can be written")
     return root

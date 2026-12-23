@@ -141,7 +141,6 @@ class WindowsCaptureUnitTests(unittest.TestCase):
             self.assertEqual(said.getvalue(), f"{held} is still in use, and is left there\n")
 
     @unittest.skipIf(os.name == "nt", "Windows takes its own temporary folder")
-    @unittest.skipIf(os.name == "nt", "Windows takes its own temporary folder")
     def test_a_scratch_place_that_cannot_be_asked_leaves_the_next_one(self):
         stalled, last = subprocess.TimeoutExpired("wslpath", 15), Path("/mnt/c/Windows/Temp")
 

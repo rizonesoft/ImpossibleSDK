@@ -173,39 +173,22 @@ class WindowsLocalStage(unittest.TestCase):
                 prove.cleanup_stage(stage)
             self.assertFalse(stage.exists())
 
-    def test_windows_scratch_root_reads_local_toml(self):
+    @unittest.skipIf(os.name == "nt", "a proof starts in WSL")
+    def test_the_copy_goes_where_the_repository_says_or_to_another_disk_of_windows(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            repo = root / "repo"
+            repo, custom, last = Path(tmp, "repo"), Path(tmp, "custom-scratch"), Path("/mnt/c/Windows/Temp")
             (repo / ".conclave").mkdir(parents=True)
-            custom_scratch = root / "custom-scratch"
-            (repo / ".conclave/local.toml").write_text(
-                f'[paths]\nscratch = "{custom_scratch.as_posix()}"\n',
-                encoding="utf-8",
-            )
+            setting = repo / ".conclave/local.toml"
+            setting.write_text(f'[paths]\nscratch = "{custom.as_posix()}"\n', encoding="utf-8")
             with mock.patch("windows_capture._is_local_windows_drive_dir", return_value=True):
-                resolved = prove.windows_scratch_root(repo)
-            self.assertEqual(resolved, custom_scratch)
-            self.assertTrue(resolved.is_dir())
-            # A folder that is on no disk of Windows is not used: the files would be read over the network again.
-            with mock.patch("windows_capture._is_local_windows_drive_dir", return_value=False), contextlib.redirect_stdout(io.StringIO()) as said, \
-                    mock.patch("windows_capture._scratch_base_dir", side_effect=[root / "disk", None]):
-                self.assertEqual(prove.windows_scratch_root(repo), root / "disk")
-                self.assertIn("is on no disk of Windows", said.getvalue())
-                with self.assertRaisesRegex(SystemExit, "no folder on a disk of Windows"):
-                    prove.windows_scratch_root(repo)
-            for fault in (PermissionError("no"), subprocess.CalledProcessError(1, "wslpath")):  # its drive is not there
-                with mock.patch.object(prove, "_from_windows_path", side_effect=fault), contextlib.redirect_stdout(io.StringIO()), \
-                        mock.patch("windows_capture._scratch_base_dir", return_value=root / "disk"):
-                    self.assertEqual(prove.windows_scratch_root(repo), root / "disk")
-
-    def test_from_windows_path_skips_wslpath_on_native_windows(self):
-        with mock.patch.object(prove.os, "name", "nt"), mock.patch.object(
-            prove.subprocess, "run", side_effect=AssertionError("wslpath must not run on Windows")
-        ):
-            self.assertEqual(prove._from_windows_path(r"C:\Users\runneradmin\scratch"), Path(r"C:\Users\runneradmin\scratch"))
-            self.assertEqual(prove._from_windows_path("C:/Users/runneradmin/scratch"), Path("C:/Users/runneradmin/scratch"))
-            self.assertEqual(prove._from_windows_path(r"\\server\share\scratch"), Path(r"\\server\share\scratch"))
+                self.assertEqual(prove.windows_scratch_root(repo), custom)
+            self.assertTrue(custom.is_dir())
+            with mock.patch("windows_capture._is_local_windows_drive_dir", side_effect=lambda place: place == last):
+                self.assertEqual(prove.windows_scratch_root(repo), last)  # the setting names a folder on no disk of Windows
+                setting.write_text("[paths\n", encoding="utf-8")
+                self.assertEqual(prove.windows_scratch_root(repo), last)
+            with mock.patch("windows_capture._is_local_windows_drive_dir", return_value=False), self.assertRaisesRegex(SystemExit, "no folder on a disk of Windows"):
+                prove.windows_scratch_root(repo)
 
     def test_git_safe_dir_prefixes_only_unc_paths(self):
         self.assertEqual(prove._git_safe_dir(r"R:\scratch\demo"), "R:/scratch/demo")
