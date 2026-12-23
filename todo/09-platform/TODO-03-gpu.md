@@ -403,17 +403,20 @@ Behind the lock screen `im_gpu_canvas_present` answers `IM_GPU_HIDDEN`, and a pr
 **Needs:** windows-host
 **Surface:** no
 
-**Threat model:** Windows may refuse to tell, tell twice, tell after the canvas or the window is closed, or tell a window that has a new canvas after a lost device. None of these may crash, draw for a canvas that is gone or leave the window without a frame: where Windows does not tell, the program asks as it does today. A message with the same number from another program causes one frame at most.
+**Threat model:** Windows may refuse to tell, tell twice, tell after the canvas or the window is closed, or tell a window that has a new canvas after a lost device. None of these may crash, draw for a canvas that is gone or leave the window without a frame: where Windows does not tell, the window gets a frame twice a second, as the sample asks for today. A message with the same number from another program causes one frame at most.
 
 **Build order:**
 
 1. Ask Windows in `src/gpu/device.c`, with `IDXGIFactory2::RegisterOcclusionStatusWindow`. Done when: a canvas registers its window and its close takes that back.
 2. Take the message in `src/window.c` and ask for a frame. Done when: the sample needs no clock.
+3. Let `im_gpu_canvas_present` ask by itself where Windows refused to tell. Done when: no program needs to know which of the two it is.
 
 - [ ] Add the two methods to `abi/tiers.json` and generate `src/gpu/im_d3d.h` with `tools/gen_imports.py`. Done when: `--check` is clean. Cheaper substitute: a call through a number in the table.
 - [ ] Register in `src/gpu/device.c` when a canvas opens and take it back when it closes, also after a lost device. Done when: the count of both is equal after 100 canvases and 20 losses in `tests/test_gpu.py`. Cheaper substitute: leaving it to the factory.
 - [ ] Ask for a frame in `src/window.c` when the message comes. Done when: a message sent by the test brings one frame, and one after the canvas closed does no harm. Cheaper substitute: a public message number.
-- [ ] Drop the clock of `samples/gpu/main.c` where Windows tells, and lower `idle_ms` of `hello-gpu.exe` in `tests/program-limits.json` to what is left. Done when: the threads of the sample itself take less than 10 ms in 10 seconds on the private desktop. Cheaper substitute: a longer wait.
+- [ ] Send the window a message from `im_gpu_canvas_present` when it answers `IM_GPU_HIDDEN` and Windows refused to tell, so `src/window.c` asks for a frame half a second later. Done when: with a refused registration in `tests/test_gpu.py` a frame comes, and it touches no closed window. Cheaper substitute: leaving it to each program.
+- [ ] Say in `include/impossible/gpu.h` and `docs/guide/gpu.md` that the frame comes by itself. Done when: neither tells a program to ask. Cheaper substitute: the guide alone.
+- [ ] Drop the clock of `samples/gpu/main.c`, and lower `idle_ms` of `hello-gpu.exe` in `tests/program-limits.json` to what is left. Done when: the threads of the sample itself take less than 10 ms in 10 seconds on the private desktop. Cheaper substitute: a longer wait.
 - [ ] Commit: `sdk: a hidden canvas is told when it is seen`
 
 **Test checkpoint:** `python3 -m unittest tests.test_gpu tests.test_apps.ProgramLimits` exits 0 and the limit of the sample fails when its clock is put back.
