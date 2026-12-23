@@ -96,13 +96,14 @@ static bool no_digit(void *ctx, const char *utf8, size_t len) {
 }
 
 int main(int argc, char **argv) {
-    static char line[1 << 20], word[16], hex[1 << 20], bytes[1 << 19];
+    static char line[1 << 22], word[16], hex[1 << 22], bytes[1 << 21];
     static uint8_t file[8 << 20];
     im_text_box tb;
     im_font font;
     im_rect bounds = {40 * IM_ONE, 40 * IM_ONE, 460 * IM_ONE, 72 * IM_ONE};
     im_fixed scale = IM_ONE;
     uint32_t now = 1000;
+    bool brief = false; /* the text is left out of the answers */
     const im_allocator alloc = {take, again, drop, NULL};
     const im_palette palette = {.theme = IM_LIGHT};
     im_host host;
@@ -139,7 +140,7 @@ int main(int argc, char **argv) {
         int done = 0;
         bool paint = false;
         hex[0] = '\0';
-        sscanf(line, "%15s %ld %ld %ld %1048575s", word, &a, &b, &c, hex);
+        sscanf(line, "%15s %ld %ld %ld %4194303s", word, &a, &b, &c, hex);
         for (; hex[2 * n]; n++) {
             unsigned byte;
             sscanf(hex + 2 * n, "%2x", &byte);
@@ -199,10 +200,11 @@ int main(int argc, char **argv) {
         else if (!strcmp(word, "no_digit")) tb.edit.allow = a ? no_digit : NULL;
         else if (!strcmp(word, "fail")) left = a - 1;
         else if (!strcmp(word, "end_it")) end_it = a;
+        else if (!strcmp(word, "brief")) brief = a;
         else if (!strcmp(word, "clip")) memcpy(clip, text, n), clip_len = n;
         else if (!strcmp(word, "peer")) {
             /* Everything a client asks at once: role, name, whether it is off or read-only, value and selection, and what it heard. */
-            static char value[1 << 19];
+            static char value[1 << 21];
             if (peer == IM_PEER_NONE || !im_peer_is_alive(&tree, peer)) {
                 (void)im_text_box_create_peer(&tb, &tree, IM_PEER_NONE, &peer);
                 before = 0; /* the tree keeps room for more: the end counts it */
@@ -273,7 +275,7 @@ int main(int argc, char **argv) {
                im_edit_can_redo(&tb.edit), texts, selections, menus, at.left / 65536.0, at.top / 65536.0, at.bottom / 65536.0,
                (double)(tb.base[0] + tb.view.scroller.axis[0].offset) / 65536.0, (double)(tb.base[1] + tb.view.scroller.axis[1].offset) / 65536.0,
                (seen.bottom - seen.top) / 65536.0, tb.clear_visible);
-        for (unsigned i = 0; i < tb.edit.len; i++) printf("%02x", (unsigned char)tb.edit.text[i]);
+        for (unsigned i = 0; i < tb.edit.len && !brief; i++) printf("%02x", (unsigned char)tb.edit.text[i]);
         printf("\n");
         fflush(stdout);
     }

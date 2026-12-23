@@ -1,0 +1,180 @@
+/* Thousands of edits by chance in ui/paragraph.c: each has to leave what a layout from nothing makes of the same text, and one without
+   memory has to leave what was there. Then im_paragraph_draw_part. Arguments: two fonts, the second for what the first one lacks. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "paragraph.h"
+
+static long left = -1; /* allocations until one fails; -1 is never */
+static size_t held;
+
+static void *take(void *ctx, size_t size) {
+    (void)ctx;
+    if (!left) return NULL;
+    if (left > 0) left--;
+    held += size;
+    return malloc(size);
+}
+static void *again(void *ctx, void *ptr, size_t old_size, size_t new_size) {
+    void *more = take(ctx, new_size);
+    if (!more) return NULL;
+    if (ptr) memcpy(more, ptr, old_size < new_size ? old_size : new_size);
+    held -= old_size;
+    free(ptr);
+    return more;
+}
+static void drop(void *ctx, void *ptr, size_t size) {
+    (void)ctx;
+    held -= size;
+    free(ptr);
+}
+
+static uint32_t chance = 1;
+static uint32_t pick(uint32_t below) {
+    chance = chance * 1664525u + 1013904223u;
+    return (uint32_t)(((uint64_t)chance * below) >> 32);
+}
+
+/* The first thing in which two layouts differ, or NULL. */
+static const char *differs(const im_paragraph *a, const im_paragraph *b) {
+    if (a->text_len != b->text_len || memcmp(a->text, b->text, a->text_len)) return "text";
+    if (a->block_count != b->block_count || a->line_count != b->line_count || a->glyph_count != b->glyph_count || a->decor_count != b->decor_count) return "counts";
+    if (a->width != b->width || a->height != b->height) return "size";
+    for (uint32_t i = 0; i < a->block_count; i++) {
+        const im_para_block *p = &a->blocks[i], *q = &b->blocks[i];
+        if (p->byte_start != q->byte_start || p->byte_end != q->byte_end || p->byte_next != q->byte_next || p->line_start != q->line_start ||
+            p->line_count != q->line_count || p->glyph_start != q->glyph_start || p->glyph_count != q->glyph_count || p->decor_start != q->decor_start ||
+            p->decor_count != q->decor_count || p->y_start != q->y_start || p->height != q->height || p->max_line_width != q->max_line_width ||
+            p->has_hard_break != q->has_hard_break || p->base_level != q->base_level) return "block";
+    }
+    for (uint32_t i = 0; i < a->line_count; i++) {
+        const im_para_line *p = &a->lines[i], *q = &b->lines[i];
+        if (p->byte_start != q->byte_start || p->byte_end != q->byte_end || p->glyph_start != q->glyph_start || p->glyph_count != q->glyph_count ||
+            p->decor_start != q->decor_start || p->decor_count != q->decor_count || p->x != q->x || p->y != q->y || p->width != q->width ||
+            p->full_width != q->full_width || p->height != q->height || p->baseline != q->baseline || p->hard_break_after != q->hard_break_after) return "line";
+    }
+    for (uint32_t i = 0; i < a->glyph_count; i++) {
+        const im_para_glyph *p = &a->glyphs[i], *q = &b->glyphs[i];
+        if (p->glyph_id != q->glyph_id || p->byte_offset != q->byte_offset || p->byte_len != q->byte_len || p->x != q->x || p->y != q->y ||
+            p->advance != q->advance || p->font != q->font || p->missing_cp != q->missing_cp || p->bidi_level != q->bidi_level ||
+            p->run_index != q->run_index) return "glyph";
+    }
+    for (uint32_t i = 0; i < a->decor_count; i++) {
+        const im_para_decor_rect *p = &a->decors[i], *q = &b->decors[i];
+        if (p->x != q->x || p->y != q->y || p->width != q->width || p->line_index != q->line_index || p->run_index != q->run_index) return "decor";
+    }
+    return NULL;
+}
+
+static uint8_t file[2][4 << 20];
+static im_font font[2];
+static const im_allocator alloc = {take, again, drop, NULL};
+static im_para_run run;
+static im_para_style style;
+
+#define FAIL(...) do { printf(__VA_ARGS__); printf("\n"); return 1; } while (0)
+
+static int edits(bool with_fallback, bool wrap, uint32_t most_lines) {
+    static const char *const PIECES[] = {"a", "word ", "\n", "x\ny", "\xE2\x88\x9A", "\xCF\x80 ", "\xD7\xA9\xD7\x9C", "3.14", "  ", "\t", "\r\n", "long and longer words here", "", "\xE4\xB8\x96"};
+    im_paragraph p, fresh;
+    im_font_fallback chain;
+    im_font_fallback_init(&chain, alloc);
+    if (with_fallback && !im_font_fallback_add(&chain, 0, "other", &font[1])) return 1;
+    char start[4000] = "";
+    for (int i = 0; i < 150; i++) sprintf(start + strlen(start), "row %d \xE2\x88\x9A words\n", i);
+    const uint32_t len = (uint32_t)strlen(start);
+    run = (im_para_run){.byte_end = len, .font = &font[0], .font_size = 14 * IM_ONE, .color = 0xFF000000u, .kerning = true,
+                        .decorations = IM_PARA_DEC_UNDERLINE, .fallback = with_fallback ? &chain : NULL};
+    style = (im_para_style){.max_width = wrap ? 120 * IM_ONE : 0, .wrap = wrap ? IM_PARA_WRAP : IM_PARA_NO_WRAP, .base_dir = IM_BIDI_BASE_LTR};
+    if (!im_paragraph_build(&p, alloc, start, len, &run, 1u, &style)) return 1;
+    for (int turn = 0; turn < 1500; turn++) {
+        uint32_t from = pick(p.text_len + 1u), to = pick(3) ? from : from + pick(turn % 50 ? 12 : 400);
+        if (to > p.text_len) to = p.text_len;
+        while (from && from < p.text_len && (p.text[from] & 0xC0) == 0x80) from--;
+        while (to < p.text_len && (p.text[to] & 0xC0) == 0x80) to++;
+        const char *piece = PIECES[pick(sizeof PIECES / sizeof *PIECES)];
+        if (from == to && !*piece) continue;
+        const bool refused = !pick(4);
+        char *was = malloc(p.text_len + 1u);
+        const uint32_t was_len = p.text_len, was_glyphs = p.glyph_count;
+        memcpy(was, p.text, p.text_len);
+        left = refused ? (long)pick(12) : -1;
+        const bool done = im_paragraph_edit(&p, from, to, piece, strlen(piece), NULL, 0u);
+        left = -1;
+        if (!done && !refused) FAIL("edit %d refused", turn);
+        if (!done && (p.text_len != was_len || memcmp(p.text, was, was_len) || p.glyph_count != was_glyphs)) FAIL("edit %d without memory changed something", turn);
+        free(was);
+        if (done && p.last_measured_lines > most_lines && to - from < 100u) FAIL("edit %d measured %u lines of %u", turn, p.last_measured_lines, p.line_count);
+        run.byte_end = p.text_len;
+        if (p.text_len) {
+            if (!im_paragraph_build(&fresh, alloc, p.text, p.text_len, &run, 1u, &style)) FAIL("no fresh layout");
+            const char *what = differs(&p, &fresh);
+            im_paragraph_destroy(&fresh);
+            if (what) FAIL("edit %d (%u to %u, %zu bytes, fallback %d, wrap %d): another %s", turn, from, to, strlen(piece), with_fallback, wrap, what);
+        }
+    }
+    im_paragraph_destroy(&p);
+    im_font_fallback_destroy(&chain);
+    if (held) FAIL("%zu bytes are not given back", held);
+    return 0;
+}
+
+/* A chain that got another font chooses anew in the whole text, at the next edit. */
+static int growing(void) {
+    im_paragraph p;
+    im_font_fallback chain;
+    im_font_fallback_init(&chain, alloc);
+    const char *text = "one\ntwo\n\xE2\x88\x9A";
+    run = (im_para_run){.byte_end = (uint32_t)strlen(text), .font = &font[0], .font_size = 14 * IM_ONE, .fallback = &chain};
+    if (!im_paragraph_build(&p, alloc, text, strlen(text), &run, 1u, &style) || !p.glyphs[p.glyph_count - 1u].missing_cp) FAIL("nothing was missing");
+    if (!im_font_fallback_add(&chain, 0, "other", &font[1]) || !im_paragraph_edit(&p, 0, 0, "a", 1, NULL, 0u)) return 1;
+    if (p.glyphs[p.glyph_count - 1u].font != &font[1]) FAIL("the new font is not used");
+    im_paragraph_destroy(&p);
+    im_font_fallback_destroy(&chain);
+    return held != 0;
+}
+
+static uint32_t sheet[4][60 * 300];
+
+static bool draw(const im_paragraph *p, uint32_t *pixels, uint32_t from, uint32_t to, uint32_t colour) {
+    im_surface s;
+    memset(&s, 0, sizeof s);
+    s.pixels = pixels, s.width = s.stride = 300, s.height = 60, s.scale = IM_ONE;
+    for (int i = 0; i < 60 * 300; i++) pixels[i] = 0xFFFFFFFFu;
+    return im_paragraph_draw_part(&s, alloc, p, 4 * IM_ONE, 4 * IM_ONE, from, to, colour);
+}
+
+static int part(void) {
+    im_paragraph p;
+    const char *text = "black red black";
+    run = (im_para_run){.byte_end = (uint32_t)strlen(text), .font = &font[0], .font_size = 20 * IM_ONE, .color = 0xFF000000u};
+    if (!im_paragraph_build(&p, alloc, text, strlen(text), &run, 1u, &style)) return 1;
+    if (!draw(&p, sheet[0], 0, 0, 0xFFFF0000u) || !draw(&p, sheet[1], 6, 9, 0xFFFF0000u) || !draw(&p, sheet[2], 0, p.text_len, 0xFFFF0000u)) return 1;
+    p.runs[0].color = 0xFFFF0000u;
+    if (!draw(&p, sheet[3], 0, 0, 0)) return 1;
+    if (memcmp(sheet[2], sheet[3], sizeof sheet[2])) FAIL("the whole as a part is not the whole");
+    const int64_t begins = (4 * IM_ONE + p.glyphs[6].x) >> 16, ends = (4 * IM_ONE + p.glyphs[9].x) >> 16;
+    int red = 0;
+    for (int i = 0; i < 60 * 300; i++) {
+        const int x = i % 300;
+        if (x >= begins - 1 && x <= ends) red += sheet[1][i] != sheet[0][i];
+        else if (sheet[1][i] != sheet[0][i]) FAIL("another colour at %d", x);
+        if (x > begins + 1 && x < ends - 1 && sheet[1][i] != sheet[3][i]) FAIL("not the colour of the part at %d", x);
+    }
+    im_paragraph_destroy(&p);
+    if (red < 20) FAIL("the part has no colour of its own");
+    return held != 0;
+}
+
+int main(int argc, char **argv) {
+    for (int i = 0; i < 2; i++) {
+        FILE *in = argc > i + 1 ? fopen(argv[i + 1], "rb") : NULL;
+        const size_t size = in ? fread(file[i], 1, sizeof file[i], in) : 0;
+        if (in) fclose(in);
+        if (!size || !im_font_init(&font[i], file[i], size)) return 4;
+    }
+    for (int fallback = 0; fallback < 2; fallback++)
+        for (int wrap = 0; wrap < 2; wrap++)
+            if (edits(fallback, wrap, 60)) return 1;
+    return growing() || part();
+}

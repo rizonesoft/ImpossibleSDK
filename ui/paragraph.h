@@ -190,6 +190,7 @@ typedef struct im_paragraph {
     int64_t width;
     int64_t height;
     int64_t effective_max_w;
+    uint64_t fallback_generation;  /* of the fallback chains that chose the fonts */
     uint32_t last_measured_lines;  /* lines measured by the most recent build or edit */
     uint32_t last_measured_tokens; /* WrapWholeWords tokens scanned by the most recent build or edit */
 } im_paragraph;
