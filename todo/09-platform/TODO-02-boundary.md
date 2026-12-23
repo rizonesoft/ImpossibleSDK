@@ -411,7 +411,7 @@ One case per class. All programs and libraries are built in one run and each is 
 - [x] Plant an unmarked `void *` copy of the old `im_window.native` in a fixture of `include/impossible/`, and another in a second exported directory (`parts/` or `ui/`). Done when: each diagnostic names its header. Cheaper substitute: the first only.
 - [x] Plant a portable part that uses a private name. Done when: it fails with the portable-part diagnostic. Cheaper substitute: the generic undefined-symbol message.
 - [x] Assert the accepted controls: the marked tables of `include/impossible/base.h`, `ui/host.h` and `parts/png/png.h`, and the `cxx` part's headers. Done when: all pass in the same run, the three are in the list that the build checks, and `<windows.h>` planted in each header of `cxx` is found, so that each was read. Cheaper substitute: running the checks on one header.
-- [x] Commit: `tests: planted boundary cases and accepted controls`
+- [ ] Commit: `tests: planted boundary cases and accepted controls`
 
 **Test checkpoint:** `python3 tests/test_boundary.py` exits 0 and each case fails when its own rule is disabled.
 

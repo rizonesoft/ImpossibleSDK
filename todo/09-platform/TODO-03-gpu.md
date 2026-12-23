@@ -48,6 +48,7 @@ title: "TODO-03 -- The GPU Tier"
 | 10 | §10 | Device loss at present and on resize | §8, §9 | [ ] |
 | 11 | §11 | Effective tier and the GPU planted cases | §5, §10, D09 T02 §13, D09 T02 §14 | [ ] |
 | 12 | §12 | GPU tier docs and the OS need | §2, §11 | [ ] |
+| 13 | §13 | A hidden canvas asks nothing until it is seen | §7, §9 | [ ] |
 
 ## 1. The GPU tier entry in the tier list
 
@@ -360,10 +361,10 @@ With the first GPU consumer, a Desktop-tier app linking `gpu` must fail, and a c
 
 **Build order:**
 
-1. Declare the GPU tier on the `gpu` part in `parts.json`. Done when: `tools/tiers.py` reports it.
-2. Add the cases to the class `Planted` of `tests/test_boundary.py`, which `D09 T02 §14` made. Done when: each is asserted with every rule on, and gets through when its rule is off.
+1. Keep the GPU tier that `parts.json` declares on the `gpu` part. Done when: the build and the packaging each refuse the Desktop program for it, and take it when the part has a lower tier.
+2. Hold the cases that stand in the class `Planted` of `tests/test_boundary.py`, which `D09 T02 §14` made. Done when: each is asserted with every rule on, and gets through when its rule is off.
 
-- [ ] Plant a Desktop-tier program that links `gpu` in `tests/fixtures/boundary/gpu_desktop.c`. Done when: the build and `tools/app_build.py` both fail with the effective tier and the part named. Cheaper substitute: checking imports only.
+- [ ] Plant a Desktop-tier program that links `gpu` in `tests/fixtures/boundary/gpu_desktop.c`. Done when: the build and `tools/app_build.py` both fail with the effective tier and the part named, the packaging also as a command with a program that was built right and an `app.json` that says too little (`tests/test_apps.py`). Cheaper substitute: checking imports only.
 - [ ] Add a correctly declared GPU program to `tests/fixtures/boundary/gpu_ok.c`. Done when: it builds, passes `tools/check_imports.py` at the GPU tier and passes packaging. Cheaper substitute: the sample alone.
 - [ ] Plant a GPU-part object that names a private name outside the Windows half. Done when: it fails with the private-name diagnostic. Cheaper substitute: the portable-part case.
 - [ ] Commit: `tests: the GPU planted cases`
@@ -389,6 +390,29 @@ The site documents the tier, and the OS gets what it needs to implement.
 - [ ] Commit: `docs: the GPU tier and the OS need`
 
 **Test checkpoint:** `python3 tools/site/build.py --check` exits 0 and `python3 tools/gen_imports.py --check` fails when `abi/tiers.json` changes without regeneration.
+
+## 13. A hidden canvas asks nothing until it is seen
+
+Behind the lock screen `im_gpu_canvas_present` answers `IM_GPU_HIDDEN`, and a program can only draw again later and ask. The sample does so twice a second, which takes 60 ms of processor time in 10 seconds, six times what a program at rest may take. Windows can say when the window is seen again.
+
+**Phase:** 1
+**Needs:** windows-host
+**Surface:** no
+
+**Threat model:** Windows may refuse to tell, tell twice, tell after the canvas or the window is closed, or tell a window that has a new canvas after a lost device. None of these may crash, draw for a canvas that is gone or leave the window without a frame: where Windows does not tell, the program asks as it does today. A message with the same number from another program causes one frame at most.
+
+**Build order:**
+
+1. Ask Windows in `src/gpu/device.c`, with `IDXGIFactory2::RegisterOcclusionStatusWindow`. Done when: a canvas registers its window and its close takes that back.
+2. Take the message in `src/window.c` and ask for a frame. Done when: the sample needs no clock.
+
+- [ ] Add the two methods to `abi/tiers.json` and generate `src/gpu/im_d3d.h` with `tools/gen_imports.py`. Done when: `--check` is clean. Cheaper substitute: a call through a number in the table.
+- [ ] Register in `src/gpu/device.c` when a canvas opens and take it back when it closes, also after a lost device. Done when: the count of both is equal after 100 canvases and 20 losses in `tests/test_gpu.py`. Cheaper substitute: leaving it to the factory.
+- [ ] Ask for a frame in `src/window.c` when the message comes. Done when: a message sent by the test brings one frame, and one after the canvas closed does no harm. Cheaper substitute: a public message number.
+- [ ] Drop the clock of `samples/gpu/main.c` where Windows tells, and lower `idle_ms` of `hello-gpu.exe` in `tests/program-limits.json` to what is left. Done when: the threads of the sample itself take less than 10 ms in 10 seconds on the private desktop. Cheaper substitute: a longer wait.
+- [ ] Commit: `sdk: a hidden canvas is told when it is seen`
+
+**Test checkpoint:** `python3 -m unittest tests.test_gpu tests.test_apps.ProgramLimits` exits 0 and the limit of the sample fails when its clock is put back.
 
 ## Verification
 

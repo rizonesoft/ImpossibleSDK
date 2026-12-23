@@ -1540,11 +1540,17 @@ class SourceCheck(unittest.TestCase):
         for ways in ("%:define std <windows.h>\nimport std;\n", "??=define std <windows.h>\nimport std;\n", "#def\\\nine std <windows.h>\nimport std;\n",
                      "/* */ # /* */ define std <windows.h>\nimport std;\n"):
             self.tree({"src/kind.h": "", "src/a.cpp": ways})
-            with self.subTest(ways):
-                self.assertEqual("a macro may stand for a header here" in self.run_on("src")[1], not ways.startswith("??"))  # C++23 has no trigraphs
+            with self.subTest(ways):  # C++23 has no trigraphs, and the option -trigraphs brings them back
+                self.assertIn("a macro may stand for a header here", self.run_on("src")[1])
         self.tree({"src/a.cpp": "import std;\n"})
         faults = source_check.check([self.root / "src/a.cpp"], read=[], said={"code": {"a.cpp"}, "macros": {"std"}})[0]
         self.assertIn("a macro may stand for a header here", "".join(faults))  # the command may define it
+
+    def test_a_trigraph_that_may_or_may_not_count_hides_nothing(self):
+        for name in ("a.c", "a.cpp", "a.h"):
+            self.tree({f"src{name[1:]}/{name}": "// what is this??/\n#include <windows.h>\n??=include <d3d11.h>\n"})
+            with self.subTest(name):
+                self.assertEqual(re.findall(r"a\.\w+:(\d): <", self.run_on(f"src{name[1:]}")[1]), ["2", "3"])
 
     def test_every_way_to_write_the_sign_of_a_directive_is_read(self):
         self.tree({"src/a.cpp": '%:include <windows.h>\n  %: include <d3d11.h>\n%:include HEADER\n'})
@@ -1584,6 +1590,11 @@ class SourceCheck(unittest.TestCase):
             with self.subTest(options):
                 code, macros = source_check.understood({"command": f"python link_check.py compile -- {clang} {options} -o a.obj -c a.cpp", "file": "a.cpp", "output": "a.obj"}, self.root)
                 self.assertEqual((code, "std" in macros), ({"a.cpp"} if taken is False else {"a.cpp", "first"}, not taken))
+        ran = self.root / "ran"
+        for program in (f'"{Path(sys.executable).as_posix()}" -c "open({ran.as_posix()!r}, chr(119))"', "clang", "./clang"):
+            with self.subTest(program), self.assertRaisesRegex(SystemExit, "a.obj is not compiled by the pinned compiler"):
+                source_check.understood({"command": f"{program} -c a.cpp", "file": "a.cpp", "output": "a.obj"}, self.root)
+        self.assertFalse(ran.exists())
         with self.assertRaisesRegex(SystemExit, "what the compiler makes of its options is not known for a.obj"):
             source_check.understood({"command": f"{clang} --no-such-option -c a.cpp", "file": "a.cpp", "output": "a.obj"}, self.root)
 
@@ -1664,7 +1675,7 @@ class ProgramLimits(unittest.TestCase):
 
     @unittest.skipUnless(FIXTURE.exists() and RUNS_WINDOWS, "needs the built samples and Windows")
     def test_every_window_sample_of_the_sdk_holds_its_limits(self):
-        held = {entry["entry"]: {**app_json.SHARED_LIMITS, **entry["limits"]}
+        held = {entry["entry"]: {**app_json.SHARED_LIMITS, **{name: app_json.limit_number(value) for name, value in entry["limits"].items()}}
                 for entry in json.loads((ROOT / "tests/program-limits.json").read_text(encoding="utf-8"))}
         built = {path.name for path in BUILT.glob("*.exe") if app_build.opens_window(path.read_bytes())} - {"reopen.exe"}  # a fixture that closes itself
         self.assertEqual(built, set(held), "each window sample has its limits in tests/program-limits.json, and only those")
@@ -1932,10 +1943,13 @@ class EffectiveTier(unittest.TestCase):
             ok_all = self._run_app_build(app_dir, out)
             self.assertEqual(ok_all.returncode, 0, ok_all.stderr + ok_all.stdout)
 
-            # Packaging tier-5 mismatch on GpuApp names measured tier 6 and gpu.
+            # Packaging tier-5 mismatch on GpuApp names measured tier 6 and gpu, from the command and from the function alike.
             bad_m = json.loads(json.dumps(full_manifest))
             bad_m["programs"][0]["tier"] = 5
             (app_dir / "app.json").write_text(json.dumps(bad_m), encoding="utf-8", newline="\n")
+            too_low = self._run_app_build(app_dir, out)
+            self.assertNotEqual(too_low.returncode, 0)
+            self.assertIn("GpuApp: GpuApp.exe: measured tier 6 is above declared tier 5", too_low.stderr + too_low.stdout)
             with self.assertRaises(SystemExit) as ctx:
                 app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
             self.assertIn("GpuApp: GpuApp.exe: measured tier 6 is above declared tier 5", str(ctx.exception))

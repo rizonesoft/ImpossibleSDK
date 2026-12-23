@@ -131,6 +131,9 @@ def bare_header(path):
 def understood(entry, out):
     """(the files that a command compiles or takes in before, the macros that it defines), as the compiler itself reads its options."""
     command = entry["command"].rpartition(" -- ")[2]  # what stands before is tools/link_check.py
+    toolchain = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")).resolve()
+    if not Path(out, next(filter(None, re.match(r'\s*(?:"([^"]*)"|(\S*))', command).groups()), "")).resolve().is_relative_to(toolchain):
+        raise SystemExit(f"error: {entry['output']} is not compiled by the pinned compiler, so what its command means is not known: {command[:200]}")
     asked = subprocess.run(f"{command} -###" if os.name == "nt" else [*shlex.split(command), "-###"], cwd=out, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
     code, macros = {Path(entry["file"]).name}, set()
     steps = [[re.sub(r"\\(.)", r"\1", word) for word in re.findall(r'"((?:[^"\\]|\\.)*)"', line)] for line in asked.stderr.splitlines() if re.search(r'^ .*"-cc1(as)?"', line)]
@@ -173,8 +176,9 @@ def compiled(out, targets):
     if not objects or objects - read:
         raise SystemExit(f"error: what the compiler read is not known for {', '.join(sorted(objects - read)[:3]) or ', '.join(targets)}")
     theirs = sorted(path for path in files if not any(path.is_relative_to(own) for own in ours))
-    # What the compiler made of a module and reads again: the source of it is among the files as well.
-    made = {path for path in theirs if path.suffix == ".pcm" and path.read_bytes()[:4] == b"CPCH"}
+    # What this build itself compiled of a module and reads again: the source of it is among the files as well.
+    built = {Path(out, name).resolve() for name, _, rule in (line.rpartition(": ") for line in ask("targets", "all").splitlines()) if "_COMPILER_" in rule}
+    made = {path for path in theirs if path.suffix == ".pcm" and path in built and path.name not in code}
     return [path for path in theirs if path not in made], sorted(files - set(theirs)), {"code": code, "macros": macros}
 
 
@@ -194,7 +198,10 @@ def _lines(path):
         if wrong >= 0:  # the first byte that is wrong, on its line as the compiler counts: a carriage return alone ends one too
             raise ValueError(len(re.findall(rb"\r\n?|\n", data[:wrong])) + 1, why)
         # "%:" is another way to write "#" at the start of a directive.
-        return [(number, re.sub(r"^(\s*)%:", r"\1#", line)) for number, line in check_parts._logical_lines_for_file(path, path.as_posix())]
+        # Whether trigraphs count depends on an option (-trigraphs, -std=), so the text is read both with them and without.
+        text = check_parts.read_c_source(path, path.as_posix())
+        both = {line: None for modern in (False, True) for line in check_parts.preprocess_c_logical_lines(text, is_cxx=modern)}
+        return [(number, re.sub(r"^(\s*)%:", r"\1#", line)) for number, line in sorted(both, key=lambda line: line[0])]
     except (check_parts.PartsError, OSError) as error:
         raise ValueError(1, str(error)) from error
 

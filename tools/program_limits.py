@@ -54,7 +54,9 @@ SPANS = {"memory_growth_kb": 8, "handle_growth": 3, "gdi_growth": 3, "user_growt
 LATE = 5000  # so many milliseconds a picture may still come that the window waits for
 THREAD = 2000  # so many after the last input of a kind that got none, for work in another thread
 BUSY = 10  # a thread that is ready waits longer than this for the processor: such a computer cannot time a program
-ROOM = {"file_kb": 512, "private_kb": 8192}  # how far a limit may be above twice what the program takes
+# How far a limit may be above twice what the program takes. With Direct3D the driver takes its memory in the process: the
+# same program has 12 MB on a computer without a graphics card and 60 MB on one with, so a limit that fits both is not loose.
+ROOM = {"file_kb": 512, "private_kb": 8192}
 ASK_FRAMES, ASK_LAST_FRAME, ASK_FIRST_FRAME, ASK_LAST_INPUT, ASK_WAITING = range(0x494D4601, 0x494D4606)  # src/window_state.h
 KEYS = (0x09, 0x27, 0x28, 0x25, 0x26)  # Tab and the arrows: they move the focus and write nothing.
 
@@ -74,7 +76,7 @@ def judge(result, limits=None):
         elif value > limit:
             unit = "ms" if name.endswith("_ms") else "KB" if name.endswith("_kb") else ""
             faults.append(f"{SAID.get(name, name)}: {value} {unit}, the limit is {limit} {unit}".replace(" ,", ",").rstrip())
-        elif name in ROOM and limit > 2 * value + ROOM[name]:
+        elif name in ROOM and limit > 2 * value + ROOM[name] and not (name == "private_kb" and result.get("direct3d")):
             faults.append(f"{SAID[name]}: {value} KB, and the limit of {limit} KB is far above it: write {-(-value * 11 // 10)}")
         elif name == "idle_ms" and result.get("restless"):
             faults.append("it draws without end while nothing happens")
@@ -430,6 +432,18 @@ class Program:
                 found[number] = count.value
         return found
 
+    def has(self, library):
+        """Whether the process has this library loaded."""
+        self.kernel.K32EnumProcessModules.argtypes = [self.w.HANDLE, self.c.c_void_p, self.w.DWORD, self.c.POINTER(self.w.DWORD)]
+        self.kernel.K32GetModuleBaseNameW.argtypes = [self.w.HANDLE, self.w.HMODULE, self.w.LPWSTR, self.w.DWORD]
+        all_of_them, size, name = (self.w.HMODULE * 1024)(), self.w.DWORD(), self.c.create_unicode_buffer(260)
+        if not self.kernel.K32EnumProcessModules(self.handle, all_of_them, self.c.sizeof(all_of_them), self.c.byref(size)):
+            raise NotMeasured("Windows gave no list of the libraries of the program")
+        for module in all_of_them[:min(1024, size.value // self.c.sizeof(self.w.HMODULE))]:
+            if self.kernel.K32GetModuleBaseNameW(self.handle, module, name, 260) and name.value.lower() == library:
+                return True
+        return False
+
     def first_memory(self):
         """Private memory in KB when the first picture has settled, before any input."""
         self.settle(0.3)
@@ -512,6 +526,7 @@ def inside(command, only, limits):
             waits += program.waits
             time.sleep(1)  # one start is one number, so a busy moment gets time to pass
         result["private_kb"] = program.first_memory()
+        result["direct3d"] = program.has("d3d11.dll")
         program.enlarge()
         result["window"] = [program.width, program.height]
         if only != "resources":

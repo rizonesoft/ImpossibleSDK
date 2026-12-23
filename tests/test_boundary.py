@@ -1,4 +1,5 @@
 """Boundary tests for generated src/gpu/im_d3d.h, vtable/signature/IID parity, and check_parts scope."""
+import contextlib
 import ctypes
 import json
 import os
@@ -192,8 +193,11 @@ class Planted(unittest.TestCase):
                 with self.subTest(package=name):
                     if says:
                         self.assertRaisesRegex(SystemExit, says, app_build.verify_app_manifest, app, out, sdk=sdk)
-                    else:
-                        app_build.verify_app_manifest(app, out, sdk=sdk)
+                        whole = (sdk / "parts.json").read_text(encoding="utf-8")
+                        (sdk / "parts.json").write_text(whole.replace('"tier": 6', '"tier": 5'), encoding="utf-8")
+                    app_build.verify_app_manifest(app, out, sdk=sdk)  # the same program: with the tier of the part out of the way nothing else refuses it
+                    if says:
+                        (sdk / "parts.json").write_text(whole, encoding="utf-8")
             # Without its rule each case gets through, and the others do not.
             for rules, cases, *change in (
                     (["not built here"], ["vendor"], "tools/link_check.py", """    if real_rel is None or real_rel not in by_real:
@@ -214,11 +218,14 @@ class Planted(unittest.TestCase):
         """The one that takes a type builds and links, as the test above shows. Only the source tells, and without that rule nothing does."""
         faults, _ = source_check.check([self.CASES, ROOT / "include"])
         self.assertEqual(faults, [f"{(self.CASES / 'only_a_type.c').as_posix()}:2: <windows.h> is a header of Windows, and only the Windows layer of the SDK may name one"])
-        self.assertEqual(source_check.check([self.CASES, ROOT / "include"], [self.CASES / "only_a_type.c"])[0], [])
+        with mock.patch.object(source_check, "other_headers", return_value=source_check.other_headers() | {"windows.h"}):
+            self.assertEqual(source_check.check([self.CASES, ROOT / "include"], headers={"none"})[0], [])  # the rule is off, the case is the same
 
     def test_headers(self):
-        """The planted ones stand in both places that programs see, and each accepted table is held in the same run."""
-        said = {}
+        """The planted ones stand in both places that programs see, and each accepted table is held in the same run. Without a rule its own cases pass."""
+        rules = {"none": contextlib.nullcontext(), "names of Windows": mock.patch.object(header_check, "_mingw_windows_type_names", return_value=frozenset()),
+                 "markers": mock.patch.object(header_check, "_find_unmarked_void_ptr", return_value=None)}
+        said = {off: {} for off in rules}
         with tempfile.TemporaryDirectory(prefix="im_planted_") as tmp:
             root = Path(tmp).resolve()
             for name in ("include", "ui", "parts"):
@@ -235,18 +242,22 @@ class Planted(unittest.TestCase):
                         path.write_text(whole.replace(fault, fixed), encoding="utf-8")
                         self.assertGreater(header_check.check_one_header(path, root, places), 0)
                         path.write_text(whole, encoding="utf-8")
-                try:
-                    header_check.check_one_header(path, root, places)
-                    said[path.relative_to(root).as_posix()] = "passes"
-                except header_check.HeaderCheckError as error:
-                    said[path.relative_to(root).as_posix()] = str(error)
+                for off, change in rules.items():
+                    try:
+                        with change:
+                            header_check.check_one_header(path, root, places)
+                        said[off][path.relative_to(root).as_posix()] = "passes"
+                    except header_check.HeaderCheckError as error:
+                        said[off][path.relative_to(root).as_posix()] = str(error)
         unmarked = "declaration 'native' exposes unmarked 'void *' in 'void *' (mark with IM_MEMORY or IM_CONTEXT)"
-        self.assertEqual(said, {
+        whole = {
             "include/impossible/handle_in_a_field.h": "include/impossible/handle_in_a_field.h:6: exported header must not declare Windows/COM type 'HWND__'",
             "ui/interface_in_a_callback.h": "ui/interface_in_a_callback.h:5: exported header must not declare Windows/COM type 'IUnknown'",
             "include/impossible/unmarked_pointer.h": f"include/impossible/unmarked_pointer.h:7: {unmarked}",
             "parts/png/unmarked_pointer.h": f"parts/png/unmarked_pointer.h:7: {unmarked}",
-            "include/impossible/base.h": "passes", "ui/host.h": "passes", "parts/png/png.h": "passes"})
+            "include/impossible/base.h": "passes", "ui/host.h": "passes", "parts/png/png.h": "passes"}
+        self.assertEqual(said, {"none": whole, "names of Windows": {name: "passes" if "Windows/COM" in fault else fault for name, fault in whole.items()},
+                                "markers": {name: "passes" if "unmarked" in fault else fault for name, fault in whole.items()}})
         given = {path.relative_to(ROOT).as_posix() for path, _, _ in check_parts.exported_headers(ROOT)}
         self.assertLessEqual({"include/impossible/base.h", "ui/host.h", "parts/png/png.h"}, given)  # the build looks at them too
 

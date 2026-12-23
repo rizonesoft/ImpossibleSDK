@@ -56,6 +56,9 @@ class Verdict(unittest.TestCase):
             self.assertEqual(limits.judge({name: value}, {name: most}), [])
             self.assertEqual(limits.judge({name: value}, {name: most + 1}),
                              [f"{limits.SAID[name]}: {value} KB, and the limit of {most + 1} KB is far above it: write {-(-value * 11 // 10)}"])
+            # With Direct3D the memory of the driver depends on the computer, and the size of the file does not.
+            self.assertEqual(bool(limits.judge({name: value, "direct3d": True}, {name: most + 1})), name == "file_kb")
+            self.assertEqual(len(limits.judge({name: value, "direct3d": True}, {name: value - 1})), 1)
 
     def test_what_a_program_uses_counts_only_while_it_still_answers(self):
         program = limits.Program.__new__(limits.Program)

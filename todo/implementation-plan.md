@@ -8,7 +8,7 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 63 | Checklist items: 346
+Sections: 64 | Checklist items: 351
 
 | Status | Reference   | Deliverable                                       | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------------- | ----------------------------- | ----- |
@@ -75,6 +75,7 @@ Sections: 63 | Checklist items: 346
 | [ ]    | D09 T03 §10 | Device loss at present and on resize              | windows-host, display-session | 4     |
 | [ ]    | D09 T03 §11 | Effective tier and the GPU planted cases          | windows-host                  | 4     |
 | [ ]    | D09 T03 §12 | GPU tier docs and the OS need                     | none                          | 4     |
+| [ ]    | D09 T03 §13 | A hidden canvas asks nothing until it is seen     | windows-host                  | 5     |
 
 ### Phase 2: First controls
 
@@ -356,6 +357,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 106/294 verified sections, 65 ready to run now.
+Progress: 106/295 verified sections, 65 ready to run now.
 
-Checklist: 750/2112 items completed (includes Commit items).
+Checklist: 749/2117 items completed (includes Commit items).
