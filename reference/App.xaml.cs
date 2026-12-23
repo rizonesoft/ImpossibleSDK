@@ -138,6 +138,7 @@ public partial class App : Application
         string? casesPath = null;
         bool nativeClipProbe = false;
         bool contrastFourProbe = false;
+        bool scrollTrace = false;
         for (int i = 2; i < cli.Length; i++)
         {
             if (cli[i] == "--cases" && i + 1 < cli.Length)
@@ -147,6 +148,10 @@ public partial class App : Application
             else if (cli[i] == "--native-clipboard-probe")
             {
                 nativeClipProbe = true;
+            }
+            else if (cli[i] == "--scroll-trace")
+            {
+                scrollTrace = true;
             }
             else if (cli[i] == "--contrast-four-controls")
             {
@@ -165,6 +170,10 @@ public partial class App : Application
             if (nativeClipProbe)
             {
                 await RunNativeClipboardProbeAsync(canvas, folder);
+            }
+            else if (scrollTrace)
+            {
+                await ScrollTrace.RunAsync(window, canvas, folder);
             }
             else if (contrastFourProbe)
             {

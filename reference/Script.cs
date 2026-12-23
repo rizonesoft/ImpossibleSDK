@@ -54,6 +54,8 @@ public static class Script
     private const uint MOUSEEVENTF_MOVE = 0x0001;
     private const uint MOUSEEVENTF_LEFTDOWN = 0x0002;
     private const uint MOUSEEVENTF_LEFTUP = 0x0004;
+    private const uint MOUSEEVENTF_WHEEL = 0x0800;
+    private const uint MOUSEEVENTF_HWHEEL = 0x1000;
     private const uint MOUSEEVENTF_ABSOLUTE = 0x8000;
     private const uint MOUSEEVENTF_VIRTUALDESK = 0x4000;
     private const uint KEYEVENTF_KEYUP = 0x0002;
@@ -360,6 +362,37 @@ public static class Script
         {
             throw new InvalidOperationException($"SendInput(mouse) failed (err={Marshal.GetLastWin32Error()})");
         }
+    }
+
+    /// <summary>One turn of the wheel over the middle of the target, with Shift or Ctrl held when asked.</summary>
+    internal static void SendWheel(Window window, FrameworkElement target, int delta, bool sideways, VirtualKey held = VirtualKey.None)
+    {
+        EnsureForeground(WindowNative.GetWindowHandle(window), "wheel");
+        SendMouse(TargetScreenPoint(window, target, null, null, true, "wheel"), MOUSEEVENTF_MOVE);
+        var turn = new INPUT { type = INPUT_MOUSE, u = new INPUTUNION { mi = new MOUSEINPUT { mouseData = unchecked((uint)delta), dwFlags = sideways ? MOUSEEVENTF_HWHEEL : MOUSEEVENTF_WHEEL } } };
+        if (held != VirtualKey.None) SendKey((ushort)held, false);
+        try
+        {
+            if (SendInput(1, new[] { turn }, Marshal.SizeOf<INPUT>()) != 1)
+                throw new InvalidOperationException($"SendInput(wheel) failed (err={Marshal.GetLastWin32Error()})");
+        }
+        finally
+        {
+            if (held != VirtualKey.None) SendKey((ushort)held, true);
+        }
+    }
+
+    internal enum Finger { Down, Move, Up }
+
+    internal static void Touch(Window window, FrameworkElement target, double x, double y, Finger what)
+    {
+        EnsureForeground(WindowNative.GetWindowHandle(window), "touch");
+        SendTouch(TargetScreenPoint(window, target, x, y, what == Finger.Down, "touch"), what switch
+        {
+            Finger.Down => POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT,
+            Finger.Move => POINTER_FLAG_UPDATE | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT,
+            _ => POINTER_FLAG_UP,
+        });
     }
 
     private static void SendKey(ushort vk, bool keyUp)

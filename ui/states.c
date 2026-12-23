@@ -200,7 +200,9 @@ static bool entry_eval_value(const im_state_machine *sm, const im_state_entry *e
         if (e->anim->kind == IM_ANIM_OBJECT_KEYFRAMES) {
             im_template_value raw;
             if (!im_anim_eval_object(e->anim, sm->tables.keyframes, e->start_ms, now_ms, rm, &raw)) {
-                return false;
+                /* Before its first keyframe an animation shows what stood there when it began, so a scroll bar stays for its delay. */
+                if (e->setter_val.kind == IM_TVAL_NONE) return false;
+                raw = e->setter_val;
             }
             return resolve_binding(sm, &raw, out_val);
         }
@@ -438,10 +440,14 @@ typedef struct anim_capture {
     im_fixed f1;
     im_fixed f2;
     uint32_t c0;
+    im_template_value object; /* what an object animation takes the place of: IM_TVAL_NONE when only the base stood there */
 } anim_capture;
 
+static bool sample_raw_value_no_bt(const im_state_machine *sm, const char *target, const char *property,
+    uint32_t now_ms, im_template_value *out_val, bool *out_from_state);
+
 static anim_capture capture_anim_start(const im_state_machine *sm, const im_template_anim *a, uint32_t now_ms) {
-    anim_capture cap = {0, 0, 0, 0u};
+    anim_capture cap = {.object = {.kind = IM_TVAL_NONE}};
     if (!sm || !a) return cap;
     switch (a->kind) {
     case IM_ANIM_COLOR_KEYFRAMES:
@@ -473,8 +479,13 @@ static anim_capture capture_anim_start(const im_state_machine *sm, const im_temp
     case IM_ANIM_FADE_OUT_THEME:
         cap.f0 = im_states_sample_fixed(sm, a->target_name, "Opacity", now_ms, IM_ONE);
         break;
+    case IM_ANIM_OBJECT_KEYFRAMES: {
+        im_template_value now;
+        bool from_state = false;
+        if (sample_raw_value_no_bt(sm, a->target_name, a->target_property, now_ms, &now, &from_state) && from_state) cap.object = now;
+        break;
+    }
     case IM_ANIM_REPOSITION_THEME:
-    case IM_ANIM_OBJECT_KEYFRAMES:
         break;
     }
     return cap;
@@ -604,7 +615,7 @@ static void add_anim_entries_captured(im_state_machine *sm, uint8_t group_index,
         im_state_entry e = {
             .kind = IM_SENTRY_ANIM, .group_index = group_index, .from_transition = from_transition,
             .snapped = sm->reduced_motion, .target = anim->target_name, .property = anim->target_property,
-            .anim = anim, .start_ms = now_ms, .duration_ms = dur
+            .anim = anim, .setter_val = cap.object, .start_ms = now_ms, .duration_ms = dur
         };
         add_entry(sm, e);
         return;

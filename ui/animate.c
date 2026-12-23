@@ -182,11 +182,18 @@ im_fixed im_template_value_to_fixed(const im_template_value *val, const im_palet
     return fallback;
 }
 
+/* False while a BeginTime has not passed; then the time since. */
+static bool begun(const im_template_anim *anim, uint32_t *elapsed) {
+    if (*elapsed < anim->begin_ms) return false;
+    *elapsed -= anim->begin_ms;
+    return true;
+}
+
 uint32_t im_anim_duration_ms(const im_template_anim *anim, const im_template_keyframe *keyframes) {
     if (!anim) return 0u;
     switch (anim->kind) {
     case IM_ANIM_DOUBLE:
-        return anim->duration_ms;
+        return anim->begin_ms + anim->duration_ms;
     case IM_ANIM_OBJECT_KEYFRAMES:
     case IM_ANIM_DOUBLE_KEYFRAMES:
     case IM_ANIM_COLOR_KEYFRAMES: {
@@ -197,7 +204,7 @@ uint32_t im_anim_duration_ms(const im_template_anim *anim, const im_template_key
                 if (kt > max_t) max_t = kt;
             }
         }
-        return max_t;
+        return anim->begin_ms + max_t;
     }
     case IM_ANIM_REPOSITION_THEME:
         return anim->duration_ms ? anim->duration_ms : IM_REPOSITION_DURATION_MS;
@@ -219,6 +226,7 @@ im_fixed im_anim_eval_fixed(const im_template_anim *anim, const im_template_keyf
     im_fixed start_val, uint32_t start_ms, uint32_t now_ms, bool reduced_motion) {
     if (!anim) return start_val;
     uint32_t elapsed = im_anim_elapsed_ms(start_ms, now_ms);
+    if (!reduced_motion && !begun(anim, &elapsed)) return start_val;
 
     switch (anim->kind) {
     case IM_ANIM_DOUBLE: {
@@ -306,6 +314,7 @@ uint32_t im_anim_eval_color(const im_template_anim *anim, const im_template_keyf
         return im_template_value_to_argb(&kfs[anim->kf_count - 1u].value, palette);
     }
     uint32_t elapsed = im_anim_elapsed_ms(start_ms, now_ms);
+    if (!begun(anim, &elapsed)) return start_argb;
     uint32_t prev_argb = start_argb;
     uint32_t prev_t = 0u;
     for (uint16_t i = 0; i < anim->kf_count; i++) {
@@ -334,6 +343,7 @@ bool im_anim_eval_object(const im_template_anim *anim, const im_template_keyfram
         return true;
     }
     uint32_t elapsed = im_anim_elapsed_ms(start_ms, now_ms);
+    if (!begun(anim, &elapsed)) return false;
     bool found = false;
     for (uint16_t i = 0; i < anim->kf_count; i++) {
         if (elapsed >= kfs[i].key_time_ms) {

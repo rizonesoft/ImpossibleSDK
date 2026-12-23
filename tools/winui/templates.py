@@ -84,6 +84,9 @@ ELEMENT_KINDS = {
     "RelativePanel": "IM_ELEM_RELATIVE_PANEL",
     "VariableSizedWrapGrid": "IM_ELEM_VARIABLE_SIZED_WRAP_GRID",
     "ItemsWrapGrid": "IM_ELEM_ITEMS_WRAP_GRID",
+    "ScrollPresenter": "IM_ELEM_SCROLL_PRESENTER",
+    "ScrollContentPresenter": "IM_ELEM_SCROLL_CONTENT_PRESENTER",
+    "ScrollBar": "IM_ELEM_SCROLL_BAR",
 }
 
 _XAML_IDENT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -222,10 +225,10 @@ KEYFRAME_KINDS = {
 }
 
 ANIMATION_ATTRS = {
-    "DoubleAnimation": {"Storyboard.TargetName", "Storyboard.TargetProperty", "Duration", "From", "To", "EnableDependentAnimation"},
-    "DoubleAnimationUsingKeyFrames": {"Storyboard.TargetName", "Storyboard.TargetProperty", "Duration", "EnableDependentAnimation"},
-    "ObjectAnimationUsingKeyFrames": {"Storyboard.TargetName", "Storyboard.TargetProperty", "Duration"},
-    "ColorAnimationUsingKeyFrames": {"Storyboard.TargetName", "Storyboard.TargetProperty", "Duration", "EnableDependentAnimation"},
+    "DoubleAnimation": {"Storyboard.TargetName", "BeginTime", "Storyboard.TargetProperty", "Duration", "From", "To", "EnableDependentAnimation"},
+    "DoubleAnimationUsingKeyFrames": {"Storyboard.TargetName", "BeginTime", "Storyboard.TargetProperty", "Duration", "EnableDependentAnimation"},
+    "ObjectAnimationUsingKeyFrames": {"Storyboard.TargetName", "BeginTime", "Storyboard.TargetProperty", "Duration"},
+    "ColorAnimationUsingKeyFrames": {"Storyboard.TargetName", "BeginTime", "Storyboard.TargetProperty", "Duration", "EnableDependentAnimation"},
     "RepositionThemeAnimation": {"TargetName", "Duration", "FromHorizontalOffset", "FromVerticalOffset"},
     "FadeInThemeAnimation": {"TargetName", "Duration"},
     "FadeOutThemeAnimation": {"TargetName", "Duration"},
@@ -248,6 +251,10 @@ KEYFRAME_ATTRS = {
     "EasingDoubleKeyFrame": {"KeyTime", "Value"},
     "LinearColorKeyFrame": {"KeyTime", "Value"},
 }
+
+TIME_PROPS = ("KeyTime", "Duration", "GeneratedDuration", "BeginTime")
+
+SCROLLING_INDICATOR_MODES = {"None", "TouchIndicator", "MouseIndicator"}
 
 BINDING_MODES = {"OneWay", "TwoWay", "OneTime"}
 
@@ -367,6 +374,13 @@ NON_UI_ELEMENTS = {
     "SlideNavigationTransitionInfo", "SuppressNavigationTransitionInfo",
 }
 
+# What a ScrollView hands to the ScrollPresenter of its template (controls/dev/Generated/ScrollView.properties.h).
+SCROLL_VIEW_PROPS = {
+    "CanContentRenderOutsideBounds", "ContentOrientation", "HorizontalAnchorRatio", "HorizontalScrollChainMode",
+    "HorizontalScrollMode", "HorizontalScrollRailMode", "IgnoredInputKinds", "MaxZoomFactor", "MinZoomFactor",
+    "VerticalAnchorRatio", "VerticalScrollChainMode", "VerticalScrollMode", "VerticalScrollRailMode", "ZoomChainMode", "ZoomMode",
+}
+
 ELEMENT_OWN_PROPS = {
     "Grid": PANEL_PROPS | {
         "BackgroundSizing", "BorderBrush", "BorderThickness", "ColumnSpacing",
@@ -406,6 +420,8 @@ ELEMENT_OWN_PROPS = {
     "Button": CONTENT_CONTROL_PROPS | {"ClickMode", "Command", "CommandParameter", "Flyout", "ToolTipService.ToolTip"},
     "ScrollViewer": CONTENT_CONTROL_PROPS | {
         "BringIntoViewOnFocusChange", "CanContentRenderOutsideBounds",
+        "ComputedHorizontalScrollBarVisibility", "ComputedVerticalScrollBarVisibility",
+        "HorizontalOffset", "ScrollableHeight", "ScrollableWidth", "VerticalOffset", "ViewportHeight", "ViewportWidth",
         "HorizontalAnchorRatio", "HorizontalScrollBarVisibility", "HorizontalScrollMode",
         "HorizontalSnapPointsAlignment", "HorizontalSnapPointsType",
         "IsDeferredScrollingEnabled", "IsHorizontalRailEnabled", "IsHorizontalScrollChainingEnabled",
@@ -480,6 +496,14 @@ ELEMENT_OWN_PROPS = {
         "Orientation", "ItemWidth", "ItemHeight", "MaximumRowsOrColumns",
         "GroupPadding", "AreStickyGroupHeadersEnabled", "CacheLength", "GroupHeaderPlacement",
     },
+    # Declared by ScrollPresenter itself, which is a FrameworkElement and no Control.
+    "ScrollPresenter": SCROLL_VIEW_PROPS | {"Background", "Content"},
+    "ScrollContentPresenter": CONTENT_PRESENTER_PROPS | {"CanContentRenderOutsideBounds", "SizesContentToTemplatedParent"},
+    "ScrollBar": CONTROL_PROPS | {"IndicatorMode", "LargeChange", "Maximum", "Minimum", "Orientation", "SmallChange", "Value", "ViewportSize"},
+    "controls:ScrollView": CONTROL_PROPS | SCROLL_VIEW_PROPS | {
+        "ComputedHorizontalScrollBarVisibility", "ComputedHorizontalScrollMode", "ComputedVerticalScrollBarVisibility",
+        "ComputedVerticalScrollMode", "Content", "HorizontalScrollBarVisibility", "VerticalScrollBarVisibility",
+    },
     "ItemsPresenter": {"Footer", "FooterTemplate", "FooterTransitions", "Header", "HeaderTemplate", "HeaderTransitions", "Padding"},
     "RowDefinition": {"Height", "MinHeight", "MaxHeight"},
     "ColumnDefinition": {"Width", "MinWidth", "MaxWidth"},
@@ -527,6 +551,9 @@ ELEMENT_TYPES = {
     "VariableSizedWrapGrid": {"VariableSizedWrapGrid", "Panel", "FrameworkElement", "UIElement"},
     "ItemsWrapGrid": {"ItemsWrapGrid", "Panel", "FrameworkElement", "UIElement"},
     "ItemsPresenter": {"ItemsPresenter", "FrameworkElement", "UIElement"},
+    "ScrollPresenter": {"ScrollPresenter", "FrameworkElement", "UIElement"},
+    "ScrollContentPresenter": {"ScrollContentPresenter", "ContentPresenter", "FrameworkElement", "UIElement"},
+    "ScrollBar": {"ScrollBar", "RangeBase", "Control", "FrameworkElement", "UIElement"},
     "RowDefinition": {"RowDefinition"},
     "ColumnDefinition": {"ColumnDefinition"},
     "TranslateTransform": {"TranslateTransform", "Transform"},
@@ -586,6 +613,8 @@ TARGET_STYLES = [
     ("controls/dev/CommonStyles/MenuFlyout_themeresources.xaml", "DefaultMenuFlyoutPresenterStyle", "MenuFlyoutPresenter", "IM_TEMPLATE_MENU_PRESENTER"),
     ("controls/dev/RadioMenuFlyoutItem/RadioMenuFlyoutItem_themeresources.xaml", "DefaultRadioMenuFlyoutItemStyle", "controls:RadioMenuFlyoutItem", "IM_TEMPLATE_MENU_RADIO"),
     ("controls/dev/CommonStyles/ContentDialog_themeresources.xaml", "DefaultContentDialogStyle", "ContentDialog", "IM_TEMPLATE_CONTENT_DIALOG"),
+    ("controls/dev/ScrollView/ScrollView.xaml", "DefaultScrollViewStyle", "controls:ScrollView", "IM_TEMPLATE_SCROLL_VIEW"),
+    ("controls/dev/CommonStyles/ScrollViewer_themeresources.xaml", "DefaultScrollViewerStyle", "ScrollViewer", "IM_TEMPLATE_SCROLL_VIEWER"),
 ]
 
 
@@ -743,6 +772,10 @@ def parse_xaml(text, filename):
             elif el_ns == ns_pres:
                 if el_local in ("Boolean", "Double", "Int32", "String"):
                     raise TemplateError(f"{filename}:{base_line}: XAML primitive {el_local!r} must use the x: namespace")
+                if el_local == "ScrollPresenter":
+                    raise TemplateError(f"{filename}:{base_line}: ScrollPresenter must use the namespace of its assembly, {OWNER_NAMESPACE[el_local]!r}")
+            elif el_local == "ScrollPresenter" and el_ns == OWNER_NAMESPACE[el_local]:
+                pass  # the one element of these templates that the presentation namespace does not hold
             else:
                 raise TemplateError(f"{filename}:{base_line}: unsupported element namespace {el_ns!r} for {el_local!r}")
         else:
@@ -871,6 +904,7 @@ TYPE_PROPS = {
         "ItemContainerStyleSelector", "ItemContainerTransitions", "ItemTemplate",
         "ItemTemplateSelector", "ItemsPanel", "ItemsSource",
     },
+    "RangeBase": COMMON_UI_PROPS | CONTROL_PROPS | {"LargeChange", "Maximum", "Minimum", "SmallChange", "Value"},
     "Selector": COMMON_UI_PROPS | CONTROL_PROPS | {
         "DisplayMemberPath", "GroupStyleSelector", "IsSynchronizedWithCurrentItem",
         "ItemContainerStyle", "ItemContainerStyleSelector", "ItemContainerTransitions",
@@ -935,6 +969,10 @@ OWNER_NAMESPACE = {
     "Selector": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "SelectorItem": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "Thumb": "using:Microsoft.UI.Xaml.Controls.Primitives",
+    "RangeBase": "using:Microsoft.UI.Xaml.Controls.Primitives",
+    "ScrollBar": "using:Microsoft.UI.Xaml.Controls.Primitives",
+    "ScrollPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
+    "ScrollContentPresenter": "using:Microsoft.UI.Xaml.Controls",
     "ListViewItemPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
     "Shape": "using:Microsoft.UI.Xaml.Shapes",
     "Rectangle": "using:Microsoft.UI.Xaml.Shapes",
@@ -1512,7 +1550,7 @@ class Compiler:
                 if key in self.values:
                     return {"kind": "IM_TVAL_THEME_VALUE", "a": 0, "b": 0, "c": 0, "d": 0, "text": f"IM_VALUE_{key}", "fallback": None}
                 tag, res_text, _item = self.resolve_string_resource(key, file, line)
-                if prop_name in ("KeyTime", "Duration", "GeneratedDuration") or tag == "Duration":
+                if prop_name in TIME_PROPS or tag == "Duration":
                     ms = parse_duration_ms(res_text, file, line)
                     return {"kind": "IM_TVAL_DURATION_MS", "a": ms, "b": 0, "c": 0, "d": 0, "text": key, "fallback": None}
                 if prop_name == "KeySpline" or tag == "KeySpline":
@@ -1556,7 +1594,7 @@ class Compiler:
                 raise TemplateError(f"{file}:{line}: unmapped private-use icon glyph U+{cp:04X}")
             return {"kind": "IM_TVAL_ICON", "a": 0, "b": 0, "c": 0, "d": 0, "text": icon_id, "fallback": None}
 
-        if prop_name in ("KeyTime", "Duration", "GeneratedDuration"):
+        if prop_name in TIME_PROPS:
             ms = parse_duration_ms(text, file, line)
             return {"kind": "IM_TVAL_DURATION_MS", "a": ms, "b": 0, "c": 0, "d": 0, "text": None, "fallback": None}
         if prop_name == "KeySpline":
@@ -1700,6 +1738,10 @@ class Compiler:
         if dur_raw is not None:
             dv = self.parse_value(dur_raw, "Duration", node.file, node.attr_line("Duration"))
             duration_ms = dv["a"]
+        begin_ms = 0
+        begin_raw = node.take("BeginTime")
+        if begin_raw is not None:
+            begin_ms = self.parse_value(begin_raw, "BeginTime", node.file, node.attr_line("BeginTime"))["a"]
         empty_v = {"kind": "IM_TVAL_NONE", "a": 0, "b": 0, "c": 0, "d": 0, "text": None, "fallback": None}
         has_from_y = False
         from_y_v = empty_v
@@ -1783,6 +1825,11 @@ class Compiler:
                     if inner.tag == "Visibility" or (inner.tag == "Boolean" and inner.ns == "http://schemas.microsoft.com/winfx/2006/xaml"):
                         val = self.parse_value(inner.text, inner.tag, inner.file, inner.line)
                         has_val = True
+                    elif inner.tag == "ScrollingIndicatorMode":
+                        if (inner.text or "").strip() not in SCROLLING_INDICATOR_MODES or target_prop != "IndicatorMode":
+                            raise TemplateError(f"{inner.file}:{inner.line}: invalid ScrollingIndicatorMode {inner.text!r} for {target_prop!r}")
+                        val = self.parse_value(inner.text, "IndicatorMode", inner.file, inner.line)
+                        has_val = True
                     else:
                         raise TemplateError(f"{inner.file}:{inner.line}: unknown keyframe value element {inner.tag!r}")
                     if len(sub.children) > 1:
@@ -1802,6 +1849,7 @@ class Compiler:
             "target_name": target_name,
             "target_property": target_prop,
             "duration_ms": duration_ms,
+            "begin_ms": begin_ms,
             "direction": direction,
             "has_from": has_from,
             "has_from_y": has_from_y,
@@ -2503,7 +2551,7 @@ def compile_checkout(checkout):
         archive = subprocess.run(
             ["git", "-c", f"safe.directory={safe_dir}", "-C", str(checkout), "archive", "--format=tar", PIN["commit"], "--",
              PIN["base"], PIN["controls"].split("*")[0].rstrip("/"),
-             *res_mod.EXTRA_DICTIONARIES, "controls/dev/TitleBar/TitleBar.xaml"],
+             *res_mod.EXTRA_DICTIONARIES, "controls/dev/TitleBar/TitleBar.xaml", "controls/dev/ScrollView/ScrollView.xaml"],
             capture_output=True, check=True,
         ).stdout
         with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
@@ -2608,7 +2656,7 @@ def emit(compiler):
         hf = "true" if a["has_from"] else "false"
         hfy = "true" if a["has_from_y"] else "false"
         ht = "true" if a["has_to"] else "false"
-        c.append(f"    {{{a['kind']}, {c_str(a['target_name'])}, {c_str(a['target_property'])}, {a['duration_ms']}, {a['direction']}, {hf}, {hfy}, {ht}, {format_val_c(a['from'])}, {format_val_c(a['from_y'])}, {format_val_c(a['to'])}, {a['kf_start']}, {a['kf_count']}}},\n")
+        c.append(f"    {{{a['kind']}, {c_str(a['target_name'])}, {c_str(a['target_property'])}, {a['duration_ms']}, {a['begin_ms']}, {a['direction']}, {hf}, {hfy}, {ht}, {format_val_c(a['from'])}, {format_val_c(a['from_y'])}, {format_val_c(a['to'])}, {a['kf_start']}, {a['kf_count']}}},\n")
     c.append("};\n\nconst im_template_keyframe im_template_keyframes[] = {\n")
     for kf in compiler.keyframes:
         sp = ", ".join(str(x) for x in kf["spline"])
@@ -2693,7 +2741,7 @@ def emit_static_tables(compiler, prefix, source_label):
             hf = "true" if a["has_from"] else "false"
             hfy = "true" if a["has_from_y"] else "false"
             ht = "true" if a["has_to"] else "false"
-            out.append(f"    {{{a['kind']}, {c_str(a['target_name'])}, {c_str(a['target_property'])}, {a['duration_ms']}, {a['direction']}, {hf}, {hfy}, {ht}, {format_val_c(a['from'])}, {format_val_c(a['from_y'])}, {format_val_c(a['to'])}, {a['kf_start']}, {a['kf_count']}}},\n")
+            out.append(f"    {{{a['kind']}, {c_str(a['target_name'])}, {c_str(a['target_property'])}, {a['duration_ms']}, {a['begin_ms']}, {a['direction']}, {hf}, {hfy}, {ht}, {format_val_c(a['from'])}, {format_val_c(a['from_y'])}, {format_val_c(a['to'])}, {a['kf_start']}, {a['kf_count']}}},\n")
         out.append("};\n")
     kf_sym = "NULL"
     if compiler.keyframes:
