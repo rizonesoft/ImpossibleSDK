@@ -810,6 +810,15 @@ class Drift(Program):
                 else:
                     program_pages.main()
 
+    def test_a_link_to_the_issues_or_the_download_that_is_gone_is_named(self):
+        manifest = json.loads((self.root / "app.json").read_text(encoding="utf-8"))
+        (self.root / "app.json").write_text(json.dumps({**manifest, "version": "1.2.3"}), encoding="utf-8")
+        asked, files = [], program_pages.site(self.root, members=MEMBERS)
+        gone, unknown = program_pages.outward(files, PAGE["address"], PAGE["repository"], lambda url: asked.append(url) or (404 if url.startswith(PAGE["repository"]) else 200, b""))
+        at = PAGE["repository"]
+        self.assertEqual((gone, unknown), ([f"the website links to {url}, which is not there any more" for url in (at, f"{at}/issues", f"{at}/releases/tag/v1.2.3")], []))
+        self.assertFalse([url for url in asked if "/edit/" in url or "/blob/main/" in url])
+
     def test_a_link_to_another_site_that_is_gone_is_named(self):
         os_site = "https://impossibleos.co/"
         for status, old, unknown in ((404, [f"the website links to {os_site}, which is not there any more"], []), (495, [f"the website links to {os_site}, which has no good certificate"], []), (0, [], [f"the link of the website to {os_site}: no answer"]), (403, [], [])):

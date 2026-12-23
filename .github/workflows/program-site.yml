@@ -49,7 +49,7 @@ jobs:
         if: github.repository == 'rizonesoft/ImpossibleSDK'
         run: |
           mv program SDK
-          python3 SDK/tests/fixtures/sample_program.py program
+          python3 SDK/tests/fixtures/sample_program.py program https://github.com/rizonesoft/ImpossibleSDK
       - name: The program and the SDK it names
         id: program
         run: |

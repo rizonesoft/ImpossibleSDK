@@ -33,11 +33,12 @@ def picture(size, square, ground):
     return png([[v for x in range(size) for v in (square if edge < x < size - edge and edge < y < size - edge else (*ground[:2], ground[2] + x % 9))] for y in range(size)], colour=2)
 
 
-def make(root):
+def make(root, repository=MANIFEST["page"]["repository"]):
+    manifest = {**MANIFEST, "page": {**MANIFEST["page"], "repository": repository}}
     root, icon = Path(root), picture(256, (200, 30, 40), (240, 240, 240))
     files = {"identity/icon-256.png": icon, "identity/icon.ico": struct.pack("<HHHBBBBHHII", 0, 1, 1, 0, 0, 0, 0, 1, 32, len(icon), 22) + icon,
              "docs/screenshots/first-run-light.png": picture(480, (200, 30, 40), (240, 240, 240)), "docs/screenshots/first-run-dark.png": picture(480, (200, 30, 40), (24, 24, 24)),
-             "LICENSE": LICENSE, "app.json": json.dumps(MANIFEST, indent=2).encode()}
+             "LICENSE": LICENSE, "app.json": json.dumps(manifest, indent=2).encode()}
     files.update({f"docs/guide/{name}.md": text.encode() for name, text in GUIDE.items()})
     for name, data in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -45,4 +46,4 @@ def make(root):
 
 
 if __name__ == "__main__":
-    make(sys.argv[1])
+    make(*sys.argv[1:3])  # the folder, and a repository that is there when the links are followed
