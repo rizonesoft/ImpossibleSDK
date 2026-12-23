@@ -1425,7 +1425,7 @@ A program that has slow work of its own to do after an input, such as saving, ha
 - [x] Name §47 in the sample of §19. Done when: its item lists this function. Cheaper substitute: none.
 - [ ] Commit: `windows: a window can be painted at once`
 
-**Checkpoint run 2026-12-23** on the code of `f0d1327c`: `python3 -m unittest -v tests.test_boundary` ran 18 tests, 17 passed and `test_site_publishes_im_memory_and_im_context_headings_and_fresh_first_window` stopped for want of the console sample, which that build had left out; with it built, that test passed alone. Before the function was written the test did not compile (`im_window_paint_now` undeclared). Each planted fault failed `test_paint_now` by name.
+**Checkpoint run 2026-12-23** on the code of `f0d1327c`: `python3 -m unittest -v tests.test_boundary` ran 18 tests in 978 s, OK. A run before it had one error, for want of the console sample, which that build had left out. Before the function was written the test did not compile (`im_window_paint_now` undeclared). Each planted fault failed `test_paint_now` by name.
 
 **Test checkpoint:** `python3 -m unittest tests.test_boundary` passes on Windows, and fails with each of these planted: a return without a paint, always false, always true, a paint within a paint, a paint with nothing asked for, and an event during the call.
 
