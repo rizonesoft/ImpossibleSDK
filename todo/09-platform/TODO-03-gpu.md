@@ -375,44 +375,55 @@ With the first GPU consumer, a Desktop-tier app linking `gpu` must fail, and a c
 
 The site documents the tier, and the OS gets what it needs to implement.
 
+**Corrected 2026-12-23 (plan review):** `gen_imports.py --check` checks nothing yet, a generator that is compared with itself proves no whole list, and a recovery that is only compiled may be wrong. So the bare `--check` covers both generated files, a test reads the page back and compares it with the tier, the guide quotes the recovery from the tested sample, and its own program is a whole project that names the GPU part.
+
 **Phase:** 1
 **Needs:** none
 **Surface:** no
 
+**Threat model:** A page that says something else than the tier does, not an attack. A program that is written after the guide would stop where there is no graphics card, or draw nothing after the card was lost; so the programs of the guide are built from the page itself, and the statuses and the order of closing are those of `include/impossible/gpu.h`. A list for the OS that leaves out a method would let a program in that then stops; so the list is generated from the same file as the build check, and a changed tier with an old page is refused. Nothing of the OS repository is written.
+
 **Build order:**
 
-1. Write `docs/guide/gpu.md`. Done when: the site build compiles its programs.
-2. Write the OS need in `docs/impossible-os-gpu.md`. Done when: it lists functions, resolved names and methods from `abi/tiers.json`.
+1. Write `docs/guide/gpu.md`. Done when: the site build compiles its program, and its recovery is quoted from `samples/gpu/main.c`.
+2. Generate the OS need as `docs/impossible-os-gpu.md`. Done when: a test reads every function, resolved name and method of `abi/tiers.json` back from it, each under its library or interface.
 
-- [ ] Write `docs/guide/gpu.md` with the tier, its rule that every feature has a CPU path, the lost status and the sample. Done when: `tools/site/build.py --check` passes. Cheaper substitute: the design record.
-- [ ] Generate `docs/impossible-os-gpu.md` from `abi/tiers.json` in `tools/gen_imports.py`. Done when: it lists each function, resolved name and method under its interface and regeneration is clean. Cheaper substitute: a hand list.
+- [ ] Write `docs/guide/gpu.md` with the tier, its rule that every feature has a CPU path, the lost status and the sample. It has one whole C and CMake project with `GPU TIER 6`, and quotes the recovery after a loss, the move to a new window and the shader line with `from=`, so that they are the lines the tests of `D09 T03 §9` run. Done when: `python3 tools/site/build.py --check` builds the project and finds the quotes in their files, and `tests.test_boundary.GpuNeedOfImpossibleOS` fails when the project, its `GPU` or a step of the recovery is gone. Cheaper substitute: the design record, or recovery code of the page's own that nothing runs.
+- [ ] Generate `docs/impossible-os-gpu.md` from `abi/tiers.json` with `tools/gen_imports.py --os-need`, and let the bare `--check` compare it and `src/gpu/im_d3d.h`. Done when: the test reads the page back into (kind, library or interface, name) and finds the tier's own set, a page without one function, one resolved name, one method or one `Release` of several is told apart, a changed tier with the old page exits 1 with "is missing or out of date", a new run makes the check exit 0, and the test runs in the normal build. Cheaper substitute: a hand list, or a generator compared with itself.
 - [ ] State in it that reading `resolved` and `methods` is a change to the OS's `scripts/imports.py --needs`, made in the OS import section of the tier and reporting an unprovided method under its interface. Done when: the page says so and the SDK edits nothing in the OS repository. Cheaper substitute: editing the OS repository.
 - [ ] Commit: `docs: the GPU tier and the OS need`
 
-**Test checkpoint:** `python3 tools/site/build.py --check` exits 0 and `python3 tools/gen_imports.py --check` fails when `abi/tiers.json` changes without regeneration.
+**Test checkpoint:** `python3 tools/site/build.py --check` exits 0, `python3 tools/gen_imports.py --check` exits 0 on the kept files and 1 with the page named when `abi/tiers.json` changes without regeneration, and `python3 -m unittest tests.test_boundary.GpuNeedOfImpossibleOS` passes.
 
 ## 13. A hidden canvas asks nothing until it is seen
 
 Behind the lock screen `im_gpu_canvas_present` answers `IM_GPU_HIDDEN`, and a program can only draw again later and ask. The sample does so twice a second, which takes 60 ms of processor time in 10 seconds, six times what a program at rest may take. Windows can say when the window is seen again.
 
+**Corrected 2026-12-23 (plan review):** the threat model stands as it was accepted, and is met this way. The message carries nothing: it makes the whole window due for painting, which Windows joins into one paint, and the paint of the program draws on the canvas that it has then. So a message that is late, doubled or from another program costs one paint at most. Where Windows refuses to tell, a clock of the window of its own paints it every 500 ms until a frame is seen; where it refuses that clock too, a posted message takes its place. A window that comes back from minimized or from the lock screen is painted by what says so already, also when Windows told nothing.
+
 **Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
-**Threat model:** Windows may refuse to tell, tell twice, tell after the canvas or the window is closed, or tell a window that has a new canvas after a lost device. None of these may crash, draw for a canvas that is gone or leave the window without a frame: where Windows does not tell, the program asks as it does today. A message with the same number from another program causes one frame at most.
+**Threat model:** Windows may refuse to tell, tell twice, tell after the canvas or the window is closed, or tell a window that has a new canvas after a lost device. None of these may crash, draw for a canvas that is gone or leave the window without a frame: where Windows does not tell, the window gets a frame twice a second, as the sample asks for today. A message with the same number from another program causes one frame at most.
 
 **Build order:**
 
-1. Ask Windows in `src/gpu/device.c`, with `IDXGIFactory2::RegisterOcclusionStatusWindow`. Done when: a canvas registers its window and its close takes that back.
-2. Take the message in `src/window.c` and ask for a frame. Done when: the sample needs no clock.
+1. Add both methods to the catalogue of `tools/gen_imports.py` and to `abi/tiers.json`. Done when: `--check` is clean.
+2. Ask Windows in `src/gpu/device.c`, with `IDXGIFactory2::RegisterOcclusionStatusWindow`. Done when: a canvas registers its window and its close takes that back with the same number.
+3. Take the message in `src/window.c` and make the window due. Done when: the sample needs no clock.
+4. Start the clock of the window from the canvas where Windows refused. Done when: no program needs to know which of the two it is.
 
-- [ ] Add the two methods to `abi/tiers.json` and generate `src/gpu/im_d3d.h` with `tools/gen_imports.py`. Done when: `--check` is clean. Cheaper substitute: a call through a number in the table.
-- [ ] Register in `src/gpu/device.c` when a canvas opens and take it back when it closes, also after a lost device. Done when: the count of both is equal after 100 canvases and 20 losses in `tests/test_gpu.py`. Cheaper substitute: leaving it to the factory.
-- [ ] Ask for a frame in `src/window.c` when the message comes. Done when: a message sent by the test brings one frame, and one after the canvas closed does no harm. Cheaper substitute: a public message number.
-- [ ] Drop the clock of `samples/gpu/main.c` where Windows tells, and lower `idle_ms` of `hello-gpu.exe` in `tests/program-limits.json` to what is left. Done when: the threads of the sample itself take less than 10 ms in 10 seconds on the private desktop. Cheaper substitute: a longer wait.
+- [x] Add `RegisterOcclusionStatusWindow` (21) and `UnregisterOcclusionStatus` (23) to `tools/gen_imports.py` and `abi/tiers.json`, and generate `src/gpu/im_d3d.h`. Done when: `--check` is clean and a call through each reaches Windows. Cheaper substitute: a call through a number in the table.
+- [x] Register in `src/gpu/device.c` when a canvas opens and take it back when it closes, also after a lost device. Done when: `tests/test_gpu.py` counts 100 and more registrations that worked, each taken back once with its own number, over 100 canvases and 20 losses. Cheaper substitute: leaving it to the factory.
+- [x] Make the window due in `src/window.c` when the message comes, without the frame clock of the program. Done when: a window without `tick` and one with a frame already asked for are both painted once, two messages at once bring one paint, and one after the canvas closed, after the window closed or for a new canvas does no harm. Cheaper substitute: `im_window_request_frame`, which only calls `tick` and takes the place of the clock of the program.
+- [x] Paint every 500 ms from a clock of the window while a canvas is hidden that Windows refused to watch. Done when: with a refused registration paints come one after another and end with the first frame that is seen or with the canvas, and with a refused clock too a posted message brings the next one. Cheaper substitute: leaving it to each program.
+- [x] Hold the way back from minimized and from the lock screen. Done when: a minimized window that is restored presents again without any message of ours, and an unlocked session makes the window due. Cheaper substitute: trusting the message alone.
+- [x] Say in `include/impossible/gpu.h` and `docs/guide/gpu.md` that the paint comes by itself. Done when: neither tells a program to ask. Cheaper substitute: the guide alone.
+- [x] Drop the clock of `samples/gpu/main.c`, and lower `idle_ms` of `hello-gpu.exe` in `tests/program-limits.json` to what is left. Done when: `tools/program_limits.py` measures `own_idle_ms` under 10 for the sample on the private desktop, drawing with Direct3D and hidden, and measures more with the clock put back. Cheaper substitute: a longer wait.
 - [ ] Commit: `sdk: a hidden canvas is told when it is seen`
 
-**Test checkpoint:** `python3 -m unittest tests.test_gpu tests.test_apps.ProgramLimits` exits 0 and the limit of the sample fails when its clock is put back.
+**Test checkpoint:** `python3 -m unittest tests.test_gpu tests.test_apps.ProgramLimits` exits 0, and the measure of the sample goes over its limit when its clock is put back. The way from hidden to seen is run on GitHub, whose machine has no person at it: a second desktop is shown there and taken away again, and the canvas presents by itself.
 
 ## Verification
 

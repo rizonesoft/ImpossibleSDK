@@ -331,6 +331,7 @@ _TYPE_EQUIV = {
     "uint32_t": "UINT",
     "uint8_t": "UINT8",
     "ULONG": "UINT",
+    "DWORD": "UINT",
     "int32_t": "INT",
     "float": "FLOAT",
     "size_t": "SIZE_T",
@@ -444,6 +445,77 @@ def _layout_checks(im_d3d_text):
     return checks
 
 
+def _pairs_of_the_tier(tier):
+    return {(kind, owner, name) for kind in ("functions", "resolved", "methods") for owner, names in tier[kind].items() for name in names}
+
+
+def _page_of_the_tier(page):
+    """What the page says, read back: (kind, library or interface, name)."""
+    imported, looked_up, methods = re.split(r"^## (?:Functions|Names|Methods)[^\n]*\n", page, flags=re.M)[1:]
+    pairs = {(kind, dll, name) for kind, part in (("functions", imported), ("resolved", looked_up))
+             for dll, names in re.findall(r"^- `(\S+?)`: (.*)$", part, re.M) for name in re.findall(r"`(\w+)`", names)}
+    for part in re.split(r"^### ", methods.split("\n## ")[0], flags=re.M)[1:]:
+        pairs |= {("methods", part.split()[0], name) for name in re.findall(r"^- `(\w+)`$", part, re.M)}
+    return pairs
+
+
+class GpuNeedOfImpossibleOS(unittest.TestCase):
+    def check(self, *more):
+        return _run_kill_tree([sys.executable, "-B", str(ROOT / "tools/gen_imports.py"), "--check", *map(str, more)])
+
+    def test_the_kept_files_are_current(self):
+        told = self.check()
+        self.assertEqual(told.returncode, 0, told.stderr)
+
+    def test_nothing_can_be_left_out_of_the_page(self):
+        """Compared with the tier by itself, not with what the generator writes: one of each kind left out is missed."""
+        tier = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))["tiers"][6]
+        page = (ROOT / "docs/impossible-os-gpu.md").read_text(encoding="utf-8")
+        self.assertEqual(_page_of_the_tier(page), _pairs_of_the_tier(tier))
+        for left_out in (", `LoadLibraryW`", "- `d3d11.dll`: `D3D11CreateDevice`\n", "- `Flush`\n", "### ID3D11Buffer\n\n- `Release`\n"):
+            self.assertEqual(page.count(left_out), 1, left_out)
+            self.assertTrue(_page_of_the_tier(page.replace(left_out, "")) < _pairs_of_the_tier(tier), left_out)
+
+    def test_the_guide_shows_a_whole_program_and_the_tested_recovery(self):
+        guide = (ROOT / "docs/guide/gpu.md").read_text(encoding="utf-8")
+        blocks = re.findall(r"^```(\w+) (\w+)=(\S+)\n(.*?)^```", guide, re.M | re.S)
+        project = {language: code for language, kind, _, code in blocks if kind == "project"}
+        self.assertRegex(project["cmake"], r"impossible_add_program\(\w+ \w+ GPU TIER 6 ")
+        self.assertIn("im_gpu_open(", project["c"])
+        quoted = [code for _, kind, name, code in blocks if (kind, name) == ("from", "samples/gpu/main.c")]
+        sample = (ROOT / "samples/gpu/main.c").read_text(encoding="utf-8")
+        for name in ("static bool card_did_it(", "static void move_out("):  # whole, from the name to the brace that closes it
+            start = sample.index(name)
+            self.assertTrue(any(sample[start:sample.index("\n}\n", start) + 3] in code for code in quoted), name)
+        self.assertIn("impossible_add_shader(", "".join(code for _, kind, _, code in blocks if kind == "from"))
+
+    def test_a_changed_tier_or_page_is_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tiers = json.loads((ROOT / "abi/tiers.json").read_text(encoding="utf-8"))
+            tiers["tiers"][6]["methods"]["ID3D11DeviceContext"].remove("Flush")
+            changed = Path(folder, "tiers.json")
+            changed.write_text(json.dumps(tiers), encoding="utf-8")
+            told = self.check("--tiers", changed, "--os-need", ROOT / "docs/impossible-os-gpu.md")
+            self.assertEqual(told.returncode, 1, told.stdout)
+            self.assertIn("impossible-os-gpu.md is missing or out of date", told.stderr)
+            told = self.check("--tiers", changed)
+            self.assertEqual(told.returncode, 1, told.stdout)
+            self.assertIn("im_d3d.h is out of date", told.stderr)
+            self.assertIn("impossible-os-gpu.md is missing or out of date", told.stderr)
+            made = Path(folder, "made.md")
+            self.assertEqual(_run_kill_tree([sys.executable, "-B", str(ROOT / "tools/gen_imports.py"), "--tiers", str(changed), "--os-need", str(made)]).returncode, 0)
+            self.assertEqual(self.check("--tiers", changed, "--os-need", made).returncode, 0)
+            self.assertNotIn("`Flush`", made.read_text(encoding="utf-8"))
+            del tiers["tiers"][6]["shaders"]
+            changed.write_text(json.dumps(tiers), encoding="utf-8")
+            told = self.check("--tiers", changed)
+            self.assertEqual(told.returncode, 1, told.stderr)
+            self.assertIn("gen_imports: ", told.stderr)
+            self.assertNotIn("Traceback", told.stderr)
+            self.assertEqual(self.check("--os-need", Path(folder, "no-page.md")).returncode, 1)
+            self.assertFalse(Path(folder, "no-page.md").exists())
+
+
 class GpuMethodHeaderBoundary(unittest.TestCase):
     def test_d3d_header_generation_check_and_refusals(self):
         d3d_h = ROOT / "src" / "gpu" / "im_d3d.h"
@@ -527,7 +599,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
     def test_vtable_slots_struct_layouts_signatures_and_iids_match_pinned_headers(self):
         by_iface, resolved_pairs = gen_imports.collect_gpu_contract()
         total_methods = sum(len(v) for v in by_iface.values())
-        self.assertEqual(total_methods, 73)
+        self.assertEqual(total_methods, 75)
 
         # 1. Verify ALL COM method signatures and BOTH resolved prototypes against pinned llvm-mingw headers.
         llvm_root = _pinned_llvm()
@@ -1668,6 +1740,10 @@ class OpaqueWindowBoundary(unittest.TestCase):
         src = (ROOT / "src" / "window.c").read_text(encoding="utf-8")
         # Strip C block/line comments so comments mentioning InvalidateRect do not false-positive.
         stripped = re.sub(r"/\*.*?\*/|//[^\n]*", "", src, flags=re.S)
+        # The one that any thread may call knows only the handle: it cannot read the state that the owner's way checks.
+        away = re.search(r"^void im_window_look_again\([^)]*\) \{\n.*?^\}", stripped, re.S | re.M).group(0)
+        self.assertEqual(away.count("InvalidateRect("), 1)
+        stripped = stripped.replace(away, "")
         matches = list(re.finditer(r"\bInvalidateRect\s*\(", stripped))
         self.assertEqual(len(matches), 1, f"expected exactly 1 InvalidateRect( call in src/window.c, found {len(matches)}")
         fn = re.search(r"static\s+bool\s+window_invalidate_native\s*\([^)]*\)\s*\{", stripped)

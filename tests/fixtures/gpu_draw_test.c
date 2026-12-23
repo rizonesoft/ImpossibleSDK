@@ -1,7 +1,9 @@
 /* Draws with the gpu part and holds every pixel against numbers that are worked out here, never against another draw.
    gpu-draw-test.exe card | software [window | screen]: which device, and whether the cases of a window run too. With screen it
-   does nothing but show a picture in front of everything and read it off the screen, so only the live tests ask for that. */
+   does nothing but show a picture in front of everything, read it off the screen and hide it behind another desktop, so only
+   the live tests ask for that. */
 #include <impossible/base.h>
+#include <impossible/file.h>
 #include <impossible/gpu.h>
 #include <impossible/thread.h>
 #include <impossible/window.h>
@@ -13,6 +15,8 @@
 typedef intptr_t (*farproc)(void);
 __declspec(dllimport) void *LoadLibraryW(const wchar_t *name);
 __declspec(dllimport) farproc GetProcAddress(void *module, const char *name);
+
+void im_win_test_fail_next_post(int fail_count);
 
 extern const unsigned char vs_plain[], vs_many[], vs_high[], vs_deep[], vs_number[], ps_picture[], ps_color[];
 extern const unsigned int vs_plain_size, vs_many_size, vs_high_size, vs_deep_size, vs_number_size, ps_picture_size, ps_color_size;
@@ -1591,6 +1595,269 @@ static void removals(void) {
     turn_messages();
 }
 
+/* A hidden canvas (D09 T03 §13). Every paint of this window draws and shows, and Windows answers what the test says. */
+
+static struct {
+    im_gpu *gpu;
+    im_gpu_canvas *canvas;
+    int32_t answer; /* Of the next showings. */
+    int paints, ticks;
+    int shown, hidden; /* With ASKED, what Windows said by itself. */
+} g_seen;
+
+enum { ASKED = -1, SHOWN = 0, NOT_SEEN = 0x087A0001 }; /* Windows itself, S_OK and DXGI_STATUS_OCCLUDED. */
+
+static void paint_and_show(im_window *window, im_canvas *canvas) {
+    (void)window, (void)canvas;
+    static const float black[4] = {0, 0, 0, 1};
+    g_seen.paints++;
+    if (!g_seen.canvas) return;
+    im_gpu_status resized = im_gpu_canvas_resize(g_seen.canvas);
+    if (resized != IM_GPU_HIDDEN) SAME(resized, IM_GPU_OK);
+    if (resized != IM_GPU_OK) return;
+    OK(im_gpu_clear(g_seen.gpu, &(im_gpu_target){.canvas = g_seen.canvas}, black));
+    if (g_seen.answer == ASKED) {
+        im_gpu_status status = im_gpu_canvas_present(g_seen.canvas, false);
+        if (status == IM_GPU_OK) g_seen.shown++;
+        else if (status == IM_GPU_HIDDEN) g_seen.hidden++;
+        else fault(__LINE__, "shown", status, 0);
+        return;
+    }
+    im_test_gpu_answer_next("IDXGISwapChain1_Present", g_seen.answer, 0);
+    SAME(im_gpu_canvas_present(g_seen.canvas, false), g_seen.answer == SHOWN ? IM_GPU_OK : IM_GPU_HIDDEN);
+}
+
+static void count_tick(im_window *window) { (void)window; g_seen.ticks++; }
+
+/* The paints of the next ms milliseconds, or fewer when there are enough. */
+static int paints_in(int ms, int enough) {
+    int before = g_seen.paints;
+    for (uint64_t end = im_now() + (uint64_t)ms * 1000u; im_now() < end && g_seen.paints - before < enough;) {
+        turn_messages();
+        im_thread_sleep_ms(10);
+    }
+    return g_seen.paints - before;
+}
+
+static void open_seen(im_window *window, bool watched) {
+    if (!watched) im_test_gpu_fail_next("IDXGIFactory2_RegisterOcclusionStatusWindow");
+    OK(im_gpu_canvas_open(g_seen.gpu, window, &g_seen.canvas));
+}
+
+static void close_seen(void) {
+    im_gpu_canvas_close(g_seen.canvas);
+    g_seen.canvas = NULL;
+}
+
+static void hidden_and_seen(void) {
+    g_user32 = LoadLibraryW(L"user32.dll");
+    int (*post)(void *, uint32_t, uintptr_t, intptr_t) = (int (*)(void *, uint32_t, uintptr_t, intptr_t))(void *)USER("PostMessageW");
+    intptr_t (*tell)(void *, uint32_t, uintptr_t, intptr_t) = (intptr_t (*)(void *, uint32_t, uintptr_t, intptr_t))(void *)USER("SendMessageW");
+    int (*show)(void *, int) = (int (*)(void *, int))(void *)USER("ShowWindow");
+    im_window window = { .title = L"Drawn by the card", .width = 300, .height = 200, .paint = paint_and_show };
+    im_test_gpu_stats before, after;
+    OK(im_gpu_open(&g_seen.gpu));
+    HOLDS(im_window_open(&window, false));
+    void *native = im_window_native(&window);
+    if (!g_seen.gpu || !native) return;
+    (void)paints_in(200, 1000);
+
+    /* Every canvas is watched, and what was asked is taken back with its own number, also when the device is lost. */
+    im_test_gpu_spy_watch(g_seen.gpu);
+    im_test_gpu_get_stats(&before, false);
+    for (int i = 0; i < 120; i++) {
+        open_seen(&window, true);
+        if (i % 6 == 0) {
+            im_test_gpu_remove_device(g_seen.gpu, IM_GPU_REMOVED_NOW);
+            SAME(im_gpu_canvas_present(g_seen.canvas, false), IM_GPU_LOST);
+        }
+        close_seen();
+        if (i % 6 == 0) {
+            OK(im_gpu_recreate(g_seen.gpu));
+            im_test_gpu_spy_watch(g_seen.gpu);
+        }
+        if (i % 10 == 0) turn_messages();
+    }
+    im_test_gpu_get_stats(&after, false);
+    SAME(after.watched - before.watched, 120);
+    SAME(after.unwatched - before.unwatched, 120);
+    SAME(after.wrong_cookies, 0);
+    SAME(after.after_loss, before.after_loss);
+
+    /* A watched window that nobody sees does no work, and what Windows says brings one paint, without a tick. */
+    g_seen.answer = NOT_SEEN;
+    open_seen(&window, true);
+    (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+    HOLDS(paints_in(100, 1000) >= 1);
+    SAME(paints_in(1200, 1000), 0);
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    post(native, IM_MSG_CANVAS_SEEN, 77, 77);
+    SAME(paints_in(100, 1000), 1);
+
+    /* The frame that the program asked for still comes. */
+    window.tick = count_tick;
+    HOLDS(im_window_request_frame(&window, 300));
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    SAME(paints_in(100, 1000), 1);
+    SAME(g_seen.ticks, 0);
+    SAME(paints_in(500, 1000), 0);
+    SAME(g_seen.ticks, 1);
+
+    /* One that is late finds no canvas, or another one. */
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    close_seen();
+    SAME(paints_in(100, 1000), 1);
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    open_seen(&window, true);
+    SAME(paints_in(100, 1000), 1);
+    close_seen();
+
+    /* Where Windows refuses to watch, a clock paints every half second until a frame is seen. */
+    open_seen(&window, false);
+    (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+    HOLDS(paints_in(100, 1000) >= 1);
+    SAME(paints_in(250, 1000), 0);
+    int turns = paints_in(1500, 1000);
+    if (turns < 2 || turns > 4) fault(__LINE__, "paints of the clock", turns, 3);
+    g_seen.answer = SHOWN;
+    SAME(paints_in(700, 1), 1);
+    SAME(paints_in(1200, 1000), 0);
+
+    /* Nothing that another program posts puts the clock off or stops it: every number a program may take, with the canvas and
+       without, and words that once meant something here. */
+    g_seen.answer = NOT_SEEN;
+    (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+    (void)paints_in(100, 1000);
+    int before_noise = g_seen.paints;
+    for (int i = 0; i < 16; i++) {
+        for (uint32_t message = 0x8009; message < 0x8010; message++) post(native, message, i & 4 ? (uintptr_t)g_seen.canvas : 0u, i % 4);
+        (void)paints_in(100, 1000);
+    }
+    turns = g_seen.paints - before_noise;
+    if (turns < 2 || turns > 4) fault(__LINE__, "paints of a clock while others talk", turns, 3);
+
+    /* A queue that takes nothing more keeps no paint away. */
+    im_win_test_fail_next_post(1000);
+    turns = paints_in(1700, 1000);
+    if (turns < 2 || turns > 4) fault(__LINE__, "paints with a full queue", turns, 3);
+
+    /* A frame that is seen for another reason ends the clock at once, with the queue full too. */
+    g_seen.answer = SHOWN;
+    (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+    SAME(paints_in(1200, 1000), 1);
+    im_win_test_fail_next_post(0);
+
+    /* A window that is busy for longer than the clock gets one paint for all of it. */
+    g_seen.answer = NOT_SEEN;
+    (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+    HOLDS(paints_in(100, 1000) >= 1);
+    im_thread_sleep_ms(1300);
+    SAME(paints_in(200, 1000), 1);
+
+    /* The clock ends with the canvas. */
+    close_seen();
+    SAME(paints_in(1200, 1000), 0);
+
+    /* With a refused clock too the paints go on every half second by themselves, a posted message brings one at once, and the
+       first clock that Windows gives goes on from there. The clock is refused at the opening and at each of these frames. */
+    g_seen.answer = NOT_SEEN;
+    im_test_gpu_fail_next("im_thread_start");
+    open_seen(&window, false);
+    im_test_gpu_fail_next("im_thread_start");
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    SAME(paints_in(200, 1), 1);
+    for (int i = 0; i < 3; i++) {
+        im_test_gpu_fail_next("im_thread_start");
+        SAME(paints_in(200, 1000), 0);
+        SAME(paints_in(700, 1), 1);
+    }
+    close_seen();
+    SAME(paints_in(700, 1000), 0);
+    im_test_gpu_fail_next("im_thread_start");
+    open_seen(&window, false);
+    im_test_gpu_fail_next("im_thread_start");
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    SAME(paints_in(200, 1), 1);
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    SAME(paints_in(200, 1), 1);
+    turns = paints_in(1700, 1000);
+    if (turns < 2 || turns > 4) fault(__LINE__, "paints of a clock that came late", turns, 3);
+    g_seen.answer = SHOWN;
+    SAME(paints_in(700, 1), 1);
+    SAME(paints_in(700, 1000), 0);
+    close_seen();
+
+    /* Opened and closed at any moment of the clock. */
+    g_seen.answer = NOT_SEEN;
+    for (int i = 0; i < 40; i++) {
+        open_seen(&window, false);
+        (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+        (void)paints_in(i % 4 * 10, 1000);
+        close_seen();
+    }
+
+    /* Back from minimized and from the lock screen, with nobody watching. */
+    g_seen.answer = SHOWN;
+    open_seen(&window, false);
+    show(native, 6);
+    (void)paints_in(200, 1000);
+    SAME(im_gpu_canvas_present(g_seen.canvas, false), IM_GPU_HIDDEN);
+    SAME(paints_in(700, 1000), 0);
+    show(native, 9);
+    HOLDS(paints_in(300, 1) == 1);
+    (void)paints_in(200, 1000);
+    (void)tell(native, 0x02B1u, 7, 0);
+    SAME(paints_in(100, 1000), 0);
+    (void)tell(native, 0x02B1u, 8, 0);
+    SAME(paints_in(100, 1000), 1);
+
+    /* A window that is gone. */
+    close_seen();
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    im_window_look_again(native);
+    im_window_close(&window);
+    im_window_look_again(native);
+    int gone = g_seen.paints;
+    (void)paints_in(700, 1000);
+    SAME(g_seen.paints, gone);
+    im_gpu_close(g_seen.gpu);
+}
+
+/* Another desktop comes in front, as the lock screen does, and goes again. Nobody asks for a paint in between. */
+static void hidden_by_another_desktop(im_window *window) {
+    void *(*input_desktop)(uint32_t, int, uint32_t) = (void *(*)(uint32_t, int, uint32_t))(void *)USER("OpenInputDesktop");
+    void *(*new_desktop)(const wchar_t *, void *, void *, uint32_t, uint32_t, void *) = (void *(*)(const wchar_t *, void *, void *, uint32_t, uint32_t, void *))(void *)USER("CreateDesktopW");
+    int (*to_desktop)(void *) = (int (*)(void *))(void *)USER("SwitchDesktop");
+    int (*close_desktop)(void *) = (int (*)(void *))(void *)USER("CloseDesktop");
+    void *home = input_desktop(0, 0, 0x0100u /* DESKTOP_SWITCHDESKTOP */);
+    void *other = new_desktop(L"ImpossibleHidden", NULL, NULL, 0, 0x10000000u /* GENERIC_ALL */, NULL);
+    HOLDS(home && other);
+    window->paint = paint_and_show;
+    g_seen.answer = ASKED;
+    for (int watched = 1; watched >= 0 && home && other; watched--) {
+        open_seen(window, watched != 0);
+        HOLDS(to_desktop(other));
+        im_thread_sleep_ms(500);
+        g_seen.hidden = 0;
+        (void)im_window_invalidate(window, 0, 0, 32767, 32767);
+        for (int i = 0; i < 50 && !g_seen.hidden; i++) (void)paints_in(100, 1);
+        HOLDS(g_seen.hidden > 0);
+        int paints = paints_in(2200, 1000);
+        if (watched ? paints > 1 : paints < 3) fault(__LINE__, watched ? "paints of a hidden window" : "paints of the clock", paints, watched ? 0 : 4);
+        g_seen.shown = 0;
+        HOLDS(to_desktop(home));
+        for (int i = 0; i < 50 && !g_seen.shown; i++) (void)paints_in(100, 1);
+        HOLDS(g_seen.shown > 0);
+        (void)paints_in(700, 1000);
+        if (paints_in(1200, 1000) > 1) fault(__LINE__, "paints of a window that is seen", 2, 0);
+        close_seen();
+        (void)paints_in(700, 1000);
+    }
+    if (home) (void)to_desktop(home);
+    if (other) close_desktop(other);
+    if (home) close_desktop(home);
+}
+
 /* What a person sees after im_gpu_canvas_present: the colour of the middle of the window, taken off the screen. */
 static void on_the_screen(const tools *t) {
     g_user32 = LoadLibraryW(L"user32.dll");
@@ -1630,6 +1897,8 @@ static void on_the_screen(const tools *t) {
         SAME(seen, seen_as[i]);
     }
     im_gpu_canvas_close(canvas);
+    g_seen.gpu = t->gpu;
+    hidden_by_another_desktop(&window);
     im_window_close(&window);
     turn_messages();
 }
@@ -1685,6 +1954,7 @@ int im_main(void) {
     if (word_is_there(im_command_line(), L"window")) {
         window_losses();
         removals();
+        hidden_and_seen();
     }
     failures();
     losses_and_refusals();

@@ -450,7 +450,9 @@
         "IDXGIFactory2": [
           "CreateSwapChainForHwnd",
           "MakeWindowAssociation",
-          "Release"
+          "RegisterOcclusionStatusWindow",
+          "Release",
+          "UnregisterOcclusionStatus"
         ],
         "IDXGISwapChain1": [
           "GetBuffer",

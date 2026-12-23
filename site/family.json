@@ -91,6 +91,11 @@
     {"kind": "docs", "owner": "ImpossibleBrand", "consumer": "ImpossibleBrand", "to": "README.md"},
     {"kind": "docs", "owner": "ImpossibleBrand", "consumer": "ImpossibleBrand", "to": "docs/icons.md"},
     {"kind": "docs", "owner": "ImpossibleBrand", "consumer": "ImpossibleBrand", "to": "docs/cursors.md"},
-    {"kind": "docs", "owner": "ImpossibleBrand", "consumer": "ImpossibleBrand", "to": "docs/program-banners.md"}
+    {"kind": "docs", "owner": "ImpossibleBrand", "consumer": "ImpossibleBrand", "to": "docs/program-banners.md"},
+    {"kind": "pin", "owner": "ImpossibleSDK", "from": "icons", "consumer": "ImpossibleFonts", "to": "families/iodine/source/symbols.json", "key": ["sdk"], "review": true},
+    {"kind": "copy", "owner": "ImpossibleSDK", "from": "icons", "consumer": "ImpossibleFonts", "to": "families/iodine/source/sdk/icons", "part": true, "review": true},
+    {"kind": "copy", "owner": "ImpossibleSDK", "from": "LICENSE", "consumer": "ImpossibleFonts", "to": "families/iodine/source/sdk/LICENSE"},
+    {"kind": "copy", "owner": "ImpossibleSDK", "from": "site/family.json", "consumer": "ImpossibleFonts", "to": "site/family.json"},
+    {"kind": "pin", "owner": "ImpossibleBrand", "from": "wallpapers", "consumer": "ImpossibleFonts", "to": "identity/impossible-fonts/inputs.json", "key": ["brand", "commit"], "proof": "tests.yml"}
   ]
 }

@@ -5,5 +5,5 @@
   "file_kb": 104,
   "private_kb": {"limit": 70000, "why": "the driver of a graphics card keeps its memory in the process"},
   "first_picture_ms": {"limit": 2000, "why": "Windows loads the driver and makes the device before the first frame"},
-  "idle_ms": {"limit": 150, "why": "no screen shows the private desktop, so the sample asks twice a second whether one does, and the driver has threads of its own (D09 T03 s13)"}}}
+  "idle_ms": {"limit": 40, "why": "the driver of a graphics card has threads of its own that turn while nothing is drawn"}}}
 ]

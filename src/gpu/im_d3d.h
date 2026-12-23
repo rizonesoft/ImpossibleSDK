@@ -999,6 +999,14 @@ struct IM_IDXGIFactory2Vtbl {
     void *_im_reserved_slot_13;
     void *_im_reserved_slot_14;
     IM_D3D_HRESULT (IM_D3D_CALL *CreateSwapChainForHwnd)(IM_IDXGIFactory2 *This, IM_IUnknown *pDevice, IM_D3D_HWND hWnd, const IM_DXGI_SWAP_CHAIN_DESC1 *pDesc, const IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC *pFullscreenDesc, IM_IDXGIOutput *pRestrictToOutput, IM_IDXGISwapChain1 **ppSwapChain);
+    void *_im_reserved_slot_16;
+    void *_im_reserved_slot_17;
+    void *_im_reserved_slot_18;
+    void *_im_reserved_slot_19;
+    void *_im_reserved_slot_20;
+    IM_D3D_HRESULT (IM_D3D_CALL *RegisterOcclusionStatusWindow)(IM_IDXGIFactory2 *This, IM_D3D_HWND window, uint32_t message, uint32_t *cookie);
+    void *_im_reserved_slot_22;
+    void (IM_D3D_CALL *UnregisterOcclusionStatus)(IM_IDXGIFactory2 *This, uint32_t cookie);
 };
 
 struct IM_IDXGIFactory2 {
@@ -1014,6 +1022,13 @@ static inline IM_D3D_HRESULT IM_IDXGIFactory2_MakeWindowAssociation(IM_IDXGIFact
 }
 static inline IM_D3D_HRESULT IM_IDXGIFactory2_CreateSwapChainForHwnd(IM_IDXGIFactory2 *This, IM_IUnknown *pDevice, IM_D3D_HWND hWnd, const IM_DXGI_SWAP_CHAIN_DESC1 *pDesc, const IM_DXGI_SWAP_CHAIN_FULLSCREEN_DESC *pFullscreenDesc, IM_IDXGIOutput *pRestrictToOutput, IM_IDXGISwapChain1 **ppSwapChain) {
     return IM_D3D_TRY(IDXGIFactory2_CreateSwapChainForHwnd, This->lpVtbl->CreateSwapChainForHwnd(This, pDevice, hWnd, pDesc, pFullscreenDesc, pRestrictToOutput, ppSwapChain));
+}
+static inline IM_D3D_HRESULT IM_IDXGIFactory2_RegisterOcclusionStatusWindow(IM_IDXGIFactory2 *This, IM_D3D_HWND window, uint32_t message, uint32_t *cookie) {
+    return IM_D3D_TRY(IDXGIFactory2_RegisterOcclusionStatusWindow, This->lpVtbl->RegisterOcclusionStatusWindow(This, window, message, cookie));
+}
+static inline void IM_IDXGIFactory2_UnregisterOcclusionStatus(IM_IDXGIFactory2 *This, uint32_t cookie) {
+    IM_D3D_SEEN(IDXGIFactory2_UnregisterOcclusionStatus);
+    This->lpVtbl->UnregisterOcclusionStatus(This, cookie);
 }
 
 struct IM_IDXGISwapChain1Vtbl {
