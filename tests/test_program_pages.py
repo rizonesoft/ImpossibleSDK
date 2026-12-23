@@ -506,6 +506,9 @@ class Website(Program):
                 ("<!--\n```\nsecret\n```\n-->\n\nAfter.", ("After.",), ("secret",)),
                 ("  ~~~\n  <!-- kept -->\n  ~~~", ("&lt;!-- kept --&gt;",), ()),
                 ("```\n<!-- kept -->", ("&lt;!-- kept --&gt;",), ()),
+                ("  <!-- secret -->\n\nAfter.", ("After.",), ("secret",)),
+                ("<!-- Sample 0.0.1, `tools/secret.py` -->\n\nAfter.", ("After.",), ("secret",)),
+                ("- <!-- shown -->", ("&lt;!-- shown --&gt;",), ()),
                 ("```program-picture \u00b2\nkept\n```", ("kept",), ("<figure",))):
             with self.subTest(body):
                 self.guide("start", start + body + "\n")
@@ -514,7 +517,7 @@ class Website(Program):
                     self.assertIn(words, page)
                 for words in hidden:
                     self.assertNotIn(words, page)
-        for body in ("<!-- note --> [x](gone.md)", "<div>\n[x](gone.md)\n</div>"):
+        for body in ("<!-- note --> [x](gone.md)", "<div>\n[x](gone.md)\n</div>", "<div>\n[x][ref]\n</div>\n\n[ref]: gone.md"):
             self.guide("start", start + body + "\n")
             with self.subTest(body), self.assertRaisesRegex(program_pages.PageError, "leads nowhere: gone.md"):
                 self.site()
@@ -535,8 +538,7 @@ class Website(Program):
         shot = self.root / "docs/screenshots/first-run-light.png"
         for size, width in ((480, "240"), (1656, "828"), (1700, "100%")):
             shot.write_bytes(png([[0, 0, 0] * size], colour=2))
-            self.assertEqual(program_pages.facts(self.root)["screenshots"][0]["width"], width)
-        self.assertIn('width="100%"', program_pages.parts(program_pages.facts(self.root), MEMBERS)["screenshots"])
+            self.assertIn(f'first-run-light.png" width="{width}">', program_pages.parts(program_pages.facts(self.root), MEMBERS)["screenshots"])
 
     def test_site_refuses_what_leads_nowhere_or_out(self):
         good = "# Start here\n\nWhat to do first.\n\n"

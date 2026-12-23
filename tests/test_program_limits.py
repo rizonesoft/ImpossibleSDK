@@ -137,6 +137,8 @@ class Verdict(unittest.TestCase):
         made, started = r"\\wsl.localhost\Ubuntu\made\Game.exe", []
 
         def start(command, **how):
+            room, = Path(folder).glob("impossible-limits-*")  # held open as long as it is in use, or another run may sweep it
+            self.assertIn(str(room / "in-use"), [os.path.realpath(f"/proc/self/fd/{one}") for one in os.listdir("/proc/self/fd")])
             started.append((command, how["executable"], Path(how["executable"]).read_bytes(), Path(how["env"]["LOCALAPPDATA"]).is_dir()))
             raise limits.NotMeasured("enough")
 

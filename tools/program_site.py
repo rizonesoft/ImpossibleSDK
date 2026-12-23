@@ -3,6 +3,7 @@ tools/program_pages.py starts it. Every page is checked before a file is written
 import html
 import json
 import re
+import secrets
 import shutil
 import sys
 import tempfile
@@ -11,7 +12,7 @@ from pathlib import Path
 SDK = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(SDK / "tools"), str(SDK / "tools/site")]
 import png_look
-from pages import check_links, clean, code_block, found_by, not_so, render
+from pages import MarkdownIt, check_links, clean, code_block, found_by, not_so, render
 
 SDK_URL = "https://github.com/rizonesoft/ImpossibleSDK"
 
@@ -73,11 +74,12 @@ def theme(colour):
     return {"light": _hex(light), "dark": _hex(dark), "light_ground": _hex(lit), "dark_ground": _hex(dim)}
 
 
+HERO = 560  # the most pixels that the first picture may be high, so that it fits a window
 # What a guide has for GitHub that is no Markdown: comments, and a picture in both themes as the README has it.
-COMMENT = re.compile(r"<!--(?:(?!-->).)*-->\s*", re.S)
+COMMENT = re.compile(r"<!--(?:(?!-->).)*-->", re.S)
 PICTURE = re.compile(r'''<picture>\s*<source media="\(prefers-color-scheme: dark\)" srcset="\.\./screenshots/([a-z0-9-]+)-dark\.png">\s*'''
                      r'''(?:<source media="\(prefers-color-scheme: light\)" srcset="\.\./screenshots/\1-light\.png">\s*)?'''
-                     r'''<img alt="([^"<>]+)" src="\.\./screenshots/\1-light\.png"(?: width="\d+%?")?>\s*</picture>\s*''')
+                     r'''<img alt="([^"<>]+)" src="\.\./screenshots/\1-light\.png"(?: width="\d+%?")?>\s*</picture>''')
 
 
 class Site:
@@ -124,8 +126,10 @@ class Site:
             if fault:
                 self.fault(f"docs/screenshots/{shot['name']}-{theme_name}.png: the picture {fault}")
                 continue
-            width, height = png_look.size(self.files[name])
-            pictures += f'<img class="{kind}" src="{base}{name}" alt="{html.escape(shot["alt"])}" width="{width // 2}" height="{height // 2}"{load}>'
+            width, height = (length / 2 for length in png_look.size(self.files[name]))  # taken at 200 percent
+            if first and height > HERO:
+                width, height = width * HERO / height, HERO
+            pictures += f'<img class="{kind}" src="{base}{name}" alt="{html.escape(shot["alt"])}" width="{round(width)}" height="{round(height)}"{load}>'
         return f'<figure class="shot">{pictures}</figure>'
 
     def home(self, get, build):
@@ -168,12 +172,23 @@ class Site:
         return next((path.read_text(encoding="utf-8", errors="replace") for root in (self.root.resolve(), SDK)
                      if (path := (root / name).resolve()).is_relative_to(root) and path.is_file()), None)
 
-    def raw(self, block):
-        """What a block of HTML in a guide becomes: nothing for a comment, a figure for a picture, or else None."""
-        if COMMENT.fullmatch(block):
-            return ""
-        found = PICTURE.fullmatch(block)
-        return self.shot({"name": found[1], "alt": html.unescape(found[2])}, base="../") + "\n" if found else None
+    def guide(self, text):
+        """(the text of a guide without the comments that stand by themselves, its pictures by the word that holds their place)."""
+        lines, pictures = text.split("\n"), {}
+        for block in MarkdownIt("commonmark").parse(text):
+            if block.type != "html_block" or block.level:
+                continue
+            first, end = block.map
+            whole = block.content.strip()
+            if found := PICTURE.fullmatch(whole):
+                word = f"picture{secrets.token_hex(12)}"
+                pictures[word] = self.shot({"name": found[1], "alt": html.unescape(found[2])}, base="../")
+            elif COMMENT.fullmatch(whole):
+                word = ""
+            else:
+                continue
+            lines[first:end] = [word] + [""] * (end - first - 1)
+        return "\n".join(lines), pictures
 
     def read(self):
         for path in sorted((self.root / "docs/guide").glob("*.md")):
@@ -184,17 +199,18 @@ class Site:
             if not path.resolve().is_relative_to(self.root.resolve()):
                 self.fault(f"{where}: is not in the folder of the program")
                 continue
-            text = path.read_text(encoding="utf-8").strip()
-            text = text[re.match(f"(?:{COMMENT.pattern})*", text, re.S).end():]
-            title, _, rest = text.partition("\n")
-            lead, _, rest = rest[re.match(rf"\s*(?:{COMMENT.pattern})*", rest, re.S).end():].partition("\n\n")
+            text, pictures = self.guide(path.read_text(encoding="utf-8"))
+            title, _, rest = text.strip().partition("\n")
+            lead, _, rest = rest.strip().partition("\n\n")
             if not title.startswith("# ") or not lead or lead.startswith("#"):
                 self.fault(f"{where}: must begin with a title and one paragraph")
                 continue
             for wrong in not_so(text, lambda name: self.source(name) is not None, self.source, (self.fact["label"], self.fact["version"])):
                 self.fault(f"{where}: {wrong}")
             body = [render(piece, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
-                           lambda href: self.target(href, where), self.raw) for piece in (lead, rest)]
+                           lambda href: self.target(href, where)) for piece in (lead, rest)]
+            for word, shown in pictures.items():
+                body[1] = body[1].replace(f"<p>{word}</p>", shown)
             self.docs.append({"name": path.stem, "title": title[2:].strip(), "lead": re.sub(r"\A<p>|</p>\s*\Z", "", body[0]), "body": body[1]})
 
     def document(self, doc):
