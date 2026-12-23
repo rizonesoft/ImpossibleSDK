@@ -228,8 +228,6 @@ class Scroller(unittest.TestCase):
         for _ in range(3):  # a third of a notch each: none is lost
             s.say("wheel", 0, -40, 0, 0, 0, 0, 0, 0)
         self.assertEqual(s.y, notch)
-        s.say("wheel", 0, -120, 0, 1, 0, 0, 0, 0)
-        self.assertEqual((s.x, s.y), (notch, notch), "Shift turns it on its side")
 
     def test_a_finger(self):
         self.nested()

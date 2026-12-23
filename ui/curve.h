@@ -17,6 +17,9 @@ im_fixed im_spline_eval_ratio(im_fixed x1, im_fixed y1, im_fixed x2, im_fixed y2
 int64_t im_spline_eval_q30_ratio(int64_t x1_q30, int64_t y1_q30, int64_t x2_q30, int64_t y2_q30,
                                  uint32_t num, uint32_t den);
 
+/* The first quarter of a sine at exact ratio num / den as Q30 progress: it sets out fast and comes to rest. */
+int64_t im_sine_out_q30_ratio(uint32_t num, uint32_t den);
+
 /* Linearly interpolate two 16.16 fixed-point values using a precomputed Q30 progress in [0, 2^30]. */
 im_fixed im_lerp_fixed_q30(im_fixed from, im_fixed to, int64_t progress_q30);
 

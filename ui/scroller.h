@@ -7,7 +7,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-#include "gesture.h"
+#include "draw.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,9 +26,11 @@ extern "C" {
 #define IM_SCROLLER_MIN_ZOOM ((im_fixed)6554)
 #define IM_SCROLLER_MAX_ZOOM ((im_fixed)(10 * IM_ONE))
 
-/* What Windows' compositor does and no source says, measured on real WinUI: the way of one notch of the wheel, the zoom of one
-   notch with Ctrl, and the curve of a move to an offset. */
+/* What Windows' compositor does and no source says, measured on real WinUI (reference/scroll_trace.json): the way of one notch
+   of the wheel and its time, a quarter of a sine that starts again from where the view is with each notch; the zoom of one
+   notch with Ctrl; and the curve of a move to an offset. */
 #define IM_SCROLLER_WHEEL_NOTCH ((im_fixed)(48 * IM_ONE))
+#define IM_SCROLLER_TURN_MS 250u
 #define IM_SCROLLER_WHEEL_ZOOM ((im_fixed)6554)
 #define IM_SCROLLER_GLIDE_X1 ((im_fixed)26870)
 #define IM_SCROLLER_GLIDE_Y1 ((im_fixed)34079)
@@ -62,8 +64,9 @@ typedef struct im_scroller_snap {
 typedef enum im_scroller_motion {
     IM_SCROLLER_REST = 0,
     IM_SCROLLER_GLIDE, /* to an offset in a fixed time: ScrollTo, ScrollBy, Home, End, into view */
-    IM_SCROLLER_DECAY, /* a velocity that dies away: arrows, pages and the wheel */
-    IM_SCROLLER_FLING  /* a finger that let go: im_scroll_inertia */
+    IM_SCROLLER_DECAY, /* a velocity that dies away: arrows and pages */
+    IM_SCROLLER_FLING, /* the same for a finger that let go, which goes on for longer */
+    IM_SCROLLER_TURN   /* the wheel */
 } im_scroller_motion;
 
 /* One direction. Read offset, extent and viewport; change them through the calls below. */
@@ -77,9 +80,9 @@ typedef struct im_scroller_axis {
     bool enabled;          /* the user can move it */
     im_scroller_motion motion;
     im_fixed from, to;
+    im_fixed whole;        /* the way that a velocity would go if nothing stopped it */
     uint32_t start_ms, duration_ms;
     int64_t wheel_rest;    /* what the wheel turned and no step has used yet */
-    im_scroll_inertia inertia;
 } im_scroller_axis;
 
 /* The state of one scroll view. Nested views are linked by `outer`. */
@@ -95,9 +98,9 @@ typedef struct im_scroller {
     /* The finger. */
     bool dragging;
     int rail;              /* the direction it is held to, or -1 */
-    im_fixed drag_x, drag_y;
+    bool set_out;          /* it has moved */
     /* The zoom that is under way. */
-    bool zooming;
+    bool zooming, zoom_turned; /* by the wheel */
     im_fixed zoom_from, zoom_to, zoom_x, zoom_y;
     im_fixed zoom_offset_x, zoom_offset_y;
     uint32_t zoom_start_ms, zoom_duration_ms;
@@ -159,10 +162,10 @@ bool im_scroller_zoom(im_scroller *s, im_fixed zoom, im_fixed x, im_fixed y, boo
 /* Take a key. False when it moved nothing, so that the outer view gets it. */
 bool im_scroller_take_key(im_scroller *s, im_scroller_key key, uint32_t now_ms);
 
-/* Take a turn of the wheel at (x, y) of the viewport, 120 to a notch, dy above 0 turned away from the user. Ctrl zooms, Shift
-   turns it on its side. What this view cannot use goes to the outer one as its chain says. False when no view moved. */
-bool im_scroller_take_wheel(im_scroller *s, int32_t dx, int32_t dy, bool precise, bool shift, bool ctrl,
-                            im_fixed x, im_fixed y, uint32_t now_ms);
+/* Take a turn of the wheel at (x, y) of the viewport, 120 to a notch, dy above 0 turned away from the user. Ctrl zooms; Shift
+   changes nothing, as in WinUI. A part of a notch, which is how Windows hands on a touchpad, moves as a notch does. What this
+   view cannot use goes to the outer one as its chain says. False when no view moved. */
+bool im_scroller_take_wheel(im_scroller *s, int32_t dx, int32_t dy, bool ctrl, im_fixed x, im_fixed y, uint32_t now_ms);
 
 /* A finger sets down, moves by a distance and lets go with a velocity in units a second. */
 void im_scroller_drag_start(im_scroller *s, uint32_t now_ms);

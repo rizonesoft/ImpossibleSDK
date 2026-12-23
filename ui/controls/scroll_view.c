@@ -247,6 +247,17 @@ static bool on_key(im_scroll_view *ctl, int32_t key, uint32_t now_ms) {
 }
 
 /* A finger, or a pen that touches, takes the content with it. */
+/* What a movement goes in one direction beyond the way that only showed that it is one: WinUI does not make up for that. */
+static im_fixed beyond(const im_scroll_view *ctl, im_fixed part, im_fixed other) {
+    const int64_t x = part / 256, y = other / 256;
+    const uint64_t square = (uint64_t)(x * x) + (uint64_t)(y * y);
+    uint64_t way = 0;
+    for (uint64_t bit = UINT64_C(1) << 31; bit; bit >>= 1)
+        if ((way + bit) * (way + bit) <= square) way += bit;
+    const int64_t lost = ctl->gesture.drag_threshold / 256;
+    return way <= (uint64_t)lost ? 0 : (im_fixed)(part - (int64_t)part * lost / (int64_t)way);
+}
+
 static bool on_touch(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi_scale) {
     im_scroller *s = &ctl->scroller;
     const uint32_t now = ev->timestamp_ms;
@@ -261,7 +272,7 @@ static bool on_touch(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi
     switch (g.kind) {
     case IM_GESTURE_DRAG_START:
         im_scroller_drag_start(s, now);
-        return moved(ctl, im_scroller_drag(s, g.dx, g.dy), now) || used;
+        return moved(ctl, im_scroller_drag(s, beyond(ctl, g.dx, g.dy), beyond(ctl, g.dy, g.dx)), now) || used;
     case IM_GESTURE_DRAG_DELTA:
         if (!s->dragging) im_scroller_drag_start(s, now);
         return moved(ctl, im_scroller_drag(s, g.dx, g.dy), now) || used;
@@ -295,15 +306,14 @@ static bool on_pen(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi_s
 }
 
 static bool on_pointer(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi_scale) {
-    const im_fixed x = (im_fixed)(((int64_t)ev->dev_x << 16) / dpi_scale), y = (im_fixed)(((int64_t)ev->dev_y << 16) / dpi_scale);
+    const im_fixed x = (im_fixed)(((int64_t)ev->dev_x * IM_ONE) / dpi_scale), y = (im_fixed)(((int64_t)ev->dev_y * IM_ONE) / dpi_scale);
     const uint32_t now = ev->timestamp_ms;
     im_scroller *s = &ctl->scroller;
     if (ev->kind == IM_INPUT_POINTER_WHEEL) {
         if (!contains(ctl->bounds, x, y)) return false;
         im_rect place = im_scroll_view_viewport(ctl);
         ctl->prefer_mouse = true;
-        return moved(ctl, im_scroller_take_wheel(s, ev->wheel_dx, ev->wheel_dy, ev->wheel_is_precise, ev->mods & IM_INPUT_MOD_SHIFT,
-                                                 ev->mods & IM_INPUT_MOD_CTRL, x - place.left, y - place.top, now), now);
+        return moved(ctl, im_scroller_take_wheel(s, ev->wheel_dx, ev->wheel_dy, ev->mods & IM_INPUT_MOD_CTRL, x - place.left, y - place.top, now), now);
     }
     /* A finger or pen that began here belongs to the view until it lets go. */
     if (ev->device == IM_DEVICE_TOUCH || ev->device == IM_DEVICE_PEN) {

@@ -122,3 +122,16 @@ im_fixed im_lerp_fixed(im_fixed from, im_fixed to, im_fixed progress) {
     if (progress >= IM_ONE) return to;
     return im_lerp_fixed_ratio(from, to, (uint32_t)progress, (uint32_t)IM_ONE);
 }
+
+int64_t im_sine_out_q30_ratio(uint32_t num, uint32_t den) {
+    const int64_t one = INT64_C(1) << 30;
+    if (den == 0u || num >= den) return one;
+    /* The series of sin(x * pi / 2) up to the ninth power, which is within 4 millionths. */
+    int64_t x = (int64_t)(((uint64_t)num << 30) / den), square = (x * x) >> 30;
+    int64_t sum = 5026995 - ((square * 172272) >> 30);
+    sum = 85569306 - ((square * sum) >> 30);
+    sum = 693598668 - ((square * sum) >> 30);
+    sum = 1686629713 - ((square * sum) >> 30);
+    sum = (x * sum) >> 30;
+    return sum < 0 ? 0 : sum > one ? one : sum;
+}

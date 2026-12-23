@@ -7,7 +7,11 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using Windows.System;
 using WinRT.Interop;
@@ -22,20 +26,30 @@ public static class ScrollTrace
 
     public static async Task RunAsync(Window window, Grid canvas, string folder)
     {
+        // A view takes no focus of its own; its keys come from what has the focus in it.
+        var button = new Button { Content = "Inside", HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(560, 1040, 0, 0) };
+        var board = new Grid { Width = ContentWidth, Height = ContentHeight, Background = new SolidColorBrush(Colors.SteelBlue) };
+        board.Children.Add(button);
         var view = new ScrollView
         {
             Width = Width, Height = Height, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(40), ContentOrientation = ScrollingContentOrientation.None, ZoomMode = ScrollingZoomMode.Enabled,
-            Content = new Border { Width = ContentWidth, Height = ContentHeight, Background = new SolidColorBrush(Colors.SteelBlue) },
+            Content = board,
         };
+        AutomationProperties.SetName(view, "Board");
         canvas.Children.Add(view);
         await Task.Delay(800);
         var hwnd = WindowNative.GetWindowHandle(window);
         double scale = view.XamlRoot.RasterizationScale;
         var clock = Stopwatch.StartNew();
         var runs = new List<object>();
+        var provider = new List<object>();
+        var states = new List<object>();
+        void Save() => File.WriteAllText(Path.Combine(folder, "scroll-trace.json"), JsonSerializer.Serialize(new { scale, width = Width, height = Height, content_width = ContentWidth, content_height = ContentHeight, runs, provider, states }));
         List<double[]>? frames = null;
-        void Look() => frames?.Add(new[] { clock.Elapsed.TotalMilliseconds, view.HorizontalOffset, view.VerticalOffset, view.ZoomFactor });
+        ScrollView? second = null;
+        void Look() => frames?.Add(second == null ? new[] { clock.Elapsed.TotalMilliseconds, view.HorizontalOffset, view.VerticalOffset, view.ZoomFactor }
+                                                  : new[] { clock.Elapsed.TotalMilliseconds, view.HorizontalOffset, view.VerticalOffset, view.ZoomFactor, second.VerticalOffset });
         view.ViewChanged += (_, _) => Look();
         CompositionTarget.Rendering += (_, _) => Look();
 
@@ -53,15 +67,25 @@ public static class ScrollTrace
             var seen = frames = new List<double[]>();
             Look();
             await act(inputs);
-            await Task.Delay(milliseconds);
+            // It has come to rest when nothing moved for 400 ms, and milliseconds is the longest that this may take.
+            int known = 0;
+            double since = clock.Elapsed.TotalMilliseconds, began = since;
+            while (clock.Elapsed.TotalMilliseconds - began < milliseconds && clock.Elapsed.TotalMilliseconds - since < 400)
+            {
+                await Task.Delay(50);
+                int now = seen.Count;
+                if (Enumerable.Range(Math.Max(1, known), Math.Max(0, now - Math.Max(1, known))).Any(i => !seen[i].Skip(1).SequenceEqual(seen[i - 1].Skip(1)))) since = clock.Elapsed.TotalMilliseconds;
+                known = now;
+            }
             Look();
             frames = null;
             double start = inputs.Count > 0 ? inputs[0] : seen[0][0];
             var moved = new List<double[]>();
             foreach (var one in seen)
             {
-                var now = new[] { Math.Round(one[0] - start, 2), one[1], one[2], one[3] };
-                if (moved.Count == 0 || moved[^1][1] != now[1] || moved[^1][2] != now[2] || moved[^1][3] != now[3]) moved.Add(now);
+                var now = one.ToArray();
+                now[0] = Math.Round(one[0] - start, 2);
+                if (moved.Count == 0 || !moved[^1].Skip(1).SequenceEqual(now.Skip(1))) moved.Add(now);
             }
             runs.Add(new { name, inputs = inputs.Select(at => Math.Round(at - start, 2)).ToArray(), frames = moved });
         }
@@ -89,18 +113,28 @@ public static class ScrollTrace
         await Measure("wheel_zoom_out", 500, 1000, Wheel(1, -120, 0, false, VirtualKey.Control), 1500);
         await Measure("wheel_zoom_three", 500, 1000, Wheel(3, 120, 60, false, VirtualKey.Control), 1500);
 
-        foreach (var (name, key, times) in new[] { ("key_down", VirtualKey.Down, 1), ("key_down_three", VirtualKey.Down, 3), ("key_page", VirtualKey.PageDown, 1), ("key_right", VirtualKey.Right, 1), ("key_end", VirtualKey.End, 1) })
-            await Measure(name, 500, 1000, async inputs =>
+        Func<List<double>, Task> Key(VirtualKey key, int times, bool ctrl) => async inputs =>
+        {
+            for (int i = 0; i < times; i++)
             {
-                view.Focus(FocusState.Keyboard);
-                await Task.Delay(100);
-                for (int i = 0; i < times; i++)
-                {
-                    inputs.Add(At());
-                    Script.SendKeyChord(hwnd, (ushort)key, false, name);
-                    if (i + 1 < times) await Task.Delay(60);
-                }
-            }, 2000);
+                inputs.Add(At());
+                Script.SendKeyChord(hwnd, (ushort)key, ctrl, "scroll_key");
+                if (i + 1 < times) await Task.Delay(60);
+            }
+        };
+        var keys = new[] { VirtualKey.Down, VirtualKey.Up, VirtualKey.Left, VirtualKey.Right, VirtualKey.PageDown, VirtualKey.PageUp, VirtualKey.Home, VirtualKey.End };
+        if (!button.Focus(FocusState.Keyboard)) throw new InvalidOperationException("The button in the view takes no focus");
+        await Task.Delay(100);
+        foreach (var key in keys) await Measure($"key_{key}", 500, 1000, Key(key, 1, false), 2000);
+        foreach (var key in keys) await Measure($"key_ctrl_{key}", 500, 1000, Key(key, 1, true), 2000);
+        await Measure("key_Down_three", 500, 1000, Key(VirtualKey.Down, 3, false), 2000);
+        view.FlowDirection = FlowDirection.RightToLeft;
+        foreach (var key in new[] { VirtualKey.Left, VirtualKey.Right }) await Measure($"key_rtl_{key}", 500, 1000, Key(key, 1, false), 2000);
+        view.VerticalScrollMode = ScrollingScrollMode.Disabled;
+        foreach (var key in new[] { VirtualKey.Home, VirtualKey.End }) await Measure($"key_rtl_sideways_{key}", 500, 1000, Key(key, 1, false), 2000);
+        view.FlowDirection = FlowDirection.LeftToRight;
+        foreach (var key in new[] { VirtualKey.Home, VirtualKey.End }) await Measure($"key_sideways_{key}", 500, 1000, Key(key, 1, false), 2000);
+        view.VerticalScrollMode = ScrollingScrollMode.Auto;
 
         foreach (var way in new[] { 60, 400, 1900 })
             await Measure($"scroll_{way}", 500, 1000, inputs =>
@@ -122,25 +156,157 @@ public static class ScrollTrace
             return Task.CompletedTask;
         }, 3000);
 
-        // A finger: so many steps of so many pixels, 10 ms apart. Then it goes up.
+        await Measure("velocity_edge", 500, ContentHeight - Height - 60, inputs =>
+        {
+            inputs.Add(At());
+            view.AddScrollVelocity(new System.Numerics.Vector2(0, 1000), null);
+            return Task.CompletedTask;
+        }, 3000);
+
+        // A finger or a pen: so many steps of so many pixels, 10 ms apart. Then it goes up.
+        Func<List<double>, Task> Drag(FrameworkElement on, double x, double y, double dx, double dy, int steps, bool pen = false) => async inputs =>
+        {
+            inputs.Add(At());
+            Script.Contact(window, on, x, y, Script.Finger.Down, pen);
+            for (int i = 0; i < steps; i++)
+            {
+                await Task.Delay(10);
+                x += dx / scale; y += dy / scale;
+                inputs.Add(At());
+                Script.Contact(window, on, x, y, Script.Finger.Move, pen);
+            }
+            inputs.Add(At());
+            Script.Contact(window, on, x, y, Script.Finger.Up, pen);
+        };
+        const double low = Height * .85, right = Width * .75;
         foreach (var (name, dx, dy, steps) in new[] { ("touch_slow", 0, -2, 40), ("touch_fast", 0, -8, 20), ("touch_faster", 0, -14, 15), ("touch_rail_10", -1, -6, 20), ("touch_rail_20", -2, -6, 20),
                                                       ("touch_rail_30", -3, -5, 20), ("touch_free_45", -4, -4, 20), ("touch_side", -6, -1, 20) })
-            await Measure(name, 500, 1000, async inputs =>
-            {
-                double x = Width * .75, y = Height * .85;
-                inputs.Add(At());
-                Script.Touch(window, view, x, y, Script.Finger.Down);
-                for (int i = 0; i < steps; i++)
-                {
-                    await Task.Delay(10);
-                    x += dx / scale; y += dy / scale;
-                    inputs.Add(At());
-                    Script.Touch(window, view, x, y, Script.Finger.Move);
-                }
-                inputs.Add(At());
-                Script.Touch(window, view, x, y, Script.Finger.Up);
-            }, 3000);
+            await Measure(name, 500, 1000, Drag(view, right, low, dx, dy, steps), 3000);
+        await Measure("touch_over_the_top", 500, 20, Drag(view, right, 40, 0, 8, 20), 3000);
+        await Measure("touch_to_the_end", 500, ContentHeight - Height - 200, Drag(view, right, low, 0, -14, 15), 3000);
+        await Measure("pen_drag", 500, 1000, Drag(view, right, low, 0, -8, 20, true), 3000);
 
-        File.WriteAllText(Path.Combine(folder, "scroll-trace.json"), JsonSerializer.Serialize(new { scale, width = Width, height = Height, content_width = ContentWidth, content_height = ContentHeight, runs }));
+        // Rows of 100 units, on one of which the view has to come to rest.
+        var rows = new RepeatedScrollSnapPoint(0, 100, 0, ContentHeight - Height, ScrollSnapPointsAlignment.Near);
+        view.ScrollPresenter.VerticalSnapPoints.Add(rows);
+        await Measure("snap_wheel", 500, 1000, Wheel(1, -120, 0), 2000);
+        await Measure("snap_wheel_two", 500, 1000, Wheel(2, -120, 60), 2000);
+        await Measure("snap_touch", 500, 1000, Drag(view, right, low, 0, -8, 20), 3000);
+        await Measure("snap_touch_slow", 500, 1000, Drag(view, right, low, 0, -2, 40), 3000);
+        foreach (var how in new[] { ScrollingSnapPointsMode.Default, ScrollingSnapPointsMode.Ignore })
+            await Measure($"snap_scroll_{how}", 500, 1000, inputs =>
+            {
+                inputs.Add(At());
+                view.ScrollTo(500, 1130, new ScrollingScrollOptions(ScrollingAnimationMode.Enabled, how));
+                return Task.CompletedTask;
+            }, 2000);
+        await Measure("snap_key_page", 500, 1000, async inputs => { button.Focus(FocusState.Keyboard); await Task.Delay(50); await Key(VirtualKey.PageDown, 1, false)(inputs); }, 2000);
+        view.ScrollPresenter.VerticalSnapPoints.Remove(rows);
+
+        Save();
+        provider = Provider(view);
+        Save();
+        states = await StatesAsync(window, view);
+        Save();
+        canvas.Children.Remove(view);
+
+        // A view in a view: what the inner one has no way left for.
+        var inside = new Border { Width = 300, Height = 1000, Background = new SolidColorBrush(Colors.SteelBlue) };
+        var inner = new ScrollView { Width = 300, Height = 200, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 350, 0, 0), Content = inside };
+        var rest = new Grid { Width = 380, Height = 2000, Background = new SolidColorBrush(Colors.Olive) };
+        rest.Children.Add(inner);
+        var outer = new ScrollView { Width = Width, Height = Height, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(40), Content = rest };
+        canvas.Children.Add(outer);
+        await Task.Delay(500);
+        view = inner;
+        second = outer;
+        async Task Nested(string name, double y, Func<List<double>, Task> act)
+        {
+            outer.ScrollTo(0, 300, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
+            await Measure(name, 0, y, act, 3000);
+        }
+        foreach (var mode in new[] { ScrollingChainMode.Auto, ScrollingChainMode.Always, ScrollingChainMode.Never })
+        {
+            inner.VerticalScrollChainMode = mode;
+            await Nested($"nest_{mode}_wheel_at_end", 800, Wheel(1, -120, 0));
+            await Nested($"nest_{mode}_wheel_near_end", 780, Wheel(1, -120, 0));
+            await Nested($"nest_{mode}_drag_at_end", 800, Drag(inner, 200, 180, 0, -8, 15));
+            await Nested($"nest_{mode}_drag_near_end", 760, Drag(inner, 200, 180, 0, -8, 15));
+            await Nested($"nest_{mode}_fling_to_end", 600, Drag(inner, 200, 180, 0, -14, 10));
+        }
+        inner.VerticalScrollChainMode = ScrollingChainMode.Auto;
+        inner.VerticalScrollMode = ScrollingScrollMode.Disabled;
+        await Nested("nest_disabled_wheel", 400, Wheel(1, -120, 0));
+        await Nested("nest_disabled_drag", 400, Drag(inner, 200, 180, 0, -8, 15));
+
+        Save();
+    }
+
+    /// <summary>What a screen reader is told, and what comes of what it asks for.</summary>
+    private static List<object> Provider(ScrollView view)
+    {
+        var said = new List<object>();
+        var peer = FrameworkElementAutomationPeer.CreatePeerForElement(view);
+        var scroll = (IScrollProvider)peer.GetPattern(PatternInterface.Scroll);
+        void Ask(string what, Action act)
+        {
+            string error = "";
+            try { act(); } catch (Exception wrong) { error = wrong.GetType().Name; }
+            view.UpdateLayout();
+            said.Add(new
+            {
+                what, error, name = peer.GetName(), type = peer.GetAutomationControlType().ToString(), across = scroll.HorizontallyScrollable, down = scroll.VerticallyScrollable,
+                percent = new[] { scroll.HorizontalScrollPercent, scroll.VerticalScrollPercent }, size = new[] { scroll.HorizontalViewSize, scroll.VerticalViewSize },
+                offset = new[] { view.HorizontalOffset, view.VerticalOffset },
+            });
+        }
+        view.ScrollTo(500, 1000, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled, ScrollingSnapPointsMode.Ignore));
+        Ask("read", () => { });
+        Ask("percent 50 25", () => scroll.SetScrollPercent(50, 25));
+        Ask("percent none 75", () => scroll.SetScrollPercent(-1, 75));
+        Ask("percent 101 10", () => scroll.SetScrollPercent(101, 10));
+        Ask("percent -2 10", () => scroll.SetScrollPercent(-2, 10));
+        Ask("scroll small down", () => scroll.Scroll(ScrollAmount.NoAmount, ScrollAmount.SmallIncrement));
+        Ask("scroll large both", () => scroll.Scroll(ScrollAmount.LargeIncrement, ScrollAmount.LargeDecrement));
+        view.IsEnabled = false;
+        Ask("disabled percent 10 10", () => scroll.SetScrollPercent(10, 10));
+        view.IsEnabled = true;
+        view.HorizontalScrollMode = ScrollingScrollMode.Disabled;
+        Ask("across off percent 10 10", () => scroll.SetScrollPercent(10, 10));
+        view.HorizontalScrollMode = ScrollingScrollMode.Auto;
+        return said;
+    }
+
+    /// <summary>The states of the bars and of the square between them, by the clock, as the pointer comes and goes.</summary>
+    private static async Task<List<object>> StatesAsync(Window window, ScrollView view)
+    {
+        var seen = new List<object>();
+        var root = (FrameworkElement)VisualTreeHelper.GetChild(view, 0);
+        var groups = VisualStateManager.GetVisualStateGroups(root);
+        var square = root.FindName("PART_ScrollBarsSeparator") as UIElement;
+        var clock = Stopwatch.StartNew();
+        string last = "";
+        void Look(object? sender, object? arguments)
+        {
+            string now = string.Join(",", groups.Select(group => $"{group.Name}={group.CurrentState?.Name}")) + $",square={(square == null ? "none" : square.Visibility == Visibility.Visible ? Math.Round(square.Opacity, 2).ToString(System.Globalization.CultureInfo.InvariantCulture) : "gone")}";
+            if (now == last) return;
+            seen.Add(new { at = Math.Round(clock.Elapsed.TotalMilliseconds, 1), now });
+            last = now;
+        }
+        void Say(string what) => seen.Add(new { at = Math.Round(clock.Elapsed.TotalMilliseconds, 1), what });
+        CompositionTarget.Rendering += Look;
+        Say("rest"); await Task.Delay(2500);
+        Say("mouse over the content"); Script.MoveMouse(window, view, 100, 100); await Task.Delay(100); Script.MoveMouse(window, view, 110, 100); await Task.Delay(3500);
+        Say("mouse over the upright bar"); Script.MoveMouse(window, view, Width - 6, 120); await Task.Delay(2500);
+        Say("mouse over the content again"); Script.MoveMouse(window, view, 100, 120); await Task.Delay(3500);
+        Say("finger drags");
+        Script.Contact(window, view, 300, 250, Script.Finger.Down, false);
+        for (int i = 1; i <= 15; i++) { await Task.Delay(10); Script.Contact(window, view, 300, 250 - 6 * i, Script.Finger.Move, false); }
+        Script.Contact(window, view, 300, 160, Script.Finger.Up, false);
+        await Task.Delay(4500);
+        Say("off"); view.IsEnabled = false; await Task.Delay(1000);
+        Say("on"); view.IsEnabled = true; await Task.Delay(1000);
+        CompositionTarget.Rendering -= Look;
+        return seen;
     }
 }

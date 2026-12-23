@@ -302,6 +302,35 @@ bool im_gesture_on_frame(im_gesture_recognizer *rec, uint32_t now_ms, im_gesture
     return progressed;
 }
 
+static im_fixed speed(im_fixed from, im_fixed to, uint32_t ms) {
+    int64_t v = ((int64_t)to - from) * 1000 / (int64_t)ms;
+    return (im_fixed)(v > INT32_MAX ? INT32_MAX : v < INT32_MIN ? INT32_MIN : v);
+}
+
+/* Keep where the contact is, and take its velocity from where it was up to 100 ms ago: the time between two moves is known to a
+   millisecond only, so the last move alone says little. */
+static void follow(im_gesture_contact *c, im_fixed x, im_fixed y, uint32_t t) {
+    const uint32_t room = (uint32_t)(sizeof c->path_ms / sizeof c->path_ms[0]);
+    if (c->path_count == room) {
+        for (uint32_t i = 1u; i < room; i++) {
+            c->path_x[i - 1u] = c->path_x[i];
+            c->path_y[i - 1u] = c->path_y[i];
+            c->path_ms[i - 1u] = c->path_ms[i];
+        }
+        c->path_count--;
+    }
+    for (uint32_t i = 0u; i < c->path_count; i++) {
+        uint32_t ms = 0u;
+        if (!ms_elapsed(c->path_ms[i], t, &ms) || ms == 0u || ms > 100u) continue;
+        c->vel_x = speed(c->path_x[i], x, ms);
+        c->vel_y = speed(c->path_y[i], y, ms);
+        break;
+    }
+    c->path_x[c->path_count] = x;
+    c->path_y[c->path_count] = y;
+    c->path_ms[c->path_count++] = t;
+}
+
 bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
                         im_fixed dpi_scale, im_gesture_event *out_last) {
     if (out_last) *out_last = (im_gesture_event){ 0 };
@@ -333,6 +362,10 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
         c->start_x = c->last_x = x;
         c->start_y = c->last_y = y;
         c->vel_x = c->vel_y = 0;
+        c->path_x[0] = x;
+        c->path_y[0] = y;
+        c->path_ms[0] = t;
+        c->path_count = 1u;
         c->down_ms = t;
         c->last_ms = t;
 
@@ -407,19 +440,7 @@ bool im_gesture_process(im_gesture_recognizer *rec, const im_input_event *ev,
         if (!c) return false;
         im_fixed dx = sat_sub(x, c->last_x);
         im_fixed dy = sat_sub(y, c->last_y);
-        uint32_t dt = 0u;
-        (void)ms_elapsed(c->last_ms, t, &dt);
-        if (dt > 0u) {
-            int64_t vx = ((int64_t)dx * 1000) / (int64_t)dt;
-            int64_t vy = ((int64_t)dy * 1000) / (int64_t)dt;
-            if (vx > INT32_MAX) vx = INT32_MAX;
-            if (vx < INT32_MIN) vx = INT32_MIN;
-            if (vy > INT32_MAX) vy = INT32_MAX;
-            if (vy < INT32_MIN) vy = INT32_MIN;
-            /* Exponential smoothing (3/4 new + 1/4 old) in integer arithmetic. */
-            c->vel_x = (im_fixed)(((int64_t)c->vel_x + 3 * vx) / 4);
-            c->vel_y = (im_fixed)(((int64_t)c->vel_y + 3 * vy) / 4);
-        }
+        follow(c, x, y, t);
         c->last_x = x;
         c->last_y = y;
         c->last_ms = t;

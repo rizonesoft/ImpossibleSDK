@@ -81,7 +81,10 @@ typedef struct im_gesture_contact {
     im_fixed start_y;
     im_fixed last_x;
     im_fixed last_y;
-    im_fixed vel_x;         /* smoothed velocity in 16.16 DIPs/sec */
+    im_fixed path_x[8], path_y[8]; /* where it was lately, the newest last */
+    uint32_t path_ms[8];
+    uint32_t path_count;
+    im_fixed vel_x;         /* velocity over the last 100 ms in 16.16 DIPs/sec */
     im_fixed vel_y;
     uint32_t down_ms;
     uint32_t last_ms;

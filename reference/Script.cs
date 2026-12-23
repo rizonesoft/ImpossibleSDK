@@ -384,15 +384,67 @@ public static class Script
 
     internal enum Finger { Down, Move, Up }
 
-    internal static void Touch(Window window, FrameworkElement target, double x, double y, Finger what)
+    /// <summary>A finger, or the tip of a pen, at a place of the target.</summary>
+    internal static void Contact(Window window, FrameworkElement target, double x, double y, Finger what, bool pen)
     {
-        EnsureForeground(WindowNative.GetWindowHandle(window), "touch");
-        SendTouch(TargetScreenPoint(window, target, x, y, what == Finger.Down, "touch"), what switch
+        EnsureForeground(WindowNative.GetWindowHandle(window), "contact");
+        var place = TargetScreenPoint(window, target, x, y, what == Finger.Down, "contact");
+        uint flags = what switch
         {
             Finger.Down => POINTER_FLAG_DOWN | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT,
             Finger.Move => POINTER_FLAG_UPDATE | POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT,
             _ => POINTER_FLAG_UP,
-        });
+        };
+        if (pen) SendPen(place, flags); else SendTouch(place, flags);
+    }
+
+    internal static void MoveMouse(Window window, FrameworkElement target, double x, double y)
+    {
+        EnsureForeground(WindowNative.GetWindowHandle(window), "mouse");
+        SendMouse(TargetScreenPoint(window, target, x, y, false, "mouse"), MOUSEEVENTF_MOVE);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINTER_PEN_INFO
+    {
+        public POINTER_INFO pointerInfo;
+        public uint penFlags, penMask, pressure, rotation;
+        public int tiltX, tiltY;
+    }
+
+    /// <summary>POINTER_TYPE_INFO, whose union is as large as the information of a finger.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 152)]
+    private struct PEN_TYPE_INFO
+    {
+        [FieldOffset(0)] public uint type;
+        [FieldOffset(8)] public POINTER_PEN_INFO pen;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr CreateSyntheticPointerDevice(uint pointerType, uint maxCount, uint mode);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool InjectSyntheticPointerInput(IntPtr device, [In] PEN_TYPE_INFO[] pointerInfo, uint count);
+
+    private const uint PT_PEN = 0x00000003, PEN_MASK_PRESSURE = 0x00000001;
+    private static IntPtr s_pen;
+
+    private static void SendPen(POINT at, uint flags)
+    {
+        if (s_pen == IntPtr.Zero) s_pen = CreateSyntheticPointerDevice(PT_PEN, 1, 1);
+        if (s_pen == IntPtr.Zero) throw new InvalidOperationException($"CreateSyntheticPointerDevice failed (err={Marshal.GetLastWin32Error()})");
+        var info = new PEN_TYPE_INFO
+        {
+            type = PT_PEN,
+            pen = new POINTER_PEN_INFO
+            {
+                pointerInfo = new POINTER_INFO { pointerType = PT_PEN, pointerFlags = flags, ptPixelLocation = at },
+                penMask = PEN_MASK_PRESSURE, pressure = (flags & POINTER_FLAG_INCONTACT) != 0 ? 512u : 0u,
+            },
+        };
+        if (!InjectSyntheticPointerInput(s_pen, new[] { info }, 1))
+            throw new InvalidOperationException($"InjectSyntheticPointerInput failed (err={Marshal.GetLastWin32Error()}, flags=0x{flags:X})");
     }
 
     private static void SendKey(ushort vk, bool keyUp)
