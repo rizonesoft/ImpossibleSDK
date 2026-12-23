@@ -3,7 +3,6 @@ import contextlib
 import copy
 import datetime
 import hashlib
-import hashlib
 import io
 import json
 import os
@@ -397,20 +396,28 @@ class Repair(Case):
         first = self.commit("Owner", {"art/one.png": "1", "art/two.png": "2"})
         self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": f"art/{name}.png", "consumer": "Taker", "to": f"identity/{name}.png"} for name in ("one", "two")]
         self.commit("Taker", {"identity/one.png": "1", "identity/two.png": "2", "identity/README.md": words(b"1", b"2", first)})
-        # The taker's own test holds both, as Calculator's and Sudoku's do.
-        proof = [sys.executable, "-c", "import hashlib, pathlib as p; t = p.Path('identity/README.md').read_text()\n"
-                 "for n in ('one', 'two'): assert f'`{n}.png` | `' + hashlib.sha256(p.Path(f'identity/{n}.png').read_bytes()).hexdigest() + '`' in t"]
+        # The taker's own test holds each picture to its sum and to the commit that is named, as Calculator's does.
+        proof = [sys.executable, "-c", "import hashlib, pathlib as p, re, subprocess, sys; t = p.Path('identity/README.md').read_text()\n"
+                 "commit = re.search('[0-9a-f]{40}', t)[0]\n"
+                 "for n in ('one', 'two'):\n"
+                 "    data = p.Path(f'identity/{n}.png').read_bytes()\n"
+                 "    assert f'`{n}.png` | `' + hashlib.sha256(data).hexdigest() + '`' in t\n"
+                 "    assert subprocess.check_output(['git', '-C', sys.argv[1], 'show', f'{commit}:art/{n}.png']) == data", str(self.root / "Owner.git")]
         self.assertEqual(self.repair(proof=proof), ([], []))
         self.commit("Owner", {"else.txt": "x"})
         self.assertEqual(self.repair(proof=proof), ([], []))  # the pictures are the same, so the commit named is as right as before
         self.commit("Owner", {"art/one.png": "11", "art/two.png": "22"})
         new = self.git(self.root / "Owner.git", "rev-parse", "main").strip()
         done, left = self.repair(proof=proof)
-        self.assertEqual((len(done), left), (2, []))
+        self.assertEqual((len(done), left, self.unknown), (1, [], []))  # both in one commit, so none of them ever says what is not so
         self.assertEqual(self.shown("identity/README.md").strip(), words(b"11", b"22", new).strip())
-        both = self.git(self.far, "log", "--reverse", "--format=%H", "-2", "main", "--", "identity").split()
-        self.assertIn(first, self.git(self.far, "show", f"{both[0]}:identity/README.md"))  # with one picture taken, not all are from the new commit
+        self.assertEqual((self.shown("identity/one.png"), self.shown("identity/two.png")), ("11", "22"))
         self.assertEqual(self.repair(proof=proof), ([], []))
+        self.commit("Owner", {"art/two.png": "222"})  # one alone: the other is the same in the new commit
+        self.assertEqual((len(self.repair(proof=proof)[0]), self.left), (1, []))
+        self.commit("Owner", {"art/one.png": "3", "art/two.png": "3"})
+        no = [sys.executable, "-c", "raise SystemExit(1)"]
+        self.assertEqual((self.repair(proof=no)[0], self.shown("identity/one.png"), self.shown("identity/two.png")), ([], "11", "222"))
 
     def test_repair_moves_a_pin_only_with_its_proof(self):
         new = self.commit("Owner", {"new.txt": "1"}, days=9)

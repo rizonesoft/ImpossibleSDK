@@ -547,6 +547,7 @@ class Website(Program):
     def test_site_workflow_publishes_the_commit_that_passed_or_nothing(self):
         text = (ROOT / ".github/workflows/program-site.yml").read_text(encoding="utf-8")
         self.assertIn("          PASSED: ${{ inputs.commit }}\n", text)
+        self.assertIn("\n  group: program-site-${{ github.ref }}-${{ inputs.commit }}\n", text)
         script = textwrap.dedent(text.split("python3 - <<'PY'\n")[1].split("          PY\n")[0])
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder) / "program"

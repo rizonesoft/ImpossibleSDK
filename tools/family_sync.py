@@ -610,34 +610,45 @@ def _bytes(repo, blobs):
     return found
 
 
-def noted(family, row, root, old):
-    """The README.md beside a copied file may give its SHA-256, and the one commit of the owner that all such files are from.
-    Both follow the file, the commit once every file with a sum there is the owner's of today. The paths that changed come back."""
-    to = Path(row["to"])
-    name = (to.parent / "README.md").as_posix()
-    at = root / name
-    if not _said(root, "ls-files", "--", name).strip() or at.is_symlink() or not at.resolve().is_relative_to(root):
-        return []
-    text = before = at.read_bytes().decode("utf-8")
-    text = text.replace(hashlib.sha256(old).hexdigest(), hashlib.sha256((root / to).read_bytes()).hexdigest())
-    if text == before:
-        return []
-    owner, behind = family.repo(row["owner"]), False
+def together(family, row, root):
+    """The rows that are taken in one commit with this one, itself among them. The README.md beside copied files may give the
+    SHA-256 of each and the one commit of the owner that they are from, which is so only when all of them move at once."""
+    at = Path(root).resolve() / Path(row["to"]).parent / "README.md"
+    if row["kind"] != "copy" or not at.is_file() or at.is_symlink() or not at.resolve().is_relative_to(Path(root).resolve()):
+        return [row]
+    text, found = at.read_bytes().decode("utf-8"), []
     for one in family.data["rows"]:
-        file = root / one["to"]
-        if one["kind"] == "copy" and (one["owner"], one["consumer"]) == (row["owner"], row["consumer"]) and Path(one["to"]).parent == to.parent and file.is_file():
-            if hashlib.sha256(file.read_bytes()).hexdigest() in text:
-                behind |= owner.files(one["from"]).get(one["from"]) != _said(root, "hash-object", "--no-filters", "--", one["to"]).strip()
+        file = Path(root) / one["to"]
+        if one["kind"] == "copy" and not one.get("review") and (one["owner"], one["consumer"]) == (row["owner"], row["consumer"]) \
+                and Path(one["to"]).parent == Path(row["to"]).parent and file.is_file() and hashlib.sha256(file.read_bytes()).hexdigest() in text:
+            found.append(one)
+    return found if row in found else [row]
+
+
+def take_together(family, rows, root):
+    """Write the files of these rows, with their sums and their commit in the README.md beside them. The paths that may have changed."""
+    at = Path(root) / Path(rows[0]["to"]).parent / "README.md"
+    if not at.is_file() or not at.resolve().is_relative_to(Path(root).resolve()):
+        for row in rows:
+            take(family, row, root)
+        return [row["to"] for row in rows]
+    sums = {row["to"]: hashlib.sha256((Path(root) / row["to"]).read_bytes()).hexdigest() for row in rows if (Path(root) / row["to"]).is_file()}
+    before = at.read_bytes().decode("utf-8")
+    for row in rows:
+        take(family, row, root)
+    paths = [row["to"] for row in rows]
+    if not any(old in before for old in sums.values()):
+        return paths
+    text = re.sub("|".join(sums.values()), lambda old: next(hashlib.sha256((Path(root) / to).read_bytes()).hexdigest() for to, was in sums.items() if was == old[0]), before)
     commits = set(re.findall(r"\b[0-9a-f]{40}\b", text))
-    if not behind and len(commits) == 1:
-        text = text.replace(*commits, owner.commit)
+    if len(commits) == 1:
+        text = text.replace(*commits, family.repo(rows[0]["owner"]).commit)
     program_pages._replace(at, text.encode("utf-8"))
-    return [name]
+    return [*paths, at.relative_to(root).as_posix()]
 
 
 def take(family, row, root):
-    """Write the owner's files over the copy in a checkout, and say which paths may have changed.
-    Where the copy has only some of them, only those are taken."""
+    """Write the owner's files over the copy in a checkout. Where the copy has only some of them, only those are taken."""
     owner, source, to, root = family.repo(row["owner"]), row["from"], row["to"], Path(root).resolve()
     files = owner.files(source)
     if not files:
@@ -659,14 +670,12 @@ def take(family, row, root):
         if name not in old and at.exists():
             raise RuntimeError(f"{name} is there and not committed")
     data = _bytes(owner, set(new.values()))
-    was = (root / to).read_bytes() if to in new and to in old else None
     for name, blob in new.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         program_pages._replace(root / name, data[blob])
     if not row.get("part"):
         for name in set(old) - set(want):
             (root / name).unlink()
-    return [to, *(noted(family, row, root, was) if was is not None else [])]
 
 
 def prove(proof, root, said):
@@ -684,9 +693,9 @@ def repair(family, name, root, pins=False, proof=None):
     Each change has to pass the proof, the build and tests of the repository. Without one, nothing is changed and a person is told."""
     import program_repair
     program_repair.must_be_clean(root)  # before anything: a try that fails is undone by force
-    left, done, unknown = [], [], []
+    left, done, unknown, settled = [], [], [], []
     for row in [r for r in family.data["rows"] if r["consumer"] == name]:
-        if (row["kind"] == "pin") != pins:
+        if (row["kind"] == "pin") != pins or row in settled:
             continue
         said = f"{row['to']}, taken from {row['owner']}"
         word, more = family.judge(row)
@@ -710,9 +719,11 @@ def repair(family, name, root, pins=False, proof=None):
         try:
             if row["kind"] == "copy":
                 def change(root, row=row):
-                    paths = take(family, row, root)
+                    rows = together(family, row, root)
+                    paths = take_together(family, rows, root)
                     prove(proof, root, family.repo(row["owner"]).commit[:8])
-                    return paths, f"sync: {row['to']} as {row['owner']} has it at {family.repo(row['owner']).commit[:8]}", True
+                    settled.extend(rows)
+                    return paths, f"sync: {', '.join(one['to'] for one in rows)} as {row['owner']} has it at {family.repo(row['owner']).commit[:8]}", True
             elif row["kind"] == "made":
                 def change(root, row=row):
                     with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:

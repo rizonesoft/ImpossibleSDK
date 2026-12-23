@@ -33,7 +33,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: program-site-${{ github.ref }}
+  # A commit that passed has a queue of its own: a late run of an older one would push the newest out of a common queue.
+  group: program-site-${{ github.ref }}-${{ inputs.commit }}
   cancel-in-progress: false
 
 jobs:
