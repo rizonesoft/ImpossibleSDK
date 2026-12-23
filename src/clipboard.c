@@ -1,4 +1,5 @@
 /* Impossible SDK: Windows Tier 2 clipboard implementation. */
+#include <stdatomic.h>
 #include <windows.h>
 #include <impossible/clipboard.h>
 #include "window_state.h"
@@ -21,14 +22,23 @@ static BOOL CALLBACK init_err_fls(PINIT_ONCE once, PVOID param, PVOID *ctx) {
     return g_err_fls_idx != FLS_OUT_OF_INDEXES;
 }
 
+/* The last error of a thread that could not keep it in a slot of its own: the thread, and the error in the low half. */
+static _Atomic uint64_t g_err_without_slot;
+
 static void set_last_err(im_clipboard_error err) {
-    if (InitOnceExecuteOnce(&g_err_fls_once, init_err_fls, NULL, NULL) &&
-        g_err_fls_idx != FLS_OUT_OF_INDEXES) {
-        FlsSetValue(g_err_fls_idx, (PVOID)(uintptr_t)err);
+    uint64_t me = (uint64_t)GetCurrentThreadId() << 32;
+    if (InitOnceExecuteOnce(&g_err_fls_once, init_err_fls, NULL, NULL) && g_err_fls_idx != FLS_OUT_OF_INDEXES &&
+        FlsSetValue(g_err_fls_idx, (PVOID)(uintptr_t)err)) {
+        uint64_t mine = g_err_without_slot;
+        if ((mine >> 32 << 32) == me) atomic_compare_exchange_strong(&g_err_without_slot, &mine, 0u);
+        return;
     }
+    g_err_without_slot = me | (uint32_t)err;
 }
 
 im_clipboard_error im_clipboard_last_error(void) {
+    uint64_t loose = g_err_without_slot;
+    if (loose >> 32 == GetCurrentThreadId()) return (im_clipboard_error)(uint32_t)loose;
     if (InitOnceExecuteOnce(&g_err_fls_once, init_err_fls, NULL, NULL) &&
         g_err_fls_idx != FLS_OUT_OF_INDEXES) {
         return (im_clipboard_error)(uintptr_t)FlsGetValue(g_err_fls_idx);

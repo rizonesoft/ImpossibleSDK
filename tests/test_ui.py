@@ -9626,12 +9626,12 @@ class ClipboardTests(unittest.TestCase):
         """On a station without a screen, so also on the computer of a person: nobody's clipboard is touched."""
         if not self._can_run_win_exe():
             self.skipTest("needs Windows")
-        exe = private_desktop._wsl_to_win(self._build_dir() / "test" / "test-clipboard.exe")
+        exe = private_desktop._wsl_to_win(self._build_dir() / "test" / "test-clipboard-isolated.exe")
         env = {k: v for k, v in os.environ.items() if k not in ("IMPOSSIBLE_LIVE_CLIPBOARD", "IMPOSSIBLE_PRIVATE_STATION")}
-        done = private_station.run([exe, "--isolated"], env=env, capture_output=True, text=True, timeout=90)
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertIn("test-clipboard isolated OK", done.stdout)
-        refused = private_desktop.run([exe, "--isolated"], env=env, capture_output=True, text=True, timeout=30)
+        for args, said in (([], "clipboard isolated OK"), (["--without-slots"], "clipboard without slots OK")):
+            done = private_station.run([exe, *args], env=env, capture_output=True, text=True, timeout=90)
+            self.assertEqual((done.returncode, done.stdout.strip()), (0, said), done.stdout + done.stderr)
+        refused = private_desktop.run([exe], env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(refused.returncode, 77, "without the launcher it does not start: " + refused.stdout)
 
     def test_clipboard_live_windows_roundtrips(self):

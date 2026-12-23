@@ -1,0 +1,266 @@
+/* D07 T01 s44: copies that fail before and after the clipboard is cleared, and a clipboard that another program holds.
+   It writes, so it runs only where tools/private_station.py put it: python3 tools/private_station.py -- <this program>. */
+#include <impossible/base.h>
+#include <impossible/clipboard.h>
+#include <impossible/text.h>
+#include <impossible/window.h>
+#include "../../src/window_state.h"
+#include <windows.h>
+
+#define CHECK(cond, msg) do { if (!(cond)) { im_print("FAIL: " msg "\n"); return 1; } } while (0)
+
+static bool str_eq(const char *a, const char *b) {
+    while (*a && *a == *b) { a++; b++; }
+    return *a == *b;
+}
+
+static size_t cstr_len(const char *s) {
+    size_t n = 0;
+    while (s[n]) n++;
+    return n;
+}
+
+static uint32_t parse_u32(const char *s) {
+    uint32_t v = 0;
+    while (*s >= '0' && *s <= '9') v = v * 10u + (uint32_t)(*s++ - '0');
+    return v;
+}
+
+static uint64_t now_ms(void) { return GetTickCount64(); }
+
+static void dummy_paint(im_window *w, im_canvas *c) { (void)w; (void)c; }
+
+/* tools/private_station.py put this process on the station that it is on: it named that one, and it has no screen. */
+static bool on_private_station(void) {
+    USEROBJECTFLAGS flags = {0};
+    WCHAR named[128] = {0}, name[128] = {0};
+    HWINSTA station = GetProcessWindowStation();
+    DWORD length = GetEnvironmentVariableW(L"IMPOSSIBLE_PRIVATE_STATION", named, 128);
+    if (!station || !length || length >= 128 ||
+        !GetUserObjectInformationW(station, UOI_FLAGS, &flags, sizeof(flags), NULL) || (flags.dwFlags & WSF_VISIBLE) ||
+        !GetUserObjectInformationW(station, UOI_NAME, name, sizeof(name), NULL)) return false;
+    for (DWORD i = 0; i <= length; i++)
+        if (name[i] != named[i]) return false;
+    return true;
+}
+
+/* Hold the clipboard for `ms`. The event says that it is held. */
+static int hold_and_signal(uint32_t ms, const char *name) {
+    WCHAR wide[64] = {0};
+    for (int i = 0; name[i] && i < 63; i++) wide[i] = (WCHAR)name[i];
+    HANDLE held = OpenEventW(EVENT_MODIFY_STATE, FALSE, wide);
+    if (!held) return 81;
+    int rc = 82;
+    if (OpenClipboard(NULL)) {
+        rc = SetEvent(held) ? 0 : 83;
+        Sleep(ms);
+        CloseClipboard();
+    }
+    CloseHandle(held);
+    return rc;
+}
+
+/* Start this program as the holder and wait until it has the clipboard. */
+static HANDLE start_holder(uint32_t ms) {
+    WCHAR program[MAX_PATH], event[64], command[MAX_PATH + 128];
+    DWORD length = GetModuleFileNameW(NULL, program, MAX_PATH);
+    if (!length || length >= MAX_PATH) return NULL;
+    wsprintfW(event, L"Local\\im-clipboard-held-%lu-%lu", GetCurrentProcessId(), ms);
+    wsprintfW(command, L"\"%s\" --hold %lu %s", program, ms, event);
+    HANDLE held = CreateEventW(NULL, TRUE, FALSE, event);
+    STARTUPINFOW si = {.cb = sizeof(si)}; /* no desktop named: the station and desktop of this process */
+    PROCESS_INFORMATION pi = {0};
+    if (!held) return NULL;
+    if (!CreateProcessW(program, command, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
+        CloseHandle(held);
+        return NULL;
+    }
+    CloseHandle(pi.hThread);
+    HANDLE either[2] = {held, pi.hProcess};
+    DWORD first = WaitForMultipleObjects(2, either, FALSE, 10000);
+    CloseHandle(held);
+    if (first == WAIT_OBJECT_0) return pi.hProcess;
+    TerminateProcess(pi.hProcess, 1);
+    CloseHandle(pi.hProcess);
+    return NULL;
+}
+
+#define ONE_FILE "C:\\one.txt"
+
+static bool clipboard_is(const char *want) {
+    char *text = NULL;
+    size_t length = 0;
+    bool ok = im_clipboard_get_text(NULL, &text, &length) && length == cstr_len(want) && str_eq(text, want);
+    im_clipboard_free(text);
+    return ok;
+}
+
+/* What copy_kind put there, read back. */
+static bool kind_is_there(int kind, const char *text, size_t length) {
+    if (kind == 0) return clipboard_is(text);
+    if (kind == 1) {
+        im_clipboard_files files = {0};
+        bool ok = im_clipboard_get_files(NULL, &files) && files.count == 1 && str_eq(files.paths[0], ONE_FILE);
+        im_clipboard_files_free(&files);
+        return ok;
+    }
+    uint8_t *data = NULL;
+    size_t got = 0;
+    bool ok = im_clipboard_get_private(NULL, "ImpossibleSDK.Lost", &data, &got) && got >= length;
+    for (size_t i = 0; ok && i < length; i++) ok = data[i] == (uint8_t)text[i];
+    im_clipboard_free(data);
+    return ok && clipboard_is(text);
+}
+
+static bool clipboard_is_empty(void) {
+    char *text = NULL;
+    size_t length = 0;
+    bool got = im_clipboard_get_text(NULL, &text, &length);
+    im_clipboard_free(text);
+    return !got && im_clipboard_last_error() == IM_CLIPBOARD_ERR_NO_DATA && !CountClipboardFormats();
+}
+
+/* The blocks in use, or 0 when they could not all be counted. */
+static size_t heap_blocks(void) {
+    HANDLE heap = GetProcessHeap();
+    PROCESS_HEAP_ENTRY entry = {0};
+    size_t blocks = 0;
+    if (!HeapLock(heap)) return 0;
+    while (HeapWalk(heap, &entry))
+        if (entry.wFlags & PROCESS_HEAP_ENTRY_BUSY) blocks++;
+    bool all = GetLastError() == ERROR_NO_MORE_ITEMS;
+    return HeapUnlock(heap) && all ? blocks : 0;
+}
+
+/* One way to copy: text, files, or a private format with text. */
+static bool copy_kind(im_window *owner, int kind, const char *text, size_t length) {
+    static const char *const files[] = {ONE_FILE};
+    if (kind == 0) return im_clipboard_set_text(owner, text, length);
+    if (kind == 1) return im_clipboard_set_files(owner, files, 1);
+    return im_clipboard_set_private_with_text(owner, "ImpossibleSDK.Lost", (const uint8_t *)text, length, text, length);
+}
+
+/* What a failed copy leaves behind, and a clipboard that another program holds. */
+static int isolated(void) {
+    static const char spoken[] = "1\xE2\x81\x84" "3 \xE2\x88\x92" "2 \xF0\x9F\x98\x80";
+    /* The window stays open: one that is destroyed would give back a clipboard that was left locked. */
+    im_window owner = {.title = L"Copies", .width = 80, .height = 80, .paint = dummy_paint};
+    CHECK(im_window_open(&owner, false), "a window that copies");
+    for (int kind = 0; kind < 3; kind++) {
+        for (int stage = 4; stage >= 2; stage -= 2) { /* before the clearing, and after it */
+            CHECK(im_clipboard_set_text(NULL, spoken, cstr_len(spoken)) && clipboard_is(spoken), "the old text");
+            im_win_clipboard_test_fail_stage(stage);
+            bool wrote = copy_kind(&owner, kind, "new", 3);
+            im_clipboard_error error = im_clipboard_last_error();
+            CHECK(!wrote, "a planted failure is a failure");
+            CHECK(!GetOpenClipboardWindow(), "a failed copy does not keep the clipboard locked");
+            if (stage == 4) {
+                CHECK(error == IM_CLIPBOARD_ERR_SYSTEM, "a failure before the clearing is SYSTEM");
+                CHECK(clipboard_is(spoken), "the old text survives a failure before the clearing");
+            } else {
+                CHECK(error == IM_CLIPBOARD_ERR_LOST, "a failure after the clearing is LOST");
+                CHECK(clipboard_is_empty(), "nothing is there after a failure behind the clearing");
+            }
+            /* The same copy again, with the error still standing. */
+            im_win_clipboard_test_fail_stage(stage);
+            CHECK(!copy_kind(&owner, kind, "new", 3) && im_clipboard_last_error() == error, "it fails in the same way");
+            CHECK(copy_kind(&owner, kind, "again", 5) && im_clipboard_last_error() == IM_CLIPBOARD_OK,
+                  "trying again works and ends the error");
+            CHECK(kind_is_there(kind, "again", 5), "what the second try copied is there");
+        }
+    }
+    im_win_clipboard_test_fail_stage(3);
+    CHECK(!copy_kind(&owner, 2, "new", 3) && im_clipboard_last_error() == IM_CLIPBOARD_ERR_PARTIAL,
+          "the second of two formats fails: PARTIAL");
+    CHECK(!GetOpenClipboardWindow(), "a copy of one format out of two does not keep the clipboard locked");
+    CHECK(im_window_close(&owner), "close the window that copies");
+    CHECK(str_eq(im_clipboard_error_name(IM_CLIPBOARD_ERR_LOST), "lost"), "the error has a name");
+
+    /* A failed copy keeps none of its memory, whatever it copied and wherever it failed. */
+    enum { LONG = 100000, TIMES = 40 };
+    char *big = (char *)HeapAlloc(GetProcessHeap(), 0, LONG + 1);
+    CHECK(big, "memory for a long text");
+    for (size_t i = 0; i < LONG; i++) big[i] = 'a';
+    big[LONG] = '\0';
+    for (int kind = 0; kind < 3; kind++) {
+        for (int stage = 2; stage <= 4; stage++) {
+            if (stage == 3 && kind != 2) continue; /* only a pair has a second format */
+            im_win_clipboard_test_fail_stage(stage);
+            CHECK(!copy_kind(NULL, kind, big, LONG), "the first failure, which may keep something for good");
+            CHECK(OpenClipboard(NULL) && EmptyClipboard() && CloseClipboard(), "clear what a partial copy put there");
+            size_t before = heap_blocks();
+            for (int i = 0; i < TIMES; i++) {
+                im_win_clipboard_test_fail_stage(stage);
+                CHECK(!copy_kind(NULL, kind, big, LONG), "each planted failure is a failure");
+            }
+            CHECK(OpenClipboard(NULL) && EmptyClipboard() && CloseClipboard(), "clear it again");
+            size_t after = heap_blocks();
+            CHECK(before && after, "the heap can be counted");
+            CHECK(after < before + TIMES / 2, "forty failed copies keep no memory");
+        }
+    }
+    CHECK(HeapFree(GetProcessHeap(), 0, big), "free the long text");
+
+    /* A holder of one second is there longer than one call waits, and a second call gets through. */
+    CHECK(im_clipboard_set_text(NULL, "before", 6), "text before the hold");
+    HANDLE holder = start_holder(1000);
+    CHECK(holder, "the holder of one second has the clipboard");
+    uint64_t start = now_ms();
+    bool wrote = im_clipboard_set_text(NULL, spoken, cstr_len(spoken));
+    CHECK(!wrote && im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY, "a held clipboard is BUSY");
+    CHECK(now_ms() - start < 1000, "a call gives up in under a second");
+    while (!wrote && now_ms() - start < 10000) wrote = im_clipboard_set_text(NULL, spoken, cstr_len(spoken));
+    CHECK(wrote && im_clipboard_last_error() == IM_CLIPBOARD_OK, "the clipboard comes back after the hold");
+    CHECK(clipboard_is(spoken), "the exact text is read back after the hold");
+    DWORD code = 1;
+    CHECK(WaitForSingleObject(holder, 10000) == WAIT_OBJECT_0 && GetExitCodeProcess(holder, &code) && !code,
+          "the holder let go by itself");
+    CloseHandle(holder);
+
+    /* One that stays lasts through the whole wait of a copy and of a paste, and the old text is still there. */
+    holder = start_holder(60000);
+    CHECK(holder, "the holder that stays has the clipboard");
+    for (int paste = 0; paste < 2; paste++) {
+        char *text = NULL;
+        size_t length = 0;
+        start = now_ms();
+        CHECK(!(paste ? im_clipboard_get_text(NULL, &text, &length) : im_clipboard_set_text(NULL, "no", 2)),
+              "no copy or paste gets through");
+        CHECK(im_clipboard_last_error() == IM_CLIPBOARD_ERR_BUSY && !text, "both say BUSY");
+        CHECK(now_ms() - start >= 400 && now_ms() - start < 1000, "both wait, for under a second");
+    }
+    CHECK(WaitForSingleObject(holder, 0) == WAIT_TIMEOUT, "it held to the end");
+    CHECK(TerminateProcess(holder, 0) && WaitForSingleObject(holder, 10000) == WAIT_OBJECT_0, "end the holder");
+    CloseHandle(holder);
+    CHECK(clipboard_is(spoken), "a refused copy changed nothing");
+    CHECK(im_clipboard_set_text(NULL, "after", 5) && clipboard_is("after"), "copy and paste work after it");
+    im_print("clipboard isolated OK\n");
+    return 0;
+}
+
+/* A program that took every slot for values of a thread still hears that a copy lost what was there. */
+static int without_slots(void) {
+    int taken = 0;
+    while (FlsAlloc(NULL) != FLS_OUT_OF_INDEXES) taken++;
+    CHECK(taken, "there were slots");
+    CHECK(im_clipboard_last_error() == IM_CLIPBOARD_OK, "no error at first");
+    im_win_clipboard_test_fail_stage(2);
+    CHECK(!im_clipboard_set_text(NULL, "new", 3) && im_clipboard_last_error() == IM_CLIPBOARD_ERR_LOST, "LOST is said");
+    CHECK(im_clipboard_set_text(NULL, "new", 3) && im_clipboard_last_error() == IM_CLIPBOARD_OK, "and ends");
+    im_print("clipboard without slots OK\n");
+    return 0;
+}
+
+int im_main(void) {
+    if (!on_private_station()) {
+        im_print("REFUSED: run it with tools/private_station.py\n");
+        return 77;
+    }
+    int count = 0, result = 78;
+    char **args = im_args(&count);
+    if (args && count == 1) result = isolated();
+    else if (args && count == 2 && str_eq(args[1], "--without-slots")) result = without_slots();
+    else if (args && count == 4 && str_eq(args[1], "--hold")) result = hold_and_signal(parse_u32(args[2]), args[3]);
+    if (args) im_args_free(args);
+    return result;
+}

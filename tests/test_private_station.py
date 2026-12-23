@@ -23,22 +23,19 @@ SAY = ("import ctypes,sys;u=ctypes.WinDLL('user32');u.GetProcessWindowStation.re
 
 class Station(unittest.TestCase):
     def test_nothing_starts_without_a_station(self):
-        with (mock.patch.object(private_station, "join_station", side_effect=OSError(5, "refused")),
+        with (mock.patch.object(private_station, "make_station", side_effect=OSError(5, "refused")),
               mock.patch.object(private_desktop, "_run_windows_private") as started,
               mock.patch.object(sys, "stderr")):
             self.assertEqual(private_station.main(["--inside", "--", "program.exe"]), private_station.FAILED)
         started.assert_not_called()
 
-    def test_a_desktop_that_cannot_be_made_is_said(self):
-        with tempfile.TemporaryDirectory() as folder:
-            ours = Path(folder, "ours")
-            ours.touch()
-            with (mock.patch.object(private_station, "join_station", return_value=("station", ours)),
-                  mock.patch.object(private_station, "clear", return_value=True),
-                  mock.patch.object(private_desktop, "_run_windows_private", side_effect=OSError(5, "no desktop")),
-                  mock.patch.object(sys, "stderr")):
-                self.assertEqual(private_station.main(["--inside", "--", "program.exe"]), private_station.FAILED)
-            self.assertFalse(ours.exists(), "what the clipboard holds next is not of this run")
+    def test_nothing_else_that_fails_before_the_start_is_a_crash(self):
+        for error in (OSError(5, "no desktop"), RuntimeError("no launcher")):
+            with (self.subTest(error), mock.patch.object(private_station, "make_station", return_value="station"),
+                  mock.patch.object(private_desktop, "_run_windows_private", side_effect=error),
+                  mock.patch.object(private_station, "run", side_effect=error), mock.patch.object(sys, "stderr")):
+                for inside in (["--inside"], []):
+                    self.assertEqual(private_station.main([*inside, "--", "program.exe"]), private_station.FAILED)
 
     def test_a_program_is_needed(self):
         with self.assertRaises(SystemExit), mock.patch.object(sys, "stderr"):
@@ -67,16 +64,11 @@ class Station(unittest.TestCase):
         self.assertEqual((done.returncode, done.stdout.strip()), (0, "cba"), done.stderr)
 
     @unittest.skipUnless(ON_WINDOWS_OR_WSL, "needs Windows")
-    def test_each_run_begins_and_ends_with_an_empty_clipboard(self):
+    def test_each_run_has_a_station_of_its_own(self):
         python = private_desktop.find_windows_python()
-        code = ("import ctypes,sys;u=ctypes.WinDLL('user32');u.OpenClipboard.argtypes=[ctypes.c_void_p];"
-                "n=u.CountClipboardFormats();k=ctypes.WinDLL('kernel32');k.GlobalAlloc.restype=ctypes.c_void_p;"
-                "u.SetClipboardData.argtypes=[ctypes.c_uint,ctypes.c_void_p];u.OpenClipboard(None);u.EmptyClipboard();"
-                "u.SetClipboardData(16,k.GlobalAlloc(0x42,4));u.CloseClipboard();print(n,u.CountClipboardFormats())")
-        for _ in range(2):
-            done = private_station.run([*python, "-c", code], capture_output=True, text=True)
-            self.assertEqual((done.returncode, done.stdout.split()[:1]), (0, ["0"]), done.stderr)
-            self.assertNotEqual(done.stdout.split()[1], "0", "the program put something there")
+        runs = [private_station.run([*python, "-c", SAY], capture_output=True, text=True) for _ in range(2)]
+        self.assertEqual([one.returncode for one in runs], [0, 0], runs)
+        self.assertEqual(len({one.stdout for one in runs}), 2, runs)
 
     @unittest.skipUnless(ON_WINDOWS_OR_WSL, "needs Windows")
     def test_the_timeout_ends_all_that_was_started(self):
