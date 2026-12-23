@@ -267,6 +267,8 @@ A type or constant taken from a Windows header leaves no symbol for the link to 
 **Needs:** none
 **Surface:** no
 
+**Threat model:** The code that is read may be someone else's: a file may be cut short, not UTF-8, very long or a link out of the folder, and an include may be spelled in any way the compiler accepts (joined lines, trigraphs, `import`, other letter case, a macro). Nothing of it is run or written. What cannot be read or worked out is a fault with its line, never a pass, and so is a folder without code. Python 3.12 and only its library, on Windows and Linux.
+
 **Build order:**
 
 1. Write `tools/source_check.py`. Done when: it scans a folder and exits 1 on a Windows, COM or DirectX header.
