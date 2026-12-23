@@ -379,6 +379,7 @@
         "VerticalAlignment": "Center",
         "ContentOrientation": "None",
         "ZoomMode": "Enabled",
+        "CanContentRenderOutsideBounds": true,
         "HorizontalScrollBarVisibility": "Hidden",
         "VerticalScrollBarVisibility": "Hidden"
       },

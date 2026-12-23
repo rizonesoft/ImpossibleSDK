@@ -20,7 +20,7 @@ int main(void) {
         else if (!strcmp(word, "size")) im_scroller_resize(s, (im_fixed)a[0], (im_fixed)a[1], (im_fixed)a[2], (im_fixed)a[3]);
         else if (!strcmp(word, "set")) {
             s->rtl = a[0]; s->reduced_motion = a[1]; s->zoom_enabled = a[2];
-            s->axis[0].enabled = a[3]; s->axis[1].enabled = a[4];
+            s->axis[0].enabled = a[3]; s->axis[1].enabled = a[4]; s->enabled = !a[5];
         } else if (!strcmp(word, "chain")) s->axis[a[0]].chain = (im_scroller_chain)a[1];
         else if (!strcmp(word, "ratio")) { s->axis[0].anchor_ratio = (im_fixed)a[0]; s->axis[1].anchor_ratio = (im_fixed)a[1]; }
         else if (!strcmp(word, "snap")) {
@@ -29,8 +29,8 @@ int main(void) {
             im_scroller_snap snap = {values[view][a[0]], n > 6 ? (size_t)(n - 6) : 0, (im_fixed)a[2], (im_fixed)a[3], (im_fixed)a[4], (im_fixed)a[5], (im_scroller_align)a[1]};
             im_scroller_set_snap(s, (int)a[0], &snap);
         } else if (!strcmp(word, "snapped")) r = im_scroller_snapped(s, (int)a[0], (im_fixed)a[1]);
-        else if (!strcmp(word, "to")) r = im_scroller_to(s, (im_fixed)a[0], (im_fixed)a[1], a[2], (uint32_t)a[3]);
-        else if (!strcmp(word, "by")) r = im_scroller_by(s, (im_fixed)a[0], (im_fixed)a[1], a[2], (uint32_t)a[3]);
+        else if (!strcmp(word, "to")) r = im_scroller_to(s, (im_fixed)a[0], (im_fixed)a[1], (unsigned)a[2], (uint32_t)a[3]);
+        else if (!strcmp(word, "by")) r = im_scroller_by(s, (im_fixed)a[0], (im_fixed)a[1], (unsigned)a[2], (uint32_t)a[3]);
         else if (!strcmp(word, "zoom")) r = im_scroller_zoom(s, (im_fixed)a[0], (im_fixed)a[1], (im_fixed)a[2], a[3], (uint32_t)a[4]);
         else if (!strcmp(word, "key")) r = im_scroller_take_key(s, (im_scroller_key)a[0], (uint32_t)a[1]);
         else if (!strcmp(word, "wheel")) r = im_scroller_take_wheel(s, (int32_t)a[0], (int32_t)a[1], a[4], (im_fixed)a[5], (im_fixed)a[6], (uint32_t)a[7]);

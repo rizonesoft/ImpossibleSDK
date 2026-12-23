@@ -529,8 +529,14 @@ im_peer_result im_peer_selection_item_remove(im_peer_tree *tree, im_peer_id id) 
 }
 
 /* 8 & 9. ScrollPattern & ScrollItemPattern */
-/* The provider decides about an element that is turned off: a ScrollView is moved then too, because what is in it can still be
-   read (reference/scroll_trace.json). */
+/* An element that is turned off, by itself or by what it lies in, is only scrolled where its provider says so: WinUI's
+   ScrollView is (reference/scroll_trace.json) and its ListView is not. */
+static im_peer_result resolve_scroll(const im_peer_tree *tree, im_peer_id id, im_peer_slot **out_slot) {
+    im_peer_slot *slot = NULL;
+    im_peer_result r = resolve_pattern(tree, id, IM_PAT_SCROLL, false, &slot);
+    return r != IM_PEER_OK ? r : resolve_pattern(tree, id, IM_PAT_SCROLL, !slot->pattern_ops->scroll_when_off, out_slot);
+}
+
 static im_peer_result im_peer_scroll_impl(im_peer_tree *tree, im_peer_id id,
                               im_peer_scroll_amount h_amt, im_peer_scroll_amount v_amt) {
     if (h_amt < IM_SCROLL_LARGE_DECREMENT || h_amt > IM_SCROLL_SMALL_INCREMENT ||
@@ -538,7 +544,7 @@ static im_peer_result im_peer_scroll_impl(im_peer_tree *tree, im_peer_id id,
         return IM_PEER_ERR_INVALID;
     }
     im_peer_slot *slot = NULL;
-    im_peer_result r = resolve_pattern(tree, id, IM_PAT_SCROLL, false, &slot);
+    im_peer_result r = resolve_scroll(tree, id, &slot);
     if (r != IM_PEER_OK) return r;
     if (!slot->pattern_ops->scroll) return IM_PEER_ERR_UNSUPPORTED;
     return slot->pattern_ops->scroll(tree, id, slot->pattern_ctx, h_amt, v_amt);
@@ -560,7 +566,7 @@ static im_peer_result im_peer_scroll_set_percent_impl(im_peer_tree *tree, im_pee
         return IM_PEER_ERR_OUT_OF_RANGE;
     }
     im_peer_slot *slot = NULL;
-    im_peer_result r = resolve_pattern(tree, id, IM_PAT_SCROLL, false, &slot);
+    im_peer_result r = resolve_scroll(tree, id, &slot);
     if (r != IM_PEER_OK) return r;
     if (!slot->pattern_ops->scroll_set_percent) return IM_PEER_ERR_UNSUPPORTED;
     return slot->pattern_ops->scroll_set_percent(tree, id, slot->pattern_ctx, h_pct, v_pct);

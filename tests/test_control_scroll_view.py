@@ -26,6 +26,8 @@ def built(name, folder):
         watch = []
     sources = [ROOT / "ui" / kit for kit in json.loads((ROOT / "ui" / "sources.json").read_text(encoding="utf-8"))["portable"]]
     sources += [parts / "unicode.c", parts / "unicode_data.c", ROOT / "tests" / "fixtures" / f"{name}.c"]
+    if name == "scroll_view":
+        sources.append(ROOT / "samples" / "gallery" / "scroll_view.c")  # the page that the live comparison paints
 
     def run(*command):
         done = subprocess.run([cc, *watch, *command], capture_output=True, text=True, timeout=300)

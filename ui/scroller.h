@@ -44,6 +44,12 @@ typedef enum im_scroller_chain {
     IM_SCROLLER_CHAIN_NEVER
 } im_scroller_chain;
 
+/* How a program asks for an offset: WinUI's ScrollingScrollOptions. Without either it jumps, to a snap point where there are some. */
+enum {
+    IM_SCROLLER_ANIMATE = 1u,     /* move there */
+    IM_SCROLLER_PAST_POINTS = 2u  /* stand still at that very offset (ScrollingSnapPointsMode.Ignore) */
+};
+
 /* Where a snap point stands in the viewport. */
 typedef enum im_scroller_align {
     IM_SCROLLER_ALIGN_NEAR = 0,
@@ -93,9 +99,10 @@ typedef struct im_scroller_axis {
 typedef struct im_scroller {
     im_scroller_axis axis[2];
     im_fixed zoom, min_zoom, max_zoom;
+    bool enabled;          /* false: the user moves it in no direction, and what an inner view leaves over goes past it */
     bool zoom_enabled;
     bool rtl;              /* Home and End change places; Left and Right do not */
-    bool reduced_motion;   /* jump instead of moving */
+    bool reduced_motion;   /* jump instead of moving; what is under way ends with the next step */
     bool rails;            /* a finger that sets out straight stays straight */
     struct im_scroller *outer;
     im_fixed outer_x, outer_y; /* where this viewport begins in the content of `outer`, without its zoom */
@@ -154,11 +161,11 @@ void im_scroller_set_snap(im_scroller *s, int axis, const im_scroller_snap *snap
 /* Where an offset comes to rest among the snap points: the nearer one, and the one before at the same distance. */
 im_fixed im_scroller_snapped(const im_scroller *s, int axis, im_fixed offset);
 
-/* Go to an offset. False when nothing had to move. */
-bool im_scroller_to(im_scroller *s, im_fixed x, im_fixed y, bool animate, uint32_t now_ms);
+/* Go to an offset, `how` being the sum of the IM_SCROLLER_ANIMATE and IM_SCROLLER_PAST_POINTS wanted. False when nothing had to move. */
+bool im_scroller_to(im_scroller *s, im_fixed x, im_fixed y, unsigned how, uint32_t now_ms);
 
 /* Go on by a distance from where the view is, or from where it is going. False when nothing had to move. */
-bool im_scroller_by(im_scroller *s, im_fixed dx, im_fixed dy, bool animate, uint32_t now_ms);
+bool im_scroller_by(im_scroller *s, im_fixed dx, im_fixed dy, unsigned how, uint32_t now_ms);
 
 /* Zoom so that the content under (x, y) of the viewport stays there, as far as the edges let it. */
 bool im_scroller_zoom(im_scroller *s, im_fixed zoom, im_fixed x, im_fixed y, bool animate, uint32_t now_ms);

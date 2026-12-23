@@ -94,10 +94,12 @@ void im_scroll_view_set_enabled(im_scroll_view *ctl, bool enabled, uint32_t now_
    for the controls in it to read. False for any other number. */
 bool im_scroll_view_set_density(im_scroll_view *ctl, int density);
 
-/* Set RTL mirroring: Left and Right, Home and End change places, and the vertical bar stands on the left. */
+/* Set RTL mirroring: Home and End change places where they go sideways, and the vertical bar stands on the left. Left and Right
+   keep their directions, as in WinUI. */
 void im_scroll_view_set_rtl(im_scroll_view *ctl, bool rtl);
 
-/* Honour the user's reduced animation: jump to an offset, and show and hide without a fade. */
+/* Honour the user's reduced animation: jump to an offset, and show and hide without a fade. A movement under way ends with the
+   next step. */
 void im_scroll_view_set_reduced_motion(im_scroll_view *ctl, bool reduced);
 
 /* Hide the scroll bars while they are not used (true), or always show them, as the user has set in Windows. */
@@ -127,9 +129,10 @@ void im_scroll_view_drag_bar(im_scroll_view *ctl, bool dragging, uint32_t now_ms
 /* Take a portable input event at dpi_scale (16.16). True when it was used; a key that moved nothing is left for the outer view. */
 bool im_scroll_view_on_event(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi_scale);
 
-/* Go to an offset, on by a distance, or to a zoom around a point of the viewport. False when nothing had to move. */
-bool im_scroll_view_scroll_to(im_scroll_view *ctl, im_fixed x, im_fixed y, bool animate, uint32_t now_ms);
-bool im_scroll_view_scroll_by(im_scroll_view *ctl, im_fixed dx, im_fixed dy, bool animate, uint32_t now_ms);
+/* Go to an offset, on by a distance, or to a zoom around a point of the viewport. `how` takes IM_SCROLLER_ANIMATE and
+   IM_SCROLLER_PAST_POINTS. False when nothing had to move. */
+bool im_scroll_view_scroll_to(im_scroll_view *ctl, im_fixed x, im_fixed y, unsigned how, uint32_t now_ms);
+bool im_scroll_view_scroll_by(im_scroll_view *ctl, im_fixed dx, im_fixed dy, unsigned how, uint32_t now_ms);
 bool im_scroll_view_zoom_to(im_scroll_view *ctl, im_fixed zoom, im_fixed x, im_fixed y, bool animate, uint32_t now_ms);
 
 /* Bring a rectangle of the content into view, here and in every outer view. NULL options move as little as needed, animated. */

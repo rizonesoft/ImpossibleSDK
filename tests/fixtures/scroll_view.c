@@ -118,7 +118,7 @@ static void test_bars_of_a_user_who_has_other_settings(void) {
     CHECK(im_scroll_view_indicator(v, 2999u) == IM_SCROLL_INDICATOR_MOUSE);
     CHECK(!im_scroll_view_step(v, 3000u));
     CHECK(im_scroll_view_indicator(v, 3000u) == IM_SCROLL_INDICATOR_NONE);
-    CHECK(im_scroll_view_scroll_to(v, 0, U(300), true, 4000u));
+    CHECK(im_scroll_view_scroll_to(v, 0, U(300), IM_SCROLLER_ANIMATE, 4000u));
     CHECK(v->scroller.axis[1].offset == U(300));
 }
 
@@ -373,7 +373,7 @@ static void test_what_answers_at_each_scale(void) {
                 CHECK(place.right - place.left == U(40) && place.bottom - place.top == U(40));
                 static const int points[][3] = {{10, 20, 1}, {49, 59, 1}, {10, 59, 1}, {49, 20, 1}, {9, 30, 0}, {50, 30, 0}, {30, 19, 0}, {30, 60, 0}};
                 for (int p = 0; p < 8; p++) {
-                    (void)im_scroll_view_scroll_to(v, 0, 0, false, 0u);
+                    (void)im_scroll_view_scroll_to(v, 0, 0, 0u, 0u);
                     im_input_event e = event(IM_INPUT_POINTER_WHEEL, IM_DEVICE_MOUSE, 0, 0, 1000u);
                     e.dev_x = (im_fixed)((int64_t)U(points[p][0]) * scales[d] / IM_ONE);
                     e.dev_y = (im_fixed)((int64_t)U(points[p][1]) * scales[d] / IM_ONE);
@@ -382,7 +382,7 @@ static void test_what_answers_at_each_scale(void) {
                     settle(v, 1000u);
                     CHECK(v->scroller.axis[1].offset == (points[p][2] ? IM_SCROLLER_WHEEL_NOTCH : 0));
                     /* A finger set down at the same place, taken 28 up: 20 beyond the way that makes it a movement. */
-                    (void)im_scroll_view_scroll_to(v, 0, 0, false, 8000u);
+                    (void)im_scroll_view_scroll_to(v, 0, 0, 0u, 8000u);
                     e.kind = IM_INPUT_POINTER_DOWN; e.device = IM_DEVICE_TOUCH; e.wheel_dy = 0; e.timestamp_ms = 8000u;
                     (void)im_scroll_view_on_event(v, &e, scales[d]);
                     e.kind = IM_INPUT_POINTER_MOVE; e.dev_y -= (im_fixed)((int64_t)U(28) * scales[d] / IM_ONE); e.timestamp_ms = 8300u;
@@ -401,17 +401,17 @@ static void test_right_to_left(void) {
         im_scroll_view *v = fresh(&one, 900, 900);
         im_scroll_view_set_rtl(v, rtl == 1);
         im_scroll_view_layout(v, (im_rect){U(10), U(20), U(210), U(120)}, U(900), U(900), 0u);
-        (void)im_scroll_view_scroll_to(v, U(300), U(300), false, 0u);
+        (void)im_scroll_view_scroll_to(v, U(300), U(300), 0u, 0u);
         im_input_event e = event(IM_INPUT_POINTER_WHEEL, IM_DEVICE_MOUSE, 50, 50, 1000u);
         e.wheel_dx = 120;
         CHECK(im_scroll_view_on_event(v, &e, IM_ONE));
         settle(v, 1000u);
         CHECK(v->scroller.axis[0].offset == U(300) + IM_SCROLLER_WHEEL_NOTCH);
-        (void)im_scroll_view_scroll_to(v, U(300), U(300), false, 5000u);
+        (void)im_scroll_view_scroll_to(v, U(300), U(300), 0u, 5000u);
         CHECK(key(v, 0x27, 6000u));
         settle(v, 6000u);
         CHECK(v->scroller.axis[0].offset == U(330));
-        (void)im_scroll_view_scroll_to(v, U(300), U(300), false, 9000u);
+        (void)im_scroll_view_scroll_to(v, U(300), U(300), 0u, 9000u);
         (void)send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 100, 60, 9000u);
         (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_TOUCH, 72, 60, 9200u);
         CHECK(v->scroller.axis[0].offset == U(320));
@@ -436,7 +436,7 @@ static void test_painting(void) {
     CHECK(im_layer_init(&layers, &s, heap, 0u));
     s.layers = &layers;
     v->background_argb = 0xFF102030u;
-    (void)im_scroll_view_scroll_to(v, U(100), U(200), false, 0u);
+    (void)im_scroll_view_scroll_to(v, U(100), U(200), 0u, 0u);
     im_fixed x, y;
     im_scroll_view_origin(v, &x, &y);
     CHECK(x == U(-90) && y == U(-180));
@@ -517,7 +517,7 @@ static void test_peer(void) {
     CHECK(v->scroller.axis[1].offset == U(200));
     /* Both directions at once, and requests that are refused as a whole: nothing moves then. */
     im_scroll_view_layout(v, v->bounds, U(600), U(500), 0u);
-    (void)im_scroll_view_scroll_to(v, U(100), U(100), false, 0u);
+    (void)im_scroll_view_scroll_to(v, U(100), U(100), 0u, 0u);
     CHECK(im_peer_scroll_get(&tree, id, &at) == IM_PEER_OK);
     CHECK(at.horizontally_scrollable && at.vertically_scrollable && at.horizontal_percent == U(25) && at.vertical_percent == U(25));
     CHECK(at.horizontal_view_size == (im_fixed)2184533 /* a third */ && at.vertical_view_size == U(20));
@@ -543,6 +543,129 @@ static void test_peer(void) {
     im_scroll_view_destroy(v);
     CHECK(!im_peer_is_alive(&tree, id));
     im_peer_tree_destroy(&tree);
+}
+
+/* Two fingers that end up far outside of the view that they began in, on both sides. */
+static void test_two_fingers_far_away(void) {
+    static const int32_t far[] = {INT32_MIN, INT32_MIN + 40 * IM_ONE, INT32_MAX - 40 * IM_ONE, INT32_MAX};
+    for (int a = 0; a < 4; a++)
+        for (int b = 0; b < 4; b++) {
+            im_scroll_view *v = fresh(&one, 900, 900);
+            v->scroller.zoom_enabled = true;
+            im_input_event e = event(IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 100, 60, 1000u);
+            (void)im_scroll_view_on_event(v, &e, IM_ONE);
+            e.pointer_id = 8u;
+            e.dev_x = U(140);
+            (void)im_scroll_view_on_event(v, &e, IM_ONE);
+            e.kind = IM_INPUT_POINTER_MOVE;
+            for (uint32_t i = 0; i < 4u; i++) {
+                e.pointer_id = 7u + i % 2u;
+                e.dev_x = e.dev_y = i % 2u ? far[a] : far[b];
+                e.timestamp_ms += 16u;
+                (void)im_scroll_view_on_event(v, &e, IM_ONE);
+            }
+            CHECK(v->scroller.zoom >= IM_SCROLLER_MIN_ZOOM && v->scroller.zoom <= IM_SCROLLER_MAX_ZOOM);
+        }
+}
+
+/* A fast finger that rests, moves on by a hair and lifts throws nothing: what it did before it rested is over. */
+static void test_a_finger_that_rests(void) {
+    im_scroll_view *v = fresh(&one, 200, 2000);
+    (void)im_scroll_view_scroll_to(v, 0, U(500), 0u, 0u);
+    (void)send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 100, 110, 1000u);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_TOUCH, 100, 90, 1010u);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_TOUCH, 100, 70, 1020u);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_TOUCH, 100, 69, 1320u);
+    const im_fixed lifted = v->scroller.axis[1].offset;
+    (void)send(v, IM_INPUT_POINTER_UP, IM_DEVICE_TOUCH, 100, 69, 1330u);
+    settle(v, 1330u);
+    CHECK(v->scroller.axis[1].offset - lifted < U(2));
+}
+
+/* A view that is turned off is not moved by what a view in it leaves over, and lets go of a view around it that it pulled along. */
+static void test_views_that_are_off(void) {
+    im_scroll_view *outer = fresh(&two, 200, 1000), *v = fresh(&one, 200, 300);
+    v->scroller.outer = &outer->scroller;
+    (void)im_scroll_view_scroll_to(v, 0, U(200), 0u, 0u);
+    im_scroll_view_set_enabled(outer, false, 0u);
+    im_input_event wheel = event(IM_INPUT_POINTER_WHEEL, IM_DEVICE_MOUSE, 100, 60, 1000u);
+    wheel.wheel_dy = -120;
+    CHECK(!im_scroll_view_on_event(v, &wheel, IM_ONE));
+    settle(outer, 1000u);
+    CHECK(outer->scroller.axis[1].offset == 0);
+    (void)send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 100, 110, 9000u);
+    for (uint32_t i = 1; i < 6u; i++) (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_TOUCH, 100, 110 - 12 * (int)i, 9000u + 10u * i);
+    (void)send(v, IM_INPUT_POINTER_UP, IM_DEVICE_TOUCH, 100, 50, 9060u);
+    settle(outer, 9060u);
+    CHECK(outer->scroller.axis[1].offset == 0 && !outer->scroller.dragging);
+    im_scroll_view_set_enabled(outer, true, 20000u);
+    (void)send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 100, 110, 20000u);
+    for (uint32_t i = 1; i < 6u; i++) (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_TOUCH, 100, 110 - 12 * (int)i, 20000u + 10u * i);
+    CHECK(outer->scroller.axis[1].offset > 0 && outer->scroller.dragging);
+    im_scroll_view_set_enabled(v, false, 20060u);
+    CHECK(!outer->scroller.dragging && !v->scroller.dragging && outer->scroller.rail < 0);
+}
+
+/* A program that goes past the snap points for once leaves them in force for the next time. A screen reader always does. */
+static void test_past_the_points(void) {
+    im_scroll_view *v = fresh(&one, 200, 2000);
+    const im_scroller_snap rows = {NULL, 0, 0, U(100), 0, U(1900), IM_SCROLLER_ALIGN_NEAR};
+    im_scroller_set_snap(&v->scroller, IM_SCROLLER_Y, &rows);
+    (void)im_scroll_view_scroll_to(v, 0, U(1130), IM_SCROLLER_ANIMATE | IM_SCROLLER_PAST_POINTS, 0u);
+    settle(v, 0u);
+    CHECK(v->scroller.axis[1].offset == U(1130));
+    (void)im_scroll_view_scroll_by(v, 0, U(5), IM_SCROLLER_PAST_POINTS, 7000u);
+    CHECK(v->scroller.axis[1].offset == U(1135));
+    (void)im_scroll_view_scroll_to(v, 0, U(1130), IM_SCROLLER_ANIMATE, 8000u);
+    settle(v, 8000u);
+    CHECK(v->scroller.axis[1].offset == U(1100));
+    im_peer_tree tree;
+    im_peer_id id = IM_PEER_NONE;
+    CHECK(im_peer_tree_init(&tree, heap) == IM_PEER_OK && im_scroll_view_create_peer(v, &tree, IM_PEER_NONE, &id) == IM_PEER_OK);
+    CHECK(im_peer_scroll_set_percent(&tree, id, IM_FIXED_AUTO, U(1)) == IM_PEER_OK && v->scroller.axis[1].offset == U(19));
+    CHECK(im_peer_scroll(&tree, id, IM_SCROLL_NO_AMOUNT, IM_SCROLL_SMALL_INCREMENT) == IM_PEER_OK && v->scroller.axis[1].offset == U(35));
+    im_scroll_view_destroy(v);
+    im_peer_tree_destroy(&tree);
+}
+
+/* The user turns animations off while the view moves: the next frame shows the end of the movement. */
+static void test_motion_that_is_turned_off_on_the_way(void) {
+    for (int how = 0; how < 4; how++) {
+        im_scroll_view *v = fresh(&one, 900, 2000);
+        im_input_event wheel = event(IM_INPUT_POINTER_WHEEL, IM_DEVICE_MOUSE, 100, 60, 1000u);
+        wheel.wheel_dy = -120;
+        if (how == 0) (void)im_scroll_view_on_event(v, &wheel, IM_ONE);
+        else if (how == 1) (void)im_scroll_view_zoom_to(v, U(2), 0, 0, IM_SCROLLER_ANIMATE, 1000u);
+        else if (how == 2) (void)im_scroll_view_scroll_to(v, 0, U(700), IM_SCROLLER_ANIMATE, 1000u);
+        else { im_scroller_drag_start(&v->scroller, 1000u); im_scroller_drag_end(&v->scroller, 0, U(-1000), 1000u); }
+        const im_fixed goes = v->scroller.axis[1].to;
+        (void)im_scroll_view_step(v, 1050u);
+        CHECK(v->scroller.zooming || v->scroller.axis[1].motion != IM_SCROLLER_REST);
+        im_scroll_view_set_reduced_motion(v, true);
+        (void)im_scroll_view_step(v, 1066u);
+        CHECK(!v->scroller.zooming && v->scroller.axis[1].motion == IM_SCROLLER_REST);
+        CHECK(how == 1 ? v->scroller.zoom == U(2) : goes > 0 && v->scroller.axis[1].offset == goes);
+    }
+}
+
+bool gallery_page_scroll_view(im_surface *s, im_rect bounds, im_fixed width, im_fixed height, const im_fixed view[3], uint32_t frame_argb,
+                              uint32_t board_argb, const char *state, bool rtl, bool (*inspect)(im_scroll_view *));
+
+/* In the gallery only a view whose content may go outside of it shows any there. */
+static void test_the_gallery_page(void) {
+    static const char *const states[] = {"ContentClipped", "ContentNotClipped"};
+    for (int i = 0; i < 2; i++) {
+        im_surface s = {.pixels = pixels, .width = 240, .height = 160, .stride = 240, .palette = palette, .scale = IM_ONE};
+        im_layer_ctx layers;
+        CHECK(im_layer_init(&layers, &s, heap, 0u));
+        s.layers = &layers;
+        im_fill_argb(&s, (im_rect){0, 0, U(240), U(160)}, (im_radii){0}, 0xFF405060u);
+        CHECK(gallery_page_scroll_view(&s, (im_rect){U(20), U(20), U(120), U(80)}, U(400), U(300), (const im_fixed[3]){0, 0, IM_ONE}, 0xFFC04010u,
+                                       0xFF2060A0u, states[i], false, NULL));
+        CHECK((pixels[50 * 240 + 70] & 0xFFFFFFu) == 0x2060A0u);
+        CHECK((pixels[120 * 240 + 200] & 0xFFFFFFu) == (i ? 0x2060A0u : 0x405060u));
+        im_layer_destroy(&layers);
+    }
 }
 
 static void test_states_are_of_the_template(void) {
@@ -582,6 +705,12 @@ int main(void) {
     test_painting();
     test_each_theme();
     test_peer();
+    test_two_fingers_far_away();
+    test_a_finger_that_rests();
+    test_views_that_are_off();
+    test_past_the_points();
+    test_motion_that_is_turned_off_on_the_way();
+    test_the_gallery_page();
     test_states_are_of_the_template();
     fresh(&one, 200, 1000);
     CHECK(im_scroll_view_activate(&one) == 1 && one.scroller.axis[1].offset == U(100));

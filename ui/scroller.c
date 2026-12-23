@@ -63,7 +63,7 @@ static int64_t magnitude(int64_t value) { return value < 0 ? -value : value; }
 
 void im_scroller_init(im_scroller *s) {
     if (!s) return;
-    *s = (im_scroller){.zoom = IM_ONE, .min_zoom = IM_SCROLLER_MIN_ZOOM, .max_zoom = IM_SCROLLER_MAX_ZOOM, .rails = true, .rail = -1};
+    *s = (im_scroller){.zoom = IM_ONE, .min_zoom = IM_SCROLLER_MIN_ZOOM, .max_zoom = IM_SCROLLER_MAX_ZOOM, .enabled = true, .rails = true, .rail = -1};
     s->axis[0].enabled = s->axis[1].enabled = true;
     s->axis[0].left_point = s->axis[1].left_point = IM_FIXED_AUTO;
 }
@@ -79,6 +79,9 @@ im_fixed im_scroller_place(const im_scroller *s, int axis, bool centred) {
     if (room > 0) return centred ? (im_fixed)(room / 2) : 0;
     return -s->axis[axis].offset;
 }
+
+/* Whether the user can move a direction. */
+static bool free_to(const im_scroller *s, int i) { return s->enabled && s->axis[i].enabled; }
 
 static void rest(im_scroller_axis *a) {
     a->motion = IM_SCROLLER_REST;
@@ -234,11 +237,14 @@ static bool go(im_scroller *s, const im_fixed target[2], bool animate, uint32_t 
     return true;
 }
 
-bool im_scroller_to(im_scroller *s, im_fixed x, im_fixed y, bool animate, uint32_t now_ms) {
+bool im_scroller_to(im_scroller *s, im_fixed x, im_fixed y, unsigned how, uint32_t now_ms) {
     if (!s) return false;
     im_fixed target[2] = {x, y};
-    for (int i = 0; i < 2; i++) target[i] = im_scroller_snapped(s, i, keep(target[i], 0, im_scroller_max(s, i)));
-    return go(s, target, animate, now_ms);
+    for (int i = 0; i < 2; i++) {
+        target[i] = keep(target[i], 0, im_scroller_max(s, i));
+        if (!(how & IM_SCROLLER_PAST_POINTS)) target[i] = im_scroller_snapped(s, i, target[i]);
+    }
+    return go(s, target, how & IM_SCROLLER_ANIMATE, now_ms);
 }
 
 /* Where a direction will come to rest. */
@@ -246,11 +252,11 @@ static im_fixed heading(const im_scroller_axis *a) {
     return a->motion == IM_SCROLLER_REST ? a->offset : a->to;
 }
 
-bool im_scroller_by(im_scroller *s, im_fixed dx, im_fixed dy, bool animate, uint32_t now_ms) {
+bool im_scroller_by(im_scroller *s, im_fixed dx, im_fixed dy, unsigned how, uint32_t now_ms) {
     if (!s) return false;
     im_scroller_step(s, now_ms);
     int64_t x = (int64_t)heading(&s->axis[0]) + dx, y = (int64_t)heading(&s->axis[1]) + dy;
-    return im_scroller_to(s, keep(x, 0, INT32_MAX), keep(y, 0, INT32_MAX), animate, now_ms);
+    return im_scroller_to(s, keep(x, 0, INT32_MAX), keep(y, 0, INT32_MAX), how, now_ms);
 }
 
 /* The rest of a way after a time, 2^32 = 1. */
@@ -322,16 +328,16 @@ bool im_scroller_take_key(im_scroller *s, im_scroller_key key, uint32_t now_ms) 
     if (key == IM_SCROLLER_HOME || key == IM_SCROLLER_END) {
         im_fixed target[2] = {heading(&s->axis[0]), heading(&s->axis[1])};
         bool end = key == IM_SCROLLER_END;
-        if (!s->axis[i].enabled) {
+        if (!free_to(s, i)) {
             i = IM_SCROLLER_X;
             if (s->rtl) end = !end;
         }
         im_fixed goal = im_scroller_snapped(s, i, end ? im_scroller_max(s, i) : 0);
-        if (!s->axis[i].enabled || goal == target[i]) return false;
+        if (!free_to(s, i) || goal == target[i]) return false;
         target[i] = goal;
         return go(s, target, true, now_ms);
     }
-    if (!s->axis[i].enabled) return false;
+    if (!free_to(s, i)) return false;
     bool page = key == IM_SCROLLER_PAGE_UP || key == IM_SCROLLER_PAGE_DOWN;
     int64_t way = page ? s->axis[i].viewport : ratio(s->axis[i].viewport, ARROW_NUM, ARROW_DEN);
     return push(s, i, back ? -way : way, IM_SCROLLER_DECAY, now_ms);
@@ -381,7 +387,7 @@ bool im_scroller_zoom(im_scroller *s, im_fixed zoom, im_fixed x, im_fixed y, boo
 bool im_scroller_take_wheel(im_scroller *s, int32_t dx, int32_t dy, bool ctrl, im_fixed x, im_fixed y, uint32_t now_ms) {
     if (!s) return false;
     im_scroller_step(s, now_ms);
-    if (ctrl && s->zoom_enabled && dy) {
+    if (ctrl && s->enabled && s->zoom_enabled && dy) {
         int64_t times = IM_ONE + ratio((int64_t)magnitude(dy) * IM_ONE, IM_SCROLLER_WHEEL_ZOOM, 120 * (int64_t)IM_ONE);
         im_fixed was = s->zooming ? s->zoom_to : s->zoom;
         im_fixed zoom = keep(dy > 0 ? mul(was, times) : ratio(was, IM_ONE, times), s->min_zoom, s->max_zoom);
@@ -395,7 +401,7 @@ bool im_scroller_take_wheel(im_scroller *s, int32_t dx, int32_t dy, bool ctrl, i
         im_scroller_axis *a = &s->axis[i];
         if (!turned[i]) continue;
         bool back = turned[i] < 0;
-        bool room = a->enabled && (back ? heading(a) > 0 : heading(a) < im_scroller_max(s, i));
+        bool room = free_to(s, i) && (back ? heading(a) > 0 : heading(a) < im_scroller_max(s, i));
         if (!room) {
             a->wheel_rest = 0;
             if (a->chain != IM_SCROLLER_CHAIN_NEVER) left[i] = (int32_t)(i ? -turned[i] : turned[i]);
@@ -439,8 +445,8 @@ bool im_scroller_drag(im_scroller *s, im_fixed dx, im_fixed dy) {
         im_fixed was = a->offset;
         const im_fixed most = im_scroller_max(s, i);
         const bool passes = s->outer && a->chain != IM_SCROLLER_CHAIN_NEVER;
-        if (a->enabled && (passes || !most)) a->offset = keep((int64_t)was - by[i], 0, most);
-        else if (a->enabled) a->offset = keep((int64_t)was - ((was < 0 && by[i] > 0) || (was > most && by[i] < 0) ? by[i] / BEYOND : by[i]), -(int64_t)a->viewport, (int64_t)most + a->viewport);
+        if (free_to(s, i) && (passes || !most)) a->offset = keep((int64_t)was - by[i], 0, most);
+        else if (free_to(s, i)) a->offset = keep((int64_t)was - ((was < 0 && by[i] > 0) || (was > most && by[i] < 0) ? by[i] / BEYOND : by[i]), -(int64_t)a->viewport, (int64_t)most + a->viewport);
         if (passes) left[i] = keep((int64_t)by[i] + a->offset - was, -INT32_MAX, INT32_MAX);
         moved = moved || a->offset != was;
     }
@@ -465,7 +471,7 @@ void im_scroller_drag_end(im_scroller *s, im_fixed velocity_x, im_fixed velocity
         im_scroller_axis *a = &s->axis[i];
         if (back(s, i, 0, now_ms)) continue; /* let go beyond the edge, whatever its velocity */
         const bool held = s->rail >= 0 && s->rail != i;
-        if (has_points(a) && a->enabled) { /* however slowly it was let go, it comes to rest at a point */
+        if (has_points(a) && free_to(s, i)) { /* however slowly it was let go, it comes to rest at a point */
             const int64_t v = held ? 0 : velocity[i], way = (magnitude(v) * FLING_PER_VELOCITY) >> 32;
             const im_fixed ends = im_scroller_snapped(s, i, keep(a->offset + (v > 0 ? -way : way), 0, im_scroller_max(s, i)));
             if (ends == a->offset) continue;
@@ -476,7 +482,7 @@ void im_scroller_drag_end(im_scroller *s, im_fixed velocity_x, im_fixed velocity
         if (!velocity[i] || held) continue;
         im_fixed most = im_scroller_max(s, i);
         /* A finger that goes up takes the content on. */
-        bool room = a->enabled && (velocity[i] > 0 ? a->offset > 0 : a->offset < most);
+        bool room = free_to(s, i) && (velocity[i] > 0 ? a->offset > 0 : a->offset < most);
         if (!room) {
             if (a->chain != IM_SCROLLER_CHAIN_NEVER) left[i] = velocity[i];
             continue;
@@ -613,7 +619,7 @@ bool im_scroller_step(im_scroller *s, uint32_t now_ms) {
     bool busy = false;
     if (s->zooming) {
         uint32_t ms = im_anim_elapsed_ms(s->zoom_start_ms, now_ms);
-        if (ms >= s->zoom_duration_ms) {
+        if (s->reduced_motion || ms >= s->zoom_duration_ms) {
             zoom_now(s, s->zoom_to);
             s->zooming = false;
         } else {
@@ -624,7 +630,10 @@ bool im_scroller_step(im_scroller *s, uint32_t now_ms) {
     for (int i = 0; i < 2; i++) {
         im_scroller_axis *a = &s->axis[i];
         uint32_t ms = im_anim_elapsed_ms(a->start_ms, now_ms);
-        if (a->motion == IM_SCROLLER_GLIDE || a->motion == IM_SCROLLER_TURN) {
+        if (s->reduced_motion && a->motion != IM_SCROLLER_REST) {
+            a->offset = a->to;
+            rest(a);
+        } else if (a->motion == IM_SCROLLER_GLIDE || a->motion == IM_SCROLLER_TURN) {
             if (ms >= a->duration_ms) {
                 a->offset = a->to;
                 rest(a);

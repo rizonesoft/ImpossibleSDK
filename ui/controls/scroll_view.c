@@ -132,10 +132,10 @@ static bool has_peer(const im_scroll_view *ctl) {
 
 void im_scroll_view_set_enabled(im_scroll_view *ctl, bool enabled, uint32_t now_ms) {
     if (!ctl || ctl->is_enabled == enabled) return;
-    ctl->is_enabled = enabled;
+    ctl->is_enabled = ctl->scroller.enabled = enabled;
     if (!enabled) {
+        im_scroller_drag_end(&ctl->scroller, 0, 0, now_ms); /* an outer view that it pulled along is let go as well */
         im_scroller_stop(&ctl->scroller);
-        ctl->scroller.dragging = false;
         im_gesture_init(&ctl->gesture, 0u);
     }
     if (has_peer(ctl)) (void)im_peer_set_state_flags(ctl->peer_tree, ctl->peer_id, peer_flags(ctl));
@@ -275,6 +275,11 @@ static im_fixed beyond(const im_scroll_view *ctl, im_fixed part, im_fixed other)
     return way <= (uint64_t)lost ? 0 : (im_fixed)(part - (int64_t)part * lost / (int64_t)way);
 }
 
+static im_fixed apart(im_fixed at, im_fixed from) {
+    const int64_t way = (int64_t)at - from;
+    return way > INT32_MAX ? INT32_MAX : way < INT32_MIN ? INT32_MIN : (im_fixed)way;
+}
+
 /* A finger, or a pen that touches, takes the content with it. */
 static bool on_touch(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi_scale) {
     im_scroller *s = &ctl->scroller;
@@ -305,7 +310,8 @@ static bool on_touch(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi
         bool did = im_scroller_drag(s, g.dx, g.dy);
         if (s->zoom_enabled && g.delta_scale > 0 && g.delta_scale != IM_ONE) {
             int64_t zoom = ((int64_t)s->zoom * g.delta_scale + IM_ONE / 2) >> 16;
-            did = im_scroller_zoom(s, zoom > INT32_MAX ? INT32_MAX : (im_fixed)zoom, g.x - place.left, g.y - place.top, false, now) || did;
+            /* Two fingers can end up far outside of the view that they began in. */
+            did = im_scroller_zoom(s, zoom > INT32_MAX ? INT32_MAX : (im_fixed)zoom, apart(g.x, place.left), apart(g.y, place.top), false, now) || did;
             s->dragging = true;
         }
         return moved(ctl, did, now) || used;
@@ -382,12 +388,12 @@ bool im_scroll_view_on_event(im_scroll_view *ctl, const im_input_event *ev, im_f
     }
 }
 
-bool im_scroll_view_scroll_to(im_scroll_view *ctl, im_fixed x, im_fixed y, bool animate, uint32_t now_ms) {
-    return ctl && moved(ctl, im_scroller_to(&ctl->scroller, x, y, animate, now_ms), now_ms);
+bool im_scroll_view_scroll_to(im_scroll_view *ctl, im_fixed x, im_fixed y, unsigned how, uint32_t now_ms) {
+    return ctl && moved(ctl, im_scroller_to(&ctl->scroller, x, y, how, now_ms), now_ms);
 }
 
-bool im_scroll_view_scroll_by(im_scroll_view *ctl, im_fixed dx, im_fixed dy, bool animate, uint32_t now_ms) {
-    return ctl && moved(ctl, im_scroller_by(&ctl->scroller, dx, dy, animate, now_ms), now_ms);
+bool im_scroll_view_scroll_by(im_scroll_view *ctl, im_fixed dx, im_fixed dy, unsigned how, uint32_t now_ms) {
+    return ctl && moved(ctl, im_scroller_by(&ctl->scroller, dx, dy, how, now_ms), now_ms);
 }
 
 bool im_scroll_view_zoom_to(im_scroll_view *ctl, im_fixed zoom, im_fixed x, im_fixed y, bool animate, uint32_t now_ms) {
@@ -496,7 +502,8 @@ static im_fixed change(im_peer_scroll_amount amount, im_fixed viewport) {
     }
 }
 
-/* A client of automation gets its answer about the new place at once, so nothing is animated. It moves a view that is turned
+/* A client of automation gets its answer about the new place at once, so nothing is animated, and it stands still where it was
+   sent and not at a snap point (ScrollPresenter::ScrollToOffsets). It moves a view that is turned
    off as well, as it does in WinUI: what is in it can still be read. Asked for both directions WinUI loses the first of them,
    because it works out the second from where the view was; here both move, as the pattern says. */
 static im_peer_result peer_scroll(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, im_peer_scroll_amount h, im_peer_scroll_amount v) {
@@ -507,7 +514,7 @@ static im_peer_result peer_scroll(im_peer_tree *tree, im_peer_id peer, IM_CONTEX
     const im_scroller *s = &ctl->scroller;
     const im_fixed dx = change(h, s->axis[0].viewport), dy = change(v, s->axis[1].viewport);
     if ((dx && !im_scroller_max(s, 0)) || (dy && !im_scroller_max(s, 1))) return IM_PEER_ERR_UNSUPPORTED;
-    (void)im_scroller_by(&ctl->scroller, dx, dy, false, 0u);
+    (void)im_scroller_by(&ctl->scroller, dx, dy, IM_SCROLLER_PAST_POINTS, 0u);
     return IM_PEER_OK;
 }
 
@@ -525,11 +532,11 @@ static im_peer_result peer_set(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT v
         if (!most) return IM_PEER_ERR_UNSUPPORTED;
         to[i] = (im_fixed)(((int64_t)most * percent[i] + HUNDRED / 2) / HUNDRED);
     }
-    (void)im_scroller_to(&ctl->scroller, to[0], to[1], false, 0u);
+    (void)im_scroller_to(&ctl->scroller, to[0], to[1], IM_SCROLLER_PAST_POINTS, 0u);
     return IM_PEER_OK;
 }
 
-static const im_peer_pattern_ops peer_ops = {.scroll = peer_scroll, .scroll_set_percent = peer_set, .scroll_get = peer_get};
+static const im_peer_pattern_ops peer_ops = {.scroll = peer_scroll, .scroll_set_percent = peer_set, .scroll_get = peer_get, .scroll_when_off = true};
 
 static void peer_removed(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx) {
     im_scroll_view *ctl = (im_scroll_view *)ctx;
@@ -567,5 +574,5 @@ im_peer_result im_scroll_view_create_peer(im_scroll_view *ctl, im_peer_tree *tre
 
 int im_scroll_view_activate(im_scroll_view *ctl) {
     if (!ctl || !ctl->is_enabled) return 0;
-    return im_scroller_by(&ctl->scroller, 0, ctl->scroller.axis[1].viewport, false, 0u) ? 1 : 0;
+    return im_scroller_by(&ctl->scroller, 0, ctl->scroller.axis[1].viewport, 0u, 0u) ? 1 : 0;
 }

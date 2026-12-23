@@ -55,7 +55,7 @@ int main(void) {
             im_scroll_view_zoom_to(v, IM_ONE, 0, 0, false, (uint32_t)a[0]);
             im_scroller_stop(s);
             s->axis[0].offset = (im_fixed)a[1]; s->axis[1].offset = (im_fixed)a[2];
-            im_scroll_view_scroll_to(&views[1], 0, (im_fixed)a[3], false, (uint32_t)a[0]);
+            im_scroll_view_scroll_to(&views[1], 0, (im_fixed)a[3], 0u, (uint32_t)a[0]);
         } else if (!strcmp(word, "touch") || !strcmp(word, "pen")) {
             e.device = word[0] == 't' ? IM_DEVICE_TOUCH : IM_DEVICE_PEN;
             e.kind = a[1] == 0 ? IM_INPUT_POINTER_DOWN : a[1] == 1 ? IM_INPUT_POINTER_MOVE : IM_INPUT_POINTER_UP;
@@ -78,7 +78,7 @@ int main(void) {
         else if (!strcmp(word, "bars")) {
             (void)im_scroll_view_step(v, (uint32_t)a[0]);
             printf("bars %d %d\n", (int)im_scroll_view_indicator(v, (uint32_t)a[0]), im_engine_states_sample_fixed(&v->sm, "PART_ScrollBarsSeparator", "Opacity", (uint32_t)a[0], 0));
-        } else if (!strcmp(word, "to")) taken = im_scroll_view_scroll_to(v, (im_fixed)a[1], (im_fixed)a[2], true, (uint32_t)a[0]);
+        } else if (!strcmp(word, "to")) taken = im_scroll_view_scroll_to(v, (im_fixed)a[1], (im_fixed)a[2], (unsigned)a[3], (uint32_t)a[0]);
         else if (!strcmp(word, "zoom")) taken = im_scroll_view_zoom_to(v, (im_fixed)a[1], (im_fixed)a[2], (im_fixed)a[3], true, (uint32_t)a[0]);
         else if (!strcmp(word, "throw")) { im_scroller_drag_start(s, (uint32_t)a[0]); im_scroller_drag_end(s, (im_fixed)a[1], (im_fixed)a[2], (uint32_t)a[0]); }
         else if (!strcmp(word, "at")) {

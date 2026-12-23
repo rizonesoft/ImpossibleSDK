@@ -21,6 +21,11 @@ static bool known(const char *state) {
     return false;
 }
 
+static bool is(const char *a, const char *b) {
+    while (*a && *a == *b) ++a, ++b;
+    return *a == *b;
+}
+
 bool gallery_page_scroll_view(im_surface *s, im_rect bounds, im_fixed width, im_fixed height, const im_fixed view[3], uint32_t frame_argb,
                               uint32_t board_argb, const char *state, bool rtl, bool (*inspect)(im_scroll_view *)) {
     static im_scroll_view ctl;
@@ -28,10 +33,11 @@ bool gallery_page_scroll_view(im_surface *s, im_rect bounds, im_fixed width, im_
     im_scroll_view_init(&ctl, &s->palette);
     im_scroll_view_set_rtl(&ctl, rtl);
     im_scroll_view_set_reduced_motion(&ctl, true);
+    ctl.content_not_clipped = is(state, "ContentNotClipped");
     ctl.bar_visibility[IM_SCROLLER_X] = ctl.bar_visibility[IM_SCROLLER_Y] = IM_SCROLL_BAR_HIDDEN;
     im_scroll_view_layout(&ctl, bounds, width, height, 0u);
     (void)im_scroll_view_zoom_to(&ctl, view[2], 0, 0, false, 0u);
-    (void)im_scroll_view_scroll_to(&ctl, view[0], view[1], false, 0u);
+    (void)im_scroll_view_scroll_to(&ctl, view[0], view[1], 0u, 0u);
     if (!known(state)) {
         im_scroll_view_destroy(&ctl);
         return false;
@@ -40,7 +46,7 @@ bool gallery_page_scroll_view(im_surface *s, im_rect bounds, im_fixed width, im_
     im_fixed x, y;
     im_scroll_view_origin(&ctl, &x, &y);
     const bool clipped = im_scroll_view_begin(&ctl, s);
-    if (!clipped) {
+    if (clipped == ctl.content_not_clipped) {
         im_scroll_view_destroy(&ctl);
         return false;
     }

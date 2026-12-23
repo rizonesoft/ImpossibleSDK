@@ -4,6 +4,7 @@ import subprocess
 
 ONE = 65536
 SHIFT, CTRL = 1, 2  # IM_INPUT_MOD_SHIFT and IM_INPUT_MOD_CTRL
+ANIMATE, PAST_POINTS = 1, 2  # IM_SCROLLER_ANIMATE and IM_SCROLLER_PAST_POINTS
 KEYS = {"Down": 0x28, "Up": 0x26, "Left": 0x25, "Right": 0x27, "PageDown": 0x22, "PageUp": 0x21, "Home": 0x24, "End": 0x23}
 CHAINS = {"Auto": 0, "Always": 1, "Never": 2}
 LATEST = 120  # ms that Windows' compositor may take from an input to the first frame of its answer
@@ -55,11 +56,11 @@ def steps(run):
         key = next(KEYS[w] for w in words if w in KEYS) if not name.startswith("snap") else KEYS["PageDown"]
         return [(at, "key", (key, CTRL if "ctrl" in words else 0)) for at in inputs]
     if name.startswith("scroll_"):
-        return [(inputs[0], "to", (500 * ONE, (1000 + int(name.split("_")[1])) * ONE))]
+        return [(inputs[0], "to", (500 * ONE, (1000 + int(name.split("_")[1])) * ONE, ANIMATE))]
     if name.startswith("snap_scroll"):
-        return [(inputs[0], "to", (500 * ONE, 1130 * ONE))]
+        return [(inputs[0], "to", (500 * ONE, 1130 * ONE, ANIMATE | (PAST_POINTS if name.endswith("Ignore") else 0)))]
     if name == "snap_wheel_after_rest":
-        return [(inputs[0], "to", (500 * ONE, 1090 * ONE)), (inputs[1], "wheel", (0, -120, 0, 150 * ONE, 100 * ONE))]
+        return [(inputs[0], "to", (500 * ONE, 1090 * ONE, ANIMATE)), (inputs[1], "wheel", (0, -120, 0, 150 * ONE, 100 * ONE))]
     if name == "zoom_2":
         return [(inputs[0], "zoom", (2 * ONE, 100 * ONE, 50 * ONE))]
     return [(inputs[0], "throw", (0, -1000 * ONE))]  # velocity_1000 and velocity_edge
@@ -78,7 +79,7 @@ def played(trace, run, late):
     else:
         yield "size", (0, *(trace[k] * ONE for k in ("width", "height", "content_width", "content_height")))
         yield "set", (0, 1, 1, "sideways_" not in name or not name.startswith("key"), 0, "rtl" in name,
-                      100 * ONE if name.startswith("snap_") and not name.endswith("Ignore") else 0)
+                      100 * ONE if name.startswith("snap_") else 0)
         yield "place", (0, x * ONE, y * ONE, 0)
     todo = steps(run)
     for frame in run["frames"]:
@@ -125,7 +126,8 @@ def provider(exe, trace):
 
 
 def bars(exe, trace):
-    """([(time, change)] of the real view, the same of ours) from the pointer's first move on: which bars show, and the square between them."""
+    """([(time, change)] of the real view, the same of ours) from the pointer's first move on: which bars show, and the square between them.
+    Then each fade of the real square as [(time, opacity)], and the opacity of ours by its time."""
     real, does, what, place, finger = [], [], "", (0, 0), 0
     for one in trace["states"]:
         at = one["at"]
@@ -170,7 +172,22 @@ def bars(exe, trace):
             last = now
         return found
     before = [one for one in real if one[0] < first][-1:]
-    return changes(before + [one for one in real if one[0] >= first]), changes(ours)
+    fades = [[]]
+    for at, (_, square) in real:
+        if 0 < square < 1:
+            fades[-1].append((at, square))
+        elif fades[-1]:
+            fades.append([])
+    return changes(before + [one for one in real if one[0] >= first]), changes(ours), [fade for fade in fades if fade], {at: square for at, (_, square) in ours}
+
+
+def fades_apart(fade, ours):
+    """How far our square is from a recorded fade where it is furthest, at the lateness that fits best. The recorder reads an
+    opacity up to a frame after the moment it stood at."""
+    def at(time):
+        before = min(ours) + (int(time) - min(ours)) // 4 * 4
+        return ours[before] + (ours[before + 4] - ours[before]) * (time - before) / 4
+    return min(max(min(abs(at(time - late - slip) - square) for slip in range(17)) for time, square in fade) for late in range(LATEST))
 
 
 def apart(ours, frame):
@@ -192,13 +209,20 @@ def allowed(run):
 def compare(exe, trace, run):
     """(worst difference in units, lateness, its frame) at the lateness that fits best. The recorder reads a position up to half
     a frame from the moment it stood at, so for each frame the nearest place counts that ours passed within SLIP ms of it."""
-    # The way to the point of that run is the one of snap_scroll_Default; WinUI begins it later than it answers a wheel.
-    since = run["inputs"][1] if run["name"] == "snap_wheel_after_rest" else -math.inf
-    best, stood = None, replay(exe, trace, run, range(-SLIP, LATEST + SLIP, SLIP // 2))
+    # WinUI begins what a program asks for later than it answers a wheel, so in a run of both each has a lateness of its own.
+    stood, since = replay(exe, trace, run, range(-SLIP, LATEST + SLIP, SLIP // 2)), [-math.inf, math.inf]
+    if run["name"] == "snap_wheel_after_rest":
+        since.insert(1, run["inputs"][1])
+    return max((fits_best(run, stood, *part) for part in zip(since, since[1:])), key=lambda found: found[0])
+
+
+def fits_best(run, stood, first, last):
+    """compare() for the frames from `first` to before `last`."""
+    best = None
     for late in range(0, LATEST, SLIP // 2):
         worst, where = 0.0, None
         for n, frame in enumerate(run["frames"]):
-            if frame[0] < since:
+            if not first <= frame[0] < last:
                 continue
             passed = [stood[late + slip][n] for slip in range(-SLIP, SLIP + 1, SLIP // 2)]
             passed = [tuple(a + (b - a) * k / 8 for a, b in zip(one, other)) for one, other in zip(passed, passed[1:]) for k in range(9)]

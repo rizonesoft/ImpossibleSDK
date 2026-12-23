@@ -12387,6 +12387,13 @@ int main() {
     CHECK(im_peer_scroll_set_percent(&pt, lvp, IM_FIXED_AUTO, 0) == IM_PEER_ERR_DISABLED &&
           im_peer_scroll(&pt, lvp, IM_SCROLL_NO_AMOUNT, IM_SCROLL_LARGE_DECREMENT) == IM_PEER_ERR_DISABLED, "a list that is off is not scrolled");
     CHECK(im_peer_scroll_get(&pt, lvp, &sinfo) == IM_PEER_OK && sinfo.vertical_percent == 100 * IM_ONE, "a list that is off stays where it is");
+    im_listview_set_enabled(&lv, true);
+    im_peer_info around{};
+    CHECK(im_peer_get_info(&pt, root, &around) == IM_PEER_OK && im_peer_set_state_flags(&pt, root, around.state_flags & ~(uint32_t)IM_PEER_STATE_ENABLED) == IM_PEER_OK, "what lies around the list is off");
+    CHECK(im_peer_scroll_set_percent(&pt, lvp, IM_FIXED_AUTO, 0) == IM_PEER_ERR_DISABLED &&
+          im_peer_scroll(&pt, lvp, IM_SCROLL_NO_AMOUNT, IM_SCROLL_LARGE_DECREMENT) == IM_PEER_ERR_DISABLED, "a list in something that is off is not scrolled");
+    CHECK(im_peer_scroll_get(&pt, lvp, &sinfo) == IM_PEER_OK && sinfo.vertical_percent == 100 * IM_ONE, "nor has it moved");
+    CHECK(im_peer_set_state_flags(&pt, root, around.state_flags) == IM_PEER_OK, "on again");
     im_listview_destroy(&lv);
 
     /* Transactional OOM rollback and clean retry on toggle peer creation + transactional rebind OOM */

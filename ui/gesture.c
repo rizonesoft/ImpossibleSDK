@@ -321,10 +321,11 @@ static void follow(im_gesture_contact *c, im_fixed x, im_fixed y, uint32_t t) {
     }
     for (uint32_t i = 0u; i < c->path_count; i++) {
         uint32_t ms = 0u;
-        if (!ms_elapsed(c->path_ms[i], t, &ms) || ms == 0u || ms > 80u) continue;
+        if (!ms_elapsed(c->path_ms[i], t, &ms) || ms == 0u) continue;
+        /* After a pause the last place before it counts: what went before the pause has no say in it. */
         c->vel_x = speed(c->path_x[i], x, ms);
         c->vel_y = speed(c->path_y[i], y, ms);
-        break;
+        if (ms <= 80u) break;
     }
     c->path_x[c->path_count] = x;
     c->path_y[c->path_count] = y;

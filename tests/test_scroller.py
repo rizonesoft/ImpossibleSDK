@@ -258,6 +258,20 @@ class Scroller(unittest.TestCase):
             self.near(s.x, goal[0], 0.05, turn)
             self.near(s.y, goal[1], 0.05, turn)
 
+    def test_animations_that_are_turned_off_on_the_way(self):
+        s = self.one
+        for way in (("to", 0, fixed(700), 1, 1000), ("wheel", 0, -120, 0, 0, 0, 0, 0, 1000), ("zoom", fixed(2), 0, 0, 1, 1000)):
+            with self.subTest(way[0]):
+                s.say("set", 0, 0, 0, 1, 1)
+                s.say("zoom", ONE, 0, 0, 0, 0)
+                s.to(0, 0)
+                s.say(*way)
+                s.say("step", 1050)
+                self.assertTrue(s.busy)
+                s.say("set", 0, 1, 0, 1, 1)
+                s.say("step", 1066)
+                self.assertEqual((s.busy, s.y, s.zoom), (False, {"to": 700, "wheel": 48, "zoom": 0}[way[0]], 2 if way[0] == "zoom" else 1))
+
     def nested(self):
         self.outer.size(300, 150, 300, 1000)
         self.one.say("outer", 0, fixed(400))  # 400 down in the outer content
