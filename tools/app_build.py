@@ -381,14 +381,19 @@ def hold_limits(built, out):
     if windows and not errors and not (os.name == "nt" or private_desktop._is_wsl()):
         print("limits of speed and resources: not measured, this computer runs no Windows programs", flush=True)
         return
-    for prog, exe in windows if not errors else ():
+    if windows and not errors:
         try:
-            faults, result = program_limits.hold(exe, prog["limits"], package=sorted(named))
+            with program_limits.on_windows({prog.get("entry", exe.name): exe for prog, exe, _ in built}) as package:
+                for prog, exe in windows:
+                    try:
+                        faults, result = program_limits.hold(package[prog.get("entry", exe.name)], prog["limits"])
+                    except program_limits.NotMeasured as why:
+                        errors.append(f"{prog['name']}: not measured: {why}")
+                        continue
+                    print(f"{prog['name']}: " + ", ".join(program_limits.said(result, name) for name in prog["limits"] if name in result), flush=True)
+                    errors += [f"{prog['name']}: {fault}" for fault in faults]
         except program_limits.NotMeasured as why:
-            errors.append(f"{prog['name']}: not measured: {why}")
-            continue
-        print(f"{prog['name']}: " + ", ".join(program_limits.said(result, name) for name in prog["limits"] if name in result), flush=True)
-        errors += [f"{prog['name']}: {fault}" for fault in faults]
+            errors.append(f"not measured: {why}")
     if errors:
         raise SystemExit("\n".join(f"error: {msg}" for msg in errors))
 

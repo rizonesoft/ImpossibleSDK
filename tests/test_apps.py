@@ -1650,7 +1650,7 @@ class ProgramLimits(unittest.TestCase):
     def hold(self, limits, *arguments, data=WINDOW):
         import program_limits
         real = program_limits.hold
-        with mock.patch("program_limits.hold", side_effect=lambda exe, limits, package: real(exe, limits, arguments, package)):
+        with mock.patch("program_limits.hold", side_effect=lambda exe, limits: real(exe, limits, arguments)):
             with tempfile.TemporaryDirectory() as out:
                 app_build.hold_limits([({"name": "Demo", **({"limits": limits} if limits else {})}, FIXTURE, data)], out)
 
@@ -1682,16 +1682,26 @@ class ProgramLimits(unittest.TestCase):
         package = [({"name": name, **({"limits": limits} if limits else {})}, Path(f"{name}.exe"), data) for name, limits, data in (
             ("First", LIMITS, WINDOW), ("Second", {**LIMITS, "file_kb": 90}, WINDOW), ("cli", None, b""))]
         numbers = {name: 0 for name in LIMITS} | {"file_kb": 100}
-        ways = mock.Mock(side_effect=lambda program, _: contextlib.nullcontext(program))
-        with mock.patch("program_limits.measure", return_value=numbers), mock.patch("program_limits.on_windows", ways), mock.patch("private_desktop._is_wsl", return_value=True), \
+        package[0][0]["entry"] = "Named.exe"  # the build may write it under another name, and another program starts it by this one
+        there = {"Named.exe": Path("there/Named.exe"), "Second.exe": Path("there/Second.exe"), "cli.exe": Path("there/cli.exe")}
+        ways = mock.Mock(side_effect=lambda _: contextlib.nullcontext(there))
+        with mock.patch("program_limits.measure", return_value=numbers) as measure, mock.patch("program_limits.on_windows", ways), \
+                mock.patch("private_desktop._is_wsl", return_value=True), \
                 tempfile.TemporaryDirectory() as out, contextlib.redirect_stdout(io.StringIO()):
             with self.assertRaises(SystemExit) as stop:
                 app_build.hold_limits(package, out)
             self.assertEqual(str(stop.exception), "error: Second: size of the program file: 100 KB, the limit is 90 KB")
-            everything = [Path("First.exe"), Path("Second.exe"), Path("cli.exe")]  # a program may start another one of its package
-            self.assertEqual([tuple(call.args) for call in ways.call_args_list], [(Path("First.exe"), everything), (Path("Second.exe"), everything)])
+            ways.assert_called_once_with({"Named.exe": Path("First.exe"), "Second.exe": Path("Second.exe"), "cli.exe": Path("cli.exe")})
+            self.assertEqual([call.args[0] for call in measure.call_args_list], [there["Named.exe"], there["Second.exe"]])
             package[1][0]["limits"]["file_kb"] = 110
             app_build.hold_limits(package, out)
+
+    def test_a_package_that_cannot_be_copied_is_not_measured_and_stops_the_build(self):
+        import program_limits
+        with mock.patch("program_limits.on_windows", side_effect=program_limits.NotMeasured("no copy: the disk is full")), \
+                mock.patch("private_desktop._is_wsl", return_value=True), tempfile.TemporaryDirectory() as out, \
+                self.assertRaisesRegex(SystemExit, "error: not measured: no copy: the disk is full"):
+            app_build.hold_limits([({"name": "Demo", "limits": LIMITS}, Path("Demo.exe"), WINDOW)], out)
 
     @unittest.skipUnless(FIXTURE.exists(), "needs the built fixture")
     def test_a_real_window_program_is_known_by_its_file(self):

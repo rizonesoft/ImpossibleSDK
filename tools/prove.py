@@ -7,6 +7,7 @@ or on another disk of Windows), runs Windows' own Python tests there, and cleans
 afterwards. Kept for reproducing a red Windows CI job or when CI cannot answer.
 """
 import argparse
+import contextlib
 import errno
 import os
 import shutil
@@ -73,10 +74,11 @@ def windows_scratch_root(folder):
     """Resolve the Windows-local scratch folder for staging prove.py copies."""
     configured = _read_scratch_setting(folder)
     if configured:
-        root = _from_windows_path(configured)
-        root.mkdir(parents=True, exist_ok=True)
-        if windows_capture._is_local_windows_drive_dir(root):
-            return root
+        with contextlib.suppress(OSError, subprocess.SubprocessError):  # a drive that is not there is one of the reasons
+            root = _from_windows_path(configured)
+            root.mkdir(parents=True, exist_ok=True)
+            if windows_capture._is_local_windows_drive_dir(root):
+                return root
         print(f"{configured} is on no disk of Windows, so the copy goes elsewhere", flush=True)
     root = windows_capture._scratch_base_dir()  # a drive that is not mounted is a folder of WSL, and Windows would run over the network
     if root is None:

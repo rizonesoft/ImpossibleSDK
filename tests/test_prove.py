@@ -194,6 +194,10 @@ class WindowsLocalStage(unittest.TestCase):
                 self.assertIn("is on no disk of Windows", said.getvalue())
                 with self.assertRaisesRegex(SystemExit, "no folder on a disk of Windows"):
                     prove.windows_scratch_root(repo)
+            for fault in (PermissionError("no"), subprocess.CalledProcessError(1, "wslpath")):  # its drive is not there
+                with mock.patch.object(prove, "_from_windows_path", side_effect=fault), contextlib.redirect_stdout(io.StringIO()), \
+                        mock.patch("windows_capture._scratch_base_dir", return_value=root / "disk"):
+                    self.assertEqual(prove.windows_scratch_root(repo), root / "disk")
 
     def test_from_windows_path_skips_wslpath_on_native_windows(self):
         with mock.patch.object(prove.os, "name", "nt"), mock.patch.object(
@@ -311,6 +315,9 @@ class NothingOutlivesTheLimit(unittest.TestCase):
         child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
+        until = time.monotonic() + 10
+        while b"sleep(120)" not in Path(f"/proc/{child.pid}/cmdline").read_bytes() and time.monotonic() < until:
+            time.sleep(0.01)  # Popen can return a moment before the new program has its command line
         self.end(child.pid, "<not told>")
         self.assertIsNone(child.poll())
         self.end(child.pid, "sleep(120)")

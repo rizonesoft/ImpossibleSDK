@@ -96,31 +96,26 @@ def said(result, name):
     return f"{name} {result[name]:g}" + (f" (slowest {slowest:g}{few})" if slowest is not None else "")
 
 
-def hold(program, limits, arguments=(), package=()):
-    """The faults of a program against the limits of its app.json, and its numbers. `package` is every file that ships with it.
-    Raises NotMeasured."""
-    with on_windows(program, package) as here:
-        result = measure(here, arguments, limits=limits)
+def hold(program, limits, arguments=()):
+    """The faults of a program against the limits of its app.json, and its numbers. Raises NotMeasured."""
+    result = measure(program, arguments, limits=limits)
     return judge(result, limits), result
 
 
 @contextlib.contextmanager
-def on_windows(program, package):
-    """The program in a copy of its package on a disk of Windows, for as long as it is measured. For Windows a folder of WSL is on the
-    network: each start reads the whole file through it, and none of that is the program's own time."""
+def on_windows(package):
+    """The files of a package by their names, for as long as they are measured: from a folder of WSL, in a copy on a disk of Windows. For
+    Windows that folder is on the network: each start reads the whole file through it, and none of that is the program's own time."""
     import private_desktop
-    if os.name == "nt" or not package or not private_desktop._wsl_to_win(Path(program).resolve()).startswith("\\\\"):
-        yield program
-        return
     import windows_capture
     with contextlib.ExitStack() as stack:
         try:
-            folder = stack.enter_context(windows_capture.capture_temp_dir("impossible-limits-"))
-            for file in package:
-                shutil.copyfile(file, folder / Path(file).name)
-        except (OSError, RuntimeError) as why:
-            raise NotMeasured(f"{Path(program).name}: no copy on a disk of Windows: {why}") from None
-        yield folder / Path(program).name
+            if private_desktop._is_wsl() and any(private_desktop._wsl_to_win(file).startswith("\\\\") for file in package.values()):
+                folder = stack.enter_context(windows_capture.capture_temp_dir("impossible-limits-"))
+                package = {name: Path(shutil.copyfile(file, folder / name)) for name, file in package.items()}
+        except (OSError, RuntimeError, subprocess.SubprocessError) as why:
+            raise NotMeasured(f"no copy on a disk of Windows: {why}") from None
+        yield package
 
 
 def suggest(result):

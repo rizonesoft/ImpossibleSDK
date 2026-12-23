@@ -1,5 +1,6 @@
 """tools/program_limits.py finds a program that is slow, that works while nothing happens, or that keeps what it uses."""
 import concurrent.futures
+import contextlib
 import os
 import statistics
 import subprocess
@@ -60,44 +61,36 @@ class Verdict(unittest.TestCase):
             self.assertEqual(bool(limits.judge({name: value, "direct3d": True}, {name: most + 1})), name == "file_kb")
             self.assertEqual(len(limits.judge({name: value, "direct3d": True}, {name: value - 1})), 1)
 
-    def test_a_package_in_wsl_is_measured_on_a_disk_of_windows(self):
+    def test_a_package_in_wsl_is_copied_to_a_disk_of_windows_for_as_long_as_it_is_measured(self):
         with tempfile.TemporaryDirectory() as temp:
             build, disk = Path(temp, "build"), Path(temp, "disk")
             build.mkdir(), disk.mkdir()
-            package = [build / "one.exe", build / "two.exe"]
-            for file in (*package, build / "libone.a"):
-                file.write_text(file.name)
-            seen, late = [], limits.NotMeasured("no end")
+            for name in ("one.exe", "made.exe", "libone.a"):
+                (build / name).write_text(name)
+            package = {"one.exe": build / "one.exe", "two.exe": build / "made.exe"}  # the names are those of app.json
 
-            def measured(program, *_, **__):
-                seen.append((Path(program), {file.name: file.read_text() for file in Path(program).parent.iterdir()}))
-                if len(seen) > 1:
-                    raise late
-                return {}
-
-            def held(where="\\\\wsl.localhost\\Linux\\one.exe", files=package):
-                with mock.patch("private_desktop._wsl_to_win", return_value=where), mock.patch("windows_capture._scratch_base_dir", return_value=disk), \
-                        mock.patch.object(limits, "measure", side_effect=measured), mock.patch.object(limits.os, "name", "posix"):
-                    return limits.hold(package[0], {}, package=files)
-            held()
-            self.assertEqual((seen[0][0].name, seen[0][0].parent.parent, seen[0][1]), ("one.exe", disk, {"one.exe": "one.exe", "two.exe": "two.exe"}))
-            self.assertEqual(list(disk.iterdir()), [])
-            for late in (limits.NotMeasured("no end"), KeyboardInterrupt()):  # however a run ends, its folder goes
-                with self.assertRaises(type(late)):
-                    held()
-                self.assertNotEqual(seen[-1][0], package[0])
+            @contextlib.contextmanager
+            def way(files=package, wsl=True, there="\\\\wsl.localhost\\Linux\\one.exe", root=disk):
+                with mock.patch("private_desktop._is_wsl", return_value=wsl), \
+                        mock.patch("private_desktop._wsl_to_win", side_effect=there if isinstance(there, Exception) else lambda _: there), \
+                        mock.patch("windows_capture._scratch_base_dir", side_effect=root if isinstance(root, Exception) else lambda: root), \
+                        limits.on_windows(files):
+                    yield
+            for end in (None, limits.NotMeasured("no end"), KeyboardInterrupt()):  # however a run ends, its folder goes
+                with contextlib.suppress(limits.NotMeasured, KeyboardInterrupt), way():
+                    folder, = disk.iterdir()
+                    self.assertEqual({file.name: file.read_text() for file in folder.iterdir()}, {"one.exe": "one.exe", "two.exe": "made.exe"})
+                    if end:
+                        raise end
                 self.assertEqual(list(disk.iterdir()), [])
-            for options in ({"where": "C:\\build\\one.exe"}, {"files": ()}):
-                with self.assertRaises(KeyboardInterrupt):
-                    held(**options)
-                self.assertEqual(seen[-1][0], package[0])
-            with self.assertRaisesRegex(limits.NotMeasured, "no copy on a disk of Windows"):
-                held(files=[*package, build / "gone.exe"])
-            self.assertEqual(list(disk.iterdir()), [])
-            with mock.patch("private_desktop._wsl_to_win", return_value="\\\\wsl"), mock.patch("windows_capture._scratch_base_dir", return_value=None), \
-                    mock.patch("windows_capture.is_wsl", return_value=True), mock.patch.object(limits.os, "name", "posix"), \
-                    self.assertRaisesRegex(limits.NotMeasured, "no copy on a disk of Windows: no writable"):
-                limits.hold(package[0], {}, package=package)
+            for elsewhere in ({"wsl": False}, {"there": "C:\\build\\one.exe"}):
+                with way(**elsewhere):
+                    self.assertEqual(list(disk.iterdir()), [])
+            stalled = subprocess.TimeoutExpired("wslpath", 30)
+            for fault in ({"files": {**package, "gone.exe": build / "gone.exe"}}, {"there": stalled}, {"root": stalled}, {"root": RuntimeError("no writable")}):
+                with self.subTest(fault), self.assertRaisesRegex(limits.NotMeasured, "no copy on a disk of Windows"), way(**fault):
+                    self.fail("measured")
+                self.assertEqual(list(disk.iterdir()), [])
 
     def test_what_a_program_uses_counts_only_while_it_still_answers(self):
         program = limits.Program.__new__(limits.Program)
