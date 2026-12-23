@@ -8,7 +8,7 @@ How do you prove a program works? Build it in WSL or on Windows, and let Windows
 | Check | When |
 | --- | --- |
 | Exported headers carry no Windows types or unmarked `void *` (`tools/header_check.py`) | Before every SDK build |
-| No file outside the Windows layer includes a header that the pinned toolchain has for Windows (`tools/source_check.py`) | Before every SDK build |
+| No file outside the Windows layer (`windows_layer` in `parts.json`, and `windows_layer_test` for what only test builds have) includes a header that the pinned toolchain has for Windows, and every name that is included leads to a file (`tools/source_check.py`) | Before every SDK build |
 | The program's effective tier (imports plus linked parts from `parts.json`) fits its tier (`tools/tiers.py`, `tools/check_imports.py`) | Every program, after linking |
 | Every `LoadLibrary*` and `GetProcAddress` call in `src/*.c` is in `resolved` | With the SDK's tests |
 | Warnings are errors | Every file |
@@ -41,7 +41,7 @@ IMPOSSIBLE_DISPLAY=desktop python3 reference/run.py --update-store # refresh tes
 
 After an interrupted update, run the same command again. The publisher recovers the store and pending specifications before choosing the baseline. If access to the journal or manifest fails, leave the files in place and retry once they are readable.
 
-Today the 16 100-percent button cases and 10 corner-radius probes have a matching SDK pixel test (`control-shots.exe`), and the element-tree layout engine (`ui/tree.c`, `ui/layout.c`) is verified offline against `tests/fixtures/layout_reference.json` at five scales (100, 125, 150, 200, and 300 percent) while the `live` job verifies both the stored frames and the five-scale panel layout oracle directly against real WinUI 3.
+Today the 16 100-percent button cases and 10 corner-radius probes have a matching SDK pixel test (`control-shots.exe`), and the element-tree layout engine (`ui/tree.c`, `ui/layout.c`) is verified offline against `tests/fixtures/layout_reference.json` at five scales (100, 125, 150, 200, and 300 percent) while the `live` job verifies both the stored frames and the five-scale panel layout oracle directly against real WinUI 3. A panel and a button that WinUI laid out on a display that stood at 150 percent (`tests/fixtures/native_dpi.json`) are held against the same engine; `tools/winvm/live.py --native-dpi FILE` captures them again in the test machine.
 
 Local tests run on a private desktop, so no window shows on your screen. One thing gets out: when a window there starts Windows' own move or size loop (`SC_MOVE`, `SC_SIZE`, or Move in the system menu), Windows takes the real pointer of the computer to it. `tools/private_desktop.py` sees that as it starts, ends the run with exit code 126, names the window and puts the pointer back. It cannot forbid the first jump from outside the program, so `tools/pointer_rules.py` refuses such a line in `tests/` before a build or a proof runs it. A test that needs the loop runs on a hosted runner or in the test machine and says so on its line: `# real pointer: hosted` or `# real pointer: guest`.
 

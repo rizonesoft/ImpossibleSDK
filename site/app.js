@@ -97,7 +97,7 @@ if ($('#family-rows')) (async () => {
     const state = states.get(row.dataset.row), mark = row.querySelector('.st');
     if (!state) return;
     mark.textContent = state;
-    mark.className = 'st ' + (state === 'in step' ? 'works' : state === 'unreachable' ? '' : 'part');
+    mark.className = 'st ' + (state === 'in step' ? 'works' : state === 'unreachable' || state === 'in part' ? '' : 'part');
   });
   /* What somebody took without a row has none in the page either, nor has a repository that nobody could look through. */
   const shown = new Set($$('#family-rows tbody tr').map(row => row.dataset.row));

@@ -8,7 +8,7 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 62 | Checklist items: 342
+Sections: 63 | Checklist items: 346
 
 | Status | Reference   | Deliverable                                       | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------------- | ----------------------------- | ----- |
@@ -30,7 +30,7 @@ Sections: 62 | Checklist items: 342
 | [x]    | D01 T01 §16 | Remaining panels                                  | windows-host                  | 6     |
 | [x]    | D01 T01 §18 | Drawing speed budgets                             | windows-host                  | 6     |
 | [x]    | D01 T01 §19 | Corner smoothing doc polish                       | none                          | 2     |
-| [ ]    | D01 T01 §22 | Corner worked out once per row                    | windows-host                  | 5     |
+| [x]    | D01 T01 §22 | Corner worked out once per row                    | windows-host                  | 5     |
 | [ ]    | D01 T01 §23 | Time from input to picture                        | windows-host, display-session | 4     |
 | [ ]    | D01 T01 §24 | Resource use of a running program                 | windows-host, display-session | 4     |
 | [ ]    | D01 T01 §25 | Speed and resource limits in every program        | windows-host, display-session | 6     |
@@ -41,6 +41,7 @@ Sections: 62 | Checklist items: 342
 | [ ]    | D01 T01 §30 | One map of what repositories take from each other | none                          | 5     |
 | [ ]    | D01 T01 §31 | Docs that name their sources and go stale         | none                          | 4     |
 | [ ]    | D01 T01 §32 | Repair of what is behind, and one status page     | none                          | 5     |
+| [ ]    | D01 T01 §33 | Memory that a plain window keeps at first         | windows-host, display-session | 4     |
 | [x]    | D01 T02 §1  | Bundled fonts and font lookup                     | windows-host                  | 6     |
 | [x]    | D01 T02 §2  | Glyph cache                                       | none                          | 5     |
 | [x]    | D01 T02 §6  | Icon set                                          | windows-host, display-session | 7     |
@@ -348,13 +349,13 @@ Sections: 26 | Checklist items: 134
 
 Sections: 4 | Checklist items: 14
 
-| Status | Reference   | Deliverable                       | Needs                                   | Items |
-| ------ | ----------- | --------------------------------- | --------------------------------------- | ----- |
-| [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session, operator | 3     |
-| [x]    | D01 T01 §21 | Transition and bench P3 polish    | none                                    | 2     |
-| [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                            | 4     |
-| [ ]    | D08 T01 §13 | First public release              | none                                    | 5     |
+| Status | Reference   | Deliverable                       | Needs                         | Items |
+| ------ | ----------- | --------------------------------- | ----------------------------- | ----- |
+| [ ]    | D01 T01 §20 | Native 150% DPI fractional layout | windows-host, display-session | 3     |
+| [x]    | D01 T01 §21 | Transition and bench P3 polish    | none                          | 2     |
+| [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
+| [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 105/293 verified sections, 64 ready to run now.
+Progress: 106/294 verified sections, 65 ready to run now.
 
-Checklist: 739/2108 items completed (includes Commit items).
+Checklist: 738/2112 items completed (includes Commit items).

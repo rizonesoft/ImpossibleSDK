@@ -64,6 +64,16 @@ class Pin(unittest.TestCase):
             self.assertRaisesRegex(SystemExit, "is not the SDK at that commit", self.sdk_used)
             (copy / name).write_text("one") if name == "file" else None
 
+    def test_what_python_keeps_beside_a_tool_that_was_imported_from_the_copy_is_taken_away(self):
+        copy = self.sdk_used()
+        for folder in (copy / "__pycache__", copy / "tools/__pycache__"):
+            folder.mkdir(parents=True)
+            (folder / "app_json.cpython-314.pyc").write_bytes(b"old")
+        self.assertEqual(self.sdk_used(), copy)
+        self.assertEqual([p for p in copy.rglob("*") if p.name == "__pycache__" or p.suffix == ".pyc"], [])
+        (copy / "tools/more.py").write_text("changed")  # and nothing else is
+        self.assertRaisesRegex(SystemExit, "is not the SDK at that commit", self.sdk_used)
+
     def test_a_git_that_does_not_answer_is_not_a_commit_that_is_missing(self):
         no = subprocess.CalledProcessError(128, "git", stderr=b"a hint\nfatal: detected dubious ownership in repository\n")
         for error, says in ((FileNotFoundError(2, "No such file or directory", "git"), "git could not be started, so the pinned commit"),
@@ -1454,6 +1464,13 @@ class SourceCheck(unittest.TestCase):
         self.tree({"vendor/include/kind.h": "#ifdef __APPLE__\n#include <apple.h>\n#endif\ntypedef void *kind;\n"})
         code, said = build()
         self.assertEqual(code, 0, said[-3000:])  # the compiler never read apple.h, so nothing came of it
+        self.tree({"app/src/first": b"// a header that the command takes in\n#include <windows.h>\n", "app/src/main.c":
+                   '#include <impossible/base.h>\n#if 0\n#embed "first"\n#endif\nint im_main(void) { return 0; }\n'})
+        listed = self.root / "app/CMakeLists.txt"
+        listed.write_text(listed.read_text(encoding="utf-8") + 'target_compile_options(Peek PRIVATE "SHELL:-include \\"${CMAKE_CURRENT_SOURCE_DIR}/src/first\\"")\n', encoding="utf-8")
+        code, said = build()
+        self.assertNotEqual(code, 0)
+        self.assertIn("app/src/first:2: <windows.h> is a header of Windows", said)
 
     def test_only_a_file_that_is_named_is_the_layer_and_nobody_else_takes_it_in(self):
         self.tree({"layer.c": '#include "inner.h"\n', "inner.h": "#include <windows.h>\n"})
@@ -1508,9 +1525,21 @@ class SourceCheck(unittest.TestCase):
         for name in ("std", "compat"):
             self.tree({"src/kind.h": f"#define {name} <windows.h>\n"})
             self.assertIn("a macro may stand for a header here", self.run_on("src")[1])
+        for ways in ("%:define std <windows.h>\nimport std;\n", "??=define std <windows.h>\nimport std;\n", "#def\\\nine std <windows.h>\nimport std;\n",
+                     "/* */ # /* */ define std <windows.h>\nimport std;\n"):
+            self.tree({"src/kind.h": "", "src/a.cpp": ways})
+            with self.subTest(ways):
+                self.assertEqual("a macro may stand for a header here" in self.run_on("src")[1], not ways.startswith("??"))  # C++23 has no trigraphs
+        self.tree({"src/a.cpp": "import std;\n"})
+        faults = source_check.check([self.root / "src/a.cpp"], read=[], said={"code": {"a.cpp"}, "macros": {"std"}})[0]
+        self.assertIn("a macro may stand for a header here", "".join(faults))  # the command may define it
+
+    def test_every_way_to_write_the_sign_of_a_directive_is_read(self):
+        self.tree({"src/a.cpp": '%:include <windows.h>\n  %: include <d3d11.h>\n%:include HEADER\n'})
+        self.assertEqual(re.findall(r"^src/a.cpp:(\d): ", self.run_on("src")[1], re.M), ["1", "2", "3"])
 
     def test_the_line_of_the_first_byte_that_is_wrong_is_named(self):
-        for wrong in (b"//ok\n\0", b"//ok\r\n//\0\n\0", b"\xef\xbb\xbf//ok\n\xff"):
+        for wrong in (b"//ok\n\0", b"//ok\r\n//\0\n\0", b"\xef\xbb\xbf//ok\n\xff", b"//ok\r\0", b"//ok\r//\xff\r\0", b"//ok\n//\0\n\xff", b"//ok\n//\xc3\0"):
             self.tree({"src/a.c": wrong})
             self.assertIn("src/a.c:2: cannot be read", self.run_on("src")[1])
 
@@ -1520,6 +1549,9 @@ class SourceCheck(unittest.TestCase):
         files = [self.root / "src" / name for name in ("a.c", "picture", "kind", "both", "forced", "text")]
         said = "\n".join(source_check.check(files, read=[ROOT / "x/include/windows.h"])[0]).replace(self.root.as_posix() + "/src/", "")
         self.assertEqual(re.findall(r"^(\w+(?:\.c)?:\d+): ", said, re.M), ["kind:2", "both:1", "forced:1", "text:1"])
+        self.tree({"src/a.c": '#if 0\n#embed "forced"\n#endif\n#embed "picture"\n'})  # an #embed proves nothing for a file that a command takes in
+        said = "\n".join(source_check.check([self.root / "src" / name for name in ("a.c", "picture", "forced")], read=[], said={"code": {"forced"}, "macros": ()})[0])
+        self.assertEqual(re.findall(r"src/(\w+):1: ", said), ["forced"])
 
     def test_a_toolchain_that_cannot_be_read_whole_gives_no_list(self):
         def shut(folder, onerror):

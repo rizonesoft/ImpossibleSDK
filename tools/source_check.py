@@ -112,7 +112,7 @@ def files_of(folder, faults):
 
 
 def compiled(out, targets):
-    """(the files to check, the rest) of all that the compiler read for these targets of a build folder. The rest is the
+    """(the files to check, the rest, what the commands say) of all that the compiler read for these targets of a build folder. The rest is the
     toolchain with the pinned source of its C++ library, which tools/link_check.py holds, and the folders that the build of
     this SDK checks itself."""
     part = {p["name"]: p for p in bootstrap.components()}
@@ -122,6 +122,11 @@ def compiled(out, targets):
         return subprocess.run([ninja, "-C", str(out), "-t", *arguments], check=True, capture_output=True, text=True, encoding="utf-8", timeout=300).stdout
     objects = {name for name in ask("inputs", "-0", "-E", *targets).split("\0") if name.lower().endswith((".obj", ".o"))}
     ours = [path.resolve() for path in (*(ROOT / name for name in OWN), *(bootstrap.home(p) for p in [part["llvm-mingw"], *bootstrap.sources()]))]
+    # A command compiles a file, or takes one in before it, whatever the name of the file ends in, and it defines macros.
+    # A command that is too long stands in a file of its own, which only this tool of ninja writes out.
+    commands = "\n".join(entry["command"] for entry in json.loads(ask("compdb-targets", "-x", *targets)))
+    code = {Path(found[1] or found[2]).name for found in re.finditer(r'\s-(?:include|imacros|include-pch|c)[\s=]+(?:"([^"]+)"|(\S+))', commands.replace("\\", "/"))}
+    macros = set(re.findall(r'\s"?-D\s*"?([A-Za-z_]\w*)', commands))
     files, read = set(), set()
     for block in re.split(r"\n(?=\S)", ask("deps")):
         first, *paths = block.split("\n")
@@ -134,7 +139,7 @@ def compiled(out, targets):
     theirs = sorted(path for path in files if not any(path.is_relative_to(own) for own in ours))
     # What the compiler made of a module and reads again: the source of it is among the files as well.
     made = {path for path in theirs if path.suffix == ".pcm" and path.read_bytes()[:4] == b"CPCH"}
-    return [path for path in theirs if path not in made], sorted(files - set(theirs))
+    return [path for path in theirs if path not in made], sorted(files - set(theirs)), {"code": code, "macros": macros}
 
 
 def _lines(path):
@@ -144,26 +149,32 @@ def _lines(path):
             raise OSError("is no file")
         if path.stat().st_size > LONGEST:
             raise OSError(f"is longer than {LONGEST >> 20} MB")
-        if (zero := path.read_bytes().find(b"\0")) >= 0:
-            raise ValueError(path.read_bytes().count(b"\n", 0, zero) + 1, "has a zero byte, which no code has")
-        return check_parts._logical_lines_for_file(path, path.as_posix())
-    except (check_parts.PartsError, OSError, UnicodeDecodeError) as error:
-        cause = error.__cause__ if isinstance(error.__cause__, UnicodeDecodeError) else error
-        line = cause.object[:cause.start].count(b"\n") + 1 if isinstance(cause, UnicodeDecodeError) else 1
-        raise ValueError(line, str(error)) from error
+        data = path.read_bytes()
+        wrong, why = data.find(b"\0"), "has a zero byte, which no code has"
+        try:
+            (data if wrong < 0 else data[:wrong]).decode("utf-8")
+        except UnicodeDecodeError as error:
+            wrong, why = error.start, f"is not UTF-8: {error.reason}"
+        if wrong >= 0:  # the first byte that is wrong, on its line as the compiler counts: a carriage return alone ends one too
+            raise ValueError(len(re.findall(rb"\r\n?|\n", data[:wrong])) + 1, why)
+        # "%:" is another way to write "#" at the start of a directive.
+        return [(number, re.sub(r"^(\s*)%:", r"\1#", line)) for number, line in check_parts._logical_lines_for_file(path, path.as_posix())]
+    except (check_parts.PartsError, OSError) as error:
+        raise ValueError(1, str(error)) from error
 
 
-def check(folders, layer=(), read=None, absent=(), headers=None):
+def check(folders, layer=(), read=None, absent=(), headers=None, said=None):
     """(faults, number of files read). A folder may be one file. `read` is what the compiler read beside these files: it
     knows then what every name led to, and one that led nowhere was in a condition that does not hold. Without it such a
     name is a fault. The compiler reads data too: a file without the ending of code is data when an #embed names it and no
-    #include does."""
+    #include and no command does; `said` is what compiled() found in the commands."""
+    said = said or {"code": (), "macros": ()}
     headers, others = headers or windows_headers(), other_headers()
     layer = {Path(path).resolve() for path in layer}
     windows = {f"/include/{Path(path).as_posix().lower().rpartition('/include/')[2]}" for path in read or ()}
     toolchain = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")).resolve()
     seen, given, faults, imports, modules = set(), set(), [], [], {"std", "std.compat"}
-    waiting, known, macros, maybe, embedded = deque(), {}, set(), [], set()
+    waiting, known, macros, maybe, embedded = deque(), {}, set(said["macros"]), [], set()
 
     def learn(path):
         known.setdefault(path.name.lower(), []).append(path)
@@ -176,7 +187,7 @@ def check(folders, layer=(), read=None, absent=(), headers=None):
         code = files if folder.is_file() else [path for path in files if path.suffix.lower() in CODE]
         if not code and len(faults) == before:
             faults.append(f"{folder.as_posix()}:1: has no C or C++ file")
-        if read is not None and folder.is_file() and folder.suffix.lower() not in CODE:
+        if read is not None and folder.is_file() and folder.suffix.lower() not in CODE and folder.name not in said["code"]:
             maybe.append(folder)
         else:
             waiting += code
