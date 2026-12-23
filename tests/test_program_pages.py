@@ -120,7 +120,6 @@ class Readme(Program):
         program_pages.readme(self.root, write=True, members=MEMBERS)
         self.assertIn("no download yet", self.text())
         self.assertNotIn("1.2.0", self.text())
-        self.assertNotIn("1.2.0", program_pages.site(self.root, members=MEMBERS)["index.html"])
 
     def test_readme_keeps_the_bytes_of_the_prose(self):
         for line in ("\n", "\r\n"):
@@ -690,6 +689,7 @@ class Drift(Program):
         (self.root / "app.json").write_text(json.dumps({**manifest, "version": "1.2.3", "page": {**PAGE, "unreleased": True}}), encoding="utf-8")
         program_pages.readme(self.root, write=True, members=MEMBERS)
         self.live = {name: data if isinstance(data, bytes) else data.encode() for name, data in program_pages.site(self.root, members=MEMBERS).items()}
+        self.assertNotIn(b"1.2.3", self.live["index.html"])
         for status, old, unknown in ((404, [], []), (200, ["rizonesoft/Sample: has the release v1.2.3, and app.json says that it is unreleased"], []), (0, [], ["the release v1.2.3 of rizonesoft/Sample: no answer"])):
             with self.subTest(status, unreleased=True):
                 self.assertEqual(self.look(get=lambda url, token=None: (status, b"") if url.endswith("/releases/tags/v1.2.3") else self.get(url)), (old, unknown))
