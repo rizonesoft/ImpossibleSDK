@@ -83,10 +83,6 @@ typedef struct im_window_state {
     bool wts_retry_timer_active;
     uint32_t wts_retry_count;
     uint32_t wts_attempt_count;
-    bool canvas_clock;        /* A canvas that nobody watches is hidden, and the window looks again by itself. */
-    bool canvas_late;         /* Windows gave nothing to wait with: the next message after the time is up does it. */
-    uint32_t canvas_since;    /* When it was asked, in milliseconds. */
-    uintptr_t canvas_asked;   /* The canvas that asked. */
     bool has_normal_rect;
     RECT normal_rect;
     int normal_dpi;

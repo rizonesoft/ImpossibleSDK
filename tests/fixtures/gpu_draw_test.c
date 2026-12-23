@@ -17,8 +17,6 @@ __declspec(dllimport) void *LoadLibraryW(const wchar_t *name);
 __declspec(dllimport) farproc GetProcAddress(void *module, const char *name);
 
 void im_win_test_fail_next_post(int fail_count);
-void im_win_test_fail_next_canvas_timer(int fail_count);
-void im_win_test_fail_next_canvas_wait(int fail_count);
 
 extern const unsigned char vs_plain[], vs_many[], vs_high[], vs_deep[], vs_number[], ps_picture[], ps_color[];
 extern const unsigned int vs_plain_size, vs_many_size, vs_high_size, vs_deep_size, vs_number_size, ps_picture_size, ps_color_size;
@@ -1651,10 +1649,6 @@ static void close_seen(void) {
     g_seen.canvas = NULL;
 }
 
-enum { HIDDEN_MESSAGE = 0x8009 }; /* As src/window.c has it. */
-
-static void look_from_a_thread(void *native) { im_window_look_again(native, NULL); }
-
 static void hidden_and_seen(void) {
     g_user32 = LoadLibraryW(L"user32.dll");
     int (*post)(void *, uint32_t, uintptr_t, intptr_t) = (int (*)(void *, uint32_t, uintptr_t, intptr_t))(void *)USER("PostMessageW");
@@ -1729,73 +1723,59 @@ static void hidden_and_seen(void) {
     SAME(paints_in(700, 1), 1);
     SAME(paints_in(1200, 1000), 0);
 
-    /* Another program that says the same all the time does not put it off. */
+    /* Nothing that another program posts puts the clock off or stops it: every number a program may take, with the canvas and
+       without, and words that once meant something here. */
     g_seen.answer = NOT_SEEN;
+    (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+    (void)paints_in(100, 1000);
     int before_noise = g_seen.paints;
     for (int i = 0; i < 16; i++) {
-        post(native, HIDDEN_MESSAGE, 0, 0);
+        for (uint32_t message = 0x8009; message < 0x8010; message++) post(native, message, i & 4 ? (uintptr_t)g_seen.canvas : 0u, i % 4);
         (void)paints_in(100, 1000);
     }
     turns = g_seen.paints - before_noise;
-    if (turns < 2 || turns > 4) fault(__LINE__, "paints of a clock that is asked again and again", turns, 3);
-    g_seen.answer = SHOWN;
-    SAME(paints_in(700, 1), 1);
-    SAME(paints_in(700, 1000), 0);
+    if (turns < 2 || turns > 4) fault(__LINE__, "paints of a clock while others talk", turns, 3);
 
-    /* A full queue costs one paint at once, also when another thread shows the frame. Without a timer the time is kept as well. */
-    g_seen.answer = NOT_SEEN;
-    im_win_test_fail_next_post(1);
-    (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
-    SAME(paints_in(200, 1000), 2);
-    SAME(paints_in(700, 1), 1);
-    g_seen.answer = SHOWN;
-    SAME(paints_in(700, 1), 1);
-    im_thread *other = NULL;
-    im_win_test_fail_next_post(1);
-    SAME(im_thread_start(&other, look_from_a_thread, native), IM_OK);
-    SAME(im_thread_join(&other), IM_OK);
-    SAME(paints_in(200, 1000), 1);
-    g_seen.answer = NOT_SEEN;
-    im_win_test_fail_next_canvas_timer(1000);
-    (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+    /* A queue that takes nothing more keeps no paint away. */
+    im_win_test_fail_next_post(1000);
     turns = paints_in(1700, 1000);
-    if (turns < 3 || turns > 5) fault(__LINE__, "paints without a timer", turns, 4);
-    im_win_test_fail_next_canvas_timer(0);
-    HOLDS(paints_in(1200, 1000) >= 1);
+    if (turns < 2 || turns > 4) fault(__LINE__, "paints with a full queue", turns, 3);
 
-    /* A message that says nothing known stops no clock, not even one that names the canvas. */
-    for (int says = 3; says < 6; says++) post(native, HIDDEN_MESSAGE, (uintptr_t)g_seen.canvas, says);
-    turns = paints_in(1700, 1000);
-    if (turns < 2 || turns > 4) fault(__LINE__, "paints after unknown messages", turns, 3);
-
-    /* A frame that is seen for another reason ends the clock at once. */
+    /* A frame that is seen for another reason ends the clock at once, with the queue full too. */
     g_seen.answer = SHOWN;
     (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
     SAME(paints_in(1200, 1000), 1);
+    im_win_test_fail_next_post(0);
 
-    /* With neither a timer nor a thread the first message after the half second paints, and nothing waits or turns until then. */
-    g_seen.answer = NOT_SEEN;
-    im_win_test_fail_next_canvas_timer(1000);
-    im_win_test_fail_next_canvas_wait(1000);
-    (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
-    HOLDS(paints_in(100, 1000) >= 1);
-    post(native, 0, 0, 0);
-    SAME(paints_in(200, 1000), 0);
-    int late = g_seen.paints;
-    g_seen.answer = SHOWN;
-    im_thread_sleep_ms(300);
-    post(native, 0, 0, 0);
-    (void)paints_in(200, 1000);
-    SAME(g_seen.paints - late, 1);
-    im_win_test_fail_next_canvas_timer(0);
-    im_win_test_fail_next_canvas_wait(0);
+    /* A window that is busy for longer than the clock gets one paint for all of it. */
     g_seen.answer = NOT_SEEN;
     (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
     HOLDS(paints_in(100, 1000) >= 1);
+    im_thread_sleep_ms(1300);
+    SAME(paints_in(200, 1000), 1);
 
     /* The clock ends with the canvas. */
     close_seen();
     SAME(paints_in(1200, 1000), 0);
+
+    /* With neither, a canvas does not open, and leaves nothing behind. */
+    im_test_gpu_get_stats(&before, false);
+    im_test_gpu_fail_next("IDXGIFactory2_RegisterOcclusionStatusWindow");
+    im_test_gpu_fail_next("im_thread_start");
+    im_gpu_canvas *none = NULL;
+    SAME(im_gpu_canvas_open(g_seen.gpu, &window, &none), IM_GPU_NO_MEMORY);
+    HOLDS(!none);
+    im_test_gpu_get_stats(&after, false);
+    SAME(after.live, before.live);
+
+    /* Opened and closed at any moment of the clock. */
+    g_seen.answer = NOT_SEEN;
+    for (int i = 0; i < 40; i++) {
+        open_seen(&window, false);
+        (void)im_window_invalidate(&window, 0, 0, 32767, 32767);
+        (void)paints_in(i % 4 * 10, 1000);
+        close_seen();
+    }
 
     /* Back from minimized and from the lock screen, with nobody watching. */
     g_seen.answer = SHOWN;
@@ -1815,10 +1795,9 @@ static void hidden_and_seen(void) {
     /* A window that is gone. */
     close_seen();
     post(native, IM_MSG_CANVAS_SEEN, 0, 0);
-    im_window_look_again(native, NULL);
+    im_window_look_again(native);
     im_window_close(&window);
-    im_window_look_again(native, NULL);
-    im_window_look_no_more(native, NULL);
+    im_window_look_again(native);
     int gone = g_seen.paints;
     (void)paints_in(700, 1000);
     SAME(g_seen.paints, gone);

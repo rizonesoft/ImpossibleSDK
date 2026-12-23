@@ -5,7 +5,7 @@
 
 __declspec(dllimport) IM_D3D_BOOL IM_D3D_CALL GetClientRect(IM_D3D_HWND window, IM_D3D_RECT *out);
 
-enum { PICTURES = 2, WIDEST = 16384 };
+enum { PICTURES = 2, WIDEST = 16384, LOOK_MS = 500 };
 
 /* False when the window is gone. A minimized one has no pixels. */
 static bool window_pixels(void *window, int *width, int *height) {
@@ -40,16 +40,50 @@ static im_gpu_status change_size(im_gpu_canvas *canvas, int width, int height) {
     return status;
 }
 
-/* A refusal is no failure of the canvas: its window looks again by a clock. A loss is one. */
+/* Half a second after a frame that was not seen the window is due, unless one was seen or the canvas was closed before.
+   What is true stands in the canvas and in no message: nothing is lost in a full queue, and nobody else can say it. */
+static void look(void *context) {
+    im_gpu_canvas *canvas = context;
+    struct im_gpu_clock *clock = &canvas->clock;
+    (void)im_mutex_lock(&clock->lock);
+    while (!clock->ends) {
+        if (!clock->hidden) (void)im_cond_wait(&clock->change, &clock->lock);
+        else if (im_cond_wait_ms(&clock->change, &clock->lock, LOOK_MS) == IM_ERR_TIMEOUT && clock->hidden && !clock->ends) {
+            clock->hidden = false; /* The frame that follows says it again. */
+            im_window_look_again(canvas->window);
+        }
+    }
+    (void)im_mutex_unlock(&clock->lock);
+}
+
+static void was_seen(im_gpu_canvas *canvas, bool seen, bool ends) {
+    struct im_gpu_clock *clock = &canvas->clock;
+    if (!clock->thread) return;
+    (void)im_mutex_lock(&clock->lock);
+    bool changes = ends || clock->hidden == seen;
+    clock->hidden = !seen;
+    clock->ends = ends;
+    if (changes) (void)im_cond_signal(&clock->change);
+    (void)im_mutex_unlock(&clock->lock);
+}
+
+/* Windows tells the window when it is seen, or the canvas has a clock for that from the start: what it needs is there before
+   the first frame, and a canvas that can have neither does not open. */
 static im_gpu_status watch(im_gpu_canvas *canvas) {
     im_gpu_status status = im_gpu_result(canvas->gpu, IM_IDXGIFactory2_RegisterOcclusionStatusWindow(canvas->gpu->factory, canvas->window, IM_MSG_CANVAS_SEEN, &canvas->cookie));
     canvas->watched = status == IM_GPU_OK;
-    return status == IM_GPU_LOST ? status : IM_GPU_OK;
+    if (status == IM_GPU_OK || status == IM_GPU_LOST) return status;
+    return IM_GPU_STARTS(im_thread_start(&canvas->clock.thread, look, canvas)) == IM_STATUS_OK ? IM_GPU_OK : IM_GPU_NO_MEMORY;
 }
 
 static void free_canvas(im_gpu_canvas *canvas) {
     if (canvas->watched) IM_IDXGIFactory2_UnregisterOcclusionStatus(canvas->gpu->factory, canvas->cookie); /* The factory lives on when the device is lost. */
-    if (canvas->asked) im_window_look_no_more(canvas->window, canvas);
+    if (canvas->clock.thread) {
+        was_seen(canvas, true, true);
+        (void)im_thread_join(&canvas->clock.thread);
+        (void)im_cond_destroy(&canvas->clock.change);
+        (void)im_mutex_destroy(&canvas->clock.lock);
+    }
     drop_picture(canvas);
     if (canvas->chain) {
         (void)IM_IDXGISwapChain1_Release(canvas->chain);
@@ -130,17 +164,11 @@ im_gpu_status im_gpu_canvas_present(im_gpu_canvas *canvas, bool wait) {
     IM_GPU_REACH(canvas->gpu, IM_GPU_REMOVED_AT_PRESENT, IDXGISwapChain1_Present);
     IM_D3D_HRESULT result = IM_IDXGISwapChain1_Present(canvas->chain, wait ? 1u : 0u, 0u);
     if (result == IM_DXGI_STATUS_OCCLUDED) {
-        if (!canvas->watched) {
-            canvas->asked = true;
-            im_window_look_again(canvas->window, canvas);
-        }
+        was_seen(canvas, false, false);
         return IM_GPU_HIDDEN;
     }
     im_gpu_status status = im_gpu_result(canvas->gpu, result);
-    if (status == IM_GPU_OK && canvas->asked) {
-        canvas->asked = false;
-        im_window_look_no_more(canvas->window, canvas);
-    }
+    if (status == IM_GPU_OK) was_seen(canvas, true, false);
     return status == IM_GPU_INVALID ? IM_GPU_FAILED : status;
 }
 
