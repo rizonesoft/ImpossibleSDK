@@ -531,6 +531,30 @@ class Repair(Case):
         self.assertEqual(len(self.repair()[0]), 1)
         self.assertEqual((self.shown("shared.md").strip(), self.shown("identity/README.md").strip()), (text.strip(), "../shared.md"))
 
+    def test_a_pin_is_held_against_the_workflow_that_proves_its_owner(self):
+        row = next(r for r in self.data["rows"] if r["kind"] == "pin")
+        asked = []
+        family = family_sync.Family(self.data, beside=None, cache=self.root / "cache", now=NOW, there=lambda url: 200,
+                                    get=lambda url, token=None: asked.append(url.split("/workflows/")[1].partition("/")[0]) or self.get(url),
+                                    addresses={n: str(self.root / f"{n}.git") for n in ("Owner", "Taker")})
+        for more in {}, {"proof": "tests.yml"}, {}:
+            family.pin({**row, **more})
+        self.assertEqual(asked, ["build.yml", "tests.yml"])  # and what one workflow said is not asked twice
+        for proof in ("tests.yml/../../x.yml", "", 5, None):
+            self.assertIn("proof", family_sync.check_rows({**self.data, "rows": [{**row, "proof": proof}]})[0])
+
+    def test_the_command_itself_repairs_and_tells(self):
+        """As program-repair.yml calls it."""
+        family = mock.Mock(partly=["the live page was not read"])
+        words = ["family_sync.py", "repair", str(self.near), "--repository", "rizonesoft/Taker", "--proof", *YES]
+        for unknown, partly, sure in ([], [], True), ([], ["the live page was not read"], False), (["Owner did not answer"], [], False):
+            family.partly = partly
+            with self.subTest(unknown=unknown, partly=partly), mock.patch.object(sys, "argv", words), mock.patch.object(family_sync, "Family", return_value=family), \
+                    mock.patch.object(family_sync, "repair", return_value=(["a"], ["b"], unknown)) as did, mock.patch("program_repair.tell") as tell, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(family_sync.main(), int(bool(unknown)))
+                self.assertIs(did.call_args.args[0], family)
+                self.assertEqual((tell.call_args.args, tell.call_args.kwargs["sure"]), (("rizonesoft/Taker", ["b"]), sure))
+
     def test_repair_moves_a_pin_only_with_its_proof(self):
         new = self.commit("Owner", {"new.txt": "1"}, days=9)
         self.assertEqual(self.repair(), ([], []))  # pins are asked for by themselves

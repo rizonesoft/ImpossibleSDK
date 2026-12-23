@@ -19,7 +19,7 @@ The part loads these libraries with `LoadLibraryW` and finds the names with `Get
 
 ## Methods of each interface
 
-73 methods of 19 interfaces. A method stands at its place in the table of Windows, whatever else the table holds.
+75 methods of 19 interfaces. A method stands at its place in the table of Windows, whatever else the table holds.
 
 ### ID3D11BlendState
 
@@ -142,7 +142,9 @@ The part loads these libraries with `LoadLibraryW` and finds the names with `Get
 
 - `CreateSwapChainForHwnd`
 - `MakeWindowAssociation`
+- `RegisterOcclusionStatusWindow`
 - `Release`
+- `UnregisterOcclusionStatus`
 
 ### IDXGISwapChain1
 

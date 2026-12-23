@@ -52,7 +52,6 @@ static bool card_did_it(sample *at, im_window *window) {
         status = im_gpu_recreate(at->gpu);
         if (status == IM_GPU_OK) status = draw_on_card(at, window);
     }
-    if (status == IM_GPU_HIDDEN) (void)im_window_request_frame(window, HIDDEN_WAIT_MS); /* Perhaps somebody sees it later. */
     if (status == IM_GPU_OK || status == IM_GPU_HIDDEN) {
         say(at, "with Direct3D", "");
         return true;
@@ -92,7 +91,7 @@ A canvas closes before its window, also when the user closes it: `on_close` is t
 
 ## What does a frame cost while nobody sees it?
 
-`im_gpu_canvas_present` answers `IM_GPU_HIDDEN` when the window is minimized or its desktop is not shown. Draw nothing more then, and ask for a frame a little later with `im_window_request_frame`, as above. With `wait` it returns at the speed of the display, so a loop leaves the processor idle in between.
+`im_gpu_canvas_present` answers `IM_GPU_HIDDEN` when the window is minimized or its desktop is not shown. Draw nothing more then and ask for nothing: the SDK calls `paint` again when the window may be seen, and while it stays hidden your program does no work. With `wait` it returns at the speed of the display, so a loop leaves the processor idle in between.
 
 ## How do you add a shader?
 

@@ -175,7 +175,7 @@ static bool told_of_loss(uint32_t me, bool set, bool clear) {
 
 static void count_call(uint32_t me, const char *name) {
     g_gpu_stats.calls++;
-    if (!ends_with(name, "_Release") && told_of_loss(me, false, false)) g_gpu_stats.after_loss++;
+    if (!ends_with(name, "_Release") && !ends_with(name, "_UnregisterOcclusionStatus") && told_of_loss(me, false, false)) g_gpu_stats.after_loss++;
 }
 
 bool im_test_gpu_fails(const char *name) {
@@ -216,7 +216,7 @@ int32_t im_test_gpu_failure(void) {
 }
 
 int32_t im_test_gpu_made(const char *name, int32_t result) {
-    static const char *const nothing[] = { "_CheckMultisampleQualityLevels", "_GetDeviceRemovedReason", "_Map", "_Present", "_ResizeBuffers", "_MakeWindowAssociation" };
+    static const char *const nothing[] = { "_CheckMultisampleQualityLevels", "_GetDeviceRemovedReason", "_Map", "_Present", "_ResizeBuffers", "_MakeWindowAssociation", "_RegisterOcclusionStatusWindow" };
     if (IM_D3D_FAILED(result)) return result;
     for (size_t i = 0u; i < sizeof nothing / sizeof nothing[0]; i++) {
         if (ends_with(name, nothing[i])) return result;
@@ -225,6 +225,30 @@ int32_t im_test_gpu_made(const char *name, int32_t result) {
     g_gpu_stats.live++;
     im_mutex_unlock(&g_gpu_loader_lock);
     return result;
+}
+
+void im_test_gpu_watch(const void *factory, uint32_t cookie, bool begins) {
+    static uint32_t cookies[64];
+    static const void *taken[64]; /* The factory that gave it. */
+    int found = -1, place = -1;
+    im_mutex_lock(&g_gpu_loader_lock);
+    for (int i = 0; i < 64; i++) {
+        if (taken[i] == factory && cookies[i] == cookie) found = i;
+        else if (!taken[i]) place = i;
+    }
+    if (begins) {
+        g_gpu_stats.watched++;
+        if (found >= 0 || place < 0) g_gpu_stats.wrong_cookies++;
+        else {
+            cookies[place] = cookie;
+            taken[place] = factory;
+        }
+    } else {
+        g_gpu_stats.unwatched++;
+        if (found < 0) g_gpu_stats.wrong_cookies++;
+        else taken[found] = NULL;
+    }
+    im_mutex_unlock(&g_gpu_loader_lock);
 }
 
 void im_test_gpu_seen(const char *name) {

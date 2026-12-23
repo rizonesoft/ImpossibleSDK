@@ -41,7 +41,7 @@ DAYS, RELEASES = 7, 2
 HOURS = 24  # a website that is older than this behind the newest commit is behind
 OWNER = "https://github.com/rizonesoft/"
 TAKEN = (".svg", ".png", ".ico", ".cur", ".ttf", ".otf", ".woff2")
-MORE = {"copy": {"part", "review"}, "pin": {"key", "review"}, "made": {"args"}, "live": {"from", "args", "names", "turns"}}  # what a row of the kind may have besides
+MORE = {"copy": {"part", "review"}, "pin": {"key", "review", "proof"}, "made": {"args"}, "live": {"from", "args", "names", "turns"}}  # what a row of the kind may have besides
 _PATH = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_. -]*(/[A-Za-z0-9_.][A-Za-z0-9_. -]*)*")
 _SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -88,6 +88,8 @@ def check_rows(data):
             faults.append(f"{where}: a website that is not built here has in names its tool and the words that make it print the name of every file, as a list in JSON")
         if "turns" in row and not (type(row["turns"]) is int and 50 <= row["turns"] <= 2000):
             faults.append(f"{where}.turns: is how many files one look reads of a large website, 50 to 2000")
+        if "proof" in row and not re.fullmatch(r"[a-z0-9-]+\.yml", str(row["proof"])):
+            faults.append(f"{where}.proof: is the name of the workflow that proves the owner's main, where that is not build.yml")
         for name, means in (("part", "a folder that has only some of the owner's files"), ("review", "a row that moves only with a review")):
             if row.get(name, True) is not True:
                 faults.append(f"{where}.{name}: is true, for {means}, or it is not there")
@@ -482,17 +484,18 @@ class Family:
         differ = sorted(n for n in before.keys() | after.keys() if before.get(n) != after.get(n))
         return ("changed", f"made again it is another one: {', '.join(differ[:3])}") if differ else ("in step", "")
 
-    def green(self, owner):
-        """The newest commit of main that its Build proved."""
-        if owner.name not in self.greens:
-            status, body = self.get(f"https://api.github.com/repos/rizonesoft/{owner.name}/actions/workflows/build.yml/runs?branch=main&event=push&status=success&per_page=1", token=os.environ.get("GH_TOKEN"))
+    def green(self, owner, proof):
+        """The newest commit of main that the workflow which proves that repository passed on."""
+        place = owner.name, proof
+        if place not in self.greens:
+            status, body = self.get(f"https://api.github.com/repos/rizonesoft/{owner.name}/actions/workflows/{proof}/runs?branch=main&event=push&status=success&per_page=1", token=os.environ.get("GH_TOKEN"))
             try:
-                self.greens[owner.name] = json.loads(body)["workflow_runs"][0]["head_sha"] if status == 200 else None
+                self.greens[place] = json.loads(body)["workflow_runs"][0]["head_sha"] if status == 200 else None
             except (ValueError, KeyError, IndexError, TypeError):
-                self.greens[owner.name] = None
-        found = self.greens[owner.name]
+                self.greens[place] = None
+        found = self.greens[place]
         if not found or not _SHA.fullmatch(found) or not _within(owner.folder, found, owner.commit):
-            raise Unreachable(f"{owner.name}: its newest green Build is not known")
+            raise Unreachable(f"{owner.name}: its newest commit with a green {proof} is not known")
         return found
 
     def pin(self, row):
@@ -512,7 +515,7 @@ class Family:
             return "missing", "nothing was taken yet"
         if not isinstance(pin, str) or not _SHA.fullmatch(pin) or not _within(owner.folder, pin, owner.commit):
             return "gone", f"{str(pin)[:12]} is no commit of the main of {row['owner']}"
-        green = self.green(owner)
+        green = self.green(owner, row.get("proof", "build.yml"))
         if not _within(owner.folder, pin, green):
             return "changed", f"{pin[:12]} is newer than {green[:12]}, the newest commit that a Build proved"
         after = _said(owner.folder, "log", "--first-parent", "--format=%ct", f"{pin}..{green}").split()
@@ -785,7 +788,7 @@ def repair(family, name, root, pins=False, proof=None):
 
 def move_pin(family, row, root, proof):
     owner = family.repo(row["owner"])
-    green, at = family.green(owner), Path(root) / row["to"]
+    green, at = family.green(owner, row.get("proof", "build.yml")), Path(root) / row["to"]
     text = at.read_text(encoding="utf-8")
     old = json.loads(text)
     for key in row.get("key", ["commit"]):
