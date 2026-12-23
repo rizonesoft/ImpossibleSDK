@@ -227,7 +227,7 @@ int32_t im_test_gpu_made(const char *name, int32_t result) {
     return result;
 }
 
-static void watch_is(const void *factory, uint32_t cookie, bool begins) {
+void im_test_gpu_watched(const void *factory, uint32_t cookie, bool begins) {
     static uint32_t cookies[64];
     static const void *taken[64]; /* The factory that gave it. */
     int found = -1, place = -1;
@@ -249,29 +249,6 @@ static void watch_is(const void *factory, uint32_t cookie, bool begins) {
         else taken[found] = NULL;
     }
     im_mutex_unlock(&g_gpu_loader_lock);
-}
-
-static const IM_IDXGIFactory2Vtbl *g_real_factory;
-
-static IM_D3D_HRESULT IM_D3D_CALL spy_register(IM_IDXGIFactory2 *This, IM_D3D_HWND window, uint32_t message, uint32_t *cookie) {
-    IM_D3D_HRESULT result = g_real_factory->RegisterOcclusionStatusWindow(This, window, message, cookie);
-    if (!IM_D3D_FAILED(result)) watch_is(This, *cookie, true);
-    return result;
-}
-
-static void IM_D3D_CALL spy_unregister(IM_IDXGIFactory2 *This, uint32_t cookie) {
-    watch_is(This, cookie, false);
-    g_real_factory->UnregisterOcclusionStatus(This, cookie);
-}
-
-void im_test_gpu_spy_watch(im_gpu *gpu) {
-    static union { IM_IDXGIFactory2Vtbl named; void *slots[64]; } spy; /* Windows' own table is longer than the part that is listed. */
-    if (gpu->factory->lpVtbl == &spy.named) return;
-    g_real_factory = gpu->factory->lpVtbl;
-    for (int i = 0; i < 64; i++) spy.slots[i] = ((void *const *)(const void *)g_real_factory)[i];
-    spy.named.RegisterOcclusionStatusWindow = spy_register;
-    spy.named.UnregisterOcclusionStatus = spy_unregister;
-    gpu->factory->lpVtbl = &spy.named;
 }
 
 void im_test_gpu_seen(const char *name) {

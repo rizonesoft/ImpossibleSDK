@@ -1663,7 +1663,6 @@ static void hidden_and_seen(void) {
     (void)paints_in(200, 1000);
 
     /* Every canvas is watched, and what was asked is taken back with its own number, also when the device is lost. */
-    im_test_gpu_spy_watch(g_seen.gpu);
     im_test_gpu_get_stats(&before, false);
     for (int i = 0; i < 120; i++) {
         open_seen(&window, true);
@@ -1672,10 +1671,7 @@ static void hidden_and_seen(void) {
             SAME(im_gpu_canvas_present(g_seen.canvas, false), IM_GPU_LOST);
         }
         close_seen();
-        if (i % 6 == 0) {
-            OK(im_gpu_recreate(g_seen.gpu));
-            im_test_gpu_spy_watch(g_seen.gpu);
-        }
+        if (i % 6 == 0) OK(im_gpu_recreate(g_seen.gpu));
         if (i % 10 == 0) turn_messages();
     }
     im_test_gpu_get_stats(&after, false);
