@@ -1,5 +1,7 @@
 """tools/program_limits.py finds a program that is slow, that works while nothing happens, or that keeps what it uses."""
 import concurrent.futures
+import contextlib
+import io
 import os
 import statistics
 import subprocess
@@ -71,15 +73,40 @@ class Verdict(unittest.TestCase):
             parent = property(lambda self: Path(super().__str__()).parent)
         with tempfile.TemporaryDirectory() as temp:
             build, home = Path(temp, "build"), Path(temp, "home")
-            build.mkdir()
-            home.mkdir()
-            for name in ("one.exe", "one.dll", "other.exe", "note.txt"):
+            for folder in (home, build / "data", build / "CMakeFiles"):
+                folder.mkdir(parents=True)
+            for name in ("one.exe", "one.dll", "words.dat", "data/more.dat", "other.exe", "libone.a", ".ninja_log", "CMakeFiles/one.o"):
                 (build / name).write_text(name)
             self.assertEqual(limits.near(build / "one.exe", home / "local"), build / "one.exe")
             self.assertEqual(list(home.iterdir()), [])
             copy = limits.near(Shared(build / "one.exe"), home / "program")
             self.assertEqual(copy, home / "program/one.exe")
-            self.assertEqual({file.name: file.read_text() for file in copy.parent.iterdir()}, {"one.exe": "one.exe", "one.dll": "one.dll"})
+            kept = ("one.exe", "one.dll", "words.dat", "data/more.dat")
+            self.assertEqual({file.relative_to(copy.parent).as_posix(): file.read_text() for file in copy.parent.rglob("*") if file.is_file()},
+                             {name: name for name in kept})
+
+    def test_only_a_folder_of_the_tool_is_ever_taken_away(self):
+        for name in ("", ".", "..", "work", limits.HOME, limits.HOME + "../work", limits.HOME + "0" * 31, "x" + limits.HOME + "0" * 32):
+            with self.subTest(name), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                limits.main(["--forget", name])
+        with tempfile.TemporaryDirectory() as temp, mock.patch("tempfile.gettempdir", return_value=temp):
+            Path(temp, "work").mkdir()
+            own = Path(temp, limits.HOME + "0" * 32, "program")
+            own.mkdir(parents=True)
+            self.assertEqual(limits.main(["--forget", own.parent.name]), 0)
+            self.assertEqual([each.name for each in Path(temp).iterdir()], ["work"])
+
+    def test_a_run_that_was_ended_leaves_no_folder(self):
+        calls = []
+
+        def run(command, **_):
+            calls.append(command)
+            if "--inside" in command:
+                raise subprocess.TimeoutExpired(command, 1)
+        with mock.patch("private_desktop.run", side_effect=run), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
+                mock.patch("private_desktop._wsl_to_win", side_effect=str), self.assertRaisesRegex(limits.NotMeasured, "no end within"):
+            limits.measure(FIXTURE, timeout=1)
+        self.assertEqual(calls[1][-2:], ["--forget", calls[0][calls[0].index("--home") + 1]])
 
     def test_what_a_program_uses_counts_only_while_it_still_answers(self):
         program = limits.Program.__new__(limits.Program)
@@ -181,7 +208,7 @@ class Verdict(unittest.TestCase):
 class RealWindow(unittest.TestCase):
     def test_time_from_input_to_picture(self):
         plain = limits.measure(FIXTURE, only="time")
-        self.assertEqual(plain["copied"], os.name != "nt")
+        self.assertEqual(plain["copied"], str(FIXTURE if os.name == "nt" else private_desktop._wsl_to_win(FIXTURE)).startswith("\\\\"))
         self.assertEqual(words(plain, TIMES), [], plain)
         for kind in ("hover", "press", "key"):
             self.assertGreaterEqual(plain[f"{kind}_answers"], limits.EACH, plain)
