@@ -30,13 +30,12 @@ SDK = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(SDK / "tools"), str(SDK / "tools/site")]
 import program_pages
 import web
-from pages import DIRECTIVE, Marks, changed_since, facts_of, not_so
+from pages import DAY, DIRECTIVE, Marks, changed_since, facts_of, not_so
 
 KINDS = {"copy": "the same bytes as the owner's", "pin": "a commit of the owner that is not old", "made": "made again it is the same",
          "live": "the published copy is the built one", "docs": "the guide fits its sources"}
 KEYS = {"copy": {"from"}, "pin": {"from"}, "made": {"from"}, "live": set(), "docs": set()}  # beside kind, owner, consumer and to
 DAYS, RELEASES = 7, 2
-MOST = 120  # files of a website that one look compares: every page, and other files that change with the day
 HOURS = 24  # a website that is older than this behind the newest commit is behind
 OWNER = "https://github.com/rizonesoft/"
 TAKEN = (".svg", ".png", ".ico", ".cur", ".ttf", ".otf", ".woff2")
@@ -81,7 +80,7 @@ def check_rows(data):
         for name in ("key", "args"):
             if name in row and not (isinstance(row[name], list) and row[name] and all(isinstance(k, str) and k for k in row[name])):
                 faults.append(f"{where}.{name}: must be a list of words")
-        if kind == "live" and (("from" in row) != ("args" in row) or "from" in row and "{out}" not in row["args"]):
+        if kind == "live" and (("from" in row) != ("args" in row) or isinstance(row.get("args"), list) and "{out}" not in row["args"]):
             faults.append(f"{where}: names the tool that builds the site in from, and in args where {{out}} is its folder, or neither")
         for name, means in (("part", "a folder that has only some of the owner's files"), ("review", "a pin that moves only with a review")):
             if row.get(name, True) is not True:
@@ -214,10 +213,10 @@ class Repo:
             return None
         return done.stdout
 
-    def export(self, out):
-        """The files of that commit in a new folder, without the history."""
+    def export(self, out, commit=None):
+        """The files of that commit, or of an older one, in a new folder, without the history."""
         try:
-            done = subprocess.run(["git", "-C", str(self.folder), "archive", "--format=tar", self.commit], capture_output=True, timeout=600)
+            done = subprocess.run(["git", "-C", str(self.folder), "archive", "--format=tar", commit or self.commit], capture_output=True, timeout=600)
         except subprocess.TimeoutExpired:
             done = None
         if not done or done.returncode:
@@ -311,20 +310,14 @@ class Family:
             return f"{row['from']} did not end within five minutes"
         return f"{row['from']} says: {' '.join(done.stderr.split())[-200:]}" if done.returncode else None
 
-    def _some(self, names):
-        """As many as one look compares: the first half of them each time, and others that change with the day until all had their turn."""
-        first, rest = (names, []) if len(names) <= MOST else (names[:MOST // 2], names[MOST // 2:])
-        turn = MOST - len(first)
-        day = self.now.toordinal() * turn % len(rest) if rest else 0
-        return first + (rest[day:] + rest[:day])[:turn]
-
     def live(self, row):
-        """The website against the site that its tool builds, or, where that needs more than this computer has, the commit it names."""
+        """Every file of the website against the site that its tool builds. Where that needs more than this computer has: the commit that
+        the first page names, and every file against site.json, in which the build of that commit wrote their digests."""
         owner, consumer = self.repo(row["owner"]), self.repo(row["consumer"])
         if "from" not in row:
             status, body = self.get(f"{row['to']}?at={int(self.now.timestamp())}")
             if status != 200:
-                return ("missing", f"answers {status}") if status in (404, 410) else ("unreachable", f"{status or 'no answer'}")
+                return ("missing", f"answers {status}") if status in (404, 410) else ("changed", "its certificate is not good") if status == web.UNTRUSTED else ("unreachable", f"{status or 'no answer'}")
             text = body.decode("utf-8", "replace")
             named = re.search(re.escape(f"{OWNER}{consumer.name}") + r"/commit/([0-9a-f]{7,40})", text)
             commit = named and _git(consumer.folder, "rev-parse", "--verify", "-q", f"{named[1]}^{{commit}}").stdout.strip()
@@ -334,14 +327,18 @@ class Family:
             hours = (self.now.timestamp() - min(map(int, after))) / 3600 if after else 0
             if hours > HOURS:
                 return "behind", f"published from {commit[:8]}, and the next commit is {hours:.0f} hours old"
-            # What stands behind the first page: what it links to, and every page that the website lists.
-            status, body = self.get(f"{row['to']}sitemap.xml?at={int(self.now.timestamp())}")
+            status, body = self.get(f"{row['to']}site.json?at={int(self.now.timestamp())}")
             if status != 200:
-                return ("changed", f"has no sitemap.xml: answers {status}") if status in (404, 410) else ("unreachable", f"sitemap.xml: {status or 'no answer'}")
-            listed = [u for u in map(html.unescape, re.findall(r"<loc>([^<]+)</loc>", body.decode("utf-8", "replace"))) if u.startswith(row["to"])]
-            pages = self._some(sorted(set(listed)))
-            looked = f"{len(pages)} of {len(set(listed))} pages looked at" if len(pages) < len(set(listed)) else ""
-            hrefs = pages + [h for h in (urllib.parse.urljoin(row["to"], href) for href in Marks(text).hrefs) if h.startswith("https://")]
+                return ("changed", f"has no site.json: answers {status}") if status in (404, 410) else ("unreachable", f"site.json: {status or 'no answer'}")
+            try:
+                built = json.loads(body)
+                files = {str(name): str(digest) for name, digest in built["files"].items()}
+                if built["commit"] != commit:
+                    return "changed", f"names {commit[:8]}, and its site.json is of {str(built['commit'])[:8]}"
+            except (ValueError, KeyError, TypeError, AttributeError):
+                return "changed", "its site.json is none"
+            old, unknown = program_pages.published(files, row["to"], self.get, digests=True)
+            pages = {"index.html": text}  # the build looked at the links of every page, and these bytes are the ones it wrote
         else:
             with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:
                 out = Path(folder) / "site"
@@ -352,25 +349,25 @@ class Family:
                 files = {p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()}
             if not files:
                 return "changed", f"{row['from']} built no site"
-            whole = len(files)
-            order = sorted(files, key=lambda n: (not n.endswith((".html", ".css", ".js")), n.count("/"), n))
-            files = {n: files[n] for n in self._some(order)}
             old, unknown = program_pages.published(files, row["to"], self.get)
-            if old:
-                return "changed", f"{len(old)} of {len(files)} files: {'; '.join(old[:3])}"
-            if unknown:
-                return "unreachable", f"{len(unknown)} of {len(files)} files: {'; '.join(unknown[:3])}"
-            looked = f"{len(files)} of {whole} files looked at" if len(files) < whole else ""
-            hrefs = [h for name, data in files.items() if name.endswith(".html") for h in Marks(data.decode("utf-8", "replace")).hrefs if h.startswith("https://")]
+            pages = {name: data.decode("utf-8", "replace") for name, data in files.items() if name.endswith(".html")}
+        gone, asked = set(), set()
+        for name, text in pages.items():
+            for href in {urllib.parse.urljoin(row["to"] + name, h).split("#")[0] for h in Marks(text).hrefs}:
+                if href.startswith(row["to"]):  # a page of its own: it is in the site or it is not
+                    path = urllib.parse.unquote(href[len(row["to"]):].partition("?")[0]).rstrip("/")
+                    gone |= set() if {path, f"{path}.html", f"{path}/index.html".lstrip("/")} & set(files) else {href}
+                elif href.startswith(("https://", "http://")):
+                    asked.add(href)
         # A page to edit needs a signed-in reader, and a host of fonts has no first page.
-        asked = sorted({h.split("#")[0] for h in hrefs if "/edit/" not in h and not h.startswith(("https://fonts.googleapis.com", "https://fonts.gstatic.com"))})
+        asked = sorted(h for h in asked if "/edit/" not in h and not h.startswith(("https://fonts.googleapis.com", "https://fonts.gstatic.com")))
         with ThreadPoolExecutor(6) as pool:
             answers = list(zip(asked, pool.map(self.there, asked)))
-        gone = [url for url, status in answers if status in (404, 410)]
+        gone = sorted(gone | {url for url, status in answers if status in (404, 410, web.UNTRUSTED)})
         silent = [url for url, status in answers if status in (0, 429) or status >= 500]
-        if gone:
-            return "changed", f"links that lead nowhere: {', '.join(gone[:3])}"
-        return "unreachable" if silent else "in step", "; ".join(filter(None, [looked, f"no answer from {', '.join(silent[:3])}" if silent else ""]))
+        said = [f"{len(old)} of {len(files)} files: {'; '.join(old[:3])}" if old else "", f"links that lead nowhere: {', '.join(gone[:3])}" if gone else "",
+                f"nobody answered for {len(unknown)} of {len(files)} files: {'; '.join(unknown[:3])}" if unknown else "", f"no answer from {', '.join(silent[:3])}" if silent else ""]
+        return "changed" if old or gone else "unreachable" if unknown or silent else "in step", "; ".join(filter(None, said))
 
     def docs(self, row):
         """Each guide names its sources and the day it was read against them, on its first line. It is never rewritten here."""
@@ -393,7 +390,9 @@ class Family:
             gone = [s for s in sources if not safe(s) or not (s in there or any(p.startswith(s.rstrip("/") + "/") for p in there))]
             found += [f"{page} names {s}, which is not there" for s in gone]
             try:
-                if sources and datetime.date.fromisoformat(fields.get("reviewed", "")) > (self.now + datetime.timedelta(hours=14)).date():  # there it is that day already
+                if not DAY.fullmatch(fields.get("reviewed", "")):  # the one way of writing a day that changed_since looks for
+                    raise ValueError
+                if sources and datetime.date.fromisoformat(fields["reviewed"]) > (self.now + datetime.timedelta(hours=14)).date():  # there it is that day already
                     found.append(f"{page} was reviewed in the future")
             except ValueError:
                 found.append(f"{page} does not say when it was reviewed")
@@ -501,17 +500,17 @@ class Family:
         for folder in self.data["owned"]:
             if not isinstance(self.repos.get(folder["owner"]), Exception):
                 for path, name in self.repos[folder["owner"]].files(folder["path"]).items():
-                    if path.endswith(TAKEN):
+                    if path.lower().endswith(TAKEN):
                         whose.setdefault(name, []).append((folder["owner"], path))
         found = []
         for name in names:
             if isinstance(self.repos[name], Exception):
                 continue
             rows = [r["to"] for r in self.data["rows"] if r["consumer"] == name and r["kind"] in ("copy", "made")]
-            own = [f["path"] for f in self.data["owned"] if f["owner"] == name]
+            rows += [r["from"] for r in self.data["rows"] if r["owner"] == name and r["consumer"] != name and r["kind"] == "copy"]  # others have it from here
             for path, blob in self.repos[name].files().items():
                 of = [w for w in whose.get(blob, ()) if w[0] != name]
-                if of and path.endswith(TAKEN) and not any(path == to or path.startswith(to + "/") for to in rows + own):
+                if of and path.lower().endswith(TAKEN) and not any(path == to or path.startswith(to + "/") for to in rows):
                     found.append((name, path, *of[0]))
         folders = {}
         for name, path, owner, there in found:  # one line for a folder of them
@@ -675,8 +674,17 @@ def move_pin(family, row, root, proof):
     if text.count(old) != 1:
         raise RuntimeError(f"{old[:8]} does not stand in it once")
     program_pages._replace(at, text.replace(old, green).encode("utf-8"))
+    readme, paths = Path(root) / "README.md", [row["to"]]
+    if row["owner"] == "ImpossibleSDK" and readme.is_file() and "<!-- page:head -->" in readme.read_text(encoding="utf-8"):
+        # The new SDK may word these parts anew, and its build refuses the old ones: both move together, or neither ever would.
+        with tempfile.TemporaryDirectory(prefix="impossible-family-", ignore_cleanup_errors=True) as folder:
+            owner.export(Path(folder) / "SDK", green)
+            wrong = family._run(Path(folder) / "SDK", {"from": "tools/program_pages.py"}, root, ["readme", str(Path(root).resolve())])
+        if wrong:
+            raise RuntimeError(wrong)
+        paths.append("README.md")
     prove(proof, root, green[:8])
-    return [row["to"]], f"sync: Impossible SDK {green[:8]}" if row["owner"] == "ImpossibleSDK" else f"sync: {row['owner']} {green[:8]}", True
+    return paths, f"sync: Impossible SDK {green[:8]}" if row["owner"] == "ImpossibleSDK" else f"sync: {row['owner']} {green[:8]}", True
 
 
 def main():
@@ -701,7 +709,7 @@ def main():
         for text in unknown:
             print(f"::warning::not known: {text}")
         program_repair.tell(args.repository, left, sure=not unknown, title=f"{TITLE}: the pins" if args.pins else TITLE)
-        return 0
+        return int(bool(unknown))  # nobody answered, so nobody looked
     family = Family(load())
     said = family.status(private=not args.public)
     if args.json:

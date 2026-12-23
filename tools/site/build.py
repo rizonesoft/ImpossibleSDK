@@ -10,6 +10,7 @@ Run tools/build.py first: sizes and pictures come from the programs it built.
 that did not run. --no-run is for a machine that cannot start Windows programs.
 """
 import argparse
+import hashlib
 import html
 import json
 import os
@@ -567,6 +568,7 @@ class Site:
         self.files["robots.txt"] = f"User-agent: *\nAllow: /\nSitemap: {self.project['site_url']}/sitemap.xml\n"
         urls = "".join(f"<url><loc>{self.project['site_url']}/{'' if f == 'index.html' else f.removesuffix('index.html')}</loc></url>" for f in sorted(self.files) if f.endswith(".html") and f != "404.html")
         self.files["sitemap.xml"] = f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>'
+        self.files["site.json"] = json.dumps({"commit": self.commit, "files": {name: hashlib.sha256(data if isinstance(data, bytes) else data.encode("utf-8")).hexdigest() for name, data in sorted(self.files.items())}}, indent=1) + "\n"
         self.readme()
         self.links()
 
@@ -668,6 +670,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--sync", action="store_true")
+    parser.add_argument("--build", action="store_true", help="build the SDK first, on a computer that has not")
     parser.add_argument("--prove", action="store_true")
     parser.add_argument("--no-run", action="store_true")
     parser.add_argument("--no-examples", action="store_true", help="for the tests of this tool")
@@ -681,6 +684,8 @@ def main():
     if args.out and (args.no_run or args.no_examples) and root == ROOT:
         parser.error("--no-run and --no-examples leave parts out, so there is no site to write")
     built = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / bootstrap.host())).resolve()
+    if args.build:
+        subprocess.run([sys.executable, str(ROOT / "tools/build.py"), "--no-test"], check=True)
     if not (built / "hello-window.exe").is_file():
         raise Drift(f"nothing is built in {built}: run python tools/build.py first")
     site = Site(root, built, run=not args.no_run)

@@ -1,5 +1,6 @@
 """The site's own checks see what they are there to see."""
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -95,6 +96,12 @@ class Site(unittest.TestCase):
             sites.append({p.relative_to(out).as_posix(): p.read_bytes() for p in out.rglob("*") if p.is_file()})
         self.assertEqual(sites[0], sites[1])
         self.assertIn("docs/api-file.html", sites[0])
+        # The site says what each of its files is, so that somebody without the toolchain can compare all of them.
+        said = json.loads(sites[0].pop("site.json"))
+        self.assertEqual(said["files"], {name: hashlib.sha256(data).hexdigest() for name, data in sites[0].items()})
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.copy, check=True, capture_output=True, text=True, timeout=60).stdout.strip()
+        self.assertEqual(said["commit"], head)
+        self.assertIn(f"/commit/{head[:7]}", sites[0]["index.html"].decode("utf-8"))
 
     def test_an_example_that_does_not_build(self):
         self.change("docs/guide/first-window.md", "im_window_run(&window, false)", "im_window_open(&window)")
@@ -527,6 +534,13 @@ class Answers(unittest.TestCase):
                         self.assertLess(web.time.monotonic() - began, 5)
             self.assertEqual(web.get(base + "/gone"), (404, b"x" * 1000))
 
+    def test_a_certificate_that_is_not_good_is_an_answer(self):
+        sys.path.insert(0, str(ROOT / "tools/site"))
+        import web
+        for reason, status in ((web.ssl.SSLCertVerificationError(1, "certificate verify failed"), web.UNTRUSTED), (OSError("no route"), 0)):
+            with self.subTest(reason), mock.patch.object(web.time, "sleep"), mock.patch.object(web.urllib.request, "urlopen", side_effect=web.urllib.error.URLError(reason)):
+                self.assertEqual(web.there("https://a.example/"), status)
+
     def test_tools_that_tests_import_take_no_name_that_another_folder_has(self):
         look = "import sys; sys.path.insert(0, 'tools'); import family_sync, program_pages, program_repair, program_site; print({'live', 'build'} & set(sys.modules))"
         done = subprocess.run([sys.executable, "-B", "-c", look], cwd=ROOT, capture_output=True, text=True)
@@ -539,7 +553,7 @@ class Answers(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stdout(io.StringIO()) as said:
             listed = Path(folder) / "outward.txt"
             listed.write_text("https://a.example/\nhttps://b.example/\n", encoding="utf-8")
-            for answers, code, says in (([0, 0], 1, "0 of 2 links were judged"), ([200, 0], 0, "1 of 2 links were judged"), ([200, 404], 1, "")):
+            for answers, code, says in (([0, 0], 1, "0 of 2 links were judged"), ([200, 0], 0, "1 of 2 links were judged"), ([200, 404], 1, ""), ([200, live.UNTRUSTED], 1, "")):
                 with self.subTest(answers), mock.patch.object(live, "there", side_effect=answers):
                     self.assertEqual(live.links(mock.Mock(what=listed)), code)
                     self.assertIn(says, said.getvalue())

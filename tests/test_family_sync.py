@@ -1,6 +1,7 @@
 """What the repositories take from each other, on real git repositories: each planted difference is found and named by its row."""
 import copy
 import datetime
+import hashlib
 import json
 import os
 import subprocess
@@ -274,6 +275,17 @@ class Rows(Case):
         self.data["rows"] += [{"kind": "copy", "owner": "Owner", "from": "art", "consumer": "Taker", "to": "deep/down", "part": True}]
         self.assertEqual(self.odd(), [("deep/down", "gone")])  # art/set/1.svg is no art/1.svg: a row that is wrong is not hidden either
 
+    def test_rows_that_are_missing_are_found_in_the_folders_that_a_repository_owns_too(self):
+        self.data["owned"].append({"owner": "Taker", "path": "mine"})
+        self.commit("Taker", {"mine/own.svg": "of the taker", "mine/taken.svg": "a", "mine/LOUD.PNG": "x"})
+        self.assertEqual(sorted(self.odd()), [("mine/LOUD.PNG", "no row"), ("mine/taken.svg", "no row")])
+        self.commit("Owner", {"art/BIG.SVG": "big"})
+        self.commit("Taker", {"mine/LOUD.PNG": None, "mine/taken.svg": None, "mine/big.svg": "big"})
+        self.assertEqual(sorted(self.odd()), [("art/BIG.SVG", "no row"), ("mine/big.svg", "no row")])  # both say it is theirs
+        # One row says who took it from whom, and that settles both.
+        self.data["rows"].append({"kind": "copy", "owner": "Taker", "from": "mine/big.svg", "consumer": "Owner", "to": "art/BIG.SVG"})
+        self.assertEqual(self.odd(), [])
+
     def test_rows_that_nobody_could_look_for_are_said(self):
         self.said()
         self.family.repos["Taker"] = family_sync.Unreachable("Taker: nobody answered")
@@ -299,6 +311,10 @@ class Rows(Case):
         for more, right in (({}, True), ({"from": "a.py", "args": ["{out}"]}, True), ({"from": "a.py"}, False), ({"args": ["{out}"]}, False), ({"from": "a.py", "args": ["out"]}, False)):
             data = {**DATA, "rows": [{"kind": "live", "owner": "Owner", "consumer": "Taker", "to": "https://taker.example/", **more}]}
             self.assertEqual(family_sync.check_rows(data) == [], right, more)
+        for args in (None, "{out}", 5, [], [None], {}):  # refused by name, and never a crash
+            with self.subTest(args):
+                data["rows"] = [{"kind": "live", "owner": "Owner", "consumer": "Taker", "to": "https://taker.example/", "from": "a.py", "args": args}]
+                self.assertIn("rows[0].args: must be a list of words", family_sync.check_rows(data))
         data["rows"] = [{"kind": "live", "owner": "Owner", "consumer": "Taker", "to": "http://taker.example/"}]
         self.assertIn("rows[0].to", family_sync.check_rows(data)[0])
 
@@ -532,45 +548,114 @@ class Docs(Case):
         self.commit("Taker", {"tools/site.py": "raise SystemExit('broken')\n"})
         self.assertEqual(self.one(get=get, there=there), ("changed", "tools/site.py says: broken"))
 
-    def test_docs_website_of_any_size_is_looked_at_whole_in_time(self):
-        names, seen = [f"{n:04}.html" for n in range(400)], set()
-        self.said()
-        for day in range(6):
-            self.family.now = NOW + datetime.timedelta(days=day)
-            look = self.family._some(names)
-            self.assertEqual((len(look), len(set(look)), look[0]), (family_sync.MOST, family_sync.MOST, "0000.html"))
-            seen |= set(look)
-        self.assertEqual(seen, set(names))
-        self.assertEqual(self.family._some(names[:9]), names[:9])
+    def test_docs_website_of_any_size_is_looked_at_whole(self):
+        many = SITE + "for n in range(300):\n    (out / f'{n:03}.html').write_text(str(n), newline='\\n')\n"
+        self.commit("Taker", {"tools/site.py": many})
+        self.data["rows"] = [{"kind": "live", "owner": "Taker", "from": "tools/site.py", "args": ["{out}"], "consumer": "Taker", "to": "https://taker.example/"}]
+        old = []
+
+        def get(url, token=None):
+            name = url.removeprefix("https://taker.example/").partition("?")[0]
+            if name.startswith("nothing-is-here"):
+                return 404, b"nothing"
+            return 200, b"old" if name in old else b'<p>words</p><a href="https://else.example/a#b">x</a>' if not name else str(int(name[:3])).encode()
+
+        def look():
+            return self.one(get=get, there=lambda url: 200)
+        self.assertEqual(look(), ("in step", ""))
+        for name in ("000.html", "150.html", "299.html"):  # wherever the difference is, the first look finds it
+            old[:] = [name]
+            self.assertEqual(look(), ("changed", f"1 of 302 files: https://taker.example/{name}: is not what the program says (200)"))
+
+    def test_docs_website_that_says_nothing_is_not_asked_for_every_file(self):
+        asked = []
+        old, unknown = program_pages.published({f"{n}.html": "x" for n in range(500)}, "https://taker.example/", lambda url, token=None: asked.append(url) or (0, b""))
+        self.assertEqual((old, len(unknown)), ([], 500))
+        self.assertLess(len(asked), 60)
+
+    def test_docs_website_says_every_kind_of_fault_at_once(self):
+        site = SITE.replace('b">x</a>', 'b">x</a><a href="gone.html#a">y</a><a href="404">z</a><a href="/">home</a><a href="https://mute.example/">m</a>')
+        self.commit("Taker", {"tools/site.py": site})
+        self.data["rows"] = [{"kind": "live", "owner": "Taker", "from": "tools/site.py", "args": ["{out}"], "consumer": "Taker", "to": "https://taker.example/"}]
+        word, said = self.one(get=lambda url, token=None: (404, b"nothing") if "nothing-is-here" in url else (200, b"old"),
+                              there=lambda url: {"https://else.example/a": 404, "https://mute.example/": 0}.get(url, 200))
+        self.assertEqual(word, "changed")
+        self.assertEqual(said, "1 of 2 files: https://taker.example/index.html: is not what the program says (200); links that lead nowhere: https://else.example/a, "
+                               "https://taker.example/gone.html; no answer from https://mute.example/")
 
     def test_docs_website_names_the_commit_it_was_published_from(self):
         self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/"}]
         head = self.commit("Taker", {"new.txt": "1"}, days=3)
-        page = [200, f'<a href="https://github.com/rizonesoft/Taker/commit/{head[:7]}">x</a>'.encode()]
-        plan, lost = [200, b"<urlset><url><loc>https://taker.example/docs/a.html</loc></url></urlset>"], []
-        look = lambda: self.one(get=lambda url, token=None: tuple(plan if "/sitemap.xml" in url else page), there=lambda url: 404 if url in lost else 200)  # noqa: E731
+        pages, lost, answers = {}, [], {}
+
+        def publish(commit, more=b""):
+            """What the build of that commit puts there: the pages and the list of what they are."""
+            pages.clear()
+            pages[""] = f'<a href="https://github.com/rizonesoft/Taker/commit/{commit[:7]}">x</a><a href="docs/a.html#top">a</a><a href="https://else.example/">e</a>'.encode() + more
+            pages["docs/a.html"] = b"a guide"
+            files = {name or "index.html": hashlib.sha256(data).hexdigest() for name, data in pages.items()}
+            pages["site.json"] = json.dumps({"commit": commit, "files": files}).encode()
+
+        def get(url, token=None):
+            name = url.removeprefix("https://taker.example/").partition("?")[0]
+            return answers.get(name) or ((200, pages[name]) if name in pages else (404, b""))
+
+        def look():
+            return self.one(get=get, there=lambda url: 404 if url in lost else 200)
+        publish(head)
         self.assertEqual(look(), ("in step", ""))
-        page[1] += b'<a href="docs/b.html#top">b</a>'
-        for gone in ("https://taker.example/docs/a.html", "https://taker.example/docs/b.html"):  # what it lists, and what it links to
-            lost[:] = [gone]
-            self.assertEqual(look(), ("changed", f"links that lead nowhere: {gone}"))
+        pages["docs/a.html"] += b" that somebody changed"
+        self.assertEqual(look(), ("changed", "1 of 2 files: https://taker.example/docs/a.html: is not what the program says (200)"))
+        publish(head)
+        lost[:] = ["https://else.example/"]
+        self.assertEqual(look(), ("changed", "links that lead nowhere: https://else.example/"))
         lost.clear()
-        for answer, word in ((404, "changed"), (0, "unreachable")):
-            plan[0] = answer
-            self.assertEqual(look()[0], word)
-        plan[0] = 200
+        publish(head, b'<a href="docs/b.html">b</a>')
+        self.assertEqual(look(), ("changed", "links that lead nowhere: https://taker.example/docs/b.html"))
+        publish(head)
+        for name in ("site.json", "docs/a.html"):
+            for answer, word in (((404, b""), "changed"), ((0, b""), "unreachable"), ((503, b""), "unreachable")):
+                with self.subTest(name, answer=answer):
+                    answers[name] = answer
+                    self.assertEqual(look()[0], word)
+            answers.clear()
+        for bad in (b"no list", b"[]", b'{"commit": 1}', b'{"files": {}}', json.dumps({"commit": "f" * 40, "files": {}}).encode()):
+            with self.subTest(bad):
+                answers["site.json"] = (200, bad)
+                self.assertEqual(look()[0], "changed")
+        answers.clear()
         self.commit("Taker", {"new.txt": "2"}, days=0.5)
         self.assertEqual(look(), ("in step", ""))  # its publishing may still be on the way
         self.commit("Taker", {"new.txt": "3"}, days=0)
-        old = page[1]
-        page[1] = f'<a href="https://github.com/rizonesoft/Taker/commit/{self.git(self.root / "Taker.git", "rev-parse", "main~3")}">x</a>'.encode()
+        publish(self.git(self.root / "Taker.git", "rev-parse", "main~3"))
         self.assertEqual(look()[0], "behind")
-        page[1] = b"no commit"
+        pages[""] = b"no commit"
         self.assertEqual(look(), ("changed", "names no commit of main"))
-        page[:] = [0, old]
-        self.assertEqual(look()[0], "unreachable")
-        page[:] = [404, old]
-        self.assertEqual(look()[0], "missing")
+        for answer, word in ((0, "unreachable"), (404, "missing")):
+            answers[""] = (answer, b"")
+            self.assertEqual(look()[0], word)
+
+    def test_docs_day_of_review_is_written_in_one_way(self):
+        for day in ("20261220", "2026-W51-7", "2026-12-32"):  # Python reads the first two, and git would never find them
+            with self.subTest(day):
+                self.commit("Taker", {"docs/guide/a.md": self.GUIDE.replace("reviewed=2026-12-20", f"reviewed={day}")})
+                word, said = self.one()
+                self.assertEqual(word, "changed")
+                self.assertIn("docs/guide/a.md does not say when it was reviewed", said)
+
+    def test_docs_commands_are_found_however_they_are_written(self):
+        for line in ("python3 ./tools/run.py --gone", "./tools/run.py --gone", "python tools\\run.py --gone", "python3 tools/run.py --fast \\\n    --gone"):
+            with self.subTest(line):
+                self.commit("Taker", {"docs/guide/a.md": self.GUIDE.replace("python3 tools/run.py --fast", line)})
+                self.assertEqual(self.one(), ("changed", "docs/guide/a.md tools/run.py has no --gone"))
+
+    def test_docs_option_is_one_that_the_tool_takes(self):
+        words = {'parser.add_argument("--slow")': True, 'if "--slow" in sys.argv: pass': True, 'add("-s", "--slow", help="x")': True, 'print("--slow was taken out")': False, 'print("--slow")': False,
+                 'subprocess.run(["other", "--slow"])': False, 'parser.add_argument("--fast", help="not --slow")': False, '# "--slow"': False, '"""--slow"""': False}
+        for source, takes in words.items():
+            with self.subTest(source):
+                self.commit("Taker", {"tools/run.py": source + "\n", "docs/guide/a.md": self.GUIDE.replace("--fast", "--slow").replace("reviewed=2026-12-20", "reviewed=2026-12-23")})
+                self.assertEqual("tools/run.py has no --slow" in self.one()[1], not takes)
 
 
 if __name__ == "__main__":

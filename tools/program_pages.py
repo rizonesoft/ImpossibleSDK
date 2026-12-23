@@ -395,19 +395,26 @@ def about(fact, get=_get):
             for name in want if said[name] != want[name]], unknown
 
 
-def published(files, address, get=_get):
-    """(the files of the live website that are not those of this program, what is not known)."""
+def published(files, address, get=_get, digests=False):
+    """(the files of the live website that are not those of this program, what is not known). Every file is looked at; where
+    twenty get no answer, the others are not asked for either. With digests, files has the SHA-256 of each and not its bytes."""
     address, mark = address.rstrip("/"), int(time.time())
     names = sorted(name for name in files if name != "CNAME")  # GitHub keeps it
 
+    silent = []
+
     def look(name):
+        if len(silent) >= 20:
+            return None, f"{address}/{name}: not asked for, because nobody answers"
         missing = name == "404.html"
         status, body = get(f"{address}/{f'nothing-is-here-{mark}' if missing else name.removesuffix('index.html')}?at={mark}")
         want = files[name] if isinstance(files[name], bytes) else files[name].encode("utf-8")
+        body = _digest(body).encode() if digests else body
         if status in (200, 404):
             return (None if (status == 404) == missing and body == want else f"{address}/{name}: is not what the program says ({status})"), None
+        silent.append(name)
         return None, f"{address}/{name}: {status or 'no answer'}"
-    with ThreadPoolExecutor(6) as pool:
+    with ThreadPoolExecutor(16) as pool:
         found = list(pool.map(look, names))
     return [old for old, _ in found if old], [unknown for _, unknown in found if unknown]
 

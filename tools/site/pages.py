@@ -1,4 +1,5 @@
 """What the site of the SDK and the site of a program share: text to HTML, code with its colours, and the check of links."""
+import ast
 import html
 import json
 import posixpath
@@ -84,15 +85,43 @@ def changed_since(git, page, sources, at=None):
     return [s for s in sources if git("diff", "--name-only", there, *to, "--", s)] if there else []
 
 
+def options_of(source):
+    """The options that a tool takes, from its code: what it declares or compares its arguments with. An option that it takes
+    out, prints or gives to another program is none of its own. A tool that is not Python has every one that it quotes."""
+    try:
+        tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return set(re.findall(r"""["'](--[\w-]+)["']""", source))
+    found = set()
+
+    def look(node, mine):
+        if isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant):
+            return  # what a tool says about itself
+        if isinstance(node, ast.Constant) and mine and isinstance(node.value, str) and re.fullmatch(r"--[\w-]+", node.value):
+            found.add(node.value)
+        if isinstance(node, ast.Call):
+            name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            look(node.func, mine)
+            for part in [*node.args, *node.keywords]:
+                look(part, name.startswith("add") or name in ("count", "index"))
+            return
+        for child in ast.iter_child_nodes(node):
+            look(child, mine or isinstance(node, ast.Compare))
+    look(tree, True)
+    return found
+
+
 def wrong_commands(code, read):
     """What a terminal example says that is not so. read(path) gives the text of a file, or None."""
     wrong = []
-    for tool, rest in re.findall(r"(?<![\w./-])((?:tools|scripts)/[\w/.-]+\.py)([^\n#]*)", code):
+    code = re.sub(r"[ \t]*[\\`^][ \t]*\n[ \t]*", " ", code).replace("\\", "/")  # a command may go on in the next line
+    for tool, rest in re.findall(r"(?<![\w./-])(?:\./)*((?:tools|scripts)/[\w/.-]+\.py)([^\n#]*)", code):
         source = read(tool)
         if source is None:
             wrong.append(f"no such command: {tool}")
             continue
-        wrong += [f"{tool} has no {option}" for option in re.findall(r"(?<!\S)--[\w-]+", rest) if not re.search(rf"""(["']){option}\1""", source)]
+        has = options_of(source)
+        wrong += [f"{tool} has no {option}" for option in re.findall(r"(?<!\S)--[\w-]+", rest) if option not in has]
     return wrong
 
 

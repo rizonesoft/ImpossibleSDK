@@ -1,6 +1,8 @@
 """The pages of a program are made from its app.json, and no text of it becomes markup."""
+import contextlib
 import copy
 import importlib.util
+import io
 import json
 import os
 import re
@@ -35,6 +37,8 @@ MEMBERS = [
     {"name": "Not Public", "short": "None", "header": True, "kind": "family", "line": "Has no public repository", "site": "https://none.impossibleos.co/", "repository": None},
     {"name": "Sample", "short": "Sample", "header": False, "kind": "program", "line": "This program", "site": None, "repository": "https://github.com/rizonesoft/Sample"},
 ]
+
+YES = [sys.executable, "-c", ""]  # a proof that passes
 
 
 def site_tool():
@@ -81,10 +85,25 @@ class Readme(Program):
                      "[Website](https://sample.impossibleos.co/) · [Impossible OS](https://impossibleos.co/)\n", "no release yet", "There is no download yet",
                      "git clone https://github.com/rizonesoft/Sample.git Sample\n", "MIT. See [LICENSE](LICENSE)", "They stay, `<b>` and all.\n"):
             self.assertIn(said, text)
+        for theme in ("dark", "light"):  # both banners and both pictures, each for its own theme
+            for path in (f"identity/banner-{theme}.png", f"docs/screenshots/first-run-{theme}.png"):
+                self.assertIn(f'<source media="(prefers-color-scheme: {theme})" srcset="{path}">', text)
+        said = ("identity/banner-dark.png", "[Website](", "**Status: ", "- Starts in less", "first-run-light.png", "git clone ", "MIT. See ")
+        self.assertEqual(sorted(said, key=text.index), list(said))  # in the order of the README of the SDK
         self.assertNotIn("Not Public", text)
         self.assertNotIn("badge.svg?branch", text)  # it has no Build of its own
         self.assertEqual(program_pages.readme(self.root, write=True, members=MEMBERS), [])
         self.assertEqual(self.text(), text)
+
+    def test_readme_of_a_new_program_of_either_kind_is_what_its_facts_say(self):
+        who = {f"GIT_{role}_{part}": said for role in ("AUTHOR", "COMMITTER") for part, said in (("NAME", "ImpossibleSDK Test"), ("EMAIL", "test@impossibleos.co"))}
+        (self.root.parent / "LICENSE").write_bytes(sample_program.LICENSE)
+        for name, more in (("Console", ()), ("Window", ("--window",))):
+            with self.subTest(name):
+                made = subprocess.run([sys.executable, str(ROOT / "tools/new_app.py"), str(self.root.parent / name), "--label", name, "--tier", "1", "--license", str(self.root.parent / "LICENSE"), *more],
+                                      capture_output=True, text=True, timeout=120, env={**who, **os.environ})
+                self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+                self.assertEqual(program_pages.readme(self.root.parent / name), [])
 
     def test_readme_says_what_is_released_and_has_a_build(self):
         self.manifest["version"] = "1.2.0"
@@ -351,8 +370,11 @@ class Pictures(unittest.TestCase):
 
     def test_one_wide_control_that_is_cut_is_named_and_a_bar_is_not(self):
         ground = lambda x, y: (240, 240, 230 + (x + y) % 9)  # noqa: E731
-        for stands, says in ((lambda x, y: 40 < x < 100 and y > 180, "is cut at its bottom edge"), (lambda x, y: y > 180, None),  # a button, a status bar
-                             (lambda x, y: x < 60, None), (lambda x, y: x < 60 or x > 150, None)):  # a pane at one side, and at both
+        bottom, right = "is cut at its bottom edge", "is cut at its right edge"
+        for stands, says in ((lambda x, y: 40 < x < 100 and y > 180, bottom), (lambda x, y: 40 < x < 121 and y > 180, bottom), (lambda x, y: 20 < x < 180 and y > 180, bottom),  # buttons
+                             (lambda x, y: 40 < y < 121 and x > 150, right), (lambda x, y: y > 180, None),  # one at the side, and a status bar
+                             (lambda x, y: x < 60, None), (lambda x, y: x < 60 or x > 150, None),  # a pane at one side, and at both
+                             (lambda x, y: x < 60 or x > 150 or (80 < x < 130 and 20 < y < 60), None)):  # and something in the middle one
             rows = [[v for x in range(200) for v in ((0, 90, 200) if stands(x, y) else ground(x, y))] for y in range(200)]
             self.assertEqual(png_look.fault(png(rows, colour=2)), says)
 
@@ -385,6 +407,8 @@ class Website(Program):
         self.assertIn('href="https://github.com/rizonesoft/Sample/blob/main/LICENSE"', files["docs/start.html"])
         self.assertEqual(files["CNAME"], "sample.impossibleos.co\n")
         self.assertNotIn("404", files["sitemap.xml"])
+        for name in ("index.html", "docs/index.html", "docs/start.html", "docs/keys.html"):  # each page says its own address
+            self.assertIn(f'<link rel="canonical" href="https://sample.impossibleos.co/{name.removesuffix("index.html")}">', files[name])
         self.assertFalse([n for n, text in files.items() if isinstance(text, str) and re.search(r"\{\{\w+\}\}", text)])
 
     def test_site_shows_the_download_only_of_a_release(self):
@@ -422,8 +446,18 @@ class Website(Program):
         self.manifest["page"].update(line="It does something else entirely.", address="https://other.impossibleos.co/", repository="https://github.com/rizonesoft/Other")
         self.save()
         (self.root / "identity/icon-256.png").write_bytes(sample_program.picture(256, (20, 60, 220), (240, 240, 240)))
+        for theme, ground in (("dark", (10, 30, 60)), ("light", (230, 240, 235))):  # its own pictures
+            (self.root / f"docs/screenshots/first-run-{theme}.png").write_bytes(sample_program.picture(256, (20, 60, 220), ground))
         two = self.site()
         self.assertEqual(set(one), set(two))
+        hero = lambda files: re.search(r'(?s)<section class="hero">.*?</section>', files["index.html"])[0]  # noqa: E731
+        for theme in ("dark", "light"):
+            path = f"img/first-run-{theme}.png"
+            self.assertIn(path, hero(one))
+            self.assertIn(path, hero(two))
+            self.assertEqual(two[path], (self.root / f"docs/screenshots/first-run-{theme}.png").read_bytes())
+            self.assertNotEqual(one[path], two[path])
+        self.assertNotEqual(one["icon.png"], two["icon.png"])
         for name, text in two.items():
             if name.endswith((".html", ".xml", ".txt")) or name == "CNAME":
                 self.assertNotRegex(text, "(?i)sample[.]impossibleos|rizonesoft/Sample|<title>[^<]*Sample")
@@ -586,13 +620,80 @@ class Drift(Program):
         program_pages.readme(self.root, write=True)  # the real family list, as the repair has it
         (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more").replace("They stay", "Mine stay"), encoding="utf-8")
         far, near = self.repository()
-        self.assertEqual(program_repair.repair(near), ["what"])
+        self.assertEqual(program_repair.repair(near, YES), ["what"])
         self.assertEqual(self.git(far, "diff", "--name-only", "main~1", "main"), "README.md")
         said = self.git(far, "show", "main:README.md")
         self.assertIn("- Starts in less", said)
         self.assertIn("Mine stay", said)
-        self.assertEqual(program_repair.repair(near), [])
+        self.assertEqual(program_repair.repair(near, YES), [])
         self.assertEqual(self.git(far, "rev-list", "--count", "main"), "2")
+
+    def test_repair_commits_only_what_the_build_of_the_program_passes(self):
+        program_pages.readme(self.root, write=True)
+        (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more"), encoding="utf-8")
+        far, near = self.repository()
+        for proof, says in ((None, "no proof to change it with: what"), ([sys.executable, "-c", "print('error: docs/screenshots: main is old'); raise SystemExit(1)"], "docs/screenshots: main is old")):
+            with self.subTest(says), self.assertRaisesRegex(RuntimeError, says):
+                program_repair.repair(near, proof)
+            self.git(near, "checkout", "-q", "--force", "origin/main")
+            self.assertEqual(self.git(far, "rev-list", "--count", "main"), "1")
+        sees = [sys.executable, "-c", "raise SystemExit('- Starts in less' not in open('README.md', encoding='utf-8').read())"]  # it judges the new README
+        self.assertEqual(program_repair.repair(near, sees), ["what"])
+
+    def main(self, near, issues, get, proof=YES):
+        """One run of the workflow, with GitHub's issues in a list. It returns how the run ends."""
+        def gh(command, **more):
+            if command[2] == "create":
+                issues.append({"number": len(issues) + 1, "title": program_repair.TITLE, "body": more["input"]})
+            if command[2] == "edit":
+                issues[0]["body"] = more["input"]
+            if command[2] == "close":
+                issues.clear()
+            return mock.Mock(stdout=json.dumps(issues))
+        real_check, real_tell = program_pages.check, program_repair.tell
+        with mock.patch.object(sys, "argv", ["x", str(near), "--repository", "rizonesoft/Sample", *(["--proof", *proof] if proof else [])]), \
+                mock.patch.object(program_pages, "check", lambda *a, **more: real_check(*a, **{**more, "members": MEMBERS, "get": get})), \
+                mock.patch.object(program_repair, "tell", lambda *a, **more: real_tell(*a, **{**more, "run": gh})), contextlib.redirect_stdout(io.StringIO()) as said:
+            return program_repair.main(), said.getvalue()
+
+    def test_repair_from_a_planted_change_to_the_published_site(self):
+        """The whole way: a generated part is put right on main and published, and a person's words stay and make one issue."""
+        planted = self.text().replace("- Starts in less", "- Starts in more")
+        (self.root / "README.md").write_text(planted, encoding="utf-8")
+        far, near = self.repository()
+        issues, live = [], {}
+
+        def publish():
+            self.git(near, "fetch", "-q", "origin")
+            self.git(near, "checkout", "-q", "--force", "--detach", "origin/main")
+            live.clear()
+            live.update({name: data if isinstance(data, bytes) else data.encode() for name, data in program_pages.site(near, members=MEMBERS).items()})
+        publish()
+        self.live = live
+        self.assertEqual(self.main(near, issues, self.get)[0], 0)
+        publish()
+        self.assertEqual((issues, self.git(far, "diff", "--name-only", "main~1", "main")), ([], "README.md"))
+        self.assertEqual(program_pages.check(near, pictures=False, online=True, members=MEMBERS, get=self.get), ([], []))
+        # Now the words of a person say what is not so.
+        words = self.git(far, "show", "main:README.md") + "\n\nSample 3.0.0 is out.\n"
+        (self.root / "README.md").write_text(words, encoding="utf-8")
+        self.git(self.root, "add", "-A")
+        self.git(self.root, "commit", "-qm", "words")
+        self.git(self.root, "push", "-qf", str(far), "main")
+        for _ in range(2):  # and the second run opens no second one
+            self.assertEqual(self.main(near, issues, self.get)[0], 0)
+            self.assertEqual(len(issues), 1)
+            self.assertIn("README.md: says Sample 3.0.0, and app.json says 0.0.0", issues[0]["body"])
+        self.assertEqual(self.git(far, "show", "main:README.md"), words.strip())
+
+    def test_repair_that_nobody_answered_ends_as_failed(self):
+        far, near = self.repository()
+        issues = [{"number": 1, "title": program_repair.TITLE, "body": "A machine cannot put this right:\n\n    x"}]
+        for answer in ((0, b""), (503, b"busy")):
+            with self.subTest(answer):
+                code, said = self.main(near, issues, lambda url, token=None: answer)
+                self.assertEqual((code, len(issues)), (1, 1))  # and what the issue says may still be so
+                self.assertIn("::warning::not known:", said)
 
     def test_repair_starts_again_from_a_main_that_moved(self):
         program_pages.readme(self.root, write=True)
@@ -609,7 +710,7 @@ class Drift(Program):
                 self.git(self.root, "push", "-q", str(far), "main")
             return real(root, *arguments, **more)
         with mock.patch.object(program_repair, "_git", other_push_first):
-            self.assertEqual(program_repair.repair(near), ["what"])
+            self.assertEqual(program_repair.repair(near, YES), ["what"])
         self.assertEqual(self.git(far, "log", "--format=%s", "main").split("\n")[1:], ["another run", "a program"])
 
     def test_repair_commits_nothing_that_the_check_refuses(self):
@@ -617,7 +718,7 @@ class Drift(Program):
         (self.root / "README.md").write_text(self.text().replace("- Starts in less", "- Starts in more") + "\n[x](gone.md)\n", encoding="utf-8")
         far, near = self.repository()
         with self.assertRaisesRegex(program_pages.PageError, "leads nowhere: gone.md"):
-            program_repair.repair(near)
+            program_repair.repair(near, YES)
         self.assertEqual(self.git(far, "rev-list", "--count", "main"), "1")
 
     def test_repair_stops_when_the_sdk_moved_in_between(self):
@@ -635,7 +736,7 @@ class Drift(Program):
             self.git(self.root, "push", "-q", str(far), "main")
             return real(root, *arguments, **more)
         with mock.patch.object(program_repair, "_git", new_sdk_first), self.assertRaisesRegex(RuntimeError, "sdk.json moved in between"):
-            program_repair.repair(near)
+            program_repair.repair(near, YES)
         self.assertEqual(self.git(far, "log", "-1", "--format=%s", "main"), "a new SDK")
 
     def test_repair_leaves_a_checkout_with_changes_alone(self):
@@ -643,7 +744,7 @@ class Drift(Program):
         _, near = self.repository()
         (near / "app.json").write_text("mine", encoding="utf-8")
         with self.assertRaisesRegex(RuntimeError, "not committed"):
-            program_repair.repair(near)
+            program_repair.repair(near, YES)
         self.assertEqual((near / "app.json").read_text(encoding="utf-8"), "mine")
 
     def test_repair_keeps_one_issue(self):
@@ -691,7 +792,7 @@ class Facts(unittest.TestCase):
         page = {**PAGE, **change}
         return app_json.validate_data({**MANIFEST, "page": {k: v for k, v in page.items() if v is not ...}}, tiers=[0, 1])
 
-    def test_facts_as_they_are_pass(self):
+    def test_readme_facts_as_they_are_pass(self):
         self.assertEqual(self.faults(), [])
         self.assertEqual(self.faults(address=None, repository=None, highlights=[], screenshots=[]), [])
         two = {k: v for k, v in MANIFEST.items() if k not in ("tier", "entry", "opens", "limits")}
@@ -700,18 +801,18 @@ class Facts(unittest.TestCase):
             self.assertEqual(app_json.validate_data({**two, **page}, tiers=[0, 1]), [])
             self.assertEqual(app_json.validate_data({**{k: v for k, v in MANIFEST.items() if k != "page"}, **page}, tiers=[0, 1]), [])
 
-    def test_each_missing_fact_is_named(self):
+    def test_readme_each_missing_fact_is_named(self):
         for name in PAGE:
             with self.subTest(name):
                 self.assertEqual(self.faults(**{name: ...}), [(f"page.{name}", "missing required field")])
 
-    def test_what_is_computed_is_refused(self):
+    def test_readme_what_is_computed_is_refused(self):
         for name in ("version", "status", "commit", "counts", "release", "license"):
             with self.subTest(name):
                 self.assertEqual(self.faults(**{name: "1"}), [(f"page.{name}", "is computed, never written here")])
         self.assertEqual(self.faults(motto="x"), [("page.motto", "unknown key")])
 
-    def test_each_unsafe_value_is_named(self):
+    def test_readme_each_unsafe_value_is_named(self):
         shot = PAGE["screenshots"][0]
         for where, change in (
             ("page.line", {"line": "Short"}), ("page.line", {"line": "A line with <script>alert(1)</script> in it"}), ("page.line", {"line": "A line that is long " * 10}),
@@ -737,12 +838,12 @@ class Facts(unittest.TestCase):
 
 
 class Family(unittest.TestCase):
-    def test_the_list_is_good_and_a_member_without_a_repository_is_not_linked(self):
+    def test_readme_list_is_good_and_a_member_without_a_repository_is_not_linked(self):
         self.assertEqual(program_pages.check_family({"members": MEMBERS}), [])
         self.assertEqual([m["name"] for m, _ in program_pages.shown(MEMBERS)], ["Impossible OS"])
         self.assertEqual([a for _, a in program_pages.shown(MEMBERS, "program")], ["https://github.com/rizonesoft/Sample"])
 
-    def test_the_pages_of_the_sdk_show_the_list(self):
+    def test_readme_and_pages_of_the_sdk_show_the_list(self):
         members = program_pages.family()
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         for kind in program_pages.KINDS:
@@ -755,18 +856,28 @@ class Family(unittest.TestCase):
             self.assertIn("{{family}}", text)
             self.assertNotRegex(text, r"https://\w+\.impossibleos\.co")
 
-    def test_the_built_header_has_the_members_of_the_list_and_no_other(self):
+    def test_readme_header_and_home_page_have_the_members_of_the_list_and_no_other(self):
         site_build = site_tool()
-        page = object.__new__(site_build.Site)
-        page.members, page.project = program_pages.family(), {"repo_url": "https://github.com/rizonesoft/ImpossibleSDK"}
-        page.fill = lambda name, **values: values["family"]
-        want = [a for m, a in program_pages.shown(page.members) if m["header"] and m["repository"] != page.project["repo_url"]]
-        self.assertGreaterEqual(len(want), 2)
-        self.assertEqual(re.findall('href="([^"]+)"', page.header("")), want)
-        page.members = page.members[:-1] + [{**page.members[0], "name": "Newcomer", "short": "New", "site": "https://new.impossibleos.co/", "repository": "https://github.com/rizonesoft/New", "header": True}]
-        self.assertIn('href="https://new.impossibleos.co/"', page.header(""))
+        page = site_build.Site(ROOT, ROOT / "build/none", run=False)
+        page.status_table = lambda: ""  # it runs tests, and has no member
+        size = mock.Mock(return_value=mock.Mock(st_size=2048))
+        new = {**page.members[0], "name": "Newcomer", "short": "New", "site": "https://new.impossibleos.co/", "repository": "https://github.com/rizonesoft/New", "header": True}
+        for members in (page.members, page.members[1:] + [new, {**new, "name": "New Program", "short": "Prog", "site": "https://prog.impossibleos.co/", "repository": "https://github.com/rizonesoft/Prog", "kind": "program"}]):
+            page.members = members
+            every = {m["site"] or m["repository"] for m in program_pages.family() + members}
+            with mock.patch.object(Path, "stat", size), mock.patch.object(page, "state", lambda row: "Works"):
+                parts = page.regions()
+            for where, text, kinds, test in (("header", page.header(""), ("family",), lambda m: m["header"]), ("home page", page.home().split("</header>")[1], ("family",), lambda m: True),
+                                             ("README", parts["family"] + parts["programs"], ("family", "program"), lambda m: True)):
+                with self.subTest(where, members=len(members)):
+                    want = [a for kind in kinds for m, a in program_pages.shown(members, kind) if test(m) and m["repository"] != page.project["repo_url"]]
+                    self.assertGreaterEqual(len(want), 2)
+                    typed = {"https://impossibleos.co/"} if where == "home page" else set()  # its own words name the OS too
+                    found = [a for a in dict.fromkeys(reversed(re.findall(r'(?:href="|\]\()(https://[^")]+)', text))) if a in every - typed and a != page.project["site_url"] + "/"][::-1]
+                    want = [a for a in want if a not in typed]
+                    self.assertEqual(found, want)
 
-    def test_a_bad_list_is_refused_by_name(self):
+    def test_readme_bad_list_is_refused_by_name(self):
         good = MEMBERS[0]
         for where, members in (("members:", []), ("members\\[0\\]:", [{"name": "x"}]), ("members\\[0\\].site", [{**good, "site": "javascript:x"}]), ("members\\[0\\].kind", [{**good, "kind": "x"}]), ("members\\[0\\].header", [{**good, "header": 1}]),
                                ("members\\[0\\].line", [{**good, "line": "<b>x</b>"}]), ("members\\[1\\].name", [good, good]), ("members\\[0\\].repository", [{**good, "repository": "x"}])):

@@ -12,6 +12,8 @@ permissions:
 jobs:
   repair:
     uses: ./.github/workflows/program-repair.yml
+    with:
+      proof: python3 tools/site/build.py --check --build --no-run  # what this repository takes stands on its website
     permissions:
       contents: write
       issues: write

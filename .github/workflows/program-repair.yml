@@ -27,12 +27,13 @@ jobs:
   repair:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     permissions:
       contents: write
       issues: write
     outputs:
       program: ${{ steps.sdk.outputs.program }}
+      commit: ${{ steps.sdk.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -56,13 +57,6 @@ jobs:
           Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8").write(f"commit={commit}\nprogram={str(program).lower()}\n")
           PY
       - uses: actions/checkout@v7
-        if: steps.sdk.outputs.commit != ''
-        with:
-          repository: rizonesoft/ImpossibleSDK
-          ref: ${{ steps.sdk.outputs.commit }}
-          path: SDK
-          persist-credentials: false
-      - uses: actions/checkout@v7
         with:
           repository: rizonesoft/ImpossibleSDK
           ref: main
@@ -75,14 +69,11 @@ jobs:
           PROOF: ${{ inputs.proof }}
         run: |
           read -ra proof <<< "$PROOF"
+          bad=0
           for pins in "" --pins; do
-            python3 family/tools/family_sync.py repair program --repository "$GITHUB_REPOSITORY" $pins ${proof:+--proof "${proof[@]}"}
+            python3 family/tools/family_sync.py repair program --repository "$GITHUB_REPOSITORY" $pins ${proof:+--proof "${proof[@]}"} || bad=1
           done
-      - name: The pages of a program
-        if: steps.sdk.outputs.program == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 SDK/tools/program_repair.py program --repository "$GITHUB_REPOSITORY"
+          exit $bad
 
   pin:
     needs: repair
@@ -108,11 +99,23 @@ jobs:
           fetch-depth: 0  # app_build.py takes the commit that the new pin names from it
           path: SDK
           persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: rizonesoft/ImpossibleSDK
+          ref: ${{ needs.repair.outputs.commit }}  # it says how the pages of this program are written
+          path: pinned
+          persist-credentials: false
+      - name: The pages of the program, once it passes with them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python pinned/tools/program_repair.py program --repository "$env:GITHUB_REPOSITORY" --proof python ../SDK/tools/app_build.py .
       - name: What the program takes from others, once it passes with it
+        if: ${{ !cancelled() }}  # each of these has its own issue, and one that failed says nothing about the next
         env:
           GH_TOKEN: ${{ github.token }}
         run: python SDK/tools/family_sync.py repair program --repository "$env:GITHUB_REPOSITORY" --proof python ../SDK/tools/app_build.py .
       - name: The newest SDK whose Build is green, once the program passes with it
+        if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: python SDK/tools/family_sync.py repair program --repository "$env:GITHUB_REPOSITORY" --pins --proof python ../SDK/tools/app_build.py .
