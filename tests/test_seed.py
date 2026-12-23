@@ -1623,6 +1623,25 @@ class TiersReader(unittest.TestCase):
             problems.append(f"missing needed method {iface}::{m} required by {','.join(sorted(owners[(iface, m)]))}")
         return problems
 
+    @staticmethod
+    def _wrong_sources(text, sources):
+        """The rows that name a file of src/gpu/ which does not make their call."""
+        wrong = []
+        for iface, method, source in re.findall(r"^\| (I\w+) \| (\w+) \| (src/gpu/\S+) \|", text, re.M):
+            if not re.search(rf"\bIM_{iface}_{method}\(", sources.get(source, "")):
+                wrong.append(f"{iface}::{method} is not called in {source}")
+        return wrong
+
+    def test_the_gpu_workloads_name_the_file_that_makes_each_call(self):
+        text = (ROOT / "docs/gpu-workloads.md").read_text(encoding="utf-8")
+        sources = {p.relative_to(ROOT).as_posix(): p.read_text(encoding="utf-8") for p in (ROOT / "src/gpu").glob("*.c")}
+        self.assertEqual(self._wrong_sources(text, sources), [])
+        rows = [line for line in text.split("## Shared textured-quad pipeline", 1)[1].splitlines() if line.startswith("| I") and not line.startswith("| Interface")]
+        self.assertEqual([row for row in rows if "| src/gpu/" not in row], [])  # each of these is a call of the part
+        self.assertGreater(len(rows), 60)
+        moved = text.replace("| ID3D11DeviceContext | CopyResource | src/gpu/resources.c |", "| ID3D11DeviceContext | CopyResource | src/gpu/draw.c |")
+        self.assertEqual(self._wrong_sources(moved, sources), ["ID3D11DeviceContext::CopyResource is not called in src/gpu/draw.c"])
+
     def test_gpu_methods_equal_exact_union_of_two_workloads(self):
         import tiers as tiers_mod
 

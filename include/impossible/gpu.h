@@ -43,7 +43,7 @@ void im_gpu_close(im_gpu *gpu);
    something, read back, present or change a size are told of it. A clear, a write and most draws are not, so they may still
    answer IM_GPU_OK for a moment. From the first IM_GPU_LOST on every call with gpu or with what was made with it answers
    the same, and nothing is drawn. Then close every buffer, texture, program and canvas, call this, and make them again; gpu
-   itself stays the same pointer. Or close gpu as well and go on without a graphics card.
+   itself stays the same pointer. Or close gpu as well and go on without a graphics card, in a new window (im_gpu_canvas).
    IM_GPU_INVALID when something made with gpu is still open. When no device is there, the answer is the one that im_gpu_open
    gives, gpu stays lost, and a later call may work. A gpu that is not lost stays as it is, with IM_GPU_OK. */
 im_gpu_status im_gpu_recreate(im_gpu *gpu);
@@ -162,7 +162,10 @@ im_gpu_status im_gpu_program_open(im_gpu *gpu, const im_gpu_program_info *info, 
 /* im_gpu_program_close(NULL) does nothing. */
 void im_gpu_program_close(im_gpu_program *program);
 
-/* The picture of a window, drawn by the card. The window gets no other drawing while it is open. */
+/* The picture of a window, drawn by the card. The window gets no other drawing while it is open, and once
+   im_gpu_canvas_present has shown a frame Windows shows nothing else in that window any more, also after the canvas is
+   closed: not what the paint of an im_window draws either. A program that goes on without the card opens a new window at the
+   place of the old one, as samples/gpu/main.c does. */
 typedef struct im_gpu_canvas im_gpu_canvas;
 
 /* Makes the canvas of an open window, with as many pixels as it has, up to 16,384 on a side. Close it before the window. */

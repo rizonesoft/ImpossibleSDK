@@ -104,6 +104,44 @@ class Drawing(unittest.TestCase):
         self.draws("card")
 
 
+class Sample(unittest.TestCase):
+    """samples/gpu/main.c with nothing in its way, with each thing that can go wrong at its start, and with each loss (D09 T03 §9, §10).
+    tests/fixtures/gpu_sample_test.c is one program with all of them. It starts the sample through its own im_main."""
+
+    def drives(self, device):
+        exe = BUILD / "test" / "gpu-sample-test.exe"
+        self.assertTrue(exe.is_file(), f"missing {exe}")
+        if not _can_run_windows_exe():
+            self.skipTest("cannot execute Windows PE on this host")
+        import private_desktop
+        run = private_desktop.run([str(exe), device], capture_output=True, text=True, timeout=300)
+        if run.returncode == 3 and device == "card":
+            self.assertEqual(run.stdout, "no graphics card\n")
+            self.skipTest("this computer has no graphics card")
+        self.assertEqual((run.returncode, run.stdout), (0, f"device: {device}\ngpu-sample-test ok\n"), run.stderr)
+
+    def test_the_canvas_on_the_software_device(self):
+        self.drives("software")
+
+    def test_the_canvas_on_the_graphics_card(self):
+        self.drives("card")
+
+    def test_the_sample_that_ships(self):
+        exe = BUILD / "hello-gpu.exe"
+        self.assertEqual(check_imports.problems(exe.read_bytes(), 6, parts=("gpu",)), [])
+        imports = _pe_imports(exe)
+        self.assertNotIn("d3d11.dll", imports)
+        self.assertNotIn("dxgi.dll", imports)
+        self.assertEqual(sorted(p.name for p in (ROOT / "samples" / "gpu").iterdir()), ["layer.hlsl", "main.c"])
+        self.assertNotRegex((ROOT / "samples" / "gpu" / "main.c").read_text(encoding="utf-8"), r"DXBC|im_test_|IM_D3D|0x43425844")
+        if not _can_run_windows_exe():
+            self.skipTest("cannot execute Windows PE on this host")
+        import private_desktop
+        run = private_desktop.run([str(exe), "--one-frame"], capture_output=True, text=True, timeout=120)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn(run.stdout, ("drawing with Direct3D\n", *(f"drawing on the processor: {why}\n" for why in ("no_dll", "no_export", "no_feature_level"))))
+
+
 class HooksStayOut(unittest.TestCase):
     """The hooks of the test build are in no program that ships, and they have no way of their own to Direct3D (D09 T03 §8)."""
     SOURCES = sorted((ROOT / "src" / "gpu").glob("*.c"))
