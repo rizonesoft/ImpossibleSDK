@@ -535,18 +535,18 @@ class Website(Program):
 
     def test_site_has_every_page_and_says_what_app_json_says(self):
         files = self.site()
-        for name in ("index.html", "404.html", "docs/index.html", "docs/start.html", "docs/keys.html", "docs/search.json", "sitemap.xml", "robots.txt", "social.png", "favicon.ico", "CNAME", "img/first-run-dark.png"):
+        for name in ("index.html", "404.html", "docs/index.html", "docs/install.html", "docs/first-window.html", "docs/search.json", "sitemap.xml", "robots.txt", "social.png", "favicon.ico", "CNAME", "img/first-run-dark.png"):
             self.assertIn(name, files)
         home = files["index.html"]
         for said in ("<h1>Sample</h1>", PAGE["line"], "Starts in less than half a second", "No release yet", 'alt="The window of the sample with an empty page"', "https://impossibleos.co/", "git clone https://github.com/rizonesoft/Sample.git Sample"):
             self.assertIn(said, home)
         self.assertNotIn("releases/tag", home)
         self.assertNotIn("Not Public", home)
-        self.assertIn('href="keys.html#save"', files["docs/start.html"])
-        self.assertIn('href="https://github.com/rizonesoft/Sample/blob/main/LICENSE"', files["docs/start.html"])
+        self.assertIn('href="first-window.html#save"', files["docs/install.html"])
+        self.assertIn('href="https://github.com/rizonesoft/Sample/blob/main/LICENSE"', files["docs/install.html"])
         self.assertEqual(files["CNAME"], "sample.impossibleos.co\n")
         self.assertNotIn("404", files["sitemap.xml"])
-        for name in ("index.html", "docs/index.html", "docs/start.html", "docs/keys.html"):  # each page says its own address
+        for name in ("index.html", "docs/index.html", "docs/install.html", "docs/first-window.html"):  # each page says its own address
             self.assertIn(f'<link rel="canonical" href="https://sample.impossibleos.co/{name.removesuffix("index.html")}">', files[name])
         self.assertFalse([n for n, text in files.items() if isinstance(text, str) and re.search(r"\{\{\w+\}\}", text)])
 
@@ -562,21 +562,21 @@ class Website(Program):
         self.assertNotIn("Read the docs", files["index.html"])
 
     def test_site_search_knows_the_words_in_code_and_a_list_leads_to_the_right_page(self):
-        self.guide("start", "# Start here\n\nWhat to do [first](#open-it).\n\n## Open it\n\nPress `Ctrl+F9` twice.\n")
+        self.guide("install", "# Start here\n\nWhat to do [first](#open-it).\n\n## Open it\n\nPress `Ctrl+F9` twice.\n")
         files = self.site()
-        entry = next(e for e in json.loads(files["docs/search.json"]) if e["u"] == "start.html#open-it")
+        entry = next(e for e in json.loads(files["docs/search.json"]) if e["u"] == "install.html#open-it")
         self.assertEqual(entry["k"], "Ctrl+F9")
-        self.assertIn('href="start.html#open-it"', files["docs/index.html"])
+        self.assertIn('href="install.html#open-it"', files["docs/index.html"])
 
     def test_site_refuses_a_guide_that_says_what_is_not_so(self):
         for text, says in (("```sh\npython SDK/tools/app_build.py . --quick\n```", ""), ("```sh\npython tools/app_build.py . --quick\n```", "tools/app_build.py has no --quick"),
                            ("See `docs/gone.md`.", "names docs/gone.md, which is not there"), ("Sample 9.9.9 is out.", "says Sample 9.9.9, and app.json says 0.0.0")):
-            self.guide("keys", f"# Keys\n\nEvery key.\n\n## Save\n\n{text}\n")
+            self.guide("first-window", f"# Keys\n\nEvery key.\n\n## Save\n\n{text}\n")
             with self.subTest(text):
                 if not says:
                     self.site()
                     continue
-                with self.assertRaisesRegex(program_pages.PageError, "docs/guide/keys.md: " + re.escape(says)):
+                with self.assertRaisesRegex(program_pages.PageError, "docs/guide/first-window.md: " + re.escape(says)):
                     self.site()
 
     def test_site_of_two_programs_has_the_words_and_colours_of_each(self):
@@ -606,24 +606,24 @@ class Website(Program):
     def test_site_shows_markup_of_a_program_as_text(self):
         self.manifest["page"]["highlights"] = ["It says {{label}} and that is all"]
         self.save()
-        self.guide("start", "# A <script>x()</script> title\n\nA <img src=x onerror=y> lead.\n\n<script>z()</script>\n\n<iframe src='https://bad.example/'></iframe>\n")
+        self.guide("install", "# A <script>x()</script> title\n\nA <img src=x onerror=y> lead.\n\n<script>z()</script>\n\n<iframe src='https://bad.example/'></iframe>\n")
         files = self.site()
-        for name in ("docs/start.html", "docs/index.html", "docs/keys.html"):
+        for name in ("docs/install.html", "docs/index.html", "docs/first-window.html"):
             for bad in ("<script>x", "<script>z", "<img src=x", "<iframe"):
                 self.assertNotIn(bad, files[name])
-        self.assertIn("&lt;script&gt;z()", files["docs/start.html"])
+        self.assertIn("&lt;script&gt;z()", files["docs/install.html"])
         self.assertIn("It says {{label}} and that is all", files["index.html"])
 
     def test_site_refuses_what_leads_nowhere_or_out(self):
         good = "# Start here\n\nWhat to do first.\n\n"
-        for body, says in (("[x](gone.md)", "leads nowhere: gone.md"), ("[x](keys.md#gone)", "no such part: keys.html#gone"), ("[x](../../../../etc/passwd)", "leads nowhere"),
+        for body, says in (("[x](gone.md)", "leads nowhere: gone.md"), ("[x](first-window.md#gone)", "no such part: first-window.html#gone"), ("[x](../../../../etc/passwd)", "leads nowhere"),
                            ("[x](http://plain.example/)", "no link a page may have"), ("![x](https://bad.example/x.png)", "loads from another host: https://bad.example/x.png"),
                            ("![x](gone.png)", "leads nowhere: gone.png")):
             with self.subTest(body):
-                self.guide("start", good + body + "\n")
+                self.guide("install", good + body + "\n")
                 with self.assertRaisesRegex(program_pages.PageError, re.escape(says)):
                     self.site()
-        self.guide("start", good)
+        self.guide("install", good)
         (self.root / "docs/screenshots/first-run-dark.png").write_bytes(b"a picture")
         with self.assertRaisesRegex(program_pages.PageError, "first-run-dark.png: the picture is not a PNG"):
             self.site()
@@ -632,7 +632,7 @@ class Website(Program):
     def test_site_takes_no_file_from_outside_the_program(self):
         outside = self.root.parent / "outside"
         outside.mkdir()
-        for name, says in (("identity", "identity/icon-256.png: missing, or outside the program"), ("docs/guide", "docs/guide/keys.md: .*a file of the program itself")):
+        for name, says in (("identity", "identity/icon-256.png: missing, or outside the program"), ("docs/guide", "docs/guide/first-window.md: .*a file of the program itself")):
             with self.subTest(name):
                 folder, moved = self.root / name, outside / Path(name).name
                 folder.rename(moved)
@@ -653,8 +653,8 @@ class Website(Program):
         self.assertIn('property="og:title" content="Sample &quot;Pro&quot;"', self.site()["index.html"])
 
     def test_site_shows_an_example_that_names_another_host_and_refuses_a_page_that_loads_one(self):
-        self.guide("start", "# Start here\n\nWhat to do first.\n\nWrite `url(https://example.org/font)`:\n\n```\n@import \"https://example.org/x.css\"\n```\n")
-        self.assertIn("url(https://example.org/font)", self.site()["docs/start.html"])
+        self.guide("install", "# Start here\n\nWhat to do first.\n\nWrite `url(https://example.org/font)`:\n\n```\n@import \"https://example.org/x.css\"\n```\n")
+        self.assertIn("url(https://example.org/font)", self.site()["docs/install.html"])
         for text in ('<p style="background:url(https://bad.example/x)">x</p>', "<style>p{background:url(https://bad.example/x)}</style>", '<script src="https://bad.example/x.js"></script>'):
             with self.subTest(text):
                 said = []
@@ -781,8 +781,8 @@ class Drift(Program):
         (self.root / "README.md").write_text(text.replace("- Starts in less", "- Starts in more"), encoding="utf-8", newline="\n")
         self.assertRegex("\n".join(self.look()[0]), "README.md: the part what is old")
         (self.root / "README.md").write_text(text, encoding="utf-8", newline="\n")
-        (self.root / "docs/guide/start.md").write_text("# Start\n\nFirst.\n\n[x](gone.md)\n", encoding="utf-8")
-        self.assertRegex("\n".join(self.look()[0]), "docs/guide/start.md: leads nowhere: gone.md")
+        (self.root / "docs/guide/install.md").write_text("# Start\n\nFirst.\n\n[x](gone.md)\n", encoding="utf-8")
+        self.assertRegex("\n".join(self.look()[0]), "docs/guide/install.md: leads nowhere: gone.md")
         sample_program.make(self.root)
         readme = self.text()
         for more, says in (("[x](docs/gone.md)", "README.md: leads nowhere: docs/gone.md"), ("[x](../../secret)", "README.md: leads nowhere: ../../secret"), ("Sample 3.0.0 is out.", "README.md: says Sample 3.0.0, and app.json says 0.0.0")):
@@ -797,8 +797,8 @@ class Drift(Program):
         self.assertEqual(len(said), 2)
         self.assertIn('the description of rizonesoft/Sample on GitHub is "Something else", and app.json says', said[0])
         self.about = {"description": PAGE["line"], "homepage": PAGE["address"].rstrip("/"), "topics": ["sample", "windows"]}
-        self.live["docs/keys.html"] += b" "
-        self.assertEqual(self.look(), (["https://sample.impossibleos.co/docs/keys.html: is not what the program says (200)"], []))
+        self.live["docs/first-window.html"] += b" "
+        self.assertEqual(self.look(), (["https://sample.impossibleos.co/docs/first-window.html: is not what the program says (200)"], []))
 
     def test_the_site_command_follows_the_links_when_asked(self):
         given = mock.patch.object(sys, "argv", ["program_pages.py", "site", str(self.root), "--check", "--links"])
@@ -816,8 +816,18 @@ class Drift(Program):
         asked, files = [], program_pages.site(self.root, members=MEMBERS)
         gone, unknown = program_pages.outward(files, PAGE["address"], PAGE["repository"], lambda url: asked.append(url) or (404 if url.startswith(PAGE["repository"]) else 200, b""))
         at = PAGE["repository"]
-        self.assertEqual((gone, unknown), ([f"the website links to {url}, which is not there any more" for url in (at, f"{at}/issues", f"{at}/releases/tag/v1.2.3")], []))
-        self.assertFalse([url for url in asked if "/edit/" in url or "/blob/main/" in url])
+        self.assertEqual((gone, unknown), ([f"the website links to {url}, which is not there any more" for url in sorted((at, f"{at}/issues", f"{at}/releases/tag/v1.2.3", *(f"{at}/blob/main/{file}" for file in ("LICENSE", "docs/guide/first-window.md", "docs/guide/install.md"))))], []))
+        self.assertFalse([url for url in asked if "/edit/" in url])  # that page asks for a sign-in: the file is asked for
+
+    def test_every_link_of_the_sample_in_the_workflow_leads_to_a_file_of_the_sdk(self):
+        at = "https://github.com/rizonesoft/ImpossibleSDK"
+        self.assertIn(f"sample_program.py program {at}\n", (ROOT / ".github/workflows/program-site.yml").read_text(encoding="utf-8"))
+        sample_program.make(self.root, at)
+        asked = []
+        program_pages.outward(program_pages.site(self.root, members=MEMBERS), PAGE["address"], at, lambda url: asked.append(url) or (200, b""))
+        named = [url.removeprefix(f"{at}/blob/main/") for url in asked if url.startswith(f"{at}/blob/main/")]
+        self.assertEqual(len(named), 3)
+        self.assertEqual([name for name in named if not (ROOT / name).is_file()], [])
 
     def test_a_link_to_another_site_that_is_gone_is_named(self):
         os_site = "https://impossibleos.co/"

@@ -15,9 +15,10 @@ PAGE = {
 }
 MANIFEST = {"name": "Sample", "label": "Sample", "version": "0.0.0", "tier": 1, "opens": [], "needs": [], "page": PAGE}
 LICENSE = b"MIT License\n\nCopyright (c) 2026 A person\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and more.\n"
+# The names are of guides that the SDK has too: its workflow makes this sample with the address of the SDK, and follows every link.
 GUIDE = {
-    "start": "# Start here\n\nWhat to do first.\n\n## Open it\n\nSee [the keys](keys.md#save) and [the licence](../../LICENSE).\n\n```sh\nsample.exe  # starts\n```\n",
-    "keys": "# Keys\n\nEvery key and what it does.\n\n## Save\n\n| Key | What it does |\n| --- | --- |\n| Ctrl+S | Saves |\n",
+    "install": "# Start here\n\nWhat to do first.\n\n## Open it\n\nSee [the keys](first-window.md#save) and [the licence](../../LICENSE).\n\n```sh\nsample.exe  # starts\n```\n",
+    "first-window": "# Keys\n\nEvery key and what it does.\n\n## Save\n\n| Key | What it does |\n| --- | --- |\n| Ctrl+S | Saves |\n",
 }
 
 

@@ -41,7 +41,7 @@ const press = key => () => nvda.press(key);
 const browser = await chromium.launch({channel: 'chromium', headless: false, args: ['--force-renderer-accessibility']});
 try {
   const page = await browser.newPage();
-  await page.goto(`${base}/docs/keys.html`);
+  await page.goto(`${base}/docs/first-window.html`);
   await nvda.start({capture: true});  // all that is spoken after a key, not the first words of it
   await page.bringToFront();
   await page.locator('h1').click();
@@ -68,7 +68,7 @@ try {
   await page.waitForFunction(() => document.querySelector('#results [role=option]')?.textContent.startsWith('Open it'), null, {timeout: 10000});
   await hear('down', ['Open it'], press('ArrowDown'));
   await nvda.press('Enter');
-  await page.waitForURL(url => url.pathname === '/docs/start.html', {timeout: 10000}).catch(() => faults.push(`the chosen answer led to ${page.url()}`));
+  await page.waitForURL(url => url.pathname === '/docs/install.html', {timeout: 10000}).catch(() => faults.push(`the chosen answer led to ${page.url()}`));
   await wait(1500);
   await nvda.press('Control+Home');
   await hear('next heading', ['Start here', 'heading', 'level 1'], () => nvda.nextHeading(), 3);

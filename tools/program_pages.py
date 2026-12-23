@@ -469,8 +469,9 @@ def outward(files, address, repository, get=_get):
     """(the links of the site that lead to a page that is gone, the ones where nobody answered). A server that answers and refuses is there."""
     from pages import check_links
     from web import UNTRUSTED
-    own = (f"{repository}/edit/", f"{repository}/blob/main/", f"{repository}/tree/main/")  # an edit needs a sign-in, and a file may not be pushed yet
-    urls = sorted(u for u in check_links(files, address.rstrip("/") + "/", lambda _: None) if u.startswith("https://") and not u.startswith(own))
+    edit, seen = f"{repository}/edit/", f"{repository}/blob/"  # GitHub asks for a sign-in before an edit, so the file itself is asked for
+    links = check_links(files, address.rstrip("/") + "/", lambda _: None)
+    urls = sorted({seen + u.removeprefix(edit) if u.startswith(edit) else u for u in links if u.startswith("https://")})
     with ThreadPoolExecutor(6) as pool:
         said = list(zip(urls, pool.map(lambda url: get(url)[0], urls)))
     wrong = {404: "is not there any more", 410: "is not there any more", UNTRUSTED: "has no good certificate"}
