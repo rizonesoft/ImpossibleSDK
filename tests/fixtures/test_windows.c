@@ -1566,7 +1566,7 @@ static int test_frame_and_icons(void) {
         int least = wa.min_height, least_width = wa.min_width;
         RECT client;
         CHECK(GetClientRect(ha, &client), "read the client before it gets one height");
-        int height = MulDiv(client.bottom, 96, dpi_a);
+        int height = (int)((client.bottom * 96 + (LONG)dpi_a / 2) / (LONG)dpi_a);
         LPARAM top_drag = MAKELPARAM(caption_top.x + dpi_a * 2 / 3, oa.top + 1);
         LPARAM top_control = MAKELPARAM(caption_top.x + dpi_a / 3, oa.top + 1);
         own_left = dpi_a * 3 / 5; /* where the caption would drag without a control of the app */
