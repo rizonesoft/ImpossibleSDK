@@ -6850,5 +6850,484 @@
   "defects": [],
   "drawing": "cf11aff88b7cd543",
   "reviewed": "2026-12-22"
+ },
+ "ClipboardOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c11604a224472803",
+  "reviewed": "2026-12-23"
+ },
+ "MoneyOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "86764be03c08a32a",
+  "reviewed": "2026-12-23"
+ },
+ "DeleteOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9e72001e80e44f92",
+  "reviewed": "2026-12-23"
+ },
+ "WindowHeaderHorizontalOff": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "300c25d6f01f714f",
+  "reviewed": "2026-12-23"
+ },
+ "ClockSparkle": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 and 20 px: The rectangular cutout around the sparkle removes too much of the clock face, leaving a conspicuous square void above and to the left of the sparkle. Contour the knockout to the sparkle with a consistent 1 px clear gap, preserving the clock's circular silhouette."
+  ],
+  "drawing": "c214660a50a15f2a",
+  "reviewed": "2026-12-23"
+ },
+ "CropSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ec790cea686f36b2",
+  "reviewed": "2026-12-23"
+ },
+ "FlowSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "63948ad9c6eca5cb",
+  "reviewed": "2026-12-23"
+ },
+ "HexagonSparkle": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and Accent, 16 px: the upper-right hexagon stroke ends in two grey pixels. Reposition the cap to finish on one fully inked pixel.",
+   "Filled, 16 and 20 px: the rectangular cutout removes too much of the hexagon and leaves an abrupt square inside corner and a pointed lower remnant. Contour the knockout around the sparkle with a consistent 1 px clearance, preserving the hexagon’s silhouette."
+  ],
+  "drawing": "1f0c96413f18c532",
+  "reviewed": "2026-12-23"
+ },
+ "InfoSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f16836e058512b3b",
+  "reviewed": "2026-12-23"
+ },
+ "LightbulbSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8c5b8ac34cdf609b",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentOnePageMultipleSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c5ece3d06fa5b8fa",
+  "reviewed": "2026-12-23"
+ },
+ "CardUISparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f3e727638011972d",
+  "reviewed": "2026-12-23"
+ },
+ "SoundWaveCircleSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f069252a7fc4f3de",
+  "reviewed": "2026-12-23"
+ },
+ "TextBulletListSquareEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5e6489a16fb0ac7f",
+  "reviewed": "2026-12-23"
+ },
+ "SlideTextTitleEdit": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "abdf2654ebd081a9",
+  "reviewed": "2026-12-23"
+ },
+ "AlbumAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "859ac7f7d233f8ec",
+  "reviewed": "2026-12-23"
+ },
+ "HeadsetAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "87ebc63e1b1c49ba",
+  "reviewed": "2026-12-23"
+ },
+ "WindowBulletListAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7c836639d36ff470",
+  "reviewed": "2026-12-23"
+ },
+ "SoundWaveCircleAdd": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1462dd065fc4a897",
+  "reviewed": "2026-12-23"
+ },
+ "MoneySettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f79753b59d05e91b",
+  "reviewed": "2026-12-23"
+ },
+ "TextBulletListSquareSettings": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "16e7d425cb9816b9",
+  "reviewed": "2026-12-23"
+ },
+ "CalendarToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "484deb2132e212b2",
+  "reviewed": "2026-12-23"
+ },
+ "PeopleToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e6e098991a150b76",
+  "reviewed": "2026-12-23"
+ },
+ "LinkToolbox": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1d1dd67d155f94cb",
+  "reviewed": "2026-12-23"
+ },
+ "ClockToolbox": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 16 px and 20 px: The clock's rectangular cutout leaves excessive empty space beside the toolbox handle, making the clock look like a disc with a quadrant removed. Contour the cutout around the handle and lid with a consistent 1 px clearance."
+  ],
+  "drawing": "76da36f0d03af10e",
+  "reviewed": "2026-12-23"
+ },
+ "PenProhibited": {
+  "verdict": "FIX",
+  "defects": [
+   "All styles, 16 and 20 px: the pen nib has a square-cut terminal in the vector. Give it a round cap while retaining the fully inked final pixel.",
+   "All styles, 16 and 20 px: the clip's upper cap protrudes above the pen's top edge. Align the cap with the top edge to remove the bump and keep the silhouette inside the live area."
+  ],
+  "drawing": "20f84176cf01a0c8",
+  "reviewed": "2026-12-23"
+ },
+ "EditProhibited": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled at 20 px introduces a diagonal knockout across the pencil barrel that is absent at 16 px. Remove it to preserve the same solid pencil silhouette at both sizes.",
+   "Regular and accent at 16 px have a small notch on the right edge of the pencil nib where it joins the barrel. Unify the contours to produce a clean, uninterrupted edge."
+  ],
+  "drawing": "5ed55036b4b5efc1",
+  "reviewed": "2026-12-23"
+ },
+ "ShiftsProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e2b8b21d1927a755",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentMultipleProhibited": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "18c039ed1a371c26",
+  "reviewed": "2026-12-23"
+ },
+ "ColumnArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ddca155332b225d3",
+  "reviewed": "2026-12-23"
+ },
+ "PenDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "843bb09233aef448",
+  "reviewed": "2026-12-23"
+ },
+ "MoneyDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "535a952f043ab604",
+  "reviewed": "2026-12-23"
+ },
+ "NumberSymbolDismiss": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "25197390abd1016c",
+  "reviewed": "2026-12-23"
+ },
+ "TextBulletListSquarePerson": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "14da12c41b17ad20",
+  "reviewed": "2026-12-23"
+ },
+ "EditPerson": {
+  "verdict": "FIX",
+  "defects": [
+   "Filled, 20 px: The pencil gains a diagonal knockout near its upper end that is absent at 16 px and in the vector. Remove it to keep the selected-state silhouette and internal treatment consistent.",
+   "Accent, 16 and 20 px: The person is coloured instead of the pencil. Apply the accent to the pencil, which represents the edit action, and keep the person neutral."
+  ],
+  "drawing": "ea609ffbb4e74863",
+  "reviewed": "2026-12-23"
+ },
+ "LineHorizontal4Search": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3e93883ba37a4c6d",
+  "reviewed": "2026-12-23"
+ },
+ "VoicemailShield": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "041443ca3f18774b",
+  "reviewed": "2026-12-23"
+ },
+ "ShiftsQuestionMark": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0fb32e472b4d483e",
+  "reviewed": "2026-12-23"
+ },
+ "SubtractCircleArrowForward": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2f8d5381400ddfc7",
+  "reviewed": "2026-12-23"
+ },
+ "VoicemailArrowForward": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c9db9a7616f0970d",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0a539c943ab844a2",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentFolder": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ec06075d5f3ed734",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentData": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "53da98c05432c409",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentNumber1": {
+  "verdict": "FIX",
+  "defects": [
+   "The numeral 1 has a protruding vertical tip and a visible notch where the diagonal meets the stem in all three styles. Join the diagonal directly to the top of the stem in a single clean apex, preserving the solid 45-degree pixel staircase at 16 and 20 px."
+  ],
+  "drawing": "b16d35068818ed21",
+  "reviewed": "2026-12-23"
+ },
+ "DocumentChevronDouble": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "1a4441a236a57544",
+  "reviewed": "2026-12-23"
+ },
+ "ClipboardTask": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fb807374b9544e81",
+  "reviewed": "2026-12-23"
+ },
+ "ClipboardCode": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "24aadd1964fb4ff8",
+  "reviewed": "2026-12-23"
+ },
+ "ClipboardDay": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f455c03b115756bc",
+  "reviewed": "2026-12-23"
+ },
+ "Clipboard3Day": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a108ddb2e0702f36",
+  "reviewed": "2026-12-23"
+ },
+ "ClipboardPulse": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2bfa4867ddae28b2",
+  "reviewed": "2026-12-23"
+ },
+ "ClipboardMonth": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cf9fe002cfe89dec",
+  "reviewed": "2026-12-23"
+ },
+ "ClipboardChatEmpty": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ba00637ffbdf0867",
+  "reviewed": "2026-12-23"
+ },
+ "ClipboardDataBar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c5f06f29b984ffd7",
+  "reviewed": "2026-12-23"
+ },
+ "ErrorCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "257e7f22c4af45f4",
+  "reviewed": "2026-12-23"
+ },
+ "CodeCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2b01a76dc87a5ede",
+  "reviewed": "2026-12-23"
+ },
+ "HeartCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8299317825c4073c",
+  "reviewed": "2026-12-23"
+ },
+ "ClipboardNumber123": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "7b1afb53ee49ef95",
+  "reviewed": "2026-12-23"
+ },
+ "SparkleCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "03d737414974f5f8",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowSyncCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9d2fdaf581e06120",
+  "reviewed": "2026-12-23"
+ },
+ "FastForwardCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "adcfc7c615b0c6d2",
+  "reviewed": "2026-12-23"
+ },
+ "AddSubtractCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d926bbdec1f56438",
+  "reviewed": "2026-12-23"
+ },
+ "CheckmarkUnderlineCircle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "161b4fb99b63c093",
+  "reviewed": "2026-12-23"
+ },
+ "SearchSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "d6c5c5ff4a725f6b",
+  "reviewed": "2026-12-23"
+ },
+ "LinkSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "328836a4b50364df",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e2e0559c6ce9bca4",
+  "reviewed": "2026-12-23"
+ },
+ "PulseSquare": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5c87fcef619df4f0",
+  "reviewed": "2026-12-23"
+ },
+ "TableImage": {
+  "verdict": "FIX",
+  "defects": [
+   "At 20 px in Regular and Accent, the middle horizontal table rule stops 2 px before the picture frame. Extend it 1 px to the right to maintain the same 1 px clearance as the bottom rule and the Filled style."
+  ],
+  "drawing": "74bf40c566e0ac5e",
+  "reviewed": "2026-12-23"
+ },
+ "HomeDatabase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f0cb62023f82a922",
+  "reviewed": "2026-12-23"
+ },
+ "ReceiptMoney": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a881347fef16d602",
+  "reviewed": "2026-12-23"
+ },
+ "FilmstripImage": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cd68d993bffdf0d9",
+  "reviewed": "2026-12-23"
+ },
+ "NavigationBriefcase": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular, 16 px and 20 px: The briefcase body is solid, giving it selected-state weight. Draw it with a 1 px outline and a clear interior, preserving the rounded silhouette and handle.",
+   "Accent, 16 px and 20 px: Match the corrected Regular briefcase outline in accent colour, keeping the menu strokes neutral."
+  ],
+  "drawing": "7fddf9e44edd41e9",
+  "reviewed": "2026-12-23"
+ },
+ "NotepadSparkle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4cc848cf9eecb0d2",
+  "reviewed": "2026-12-23"
+ },
+ "SlideArrowRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "83e111769e3f1bdc",
+  "reviewed": "2026-12-23"
+ },
+ "PanelLeftHeaderKey": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "04f25f70407663cb",
+  "reviewed": "2026-12-23"
+ },
+ "CardUIInfo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "af2826ee7de50740",
+  "reviewed": "2026-12-23"
+ },
+ "LineHorizontal5Error": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "21ad313c5d7710ce",
+  "reviewed": "2026-12-23"
  }
 }

@@ -597,3 +597,5 @@ import more_pairs  # noqa: E402,F401
 import more_letters  # noqa: E402,F401
 import more_off  # noqa: E402,F401
 import more_frames  # noqa: E402,F401
+import more_known  # noqa: E402,F401
+import more_inside  # noqa: E402,F401

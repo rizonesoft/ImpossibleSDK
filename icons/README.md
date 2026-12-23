@@ -12,7 +12,7 @@ Version 2 replaced the Phase A set the operator rejected on 2026-12-09: parts ov
   - A style is present only where the glyph has it: Accent only where one part names the action, Filled only where there is a selected state.
 - `manifest.json`: each glyph's Segoe name, codepoint, meaning and styles. `legacy-aliases.json`: the 13 old Segoe UI Symbol codepoints the WinUI templates still use, and the second codepoint of a documented name that has two.
 - `final-regular.png`, `final-filled.png`, `final-accent.png`: every glyph magnified, then at true 16 and 20 px on light and dark.
-- `more/`: the second part, 1,109 symbols, 5,664 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
+- `more/`: the second part, 1,185 symbols, 6,106 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
 - `index.json`: every symbol of both parts with its role, meaning, styles, sizes, whether it flips right to left, its code point or `null`, its identifier in C (`c`), and the names in Fluent UI System Icons that lead to it. To find a symbol from a Fluent name, look for that name there.
 - `source/`: the generator.
   - `core.py`: exact geometry (true arcs, exact corner fillets, pixel-grid helpers).
@@ -231,6 +231,15 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `HomeMoney` | the eaves are lines at 45 degrees, whose pixels touch at their corners, the same in the whole family of houses, and the note is the one that every symbol with money shares | `d235bd15d15eb6c7` | 2026-12-22 0bc12add |
 | `DiamondDismiss` | what stands beside a mark without a round outline is cut square, 1 px from the mark, as in every symbol with this mark; the slanting side of the diamond ends where that cut meets it | `83ec581292ad9187` | 2026-12-22 bc393416 |
 | `TextListAbcUppercase` | two letters stand one above the other, each 6 px high at 16 px; the three bars of the B leave 3 px for its two counters, so the upper one is one pixel high | `9861e999ae817f58` | 2026-12-22 a821e268 |
+| `ClockSparkle` | the ground of the filled form is cut square, 1 px from a mark without a round outline, as in every symbol with this mark | `c214660a50a15f2a` | 2026-12-23 5251ae1e |
+| `HexagonSparkle` | the ground of the filled form is cut square, 1 px from a mark without a round outline, as in every symbol with this mark; a hexagon has lines that are neither at 45 degrees nor on an axis, so their ends cannot be whole pixels | `1f0c96413f18c532` | 2026-12-23 0e9d7ecf |
+| `ClockToolbox` | the ground of the filled form is cut square, 1 px from a mark without a round outline, as in every symbol with this mark | `76da36f0d03af10e` | 2026-12-23 bfd4c4c9 |
+| `EditProhibited` | the pencil is the approved `Edit` at both sizes, its knockout at 20 px included, cut back round the mark | `5ed55036b4b5efc1` | 2026-12-23 b6f7d9c4 |
+| `PenProhibited` | the pen is the approved `Pen`, nib and clip included, moved to the left of the mark | `20f84176cf01a0c8` | 2026-12-23 6bff60db |
+| `EditPerson` | the pencil is the approved `Edit` at both sizes, and the mark takes the accent in every symbol with a mark | `ea609ffbb4e74863` | 2026-12-23 33f5f5c1 |
+| `DocumentNumber1` | the tip of the figure is one whole pixel, as the review before this one asked for; the flag leaves the stem one pixel lower, as in a printed 1 | `b16d35068818ed21` | 2026-12-23 30ce3a32 |
+| `TableImage` | a line inside a symbol ends 2 px before the box of a mark and an outline 1 px, the rule of the whole set | `74bf40c566e0ac5e` | 2026-12-23 711bf865 |
+| `NavigationBriefcase` | the briefcase is the solid mark that every symbol with this mark shares | `7fddf9e44edd41e9` | 2026-12-23 483abea2 |
 
 ## Artist and font handoff (2026-12-15)
 
