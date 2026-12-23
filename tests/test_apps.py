@@ -1363,6 +1363,16 @@ WINDOW = b"MZ" + bytes(58) + b"\x40\0\0\0" + bytes(92) + b"\2\0" + b"\0CreateWin
 class SourceCheck(unittest.TestCase):
     """No Windows header outside the Windows layer of the SDK, in the SDK, in a program and in what it takes from others."""
 
+    def test_the_headers_are_found_where_the_toolchain_of_each_system_has_them(self):
+        for where in ("x86_64-w64-mingw32/include", "include"):  # the one for Linux, and the one for Windows
+            with self.subTest(where), tempfile.TemporaryDirectory() as folder:
+                for name in ("windows.h", "ddk/wdm.h", "stdio.h", "c++/v1/vector"):
+                    (Path(folder) / where / name).parent.mkdir(parents=True, exist_ok=True)
+                    (Path(folder) / where / name).touch()
+                self.assertEqual(source_check.windows_headers(Path(folder)), {"windows.h", "ddk/wdm.h"})
+        with tempfile.TemporaryDirectory() as folder, self.assertRaisesRegex(SystemExit, "no Windows headers in"):
+            source_check.windows_headers(Path(folder))
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

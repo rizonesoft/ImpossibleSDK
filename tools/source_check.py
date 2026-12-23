@@ -40,17 +40,17 @@ PORTABLE = set("""assert complex ctype errno fenv float inttypes iso646 limits l
 IMPORT = re.compile(r"^\s*(?:export\s+)?import\s*([<\"].*)$")
 
 
-def windows_headers():
+def windows_headers(home=None):
     """The names of Windows' headers in the pinned toolchain, in small letters."""
-    part = next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")
-    folder = bootstrap.home(part) / "generic-w64-mingw32/include"
+    home = home or bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw"))
     names = set()
-    for top, folders, files in os.walk(folder):
-        folders[:] = [name for name in folders if name != "c++"]
-        names |= {Path(top, name).relative_to(folder).as_posix().lower() for name in files}
+    for folder in (home / "x86_64-w64-mingw32/include", home / "include"):  # where the toolchain for Linux has them, and the one for Windows
+        for top, folders, files in os.walk(folder):
+            folders[:] = [name for name in folders if name != "c++"]
+            names |= {Path(top, name).relative_to(folder).as_posix().lower() for name in files}
     names = {name for name in names if name.removesuffix(".h") not in PORTABLE}
     if "windows.h" not in names:
-        raise SystemExit(f"source_check: no headers in {folder}: run tools/bootstrap.py")
+        raise SystemExit(f"source_check: no Windows headers in {home}: run tools/bootstrap.py")
     return names
 
 
