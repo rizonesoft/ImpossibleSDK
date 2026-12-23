@@ -131,6 +131,38 @@ class Verdict(unittest.TestCase):
             self.assertEqual(limits.near(made, folder), str(Path(folder) / "Game.exe"))
             copied.assert_called_once_with(made, Path(folder) / "Game.exe")
 
+    def test_what_is_started_is_the_copy_and_it_is_told_its_own_path(self):
+        import ctypes
+        made, started = r"\\wsl.localhost\Ubuntu\made\Game.exe", []
+
+        def program(command, home, image):
+            started.append((command, image, Path(home).is_dir()))
+            raise limits.NotMeasured("enough")
+
+        def copy(source, target):
+            Path(target).write_bytes(b"program")
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(tempfile, "tempdir", folder), \
+                mock.patch.object(limits, "Program", program), mock.patch.object(limits.shutil, "copyfile", copy), \
+                mock.patch.object(private_desktop, "require_private_job"), mock.patch.object(ctypes, "WinDLL", create=True), \
+                mock.patch.object(Path, "stat", return_value=mock.Mock(st_size=2048, st_mtime=0, st_mode=0o040700)), mock.patch("sys.stderr"):
+            self.assertEqual(limits.inside([made, "--open"], None, limits.LIMITS), 2)
+        (command, image, home), = started
+        self.assertEqual(command, [made, "--open"])
+        self.assertEqual(Path(image).name, "Game.exe")
+        self.assertNotEqual(image, made)
+        self.assertTrue(home)
+
+    def test_what_a_stopped_run_left_is_gone_a_day_later(self):
+        with tempfile.TemporaryDirectory() as folder:
+            rooms = [Path(folder, f"impossible-limits-{name}") for name in ("mine", "old", "going")] + [Path(folder, "other")]
+            for room in rooms:
+                room.mkdir()
+                (room / "Game.exe").write_bytes(b"program")
+                os.utime(room, (1, 1) if room.name != "impossible-limits-going" else None)
+            limits.sweep(rooms[0])
+            self.assertEqual([room.exists() for room in rooms], [True, False, True, True])
+
     def test_a_program_without_a_result_is_never_a_pass(self):
         for done in (subprocess.CompletedProcess([], 2, "", "x.exe: the program has not answered for 5 s"), subprocess.CompletedProcess([], 0, "", "")):
             with mock.patch("private_desktop.run", return_value=done), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \

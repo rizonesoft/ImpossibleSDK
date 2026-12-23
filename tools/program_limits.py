@@ -154,7 +154,8 @@ def measure(program, arguments=(), only=None, timeout=600, limits=None):
 
 # ---- inside: Windows only, on the private desktop ----
 def near(program, folder):
-    """The program on a disk of Windows: itself, or a copy in `folder` when it is on a share, as all of WSL is."""
+    """The program on a disk of Windows: itself, or a copy in `folder` when it is on a share, as all of WSL is. The copy
+    is what Windows reads; the program is still told its own path, where it finds the files beside it."""
     if not str(program).startswith("\\\\"):
         return str(program)
     copy = Path(folder) / str(program).rpartition("\\")[2]
@@ -162,8 +163,19 @@ def near(program, folder):
     return str(copy)
 
 
+def sweep(room):
+    """Takes away what runs left that were stopped from outside, a day later, when none of them can still be going."""
+    for left in room.parent.glob("impossible-limits-*"):
+        try:
+            old = time.time() - left.stat().st_mtime > 24 * 3600
+        except OSError:
+            continue
+        if old and left != room:
+            shutil.rmtree(left, ignore_errors=True)
+
+
 class Program:
-    def __init__(self, command, home=None, folder=None):
+    def __init__(self, command, home=None, image=None):
         import ctypes as c
         from ctypes import wintypes as w
         self.c, self.w = c, w
@@ -179,7 +191,7 @@ class Program:
         self.started = self.now()
         # It starts as from its own folder and with empty user folders: it reads and writes no settings of a person.
         own = {name: str(home) for name in ("LOCALAPPDATA", "APPDATA", "TEMP", "TMP")} if home else {}
-        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, env={**os.environ, **own}, cwd=folder or Path(command[0]).parent)
+        self.child = subprocess.Popen(command, stdin=subprocess.DEVNULL, env={**os.environ, **own}, cwd=Path(command[0]).parent, executable=image)
         self.handle = w.HANDLE(int(self.child._handle))
         self.window = None
         self.restless = self.ticks = False
@@ -439,12 +451,12 @@ def inside(command, only, limits):
     result = {"file_kb": -(-Path(command[0]).stat().st_size // 1024)}
     program, room = None, tempfile.mkdtemp(prefix="impossible-limits-")
     try:
-        home, folder = Path(room) / "home", Path(command[0]).parent
+        sweep(Path(room))
+        home, image = Path(room) / "home", near(command[0], room)
         home.mkdir()
-        command = [near(command[0], room), *command[1:]]
         starts, waits = [], []
         while True:
-            program = Program(command, home, folder)
+            program = Program(command, home, image)
             starts.append(program.open())
             waits += program.waits
             if only == "resources" or starts[-1] <= limits["first_picture_ms"] or len(starts) == STARTS:
