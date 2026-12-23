@@ -344,13 +344,17 @@ A header check fails when a header a shipping target exports declares a Windows 
 **Needs:** windows-host
 **Surface:** no
 
+> **Started:** 2026-12-23
+
+**Threat model:** A slip in the source of a part, of this repository or of one that is admitted, not an attack on the build. A part may include the private header, name a private or a Windows function by hand, or bring one in through a macro or a header. Each is refused with the name of the part. An object without a receipt of its source is refused already.
+
 **Build order:**
 
 1. Find the existing check in `tests/test_parts.py` (the freestanding allow-list). Done when: the code that applies it to `ui` is named in the commit.
 2. Apply it to every part. Done when: each portable part passes alone.
 
 - [ ] Build each portable part in `tests/test_parts.py` without `${CMAKE_BINARY_DIR}/generated/im_private.h` on its include path. Done when: a part that includes it fails to compile. Cheaper substitute: a review rule.
-- [ ] Apply the no-import, no-undefined-symbol check to every part in `parts.json` that is not in `windows_layer`. Done when: `llvm-nm -u` of each part's objects lists only allow-listed symbols. Cheaper substitute: checking `ui` only.
+- [ ] Apply the no-import, no-undefined-symbol check to every part in `parts.json` that is not in `windows_layer`. Done when: `llvm-nm -u` of each part's objects lists only allow-listed symbols. Cheaper substitute: checking `ui` only. **Corrected 2026-12-23: `cxx` says `"portable": false`, because it stands on the runtime and calls the public functions of `base`. Its list of names is held by `test_cxx_needs_inventory_and_planted_undef_refusal`, and this section holds that it is the only part that says so.**
 - [ ] Fail when a portable part has an undefined `im$` symbol in `tools/link_check.py`. Done when: a planted part that uses a private name fails with the portable-part diagnostic. Cheaper substitute: the generic one.
 - [ ] Commit: `tests: every portable part is checked`
 
