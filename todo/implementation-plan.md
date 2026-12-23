@@ -58,10 +58,10 @@ Sections: 65 | Checklist items: 360
 | [x]    | D09 T02 §6  | Private-name import library                       | windows-host                  | 6     |
 | [x]    | D09 T02 §7  | Link only objects built here                      | windows-host                  | 5     |
 | [x]    | D09 T02 §8  | Private names only in the Windows layer           | windows-host                  | 4     |
-| [ ]    | D09 T02 §9  | Source check for Windows headers                  | none                          | 6     |
+| [x]    | D09 T02 §9  | Source check for Windows headers                  | none                          | 6     |
 | [x]    | D09 T02 §10 | Markers on untyped pointers in headers            | none                          | 5     |
 | [x]    | D09 T02 §11 | Exported-header check                             | windows-host                  | 6     |
-| [ ]    | D09 T02 §12 | Portable parts stay portable                      | windows-host                  | 4     |
+| [x]    | D09 T02 §12 | Portable parts stay portable                      | windows-host                  | 4     |
 | [x]    | D09 T02 §13 | One effective tier for build and packaging        | windows-host                  | 5     |
 | [ ]    | D09 T02 §14 | Planted cases and accepted controls               | windows-host                  | 9     |
 | [x]    | D09 T03 §1  | The GPU tier entry in the tier list               | windows-host                  | 6     |
@@ -364,6 +364,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 106/302 verified sections, 66 ready to run now.
+Progress: 108/302 verified sections, 65 ready to run now.
 
-Checklist: 763/2156 items completed (includes Commit items).
+Checklist: 764/2156 items completed (includes Commit items).
