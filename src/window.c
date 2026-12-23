@@ -784,11 +784,17 @@ void im_win_test_pointer_sample(const POINT *point) {
     if (point) g_pointer_sample = *point;
 }
 
+static bool pointer_point(POINT *pt) {
+    if (g_have_pointer_sample) {
+        *pt = g_pointer_sample;
+        return true;
+    }
+    return GetCursorPos(pt) != 0;
+}
+
 bool im_window_pointer_position(int *x, int *y) {
     POINT pt;
-    if (!x || !y || g_test_fail_cursor_pos) return false;
-    if (g_have_pointer_sample) pt = g_pointer_sample;
-    else if (!GetCursorPos(&pt)) return false;
+    if (!x || !y || g_test_fail_cursor_pos || !pointer_point(&pt)) return false;
     *x = pt.x;
     *y = pt.y;
     return true;
@@ -796,7 +802,7 @@ bool im_window_pointer_position(int *x, int *y) {
 
 static void apply_fullscreen_cursor(im_window_state *st) {
     POINT pt;
-    if (GetCursorPos(&pt) && WindowFromPoint(pt) == st->native)
+    if (pointer_point(&pt) && WindowFromPoint(pt) == st->native)
         SetCursor(st->hide_cursor ? NULL : st->cursor);
 }
 
@@ -1148,16 +1154,15 @@ static void finish_window_teardown(im_window *window) {
         if (g_capture_owner == st) g_capture_owner = NULL;
         st->closing = true;
         window->active = false;
+        /* Held until the state is freed. A step below can bring a message back to the window, as WindowFromPoint does
+           with its hit test, and the end of that message must not start a second teardown of the same state. */
+        st->dispatch_depth++;
         if (window->failed && !st->opening && window->event) {
-            st->dispatch_depth++;
             window->event(window, &(im_event){.kind = IM_WINDOW_FAILED});
-            st->dispatch_depth--;
         }
         detach_window_worker(st);
         detach_window_uia(st);
-        st->dispatch_depth++;
         im_win_popup_dismiss_for_owner(window);
-        st->dispatch_depth--;
         HWND native = st->native;
         if (native) {
             if (st->hide_cursor) {
