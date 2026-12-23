@@ -42,6 +42,7 @@
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/sudoku/banner-light.png", "consumer": "Sudoku", "to": "identity/banner-light.png"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/sudoku/social-preview.png", "consumer": "Sudoku", "to": "identity/social-preview.png"},
     {"kind": "pin", "owner": "ImpossibleSDK", "from": "tools/app_build.py", "consumer": "Screensavers", "to": "sdk.json"},
+    {"kind": "pin", "owner": "ImpossibleSDK", "from": "tools/app_build.py", "consumer": "Heliograph", "to": "sdk.json"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "icons/color/256/screensavers.png", "consumer": "Screensavers", "to": "identity/icon-256.png"},
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "icons/color/64/screensavers.png", "consumer": "Screensavers", "to": "identity/icon-64.png"},
     {"kind": "copy", "owner": "ImpossibleSDK", "from": "icons/regular", "consumer": "Iodine", "to": "symbols/regular"},
