@@ -373,10 +373,11 @@ class Pictures(unittest.TestCase):
         bottom, right = "is cut at its bottom edge", "is cut at its right edge"
         for stands, says in ((lambda x, y: 40 < x < 100 and y > 180, bottom), (lambda x, y: 40 < x < 121 and y > 180, bottom), (lambda x, y: 20 < x < 180 and y > 180, bottom),  # buttons
                              (lambda x, y: 40 < y < 121 and x > 150, right), (lambda x, y: y > 180, None),  # one at the side, and a status bar
-                             *((lambda x, y, deep=deep: 40 < y < 81 and x >= 200 - deep, right) for deep in (60, 89, 90, 120, 170)),  # one that is longer than half of the window
-                             *((lambda x, y, deep=deep: 40 < x < 121 and y >= 200 - deep, bottom) for deep in (90, 120, 170)),
+                             *((lambda x, y, deep=deep: 40 < y < 81 and x >= 200 - deep, right) for deep in (60, 89, 90, 120, 170, 179, 180, 184, 190, 199)),  # one that is longer than half of the window
+                             *((lambda x, y, deep=deep: 40 < x < 121 and y >= 200 - deep, bottom) for deep in (90, 120, 170, 180, 190, 199)),
                              (lambda x, y: y < 30 or 60 < x < 120, None), (lambda x, y: y == 30 or 60 < x < 120 and y > 30, None),  # a pane up to a bar, and up to a line
                              (lambda x, y: 40 < y < 81 and x >= 80 or 90 < x < 95 and 25 < y < 41, right),  # what stands beside it is no bar
+                             (lambda x, y: 40 < y < 81, None), (lambda x, y: 60 < x < 120 and y != 90, "is cut at its top edge"),  # one that goes all the way, and two with a step of ground between
                              (lambda x, y: x < 60, None), (lambda x, y: x < 60 or x > 150, None),  # a pane at one side, and at both
                              (lambda x, y: x < 60 or x > 150 or (80 < x < 130 and 20 < y < 60), None),  # and something in the middle one
                              (lambda x, y: x == 70 or (40 < x < 121 and y > 180), bottom), (lambda x, y: x == 70 or (40 < x < 100 and y > 180), bottom),  # a line that goes into a button
@@ -892,6 +893,29 @@ class Family(unittest.TestCase):
             text = (ROOT / "site" / page).read_text(encoding="utf-8")
             self.assertIn("{{family}}", text)
             self.assertNotRegex(text, r"https://\w+\.impossibleos\.co")
+
+    def test_readme_list_that_cannot_be_read_ends_each_command_with_its_reason(self):
+        import app_build
+        import new_app
+        site_build, real = site_tool(), program_pages.family
+        with tempfile.TemporaryDirectory() as folder:
+            root, broken = Path(folder), Path(folder) / "broken.json"
+            sample_program.make(root / "program")
+            broken.write_bytes(b"\xff")
+
+            def command(module, *arguments):
+                with mock.patch.object(sys, "argv", [module.__name__, *arguments]):
+                    module.main()
+            for path in (root / "none.json", broken, root):  # not there, no text, and an error of the file system
+                for name, run, error in (("site", lambda: site_build.Site(ROOT, ROOT / "build/none", run=False), site_build.Drift),
+                                         ("readme", lambda: command(program_pages, "readme", str(root / "program")), SystemExit),
+                                         ("build", lambda: app_build.hold_pages(root / "program", root, pictures=False), SystemExit),
+                                         ("new", lambda: command(new_app, str(root / "Fresh"), "--label", "Fresh", "--tier", "0", "--license", str(ROOT / "LICENSE")), SystemExit)):
+                    with self.subTest(name, path=path.name), mock.patch.object(program_pages, "family", lambda *_, path=path: real(path)), \
+                            contextlib.redirect_stderr(io.StringIO()) as told, self.assertRaises(error) as ended:
+                        run()
+                    self.assertIn("the list of the family cannot be read", str(ended.exception) + told.getvalue())
+            self.assertFalse((root / "Fresh").exists())
 
     def test_readme_header_and_home_page_have_the_members_of_the_list_and_no_other(self):
         site_build = site_tool()

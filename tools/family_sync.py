@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Does what the repositories take from each other still fit? The rows stand in site/family.json. Stdlib only.
 
-    python3 tools/family_sync.py status       every row: in step, behind, changed, missing, gone or unreachable
+    python3 tools/family_sync.py status       every row: in step, behind, changed, missing, gone, unreachable, or in part
     python3 tools/family_sync.py check        the same, and exit code 1 when a row is not in step
     python3 tools/family_sync.py repair DIR --repository OWNER/NAME [--pins --proof COMMAND ...]
                                               put right what this one repository is behind in, on its main branch
 
 A repository is read at the newest commit of its main branch, never in its working tree, where unreleased work stands.
 Where the checkout beside this one has that commit it is read there, otherwise in a copy of its own in the cache.
+A website with `turns` is too large to be read at once: what was read of it fits, and in part is no pass.
 Only repair writes, and only into the one checkout it is given. When nobody answers, the last good copy is read and that is said.
 """
 import argparse
@@ -251,6 +252,7 @@ class Family:
     def __init__(self, data, beside=SDK.parent, cache=None, get=None, now=None, addresses=None, there=None):
         self.data, self.get, self.addresses = data, get or program_pages._get, addresses or {}
         self.there = there or web.there
+        self.partly = []  # what repair() could look at in part only
         self.on_github = os.environ.get("GITHUB_ACTIONS") == "true"
         self.now = now or datetime.datetime.now(datetime.timezone.utc)
         self.cache = Path(cache) if cache else Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "impossible-family"
@@ -409,7 +411,7 @@ class Family:
         part = f"{len(look)} of {len(files)} files were read this time" if "from" not in row and len(look) < len(files) else ""
         said = [f"{len(old)} of {len(files)} files: {'; '.join(old[:3])}" if old else "", f"links that lead nowhere: {', '.join(gone[:3])}" if gone else "",
                 f"nobody answered for {len(unknown)} of {len(files)} files: {'; '.join(unknown[:3])}" if unknown else "", f"no answer from {', '.join(silent[:3])}" if silent else "", part]
-        return "changed" if old or gone else "unreachable" if unknown or silent else "in step", "; ".join(filter(None, said))
+        return "changed" if old or gone else "unreachable" if unknown or silent else "in part" if part else "in step", "; ".join(filter(None, said))
 
     def docs(self, row):
         """Each guide names its sources and the day it was read against them, on its first line. It is never rewritten here."""
@@ -550,14 +552,16 @@ class Family:
                 continue
             rows = [r["to"] for r in self.data["rows"] if r["consumer"] == name and r["kind"] in ("copy", "made")]
             files = self.repos[name].files()
-            given = set()
+            given = {}  # (who has it from here, where it stands there): where it stands here
             for r in self.data["rows"]:
                 if r["owner"] == name and r["consumer"] != name and r["kind"] == "copy" and not isinstance(self.repos.get(r["consumer"]), (Exception, type(None))):
                     has = self.repos[r["consumer"]].files(r["to"])
-                    given |= {(blob, r["consumer"]) for path, blob in files.items() if _under(path, r["from"]) and has.get(r["to"] + path[len(r["from"]):]) == blob}
+                    given |= {(r["consumer"], there): path for path, blob in files.items() if _under(path, r["from"]) and has.get(there := r["to"] + path[len(r["from"]):]) == blob}
+            taken = {(taker, path) for (taker, _), path in given.items()}
             for path, blob in files.items():
-                # Where another really has it from here, that one's copies say nothing about this one. What a third one owns still does.
-                of = [w for w in whose.get(blob, ()) if w[0] != name and (blob, w[0]) not in given]
+                # A copy that another really has from here is no source, and this file is none of the one that took it. The same bytes at
+                # any other place, there or here, are not settled by that row.
+                of = [w for w in whose.get(blob, ()) if w[0] != name and w not in given and (w[0], path) not in taken]
                 if of and path.lower().endswith(TAKEN) and not any(_under(path, to) for to in rows):
                     found.append((name, path, *of[0]))
         folders = {}
@@ -659,6 +663,9 @@ def repair(family, name, root, pins=False, proof=None):
         word, more = family.judge(row)
         if word == "in step":
             continue
+        if word == "in part":
+            family.partly.append(f"{said}: {more}")
+            continue
         if word == "unreachable":
             unknown.append(f"{said}: {more}")
             continue
@@ -755,7 +762,9 @@ def main():
             print(f"::warning::{text}")
         for text in unknown:
             print(f"::warning::not known: {text}")
-        program_repair.tell(args.repository, left, sure=not unknown, title=f"{TITLE}: the pins" if args.pins else TITLE)
+        for text in family.partly:  # what was not read today may be wrong, so an older issue stays open
+            print(f"::notice::{text}")
+        program_repair.tell(args.repository, left, sure=not (unknown or family.partly), title=f"{TITLE}: the pins" if args.pins else TITLE)
         return int(bool(unknown))  # nobody answered, so nobody looked
     family = Family(load())
     said = family.status(private=not args.public)

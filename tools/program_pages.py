@@ -527,6 +527,8 @@ def main():
             old, what = screenshots(args.program, args.built, write=not args.check), "screenshot"
     except PageError as error:
         raise SystemExit("\n".join(f"error: {fault}" for fault in error.faults))
+    except NotLooked as error:
+        raise SystemExit(f"error: {error}")
     if args.check and old:
         raise SystemExit("\n".join(f"error: {what} {name} is old: run python3 tools/program_pages.py {args.command} {args.program}" for name in old))
     print(f"{args.command}: {', '.join(old) + ' written' if old else 'as it should be'}")

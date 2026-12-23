@@ -1,7 +1,9 @@
 """What the repositories take from each other, on real git repositories: each planted difference is found and named by its row."""
+import contextlib
 import copy
 import datetime
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -300,6 +302,12 @@ class Rows(Case):
         self.commit("Owner", {"back/mine.svg": "of the taker"})
         self.data["rows"].append({"kind": "copy", "owner": "Taker", "from": "from/else", "consumer": "Owner", "to": "back", "part": True})
         self.assertIn(before[0], self.odd())
+        # Nor does a copy of the same bytes that did go there: it settles that one place there and that one here.
+        self.commit("Taker", {"from/else/mine.svg": "a"})
+        self.commit("Owner", {"back/mine.svg": "a"})
+        self.assertEqual([(path, word) for path, word in self.odd() if path.startswith("from")], [before[0]])
+        self.commit("Taker", {"from/else/mine.svg": "of the taker"})
+        self.commit("Owner", {"back/mine.svg": "of the taker"})
         # The one that has it from here is no source of it, under whichever name the same bytes stand here.
         self.data["owned"].append({"owner": "Third", "path": "here"})
         self.data["rows"].append({"kind": "copy", "owner": "Owner", "from": "art/a.svg", "consumer": "Taker", "to": "from/else/taken.svg"})
@@ -597,6 +605,7 @@ class Docs(Case):
         every = [f"{n:03}.svg" for n in range(300)] + ["index.html", "404.html"]
         self.data["rows"] = [{"kind": "live", "owner": "Taker", "consumer": "Taker", "to": "https://taker.example/", "names": ["tools/names.py"], "turns": 52}]
         self.assertEqual(family_sync.check_rows(self.data), [])
+        wrong = set()
         head = self.commit("Taker", {"tools/names.py": f"import json\nprint(json.dumps({every!r}))\n"}, days=0)
         first = f'<a href="https://github.com/rizonesoft/Taker/commit/{head}">x</a><a href="299.svg">y</a>'.encode()
         data = {name: name.encode() for name in every} | {"index.html": first}
@@ -606,22 +615,34 @@ class Docs(Case):
         def get(url, token=None):
             name = url.removeprefix("https://taker.example/").partition("?")[0] or "index.html"
             asked.append(name)
-            return (200, site) if name == "site.json" else (404, data["404.html"]) if name.startswith("nothing") else (200, data[name])
+            return (200, site) if name == "site.json" else (404, data["404.html"]) if name.startswith("nothing") else (200, b"old" if name in wrong else data[name])
         seen = set()
         with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
             for day in range(7):  # 302 files, 50 of them a day
                 asked.clear()
                 with mock.patch.object(family_sync.Family, "_turn", lambda family, files, most, day=day, turn=family_sync.Family._turn: (setattr(family, "now", family.now + datetime.timedelta(days=day)), turn(family, files, most))[1]):
                     word, said = self.one(get=get, there=lambda url: 200)
-                self.assertEqual(word, "in step")
+                self.assertEqual(word, "in part")  # what was read fits, and that is no pass
                 self.assertRegex(said, r"^4\d of 302 files were read this time$|^50 of 302 files were read this time$|^4[4-6] of 302 files were read this time$")
                 self.assertLessEqual(len(asked), 55)
                 seen |= set(asked)
         self.assertLessEqual(set(every) - {"404.html"}, seen)
         asked.clear()
         with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": ""}):  # not from the computer of a person
-            self.assertEqual(self.one(get=get, there=lambda url: 200), ("in step", "2 of 302 files were read this time"))
+            self.assertEqual(self.one(get=get, there=lambda url: 200), ("in part", "2 of 302 files were read this time"))
         self.assertLessEqual(len(asked), 4)
+        with mock.patch.object(family_sync, "Family", lambda *_: self.family), mock.patch.object(family_sync, "load", lambda: self.data), \
+                mock.patch.object(sys, "argv", ["family_sync.py", "check"]), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(family_sync.main(), 1)
+        for name in ("000.svg", "150.svg", "299.svg"):  # the first, the middle and the last one: each is found on its day, and on no other day is the site in step
+            wrong.clear()
+            wrong.add(name)
+            words = []
+            with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+                for day in range(7):
+                    with mock.patch.object(family_sync.Family, "_turn", lambda family, files, most, day=day, turn=family_sync.Family._turn: (setattr(family, "now", family.now + datetime.timedelta(days=day)), turn(family, files, most))[1]):
+                        words.append(self.one(get=get, there=lambda url: 200)[0])
+            self.assertEqual(sorted(words), ["changed"] + ["in part"] * 6, name)
 
     def test_docs_website_that_says_nothing_is_not_asked_for_every_file(self):
         asked = []
@@ -733,7 +754,9 @@ class Docs(Case):
                 self.assertEqual(self.one(), ("changed", "docs/guide/a.md tools/run.py has no --gone"))
 
     def test_docs_option_is_one_that_the_tool_takes(self):
-        words = {'gone.add("--slow")': False, 'if "--slow" in sys.argv:\n    print("it went")\n    sys.exit(2)': False, 'for a in sys.argv[1:]:\n    if a == "--slow":\n        print("x")\n        raise SystemExit(1)': False,
+        words = {'GONE = "gone"\nif "--slow" in sys.argv: raise SystemExit(GONE)': False, 'CODE = 2\nif "--slow" in sys.argv: sys.exit(CODE)': False, 'if "--slow" in sys.argv: sys.exit("no {}".format(1))': False,
+                 'if "--slow" in sys.argv: raise Gone': False, 'if "--slow" in sys.argv: sys.exit("no " + why)': False, 'if "--slow" in sys.argv: sys.exit(-1)': False, 'if "--slow" in sys.argv: sys.exit(slow())': True, 'if "--slow" in sys.argv: raise SystemExit': True,
+                 'gone.add("--slow")': False, 'if "--slow" in sys.argv:\n    print("it went")\n    sys.exit(2)': False, 'for a in sys.argv[1:]:\n    if a == "--slow":\n        print("x")\n        raise SystemExit(1)': False,
                  'if "--slow" in names: pass': False, 'def f(argv):\n    if "--slow" in argv: return 2': False, 'if "--slow" in sys.argv:\n    print(1)\n    sys.exit(0)': True, 'if "--slow" not in sys.argv: sys.exit("say --slow")': True,
                  'add = parser.add_argument\nadd("--slow")': True, 'rest = sys.argv[1:]\nwhile rest:\n    a = rest.pop(0)\nslow = "--slow" in rest': True, 'if sys.argv[1:] == ["--slow"]: pass': True,
                  'GONE = {"--slow"}': False, 'GONE = ["--slow"]': False, 'if "--slow" in sys.argv: sys.exit(2)': False, 'if "--slow" in sys.argv:\n    raise SystemExit("gone")': False,

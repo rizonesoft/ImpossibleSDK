@@ -116,11 +116,6 @@ def best_round(measure, limit, rounds=ROUNDS):
     return best
 
 
-def decided(times, limit):
-    """More than half of all the answers of a round are above the limit, so the median of the whole round is, whatever comes."""
-    return sum(time > limit for time in times) > EACH // 2
-
-
 def up(value):
     """One decimal, rounded up, so that a number above its limit never becomes the limit."""
     return math.ceil(value * 10 - 1e-6) / 10
@@ -317,11 +312,11 @@ class Program:
             time.sleep(0.005)
         return None
 
-    def times(self, kind, limit):
+    def times(self, kind):
         """The times of one round, and the largest share that was drawn. Nothing drawn at all gives no times."""
         times, shares = [], []
         for i in range(EACH * 3):
-            if len(times) == EACH or decided(times, limit):
+            if len(times) == EACH:  # also when the verdict is known before: the next round would begin in the same busy moment
                 break
             at = self.spot(self.turn)
             self.turn += kind != "key"
@@ -367,9 +362,31 @@ class Program:
             raise NotMeasured("Windows gave no processor time")
         return count.value
 
-    def own_cycles(self):
-        """Of each thread that began in the program's own file. Windows has threads of its own in every process: the text
-        service of a private desktop takes 3 to 5 ms in 10 seconds in the first window there."""
+    def idle(self, seconds):
+        """(the cycles of the process while nothing happens, those of them that are the program's own). Windows has threads of its own in
+        every process: the text service of a private desktop takes 3 to 5 ms in 10 seconds in the first window there. What
+        those take is told by their handles, which keep the count of a thread that has ended, and all the rest is the program's."""
+        known = {}
+        start, before = self.together(known)
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            time.sleep(0.05)
+            self.threads(known)
+        stop, after = self.together(known)
+        for thread, _ in known.values():
+            self.kernel.CloseHandle(thread)
+        return stop - start, max(0, stop - start - sum(count - before.get(thread, 0) for thread, count in after.items()))
+
+    def together(self, known):
+        """(the cycles of the process, those of each thread of Windows in it), read while neither changed."""
+        for _ in range(50):
+            count, found = self.cycles(), self.threads(known)
+            if self.cycles() == count:
+                break
+        return count, found
+
+    def threads(self, known):
+        """The cycles of each thread that Windows began, also of one that has ended since it was first seen. `known` has all threads."""
         c, w = self.c, self.w
 
         class Entry(c.Structure):
@@ -382,32 +399,35 @@ class Program:
         self.kernel.QueryThreadCycleTime.argtypes = [w.HANDLE, c.POINTER(c.c_uint64)]
         self.kernel.K32EnumProcessModules.argtypes = [w.HANDLE, c.c_void_p, w.DWORD, c.POINTER(w.DWORD)]
         self.kernel.K32GetModuleInformation.argtypes = [w.HANDLE, w.HMODULE, c.c_void_p, w.DWORD]
-        first, room, module = w.HMODULE(), w.DWORD(), Module()
-        shot = w.HANDLE(self.kernel.CreateToolhelp32Snapshot(4, 0))
-        entry, found = Entry(), {}
+        first, room, module, entry = w.HMODULE(), w.DWORD(), Module(), Entry()
         entry.size = c.sizeof(Entry)
+        if not self.kernel.K32EnumProcessModules(self.handle, c.byref(first), c.sizeof(first), c.byref(room)) or \
+           not self.kernel.K32GetModuleInformation(self.handle, first, c.byref(module), c.sizeof(module)):
+            raise NotMeasured("Windows gave no place of the program in its memory")
+        shot = w.HANDLE(self.kernel.CreateToolhelp32Snapshot(4, 0))
         try:
-            if not self.kernel.K32EnumProcessModules(self.handle, c.byref(first), c.sizeof(first), c.byref(room)) or \
-               not self.kernel.K32GetModuleInformation(self.handle, first, c.byref(module), c.sizeof(module)) or \
-               not self.kernel.Thread32First(shot, c.byref(entry)):
+            more = self.kernel.Thread32First(shot, c.byref(entry))
+            if not more:
                 raise NotMeasured("Windows gave no list of threads")
-            more = True
             while more:
-                if entry.process == self.child.pid:
-                    thread, began, count = w.HANDLE(self.kernel.OpenThread(0x0840, False, entry.thread)), c.c_size_t(), c.c_uint64()
-                    if thread:  # one that ended since the list was made has none
-                        known = c.WinDLL("ntdll").NtQueryInformationThread(thread, 9, c.byref(began), c.sizeof(began), None) == 0 and \
-                            self.kernel.QueryThreadCycleTime(thread, c.byref(count))
-                        self.kernel.CloseHandle(thread)
-                        if not known:
-                            raise NotMeasured("Windows gave no processor time of a thread")
-                        if module.base <= began.value < module.base + module.size:
-                            found[entry.thread] = count.value
+                if entry.process == self.child.pid and entry.thread not in known:
+                    thread, began = w.HANDLE(self.kernel.OpenThread(0x0840, False, entry.thread)), c.c_size_t()
+                    if thread:  # one that ended since the list was made has none, and counts as the program's
+                        if c.WinDLL("ntdll").NtQueryInformationThread(thread, 9, c.byref(began), c.sizeof(began), None):
+                            raise NotMeasured("Windows gave no beginning of a thread")
+                        known[entry.thread] = thread, module.base <= began.value < module.base + module.size
                 more = self.kernel.Thread32Next(shot, c.byref(entry))
         finally:
             self.kernel.CloseHandle(shot)
-        if not found:
+        if not any(own for _, own in known.values()):
             raise NotMeasured("no thread of the program was found")
+        found = {}
+        for number, (thread, own) in known.items():
+            count = c.c_uint64()
+            if not self.kernel.QueryThreadCycleTime(thread, c.byref(count)):
+                raise NotMeasured("Windows gave no processor time of a thread")
+            if not own:
+                found[number] = count.value
         return found
 
     def first_memory(self):
@@ -504,7 +524,7 @@ def inside(command, only, limits):
                 def round_of():
                     if shares:
                         time.sleep(1)  # a busy moment gets time to pass
-                    times, drawn = program.times(kind, limits[f"{kind}_ms"])
+                    times, drawn = program.times(kind)
                     shares.extend(drawn)
                     return times
                 times = best_round(round_of, limits[f"{kind}_ms"])
@@ -519,10 +539,7 @@ def inside(command, only, limits):
         if only != "time" and not result.get("stopped_after_times"):
             program.settle(0.5)
             each = program.cycles_per_ms()
-            own, before = program.own_cycles(), program.cycles()
-            time.sleep(10)
-            result["idle_ms"] = up((program.cycles() - before) / each)
-            result["own_idle_ms"] = up(sum(count - own.get(thread, 0) for thread, count in program.own_cycles().items()) / each)
+            result["idle_ms"], result["own_idle_ms"] = (up(count / each) for count in program.idle(10))
             program.frames()  # one that ended or hangs has used no time either, and is not measured
             result["restless"] = program.restless
             program.act(100)

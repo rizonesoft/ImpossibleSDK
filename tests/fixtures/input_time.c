@@ -2,7 +2,8 @@
    --wait N, --first-wait N, --event-wait N and --start-wait N sleep in each paint, in the first one, before an event is
    handled and before the window, --full paints the whole window for every hover,
    --timer wakes without end, --work keeps a second thread busy a fifth of the time without a timer,
-   --murmur lets one work for 1 ms in each second, --stop keeps a handle for each 100 keys up to key 2,800,
+   --murmur lets one work for 1 ms in each second, --brief starts one for that which then ends,
+   --stop keeps a handle for each 100 keys up to key 2,800,
    --defer N draws the answer to an input only N ms after it, --lose-memory, --lose-handle, --lose-bitmap and
    --lose-window keep one thing for each key, and so for each action of the tool, --warm keeps memory and handles only
    for the first 50 keys, --late loses handles from key 601 on, --still reacts to nothing, --hang N stops answering a
@@ -14,7 +15,7 @@
 #include <windows.h>
 
 static int g_wait, g_first_wait, g_event_wait, g_start_wait, g_defer, g_hang, g_end, g_hover = -1, g_pressed = -1, g_keys;
-static bool g_full, g_timer, g_memory, g_handle, g_bitmap, g_window, g_warm, g_late, g_work, g_murmur, g_stop, g_still, g_asked, g_clock, g_write;
+static bool g_full, g_timer, g_memory, g_handle, g_bitmap, g_window, g_warm, g_late, g_work, g_murmur, g_brief, g_stop, g_still, g_asked, g_clock, g_write;
 
 static im_dirty_rect button(const im_window *window, int index) {
     int w = window->last_width / 4, h = window->last_height / 2;
@@ -96,8 +97,17 @@ static DWORD WINAPI work(void *unused) {
         QueryPerformanceFrequency(&second);
         QueryPerformanceCounter(&start);
         do QueryPerformanceCounter(&now);
-        while (now.QuadPart - start.QuadPart < second.QuadPart / (g_murmur ? 1000 : 50));
+        while (now.QuadPart - start.QuadPart < second.QuadPart / (g_murmur || g_brief ? 1000 : 50));
+        if (g_brief) return 0;
         Sleep(g_murmur ? 999 : 80);
+    }
+}
+
+static DWORD WINAPI hire(void *unused) {
+    (void)unused;
+    for (;; Sleep(999)) {
+        HANDLE one = CreateThread(NULL, 0, work, NULL, 0, NULL);
+        if (one) CloseHandle(one);
     }
 }
 
@@ -120,7 +130,7 @@ int im_main(void) {
         {L"--first-wait", &g_first_wait, NULL}, {L"--event-wait", &g_event_wait, NULL}, {L"--full", NULL, &g_full}, {L"--timer", NULL, &g_timer},
         {L"--lose-memory", NULL, &g_memory}, {L"--lose-handle", NULL, &g_handle}, {L"--lose-bitmap", NULL, &g_bitmap},
         {L"--lose-window", NULL, &g_window}, {L"--warm", NULL, &g_warm}, {L"--late", NULL, &g_late}, {L"--work", NULL, &g_work},
-        {L"--murmur", NULL, &g_murmur}, {L"--stop", NULL, &g_stop}, {L"--end", &g_end, NULL}, {L"--defer", &g_defer, NULL},
+        {L"--murmur", NULL, &g_murmur}, {L"--brief", NULL, &g_brief}, {L"--stop", NULL, &g_stop}, {L"--end", &g_end, NULL}, {L"--defer", &g_defer, NULL},
         {L"--clock", NULL, &g_clock}, {L"--write", NULL, &g_write},
         {L"--still", NULL, &g_still}, {L"--hang", &g_hang, NULL}};
     for (const wchar_t *at = im_command_line(); *at;) {
@@ -134,6 +144,7 @@ int im_main(void) {
         while (*at == L' ') at++;
     }
     if (g_work || g_murmur) CreateThread(NULL, 0, work, NULL, 0, NULL);
+    if (g_brief) CreateThread(NULL, 0, hire, NULL, 0, NULL);
     if (g_start_wait) Sleep((DWORD)g_start_wait);
     if (g_write) {
         wchar_t folder[MAX_PATH];

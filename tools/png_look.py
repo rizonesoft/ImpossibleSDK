@@ -131,7 +131,8 @@ def fault(data):
     for side, (long, far, pixel) in inward.items():
         # A bar or a pane may end at the edge of a window. What stands on a ground there, with the same ground on both sides,
         # is a control or text that is cut, unless it is a pane or a line. Those end nowhere on the ground: both borders go
-        # straight on to the other side of the window, or past its middle to a bar that crosses the ground on both sides.
+        # straight on to the other side of the window, or past its middle to a bar that crosses the ground on both sides. One
+        # step where the ground lies open across the whole of it is an end, and so is the last step before the other side.
         def ends_nowhere(start, end):
             def goes_on(rim, beside, deep):  # where something of its own colour joins it from the side, there is no border
                 own = pixel(rim, deep)
@@ -140,6 +141,8 @@ def fault(data):
             for deep in range(far):
                 if deep > far // 2 and good >= deep * 0.9 and all(_far(pixel(at, deep), pixel(at, deep - 1)) for at in (start - 1, end)):
                     return True
+                if deep and not any(_far(pixel(at, deep), pixel(start - 1, deep)) for at in range(start, end + 1)):
+                    return False
                 good += goes_on(start, start - 1, deep) and goes_on(end - 1, end, deep)
             return good >= far * 0.9
         runs = [[pixel(0, 0), 0, pixel(0, 0), 0]]  # its first colour, its length, its last colour, where it begins

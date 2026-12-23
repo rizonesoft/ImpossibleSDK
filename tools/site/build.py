@@ -66,7 +66,7 @@ class Site:
         self.project = json.loads(self.read("project.json"))
         try:
             self.members = program_pages.family(self.root / "site/family.json")
-        except program_pages.PageError as error:
+        except (program_pages.PageError, program_pages.NotLooked) as error:
             raise Drift(str(error)) from None
         try:
             tiers_doc = tiers_mod.load(self.root / "abi/tiers.json")

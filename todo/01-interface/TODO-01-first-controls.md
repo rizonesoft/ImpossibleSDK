@@ -65,6 +65,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 30 | §30 | One map of what repositories take from each other | §26 | [ ] |
 | 31 | §31 | Docs that name their sources and go stale | §30 | [ ] |
 | 32 | §32 | Repair of what is behind, and one status page | §29, §30, §31 | [ ] |
+| 33 | §33 | Memory that a plain window keeps at first | §24 | [ ] |
 
 ## 1. Exact corner smoothing
 
@@ -758,8 +759,6 @@ Nothing fails when a program is slow: the budgets of `§18` count cycles per pix
 
 **Threat model:** Windows 11 x64. The check starts the program that was just built on a private desktop, so it takes no input from the operator and shows no window on their screen; it stops the whole process tree at the end and at a time limit. The machine may be busy: a slow machine is told apart from a slow program by a measure taken in the same minute and by counts of work, never by a higher limit. No network and no writes outside the build folder.
 
-**Corrected 2026-12-23 (reconciliation 1):** a round has 40 answers, and it ends early only when more than half of the 40 are above the limit, because no later answer can bring the median of the 40 back below it then. The verdict takes three such rounds in a row, one second apart.
-
 **Build order:**
 
 1. Measure a hover, a press and a key in a fixture window, from the message to the picture on the surface, and the start of the program to its first picture. Done when: a planted wait of 60 ms in the paint of the fixture is found.
@@ -783,8 +782,6 @@ A program that leaks or works while nothing happens is not seen by any test of i
 **Surface:** no
 
 **Corrected 2026-12-22 (plan review):** The seven findings of `docs/reviews/01-interface/D01-T01-s24.md` are taken. A number that Windows does not give is a failure with its name and never zero. An action is a hover, a press with its release and a key, each sent so that it returns only when the window has dealt with it; both samples are taken after the window has settled. Processor time is counted in cycles of the process over ten seconds that begin when no picture has come for half a second. Private memory at the start is read when the first picture has settled and before any input. Fixtures are added for a lost window object, a program that ends or hangs, work without a timer, use that stops after the start, and a loss that begins late. After the review of the code: growth above a limit counts only when the next 900 actions, and the 900 after those, bring as much again, because the heap of Windows and a cache that fills grow for a while and then stop (measured on both samples); and a window that draws without end while nothing happens is a fault of its own.
-
-**Corrected 2026-12-23 (reconciliation 1):** the threads that began in the plain fixture take no processor time at all in 10 idle seconds, and the check holds them to that. The 3 to 5 ms that Windows counts for the process are of its text service, `msctfmonitor.dll`, which the first window of a private desktop starts. Handles, drawing objects and window objects count as growing after three spans of 900 actions, as said above. Private memory takes eight, because the heap of Windows was measured: it grows by 1.3 MB in the first 2,800 actions of a plain window, more than 256 KB in each of three spans, and then stops. The result has the growth from 100 to 1,000 actions beside the verdict.
 
 **Threat model:** As `§23`. The numbers are read from outside the process, so a program cannot report a good number for itself. A program may stop or hang during the measure: that is a failure with its name, never a pass.
 
@@ -1013,6 +1010,28 @@ What a machine can put right is put right by the repository that is behind, and 
 - [x] Commit: `tools: each repository repairs what it is behind in, and one page shows the family`
 
 **Test checkpoint:** `python3 -m unittest tests.test_family_sync` exits 0, and each kind of drift is planted, found and repaired.
+
+## 33. Memory that a plain window keeps at first
+
+Private memory of a plain window of the kit grows by 1.3 MB in its first 2,800 actions and then stops, more than 256 KB in each of three spans of 900. `tools/program_limits.py` therefore waits for eight spans before it calls memory a loss, and three are enough for everything else. Filed from `D01 T01 §24` (reconciliation 2, `docs/reviews/01-interface/D01-T01-s24.md`).
+
+**Phase:** 1
+**Needs:** windows-host, display-session
+**Surface:** no
+
+**Threat model:** As `§24`. The measure is taken from outside the program, on a private desktop, and nothing outside the build folder is written.
+
+**Build order:**
+
+1. Find what asks for the memory, with a fixture that leaves out one part at a time: the painter, the presenter, the input queue, the accessibility tree. Done when: the part that keeps the memory is named with its number.
+2. Repair it there, or measure in `tools/program_limits.py` what the heap itself holds beside it. Done when: the plain window passes with three spans.
+
+- [ ] Name what keeps the memory, with a fixture in `tests/fixtures/input_time.c`. Done when: the fixture without that part grows by less than 256 KB from action 100 to 1,000. Cheaper substitute: a guess from the size of the steps.
+- [ ] Repair it in the part that owns it, or tell the heap's own reserve apart in `tools/program_limits.py`. Done when: the plain window keeps less than 256 KB in each span after the first 100 actions. Cheaper substitute: more actions before the first sample.
+- [ ] Set `SPANS` of `tools/program_limits.py` to three for memory too. Done when: a fixture that keeps 512 KB in each of three spans and then stops fails, and the plain window passes 20 times in a row. Cheaper substitute: one pass.
+- [ ] Commit: `tools: memory that is lost is found after three spans too`
+
+**Test checkpoint:** `python3 -m unittest tests.test_program_limits` exits 0 on Windows, and a mutation back to eight spans fails.
 
 ## Verification
 

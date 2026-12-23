@@ -101,21 +101,23 @@ class Verdict(unittest.TestCase):
         self.assertEqual(limits.best_round(lambda: [], 50), [])
         rounds = iter([[205] * 5, [10] * 40])  # a busy moment at the start, however bad, is no verdict
         self.assertEqual(limits.best_round(lambda: next(rounds), 50), [10] * 40)
-        rounds = iter([[205] * 21, [300] * 21, [204] * 21, [10] * 40])
-        self.assertEqual(limits.best_round(lambda: next(rounds), 50), [204] * 21)
+        rounds = iter([[205] * 40, [300] * 40, [204] * 40, [10] * 40])
+        self.assertEqual(limits.best_round(lambda: next(rounds), 50), [204] * 40)
 
-    def test_a_round_ends_early_only_when_no_later_answer_can_change_its_verdict(self):
-        for slow in range(41):  # so many slow answers first, however slow, and then quick ones up to 40
-            whole, taken = [10] * (40 - slow), [5000] * slow
-            times = next((taken[:i] for i in range(slow + 1) if limits.decided(taken[:i], 50)), taken + whole)
-            self.assertEqual(statistics.median(times) > 50, slow > 20 or statistics.median(taken + whole) > 50, slow)
-            self.assertEqual(len(times), 21 if slow > 20 else 40)
-        program = limits.Program.__new__(limits.Program)  # the first 15 of a round meet a busy moment, and so in every round
-        program.turn, answers = 0, iter(([205] * 15 + [10] * 25) * 3)
-        with mock.patch.multiple(limits.Program, spot=mock.Mock(return_value=0), settle=mock.Mock(), send=mock.Mock(), release=mock.Mock(),
-                                 answer=lambda *_: (next(answers), 0.1)):
-            times = limits.best_round(lambda: program.times("hover", 50)[0], 50)
-        self.assertEqual((len(times), statistics.median(times)), (40, 10))
+    def test_every_round_has_its_40_answers_whatever_the_first_of_them_say(self):
+        def round_of(answers, kind):
+            program = limits.Program.__new__(limits.Program)
+            program.turn, said, taken = 0, iter(answers), []
+            with mock.patch.multiple(limits.Program, spot=mock.Mock(return_value=0), settle=mock.Mock(), send=mock.Mock(), release=mock.Mock(),
+                                     answer=lambda *_: (next(said), 0.1)):
+                times = limits.best_round(lambda: taken.append(program.times(kind)[0]) or taken[-1], 50)
+            self.assertEqual([len(each) for each in taken], [40] * len(taken))
+            return len(taken), statistics.median(times)
+        for kind in ("hover", "press", "key"):
+            with self.subTest(kind):
+                self.assertEqual(round_of(([205] * 15 + [10] * 25) * 3, kind), (1, 10))
+                self.assertEqual(round_of([60] * 63 + [10] * 57, kind), (3, 10))  # a busy moment of 63 answers, which leaves the third round whole
+                self.assertEqual(round_of([60] * 120, kind), (3, 60))
 
     def test_a_time_above_its_limit_is_no_verdict_on_a_computer_that_is_too_busy(self):
         limits.too_busy([])
@@ -236,8 +238,11 @@ class RealWindow(unittest.TestCase):
                     self.assertAlmostEqual(found[name], each, delta=each * 0.05, msg=found)
 
     def test_resources_a_little_work_while_nothing_happens_is_seen_below_the_limit_too(self):
-        found = limits.measure(FIXTURE, ["--murmur"], only="resources")  # 1 ms in each of the 10 seconds
-        self.assertGreater(found["own_idle_ms"], 1, found)
+        for how in ("--murmur", "--brief"):  # 1 ms in each of the 10 seconds, by one thread or by one after the other that ends
+            found = limits.measure(FIXTURE, [how], only="resources")
+            with self.subTest(how):
+                self.assertGreater(found["own_idle_ms"], 5, found)
+                self.assertLess(found["own_idle_ms"], 30, found)
 
     def test_resources_private_memory_after_the_first_picture_is_what_windows_says(self):
         # The number of the result, taken as the tool takes it, between two readings of PowerShell that are the same.

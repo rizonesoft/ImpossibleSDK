@@ -112,6 +112,26 @@ def options_of(source):
     words = lambda parts: {n.value for part in parts for n in ([part, *part.elts] if isinstance(part, (ast.Tuple, ast.List, ast.Set)) else [part])  # noqa: E731
                            if isinstance(n, ast.Constant) and isinstance(n.value, str) and re.fullmatch(r"--[\w-]+", n.value)}
 
+    held = {}  # the values that each name is given
+    for node in nodes:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                held.setdefault(named(target), []).append(node.value)
+
+    def wrong(value, seen=()):
+        """Whether to leave with this is an error: any word, and any number but 0. What a function gives back may be both."""
+        if isinstance(value, ast.Constant):
+            return bool(value.value)
+        if isinstance(value, ast.Call):  # "...".format(...) and "...".join(...) are words, and str(...) is
+            return isinstance(value.func, ast.Attribute) and wrong(value.func.value, seen) or named(value.func) in ("str", "repr")
+        if isinstance(value, ast.BinOp):
+            return wrong(value.left, seen) or wrong(value.right, seen)
+        if isinstance(value, (ast.IfExp, ast.BoolOp)):
+            return all(wrong(v, seen) for v in ([value.body, value.orelse] if isinstance(value, ast.IfExp) else value.values))
+        if isinstance(value, (ast.Name, ast.Attribute)):
+            return named(value) not in seen and named(value) in held and all(wrong(v, (*seen, named(value))) for v in held[named(value)])
+        return isinstance(value, (ast.JoinedStr, ast.Tuple, ast.List, ast.Dict, ast.UnaryOp))
+
     def stops(statement):
         """With an error: a word or a number other than 0, as Python reads it."""
         what = statement.exc if isinstance(statement, ast.Raise) else statement.value if isinstance(statement, (ast.Expr, ast.Return)) else None
@@ -120,10 +140,10 @@ def options_of(source):
                 return True
             if named(what.func) not in ("exit", "_exit", "SystemExit"):
                 return isinstance(statement, ast.Raise)
-            what = what.args[0] if what.args else None
-        elif not isinstance(statement, (ast.Raise, ast.Return)):
-            return False
-        return isinstance(what, ast.JoinedStr) or isinstance(what, ast.Constant) and bool(what.value) and not (isinstance(statement, ast.Return) and what.value is True)
+            return bool(what.args) and wrong(what.args[0])
+        if isinstance(statement, ast.Raise):
+            return named(what) != "SystemExit"
+        return isinstance(statement, ast.Return) and not (isinstance(what, ast.Constant) and what.value is True) and what is not None and wrong(what)
     refused = {id(n) for node in nodes if isinstance(node, ast.If) and any(map(stops, node.body)) for n in ast.walk(node.test)
                if isinstance(n, ast.Compare) and not any(isinstance(op, (ast.NotIn, ast.NotEq)) for op in n.ops)}
     found = set()

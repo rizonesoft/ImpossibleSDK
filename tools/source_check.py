@@ -123,7 +123,8 @@ def compiled(out, targets):
     objects = {name for name in ask("inputs", "-0", "-E", *targets).split("\0") if name.lower().endswith((".obj", ".o"))}
     ours = [path.resolve() for path in (*(ROOT / name for name in OWN), *(bootstrap.home(p) for p in [part["llvm-mingw"], *bootstrap.sources()]))]
     # A command compiles a file, or takes one in before it, whatever the name of the file ends in, and it defines macros.
-    commands = ask("commands", *targets)
+    # A command that is too long stands in a file of its own, which only this tool of ninja writes out.
+    commands = "\n".join(entry["command"] for entry in json.loads(ask("compdb-targets", "-x", *targets)))
     code = {Path(found[1] or found[2]).name for found in re.finditer(r'\s-(?:include|imacros|include-pch|c)[\s=]+(?:"([^"]+)"|(\S+))', commands.replace("\\", "/"))}
     macros = set(re.findall(r'\s"?-D\s*"?([A-Za-z_]\w*)', commands))
     files, read = set(), set()

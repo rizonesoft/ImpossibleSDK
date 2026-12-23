@@ -397,7 +397,10 @@ def hold_pages(program, out, pictures=True):
         return
     import private_desktop
     import program_pages
-    old, _ = program_pages.check(program, built=out, pictures=pictures and (os.name == "nt" or private_desktop._is_wsl()))
+    try:
+        old, _ = program_pages.check(program, built=out, pictures=pictures and (os.name == "nt" or private_desktop._is_wsl()))
+    except program_pages.NotLooked as error:
+        raise SystemExit(f"error: {error}")
     if old:
         raise SystemExit("\n".join(f"error: {fault}" for fault in old))
 
