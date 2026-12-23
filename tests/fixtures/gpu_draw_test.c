@@ -1475,7 +1475,14 @@ static void removals(void) {
     int wide = 400;
     for (int when = IM_GPU_REMOVED_AT_PRESENT; when <= IM_GPU_REMOVED_NOW; when++) {
         im_test_gpu_remove_device(gpu[0], (im_test_gpu_moment)when);
-        if (when != IM_GPU_REMOVED_NOW) {
+        if (when == IM_GPU_REMOVED_NOW) { /* It is gone before a call of a canvas could tell of it. */
+            im_gpu_buffer *none = NULL;
+            im_test_gpu_get_stats(&after, false);
+            uint32_t calls = after.calls;
+            GONE_NOW(im_gpu_buffer_open(gpu[0], IM_GPU_VERTICES, NULL, 16, &none));
+            im_test_gpu_get_stats(&after, false);
+            SAME(after.calls, calls);
+        } else {
             OK(im_gpu_recreate(gpu[0])); /* It is not lost, so nothing happens, and what waits goes on waiting. */
             others_work(gpu[0], canvas[0]);
         }
@@ -1542,6 +1549,20 @@ static void removals(void) {
     im_test_gpu_remove_device(gpu[0], IM_GPU_REMOVED_AT_PRESENT);
     SAME(im_gpu_canvas_present(canvas[0], false), IM_GPU_LOST);
     SAME(im_gpu_canvas_present(canvas[1], false), IM_GPU_FAILED);
+    /* As many as may wait stay eight when a loss goes before them. */
+    im_gpu_canvas_close(canvas[0]);
+    OK(im_gpu_recreate(gpu[0]));
+    for (int i = 0; i < 8; i++) im_test_gpu_answer_next("ID3D11Device_CreateTexture2D", i % 2 ? E_FAIL_ : UNSUPPORTED_, 0);
+    im_test_gpu_remove_device(gpu[0], IM_GPU_REMOVED_NOW);
+    for (int i = 0; i < 9; i++) {
+        im_gpu_texture *made = NULL;
+        im_gpu_status want = i == 8 ? IM_GPU_OK : i % 2 ? IM_GPU_FAILED : IM_GPU_UNSUPPORTED;
+        SAME(im_gpu_texture_open(gpu[1], &(im_gpu_texture_info){.format = IM_GPU_RGBA8, .width = 4, .height = 4}, &made), want);
+        im_gpu_texture_close(made);
+    }
+    OK(im_gpu_recreate(gpu[0]));
+    OK(im_gpu_canvas_open(gpu[0], &windows[0], &canvas[0]));
+    if (!canvas[0]) return;
     /* What waits for the old device does not reach the new one, and lives as long as the device: here the canvas holds it. */
     im_gpu_canvas_close(canvas[0]);
     OK(im_gpu_recreate(gpu[0]));

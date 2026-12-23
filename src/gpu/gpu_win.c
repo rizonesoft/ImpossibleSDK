@@ -92,12 +92,12 @@ static bool im_gpu_take_fault(im_test_gpu_fault expected) {
 static uint32_t g_gpu_driver = 0u;
 
 /* What the next calls of a thread answer without being made, in the order in which they were asked for. */
-enum { ANSWERS = 8 };
+enum { ANSWERS = 8, PLACES = 2 * ANSWERS }; /* The places above 8 are for im_test_gpu_answer_now, one for each thread. */
 static struct answer {
     uint32_t thread; /* 0 where none is. */
     const char *name; /* NULL once it was given: then the reason waits for GetDeviceRemovedReason. */
     int32_t result, reason;
-} g_gpu_answers[ANSWERS];
+} g_gpu_answers[PLACES];
 static struct told { /* The threads that heard of a loss and have opened no device since. */
     uint32_t thread;
 } g_gpu_told[ANSWERS];
@@ -120,8 +120,8 @@ im_test_gpu_driver im_test_gpu_used_driver(const im_gpu *gpu) {
 
 /* The ones behind it move up, so the first free place is always behind the last that waits. */
 static void forget_answer(int i) {
-    for (; i + 1 < ANSWERS; i++) g_gpu_answers[i] = g_gpu_answers[i + 1];
-    g_gpu_answers[ANSWERS - 1] = (struct answer){0};
+    for (; i + 1 < PLACES; i++) g_gpu_answers[i] = g_gpu_answers[i + 1];
+    g_gpu_answers[PLACES - 1] = (struct answer){0};
 }
 
 void im_test_gpu_answer_next(const char *name, int32_t result, int32_t reason) {
@@ -138,7 +138,7 @@ void im_test_gpu_answer_next(const char *name, int32_t result, int32_t reason) {
 
 void im_test_gpu_answer_now(const char *name, int32_t result) {
     im_mutex_lock(&g_gpu_loader_lock);
-    for (int i = ANSWERS - 1; i > 0; i--) g_gpu_answers[i] = g_gpu_answers[i - 1];
+    for (int i = PLACES - 1; i > 0; i--) g_gpu_answers[i] = g_gpu_answers[i - 1];
     g_gpu_answers[0] = (struct answer){ .thread = GetCurrentThreadId(), .name = name, .result = result };
     im_mutex_unlock(&g_gpu_loader_lock);
 }
@@ -183,7 +183,7 @@ bool im_test_gpu_fails(const char *name) {
     bool asks = same_text(name, "ID3D11Device_GetDeviceRemovedReason"), fails = false;
     im_mutex_lock(&g_gpu_loader_lock);
     count_call(me, name);
-    for (int i = 0; i < ANSWERS && !fails; i++) {
+    for (int i = 0; i < PLACES && !fails; i++) {
         struct answer *next = &g_gpu_answers[i];
         if (next->thread != me || (asks ? next->name != NULL : !next->name || !same_text(next->name, name))) continue;
         int32_t result = asks ? next->reason : next->result;
