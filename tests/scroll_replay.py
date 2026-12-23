@@ -95,7 +95,7 @@ def allowed(run):
     recorder, which is some milliseconds beside that of Windows. That is about what two recordings of the same run differ by."""
     first, last = run["frames"][0], run["frames"][-1]
     way = max(apart(last[1:], frame) for frame in run["frames"]) if len(last) > 4 else apart((*last[1:], 0), first)
-    return max(2, way * (.05 if len(run["inputs"]) > 9 else .02))
+    return max(2, way * (.05 if any(word in ("touch", "pen") for _, word, _ in steps(run)) else .02))
 
 
 def compare(exe, trace, run):

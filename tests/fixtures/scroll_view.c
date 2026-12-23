@@ -3,7 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "ui/controls/scroll_view.h"
+#include "ui/resources.h"
 #include "ui/template.h"
+#include "ui/tree.h"
 
 #define U(n) ((im_fixed)((n) * IM_ONE))
 
@@ -390,6 +392,36 @@ static void test_painting(void) {
     im_layer_destroy(&layers);
 }
 
+/* Default is the theme of what lies around, and in the end that of the window. In each, all that the view paints of its own is
+   the square between the bars, whose brush is transparent in every theme of WinUI (ScrollView_themeresources.xaml:5, :8, :11). */
+static void test_each_theme(void) {
+    static const im_theme windows[] = {IM_LIGHT, IM_DARK, IM_CONTRAST};
+    static const im_requested_theme asked[] = {IM_REQ_THEME_DEFAULT, IM_REQ_THEME_LIGHT, IM_REQ_THEME_DARK};
+    static const im_theme wanted[3][3] = {{IM_LIGHT, IM_LIGHT, IM_DARK}, {IM_DARK, IM_LIGHT, IM_DARK}, {IM_CONTRAST, IM_CONTRAST, IM_CONTRAST}};
+    for (int w = 0; w < 3; w++)
+        for (int a = 0; a < 3; a++) {
+            im_palette window = palette, held;
+            window.theme = windows[w];
+            im_node around = {0}, own = {.parent = &around};
+            around.requested_theme = asked[a]; /* own is Default */
+            im_palette shown = window;
+            shown.theme = im_resources_effective_theme(&own, &window);
+            CHECK(shown.theme == wanted[w][a]);
+            im_scroll_view *v = fresh(&one, 900, 900);
+            (void)im_scroll_view_set_palette(v, &shown, 0u);
+            CHECK(im_engine_states_palette(&v->sm, &held) && held.theme == wanted[w][a]);
+            (void)im_engine_states_go_to(&v->sm, "ScrollBarsSeparatorExpandedWithoutAnimation", 0u);
+            CHECK(square(v, 5000u) == IM_ONE);
+            im_surface s = {.pixels = pixels, .width = 240, .height = 160, .stride = 240, .palette = shown, .scale = IM_ONE};
+            im_fill_argb(&s, (im_rect){0, 0, U(240), U(160)}, (im_radii){0}, 0xFF405060u);
+            CHECK(!im_scroll_view_begin(v, &s)); /* no layers, so no clip */
+            im_scroll_view_end(v, &s, false, 5000u);
+            int other = 0;
+            for (int p = 0; p < 240 * 160; p++) other += (pixels[p] & 0xFFFFFFu) != 0x405060u;
+            CHECK(other == 0);
+        }
+}
+
 static void test_peer(void) {
     im_scroll_view *v = fresh(&one, 200, 500);
     im_peer_tree tree;
@@ -476,6 +508,7 @@ int main(void) {
     test_what_answers_at_each_scale();
     test_right_to_left();
     test_painting();
+    test_each_theme();
     test_peer();
     test_states_are_of_the_template();
     fresh(&one, 200, 1000);

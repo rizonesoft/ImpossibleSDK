@@ -293,6 +293,23 @@ class LivePass(unittest.TestCase):
         self.assertIn(live.NATIVE_DPI, self.commands[-1])
         self.assertEqual(wanted.read_text(), "{}")
 
+    def test_the_recording_comes_back_even_from_a_run_that_failed(self):
+        """It records run after run, so what a failed one leaves says how far it came; it is packed without the tests."""
+        packed = []
+        for code, leaves in ((0, True), (1, True), (1, False)):
+            def ran(command, out):
+                self.commands.append(command)
+                out.mkdir(parents=True)
+                if leaves:
+                    (out / "scroll-trace.json").write_text(f'{{"code": {code}}}')
+                return code, {"outcome": "ran", "exit": code}
+            wanted = self.root / f"trace-{code}-{leaves}.json"
+            got = live.attempt(self.root, SETTINGS, machine=ran, packer=lambda root, tests=True: packed.append(tests) or self.work, scroll_trace=wanted)
+            self.assertEqual(got, code)
+            self.assertIn(live.SCROLL_TRACE, self.commands[-1])
+            self.assertEqual(wanted.read_text() if wanted.is_file() else None, f'{{"code": {code}}}' if leaves else None)
+        self.assertEqual(packed, [False] * 3)
+
     def test_pack_carries_every_binary_the_live_tests_ask_for(self):
         """A live test that asks for a binary the pack leaves out fails on the machine (2026-12-09: test-text.exe and
         test-input-focus.exe were missing), so the pack list is read from tests/test_live.py, not kept by hand."""

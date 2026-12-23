@@ -1,8 +1,29 @@
 /* Plays what a hand did on a real ScrollView to ui/controls/scroll_view.c and says where it stands: one command a line,
    and an answer to each "at" and "key". Numbers are 16.16, times milliseconds. View 0 is played; view 1 lies around it once "outer" was said. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "ui/controls/scroll_view.h"
+
+static void *heap_alloc(void *ctx, size_t n) { (void)ctx; return malloc(n); }
+static void *heap_realloc(void *ctx, void *p, size_t old, size_t n) { (void)ctx; (void)old; return realloc(p, n); }
+static void heap_free(void *ctx, void *p, size_t n) { (void)ctx; (void)n; free(p); }
+
+/* What a screen reader is told after it asked for something: 0 nothing, 1 a place in percent, 2 a step. */
+static void ask(im_scroll_view *v, int what, im_fixed across, im_fixed down) {
+    im_peer_tree tree;
+    im_peer_id id = IM_PEER_NONE;
+    im_peer_info info = {0};
+    im_peer_scroll_info at = {0};
+    if (im_peer_tree_init(&tree, (im_allocator){.alloc = heap_alloc, .realloc = heap_realloc, .free = heap_free}) != IM_PEER_OK) exit(3);
+    if (im_scroll_view_create_peer(v, &tree, IM_PEER_NONE, &id) != IM_PEER_OK) exit(3);
+    int error = what == 1 ? (int)im_peer_scroll_set_percent(&tree, id, across, down) : what == 2 ? (int)im_peer_scroll(&tree, id, (im_peer_scroll_amount)across, (im_peer_scroll_amount)down) : 0;
+    if (im_peer_get_info(&tree, id, &info) != IM_PEER_OK || im_peer_scroll_get(&tree, id, &at) != IM_PEER_OK) exit(3);
+    printf("ask %d %d %d %d %d %d %d %d %d %d\n", error, (int)info.role, at.horizontally_scrollable, at.vertically_scrollable, at.horizontal_percent, at.vertical_percent,
+           at.horizontal_view_size, at.vertical_view_size, v->scroller.axis[0].offset, v->scroller.axis[1].offset);
+    im_scroll_view_destroy(v); /* its peer, not the view */
+    im_peer_tree_destroy(&tree);
+}
 
 int main(void) {
     static im_scroll_view views[2];
@@ -49,6 +70,14 @@ int main(void) {
         } else if (!strcmp(word, "key")) {
             e.kind = IM_INPUT_KEY_DOWN; e.key = (int32_t)a[1]; e.mods = (uint32_t)a[2];
             taken = im_scroll_view_on_event(v, &e, IM_ONE);
+        } else if (!strcmp(word, "mouse")) {
+            e.kind = IM_INPUT_POINTER_MOVE; e.pointer_id = 0u; e.dev_x = (im_fixed)a[1]; e.dev_y = (im_fixed)a[2];
+            taken = im_scroll_view_on_event(v, &e, IM_ONE);
+        } else if (!strcmp(word, "enable")) im_scroll_view_set_enabled(v, a[1], (uint32_t)a[0]);
+        else if (!strcmp(word, "ask")) ask(v, (int)a[1], (im_fixed)a[2], (im_fixed)a[3]);
+        else if (!strcmp(word, "bars")) {
+            (void)im_scroll_view_step(v, (uint32_t)a[0]);
+            printf("bars %d %d\n", (int)im_scroll_view_indicator(v, (uint32_t)a[0]), im_engine_states_sample_fixed(&v->sm, "PART_ScrollBarsSeparator", "Opacity", (uint32_t)a[0], 0));
         } else if (!strcmp(word, "to")) taken = im_scroll_view_scroll_to(v, (im_fixed)a[1], (im_fixed)a[2], true, (uint32_t)a[0]);
         else if (!strcmp(word, "zoom")) taken = im_scroll_view_zoom_to(v, (im_fixed)a[1], (im_fixed)a[2], (im_fixed)a[3], true, (uint32_t)a[0]);
         else if (!strcmp(word, "throw")) { im_scroller_drag_start(s, (uint32_t)a[0]); im_scroller_drag_end(s, (im_fixed)a[1], (im_fixed)a[2], (uint32_t)a[0]); }
