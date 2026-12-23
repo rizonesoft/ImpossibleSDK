@@ -249,6 +249,7 @@ void im_scroll_view_drag_bar(im_scroll_view *ctl, bool dragging, uint32_t now_ms
 
 static bool on_key(im_scroll_view *ctl, int32_t key, uint32_t now_ms) {
     im_scroller_key way;
+    ctl->prefer_mouse = false; /* OnKeyDown: keys show the thin bars */
     switch (key) {
     case IM_VK_UP: way = IM_SCROLLER_UP; break;
     case IM_VK_DOWN: way = IM_SCROLLER_DOWN; break;
@@ -279,12 +280,15 @@ static bool on_touch(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi
     im_scroller *s = &ctl->scroller;
     const uint32_t now = ev->timestamp_ms;
     im_gesture_event g = {0};
-    /* A finger on moving content stops it. */
-    if (ev->kind == IM_INPUT_POINTER_DOWN) im_scroller_hold(s, now);
-    if (ev->device == IM_DEVICE_TOUCH) ctl->prefer_mouse = false;
+    /* A finger on moving content stops it, and shows the bars that were shown last until it moves. */
+    if (ev->kind == IM_INPUT_POINTER_DOWN) {
+        im_scroller_hold(s, now);
+        if (ctl->auto_hide) show(ctl, now);
+    }
     bool used = im_gesture_process(&ctl->gesture, ev, dpi_scale, &g);
     switch (g.kind) {
     case IM_GESTURE_DRAG_START:
+        ctl->prefer_mouse = false; /* bars of a mouse that show already stay until they leave */
         im_scroller_drag_start(s, now);
         return moved(ctl, im_scroller_drag(s, beyond(ctl, g.dx, g.dy), beyond(ctl, g.dy, g.dx)), now) || used;
     case IM_GESTURE_DRAG_DELTA:
@@ -295,6 +299,7 @@ static bool on_touch(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi
         return true;
     case IM_GESTURE_PINCH_START:
     case IM_GESTURE_PINCH_DELTA: {
+        ctl->prefer_mouse = false;
         im_rect place = im_scroll_view_viewport(ctl);
         if (!s->dragging) im_scroller_drag_start(s, now);
         bool did = im_scroller_drag(s, g.dx, g.dy);
@@ -316,7 +321,7 @@ static bool on_touch(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi
 }
 
 static bool on_pen(im_scroll_view *ctl, const im_input_event *ev, im_fixed dpi_scale) {
-    ctl->prefer_mouse = true;
+    if (!ctl->scroller.dragging) ctl->prefer_mouse = true; /* once it takes the content along its bars are those of a finger */
     return on_touch(ctl, ev, dpi_scale);
 }
 
@@ -348,8 +353,10 @@ static bool on_pointer(im_scroll_view *ctl, const im_input_event *ev, im_fixed d
         return false;
     }
     ctl->prefer_mouse = ctl->pointer_inside = true;
+    /* A bar that is not shown is nothing that a pointer can be over: the first move only shows it. */
+    const bool shown = im_scroll_view_indicator(ctl, now) == IM_SCROLL_INDICATOR_MOUSE;
     for (int i = 0; i < 2; i++) {
-        const bool over = has_bar(ctl, i) && contains(im_scroll_view_bar_rect(ctl, i), x, y);
+        const bool over = shown && contains(im_scroll_view_bar_rect(ctl, i), x, y);
         if (ctl->over_bar[i] && !over) hide_later(ctl, now);
         ctl->over_bar[i] = over;
     }
@@ -489,13 +496,14 @@ static im_fixed change(im_peer_scroll_amount amount, im_fixed viewport) {
     }
 }
 
-/* A client of automation gets its answer about the new place at once, so nothing is animated. */
+/* A client of automation gets its answer about the new place at once, so nothing is animated. It moves a view that is turned
+   off as well, as it does in WinUI: what is in it can still be read. Asked for both directions WinUI loses the first of them,
+   because it works out the second from where the view was; here both move, as the pattern says. */
 static im_peer_result peer_scroll(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT void *ctx, im_peer_scroll_amount h, im_peer_scroll_amount v) {
     (void)tree;
     (void)peer;
     im_scroll_view *ctl = (im_scroll_view *)ctx;
     if (!ctl) return IM_PEER_ERR_INVALID;
-    if (!ctl->is_enabled) return IM_PEER_ERR_DISABLED;
     const im_scroller *s = &ctl->scroller;
     const im_fixed dx = change(h, s->axis[0].viewport), dy = change(v, s->axis[1].viewport);
     if ((dx && !im_scroller_max(s, 0)) || (dy && !im_scroller_max(s, 1))) return IM_PEER_ERR_UNSUPPORTED;
@@ -508,7 +516,6 @@ static im_peer_result peer_set(im_peer_tree *tree, im_peer_id peer, IM_CONTEXT v
     (void)peer;
     im_scroll_view *ctl = (im_scroll_view *)ctx;
     if (!ctl) return IM_PEER_ERR_INVALID;
-    if (!ctl->is_enabled) return IM_PEER_ERR_DISABLED;
     const im_fixed percent[2] = {h, v};
     im_fixed to[2];
     for (int i = 0; i < 2; i++) {

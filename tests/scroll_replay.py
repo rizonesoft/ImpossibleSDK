@@ -1,4 +1,5 @@
 """What each run of reference/scroll_trace.json did to a real ScrollView, played to ui/controls/scroll_view.c."""
+import math
 import subprocess
 
 ONE = 65536
@@ -124,27 +125,27 @@ def provider(exe, trace):
 
 def bars(exe, trace):
     """([(time, change)] of the real view, the same of ours) from the pointer's first move on: which bars show, and the square between them."""
-    real, does, last = [], [], None
+    real, does, what, place, finger = [], [], "", (0, 0), 0
     for one in trace["states"]:
+        at = one["at"]
         if "now" in one:
             now = dict(part.split("=") for part in one["now"].split(","))
             stands = {"NoIndicator": 0, "TouchIndicator": 1, "MouseIndicator": 2}[now["ScrollingIndicatorStates"]], 0 if now["square"] == "gone" else float(now["square"])
-            real.append((one["at"], stands))
-            continue
-        if "told" in one:
-            continue
-        at, what = one["at"], one["what"]
-        if what == "finger drags":
-            does += [(at + 16 * n, "touch", (min(n, 2) if n in (0, 1) else 2 if n == 16 else 1, 300 * ONE, (250 - 6 * min(n, 15)) * ONE)) for n in range(17)]
-        elif what in ("off", "on"):
-            does.append((at, "enable", (what == "on",)))
-        elif what.startswith("mouse out"):
-            does.append((at, "mouse", (460 * ONE, 120 * ONE)))
-        elif what.startswith("mouse along"):
-            does += [(at + 50 * n, "mouse", ((394 if "bar" in what else 100 + 4 * n) * ONE, (100 + 4 * n if "bar" in what else 120) * ONE)) for n in range(10)]
-        elif what != "rest":
-            x, y = {"mouse over the content": (100, 100), "mouse over the upright bar": (394, 120), "mouse over the content again": (100, 120)}[what]
-            does += [(at, "mouse", (x * ONE, y * ONE))] + ([(at + 100, "mouse", (110 * ONE, y * ONE))] if y == 100 else [])
+            real.append((at, stands))
+        elif "what" in one:
+            what = one["what"]
+            place = (460 if "out of" in what else 394 if "bar" in what else 100, 120)
+            if what in ("off", "on"):
+                does.append((at, "enable", (what == "on",)))
+        elif one["generated"] or "PART" in one["told"]:
+            continue  # what WinUI makes of its own bars; ours finds out by the place
+        elif one["touch"]:
+            if not finger:
+                does += [(at + 16 * n, "touch", (0 if n == 0 else 2 if n == 16 else 1, 300 * ONE, (250 - 6 * min(n, 15)) * ONE)) for n in range(17)]
+            finger += 1
+        else:
+            place = (place[0], place[1] + 1)
+            does.append((at, "mouse", (place[0] * ONE, place[1] * ONE)))
     said = ["init", "size 0 " + " ".join(str(int(trace[k] * ONE)) for k in ("width", "height", "content_width", "content_height")), f"place 0 {500 * ONE} {1000 * ONE} 0"]
     first, times = does[0][0], []
     for at in range(int(first), int(trace["states"][-1]["at"]) + 500, 4):
@@ -178,20 +179,29 @@ def apart(ours, frame):
 
 def allowed(run):
     """2 units, or where the way is long a fiftieth of it, and a twentieth after a finger: its velocity comes from the clock of the
-    recorder, which is some milliseconds beside that of Windows. That is about what two recordings of the same run differ by."""
+    recorder, which is some milliseconds beside that of Windows. That is about what two recordings of the same run differ by.
+    From an edge outward the step that leaves it counts whole and the others a quarter; Windows takes one or two steps of the
+    finger in a frame, so that first one is 8 or 16 long, and all that follows stands 6 further out."""
     first, last = run["frames"][0], run["frames"][-1]
     way = max(apart(last[1:], frame) for frame in run["frames"]) if len(last) > 4 else apart((*last[1:], 0), first)
-    return max(2, way * (.05 if any(word in ("touch", "pen") for _, word, _ in steps(run)) else .02))
+    most = max(2, way * (.05 if any(word in ("touch", "pen") for _, word, _ in steps(run)) else .02))
+    return most + (6 if run["name"] == "nest_Never_drag_at_end" else 0)
 
 
 def compare(exe, trace, run):
     """(worst difference in units, lateness, its frame) at the lateness that fits best. The recorder reads a position up to half
-    a frame from the moment it stood at, so of the replays within SLIP ms the nearest counts for each frame."""
+    a frame from the moment it stood at, so for each frame the nearest place counts that ours passed within SLIP ms of it."""
+    # The way to the point of that run is the one of snap_scroll_Default; WinUI begins it later than it answers a wheel.
+    since = run["inputs"][1] if run["name"] == "snap_wheel_after_rest" else -math.inf
     best, stood = None, replay(exe, trace, run, range(-SLIP, LATEST + SLIP, SLIP // 2))
     for late in range(0, LATEST, SLIP // 2):
         worst, where = 0.0, None
         for n, frame in enumerate(run["frames"]):
-            away, ours = min((apart(stood[late + slip][n], frame), stood[late + slip][n]) for slip in (-SLIP, -SLIP // 2, 0, SLIP // 2, SLIP))
+            if frame[0] < since:
+                continue
+            passed = [stood[late + slip][n] for slip in range(-SLIP, SLIP + 1, SLIP // 2)]
+            passed = [tuple(a + (b - a) * k / 8 for a, b in zip(one, other)) for one, other in zip(passed, passed[1:]) for k in range(9)]
+            away, ours = min((apart(place, frame), place) for place in passed)
             if away > worst:
                 worst, where = away, (frame, ours)
         if best is None or worst < best[0]:

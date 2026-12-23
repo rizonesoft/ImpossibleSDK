@@ -287,7 +287,8 @@ static bool push(im_scroller *s, int i, int64_t distance, im_scroller_motion mot
     /* The point that a wheel sets out from counts until the view is at rest again. */
     if (a->motion != IM_SCROLLER_TURN || !has_points(a))
         a->left_point = has_points(a) && a->motion == IM_SCROLLER_REST && im_scroller_snapped(s, i, a->offset) == a->offset ? a->offset : IM_FIXED_AUTO;
-    im_fixed goes = keep(heading(a) + distance, 0, im_scroller_max(s, i));
+    const int64_t asked = (int64_t)heading(a) + distance;
+    im_fixed goes = keep(asked, 0, im_scroller_max(s, i));
     im_fixed target = nearest(s, i, goes, motion == IM_SCROLLER_TURN ? a->left_point : IM_FIXED_AUTO);
     /* Another notch on the way to the same snap point starts the turn again. */
     if (target == heading(a) && (motion != IM_SCROLLER_TURN || a->motion != IM_SCROLLER_TURN)) return false;
@@ -305,6 +306,11 @@ static bool push(im_scroller *s, int i, int64_t distance, im_scroller_motion mot
     a->whole = keep(magnitude((int64_t)target - a->offset) + REST_WAY, 0, INT32_MAX);
     a->start_ms = now_ms;
     a->duration_ms = IM_SCROLLER_TURN_MS;
+    /* What the edge cuts off the way it cuts off the time as well. */
+    if (motion == IM_SCROLLER_TURN && goes != asked) {
+        const int64_t part = ratio(IM_SCROLLER_TURN_MS, magnitude((int64_t)goes - a->from), magnitude(asked - a->from));
+        a->duration_ms = part < 1 ? 1u : (uint32_t)part;
+    }
     return true;
 }
 
@@ -598,8 +604,8 @@ static im_fixed glided(im_fixed from, im_fixed to, uint32_t ms, uint32_t lasts) 
     return im_spline_lerp_fixed_ratio(from, to, IM_SCROLLER_GLIDE_X1, IM_SCROLLER_GLIDE_Y1, IM_SCROLLER_GLIDE_X2, IM_SCROLLER_GLIDE_Y2, ms, lasts);
 }
 
-static im_fixed turned(im_fixed from, im_fixed to, uint32_t ms) {
-    return im_lerp_fixed_q30(from, to, im_sine_out_q30_ratio(ms, IM_SCROLLER_TURN_MS));
+static im_fixed turned(im_fixed from, im_fixed to, uint32_t ms, uint32_t lasts) {
+    return im_lerp_fixed_q30(from, to, im_sine_out_q30_ratio(ms, lasts));
 }
 
 bool im_scroller_step(im_scroller *s, uint32_t now_ms) {
@@ -611,7 +617,7 @@ bool im_scroller_step(im_scroller *s, uint32_t now_ms) {
             zoom_now(s, s->zoom_to);
             s->zooming = false;
         } else {
-            zoom_now(s, s->zoom_turned ? turned(s->zoom_from, s->zoom_to, ms) : glided(s->zoom_from, s->zoom_to, ms, s->zoom_duration_ms));
+            zoom_now(s, s->zoom_turned ? turned(s->zoom_from, s->zoom_to, ms, s->zoom_duration_ms) : glided(s->zoom_from, s->zoom_to, ms, s->zoom_duration_ms));
             busy = true;
         }
     }
@@ -622,7 +628,7 @@ bool im_scroller_step(im_scroller *s, uint32_t now_ms) {
             if (ms >= a->duration_ms) {
                 a->offset = a->to;
                 rest(a);
-            } else a->offset = a->motion == IM_SCROLLER_TURN ? turned(a->from, a->to, ms) : glided(a->from, a->to, ms, a->duration_ms);
+            } else a->offset = a->motion == IM_SCROLLER_TURN ? turned(a->from, a->to, ms, a->duration_ms) : glided(a->from, a->to, ms, a->duration_ms);
         } else if (a->motion == IM_SCROLLER_SETTLE || a->motion == IM_SCROLLER_BACK) {
             const int64_t left = (int64_t)(left_after(ms, a->motion == IM_SCROLLER_BACK ? BACK_AFTER_1_MS : SETTLE_AFTER_1_MS) >> 2);
             const int64_t apart = (int64_t)a->from - a->to, drawn = ms > 16000u ? 0 : a->pull * ms / 1000;

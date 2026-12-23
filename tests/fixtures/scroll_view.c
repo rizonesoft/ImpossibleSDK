@@ -61,6 +61,7 @@ static void test_bars_come_and_go(void) {
     CHECK(im_scroll_view_indicator(v, 8500u) == IM_SCROLL_INDICATOR_NONE);
     /* Over the bar they stay for good. Two seconds after the last move beside it they begin to leave, which takes two more. */
     (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 205, 50, 10000u);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 205, 51, 10016u);
     CHECK(im_scroll_view_indicator(v, 58000u) == IM_SCROLL_INDICATOR_MOUSE);
     (void)send(v, IM_INPUT_POINTER_LEAVE, IM_DEVICE_MOUSE, 0, 0, 58000u);
     CHECK(im_scroll_view_step(v, 59999u) && v->hiding);
@@ -68,6 +69,7 @@ static void test_bars_come_and_go(void) {
     CHECK(im_scroll_view_indicator(v, 61999u) == IM_SCROLL_INDICATOR_MOUSE);
     CHECK(im_scroll_view_indicator(v, 62000u) == IM_SCROLL_INDICATOR_NONE);
     (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 205, 50, 62100u);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 205, 51, 62116u);
     (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 50, 50, 62200u);
     (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 51, 50, 63000u);
     CHECK(im_scroll_view_step(v, 64999u) && v->hiding);
@@ -158,6 +160,31 @@ static void test_the_square_between_the_bars(void) {
     CHECK(square(v, 7100u) == 0);
 }
 
+/* A move that finds no bars only shows them, wherever it is: the next one can be over a bar. */
+static void test_the_first_move_onto_a_bar(void) {
+    im_scroll_view *v = fresh(&one, 900, 900);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 205, 50, 1000u);
+    CHECK(im_scroll_view_indicator(v, 1000u) == IM_SCROLL_INDICATOR_MOUSE);
+    CHECK(square(v, 1900u) == 0);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 205, 52, 2000u);
+    CHECK(square(v, 2500u) == IM_ONE);
+}
+
+/* The bars of whatever was used last: a finger that rests shows them again before it moves, and a key shows the thin ones. */
+static void test_whose_bars_show(void) {
+    im_scroll_view *v = fresh(&one, 200, 5000);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 100, 50, 1000u);
+    settle(v, 1010u);
+    CHECK(im_scroll_view_indicator(v, 9000u) == IM_SCROLL_INDICATOR_NONE);
+    (void)send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 100, 100, 9000u);
+    CHECK(im_scroll_view_indicator(v, 9000u) == IM_SCROLL_INDICATOR_MOUSE);
+    v = fresh(&one, 200, 5000);
+    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_MOUSE, 100, 50, 1000u);
+    settle(v, 1010u);
+    CHECK(im_scroll_view_on_event(v, &(im_input_event){.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_DOWN, .timestamp_ms = 9000u}, IM_ONE));
+    CHECK(im_scroll_view_indicator(v, 9000u) == IM_SCROLL_INDICATOR_TOUCH);
+}
+
 static void test_a_finger(void) {
     im_scroll_view *v = fresh(&one, 200, 5000);
     CHECK(!send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 5, 5, 900u));
@@ -174,12 +201,15 @@ static void test_a_finger(void) {
     settle(v, 1220u);
     CHECK(v->scroller.axis[1].offset == held);
     CHECK(im_scroll_view_indicator(v, 7300u) == IM_SCROLL_INDICATOR_NONE);
-    /* A pen that touches does the same, and shows the bars of a mouse. */
+    /* A pen that touches does the same, and shows the bars of a mouse until it takes the content along. */
     v = fresh(&one, 200, 5000);
     (void)send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_PEN, 100, 100, 1000u);
-    (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_PEN, 100, 60, 1016u);
-    CHECK(v->scroller.axis[1].offset == U(32));
-    CHECK(im_scroll_view_indicator(v, 1016u) == IM_SCROLL_INDICATOR_MOUSE);
+    CHECK(im_scroll_view_indicator(v, 1010u) == IM_SCROLL_INDICATOR_MOUSE);
+    for (uint32_t i = 0; i < 3; i++) {
+        (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_PEN, 100, 60 - (int)i, 1016u + i * 16u);
+        CHECK(v->scroller.axis[1].offset == U(32 + (int)i));
+        CHECK(im_scroll_view_indicator(v, 1016u + i * 16u) == IM_SCROLL_INDICATOR_TOUCH);
+    }
 }
 
 /* Contacts that do not end by being lifted over the view, and what comes after them. */
@@ -495,8 +525,9 @@ static void test_peer(void) {
     CHECK(im_peer_scroll_set_percent(&tree, id, U(50), U(50)) != IM_PEER_OK);
     CHECK(v->scroller.axis[0].offset == 0 && v->scroller.axis[1].offset == 0);
     im_scroll_view_set_enabled(v, false, 0u);
-    CHECK(im_peer_scroll(&tree, id, IM_SCROLL_NO_AMOUNT, IM_SCROLL_LARGE_INCREMENT) == IM_PEER_ERR_DISABLED);
-    CHECK(im_peer_scroll_set_percent(&tree, id, IM_FIXED_AUTO, U(50)) == IM_PEER_ERR_DISABLED && v->scroller.axis[1].offset == 0);
+    /* A real ScrollView that is turned off is still moved by a screen reader: what is in it can be read. */
+    CHECK(im_peer_scroll(&tree, id, IM_SCROLL_NO_AMOUNT, IM_SCROLL_LARGE_INCREMENT) == IM_PEER_OK && v->scroller.axis[1].offset == U(100));
+    CHECK(im_peer_scroll_set_percent(&tree, id, IM_FIXED_AUTO, U(50)) == IM_PEER_OK && v->scroller.axis[1].offset == U(200));
     im_scroll_view_destroy(v);
     CHECK(!im_peer_is_alive(&tree, id));
     im_peer_tree_destroy(&tree);
@@ -526,6 +557,8 @@ int main(void) {
     test_bars_of_a_user_who_has_other_settings();
     test_no_bars_without_need();
     test_the_square_between_the_bars();
+    test_the_first_move_onto_a_bar();
+    test_whose_bars_show();
     test_a_finger();
     test_a_contact_that_ends_otherwise();
     test_any_number();
