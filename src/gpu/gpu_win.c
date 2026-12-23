@@ -118,17 +118,21 @@ im_test_gpu_driver im_test_gpu_used_driver(const im_gpu *gpu) {
     return gpu->driver == IM_D3D_DRIVER_TYPE_WARP ? IM_GPU_DRIVER_SOFTWARE : IM_GPU_DRIVER_CARD;
 }
 
+/* The ones behind it move up, so the first free place is always behind the last that waits. */
+static void forget_answer(int i) {
+    for (; i + 1 < ANSWERS; i++) g_gpu_answers[i] = g_gpu_answers[i + 1];
+    g_gpu_answers[ANSWERS - 1] = (struct answer){0};
+}
+
 void im_test_gpu_answer_next(const char *name, int32_t result, int32_t reason) {
     uint32_t me = GetCurrentThreadId();
     im_mutex_lock(&g_gpu_loader_lock);
-    for (int i = 0; i < ANSWERS; i++) {
-        if (name && g_gpu_answers[i].thread) continue;
-        if (name) {
-            g_gpu_answers[i] = (struct answer){ .thread = me, .name = name, .result = result, .reason = reason };
-            break;
-        }
-        if (g_gpu_answers[i].thread == me) g_gpu_answers[i].thread = 0u;
+    int i = 0;
+    while (i < ANSWERS && g_gpu_answers[i].thread) {
+        if (!name && g_gpu_answers[i].thread == me) forget_answer(i);
+        else i++;
     }
+    if (name && i < ANSWERS) g_gpu_answers[i] = (struct answer){ .thread = me, .name = name, .result = result, .reason = reason };
     im_mutex_unlock(&g_gpu_loader_lock);
 }
 
@@ -177,7 +181,7 @@ bool im_test_gpu_fails(const char *name) {
         if (next->thread != me || (asks ? next->name != NULL : !next->name || !same_text(next->name, name))) continue;
         int32_t result = asks ? next->reason : next->result;
         next->name = NULL;
-        if (asks || !next->reason) next->thread = 0u;
+        if (asks || !next->reason) forget_answer(i);
         if (im_gpu_is_loss(result)) (void)told_of_loss(me, true, false);
         for (int k = 0; k < ANSWERS; k++) {
             if (g_gpu_given[k].thread && g_gpu_given[k].thread != me) continue;

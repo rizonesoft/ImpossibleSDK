@@ -17,7 +17,7 @@ __declspec(dllimport) farproc GetProcAddress(void *module, const char *name);
 extern const unsigned char vs_plain[], vs_many[], vs_high[], vs_deep[], vs_number[], ps_picture[], ps_color[];
 extern const unsigned int vs_plain_size, vs_many_size, vs_high_size, vs_deep_size, vs_number_size, ps_picture_size, ps_color_size;
 
-static int g_faults;
+static _Atomic int g_faults;
 
 static void number(int64_t value) {
     char text[24];
@@ -843,6 +843,31 @@ static void losses_and_refusals(void) {
         }
         OK(one_of_everything(gpu)); /* A refusal alone changes nothing. */
     }
+    /* A buffer is read through a copy of its own, and either step of that can be told. */
+    static const char *const steps[] = { "ID3D11Device_CreateBuffer", "ID3D11DeviceContext_Map" };
+    im_test_gpu_stats seen;
+    im_test_gpu_get_stats(&seen, true);
+    for (int i = 0; i < 4; i++) {
+        im_gpu_buffer *buffer = NULL;
+        uint32_t bytes[4] = { 7, 7, 7, 7 };
+        OK(im_gpu_buffer_open(gpu, IM_GPU_VERTICES, NULL, 16, &buffer));
+        im_test_gpu_answer_next(steps[i % 2], i < 2 ? GONE[0] : E_FAIL_, i < 2 ? 0 : GONE[1]);
+        SAME(im_gpu_buffer_read(buffer, 0, bytes, sizeof bytes), IM_GPU_LOST);
+        SAME(bytes[0], 7);
+        im_gpu_buffer_close(buffer);
+        im_test_gpu_get_stats(&seen, false);
+        SAME(seen.after_loss, 0);
+        OK(im_gpu_recreate(gpu));
+    }
+    /* What a test asks for comes in its order, also when more is asked for in between. */
+    static const im_gpu_status order[] = { IM_GPU_FAILED, IM_GPU_UNSUPPORTED, IM_GPU_INVALID };
+    im_test_gpu_answer_next(steps[0], E_FAIL_, 0);
+    im_test_gpu_answer_next(steps[0], UNSUPPORTED_, 0);
+    for (int i = 0; i < 3; i++) {
+        im_gpu_buffer *buffer = NULL;
+        SAME(im_gpu_buffer_open(gpu, IM_GPU_VERTICES, NULL, 16, &buffer), order[i]);
+        if (i == 0) im_test_gpu_answer_next(steps[0], INVALID_, 0);
+    }
     im_gpu_close(gpu);
 }
 
@@ -1105,46 +1130,46 @@ static void paint(void *context) {
     close_tools(&t);
 }
 
-/* One thread loses its device again and again while the other draws, and then the other its own. */
-static volatile int32_t g_losing;
+/* One thread loses its device again and again while the other draws, and then the other its own. Between the loss and the new
+   device it waits for a picture that the other began and read back in that time. */
+static _Atomic int g_losses, g_drawn, g_over;
 
 static void loses(void *context) {
-    int which = (int)(intptr_t)context;
+    (void)context;
     im_gpu *gpu = NULL;
     OK(im_gpu_open(&gpu));
-    if (!gpu) return;
-    for (int i = 0; i < 20; i++) {
+    for (int i = 0; i < 20 && gpu && !g_faults; i++) {
         lose(gpu);
+        g_losses = i + 1;
+        while (g_drawn <= i && !g_faults) im_thread_sleep_ms(1);
         OK(im_gpu_recreate(gpu));
         OK(one_of_everything(gpu));
     }
     im_gpu_close(gpu);
-    g_wrong[which] = 0;
-    g_losing = 0;
+    g_over = 1;
 }
 
 static void loses_beside_a_thread_that_draws(void) {
-    im_thread *threads[2] = {0};
     im_test_gpu_stats before, after;
     im_test_gpu_get_stats(&before, true);
-    g_losing = 1;
-    g_wrong[0] = 1;
-    g_wrong[1] = 0;
-    SAME(im_thread_start(&threads[0], loses, (void *)(intptr_t)0), 0);
     tools t = {0};
     if (!open_tools(&t)) return;
     im_gpu_texture *from = texture(&t, IM_GPU_RGBA8, 1, 1), *to = texture(&t, IM_GPU_RGBA8, 4, 4);
-    int rounds = 0;
-    for (; (g_losing || rounds < 50) && !g_faults; rounds++) {
+    im_thread *thread = NULL;
+    SAME(im_thread_start(&thread, loses, NULL), 0);
+    for (int rounds = 0; !g_over; rounds++) {
+        int lost = g_losses;
         uint32_t color = rgba(rounds, rounds >> 8, 77, 255), want[16];
         for (int i = 0; i < 16; i++) want[i] = color;
         OK(im_gpu_texture_write(from, 0, 0, &color, 4, 4));
         im_gpu_draw_info draw = quad(&t, to, from);
         OK(im_gpu_draw(t.gpu, &draw));
         PIXELS(to, 0, 4, 4, want, 0);
+        g_drawn = lost;
     }
-    SAME(im_thread_join(&threads[0]), 0);
-    SAME(g_wrong[0], 0);
+    SAME(im_thread_join(&thread), 0);
+    SAME(g_losses, 20);
+    SAME(g_drawn, 20);
     lose(t.gpu);
     im_gpu_texture_close(from);
     im_gpu_texture_close(to);
