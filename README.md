@@ -65,7 +65,7 @@ Legend: ✅ works · 🚧 in progress · 📋 planned
 
 | Area | Status | What you get |
 | --- | :---: | --- |
-| Start-up, memory, text, files, console | ✅ | [`base.h`](include/impossible/base.h), [`text.h`](include/impossible/text.h), [`file.h`](include/impossible/file.h): UTF-8 everywhere, safe file replacement |
+| Start-up, memory, text, files, console | ✅ | [`base.h`](include/impossible/base.h), [`text.h`](include/impossible/text.h), [`file.h`](include/impossible/file.h): UTF-8 everywhere, safe file replacement, files step by step |
 | One window | ✅ | [`window.h`](include/impossible/window.h): a canvas of pixels, pointer, keys and DPI |
 | Import check | ✅ | [`check_imports.py`](tools/check_imports.py), run on every program |
 | Pinned toolchain | ✅ | llvm-mingw, CMake and Ninja by version and hash, the same on Windows and WSL |

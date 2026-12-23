@@ -1,4 +1,4 @@
-<!-- page: group="Guide" order=3 sources=include/impossible/text.h,include/impossible/file.h,include/impossible/file_test.h,include/impossible/clipboard.h,src/file.c,src/text.c,src/clipboard.c reviewed=2026-12-23 -->
+<!-- page: group="Guide" order=3 sources=include/impossible/text.h,include/impossible/file.h,include/impossible/file_test.h,include/impossible/clipboard.h,src/file.c,src/file_open.c,src/text.c,src/clipboard.c reviewed=2026-12-23 -->
 # Text and files
 
 How do you read, build and save text? Paths and text are UTF-8 everywhere, `im_read` reads a whole file into memory, `im_file_reader` streams a file in bounded chunks, and a file you write is there complete or not at all.
@@ -93,6 +93,28 @@ int im_main(void) {
 }
 ```
 
+## What if my program decides for itself how to open, write and rename?
+
+[file.h](site:api-file.html) has step by step calls for when the ones above decide too much: a lock file that one program makes and holds, a log that several programs append to, a listing with times and sizes, or a save with a wait of your own. `im_file_open` takes what you do with the file, what others may do meanwhile and whether it is made. Each call is one try and says why it was refused, so your program chooses what to wait for. This makes a file that only one program can have at a time:
+
+```c program=one_holder tier=0
+#include <impossible/file.h>
+
+int im_main(void) {
+    im_file *mine = NULL;
+    im_result opened = im_file_open("holder.lock", IM_ACCESS_WRITE, 0, IM_OPEN_ALWAYS, 0, &mine);
+    if (opened == IM_SHARING_VIOLATION) return im_print("Another program has it.\n") ? 3 : 1;
+    if (opened != IM_OK) return 1;
+    size_t wrote = 0;
+    im_result written = im_file_write(mine, "held", 4, &wrote);
+    if (written == IM_OK) written = im_file_flush(mine);
+    im_file_close(mine);
+    return written == IM_OK && wrote == 4 ? 0 : 1;
+}
+```
+
+`im_file_write` may take a part of the bytes: go on with the rest. `im_listing_next` gives `IM_END` only when every name was given, never for a listing that broke off.
+
 ## What if another program has the file open?
 
 An indexer, an antivirus or a rename in progress can hold a file for a moment, or lock part of it. `im_read` and `im_write` wait that out, trying again every few milliseconds for up to 2 seconds from the first refusal, then give `IM_FAILED`. A write with `replace` false that finds its name taken is not held: it gives `IM_EXISTS` and does not wait. `im_file_reader_open` and `im_file_reader_read` never retry after a refusal: they return `IM_SHARING_VIOLATION`, `IM_ACCESS_DENIED`, `IM_MISSING` or `IM_FAILED` immediately (though `im_file_reader_read` still performs a synchronous read on the underlying handle).
@@ -111,6 +133,9 @@ An indexer, an antivirus or a rename in progress can hold a file for a moment, o
 | `IM_NO_MEMORY` | Allocation failed (such as `im_read` path or buffer allocation) |
 | `IM_BUSY` | Exclusive file transaction guard stayed held past `timeout_ms` |
 | `IM_INVALID` | Invalid argument, reserved/alias filename, or relative app-data root |
+| `IM_LOCKED` | Another program locks this part of the file |
+| `IM_UNSUPPORTED` | The place of the file has no such call |
+| `IM_END` | A listing has no more names |
 
 ## How do texts grow?
 

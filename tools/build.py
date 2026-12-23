@@ -45,6 +45,7 @@ _MODULE_WEIGHTS = {
     "test_windows_host": 16,
     "test_bootstrap": 9,
     "test_file_reader": 2,
+    "test_file_open": 3,
     "test_thread": 2,
     "test_worker": 2,
     "test_sound": 30,
