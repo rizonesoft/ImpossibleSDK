@@ -129,23 +129,25 @@ def bare_header(path):
 
 
 def understood(entry, out):
-    """(the files that a command compiles or takes in before, the macros that it defines), as the compiler itself reads its options."""
+    """(the files that a command compiles or takes in before, the macros that it defines, the names of those that it takes in), as the
+    compiler itself reads its options."""
     command = entry["command"].rpartition(" -- ")[2]  # what stands before is tools/link_check.py
     toolchain = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")).resolve()
     if not Path(out, next(filter(None, re.match(r'\s*(?:"([^"]*)"|(\S*))', command).groups()), "")).resolve().is_relative_to(toolchain):
         raise SystemExit(f"error: {entry['output']} is not compiled by the pinned compiler, so what its command means is not known: {command[:200]}")
     asked = subprocess.run(f"{command} -###" if os.name == "nt" else [*shlex.split(command), "-###"], cwd=out, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
-    code, macros = {Path(entry["file"]).name}, set()
+    code, macros, forced = {Path(entry["file"]).name}, set(), set()
     steps = [[re.sub(r"\\(.)", r"\1", word) for word in re.findall(r'"((?:[^"\\]|\\.)*)"', line)] for line in asked.stderr.splitlines() if re.search(r'^ .*"-cc1(as)?"', line)]
     if asked.returncode or not steps:
         raise SystemExit(f"error: what the compiler makes of its options is not known for {entry['output']}: {asked.stderr.strip()[-300:]}")
     for words in steps:
         for word, following in zip(words, [*words[1:], ""]):  # what -Xclang hands on may stand in one word with its option
             if found := re.match(r"--?(?:include-pch|include(?!-)|imacros)=?(.*)", word, re.S):
+                forced.add((entry["file"], (found[1] or following).replace("\\", "/")))
                 code.add(Path((found[1] or following).replace("\\", "/")).name)
             elif found := re.match(r"(?:-D|--define-macro=?)(.*)", word, re.S):
                 macros |= set(re.findall(r"^\s*([A-Za-z_]\w*)", found[1] or following))
-    return code, macros
+    return code, macros, forced
 
 
 def compiled(out, targets):
@@ -165,7 +167,7 @@ def compiled(out, targets):
                 if entry["output"] in objects and not any(Path(out, entry["file"]).resolve().is_relative_to(own) for own in ours)]
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers.count()) as pool:
         said = list(pool.map(lambda entry: understood(entry, out), commands))
-    code, macros = (set().union(*(one[i] for one in said)) for i in (0, 1))
+    code, macros, forced = (set().union(*(one[i] for one in said)) for i in (0, 1, 2))
     files, read = set(), set()
     for block in re.split(r"\n(?=\S)", ask("deps")):
         first, *paths = block.split("\n")
@@ -176,7 +178,7 @@ def compiled(out, targets):
     if not objects or objects - read:
         raise SystemExit(f"error: what the compiler read is not known for {', '.join(sorted(objects - read)[:3]) or ', '.join(targets)}")
     theirs = sorted(path for path in files if not any(path.is_relative_to(own) for own in ours))
-    return theirs, sorted(files - set(theirs)), {"code": code, "macros": macros}
+    return theirs, sorted(files - set(theirs)), {"code": code, "macros": macros, "forced": forced}
 
 
 def _lines(path):
@@ -195,9 +197,12 @@ def _lines(path):
         if wrong >= 0:  # the first byte that is wrong, on its line as the compiler counts: a carriage return alone ends one too
             raise ValueError(len(re.findall(rb"\r\n?|\n", data[:wrong])) + 1, why)
         # "%:" is another way to write "#" at the start of a directive.
-        # Whether trigraphs count depends on an option (-trigraphs, -std=), so the text is read both with them and without.
+        # Whether trigraphs count depends on an option (-trigraphs, -std=), so the text is read both with them and without. A
+        # file of C++ is read as C++ each time, because C does not know a raw string and would take what stands in it for code.
         text = check_parts.read_c_source(path, path.as_posix())
-        both = {line: None for modern in (False, True) for line in check_parts.preprocess_c_logical_lines(text, is_cxx=modern)}
+        with_them = re.sub(r"\?\?([=/'()!<>-])", lambda found: check_parts._C11_TRIGRAPHS[found[1]], text)
+        cxx = path.suffix.lower() in CODE - {".c", ".h", ".inc", ".inl"}
+        both = {line: None for lines, modern in ((with_them, cxx), (text, True)) for line in check_parts.preprocess_c_logical_lines(lines, is_cxx=modern)}
         return [(number, re.sub(r"^(\s*)%:", r"\1#", line)) for number, line in sorted(both, key=lambda line: line[0])]
     except (check_parts.PartsError, OSError) as error:
         raise ValueError(1, str(error)) from error
@@ -214,6 +219,11 @@ def check(folders, layer=(), read=None, absent=(), headers=None, said=None):
     windows = {f"/include/{Path(path).as_posix().lower().rpartition('/include/')[2]}" for path in read or ()}
     toolchain = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")).resolve()
     seen, given, faults, imports, modules = set(), set(), [], [], {"std", "std.compat"}
+    for file, name in sorted(said.get("forced", ())):  # no line of any file names these
+        short = os.path.normpath(name).replace("\\", "/").lower()
+        short = short.rpartition("/include/")[2] if "/include/" in short and not (Path(name).exists() and not Path(name).resolve().is_relative_to(toolchain)) else short
+        if short in headers and f"/include/{short}" in windows:
+            faults.append(f"{Path(file).as_posix()}:1: its command takes in <{name}>, a header of Windows, and only the Windows layer of the SDK may name one")
     waiting, known, macros, maybe, embedded = deque(), {}, set(said["macros"]), [], set()
 
     def learn(path):

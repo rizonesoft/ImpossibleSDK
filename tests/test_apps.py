@@ -1483,6 +1483,10 @@ class SourceCheck(unittest.TestCase):
         code, said = build()
         self.assertNotEqual(code, 0)
         self.assertIn("app/src/first:2: <windows.h> is a header of Windows", said)
+        listed.write_text(re.sub(r'"-include[^"]*"', '"SHELL:-include windows.h"', listed.read_text(encoding="utf-8")), encoding="utf-8")
+        code, said = build()
+        self.assertNotEqual(code, 0)
+        self.assertIn("its command takes in <windows.h>, a header of Windows", said)  # no line of any file names it
 
     def test_only_a_file_that_is_named_is_the_layer_and_nobody_else_takes_it_in(self):
         self.tree({"layer.c": '#include "inner.h"\n', "inner.h": "#include <windows.h>\n"})
@@ -1552,6 +1556,20 @@ class SourceCheck(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(re.findall(r"a\.\w+:(\d): <", self.run_on(f"src{name[1:]}")[1]), ["2", "3"])
 
+    def test_a_line_in_a_raw_string_is_no_directive(self):
+        for name in ("a.cpp", "a.ixx", "a.hh"):
+            self.tree({f"raw{name[1:]}/{name}": 'auto example = R"doc(\n#include HEADER\n#include <windows.h>\n)doc";\n'})
+            with self.subTest(name):
+                self.assertEqual(self.run_on(f"raw{name[1:]}")[0], 0)
+
+    def test_a_header_of_windows_that_only_the_command_names_is_a_fault(self):
+        clang = (bootstrap.home({one["name"]: one for one in bootstrap.components()}["llvm-mingw"])).resolve() / "x86_64-w64-mingw32/include/windows.h"
+        self.tree({"a.c": "int a;\n", "own/windows.h": "int b;\n"})
+        for name, read, faults in (("windows.h", [clang], 1), (clang.as_posix(), [clang], 1), ("windows.h", [], 0), ((self.root / "own/windows.h").as_posix(), [], 0), ("Windows.h", [clang], 1)):
+            with self.subTest(name=name, read=bool(read)):
+                said, _ = source_check.check([self.root / "a.c", self.root / "own/windows.h"], read=read, said={"code": {"a.c", "windows.h"}, "macros": set(), "forced": {("src/a.c", name)}})
+                self.assertEqual(said, [f"src/a.c:1: its command takes in <{name}>, a header of Windows, and only the Windows layer of the SDK may name one"] * faults)
+
     def test_every_way_to_write_the_sign_of_a_directive_is_read(self):
         self.tree({"src/a.cpp": '%:include <windows.h>\n  %: include <d3d11.h>\n%:include HEADER\n'})
         self.assertEqual(re.findall(r"^src/a.cpp:(\d): ", self.run_on("src")[1], re.M), ["1", "2", "3"])
@@ -1588,8 +1606,9 @@ class SourceCheck(unittest.TestCase):
                                ("--include=first", True), ("-imacros first", True), ('"-Wp,-Dstd=<windows.h>"', False), ("-D std=1", False), ("-Xclang -Dstd", False),
                                ("-Xpreprocessor -Dstd", False), ("--define-macro=std=2", False), ('-D "std(x)=x"', False), ("@options", None)):
             with self.subTest(options):
-                code, macros = source_check.understood({"command": f"python link_check.py compile -- {clang} {options} -o a.obj -c a.cpp", "file": "a.cpp", "output": "a.obj"}, self.root)
+                code, macros, forced = source_check.understood({"command": f"python link_check.py compile -- {clang} {options} -o a.obj -c a.cpp", "file": "a.cpp", "output": "a.obj"}, self.root)
                 self.assertEqual((code, "std" in macros), ({"a.cpp"} if taken is False else {"a.cpp", "first"}, not taken))
+                self.assertEqual(forced, set() if taken is False else {("a.cpp", "first")})
         ran = self.root / "ran"
         for program in (f'"{Path(sys.executable).as_posix()}" -c "open({ran.as_posix()!r}, chr(119))"', "clang", "./clang"):
             with self.subTest(program), self.assertRaisesRegex(SystemExit, "a.obj is not compiled by the pinned compiler"):
@@ -1606,7 +1625,7 @@ class SourceCheck(unittest.TestCase):
 
         def ninja(command, **_):
             return subprocess.CompletedProcess(command, 0, stdout=answers[command[4]], stderr="")
-        with mock.patch.object(source_check.subprocess, "run", side_effect=ninja), mock.patch.object(source_check, "understood", return_value=({"a.cpp"}, set())):
+        with mock.patch.object(source_check.subprocess, "run", side_effect=ninja), mock.patch.object(source_check, "understood", return_value=({"a.cpp"}, set(), set())):
             files, _, said = source_check.compiled(self.root, ["app"])
         faults, _ = source_check.check(files, read=[], said=said)
         self.assertEqual([Path(fault.split(": ")[0]).name for fault in faults], ["vendor.pcm:3"])
@@ -1962,7 +1981,7 @@ class EffectiveTier(unittest.TestCase):
             (app_dir / "app.json").write_text(json.dumps(bad_m), encoding="utf-8", newline="\n")
             too_low = self._run_app_build(app_dir, out)
             self.assertNotEqual(too_low.returncode, 0)
-            self.assertIn("GpuApp: GpuApp.exe: measured tier 6 is above declared tier 5", too_low.stderr + too_low.stdout)
+            self.assertRegex(too_low.stderr + too_low.stdout, r"GpuApp: GpuApp\.exe: measured tier 6 is above declared tier 5 \(.*part 'gpu' requires tier 6, which is above tier 5")
             with self.assertRaises(SystemExit) as ctx:
                 app_build.verify_app_manifest(app_dir, out, sdk=ROOT)
             self.assertIn("GpuApp: GpuApp.exe: measured tier 6 is above declared tier 5", str(ctx.exception))

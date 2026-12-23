@@ -108,7 +108,7 @@ The limits are in `app.json` under `limits`, with the size of the file and its m
 python tools/program_limits.py ../Hello/build/windows/Hello.exe --suggest
 ```
 
-A program with a good reason may take longer: it writes the limit with its reason, `{"limit": 900, "why": "reads the whole font collection first"}`.
+A program with a good reason may take longer: it writes the limit with its reason, `{"limit": 900, "why": "reads the whole font collection first"}`. A program that draws with Direct3D holds the driver of the graphics card in its own memory, so write the limit for a computer that has a card: it may stand far above what a computer without one needs.
 
 ## What is different from an ordinary C program?
 
