@@ -56,8 +56,15 @@ static void look(void *context) {
     (void)im_mutex_unlock(&clock->lock);
 }
 
+/* Where Windows gives no thread either, each frame that is hidden asks for one again, and what paints meanwhile is what
+   Windows posts. */
+static void clock_starts(im_gpu_canvas *canvas) {
+    if (!canvas->watched && !canvas->clock.thread) (void)IM_GPU_STARTS(im_thread_start(&canvas->clock.thread, look, canvas));
+}
+
 static void was_seen(im_gpu_canvas *canvas, bool seen, bool ends) {
     struct im_gpu_clock *clock = &canvas->clock;
+    if (!seen) clock_starts(canvas);
     if (!clock->thread) return;
     (void)im_mutex_lock(&clock->lock);
     bool changes = ends || clock->hidden == seen;
@@ -67,13 +74,13 @@ static void was_seen(im_gpu_canvas *canvas, bool seen, bool ends) {
     (void)im_mutex_unlock(&clock->lock);
 }
 
-/* Windows tells the window when it is seen, or the canvas has a clock for that from the start: what it needs is there before
-   the first frame, and a canvas that can have neither does not open. */
+/* Windows tells the window when it is seen, or the canvas has a clock for that from the start. A refusal is no failure of the
+   canvas. A loss is one. */
 static im_gpu_status watch(im_gpu_canvas *canvas) {
     im_gpu_status status = im_gpu_result(canvas->gpu, IM_IDXGIFactory2_RegisterOcclusionStatusWindow(canvas->gpu->factory, canvas->window, IM_MSG_CANVAS_SEEN, &canvas->cookie));
     canvas->watched = status == IM_GPU_OK;
-    if (status == IM_GPU_OK || status == IM_GPU_LOST) return status;
-    return IM_GPU_STARTS(im_thread_start(&canvas->clock.thread, look, canvas)) == IM_STATUS_OK ? IM_GPU_OK : IM_GPU_NO_MEMORY;
+    if (status != IM_GPU_LOST) clock_starts(canvas);
+    return status == IM_GPU_LOST ? status : IM_GPU_OK;
 }
 
 static void free_canvas(im_gpu_canvas *canvas) {

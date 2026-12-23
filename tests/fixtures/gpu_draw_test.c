@@ -1758,15 +1758,24 @@ static void hidden_and_seen(void) {
     close_seen();
     SAME(paints_in(1200, 1000), 0);
 
-    /* With neither, a canvas does not open, and leaves nothing behind. */
-    im_test_gpu_get_stats(&before, false);
-    im_test_gpu_fail_next("IDXGIFactory2_RegisterOcclusionStatusWindow");
+    /* With a refused clock too a posted message brings the next frame, and the first clock that Windows gives goes on from
+       there every half second. The clock is refused when the canvas opens and at two hidden frames. */
+    g_seen.answer = NOT_SEEN;
     im_test_gpu_fail_next("im_thread_start");
-    im_gpu_canvas *none = NULL;
-    SAME(im_gpu_canvas_open(g_seen.gpu, &window, &none), IM_GPU_NO_MEMORY);
-    HOLDS(!none);
-    im_test_gpu_get_stats(&after, false);
-    SAME(after.live, before.live);
+    open_seen(&window, false);
+    for (int i = 0; i < 2; i++) {
+        im_test_gpu_fail_next("im_thread_start");
+        post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+        SAME(paints_in(700, 1000), 1);
+    }
+    post(native, IM_MSG_CANVAS_SEEN, 0, 0);
+    SAME(paints_in(200, 1000), 1);
+    turns = paints_in(1700, 1000);
+    if (turns < 2 || turns > 4) fault(__LINE__, "paints of a clock that came late", turns, 3);
+    g_seen.answer = SHOWN;
+    SAME(paints_in(700, 1), 1);
+    SAME(paints_in(700, 1000), 0);
+    close_seen();
 
     /* Opened and closed at any moment of the clock. */
     g_seen.answer = NOT_SEEN;

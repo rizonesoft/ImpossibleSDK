@@ -331,6 +331,7 @@ _TYPE_EQUIV = {
     "uint32_t": "UINT",
     "uint8_t": "UINT8",
     "ULONG": "UINT",
+    "DWORD": "UINT",
     "int32_t": "INT",
     "float": "FLOAT",
     "size_t": "SIZE_T",
@@ -598,7 +599,7 @@ class GpuMethodHeaderBoundary(unittest.TestCase):
     def test_vtable_slots_struct_layouts_signatures_and_iids_match_pinned_headers(self):
         by_iface, resolved_pairs = gen_imports.collect_gpu_contract()
         total_methods = sum(len(v) for v in by_iface.values())
-        self.assertEqual(total_methods, 73)
+        self.assertEqual(total_methods, 75)
 
         # 1. Verify ALL COM method signatures and BOTH resolved prototypes against pinned llvm-mingw headers.
         llvm_root = _pinned_llvm()
