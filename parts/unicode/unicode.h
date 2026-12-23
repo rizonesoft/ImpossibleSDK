@@ -279,6 +279,12 @@ im_unicode_error im_unicode_normalize(im_norm_form form, const uint32_t *src, si
 im_unicode_error im_unicode_casefold(im_casefold_mode mode, const uint32_t *src, size_t src_len,
                                      uint32_t *dst, size_t dst_cap, size_t *out_len);
 
+/* The simple upper case of cp (UnicodeData.txt), one code point for one: cp itself where it has none, as U+00DF. */
+uint32_t im_unicode_upper(uint32_t cp);
+
+/* The simple lower case of cp (UnicodeData.txt), one code point for one: cp itself where it has none. */
+uint32_t im_unicode_lower(uint32_t cp);
+
 #ifdef __cplusplus
 }
 #endif

@@ -1,0 +1,337 @@
+/* Impossible UI: a text that is edited, its selection and its undo steps. Portable. See edit.h. */
+#include "edit.h"
+#include "breaks.h"
+#include "text.h"
+#include "unicode.h"
+
+static void copy_up(char *to, const char *from, uint32_t n) {
+    for (uint32_t i = 0; i < n; i++) to[i] = from[i];
+}
+
+static void copy_down(char *to, const char *from, uint32_t n) {
+    while (n--) to[n] = from[n];
+}
+
+/* Room for `more` items beyond `count`. The larger block is taken before anything changes. */
+static bool room(im_edit *e, IM_MEMORY void **items, uint32_t *cap, uint32_t count, uint64_t more, size_t size) {
+    if (count + more <= *cap) return true;
+    uint64_t want = count + more + count / 2u + 16u;
+    if (want > INT32_MAX / size) return false;
+    IM_MEMORY void *grown = e->alloc.realloc(e->alloc.ctx, *items, *cap * size, (size_t)want * size);
+    if (!grown) return false;
+    *items = grown;
+    *cap = (uint32_t)want;
+    return true;
+}
+
+bool im_edit_init(im_edit *e, im_allocator alloc) {
+    *e = (im_edit){.alloc = alloc};
+    IM_MEMORY void *text = NULL;
+    if (!room(e, &text, &e->text_cap, 0u, 1u, 1u)) return false;
+    e->text = text;
+    e->text[0] = '\0';
+    return true;
+}
+
+void im_edit_destroy(im_edit *e) {
+    if (e->text) e->alloc.free(e->alloc.ctx, e->text, e->text_cap);
+    if (e->steps) e->alloc.free(e->alloc.ctx, e->steps, e->step_cap * sizeof *e->steps);
+    if (e->changes) e->alloc.free(e->alloc.ctx, e->changes, e->change_cap * sizeof *e->changes);
+    if (e->kept) e->alloc.free(e->alloc.ctx, e->kept, e->kept_cap);
+    *e = (im_edit){0};
+}
+
+uint32_t im_edit_start(const im_edit *e) { return e->anchor < e->active ? e->anchor : e->active; }
+uint32_t im_edit_end(const im_edit *e) { return e->anchor < e->active ? e->active : e->anchor; }
+
+uint32_t im_edit_units(const char *utf8, size_t len) {
+    uint32_t units = 0u;
+    for (size_t i = 0u; i < len; i++) {
+        uint8_t b = (uint8_t)utf8[i];
+        units += (b & 0xC0u) != 0x80u ? b >= 0xF0u ? 2u : 1u : 0u;
+    }
+    return units;
+}
+
+static uint32_t put_utf8(char *to, uint32_t cp) {
+    if (cp < 0x80u) {
+        to[0] = (char)cp;
+        return 1u;
+    }
+    uint32_t more = cp < 0x800u ? 1u : cp < 0x10000u ? 2u : 3u;
+    to[0] = (char)((0xFF00u >> (more + 1u) & 0xFFu) | cp >> 6u * more);
+    for (uint32_t i = 1u; i <= more; i++) to[i] = (char)(0x80u | (cp >> 6u * (more - i) & 0x3Fu));
+    return more + 1u;
+}
+
+/* What came in, in order: the ends of lines are made one kind, the case is changed, and what no longer fits is left out. */
+typedef struct arriving {
+    const char *from;
+    size_t len, at;
+    bool many_lines;
+    im_edit_casing casing;
+    uint32_t units; /* that may still come */
+} arriving;
+
+static bool line_end(uint32_t cp) {
+    return (cp >= '\n' && cp <= '\r') || cp == 0x2028u || cp == 0x2029u;
+}
+
+static bool next(arriving *in, uint32_t *cp) {
+    for (;;) {
+        if (in->at >= in->len) return false;
+        const char *s = in->from + in->at;
+        size_t left = in->len - in->at;
+        in->at += im_utf8_decode(s, left, cp);
+        if (*cp == 0u || (!in->many_lines && line_end(*cp))) return false;
+        if (*cp == '\r') {
+            if (left > 2u && s[1] == '\r' && s[2] == '\n') { /* where an editor only broke a long line: no end of a line */
+                in->at += 2u;
+                continue;
+            }
+            if (left > 1u && s[1] == '\n') in->at++;
+            *cp = '\n';
+        } else if (*cp == 0x2029u) {
+            *cp = '\n';
+        } else if (*cp == 0x2028u) {
+            *cp = '\v';
+        } else if (in->casing == IM_EDIT_CASE_UPPER) {
+            *cp = im_unicode_upper(*cp);
+        } else if (in->casing == IM_EDIT_CASE_LOWER) {
+            *cp = im_unicode_lower(*cp);
+        }
+        uint32_t units = *cp >= 0x10000u ? 2u : 1u;
+        if (units > in->units) return false;
+        in->units -= units;
+        return true;
+    }
+}
+
+static uint32_t length(arriving in) {
+    char bytes[4];
+    uint32_t cp, len = 0u;
+    while (next(&in, &cp)) len += put_utf8(bytes, cp);
+    return len;
+}
+
+static void write(char *to, arriving in) {
+    uint32_t cp;
+    while (next(&in, &cp)) to += put_utf8(to, cp);
+}
+
+/* Forget the oldest step. */
+static void drop_oldest(im_edit *e) {
+    uint32_t changes = e->step_count > 1u ? e->steps[1].first : e->change_count;
+    uint32_t bytes = changes < e->change_count ? e->changes[changes].kept : e->kept_len;
+    for (uint32_t i = 1u; i < e->step_count; i++) {
+        e->steps[i - 1u] = e->steps[i];
+        e->steps[i - 1u].first -= changes;
+    }
+    for (uint32_t i = changes; i < e->change_count; i++) {
+        e->changes[i - changes] = e->changes[i];
+        e->changes[i - changes].kept -= bytes;
+    }
+    copy_up(e->kept, e->kept + bytes, e->kept_len - bytes);
+    e->step_count--;
+    e->step_done--;
+    e->change_count -= changes;
+    e->kept_len -= bytes;
+}
+
+/* The steps that were undone can no longer be done again. */
+static void drop_undone(im_edit *e) {
+    if (e->step_done == e->step_count) return;
+    e->change_count = e->steps[e->step_done].first;
+    e->kept_len = e->changes[e->change_count].kept;
+    e->step_count = e->step_done;
+}
+
+void im_edit_forget(im_edit *e) {
+    e->step_count = e->step_done = e->change_count = e->kept_len = 0u;
+    e->open = false;
+}
+
+/* Put `in` where [start, end) stands. Everything that can fail comes before the first change. */
+static im_edit_result change(im_edit *e, uint32_t start, uint32_t end, arriving in, bool join, uint32_t anchor, uint32_t active) {
+    uint32_t old_len = end - start, new_len = length(in), len = e->len - old_len + new_len;
+    if (!old_len && !new_len) return IM_EDIT_SAME;
+    if ((uint64_t)e->len + new_len > INT32_MAX - 1u) return IM_EDIT_NO_MEMORY;
+    if (e->allow) {
+        char *whole = e->alloc.alloc(e->alloc.ctx, (size_t)len + 1u);
+        if (!whole) return IM_EDIT_NO_MEMORY;
+        copy_up(whole, e->text, start);
+        write(whole + start, in);
+        copy_up(whole + start + new_len, e->text + end, e->len - end);
+        whole[len] = '\0';
+        bool allowed = e->allow(e->allow_ctx, whole, len);
+        e->alloc.free(e->alloc.ctx, whole, (size_t)len + 1u);
+        if (!allowed) {
+            im_edit_forget(e);
+            return IM_EDIT_REFUSED;
+        }
+    }
+    IM_MEMORY void *text = e->text, *steps = e->steps, *changes = e->changes, *kept = e->kept;
+    bool fits = room(e, &text, &e->text_cap, e->len, (uint64_t)new_len + 1u, 1u);
+    e->text = text;
+    fits = fits && room(e, &steps, &e->step_cap, e->step_count, 1u, sizeof *e->steps);
+    e->steps = steps;
+    fits = fits && room(e, &changes, &e->change_cap, e->change_count, 1u, sizeof *e->changes);
+    e->changes = changes;
+    fits = fits && room(e, &kept, &e->kept_cap, e->kept_len, (uint64_t)old_len + new_len, 1u);
+    e->kept = kept;
+    if (!fits) return IM_EDIT_NO_MEMORY;
+
+    drop_undone(e);
+    if (!(join && e->open && e->step_count)) {
+        if (e->step_count == IM_EDIT_STEPS) drop_oldest(e);
+        e->steps[e->step_count++] = (im_edit_step){.first = e->change_count, .anchor = anchor, .active = active};
+        e->step_done = e->step_count;
+    }
+    im_edit_change *last = e->change_count > e->steps[e->step_count - 1u].first ? &e->changes[e->change_count - 1u] : NULL;
+    if (last && !old_len && last->at + last->new_len == start) {
+        last->new_len += new_len; /* typing on */
+    } else {
+        e->changes[e->change_count++] = (im_edit_change){.at = start, .old_len = old_len, .new_len = new_len, .kept = e->kept_len};
+        copy_up(e->kept + e->kept_len, e->text + start, old_len);
+        e->kept_len += old_len;
+    }
+    write(e->kept + e->kept_len, in);
+    char *to = e->text + start + new_len;
+    if (new_len > old_len) copy_down(to, e->text + end, e->len - end);
+    else copy_up(to, e->text + end, e->len - end);
+    copy_up(e->text + start, e->kept + e->kept_len, new_len);
+    e->kept_len += new_len;
+    e->len = len;
+    e->text[len] = '\0';
+    e->anchor = e->active = start + new_len;
+    e->open = join;
+    return IM_EDIT_CHANGED;
+}
+
+/* What the user brings in: within the limit, in the case that is asked for. A line end at the end of the selection stays. */
+static im_edit_result bring(im_edit *e, const char *utf8, size_t len, bool join) {
+    if (e->read_only) return IM_EDIT_SAME;
+    uint32_t start = im_edit_start(e), end = im_edit_end(e);
+    arriving in = {.from = utf8, .len = len, .many_lines = e->many_lines, .casing = e->casing, .units = UINT32_MAX};
+    bool only_line_end = len == 1u && (utf8[0] == '\n' || utf8[0] == '\r');
+    if (end > start && e->text[end - 1u] == '\n' && !only_line_end) end--;
+    if (e->max_length) {
+        uint32_t taken = im_edit_units(e->text, e->len) - im_edit_units(e->text + start, end - start);
+        in.units = taken < e->max_length ? e->max_length - taken : 0u;
+    }
+    if (!length(in) && (join || start == end)) return IM_EDIT_SAME;
+    if (join) return change(e, start, end, in, true, e->anchor, e->active);
+    return change(e, start, end, in, false, start, end); /* undo brings back only what a paste took */
+}
+
+im_edit_result im_edit_type(im_edit *e, const char *utf8, size_t len) { return bring(e, utf8, len, true); }
+im_edit_result im_edit_paste(im_edit *e, const char *utf8, size_t len) { return bring(e, utf8, len, false); }
+
+static arriving as_it_is(const im_edit *e, const char *utf8, size_t len) {
+    return (arriving){.from = utf8, .len = len, .many_lines = e->many_lines, .units = UINT32_MAX};
+}
+
+im_edit_result im_edit_put(im_edit *e, const char *utf8, size_t len) {
+    uint32_t start = im_edit_start(e);
+    im_edit_result done = change(e, start, im_edit_end(e), as_it_is(e, utf8, len), false, e->anchor, e->active);
+    if (done == IM_EDIT_CHANGED) e->anchor = start;
+    return done;
+}
+
+im_edit_result im_edit_set_text(im_edit *e, const char *utf8, size_t len) {
+    if (len == e->len) {
+        uint32_t i = 0u;
+        while (i < e->len && utf8[i] == e->text[i]) i++;
+        if (i == e->len) return IM_EDIT_SAME;
+    }
+    im_edit_step before = {.anchor = e->anchor, .active = e->active};
+    im_edit_result done = change(e, 0u, e->len, as_it_is(e, utf8, len), false, 0u, 0u);
+    if (done == IM_EDIT_CHANGED || done == IM_EDIT_SAME) {
+        im_edit_forget(e);
+        e->anchor = e->active = 0u;
+    } else {
+        e->anchor = before.anchor;
+        e->active = before.active;
+    }
+    return done;
+}
+
+static im_edit_result take_out(im_edit *e, uint32_t start, uint32_t end, bool join, uint32_t anchor, uint32_t active) {
+    return change(e, start, end, (arriving){.from = ""}, join, anchor, active);
+}
+
+im_edit_result im_edit_back(im_edit *e, bool word) {
+    if (e->read_only) return IM_EDIT_SAME;
+    if (e->anchor != e->active) return take_out(e, im_edit_start(e), im_edit_end(e), false, e->anchor, e->active);
+    uint32_t at = e->active;
+    if (!at) return IM_EDIT_SAME;
+    size_t from = word ? im_breaks_prev_word(e->text, e->len, at) : im_breaks_prev_grapheme(e->text, e->len, at);
+    return take_out(e, (uint32_t)from, at, !word, at, at);
+}
+
+im_edit_result im_edit_delete(im_edit *e, bool word) {
+    if (e->read_only) return IM_EDIT_SAME;
+    if (e->anchor != e->active) return take_out(e, im_edit_start(e), im_edit_end(e), false, e->anchor, e->active);
+    uint32_t at = e->active;
+    if (at == e->len) {
+        e->open = false;
+        return IM_EDIT_SAME;
+    }
+    uint32_t to = (uint32_t)(word ? im_breaks_next_word(e->text, e->len, at) : im_breaks_next_grapheme(e->text, e->len, at));
+    return take_out(e, at, to, false, at, word ? to : at); /* a word that comes back is selected */
+}
+
+/* Put `len` bytes of `from` where `old` bytes stand at `at`. There is always room: the text has been this long before. */
+static void swap(im_edit *e, uint32_t at, uint32_t old, const char *from, uint32_t len) {
+    if (len > old) copy_down(e->text + at + len, e->text + at + old, e->len - at - old);
+    else copy_up(e->text + at + len, e->text + at + old, e->len - at - old);
+    copy_up(e->text + at, from, len);
+    e->len = e->len - old + len;
+    e->text[e->len] = '\0';
+}
+
+bool im_edit_can_undo(const im_edit *e) { return e->step_done > 0u; }
+bool im_edit_can_redo(const im_edit *e) { return e->step_done < e->step_count; }
+
+im_edit_result im_edit_undo(im_edit *e) {
+    if (e->read_only || !im_edit_can_undo(e)) return IM_EDIT_SAME;
+    uint32_t end = im_edit_can_redo(e) ? e->steps[e->step_done].first : e->change_count;
+    const im_edit_step *step = &e->steps[--e->step_done];
+    for (uint32_t i = end; i-- > step->first;) {
+        const im_edit_change *c = &e->changes[i];
+        swap(e, c->at, c->new_len, e->kept + c->kept, c->old_len);
+    }
+    e->anchor = step->anchor;
+    e->active = step->active;
+    e->open = false;
+    return IM_EDIT_CHANGED;
+}
+
+im_edit_result im_edit_redo(im_edit *e) {
+    if (e->read_only || !im_edit_can_redo(e)) return IM_EDIT_SAME;
+    const im_edit_step *step = &e->steps[e->step_done++];
+    uint32_t end = im_edit_can_redo(e) ? e->steps[e->step_done].first : e->change_count;
+    for (uint32_t i = step->first; i < end; i++) {
+        const im_edit_change *c = &e->changes[i];
+        swap(e, c->at, c->old_len, e->kept + c->kept + c->old_len, c->new_len);
+        e->anchor = e->active = c->at + c->new_len;
+    }
+    e->open = false;
+    return IM_EDIT_CHANGED;
+}
+
+static uint32_t between(const im_edit *e, uint32_t at) {
+    if (at >= e->len) return e->len;
+    while (at && ((uint8_t)e->text[at] & 0xC0u) == 0x80u) at--;
+    return at;
+}
+
+void im_edit_select(im_edit *e, uint32_t anchor, uint32_t active) {
+    e->anchor = between(e, anchor);
+    e->active = between(e, active);
+}
+
+void im_edit_move(im_edit *e, uint32_t anchor, uint32_t active) {
+    im_edit_select(e, anchor, active);
+    e->open = false;
+}

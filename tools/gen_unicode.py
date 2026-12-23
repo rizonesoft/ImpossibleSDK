@@ -271,6 +271,7 @@ def parse_all_ucd(pin, cache_root, allow_network=True):
 
     # 11. UnicodeData.txt (decompositions + Bidi_Mirrored)
     decomps = {}  # cp -> (is_compat, [cps])
+    cases = ([], [])  # simple upper and lower case: [(cp, mapped)]
     for row in iter_ucd_rows(get("UnicodeData.txt")):
         cp = int(row[0], 16)
         if row[9] == "Y":
@@ -281,6 +282,9 @@ def parse_all_ucd(pin, cache_root, allow_network=True):
             is_compat = parts[0].startswith("<")
             seq = [int(x, 16) for x in (parts[1:] if is_compat else parts)]
             decomps[cp] = (is_compat, seq)
+        for case, field in ((0, row[12]), (1, row[13])):
+            if field:
+                cases[case].append((cp, int(field, 16)))
 
     # 12. CompositionExclusions.txt
     exclusions = set()
@@ -350,6 +354,7 @@ def parse_all_ucd(pin, cache_root, allow_network=True):
         "script_ids": script_ids,
         "script_names": script_names,
         "decomps": decomps,
+        "cases": [("uppers", case_runs(cases[0])), ("lowers", case_runs(cases[1]))],
         "comp_pairs": comp_pairs,
         "mirrors": mirrors,
         "brackets": brackets,
@@ -473,6 +478,7 @@ def render_files(pin, data):
 
     # Case folding
     cf_pool = []
+    cases = data["cases"]
     cf_entries = []  # (cp, simple, full_off, full_len, flags)
     # flags: bit0=has_simple, bit1=has_full, bit2=has_turkic
     for cp, statuses in sorted(data["cf_by_cp"].items()):
@@ -579,6 +585,13 @@ def render_files(pin, data):
         "    uint8_t flags;",
         "} im_ucd_casefold;",
         "",
+        "typedef struct im_ucd_case {",
+        "    uint32_t lo;",
+        "    uint32_t hi;",
+        "    int32_t way;",
+        "    uint32_t step;",
+        "} im_ucd_case;",
+        "",
         "typedef struct im_ucd_algo_name {",
         "    uint32_t lo;",
         "    uint32_t hi;",
@@ -608,6 +621,7 @@ def render_files(pin, data):
         f"extern const im_ucd_casefold im_ucd_casefolds[{len(cf_entries)}];",
         f"extern const size_t im_ucd_casefold_count;",
         f"extern const uint32_t im_ucd_casefold_pool[{len(cf_pool)}];",
+        *(line for name, runs in cases for line in (f"extern const im_ucd_case im_ucd_{name}[{len(runs)}];", f"extern const size_t im_ucd_{name}_count;")),
         f"extern const char *const im_ucd_algo_prefixes[{len(algo_prefix_strs)}];",
         f"extern const im_ucd_algo_name im_ucd_algo_names[{len(algo_ranges)}];",
         f"extern const size_t im_ucd_algo_name_count;",
@@ -685,6 +699,12 @@ def render_files(pin, data):
     c_parts.append(format_array(cf_pool, per_line=12, fmt=lambda v: f"0x{v:X}u"))
     c_parts.append("\n};\n\n")
 
+    for name, runs in cases:
+        c_parts.append(f"const im_ucd_case im_ucd_{name}[{len(runs)}] = {{\n")
+        c_parts.append("".join(f"    {{0x{lo:04X}u, 0x{hi:04X}u, {way}, {step}u}},\n" for lo, hi, way, step in runs))
+        c_parts.append("};\n")
+        c_parts.append(f"const size_t im_ucd_{name}_count = {len(runs)}u;\n\n")
+
     c_parts.append(f"const char *const im_ucd_algo_prefixes[{len(algo_prefix_strs)}] = {{\n")
     for s in algo_prefix_strs:
         c_parts.append(f'    "{s}",\n')
@@ -715,6 +735,21 @@ def render_files(pin, data):
     c_parts.append(f"const size_t im_ucd_name_count = {len(name_entries)}u;\n")
 
     return h_text, "".join(c_parts)
+
+
+def case_runs(pairs):
+    """[(cp, mapped)] as runs (first, last, distance, step): every step-th code point of a run is moved by the distance."""
+    runs = []
+    for cp, mapped in sorted(pairs):
+        way = mapped - cp
+        if runs and runs[-1][2] == way:
+            lo, hi, _, step = runs[-1]
+            gap = cp - hi
+            if gap <= 2 and (lo == hi or gap == step):
+                runs[-1] = (lo, cp, way, gap)
+                continue
+        runs.append((cp, cp, way, 1))
+    return runs
 
 
 def write_atomic(path, content):

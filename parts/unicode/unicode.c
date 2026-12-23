@@ -2602,3 +2602,22 @@ im_unicode_error im_unicode_casefold(im_casefold_mode mode, const uint32_t *src,
     }
     return IM_UNICODE_OK;
 }
+
+static uint32_t in_case(const im_ucd_case *runs, size_t count, uint32_t cp) {
+    size_t lo = 0u, hi = count;
+    while (lo < hi) {
+        size_t mid = lo + (hi - lo) / 2u;
+        if (cp > runs[mid].hi) lo = mid + 1u;
+        else if (cp < runs[mid].lo) hi = mid;
+        else return (cp - runs[mid].lo) % runs[mid].step ? cp : (uint32_t)((int32_t)cp + runs[mid].way);
+    }
+    return cp;
+}
+
+uint32_t im_unicode_upper(uint32_t cp) {
+    return in_case(im_ucd_uppers, im_ucd_uppers_count, cp);
+}
+
+uint32_t im_unicode_lower(uint32_t cp) {
+    return in_case(im_ucd_lowers, im_ucd_lowers_count, cp);
+}
