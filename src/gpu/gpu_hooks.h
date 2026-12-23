@@ -70,8 +70,8 @@ int32_t im_test_gpu_failure(void);
 int32_t im_test_gpu_made(const char *name, int32_t result);
 void im_test_gpu_seen(const char *name);
 
-/* device.c asked this factory to watch a window and got this number, or gave it back. */
-void im_test_gpu_watch(const void *factory, uint32_t cookie, bool begins);
+/* Puts a method table of the test into the factory of gpu, so that both calls about a hidden window are counted with what Windows is really given. */
+void im_test_gpu_spy_watch(im_gpu *gpu);
 
 /* Arms one-shot fault injection at the specified loader/creation operation boundary. */
 void im_test_gpu_set_open_fault(im_test_gpu_fault fault);

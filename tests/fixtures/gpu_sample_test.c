@@ -26,6 +26,7 @@ static im_window *g_had_card;    /* Had a frame of the card: Windows shows no ot
 static int g_shown;              /* Frames that the card showed. */
 static char g_said[512];
 static void (*g_paint)(im_window *, im_canvas *);
+static bool (*g_event)(im_window *, const im_event *);
 static void (*g_script)(void);
 static size_t g_room;            /* Pixels that g_seen has room for. */
 static int g_empty;              /* Paints in which the card showed nothing. */
@@ -119,9 +120,19 @@ static void seen_paint(im_window *window, im_canvas *canvas) {
     }
 }
 
+/* Inside the loop of the sample nobody can turn the messages of the computer's pointer away, so they end here: a drag of
+   the script goes to one place. */
+static bool seen_event(im_window *window, const im_event *event) {
+    int x = (int)(500 * g_seen.scale + 0.5f), y = (int)(140 * g_seen.scale + 0.5f);
+    if (g_inside && event->kind == IM_POINTER_MOVE && (event->x != x || event->y != y)) return false;
+    return g_event(window, event);
+}
+
 static bool seen_open(im_window *window, bool activate) {
     g_paint = window->paint;
     window->paint = seen_paint;
+    g_event = window->event;
+    window->event = seen_event;
     if (!im_window_open(window, activate)) return false;
     g_window = window;
     return true;
@@ -458,6 +469,7 @@ static void inside_the_loop(void) {
     PostMessageW(native(), WM_LBUTTONDOWN, MK_LBUTTON, place(470, 100));
     PostMessageW(native(), WM_PAINT, 0, 0); /* A frame that nobody waits for, before the drag. */
     PostMessageW(native(), WM_MOUSEMOVE, MK_LBUTTON, place(500, 140));
+    PostMessageW(native(), WM_MOUSEMOVE, MK_LBUTTON, place(600, 300)); /* The pointer of the computer, before the frame. */
     g_inside = 2;
 }
 
