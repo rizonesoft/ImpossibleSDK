@@ -103,7 +103,13 @@ class Readme(Program):
                 made = subprocess.run([sys.executable, str(ROOT / "tools/new_app.py"), str(self.root.parent / name), "--label", name, "--tier", "1", "--license", str(self.root.parent / "LICENSE"), *more],
                                       capture_output=True, text=True, timeout=120, env={**who, **os.environ})
                 self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
-                self.assertEqual(program_pages.readme(self.root.parent / name), [])
+                self.checked(ROOT, self.root.parent / name)
+
+    def checked(self, sdk, program, **more):
+        """The command that a person and a build give, with the SDK that it chooses by the pin."""
+        done = subprocess.run([sys.executable, "-B", str(sdk / "tools/program_pages.py"), "readme", str(program), "--check"], capture_output=True, text=True, timeout=120, **more)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("as it should be", done.stdout)
 
     def test_readme_says_what_is_released_and_has_a_build(self):
         self.manifest["version"] = "1.2.0"
@@ -225,8 +231,8 @@ class Readme(Program):
             self.assertEqual((ended.exception.code, self.text()), (3, before))
             asked.assert_called_with("0" * 40)
 
-    def test_the_pages_are_read_from_the_pinned_commit_and_not_from_what_is_changed_beside_it(self):
-        import app_build
+    def own_sdk(self):
+        """An SDK with a history of one commit, and its git."""
         sdk = self.root.parent / "SDK"
         for folder in ("tools", "site", "abi"):
             shutil.copytree(ROOT / folder, sdk / folder, ignore=shutil.ignore_patterns("__pycache__", "node_modules"))
@@ -236,6 +242,27 @@ class Readme(Program):
         git("init", "-q")
         git("add", "-A")
         git("commit", "-qm", "the SDK")
+        return sdk, git
+
+    def test_readme_of_a_new_program_is_right_at_once_when_the_list_of_the_family_has_a_change_that_is_not_committed(self):
+        sdk, _ = self.own_sdk()
+        listed = sdk / "site/family.json"
+        listed.write_text(listed.read_text(encoding="utf-8").replace('"Impossible OS"', '"Renamed Here"'), encoding="utf-8")
+        who = {f"GIT_{role}_{part}": said for role in ("AUTHOR", "COMMITTER") for part, said in (("NAME", "ImpossibleSDK Test"), ("EMAIL", "test@impossibleos.co"))}
+        env = {**who, **os.environ, "IMPOSSIBLE_TOOLS": str(self.root.parent / "cache")}
+        (self.root.parent / "LICENSE").write_bytes(sample_program.LICENSE)
+        for name, more in (("Console", ()), ("Window", ("--window",))):
+            with self.subTest(name):
+                program = self.root.parent / name
+                made = subprocess.run([sys.executable, "-B", str(sdk / "tools/new_app.py"), str(program), "--label", name, "--tier", "1", "--license", str(self.root.parent / "LICENSE"), *more],
+                                      capture_output=True, text=True, timeout=120, env=env)
+                self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+                self.assertNotIn("Renamed Here", (program / "README.md").read_text(encoding="utf-8"))
+                self.checked(sdk, program, env=env)
+
+    def test_the_pages_are_read_from_the_pinned_commit_and_not_from_what_is_changed_beside_it(self):
+        import app_build
+        sdk, git = self.own_sdk()
         (self.root / "sdk.json").write_text(json.dumps({"sdk": "ImpossibleSDK", "commit": git("rev-parse", "HEAD")}), encoding="utf-8")
         real, listed = app_build.sdk_at, sdk / "site/family.json"
         with mock.patch.object(program_pages, "SDK", sdk), mock.patch.object(app_build, "sdk_at", lambda commit: real(commit, sdk, self.root.parent / "cache")):

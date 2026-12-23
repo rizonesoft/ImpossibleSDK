@@ -206,7 +206,8 @@ class Refused(unittest.TestCase):
                 timeout=60, env=env,
             )
             self.assertEqual(rc, 0, err_s + out_s)
-            self.assertEqual(program_pages.readme(dest), [])  # its README is what its app.json says
+            rc, out_s, err_s = run_kill_tree([sys.executable, str(ROOT / "tools/program_pages.py"), "readme", str(dest), "--check"], timeout=60, env=env)
+            self.assertEqual(rc, 0, err_s + out_s)  # its README is what its app.json says
             out = Path(folder, "out")
             brc, bout, berr = run_kill_tree(
                 [sys.executable, str(ROOT / "tools/app_build.py"), str(dest), "--out", str(out)],

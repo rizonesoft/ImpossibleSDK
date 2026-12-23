@@ -276,7 +276,10 @@ def fill(root, name, args, manifest, commit):
     write(root / ".gitignore", "build/\n__pycache__/\n")
     write(root / ".gitattributes", (SDK / ".gitattributes").read_text(encoding="utf-8"))
     shutil.copyfile(args.license, root / "LICENSE")
-    program_pages.readme(root, write=True)
+    if tool := program_pages.pinned_tool(root):  # what is not committed here is not in the SDK that the program is pinned to
+        subprocess.run([sys.executable, "-B", str(tool), "readme", str(root)], check=True, stdout=subprocess.DEVNULL)
+    else:
+        program_pages.readme(root, write=True)
     for command in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-qm", f"{args.label}: an empty program on Impossible SDK"]):
         subprocess.run(["git", "-C", str(root), *command], check=True)
     if args.kits:
