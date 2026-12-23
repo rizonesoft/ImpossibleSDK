@@ -115,7 +115,10 @@ class Scale(unittest.TestCase):
     def test_a_capture_at_another_scale_is_refused(self):
         good = {"id": "a-s150", "scale": 1.5, "host_rasterization_scale": 1.5, "effective_rasterization_scale": 1.5, "scale_mode": "native-dpi"}
         cases = [(good, 0, 0, ""), ({**good, "effective_rasterization_scale": 1}, 0, 1, "a-s150: WinUI worked at 1 on"), ({**good, "host_rasterization_scale": 1}, 0, 1, "on a window at 1,"),
-                 ({**good, "scale_mode": "viewbox-vector"}, 0, 1, "a-s150"), (good, (-2, -2), 1, "changed while the capture waited"),  # the display stands at 100 % by now
+                 ({**good, "scale_mode": "viewbox-vector"}, 0, 1, "drawn as viewbox-vector"),
+                 ({**good, "id": "a-s100", "scale": 1, "host_rasterization_scale": 1, "effective_rasterization_scale": 1, "scale_mode": "native-1x"}, 0, 0, ""),  # what App.xaml.cs calls 100 %
+                 ({**good, "scale_mode": "native-1x"}, 0, 1, "drawn as native-1x"),
+                 (good, (-2, -2), 1, "changed while the capture waited"),  # the display stands at 100 % by now
                  (good, (0, -2), 1, "changed while the capture ran")]
         for case, stands, code, words in cases:
             stands = stands or (0, 0)

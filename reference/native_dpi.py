@@ -287,9 +287,9 @@ def main(argv=None):
     if after != before:
         print("the primary display changed while the capture ran, so nobody knows what it saw")
         return 1
-    wrong = [case for case in found if case["scale_mode"] != "native-dpi" or not case["scale"] == case["host_rasterization_scale"] == case["effective_rasterization_scale"]]
+    wrong = [case for case in found if case["scale_mode"] != ("native-1x" if case["scale"] == 1 else "native-dpi") or not case["scale"] == case["host_rasterization_scale"] == case["effective_rasterization_scale"]]
     if wrong:   # Windows enlarged the picture, so nothing was rounded at this scale
-        print(f"{wrong[0]['id']}: WinUI worked at {wrong[0]['effective_rasterization_scale']} on a window at {wrong[0]['host_rasterization_scale']}, not at {wrong[0]['scale']}")
+        print(f"{wrong[0]['id']}: WinUI worked at {wrong[0]['effective_rasterization_scale']} on a window at {wrong[0]['host_rasterization_scale']}, not at {wrong[0]['scale']}, drawn as {wrong[0]['scale_mode']}")
         return 1
     given.out.parent.mkdir(parents=True, exist_ok=True)
     part = given.out.with_suffix(".part")
