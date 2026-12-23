@@ -142,7 +142,7 @@ class Refused(unittest.TestCase):
             self.assertEqual(brc, 0, berr + bout)
             self.assertTrue((out / "HelloStarter.exe").is_file())
             if os.name == "nt" or private_desktop._is_wsl():
-                self.assertIn("HelloStarter: hover_ms ", bout)  # its window was measured against the limits it starts with
+                self.assertRegex(bout, "HelloStarter: hover_ms.*first_picture_ms [0-9.]+, .*private_kb [0-9]+")  # its window was measured against the limits it starts with
                 facts = json.loads((dest / "app.json").read_text(encoding="utf-8"))
                 facts["limits"]["file_kb"] = 1
                 (dest / "app.json").write_text(json.dumps(facts), encoding="utf-8")

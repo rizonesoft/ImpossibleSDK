@@ -122,7 +122,7 @@ class Verdict(unittest.TestCase):
     def test_a_program_without_a_result_is_never_a_pass(self):
         for done in (subprocess.CompletedProcess([], 2, "", "x.exe: the program has not answered for 5 s"), subprocess.CompletedProcess([], 0, "", "")):
             with mock.patch("private_desktop.run", return_value=done), mock.patch("private_desktop.find_windows_python", return_value=["python"]), \
-                    self.assertRaises(limits.NotMeasured):
+                    mock.patch("private_desktop._wsl_to_win", str), self.assertRaises(limits.NotMeasured):
                 limits.measure(FIXTURE)
 
 
@@ -224,8 +224,16 @@ class RealWindow(unittest.TestCase):
 @unittest.skipUnless(os.name == "nt", "calls Windows")
 class Refusals(unittest.TestCase):
     def test_resources_that_windows_does_not_give_are_not_zero(self):
-        program = limits.Program([sys.executable, "-c", "import time; time.sleep(60)"])
+        # Windows counts window objects only for a process that has asked it for messages, as every program with a window does.
+        program = limits.Program([sys.executable, "-c", "import ctypes, time; ctypes.windll.user32.PeekMessageW(ctypes.byref((ctypes.c_byte * 64)()), None, 0, 0, 0); time.sleep(60)"])
         self.addCleanup(program.close)
+        end = time.monotonic() + 30
+        while time.monotonic() < end:  # until it has asked
+            try:
+                program.uses()
+                break
+            except limits.NotMeasured:
+                time.sleep(0.05)
         self.assertGreater(program.uses()[0], 0)
         real, program.handle = program.handle, program.w.HANDLE(0)
         for read in (program.uses, program.cycles):

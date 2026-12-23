@@ -1,4 +1,4 @@
-<!-- page: group="Start here" order=1 sources=tools/bootstrap.py,tools/build.py,toolchain.json reviewed=2026-12-06 -->
+<!-- page: group="Start here" order=1 sources=tools/bootstrap.py,tools/build.py,toolchain.json reviewed=2026-12-23 -->
 # Install
 
 What do you need? Windows or WSL on 64-bit x86, Python 3.12 or newer, and Git. Nothing else is installed system-wide.
@@ -16,6 +16,8 @@ python tools/build.py              # builds into build/<host> and runs the tests
 ```
 
 `bootstrap.py` downloads the compiler, `llvm-dlltool`, CMake, Ninja, Windows Flex/Bison (on Windows) and pinned sources (`llvm-runtimes` and `vkd3d`) named in the [toolchain](site:toolchain.html), checks every archive's SHA-256, verifies each host tool's pin receipt and pinned executable, module-scanner, and compiler-library hashes (`--verify-llvm` also checks `IMPOSSIBLE_LLVM` directly during CMake configure before probing any compiler), verifies each pinned source's receipt and full extracted tree digest, and keeps one verified copy for every program on the machine: in `%LOCALAPPDATA%\ImpossibleSDK` on Windows, in `~/.cache/impossible-sdk` in WSL and on Linux. In an SDK checkout, it also mirrors the verified source folders into `build/`, while `build.py` strips ambient compiler/flag environment overrides (including cached generic, Release, and static-archiver flags) and passes the verified cache path to CMake via `IMPOSSIBLE_LLVM_RUNTIMES` so pinned external apps build `ImpossibleCxx` without modifying their SDK snapshot. Set `IMPOSSIBLE_TOOLS` to keep the machine cache somewhere else, and run `python tools/bootstrap.py --check` to verify every pinned tool and source tree offline without downloading or writing to the cache. Non-GPU programs need only Python and Git; building Tier 6 GPU shaders compiles the pinned `vkd3d` shader compiler on demand into the tool cache (using the pinned `winflexbison` and `llvm-mingw` on Windows, or host `cc`, `bison`, and `flex` on Linux and WSL).
+
+On a computer with [Bosun](https://github.com/rizonesoft/Bosun), `build.py` waits for its place in the queue there, so that two builds never fight over memory. Without it, the build starts at once.
 
 ## How do you know it worked?
 
