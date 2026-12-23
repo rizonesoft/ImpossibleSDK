@@ -40,7 +40,7 @@ title: "TODO-02 -- Text Engine"
 | 6 | §6 | Icon set | T01 §13 | [x] |
 | 7 | §7 | Variable fonts | §1 | [x] |
 | 8 | §8 | Font fallback | §1, D06 T01 §5 | [x] |
-| 9 | §15 | Impossible Symbols Phase B (full Segoe coverage) | §6 | [ ] |
+| 9 | §15 | Impossible Symbols Phase B (full Segoe coverage) | §6 | [x] |
 | 10 | §16 | Impossible Symbols Phase C (Fluent breadth) | §15 | [ ] |
 | 11 | §9 | Right-to-left and mixed direction text | §4, §5, D06 T01 §5 | [ ] |
 | 12 | §10 | Glyph substitution | §4 | [x] |
@@ -519,9 +519,12 @@ Full Segoe Fluent Icons coverage (1,574 code points) drawn in `icons/` as the ca
 - [x] Keep the tools fast enough for 1,573 symbols: `icons/source/glyphs2.py` keeps each finished drawing per symbol and grid, the checks run on all processors, and the limits in `tests/test_ui.py` and `.github/workflows/icons.yml` fit the full set. Done when: `python3 tools/winui/icons.py --check` takes under 15 s for the first 204 symbols where it took 23.5 s, and the projected time of each check for the full set, recorded in the run file, is under half its limit. Cheaper substitute: raising limits alone. Source: plan advice 1.
 - [x] Land each batch whole: one push, the counts in `docs/guide/drawing.md` and `icons/README.md` (`tests/test_ui.py` and `tests/fixtures/test_icons.c` take theirs from the manifest and the header), `Claude Opus` as artist of every new symbol in `icons/review/artists.json`, and after its green Build `helio ask <lane> 'adopt <commit>: ...'` to `impossible/fonts` and to each program that asked for a symbol in it. Redraw every symbol `impossible/fonts` sends back. Done when: `tools/check_icons.py` refuses a missing or different artist, the run file lists each batch with its commit, Build, recipients and message ids, and no finding from `impossible/fonts` is open. Cheaper substitute: one message at the end. Source: operator decision of 2026-12-15, plan review finding 12.
 - [x] Keep the fields of `icons/manifest.json` (`name`, `codepoint`, `meaning`, `styles`, `mirror`), the shape of `icons/legacy-aliases.json` and the 16 and 20 px SVG files as they are, and build no separate font. Done when: `tests/test_icons.py` checks both files' shapes, and `python3 tools/winui/icons.py --check` exits 0 with 1,573 symbols and 1,587 lookup entries compiled. Cheaper substitute: changing a format without telling `impossible/fonts`. Source: correction of 2026-12-15.
-- [ ] Commit: `ui: Impossible Symbols Phase B (full Segoe coverage)`
+- [x] Commit: `ui: Impossible Symbols Phase B (full Segoe coverage)`
 
 **Test checkpoint:** `python3 tools/check_icons.py --complete`, `python3 tools/winui/icons.py --check`, `python3 tools/build.py` and then `python3 -m unittest tests.test_icons tests.test_ui.IconSet` each exit 0, in that order, so the tests run the executable just built.
+
+> **Verified:** 2026-12-23 | §15 | 7f81eb823b55e3f385bca18faeda13a595244f1e
+> **Review:** `docs/reviews/d01-t02-s15.json`
 
 ## 16. Impossible Symbols Phase C (Fluent breadth)
 

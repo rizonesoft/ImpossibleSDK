@@ -842,9 +842,11 @@ Each program's page starts from one source of facts. `app.json` holds what a pag
 **Treatment:** the README of the SDK, part by part, in both themes of GitHub.
 **Chrome:** the page of GitHub; no control of our own.
 
-> **Started:** 2026-12-23T01:06Z
+> **Started:** 2026-12-23T20:46Z
 
-**Threat model:** `app.json`, the README and the family list come from repositories this tool does not own: a field may be missing, too long, or hold HTML, a marker, or a path outside the repository. The family list comes over the network and may be missing, cut short or changed: the last good copy stays. Files are written beside the old one and then replaced. Python 3.13 and only its library, on Windows and Linux.
+**Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23T01:06Z; its review chain is kept as `docs/reviews/01-interface/D01-T01-s26-chain1.md`.
+
+**Threat model:** `app.json`, the README and the family list come from repositories this tool does not own: a field may be missing, too long, or hold HTML, a marker, or a path outside the repository. The family list is `site/family.json` of the SDK that the program is pinned to, so its commit is the copy that stands; it may be missing or damaged there. Files are written beside the old one and then replaced. Python 3.13 and only its library, on Windows and Linux.
 
 **Build order:**
 
@@ -856,9 +858,9 @@ Each program's page starts from one source of facts. `app.json` holds what a pag
 - [x] Write the generated parts in `tools/program_pages.py`: banner for light and dark, badges, links of the family, status, screenshots, download or build, and licence. Done when: the README of a made-up program is written, a second run changes no byte, and a program without a release says so. Cheaper substitute: a template to copy.
 - [x] Give the parts to each new program in `tools/new_app.py`. Done when: the README it writes passes the check of `tools/program_pages.py`. Cheaper substitute: a note in the guide.
 - [x] Point the links to Brand in `README.md`, `site/header.html` and `site/home.html` at `https://brand.impossibleos.co/`. Done when: the address answers with its own certificate and each link opens it. Cheaper substitute: the old address, which redirects.
-- [x] Commit: `tools: facts, family list and README parts of a program`
+- [ ] Commit: `tools: facts, family list and README parts of a program`
 
-**Test checkpoint:** `python3 -m unittest tests.test_program_pages -k readme` exits 0, and each unsafe value fails.
+**Test checkpoint:** `python3 -m unittest tests.test_program_pages tests.test_new_app` exits 0, and each unsafe value fails.
 
 ## 27. Real screenshots of a program
 
@@ -899,6 +901,10 @@ A program gets a home page and its documentation at its own address, from one te
 **Job:** the reader learns what the program does, sees it, and finds its documentation and download.
 **Treatment:** the site of the SDK, with colour, picture and words of the program in the hero.
 **Chrome:** the header and footer of the family with its links and the choice of theme.
+
+> **Started:** 2026-12-23T20:47Z
+
+**Corrected 2026-12-23:** re-planned with `todo-graph.py replan`; the build first began at 2026-12-23T01:06Z; its review chain is kept as `docs/reviews/01-interface/D01-T01-s28-chain1.md`.
 
 **Threat model:** The docs of a program are text from another repository: they may hold HTML, scripts and links out of the folder, which are shown as text or refused. The pages load nothing from another host. GitHub Pages serves them, so response headers cannot be set. The workflow may write to Pages and to nothing else.
 
