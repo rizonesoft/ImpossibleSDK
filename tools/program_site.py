@@ -73,6 +73,23 @@ def theme(colour):
     return {"light": _hex(light), "dark": _hex(dark), "light_ground": _hex(lit), "dark_ground": _hex(dim)}
 
 
+# What a guide has for GitHub that is no Markdown: its comments, and a picture in both themes as the README has it.
+FENCED = re.compile(r"^(`{3,}|~{3,}).*?^\1[`~]*[ \t]*$", re.S | re.M)
+COMMENT = re.compile(r"^<!--.*?-->[ \t]*(?:\n|\Z)", re.S | re.M)
+PICTURE = re.compile(r'''^<picture>\s*<source media="\(prefers-color-scheme: dark\)" srcset="\.\./screenshots/([a-z0-9-]+)-dark\.png">\s*'''
+                     r'''(?:<source media="\(prefers-color-scheme: light\)" srcset="\.\./screenshots/\1-light\.png">\s*)?'''
+                     r'''<img alt="([^"<>]+)" src="\.\./screenshots/\1-light\.png"(?: width="\d+%?")?>\s*</picture>[ \t]*$''', re.M)
+
+
+def outside_code(text, change):
+    """The text with change(piece) for each piece that is not in a fence."""
+    out, at = [], 0
+    for fence in FENCED.finditer(text):
+        out += [change(text[at:fence.start()]), fence[0]]
+        at = fence.end()
+    return "".join(out) + change(text[at:])
+
+
 class Site:
     def __init__(self, root, fact, members):
         self.root, self.fact, self.members = Path(root), fact, members
@@ -103,18 +120,22 @@ class Site:
         return (f'<footer><div class="wrap"><span>{links}<a href="{repository}">GitHub</a><a href="{repository}/issues">Issues</a></span>'
                 f'<span>{clean(self.fact["licence"])}. Built by Rizonetech (Pty) Ltd with <a href="{SDK_URL}">Impossible SDK</a></span></div></footer>')
 
-    def shot(self, shot, first=False):
+    def shot(self, shot, first=False, base=""):
         load = ' fetchpriority="high"' if first else ' loading="lazy"'
         pictures = ""
         for theme_name, kind in (("light", "day"), ("dark", "night")):
             name = f"img/{shot['name']}-{theme_name}.png"
-            self.files[name] = (self.root / f"docs/screenshots/{shot['name']}-{theme_name}.png").read_bytes()
+            path = self.root / f"docs/screenshots/{shot['name']}-{theme_name}.png"
+            if not path.is_file() or not path.resolve().is_relative_to(self.root.resolve()):
+                self.fault(f"docs/screenshots/{shot['name']}-{theme_name}.png: missing, and a page shows it")
+                continue
+            self.files[name] = path.read_bytes()
             fault = png_look.fault(self.files[name])
             if fault:
                 self.fault(f"docs/screenshots/{shot['name']}-{theme_name}.png: the picture {fault}")
                 continue
             width, height = png_look.size(self.files[name])
-            pictures += f'<img class="{kind}" src="{name}" alt="{html.escape(shot["alt"])}" width="{width // 2}" height="{height // 2}"{load}>'
+            pictures += f'<img class="{kind}" src="{base}{name}" alt="{html.escape(shot["alt"])}" width="{width // 2}" height="{height // 2}"{load}>'
         return f'<figure class="shot">{pictures}</figure>'
 
     def home(self, get, build):
@@ -157,13 +178,30 @@ class Site:
         return next((path.read_text(encoding="utf-8", errors="replace") for root in (self.root.resolve(), SDK)
                      if (path := (root / name).resolve()).is_relative_to(root) and path.is_file()), None)
 
+    def guide(self, text):
+        """A guide without its comments, and its pictures by their place in the page."""
+        pictures = []
+
+        def change(piece):
+            def picture(found):
+                pictures.append(self.shot({"name": found[1], "alt": html.unescape(found[2])}, base="../"))
+                return f"\n```program-picture {len(pictures) - 1}\n```\n"
+            return PICTURE.sub(picture, COMMENT.sub("", piece))
+
+        def fence(token):
+            kind, _, number = token.info.partition(" ")
+            if kind == "program-picture":
+                return pictures[int(number)] if number.isdigit() and int(number) < len(pictures) else ""
+            return code_block(token.content, "sh" if token.info.split()[:1] == ["sh"] else "", token.info.split()[0] if token.info.split() else "")
+        return outside_code(text, change).strip(), fence
+
     def read(self):
         for path in sorted((self.root / "docs/guide").glob("*.md")):
             where = f"docs/guide/{path.name}"
             if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", path.stem) or path.stem == "index" or path.is_symlink():
                 self.fault(f"{where}: must be called by small letters, digits and single dashes, and not index")
                 continue
-            text = re.sub(r"\A(<!--.*?-->\s*)+", "", path.read_text(encoding="utf-8"), flags=re.S).strip()
+            text, fence = self.guide(path.read_text(encoding="utf-8"))
             title, _, rest = text.partition("\n")
             lead, _, rest = rest.strip().partition("\n\n")
             if not title.startswith("# ") or not lead or lead.startswith("#"):
@@ -171,8 +209,7 @@ class Site:
                 continue
             for wrong in not_so(text, lambda name: self.source(name) is not None, self.source, (self.fact["label"], self.fact["version"])):
                 self.fault(f"{where}: {wrong}")
-            body = [render(piece, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
-                           lambda href: self.target(href, where)) for piece in (lead, rest)]
+            body = [render(piece, where, self.fault, fence, lambda href: self.target(href, where)) for piece in (lead, rest)]
             self.docs.append({"name": path.stem, "title": title[2:].strip(), "lead": re.sub(r"\A<p>|</p>\s*\Z", "", body[0]), "body": body[1]})
 
     def document(self, doc):

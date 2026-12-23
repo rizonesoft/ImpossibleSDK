@@ -475,6 +475,34 @@ class Website(Program):
         self.assertIn("&lt;script&gt;z()", files["docs/start.html"])
         self.assertIn("It says {{label}} and that is all", files["index.html"])
 
+    def test_site_shows_the_pictures_of_a_guide_and_not_its_comments(self):
+        def picture(name="first-run", folder="../screenshots", other=None, alt="A &quot;first&quot; run"):
+            return (f'<picture>\n  <source media="(prefers-color-scheme: dark)" srcset="{folder}/{name}-dark.png">\n'
+                    f'  <source media="(prefers-color-scheme: light)" srcset="{folder}/{name}-light.png">\n'
+                    f'  <img alt="{alt}" src="{folder}/{other or name}-light.png" width="60%">\n</picture>\n')
+        start = "<!-- of a tool -->\n# Start here\n\nWhat to do first.\n\n"
+        self.guide("start", f"{start}## Open it\n<!-- where\nit is from -->\n\nBefore.\n\n{picture()}\nAfter.\n\n```\n<!-- shown -->\n{picture()}```\n")
+        files = self.site()
+        page = files["docs/start.html"]
+        for name, theme in (("day", "light"), ("night", "dark")):
+            self.assertEqual(page.count(f'<img class="{name}" src="../img/first-run-{theme}.png" alt="A &quot;first&quot; run" width="240" height="240" loading="lazy">'), 1)
+            self.assertIn(f"img/first-run-{theme}.png", files)
+        self.assertLess(page.index("Before."), page.index("<figure"))
+        self.assertLess(page.index("<figure"), page.index("After."))
+        self.assertNotIn("of a tool", page)
+        self.assertNotIn("it is from", page)
+        self.assertIn("&lt;!-- shown --&gt;", page)
+        self.assertIn("&lt;picture&gt;", page)
+        for body in (picture(folder="https://bad.example"), picture(folder="../../identity"), picture(other="second"), picture(alt="a&quot; b" + '" onload="x()')):
+            with self.subTest(body):  # any other markup is text, as before
+                self.guide("start", start + body)
+                page = self.site()["docs/start.html"]
+                self.assertNotIn("<figure", page)
+                self.assertIn("&lt;picture&gt;", page)
+        self.guide("start", start + picture("gone"))
+        with self.assertRaisesRegex(program_pages.PageError, "docs/screenshots/gone-light.png: missing, and a page shows it"):
+            self.site()
+
     def test_site_refuses_what_leads_nowhere_or_out(self):
         good = "# Start here\n\nWhat to do first.\n\n"
         for body, says in (("[x](gone.md)", "leads nowhere: gone.md"), ("[x](keys.md#gone)", "no such part: keys.html#gone"), ("[x](../../../../etc/passwd)", "leads nowhere"),
