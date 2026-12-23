@@ -1,7 +1,7 @@
 <!-- page: group="Guide" order=3 sources=include/impossible/text.h,include/impossible/file.h,include/impossible/file_test.h,include/impossible/clipboard.h,src/file.c,src/file_open.c,src/text.c,src/clipboard.c reviewed=2026-12-23 -->
 # Text and files
 
-How do you read, build and save text? Paths and text are UTF-8 everywhere, `im_read` reads a whole file into memory, `im_file_reader` streams a file in bounded chunks, and a file you write is there complete or not at all.
+How do you read, build and save text? Paths and text are UTF-8 everywhere, `im_read` reads a whole file into memory, `im_file_reader` streams a file in bounded chunks, and a file you save with `im_write` is there complete or not at all. The step by step calls further down write in place, so there you order the steps yourself.
 
 ## What does it look like together?
 
@@ -113,7 +113,7 @@ int im_main(void) {
 }
 ```
 
-`im_file_write` may take a part of the bytes: go on with the rest. `im_listing_next` gives `IM_END` only when every name was given, never for a listing that broke off.
+`im_file_write` may take a part of the bytes: go on with the rest. `im_listing_next` gives `IM_END` when no name is left, never for a listing that broke off. After a failure other than `IM_NO_MEMORY` a name may be left out, so start the listing again where every name counts. `IM_INVALID` is a name that UTF-8 cannot spell: the next call goes on after it.
 
 ## What if another program has the file open?
 

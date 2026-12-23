@@ -78,10 +78,12 @@ im_result im_file_read(im_file *file, IM_MEMORY void *buffer, size_t capacity, s
     if (!file || !got || (!buffer && capacity)) return IM_INVALID;
     DWORD done = 0;
     if (!capacity) return IM_OK;
-    if (!ReadFile((HANDLE)file, buffer, capacity > MOST_AT_ONCE ? MOST_AT_ONCE : (DWORD)capacity, &done, NULL)) {
-        DWORD error = GetLastError();
-        return error == ERROR_BROKEN_PIPE ? IM_OK : reason(error);
-    }
+    do {
+        if (!ReadFile((HANDLE)file, buffer, capacity > MOST_AT_ONCE ? MOST_AT_ONCE : (DWORD)capacity, &done, NULL)) {
+            DWORD error = GetLastError();
+            return error == ERROR_BROKEN_PIPE ? IM_OK : reason(error);
+        }
+    } while (!done && GetFileType((HANDLE)file) == FILE_TYPE_PIPE); /* a write of nothing to a pipe is not its end */
     *got = done;
     return IM_OK;
 }
@@ -147,6 +149,19 @@ im_result im_file_delete(const char *path) {
     return result;
 }
 
+/* A name of Windows may hold half of a surrogate pair, for which im_utf8 puts U+FFFD: that could be the name of another
+   file, so it is refused. */
+static im_result given(const wchar_t *wide, char **out) {
+    *out = NULL;
+    for (const wchar_t *c = wide; *c; c++) {
+        if ((*c & 0xF800) != 0xD800) continue;
+        if ((*c & 0x0400) || (c[1] & 0xFC00) != 0xDC00) return IM_INVALID;
+        c++;
+    }
+    *out = im_utf8(wide);
+    return *out ? IM_OK : IM_NO_MEMORY;
+}
+
 static uint32_t kind_of(DWORD attributes) {
     return (attributes & FILE_ATTRIBUTE_DIRECTORY ? IM_FILE_FOLDER : 0u) | (attributes & FILE_ATTRIBUTE_REPARSE_POINT ? IM_FILE_LINK : 0u);
 }
@@ -181,7 +196,8 @@ im_result im_listing_open(const char *folder, im_listing **out) {
     *out = NULL;
     if (!folder || !*folder) return IM_INVALID;
     im_text pattern = {0};
-    im_add(&pattern, folder), im_add(&pattern, "\\*");
+    bool drive = folder[1] == ':' && !folder[2]; /* C: is the current folder of the drive, C:\ its root */
+    im_add(&pattern, folder), im_add(&pattern, drive ? "*" : "\\*");
     wchar_t *wide = NULL;
     im_result result = pattern.failed ? IM_NO_MEMORY : wide_path(pattern.data, &wide);
     im_text_free(&pattern);
@@ -189,10 +205,11 @@ im_result im_listing_open(const char *folder, im_listing **out) {
     im_listing *listing = im_alloc(sizeof *listing);
     if (!listing) return im_free(wide), IM_NO_MEMORY;
     listing->search = FindFirstFileW(wide, &listing->found);
-    DWORD error = listing->search == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+    listing->waiting = listing->search != INVALID_HANDLE_VALUE;
+    DWORD error = listing->waiting ? 0 : GetLastError();
     im_free(wide);
-    if (listing->search == INVALID_HANDLE_VALUE) return im_free(listing), reason(error);
-    listing->waiting = true;
+    /* ERROR_FILE_NOT_FOUND: the folder is there and holds no name, not even . and .., as the root of an empty disk */
+    if (!listing->waiting && error != ERROR_FILE_NOT_FOUND) return im_free(listing), reason(error);
     *out = listing;
     return IM_OK;
 }
@@ -202,6 +219,7 @@ static bool is_dots(const wchar_t *name) { return name[0] == L'.' && (!name[1] |
 im_result im_listing_next(im_listing *listing, im_entry *entry) {
     if (entry) *entry = (im_entry){0};
     if (!listing || !entry) return IM_INVALID;
+    if (listing->search == INVALID_HANDLE_VALUE) return IM_END;
     while (!listing->waiting || is_dots(listing->found.cFileName)) {
         listing->waiting = false; /* found was given, or is a dot name */
         if (!FindNextFileW(listing->search, &listing->found)) {
@@ -210,8 +228,10 @@ im_result im_listing_next(im_listing *listing, im_entry *entry) {
         }
         listing->waiting = true;
     }
-    char *name = im_utf8(listing->found.cFileName);
-    if (!name) return IM_NO_MEMORY; /* the name waits for the next call */
+    char *name;
+    im_result result = given(listing->found.cFileName, &name);
+    if (result == IM_INVALID) listing->waiting = false; /* without memory the name waits for the next call */
+    if (result != IM_OK) return result;
     im_free(listing->name);
     listing->name = name, listing->waiting = false;
     *entry = (im_entry){.name = name, .kind = kind_of(listing->found.dwFileAttributes), .modified_us = since_1970(listing->found.ftLastWriteTime),
@@ -221,7 +241,7 @@ im_result im_listing_next(im_listing *listing, im_entry *entry) {
 
 void im_listing_close(im_listing *listing) {
     if (!listing) return;
-    FindClose(listing->search);
+    if (listing->search != INVALID_HANDLE_VALUE) FindClose(listing->search);
     im_free(listing->name);
     im_free(listing);
 }
@@ -244,11 +264,6 @@ im_result im_file_modified(const char *path, uint64_t *modified_us) {
     else FindClose(search), *modified_us = since_1970(found.ftLastWriteTime);
     im_free(wide);
     return result;
-}
-
-static im_result given(const wchar_t *wide, char **out) {
-    *out = im_utf8(wide);
-    return *out ? IM_OK : IM_NO_MEMORY;
 }
 
 im_result im_current_folder(char **path) {

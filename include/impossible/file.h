@@ -236,8 +236,8 @@ typedef struct im_listing im_listing;
 im_result im_listing_open(const char *folder, im_listing **out);
 
 /* The next name but . and .., with its details, for which no file is opened. IM_END when there is none left, which is
-   never the answer to a listing that broke off. After IM_NO_MEMORY the same call may be made again and gives the name it
-   could not. After another failure it may be made again too, but whether a name is then left out is up to the place of
+   never the answer to a listing that broke off. IM_INVALID: this one has no spelling in UTF-8 (half of a surrogate pair),
+   and the next call goes on after it. After IM_NO_MEMORY the same call may be made again and gives the name it could not. After another failure it may be made again too, but whether a name is then left out is up to the place of
    the folder: start again where every name counts. *entry is empty unless IM_OK. */
 im_result im_listing_next(im_listing *listing, im_entry *entry);
 
@@ -248,7 +248,7 @@ void im_listing_close(im_listing *listing);
    IM_INVALID. */
 im_result im_file_modified(const char *path, uint64_t *modified_us);
 
-/* The current folder, in new memory (im_free). */
+/* The current folder, in new memory (im_free). This and the two below: IM_INVALID when it has no spelling in UTF-8. */
 im_result im_current_folder(char **path);
 
 /* The path of the running program, in new memory (im_free). */

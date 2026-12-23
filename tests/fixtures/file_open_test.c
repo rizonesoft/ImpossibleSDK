@@ -25,6 +25,9 @@ static BOOL planted_write(HANDLE file, const void *data, DWORD length, DWORD *wr
     return WriteFile(file, data, length, wrote, overlapped);
 }
 static BOOL planted_flush(HANDLE file) { return fails() ? FALSE : FlushFileBuffers(file); }
+static HANDLE planted_first(const wchar_t *pattern, WIN32_FIND_DATAW *found) {
+    return fails() ? INVALID_HANDLE_VALUE : FindFirstFileW(pattern, found);
+}
 static BOOL planted_next(HANDLE search, WIN32_FIND_DATAW *found) { return fails() ? FALSE : FindNextFileW(search, found); }
 static DWORD planted_env(const wchar_t *name, wchar_t *value, DWORD room) {
     if (value && env_later) SetEnvironmentVariableW(name, env_later[0] == L'-' ? NULL : env_later), env_later = NULL;
@@ -34,6 +37,7 @@ static char *planted_utf8(const wchar_t *text) { return no_text ? (no_text = fal
 
 #define WriteFile planted_write
 #define FlushFileBuffers planted_flush
+#define FindFirstFileW planted_first
 #define FindNextFileW planted_next
 #define GetLastError planted_error
 #define GetEnvironmentVariableW planted_env
@@ -41,6 +45,7 @@ static char *planted_utf8(const wchar_t *text) { return no_text ? (no_text = fal
 #include "../../src/file_open.c"
 #undef WriteFile
 #undef FlushFileBuffers
+#undef FindFirstFileW
 #undef FindNextFileW
 #undef GetLastError
 #undef GetEnvironmentVariableW
@@ -137,6 +142,19 @@ static int pipes(void) {
     HANDLE from, to;
     char bytes[8];
     size_t n = 99;
+    /* nothing, then more: no end. A pipe of messages, for a plain one drops a queued write of nothing. */
+    im_text name = {0};
+    im_add(&name, "\\\\.\\pipe\\im-file-open-test-"), im_add_number(&name, GetCurrentProcessId(), 0);
+    wchar_t *wide = im_wide(name.data);
+    CHECK(wide);
+    from = CreateNamedPipeW(wide, PIPE_ACCESS_INBOUND, PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE, 1, 64, 64, 0, NULL);
+    to = CreateFileW(wide, GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    DWORD none;
+    CHECK(from != INVALID_HANDLE_VALUE && to != INVALID_HANDLE_VALUE);
+    CHECK(WriteFile(to, "", 0, &none, NULL) && WriteFile(to, "cd", 2, &none, NULL));
+    CHECK(im_file_read((im_file *)from, bytes, 8, &n) == IM_OK && n == 2 && bytes[0] == 'c');
+    CHECK(CloseHandle(to) && im_file_read((im_file *)from, bytes, 8, &n) == IM_OK && n == 0 && CloseHandle(from));
+    im_free(wide), im_text_free(&name);
     CHECK(CreatePipe(&from, &to, NULL, 0));
     CHECK(im_file_write((im_file *)to, "ab", 2, &n) == IM_OK && n == 2 && CloseHandle(to));
     CHECK(im_file_read((im_file *)from, bytes, 8, &n) == IM_OK && n == 2);
@@ -202,6 +220,48 @@ static int folders(const char *folder) {
     CHECK(im_file_modified(star, &when) == IM_INVALID && !when && im_file_modified(slash, &when) == IM_INVALID);
     CHECK(im_file_modified(none, &when) == IM_MISSING);
     im_free(sub), im_free(away), im_free(star), im_free(none), im_free(slash);
+    return 0;
+}
+
+/* A name with half of a surrogate pair, beside the name that it would be read as: only the second one is given. */
+static int unspelled(const char *folder) {
+    char *text = in_folder(folder, "odd"), *path = in_folder(folder, "odd/q\xEF\xBF\xBDz");
+    im_file *h;
+    im_listing *listing;
+    im_entry entry;
+    CHECK(text && path && im_make_folder(text) == IM_OK && open_plain(path, IM_ACCESS_WRITE, 0, IM_OPEN_NEW, &h) == IM_OK);
+    im_file_close(h);
+    wchar_t *wide = im_wide(path);
+    CHECK(wide);
+    wide[lstrlenW(wide) - 2] = 0xD800;
+    HANDLE odd = CreateFileW(wide, GENERIC_WRITE, 0, NULL, CREATE_NEW, 0, NULL);
+    CHECK(odd != INVALID_HANDLE_VALUE && CloseHandle(odd));
+    int spelled = 0, refused = 0;
+    CHECK(im_listing_open(text, &listing) == IM_OK);
+    for (im_result r; (r = im_listing_next(listing, &entry)) != IM_END;) {
+        CHECK(r == IM_INVALID ? !entry.name : r == IM_OK && im_equal(entry.name, "q\xEF\xBF\xBDz"));
+        r == IM_OK ? spelled++ : refused++;
+    }
+    im_listing_close(listing);
+    CHECK(spelled == 1 && refused == 1 && DeleteFileW(wide) && im_file_delete(path) == IM_OK);
+    im_free(wide), im_free(path);
+    /* a folder without any name, not even . and .., is empty and not missing */
+    planted = ERROR_FILE_NOT_FOUND;
+    CHECK(im_listing_open(text, &listing) == IM_OK && im_listing_next(listing, &entry) == IM_END && !entry.name);
+    im_listing_close(listing), im_free(text);
+    planted = ERROR_ACCESS_DENIED;
+    CHECK(im_listing_open(folder, &listing) == IM_ACCESS_DENIED && !listing);
+    /* C: is the current folder of the drive, which surroundings() set to the test's own, and not its root */
+    char drive[] = {folder[0], ':', 0};
+    bool own = false;
+    CHECK(im_listing_open(drive, &listing) == IM_OK);
+    while (im_listing_next(listing, &entry) == IM_OK) own = own || im_equal(entry.name, "odd");
+    im_listing_close(listing);
+    CHECK(own);
+    wchar_t half[] = {L'a', 0xDC00, L'b', 0}, pair[] = {0xD83D, 0xDE00, 0};
+    CHECK(SetEnvironmentVariableW(L"IM_FILE_OPEN_TEST", half) && im_environment("IM_FILE_OPEN_TEST", &text) == IM_INVALID && !text);
+    CHECK(SetEnvironmentVariableW(L"IM_FILE_OPEN_TEST", pair) && im_environment("IM_FILE_OPEN_TEST", &text) == IM_OK && im_equal(text, "\xF0\x9F\x98\x80"));
+    im_free(text);
     return 0;
 }
 
@@ -285,5 +345,6 @@ int im_main(void) {
     if (!bad) bad = files(args[1]);
     if (!bad) bad = pipes();
     if (!bad) bad = folders(args[1]);
-    return bad ? bad : surroundings(args[1]);
+    if (!bad) bad = surroundings(args[1]);
+    return bad ? bad : unspelled(args[1]);
 }
