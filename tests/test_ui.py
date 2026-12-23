@@ -1933,6 +1933,10 @@ class TemplateCompiler(unittest.TestCase):
             "Selector": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "SelectorItem": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "Thumb": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "RangeBase": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "ScrollBar": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "ScrollPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
+            "ScrollContentPresenter": "using:Microsoft.UI.Xaml.Controls",
             "ListViewItemPresenter": "using:Microsoft.UI.Xaml.Controls.Primitives",
             "Shape": "using:Microsoft.UI.Xaml.Shapes",
             "Rectangle": "using:Microsoft.UI.Xaml.Shapes",
@@ -10367,6 +10371,7 @@ class HostEngineInterface(unittest.TestCase):
             ROOT / "ui" / "controls" / "textbox.c",
             ROOT / "ui" / "controls" / "listview.c",
             ROOT / "ui" / "controls" / "title_bar.c",
+            ROOT / "ui" / "controls" / "scroll_view.c",
         ]
         def deps_of(src_path: Path, extra_inc=()):
             cmd = [str(cc), "-MM", "-I", str(ROOT / "include"), "-I", str(ROOT / "ui"), "-I", str(ROOT / "parts" / "unicode")]
@@ -10511,10 +10516,10 @@ class HostEngineInterface(unittest.TestCase):
         ]
         # Non-engine portable UI translation units (ZERO kit engine files: no tree/layout/states/resources/focus/input/host/frame/dirty/animate/transition/engine_kit).
         non_engine_ui = [
-            "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "draw.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
-            "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c",
+            "accent.c", "bidi.c", "breaks.c", "caret.c", "clip.c", "curve.c", "draw.c", "fallback.c", "font.c", "font_variable.c", "fontset.c",
+            "gesture.c", "glyphs.c", "gpos.c", "gradient.c", "gsub.c", "icon.c", "icon_data.c", "layer.c",
             "paragraph.c", "path.c", "peer.c", "peer_events.c", "peer_name.c", "peer_patterns.c", "picture.c",
-            "text.c", "theme.c", "theme_data.c", "transform.c",
+            "scroller.c", "text.c", "theme.c", "theme_data.c", "transform.c",
         ]
         control_srcs = [
             ROOT / "ui" / "controls" / "button.c",
@@ -10522,6 +10527,7 @@ class HostEngineInterface(unittest.TestCase):
             ROOT / "ui" / "controls" / "textbox.c",
             ROOT / "ui" / "controls" / "listview.c",
             ROOT / "ui" / "controls" / "title_bar.c",
+            ROOT / "ui" / "controls" / "scroll_view.c",
         ]
 
         with tempfile.TemporaryDirectory(prefix="eng_two_") as td:
@@ -11543,7 +11549,7 @@ class ControlsContractTests(unittest.TestCase):
             cwd=str(ROOT), capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(rc.returncode, 0, rc.stdout + rc.stderr)
-        self.assertIn("391 items mapped, 55 required items answered", rc.stdout)
+        self.assertIn("391 items mapped, 61 required items answered", rc.stdout)
         import check_roadmap
         self.assertEqual(check_roadmap.generate_answers_doc(ROOT),
                          (ROOT / "docs/os-roadmap-answers.md").read_text(encoding="utf-8"))

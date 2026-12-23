@@ -1,7 +1,7 @@
 /* Impossible UI: where a scroll view stands and how it moves. Portable, see scroller.h.
    Behaviour ported from pinned microsoft-ui-xaml (MIT), controls/dev/ScrollPresenter and controls/dev/ScrollView. */
 #include "scroller.h"
-#include "animate.h"
+#include "curve.h"
 
 /* ScrollView.cpp: arrows go on by 0.15 of the viewport. The velocity that dies away to a rest of 30 units a second loses
    0.9995 of itself each second, so what is left of the way after a time is 0.0005 to its power. */

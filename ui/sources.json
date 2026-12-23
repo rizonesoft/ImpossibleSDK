@@ -20,6 +20,7 @@
     "controls/title_bar.c",
     "controls/toggle.c",
     "controls/tooltip.c",
+    "curve.c",
     "dirty.c",
     "draw.c",
     "engine_kit.c",

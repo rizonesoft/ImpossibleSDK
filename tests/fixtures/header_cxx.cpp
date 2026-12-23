@@ -32,6 +32,7 @@
 #include "access_key.h"
 #include "access_key_utf8.h"
 #include "animate.h"
+#include "curve.h"
 #include "bidi.h"
 #include "breaks.h"
 #include "button.h"

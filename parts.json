@@ -60,6 +60,7 @@
         "ui/controls/title_bar.c",
         "ui/controls/toggle.c",
         "ui/controls/tooltip.c",
+        "ui/curve.c",
         "ui/dirty.c",
         "ui/draw.c",
         "ui/engine_kit.c",

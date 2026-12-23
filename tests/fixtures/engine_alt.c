@@ -70,6 +70,9 @@ typedef struct alt_state_machine {
     bool disabled_row;
     bool placeholder_row;
     bool delete_visible;
+    uint8_t indicator;  /* of a ScrollView: 0=NoIndicator, 1=TouchIndicator, 2=MouseIndicator */
+    uint8_t fading;     /* the indicator that NoIndicator followed, until fade_end_ms */
+    uint32_t fade_end_ms;
 
     im_fixed binding_knob_x;
     bool anim_active;
@@ -323,6 +326,18 @@ bool im_engine_states_go_to(im_engine_state *sm, const char *state_name, uint32_
         ch = a.multi_select;
         a.multi_select = false;
 #endif
+    } else if (alt_streq(state_name, "NoIndicator")) {
+        ch = a.indicator != 0u;
+        if (ch) {
+            a.fading = a.reduced_motion ? 0u : a.indicator;
+            a.fade_end_ms = now_ms + (a.indicator == 1u ? 500u : 2000u);
+        }
+        a.indicator = 0u;
+    } else if (alt_streq(state_name, "TouchIndicator") || alt_streq(state_name, "MouseIndicator")) {
+        const uint8_t next = alt_streq(state_name, "TouchIndicator") ? 1u : 2u;
+        ch = a.indicator != next;
+        a.indicator = next;
+        a.fading = 0u;
     } else if (alt_streq(state_name, "ButtonVisible")) {
         ch = !a.delete_visible;
         a.delete_visible = true;
@@ -352,7 +367,9 @@ bool im_engine_states_is_animating(const im_engine_state *sm, uint32_t now_ms) {
     if (!sm) return false;
     alt_state_machine a;
     alt_sm_load(&a, sm);
-    if (a.magic != ALT_SM_MAGIC || !a.anim_active || a.reduced_motion) return false;
+    if (a.magic != ALT_SM_MAGIC || a.reduced_motion) return false;
+    if (a.fading && (int32_t)(a.fade_end_ms - now_ms) > 0) return true;
+    if (!a.anim_active) return false;
     uint32_t elapsed = now_ms - a.anim_start_ms;
     return elapsed < a.anim_duration_ms;
 }
@@ -414,11 +431,13 @@ uint32_t im_engine_states_sample_color(const im_engine_state *sm, const char *ta
 
 const char *im_engine_states_sample_word(const im_engine_state *sm, const char *target,
                                          const char *property, uint32_t now_ms, const char *fallback) {
-    (void)sm;
-    (void)target;
-    (void)property;
-    (void)now_ms;
-    return fallback; /* this engine draws no control that has a word in its states */
+    static const char *const words[] = {"None", "TouchIndicator", "MouseIndicator"};
+    if (!sm || !target || !property || !alt_streq(property, "IndicatorMode")) return fallback;
+    alt_state_machine a;
+    alt_sm_load(&a, sm);
+    if (a.magic != ALT_SM_MAGIC || a.tmpl_id != IM_ENGINE_TEMPLATE_SCROLL_VIEW) return fallback;
+    const bool fading = a.fading && (int32_t)(a.fade_end_ms - now_ms) > 0;
+    return a.indicator || fading ? words[a.indicator ? a.indicator : a.fading] : fallback;
 }
 
 im_fixed im_engine_states_sample_fixed(const im_engine_state *sm, const char *target,
