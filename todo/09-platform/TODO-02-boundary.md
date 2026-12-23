@@ -338,7 +338,7 @@ A header check fails when a header a shipping target exports declares a Windows 
 
 ## 12. Portable parts stay portable
 
-Every part of `parts.json` but `cxx` is portable: `ui`, which holds the drawing and the text layout, and the parts of pictures, sound, compression, Unicode and the GPU interface. Each is built alone, for the operating system and for Windows, without the private header, and asks for nothing that it does not bring. The build of the library itself refuses one that reads the private header or names a private function.
+Every part of `parts.json` but `cxx` is portable: `ui`, which holds the drawing and the text layout, and the parts of pictures, sound, compression, Unicode and the GPU interface. Each is built alone for the operating system, without the private header, and asks for nothing that it does not bring. Its objects in the library for Windows ask for nothing more. The build of the library itself refuses one that reads the private header or names a private function.
 
 **Phase:** 1
 **Needs:** windows-host
@@ -350,7 +350,7 @@ Every part of `parts.json` but `cxx` is portable: `ui`, which holds the drawing 
 
 **Build order:**
 
-1. Extend `compile_part_isolated` in `tests/test_parts.py`, which builds each portable part alone for the operating system. Done when: it builds each with the flags of the library for Windows too, and `cxx` is the only part left out.
+1. Hold the objects of the library for Windows in `tests/test_parts.py` as `compile_part_isolated` holds each part for the operating system. Done when: both go through every portable part, and `cxx` is the only one left out.
 2. Refuse in `tools/link_check.py`, where the library is compiled and joined. Done when: the header and the name are each refused with the name of the part.
 
 - [x] Build each portable part in `tests/test_parts.py` without `${CMAKE_BINARY_DIR}/generated/im_private.h` on its include path. Done when: a part that includes it fails to compile, and in the build of the library `tools/link_check.py` refuses a part whose compiler read the header, by a flag, another header or a branch for Windows. Cheaper substitute: a review rule.
@@ -388,18 +388,22 @@ A program's tier is the highest of the tier measured from its imports and the ti
 
 ## 14. Planted cases and accepted controls
 
-One case per class, each asserting its own diagnostic so one rule cannot pass for another. Every case runs on the CPU path; the GPU cases are in `D09 T03 §11`.
+One case per class. Every case goes through every rule, and exactly one of them may refuse it, with its own diagnostic, so one rule cannot pass for another and a rule that is switched off leaves its case unrefused. Every case runs on the CPU path; the GPU cases are in `D09 T03 §11`.
 
 **Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
+> **Started:** 2026-12-23
+
+**Threat model:** A slip of somebody who writes a program, a library for one or a part, not an attack on the build. The cases stand for what such a person would do: link a library that came as a binary, call Windows by hand, take the private header, use a type of Windows, or let one out in a public header. The build runs in a copy of the SDK in a temporary folder, and nothing that is planted is run.
+
 **Build order:**
 
-1. Write the planted sources under `tests/fixtures/boundary/`. Done when: each builds from admitted source.
-2. Write `tests/test_boundary.py` that builds each and asserts its diagnostic. Done when: all fail as listed and the controls pass.
+1. Write the planted sources and one CMake project with a target for each under `tests/fixtures/boundary/`. Done when: each builds from admitted source, but the archive that comes without one.
+2. Write the class `Planted` in `tests/test_boundary.py`, which puts each case through every rule. Done when: the table of who refuses what is as listed and the controls pass.
 
-- [ ] Plant a vendor archive linked prebuilt in `tests/fixtures/boundary/vendor.lib`. Done when: it fails with the rule 2 diagnostic. Cheaper substitute: a name check.
+- [ ] Plant a vendor archive that is linked prebuilt, `vendor.lib`. The test makes it from `tests/fixtures/boundary/vendor.c` outside the build, so that the repository holds no binary. Done when: it fails with the rule 2 diagnostic, that the input is not recorded. Cheaper substitute: a name check.
 - [ ] Plant a library built from source that calls `CreateFileW`, and one that calls `GetProcAddress`. Done when: each fails with the rule 1 undefined-symbol diagnostic. Cheaper substitute: one case for both.
 - [ ] Plant one compiled against `${CMAKE_BINARY_DIR}/generated/im_private.h` that names a private name. Done when: it fails with the rule 3 diagnostic. Cheaper substitute: relying on rule 1.
 - [ ] Plant a source file that includes `<windows.h>` only for a type. Done when: it fails with the rule 4 diagnostic and links fine without the check. Cheaper substitute: a file that also calls Windows.

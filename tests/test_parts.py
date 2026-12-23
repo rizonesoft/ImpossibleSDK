@@ -2,6 +2,7 @@
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -16,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / ("windows" if os.name == "nt" else "linux")))
 sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap
+import check_parts
 import private_desktop
 
 LLVM = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "llvm-mingw")) / "bin"
@@ -56,16 +58,39 @@ def _dependency_closure(parts, name):
     return order
 
 
-def windows_flags():
-    """What the library itself is compiled with for Windows, without its folders and its outputs."""
+def library_commands():
+    """{source: (command, object)} of the library of the last build for Windows: what ships, not a compile that is like it."""
     ninja = bootstrap.home(next(p for p in bootstrap.components() if p["name"] == "ninja")) / f"ninja{EXE}"
     done = subprocess.run([str(ninja), "-C", str(BUILD), "-t", "compdb", "-x"], capture_output=True, text=True, encoding="utf-8", check=True, timeout=120)
-    command = next(one["command"] for one in json.loads(done.stdout) if one["output"].replace("\\", "/").endswith("ImpossibleParts.dir/parts/mix/mix.c.obj"))
-    return ["--target=x86_64-w64-mingw32", *(word for word in command.split() if word.startswith(("-D", "-O", "-W", "-std=", "-ffree", "-fno", "-fdata", "-ffunction", "-mno")))]
+    found = {}
+    for one in json.loads(done.stdout):
+        source = Path(one["file"])
+        if re.search(r"Impossible(UI|UISimd|Parts|Gpu)\.dir", one["output"]) and source.is_relative_to(ROOT):  # each is built once in these four
+            found[source.relative_to(ROOT).as_posix()] = (one["command"], BUILD / one["output"])
+    return found
 
 
-def compile_part_isolated(repo_root, parts, part_name, flags=OS_CFLAGS):
-    """Copy only part_name and its declared dependency closure into a scratch tree, compile with OS flags or others, and check symbols."""
+def undefined(objects, allowed):
+    """The names that the objects want and nobody among them defines, and a name that two of them define."""
+    defined, wanted, strong = set(), set(), {}
+    for obj in objects:
+        nm = subprocess.run([str(LLVM / f"llvm-nm{EXE}"), str(obj)], capture_output=True, text=True, check=True, timeout=60)
+        for line in nm.stdout.splitlines():
+            words = line.split()
+            if len(words) == 2 and words[0] == "U":
+                wanted.add(words[1])
+            elif len(words) == 3 and words[1].isupper():
+                if words[1] in "TDBRSG" and not words[2].startswith(".refptr."):  # each object for Windows may have the same one
+                    if words[2] in strong:
+                        return f"duplicate symbol definition: {words[2]} in {strong[words[2]]} and {Path(obj).name}"
+                    strong[words[2]] = Path(obj).name
+                defined.add(words[2])
+    left = sorted(wanted - defined - allowed)
+    return f"undefined symbols outside freestanding allowlist: {', '.join(left)}" if left else ""
+
+
+def compile_part_isolated(repo_root, parts, part_name):
+    """Copy only part_name and its declared dependency closure into a scratch tree, compile with OS flags, and check symbols."""
     closure = _dependency_closure(parts, part_name)
     needs_base = any("base" in parts[name]["depends"] for name in closure)
     with tempfile.TemporaryDirectory() as tmp:
@@ -114,7 +139,7 @@ def compile_part_isolated(repo_root, parts, part_name, flags=OS_CFLAGS):
             obj = obj_dir / f"{idx}_{owner}_{src_file.stem}.o"
             cmd = [
                 str(LLVM / f"clang{EXE}"),
-                *flags,
+                *OS_CFLAGS,
                 *(f"-I{d}" for d in include_dirs),
                 "-c",
                 str(src_file),
@@ -126,35 +151,8 @@ def compile_part_isolated(repo_root, parts, part_name, flags=OS_CFLAGS):
                 return False, f"compile failed for {src_file.name}: {res.stderr.strip()}"
             objects.append(obj)
 
-        if not objects:
-            return True, ""
-
-        defined, wanted = set(), set()
-        strong_defs = {}
-        strong_types = {"T", "D", "B", "R", "S", "G"}
-        for obj in objects:
-            nm = subprocess.run(
-                [str(LLVM / f"llvm-nm{EXE}"), str(obj)],
-                capture_output=True,
-                text=True,
-                check=True,
-                timeout=60,
-            )
-            for line in nm.stdout.splitlines():
-                words = line.split()
-                if len(words) == 2 and words[0] == "U":
-                    wanted.add(words[1])
-                elif len(words) == 3 and words[1].isupper():
-                    sym_type, sym_name = words[1], words[2]
-                    if sym_type in strong_types and not sym_name.startswith(".refptr."):  # each object for Windows may have the same one
-                        if sym_name in strong_defs:
-                            return False, f"duplicate symbol definition: {sym_name} in {strong_defs[sym_name]} and {obj.name}"
-                        strong_defs[sym_name] = obj.name
-                    defined.add(sym_name)
-        forbidden = sorted(wanted - defined - ALLOWED_SYMBOLS - ({STACK_PROBE} if flags is not OS_CFLAGS else set()))
-        if forbidden:
-            return False, f"undefined symbols outside freestanding allowlist: {', '.join(forbidden)}"
-        return True, ""
+        said = undefined(objects, ALLOWED_SYMBOLS)
+        return not said, said
 
 
 def _run_checker(manifest_path, timeout=60):
@@ -267,29 +265,56 @@ class PortableParts(unittest.TestCase):
             with self.subTest(name):
                 if info.get("portable", True):
                     self.assertEqual(compile_part_isolated(ROOT, parts, name), (True, ""))
-                    self.assertEqual(compile_part_isolated(ROOT, parts, name, windows_flags()), (True, ""))  # and what #ifdef _WIN32 hides from the OS
+
+    def test_no_part_of_the_library_for_windows_wants_more_than_its_parts(self):
+        """The objects that ship, so that a branch for Windows and one for a header that only the library sees count too."""
+        parts = {p["name"]: p for p in json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["parts"] if p.get("portable", True)}
+        commands = library_commands()
+
+        def objects(name, instead=()):
+            sources = [s for each in _dependency_closure(parts, name) for s in parts[each]["sources"] + parts[each].get("optional", [])]
+            return [dict(instead).get(s, commands[s][1]) for s in sources]
+
+        for name in parts:
+            with self.subTest(name):
+                self.assertEqual(undefined(objects(name), ALLOWED_SYMBOLS | {STACK_PROBE}), "")
+        call = "unsigned long GetTickCount(void);\nunsigned long planted(void) { return GetTickCount(); }\n#endif\n"
+        for branch in ("#ifdef _WIN32\n", '#if defined(_WIN32) && __has_include("png.h")\n'):
+            with self.subTest(branch), tempfile.TemporaryDirectory() as tmp:
+                command, built = commands["parts/checksum/checksum.c"]
+                words = [word.strip('"') for word in command.replace("\\", "/").split()]
+                words = words[words.index("--") + 1:] if "--" in words else words
+                source, made = Path(tmp, "checksum.c"), Path(tmp, "checksum.obj")
+                source.write_text((ROOT / "parts/checksum/checksum.c").read_text(encoding="utf-8") + "\n" + branch + call, encoding="utf-8")
+                kept = words[:words.index("-MD")] if "-MD" in words else words[:words.index("-o")]
+                subprocess.run([*kept, "-o", str(made), "-c", str(source)], check=True, timeout=120)
+                self.assertEqual(undefined(objects("inflate", {"parts/checksum/checksum.c": made}), ALLOWED_SYMBOLS | {STACK_PROBE}),
+                                 "undefined symbols outside freestanding allowlist: GetTickCount")
 
     def test_no_other_part_can_say_that_it_is_not_portable(self):
+        notices = next(p["licences"] for p in json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["parts"] if p["name"] == "cxx")
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             for name in ("a", "cxx"):
-                (root / "parts" / name).mkdir(parents=True)
-                (root / "parts" / name / "one.c").write_text("int one(void) { return 1; }\n", encoding="utf-8")
-                (root / "parts.json").write_text(json.dumps({"parts": [{"name": name, "folder": f"parts/{name}", "depends": [], "sources": [f"parts/{name}/one.c"], "portable": False}]}),
-                                                 encoding="utf-8")
-                done = _run_checker(root / "parts.json")
+                folder = root / "parts" / name
+                (folder / "include").mkdir(parents=True)
+                (folder / "one.c").write_text("int one(void) { return 1; }\n", encoding="utf-8")
+                part = {"name": name, "folder": f"parts/{name}", "depends": ["base"], "sources": [f"parts/{name}/one.c"], "portable": False, "licences": notices}
+                (root / "include/impossible").mkdir(parents=True, exist_ok=True)
+                shutil.copytree(ROOT / "licenses", root / "licenses", dirs_exist_ok=True)
+                (root / "parts.json").write_text(json.dumps({"parts": [part]}), encoding="utf-8")
                 with self.subTest(name):
-                    self.assertEqual("part 'a' cannot be \"portable\": false: only cxx can" in done.stderr, name == "a", done.stderr)
-                    self.assertEqual("cannot be" in done.stderr, name == "a", done.stderr)
+                    if name == "cxx":
+                        self.assertFalse(check_parts.load_manifest(root / "parts.json")[1]["cxx"]["portable"])
+                    else:
+                        self.assertRaisesRegex(check_parts.PartsError, "part 'a' cannot be \"portable\": false: only cxx can", check_parts.load_manifest, root / "parts.json")
 
     def test_a_part_with_the_private_header_or_a_name_of_it_fails_alone(self):
         parts = {p["name"]: p for p in json.loads((ROOT / "parts.json").read_text(encoding="utf-8"))["parts"]}
-        windows = windows_flags()
-        for name, planted, says, flags in (("ui", '#include "im_private.h"\n', "'im_private.h' file not found", OS_CFLAGS),
-                                    ("png", '#include <im_private.h>\n', "'im_private.h' file not found", windows),
-                                    ("mix", 'extern unsigned long last(void) __asm__("im$GetLastError");\nunsigned long planted(void) { return last(); }\n', "im$GetLastError", OS_CFLAGS),
-                                    ("gpu", 'unsigned long GetTickCount(void);\nunsigned long planted(void) { return GetTickCount(); }\n', "GetTickCount", OS_CFLAGS),
-                                    ("checksum", '#ifdef _WIN32\nunsigned long GetTickCount(void);\nunsigned long planted(void) { return GetTickCount(); }\n#endif\n', "GetTickCount", windows)):
+        for name, planted, says in (("ui", '#include "im_private.h"\n', "'im_private.h' file not found"),
+                                    ("png", '#include <im_private.h>\n', "'im_private.h' file not found"),
+                                    ("mix", 'extern unsigned long last(void) __asm__("im$GetLastError");\nunsigned long planted(void) { return last(); }\n', "im$GetLastError"),
+                                    ("gpu", 'unsigned long GetTickCount(void);\nunsigned long planted(void) { return GetTickCount(); }\n', "GetTickCount")):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 shutil.copytree(ROOT / "include", root / "include")
@@ -297,7 +322,7 @@ class PortableParts(unittest.TestCase):
                     shutil.copytree(ROOT / parts[each]["folder"], root / parts[each]["folder"], ignore=shutil.ignore_patterns("node_modules"))
                 with (root / parts[name]["sources"][0]).open("a", encoding="utf-8") as source:
                     source.write("\n" + planted)
-                ok, said = compile_part_isolated(root, parts, name, flags)
+                ok, said = compile_part_isolated(root, parts, name)
                 self.assertFalse(ok)
                 self.assertIn(says, said)
 
