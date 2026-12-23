@@ -287,47 +287,60 @@ The test build of the `gpu` part takes the device of one `im_gpu` away on demand
 
 ## 9. GPU proof sample and start-up failures
 
-One executable draws a canvas on the GPU and, through its ordinary start-up path, reaches the same canvas on the CPU in three failure cases made at the start-up boundary.
+> **Started:** 2026-12-23T07:58Z
+
+One executable draws a layered canvas in its window with the graphics card and, through the same start-up path, reaches the same picture on the processor when there is no Direct3D to use.
 
 **Phase:** 1
 **Needs:** windows-host, display-session
 **Surface:** no
 
+**Corrected 2026-12-23:** The three failures are there already: `im_test_gpu_set_open_fault` of `src/gpu/gpu_hooks.h` makes a DLL that does not load, an export that is missing and a device that no adapter gives, inside `im_gpu_open`. The sample needs no hook of its own: `tests/fixtures/gpu_sample_test.c` compiles `samples/gpu/main.c` itself with the test build of the part, puts the failure in place and starts it through its own `im_main`. The sample ships as `hello-gpu`, as `hello-window` does.
+
+**Threat model:** A program always starts: without `d3d11.dll`, without its export or without an adapter the window opens and shows the picture that the card would show. A person who drags a layer sees it follow on both paths. A card that opens and then refuses a texture, a shader or the canvas leads to the processor too, with nothing left open. A window without pixels draws nothing and is no failure. The processor's picture may differ by 2 of 255 in a channel, because each side rounds each of the three layers once, and by nothing else: no layer missing, moved or in another order.
+
 **Build order:**
 
-1. Write `samples/gpu/main.c` (a layered canvas) with a CPU path. Done when: both paths draw the same canvas.
-2. Add the three failure cases through the same start-up code. Done when: each reaches the CPU canvas.
+1. Write `samples/gpu/main.c` with one description of the layers, `samples/gpu/layer.hlsl` and both painters. Done when: `hello-gpu --one-frame` prints its path and exits 0.
+2. Write `tests/fixtures/gpu_sample_test.c` and the cases in `tests/test_gpu.py`. Done when: each failure ends in the processor's picture.
+3. Correct `docs/gpu-workloads.md`. Done when: its check passes.
 
-- [ ] Draw the canvas on the GPU and on the CPU in `samples/gpu/main.c` from one scene description, building and consuming both its vertex and pixel shaders through `impossible_add_shader` from §3. Done when: the two frames are equal within the stated tolerance and `samples/gpu/` carries no hand-embedded shader blobs. Cheaper substitute: two different scenes or embedded blobs.
-- [ ] Make the case where `d3d11.dll` cannot be loaded, by a loader hook of the test build in `src/gpu/test_hook.c`. Done when: the sample starts, draws on the CPU and prints which path it took. Cheaper substitute: renaming the DLL on disk.
-- [ ] Make the case where it loads but a required export is missing, in the same hook. Done when: the sample starts and draws on the CPU. Cheaper substitute: a fake DLL.
-- [ ] Make the case where device creation fails because no adapter offers the required feature level, in the same hook. Done when: the sample starts and draws on the CPU. Cheaper substitute: forcing an error code later in the call.
-- [ ] Assert all three in `tests/test_gpu.py` by the sample's printed path and by the canvas bytes. Done when: the canvas equals the CPU canvas in each case and the test fails when the CPU path is removed. Cheaper substitute: checking the exit code.
-- [ ] Reconcile `docs/gpu-workloads.md` (both the Shared textured-quad pipeline table and the Workload 2 table) against the compiled `samples/gpu/main.c` and `src/gpu/*.c` call sites, dropping any method neither workload calls while preserving Recto ownership in the union. Done when: every Shared pipeline and Workload 2 row cites a real compiled call site in `samples/gpu/` or `src/gpu/`. Cheaper substitute: leaving §2's planned call sites unverified.
+- [ ] Describe the canvas once in `samples/gpu/main.c`: a background and three layers, each a premultiplied picture with a place and an opacity. Done when: both painters read this description and neither holds a place, a colour or an order of its own. Cheaper substitute: two scenes.
+- [ ] Draw it with the graphics card through `im_gpu_canvas` in `samples/gpu/main.c`, with the two shaders of `samples/gpu/layer.hlsl` built by `impossible_add_shader` from §3. Done when: `samples/gpu/` holds no shader bytes and the frame read before it is shown has the three layers. Cheaper substitute: embedded bytes.
+- [ ] Draw it on the processor into the pixels of the window in `samples/gpu/main.c`. Done when: at two window sizes and with a layer dragged to another place the two frames differ by at most 2 in each channel. Cheaper substitute: a message that there is no card.
+- [ ] Go to the processor when `im_gpu_open` or anything after it fails in `samples/gpu/main.c`. Done when: `tests/test_gpu.py` starts the sample with a DLL that does not load, a missing export and no adapter, and with a refused canvas, shader and texture; each run prints `drawing on the processor: <status>`, shows the processor's picture, leaves no object and exits 0, and a sample without its processor path fails the test. Cheaper substitute: checking the exit code.
+- [ ] Say in `include/impossible/gpu.h` that a window which has shown a frame of a canvas takes no other drawing any more, also after the canvas is closed, so that a program goes on without the card in a new window. Done when: the header names it at `im_gpu_canvas` and at `im_gpu_recreate`. Cheaper substitute: finding a black window.
+- [ ] Make the sources in `docs/gpu-workloads.md` true: the shared table and those of the canvas and of the savers name the file of `src/gpu/` that makes each call, and the five methods that only Recto needs leave the table of the canvas. Done when: a test in `tests/test_seed.py` finds each call in the file its row names, and the union still equals `abi/tiers.json`. Cheaper substitute: planned call sites.
 - [ ] Commit: `samples: the GPU proof sample`
 
-**Test checkpoint:** `python3 tests/test_gpu.py` exits 0 and fails when `samples/gpu/main.c` has no CPU path.
+**Test checkpoint:** `python3 tools/build.py --no-test` and `python3 -m unittest tests.test_gpu` exit 0, and the latter fails when `samples/gpu/main.c` has no processor path.
 
 ## 10. Device loss at present and on resize
 
-The runtime loss case: with the sample's canvas open, the device is removed, once at presentation and once during a resize, and the canvas must keep drawing.
+> **Started:** 2026-12-23T07:58Z
+
+With the window of the sample open, Windows takes the device away, once while a frame is shown and once while the size changes, and the window goes on showing the canvas: with a new device, or on the processor when there is none.
 
 **Phase:** 1
 **Needs:** windows-host, display-session
 **Surface:** no
 
+**Corrected 2026-12-23:** After the first frame of a flip swap chain GDI no longer works with that window, also when the chain is gone (Microsoft, `DXGI_SWAP_EFFECT` remarks), and `im_window` shows the pixels of the processor through GDI. A sample that lost its device for good therefore opens a second window at the place of the first, closes the first and draws there. The loss is made with `im_test_gpu_remove_device` of §8, and no new device with `im_test_gpu_set_open_fault`.
+
+**Threat model:** The device goes while a frame is shown or while the size changes: the sample closes what it made, asks for a new device once and draws the same frame again, so the person sees the canvas and not a hole. With no new device the canvas stands in a new window of the same size, place and state, on the processor, and the program does not end when the old window closes. A second loss is met as the first was. Nothing asks for a device without end: one attempt for each loss.
+
 **Build order:**
 
-1. Add the two cases to `samples/gpu/main.c` and `tests/test_gpu.py`. Done when: each removes the device with §8's hook.
-2. Assert the canvas keeps drawing. Done when: the frame after each loss equals the CPU canvas or the recreated GPU canvas.
+1. Come back from a loss in `samples/gpu/main.c`. Done when: the frame after it is drawn by the card.
+2. Go on in a new window when no device comes. Done when: that window shows the processor's picture.
+3. Add the cases to `tests/fixtures/gpu_sample_test.c` and `tests/test_gpu.py`. Done when: each fails when the sample ignores `IM_GPU_LOST`.
 
-- [ ] Remove the device at presentation in `tests/test_gpu.py`. Done when: the next frame returns `IM_GPU_LOST`, the sample recreates or falls back, and the canvas bytes equal the expected frame. Cheaper substitute: removing between frames.
-- [ ] Remove the device during a resize in `tests/test_gpu.py`. Done when: the same holds and no resource leaks. Cheaper substitute: a resize without loss.
-- [ ] Prove the program recreates on a loss in `samples/gpu/main.c`. Done when: after `im_gpu_recreate` succeeds the sample draws on the GPU again. Cheaper substitute: CPU only.
-- [ ] Prove the program carries on when recreation fails in `samples/gpu/main.c`. Done when: with creation forced to fail the sample stays on the CPU path. Cheaper substitute: exiting.
+- [ ] Come back after a loss at a present in `samples/gpu/main.c`: close the pictures, the shaders and the canvas, call `im_gpu_recreate`, make them again and draw the frame. Done when: `tests/test_gpu.py` takes the device at a present and the same paint shows a frame of the new device that equals the one before. Cheaper substitute: removing between frames.
+- [ ] Come back after a loss at a change of size in the same way. Done when: the device goes inside `im_gpu_canvas_resize`, the frame has the new size and the right pixels, and after 20 losses at each moment no object is left. Cheaper substitute: a resize without loss.
+- [ ] Go on without a card in a new window in `samples/gpu/main.c`. Done when: with no new device after either loss one window is open, it stands where the first stood with its size, it shows the processor's picture, the path is printed and the program runs on until that window closes. Cheaper substitute: drawing into the old window, which stays as it was.
 - [ ] Commit: `gpu: survive device loss at presentation and resize`
 
-**Test checkpoint:** `python3 tests/test_gpu.py` exits 0 and fails when `samples/gpu/main.c` ignores `IM_GPU_LOST`.
+**Test checkpoint:** `python3 -m unittest tests.test_gpu` exits 0 and fails when `samples/gpu/main.c` ignores `IM_GPU_LOST`.
 
 ## 11. Effective tier and the GPU planted cases
 

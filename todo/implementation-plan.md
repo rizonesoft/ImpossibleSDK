@@ -8,7 +8,7 @@ Format and rules: `todo/README.md`. Run sections with the `process-plan`, `proce
 
 ### Phase 1: Interface engine
 
-Sections: 62 | Checklist items: 343
+Sections: 62 | Checklist items: 342
 
 | Status | Reference   | Deliverable                                       | Needs                         | Items |
 | ------ | ----------- | ------------------------------------------------- | ----------------------------- | ----- |
@@ -71,7 +71,7 @@ Sections: 62 | Checklist items: 343
 | [ ]    | D09 T03 §7  | Lost status on every call that can see it         | windows-host                  | 10    |
 | [ ]    | D09 T03 §8  | Test hook for removing the device                 | windows-host                  | 5     |
 | [ ]    | D09 T03 §9  | GPU proof sample and start-up failures            | windows-host, display-session | 7     |
-| [ ]    | D09 T03 §10 | Device loss at present and on resize              | windows-host, display-session | 5     |
+| [ ]    | D09 T03 §10 | Device loss at present and on resize              | windows-host, display-session | 4     |
 | [ ]    | D09 T03 §11 | Effective tier and the GPU planted cases          | windows-host                  | 4     |
 | [ ]    | D09 T03 §12 | GPU tier docs and the OS need                     | none                          | 4     |
 
@@ -357,4 +357,4 @@ Sections: 4 | Checklist items: 14
 
 Progress: 105/293 verified sections, 64 ready to run now.
 
-Checklist: 724/2109 items completed (includes Commit items).
+Checklist: 724/2108 items completed (includes Commit items).
