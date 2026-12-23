@@ -128,12 +128,14 @@ class Site:
         return self.functions(tier_num) - prev
 
     def plan(self):
+        if not self.built:  # it reads the history, and no name of a file comes out of it
+            return {"sections": [], "phases": {}}
         if not hasattr(self, "_plan"):
             self._plan = json.loads(self.tool("scripts/todo-graph.py", "query", "plan"))
         return self._plan
 
     def state(self, row):
-        if "tests" in row:
+        if "tests" in row or not self.built:
             return "Works"
         sections = [s for s in self.plan()["sections"] if s["path"] in row["todo"]]
         missing = set(row["todo"]) - {s["path"] for s in sections}
@@ -261,6 +263,9 @@ class Site:
             path = found.get(name)
             if not path:
                 raise Drift(f"tools/site/build.py: no header is called {name}.h any more")
+            if not self.built:  # the page has the name of its header, whatever stands in it
+                add(f"api-{name}", path.removeprefix("include/"), "Reference", order, "", "", [path], kind="Generated")
+                continue
             try:
                 header = headers.read(clang, self.root, path, header_includes)
             except headers.Undocumented as error:
@@ -278,7 +283,7 @@ class Site:
             add(f"api-{name}", title, "Reference", order, clean(lead.replace(tag[0] + ".", "").strip() if tag else lead),
                 (f'<p><span class="tag">{tag[0]}</span></p>' if tag else "") + body, [path], kind="Generated")
         add("commands", "Commands", "Reference", 50, "Every tool of the SDK and what it takes, as the tool itself says it.",
-            "".join(f'<h2 id="{t.replace("_", "-")}">{t}.py</h2>' + code_block(self.tool(f"tools/{t}.py", "--help"), "text", f"python tools/{t}.py --help")
+            "".join(f'<h2 id="{t.replace("_", "-")}">{t}.py</h2>' + code_block(self.tool(f"tools/{t}.py", "--help") if self.built else "", "text", f"python tools/{t}.py --help")
                     for t in COMMANDS), [f"tools/{t}.py" for t in COMMANDS])
         add("toolchain", "Toolchain", "Reference", 51, "The programs every build uses, pinned by version and hash.", self.toolchain_page(), ["toolchain.json"])
         add("values", "Theme values", "Impossible UI", 20, "Every number WinUI's templates name, in the three themes.", self.values_page(), ["ui/theme_data.c", "tools/winui/pin.json"])
@@ -392,7 +397,7 @@ class Site:
     def status_page(self):
         plan = self.plan()
         phases = [(plan["phases"][str(n)], [s for s in plan["sections"] if s["phase"] == n]) for n in sorted({s["phase"] for s in plan["sections"]}) if n != 99]
-        most = max(len(s) for _, s in phases)
+        most = max((len(s) for _, s in phases), default=1)
         bars = "".join(f'<li><span>{clean(name)}</span><span class="bar"><i style="width:{len(s) * 100 / most:.1f}%"><s style="width:{sum(x["status"] == "verified" for x in s) * 100 / len(s):.1f}%"></s></i></span>'
                        f'<b>{sum(x["status"] == "verified" for x in s)} / {len(s)}</b></li>' for name, s in phases)
         done = sum(s["status"] == "verified" for s in plan["sections"])
