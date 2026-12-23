@@ -203,7 +203,8 @@ def on_desktop(argv, until):
     if now != 150:
         print(f"the primary display stands at {now} %, and no setting of a desktop is changed for this")
         return 2
-    code = undisturbed(lambda: subprocess.Popen([sys.executable, __file__, *argv, "--now"], creationflags=subprocess.CREATE_NO_WINDOW),
+    code = undisturbed(lambda: subprocess.Popen([sys.executable, __file__, *argv, "--now"], creationflags=subprocess.CREATE_NO_WINDOW,
+                                                stdout=sys.stdout, stderr=sys.stderr),  # without a console of its own its words go nowhere
                        lambda job: subprocess.run(["taskkill", "/T", "/F", "/PID", str(job.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW), until)
     if code is None:
         print("no capture: somebody uses the desktop, or the time is up")

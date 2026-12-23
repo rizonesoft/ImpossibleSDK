@@ -3529,6 +3529,39 @@ class Drawing(unittest.TestCase):
     def test_host_callback_table(self):
         self.assertEqual(private_desktop.run([str(BUILD / "test" / "test-host.exe")], capture_output=True, timeout=60).returncode, 0)
 
+    def test_layout_rounds_as_winui_does_on_a_display_of_150_percent(self):
+        # tests/fixtures/native_dpi.json comes from reference/native_dpi.py on a display that stood at 150 %.
+        proc = private_desktop.run([str(BUILD / "layout-dump.exe")], capture_output=True, text=True, timeout=60)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        ours = json.loads(proc.stdout)
+        captured = json.loads((ROOT / "tests/fixtures/native_dpi.json").read_text(encoding="utf-8"))["cases"]
+        self.assertEqual([case["id"] for case in captured], ["layout-rounding-s150", "button-layout-s150"])
+
+        def rects(node):
+            found = {}
+            name = node["Name"] if node["Type"] == "Border" else node["Type"]
+            if name in ("eleven", "seven", "ten", "StackPanel", "Button"):
+                found[name] = node["Rect"]
+            for child in node["Children"]:
+                found.update(rects(child))
+            return found
+
+        def wrong(theirs, nodes):
+            return [f"{name}.{side}" for name, rect in theirs.items() for side in rect if abs(nodes[name]["Rect"][side] - rect[side]) > 0.002]
+        for case in captured:
+            with self.subTest(case=case["id"]):
+                self.assertEqual((case["scale_mode"], case["scale"], case["host_rasterization_scale"], case["effective_rasterization_scale"]), ("native-dpi", 1.5, 1.5, 1.5))
+                theirs = rects(case["layout"])
+                self.assertEqual(sorted(theirs), ["Button"] if case["id"].startswith("button") else ["StackPanel", "eleven", "seven", "ten"])
+                for name, rect in theirs.items():
+                    for side, value in rect.items():
+                        self.assertAlmostEqual(value * 1.5, round(value * 1.5), delta=0.01, msg=f"{name}.{side} is no whole pixel")
+                self.assertEqual(wrong(theirs, ours[case["id"]]["nodes"]), [])
+                # the layout of 100 %, enlarged, is not what stands on a display of 150 %
+                enlarged = ours[case["id"].replace("-s150", "-s100")]["nodes"]
+                for name in theirs:
+                    self.assertTrue([bad for bad in wrong(theirs, enlarged) if bad.startswith(name + ".")], f"{name} is the same at 100 %")
+
     def test_five_scale_panel_layout_matches_winui_oracle(self):
         sys.path.insert(0, str(ROOT / "tests"))
         import layout_cases

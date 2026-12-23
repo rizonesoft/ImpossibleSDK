@@ -62,6 +62,15 @@ class Scale(unittest.TestCase):
         run.assert_not_called()
         self.assertIn("stands at 100 %, and no setting of a desktop is changed", said.getvalue())
 
+    def test_what_the_capture_says_is_heard(self):
+        # It has no console, so without the streams of its parent its first word ends it, and nobody hears why.
+        with mock.patch.object(native_dpi, "read_scale", lambda: SimpleNamespace(least=-2, now=0, most=3)), mock.patch.object(native_dpi, "undisturbed", lambda start, stop, until: start()), \
+                mock.patch.object(subprocess, "CREATE_NO_WINDOW", 0, create=True), mock.patch.object(native_dpi, "__file__", "-c"), tempfile.TemporaryFile("w+") as said, \
+                contextlib.redirect_stdout(said), contextlib.redirect_stderr(said):
+            native_dpi.on_desktop(["print('a word')"], 60).wait(60)
+            said.seek(0)
+            self.assertEqual(said.read().strip(), "a word")
+
     def test_the_reference_program_is_shown_at_the_scale_of_its_display(self):
         self.assertIn("<ApplicationManifest>app.manifest</ApplicationManifest>", (ROOT / "reference/Reference.csproj").read_text(encoding="utf-8"))
         self.assertIn(">PerMonitorV2</dpiAwareness>", (ROOT / "reference/app.manifest").read_text(encoding="utf-8"))

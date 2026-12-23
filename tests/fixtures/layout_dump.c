@@ -329,8 +329,49 @@ int im_main(void) {
             out_str(",");
             emit_case("button-child", tag, sc, frame);
         }
+
+        /* 8. layout-rounding and button-layout: the cases of reference/native-dpi.json, captured on a display of that scale. */
+        {
+            arena_used = 0;
+            im_tree t; im_tree_init(&t, alloc);
+            im_node *g = im_tree_create_node(&t, IM_ELEM_GRID, NULL);
+            im_node *st = im_tree_create_node(&t, IM_ELEM_STACK_PANEL, "StackPanel");
+            im_node_set_stack(st, IM_ORIENT_VERTICAL, 0);
+            im_node_set_margin(st, (im_thickness){fx(5), fx(3), 0, 0});
+            im_node_set_alignment(st, IM_ALIGN_START, IM_ALIGN_START);
+            static const struct { const char *name; im_fixed width, height; } boxes[3] = {
+                {"eleven", 11 * IM_ONE, 11 * IM_ONE},
+                {"seven", 7 * IM_ONE, 7 * IM_ONE},
+                {"ten", 103 * IM_ONE / 10, 97 * IM_ONE / 10},
+            };
+            for (int i = 0; i < 3; i++) {
+                im_node *box = im_tree_create_node(&t, IM_ELEM_BORDER, boxes[i].name);
+                im_node_set_size(box, boxes[i].width, boxes[i].height);
+                im_node_set_alignment(box, IM_ALIGN_START, IM_ALIGN_STRETCH);
+                im_tree_append_child(&t, st, box);
+            }
+            im_tree_append_child(&t, g, st);
+            t.root = g;
+            im_layout_run(&t, g, fx(160), fx(120), sc);
+            out_str(",");
+            emit_case("layout-rounding", tag, sc, g);
+        }
+        {
+            arena_used = 0;
+            im_tree t; im_tree_init(&t, alloc);
+            im_node *g = im_tree_create_node(&t, IM_ELEM_GRID, NULL);
+            im_node *btn = im_tree_instantiate_template(&t, &pal, IM_TEMPLATE_BUTTON, "Button");
+            im_node_set_size(btn, fx(121), fx(33));
+            im_node_set_margin(btn, (im_thickness){fx(5), fx(3), 0, 0});
+            im_node_set_alignment(btn, IM_ALIGN_START, IM_ALIGN_START);
+            im_tree_append_child(&t, g, btn);
+            t.root = g;
+            im_layout_run(&t, g, fx(160), fx(64), sc);
+            out_str(",");
+            emit_case("button-layout", tag, sc, g);
+        }
     }
-    /* 8. stored-button-s100: matches tests/reference/cases.json button-dark-rest (120x32 centered in 160x64). */
+    /* 9. stored-button-s100: matches tests/reference/cases.json button-dark-rest (120x32 centered in 160x64). */
     {
         arena_used = 0;
         im_tree t; im_tree_init(&t, alloc);
