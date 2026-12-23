@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Captures the cases of native-dpi.json on a display set to 100 % and then to 150 %, and puts the scale back (Windows only).
+"""Captures the cases of native-dpi.json on a display with a scale of 150 % (Windows only).
 
     python reference/native_dpi.py --display vm|desktop --out FILE [--until HH:MM]
 
 WinUI rounds its layout to the pixels of the display it stands on, so this is the only capture that needs a display with another
 scale. It runs beside a packed Reference.exe, in the test machine (tools/winvm/live.py --native-dpi) or, only when the operator
-says so, on their desktop. The scale goes back when the capture ends in any way: a second process waits for the end of this one, and
-puts it back at --until at the latest. native-dpi.json is no part of the reference store, whose cases all stand at 100 %.
+says so, on their desktop.
+
+The test machine is set to 100 % and then to 150 %. Its scale goes back when the capture ends in any way: a second process waits for
+the end of this one. On a desktop no setting is changed: the primary display has to stand at 150 % already. The capture there begins
+after five minutes without input, and ends at once when a person moves the mouse, presses a key or locks the desktop, and at --until
+at the latest. native-dpi.json is no part of the reference store, whose cases all stand at 100 %.
 """
 import argparse
 import ctypes
@@ -20,6 +24,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+QUIET = 300  # seconds without input before a desktop is used
 STEPS = (100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500)
 SCALES = (100, 150)
 
@@ -150,11 +155,68 @@ def capture(run, program, scale, folder):
     return [{key: case[key] for key in kept} for case in json.loads((out / "cases.json").read_text(encoding="utf-8"))["cases"]]
 
 
+def last_input():
+    """The tick of the last input of this session, and the tick of now."""
+    class Last(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_uint32), ("tick", ctypes.c_uint32)]
+    last = Last(ctypes.sizeof(Last))
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(last)):
+        raise OSError("the last input cannot be read")
+    return last.tick, ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+
+
+def locked():
+    """Whether another desktop than the one of the person has the input: the lock, or a question of the system."""
+    user, name = ctypes.windll.user32, ctypes.create_unicode_buffer(64)
+    user.OpenInputDesktop.restype = ctypes.c_void_p
+    user.GetUserObjectInformationW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p]
+    user.CloseDesktop.argtypes = [ctypes.c_void_p]
+    desktop = user.OpenInputDesktop(0, False, 1)
+    if not desktop:
+        return True
+    try:
+        return not user.GetUserObjectInformationW(desktop, 2, name, ctypes.sizeof(name), None) or name.value != "Default"
+    finally:
+        user.CloseDesktop(desktop)
+
+
+def undisturbed(start, stop, until, clock=time.monotonic, sleep=time.sleep, seen=last_input, shut=locked):
+    """Runs start() once nobody has touched the desktop for QUIET seconds. What it returned, or None after stop() when somebody came
+    back, when the desktop is locked or when the time is up. start() returns a process."""
+    end = clock() + until
+    while shut() or (lambda last, now: (now - last) % (1 << 32) < QUIET * 1000)(*seen()):
+        if clock() > end:
+            return None
+        sleep(1)
+    before, job = seen()[0], start()
+    while job.poll() is None:
+        if seen()[0] != before or shut() or clock() > end:
+            stop(job)
+            return None
+        sleep(0.05)
+    return job.returncode
+
+
+def on_desktop(argv, until):
+    """The capture as a child of this process, so that it can be ended with its window at any moment."""
+    now = percent(read_scale())
+    if now != 150:
+        print(f"the primary display stands at {now} %, and no setting of a desktop is changed for this")
+        return 2
+    code = undisturbed(lambda: subprocess.Popen([sys.executable, __file__, *argv, "--now"], creationflags=subprocess.CREATE_NO_WINDOW),
+                       lambda job: subprocess.run(["taskkill", "/T", "/F", "/PID", str(job.pid)], capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW), until)
+    if code is None:
+        print("no capture: somebody uses the desktop, or the time is up")
+        return 75
+    return code
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--display", choices=("vm", "desktop"), help="whose display this is")
     parser.add_argument("--out", type=Path)
-    parser.add_argument("--until", help="the scale is back at this time at the latest, HH:MM")
+    parser.add_argument("--until", help="the display is free again at this time at the latest, HH:MM")
+    parser.add_argument("--now", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--guard", nargs=3, metavar=("PID", "PERCENT", "SECONDS"), help=argparse.SUPPRESS)
     given = parser.parse_args(argv)
     if given.guard:
@@ -162,8 +224,11 @@ def main(argv=None):
         return 0
     program = ROOT.parent / "exe/Reference.exe"
     if not given.display or not given.out or not program.is_file() or os.name != "nt":
-        print("a capture changes the scale of a display: it needs --display, --out and a packed Reference.exe (tools/winvm/live.py)")
+        print("a capture takes a display: it needs --display, --out and a packed Reference.exe (tools/winvm/live.py)")
         return 2
+    seconds = seconds_until(given.until, datetime.datetime.now()) if given.until else 900
+    if given.display == "desktop" and not given.now:
+        return on_desktop(argv or sys.argv[1:], seconds)
     sys.path[:0] = [str(ROOT / "reference")]
     import run
     os.environ.update(IMPOSSIBLE_DISPLAY=given.display, IMPOSSIBLE_REFERENCE_MONITOR="primary")
@@ -171,19 +236,25 @@ def main(argv=None):
         larger_screen()
     before = percent(read_scale())
     print(f"scale before: {before} %", flush=True)
-    seconds = seconds_until(given.until, datetime.datetime.now()) if given.until else 900
-    subprocess.Popen([sys.executable, __file__, "--guard", str(os.getpid()), str(before), str(seconds)], creationflags=subprocess.CREATE_NO_WINDOW,
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if given.display == "vm":
+        subprocess.Popen([sys.executable, __file__, "--guard", str(os.getpid()), str(before), str(seconds)], creationflags=subprocess.CREATE_NO_WINDOW,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     found = []
     try:
         with tempfile.TemporaryDirectory(prefix="impossible-native-dpi-") as folder:
-            for scale in SCALES:
-                set_scale(scale)
-                time.sleep(3)   # the shell and its bars settle
+            for scale in SCALES if given.display == "vm" else (before,):
+                if given.display == "vm":
+                    set_scale(scale)
+                    time.sleep(3)   # the shell and its bars settle
                 found += capture(run, program, scale, Path(folder))
     finally:
-        set_scale(before)
+        if given.display == "vm":
+            set_scale(before)
         print(f"scale after: {percent(read_scale())} %", flush=True)
+    wrong = [case for case in found if case["scale"] != case["effective_rasterization_scale"]]
+    if wrong:   # Windows enlarged the picture, so nothing was rounded at this scale
+        print(f"{wrong[0]['id']}: WinUI worked at {wrong[0]['effective_rasterization_scale']}, not at {wrong[0]['scale']}")
+        return 1
     given.out.parent.mkdir(parents=True, exist_ok=True)
     part = given.out.with_suffix(".part")
     part.write_text(json.dumps({"cases": found}, indent=1) + "\n", encoding="utf-8", newline="\n")
