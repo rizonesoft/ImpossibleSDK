@@ -400,7 +400,7 @@ One case per class. All programs and libraries are built in one run and each is 
 **Needs:** windows-host
 **Surface:** no
 
-> **Started:** 2026-12-23T11:09Z
+> **Started:** 2026-12-23
 
 **Threat model:** A slip of somebody who writes a program, a library for one or a part, not an attack on the build. The cases stand for what such a person would do: link a library that came as a binary, call Windows by hand, take the private header, use a type of Windows, or let one out in a public header. The build runs in a copy of the SDK in a temporary folder, and nothing that is planted is run.
 
