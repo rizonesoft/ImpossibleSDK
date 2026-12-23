@@ -260,13 +260,23 @@ static im_edit_result take_out(im_edit *e, uint32_t start, uint32_t end, bool jo
     return change(e, start, end, (arriving){.from = ""}, join, anchor, active);
 }
 
+/* Where Backspace erases from. A mark over a letter goes alone and leaves the letter; an emoji of several parts goes whole, but for a flag,
+   which Windows shows as its two letters. */
+static uint32_t before(const im_edit *e, uint32_t at) {
+    uint32_t cluster = (uint32_t)im_breaks_prev_grapheme(e->text, e->len, at), last = at - 1u, cp;
+    while (last > cluster && ((uint8_t)e->text[last] & 0xC0u) == 0x80u) last--;
+    (void)im_utf8_decode(e->text + cluster, at - cluster, &cp);
+    const bool flag = cp >= 0x1F1E6u && cp <= 0x1F1FFu;
+    return im_unicode_general_category(cp) == IM_GC_SO && !flag ? cluster : last;
+}
+
 im_edit_result im_edit_back(im_edit *e, bool word) {
     if (e->read_only) return IM_EDIT_SAME;
     if (e->anchor != e->active) return take_out(e, im_edit_start(e), im_edit_end(e), false, e->anchor, e->active);
     uint32_t at = e->active;
     if (!at) return IM_EDIT_SAME;
-    size_t from = word ? im_breaks_prev_word(e->text, e->len, at) : im_breaks_prev_grapheme(e->text, e->len, at);
-    return take_out(e, (uint32_t)from, at, !word, at, at);
+    uint32_t from = word ? (uint32_t)im_breaks_prev_word(e->text, e->len, at) : before(e, at);
+    return take_out(e, from, at, !word, at, at);
 }
 
 im_edit_result im_edit_delete(im_edit *e, bool word) {

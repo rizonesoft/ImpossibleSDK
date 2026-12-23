@@ -113,6 +113,8 @@ class EditTest(unittest.TestCase):
         """Text, selection and what Ctrl+Z and Ctrl+Y could do, after each of its steps."""
         steps = 0
         for case in self.cases:
+            if case["name"].startswith(("words_", "clusters_")):
+                continue
             with self.subTest(case=case["name"]), Edit(self.exe) as edit:
                 for word, value in case.get("set", {}).items():
                     edit.say(word, value)
@@ -126,6 +128,44 @@ class EditTest(unittest.TestCase):
                     self.assertEqual(edit.state(), (ours(step["text"]), at, step["length"], step["undo"], step["redo"]), f"{number}: {step['what']!r}")
                     steps += 1
         self.assertGreater(steps, 700)
+
+    def test_words_and_characters(self):
+        """Where Ctrl with an arrow and an arrow alone stop, and what Delete and Backspace take, in many scripts and among signs."""
+        # Windows looks Thai words up in a dictionary, parts Hangul by the syllable or its letters and a flag into its letters,
+        # and keeps a euro sign with its number. Ours goes by the characters and words of Unicode.
+        otherwise = {"words_3": ({27, 28, 30}, {33, 34}), "words_6": ({38}, set()), "clusters": (set(), {15, 27, 28})}
+        for case in self.cases:
+            kind, _, way = case["name"].partition("_")
+            if kind not in ("words", "clusters"):
+                continue
+            text, seen = case["steps"][0]["text"], case["steps"][1:]
+            with self.subTest(case=case["name"]), Edit(self.exe) as edit:
+                edit.say("set", text=text)
+                if way in ("Delete", "Back"):
+                    edit.say("move", *(2 * [len(edit.raw) if way == "Back" else 0]))
+                    ours, real = [], []
+                    while edit.text:
+                        edit.say(way.lower())
+                        ours.append(edit.text)
+                    for step in seen:
+                        if not real or real[-1] != step["text"]:
+                            real.append(step["text"])
+                    real = real[real[0] == text:]
+                    if way == "Delete":
+                        real = [left for left in real if units(text) - units(left) not in otherwise["clusters"][1]]
+                    self.assertEqual(ours, real)
+                    continue
+                back = "back" in way or way == "Left"
+                end = len(edit.raw)
+                at, ours = end if back else 0, set()
+                while at != (0 if back else end):
+                    ahead = edit.say(("prev" if back else "next") + ("_word" if kind == "words" else ""), at)
+                    self.assertTrue(0 <= ahead < at if back else at < ahead <= end)
+                    at = ahead
+                    ours.add(units(edit.raw[:at].decode()))
+                real = {step["at"] for step in seen if not step["length"]} - {units(text) if back else 0}
+                more, less = otherwise.get(f"words_{way[-1]}" if kind == "words" else kind, (set(), set()))
+                self.assertEqual((ours - real, real - ours), (more, less))
 
     def test_every_step_comes_back(self):
         """Thousands of edits by chance, then all undone and all done again, one step at a time."""

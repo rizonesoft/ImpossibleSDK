@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "breaks.h"
 #include "edit.h"
 
 static long left = -1; /* allocations until one fails; -1 is never */
@@ -75,6 +76,10 @@ int main(void) {
         else if (!strcmp(word, "forget")) im_edit_forget(&e);
         else if (!strcmp(word, "select")) im_edit_select(&e, a, b);
         else if (!strcmp(word, "move")) im_edit_move(&e, a, b);
+        else if (!strcmp(word, "next_word")) done = (int)im_breaks_next_word(e.text, e.len, a);
+        else if (!strcmp(word, "prev_word")) done = (int)im_breaks_prev_word(e.text, e.len, a);
+        else if (!strcmp(word, "next")) done = (int)im_breaks_next_grapheme(e.text, e.len, a);
+        else if (!strcmp(word, "prev")) done = (int)im_breaks_prev_grapheme(e.text, e.len, a);
         else return 3;
         free(text);
         printf("%d %u %u %d %d ", done, e.anchor, e.active, im_edit_can_undo(&e), im_edit_can_redo(&e));

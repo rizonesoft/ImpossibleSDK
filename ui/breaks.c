@@ -308,14 +308,6 @@ size_t im_breaks_prev_grapheme(const char *utf8, size_t len, size_t byte_pos) {
     return last_boundary;
 }
 
-/* Helper: classify a scalar for WinUI TextBox Ctrl+Left / Ctrl+Right word stops.
-   0 = horizontal space, 1 = line separator, 2 = word/punctuation content. */
-static int nav_class(uint32_t cp) {
-    if (is_line_sep_cp(cp)) return 1;
-    if (is_horiz_space_cp(cp)) return 0;
-    return 2;
-}
-
 /* Named WinUI word-navigation difference (IM_BREAK_WINUI_DIFF_WORD_MID_PUNCT):
    WinUI RichEditBox / TextBox treats '.', ',' and '_' as standalone word stops
    (splitting "report.pdf", "1,234.56", "value_789", and "snake_case"), while
@@ -324,256 +316,111 @@ static bool is_winui_word_split_punct(uint32_t cp) {
     return cp == (uint32_t)'.' || cp == (uint32_t)',' || cp == (uint32_t)'_';
 }
 
-/* Compute next/prev word stop using parts/unicode UAX #29 word boundaries in bounded memory.
-   WinUI / Windows Edit & TextBox Ctrl+Right rule:
-   - From byte_pos, move forward across the current UAX #29 word segment (and any immediately following
-     horizontal whitespace) to the start of the next word/punctuation segment, stopping at a line break
-     boundary (moving past a CRLF/LF if starting directly on it).
-   WinUI / Windows Edit & TextBox Ctrl+Left rule:
-   - From byte_pos, move backward past any preceding horizontal whitespace to the start of the
-     enclosing/preceding UAX #29 word segment (stopping at a line break boundary). */
+/* What a character is to Ctrl with an arrow: a space that belongs to the word before it, the end of a line, or part of a word. */
+enum { NAV_SPACE = 0, NAV_LINE_END, NAV_WORD };
+
+static int nav_class(uint32_t cp) {
+    if (is_line_sep_cp(cp)) return NAV_LINE_END;
+    /* A real TextBox stops at a tab and at the thin space, and goes over the other spaces. */
+    if (cp == '\t' || cp == 0x2009u) return NAV_WORD;
+    return is_horiz_space_cp(cp) ? NAV_SPACE : NAV_WORD;
+}
+
+static bool is_sign(uint32_t cp) {
+    im_general_category gc = im_unicode_general_category(cp);
+    return gc >= IM_GC_PC && gc <= IM_GC_SO;
+}
+
+/* Whether a word begins at cp, which stands after prev, when UAX #29 says `found`. A real TextBox parts "report.pdf", "1,234" and
+   "snake_case", and keeps signs that stand together: "...", "://", "?!". */
+static bool word_begins(uint32_t prev, uint32_t cp, uint8_t found) {
+    if (is_sign(prev) && is_sign(cp)) return false;
+    return found != IM_BREAK_NONE || is_winui_word_split_punct(cp) || is_winui_word_split_punct(prev);
+}
+
+/* Where the search is, and what it found. */
+typedef struct word_search {
+    size_t pos, at;
+    bool forward, done;
+} word_search;
+
+static void word_at(word_search *s, const char *utf8, size_t len, size_t off, uint32_t cp) {
+    int is = nav_class(cp);
+    if (s->forward) {
+        if (off > s->pos && is != NAV_SPACE && !s->done) {
+            s->at = off;
+            s->done = true;
+        }
+    } else if (off >= s->pos) {
+        s->done = true;
+    } else if (is == NAV_WORD) {
+        s->at = off;
+    } else if (is == NAV_LINE_END) {
+        uint32_t end = 0u;
+        size_t after = off + im_utf8_decode(utf8 + off, len - off, &end);
+        if (end == '\r' && after < len && utf8[after] == '\n') after++;
+        s->at = after < s->pos ? after : off; /* the start of its line comes before the end of the line above */
+    }
+}
+
+/* Go over the words from `from`, where a line begins. */
+static void search_words(word_search *s, const char *utf8, size_t len, size_t from) {
+    im_unicode_breaker brk;
+    im_unicode_breaker_init(&brk, IM_BREAK_KIND_WORD);
+    uint32_t prev = 0u, held = 0u, before_held = 0u; /* `held` waits for what comes after it, as the apostrophe in "it's" does */
+    size_t held_at = 0u;
+    for (size_t off = from, n; off < len && !s->done; off += n) {
+        uint32_t cp = 0u;
+        n = im_utf8_decode(utf8 + off, len - off, &cp);
+        const bool waited = brk.pending_kind != 0u;
+        uint8_t out[8], first = IM_BREAK_NONE, last = IM_BREAK_NONE;
+        size_t taken = 0u, wrote = 0u, all = 0u;
+        bool more = false;
+        im_unicode_breaker_feed_partial(&brk, &cp, 1u, false, out, sizeof out, &taken, &wrote, &more);
+        for (;;) {
+            if (wrote && !all) first = out[0];
+            if (wrote) last = out[wrote - 1u];
+            all += wrote;
+            if (!more) break;
+            im_unicode_breaker_feed_partial(&brk, NULL, 0u, false, out, sizeof out, &taken, &wrote, &more);
+        }
+        const bool waits = brk.pending_kind != 0u;
+        if (waited && all && word_begins(before_held, held, first)) word_at(s, utf8, len, held_at, held);
+        if (waits && (!waited || all)) {
+            held = cp;
+            held_at = off;
+            before_held = prev;
+        } else if (!waits && all && !s->done && word_begins(prev, cp, last)) {
+            word_at(s, utf8, len, off, cp);
+        }
+        prev = cp;
+    }
+    if (!s->done && brk.pending_kind && word_begins(before_held, held, IM_BREAK_ALLOW)) word_at(s, utf8, len, held_at, held);
+}
+
+static size_t line_start(const char *utf8, size_t at) {
+    while (at && utf8[at - 1u] != '\n' && utf8[at - 1u] != '\r') at--;
+    return at;
+}
+
 size_t im_breaks_next_word(const char *utf8, size_t len, size_t byte_pos) {
     if (!utf8 || len == 0u) return 0u;
     if (byte_pos >= len) return len;
-
-    /* Pass 1: stream UAX #29 word breaks and record scalar boundaries using a small ring for pending WB6/7b/12.
-       Note: pending_mid_count only defers ignorable combining marks (Extend/Format), which never start a word
-       (their emitted breaks are always IM_BREAK_NONE), so tracking only the first pending scalar's byte_off
-       and nav_class is 100% exact even for arbitrarily long combining-mark runs! */
-    im_unicode_breaker brk;
-    im_unicode_breaker_init(&brk, IM_BREAK_KIND_WORD);
-
-    size_t pending_first_off = 0u;
-    uint32_t pending_first_cp = 0u;
-    bool has_pending_first = false;
-    uint32_t prev_cp = 0u;
-    bool has_prev_cp = false;
-
-    size_t off = 0u;
-    size_t emitted_idx = 0u;
-    size_t first_after_pos = len;
-    bool have_first_after = false;
-    bool skip_spaces_after_first = false;
-    bool started_at_newline = false;
-    size_t newline_end_off = len;
-
-    /* Check if starting directly on a line separator (e.g. \r\n or \n). */
-    {
-        uint32_t c0 = 0u;
-        size_t n0 = im_utf8_decode(utf8 + byte_pos, len - byte_pos, &c0);
-        if (is_line_sep_cp(c0)) {
-            started_at_newline = true;
-            newline_end_off = byte_pos + n0;
-            if (c0 == '\r' && newline_end_off < len && utf8[newline_end_off] == '\n') {
-                newline_end_off++;
-            }
-            return newline_end_off;
-        }
-    }
-
-    while (off < len) {
-        uint32_t cp = 0u;
-        size_t n = im_utf8_decode(utf8 + off, len - off, &cp);
-        uint8_t out_b[8];
-        size_t dc = 0u, dw = 0u;
-        bool more = false;
-        bool was_pending = (brk.pending_kind != 0u);
-
-        im_unicode_breaker_feed_partial(&brk, &cp, 1u, false, out_b, sizeof(out_b), &dc, &dw, &more);
-        if (!was_pending && brk.pending_kind != 0u) {
-            pending_first_off = off;
-            pending_first_cp = cp;
-            has_pending_first = true;
-        }
-
-        /* Drain any emitted break bytes; if was_pending resolved, out_b[0] belongs to pending_first_off,
-           intermediate zeros belong to combining marks (never breaks), and the final byte belongs to off. */
-        size_t total_dw = dw;
-        uint8_t first_b = (dw > 0u) ? out_b[0] : IM_BREAK_NONE;
-        uint8_t last_b = (dw > 0u) ? out_b[dw - 1u] : IM_BREAK_NONE;
-        while (more) {
-            size_t dc2 = 0u, dw2 = 0u;
-            im_unicode_breaker_feed_partial(&brk, NULL, 0u, false, out_b, sizeof(out_b), &dc2, &dw2, &more);
-            if (dw2 > 0u) {
-                last_b = out_b[dw2 - 1u];
-                total_dw += dw2;
-            }
-        }
-
-        /* Inspect resolved pending boundary first (if any). */
-        if (was_pending && total_dw > 0u && has_pending_first) {
-            if (is_winui_word_split_punct(pending_first_cp)) first_b = IM_BREAK_ALLOW;
-            if (first_b != IM_BREAK_NONE && pending_first_off > byte_pos) {
-                int cls = nav_class(pending_first_cp);
-                if (!have_first_after) {
-                    if (cls == 0) {
-                        skip_spaces_after_first = true;
-                        have_first_after = true;
-                    } else {
-                        return pending_first_off;
-                    }
-                } else if (skip_spaces_after_first && cls != 0) {
-                    return pending_first_off;
-                }
-            }
-            has_pending_first = false;
-            emitted_idx += (total_dw - 1u);
-        }
-
-        /* Inspect current scalar boundary (if emitted). */
-        if (total_dw > 0u && !( !was_pending && brk.pending_kind != 0u )) {
-            if (is_winui_word_split_punct(cp) || (has_prev_cp && is_winui_word_split_punct(prev_cp))) {
-                last_b = IM_BREAK_ALLOW;
-            }
-            if (emitted_idx > 0u && last_b != IM_BREAK_NONE && off > byte_pos) {
-                int cls = nav_class(cp);
-                if (!have_first_after) {
-                    if (cls == 0) {
-                        skip_spaces_after_first = true;
-                        have_first_after = true;
-                    } else {
-                        return off;
-                    }
-                } else if (skip_spaces_after_first && cls != 0) {
-                    return off;
-                }
-            }
-            emitted_idx++;
-        }
-
-        prev_cp = cp;
-        has_prev_cp = true;
-        off += n;
-    }
-
-    /* Finalize any pending WB6/7b/12 boundary at EOF (e.g. trailing apostrophe in "dogs'"). */
-    if (has_pending_first && pending_first_off > byte_pos) {
-        int cls = nav_class(pending_first_cp);
-        if (!have_first_after && cls != 0) {
-            return pending_first_off;
-        }
-        if (have_first_after && skip_spaces_after_first && cls != 0) {
-            return pending_first_off;
-        }
-    }
-
-    (void)first_after_pos;
-    (void)started_at_newline;
-    return len;
+    uint32_t cp = 0u;
+    size_t after = byte_pos + im_utf8_decode(utf8 + byte_pos, len - byte_pos, &cp);
+    if (is_line_sep_cp(cp)) return cp == '\r' && after < len && utf8[after] == '\n' ? after + 1u : after;
+    word_search s = {.pos = byte_pos, .at = len, .forward = true};
+    search_words(&s, utf8, len, line_start(utf8, byte_pos));
+    return s.at;
 }
 
 size_t im_breaks_prev_word(const char *utf8, size_t len, size_t byte_pos) {
     if (!utf8 || len == 0u || byte_pos == 0u) return 0u;
     if (byte_pos > len) byte_pos = len;
-
-    im_unicode_breaker brk;
-    im_unicode_breaker_init(&brk, IM_BREAK_KIND_WORD);
-
-    size_t pending_first_off = 0u;
-    uint32_t pending_first_cp = 0u;
-    bool has_pending_first = false;
-    uint32_t prev_cp = 0u;
-    bool has_prev_cp = false;
-
-    size_t off = 0u;
-    size_t last_nonspace_word = 0u;
-    bool has_nonspace_word = false;
-    size_t last_newline_off = 0u;
-    bool has_newline = false;
-    int last_cls_before_pos = -1;
-
-    while (off < len) {
-        uint32_t cp = 0u;
-        size_t n = im_utf8_decode(utf8 + off, len - off, &cp);
-        if (off < byte_pos) {
-            last_cls_before_pos = nav_class(cp);
-        }
-        uint8_t out_b[8];
-        size_t dc = 0u, dw = 0u;
-        bool more = false;
-        bool was_pending = (brk.pending_kind != 0u);
-
-        im_unicode_breaker_feed_partial(&brk, &cp, 1u, false, out_b, sizeof(out_b), &dc, &dw, &more);
-        if (!was_pending && brk.pending_kind != 0u) {
-            pending_first_off = off;
-            pending_first_cp = cp;
-            has_pending_first = true;
-        }
-
-        size_t total_dw = dw;
-        uint8_t first_b = (dw > 0u) ? out_b[0] : IM_BREAK_NONE;
-        uint8_t last_b = (dw > 0u) ? out_b[dw - 1u] : IM_BREAK_NONE;
-        while (more) {
-            size_t dc2 = 0u, dw2 = 0u;
-            im_unicode_breaker_feed_partial(&brk, NULL, 0u, false, out_b, sizeof(out_b), &dc2, &dw2, &more);
-            if (dw2 > 0u) {
-                last_b = out_b[dw2 - 1u];
-                total_dw += dw2;
-            }
-        }
-
-        if (was_pending && total_dw > 0u && has_pending_first) {
-            if (is_winui_word_split_punct(pending_first_cp)) first_b = IM_BREAK_ALLOW;
-            if (first_b != IM_BREAK_NONE && pending_first_off < byte_pos) {
-                int cls = nav_class(pending_first_cp);
-                if (cls == 2) {
-                    last_nonspace_word = pending_first_off;
-                    has_nonspace_word = true;
-                } else if (cls == 1) {
-                    last_newline_off = pending_first_off;
-                    has_newline = true;
-                }
-            }
-            has_pending_first = false;
-        }
-
-        if (total_dw > 0u && !( !was_pending && brk.pending_kind != 0u )) {
-            if (is_winui_word_split_punct(cp) || (has_prev_cp && is_winui_word_split_punct(prev_cp))) {
-                last_b = IM_BREAK_ALLOW;
-            }
-            if (last_b != IM_BREAK_NONE && off < byte_pos) {
-                int cls = nav_class(cp);
-                if (cls == 2) {
-                    last_nonspace_word = off;
-                    has_nonspace_word = true;
-                } else if (cls == 1) {
-                    last_newline_off = off;
-                    has_newline = true;
-                }
-            }
-        }
-
-        prev_cp = cp;
-        has_prev_cp = true;
-        off += n;
-        if (off >= byte_pos && !has_pending_first) {
-            break;
-        }
-    }
-
-    if (has_pending_first && pending_first_off < byte_pos) {
-        /* Resolve pending at EOF (WB2 -> IM_BREAK_ALLOW). */
-        int cls = nav_class(pending_first_cp);
-        if (cls == 2) {
-            last_nonspace_word = pending_first_off;
-            has_nonspace_word = true;
-        } else if (cls == 1) {
-            last_newline_off = pending_first_off;
-            has_newline = true;
-        }
-    }
-
-    if (last_cls_before_pos == 1 && has_newline) {
-        return last_newline_off;
-    }
-    if (has_newline && (!has_nonspace_word || last_newline_off > last_nonspace_word)) {
-        /* Don't jump across a newline boundary when moving left from the start of a line. */
-        uint32_t nl_cp = 0u;
-        size_t nl_n = im_utf8_decode(utf8 + last_newline_off, len - last_newline_off, &nl_cp);
-        size_t after_nl = last_newline_off + nl_n;
-        if (nl_cp == '\r' && after_nl < len && utf8[after_nl] == '\n') after_nl++;
-        if (after_nl < byte_pos) return after_nl;
-        return last_newline_off;
-    }
-    return has_nonspace_word ? last_nonspace_word : 0u;
+    if (utf8[byte_pos - 1u] == '\n') return byte_pos - (byte_pos > 1u && utf8[byte_pos - 2u] == '\r' ? 2u : 1u);
+    if (utf8[byte_pos - 1u] == '\r') return byte_pos - 1u;
+    size_t from = line_start(utf8, byte_pos);
+    word_search s = {.pos = byte_pos, .at = from};
+    search_words(&s, utf8, len, from);
+    return s.at;
 }
