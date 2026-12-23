@@ -6,9 +6,10 @@
 
 `start` gives a folder of your own with the SDK's newest main: make, commit and
 have Codex review the change there, and never in the SDK's own folder, where its
-run may be working. `finish` brings it onto the newest main, builds it, makes the
-generated parts of README.md again and runs the checks that take a moment, so that
-nothing waits an hour on GitHub to be told of those. It pushes that very
+run may be working. `finish` merges it into the newest main, so that each commit stays
+the one that its review saw, builds it, makes the generated plan and the generated parts
+of README.md again and runs the checks that take a moment, so that nothing waits an hour
+on GitHub to be told of those. It pushes that very
 commit to a branch of its own, `contribute/...`, where GitHub's Build runs the
 whole suite, split over its machines. Any number wait for theirs side by side. The
 first job that fails ends the wait and is told here. No test runs on this machine,
@@ -37,7 +38,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "scripts"))
 WORK = Path(os.environ.get("IMPOSSIBLE_TOOLS", Path.home() / ".cache/impossible-sdk")) / "work"
 
 
-# Git keeps these for each folder of its own. The last two end in the head they belong to: that head on a newer main,
+# Git keeps these for each folder of its own. The last two end in the head they belong to: that head with a newer main,
 # which GitHub proves, and what went to main for it.
 STARTED, PROVED, LANDED = (f"refs/worktree/{name}" for name in ("started", "proved", "landed"))
 PROGRAM = "contribute-program"  # beside them: the folder that start was run from
@@ -134,14 +135,24 @@ def stage(folder, *command, cwd=None):
     prove._run_tree(list(command), cwd=cwd or folder, env=env, check=True, timeout=STEP_LIMIT)
 
 
+def subject(folder, commit="HEAD"):
+    return git(folder, "log", "-1", "--format=%s", commit)
+
+
+def keep(folder, name, message):
+    """Commit a file that was made again, if it changed: as a part of the merge that made it old, or in a commit of its own."""
+    if git(folder, "status", "--porcelain", "--", name):
+        git(folder, "add", "--", name)
+        git(folder, "commit", "-q", *(("--amend", "--no-edit") if subject(folder) == KEPT else ("-m", message)))
+
+
 def refreshed(folder, main):
-    """Build the commit in folder, commit the generated parts of README.md if they changed, and run the checks that take a moment.
+    """Build the commit in folder, make the generated parts of README.md again, and run the checks that take a moment.
 
     The samples' size stands in README.md, so nearly every change of the library changes it: whoever adds one need not know."""
     stage(folder, sys.executable, "tools/build.py", "--no-test")
     stage(folder, sys.executable, "tools/site/build.py", "--sync")
-    if git(folder, "status", "--porcelain", "--untracked-files=no"):
-        git(folder, "commit", "-q", "-m", "site: the generated parts of README.md", "--", "README.md")
+    keep(folder, "README.md", "site: the generated parts of README.md")
     stage(folder, sys.executable, "tools/site/build.py", "--check", "--no-run", "--no-examples")
     stage(folder, "sh", "scripts/hooks/pre-commit", "--commit-range", main, "HEAD")
 
@@ -178,44 +189,35 @@ def related(ours, theirs):
     return False
 
 
-KEPT = "contribute: the commits as their review saw them"
-
-
-def tied(result, seen, main):
-    """The rebased commits, and beside them those that a review record names by their hash. A section is stamped only for commits
-    that are on main, and a rebase gives every commit a new hash. The files are those of the rebased commits."""
-    if result == main or git(SDK, "merge-base", result, seen) == seen:
-        return result
-    new = set(git(SDK, "rev-list", f"{main}..{seen}").split())
-    found = subprocess.run(["git", "-C", str(SDK), "grep", "-h", "-o", "-E", "[0-9a-f]{40}", result, "--", "docs/reviews"], capture_output=True, text=True, timeout=600, env=clean())
-    if found.returncode not in (0, 1):
-        raise SystemExit(f"contribute: git grep: {found.stderr.strip() or found.returncode}")
-    if not new & set(found.stdout.split()):
-        return result
-    return git(SDK, "commit-tree", f"{result}^{{tree}}", "-p", result, "-p", seen, "-m", KEPT)
+KEPT = "contribute: the commits as their review saw them, on the newest main"
+PLAN = "todo/implementation-plan.md"  # scripts/todo-graph.py makes it from the TODO files
 
 
 def placed(commit, main, fresh=True):
-    seen = commit
-    if git(SDK, "log", "-1", "--format=%s", commit) == KEPT:  # placed before, on an older main
-        commit, seen = git(SDK, "rev-parse", f"{commit}^1", f"{commit}^2").split()
-    return tied(_rebased(commit, main, fresh), seen, main)
-
-
-def _rebased(commit, main, fresh):
-    """The commit on top of main, with README.md's generated parts made again, in a folder of its own: the program's folder
-    stays as it is. Not fresh: main has only new records, and README.md is as good as it was."""
+    """The commit together with main, in a folder of its own: the program's folder stays as it is. Where main has moved it is a
+    merge, never a rebase: a stamp and a review name commits by their hash, and each commit was checked as it is. What is
+    generated is no conflict, main's stays and is made again. Not fresh: main has only new records, and README.md is as good as
+    it was."""
+    if subject(SDK, commit).startswith("contribute: the commits as their review saw them"):  # placed before, on an older main
+        commit = git(SDK, "rev-parse", f"{commit}^2")
+    if git(SDK, "merge-base", commit, main) == commit:
+        return main
     with tempfile.TemporaryDirectory(dir=WORK, prefix="test-") as temp:
         tested = Path(temp, "sdk")
-        git(SDK, "worktree", "add", "-q", "--detach", str(tested), commit)
+        git(SDK, "worktree", "add", "-q", "--detach", str(tested), main)
         try:
+            Path(temp, "attributes").write_text(f"/README.md merge=parts\n/{PLAN} merge=made\n", encoding="utf-8")
+            parts = shlex.join([sys.executable, str(Path(__file__).resolve().parent / "readme_merge.py")])
             try:
-                Path(temp, "attributes").write_text("/README.md merge=generated\n", encoding="utf-8")
-                merge = shlex.join([sys.executable, str(Path(__file__).resolve().parent / "readme_merge.py")])
-                git(tested, "rebase", "-q", main, config=("rebase.updateRefs=false", f"core.attributesFile={temp}/attributes", f"merge.generated.driver={merge} %O %A %B"))
+                git(tested, "merge", "-q", "--ff", "-m", KEPT, commit, config=(f"core.attributesFile={temp}/attributes", f"merge.parts.driver={parts} %O %A %B", "merge.made.driver=true"))
             except SystemExit as error:
-                raise SystemExit(f"{error}\ncontribute: it does not fit on the newest main. In your folder: git fetch origin, git rebase origin/main, solve it, and run finish again")
-            if fresh and git(tested, "rev-parse", "HEAD") != main:
+                raise SystemExit(f"{error}\ncontribute: it does not fit on the newest main. In your folder: git fetch origin, git merge origin/main, solve it, commit it, and run finish again")
+            if git(tested, "rev-parse", "HEAD^{tree}") == git(tested, "rev-parse", f"{main}^{{tree}}"):
+                return main  # it is there already, in other commits
+            if (tested / PLAN).is_file():
+                stage(tested, sys.executable, "scripts/todo-graph.py", "plan", "--sync")
+                keep(tested, PLAN, "todo: the plan, made again")
+            if fresh:
                 refreshed(tested, main)
             return git(tested, "rev-parse", "HEAD")
         finally:
@@ -282,8 +284,8 @@ def finish(folder, program, prove=proven):
     of = inside(folder, PROGRAM)
     if of.is_file() and Path(of.read_text(encoding="utf-8")) != program:
         raise SystemExit(f"contribute: {folder} belongs to {of.read_text(encoding='utf-8')}: run finish there")
-    if any(inside(folder, name).exists() for name in ("rebase-merge", "rebase-apply")):
-        raise SystemExit(f"contribute: a rebase in {folder} is not over: git rebase --continue or --abort")
+    if any(inside(folder, name).exists() for name in ("rebase-merge", "rebase-apply", "MERGE_HEAD")):
+        raise SystemExit(f"contribute: a rebase or merge in {folder} is not over: end it with --continue or --abort")
     if git(folder, "status", "--porcelain"):
         raise SystemExit(f"contribute: {folder} has changes that are not committed")
     git(SDK, "fetch", "-q", "origin", "main")
@@ -292,8 +294,6 @@ def finish(folder, program, prove=proven):
         raise SystemExit("contribute: there is nothing to add")
     commit = landed(folder, head)
     if not commit:
-        if git(folder, "rev-list", "--merges", "origin/main..HEAD"):
-            raise SystemExit("contribute: a merge can hold changes of its own that a rebase loses: make it plain commits")
         tested = ref(folder, f"{PROVED}/{head}")
         branch = tested and f"contribute/{folder.name}/{tested[:12]}"
         again = branch in branches(folder)  # an earlier finish waited for this one

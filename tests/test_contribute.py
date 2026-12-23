@@ -186,7 +186,7 @@ class Contribute(unittest.TestCase):
             self.assertNotIn("late", self.git(self.root / "remote.git", "log", "--format=%s", "main"))
             self.assertIn("late", self.git(folder, "log", "--format=%s"))
         contribute.finish(folder, self.root / "A", PASS)  # and it goes in on its own proof
-        self.assertEqual(self.git(self.root / "remote.git", "log", "-1", "--format=%s", "main"), "late")
+        self.assertEqual(self.git(self.root / "remote.git", "log", "-1", "--format=%s", "main^2"), "late")
 
     def test_a_rebase_that_is_not_over_never_counts_as_landed(self):
         folder = self.started("one", "mine")
@@ -201,13 +201,72 @@ class Contribute(unittest.TestCase):
         subprocess.run(["git", "-C", str(folder), "rebase", "--skip"], capture_output=True, timeout=60)
         self.refused(folder, PASS, "main holds all of it already")  # nothing of its own is left: no pin to another's commit
 
-    def test_a_merge_is_refused(self):
-        folder = self.started("a", "a")
+    def test_a_merge_of_the_author_keeps_what_it_holds(self):
+        """What does not fit is solved in the folder with a merge, so that no reviewed commit gets another hash."""
+        folder = self.started("one", "mine")
         mine = self.git(folder, "rev-parse", "HEAD")
-        self.git(folder, "checkout", "-q", "--detach", "HEAD~1")
-        self.git(folder, "commit", "-q", "--allow-empty", "-m", "b")
-        self.git(folder, "merge", "-q", "--no-ff", "-m", "merge", mine)
-        self.refused(folder, PASS, "make it plain commits")
+        self.moved("one", "theirs")
+        self.refused(folder, PASS, "git merge origin/main")
+        self.git(folder, "fetch", "-q", "origin")
+        subprocess.run(["git", "-C", str(folder), "merge", "-q", "origin/main"], capture_output=True, timeout=60)
+        (folder / "one").write_text("both")
+        self.git(folder, "add", "one")
+        self.git(folder, "commit", "-qm", "solved")
+        self.moved("newer.c")
+        contribute.finish(folder, self.root / "A", PASS)
+        self.assertEqual(self.git(self.root / "remote.git", "show", "main:one"), "both")
+        self.git(self.root / "remote.git", "merge-base", "--is-ancestor", mine, "main")
+
+    PLAN = """import pathlib, subprocess, sys
+for path in sorted(pathlib.Path("todo").glob("T*.md")):
+    for commit in path.read_text().split("stamp ")[1:]:
+        subprocess.run(["git", "merge-base", "--is-ancestor", commit.split()[0], "HEAD"], check=True)
+made = "".join(f"{path.name} {path.read_text().count('[x]')}\\n" for path in sorted(pathlib.Path("todo").glob("T*.md")))
+plan = pathlib.Path("todo/implementation-plan.md")
+if "--sync" in sys.argv:
+    plan.write_text("Progress\\n" + made)
+elif plan.read_text() != "Progress\\n" + made:
+    sys.exit("stale")
+"""
+
+    def test_a_stamped_section_lands_though_main_changed_the_plan_meanwhile(self):
+        """The plan is generated: main and the contribution both changed it, and a stamp names a commit by its hash."""
+        sdk = self.root / "sdk"
+        for name, text in {"scripts/todo-graph.py": self.PLAN, "todo/T1.md": "[ ]", "todo/implementation-plan.md": "Progress\nT1.md 0\n"}.items():
+            (sdk / name).parent.mkdir(parents=True, exist_ok=True)
+            (sdk / name).write_text(text)
+        self.git(sdk, "add", "-A")
+        self.git(sdk, "commit", "-qm", "a plan")
+        self.git(sdk, "push", "-q", "origin", "HEAD:main")
+        folder = self.started("a.c", "a")
+        built = self.git(folder, "rev-parse", "HEAD")
+
+        def planned(where, name, text):
+            (where / "todo" / name).write_text(text)
+            subprocess.run([sys.executable, "scripts/todo-graph.py", "plan", "--sync"], cwd=where, check=True, timeout=60)
+            self.git(where, "add", "-A")
+            self.git(where, "commit", "-qm", f"todo: {name}")
+        planned(folder, "T2.md", f"[x] stamp {built}")
+        for number in (3, 4):  # before the finish, and while GitHub proves
+            self.git(sdk, "fetch", "-q")
+            self.git(sdk, "checkout", "-q", "-B", "main", "origin/main")
+            planned(sdk, f"T{number}.md", "[x]")
+            if number == 3:
+                self.git(sdk, "push", "-q", "origin", "HEAD:main")
+        asked = []
+
+        def proves(commit, branch):
+            asked.append(commit)
+            if len(asked) == 1:
+                self.git(sdk, "push", "-q", "origin", "HEAD:main")
+        contribute.finish(folder, self.root / "A", proves)
+        remote = self.root / "remote.git"
+        self.assertEqual(self.git(remote, "show", "main:todo/implementation-plan.md"), "Progress\nT1.md 0\nT2.md 1\nT3.md 1\nT4.md 1")
+        for commit in self.git(remote, "rev-list", "main", "--", "todo").split():  # as the hook asks of each commit
+            with tempfile.TemporaryDirectory(dir=self.root) as temp:
+                self.git(self.root, "clone", "-q", "remote.git", temp)
+                self.git(temp, "checkout", "-q", commit)
+                subprocess.run([sys.executable, "scripts/todo-graph.py", "plan", "--check"], cwd=temp, check=True, timeout=60)
 
     def test_a_finish_that_stopped_while_it_waited_goes_on_with_the_same_build(self):
         folder, seen = self.started("a", "a"), []
