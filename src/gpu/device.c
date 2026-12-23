@@ -40,7 +40,19 @@ static im_gpu_status change_size(im_gpu_canvas *canvas, int width, int height) {
     return status;
 }
 
+/* A refusal is no failure of the canvas: its window looks again by a clock. A loss is one. */
+static im_gpu_status watch(im_gpu_canvas *canvas) {
+    im_gpu_status status = im_gpu_result(canvas->gpu, IM_IDXGIFactory2_RegisterOcclusionStatusWindow(canvas->gpu->factory, canvas->window, IM_MSG_CANVAS_SEEN, &canvas->cookie));
+    canvas->watched = status == IM_GPU_OK;
+    if (canvas->watched) IM_GPU_WATCH(canvas->gpu->factory, canvas->cookie, true);
+    return status == IM_GPU_LOST ? status : IM_GPU_OK;
+}
+
 static void free_canvas(im_gpu_canvas *canvas) {
+    if (canvas->watched) { /* The factory lives on when the device is lost. */
+        IM_IDXGIFactory2_UnregisterOcclusionStatus(canvas->gpu->factory, canvas->cookie);
+        IM_GPU_WATCH(canvas->gpu->factory, canvas->cookie, false);
+    }
     drop_picture(canvas);
     if (canvas->chain) {
         (void)IM_IDXGISwapChain1_Release(canvas->chain);
@@ -73,6 +85,7 @@ im_gpu_status im_gpu_canvas_open(im_gpu *gpu, struct im_window *window, im_gpu_c
     im_gpu_status status = im_gpu_result(gpu, IM_IDXGIFactory2_CreateSwapChainForHwnd(gpu->factory, (IM_IUnknown *)gpu->device, native, &desc, NULL, NULL, &made->chain));
     if (status == IM_GPU_OK) status = im_gpu_result(gpu, IM_IDXGIFactory2_MakeWindowAssociation(gpu->factory, native, IM_DXGI_MWA_NO_ALT_ENTER));
     if (status == IM_GPU_OK) status = take_picture(made);
+    if (status == IM_GPU_OK) status = watch(made);
     if (status != IM_GPU_OK) {
         free_canvas(made);
         return status == IM_GPU_INVALID ? IM_GPU_FAILED : status; /* What the caller gave was sound. */
@@ -119,7 +132,10 @@ im_gpu_status im_gpu_canvas_present(im_gpu_canvas *canvas, bool wait) {
     if (window_pixels(canvas->window, &width, &height) && (width < 1 || height < 1)) return IM_GPU_HIDDEN;
     IM_GPU_REACH(canvas->gpu, IM_GPU_REMOVED_AT_PRESENT, IDXGISwapChain1_Present);
     IM_D3D_HRESULT result = IM_IDXGISwapChain1_Present(canvas->chain, wait ? 1u : 0u, 0u);
-    if (result == IM_DXGI_STATUS_OCCLUDED) return IM_GPU_HIDDEN;
+    if (result == IM_DXGI_STATUS_OCCLUDED) {
+        if (!canvas->watched) im_window_look_again(canvas->window);
+        return IM_GPU_HIDDEN;
+    }
     im_gpu_status status = im_gpu_result(canvas->gpu, result);
     return status == IM_GPU_INVALID ? IM_GPU_FAILED : status;
 }

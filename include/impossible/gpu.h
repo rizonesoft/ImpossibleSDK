@@ -25,7 +25,7 @@ typedef enum im_gpu_status {
     IM_GPU_INVALID = 5,          /* An argument is wrong. Nothing was drawn, made or changed. */
     IM_GPU_UNSUPPORTED = 6,      /* This graphics card cannot do that, such as four samples in a format. */
     IM_GPU_FAILED = 7,           /* Windows refused, for example without memory on the card. What was there still works. */
-    IM_GPU_HIDDEN = 8,           /* Nobody sees the window now: it is minimized, or its desktop is not shown. Draw again later. */
+    IM_GPU_HIDDEN = 8,           /* Nobody sees the window now: it is minimized, or its desktop is not shown. paint is called again by itself. */
     IM_GPU_LOST = 9              /* Windows took the graphics device away: im_gpu_recreate says what to do. */
 } im_gpu_status;
 
@@ -185,7 +185,8 @@ im_gpu_status im_gpu_canvas_read(im_gpu_canvas *canvas, IM_MEMORY void *pixels, 
 
 /* Shows the frame. With wait it returns with the next picture of the display, so a loop runs at its speed. The next frame
    starts with unknown pixels: clear it or draw all of it. IM_GPU_HIDDEN means that nobody saw it: the window is
-   minimized, or its desktop is not shown, as behind the lock screen. Windows does not say when other windows only cover it. */
+   minimized, or its desktop is not shown, as behind the lock screen. Windows does not say when other windows only cover it.
+   Ask for no frame then: the whole window becomes due for painting, and its paint is called, when it may be seen again. */
 im_gpu_status im_gpu_canvas_present(im_gpu_canvas *canvas, bool wait);
 
 /* im_gpu_canvas_close(NULL) does nothing. */
