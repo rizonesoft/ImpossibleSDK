@@ -906,7 +906,7 @@ A program gets a home page and its documentation at its own address, from one te
 - [x] Give each program its own hero from its identity and screenshots. Done when: the pages of two made-up programs differ in colour, picture and words, with one template. Cheaper substitute: one picture for all.
 - [x] Hold the pages to the checks of `tools/site/a11y`: light, dark, high contrast, 320 px wide, keyboard and screen reader. Done when: no finding is open for the made-up program. Cheaper substitute: the check of colours alone.
 - [x] Publish it with a reusable workflow in `.github/workflows/`, and let `tools/new_app.py` write the file that calls it. Done when: a run of the workflow in this repository builds the site of a sample. Cheaper substitute: a workflow copied to each program.
-- [x] Commit: `tools: the website of a program from one template`
+- [ ] Commit: `tools: the website of a program from one template`
 
 **Test checkpoint:** `python3 -m unittest tests.test_program_pages -k site` exits 0, and a dead link, a missing picture and a script in a page each fail.
 
