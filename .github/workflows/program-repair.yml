@@ -6,8 +6,8 @@ name: Program repair
 # The README of a program is made from its app.json. The copies, made parts and pins are the rows that name the
 # repository in site/family.json of the SDK. A pin moves only where the build and the tests of the program pass with it.
 #
-# It works on main as it is at that moment and never on a pull request. The About box and the live website are compared, not changed: this token may
-# not change the first, and the website is published again by the job after this one.
+# It works on main as it is at that moment and never on a pull request. The About box and the live website are compared,
+# not changed: this token may not change the first, and the website is published again by the job after this one.
 on:
   workflow_call:
 
@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   repair:
-    if: github.repository != 'rizonesoft/ImpossibleSDK' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

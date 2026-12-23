@@ -1,0 +1,17 @@
+name: Family
+
+# What this repository takes from others (its rows in site/family.json) is compared once a day and put right.
+on:
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repair:
+    uses: ./.github/workflows/program-repair.yml
+    permissions:
+      contents: write
+      issues: write
