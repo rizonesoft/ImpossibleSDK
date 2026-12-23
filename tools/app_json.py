@@ -288,6 +288,18 @@ def _check_texts(raw, field, most, shortest, longest):
     return [fault for i, text in enumerate(raw) for fault in check_page_text(text, f"{field}[{i}]", shortest, longest)]
 
 
+def _names_unreleased(raw, field, version):
+    """The texts of the page that name a version which is made and not out, where `unreleased` says so."""
+    if not isinstance(raw, dict) or raw.get("unreleased") is not True or not isinstance(version, str):
+        return []
+    lines = raw["highlights"] if isinstance(raw.get("highlights"), list) else []
+    shots = raw["screenshots"] if isinstance(raw.get("screenshots"), list) else []
+    texts = [("line", raw.get("line")), *((f"highlights[{i}]", text) for i, text in enumerate(lines)),
+             *((f"screenshots[{i}].alt", shot.get("alt")) for i, shot in enumerate(shots) if isinstance(shot, dict))]
+    return [(f"{field}.{where}", f"names version {version}, and `unreleased` says that it is not out") for where, text in texts
+            if isinstance(text, str) and re.search(rf"(?<![\d.]){re.escape(version)}(?!\.?\d)", text)]
+
+
 def _check_page(raw, field):
     if not isinstance(raw, dict):
         return [(field, "must be an object")]
@@ -378,6 +390,7 @@ def validate_data(data, tiers=None, tiers_path=tiers_mod.DEFAULT_PATH):
 
     if "page" in data:
         faults.extend(_check_page(data["page"], "page"))
+        faults.extend(_names_unreleased(data["page"], "page", data.get("version")))
 
     # Needs
     pkg_prefix = f"{pkg_name.lower()}-" if isinstance(pkg_name, str) and PACKAGE_NAME_RE.fullmatch(pkg_name) else None

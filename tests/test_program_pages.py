@@ -120,6 +120,18 @@ class Readme(Program):
         program_pages.readme(self.root, write=True, members=MEMBERS)
         self.assertIn("no download yet", self.text())
         self.assertNotIn("1.2.0", self.text())
+        with (self.root / "README.md").open("a", encoding="utf-8") as readme:
+            readme.write("\nSample 1.2.0 is out.\n")
+        self.assertIn("README.md: says Sample 1.2.0, and app.json says 1.2.0 is not out", program_pages.check(self.root, pictures=False, online=False)[0])
+        shot = PAGE["screenshots"][0]
+        for field, change in (("line", {"line": "Sample 1.2.0 is out for Windows."}), ("highlights[1]", {"highlights": ["Starts in less than a second.", "Version 1.2.0 is here."]}),
+                              ("screenshots[0].alt", {"screenshots": [{**shot, "alt": "The window of Sample 1.2.0 with a sum in it."}]})):
+            with self.subTest(field):
+                page = {**PAGE, "unreleased": True, **change}
+                said = [(f"page.{field}", "names version 1.2.0, and `unreleased` says that it is not out")]
+                self.assertEqual(app_json.validate_data({**self.manifest, "page": page}, tiers=[0, 1]), said)
+                del page["unreleased"]
+                self.assertEqual(app_json.validate_data({**self.manifest, "page": page}, tiers=[0, 1]), [])
 
     def test_readme_keeps_the_bytes_of_the_prose(self):
         for line in ("\n", "\r\n"):

@@ -201,7 +201,7 @@ class Site:
                 continue
             text, pictures = self.guide(path.read_text(encoding="utf-8"))
             title, _, rest = text.strip().partition("\n")
-            for wrong in not_so(text, lambda name: self.source(name) is not None, self.source, (self.fact["label"], self.fact["version"])):
+            for wrong in not_so(text, lambda name: self.source(name) is not None, self.source, (self.fact["label"], self.fact["says"])):
                 self.fault(f"{where}: {wrong}")
             body = render(rest, where, self.fault, lambda t: code_block(t.content, "sh" if t.info.split()[:1] == ["sh"] else "", t.info.split()[0] if t.info.split() else ""),
                           lambda href: self.target(href, where))

@@ -317,7 +317,11 @@ bool im_content_dialog_input(im_content_dialog *d, const im_input_event *event, 
         if (!content_handled && !d->busy) (void)im_content_dialog_activate(d,d->focus);
         return true;
     }
-    if (d->busy || content_handled) return true;
+    if (d->busy || content_handled) {
+        /* A child that takes the release ends the press all the same, and nothing is chosen by it. */
+        if (event->kind==IM_INPUT_POINTER_UP && d->captured && event->pointer_id==d->pointer) d->captured=false;
+        return true;
+    }
     if (event->kind<=IM_INPUT_POINTER_WHEEL || event->kind==IM_INPUT_POINTER_LEAVE)
         on_pointer(d,event);
     if ((event->kind==IM_INPUT_KEY_DOWN || event->kind==IM_INPUT_TEXT) &&
