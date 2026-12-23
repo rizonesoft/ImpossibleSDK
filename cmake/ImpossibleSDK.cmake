@@ -144,7 +144,9 @@ if(NOT TARGET ImpossibleSDK)
         "${IMPOSSIBLE_SDK_DIR}/src/uia_events.c"
         "${IMPOSSIBLE_SDK_DIR}/src/thread.c"
         "${IMPOSSIBLE_SDK_DIR}/src/worker.c"
-        "${IMPOSSIBLE_SDK_DIR}/src/worker_win.c")
+        "${IMPOSSIBLE_SDK_DIR}/src/worker_win.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/sound_out.c"
+        "${IMPOSSIBLE_SDK_DIR}/src/sound_win.c")
     add_library(ImpossibleSDK STATIC
         ${_im_sdk_win_sources}
         "${IMPOSSIBLE_SDK_DIR}/src/mem.c"
@@ -175,6 +177,9 @@ if(NOT TARGET ImpossibleParts)
         "${IMPOSSIBLE_SDK_DIR}/parts/ico/write.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/image/image.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/inflate/inflate.c"
+        "${IMPOSSIBLE_SDK_DIR}/parts/mix/mix.c"
+        "${IMPOSSIBLE_SDK_DIR}/parts/mix/resample.c"
+        "${IMPOSSIBLE_SDK_DIR}/parts/mix/resample_data.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/png/png.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/png/write.c"
         "${IMPOSSIBLE_SDK_DIR}/parts/unicode/unicode.c"
@@ -187,13 +192,14 @@ if(NOT TARGET ImpossibleParts)
         "${IMPOSSIBLE_SDK_DIR}/parts/ico"
         "${IMPOSSIBLE_SDK_DIR}/parts/image"
         "${IMPOSSIBLE_SDK_DIR}/parts/inflate"
+        "${IMPOSSIBLE_SDK_DIR}/parts/mix"
         "${IMPOSSIBLE_SDK_DIR}/parts/png"
         "${IMPOSSIBLE_SDK_DIR}/parts/unicode")
     _impossible_compile(ImpossibleParts)
     # As Impossible OS compiles it: floating point does not build.
     target_compile_options(ImpossibleParts PRIVATE -mno-mmx -mno-sse -mno-sse2 -mno-80387)
     set_target_properties(ImpossibleParts PROPERTIES
-        INTERFACE_IMPOSSIBLE_PARTS "bmp;checksum;deflate;gif;ico;image;inflate;png;unicode"
+        INTERFACE_IMPOSSIBLE_PARTS "bmp;checksum;deflate;gif;ico;image;inflate;mix;png;unicode"
         TRANSITIVE_LINK_PROPERTIES "IMPOSSIBLE_PARTS")
 endif()
 

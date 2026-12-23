@@ -14,14 +14,17 @@
 #include <impossible/win_host.h>
 #include <impossible/window.h>
 #include <impossible/worker.h>
+#include <impossible/sound.h>
 #include "bmp.h"
 #include "checksum.h"
+#include "mix.h"
 #include "deflate.h"
 #include "gif.h"
 #include "ico.h"
 #include "image.h"
 #include "inflate.h"
 #include "png.h"
+#include "resample_data.h"
 #include "unicode.h"
 #include "unicode_data.h"
 #include "accelerator.h"
