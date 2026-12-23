@@ -70,6 +70,7 @@
     {"kind": "copy", "owner": "ImpossibleBrand", "from": "identity/programs/iodine/icon/icon-small.svg", "consumer": "Iodine", "to": "identity/icon-small.svg"},
     {"kind": "made", "owner": "Iodine", "from": "tools/readme.py", "consumer": "Iodine", "to": "README.md"},
     {"kind": "docs", "owner": "Iodine", "consumer": "Iodine", "to": "docs/use.md"},
+    {"kind": "live", "owner": "Iodine", "consumer": "Iodine", "to": "https://iodine.impossibleos.co/", "record": true, "turns": 500},
     {"kind": "pin", "owner": "ImpossibleSDK", "from": "CMakeLists.txt", "consumer": "impossible-os", "to": "todo/imports.json", "key": ["sources", "impossible-sdk", "commit"], "review": true},
     {"kind": "copy", "owner": "ImpossibleIcons", "from": "icons/color", "consumer": "impossible-os", "to": "resources/icons/color", "part": true, "review": true},
     {"kind": "copy", "owner": "ImpossibleSDK", "from": "brand/icon/icon.svg", "consumer": "impossible-os", "to": "gh-pages/sdk.svg"},
