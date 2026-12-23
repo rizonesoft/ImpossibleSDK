@@ -659,7 +659,6 @@ def repair(family, name, root, pins=False, proof=None):
             else:  # doing it again changes nothing, so the difference has another cause
                 left.append(f"{said}: {word}: {more}")
         except (RuntimeError, Unreachable, tarfile.TarError, subprocess.SubprocessError) as error:
-            program_repair._git(root, "checkout", "-q", "--force", "--detach", "origin/main")  # what the failed try left
             program_repair._git(root, "clean", "-fdq", "--", row["to"])  # new files of the try: before it, there was nothing uncommitted
             (unknown if isinstance(error, Unreachable) else left).append(f"{said}: {error}")
     return done, left, unknown

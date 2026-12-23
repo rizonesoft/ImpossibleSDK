@@ -102,10 +102,10 @@ class VisualPageTests(unittest.TestCase):
             self.assertNotIn("--visual-dump", text, f"{wf.name} must never pass --visual-dump")
             self.assertNotIn("build/linux/visual", text, f"{wf.name} must not reference visual output")
             self.assertNotIn("build/windows/visual", text, f"{wf.name} must not reference visual output")
-            if wf.name != "pages.yml":
+            if wf.name not in ("pages.yml", "program-site.yml"):  # the two that publish a website, which has no frames of a test
                 self.assertNotIn("upload-artifact", text, f"{wf.name} must not upload artifacts")
             else:
-                self.assertNotIn("tests/reference", text, "pages.yml must not publish reference frames")
+                self.assertNotIn("tests/reference", text, f"{wf.name} must not publish reference frames")
         default_store = visual_page.default_store_root(ROOT)
         for ci_cache in (
             Path.home() / ".cache" / "impossible-sdk",

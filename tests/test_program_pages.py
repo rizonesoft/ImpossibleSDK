@@ -604,7 +604,7 @@ class Drift(Program):
                 self.assertEqual(len(unknown), len(self.live))  # each file but CNAME, and the About box
 
     def git(self, where, *arguments):
-        return subprocess.run(["git", "-C", str(where), "-c", "user.name=a", "-c", "user.email=a@example.com", *arguments], check=True, capture_output=True, text=True).stdout.strip()
+        return subprocess.run(["git", "-C", str(where), "-c", "user.name=a", "-c", "user.email=a@example.com", *arguments], check=True, capture_output=True, text=True, encoding="utf-8").stdout.strip()
 
     def repository(self):
         far, near = self.root.parent / "far.git", self.root.parent / "near"
@@ -635,7 +635,6 @@ class Drift(Program):
         for proof, says in ((None, "no proof to change it with: what"), ([sys.executable, "-c", "print('error: docs/screenshots: main is old'); raise SystemExit(1)"], "docs/screenshots: main is old")):
             with self.subTest(says), self.assertRaisesRegex(RuntimeError, says):
                 program_repair.repair(near, proof)
-            self.git(near, "checkout", "-q", "--force", "origin/main")
             self.assertEqual(self.git(far, "rev-list", "--count", "main"), "1")
         sees = [sys.executable, "-c", "raise SystemExit('- Starts in less' not in open('README.md', encoding='utf-8').read())"]  # it judges the new README
         self.assertEqual(program_repair.repair(near, sees), ["what"])
@@ -685,6 +684,18 @@ class Drift(Program):
             self.assertEqual(len(issues), 1)
             self.assertIn("README.md: says Sample 3.0.0, and app.json says 0.0.0", issues[0]["body"])
         self.assertEqual(self.git(far, "show", "main:README.md"), words.strip())
+
+    def test_repair_that_a_person_has_to_help_leaves_the_checkout_as_it_was(self):
+        """A generated part is old and a sentence is wrong as well: each run says the sentence, and none trips over the last."""
+        program_pages.readme(self.root, write=True)
+        old = self.text().replace("- Starts in less", "- Starts in more") + "\n\nSample 3.0.0 is out.\n"
+        (self.root / "README.md").write_text(old, encoding="utf-8", newline="\n")
+        far, near = self.repository()
+        issues = []
+        for _ in range(2):
+            self.assertEqual(self.main(near, issues, self.get)[0], 0)
+            self.assertIn("README.md: says Sample 3.0.0, and app.json says 0.0.0", issues[0]["body"])
+            self.assertEqual(self.git(near, "status", "--porcelain"), "")
 
     def test_repair_that_nobody_answered_ends_as_failed(self):
         far, near = self.repository()

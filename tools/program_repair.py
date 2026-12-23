@@ -36,23 +36,27 @@ def publish(root, change, tries=3):
     """Commit what change(root) does on the newest main and push it. It returns (paths it may have changed, message, answer),
     or None as the message when there is nothing to do. None comes back when it changed no byte. Another push in between starts it again from the new main."""
     must_be_clean(root)
-    for _ in range(tries):
-        _git(root, "fetch", "-q", "origin", "main")
-        _git(root, "checkout", "-q", "--force", "--detach", "origin/main")
-        paths, message, answer = change(root)
-        if not message:
-            return answer
-        _git(root, "add", "-A", "--", *paths)
-        changed = [n for n in _git(root, "diff", "--cached", "--name-only", "-z").stdout.split("\0") if n]
-        beside = _git(root, "diff", "--name-only").stdout.split("\n")[:-1]
-        if beside or [n for n in changed if not any(n == p or n.startswith(p + "/") for p in paths)]:
-            raise RuntimeError(f"more than {', '.join(paths)} changed: {beside or changed}")
-        if not changed:
-            return None
-        _git(root, *WHO, "commit", "-qm", message)
-        if _git(root, "push", "-q", "origin", "HEAD:refs/heads/main", check=False).returncode == 0:
-            return answer
-    raise RuntimeError("main could not be pushed to: it changed each time, or this token may not write to it")
+    try:
+        for _ in range(tries):
+            _git(root, "fetch", "-q", "origin", "main")
+            _git(root, "checkout", "-q", "--force", "--detach", "origin/main")
+            paths, message, answer = change(root)
+            if not message:
+                return answer
+            _git(root, "add", "-A", "--", *paths)
+            changed = [n for n in _git(root, "diff", "--cached", "--name-only", "-z").stdout.split("\0") if n]
+            beside = _git(root, "diff", "--name-only").stdout.split("\n")[:-1]
+            if beside or [n for n in changed if not any(n == p or n.startswith(p + "/") for p in paths)]:
+                raise RuntimeError(f"more than {', '.join(paths)} changed: {beside or changed}")
+            if not changed:
+                return None
+            _git(root, *WHO, "commit", "-qm", message)
+            if _git(root, "push", "-q", "origin", "HEAD:refs/heads/main", check=False).returncode == 0:
+                return answer
+        raise RuntimeError("main could not be pushed to: it changed each time, or this token may not write to it")
+    except BaseException:  # what the try wrote goes again: before it, there was nothing uncommitted
+        _git(root, "checkout", "-q", "--force", "--detach", "origin/main", check=False)
+        raise
 
 
 def repair(root, proof=None):
