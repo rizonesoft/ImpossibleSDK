@@ -54,7 +54,7 @@ title: "TODO-01 -- Interface Engine and First Controls"
 | 19 | §19 | Corner smoothing doc polish | §1 | [x] |
 | 20 | §20 | Native 150% DPI fractional layout | §17 | [ ] |
 | 21 | §21 | Transition and bench P3 polish | §15, §18 | [x] |
-| 22 | §22 | Corner worked out once per row | §18 | [ ] |
+| 22 | §22 | Corner worked out once per row | §18 | [x] |
 | 23 | §23 | Time from input to picture | §18, §22 | [ ] |
 | 24 | §24 | Resource use of a running program | §23 | [ ] |
 | 25 | §25 | Speed and resource limits in every program | §23, §24 | [ ] |
@@ -740,6 +740,9 @@ The operator found Calculator slow on 2026-12-22 at 20:39, and the Watcher measu
 - [x] Commit: `ui: a corner is worked out once per row, and the middle of a stroke is left out`
 
 **Test checkpoint:** `python3 tools/build.py --no-test && python3 -m unittest tests.test_ui -k test_drawing_speed_budgets_parity_and_scroll` exits 0, and fails with the old `ui/draw.c`.
+
+> **Verified:** 2026-12-23 | §22 | a3c164d181afa9862331466e606453588796d678
+> **Review:** `docs/reviews/d01-t01-s22.json`
 
 ## 23. Time from input to picture
 

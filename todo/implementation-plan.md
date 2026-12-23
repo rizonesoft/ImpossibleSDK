@@ -30,7 +30,7 @@ Sections: 62 | Checklist items: 342
 | [x]    | D01 T01 §16 | Remaining panels                                  | windows-host                  | 6     |
 | [x]    | D01 T01 §18 | Drawing speed budgets                             | windows-host                  | 6     |
 | [x]    | D01 T01 §19 | Corner smoothing doc polish                       | none                          | 2     |
-| [ ]    | D01 T01 §22 | Corner worked out once per row                    | windows-host                  | 5     |
+| [x]    | D01 T01 §22 | Corner worked out once per row                    | windows-host                  | 5     |
 | [ ]    | D01 T01 §23 | Time from input to picture                        | windows-host, display-session | 4     |
 | [ ]    | D01 T01 §24 | Resource use of a running program                 | windows-host, display-session | 4     |
 | [ ]    | D01 T01 §25 | Speed and resource limits in every program        | windows-host, display-session | 6     |
@@ -355,6 +355,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                            | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                                    | 5     |
 
-Progress: 105/293 verified sections, 64 ready to run now.
+Progress: 106/293 verified sections, 64 ready to run now.
 
 Checklist: 739/2108 items completed (includes Commit items).
