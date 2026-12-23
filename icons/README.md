@@ -12,7 +12,7 @@ Version 2 replaced the Phase A set the operator rejected on 2026-12-09: parts ov
   - A style is present only where the glyph has it: Accent only where one part names the action, Filled only where there is a selected state.
 - `manifest.json`: each glyph's Segoe name, codepoint, meaning and styles. `legacy-aliases.json`: the 13 old Segoe UI Symbol codepoints the WinUI templates still use, and the second codepoint of a documented name that has two.
 - `final-regular.png`, `final-filled.png`, `final-accent.png`: every glyph magnified, then at true 16 and 20 px on light and dark.
-- `more/`: the second part, 1,438 symbols, 7,334 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
+- `more/`: the second part, 1,491 symbols, 7,586 SVGs, in the same three style folders. These symbols have a name and no code point, because Segoe has none for them, so they stand apart from `manifest.json` and the three folders above, which Impossible Fonts reads: nothing there changes when a symbol is added here. `more/artists.json`, `more/astra-verdicts.json` and `more/final-*.png` are to this part what `review/` and the sheets above are to the first.
 - `index.json`: every symbol of both parts with its role, meaning, styles, sizes, whether it flips right to left, its code point or `null`, its identifier in C (`c`), and the names in Fluent UI System Icons that lead to it. To find a symbol from a Fluent name, look for that name there.
 - `source/`: the generator.
   - `core.py`: exact geometry (true arcs, exact corner fillets, pixel-grid helpers).
@@ -49,7 +49,7 @@ The Claude run draws the symbols (operator, 2026-12-22). It decides each shape i
 5. A symbol with a documented code point: add it to `source/glyphs2.py` at both sizes and to the manifest, and record its artist in `review/artists.json`. A symbol without one: add it to `source/more.py` at both sizes under its name in `source/more-symbols.csv`, say there whether it flips (`mirror=True` where it points along the line of text), and record its artist in `more/artists.json`. The readers know only the path letters `M L H V A C Z`: convert other curves to `C` exactly.
 6. Look at the drawing enlarged (100 px or more) as well as at true size: a handle inside a lens, a crooked arrowhead or a scrap beside a mark shows there first. Run `python3 icons/source/icon_run.py check <name>`, then `review <name>` (Astra), and fix every real fault. Never loosen a gate for the whole set.
 7. A drawing in `source/approved/` is the specification: its geometry stays exactly as approved. Compare the export with it at 1x, 2x and 64x. A finding that asks for another shape is answered "kept, approved by the operator on <date>", by name, in the review record below.
-8. Per batch: `python3 icons/source/export.py`, `python3 icons/source/sheets.py`, `python3 tools/winui/icons.py`, then `python3 tools/check_icons.py` and `python3 tools/winui/icons.py --check`, and update the symbol counts here and in `docs/guide/drawing.md`. Push once per batch, not per symbol. When the build is green, send `impossible/fonts` and any program that asked `helio --as impossible/apps ask <lane> 'adopt <commit>: <what is new>'`: a request wakes a stopped session, `tell` does not.
+8. Per batch: `python3 icons/source/land.py`. It makes the files, the sheets and the compiled table, writes the symbol counts here and in `docs/guide/drawing.md`, and runs the checks. It refuses more than 100 new symbols since the last commit: one batch is one commit. Push once per batch, not per symbol. When the build is green, send `impossible/fonts` and any program that asked `helio --as impossible/apps ask <lane> 'adopt <commit>: <what is new>'`: a request wakes a stopped session, `tell` does not.
 
 ## Review record
 
@@ -258,6 +258,9 @@ A symbol whose review ended in `FIX` is accepted only by a row here, for the dra
 | `DualScreenStatusBar` | it is DualScreenHeader with the rule at the foot, and that one passed with the same rule from side to side | `f42fc5d3bd55d9de` | 2026-12-23 41e66ade |
 | `TextGrammarDismiss` | it stands on the grid and the wave of TextGrammarCheckmark and TextGrammarArrowLeft, which passed | `3187383adb930fc6` | 2026-12-23 7bb23303 |
 | `TextGrammarError` | its wave is the one of TextGrammarCheckmark and TextGrammarArrowLeft, which passed | `cd485138b0695e83` | 2026-12-23 2ea4ea6d |
+| `ReadingModeMobile` | the mark is two whole pixels, and round ends would leave both of them grey | `c217a7c2cd2076de` | 2026-12-23 c3c1b8f4 |
+| `DoubleTapSwipeUp` | it is DoubleTapSwipeDown turned over, which passed, and a second ring leaves no room for the arrow at 16 px | `ce1e732c9c22bbdb` | 2026-12-23 f57acd62 |
+| `TextPositionThrough` | the lines run through the picture without a gap: that is what the name says, and what tells it from TextPositionBehind | `27f6bf39a70dd435` | 2026-12-23 1b76501f |
 
 ## Artist and font handoff (2026-12-15)
 

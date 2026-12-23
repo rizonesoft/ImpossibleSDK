@@ -8889,5 +8889,329 @@
   "defects": [],
   "drawing": "7e6b14b25cda0f95",
   "reviewed": "2026-12-23"
+ },
+ "TextPercent": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "aede4c36510bad4d",
+  "reviewed": "2026-12-23"
+ },
+ "DualScreenDesktop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "ea390cbfff08c1c6",
+  "reviewed": "2026-12-23"
+ },
+ "DeviceMeetingRoom": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e5118ac100227231",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowCounterclockwiseInfo": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "dc6b157b2befcbf3",
+  "reviewed": "2026-12-23"
+ },
+ "DeviceMeetingRoomBar": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "4490a9a1f5035e42",
+  "reviewed": "2026-12-23"
+ },
+ "DeviceMeetingRoomRemote": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3d789c093f06bf2c",
+  "reviewed": "2026-12-23"
+ },
+ "DualScreenMirror": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "895b6405d1367991",
+  "reviewed": "2026-12-23"
+ },
+ "DualScreenSpan": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "8cc412a90f5d883e",
+  "reviewed": "2026-12-23"
+ },
+ "DualScreenVibrate": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b81127d9e7452732",
+  "reviewed": "2026-12-23"
+ },
+ "DualScreenGroup": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b2c4c2f35cf57657",
+  "reviewed": "2026-12-23"
+ },
+ "ViewDesktop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "11cd3e35f5152daa",
+  "reviewed": "2026-12-23"
+ },
+ "WindowColumnOneFourthLeftFocusTop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fe5a4f48cae51fe7",
+  "reviewed": "2026-12-23"
+ },
+ "ViewDesktopMobile": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "42870e2259f9d071",
+  "reviewed": "2026-12-23"
+ },
+ "TaskListRectangle": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f5bd64a0e0066561",
+  "reviewed": "2026-12-23"
+ },
+ "SquareWidthHeight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e241bd2468f1f853",
+  "reviewed": "2026-12-23"
+ },
+ "TextDensity": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fd0c6bd893520c39",
+  "reviewed": "2026-12-23"
+ },
+ "VideoPlayPause": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a392161d9570f8d1",
+  "reviewed": "2026-12-23"
+ },
+ "BuildingTownhouse": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "616c45f62ab13ba2",
+  "reviewed": "2026-12-23"
+ },
+ "BoardGames": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "18de22716f251035",
+  "reviewed": "2026-12-23"
+ },
+ "SwimmingPool": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e61b5dd8acf769c5",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowSortDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "44dcdc1306f11109",
+  "reviewed": "2026-12-23"
+ },
+ "ArrowSortUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "018ce6f0ec8d1811",
+  "reviewed": "2026-12-23"
+ },
+ "StreamInputOutput": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "88bc67369e1d84cd",
+  "reviewed": "2026-12-23"
+ },
+ "SlideSize": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "fe43ade126d31cd9",
+  "reviewed": "2026-12-23"
+ },
+ "SlideTransition": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f63ea2a8fe1d84c7",
+  "reviewed": "2026-12-23"
+ },
+ "TextListRomanNumeralLowercase": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "13c0147b783484a9",
+  "reviewed": "2026-12-23"
+ },
+ "FlowDot": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9f992037427b24b8",
+  "reviewed": "2026-12-23"
+ },
+ "PanelSeparateWindow": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5ee3a05a40d03fb7",
+  "reviewed": "2026-12-23"
+ },
+ "LayoutColumnOneThirdRightHint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "e1e8782c18227c74",
+  "reviewed": "2026-12-23"
+ },
+ "SplitHint": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "f8bc3856b8383799",
+  "reviewed": "2026-12-23"
+ },
+ "GroupFrame": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "59b556a7efc58e80",
+  "reviewed": "2026-12-23"
+ },
+ "TabGroup": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "5dbfa86782051131",
+  "reviewed": "2026-12-23"
+ },
+ "RectangleLandscapeHintCopy": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "991d3bb6eede6e10",
+  "reviewed": "2026-12-23"
+ },
+ "DesktopKeyboard": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "b0190fc91e513187",
+  "reviewed": "2026-12-23"
+ },
+ "PhoneShake": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "9261bc11fe67aac1",
+  "reviewed": "2026-12-23"
+ },
+ "ReadingModeMobile": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular, filled and accent at 16 and 20 px: the bottom home indicator has square ends in the vector. Give it round caps while preserving its two fully inked pixels at both sizes."
+  ],
+  "drawing": "c217a7c2cd2076de",
+  "reviewed": "2026-12-23"
+ },
+ "HapticWeak": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "079bc4858ee79613",
+  "reviewed": "2026-12-23"
+ },
+ "DarkTheme": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "03494bbc8862c56a",
+  "reviewed": "2026-12-23"
+ },
+ "Highway": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cb8af1bee55494ac",
+  "reviewed": "2026-12-23"
+ },
+ "DoubleTapSwipeDown": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "37e780a04de82549",
+  "reviewed": "2026-12-23"
+ },
+ "ShareScreenStart": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "2fa7ace4d6b488ad",
+  "reviewed": "2026-12-23"
+ },
+ "ShareCloseTray": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c88dda43677f8b55",
+  "reviewed": "2026-12-23"
+ },
+ "ShareScreenStop": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "694fcf6a05359d4f",
+  "reviewed": "2026-12-23"
+ },
+ "DoubleTapSwipeUp": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 and 20 px: The single ring and centre dot read as one touch followed by an upward swipe. Add a second concentric tap ring to distinguish double-tap, preserving at least 1 px of clear space between rings and below the arrow."
+  ],
+  "drawing": "ce1e732c9c22bbdb",
+  "reviewed": "2026-12-23"
+ },
+ "PointScan": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "cf5f67316a7bf568",
+  "reviewed": "2026-12-23"
+ },
+ "TextBulletListTree": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "28cf16330438525c",
+  "reviewed": "2026-12-23"
+ },
+ "ContractUpRight": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "0c963de1ce3bec86",
+  "reviewed": "2026-12-23"
+ },
+ "ExpandUpLeft": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "18e67ddb5de36a60",
+  "reviewed": "2026-12-23"
+ },
+ "ReOrder": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "3ebb6adf80b8ca78",
+  "reviewed": "2026-12-23"
+ },
+ "ReOrderVertical": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "a706b60edaae58a7",
+  "reviewed": "2026-12-23"
+ },
+ "TextPositionBehind": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "15d6df7d665b11c5",
+  "reviewed": "2026-12-23"
+ },
+ "TextPositionThrough": {
+  "verdict": "FIX",
+  "defects": [
+   "Regular and accent, 16 px and 20 px: the two middle text lines merge with the picture’s vertical edges at all four crossings. Cut back the picture outline by 1 px on either side of each passing line, adjusting the frame and line spacing to retain legible vertical segments."
+  ],
+  "drawing": "27f6bf39a70dd435",
+  "reviewed": "2026-12-23"
+ },
+ "ShareUp": {
+  "verdict": "PASS",
+  "defects": [],
+  "drawing": "c8872eed9ab31017",
+  "reviewed": "2026-12-23"
  }
 }

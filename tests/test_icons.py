@@ -34,6 +34,7 @@ import glyphs2
 import icons as compiler
 import publish
 import icon_run
+import land
 import segoe
 import sheets
 from core import Part
@@ -303,6 +304,27 @@ sys.exit(icons.main())
         self.assertLessEqual(set(back.ops), {0, 1, 2, 3, 5}, "arcs are compiled to cubics")
         self.assertEqual(len(set(back.coords)), len(back.coords))
         self.assertEqual(len({tuple(back.decode(i)) for i in range(len(back.paths))}), len(back.paths), "equal paths are shared")
+
+
+class LandTests(unittest.TestCase):
+    """One landing is one batch of at most 100 new symbols (D01 T02 s15, s16)."""
+
+    def test_a_batch_above_a_hundred_is_refused_before_anything_is_written(self):
+        landed, new = ["Save", "Open"], [f"New{i:03}" for i in range(101)]
+        self.assertEqual(land.new_names(landed, [*landed, *new[:100]]), new[:100])
+        with self.assertRaisesRegex(land.LandError, "101 new symbols, and a batch holds at most 100: hold 1 back, such as New100"):
+            land.new_names(landed, [*landed, *new])
+        with self.assertRaisesRegex(land.LandError, "no new symbol"):
+            land.new_names(landed, landed)
+        with mock.patch.dict(MORE, {n: {} for n in new}), mock.patch.object(land, "run", side_effect=AssertionError("it wrote")), \
+                self.assertRaisesRegex(land.LandError, "a batch holds at most 100"):
+            land.main()
+
+    def test_a_count_that_is_not_in_the_document_is_refused(self):
+        self.assertEqual(land.counted("of 1,438 symbols now", r"[\d,]+ symbols", "1,491 symbols"), "of 1,491 symbols now")
+        for text in ("none", "1 symbols and 2 symbols"):
+            with self.assertRaises(land.LandError):
+                land.counted(text, r"[\d,]+ symbols", "3 symbols")
 
 
 class PublishTests(unittest.TestCase):

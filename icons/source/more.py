@@ -610,3 +610,4 @@ import more_states  # noqa: E402,F401
 import more_again  # noqa: E402,F401
 import more_words  # noqa: E402,F401
 import more_objects  # noqa: E402,F401
+import more_places  # noqa: E402,F401
