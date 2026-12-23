@@ -21,7 +21,9 @@ impossible_add_test_program(test-host-window WINDOW TIER 1 SOURCES tests/fixture
 impossible_add_test_program(test-input-time WINDOW TIER 1 SOURCES tests/fixtures/input_time.c)
 impossible_add_test_program(test-windows WINDOW TIER 1 SOURCES tests/fixtures/test_windows.c)
 impossible_add_test_program(test-caption-host WINDOW TIER 5 SOURCES tests/fixtures/test_caption_host.c)
-impossible_add_test_program(test-clipboard CONSOLE TIER 2 SOURCES tests/fixtures/test_clipboard.c)
+# UNCHECKED: they ask about the window station and walk the heap, which no program for Impossible OS does.
+impossible_add_test_program(test-clipboard CONSOLE UNCHECKED SOURCES tests/fixtures/test_clipboard.c)
+impossible_add_test_program(test-clipboard-isolated CONSOLE UNCHECKED SOURCES tests/fixtures/test_clipboard_isolated.c)
 impossible_add_test_program(test-dirty CONSOLE TIER 1 SOURCES tests/fixtures/test_dirty.c)
 impossible_add_test_program(test-transform CONSOLE TIER 0 SOURCES tests/fixtures/test_transform.c)
 impossible_add_test_program(test-path CONSOLE TIER 0 SOURCES tests/fixtures/test_path.c)

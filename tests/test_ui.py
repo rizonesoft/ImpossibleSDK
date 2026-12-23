@@ -18,6 +18,7 @@ BUILD = Path(os.environ.get("IMPOSSIBLE_BUILD", ROOT / "build" / ("windows" if o
 sys.path.insert(0, str(ROOT / "tools"))
 import bootstrap
 import private_desktop
+import private_station
 import ui_sources
 
 sys.path.insert(0, str(ROOT / "tests"))
@@ -9578,14 +9579,14 @@ class ClipboardTests(unittest.TestCase):
 
         if self._can_run_win_exe():
             # Default mode is strictly pure: zero desktop clipboard access.
-            clean_env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_LIVE_CLIPBOARD"}
+            clean_env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_PRIVATE_STATION"}
             r = private_desktop.run([str(exe)], env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60)
             self.assertEqual(r.returncode, 0, f"test-clipboard pure failed rc={r.returncode}: {r.stdout}{r.stderr}")
             self.assertIn("test-clipboard pure OK", r.stdout)
-            # Direct mutating invocations MUST be refused by the executable when IMPOSSIBLE_LIVE_CLIPBOARD != 1.
+            # Direct mutating invocations MUST be refused by the executable outside tools/private_station.py.
             for bad_args in (["--live-clipboard"], ["--try-set-text", "nope"]):
                 r_ref = subprocess.run([str(exe)] + bad_args, env=clean_env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
-                self.assertEqual(r_ref.returncode, 77, f"{bad_args} must exit 77 without opt-in: {r_ref.stdout}{r_ref.stderr}")
+                self.assertEqual(r_ref.returncode, 77, f"{bad_args} must exit 77 on a person's station: {r_ref.stdout}{r_ref.stderr}")
                 self.assertIn("REFUSED:", r_ref.stdout)
         else:
             # Ordinary Ubuntu Linux: compile and run the shared pure test body against src/clipboard_parse.h.
@@ -9621,15 +9622,32 @@ class ClipboardTests(unittest.TestCase):
                 self.assertEqual(rr.returncode, 0, rr.stdout + rr.stderr)
                 self.assertIn("linux clipboard pure OK", rr.stdout)
 
+    def test_a_lost_copy_and_a_held_clipboard(self):
+        """On a station without a screen, so also on the computer of a person: nobody's clipboard is touched."""
+        if not self._can_run_win_exe():
+            self.skipTest("needs Windows")
+        exe = private_desktop._wsl_to_win(self._build_dir() / "test" / "test-clipboard-isolated.exe")
+        env = {k: v for k, v in os.environ.items() if k != "IMPOSSIBLE_PRIVATE_STATION"}
+        for args, said in (([], "clipboard isolated OK"), (["--without-slots"], "clipboard without slots OK")):
+            done = private_station.run([exe, *args], env=env, capture_output=True, text=True, timeout=90)
+            self.assertEqual((done.returncode, done.stdout.strip()), (0, said), done.stdout + done.stderr)
+        refused = private_desktop.run([exe], env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(refused.returncode, 77, "without the launcher it does not start: " + refused.stdout)
+
     def test_clipboard_live_windows_roundtrips(self):
+        """All of it on a station of its own: this process starts itself again there, and what that one starts is there too."""
         import time
-        if os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true":
-            self.assertEqual(
-                os.environ.get("IMPOSSIBLE_LIVE_CLIPBOARD"), "1",
-                "hosted windows-latest CI must enable IMPOSSIBLE_LIVE_CLIPBOARD=1 and never skip live clipboard tests",
-            )
-        if os.name != "nt" or os.environ.get("IMPOSSIBLE_LIVE_CLIPBOARD") != "1":
-            self.skipTest("live clipboard tests run only on hosted windows-latest CI with IMPOSSIBLE_LIVE_CLIPBOARD=1")
+        if os.name != "nt":
+            self.skipTest("needs a Windows Python")
+        station = os.environ.get("IMPOSSIBLE_PRIVATE_STATION")
+        if not station:
+            here = [sys.executable, "-m", "unittest", f"tests.test_ui.{type(self).__name__}.{self._testMethodName}"]
+            done = private_station.run(here, cwd=ROOT, timeout=300, capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertRegex(done.stderr, r"Ran 1 test in .*\n\nOK\s*$", "it ran there, and was not skipped")
+            return
+        self.assertEqual(private_desktop.current_window_station_name(), station, "the launcher put this process there")
+        self.assertNotEqual(station.lower(), "winsta0")
         exe = self._build_dir() / "test" / "test-clipboard.exe"
         self.assertTrue(exe.is_file(), f"missing {exe}")
 
@@ -9681,14 +9699,17 @@ class ClipboardTests(unittest.TestCase):
             self.assertEqual(dst_f.read_text(encoding="utf-8"), big_text)
 
             # 3. Bidirectional Windows PowerShell 5.1 file-list interop with multiple non-ASCII paths in order.
-            f1 = tdp / "alpha_caf\u00e9.txt"
+            f1 = tdp / "alpha's caf\u00e9.txt"
             f2 = tdp / "beta_\u6587\u6863.txt"
             f1.write_text("one", encoding="utf-8")
             f2.write_text("two", encoding="utf-8")
             want_paths = [str(f1), str(f2)]
 
+            def quoted(path):  # a name of a person can have an apostrophe, and so their folder
+                return "'" + str(path).replace("'", "''") + "'"
+
             ps_set = tdp / "set_files.ps1"
-            ps_set.write_text(f"Set-Clipboard -Path @('{str(f1)}', '{str(f2)}')\n", encoding="utf-8-sig")
+            ps_set.write_text(f"Set-Clipboard -Path @({quoted(f1)}, {quoted(f2)})\n", encoding="utf-8-sig")
             rp1 = subprocess.run(
                 ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ps_set)],
                 capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=60,
@@ -9708,7 +9729,7 @@ class ClipboardTests(unittest.TestCase):
             ps_get.write_text(
                 f"$items = Get-Clipboard -Format FileDropList\n"
                 f"$lines = $items | ForEach-Object {{ $_.FullName }}\n"
-                f"[System.IO.File]::WriteAllLines('{str(ps_out)}', $lines, [System.Text.UTF8Encoding]::new($false))\n",
+                f"[System.IO.File]::WriteAllLines({quoted(ps_out)}, $lines, [System.Text.UTF8Encoding]::new($false))\n",
                 encoding="utf-8-sig",
             )
             rp2 = subprocess.run(
