@@ -48,6 +48,7 @@ title: "TODO-03 -- The GPU Tier"
 | 10 | §10 | Device loss at present and on resize | §8, §9 | [ ] |
 | 11 | §11 | Effective tier and the GPU planted cases | §5, §10, D09 T02 §13, D09 T02 §14 | [ ] |
 | 12 | §12 | GPU tier docs and the OS need | §2, §11 | [ ] |
+| 13 | §13 | A hidden canvas asks nothing until it is seen | §7, §9 | [ ] |
 
 ## 1. The GPU tier entry in the tier list
 
@@ -348,20 +349,24 @@ With the window of the sample open, Windows takes the device away, once while a 
 
 ## 11. Effective tier and the GPU planted cases
 
+> **Started:** 2026-12-23
+
 With the first GPU consumer, a Desktop-tier app linking `gpu` must fail, and a correctly declared GPU program must pass through packaging.
 
 **Phase:** 1
 **Needs:** windows-host
 **Surface:** no
 
+**Threat model:** A slip of somebody who writes a program or a source of the `gpu` part, not an attack on the build. A program that links the part and says it is a Desktop program would be offered to a system that has no graphics card to give it. The rule stands in two places, the build and the packaging, and each is asked by itself: the packaging gets the program that the build refused. A source of the part that calls Windows by hand is refused like that of every other part. Nothing that is planted is run.
+
 **Build order:**
 
-1. Declare the GPU tier on the `gpu` part in `parts.json`. Done when: `tools/tiers.py` reports it.
-2. Add the two cases to `tests/test_boundary.py`. Done when: both are asserted.
+1. Keep the GPU tier that `parts.json` declares on the `gpu` part. Done when: the build and the packaging each refuse the Desktop program for it, and take it when the part has a lower tier.
+2. Hold the cases that stand in the class `Planted` of `tests/test_boundary.py`, which `D09 T02 §14` made. Done when: each is asserted with every rule on, and gets through when its rule is off.
 
-- [ ] Plant a Desktop-tier program that links `gpu` in `tests/fixtures/boundary/gpu_desktop.c`. Done when: the build and `tools/app_build.py` both fail with the effective tier and the part named. Cheaper substitute: checking imports only.
-- [ ] Add a correctly declared GPU program to `tests/fixtures/boundary/gpu_ok.c`. Done when: it builds, passes `tools/check_imports.py` at the GPU tier and passes packaging. Cheaper substitute: the sample alone.
-- [ ] Plant a GPU-part object that names a private name outside the Windows half. Done when: it fails with the private-name diagnostic. Cheaper substitute: the portable-part case.
+- [x] Plant a Desktop-tier program that links `gpu` in `tests/fixtures/boundary/gpu_desktop.c`. Done when: the build and `tools/app_build.py` both fail with the effective tier and the part named, the packaging also as a command with a program that was built right and an `app.json` that says too little (`tests/test_apps.py`). Cheaper substitute: checking imports only.
+- [x] Add a correctly declared GPU program to `tests/fixtures/boundary/gpu_ok.c`. Done when: it builds, passes `tools/check_imports.py` at the GPU tier and passes packaging. Cheaper substitute: the sample alone.
+- [x] Plant a GPU-part object that names a private name outside the Windows half. Done when: it fails with the private-name diagnostic. Cheaper substitute: the portable-part case.
 - [ ] Commit: `tests: the GPU planted cases`
 
 **Test checkpoint:** `python3 tests/test_boundary.py` exits 0 and the Desktop case fails (the planted program is wrongly accepted) when the tier is removed from the `gpu` entry in `parts.json`.
@@ -370,21 +375,48 @@ With the first GPU consumer, a Desktop-tier app linking `gpu` must fail, and a c
 
 The site documents the tier, and the OS gets what it needs to implement.
 
+**Corrected 2026-12-23 (plan review):** `gen_imports.py --check` checks nothing yet, a generator that is compared with itself proves no whole list, and a recovery that is only compiled may be wrong. So the bare `--check` covers both generated files, a test reads the page back and compares it with the tier, the guide quotes the recovery from the tested sample, and its own program is a whole project that names the GPU part.
+
 **Phase:** 1
 **Needs:** none
 **Surface:** no
 
+**Threat model:** A page that says something else than the tier does, not an attack. A program that is written after the guide would stop where there is no graphics card, or draw nothing after the card was lost; so the programs of the guide are built from the page itself, and the statuses and the order of closing are those of `include/impossible/gpu.h`. A list for the OS that leaves out a method would let a program in that then stops; so the list is generated from the same file as the build check, and a changed tier with an old page is refused. Nothing of the OS repository is written.
+
 **Build order:**
 
-1. Write `docs/guide/gpu.md`. Done when: the site build compiles its programs.
-2. Write the OS need in `docs/impossible-os-gpu.md`. Done when: it lists functions, resolved names and methods from `abi/tiers.json`.
+1. Write `docs/guide/gpu.md`. Done when: the site build compiles its program, and its recovery is quoted from `samples/gpu/main.c`.
+2. Generate the OS need as `docs/impossible-os-gpu.md`. Done when: a test reads every function, resolved name and method of `abi/tiers.json` back from it, each under its library or interface.
 
-- [ ] Write `docs/guide/gpu.md` with the tier, its rule that every feature has a CPU path, the lost status and the sample. Done when: `tools/site/build.py --check` passes. Cheaper substitute: the design record.
-- [ ] Generate `docs/impossible-os-gpu.md` from `abi/tiers.json` in `tools/gen_imports.py`. Done when: it lists each function, resolved name and method under its interface and regeneration is clean. Cheaper substitute: a hand list.
+- [ ] Write `docs/guide/gpu.md` with the tier, its rule that every feature has a CPU path, the lost status and the sample. It has one whole C and CMake project with `GPU TIER 6`, and quotes the recovery after a loss, the move to a new window and the shader line with `from=`, so that they are the lines the tests of `D09 T03 §9` run. Done when: `python3 tools/site/build.py --check` builds the project and finds the quotes in their files, and `tests.test_boundary.GpuNeedOfImpossibleOS` fails when the project, its `GPU` or a step of the recovery is gone. Cheaper substitute: the design record, or recovery code of the page's own that nothing runs.
+- [ ] Generate `docs/impossible-os-gpu.md` from `abi/tiers.json` with `tools/gen_imports.py --os-need`, and let the bare `--check` compare it and `src/gpu/im_d3d.h`. Done when: the test reads the page back into (kind, library or interface, name) and finds the tier's own set, a page without one function, one resolved name, one method or one `Release` of several is told apart, a changed tier with the old page exits 1 with "is missing or out of date", a new run makes the check exit 0, and the test runs in the normal build. Cheaper substitute: a hand list, or a generator compared with itself.
 - [ ] State in it that reading `resolved` and `methods` is a change to the OS's `scripts/imports.py --needs`, made in the OS import section of the tier and reporting an unprovided method under its interface. Done when: the page says so and the SDK edits nothing in the OS repository. Cheaper substitute: editing the OS repository.
 - [ ] Commit: `docs: the GPU tier and the OS need`
 
-**Test checkpoint:** `python3 tools/site/build.py --check` exits 0 and `python3 tools/gen_imports.py --check` fails when `abi/tiers.json` changes without regeneration.
+**Test checkpoint:** `python3 tools/site/build.py --check` exits 0, `python3 tools/gen_imports.py --check` exits 0 on the kept files and 1 with the page named when `abi/tiers.json` changes without regeneration, and `python3 -m unittest tests.test_boundary.GpuNeedOfImpossibleOS` passes.
+
+## 13. A hidden canvas asks nothing until it is seen
+
+Behind the lock screen `im_gpu_canvas_present` answers `IM_GPU_HIDDEN`, and a program can only draw again later and ask. The sample does so twice a second, which takes 60 ms of processor time in 10 seconds, six times what a program at rest may take. Windows can say when the window is seen again.
+
+**Phase:** 1
+**Needs:** windows-host
+**Surface:** no
+
+**Threat model:** Windows may refuse to tell, tell twice, tell after the canvas or the window is closed, or tell a window that has a new canvas after a lost device. None of these may crash, draw for a canvas that is gone or leave the window without a frame: where Windows does not tell, the program asks as it does today. A message with the same number from another program causes one frame at most.
+
+**Build order:**
+
+1. Ask Windows in `src/gpu/device.c`, with `IDXGIFactory2::RegisterOcclusionStatusWindow`. Done when: a canvas registers its window and its close takes that back.
+2. Take the message in `src/window.c` and ask for a frame. Done when: the sample needs no clock.
+
+- [ ] Add the two methods to `abi/tiers.json` and generate `src/gpu/im_d3d.h` with `tools/gen_imports.py`. Done when: `--check` is clean. Cheaper substitute: a call through a number in the table.
+- [ ] Register in `src/gpu/device.c` when a canvas opens and take it back when it closes, also after a lost device. Done when: the count of both is equal after 100 canvases and 20 losses in `tests/test_gpu.py`. Cheaper substitute: leaving it to the factory.
+- [ ] Ask for a frame in `src/window.c` when the message comes. Done when: a message sent by the test brings one frame, and one after the canvas closed does no harm. Cheaper substitute: a public message number.
+- [ ] Drop the clock of `samples/gpu/main.c` where Windows tells, and lower `idle_ms` of `hello-gpu.exe` in `tests/program-limits.json` to what is left. Done when: the threads of the sample itself take less than 10 ms in 10 seconds on the private desktop. Cheaper substitute: a longer wait.
+- [ ] Commit: `sdk: a hidden canvas is told when it is seen`
+
+**Test checkpoint:** `python3 -m unittest tests.test_gpu tests.test_apps.ProgramLimits` exits 0 and the limit of the sample fails when its clock is put back.
 
 ## Verification
 

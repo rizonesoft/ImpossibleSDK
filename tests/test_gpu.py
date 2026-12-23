@@ -108,6 +108,8 @@ class Sample(unittest.TestCase):
     """samples/gpu/main.c with nothing in its way, with each thing that can go wrong at its start, and with each loss (D09 T03 §9, §10).
     tests/fixtures/gpu_sample_test.c is one program with all of them. It starts the sample through its own im_main."""
 
+    maxDiff = None  # each fault that the program names
+
     def drives(self, device):
         exe = BUILD / "test" / "gpu-sample-test.exe"
         self.assertTrue(exe.is_file(), f"missing {exe}")
