@@ -402,6 +402,8 @@ ELEMENT_OWN_PROPS = {
     **{kind: CONTROL_PROPS | {"Text", "Icon", "KeyboardAcceleratorPlacementMode", "KeyboardAcceleratorTextOverride"}
        for kind in ("MenuFlyoutItem", "ToggleMenuFlyoutItem", "controls:RadioMenuFlyoutItem",
                     "MenuFlyoutSubItem", "SplitMenuFlyoutItem", "MenuFlyoutSeparator")},
+    "controls:InfoBadge": CONTROL_PROPS | {"Value", "IconSource"},
+    "Viewbox": {"Child", "Stretch", "StretchDirection"},
     "controls:TitleBar": CONTROL_PROPS | {"Title", "Subtitle", "IsBackButtonEnabled", "LeftHeader", "RightHeader", "Content", "IconSource", "IsBackButtonVisible", "IsPaneToggleButtonVisible", "AutoRefreshDragRegions"},
     "Button": CONTENT_CONTROL_PROPS | {"ClickMode", "Command", "CommandParameter", "Flyout", "ToolTipService.ToolTip"},
     "ScrollViewer": CONTENT_CONTROL_PROPS | {
@@ -586,6 +588,7 @@ TARGET_STYLES = [
     ("controls/dev/CommonStyles/MenuFlyout_themeresources.xaml", "DefaultMenuFlyoutPresenterStyle", "MenuFlyoutPresenter", "IM_TEMPLATE_MENU_PRESENTER"),
     ("controls/dev/RadioMenuFlyoutItem/RadioMenuFlyoutItem_themeresources.xaml", "DefaultRadioMenuFlyoutItemStyle", "controls:RadioMenuFlyoutItem", "IM_TEMPLATE_MENU_RADIO"),
     ("controls/dev/CommonStyles/ContentDialog_themeresources.xaml", "DefaultContentDialogStyle", "ContentDialog", "IM_TEMPLATE_CONTENT_DIALOG"),
+    ("controls/dev/InfoBadge/InfoBadge_themeresources.xaml", "DefaultInfoBadgeStyle", "controls:InfoBadge", "IM_TEMPLATE_INFO_BADGE"),
 ]
 
 
@@ -743,6 +746,9 @@ def parse_xaml(text, filename):
             elif el_ns == ns_pres:
                 if el_local in ("Boolean", "Double", "Int32", "String"):
                     raise TemplateError(f"{filename}:{base_line}: XAML primitive {el_local!r} must use the x: namespace")
+            elif el_ns == ns_ctrl and el_local in ("FontIconSource", "SymbolIconSource"):
+                # Read but never compiled: a style that uses one stays refused by the compiler, with its name.
+                el_local = "controls:" + el_local
             else:
                 raise TemplateError(f"{filename}:{base_line}: unsupported element namespace {el_ns!r} for {el_local!r}")
         else:

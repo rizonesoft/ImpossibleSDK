@@ -759,6 +759,8 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 152, 0}, /* IMECandidateSecondaryForegroundThemeBrush */
     {0, 1, 114, 0}, /* IMECandidateSelectedBackgroundThemeBrush */
     {0, 1, 21, 0}, /* IMECandidateSelectedForegroundThemeBrush */
+    {0, 1, 4, 0}, /* InfoBadgeBackground */
+    {0, 1, 20, 0}, /* InfoBadgeForeground */
     {0, 1, 49, 0}, /* JumpListDefaultDisabledBackground */
     {0, 1, 51, 0}, /* JumpListDefaultDisabledForeground */
     {0, 1, 28, 0}, /* JumpListDefaultEnabledBackground */
@@ -2745,6 +2747,8 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 152, 0}, /* IMECandidateSecondaryForegroundThemeBrush */
     {0, 1, 114, 0}, /* IMECandidateSelectedBackgroundThemeBrush */
     {0, 1, 21, 0}, /* IMECandidateSelectedForegroundThemeBrush */
+    {0, 1, 3, 0}, /* InfoBadgeBackground */
+    {0, 1, 21, 0}, /* InfoBadgeForeground */
     {0, 1, 50, 0}, /* JumpListDefaultDisabledBackground */
     {0, 1, 52, 0}, /* JumpListDefaultDisabledForeground */
     {0, 1, 28, 0}, /* JumpListDefaultEnabledBackground */
@@ -4731,6 +4735,8 @@ const im_brush im_theme_brushes[3][IM_BRUSH_COUNT] = {
     {0, 1, 11, 0}, /* IMECandidateSecondaryForegroundThemeBrush */
     {0, 1, 5, 0}, /* IMECandidateSelectedBackgroundThemeBrush */
     {0, 1, 22, 0}, /* IMECandidateSelectedForegroundThemeBrush */
+    {0, 1, 5, 0}, /* InfoBadgeBackground */
+    {0, 1, 22, 0}, /* InfoBadgeForeground */
     {0, 1, 8, 0}, /* JumpListDefaultDisabledBackground */
     {0, 1, 19, 0}, /* JumpListDefaultDisabledForeground */
     {0, 1, 8, 0}, /* JumpListDefaultEnabledBackground */
@@ -6450,6 +6456,15 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {65536, 65536, 65536, 65536}, /* HyperlinkButtonBorderThemeThickness */
     {0, 393216, 0, 458752}, /* HyperlinkButtonPadding */
     {262144, 262144, 262144, 262144}, /* HyperlinkFocusRectCornerRadius */
+    {262144, 0, 262144, 131072}, /* IconInfoBadgeFontIconMargin */
+    {262144, 262144, 262144, 262144}, /* IconInfoBadgeIconMargin */
+    {524288}, /* InfoBadgeIconHeight */
+    {786432}, /* InfoBadgeIconWidth */
+    {1048576}, /* InfoBadgeMaxHeight */
+    {262144}, /* InfoBadgeMinHeight */
+    {262144}, /* InfoBadgeMinWidth */
+    {0, 0, 0, 0}, /* InfoBadgePadding */
+    {720896}, /* InfoBadgeValueFontSize */
     {65536, 65536, 65536, 65536}, /* KeyTipBorderThemeThickness */
     {786432}, /* KeyTipContentThemeFontSize */
     {262144, 262144, 262144, 262144}, /* KeyTipThemePadding */
@@ -6698,6 +6713,7 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {65536, 65536, 65536, 65536}, /* TreeViewItemBorderThemeThickness */
     {2097152}, /* TreeViewItemContentHeight */
     {2097152}, /* TreeViewItemMinHeight */
+    {262144, 0, 262144, 131072}, /* ValueInfoBadgeTextMargin */
     {32768}, /* WindowCaptionButtonStrokeWidth */
     {3145728}, /* AppBarExpandButtonThemeWidthGridLength */
     {524288}, /* ContentDialogButtonSpacing */
@@ -6916,6 +6932,15 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {65536, 65536, 65536, 65536}, /* HyperlinkButtonBorderThemeThickness */
     {0, 393216, 0, 458752}, /* HyperlinkButtonPadding */
     {262144, 262144, 262144, 262144}, /* HyperlinkFocusRectCornerRadius */
+    {262144, 0, 262144, 131072}, /* IconInfoBadgeFontIconMargin */
+    {262144, 262144, 262144, 262144}, /* IconInfoBadgeIconMargin */
+    {589824}, /* InfoBadgeIconHeight */
+    {786432}, /* InfoBadgeIconWidth */
+    {1048576}, /* InfoBadgeMaxHeight */
+    {262144}, /* InfoBadgeMinHeight */
+    {262144}, /* InfoBadgeMinWidth */
+    {0, 0, 0, 0}, /* InfoBadgePadding */
+    {720896}, /* InfoBadgeValueFontSize */
     {65536, 65536, 65536, 65536}, /* KeyTipBorderThemeThickness */
     {786432}, /* KeyTipContentThemeFontSize */
     {262144, 262144, 262144, 262144}, /* KeyTipThemePadding */
@@ -7164,6 +7189,7 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {65536, 65536, 65536, 65536}, /* TreeViewItemBorderThemeThickness */
     {2097152}, /* TreeViewItemContentHeight */
     {2097152}, /* TreeViewItemMinHeight */
+    {262144, 0, 262144, 131072}, /* ValueInfoBadgeTextMargin */
     {32768}, /* WindowCaptionButtonStrokeWidth */
     {3145728}, /* AppBarExpandButtonThemeWidthGridLength */
     {524288}, /* ContentDialogButtonSpacing */
@@ -7382,6 +7408,15 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {65536, 65536, 65536, 65536}, /* HyperlinkButtonBorderThemeThickness */
     {0, 393216, 0, 458752}, /* HyperlinkButtonPadding */
     {262144, 262144, 262144, 262144}, /* HyperlinkFocusRectCornerRadius */
+    {262144, 0, 262144, 131072}, /* IconInfoBadgeFontIconMargin */
+    {262144, 262144, 262144, 262144}, /* IconInfoBadgeIconMargin */
+    {589824}, /* InfoBadgeIconHeight */
+    {786432}, /* InfoBadgeIconWidth */
+    {1048576}, /* InfoBadgeMaxHeight */
+    {262144}, /* InfoBadgeMinHeight */
+    {262144}, /* InfoBadgeMinWidth */
+    {0, 0, 0, 0}, /* InfoBadgePadding */
+    {720896}, /* InfoBadgeValueFontSize */
     {65536, 65536, 65536, 65536}, /* KeyTipBorderThemeThickness */
     {786432}, /* KeyTipContentThemeFontSize */
     {262144, 262144, 262144, 262144}, /* KeyTipThemePadding */
@@ -7630,6 +7665,7 @@ const int32_t im_theme_values[3][IM_VALUE_COUNT][4] = {
     {65536, 65536, 65536, 65536}, /* TreeViewItemBorderThemeThickness */
     {2097152}, /* TreeViewItemContentHeight */
     {2097152}, /* TreeViewItemMinHeight */
+    {262144, 0, 262144, 131072}, /* ValueInfoBadgeTextMargin */
     {196608}, /* WindowCaptionButtonStrokeWidth */
     {3145728}, /* AppBarExpandButtonThemeWidthGridLength */
     {524288}, /* ContentDialogButtonSpacing */
@@ -8391,6 +8427,8 @@ const char *const im_brush_names[IM_BRUSH_COUNT] = {
     "IMECandidateSecondaryForegroundThemeBrush",
     "IMECandidateSelectedBackgroundThemeBrush",
     "IMECandidateSelectedForegroundThemeBrush",
+    "InfoBadgeBackground",
+    "InfoBadgeForeground",
     "JumpListDefaultDisabledBackground",
     "JumpListDefaultDisabledForeground",
     "JumpListDefaultEnabledBackground",
@@ -9837,6 +9875,15 @@ const char *const im_value_names[IM_VALUE_COUNT] = {
     "HyperlinkButtonBorderThemeThickness",
     "HyperlinkButtonPadding",
     "HyperlinkFocusRectCornerRadius",
+    "IconInfoBadgeFontIconMargin",
+    "IconInfoBadgeIconMargin",
+    "InfoBadgeIconHeight",
+    "InfoBadgeIconWidth",
+    "InfoBadgeMaxHeight",
+    "InfoBadgeMinHeight",
+    "InfoBadgeMinWidth",
+    "InfoBadgePadding",
+    "InfoBadgeValueFontSize",
     "KeyTipBorderThemeThickness",
     "KeyTipContentThemeFontSize",
     "KeyTipThemePadding",
@@ -10085,6 +10132,7 @@ const char *const im_value_names[IM_VALUE_COUNT] = {
     "TreeViewItemBorderThemeThickness",
     "TreeViewItemContentHeight",
     "TreeViewItemMinHeight",
+    "ValueInfoBadgeTextMargin",
     "WindowCaptionButtonStrokeWidth",
     "AppBarExpandButtonThemeWidthGridLength",
     "ContentDialogButtonSpacing",

@@ -1,0 +1,311 @@
+/* The badge without a window: sizes, corners, input, names and failures. */
+#include "controls/info_badge.h"
+#include "states.h"
+#include "template_data.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define D(n) ((im_fixed)((n) * IM_ONE))
+#define CHECK(x) do { if (!(x)) { fprintf(stderr, "check %d: %s\n", __LINE__, #x); return 1; } } while (0)
+
+int gallery_page_info_badge(const im_palette *palette, im_surface *surface, const im_font *font, im_allocator alloc, bool rtl);
+
+typedef struct budget { size_t calls, fail, live; } budget;
+
+static bool spend(budget *b) { return ++b->calls != b->fail; }
+static void *allocate(void *ctx, size_t size) {
+    budget *b = ctx;
+    if (!spend(b)) return NULL;
+    void *p = malloc(size);
+    if (p) ++b->live;
+    return p;
+}
+static void *resize(void *ctx, void *p, size_t old, size_t size) {
+    (void)old;
+    budget *b = ctx;
+    if (!spend(b)) return NULL;
+    void *q = realloc(p, size);
+    if (q && !p) ++b->live;
+    return q;
+}
+static void release(void *ctx, void *p, size_t size) {
+    (void)size;
+    if (p) --((budget *)ctx)->live;
+    free(p);
+}
+
+static budget heap;
+static im_font font;
+static uint32_t pixels[320 * 160 * 4];
+
+static im_info_badge_options plain(void) {
+    return (im_info_badge_options){.alloc = {allocate, resize, release, &heap}, .font = &font,
+                                   .value = IM_INFO_BADGE_NO_VALUE, .text_scale = 100};
+}
+
+static bool in_state(const im_info_badge *b, const char *name) {
+    im_state_machine sm;
+    memcpy(&sm, b->states.opaque, sizeof(sm));
+    const char *now = im_states_current(&sm, 0);
+    return now && !strcmp(now, name);
+}
+
+static int sizes(void) {
+    im_info_badge b;
+    im_info_badge_init(&b);
+    im_info_badge_options o = plain();
+    CHECK(im_info_badge_update(&b, &o, 0) && b.width == D(4) && b.height == D(4) && in_state(&b, "Dot"));
+    im_fixed last = 0;
+    static const int32_t numbers[] = {0, 5, 42, 100, 1000, 99999, INT32_MAX};
+    static const char *const words[] = {"0", "5", "42", "100", "1000", "99999", "2147483647"};
+    for (size_t i = 0; i < sizeof(numbers) / sizeof(*numbers); ++i) {
+        o.value = numbers[i];
+        CHECK(im_info_badge_update(&b, &o, 0) && in_state(&b, "Value"));
+        CHECK(b.height == D(16) && b.width >= last && b.width >= b.height);
+        CHECK(b.text_len == strlen(words[i]) && !memcmp(b.text, words[i], b.text_len));
+        CHECK(b.content.left >= 0 && b.content.right <= b.width);
+        CHECK(b.content.left - (b.width - b.content.right) <= 1 && b.width - b.content.right - b.content.left <= 1);
+        last = b.width;
+    }
+    o.most = 99;
+    CHECK(im_info_badge_update(&b, &o, 0) && b.text_len == 3 && !memcmp(b.text, "99+", 3));
+    o.value = 99;
+    CHECK(im_info_badge_update(&b, &o, 0) && b.text_len == 2);
+    /* A number wins over an icon, and an icon over a letter. */
+    o.letter = '!';
+    o.icon = IM_ICON_ACCEPT;
+    CHECK(im_info_badge_update(&b, &o, 0) && in_state(&b, "Value"));
+    o.value = IM_INFO_BADGE_NO_VALUE;
+    CHECK(im_info_badge_update(&b, &o, 0) && in_state(&b, "Icon") && b.width == D(16) && b.height == D(16));
+    CHECK(b.content.left == D(4) && b.content.top == D(4) && b.content.right == D(12) && b.content.bottom == D(12));
+    o.icon = IM_ICON_NONE;
+    CHECK(im_info_badge_update(&b, &o, 0) && in_state(&b, "FontIcon") && b.height == D(16) && b.text[0] == '!');
+    o.letter = 0;
+    o.symbol = true;
+    static const char *const symbols[] = {"Dot", "FontIcon", "FontIcon", "Icon", "Icon", "Icon"};
+    for (int kind = 0; kind <= IM_INFO_BADGE_CRITICAL; ++kind) {
+        o.kind = (im_info_badge_kind)kind;
+        CHECK(im_info_badge_update(&b, &o, 0) && in_state(&b, symbols[kind]));
+        if (kind) CHECK(b.content.left == D(4) && b.content.top == D(4) && b.content.right == D(12) && b.content.bottom == D(12));
+    }
+    /* Larger text is whole: the badge grows with it. */
+    o = plain();
+    o.value = 42;
+    for (unsigned scale = 100; scale <= 300; scale += 25) {
+        o.text_scale = scale;
+        im_fixed line = 0, most = (im_fixed)(((int64_t)D(16) * scale + 50) / 100);
+        CHECK(im_info_badge_update(&b, &o, 0));
+        line = b.content.bottom - b.content.top;
+        CHECK(line >= D(13) * (int64_t)scale / 100 && b.height == (line + D(2) < most ? line + D(2) : most));
+        CHECK(line <= b.height && b.content.right <= b.width);
+    }
+    o = plain();
+    o.value = 5;
+    o.width = D(40);
+    CHECK(im_info_badge_update(&b, &o, 0) && b.width == D(40) && b.height == D(16));
+    return 0;
+}
+
+static int refusals(void) {
+    im_info_badge b;
+    im_info_badge_init(&b);
+    im_info_badge_options o = plain();
+    o.value = 7;
+    CHECK(im_info_badge_update(&b, &o, 0));
+    im_fixed width = b.width;
+#define REFUSED(field, bad) do { im_info_badge_options w = o; w.field = (bad); \
+    CHECK(!im_info_badge_update(&b, &w, 0) && b.width == width && b.options.value == 7 && b.text[0] == '7'); } while (0)
+    REFUSED(value, -2);
+    REFUSED(most, -1);
+    REFUSED(font, NULL);
+    REFUSED(text_scale, 99);
+    REFUSED(text_scale, 301);
+    REFUSED(kind, (im_info_badge_kind)6);
+    REFUSED(width, -1);
+    REFUSED(density, 2);
+    im_info_badge_options letter = plain();
+    letter.letter = 0xD800;
+    CHECK(!im_info_badge_update(&b, &letter, 0) && b.text[0] == '7');
+    CHECK(!im_info_badge_update(NULL, &o, 0) && !im_info_badge_update(&b, NULL, 0));
+    im_surface s = {pixels, 64, 64, 64, {IM_DARK, {0}}, IM_ONE, NULL, NULL, NULL, false};
+    /* No memory, at every allocation of measuring and drawing. */
+    heap.fail = 0;
+    heap.calls = 0;
+    CHECK(im_info_badge_update(&b, &o, 0) && im_info_badge_draw(&b, &s));
+    size_t calls = heap.calls;
+    CHECK(calls > 1);
+    for (size_t i = 1; i <= calls; ++i) {
+        heap.calls = 0;
+        heap.fail = i;
+        bool ok = im_info_badge_update(&b, &o, 0) && im_info_badge_draw(&b, &s);
+        heap.fail = 0;
+        CHECK(!ok && b.width == width && !heap.live);
+    }
+    return 0;
+}
+
+static int corners(void) {
+    im_info_badge b;
+    im_info_badge_init(&b);
+    im_rect owner = {D(100), D(20), D(180), D(60)};
+    im_fixed margin[4] = {D(2), D(3), D(4), D(5)};
+    CHECK(!im_info_badge_attach(&b, owner, IM_INFO_BADGE_TOP_END, margin));
+    im_info_badge_options o = plain();
+    o.value = 5;
+    static const int at[2][4][2] = {{{160, 23}, {102, 23}, {160, 39}, {102, 39}}, {{104, 23}, {162, 23}, {104, 39}, {162, 39}}};
+    for (int rtl = 0; rtl < 2; ++rtl) {
+        o.flow_rtl = rtl != 0;
+        CHECK(im_info_badge_update(&b, &o, 0));
+        for (int c = 0; c < 4; ++c) {
+            CHECK(im_info_badge_attach(&b, owner, (im_info_badge_corner)c, margin));
+            CHECK(b.bounds.left == D(at[rtl][c][0]) && b.bounds.top == D(at[rtl][c][1]));
+            CHECK(b.bounds.right - b.bounds.left == D(16) && b.bounds.bottom - b.bounds.top == D(16));
+        }
+    }
+    CHECK(im_info_badge_attach(&b, owner, IM_INFO_BADGE_TOP_START, NULL) && b.bounds.right == owner.right);
+    CHECK(!im_info_badge_attach(&b, owner, (im_info_badge_corner)4, NULL));
+    return 0;
+}
+
+static void count(void *ctx) { ++*(int *)ctx; }
+
+static int input(void) {
+    im_info_badge b;
+    im_info_badge_init(&b);
+    im_info_badge_options o = plain();
+    o.value = 5;
+    int done = 0;
+    CHECK(im_info_badge_update(&b, &o, 0) &&
+          im_info_badge_attach(&b, (im_rect){D(50), D(50), D(90), D(90)}, IM_INFO_BADGE_TOP_START, NULL));
+    im_input_event e = {.kind = IM_INPUT_POINTER_DOWN, .dev_x = D(58), .dev_y = D(58)};
+    CHECK(!im_info_badge_input(&b, &e, IM_ONE) && !im_info_badge_activate(&b)); /* without an owner it is the owner's to take */
+    b.owner = count;
+    b.ctx = &done;
+    CHECK(im_info_badge_activate(&b) && done == 1);
+    CHECK(im_info_badge_input(&b, &e, IM_ONE));
+    e.kind = IM_INPUT_POINTER_UP;
+    CHECK(im_info_badge_input(&b, &e, IM_ONE) && done == 2);
+    CHECK(!im_info_badge_input(&b, &e, IM_ONE) && done == 2);
+    /* Released outside, cancelled, ended by Escape, or lost with the focus: no action. */
+    e.kind = IM_INPUT_POINTER_DOWN;
+    CHECK(im_info_badge_input(&b, &e, IM_ONE));
+    e.kind = IM_INPUT_POINTER_UP;
+    e.dev_x = D(20);
+    CHECK(im_info_badge_input(&b, &e, IM_ONE) && done == 2);
+    static const im_input_event ends[] = {{.kind = IM_INPUT_POINTER_CANCEL}, {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_ESCAPE},
+                                          {.kind = IM_INPUT_FOCUS_LOST}};
+    for (int i = 0; i < 3; ++i) {
+        e.kind = IM_INPUT_POINTER_DOWN;
+        e.dev_x = D(58);
+        CHECK(im_info_badge_input(&b, &e, IM_ONE));
+        (void)im_info_badge_input(&b, &ends[i], IM_ONE);
+        e.kind = IM_INPUT_POINTER_UP;
+        CHECK(!im_info_badge_input(&b, &e, IM_ONE) && done == 2);
+    }
+    im_input_event key = {.kind = IM_INPUT_KEY_DOWN, .key = IM_VK_SPACE};
+    CHECK(!im_info_badge_input(&b, &key, IM_ONE));
+    /* The mouse has the badge itself, a finger 40 units around its middle: 38 to 78. */
+    e.kind = IM_INPUT_POINTER_DOWN;
+    e.dev_x = D(39);
+    CHECK(!im_info_badge_input(&b, &e, IM_ONE));
+    e.device = IM_DEVICE_TOUCH;
+    CHECK(im_info_badge_input(&b, &e, IM_ONE));
+    e.kind = IM_INPUT_POINTER_UP;
+    e.dev_x = D(77);
+    CHECK(im_info_badge_input(&b, &e, IM_ONE) && done == 3);
+    e.kind = IM_INPUT_POINTER_DOWN;
+    e.dev_x = D(78);
+    CHECK(!im_info_badge_input(&b, &e, IM_ONE));
+    /* At 150 percent the same place is further out. */
+    e.dev_x = D(116);
+    e.dev_y = D(87);
+    CHECK(im_info_badge_input(&b, &e, IM_ONE * 3 / 2));
+    b.pressed = false;
+    e = (im_input_event){.kind = IM_INPUT_POINTER_DOWN, .device = IM_DEVICE_PEN, .dev_x = D(58), .dev_y = D(58),
+                         .pointer_valid_mask = IM_POINTER_HAS_PEN_FLAGS, .pen_flags = IM_PEN_FLAG_BARREL};
+    CHECK(!im_info_badge_input(&b, &e, IM_ONE));
+    e.pen_flags = IM_PEN_FLAG_IN_CONTACT;
+    CHECK(im_info_badge_input(&b, &e, IM_ONE));
+    return 0;
+}
+
+static bool named(im_peer_tree *tree, im_peer_id id, const char *want) {
+    char name[64];
+    size_t len = 0;
+    return im_peer_compute_name(tree, id, name, sizeof(name), &len) == IM_PEER_OK && len == strlen(want) &&
+           !memcmp(name, want, len);
+}
+
+static int automation(void) {
+    im_allocator a = {allocate, resize, release, &heap};
+    im_peer_tree tree;
+    CHECK(im_peer_tree_init(&tree, a) == IM_PEER_OK);
+    im_peer_desc owner = {.role = IM_ROLE_BUTTON, .class_name = "Button", .explicit_name = "Mail",
+                          .state_flags = IM_PEER_STATE_ENABLED | IM_PEER_STATE_CONTROL_ELEMENT};
+    im_peer_id mail, id, again;
+    CHECK(im_peer_create(&tree, IM_PEER_NONE, &owner, &mail) == IM_PEER_OK);
+    im_info_badge b;
+    im_info_badge_init(&b);
+    im_info_badge_options o = plain();
+    o.value = 12;
+    CHECK(im_info_badge_update(&b, &o, 0));
+    CHECK(im_info_badge_attach(&b, (im_rect){0, 0, D(80), D(40)}, IM_INFO_BADGE_TOP_END, NULL));
+    CHECK(im_info_badge_create_peer(&b, &tree, mail, &id) == IM_PEER_OK && named(&tree, id, "12"));
+    CHECK(im_info_badge_create_peer(&b, &tree, mail, &again) == IM_PEER_OK && again == id);
+    im_peer_info info;
+    CHECK(im_peer_get_info(&tree, id, &info) == IM_PEER_OK && info.role == IM_ROLE_TEXT && info.parent == mail);
+    CHECK(!strcmp(info.inventory_id, IM_INFO_BADGE_INVENTORY_ID));
+    CHECK(im_info_badge_name_owner(&b, &tree, mail, "Mail", 4) == IM_PEER_OK && named(&tree, mail, "Mail, 12"));
+    o.value = 13;
+    CHECK(im_info_badge_update(&b, &o, 0) && named(&tree, id, "13"));
+    CHECK(im_peer_get_info(&tree, id, &info) == IM_PEER_OK && info.bounds.right == b.bounds.right);
+    o.value = IM_INFO_BADGE_NO_VALUE;
+    CHECK(im_info_badge_update(&b, &o, 0));
+    CHECK(im_info_badge_name_owner(&b, &tree, mail, "Mail", 4) == IM_PEER_OK && named(&tree, mail, "Mail"));
+    /* A dot is not an element of its own, and is one again when it gets a number. */
+    CHECK(im_peer_get_info(&tree, id, &info) == IM_PEER_OK && !(info.state_flags & IM_PEER_STATE_CONTROL_ELEMENT));
+    o.value = 14;
+    CHECK(im_info_badge_update(&b, &o, 0) && named(&tree, id, "14"));
+    CHECK(im_peer_get_info(&tree, id, &info) == IM_PEER_OK && info.role == IM_ROLE_TEXT);
+    CHECK(info.state_flags & IM_PEER_STATE_CONTROL_ELEMENT);
+    CHECK(im_peer_remove(&tree, mail) == IM_PEER_OK && !b.tree && !b.peer); /* the owner went first */
+    im_info_badge_destroy(&b);
+    im_peer_tree_destroy(&tree);
+    CHECK(!heap.live);
+    return 0;
+}
+
+static int page(void) {
+    for (int theme = IM_DARK; theme <= IM_CONTRAST; ++theme) {
+        for (int rtl = 0; rtl < 2; ++rtl) {
+            im_palette p = {(im_theme)theme, {0}};
+            for (size_t i = 0; i < sizeof(p.slot) / sizeof(*p.slot); ++i) p.slot[i] = 0xFF4080C0u;
+            im_surface s = {pixels, 640, 320, 640, p, 2 * IM_ONE, NULL, NULL, NULL, false};
+            for (size_t i = 0; i < 640u * 320u; ++i) pixels[i] = 0x123456;
+            CHECK(gallery_page_info_badge(&p, &s, &font, (im_allocator){allocate, resize, release, &heap}, rtl != 0) == 28);
+            /* The middle of the dot of each kind has a colour of its own, and in the contrast theme at least some colour. */
+            uint32_t seen[6];
+            for (int k = 0; k < 6; ++k) {
+                int x = rtl ? 2 * (40 - 6) : 2 * 6;
+                seen[k] = pixels[(2 * (24 * k + 6)) * 640 + x] & 0xFFFFFFu;
+                CHECK(seen[k] != 0x123456);
+            }
+            if (theme != IM_CONTRAST) CHECK(seen[3] != seen[4] && seen[4] != seen[5] && seen[2] != seen[3]);
+        }
+    }
+    CHECK(!heap.live);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    static unsigned char data[1536 * 1024];
+    FILE *f = argc == 2 ? fopen(argv[1], "rb") : NULL;
+    CHECK(f);
+    size_t n = fread(data, 1, sizeof(data), f);
+    fclose(f);
+    CHECK(im_font_init(&font, data, n));
+    CHECK(!strcmp(im_template_info_badge(), IM_INFO_BADGE_TEMPLATE_KEY));
+    CHECK(!strcmp(im_template_info_badge(), im_templates[IM_TEMPLATE_INFO_BADGE].key));
+    return sizes() || refusals() || corners() || input() || automation() || page();
+}

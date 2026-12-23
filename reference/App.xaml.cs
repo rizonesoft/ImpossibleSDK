@@ -997,6 +997,13 @@ public partial class App : Application
             case "IconSource" when el is TitleBar iconBar && val.GetString() == "App":
                 iconBar.IconSource = new ImageIconSource { ImageSource = captionIcon };
                 break;
+            case "IconSource" when el is InfoBadge iconBadge && val.GetString() == "App":
+                iconBadge.IconSource = new ImageIconSource { ImageSource = badgeIcon };
+                break;
+            case "GlyphSource" when el is InfoBadge glyphBadge:
+                // A letter of the case's own font: the SDK draws its own symbols, so a glyph of Segoe Fluent Icons has no counterpart.
+                glyphBadge.IconSource = new FontIconSource { Glyph = val.GetString() ?? "", FontFamily = glyphBadge.FontFamily };
+                break;
             case "LeftHeader" when el is TitleBar leftBar:
                 leftBar.LeftHeader = new Button { Content = val.GetString(), Width = 64, FontFamily = leftBar.FontFamily };
                 break;
@@ -2138,20 +2145,22 @@ public partial class App : Application
         return items;
     }
 
-    private static SvgImageSource? captionIcon, searchIcon;
+    private static SvgImageSource? captionIcon, searchIcon, badgeIcon;
 
-    private static async Task<SvgImageSource> LoadCaptionIcon(string name, double scale, bool dark)
+    private static async Task<SvgImageSource> LoadCaptionIcon(string name, double scale, bool dark, int size = 16)
     {
-        string file = name + (scale * 16 > 18 ? ".20.svg" : ".svg");
+        string file = name + (scale * size > 18 ? ".20.svg" : ".svg");
         using var source = typeof(App).Assembly.GetManifestResourceStream(file) ?? throw new FileNotFoundException(file);
         using var reader = new StreamReader(source);
         var xml = reader.ReadToEnd().Replace("currentColor", dark ? "white" : "black");
         using var bytes = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(xml));
-        var image = new SvgImageSource { RasterizePixelWidth = (int)Math.Round(16 * scale) };
+        var image = new SvgImageSource { RasterizePixelWidth = (int)Math.Round(size * scale) };
         var status = await image.SetSourceAsync(bytes.AsRandomAccessStream());
         if (status != SvgImageSourceLoadStatus.Success) throw new InvalidOperationException(file + ": " + status);
         return image;
     }
+
+    private static bool HasBadge(CaseSpec spec) => spec.Control == "InfoBadge" || spec.Children?.Any(HasBadge) == true;
 
     private static async Task RunCases(Window window, Grid canvas, string folder, string? casesPath, Color? contrastGround = null)
     {
@@ -2205,6 +2214,12 @@ public partial class App : Application
                 bool dark = theme == ElementTheme.Dark || (theme == ElementTheme.Default && canvas.ActualTheme == ElementTheme.Dark);
                 captionIcon = await LoadCaptionIcon("Calculator", scale, dark);
                 searchIcon = await LoadCaptionIcon("Search", scale, dark);
+            }
+            if (HasBadge(spec))
+            {
+                // The symbol of a badge is 8 units high, and stands on the accent colour: black in the dark theme.
+                bool dark = theme == ElementTheme.Dark || (theme == ElementTheme.Default && canvas.ActualTheme == ElementTheme.Dark);
+                badgeIcon = await LoadCaptionIcon("Calculator", scale, !dark, 8);
             }
             bool isProbe = string.Equals(spec.CaseGroup, "probe", StringComparison.Ordinal);
             // When hostDpi matches spec.Scale (native-dpi), render innerFrame directly at logicalW x logicalH so

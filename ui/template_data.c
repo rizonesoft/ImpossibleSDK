@@ -28,6 +28,7 @@ const im_template im_templates[IM_TEMPLATE_COUNT] = {
     {"DefaultRadioMenuFlyoutItemStyle", "controls:RadioMenuFlyoutItem", 315, 8, 136, 9, 41, 4},
     {"Title.Template", "ContentControl", 0, 0, 145, 1, 45, 0},
     {"DefaultContentDialogStyle", "ContentDialog", 342, 9, 146, 23, 45, 5},
+    {"DefaultInfoBadgeStyle", "controls:InfoBadge", 382, 7, 169, 4, 50, 1},
 };
 
 const im_template_setter im_template_setters[] = {
@@ -413,6 +414,19 @@ const im_template_setter im_template_setters[] = {
     {"SecondaryButton.Style", "Style", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "AccentButtonStyle", NULL}},
     {"CloseButton.Style", "Style", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "AccentButtonStyle", NULL}},
     {"BackgroundElement.BorderBrush", "BorderBrush", {IM_TVAL_BRUSH, IM_BRUSH_SystemControlForegroundAccentBrush, 0, 0, 0, NULL, NULL}},
+    {NULL, "MinHeight", {IM_TVAL_THEME_VALUE, IM_VALUE_InfoBadgeMinHeight, 0, 0, 0, NULL, NULL}},
+    {NULL, "MinWidth", {IM_TVAL_THEME_VALUE, IM_VALUE_InfoBadgeMinWidth, 0, 0, 0, NULL, NULL}},
+    {NULL, "MaxHeight", {IM_TVAL_THEME_VALUE, IM_VALUE_InfoBadgeMaxHeight, 0, 0, 0, NULL, NULL}},
+    {NULL, "Background", {IM_TVAL_BRUSH, IM_BRUSH_InfoBadgeBackground, 0, 0, 0, NULL, NULL}},
+    {NULL, "Foreground", {IM_TVAL_BRUSH, IM_BRUSH_InfoBadgeForeground, 0, 0, 0, NULL, NULL}},
+    {NULL, "Padding", {IM_TVAL_THEME_VALUE, IM_VALUE_InfoBadgePadding, 0, 0, 0, NULL, NULL}},
+    {NULL, "IsTabStop", {IM_TVAL_BOOL, 0, 0, 0, 0, NULL, NULL}},
+    {"IconPresenter.Visibility", "Visibility", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Visible", NULL}},
+    {"IconPresenter.Margin", "Margin", {IM_TVAL_THEME_VALUE, IM_VALUE_IconInfoBadgeIconMargin, 0, 0, 0, NULL, NULL}},
+    {"IconPresenter.Visibility", "Visibility", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Visible", NULL}},
+    {"IconPresenter.Margin", "Margin", {IM_TVAL_THEME_VALUE, IM_VALUE_IconInfoBadgeFontIconMargin, 0, 0, 0, NULL, NULL}},
+    {"ValueTextBlock.Visibility", "Visibility", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Visible", NULL}},
+    {"ValueTextBlock.Margin", "Margin", {IM_TVAL_THEME_VALUE, IM_VALUE_ValueInfoBadgeTextMargin, 0, 0, 0, NULL, NULL}},
 };
 
 const im_template_element im_template_elements[] = {
@@ -585,6 +599,10 @@ const im_template_element im_template_elements[] = {
     {IM_ELEM_BUTTON, "PrimaryButton", 14, 730, 6},
     {IM_ELEM_BUTTON, "SecondaryButton", 14, 736, 6},
     {IM_ELEM_BUTTON, "CloseButton", 14, 742, 6},
+    {IM_ELEM_GRID, "RootGrid", -1, 748, 3},
+    {IM_ELEM_TEXT_BLOCK, "ValueTextBlock", 0, 751, 5},
+    {IM_ELEM_VIEWBOX, "IconPresenter", 0, 756, 3},
+    {IM_ELEM_CONTENT_PRESENTER, NULL, 2, 759, 1},
 };
 
 const im_template_prop im_template_props[] = {
@@ -1336,6 +1354,18 @@ const im_template_prop im_template_props[] = {
     {"Style", {IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "CloseButtonStyle", NULL}},
     {"ElementSoundMode", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "FocusOnly", NULL}},
     {"HorizontalAlignment", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Stretch", NULL}},
+    {"Background", {IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Background", NULL}},
+    {"CornerRadius", {IM_TVAL_BINDING, IM_BIND_TEMPLATED_PARENT, IM_BIND_ONE_WAY, 0, 0, "TemplateSettings.InfoBadgeCornerRadius", NULL}},
+    {"Padding", {IM_TVAL_TEMPLATE_BINDING, 0, 0, 0, 0, "Padding", NULL}},
+    {"Text", {IM_TVAL_BINDING, IM_BIND_TEMPLATED_PARENT, IM_BIND_ONE_WAY, 0, 0, "Value", NULL}},
+    {"FontSize", {IM_TVAL_THEME_VALUE, IM_VALUE_InfoBadgeValueFontSize, 0, 0, 0, NULL, NULL}},
+    {"Visibility", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Collapsed", NULL}},
+    {"HorizontalAlignment", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
+    {"VerticalAlignment", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
+    {"Visibility", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Collapsed", NULL}},
+    {"HorizontalAlignment", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Center", NULL}},
+    {"VerticalAlignment", {IM_TVAL_ENUM_STR, 0, 0, 0, 0, "Stretch", NULL}},
+    {"Content", {IM_TVAL_BINDING, IM_BIND_TEMPLATED_PARENT, IM_BIND_ONE_WAY, 0, 0, "TemplateSettings.IconElement", NULL}},
 };
 
 const im_template_group im_template_groups[] = {
@@ -1389,6 +1419,7 @@ const im_template_group im_template_groups[] = {
     {"ButtonsVisibilityStates", 156, 8, 9, 0},
     {"DefaultButtonStates", 164, 4, 9, 0},
     {"DialogBorderStates", 168, 2, 9, 0},
+    {"DisplayKindStates", 170, 4, 9, 0},
 };
 
 const im_template_state im_template_states[] = {
@@ -1562,6 +1593,10 @@ const im_template_state im_template_states[] = {
     {"CloseAsDefaultButton", 380, 1, 209, 0},
     {"NoBorder", 381, 0, 209, 0},
     {"AccentColorBorder", 381, 1, 209, 0},
+    {"Dot", 389, 0, 209, 0},
+    {"Icon", 389, 2, 209, 0},
+    {"FontIcon", 391, 2, 209, 0},
+    {"Value", 393, 2, 209, 0},
 };
 
 const im_template_transition im_template_transitions[] = {

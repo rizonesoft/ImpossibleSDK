@@ -28,7 +28,8 @@ typedef enum im_template_id {
     IM_TEMPLATE_MENU_PRESENTER = 20,
     IM_TEMPLATE_MENU_RADIO = 21,
     IM_TEMPLATE_CONTENT_DIALOG = 23,
-    IM_TEMPLATE_COUNT = 24
+    IM_TEMPLATE_INFO_BADGE = 24,
+    IM_TEMPLATE_COUNT = 25
 } im_template_id;
 
 /* Top-level compiled templates table. */

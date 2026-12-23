@@ -194,6 +194,7 @@ EXTRA_DICTIONARIES = (
     "controls/dev/Materials/Acrylic/AcrylicBrush_themeresources.xaml",
     "controls/dev/TitleBar/TitleBar_themeresources.xaml",
     "controls/dev/RadioMenuFlyoutItem/RadioMenuFlyoutItem_themeresources.xaml",
+    "controls/dev/InfoBadge/InfoBadge_themeresources.xaml",
 )
 
 

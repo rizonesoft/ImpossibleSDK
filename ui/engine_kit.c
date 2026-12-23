@@ -33,6 +33,7 @@ _Static_assert((int)IM_ENGINE_TEMPLATE_MENU_SEPARATOR == (int)IM_TEMPLATE_MENU_S
 _Static_assert((int)IM_ENGINE_TEMPLATE_MENU_PRESENTER == (int)IM_TEMPLATE_MENU_PRESENTER, "template id mismatch: MENU_PRESENTER");
 _Static_assert((int)IM_ENGINE_TEMPLATE_MENU_RADIO == (int)IM_TEMPLATE_MENU_RADIO, "template id mismatch: MENU_RADIO");
 _Static_assert((int)IM_ENGINE_TEMPLATE_CONTENT_DIALOG == (int)IM_TEMPLATE_CONTENT_DIALOG, "template id mismatch: CONTENT_DIALOG");
+_Static_assert((int)IM_ENGINE_TEMPLATE_INFO_BADGE == (int)IM_TEMPLATE_INFO_BADGE, "template id mismatch: INFO_BADGE");
 
 static void kit_bytes_copy(void *dst, const void *src, size_t n) {
     unsigned char *d = (unsigned char *)dst;
