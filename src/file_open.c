@@ -2,6 +2,12 @@
 #include <impossible/text.h>
 #include <windows.h>
 
+#ifdef IM_FILE_TEST_HOOKS
+#include <impossible/file_test.h>
+bool im_file_test_take(im_file_fault_kind kind); /* both in src/file.c */
+im_file_test_stats *im_file_test_count(void);
+#endif
+
 enum { MOST_AT_ONCE = 1 << 30, LONGEST_PATH = 32768 };
 
 /* Every reason apart. why() of file.c stays as it is: the calls there wait for a held file themselves and then fail. */
@@ -20,10 +26,20 @@ static im_result reason(DWORD error) {
     }
 }
 
+/* im_wide puts U+FFFD for each malformed byte, which could be the name of another file: a path with more of them than it
+   spells out itself is refused. */
 static im_result wide_path(const char *path, wchar_t **wide) {
+    *wide = NULL;
     if (!path || !*path) return IM_INVALID;
-    *wide = im_wide(path);
-    return *wide ? IM_OK : IM_NO_MEMORY;
+    wchar_t *made = im_wide(path);
+    if (!made) return IM_NO_MEMORY;
+    size_t replaced = 0;
+    for (const wchar_t *c = made; *c; c++) replaced += *c == 0xFFFD;
+    for (const unsigned char *c = (const unsigned char *)path; replaced && *c; c++)
+        if (c[0] == 0xEF && c[1] == 0xBF && c[2] == 0xBD) replaced--;
+    if (replaced) return im_free(made), IM_INVALID;
+    *wide = made;
+    return IM_OK;
 }
 
 im_result im_file_open(const char *path, uint32_t access, uint32_t share, im_open_how how, uint32_t flags, im_file **out) {
@@ -31,7 +47,9 @@ im_result im_file_open(const char *path, uint32_t access, uint32_t share, im_ope
     *out = NULL;
     static const struct { uint32_t ours; DWORD theirs; } rights[] = {
         {IM_ACCESS_READ, GENERIC_READ}, {IM_ACCESS_WRITE, GENERIC_WRITE}, {IM_ACCESS_APPEND, FILE_APPEND_DATA},
-        {IM_ACCESS_DELETE, DELETE}, {IM_ACCESS_ATTRIBUTES, FILE_READ_ATTRIBUTES}, {IM_ACCESS_LIST, FILE_LIST_DIRECTORY}};
+        {IM_ACCESS_DELETE, DELETE}, {IM_ACCESS_ATTRIBUTES, FILE_READ_ATTRIBUTES}, {IM_ACCESS_LIST, FILE_LIST_DIRECTORY},
+        {IM_ACCESS_HOLD, FILE_TRAVERSE | FILE_READ_ATTRIBUTES}};
+    if ((access & IM_ACCESS_APPEND) && (access & IM_ACCESS_WRITE)) return IM_INVALID; /* it could write anywhere */
     DWORD wanted = 0, make;
     for (size_t i = 0; i < sizeof rights / sizeof *rights; i++)
         if (access & rights[i].ours) wanted |= rights[i].theirs, access &= ~rights[i].ours;
@@ -55,12 +73,12 @@ im_result im_file_open(const char *path, uint32_t access, uint32_t share, im_ope
     return result;
 }
 
-im_result im_file_read(im_file *handle, IM_MEMORY void *buffer, size_t capacity, size_t *got) {
+im_result im_file_read(im_file *file, IM_MEMORY void *buffer, size_t capacity, size_t *got) {
     if (got) *got = 0;
-    if (!handle || !got || (!buffer && capacity)) return IM_INVALID;
+    if (!file || !got || (!buffer && capacity)) return IM_INVALID;
     DWORD done = 0;
     if (!capacity) return IM_OK;
-    if (!ReadFile((HANDLE)handle, buffer, capacity > MOST_AT_ONCE ? MOST_AT_ONCE : (DWORD)capacity, &done, NULL)) {
+    if (!ReadFile((HANDLE)file, buffer, capacity > MOST_AT_ONCE ? MOST_AT_ONCE : (DWORD)capacity, &done, NULL)) {
         DWORD error = GetLastError();
         return error == ERROR_BROKEN_PIPE ? IM_OK : reason(error);
     }
@@ -68,28 +86,46 @@ im_result im_file_read(im_file *handle, IM_MEMORY void *buffer, size_t capacity,
     return IM_OK;
 }
 
-im_result im_file_write(im_file *handle, const IM_MEMORY void *data, size_t length, size_t *wrote) {
+im_result im_file_write(im_file *file, const IM_MEMORY void *data, size_t length, size_t *wrote) {
     if (wrote) *wrote = 0;
-    if (!handle || !wrote || (!data && length)) return IM_INVALID;
+    if (!file || !wrote || (!data && length)) return IM_INVALID;
     DWORD done = 0;
     if (!length) return IM_OK;
-    if (!WriteFile((HANDLE)handle, data, length > MOST_AT_ONCE ? MOST_AT_ONCE : (DWORD)length, &done, NULL)) return reason(GetLastError());
+    DWORD part = length > MOST_AT_ONCE ? MOST_AT_ONCE : (DWORD)length;
+#ifdef IM_FILE_TEST_HOOKS
+    im_file_test_count()->write_calls++;
+    if (im_file_test_take(IM_FILE_FAULT_WRITE) || im_file_test_take(IM_FILE_FAULT_WRITE_ZERO)) return IM_FAILED;
+    if (im_file_test_take(IM_FILE_FAULT_DISK_FULL)) { /* half of the bytes still found room */
+        if (part > 1 && WriteFile((HANDLE)file, data, part / 2, &done, NULL)) im_file_test_count()->disk_full_partial_bytes += done;
+        return IM_FAILED;
+    }
+    if (part > 1 && im_file_test_take(IM_FILE_FAULT_WRITE_SHORT)) part /= 2;
+#endif
+    if (!WriteFile((HANDLE)file, data, part, &done, NULL)) return reason(GetLastError());
     *wrote = done;
     return done ? IM_OK : IM_FAILED;
 }
 
-im_result im_file_flush(im_file *handle) {
-    if (!handle) return IM_INVALID;
-    return FlushFileBuffers((HANDLE)handle) ? IM_OK : reason(GetLastError());
+im_result im_file_flush(im_file *file) {
+    if (!file) return IM_INVALID;
+#ifdef IM_FILE_TEST_HOOKS
+    im_file_test_count()->flush_calls++;
+    if (im_file_test_take(IM_FILE_FAULT_FLUSH)) return IM_FAILED;
+#endif
+    return FlushFileBuffers((HANDLE)file) ? IM_OK : reason(GetLastError());
 }
 
-void im_file_close(im_file *handle) {
-    if (handle) CloseHandle((HANDLE)handle);
+void im_file_close(im_file *file) {
+    if (file) CloseHandle((HANDLE)file);
 }
 
 im_result im_file_move(const char *from, const char *to, uint32_t flags) {
     if (flags & ~3u) return IM_INVALID;
     wchar_t *wide_from, *wide_to;
+#ifdef IM_FILE_TEST_HOOKS
+    im_file_test_count()->replace_calls++;
+    if (im_file_test_take(IM_FILE_FAULT_REPLACE)) return IM_FAILED;
+#endif
     im_result result = wide_path(from, &wide_from);
     if (result != IM_OK) return result;
     result = wide_path(to, &wide_to);
@@ -146,9 +182,11 @@ im_result im_listing_open(const char *folder, im_listing **out) {
     if (!folder || !*folder) return IM_INVALID;
     im_text pattern = {0};
     im_add(&pattern, folder), im_add(&pattern, "\\*");
-    wchar_t *wide = pattern.failed ? NULL : im_wide(pattern.data);
+    wchar_t *wide = NULL;
+    im_result result = pattern.failed ? IM_NO_MEMORY : wide_path(pattern.data, &wide);
     im_text_free(&pattern);
-    im_listing *listing = wide ? im_alloc(sizeof *listing) : NULL;
+    if (result != IM_OK) return result;
+    im_listing *listing = im_alloc(sizeof *listing);
     if (!listing) return im_free(wide), IM_NO_MEMORY;
     listing->search = FindFirstFileW(wide, &listing->found);
     DWORD error = listing->search == INVALID_HANDLE_VALUE ? GetLastError() : 0;
@@ -259,6 +297,12 @@ im_result im_environment(const char *name, char **value) {
             break;
         }
         DWORD length = GetEnvironmentVariableW(key, wide, room);
+        DWORD now = length ? 0 : GetEnvironmentVariableW(key, NULL, 0); /* no length: is it empty, or was it removed? */
+        if (!length && now != 1) {
+            im_free(wide);
+            room = now;
+            continue;
+        }
         bool whole = length < room;
         if (whole) result = given(wide, value);
         im_free(wide);

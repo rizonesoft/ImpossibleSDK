@@ -139,10 +139,10 @@ im_result im_read_input(size_t most, char **data, size_t *length);
 uint64_t im_now(void);
 
 /* The calls below open, write, rename and list step by step, for a program that decides itself how long it waits for a
-   file and in which order it writes, flushes and renames. Each is one try: it waits for nothing and says why it was
-   refused, a held file (IM_SHARING_VIOLATION) apart from a missing permission. The calls above wait or do a whole save.
-   Paths are UTF-8. A NULL argument, an empty path or a flag that is not named here is IM_INVALID, and IM_NO_MEMORY is
-   given before anything is done. */
+   file and in which order it writes, flushes and renames. Each is one try, never repeated for a held file, and says why
+   it was refused: a held file (IM_SHARING_VIOLATION) apart from a missing permission. The calls above wait or do a whole
+   save. A path that is not whole UTF-8 is IM_INVALID, so it never means another file's name; so are a NULL argument, an
+   empty path and a flag that is not named here. IM_NO_MEMORY is given before anything is done. */
 
 /* An open file or folder. Closed with im_file_close. */
 typedef struct im_file im_file;
@@ -151,13 +151,15 @@ typedef struct im_file im_file;
 typedef enum im_access {
     IM_ACCESS_READ = 1,       /* Reads the bytes. */
     IM_ACCESS_WRITE = 2,      /* Writes and flushes; needed to flush a folder too. */
-    IM_ACCESS_APPEND = 4,     /* Writes at the end only, also while others append. */
+    IM_ACCESS_APPEND = 4,     /* Writes at the end only, also while others append, and flushes. IM_INVALID with WRITE. */
     IM_ACCESS_DELETE = 8,     /* May delete or rename, and is refused while someone does not share that. */
-    IM_ACCESS_ATTRIBUTES = 16, /* Holds the name without reading a byte. */
-    IM_ACCESS_LIST = 32       /* Lists a folder. */
+    IM_ACCESS_ATTRIBUTES = 16, /* Looks at it alone. Such a handle holds nothing: im_share does not count for it. */
+    IM_ACCESS_LIST = 32,      /* Lists a folder. */
+    IM_ACCESS_HOLD = 64       /* Keeps the name under im_share with the least right: to pass through the folder. */
 } im_access;
 
-/* What others may do meanwhile; put together with |. 0 lets nobody else open it. */
+/* What others may do meanwhile; put together with |. 0 lets nobody else open it. Alone with IM_ACCESS_ATTRIBUTES it
+   holds nothing. */
 typedef enum im_share {
     IM_SHARE_READ = 1,  /* Others may read. */
     IM_SHARE_WRITE = 2, /* Others may write. */
@@ -183,19 +185,20 @@ typedef enum im_open_flag {
 im_result im_file_open(const char *path, uint32_t access, uint32_t share, im_open_how how, uint32_t flags, im_file **out);
 
 /* Reads up to capacity bytes (at most 1 GB in one call). IM_OK with *got 0 is the end of the file, or of a pipe that
-   was closed. IM_LOCKED: another program locks this part; the same call may be made again. */
-im_result im_file_read(im_file *handle, IM_MEMORY void *buffer, size_t capacity, size_t *got);
+   was closed. A pipe whose other end is open is waited for until bytes come. IM_LOCKED: another program locks this
+   part; the same call may be made again. */
+im_result im_file_read(im_file *file, IM_MEMORY void *buffer, size_t capacity, size_t *got);
 
 /* Writes in one call to the system, which may take a part of the bytes: *wrote says how many. IM_OK takes at least one
    when length is not 0. After a failure *wrote is 0 and nothing is known of the bytes of this call. */
-im_result im_file_write(im_file *handle, const IM_MEMORY void *data, size_t length, size_t *wrote);
+im_result im_file_write(im_file *file, const IM_MEMORY void *data, size_t length, size_t *wrote);
 
 /* Has the disk hold what was written, or the names of a folder. IM_UNSUPPORTED where the place has no flush for it, as
    a folder of WSL opened from Windows. */
-im_result im_file_flush(im_file *handle);
+im_result im_file_flush(im_file *file);
 
 /* Closes it. Safe to call with NULL. */
-void im_file_close(im_file *handle);
+void im_file_close(im_file *file);
 
 /* What a move may do; put together with |. */
 typedef enum im_move_flag {
@@ -206,7 +209,7 @@ typedef enum im_move_flag {
 /* Renames a file or folder within a disk, in one step. */
 im_result im_file_move(const char *from, const char *to, uint32_t flags);
 
-/* Deletes a file, or a link as itself. */
+/* Deletes a file, or a link to a file as itself. A folder, a junction and a link to a folder stay: IM_ACCESS_DENIED. */
 im_result im_file_delete(const char *path);
 
 /* What is at a path. */
@@ -233,8 +236,9 @@ typedef struct im_listing im_listing;
 im_result im_listing_open(const char *folder, im_listing **out);
 
 /* The next name but . and .., with its details, for which no file is opened. IM_END when there is none left, which is
-   never the answer to a listing that broke off. After any other failure the same call may be made again and goes on
-   where it was, so no name is left out. *entry is empty unless IM_OK. */
+   never the answer to a listing that broke off. After IM_NO_MEMORY the same call may be made again and gives the name it
+   could not. After another failure it may be made again too, but whether a name is then left out is up to the place of
+   the folder: start again where every name counts. *entry is empty unless IM_OK. */
 im_result im_listing_next(im_listing *listing, im_entry *entry);
 
 /* Closes it. Safe to call with NULL. */

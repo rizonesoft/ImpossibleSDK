@@ -53,6 +53,13 @@ class FileOpen(unittest.TestCase):
             self.assertEqual((r.returncode, r.stdout), (0, b""))
             self.assertTrue(target.is_dir())
 
+    def test_planted_faults_reach_these_calls(self):
+        """ImpossibleFileTest plants a full disk, a short write, a flush and a rename that fail here too."""
+        import private_desktop
+        with tempfile.TemporaryDirectory() as folder:
+            r = private_desktop.run([str(BUILD / "test" / "file-step-faults.exe"), folder], capture_output=True, timeout=60)
+            self.assertEqual((r.returncode, r.stdout), (0, b""))
+
     def test_standard_error_and_exit(self):
         r = self.run_it("--error", "gr\u00fc\u00df dich")
         self.assertEqual((r.returncode, r.stderr, r.stdout), (0, "gr\u00fc\u00df dich".encode(), b""))

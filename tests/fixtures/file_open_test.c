@@ -10,6 +10,7 @@ static DWORD planted;      /* the error of the next planted call, 0 for none */
 static DWORD last_planted; /* what GetLastError says after it */
 static DWORD part;         /* the most a planted write takes */
 static bool take_part, no_text;
+static const wchar_t *env_later; /* what the variable is set to between its size and its value; L"-" removes it */
 
 static bool fails(void) { return last_planted = planted, planted = 0, last_planted != 0; }
 static DWORD planted_error(void) {
@@ -25,18 +26,24 @@ static BOOL planted_write(HANDLE file, const void *data, DWORD length, DWORD *wr
 }
 static BOOL planted_flush(HANDLE file) { return fails() ? FALSE : FlushFileBuffers(file); }
 static BOOL planted_next(HANDLE search, WIN32_FIND_DATAW *found) { return fails() ? FALSE : FindNextFileW(search, found); }
+static DWORD planted_env(const wchar_t *name, wchar_t *value, DWORD room) {
+    if (value && env_later) SetEnvironmentVariableW(name, env_later[0] == L'-' ? NULL : env_later), env_later = NULL;
+    return GetEnvironmentVariableW(name, value, room);
+}
 static char *planted_utf8(const wchar_t *text) { return no_text ? (no_text = false, NULL) : im_utf8(text); }
 
 #define WriteFile planted_write
 #define FlushFileBuffers planted_flush
 #define FindNextFileW planted_next
 #define GetLastError planted_error
+#define GetEnvironmentVariableW planted_env
 #define im_utf8 planted_utf8
 #include "../../src/file_open.c"
 #undef WriteFile
 #undef FlushFileBuffers
 #undef FindNextFileW
 #undef GetLastError
+#undef GetEnvironmentVariableW
 #undef im_utf8
 
 static int fail_at(int line) {
@@ -88,6 +95,7 @@ static int files(const char *folder) {
     CHECK(im_file_flush(h) == IM_UNSUPPORTED);
     im_file_close(h);
     CHECK(open_plain(a, IM_ACCESS_APPEND, ALL, IM_OPEN_ALWAYS, &h) == IM_OK && im_file_write(h, "i", 1, &n) == IM_OK);
+    CHECK(im_file_flush(h) == IM_OK);
     im_file_close(h);
     CHECK(open_plain(a, IM_ACCESS_READ, ALL, IM_OPEN_EXISTING, &h) == IM_OK);
     CHECK(im_file_read(h, bytes, 0, &n) == IM_OK && n == 0);
@@ -109,6 +117,18 @@ static int files(const char *folder) {
     CHECK(im_file_move(a, b, IM_MOVE_THROUGH | IM_MOVE_REPLACE) == IM_OK);
     CHECK(im_file_move(a, b, 0) == IM_MISSING && im_file_delete(a) == IM_MISSING);
     CHECK(im_file_delete(b) == IM_OK);
+    /* a path that is not UTF-8 is refused by every call, and the file whose name it would turn into stays */
+    char *whole = in_folder(folder, "q\xEF\xBF\xBDz"), *torn = in_folder(folder, "q\xFFz");
+    uint32_t kind;
+    uint64_t when;
+    im_listing *listing;
+    CHECK(whole && torn && open_plain(whole, IM_ACCESS_WRITE, 0, IM_OPEN_NEW, &h) == IM_OK);
+    im_file_close(h);
+    CHECK(im_file_delete(torn) == IM_INVALID && im_file_move(torn, b, 0) == IM_INVALID && im_file_move(whole, torn, IM_MOVE_REPLACE) == IM_INVALID);
+    CHECK(open_plain(torn, IM_ACCESS_READ, ALL, IM_OPEN_EXISTING, &h) == IM_INVALID && im_file_look(torn, &kind) == IM_INVALID);
+    CHECK(im_file_modified(torn, &when) == IM_INVALID && im_listing_open(torn, &listing) == IM_INVALID);
+    CHECK(im_file_look(whole, &kind) == IM_OK && im_file_delete(whole) == IM_OK);
+    im_free(whole), im_free(torn);
     im_free(a), im_free(b), im_free(deep);
     return 0;
 }
@@ -144,6 +164,12 @@ static int folders(const char *folder) {
     CHECK(im_file_flush(h) == IM_OK);
     im_file_close(h);
     CHECK(im_file_move(sub, away, 0) == IM_OK && im_file_move(away, sub, 0) == IM_OK);
+    CHECK(im_file_open(sub, IM_ACCESS_HOLD, HOLD, IM_OPEN_EXISTING, IM_OPEN_FOLDER, &h) == IM_OK);
+    CHECK(im_file_move(sub, away, 0) == IM_SHARING_VIOLATION);
+    im_file_close(h); /* to look alone holds nothing */
+    CHECK(im_file_open(sub, IM_ACCESS_ATTRIBUTES, HOLD, IM_OPEN_EXISTING, IM_OPEN_FOLDER, &h) == IM_OK);
+    CHECK(im_file_move(sub, away, 0) == IM_OK && im_file_move(away, sub, 0) == IM_OK);
+    im_file_close(h);
     CHECK(im_listing_open(none, &listing) == IM_MISSING && !listing);
     CHECK(im_listing_open(sub, &listing) == IM_OK && im_listing_next(listing, &entry) == IM_END && !entry.name);
     im_listing_close(listing), im_listing_close(NULL);
@@ -195,6 +221,13 @@ static int surroundings(const char *folder) {
     im_free(text);
     CHECK(SetEnvironmentVariableW(L"IM_FILE_OPEN_TEST", L"") && im_environment("IM_FILE_OPEN_TEST", &text) == IM_OK && text && !*text);
     im_free(text);
+    /* changed between the two looks: removed is missing, never empty; emptied is empty; longer is whole */
+    CHECK(SetEnvironmentVariableW(L"IM_FILE_OPEN_TEST", L"abc") && (env_later = L"-") && im_environment("IM_FILE_OPEN_TEST", &text) == IM_MISSING && !text);
+    CHECK(SetEnvironmentVariableW(L"IM_FILE_OPEN_TEST", L"") && (env_later = L"-") && im_environment("IM_FILE_OPEN_TEST", &text) == IM_MISSING && !text);
+    CHECK(SetEnvironmentVariableW(L"IM_FILE_OPEN_TEST", L"abc") && (env_later = L"") && im_environment("IM_FILE_OPEN_TEST", &text) == IM_OK && !*text);
+    im_free(text);
+    CHECK(SetEnvironmentVariableW(L"IM_FILE_OPEN_TEST", L"abc") && (env_later = L"longer") && im_environment("IM_FILE_OPEN_TEST", &text) == IM_OK && im_equal(text, "longer"));
+    im_free(text);
     return 0;
 }
 
@@ -204,7 +237,8 @@ static int refused_arguments(void) {
     uint32_t kind;
     CHECK(im_file_open(NULL, IM_ACCESS_READ, 0, IM_OPEN_EXISTING, 0, &h) == IM_INVALID && !h);
     CHECK(im_file_open("", IM_ACCESS_READ, 0, IM_OPEN_EXISTING, 0, &h) == IM_INVALID);
-    CHECK(im_file_open("x", 0, 0, IM_OPEN_EXISTING, 0, &h) == IM_INVALID && im_file_open("x", 64, 0, IM_OPEN_EXISTING, 0, &h) == IM_INVALID);
+    CHECK(im_file_open("x", 0, 0, IM_OPEN_EXISTING, 0, &h) == IM_INVALID && im_file_open("x", 128, 0, IM_OPEN_EXISTING, 0, &h) == IM_INVALID);
+    CHECK(im_file_open("x", IM_ACCESS_APPEND | IM_ACCESS_WRITE, 0, IM_OPEN_EXISTING, 0, &h) == IM_INVALID);
     CHECK(im_file_open("x", IM_ACCESS_READ, 8, IM_OPEN_EXISTING, 0, &h) == IM_INVALID);
     CHECK(im_file_open("x", IM_ACCESS_READ, 0, (im_open_how)3, 0, &h) == IM_INVALID);
     CHECK(im_file_open("x", IM_ACCESS_READ, 0, IM_OPEN_EXISTING, 4, &h) == IM_INVALID);
@@ -229,6 +263,7 @@ static int links(const char *folder) {
     CHECK(im_listing_open(folder, &listing) == IM_OK && im_listing_next(listing, &entry) == IM_OK);
     CHECK(im_equal(entry.name, "link") && entry.kind == (IM_FILE_FOLDER | IM_FILE_LINK) && im_listing_next(listing, &entry) == IM_END);
     im_listing_close(listing);
+    CHECK(im_file_delete(link) == IM_ACCESS_DENIED && im_file_look(link, &kind) == IM_OK);
     CHECK(im_file_open(link, IM_ACCESS_ATTRIBUTES, IM_SHARE_READ | IM_SHARE_WRITE, IM_OPEN_EXISTING, IM_OPEN_FOLDER | IM_OPEN_LINK, &h) == IM_OK);
     BY_HANDLE_FILE_INFORMATION info;
     CHECK(GetFileInformationByHandle((HANDLE)h, &info) && info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT);
