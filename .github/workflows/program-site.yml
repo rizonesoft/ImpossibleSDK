@@ -159,4 +159,14 @@ jobs:
       - name: The live website is this build, byte for byte
         env:
           ADDRESS: ${{ needs.build.outputs.address }}
-        run: python3 SDK/tools/site/live.py same _site --base "$ADDRESS" --wait 600
+          PASSED: ${{ inputs.commit }}
+          REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
+        shell: bash
+        run: |
+          python3 SDK/tools/site/live.py same _site --base "$ADDRESS" --wait 600 && exit 0
+          now="$(git ls-remote --exit-code "$REPOSITORY" refs/heads/main | cut -f1)"
+          if [ -n "$PASSED" ] && [ -n "$now" ] && [ "$now" != "$PASSED" ]; then
+            echo "::notice::a newer commit publishes meanwhile, and its run looks at the live website"
+            exit 0
+          fi
+          exit 1

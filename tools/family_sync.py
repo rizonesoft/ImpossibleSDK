@@ -642,9 +642,10 @@ def take_together(family, rows, root):
     files = [row for row in rows if at and (root / row["to"]).is_file()]
     was = {row["to"]: _sum(root / row["to"]) for row in files}
     before = at.read_bytes().decode("utf-8") if at else ""
-    # Of the commits named there, the one that these very files are from, and not one that the text names for another reason.
-    source = {commit for commit in re.findall(r"\b[0-9a-f]{40}\b", before)
-              if files and all(owner.id(row["from"], commit) == _said(root, "hash-object", "--no-filters", "--", row["to"]).strip() for row in files)}
+    # A commit of the owner that is named there is the one that these very files are from. One that is not the owner's says something else.
+    named = {commit for commit in re.findall(r"\b[0-9a-f]{40}\b", before) if _within(owner.folder, commit, owner.commit)}
+    source = {commit for commit in named
+              if all(owner.id(row["from"], commit) == _said(root, "hash-object", "--no-filters", "--", row["to"]).strip() for row in files)}
     for row in rows:
         take(family, row, root)
 
@@ -660,7 +661,9 @@ def take_together(family, rows, root):
     text = "".join(map(follow, before.splitlines(keepends=True)))
     if text == before:
         return paths
-    if len(source) == 1:
+    if named:
+        if len(source) != 1 or named != source:
+            raise RuntimeError(f"{at.relative_to(root).as_posix()} names {', '.join(sorted(c[:8] for c in named))} of {owner.name}, and that is not where all of these files are from")
         text = text.replace(*source, owner.commit)
     program_pages._replace(at, text.encode("utf-8"))
     return [*paths, at.relative_to(root).as_posix()]
@@ -773,7 +776,7 @@ def repair(family, name, root, pins=False, proof=None):
                 done.append(said)
             else:  # doing it again changes nothing, so the difference has another cause
                 left.append(f"{said}: {word}: {more}")
-        except (RuntimeError, Unreachable, UnicodeDecodeError, tarfile.TarError, subprocess.SubprocessError) as error:
+        except (RuntimeError, Unreachable, UnicodeDecodeError, OSError, tarfile.TarError, subprocess.SubprocessError) as error:
             program_repair._git(root, "clean", "-fdq", "--", row["to"])  # new files of the try: before it, there was nothing uncommitted
             (unknown if isinstance(error, Unreachable) else left).append(f"{said}: {error}")
     return done, left, unknown

@@ -587,6 +587,15 @@ class Website(Program):
             self.assertEqual((step(passed), step("")), ((0, ""), (0, "is=yes\n")))
             code, said = step(passed, folder + "/none")  # GitHub gave no answer
             self.assertEqual((code != 0, said), (True, ""))
+            # The live look: a difference counts, unless a newer commit is on its way.
+            look = textwrap.dedent(publish.split("        run: |\n")[1])
+            tool = Path(folder) / "SDK/tools/site/live.py"
+            tool.parent.mkdir(parents=True)
+            newest = git("rev-parse", "HEAD")
+            for same, commit, repository, right in ((0, newest, folder, True), (1, newest, folder, False), (1, passed, folder, True), (1, "", folder, False), (1, passed, folder + "/none", False)):
+                tool.write_text(f"raise SystemExit({same})", encoding="utf-8")
+                code = subprocess.run(["bash", "-eo", "pipefail", "-c", look], cwd=folder, env={**os.environ, "PASSED": commit, "REPOSITORY": repository, "ADDRESS": "x"}, capture_output=True).returncode
+                self.assertEqual(code == 0, right, (same, commit, repository))
 
 
 class Drift(Program):

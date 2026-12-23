@@ -48,9 +48,11 @@ class Case(unittest.TestCase):
     def git(self, folder, *arguments, **more):
         return subprocess.run(["git", "-C", str(folder), "-c", "user.name=a", "-c", "user.email=a@example.com", "-c", "core.autocrlf=false", *arguments], check=True, capture_output=True, text=True, **more).stdout.strip()
 
-    def commit(self, name, files, days=0, tag=None):
-        """On the main that others see. A None takes the file away."""
+    def commit(self, name, files, days=0, tag=None, onto=False):
+        """On the main that others see, and onto what a repair wrote there if asked. A None takes the file away."""
         far, work = self.root / f"{name}.git", self.root / "beside" / name
+        if onto:
+            self.git(work, "pull", "-q", "--rebase", str(far), "main")
         if not far.is_dir():
             self.git(self.root, "init", "-q", "--bare", "-b", "main", str(far))
             self.git(self.root, "init", "-q", "-b", "main", str(work))
@@ -425,11 +427,15 @@ class Repair(Case):
         self.assertEqual((len(self.repair(proof=proof)[0]), self.left), (1, []))
         # A commit that the text names for another reason stays.
         other = self.git(self.far, "rev-parse", "main").strip()
-        self.git(self.root / "beside/Taker", "pull", "-q", "--rebase", str(self.far), "main")
-        self.commit("Taker", {"identity/README.md": words(b"5", b"4", other)})
+        self.commit("Taker", {"identity/README.md": words(b"5", b"4", other)}, onto=True)
         self.commit("Owner", {"art/one.png": "6"})
         self.assertEqual((len(self.repair()[0]), self.left), (1, []))
         self.assertEqual(self.shown("identity/README.md").strip(), words(b"6", b"4", other).strip())
+        # And one of the owner that never had these files would be as wrong with the newer ones: a person has to look.
+        self.commit("Taker", {"identity/README.md": words(b"6", b"4", first)}, onto=True)
+        self.commit("Owner", {"art/one.png": "7"})
+        self.assertEqual((self.repair()[0], len(self.left), self.shown("identity/one.png")), ([], 1, "6"))
+        self.assertIn(f"names {first[:8]} of Owner, and that is not where all of these files are from", self.left[0])
 
     def test_repair_of_pictures_that_go_together_makes_none_of_them_older(self):
         sums = "".join(f"`{name}.png` `{hashlib.sha256(name.encode()).hexdigest()}`\n" for name in ("one", "two"))
@@ -449,17 +455,16 @@ class Repair(Case):
 
     def test_repair_reads_the_taker_before_the_owner(self):
         self.commit("Owner", {"art/a.svg": "newer"})
-        real, seen = family_sync.Family.repo, []
+        real, seen = family_sync.Repo, []
 
-        def repo(family, name):
+        def repo(name, *arguments, **more):
             """Whoever is read second is read after another run has brought the newest picture here."""
-            if name not in seen:
-                seen.append(name)
-                if len(seen) == 2:
-                    self.commit("Owner", {"art/a.svg": "newest"})
-                    self.commit("Taker", {"pictures/a.svg": "newest"})
-            return real(family, name)
-        with mock.patch.object(family_sync.Family, "repo", repo):
+            seen.append(name)
+            if len(seen) == 2:
+                self.commit("Owner", {"art/a.svg": "newest"})
+                self.commit("Taker", {"pictures/a.svg": "newest"})
+            return real(name, *arguments, **more)
+        with mock.patch.object(family_sync, "Repo", repo):
             self.repair()
         self.assertEqual((seen[0], self.shown("pictures/a.svg")), ("Taker", "newest"))
 
@@ -483,6 +488,19 @@ class Repair(Case):
         self.git(self.near, "push", "-q", "origin", "HEAD:main")
         done, left = self.repair()
         self.assertEqual((len(done), len(left), self.shown("pictures/a.svg")), (1, 1, "newer"))
+
+    def test_repair_goes_on_after_a_file_that_cannot_be_written(self):
+        self.commit("Owner", {"art/a.svg": "newer", "art/set/1.svg": "newer"})
+        real = program_pages._replace
+
+        def replace(path, data):
+            if Path(path).name == "a.svg":
+                raise PermissionError("another program has it open")
+            real(path, data)
+        with mock.patch.object(program_pages, "_replace", replace):
+            done, left = self.repair()
+        self.assertEqual((len(done), len(left), self.shown("set/1.svg")), (1, 1, "newer"))
+        self.assertIn("another program has it open", left[0])
 
     def test_repair_as_a_command_says_what_it_did(self):
         import program_repair
