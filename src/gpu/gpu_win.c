@@ -90,7 +90,23 @@ static bool im_gpu_take_fault(im_test_gpu_fault expected) {
 /* Every call of Direct3D goes through these three (gpu_state.h), so a Release that production leaves out is a count that
    does not come back to where it was. */
 static uint32_t g_gpu_driver = 0u;
-static const char *g_gpu_failing = NULL;
+
+/* What the next calls of a thread answer without being made, in the order in which they were asked for. */
+enum { ANSWERS = 8 };
+static struct answer {
+    uint32_t thread; /* 0 where none is. */
+    const char *name; /* NULL once it was given: then the reason waits for GetDeviceRemovedReason. */
+    int32_t result, reason;
+} g_gpu_answers[ANSWERS];
+static struct told { /* The threads that heard of a loss and have opened no device since. */
+    uint32_t thread;
+} g_gpu_told[ANSWERS];
+static struct given {
+    uint32_t thread;
+    int32_t result;
+} g_gpu_given[ANSWERS];
+
+__declspec(dllimport) uint32_t IM_D3D_CALL GetCurrentThreadId(void);
 
 void im_test_gpu_use_driver(im_test_gpu_driver driver) {
     im_mutex_lock(&g_gpu_loader_lock);
@@ -102,10 +118,22 @@ im_test_gpu_driver im_test_gpu_used_driver(const im_gpu *gpu) {
     return gpu->driver == IM_D3D_DRIVER_TYPE_WARP ? IM_GPU_DRIVER_SOFTWARE : IM_GPU_DRIVER_CARD;
 }
 
-void im_test_gpu_fail_next(const char *name) {
+void im_test_gpu_answer_next(const char *name, int32_t result, int32_t reason) {
+    uint32_t me = GetCurrentThreadId();
     im_mutex_lock(&g_gpu_loader_lock);
-    g_gpu_failing = name;
+    for (int i = 0; i < ANSWERS; i++) {
+        if (name && g_gpu_answers[i].thread) continue;
+        if (name) {
+            g_gpu_answers[i] = (struct answer){ .thread = me, .name = name, .result = result, .reason = reason };
+            break;
+        }
+        if (g_gpu_answers[i].thread == me) g_gpu_answers[i].thread = 0u;
+    }
     im_mutex_unlock(&g_gpu_loader_lock);
+}
+
+void im_test_gpu_fail_next(const char *name) {
+    im_test_gpu_answer_next(name, IM_D3D_E_FAIL, 0);
 }
 
 static bool same_text(const char *a, const char *b) {
@@ -120,13 +148,60 @@ static bool ends_with(const char *text, const char *end) {
     return false;
 }
 
-bool im_test_gpu_fails(const char *name) {
-    im_mutex_lock(&g_gpu_loader_lock);
+/* Whether this thread heard of a loss, and with set or clear what it is from now on. The lock is held. */
+static bool told_of_loss(uint32_t me, bool set, bool clear) {
+    struct told *place = NULL;
+    for (int i = 0; i < ANSWERS; i++) {
+        if (g_gpu_told[i].thread == me) {
+            if (clear) g_gpu_told[i].thread = 0u;
+            return true;
+        }
+        if (!g_gpu_told[i].thread) place = &g_gpu_told[i];
+    }
+    if (set && place) place->thread = me;
+    return false;
+}
+
+static void count_call(uint32_t me, const char *name) {
     g_gpu_stats.calls++;
-    bool fails = g_gpu_failing && same_text(g_gpu_failing, name);
-    if (fails) g_gpu_failing = NULL;
+    if (!ends_with(name, "_Release") && told_of_loss(me, false, false)) g_gpu_stats.after_loss++;
+}
+
+bool im_test_gpu_fails(const char *name) {
+    uint32_t me = GetCurrentThreadId();
+    bool asks = same_text(name, "ID3D11Device_GetDeviceRemovedReason"), fails = false;
+    im_mutex_lock(&g_gpu_loader_lock);
+    count_call(me, name);
+    for (int i = 0; i < ANSWERS && !fails; i++) {
+        struct answer *next = &g_gpu_answers[i];
+        if (next->thread != me || (asks ? next->name != NULL : !next->name || !same_text(next->name, name))) continue;
+        int32_t result = asks ? next->reason : next->result;
+        next->name = NULL;
+        if (asks || !next->reason) next->thread = 0u;
+        if (im_gpu_is_loss(result)) (void)told_of_loss(me, true, false);
+        for (int k = 0; k < ANSWERS; k++) {
+            if (g_gpu_given[k].thread && g_gpu_given[k].thread != me) continue;
+            g_gpu_given[k] = (struct given){ .thread = me, .result = result };
+            break;
+        }
+        fails = true;
+    }
     im_mutex_unlock(&g_gpu_loader_lock);
     return fails;
+}
+
+int32_t im_test_gpu_failure(void) {
+    uint32_t me = GetCurrentThreadId();
+    int32_t result = IM_D3D_E_FAIL;
+    im_mutex_lock(&g_gpu_loader_lock);
+    for (int i = 0; i < ANSWERS; i++) {
+        if (g_gpu_given[i].thread != me) continue;
+        result = g_gpu_given[i].result;
+        g_gpu_given[i].thread = 0u;
+        break;
+    }
+    im_mutex_unlock(&g_gpu_loader_lock);
+    return result;
 }
 
 int32_t im_test_gpu_made(const char *name, int32_t result) {
@@ -143,7 +218,7 @@ int32_t im_test_gpu_made(const char *name, int32_t result) {
 
 void im_test_gpu_seen(const char *name) {
     im_mutex_lock(&g_gpu_loader_lock);
-    g_gpu_stats.calls++;
+    count_call(GetCurrentThreadId(), name);
     if (same_text(name, "ID3D11Device_Release")) g_gpu_stats.device_released++;
     else if (same_text(name, "ID3D11DeviceContext_Release")) g_gpu_stats.context_released++;
     else if (same_text(name, "IDXGIFactory2_Release")) g_gpu_stats.factory_released++;
@@ -240,10 +315,8 @@ unlock:
     return status;
 }
 
-im_gpu_status im_gpu_open(im_gpu **out) {
-    if (!out) return IM_GPU_INVALID;
-    *out = NULL;
-
+/* Fills the device, its context, the factory and what they are, or leaves out as it is. */
+static im_gpu_status open_device(im_gpu *out) {
     PFN_im_D3D11CreateDevice fn_create_device = NULL;
     PFN_im_CreateDXGIFactory1 fn_create_factory = NULL;
     im_gpu_status load_status = im_gpu_ensure_loaded(&fn_create_device, &fn_create_factory);
@@ -319,6 +392,7 @@ im_gpu_status im_gpu_open(im_gpu **out) {
     im_mutex_lock(&g_gpu_loader_lock);
     g_gpu_stats.device_acquired++;
     g_gpu_stats.context_acquired++;
+    (void)told_of_loss(GetCurrentThreadId(), false, true);
     im_mutex_unlock(&g_gpu_loader_lock);
 #endif
 
@@ -346,6 +420,46 @@ im_gpu_status im_gpu_open(im_gpu **out) {
     im_mutex_unlock(&g_gpu_loader_lock);
 #endif
 
+    out->device = device;
+    out->context = context;
+    out->factory = factory;
+    out->feature_level = actual_level;
+    out->driver = driver;
+    return IM_GPU_OK;
+}
+
+/* Gives back the device and what draws made on it. */
+static void release_device(im_gpu *gpu) {
+    im_gpu_unbind(gpu);
+    for (int i = 0; i < IM_GPU_BLENDS; i++) {
+        if (gpu->blends[i]) (void)IM_ID3D11BlendState_Release(gpu->blends[i]);
+        gpu->blends[i] = NULL;
+    }
+    for (int i = 0; i < IM_GPU_SAMPLINGS; i++) {
+        if (gpu->samplers[i]) (void)IM_ID3D11SamplerState_Release(gpu->samplers[i]);
+        gpu->samplers[i] = NULL;
+    }
+    for (int i = 0; i < IM_GPU_DEPTHS; i++) {
+        if (gpu->depths[i]) (void)IM_ID3D11DepthStencilState_Release(gpu->depths[i]);
+        gpu->depths[i] = NULL;
+    }
+    if (gpu->raster) (void)IM_ID3D11RasterizerState_Release(gpu->raster);
+    if (gpu->factory) (void)IM_IDXGIFactory2_Release(gpu->factory);
+    if (gpu->context) (void)IM_ID3D11DeviceContext_Release(gpu->context);
+    if (gpu->device) (void)IM_ID3D11Device_Release(gpu->device);
+    gpu->raster = NULL;
+    gpu->factory = NULL;
+    gpu->context = NULL;
+    gpu->device = NULL;
+}
+
+im_gpu_status im_gpu_open(im_gpu **out) {
+    if (!out) return IM_GPU_INVALID;
+    *out = NULL;
+    im_gpu found = {0};
+    im_gpu_status status = open_device(&found);
+    if (status != IM_GPU_OK) return status;
+
     im_gpu *gpu = NULL;
     bool inject_alloc_fail = false;
 #ifdef IM_GPU_TEST_HOOKS
@@ -355,36 +469,26 @@ im_gpu_status im_gpu_open(im_gpu **out) {
         gpu = (im_gpu *)im_alloc(sizeof(*gpu));
     }
     if (!gpu) {
-        IM_IDXGIFactory2_Release(factory);
-        IM_ID3D11DeviceContext_Release(context);
-        IM_ID3D11Device_Release(device);
+        release_device(&found);
         return IM_GPU_NO_MEMORY;
     }
-
-    gpu->device = device;
-    gpu->context = context;
-    gpu->factory = factory;
-    gpu->feature_level = actual_level;
-    gpu->driver = driver;
+    *gpu = found;
     *out = gpu;
     return IM_GPU_OK;
 }
 
+im_gpu_status im_gpu_recreate(im_gpu *gpu) {
+    if (!gpu || gpu->closed) return IM_GPU_INVALID;
+    if (!gpu->lost) return IM_GPU_OK;
+    if (gpu->objects > 0u) return IM_GPU_INVALID;
+    release_device(gpu); /* First: a window takes a new canvas only when the old device has let go of it. */
+    im_gpu_status status = open_device(gpu);
+    if (status == IM_GPU_OK) gpu->lost = false;
+    return status;
+}
+
 static void free_gpu(im_gpu *gpu) {
-    if (gpu->bound) IM_ID3D11DeviceContext_ClearState(gpu->context);
-    for (int i = 0; i < IM_GPU_BLENDS; i++) {
-        if (gpu->blends[i]) (void)IM_ID3D11BlendState_Release(gpu->blends[i]);
-    }
-    for (int i = 0; i < IM_GPU_SAMPLINGS; i++) {
-        if (gpu->samplers[i]) (void)IM_ID3D11SamplerState_Release(gpu->samplers[i]);
-    }
-    for (int i = 0; i < IM_GPU_DEPTHS; i++) {
-        if (gpu->depths[i]) (void)IM_ID3D11DepthStencilState_Release(gpu->depths[i]);
-    }
-    if (gpu->raster) (void)IM_ID3D11RasterizerState_Release(gpu->raster);
-    (void)IM_IDXGIFactory2_Release(gpu->factory);
-    (void)IM_ID3D11DeviceContext_Release(gpu->context);
-    (void)IM_ID3D11Device_Release(gpu->device);
+    release_device(gpu);
     im_free(gpu);
 }
 

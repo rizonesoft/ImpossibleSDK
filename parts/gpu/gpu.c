@@ -21,6 +21,8 @@ const char *im_gpu_status_name(im_gpu_status status) {
         return "failed";
     case IM_GPU_HIDDEN:
         return "hidden";
+    case IM_GPU_LOST:
+        return "lost";
     default:
         return "unknown";
     }

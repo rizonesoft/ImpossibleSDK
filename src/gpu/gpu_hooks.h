@@ -34,6 +34,7 @@ typedef struct im_test_gpu_stats {
     uint32_t context_released;
     uint32_t factory_released;
     uint32_t calls; /* Of Direct3D and DXGI, a Release included. */
+    uint32_t after_loss; /* Those but Release that a thread made after a loss was told to it and before it opened a device. */
     int32_t live;   /* Objects of them that were made and not released, without the device, its context and the factory. */
 } im_test_gpu_stats;
 
@@ -42,11 +43,17 @@ typedef enum im_test_gpu_driver { IM_GPU_DRIVER_ANY = 0, IM_GPU_DRIVER_CARD = 1,
 void im_test_gpu_use_driver(im_test_gpu_driver driver);
 im_test_gpu_driver im_test_gpu_used_driver(const im_gpu *gpu);
 
-/* Fails the next call of this name, such as "ID3D11Device_CreateBuffer", without making it. NULL takes that back. */
+/* The next call of this name that this thread makes, such as "ID3D11Device_CreateBuffer", is not made and gives result. With a
+   reason other than 0 the next GetDeviceRemovedReason after it gives that. Up to 8 wait at a time, and of one name each
+   gets its call in turn. NULL takes back what this thread asked for. */
+void im_test_gpu_answer_next(const char *name, int32_t result, int32_t reason);
+
+/* The same with E_FAIL and a device that is still there. */
 void im_test_gpu_fail_next(const char *name);
 
 /* What im_d3d.h calls in the test build around each call of Direct3D (gpu_state.h). */
 bool im_test_gpu_fails(const char *name);
+int32_t im_test_gpu_failure(void);
 int32_t im_test_gpu_made(const char *name, int32_t result);
 void im_test_gpu_seen(const char *name);
 

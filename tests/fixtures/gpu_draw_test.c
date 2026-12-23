@@ -65,7 +65,7 @@ static bool open_tools(tools *t) {
     static const corner quad[] = { {-1, 1, 0, 0}, {1, 1, 1, 0}, {-1, -1, 0, 1}, {1, -1, 1, 1} };
     static const uint16_t order[] = { 0, 1, 2, 2, 1, 3 };
     static const float white[] = { 1, 1, 1, 1 };
-    OK(im_gpu_open(&t->gpu));
+    if (!t->gpu) OK(im_gpu_open(&t->gpu));
     if (!t->gpu) return false;
     OK(im_gpu_program_open(t->gpu, &(im_gpu_program_info){vs_plain, vs_plain_size, ps_picture, ps_picture_size, PLAIN, 2, sizeof(corner), 0}, &t->plain));
     OK(im_gpu_program_open(t->gpu, &(im_gpu_program_info){vs_many, vs_many_size, ps_color, ps_color_size, MANY, 4, sizeof(corner), 12}, &t->many));
@@ -793,6 +793,222 @@ static void failures(void) {
     im_test_gpu_fail_next(NULL);
 }
 
+/* The device goes away. The four results that say so, of dxgi.h. */
+static const int32_t GONE[] = { (int32_t)0x887A0005u, (int32_t)0x887A0006u, (int32_t)0x887A0007u, (int32_t)0x887A0020u };
+enum { E_FAIL_ = (int32_t)0x80004005u, E_OUTOFMEMORY_ = (int32_t)0x8007000Eu, UNSUPPORTED_ = (int32_t)0x887A0004u, INVALID_ = (int32_t)0x80070057u };
+
+/* Opens, draws, reads and closes one of everything. The first answer that is not IM_GPU_OK ends it, and is returned. */
+static im_gpu_status one_of_everything(im_gpu *gpu) {
+    static const im_gpu_texture_info infos[] = { {.format = IM_GPU_RGBA8, .width = 1, .height = 1}, {.format = IM_GPU_RGBA8, .width = 2, .height = 2, .depth = 3},
+                                                 {.format = IM_GPU_RGBA8, .width = 2, .height = 2, .samples = 4}, {.format = IM_GPU_DEPTH, .width = 2, .height = 2, .samples = 4} };
+    static const uint16_t order[] = { 0, 1, 2 };
+    im_gpu_buffer *indices = (im_gpu_buffer *)(uintptr_t)1, *vertices = NULL;
+    im_gpu_program *program = NULL;
+    im_gpu_texture *pictures[4] = {0};
+    uint32_t pixel = 0;
+    im_gpu_status status = im_gpu_buffer_open(gpu, IM_GPU_INDICES, order, sizeof order, &indices);
+    HOLDS(status == IM_GPU_OK ? indices != NULL : indices == NULL);
+#define NEXT(call, out) do { if (status == IM_GPU_OK) { status = (call); HOLDS(status == IM_GPU_OK || (out) == NULL); } } while (0)
+    NEXT(im_gpu_program_open(gpu, &(im_gpu_program_info){vs_plain, vs_plain_size, ps_picture, ps_picture_size, PLAIN, 2, sizeof(corner), 0}, &program), program);
+    NEXT(im_gpu_buffer_open(gpu, IM_GPU_VERTICES, NULL, sizeof(corner) * 3, &vertices), vertices);
+    for (int k = 0; k < 4; k++) NEXT(im_gpu_texture_open(gpu, &infos[k], &pictures[k]), pictures[k]);
+    im_gpu_draw_info draw = { .target = {.texture = pictures[2], .depth = pictures[3]}, .program = program, .vertices = vertices, .indices = indices, .index_count = 3,
+                              .pixel_views = {{pictures[0], IM_GPU_LINEAR}} };
+    NEXT(im_gpu_draw(gpu, &draw), (void *)NULL);
+    NEXT(im_gpu_texture_read(pictures[0], 0, 0, &pixel, 4, 4), (void *)NULL);
+    im_gpu_buffer_close(indices);
+    im_gpu_buffer_close(vertices);
+    for (int k = 0; k < 4; k++) im_gpu_texture_close(pictures[k]);
+    im_gpu_program_close(program);
+    return status;
+}
+
+/* Which results are a loss, and which are not. */
+static void losses_and_refusals(void) {
+    static const struct { int32_t result, reason; im_gpu_status want; } table[] = {
+        { GONE[0], 0, IM_GPU_LOST }, { GONE[1], 0, IM_GPU_LOST }, { GONE[2], 0, IM_GPU_LOST }, { GONE[3], 0, IM_GPU_LOST },
+        { E_FAIL_, GONE[0], IM_GPU_LOST }, { E_OUTOFMEMORY_, GONE[1], IM_GPU_LOST }, { UNSUPPORTED_, GONE[2], IM_GPU_LOST }, { INVALID_, GONE[3], IM_GPU_LOST },
+        { E_FAIL_, 0, IM_GPU_FAILED }, { E_OUTOFMEMORY_, 0, IM_GPU_FAILED }, { UNSUPPORTED_, 0, IM_GPU_UNSUPPORTED }, { INVALID_, 0, IM_GPU_INVALID } };
+    im_gpu *gpu = NULL;
+    OK(im_gpu_open(&gpu));
+    if (!gpu) return;
+    for (size_t i = 0; i < sizeof table / sizeof *table; i++) {
+        im_gpu_buffer *buffer = (im_gpu_buffer *)(uintptr_t)1;
+        im_test_gpu_answer_next("ID3D11Device_CreateBuffer", table[i].result, table[i].reason);
+        SAME(im_gpu_buffer_open(gpu, IM_GPU_VERTICES, NULL, 16, &buffer), table[i].want);
+        HOLDS(buffer == NULL);
+        if (table[i].want == IM_GPU_LOST) {
+            SAME(one_of_everything(gpu), IM_GPU_LOST);
+            OK(im_gpu_recreate(gpu));
+        }
+        OK(one_of_everything(gpu)); /* A refusal alone changes nothing. */
+    }
+    im_gpu_close(gpu);
+}
+
+/* The device goes at each call that can be told of it: the call that made it says so, and nothing but Release follows. */
+static void a_loss_at_every_call(void) {
+    static const char *const names[] = {
+        "ID3D11Device_CreateBuffer", "ID3D11Device_CreateTexture2D", "ID3D11Device_CreateTexture3D", "ID3D11Device_CreateShaderResourceView",
+        "ID3D11Device_CreateRenderTargetView", "ID3D11Device_CreateDepthStencilView", "ID3D11Device_CheckMultisampleQualityLevels", "ID3D11Device_CreateVertexShader",
+        "ID3D11Device_CreatePixelShader", "ID3D11Device_CreateInputLayout", "ID3D11Device_CreateBlendState", "ID3D11Device_CreateDepthStencilState",
+        "ID3D11Device_CreateRasterizerState", "ID3D11Device_CreateSamplerState", "ID3D11DeviceContext_Map" };
+    im_test_gpu_stats before, after;
+    im_test_gpu_get_stats(&before, true);
+    im_gpu *gpu = NULL;
+    OK(im_gpu_open(&gpu));
+    if (!gpu) return;
+    int losses = 0;
+    for (int by_reason = 0; by_reason < 2; by_reason++) {
+        for (size_t i = 0; i < sizeof names / sizeof *names; i++, losses++) {
+            im_test_gpu_answer_next(names[i], by_reason ? E_FAIL_ : GONE[i % 4], by_reason ? GONE[i % 4] : 0);
+            im_gpu_status status = one_of_everything(gpu);
+            if (status != IM_GPU_LOST) fault(__LINE__, names[i], status, by_reason);
+            im_test_gpu_get_stats(&after, false);
+            if (after.after_loss) fault(__LINE__, names[i], after.after_loss, by_reason);
+            OK(im_gpu_recreate(gpu)); /* Nothing is drawn before the next loss, because a device makes the states of its draws once. */
+        }
+    }
+    for (; losses < 100 && !g_faults; losses++) {
+        im_test_gpu_answer_next("ID3D11Device_CreateBuffer", GONE[losses % 4], 0);
+        SAME(one_of_everything(gpu), IM_GPU_LOST);
+        OK(im_gpu_recreate(gpu));
+    }
+    im_test_gpu_get_stats(&after, false);
+    SAME(after.device_acquired, 101);
+    SAME(after.device_released, 100);
+    SAME(after.context_acquired, 101);
+    SAME(after.context_released, 100);
+    SAME(after.factory_acquired, 101);
+    SAME(after.factory_released, 100);
+    im_test_gpu_answer_next("ID3D11Device_CreateBuffer", GONE[0], 0);
+    SAME(one_of_everything(gpu), IM_GPU_LOST);
+    im_gpu_close(gpu); /* Without a new device. */
+    im_test_gpu_get_stats(&after, false);
+    SAME(after.device_released, 101);
+    SAME(after.after_loss, 0);
+    SAME(after.live, before.live);
+}
+
+/* Loses the device of t by a call that makes something. */
+static void lose(im_gpu *gpu) {
+    im_gpu_buffer *none = NULL;
+    im_test_gpu_answer_next("ID3D11Device_CreateBuffer", GONE[0], 0);
+    SAME(im_gpu_buffer_open(gpu, IM_GPU_VERTICES, NULL, 16, &none), IM_GPU_LOST);
+}
+
+/* Everything that was made answers the same after a loss, wrong arguments are still wrong, and the same picture comes back. */
+static void nothing_is_asked_of_a_lost_device(void) {
+    for (int order = 0; order < 2; order++) {
+        tools t = {0};
+        if (!open_tools(&t)) return;
+        im_gpu_texture *from = texture(&t, IM_GPU_RGBA8, 1, 1), *to = texture(&t, IM_GPU_RGBA8, 4, 4), *four = NULL, *flat = NULL, *none = NULL;
+        OK(im_gpu_texture_open(t.gpu, &(im_gpu_texture_info){.format = IM_GPU_RGBA8, .width = 4, .height = 4, .samples = 4}, &four));
+        OK(im_gpu_texture_open(t.gpu, &(im_gpu_texture_info){.format = IM_GPU_RGBA8, .width = 4, .height = 4, .levels = true}, &flat));
+        const uint32_t color = rgba(10, 200, 30, 255);
+        uint32_t want[16], got[16];
+        for (int i = 0; i < 16; i++) want[i] = color;
+        im_gpu_draw_info draw = quad(&t, to, from);
+        OK(im_gpu_texture_write(from, 0, 0, &color, 4, 4));
+        OK(im_gpu_draw(t.gpu, &draw)); /* What it bound stays bound when the device goes. */
+        PIXELS(to, 0, 4, 4, want, 0);
+        im_test_gpu_stats seen;
+        im_test_gpu_get_stats(&seen, true);
+        lose(t.gpu);
+        im_test_gpu_get_stats(&seen, true);
+
+        const im_gpu_texture_info small = { .format = IM_GPU_RGBA8, .width = 1, .height = 1 };
+        const im_gpu_program_info plain = { vs_plain, vs_plain_size, ps_picture, ps_picture_size, PLAIN, 2, sizeof(corner), 0 };
+        im_gpu_buffer *buffer = (im_gpu_buffer *)(uintptr_t)1;
+        im_gpu_program *program = (im_gpu_program *)(uintptr_t)1;
+        float white[4] = { 1, 1, 1, 1 };
+#define GONE_NOW(call) SAME(call, IM_GPU_LOST)
+        GONE_NOW(im_gpu_buffer_open(t.gpu, IM_GPU_VERTICES, NULL, 16, &buffer));
+        GONE_NOW(im_gpu_buffer_write(t.white, 0, white, sizeof white));
+        GONE_NOW(im_gpu_buffer_read(t.white, 0, white, sizeof white));
+        GONE_NOW(im_gpu_texture_open(t.gpu, &small, &none));
+        GONE_NOW(im_gpu_texture_write(from, 0, 0, &color, 4, 4));
+        GONE_NOW(im_gpu_texture_read(to, 0, 0, got, sizeof got, 16));
+        GONE_NOW(im_gpu_texture_make_levels(flat));
+        GONE_NOW(im_gpu_texture_resolve(four, flat));
+        GONE_NOW(im_gpu_program_open(t.gpu, &plain, &program));
+        GONE_NOW(im_gpu_clear(t.gpu, &draw.target, white));
+        GONE_NOW(im_gpu_draw(t.gpu, &draw));
+        HOLDS(buffer == NULL && program == NULL && none == NULL);
+        SAME(im_gpu_buffer_open(t.gpu, IM_GPU_VERTICES, NULL, 0, &buffer), IM_GPU_INVALID);
+        SAME(im_gpu_buffer_write(t.white, 4, white, sizeof white), IM_GPU_INVALID);
+        SAME(im_gpu_buffer_read(t.white, 4, white, sizeof white), IM_GPU_INVALID);
+        SAME(im_gpu_texture_open(t.gpu, &(im_gpu_texture_info){.format = IM_GPU_RGBA8}, &none), IM_GPU_INVALID);
+        SAME(im_gpu_texture_write(from, 1, 0, &color, 4, 4), IM_GPU_INVALID);
+        SAME(im_gpu_texture_read(to, 0, 0, got, 8, 16), IM_GPU_INVALID);
+        SAME(im_gpu_texture_make_levels(to), IM_GPU_INVALID);
+        SAME(im_gpu_texture_resolve(flat, four), IM_GPU_INVALID);
+        SAME(im_gpu_program_open(t.gpu, &(im_gpu_program_info){0}, &program), IM_GPU_INVALID);
+        SAME(im_gpu_clear(t.gpu, &(im_gpu_target){0}, white), IM_GPU_INVALID);
+        draw.index_count = 7;
+        SAME(im_gpu_draw(t.gpu, &draw), IM_GPU_INVALID);
+        SAME(im_gpu_recreate(t.gpu), IM_GPU_INVALID); /* All of it is still open. */
+        im_test_gpu_get_stats(&seen, false);
+        SAME(seen.calls, 0);
+
+        im_gpu *gpu = t.gpu;
+        im_gpu_texture *all[] = { from, to, four, flat };
+        for (int i = 0; i < 4; i++) im_gpu_texture_close(all[order ? 3 - i : i]);
+        t.gpu = NULL;
+        close_tools(&t);
+        im_test_gpu_get_stats(&seen, false);
+        SAME(seen.after_loss, 0);
+
+        /* Each step of the opening that fails says what im_gpu_open would, and the next one can still work. */
+        static const struct { im_test_gpu_fault fault; im_gpu_status want; } steps[] = {
+            { IM_GPU_FAULT_LOAD_DXGI, IM_GPU_NO_DLL }, { IM_GPU_FAULT_EXPORT_DXGI, IM_GPU_NO_EXPORT }, { IM_GPU_FAULT_LOAD_D3D11, IM_GPU_NO_DLL },
+            { IM_GPU_FAULT_EXPORT_D3D11, IM_GPU_NO_EXPORT }, { IM_GPU_FAULT_FEATURE_LEVEL, IM_GPU_NO_FEATURE_LEVEL }, { IM_GPU_FAULT_FACTORY, IM_GPU_NO_FEATURE_LEVEL } };
+        for (int i = 0; i < 6; i++) {
+            im_test_gpu_reset_loader_cache();
+            im_test_gpu_set_open_fault(steps[i].fault);
+            SAME(im_gpu_recreate(gpu), steps[i].want);
+            HOLDS(!im_test_gpu_has_live_objects(gpu, NULL));
+            GONE_NOW(im_gpu_buffer_open(gpu, IM_GPU_VERTICES, NULL, 16, &buffer));
+        }
+        im_test_gpu_reset_loader_cache();
+        im_test_gpu_get_stats(&seen, false);
+        SAME(seen.device_acquired, 1); /* The one of the step at the factory. */
+        SAME(seen.device_released, 2);
+        SAME(seen.context_released, 2);
+        SAME(seen.factory_released, 1);
+        if (order) { /* The program goes on without a graphics card. */
+            im_gpu_close(gpu);
+            im_test_gpu_get_stats(&seen, false);
+            SAME(seen.device_released, 2);
+            continue;
+        }
+        OK(im_gpu_recreate(gpu));
+        OK(im_gpu_recreate(gpu)); /* Not lost: nothing happens. */
+        im_test_gpu_get_stats(&seen, false);
+        SAME(seen.device_acquired, 2);
+        im_gpu_close(gpu);
+        im_test_gpu_get_stats(&seen, false);
+        SAME(seen.device_released, 3);
+        /* An im_gpu that lost its device draws what a new one draws. */
+        gpu = NULL;
+        OK(im_gpu_open(&gpu));
+        if (!gpu) return;
+        lose(gpu);
+        OK(im_gpu_recreate(gpu));
+        t = (tools){ .gpu = gpu };
+        if (!open_tools(&t)) return;
+        from = texture(&t, IM_GPU_RGBA8, 1, 1);
+        to = texture(&t, IM_GPU_RGBA8, 4, 4);
+        draw = quad(&t, to, from);
+        OK(im_gpu_texture_write(from, 0, 0, &color, 4, 4));
+        OK(im_gpu_draw(t.gpu, &draw));
+        PIXELS(to, 0, 4, 4, want, 0);
+        im_gpu_texture_close(from);
+        im_gpu_texture_close(to);
+        close_tools(&t);
+    }
+}
+
 static uint64_t private_bytes(void) {
     struct { uint32_t size, faults; size_t numbers[9]; } counters = { .size = sizeof counters };
     static int (*read)(void *, void *, uint32_t);
@@ -887,6 +1103,61 @@ static void paint(void *context) {
     im_gpu_texture_close(from);
     im_gpu_texture_close(to);
     close_tools(&t);
+}
+
+/* One thread loses its device again and again while the other draws, and then the other its own. */
+static volatile int32_t g_losing;
+
+static void loses(void *context) {
+    int which = (int)(intptr_t)context;
+    im_gpu *gpu = NULL;
+    OK(im_gpu_open(&gpu));
+    if (!gpu) return;
+    for (int i = 0; i < 20; i++) {
+        lose(gpu);
+        OK(im_gpu_recreate(gpu));
+        OK(one_of_everything(gpu));
+    }
+    im_gpu_close(gpu);
+    g_wrong[which] = 0;
+    g_losing = 0;
+}
+
+static void loses_beside_a_thread_that_draws(void) {
+    im_thread *threads[2] = {0};
+    im_test_gpu_stats before, after;
+    im_test_gpu_get_stats(&before, true);
+    g_losing = 1;
+    g_wrong[0] = 1;
+    g_wrong[1] = 0;
+    SAME(im_thread_start(&threads[0], loses, (void *)(intptr_t)0), 0);
+    tools t = {0};
+    if (!open_tools(&t)) return;
+    im_gpu_texture *from = texture(&t, IM_GPU_RGBA8, 1, 1), *to = texture(&t, IM_GPU_RGBA8, 4, 4);
+    int rounds = 0;
+    for (; (g_losing || rounds < 50) && !g_faults; rounds++) {
+        uint32_t color = rgba(rounds, rounds >> 8, 77, 255), want[16];
+        for (int i = 0; i < 16; i++) want[i] = color;
+        OK(im_gpu_texture_write(from, 0, 0, &color, 4, 4));
+        im_gpu_draw_info draw = quad(&t, to, from);
+        OK(im_gpu_draw(t.gpu, &draw));
+        PIXELS(to, 0, 4, 4, want, 0);
+    }
+    SAME(im_thread_join(&threads[0]), 0);
+    SAME(g_wrong[0], 0);
+    lose(t.gpu);
+    im_gpu_texture_close(from);
+    im_gpu_texture_close(to);
+    im_gpu *gpu = t.gpu;
+    t.gpu = NULL;
+    close_tools(&t);
+    OK(im_gpu_recreate(gpu));
+    OK(one_of_everything(gpu));
+    im_gpu_close(gpu);
+    im_test_gpu_get_stats(&after, false);
+    SAME(after.live, before.live);
+    SAME(after.after_loss, 0);
+    SAME(after.device_acquired, after.device_released);
 }
 
 static void two_threads(void) {
@@ -1013,10 +1284,15 @@ static void window_cases(const tools *t) {
         SAME(im_gpu_canvas_present(canvas, false), IM_GPU_FAILED);
 
         im_test_gpu_stats now, first;
-        uint64_t start = 0;
+        uint64_t start = UINT64_MAX, end = UINT64_MAX;
         im_test_gpu_get_stats(&first, false);
-        for (int i = 0; i < 1100; i++) { /* 1,000 after the first 100, in which the pictures of each size are made. */
-            if (i == 100) start = private_bytes();
+        /* After the first 100, in which the pictures of each size are made, the least of 100 changes is held against the least
+           of the 100 that come 1,000 later: a single look goes up and down by 1 MB with what the driver has under way. */
+        for (int i = 0; i < 1200; i++) {
+            uint64_t bytes = private_bytes();
+            HOLDS(bytes > 0);
+            if (i >= 100 && i < 200 && bytes < start) start = bytes;
+            if (i >= 1100 && bytes < end) end = bytes;
             place(native, NULL, 0, 0, 300 + i % 40 * 5, 250 + i % 30 * 4, 0x16);
             if (i % 50 == 0) turn_messages();
             OK(im_gpu_canvas_resize(canvas));
@@ -1029,7 +1305,6 @@ static void window_cases(const tools *t) {
             shown = im_gpu_canvas_present(canvas, false);
             HOLDS(shown == IM_GPU_OK || shown == IM_GPU_HIDDEN);
         }
-        uint64_t end = private_bytes();
         im_test_gpu_get_stats(&now, false);
         SAME(now.live, first.live);
         if (end >= start + 1024 * 1024) fault(__LINE__, "KB kept", (int64_t)((end - start) / 1024), 1024);
@@ -1044,6 +1319,85 @@ static void window_cases(const tools *t) {
         OK(im_gpu_canvas_open(t->gpu, &window, &canvas));
         im_gpu_canvas_close(canvas);
     }
+    im_test_gpu_get_stats(&after, false);
+    SAME(after.live, before.live);
+    im_window_close(&window);
+    turn_messages();
+}
+
+/* The device goes at each call of a canvas. The window takes another one afterwards, with the right pixels. */
+static void window_losses(void) {
+    g_user32 = LoadLibraryW(L"user32.dll");
+    int (*place)(void *, void *, int, int, int, int, uint32_t) = (int (*)(void *, void *, int, int, int, int, uint32_t))(void *)USER("SetWindowPos");
+    im_window window = { .title = L"Drawn by the card", .width = 300, .height = 200, .paint = nothing };
+    HOLDS(im_window_open(&window, false));
+    void *native = im_window_native(&window);
+    im_gpu *gpu = NULL;
+    OK(im_gpu_open(&gpu));
+    if (!native || !gpu) return;
+    turn_messages();
+    static const struct { const char *name; int when; bool again; } cases[] = { /* 0 at the opening, 1 at a change of size, 2 at the showing. */
+        { "IDXGIFactory2_CreateSwapChainForHwnd", 0, false }, { "IDXGIFactory2_MakeWindowAssociation", 0, false }, { "IDXGISwapChain1_GetBuffer", 0, false },
+        { "ID3D11Device_CreateRenderTargetView", 0, false }, { "IDXGISwapChain1_ResizeBuffers", 1, false }, { "IDXGISwapChain1_GetBuffer", 1, false },
+        { "ID3D11Device_CreateRenderTargetView", 1, false }, { "IDXGISwapChain1_ResizeBuffers", 1, true }, { "IDXGISwapChain1_GetBuffer", 1, true },
+        { "ID3D11Device_CreateRenderTargetView", 1, true }, { "IDXGISwapChain1_Present", 2, false } };
+    static const float orange[] = { 1, 128 / 255.0f, 0, 1 };
+    im_test_gpu_stats before, after;
+    im_test_gpu_get_stats(&before, true);
+    for (int by_reason = 0; by_reason < 2; by_reason++) {
+        for (int i = 0; i < 11; i++) {
+            im_gpu_canvas *canvas = NULL;
+            if (cases[i].when > 0) {
+                OK(im_gpu_canvas_open(gpu, &window, &canvas));
+                if (!canvas) return;
+                OK(im_gpu_clear(gpu, &(im_gpu_target){.canvas = canvas}, orange));
+            }
+            if (cases[i].again) im_test_gpu_fail_next(cases[i].name); /* A refusal first, and the loss on the way back. */
+            im_test_gpu_answer_next(cases[i].name, by_reason ? E_FAIL_ : GONE[i % 4], by_reason ? GONE[i % 4] : 0);
+            im_gpu_status status;
+            if (cases[i].when == 0) {
+                canvas = (im_gpu_canvas *)(uintptr_t)1;
+                status = im_gpu_canvas_open(gpu, &window, &canvas);
+                HOLDS(canvas == NULL);
+            } else if (cases[i].when == 1) {
+                place(native, NULL, 0, 0, 400 + i * 10 + by_reason * 5, 300, 0x16);
+                status = im_gpu_canvas_resize(canvas);
+            } else {
+                status = im_gpu_canvas_present(canvas, false);
+            }
+            if (status != IM_GPU_LOST) fault(__LINE__, cases[i].name, status, i);
+            im_test_gpu_get_stats(&after, false);
+            if (after.after_loss) fault(__LINE__, cases[i].name, after.after_loss, i);
+            if (canvas) {
+                static uint32_t got[2000 * 1200];
+                uint32_t calls = after.calls;
+                im_gpu_canvas *second = NULL;
+                GONE_NOW(im_gpu_canvas_resize(canvas));
+                GONE_NOW(im_gpu_canvas_present(canvas, false));
+                GONE_NOW(im_gpu_canvas_read(canvas, got, sizeof got, 2000 * 4));
+                GONE_NOW(im_gpu_clear(gpu, &(im_gpu_target){.canvas = canvas}, orange));
+                GONE_NOW(im_gpu_canvas_open(gpu, &window, &second));
+                SAME(im_gpu_canvas_read(canvas, got, 4, 2000 * 4), IM_GPU_INVALID);
+                SAME(im_gpu_canvas_open(gpu, NULL, &second), IM_GPU_INVALID);
+                im_test_gpu_get_stats(&after, false);
+                SAME(after.calls, calls);
+                SAME(im_gpu_recreate(gpu), IM_GPU_INVALID);
+                im_gpu_canvas_close(canvas);
+            }
+            im_test_gpu_get_stats(&after, false);
+            SAME(after.after_loss, 0);
+            OK(im_gpu_recreate(gpu));
+            canvas = NULL;
+            OK(im_gpu_canvas_open(gpu, &window, &canvas));
+            if (!canvas) return;
+            OK(im_gpu_clear(gpu, &(im_gpu_target){.canvas = canvas}, orange));
+            canvas_is(__LINE__, canvas, 0xFFFF8000u);
+            status = im_gpu_canvas_present(canvas, false);
+            HOLDS(status == IM_GPU_OK || status == IM_GPU_HIDDEN);
+            im_gpu_canvas_close(canvas);
+        }
+    }
+    im_gpu_close(gpu);
     im_test_gpu_get_stats(&after, false);
     SAME(after.live, before.live);
     im_window_close(&window);
@@ -1141,10 +1495,15 @@ int im_main(void) {
         if (word_is_there(im_command_line(), L"window")) window_cases(&t);
     }
     close_tools(&t);
+    if (word_is_there(im_command_line(), L"window")) window_losses();
     failures();
+    losses_and_refusals();
+    a_loss_at_every_call();
+    nothing_is_asked_of_a_lost_device();
     closing_in_any_order();
     closing_the_device_first(!software);
     two_threads();
+    loses_beside_a_thread_that_draws();
     im_test_gpu_stats end;
     im_test_gpu_get_stats(&end, false);
     SAME(end.live, 0);

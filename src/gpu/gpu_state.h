@@ -9,7 +9,7 @@
 #ifdef IM_GPU_TEST_HOOKS
 #include "gpu_hooks.h"
 /* The names are such as ID3D11Device_CreateBuffer. */
-#define IM_D3D_TRY(name, call) (im_test_gpu_fails(#name) ? IM_D3D_E_FAIL : im_test_gpu_made(#name, (call)))
+#define IM_D3D_TRY(name, call) (im_test_gpu_fails(#name) ? im_test_gpu_failure() : im_test_gpu_made(#name, (call)))
 #define IM_D3D_SEEN(name) im_test_gpu_seen(#name)
 #endif
 #include "im_d3d.h"
@@ -24,6 +24,7 @@ struct im_gpu {
     uint32_t driver;
     uint32_t objects; /* What was made and is not closed. */
     bool closed;      /* The program is done with it: the last object takes it along. */
+    bool lost;        /* Windows took the device away: only Release is called until im_gpu_recreate. */
     bool bound;       /* The context holds objects of the last draw. */
     IM_ID3D11BlendState *blends[IM_GPU_BLENDS];
     IM_ID3D11SamplerState *samplers[IM_GPU_SAMPLINGS];
@@ -73,8 +74,11 @@ struct im_gpu_canvas {
     int width, height;
 };
 
-/* The status of a result of Direct3D. */
-im_gpu_status im_gpu_result(IM_D3D_HRESULT result);
+/* The status of a result of Direct3D. Every result comes through here, because any refusal may hide that the device is gone. */
+im_gpu_status im_gpu_result(im_gpu *gpu, IM_D3D_HRESULT result);
+
+/* True for the results that say that the device is gone. */
+bool im_gpu_is_loss(IM_D3D_HRESULT result);
 
 /* The context lets go of everything, so that what is closed or resized is really free. */
 void im_gpu_unbind(im_gpu *gpu);
@@ -90,7 +94,7 @@ uint32_t im_gpu_dxgi_format(im_gpu_format format);
 /* True when size bytes hold rows of row bytes with pitch bytes from one to the next. */
 bool im_gpu_rows_fit(size_t row, uint32_t rows, size_t size, size_t pitch);
 
-/* Copies one level and slice of a texture out through one that the processor may read. */
+/* Copies one level and slice of a texture out through one that the processor may read. from is NULL for a canvas without a picture. */
 im_gpu_status im_gpu_read_pixels(im_gpu *gpu, IM_ID3D11Resource *from, const im_gpu_texture_info *info, bool volume, int levels, int level, int slice,
                                  void *pixels, size_t size, size_t pitch);
 

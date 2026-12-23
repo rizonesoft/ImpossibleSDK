@@ -1,7 +1,7 @@
 /* Clearing and drawing (D09 T03 §6). A draw says its whole state, so none depends on the one before. */
 #include "gpu_state.h"
 
-/* What a target leads to, or an answer that is not IM_GPU_OK. */
+/* What a target leads to. Without a color it is a canvas whose picture Windows refused. */
 typedef struct target_views {
     IM_ID3D11RenderTargetView *color;
     IM_ID3D11DepthStencilView *depth;
@@ -14,7 +14,6 @@ static im_gpu_status find_target(im_gpu *gpu, const im_gpu_target *target, targe
     if (target->canvas) {
         const im_gpu_canvas *canvas = target->canvas;
         if (canvas->gpu != gpu || target->slice != 0) return IM_GPU_INVALID;
-        if (!canvas->target) return IM_GPU_FAILED;
         *out = (target_views){ .color = canvas->target, .width = canvas->width, .height = canvas->height };
     } else {
         const im_gpu_texture *texture = target->texture;
@@ -36,6 +35,8 @@ im_gpu_status im_gpu_clear(im_gpu *gpu, const im_gpu_target *target, const float
     target_views views;
     im_gpu_status status = find_target(gpu, target, &views);
     if (status != IM_GPU_OK) return status;
+    if (gpu->lost) return IM_GPU_LOST;
+    if (!views.color) return IM_GPU_FAILED;
     if (color) IM_ID3D11DeviceContext_ClearRenderTargetView(gpu->context, views.color, color);
     if (views.depth) IM_ID3D11DeviceContext_ClearDepthStencilView(gpu->context, views.depth, IM_D3D11_CLEAR_DEPTH, 1.0f, 0u);
     return IM_GPU_OK;
@@ -53,7 +54,7 @@ static im_gpu_status need_blend(im_gpu *gpu, im_gpu_blend blend) {
         .SrcBlendAlpha = IM_D3D11_BLEND_ONE, .DestBlendAlpha = old, .BlendOpAlpha = IM_D3D11_BLEND_OP_ADD,
         .RenderTargetWriteMask = IM_D3D11_COLOR_WRITE_ENABLE_ALL,
     };
-    return im_gpu_result(IM_ID3D11Device_CreateBlendState(gpu->device, &desc, &gpu->blends[blend]));
+    return im_gpu_result(gpu, IM_ID3D11Device_CreateBlendState(gpu->device, &desc, &gpu->blends[blend]));
 }
 
 static im_gpu_status need_depth(im_gpu *gpu, im_gpu_depth_use use) {
@@ -63,7 +64,7 @@ static im_gpu_status need_depth(im_gpu *gpu, im_gpu_depth_use use) {
         .DepthEnable = use != IM_GPU_NO_DEPTH, .DepthWriteMask = use == IM_GPU_DEPTH_TEST_AND_WRITE ? IM_D3D11_DEPTH_WRITE_MASK_ALL : IM_D3D11_DEPTH_WRITE_MASK_ZERO,
         .DepthFunc = IM_D3D11_COMPARISON_LESS_EQUAL, .FrontFace = keep, .BackFace = keep,
     };
-    return im_gpu_result(IM_ID3D11Device_CreateDepthStencilState(gpu->device, &desc, &gpu->depths[use]));
+    return im_gpu_result(gpu, IM_ID3D11Device_CreateDepthStencilState(gpu->device, &desc, &gpu->depths[use]));
 }
 
 static im_gpu_status need_sampler(im_gpu *gpu, im_gpu_sampling sampling) {
@@ -74,7 +75,7 @@ static im_gpu_status need_sampler(im_gpu *gpu, im_gpu_sampling sampling) {
         .Filter = nearest ? IM_D3D11_FILTER_MIN_MAG_MIP_POINT : IM_D3D11_FILTER_MIN_MAG_MIP_LINEAR,
         .AddressU = outside, .AddressV = outside, .AddressW = outside, .MaxAnisotropy = 1u, .ComparisonFunc = IM_D3D11_COMPARISON_NEVER, .MaxLOD = 1000.0f,
     };
-    return im_gpu_result(IM_ID3D11Device_CreateSamplerState(gpu->device, &desc, &gpu->samplers[sampling]));
+    return im_gpu_result(gpu, IM_ID3D11Device_CreateSamplerState(gpu->device, &desc, &gpu->samplers[sampling]));
 }
 
 static im_gpu_status need_raster(im_gpu *gpu) {
@@ -82,7 +83,7 @@ static im_gpu_status need_raster(im_gpu *gpu) {
     IM_D3D11_RASTERIZER_DESC desc = {
         .FillMode = IM_D3D11_FILL_SOLID, .CullMode = IM_D3D11_CULL_NONE, .DepthClipEnable = 1, .ScissorEnable = 1, .MultisampleEnable = 1,
     };
-    return im_gpu_result(IM_ID3D11Device_CreateRasterizerState(gpu->device, &desc, &gpu->raster));
+    return im_gpu_result(gpu, IM_ID3D11Device_CreateRasterizerState(gpu->device, &desc, &gpu->raster));
 }
 
 /* All four numbers 0 are the whole target. Direct3D takes places within 32,767 pixels of the corner. */
@@ -169,8 +170,12 @@ im_gpu_status im_gpu_draw(im_gpu *gpu, const im_gpu_draw_info *info) {
     status = find_views(gpu, info, info->vertex_views, IM_GPU_VERTEX_VIEWS, vertex_views);
     if (status == IM_GPU_OK) status = find_views(gpu, info, info->pixel_views, IM_GPU_PIXEL_VIEWS, pixel_views);
 
+    if (status != IM_GPU_OK) return status;
+
     /* Everything of the caller is sound: from here on Direct3D is asked. */
-    if (status == IM_GPU_OK) status = need_blend(gpu, info->blend);
+    if (gpu->lost) return IM_GPU_LOST;
+    if (!target.color) return IM_GPU_FAILED;
+    status = need_blend(gpu, info->blend);
     if (status == IM_GPU_OK) status = need_depth(gpu, info->depth);
     if (status == IM_GPU_OK) status = need_raster(gpu);
     if (status == IM_GPU_OK) status = need_samplers(gpu, info->vertex_views, IM_GPU_VERTEX_VIEWS, vertex_samplers);

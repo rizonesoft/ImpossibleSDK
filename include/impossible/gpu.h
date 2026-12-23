@@ -24,7 +24,8 @@ typedef enum im_gpu_status {
     IM_GPU_INVALID = 5,          /* An argument is wrong. Nothing was drawn, made or changed. */
     IM_GPU_UNSUPPORTED = 6,      /* This graphics card cannot do that, such as four samples in a format. */
     IM_GPU_FAILED = 7,           /* Windows refused, for example without memory on the card. What was there still works. */
-    IM_GPU_HIDDEN = 8            /* Nobody sees the window now: it is minimized, or its desktop is not shown. Draw again later. */
+    IM_GPU_HIDDEN = 8,           /* Nobody sees the window now: it is minimized, or its desktop is not shown. Draw again later. */
+    IM_GPU_LOST = 9              /* Windows took the graphics device away: im_gpu_recreate says what to do. */
 } im_gpu_status;
 
 /* Loads d3d11.dll and dxgi.dll at run time and opens a Direct3D 11.0 device and DXGI factory.
@@ -36,12 +37,22 @@ im_gpu_status im_gpu_open(im_gpu **out);
    im_gpu_close(NULL) does nothing. What was made with gpu may be closed before or after it: the device goes with the last. */
 void im_gpu_close(im_gpu *gpu);
 
+/* Opens a new device in gpu after IM_GPU_LOST.
+   Windows takes the device away when the driver is updated, hangs or resets, or when the card goes. The calls that make
+   something, read back, present or change a size are told of it. A clear, a write and most draws are not, so they may still
+   answer IM_GPU_OK for a moment. From the first IM_GPU_LOST on every call with gpu or with what was made with it answers
+   the same, and nothing is drawn. Then close every buffer, texture, program and canvas, call this, and make them again; gpu
+   itself stays the same pointer. Or close gpu as well and go on without a graphics card.
+   IM_GPU_INVALID when something made with gpu is still open. When no device is there, the answer is the one that im_gpu_open
+   gives, gpu stays lost, and a later call may work. A gpu that is not lost stays as it is, with IM_GPU_OK. */
+im_gpu_status im_gpu_recreate(im_gpu *gpu);
+
 /* Returns a stable ASCII name for a GPU status value, or "unknown" when out of range. */
 const char *im_gpu_status_name(im_gpu_status status);
 
 /* True when status means no usable GPU is available and the program should take its CPU path
-   (IM_GPU_NO_DLL, IM_GPU_NO_EXPORT or IM_GPU_NO_FEATURE_LEVEL). False for IM_GPU_OK,
-   IM_GPU_NO_MEMORY, IM_GPU_INVALID and any out-of-range value. */
+   (IM_GPU_NO_DLL, IM_GPU_NO_EXPORT or IM_GPU_NO_FEATURE_LEVEL). False for every other value, IM_GPU_LOST
+   among them: im_gpu_recreate may find a device again. */
 bool im_gpu_status_is_no_gpu(im_gpu_status status);
 
 /* One thread uses an im_gpu and all that is made with it. Another thread opens an im_gpu of its own.
