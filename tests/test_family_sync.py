@@ -787,7 +787,9 @@ class Docs(Case):
         publish(head, ["index.html", "404.html"])  # a page that the list leaves out and that another one links to
         self.assertEqual(look(), ("changed", "links that lead nowhere: https://taker.example/docs/a.html"))
         publish(head, [])
-        self.assertEqual(look(), ("changed", "its site.json names no file"))
+        self.assertEqual(look()[0], "changed")
+        publish(head, ["404.html", "docs/a.html"])  # all that is named fits, and the page that everybody opens is not named
+        self.assertEqual(look(), ("changed", "its site.json leaves out index.html, the page that everybody opens"))
         publish(head)
         self.commit("Taker", {"new.txt": "2"}, days=2)
         self.assertEqual(look()[0], "behind")

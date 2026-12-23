@@ -718,9 +718,10 @@ class Drift(Program):
                     self.assertEqual((code, len(issues)), (1, 1))
                     self.assertIn("::warning::not known: the list of the family cannot be read", said)
 
-    def test_repair_runs_with_an_sdk_from_before_the_proof(self):
+    def test_repair_runs_with_an_sdk_from_before_the_proof_and_with_one_that_ends_well_without_the_list(self):
         text = (ROOT / ".github/workflows/program-repair.yml").read_text(encoding="utf-8")
         asked = re.search(r"-SimpleMatch '([^']+)' (pinned/\S+?)\)", text)
+        self.assertEqual(asked[1], "program_pages.NotLooked")  # the tool of 8a4589b7 has the proof, and not this
         self.assertIn(asked[1], (ROOT / asked[2].removeprefix("pinned/")).read_text(encoding="utf-8"))  # today's tool has it, so it is used
         self.assertNotIn("run: python pinned/", text)
 
