@@ -697,7 +697,8 @@ class SecondPartTests(unittest.TestCase):
         flags = {n: g["mirror"] for n, g in MORE.items()}
         ways = [n for n in flags if re.search(r"Arrow(Left|Right|Forward|Reply|Back)", n)]
         self.assertGreaterEqual(len(ways), 2)
-        self.assertEqual([n for n in ways if not flags[n]], [])
+        numbers = {"DecimalArrowLeft", "DecimalArrowRight"}  # a number reads from left to right in every language, and its arrow with it
+        self.assertEqual({n for n in ways if not flags[n]}, numbers)
         self.assertEqual([n for n in flags if flags[n] and re.search(r"(Checkmark|Clock|Edit|Search|Sync|ArrowUp|ArrowDown)$", n)], [])
 
 
