@@ -100,7 +100,7 @@ It names each line that includes a Windows, COM or DirectX header and ends with 
 
 ## How fast and how small must it be?
 
-From a hover, a press or a key to the picture takes at most 50 ms, and from the start to the first picture 500 ms. A program that waits uses no processor time, and it keeps no more memory, handles or drawing objects after 1,000 actions than after 100. `app_build.py` measures that on the real window after the tests, on a private desktop that you do not see, and stops the build with the number and its limit.
+From a hover, a press or a key to the picture takes at most 50 ms, and from the start to the first picture 500 ms. A program that waits uses at most 10 ms of processor time in 10 seconds. Between 100 and 1,000 actions it keeps at most 256 KB of memory and 4 handles, and no drawing or window object: Windows itself moves that much in a quiet program. `app_build.py` measures all of it on the real window after the tests, on a private desktop that you do not see, and stops the build with the number and its limit. A time is too long only when three rounds in a row say so, and growth counts only when it goes on for 7,200 actions, so a busy moment or a cache that fills fails nobody. [app.json](../app-json.md) has every limit and how it is measured.
 
 The limits are in `app.json` under `limits`, with the size of the file and its memory beside them. This prints them for a program that was just built:
 

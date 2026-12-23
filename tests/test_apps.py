@@ -1612,6 +1612,8 @@ class ProgramLimits(unittest.TestCase):
                 self.hold(LIMITS, *arguments)
         with self.assertRaisesRegex(SystemExit, "size of the program file: [0-9]+ KB, the limit is 10 KB"):
             self.hold({**LIMITS, "file_kb": 10})
+        with self.assertRaisesRegex(SystemExit, "private memory after the first picture: [0-9]+ KB, the limit is 10 KB"):
+            self.hold({**LIMITS, "private_kb": 10})  # more memory at the start, and none lost after it
 
 
 class EffectiveTier(unittest.TestCase):

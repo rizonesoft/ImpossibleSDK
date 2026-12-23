@@ -68,7 +68,9 @@ class Verdict(unittest.TestCase):
         for memory, kept, asked in (([0, 100 * kb], 100, 1), ([0, 900 * kb, 950 * kb], 50, 2), ([0, 388 * kb, 1064 * kb, 1436 * kb, 1440 * kb], 4, 4),
                                     ([0, 900 * kb, *[(1700 + 850 * i) * kb for i in range(7)]], 800, 8)):
             program = mock.Mock(sample=mock.Mock(side_effect=[(size, 5, 6, 7) for size in memory]))
-            self.assertEqual(limits.growth(program, limits.LIMITS), {"memory_growth_kb": kept, "handle_growth": 0, "gdi_growth": 0, "user_growth": 0})
+            found = limits.growth(program, limits.LIMITS)
+            self.assertEqual(found.pop("from_100_to_1000"), {"memory_growth_kb": memory[1] // kb, "handle_growth": 0, "gdi_growth": 0, "user_growth": 0})
+            self.assertEqual(found, {"memory_growth_kb": kept, "handle_growth": 0, "gdi_growth": 0, "user_growth": 0})
             self.assertEqual(program.act.call_args_list, [mock.call(900)] * asked)
 
     @unittest.skipUnless(RUNS_WINDOWS, "starts a Windows program")
@@ -87,10 +89,12 @@ class Verdict(unittest.TestCase):
         rounds = iter([[80, 90, 100], [60, 70, 90], [75, 80, 90]])
         self.assertEqual(limits.best_round(lambda: next(rounds), 50), [60, 70, 90])
         self.assertEqual(limits.best_round(lambda: [], 50), [])
-        rounds = iter([[201, 202, 203, 204, 205], [10] * 5])
-        self.assertEqual(limits.best_round(lambda: next(rounds), 50), [201, 202, 203, 204, 205])  # no busy moment does that to all of them
-        rounds = iter([[190, 202, 203, 204, 205], [10] * 5])
-        self.assertEqual(limits.best_round(lambda: next(rounds), 50), [10] * 5)
+        rounds = iter([[205] * 5, [10] * 40])  # a busy moment at the start, however bad, is no verdict
+        self.assertEqual(limits.best_round(lambda: next(rounds), 50), [10] * 40)
+        rounds = iter([[205] * 5, [300] * 5, [204] * 5, [10] * 40])
+        self.assertEqual(limits.best_round(lambda: next(rounds), 50), [204] * 5)
+        self.assertTrue(limits.hopeless([205] * 5, 50))
+        self.assertFalse(limits.hopeless([190, *[205] * 9], 50) or limits.hopeless([205] * 4, 50))
 
     def test_a_time_above_its_limit_is_no_verdict_on_a_computer_that_is_too_busy(self):
         limits.too_busy([])
@@ -234,7 +238,13 @@ class Refusals(unittest.TestCase):
                 break
             except limits.NotMeasured:
                 time.sleep(0.05)
-        self.assertGreater(program.uses()[0], 0)
+        for _ in range(20):  # PowerShell reads the same numbers its own way; the program is asleep
+            private, handles = program.uses()[:2]
+            seen = subprocess.run(["powershell", "-NoProfile", "-Command", f"$p = Get-Process -Id {program.child.pid}; $p.PrivateMemorySize64; $p.HandleCount"],
+                                  capture_output=True, text=True, timeout=60).stdout.split()
+            if [str(private), str(handles)] == seen:
+                break
+        self.assertEqual([str(private), str(handles)], seen)
         real, program.handle = program.handle, program.w.HANDLE(0)
         for read in (program.uses, program.cycles):
             with self.assertRaises(limits.NotMeasured):

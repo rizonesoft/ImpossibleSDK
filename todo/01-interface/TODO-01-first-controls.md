@@ -753,6 +753,8 @@ Nothing fails when a program is slow: the budgets of `§18` count cycles per pix
 
 **Threat model:** Windows 11 x64. The check starts the program that was just built on a private desktop, so it takes no input from the operator and shows no window on their screen; it stops the whole process tree at the end and at a time limit. The machine may be busy: a slow machine is told apart from a slow program by a measure taken in the same minute and by counts of work, never by a higher limit. No network and no writes outside the build folder.
 
+**Corrected 2026-12-23 (completion review):** a round ends after five answers when each of them took more than four times the limit, so that a program that takes seconds for a picture is judged within minutes. The verdict still takes three rounds in a row, one second apart.
+
 **Build order:**
 
 1. Measure a hover, a press and a key in a fixture window, from the message to the picture on the surface, and the start of the program to its first picture. Done when: a planted wait of 60 ms in the paint of the fixture is found.
@@ -776,6 +778,8 @@ A program that leaks or works while nothing happens is not seen by any test of i
 **Surface:** no
 
 **Corrected 2026-12-22 (plan review):** The seven findings of `docs/reviews/01-interface/D01-T01-s24.md` are taken. A number that Windows does not give is a failure with its name and never zero. An action is a hover, a press with its release and a key, each sent so that it returns only when the window has dealt with it; both samples are taken after the window has settled. Processor time is counted in cycles of the process over ten seconds that begin when no picture has come for half a second. Private memory at the start is read when the first picture has settled and before any input. Fixtures are added for a lost window object, a program that ends or hangs, work without a timer, use that stops after the start, and a loss that begins late. After the review of the code: growth above a limit counts only when the next 900 actions, and the 900 after those, bring as much again, because the heap of Windows and a cache that fills grow for a while and then stop (measured on both samples); and a window that draws without end while nothing happens is a fault of its own.
+
+**Corrected 2026-12-23 (completion review):** two numbers above were measured since. Growth counts only when eight times 900 actions in a row bring as much again: the heap of a plain window grows by 1.3 MB in its first 2,800 actions and then stops. A quiet window takes 3 to 4 ms of processor time in 10 seconds, which is Windows' own work in it, so the plain fixture has to stay within the shared limit of 10 ms, and "none" below means that. The result has the growth from 100 to 1,000 actions beside the verdict.
 
 **Threat model:** As `§23`. The numbers are read from outside the process, so a program cannot report a good number for itself. A program may stop or hang during the measure: that is a failure with its name, never a pass.
 

@@ -7,7 +7,8 @@ The program runs on a private desktop, so nothing shows on the screen and no inp
 as large as it is at 150 percent. It gets 40 hovers, 40 presses and 40 keys, and each is timed until the window has drawn:
 Windows' own message goes in, and src/window.c says when the next picture after it reached the window. A press is let go outside the
 window, so no button is ever carried out. Then come 10 seconds without input, and 1,000 hovers, presses and keys. A
-program whose times are too long is not measured further: the rest would take many minutes and it has failed already.
+round ends after five answers when each of them took more than four times the limit, and a program whose times are too
+long is not measured further: the rest would take many minutes.
 
 A computer that is busy makes every time longer, so a time counts as too long only when three rounds in a row have a
 median above the limit, the first picture only when twelve starts are, and growth only when it goes on for 7,200
@@ -107,13 +108,13 @@ def best_round(measure, limit, rounds=ROUNDS):
             return best or times  # it does not answer this input, and another round would not either
         if best is None or statistics.median(times) < statistics.median(best):
             best = times
-        if statistics.median(best) <= limit or hopeless(times, limit):
+        if statistics.median(best) <= limit:
             break
     return best
 
 
 def hopeless(times, limit):
-    """Even the fastest of five answers takes four times the limit. No busy moment does that, and more of them say no more."""
+    """Even the fastest of five answers takes four times the limit. The round ends there; the verdict still takes three rounds."""
     return len(times) >= 5 and min(times) > 4 * limit
 
 
@@ -401,18 +402,21 @@ class Program:
 
 def growth(program, limits):
     """What the program keeps over 900 actions. The heap of Windows and a cache that fills grow too, and then stop, so
-    growth above a limit counts only when each of eight times 900 actions brings as much again."""
+    growth above a limit counts only when each of eight times 900 actions brings as much again. The result has the least
+    of them, and beside it what the actions from 100 to 1,000 kept."""
     names, kept, first = ("memory_growth_kb", "handle_growth", "gdi_growth", "user_growth"), {}, program.sample()
+    began = {}
     for _ in range(SPANS):
         program.act(900)
         last = program.sample()
         for i, name in enumerate(names):
             more = max(0, last[i] - first[i]) // (1 if i else 1024)
             kept[name] = min(kept.get(name, more), more)
+            began.setdefault(name, more)
         if all(kept[name] <= limits[name] for name in names):
             break
         first = last
-    return kept
+    return {**kept, "from_100_to_1000": began}
 
 
 def inside(command, only, limits):
@@ -447,6 +451,8 @@ def inside(command, only, limits):
                 shares, program.waits = [], []
 
                 def round_of():
+                    if shares:
+                        time.sleep(1)  # a busy moment gets time to pass
                     times, drawn = program.times(kind, limits[f"{kind}_ms"])
                     shares.extend(drawn)
                     return times
