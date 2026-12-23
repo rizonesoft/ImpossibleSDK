@@ -514,6 +514,8 @@ class Answers(unittest.TestCase):
                         if stop.wait(0.05):
                             return
                 self.send_response(404 if self.path.startswith("/gone") else 200)
+                if "of" in self.path:  # how much of it there would be
+                    self.send_header("Content-Length", self.path.rpartition("of")[2])
                 self.end_headers()
                 for _ in range(200 if self.path.endswith("slow") else 1):
                     try:
@@ -542,6 +544,9 @@ class Answers(unittest.TestCase):
                         self.assertEqual(web.get(base + path), (0, b""))
                         self.assertLess(web.time.monotonic() - began, 5)
             self.assertEqual(web.get(base + "/gone"), (404, b"x" * 1000))
+            for path, answer in (("/of1000", (200, b"x" * 1000)), ("/of5000", (0, b"")), ("/gone-of5000", (0, b""))):  # one that is cut off is none
+                with self.subTest(path):
+                    self.assertEqual(web.get(base + path), answer)
 
     def test_a_certificate_that_is_not_good_is_an_answer(self):
         sys.path.insert(0, str(ROOT / "tools/site"))
