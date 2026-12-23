@@ -61,6 +61,9 @@ static im_fixed nearest(const im_scroller *s, int axis, im_fixed offset, im_fixe
 
 static int64_t magnitude(int64_t value) { return value < 0 ? -value : value; }
 
+/* A way across the screen as the content counts it, and back: from the right where that is where it begins. */
+static im_fixed across(const im_scroller *s, im_fixed way) { return s->rtl ? keep(-(int64_t)way, -INT32_MAX, INT32_MAX) : way; }
+
 void im_scroller_init(im_scroller *s) {
     if (!s) return;
     *s = (im_scroller){.zoom = IM_ONE, .min_zoom = IM_SCROLLER_MIN_ZOOM, .max_zoom = IM_SCROLLER_MAX_ZOOM, .enabled = true, .rails = true, .rail = -1};
@@ -76,8 +79,10 @@ im_fixed im_scroller_max(const im_scroller *s, int axis) {
 im_fixed im_scroller_place(const im_scroller *s, int axis, bool centred) {
     if (!s || axis < 0 || axis > 1) return 0;
     int64_t room = s->axis[axis].viewport - mul(s->axis[axis].extent, s->zoom);
-    if (room > 0) return centred ? (im_fixed)(room / 2) : 0;
-    return -s->axis[axis].offset;
+    const bool right = axis == IM_SCROLLER_X && s->rtl;
+    if (room > 0 && centred) return (im_fixed)(room / 2);
+    if (right) return keep(room + (room > 0 ? 0 : s->axis[axis].offset), INT32_MIN, INT32_MAX);
+    return room > 0 ? 0 : -s->axis[axis].offset;
 }
 
 /* Whether the user can move a direction. */
@@ -323,7 +328,9 @@ static bool push(im_scroller *s, int i, int64_t distance, im_scroller_motion mot
 bool im_scroller_take_key(im_scroller *s, im_scroller_key key, uint32_t now_ms) {
     if (!s) return false;
     im_scroller_step(s, now_ms);
-    bool back = key == IM_SCROLLER_UP || key == IM_SCROLLER_LEFT || key == IM_SCROLLER_PAGE_UP;
+    /* Left goes to the left. ScrollView.cpp:2322 means that too, but its AddScrollVelocity takes the way for one from the left,
+       so that with animations real WinUI goes the other way from the right, and stands still at both edges. */
+    bool back = key == IM_SCROLLER_UP || key == (s->rtl ? IM_SCROLLER_RIGHT : IM_SCROLLER_LEFT) || key == IM_SCROLLER_PAGE_UP;
     int i = key == IM_SCROLLER_LEFT || key == IM_SCROLLER_RIGHT ? IM_SCROLLER_X : IM_SCROLLER_Y;
     if (key == IM_SCROLLER_HOME || key == IM_SCROLLER_END) {
         im_fixed target[2] = {heading(&s->axis[0]), heading(&s->axis[1])};
@@ -363,7 +370,7 @@ static bool zoom_to(im_scroller *s, im_fixed zoom, im_fixed x, im_fixed y, bool 
     im_scroller_stop(s);
     s->zoom_from = s->zoom;
     s->zoom_to = to;
-    s->zoom_x = x;
+    s->zoom_x = s->rtl ? keep((int64_t)s->axis[0].viewport - x, INT32_MIN, INT32_MAX) : x;
     s->zoom_y = y;
     s->zoom_offset_x = s->axis[0].offset;
     s->zoom_offset_y = s->axis[1].offset;
@@ -394,7 +401,7 @@ bool im_scroller_take_wheel(im_scroller *s, int32_t dx, int32_t dy, bool ctrl, i
         return zoom != was && zoom_to(s, zoom, x, y, true, true, now_ms);
     }
     /* A wheel turned away from the user goes back; one tilted to the right goes on. */
-    const int64_t turned[2] = {dx, -(int64_t)dy};
+    const int64_t turned[2] = {s->rtl ? -(int64_t)dx : dx, -(int64_t)dy};
     int32_t left[2] = {0, 0};
     bool moved = false;
     for (int i = 0; i < 2; i++) {
@@ -404,7 +411,7 @@ bool im_scroller_take_wheel(im_scroller *s, int32_t dx, int32_t dy, bool ctrl, i
         bool room = free_to(s, i) && (back ? heading(a) > 0 : heading(a) < im_scroller_max(s, i));
         if (!room) {
             a->wheel_rest = 0;
-            if (a->chain != IM_SCROLLER_CHAIN_NEVER) left[i] = (int32_t)(i ? -turned[i] : turned[i]);
+            if (a->chain != IM_SCROLLER_CHAIN_NEVER) left[i] = i ? dy : dx;
             continue;
         }
         if ((a->wheel_rest < 0) != back) a->wheel_rest = 0;
@@ -413,9 +420,8 @@ bool im_scroller_take_wheel(im_scroller *s, int32_t dx, int32_t dy, bool ctrl, i
         if (push(s, i, way, IM_SCROLLER_TURN, now_ms)) moved = true;
     }
     if ((left[0] || left[1]) && s->outer) {
-        im_fixed at_x = keep(mul((int64_t)s->outer_x, s->outer->zoom) - s->outer->axis[0].offset + x, INT32_MIN, INT32_MAX);
-        im_fixed at_y = keep(mul((int64_t)s->outer_y, s->outer->zoom) - s->outer->axis[1].offset + y, INT32_MIN, INT32_MAX);
-        moved = im_scroller_take_wheel(s->outer, left[0], left[1], false, at_x, at_y, now_ms) || moved;
+        /* Only a zoom asks where the wheel is turned, and that is never handed on. */
+        moved = im_scroller_take_wheel(s->outer, left[0], left[1], false, 0, 0, now_ms) || moved;
     }
     return moved;
 }
@@ -430,7 +436,7 @@ void im_scroller_drag_start(im_scroller *s, uint32_t now_ms) {
 
 bool im_scroller_drag(im_scroller *s, im_fixed dx, im_fixed dy) {
     if (!s || !s->dragging) return false;
-    im_fixed by[2] = {dx, dy};
+    im_fixed by[2] = {across(s, dx), dy};
     if (s->rails && !s->set_out && (dx || dy)) {
         /* It sets out straight when one direction is more than twice the other. */
         if (magnitude(dx) > 2 * magnitude(dy)) s->rail = IM_SCROLLER_X;
@@ -457,14 +463,14 @@ bool im_scroller_drag(im_scroller *s, im_fixed dx, im_fixed dy) {
             s->outer->rail = -1;
             s->outer->set_out = false;
         }
-        moved = im_scroller_drag(s->outer, left[0], left[1]) || moved;
+        moved = im_scroller_drag(s->outer, across(s, left[0]), left[1]) || moved;
     }
     return moved;
 }
 
 void im_scroller_drag_end(im_scroller *s, im_fixed velocity_x, im_fixed velocity_y, uint32_t now_ms) {
     if (!s || !s->dragging) return;
-    const im_fixed velocity[2] = {velocity_x, velocity_y};
+    const im_fixed velocity[2] = {across(s, velocity_x), velocity_y};
     im_fixed left[2] = {0, 0};
     s->dragging = false;
     for (int i = 0; i < 2; i++) {
@@ -498,7 +504,7 @@ void im_scroller_drag_end(im_scroller *s, im_fixed velocity_x, im_fixed velocity
         a->start_ms = now_ms;
     }
     s->rail = -1;
-    if (s->outer && s->outer->dragging) im_scroller_drag_end(s->outer, left[0], left[1], now_ms);
+    if (s->outer && s->outer->dragging) im_scroller_drag_end(s->outer, across(s, left[0]), left[1], now_ms);
 }
 
 /* The offset with which an element is in view, after ComputeZoomedOffsetWithMinimalChange. */
@@ -541,6 +547,13 @@ bool im_scroller_into_view(im_scroller *s, im_rect target, const im_scroller_vie
         }
         if (goal[0] != s->axis[0].offset || goal[1] != s->axis[1].offset) moved = go(s, goal, o.animate, now_ms) || moved;
         if (!seen) break;
+        if (s->outer && s->outer->rtl != s->rtl) { /* the same place, counted from the other side */
+            const int64_t near = s->axis[0].viewport - to[0];
+            to[0] = s->axis[0].viewport - from[0];
+            from[0] = near;
+            o.offset_x = keep(-(int64_t)o.offset_x, -INT32_MAX, INT32_MAX);
+            if (o.ratio_x != IM_FIXED_AUTO) o.ratio_x = IM_ONE - keep(o.ratio_x, 0, IM_ONE);
+        }
         target = (im_rect){keep(from[0] + s->outer_x, INT32_MIN, INT32_MAX), keep(from[1] + s->outer_y, INT32_MIN, INT32_MAX),
                            keep(to[0] + s->outer_x, INT32_MIN, INT32_MAX), keep(to[1] + s->outer_y, INT32_MIN, INT32_MAX)};
     }

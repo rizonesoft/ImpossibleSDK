@@ -186,7 +186,8 @@ class Scroller(unittest.TestCase):
         for rtl in (0, 1):
             s = self.one
             s.say("set", rtl, 1, 0, 1, 1)
-            for key, x, y in ((DOWN, 0, 15), (UP, 0, -15), (PAGE_DOWN, 0, 100), (PAGE_UP, 0, -100), (RIGHT, 30, 0), (LEFT, -30, 0)):
+            on = -30 if rtl else 30  # from the right edge, Right goes back
+            for key, x, y in ((DOWN, 0, 15), (UP, 0, -15), (PAGE_DOWN, 0, 100), (PAGE_UP, 0, -100), (RIGHT, on, 0), (LEFT, -on, 0)):
                 s.to(400, 900)
                 self.assertEqual(s.say("key", key, 0), 1)
                 self.near(s.x, 400 + x)
@@ -200,6 +201,86 @@ class Scroller(unittest.TestCase):
             s.to(400, 900)
             self.assertEqual((s.say("key", HOME, 0), s.x, s.y), (1, 800 if rtl else 0, 900))
             self.assertEqual(s.say("key", DOWN, 0), 0)
+
+    def test_right_to_left_is_the_mirror_image(self):
+        """The same content and the same input, both seen in a mirror: at every moment each view stands where the other is seen to stand."""
+        def stands(view, width=200):
+            left = view.say("place", 0, 0) / ONE
+            return left, width - left - view.wide * view.zoom
+
+        acts = {
+            "to": lambda v, m: v.to(300, 500),
+            "into view": lambda v, m: v.view(700, 0, 760, 20),
+            "key": lambda v, m: v.say("key", RIGHT if m else LEFT, 1000),
+            "wheel": lambda v, m: v.say("wheel", -120 if m else 120, 0, 0, 0, 0, 0, 0, 1000),
+            "zoom": lambda v, m: v.say("zoom", 2 * ONE, fixed(170 if m else 30), 0, 1, 1000),
+            "wheel with ctrl": lambda v, m: v.say("wheel", 0, 120, 0, 0, 1, fixed(170 if m else 30), 0, 1000),
+            "finger": lambda v, m: (v.say("down", 1000), v.say("drag", fixed(25 if m else -25), 0), v.say("up", fixed(900 if m else -900), 0, 1000)),
+            "beyond the edge": lambda v, m: (v.to(800, 0), v.say("down", 1000), v.say("drag", fixed(25 if m else -25), 0)),
+        }
+        for wide in (1000, 120):
+            for name, act in acts.items():
+                seen = []
+                for m in (0, 1):
+                    s = self.one
+                    s.say("init")
+                    s.wide = wide
+                    s.size(200, 100, wide, 2000)
+                    s.say("set", m, 0, 1, 1, 1)
+                    s.to(400, 900)
+                    act(s, m)
+                    seen.append([stands(s)] + [(s.say("step", now), stands(s))[1] for now in (1040, 1200, 1800, 9000)])
+                with self.subTest(name=name, wide=wide):
+                    for (left, right), (its_left, its_right) in zip(*seen, strict=True):
+                        self.near(its_left, right)
+                        self.near(its_right, left)
+
+    def test_a_view_of_the_other_direction_inside(self):
+        """What an inner view leaves over goes the same way on the screen, and a place in it is found from the other side."""
+        for inner, outer in ((1, 0), (0, 1)):
+            with self.subTest(inner=inner):
+                s, o = self.one, self.outer
+                for view in (s, o):
+                    view.say("init")
+                s.size(200, 100, 600, 100)
+                o.size(300, 150, 1000, 150)
+                s.say("outer", fixed(500), 0)
+                for view, rtl in ((s, inner), (o, outer)):
+                    view.say("set", rtl, 1, 0, 1, 1)
+                on = -1 if outer else 1
+                s.to(0 if inner else 400, 0)  # at its right edge
+                o.to(300, 0)
+                self.assertEqual(s.say("wheel", 120, 0, 0, 0, 0, 0, 0, 0), 1)
+                o.say("read")
+                self.assertEqual(o.x, 300 + on * 48)
+                o.to(300, 0)
+                s.say("down", 0)
+                s.say("drag", fixed(-20), 0)
+                o.say("read")
+                self.assertEqual(o.x, 300 + on * 20)
+                s.say("up", 0, 0, 0)
+                o.to(0, 0)
+                s.to(0, 0)
+                s.view(0, 0, 50, 20)  # at the side where the inner view begins, which is the far one of the outer view
+                o.say("read")
+                self.assertEqual((s.x, o.x), (0, 400))
+                o.to(0, 0)
+                s.view(0, 0, 50, 20, rx=0)
+                o.say("read")
+                self.assertEqual(o.x, 400, "its edge at the same side of the screen in both")
+                o.to(0, 0)
+                s.view(0, 0, 50, 20, ox=30)  # more than the inner view can give, so that the outer one does
+                o.say("read")
+                self.assertEqual((s.x, o.x), (0, 430), "the shift goes the same way on the screen in both")
+                for view, rtl in ((s, inner), (o, outer)):
+                    view.say("set", rtl, 0, 0, 1, 1)
+                s.to(0 if inner else 400, 0)
+                o.to(300, 0)
+                s.say("down", 0)
+                s.say("drag", fixed(-4), 0)
+                s.say("up", fixed(-900), 0, 0)
+                o.say("step", 9000)
+                self.assertGreater(on * (o.x - 300), 100, "a throw goes on in the outer view")
 
     def test_a_key_dies_away(self):
         """AddScrollVelocity of ScrollView.cpp: 30 more than the way needs, 0.9995 lost a second, at rest at 30."""

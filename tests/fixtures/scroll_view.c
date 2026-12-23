@@ -395,9 +395,11 @@ static void test_what_answers_at_each_scale(void) {
             }
 }
 
-/* Right to left the offset still counts from the left edge of the content: a finger, a wheel and the arrows go as they do otherwise. */
+/* Right to left the offset counts from the right edge of the content, as in WinUI (ScrollPresenter.cpp:1188), while a finger, a wheel
+   and the arrows go the same way on the screen as they do otherwise. */
 static void test_right_to_left(void) {
     for (int rtl = 0; rtl < 2; rtl++) {
+        const im_fixed on = rtl ? -1 : 1;
         im_scroll_view *v = fresh(&one, 900, 900);
         im_scroll_view_set_rtl(v, rtl == 1);
         im_scroll_view_layout(v, (im_rect){U(10), U(20), U(210), U(120)}, U(900), U(900), 0u);
@@ -406,15 +408,18 @@ static void test_right_to_left(void) {
         e.wheel_dx = 120;
         CHECK(im_scroll_view_on_event(v, &e, IM_ONE));
         settle(v, 1000u);
-        CHECK(v->scroller.axis[0].offset == U(300) + IM_SCROLLER_WHEEL_NOTCH);
+        CHECK(v->scroller.axis[0].offset == U(300) + on * IM_SCROLLER_WHEEL_NOTCH);
         (void)im_scroll_view_scroll_to(v, U(300), U(300), 0u, 5000u);
         CHECK(key(v, 0x27, 6000u));
         settle(v, 6000u);
-        CHECK(v->scroller.axis[0].offset == U(330));
+        CHECK(v->scroller.axis[0].offset == U(300 + on * 30));
         (void)im_scroll_view_scroll_to(v, U(300), U(300), 0u, 9000u);
         (void)send(v, IM_INPUT_POINTER_DOWN, IM_DEVICE_TOUCH, 100, 60, 9000u);
         (void)send(v, IM_INPUT_POINTER_MOVE, IM_DEVICE_TOUCH, 72, 60, 9200u);
-        CHECK(v->scroller.axis[0].offset == U(320));
+        CHECK(v->scroller.axis[0].offset == U(300 + on * 20));
+        im_fixed left;
+        im_scroll_view_origin(v, &left, NULL);
+        CHECK(left == U(10) + (rtl ? U(200 - 900) + v->scroller.axis[0].offset : -v->scroller.axis[0].offset));
         (void)send(v, IM_INPUT_POINTER_CANCEL, IM_DEVICE_TOUCH, 72, 60, 9210u);
         const im_rect bar = im_scroll_view_bar_rect(v, 1);
         CHECK(rtl ? bar.left < U(30) : bar.right > U(190));
@@ -664,6 +669,15 @@ static void test_the_gallery_page(void) {
                                        0xFF2060A0u, states[i], false, NULL));
         CHECK((pixels[50 * 240 + 70] & 0xFFFFFFu) == 0x2060A0u);
         CHECK((pixels[120 * 240 + 200] & 0xFFFFFFu) == (i ? 0x2060A0u : 0x405060u));
+        /* The edge of the board, 12 wide, is at the side where reading begins. */
+        for (int rtl = 0; rtl < 2; rtl++) {
+            CHECK(gallery_page_scroll_view(&s, (im_rect){U(20), U(20), U(120), U(80)}, U(400), U(300), (const im_fixed[3]){U(4), 0, IM_ONE},
+                                           0xFFC04010u, 0xFF2060A0u, "ContentClipped", rtl == 1, NULL));
+            CHECK((pixels[50 * 240 + 26] & 0xFFFFFFu) == (rtl ? 0x2060A0u : 0xC04010u));
+            CHECK((pixels[50 * 240 + 29] & 0xFFFFFFu) == 0x2060A0u);
+            CHECK((pixels[50 * 240 + 113] & 0xFFFFFFu) == (rtl ? 0xC04010u : 0x2060A0u));
+            CHECK((pixels[50 * 240 + 110] & 0xFFFFFFu) == 0x2060A0u);
+        }
         im_layer_destroy(&layers);
     }
 }

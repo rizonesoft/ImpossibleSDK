@@ -54,6 +54,8 @@ def steps(run):
     if name.startswith(("key_", "snap_key_")):
         words = name.removeprefix("snap_").split("_")
         key = next(KEYS[w] for w in words if w in KEYS) if not name.startswith("snap") else KEYS["PageDown"]
+        if "rtl" in words and "sideways" not in words:  # WinUI's AddScrollVelocity goes the wrong way from the right; ours goes where the key points
+            key = KEYS["Left"] + KEYS["Right"] - key
         return [(at, "key", (key, CTRL if "ctrl" in words else 0)) for at in inputs]
     if name.startswith("scroll_"):
         return [(inputs[0], "to", (500 * ONE, (1000 + int(name.split("_")[1])) * ONE, ANIMATE))]

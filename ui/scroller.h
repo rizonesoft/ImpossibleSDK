@@ -101,11 +101,12 @@ typedef struct im_scroller {
     im_fixed zoom, min_zoom, max_zoom;
     bool enabled;          /* false: the user moves it in no direction, and what an inner view leaves over goes past it */
     bool zoom_enabled;
-    bool rtl;              /* Home and End change places; Left and Right do not */
+    bool rtl;              /* The content begins at the right: offsets, places in it and snap points count from there. Wheel, finger,
+                              Left and Right, and points of the viewport stay as they are on the screen; Home goes to the left edge */
     bool reduced_motion;   /* jump instead of moving; what is under way ends with the next step */
     bool rails;            /* a finger that sets out straight stays straight */
     struct im_scroller *outer;
-    im_fixed outer_x, outer_y; /* where this viewport begins in the content of `outer`, without its zoom */
+    im_fixed outer_x, outer_y; /* where this viewport begins in the content of `outer`, as that one counts, without its zoom */
     /* The finger. */
     bool dragging;
     int rail;              /* the direction it is held to, or -1 */
@@ -148,7 +149,8 @@ void im_scroller_init(im_scroller *s);
 /* The largest offset of a direction. */
 im_fixed im_scroller_max(const im_scroller *s, int axis);
 
-/* Where the content is drawn in the viewport: minus the offset, or the middle where it is smaller and `centred`. */
+/* Where the left or upper edge of the content is drawn in the viewport: at the edge that it begins at, moved by the offset, or in
+   the middle where it is smaller and `centred`. */
 im_fixed im_scroller_place(const im_scroller *s, int axis, bool centred);
 
 /* Give the viewport and the content without zoom a new size. A view that was at the far edge stays there where its anchor ratio

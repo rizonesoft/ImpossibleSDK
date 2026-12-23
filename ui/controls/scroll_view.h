@@ -94,8 +94,9 @@ void im_scroll_view_set_enabled(im_scroll_view *ctl, bool enabled, uint32_t now_
    for the controls in it to read. False for any other number. */
 bool im_scroll_view_set_density(im_scroll_view *ctl, int density);
 
-/* Set RTL mirroring: Home and End change places where they go sideways, and the vertical bar stands on the left. Left and Right
-   keep their directions, as in WinUI. */
+/* Set RTL mirroring: the content begins at the right and the offset across counts from there, as the places that are asked for in it
+   do; the vertical bar stands on the left. Left goes to the left. Real WinUI means that too but goes the other way with animations
+   on. Where Home and End go sideways, Home goes to the left edge, as in WinUI. */
 void im_scroll_view_set_rtl(im_scroll_view *ctl, bool rtl);
 
 /* Honour the user's reduced animation: jump to an offset, and show and hide without a fade. A movement under way ends with the
@@ -111,7 +112,7 @@ void im_scroll_view_layout(im_scroll_view *ctl, im_rect bounds, im_fixed content
 /* The place in which the content is seen. */
 im_rect im_scroll_view_viewport(const im_scroll_view *ctl);
 
-/* Where the content's origin is drawn, in DIPs of the window. Its zoom is ctl->scroller.zoom. */
+/* Where the content's left upper corner is drawn, in DIPs of the window. Its zoom is ctl->scroller.zoom. */
 void im_scroll_view_origin(const im_scroll_view *ctl, im_fixed *out_x, im_fixed *out_y);
 
 /* The place of a scroll bar, over the content, or an empty rectangle while it has none. */
