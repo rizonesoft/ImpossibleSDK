@@ -69,14 +69,14 @@ Sections: 65 | Checklist items: 360
 | [x]    | D09 T03 §3  | Shader bytecode format and its compiler           | windows-host                  | 5     |
 | [x]    | D09 T03 §4  | Generated header of the listed methods            | windows-host                  | 4     |
 | [x]    | D09 T03 §5  | The `gpu` part and its run-time loading           | windows-host                  | 5     |
-| [ ]    | D09 T03 §6  | GPU devices, resources and draw calls             | windows-host, display-session | 14    |
-| [ ]    | D09 T03 §7  | Lost status on every call that can see it         | windows-host                  | 10    |
-| [ ]    | D09 T03 §8  | Test hook for removing the device                 | windows-host                  | 5     |
-| [ ]    | D09 T03 §9  | GPU proof sample and start-up failures            | windows-host, display-session | 7     |
-| [ ]    | D09 T03 §10 | Device loss at present and on resize              | windows-host, display-session | 4     |
+| [x]    | D09 T03 §6  | GPU devices, resources and draw calls             | windows-host, display-session | 14    |
+| [x]    | D09 T03 §7  | Lost status on every call that can see it         | windows-host                  | 10    |
+| [x]    | D09 T03 §8  | Test hook for removing the device                 | windows-host                  | 5     |
+| [x]    | D09 T03 §9  | GPU proof sample and start-up failures            | windows-host, display-session | 7     |
+| [x]    | D09 T03 §10 | Device loss at present and on resize              | windows-host, display-session | 4     |
 | [ ]    | D09 T03 §11 | Effective tier and the GPU planted cases          | windows-host                  | 4     |
 | [ ]    | D09 T03 §12 | GPU tier docs and the OS need                     | none                          | 4     |
-| [ ]    | D09 T03 §13 | A hidden canvas asks nothing until it is seen     | windows-host                  | 8     |
+| [x]    | D09 T03 §13 | A hidden canvas asks nothing until it is seen     | windows-host                  | 8     |
 
 ### Phase 2: First controls
 
@@ -364,6 +364,6 @@ Sections: 4 | Checklist items: 14
 | [ ]    | D07 T01 §21 | Clipboard fixture P3 polish       | windows-host                  | 4     |
 | [ ]    | D08 T01 §13 | First public release              | none                          | 5     |
 
-Progress: 108/302 verified sections, 65 ready to run now.
+Progress: 114/302 verified sections, 64 ready to run now.
 
-Checklist: 763/2156 items completed (includes Commit items).
+Checklist: 764/2156 items completed (includes Commit items).
